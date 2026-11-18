@@ -36606,7 +36606,12 @@ ${result.logs}
     }
 
     private startLanDirect(code: string): void {
-        const lanDirect = new LanDirectServer({ code, localPort: this.port });
+        const userDataPath = app?.getPath ? app.getPath('userData') : process.cwd();
+        const lanDirect = new LanDirectServer({
+            code,
+            localPort: this.port,
+            firewallDeclinedPath: path.join(userDataPath, 'lan-firewall-tailnet-declined'),
+        });
         this.lanDirect = lanDirect;
         lanDirect.start().catch(error => {
             console.error('[LanDirect] Failed to start:', error);

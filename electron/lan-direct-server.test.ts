@@ -1,10 +1,22 @@
 import { createHash } from 'crypto';
+import fs from 'fs';
 import http from 'http';
 import type { AddressInfo } from 'net';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import os from 'os';
+import path from 'path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import { E2ESession } from '../src/lib/relayE2E/session';
-import { LanDirectServer, lanHosts, tailnetHosts, ufwEnabled, windowsFirewallAllowScript, windowsFirewallCheckScript } from './lan-direct-server';
+import {
+    LanDirectServer,
+    lanHosts,
+    resetStaleRuleUpgradeForTests,
+    tailnetHosts,
+    ufwEnabled,
+    upgradeStaleWindowsRule,
+    windowsFirewallAllowScript,
+    windowsFirewallCheckScript,
+} from './lan-direct-server';
 
 const CODE = 'A'.repeat(43);
 
@@ -235,5 +247,59 @@ describe('Windows firewall scripts', () => {
         const allow = windowsFirewallAllowScript(exe, 23019);
         expect(allow).toContain('-LocalPort 23019 -Program $exe -Profile Any -RemoteAddress LocalSubnet,100.64.0.0/10');
         expect(allow).toContain("-DisplayName 'Alma LAN direct'");
+    });
+
+    it('tells our LocalSubnet-only rule apart once this machine is on a tailnet', () => {
+        const check = windowsFirewallCheckScript('C:\\Alma\\Alma.exe', 23019);
+        expect(check).toContain(`"$($_.DisplayName)" -eq 'Alma LAN direct'`);
+        expect(check).toContain("'stale'; exit 0");
+        // stale only after every needed profile let the LAN through
+        expect(check.indexOf("'stale'")).toBeGreaterThan(check.indexOf("'blocked'; exit 0"));
+        expect(check).toContain("'^100[.](6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])[.]'");
+        const re = new RegExp('^100[.](6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])[.]');
+        for (const ip of ['100.64.0.1', '100.101.7.3', '100.127.255.254']) expect(re.test(ip)).toBe(true);
+        for (const ip of ['100.63.0.1', '100.128.0.1', '10.0.0.1', '192.168.1.9']) expect(re.test(ip)).toBe(false);
+    });
+});
+
+describe('upgradeStaleWindowsRule', () => {
+    let dir: string;
+    beforeEach(() => {
+        dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lan-fw-'));
+        resetStaleRuleUpgradeForTests();
+    });
+    afterEach(() => {
+        fs.rmSync(dir, { recursive: true, force: true });
+        resetStaleRuleUpgradeForTests();
+    });
+
+    it('rewrites the rule once per process', async () => {
+        const allow = vi.fn(async () => {});
+        expect(await upgradeStaleWindowsRule('C:\\Alma.exe', 23019, path.join(dir, 'declined'), allow)).toBe(true);
+        expect(allow).toHaveBeenCalledWith('C:\\Alma.exe', 23019);
+        expect(await upgradeStaleWindowsRule('C:\\Alma.exe', 23019, path.join(dir, 'declined'), allow)).toBe(false);
+        expect(allow).toHaveBeenCalledTimes(1);
+    });
+
+    it('remembers a declined UAC prompt and never asks again', async () => {
+        const declined = path.join(dir, 'declined');
+        const cancel = vi.fn(async () => {
+            throw new Error('cancelled');
+        });
+        expect(await upgradeStaleWindowsRule('C:\\Alma.exe', 23019, declined, cancel)).toBe(false);
+        expect(fs.existsSync(declined)).toBe(true);
+        resetStaleRuleUpgradeForTests(); // the next launch
+        const allow = vi.fn(async () => {});
+        expect(await upgradeStaleWindowsRule('C:\\Alma.exe', 23019, declined, allow)).toBe(false);
+        expect(allow).not.toHaveBeenCalled();
+    });
+
+    it('asks again next launch after a failure that was not a decline', async () => {
+        const declined = path.join(dir, 'declined');
+        const fail = vi.fn(async () => {
+            throw new Error('Could not add the Windows Firewall rule');
+        });
+        expect(await upgradeStaleWindowsRule('C:\\Alma.exe', 23019, declined, fail)).toBe(false);
+        expect(fs.existsSync(declined)).toBe(false);
     });
 });

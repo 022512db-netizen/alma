@@ -131,7 +131,9 @@ function psString(value: string): string {
 /**
  * PowerShell that prints `blocked` when Windows Defender Firewall drops an
  * inbound TCP connect to `port` from the current network, `unknown` when it
- * may not read the rules (only `blocked` shows the hint), `ok` otherwise.
+ * may not read the rules (only `blocked` shows the hint), `stale` when the
+ * LAN gets through but our own "Alma LAN direct" rule predates the tailnet
+ * (LocalSubnet only) and this machine is on one, `ok` otherwise.
  * Home Wi-Fi is often a Public network, where the default is to block, and
  * the first-run "allow access" prompt only covers Private networks (a
  * dismissed prompt even adds Block rules for the app).
@@ -165,6 +167,14 @@ foreach ($p in $need) {
     $allow = @($hit | Where-Object { "$($_.Action)" -eq 'Allow' })
     $block = @($hit | Where-Object { "$($_.Action)" -eq 'Block' })
     if ($allow.Count -eq 0 -or $block.Count -gt 0) { 'blocked'; exit 0 }
+}
+# Our own rule from before it took the tailnet in: LocalSubnet only, so a
+# phone on this Mac's tailnet is dropped while the LAN gets through.
+$ts = @(Get-NetIPAddress -AddressFamily IPv4 | Where-Object { "$($_.IPAddress)" -match '^100[.](6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])[.]' })
+$own = @($rules | Where-Object { "$($_.DisplayName)" -eq ${psString(WINDOWS_RULE_NAME)} -and "$($_.Action)" -eq 'Allow' })
+if ($ts.Count -gt 0 -and $own.Count -gt 0) {
+    $ra = @($rules | Where-Object { "$($_.Action)" -eq 'Allow' } | Get-NetFirewallAddressFilter | ForEach-Object { @($_.RemoteAddress) })
+    if (-not @($ra | Where-Object { "$_" -eq 'Any' -or "$_" -like '100.64.0.0/*' })) { 'stale'; exit 0 }
 }
 'ok'
 `;
@@ -209,10 +219,17 @@ function runPowerShell(script: string, timeoutMs: number): Promise<{ ok: boolean
     );
 }
 
-export async function detectWindowsFirewall(exe: string, port: number): Promise<boolean> {
-    if (process.platform !== 'win32') return false;
+export type WindowsFirewallState = 'ok' | 'blocked' | 'stale' | 'unknown';
+
+export async function windowsFirewallState(exe: string, port: number): Promise<WindowsFirewallState> {
+    if (process.platform !== 'win32') return 'ok';
     const result = await runPowerShell(windowsFirewallCheckScript(exe, port), 30_000);
-    return result.stdout.trim().split(/\s+/).pop() === 'blocked';
+    const last = result.stdout.trim().split(/\s+/).pop();
+    return last === 'blocked' || last === 'stale' || last === 'unknown' ? last : 'ok';
+}
+
+export async function detectWindowsFirewall(exe: string, port: number): Promise<boolean> {
+    return (await windowsFirewallState(exe, port)) === 'blocked';
 }
 
 /** Shows the UAC prompt; rejects when the user declines it or the rule fails. */
@@ -225,9 +242,54 @@ export async function allowThroughWindowsFirewall(exe: string, port: number): Pr
 
 export type LanFirewall = LinuxFirewall | 'windows';
 
-async function detectFirewall(port: number): Promise<LanFirewall | null> {
-    if (process.platform === 'win32') return (await detectWindowsFirewall(process.execPath, port)) ? 'windows' : null;
-    return detectLinuxFirewall();
+/** One automatic rule upgrade per process, however often LAN direct restarts. */
+let staleRuleUpgradeTried = false;
+
+/**
+ * A rule from before 0.4.778 lets the LAN in but not the tailnet. It was
+ * approved once already, so bring it up to date at start — one UAC prompt,
+ * nothing to find in Settings. A declined prompt is remembered in
+ * `declinedPath` and never asked again; the phone then keeps the relay when
+ * it is away from home, as before.
+ */
+export async function upgradeStaleWindowsRule(
+    exe: string,
+    port: number,
+    declinedPath: string | undefined,
+    allow: (exe: string, port: number) => Promise<void> = allowThroughWindowsFirewall
+): Promise<boolean> {
+    if (staleRuleUpgradeTried) return false;
+    staleRuleUpgradeTried = true;
+    if (declinedPath && fs.existsSync(declinedPath)) return false;
+    try {
+        await allow(exe, port);
+        console.log('[LanDirect] updated the Windows Firewall rule to let the tailnet in');
+        return true;
+    } catch (error) {
+        console.warn('[LanDirect] could not update the Windows Firewall rule for the tailnet:', (error as Error).message);
+        if ((error as Error).message === 'cancelled' && declinedPath) {
+            try {
+                fs.writeFileSync(declinedPath, `${new Date().toISOString()}\n`);
+            } catch {
+                // unwritable userData: asked again next launch, as with no marker
+            }
+        }
+        return false;
+    }
+}
+
+/** Test hook: let upgradeStaleWindowsRule run again. */
+export function resetStaleRuleUpgradeForTests(): void {
+    staleRuleUpgradeTried = false;
+}
+
+async function detectFirewall(port: number, declinedPath?: string): Promise<LanFirewall | null> {
+    if (process.platform !== 'win32') return detectLinuxFirewall();
+    let state = await windowsFirewallState(process.execPath, port);
+    if (state === 'stale' && (await upgradeStaleWindowsRule(process.execPath, port, declinedPath))) {
+        state = await windowsFirewallState(process.execPath, port);
+    }
+    return state === 'blocked' ? 'windows' : null;
 }
 
 export class LanDirectServer {
@@ -242,9 +304,13 @@ export class LanDirectServer {
     /** Counts started servers: which one a go-bridge(b96) recheck was for. */
     private serverSeq = 0;
 
-    constructor(opts: { code: string; localPort: number }) {
+    /** Where a declined tailnet rule upgrade is remembered (upgradeStaleWindowsRule). */
+    private firewallDeclinedPath: string | undefined;
+
+    constructor(opts: { code: string; localPort: number; firewallDeclinedPath?: string }) {
         this.code = opts.code;
         this.localPort = opts.localPort;
+        this.firewallDeclinedPath = opts.firewallDeclinedPath;
     }
 
     get port(): number | null {
@@ -317,7 +383,7 @@ export class LanDirectServer {
         const server = this.server;
         const port = this.listeningPort;
         if (!server || port === null) return null;
-        const found = await detectFirewall(port).catch(() => null);
+        const found = await detectFirewall(port, this.firewallDeclinedPath).catch(() => null);
         if (this.server !== server) return null;
         this.firewallFound = found;
         if (found) console.warn(`[LanDirect] ${found} firewall is on; the phone reaches tcp/${port} only if it is allowed`);

@@ -63,6 +63,14 @@ foreach ($p in $need) {
     $block = @($hit | Where-Object { "$($_.Action)" -eq 'Block' })
     if ($allow.Count -eq 0 -or $block.Count -gt 0) { 'blocked'; exit 0 }
 }
+# Our own rule from before it took the tailnet in: LocalSubnet only, so a
+# phone on this Mac's tailnet is dropped while the LAN gets through.
+$ts = @(Get-NetIPAddress -AddressFamily IPv4 | Where-Object { "$($_.IPAddress)" -match '^100[.](6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])[.]' })
+$own = @($rules | Where-Object { "$($_.DisplayName)" -eq ` + psString(windowsRuleName) + ` -and "$($_.Action)" -eq 'Allow' })
+if ($ts.Count -gt 0 -and $own.Count -gt 0) {
+    $ra = @($rules | Where-Object { "$($_.Action)" -eq 'Allow' } | Get-NetFirewallAddressFilter | ForEach-Object { @($_.RemoteAddress) })
+    if (-not @($ra | Where-Object { "$_" -eq 'Any' -or "$_" -like '100.64.0.0/*' })) { 'stale'; exit 0 }
+}
 'ok'
 `
 }
