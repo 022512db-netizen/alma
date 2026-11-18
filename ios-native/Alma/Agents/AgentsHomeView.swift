@@ -606,7 +606,7 @@ struct AgentsHomeView: View {
     private func tabRow(_ tab: HerdrTab, snapshot: HerdrSnapshot, route: String? = nil) -> some View {
         let route = route ?? self.route(for: tab, in: snapshot)
         let waiting = later[tab.id] == nil ? app.agents?.needsYou.first { $0.tabID == tab.id } : nil
-        return pick(route) { TabRow(snapshot: snapshot, tab: tab, muted: app.agents?.mutedTabs?.contains(tab.id) == true, note: note(tab, snapshot: snapshot)).padding(.horizontal, rowInset) }
+        return pick(route) { TabRow(snapshot: snapshot, tab: tab, muted: app.agents?.mutedTabs?.contains(tab.id) == true, read: app.agents?.isReadDone(tab) == true, note: note(tab, snapshot: snapshot)).padding(.horizontal, rowInset) }
             .listRowBackground(rowBackground(route))
             // No destructive role: on a swipe that deletes the row at once,
             // before the alert is answered, and the list crashed when the
@@ -948,7 +948,11 @@ private struct TabRow: View {
     let snapshot: HerdrSnapshot
     let tab: HerdrTab
     var muted = false
+    /// Finished and opened since: no dot, whatever herdr still says.
+    var read = false
     var note: RowNote?
+
+    private var status: AgentStatus { read && tab.agentStatus == .done ? .idle : tab.agentStatus }
 
     var body: some View {
         let panes = snapshot.panes(in: tab)
@@ -975,12 +979,12 @@ private struct TabRow: View {
             }
             Spacer(minLength: 0)
             if lead?.agent != nil || note != nil {
-                StatusAccessory(status: tab.agentStatus, note: note)
-                    .id(note.map { "\($0)" } ?? tab.agentStatus.rawValue)
+                StatusAccessory(status: status, note: note)
+                    .id(note.map { "\($0)" } ?? status.rawValue)
                     .transition(.blurReplace)
             }
         }
-        .animation(Motion.snappy, value: tab.agentStatus)
+        .animation(Motion.snappy, value: status)
         .animation(Motion.snappy, value: note)
     }
 

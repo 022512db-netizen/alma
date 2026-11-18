@@ -68,3 +68,25 @@ func TestHdsSplitPinned(t *testing.T) {
 		t.Fatalf("without %q", hdsIDs(hdsWithout(rows, pinned)))
 	}
 }
+
+// A finished agent's dot is news: once read here it goes, though herdr still
+// says done (it clears that only when the pane is looked at in herdr).
+func TestHdsRowStatusReadDone(t *testing.T) {
+	done := hdsConv("d", herdr.StatusDone)
+	if got := hdsRowStatus(done); got != "" {
+		t.Fatalf("read done row shows %q", got)
+	}
+	done.Unread = true
+	if got := hdsRowStatus(done); got != herdr.StatusDone {
+		t.Fatalf("unread done row shows %q", got)
+	}
+	for _, st := range []herdr.AgentStatus{herdr.StatusBlocked, herdr.StatusWorking} {
+		if got := hdsRowStatus(hdsConv("x", st)); got != st {
+			t.Fatalf("%s row shows %q", st, got)
+		}
+	}
+	shell := herdr.Conversation{Pane: herdr.Pane{AgentStatus: herdr.StatusDone}, Unread: true} // no agent
+	if got := hdsRowStatus(shell); got != "" {
+		t.Fatalf("shell row shows %q", got)
+	}
+}

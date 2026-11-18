@@ -1208,14 +1208,25 @@ func (a *App) hdsDrop(sel hdsSel, t herdr.Tab, tabIDs []string) {
 	}()
 }
 
+// hdsRowStatus is the state a row's accessory shows. herdr keeps a finished
+// agent "done" until it is looked at in herdr itself; read here, its dot
+// goes and the row shows its time (the dots stayed on every Settled row
+// after they were opened).
+func hdsRowStatus(cv herdr.Conversation) herdr.AgentStatus {
+	if cv.Pane.Agent == "" {
+		return ""
+	}
+	if cv.Pane.AgentStatus == herdr.StatusDone && !cv.Unread {
+		return ""
+	}
+	return cv.Pane.AgentStatus
+}
+
 // hdsRow is ConversationRow.
 func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conversation, space string, showProject, active, muted bool, now int64) ui.Element {
 	s := &a.hds
 	task := herdr.LatestTask(cv.Pane, cv.Title)
-	status := herdr.AgentStatus("")
-	if cv.Pane.Agent != "" {
-		status = cv.Pane.AgentStatus
-	}
+	status := hdsRowStatus(cv)
 	b := ui.ButtonBase(c.Key("btn")).FillWidth().Shrink(0).Gap(8).Radius(7).Padding(0, 8).Label(cv.Title)
 	if task != "" {
 		b.MinHeight(32).Padding(5, 8).AlignItems(ui.Start)

@@ -104,6 +104,13 @@ final class AgentsModel {
         }
     }
 
+    /// A finished tab the user has opened since: its dot goes, though
+    /// herdr says done until the pane is looked at on the computer itself.
+    func isReadDone(_ tab: HerdrTab) -> Bool {
+        let done = snapshot.panes(in: tab).filter { $0.agent != nil && $0.agentStatus == .done }
+        return !done.isEmpty && done.allSatisfy { readDone.contains($0.id) }
+    }
+
     /// The user is looking at this pane: if its agent is done, that is
     /// read; if it quit, that is seen.
     func markRead(_ paneID: String) {
