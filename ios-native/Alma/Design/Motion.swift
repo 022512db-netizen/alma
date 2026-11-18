@@ -382,6 +382,11 @@ private struct BottomBand<Band: View>: ViewModifier {
 private struct BottomGlassFade: View {
     static let lead: CGFloat = 32
     static let run: CGFloat = 96
+    /// Past the band's bottom edge, a fixed overhang as well as
+    /// `ignoresSafeArea`: on a device the safe area below the composer
+    /// (the home indicator's strip) wasn't always given to the background,
+    /// and the rows scrolled through that strip bare, under the glass.
+    static let overhang: CGFloat = 60
     /// Half over the frost, lands back on the page (`Theme.Surface.background`):
     /// in dark mode the material lifts the page to about #383638 on a
     /// device, so the wash is the page's blue a good step darker.
@@ -407,6 +412,7 @@ private struct BottomGlassFade: View {
             }
         }
         .padding(.top, -Self.lead)
+        .padding(.bottom, -Self.overhang)
         // Sideways (a Duo's rail on the right, an iPhone's sensor
         // housing on either side) the window keeps horizontal insets:
         // stopping at them left a hard vertical seam against the bare
