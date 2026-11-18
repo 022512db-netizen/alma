@@ -221,6 +221,7 @@ import type {
     SubagentStreamContext,
     ToolOutputStreamingDelta,
 } from './streaming-delta-types';
+import { nativeKindOnPlatform, nativeToolsOff } from './tools/nativeTool';
 import { runWithWorkspaceAsync, runWithWorkspace, enterWorkspace, setHashlineEnabled, isHashlineEnabled, setWorkspaceHostLookup, getWorkspaceHostId, getWorkspaceRoot, DEFAULT_WORKSPACE_ROOT } from './tools/utils';
 import { presentationIconOrderIsCodeUnitOrder } from './presentations/iconCatalog';
 import * as remoteHostService from './remote/remoteHostService';
@@ -3166,8 +3167,9 @@ if (GO_SUBAGENT_URL) {
 // go-bridge(subagent): Go runs a subagent's file and web tools itself where
 // the main turn's would (host.nativeTools): executeAgent's workspace, local
 // and absolute; no plugin tool hooks or personal-agent gate.
+// go-bridge(turns): on Windows Go runs only some kinds (nativeKindOnPlatform); ALMA_NODE_WIN_NATIVE_TOOLS=1 keeps them all in Node.
 useGoSubagentNativeTools(ctx => {
-    if (!GO_SUBAGENT_URL || process.env.ALMA_GO_NATIVE_TOOLS === '0' || process.platform === 'win32') return null;
+    if (!GO_SUBAGENT_URL || nativeToolsOff()) return null;
     if (!mcpDirectAllowed(ctx)) return null;
     const root = getWorkspaceRoot();
     const local = path.isAbsolute(root) && getWorkspaceHostId() === null;
@@ -3185,7 +3187,9 @@ useGoSubagentNativeTools(ctx => {
         overflowDir: OVERFLOW_DIR,
         safetyMode: name => getToolResultSafetyMode(name),
         allowed: kind =>
-            kind === 'Skill'
+            !nativeKindOnPlatform(kind)
+                ? false
+                : kind === 'Skill'
                 ? config.skills !== undefined
                 : kind === 'WebFetch' || kind === 'WebSearch'
                 ? config.web !== undefined
@@ -16886,9 +16890,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 if (!mcpDirectAllowed({ threadId: turn.threadId, source: typeof turn.opts?.source === 'string' ? turn.opts.source : undefined })) return null;
                 return { ...toolTimeoutSettings(), overflow: OVERFLOW_ENABLED };
             },
-            // go-bridge(turns): Go runs Read/Write/Edit/Grep itself in a local, non-Windows workspace.
+            // go-bridge(turns): Go runs Read/Write/Edit/Grep itself in a local workspace (on Windows: nativeKindOnPlatform).
             nativeTools: turn => {
-                if (process.env.ALMA_GO_NATIVE_TOOLS === '0' || process.platform === 'win32') return null;
+                if (nativeToolsOff()) return null;
                 if (!mcpDirectAllowed({ threadId: turn.threadId, source: typeof turn.opts?.source === 'string' ? turn.opts.source : undefined })) return null;
                 // WebFetch/WebSearch fetch over HTTP only headless (webFetch.ts, webSearch.ts searchesOverHttp); they need no workspace.
                 const web = process.env.ALMA_HEADLESS === '1' ? { web: { userAgent: TOOL_BROWSER_USER_AGENT, engine: getSearchEngineFromSettings() } } : {};
@@ -16938,7 +16942,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 };
             },
             nativeToolAllowed: (kind, cfg) =>
-                kind === 'AttemptCompletion' || kind === 'widgetReadme' || kind === 'widgetRenderer' || kind === 'pieChart' || kind === 'barChart'
+                !nativeKindOnPlatform(kind)
+                    ? false
+                    : kind === 'AttemptCompletion' || kind === 'widgetReadme' || kind === 'widgetRenderer' || kind === 'pieChart' || kind === 'barChart'
                     ? true
                     : kind === 'WebFetch' || kind === 'WebSearch'
                       ? cfg.web !== undefined

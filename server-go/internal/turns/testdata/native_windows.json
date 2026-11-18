@@ -1,0 +1,1107 @@
+{
+  "tree": {
+    "lf.txt": "one\ntwo\nthree\nhello world\n",
+    "crlf.txt": "alpha\r\nbeta\r\ngamma hello\r\n",
+    "mixed.txt": "a\r\nb\nc\rd hello\n",
+    "sub/b.txt": "hello from b\nsecond line\n",
+    "sub/C.md": "# Title\nHello upper\n",
+    "sub/deep/d.txt": "deep hello\n",
+    "odd name.txt": "space name hello\n",
+    "中文/文件.txt": "你好 hello\n",
+    "café.txt": "accent hello\n",
+    "Zeta.txt": "z\n",
+    "_under.txt": "u\n",
+    "sub/.hidden": "hidden hello\n",
+    "quote.txt": "say \"hi\" a b \\d 42\n"
+  },
+  "pathCases": [
+    {
+      "in": "a.txt",
+      "resolved": "\"{root}\\\\a.txt\"",
+      "rel": "\"a.txt\""
+    },
+    {
+      "in": "sub/b.txt",
+      "resolved": "\"{root}\\\\sub\\\\b.txt\"",
+      "rel": "\"sub\\\\b.txt\""
+    },
+    {
+      "in": "sub\\b.txt",
+      "resolved": "\"{root}\\\\sub\\\\b.txt\"",
+      "rel": "\"sub\\\\b.txt\""
+    },
+    {
+      "in": "sub/../a.txt",
+      "resolved": "\"{root}\\\\a.txt\"",
+      "rel": "\"a.txt\""
+    },
+    {
+      "in": "sub//b.txt",
+      "resolved": "\"{root}\\\\sub\\\\b.txt\"",
+      "rel": "\"sub\\\\b.txt\""
+    },
+    {
+      "in": "sub\\/b.txt",
+      "resolved": "\"{root}\\\\sub\\\\b.txt\"",
+      "rel": "\"sub\\\\b.txt\""
+    },
+    {
+      "in": "sub/./b.txt",
+      "resolved": "\"{root}\\\\sub\\\\b.txt\"",
+      "rel": "\"sub\\\\b.txt\""
+    },
+    {
+      "in": "sub/",
+      "resolved": "\"{root}\\\\sub\"",
+      "rel": "\"sub\""
+    },
+    {
+      "in": ".",
+      "resolved": "\"{root}\"",
+      "rel": "\".\""
+    },
+    {
+      "in": "./",
+      "resolved": "\"{root}\"",
+      "rel": "\".\""
+    },
+    {
+      "in": "..",
+      "resolved": "\"{home}\\\\AppData\\\\Local\\\\Temp\\\\alma-nw-fixture\"",
+      "rel": "\"..\""
+    },
+    {
+      "in": "../x",
+      "resolved": "\"{home}\\\\AppData\\\\Local\\\\Temp\\\\alma-nw-fixture\\\\x\"",
+      "rel": "\"..\\\\x\""
+    },
+    {
+      "in": "..\\..",
+      "resolved": "\"{home}\\\\AppData\\\\Local\\\\Temp\"",
+      "rel": "\"..\\\\..\""
+    },
+    {
+      "in": "../../../../../../../../x",
+      "resolved": "\"C:\\\\x\"",
+      "rel": "\"..\\\\..\\\\..\\\\..\\\\..\\\\..\\\\..\\\\x\""
+    },
+    {
+      "in": "...",
+      "resolved": "\"{root}\\\\...\"",
+      "rel": "\"...\""
+    },
+    {
+      "in": " a.txt",
+      "resolved": "\"{root}\\\\ a.txt\"",
+      "rel": "\" a.txt\""
+    },
+    {
+      "in": "a.txt ",
+      "resolved": "\"{root}\\\\a.txt \"",
+      "rel": "\"a.txt \""
+    },
+    {
+      "in": "trailingdot.",
+      "resolved": "\"{root}\\\\trailingdot.\"",
+      "rel": "\"trailingdot.\""
+    },
+    {
+      "in": "x\n/y",
+      "resolved": "\"{root}\\\\x\\n\\\\y\"",
+      "rel": "\"x\\n\\\\y\""
+    },
+    {
+      "in": "{root}",
+      "resolved": "\"{root}\"",
+      "rel": "\".\""
+    },
+    {
+      "in": "{root}\\",
+      "resolved": "\"{root}\"",
+      "rel": "\".\""
+    },
+    {
+      "in": "{root}\\sub",
+      "resolved": "\"{root}\\\\sub\"",
+      "rel": "\"sub\""
+    },
+    {
+      "in": "{root}\\sub\\..\\..\\other",
+      "resolved": "\"{home}\\\\AppData\\\\Local\\\\Temp\\\\alma-nw-fixture\\\\other\"",
+      "rel": "\"..\\\\other\""
+    },
+    {
+      "in": "{rootfwd}/sub/b.txt",
+      "resolved": "\"{root}\\\\sub\\\\b.txt\"",
+      "rel": "\"sub\\\\b.txt\""
+    },
+    {
+      "in": "{ROOT}",
+      "resolved": "\"C:\\\\USERS\\\\YETON\\\\APPDATA\\\\LOCAL\\\\TEMP\\\\ALMA-NW-FIXTURE\\\\WS\"",
+      "rel": "\".\""
+    },
+    {
+      "in": "{ROOT}\\SUB\\b.txt",
+      "resolved": "\"C:\\\\USERS\\\\YETON\\\\APPDATA\\\\LOCAL\\\\TEMP\\\\ALMA-NW-FIXTURE\\\\WS\\\\SUB\\\\b.txt\"",
+      "rel": "\"SUB\\\\b.txt\""
+    },
+    {
+      "in": "{msysroot}",
+      "resolved": "\"{root}\"",
+      "rel": "\".\""
+    },
+    {
+      "in": "{msysroot}/sub/b.txt",
+      "resolved": "\"{root}\\\\sub\\\\b.txt\"",
+      "rel": "\"sub\\\\b.txt\""
+    },
+    {
+      "in": "/c",
+      "resolved": "\"C:\\\\\"",
+      "rel": "\"..\\\\..\\\\..\\\\..\\\\..\\\\..\\\\..\""
+    },
+    {
+      "in": "/C/x",
+      "resolved": "\"C:\\\\x\"",
+      "rel": "\"..\\\\..\\\\..\\\\..\\\\..\\\\..\\\\..\\\\x\""
+    },
+    {
+      "in": "/x/y",
+      "resolved": "\"X:\\\\y\"",
+      "rel": "\"X:\\\\y\""
+    },
+    {
+      "in": "/c/",
+      "resolved": "\"C:\\\\\"",
+      "rel": "\"..\\\\..\\\\..\\\\..\\\\..\\\\..\\\\..\""
+    },
+    {
+      "in": "/tmp/x",
+      "resolved": "\"C:\\\\tmp\\\\x\"",
+      "rel": "\"..\\\\..\\\\..\\\\..\\\\..\\\\..\\\\..\\\\tmp\\\\x\""
+    },
+    {
+      "in": "/tmpx",
+      "resolved": "\"C:\\\\tmpx\"",
+      "rel": "\"..\\\\..\\\\..\\\\..\\\\..\\\\..\\\\..\\\\tmpx\""
+    },
+    {
+      "in": "\\x",
+      "resolved": "\"C:\\\\x\"",
+      "rel": "\"..\\\\..\\\\..\\\\..\\\\..\\\\..\\\\..\\\\x\""
+    },
+    {
+      "in": "\\\\server\\share\\x",
+      "resolved": "\"\\\\\\\\server\\\\share\\\\x\"",
+      "rel": "\"\\\\\\\\server\\\\share\\\\x\""
+    },
+    {
+      "in": "//server/share/x",
+      "resolved": "\"\\\\\\\\server\\\\share\\\\x\"",
+      "rel": "\"\\\\\\\\server\\\\share\\\\x\""
+    },
+    {
+      "in": "\\\\?\\C:\\x",
+      "resolved": "\"\\\\\\\\?\\\\C:\\\\x\"",
+      "rel": "\"\\\\\\\\?\\\\C:\\\\x\""
+    },
+    {
+      "in": "C:x",
+      "resolved": "\"{root}\\\\x\"",
+      "rel": "\"x\""
+    },
+    {
+      "in": "C:",
+      "resolved": "\"{root}\"",
+      "rel": "\".\""
+    },
+    {
+      "in": "a:b",
+      "resolved": "\"a:\\\\b\"",
+      "rel": "\"a:\\\\b\""
+    },
+    {
+      "in": "file.txt:stream",
+      "resolved": "\"{root}\\\\file.txt:stream\"",
+      "rel": "\"file.txt:stream\""
+    },
+    {
+      "in": "c:\\Lower\\x",
+      "resolved": "\"c:\\\\Lower\\\\x\"",
+      "rel": "\"..\\\\..\\\\..\\\\..\\\\..\\\\..\\\\..\\\\Lower\\\\x\""
+    },
+    {
+      "in": "C:/Windows/../Users",
+      "resolved": "\"C:\\\\Users\"",
+      "rel": "\"..\\\\..\\\\..\\\\..\\\\..\\\\..\""
+    },
+    {
+      "in": "{d2}:\\x\\y",
+      "resolved": "\"D:\\\\x\\\\y\"",
+      "rel": "\"D:\\\\x\\\\y\""
+    },
+    {
+      "in": "{d2}:/x",
+      "resolved": "\"D:\\\\x\"",
+      "rel": "\"D:\\\\x\""
+    },
+    {
+      "in": "{d2}:\\",
+      "resolved": "\"D:\\\\\"",
+      "rel": "\"D:\\\\\""
+    },
+    {
+      "in": "~",
+      "resolved": "\"{home}\"",
+      "rel": "\"..\\\\..\\\\..\\\\..\\\\..\""
+    },
+    {
+      "in": "~/x",
+      "resolved": "\"{home}\\\\x\"",
+      "rel": "\"..\\\\..\\\\..\\\\..\\\\..\\\\x\""
+    },
+    {
+      "in": "~/x/../y",
+      "resolved": "\"{home}\\\\y\"",
+      "rel": "\"..\\\\..\\\\..\\\\..\\\\..\\\\y\""
+    },
+    {
+      "in": "~\\x",
+      "resolved": "\"{root}\\\\~\\\\x\"",
+      "rel": "\"~\\\\x\""
+    },
+    {
+      "in": "~x",
+      "resolved": "\"{root}\\\\~x\"",
+      "rel": "\"~x\""
+    },
+    {
+      "in": "nul",
+      "resolved": "\"{root}\\\\nul\"",
+      "rel": "\"nul\""
+    },
+    {
+      "in": "NUL.txt",
+      "resolved": "\"{root}\\\\NUL.txt\"",
+      "rel": "\"NUL.txt\""
+    },
+    {
+      "in": "com1",
+      "resolved": "\"{root}\\\\com1\"",
+      "rel": "\"com1\""
+    },
+    {
+      "in": "con\\x",
+      "resolved": "\"{root}\\\\con\\\\x\"",
+      "rel": "\"con\\\\x\""
+    },
+    {
+      "in": "COM¹",
+      "resolved": "\"{root}\\\\COM¹\"",
+      "rel": "\"COM¹\""
+    },
+    {
+      "in": "lpt9.log",
+      "resolved": "\"{root}\\\\lpt9.log\"",
+      "rel": "\"lpt9.log\""
+    },
+    {
+      "in": "console.txt",
+      "resolved": "\"{root}\\\\console.txt\"",
+      "rel": "\"console.txt\""
+    },
+    {
+      "in": "a*b",
+      "resolved": "\"{root}\\\\a*b\"",
+      "rel": "\"a*b\""
+    },
+    {
+      "in": "a?b",
+      "resolved": "\"{root}\\\\a?b\"",
+      "rel": "\"a?b\""
+    },
+    {
+      "in": "中文\\文件.txt",
+      "resolved": "\"{root}\\\\中文\\\\文件.txt\"",
+      "rel": "\"中文\\\\文件.txt\""
+    },
+    {
+      "in": "café.txt",
+      "resolved": "\"{root}\\\\café.txt\"",
+      "rel": "\"café.txt\""
+    },
+    {
+      "in": "CAFÉ.txt",
+      "resolved": "\"{root}\\\\CAFÉ.txt\"",
+      "rel": "\"CAFÉ.txt\""
+    },
+    {
+      "in": "{root}\\Ünïcode",
+      "resolved": "\"{root}\\\\Ünïcode\"",
+      "rel": "\"Ünïcode\""
+    },
+    {
+      "in": "İstanbul.txt",
+      "resolved": "\"{root}\\\\İstanbul.txt\"",
+      "rel": "\"İstanbul.txt\""
+    },
+    {
+      "in": "Σ.txt",
+      "resolved": "\"{root}\\\\Σ.txt\"",
+      "rel": "\"Σ.txt\""
+    },
+    {
+      "in": "ſ.txt",
+      "resolved": "\"{root}\\\\ſ.txt\"",
+      "rel": "\"ſ.txt\""
+    },
+    {
+      "in": "K.txt",
+      "resolved": "\"{root}\\\\K.txt\"",
+      "rel": "\"K.txt\""
+    },
+    {
+      "in": "µ.txt",
+      "resolved": "\"{root}\\\\µ.txt\"",
+      "rel": "\"µ.txt\""
+    },
+    {
+      "in": "😀.txt",
+      "resolved": "\"{root}\\\\😀.txt\"",
+      "rel": "\"😀.txt\""
+    },
+    {
+      "in": "�.txt",
+      "resolved": "\"{root}\\\\�.txt\"",
+      "rel": "\"�.txt\""
+    },
+    {
+      "in": "a.txt",
+      "root": "{root2}",
+      "resolved": "\"{root2}\\\\a.txt\"",
+      "rel": "\"a.txt\""
+    },
+    {
+      "in": "..\\x",
+      "root": "{root2}",
+      "resolved": "\"{home}\\\\AppData\\\\Local\\\\Temp\\\\alma-nw-fixture\\\\x\"",
+      "rel": "\"..\\\\x\""
+    },
+    {
+      "in": "{root2}",
+      "root": "{root2}",
+      "resolved": "\"{root2}\"",
+      "rel": "\".\""
+    },
+    {
+      "in": "{root2}\\b",
+      "root": "{root2}",
+      "resolved": "\"{root2}\\\\b\"",
+      "rel": "\"b\""
+    },
+    {
+      "in": "{root}",
+      "root": "{root2}",
+      "resolved": "\"{root}\"",
+      "rel": "\"..\\\\ws\""
+    },
+    {
+      "in": "{ROOT}\\WÖRK 中文\\b",
+      "root": "{root2}",
+      "resolved": "\"C:\\\\USERS\\\\YETON\\\\APPDATA\\\\LOCAL\\\\TEMP\\\\ALMA-NW-FIXTURE\\\\WS\\\\WÖRK 中文\\\\b\"",
+      "rel": "\"..\\\\WS\\\\WÖRK 中文\\\\b\""
+    },
+    {
+      "in": "{root}\\wörk 中文\\b",
+      "root": "{root2}",
+      "resolved": "\"{root}\\\\wörk 中文\\\\b\"",
+      "rel": "\"..\\\\ws\\\\wörk 中文\\\\b\""
+    }
+  ],
+  "calls": [
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "lf.txt"
+      },
+      "native": true,
+      "output": "{\"content\":\"one\\ntwo\\nthree\\nhello world\\n\"}"
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "crlf.txt"
+      },
+      "native": true,
+      "output": "{\"content\":\"alpha\\nbeta\\ngamma hello\\n\"}"
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "mixed.txt",
+        "offset": 2,
+        "limit": 2
+      },
+      "native": true,
+      "output": "{\"content\":\"b\\nc\\rd hello\\n\\n[Showing lines 2-3 of 4. Use offset=4 to continue.]\"}"
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "{root}\\sub\\b.txt"
+      },
+      "native": true,
+      "output": "{\"content\":\"hello from b\\nsecond line\\n\"}"
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "{rootfwd}/sub/b.txt"
+      },
+      "native": true,
+      "output": "{\"content\":\"hello from b\\nsecond line\\n\"}"
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "{msysroot}/sub/b.txt"
+      },
+      "native": true,
+      "output": "{\"content\":\"hello from b\\nsecond line\\n\"}"
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "SUB\\B.TXT"
+      },
+      "native": true,
+      "output": "{\"content\":\"hello from b\\nsecond line\\n\"}"
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "{ROOT}\\sub\\b.txt"
+      },
+      "native": true,
+      "output": "{\"content\":\"hello from b\\nsecond line\\n\"}"
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "中文/文件.txt"
+      },
+      "native": true,
+      "output": "{\"content\":\"你好 hello\\n\"}"
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "café.txt"
+      },
+      "native": true,
+      "output": "{\"content\":\"accent hello\\n\"}"
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "odd name.txt"
+      },
+      "native": true,
+      "output": "{\"content\":\"space name hello\\n\"}"
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "missing.txt"
+      },
+      "error": "\"File does not exist.\""
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "sub"
+      },
+      "error": "\"Target path is not a file.\""
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "\\x\\y.txt"
+      },
+      "error": "\"File does not exist.\""
+    },
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "new/deep/n.txt",
+        "content": "x\r\ny\r\n"
+      },
+      "native": true,
+      "output": "{\"file_path\":\"new\\\\deep\\\\n.txt\",\"bytes_written\":6,\"updatedAt\":\"<time>\"}",
+      "after": {
+        "Zeta.txt": "z\n",
+        "_under.txt": "u\n",
+        "café.txt": "accent hello\n",
+        "crlf.txt": "alpha\r\nbeta\r\ngamma hello\r\n",
+        "lf.txt": "one\ntwo\nthree\nhello world\n",
+        "mixed.txt": "a\r\nb\nc\rd hello\n",
+        "new/deep/n.txt": "x\r\ny\r\n",
+        "odd name.txt": "space name hello\n",
+        "quote.txt": "say \"hi\" a b \\d 42\n",
+        "sub/.hidden": "hidden hello\n",
+        "sub/C.md": "# Title\nHello upper\n",
+        "sub/b.txt": "hello from b\nsecond line\n",
+        "sub/deep/d.txt": "deep hello\n",
+        "中文/文件.txt": "你好 hello\n"
+      }
+    },
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "sub\\b.txt",
+        "content": "rewritten hello\n"
+      },
+      "native": true,
+      "output": "{\"file_path\":\"sub\\\\b.txt\",\"bytes_written\":16,\"updatedAt\":\"<time>\"}",
+      "after": {
+        "Zeta.txt": "z\n",
+        "_under.txt": "u\n",
+        "café.txt": "accent hello\n",
+        "crlf.txt": "alpha\r\nbeta\r\ngamma hello\r\n",
+        "lf.txt": "one\ntwo\nthree\nhello world\n",
+        "mixed.txt": "a\r\nb\nc\rd hello\n",
+        "new/deep/n.txt": "x\r\ny\r\n",
+        "odd name.txt": "space name hello\n",
+        "quote.txt": "say \"hi\" a b \\d 42\n",
+        "sub/.hidden": "hidden hello\n",
+        "sub/C.md": "# Title\nHello upper\n",
+        "sub/b.txt": "rewritten hello\n",
+        "sub/deep/d.txt": "deep hello\n",
+        "中文/文件.txt": "你好 hello\n"
+      }
+    },
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "{ROOT}\\w2.txt",
+        "content": "w2 é 中\n"
+      },
+      "native": true,
+      "output": "{\"file_path\":\"w2.txt\",\"bytes_written\":10,\"updatedAt\":\"<time>\"}",
+      "after": {
+        "Zeta.txt": "z\n",
+        "_under.txt": "u\n",
+        "café.txt": "accent hello\n",
+        "crlf.txt": "alpha\r\nbeta\r\ngamma hello\r\n",
+        "lf.txt": "one\ntwo\nthree\nhello world\n",
+        "mixed.txt": "a\r\nb\nc\rd hello\n",
+        "new/deep/n.txt": "x\r\ny\r\n",
+        "odd name.txt": "space name hello\n",
+        "quote.txt": "say \"hi\" a b \\d 42\n",
+        "sub/.hidden": "hidden hello\n",
+        "sub/C.md": "# Title\nHello upper\n",
+        "sub/b.txt": "rewritten hello\n",
+        "sub/deep/d.txt": "deep hello\n",
+        "w2.txt": "w2 é 中\n",
+        "中文/文件.txt": "你好 hello\n"
+      }
+    },
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "{msysroot}/w3.txt",
+        "content": ""
+      },
+      "native": true,
+      "output": "{\"file_path\":\"w3.txt\",\"bytes_written\":0,\"updatedAt\":\"<time>\"}",
+      "after": {
+        "Zeta.txt": "z\n",
+        "_under.txt": "u\n",
+        "café.txt": "accent hello\n",
+        "crlf.txt": "alpha\r\nbeta\r\ngamma hello\r\n",
+        "lf.txt": "one\ntwo\nthree\nhello world\n",
+        "mixed.txt": "a\r\nb\nc\rd hello\n",
+        "new/deep/n.txt": "x\r\ny\r\n",
+        "odd name.txt": "space name hello\n",
+        "quote.txt": "say \"hi\" a b \\d 42\n",
+        "sub/.hidden": "hidden hello\n",
+        "sub/C.md": "# Title\nHello upper\n",
+        "sub/b.txt": "rewritten hello\n",
+        "sub/deep/d.txt": "deep hello\n",
+        "w2.txt": "w2 é 中\n",
+        "w3.txt": "",
+        "中文/文件.txt": "你好 hello\n"
+      }
+    },
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "unicode é.txt",
+        "content": "é"
+      },
+      "native": true,
+      "output": "{\"file_path\":\"unicode é.txt\",\"bytes_written\":2,\"updatedAt\":\"<time>\"}",
+      "after": {
+        "Zeta.txt": "z\n",
+        "_under.txt": "u\n",
+        "café.txt": "accent hello\n",
+        "crlf.txt": "alpha\r\nbeta\r\ngamma hello\r\n",
+        "lf.txt": "one\ntwo\nthree\nhello world\n",
+        "mixed.txt": "a\r\nb\nc\rd hello\n",
+        "new/deep/n.txt": "x\r\ny\r\n",
+        "odd name.txt": "space name hello\n",
+        "quote.txt": "say \"hi\" a b \\d 42\n",
+        "sub/.hidden": "hidden hello\n",
+        "sub/C.md": "# Title\nHello upper\n",
+        "sub/b.txt": "rewritten hello\n",
+        "sub/deep/d.txt": "deep hello\n",
+        "unicode é.txt": "é",
+        "w2.txt": "w2 é 中\n",
+        "w3.txt": "",
+        "中文/文件.txt": "你好 hello\n"
+      }
+    },
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "nodir/x.txt",
+        "content": "x",
+        "create_directories": false
+      },
+      "error": "\"ENOENT: no such file or directory, open '{root}\\\\nodir\\\\x.txt'\"",
+      "after": {
+        "Zeta.txt": "z\n",
+        "_under.txt": "u\n",
+        "café.txt": "accent hello\n",
+        "crlf.txt": "alpha\r\nbeta\r\ngamma hello\r\n",
+        "lf.txt": "one\ntwo\nthree\nhello world\n",
+        "mixed.txt": "a\r\nb\nc\rd hello\n",
+        "new/deep/n.txt": "x\r\ny\r\n",
+        "odd name.txt": "space name hello\n",
+        "quote.txt": "say \"hi\" a b \\d 42\n",
+        "sub/.hidden": "hidden hello\n",
+        "sub/C.md": "# Title\nHello upper\n",
+        "sub/b.txt": "rewritten hello\n",
+        "sub/deep/d.txt": "deep hello\n",
+        "unicode é.txt": "é",
+        "w2.txt": "w2 é 中\n",
+        "w3.txt": "",
+        "中文/文件.txt": "你好 hello\n"
+      }
+    },
+    {
+      "tool": "Edit",
+      "input": {
+        "file_path": "crlf.txt",
+        "old_string": "beta\ngamma",
+        "new_string": "BETA\nGAMMA"
+      },
+      "native": true,
+      "output": "{\"file_path\":\"crlf.txt\",\"replacements\":1,\"changed\":true,\"preview\":\"alpha\\r\\nBETA\\r\\nGAMMA hello\\r\\n\",\"start_line\":2}",
+      "after": {
+        "Zeta.txt": "z\n",
+        "_under.txt": "u\n",
+        "café.txt": "accent hello\n",
+        "crlf.txt": "alpha\r\nBETA\r\nGAMMA hello\r\n",
+        "lf.txt": "one\ntwo\nthree\nhello world\n",
+        "mixed.txt": "a\r\nb\nc\rd hello\n",
+        "new/deep/n.txt": "x\r\ny\r\n",
+        "odd name.txt": "space name hello\n",
+        "quote.txt": "say \"hi\" a b \\d 42\n",
+        "sub/.hidden": "hidden hello\n",
+        "sub/C.md": "# Title\nHello upper\n",
+        "sub/b.txt": "rewritten hello\n",
+        "sub/deep/d.txt": "deep hello\n",
+        "unicode é.txt": "é",
+        "w2.txt": "w2 é 中\n",
+        "w3.txt": "",
+        "中文/文件.txt": "你好 hello\n"
+      }
+    },
+    {
+      "tool": "Edit",
+      "input": {
+        "file_path": "mixed.txt",
+        "old_string": "b",
+        "new_string": "B"
+      },
+      "native": true,
+      "output": "{\"file_path\":\"mixed.txt\",\"replacements\":1,\"changed\":true,\"preview\":\"a\\r\\nB\\nc\\rd hello\\n\",\"start_line\":2}",
+      "after": {
+        "Zeta.txt": "z\n",
+        "_under.txt": "u\n",
+        "café.txt": "accent hello\n",
+        "crlf.txt": "alpha\r\nBETA\r\nGAMMA hello\r\n",
+        "lf.txt": "one\ntwo\nthree\nhello world\n",
+        "mixed.txt": "a\r\nB\nc\rd hello\n",
+        "new/deep/n.txt": "x\r\ny\r\n",
+        "odd name.txt": "space name hello\n",
+        "quote.txt": "say \"hi\" a b \\d 42\n",
+        "sub/.hidden": "hidden hello\n",
+        "sub/C.md": "# Title\nHello upper\n",
+        "sub/b.txt": "rewritten hello\n",
+        "sub/deep/d.txt": "deep hello\n",
+        "unicode é.txt": "é",
+        "w2.txt": "w2 é 中\n",
+        "w3.txt": "",
+        "中文/文件.txt": "你好 hello\n"
+      }
+    },
+    {
+      "tool": "Edit",
+      "input": {
+        "file_path": "lf.txt",
+        "old_string": "o",
+        "new_string": "0",
+        "replace_all": true
+      },
+      "native": true,
+      "output": "{\"file_path\":\"lf.txt\",\"replacements\":4,\"changed\":true,\"preview\":\"0ne\\ntw0\\nthree\\nhell0 w0rld\\n\",\"start_line\":1}",
+      "after": {
+        "Zeta.txt": "z\n",
+        "_under.txt": "u\n",
+        "café.txt": "accent hello\n",
+        "crlf.txt": "alpha\r\nBETA\r\nGAMMA hello\r\n",
+        "lf.txt": "0ne\ntw0\nthree\nhell0 w0rld\n",
+        "mixed.txt": "a\r\nB\nc\rd hello\n",
+        "new/deep/n.txt": "x\r\ny\r\n",
+        "odd name.txt": "space name hello\n",
+        "quote.txt": "say \"hi\" a b \\d 42\n",
+        "sub/.hidden": "hidden hello\n",
+        "sub/C.md": "# Title\nHello upper\n",
+        "sub/b.txt": "rewritten hello\n",
+        "sub/deep/d.txt": "deep hello\n",
+        "unicode é.txt": "é",
+        "w2.txt": "w2 é 中\n",
+        "w3.txt": "",
+        "中文/文件.txt": "你好 hello\n"
+      }
+    },
+    {
+      "tool": "Edit",
+      "input": {
+        "file_path": "{root}\\SUB\\b.txt",
+        "old_string": "rewritten",
+        "new_string": "edited"
+      },
+      "native": true,
+      "output": "{\"file_path\":\"SUB\\\\b.txt\",\"replacements\":1,\"changed\":true,\"preview\":\"edited hello\\n\",\"start_line\":1}",
+      "after": {
+        "Zeta.txt": "z\n",
+        "_under.txt": "u\n",
+        "café.txt": "accent hello\n",
+        "crlf.txt": "alpha\r\nBETA\r\nGAMMA hello\r\n",
+        "lf.txt": "0ne\ntw0\nthree\nhell0 w0rld\n",
+        "mixed.txt": "a\r\nB\nc\rd hello\n",
+        "new/deep/n.txt": "x\r\ny\r\n",
+        "odd name.txt": "space name hello\n",
+        "quote.txt": "say \"hi\" a b \\d 42\n",
+        "sub/.hidden": "hidden hello\n",
+        "sub/C.md": "# Title\nHello upper\n",
+        "sub/b.txt": "edited hello\n",
+        "sub/deep/d.txt": "deep hello\n",
+        "unicode é.txt": "é",
+        "w2.txt": "w2 é 中\n",
+        "w3.txt": "",
+        "中文/文件.txt": "你好 hello\n"
+      }
+    },
+    {
+      "tool": "Edit",
+      "input": {
+        "file_path": "lf.txt",
+        "old_string": "not there",
+        "new_string": "x"
+      },
+      "output": "{\"file_path\":\"lf.txt\",\"replacements\":0,\"changed\":false,\"preview\":\"0ne\\ntw0\\nthree\\nhell0 w0rld\\n\"}",
+      "after": {
+        "Zeta.txt": "z\n",
+        "_under.txt": "u\n",
+        "café.txt": "accent hello\n",
+        "crlf.txt": "alpha\r\nBETA\r\nGAMMA hello\r\n",
+        "lf.txt": "0ne\ntw0\nthree\nhell0 w0rld\n",
+        "mixed.txt": "a\r\nB\nc\rd hello\n",
+        "new/deep/n.txt": "x\r\ny\r\n",
+        "odd name.txt": "space name hello\n",
+        "quote.txt": "say \"hi\" a b \\d 42\n",
+        "sub/.hidden": "hidden hello\n",
+        "sub/C.md": "# Title\nHello upper\n",
+        "sub/b.txt": "edited hello\n",
+        "sub/deep/d.txt": "deep hello\n",
+        "unicode é.txt": "é",
+        "w2.txt": "w2 é 中\n",
+        "w3.txt": "",
+        "中文/文件.txt": "你好 hello\n"
+      }
+    },
+    {
+      "tool": "Edit",
+      "input": {
+        "file_path": "missing.txt",
+        "old_string": "a",
+        "new_string": "b"
+      },
+      "error": "\"File does not exist.\"",
+      "after": {
+        "Zeta.txt": "z\n",
+        "_under.txt": "u\n",
+        "café.txt": "accent hello\n",
+        "crlf.txt": "alpha\r\nBETA\r\nGAMMA hello\r\n",
+        "lf.txt": "0ne\ntw0\nthree\nhell0 w0rld\n",
+        "mixed.txt": "a\r\nB\nc\rd hello\n",
+        "new/deep/n.txt": "x\r\ny\r\n",
+        "odd name.txt": "space name hello\n",
+        "quote.txt": "say \"hi\" a b \\d 42\n",
+        "sub/.hidden": "hidden hello\n",
+        "sub/C.md": "# Title\nHello upper\n",
+        "sub/b.txt": "edited hello\n",
+        "sub/deep/d.txt": "deep hello\n",
+        "unicode é.txt": "é",
+        "w2.txt": "w2 é 中\n",
+        "w3.txt": "",
+        "中文/文件.txt": "你好 hello\n"
+      }
+    },
+    {
+      "tool": "Grep",
+      "input": {
+        "pattern": "hello"
+      },
+      "native": true,
+      "output": "{\"cwd\":\".\",\"pattern\":\"hello\",\"mode\":\"files_with_matches\",\"files\":[\"café.txt\",\"crlf.txt\",\"mixed.txt\",\"odd name.txt\",\"sub\\\\b.txt\",\"sub\\\\deep\\\\d.txt\",\"中文\\\\文件.txt\"],\"engine\":\"ripgrep\"}"
+    },
+    {
+      "tool": "Grep",
+      "input": {
+        "pattern": "hello",
+        "output_mode": "content"
+      },
+      "native": true,
+      "output": "{\"cwd\":\".\",\"pattern\":\"hello\",\"mode\":\"content\",\"matches\":[{\"file\":\"café.txt\",\"line\":1,\"preview\":\"accent hello\"},{\"file\":\"crlf.txt\",\"line\":3,\"preview\":\"GAMMA hello\"},{\"file\":\"mixed.txt\",\"line\":3,\"preview\":\"c\\rd hello\"},{\"file\":\"odd name.txt\",\"line\":1,\"preview\":\"space name hello\"},{\"file\":\"sub\\\\b.txt\",\"line\":1,\"preview\":\"edited hello\"},{\"file\":\"sub\\\\deep\\\\d.txt\",\"line\":1,\"preview\":\"deep hello\"},{\"file\":\"中文\\\\文件.txt\",\"line\":1,\"preview\":\"你好 hello\"}],\"rawOutput\":\"\\n.\\\\café.txt:1:accent hello\\n.\\\\crlf.txt:3:GAMMA hello\\r\\n.\\\\mixed.txt:3:c\\rd hello\\n.\\\\odd name.txt:1:space name hello\\n.\\\\sub\\\\b.txt:1:edited hello\\n.\\\\sub\\\\deep\\\\d.txt:1:deep hello\\n.\\\\中文\\\\文件.txt:1:你好 hello\",\"engine\":\"ripgrep\"}"
+    },
+    {
+      "tool": "Grep",
+      "input": {
+        "pattern": "hello",
+        "output_mode": "count"
+      },
+      "native": true,
+      "output": "{\"cwd\":\".\",\"pattern\":\"hello\",\"mode\":\"count\",\"counts\":[{\"file\":\"café.txt\",\"count\":1},{\"file\":\"crlf.txt\",\"count\":1},{\"file\":\"mixed.txt\",\"count\":1},{\"file\":\"odd name.txt\",\"count\":1},{\"file\":\"sub\\\\b.txt\",\"count\":1},{\"file\":\"sub\\\\deep\\\\d.txt\",\"count\":1},{\"file\":\"中文\\\\文件.txt\",\"count\":1}],\"engine\":\"ripgrep\"}"
+    },
+    {
+      "tool": "Grep",
+      "input": {
+        "pattern": "HELLO",
+        "-i": true,
+        "output_mode": "content",
+        "-n": true
+      },
+      "native": true,
+      "output": "{\"cwd\":\".\",\"pattern\":\"HELLO\",\"mode\":\"content\",\"matches\":[{\"file\":\"café.txt\",\"line\":1,\"preview\":\"accent hello\"},{\"file\":\"crlf.txt\",\"line\":3,\"preview\":\"GAMMA hello\"},{\"file\":\"mixed.txt\",\"line\":3,\"preview\":\"c\\rd hello\"},{\"file\":\"odd name.txt\",\"line\":1,\"preview\":\"space name hello\"},{\"file\":\"sub\\\\C.md\",\"line\":2,\"preview\":\"Hello upper\"},{\"file\":\"sub\\\\b.txt\",\"line\":1,\"preview\":\"edited hello\"},{\"file\":\"sub\\\\deep\\\\d.txt\",\"line\":1,\"preview\":\"deep hello\"},{\"file\":\"中文\\\\文件.txt\",\"line\":1,\"preview\":\"你好 hello\"}],\"rawOutput\":\"\\n.\\\\café.txt:1:accent hello\\n.\\\\crlf.txt:3:GAMMA hello\\r\\n.\\\\mixed.txt:3:c\\rd hello\\n.\\\\odd name.txt:1:space name hello\\n.\\\\sub\\\\C.md:2:Hello upper\\n.\\\\sub\\\\b.txt:1:edited hello\\n.\\\\sub\\\\deep\\\\d.txt:1:deep hello\\n.\\\\中文\\\\文件.txt:1:你好 hello\",\"engine\":\"ripgrep\"}"
+    },
+    {
+      "tool": "Grep",
+      "input": {
+        "pattern": "hello",
+        "glob": "*.txt",
+        "output_mode": "content"
+      },
+      "native": true,
+      "output": "{\"cwd\":\".\",\"pattern\":\"hello\",\"mode\":\"content\",\"matches\":[{\"file\":\"café.txt\",\"line\":1,\"preview\":\"accent hello\"},{\"file\":\"crlf.txt\",\"line\":3,\"preview\":\"GAMMA hello\"},{\"file\":\"mixed.txt\",\"line\":3,\"preview\":\"c\\rd hello\"},{\"file\":\"odd name.txt\",\"line\":1,\"preview\":\"space name hello\"},{\"file\":\"sub\\\\b.txt\",\"line\":1,\"preview\":\"edited hello\"},{\"file\":\"sub\\\\deep\\\\d.txt\",\"line\":1,\"preview\":\"deep hello\"},{\"file\":\"中文\\\\文件.txt\",\"line\":1,\"preview\":\"你好 hello\"}],\"rawOutput\":\"\\n.\\\\café.txt:1:accent hello\\n.\\\\crlf.txt:3:GAMMA hello\\r\\n.\\\\mixed.txt:3:c\\rd hello\\n.\\\\odd name.txt:1:space name hello\\n.\\\\sub\\\\b.txt:1:edited hello\\n.\\\\sub\\\\deep\\\\d.txt:1:deep hello\\n.\\\\中文\\\\文件.txt:1:你好 hello\",\"engine\":\"ripgrep\"}"
+    },
+    {
+      "tool": "Grep",
+      "input": {
+        "pattern": "hello",
+        "path": "sub"
+      },
+      "native": true,
+      "output": "{\"cwd\":\"sub\",\"pattern\":\"hello\",\"mode\":\"files_with_matches\",\"files\":[\"sub\\\\b.txt\",\"sub\\\\deep\\\\d.txt\"],\"engine\":\"ripgrep\"}"
+    },
+    {
+      "tool": "Grep",
+      "input": {
+        "pattern": "hello",
+        "path": "sub\\deep\\d.txt",
+        "output_mode": "content"
+      },
+      "native": true,
+      "output": "{\"cwd\":\"sub\\\\deep\",\"pattern\":\"hello\",\"mode\":\"content\",\"matches\":[],\"rawOutput\":\"\\n1:deep hello\",\"engine\":\"ripgrep\"}"
+    },
+    {
+      "tool": "Grep",
+      "input": {
+        "pattern": "hello",
+        "path": "{root}\\sub"
+      },
+      "native": true,
+      "output": "{\"cwd\":\"sub\",\"pattern\":\"hello\",\"mode\":\"files_with_matches\",\"files\":[\"sub\\\\b.txt\",\"sub\\\\deep\\\\d.txt\"],\"engine\":\"ripgrep\"}"
+    },
+    {
+      "tool": "Grep",
+      "input": {
+        "pattern": "hello",
+        "path": "{msysroot}/sub",
+        "output_mode": "count"
+      },
+      "native": true,
+      "output": "{\"cwd\":\"sub\",\"pattern\":\"hello\",\"mode\":\"count\",\"counts\":[{\"file\":\"sub\\\\b.txt\",\"count\":1},{\"file\":\"sub\\\\deep\\\\d.txt\",\"count\":1}],\"engine\":\"ripgrep\"}"
+    },
+    {
+      "tool": "Grep",
+      "input": {
+        "pattern": "\"hi\" a b \\\\d \\d+",
+        "output_mode": "content"
+      },
+      "native": true,
+      "output": "{\"cwd\":\".\",\"pattern\":\"\\\"hi\\\" a b \\\\\\\\d \\\\d+\",\"mode\":\"content\",\"matches\":[{\"file\":\"quote.txt\",\"line\":1,\"preview\":\"say \\\"hi\\\" a b \\\\d 42\"}],\"rawOutput\":\"\\n.\\\\quote.txt:1:say \\\"hi\\\" a b \\\\d 42\",\"engine\":\"ripgrep\"}"
+    },
+    {
+      "tool": "Grep",
+      "input": {
+        "pattern": "你好",
+        "output_mode": "content"
+      },
+      "native": true,
+      "output": "{\"cwd\":\".\",\"pattern\":\"你好\",\"mode\":\"content\",\"matches\":[{\"file\":\"中文\\\\文件.txt\",\"line\":1,\"preview\":\"你好 hello\"}],\"rawOutput\":\"\\n.\\\\中文\\\\文件.txt:1:你好 hello\",\"engine\":\"ripgrep\"}"
+    },
+    {
+      "tool": "Grep",
+      "input": {
+        "pattern": "hello",
+        "path": "..",
+        "output_mode": "count",
+        "glob": "ws/sub/*.txt"
+      },
+      "native": true,
+      "output": "{\"cwd\":\"..\",\"pattern\":\"hello\",\"mode\":\"count\",\"counts\":[{\"file\":\"sub\\\\b.txt\",\"count\":1}],\"engine\":\"ripgrep\"}"
+    },
+    {
+      "tool": "Grep",
+      "input": {
+        "pattern": "nomatchzz"
+      },
+      "native": true,
+      "output": "{\"cwd\":\".\",\"pattern\":\"nomatchzz\",\"mode\":\"files_with_matches\",\"files\":[],\"engine\":\"ripgrep\"}"
+    },
+    {
+      "tool": "Glob",
+      "input": {
+        "pattern": "*",
+        "includeStats": false
+      },
+      "native": true,
+      "output": "{\"cwd\":\".\",\"pattern\":\"*\",\"matches\":[{\"path\":\"Zeta.txt\",\"type\":\"file\"},{\"path\":\"_under.txt\",\"type\":\"file\"},{\"path\":\"café.txt\",\"type\":\"file\"},{\"path\":\"crlf.txt\",\"type\":\"file\"},{\"path\":\"empty\",\"type\":\"directory\"},{\"path\":\"lf.txt\",\"type\":\"file\"},{\"path\":\"mixed.txt\",\"type\":\"file\"},{\"path\":\"new\",\"type\":\"directory\"},{\"path\":\"odd name.txt\",\"type\":\"file\"},{\"path\":\"quote.txt\",\"type\":\"file\"},{\"path\":\"sub\",\"type\":\"directory\"},{\"path\":\"unicode é.txt\",\"type\":\"file\"},{\"path\":\"w2.txt\",\"type\":\"file\"},{\"path\":\"w3.txt\",\"type\":\"file\"},{\"path\":\"中文\",\"type\":\"directory\"}]}"
+    },
+    {
+      "tool": "Glob",
+      "input": {
+        "pattern": "**/*.txt"
+      },
+      "native": true,
+      "output": "{\"cwd\":\".\",\"pattern\":\"**/*.txt\",\"matches\":[{\"path\":\"Zeta.txt\",\"type\":\"file\",\"size\":2,\"modifiedAt\":\"<time>\"},{\"path\":\"_under.txt\",\"type\":\"file\",\"size\":2,\"modifiedAt\":\"<time>\"},{\"path\":\"café.txt\",\"type\":\"file\",\"size\":13,\"modifiedAt\":\"<time>\"},{\"path\":\"crlf.txt\",\"type\":\"file\",\"size\":26,\"modifiedAt\":\"<time>\"},{\"path\":\"lf.txt\",\"type\":\"file\",\"size\":26,\"modifiedAt\":\"<time>\"},{\"path\":\"mixed.txt\",\"type\":\"file\",\"size\":15,\"modifiedAt\":\"<time>\"},{\"path\":\"new\\\\deep\\\\n.txt\",\"type\":\"file\",\"size\":6,\"modifiedAt\":\"<time>\"},{\"path\":\"odd name.txt\",\"type\":\"file\",\"size\":17,\"modifiedAt\":\"<time>\"},{\"path\":\"quote.txt\",\"type\":\"file\",\"size\":19,\"modifiedAt\":\"<time>\"},{\"path\":\"sub\\\\b.txt\",\"type\":\"file\",\"size\":13,\"modifiedAt\":\"<time>\"},{\"path\":\"sub\\\\deep\\\\d.txt\",\"type\":\"file\",\"size\":11,\"modifiedAt\":\"<time>\"},{\"path\":\"unicode é.txt\",\"type\":\"file\",\"size\":2,\"modifiedAt\":\"<time>\"},{\"path\":\"w2.txt\",\"type\":\"file\",\"size\":10,\"modifiedAt\":\"<time>\"},{\"path\":\"w3.txt\",\"type\":\"file\",\"size\":0,\"modifiedAt\":\"<time>\"},{\"path\":\"中文\\\\文件.txt\",\"type\":\"file\",\"size\":13,\"modifiedAt\":\"<time>\"}]}"
+    },
+    {
+      "tool": "Glob",
+      "input": {
+        "pattern": "sub/*"
+      },
+      "native": true,
+      "output": "{\"cwd\":\".\",\"pattern\":\"sub/*\",\"matches\":[{\"path\":\"sub\\\\.hidden\",\"type\":\"file\",\"size\":13,\"modifiedAt\":\"<time>\"},{\"path\":\"sub\\\\C.md\",\"type\":\"file\",\"size\":20,\"modifiedAt\":\"<time>\"},{\"path\":\"sub\\\\b.txt\",\"type\":\"file\",\"size\":13,\"modifiedAt\":\"<time>\"},{\"path\":\"sub\\\\deep\",\"type\":\"directory\",\"modifiedAt\":\"<time>\"}]}"
+    },
+    {
+      "tool": "Glob",
+      "input": {
+        "pattern": "SUB/*",
+        "includeStats": false
+      },
+      "native": true,
+      "output": "{\"cwd\":\".\",\"pattern\":\"SUB/*\",\"matches\":[{\"path\":\"SUB\\\\.hidden\",\"type\":\"file\"},{\"path\":\"SUB\\\\C.md\",\"type\":\"file\"},{\"path\":\"SUB\\\\b.txt\",\"type\":\"file\"},{\"path\":\"SUB\\\\deep\",\"type\":\"directory\"}]}"
+    },
+    {
+      "tool": "Glob",
+      "input": {
+        "pattern": "*.TXT"
+      },
+      "native": true,
+      "output": "{\"cwd\":\".\",\"pattern\":\"*.TXT\",\"matches\":[]}"
+    },
+    {
+      "tool": "Glob",
+      "input": {
+        "pattern": "sub",
+        "includeStats": false
+      },
+      "native": true,
+      "output": "{\"cwd\":\".\",\"pattern\":\"sub\",\"matches\":[{\"path\":\"sub\",\"type\":\"directory\"}]}"
+    },
+    {
+      "tool": "Glob",
+      "input": {
+        "pattern": "SUB",
+        "includeStats": false
+      },
+      "native": true,
+      "output": "{\"cwd\":\".\",\"pattern\":\"SUB\",\"matches\":[{\"path\":\"SUB\",\"type\":\"directory\"}]}"
+    },
+    {
+      "tool": "Glob",
+      "input": {
+        "pattern": "*",
+        "path": "sub"
+      },
+      "native": true,
+      "output": "{\"cwd\":\"sub\",\"pattern\":\"*\",\"matches\":[{\"path\":\"sub\\\\.hidden\",\"type\":\"file\",\"size\":13,\"modifiedAt\":\"<time>\"},{\"path\":\"sub\\\\C.md\",\"type\":\"file\",\"size\":20,\"modifiedAt\":\"<time>\"},{\"path\":\"sub\\\\b.txt\",\"type\":\"file\",\"size\":13,\"modifiedAt\":\"<time>\"},{\"path\":\"sub\\\\deep\",\"type\":\"directory\",\"modifiedAt\":\"<time>\"}]}"
+    },
+    {
+      "tool": "Glob",
+      "input": {
+        "pattern": "*",
+        "path": "{root}\\sub\\deep"
+      },
+      "native": true,
+      "output": "{\"cwd\":\"sub\\\\deep\",\"pattern\":\"*\",\"matches\":[{\"path\":\"sub\\\\deep\\\\d.txt\",\"type\":\"file\",\"size\":11,\"modifiedAt\":\"<time>\"}]}"
+    },
+    {
+      "tool": "Glob",
+      "input": {
+        "pattern": "*",
+        "path": "{msysroot}/sub"
+      },
+      "native": true,
+      "output": "{\"cwd\":\"sub\",\"pattern\":\"*\",\"matches\":[{\"path\":\"sub\\\\.hidden\",\"type\":\"file\",\"size\":13,\"modifiedAt\":\"<time>\"},{\"path\":\"sub\\\\C.md\",\"type\":\"file\",\"size\":20,\"modifiedAt\":\"<time>\"},{\"path\":\"sub\\\\b.txt\",\"type\":\"file\",\"size\":13,\"modifiedAt\":\"<time>\"},{\"path\":\"sub\\\\deep\",\"type\":\"directory\",\"modifiedAt\":\"<time>\"}]}"
+    },
+    {
+      "tool": "Glob",
+      "input": {
+        "pattern": "中文/*"
+      },
+      "native": true,
+      "output": "{\"cwd\":\".\",\"pattern\":\"中文/*\",\"matches\":[{\"path\":\"中文\\\\文件.txt\",\"type\":\"file\",\"size\":13,\"modifiedAt\":\"<time>\"}]}"
+    },
+    {
+      "tool": "Glob",
+      "input": {
+        "pattern": "*",
+        "path": "..",
+        "includeStats": false
+      },
+      "native": true,
+      "output": "{\"cwd\":\"..\",\"pattern\":\"*\",\"matches\":[{\"path\":\".\",\"type\":\"directory\"},{\"path\":\"..\\\\wörk 中文\",\"type\":\"directory\"}]}"
+    },
+    {
+      "tool": "Glob",
+      "input": {
+        "pattern": "{root}/*"
+      },
+      "output": "{\"cwd\":\".\",\"pattern\":\"{root}/*\",\"matches\":[]}"
+    },
+    {
+      "tool": "Glob",
+      "input": {
+        "pattern": "C:/x/*"
+      },
+      "output": "{\"cwd\":\".\",\"pattern\":\"C:/x/*\",\"matches\":[]}"
+    }
+  ]
+}

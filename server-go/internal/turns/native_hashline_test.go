@@ -95,6 +95,9 @@ func TestHashlineFixture(t *testing.T) {
 		}
 		got := jsjson.MarshalString(out)
 		want, _ := jsjson.Normalize(c.Output)
+		// Recorded on POSIX: Node on Windows names the file with
+		// backslashes ("subdir path"), as Go does.
+		want = []byte(osPaths(string(want), "sub/dir/f.txt"))
 		if got != string(want) {
 			t.Errorf("%s:\n got %s\nwant %s", c.Name, got, want)
 		}

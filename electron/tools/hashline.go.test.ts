@@ -187,6 +187,8 @@ describe('hashline mode (Go copy)', () => {
     it('matches the Go fixture', async () => {
         const want = await build();
         if (process.env.UPDATE_HASHLINE_FIXTURE === '1') writeFileSync(file, want);
-        expect(readFileSync(file, 'utf8')).toBe(want);
+        const recorded = readFileSync(file, 'utf8');
+        // Recorded on POSIX: on Windows the edit names its file with backslashes (as Go does there).
+        expect(process.platform === 'win32' ? recorded.replace('to sub/dir/f.txt', 'to sub\\\\dir\\\\f.txt') : recorded).toBe(want);
     });
 });

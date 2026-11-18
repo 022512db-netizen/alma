@@ -10464,6 +10464,53 @@ handed back to /turn/tool.
   (toWire's asJson): an undefined field is left out, as JSON.stringify
   leaves it out in node mode, where it used to arrive as null (seen as
   run_script's `"error":null` under ALMA_NODE_RUN_SCRIPT=1).
+- Windows (ported from Node at 7b0d9e725): nativeTools no longer returns
+  null on win32. Go runs Read, Write, Edit (str_replace and hashline),
+  Grep, Glob, AttemptCompletion, widgetReadme, widgetRenderer, pieChart,
+  barChart, AskUserQuestion and the three PresentationList* tools there
+  (nativeKindOnPlatform in electron/tools/nativeTool.ts). Bash, BashOutput,
+  KillShell, run_script, Skill, SlashCommand, ToolSearch, Task, TaskOutput,
+  Browser*, ChromeRelay*, WebFetch and WebSearch stay in Node on Windows.
+  Kill switch: ALMA_NODE_WIN_NATIVE_TOOLS=1 keeps every tool call in Node
+  on Windows only (ALMA_GO_NATIVE_TOOLS=0 still turns them off everywhere).
+  resolve/rel moved to native_path_other.go (POSIX, unchanged) and
+  native_path_windows.go: resolveWorkspacePath's `~`/`~/`, Git Bash's
+  /d/x -> D:\x (msysPathToWindows, `.` stopping at line terminators), a
+  drive-absolute path cleaned, anything else joined onto the root;
+  relativeToWorkspace is path.win32.relative, which gives the absolute
+  path for another drive. These go to Node: a rooted path with no drive
+  (\x takes the Node process's current drive), C:x, UNC and \\?\ paths, a
+  colon anywhere else (a: as a drive, file:stream), * ? " < > |, a segment
+  ending in a dot or a space, DOS device names (CON, NUL.txt, COM1, LPT¹),
+  NUL, and any letter whose case folding differs between JS toLowerCase and
+  Go's EqualFold (İ, Σ/σ/ς, µ, ſ, the Kelvin sign, U+FFFD). Glob: a
+  pattern with ':' and a junction or other non-file entry go to Node; on
+  Windows the walk keeps the directory's native order (f.ReadDir, not
+  sorted). fast-glob reads directories concurrently, so the order across
+  directories is not fixed, as on POSIX, and rg searches files on several
+  threads: both recorder and replay settle Glob's and Grep's order by file
+  and compare the sets. CRLF: Read, Edit and Write keep Node's line-ending
+  handling (the fixture's LF, CRLF and mixed files pin it). Grep spawns the
+  same rg with no shell, as Node does; on Windows both print .\ and
+  backslash paths. Task already went to Node on Windows (taskNeedsNode).
+  The existing POSIX unit tests now run on Windows too: their expected
+  paths are OS-spelled (osPaths), the Task ones skip there, and the
+  hashline fixture's one subdir name is compared with backslashes on
+  Windows, where Node prints it so as well.
+  Check: the contract harness cannot run on Windows (contract.sh needs
+  rsync, pgrep/pkill, POSIX process groups and kill -0, a native rebuild
+  of better-sqlite3/node-pty and pnpm build:server; seven contract files
+  use syscall, sh or SIGTERM). The closest honest check is a recording:
+  electron/tools/nativeWindows.go.test.ts runs Node's real tools on NTFS
+  with the real rg on windows-pc (UPDATE_NATIVE_WINDOWS=1 writes
+  testdata/native_windows.json: 79 path spellings, 53 Read/Write/Edit/
+  Grep/Glob calls against a tree of LF/CRLF/mixed, CJK, accented and
+  dotfiles under os.tmpdir()/alma-nw-fixture, a fixed name since '..' and
+  another drive's relative path carry it); native_windows_test.go
+  replays it in Go on Windows. A spelling Go takes must resolve and
+  relativise to Node's bytes, every call marked native must stay in Go,
+  and Go's output, error text and files after each write must be Node's.
+  The POSIX contract suites (node and go modes) cover the server.ts gate.
 - Still handed to Node over /turn/tool (checked against builtInTools,
   2026-11-19):
   - every Browser* tool outside the native app (Electron's

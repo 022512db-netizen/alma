@@ -62,3 +62,37 @@ export function tagNativeTool<T extends object>(
     (tool as any)[NATIVE_TOOL] = kind;
     return tool;
 }
+
+/**
+ * On Windows the Go turn runs only the tools whose win32 paths it matches
+ * (native_path_windows.go, pinned by nativeWindows.go.test.ts); Bash, Skill,
+ * SlashCommand, ToolSearch, Task, TaskOutput, the browsers and the web tools
+ * stay Node's there.
+ */
+const WINDOWS_NATIVE_KINDS: ReadonlySet<string> = new Set([
+    'Read',
+    'Write',
+    'Edit',
+    'EditHashline',
+    'Grep',
+    'Glob',
+    'AttemptCompletion',
+    'widgetReadme',
+    'widgetRenderer',
+    'pieChart',
+    'barChart',
+    'AskUserQuestion',
+    'PresentationListDesigns',
+    'PresentationListLayouts',
+    'PresentationListIcons',
+]);
+
+/** Go may run this kind on this platform. */
+export function nativeKindOnPlatform(kind: string, platform: NodeJS.Platform = process.platform): boolean {
+    return platform !== 'win32' || WINDOWS_NATIVE_KINDS.has(kind);
+}
+
+/** Every tool call stays in Node: ALMA_GO_NATIVE_TOOLS=0, or ALMA_NODE_WIN_NATIVE_TOOLS=1 on Windows. */
+export function nativeToolsOff(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): boolean {
+    return env.ALMA_GO_NATIVE_TOOLS === '0' || (platform === 'win32' && env.ALMA_NODE_WIN_NATIVE_TOOLS === '1');
+}

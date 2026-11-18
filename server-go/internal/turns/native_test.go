@@ -127,7 +127,7 @@ func TestNativeWorkspaceFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s := jsjson.MarshalString(ed); s != `{"file_path":"sub/f.txt","replacements":1,"changed":true,"preview":"héllo\nthere","start_line":2}` {
+	if s := jsjson.MarshalString(ed); s != osPaths(`{"file_path":"sub/f.txt","replacements":1,"changed":true,"preview":"héllo\nthere","start_line":2}`, "sub/f.txt") {
 		t.Errorf("edit: %s", s)
 	}
 	if _, err := w.read(jsjson.Obj("file_path", "missing.txt")); err != errNativeFallback {
@@ -154,7 +154,7 @@ func TestNativeGrep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s := jsjson.MarshalString(out); s != `{"cwd":".","pattern":"alpha","mode":"files_with_matches","files":["d/a.txt"],"engine":"ripgrep"}` {
+	if s := jsjson.MarshalString(out); s != osPaths(`{"cwd":".","pattern":"alpha","mode":"files_with_matches","files":["d/a.txt"],"engine":"ripgrep"}`, "./d/a.txt", "d/a.txt") {
 		t.Errorf("files: %s", s)
 	}
 	out, _ = w.grep(ctx, jsjson.Obj("pattern", "beta", "path", "d/a.txt", "output_mode", "content", "offset", float64(0)))
@@ -163,11 +163,11 @@ func TestNativeGrep(t *testing.T) {
 		t.Errorf("single file content: %s", s)
 	}
 	out, _ = w.grep(ctx, jsjson.Obj("pattern", "alpha", "path", ".", "output_mode", "content", "offset", float64(1)))
-	if s := jsjson.MarshalString(out); s != `{"cwd":".","pattern":"alpha","mode":"content","matches":[{"file":"d/a.txt","line":3,"preview":"alpha2"}],"rawOutput":"./d/a.txt:1:alpha\n./d/a.txt:3:alpha2\n","engine":"ripgrep"}` {
+	if s := jsjson.MarshalString(out); s != osPaths(`{"cwd":".","pattern":"alpha","mode":"content","matches":[{"file":"d/a.txt","line":3,"preview":"alpha2"}],"rawOutput":"./d/a.txt:1:alpha\n./d/a.txt:3:alpha2\n","engine":"ripgrep"}`, "./d/a.txt", "d/a.txt") {
 		t.Errorf("content offset: %s", s)
 	}
 	out, _ = w.grep(ctx, jsjson.Obj("pattern", "alpha", "path", ".", "output_mode", "count", "offset", float64(0)))
-	if s := jsjson.MarshalString(out); s != `{"cwd":".","pattern":"alpha","mode":"count","counts":[{"file":"d/a.txt","count":2}],"engine":"ripgrep"}` {
+	if s := jsjson.MarshalString(out); s != osPaths(`{"cwd":".","pattern":"alpha","mode":"count","counts":[{"file":"d/a.txt","count":2}],"engine":"ripgrep"}`, "./d/a.txt", "d/a.txt") {
 		t.Errorf("count: %s", s)
 	}
 	out, _ = w.grep(ctx, jsjson.Obj("pattern", "zzz", "path", ".", "output_mode", "files_with_matches", "offset", float64(0)))
@@ -195,4 +195,14 @@ func TestKeyedLocks(t *testing.T) {
 	if len(k.locks) != 0 {
 		t.Errorf("locks leaked: %d", len(k.locks))
 	}
+}
+
+// osPaths spells each of paths, inside the JSON text s, the way this OS's
+// tools print it: on Windows Node and Go both give backslashes.
+func osPaths(s string, paths ...string) string {
+	for _, p := range paths {
+		m := jsjson.MarshalString(filepath.FromSlash(p))
+		s = strings.ReplaceAll(s, p, m[1:len(m)-1])
+	}
+	return s
 }

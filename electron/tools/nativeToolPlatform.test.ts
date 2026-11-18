@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import { nativeKindOnPlatform, nativeToolsOff } from './nativeTool';
+
+// Windows: the Go turn runs only the tools whose win32 behaviour it matches
+// (server-go/internal/turns/native_path_windows.go); the rest go to Node.
+describe('native tools per platform', () => {
+    it('keeps the path-bound and shell tools in Node on Windows', () => {
+        for (const kind of ['Read', 'Write', 'Edit', 'EditHashline', 'Grep', 'Glob', 'AttemptCompletion', 'AskUserQuestion', 'PresentationListIcons']) {
+            expect(nativeKindOnPlatform(kind, 'win32')).toBe(true);
+        }
+        for (const kind of [
+            'Bash',
+            'BashOutput',
+            'KillShell',
+            'Skill',
+            'SlashCommand',
+            'ToolSearch',
+            'Task',
+            'TaskOutput',
+            'BrowserOpen',
+            'ChromeRelayClick',
+            'WebFetch',
+            'WebSearch',
+        ]) {
+            expect(nativeKindOnPlatform(kind, 'win32')).toBe(false);
+            expect(nativeKindOnPlatform(kind, 'darwin')).toBe(true);
+            expect(nativeKindOnPlatform(kind, 'linux')).toBe(true);
+        }
+    });
+
+    it('has a Windows-only kill switch', () => {
+        expect(nativeToolsOff('win32', {})).toBe(false);
+        expect(nativeToolsOff('win32', { ALMA_NODE_WIN_NATIVE_TOOLS: '1' })).toBe(true);
+        expect(nativeToolsOff('darwin', { ALMA_NODE_WIN_NATIVE_TOOLS: '1' })).toBe(false);
+        expect(nativeToolsOff('linux', { ALMA_GO_NATIVE_TOOLS: '0' })).toBe(true);
+        expect(nativeToolsOff('win32', { ALMA_GO_NATIVE_TOOLS: '0' })).toBe(true);
+    });
+});

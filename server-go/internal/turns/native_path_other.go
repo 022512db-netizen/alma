@@ -1,0 +1,38 @@
+//go:build !windows
+
+package turns
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// nativeWindows: the win32 rules apply (native_path_windows.go).
+const nativeWindows = false
+
+func (w *nativeWorkspace) resolve(target string) (string, error) {
+	if jsTrim(target) == "" {
+		return "", errNativeFallback
+	}
+	p := target
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil || home == "" {
+			return "", errNativeFallback
+		}
+		p = filepath.Join(home, p[1:])
+	}
+	if filepath.IsAbs(p) {
+		return filepath.Clean(p), nil
+	}
+	return filepath.Join(w.root, p), nil
+}
+
+func (w *nativeWorkspace) rel(p string) string {
+	r, err := filepath.Rel(w.root, p)
+	if err != nil || r == "" {
+		return "."
+	}
+	return r
+}

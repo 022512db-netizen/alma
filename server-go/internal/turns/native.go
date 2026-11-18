@@ -436,31 +436,8 @@ type nativeWorkspace struct {
 	hashline bool // Read prefixes LINE#HASH (native_hashline.go)
 }
 
-func (w *nativeWorkspace) resolve(target string) (string, error) {
-	if jsTrim(target) == "" {
-		return "", errNativeFallback
-	}
-	p := target
-	if p == "~" || strings.HasPrefix(p, "~/") {
-		home, err := os.UserHomeDir()
-		if err != nil || home == "" {
-			return "", errNativeFallback
-		}
-		p = filepath.Join(home, p[1:])
-	}
-	if filepath.IsAbs(p) {
-		return filepath.Clean(p), nil
-	}
-	return filepath.Join(w.root, p), nil
-}
-
-func (w *nativeWorkspace) rel(p string) string {
-	r, err := filepath.Rel(w.root, p)
-	if err != nil || r == "" {
-		return "."
-	}
-	return r
-}
+// resolve and rel are resolveWorkspacePath and relativeToWorkspace:
+// native_path_other.go (POSIX) and native_path_windows.go (win32).
 
 // ---- Read (read.ts + readTextPage.ts, text files) ----
 

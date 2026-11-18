@@ -75,6 +75,9 @@ func TestNativeGlob(t *testing.T) {
 			got = append(got, m.(*jsjson.Object).GetString("path"))
 		}
 		sort.Strings(got)
+		for i := range exp {
+			exp[i] = filepath.FromSlash(exp[i])
+		}
 		if strings.Join(got, ",") != strings.Join(exp, ",") {
 			t.Errorf("%s:\n got %v\nwant %v", pat, got, exp)
 		}
@@ -95,7 +98,8 @@ func TestNativeGlob(t *testing.T) {
 		t.Errorf("dir entry: %s", jsjson.MarshalString(m))
 	}
 	out, _ = w.glob(context.Background(), jsjson.Obj("pattern", "*", "path", "src/deep"))
-	if s := jsjson.MarshalString(out); !strings.HasPrefix(s, `{"cwd":"src/deep","pattern":"*","matches":[{"path":"src/deep/more","type":"directory","modifiedAt":"`) || !strings.Contains(s, `{"path":"src/deep/w.ts","type":"file","size":1,"modifiedAt":"`) {
+	if s := jsjson.MarshalString(out); !strings.HasPrefix(s, osPaths(`{"cwd":"src/deep","pattern":"*","matches":[{"path":"src/deep/more","type":"directory","modifiedAt":"`, "src/deep/more", "src/deep")) ||
+		!strings.Contains(s, osPaths(`{"path":"src/deep/w.ts","type":"file","size":1,"modifiedAt":"`, "src/deep/w.ts")) {
 		t.Errorf("cwd: %s", s)
 	}
 	if got := jsISOTime(time.Date(2026, 1, 2, 3, 4, 5, 678_900_000, time.UTC)); got != "2026-01-02T03:04:05.678Z" {

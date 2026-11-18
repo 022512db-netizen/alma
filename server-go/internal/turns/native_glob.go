@@ -106,6 +106,11 @@ func (w *nativeWorkspace) glob(ctx context.Context, in *jsjson.Object) (any, err
 		case st.Mode()&os.ModeSymlink != 0:
 			typ = "symlink"
 		}
+		// Windows: Go reports a junction or other reparse point as irregular,
+		// where Node's lstat may call it a symlink.
+		if nativeWindows && typ == "other" {
+			return nil, errNativeFallback
+		}
 		m := jsjson.Obj("path", w.rel(abs), "type", typ)
 		if includeStats {
 			if !st.IsDir() {
@@ -139,7 +144,7 @@ func globWalk(ctx context.Context, cwd string, p globPattern, add func(string) b
 		}
 		d := queue[0]
 		queue = queue[1:]
-		entries, err := os.ReadDir(filepath.Join(cwd, filepath.FromSlash(d.rel)))
+		entries, err := globReadDir(filepath.Join(cwd, filepath.FromSlash(d.rel)))
 		if err != nil {
 			continue // suppressErrors
 		}
@@ -158,6 +163,20 @@ func globWalk(ctx context.Context, cwd string, p globPattern, add func(string) b
 		}
 	}
 	return false, nil
+}
+
+// globReadDir lists a directory. On Windows it keeps the file system's order
+// (NTFS: case-insensitive), as fs.readdir does, rather than Go's byte order.
+func globReadDir(dir string) ([]os.DirEntry, error) {
+	if !nativeWindows {
+		return os.ReadDir(dir)
+	}
+	f, err := os.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return f.ReadDir(-1)
 }
 
 // globMatch: the path matches the segments (prefix: some path below it could).
@@ -193,6 +212,10 @@ func globMatch(ps []globSeg, xs []string, prefix bool) bool {
 // its matching segments; ok=false sends the call to Node.
 func compileGlob(pattern string) ([]globPattern, bool) {
 	if strings.ContainsAny(pattern, "\\()|") || strings.HasPrefix(pattern, "!") {
+		return nil, false
+	}
+	// Windows: C:/x/* is an absolute pattern to fast-glob.
+	if nativeWindows && strings.Contains(pattern, ":") {
 		return nil, false
 	}
 	expanded, ok := expandBraces(pattern, 0)

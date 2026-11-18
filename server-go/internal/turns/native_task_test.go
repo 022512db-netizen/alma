@@ -79,6 +79,7 @@ func fieldsMap(fs []nodebridge.TurnTaskField) (keys []string, vals map[string]st
 var uuidRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 func TestNativeTaskForeground(t *testing.T) {
+	skipTaskOnWindows(t)
 	tr, db, m := taskTurn(t)
 	b := &fakeTaskBridge{
 		begin: nodebridge.TurnTaskResponse{ThreadID: sp("th1"), ParentMessageID: sp("m1"), BoundaryThreadID: "th1", WorkspacePath: "/w",
@@ -126,6 +127,7 @@ func TestNativeTaskForeground(t *testing.T) {
 }
 
 func TestNativeTaskBackgroundAndResume(t *testing.T) {
+	skipTaskOnWindows(t)
 	tr, _, m := taskTurn(t)
 	b := &fakeTaskBridge{
 		begin: nodebridge.TurnTaskResponse{ThreadID: sp("th1"), ParentMessageID: sp("m2"), WorkspacePath: "/w", Resolved: &nodebridge.TurnTaskResolved{SubagentType: "explore"}},
@@ -160,6 +162,7 @@ func TestNativeTaskBackgroundAndResume(t *testing.T) {
 }
 
 func TestNativeTaskNodeKeeps(t *testing.T) {
+	skipTaskOnWindows(t)
 	tr, _, m := taskTurn(t)
 	b := &fakeTaskBridge{begin: nodebridge.TurnTaskResponse{Resolved: &nodebridge.TurnTaskResolved{SubagentType: "explore"}}}
 	for _, in := range []string{
@@ -217,5 +220,12 @@ func TestNativeTaskNodeKeeps(t *testing.T) {
 		if !errors.As(err, &ne) || ne.Msg != "node resolved" || len(b.reqs) != 1 || !b.reqs[0].Resolve {
 			t.Errorf("%s: %v %+v", in, err, b.reqs)
 		}
+	}
+}
+
+// skipTaskOnWindows: Task runs in Node on Windows (taskNeedsNode).
+func skipTaskOnWindows(t *testing.T) {
+	if nativeWindows {
+		t.Skip("Task goes to Node on Windows")
 	}
 }
