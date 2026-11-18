@@ -144,4 +144,20 @@ if (result.errors.length > 0) {
 const outfile = path.join(root, 'bin/server.mjs');
 await fs.writeFile(outfile, asciiBundle(await fs.readFile(outfile, 'utf8'), outfile));
 
-console.log('✅ Server bundled → bin/server.mjs');
+// The off-thread message scans (server.ts scanMessagesOffThread) load this
+// next to the bundle; without it they fall back to the main thread.
+const worker = await esbuild.build({
+    entryPoints: [path.join(root, 'electron/workers/messageScan.worker.ts')],
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    target: 'node18',
+    outfile: path.join(root, 'bin/messageScan.worker.js'),
+    external: ['better-sqlite3'],
+});
+if (worker.errors.length > 0) {
+    console.error('Worker build failed');
+    process.exit(1);
+}
+
+console.log('✅ Server bundled → bin/server.mjs, bin/messageScan.worker.js');

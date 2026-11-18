@@ -103,6 +103,7 @@ function copy(from: string, to: string) {
 
 const serverBundle = requireFile('bin/server.mjs', 'pnpm build:server');
 const tuiBundle = requireFile('bin/tui.mjs', 'pnpm build:tui');
+const scanWorker = requireFile('bin/messageScan.worker.js', 'pnpm build:server');
 const webDist = requireFile('web/dist/index.html', 'pnpm build:web');
 const vendorTools = ['bun', 'uv', 'rtk', 'lark-cli'].map(tool => ({
     tool,
@@ -122,6 +123,7 @@ fs.chmodSync(path.join(stage, 'runtime', 'node'), 0o755);
 const lib = path.join(stage, 'lib');
 copy(serverBundle, path.join(lib, 'server.mjs'));
 copy(tuiBundle, path.join(lib, 'tui.mjs'));
+copy(scanWorker, path.join(lib, 'messageScan.worker.js'));
 const dependencies = Object.fromEntries(RUNTIME_PACKAGES.map(pkg => [pkg, installedVersion(pkg)]));
 fs.writeFileSync(path.join(lib, 'package.json'), JSON.stringify({ name: 'alma-server-runtime', version, private: true, dependencies }, null, 2) + '\n');
 const npmCli = path.join(path.dirname(process.execPath), '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js');
@@ -137,7 +139,8 @@ execFileSync(npm[0], [...npm.slice(1), 'install', '--omit=dev', '--no-audit', '-
     // onnxruntime-node's postinstall otherwise downloads its CUDA provider on linux/x64.
     env: { ...process.env, ONNXRUNTIME_NODE_INSTALL_CUDA: 'skip' },
 });
-fs.rmSync(path.join(lib, 'package.json'));
+// The install manifest goes; what stays tells Node messageScan.worker.js is ESM.
+fs.writeFileSync(path.join(lib, 'package.json'), '{ "type": "module" }\n');
 // transformers' Node build never loads onnxruntime-web (its browser backend),
 // nor its own browser builds, wasm and source maps.
 fs.rmSync(path.join(lib, 'node_modules', 'onnxruntime-web'), { recursive: true, force: true });
