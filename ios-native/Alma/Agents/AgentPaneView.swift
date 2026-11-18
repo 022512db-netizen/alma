@@ -2367,7 +2367,12 @@ struct RailProbe: UIViewRepresentable {
     final class Probe: UIView {
         var report: (Bool) -> Void = { _ in }
 
-        override func didMoveToWindow() { super.didMoveToWindow(); check() }
+        override func didMoveToWindow() {
+            super.didMoveToWindow(); check()
+            #if DEBUG
+            if window != nil { WindowFit.devStale(from: self) }
+            #endif
+        }
         override func layoutSubviews() { super.layoutSubviews(); check() }
         override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); check() }
 
@@ -2380,6 +2385,7 @@ struct RailProbe: UIViewRepresentable {
 
         private func check() {
             guard let window else { return }
+            WindowFit.heal(from: self, in: window)
             if !awaitingTransition, let coordinator = owningController?.transitionCoordinator {
                 awaitingTransition = true
                 coordinator.animate(alongsideTransition: nil) { [weak self] _ in
