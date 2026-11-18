@@ -146,6 +146,7 @@ func (a *App) hdsSidebar(c *ui.Context, p *theme.Palette, op float32) {
 	card := ui.Column(c.Key("hdsCard")).Absolute().Left(sidebarMargin).Top(sidebarMargin).Bottom(sidebarMargin).Width(a.sb.width).
 		Background(p.Card).Border(1, p.CardEdge).Radius(17.875).
 		Shadow(0, 8, 32, -12, p.CardShadow).Clip()
+	w3Card(card) // w3_retro.go: the flush Explorer pane, as Alma's own sidebar
 	if op < 1 {
 		card.Opacity(op)
 	}
@@ -1256,6 +1257,8 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 	} else if hov && s.drag == nil {
 		b.Background(p.Foreground.Alpha(0.035))
 	}
+	retroActive := active && w3On()
+	fg = w3SideRow(c, b, active, fg) // w3_retro.go: the retro selection, as Alma's thread rows
 	b.Transition(colorFade(150 * time.Millisecond))
 	fg = fadeColor(b, fgKey{}, fg, 150*time.Millisecond)
 	sc := float32(1)
@@ -1270,7 +1273,7 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 		agent = cv.Pane.Agent
 	}
 	b.Children(func() {
-		if active {
+		if active && !retroActive {
 			ui.Box(c.Key("hl")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(7).Background(p.Foreground.Alpha(0.07)).PassThrough().
 				Transition(ui.ElementTransition{Animation: &hdsSpring, Match: hdsRowMatch{}})
 		}
@@ -1279,7 +1282,7 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 			m.Margin(4.5, 0, 0, 0)
 		}
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			t := a.hdsTitleFont(ui.Text(c, cv.Title), cv.Title).FontSize(13.5).LineHeight(20.0 / 13.5).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+			t := a.hdsTitleFont(ui.Text(c, cv.Title), cv.Title).FontSize(textSm).LineHeight(lhSm).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
 			if cv.Unread {
 				t.FontWeight(600).TextColor(p.Foreground)
 			} else {

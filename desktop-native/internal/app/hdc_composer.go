@@ -418,6 +418,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			ring, lift = 1, .06
 		}
 		card.Background(bg).Shadow(0, 0, 0, ring, p.Border).Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, lift))
+		w3Composer(card) // w3_retro.go: under a retro theme the field is the well, as Alma's composer
 		if dragging {
 			card.Border(1, p.Foreground.Alpha(.4)).BorderStyle(ui.BorderDashed)
 		}
@@ -455,7 +456,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			})
 			ta := ui.TextAreaBase(c.Key("ta"), &d.text).Lines(1, 9).MinHeight(44).FillWidth().
 				Placeholder(i18n.T("herdr.composer.placeholder", "Message {{name}}", "name", pane.AgentName())).
-				PlaceholderColor(p.MutedForeground.Alpha(.6)).TextColor(p.Foreground).FontSize(14).LineHeight(1.5).
+				PlaceholderColor(p.MutedForeground.Alpha(.6)).TextColor(p.Foreground).FontSize(textBody).LineHeight(1.5). // Alma's message size; Font Size zooms both
 				Padding(9.75, 13, 3.25, 13).Background(ui.Transparent).BorderWidth(0).
 				OnPaste(func(t string) bool { return a.hdcPaste(ps, d, t) }).
 				OnTextKey(func(k ui.TextKey) bool {
@@ -499,6 +500,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 					}
 					return false
 				})
+			w3Field(ta) // w3_retro.go: the sunken field, as Alma's composer
 			if d.caret >= 0 {
 				ta.SetTextSelection(d.caret, d.caret)
 				d.caret = -1

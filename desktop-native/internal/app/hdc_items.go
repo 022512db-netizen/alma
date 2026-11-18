@@ -38,6 +38,9 @@ func hdcDisplayQueued(text string) string {
 type hdcMd struct {
 	ready     bool
 	dark      bool
+	retro     string
+	gen       int
+	base      *markdown.Theme
 	reply     markdown.Options
 	note      markdown.Options
 	user      markdown.Options
@@ -53,10 +56,12 @@ func (a *App) hdcMarkdown(p *theme.Palette) *hdcMd {
 		m = &hdcMd{}
 		hdcMds[a] = m
 	}
-	if m.ready && m.dark == p.Dark {
+	// Keyed as Alma's own: a retro theme or a base46 swap restyles it too.
+	gen := a.x2ThemeGen(p)
+	if m.ready && m.dark == p.Dark && m.retro == w3Cur.name && m.gen == gen && m.base == s.prose.Theme {
 		return m
 	}
-	m.ready, m.dark = true, p.Dark
+	m.ready, m.dark, m.retro, m.gen, m.base = true, p.Dark, w3Cur.name, gen, s.prose.Theme
 	// A link opens in the system browser, as WebLink does; in a
 	// conversation on another computer, in that computer's browser.
 	click := func(url string, mods ui.Modifiers) bool {
@@ -87,13 +92,20 @@ func (a *App) hdcMarkdown(p *theme.Palette) *hdcMd {
 		o.Theme = &th
 	}
 	// .alma-prose sets line-height 1.6 over the wrappers' leading.
-	derive(&m.reply, 14.5, 1.6, p.Foreground)
+	// Alma's message size (13px; Font Size zooms the window), not a size
+	// of its own: pseudoyu saw herdr a size larger than Alma.
+	body := s.prose.Theme.FontSize
+	derive(&m.reply, body, 1.6, p.Foreground)
 	// origin b1cc02bd: an agent's reply was written for a terminal, where
 	// every newline is a new line (Response hardBreaks).
 	m.reply.HardBreaks = true
-	derive(&m.note, 13, 1.6, p.Foreground.Alpha(.9))
-	derive(&m.dialogRes, 13, 1.6, p.Foreground)
-	derive(&m.user, 14, 1.55, p.Foreground)
+	derive(&m.note, body, 1.6, p.Foreground.Alpha(.9))
+	derive(&m.dialogRes, body, 1.6, p.Foreground)
+	ufg := p.Foreground
+	if w3On() {
+		ufg = w3UserFg(p) // the retro bubble is a light field
+	}
+	derive(&m.user, textBody, 1.55, ufg)
 	m.user.Block, m.user.Code = nil, nil
 	// What a person typed is escaped line for line, and Default's math
 	// reads the escaped \( … \) as TeX: no math in a user's text.
@@ -284,7 +296,9 @@ func (a *App) hdcUserBubble(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *
 			if !cited {
 				rest = shown
 			}
-			ui.Column(c.Key("bubble")).MaxWidthPercent(100).Shrink(1).Radius(13).Background(p.Muted).Padding(8.125, 11.375).Selectable().Children(func() {
+			bubble := ui.Column(c.Key("bubble")).MaxWidthPercent(100).Shrink(1).Radius(13).Background(p.Muted).Padding(8.125, 11.375).Selectable()
+			w3Bubble(bubble, p) // w3_retro.go: the retro bubble, as Alma's user messages
+			bubble.Children(func() {
 				if cited {
 					card := a.hdcCiteCard(c, p, ps, it, quote)
 					if rest != "" {

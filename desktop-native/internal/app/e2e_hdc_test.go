@@ -246,6 +246,7 @@ func hdcE2ESetup(t *testing.T, dark bool) *hdcE2E {
 	a.post = p.post
 	view := func(c *ui.Context) {
 		pl := a.palette(c)
+		a.w3Begin(pl, nil) // the retro themes, as view.go reads them
 		cgDocRoot(ui.Box(c).Fill().Background(pl.Background)).Children(func() {
 			ui.Column(c.Key("hdc-e2e-main")).Fill().Padding(39, 0, 0, 266).Children(func() {
 				a.hdcPane(c, pl)
