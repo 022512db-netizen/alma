@@ -11397,6 +11397,21 @@ handed back to /turn/tool.
   message_updated and generation_completed frames and the stored row, run
   timings masked but their shape checked; node golden, go, go-proxy and
   the kill switch).
+- Turn finish, part 5 (channel replies): stay in Node, with the bots. A
+  Telegram, Discord, Feishu or Weixin reply is not sent by finalizeTurn: each
+  bridge (electron/channels/*-bridge.ts) is a /ws/threads client of Node's own
+  port and sends the reply when it reads generation_completed (and
+  message_delta / generation_error / generation_stopped) for a mapped thread,
+  reading the row from the database. A Go turn's frames are broadcast through
+  Node's broadcastThreadSync (threads.Service.Broadcast), so the bridges see
+  the same frames, in the same order, as for a Node turn, and part 4 keeps
+  message_updated and generation_completed byte-identical and the row written
+  before them. What is left is the bots' own work (the bot API sends, the
+  dedup guards, the tool-wait safety net, TTS), which lives with the bot
+  connections (long polling, the Discord gateway, the Feishu event consumer,
+  the Weixin getupdates loop) in Node; it moves when the bots do (B95).
+  finalizeTurn's only channel input, generation_completed's channelMapped
+  flag, is still computed by Node with the frame.
 - Plugin-provider account routes: POST /api/providers/:id/authenticate and
   /logout, GET /api/providers/:id/accounts, DELETE .../accounts/:accountId
   and POST .../refresh-quotas are Go's for an id that is not a plugin
