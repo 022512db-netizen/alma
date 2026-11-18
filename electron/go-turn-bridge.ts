@@ -304,6 +304,8 @@ export interface GoStreamSettings {
 }
 
 export type GoRowOp = 'first' | 'stream' | 'stopped' | 'read' | 'reindex';
+/** /turn/row ops: the GoRowOps, and `touch` (go-bridge(turn-row): the abort gate and injected parts of a streaming row Go writes itself). */
+type GoRowWireOp = GoRowOp | 'touch';
 
 export interface GoRowRequest {
     op: GoRowOp;
@@ -395,7 +397,7 @@ export interface GoTurnBeginHooks {
 /** Bash / subagent activity reaches Go at most this often per turn. */
 const ACTIVITY_NOTIFY_MS = 1_000;
 
-const ROW_OPS: ReadonlySet<string> = new Set(['first', 'stream', 'stopped', 'read', 'reindex']);
+const ROW_OPS: ReadonlySet<string> = new Set(['first', 'stream', 'stopped', 'read', 'reindex', 'touch']);
 /** Row ops a stopped turn may still run (its settle and its reads). */
 const ROW_OPS_AFTER_ABORT: ReadonlySet<string> = new Set(['stopped', 'read', 'reindex']);
 
@@ -1512,12 +1514,18 @@ export class GoTurnBridge {
     /** B3: one assistant-row operation (see GoRowRequest). */
     async row(body: unknown): Promise<BridgeResponse> {
         if (!isRecord(body) || typeof body.turnId !== 'string' || typeof body.op !== 'string' || !ROW_OPS.has(body.op)) {
-            return { status: 400, body: { error: 'turnId and op (first|stream|stopped|read|reindex) are required' } };
+            return { status: 400, body: { error: 'turnId and op (first|stream|stopped|read|reindex|touch) are required' } };
         }
         const bt = this.turns.get(body.turnId);
         if (!bt) return { status: 404, body: { error: 'unknown turn' } };
-        const op = body.op as GoRowOp;
+        const op = body.op as GoRowWireOp;
         if (bt.aborted && !ROW_OPS_AFTER_ABORT.has(op)) return { status: 200, body: { aborted: true } };
+        if (op === 'touch') {
+            // go-bridge(turn-row): Go writes this streaming row itself (server-go/internal/turns/streamrow.go).
+            this.touch(bt);
+            const injected = this.host.injectedParts?.(bt.attempt);
+            return { status: 200, body: { ...(injected && injected.length > 0 ? { injectedParts: toWire(injected) } : {}), aborted: false } };
+        }
         if ((op === 'first' || op === 'stream' || op === 'stopped') && !isRecord(body.message)) {
             return { status: 400, body: { error: `op ${op} needs a message` } };
         }

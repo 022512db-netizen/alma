@@ -10928,3 +10928,24 @@ handed back to /turn/tool.
   that is not valid UTF-8 defer to Node, as do backslashes, colons and a
   leading '/' in a Windows href. Contract: ct_favicon_test.go (21 layouts;
   first-href and candidate-order sabotage ⇒ red in go mode).
+- Streamed rows: a Go turn's /turn/row `stream` writes are Go's
+  (internal/turns/streamrow.go; ALMA_NODE_TURN_ROW=1 keeps them in Node).
+  Node's op for an existing row was UPDATE message = JSON.stringify(msg)
+  plus syncGalleryImagesForMessage's DELETE, with no FTS (skipFtsIndex), no
+  metadata and no broadcast. Go asks Node's new `touch` op for the abort
+  gate and injected parts, then runs the UPDATE (jsjson.Normalize, so the
+  bytes are JSON.stringify's) and the DELETE in one transaction, guarded by
+  metadata.stopped: when the row is missing or a stop already settled it,
+  nothing is written and Node's stream op decides as before. Order is
+  unchanged: stream writes and the stopped write stay serialized by rowMu
+  and stopTimer; `first`, `stopped`, `read` and `reindex` (and FTS) stay
+  Node's. Node keeps a snapshot that needs its storage transforms: a file
+  part (persistUIMessageImages), a tool output with image_base64 or
+  image_cache_file (externalizeToolImages), a tool-* output over 50,000
+  bytes (truncateFieldForStorage; computer-use excepted), a -0, and the
+  reasoningEnded write. Contract: ct_turn_row_go_test.go (raw stored row
+  while the reply is held, every row/state frame byte for byte, gallery
+  rows, FTS; node / go / go-proxy and go with the kill switch green;
+  Go writing without jsjson.Normalize ⇒ red in go mode). Known, not this
+  piece's: a Go turn's first row is the text-start snapshot ("text":""),
+  where Node's carries the first delta; the contract masks that one text.

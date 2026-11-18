@@ -324,6 +324,7 @@ type ctWS struct {
 	mu   sync.Mutex
 	cond *sync.Cond
 	msgs []map[string]any
+	raws []string // the frames of msgs, as sent
 	err  error
 }
 
@@ -352,6 +353,7 @@ func wsDial(t *testing.T, path string) *ctWS {
 				return
 			}
 			var m map[string]any
+			w.raws = append(w.raws, string(data))
 			if json.Unmarshal(data, &m) == nil {
 				w.msgs = append(w.msgs, m)
 			} else {
@@ -381,6 +383,16 @@ func (w *ctWS) mark() int {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return len(w.msgs)
+}
+
+// rawSince returns the frames received after mark, byte for byte.
+func (w *ctWS) rawSince(mark int) []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if mark > len(w.raws) {
+		return nil
+	}
+	return append([]string(nil), w.raws[mark:]...)
 }
 
 // since returns the messages received after mark.

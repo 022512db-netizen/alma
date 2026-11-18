@@ -589,6 +589,8 @@ type turn struct {
 	lastWrite    time.Time
 	pending      *ai.UIMessage // serialized only when written
 	pendingTimer *time.Timer
+	// streamRowLogged: the first streaming row Go wrote is logged (streamrow.go).
+	streamRowLogged bool
 }
 
 func (t *turn) abort() {
@@ -1522,6 +1524,10 @@ func (t *turn) writeLocked(msg *ai.UIMessage, ended bool) {
 		return
 	}
 	t.r.fence()
+	if !ended && t.streamRowGo(msg.ID, body) {
+		t.lastWrite = time.Now()
+		return
+	}
 	if _, err := t.row(nodebridge.RowStream, body, ended); err != nil {
 		log.Printf("[turns] turn %s: stream row: %v", t.p.TurnID, err)
 	}
