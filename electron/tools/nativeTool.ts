@@ -33,6 +33,7 @@ export function tagNativeTool<T extends object>(
         | 'BrowserOpen'
         | 'BrowserClick'
         | 'BrowserType'
+        | 'BrowserEval'
 ): T {
     (tool as any)[NATIVE_TOOL] = kind;
     return tool;

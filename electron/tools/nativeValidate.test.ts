@@ -7,7 +7,7 @@ vi.mock('electron', async () => await import('../headless/electron-shim'));
 import { askUserQuestionTool } from './askUserQuestion';
 import { attemptCompletionTool } from './attemptCompletion';
 import { bashTool } from './bash';
-import { browserClickTool, browserOpenTool, browserTypeTool } from './browser';
+import { browserClickTool, browserEvalTool, browserOpenTool, browserTypeTool } from './browser';
 import { bashOutputTool } from './bashOutput';
 import { editTool } from './edit';
 import { barChartTool, pieChartTool, widgetReadmeTool, widgetRendererTool } from './generativeUI';
@@ -55,6 +55,7 @@ const tools = {
     BrowserOpen: browserOpenTool,
     BrowserClick: browserClickTool,
     BrowserType: browserTypeTool,
+    BrowserEval: browserEvalTool,
 } as Record<string, { inputSchema: unknown }>;
 
 describe('native tool input validation fixture (Go native_validate.go)', () => {

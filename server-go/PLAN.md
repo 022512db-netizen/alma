@@ -10342,7 +10342,8 @@ handed back to /turn/tool.
   copy's running flag, a finished task sends bashOp consumed; a task not
   in the copy, or a lone surrogate, goes to Node. Contract:
   ct_taskoutput_go_test.go (background Task, GET /api/agents, TaskOutput).
-- BrowserOpen, BrowserClick and BrowserType in the native app's server
+- BrowserOpen, BrowserClick, BrowserType and BrowserEval in the native
+  app's server
   (turns/native_browser.go). There BrowserManager hands every Browser*
   call to nativeIabBrowser.ts, which asks the in-app browser host on
   /ws/iab-host, and the Go server holds that host (iabhost.Hub,
@@ -10355,11 +10356,14 @@ handed back to /turn/tool.
   Once a request is sent the call stays in Go. Go's zod copy validates
   the inputs. Contract: ct_browser_tools_test.go, run with
   ALMA_NATIVE_BUNDLE=1. Go's own host requests are numbered r<n>, and
-  Node's bridged ones n<n>.
+  Node's bridged ones n<n>. BrowserEval trims the code like JS trim and
+  drops trailing semicolons; a string value is the result as is, any
+  other value is JSON.stringify(v, null, 2) (jsonx.MarshalIndent, JS key
+  order), and an absent one is "". Every failure is the result's error.
 - Still handed to Node over /turn/tool (checked against builtInTools,
   2026-11-19):
   - BrowserScreenshot (image output; visionToolBlockReason),
-    BrowserRead/ReadDom (turndown, READ_DOM_SCRIPT), BrowserEval,
+    BrowserRead/ReadDom (turndown, READ_DOM_SCRIPT),
     BrowserBack/Forward/Reload (the settle wait), BrowserClose, and every
     Browser* tool outside the native app (Electron's BrowserWindow);
   - the 12 ChromeRelay* tools (Go owns the relay socket; the tools

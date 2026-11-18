@@ -35,14 +35,14 @@ import (
 
 // browserKind: the Browser* tools native_browser.go runs.
 func browserKind(kind string) bool {
-	return kind == "BrowserOpen" || kind == "BrowserClick" || kind == "BrowserType"
+	return kind == "BrowserOpen" || kind == "BrowserClick" || kind == "BrowserType" || kind == "BrowserEval"
 }
 
 // nativeNeedsRoot: the kinds that work in the turn's local workspace.
 func nativeNeedsRoot(kind string) bool {
 	switch kind {
 	case "AttemptCompletion", "widgetRenderer", "pieChart", "barChart", "widgetReadme", "Skill", "ToolSearch", "AskUserQuestion", "TaskOutput", "Task",
-		"BrowserOpen", "BrowserClick", "BrowserType":
+		"BrowserOpen", "BrowserClick", "BrowserType", "BrowserEval":
 		return false
 	}
 	return true
@@ -161,7 +161,7 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		tb, _ := t.r.Bridge.(TaskBridge)
 		m := t.r.Tasks
 		run = func(c context.Context) (any, error) { return t.nativeTask(c, tb, m, in, opts.ToolCallID) }
-	case "BrowserOpen", "BrowserClick", "BrowserType":
+	case "BrowserOpen", "BrowserClick", "BrowserType", "BrowserEval":
 		b := t.nativeBrowserFor()
 		if b == nil {
 			return nil, false, nil

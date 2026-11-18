@@ -230,6 +230,8 @@ export const browserEvalTool = tool({
         return browserManager.evaluate(code);
     },
 });
+// go-bridge(turns): native_browser.go runs it in the native app's server.
+tagNativeTool(browserEvalTool, 'BrowserEval');
 
 // ---- BrowserClose ----
 

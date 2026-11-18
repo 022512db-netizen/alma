@@ -139,6 +139,7 @@ var nativeSchemas = map[string][]nvField{
 	"SlashCommand": {{name: "command", kind: nvString, minLen: 1}},
 	"BrowserOpen":  {{name: "url", kind: nvURL}},
 	"BrowserClick": {nvStr("selector")},
+	"BrowserEval":  {nvStr("code")},
 	"BrowserType": {
 		nvStr("selector"),
 		nvStr("text"),

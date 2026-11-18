@@ -16867,7 +16867,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 // subagent itself (go-task-run.ts; ALMA_NODE_TASK_RUN=1: executeAgent runs it).
                 if (goTasksMirrorOn() && GO_TASKS_STORE && process.env.ALMA_NODE_TASK !== '1')
                     Object.assign(ask, { task: process.env.ALMA_NODE_TASK_RUN === '1' ? {} : { run: true } });
-                // BrowserOpen/Click/Type: in the native app's server they go to the in-app browser host, which Go holds (native_browser.go).
+                // BrowserOpen/Click/Type/Eval: in the native app's server they go to the in-app browser host, which Go holds (native_browser.go).
                 if (usesNativeIabBrowser() && process.env.ALMA_NODE_BROWSER_TOOLS !== '1') Object.assign(ask, { browser: {} });
                 const local =
                     !!root &&
@@ -16910,7 +16910,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         ? cfg.taskOutput !== undefined
                       : kind === 'Task'
                         ? cfg.task !== undefined
-                      : kind === 'BrowserOpen' || kind === 'BrowserClick' || kind === 'BrowserType'
+                      : kind === 'BrowserOpen' || kind === 'BrowserClick' || kind === 'BrowserType' || kind === 'BrowserEval'
                         ? cfg.browser !== undefined
                       : cfg.root === undefined
                         ? false

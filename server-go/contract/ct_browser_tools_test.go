@@ -14,7 +14,7 @@ import (
 )
 
 // TestCtBrowserToolsNative: in the native app's server (ALMA_NATIVE_BUNDLE=1)
-// BrowserOpen, BrowserClick and BrowserType go to the in-app browser host on
+// BrowserOpen, BrowserClick, BrowserType and BrowserEval go to the in-app browser host on
 // /ws/iab-host — through Node's nativeIabBrowser.ts (node mode) or the Go
 // turn's native_browser.go (go mode). The host gets the same requests (the
 // thread's workspace, bound tab or not) and the model the same results, the
@@ -52,6 +52,11 @@ func TestCtBrowserToolsNative(t *testing.T) {
 				return 500, map[string]any{}, true
 			}
 			return 200, map[string]any{"success": false, "error": "Not an input"}, true
+		case "eval":
+			if body["code"] == "boom" {
+				return 200, map[string]any{"success": false, "error": "ReferenceError: boom is not defined"}, true
+			}
+			return 200, map[string]any{"success": true, "value": map[string]any{"t": "CT Page", "n": []any{1, 2.5}}}, true
 		}
 		return 404, map[string]any{"error": "unexpected op " + op}, true
 	})
@@ -69,11 +74,13 @@ func TestCtBrowserToolsNative(t *testing.T) {
 		{ID: "call_bt_click_no", Name: "BrowserClick", Args: `{"selector":"#missing"}`},
 		{ID: "call_bt_type", Name: "BrowserType", Args: `{"selector":"#q","text":"héllo"}`},
 		{ID: "call_bt_type_err", Name: "BrowserType", Args: `{"selector":"#q","text":"x","pressEnter":true}`},
+		{ID: "call_bt_eval", Name: "BrowserEval", Args: `{"code":" document.title; "}`},
+		{ID: "call_bt_eval_err", Name: "BrowserEval", Args: `{"code":"boom"}`},
 	}
 	var evs []map[string]any
 	runTurn := func(tag string, calls []mockllm.ToolCall) {
 		var load []mockllm.ToolCall
-		for _, n := range []string{"BrowserOpen", "BrowserClick", "BrowserType"} {
+		for _, n := range []string{"BrowserOpen", "BrowserClick", "BrowserType", "BrowserEval"} {
 			load = append(load, mockllm.ToolCall{ID: "call_" + tag + "_load_" + n, Name: n, Args: `{}`})
 		}
 		loaded := load[len(load)-1].ID
@@ -139,6 +146,8 @@ func TestCtBrowserToolsNative(t *testing.T) {
 		"call_bt_click_no":      `{"success":false,"error":"Could not click #missing"}`,
 		"call_bt_type":          `{"success":false,"error":"Not an input"}`,
 		"call_bt_type_err":      `{"success":false,"error":"In-app browser type failed (HTTP 500).` + hint + `"}`,
+		"call_bt_eval":          `{"result":"{\n  \"n\": [\n    1,\n    2.5\n  ],\n  \"t\": \"CT Page\"\n}"}`,
+		"call_bt_eval_err":      `{"result":"","error":"ReferenceError: boom is not defined"}`,
 	}
 	for _, call := range calls {
 		got, ok := results[call.ID]
@@ -191,6 +200,8 @@ func TestCtBrowserToolsNative(t *testing.T) {
 		`click {"selector":"#missing","thread":"<thread>","workspace":"<ws>"}`,
 		`type {"pressEnter":false,"selector":"#q","text":"héllo","thread":"<thread>","workspace":"<ws>"}`,
 		`type {"pressEnter":true,"selector":"#q","text":"x","thread":"<thread>","workspace":"<ws>"}`,
+		`eval {"code":"document.title","thread":"<thread>","workspace":"<ws>"}`,
+		`eval {"code":"boom","thread":"<thread>","workspace":"<ws>"}`,
 	}
 	sort.Strings(got)
 	sort.Strings(wantReqs)

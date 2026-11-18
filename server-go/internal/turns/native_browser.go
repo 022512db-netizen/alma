@@ -1,6 +1,6 @@
 package turns
 
-// BrowserOpen, BrowserClick and BrowserType in the native desktop app's
+// BrowserOpen, BrowserClick, BrowserType and BrowserEval in the native desktop app's
 // server: nativeIabBrowser.ts sends each call to the app's in-app browser
 // host on /ws/iab-host, which the Go server holds (internal/iabhost). Node
 // sets TurnNativeTools.Browser only when its BrowserManager would take that
@@ -15,6 +15,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -152,6 +153,37 @@ func (b *nativeBrowser) action(ctx context.Context, op, fallback string, kv ...a
 	return jsjson.Obj("success", true), nil
 }
 
+// evaluate is NativeIabBrowser.evaluate (BrowserEval): every failure, the
+// host's included, is the result's error.
+func (b *nativeBrowser) evaluate(ctx context.Context, code string) (any, error) {
+	fail := func(msg string) (any, error) { return jsjson.Obj("result", "", "error", msg), nil }
+	// The host evaluates an expression: a trailing `;` would end it early.
+	r, err := b.call(ctx, "eval", "code", strings.TrimRight(jsTrim(code), ";"))
+	if err != nil {
+		var te *nativeToolError
+		if errors.As(err, &te) {
+			return fail(te.Msg)
+		}
+		return nil, err
+	}
+	if r.Val("success") == false {
+		msg, ok := iabErrorOf(r)
+		if !ok {
+			msg = "Script failed in the page."
+		}
+		return fail(msg)
+	}
+	// JSON.stringify(value, null, 2) ?? '': an absent value is undefined.
+	v, ok := r.Get("value")
+	s, isStr := v.(string)
+	switch {
+	case !ok:
+	case !isStr:
+		s = string(jsonx.MarshalIndent(v, "  "))
+	}
+	return jsjson.Obj("result", s), nil
+}
+
 func (t *turn) nativeBrowserFor() *nativeBrowser {
 	var h IABHost
 	if t.r.IAB != nil {
@@ -174,6 +206,8 @@ func browserRun(ctx context.Context, b *nativeBrowser, kind string, in *jsjson.O
 		sel := in.GetString("selector")
 		press, _ := in.Get("pressEnter")
 		return b.action(ctx, "type", "Could not type into "+sel, "selector", sel, "text", in.GetString("text"), "pressEnter", press == true)
+	case "BrowserEval":
+		return b.evaluate(ctx, in.GetString("code"))
 	}
 	return nil, errNativeFallback
 }

@@ -115,6 +115,9 @@
       "selector",
       "text",
       "pressEnter"
+    ],
+    "BrowserEval": [
+      "code"
     ]
   },
   "cases": [
@@ -1423,6 +1426,28 @@
       "input": {
         "selector": "#q"
       },
+      "output": null
+    },
+    {
+      "tool": "BrowserEval",
+      "input": {
+        "code": "document.title;",
+        "extra": 1
+      },
+      "output": {
+        "code": "document.title;"
+      }
+    },
+    {
+      "tool": "BrowserEval",
+      "input": {
+        "code": 5
+      },
+      "output": null
+    },
+    {
+      "tool": "BrowserEval",
+      "input": {},
       "output": null
     }
   ]
