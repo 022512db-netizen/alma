@@ -229,7 +229,15 @@ describe('MacNotificationWatcher', () => {
             dbPaths: [db],
             platform: 'darwin',
         });
-        const touch = (v: string) => fs.writeFileSync(db, v);
+        // The watcher re-reads only when size or mtime moved. Same-size writes a
+        // few ms apart can share an mtime on a coarse-clock filesystem (Linux,
+        // WSL), so each touch also steps the mtime forward a second.
+        let tick = Math.floor(Date.now() / 1000);
+        const touch = (v: string) => {
+            fs.writeFileSync(db, v);
+            tick += 1;
+            fs.utimesSync(db, tick, tick);
+        };
         return { w, batches, statuses, touch, setEnabled: (v: boolean) => (enabled = v), setMuted: (m: string[]) => (muted = m) };
     }
 

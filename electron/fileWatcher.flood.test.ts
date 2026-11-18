@@ -84,4 +84,24 @@ describe('watcher flood', () => {
         await wait(800);
         expect(events.map(e => e.path)).toContain('a.txt');
     }, 10_000);
+
+    it('reports changes in subdirectories, including ones made after it started, and skips ignored ones', async () => {
+        const dir = tempWorkspace(0);
+        fs.mkdirSync(path.join(dir, 'old', 'deep'), { recursive: true });
+        const events: FileChangeEvent[] = [];
+        workspaceFileWatcher.startWatching('nested-ws', dir, event => events.push(event));
+        await wait(300);
+        fs.writeFileSync(path.join(dir, 'old', 'deep', 'a.txt'), 'x');
+        fs.mkdirSync(path.join(dir, 'new'));
+        await wait(200);
+        fs.writeFileSync(path.join(dir, 'new', 'b.txt'), 'x');
+        fs.mkdirSync(path.join(dir, 'node_modules'));
+        await wait(200);
+        fs.writeFileSync(path.join(dir, 'node_modules', 'c.txt'), 'x');
+        await wait(800);
+        const paths = events.map(e => e.path);
+        expect(paths).toContain('old/deep/a.txt');
+        expect(paths).toContain('new/b.txt');
+        expect(paths.some(p => p.startsWith('node_modules'))).toBe(false);
+    }, 10_000);
 });

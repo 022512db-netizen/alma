@@ -16,6 +16,10 @@ beforeAll(() => {
     repo = path.join(tmp, 'repo');
     fs.mkdirSync(repo);
     git(repo, 'init', '-q');
+    // gitService's own commit runs plain git: give the repo an identity so it
+    // does not depend on the machine's (a Linux account with no full name has none).
+    git(repo, 'config', 'user.email', 'test@example.invalid');
+    git(repo, 'config', 'user.name', 'Alma Test');
     fs.writeFileSync(path.join(repo, 'a.txt'), 'a\n');
     git(repo, 'add', 'a.txt');
     git(repo, 'commit', '-q', '-m', 'init');

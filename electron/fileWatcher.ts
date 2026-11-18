@@ -2,7 +2,8 @@ import path from 'node:path';
 import { isPathWithin } from './pathContainment';
 import { isShadowRootName, resolveInsideWorkspace } from './workspaceShadow';
 import fs from 'node:fs/promises';
-import { watch as fsWatch, type Dirent, type FSWatcher } from 'node:fs';
+import { readdirSync, statSync, watch as fsWatch, type Dirent, type FSWatcher } from 'node:fs';
+import { EventEmitter } from 'node:events';
 import { resolveHostIdForPath } from './remote/remoteHostService';
 import { getRemoteDaemon } from './remote/daemonManager';
 
@@ -59,8 +60,106 @@ const FLOOD_QUIET_MS = 1000;
 // A flood that never goes quiet (a long build) still refreshes this often.
 const FLOOD_MAX_WAIT_MS = 5000;
 
+// Most directories one Linux workspace watch holds (one inotify watch each).
+const LINUX_WATCH_DIR_CAP = 8192;
+
+type TreeWatchListener = (eventType: string, filename: string) => void;
+
+interface TreeWatch {
+    close(): void;
+    on(event: 'error', listener: (error: Error) => void): unknown;
+}
+
+/**
+ * A recursive watch on Linux, built from one plain fs.watch per directory.
+ * Node's own `recursive: true` on Linux is a JS emulation that does work in
+ * proportion to the tree on every event: 3000 new files blocked the event
+ * loop for 23 s on Ubuntu (WSL), so a build or an unzip froze the server.
+ * Ignored directories (node_modules, .git, build output…) are never watched.
+ * Emits 'error' only for the root; a subdirectory that fails is dropped.
+ */
+class LinuxTreeWatcher extends EventEmitter {
+    private dirs = new Map<string, FSWatcher>();
+    private closed = false;
+    private capWarned = false;
+
+    constructor(
+        private root: string,
+        private listener: TreeWatchListener
+    ) {
+        super();
+        this.watchDir('', true);
+    }
+
+    private watchDir(rel: string, isRoot = false): void {
+        if (this.closed || this.dirs.has(rel)) return;
+        if (this.dirs.size >= LINUX_WATCH_DIR_CAP) {
+            if (!this.capWarned) console.warn(`[FileWatcher] ${this.root}: over ${LINUX_WATCH_DIR_CAP} directories, deeper ones are not watched`);
+            this.capWarned = true;
+            return;
+        }
+        const abs = rel ? path.join(this.root, rel) : this.root;
+        let watcher: FSWatcher;
+        try {
+            watcher = fsWatch(abs, { persistent: true }, (eventType, name) => this.onEvent(rel, eventType, name?.toString()));
+        } catch (error) {
+            if (isRoot) throw error;
+            return;
+        }
+        watcher.on('error', error => {
+            if (isRoot) this.emit('error', error);
+            else this.dropDir(rel);
+        });
+        this.dirs.set(rel, watcher);
+        let entries: Dirent[];
+        try {
+            entries = readdirSync(abs, { withFileTypes: true });
+        } catch {
+            return;
+        }
+        for (const entry of entries) {
+            if (!entry.isDirectory()) continue;
+            const child = rel ? `${rel}/${entry.name}` : entry.name;
+            if (!shouldIgnore(child)) this.watchDir(child);
+        }
+    }
+
+    private dropDir(rel: string): void {
+        for (const [dir, watcher] of this.dirs) {
+            if (dir === rel || dir.startsWith(`${rel}/`)) {
+                watcher.close();
+                this.dirs.delete(dir);
+            }
+        }
+    }
+
+    private onEvent(rel: string, eventType: string, name: string | undefined): void {
+        if (this.closed || !name) return;
+        const relPath = rel ? `${rel}/${name}` : name;
+        this.listener(eventType, relPath);
+        if (eventType !== 'rename' || shouldIgnore(relPath)) return;
+        const stats = statSync(path.join(this.root, relPath), { throwIfNoEntry: false });
+        if (stats?.isDirectory()) this.watchDir(relPath);
+        else if (!stats) this.dropDir(relPath);
+    }
+
+    close(): void {
+        this.closed = true;
+        for (const watcher of this.dirs.values()) watcher.close();
+        this.dirs.clear();
+    }
+}
+
+/** fs.watch recursive: native on macOS (FSEvents) and Windows; per-directory on Linux. */
+function watchTree(root: string, listener: TreeWatchListener): TreeWatch {
+    if (process.platform === 'linux') return new LinuxTreeWatcher(root, listener);
+    return fsWatch(root, { recursive: true, persistent: true }, (eventType, filename) => {
+        if (filename) listener(eventType, filename.toString());
+    });
+}
+
 class WorkspaceFileWatcher {
-    private watchers = new Map<string, FSWatcher>();
+    private watchers = new Map<string, TreeWatch>();
     private callbacks = new Map<string, Set<FileChangeCallback>>();
     private watcherFailed = new Map<string, boolean>();
     private debounceTimers = new Map<string, NodeJS.Timeout>();
@@ -89,13 +188,10 @@ class WorkspaceFileWatcher {
         }
 
         try {
-            // Use native fs.watch with recursive option - single watcher for entire tree
-            // This is supported on macOS (FSEvents) and Windows (ReadDirectoryChangesW)
-            const watcher = fsWatch(workspacePath, { recursive: true, persistent: true }, (eventType, filename) => {
-                if (!filename) return;
-
+            // One recursive watch for the whole tree (see watchTree).
+            const watcher = watchTree(workspacePath, (eventType, filename) => {
                 // Normalize path separators
-                const relativePath = filename.toString().replace(/\\/g, '/');
+                const relativePath = filename.replace(/\\/g, '/');
 
                 // Skip ignored paths
                 if (shouldIgnore(relativePath)) {
