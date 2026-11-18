@@ -2037,7 +2037,12 @@ export async function executeAgent(
                     onStreamError: error => {
                         console.error('[Subagent] Stream error:', error);
                         agentTracingService.recordError(traceMsgId, error);
-                        if (!streamError) streamError = error;
+                        // The streamText loop below takes streamError only from
+                        // readUIMessageStream's onError, which runs with progress
+                        // and sees the error chunk's text as a plain Error (not
+                        // the provider's AI_APICallError); without progress the
+                        // thrown error is the cause.
+                        if (progress && !streamError) streamError = new Error(error instanceof Error ? error.message : String(error));
                     },
                 },
                 abortSignal
