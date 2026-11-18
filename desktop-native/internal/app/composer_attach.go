@@ -19,6 +19,7 @@ import (
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -148,36 +149,47 @@ func (a *App) cmpAddImage(key, name string, data []byte, mediaType string, size 
 		}
 		parts, err := d1CompressSlices(data)
 		if err != nil {
-			fail()
+			fail() // not an image it can read: retrying would not help
 			return
 		}
-		atts := make([]*cmpAtt, 0, len(parts))
-		for i, part := range parts {
-			up, err := cl.CmpUploadImage(a.ctx, part.JPEG, "image/jpeg")
-			if err != nil {
-				fail()
-				return
-			}
-			var src ui.ImageSource
-			if part.Thumb != nil {
-				src = ui.NewBitmap(part.Thumb)
-			}
-			at := &cmpAtt{name: name, mediaType: mt, size: size, dataURL: up.URL, thumb: src}
-			if len(parts) > 1 {
-				at.name, at.mediaType, at.size = d1SliceName(name, i, len(parts)), "image/jpeg", int64(len(part.JPEG))
-			}
-			atts = append(atts, at)
-		}
-		a.update(func() {
-			if ph == nil {
-				for _, at := range atts {
-					a.cmpAppend(key, at)
-				}
-				return
-			}
-			a.ux24Replace(key, ph, atts)
-		})
+		a.cmpUploadParts(cl, key, &ph, name, mt, size, parts)
 	}()
+}
+
+// cmpUploadParts uploads an image's compressed parts and puts them where
+// its chip *php is (read on the UI thread only); when one fails, the chip stays, marked, and a click on
+// it uploads again (ux_attretry.go).
+func (a *App) cmpUploadParts(cl *api.Client, key string, php **cmpAtt, name, mt string, size int64, parts []d1ImagePart) {
+	atts := make([]*cmpAtt, 0, len(parts))
+	for i, part := range parts {
+		up, err := cl.CmpUploadImage(a.ctx, part.JPEG, "image/jpeg")
+		if err != nil {
+			a.update(func() {
+				ph := *php
+				a.attUploadFailed(key, ph, name, parts, func() { a.cmpUploadParts(cl, key, &ph, name, mt, size, parts) })
+			})
+			return
+		}
+		var src ui.ImageSource
+		if part.Thumb != nil {
+			src = ui.NewBitmap(part.Thumb)
+		}
+		at := &cmpAtt{name: name, mediaType: mt, size: size, dataURL: up.URL, thumb: src}
+		if len(parts) > 1 {
+			at.name, at.mediaType, at.size = d1SliceName(name, i, len(parts)), "image/jpeg", int64(len(part.JPEG))
+		}
+		atts = append(atts, at)
+	}
+	a.update(func() {
+		ph := *php
+		if ph == nil {
+			for _, at := range atts {
+				a.cmpAppend(key, at)
+			}
+			return
+		}
+		a.ux24Replace(key, ph, atts)
+	})
 }
 
 func (a *App) cmpAppend(key string, at *cmpAtt) {
@@ -336,7 +348,9 @@ func (a *App) cmpAttChip(c *ui.Context, p *theme.Palette, key string, at *cmpAtt
 		chip.Transition(colorFade(hoverDuration))
 	}
 	chip.Children(func() {
-		if at.uploading { // ux24_upload.go
+		if at.failed { // ux_attretry.go
+			a.attFailedThumb(c, p, at)
+		} else if at.uploading { // ux24_upload.go
 			ui.Box(c).Size(32.5, 32.5).Radius(cmpRadiusLg).Shrink(0).Background(p.Muted).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 				pjSpinner(c, 16.25, p.MutedForeground)
 			})
@@ -352,7 +366,9 @@ func (a *App) cmpAttChip(c *ui.Context, p *theme.Palette, key string, at *cmpAtt
 		}
 		ui.Column(c).Shrink(1).MinWidth(0).Children(func() {
 			ui.Text(c, at.name).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
-			if at.size > 0 {
+			if at.failed {
+				ui.Text(c, i18n.T("chat.uploadFailedRetry", "Upload failed · Retry")).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).MaxLines(1)
+			} else if at.size > 0 {
 				ui.Text(c, cmpFileSize(at.size)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 			}
 		})
@@ -368,6 +384,13 @@ func (a *App) cmpAttChip(c *ui.Context, p *theme.Palette, key string, at *cmpAtt
 			a.ux27RemoveAtt(key, at) // ⌘Z brings it back (ux27_attundo.go)
 		}
 	})
+	if at.failed {
+		chip.Border(1, p.Destructive.Alpha(.5)).Cursor(ui.CursorPointer).Tooltip(i18n.T("chat.retryUpload", "Retry upload"))
+		if chip.Clicked() && at.retry != nil {
+			at.retry()
+		}
+		return
+	}
 	view := ux25AttViewable(at) // ux25_queuepics.go
 	if view {
 		chip.Cursor(ui.CursorPointer)

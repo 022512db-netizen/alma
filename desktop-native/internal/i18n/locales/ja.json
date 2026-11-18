@@ -202,6 +202,10 @@
             "copy": "リンクをコピー"
         },
         "sendAfterUpload": "アップロード完了後に送信",
+        "uploadFailedRetry": "アップロード失敗 · 再試行",
+        "retryUpload": "もう一度アップロード",
+        "uploadFailedToast": "{{name}} をアップロードできませんでした。クリックして再試行します。",
+        "uploadFailedBlocks": "アップロードできなかった画像があります。再試行するか削除してから送信してください。",
         "find": {
             "placeholder": "スレッド内を検索",
             "previous": "前の一致",

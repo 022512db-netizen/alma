@@ -149,6 +149,8 @@ type cmpAtt struct {
 	filePath  string // non-image files on disk
 	thumb     ui.ImageSource
 	uploading bool
+	failed    bool   // ux_attretry.go: its upload failed; the chip retries it
+	retry     func() // ux_attretry.go
 }
 
 func (a *App) cmpInit() {
@@ -753,6 +755,9 @@ func (a *App) cmpCanSubmit(key, text string) bool {
 // cmpSubmit is handleSubmit for both composers: /compact, the queue while
 // the model answers, a new thread from home, else a turn.
 func (a *App) cmpSubmit(key, text string) bool {
+	if a.attFailedBlocks(key) { // ux_attretry.go
+		return false
+	}
 	if a.ux24Uploading(key) && strings.TrimSpace(strings.ToLower(text)) != "/compact" {
 		a.ux24Hold(key, text) // ux24_upload.go: it goes when the uploads land
 		return true
@@ -810,7 +815,7 @@ func (a *App) cmpSubmit(key, text string) bool {
 func (a *App) cmpTakeReadyAtts(key string, take bool) []*cmpAtt {
 	var ready, rest []*cmpAtt
 	for _, at := range a.cmp.atts[key] {
-		if at.uploading {
+		if at.uploading || at.failed {
 			rest = append(rest, at)
 		} else {
 			ready = append(ready, at)

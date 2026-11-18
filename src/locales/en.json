@@ -202,6 +202,10 @@
             "copy": "Copy Link"
         },
         "sendAfterUpload": "Sends when the upload finishes",
+        "uploadFailedRetry": "Upload failed · Retry",
+        "retryUpload": "Retry upload",
+        "uploadFailedToast": "Couldn't upload {{name}}. Click it to retry.",
+        "uploadFailedBlocks": "An image didn't upload. Retry it or remove it, then send.",
         "find": {
             "placeholder": "Find in thread",
             "previous": "Previous match",

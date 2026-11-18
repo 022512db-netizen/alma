@@ -202,6 +202,10 @@
             "copy": "复制链接"
         },
         "sendAfterUpload": "上传完成后发送",
+        "uploadFailedRetry": "上传失败 · 重试",
+        "retryUpload": "重新上传",
+        "uploadFailedToast": "{{name}} 上传失败，点击它重试。",
+        "uploadFailedBlocks": "有一张图片没有上传成功，请重试或移除后再发送。",
         "find": {
             "placeholder": "在对话中查找",
             "previous": "上一个",
