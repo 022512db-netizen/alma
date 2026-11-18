@@ -34,6 +34,16 @@ export type PiAgent = 'pi' | 'omp';
 
 export const isPiAgent = (agent: string | null | undefined): agent is PiAgent => agent === 'pi' || agent === 'omp';
 
+/**
+ * A pane's session as phones and the desktop are given it: an omp session is
+ * a pi session file, and every client opens pi's chats (and none knows omp's),
+ * so it goes out as pi's, as Herdr.app's panes already do (core-source.ts).
+ * Null when it needs no change.
+ */
+export function ompSessionAsPi<S extends { agent?: string | null; value?: string | null }>(s: S | null | undefined): (S & { agent: 'pi' }) | null {
+    return s?.agent === 'omp' && s.value ? { ...s, agent: 'pi' } : null;
+}
+
 function piSessionDir(home: string, cwd: string, agent: PiAgent = 'pi'): string {
     if (agent === 'omp') return path.join(home, '.omp', 'agent', 'sessions', ompSessionDirName(real(cwd), real(home), real(os.tmpdir())));
     return path.join(home, '.pi', 'agent', 'sessions', `--${cwd.replace(/^[/\\]/, '').replace(/[/\\:]/g, '-')}--`);
@@ -176,8 +186,8 @@ export function piResumes(argv: readonly string[] | null | undefined): boolean {
  * unnamed, so its chat stayed empty while pi worked. "resume" is what Alma
  * names: a session that already began, taken up by the pane.
  */
-export function piSessionReport(paneId: string, sessionId: string, now = Date.now()) {
-    return { pane_id: paneId, source: 'herdr:pi', agent: 'pi', seq: now * 1_000_000, agent_session_id: sessionId, session_start_source: 'resume' };
+export function piSessionReport(paneId: string, sessionId: string, now = Date.now(), agent: PiAgent = 'pi') {
+    return { pane_id: paneId, source: `herdr:${agent}`, agent, seq: now * 1_000_000, agent_session_id: sessionId, session_start_source: 'resume' };
 }
 
 /**
@@ -191,20 +201,22 @@ export class PiSessionFinder {
 
     constructor(private readonly home = os.homedir()) {}
 
-    find(panes: UnnamedPiPane[], now = Date.now()): { paneId: string; sessionId: string }[] {
-        const missing = panes.filter(p => p.agent === 'pi' && !p.agent_session?.value && (p.foreground_cwd || p.cwd));
+    find(panes: UnnamedPiPane[], now = Date.now()): { paneId: string; sessionId: string; agent: PiAgent }[] {
+        const missing = panes.filter(p => isPiAgent(p.agent) && !p.agent_session?.value && (p.foreground_cwd || p.cwd));
         for (const id of this.firstSeen.keys()) if (!missing.some(p => p.pane_id === id)) this.firstSeen.delete(id);
         if (missing.length === 0) return [];
         const claimed = new Set(panes.map(p => p.agent_session?.value).filter(Boolean));
         const folder = (p: UnnamedPiPane) => (p.foreground_cwd || p.cwd)!;
-        const out: { paneId: string; sessionId: string }[] = [];
+        const out: { paneId: string; sessionId: string; agent: PiAgent }[] = [];
         for (const p of missing) {
+            // omp keeps its sessions apart from pi's, under ~/.omp.
+            const agent = p.agent as PiAgent;
             if (!this.firstSeen.has(p.pane_id)) this.firstSeen.set(p.pane_id, now);
-            const alone = missing.filter(q => folder(q) === folder(p)).length === 1;
-            const id = piSessionIn(this.home, folder(p), this.firstSeen.get(p.pane_id)! - 60_000, claimed, alone);
+            const alone = missing.filter(q => q.agent === agent && folder(q) === folder(p)).length === 1;
+            const id = piSessionIn(this.home, folder(p), this.firstSeen.get(p.pane_id)! - 60_000, claimed, alone, -Infinity, agent);
             if (!id) continue;
             claimed.add(id);
-            out.push({ paneId: p.pane_id, sessionId: id });
+            out.push({ paneId: p.pane_id, sessionId: id, agent });
         }
         return out;
     }

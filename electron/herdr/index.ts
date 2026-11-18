@@ -25,7 +25,7 @@ import { HerdrCoreSetup } from './core-setup';
 import { ClaudeModelConfigReader, type ClaudeModelConfig } from './claude-models';
 import { ClaudeSessionFinder, claudeConfigDirs, claudeSessionReport } from './claude-session';
 import { CodexSessionFinder } from './codex-session';
-import { isPiAgent, PiSessionFinder, piSessionReport } from './pi-session';
+import { isPiAgent, ompSessionAsPi, PiSessionFinder, piSessionReport } from './pi-session';
 import { AgySessions, findAgyTranscript } from './agy-session';
 import { listFolders, makeFolder, paneFilePath } from './files';
 import { macDisplayName } from '../mobile-identity';
@@ -387,12 +387,15 @@ class HerdrService {
             // the truth; a guess from the pane's folder only fills a gap.
             const found = pane.agent === 'agy' ? this.agy.get(id) : undefined;
             const agy = found && (found.sure || !(pane as unknown as PaneSession).agent_session?.value) ? found.id : undefined;
-            if (!title && !asks && !kind && !agy) return undefined;
+            // omp's chat opens as pi's (see ompSessionAsPi).
+            const omp = agy ? null : ompSessionAsPi((pane as unknown as PaneSession).agent_session);
+            if (!title && !asks && !kind && !agy && !omp) return undefined;
             return {
                 ...(title ? { turn_title: title } : {}),
                 ...(asks ? { agent_status: 'blocked' } : {}),
                 ...(kind ? { blocked_kind: kind } : {}),
                 ...(agy ? { agent_session: { agent: 'agy', kind: 'id', value: agy } } : {}),
+                ...(omp ? { agent_session: omp } : {}),
             };
         });
         this.hub.join(message => {
@@ -556,14 +559,14 @@ class HerdrService {
         const panes = ((snapshot as { panes?: PaneSession[] } | null)?.panes ?? [])
             .filter(p => !isCoreId(p.pane_id))
             .map(p =>
-                p.agent === 'pi' && p.agent_session?.value && this.namedPi.get(p.pane_id) === p.agent_session.value ? { ...p, agent_session: null } : p
+                isPiAgent(p.agent) && p.agent_session?.value && this.namedPi.get(p.pane_id) === p.agent_session.value ? { ...p, agent_session: null } : p
             );
-        for (const id of this.namedPi.keys()) if (!panes.some(p => p.pane_id === id && p.agent === 'pi')) this.namedPi.delete(id);
-        for (const { paneId, sessionId } of this.piSessions.find(panes)) {
+        for (const id of this.namedPi.keys()) if (!panes.some(p => p.pane_id === id && isPiAgent(p.agent))) this.namedPi.delete(id);
+        for (const { paneId, sessionId, agent } of this.piSessions.find(panes)) {
             if (this.namedPi.get(paneId) === sessionId) continue;
             this.namedPi.set(paneId, sessionId);
             this.client
-                .call('pane.report_agent_session', piSessionReport(paneId, sessionId), 2_000)
+                .call('pane.report_agent_session', piSessionReport(paneId, sessionId, Date.now(), agent), 2_000)
                 .catch(err => console.warn(`[herdr] naming ${paneId}'s pi session failed: ${err}`));
         }
     }

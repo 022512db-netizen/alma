@@ -3,7 +3,16 @@ import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { chatSessionLeft } from './index';
-import { PiSessionFinder, ompSessionDirName, piResumes, piScreenShowsNewSession, piSessionIn, piSessionReport, piSessionTouchedSince } from './pi-session';
+import {
+    PiSessionFinder,
+    ompSessionAsPi,
+    ompSessionDirName,
+    piResumes,
+    piScreenShowsNewSession,
+    piSessionIn,
+    piSessionReport,
+    piSessionTouchedSince,
+} from './pi-session';
 
 const A = '/work/app';
 const B = '/work/other';
@@ -34,7 +43,7 @@ describe('pi sessions for herdr panes without the pi extension (Discord: oioio)'
             { pane_id: 'p2', agent: 'pi', cwd: A },
         ];
         // Two pis in the folder: only the one file begun since names one of them.
-        expect(finder.find(panes, now)).toEqual([{ paneId: 'p1', sessionId: 'new-one' }]);
+        expect(finder.find(panes, now)).toEqual([{ paneId: 'p1', sessionId: 'new-one', agent: 'pi' }]);
     });
 
     it('a pi alone in its folder gets the session written to last; named panes and other agents are left alone', () => {
@@ -48,7 +57,33 @@ describe('pi sessions for herdr panes without the pi extension (Discord: oioio)'
             { pane_id: 'p2', agent: 'pi', cwd: B, agent_session: { value: 'claimed' } },
             { pane_id: 'p3', agent: 'claude', cwd: A },
         ];
-        expect(finder.find(panes, now)).toEqual([{ paneId: 'p1', sessionId: 'resumed' }]);
+        expect(finder.find(panes, now)).toEqual([{ paneId: 'p1', sessionId: 'resumed', agent: 'pi' }]);
+    });
+
+    it("names an omp pane by the session omp began under ~/.omp, and tells herdr it is omp's", () => {
+        const now = Date.parse('2026-11-01T03:00:00Z');
+        write(A, now + 5_000, 'pis-own');
+        const dir = path.join(home, '.omp', 'agent', 'sessions', `--${A.slice(1).replace(/\//g, '-')}--`);
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, `${new Date(now + 3_000).toISOString().replace(/:/g, '-').replace('.', '-')}_omp-one.jsonl`), '{}\n');
+        const finder = new PiSessionFinder(home);
+        const panes = [
+            { pane_id: 'p1', agent: 'omp', cwd: A },
+            { pane_id: 'p2', agent: 'pi', cwd: A },
+        ];
+        expect(finder.find(panes, now)).toEqual([
+            { paneId: 'p1', sessionId: 'omp-one', agent: 'omp' },
+            { paneId: 'p2', sessionId: 'pis-own', agent: 'pi' },
+        ]);
+        expect(piSessionReport('p1', 'omp-one', 1, 'omp')).toMatchObject({ source: 'herdr:omp', agent: 'omp', agent_session_id: 'omp-one' });
+    });
+
+    it("an omp session goes to phones and the desktop as pi's, which they open as a chat", () => {
+        const s = { agent: 'omp', kind: 'path', source: 'herdr:omp', value: '/h/.omp/agent/sessions/-a/x_1.jsonl' };
+        expect(ompSessionAsPi(s)).toEqual({ ...s, agent: 'pi' });
+        expect(ompSessionAsPi({ agent: 'pi', kind: 'path', value: 'x' })).toBeNull();
+        expect(ompSessionAsPi({ agent: 'omp', kind: 'path', value: '' })).toBeNull();
+        expect(ompSessionAsPi(null)).toBeNull();
     });
 
     it('names nothing without pi session files', () => {
