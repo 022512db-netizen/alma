@@ -71,6 +71,7 @@ type cmpState struct {
 	prompts      []api.Prompt
 	listsLoading bool
 	listsAt      time.Time
+	listsWs      string // the project path skillList was read from
 
 	compacting map[string]bool
 	held       map[string]string // ux24_upload.go: sends waiting on uploads
@@ -326,14 +327,19 @@ func (a *App) cmpSupportsFast(m *api.CmpModel) bool {
 // (the SWR dedupingInterval) while a picker that reads them is open.
 func (a *App) cmpLoadLists() {
 	s := &a.cmp
-	if s.listsLoading || a.client == nil || time.Since(s.listsAt) < 5*time.Second {
+	ws := a.cmpSkillsWorkspacePath()
+	if s.listsLoading || a.client == nil || (ws == s.listsWs && time.Since(s.listsAt) < 5*time.Second) {
 		return
 	}
 	s.listsLoading = true
+	s.listsWs = ws
 	cl := a.client
 	go func() {
 		ms, errM := cl.MCList(a.ctx)
-		sk, errS := cl.SKSkills(a.ctx)
+		// The project's own skills (<ws>/.claude, .agents and .alma/skills)
+		// are offered to the model on every turn, so the pickers list them
+		// too (useSkills(workspacePath)).
+		sk, errS := cl.SzSkillsIn(a.ctx, ws)
 		pr, errP := cl.Prompts(a.ctx)
 		mt, errT := cl.CmpMCPTools(a.ctx)
 		a.update(func() {
@@ -363,6 +369,22 @@ func (a *App) cmpEnabledMCP() []string {
 		}
 	}
 	return out
+}
+
+// cmpSkillsWorkspacePath is the path of the project the open composer
+// sends to ("" when none, or not known yet).
+func (a *App) cmpSkillsWorkspacePath() string {
+	id := a.cmpWsSelection(a.current).id
+	if id == "" {
+		return ""
+	}
+	if w := a.sbWorkspace(id); w != nil {
+		return w.Path
+	}
+	if w := a.cmpWsFind(id); w != nil {
+		return w.Path
+	}
+	return ""
 }
 
 // ---- selections ----
