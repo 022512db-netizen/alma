@@ -180,6 +180,7 @@ describe('Google through the native app (collectGoogleViaNativeHost)', () => {
         const req = __webSearchInternal.googleScrapeRequest('S16 champion');
         expect(req.url).toBe('https://www.google.com/search?q=S16+champion');
         expect(req.extract).toContain('MjjYud');
+        expect(req.blocked).toContain("location.hostname.indexOf('consent.') === 0");
         expect(results.map(r => r.url)).toEqual(['https://liquipedia.net/s16', 'https://news.example/s16-final']);
         expect(results[0].snippet).toBe('S16 Worlds champion');
     });

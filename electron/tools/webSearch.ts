@@ -1069,7 +1069,8 @@ const httpGet = async (url: string, timeoutMs: number, abortSignal?: AbortSignal
 // a hidden web view of its own (the "scrape" host op, desktop-native
 // br_iab_scrape.go), as Electron does in its off-screen window. Mirrored by
 // server-go native_websearch_google.go.
-const GOOGLE_BLOCKED_JS = `location.pathname.indexOf('/sorry') === 0 || !!document.querySelector('form#captcha-form, iframe[src*="recaptcha"]')`;
+// A captcha (/sorry), or the EU's consent page: neither has results, and waiting would only end in the timeout.
+const GOOGLE_BLOCKED_JS = `location.hostname.indexOf('consent.') === 0 || location.pathname.indexOf('/sorry') === 0 || !!document.querySelector('form#captcha-form, iframe[src*="recaptcha"]')`;
 const GOOGLE_SCRAPE_TIMEOUT_MS = 20_000;
 
 const googleScrapeRequest = (query: string) => ({

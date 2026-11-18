@@ -32,9 +32,11 @@ var googleSerpExtractJS string
 
 const (
 	googleResultWaitSelector = "#search .MjjYud, #search h3, #rso h3, div.g h3"
-	googleBlockedJS          = `location.pathname.indexOf('/sorry') === 0 || !!document.querySelector('form#captcha-form, iframe[src*="recaptcha"]')`
-	googleScrapeTimeoutMs    = 20_000
-	googleRedirectTimeout    = 5 * time.Second
+	// A captcha (/sorry), or the EU's consent page: neither has results,
+	// and waiting would only end in the timeout.
+	googleBlockedJS       = `location.hostname.indexOf('consent.') === 0 || location.pathname.indexOf('/sorry') === 0 || !!document.querySelector('form#captcha-form, iframe[src*="recaptcha"]')`
+	googleScrapeTimeoutMs = 20_000
+	googleRedirectTimeout = 5 * time.Second
 )
 
 // googleScrapeBody is the "scrape" request for query (webSearch.ts googleScrapeRequest).

@@ -21,6 +21,9 @@ func TestGoogleScrapeBody(t *testing.T) {
 	if got := b.Val("ready"); got != `document.readyState !== 'loading' && !!document.querySelector("#search .MjjYud, #search h3, #rso h3, div.g h3")` {
 		t.Fatalf("ready = %v", got)
 	}
+	if bl, _ := b.Val("blocked").(string); !strings.Contains(bl, "consent.") || !strings.Contains(bl, "/sorry") {
+		t.Fatalf("blocked = %s", bl)
+	}
 	if ex, _ := b.Val("extract").(string); !strings.Contains(ex, "MjjYud") || !strings.Contains(ex, "/goto") {
 		t.Fatalf("extract = %.80s", ex)
 	}
