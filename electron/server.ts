@@ -17079,6 +17079,15 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 clearGoPluginFetch(turn.threadId);
                 return this.finalizeTurnError(turn, attempt, error);
             },
+            // go-bridge(turn-finalize): what Go's write of finalizeTurn's row update needs from Node.
+            finalizeIngredients: (turn, prepared, toolCallIds) => {
+                const sideChannel: Record<string, unknown> = {};
+                for (const id of toolCallIds) {
+                    const result = getSideChannelToolResult(id);
+                    if (result) sideChannel[id] = result;
+                }
+                return { generationRequestedAt: prepared.generationRequestedAt, selections: this.postGenSelections(turn, prepared), sideChannel };
+            },
             // go-bridge(turns): B3 — a Go turn's steps reach the trace ledger here
             // (Node's own turns record them from streamTurn's onStepEnd).
             recordTraceSteps: (messageStorageId, steps) => {
@@ -18970,6 +18979,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 // in the message above"). steerActiveGeneration no-ops when the thread
                 // isn't generating, so an idle thread falls through to a normal turn.
                 // Retries/edits legitimately branch the tree and are exempt.
+                // go-bridge(turn-finalize): the steer fold and the claim below read
+                // the live generation; a Go turn writing its finalize ends first, as
+                // Node's own finalizeTurn would have in its one tick.
+                const finalizing = this.goTurnBridge?.finalizingFor(threadId);
+                if (finalizing) await finalizing;
                 if (shouldAttemptSteerFold({ hasUserMessage: !!userMessage, retryOfMessageId, replaceMessageId })) {
                     // The personal main conversation never makes the user wait:
                     // a message sent while it is busy becomes its own run.
@@ -21176,6 +21190,14 @@ Write it in the same language as the user's message. No quotes, no trailing punc
     }
 
     stopGeneration(threadId: string, opts?: { superseded?: boolean }) {
+        // go-bridge(turn-finalize): the thread's Go turn is writing its finalize;
+        // the stop lands after the finish, where one a moment later would.
+        const finalizing = this.goTurnBridge?.finalizingFor(threadId);
+        if (finalizing) {
+            console.log(`[Stop] thread ${threadId}: Go turn finalizing — stop deferred until its finish`);
+            void finalizing.then(() => this.stopGeneration(threadId, opts));
+            return;
+        }
         // B28: for a thread Go is in, Go's registry answers whether a
         // generation is there to stop (a claim alone is not one: the send's
         // prepare has not registered its turn yet, so this is the reset path).
@@ -22867,6 +22889,10 @@ ${memoryList}`;
         userMessage: { role: UIMessage['role']; parts: UIMessage['parts'] } | null,
         opts?: GenerateChatResponseOptions
     ): Promise<TurnContext> {
+        // go-bridge(turn-finalize): a turn that would supersede the thread's Go
+        // turn while it writes its finalize starts after that finish instead.
+        const finalizing = this.goTurnBridge?.finalizingFor(threadId);
+        if (finalizing) await finalizing;
         // Track user message ID for snapshot association later (declared here for proper scoping)
         let savedUserMessageId: string | undefined;
         const _genStart = Date.now();
@@ -25369,16 +25395,43 @@ Never:
      * `thread_generating: false` broadcast (unless another generation took over).
      * Synchronous, as the region was: no await between its writes and broadcasts.
      */
+    /**
+     * finalizeTurn's postGenMetadata selections, in its key order: the
+     * auto-selected tools, the auto-selected skills (ids and names) and the
+     * used memories. go-bridge(turn-finalize): a Go turn's finalize window
+     * hands them to Go (finalizeIngredients).
+     */
+    private postGenSelections(turn: TurnContext, prepared: PreparedTurnRequest): Record<string, unknown> {
+        const { opts } = turn;
+        const { effectiveToolKeys, usedMemories, effectiveSkillIds } = prepared;
+        const selections: Record<string, unknown> = {};
+
+        // Add auto-selected tools if any
+        if (effectiveToolKeys && effectiveToolKeys.length > 0 && opts?.toolKeys?.includes(AUTO_TOOL_SELECTION)) {
+            selections.autoSelectedTools = effectiveToolKeys;
+        }
+
+        // Add auto-selected skills if any (save if effectiveSkillIds has values, regardless of selection mode)
+        if (effectiveSkillIds && effectiveSkillIds.length > 0) {
+            selections.autoSelectedSkills = effectiveSkillIds;
+            selections.autoSelectedSkillNames = effectiveSkillIds.map(id => skillsManager.getSkillById(id)?.name ?? id);
+            console.log('[Skills] Saving autoSelectedSkills to metadata:', effectiveSkillIds);
+        }
+
+        // Add used memories if any
+        if (usedMemories.length > 0) {
+            selections.usedMemories = usedMemories.map(m => ({ id: m.id, content: m.content, type: 'used' as const }));
+        }
+        return selections;
+    }
+
     private finalizeTurn(turn: TurnContext, attempt: TurnAttempt, prepared: PreparedTurnRequest, outcome: StreamTurnOutcome): void {
         const { threadId, model, opts, thinkingBindingRejectionError } = turn;
         const {
             providerId,
             modelId,
             provider,
-            effectiveToolKeys,
-            usedMemories,
             systemPrompt,
-            effectiveSkillIds,
             turnStartedAtMs,
             autoCompactSettings,
             uiMessagesForCompaction,
@@ -25411,7 +25464,9 @@ Never:
         // Read message ONCE, then fix reasoning state + stuck tool state in a single pass.
         // The actual write happens below as a single combined content+metadata update,
         // so message_updated fires only once.
-        const preUpdateMessage = databaseService.getMessageById(messageStorageId);
+        // go-bridge(turn-finalize): a Go turn did this read, fix and write itself.
+        const finalizeByGo = outcome.finalizeByGo;
+        const preUpdateMessage = finalizeByGo ? undefined : databaseService.getMessageById(messageStorageId);
         let fixedParts: UIMessage['parts'] | null = null;
         if (preUpdateMessage?.message.parts) {
             let changed = false;
@@ -25475,22 +25530,9 @@ Never:
             };
         }
 
-        // Add auto-selected tools if any
-        if (effectiveToolKeys && effectiveToolKeys.length > 0 && opts?.toolKeys?.includes(AUTO_TOOL_SELECTION)) {
-            postGenMetadata.autoSelectedTools = effectiveToolKeys;
-        }
-
-        // Add auto-selected skills if any (save if effectiveSkillIds has values, regardless of selection mode)
-        if (effectiveSkillIds && effectiveSkillIds.length > 0) {
-            postGenMetadata.autoSelectedSkills = effectiveSkillIds;
-            postGenMetadata.autoSelectedSkillNames = effectiveSkillIds.map(id => skillsManager.getSkillById(id)?.name ?? id);
-            console.log('[Skills] Saving autoSelectedSkills to metadata:', effectiveSkillIds);
-        }
-
-        // Add used memories if any
-        if (usedMemories.length > 0) {
-            postGenMetadata.usedMemories = usedMemories.map(m => ({ id: m.id, content: m.content, type: 'used' as const }));
-        }
+        // Auto-selected tools and skills, used memories (go-bridge(turn-finalize):
+        // a Go turn took them in its finalize window).
+        if (!finalizeByGo) Object.assign(postGenMetadata, this.postGenSelections(turn, prepared));
 
         // 1:1 report the raw finish reason from the LLM API — no normalization, no fabrication
         // rawFinishReason is the exact string the provider API returned (e.g. "end_turn", "stop", "MAX_TOKENS")
@@ -25544,7 +25586,10 @@ Never:
         const hasMetadataChange = Object.keys(postGenMetadata).length > 0;
 
         let updatedMessage: ChatMessage | undefined;
-        if (hasContentChange && hasMetadataChange) {
+        if (finalizeByGo) {
+            // Go wrote it (updateMessage*'s returning row is the stored row).
+            updatedMessage = finalizeByGo.written ? databaseService.getMessageById(messageStorageId) : undefined;
+        } else if (hasContentChange && hasMetadataChange) {
             const updatedContent = this.persistUIMessageImages({ ...preUpdateMessage!.message, parts: fixedParts! } as UIMessage);
             updatedMessage = databaseService.updateMessageContentAndMetadata(messageStorageId, updatedContent, postGenMetadata);
         } else if (hasContentChange) {

@@ -152,6 +152,17 @@ export interface GoTurnHost {
     /** B4: streamText's onAbort for a watchdog abort: the trace ends aborted, naming the cause. */
     finalizeTraceAborted?(messageStorageId: string, reason: string): void;
     /**
+     * go-bridge(turn-finalize): what finalizeTurn's row update needs that only
+     * Node holds — its performance.now() base for the turn, the postGenMetadata
+     * selections (autoSelectedTools, autoSelectedSkills, autoSelectedSkillNames,
+     * usedMemories, in that order) and getSideChannelToolResult per tool call id.
+     */
+    finalizeIngredients?(
+        turn: TurnContext,
+        prepared: PreparedTurnRequest,
+        toolCallIds: string[]
+    ): { generationRequestedAt: number; selections: Record<string, unknown>; sideChannel: Record<string, unknown> };
+    /**
      * B10: the system proxy (network.proxy type 'system') Node's dispatcher
      * would use for this URL — a proxy URL, or null to go direct.
      */
@@ -360,6 +371,10 @@ interface BridgedTurn {
     superseded?: boolean;
     /** C3: the compaction waiting on Go's summary call (compact's "summarize"). */
     pendingSummary?: PendingSummary;
+    /** go-bridge(turn-finalize): Go is writing finalizeTurn's row; stops wait for the finish. */
+    finalizing?: Promise<void>;
+    /** Ends the finalize window (after the finish, or FINALIZE_HOLD_MS). */
+    endFinalizing?: () => void;
 }
 
 /** C3: a compaction parked on the summary call Go makes. */
@@ -383,6 +398,9 @@ function wellFormed(s: string): boolean {
 
 /** B24: how long a Go-served stop may hold the release before Node settles it alone. */
 const STOP_HOLD_MS = 15_000;
+
+/** go-bridge(turn-finalize): how long a finalize window may defer stops without its finish. */
+const FINALIZE_HOLD_MS = 15_000;
 
 /** B4: the watchdog reasons Go reports (streamAbortReasonRef's values). */
 const ABORT_REASONS: ReadonlySet<string> = new Set(['inactivity_timeout', 'tool_execution_timeout', 'max_generation_time']);
@@ -639,6 +657,9 @@ export function deserializeOutcome(raw: Record<string, unknown>, perfOffsetMs: n
         cacheWriteInputTokens: typeof raw.cacheWriteInputTokens === 'number' ? raw.cacheWriteInputTokens : undefined,
         ...(raw.usageRecordByGo === true ? { usageRecordByGo: true } : {}),
         ...(raw.archiveByGo === true ? { archiveByGo: true } : {}),
+        ...(raw.finalizeByGo && typeof raw.finalizeByGo === 'object'
+            ? { finalizeByGo: { written: (raw.finalizeByGo as Record<string, unknown>).written === true } }
+            : {}),
         ...(raw.traceByGo === true
             ? {
                   traceByGo: true,
@@ -840,6 +861,8 @@ export class GoTurnBridge {
     }
     /** B24: turns whose stop the Go server serves, held until its tool-context/close settle. */
     private readonly held = new Map<string, BridgedTurn>();
+    /** go-bridge(turn-finalize): threads whose Go turn is in its finalize window. */
+    private readonly finalizingThreads = new Map<string, Promise<void>>();
     private readonly idleTimeoutMs: number;
     private readonly abortedGraceMs: number;
 
@@ -1498,6 +1521,61 @@ export class GoTurnBridge {
         if (!isRecord(body.outcome) && body.error === undefined) return { status: 400, body: { error: 'outcome or error is required' } };
         const bt = this.turns.get(body.turnId);
         if (!bt) return { status: 404, body: { error: 'unknown turn' } };
+        try {
+            return await this.finishTurn(bt, body);
+        } finally {
+            // A stop the finalize window deferred lands now, as one just after the finish.
+            bt.endFinalizing?.();
+        }
+    }
+
+    /**
+     * go-bridge(turn-finalize): /turn/finalize {turnId, toolCallIds} — Go writes
+     * finalizeTurn's row update before /turn/finish. A stopped turn answers
+     * aborted (Go writes nothing; the finish answers aborted too). Otherwise the
+     * window opens: every stop of the thread waits until the finish returns
+     * (toolContextClose, stopGeneration, prepareTurn's supersede), so none lands
+     * between Go's write and finalizeTurn's broadcasts — it lands where a stop
+     * just after the finish would.
+     */
+    finalize(body: unknown): BridgeResponse {
+        if (!isRecord(body) || typeof body.turnId !== 'string') return { status: 400, body: { error: 'turnId is required' } };
+        const bt = this.turns.get(body.turnId);
+        if (!bt) return { status: 404, body: { error: 'unknown turn' } };
+        if (!this.host.finalizeIngredients) return { status: 404, body: { error: 'finalize is not supported' } };
+        if (bt.aborted || bt.controller.signal.aborted || bt.finalizing) return { status: 200, body: { aborted: true } };
+        const toolCallIds = Array.isArray(body.toolCallIds) ? body.toolCallIds.filter((x): x is string => typeof x === 'string') : [];
+        const ingredients = this.host.finalizeIngredients(bt.turn, bt.prepared, toolCallIds);
+        this.touch(bt);
+        const threadId = bt.turn.threadId;
+        let resolve!: () => void;
+        const finalizing = new Promise<void>(r => (resolve = r));
+        const timer = setTimeout(() => {
+            console.warn(`[GoTurn] turn ${bt.id} (thread ${threadId}): finalize window had no finish in ${FINALIZE_HOLD_MS}ms — releasing its stops`);
+            end();
+        }, FINALIZE_HOLD_MS);
+        timer.unref?.();
+        const end = () => {
+            if (bt.endFinalizing !== end) return;
+            clearTimeout(timer);
+            bt.endFinalizing = undefined;
+            bt.finalizing = undefined;
+            if (this.finalizingThreads.get(threadId) === finalizing) this.finalizingThreads.delete(threadId);
+            // After the finish's own tick (and finalizeTurn's setImmediate work).
+            setImmediate(resolve);
+        };
+        bt.finalizing = finalizing;
+        bt.endFinalizing = end;
+        this.finalizingThreads.set(threadId, finalizing);
+        return { status: 200, body: { perfOffsetMs: bt.perfOffsetMs, ...ingredients } };
+    }
+
+    /** go-bridge(turn-finalize): the finalize window of the thread's Go turn, if one is open. */
+    finalizingFor(threadId: string): Promise<void> | undefined {
+        return this.finalizingThreads.get(threadId);
+    }
+
+    private async finishTurn(bt: BridgedTurn, body: Record<string, unknown>): Promise<BridgeResponse> {
         await this.visitRearview(bt, body.rearview);
         this.drop(bt);
         if (bt.aborted) return { status: 200, body: { ok: true, aborted: true } };
@@ -1739,6 +1817,17 @@ export class GoTurnBridge {
      * Go then writes isGenerating:false and broadcasts thread_generating and
      * generation_stopped; `settle:true` runs the row phase and releases the turn.
      */
+    /**
+     * The route's /turn/tool-context/close: go-bridge(turn-finalize) — a stop or
+     * supersede during the turn's finalize window waits for the finish, then
+     * finds the turn gone (stopped:false: Go hands it to Node, which resets).
+     */
+    async toolContextCloseRoute(body: unknown): Promise<BridgeResponse> {
+        const finalizing = isRecord(body) && typeof body.turnId === 'string' && body.settle !== true ? this.turns.get(body.turnId)?.finalizing : undefined;
+        if (finalizing) await finalizing;
+        return this.toolContextClose(body);
+    }
+
     toolContextClose(body: unknown): BridgeResponse {
         if (!isRecord(body) || typeof body.turnId !== 'string') return { status: 400, body: { error: 'turnId is required' } };
         if (body.reason === 'supersede') return this.supersedeClose(body.turnId);
@@ -1958,6 +2047,7 @@ export function registerGoTurnBridgeRoutes(app: RouteApp, bridge: GoTurnBridge, 
     route('/__alma_go/turn/task-run', body => bridge.taskRun(body));
     route('/__alma_go/turn/ptc', body => bridge.ptc(body));
     route('/__alma_go/turn/finish', body => bridge.finish(body));
+    route('/__alma_go/turn/finalize', body => bridge.finalize(body));
     route('/__alma_go/turn/broadcast-side-effects', body => bridge.sideEffects(body));
     route('/__alma_go/turn/row', body => bridge.row(body));
     route('/__alma_go/turn/steering', body => bridge.steering(body));
@@ -1969,7 +2059,7 @@ export function registerGoTurnBridgeRoutes(app: RouteApp, bridge: GoTurnBridge, 
     route('/__alma_go/turn/tool-result', body => bridge.toolResult(body));
     route('/__alma_go/turn/resolve-proxy', body => bridge.resolveProxy(body));
     route('/__alma_go/turn/tool-context/open', body => bridge.toolContextOpen(body));
-    route('/__alma_go/turn/tool-context/close', body => bridge.toolContextClose(body));
+    route('/__alma_go/turn/tool-context/close', body => bridge.toolContextCloseRoute(body));
     route('/__alma_go/turn/acp-continue', body => bridge.acpContinue(body));
     route('/__alma_go/acp-hooks', body => bridge.acpHooks(body));
 }

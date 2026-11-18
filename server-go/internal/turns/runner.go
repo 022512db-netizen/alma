@@ -675,6 +675,9 @@ func (t *turn) onTransport() {
 
 func epochMs(tm time.Time) float64 { return float64(tm.UnixMilli()) }
 
+// epochMsFine is epochMs to the microsecond (performance.now()'s resolution).
+func epochMsFine(tm time.Time) float64 { return float64(tm.UnixMicro()) / 1000 }
+
 func (t *turn) run() {
 	p := t.p
 	log.Printf("[turns] go turn %s thread %s started", p.TurnID, p.ThreadID)
@@ -743,6 +746,11 @@ func (t *turn) run() {
 		}
 	}
 	t.finishTrace(outcome, req.AbortReason)
+	// The 4 h cap may not abort a turn whose finalize Go writes: Node defers
+	// stops through the window, and a cap that already fired keeps it Node's.
+	if maxTimer.Stop() {
+		t.finalizeGo(outcome, req.AbortReason)
+	}
 	resp, err := t.r.Bridge.TurnFinish(ctx, req)
 	t.finishUsageRecord(outcome, resp, err)
 	t.finishArchive(outcome, resp, err)
@@ -1130,7 +1138,10 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				hasVisible = true
 			}
 			latest = &store
-			now := epochMs(time.Now())
+			// performance.now()'s sub-millisecond reading: finalizeTurn's
+			// streamingDurationMs (and so tokensPerSecond) of a fast stream is
+			// last − first, which whole milliseconds would make 0.
+			now := epochMsFine(time.Now())
 			if msg.Role == "assistant" && firstTok == nil && hasUserVisibleOutput(eff) {
 				firstTok = &now
 			}

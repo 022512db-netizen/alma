@@ -494,6 +494,8 @@ type TurnOutcome struct {
 	TraceByGo           bool    `json:"traceByGo,omitempty"`
 	TurnEndReason       *string `json:"turnEndReason,omitempty"`
 	TurnEndReasonTraced bool    `json:"turnEndReasonTraced,omitempty"`
+	// FinalizeByGo (turn-finalize): Go wrote finalizeTurn's row update.
+	FinalizeByGo *TurnFinalizeByGo `json:"finalizeByGo,omitempty"`
 }
 
 // TurnError is a failed attempt as Node's error path classifies it.
@@ -1231,4 +1233,46 @@ type TurnNativeRemote struct {
 	Root   string   `json:"root"`
 	HostID string   `json:"hostId"`
 	Kinds  []string `json:"kinds"`
+}
+
+// TurnFinalizeRequest (turn-finalize) opens finalizeTurn's write window for a
+// Go turn: Node answers the ingredients only Node holds and, until
+// /turn/finish returns, defers every stop of the thread so it lands as a
+// stop after the finish would (the idle reset), never between Go's write and
+// Node's broadcasts. ToolCallIDs are the row's unfinished tool parts.
+type TurnFinalizeRequest struct {
+	TurnID      string   `json:"turnId"`
+	ToolCallIDs []string `json:"toolCallIds"`
+}
+
+// TurnFinalizeResponse: Aborted = the turn was stopped (Go writes nothing,
+// as Node's finish answers aborted). PerfOffsetMs and GenerationRequestedAt
+// are finalizeTurn's timing base; Selections the postGenMetadata keys Node
+// owns (autoSelectedTools, autoSelectedSkills, autoSelectedSkillNames,
+// usedMemories, in that order); SideChannel getSideChannelToolResult per id.
+type TurnFinalizeResponse struct {
+	Aborted               bool            `json:"aborted,omitempty"`
+	PerfOffsetMs          *float64        `json:"perfOffsetMs,omitempty"`
+	GenerationRequestedAt *float64        `json:"generationRequestedAt,omitempty"`
+	Selections            json.RawMessage `json:"selections,omitempty"`
+	SideChannel           json.RawMessage `json:"sideChannel,omitempty"`
+}
+
+// TurnFinalize opens the finalize window (see TurnFinalizeRequest).
+func (c *Client) TurnFinalize(ctx context.Context, req TurnFinalizeRequest) (*TurnFinalizeResponse, error) {
+	if req.ToolCallIDs == nil {
+		req.ToolCallIDs = []string{}
+	}
+	var out TurnFinalizeResponse
+	if err := c.callJSON(ctx, "/__alma_go/turn/finalize", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// TurnFinalizeByGo (turn-finalize): Go ran finalizeTurn's read, settle and
+// write; Written = it wrote the row (finalizeTurn's updatedMessage), which
+// Node reads back for message_updated.
+type TurnFinalizeByGo struct {
+	Written bool `json:"written"`
 }

@@ -11352,6 +11352,51 @@ handed back to /turn/tool.
   reply is held: stored tool output, gallery row with typeof()s, cache
   file bytes; node golden, go, go-proxy and the kill switch green; Go
   dropping the tool image's filename ⇒ red in go mode).
+- Turn finish, part 4 (finalize write): finalizeTurn's read, settle and
+  content+metadata write of a Go turn's row are Go's
+  (internal/turns/finalize.go; ALMA_NODE_TURN_FINALIZE=1 keeps it in Node,
+  as does ALMA_NODE_TURN_TRACE=1, since turnEndReason comes from Go's trace).
+  Before /turn/finish (and only when the 4 h cap has not fired) Go reads the
+  row, calls /__alma_go/turn/finalize {turnId, toolCallIds}: Node answers
+  {aborted} for a stopped turn (Go writes nothing), else its
+  performance.now() base, generationRequestedAt, the selections
+  (postGenSelections: autoSelectedTools, autoSelectedSkills,
+  autoSelectedSkillNames with the [Skills] log, usedMemories) and
+  getSideChannelToolResult for the unfinished tool parts, and opens the
+  finalize window. Go settles the parts (reasoning streaming → done;
+  settleUnfinishedToolPart), builds postGenMetadata (usage and timing with
+  finalizeTurn's arithmetic — Math.round, Math.max(0), toFixed(2) — the
+  selections, turnEndReason), merges it as updateMessage* do ({...cur,
+  ...post}, usages spread, undefined drops the key) and writes the row in one
+  transaction (with syncGallery / the gallery delete and the FTS reindex for
+  a content change). outcome.finalizeByGo {written}: finalizeTurn skips its
+  read and write, reads the row back for message_updated
+  (extractAndPersistImages + enrichMessageForBroadcast, as before) and keeps
+  the rest in its one tick: the live compaction, the usage record,
+  recordAcceptance, generation_completed. Ordering: the window defers every
+  stop of the thread until the finish has returned (setImmediate after it):
+  /turn/tool-context/close (Go's served stop/supersede then gets
+  stopped:false and hands the frame to Node's idle reset), stopGeneration,
+  prepareTurn and the WS send handler before the steer fold, so a stop or a
+  new turn lands where one just after Node's own finalizeTurn would; 15 s
+  without a finish releases it. deleteThreadCore still aborts at once (the
+  row is going). Found on the way: Go's first-token/last-stream times were
+  whole milliseconds, so a fast stream's streamingDurationMs was 0 and
+  tokensPerSecond absent where Node (performance.now()) had it; they are
+  now microsecond readings (epochMsFine). Node keeps the whole finalize for
+  an abort reason, a stopped turn, a row with a lone surrogate, -0 or a
+  tool output over 50,000 bytes, images rowimages.go declines, a usage or
+  metadata Node would throw on (a null part, a non-string part type, no
+  token details) or a non-object usage, and a Node without the route.
+  Still Node's: message_updated and generation_completed themselves (their
+  payloads are Node state: enrich, notification overview, channel mapping),
+  the live compaction (a Node callback would split the tick), the end and
+  stop row writes, channel replies and the turn-end fan-out. Tests: turns
+  TestFinalizeSettleToolPart / MergeMetadata / RoundAndFixed; contract
+  ct_turn_finalize_go_test.go (text, tool, reasoning, stopped; the raw
+  message_updated and generation_completed frames and the stored row, run
+  timings masked but their shape checked; node golden, go, go-proxy and
+  the kill switch).
 - Plugin-provider account routes: POST /api/providers/:id/authenticate and
   /logout, GET /api/providers/:id/accounts, DELETE .../accounts/:accountId
   and POST .../refresh-quotas are Go's for an id that is not a plugin

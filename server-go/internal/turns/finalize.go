@@ -1,0 +1,600 @@
+// go-bridge(turn-finalize): finalizeTurn's row update of a Go turn in Go.
+//
+// finalizeTurn (server.ts) reads the assistant row once, settles what the
+// stream left open (a reasoning part still `streaming` becomes `done`; a
+// tool part still `input-streaming`/`input-available` becomes what
+// settleUnfinishedToolPart makes of it, with getSideChannelToolResult),
+// builds postGenMetadata (usage and timing, the auto-selected tools and
+// skills, the used memories, turnEndReason) and writes it all in one update:
+// updateMessageContentAndMetadata, updateMessageContent or
+// updateMessageMetadata (persistUIMessageImages first for a content write;
+// then syncGalleryImagesForMessage and the FTS/reference index).
+//
+// Go now does that read, settle and write before /turn/finish, through a
+// window Node opens (/turn/finalize): Node answers the ingredients only it
+// holds (its performance.now() base, the selections, the side-channel tool
+// results) and defers every stop of the thread until the finish has
+// returned, so a stop can no longer land between Go's write and Node's
+// broadcasts: it lands where a stop just after the finish would (the idle
+// reset). The finish carries finalizeByGo {written}; finalizeTurn then reads
+// the row back for message_updated and keeps everything after the write in
+// its one tick: message_updated, the live compaction, generation_completed.
+//
+// Node keeps the whole finalize (Go writes nothing) for: a stopped turn, an
+// abort reason, Node's trace (ALMA_NODE_TURN_TRACE), a row Go cannot
+// reproduce byte for byte (a lone UTF-16 surrogate, -0, a tool output over
+// 50,000 bytes, images rowimages.go declines, a malformed usage or
+// metadata Node would throw on), a Node without /turn/finalize, and
+// ALMA_NODE_TURN_FINALIZE=1.
+package turns
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"log"
+	"math"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/yetone/alma/server-go/internal/dbrow"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+)
+
+// finalizeInGo reports whether Go writes finalizeTurn's row update (kill
+// switch ALMA_NODE_TURN_FINALIZE=1).
+func finalizeInGo() bool { return os.Getenv("ALMA_NODE_TURN_FINALIZE") != "1" }
+
+// finalizeBridge is the bridge's /turn/finalize (nodebridge.Client).
+type finalizeBridge interface {
+	TurnFinalize(ctx context.Context, req nodebridge.TurnFinalizeRequest) (*nodebridge.TurnFinalizeResponse, error)
+}
+
+// noToolResultRecorded is toolPartSettlement.ts NO_TOOL_RESULT_RECORDED.
+const noToolResultRecorded = "No result was recorded for this tool call (the turn ended before its output reached Alma)."
+
+var errFinalizeDecline = errors.New("finalize stays in Node")
+
+// finalizeGo runs finalizeTurn's read, settle and write for o, and marks o
+// (FinalizeByGo) when it did. It leaves o alone whenever Node must do it.
+func (t *turn) finalizeGo(o *nodebridge.TurnOutcome, abortReason string) {
+	if o == nil || !o.TraceByGo || abortReason != "" || !finalizeInGo() || t.isAborted() || o.MessageStorageID == "" {
+		return
+	}
+	fb, ok := t.r.Bridge.(finalizeBridge)
+	if !ok || t.r.DB == nil {
+		return
+	}
+	db := t.r.DB()
+	if db == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
+	defer cancel()
+	id := o.MessageStorageID
+	row, err := readFinalizeRow(ctx, db, id)
+	if err != nil {
+		return
+	}
+	resp, err := fb.TurnFinalize(ctx, nodebridge.TurnFinalizeRequest{TurnID: t.p.TurnID, ToolCallIDs: row.toolCallIDs})
+	if err != nil {
+		log.Printf("[turns] turn %s: finalize window: %v (Node finalizes)", t.p.TurnID, err)
+		return
+	}
+	if resp.Aborted {
+		return // stopped: Node's finish answers aborted and finalizes nothing
+	}
+	// Re-read inside the window: nothing writes the row now but this.
+	if row, err = readFinalizeRow(ctx, db, id); err != nil {
+		return
+	}
+	written, err := t.finalizeWrite(ctx, db, o, row, resp)
+	if err != nil {
+		if !errors.Is(err, errFinalizeDecline) {
+			log.Printf("[turns] turn %s: finalize in Go: %v (Node finalizes)", t.p.TurnID, err)
+		}
+		return
+	}
+	o.FinalizeByGo = &nodebridge.TurnFinalizeByGo{Written: written}
+	log.Printf("[turn-finish] thread %s: finalize of %s written in Go", t.p.ThreadID, id)
+}
+
+// finalizeRow is the assistant row as finalizeTurn's getMessageById reads it.
+type finalizeRow struct {
+	message     *jsonx.Object
+	parts       []any
+	metadata    *jsonx.Object // nil: none (existing.metadata || {})
+	toolCallIDs []string
+}
+
+func readFinalizeRow(ctx context.Context, db *sql.DB, id string) (*finalizeRow, error) {
+	var msg, meta sql.NullString
+	err := db.QueryRowContext(ctx, `SELECT message, metadata FROM chat_messages WHERE id = ?`, id).Scan(&msg, &meta)
+	if err != nil {
+		return nil, err // no row: updateMessage* answers undefined; Node keeps it
+	}
+	if !msg.Valid || loneSurrogate.MatchString(msg.String) || (meta.Valid && loneSurrogate.MatchString(meta.String)) {
+		return nil, errFinalizeDecline
+	}
+	v, err := jsonx.Parse([]byte(msg.String))
+	if err != nil {
+		return nil, errFinalizeDecline
+	}
+	m, ok := jsonx.AsObject(v)
+	if !ok {
+		return nil, errFinalizeDecline // preUpdateMessage.message.parts throws on null
+	}
+	r := &finalizeRow{message: m}
+	if meta.Valid {
+		mv, err := jsonx.Parse([]byte(meta.String))
+		if err != nil {
+			return nil, errFinalizeDecline
+		}
+		if mv != nil {
+			mo, ok := jsonx.AsObject(mv)
+			if !ok {
+				return nil, errFinalizeDecline
+			}
+			r.metadata = mo
+		}
+	}
+	pv := m.Val("parts")
+	if !jsonx.Truthy(pv) {
+		return r, nil // `if (preUpdateMessage?.message.parts)`
+	}
+	parts, ok := pv.([]any)
+	if !ok {
+		return nil, errFinalizeDecline // .map on a non-array throws
+	}
+	r.parts = parts
+	for _, p := range parts {
+		if p == nil {
+			return nil, errFinalizeDecline // part.type on null throws
+		}
+		po, ok := jsonx.AsObject(p)
+		if !ok {
+			continue
+		}
+		typ, has := po.Get("type")
+		ts, isStr := typ.(string)
+		if has && typ != nil && !isStr {
+			return nil, errFinalizeDecline // part.type?.startsWith on a non-string throws
+		}
+		if !unfinishedToolPart(ts, po.Val("state")) {
+			continue
+		}
+		switch id := po.Val("toolCallId").(type) {
+		case string:
+			if id != "" {
+				r.toolCallIDs = append(r.toolCallIDs, id)
+			}
+		default:
+			if jsonx.Truthy(id) {
+				return nil, errFinalizeDecline
+			}
+		}
+	}
+	return r, nil
+}
+
+func unfinishedToolPart(typ string, state any) bool {
+	return (strings.HasPrefix(typ, "tool-") || typ == "dynamic-tool") && (state == "input-streaming" || state == "input-available")
+}
+
+// finalizeWrite settles the parts, builds and merges postGenMetadata and
+// writes the row as finalizeTurn's update does. written: there was
+// something to write.
+func (t *turn) finalizeWrite(ctx context.Context, db *sql.DB, o *nodebridge.TurnOutcome, row *finalizeRow, resp *nodebridge.TurnFinalizeResponse) (bool, error) {
+	if resp.PerfOffsetMs == nil || resp.GenerationRequestedAt == nil {
+		return false, errFinalizeDecline
+	}
+	if loneSurrogate.Match(resp.Selections) || loneSurrogate.Match(resp.SideChannel) {
+		return false, errFinalizeDecline
+	}
+	side := jsonx.NewObject()
+	if len(resp.SideChannel) > 0 && string(resp.SideChannel) != "null" {
+		v, err := jsonx.Parse(resp.SideChannel)
+		s, ok := jsonx.AsObject(v)
+		if err != nil || !ok {
+			return false, errFinalizeDecline
+		}
+		side = s
+	}
+	selections := jsonx.NewObject()
+	if len(resp.Selections) > 0 && string(resp.Selections) != "null" {
+		v, err := jsonx.Parse(resp.Selections)
+		s, ok := jsonx.AsObject(v)
+		if err != nil || !ok {
+			return false, errFinalizeDecline
+		}
+		selections = s
+	}
+
+	// The settle pass.
+	var fixed []any
+	changed := false
+	if row.parts != nil {
+		fixed = make([]any, len(row.parts))
+		for i, p := range row.parts {
+			fixed[i] = p
+			po, ok := jsonx.AsObject(p)
+			if !ok {
+				continue
+			}
+			typ, _ := po.Val("type").(string)
+			state := po.Val("state")
+			if typ == "reasoning" && state == "streaming" {
+				n := po.Clone()
+				n.Set("state", "done")
+				fixed[i], changed = n, true
+				continue
+			}
+			if !unfinishedToolPart(typ, state) {
+				continue
+			}
+			id, _ := po.Val("toolCallId").(string)
+			var sc *jsonx.Object
+			if id != "" {
+				sc = sideChannelResult(side, id)
+			}
+			n := settleToolPart(po, sc)
+			log.Printf("[PostGen] Settled stuck tool: %s from %v to %v", id, state, n.Val("state"))
+			fixed[i], changed = n, true
+		}
+	}
+
+	post, err := t.postGenMetadata(o, resp, selections)
+	if err != nil {
+		return false, err
+	}
+	hasContent := changed
+	hasMeta := post.Len() > 0
+	if !hasContent && !hasMeta {
+		return false, nil
+	}
+
+	var stored []byte
+	var img *imageRow
+	if hasContent {
+		msg := row.message.Clone()
+		msg.Set("parts", fixed)
+		norm, images := streamRowPlan(jsonx.Marshal(msg))
+		if norm == nil {
+			return false, errFinalizeDecline
+		}
+		stored = norm
+		if images {
+			if !rowImagesInGo() {
+				return false, errFinalizeDecline
+			}
+			if img = t.r.prepareImageRow(norm); img == nil {
+				return false, errFinalizeDecline
+			}
+			stored = img.stored
+		}
+	}
+	var metaText []byte
+	if hasMeta {
+		merged, err := mergeMessageMetadata(row.metadata, post)
+		if err != nil {
+			return false, err
+		}
+		metaText = jsonx.Marshal(merged)
+	}
+
+	id := o.MessageStorageID
+	now := dbrow.Now()
+	err = func() error {
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		var res sql.Result
+		switch {
+		case hasContent && hasMeta:
+			res, err = tx.ExecContext(ctx, `UPDATE chat_messages SET message = ?, metadata = ?, updated_at = ? WHERE id = ?`, string(stored), string(metaText), now, id)
+		case hasContent:
+			res, err = tx.ExecContext(ctx, `UPDATE chat_messages SET message = ?, updated_at = ? WHERE id = ?`, string(stored), now, id)
+		default:
+			res, err = tx.ExecContext(ctx, `UPDATE chat_messages SET metadata = ?, updated_at = ? WHERE id = ?`, string(metaText), now, id)
+		}
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n != 1 {
+			return errFinalizeDecline
+		}
+		if hasContent {
+			// syncGalleryImagesForMessage.
+			if img != nil {
+				if err := img.syncGallery(ctx, tx, t.p.ThreadID, id); err != nil {
+					return err
+				}
+			} else if _, err := tx.ExecContext(ctx, `DELETE FROM gallery_images WHERE message_id = ?`, id); err != nil {
+				return err
+			}
+		}
+		return tx.Commit()
+	}()
+	if err != nil {
+		return false, err
+	}
+	if hasContent {
+		// updateFtsForMessage: Node's reindex runs the same indexing from the
+		// row just written.
+		if _, err := t.row(nodebridge.RowReindex, nil, false); err != nil {
+			log.Printf("[turns] turn %s: finalize reindex: %v", t.p.TurnID, err)
+		}
+	}
+	return true, nil
+}
+
+// sideChannelResult is getSideChannelToolResult(id) from Node's answer
+// (keyed by the ids Go asked for).
+func sideChannelResult(side *jsonx.Object, id string) *jsonx.Object {
+	v, ok := side.Get(id)
+	if !ok {
+		return nil
+	}
+	o, _ := jsonx.AsObject(v)
+	return o
+}
+
+// settleToolPart is settleUnfinishedToolPart for an unfinished part.
+func settleToolPart(part, sc *jsonx.Object) *jsonx.Object {
+	n := part.Clone()
+	if sc != nil {
+		out, _ := sc.Get("output")
+		if jsonx.Truthy(sc.Val("isError")) {
+			errorText := "Tool execution failed"
+			if s, ok := out.(string); ok && s != "" {
+				errorText = s
+			}
+			n.Set("state", "output-error")
+			n.Set("errorText", errorText)
+			return n
+		}
+		if out == nil {
+			out = "" // output ?? ''
+		}
+		n.Set("state", "output-available")
+		n.Set("output", out)
+		return n
+	}
+	if out, ok := part.Get("output"); ok && out != nil && out != "" {
+		n.Set("state", "output-available")
+		return n
+	}
+	n.Delete("output")
+	n.Set("state", "output-error")
+	n.Set("errorText", noToolResultRecorded)
+	return n
+}
+
+// usageField is one of postGenMetadata.usage's keys; a nil val is
+// undefined (it removes the key from a merged usage).
+type usageField struct {
+	key string
+	val any
+}
+
+// postGenMetadata is finalizeTurn's postGenMetadata, keys in its order.
+func (t *turn) postGenMetadata(o *nodebridge.TurnOutcome, resp *nodebridge.TurnFinalizeResponse, selections *jsonx.Object) (*jsonx.Object, error) {
+	// totalUsage as deserializeOutcome hands it over (raw JSON; null is undefined).
+	var usage *jsonx.Object
+	if len(o.TotalUsage) > 0 && string(o.TotalUsage) != "null" {
+		v, err := jsonx.Parse(o.TotalUsage)
+		if err != nil {
+			return nil, errFinalizeDecline
+		}
+		u, ok := jsonx.AsObject(v)
+		if !ok {
+			return nil, errFinalizeDecline
+		}
+		usage = u
+	}
+	num := func(o *jsonx.Object, k string) (any, error) {
+		if o == nil {
+			return nil, nil
+		}
+		v, ok := o.Get(k)
+		if !ok {
+			return nil, nil
+		}
+		f, isNum := v.(float64)
+		if !isNum {
+			return nil, errFinalizeDecline // typeof checks and != null differ from here on
+		}
+		return f, nil
+	}
+	var in, out, total, reasoning, cached any
+	if usage != nil {
+		otd, ok1 := jsonx.AsObject(usage.Val("outputTokenDetails"))
+		itd, ok2 := jsonx.AsObject(usage.Val("inputTokenDetails"))
+		if !ok1 || !ok2 {
+			return nil, errFinalizeDecline // totalUsage?.outputTokenDetails.reasoningTokens throws
+		}
+		var err error
+		for _, f := range []struct {
+			dst *any
+			o   *jsonx.Object
+			k   string
+		}{{&in, usage, "inputTokens"}, {&out, usage, "outputTokens"}, {&total, usage, "totalTokens"}, {&reasoning, otd, "reasoningTokens"}, {&cached, itd, "cacheReadTokens"}} {
+			if *f.dst, err = num(f.o, f.k); err != nil {
+				return nil, err
+			}
+		}
+	}
+	var cacheWrite any
+	if o.CacheWriteInputTokens != nil {
+		cacheWrite = *o.CacheWriteInputTokens
+	}
+
+	// The timing, on Node's performance.now() base (deserializeOutcome's toPerf).
+	off, g := *resp.PerfOffsetMs, *resp.GenerationRequestedAt
+	var first, last *float64
+	if o.FirstTokenAtMs != nil {
+		v := *o.FirstTokenAtMs - off
+		first = &v
+	}
+	if o.LastStreamAtMs != nil {
+		v := *o.LastStreamAtMs - off
+		last = &v
+	}
+	var ttft, overall, streaming *float64
+	if first != nil {
+		v := *first - g
+		ttft = &v
+	}
+	if last != nil {
+		v := *last - g
+		overall = &v
+	}
+	if first != nil && last != nil {
+		v := *last - *first
+		streaming = &v
+	} else {
+		streaming = overall
+	}
+	var tps any
+	if out != nil && streaming != nil && *streaming != 0 && *streaming > 0 {
+		f, err := strconv.ParseFloat(jsToFixed(out.(float64)/(*streaming/1000), 2), 64)
+		if err != nil {
+			return nil, errFinalizeDecline
+		}
+		tps = f
+	}
+
+	post := jsonx.NewObject()
+	hasNumbers := in != nil || out != nil || total != nil || reasoning != nil || cached != nil || cacheWrite != nil
+	if hasNumbers || ttft != nil || streaming != nil || tps != nil {
+		roundMs := func(p *float64) any {
+			if p == nil {
+				return nil
+			}
+			r := mathRound(*p)
+			if !(r > 0) {
+				r = 0 // Math.max(0, …), -0 included
+			}
+			return r
+		}
+		post.Set("usage", []usageField{
+			{"inputTokens", in},
+			{"outputTokens", out},
+			{"totalTokens", total},
+			{"reasoningTokens", reasoning},
+			{"cachedInputTokens", cached},
+			{"cacheWriteInputTokens", cacheWrite},
+			{"timeToFirstTokenMs", roundMs(ttft)},
+			{"streamingDurationMs", roundMs(streaming)},
+			{"tokensPerSecond", tps},
+		})
+	}
+	for _, k := range []string{"autoSelectedTools", "autoSelectedSkills", "autoSelectedSkillNames", "usedMemories"} {
+		if v, ok := selections.Get(k); ok {
+			post.Set(k, v)
+		}
+	}
+	if o.TurnEndReason != nil {
+		post.Set("turnEndReason", *o.TurnEndReason)
+	}
+	return post, nil
+}
+
+// mergeMessageMetadata is updateMessage*'s merge: {...current, ...metadata},
+// and the two usages spread together when either is truthy (an undefined
+// usage value drops that key).
+func mergeMessageMetadata(cur, post *jsonx.Object) (*jsonx.Object, error) {
+	merged := jsonx.NewObject()
+	if cur != nil {
+		merged = cur.Clone()
+	}
+	var newUsage []usageField
+	hasNewUsage := false
+	for _, k := range post.Keys() {
+		v := post.Val(k)
+		if fs, ok := v.([]usageField); ok {
+			newUsage, hasNewUsage = fs, true
+			// Its place: the spread sets it (the plain object), then the
+			// usage merge below replaces the value in that place.
+			merged.Set(k, nil)
+			continue
+		}
+		merged.Set(k, v)
+	}
+	var curUsage any
+	if cur != nil {
+		curUsage = cur.Val("usage")
+	}
+	if !jsonx.Truthy(curUsage) && !hasNewUsage {
+		return merged, nil
+	}
+	u := jsonx.NewObject()
+	if jsonx.Truthy(curUsage) {
+		cu, ok := jsonx.AsObject(curUsage)
+		if !ok {
+			return nil, errFinalizeDecline // a spread of a string or an array
+		}
+		u = cu.Clone()
+	}
+	for _, f := range newUsage {
+		if f.val == nil {
+			u.Delete(f.key)
+			continue
+		}
+		u.Set(f.key, f.val)
+	}
+	merged.Set("usage", u)
+	return merged, nil
+}
+
+// mathRound is Math.round: the nearest integer, ties toward +∞.
+func mathRound(x float64) float64 {
+	r := math.Floor(x)
+	if x-r >= 0.5 {
+		r++
+	}
+	return r
+}
+
+// jsToFixed is Number.prototype.toFixed(digits): the n nearest x·10^f,
+// the larger on a tie, of the exact binary value (threadshttp's).
+func jsToFixed(x float64, f int) string {
+	if math.IsNaN(x) {
+		return "NaN"
+	}
+	if math.Abs(x) >= 1e21 || math.IsInf(x, 0) {
+		return jsonx.ToString(x)
+	}
+	sign := ""
+	if x < 0 {
+		sign = "-"
+	}
+	x = math.Abs(x)
+	exact := strconv.FormatFloat(x, 'f', 1100, 64)
+	dot := strings.IndexByte(exact, '.')
+	digits := []byte(exact[:dot] + exact[dot+1:dot+1+f])
+	if exact[dot+1+f] >= '5' {
+		i := len(digits) - 1
+		for ; i >= 0; i-- {
+			if digits[i] == '9' {
+				digits[i] = '0'
+				continue
+			}
+			digits[i]++
+			break
+		}
+		if i < 0 {
+			digits = append([]byte{'1'}, digits...)
+		}
+	}
+	intLen := len(digits) - f
+	s := string(digits[:intLen])
+	if f > 0 {
+		s += "." + string(digits[intLen:])
+	}
+	return sign + s
+}

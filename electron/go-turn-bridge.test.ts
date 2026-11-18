@@ -332,6 +332,80 @@ describe('GoTurnBridge', () => {
         expect(h.bridge.size).toBe(0);
     });
 
+    it('finalize hands Go its ingredients and holds the thread\'s stops until the finish', async () => {
+        const seen: any[] = [];
+        const log: string[] = [];
+        let h!: ReturnType<typeof makeHarness>;
+        h = makeHarness({
+            tools: echoTools(),
+            finalizeIngredients: (_t, _p, ids) => {
+                seen.push(ids);
+                return { generationRequestedAt: 5, selections: { autoSelectedSkills: ['s1'] }, sideChannel: { c9: { output: 'x', isError: true } } };
+            },
+            closeToolContext: (threadId: string) => {
+                log.push(`close:${threadId}`);
+                return false;
+            },
+            settleStoppedRows: () => {},
+        });
+        expect(h.bridge.finalize({}).status).toBe(400);
+        expect(h.bridge.finalize({ turnId: 'nope' }).status).toBe(404);
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        const fin = h.bridge.finalize({ turnId: prep.turnId, toolCallIds: ['c9', 3] });
+        expect(fin.status).toBe(200);
+        expect(fin.body).toMatchObject({ generationRequestedAt: 5, selections: { autoSelectedSkills: ['s1'] }, sideChannel: { c9: { output: 'x', isError: true } } });
+        expect((fin.body as any).perfOffsetMs).toEqual(expect.any(Number));
+        expect(seen).toEqual([['c9']]);
+        // A second finalize of the same turn is declined.
+        expect(h.bridge.finalize({ turnId: prep.turnId }).body).toEqual({ aborted: true });
+
+        const window = h.bridge.finalizingFor('t1');
+        expect(window).toBeInstanceOf(Promise);
+        let closed: any;
+        const close = h.bridge.toolContextCloseRoute({ turnId: prep.turnId, reason: 'stop' }).then(r => (closed = r));
+        await flush();
+        await flush();
+        expect(closed).toBeUndefined();
+        expect(log).toEqual([]);
+
+        await h.bridge.finish({ turnId: prep.turnId, outcome: { messageStorageId: 't1--m1', uiMessageId: 'm1', allSteps: [], finalizeByGo: { written: true } } });
+        expect(h.calls.finalizeTurn).toHaveLength(1);
+        expect((h.calls.finalizeTurn[0][3] as StreamTurnOutcome).finalizeByGo).toEqual({ written: true });
+        // The stop lands after the finish, and finds the turn gone.
+        await close;
+        expect(closed.body).toEqual({ stopped: false });
+        expect(h.bridge.finalizingFor('t1')).toBeUndefined();
+    });
+
+    it('finalize answers aborted for a stopped turn', async () => {
+        const h = makeHarness({ tools: echoTools(), finalizeIngredients: () => ({ generationRequestedAt: 0, selections: {}, sideChannel: {} }) });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        h.host.stopGeneration('t1');
+        expect(h.bridge.finalize({ turnId: prep.turnId }).body).toEqual({ aborted: true });
+        expect(h.bridge.finalizingFor('t1')).toBeUndefined();
+    });
+
+    it('finalize is refused when the host has no ingredients', async () => {
+        const h = makeHarness({ tools: echoTools() });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        expect(h.bridge.finalize({ turnId: prep.turnId }).status).toBe(404);
+    });
+
+    it('an unfinished finalize window releases its stops after 15s', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        const h = makeHarness({ tools: echoTools(), finalizeIngredients: () => ({ generationRequestedAt: 0, selections: {}, sideChannel: {} }) });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        h.bridge.finalize({ turnId: prep.turnId });
+        const window = h.bridge.finalizingFor('t1')!;
+        let done = false;
+        void window.then(() => (done = true));
+        vi.advanceTimersByTime(15_000);
+        await flush();
+        await flush();
+        expect(done).toBe(true);
+        expect(h.bridge.finalizingFor('t1')).toBeUndefined();
+    });
+
     it('runs prepareStepCompaction for a Go turn with its wire state', async () => {
         const seen: any[] = [];
         const h = makeHarness({
@@ -606,6 +680,7 @@ describe('GoTurnBridge', () => {
             '/__alma_go/turn/task-run',
             '/__alma_go/turn/ptc',
             '/__alma_go/turn/finish',
+            '/__alma_go/turn/finalize',
             '/__alma_go/turn/broadcast-side-effects',
             '/__alma_go/turn/row',
             '/__alma_go/turn/steering',

@@ -298,6 +298,12 @@ export interface StreamTurnOutcome {
     traceByGo?: boolean;
     turnEndReason?: string;
     turnEndReasonTraced?: boolean;
+    /**
+     * go-bridge(turn-finalize): the Go turn ran finalizeTurn's read, settle and
+     * row update itself (server-go/internal/turns/finalize.go); `written` = it
+     * wrote the row, which finalizeTurn reads back for message_updated.
+     */
+    finalizeByGo?: { written: boolean };
 }
 
 /**
