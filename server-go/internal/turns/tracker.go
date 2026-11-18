@@ -22,6 +22,7 @@ type tracker struct {
 
 type partSnap struct {
 	typ        string
+	text       string // the text textLen was counted over
 	textLen    int
 	state      string
 	inputLens  map[string]int
@@ -94,7 +95,7 @@ func captureInputLens(input any) map[string]int {
 }
 
 func (t *tracker) snap(p *ai.UIMessagePart) partSnap {
-	return partSnap{typ: p.Type, textLen: utf16Len(p.Text), state: p.State, inputLens: captureInputLens(p.Input),
+	return partSnap{typ: p.Type, text: p.Text, textLen: utf16Len(p.Text), state: p.State, inputLens: captureInputLens(p.Input),
 		outputID: t.outputID(p.Output), toolCallID: p.ToolCallID}
 }
 
@@ -178,11 +179,11 @@ func (t *tracker) deltas(messageID, threadID string, parts []ai.UIMessagePart) [
 		p := prev[i]
 		c := &parts[i]
 		if (c.Type == "text" || c.Type == "reasoning") && p.typ == c.Type {
-			if utf16Len(c.Text) > p.textLen {
+			if n, tail := p.grownText(c.Text); n > p.textLen {
 				o := base("text_append")
 				o.Set("partIndex", i)
 				o.Set("partType", c.Type)
-				o.Set("text", utf16From(c.Text, p.textLen))
+				o.Set("text", tail)
 				emit(o)
 			}
 			if p.state == "streaming" && c.State != "streaming" {
@@ -302,7 +303,8 @@ func (t *tracker) update(parts []ai.UIMessagePart) {
 	for i := 0; i < min(len(t.parts), n); i++ {
 		s := &t.parts[i]
 		c := &parts[i]
-		s.typ, s.textLen, s.state, s.toolCallID = c.Type, utf16Len(c.Text), c.State, c.ToolCallID
+		s.textLen, _ = s.grownText(c.Text)
+		s.typ, s.text, s.state, s.toolCallID = c.Type, c.Text, c.State, c.ToolCallID
 		s.outputID = t.outputID(c.Output)
 		s.inputLens = captureInputLens(c.Input)
 	}
@@ -312,6 +314,18 @@ func (t *tracker) update(parts []ai.UIMessagePart) {
 	if n < len(t.parts) {
 		t.parts = t.parts[:n]
 	}
+}
+
+// grownText is text's UTF-16 length and text.slice(s.textLen). A streamed
+// text only grows, so when it still starts with the counted text only the
+// new tail is walked: counting the whole reply every chunk made a long
+// one-word-per-chunk reply quadratic.
+func (s *partSnap) grownText(text string) (int, string) {
+	if len(text) >= len(s.text) && text[:len(s.text)] == s.text {
+		tail := text[len(s.text):]
+		return s.textLen + utf16Len(tail), tail
+	}
+	return utf16Len(text), utf16From(text, s.textLen)
 }
 
 // utf16Len is a JS string's length (UTF-16 code units); the tracker's

@@ -177,6 +177,7 @@ type StreamTextResult struct {
 	// event processor state
 	content            []StreamPart
 	activeText         map[string]int
+	textGrowers        map[int]*textGrower
 	activeReasoning    map[string]int
 	recordedRequest    RequestMetadata
 	recordedWarnings   []provider.Warning
@@ -407,7 +408,7 @@ func (r *StreamTextResult) process(p StreamPart) {
 			return
 		}
 		c := &r.content[idx]
-		c.Text += p.Text
+		c.Text = growText(&r.textGrowers, idx, c.Text, p.Text)
 		if p.ProviderMetadata != nil {
 			c.ProviderMetadata = p.ProviderMetadata
 		}
@@ -422,6 +423,7 @@ func (r *StreamTextResult) process(p StreamPart) {
 		}
 	case "start-step":
 		r.content = nil
+		r.textGrowers = nil
 		r.activeText = map[string]int{}
 		r.activeReasoning = map[string]int{}
 		if p.Request != nil {

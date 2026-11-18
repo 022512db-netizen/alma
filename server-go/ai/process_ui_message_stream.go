@@ -27,6 +27,7 @@ type StreamingUIMessageState struct {
 	activeTextParts      map[string]int
 	activeReasoningParts map[string]int
 	partialToolCalls     map[string]*partialToolCall
+	textGrowers          map[int]*textGrower // by part index
 }
 
 // CreateStreamingUIMessageState mirrors createStreamingUIMessageState. A
@@ -247,7 +248,7 @@ func applyUIMessageChunk(s *StreamingUIMessageState, chunk UIMessageChunk, opts 
 		}
 		p := &s.Message.Parts[idx]
 		if chunk.Type == ChunkTextDelta || chunk.Type == ChunkReasoningDelta {
-			p.Text += chunk.Delta
+			p.Text = growText(&s.textGrowers, idx, p.Text, chunk.Delta)
 		} else {
 			p.State = "done"
 			delete(active, chunk.ID)

@@ -267,6 +267,11 @@ func sse(parts ...string) func(w http.ResponseWriter, f http.Flusher) {
 
 func startTurn(t *testing.T, l *llm, b *fakeBridge, th *fakeThreads, mutate func(p map[string]any)) (*Runner, nodebridge.TurnFinishRequest) {
 	t.Helper()
+	return startTurnWithin(t, l, b, th, mutate, 20*time.Second)
+}
+
+func startTurnWithin(t *testing.T, l *llm, b *fakeBridge, th *fakeThreads, mutate func(p map[string]any), within time.Duration) (*Runner, nodebridge.TurnFinishRequest) {
+	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(l.handler))
 	t.Cleanup(srv.Close)
 	r := &Runner{Bridge: b, Threads: th, DB: nil}
@@ -298,7 +303,7 @@ func startTurn(t *testing.T, l *llm, b *fakeBridge, th *fakeThreads, mutate func
 	select {
 	case fin := <-b.finish:
 		return r, fin
-	case <-time.After(20 * time.Second):
+	case <-time.After(within):
 		t.Fatal("turn did not finish")
 	}
 	return nil, nodebridge.TurnFinishRequest{}

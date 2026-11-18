@@ -581,7 +581,7 @@ type turn struct {
 	// throttled row writes
 	rowMu        sync.Mutex
 	lastWrite    time.Time
-	pending      json.RawMessage
+	pending      *ai.UIMessage // serialized only when written
 	pendingTimer *time.Timer
 }
 
@@ -1060,13 +1060,16 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			isReasoning := partsInReasoning(eff)
 			ended := !isReasoning && prevReasoning
 			prevReasoning = isReasoning
+			if tr != nil {
+				// Serialized only when the throttle writes it: a snapshot a
+				// chunk is the whole reply so far, and marshaling each made
+				// a long one-word-per-chunk reply quadratic (the turn stalled).
+				t.writeStream(&store, ended)
+				continue
+			}
 			body, err := json.Marshal(store)
 			if err != nil {
 				log.Printf("[turns] turn %s: marshal row: %v", p.TurnID, err)
-				continue
-			}
-			if tr != nil {
-				t.writeStream(body, ended)
 				continue
 			}
 			t.r.fence()
@@ -1476,8 +1479,9 @@ func (t *turn) row(op string, body json.RawMessage, reasoningEnded bool) (*nodeb
 
 // writeStream is the throttled streaming upsert: at once when reasoning just
 // ended or a second has passed since the last write, else deferred to the
-// end of that second (the latest snapshot wins).
-func (t *turn) writeStream(body json.RawMessage, ended bool) {
+// end of that second (the latest snapshot wins). Each snapshot is a deep
+// copy nothing mutates once it is queued, so it is marshaled at write time.
+func (t *turn) writeStream(msg *ai.UIMessage, ended bool) {
 	t.rowMu.Lock()
 	defer t.rowMu.Unlock()
 	if ended || time.Since(t.lastWrite) >= rowWriteInterval {
@@ -1486,10 +1490,10 @@ func (t *turn) writeStream(body json.RawMessage, ended bool) {
 			t.pendingTimer = nil
 		}
 		t.pending = nil
-		t.writeLocked(body, ended)
+		t.writeLocked(msg, ended)
 		return
 	}
-	t.pending = body
+	t.pending = msg
 	if t.pendingTimer == nil {
 		remaining := rowWriteInterval - time.Since(t.lastWrite)
 		t.pendingTimer = time.AfterFunc(remaining, func() {
@@ -1505,7 +1509,12 @@ func (t *turn) writeStream(body json.RawMessage, ended bool) {
 	}
 }
 
-func (t *turn) writeLocked(body json.RawMessage, ended bool) {
+func (t *turn) writeLocked(msg *ai.UIMessage, ended bool) {
+	body, err := json.Marshal(msg)
+	if err != nil {
+		log.Printf("[turns] turn %s: marshal row: %v", t.p.TurnID, err)
+		return
+	}
 	t.r.fence()
 	if _, err := t.row(nodebridge.RowStream, body, ended); err != nil {
 		log.Printf("[turns] turn %s: stream row: %v", t.p.TurnID, err)

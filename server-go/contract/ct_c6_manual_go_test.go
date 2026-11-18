@@ -152,7 +152,7 @@ func TestC6ManualCompaction(t *testing.T) {
 	big := strings.Repeat("ct-c6 step text ", 7000)
 	var steps []mockllm.Reply
 	for i := 0; i < 4; i++ {
-		steps = append(steps, mockllm.Reply{Text: fmt.Sprintf("step %d ", i) + big, ChunkSize: 4096,
+		steps = append(steps, mockllm.Reply{Text: fmt.Sprintf("step %d ", i) + big,
 			ToolCalls: []mockllm.ToolCall{{ID: fmt.Sprintf("ct-c6-call-%d", i), Name: "Bash", Args: fmt.Sprintf(`{"command":"echo ct-c6-%d","description":"contract test"}`, i)}}})
 	}
 	steps = append(steps, mockllm.Reply{Text: "ct-c6-m2 agentic done"})

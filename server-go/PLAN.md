@@ -10774,9 +10774,21 @@ handed back to /turn/tool.
   agentic turn's assistant row, a failed summary; answers, broadcasts,
   rows, summariser transcripts, the next request and the archives against
   c6-manual.golden.txt; sabotaged summary text ⇒ red in go mode).
-  Observed while writing it: a Go turn whose steps stream ~20k one-word
-  deltas each stalls on its fifth request (the test uses 4 KiB chunks);
-  Node's turn does not.
+  Its agentic turn streams one word per chunk (~20k chunks a step).
+- Long streamed replies: a Go turn's per-chunk work no longer grows with
+  the reply. Every UI snapshot was marshaled whole (even when the 1 s row
+  throttle only queued it) and the delta tracker re-counted every text
+  part's UTF-16 length, so a reply streamed one word a chunk went
+  quadratic: four ~20k-chunk steps spun the CPU past 60 s and the turn
+  never reached its fifth request. The throttle now queues the snapshot
+  and marshals it when it writes; the tracker counts only the appended
+  tail; the UI state and the step content grow their text in a
+  strings.Builder (ai/text_grow.go: a Go concat copies the whole text, a
+  JS one is a rope). Rows and deltas are unchanged. Unit:
+  TestRunLongOneWordStreamFinishes (four 21k-chunk tool steps under 20 s:
+  about 2 s on mac2 and 7 s on WSL fixed; over 60 s unfixed; 20 s on mac2
+  with only the marshal fix) and TestTextGrowerKeepsSnapshots. The
+  subagent tracker (subagent.go) still re-counts its text each chunk.
 - Next: Task for harness and ACP/Claude Code lanes stays Node's.
   Tool approvals: a subagent's Bash gate is still Node's;
   Node tools and ptc ask Go over the bridge; there is no approval push to
