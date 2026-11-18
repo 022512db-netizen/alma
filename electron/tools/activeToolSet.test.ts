@@ -47,6 +47,14 @@ describe('buildInitialActiveTools (PM-011 regression)', () => {
         for (const t of ALWAYS_ACTIVE_TOOL_KEYS) expect(active.has(t)).toBe(true);
     });
 
+    it('leaves the chat-UI tools out of a headless run (alma run), but keeps ToolSearch and the selection', () => {
+        const active = new Set(buildInitialActiveTools(['Bash', 'Read'], FULL_CATALOG, false, { headless: true }));
+        expect(active.has('ToolSearch')).toBe(true);
+        expect(active.has('Bash')).toBe(true);
+        expect(active.has('Read')).toBe(true);
+        for (const t of ['AskUserQuestion', 'widgetReadme', 'widgetRenderer', 'pieChart', 'barChart']) expect(active.has(t)).toBe(false);
+    });
+
     it('includes the selected tools plus the always-on extras', () => {
         const active = new Set(buildInitialActiveTools(['Bash', 'Read'], FULL_CATALOG, true));
         expect(active.has('Bash')).toBe(true);

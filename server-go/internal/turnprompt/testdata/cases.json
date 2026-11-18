@@ -285,5 +285,85 @@
    "crewCatalog": "c",
    "infographicEnabled": false
   }
+ },
+ {
+  "name": "linux-headless-run",
+  "facts": {
+   "threadId": "th",
+   "workspacePath": "/app",
+   "clock": {
+    "year": 2026,
+    "month": 10,
+    "date": 18,
+    "day": 3,
+    "hours": 10,
+    "minutes": 5,
+    "time": "10:05:09",
+    "timezoneOffset": -480
+   },
+   "platform": "linux",
+   "shell": null,
+   "sessionScaffold": false,
+   "remoteHost": null,
+   "persona": {
+    "userContext": "",
+    "ownerName": "the owner",
+    "userMdMissing": true,
+    "soulContext": "",
+    "securityContext": "",
+    "fileMemoryContext": "",
+    "selfiePrompt": "\n\nSELFIE",
+    "activeTasksPrompt": "\n\nTASKS",
+    "travelPrompt": "\n\nTRAVEL"
+   },
+   "mood": {
+    "parentThreadPrompt": "\n\nPARENT",
+    "emotionPrompt": "\n\nEMOTION SYSTEM",
+    "fatiguePrompt": "\n\nFATIGUE"
+   },
+   "crewCatalog": "CREW",
+   "infographicEnabled": true,
+   "headless": true
+  }
+ },
+ {
+  "name": "darwin-headless-soul",
+  "facts": {
+   "threadId": "th",
+   "workspacePath": "/app",
+   "clock": {
+    "year": 2026,
+    "month": 10,
+    "date": 18,
+    "day": 3,
+    "hours": 10,
+    "minutes": 5,
+    "time": "10:05:09",
+    "timezoneOffset": -480
+   },
+   "platform": "darwin",
+   "shell": null,
+   "sessionScaffold": false,
+   "remoteHost": null,
+   "persona": {
+    "userContext": "\n\nUSER",
+    "ownerName": "the owner",
+    "userMdMissing": false,
+    "soulContext": "\n\nSOUL",
+    "securityContext": "\n\nSEC",
+    "fileMemoryContext": "\n\nFILEMEM",
+    "selfiePrompt": "\n\nSELFIE",
+    "activeTasksPrompt": "\n\nTASKS",
+    "travelPrompt": "\n\nTRAVEL"
+   },
+   "mood": {
+    "parentThreadPrompt": "\n\nPARENT",
+    "emotionPrompt": "\n\nEMOTION SYSTEM",
+    "fatiguePrompt": "\n\nFATIGUE"
+   },
+   "crewCatalog": "CREW",
+   "infographicEnabled": true,
+   "headless": true
+  }
  }
 ]

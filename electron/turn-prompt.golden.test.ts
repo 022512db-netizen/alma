@@ -44,6 +44,42 @@ describe('assembleBasePrompt golden', () => {
         expect(got).toBe(fs.readFileSync(GOLDEN, 'utf8'));
     });
 
+    it('gives a headless run (alma run) a task profile: no persona, mood, onboarding or chat-UI sections', () => {
+        const cases = JSON.parse(fs.readFileSync(path.join(TESTDATA, 'cases.json'), 'utf8')) as Array<{ name: string; facts: BasePromptFacts }>;
+        const facts = cases.find(c => c.name === 'linux-headless-run')!.facts;
+        const run = assembleBasePrompt(facts);
+        const chat = assembleBasePrompt({ ...facts, headless: false });
+        for (const s of [
+            'You are Alma —',
+            'YOU ARE A REAL PERSON',
+            'SETUP NEEDED',
+            '<notification_protocol>',
+            'DEEP LINKS',
+            'LIVE CODING MUSIC',
+            'TRAVEL',
+            'GLOBAL CONFIG DIRECTORY',
+        ]) {
+            expect(chat.systemPrompt).toContain(s);
+            expect(run.systemPrompt).not.toContain(s);
+        }
+        for (const s of ['EMOTION SYSTEM', 'FATIGUE', 'SELFIE']) {
+            expect(chat.dynamicContext).toContain(s);
+            expect(run.dynamicContext).not.toContain(s);
+        }
+        for (const s of [
+            'HEADLESS RUN',
+            'LANGUAGE RULE',
+            'SKILLS FIRST',
+            'CREW',
+            'PARENT',
+            'WORKING DIRECTORY - Your working directory for this conversation is: /app',
+        ]) {
+            expect(run.systemPrompt).toContain(s);
+        }
+        expect(run.dynamicContext).toContain('TASKS');
+        expect(run.systemPrompt.length).toBeLessThan(chat.systemPrompt.length - 10_000);
+    });
+
     it('reads the clock as Date does', () => {
         const c = promptClock(new Date(2026, 11, 24, 18, 30, 5));
         expect([c.year, c.month, c.date, c.day, c.hours, c.minutes, c.time.slice(0, 8)]).toEqual([2026, 11, 24, 4, 18, 30, '18:30:05']);

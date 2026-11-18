@@ -1022,6 +1022,9 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 	if jsonx.Truthy(in.Val("enableArtifacts")) {
 		return httpx.ErrDefer // createArtifactWorkspace: a directory and a workspaces row
 	}
+	if in.Val("headless") == true {
+		return httpx.ErrDefer // `alma run`'s thread: Node sets metadata.headless
+	}
 	effortIn, _ := in.Val("reasoningEffort").(string)
 
 	var row *jsonx.Object

@@ -9986,7 +9986,7 @@ Options:
         let threadId;
         try {
             const title = (promptArg || stdinContent).slice(0, 50).replace(/\n/g, ' ') || 'alma run';
-            const thread = await api('POST', '/api/threads', { title: `[run] ${title}` });
+            const thread = await api('POST', '/api/threads', { title: `[run] ${title}`, headless: true });
             threadId = thread.id;
         } catch (err) {
             console.error(`Error: Failed to create thread: ${err.message}`);

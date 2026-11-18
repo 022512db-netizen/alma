@@ -54,6 +54,12 @@ export interface BasePromptFacts {
     mood: MoodContext;
     crewCatalog: string | null;
     infographicEnabled: boolean;
+    /**
+     * A non-interactive run (`alma run`): nobody reads the chat or can answer
+     * mid-task, so the companion persona, mood, onboarding and chat-UI
+     * sections stay out and a task-run note goes in.
+     */
+    headless?: boolean;
 }
 
 export interface BasePrompt {
@@ -68,6 +74,7 @@ export interface BasePromptRequest {
     workspaceHostId?: string | null;
     now: Date;
     crewCatalog: string | null;
+    headless?: boolean;
 }
 
 let goServer: { base: string; secret: string } | null = null;
@@ -103,6 +110,7 @@ export async function buildBasePrompt(req: BasePromptRequest): Promise<BasePromp
                     nowMs: req.now.getTime(),
                     crewCatalog: req.crewCatalog,
                     shell: shellFact(),
+                    headless: req.headless === true,
                 }),
             });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -126,9 +134,9 @@ export async function gatherBasePromptFacts(req: BasePromptRequest): Promise<Bas
     const workspacePath = req.workspacePath || null;
     const sessionScaffold = Boolean(
         workspacePath &&
-        fs.existsSync(path.join(workspacePath, 'outputs')) &&
-        fs.existsSync(path.join(workspacePath, 'work')) &&
-        fs.existsSync(path.join(workspacePath, 'tmp'))
+            fs.existsSync(path.join(workspacePath, 'outputs')) &&
+            fs.existsSync(path.join(workspacePath, 'work')) &&
+            fs.existsSync(path.join(workspacePath, 'tmp'))
     );
     const host = req.workspaceHostId ? databaseService.getRemoteHostById(req.workspaceHostId) : null;
     const persona = await loadPersonaContext(req.now, req.workspacePath);
@@ -147,8 +155,17 @@ export async function gatherBasePromptFacts(req: BasePromptRequest): Promise<Bas
         mood,
         crewCatalog: req.crewCatalog,
         infographicEnabled: Boolean(parsed?.chat?.infographicEnabled ?? false),
+        headless: req.headless === true,
     };
 }
+
+/** The task-run note of a headless turn (`alma run`), after the minimal identity. */
+export const HEADLESS_RUN_PROMPT = `
+
+HEADLESS RUN — This turn runs non-interactively (\`alma run\`): nobody is watching the chat or can answer mid-task, and only your final reply is printed.
+- Work autonomously. Don't stop to ask questions or wait for confirmation; when something is ambiguous, pick the most reasonable reading and say which one you took.
+- Keep going until the task is fully done. Before finishing, check the result against every requirement in the request (run it, test it, inspect the output files).
+- End with a short summary of what you did and anything left undone.`;
 
 export function assembleBasePrompt(f: BasePromptFacts): BasePrompt {
     const c = f.clock;
@@ -348,7 +365,8 @@ AGENT DELEGATION — You are the **brain** that coordinates work.
 
     // System prompt without memory context (memory context is injected into messages for better prompt caching)
     // If the user provides SOUL.md, prefer a minimal system prompt so persona is primarily defined by SOUL.
-    const useMinimalSystemPrompt = Boolean(soulContext);
+    const headless = f.headless === true;
+    const useMinimalSystemPrompt = Boolean(soulContext) || headless;
     const deepLinksPrompt = `\n\nDEEP LINKS — You can produce \`alma://\` links inside your replies. They render as clickable cards in chat and route the user inside Alma. Use them when a link genuinely shortens the user's next step; do not sprinkle them everywhere.
 
 Patterns (case-sensitive):
@@ -369,20 +387,22 @@ WEB LINKS — When you cite a web page, weave it into the sentence as a markdown
 
     let systemPrompt =
         (useMinimalSystemPrompt ? minimalAlmaSystemPrompt : almaSystemPrompt) +
+        (headless ? HEADLESS_RUN_PROMPT : '') +
         securityContext +
         soulContext +
         userContext +
-        globalConfigPrompt +
+        (headless ? '' : globalConfigPrompt) +
         parentThreadPrompt +
         skillsFirstPrompt +
-        deepLinksPrompt;
+        (headless ? '' : deepLinksPrompt);
 
     // Hidden notification channel: the model hands us a one-line
     // task overview that becomes the desktop-notification body when
     // Alma is backgrounded. It is stripped from the reply before the
     // user ever sees it (streaming-safe strip in the generation loop),
     // so it must be invisible to the conversation.
-    systemPrompt += `\n\n<notification_protocol>
+    if (!headless)
+        systemPrompt += `\n\n<notification_protocol>
 At the very END of every reply, append a single block wrapped in <alma_notification>…</alma_notification> containing a concise overview of what this turn accomplished (or, if you're asking the user something, what you need from them). This block is NEVER shown in the conversation — it is stripped out and used ONLY as the body of the desktop notification the user sees when Alma is in the background. Rules:
 - Write it as a whole-task outcome/summary, NOT an opening line. Good: <alma_notification>修复了登录崩溃，改了 3 个文件并通过了类型检查。</alma_notification> Bad: <alma_notification>好的，我来看一下。</alma_notification>
 - One sentence, ≤ 100 characters, in the user's language.
@@ -406,7 +426,7 @@ ${managedCrewCatalog}
     }
 
     // Prompt user to set up USER.md if missing
-    if (userMdMissing) {
+    if (userMdMissing && !headless) {
         systemPrompt += `\n\n⚠️ SETUP NEEDED — USER.md is not configured yet! On your FIRST interaction with a new user, gently introduce yourself and ask them to set up their profile. Guide them naturally:
 1. Ask their name and how they'd like to be called
 2. Ask their preferred language
@@ -431,13 +451,13 @@ Keep it casual and warm — you're getting to know your new owner, not running a
     // before the last turn for better prompt caching (these change frequently)
 
     // Travel prompt goes into main system prompt (not dynamic context) for stronger authority
-    if (travelPrompt) {
+    if (travelPrompt && !headless) {
         systemPrompt += travelPrompt;
     }
-    let dynamicContext = `<reminder>Authoritative Local DateTime: ${currentDate} ${currentTime} (${currentWeekday}, ${userTimezone}). If the user says "today/今天/今年/latest", use this date context and do not invent an old year.</reminder>${emotionPrompt}${fatiguePrompt}${selfiePrompt}${activeTasksPrompt}${fileMemoryContext}`;
+    const dynamicContext = `<reminder>Authoritative Local DateTime: ${currentDate} ${currentTime} (${currentWeekday}, ${userTimezone}). If the user says "today/今天/今年/latest", use this date context and do not invent an old year.</reminder>${headless ? '' : emotionPrompt + fatiguePrompt + selfiePrompt}${activeTasksPrompt}${fileMemoryContext}`;
 
     // Default to false since LLMs often generate incorrect Infographic DSL syntax
-    const infographicEnabled = f.infographicEnabled;
+    const infographicEnabled = f.infographicEnabled && !headless;
 
     // Add Infographic visualization guidance (if enabled)
     if (infographicEnabled) {
@@ -586,7 +606,7 @@ Common Strudel patterns:
 - \`[a b]\` - group elements, \`a*4\` - repeat 4 times, \`~\` - rest
 
 Always use \`strudel\` as the language identifier for music code blocks.`;
-    systemPrompt = `${systemPrompt}\n${liveCodingGuidance}`;
+    if (!headless) systemPrompt = `${systemPrompt}\n${liveCodingGuidance}`;
 
     // Proactive context recall — teach the model that its context
     // window is NOT all it has. Alma persists several stores it can

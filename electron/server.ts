@@ -14236,7 +14236,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
 
     private createThread(req: express.Request, res: express.Response) {
         try {
-            const { title, model, workspaceId, enableArtifacts, reasoningEffort, noProject } = req.body;
+            const { title, model, workspaceId, enableArtifacts, reasoningEffort, noProject, headless } = req.body;
             if (!title) {
                 return res.status(400).json({ error: 'Title is required' });
             }
@@ -14293,6 +14293,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 (['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].includes(reasoningEffort) ? reasoningEffort : undefined);
             if (initialEffort && initialEffort !== thread.reasoningEffort) {
                 thread = databaseService.updateThread(thread.id, { reasoningEffort: initialEffort as ReasoningEffort }) ?? thread;
+            }
+            // `alma run` asks for a headless thread: its turns are a task run, not a
+            // chat (turn-prompt.ts HEADLESS_RUN_PROMPT, activeToolSet.ts).
+            if (headless === true) {
+                thread = databaseService.updateThread(thread.id, { metadata: { headless: true } }) ?? thread;
             }
 
             // Notify thread sync clients
@@ -23393,6 +23398,8 @@ ${memoryList}`;
 
         // Get thread for analysis (shared by tool/skill selection and artifacts)
         const threadForAnalysis = databaseService.getThreadById(threadId);
+        // `alma run`'s thread (createThread `headless: true`): no persona, mood or chat-UI tools.
+        const headlessRun = threadForAnalysis?.metadata?.headless === true;
         const threadSkillIds = threadForAnalysis?.skillIds;
         const skillSettingsResult = databaseService.getSettings();
         let defaultSkillSelection = 'auto';
@@ -23800,7 +23807,9 @@ ${memoryList}`;
             {
                 // Single source of truth (electron/tools/activeToolSet.ts) — always
                 // returns a small, non-empty set, never the full catalog. See PM-011.
-                initialActiveTools = buildInitialActiveTools(effectiveToolKeys, new Set(Object.keys(selectedTools ?? {})), this.isPtcEnabled());
+                initialActiveTools = buildInitialActiveTools(effectiveToolKeys, new Set(Object.keys(selectedTools ?? {})), this.isPtcEnabled(), {
+                    headless: headlessRun,
+                });
             }
         }
 
@@ -23819,6 +23828,7 @@ ${memoryList}`;
             workspaceHostId: turn.workspaceHostId,
             now,
             crewCatalog: subagentsEnabled() ? getManagedAgentCatalogPrompt(undefined, { requireDelegationEnabled: false }) : null,
+            headless: headlessRun,
         });
         let systemPrompt = basePrompt.systemPrompt;
         let dynamicContext = basePrompt.dynamicContext;
@@ -23896,7 +23906,9 @@ ${memoryList}`;
                 if (initialActiveTools) {
                     // Same single source of truth as the initial build (PM-126: this
                     // branch used to drift and silently drop the always-on tools).
-                    initialActiveTools = buildInitialActiveTools(effectiveToolKeys, new Set(Object.keys(selectedTools ?? {})), this.isPtcEnabled());
+                    initialActiveTools = buildInitialActiveTools(effectiveToolKeys, new Set(Object.keys(selectedTools ?? {})), this.isPtcEnabled(), {
+                        headless: headlessRun,
+                    });
                     console.log('[Skills] Updated initialActiveTools:', initialActiveTools.length, 'tools');
                 } else {
                     // No activeTools filtering in place — all tools in selectedTools are

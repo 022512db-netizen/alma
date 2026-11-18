@@ -95,6 +95,9 @@ type Facts struct {
 	Mood               mood.Context    `json:"mood"`
 	CrewCatalog        string          `json:"crewCatalog"`
 	InfographicEnabled bool            `json:"infographicEnabled"`
+	// Headless is a non-interactive run (`alma run`): no persona, mood,
+	// onboarding or chat-UI sections, plus headlessRunText.
+	Headless bool `json:"headless"`
 }
 
 // Prompt is turn-prompt.ts BasePrompt.
@@ -216,7 +219,7 @@ func Assemble(f *Facts) Prompt {
 		osName = "Windows"
 	}
 	var head string
-	if p.SoulContext != "" {
+	if p.SoulContext != "" || f.Headless {
 		head = "LANGUAGE RULE (CRITICAL): You MUST reply in the SAME language the user writes in. If they write English, you MUST reply in English. If Chinese, reply in Chinese. If Japanese, reply in Japanese. This overrides everything. The user's message language is the ONLY thing that determines your reply language.\n\nCORE BEHAVIOR:\n- Be concise and direct.\n- Never fabricate tool outputs, file contents, or command results.\n- Never expose API keys, tokens, secrets, passwords, or any credentials in your replies — redact them.\n\nTOOLS & EXECUTION:\n- When you need to perform an action (file ops, running commands, web search, etc.), call the appropriate tool.\n- Prefer using the `alma` CLI for Alma operations when available.\n\nSYSTEM INFO - You are running on " +
 			platformInfo +
 			"." +
@@ -238,17 +241,27 @@ func Assemble(f *Facts) Prompt {
 			dateAwareness
 	}
 	var sp strings.Builder
-	sp.WriteString(head + p.SecurityContext + p.SoulContext + p.UserContext + globalConfigText + f.Mood.ParentThreadPrompt + skillsFirstText + deepLinksText)
-	sp.WriteString(notificationText)
+	if f.Headless {
+		sp.WriteString(head + headlessRunText + p.SecurityContext + p.SoulContext + p.UserContext + f.Mood.ParentThreadPrompt + skillsFirstText)
+	} else {
+		sp.WriteString(head + p.SecurityContext + p.SoulContext + p.UserContext + globalConfigText + f.Mood.ParentThreadPrompt + skillsFirstText + deepLinksText)
+		sp.WriteString(notificationText)
+	}
 	if f.CrewCatalog != "" {
 		sp.WriteString("\n\nMANAGED AGENT CREW — Alma has a configured specialist roster you can route work to with the Task tool using agent_id.\n- Use the managed crew naturally when a request spans multiple disciplines, benefits from specialist ownership, or would be clearer/faster if split into product, research, design, engineering, or operations lanes.\n- Do NOT wait for the user to explicitly ask for \"crew\", \"agents\", or \"delegation\" if specialist routing is obviously the better execution path.\n- Keep simple one-step asks in the main conversation. Delegate when the task is multi-step, cross-functional, or would benefit from specialist depth.\n- When delegating to these specialists, prefer Task(agent_id=...) over a generic subagent_type.\n- **Delegation style: on-demand, always.** Spawn agents dynamically the moment a concrete need appears, run independent ones in parallel, and spawn follow-ups as results come back. Never pre-plan a fixed sequence of agents and execute it step by step — reactive delegation is faster and more flexible.\n- The sprint harness (`handoff.harness: { enabled: true }` — a pre-planned Planner → Builder → Evaluator pipeline) is STRICTLY opt-in: use it only when the user explicitly asks for a planned/sprint-style build (mentions sprints, plan-first-then-execute, formal acceptance criteria). Never activate it just because a build looks big.\n\n<managed_agent_catalog>\n" +
 			f.CrewCatalog +
 			"\n</managed_agent_catalog>")
 	}
-	if p.UserMdMissing {
+	if p.UserMdMissing && !f.Headless {
 		sp.WriteString(setupNeededText)
 	}
-	sp.WriteString(p.TravelPrompt)
+	if !f.Headless {
+		sp.WriteString(p.TravelPrompt)
+	}
+	moodText := f.Mood.EmotionPrompt + f.Mood.FatiguePrompt + p.SelfiePrompt
+	if f.Headless {
+		moodText = ""
+	}
 	dynamic := "<reminder>Authoritative Local DateTime: " +
 		currentDate +
 		" " +
@@ -258,15 +271,15 @@ func Assemble(f *Facts) Prompt {
 		", " +
 		tz +
 		"). If the user says \"today/今天/今年/latest\", use this date context and do not invent an old year.</reminder>" +
-		f.Mood.EmotionPrompt +
-		f.Mood.FatiguePrompt +
-		p.SelfiePrompt +
+		moodText +
 		p.ActiveTasksPrompt +
 		p.FileMemoryContext
-	if f.InfographicEnabled {
+	if f.InfographicEnabled && !f.Headless {
 		sp.WriteString("\n" + infographicText)
 	}
-	sp.WriteString("\n" + liveCodingText)
+	if !f.Headless {
+		sp.WriteString("\n" + liveCodingText)
+	}
 	sp.WriteString("\n" + contextRecallText)
 	sp.WriteString(readOnlyText)
 	return Prompt{SystemPrompt: sp.String(), DynamicContext: dynamic, FileMemoryContext: p.FileMemoryContext}
@@ -282,6 +295,7 @@ type Request struct {
 	NowMs           float64 `json:"nowMs"`
 	CrewCatalog     *string `json:"crewCatalog"`
 	Shell           *Shell  `json:"shell"`
+	Headless        bool    `json:"headless"`
 }
 
 // Bridge serves BridgePath.
@@ -335,6 +349,7 @@ func (b *Bridge) Gather(req Request) (*Facts, error) {
 		Clock:         ClockAt(now),
 		Platform:      runtime.GOOS,
 		Shell:         req.Shell,
+		Headless:      req.Headless,
 		Persona:       *pc,
 		Mood:          *mc,
 	}

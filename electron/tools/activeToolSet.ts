@@ -21,6 +21,10 @@
  * it's how the model reaches everything NOT in the initial active set. */
 export const ALWAYS_ACTIVE_TOOL_KEYS = ['ToolSearch', 'AskUserQuestion', 'widgetReadme', 'widgetRenderer', 'pieChart', 'barChart'] as const;
 
+/** A headless run (`alma run`) has no chat to draw widgets in and nobody to
+ * answer a question, so only ToolSearch is always on there. */
+export const HEADLESS_ALWAYS_ACTIVE_TOOL_KEYS = ['ToolSearch'] as const;
+
 /** PTC orchestration + direct delegation tools, added only when present in the catalog. */
 export const PTC_ACTIVE_TOOL_KEYS = ['run_script', 'Task', 'TaskOutput'] as const;
 
@@ -52,9 +56,14 @@ export function expandActiveToolCompanions(activeToolKeys: Iterable<string>, ava
  *   avoid activating tools that don't exist
  * @param ptcEnabled whether programmatic tool calling is on (gates run_script + delegation)
  */
-export function buildInitialActiveTools(effectiveToolKeys: readonly string[], availableToolKeys: ReadonlySet<string>, ptcEnabled: boolean): string[] {
+export function buildInitialActiveTools(
+    effectiveToolKeys: readonly string[],
+    availableToolKeys: ReadonlySet<string>,
+    ptcEnabled: boolean,
+    opts?: { headless?: boolean }
+): string[] {
     const set = new Set<string>(effectiveToolKeys);
-    for (const t of ALWAYS_ACTIVE_TOOL_KEYS) set.add(t);
+    for (const t of opts?.headless ? HEADLESS_ALWAYS_ACTIVE_TOOL_KEYS : ALWAYS_ACTIVE_TOOL_KEYS) set.add(t);
     // PTC: keep run_script directly callable, plus delegation (Task/TaskOutput) — run_script
     // intentionally rejects Task, so the model must be able to call it directly.
     if (ptcEnabled && availableToolKeys.has('run_script')) {
