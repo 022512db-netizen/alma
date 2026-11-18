@@ -169,3 +169,46 @@ func TestTurnSkillsBridge(t *testing.T) {
 		t.Fatalf("%v", got)
 	}
 }
+
+func TestSubagentSkillsContext(t *testing.T) {
+	e, ids := turnSetup(t)
+	req := e.turnReq(ids)
+	ctx := context.Background()
+	got, err := e.svc.SubagentContext(ctx, "", req.EnabledIDs, req.UnofferedIDs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// getEnabledSkills order (sortOrder, then scan order); herdr is held back.
+	want := `- "Presentations": Does Presentations` + "\n" + `- "alpha": Does alpha` + "\n" + `- "always": Does always` + "\n" +
+		`- "beta": Does beta` + "\n" + `- "off": Does off` + "\n" + `- "telegram": Does telegram`
+	if got != want {
+		t.Fatalf("got %q\nwant %q", got, want)
+	}
+	// Node's cache is empty: no block, nothing to check.
+	if got, err := e.svc.SubagentContext(ctx, "", nil, nil); got != "" || err != nil {
+		t.Fatalf("empty: %q %v", got, err)
+	}
+	// The same ids in another order, or one Go does not know, are Node's.
+	swapped := append([]string{}, req.EnabledIDs...)
+	swapped[0], swapped[1] = swapped[1], swapped[0]
+	if _, err := e.svc.SubagentContext(ctx, "", swapped, req.UnofferedIDs); err != errTurnNode {
+		t.Fatalf("order: %v", err)
+	}
+	if _, err := e.svc.SubagentContext(ctx, "", append(req.EnabledIDs, "only-node"), req.UnofferedIDs); err != errTurnNode {
+		t.Fatalf("unknown id: %v", err)
+	}
+	// A skill Node scanned before Go: Go rescans.
+	fresh := skillID(write(t, e.personal(), "fresh", md("fresh", "Does fresh", "", "")))
+	// "fresh" sorts after "beta" at sortOrder 0 (scan order).
+	var withFresh []string
+	for _, id := range req.EnabledIDs {
+		withFresh = append(withFresh, id)
+		if id == ids["beta"] {
+			withFresh = append(withFresh, fresh)
+		}
+	}
+	req.EnabledIDs = withFresh
+	if got, err := e.svc.SubagentContext(ctx, "", req.EnabledIDs, req.UnofferedIDs); err != nil || !strings.Contains(got, `- "fresh": Does fresh`) {
+		t.Fatalf("rescan: %q %v", got, err)
+	}
+}

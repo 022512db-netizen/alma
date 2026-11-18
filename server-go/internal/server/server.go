@@ -102,6 +102,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/skills"
 	"github.com/yetone/alma/server-go/internal/skillspath"
 	"github.com/yetone/alma/server-go/internal/store"
+	"github.com/yetone/alma/server-go/internal/subagentprompt"
 	"github.com/yetone/alma/server-go/internal/support"
 	"github.com/yetone/alma/server-go/internal/system"
 	"github.com/yetone/alma/server-go/internal/tasks"
@@ -307,6 +308,25 @@ func New(cfg Config) *Server {
 		tr.Todos = todoStore.Get
 		tr.Questions = s.Questions
 		tr.Tasks = s.taskMirror
+		// go-bridge(subagent prompt): a Task subagent's system prompt is
+		// built here from Node's inputs; ALMA_NODE_SUBAGENT_PROMPT=1 keeps
+		// Node's string.
+		if subagentprompt.Enabled() {
+			spb := &subagentprompt.Builder{DB: s.DB, Agents: s.Settings.ManagedAgents,
+				Skills: func(ctx context.Context, ws string, enabled, unoffered []string) (string, error) {
+					if s.Skills == nil {
+						return "", subagentprompt.ErrNode
+					}
+					return s.Skills.SubagentContext(ctx, ws, enabled, unoffered)
+				}}
+			tr.SubagentPrompt = func(ctx context.Context, raw json.RawMessage) (string, error) {
+				var in subagentprompt.Input
+				if err := json.Unmarshal(raw, &in); err != nil {
+					return "", subagentprompt.ErrNode
+				}
+				return spb.Build(ctx, &in)
+			}
+		}
 		// The native ToolSearch asks the tool model through toolgen.
 		toolText := &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}
 		tr.ToolText = func(ctx context.Context, providerID, modelID, instructions, prompt string) (string, bool, error) {

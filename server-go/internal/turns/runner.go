@@ -113,6 +113,11 @@ type Runner struct {
 	Tasks *tasks.Mirror
 	// SubagentModel replaces the subagent run's model (tests).
 	SubagentModel func(*SubagentRequest) (provider.LanguageModel, error)
+	// SubagentPrompt (go-bridge(subagent prompt)) builds a subagent run's
+	// system prompt from the request's systemPromptInput
+	// (subagentprompt.Builder); an error keeps Node's systemPrompt. nil:
+	// Node's string is used.
+	SubagentPrompt func(ctx context.Context, input json.RawMessage) (string, error)
 
 	subRuns sync.Map // run id → *subagentRun
 

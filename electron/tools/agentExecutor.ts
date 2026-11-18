@@ -1815,6 +1815,10 @@ export async function executeAgent(
             systemPrompt += `\n\n<managed_agent_catalog>\n${managedAgentCatalogPrompt}\n</managed_agent_catalog>`;
         }
 
+        // Node's skills cache as this prompt read it, for Go's own build of
+        // the same prompt (go-bridge(subagent prompt)).
+        const skillsSplit = skillsManager.offerSplit();
+
         // Inject available skills context for skill-capable subagents
         const toolKeys = SUBAGENT_TOOL_SETS[task.subagentType] || [];
         if (toolKeys.includes('Skill')) {
@@ -1976,6 +1980,18 @@ export async function executeAgent(
                     modelId: parsedExec.modelId,
                     provider: resolved.provider,
                     systemPrompt,
+                    // go-bridge(subagent prompt): Go builds systemPrompt from these
+                    // itself; Node's string is the fallback (ALMA_NODE_SUBAGENT_PROMPT=1: Node's).
+                    ...(process.env.ALMA_NODE_SUBAGENT_PROMPT === '1'
+                        ? {}
+                        : {
+                              systemPromptInput: {
+                                  subagentType: task.subagentType,
+                                  agentProfileId: task.agentProfileId,
+                                  workspacePath: task.workspacePath,
+                                  skills: skillsSplit,
+                              },
+                          }),
                     prompt: task.prompt,
                     tools: await toolSchemas(tools, undefined, native ? { safetyMode: native.safetyMode, allowed: native.allowed } : undefined),
                     ...(native

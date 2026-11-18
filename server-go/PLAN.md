@@ -10499,7 +10499,20 @@ handed back to /turn/tool.
   and Node writes locally from then on. Kill switch:
   ALMA_NODE_TASK_STORE=1. Contract: TestCtTaskStore (sabotaged store ⇒
   red in go mode).
+- A Task subagent's system prompt is built by Go
+  (internal/subagentprompt): the type's prompt (subagent_prompts.json,
+  generated from agentExecutor.ts by scripts/gen-subagent-prompts.sh,
+  TestPromptsMatchTS), the <environment> note, the managed agent profile
+  and catalog (settings.SubagentManagedPrompts, fixtures from
+  src/lib/managedAgents.ts) and <available_skills> (skills
+  SubagentContext, checked id-for-id against Node's offerSplit()). Node
+  sends the inputs as systemPromptInput and still sends its own string;
+  Go uses Node's for Windows, an empty, remote or doubly registered
+  workspace, an unknown type, a skills cache that differs, a non-string
+  executionMode or a non-ASCII unknown delegation target. Kill switch:
+  ALMA_NODE_SUBAGENT_PROMPT=1. Contract: TestCtSubagentSystemPrompt
+  (sabotaged prompt ⇒ red in go mode).
 - Next: Task input resolution in Go (managed agent, project boundary,
-  model), the subagent system prompt, then a Go-native Task path (crew
+  model), then a Go-native Task path (crew
   context, progress on the parent's tool part, traces); the rest of
   compact, tool approvals.

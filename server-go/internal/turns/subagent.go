@@ -70,6 +70,9 @@ type SubagentRequest struct {
 	// BashContext is executeAgent's tool context, for native Bash's
 	// environment (bash.ts reads toolHooksContext).
 	BashContext *subagentBashCtx `json:"bashContext"`
+	// SystemPromptInput is what Go builds SystemPrompt from itself
+	// (Runner.SubagentPrompt); SystemPrompt stays the fallback.
+	SystemPromptInput json.RawMessage `json:"systemPromptInput"`
 }
 
 type subagentBashCtx struct {
@@ -353,6 +356,23 @@ func (r *Runner) ServeSubagent(w http.ResponseWriter, req *http.Request) {
 	r.runSubagent(ctx, cancel, run, &in)
 }
 
+// subagentSystemPrompt is the run's system prompt: Go's own build of it
+// when Runner.SubagentPrompt can make it exactly, else Node's string.
+func (r *Runner) subagentSystemPrompt(ctx context.Context, in *SubagentRequest) string {
+	if r.SubagentPrompt == nil || len(in.SystemPromptInput) == 0 || string(in.SystemPromptInput) == "null" {
+		return in.SystemPrompt
+	}
+	p, err := r.SubagentPrompt(ctx, in.SystemPromptInput)
+	if err != nil {
+		return in.SystemPrompt
+	}
+	if p != in.SystemPrompt {
+		// A parity gap: Go's build is the one sent, so the difference shows.
+		log.Printf("[subagent %s] system prompt differs from Node's (go %d bytes, node %d bytes)", in.RunID, len(p), len(in.SystemPrompt))
+	}
+	return p
+}
+
 // subagentModel builds the run's model (getAIModelByProviderId's database
 // branch: getAIModel). Tests replace it.
 func (r *Runner) subagentModel(in *SubagentRequest) (provider.LanguageModel, error) {
@@ -409,7 +429,7 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 	result := ai.StreamText(ctx, ai.StreamTextOptions{
 		Model: model,
 		PromptOptions: ai.PromptOptions{
-			Instructions: ai.InstructionsText(in.SystemPrompt),
+			Instructions: ai.InstructionsText(r.subagentSystemPrompt(ctx, in)),
 			Messages:     []ai.ModelMessage{ai.UserMessage(in.Prompt)},
 		},
 		Tools:           tools,

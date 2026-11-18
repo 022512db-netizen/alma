@@ -43,6 +43,17 @@ export interface GoSubagentRequest {
     provider: Record<string, unknown>;
     effectiveProviderType?: string;
     systemPrompt: string;
+    /**
+     * go-bridge(subagent prompt): the inputs Go builds systemPrompt from
+     * (server-go/internal/subagentprompt); systemPrompt is the fallback for a
+     * case Go does not reproduce exactly.
+     */
+    systemPromptInput?: {
+        subagentType: string;
+        agentProfileId?: string;
+        workspacePath?: string;
+        skills: { enabled: string[]; unoffered: string[] };
+    };
     prompt: string;
     tools: Array<Record<string, unknown>>;
     providerOptions?: unknown;

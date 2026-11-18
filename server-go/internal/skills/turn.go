@@ -428,3 +428,65 @@ func (s *Service) ServeTurn(w http.ResponseWriter, r *http.Request) {
 	enc.SetEscapeHTML(false)
 	_ = enc.Encode(map[string]any{"result": res})
 }
+
+// SubagentContext is agentExecutor.ts executeAgent's
+// skillsManager.buildSkillsContext() for a Task subagent: the enabled,
+// offered skills' "- "name": description" lines in getAllSkills order.
+// enabledIDs and unofferedIDs are Node's cache (offerSplit); Go's own list
+// must match them id for id and in order, or the text is Node's
+// (errTurnNode).
+func (s *Service) SubagentContext(ctx context.Context, workspacePath string, enabledIDs, unofferedIDs []string) (string, error) {
+	if len(enabledIDs) == 0 {
+		return "", nil // getEnabledSkills() is empty: no block
+	}
+	db := s.db()
+	if db == nil {
+		return "", errTurnNode
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ws := wsKey{}
+	if workspacePath != "" {
+		ws = wsKey{kind: 2, s: workspacePath}
+	}
+	req := TurnRequest{EnabledIDs: enabledIDs, UnofferedIDs: unofferedIDs}
+	held := map[string]bool{}
+	for _, id := range unofferedIDs {
+		held[id] = true
+	}
+	same := func() bool {
+		if !sameEnabled(s.sorted(), req) {
+			return false
+		}
+		i := 0
+		for _, sk := range s.sorted() {
+			id, _ := sk.Val("id").(string)
+			if sk.Val("enabled") != true || held[id] {
+				continue
+			}
+			if i >= len(enabledIDs) || enabledIDs[i] != id {
+				return false
+			}
+			i++
+		}
+		return i == len(enabledIDs)
+	}
+	_, err := s.load(ctx, db, ws, false)
+	if err == nil && !same() {
+		_, err = s.load(ctx, db, ws, true)
+	}
+	if err != nil || !same() {
+		return "", errTurnNode
+	}
+	lines := make([]string, 0, len(enabledIDs))
+	for _, id := range enabledIDs {
+		sk := s.byID[id]
+		n, ok1 := sk.Val("name").(string)
+		d, ok2 := sk.Val("description").(string)
+		if !ok1 || !ok2 {
+			return "", errTurnNode // `${skill.description}` of a non-string
+		}
+		lines = append(lines, `- "`+n+`": `+d)
+	}
+	return strings.Join(lines, "\n"), nil
+}
