@@ -50,6 +50,25 @@ sudo systemctl daemon-reload && sudo systemctl enable --now alma
 journalctl -u alma -f
 ```
 
+### With Docker
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/yetone/alma-releases/main/docker/compose.yaml
+docker compose up -d
+docker exec -it alma alma-server pair --token <token>   # see "Chat from your phone"
+```
+
+The image is `ghcr.io/yetone/alma-server` (`latest` or a version, amd64 and
+arm64). Everything it keeps is in the `alma` volume (`/home/alma`). It uses
+the host's network, so the server stays on the host's `127.0.0.1` like a plain
+install, and a phone on the same Wi-Fi or Tailscale tailnet connects to it
+directly. Without Compose:
+
+```sh
+docker run -d --name alma --network host --restart unless-stopped \
+  -v alma:/home/alma ghcr.io/yetone/alma-server
+```
+
 ## Set up providers: the web UI
 
 From your own computer, forward the port over SSH and open it in a browser:
