@@ -18,6 +18,7 @@ import (
 	"iter"
 	"log"
 	"math"
+	"net/http"
 	"os"
 	"slices"
 	"strconv"
@@ -249,6 +250,14 @@ func (r *Runner) dbModelWith(p *nodebridge.TurnPrepareResponse, fetch providerut
 	switch typ {
 	case "custom":
 		headers := parseCustomHeaders(customHeaders.String)
+		sdkH, hErr := sdkHeaders(headers)
+		fetch := fetch
+		if hErr != nil {
+			// #7: the SDK's getHeaders throws Headers' TypeError inside
+			// doStream, before any fetch (ALMA_NODE_CUSTOM_HEADERS=1 keeps
+			// these turns in Node).
+			fetch = func(*http.Request) (*http.Response, error) { return nil, hErr }
+		}
 		// format = apiFormat || (isResponseAPI ? 'openai-responses' : 'openai-chat')
 		format := apiFormat.String
 		if format == "" {
@@ -260,7 +269,7 @@ func (r *Runner) dbModelWith(p *nodebridge.TurnPrepareResponse, fetch providerut
 		switch format {
 		case "anthropic":
 			// createAnthropic({apiKey, baseURL: baseURL || undefined, headers}): no beta header.
-			s := anthropic.Settings{APIKey: apiKey, Fetch: fetch, Headers: sdkHeaders(headers)}
+			s := anthropic.Settings{APIKey: apiKey, Fetch: fetch, Headers: sdkH}
 			if base != "" {
 				s.BaseURL = &base
 			}
@@ -271,7 +280,7 @@ func (r *Runner) dbModelWith(p *nodebridge.TurnPrepareResponse, fetch providerut
 			m = ap.LanguageModel(p.ModelID)
 		case "openai-responses":
 			// createOpenAI({apiKey, baseURL, headers}).responses(modelId).
-			m = openai.New(openai.Settings{APIKey: apiKey, BaseURL: base, Fetch: fetch, Headers: sdkHeaders(headers)}).Responses(p.ModelID)
+			m = openai.New(openai.Settings{APIKey: apiKey, BaseURL: base, Fetch: fetch, Headers: sdkH}).Responses(p.ModelID)
 		default:
 			// server.ts's createOpenAICompatible: no includeUsage (B4: B3 copied
 			// ai-model.ts's, which a chat turn never uses). customFetch rewrites
@@ -280,7 +289,14 @@ func (r *Runner) dbModelWith(p *nodebridge.TurnPrepareResponse, fetch providerut
 			if useMaxCompletion.Bool {
 				f = withMaxCompletionTokens(fetch, headers)
 			}
-			m = openaicompat.New(openaicompat.Settings{Name: name.String, BaseURL: base, APIKey: key.String, Fetch: f, Headers: sdkHeaders(headers)}).ChatModel(p.ModelID)
+			if base == "" {
+				// #7: with no baseURL, createOpenAICompatible's url() is
+				// new URL(`${baseURL}${path}`) ("undefined/chat/completions"),
+				// a TypeError before any fetch (ALMA_NODE_CUSTOM_NO_BASE_URL=1
+				// keeps this turn in Node).
+				f = func(*http.Request) (*http.Response, error) { return nil, providers.ErrInvalidURL }
+			}
+			m = openaicompat.New(openaicompat.Settings{Name: name.String, BaseURL: base, APIKey: key.String, Fetch: f, Headers: sdkH}).ChatModel(p.ModelID)
 		}
 	case "openai":
 		// createOpenAI({apiKey, baseURL: baseURL || undefined}); gpt-5* names

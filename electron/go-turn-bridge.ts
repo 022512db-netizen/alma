@@ -460,6 +460,61 @@ export function goTurnCustomHeadersPortable(raw: unknown): boolean {
 }
 
 /**
+ * go-bridge(turns) #7: whether a custom provider's customHeaders keep a turn
+ * in Node. Go builds the SDK's headers as withUserAgentSuffix does
+ * (normalizeHeaders, then `new Headers()`), so non-string values, top-level
+ * arrays and strings, invalid names and values with CR/LF/NUL stream in Go,
+ * failing with the same TypeError or sending the same latin1 bytes. Node
+ * keeps what Go would not send the same way: names that are not ASCII
+ * (toLowerCase), `__proto__` (dropped by normalizeHeaders, sent by the
+ * useMaxCompletionTokens spread), objects with an own toString/valueOf
+ * (String() throws), strings with a lone surrogate, and values with other
+ * control characters (undici refuses them at dispatch).
+ * ALMA_NODE_CUSTOM_HEADERS=1 keeps every non-plain shape in Node again.
+ */
+export function goTurnCustomHeadersBlocks(raw: unknown): boolean {
+    if (process.env.ALMA_NODE_CUSTOM_HEADERS === '1') return !goTurnCustomHeadersPortable(raw);
+    if (raw == null || raw === '') return false;
+    if (typeof raw !== 'string') return true;
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(raw);
+    } catch {
+        return false;
+    }
+    const unportable = (v: unknown): boolean => {
+        if (typeof v === 'string') return /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(v);
+        if (Array.isArray(v)) return v.some(unportable);
+        if (v && typeof v === 'object') {
+            if (Object.hasOwn(v, 'toString') || Object.hasOwn(v, 'valueOf')) return true;
+            return Object.entries(v).some(([k, x]) => unportable(k) || unportable(x));
+        }
+        return false;
+    };
+    if (unportable(parsed)) return true;
+    for (const [name, value] of Object.entries({ ...(parsed as Record<string, unknown>) })) {
+        if (/[^\x00-\x7f]/.test(name) || name === '__proto__') return true;
+        const s = String(value).replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, '');
+        if (/[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(s)) return true;
+    }
+    return false;
+}
+
+/**
+ * go-bridge(turns) #7: whether a custom provider with no baseURL keeps a turn
+ * in Node. It streams in Go: server.ts getAIModel's openai-chat model
+ * (createOpenAICompatible) throws TypeError "Invalid URL" from its url()
+ * before any fetch, and Go's turn returns the same error; the anthropic and
+ * openai-responses formats ask the SDK's default host (ANTHROPIC_BASE_URL /
+ * OPENAI_BASE_URL, then api.anthropic.com / api.openai.com) in both (a ''
+ * row with openai-responses throws in Node's prepare, before Go).
+ * ALMA_NODE_CUSTOM_NO_BASE_URL=1 keeps them in Node.
+ */
+export function goTurnNoBaseURLBlocks(provider: { type?: string; baseURL?: string | null }): boolean {
+    return provider.type === 'custom' && !provider.baseURL && process.env.ALMA_NODE_CUSTOM_NO_BASE_URL === '1';
+}
+
+/**
  * go-bridge(turns) #7: whether a manual proxy whose port is not an integer
  * (8080.5 survives normalizeProxySettings) keeps a turn in Node. An http(s)
  * proxy streams in Go: undici's ProxyAgent cannot parse http://host:8080.5,

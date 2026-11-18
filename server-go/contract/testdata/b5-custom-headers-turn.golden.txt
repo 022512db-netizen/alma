@@ -1,0 +1,43 @@
+openai-chat mixed requests=1
+openai-chat mixed headers x-ct-arr="1,,x,2,3" x-ct-big="1e+21" x-ct-bool="true" x-ct-latin="caf\xe9 \xff" x-ct-nbsp="\xa0" x-ct-neg="0" x-ct-num="1.5" x-ct-obj="[object Object]" x-ct-trim="v"
+openai-chat mixed text="ok openai-chat mixed"
+openai-chat mixed mct requests=1
+openai-chat mixed mct headers x-ct-arr="1,,x,2,3" x-ct-big="1e+21" x-ct-bool="true" x-ct-latin="caf\xe9 \xff" x-ct-nbsp="\xa0" x-ct-neg="0" x-ct-null="null" x-ct-num="1.5, 1.5" x-ct-obj="[object Object]" x-ct-trim="v"
+openai-chat mixed mct max_tokens=<nil> max_completion_tokens=777
+openai-chat mixed mct text="ok openai-chat mixed mct"
+openai-chat array requests=1
+openai-chat array headers 0="x,y" 1="z"
+openai-chat array text="ok openai-chat array"
+openai-chat string requests=1
+openai-chat string headers 0="a" 1="b"
+openai-chat string text="ok openai-chat string"
+openai-chat proto requests=1
+openai-chat proto headers x-ct-a="1"
+openai-chat proto text="ok openai-chat proto"
+openai-chat number requests=1
+openai-chat number headers 
+openai-chat number text="ok openai-chat number"
+openai-chat bad name generation_error error="Headers.append: \"x y\" is an invalid header name." details={"message":"Headers.append: \"x y\" is an invalid header name."}
+openai-chat bad name requests=0
+openai-chat empty name generation_error error="Headers.append: \"\" is an invalid header name." details={"message":"Headers.append: \"\" is an invalid header name."}
+openai-chat empty name requests=0
+openai-chat lf value generation_error error="Headers.append: \"x\ny\" is an invalid header value." details={"message":"Headers.append: \"x\ny\" is an invalid header value."}
+openai-chat lf value requests=0
+openai-chat nul value generation_error error="Headers.append: \"x\u0000y\" is an invalid header value." details={"message":"Headers.append: \"x\u0000y\" is an invalid header value."}
+openai-chat nul value requests=0
+openai-chat wide value generation_error error="Cannot convert argument to a ByteString because the character at index 2 has a value of 20013 which is greater than 255." details={"message":"Cannot convert argument to a ByteString because the character at index 2 has a value of 20013 which is greater than 255."}
+openai-chat wide value requests=0
+openai-chat wide name generation_error error="Cannot convert argument to a ByteString because the character at index 0 has a value of 55357 which is greater than 255." details={"message":"Cannot convert argument to a ByteString because the character at index 0 has a value of 55357 which is greater than 255."}
+openai-chat wide name requests=0
+openai-chat wide value mct generation_error error="Cannot convert argument to a ByteString because the character at index 2 has a value of 20013 which is greater than 255." details={"message":"Cannot convert argument to a ByteString because the character at index 2 has a value of 20013 which is greater than 255."}
+openai-chat wide value mct requests=0
+anthropic mixed requests=1
+anthropic mixed headers x-ct-arr="1,,x,2,3" x-ct-big="1e+21" x-ct-bool="true" x-ct-latin="caf\xe9 \xff" x-ct-nbsp="\xa0" x-ct-neg="0" x-ct-num="1.5" x-ct-obj="[object Object]" x-ct-trim="v"
+anthropic mixed text="ok anthropic mixed"
+anthropic bad name generation_error error="Headers.append: \"x y\" is an invalid header name." details={"message":"Headers.append: \"x y\" is an invalid header name."}
+anthropic bad name requests=0
+openai-responses mixed requests=1
+openai-responses mixed headers x-ct-arr="1,,x,2,3" x-ct-big="1e+21" x-ct-bool="true" x-ct-latin="caf\xe9 \xff" x-ct-nbsp="\xa0" x-ct-neg="0" x-ct-num="1.5" x-ct-obj="[object Object]" x-ct-trim="v"
+openai-responses mixed text="ok openai-responses mixed"
+openai-responses wide value generation_error error="Cannot convert argument to a ByteString because the character at index 0 has a value of 20013 which is greater than 255." details={"message":"Cannot convert argument to a ByteString because the character at index 0 has a value of 20013 which is greater than 255."}
+openai-responses wide value requests=0

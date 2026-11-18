@@ -11,6 +11,8 @@ import {
     deserializeError,
     deserializeOutcome,
     goClaimAgrees,
+    goTurnCustomHeadersBlocks,
+    goTurnNoBaseURLBlocks,
     goTurnProxyPortBlocks,
     goTurnToolBlocker,
     publicProviderConfig,
@@ -1566,5 +1568,157 @@ describe('deserializeOutcome', () => {
         expect(deserializeOutcome({ ...base, usageRecordByGo: true }, 0).usageRecordByGo).toBe(true);
         expect('usageRecordByGo' in deserializeOutcome(base, 0)).toBe(false);
         expect('usageRecordByGo' in deserializeOutcome({ ...base, usageRecordByGo: 'yes' }, 0)).toBe(false);
+    });
+});
+
+describe('goTurnNoBaseURLBlocks (#7)', () => {
+    afterEach(() => {
+        delete process.env.ALMA_NODE_CUSTOM_NO_BASE_URL;
+    });
+
+    it('a custom provider without a baseURL stays in Node only with ALMA_NODE_CUSTOM_NO_BASE_URL=1', () => {
+        expect(goTurnNoBaseURLBlocks({ type: 'custom', baseURL: null })).toBe(false);
+        expect(goTurnNoBaseURLBlocks({ type: 'custom', baseURL: '' })).toBe(false);
+        process.env.ALMA_NODE_CUSTOM_NO_BASE_URL = '1';
+        expect(goTurnNoBaseURLBlocks({ type: 'custom', baseURL: null })).toBe(true);
+        expect(goTurnNoBaseURLBlocks({ type: 'custom', baseURL: '' })).toBe(true);
+        expect(goTurnNoBaseURLBlocks({ type: 'custom', baseURL: 'http://h/v1' })).toBe(false);
+        expect(goTurnNoBaseURLBlocks({ type: 'openai', baseURL: null })).toBe(false);
+    });
+
+    it("openai-chat: createOpenAICompatible's new URL() throws the TypeError Go's turn returns, before any fetch", async () => {
+        const { createOpenAICompatible } = await import('@ai-sdk/openai-compatible');
+        for (const baseURL of [null, '']) {
+            const fetch = vi.fn();
+            const model = createOpenAICompatible({ name: 'ct', apiKey: 'k', baseURL: baseURL as any, fetch: fetch as any })('m');
+            let thrown: unknown;
+            try {
+                await model.doStream({ prompt: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }] } as any);
+            } catch (e) {
+                thrown = e;
+            }
+            expect(fetch).not.toHaveBeenCalled();
+            expect(thrown).toBeInstanceOf(TypeError);
+            const fromGo = deserializeError({ message: 'Invalid URL', name: 'TypeError', code: 'ERR_INVALID_URL' });
+            expect(String(fromGo)).toBe(String(thrown));
+            expect(toPublicGenerationError(fromGo)).toEqual(toPublicGenerationError(thrown));
+        }
+    });
+
+    it('anthropic and openai-responses fall back to the SDK default hosts, as Go does', async () => {
+        const { createAnthropic } = await import('@ai-sdk/anthropic');
+        const { createOpenAI } = await import('@ai-sdk/openai');
+        const saved = { a: process.env.ANTHROPIC_BASE_URL, o: process.env.OPENAI_BASE_URL };
+        delete process.env.ANTHROPIC_BASE_URL;
+        delete process.env.OPENAI_BASE_URL;
+        try {
+            const urls: string[] = [];
+            const fetch = (async (input: any) => {
+                urls.push(String(input));
+                throw new Error('stop');
+            }) as any;
+            const prompt = { prompt: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }] } as any;
+            // server.ts getAIModel: createAnthropic({ baseURL: provider.baseURL || undefined }),
+            // createOpenAI({ baseURL: provider.baseURL! }) with the row's null.
+            await createAnthropic({ apiKey: 'k', baseURL: undefined, fetch })('m')
+                .doStream(prompt)
+                .catch(() => {});
+            await createOpenAI({ apiKey: 'k', baseURL: null as any, fetch })
+                .responses('m')
+                .doStream(prompt)
+                .catch(() => {});
+            expect(urls).toEqual(['https://api.anthropic.com/v1/messages', 'https://api.openai.com/v1/responses']);
+        } finally {
+            if (saved.a !== undefined) process.env.ANTHROPIC_BASE_URL = saved.a;
+            if (saved.o !== undefined) process.env.OPENAI_BASE_URL = saved.o;
+        }
+    });
+});
+
+describe('goTurnCustomHeadersBlocks (#7)', () => {
+    afterEach(() => {
+        delete process.env.ALMA_NODE_CUSTOM_HEADERS;
+    });
+
+    const ported = [
+        '{"A":1.5,"b":true,"c":null,"d":{"x":1},"e":[1,null,"x",[2,3]]}',
+        '[["x","y"],"z",null]',
+        '"ab"',
+        '"\\ud83d\\ude00"',
+        '{"b c":"x","a":"\\u4e2d"}',
+        '{"X Y":"1"}',
+        '{"":"1"}',
+        '{"a":"  x\\u0000y \\n"}',
+        '{"a":"x\\ny"}',
+        '{"a":" \\t x\\u00e9\\r\\n"}',
+        '1',
+        'null',
+    ];
+    const kept = [
+        '{"\\u00e9":"1"}',
+        '{"__proto__":"x"}',
+        '{"a":{"toString":"x"}}',
+        '{"a":[{"valueOf":1}]}',
+        '{"a":"\\ud83d"}',
+        '{"a":"x\\u0001y"}',
+        '{"a":"x\\u007fy"}',
+    ];
+
+    it('ports every shape Go builds as the SDK does, and keeps the rest in Node', () => {
+        for (const raw of ported) expect([raw, goTurnCustomHeadersBlocks(raw)]).toEqual([raw, false]);
+        for (const raw of kept) expect([raw, goTurnCustomHeadersBlocks(raw)]).toEqual([raw, true]);
+        expect(goTurnCustomHeadersBlocks(null)).toBe(false);
+        expect(goTurnCustomHeadersBlocks('{')).toBe(false);
+        expect(goTurnCustomHeadersBlocks('{"a":"1"}')).toBe(false);
+    });
+
+    it('ALMA_NODE_CUSTOM_HEADERS=1 keeps every non-plain shape in Node', () => {
+        process.env.ALMA_NODE_CUSTOM_HEADERS = '1';
+        for (const raw of ported.filter(r => r !== '1' && r !== 'null')) expect([raw, goTurnCustomHeadersBlocks(raw)]).toEqual([raw, true]);
+        expect(goTurnCustomHeadersBlocks('{"a":"1"}')).toBe(false);
+        expect(goTurnCustomHeadersBlocks('null')).toBe(false);
+    });
+
+    // The table server-go/internal/turns/headers7_test.go checks Go against:
+    // what the SDK's getHeaders (withUserAgentSuffix) makes of each shape.
+    it("the SDK's getHeaders gives the headers or the TypeError Go's table expects", async () => {
+        const { createOpenAICompatible } = await import('@ai-sdk/openai-compatible');
+        const cases: [string, Record<string, string> | string][] = [
+            ['{"A":1.5,"b":true,"c":null,"d":{"x":1},"e":[1,null,"x",[2,3]],"f":1e21,"g":-0}', { a: '1.5', b: 'true', d: '[object Object]', e: '1,,x,2,3', f: '1e+21', g: '0' }],
+            ['[["x","y"],"z",null]', { '0': 'x,y', '1': 'z' }],
+            ['"ab"', { '0': 'a', '1': 'b' }],
+            ['{"__proto__":"x","a":"1"}', { a: '1' }],
+            ['{"a":" \\t x y\\r\\n","b":"\\u00e9\\u00ff","c":"\\u00a0"}', { a: 'x y', b: 'éÿ', c: ' ' }],
+            ['{"b c":"x","a":"\\u4e2d"}', 'Cannot convert argument to a ByteString because the character at index 0 has a value of 20013 which is greater than 255.'],
+            ['{"a":"xx\\ud83d\\ude00"}', 'Cannot convert argument to a ByteString because the character at index 2 has a value of 55357 which is greater than 255.'],
+            ['"\\ud83d\\ude00"', 'Cannot convert argument to a ByteString because the character at index 0 has a value of 55357 which is greater than 255.'],
+            ['{"ok":"1","X Y":"1"}', 'Headers.append: "x y" is an invalid header name.'],
+            ['{"":"1"}', 'Headers.append: "" is an invalid header name.'],
+            ['{"a":"  x\\u0000y \\n"}', 'Headers.append: "x\u0000y" is an invalid header value.'],
+            ['{"a":"x\\ny"}', 'Headers.append: "x\ny" is an invalid header value.'],
+        ];
+        for (const [raw, want] of cases) {
+            let sent: Record<string, string> | undefined;
+            const fetch = (async (_url: any, init: any) => {
+                sent = Object.fromEntries(new Headers(init.headers).entries());
+                throw new Error('stop');
+            }) as any;
+            const model = createOpenAICompatible({ name: 'ct', apiKey: 'k', baseURL: 'http://h/v1', fetch, headers: JSON.parse(raw) })('m');
+            let thrown: any;
+            try {
+                await model.doStream({ prompt: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }] } as any);
+            } catch (e) {
+                thrown = e;
+            }
+            if (typeof want === 'string') {
+                expect(sent).toBeUndefined();
+                expect([raw, thrown?.name, thrown?.message, thrown?.code]).toEqual([raw, 'TypeError', want, undefined]);
+                const fromGo = deserializeError({ message: want, name: 'TypeError' });
+                expect(toPublicGenerationError(fromGo)).toEqual(toPublicGenerationError(thrown));
+            } else {
+                const { authorization: _a, 'content-type': _c, 'user-agent': _u, ...custom } = sent ?? {};
+                expect([raw, custom]).toEqual([raw, want]);
+            }
+        }
     });
 });

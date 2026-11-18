@@ -101,15 +101,25 @@ func proxySettingsFromURI(uri string) (proxySettings, bool) {
 	return p, true
 }
 
+// ErrInvalidURL is the TypeError `new URL()` throws for a string it cannot
+// parse (ERR_INVALID_URL). The AI SDK hands it on as it is (not "fetch
+// failed"). Node throws it for a manual http(s) proxy whose port is not an
+// integer (errInvalidProxyURL) and for a custom openai-chat provider with no
+// baseURL (createOpenAICompatible's url(): internal/turns).
+var ErrInvalidURL error = nodeTypeError{msg: "Invalid URL", code: "ERR_INVALID_URL"}
+
 // errInvalidProxyURL is the TypeError Node's networkFetch throws for a manual
 // http(s) proxy whose port is not an integer (8080.5 survives
 // normalizeProxySettings): undici's ProxyAgent cannot parse
-// http://host:8080.5, so getDispatcher fails before any request is made, and
-// the AI SDK hands the error on as it is (not "fetch failed").
-var errInvalidProxyURL error = nodeTypeError{msg: "Invalid URL", code: "ERR_INVALID_URL"}
+// http://host:8080.5, so getDispatcher fails before any request is made.
+var errInvalidProxyURL = ErrInvalidURL
 
-// nodeTypeError is a Node TypeError with a system error code.
+// nodeTypeError is a Node TypeError, with a system error code or none.
 type nodeTypeError struct{ msg, code string }
+
+// NodeTypeError is a TypeError with message msg and code ("" for none), as
+// a turn error: name "TypeError", details.code from code.
+func NodeTypeError(msg, code string) error { return nodeTypeError{msg: msg, code: code} }
 
 func (e nodeTypeError) Error() string { return e.msg }
 func (e nodeTypeError) Name() string  { return "TypeError" }
@@ -213,6 +223,9 @@ func LLMFetch(o LLMFetchOptions) func(*http.Request) (*http.Response, error) {
 				why = "aborted by caller"
 			}
 			o.logRequest(logPrefix, fmt.Sprintf("attempt 1/1 timeout=%sms -> FAILED after %dms: %s", fmtMs(timeoutMs), elapsed, why))
+			if pt := (*proxyTunnelError)(nil); errors.As(err, &pt) && req.Context().Err() == nil {
+				return nil, requestCancelledError{cause: pt}
+			}
 			return nil, err
 		}
 		o.logRequest(logPrefix, fmt.Sprintf("attempt 1/1 timeout=%sms -> HTTP %d headers in %dms", fmtMs(timeoutMs), resp.StatusCode, elapsed))

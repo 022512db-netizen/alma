@@ -1,0 +1,10 @@
+openai-chat row user parts=[text] text="ct-b5-no-base openai-chat"
+openai-chat generation_error error="Invalid URL" details={"code":"ERR_INVALID_URL","message":"Invalid URL"}
+openai-chat max-completion-tokens row user parts=[text] text="ct-b5-no-base openai-chat max-completion-tokens"
+openai-chat max-completion-tokens generation_error error="Invalid URL" details={"code":"ERR_INVALID_URL","message":"Invalid URL"}
+anthropic row user parts=[text] text="ct-b5-no-base anthropic"
+anthropic generation_error error="Request was cancelled." details={"code":"0","message":"Request was cancelled.","retryable":true}
+anthropic asked api.anthropic.com:443
+openai-responses row user parts=[text] text="ct-b5-no-base openai-responses"
+openai-responses generation_error error="Request was cancelled." details={"code":"0","message":"Request was cancelled.","retryable":true}
+openai-responses asked api.openai.com:443

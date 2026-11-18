@@ -16,7 +16,7 @@ import (
 // ported from electron/tools/hostedProviderTools.test.ts.
 
 func TestParseCustomHeaders(t *testing.T) {
-	for _, raw := range []string{"", "{", "null", "[1]", `"x"`, "1"} {
+	for _, raw := range []string{"", "{", "null", "1", "true", "{}"} {
 		if got := parseCustomHeaders(raw); got != nil {
 			t.Fatalf("%q: %v", raw, got)
 		}
@@ -27,11 +27,11 @@ func TestParseCustomHeaders(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("got %v", got)
 	}
-	h := sdkHeaders([]headerEntry{{"X-Org", "a"}, {"x-org", "b"}, {"Authorization", "Bearer c"}})
-	if len(h) != 2 || h["x-org"] != "b" || h["authorization"] != "Bearer c" {
-		t.Fatalf("sdkHeaders %v", h)
+	h, err := sdkHeaders([]headerEntry{{"X-Org", "a"}, {"x-org", "b"}, {"Authorization", "Bearer c"}})
+	if err != nil || len(h) != 2 || h["x-org"] != "b" || h["authorization"] != "Bearer c" {
+		t.Fatalf("sdkHeaders %v %v", h, err)
 	}
-	if sdkHeaders(nil) != nil {
+	if h, err := sdkHeaders(nil); h != nil || err != nil {
 		t.Fatal("nil entries must give nil headers")
 	}
 }

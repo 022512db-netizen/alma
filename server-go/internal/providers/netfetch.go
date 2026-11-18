@@ -387,7 +387,7 @@ func dialConnect(ctx context.Context, d *net.Dialer, p proxySettings, pool *x509
 	}
 	if resp.StatusCode != 200 {
 		conn.Close()
-		return nil, fmt.Errorf("Proxy response (%d) !== 200 when HTTP Tunneling", resp.StatusCode)
+		return nil, &proxyTunnelError{status: resp.StatusCode}
 	}
 	if br.Buffered() > 0 {
 		conn.Close()
@@ -396,6 +396,28 @@ func dialConnect(ctx context.Context, d *net.Dialer, p proxySettings, pool *x509
 	conn.SetDeadline(time.Time{})
 	return conn, nil
 }
+
+// proxyTunnelError is undici ProxyAgent's RequestAbortedError for a CONNECT
+// the proxy answers with anything but 200.
+type proxyTunnelError struct{ status int }
+
+func (e *proxyTunnelError) Error() string {
+	return fmt.Sprintf("Proxy response (%d) !== 200 when HTTP Tunneling", e.status)
+}
+
+// errRequestCancelled is what fetch makes of that AbortError when the
+// request itself was not aborted: the network error DOMException "Request
+// was cancelled." (code 0), the cause of its TypeError "fetch failed", which
+// the AI SDK's handleFetchError turns into a retryable APICallError "Cannot
+// connect to API: Request was cancelled.". It is a net.Error so the Go
+// handleFetchError does the same.
+type requestCancelledError struct{ cause error }
+
+func (e requestCancelledError) Error() string   { return "Request was cancelled." }
+func (e requestCancelledError) Code() string    { return "0" }
+func (e requestCancelledError) Timeout() bool   { return false }
+func (e requestCancelledError) Temporary() bool { return false }
+func (e requestCancelledError) Unwrap() error   { return e.cause }
 
 // dialSOCKS5 is the SocksClient.createConnection of createSocksProxyDispatcher.
 func dialSOCKS5(ctx context.Context, d *net.Dialer, p proxySettings, addr string) (net.Conn, error) {

@@ -1986,7 +1986,10 @@ opts in).
    - models without function calling (`b3:no-function-calling`); the
      hermesToolMiddleware path is not ported;
    - the b5 misconfiguration reasons (`b5:proxy-port` for a socks5 proxy,
-     `b5:custom-no-base-url`, `b5:custom-headers-shape`);
+     `b5:custom-headers-shape` for the header shapes Go cannot send as
+     undici does: non-ASCII or `__proto__` spread names, values with control
+     characters other than tab/CR/LF/NUL, lone surrogates, objects with their
+     own toString/valueOf);
    - per-turn fallbacks that are not provider choices: model-boundary,
      invalid-model, provider-unavailable and prepare-error.
 
@@ -10992,3 +10995,36 @@ handed back to /turn/tool.
   suggestions, end resources, skill extraction, title scheduling, and the
   turn-end fan-out (goal, recipes, crystal, brief) in
   applyThreadSyncSideEffects.
+- #7 custom provider without a baseURL (`b5:custom-no-base-url` is gone;
+  ALMA_NODE_CUSTOM_NO_BASE_URL=1 keeps it in Node). openai-chat: the SDK's
+  url() is new URL("undefined/chat/completions"), TypeError "Invalid URL"
+  (ERR_INVALID_URL) before any fetch; Go's openai-chat fetch returns
+  providers.ErrInvalidURL. anthropic and openai-responses ask the SDK's
+  default host (api.anthropic.com / api.openai.com), as Go already did.
+  Proxy tunnel parity found on the way: an http proxy that answers CONNECT
+  with non-200 makes undici's ProxyAgent abort, so Node's error is
+  "Cannot connect to API: Request was cancelled." (code "0", retryable,
+  retried); Go's LLMFetch now maps proxyTunnelError to the same
+  requestCancelledError (it was "Proxy response (403) !== 200 ..."). Tests:
+  turns TestDBModelCustomNoBaseURL; go-turn-bridge.test.ts; contract
+  TestB5NoBaseURLTurn (fake proxy refuses the CONNECTs; node golden, go and
+  kill switch green; dropping the base=="" override or the
+  requestCancelledError mapping ⇒ red in go mode).
+- #7 custom headers (`b5:custom-headers-shape` narrowed;
+  ALMA_NODE_CUSTOM_HEADERS=1 keeps every non-plain shape in Node).
+  turns.sdkHeaders is provider-utils 5.0.10 withUserAgentSuffix +
+  fetch Headers: the parsed JSON spread (object keys, array indexes, string
+  code units), nulls and `__proto__` dropped, names ASCII-lowercased, String()
+  of each value (jsonx.ToString: 1e+21, 0 for -0, [object Object], array
+  join), ByteString over every value first ("Cannot convert argument to a
+  ByteString because the character at index N has a value of V ..."), then
+  "Headers.append: \"<name>\" is an invalid header name." / "... invalid
+  header value." (trimmed value with NUL/CR/LF), values sent as latin1.
+  A header error is the turn's TypeError before any request, in all three
+  formats. The useMaxCompletionTokens spread (only when the body has
+  max_tokens) keeps nulls as "null" and sends a mixed-case name twice.
+  Tests: turns TestSDKHeadersShapes / TestSpreadHeadersShapes (table taken
+  from the SDK in go-turn-bridge.test.ts); contract TestB5CustomHeadersTurn
+  (17 legs over openai-chat, mct, anthropic, openai-responses; node golden,
+  go and kill switch green; dropping the header TypeError ⇒ red in go mode).
+  goModelAdmission and the plugin providerBlocker keep the old checks.

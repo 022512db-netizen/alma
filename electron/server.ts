@@ -446,7 +446,7 @@ import {
     type GenerationChange,
     type SteeringChange,
 } from './generation-registry';
-import { GoTurnBridge, goClaimAgrees, goTurnCustomHeadersPortable, goTurnProxyPortBlocks, publicProviderConfig, goTurnToolBlocker, registerGoTurnBridgeRoutes, toolSchemas, type GoRowRequest, type GoSteeringTake, type GoStreamSettings, type GoTurnHost } from './go-turn-bridge';
+import { GoTurnBridge, goClaimAgrees, goTurnCustomHeadersBlocks, goTurnCustomHeadersPortable, goTurnNoBaseURLBlocks, goTurnProxyPortBlocks, publicProviderConfig, goTurnToolBlocker, registerGoTurnBridgeRoutes, toolSchemas, type GoRowRequest, type GoSteeringTake, type GoStreamSettings, type GoTurnHost } from './go-turn-bridge';
 import { compactionArchiveEnabled, compactionArchiveRoot } from './compaction-archive';
 import type {
     AdoptedTurn,
@@ -17118,10 +17118,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         if (provider.type === 'aihubmix' && prepared.modelId) {
             prepared.aihubmixResponses = (await getAihubmixModelMetadata(prepared.modelId))?.endpoints.includes('responses') === true;
         }
-        if (provider.type === 'custom' && !goTurnCustomHeadersPortable(provider.customHeaders)) return 'b5:custom-headers-shape';
-        // A custom provider without a baseURL hands the SDK `baseURL: ''`
-        // (relative request URLs, a fetch error); Go would not fail the same way.
-        if (provider.type === 'custom' && !provider.baseURL) return 'b5:custom-no-base-url';
+        if (provider.type === 'custom' && goTurnCustomHeadersBlocks(provider.customHeaders)) return 'b5:custom-headers-shape';
+        // go-bridge(turns) #7: a custom provider without a baseURL streams in
+        // Go too, failing or falling back as the SDKs do (goTurnNoBaseURLBlocks).
+        if (goTurnNoBaseURLBlocks(provider)) return 'b5:custom-no-base-url';
         // go-bridge(turns) B10: the system proxy streams in Go — its provider
         // fetch asks Node which proxy Chromium reports for each URL
         // (/__alma_go/turn/resolve-proxy, the dispatcher's own cache).

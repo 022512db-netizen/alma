@@ -115,31 +115,31 @@ Covered-by lists the contract tests (server-go/contract) that declare the route 
 
 | method | path | group | source | covered-by |
 |---|---|---|---|---|
-| GET | `/api/activity-recorder/config` | activity-recorder | electron/server.ts:8519 | TestActivityRecorderConfigAndStatus |
-| PUT | `/api/activity-recorder/config` | activity-recorder | electron/server.ts:8523 | TestActivityRecorderConfigAndStatus |
-| GET | `/api/activity-recorder/digest` | activity-recorder | electron/server.ts:8551 | TestActivityRecorderDigestAndReport, TestCtMiscB34 |
-| GET | `/api/activity-recorder/permissions` | activity-recorder | electron/server.ts:8603 | TestActivityRecorderPermissions |
-| POST | `/api/activity-recorder/permissions/open` | activity-recorder | electron/server.ts:8630 | TestActivityRecorderPermissions |
-| GET | `/api/activity-recorder/report/:dateKey` | activity-recorder | electron/server.ts:8572 | TestActivityRecorderDigestAndReport, TestCtActivityModelB87b |
-| GET | `/api/activity-recorder/search/keyword` | activity-recorder | electron/server.ts:8719 | TestActivityRecorderSessionsAndSearch, TestCtMiscB34 |
-| GET | `/api/activity-recorder/search/semantic` | activity-recorder | electron/server.ts:8737 | TestActivityRecorderSessionsAndSearch, TestCtMiscB34 |
-| GET | `/api/activity-recorder/sessions` | activity-recorder | electron/server.ts:8650 | TestActivityRecorderSessionsAndSearch, TestCtMiscB34 |
-| DELETE | `/api/activity-recorder/sessions/:id` | activity-recorder | electron/server.ts:8682 | TestActivityRecorderSessionsAndSearch |
-| GET | `/api/activity-recorder/sessions/:id` | activity-recorder | electron/server.ts:8665 | TestActivityRecorderSessionsAndSearch, TestCtMiscB34 |
-| POST | `/api/activity-recorder/sessions/:id/analyze` | activity-recorder | electron/server.ts:8688 | TestActivityRecorderSessionsAndSearch, TestCtActivityModelB87b |
-| GET | `/api/activity-recorder/snapshot-file` | activity-recorder | electron/server.ts:8699 | TestActivityRecorderSnapshotFile, TestCtMiscB34 |
-| POST | `/api/activity-recorder/start` | activity-recorder | electron/server.ts:8535 |  |
-| GET | `/api/activity-recorder/status` | activity-recorder | electron/server.ts:8513 | TestActivityRecorderConfigAndStatus, TestCtMiscB34 |
-| POST | `/api/activity-recorder/stop` | activity-recorder | electron/server.ts:8542 | TestActivityRecorderConfigAndStatus |
-| GET | `/api/activity-recorder/suggestions` | activity-recorder | electron/server.ts:8792 | TestActivityRecorderSessionsAndSearch, TestCtActivityModelB87b |
-| GET | `/api/activity-recorder/summary/daily/:dateKey` | activity-recorder | electron/server.ts:8760 | TestActivityRecorderSummaries, TestCtMiscB34 |
-| POST | `/api/activity-recorder/summary/daily/:dateKey` | activity-recorder | electron/server.ts:8765 | TestActivityRecorderSummaries |
-| POST | `/api/activity-recorder/summary/weekly/:endDateKey` | activity-recorder | electron/server.ts:8780 | TestActivityRecorderSummaries |
-| GET | `/api/activity-recorder/summary/weekly/:weekKey` | activity-recorder | electron/server.ts:8775 | TestActivityRecorderSummaries, TestCtMiscB34 |
+| GET | `/api/activity-recorder/config` | activity-recorder | electron/server.ts:8526 | TestActivityRecorderConfigAndStatus |
+| PUT | `/api/activity-recorder/config` | activity-recorder | electron/server.ts:8530 | TestActivityRecorderConfigAndStatus |
+| GET | `/api/activity-recorder/digest` | activity-recorder | electron/server.ts:8558 | TestActivityRecorderDigestAndReport, TestCtMiscB34 |
+| GET | `/api/activity-recorder/permissions` | activity-recorder | electron/server.ts:8610 | TestActivityRecorderPermissions |
+| POST | `/api/activity-recorder/permissions/open` | activity-recorder | electron/server.ts:8637 | TestActivityRecorderPermissions |
+| GET | `/api/activity-recorder/report/:dateKey` | activity-recorder | electron/server.ts:8579 | TestActivityRecorderDigestAndReport, TestCtActivityModelB87b |
+| GET | `/api/activity-recorder/search/keyword` | activity-recorder | electron/server.ts:8726 | TestActivityRecorderSessionsAndSearch, TestCtMiscB34 |
+| GET | `/api/activity-recorder/search/semantic` | activity-recorder | electron/server.ts:8744 | TestActivityRecorderSessionsAndSearch, TestCtMiscB34 |
+| GET | `/api/activity-recorder/sessions` | activity-recorder | electron/server.ts:8657 | TestActivityRecorderSessionsAndSearch, TestCtMiscB34 |
+| DELETE | `/api/activity-recorder/sessions/:id` | activity-recorder | electron/server.ts:8689 | TestActivityRecorderSessionsAndSearch |
+| GET | `/api/activity-recorder/sessions/:id` | activity-recorder | electron/server.ts:8672 | TestActivityRecorderSessionsAndSearch, TestCtMiscB34 |
+| POST | `/api/activity-recorder/sessions/:id/analyze` | activity-recorder | electron/server.ts:8695 | TestActivityRecorderSessionsAndSearch, TestCtActivityModelB87b |
+| GET | `/api/activity-recorder/snapshot-file` | activity-recorder | electron/server.ts:8706 | TestActivityRecorderSnapshotFile, TestCtMiscB34 |
+| POST | `/api/activity-recorder/start` | activity-recorder | electron/server.ts:8542 |  |
+| GET | `/api/activity-recorder/status` | activity-recorder | electron/server.ts:8520 | TestActivityRecorderConfigAndStatus, TestCtMiscB34 |
+| POST | `/api/activity-recorder/stop` | activity-recorder | electron/server.ts:8549 | TestActivityRecorderConfigAndStatus |
+| GET | `/api/activity-recorder/suggestions` | activity-recorder | electron/server.ts:8799 | TestActivityRecorderSessionsAndSearch, TestCtActivityModelB87b |
+| GET | `/api/activity-recorder/summary/daily/:dateKey` | activity-recorder | electron/server.ts:8767 | TestActivityRecorderSummaries, TestCtMiscB34 |
+| POST | `/api/activity-recorder/summary/daily/:dateKey` | activity-recorder | electron/server.ts:8772 | TestActivityRecorderSummaries |
+| POST | `/api/activity-recorder/summary/weekly/:endDateKey` | activity-recorder | electron/server.ts:8787 | TestActivityRecorderSummaries |
+| GET | `/api/activity-recorder/summary/weekly/:weekKey` | activity-recorder | electron/server.ts:8782 | TestActivityRecorderSummaries, TestCtMiscB34 |
 | GET | `/api/agents` | agents | electron/server.ts:7785 | TestCtAgents, TestCtAgentsB35 |
 | GET | `/api/agents/tasks/:taskId` | agents | electron/server.ts:7786 | TestCtAgents, TestCtAgentsB35 |
 | POST | `/api/agents/tasks/:taskId/resume` | agents | electron/server.ts:7787 | TestCtAgents, TestCtAgentsB35 |
-| GET | `/api/alma/vitals` | alma | electron/server.ts:8803 | TestAlmaVitals, TestCtMiscB34 |
+| GET | `/api/alma/vitals` | alma | electron/server.ts:8810 | TestAlmaVitals, TestCtMiscB34 |
 | POST | `/anthropic-proxy/:providerId/v1/messages` | anthropic-proxy | electron/server.ts:7717 | TestAnthropicProxy, TestCtProxyB36 |
 | POST | `/api/attachments/file` | attachments | electron/server.ts:7782 | TestAttachmentsFileUpload |
 | POST | `/api/attachments/image` | attachments | electron/server.ts:7773 | TestAttachmentsImageUpload |
@@ -150,7 +150,7 @@ Covered-by lists the contract tests (server-go/contract) that declare the route 
 | GET | `/api/bun/executions/:id` | bun | electron/server.ts:8134 | TestCtBunB33, TestCtBunExecute, TestCtBunExecuteValidation |
 | POST | `/api/bun/install` | bun | electron/server.ts:8132 | TestCtBunStatus |
 | GET | `/api/bun/status` | bun | electron/server.ts:8131 | TestCtBunB33, TestCtBunStatus |
-| USE | `/api/*` | catch-all | electron/server.ts:8867 | TestUnknownAPIRoute404 |
+| USE | `/api/*` | catch-all | electron/server.ts:8874 | TestUnknownAPIRoute404 |
 | GET | `/api/channels/:platform` | channels | electron/server.ts:6502 | TestChannelsList |
 | POST | `/api/channels/telegram/clear-inactive` | channels | electron/server.ts:4954 | TestChannelsTelegramClearInactive, TestCtChannelsClearInactiveB35 |
 | POST | `/api/chat/:chatId/send-audio` | chat | electron/server.ts:7613 | TestChatSendToPlatformOffline, TestCtChatSendB93 |
@@ -221,14 +221,14 @@ Covered-by lists the contract tests (server-go/contract) that declare the route 
 | GET | `/api/copilot/accounts` | copilot | electron/server.ts:7858 | TestAuthB16Flow, TestCtCopilotAccounts |
 | POST | `/api/copilot/accounts` | copilot | electron/server.ts:7859 | TestAuthB16Flow, TestCtCopilotAccounts |
 | DELETE | `/api/copilot/accounts/:id` | copilot | electron/server.ts:7860 | TestCtCopilotAccounts |
-| GET | `/api/cron/jobs` | cron | electron/server.ts:8808 | TestCtCronCRUD |
-| POST | `/api/cron/jobs` | cron | electron/server.ts:8813 | TestCtCronCRUD, TestCtCronScheduleForms, TestCtCronScheduledFireIsolated, TestCtCronScheduledFireMain, TestCtCronValidation |
-| DELETE | `/api/cron/jobs/:id` | cron | electron/server.ts:8828 | TestCtCronCRUD, TestCtCronValidation |
-| GET | `/api/cron/jobs/:id` | cron | electron/server.ts:8822 | TestCtCronCRUD, TestCtCronScheduledFireIsolated, TestCtCronValidation |
-| PUT | `/api/cron/jobs/:id` | cron | electron/server.ts:8833 | TestCtCronCRUD, TestCtCronValidation |
-| POST | `/api/cron/jobs/:id/run` | cron | electron/server.ts:8851 | TestCtCronRunIsolated, TestCtCronRunMainFailure, TestCtCronValidation |
-| GET | `/api/cron/jobs/:id/runs` | cron | electron/server.ts:8860 | TestCtCronRunIsolated, TestCtCronRunMainFailure, TestCtCronScheduledFireIsolated, TestCtCronScheduledFireMain, TestCtCronValidation |
-| POST | `/api/cron/jobs/:id/toggle` | cron | electron/server.ts:8843 | TestCtCronCRUD, TestCtCronToggleWithoutEnabled, TestCtCronValidation |
+| GET | `/api/cron/jobs` | cron | electron/server.ts:8815 | TestCtCronCRUD |
+| POST | `/api/cron/jobs` | cron | electron/server.ts:8820 | TestCtCronCRUD, TestCtCronScheduleForms, TestCtCronScheduledFireIsolated, TestCtCronScheduledFireMain, TestCtCronValidation |
+| DELETE | `/api/cron/jobs/:id` | cron | electron/server.ts:8835 | TestCtCronCRUD, TestCtCronValidation |
+| GET | `/api/cron/jobs/:id` | cron | electron/server.ts:8829 | TestCtCronCRUD, TestCtCronScheduledFireIsolated, TestCtCronValidation |
+| PUT | `/api/cron/jobs/:id` | cron | electron/server.ts:8840 | TestCtCronCRUD, TestCtCronValidation |
+| POST | `/api/cron/jobs/:id/run` | cron | electron/server.ts:8858 | TestCtCronRunIsolated, TestCtCronRunMainFailure, TestCtCronValidation |
+| GET | `/api/cron/jobs/:id/runs` | cron | electron/server.ts:8867 | TestCtCronRunIsolated, TestCtCronRunMainFailure, TestCtCronScheduledFireIsolated, TestCtCronScheduledFireMain, TestCtCronValidation |
+| POST | `/api/cron/jobs/:id/toggle` | cron | electron/server.ts:8850 | TestCtCronCRUD, TestCtCronToggleWithoutEnabled, TestCtCronValidation |
 | GET | `/api/crystal/:id` | crystal | electron/crystal/api.ts:116 | TestCtCrystalPassivePipeline, TestCtCrystalSeedLifecycle |
 | POST | `/api/crystal/:id/cancel` | crystal | electron/crystal/api.ts:302 | TestCtCrystalSeedLifecycle |
 | PUT | `/api/crystal/:id/checklist` | crystal | electron/crystal/api.ts:170 | TestCtCrystalChecklistAndConfirm |
@@ -306,38 +306,38 @@ Covered-by lists the contract tests (server-go/contract) that declare the route 
 | GET | `/api/handoff/user-questions` | handoff | electron/server.ts:6305 | TestHandoffUserQuestions |
 | POST | `/api/handoff/user-questions` | handoff | electron/server.ts:6306 | TestHandoffUserQuestions |
 | GET | `/api/health` | health | electron/server.ts:6312 | TestHealth |
-| GET | `/api/heartbeat/config` | heartbeat | electron/server.ts:8492 | TestCtHeartbeatConfig |
-| PUT | `/api/heartbeat/config` | heartbeat | electron/server.ts:8496 | TestCtHeartbeatConfig |
-| GET | `/api/heartbeat/status` | heartbeat | electron/server.ts:8504 | TestCtHeartbeatConfig |
-| POST | `/api/herdr/answer` | herdr | electron/herdr/index.ts:1375 | TestCtHerdrB88, TestCtHerdrTaskAnswerRestart |
-| GET | `/api/herdr/chat` | herdr | electron/herdr/index.ts:1450 | TestCtHerdrChatB83, TestCtHerdrTranscripts |
-| GET | `/api/herdr/commands` | herdr | electron/herdr/index.ts:1561 | TestCtHerdrTranscripts |
+| GET | `/api/heartbeat/config` | heartbeat | electron/server.ts:8499 | TestCtHeartbeatConfig |
+| PUT | `/api/heartbeat/config` | heartbeat | electron/server.ts:8503 | TestCtHeartbeatConfig |
+| GET | `/api/heartbeat/status` | heartbeat | electron/server.ts:8511 | TestCtHeartbeatConfig |
+| POST | `/api/herdr/answer` | herdr | electron/herdr/index.ts:1431 | TestCtHerdrB88, TestCtHerdrTaskAnswerRestart |
+| GET | `/api/herdr/chat` | herdr | electron/herdr/index.ts:1506 | TestCtHerdrChatB83, TestCtHerdrTranscripts |
+| GET | `/api/herdr/commands` | herdr | electron/herdr/index.ts:1617 | TestCtHerdrTranscripts |
 | GET | `/api/herdr/computers` | herdr | electron/herdr/computers.ts:67 | TestCtHerdrComputers |
-| GET | `/api/herdr/dirs` | herdr | electron/herdr/index.ts:1515 | TestCtHerdrDirs |
-| POST | `/api/herdr/dirs` | herdr | electron/herdr/index.ts:1524 | TestCtHerdrDirs |
-| GET | `/api/herdr/file` | herdr | electron/herdr/index.ts:1534 | TestCtHerdrFileEdges, TestCtHerdrUploadAndFile |
-| GET | `/api/herdr/files` | herdr | electron/herdr/index.ts:1604 | TestCtHerdrTranscripts |
-| GET | `/api/herdr/files/binary` | herdr | electron/herdr/index.ts:1631 | TestCtHerdrTranscripts |
-| GET | `/api/herdr/files/content` | herdr | electron/herdr/index.ts:1617 | TestCtHerdrTranscripts |
-| POST | `/api/herdr/follow` | herdr | electron/herdr/index.ts:1342 | TestCtHerdrB88, TestCtHerdrFollow |
-| GET | `/api/herdr/image/:name` | herdr | electron/herdr/index.ts:1501 | TestCtHerdrImage, TestCtHerdrTranscripts |
-| GET | `/api/herdr/info` | herdr | electron/herdr/index.ts:1158 | TestCtHerdrB88, TestCtHerdrInfoOffline |
-| DELETE | `/api/herdr/live-activity` | herdr | electron/herdr/index.ts:1210 | TestCtHerdrB88, TestCtHerdrLiveActivity |
-| PUT | `/api/herdr/live-activity` | herdr | electron/herdr/index.ts:1201 | TestCtHerdrB88, TestCtHerdrLiveActivity |
-| GET | `/api/herdr/mutes` | herdr | electron/herdr/index.ts:1188 | TestCtHerdrMutes |
-| PUT | `/api/herdr/mutes` | herdr | electron/herdr/index.ts:1192 | TestCtHerdrMutes |
-| POST | `/api/herdr/open-url` | herdr | electron/herdr/index.ts:1228 | TestCtHerdrB100 |
-| POST | `/api/herdr/pr/merge` | herdr | electron/herdr/index.ts:1583 | TestCtHerdrPRs |
-| GET | `/api/herdr/prs` | herdr | electron/herdr/index.ts:1575 | TestCtHerdrPRs |
-| POST | `/api/herdr/restart-agent` | herdr | electron/herdr/index.ts:1420 | TestCtHerdrB88, TestCtHerdrTaskAnswerRestart |
-| POST | `/api/herdr/rpc` | herdr | electron/herdr/index.ts:1215 | TestCtHerdrRPC, TestCtHerdrRPCB33 |
-| GET | `/api/herdr/setup` | herdr | electron/herdr/index.ts:1171 | TestCtHerdrB100 |
-| POST | `/api/herdr/setup/install` | herdr | electron/herdr/index.ts:1175 | TestCtHerdrB100 |
-| POST | `/api/herdr/setup/start` | herdr | electron/herdr/index.ts:1181 | TestCtHerdrB100 |
-| GET | `/api/herdr/subagent` | herdr | electron/herdr/index.ts:1482 | TestCtHerdrChatB83, TestCtHerdrTranscripts |
-| POST | `/api/herdr/task` | herdr | electron/herdr/index.ts:1276 | TestCtHerdrB88, TestCtHerdrTaskAnswerRestart |
-| POST | `/api/herdr/upload` | herdr | electron/herdr/index.ts:1651 | TestCtHerdrUploadAndFile |
-| GET | `/api/herdr/workspaces` | herdr | electron/herdr/index.ts:1265 | TestCtHerdrB88, TestCtHerdrInfoOffline |
+| GET | `/api/herdr/dirs` | herdr | electron/herdr/index.ts:1571 | TestCtHerdrDirs |
+| POST | `/api/herdr/dirs` | herdr | electron/herdr/index.ts:1580 | TestCtHerdrDirs |
+| GET | `/api/herdr/file` | herdr | electron/herdr/index.ts:1590 | TestCtHerdrFileEdges, TestCtHerdrUploadAndFile |
+| GET | `/api/herdr/files` | herdr | electron/herdr/index.ts:1660 | TestCtHerdrTranscripts |
+| GET | `/api/herdr/files/binary` | herdr | electron/herdr/index.ts:1687 | TestCtHerdrTranscripts |
+| GET | `/api/herdr/files/content` | herdr | electron/herdr/index.ts:1673 | TestCtHerdrTranscripts |
+| POST | `/api/herdr/follow` | herdr | electron/herdr/index.ts:1395 | TestCtHerdrB88, TestCtHerdrFollow |
+| GET | `/api/herdr/image/:name` | herdr | electron/herdr/index.ts:1557 | TestCtHerdrImage, TestCtHerdrTranscripts |
+| GET | `/api/herdr/info` | herdr | electron/herdr/index.ts:1211 | TestCtHerdrB88, TestCtHerdrInfoOffline |
+| DELETE | `/api/herdr/live-activity` | herdr | electron/herdr/index.ts:1263 | TestCtHerdrB88, TestCtHerdrLiveActivity |
+| PUT | `/api/herdr/live-activity` | herdr | electron/herdr/index.ts:1254 | TestCtHerdrB88, TestCtHerdrLiveActivity |
+| GET | `/api/herdr/mutes` | herdr | electron/herdr/index.ts:1241 | TestCtHerdrMutes |
+| PUT | `/api/herdr/mutes` | herdr | electron/herdr/index.ts:1245 | TestCtHerdrMutes |
+| POST | `/api/herdr/open-url` | herdr | electron/herdr/index.ts:1281 | TestCtHerdrB100 |
+| POST | `/api/herdr/pr/merge` | herdr | electron/herdr/index.ts:1639 | TestCtHerdrPRs |
+| GET | `/api/herdr/prs` | herdr | electron/herdr/index.ts:1631 | TestCtHerdrPRs |
+| POST | `/api/herdr/restart-agent` | herdr | electron/herdr/index.ts:1476 | TestCtHerdrB88, TestCtHerdrTaskAnswerRestart |
+| POST | `/api/herdr/rpc` | herdr | electron/herdr/index.ts:1268 | TestCtHerdrRPC, TestCtHerdrRPCB33 |
+| GET | `/api/herdr/setup` | herdr | electron/herdr/index.ts:1224 | TestCtHerdrB100 |
+| POST | `/api/herdr/setup/install` | herdr | electron/herdr/index.ts:1228 | TestCtHerdrB100 |
+| POST | `/api/herdr/setup/start` | herdr | electron/herdr/index.ts:1234 | TestCtHerdrB100 |
+| GET | `/api/herdr/subagent` | herdr | electron/herdr/index.ts:1538 | TestCtHerdrChatB83, TestCtHerdrTranscripts |
+| POST | `/api/herdr/task` | herdr | electron/herdr/index.ts:1329 | TestCtHerdrB88, TestCtHerdrTaskAnswerRestart |
+| POST | `/api/herdr/upload` | herdr | electron/herdr/index.ts:1707 | TestCtHerdrUploadAndFile |
+| GET | `/api/herdr/workspaces` | herdr | electron/herdr/index.ts:1318 | TestCtHerdrB88, TestCtHerdrInfoOffline |
 | USE | `/api/herdr-remote/` | herdr-remote | electron/herdr-remote/index.ts:239 | TestCtHerdrRemoteUnknownPath |
 | GET | `/api/hooks` | hooks | electron/server.ts:7943 | TestCtHooksB33, TestCtHooksConfig |
 | PUT | `/api/hooks` | hooks | electron/server.ts:7944 | TestCtHooksB33, TestCtHooksConfig |
@@ -464,8 +464,8 @@ Covered-by lists the contract tests (server-go/contract) that declare the route 
 | POST | `/api/personal/dispatch` | personal | electron/personal/routes.ts:114 | TestCtPersonalDispatchAndProgress |
 | POST | `/api/personal/inbound` | personal | electron/personal/routes.ts:188 | TestCtPersonalInbound |
 | PUT | `/api/personal/main` | personal | electron/personal/routes.ts:44 | TestCtPersonalMainThread |
-| POST | `/api/personal/notifications/check` | personal | electron/server.ts:8479 | TestCtPersonalNotifications |
-| POST | `/api/personal/notifications/open-access` | personal | electron/server.ts:8470 | TestCtPersonalNotifications |
+| POST | `/api/personal/notifications/check` | personal | electron/server.ts:8486 | TestCtPersonalNotifications |
+| POST | `/api/personal/notifications/open-access` | personal | electron/server.ts:8477 | TestCtPersonalNotifications |
 | POST | `/api/personal/progress` | personal | electron/personal/routes.ts:177 | TestCtPersonalDispatchAndProgress |
 | GET | `/api/personal/runs` | personal | electron/personal/routes.ts:65 | TestCtPersonalInbound |
 | GET | `/api/personal/runs/:id` | personal | electron/personal/routes.ts:85 | TestCtPersonalInbound |
@@ -837,7 +837,7 @@ Covered-by lists the contract tests (server-go/contract) that declare the route 
 | DELETE | `/api/workspaces/:id/project-card/consult` | workspaces | electron/projectCardConsult.ts:433 | TestCtWorkspacesConsultDraft |
 | GET | `/api/workspaces/:id/project-card/consult` | workspaces | electron/projectCardConsult.ts:427 | TestCtWorkspacesConsultDraft |
 | POST | `/api/workspaces/:id/project-card/consult` | workspaces | electron/projectCardConsult.ts:444 | TestCtWorkspacesConsultDraft |
-| POST | `/api/workspaces/:id/project-card/draft` | workspaces | electron/server.ts:8253 | TestCtWorkspacesConsultDraft |
+| POST | `/api/workspaces/:id/project-card/draft` | workspaces | electron/server.ts:8260 | TestCtWorkspacesConsultDraft |
 | POST | `/api/workspaces/:id/project-card/propose` | workspaces | electron/projectCard.ts:509 | TestCtWorkspacesB48, TestCtWorkspacesProjectCard |
 | POST | `/api/workspaces/:id/project-card/resolve-proposal` | workspaces | electron/projectCard.ts:531 | TestCtWorkspacesB48, TestCtWorkspacesProjectCard |
 | PUT | `/api/workspaces/:id/project-config` | workspaces | electron/projectCard.ts:553 | TestCtWorkspacesB48, TestCtWorkspacesProjectCard |
@@ -845,31 +845,31 @@ Covered-by lists the contract tests (server-go/contract) that declare the route 
 | POST | `/api/worktrunk/install` | worktrunk | electron/server.ts:8109 | TestCtWorktrunk |
 | GET | `/api/worktrunk/status` | worktrunk | electron/server.ts:8108 | TestCtWorktrunk |
 | WS | `/api/herdr-remote/:rest` | herdr-remote | electron/herdr-remote/index.ts:287 | TestCtHerdrRemoteSocketUnknownPath |
-| WS | `/ws/browser-relay` | ws | electron/server.ts:19985 | TestChromeRelayOperations, TestChromeRelayTokenAndStatus, TestCtChromeRelayB37, TestWsBrowserRelayToken |
-| WS | `/ws/bun/:rest` | ws | electron/server.ts:20139 | TestCtBunB33, TestCtBunExecute, TestCtBunExecuteValidation, TestWsBunUnknownExecution |
-| WS | `/ws/chrome` | ws | electron/server.ts:20199 |  |
-| WS | `/ws/debug-sse` | ws | electron/server.ts:19975 | TestWsDebugSSEStreamsTurnDiagnostics, TestWsSilentBroadcastChannels |
+| WS | `/ws/browser-relay` | ws | electron/server.ts:19992 | TestChromeRelayOperations, TestChromeRelayTokenAndStatus, TestCtChromeRelayB37, TestWsBrowserRelayToken |
+| WS | `/ws/bun/:rest` | ws | electron/server.ts:20146 | TestCtBunB33, TestCtBunExecute, TestCtBunExecuteValidation, TestWsBunUnknownExecution |
+| WS | `/ws/chrome` | ws | electron/server.ts:20206 |  |
+| WS | `/ws/debug-sse` | ws | electron/server.ts:19982 | TestWsDebugSSEStreamsTurnDiagnostics, TestWsSilentBroadcastChannels |
 | WS | `/ws/handoff/tool-approvals` | ws | electron/relay-e2e-responder.ts:364 (+2) | TestCtToolApprovalApprove, TestWsHandoffUserQuestions |
 | WS | `/ws/handoff/user-questions` | ws | electron/relay-e2e-responder.ts:364 (+2) | TestWsHandoffUserQuestions |
-| WS | `/ws/herdr` | ws | electron/herdr/index.ts:1703 | TestWsHerdrOffline |
-| WS | `/ws/herdr/chat` | ws | electron/herdr/index.ts:1708 | TestWsHerdrOffline |
-| WS | `/ws/herdr/screen` | ws | electron/herdr/index.ts:1713 | TestWsHerdrOffline |
-| WS | `/ws/iab-host` | ws | electron/server.ts:20158 (+1) | TestCtIabHostB66, TestIabNativeHostForwarding, TestIabNativeHostReplaced, TestWsIabHostRelay |
-| WS | `/ws/iab-rtc-bridge` | ws | electron/server.ts:20155 | TestIabRtcBridgeToken, TestWsIabRtcBridgeBadToken |
-| WS | `/ws/iab/:rest` | ws | electron/server.ts:20177 (+1) | TestCtIabHostB66, TestIabLiveRelayedToHost, TestIabLiveSocket, TestWsIabHostRelay, TestWsIabNoHost |
-| WS | `/ws/mcp-resources` | ws | electron/server.ts:19966 | TestCtMCPClientSubscribeWS, TestWsSilentBroadcastChannels |
-| WS | `/ws/memory` | ws | electron/server.ts:19948 | TestMemoriesRebuild, TestMemoriesSleepCycle, TestThreads2NotifyAndInject, TestWsMemoryInjectedMessage, TestWsSilentBroadcastChannels |
-| WS | `/ws/plugins` | ws | electron/server.ts:20183 | TestCtPluginsInputBox, TestCtPluginsProgress, TestCtPluginsUIHost, TestWsPluginsHello |
-| WS | `/ws/preview/:rest` | ws | electron/server.ts:20213 | TestCtPreviewB73, TestCtWorkspacesPreview, TestWsPreviewUnknownWorkspace |
-| WS | `/ws/providers` | ws | electron/server.ts:19939 | TestProvidersCRUD, TestWsProvidersFanOut, TestWsSilentBroadcastChannels |
-| WS | `/ws/screen` | ws | electron/server.ts:20186 | TestWsScreenOffline |
-| WS | `/ws/settings` | ws | electron/server.ts:19908 | TestSettingsWSBroadcast, TestThreadLabelsCRUD, TestThreadLabelsReorder, TestWsSettingsThemePreviewFanOut |
-| WS | `/ws/simulator/:rest` | ws | electron/server.ts:20208 | TestSimulatorLiveSocketBadID, TestWsSimulatorOffline |
-| WS | `/ws/skills` | ws | electron/server.ts:19957 | TestCtSkillsPersonal, TestWsSilentBroadcastChannels, TestWsSkillsRefreshBroadcast |
-| WS | `/ws/team` | ws | electron/server.ts:19895 | TestWsTeamStatusOnConnect |
-| WS | `/ws/terminal/:rest` | ws | electron/server.ts:20005 | TestCtTerminalSessionAndSocket, TestCtTerminalSharedGrid, TestCtTerminalShellExit, TestCtTerminalSocketFrames, TestCtTerminalValidation, TestWsTerminalSession |
-| WS | `/ws/threads` | ws | electron/server.ts:19868 (+1) | ?, TestChatTurnStreamsAndPersists, TestChatTurnToolCallRoundTrip, TestChatTurnUnknownModel, TestChatTurnUpstreamError, TestCtCronRunIsolated, TestCtCronScheduledFireIsolated, TestCtCronScheduledFireMain, TestCtGenB23Control, TestCtGenB24ControlsRaceCompletion, TestCtGenB24DeleteDuringGoTurn, TestCtGenB24NodeAndGoTurns, TestCtGenB24NodeDiesDuringGoTurn, TestCtGenB24ServedBy, TestCtGenB25SendRetryEdit, TestCtGenB26Send, TestCtGenB27, TestCtGenB28Busy, TestCtGenB28Close, TestCtGenB28CronStop, TestCtGenB28Edit, TestCtGenB28LateSteer, TestCtGenB28LiveCheck, TestCtGenB28SafetyNet, TestCtGenB28Stop, TestCtGenB28TakenOver, TestCtGenB29Busy, TestCtGenB29ClaimNotify, TestCtGenB29NoLag, TestCtGenB30Notice, TestCtGenB30SteerBodies, TestCtGenB30SteerOverCap, TestCtGenB30WriteGate, TestCtGenB31BatchDelete, TestCtGenB31GenSet, TestCtPromptAppsExecute, TestCtTerminalSessionAndSocket, TestCtTerminalShellExit, TestCtThreadsHTTPCreate, TestCtVoiceB99, TestMessagesReactions, TestPlanLifecycle, TestRearviewTurnEntryAndFreeze, TestThreadFlowEditBranchesTheTree, TestThreadFlowModelFallbackAndErrors, TestThreadFlowRegenerate, TestThreadFlowRetryAndSwitchVersion, TestThreadFlowRetryDuringGenerationSupersedes, TestThreadFlowSteering, TestThreadFlowStopIdleIsReset, TestThreadFlowStopMidStream, TestThreads2BatchDelete, TestThreads2Branch, TestThreads2Compact, TestThreads2Goal, TestThreads2GoalStartsTurn, TestThreads2Loop, TestThreads2NotifyAndInject, TestThreads2SendDocument, TestThreads2SendPhoto, TestThreads2SidebarPin, TestThreadsCRUD, TestThreadsWSSnapshotOnConnect, TestTodosWriteBroadcast |
-| WS | `/ws/workspace/:rest` | ws | electron/server.ts:20051 | TestWsWorkspaceFileWatch |
+| WS | `/ws/herdr` | ws | electron/herdr/index.ts:1759 | TestWsHerdrOffline |
+| WS | `/ws/herdr/chat` | ws | electron/herdr/index.ts:1764 | TestWsHerdrOffline |
+| WS | `/ws/herdr/screen` | ws | electron/herdr/index.ts:1769 | TestWsHerdrOffline |
+| WS | `/ws/iab-host` | ws | electron/server.ts:20165 (+1) | TestCtIabHostB66, TestIabNativeHostForwarding, TestIabNativeHostReplaced, TestWsIabHostRelay |
+| WS | `/ws/iab-rtc-bridge` | ws | electron/server.ts:20162 | TestIabRtcBridgeToken, TestWsIabRtcBridgeBadToken |
+| WS | `/ws/iab/:rest` | ws | electron/server.ts:20184 (+1) | TestCtIabHostB66, TestIabLiveRelayedToHost, TestIabLiveSocket, TestWsIabHostRelay, TestWsIabNoHost |
+| WS | `/ws/mcp-resources` | ws | electron/server.ts:19973 | TestCtMCPClientSubscribeWS, TestWsSilentBroadcastChannels |
+| WS | `/ws/memory` | ws | electron/server.ts:19955 | TestMemoriesRebuild, TestMemoriesSleepCycle, TestThreads2NotifyAndInject, TestWsMemoryInjectedMessage, TestWsSilentBroadcastChannels |
+| WS | `/ws/plugins` | ws | electron/server.ts:20190 | TestCtPluginsInputBox, TestCtPluginsProgress, TestCtPluginsUIHost, TestWsPluginsHello |
+| WS | `/ws/preview/:rest` | ws | electron/server.ts:20220 | TestCtPreviewB73, TestCtWorkspacesPreview, TestWsPreviewUnknownWorkspace |
+| WS | `/ws/providers` | ws | electron/server.ts:19946 | TestProvidersCRUD, TestWsProvidersFanOut, TestWsSilentBroadcastChannels |
+| WS | `/ws/screen` | ws | electron/server.ts:20193 | TestWsScreenOffline |
+| WS | `/ws/settings` | ws | electron/server.ts:19915 | TestSettingsWSBroadcast, TestThreadLabelsCRUD, TestThreadLabelsReorder, TestWsSettingsThemePreviewFanOut |
+| WS | `/ws/simulator/:rest` | ws | electron/server.ts:20215 | TestSimulatorLiveSocketBadID, TestWsSimulatorOffline |
+| WS | `/ws/skills` | ws | electron/server.ts:19964 | TestCtSkillsPersonal, TestWsSilentBroadcastChannels, TestWsSkillsRefreshBroadcast |
+| WS | `/ws/team` | ws | electron/server.ts:19902 | TestWsTeamStatusOnConnect |
+| WS | `/ws/terminal/:rest` | ws | electron/server.ts:20012 | TestCtTerminalSessionAndSocket, TestCtTerminalSharedGrid, TestCtTerminalShellExit, TestCtTerminalSocketFrames, TestCtTerminalValidation, TestWsTerminalSession |
+| WS | `/ws/threads` | ws | electron/server.ts:19875 (+1) | ?, TestChatTurnStreamsAndPersists, TestChatTurnToolCallRoundTrip, TestChatTurnUnknownModel, TestChatTurnUpstreamError, TestCtCronRunIsolated, TestCtCronScheduledFireIsolated, TestCtCronScheduledFireMain, TestCtGenB23Control, TestCtGenB24ControlsRaceCompletion, TestCtGenB24DeleteDuringGoTurn, TestCtGenB24NodeAndGoTurns, TestCtGenB24NodeDiesDuringGoTurn, TestCtGenB24ServedBy, TestCtGenB25SendRetryEdit, TestCtGenB26Send, TestCtGenB27, TestCtGenB28Busy, TestCtGenB28Close, TestCtGenB28CronStop, TestCtGenB28Edit, TestCtGenB28LateSteer, TestCtGenB28LiveCheck, TestCtGenB28SafetyNet, TestCtGenB28Stop, TestCtGenB28TakenOver, TestCtGenB29Busy, TestCtGenB29ClaimNotify, TestCtGenB29NoLag, TestCtGenB30Notice, TestCtGenB30SteerBodies, TestCtGenB30SteerOverCap, TestCtGenB30WriteGate, TestCtGenB31BatchDelete, TestCtGenB31GenSet, TestCtPromptAppsExecute, TestCtTerminalSessionAndSocket, TestCtTerminalShellExit, TestCtThreadsHTTPCreate, TestCtVoiceB99, TestMessagesReactions, TestPlanLifecycle, TestRearviewTurnEntryAndFreeze, TestThreadFlowEditBranchesTheTree, TestThreadFlowModelFallbackAndErrors, TestThreadFlowRegenerate, TestThreadFlowRetryAndSwitchVersion, TestThreadFlowRetryDuringGenerationSupersedes, TestThreadFlowSteering, TestThreadFlowStopIdleIsReset, TestThreadFlowStopMidStream, TestThreads2BatchDelete, TestThreads2Branch, TestThreads2Compact, TestThreads2Goal, TestThreads2GoalStartsTurn, TestThreads2Loop, TestThreads2NotifyAndInject, TestThreads2SendDocument, TestThreads2SendPhoto, TestThreads2SidebarPin, TestThreadsCRUD, TestThreadsWSSnapshotOnConnect, TestTodosWriteBroadcast |
+| WS | `/ws/workspace/:rest` | ws | electron/server.ts:20058 | TestWsWorkspaceFileWatch |
 
 ## Runtime-bound routes
 
