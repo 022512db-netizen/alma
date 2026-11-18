@@ -80,7 +80,16 @@ func (a *App) cvOpenTeam() { a.cvTeamOpen("", "", "") }
 // buttons (mouseup button 3 / 4), which mygo reports as KeyBack and
 // KeyForward along with the trackpad's history swipes. Cmd+[ / Cmd+]
 // are bound in shortcuts() already.
+//
+// Over the side panel they leave the chat where it is (T3Code #30882): the
+// panel's browser steps through its own page's history (webview.go), and
+// Files, Changes or the terminal have none for them to move.
 func (a *App) cvShortcuts(c *ui.Context) {
+	if a.artS().hovered {
+		c.Shortcut(0, ui.KeyBack) // spent here, so nothing under it moves
+		c.Shortcut(0, ui.KeyForward)
+		return
+	}
 	if c.Shortcut(0, ui.KeyBack) {
 		a.goBack()
 	}

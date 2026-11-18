@@ -49,6 +49,7 @@ const (
 type artState struct {
 	// dock
 	open           bool
+	hovered        bool // the pointer is over the open panel (last frame)
 	tab            string
 	branchReq      bool    // ⌘⇧G: open the Commit tab's branch picker
 	width          float32 // requested width (settings.ui.artifactPanelWidth)

@@ -164,6 +164,7 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 		}
 	}
 	box := ui.Column(c.Key("art-dock"))
+	s.hovered = open && box.Hovered()
 	var w float32
 	switch {
 	case s.resizing && s.snapping:

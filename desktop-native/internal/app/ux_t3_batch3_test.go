@@ -2,6 +2,7 @@ package app
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/api"
@@ -141,5 +142,32 @@ func TestFailedSendKeepsText(t *testing.T) {
 	}
 	if got := a.draft[id]; got != "new words" {
 		t.Fatalf("draft = %q, want the new words kept", got)
+	}
+}
+
+// The mouse's back button over the side panel leaves the chat's history
+// alone; over the chat it goes back.
+func TestSideButtonOverPanelKeepsChat(t *testing.T) {
+	a, _ := liveApp()
+	tt := ui.NewTester(a.View, 1400, 800)
+	a.artSetOpen(true)
+	tt.Advance(600 * time.Millisecond)
+	a.navBack = []string{"gone-route"}
+	tt.Move(1350, 400)
+	tt.Frame()
+	if !a.artS().hovered {
+		t.Fatal("panel not hovered at x=1350")
+	}
+	tt.Key(0, ui.KeyBack)
+	tt.Frame()
+	if len(a.navBack) != 1 {
+		t.Fatalf("back over the panel moved the chat's history: %v", a.navBack)
+	}
+	tt.Move(300, 400)
+	tt.Frame()
+	tt.Key(0, ui.KeyBack)
+	tt.Frame()
+	if len(a.navBack) != 0 {
+		t.Fatalf("back over the chat did nothing: %v", a.navBack)
 	}
 }
