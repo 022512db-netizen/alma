@@ -95,6 +95,21 @@ enum DevHerdrFixture {
         ]
     }()
 
+    /// The PR each pane's folder is on, one in every state the badge shows.
+    static let prs: JSONValue = {
+        func pr(_ n: Int, _ title: String, _ branch: String, state: String = "OPEN", checks: JSONValue, draft: Bool = false) -> JSONValue {
+            ["number": .number(Double(n)), "url": .string("https://github.com/me/alma/pull/\(n)"), "title": .string(title), "state": .string(state),
+             "draft": .bool(draft), "branch": .string(branch), "base": "main", "checks": checks, "mergeable": "MERGEABLE"]
+        }
+        return [
+            "p1": pr(812, "Fix the iOS archive", "fix-ios-archive", checks: "failure"),
+            "p3": pr(808, "Group the settings by use", "settings-redesign", checks: "success"),
+            "p4": pr(815, "Deflake the menu test", "flaky-ui", checks: "pending"),
+            "p6": pr(816, "Release notes for 0.4.670", "notes-670", checks: .null, draft: true),
+            "p2": pr(77, "Relay 1.4", "relay-1.4", state: "MERGED", checks: "success"),
+        ]
+    }()
+
     static func iso(_ secondsAgo: Double) -> JSONValue {
         .string(ISO8601DateFormatter().string(from: Date().addingTimeInterval(-secondsAgo)))
     }
@@ -274,6 +289,10 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             json = ["online": true]
         } else if path.hasPrefix("/api/herdr/mutes") {
             json = ["workspaces": [], "tabs": []]
+        } else if path.hasPrefix("/api/herdr/prs") {
+            json = ["prs": DevHerdrFixture.prs]
+        } else if path.hasPrefix("/api/herdr/pr/merge") {
+            json = ["ok": true]
         } else if path.hasPrefix("/api/herdr/chat"), trust {
             json = ["error": ["code": "no_agent_session"]]
         } else if path.hasPrefix("/api/herdr/chat") {

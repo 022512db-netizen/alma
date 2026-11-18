@@ -5382,6 +5382,16 @@
         }
     },
     "herdr": {
+        "pr": {
+            "open": "打开 PR #{{number}}",
+            "fixCI": "修复 CI",
+            "fixFailed": "无法让 Agent 处理：{{error}}",
+            "merge": "合并 PR…",
+            "mergeTitle": "合并 PR #{{number}}？",
+            "mergeAction": "合并",
+            "mergeFailed": "无法合并：{{error}}",
+            "merged": "已合并 PR #{{number}}"
+        },
         "notify": {
             "needsYou": "需要你回复",
             "finished": "已完成",

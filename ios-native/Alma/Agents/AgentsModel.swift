@@ -55,6 +55,9 @@ final class AgentsModel {
     private(set) var muted: Set<String>?
     /// Tabs muted on their own; nil when the Mac's Alma mutes only spaces.
     private(set) var mutedTabs: Set<String>?
+    /// The pull request each pane's folder is on, by pane id. Empty from an
+    /// older Alma, or a computer without `gh`.
+    private(set) var prs: [String: HerdrPR] = [:]
 
     let backend: any Backend
     private var loop: Task<Void, Never>?
@@ -160,11 +163,14 @@ final class AgentsModel {
     func start() {
         guard loop == nil else { return }
         loop = Task { [weak self] in await self?.run() }
+        prLoop = Task { [weak self] in await self?.pollPRs() }
     }
 
     func stop() {
         loop?.cancel()
         loop = nil
+        prLoop?.cancel()
+        prLoop = nil
         let s = socket
         socket = nil
         Task { await s?.close() }
@@ -174,6 +180,7 @@ final class AgentsModel {
     /// a socket on a dead link redials.
     func kick() {
         if recheckIfUnavailable() { return }
+        refreshPRs()
         let s = socket
         Task { await s?.close() }
     }
@@ -573,6 +580,73 @@ final class AgentsModel {
     /// it doesn't let the phone call.
     nonisolated static func lacksMethod(_ e: AgentError) -> Bool {
         e.message.contains("unknown variant") || e.message.contains("not available from the phone")
+    }
+
+    // MARK: Pull requests
+
+    @ObservationIgnored private var prLoop: Task<Void, Never>?
+    /// Bumped to ask again before the minute is up.
+    @ObservationIgnored private var prAsk = 0
+    /// False once the computer's Alma turned GET /api/herdr/prs away.
+    @ObservationIgnored private var prsSupported = true
+
+    /// The PR on a tab's row: its agent's pane's, else any of its panes'.
+    func pr(for tab: HerdrTab) -> (pr: HerdrPR, pane: HerdrPane)? {
+        let panes = snapshot.panes(in: tab)
+        let ordered = panes.filter { $0.agent != nil } + panes.filter { $0.agent == nil }
+        for p in ordered { if let pr = prs[p.id] { return (pr, p) } }
+        return nil
+    }
+
+    /// Ask again now: after a resume, a pull to refresh, a merge.
+    func refreshPRs() { prAsk += 1 }
+
+    /// Once a minute while connected, sooner when asked or when a pane opens
+    /// in a folder not yet asked about.
+    private func pollPRs() async {
+        var folders: Set<String> = []
+        var asked = prAsk
+        while !Task.isCancelled, prsSupported {
+            if available == true, connected, herdrOnline {
+                folders = Set(snapshot.panes.compactMap(\.cwd))
+                asked = prAsk
+                await loadPRs()
+            }
+            for _ in 0..<30 {
+                try? await Task.sleep(for: .seconds(2))
+                if Task.isCancelled { return }
+                if prAsk != asked { break }
+                if connected, !Set(snapshot.panes.compactMap(\.cwd)).isSubset(of: folders) { break }
+            }
+        }
+    }
+
+    private func loadPRs() async {
+        guard let r = try? await backend.get("/api/herdr/prs") else { return }
+        guard r.isOK, let map = r.json?["prs"]?.object else {
+            // An older Alma answers with its web app, or 404.
+            if r.status == 404 || (r.isOK && r.json?["prs"] == nil) { prsSupported = false }
+            return
+        }
+        let next = map.compactMapValues(HerdrPR.init)
+        if next != prs { prs = next }
+    }
+
+    /// Merges the PR a pane's folder is on, the way its repository allows.
+    func mergePR(_ pr: HerdrPR, pane: HerdrPane) async throws {
+        let r = try await backend.post("/api/herdr/pr/merge", json: ["pane": .string(pane.id), "number": .number(Double(pr.number))])
+        if let e = r.json?["error"]?.string ?? r.json?["error"]?["message"]?.string { throw AgentError(message: e) }
+        guard r.isOK, r.json?["ok"]?.bool == true else { throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status).")) }
+        refreshPRs()
+    }
+
+    /// Asks the pane's agent to read the failed checks and fix them.
+    func fixCI(_ pr: HerdrPR, pane: HerdrPane) async throws {
+        try await prompt(pane, Self.fixCIPrompt(pr))
+    }
+
+    nonisolated static func fixCIPrompt(_ pr: HerdrPR) -> String {
+        "The CI checks are failing on PR #\(pr.number). Find the failed run with `gh pr checks \(pr.number)` and read its log with `gh run view <run-id> --log-failed`, fix what broke, then commit and push to this branch."
     }
 
     private func loadMutes() async {

@@ -22,9 +22,11 @@ func (hdsPrefs) Set(key string, v any)        { artPrefSet(key, v) }
 
 // hdsPending is the rename or close the sidebar asks about.
 type hdsPending struct {
-	kind string // renameTab, renameWorkspace, closeTab, closeWorkspace
+	kind string // renameTab, renameWorkspace, closeTab, closeWorkspace, mergePR
 	tab  herdr.Tab
 	ws   herdr.Workspace
+	pr   hdsPR // mergePR: the PR, and the pane whose folder is on it
+	pane herdr.Pane
 }
 
 // hdsCtxMenu is a row's or a chip's context menu.
@@ -39,6 +41,9 @@ type hdsCtxMenu struct {
 	// not the one open; unread whether it is news now.
 	pane   string
 	unread bool
+	// The PR the tab's folder is on (hds_prs.go), nil when none.
+	pr     *hdsPR
+	prPane *herdr.Pane
 }
 
 // hdsDrag is a row dragged within its space (SpaceRows).
@@ -110,6 +115,7 @@ type hdsState struct {
 	// Dialogs.
 	pending, pendingShown  *hdsPending
 	renamePres, closePres  presence
+	mergePres              presence
 	renameText, renameErr  string
 	renameBusy             bool
 	renameSelected         bool // the name was selected on open (origin's input.select())
@@ -130,6 +136,9 @@ type hdsState struct {
 	seen      string // pane+status last marked seen
 	routeWas  map[string]herdr.Route
 	autoOpen  string
+
+	// The PRs agents' folders are on, per host (hds_prs.go).
+	prs map[string]*hdsPRHost
 }
 
 // hdsConnect starts the herdr side for the local server at base: the

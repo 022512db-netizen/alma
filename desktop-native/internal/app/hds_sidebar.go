@@ -162,6 +162,7 @@ func (a *App) hdsSidebar(c *ui.Context, p *theme.Palette, op float32) {
 		a.sbResizeHandle(c, p)
 	})
 	if sel.Reg != nil {
+		a.hdsPollPRs(sel)
 		a.hdsCtxMenuView(c, p, sel)
 		a.hdsDialogs(c, p, sel)
 	}
@@ -1292,6 +1293,12 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 				ui.Text(c, task).FontSize(11.5).LineHeight(15.0 / 11.5).TextColor(p.Foreground.Alpha(0.45)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
 			}
 		})
+		if pr, _, ok := a.hdsPRFor(sel, cv.Tab.ID); ok {
+			pb := hdsPRBadge(c, p, pr)
+			if task != "" {
+				pb.Margin(2, 0, 0, 0)
+			}
+		}
 		if muted {
 			bo := ui.Icon(c, hdsIBellOff).Size(12, 12).Shrink(0).TextColor(p.Foreground.Alpha(0.3))
 			if task != "" {
@@ -1337,6 +1344,9 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 			m.pinned = a.hdsIsPinned(sel.Host.ID, t.ID)
 			if cv.Pane.AgentStatus == herdr.StatusDone && !a.hdsIsOpenPane(sel.Host.ID, cv.Pane.ID) {
 				m.pane, m.unread = cv.Pane.ID, cv.Unread
+			}
+			if pr, pane, ok := a.hdsPRFor(sel, t.ID); ok {
+				m.pr, m.prPane = &pr, &pane
 			}
 		}
 		a.hdsOpenCtx(m)
@@ -1426,6 +1436,7 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 					}
 				}
 			}
+			a.hdsPRMenuItems(c, p, sel, m, open)
 			menuSeparator(c, p)
 			if sbMenuItem(c, p, "close", hdsIX, p.Destructive, closeL, p.Destructive, nil).Margin(0).Clicked() && open {
 				s.ctxMenu = nil

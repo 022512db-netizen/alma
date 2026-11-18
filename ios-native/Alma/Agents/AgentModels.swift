@@ -229,6 +229,44 @@ struct HerdrSnapshot: Equatable, Sendable {
     var anyBlocked: Bool { panes.contains { $0.agent != nil && $0.agentStatus == .blocked } }
 }
 
+// MARK: - Pull requests
+
+/// The GitHub pull request a pane's folder is on: its branch's PR, as the
+/// computer's `gh` sees it (GET /api/herdr/prs).
+struct HerdrPR: Hashable, Sendable {
+    enum State: String, Sendable { case open = "OPEN", merged = "MERGED", closed = "CLOSED" }
+    enum Checks: String, Sendable { case pending, success, failure }
+
+    var number: Int
+    var url: URL
+    var title: String
+    var state: State
+    var draft: Bool
+    var branch: String
+    var base: String
+    var checks: Checks?
+    /// MERGEABLE, CONFLICTING or UNKNOWN.
+    var mergeable: String
+
+    init?(_ j: JSONValue) {
+        guard let n = j["number"]?.int, let u = j["url"]?.string.flatMap(URL.init(string:)) else { return nil }
+        number = n
+        url = u
+        title = j["title"]?.string ?? ""
+        state = j["state"]?.string.flatMap(State.init(rawValue:)) ?? .open
+        draft = j["draft"]?.bool ?? false
+        branch = j["branch"]?.string ?? ""
+        base = j["base"]?.string ?? ""
+        checks = j["checks"]?.string.flatMap(Checks.init(rawValue:))
+        mergeable = j["mergeable"]?.string ?? "UNKNOWN"
+    }
+
+    var isOpen: Bool { state == .open }
+    var failing: Bool { isOpen && checks == .failure }
+    /// Open, ready, not in conflict, checks passed (or none): Merge is offered.
+    var canMerge: Bool { isOpen && !draft && mergeable != "CONFLICTING" && (checks == nil || checks == .success) }
+}
+
 // MARK: - Chat
 
 /// An image the transcript refers to, as a path the backend serves.

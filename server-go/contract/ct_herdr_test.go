@@ -345,3 +345,22 @@ func TestCtHerdrUploadAndFile(t *testing.T) {
 		}
 	}
 }
+
+// The PRs agents' folders are on: none while herdr is offline (no panes),
+// and a merge needs a pane and a PR number, and a pane the server knows.
+func TestCtHerdrPRs(t *testing.T) {
+	c := newClient(t)
+	// route: GET /api/herdr/prs
+	got := c.get("/api/herdr/prs").Want(200).Obj()
+	if m, ok := got["prs"].(map[string]any); !ok || len(m) != 0 {
+		t.Fatalf("prs offline: %v", got)
+	}
+
+	// route: POST /api/herdr/pr/merge
+	for _, bad := range []any{map[string]any{}, map[string]any{"pane": "p"}, map[string]any{"pane": "p", "number": 0}, map[string]any{"pane": 1, "number": 2}, map[string]any{"pane": "p", "number": 1.5}} {
+		r := c.post("/api/herdr/pr/merge", bad).Want(400).Obj()
+		assertShape(t, "merge bad", r, obj{"error": obj{"code": "bad_request", "message": "pane and number are required"}})
+	}
+	r := c.post("/api/herdr/pr/merge", map[string]any{"pane": uniq("pane"), "number": 1}).Want(404).Obj()
+	assertShape(t, "merge unknown pane", r, obj{"error": obj{"code": "not_found", "message": "no folder for this pane"}})
+}

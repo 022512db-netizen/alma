@@ -25,6 +25,12 @@ import (
 // hdcFakeSubagent, when set, is what /api/herdr/subagent answers.
 var hdcFakeSubagent any
 
+// hdcFakePRs is what /api/herdr/prs answers: a failing PR on p1, a green
+// one on p2.
+const hdcFakePRs = `{"prs":{` +
+	`"p1":{"number":812,"url":"https://github.com/me/alma/pull/812","title":"Keep the ledger merge-only","state":"OPEN","draft":false,"branch":"ledger","base":"main","checks":"failure","mergeable":"MERGEABLE"},` +
+	`"p2":{"number":808,"url":"https://github.com/me/alma/pull/808","title":"Group the settings by use","state":"OPEN","draft":false,"branch":"settings","base":"main","checks":"success","mergeable":"MERGEABLE"}}}`
+
 // hdcE2EFixture, when set, changes the fixture hdcE2ESetup serves.
 var hdcE2EFixture func(*hdcFixture)
 
@@ -154,6 +160,10 @@ func hdcFakeSidebar(t *testing.T) func(*http.ServeMux) {
 				w.Write([]byte(`{"online":true}`))
 			case strings.HasSuffix(r.URL.Path, "/mutes"):
 				w.Write([]byte(`{"workspaces":[],"tabs":[]}`))
+			case strings.HasSuffix(r.URL.Path, "/prs"):
+				w.Write([]byte(hdcFakePRs))
+			case strings.HasSuffix(r.URL.Path, "/pr/merge"):
+				w.Write([]byte(`{"ok":true}`))
 			default:
 				w.Write([]byte(`{}`))
 			}
@@ -373,4 +383,33 @@ func hdcSeedFavicon(t *testing.T) {
 	msgFaviconsMu.Lock()
 	msgFavicons["github.com"] = &msgFavicon{src: src}
 	msgFaviconsMu.Unlock()
+}
+
+// TestE2EHdcPR: each row's PR as #N, and its actions in the row's menu.
+func TestE2EHdcPR(t *testing.T) {
+	e := hdcE2ESetup(t, false)
+	tt := e.tt
+	e.until(t, "PR badges", func() bool { return tt.HasText("#812") && tt.HasText("#808") })
+	tt.Move(640, 5)
+	e.idle(900 * time.Millisecond)
+	shot(t, tt, "pr-list")
+
+	r := e.find(t, "#812")
+	tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
+	e.idle(600 * time.Millisecond)
+	if !tt.HasText("Fix CI") || tt.HasText("Merge PR…") {
+		t.Fatalf("a failing PR's menu: want Fix CI and no Merge; texts: %s", strings.Join(tt.Texts(), " | "))
+	}
+	shot(t, tt, "pr-menu-failing")
+	tt.Key(0, ui.KeyEscape)
+	e.idle(600 * time.Millisecond)
+
+	r = e.find(t, "#808")
+	tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
+	e.idle(600 * time.Millisecond)
+	shot(t, tt, "pr-menu-green")
+	m := e.find(t, "Merge PR…")
+	tt.ClickAt(m.X+m.W/2, m.Y+m.H/2)
+	e.until(t, "merge dialog", func() bool { return tt.HasText("Merge pull request #808?") })
+	shot(t, tt, "pr-merge-confirm")
 }

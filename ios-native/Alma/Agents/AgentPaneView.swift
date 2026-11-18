@@ -31,6 +31,7 @@ struct AgentPaneView: View {
     @State private var files: AgentFilesModel?
     /// Bumped to open the chat's find bar.
     @State private var findRequest = 0
+    @State private var merging: PRTarget?
     /// The pane as last seen. While the link is down, or herdr on the Mac
     /// restarts, the page keeps showing it instead of going blank.
     @State private var lastPane: HerdrPane?
@@ -78,6 +79,7 @@ struct AgentPaneView: View {
             .navigationTitle(agents.snapshot.name(of: pane))
             .navigationBarTitleDisplayMode(.inline)
             .modifier(PaneTitle(agents: agents, pane: pane))
+            .modifier(PRMergeDialog(agents: agents, merging: $merging))
             .toolbar {
                 // iOS 26 draws the title and its status line itself
                 // (PaneTitle): a view of our own in the middle of the bar
@@ -243,6 +245,9 @@ extension AgentPaneView {
                         Haptics.selection()
                     }
                 }
+            }
+            if let pr = agents.prs[pane.id] {
+                PRMenuItems(target: PRTarget(pr: pr, pane: pane), agents: agents, merging: $merging)
             }
             if !roomy {
                 if current == .chat {

@@ -68,6 +68,7 @@ struct AgentsHomeView: View {
     private var rowInset: CGFloat { sidebarSelection != nil ? Self.fillInset : 0 }
     @State private var renaming: HerdrTab?
     @State private var closing: HerdrTab?
+    @State private var merging: PRTarget?
     /// The workspace a new Claude tab is starting in.
     @State private var starting: String?
     @State private var startError: String?
@@ -253,6 +254,7 @@ struct AgentsHomeView: View {
             }
         }
         .modifier(TabDialogs(agents: agents, renaming: $renaming, closing: $closing, startError: $startError))
+        .modifier(PRMergeDialog(agents: agents, merging: $merging))
         .confirmationDialog("Later", isPresented: Binding { snoozing != nil } set: { if !$0 { snoozing = nil } }, presenting: snoozing) { tab in
             ForEach(LaterChoice.all(from: .now), id: \.date) { choice in
                 Button(choice.title) { setLater(tab, choice.date) }
@@ -606,7 +608,8 @@ struct AgentsHomeView: View {
     private func tabRow(_ tab: HerdrTab, snapshot: HerdrSnapshot, route: String? = nil) -> some View {
         let route = route ?? self.route(for: tab, in: snapshot)
         let waiting = later[tab.id] == nil ? app.agents?.needsYou.first { $0.tabID == tab.id } : nil
-        return pick(route) { TabRow(snapshot: snapshot, tab: tab, muted: app.agents?.mutedTabs?.contains(tab.id) == true, read: app.agents?.isReadDone(tab) == true, note: note(tab, snapshot: snapshot)).padding(.horizontal, rowInset) }
+        let pr = app.agents?.pr(for: tab).map { PRTarget(pr: $0.pr, pane: $0.pane) }
+        return pick(route) { TabRow(snapshot: snapshot, tab: tab, muted: app.agents?.mutedTabs?.contains(tab.id) == true, read: app.agents?.isReadDone(tab) == true, note: note(tab, snapshot: snapshot), pr: pr?.pr).padding(.horizontal, rowInset) }
             .listRowBackground(rowBackground(route))
             // No destructive role: on a swipe that deletes the row at once,
             // before the alert is answered, and the list crashed when the
@@ -634,6 +637,7 @@ struct AgentsHomeView: View {
                 pinButton(tab)
                 Button("Rename", systemImage: "pencil") { renaming = tab }
                 muteButton(tab)
+                if let pr, let agents = app.agents { PRMenuItems(target: pr, agents: agents, merging: $merging) }
                 Button("Close Tab", systemImage: "xmark", role: .destructive) { closing = tab }
             }
     }
@@ -951,6 +955,7 @@ private struct TabRow: View {
     /// Finished and opened since: no dot, whatever herdr still says.
     var read = false
     var note: RowNote?
+    var pr: HerdrPR?
 
     private var status: AgentStatus { read && tab.agentStatus == .done ? .idle : tab.agentStatus }
 
@@ -969,7 +974,9 @@ private struct TabRow: View {
                             .foregroundStyle(Theme.Text.secondary)
                             .accessibilityLabel("Muted")
                     }
+                    if let pr { PRBadge(pr: pr).transition(.opacity) }
                 }
+                .animation(Motion.snappy, value: pr)
                 HStack(spacing: 4) {
                     AgentGlyph(agent: lead?.agent)
                     Text(subtitle(lead, count: panes.count)).lineLimit(1)

@@ -56,6 +56,9 @@ func (a *App) hdsDialogs(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	if pd != nil && strings.HasPrefix(pd.kind, "close") {
 		a.hdsCloseDialog(c, p, sel, *pd, closing)
 	}
+	if pd != nil && pd.kind == "mergePR" {
+		a.hdsMergeDialog(c, p, sel, *pd, s.pending != nil && s.pending.kind == "mergePR")
+	}
 	a.hdsNewWorkspaceDialog(c, p, sel)
 	a.hdmDialogs(c, p, sel)
 }

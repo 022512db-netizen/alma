@@ -76,4 +76,28 @@ final class HerdrShotsUITests: XCTestCase {
         shot("10-approval")
         app.terminate()
     }
+
+    /// Each row's pull request, and its actions in the row's menu.
+    func testPRShots() throws {
+        try XCTSkipIf(dir == nil, "no DESIGN_SHOTS_DIR")
+        let app = herdr([:])
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '812'")).firstMatch.waitForExistence(timeout: 15))
+        shot("pr-1-list")
+        app.staticTexts["Fix the iOS archive"].firstMatch.press(forDuration: 1.2)
+        sleep(2)
+        shot("pr-2-menu-failing")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label IN {'Fix CI', '修复 CI'}")).firstMatch.exists)
+        // Out of the menu: a tap on the dimmed list beside it.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        sleep(2)
+        app.staticTexts["Settings redesign"].firstMatch.press(forDuration: 1.2)
+        sleep(2)
+        shot("pr-3-menu-green")
+        let merge = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Merge' OR label BEGINSWITH '合并'")).firstMatch
+        XCTAssertTrue(merge.exists)
+        merge.tap()
+        sleep(2)
+        shot("pr-4-merge-confirm")
+        app.terminate()
+    }
 }

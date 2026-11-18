@@ -33,6 +33,7 @@ import { listAgentCommands } from './commands';
 import { HerdrHub, type HerdrHubMessage, type HerdrStatusChange } from './hub';
 import { HerdrLiveActivity, type HerdrActivityPush } from './live-activity';
 import { HerdrMutes, type HerdrMuteList } from './mutes';
+import { HerdrPRs } from './prs';
 import { restartAgent, type RestartResult } from './restart';
 import { alertText, type AlertSnapshot } from './alert-text';
 import { latestTurn, TurnTitles, type TurnSummarizer } from './turn-title';
@@ -858,6 +859,17 @@ class HerdrService {
         return this.paneSession(paneId)?.cwd || null;
     }
 
+    /** Every pane on this machine with its folder; another computer's panes are left out. */
+    localPaneCwds(): { pane: string; cwd: string }[] {
+        const snap = this.hub.currentSnapshot() as { panes?: PaneSession[] } | null;
+        return (snap?.panes ?? []).filter(p => p.cwd && !this.remoteAddress(p.pane_id)).map(p => ({ pane: p.pane_id, cwd: p.cwd as string }));
+    }
+
+    /** cwdOf for a pane on this machine only. */
+    localCwdOf(paneId: string): string | null {
+        return this.remoteAddress(paneId) ? null : this.cwdOf(paneId);
+    }
+
     private paneSession(paneId: string): PaneSession | null {
         const snap = this.hub.currentSnapshot() as { panes?: PaneSession[] } | null;
         return snap?.panes?.find(p => p.pane_id === paneId) ?? null;
@@ -1139,6 +1151,7 @@ export function defaultAgentOf(options: Pick<HerdrOptions, 'defaultAgent'>): Tas
 export function registerHerdrRoutes(app: Application, options: HerdrOptions): void {
     const svc = (service = new HerdrService(options));
     serviceOptions = options;
+    const prs = new HerdrPRs();
 
     app.get('/api/herdr/info', async (_req: Request, res: Response) => {
         const info: Record<string, unknown> = { online: svc.hub.isOnline(), host: macDisplayName() };
@@ -1548,6 +1561,26 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             codexHome: process.env.CODEX_HOME,
         });
         res.json({ commands });
+    });
+
+    // The pull request each agent's folder is on (prs.ts), by pane id, for
+    // the badge on its row; and merging it from there.
+    app.get('/api/herdr/prs', async (_req: Request, res: Response) => {
+        try {
+            res.json({ prs: await prs.forPanes(svc.localPaneCwds()) });
+        } catch (err) {
+            res.status(500).json({ error: { code: 'internal', message: err instanceof Error ? err.message : String(err) } });
+        }
+    });
+
+    app.post('/api/herdr/pr/merge', async (req: Request, res: Response) => {
+        const { pane, number } = (req.body ?? {}) as { pane?: unknown; number?: unknown };
+        if (typeof pane !== 'string' || typeof number !== 'number' || !Number.isInteger(number) || number <= 0) {
+            return res.status(400).json({ error: { code: 'bad_request', message: 'pane and number are required' } });
+        }
+        const cwd = svc.localCwdOf(pane);
+        if (!cwd) return res.status(404).json({ error: { code: 'not_found', message: 'no folder for this pane' } });
+        res.json(await prs.merge(cwd, number));
     });
 
     // The pane's folder for the phone to browse, read-only. Paths are

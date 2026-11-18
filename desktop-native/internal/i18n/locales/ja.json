@@ -5266,6 +5266,16 @@
         }
     },
     "herdr": {
+        "pr": {
+            "open": "PR #{{number}} を開く",
+            "fixCI": "CI を修正",
+            "fixFailed": "エージェントに依頼できませんでした: {{error}}",
+            "merge": "PR をマージ…",
+            "mergeTitle": "プルリクエスト #{{number}} をマージしますか？",
+            "mergeAction": "マージ",
+            "mergeFailed": "マージできませんでした: {{error}}",
+            "merged": "プルリクエスト #{{number}} をマージしました"
+        },
         "notify": {
             "needsYou": "入力が必要です",
             "finished": "完了しました",

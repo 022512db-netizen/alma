@@ -1062,3 +1062,17 @@
 "No matches" = "无匹配";
 "Previous Match" = "上一个匹配";
 "Next Match" = "下一个匹配";
+
+/* Pull requests on agent rows */
+"Pull request %lld, merged" = "拉取请求 %lld，已合并";
+"Pull request %lld, closed" = "拉取请求 %lld，已关闭";
+"Pull request %lld, draft" = "拉取请求 %lld，草稿";
+"Pull request %lld, checks failing" = "拉取请求 %lld，检查未通过";
+"Pull request %lld, checks running" = "拉取请求 %lld，检查进行中";
+"Pull request %lld" = "拉取请求 %lld";
+"Open Pull Request #%lld" = "打开 PR #%lld";
+"Fix CI" = "修复 CI";
+"Merge Pull Request…" = "合并 PR…";
+"Merge pull request #%lld?" = "合并 PR #%lld？";
+"Merge" = "合并";
+"Couldn't merge" = "无法合并";
