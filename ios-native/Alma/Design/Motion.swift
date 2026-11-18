@@ -378,7 +378,8 @@ private struct BottomBand<Band: View>: ViewModifier {
 /// visible through it, and a wash of the page's hue, a step darker, keeps
 /// the frost from lifting the dark page to the material's grey.
 /// Tuned on a device (1.69 202611181307): the wash only half covers the
-/// frost — any more and the glass turns opaque, the rows gone.
+/// frost — any more and the glass turns opaque, the rows gone — and the
+/// frost itself stops at 60%.
 /// No sheen or highlight: anything lighter than the page read as a column
 /// of light beside whatever floats in the band.
 private struct BottomGlassFade: View {
@@ -390,17 +391,22 @@ private struct BottomGlassFade: View {
     /// and the rows scrolled through that strip bare, under the glass.
     static let overhang: CGFloat = 60
     static let wash = Theme.dyn(0xffffff, 0x161a22)
+    /// The frost never goes fully in: at full strength even the thinnest
+    /// material all but hid the rows ("not see-through enough", 202611181432).
+    /// The wash keeps its share of the frost (0.3 : 0.6, as 0.5 : 1 was).
+    static let frost: Double = 0.6
 
     var body: some View {
         ZStack {
             Rectangle().fill(.ultraThinMaterial)
                 .mask { ramp([.init(color: .clear, location: 0),
-                              .init(color: .black, location: 0.8)], tail: .black) }
+                              .init(color: .black.opacity(Self.frost), location: 0.8)],
+                             tail: .black.opacity(Self.frost)) }
             ramp([.init(color: Self.wash.opacity(0), location: 0),
-                  .init(color: Self.wash.opacity(0.2), location: 0.35),
-                  .init(color: Self.wash.opacity(0.4), location: 0.7),
-                  .init(color: Self.wash.opacity(0.5), location: 1)],
-                 tail: Self.wash.opacity(0.5))
+                  .init(color: Self.wash.opacity(0.12), location: 0.35),
+                  .init(color: Self.wash.opacity(0.24), location: 0.7),
+                  .init(color: Self.wash.opacity(0.3), location: 1)],
+                 tail: Self.wash.opacity(0.3))
         }
         .padding(.top, -Self.lead)
         .padding(.bottom, -Self.overhang)
