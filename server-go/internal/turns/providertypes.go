@@ -145,11 +145,12 @@ func typedModel(pr typedProvider, modelID string, fetch providerutils.FetchFunc,
 	case "deepseek":
 		// createDeepSeekLanguageModel: the Responses branch for the official
 		// Responses models (deepseekresponses.go), else createDeepSeek({apiKey,
-		// baseURL: baseURL || undefined}).
+		// baseURL: baseURL || undefined}), here also sending user images
+		// (UserImages), which the SDK drops.
 		if supportsDeepSeekResponsesAPI(modelID) {
 			return newDeepSeekResponsesModel(pr.APIKey, pr.BaseURL, modelID, fetch), nil
 		}
-		return deepseek.New(deepseek.Settings{APIKey: pr.APIKey, BaseURL: pr.BaseURL, Fetch: fetch}).Chat(modelID), nil
+		return deepseek.New(deepseek.Settings{APIKey: pr.APIKey, BaseURL: pr.BaseURL, Fetch: fetch, UserImages: true}).Chat(modelID), nil
 	case "openrouter":
 		// createOpenRouter({apiKey, baseURL: baseURL || undefined})(modelId, {parallelToolCalls}).
 		return openrouter.New(openrouter.Settings{APIKey: pr.APIKey, BaseURL: pr.BaseURL, Fetch: fetch}).

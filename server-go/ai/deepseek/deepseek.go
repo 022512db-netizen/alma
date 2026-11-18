@@ -33,6 +33,11 @@ type Settings struct {
 	Getenv func(string) (string, bool)
 	// GenerateID makes ids for tool calls without one.
 	GenerateID providerutils.IDGenerator
+	// UserImages sends a user message's images as OpenAI-compatible
+	// image_url parts. Alma's own addition: @ai-sdk/deepseek (false) keeps
+	// only the text, so an image pasted for a DeepSeek model the user
+	// marked as seeing images was dropped without a word. (Discord: 琪露诺)
+	UserImages bool
 }
 
 // Provider is the createDeepSeek result.
@@ -95,7 +100,7 @@ func (m *ChatModel) SupportedURLs(context.Context) map[string][]*regexp.Regexp {
 
 const optionsName = "deepseek"
 
-func convertMessages(prompt provider.Prompt, rf *provider.ResponseFormat, modelID string) ([]any, []provider.Warning) {
+func convertMessages(prompt provider.Prompt, rf *provider.ResponseFormat, modelID string, userImages bool) ([]any, []provider.Warning) {
 	isV4 := strings.Contains(modelID, "deepseek-v4")
 	msgs := []any{}
 	warnings := []provider.Warning{}
@@ -119,15 +124,39 @@ func convertMessages(prompt provider.Prompt, rf *provider.ResponseFormat, modelI
 		case provider.RoleSystem:
 			msgs = append(msgs, jsjson.Obj("role", "system", "content", m.System))
 		case provider.RoleUser:
+			// With UserImages a message with images goes out in the
+			// OpenAI-compatible parts form; one without keeps the plain
+			// string, as @ai-sdk/deepseek sends every user message.
 			text := ""
+			var parts []any
+			hasImage := false
 			for _, p := range m.Content {
-				if p.Type == provider.PartText {
+				switch {
+				case p.Type == provider.PartText:
 					text += p.Text
-				} else {
+					parts = append(parts, jsjson.Obj("type", "text", "text", p.Text))
+				case userImages && p.Type == provider.PartFile && providerutils.TopLevelMediaType(p.MediaType) == "image" &&
+					(p.Data.Type == "url" || p.Data.Type == "data"):
+					u := p.Data.URL
+					if p.Data.Type == "data" {
+						mt, err := providerutils.ResolveFullMediaType(p)
+						if err != nil {
+							warnings = append(warnings, provider.Warning{Type: "unsupported", Feature: "user message image: " + err.Error()})
+							continue
+						}
+						u = "data:" + mt + ";base64," + p.Data.Data
+					}
+					parts = append(parts, jsjson.Obj("type", "image_url", "image_url", jsjson.Obj("url", u)))
+					hasImage = true
+				default:
 					warnings = append(warnings, provider.Warning{Type: "unsupported", Feature: "user message part type: " + p.Type})
 				}
 			}
-			msgs = append(msgs, jsjson.Obj("role", "user", "content", text))
+			if hasImage {
+				msgs = append(msgs, jsjson.Obj("role", "user", "content", parts))
+			} else {
+				msgs = append(msgs, jsjson.Obj("role", "user", "content", text))
+			}
 		case provider.RoleAssistant:
 			text := ""
 			var reasoning *string
@@ -211,7 +240,7 @@ func prepareTools(tools []provider.Tool, choice *provider.ToolChoice) (any, any,
 
 func (m *ChatModel) getArgs(opts provider.CallOptions) (*jsjson.Object, []provider.Warning) {
 	po := opts.ProviderOptions.Get(optionsName)
-	msgs, warnings := convertMessages(opts.Prompt, opts.ResponseFormat, m.modelID)
+	msgs, warnings := convertMessages(opts.Prompt, opts.ResponseFormat, m.modelID, m.p.s.UserImages)
 	if opts.TopK != nil {
 		warnings = append(warnings, provider.Warning{Type: "unsupported", Feature: "topK"})
 	}
