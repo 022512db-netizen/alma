@@ -10557,7 +10557,24 @@ handed back to /turn/tool.
   checked against the source by TestPromptsMatchTS; SummarizationRequest,
   RetryRequest, ClipForSummary (UTF-16, a cut inside a surrogate pair is
   not reproducible) and ExtractSummaryBody (ASCII-only /i, JS trim and /m)
-  are the ports. Not wired yet: Node still builds and sends the summary.
+  are the ports.
+- A Go turn makes its mid-turn compaction's summary call itself
+  (turns/compaction_summary.go): prepare sends compactSummaryInGo when
+  the summary model is the turn's own DB-provider model (no ACP, no
+  plugin); /turn/compact then carries goSummary, Node parks
+  compactModelMessages at the call (the `summarize` hook) and answers
+  `summarize` with the formatted transcript and the previous summary; Go
+  builds compaction.SummarizationRequest, streams it on the turn's
+  provider stack (generateSummaryText with its output-limit retry,
+  x-alma-timeout-ms 300000 / retry 0, which LLMFetch now honours and
+  strips; withUsageTracking's 'tool' row) and a second /turn/compact
+  hands Node the text, the error (Node's deterministic fallback) or
+  node:true (a shape Go cannot clip as JS does, e.g. a cut surrogate:
+  Node makes the call). Node still formats the transcript and applies the
+  result. Kill switch: ALMA_NODE_COMPACT_SUMMARY=1 (or ALMA_NODE_COMPACT=1).
+  Contract: TestC3MidTurnSummaryRequest (both summariser requests and
+  their retry, hint headers, usage rows; sabotaged retry prompt ⇒ red in
+  go mode).
 - A Task call's inputs are resolved by Go (internal/taskresolve, POST
   /__alma_go/task/resolve from tools/taskResolve.ts): sub-agents switched
   on, the managed agent behind agent_id (settings.ResolveManagedAgent,
@@ -10581,7 +10598,6 @@ handed back to /turn/tool.
   executeAgent's setup — model choice, the subagent's thread rows,
   progress events, updateTaskResult and the crew run's status — is still
   Node's); Task for harness and ACP/Claude Code lanes stays Node's; the
-  rest of compact (Go calls the summary model with the request above
-  through its provider stack, formats the transcript and applies the
-  result as compactModelMessages/persistCompactionResult do, then the
-  manual route), tool approvals.
+  rest of compact (Go formats the transcript and applies the result as
+  compactModelMessages/persistCompactionResult do, then the turn-start
+  compaction and the manual route), tool approvals.

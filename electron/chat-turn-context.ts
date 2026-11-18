@@ -212,6 +212,8 @@ export interface PreparedTurnRequest {
     autoCompactSettings: ReturnType<typeof resolveAutoCompactSettings>;
     contextWindow: number | undefined;
     summaryAiModel: LanguageModel | undefined;
+    /** go-bridge(compaction) C3: summaryAiModel is the turn's DB-provider model (getAIModel, same provider and model). */
+    summaryIsTurnModel?: boolean;
     /** go-bridge(turns) B101: an aihubmix model goes over Responses (getAIModel's useResponsesApi); set by goTurnStreamBlocker. */
     aihubmixResponses?: boolean;
     /** UI history the request was built from (after pre-send compaction); mid-turn compaction marks rows of it. */

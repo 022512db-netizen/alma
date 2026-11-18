@@ -293,6 +293,10 @@ type TurnPrepareResponse struct {
 	// HasSummaryModel: prepare resolved a summaryAiModel, so mid-turn
 	// compaction can run (B6).
 	HasSummaryModel bool `json:"hasSummaryModel,omitempty"`
+	// CompactSummaryInGo (go-bridge(compaction) C3): the summary model is
+	// the turn's own DB-provider model, built as getAIModel builds it, so a
+	// Go turn may make the mid-turn compaction's summary call itself.
+	CompactSummaryInGo bool `json:"compactSummaryInGo,omitempty"`
 	// AihubmixResponses (B101): an aihubmix model AIHubMix's catalog lists
 	// with a responses endpoint (getAIModel's useResponsesApi).
 	AihubmixResponses bool `json:"aihubmixResponses,omitempty"`
@@ -922,16 +926,36 @@ type TurnCompactRequest struct {
 	TurnID string           `json:"turnId"`
 	State  TurnCompactState `json:"state"`
 	Input  TurnCompactInput `json:"input"`
+	// GoSummary (C3): Go makes the summary call. Node then answers kind
+	// "summarize" when the compaction reaches it, and the step goes on
+	// with a request carrying Summary (the call's result) alone.
+	GoSummary bool                `json:"goSummary,omitempty"`
+	Summary   *TurnCompactSummary `json:"summary,omitempty"`
+}
+
+// TurnCompactSummary answers a "summarize": Text is the summary, Node true
+// leaves the call to Node (Go cannot make it identically), else Error is
+// the call's failure.
+type TurnCompactSummary struct {
+	ID    string  `json:"id"`
+	Text  *string `json:"text,omitempty"`
+	Error string  `json:"error,omitempty"`
+	Node  bool    `json:"node,omitempty"`
 }
 
 // TurnCompactResponse is StepCompactionResult plus the updated state. Kind
-// is "none", "need-messages" or "compacted" (Messages: the step's new
+// is "none", "need-messages", "summarize" or "compacted" (Messages: the step's new
 // AI SDK ModelMessage[]; StaleSignatures: thinking the compaction unbound).
 type TurnCompactResponse struct {
-	Kind            string           `json:"kind"`
-	Messages        json.RawMessage  `json:"messages,omitempty"`
-	StaleSignatures []string         `json:"staleSignatures,omitempty"`
-	State           TurnCompactState `json:"state"`
+	Kind string `json:"kind"`
+	// "summarize" (C3): the summary call buildSummarizationRequest's
+	// arguments (PreviousSummary nil = none).
+	SummaryID         string           `json:"summaryId,omitempty"`
+	FormattedMessages string           `json:"formattedMessages,omitempty"`
+	PreviousSummary   *string          `json:"previousSummary,omitempty"`
+	Messages          json.RawMessage  `json:"messages,omitempty"`
+	StaleSignatures   []string         `json:"staleSignatures,omitempty"`
+	State             TurnCompactState `json:"state"`
 }
 
 // TurnCompact runs prepareStep's compaction for one step of a Go turn.

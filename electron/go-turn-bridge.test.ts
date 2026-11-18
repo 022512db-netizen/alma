@@ -363,6 +363,66 @@ describe('GoTurnBridge', () => {
         expect(seen).toHaveLength(1);
     });
 
+    it('C3: parks the compaction on the summary call Go makes, in two calls', async () => {
+        const got: Array<string | null | Error> = [];
+        let mayAsk = true;
+        const prepared = { ...makePrepared(echoTools()), summaryAiModel: {} as any, summaryIsTurnModel: true };
+        const h = makeHarness({
+            prepared,
+            prepareStepCompaction: async (ctx, state, input) => {
+                expect(typeof ctx.summarize === 'function').toBe(mayAsk);
+                let summary: string | null = null;
+                try {
+                    summary = ctx.summarize ? await ctx.summarize('U: hi', input.stepNumber === 3 ? 'old' : null) : null;
+                    got.push(summary);
+                } catch (error) {
+                    got.push(error as Error);
+                }
+                state.lastCompactionStep = input.stepNumber;
+                return { kind: 'compacted', messages: [{ role: 'user', content: summary ?? 'node summary' }], staleSignatures: [] };
+            },
+        });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        expect(prep.compactSummaryInGo).toBe(true);
+        const wireState = { lastCompactionStep: null, allowOneExtraStep: false, rewroteModelList: false, turnStepsBeforeThisCall: 0, streamCallIndex: 0 };
+        const input = (stepNumber: number) => ({ stepNumber, stepCount: 2, lastStepToolMessages: [] });
+
+        // First call: Node reaches the summary and asks Go for it.
+        const ask = await h.bridge.compact({ turnId: prep.turnId, state: wireState, input: input(2), goSummary: true });
+        expect(ask.body).toMatchObject({ kind: 'summarize', formattedMessages: 'U: hi', state: wireState });
+        expect((ask.body as any).previousSummary).toBeUndefined();
+        const id = (ask.body as any).summaryId;
+        // A stale id is refused; the right one gets the compaction's response.
+        expect((await h.bridge.compact({ turnId: prep.turnId, summary: { id: 'x', text: 'no' } })).status).toBe(409);
+        const done = await h.bridge.compact({ turnId: prep.turnId, summary: { id, text: 'go summary' } });
+        expect(done.body).toMatchObject({ kind: 'compacted', messages: [{ role: 'user', content: 'go summary' }], state: { lastCompactionStep: 2 } });
+
+        // node: true has Node make the call; an error fails it.
+        const ask2 = await h.bridge.compact({ turnId: prep.turnId, state: wireState, input: input(3), goSummary: true });
+        expect(ask2.body).toMatchObject({ kind: 'summarize', previousSummary: 'old' });
+        const done2 = await h.bridge.compact({ turnId: prep.turnId, summary: { id: (ask2.body as any).summaryId, node: true } });
+        expect(done2.body).toMatchObject({ messages: [{ content: 'node summary' }] });
+        const ask3 = await h.bridge.compact({ turnId: prep.turnId, state: wireState, input: input(4), goSummary: true });
+        await h.bridge.compact({ turnId: prep.turnId, summary: { id: (ask3.body as any).summaryId, error: 'HTTP 500' } });
+        expect(got).toEqual(['go summary', null, new Error('HTTP 500')]);
+
+        // Without goSummary the hook is not offered.
+        mayAsk = false;
+        const plain = await h.bridge.compact({ turnId: prep.turnId, state: wireState, input: input(5) });
+        expect(plain.body).toMatchObject({ kind: 'compacted', messages: [{ content: 'node summary' }] });
+
+        // A turn that ends while parked rejects the summary, so nothing hangs.
+        mayAsk = true;
+        const ask4 = await h.bridge.compact({ turnId: prep.turnId, state: wireState, input: input(6), goSummary: true });
+        expect((ask4.body as any).kind).toBe('summarize');
+        h.host.stopGeneration('t1');
+        await h.bridge.finish({ turnId: prep.turnId, outcome: {} });
+        await new Promise(r => setTimeout(r, 30));
+        expect(got).toHaveLength(5);
+        expect(got[3]).toBeNull();
+        expect(got[4]).toBeInstanceOf(Error);
+    });
+
     it('drops an aborted turn Go never finishes after the grace period', async () => {
         const h = makeHarness({ tools: echoTools() }, { abortedGraceMs: 10 });
         const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;

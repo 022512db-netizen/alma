@@ -23998,6 +23998,7 @@ ${memoryList}`;
         let contextWindow: number | undefined;
         let autoCompactMaxOutputTokens: number | undefined;
         let summaryAiModel: LanguageModel | undefined;
+        let summaryIsTurnModel = false;
 
         if (autoCompactSettings?.enabled) {
             // The SAME resolution the context gauge uses (resolveModelCapabilities:
@@ -24041,6 +24042,9 @@ ${memoryList}`;
                                 }),
                                 { purpose: 'tool', modelString: `${parsedSummaryModel.providerId}:${parsedSummaryModel.modelId}`, threadId }
                             );
+                            // go-bridge(compaction) C3: the turn's own model, built the same
+                            // way: a Go turn can make this summary call itself.
+                            summaryIsTurnModel = parsedSummaryModel.providerId === providerId && parsedSummaryModel.modelId === modelId;
                         }
                         console.log(`[AutoCompact] Summary AI model initialized: ${!!summaryAiModel}`);
                     }
@@ -25281,6 +25285,7 @@ Never:
             autoCompactSettings,
             contextWindow,
             summaryAiModel,
+            summaryIsTurnModel,
             uiMessagesForCompaction,
             turnVisionInput,
             modelMessages,
@@ -26121,7 +26126,14 @@ Never:
      * when the usage-anchored estimate triggers.
      */
     async prepareStepCompaction(
-        ctx: { prepared: PreparedTurnRequest; threadId: string; turnHistoryModelCount: number; heartbeat: () => void },
+        ctx: {
+            prepared: PreparedTurnRequest;
+            threadId: string;
+            turnHistoryModelCount: number;
+            heartbeat: () => void;
+            /** go-bridge(compaction) C3: the summary call, made by the Go turn (CompactionOptions.summarize). */
+            summarize?: (formattedMessages: string, previousSummary: string | null) => Promise<string | null>;
+        },
         state: StepCompactionState,
         input: StepCompactionInput
     ): Promise<StepCompactionResult> {
@@ -26260,6 +26272,7 @@ Never:
                 model: summaryAiModel,
                 onProgress: (stage, msg) => console.log(`[AutoCompact:prepareStep] ${stage}: ${msg}`),
                 archiveThreadId: threadId,
+                summarize: ctx.summarize,
             });
 
             if (compactionResult) {

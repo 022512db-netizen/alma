@@ -159,7 +159,13 @@ export interface GoTurnHost {
     persistHostedImage?(base64: string, mediaType: string): string | undefined;
     /** B6: streamTurn's prepareStep compaction (prepareStepCompaction), for a Go turn's step. */
     prepareStepCompaction?(
-        ctx: { prepared: PreparedTurnRequest; threadId: string; turnHistoryModelCount: number; heartbeat: () => void },
+        ctx: {
+            prepared: PreparedTurnRequest;
+            threadId: string;
+            turnHistoryModelCount: number;
+            heartbeat: () => void;
+            summarize?: (formattedMessages: string, previousSummary: string | null) => Promise<string | null>;
+        },
         state: StepCompactionState,
         input: StepCompactionInput
     ): Promise<StepCompactionResult>;
@@ -323,6 +329,27 @@ interface BridgedTurn {
     stopHeld?: ReturnType<typeof setTimeout> | null;
     /** B27: Go superseded this turn: the release waits for the new turn (releaseSuperseded). */
     superseded?: boolean;
+    /** C3: the compaction waiting on Go's summary call (compact's "summarize"). */
+    pendingSummary?: PendingSummary;
+}
+
+/** C3: a compaction parked on the summary call Go makes. */
+interface PendingSummary {
+    id: string;
+    resolve: (summary: string | null) => void;
+    reject: (error: Error) => void;
+    /** The compaction's final /turn/compact response, once the summary is in. */
+    final: () => Promise<BridgeResponse>;
+}
+
+/** C3: the summary model is the turn's own DB-provider model, which Go builds as getAIModel does. */
+function compactSummaryInGo(prepared: PreparedTurnRequest): boolean {
+    return prepared.summaryIsTurnModel === true && !!prepared.summaryAiModel && !prepared.isAcpProvider && !prepared.plugin && !prepared.acp;
+}
+
+/** C3: Go strings cannot carry lone UTF-16 surrogates; such text stays with Node's own call. */
+function wellFormed(s: string): boolean {
+    return !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s);
 }
 
 /** B24: how long a Go-served stop may hold the release before Node settles it alone. */
@@ -599,6 +626,8 @@ function preparedForWire(prepared: PreparedTurnRequest, perfOffsetMs: number): R
         useWireSafeBinaryCompactionEstimate: prepared.useWireSafeBinaryCompactionEstimate,
         compactOutputLimit: prepared.compactOutputLimit ?? null,
         compactOverhead: compactOverheadForWire(prepared),
+        // go-bridge(compaction) C3: Go may make the mid-turn summary call (the turn's own DB-provider model).
+        compactSummaryInGo: compactSummaryInGo(prepared),
         isGeminiTextModel: prepared.isGeminiTextModel,
         hasCalledOtherToolsInSession: prepared.hasCalledOtherToolsInSession,
         isAcpProvider: prepared.isAcpProvider,
@@ -1095,6 +1124,7 @@ export class GoTurnBridge {
      * the only writer. `lastCompactionStep: null` is -Infinity on the wire.
      */
     async compact(body: unknown): Promise<BridgeResponse> {
+        if (isRecord(body) && typeof body.turnId === 'string' && isRecord(body.summary)) return this.compactSummary(body.turnId, body.summary);
         if (!isRecord(body) || typeof body.turnId !== 'string' || !isRecord(body.state) || !isRecord(body.input)) {
             return { status: 400, body: { error: 'turnId, state and input are required' } };
         }
@@ -1122,7 +1152,34 @@ export class GoTurnBridge {
             quiet: i.quiet === true,
             rememberOverhead: i.rememberOverhead === true,
         };
-        const result = await this.host.prepareStepCompaction(
+        const wireState = () =>
+            toWire({
+                ...state,
+                lastCompactionStep: Number.isFinite(state.lastCompactionStep) ? state.lastCompactionStep : null,
+            });
+        const respond = (result: StepCompactionResult): BridgeResponse => ({
+            status: 200,
+            body: { ...(toWireRecord(result) as Record<string, unknown>), state: wireState() },
+        });
+        // C3: Go makes the summary call. compactModelMessages parks on it and
+        // this call answers "summarize"; Go's next call (compactSummary)
+        // brings the summary and gets the compaction's own response.
+        let ask: ((q: { id: string; formattedMessages: string; previousSummary: string | null }) => void) | undefined;
+        const asked = new Promise<{ id: string; formattedMessages: string; previousSummary: string | null }>(resolve => (ask = resolve));
+        let final: Promise<BridgeResponse> | undefined;
+        const goSummary = body.goSummary === true && compactSummaryInGo(bt.prepared);
+        const summarize = goSummary
+            ? (formattedMessages: string, previousSummary: string | null): Promise<string | null> => {
+                  if (bt.pendingSummary || this.turns.get(bt.id) !== bt) return Promise.resolve(null);
+                  if (!wellFormed(formattedMessages) || (previousSummary !== null && !wellFormed(previousSummary))) return Promise.resolve(null);
+                  return new Promise<string | null>((resolve, reject) => {
+                      const id = crypto.randomUUID();
+                      bt.pendingSummary = { id, resolve, reject, final: () => final! };
+                      ask!({ id, formattedMessages, previousSummary });
+                  });
+              }
+            : undefined;
+        const run = this.host.prepareStepCompaction(
             {
                 prepared: bt.prepared,
                 threadId: bt.turn.threadId,
@@ -1130,15 +1187,47 @@ export class GoTurnBridge {
                 heartbeat: () => {
                     if (this.turns.get(bt.id) === bt && !bt.aborted) this.touch(bt);
                 },
+                ...(summarize ? { summarize } : {}),
             },
             state,
             input
         );
-        const wireState = {
-            ...state,
-            lastCompactionStep: Number.isFinite(state.lastCompactionStep) ? state.lastCompactionStep : null,
+        if (!summarize) return respond(await run);
+        final = run.then(respond, (error: unknown) => ({
+            status: 500,
+            body: { error: error instanceof Error ? error.message : String(error) },
+        }));
+        const first = await Promise.race([run.then(result => ({ result }) as const), asked.then(q => ({ q }) as const)]);
+        if ('result' in first) return respond(first.result);
+        return {
+            status: 200,
+            body: {
+                kind: 'summarize',
+                summaryId: first.q.id,
+                formattedMessages: first.q.formattedMessages,
+                ...(first.q.previousSummary !== null ? { previousSummary: first.q.previousSummary } : {}),
+                state: wireState(),
+            },
         };
-        return { status: 200, body: { ...(toWireRecord(result) as Record<string, unknown>), state: toWire(wireState) } };
+    }
+
+    /**
+     * C3: Go's summary call for the compaction compact() parked: `text` is the
+     * summary, `node: true` has Node make the call after all, anything else
+     * fails it (compactModelMessages' fallback summary). Answers with the
+     * compaction's own response.
+     */
+    private async compactSummary(turnId: string, summary: Record<string, unknown>): Promise<BridgeResponse> {
+        const bt = this.turns.get(turnId);
+        if (!bt) return { status: 404, body: { error: 'unknown turn' } };
+        const pending = bt.pendingSummary;
+        if (!pending || pending.id !== summary.id) return { status: 409, body: { error: 'no compaction is waiting on this summary' } };
+        bt.pendingSummary = undefined;
+        this.touch(bt);
+        if (typeof summary.text === 'string') pending.resolve(summary.text);
+        else if (summary.node === true) pending.resolve(null);
+        else pending.reject(new Error(typeof summary.error === 'string' && summary.error ? summary.error : 'summary call failed'));
+        return pending.final();
     }
 
     /**
@@ -1613,6 +1702,9 @@ export class GoTurnBridge {
     }
 
     private drop(bt: BridgedTurn): void {
+        // C3: a compaction parked on Go's summary must not hang with the turn gone.
+        bt.pendingSummary?.reject(new Error('turn ended before its summary call answered'));
+        bt.pendingSummary = undefined;
         if (bt.idleTimer) clearTimeout(bt.idleTimer);
         bt.idleTimer = null;
         bt.controller.signal.removeEventListener('abort', bt.onAbort);

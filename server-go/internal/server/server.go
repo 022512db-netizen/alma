@@ -343,6 +343,9 @@ func New(cfg Config) *Server {
 			}
 			return text, ok, err
 		}
+		// C3: the mid-turn compaction's summary call, made by a Go turn,
+		// writes its aux_usage_records row as Node's withUsageTracking does.
+		tr.UsageTracking = toolText.WithUsageTracking
 		// llmRequestHints: network.llmTimeout, no retry, the request log.
 		th := s.Threads
 		// B10: network.proxy type "system" uses the proxy Node's dispatcher

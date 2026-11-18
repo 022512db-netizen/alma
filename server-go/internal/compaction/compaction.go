@@ -194,6 +194,9 @@ func lineStartIndex(s, prefix string) int {
 	return -1
 }
 
+// Trim is String.prototype.trim (generateSummaryText's retry.text.trim()).
+func Trim(s string) string { return jsTrim(s) }
+
 // jsTrim is String.prototype.trim: JS whitespace and line terminators.
 func jsTrim(s string) string {
 	return strings.TrimFunc(s, func(r rune) bool {

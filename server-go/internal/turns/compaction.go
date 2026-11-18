@@ -50,6 +50,10 @@ type midTurnCompaction struct {
 	// the thread (nil: unknown).
 	overhead           *overheadModel
 	rememberedOverhead *float64
+
+	// summarize (C3) makes the summary call Node asks for with
+	// "summarize" (compaction_summary.go); nil: Node makes it.
+	summarize compactSummarizer
 }
 
 // newMidTurnCompaction pre-gates what prepareStepCompaction would refuse on
@@ -273,5 +277,15 @@ func (c *midTurnCompaction) call(ctx context.Context, in nodebridge.TurnCompactI
 	c.mu.Lock()
 	st := c.state
 	c.mu.Unlock()
-	return c.bridge.TurnCompact(ctx, nodebridge.TurnCompactRequest{TurnID: c.turnID, State: st, Input: in})
+	resp, err := c.bridge.TurnCompact(ctx, nodebridge.TurnCompactRequest{TurnID: c.turnID, State: st, Input: in, GoSummary: c.summarize != nil})
+	if err != nil || resp.Kind != "summarize" {
+		return resp, err
+	}
+	if c.summarize == nil {
+		// Node asked for a call this turn did not offer: let it make it.
+		return c.bridge.TurnCompact(context.WithoutCancel(ctx), nodebridge.TurnCompactRequest{TurnID: c.turnID, State: st,
+			Summary: &nodebridge.TurnCompactSummary{ID: resp.SummaryID, Node: true}})
+	}
+	// Node's compaction waits on the answer whatever happens to the turn.
+	return c.bridge.TurnCompact(context.WithoutCancel(ctx), nodebridge.TurnCompactRequest{TurnID: c.turnID, State: st, Summary: c.answerSummary(ctx, resp)})
 }

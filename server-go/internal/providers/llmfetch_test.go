@@ -133,3 +133,36 @@ func TestLLMFetchOK(t *testing.T) {
 		t.Fatalf("lines = %q", lines)
 	}
 }
+
+// C3: a call's own x-alma-timeout-ms replaces network.llmTimeout, and
+// neither hint header reaches the provider (takeFetchHintHeaders).
+func TestLLMFetchHintHeaders(t *testing.T) {
+	var seen http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = r.Header.Clone()
+		io.WriteString(w, "ok")
+	}))
+	defer srv.Close()
+	var lines []string
+	f := LLMFetch(LLMFetchOptions{DB: llmDB(t, `{"llmTimeout":0,"requestLog":true}`), Debug: func(l string) { lines = append(lines, l) }})
+	for _, c := range []struct{ hint, want string }{{"300000", "300000"}, {"500", "1000"}, {"0", "0"}, {"-1", "0"}, {"x", "0"}} {
+		lines = nil
+		req, _ := http.NewRequest("POST", srv.URL+"/v1/chat/completions", strings.NewReader("{}"))
+		req.Header.Set("x-alma-timeout-ms", c.hint)
+		req.Header.Set("x-alma-retry-attempts", "0")
+		resp, err := f(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if seen.Get("X-Alma-Timeout-Ms") != "" || seen.Get("X-Alma-Retry-Attempts") != "" {
+			t.Fatalf("hint headers sent: %v", seen)
+		}
+		if req.Header.Get("x-alma-timeout-ms") != c.hint {
+			t.Fatal("the caller's request was changed")
+		}
+		if len(lines) != 1 || !strings.Contains(lines[0], "attempt 1/1 timeout="+c.want+"ms -> HTTP 200") {
+			t.Fatalf("hint %s: lines = %q", c.hint, lines)
+		}
+	}
+}

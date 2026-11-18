@@ -27,6 +27,8 @@ const (
 	maxLLMTimerMs       = 3_600_000 // MAX_LLM_TIMER_MS
 	requestLogFile      = "network-requests.log"
 	requestLogMaxBytes  = 5 * 1024 * 1024
+	hintTimeoutHeader   = "X-Alma-Timeout-Ms"
+	hintRetryHeader     = "X-Alma-Retry-Attempts"
 )
 
 // normalizeLlmTimer: 0 stays 0, anything else is clamped into [10s, 1h]; NaN falls back.
@@ -122,7 +124,21 @@ func LLMFetch(o LLMFetchOptions) func(*http.Request) (*http.Response, error) {
 		}
 		client := &http.Client{Transport: rt, CheckRedirect: checkRedirect}
 		// The hint's timeout: <= 0 is no header timer, else clamp(1s, 1h).
+		// A call's own x-alma-timeout-ms (the compaction summary's 300000)
+		// replaces network.llmTimeout, and the hint headers never reach the
+		// provider (takeFetchHintHeaders). x-alma-retry-attempts is dropped:
+		// this fetch never retries.
 		timeoutMs := s.LLMTimeoutMs
+		if v := req.Header.Get(hintTimeoutHeader); v != "" {
+			if n, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil && !math.IsNaN(n) && !math.IsInf(n, 0) {
+				timeoutMs = n
+			}
+		}
+		if req.Header.Get(hintTimeoutHeader) != "" || req.Header.Get(hintRetryHeader) != "" {
+			req = req.Clone(req.Context())
+			req.Header.Del(hintTimeoutHeader)
+			req.Header.Del(hintRetryHeader)
+		}
 		if timeoutMs <= 0 {
 			timeoutMs = 0
 		} else {

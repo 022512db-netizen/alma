@@ -116,6 +116,10 @@ type Runner struct {
 	// ErrTaskResolveNode (or any error) hands the call to Node. nil: the
 	// native Task asks Node to resolve (op "begin").
 	TaskResolve func(ctx context.Context, in TaskResolveInput) (res *TaskResolveResult, errText string, err error)
+	// UsageTracking (C3) wraps a model with withUsageTracking's
+	// aux_usage_records row per call (toolgen.Service.WithUsageTracking).
+	// nil: the mid-turn compaction's summary call stays in Node.
+	UsageTracking func(m provider.LanguageModel, purpose, model string, threadID *string) provider.LanguageModel
 	// SubagentModel replaces the subagent run's model (tests).
 	SubagentModel func(*SubagentRequest) (provider.LanguageModel, error)
 	// SubagentPrompt (go-bridge(subagent prompt)) builds a subagent run's
@@ -800,6 +804,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 	recovery := newCompletionRecovery(p.HasCalledOtherToolsInSession)
 	// B6: prepareStep's mid-turn compaction (compaction.go).
 	compaction := newMidTurnCompaction(t.r.Bridge, p)
+	compaction.summarize = t.compactionSummarizer(sink)
 	for {
 		compaction.startCall()
 		current = dropHollowAssistantModelMessages(stripUnpersistedResponseItemIDs(current, statelessKeys))

@@ -610,6 +610,12 @@ func collectStream(sr *provider.StreamResult) (*provider.GenerateResult, error) 
 	return out, nil
 }
 
+// WithUsageTracking is withUsageTracking for a model built elsewhere (a
+// Go turn's compaction summary model).
+func (s *Service) WithUsageTracking(m provider.LanguageModel, purpose, model string, threadID *string) provider.LanguageModel {
+	return s.withUsageTracking(m, purpose, model, threadID)
+}
+
 // withUsageTracking writes one aux_usage_records row per call
 // (usage-tracking.ts).
 func (s *Service) withUsageTracking(m provider.LanguageModel, purpose, model string, threadID *string) provider.LanguageModel {

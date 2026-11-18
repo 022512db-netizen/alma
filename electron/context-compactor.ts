@@ -661,6 +661,14 @@ export interface CompactionOptions {
      * references already carried by the folded messages are still kept.
      */
     archiveThreadId?: string;
+    /**
+     * go-bridge(compaction) C3: makes the summary call somewhere else (a Go
+     * turn's own provider stack) with the request buildSummarizationRequest
+     * would build from these arguments. Resolves to the summary
+     * (generateSummaryText's result), or null to have this function make the
+     * call itself; a rejection is the summary call's failure.
+     */
+    summarize?: (formattedMessages: string, previousSummary: string | null) => Promise<string | null>;
 }
 
 /**
@@ -1557,8 +1565,8 @@ export async function compactModelMessages(
         if (previousSummary && !formattedMessages.trim()) {
             summary = previousSummary;
         } else {
-            const request = buildSummarizationRequest(formattedMessages, previousSummary);
-            summary = await generateSummaryText(model, request);
+            const viaHost = options.summarize ? await options.summarize(formattedMessages, previousSummary) : null;
+            summary = viaHost ?? (await generateSummaryText(model, buildSummarizationRequest(formattedMessages, previousSummary)));
         }
 
         if (!summary || summary.trim().length === 0) {
