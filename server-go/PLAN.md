@@ -11124,3 +11124,21 @@ handed back to /turn/tool.
   integer check ⇒ red in go mode. A live pane is not reachable from the
   contract sandbox (no herdr socket), so the lookups are covered by the unit
   tests only.
+- Workspace PR by number: GET /api/workspaces/:id/github/pr/:number (the
+  Check out pull request dialog) is Go's (workspaces.getPRByNumber;
+  ALMA_NODE_WS_PR_NUMBER=1 keeps it in Node). 404 {error:'Not found'} for an
+  unknown workspace or a number that is not all ASCII digits; gh pr view
+  gets Number(number).toString() ("007" → 7, 24 digits → 1.23…e+23); the
+  PRInfo as B33's parsePRJSON builds it; a failed gh is a 404 with runGh's
+  message. Deferred as B33's routes are (Windows, a remote or missing
+  folder, a gh the lookup rejects, stderr past what Node keeps), plus a
+  number Number() makes Infinity and gh output that is not JSON (V8's
+  JSON.parse message; gh then runs twice, read-only). POST
+  .../pr/:number/checkout stays in Node: it creates a detached worktree,
+  checks the PR out into it (with the cleanup and "already used by
+  worktree" recovery), creates or updates the workspace row, broadcasts
+  workspace_created and starts worktrunkService.runDependencySetup (the
+  package-manager install), none of which Go has; it is a once-per-PR
+  action. Contract: ct_ws_pr_number_test.go + ws-pr-number.golden.txt
+  (node-recorded, with the fake gh of B33; node, go, go-proxy and the kill
+  switch green; passing the raw number to gh ⇒ red in go mode).

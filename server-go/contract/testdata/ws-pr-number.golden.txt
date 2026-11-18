@@ -1,0 +1,85 @@
+7 -> 200 {"number":7,"url":"http://127.0.0.1:9/o/r/pull/7","title":"T é","body":"b","state":"OPEN","isDraft":false,"mergeable":"UNKNOWN","headRefName":"feat","baseRefName":"main","additions":1,"deletions":2,"changedFiles":3,"reviewDecision":"APPROVED","checksStatus":"FAILURE"}
+  access-control-allow-origin: *
+  content-length: 269
+  content-type: application/json; charset=utf-8
+  etag: W/"10d-1g3fZZjIjDgcylGgg1MHeZVmfdw"
+  x-powered-by: Express
+  gh pr view 7 --json number,url,title,body,state,isDraft,mergeable,headRefName,baseRefName,additions,deletions,changedFiles,reviewDecision,statusCheckRollup
+leading zeros -> 200 {"number":7,"url":"http://127.0.0.1:9/o/r/pull/7","title":"T é","body":"b","state":"OPEN","isDraft":false,"mergeable":"UNKNOWN","headRefName":"feat","baseRefName":"main","additions":1,"deletions":2,"changedFiles":3,"reviewDecision":"APPROVED","checksStatus":"FAILURE"}
+  access-control-allow-origin: *
+  content-length: 269
+  content-type: application/json; charset=utf-8
+  etag: W/"10d-1g3fZZjIjDgcylGgg1MHeZVmfdw"
+  x-powered-by: Express
+  gh pr view 7 --json number,url,title,body,state,isDraft,mergeable,headRefName,baseRefName,additions,deletions,changedFiles,reviewDecision,statusCheckRollup
+huge -> 200 {"number":7,"url":"http://127.0.0.1:9/o/r/pull/7","title":"T é","body":"b","state":"OPEN","isDraft":false,"mergeable":"UNKNOWN","headRefName":"feat","baseRefName":"main","additions":1,"deletions":2,"changedFiles":3,"reviewDecision":"APPROVED","checksStatus":"FAILURE"}
+  access-control-allow-origin: *
+  content-length: 269
+  content-type: application/json; charset=utf-8
+  etag: W/"10d-1g3fZZjIjDgcylGgg1MHeZVmfdw"
+  x-powered-by: Express
+  gh pr view 1.2345678901234569e+23 --json number,url,title,body,state,isDraft,mergeable,headRefName,baseRefName,additions,deletions,changedFiles,reviewDecision,statusCheckRollup
+escaped digit -> 200 {"number":7,"url":"http://127.0.0.1:9/o/r/pull/7","title":"T é","body":"b","state":"OPEN","isDraft":false,"mergeable":"UNKNOWN","headRefName":"feat","baseRefName":"main","additions":1,"deletions":2,"changedFiles":3,"reviewDecision":"APPROVED","checksStatus":"FAILURE"}
+  access-control-allow-origin: *
+  content-length: 269
+  content-type: application/json; charset=utf-8
+  etag: W/"10d-1g3fZZjIjDgcylGgg1MHeZVmfdw"
+  x-powered-by: Express
+  gh pr view 12 --json number,url,title,body,state,isDraft,mergeable,headRefName,baseRefName,additions,deletions,changedFiles,reviewDecision,statusCheckRollup
+not digits -> 404 {"error":"Not found"}
+  access-control-allow-origin: *
+  content-length: 21
+  content-type: application/json; charset=utf-8
+  etag: W/"15-bm7tJgu8FHlq5QU+Y6gDxOGPfRc"
+  x-powered-by: Express
+negative -> 404 {"error":"Not found"}
+  access-control-allow-origin: *
+  content-length: 21
+  content-type: application/json; charset=utf-8
+  etag: W/"15-bm7tJgu8FHlq5QU+Y6gDxOGPfRc"
+  x-powered-by: Express
+decimal -> 404 {"error":"Not found"}
+  access-control-allow-origin: *
+  content-length: 21
+  content-type: application/json; charset=utf-8
+  etag: W/"15-bm7tJgu8FHlq5QU+Y6gDxOGPfRc"
+  x-powered-by: Express
+unknown workspace -> 404 {"error":"Not found"}
+  access-control-allow-origin: *
+  content-length: 21
+  content-type: application/json; charset=utf-8
+  etag: W/"15-bm7tJgu8FHlq5QU+Y6gDxOGPfRc"
+  x-powered-by: Express
+unknown workspace bad number -> 404 {"error":"Not found"}
+  access-control-allow-origin: *
+  content-length: 21
+  content-type: application/json; charset=utf-8
+  etag: W/"15-bm7tJgu8FHlq5QU+Y6gDxOGPfRc"
+  x-powered-by: Express
+refresh is not a number -> 400 {"error":"No PR associated with this workspace"}
+  access-control-allow-origin: *
+  content-length: 48
+  content-type: application/json; charset=utf-8
+  etag: W/"30-poS5gyhi9buDcz42+y2UaaGi+fo"
+  x-powered-by: Express
+merged -> 200 {"number":7,"url":"http://127.0.0.1:9/o/r/pull/7","title":"T é","body":"b","state":"MERGED","isDraft":false,"mergeable":"UNKNOWN","headRefName":"feat","baseRefName":"main","additions":1,"deletions":2,"changedFiles":3,"reviewDecision":"APPROVED","checksStatus":"FAILURE"}
+  access-control-allow-origin: *
+  content-length: 271
+  content-type: application/json; charset=utf-8
+  etag: W/"10f-e4VWGv2sQiXqQFOI/5ivcs+2eD0"
+  x-powered-by: Express
+  gh pr view 8 --json number,url,title,body,state,isDraft,mergeable,headRefName,baseRefName,additions,deletions,changedFiles,reviewDecision,statusCheckRollup
+gh fails -> 404 {"error":"gh: pr view failed\n"}
+  access-control-allow-origin: *
+  content-length: 32
+  content-type: application/json; charset=utf-8
+  etag: W/"20-lXt1YN2/GfgIMIpvkC91kSw/D1E"
+  x-powered-by: Express
+  gh pr view 7 --json number,url,title,body,state,isDraft,mergeable,headRefName,baseRefName,additions,deletions,changedFiles,reviewDecision,statusCheckRollup
+gh fails quietly -> 404 {"error":"gh command failed with code 4"}
+  access-control-allow-origin: *
+  content-length: 41
+  content-type: application/json; charset=utf-8
+  etag: W/"29-K+tqdCFiQLwF0GVKGCKdnEqsZFs"
+  x-powered-by: Express
+  gh pr view 7 --json number,url,title,body,state,isDraft,mergeable,headRefName,baseRefName,additions,deletions,changedFiles,reviewDecision,statusCheckRollup

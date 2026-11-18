@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math"
 	"net/http"
 	"os"
 	"os/exec"
@@ -18,6 +19,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/ghstatus"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/router"
 )
 
 // B33: the workspace PR routes (getWorkspacePR, createWorkspacePR,
@@ -338,18 +340,75 @@ func (s *Service) ghWorkspace(w http.ResponseWriter, r *http.Request) (*sql.DB, 
 	if err != nil || ws == nil {
 		return nil, nil, nil, err
 	}
+	g, err := ghFor(ws)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return db, ws, g, nil
+}
+
+// ghFor is gh run in the workspace's folder; errDefer when the spawn would
+// not start there as Node's does.
+func ghFor(ws *workspace) (*gh, error) {
 	p := ws.Path()
 	if ws.RemoteHostID() != "" || !filepath.IsAbs(p) || strings.ContainsRune(p, 0) {
-		return nil, nil, nil, errDefer
+		return nil, errDefer
 	}
 	if fi, err := os.Stat(p); err != nil || !fi.IsDir() {
-		return nil, nil, nil, errDefer // spawn's cwd would fail: ENOENT
+		return nil, errDefer // spawn's cwd would fail: ENOENT
 	}
 	path, found, ok := ghstatus.LookGh()
 	if !ok || (found && !filepath.IsAbs(path)) {
-		return nil, nil, nil, errDefer
+		return nil, errDefer
 	}
-	return db, ws, &gh{path: path, found: found, dir: p}, nil
+	return &gh{path: path, found: found, dir: p}, nil
+}
+
+// PRByNumberEnabled is false under ALMA_NODE_WS_PR_NUMBER=1, which keeps
+// GET /api/workspaces/:id/github/pr/:number in Node.
+func PRByNumberEnabled() bool { return os.Getenv("ALMA_NODE_WS_PR_NUMBER") != "1" }
+
+var allDigits = regexp.MustCompile(`^[0-9]+$`)
+
+// getPRByNumber is getWorkspacePRByNumber (the Check out pull request
+// dialog): 404 {error:'Not found'} for an unknown workspace or a number that
+// is not all digits, gh pr view's PRInfo, else 404 with runGh's message.
+// gh pr view gets Number(number).toString(): "007" asks for 7.
+func (s *Service) getPRByNumber(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	if runtime.GOOS == "windows" {
+		return errDefer
+	}
+	db := s.db()
+	if db == nil {
+		return errDefer
+	}
+	ws, err := byID(r.Context(), db, router.Param(r, "id"))
+	if err != nil {
+		return err
+	}
+	raw := router.Param(r, "number")
+	if ws == nil || !allDigits.MatchString(raw) {
+		httpx.Error(w, r, 404, "Not found")
+		return nil
+	}
+	f, perr := strconv.ParseFloat(raw, 64)
+	if perr != nil || math.IsInf(f, 0) {
+		return errDefer // Number() gives Infinity
+	}
+	g, err := ghFor(ws)
+	if err != nil {
+		return err
+	}
+	info, msg, ok := g.prStatus(jsonx.FormatNumber(f))
+	if !ok {
+		return errDefer
+	}
+	if msg != "" {
+		httpx.Error(w, r, 404, msg)
+		return nil
+	}
+	httpx.JSON(w, r, 200, info)
+	return nil
 }
 
 // prBody is req.body for createWorkspacePR and mergeWorkspacePR, which
