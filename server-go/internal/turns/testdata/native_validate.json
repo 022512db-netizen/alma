@@ -104,6 +104,17 @@
       "task_id",
       "block",
       "timeout"
+    ],
+    "BrowserOpen": [
+      "url"
+    ],
+    "BrowserClick": [
+      "selector"
+    ],
+    "BrowserType": [
+      "selector",
+      "text",
+      "pressEnter"
     ]
   },
   "cases": [
@@ -1331,6 +1342,86 @@
       "tool": "TaskOutput",
       "input": {
         "task_id": 1
+      },
+      "output": null
+    },
+    {
+      "tool": "BrowserOpen",
+      "input": {
+        "url": "https://example.com/x?y=1",
+        "extra": 1
+      },
+      "output": {
+        "url": "https://example.com/x?y=1"
+      }
+    },
+    {
+      "tool": "BrowserOpen",
+      "input": {
+        "url": "not a url"
+      },
+      "output": null
+    },
+    {
+      "tool": "BrowserOpen",
+      "input": {},
+      "output": null
+    },
+    {
+      "tool": "BrowserClick",
+      "input": {
+        "selector": "#go",
+        "x": true
+      },
+      "output": {
+        "selector": "#go"
+      }
+    },
+    {
+      "tool": "BrowserClick",
+      "input": {
+        "selector": 1
+      },
+      "output": null
+    },
+    {
+      "tool": "BrowserType",
+      "input": {
+        "text": "hi",
+        "selector": "#q"
+      },
+      "output": {
+        "selector": "#q",
+        "text": "hi",
+        "pressEnter": false
+      }
+    },
+    {
+      "tool": "BrowserType",
+      "input": {
+        "selector": "#q",
+        "text": "",
+        "pressEnter": true
+      },
+      "output": {
+        "selector": "#q",
+        "text": "",
+        "pressEnter": true
+      }
+    },
+    {
+      "tool": "BrowserType",
+      "input": {
+        "selector": "#q",
+        "text": "a",
+        "pressEnter": "true"
+      },
+      "output": null
+    },
+    {
+      "tool": "BrowserType",
+      "input": {
+        "selector": "#q"
       },
       "output": null
     }

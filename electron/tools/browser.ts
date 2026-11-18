@@ -2,6 +2,7 @@ import { tool, zodSchema, jsonSchema } from 'ai';
 import { z } from 'zod';
 import { imageNotLoadedNotice, modelCanSeeImages } from './toolHooks';
 import { browserManager } from './browserManager';
+import { tagNativeTool } from './nativeTool';
 
 // ---- BrowserOpen ----
 
@@ -23,6 +24,8 @@ export const browserOpenTool = tool({
         return browserManager.navigate(url);
     },
 });
+// go-bridge(turns): native_browser.go runs it in the native app's server.
+tagNativeTool(browserOpenTool, 'BrowserOpen');
 
 // ---- BrowserClick ----
 
@@ -44,6 +47,8 @@ export const browserClickTool = tool({
         return browserManager.click(selector);
     },
 });
+// go-bridge(turns): native_browser.go runs it in the native app's server.
+tagNativeTool(browserClickTool, 'BrowserClick');
 
 // ---- BrowserType ----
 
@@ -67,6 +72,8 @@ export const browserTypeTool = tool({
         return browserManager.type(selector, text, pressEnter);
     },
 });
+// go-bridge(turns): native_browser.go runs it in the native app's server.
+tagNativeTool(browserTypeTool, 'BrowserType');
 
 // ---- BrowserScreenshot ----
 

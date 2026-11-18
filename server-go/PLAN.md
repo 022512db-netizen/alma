@@ -10342,6 +10342,34 @@ handed back to /turn/tool.
   copy's running flag, a finished task sends bashOp consumed; a task not
   in the copy, or a lone surrogate, goes to Node. Contract:
   ct_taskoutput_go_test.go (background Task, GET /api/agents, TaskOutput).
+- BrowserOpen, BrowserClick and BrowserType in the native app's server
+  (turns/native_browser.go). There BrowserManager hands every Browser*
+  call to nativeIabBrowser.ts, which asks the in-app browser host on
+  /ws/iab-host, and the Go server holds that host (iabhost.Hub,
+  Runner.IAB). Node sends nativeTools.browser {} when
+  usesNativeIabBrowser() and ALMA_NODE_BROWSER_TOOLS is not 1; Go builds
+  the same payload (the thread's artifact workspace or workspace,
+  navigate always and other ops only for a bound tab; the thread), and
+  the same results and throws (the not-connected text, the host's error
+  or "In-app browser <op> failed (HTTP n).", plus the WebFetch hint).
+  Once a request is sent the call stays in Go. Go's zod copy validates
+  the inputs. Contract: ct_browser_tools_test.go, run with
+  ALMA_NATIVE_BUNDLE=1. Go's own host requests are numbered r<n>, and
+  Node's bridged ones n<n>.
+- Still handed to Node over /turn/tool (checked against builtInTools,
+  2026-11-19):
+  - BrowserScreenshot (image output; visionToolBlockReason),
+    BrowserRead/ReadDom (turndown, READ_DOM_SCRIPT), BrowserEval,
+    BrowserBack/Forward/Reload (the settle wait), BrowserClose, and every
+    Browser* tool outside the native app (Electron's BrowserWindow);
+  - the 12 ChromeRelay* tools (Go owns the relay socket; the tools
+    don't);
+  - the 10 Presentation* tools;
+  - hashline Edit, and Read while hashline is on;
+  - run_script (PTC) and plugin tools.
+  - notebookEdit, enterPlanMode, exitPlanMode, operateMemory,
+    createThread and deleteThread are in electron/tools but not in
+    builtInTools.
 - turn/prepare, first piece: a turn's auto tool selection
   (analyzeToolsForMessage) runs in Go (internal/toolanalysis/bridge.go,
   electron/go-tool-analysis.ts). With ALMA_GO_TOOL_ANALYSIS_URL set

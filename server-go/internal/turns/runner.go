@@ -75,6 +75,9 @@ type Runner struct {
 	// MCP (B7) is the Go server's MCP manager (nil: none, and a turn's MCP
 	// calls go through Node).
 	MCP func() MCPHost
+	// IAB is the Go server's in-app browser host (nil, or a nil result:
+	// none, and the Browser* tools go through Node).
+	IAB func() IABHost
 	// OnEnd (B24) runs when a turn's runner returns, after TurnFinish.
 	OnEnd func(threadID, turnID string)
 	// SteerQueue (B28), when set, is the registry's steering queue for a

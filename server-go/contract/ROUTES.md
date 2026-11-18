@@ -115,120 +115,120 @@ Covered-by lists the contract tests (server-go/contract) that declare the route 
 
 | method | path | group | source | covered-by |
 |---|---|---|---|---|
-| GET | `/api/activity-recorder/config` | activity-recorder | electron/server.ts:8489 | TestActivityRecorderConfigAndStatus |
-| PUT | `/api/activity-recorder/config` | activity-recorder | electron/server.ts:8493 | TestActivityRecorderConfigAndStatus |
-| GET | `/api/activity-recorder/digest` | activity-recorder | electron/server.ts:8521 | TestActivityRecorderDigestAndReport, TestCtMiscB34 |
-| GET | `/api/activity-recorder/permissions` | activity-recorder | electron/server.ts:8573 | TestActivityRecorderPermissions |
-| POST | `/api/activity-recorder/permissions/open` | activity-recorder | electron/server.ts:8600 | TestActivityRecorderPermissions |
-| GET | `/api/activity-recorder/report/:dateKey` | activity-recorder | electron/server.ts:8542 | TestActivityRecorderDigestAndReport, TestCtActivityModelB87b |
-| GET | `/api/activity-recorder/search/keyword` | activity-recorder | electron/server.ts:8689 | TestActivityRecorderSessionsAndSearch, TestCtMiscB34 |
-| GET | `/api/activity-recorder/search/semantic` | activity-recorder | electron/server.ts:8707 | TestActivityRecorderSessionsAndSearch, TestCtMiscB34 |
-| GET | `/api/activity-recorder/sessions` | activity-recorder | electron/server.ts:8620 | TestActivityRecorderSessionsAndSearch, TestCtMiscB34 |
-| DELETE | `/api/activity-recorder/sessions/:id` | activity-recorder | electron/server.ts:8652 | TestActivityRecorderSessionsAndSearch |
-| GET | `/api/activity-recorder/sessions/:id` | activity-recorder | electron/server.ts:8635 | TestActivityRecorderSessionsAndSearch, TestCtMiscB34 |
-| POST | `/api/activity-recorder/sessions/:id/analyze` | activity-recorder | electron/server.ts:8658 | TestActivityRecorderSessionsAndSearch, TestCtActivityModelB87b |
-| GET | `/api/activity-recorder/snapshot-file` | activity-recorder | electron/server.ts:8669 | TestActivityRecorderSnapshotFile, TestCtMiscB34 |
-| POST | `/api/activity-recorder/start` | activity-recorder | electron/server.ts:8505 |  |
-| GET | `/api/activity-recorder/status` | activity-recorder | electron/server.ts:8483 | TestActivityRecorderConfigAndStatus, TestCtMiscB34 |
-| POST | `/api/activity-recorder/stop` | activity-recorder | electron/server.ts:8512 | TestActivityRecorderConfigAndStatus |
-| GET | `/api/activity-recorder/suggestions` | activity-recorder | electron/server.ts:8762 | TestActivityRecorderSessionsAndSearch, TestCtActivityModelB87b |
-| GET | `/api/activity-recorder/summary/daily/:dateKey` | activity-recorder | electron/server.ts:8730 | TestActivityRecorderSummaries, TestCtMiscB34 |
-| POST | `/api/activity-recorder/summary/daily/:dateKey` | activity-recorder | electron/server.ts:8735 | TestActivityRecorderSummaries |
-| POST | `/api/activity-recorder/summary/weekly/:endDateKey` | activity-recorder | electron/server.ts:8750 | TestActivityRecorderSummaries |
-| GET | `/api/activity-recorder/summary/weekly/:weekKey` | activity-recorder | electron/server.ts:8745 | TestActivityRecorderSummaries, TestCtMiscB34 |
-| GET | `/api/agents` | agents | electron/server.ts:7755 | TestCtAgents, TestCtAgentsB35 |
-| GET | `/api/agents/tasks/:taskId` | agents | electron/server.ts:7756 | TestCtAgents, TestCtAgentsB35 |
-| POST | `/api/agents/tasks/:taskId/resume` | agents | electron/server.ts:7757 | TestCtAgents, TestCtAgentsB35 |
-| GET | `/api/alma/vitals` | alma | electron/server.ts:8773 | TestAlmaVitals, TestCtMiscB34 |
-| POST | `/anthropic-proxy/:providerId/v1/messages` | anthropic-proxy | electron/server.ts:7687 | TestAnthropicProxy, TestCtProxyB36 |
-| POST | `/api/attachments/file` | attachments | electron/server.ts:7752 | TestAttachmentsFileUpload |
-| POST | `/api/attachments/image` | attachments | electron/server.ts:7743 | TestAttachmentsImageUpload |
-| GET | `/api/attachments/resolve-path` | attachments | electron/server.ts:7737 | TestAttachmentsResolvePath |
-| GET | `/api/browser-relay/config` | browser-relay | electron/server.ts:5114 | TestBrowserRelayConfig, TestChromeRelayTokenAndStatus, TestCtChromeRelayB37, TestCtMiscB34 |
-| POST | `/api/bun/execute` | bun | electron/server.ts:8103 | TestCtBunB33, TestCtBunExecute, TestCtBunExecuteValidation |
-| DELETE | `/api/bun/executions/:id` | bun | electron/server.ts:8105 | TestCtBunB33, TestCtBunExecute, TestCtBunExecuteValidation |
-| GET | `/api/bun/executions/:id` | bun | electron/server.ts:8104 | TestCtBunB33, TestCtBunExecute, TestCtBunExecuteValidation |
-| POST | `/api/bun/install` | bun | electron/server.ts:8102 | TestCtBunStatus |
-| GET | `/api/bun/status` | bun | electron/server.ts:8101 | TestCtBunB33, TestCtBunStatus |
-| USE | `/api/*` | catch-all | electron/server.ts:8837 | TestUnknownAPIRoute404 |
-| GET | `/api/channels/:platform` | channels | electron/server.ts:6472 | TestChannelsList |
-| POST | `/api/channels/telegram/clear-inactive` | channels | electron/server.ts:4924 | TestChannelsTelegramClearInactive, TestCtChannelsClearInactiveB35 |
-| POST | `/api/chat/:chatId/send-audio` | chat | electron/server.ts:7583 | TestChatSendToPlatformOffline, TestCtChatSendB93 |
-| POST | `/api/chat/:chatId/send-document` | chat | electron/server.ts:6967 | TestChatSendToPlatformOffline, TestCtChatSendB93 |
-| POST | `/api/chat/:chatId/send-photo` | chat | electron/server.ts:6933 | TestChatSendToPlatformOffline, TestCtChatSendB93 |
-| POST | `/api/chat/:chatId/send-video` | chat | electron/server.ts:6999 | TestChatSendToPlatformOffline, TestCtChatSendB93 |
-| POST | `/api/chat/:chatId/send-voice` | chat | electron/server.ts:7607 | TestChatSendToPlatformOffline, TestCtChatSendB93 |
-| POST | `/api/chat/completions` | chat | electron/server.ts:7678 | TestChatCompletionsErrors, TestChatCompletionsNonStream, TestChatCompletionsStream, TestCtCompletionsB23 |
-| POST | `/api/chrome-relay/back` | chrome-relay | electron/server.ts:5492 | TestChromeRelayNotConnected, TestChromeRelayOperations, TestCtChromeRelayB37 |
-| POST | `/api/chrome-relay/click` | chrome-relay | electron/server.ts:5407 | TestChromeRelayNotConnected, TestChromeRelayOperations, TestCtChromeRelayB71 |
-| POST | `/api/chrome-relay/detach` | chrome-relay | electron/server.ts:5511 | TestChromeRelayNotConnected, TestChromeRelayOperations, TestCtChromeRelayB37 |
-| POST | `/api/chrome-relay/detach-all` | chrome-relay | electron/server.ts:5521 | TestChromeRelayNotConnected, TestChromeRelayOperations, TestCtChromeRelayB37 |
-| POST | `/api/chrome-relay/eval` | chrome-relay | electron/server.ts:5465 | TestChromeRelayNotConnected, TestChromeRelayOperations, TestCtChromeRelayB37 |
-| GET | `/api/chrome-relay/extension-path` | chrome-relay | electron/server.ts:5106 | TestChromeRelayTokenAndStatus, TestCtChromeRelayB37 |
-| POST | `/api/chrome-relay/forward` | chrome-relay | electron/server.ts:5501 | TestChromeRelayNotConnected, TestChromeRelayOperations, TestCtChromeRelayB37 |
-| POST | `/api/chrome-relay/launch-chrome` | chrome-relay | electron/server.ts:5097 | TestChromeRelayLaunchChrome |
-| POST | `/api/chrome-relay/navigate` | chrome-relay | electron/server.ts:5398 | TestChromeRelayNotConnected, TestChromeRelayOperations, TestCtChromeRelayB37 |
-| POST | `/api/chrome-relay/read` | chrome-relay | electron/server.ts:5447 | TestChromeRelayNotConnected, TestChromeRelayOperations, TestCtChromeRelayB71 |
-| POST | `/api/chrome-relay/read-dom` | chrome-relay | electron/server.ts:5456 | TestChromeRelayNotConnected, TestChromeRelayOperations, TestCtChromeRelayB71 |
-| POST | `/api/chrome-relay/screenshot` | chrome-relay | electron/server.ts:5425 | TestChromeRelayNotConnected, TestChromeRelayOperations, TestCtChromeRelayB37 |
-| POST | `/api/chrome-relay/scroll` | chrome-relay | electron/server.ts:5474 | TestChromeRelayNotConnected, TestChromeRelayOperations, TestCtChromeRelayB37 |
-| GET | `/api/chrome-relay/status` | chrome-relay | electron/server.ts:5080 | TestChromeRelayTokenAndStatus, TestCtChromeRelayB37 |
-| POST | `/api/chrome-relay/tabs` | chrome-relay | electron/server.ts:5382 | TestChromeRelayNotConnected, TestChromeRelayOperations, TestCtChromeRelayB37 |
-| POST | `/api/chrome-relay/tabs/create` | chrome-relay | electron/server.ts:5390 | TestChromeRelayNotConnected, TestChromeRelayOperations, TestCtChromeRelayB37 |
-| GET | `/api/chrome-relay/token` | chrome-relay | electron/server.ts:5088 | TestChromeRelayTokenAndStatus, TestCtChromeRelayB37 |
-| POST | `/api/chrome-relay/token/regenerate` | chrome-relay | electron/server.ts:5092 | TestChromeRelayTokenAndStatus, TestCtChromeRelayB37 |
-| POST | `/api/chrome-relay/type` | chrome-relay | electron/server.ts:5416 | TestChromeRelayNotConnected, TestChromeRelayOperations, TestCtChromeRelayB71 |
-| POST | `/api/chrome-relay/upload` | chrome-relay | electron/server.ts:5483 | TestChromeRelayNotConnected, TestChromeRelayOperations, TestCtChromeRelayB37 |
-| GET | `/api/claude-subscription/profile` | claude-subscription | electron/server.ts:7834 | TestAuthB16Flow, TestCtClaudeSubLifecycle |
-| GET | `/api/claude-subscription/quota` | claude-subscription | electron/server.ts:7835 | TestAuthB16Flow, TestCtClaudeSubLifecycle |
-| GET | `/api/claude-subscription/status` | claude-subscription | electron/server.ts:7831 | TestAuthB16Flow, TestCtClaudeSubLifecycle |
-| DELETE | `/api/claude-subscription/tokens` | claude-subscription | electron/server.ts:7833 | TestCtClaudeSubLifecycle |
-| POST | `/api/claude-subscription/tokens` | claude-subscription | electron/server.ts:7832 | TestAuthB16Flow, TestCtClaudeSubLifecycle |
-| POST | `/api/cloud-sync/disable` | cloud-sync | electron/server.ts:8124 | TestCtCloudSync |
-| POST | `/api/cloud-sync/enable` | cloud-sync | electron/server.ts:8123 | TestCtCloudSync |
-| POST | `/api/cloud-sync/push-snapshot` | cloud-sync | electron/server.ts:8125 | TestCtCloudSync |
-| GET | `/api/cloud-sync/state` | cloud-sync | electron/server.ts:8122 | TestCtCloudSync |
-| GET | `/api/computer-use/action_log` | computer-use | electron/server.ts:6107 | TestComputerUseActionLog, TestCtComputerUseB68 |
-| POST | `/api/computer-use/action_log` | computer-use | electron/server.ts:6115 | TestComputerUseActionLog, TestCtComputerUseB68 |
-| GET | `/api/computer-use/approvals` | computer-use | electron/server.ts:6042 | TestComputerUseApprovals, TestCtComputerUseB68 |
-| POST | `/api/computer-use/approvals` | computer-use | electron/server.ts:6049 | TestComputerUseApprovals, TestCtComputerUseB68 |
-| DELETE | `/api/computer-use/approvals/:bundle` | computer-use | electron/server.ts:6062 | TestComputerUseApprovals, TestCtComputerUseB68 |
-| GET | `/api/computer-use/apps` | computer-use | electron/server.ts:6035 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
-| GET | `/api/computer-use/check_approval` | computer-use | electron/server.ts:6073 | TestComputerUseApprovals, TestCtComputerUseB68 |
-| POST | `/api/computer-use/click` | computer-use | electron/server.ts:6175 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
-| POST | `/api/computer-use/drag` | computer-use | electron/server.ts:6177 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
-| POST | `/api/computer-use/get_app_state` | computer-use | electron/server.ts:6174 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
-| POST | `/api/computer-use/grant` | computer-use | electron/server.ts:6034 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
-| POST | `/api/computer-use/launch_app` | computer-use | electron/server.ts:6037 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
-| POST | `/api/computer-use/lens` | computer-use | electron/server.ts:6212 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
-| POST | `/api/computer-use/list_apps` | computer-use | electron/server.ts:6036 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
-| POST | `/api/computer-use/perform_secondary_action` | computer-use | electron/server.ts:6176 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
-| GET | `/api/computer-use/permissions` | computer-use | electron/server.ts:6033 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
-| GET | `/api/computer-use/ping` | computer-use | electron/server.ts:6032 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
-| POST | `/api/computer-use/press` | computer-use | electron/server.ts:6193 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
-| POST | `/api/computer-use/press_key` | computer-use | electron/server.ts:6196 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
-| POST | `/api/computer-use/raise` | computer-use | electron/server.ts:6213 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
-| POST | `/api/computer-use/scroll` | computer-use | electron/server.ts:6209 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
-| POST | `/api/computer-use/select_text` | computer-use | electron/server.ts:6198 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
-| POST | `/api/computer-use/set_value` | computer-use | electron/server.ts:6197 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
-| POST | `/api/computer-use/shot` | computer-use | electron/server.ts:6214 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
-| POST | `/api/computer-use/shutdown` | computer-use | electron/server.ts:6215 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
-| POST | `/api/computer-use/snap` | computer-use | electron/server.ts:6173 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
-| GET | `/api/computer-use/status` | computer-use | electron/server.ts:6025 | TestComputerUseStatus |
-| POST | `/api/computer-use/type` | computer-use | electron/server.ts:6178 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
-| POST | `/api/computer-use/type_text` | computer-use | electron/server.ts:6181 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
-| POST | `/api/computer-use/windows` | computer-use | electron/server.ts:6172 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
-| GET | `/api/copilot/accounts` | copilot | electron/server.ts:7828 | TestAuthB16Flow, TestCtCopilotAccounts |
-| POST | `/api/copilot/accounts` | copilot | electron/server.ts:7829 | TestAuthB16Flow, TestCtCopilotAccounts |
-| DELETE | `/api/copilot/accounts/:id` | copilot | electron/server.ts:7830 | TestCtCopilotAccounts |
-| GET | `/api/cron/jobs` | cron | electron/server.ts:8778 | TestCtCronCRUD |
-| POST | `/api/cron/jobs` | cron | electron/server.ts:8783 | TestCtCronCRUD, TestCtCronScheduleForms, TestCtCronScheduledFireIsolated, TestCtCronScheduledFireMain, TestCtCronValidation |
-| DELETE | `/api/cron/jobs/:id` | cron | electron/server.ts:8798 | TestCtCronCRUD, TestCtCronValidation |
-| GET | `/api/cron/jobs/:id` | cron | electron/server.ts:8792 | TestCtCronCRUD, TestCtCronScheduledFireIsolated, TestCtCronValidation |
-| PUT | `/api/cron/jobs/:id` | cron | electron/server.ts:8803 | TestCtCronCRUD, TestCtCronValidation |
-| POST | `/api/cron/jobs/:id/run` | cron | electron/server.ts:8821 | TestCtCronRunIsolated, TestCtCronRunMainFailure, TestCtCronValidation |
-| GET | `/api/cron/jobs/:id/runs` | cron | electron/server.ts:8830 | TestCtCronRunIsolated, TestCtCronRunMainFailure, TestCtCronScheduledFireIsolated, TestCtCronScheduledFireMain, TestCtCronValidation |
-| POST | `/api/cron/jobs/:id/toggle` | cron | electron/server.ts:8813 | TestCtCronCRUD, TestCtCronToggleWithoutEnabled, TestCtCronValidation |
+| GET | `/api/activity-recorder/config` | activity-recorder | electron/server.ts:8491 | TestActivityRecorderConfigAndStatus |
+| PUT | `/api/activity-recorder/config` | activity-recorder | electron/server.ts:8495 | TestActivityRecorderConfigAndStatus |
+| GET | `/api/activity-recorder/digest` | activity-recorder | electron/server.ts:8523 | TestActivityRecorderDigestAndReport, TestCtMiscB34 |
+| GET | `/api/activity-recorder/permissions` | activity-recorder | electron/server.ts:8575 | TestActivityRecorderPermissions |
+| POST | `/api/activity-recorder/permissions/open` | activity-recorder | electron/server.ts:8602 | TestActivityRecorderPermissions |
+| GET | `/api/activity-recorder/report/:dateKey` | activity-recorder | electron/server.ts:8544 | TestActivityRecorderDigestAndReport, TestCtActivityModelB87b |
+| GET | `/api/activity-recorder/search/keyword` | activity-recorder | electron/server.ts:8691 | TestActivityRecorderSessionsAndSearch, TestCtMiscB34 |
+| GET | `/api/activity-recorder/search/semantic` | activity-recorder | electron/server.ts:8709 | TestActivityRecorderSessionsAndSearch, TestCtMiscB34 |
+| GET | `/api/activity-recorder/sessions` | activity-recorder | electron/server.ts:8622 | TestActivityRecorderSessionsAndSearch, TestCtMiscB34 |
+| DELETE | `/api/activity-recorder/sessions/:id` | activity-recorder | electron/server.ts:8654 | TestActivityRecorderSessionsAndSearch |
+| GET | `/api/activity-recorder/sessions/:id` | activity-recorder | electron/server.ts:8637 | TestActivityRecorderSessionsAndSearch, TestCtMiscB34 |
+| POST | `/api/activity-recorder/sessions/:id/analyze` | activity-recorder | electron/server.ts:8660 | TestActivityRecorderSessionsAndSearch, TestCtActivityModelB87b |
+| GET | `/api/activity-recorder/snapshot-file` | activity-recorder | electron/server.ts:8671 | TestActivityRecorderSnapshotFile, TestCtMiscB34 |
+| POST | `/api/activity-recorder/start` | activity-recorder | electron/server.ts:8507 |  |
+| GET | `/api/activity-recorder/status` | activity-recorder | electron/server.ts:8485 | TestActivityRecorderConfigAndStatus, TestCtMiscB34 |
+| POST | `/api/activity-recorder/stop` | activity-recorder | electron/server.ts:8514 | TestActivityRecorderConfigAndStatus |
+| GET | `/api/activity-recorder/suggestions` | activity-recorder | electron/server.ts:8764 | TestActivityRecorderSessionsAndSearch, TestCtActivityModelB87b |
+| GET | `/api/activity-recorder/summary/daily/:dateKey` | activity-recorder | electron/server.ts:8732 | TestActivityRecorderSummaries, TestCtMiscB34 |
+| POST | `/api/activity-recorder/summary/daily/:dateKey` | activity-recorder | electron/server.ts:8737 | TestActivityRecorderSummaries |
+| POST | `/api/activity-recorder/summary/weekly/:endDateKey` | activity-recorder | electron/server.ts:8752 | TestActivityRecorderSummaries |
+| GET | `/api/activity-recorder/summary/weekly/:weekKey` | activity-recorder | electron/server.ts:8747 | TestActivityRecorderSummaries, TestCtMiscB34 |
+| GET | `/api/agents` | agents | electron/server.ts:7757 | TestCtAgents, TestCtAgentsB35 |
+| GET | `/api/agents/tasks/:taskId` | agents | electron/server.ts:7758 | TestCtAgents, TestCtAgentsB35 |
+| POST | `/api/agents/tasks/:taskId/resume` | agents | electron/server.ts:7759 | TestCtAgents, TestCtAgentsB35 |
+| GET | `/api/alma/vitals` | alma | electron/server.ts:8775 | TestAlmaVitals, TestCtMiscB34 |
+| POST | `/anthropic-proxy/:providerId/v1/messages` | anthropic-proxy | electron/server.ts:7689 | TestAnthropicProxy, TestCtProxyB36 |
+| POST | `/api/attachments/file` | attachments | electron/server.ts:7754 | TestAttachmentsFileUpload |
+| POST | `/api/attachments/image` | attachments | electron/server.ts:7745 | TestAttachmentsImageUpload |
+| GET | `/api/attachments/resolve-path` | attachments | electron/server.ts:7739 | TestAttachmentsResolvePath |
+| GET | `/api/browser-relay/config` | browser-relay | electron/server.ts:5116 | TestBrowserRelayConfig, TestChromeRelayTokenAndStatus, TestCtChromeRelayB37, TestCtMiscB34 |
+| POST | `/api/bun/execute` | bun | electron/server.ts:8105 | TestCtBunB33, TestCtBunExecute, TestCtBunExecuteValidation |
+| DELETE | `/api/bun/executions/:id` | bun | electron/server.ts:8107 | TestCtBunB33, TestCtBunExecute, TestCtBunExecuteValidation |
+| GET | `/api/bun/executions/:id` | bun | electron/server.ts:8106 | TestCtBunB33, TestCtBunExecute, TestCtBunExecuteValidation |
+| POST | `/api/bun/install` | bun | electron/server.ts:8104 | TestCtBunStatus |
+| GET | `/api/bun/status` | bun | electron/server.ts:8103 | TestCtBunB33, TestCtBunStatus |
+| USE | `/api/*` | catch-all | electron/server.ts:8839 | TestUnknownAPIRoute404 |
+| GET | `/api/channels/:platform` | channels | electron/server.ts:6474 | TestChannelsList |
+| POST | `/api/channels/telegram/clear-inactive` | channels | electron/server.ts:4926 | TestChannelsTelegramClearInactive, TestCtChannelsClearInactiveB35 |
+| POST | `/api/chat/:chatId/send-audio` | chat | electron/server.ts:7585 | TestChatSendToPlatformOffline, TestCtChatSendB93 |
+| POST | `/api/chat/:chatId/send-document` | chat | electron/server.ts:6969 | TestChatSendToPlatformOffline, TestCtChatSendB93 |
+| POST | `/api/chat/:chatId/send-photo` | chat | electron/server.ts:6935 | TestChatSendToPlatformOffline, TestCtChatSendB93 |
+| POST | `/api/chat/:chatId/send-video` | chat | electron/server.ts:7001 | TestChatSendToPlatformOffline, TestCtChatSendB93 |
+| POST | `/api/chat/:chatId/send-voice` | chat | electron/server.ts:7609 | TestChatSendToPlatformOffline, TestCtChatSendB93 |
+| POST | `/api/chat/completions` | chat | electron/server.ts:7680 | TestChatCompletionsErrors, TestChatCompletionsNonStream, TestChatCompletionsStream, TestCtCompletionsB23 |
+| POST | `/api/chrome-relay/back` | chrome-relay | electron/server.ts:5494 | TestChromeRelayNotConnected, TestChromeRelayOperations, TestCtChromeRelayB37 |
+| POST | `/api/chrome-relay/click` | chrome-relay | electron/server.ts:5409 | TestChromeRelayNotConnected, TestChromeRelayOperations, TestCtChromeRelayB71 |
+| POST | `/api/chrome-relay/detach` | chrome-relay | electron/server.ts:5513 | TestChromeRelayNotConnected, TestChromeRelayOperations, TestCtChromeRelayB37 |
+| POST | `/api/chrome-relay/detach-all` | chrome-relay | electron/server.ts:5523 | TestChromeRelayNotConnected, TestChromeRelayOperations, TestCtChromeRelayB37 |
+| POST | `/api/chrome-relay/eval` | chrome-relay | electron/server.ts:5467 | TestChromeRelayNotConnected, TestChromeRelayOperations, TestCtChromeRelayB37 |
+| GET | `/api/chrome-relay/extension-path` | chrome-relay | electron/server.ts:5108 | TestChromeRelayTokenAndStatus, TestCtChromeRelayB37 |
+| POST | `/api/chrome-relay/forward` | chrome-relay | electron/server.ts:5503 | TestChromeRelayNotConnected, TestChromeRelayOperations, TestCtChromeRelayB37 |
+| POST | `/api/chrome-relay/launch-chrome` | chrome-relay | electron/server.ts:5099 | TestChromeRelayLaunchChrome |
+| POST | `/api/chrome-relay/navigate` | chrome-relay | electron/server.ts:5400 | TestChromeRelayNotConnected, TestChromeRelayOperations, TestCtChromeRelayB37 |
+| POST | `/api/chrome-relay/read` | chrome-relay | electron/server.ts:5449 | TestChromeRelayNotConnected, TestChromeRelayOperations, TestCtChromeRelayB71 |
+| POST | `/api/chrome-relay/read-dom` | chrome-relay | electron/server.ts:5458 | TestChromeRelayNotConnected, TestChromeRelayOperations, TestCtChromeRelayB71 |
+| POST | `/api/chrome-relay/screenshot` | chrome-relay | electron/server.ts:5427 | TestChromeRelayNotConnected, TestChromeRelayOperations, TestCtChromeRelayB37 |
+| POST | `/api/chrome-relay/scroll` | chrome-relay | electron/server.ts:5476 | TestChromeRelayNotConnected, TestChromeRelayOperations, TestCtChromeRelayB37 |
+| GET | `/api/chrome-relay/status` | chrome-relay | electron/server.ts:5082 | TestChromeRelayTokenAndStatus, TestCtChromeRelayB37 |
+| POST | `/api/chrome-relay/tabs` | chrome-relay | electron/server.ts:5384 | TestChromeRelayNotConnected, TestChromeRelayOperations, TestCtChromeRelayB37 |
+| POST | `/api/chrome-relay/tabs/create` | chrome-relay | electron/server.ts:5392 | TestChromeRelayNotConnected, TestChromeRelayOperations, TestCtChromeRelayB37 |
+| GET | `/api/chrome-relay/token` | chrome-relay | electron/server.ts:5090 | TestChromeRelayTokenAndStatus, TestCtChromeRelayB37 |
+| POST | `/api/chrome-relay/token/regenerate` | chrome-relay | electron/server.ts:5094 | TestChromeRelayTokenAndStatus, TestCtChromeRelayB37 |
+| POST | `/api/chrome-relay/type` | chrome-relay | electron/server.ts:5418 | TestChromeRelayNotConnected, TestChromeRelayOperations, TestCtChromeRelayB71 |
+| POST | `/api/chrome-relay/upload` | chrome-relay | electron/server.ts:5485 | TestChromeRelayNotConnected, TestChromeRelayOperations, TestCtChromeRelayB37 |
+| GET | `/api/claude-subscription/profile` | claude-subscription | electron/server.ts:7836 | TestAuthB16Flow, TestCtClaudeSubLifecycle |
+| GET | `/api/claude-subscription/quota` | claude-subscription | electron/server.ts:7837 | TestAuthB16Flow, TestCtClaudeSubLifecycle |
+| GET | `/api/claude-subscription/status` | claude-subscription | electron/server.ts:7833 | TestAuthB16Flow, TestCtClaudeSubLifecycle |
+| DELETE | `/api/claude-subscription/tokens` | claude-subscription | electron/server.ts:7835 | TestCtClaudeSubLifecycle |
+| POST | `/api/claude-subscription/tokens` | claude-subscription | electron/server.ts:7834 | TestAuthB16Flow, TestCtClaudeSubLifecycle |
+| POST | `/api/cloud-sync/disable` | cloud-sync | electron/server.ts:8126 | TestCtCloudSync |
+| POST | `/api/cloud-sync/enable` | cloud-sync | electron/server.ts:8125 | TestCtCloudSync |
+| POST | `/api/cloud-sync/push-snapshot` | cloud-sync | electron/server.ts:8127 | TestCtCloudSync |
+| GET | `/api/cloud-sync/state` | cloud-sync | electron/server.ts:8124 | TestCtCloudSync |
+| GET | `/api/computer-use/action_log` | computer-use | electron/server.ts:6109 | TestComputerUseActionLog, TestCtComputerUseB68 |
+| POST | `/api/computer-use/action_log` | computer-use | electron/server.ts:6117 | TestComputerUseActionLog, TestCtComputerUseB68 |
+| GET | `/api/computer-use/approvals` | computer-use | electron/server.ts:6044 | TestComputerUseApprovals, TestCtComputerUseB68 |
+| POST | `/api/computer-use/approvals` | computer-use | electron/server.ts:6051 | TestComputerUseApprovals, TestCtComputerUseB68 |
+| DELETE | `/api/computer-use/approvals/:bundle` | computer-use | electron/server.ts:6064 | TestComputerUseApprovals, TestCtComputerUseB68 |
+| GET | `/api/computer-use/apps` | computer-use | electron/server.ts:6037 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
+| GET | `/api/computer-use/check_approval` | computer-use | electron/server.ts:6075 | TestComputerUseApprovals, TestCtComputerUseB68 |
+| POST | `/api/computer-use/click` | computer-use | electron/server.ts:6177 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
+| POST | `/api/computer-use/drag` | computer-use | electron/server.ts:6179 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
+| POST | `/api/computer-use/get_app_state` | computer-use | electron/server.ts:6176 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
+| POST | `/api/computer-use/grant` | computer-use | electron/server.ts:6036 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
+| POST | `/api/computer-use/launch_app` | computer-use | electron/server.ts:6039 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
+| POST | `/api/computer-use/lens` | computer-use | electron/server.ts:6214 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
+| POST | `/api/computer-use/list_apps` | computer-use | electron/server.ts:6038 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
+| POST | `/api/computer-use/perform_secondary_action` | computer-use | electron/server.ts:6178 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
+| GET | `/api/computer-use/permissions` | computer-use | electron/server.ts:6035 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
+| GET | `/api/computer-use/ping` | computer-use | electron/server.ts:6034 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
+| POST | `/api/computer-use/press` | computer-use | electron/server.ts:6195 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
+| POST | `/api/computer-use/press_key` | computer-use | electron/server.ts:6198 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
+| POST | `/api/computer-use/raise` | computer-use | electron/server.ts:6215 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
+| POST | `/api/computer-use/scroll` | computer-use | electron/server.ts:6211 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
+| POST | `/api/computer-use/select_text` | computer-use | electron/server.ts:6200 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
+| POST | `/api/computer-use/set_value` | computer-use | electron/server.ts:6199 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
+| POST | `/api/computer-use/shot` | computer-use | electron/server.ts:6216 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
+| POST | `/api/computer-use/shutdown` | computer-use | electron/server.ts:6217 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
+| POST | `/api/computer-use/snap` | computer-use | electron/server.ts:6175 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
+| GET | `/api/computer-use/status` | computer-use | electron/server.ts:6027 | TestComputerUseStatus |
+| POST | `/api/computer-use/type` | computer-use | electron/server.ts:6180 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
+| POST | `/api/computer-use/type_text` | computer-use | electron/server.ts:6183 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
+| POST | `/api/computer-use/windows` | computer-use | electron/server.ts:6174 | TestComputerUseHelperMissing, TestCtComputerUseB69 |
+| GET | `/api/copilot/accounts` | copilot | electron/server.ts:7830 | TestAuthB16Flow, TestCtCopilotAccounts |
+| POST | `/api/copilot/accounts` | copilot | electron/server.ts:7831 | TestAuthB16Flow, TestCtCopilotAccounts |
+| DELETE | `/api/copilot/accounts/:id` | copilot | electron/server.ts:7832 | TestCtCopilotAccounts |
+| GET | `/api/cron/jobs` | cron | electron/server.ts:8780 | TestCtCronCRUD |
+| POST | `/api/cron/jobs` | cron | electron/server.ts:8785 | TestCtCronCRUD, TestCtCronScheduleForms, TestCtCronScheduledFireIsolated, TestCtCronScheduledFireMain, TestCtCronValidation |
+| DELETE | `/api/cron/jobs/:id` | cron | electron/server.ts:8800 | TestCtCronCRUD, TestCtCronValidation |
+| GET | `/api/cron/jobs/:id` | cron | electron/server.ts:8794 | TestCtCronCRUD, TestCtCronScheduledFireIsolated, TestCtCronValidation |
+| PUT | `/api/cron/jobs/:id` | cron | electron/server.ts:8805 | TestCtCronCRUD, TestCtCronValidation |
+| POST | `/api/cron/jobs/:id/run` | cron | electron/server.ts:8823 | TestCtCronRunIsolated, TestCtCronRunMainFailure, TestCtCronValidation |
+| GET | `/api/cron/jobs/:id/runs` | cron | electron/server.ts:8832 | TestCtCronRunIsolated, TestCtCronRunMainFailure, TestCtCronScheduledFireIsolated, TestCtCronScheduledFireMain, TestCtCronValidation |
+| POST | `/api/cron/jobs/:id/toggle` | cron | electron/server.ts:8815 | TestCtCronCRUD, TestCtCronToggleWithoutEnabled, TestCtCronValidation |
 | GET | `/api/crystal/:id` | crystal | electron/crystal/api.ts:116 | TestCtCrystalPassivePipeline, TestCtCrystalSeedLifecycle |
 | POST | `/api/crystal/:id/cancel` | crystal | electron/crystal/api.ts:302 | TestCtCrystalSeedLifecycle |
 | PUT | `/api/crystal/:id/checklist` | crystal | electron/crystal/api.ts:170 | TestCtCrystalChecklistAndConfirm |
@@ -245,25 +245,25 @@ Covered-by lists the contract tests (server-go/contract) that declare the route 
 | PUT | `/api/crystal/config` | crystal | electron/crystal/api.ts:74 | TestCtCrystalOverviewAndConfig, TestCtCrystalPassivePipeline |
 | GET | `/api/crystal/overview` | crystal | electron/crystal/api.ts:56 | TestCtCrystalOverviewAndConfig |
 | POST | `/api/crystal/seeds` | crystal | electron/crystal/api.ts:100 | TestCtCrystalPassivePipeline, TestCtCrystalSeedLifecycle, TestCtCrystalSlotsFull |
-| GET | `/api/custom-themes` | custom-themes | electron/server.ts:7782 | TestCtCustomThemesReadUpdateDelete |
-| POST | `/api/custom-themes` | custom-themes | electron/server.ts:7784 | TestCtCustomThemesCreate |
-| DELETE | `/api/custom-themes/:id` | custom-themes | electron/server.ts:7786 | TestCtCustomThemesReadUpdateDelete |
-| GET | `/api/custom-themes/:id` | custom-themes | electron/server.ts:7783 | TestCtCustomThemesReadUpdateDelete |
-| PUT | `/api/custom-themes/:id` | custom-themes | electron/server.ts:7785 | TestCtCustomThemesReadUpdateDelete |
-| GET | `/api/data/export` | data | electron/server.ts:8108 | TestDataExportFaithful, TestDataExportImport |
-| POST | `/api/data/import` | data | electron/server.ts:8109 | TestCtDataImportB35, TestDataExportImport |
-| POST | `/api/data/reclaim` | data | electron/server.ts:8113 |  |
-| GET | `/api/data/storage` | data | electron/server.ts:8110 |  |
-| GET | `/api/discord/channels/:channelId/messages` | discord | electron/server.ts:6606 | TestCtDiscordB20, TestCtDiscordB91, TestDiscordNotConnected |
-| DELETE | `/api/discord/channels/:channelId/messages/:messageId` | discord | electron/server.ts:6590 | TestCtDiscordB91, TestDiscordNotConnected |
-| POST | `/api/discord/channels/:channelId/send` | discord | electron/server.ts:6496 | TestCtDiscordB20, TestCtDiscordB91, TestDiscordNotConnected |
-| POST | `/api/discord/channels/:channelId/send-file` | discord | electron/server.ts:6535 | TestCtDiscordB91, TestDiscordNotConnected |
-| POST | `/api/discord/channels/:channelId/send-photo` | discord | electron/server.ts:6516 | TestCtDiscordB91, TestDiscordNotConnected |
-| POST | `/api/discord/channels/:channelId/sticker` | discord | electron/server.ts:6554 | TestCtDiscordB91, TestDiscordNotConnected |
-| POST | `/api/discord/dm` | discord | electron/server.ts:6573 | TestCtDiscordB91, TestDiscordNotConnected |
-| POST | `/api/discord/reaction` | discord | electron/server.ts:6631 | TestCtDiscordB20, TestCtDiscordB91, TestDiscordNotConnected |
-| GET | `/api/discord/servers` | discord | electron/server.ts:6486 | TestCtDiscordB20, TestCtDiscordB91, TestDiscordNotConnected |
-| GET | `/api/discord/stickers` | discord | electron/server.ts:6620 | TestCtDiscordB91, TestDiscordNotConnected |
+| GET | `/api/custom-themes` | custom-themes | electron/server.ts:7784 | TestCtCustomThemesReadUpdateDelete |
+| POST | `/api/custom-themes` | custom-themes | electron/server.ts:7786 | TestCtCustomThemesCreate |
+| DELETE | `/api/custom-themes/:id` | custom-themes | electron/server.ts:7788 | TestCtCustomThemesReadUpdateDelete |
+| GET | `/api/custom-themes/:id` | custom-themes | electron/server.ts:7785 | TestCtCustomThemesReadUpdateDelete |
+| PUT | `/api/custom-themes/:id` | custom-themes | electron/server.ts:7787 | TestCtCustomThemesReadUpdateDelete |
+| GET | `/api/data/export` | data | electron/server.ts:8110 | TestDataExportFaithful, TestDataExportImport |
+| POST | `/api/data/import` | data | electron/server.ts:8111 | TestCtDataImportB35, TestDataExportImport |
+| POST | `/api/data/reclaim` | data | electron/server.ts:8115 |  |
+| GET | `/api/data/storage` | data | electron/server.ts:8112 |  |
+| GET | `/api/discord/channels/:channelId/messages` | discord | electron/server.ts:6608 | TestCtDiscordB20, TestCtDiscordB91, TestDiscordNotConnected |
+| DELETE | `/api/discord/channels/:channelId/messages/:messageId` | discord | electron/server.ts:6592 | TestCtDiscordB91, TestDiscordNotConnected |
+| POST | `/api/discord/channels/:channelId/send` | discord | electron/server.ts:6498 | TestCtDiscordB20, TestCtDiscordB91, TestDiscordNotConnected |
+| POST | `/api/discord/channels/:channelId/send-file` | discord | electron/server.ts:6537 | TestCtDiscordB91, TestDiscordNotConnected |
+| POST | `/api/discord/channels/:channelId/send-photo` | discord | electron/server.ts:6518 | TestCtDiscordB91, TestDiscordNotConnected |
+| POST | `/api/discord/channels/:channelId/sticker` | discord | electron/server.ts:6556 | TestCtDiscordB91, TestDiscordNotConnected |
+| POST | `/api/discord/dm` | discord | electron/server.ts:6575 | TestCtDiscordB91, TestDiscordNotConnected |
+| POST | `/api/discord/reaction` | discord | electron/server.ts:6633 | TestCtDiscordB20, TestCtDiscordB91, TestDiscordNotConnected |
+| GET | `/api/discord/servers` | discord | electron/server.ts:6488 | TestCtDiscordB20, TestCtDiscordB91, TestDiscordNotConnected |
+| GET | `/api/discord/stickers` | discord | electron/server.ts:6622 | TestCtDiscordB91, TestDiscordNotConnected |
 | GET | `/api/email/accounts` | email | electron/channels/email-api.ts:96 | TestEmailAccountsCRUD, TestEmailAccountsPendingCount |
 | POST | `/api/email/accounts` | email | electron/channels/email-api.ts:101 | TestEmailAccountRunnersSync, TestEmailAccountsCRUD |
 | DELETE | `/api/email/accounts/:id` | email | electron/channels/email-api.ts:138 | TestEmailAccountRunnersSync, TestEmailAccountsCRUD |
@@ -275,40 +275,40 @@ Covered-by lists the contract tests (server-go/contract) that declare the route 
 | PUT | `/api/email/inbox/:id/draft` | email | electron/channels/email-api.ts:225 | TestEmailInboxMisses, TestEmailInboxSeeded |
 | POST | `/api/email/inbox/:id/send` | email | electron/channels/email-api.ts:243 | TestEmailInboxMisses |
 | PUT | `/api/email/inbox/:id/status` | email | electron/channels/email-api.ts:214 | TestEmailInboxMisses, TestEmailInboxSeeded |
-| POST | `/api/feishu/chats/:chatId/send` | feishu | electron/server.ts:6726 | ?, TestFeishuNotConnected |
-| POST | `/api/feishu/connect/cancel` | feishu | electron/server.ts:6676 | ?, TestFeishuConnectState |
-| POST | `/api/feishu/connect/start` | feishu | electron/server.ts:6667 | ? |
-| GET | `/api/feishu/connect/state` | feishu | electron/server.ts:6658 | ?, TestFeishuConnectState |
-| POST | `/api/feishu/disconnect` | feishu | electron/server.ts:6685 | ?, TestFeishuConnectState |
-| POST | `/api/feishu/messages/:messageId/reaction` | feishu | electron/server.ts:6769 | ?, TestFeishuNotConnected |
-| POST | `/api/feishu/send-file` | feishu | electron/server.ts:6755 | ?, TestFeishuNotConnected |
-| POST | `/api/feishu/send-photo` | feishu | electron/server.ts:6741 | ?, TestFeishuNotConnected |
-| GET | `/api/feishu/status` | feishu | electron/server.ts:6702 | ?, TestFeishuNotConnected |
-| GET | `/api/files-abs` | files-abs | electron/server.ts:7996 | TestFilesAbs |
-| GET | `/api/files-abs-binary` | files-abs-binary | electron/server.ts:7997 | TestFilesAbs |
-| GET | `/api/fs/browse` | fs | electron/server.ts:7951 | TestFsBrowse |
-| USE | `/api/gallery/cache` | gallery | electron/server.ts:4848 | TestAttachmentsImageUpload, TestCtMediaB32 |
-| DELETE | `/api/gallery/images` | gallery | electron/server.ts:7733 | TestGalleryRemove |
-| GET | `/api/gallery/images` | gallery | electron/server.ts:7731 | TestGalleryImagesList |
-| DELETE | `/api/gallery/images/:id` | gallery | electron/server.ts:7734 | TestGalleryRemove |
-| GET | `/api/gallery/images/:id` | gallery | electron/server.ts:7732 | TestGalleryImageByID |
-| POST | `/api/generative-ui/document` | generative-ui | electron/server.ts:6308 | TestCtMediaB32, TestGenerativeUIDocument |
-| GET | `/api/github/status` | github | electron/server.ts:8053 | TestGitHubStatus |
-| POST | `/api/groups/:chatId/leave` | groups | electron/server.ts:7641 | TestCtGroupsValidation |
-| POST | `/api/groups/:chatId/pin` | groups | electron/server.ts:6389 | TestCtGroupsValidation |
-| POST | `/api/groups/:chatId/send` | groups | electron/server.ts:6415 | TestCtGroupsValidation |
-| POST | `/api/groups/:chatId/send-document` | groups | electron/server.ts:6443 | TestCtGroupsValidation |
-| POST | `/api/groups/:chatId/send-photo` | groups | electron/server.ts:6429 | TestCtGroupsValidation |
-| POST | `/api/groups/:chatId/send-video` | groups | electron/server.ts:6457 | TestCtGroupsValidation |
-| POST | `/api/groups/:chatId/unpin` | groups | electron/server.ts:6401 | TestCtGroupsValidation |
-| GET | `/api/handoff/tool-approvals` | handoff | electron/server.ts:6277 | TestCtToolApprovalApprove, TestHandoffToolApprovals |
-| POST | `/api/handoff/tool-approvals` | handoff | electron/server.ts:6278 | TestCtToolApprovalApprove, TestHandoffToolApprovals |
-| GET | `/api/handoff/user-questions` | handoff | electron/server.ts:6275 | TestHandoffUserQuestions |
-| POST | `/api/handoff/user-questions` | handoff | electron/server.ts:6276 | TestHandoffUserQuestions |
-| GET | `/api/health` | health | electron/server.ts:6282 | TestHealth |
-| GET | `/api/heartbeat/config` | heartbeat | electron/server.ts:8462 | TestCtHeartbeatConfig |
-| PUT | `/api/heartbeat/config` | heartbeat | electron/server.ts:8466 | TestCtHeartbeatConfig |
-| GET | `/api/heartbeat/status` | heartbeat | electron/server.ts:8474 | TestCtHeartbeatConfig |
+| POST | `/api/feishu/chats/:chatId/send` | feishu | electron/server.ts:6728 | ?, TestFeishuNotConnected |
+| POST | `/api/feishu/connect/cancel` | feishu | electron/server.ts:6678 | ?, TestFeishuConnectState |
+| POST | `/api/feishu/connect/start` | feishu | electron/server.ts:6669 | ? |
+| GET | `/api/feishu/connect/state` | feishu | electron/server.ts:6660 | ?, TestFeishuConnectState |
+| POST | `/api/feishu/disconnect` | feishu | electron/server.ts:6687 | ?, TestFeishuConnectState |
+| POST | `/api/feishu/messages/:messageId/reaction` | feishu | electron/server.ts:6771 | ?, TestFeishuNotConnected |
+| POST | `/api/feishu/send-file` | feishu | electron/server.ts:6757 | ?, TestFeishuNotConnected |
+| POST | `/api/feishu/send-photo` | feishu | electron/server.ts:6743 | ?, TestFeishuNotConnected |
+| GET | `/api/feishu/status` | feishu | electron/server.ts:6704 | ?, TestFeishuNotConnected |
+| GET | `/api/files-abs` | files-abs | electron/server.ts:7998 | TestFilesAbs |
+| GET | `/api/files-abs-binary` | files-abs-binary | electron/server.ts:7999 | TestFilesAbs |
+| GET | `/api/fs/browse` | fs | electron/server.ts:7953 | TestFsBrowse |
+| USE | `/api/gallery/cache` | gallery | electron/server.ts:4850 | TestAttachmentsImageUpload, TestCtMediaB32 |
+| DELETE | `/api/gallery/images` | gallery | electron/server.ts:7735 | TestGalleryRemove |
+| GET | `/api/gallery/images` | gallery | electron/server.ts:7733 | TestGalleryImagesList |
+| DELETE | `/api/gallery/images/:id` | gallery | electron/server.ts:7736 | TestGalleryRemove |
+| GET | `/api/gallery/images/:id` | gallery | electron/server.ts:7734 | TestGalleryImageByID |
+| POST | `/api/generative-ui/document` | generative-ui | electron/server.ts:6310 | TestCtMediaB32, TestGenerativeUIDocument |
+| GET | `/api/github/status` | github | electron/server.ts:8055 | TestGitHubStatus |
+| POST | `/api/groups/:chatId/leave` | groups | electron/server.ts:7643 | TestCtGroupsValidation |
+| POST | `/api/groups/:chatId/pin` | groups | electron/server.ts:6391 | TestCtGroupsValidation |
+| POST | `/api/groups/:chatId/send` | groups | electron/server.ts:6417 | TestCtGroupsValidation |
+| POST | `/api/groups/:chatId/send-document` | groups | electron/server.ts:6445 | TestCtGroupsValidation |
+| POST | `/api/groups/:chatId/send-photo` | groups | electron/server.ts:6431 | TestCtGroupsValidation |
+| POST | `/api/groups/:chatId/send-video` | groups | electron/server.ts:6459 | TestCtGroupsValidation |
+| POST | `/api/groups/:chatId/unpin` | groups | electron/server.ts:6403 | TestCtGroupsValidation |
+| GET | `/api/handoff/tool-approvals` | handoff | electron/server.ts:6279 | TestCtToolApprovalApprove, TestHandoffToolApprovals |
+| POST | `/api/handoff/tool-approvals` | handoff | electron/server.ts:6280 | TestCtToolApprovalApprove, TestHandoffToolApprovals |
+| GET | `/api/handoff/user-questions` | handoff | electron/server.ts:6277 | TestHandoffUserQuestions |
+| POST | `/api/handoff/user-questions` | handoff | electron/server.ts:6278 | TestHandoffUserQuestions |
+| GET | `/api/health` | health | electron/server.ts:6284 | TestHealth |
+| GET | `/api/heartbeat/config` | heartbeat | electron/server.ts:8464 | TestCtHeartbeatConfig |
+| PUT | `/api/heartbeat/config` | heartbeat | electron/server.ts:8468 | TestCtHeartbeatConfig |
+| GET | `/api/heartbeat/status` | heartbeat | electron/server.ts:8476 | TestCtHeartbeatConfig |
 | POST | `/api/herdr/answer` | herdr | electron/herdr/index.ts:1373 | TestCtHerdrB88, TestCtHerdrTaskAnswerRestart |
 | GET | `/api/herdr/chat` | herdr | electron/herdr/index.ts:1448 | TestCtHerdrChatB83, TestCtHerdrTranscripts |
 | GET | `/api/herdr/commands` | herdr | electron/herdr/index.ts:1554 | TestCtHerdrTranscripts |
@@ -339,234 +339,234 @@ Covered-by lists the contract tests (server-go/contract) that declare the route 
 | POST | `/api/herdr/upload` | herdr | electron/herdr/index.ts:1644 | TestCtHerdrUploadAndFile |
 | GET | `/api/herdr/workspaces` | herdr | electron/herdr/index.ts:1263 | TestCtHerdrB88, TestCtHerdrInfoOffline |
 | USE | `/api/herdr-remote/` | herdr-remote | electron/herdr-remote/index.ts:239 | TestCtHerdrRemoteUnknownPath |
-| GET | `/api/hooks` | hooks | electron/server.ts:7913 | TestCtHooksB33, TestCtHooksConfig |
-| PUT | `/api/hooks` | hooks | electron/server.ts:7914 | TestCtHooksB33, TestCtHooksConfig |
-| POST | `/api/hooks/app-will-quit` | hooks | electron/server.ts:7919 | TestCtHooksAppWillQuit |
-| GET | `/api/hooks/path` | hooks | electron/server.ts:7915 | TestCtHooksB33, TestCtHooksConfig |
-| POST | `/api/hooks/reload` | hooks | electron/server.ts:7916 | TestCtHooksB33, TestCtHooksReload |
-| ALL | `/api/iab/*` | iab | electron/server.ts:5567 | TestIabNativeHostForwarding |
-| POST | `/api/iab/*` | iab | electron/server.ts:5548 | TestIabNativeHostForwarding |
-| POST | `/api/iab/back` | iab | electron/server.ts:5617 | TestIabNativeHostForwarding, TestIabNoTarget |
-| POST | `/api/iab/cdp` | iab | electron/server.ts:5701 | TestIabNativeHostForwarding, TestIabNoTarget |
-| POST | `/api/iab/click` | iab | electron/server.ts:5638 | TestCtIabHostB66, TestIabNativeHostForwarding, TestIabNoTarget |
-| POST | `/api/iab/clipboard` | iab | electron/server.ts:5750 | TestIabStateRoutes |
-| POST | `/api/iab/cua` | iab | electron/server.ts:5795 | TestCtIabNoHostB67, TestIabNativeHostForwarding, TestIabNoTarget |
-| POST | `/api/iab/dialog` | iab | electron/server.ts:5736 | TestCtIabNoHostB67, TestIabNativeHostForwarding, TestIabNoTarget |
-| POST | `/api/iab/dom-click` | iab | electron/server.ts:5815 | TestIabNativeHostForwarding, TestIabNoTarget |
-| POST | `/api/iab/dom-type` | iab | electron/server.ts:5822 | TestIabNativeHostForwarding, TestIabNoTarget |
-| POST | `/api/iab/download` | iab | electron/server.ts:5720 | TestIabNativeHostForwarding, TestIabNoTarget |
-| POST | `/api/iab/download-media` | iab | electron/server.ts:5728 | TestIabNativeHostForwarding, TestIabNoTarget |
-| GET | `/api/iab/envs` | iab | electron/server.ts:5584 | TestCtIabB98, TestIabStateRoutes |
-| POST | `/api/iab/eval` | iab | electron/server.ts:5652 | TestIabNativeHostForwarding, TestIabNoTarget |
-| POST | `/api/iab/export` | iab | electron/server.ts:5760 | TestIabNativeHostForwarding, TestIabNoTarget |
-| POST | `/api/iab/export-gsuite` | iab | electron/server.ts:5768 | TestIabNativeHostForwarding, TestIabNoTarget |
-| POST | `/api/iab/fetch` | iab | electron/server.ts:5776 | TestIabNoTarget, TestIabStateRoutes |
-| POST | `/api/iab/forward` | iab | electron/server.ts:5624 | TestIabNativeHostForwarding, TestIabNoTarget |
-| POST | `/api/iab/get-visible-dom` | iab | electron/server.ts:5808 | TestIabNativeHostForwarding, TestIabNoTarget |
-| POST | `/api/iab/history` | iab | electron/server.ts:5838 | TestCtIabProfilesB98, TestIabStateRoutes |
-| GET | `/api/iab/host` | iab | electron/server.ts:5563 | TestCtIabHostB66, TestIabNativeHostForwarding, TestIabStateRoutes |
-| POST | `/api/iab/info` | iab | electron/server.ts:5590 | TestCtIabNoHostB67, TestIabNativeHostForwarding, TestIabNoTarget |
-| POST | `/api/iab/locator` | iab | electron/server.ts:5693 | TestIabNativeHostForwarding, TestIabNoTarget |
-| POST | `/api/iab/navigate` | iab | electron/server.ts:5597 | TestCtIabB98, TestIabNativeHostForwarding, TestIabStateRoutes |
-| POST | `/api/iab/pip/:action` | iab | electron/server.ts:5857 | TestIabStateRoutes |
-| GET | `/api/iab/pip/frame` | iab | electron/server.ts:5849 | TestCtIabB98, TestIabStateRoutes |
-| GET | `/api/iab/profiles` | iab | electron/server.ts:5830 | TestCtIabProfilesB98, TestIabStateRoutes |
-| POST | `/api/iab/read` | iab | electron/server.ts:5673 | TestIabNativeHostForwarding, TestIabNoTarget |
-| POST | `/api/iab/read-dom` | iab | electron/server.ts:5666 | TestIabNativeHostForwarding, TestIabNoTarget |
-| POST | `/api/iab/reload` | iab | electron/server.ts:5609 | TestIabNativeHostForwarding, TestIabNoTarget |
-| POST | `/api/iab/screenshot` | iab | electron/server.ts:5631 | TestIabNativeHostForwarding, TestIabNoTarget |
-| POST | `/api/iab/scroll` | iab | electron/server.ts:5659 | TestIabNativeHostForwarding, TestIabNoTarget |
-| GET | `/api/iab/status` | iab | electron/server.ts:5587 | TestCtIabHostB66, TestCtIabNoHostB67, TestIabNativeHostForwarding, TestIabStateRoutes |
-| POST | `/api/iab/type` | iab | electron/server.ts:5645 | TestIabNativeHostForwarding, TestIabNoTarget |
-| POST | `/api/iab/upload` | iab | electron/server.ts:5711 | TestIabNativeHostForwarding, TestIabNoTarget |
-| POST | `/api/iab/viewport` | iab | electron/server.ts:5680 | TestIabNativeHostForwarding, TestIabNoTarget |
-| GET | `/iab-rtc-bridge` | iab-rtc-bridge | electron/server.ts:4874 | TestIabRtcBridgePage, TestIabRtcBridgeToken |
-| POST | `/api/image/generate` | image | electron/server.ts:7672 | TestCtMediaB32, TestImageGenerate |
-| GET | `/api/image/models` | image | electron/server.ts:7671 | TestCtMediaB32, TestImageModels |
-| POST | `/api/local-embeddings/download` | local-embeddings | electron/server.ts:7716 | TestLocalEmbeddings |
-| GET | `/api/local-embeddings/models` | local-embeddings | electron/server.ts:7715 | TestLocalEmbeddings |
-| DELETE | `/api/local-embeddings/models/:modelId` | local-embeddings | electron/server.ts:7717 | TestLocalEmbeddings |
-| GET | `/api/local-embeddings/progress` | local-embeddings | electron/server.ts:7718 | TestLocalEmbeddings |
-| GET | `/mcp/oauth/callback` | mcp | electron/server.ts:7817 | TestCtMCPOAuthB74, TestMCPOAuthCallback |
-| POST | `/api/mcp-client/reconnect/:name` | mcp-client | electron/server.ts:7814 | TestCtMCPClientRefreshReconnect |
-| POST | `/api/mcp-client/refresh` | mcp-client | electron/server.ts:7813 | TestCtMCPClientRefreshReconnect |
-| GET | `/api/mcp-client/resource-templates` | mcp-client | electron/server.ts:7809 | TestCtMCPClientLive |
-| GET | `/api/mcp-client/resources` | mcp-client | electron/server.ts:7807 | TestCtMCPClientLive |
-| GET | `/api/mcp-client/resources/:serverName` | mcp-client | electron/server.ts:7808 | TestCtMCPClientLive |
-| POST | `/api/mcp-client/resources/read` | mcp-client | electron/server.ts:7810 | TestCtMCPClientReadResource |
-| DELETE | `/api/mcp-client/resources/subscribe` | mcp-client | electron/server.ts:7812 | TestCtMCPClientSubscribeWS |
-| POST | `/api/mcp-client/resources/subscribe` | mcp-client | electron/server.ts:7811 | TestCtMCPClientSubscribeWS |
-| GET | `/api/mcp-client/status` | mcp-client | electron/server.ts:7805 | TestCtMCPClientLive |
-| GET | `/api/mcp-client/tools` | mcp-client | electron/server.ts:7806 | TestCtMCPClientLive |
-| GET | `/api/mcp-marketplace` | mcp-marketplace | electron/server.ts:7802 | TestMCPMarketplaceUnreachable |
-| GET | `/api/mcp-servers` | mcp-servers | electron/server.ts:7797 | TestCtMCPServersCRUD, TestCtMCPServersRemoteUnreachable |
-| POST | `/api/mcp-servers` | mcp-servers | electron/server.ts:7799 | ?, TestCtMCPServersCRUD, TestCtMCPServersRemoteUnreachable |
-| DELETE | `/api/mcp-servers/:id` | mcp-servers | electron/server.ts:7801 | TestCtMCPServersCRUD, TestCtMCPServersRemoteUnreachable |
-| GET | `/api/mcp-servers/:id` | mcp-servers | electron/server.ts:7798 | TestCtMCPServersCRUD, TestCtMCPServersRemoteUnreachable |
-| PUT | `/api/mcp-servers/:id` | mcp-servers | electron/server.ts:7800 | TestCtMCPServersCRUD, TestCtMCPServersRemoteUnreachable |
-| DELETE | `/api/mcp-servers/:id/oauth` | mcp-servers | electron/server.ts:7821 | TestCtMCPOAuthB74, TestCtMCPServersOAuthFlow, TestCtMCPServersOAuthFlowFails |
-| POST | `/api/mcp-servers/:id/oauth/cancel` | mcp-servers | electron/server.ts:7827 | TestCtMCPOAuthB74, TestCtMCPServersOAuthFlow |
-| GET | `/api/mcp-servers/:id/oauth/flow` | mcp-servers | electron/server.ts:7826 | TestCtMCPOAuthB74, TestCtMCPServersOAuthFlow, TestCtMCPServersOAuthFlowFails |
-| POST | `/api/mcp-servers/:id/oauth/start` | mcp-servers | electron/server.ts:7825 | TestCtMCPOAuthB74, TestCtMCPServersOAuthFlow, TestCtMCPServersOAuthFlowFails |
-| GET | `/api/mcp-servers/:id/oauth/status` | mcp-servers | electron/server.ts:7820 | TestCtMCPOAuthB74, TestCtMCPServersOAuthFlow, TestCtMCPServersOAuthFlowFails |
-| DELETE | `/api/memories` | memories | electron/server.ts:7712 | TestMemoriesClearAll, TestMemoriesDeleteByThread, TestMemoriesWritesExact |
-| GET | `/api/memories` | memories | electron/server.ts:7690 | TestMemoriesCRUD, TestMemoriesReadsPagingAndRouting |
-| POST | `/api/memories` | memories | electron/server.ts:7698 | TestMemoriesCRUD, TestMemoriesEmbeddingFailure, TestMemoriesUnknownThread, TestMemoriesValidationWithoutEmbedder, TestMemoriesWritesExact |
-| DELETE | `/api/memories/:id` | memories | electron/server.ts:7711 | TestMemoriesCRUD, TestMemoriesWritesExact |
-| GET | `/api/memories/:id` | memories | electron/server.ts:7697 | TestMemoriesCRUD, TestMemoriesStatusAndEmptyReads |
-| PUT | `/api/memories/:id` | memories | electron/server.ts:7710 | TestMemoriesCRUD, TestMemoriesWriteEmbeddingFailures, TestMemoriesWritesExact |
-| GET | `/api/memories/archive` | memories | electron/server.ts:7696 | TestMemoriesReadsPagingAndRouting, TestMemoriesSleepCycle, TestMemoriesStatusAndEmptyReads |
-| POST | `/api/memories/archive/:id/restore` | memories | electron/server.ts:7709 | TestMemoriesRestoreExact, TestMemoriesSleepCycle, TestMemoriesValidationWithoutEmbedder, TestMemoriesWriteEmbeddingFailures |
-| POST | `/api/memories/cancel-rebuild` | memories | electron/server.ts:7701 | TestCtMemoriesRebuildB70, TestMemoriesRebuild |
-| GET | `/api/memories/embedding-model` | memories | electron/server.ts:7693 | TestMemoriesRebuild, TestMemoriesStatusAndEmptyReads |
-| POST | `/api/memories/rebuild` | memories | electron/server.ts:7700 | TestCtMemoriesRebuildB70, TestMemoriesRebuild, TestMemoriesValidationWithoutEmbedder |
-| GET | `/api/memories/rebuild-progress` | memories | electron/server.ts:7694 | TestCtMemoriesRebuildB70, TestMemoriesReadsPagingAndRouting, TestMemoriesRebuild, TestMemoriesStatusAndEmptyReads |
-| POST | `/api/memories/search` | memories | electron/server.ts:7699 | TestMemoriesCRUD, TestMemoriesSearchB41, TestMemoriesValidationWithoutEmbedder |
-| POST | `/api/memories/sleep/cancel` | memories | electron/server.ts:7708 | TestCtMemoriesSleepB76, TestMemoriesSleepCycle |
-| POST | `/api/memories/sleep/preview` | memories | electron/server.ts:7707 | TestCtMemoriesSleepB76, TestMemoriesSleepCycle |
-| POST | `/api/memories/sleep/run` | memories | electron/server.ts:7706 | TestCtMemoriesSleepB76, TestMemoriesSleepCycle |
-| GET | `/api/memories/sleep/runs` | memories | electron/server.ts:7705 | TestMemoriesReadsPagingAndRouting, TestMemoriesSleepCycle |
-| GET | `/api/memories/sleep/status` | memories | electron/server.ts:7704 | TestCtMemoriesSleepB76, TestMemoriesSleepCycle |
-| GET | `/api/memories/stats` | memories | electron/server.ts:7692 | TestMemoriesCRUD, TestMemoriesReadsPagingAndRouting, TestMemoriesStatusAndEmptyReads |
-| GET | `/api/memories/status` | memories | electron/server.ts:7691 | TestCtMemoriesRebuildB70, TestMemoriesReadsPagingAndRouting, TestMemoriesRebuild, TestMemoriesStatusAndEmptyReads |
-| DELETE | `/api/messages/:messageId` | messages | electron/server.ts:4952 | TestChatTurnStreamsAndPersists, TestCtThreadsHTTPDeleteMessage |
-| POST | `/api/messages/:messageId/reactions` | messages | electron/server.ts:4954 | TestCtThreadsB47, TestMessagesReactions |
-| POST | `/api/messages/:messageId/rollback` | messages | electron/server.ts:4953 | TestCtGenB26EditWindow, TestCtThreadsB22, TestCtThreadsB22RollbackWhileGenerating, TestMessagesRollbackValidation |
-| POST | `/api/messages/:messageId/switch-version` | messages | electron/server.ts:4951 | TestCtGenB26EditWindow, TestCtThreadsHTTPSwitchVersionEdges, TestThreadFlowRetryAndSwitchVersion |
-| GET | `/api/messages/:messageId/trace` | messages | electron/server.ts:4950 | TestCtThreadsB8Traces, TestMessagesTrace, TestThreads2ReadOnlyViews |
-| GET | `/api/mobile/push-devices` | mobile | electron/server.ts:5204 | TestCtMobilePushDevices |
-| POST | `/api/mobile/push-devices` | mobile | electron/server.ts:5210 | TestCtMobilePushDevices |
-| DELETE | `/api/mobile/push-devices/:token` | mobile | electron/server.ts:5228 | TestCtMobilePushDevices |
-| POST | `/api/mobile-relay/connect-account` | mobile-relay | electron/server.ts:5279 | TestCtMobileRelay |
-| POST | `/api/mobile-relay/disable` | mobile-relay | electron/server.ts:5353 | TestCtMobileRelay, TestCtMobileRelayStored |
-| POST | `/api/mobile-relay/e2e` | mobile-relay | electron/server.ts:5327 | TestCtMobileRelay |
-| POST | `/api/mobile-relay/enable` | mobile-relay | electron/server.ts:5245 | TestCtMobileRelay, TestCtMobileRelayStored |
-| POST | `/api/mobile-relay/lan-firewall/allow` | mobile-relay | electron/server.ts:5176 | TestCtMobileRelay |
-| GET | `/api/mobile-relay/oauth-callback` | mobile-relay | electron/server.ts:5283 | TestCtMobileRelay |
-| DELETE | `/api/mobile-relay/phones/:id` | mobile-relay | electron/server.ts:5234 | TestCtMobileRelay, TestCtMobileRelayPairedPhone |
-| POST | `/api/mobile-relay/reconnect` | mobile-relay | electron/server.ts:5341 | TestCtMobileRelay, TestCtMobileRelayLink |
-| POST | `/api/mobile-relay/regenerate` | mobile-relay | electron/server.ts:5361 | TestCtMobileRelay, TestCtMobileRelayStored |
-| GET | `/api/mobile-relay/status` | mobile-relay | electron/server.ts:5172 | TestCtMobileRelay, TestCtMobileRelayStored |
-| POST | `/api/mobile-relay/token` | mobile-relay | electron/server.ts:5265 | TestCtMobileRelay, TestCtMobileRelayStored |
-| GET | `/api/models` | models | electron/server.ts:7667 | TestProviderModels |
-| POST | `/api/native-power` | native-power | electron/server.ts:5190 | TestNativePower |
-| GET | `/api/people` | people | electron/server.ts:7721 | TestCtPeopleCRUD |
-| DELETE | `/api/people/:name` | people | electron/server.ts:7726 | TestCtPeopleCRUD, TestCtPeopleNameTraversal |
-| GET | `/api/people/:name` | people | electron/server.ts:7723 | TestCtPeopleCRUD, TestCtPeopleNameTraversal |
-| PUT | `/api/people/:name` | people | electron/server.ts:7724 | TestCtPeopleCRUD, TestCtPeopleNameTraversal |
-| DELETE | `/api/people/:name/avatar` | people | electron/server.ts:7725 | TestCtPeopleAvatar, TestCtPeopleNameTraversal |
-| GET | `/api/people/:name/avatar` | people | electron/server.ts:7727 | TestCtPeopleAvatar, TestCtPeopleNameTraversal |
-| POST | `/api/people/:name/avatar` | people | electron/server.ts:7728 | TestCtPeopleAvatar, TestCtPeopleNameTraversal |
-| POST | `/api/people/from-team` | people | electron/server.ts:7722 | TestCtPeopleFromTeamValidation, TestCtTeamHostLifecycle |
+| GET | `/api/hooks` | hooks | electron/server.ts:7915 | TestCtHooksB33, TestCtHooksConfig |
+| PUT | `/api/hooks` | hooks | electron/server.ts:7916 | TestCtHooksB33, TestCtHooksConfig |
+| POST | `/api/hooks/app-will-quit` | hooks | electron/server.ts:7921 | TestCtHooksAppWillQuit |
+| GET | `/api/hooks/path` | hooks | electron/server.ts:7917 | TestCtHooksB33, TestCtHooksConfig |
+| POST | `/api/hooks/reload` | hooks | electron/server.ts:7918 | TestCtHooksB33, TestCtHooksReload |
+| ALL | `/api/iab/*` | iab | electron/server.ts:5569 | TestIabNativeHostForwarding |
+| POST | `/api/iab/*` | iab | electron/server.ts:5550 | TestIabNativeHostForwarding |
+| POST | `/api/iab/back` | iab | electron/server.ts:5619 | TestIabNativeHostForwarding, TestIabNoTarget |
+| POST | `/api/iab/cdp` | iab | electron/server.ts:5703 | TestIabNativeHostForwarding, TestIabNoTarget |
+| POST | `/api/iab/click` | iab | electron/server.ts:5640 | TestCtIabHostB66, TestIabNativeHostForwarding, TestIabNoTarget |
+| POST | `/api/iab/clipboard` | iab | electron/server.ts:5752 | TestIabStateRoutes |
+| POST | `/api/iab/cua` | iab | electron/server.ts:5797 | TestCtIabNoHostB67, TestIabNativeHostForwarding, TestIabNoTarget |
+| POST | `/api/iab/dialog` | iab | electron/server.ts:5738 | TestCtIabNoHostB67, TestIabNativeHostForwarding, TestIabNoTarget |
+| POST | `/api/iab/dom-click` | iab | electron/server.ts:5817 | TestIabNativeHostForwarding, TestIabNoTarget |
+| POST | `/api/iab/dom-type` | iab | electron/server.ts:5824 | TestIabNativeHostForwarding, TestIabNoTarget |
+| POST | `/api/iab/download` | iab | electron/server.ts:5722 | TestIabNativeHostForwarding, TestIabNoTarget |
+| POST | `/api/iab/download-media` | iab | electron/server.ts:5730 | TestIabNativeHostForwarding, TestIabNoTarget |
+| GET | `/api/iab/envs` | iab | electron/server.ts:5586 | TestCtIabB98, TestIabStateRoutes |
+| POST | `/api/iab/eval` | iab | electron/server.ts:5654 | TestIabNativeHostForwarding, TestIabNoTarget |
+| POST | `/api/iab/export` | iab | electron/server.ts:5762 | TestIabNativeHostForwarding, TestIabNoTarget |
+| POST | `/api/iab/export-gsuite` | iab | electron/server.ts:5770 | TestIabNativeHostForwarding, TestIabNoTarget |
+| POST | `/api/iab/fetch` | iab | electron/server.ts:5778 | TestIabNoTarget, TestIabStateRoutes |
+| POST | `/api/iab/forward` | iab | electron/server.ts:5626 | TestIabNativeHostForwarding, TestIabNoTarget |
+| POST | `/api/iab/get-visible-dom` | iab | electron/server.ts:5810 | TestIabNativeHostForwarding, TestIabNoTarget |
+| POST | `/api/iab/history` | iab | electron/server.ts:5840 | TestCtIabProfilesB98, TestIabStateRoutes |
+| GET | `/api/iab/host` | iab | electron/server.ts:5565 | TestCtIabHostB66, TestIabNativeHostForwarding, TestIabStateRoutes |
+| POST | `/api/iab/info` | iab | electron/server.ts:5592 | TestCtIabNoHostB67, TestIabNativeHostForwarding, TestIabNoTarget |
+| POST | `/api/iab/locator` | iab | electron/server.ts:5695 | TestIabNativeHostForwarding, TestIabNoTarget |
+| POST | `/api/iab/navigate` | iab | electron/server.ts:5599 | TestCtIabB98, TestIabNativeHostForwarding, TestIabStateRoutes |
+| POST | `/api/iab/pip/:action` | iab | electron/server.ts:5859 | TestIabStateRoutes |
+| GET | `/api/iab/pip/frame` | iab | electron/server.ts:5851 | TestCtIabB98, TestIabStateRoutes |
+| GET | `/api/iab/profiles` | iab | electron/server.ts:5832 | TestCtIabProfilesB98, TestIabStateRoutes |
+| POST | `/api/iab/read` | iab | electron/server.ts:5675 | TestIabNativeHostForwarding, TestIabNoTarget |
+| POST | `/api/iab/read-dom` | iab | electron/server.ts:5668 | TestIabNativeHostForwarding, TestIabNoTarget |
+| POST | `/api/iab/reload` | iab | electron/server.ts:5611 | TestIabNativeHostForwarding, TestIabNoTarget |
+| POST | `/api/iab/screenshot` | iab | electron/server.ts:5633 | TestIabNativeHostForwarding, TestIabNoTarget |
+| POST | `/api/iab/scroll` | iab | electron/server.ts:5661 | TestIabNativeHostForwarding, TestIabNoTarget |
+| GET | `/api/iab/status` | iab | electron/server.ts:5589 | TestCtIabHostB66, TestCtIabNoHostB67, TestIabNativeHostForwarding, TestIabStateRoutes |
+| POST | `/api/iab/type` | iab | electron/server.ts:5647 | TestIabNativeHostForwarding, TestIabNoTarget |
+| POST | `/api/iab/upload` | iab | electron/server.ts:5713 | TestIabNativeHostForwarding, TestIabNoTarget |
+| POST | `/api/iab/viewport` | iab | electron/server.ts:5682 | TestIabNativeHostForwarding, TestIabNoTarget |
+| GET | `/iab-rtc-bridge` | iab-rtc-bridge | electron/server.ts:4876 | TestIabRtcBridgePage, TestIabRtcBridgeToken |
+| POST | `/api/image/generate` | image | electron/server.ts:7674 | TestCtMediaB32, TestImageGenerate |
+| GET | `/api/image/models` | image | electron/server.ts:7673 | TestCtMediaB32, TestImageModels |
+| POST | `/api/local-embeddings/download` | local-embeddings | electron/server.ts:7718 | TestLocalEmbeddings |
+| GET | `/api/local-embeddings/models` | local-embeddings | electron/server.ts:7717 | TestLocalEmbeddings |
+| DELETE | `/api/local-embeddings/models/:modelId` | local-embeddings | electron/server.ts:7719 | TestLocalEmbeddings |
+| GET | `/api/local-embeddings/progress` | local-embeddings | electron/server.ts:7720 | TestLocalEmbeddings |
+| GET | `/mcp/oauth/callback` | mcp | electron/server.ts:7819 | TestCtMCPOAuthB74, TestMCPOAuthCallback |
+| POST | `/api/mcp-client/reconnect/:name` | mcp-client | electron/server.ts:7816 | TestCtMCPClientRefreshReconnect |
+| POST | `/api/mcp-client/refresh` | mcp-client | electron/server.ts:7815 | TestCtMCPClientRefreshReconnect |
+| GET | `/api/mcp-client/resource-templates` | mcp-client | electron/server.ts:7811 | TestCtMCPClientLive |
+| GET | `/api/mcp-client/resources` | mcp-client | electron/server.ts:7809 | TestCtMCPClientLive |
+| GET | `/api/mcp-client/resources/:serverName` | mcp-client | electron/server.ts:7810 | TestCtMCPClientLive |
+| POST | `/api/mcp-client/resources/read` | mcp-client | electron/server.ts:7812 | TestCtMCPClientReadResource |
+| DELETE | `/api/mcp-client/resources/subscribe` | mcp-client | electron/server.ts:7814 | TestCtMCPClientSubscribeWS |
+| POST | `/api/mcp-client/resources/subscribe` | mcp-client | electron/server.ts:7813 | TestCtMCPClientSubscribeWS |
+| GET | `/api/mcp-client/status` | mcp-client | electron/server.ts:7807 | TestCtMCPClientLive |
+| GET | `/api/mcp-client/tools` | mcp-client | electron/server.ts:7808 | TestCtMCPClientLive |
+| GET | `/api/mcp-marketplace` | mcp-marketplace | electron/server.ts:7804 | TestMCPMarketplaceUnreachable |
+| GET | `/api/mcp-servers` | mcp-servers | electron/server.ts:7799 | TestCtMCPServersCRUD, TestCtMCPServersRemoteUnreachable |
+| POST | `/api/mcp-servers` | mcp-servers | electron/server.ts:7801 | ?, TestCtMCPServersCRUD, TestCtMCPServersRemoteUnreachable |
+| DELETE | `/api/mcp-servers/:id` | mcp-servers | electron/server.ts:7803 | TestCtMCPServersCRUD, TestCtMCPServersRemoteUnreachable |
+| GET | `/api/mcp-servers/:id` | mcp-servers | electron/server.ts:7800 | TestCtMCPServersCRUD, TestCtMCPServersRemoteUnreachable |
+| PUT | `/api/mcp-servers/:id` | mcp-servers | electron/server.ts:7802 | TestCtMCPServersCRUD, TestCtMCPServersRemoteUnreachable |
+| DELETE | `/api/mcp-servers/:id/oauth` | mcp-servers | electron/server.ts:7823 | TestCtMCPOAuthB74, TestCtMCPServersOAuthFlow, TestCtMCPServersOAuthFlowFails |
+| POST | `/api/mcp-servers/:id/oauth/cancel` | mcp-servers | electron/server.ts:7829 | TestCtMCPOAuthB74, TestCtMCPServersOAuthFlow |
+| GET | `/api/mcp-servers/:id/oauth/flow` | mcp-servers | electron/server.ts:7828 | TestCtMCPOAuthB74, TestCtMCPServersOAuthFlow, TestCtMCPServersOAuthFlowFails |
+| POST | `/api/mcp-servers/:id/oauth/start` | mcp-servers | electron/server.ts:7827 | TestCtMCPOAuthB74, TestCtMCPServersOAuthFlow, TestCtMCPServersOAuthFlowFails |
+| GET | `/api/mcp-servers/:id/oauth/status` | mcp-servers | electron/server.ts:7822 | TestCtMCPOAuthB74, TestCtMCPServersOAuthFlow, TestCtMCPServersOAuthFlowFails |
+| DELETE | `/api/memories` | memories | electron/server.ts:7714 | TestMemoriesClearAll, TestMemoriesDeleteByThread, TestMemoriesWritesExact |
+| GET | `/api/memories` | memories | electron/server.ts:7692 | TestMemoriesCRUD, TestMemoriesReadsPagingAndRouting |
+| POST | `/api/memories` | memories | electron/server.ts:7700 | TestMemoriesCRUD, TestMemoriesEmbeddingFailure, TestMemoriesUnknownThread, TestMemoriesValidationWithoutEmbedder, TestMemoriesWritesExact |
+| DELETE | `/api/memories/:id` | memories | electron/server.ts:7713 | TestMemoriesCRUD, TestMemoriesWritesExact |
+| GET | `/api/memories/:id` | memories | electron/server.ts:7699 | TestMemoriesCRUD, TestMemoriesStatusAndEmptyReads |
+| PUT | `/api/memories/:id` | memories | electron/server.ts:7712 | TestMemoriesCRUD, TestMemoriesWriteEmbeddingFailures, TestMemoriesWritesExact |
+| GET | `/api/memories/archive` | memories | electron/server.ts:7698 | TestMemoriesReadsPagingAndRouting, TestMemoriesSleepCycle, TestMemoriesStatusAndEmptyReads |
+| POST | `/api/memories/archive/:id/restore` | memories | electron/server.ts:7711 | TestMemoriesRestoreExact, TestMemoriesSleepCycle, TestMemoriesValidationWithoutEmbedder, TestMemoriesWriteEmbeddingFailures |
+| POST | `/api/memories/cancel-rebuild` | memories | electron/server.ts:7703 | TestCtMemoriesRebuildB70, TestMemoriesRebuild |
+| GET | `/api/memories/embedding-model` | memories | electron/server.ts:7695 | TestMemoriesRebuild, TestMemoriesStatusAndEmptyReads |
+| POST | `/api/memories/rebuild` | memories | electron/server.ts:7702 | TestCtMemoriesRebuildB70, TestMemoriesRebuild, TestMemoriesValidationWithoutEmbedder |
+| GET | `/api/memories/rebuild-progress` | memories | electron/server.ts:7696 | TestCtMemoriesRebuildB70, TestMemoriesReadsPagingAndRouting, TestMemoriesRebuild, TestMemoriesStatusAndEmptyReads |
+| POST | `/api/memories/search` | memories | electron/server.ts:7701 | TestMemoriesCRUD, TestMemoriesSearchB41, TestMemoriesValidationWithoutEmbedder |
+| POST | `/api/memories/sleep/cancel` | memories | electron/server.ts:7710 | TestCtMemoriesSleepB76, TestMemoriesSleepCycle |
+| POST | `/api/memories/sleep/preview` | memories | electron/server.ts:7709 | TestCtMemoriesSleepB76, TestMemoriesSleepCycle |
+| POST | `/api/memories/sleep/run` | memories | electron/server.ts:7708 | TestCtMemoriesSleepB76, TestMemoriesSleepCycle |
+| GET | `/api/memories/sleep/runs` | memories | electron/server.ts:7707 | TestMemoriesReadsPagingAndRouting, TestMemoriesSleepCycle |
+| GET | `/api/memories/sleep/status` | memories | electron/server.ts:7706 | TestCtMemoriesSleepB76, TestMemoriesSleepCycle |
+| GET | `/api/memories/stats` | memories | electron/server.ts:7694 | TestMemoriesCRUD, TestMemoriesReadsPagingAndRouting, TestMemoriesStatusAndEmptyReads |
+| GET | `/api/memories/status` | memories | electron/server.ts:7693 | TestCtMemoriesRebuildB70, TestMemoriesReadsPagingAndRouting, TestMemoriesRebuild, TestMemoriesStatusAndEmptyReads |
+| DELETE | `/api/messages/:messageId` | messages | electron/server.ts:4954 | TestChatTurnStreamsAndPersists, TestCtThreadsHTTPDeleteMessage |
+| POST | `/api/messages/:messageId/reactions` | messages | electron/server.ts:4956 | TestCtThreadsB47, TestMessagesReactions |
+| POST | `/api/messages/:messageId/rollback` | messages | electron/server.ts:4955 | TestCtGenB26EditWindow, TestCtThreadsB22, TestCtThreadsB22RollbackWhileGenerating, TestMessagesRollbackValidation |
+| POST | `/api/messages/:messageId/switch-version` | messages | electron/server.ts:4953 | TestCtGenB26EditWindow, TestCtThreadsHTTPSwitchVersionEdges, TestThreadFlowRetryAndSwitchVersion |
+| GET | `/api/messages/:messageId/trace` | messages | electron/server.ts:4952 | TestCtThreadsB8Traces, TestMessagesTrace, TestThreads2ReadOnlyViews |
+| GET | `/api/mobile/push-devices` | mobile | electron/server.ts:5206 | TestCtMobilePushDevices |
+| POST | `/api/mobile/push-devices` | mobile | electron/server.ts:5212 | TestCtMobilePushDevices |
+| DELETE | `/api/mobile/push-devices/:token` | mobile | electron/server.ts:5230 | TestCtMobilePushDevices |
+| POST | `/api/mobile-relay/connect-account` | mobile-relay | electron/server.ts:5281 | TestCtMobileRelay |
+| POST | `/api/mobile-relay/disable` | mobile-relay | electron/server.ts:5355 | TestCtMobileRelay, TestCtMobileRelayStored |
+| POST | `/api/mobile-relay/e2e` | mobile-relay | electron/server.ts:5329 | TestCtMobileRelay |
+| POST | `/api/mobile-relay/enable` | mobile-relay | electron/server.ts:5247 | TestCtMobileRelay, TestCtMobileRelayStored |
+| POST | `/api/mobile-relay/lan-firewall/allow` | mobile-relay | electron/server.ts:5178 | TestCtMobileRelay |
+| GET | `/api/mobile-relay/oauth-callback` | mobile-relay | electron/server.ts:5285 | TestCtMobileRelay |
+| DELETE | `/api/mobile-relay/phones/:id` | mobile-relay | electron/server.ts:5236 | TestCtMobileRelay, TestCtMobileRelayPairedPhone |
+| POST | `/api/mobile-relay/reconnect` | mobile-relay | electron/server.ts:5343 | TestCtMobileRelay, TestCtMobileRelayLink |
+| POST | `/api/mobile-relay/regenerate` | mobile-relay | electron/server.ts:5363 | TestCtMobileRelay, TestCtMobileRelayStored |
+| GET | `/api/mobile-relay/status` | mobile-relay | electron/server.ts:5174 | TestCtMobileRelay, TestCtMobileRelayStored |
+| POST | `/api/mobile-relay/token` | mobile-relay | electron/server.ts:5267 | TestCtMobileRelay, TestCtMobileRelayStored |
+| GET | `/api/models` | models | electron/server.ts:7669 | TestProviderModels |
+| POST | `/api/native-power` | native-power | electron/server.ts:5192 | TestNativePower |
+| GET | `/api/people` | people | electron/server.ts:7723 | TestCtPeopleCRUD |
+| DELETE | `/api/people/:name` | people | electron/server.ts:7728 | TestCtPeopleCRUD, TestCtPeopleNameTraversal |
+| GET | `/api/people/:name` | people | electron/server.ts:7725 | TestCtPeopleCRUD, TestCtPeopleNameTraversal |
+| PUT | `/api/people/:name` | people | electron/server.ts:7726 | TestCtPeopleCRUD, TestCtPeopleNameTraversal |
+| DELETE | `/api/people/:name/avatar` | people | electron/server.ts:7727 | TestCtPeopleAvatar, TestCtPeopleNameTraversal |
+| GET | `/api/people/:name/avatar` | people | electron/server.ts:7729 | TestCtPeopleAvatar, TestCtPeopleNameTraversal |
+| POST | `/api/people/:name/avatar` | people | electron/server.ts:7730 | TestCtPeopleAvatar, TestCtPeopleNameTraversal |
+| POST | `/api/people/from-team` | people | electron/server.ts:7724 | TestCtPeopleFromTeamValidation, TestCtTeamHostLifecycle |
 | GET | `/api/personal` | personal | electron/personal/routes.ts:36 | TestCtPersonalOverviewAndSettings |
 | GET | `/api/personal/approvals` | personal | electron/personal/routes.ts:95 | TestCtPersonalApprovals |
 | POST | `/api/personal/approvals/:id` | personal | electron/personal/routes.ts:103 | TestCtPersonalApprovals |
 | POST | `/api/personal/dispatch` | personal | electron/personal/routes.ts:114 | TestCtPersonalDispatchAndProgress |
 | POST | `/api/personal/inbound` | personal | electron/personal/routes.ts:188 | TestCtPersonalInbound |
 | PUT | `/api/personal/main` | personal | electron/personal/routes.ts:44 | TestCtPersonalMainThread |
-| POST | `/api/personal/notifications/check` | personal | electron/server.ts:8449 | TestCtPersonalNotifications |
-| POST | `/api/personal/notifications/open-access` | personal | electron/server.ts:8440 | TestCtPersonalNotifications |
+| POST | `/api/personal/notifications/check` | personal | electron/server.ts:8451 | TestCtPersonalNotifications |
+| POST | `/api/personal/notifications/open-access` | personal | electron/server.ts:8442 | TestCtPersonalNotifications |
 | POST | `/api/personal/progress` | personal | electron/personal/routes.ts:177 | TestCtPersonalDispatchAndProgress |
 | GET | `/api/personal/runs` | personal | electron/personal/routes.ts:65 | TestCtPersonalInbound |
 | GET | `/api/personal/runs/:id` | personal | electron/personal/routes.ts:85 | TestCtPersonalInbound |
 | POST | `/api/personal/send` | personal | electron/personal/routes.ts:144 |  |
 | PUT | `/api/personal/settings` | personal | electron/personal/routes.ts:55 | TestCtPersonalOverviewAndSettings |
 | POST | `/api/personal/stop` | personal | electron/personal/routes.ts:161 |  |
-| POST | `/api/pip/computer-use-activity` | pip | electron/server.ts:5939 | TestPipComputerUseActivity |
-| GET | `/api/pip/frame` | pip | electron/server.ts:5881 | TestPipPresentStateInvalidateHide |
-| POST | `/api/pip/hide` | pip | electron/server.ts:5927 | TestPipPresentStateInvalidateHide |
-| POST | `/api/pip/invalidate` | pip | electron/server.ts:5912 | TestPipPresentStateInvalidateHide |
-| POST | `/api/pip/move` | pip | electron/server.ts:5952 | TestPipMove |
-| POST | `/api/pip/present` | pip | electron/server.ts:5897 | TestPipPresentStateInvalidateHide |
-| GET | `/api/pip/state` | pip | electron/server.ts:5889 | TestPipPresentStateInvalidateHide |
-| DELETE | `/api/plan` | plan | electron/server.ts:8147 | TestPlanLifecycle, TestPlanResolveErrorsAndEmpty |
-| GET | `/api/plan` | plan | electron/server.ts:8145 | TestPlanLifecycle, TestPlanResolveErrorsAndEmpty |
-| POST | `/api/plan` | plan | electron/server.ts:8146 | TestPlanLifecycle, TestPlanResolveErrorsAndEmpty |
-| POST | `/api/plan/archive` | plan | electron/server.ts:8155 | TestPlanLifecycle, TestPlanResolveErrorsAndEmpty |
-| GET | `/api/plan/block` | plan | electron/server.ts:8148 | TestPlanLifecycle, TestPlanResolveErrorsAndEmpty |
-| POST | `/api/plan/blocked` | plan | electron/server.ts:8153 | TestPlanLifecycle, TestPlanResolveErrorsAndEmpty |
-| POST | `/api/plan/claim` | plan | electron/server.ts:8149 | TestPlanLifecycle, TestPlanResolveErrorsAndEmpty |
-| POST | `/api/plan/reset` | plan | electron/server.ts:8154 | TestPlanLifecycle, TestPlanResolveErrorsAndEmpty |
-| POST | `/api/plan/resolve` | plan | electron/server.ts:8152 | TestPlanLifecycle, TestPlanResolveErrorsAndEmpty |
-| POST | `/api/plan/review` | plan | electron/server.ts:8151 | TestPlanLifecycle, TestPlanResolveErrorsAndEmpty |
-| POST | `/api/plan/submit` | plan | electron/server.ts:8150 | TestPlanLifecycle, TestPlanResolveErrorsAndEmpty |
-| GET | `/api/plan-mode` | plan-mode | electron/server.ts:8140 | TestPlanModeEnterExit |
-| POST | `/api/plan-mode/enter` | plan-mode | electron/server.ts:8141 | TestPlanModeEnterExit |
-| POST | `/api/plan-mode/exit` | plan-mode | electron/server.ts:8142 | TestPlanModeEnterExit |
-| GET | `/api/plugin-sign-in/prompts` | plugin-sign-in | electron/server.ts:4892 | TestCtPluginSignInComplete |
-| POST | `/api/plugin-sign-in/prompts/:id/cancel` | plugin-sign-in | electron/server.ts:4900 | TestCtPluginSignInCancel |
-| POST | `/api/plugin-sign-in/prompts/:id/complete` | plugin-sign-in | electron/server.ts:4895 | TestCtPluginSignInComplete, TestCtPluginSignInRefused |
-| GET | `/api/plugin-themes` | plugin-themes | electron/server.ts:7907 | TestCtPluginThemesList |
-| GET | `/api/plugin-themes/:id` | plugin-themes | electron/server.ts:7908 | TestCtPluginThemesList |
-| POST | `/api/plugin-themes/:id/apply` | plugin-themes | electron/server.ts:7909 | TestCtPluginThemesApply |
-| POST | `/api/plugin-themes/clear` | plugin-themes | electron/server.ts:7910 | TestCtPluginThemesApply |
-| GET | `/api/plugins` | plugins | electron/server.ts:7846 | TestCtPluginsLifecycle |
-| POST | `/api/plugins` | plugins | electron/server.ts:7847 | TestCtPluginsActivationError, TestCtPluginsInstallValidation, TestCtPluginsLifecycle |
-| DELETE | `/api/plugins/:id` | plugins | electron/server.ts:7897 | TestCtPluginsLifecycle |
-| GET | `/api/plugins/:id` | plugins | electron/server.ts:7896 | TestCtPluginsActivationError, TestCtPluginsLifecycle |
-| POST | `/api/plugins/:id/disable` | plugins | electron/server.ts:7899 | TestCtPluginsActivationError, TestCtPluginsLifecycle |
-| POST | `/api/plugins/:id/enable` | plugins | electron/server.ts:7898 | TestCtPluginsActivationError, TestCtPluginsLifecycle |
-| GET | `/api/plugins/:id/permissions` | plugins | electron/server.ts:7902 | TestCtPluginsPermissions |
-| PUT | `/api/plugins/:id/permissions` | plugins | electron/server.ts:7903 | TestCtPluginsPermissions |
-| GET | `/api/plugins/:id/settings` | plugins | electron/server.ts:7900 | TestCtPluginsSettings |
-| PUT | `/api/plugins/:id/settings` | plugins | electron/server.ts:7901 | TestCtPluginsSettings |
-| POST | `/api/plugins/:id/update` | plugins | electron/server.ts:7904 | TestCtPluginsUpdates |
-| GET | `/api/plugins/commands` | plugins | electron/server.ts:7862 | TestCtPluginsCommands |
-| POST | `/api/plugins/execute-command` | plugins | electron/server.ts:7867 | TestCtPluginsCommands |
-| POST | `/api/plugins/progress/cancel` | plugins | electron/server.ts:7883 | TestCtPluginsProgress |
-| POST | `/api/plugins/refresh` | plugins | electron/server.ts:7848 | TestCtPluginsRefresh |
-| POST | `/api/plugins/respond` | plugins | electron/server.ts:7857 | TestCtPluginsInputBox |
-| POST | `/api/plugins/statusbar/execute` | plugins | electron/server.ts:7889 | TestCtPluginsUIHost |
-| GET | `/api/plugins/ui-host` | plugins | electron/server.ts:7854 | TestCtPluginsUIHost |
-| GET | `/api/plugins/updates` | plugins | electron/server.ts:7849 | TestCtPluginsUpdates |
-| GET | `/api/plugins/updates/known` | plugins | electron/server.ts:7850 | TestCtPluginsUpdates |
-| GET | `/api/plugins-path` | plugins-path | electron/server.ts:7851 | ?, TestPluginsPath |
-| POST | `/api/presentations/model` | presentations | electron/server.ts:7994 | TestCtMediaB32, TestPresentationsModel |
-| POST | `/api/presentations/preview` | presentations | electron/server.ts:7993 | TestCtMediaB32, TestPresentationsPreview |
+| POST | `/api/pip/computer-use-activity` | pip | electron/server.ts:5941 | TestPipComputerUseActivity |
+| GET | `/api/pip/frame` | pip | electron/server.ts:5883 | TestPipPresentStateInvalidateHide |
+| POST | `/api/pip/hide` | pip | electron/server.ts:5929 | TestPipPresentStateInvalidateHide |
+| POST | `/api/pip/invalidate` | pip | electron/server.ts:5914 | TestPipPresentStateInvalidateHide |
+| POST | `/api/pip/move` | pip | electron/server.ts:5954 | TestPipMove |
+| POST | `/api/pip/present` | pip | electron/server.ts:5899 | TestPipPresentStateInvalidateHide |
+| GET | `/api/pip/state` | pip | electron/server.ts:5891 | TestPipPresentStateInvalidateHide |
+| DELETE | `/api/plan` | plan | electron/server.ts:8149 | TestPlanLifecycle, TestPlanResolveErrorsAndEmpty |
+| GET | `/api/plan` | plan | electron/server.ts:8147 | TestPlanLifecycle, TestPlanResolveErrorsAndEmpty |
+| POST | `/api/plan` | plan | electron/server.ts:8148 | TestPlanLifecycle, TestPlanResolveErrorsAndEmpty |
+| POST | `/api/plan/archive` | plan | electron/server.ts:8157 | TestPlanLifecycle, TestPlanResolveErrorsAndEmpty |
+| GET | `/api/plan/block` | plan | electron/server.ts:8150 | TestPlanLifecycle, TestPlanResolveErrorsAndEmpty |
+| POST | `/api/plan/blocked` | plan | electron/server.ts:8155 | TestPlanLifecycle, TestPlanResolveErrorsAndEmpty |
+| POST | `/api/plan/claim` | plan | electron/server.ts:8151 | TestPlanLifecycle, TestPlanResolveErrorsAndEmpty |
+| POST | `/api/plan/reset` | plan | electron/server.ts:8156 | TestPlanLifecycle, TestPlanResolveErrorsAndEmpty |
+| POST | `/api/plan/resolve` | plan | electron/server.ts:8154 | TestPlanLifecycle, TestPlanResolveErrorsAndEmpty |
+| POST | `/api/plan/review` | plan | electron/server.ts:8153 | TestPlanLifecycle, TestPlanResolveErrorsAndEmpty |
+| POST | `/api/plan/submit` | plan | electron/server.ts:8152 | TestPlanLifecycle, TestPlanResolveErrorsAndEmpty |
+| GET | `/api/plan-mode` | plan-mode | electron/server.ts:8142 | TestPlanModeEnterExit |
+| POST | `/api/plan-mode/enter` | plan-mode | electron/server.ts:8143 | TestPlanModeEnterExit |
+| POST | `/api/plan-mode/exit` | plan-mode | electron/server.ts:8144 | TestPlanModeEnterExit |
+| GET | `/api/plugin-sign-in/prompts` | plugin-sign-in | electron/server.ts:4894 | TestCtPluginSignInComplete |
+| POST | `/api/plugin-sign-in/prompts/:id/cancel` | plugin-sign-in | electron/server.ts:4902 | TestCtPluginSignInCancel |
+| POST | `/api/plugin-sign-in/prompts/:id/complete` | plugin-sign-in | electron/server.ts:4897 | TestCtPluginSignInComplete, TestCtPluginSignInRefused |
+| GET | `/api/plugin-themes` | plugin-themes | electron/server.ts:7909 | TestCtPluginThemesList |
+| GET | `/api/plugin-themes/:id` | plugin-themes | electron/server.ts:7910 | TestCtPluginThemesList |
+| POST | `/api/plugin-themes/:id/apply` | plugin-themes | electron/server.ts:7911 | TestCtPluginThemesApply |
+| POST | `/api/plugin-themes/clear` | plugin-themes | electron/server.ts:7912 | TestCtPluginThemesApply |
+| GET | `/api/plugins` | plugins | electron/server.ts:7848 | TestCtPluginsLifecycle |
+| POST | `/api/plugins` | plugins | electron/server.ts:7849 | TestCtPluginsActivationError, TestCtPluginsInstallValidation, TestCtPluginsLifecycle |
+| DELETE | `/api/plugins/:id` | plugins | electron/server.ts:7899 | TestCtPluginsLifecycle |
+| GET | `/api/plugins/:id` | plugins | electron/server.ts:7898 | TestCtPluginsActivationError, TestCtPluginsLifecycle |
+| POST | `/api/plugins/:id/disable` | plugins | electron/server.ts:7901 | TestCtPluginsActivationError, TestCtPluginsLifecycle |
+| POST | `/api/plugins/:id/enable` | plugins | electron/server.ts:7900 | TestCtPluginsActivationError, TestCtPluginsLifecycle |
+| GET | `/api/plugins/:id/permissions` | plugins | electron/server.ts:7904 | TestCtPluginsPermissions |
+| PUT | `/api/plugins/:id/permissions` | plugins | electron/server.ts:7905 | TestCtPluginsPermissions |
+| GET | `/api/plugins/:id/settings` | plugins | electron/server.ts:7902 | TestCtPluginsSettings |
+| PUT | `/api/plugins/:id/settings` | plugins | electron/server.ts:7903 | TestCtPluginsSettings |
+| POST | `/api/plugins/:id/update` | plugins | electron/server.ts:7906 | TestCtPluginsUpdates |
+| GET | `/api/plugins/commands` | plugins | electron/server.ts:7864 | TestCtPluginsCommands |
+| POST | `/api/plugins/execute-command` | plugins | electron/server.ts:7869 | TestCtPluginsCommands |
+| POST | `/api/plugins/progress/cancel` | plugins | electron/server.ts:7885 | TestCtPluginsProgress |
+| POST | `/api/plugins/refresh` | plugins | electron/server.ts:7850 | TestCtPluginsRefresh |
+| POST | `/api/plugins/respond` | plugins | electron/server.ts:7859 | TestCtPluginsInputBox |
+| POST | `/api/plugins/statusbar/execute` | plugins | electron/server.ts:7891 | TestCtPluginsUIHost |
+| GET | `/api/plugins/ui-host` | plugins | electron/server.ts:7856 | TestCtPluginsUIHost |
+| GET | `/api/plugins/updates` | plugins | electron/server.ts:7851 | TestCtPluginsUpdates |
+| GET | `/api/plugins/updates/known` | plugins | electron/server.ts:7852 | TestCtPluginsUpdates |
+| GET | `/api/plugins-path` | plugins-path | electron/server.ts:7853 | ?, TestPluginsPath |
+| POST | `/api/presentations/model` | presentations | electron/server.ts:7996 | TestCtMediaB32, TestPresentationsModel |
+| POST | `/api/presentations/preview` | presentations | electron/server.ts:7995 | TestCtMediaB32, TestPresentationsPreview |
 | GET | `/api/project-suggestions` | project-suggestions | electron/threadBrief/api.ts:70 | TestProjectSuggestionsLifecycle |
 | GET | `/api/project-suggestions/:id` | project-suggestions | electron/threadBrief/api.ts:74 | TestProjectSuggestionsLifecycle |
 | POST | `/api/project-suggestions/:id/accept` | project-suggestions | electron/threadBrief/api.ts:101 | TestCtProjectSuggestionsB50, TestProjectSuggestionsLifecycle |
 | POST | `/api/project-suggestions/:id/dismiss` | project-suggestions | electron/threadBrief/api.ts:93 | TestCtProjectSuggestionsB50, TestProjectSuggestionsLifecycle |
 | POST | `/api/project-suggestions/:id/revise` | project-suggestions | electron/threadBrief/api.ts:81 | TestProjectSuggestionsLifecycle |
-| DELETE | `/api/prompt-app-executions/:id` | prompt-app-executions | electron/server.ts:7779 | TestCtPromptAppExecutionsGetDelete |
-| GET | `/api/prompt-app-executions/:id` | prompt-app-executions | electron/server.ts:7778 | TestCtPromptAppExecutionsGetDelete, TestCtPromptAppExecutionsLifecycle |
-| GET | `/api/prompt-apps` | prompt-apps | electron/server.ts:7760 | TestCtPromptAppsCRUD |
-| POST | `/api/prompt-apps` | prompt-apps | electron/server.ts:7761 | TestCtPromptAppsCRUD, TestCtPromptAppsValidation |
-| DELETE | `/api/prompt-apps/:id` | prompt-apps | electron/server.ts:7765 | TestCtPromptAppsCRUD, TestCtPromptAppsValidation |
-| GET | `/api/prompt-apps/:id` | prompt-apps | electron/server.ts:7763 | TestCtPromptAppsCRUD, TestCtPromptAppsValidation |
-| PUT | `/api/prompt-apps/:id` | prompt-apps | electron/server.ts:7764 | TestCtPromptAppsCRUD, TestCtPromptAppsValidation |
-| POST | `/api/prompt-apps/:id/execute` | prompt-apps | electron/server.ts:7769 | TestCtPromptAppsExecute, TestCtPromptAppsExecuteB96, TestCtPromptAppsValidation |
-| GET | `/api/prompt-apps/:id/executions` | prompt-apps | electron/server.ts:7768 | TestCtPromptAppsExecute, TestCtPromptAppsValidation |
-| PUT | `/api/prompt-apps/reorder` | prompt-apps | electron/server.ts:7762 | TestCtPromptAppsReorder |
-| GET | `/api/prompts` | prompts | electron/server.ts:7772 | TestCtPromptsCRUD |
-| POST | `/api/prompts` | prompts | electron/server.ts:7773 | TestCtPromptsCRUD, TestCtPromptsValidation |
-| DELETE | `/api/prompts/:id` | prompts | electron/server.ts:7777 | TestCtPromptsCRUD, TestCtPromptsValidation |
-| GET | `/api/prompts/:id` | prompts | electron/server.ts:7775 | TestCtPromptsCRUD, TestCtPromptsValidation |
-| PUT | `/api/prompts/:id` | prompts | electron/server.ts:7776 | TestCtPromptsCRUD, TestCtPromptsValidation |
-| PUT | `/api/prompts/reorder` | prompts | electron/server.ts:7774 | TestCtPromptsReorder |
-| GET | `/api/providers` | providers | electron/server.ts:4884 | TestProvidersCRUD |
-| POST | `/api/providers` | providers | electron/server.ts:4885 | TestProvidersCRUD, TestProvidersCreateValidation |
-| DELETE | `/api/providers/:id` | providers | electron/server.ts:4887 | TestProvidersCRUD |
-| PUT | `/api/providers/:id` | providers | electron/server.ts:4886 | TestProvidersCRUD |
-| GET | `/api/providers/:id/accounts` | providers | electron/server.ts:4903 | TestProviderPluginRoutesRejectNonPlugin, TestProviderPluginRoutesUnknownPlugin |
-| DELETE | `/api/providers/:id/accounts/:accountId` | providers | electron/server.ts:4904 | TestProviderPluginRoutesRejectNonPlugin, TestProviderPluginRoutesUnknownPlugin |
-| POST | `/api/providers/:id/authenticate` | providers | electron/server.ts:4889 | TestProviderPluginRoutesRejectNonPlugin, TestProviderPluginRoutesUnknownPlugin |
-| POST | `/api/providers/:id/logout` | providers | electron/server.ts:4890 | TestProviderPluginRoutesRejectNonPlugin, TestProviderPluginRoutesUnknownPlugin |
-| GET | `/api/providers/:id/models` | providers | electron/server.ts:7668 | TestProviderModels |
-| PUT | `/api/providers/:id/models` | providers | electron/server.ts:7670 | TestProviderModels |
-| POST | `/api/providers/:id/models/fetch` | providers | electron/server.ts:7669 | TestAuthB16Flow, TestProviderFetchAuthPerType, TestProviderModels |
-| POST | `/api/providers/:id/refresh-quotas` | providers | electron/server.ts:4905 | TestProviderPluginRoutesRejectNonPlugin, TestProviderPluginRoutesUnknownPlugin |
-| POST | `/api/providers/:id/test` | providers | electron/server.ts:4888 | TestCtProviderTestB43, TestProviderTestConnection |
-| POST | `/proxy/:providerId/responses` | proxy | electron/server.ts:7683 | TestCtProxyB36, TestProxyResponsesConverted, TestProxyResponsesErrors |
-| POST | `/proxy/:providerId/v1/responses` | proxy | electron/server.ts:7682 | TestCtProxyB36, TestProxyResponsesConverted, TestProxyResponsesErrors |
-| GET | `/api/ptc/stats` | ptc | electron/server.ts:6248 | TestCtPTCStats |
-| POST | `/api/reaction/set` | reaction | electron/server.ts:8137 | TestReactionSet |
-| POST | `/api/rearview/ack` | rearview | electron/server.ts:4989 | TestRearviewReadsAndValidation |
-| GET | `/api/rearview/entries` | rearview | electron/server.ts:4974 | TestRearviewReadsAndValidation, TestRearviewTurnEntryAndFreeze |
-| GET | `/api/rearview/entry/:id` | rearview | electron/server.ts:4976 | TestRearviewReadsAndValidation, TestRearviewTurnEntryAndFreeze |
-| POST | `/api/rearview/freeze` | rearview | electron/server.ts:4981 | TestRearviewTurnEntryAndFreeze |
-| GET | `/api/rearview/stats` | rearview | electron/server.ts:4975 | TestRearviewReadsAndValidation, TestRearviewTurnEntryAndFreeze |
-| GET | `/api/rearview/status` | rearview | electron/server.ts:4973 | TestRearviewReadsAndValidation, TestRearviewTurnEntryAndFreeze |
+| DELETE | `/api/prompt-app-executions/:id` | prompt-app-executions | electron/server.ts:7781 | TestCtPromptAppExecutionsGetDelete |
+| GET | `/api/prompt-app-executions/:id` | prompt-app-executions | electron/server.ts:7780 | TestCtPromptAppExecutionsGetDelete, TestCtPromptAppExecutionsLifecycle |
+| GET | `/api/prompt-apps` | prompt-apps | electron/server.ts:7762 | TestCtPromptAppsCRUD |
+| POST | `/api/prompt-apps` | prompt-apps | electron/server.ts:7763 | TestCtPromptAppsCRUD, TestCtPromptAppsValidation |
+| DELETE | `/api/prompt-apps/:id` | prompt-apps | electron/server.ts:7767 | TestCtPromptAppsCRUD, TestCtPromptAppsValidation |
+| GET | `/api/prompt-apps/:id` | prompt-apps | electron/server.ts:7765 | TestCtPromptAppsCRUD, TestCtPromptAppsValidation |
+| PUT | `/api/prompt-apps/:id` | prompt-apps | electron/server.ts:7766 | TestCtPromptAppsCRUD, TestCtPromptAppsValidation |
+| POST | `/api/prompt-apps/:id/execute` | prompt-apps | electron/server.ts:7771 | TestCtPromptAppsExecute, TestCtPromptAppsExecuteB96, TestCtPromptAppsValidation |
+| GET | `/api/prompt-apps/:id/executions` | prompt-apps | electron/server.ts:7770 | TestCtPromptAppsExecute, TestCtPromptAppsValidation |
+| PUT | `/api/prompt-apps/reorder` | prompt-apps | electron/server.ts:7764 | TestCtPromptAppsReorder |
+| GET | `/api/prompts` | prompts | electron/server.ts:7774 | TestCtPromptsCRUD |
+| POST | `/api/prompts` | prompts | electron/server.ts:7775 | TestCtPromptsCRUD, TestCtPromptsValidation |
+| DELETE | `/api/prompts/:id` | prompts | electron/server.ts:7779 | TestCtPromptsCRUD, TestCtPromptsValidation |
+| GET | `/api/prompts/:id` | prompts | electron/server.ts:7777 | TestCtPromptsCRUD, TestCtPromptsValidation |
+| PUT | `/api/prompts/:id` | prompts | electron/server.ts:7778 | TestCtPromptsCRUD, TestCtPromptsValidation |
+| PUT | `/api/prompts/reorder` | prompts | electron/server.ts:7776 | TestCtPromptsReorder |
+| GET | `/api/providers` | providers | electron/server.ts:4886 | TestProvidersCRUD |
+| POST | `/api/providers` | providers | electron/server.ts:4887 | TestProvidersCRUD, TestProvidersCreateValidation |
+| DELETE | `/api/providers/:id` | providers | electron/server.ts:4889 | TestProvidersCRUD |
+| PUT | `/api/providers/:id` | providers | electron/server.ts:4888 | TestProvidersCRUD |
+| GET | `/api/providers/:id/accounts` | providers | electron/server.ts:4905 | TestProviderPluginRoutesRejectNonPlugin, TestProviderPluginRoutesUnknownPlugin |
+| DELETE | `/api/providers/:id/accounts/:accountId` | providers | electron/server.ts:4906 | TestProviderPluginRoutesRejectNonPlugin, TestProviderPluginRoutesUnknownPlugin |
+| POST | `/api/providers/:id/authenticate` | providers | electron/server.ts:4891 | TestProviderPluginRoutesRejectNonPlugin, TestProviderPluginRoutesUnknownPlugin |
+| POST | `/api/providers/:id/logout` | providers | electron/server.ts:4892 | TestProviderPluginRoutesRejectNonPlugin, TestProviderPluginRoutesUnknownPlugin |
+| GET | `/api/providers/:id/models` | providers | electron/server.ts:7670 | TestProviderModels |
+| PUT | `/api/providers/:id/models` | providers | electron/server.ts:7672 | TestProviderModels |
+| POST | `/api/providers/:id/models/fetch` | providers | electron/server.ts:7671 | TestAuthB16Flow, TestProviderFetchAuthPerType, TestProviderModels |
+| POST | `/api/providers/:id/refresh-quotas` | providers | electron/server.ts:4907 | TestProviderPluginRoutesRejectNonPlugin, TestProviderPluginRoutesUnknownPlugin |
+| POST | `/api/providers/:id/test` | providers | electron/server.ts:4890 | TestCtProviderTestB43, TestProviderTestConnection |
+| POST | `/proxy/:providerId/responses` | proxy | electron/server.ts:7685 | TestCtProxyB36, TestProxyResponsesConverted, TestProxyResponsesErrors |
+| POST | `/proxy/:providerId/v1/responses` | proxy | electron/server.ts:7684 | TestCtProxyB36, TestProxyResponsesConverted, TestProxyResponsesErrors |
+| GET | `/api/ptc/stats` | ptc | electron/server.ts:6250 | TestCtPTCStats |
+| POST | `/api/reaction/set` | reaction | electron/server.ts:8139 | TestReactionSet |
+| POST | `/api/rearview/ack` | rearview | electron/server.ts:4991 | TestRearviewReadsAndValidation |
+| GET | `/api/rearview/entries` | rearview | electron/server.ts:4976 | TestRearviewReadsAndValidation, TestRearviewTurnEntryAndFreeze |
+| GET | `/api/rearview/entry/:id` | rearview | electron/server.ts:4978 | TestRearviewReadsAndValidation, TestRearviewTurnEntryAndFreeze |
+| POST | `/api/rearview/freeze` | rearview | electron/server.ts:4983 | TestRearviewTurnEntryAndFreeze |
+| GET | `/api/rearview/stats` | rearview | electron/server.ts:4977 | TestRearviewReadsAndValidation, TestRearviewTurnEntryAndFreeze |
+| GET | `/api/rearview/status` | rearview | electron/server.ts:4975 | TestRearviewReadsAndValidation, TestRearviewTurnEntryAndFreeze |
 | POST | `/api/refs/backlink-counts` | refs | electron/references/api.ts:294 | TestCtRefsLinksGraph |
 | GET | `/api/refs/backlinks` | refs | electron/references/api.ts:262 | TestCtRefsLinksGraph |
 | GET | `/api/refs/context` | refs | electron/references/api.ts:486 | TestCtRefsLinksGraph |
@@ -600,40 +600,40 @@ Covered-by lists the contract tests (server-go/contract) that declare the route 
 | POST | `/api/refs/time-index` | refs | electron/references/api.ts:200 | TestCtRefsTimeIndex |
 | POST | `/api/refs/translate` | refs | electron/references/api.ts:333 | TestCtRefsTranslate |
 | POST | `/api/refs/unlink` | refs | electron/references/api.ts:472 | TestCtRefsLinksGraph |
-| GET | `/api/remote-hosts` | remote-hosts | electron/server.ts:7945 | TestCtRemoteHosts, TestCtRemoteHostsEdges |
-| POST | `/api/remote-hosts` | remote-hosts | electron/server.ts:7946 | TestCtRemoteHosts, TestCtRemoteHostsEdges |
-| DELETE | `/api/remote-hosts/:id` | remote-hosts | electron/server.ts:7947 | TestCtRemoteHosts, TestCtRemoteHostsEdges |
-| GET | `/api/remote-hosts/:id/browse` | remote-hosts | electron/server.ts:7949 | TestCtRemoteHosts, TestCtRemoteSSHB57 |
-| POST | `/api/remote-hosts/:id/test` | remote-hosts | electron/server.ts:7948 | TestCtRemoteHosts, TestCtRemoteSSHB57 |
-| GET | `/api/remote-hosts/ssh-config` | remote-hosts | electron/server.ts:7944 | TestCtRemoteHosts |
-| POST | `/api/remote-launch` | remote-launch | electron/server.ts:5043 | TestCtRemoteLaunch |
-| GET | `/api/rtk/stats` | rtk | electron/server.ts:6223 | TestCtRTKStats, TestCtRTKStatsSeeded |
-| GET | `/api/search/threads` | search | electron/server.ts:4957 | TestSearchThreads |
-| GET | `/api/secrets` | secrets | electron/server.ts:4997 | TestCtSecretsCRUD |
-| POST | `/api/secrets` | secrets | electron/server.ts:5004 | TestCtSecretsCRUD |
-| DELETE | `/api/secrets/:name` | secrets | electron/server.ts:5028 | TestCtSecretsCRUD |
-| GET | `/api/settings` | settings | electron/server.ts:5038 | TestSettingsGetPutMerge |
-| PUT | `/api/settings` | settings | electron/server.ts:5039 | TestSettingsGetPutMerge, TestSettingsPutInvalid |
-| POST | `/api/settings/detect-telegram-users` | settings | electron/server.ts:5061 | TestSettingsDetectTelegramUsers |
-| POST | `/api/settings/reset` | settings | electron/server.ts:5057 | TestSettingsReset |
-| POST | `/api/settings/test-proxy` | settings | electron/server.ts:5059 | TestSettingsTestProxyThroughFakeProxy, TestSettingsTestProxyValidation |
-| POST | `/api/settings/test-telegram` | settings | electron/server.ts:5060 | TestCtTelegramB19, TestSettingsTestTelegram |
-| GET | `/api/simulators` | simulators | electron/server.ts:6004 | TestSimulatorsListAndActions |
-| POST | `/api/simulators/:udid/:action` | simulators | electron/server.ts:6011 | TestSimulatorsListAndActions |
-| GET | `/api/skills` | skills | electron/server.ts:7838 | TestCtSkillsCache, TestCtSkillsPersonal, TestCtSkillsProject |
-| DELETE | `/api/skills/:id` | skills | electron/server.ts:7841 | TestCtSkillsPersonal, TestCtSkillsProject |
-| GET | `/api/skills/:id` | skills | electron/server.ts:7839 | TestCtSkillsPersonal |
-| PUT | `/api/skills/:id` | skills | electron/server.ts:7840 | TestCtSkillsPersonal |
-| POST | `/api/skills/refresh` | skills | electron/server.ts:7842 | TestCtSkillsCache, TestCtSkillsPersonal, TestCtSkillsProject |
-| GET | `/api/skills-path` | skills-path | electron/server.ts:7843 | ? |
+| GET | `/api/remote-hosts` | remote-hosts | electron/server.ts:7947 | TestCtRemoteHosts, TestCtRemoteHostsEdges |
+| POST | `/api/remote-hosts` | remote-hosts | electron/server.ts:7948 | TestCtRemoteHosts, TestCtRemoteHostsEdges |
+| DELETE | `/api/remote-hosts/:id` | remote-hosts | electron/server.ts:7949 | TestCtRemoteHosts, TestCtRemoteHostsEdges |
+| GET | `/api/remote-hosts/:id/browse` | remote-hosts | electron/server.ts:7951 | TestCtRemoteHosts, TestCtRemoteSSHB57 |
+| POST | `/api/remote-hosts/:id/test` | remote-hosts | electron/server.ts:7950 | TestCtRemoteHosts, TestCtRemoteSSHB57 |
+| GET | `/api/remote-hosts/ssh-config` | remote-hosts | electron/server.ts:7946 | TestCtRemoteHosts |
+| POST | `/api/remote-launch` | remote-launch | electron/server.ts:5045 | TestCtRemoteLaunch |
+| GET | `/api/rtk/stats` | rtk | electron/server.ts:6225 | TestCtRTKStats, TestCtRTKStatsSeeded |
+| GET | `/api/search/threads` | search | electron/server.ts:4959 | TestSearchThreads |
+| GET | `/api/secrets` | secrets | electron/server.ts:4999 | TestCtSecretsCRUD |
+| POST | `/api/secrets` | secrets | electron/server.ts:5006 | TestCtSecretsCRUD |
+| DELETE | `/api/secrets/:name` | secrets | electron/server.ts:5030 | TestCtSecretsCRUD |
+| GET | `/api/settings` | settings | electron/server.ts:5040 | TestSettingsGetPutMerge |
+| PUT | `/api/settings` | settings | electron/server.ts:5041 | TestSettingsGetPutMerge, TestSettingsPutInvalid |
+| POST | `/api/settings/detect-telegram-users` | settings | electron/server.ts:5063 | TestSettingsDetectTelegramUsers |
+| POST | `/api/settings/reset` | settings | electron/server.ts:5059 | TestSettingsReset |
+| POST | `/api/settings/test-proxy` | settings | electron/server.ts:5061 | TestSettingsTestProxyThroughFakeProxy, TestSettingsTestProxyValidation |
+| POST | `/api/settings/test-telegram` | settings | electron/server.ts:5062 | TestCtTelegramB19, TestSettingsTestTelegram |
+| GET | `/api/simulators` | simulators | electron/server.ts:6006 | TestSimulatorsListAndActions |
+| POST | `/api/simulators/:udid/:action` | simulators | electron/server.ts:6013 | TestSimulatorsListAndActions |
+| GET | `/api/skills` | skills | electron/server.ts:7840 | TestCtSkillsCache, TestCtSkillsPersonal, TestCtSkillsProject |
+| DELETE | `/api/skills/:id` | skills | electron/server.ts:7843 | TestCtSkillsPersonal, TestCtSkillsProject |
+| GET | `/api/skills/:id` | skills | electron/server.ts:7841 | TestCtSkillsPersonal |
+| PUT | `/api/skills/:id` | skills | electron/server.ts:7842 | TestCtSkillsPersonal |
+| POST | `/api/skills/refresh` | skills | electron/server.ts:7844 | TestCtSkillsCache, TestCtSkillsPersonal, TestCtSkillsProject |
+| GET | `/api/skills-path` | skills-path | electron/server.ts:7845 | ? |
 | GET | `/api/support/exports/:kind` | support | electron/support/support-api.ts:21 | TestCtMiscB34, TestSupportSessionAndExports |
 | POST | `/api/support/session` | support | electron/support/support-api.ts:12 | TestSupportSessionAndExports |
 | DELETE | `/api/support/session/:id` | support | electron/support/support-api.ts:16 | TestCtSupportB75, TestSupportSessionAndExports |
 | POST | `/api/support/session/:id/message` | support | electron/support/support-api.ts:33 | TestSupportMessageValidationAndDefense |
-| GET | `/api/system/fonts` | system | electron/server.ts:7654 | TestCtSystemB65, TestSystemFonts |
-| GET | `/api/system/installed-apps` | system | electron/server.ts:7954 | TestCtSystemB65, TestSystemInstalledApps |
-| GET | `/api/system/installed-apps/icon` | system | electron/server.ts:7961 | TestCtSystemB65, TestSystemInstalledApps |
-| GET | `/api/system/site-icon` | system | electron/server.ts:7974 | TestCtSystemB65, TestSystemSiteIcon |
+| GET | `/api/system/fonts` | system | electron/server.ts:7656 | TestCtSystemB65, TestSystemFonts |
+| GET | `/api/system/installed-apps` | system | electron/server.ts:7956 | TestCtSystemB65, TestSystemInstalledApps |
+| GET | `/api/system/installed-apps/icon` | system | electron/server.ts:7963 | TestCtSystemB65, TestSystemInstalledApps |
+| GET | `/api/system/site-icon` | system | electron/server.ts:7976 | TestCtSystemB65, TestSystemSiteIcon |
 | GET | `/api/team/channels` | team | electron/team/api.ts:353 (+1) | TestCtTeamChannels, TestCtTeamMember, TestCtTeamNoneMode |
 | GET | `/api/team/channels/:id/messages` | team | electron/team/api.ts:362 (+1) | TestCtTeamChannels, TestCtTeamMember, TestCtTeamNoneMode |
 | POST | `/api/team/channels/:id/submit` | team | electron/team/api.ts:371 (+1) | TestCtTeamB38, TestCtTeamChannels, TestCtTeamMember, TestCtTeamNoneMode |
@@ -666,210 +666,210 @@ Covered-by lists the contract tests (server-go/contract) that declare the route 
 | POST | `/api/team/me` | team-host | electron/team/host.ts:253 | TestCtTeamB38, TestCtTeamHostListener |
 | GET | `/api/team/ping` | team-host | electron/team/host.ts:225 | TestCtTeamHostListener |
 | GET | `/invite` | team-host | electron/team/host.ts:220 | TestCtTeamHostListener |
-| DELETE | `/api/terminal/:id` | terminal | electron/server.ts:8088 | TestCtTerminalSessionAndSocket, TestCtTerminalShellExit, TestCtTerminalValidation |
-| POST | `/api/terminal/:id/input` | terminal | electron/server.ts:8093 | TestCtTerminalFormBodiesAndQueries, TestCtTerminalSessionAndSocket, TestCtTerminalValidation |
-| GET | `/api/terminal/:id/output` | terminal | electron/server.ts:8092 | TestCtTerminalFormBodiesAndQueries, TestCtTerminalSessionAndSocket, TestCtTerminalThreadDeleteKills, TestCtTerminalValidation |
-| POST | `/api/terminal/create` | terminal | electron/server.ts:8087 | TestCtTerminalFormBodiesAndQueries, TestCtTerminalSessionAndSocket, TestCtTerminalValidation |
-| POST | `/api/terminal/exec` | terminal | electron/server.ts:8091 | TestCtTerminalExec, TestCtTerminalFormBodiesAndQueries, TestCtTerminalValidation |
-| GET | `/api/terminal/sessions` | terminal | electron/server.ts:8089 | TestCtTerminalFormBodiesAndQueries, TestCtTerminalSessionAndSocket, TestCtTerminalSharedGrid, TestCtTerminalShellExit |
-| GET | `/api/test-workspace-route` | test-workspace-route | electron/server.ts:8007 | TestTestWorkspaceRoute |
-| GET | `/api/themes` | themes | electron/server.ts:4961 | ? |
+| DELETE | `/api/terminal/:id` | terminal | electron/server.ts:8090 | TestCtTerminalSessionAndSocket, TestCtTerminalShellExit, TestCtTerminalValidation |
+| POST | `/api/terminal/:id/input` | terminal | electron/server.ts:8095 | TestCtTerminalFormBodiesAndQueries, TestCtTerminalSessionAndSocket, TestCtTerminalValidation |
+| GET | `/api/terminal/:id/output` | terminal | electron/server.ts:8094 | TestCtTerminalFormBodiesAndQueries, TestCtTerminalSessionAndSocket, TestCtTerminalThreadDeleteKills, TestCtTerminalValidation |
+| POST | `/api/terminal/create` | terminal | electron/server.ts:8089 | TestCtTerminalFormBodiesAndQueries, TestCtTerminalSessionAndSocket, TestCtTerminalValidation |
+| POST | `/api/terminal/exec` | terminal | electron/server.ts:8093 | TestCtTerminalExec, TestCtTerminalFormBodiesAndQueries, TestCtTerminalValidation |
+| GET | `/api/terminal/sessions` | terminal | electron/server.ts:8091 | TestCtTerminalFormBodiesAndQueries, TestCtTerminalSessionAndSocket, TestCtTerminalSharedGrid, TestCtTerminalShellExit |
+| GET | `/api/test-workspace-route` | test-workspace-route | electron/server.ts:8009 | TestTestWorkspaceRoute |
+| GET | `/api/themes` | themes | electron/server.ts:4963 | ? |
 | GET | `/api/thread-briefs/:threadId` | thread-briefs | electron/threadBrief/api.ts:45 | TestThreadBriefsBackfill |
 | POST | `/api/thread-briefs/backfill` | thread-briefs | electron/threadBrief/api.ts:55 | TestThreadBriefsBackfill |
 | GET | `/api/thread-briefs/config` | thread-briefs | electron/threadBrief/api.ts:22 | TestThreadBriefsConfig |
 | PUT | `/api/thread-briefs/config` | thread-briefs | electron/threadBrief/api.ts:26 | TestCtThreadsB22, TestThreadBriefsConfig |
-| GET | `/api/thread-labels` | thread-labels | electron/server.ts:7789 | TestThreadLabelsCRUD |
-| POST | `/api/thread-labels` | thread-labels | electron/server.ts:7790 | TestThreadLabelsCRUD |
-| DELETE | `/api/thread-labels/:id` | thread-labels | electron/server.ts:7794 | TestThreadLabelsCRUD |
-| GET | `/api/thread-labels/:id` | thread-labels | electron/server.ts:7792 | TestThreadLabelsCRUD |
-| PUT | `/api/thread-labels/:id` | thread-labels | electron/server.ts:7793 | TestThreadLabelsCRUD |
-| PUT | `/api/thread-labels/reorder` | thread-labels | electron/server.ts:7791 | TestThreadLabelsReorder |
-| GET | `/api/threads` | threads | electron/server.ts:4908 | TestCtThreadsHTTPList, TestThreadsCRUD |
-| POST | `/api/threads` | threads | electron/server.ts:4918 | TestCtThreadsHTTPCreate, TestThreadsCRUD |
-| DELETE | `/api/threads/:id` | threads | electron/server.ts:4922 | TestCtGenB24DeleteDuringGoTurn, TestCtTerminalThreadDeleteKills, TestCtThreadsB46, TestThreadsCRUD |
-| GET | `/api/threads/:id` | threads | electron/server.ts:4909 | TestChatTurnStreamsAndPersists, TestCtGenB26GetWhileGenerating, TestCtThreadsB22, TestThreadsCRUD |
-| PUT | `/api/threads/:id` | threads | electron/server.ts:4920 | TestCtThreadsHTTPUpdate, TestThreadsCRUD |
-| POST | `/api/threads/:id/activate` | threads | electron/server.ts:4934 | TestCtThreadsB22, TestThreads2Activate |
-| POST | `/api/threads/:id/branch` | threads | electron/server.ts:4933 | TestCtThreadsB22, TestThreadFlowEditBranchesTheTree, TestThreads2Branch |
-| POST | `/api/threads/:id/compact` | threads | electron/server.ts:4936 | TestThreads2Compact, TestThreadsB97Golden |
-| DELETE | `/api/threads/:id/goal` | threads | electron/server.ts:4913 | TestCtGenB29Busy, TestCtThreadsB45, TestThreads2Goal |
-| GET | `/api/threads/:id/goal` | threads | electron/server.ts:4911 | TestCtThreadsB8GoalLoopFromMetadata, TestThreads2Goal |
-| PUT | `/api/threads/:id/goal` | threads | electron/server.ts:4912 | TestCtGenB29Busy, TestCtGenB29GoalStart, TestCtGenB31Goal, TestThreads2Goal, TestThreads2GoalStartsTurn |
-| DELETE | `/api/threads/:id/loop` | threads | electron/server.ts:4917 | TestCtThreadsB45, TestThreads2Loop |
-| GET | `/api/threads/:id/loop` | threads | electron/server.ts:4915 | TestCtThreadsB8GoalLoopFromMetadata, TestThreads2Loop |
-| PUT | `/api/threads/:id/loop` | threads | electron/server.ts:4916 | TestCtThreadsB45, TestThreads2Loop |
-| POST | `/api/threads/:id/regenerate-title` | threads | electron/server.ts:4937 |  |
-| PUT | `/api/threads/:id/sidebar-pin` | threads | electron/server.ts:4921 | TestCtThreadsHTTPSidebarPinOrder, TestThreads2SidebarPin |
-| POST | `/api/threads/:id/switch` | threads | electron/server.ts:4935 | TestCtThreadsB46, TestThreads2Switch |
-| GET | `/api/threads/:threadId/agent-crew` | threads | electron/server.ts:4943 | TestCtThreadsB51, TestThreads2ReadOnlyViews |
-| GET | `/api/threads/:threadId/context-usage` | threads | electron/server.ts:4945 | TestCtThreadsB49, TestThreads2ContextUsage |
-| GET | `/api/threads/:threadId/diff-stats` | threads | electron/server.ts:4947 | TestCtThreadsB8FileWritesAndDiffStats, TestThreads2FileWritesAndDiffStats |
-| GET | `/api/threads/:threadId/file-writes` | threads | electron/server.ts:4946 | TestCtThreadsB8FileWritesAndDiffStats, TestThreads2FileWritesAndDiffStats |
-| POST | `/api/threads/:threadId/inject-test-message` | threads | electron/server.ts:6319 | TestThreads2NotifyAndInject, TestThreadsB97Golden, TestWsMemoryInjectedMessage |
-| GET | `/api/threads/:threadId/messages` | threads | electron/server.ts:4940 | TestChatTurnStreamsAndPersists, TestCtThreadsHTTPMessages, TestThreadFlowRetryAndSwitchVersion, TestThreadsCRUD |
-| GET | `/api/threads/:threadId/missions/:missionId/harness` | threads | electron/server.ts:4944 | TestCtThreadsB8HarnessMissing, TestThreads2ReadOnlyViews |
-| POST | `/api/threads/:threadId/notify` | threads | electron/server.ts:6900 | TestCtGenB28Busy, TestCtGenB28Edit, TestCtGenB29Busy, TestCtGenB29ClaimNotify, TestCtGenB30Notice, TestCtGenB30WriteGate, TestThreadFlowStopMidStream, TestThreads2NotifyAndInject |
-| GET | `/api/threads/:threadId/providers/:providerId/acp-commands` | threads | electron/server.ts:7675 | TestThreads2ACPCommands, TestThreadsB97Golden |
-| POST | `/api/threads/:threadId/send-document` | threads | electron/server.ts:6860 | TestThreads2SendDocument, TestThreadsB97Golden |
-| POST | `/api/threads/:threadId/send-photo` | threads | electron/server.ts:6906 | TestThreads2SendPhoto, TestThreadsB97Golden |
-| POST | `/api/threads/:threadId/send-voice` | threads | electron/server.ts:8136 | TestCtVoiceB99 |
-| GET | `/api/threads/:threadId/subagent-messages` | threads | electron/server.ts:4941 | TestCtThreadsHTTPMessages, TestThreads2ReadOnlyViews |
-| GET | `/api/threads/:threadId/subagents/live` | threads | electron/server.ts:4942 | TestThreads2ReadOnlyViews, TestThreadsB97Golden |
-| GET | `/api/threads/:threadId/traces` | threads | electron/server.ts:4949 | TestCtThreadsB8Traces, TestMessagesTrace, TestThreads2ReadOnlyViews |
-| POST | `/api/threads/archive` | threads | electron/server.ts:4925 | TestCtThreadArchiveB54, TestCtThreadsB22RollbackWhileGenerating, TestThreads2Archive |
-| POST | `/api/threads/batch-delete` | threads | electron/server.ts:4923 | TestCtGenB28Busy, TestCtGenB29Busy, TestCtGenB31BatchDelete, TestThreads2BatchDelete |
-| GET | `/api/todos` | todos | electron/server.ts:8138 | TestTodosGet |
-| POST | `/api/todos` | todos | electron/server.ts:8139 | TestTodosWriteBroadcast |
-| DELETE | `/api/tool-cookies` | tool-cookies | electron/server.ts:6301 | TestCtToolCookies, TestCtToolCookiesWebFetch |
-| GET | `/api/tool-cookies` | tool-cookies | electron/server.ts:6289 | TestCtToolCookies |
-| POST | `/api/tool-cookies` | tool-cookies | electron/server.ts:6293 | TestCtToolCookies, TestCtToolCookiesWebFetch |
-| POST | `/api/tool-group-summary` | tool-group-summary | electron/server.ts:4919 | TestToolGroupSummaryCacheRead |
-| GET | `/api/tool-model` | tool-model | electron/server.ts:5064 | TestCtToolModelGet |
-| GET | `/api/tool-model/memory` | tool-model | electron/server.ts:5065 | TestCtToolModelGet |
-| POST | `/api/tool-model/test` | tool-model | electron/server.ts:5066 | TestCtToolModelTestB90, TestCtToolModelTestRun, TestCtToolModelTestValidation |
-| POST | `/api/tools/invoke` | tools | electron/server.ts:5069 | TestCtMCPClientSubscribeWS, TestCtToolsInvoke |
-| GET | `/api/tools/list` | tools | electron/server.ts:5070 | TestCtToolsList |
-| POST | `/api/tts/generate` | tts | electron/server.ts:7304 | TestTtsLocalStatusAndProviderErrors |
-| GET | `/api/tts/local-status` | tts | electron/server.ts:7032 | TestTtsB89SeededFiles, TestTtsLocalStatusAndProviderErrors |
-| POST | `/api/tts/setup` | tts | electron/server.ts:7107 |  |
-| POST | `/api/tts/speech/delete-model` | tts | electron/server.ts:7466 | TestTtsB89SeededFiles, TestTtsSpeechSplitAndValidation |
-| GET | `/api/tts/speech/engines` | tts | electron/server.ts:7477 | TestTtsB89SeededFiles, TestTtsSpeechEngines |
-| POST | `/api/tts/speech/engines/:id/cancel` | tts | electron/server.ts:7522 | TestTtsSpeechEngines |
-| POST | `/api/tts/speech/engines/:id/install` | tts | electron/server.ts:7510 | TestTtsSpeechEngines |
-| POST | `/api/tts/speech/engines/:id/remove` | tts | electron/server.ts:7528 | TestTtsB89SeededFiles, TestTtsSpeechEngines |
-| POST | `/api/tts/speech/ensure-model` | tts | electron/server.ts:7451 |  |
-| GET | `/api/tts/speech/events` | tts | electron/server.ts:7549 | TestTtsSpeechEventsStream |
-| GET | `/api/tts/speech/model-status` | tts | electron/server.ts:7544 | TestTtsB89SeededFiles, TestTtsSpeechSplitAndValidation |
-| POST | `/api/tts/speech/prewarm` | tts | electron/server.ts:7438 | TestTtsSpeechSplitAndValidation |
-| POST | `/api/tts/speech/reference-voice` | tts | electron/server.ts:7497 | TestTtsB89SeededFiles, TestTtsSpeechReferenceVoice |
-| POST | `/api/tts/speech/split` | tts | electron/server.ts:7409 | TestCtTtsSplitB56, TestTtsSpeechSplitAndValidation |
-| POST | `/api/tts/speech/synthesize` | tts | electron/server.ts:7423 | TestTtsSpeechSplitAndValidation |
-| POST | `/api/tts/test` | tts | electron/server.ts:7324 | TestTtsLocalStatusAndProviderErrors |
-| POST | `/api/update/check` | update | electron/server.ts:6355 | TestUpdateForwardedToNativeHost, TestUpdateStatusAndCheckFallback |
-| POST | `/api/update/download` | update | electron/server.ts:6365 |  |
-| POST | `/api/update/install` | update | electron/server.ts:6377 |  |
-| POST | `/api/update/native-host` | update | electron/server.ts:6344 | TestUpdateForwardedToNativeHost, TestUpdateNativeHostValidation |
-| GET | `/api/update/status` | update | electron/server.ts:6350 | TestUpdateForwardedToNativeHost, TestUpdateStatusAndCheckFallback |
-| GET | `/api/usage/migration-status` | usage | electron/server.ts:8129 | TestUsageMigration |
-| POST | `/api/usage/start-migration` | usage | electron/server.ts:8130 | TestCtUsageMigrationB55, TestUsageMigration |
-| GET | `/api/usage/stats` | usage | electron/server.ts:8128 | TestCtUsageStatsB53, TestUsageStats |
-| POST | `/api/voice/send` | voice | electron/server.ts:8133 | TestThreadsB97Golden, TestVoiceSend |
-| POST | `/api/voice-notes` | voice-notes | electron/server.ts:8135 | TestCtVoiceB99 |
-| POST | `/api/weixin/logout` | weixin | electron/server.ts:6848 | ?, TestWeixinNotConnected |
-| GET | `/api/weixin/qrcode` | weixin | electron/server.ts:6800 | ? |
-| GET | `/api/weixin/status` | weixin | electron/server.ts:6785 | ?, TestWeixinNotConnected |
-| GET | `/api/whisper/models` | whisper | electron/server.ts:8096 | TestWhisperModels |
-| DELETE | `/api/whisper/models/:modelId` | whisper | electron/server.ts:8098 | TestWhisperDeleteTraversal, TestWhisperModels |
-| POST | `/api/whisper/models/:modelId/download` | whisper | electron/server.ts:8097 | TestWhisperModels |
-| POST | `/api/window-capture` | window-capture | electron/server.ts:5139 | TestCtWindowCaptureB98, TestWindowCaptureViaNativeHost |
-| POST | `/api/window-capture/native-host` | window-capture | electron/server.ts:5133 | TestCtWindowCaptureB98, TestWindowCaptureNativeHostValidation, TestWindowCaptureViaNativeHost |
-| GET | `/api/workspaces` | workspaces | electron/server.ts:7985 | TestCtWorkspacesCRUD |
-| POST | `/api/workspaces` | workspaces | electron/server.ts:7986 | TestCtWorkspacesCRUD |
-| DELETE | `/api/workspaces/:id` | workspaces | electron/server.ts:8084 | TestCtWorkspacesCRUD |
-| GET | `/api/workspaces/:id` | workspaces | electron/server.ts:8082 | TestCtWorkspacesCRUD |
-| PUT | `/api/workspaces/:id` | workspaces | electron/server.ts:8083 | TestCtWorkspacesCRUD |
-| GET | `/api/workspaces/:id/favicon` | workspaces | electron/server.ts:8060 |  |
-| GET | `/api/workspaces/:id/files` | workspaces | electron/server.ts:7990 | TestCtWorkspacesFiles |
-| GET | `/api/workspaces/:id/files-binary/{*filePath}` | workspaces | electron/server.ts:7992 | TestCtWorkspacesFiles |
-| POST | `/api/workspaces/:id/files/copy` | workspaces | electron/server.ts:8002 | TestCtWorkspacesFiles, TestCtWorkspacesFilesContainment |
-| POST | `/api/workspaces/:id/files/mkdir` | workspaces | electron/server.ts:8000 | TestCtWorkspacesFiles |
-| POST | `/api/workspaces/:id/files/move` | workspaces | electron/server.ts:8003 | TestCtWorkspacesFiles, TestCtWorkspacesFilesContainment |
-| POST | `/api/workspaces/:id/files/rename` | workspaces | electron/server.ts:8001 | TestCtWorkspacesFiles, TestCtWorkspacesFilesContainment |
-| POST | `/api/workspaces/:id/files/touch` | workspaces | electron/server.ts:7999 | TestCtWorkspacesFiles |
-| DELETE | `/api/workspaces/:id/files/{*filePath}` | workspaces | electron/server.ts:8004 | TestCtWorkspacesFiles, TestCtWorkspacesFilesContainment |
-| GET | `/api/workspaces/:id/files/{*filePath}` | workspaces | electron/server.ts:7991 | TestCtWorkspacesFiles |
-| PUT | `/api/workspaces/:id/files/{*filePath}` | workspaces | electron/server.ts:7998 | TestCtWorkspacesFiles |
-| DELETE | `/api/workspaces/:id/git/branch` | workspaces | electron/server.ts:8035 | TestCtWorkspacesGitBasics |
-| GET | `/api/workspaces/:id/git/branches` | workspaces | electron/server.ts:8032 | TestCtWorkspacesGitBasics |
-| POST | `/api/workspaces/:id/git/checkout` | workspaces | electron/server.ts:8033 | TestCtWorkspacesGitBasics |
-| POST | `/api/workspaces/:id/git/commit` | workspaces | electron/server.ts:8029 | TestCtWorkspacesGitBasics |
-| GET | `/api/workspaces/:id/git/commit/:hash` | workspaces | electron/server.ts:8031 | TestCtWorkspacesGitBasics |
-| GET | `/api/workspaces/:id/git/conflicts` | workspaces | electron/server.ts:8069 | TestCtWorkspacesGitRebaseConflicts |
-| POST | `/api/workspaces/:id/git/conflicts/resolve` | workspaces | electron/server.ts:8070 | TestCtWorkspacesGitRebaseConflicts |
-| POST | `/api/workspaces/:id/git/conflicts/resolve-ai` | workspaces | electron/server.ts:8071 | TestCtWorkspacesGitAIB63, TestCtWorkspacesGitRebaseConflicts |
-| POST | `/api/workspaces/:id/git/conflicts/resolve-all-ai` | workspaces | electron/server.ts:8072 | TestCtWorkspacesGitAIB63, TestCtWorkspacesGitRebaseConflicts |
-| POST | `/api/workspaces/:id/git/create-branch` | workspaces | electron/server.ts:8034 | TestCtWorkspacesGitBasics |
-| GET | `/api/workspaces/:id/git/diff` | workspaces | electron/server.ts:8027 | TestCtWorkspacesGitBasics |
-| GET | `/api/workspaces/:id/git/diff-stats` | workspaces | electron/server.ts:8028 | TestCtWorkspacesGitBasics |
-| POST | `/api/workspaces/:id/git/discard` | workspaces | electron/server.ts:8026 | TestCtWorkspacesGitBasics |
-| POST | `/api/workspaces/:id/git/fetch` | workspaces | electron/server.ts:8039 | TestCtWorkspacesGitRemoteStash |
-| POST | `/api/workspaces/:id/git/generate-commit-message` | workspaces | electron/server.ts:8045 | TestCtWorkspacesGitAIB63, TestCtWorkspacesGitCommitMessage |
-| POST | `/api/workspaces/:id/git/init` | workspaces | electron/server.ts:8021 | TestCtWorkspacesGitBasics |
-| GET | `/api/workspaces/:id/git/is-repo` | workspaces | electron/server.ts:8020 | TestCtWorkspacesGitBasics |
-| GET | `/api/workspaces/:id/git/log` | workspaces | electron/server.ts:8030 | TestCtWorkspacesGitBasics |
-| POST | `/api/workspaces/:id/git/pull` | workspaces | electron/server.ts:8038 | TestCtWorkspacesGitRemoteStash |
-| POST | `/api/workspaces/:id/git/push` | workspaces | electron/server.ts:8037 | TestCtWorkspacesGitRemoteStash |
-| POST | `/api/workspaces/:id/git/rebase` | workspaces | electron/server.ts:8066 | TestCtWorkspacesGitRebaseConflicts |
-| POST | `/api/workspaces/:id/git/rebase/abort` | workspaces | electron/server.ts:8068 | TestCtWorkspacesGitRebaseConflicts |
-| POST | `/api/workspaces/:id/git/rebase/continue` | workspaces | electron/server.ts:8067 | TestCtWorkspacesGitRebaseConflicts |
-| GET | `/api/workspaces/:id/git/rebase/status` | workspaces | electron/server.ts:8065 | TestCtWorkspacesGitRebaseConflicts |
-| GET | `/api/workspaces/:id/git/remotes` | workspaces | electron/server.ts:8036 | TestCtWorkspacesGitRemoteStash |
-| POST | `/api/workspaces/:id/git/stage` | workspaces | electron/server.ts:8022 | TestCtWorkspacesGitBasics |
-| POST | `/api/workspaces/:id/git/stage-all` | workspaces | electron/server.ts:8024 | TestCtWorkspacesGitBasics |
-| GET | `/api/workspaces/:id/git/stash` | workspaces | electron/server.ts:8040 | TestCtWorkspacesGitRemoteStash |
-| POST | `/api/workspaces/:id/git/stash/apply` | workspaces | electron/server.ts:8043 | TestCtWorkspacesGitRemoteStash |
-| POST | `/api/workspaces/:id/git/stash/drop` | workspaces | electron/server.ts:8044 | TestCtWorkspacesGitRemoteStash |
-| POST | `/api/workspaces/:id/git/stash/pop` | workspaces | electron/server.ts:8042 | TestCtWorkspacesGitRemoteStash |
-| POST | `/api/workspaces/:id/git/stash/push` | workspaces | electron/server.ts:8041 | TestCtWorkspacesGitRemoteStash |
-| GET | `/api/workspaces/:id/git/status` | workspaces | electron/server.ts:8019 | TestCtWorkspacesGitBasics |
-| POST | `/api/workspaces/:id/git/unstage` | workspaces | electron/server.ts:8023 | TestCtWorkspacesGitBasics |
-| POST | `/api/workspaces/:id/git/unstage-all` | workspaces | electron/server.ts:8025 | TestCtWorkspacesGitBasics |
-| DELETE | `/api/workspaces/:id/git/worktrees` | workspaces | electron/server.ts:8050 | TestCtWorkspacesWorktrees |
-| GET | `/api/workspaces/:id/git/worktrees` | workspaces | electron/server.ts:8048 | TestCtWorkspacesWorktrees |
-| POST | `/api/workspaces/:id/git/worktrees` | workspaces | electron/server.ts:8049 | TestCtWorkspacesWorktrees |
-| GET | `/api/workspaces/:id/github/ci-logs` | workspaces | electron/server.ts:8062 | TestCtWorkspacesGitHubB33, TestCtWorkspacesGitHubOffline |
-| GET | `/api/workspaces/:id/github/pr` | workspaces | electron/server.ts:8054 | TestCtWorkspacesGitHubB33, TestCtWorkspacesGitHubOffline |
-| POST | `/api/workspaces/:id/github/pr` | workspaces | electron/server.ts:8055 | TestCtWorkspacesGitHubB33, TestCtWorkspacesGitHubOffline |
-| GET | `/api/workspaces/:id/github/pr/:number` | workspaces | electron/server.ts:8059 |  |
-| POST | `/api/workspaces/:id/github/pr/:number/checkout` | workspaces | electron/server.ts:8061 |  |
-| POST | `/api/workspaces/:id/github/pr/close` | workspaces | electron/server.ts:8057 | TestCtWorkspacesGitHubB33, TestCtWorkspacesGitHubOffline |
-| POST | `/api/workspaces/:id/github/pr/merge` | workspaces | electron/server.ts:8056 | TestCtWorkspacesGitHubB33, TestCtWorkspacesGitHubOffline |
-| GET | `/api/workspaces/:id/github/pr/refresh` | workspaces | electron/server.ts:8058 | TestCtWorkspacesGitHubB33, TestCtWorkspacesGitHubOffline |
+| GET | `/api/thread-labels` | thread-labels | electron/server.ts:7791 | TestThreadLabelsCRUD |
+| POST | `/api/thread-labels` | thread-labels | electron/server.ts:7792 | TestThreadLabelsCRUD |
+| DELETE | `/api/thread-labels/:id` | thread-labels | electron/server.ts:7796 | TestThreadLabelsCRUD |
+| GET | `/api/thread-labels/:id` | thread-labels | electron/server.ts:7794 | TestThreadLabelsCRUD |
+| PUT | `/api/thread-labels/:id` | thread-labels | electron/server.ts:7795 | TestThreadLabelsCRUD |
+| PUT | `/api/thread-labels/reorder` | thread-labels | electron/server.ts:7793 | TestThreadLabelsReorder |
+| GET | `/api/threads` | threads | electron/server.ts:4910 | TestCtThreadsHTTPList, TestThreadsCRUD |
+| POST | `/api/threads` | threads | electron/server.ts:4920 | TestCtThreadsHTTPCreate, TestThreadsCRUD |
+| DELETE | `/api/threads/:id` | threads | electron/server.ts:4924 | TestCtGenB24DeleteDuringGoTurn, TestCtTerminalThreadDeleteKills, TestCtThreadsB46, TestThreadsCRUD |
+| GET | `/api/threads/:id` | threads | electron/server.ts:4911 | TestChatTurnStreamsAndPersists, TestCtGenB26GetWhileGenerating, TestCtThreadsB22, TestThreadsCRUD |
+| PUT | `/api/threads/:id` | threads | electron/server.ts:4922 | TestCtThreadsHTTPUpdate, TestThreadsCRUD |
+| POST | `/api/threads/:id/activate` | threads | electron/server.ts:4936 | TestCtThreadsB22, TestThreads2Activate |
+| POST | `/api/threads/:id/branch` | threads | electron/server.ts:4935 | TestCtThreadsB22, TestThreadFlowEditBranchesTheTree, TestThreads2Branch |
+| POST | `/api/threads/:id/compact` | threads | electron/server.ts:4938 | TestThreads2Compact, TestThreadsB97Golden |
+| DELETE | `/api/threads/:id/goal` | threads | electron/server.ts:4915 | TestCtGenB29Busy, TestCtThreadsB45, TestThreads2Goal |
+| GET | `/api/threads/:id/goal` | threads | electron/server.ts:4913 | TestCtThreadsB8GoalLoopFromMetadata, TestThreads2Goal |
+| PUT | `/api/threads/:id/goal` | threads | electron/server.ts:4914 | TestCtGenB29Busy, TestCtGenB29GoalStart, TestCtGenB31Goal, TestThreads2Goal, TestThreads2GoalStartsTurn |
+| DELETE | `/api/threads/:id/loop` | threads | electron/server.ts:4919 | TestCtThreadsB45, TestThreads2Loop |
+| GET | `/api/threads/:id/loop` | threads | electron/server.ts:4917 | TestCtThreadsB8GoalLoopFromMetadata, TestThreads2Loop |
+| PUT | `/api/threads/:id/loop` | threads | electron/server.ts:4918 | TestCtThreadsB45, TestThreads2Loop |
+| POST | `/api/threads/:id/regenerate-title` | threads | electron/server.ts:4939 |  |
+| PUT | `/api/threads/:id/sidebar-pin` | threads | electron/server.ts:4923 | TestCtThreadsHTTPSidebarPinOrder, TestThreads2SidebarPin |
+| POST | `/api/threads/:id/switch` | threads | electron/server.ts:4937 | TestCtThreadsB46, TestThreads2Switch |
+| GET | `/api/threads/:threadId/agent-crew` | threads | electron/server.ts:4945 | TestCtThreadsB51, TestThreads2ReadOnlyViews |
+| GET | `/api/threads/:threadId/context-usage` | threads | electron/server.ts:4947 | TestCtThreadsB49, TestThreads2ContextUsage |
+| GET | `/api/threads/:threadId/diff-stats` | threads | electron/server.ts:4949 | TestCtThreadsB8FileWritesAndDiffStats, TestThreads2FileWritesAndDiffStats |
+| GET | `/api/threads/:threadId/file-writes` | threads | electron/server.ts:4948 | TestCtThreadsB8FileWritesAndDiffStats, TestThreads2FileWritesAndDiffStats |
+| POST | `/api/threads/:threadId/inject-test-message` | threads | electron/server.ts:6321 | TestThreads2NotifyAndInject, TestThreadsB97Golden, TestWsMemoryInjectedMessage |
+| GET | `/api/threads/:threadId/messages` | threads | electron/server.ts:4942 | TestChatTurnStreamsAndPersists, TestCtThreadsHTTPMessages, TestThreadFlowRetryAndSwitchVersion, TestThreadsCRUD |
+| GET | `/api/threads/:threadId/missions/:missionId/harness` | threads | electron/server.ts:4946 | TestCtThreadsB8HarnessMissing, TestThreads2ReadOnlyViews |
+| POST | `/api/threads/:threadId/notify` | threads | electron/server.ts:6902 | TestCtGenB28Busy, TestCtGenB28Edit, TestCtGenB29Busy, TestCtGenB29ClaimNotify, TestCtGenB30Notice, TestCtGenB30WriteGate, TestThreadFlowStopMidStream, TestThreads2NotifyAndInject |
+| GET | `/api/threads/:threadId/providers/:providerId/acp-commands` | threads | electron/server.ts:7677 | TestThreads2ACPCommands, TestThreadsB97Golden |
+| POST | `/api/threads/:threadId/send-document` | threads | electron/server.ts:6862 | TestThreads2SendDocument, TestThreadsB97Golden |
+| POST | `/api/threads/:threadId/send-photo` | threads | electron/server.ts:6908 | TestThreads2SendPhoto, TestThreadsB97Golden |
+| POST | `/api/threads/:threadId/send-voice` | threads | electron/server.ts:8138 | TestCtVoiceB99 |
+| GET | `/api/threads/:threadId/subagent-messages` | threads | electron/server.ts:4943 | TestCtThreadsHTTPMessages, TestThreads2ReadOnlyViews |
+| GET | `/api/threads/:threadId/subagents/live` | threads | electron/server.ts:4944 | TestThreads2ReadOnlyViews, TestThreadsB97Golden |
+| GET | `/api/threads/:threadId/traces` | threads | electron/server.ts:4951 | TestCtThreadsB8Traces, TestMessagesTrace, TestThreads2ReadOnlyViews |
+| POST | `/api/threads/archive` | threads | electron/server.ts:4927 | TestCtThreadArchiveB54, TestCtThreadsB22RollbackWhileGenerating, TestThreads2Archive |
+| POST | `/api/threads/batch-delete` | threads | electron/server.ts:4925 | TestCtGenB28Busy, TestCtGenB29Busy, TestCtGenB31BatchDelete, TestThreads2BatchDelete |
+| GET | `/api/todos` | todos | electron/server.ts:8140 | TestTodosGet |
+| POST | `/api/todos` | todos | electron/server.ts:8141 | TestTodosWriteBroadcast |
+| DELETE | `/api/tool-cookies` | tool-cookies | electron/server.ts:6303 | TestCtToolCookies, TestCtToolCookiesWebFetch |
+| GET | `/api/tool-cookies` | tool-cookies | electron/server.ts:6291 | TestCtToolCookies |
+| POST | `/api/tool-cookies` | tool-cookies | electron/server.ts:6295 | TestCtToolCookies, TestCtToolCookiesWebFetch |
+| POST | `/api/tool-group-summary` | tool-group-summary | electron/server.ts:4921 | TestToolGroupSummaryCacheRead |
+| GET | `/api/tool-model` | tool-model | electron/server.ts:5066 | TestCtToolModelGet |
+| GET | `/api/tool-model/memory` | tool-model | electron/server.ts:5067 | TestCtToolModelGet |
+| POST | `/api/tool-model/test` | tool-model | electron/server.ts:5068 | TestCtToolModelTestB90, TestCtToolModelTestRun, TestCtToolModelTestValidation |
+| POST | `/api/tools/invoke` | tools | electron/server.ts:5071 | TestCtMCPClientSubscribeWS, TestCtToolsInvoke |
+| GET | `/api/tools/list` | tools | electron/server.ts:5072 | TestCtToolsList |
+| POST | `/api/tts/generate` | tts | electron/server.ts:7306 | TestTtsLocalStatusAndProviderErrors |
+| GET | `/api/tts/local-status` | tts | electron/server.ts:7034 | TestTtsB89SeededFiles, TestTtsLocalStatusAndProviderErrors |
+| POST | `/api/tts/setup` | tts | electron/server.ts:7109 |  |
+| POST | `/api/tts/speech/delete-model` | tts | electron/server.ts:7468 | TestTtsB89SeededFiles, TestTtsSpeechSplitAndValidation |
+| GET | `/api/tts/speech/engines` | tts | electron/server.ts:7479 | TestTtsB89SeededFiles, TestTtsSpeechEngines |
+| POST | `/api/tts/speech/engines/:id/cancel` | tts | electron/server.ts:7524 | TestTtsSpeechEngines |
+| POST | `/api/tts/speech/engines/:id/install` | tts | electron/server.ts:7512 | TestTtsSpeechEngines |
+| POST | `/api/tts/speech/engines/:id/remove` | tts | electron/server.ts:7530 | TestTtsB89SeededFiles, TestTtsSpeechEngines |
+| POST | `/api/tts/speech/ensure-model` | tts | electron/server.ts:7453 |  |
+| GET | `/api/tts/speech/events` | tts | electron/server.ts:7551 | TestTtsSpeechEventsStream |
+| GET | `/api/tts/speech/model-status` | tts | electron/server.ts:7546 | TestTtsB89SeededFiles, TestTtsSpeechSplitAndValidation |
+| POST | `/api/tts/speech/prewarm` | tts | electron/server.ts:7440 | TestTtsSpeechSplitAndValidation |
+| POST | `/api/tts/speech/reference-voice` | tts | electron/server.ts:7499 | TestTtsB89SeededFiles, TestTtsSpeechReferenceVoice |
+| POST | `/api/tts/speech/split` | tts | electron/server.ts:7411 | TestCtTtsSplitB56, TestTtsSpeechSplitAndValidation |
+| POST | `/api/tts/speech/synthesize` | tts | electron/server.ts:7425 | TestTtsSpeechSplitAndValidation |
+| POST | `/api/tts/test` | tts | electron/server.ts:7326 | TestTtsLocalStatusAndProviderErrors |
+| POST | `/api/update/check` | update | electron/server.ts:6357 | TestUpdateForwardedToNativeHost, TestUpdateStatusAndCheckFallback |
+| POST | `/api/update/download` | update | electron/server.ts:6367 |  |
+| POST | `/api/update/install` | update | electron/server.ts:6379 |  |
+| POST | `/api/update/native-host` | update | electron/server.ts:6346 | TestUpdateForwardedToNativeHost, TestUpdateNativeHostValidation |
+| GET | `/api/update/status` | update | electron/server.ts:6352 | TestUpdateForwardedToNativeHost, TestUpdateStatusAndCheckFallback |
+| GET | `/api/usage/migration-status` | usage | electron/server.ts:8131 | TestUsageMigration |
+| POST | `/api/usage/start-migration` | usage | electron/server.ts:8132 | TestCtUsageMigrationB55, TestUsageMigration |
+| GET | `/api/usage/stats` | usage | electron/server.ts:8130 | TestCtUsageStatsB53, TestUsageStats |
+| POST | `/api/voice/send` | voice | electron/server.ts:8135 | TestThreadsB97Golden, TestVoiceSend |
+| POST | `/api/voice-notes` | voice-notes | electron/server.ts:8137 | TestCtVoiceB99 |
+| POST | `/api/weixin/logout` | weixin | electron/server.ts:6850 | ?, TestWeixinNotConnected |
+| GET | `/api/weixin/qrcode` | weixin | electron/server.ts:6802 | ? |
+| GET | `/api/weixin/status` | weixin | electron/server.ts:6787 | ?, TestWeixinNotConnected |
+| GET | `/api/whisper/models` | whisper | electron/server.ts:8098 | TestWhisperModels |
+| DELETE | `/api/whisper/models/:modelId` | whisper | electron/server.ts:8100 | TestWhisperDeleteTraversal, TestWhisperModels |
+| POST | `/api/whisper/models/:modelId/download` | whisper | electron/server.ts:8099 | TestWhisperModels |
+| POST | `/api/window-capture` | window-capture | electron/server.ts:5141 | TestCtWindowCaptureB98, TestWindowCaptureViaNativeHost |
+| POST | `/api/window-capture/native-host` | window-capture | electron/server.ts:5135 | TestCtWindowCaptureB98, TestWindowCaptureNativeHostValidation, TestWindowCaptureViaNativeHost |
+| GET | `/api/workspaces` | workspaces | electron/server.ts:7987 | TestCtWorkspacesCRUD |
+| POST | `/api/workspaces` | workspaces | electron/server.ts:7988 | TestCtWorkspacesCRUD |
+| DELETE | `/api/workspaces/:id` | workspaces | electron/server.ts:8086 | TestCtWorkspacesCRUD |
+| GET | `/api/workspaces/:id` | workspaces | electron/server.ts:8084 | TestCtWorkspacesCRUD |
+| PUT | `/api/workspaces/:id` | workspaces | electron/server.ts:8085 | TestCtWorkspacesCRUD |
+| GET | `/api/workspaces/:id/favicon` | workspaces | electron/server.ts:8062 |  |
+| GET | `/api/workspaces/:id/files` | workspaces | electron/server.ts:7992 | TestCtWorkspacesFiles |
+| GET | `/api/workspaces/:id/files-binary/{*filePath}` | workspaces | electron/server.ts:7994 | TestCtWorkspacesFiles |
+| POST | `/api/workspaces/:id/files/copy` | workspaces | electron/server.ts:8004 | TestCtWorkspacesFiles, TestCtWorkspacesFilesContainment |
+| POST | `/api/workspaces/:id/files/mkdir` | workspaces | electron/server.ts:8002 | TestCtWorkspacesFiles |
+| POST | `/api/workspaces/:id/files/move` | workspaces | electron/server.ts:8005 | TestCtWorkspacesFiles, TestCtWorkspacesFilesContainment |
+| POST | `/api/workspaces/:id/files/rename` | workspaces | electron/server.ts:8003 | TestCtWorkspacesFiles, TestCtWorkspacesFilesContainment |
+| POST | `/api/workspaces/:id/files/touch` | workspaces | electron/server.ts:8001 | TestCtWorkspacesFiles |
+| DELETE | `/api/workspaces/:id/files/{*filePath}` | workspaces | electron/server.ts:8006 | TestCtWorkspacesFiles, TestCtWorkspacesFilesContainment |
+| GET | `/api/workspaces/:id/files/{*filePath}` | workspaces | electron/server.ts:7993 | TestCtWorkspacesFiles |
+| PUT | `/api/workspaces/:id/files/{*filePath}` | workspaces | electron/server.ts:8000 | TestCtWorkspacesFiles |
+| DELETE | `/api/workspaces/:id/git/branch` | workspaces | electron/server.ts:8037 | TestCtWorkspacesGitBasics |
+| GET | `/api/workspaces/:id/git/branches` | workspaces | electron/server.ts:8034 | TestCtWorkspacesGitBasics |
+| POST | `/api/workspaces/:id/git/checkout` | workspaces | electron/server.ts:8035 | TestCtWorkspacesGitBasics |
+| POST | `/api/workspaces/:id/git/commit` | workspaces | electron/server.ts:8031 | TestCtWorkspacesGitBasics |
+| GET | `/api/workspaces/:id/git/commit/:hash` | workspaces | electron/server.ts:8033 | TestCtWorkspacesGitBasics |
+| GET | `/api/workspaces/:id/git/conflicts` | workspaces | electron/server.ts:8071 | TestCtWorkspacesGitRebaseConflicts |
+| POST | `/api/workspaces/:id/git/conflicts/resolve` | workspaces | electron/server.ts:8072 | TestCtWorkspacesGitRebaseConflicts |
+| POST | `/api/workspaces/:id/git/conflicts/resolve-ai` | workspaces | electron/server.ts:8073 | TestCtWorkspacesGitAIB63, TestCtWorkspacesGitRebaseConflicts |
+| POST | `/api/workspaces/:id/git/conflicts/resolve-all-ai` | workspaces | electron/server.ts:8074 | TestCtWorkspacesGitAIB63, TestCtWorkspacesGitRebaseConflicts |
+| POST | `/api/workspaces/:id/git/create-branch` | workspaces | electron/server.ts:8036 | TestCtWorkspacesGitBasics |
+| GET | `/api/workspaces/:id/git/diff` | workspaces | electron/server.ts:8029 | TestCtWorkspacesGitBasics |
+| GET | `/api/workspaces/:id/git/diff-stats` | workspaces | electron/server.ts:8030 | TestCtWorkspacesGitBasics |
+| POST | `/api/workspaces/:id/git/discard` | workspaces | electron/server.ts:8028 | TestCtWorkspacesGitBasics |
+| POST | `/api/workspaces/:id/git/fetch` | workspaces | electron/server.ts:8041 | TestCtWorkspacesGitRemoteStash |
+| POST | `/api/workspaces/:id/git/generate-commit-message` | workspaces | electron/server.ts:8047 | TestCtWorkspacesGitAIB63, TestCtWorkspacesGitCommitMessage |
+| POST | `/api/workspaces/:id/git/init` | workspaces | electron/server.ts:8023 | TestCtWorkspacesGitBasics |
+| GET | `/api/workspaces/:id/git/is-repo` | workspaces | electron/server.ts:8022 | TestCtWorkspacesGitBasics |
+| GET | `/api/workspaces/:id/git/log` | workspaces | electron/server.ts:8032 | TestCtWorkspacesGitBasics |
+| POST | `/api/workspaces/:id/git/pull` | workspaces | electron/server.ts:8040 | TestCtWorkspacesGitRemoteStash |
+| POST | `/api/workspaces/:id/git/push` | workspaces | electron/server.ts:8039 | TestCtWorkspacesGitRemoteStash |
+| POST | `/api/workspaces/:id/git/rebase` | workspaces | electron/server.ts:8068 | TestCtWorkspacesGitRebaseConflicts |
+| POST | `/api/workspaces/:id/git/rebase/abort` | workspaces | electron/server.ts:8070 | TestCtWorkspacesGitRebaseConflicts |
+| POST | `/api/workspaces/:id/git/rebase/continue` | workspaces | electron/server.ts:8069 | TestCtWorkspacesGitRebaseConflicts |
+| GET | `/api/workspaces/:id/git/rebase/status` | workspaces | electron/server.ts:8067 | TestCtWorkspacesGitRebaseConflicts |
+| GET | `/api/workspaces/:id/git/remotes` | workspaces | electron/server.ts:8038 | TestCtWorkspacesGitRemoteStash |
+| POST | `/api/workspaces/:id/git/stage` | workspaces | electron/server.ts:8024 | TestCtWorkspacesGitBasics |
+| POST | `/api/workspaces/:id/git/stage-all` | workspaces | electron/server.ts:8026 | TestCtWorkspacesGitBasics |
+| GET | `/api/workspaces/:id/git/stash` | workspaces | electron/server.ts:8042 | TestCtWorkspacesGitRemoteStash |
+| POST | `/api/workspaces/:id/git/stash/apply` | workspaces | electron/server.ts:8045 | TestCtWorkspacesGitRemoteStash |
+| POST | `/api/workspaces/:id/git/stash/drop` | workspaces | electron/server.ts:8046 | TestCtWorkspacesGitRemoteStash |
+| POST | `/api/workspaces/:id/git/stash/pop` | workspaces | electron/server.ts:8044 | TestCtWorkspacesGitRemoteStash |
+| POST | `/api/workspaces/:id/git/stash/push` | workspaces | electron/server.ts:8043 | TestCtWorkspacesGitRemoteStash |
+| GET | `/api/workspaces/:id/git/status` | workspaces | electron/server.ts:8021 | TestCtWorkspacesGitBasics |
+| POST | `/api/workspaces/:id/git/unstage` | workspaces | electron/server.ts:8025 | TestCtWorkspacesGitBasics |
+| POST | `/api/workspaces/:id/git/unstage-all` | workspaces | electron/server.ts:8027 | TestCtWorkspacesGitBasics |
+| DELETE | `/api/workspaces/:id/git/worktrees` | workspaces | electron/server.ts:8052 | TestCtWorkspacesWorktrees |
+| GET | `/api/workspaces/:id/git/worktrees` | workspaces | electron/server.ts:8050 | TestCtWorkspacesWorktrees |
+| POST | `/api/workspaces/:id/git/worktrees` | workspaces | electron/server.ts:8051 | TestCtWorkspacesWorktrees |
+| GET | `/api/workspaces/:id/github/ci-logs` | workspaces | electron/server.ts:8064 | TestCtWorkspacesGitHubB33, TestCtWorkspacesGitHubOffline |
+| GET | `/api/workspaces/:id/github/pr` | workspaces | electron/server.ts:8056 | TestCtWorkspacesGitHubB33, TestCtWorkspacesGitHubOffline |
+| POST | `/api/workspaces/:id/github/pr` | workspaces | electron/server.ts:8057 | TestCtWorkspacesGitHubB33, TestCtWorkspacesGitHubOffline |
+| GET | `/api/workspaces/:id/github/pr/:number` | workspaces | electron/server.ts:8061 |  |
+| POST | `/api/workspaces/:id/github/pr/:number/checkout` | workspaces | electron/server.ts:8063 |  |
+| POST | `/api/workspaces/:id/github/pr/close` | workspaces | electron/server.ts:8059 | TestCtWorkspacesGitHubB33, TestCtWorkspacesGitHubOffline |
+| POST | `/api/workspaces/:id/github/pr/merge` | workspaces | electron/server.ts:8058 | TestCtWorkspacesGitHubB33, TestCtWorkspacesGitHubOffline |
+| GET | `/api/workspaces/:id/github/pr/refresh` | workspaces | electron/server.ts:8060 | TestCtWorkspacesGitHubB33, TestCtWorkspacesGitHubOffline |
 | GET | `/api/workspaces/:id/pinned-references` | workspaces | electron/references/api.ts:511 | TestCtWorkspacesPinnedReferences |
 | PUT | `/api/workspaces/:id/pinned-references` | workspaces | electron/references/api.ts:526 | TestCtWorkspacesPinnedReferences |
-| GET | `/api/workspaces/:id/preview/detect` | workspaces | electron/server.ts:8015 | TestCtPreviewB33, TestCtWorkspacesPreview |
-| GET | `/api/workspaces/:id/preview/html-files` | workspaces | electron/server.ts:8016 | TestCtPreviewB33, TestCtWorkspacesPreview |
-| POST | `/api/workspaces/:id/preview/start` | workspaces | electron/server.ts:8012 | TestCtPreviewB73, TestCtWorkspacesPreview |
-| GET | `/api/workspaces/:id/preview/status` | workspaces | electron/server.ts:8014 | TestCtPreviewB73, TestCtWorkspacesPreview |
-| POST | `/api/workspaces/:id/preview/stop` | workspaces | electron/server.ts:8013 | TestCtPreviewB73, TestCtWorkspacesPreview |
+| GET | `/api/workspaces/:id/preview/detect` | workspaces | electron/server.ts:8017 | TestCtPreviewB33, TestCtWorkspacesPreview |
+| GET | `/api/workspaces/:id/preview/html-files` | workspaces | electron/server.ts:8018 | TestCtPreviewB33, TestCtWorkspacesPreview |
+| POST | `/api/workspaces/:id/preview/start` | workspaces | electron/server.ts:8014 | TestCtPreviewB73, TestCtWorkspacesPreview |
+| GET | `/api/workspaces/:id/preview/status` | workspaces | electron/server.ts:8016 | TestCtPreviewB73, TestCtWorkspacesPreview |
+| POST | `/api/workspaces/:id/preview/stop` | workspaces | electron/server.ts:8015 | TestCtPreviewB73, TestCtWorkspacesPreview |
 | GET | `/api/workspaces/:id/project-card` | workspaces | electron/projectCard.ts:480 | TestCtWorkspacesB48, TestCtWorkspacesProjectCard |
 | PUT | `/api/workspaces/:id/project-card` | workspaces | electron/projectCard.ts:492 | TestCtWorkspacesB48, TestCtWorkspacesProjectCard |
 | DELETE | `/api/workspaces/:id/project-card/consult` | workspaces | electron/projectCardConsult.ts:433 | TestCtWorkspacesConsultDraft |
 | GET | `/api/workspaces/:id/project-card/consult` | workspaces | electron/projectCardConsult.ts:427 | TestCtWorkspacesConsultDraft |
 | POST | `/api/workspaces/:id/project-card/consult` | workspaces | electron/projectCardConsult.ts:444 | TestCtWorkspacesConsultDraft |
-| POST | `/api/workspaces/:id/project-card/draft` | workspaces | electron/server.ts:8223 | TestCtWorkspacesConsultDraft |
+| POST | `/api/workspaces/:id/project-card/draft` | workspaces | electron/server.ts:8225 | TestCtWorkspacesConsultDraft |
 | POST | `/api/workspaces/:id/project-card/propose` | workspaces | electron/projectCard.ts:509 | TestCtWorkspacesB48, TestCtWorkspacesProjectCard |
 | POST | `/api/workspaces/:id/project-card/resolve-proposal` | workspaces | electron/projectCard.ts:531 | TestCtWorkspacesB48, TestCtWorkspacesProjectCard |
 | PUT | `/api/workspaces/:id/project-config` | workspaces | electron/projectCard.ts:553 | TestCtWorkspacesB48, TestCtWorkspacesProjectCard |
-| POST | `/api/workspaces/:id/worktree/cleanup` | workspaces | electron/server.ts:8075 | TestCtWorkspacesWorktrees |
-| POST | `/api/worktrunk/install` | worktrunk | electron/server.ts:8079 | TestCtWorktrunk |
-| GET | `/api/worktrunk/status` | worktrunk | electron/server.ts:8078 | TestCtWorktrunk |
+| POST | `/api/workspaces/:id/worktree/cleanup` | workspaces | electron/server.ts:8077 | TestCtWorkspacesWorktrees |
+| POST | `/api/worktrunk/install` | worktrunk | electron/server.ts:8081 | TestCtWorktrunk |
+| GET | `/api/worktrunk/status` | worktrunk | electron/server.ts:8080 | TestCtWorktrunk |
 | WS | `/api/herdr-remote/:rest` | herdr-remote | electron/herdr-remote/index.ts:287 | TestCtHerdrRemoteSocketUnknownPath |
-| WS | `/ws/browser-relay` | ws | electron/server.ts:19732 | TestChromeRelayOperations, TestChromeRelayTokenAndStatus, TestCtChromeRelayB37, TestWsBrowserRelayToken |
-| WS | `/ws/bun/:rest` | ws | electron/server.ts:19886 | TestCtBunB33, TestCtBunExecute, TestCtBunExecuteValidation, TestWsBunUnknownExecution |
-| WS | `/ws/chrome` | ws | electron/server.ts:19946 |  |
-| WS | `/ws/debug-sse` | ws | electron/server.ts:19722 | TestWsDebugSSEStreamsTurnDiagnostics, TestWsSilentBroadcastChannels |
+| WS | `/ws/browser-relay` | ws | electron/server.ts:19741 | TestChromeRelayOperations, TestChromeRelayTokenAndStatus, TestCtChromeRelayB37, TestWsBrowserRelayToken |
+| WS | `/ws/bun/:rest` | ws | electron/server.ts:19895 | TestCtBunB33, TestCtBunExecute, TestCtBunExecuteValidation, TestWsBunUnknownExecution |
+| WS | `/ws/chrome` | ws | electron/server.ts:19955 |  |
+| WS | `/ws/debug-sse` | ws | electron/server.ts:19731 | TestWsDebugSSEStreamsTurnDiagnostics, TestWsSilentBroadcastChannels |
 | WS | `/ws/handoff/tool-approvals` | ws | electron/relay-e2e-responder.ts:364 (+2) | TestCtToolApprovalApprove, TestWsHandoffUserQuestions |
 | WS | `/ws/handoff/user-questions` | ws | electron/relay-e2e-responder.ts:364 (+2) | TestWsHandoffUserQuestions |
 | WS | `/ws/herdr` | ws | electron/herdr/index.ts:1696 | TestWsHerdrOffline |
 | WS | `/ws/herdr/chat` | ws | electron/herdr/index.ts:1701 | TestWsHerdrOffline |
 | WS | `/ws/herdr/screen` | ws | electron/herdr/index.ts:1706 | TestWsHerdrOffline |
-| WS | `/ws/iab-host` | ws | electron/server.ts:19905 (+1) | TestCtIabHostB66, TestIabNativeHostForwarding, TestIabNativeHostReplaced, TestWsIabHostRelay |
-| WS | `/ws/iab-rtc-bridge` | ws | electron/server.ts:19902 | TestIabRtcBridgeToken, TestWsIabRtcBridgeBadToken |
-| WS | `/ws/iab/:rest` | ws | electron/server.ts:19924 (+1) | TestCtIabHostB66, TestIabLiveRelayedToHost, TestIabLiveSocket, TestWsIabHostRelay, TestWsIabNoHost |
-| WS | `/ws/mcp-resources` | ws | electron/server.ts:19713 | TestCtMCPClientSubscribeWS, TestWsSilentBroadcastChannels |
-| WS | `/ws/memory` | ws | electron/server.ts:19695 | TestMemoriesRebuild, TestMemoriesSleepCycle, TestThreads2NotifyAndInject, TestWsMemoryInjectedMessage, TestWsSilentBroadcastChannels |
-| WS | `/ws/plugins` | ws | electron/server.ts:19930 | TestCtPluginsInputBox, TestCtPluginsProgress, TestCtPluginsUIHost, TestWsPluginsHello |
-| WS | `/ws/preview/:rest` | ws | electron/server.ts:19960 | TestCtPreviewB73, TestCtWorkspacesPreview, TestWsPreviewUnknownWorkspace |
-| WS | `/ws/providers` | ws | electron/server.ts:19686 | TestProvidersCRUD, TestWsProvidersFanOut, TestWsSilentBroadcastChannels |
-| WS | `/ws/screen` | ws | electron/server.ts:19933 | TestWsScreenOffline |
-| WS | `/ws/settings` | ws | electron/server.ts:19655 | TestSettingsWSBroadcast, TestThreadLabelsCRUD, TestThreadLabelsReorder, TestWsSettingsThemePreviewFanOut |
-| WS | `/ws/simulator/:rest` | ws | electron/server.ts:19955 | TestSimulatorLiveSocketBadID, TestWsSimulatorOffline |
-| WS | `/ws/skills` | ws | electron/server.ts:19704 | TestCtSkillsPersonal, TestWsSilentBroadcastChannels, TestWsSkillsRefreshBroadcast |
-| WS | `/ws/team` | ws | electron/server.ts:19642 | TestWsTeamStatusOnConnect |
-| WS | `/ws/terminal/:rest` | ws | electron/server.ts:19752 | TestCtTerminalSessionAndSocket, TestCtTerminalSharedGrid, TestCtTerminalShellExit, TestCtTerminalSocketFrames, TestCtTerminalValidation, TestWsTerminalSession |
-| WS | `/ws/threads` | ws | electron/server.ts:19615 (+1) | ?, TestChatTurnStreamsAndPersists, TestChatTurnToolCallRoundTrip, TestChatTurnUnknownModel, TestChatTurnUpstreamError, TestCtCronRunIsolated, TestCtCronScheduledFireIsolated, TestCtCronScheduledFireMain, TestCtGenB23Control, TestCtGenB24ControlsRaceCompletion, TestCtGenB24DeleteDuringGoTurn, TestCtGenB24NodeAndGoTurns, TestCtGenB24NodeDiesDuringGoTurn, TestCtGenB24ServedBy, TestCtGenB25SendRetryEdit, TestCtGenB26Send, TestCtGenB27, TestCtGenB28Busy, TestCtGenB28Close, TestCtGenB28CronStop, TestCtGenB28Edit, TestCtGenB28LateSteer, TestCtGenB28LiveCheck, TestCtGenB28SafetyNet, TestCtGenB28Stop, TestCtGenB28TakenOver, TestCtGenB29Busy, TestCtGenB29ClaimNotify, TestCtGenB29NoLag, TestCtGenB30Notice, TestCtGenB30SteerBodies, TestCtGenB30SteerOverCap, TestCtGenB30WriteGate, TestCtGenB31BatchDelete, TestCtGenB31GenSet, TestCtPromptAppsExecute, TestCtTerminalSessionAndSocket, TestCtTerminalShellExit, TestCtThreadsHTTPCreate, TestCtVoiceB99, TestMessagesReactions, TestPlanLifecycle, TestRearviewTurnEntryAndFreeze, TestThreadFlowEditBranchesTheTree, TestThreadFlowModelFallbackAndErrors, TestThreadFlowRegenerate, TestThreadFlowRetryAndSwitchVersion, TestThreadFlowRetryDuringGenerationSupersedes, TestThreadFlowSteering, TestThreadFlowStopIdleIsReset, TestThreadFlowStopMidStream, TestThreads2BatchDelete, TestThreads2Branch, TestThreads2Compact, TestThreads2Goal, TestThreads2GoalStartsTurn, TestThreads2Loop, TestThreads2NotifyAndInject, TestThreads2SendDocument, TestThreads2SendPhoto, TestThreads2SidebarPin, TestThreadsCRUD, TestThreadsWSSnapshotOnConnect, TestTodosWriteBroadcast |
-| WS | `/ws/workspace/:rest` | ws | electron/server.ts:19798 | TestWsWorkspaceFileWatch |
+| WS | `/ws/iab-host` | ws | electron/server.ts:19914 (+1) | TestCtIabHostB66, TestIabNativeHostForwarding, TestIabNativeHostReplaced, TestWsIabHostRelay |
+| WS | `/ws/iab-rtc-bridge` | ws | electron/server.ts:19911 | TestIabRtcBridgeToken, TestWsIabRtcBridgeBadToken |
+| WS | `/ws/iab/:rest` | ws | electron/server.ts:19933 (+1) | TestCtIabHostB66, TestIabLiveRelayedToHost, TestIabLiveSocket, TestWsIabHostRelay, TestWsIabNoHost |
+| WS | `/ws/mcp-resources` | ws | electron/server.ts:19722 | TestCtMCPClientSubscribeWS, TestWsSilentBroadcastChannels |
+| WS | `/ws/memory` | ws | electron/server.ts:19704 | TestMemoriesRebuild, TestMemoriesSleepCycle, TestThreads2NotifyAndInject, TestWsMemoryInjectedMessage, TestWsSilentBroadcastChannels |
+| WS | `/ws/plugins` | ws | electron/server.ts:19939 | TestCtPluginsInputBox, TestCtPluginsProgress, TestCtPluginsUIHost, TestWsPluginsHello |
+| WS | `/ws/preview/:rest` | ws | electron/server.ts:19969 | TestCtPreviewB73, TestCtWorkspacesPreview, TestWsPreviewUnknownWorkspace |
+| WS | `/ws/providers` | ws | electron/server.ts:19695 | TestProvidersCRUD, TestWsProvidersFanOut, TestWsSilentBroadcastChannels |
+| WS | `/ws/screen` | ws | electron/server.ts:19942 | TestWsScreenOffline |
+| WS | `/ws/settings` | ws | electron/server.ts:19664 | TestSettingsWSBroadcast, TestThreadLabelsCRUD, TestThreadLabelsReorder, TestWsSettingsThemePreviewFanOut |
+| WS | `/ws/simulator/:rest` | ws | electron/server.ts:19964 | TestSimulatorLiveSocketBadID, TestWsSimulatorOffline |
+| WS | `/ws/skills` | ws | electron/server.ts:19713 | TestCtSkillsPersonal, TestWsSilentBroadcastChannels, TestWsSkillsRefreshBroadcast |
+| WS | `/ws/team` | ws | electron/server.ts:19651 | TestWsTeamStatusOnConnect |
+| WS | `/ws/terminal/:rest` | ws | electron/server.ts:19761 | TestCtTerminalSessionAndSocket, TestCtTerminalSharedGrid, TestCtTerminalShellExit, TestCtTerminalSocketFrames, TestCtTerminalValidation, TestWsTerminalSession |
+| WS | `/ws/threads` | ws | electron/server.ts:19624 (+1) | ?, TestChatTurnStreamsAndPersists, TestChatTurnToolCallRoundTrip, TestChatTurnUnknownModel, TestChatTurnUpstreamError, TestCtCronRunIsolated, TestCtCronScheduledFireIsolated, TestCtCronScheduledFireMain, TestCtGenB23Control, TestCtGenB24ControlsRaceCompletion, TestCtGenB24DeleteDuringGoTurn, TestCtGenB24NodeAndGoTurns, TestCtGenB24NodeDiesDuringGoTurn, TestCtGenB24ServedBy, TestCtGenB25SendRetryEdit, TestCtGenB26Send, TestCtGenB27, TestCtGenB28Busy, TestCtGenB28Close, TestCtGenB28CronStop, TestCtGenB28Edit, TestCtGenB28LateSteer, TestCtGenB28LiveCheck, TestCtGenB28SafetyNet, TestCtGenB28Stop, TestCtGenB28TakenOver, TestCtGenB29Busy, TestCtGenB29ClaimNotify, TestCtGenB29NoLag, TestCtGenB30Notice, TestCtGenB30SteerBodies, TestCtGenB30SteerOverCap, TestCtGenB30WriteGate, TestCtGenB31BatchDelete, TestCtGenB31GenSet, TestCtPromptAppsExecute, TestCtTerminalSessionAndSocket, TestCtTerminalShellExit, TestCtThreadsHTTPCreate, TestCtVoiceB99, TestMessagesReactions, TestPlanLifecycle, TestRearviewTurnEntryAndFreeze, TestThreadFlowEditBranchesTheTree, TestThreadFlowModelFallbackAndErrors, TestThreadFlowRegenerate, TestThreadFlowRetryAndSwitchVersion, TestThreadFlowRetryDuringGenerationSupersedes, TestThreadFlowSteering, TestThreadFlowStopIdleIsReset, TestThreadFlowStopMidStream, TestThreads2BatchDelete, TestThreads2Branch, TestThreads2Compact, TestThreads2Goal, TestThreads2GoalStartsTurn, TestThreads2Loop, TestThreads2NotifyAndInject, TestThreads2SendDocument, TestThreads2SendPhoto, TestThreads2SidebarPin, TestThreadsCRUD, TestThreadsWSSnapshotOnConnect, TestTodosWriteBroadcast |
+| WS | `/ws/workspace/:rest` | ws | electron/server.ts:19807 | TestWsWorkspaceFileWatch |
 
 ## Runtime-bound routes
 

@@ -137,6 +137,13 @@ var nativeSchemas = map[string][]nvField{
 		nvDef(nvField{name: "limit", kind: nvInt, positive: true, max: 50}, float64(20)),
 	},
 	"SlashCommand": {{name: "command", kind: nvString, minLen: 1}},
+	"BrowserOpen":  {{name: "url", kind: nvURL}},
+	"BrowserClick": {nvStr("selector")},
+	"BrowserType": {
+		nvStr("selector"),
+		nvStr("text"),
+		nvDef(nvField{name: "pressEnter", kind: nvPlainBool}, false),
+	},
 	"AskUserQuestion": {{name: "questions", kind: nvObjArray, minItems: 1, item: []nvField{
 		nvStr("question"),
 		nvStr("header"),

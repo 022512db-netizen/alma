@@ -131,6 +131,11 @@ type TurnNativeTools struct {
 	// server writes the task records (ALMA_GO_TASKS_STORE) and Node did not
 	// set ALMA_NODE_TASK=1.
 	Task *TurnNativeTask `json:"task,omitempty"`
+	// Browser is set when Go may run BrowserOpen, BrowserClick and
+	// BrowserType (native_browser.go): the native app's server, whose
+	// Browser* tools go to the in-app browser host Go holds, and
+	// ALMA_NODE_BROWSER_TOOLS is not 1.
+	Browser *struct{} `json:"browser,omitempty"`
 }
 
 // TurnNativeTask: Run is set when Go may run the subagent itself too

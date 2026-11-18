@@ -375,6 +375,13 @@ func New(cfg Config) *Server {
 			}
 			return s.MCP
 		}
+		// The in-app browser host, once the iab routes made it (below).
+		tr.IAB = func() turns.IABHost {
+			if s.Iab == nil {
+				return nil
+			}
+			return s.Iab
+		}
 		// The claude-subscription fetch takes its tokens and cloaking from
 		// s.ClaudeSub (set further down, when Go owns the tokens).
 		tr.ClaudeSub = func() turns.ClaudeSubAuth {

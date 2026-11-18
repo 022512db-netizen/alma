@@ -128,6 +128,7 @@ import { terminalEnv } from './terminalEnv';
 import { GoTerminalBridge, registerGoTerminalBridge } from './goTerminalBridge';
 import { coalesceLatest } from './tools/coalesceStream';
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
+import { usesNativeIabBrowser } from './tools/nativeIabBrowser'; // go-bridge(turns): native_browser.go
 import { focusedWindowShowsThread } from './notificationVisibility';
 import { indexMessageTimeClues } from './references/timeClues';
 import { setTimeClueTextGenerator } from './references/timeClueModel';
@@ -16866,6 +16867,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 // subagent itself (go-task-run.ts; ALMA_NODE_TASK_RUN=1: executeAgent runs it).
                 if (goTasksMirrorOn() && GO_TASKS_STORE && process.env.ALMA_NODE_TASK !== '1')
                     Object.assign(ask, { task: process.env.ALMA_NODE_TASK_RUN === '1' ? {} : { run: true } });
+                // BrowserOpen/Click/Type: in the native app's server they go to the in-app browser host, which Go holds (native_browser.go).
+                if (usesNativeIabBrowser() && process.env.ALMA_NODE_BROWSER_TOOLS !== '1') Object.assign(ask, { browser: {} });
                 const local =
                     !!root &&
                     path.isAbsolute(root) &&
@@ -16907,6 +16910,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         ? cfg.taskOutput !== undefined
                       : kind === 'Task'
                         ? cfg.task !== undefined
+                      : kind === 'BrowserOpen' || kind === 'BrowserClick' || kind === 'BrowserType'
+                        ? cfg.browser !== undefined
                       : cfg.root === undefined
                         ? false
                         : kind === 'Bash' || kind === 'BashOutput' || kind === 'KillShell'
