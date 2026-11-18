@@ -286,7 +286,7 @@ func (a *App) mzUserSource(msgID, text string) string {
 			text = b.String()
 		}
 	}
-	return mzBreaks(text)
+	return mzBreaks(mzBlockEnds(text)) // mz_blockends.go
 }
 
 // mzBreaks is remark-breaks: a line break within a paragraph is a hard
