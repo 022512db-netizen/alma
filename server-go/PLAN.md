@@ -10412,11 +10412,30 @@ handed back to /turn/tool.
   settings load, so hashline mode tagged Read lines while the model kept
   the str_replace Edit; Edit is now a getter on the wrapped set.
   Contract: ct_hashline_tools_test.go.
+- PresentationListDesigns, PresentationListLayouts and PresentationListIcons
+  (native_presentation.go): catalog searches with no side effects, run in
+  Go when Node sends nativeTools.presentation (ALMA_NODE_PRESENTATION_TOOLS
+  not 1, and Node's default collator orders the sorted Lucide names as
+  their code units do — the icon ties sort by localeCompare, which a
+  tailored locale such as Danish "aa" would reorder). designCatalog.ts,
+  layoutCatalog.ts and the icon names are copied into
+  presentation_catalog.json with 30 recorded cases
+  (electron/tools/presentationCatalog.go.test.ts,
+  UPDATE_PRESENTATION_CATALOG=1; it also checks every catalog word
+  lowercases alike in JS and Go). JS toLowerCase is copied for A-Z only; a
+  query with İ or the Kelvin sign (the code points JS lowercases into
+  ASCII) goes to Node. The standard canvas' Number(x.toFixed(3)) rounds
+  the double's exact value half up (big.Rat). Contract:
+  ct_presentation_tools_test.go.
 - Still handed to Node over /turn/tool (checked against builtInTools,
   2026-11-19):
   - every Browser* tool outside the native app (Electron's
     BrowserWindow);
-  - the 10 Presentation* tools;
+  - seven Presentation* tools: Create and UpsertSlide (the pptx compiler
+    in a worker, renderer install), Validate (its zod contract and
+    layout heuristics), Render (LibreOffice), Review (the vision model),
+    InspectTemplate (JSZip, and a regex RE2 can't run) and
+    ExtractMaterial (document extraction);
   - run_script (PTC) and plugin tools.
   - notebookEdit, enterPlanMode, exitPlanMode, operateMemory,
     createThread and deleteThread are in electron/tools but not in

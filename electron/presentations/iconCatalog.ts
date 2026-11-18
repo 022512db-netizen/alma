@@ -15,6 +15,19 @@ function tokens(value: string): string[] {
         .filter(Boolean);
 }
 
+let codeUnitOrder: boolean | undefined;
+
+/**
+ * Whether this process's localeCompare (findPresentationIcons' tie-break)
+ * orders the icon names as their code units do. The Go turn's copy
+ * (native_presentation.go) sorts by code units, so it only takes the tool
+ * when this holds (it can fail under a tailored locale, e.g. Danish "aa").
+ */
+export function presentationIconOrderIsCodeUnitOrder(): boolean {
+    codeUnitOrder ??= iconNames.every((name, i) => i === 0 || iconNames[i - 1].localeCompare(name) < 0);
+    return codeUnitOrder;
+}
+
 export function findPresentationIcons(query: string, limit = 24): PresentationIconResult[] {
     const queryTokens = tokens(query);
     return iconNames

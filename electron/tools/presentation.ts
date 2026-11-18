@@ -18,6 +18,7 @@ import { getConfiguredVisionModel } from '../vision-model';
 import { parseModelString } from '../model-utils';
 import { getAIModelByProviderId } from '../ai-model';
 import { getWorkspaceRoot, relativeToWorkspace, resolveWorkspacePath } from './utils';
+import { tagNativeTool } from './nativeTool';
 
 const createInputSchema = z.object({
     output_path: z.string().min(1).describe('Destination .pptx path, relative to the workspace or absolute'),
@@ -437,3 +438,8 @@ export const presentationListIconsTool = tool({
     ),
     execute: async ({ query, limit }) => ({ icons: findPresentationIcons(query, limit) }),
 });
+
+// go-bridge(turns): native_presentation.go (the other Presentation* tools stay in Node).
+tagNativeTool(presentationListDesignsTool, 'PresentationListDesigns');
+tagNativeTool(presentationListLayoutsTool, 'PresentationListLayouts');
+tagNativeTool(presentationListIconsTool, 'PresentationListIcons');

@@ -210,6 +210,7 @@ import type {
     ToolOutputStreamingDelta,
 } from './streaming-delta-types';
 import { runWithWorkspaceAsync, runWithWorkspace, enterWorkspace, setHashlineEnabled, isHashlineEnabled, setWorkspaceHostLookup, getWorkspaceHostId, getWorkspaceRoot, DEFAULT_WORKSPACE_ROOT } from './tools/utils';
+import { presentationIconOrderIsCodeUnitOrder } from './presentations/iconCatalog';
 import * as remoteHostService from './remote/remoteHostService';
 import { browseLocalDirectory, LocalBrowseError } from './localDirectoryBrowse';
 import { listSshConfigHosts } from './remote/sshConfig';
@@ -16879,6 +16880,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     Object.assign(ask, { task: process.env.ALMA_NODE_TASK_RUN === '1' ? {} : { run: true } });
                 // Hashline mode: Go's Read prefixes LINE#HASH and Go runs the hashline Edit (native_hashline.go).
                 if (isHashlineEnabled() && process.env.ALMA_NODE_HASHLINE_TOOLS !== '1') Object.assign(ask, { hashline: {} });
+                // PresentationList*: catalog searches (native_presentation.go); icon ties sort by this locale's localeCompare.
+                if (process.env.ALMA_NODE_PRESENTATION_TOOLS !== '1' && presentationIconOrderIsCodeUnitOrder()) Object.assign(ask, { presentation: {} });
                 // Browser*: in the native app's server they go to the in-app browser host, which Go holds (native_browser.go).
                 if (usesNativeIabBrowser() && process.env.ALMA_NODE_BROWSER_TOOLS !== '1') Object.assign(ask, { browser: {} });
                 // ChromeRelay*: Go owns the extension's socket, so Go runs them on its hub (native_chromerelay.go).
@@ -16928,6 +16931,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         ? cfg.chromeRelay !== undefined
                       : kind.startsWith('Browser')
                         ? cfg.browser !== undefined
+                      : kind.startsWith('PresentationList')
+                        ? cfg.presentation !== undefined
                       : cfg.root === undefined
                         ? false
                         : kind === 'Bash' || kind === 'BashOutput' || kind === 'KillShell'

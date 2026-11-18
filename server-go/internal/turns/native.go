@@ -46,7 +46,8 @@ func browserKind(kind string) bool {
 // nativeNeedsRoot: the kinds that work in the turn's local workspace.
 func nativeNeedsRoot(kind string) bool {
 	switch kind {
-	case "AttemptCompletion", "widgetRenderer", "pieChart", "barChart", "widgetReadme", "Skill", "ToolSearch", "AskUserQuestion", "TaskOutput", "Task":
+	case "AttemptCompletion", "widgetRenderer", "pieChart", "barChart", "widgetReadme", "Skill", "ToolSearch", "AskUserQuestion", "TaskOutput", "Task",
+		"PresentationListDesigns", "PresentationListLayouts", "PresentationListIcons":
 		return false
 	}
 	return !browserKind(kind) && !chromeRelayKind(kind)
@@ -84,6 +85,7 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		browserKind(kind) && nt.Browser == nil ||
 		chromeRelayKind(kind) && (nt.ChromeRelay == nil || t.chromeRelayHost() == nil) ||
 		kind == "EditHashline" && nt.Hashline == nil ||
+		strings.HasPrefix(kind, "PresentationList") && nt.Presentation == nil ||
 		kind == "Task" && (nt.Task == nil || !t.r.Tasks.Ready() || t.r.DB == nil) ||
 		kind == "ToolSearch" && (nt.ToolSearch == nil || t.r.ToolText == nil || t.r.MCP == nil || t.r.DB == nil) || !webKind && nativeNeedsRoot(kind) && !filepath.IsAbs(nt.Root) {
 		return nil, false, nil
@@ -157,6 +159,12 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		}
 	case "AttemptCompletion", "widgetRenderer", "pieChart", "barChart", "widgetReadme":
 		run = func(c context.Context) (any, error) { return genUIRun(kind, in) }
+	case "PresentationListDesigns", "PresentationListLayouts", "PresentationListIcons":
+		out, ok := presentationRun(kind, in)
+		if !ok {
+			return nil, false, nil
+		}
+		run = func(context.Context) (any, error) { return out, nil }
 	case "Skill":
 		sk := nt.Skills
 		run = func(c context.Context) (any, error) { return skillRun(sk, in) }

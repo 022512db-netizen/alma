@@ -80,6 +80,20 @@ var nativeSchemas = map[string][]nvField{
 		nvDef(nvField{name: "replace_all", kind: nvBool}, false),
 	},
 	// edit.ts hashlineInputSchema (hashline mode's Edit).
+	"PresentationListDesigns": {
+		nvDef(nvStr("query"), ""),
+		nvDef(nvField{name: "limit", kind: nvInt, positive: true, max: 8}, float64(4)),
+	},
+	"PresentationListLayouts": {
+		nvDef(nvStr("query"), ""),
+		nvOpt(nvField{name: "role", kind: nvString, enum: []string{"hero", "supporting", "data", "transition", "summary"}}),
+		nvDef(nvField{name: "layout", kind: nvString, enum: []string{"wide", "standard"}}, "wide"),
+		nvDef(nvField{name: "limit", kind: nvInt, positive: true, max: 10}, float64(6)),
+	},
+	"PresentationListIcons": {
+		nvDef(nvStr("query"), ""),
+		nvDef(nvField{name: "limit", kind: nvInt, positive: true, max: 50}, float64(24)),
+	},
 	"EditHashline": {
 		nvStr("path"),
 		{name: "edits", kind: nvObjArray, minItems: 1, item: []nvField{

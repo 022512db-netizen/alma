@@ -144,6 +144,10 @@ type TurnNativeTools struct {
 	// and ALMA_NODE_HASHLINE_TOOLS is not 1: Go's Read prefixes LINE#HASH
 	// and Go runs the hashline Edit tool (native_hashline.go).
 	Hashline *struct{} `json:"hashline,omitempty"`
+	// Presentation is set unless ALMA_NODE_PRESENTATION_TOOLS is 1 (or Node's
+	// locale orders the icon names unlike code units): Go answers
+	// PresentationListDesigns/Layouts/Icons (native_presentation.go).
+	Presentation *struct{} `json:"presentation,omitempty"`
 }
 
 // TurnNativeTask: Run is set when Go may run the subagent itself too

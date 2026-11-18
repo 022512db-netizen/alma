@@ -16,6 +16,20 @@
       "new_string",
       "replace_all"
     ],
+    "PresentationListDesigns": [
+      "query",
+      "limit"
+    ],
+    "PresentationListLayouts": [
+      "query",
+      "role",
+      "layout",
+      "limit"
+    ],
+    "PresentationListIcons": [
+      "query",
+      "limit"
+    ],
     "EditHashline": [
       "path",
       "edits"
@@ -1621,6 +1635,139 @@
             "pos": null
           }
         ]
+      },
+      "output": null
+    },
+    {
+      "tool": "PresentationListDesigns",
+      "input": {},
+      "output": {
+        "query": "",
+        "limit": 4
+      }
+    },
+    {
+      "tool": "PresentationListDesigns",
+      "input": {
+        "limit": 8,
+        "query": "ai",
+        "x": 1
+      },
+      "output": {
+        "query": "ai",
+        "limit": 8
+      }
+    },
+    {
+      "tool": "PresentationListDesigns",
+      "input": {
+        "limit": 9
+      },
+      "output": null
+    },
+    {
+      "tool": "PresentationListDesigns",
+      "input": {
+        "limit": 0
+      },
+      "output": null
+    },
+    {
+      "tool": "PresentationListDesigns",
+      "input": {
+        "limit": 2.5
+      },
+      "output": null
+    },
+    {
+      "tool": "PresentationListDesigns",
+      "input": {
+        "query": null
+      },
+      "output": null
+    },
+    {
+      "tool": "PresentationListLayouts",
+      "input": {},
+      "output": {
+        "query": "",
+        "layout": "wide",
+        "limit": 6
+      }
+    },
+    {
+      "tool": "PresentationListLayouts",
+      "input": {
+        "limit": 10,
+        "layout": "standard",
+        "role": "data",
+        "query": "q"
+      },
+      "output": {
+        "query": "q",
+        "role": "data",
+        "layout": "standard",
+        "limit": 10
+      }
+    },
+    {
+      "tool": "PresentationListLayouts",
+      "input": {
+        "role": "cover"
+      },
+      "output": null
+    },
+    {
+      "tool": "PresentationListLayouts",
+      "input": {
+        "layout": "square"
+      },
+      "output": null
+    },
+    {
+      "tool": "PresentationListLayouts",
+      "input": {
+        "limit": 11
+      },
+      "output": null
+    },
+    {
+      "tool": "PresentationListLayouts",
+      "input": {
+        "role": null
+      },
+      "output": null
+    },
+    {
+      "tool": "PresentationListIcons",
+      "input": {},
+      "output": {
+        "query": "",
+        "limit": 24
+      }
+    },
+    {
+      "tool": "PresentationListIcons",
+      "input": {
+        "limit": 50,
+        "query": "arrow"
+      },
+      "output": {
+        "query": "arrow",
+        "limit": 50
+      }
+    },
+    {
+      "tool": "PresentationListIcons",
+      "input": {
+        "limit": 51
+      },
+      "output": null
+    },
+    {
+      "tool": "PresentationListIcons",
+      "input": {
+        "query": 5
       },
       "output": null
     }
