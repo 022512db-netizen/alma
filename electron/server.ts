@@ -2,6 +2,7 @@
 // Patch ws.WebSocket for proxy support BEFORE discord.js loads (it captures ws.WebSocket at import time)
 import { parseThreadWindow } from './threadWindow';
 import { cronNextRunAt } from './services/cronNextRun';
+import { GENERATION_RETRY_MAX, GenerationRetryBudget } from './services/generationRetryBudget';
 import './ws-proxy-patch';
 import { unquoteTitle } from './title-quotes';
 import { wellFormedJsonStringify } from './well-formed-json';
@@ -797,8 +798,6 @@ const STREAM_INACTIVITY_TIMEOUT_MS = 60_000; // 60 seconds with no LLM streaming
 // per-tool timeouts are the primary bound (Claude Code resilience model).
 const TOOL_EXECUTION_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes
 const MAX_GENERATION_TIME_MS = 4 * 60 * 60 * 1000; // 4 hours max generation time (watchdog for runaway generations)
-const GENERATION_RETRY_MAX = 3;
-const GENERATION_RETRY_BASE_DELAY_MS = 1000;
 
 // Background-task → turn-resume tuning (see services/backgroundTaskResume.ts).
 const BG_RESUME_DEBOUNCE_MS = 1500; // batch near-simultaneous completions
@@ -27990,9 +27989,12 @@ Never:
         // Add retry logic for LLM_EMPTY_STREAM errors
         const MAX_EMPTY_STREAM_RETRIES = 3;
         let emptyStreamRetryCount = 0;
+        // Transient provider failures (dropped stream, 5xx/429, timeouts): counted
+        // per streak, reset by an attempt that persisted work (see the module).
+        const retryBudget = new GenerationRetryBudget();
 
         const executeWithRetry = async () => {
-            while (emptyStreamRetryCount < MAX_EMPTY_STREAM_RETRIES) {
+            for (;;) {
                 try {
                     if (turn.workspacePath) {
                         console.log(
@@ -28093,12 +28095,14 @@ Never:
 
                     // Handle stream inactivity timeout and other retryable API errors with exponential backoff
                     if (error instanceof Error && isRetryableError(error)) {
-                        emptyStreamRetryCount++; // Reuse the retry counter
+                        const canRetry = retryBudget.fail();
                         const isTimeout = error.message === 'STREAM_INACTIVITY_TIMEOUT';
                         const errorType = isTimeout ? 'stream inactivity timeout' : `retryable error (${error.message.slice(0, 80)})`;
-                        console.log(`[RETRY] ${errorType}, retry attempt ${emptyStreamRetryCount}/${MAX_EMPTY_STREAM_RETRIES}`);
-                        if (emptyStreamRetryCount >= GENERATION_RETRY_MAX) {
-                            console.error(`[RETRY] Max retries (${GENERATION_RETRY_MAX}) exceeded for ${errorType}`);
+                        console.log(
+                            `[RETRY] ${errorType}, retry attempt ${retryBudget.attempt}/${GENERATION_RETRY_MAX} (${retryBudget.failures} failure(s) this turn)`
+                        );
+                        if (!canRetry) {
+                            console.error(`[RETRY] Retries exhausted (${retryBudget.attempt} in a row, ${retryBudget.failures} this turn) for ${errorType}`);
                             this.activeGenerations.delete(threadId);
                             this.generationTimerResetRefs.delete(threadId);
                             this.acpPermissionDeniedThreads.delete(threadId);
@@ -28113,8 +28117,8 @@ Never:
                                 threadId,
                                 model,
                                 error: isTimeout
-                                    ? `Stream timed out after ${GENERATION_RETRY_MAX} attempts: ${describeStreamTimeout(error)}. The AI provider may be slow or experiencing issues; the idle timeout is adjustable in Settings → Network.`
-                                    : `Generation failed after ${GENERATION_RETRY_MAX} retries: ${error.message}`,
+                                    ? `Stream timed out after ${retryBudget.attempt} attempts: ${describeStreamTimeout(error)}. The AI provider may be slow or experiencing issues; the idle timeout is adjustable in Settings → Network.`
+                                    : `Generation failed after ${retryBudget.attempt} retries: ${error.message}`,
                                 // The status and, for a rate/usage limit, when it lifts; a
                                 // timeout keeps its own advice instead.
                                 ...(isTimeout ? {} : { details: toPublicGenerationError((error as any).originalError ?? error) }),
@@ -28125,9 +28129,9 @@ Never:
                             this.persistGenerationFailureNoticeForAutomatedTurn(threadId, opts?.source, error.message);
                             return;
                         }
-                        // Exponential backoff: 1s, 2s, 4s — but honor a provider Retry-After
+                        // Exponential backoff: 1s, 2s, 4s, … — but honor a provider Retry-After
                         // header when present (429/529), capped so a hostile value can't stall.
-                        const backoff = GENERATION_RETRY_BASE_DELAY_MS * Math.pow(2, emptyStreamRetryCount - 1);
+                        const backoff = retryBudget.backoffMs();
                         const retryAfter = getRetryAfterMs((error as any).originalError ?? error);
                         const delay = retryAfter !== null ? Math.min(Math.max(retryAfter, backoff), 60_000) : backoff;
                         console.log(`[RETRY] Waiting ${delay}ms before retry...${retryAfter !== null ? ` (Retry-After: ${retryAfter}ms)` : ''}`);
@@ -28160,6 +28164,8 @@ Never:
                         }
                         if (resumed.added > 0) {
                             console.log(`[RETRY] Resuming from ${resumed.added} message(s) persisted by the interrupted attempt`);
+                            // The provider answered before it failed: a new streak.
+                            retryBudget.progressed();
                         }
                         continue;
                     }
