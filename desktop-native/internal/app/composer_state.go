@@ -927,9 +927,22 @@ func (a *App) cmpSend(key, typ, text string, atts []*cmpAtt, onErr func(error)) 
 				a.removeMessages(ts, []string{oid}, "rollback")
 				if onErr != nil {
 					onErr(err)
-				} else {
-					a.showToast("Couldn't send: " + err.Error())
+					return
 				}
+				// The words go back into the composer unless something new
+				// is being written there (T3Code #35102): a failed send
+				// never loses what was typed.
+				if key != "" && strings.TrimSpace(a.draft[key]) == "" && len(a.cmp.atts[key]) == 0 {
+					if a.draft == nil {
+						a.draft = map[string]string{}
+					}
+					a.draft[key] = text
+					if a.cmp.atts == nil {
+						a.cmp.atts = map[string][]*cmpAtt{}
+					}
+					a.cmp.atts[key] = append([]*cmpAtt(nil), atts...)
+				}
+				a.showToast("Couldn't send: " + err.Error())
 			})
 			return
 		}

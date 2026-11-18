@@ -101,3 +101,45 @@ func TestRenameKeepsArrivedTitle(t *testing.T) {
 		t.Fatalf("edited rename = %q, want Mine", got)
 	}
 }
+
+// A send that fails puts its words back into an empty composer and
+// leaves no bubble behind.
+func TestFailedSendKeepsText(t *testing.T) {
+	a, _ := liveApp()
+	a.defaultModel = "p:m"
+	id := a.current
+	tt := ui.NewTester(a.View, 1100, 760)
+	a.socket = &api.Socket{} // not connected: the write fails
+	tt.Frame()
+	a.cmpSend(id, "generate_response", "please keep me", nil, nil)
+	for range 200 {
+		tt.Frame()
+		if len(a.toasts) > 0 {
+			break
+		}
+	}
+	if len(a.toasts) == 0 {
+		t.Fatal("no toast")
+	}
+	if got := a.draft[id]; got != "please keep me" {
+		t.Fatalf("draft = %q, want the failed message back", got)
+	}
+	for _, m := range a.state(id).data.Messages {
+		if m.Metadata.OptimisticID != "" {
+			t.Fatalf("ghost bubble %s left", m.ID)
+		}
+	}
+	// Something new in the composer is not overwritten.
+	a.toasts = nil
+	a.draft[id] = "new words"
+	a.cmpSend(id, "generate_response", "second", nil, nil)
+	for range 200 {
+		tt.Frame()
+		if len(a.toasts) > 0 {
+			break
+		}
+	}
+	if got := a.draft[id]; got != "new words" {
+		t.Fatalf("draft = %q, want the new words kept", got)
+	}
+}

@@ -480,7 +480,12 @@ func (a *App) sendTo(threadID, text string) {
 	go func() {
 		err := sock.Send(a.ctx, typ, payload)
 		if err != nil {
-			a.update(func() { a.showToast("Couldn't send: " + err.Error()) })
+			a.update(func() {
+				// The bubble never reached the server: removal with proof,
+				// as cmpSend (T3Code #35102).
+				a.removeMessages(ts, []string{oid}, "rollback")
+				a.showToast("Couldn't send: " + err.Error())
+			})
 			return
 		}
 		a.confirmOptimistic(threadID, oid, typ, payload, 0)
