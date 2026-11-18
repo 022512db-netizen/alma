@@ -2,7 +2,7 @@ held text
   held message {"id":"<id2>","role":"assistant","parts":[{"type":"step-start"},{"type":"text","text":"ct-turnrow one <b>bold</b> & \"quoted\"   line 😀 tail word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word END1","state":"streaming"}]}
   held metadata {}
   held gallery rows 0
-  held fts has END1: false
+  held fts ct-turnrow 
   ws message_added user <id5> parent=-
   ws thread_generating true
   ws message_added assistant <id3> parent=<id5>
@@ -11,7 +11,7 @@ held text
   ws message_updated <id3> stopped
   frame {"type":"message_added","data":{"id":"<id5>","threadId":"<id1>","parentId":null,"slotId":"<id5>","depth":0,"parentToolCallId":null,"message":{"id":"<id4>","role":"user","parts":[{"text":"ct-turnrow-text","type":"text"}]},"timestamp":"<ts>","metadata":{"source":"app","sentAtTimeZone":"unknown","slotId":"<id5>","depth":0,"versionIndex":0,"versionCount":1},"createdAt":"<ts>","updatedAt":"<ts>"},"timestamp":"<ts>"}
   frame {"type":"message_updated","data":{"id":"<id5>","threadId":"<id1>","parentId":null,"slotId":"<id5>","depth":0,"parentToolCallId":null,"message":{"id":"<id4>","role":"user","parts":[{"text":"ct-turnrow-text","type":"text"}]},"timestamp":"<ts>","metadata":{"source":"app","sentAtTimeZone":"unknown","snapshotId":"<snap>","slotId":"<id5>","depth":0,"versionIndex":0,"versionCount":1},"createdAt":"<ts>","updatedAt":"<ts>"},"timestamp":"<ts>"}
-  frame {"type":"message_added","data":{"id":"<id3>","threadId":"<id1>","parentId":"<id5>","slotId":"<id3>","depth":1,"parentToolCallId":null,"message":{"id":"<id2>","role":"assistant","parts":[{"type":"step-start"},{"type":"text","text":"<first>","state":"streaming"}]},"timestamp":"<ts>","metadata":{"slotId":"<id3>","depth":1,"versionIndex":0,"versionCount":1},"createdAt":"<ts>","updatedAt":"<ts>"},"timestamp":"<ts>"}
+  frame {"type":"message_added","data":{"id":"<id3>","threadId":"<id1>","parentId":"<id5>","slotId":"<id3>","depth":1,"parentToolCallId":null,"message":{"id":"<id2>","role":"assistant","parts":[{"type":"step-start"},{"type":"text","text":"ct-turnrow ","state":"streaming"}]},"timestamp":"<ts>","metadata":{"slotId":"<id3>","depth":1,"versionIndex":0,"versionCount":1},"createdAt":"<ts>","updatedAt":"<ts>"},"timestamp":"<ts>"}
   frame {"type":"generation_stopped","data":{"threadId":"<id1>"},"timestamp":"<ts>"}
   frame {"type":"message_updated","data":{"id":"<id3>","threadId":"<id1>","parentId":"<id5>","slotId":"<id3>","depth":1,"parentToolCallId":null,"message":{"id":"<id2>","role":"assistant","parts":[{"type":"step-start"},{"type":"text","text":"ct-turnrow one <b>bold</b> & \"quoted\"   line 😀 tail word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word END1","state":"done"}]},"timestamp":"<ts>","metadata":{"stopped":true,"slotId":"<id3>","depth":1,"versionIndex":0,"versionCount":1},"createdAt":"<ts>","updatedAt":"<ts>"},"timestamp":"<ts>"}
   frame {"type":"message_updated","data":{"id":"<id3>","threadId":"<id1>","parentId":"<id5>","slotId":"<id3>","depth":1,"parentToolCallId":null,"message":{"id":"<id2>","role":"assistant","parts":[{"type":"step-start"},{"type":"text","text":"ct-turnrow one <b>bold</b> & \"quoted\"   line 😀 tail word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word END1","state":"done"}]},"timestamp":"<ts>","metadata":{"stopped":true,"slotId":"<id3>","depth":1,"versionIndex":0,"versionCount":1},"createdAt":"<ts>","updatedAt":"<ts>"},"timestamp":"<ts>"}
@@ -25,7 +25,7 @@ held after a tool
   held message {"id":"<id7>","role":"assistant","parts":[{"type":"step-start"},{"type":"tool-Bash","toolCallId":"call_ct_turnrow_small","state":"output-available","input":{"command":"printf '%s' '<a> & b   😀'","description":"ct turnrow small","run_in_background":false},"output":{"stdout":"<a> & b   😀","stderr":"","stdoutComplete":true,"stderrComplete":true,"exitCode":0,"durationMs":<n>,"timedOut":false,"cwd":"<cwd>","background":false},"executionStartedAt":<n>,"executionDurationMs":<n>},{"type":"step-start"},{"type":"text","text":"after the tool END2","state":"streaming"}]}
   held metadata {}
   held gallery rows 0
-  held fts has END2: false
+  held fts 
   ws message_added user <id10> parent=-
   ws thread_generating true
   ws message_added assistant <id8> parent=<id10>

@@ -469,3 +469,14 @@ func stripUnpersistedResponseItemIDs(msgs []ai.ModelMessage, keys []string) []ai
 	}
 	return out
 }
+
+// firstRowWaits reports a snapshot whose last part is a text or reasoning
+// part just opened (empty, streaming): the assistant's first row waits for
+// the next chunk, as Node's does (see the stream loop).
+func firstRowWaits(parts []ai.UIMessagePart) bool {
+	if len(parts) == 0 {
+		return false
+	}
+	last := &parts[len(parts)-1]
+	return (last.Type == "text" || last.Type == "reasoning") && last.Text == "" && last.State == "streaming"
+}

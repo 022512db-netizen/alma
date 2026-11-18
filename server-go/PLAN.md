@@ -10946,6 +10946,16 @@ handed back to /turn/tool.
   reasoningEnded write. Contract: ct_turn_row_go_test.go (raw stored row
   while the reply is held, every row/state frame byte for byte, gallery
   rows, FTS; node / go / go-proxy and go with the kill switch green;
-  Go writing without jsjson.Normalize ⇒ red in go mode). Known, not this
-  piece's: a Go turn's first row is the text-start snapshot ("text":""),
-  where Node's carries the first delta; the contract masks that one text.
+  Go writing without jsjson.Normalize ⇒ red in go mode).
+- First row: Node's `first` row carries the first text chunk, because
+  readUIMessageStream queues its one live message object and the delta from
+  the same provider read has reached it by the time the loop reads the
+  text-start snapshot. Go's reader yields clones, so the runner holds a
+  first row whose last part is an empty streaming text/reasoning part
+  (firstRowWaits) for the next snapshot; a stream that ends while one waits
+  writes it after the loop (Node had written it at the text-start). Tool
+  input is not coalesced in Node (parsePartialJson is awaited), so tool
+  first rows are unchanged; ACP turns are unchanged. Gap left: when
+  text-start and the first delta come in separate provider reads, Node shows
+  the empty row earlier than Go does. message_added and the FTS row now
+  match (ct_turn_row_go_test.go unmasked; no deferral ⇒ red in go mode).

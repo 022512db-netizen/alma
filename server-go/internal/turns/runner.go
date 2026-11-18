@@ -799,6 +799,9 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		maxAutoCont   = maxAutoContinue()
 		prevReasoning bool
 		acpDenials    int
+		// firstWaiting is a first row held for the next chunk (firstRowWaits).
+		firstWaiting *ai.UIMessage
+		firstEnded   bool
 	)
 
 	// sanitizeStatelessResponseMessages: Node strips the prepared messages;
@@ -1018,6 +1021,36 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				TerminateOnError: false,
 			})
 		}
+		// writeFirst inserts the assistant row (/turn/row first); stop
+		// reports an abort.
+		writeFirst := func(store ai.UIMessage, eff []ai.UIMessagePart, ended bool) (bool, *nodebridge.TurnError) {
+			body, err := json.Marshal(store)
+			if err != nil {
+				log.Printf("[turns] turn %s: marshal row: %v", p.TurnID, err)
+				return false, nil
+			}
+			t.r.fence()
+			resp, err := t.row(nodebridge.RowFirst, body, ended)
+			if err != nil {
+				iterCancel()
+				t.stopTimer()
+				wd.stop()
+				return false, &nodebridge.TurnError{Message: "assistant row insert failed: " + err.Error(), Name: "Error"}
+			}
+			if resp.Aborted {
+				t.abort()
+				return true, nil
+			}
+			var stored []ai.UIMessagePart
+			if len(resp.Parts) > 0 {
+				if err := json.Unmarshal(resp.Parts, &stored); err != nil {
+					stored = eff
+				}
+			}
+			tr = &tracker{}
+			tr.init(stored)
+			return false, nil
+		}
 		for msg := range snapshots {
 			iterations++
 			if t.isAborted() || wd.hasFired() {
@@ -1075,32 +1108,34 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				t.writeStream(&store, ended)
 				continue
 			}
-			body, err := json.Marshal(store)
-			if err != nil {
-				log.Printf("[turns] turn %s: marshal row: %v", p.TurnID, err)
+			// Node's first row is the snapshot its loop reads, and
+			// readUIMessageStream queues the one live message object: by
+			// then the chunk after a text-start / reasoning-start (the first
+			// delta, from the same provider read) has landed in it. So an
+			// opening empty text or reasoning part waits for the next chunk.
+			if acpHost == nil && firstRowWaits(eff) {
+				firstWaiting = &store
+				firstEnded = firstEnded || ended
 				continue
 			}
-			t.r.fence()
-			resp, err := t.row(nodebridge.RowFirst, body, ended)
-			if err != nil {
-				iterCancel()
-				t.stopTimer()
-				wd.stop()
-				return nil, &nodebridge.TurnError{Message: "assistant row insert failed: " + err.Error(), Name: "Error"}
+			ended = ended || firstEnded
+			firstWaiting, firstEnded = nil, false
+			stop, terr := writeFirst(store, eff, ended)
+			if terr != nil {
+				return nil, terr
 			}
-			if resp.Aborted {
-				t.abort()
+			if stop {
 				break
 			}
-			var stored []ai.UIMessagePart
-			if len(resp.Parts) > 0 {
-				if err := json.Unmarshal(resp.Parts, &stored); err != nil {
-					stored = eff
-				}
-			}
-			tr = &tracker{}
-			tr.init(stored)
 		}
+		// The stream ended on a waiting first row (no chunk came after its
+		// text-start): Node had written it at the text-start.
+		if firstWaiting != nil && tr == nil && !t.isAborted() && !wd.hasFired() {
+			if _, terr := writeFirst(*firstWaiting, firstWaiting.Parts, firstEnded); terr != nil {
+				return nil, terr
+			}
+		}
+		firstWaiting, firstEnded = nil, false
 		wd.stop()
 		t.stopTimer()
 

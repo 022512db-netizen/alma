@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"os"
 	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -49,8 +48,6 @@ var (
 	turnRowCwd  = regexp.MustCompile(`"cwd":"[^"]*"`)
 	turnRowTime = regexp.MustCompile(`"(durationMs|executionStartedAt|executionDurationMs)":\d+`)
 	turnRowSnap = regexp.MustCompile(`"snapshotId":"[0-9a-f]+"`)
-	// turnRowFirstText is a first row's streaming text part.
-	turnRowFirstText = regexp.MustCompile(`"text":"(?:[^"\\]|\\.)*","state":"streaming"`)
 )
 
 // turnRowNorm drops what a run varies by: a Bash run's cwd and timings and
@@ -118,8 +115,8 @@ func TestCtTurnRowGo(t *testing.T) {
 		})
 		stored("held", id)
 		// The stream op never indexes: the held row's FTS text is the
-		// first write's, never the streamed END marker.
-		r.line("  held fts has " + want + ": " + strconv.FormatBool(strings.Contains(turnRowFTS(t, db, id), want)))
+		// first write's (its first text chunk), never the streamed END.
+		r.line("  held fts " + r.n.str(turnRowFTS(t, db, id)))
 	}
 	stopAndRecord := func(mark int, tid, id, end string) {
 		smark := tfSend(ws, "stop_generation", map[string]any{"threadId": tid})
@@ -133,14 +130,7 @@ func TestCtTurnRowGo(t *testing.T) {
 			}
 			switch m["type"] {
 			case "message_added", "message_updated", "thread_generating", "generation_stopped":
-				f := turnRowNorm(r.n.str(raws[i]))
-				if m["type"] == "message_added" && dig(m, "data", "message", "role") == "assistant" {
-					// Known, and not this piece's: a Go turn's first row
-					// (/turn/row first) is the text-start snapshot, with
-					// "text":"", where Node's has the first delta.
-					f = turnRowFirstText.ReplaceAllString(f, `"text":"<first>","state":"streaming"`)
-				}
-				r.line("  frame " + f)
+				r.line("  frame " + turnRowNorm(r.n.str(raws[i])))
 			}
 		}
 		stored("stopped", id)
