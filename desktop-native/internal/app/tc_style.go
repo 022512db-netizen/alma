@@ -16,6 +16,7 @@ type tcStyle struct {
 	chrome string // "" or a palRetroThemes name
 	square bool
 	font   string
+	bg     string // a background image in tcBgDir (tc_bg.go), or ""
 }
 
 func tcStyleFrom(v any) tcStyle {
@@ -26,11 +27,12 @@ func tcStyleFrom(v any) tcStyle {
 	}
 	s.square, _ = m["square"].(bool)
 	s.font, _ = m["font"].(string)
+	s.bg, _ = m["background"].(string)
 	return s
 }
 
 func (s tcStyle) value() map[string]any {
-	return map[string]any{"chrome": s.chrome, "square": s.square, "font": s.font}
+	return map[string]any{"chrome": s.chrome, "square": s.square, "font": s.font, "background": s.bg}
 }
 
 // tcSchemeName is the scheme picked for the mode (themeConfig.darkTheme

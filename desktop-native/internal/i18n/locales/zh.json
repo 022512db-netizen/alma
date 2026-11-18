@@ -2283,7 +2283,11 @@
             "cornersRounded": "圆角",
             "cornersSquare": "直角",
             "font": "字体",
-            "fontSystem": "系统"
+            "fontSystem": "系统",
+            "background": "背景图",
+            "backgroundChoose": "选择图片…",
+            "backgroundChange": "更换…",
+            "backgroundRemove": "移除"
         },
         "skills": {
             "title": "技能",

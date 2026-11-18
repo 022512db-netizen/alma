@@ -2285,7 +2285,11 @@
             "cornersRounded": "Rounded",
             "cornersSquare": "Square",
             "font": "Font",
-            "fontSystem": "System"
+            "fontSystem": "System",
+            "background": "Background",
+            "backgroundChoose": "Choose Image…",
+            "backgroundChange": "Change…",
+            "backgroundRemove": "Remove"
         },
         "skills": {
             "title": "Skills",

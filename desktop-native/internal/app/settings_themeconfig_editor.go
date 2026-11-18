@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
@@ -320,7 +321,57 @@ func (a *App) tcStyleSection(c *ui.Context, p *theme.Palette, e *tcEditor) {
 				mpRing(in, p, in.Focused())
 			})
 		})
+		a.tcBgRow(c.Key("tc-bg"), p, e) // tc_bg.go
 	})
+}
+
+// tcBgRow is the Style's background image: Choose…, then the picture's
+// thumbnail with Change and Remove.
+func (a *App) tcBgRow(c *ui.Context, p *theme.Palette, e *tcEditor) {
+	T := i18n.T
+	ui.Column(c).AlignItems(ui.Stretch).Children(func() {
+		tcLabel(c, p, T("settings.themeEditor.background", "Background")).Margin(0, 0, 6.5, 0)
+		ui.Row(c).AlignItems(ui.Center).Gap(6.5).Children(func() {
+			if e.style.bg != "" {
+				if bm := tcBgBitmap(e.style.bg, func() { a.update(func() {}) }); bm != nil {
+					ui.Image(c.Key("thumb"), bm).Fit(ui.Cover).Size(48, 30).Radius(radiusMd).Border(1, p.Border)
+				}
+			}
+			label := T("settings.themeEditor.backgroundChoose", "Choose Image…")
+			if e.style.bg != "" {
+				label = T("settings.themeEditor.backgroundChange", "Change…")
+			}
+			if tcButton(c.Key("choose"), p, tcBtnOutlineSm, siTcUpload, label, false).Clicked() {
+				a.tcBgPick(e)
+			}
+			if e.style.bg != "" && tcButton(c.Key("remove"), p, tcBtnGhostDestructive, siTcTrash2, T("settings.themeEditor.backgroundRemove", "Remove"), false).Clicked() {
+				e.style.bg = ""
+			}
+		})
+	})
+}
+
+// tcBgPick opens the system panel for the background image and keeps a
+// copy of the pick.
+func (a *App) tcBgPick(e *tcEditor) {
+	if a.win == nil {
+		return
+	}
+	win := a.win
+	go func() {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Filters: []mygo.FileFilter{{Name: "Images", Extensions: tcBgExtensions}}})
+		if err != nil || len(paths) == 0 {
+			return
+		}
+		dst, err := tcBgImport(paths[0])
+		a.update(func() {
+			if err != nil {
+				a.showError(err.Error())
+				return
+			}
+			e.style.bg = dst
+		})
+	}()
 }
 
 func (a *App) tcSimpleMode(c *ui.Context, p *theme.Palette, e *tcEditor) {

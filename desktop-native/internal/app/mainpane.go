@@ -27,6 +27,7 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 	// wide image), so in a narrow window it pushed the dock past the
 	// window's right edge instead of giving up room to it.
 	pane := ui.Column(c).Grow(1).MinWidth(0).Clip().FillHeight()
+	a.tcBgPaint(pane, p)                                    // tc_bg.go: the theme's background image
 	a.cgRevealFade(c, pane, cgRevContent).Children(func() { // cg_reveal.go
 		defer a.swipeHandle(c, p, pane) // two-finger back/forward (ux11_swipe.go)
 		a.topBar(c, p)

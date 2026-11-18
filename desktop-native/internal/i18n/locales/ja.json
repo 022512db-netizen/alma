@@ -2174,7 +2174,11 @@
             "cornersRounded": "丸角",
             "cornersSquare": "直角",
             "font": "フォント",
-            "fontSystem": "システム"
+            "fontSystem": "システム",
+            "background": "背景画像",
+            "backgroundChoose": "画像を選択…",
+            "backgroundChange": "変更…",
+            "backgroundRemove": "削除"
         },
         "skills": {
             "title": "スキル",
