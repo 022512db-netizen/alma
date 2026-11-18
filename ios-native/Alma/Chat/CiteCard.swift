@@ -464,6 +464,8 @@ struct CiteMarkRenderer: TextRenderer {
 struct CiteMarkable: ViewModifier {
     let text: () -> String
     @Environment(\.citeMark) private var mark
+    /// An agent chat's find bar is open: its matches are marked too.
+    @Environment(\.agentFindMark) private var find
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
@@ -472,6 +474,11 @@ struct CiteMarkable: ViewModifier {
                 .textRenderer(CiteMarkRenderer(range: range, color: Theme.accent.opacity(scheme == .dark ? 0.32 : 0.22), level: mark.on ? 1 : 0))
                 .animation(.timingCurve(0.23, 1, 0.32, 1, duration: mark.on ? 0.16 : 0.28), value: mark.on)
                 .accessibilityIdentifier("citeMark")
+        } else if #available(iOS 18.0, *), let find, case let shown = text(), case let ranges = AgentFind.ranges(of: find.query, in: shown), !ranges.isEmpty {
+            let current = find.current.flatMap { AgentFind.isLine($0.line, shown) ? min($0.occ, ranges.count - 1) : nil }
+            content
+                .textRenderer(AgentFindRenderer(ranges: ranges, current: current))
+                .accessibilityIdentifier(current == nil ? "findMark" : "findMarkCurrent")
         } else {
             content
         }

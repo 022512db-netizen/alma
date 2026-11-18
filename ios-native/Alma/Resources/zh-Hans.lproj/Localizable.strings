@@ -1058,3 +1058,7 @@
 "In Progress" = "进行中";
 "gtd.done" = "已完成";
 "Archived" = "已归档";
+"Find in Chat" = "在对话中查找";
+"No matches" = "无匹配";
+"Previous Match" = "上一个匹配";
+"Next Match" = "下一个匹配";

@@ -29,6 +29,8 @@ struct AgentPaneView: View {
     @State private var simulatorsShown = false
     @State private var simulator: SimulatorDevice?
     @State private var files: AgentFilesModel?
+    /// Bumped to open the chat's find bar.
+    @State private var findRequest = 0
     /// The pane as last seen. While the link is down, or herdr on the Mac
     /// restarts, the page keeps showing it instead of going blank.
     @State private var lastPane: HerdrPane?
@@ -57,7 +59,7 @@ struct AgentPaneView: View {
             Group {
                 switch current {
                 case .chat:
-                    AgentChatView(agents: agents, pane: pane) { withAnimation(Motion.snappy) { mode = .screen } }
+                    AgentChatView(agents: agents, pane: pane, findRequest: findRequest) { withAnimation(Motion.snappy) { mode = .screen } }
                         .id(pane.id).transition(.blurReplace)
                         // A link in the agent's chat opens on the computer,
                         // where its sign-ins and its localhost are, and the
@@ -104,7 +106,7 @@ struct AgentPaneView: View {
                     // stands apart below them. At the foot they sat far
                     // from the back button and read as a second bar.
                     ToolbarItemGroup(placement: .topBarTrailing) {
-                        tools(agents, pane, roomy: true)
+                        tools(agents, pane, current, roomy: true)
                     }
                     if toggles {
                         if #available(iOS 26.0, *) {
@@ -121,7 +123,7 @@ struct AgentPaneView: View {
                     // tool out too the title found no room and was dropped.
                     // There they wait under More, as on a phone.
                     ToolbarItemGroup(placement: .topBarTrailing) {
-                        tools(agents, pane, roomy: sizeClass == .regular && !OrientationLock.isDuo)
+                        tools(agents, pane, current, roomy: sizeClass == .regular && !OrientationLock.isDuo)
                     }
                 }
             }
@@ -208,8 +210,13 @@ extension AgentPaneView {
     /// phone's bar they wait in More. Every one wears the text color, as More
     /// does: a few in the accent read as a second, unrelated set.
     @ViewBuilder
-    private func tools(_ agents: AgentsModel, _ pane: HerdrPane, roomy: Bool) -> some View {
+    private func tools(_ agents: AgentsModel, _ pane: HerdrPane, _ current: Mode, roomy: Bool) -> some View {
         if roomy {
+            if current == .chat {
+                Button("Find in Chat", systemImage: "magnifyingglass") { findInChat() }
+                    .tint(Theme.Text.primary)
+                    .accessibilityIdentifier("agentFindOpen")
+            }
             if pane.cwd != nil {
                 Button("Browse Files", systemImage: "folder") { browseFiles() }
                     .tint(Theme.Text.primary)
@@ -238,11 +245,20 @@ extension AgentPaneView {
                 }
             }
             if !roomy {
+                if current == .chat {
+                    Button("Find in Chat", systemImage: "magnifyingglass") { findInChat() }
+                        .accessibilityIdentifier("agentFindOpen")
+                }
                 Button("Control Computer", systemImage: "display") { controlComputer() }
                 Button("Simulators", systemImage: "iphone") { showSimulators() }
             }
         }
         .tint(Theme.Text.primary)
+    }
+
+    private func findInChat() {
+        Haptics.selection()
+        findRequest += 1
     }
 
     private func browseFiles() {
@@ -501,14 +517,28 @@ private struct AgentChatView: View {
     @State private var markedRow: String?
     @State private var citeMark: CiteMark?
     @State private var flashedRow: String?
+    /// The find bar (AgentFind.swift): open, what it looks for, the
+    /// matches in the loaded chat and the current one.
+    @State private var finding = false
+    @State private var findQuery = ""
+    @State private var findHits: [AgentFindHit] = []
+    @State private var findIndex = 0
+    @State private var findFocus = 0
+    /// Bumped to scroll the current match into view.
+    @State private var findReveal = 0
+    @State private var findLoading = false
+    @State private var findCache = AgentFind.ShownCache()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// Bumped by the page's Find in Chat.
+    let findRequest: Int
     /// Flips the page to the pane's screen.
     let showScreen: () -> Void
 
-    init(agents: AgentsModel, pane: HerdrPane, showScreen: @escaping () -> Void) {
+    init(agents: AgentsModel, pane: HerdrPane, findRequest: Int = 0, showScreen: @escaping () -> Void) {
         self.agents = agents
         self.pane = pane
+        self.findRequest = findRequest
         self.showScreen = showScreen
         _model = State(initialValue: agents.chatModel(for: pane.id))
         #if DEBUG
@@ -554,81 +584,110 @@ private struct AgentChatView: View {
         }
         .bottomBand {
             // Glass that floats over the transcript, as in Alma's own chats.
-            VStack(spacing: 8) {
-                if !model.queued.isEmpty {
-                    AgentQueuedStack(queued: model.queued).transition(.floatUp)
+            VStack(spacing: 0) {
+                if finding {
+                    AgentFindBar(query: $findQuery, index: findHits.isEmpty ? nil : findIndex, count: findHits.count,
+                                 hasOlder: model.hasOlder, loadingOlder: findLoading, focusRequest: findFocus,
+                                 step: findStep, close: closeFind)
+                        .transition(.opacity)
                 }
-                if let restart, restart.phase != .done {
-                    RestartBar(restart: restart, showScreen: showScreen, dismiss: { agents.dismissRestart(pane.id) }) {
-                        agents.dismissRestart(pane.id)
-                        agents.restartAgent(pane, thenPrompt: restart.thenPrompt)
+                VStack(spacing: 8) {
+                    if !model.queued.isEmpty {
+                        AgentQueuedStack(queued: model.queued).transition(.floatUp)
                     }
-                    .transition(.floatUp)
-                } else if (pane.agentStatus == .blocked || asksPerson) && answered == nil {
-                    AgentPromptBanner(agents: agents, pane: pane, pending: pendingCalls, notSent: notSent) { prompt in
-                        notSent = nil
-                        withAnimation(Motion.snappy) { answered = prompt }
-                    } onNotSent: { reason in
-                        notSent = reason
-                        withAnimation(Motion.snappy) { answered = nil }
-                    } onChat: {
-                        composerFocus += 1
-                    }
-                    .transition(.floatUp)
-                } else if showsWorking || !subagents.isEmpty {
-                    if planShown, let plan {
-                        AgentPlanCard(plan: plan)
-                            .padding(.horizontal, Theme.Spacing.gutter)
-                            .transition(.scale(scale: 0.9, anchor: .bottomLeading).combined(with: .opacity))
-                    }
-                    if subagentsShown && !subagents.isEmpty {
-                        SubagentList(subagents: subagents) { openSubagent = $0 }
-                            .padding(.horizontal, Theme.Spacing.gutter)
-                            .transition(.asymmetric(
-                                insertion: .scale(scale: 0.2, anchor: .bottomLeading).combined(with: .opacity),
-                                removal: .scale(scale: 0.2, anchor: .bottomLeading).combined(with: .opacity)
-                            ))
-                    }
-                    // Background subagents outlive the turn that started them,
-                    // so their pill stands alone once the bar goes.
-                    HStack(spacing: 8) {
-                        if !subagents.isEmpty {
-                            SubagentPill(count: subagents.count, expanded: $subagentsShown)
-                                .transition(.scale(scale: 0.4, anchor: .leading).combined(with: .opacity))
+                    if let restart, restart.phase != .done {
+                        RestartBar(restart: restart, showScreen: showScreen, dismiss: { agents.dismissRestart(pane.id) }) {
+                            agents.dismissRestart(pane.id)
+                            agents.restartAgent(pane, thenPrompt: restart.thenPrompt)
                         }
-                        if let plan, showsWorking {
-                            AgentPlanPill(plan: plan, expanded: $planShown)
-                                .transition(.scale(scale: 0.4, anchor: .leading).combined(with: .opacity))
+                        .transition(.floatUp)
+                    } else if (pane.agentStatus == .blocked || asksPerson) && answered == nil {
+                        AgentPromptBanner(agents: agents, pane: pane, pending: pendingCalls, notSent: notSent) { prompt in
+                            notSent = nil
+                            withAnimation(Motion.snappy) { answered = prompt }
+                        } onNotSent: { reason in
+                            notSent = reason
+                            withAnimation(Motion.snappy) { answered = nil }
+                        } onChat: {
+                            composerFocus += 1
                         }
-                        if showsWorking {
-                            WorkingBar(agents: agents, pane: pane, activity: statusLine?.text ?? activity, turnStart: turnStart, stopping: stopping, stop: stop)
-                                .transition(.floatUp)
-                        } else {
-                            Spacer(minLength: 0)
+                        .transition(.floatUp)
+                    } else if showsWorking || !subagents.isEmpty {
+                        if planShown, let plan {
+                            AgentPlanCard(plan: plan)
+                                .padding(.horizontal, Theme.Spacing.gutter)
+                                .transition(.scale(scale: 0.9, anchor: .bottomLeading).combined(with: .opacity))
                         }
+                        if subagentsShown && !subagents.isEmpty {
+                            SubagentList(subagents: subagents) { openSubagent = $0 }
+                                .padding(.horizontal, Theme.Spacing.gutter)
+                                .transition(.asymmetric(
+                                    insertion: .scale(scale: 0.2, anchor: .bottomLeading).combined(with: .opacity),
+                                    removal: .scale(scale: 0.2, anchor: .bottomLeading).combined(with: .opacity)
+                                ))
+                        }
+                        // Background subagents outlive the turn that started them,
+                        // so their pill stands alone once the bar goes.
+                        HStack(spacing: 8) {
+                            if !subagents.isEmpty {
+                                SubagentPill(count: subagents.count, expanded: $subagentsShown)
+                                    .transition(.scale(scale: 0.4, anchor: .leading).combined(with: .opacity))
+                            }
+                            if let plan, showsWorking {
+                                AgentPlanPill(plan: plan, expanded: $planShown)
+                                    .transition(.scale(scale: 0.4, anchor: .leading).combined(with: .opacity))
+                            }
+                            if showsWorking {
+                                WorkingBar(agents: agents, pane: pane, activity: statusLine?.text ?? activity, turnStart: turnStart, stopping: stopping, stop: stop)
+                                    .transition(.floatUp)
+                            } else {
+                                Spacer(minLength: 0)
+                            }
+                        }
+                        .frame(height: 44)
+                        .padding(.horizontal, Theme.Spacing.gutter)
+                        .transition(.floatUp)
                     }
-                    .frame(height: 44)
-                    .padding(.horizontal, Theme.Spacing.gutter)
-                    .transition(.floatUp)
+                    AgentComposer(agents: agents, pane: pane, chat: model, offline: !agents.connected, placeholder: pane.agent.map { String(localized: "Message \($0.capitalized)") } ?? String(localized: "Message"),
+                                  suggestion: pane.agentStatus == .working || pane.agentStatus == .blocked ? nil : suggestion,
+                                  focusRequest: composerFocus, restoredPrompt: restoredPrompt, quote: $quote) { message in
+                        if pane.commandShowsOnScreen(message) { showScreen() }
+                        suggestion = nil
+                        sentCount += 1
+                    }
                 }
-                AgentComposer(agents: agents, pane: pane, chat: model, offline: !agents.connected, placeholder: pane.agent.map { String(localized: "Message \($0.capitalized)") } ?? String(localized: "Message"),
-                              suggestion: pane.agentStatus == .working || pane.agentStatus == .blocked ? nil : suggestion,
-                              focusRequest: composerFocus, restoredPrompt: restoredPrompt, quote: $quote) { message in
-                    if pane.commandShowsOnScreen(message) { showScreen() }
-                    suggestion = nil
-                    sentCount += 1
-                }
+                .animation(Motion.settle, value: pane.agentStatus)
+                .animation(Motion.settle, value: model.queued.isEmpty)
+                .animation(Motion.settle, value: restart?.phase)
+                .animation(Motion.settle, value: subagents.isEmpty)
+                .animation(Motion.settle, value: showsWorking)
+                .onChange(of: subagents.isEmpty) { _, empty in if empty { subagentsShown = false } }
+                .pageSheet(item: $openSubagent) { AgentSubagentSheet(paneID: pane.id, tool: $0) }
+                // Finding, the bar stands in the composer's place. The composer
+                // stays (folded away), so its draft, its photos on their way up
+                // and the banner's state are all there when the bar closes.
+                .frame(height: finding ? 0 : nil, alignment: .top)
+                .clipped()
+                .opacity(finding ? 0 : 1)
+                .allowsHitTesting(!finding)
+                .accessibilityHidden(finding)
             }
-            .animation(Motion.settle, value: pane.agentStatus)
-            .animation(Motion.settle, value: model.queued.isEmpty)
-            .animation(Motion.settle, value: restart?.phase)
-            .animation(Motion.settle, value: subagents.isEmpty)
-            .animation(Motion.settle, value: showsWorking)
-            .onChange(of: subagents.isEmpty) { _, empty in if empty { subagentsShown = false } }
-            .pageSheet(item: $openSubagent) { AgentSubagentSheet(paneID: pane.id, tool: $0) }
             .readableColumn()
             .background { if #unavailable(iOS 26) { Rectangle().fill(.bar).ignoresSafeArea() } }
         }
+        // ⌘F from a hardware keyboard, as on the desktop.
+        .background {
+            ZStack {
+                Button { openFind() } label: { EmptyView() }
+                    .keyboardShortcut("f", modifiers: .command)
+            }
+            .frame(width: 0, height: 0)
+            .opacity(0)
+            .accessibilityElement(children: .ignore)
+            .accessibilityHidden(true)
+        }
+        .onChange(of: findRequest) { openFind() }
+        .onChange(of: findKey) { old, new in refind(queryChanged: old.query != new.query || old.open != new.open) }
         .task(id: app.connectionGeneration) {
             guard let backend = app.backend else { return }
             await model.run(backend)
@@ -947,6 +1006,7 @@ private struct AgentChatView: View {
                 guard let jump else { return }
                 self.jump(jump, proxy)
             }
+            .onChange(of: findReveal) { revealFind(proxy) }
             .onChange(of: sentCount) { _, _ in
                 // A message sent is a message the reader wants to see land,
                 // wherever they were reading.
@@ -985,6 +1045,7 @@ private struct AgentChatView: View {
     private func row(_ group: AgentChatGroup) -> some View {
         AgentChatGroupView(group: group)
             .environment(\.citeMark, markedRow == group.id ? citeMark : nil)
+            .environment(\.agentFindMark, findMark(group.id))
             .background { ReplyFlash(on: flashedRow == group.id).padding(.horizontal, -10) }
             .id(group.id)
     }
@@ -1016,6 +1077,142 @@ private struct AgentChatView: View {
                 try? await Task.sleep(for: .milliseconds(1060))
                 if flashedRow == id { flashedRow = nil }
             }
+        }
+    }
+
+    // MARK: Find
+
+    private struct FindKey: Equatable {
+        var open: Bool
+        var query: String
+        var count: Int
+        var older: Int
+        var last: String?
+        var lastLength: Int
+    }
+
+    /// What, changed, may change the matches: the query, or the chat (a
+    /// reply streaming, a page loaded above).
+    private var findKey: FindKey {
+        FindKey(open: finding, query: findQuery.trimmingCharacters(in: .whitespacesAndNewlines), count: model.items.count,
+                older: model.olderCount, last: model.items.last?.id, lastLength: model.items.last?.text?.utf16.count ?? 0)
+    }
+
+    private var currentFind: AgentFindHit? { findHits.indices.contains(findIndex) ? findHits[findIndex] : nil }
+
+    /// The row's marks: every match while the bar has a query, and the
+    /// current match on its row.
+    private func findMark(_ row: String) -> AgentFindMark? {
+        guard finding, case let q = findQuery.trimmingCharacters(in: .whitespacesAndNewlines), !q.isEmpty else { return nil }
+        let current = currentFind
+        return AgentFindMark(query: q, current: current?.item == row ? current : nil)
+    }
+
+    private func openFind() {
+        guard !finding else {
+            // Asked again: back to the field.
+            findFocus += 1
+            return
+        }
+        withAnimation(Motion.snappy) { finding = true }
+    }
+
+    private func closeFind() {
+        withAnimation(Motion.snappy) { finding = false }
+        findHits = []
+        findLoading = false
+    }
+
+    /// Counts the matches again. The same query (the agent wrote more, a
+    /// page came in above) stays on the same match; a new one starts at the
+    /// latest match when the chat is read at its end, at the first when
+    /// scrolled up, as on the desktop.
+    private func refind(queryChanged: Bool) {
+        guard finding else { return }
+        let prev = currentFind
+        findHits = AgentFind.hits(findQuery, in: model.items, cites: HerdrQuote.cites(in: Array(model.items), paneID: model.paneID), cache: findCache)
+        if !queryChanged, let prev {
+            if let i = findHits.firstIndex(where: { $0.item == prev.item && $0.line == prev.line && $0.occ == prev.occ })
+                ?? findHits.lastIndex(where: { $0.item == prev.item }) {
+                findIndex = i
+                return
+            }
+        }
+        guard !findHits.isEmpty else {
+            findIndex = 0
+            return
+        }
+        guard queryChanged || prev == nil else {
+            findIndex = min(findIndex, findHits.count - 1)
+            return
+        }
+        findIndex = atBottom ? findHits.count - 1 : 0
+        findReveal += 1
+    }
+
+    /// Up (-1) or down (1) a match, round the ends; up past the first
+    /// match reads earlier messages while there are any, a page at a time,
+    /// until one holds a match.
+    private func findStep(_ d: Int) {
+        guard !findLoading else { return }
+        if d < 0, findIndex == 0 || findHits.isEmpty, model.hasOlder {
+            findOlder()
+            return
+        }
+        guard !findHits.isEmpty else { return }
+        findIndex = ((findIndex + d) % findHits.count + findHits.count) % findHits.count
+        findReveal += 1
+    }
+
+    private func findOlder() {
+        guard let backend = app.backend else { return }
+        let first = findHits.first
+        findLoading = true
+        following = false
+        prependHold.hold()
+        Task { @MainActor in
+            for _ in 0..<20 {
+                let before = model.olderCount
+                await model.loadOlder(backend)
+                // Gone from the page, or the page didn't come.
+                guard finding, model.olderCount != before else { break }
+                refind(queryChanged: false)
+                // The matches above the one that was first, if the page had any.
+                let above = first.flatMap { f in findHits.firstIndex { $0.item == f.item && $0.line == f.line && $0.occ == f.occ } } ?? findHits.count
+                if above > 0 {
+                    findIndex = above - 1
+                    findReveal += 1
+                    break
+                }
+                guard model.hasOlder else {
+                    // Nothing further back: round to the latest, as stepping
+                    // up from the first match does.
+                    if !findHits.isEmpty {
+                        findIndex = findHits.count - 1
+                        findReveal += 1
+                    }
+                    break
+                }
+                if !following { prependHold.hold() }
+            }
+            findLoading = false
+        }
+    }
+
+    /// Scrolls the current match into view: the row's point as far down
+    /// as the match is put as far down the screen, so a long reply shows
+    /// the match rather than its middle.
+    private func revealFind(_ proxy: ScrollViewProxy) {
+        guard let hit = currentFind else { return }
+        following = false
+        let anchor = UnitPoint(x: 0.5, y: min(0.8, max(0.2, hit.depth)))
+        withAnimation(reduceMotion ? nil : Motion.settle) { proxy.scrollTo(hit.item, anchor: anchor) }
+        Task { @MainActor in
+            // Rows the lazy stack only estimated are measured on the way:
+            // once more, where they really are.
+            try? await Task.sleep(for: .milliseconds(350))
+            guard currentFind == hit else { return }
+            withAnimation(reduceMotion ? nil : Motion.settle) { proxy.scrollTo(hit.item, anchor: anchor) }
         }
     }
 

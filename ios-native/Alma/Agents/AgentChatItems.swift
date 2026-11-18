@@ -231,6 +231,7 @@ private struct UserBubble: View {
                     let cite = cites[item.id]
                     let rest = cite == nil ? text : HerdrQuote.split(text)?.rest ?? text
                     LinkedText(text: rest)
+                        .citeMarkable { rest }
                         .font(.message)
                         .foregroundStyle(Theme.Bubble.userText)
                         // Links in the bubble's own colour, underlined, as
