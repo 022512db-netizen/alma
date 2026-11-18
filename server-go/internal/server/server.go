@@ -322,6 +322,7 @@ func New(cfg Config) *Server {
 		tr.ToolCookies = cookieJar.HeaderFor
 		tr.Todos = todoStore.Get
 		tr.Questions = s.Questions
+		tr.Approvals = s.Approvals
 		tr.Tasks = s.taskMirror
 		// go-bridge(taskresolve): the native Task resolves its inputs here
 		// instead of in Node's `begin`; ALMA_NODE_TASK_RESOLVE=1 keeps Node's.

@@ -37,6 +37,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/tasks"
+	"github.com/yetone/alma/server-go/internal/toolapproval"
 	"github.com/yetone/alma/server-go/internal/userquestion"
 )
 
@@ -108,6 +109,9 @@ type Runner struct {
 	// Questions is the Go server's AskUserQuestion dispatcher. nil:
 	// AskUserQuestion stays in Node.
 	Questions *userquestion.Dispatcher
+	// Approvals is the Go server's tool approval dispatcher, for native
+	// Bash's gate (bash_gate.go). nil: the gate stays in Node.
+	Approvals *toolapproval.Dispatcher
 	// Tasks is the Go server's copy of taskManager's records for the native
 	// TaskOutput. nil, or not Ready: TaskOutput stays in Node.
 	Tasks *tasks.Mirror

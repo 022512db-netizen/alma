@@ -992,11 +992,17 @@ func bashBackgroundResult(s *bashShell, notice string) *jsjson.Object {
 	return o
 }
 
-// bashGate asks Node's approval gate (bashApprovalGate) unless
-// quickLocalAnalysis waves the command through.
+// bashGate is the approval gate (bashApprovalGate): Go's (bash_gate.go)
+// when the turn allows it, else Node's, unless quickLocalAnalysis waves the
+// command through.
 func (t *turn) bashGate(ctx context.Context, b BashBridge, command, root, toolCallID string) error {
 	if bashSkipsGate(command, root) {
 		return nil
+	}
+	if t.bashGateInGo() {
+		if err := t.bashGateGo(ctx, b, command, root, toolCallID); !errors.Is(err, errBashGateNode) {
+			return err
+		}
 	}
 	resp, err := b.TurnBash(ctx, nodebridge.TurnBashRequest{Op: "gate", TurnID: t.p.TurnID, ToolCallID: toolCallID, Command: command, Cwd: root})
 	if err != nil {

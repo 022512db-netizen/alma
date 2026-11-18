@@ -10647,12 +10647,25 @@ handed back to /turn/tool.
   and a failed summary's fallback; broadcasts, rows, the next requests and
   the archives against c4-apply.golden.txt; sabotaged summary text ⇒ red
   in go mode).
+- Done (bash gate): a Go main turn's native Bash gate runs in Go
+  (turns/bash_gate.go): bashApprovalGate and the rest of
+  analyzeBashCommand — the dangerous-command verdict, the AI analysis on
+  the tool model through Runner.ToolText (the exact prompt, 10s timeout,
+  the reply's parse rules), the card through Runner.Approvals, the
+  denial texts and the persisted decision. The part updates and the
+  denial's stderr go out through Node's new bash op "part", so they keep
+  the tool context's delta sequence. Node sends nativeTools.bashGate when
+  Go holds the approvals; Node's gate still runs for subagents, a tool
+  model Go cannot build (ErrToolTextNode), a non-string model, odd
+  settings.general.language values and commands with U+0130. Kill switch:
+  ALMA_NODE_BASH_GATE=1. Unit: bash_gate_test.go (the prompt against
+  bash-analyzer.ts); contract: ct_bash_gate_test.go (the mock LLM as the
+  tool model, CT_TOOL_APPROVAL=ask).
 - Next: run the subagent itself from Go (turns/subagent.go is the loop,
   executeAgent's setup — model choice, the subagent's thread rows,
   progress events, updateTaskResult and the crew run's status — is still
   Node's); Task for harness and ACP/Claude Code lanes stays Node's; the
   rest of compact (persistCompactionResult's rows in Go, the turn-start
-  compaction and the manual route). Tool approvals: a Go turn's Bash
-  gate still runs Node's bashApprovalGate over the turn bridge (the
-  analyzer can call the tool model); Node tools and ptc ask Go over the
-  bridge; there is no approval push to the phone yet.
+  compaction and the manual route). Tool approvals: a subagent's Bash
+  gate is still Node's; Node tools and ptc ask Go over the bridge; there
+  is no approval push to the phone yet.

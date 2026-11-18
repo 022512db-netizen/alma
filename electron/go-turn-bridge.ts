@@ -208,6 +208,11 @@ export interface GoTurnHost {
     /** Native Bash: a throttled stdout/stderr chunk for the tool part, in the turn's tool context. */
     bashStream?(toolCallId: string, chunk: { stdout?: string; stderr?: string }): void;
     /**
+     * Go's Bash gate (bash_gate.go): one of bashApprovalGate's part updates,
+     * then its stderr line, in the turn's tool context.
+     */
+    bashPart?(toolCallId: string, updates: Record<string, unknown>, stderr?: string): void;
+    /**
      * Native Bash ops that outlive the turn: `done` (a background shell's
      * completion), `consumed`, `pr` (PR detection), `filter` (BashOutput's JS
      * RegExp line filter).
@@ -974,7 +979,7 @@ export class GoTurnBridge {
     async bash(body: unknown): Promise<BridgeResponse> {
         if (!isRecord(body) || typeof body.op !== 'string') return { status: 400, body: { error: 'op is required' } };
         const { op } = body;
-        if (op !== 'gate' && op !== 'stream' && op !== 'end') {
+        if (op !== 'gate' && op !== 'stream' && op !== 'end' && op !== 'part') {
             if (!this.host.bashOp) return { status: 404, body: { error: 'native bash is not available' } };
             return { status: 200, body: await this.host.bashOp(op, body) };
         }
@@ -983,6 +988,16 @@ export class GoTurnBridge {
         }
         const bt = this.turns.get(body.turnId);
         if (!bt) return { status: 404, body: { error: 'unknown turn' } };
+        if (op === 'part') {
+            // Go's Bash gate: bashApprovalGate broadcasts its denial after a stop too.
+            if (!isRecord(body.updates) || !this.host.bashPart) return { status: 400, body: { error: 'updates are required' } };
+            const { toolCallId, updates } = body;
+            const stderr = typeof body.stderr === 'string' && body.stderr ? body.stderr : undefined;
+            this.openContexts(bt, 'at first tool');
+            this.touch(bt);
+            await this.host.runInTurnContext(bt.turn, bt.attempt, bt.prepared, async () => this.host.bashPart!(toolCallId, updates, stderr));
+            return { status: 200, body: {} };
+        }
         if (bt.aborted) return { status: 200, body: { aborted: true, error: 'Generation stopped' } };
         const { toolCallId } = body;
         this.openContexts(bt, 'at first tool');

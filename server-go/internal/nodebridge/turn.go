@@ -120,6 +120,10 @@ type TurnNativeTools struct {
 	// AskUser is set when the Go server holds the AskUserQuestion
 	// dispatcher (user-question.ts in Go mode).
 	AskUser *TurnNativeAskUser `json:"askUserQuestion,omitempty"`
+	// BashGate is set when Go may run native Bash's approval gate
+	// (bashApprovalGate) itself: Go holds the tool approvals and
+	// ALMA_NODE_BASH_GATE is not 1. Source is the tool context's source.
+	BashGate *TurnNativeAskUser `json:"bashGate,omitempty"`
 	// TaskOutput is set when the Go server holds a copy of taskManager's
 	// records (go-tasks-mirror.ts).
 	TaskOutput *struct{} `json:"taskOutput,omitempty"`
@@ -685,6 +689,8 @@ type TurnBashRequest struct {
 	Completion any      `json:"completion,omitempty"`
 	Filter     string   `json:"filter,omitempty"`
 	Texts      []string `json:"texts,omitempty"`
+	// Updates is the part op's tool-part update (Go's Bash gate).
+	Updates any `json:"updates,omitempty"`
 }
 
 // TurnBashResponse: gate answers Allowed or Error (a denial: the tool's

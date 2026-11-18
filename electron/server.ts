@@ -16868,6 +16868,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     ...toolTimeoutSettings(),
                     overflow: OVERFLOW_ENABLED,
                     ...goNativeBashConfig(turn.threadId),
+                    // The Bash gate (bashApprovalGate) runs in Go when Go holds the tool approvals (bash_gate.go).
+                    ...(GO_TOOL_APPROVAL_URL && process.env.ALMA_NODE_BASH_GATE !== '1'
+                        ? { bashGate: typeof turn.opts?.source === 'string' ? { source: turn.opts.source } : {} }
+                        : {}),
                     ...web,
                     ...goNativeSkillsConfig(turn.threadId),
                     ...goNativeToolSearchConfig(),
@@ -16901,6 +16905,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             // go-bridge(turns): native_bash.go
             bashGate: (command, cwd, toolCallId, abortSignal) => bashApprovalGate(command, cwd, toolCallId, abortSignal),
             bashStream: (toolCallId, chunk) => getBashStreamingInfo()?.onStream(toolCallId, -1, chunk),
+            bashPart: (toolCallId, updates, stderr) => {
+                const streaming = getBashStreamingInfo();
+                streaming?.onPartUpdate(toolCallId, -1, updates);
+                if (stderr) streaming?.onStream(toolCallId, -1, { stderr });
+            },
             // go-bridge(task): native_task.go
             taskOp: (op, body) => goTaskOp(op, body),
             bashOp: async (op, body) => {
