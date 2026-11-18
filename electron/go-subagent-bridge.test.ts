@@ -3,7 +3,16 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { jsonSchema, tool } from 'ai';
 import { z } from 'zod';
-import { answerGoSubagentCall, goSubagentError, goSubagentFinalResult, resolveGoSubagentProvider, runSubagentInGo, useGoSubagents } from './go-subagent-bridge';
+import {
+    answerGoSubagentCall,
+    goSubagentError,
+    goSubagentFinalResult,
+    goSubagentNativeTools,
+    resolveGoSubagentProvider,
+    runSubagentInGo,
+    useGoSubagentNativeTools,
+    useGoSubagents,
+} from './go-subagent-bridge';
 
 const echo = tool({
     description: 'echo',
@@ -133,6 +142,52 @@ describe('go-subagent-bridge', () => {
             { tools: { strict: tool({ inputSchema: z.object({ text: z.string() }), execute: async () => '' }) } }
         )) as any;
         expect(v.success).toBe(false);
+    });
+
+    it('cleans a native result in Node and visits the rearview before each call', async () => {
+        const visits: unknown[] = [];
+        const read = tool({
+            inputSchema: jsonSchema({ type: 'object' }),
+            execute: async () => ({ content: 'x' }),
+            toModelOutput: ({ output }: any) => ({ type: 'text', value: `model:${output.content}` }),
+        });
+        const handlers = {
+            tools: { Read: read },
+            visitRearview: (v: unknown) => visits.push(...(v as unknown[])),
+            cleanToolResult: (name: string, result: any) => ({ ...result, content: `${name}:${result.content}:clean` }),
+        };
+        const answer = await answerGoSubagentCall(
+            'tool-result',
+            { toolName: 'Read', toolCallId: 'c1', input: {}, result: { content: 'raw' }, rearview: [{ tool: 'Grep', mark: '\u2713' }] },
+            handlers
+        );
+        expect(answer).toEqual({ output: { content: 'Read:raw:clean' }, modelOutput: { type: 'text', value: 'model:Read:raw:clean' } });
+        expect(
+            await answerGoSubagentCall('tool', { toolName: 'Read', toolCallId: 'c2', input: {}, rearview: [{ tool: 'Glob', mark: '!' }] }, handlers)
+        ).toMatchObject({
+            output: { content: 'x' },
+        });
+        expect(visits).toEqual([
+            { tool: 'Grep', mark: '\u2713' },
+            { tool: 'Glob', mark: '!' },
+        ]);
+        expect(await answerGoSubagentCall('tool-result', { toolName: 'Read', result: {} }, { tools: { Read: read } })).toMatchObject({
+            errorKind: 'no-such-tool',
+        });
+    });
+
+    it('asks the server hook for native tools unless ALMA_NODE_SUBAGENT_NATIVE=1', () => {
+        expect(goSubagentNativeTools({ threadId: 't' })).toBeNull();
+        const cfg = { config: { root: '/w' }, allowed: () => true, safetyMode: () => 'exact', overflowDir: '/o' };
+        useGoSubagentNativeTools(ctx => (ctx.threadId === 't' ? cfg : null));
+        expect(goSubagentNativeTools({ threadId: 't' })).toBe(cfg);
+        process.env.ALMA_NODE_SUBAGENT_NATIVE = '1';
+        try {
+            expect(goSubagentNativeTools({ threadId: 't' })).toBeNull();
+        } finally {
+            delete process.env.ALMA_NODE_SUBAGENT_NATIVE;
+            useGoSubagentNativeTools(null);
+        }
     });
 
     it('resolves the provider through the server hook', () => {

@@ -53,6 +53,38 @@ export interface GoSubagentRequest {
     progress: boolean;
     deltaThreadId?: string;
     deltaMessageId?: string;
+    /** Go runs the tools tagged native itself (goSubagentNativeTools). */
+    nativeTools?: Record<string, unknown>;
+    overflowDir?: string;
+}
+
+/**
+ * What a subagent run lets Go execute itself: the main turn's nativeTools
+ * config for executeAgent's workspace, which kinds, and their safety modes.
+ * server.ts registers it; null keeps every tool in Node.
+ */
+export interface GoSubagentNative {
+    config: Record<string, unknown>;
+    allowed: (kind: string) => boolean;
+    safetyMode: (toolName: string) => string;
+    overflowDir: string;
+}
+
+let nativeFor: ((ctx: { threadId: string; source?: string }) => GoSubagentNative | null) | null = null;
+
+export function useGoSubagentNativeTools(fn: ((ctx: { threadId: string; source?: string }) => GoSubagentNative | null) | null): void {
+    nativeFor = fn;
+}
+
+/** The native tools of a subagent run in this tool context (ALMA_NODE_SUBAGENT_NATIVE=1: none). */
+export function goSubagentNativeTools(ctx: { threadId: string; source?: string }): GoSubagentNative | null {
+    if (!nativeFor || process.env.ALMA_NODE_SUBAGENT_NATIVE === '1') return null;
+    try {
+        return nativeFor(ctx);
+    } catch (err) {
+        console.warn('[GoSubagent] native tools config failed:', err);
+        return null;
+    }
 }
 
 export interface GoSubagentStepsSummary {
@@ -71,10 +103,16 @@ export interface GoSubagentEnd {
     finalMessage?: any;
     error?: { message?: string; name?: string; [k: string]: unknown };
     aborted?: boolean;
+    /** The native calls' rearview visits not sent with a call. */
+    rearview?: unknown[];
 }
 
 export interface GoSubagentHandlers {
     tools: ToolSet;
+    /** The rearview visits of the calls Go ran natively (visitRearviewForTools). */
+    visitRearview?: (visits: unknown) => void;
+    /** wrapToolExecute's cleanToolResult, for a native result Go cannot clean exactly. */
+    cleanToolResult?: (toolName: string, result: unknown, input?: Record<string, unknown>) => unknown;
     compact?: (args: { steps: any[]; stepNumber: number; messages: ModelMessage[] }) => Promise<ModelMessage[] | undefined>;
     onAdded?: (message: any) => void;
     onDelta?: (deltas: any[]) => void;
@@ -134,6 +172,32 @@ export async function answerGoSubagentCall(op: string, req: any, handlers: GoSub
             return { success: false, cause: cause instanceof Error ? cause.message : String(cause ?? validated.error.message) };
         }
         return { success: true, value: toWire(validated.value) };
+    }
+    if ((op === 'tool' || op === 'tool-result') && Array.isArray(req?.rearview) && req.rearview.length > 0) {
+        try {
+            handlers.visitRearview?.(req.rearview);
+        } catch (err) {
+            console.warn('[GoSubagent] rearview visits failed:', err);
+        }
+    }
+    if (op === 'tool-result') {
+        const toolName = String(req?.toolName ?? '');
+        const toolCallId = String(req?.toolCallId ?? '');
+        const tool = (handlers.tools as Record<string, any>)[toolName];
+        if (!tool || !handlers.cleanToolResult) {
+            return { error: `Tool ${toolName} is not available in this turn`, errorKind: 'no-such-tool' };
+        }
+        const input = req?.input;
+        const output = handlers.cleanToolResult(toolName, req?.result, input);
+        const answer: Record<string, unknown> = { output: toWire(output) ?? null };
+        if (typeof tool.toModelOutput === 'function') {
+            try {
+                answer.modelOutput = toWire(await tool.toModelOutput({ toolCallId, input, output }));
+            } catch (err) {
+                console.warn(`[GoSubagent] ${toolName}.toModelOutput failed:`, err);
+            }
+        }
+        return answer;
     }
     if (op === 'tool') {
         const toolName = String(req?.toolName ?? '');
@@ -264,6 +328,13 @@ export async function runSubagentInGo(req: GoSubagentRequest, handlers: GoSubage
                 return null;
             case 'end':
                 end = ev as GoSubagentEnd;
+                if (Array.isArray(end.rearview) && end.rearview.length > 0) {
+                    try {
+                        handlers.visitRearview?.(end.rearview);
+                    } catch (err) {
+                        console.warn('[GoSubagent] rearview visits failed:', err);
+                    }
+                }
                 return { end: end };
         }
         return null;

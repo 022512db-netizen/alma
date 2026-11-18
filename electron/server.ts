@@ -386,7 +386,7 @@ import { persistBinaryAttachment } from './attachmentPersistence';
 import { withSanitizedModelMessages } from './modelMessageSanitizer';
 import { steeringModelMessages } from './steeringModelMessages';
 import { GO_COMPLETION_PROVIDER_TYPES, registerGoCompletionsBridge } from './go-completions-bridge';
-import { useGoSubagents } from './go-subagent-bridge';
+import { useGoSubagents, useGoSubagentNativeTools } from './go-subagent-bridge';
 import { goTasksMirrorOn, startGoTasksMirror } from './go-tasks-mirror';
 import { registerGoProxyBridge, type ProxyRouteResolution } from './go-proxy-bridge';
 import { registerB33GoBridge } from './go-b33-bridge';
@@ -3131,6 +3131,27 @@ if (GO_SUBAGENT_URL) {
         return config ? { provider: config, providerType: provider.type } : { blocker: 'provider-config' };
     });
 }
+// go-bridge(subagent): Go runs a subagent's file and web tools itself where
+// the main turn's would (host.nativeTools): executeAgent's workspace, local
+// and absolute; no plugin tool hooks or personal-agent gate.
+useGoSubagentNativeTools(ctx => {
+    if (!GO_SUBAGENT_URL || process.env.ALMA_GO_NATIVE_TOOLS === '0' || process.platform === 'win32') return null;
+    if (!mcpDirectAllowed(ctx)) return null;
+    const root = getWorkspaceRoot();
+    const local = path.isAbsolute(root) && getWorkspaceHostId() === null;
+    const web = process.env.ALMA_HEADLESS === '1' ? { web: { userAgent: TOOL_BROWSER_USER_AGENT } } : {};
+    if (!local && !('web' in web)) return null;
+    const config: Record<string, unknown> = { ...(local ? { root } : {}), ...toolTimeoutSettings(), overflow: OVERFLOW_ENABLED, ...web };
+    return {
+        config,
+        overflowDir: OVERFLOW_DIR,
+        safetyMode: name => getToolResultSafetyMode(name),
+        allowed: kind =>
+            kind === 'WebFetch' || kind === 'WebSearch'
+                ? config.web !== undefined
+                : (kind === 'Read' || kind === 'Write' || kind === 'Edit' || kind === 'Grep' || kind === 'Glob') && config.root !== undefined && (kind !== 'Read' || !isHashlineEnabled()),
+    };
+});
 // go-bridge(tasks): the Go server keeps a copy of taskManager's records
 // (go-tasks-mirror.ts); its agents routes and TaskOutput read it.
 const GO_TASKS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TASKS_URL) || '';

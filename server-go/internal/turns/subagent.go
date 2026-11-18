@@ -3,7 +3,6 @@ package turns
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -62,6 +61,22 @@ type SubagentRequest struct {
 	Progress       bool   `json:"progress"`
 	DeltaThreadID  string `json:"deltaThreadId"`
 	DeltaMessageID string `json:"deltaMessageId"`
+	// NativeTools is set when Go may run the subagent's file and web tools
+	// itself (the main turn's TurnNativeTools, for executeAgent's workspace
+	// and tool context); the tools Node allowed carry their native tag.
+	NativeTools *nodebridge.TurnNativeTools `json:"nativeTools"`
+	OverflowDir string                      `json:"overflowDir"`
+}
+
+// subagentNativeKind: the native kinds a subagent run executes in Go. The
+// rest need the main turn's bridges (Bash's gate and stream, the question
+// dispatcher, the task mirror, the MCP catalog) and stay in Node.
+func subagentNativeKind(kind string) bool {
+	switch kind {
+	case "Read", "Write", "Edit", "Grep", "Glob", "WebFetch", "WebSearch":
+		return true
+	}
+	return false
 }
 
 type subagentRun struct {
@@ -167,8 +182,18 @@ func (b *subagentBridge) TurnTool(ctx context.Context, req nodebridge.TurnToolRe
 	return &resp, nil
 }
 
-func (b *subagentBridge) TurnToolResult(context.Context, nodebridge.TurnToolResultRequest) (*nodebridge.TurnToolResponse, error) {
-	return nil, errors.New("subagent runs have no direct MCP calls")
+// TurnToolResult: a native call's raw result Go cannot clean exactly goes to
+// Node's cleanToolResult and toModelOutput, in executeAgent's context.
+func (b *subagentBridge) TurnToolResult(ctx context.Context, req nodebridge.TurnToolResultRequest) (*nodebridge.TurnToolResponse, error) {
+	raw, err := b.run.call(ctx, "tool-result", req)
+	if err != nil {
+		return nil, err
+	}
+	var resp nodebridge.TurnToolResponse
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
 }
 
 func (b *subagentBridge) TurnFinish(context.Context, nodebridge.TurnFinishRequest) (*nodebridge.TurnFinishResponse, error) {
@@ -301,15 +326,19 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 		run.emit(jsjson.Obj("type", "fallback", "reason", err.Error()))
 		return
 	}
-	// Every tool runs in Node, inside executeAgent's contexts.
+	// Every other tool runs in Node, inside executeAgent's contexts.
 	defs := make([]nodebridge.TurnTool, len(in.Tools))
 	for i, d := range in.Tools {
-		d.Native, d.MCP = nil, nil
+		if in.NativeTools == nil || d.Native == nil || !subagentNativeKind(d.Native.Kind) {
+			d.Native = nil
+		}
+		d.MCP = nil
 		defs[i] = d
 	}
 	sub := &Runner{Bridge: &subagentBridge{run: run}, DB: r.DB, Fetch: r.Fetch}
 	p := &nodebridge.TurnPrepareResponse{TurnID: "subagent:" + in.RunID, ThreadID: in.ThreadID, ProviderID: in.ProviderID, ModelID: in.ModelID,
-		Provider: in.Provider, EffectiveProviderType: in.EffectiveProviderType, Tools: defs, TurnVisionInput: in.VisionInput}
+		Provider: in.Provider, EffectiveProviderType: in.EffectiveProviderType, Tools: defs, TurnVisionInput: in.VisionInput,
+		NativeTools: in.NativeTools, OverflowDir: in.OverflowDir}
 	t := &turn{r: sub, p: p, ctx: ctx, cancel: cancel, storageID: in.DeltaMessageID, uiMessageID: in.DeltaMessageID,
 		modelOutputs: map[string]*provider.ToolResultOutput{}, approvals: map[string]*jsjson.Object{},
 		toolStartTS: map[string]float64{}, toolStart: map[string]time.Time{}, toolDur: map[string]float64{},
@@ -426,6 +455,10 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 		}
 	}
 	end := jsjson.Obj("type", "end")
+	// The native calls' rearview visits not yet sent with a Node call.
+	if rv := t.takeRearview(); len(rv) > 0 {
+		end.Set("rearview", rv)
+	}
 	if ctx.Err() != nil {
 		end.Set("aborted", true)
 		end.Set("error", &nodebridge.TurnError{Message: "This operation was aborted", Name: "AbortError"})

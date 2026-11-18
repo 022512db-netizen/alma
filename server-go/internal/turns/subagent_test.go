@@ -7,7 +7,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/yetone/alma/server-go/ai"
@@ -278,5 +281,75 @@ func TestSubagentCancel(t *testing.T) {
 	}
 	if !strings.Contains(string(end.Error), "AbortError") || !strings.Contains(string(end.FinalMessage), "partial") {
 		t.Fatalf("end %+v %s", end, end.FinalMessage)
+	}
+}
+
+// With nativeTools, Go runs the subagent's Read itself; Bash (tagged too)
+// still goes to Node, and the visits Go owes Node arrive with the next call
+// or the end.
+func TestSubagentNativeTools(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("hello native\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	schema := map[string]any{"type": "object", "properties": map[string]any{"file_path": map[string]any{"type": "string"}, "command": map[string]any{"type": "string"}}}
+	tools := []any{
+		map[string]any{"name": "Read", "description": "read", "inputSchema": schema, "native": map[string]any{"kind": "Read", "safetyMode": "exact"}},
+		map[string]any{"name": "Bash", "description": "bash", "inputSchema": schema, "native": map[string]any{"kind": "Bash", "safetyMode": "exact"}},
+	}
+	script := func() *llm {
+		return &llm{script: []func(http.ResponseWriter, http.Flusher){
+			sse(chunk(`{"role":"assistant","tool_calls":[{"index":0,"id":"call_r","type":"function","function":{"name":"Read","arguments":"{\"file_path\":\"a.txt\"}"}}]}`, ""),
+				chunk(`{}`, "tool_calls"), usageChunk),
+			sse(chunk(`{"role":"assistant","tool_calls":[{"index":0,"id":"call_b","type":"function","function":{"name":"Bash","arguments":"{\"command\":\"true\"}"}}]}`, ""),
+				chunk(`{}`, "tool_calls"), usageChunk),
+			sse(chunk(`{"role":"assistant","content":"ok"}`, ""), chunk(`{}`, "stop"), usageChunk),
+		}}
+	}
+	run := func(native any) (*llm, []nodebridge.TurnToolRequest, []subEvent) {
+		l := script()
+		var mu sync.Mutex
+		var calls []nodebridge.TurnToolRequest
+		req := map[string]any{"runId": "rn", "threadId": "t1", "prompt": "x", "tools": tools, "maxSteps": 4}
+		if native != nil {
+			req["nativeTools"] = native
+		}
+		events := runSub(t, l, req, func(op string, raw json.RawMessage) any {
+			switch op {
+			case "validate":
+				var v nodebridge.TurnValidateRequest
+				_ = json.Unmarshal(raw, &v)
+				return map[string]any{"success": true, "value": v.Input}
+			case "tool":
+				var r nodebridge.TurnToolRequest
+				_ = json.Unmarshal(raw, &r)
+				mu.Lock()
+				calls = append(calls, r)
+				mu.Unlock()
+				return map[string]any{"output": "from node"}
+			}
+			return map[string]any{}
+		})
+		return l, calls, events
+	}
+
+	l, calls, events := run(map[string]any{"root": dir, "timeoutMs": 60000, "longTimeoutMs": 60000, "maxTimeoutMs": 60000})
+	if len(calls) != 1 || calls[0].ToolName != "Bash" {
+		t.Fatalf("node calls %+v", calls)
+	}
+	if len(calls[0].Rearview) != 1 || calls[0].Rearview[0] != (nodebridge.RearviewVisit{Tool: "Read", Mark: rearviewOK}) {
+		t.Fatalf("rearview %+v", calls[0].Rearview)
+	}
+	if !strings.Contains(l.bodies[1], "hello native") {
+		t.Fatalf("second request %s", l.bodies[1])
+	}
+	if end := events[len(events)-1]; end.Type != "end" || end.Text != "ok" {
+		t.Fatalf("end %+v", end)
+	}
+
+	// Without nativeTools every tool is Node's.
+	_, calls, _ = run(nil)
+	if len(calls) != 2 || calls[0].ToolName != "Read" || calls[1].ToolName != "Bash" {
+		t.Fatalf("node calls %+v", calls)
 	}
 }

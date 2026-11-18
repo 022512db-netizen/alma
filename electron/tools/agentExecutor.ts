@@ -33,7 +33,8 @@ import { getCurrentModel, getCurrentModelContext } from './modelRegistry';
 import type { SubagentExecutionOptions, SubagentStreamContext } from './subagentStreaming';
 import { createSubagentContext } from './subagentStreaming';
 import type { MessageDelta, UIPart } from '../streaming-delta-types';
-import { toolHooksContext } from './toolHooks';
+import { toolHooksContext, visitRearviewForTools } from './toolHooks';
+import { cleanToolResult } from './toolResultCleaner';
 import { rearview } from '../rearview';
 import { repairToolCall } from './toolCallRepair';
 import { skillsManager } from '../skills/skillsManager';
@@ -92,6 +93,7 @@ import {
     goSubagentsEnabled,
     resolveGoSubagentProvider,
     runSubagentInGo,
+    goSubagentNativeTools,
     type GoSubagentEnd,
 } from '../go-subagent-bridge';
 import { toolSchemas } from '../go-turn-bridge';
@@ -1960,6 +1962,9 @@ export async function executeAgent(
             if ((await resolveModelCapabilities(parsedExec.providerId, parsedExec.modelId)).functionCalling !== true) return null;
             if (Object.values(tools).some(t => (t as { type?: string } | undefined)?.type === 'provider')) return null;
             const progress = context && onStreamProgress ? { context, onStreamProgress } : null;
+            // Go runs the file and web tools itself where the main turn would (go-subagent-bridge.ts).
+            const hooksCtx = toolHooksContext.getContext();
+            const native = goSubagentNativeTools({ threadId: hooksCtx?.threadId ?? '', source: hooksCtx?.source });
             console.info(`[Subagent ${task.id}] runs in Go`);
             const run = await runSubagentInGo(
                 {
@@ -1970,7 +1975,8 @@ export async function executeAgent(
                     provider: resolved.provider,
                     systemPrompt,
                     prompt: task.prompt,
-                    tools: await toolSchemas(tools),
+                    tools: await toolSchemas(tools, undefined, native ? { safetyMode: native.safetyMode, allowed: native.allowed } : undefined),
+                    ...(native ? { nativeTools: native.config, overflowDir: native.overflowDir } : {}),
                     ...(subagentProviderOptions ? { providerOptions: subagentProviderOptions } : {}),
                     ...(subagentServiceTierHeader ? { headers: subagentServiceTierHeader as Record<string, string> } : {}),
                     visionInput: subagentVisionInput,
@@ -1981,6 +1987,8 @@ export async function executeAgent(
                 },
                 {
                     tools,
+                    visitRearview: visitRearviewForTools,
+                    cleanToolResult,
                     ...(compactionStep ? { compact: args => compactionStep(args as Parameters<typeof compactionStep>[0]) } : {}),
                     onAdded: message => {
                         lastMessage = message as UIMessage;

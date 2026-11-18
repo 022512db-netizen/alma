@@ -10462,5 +10462,19 @@ handed back to /turn/tool.
   ALMA_NODE_STEP_COMPACT_GATE=1. Contract: TestB6MidTurnCompactionLocalGate
   (step 2 answered in Go, step 3 compacts in Node); the estimator matches
   Node on every unit-test case (checked with tsx).
-- Next: the rest of compact (pre-send compaction and the summary), the Node
-  tool paths and tool approvals.
+- Task subagents' file and web tools run in Go (turns/subagent.go): a Go
+  subagent run takes nativeTools from Node (server.ts
+  useGoSubagentNativeTools, the main turn's gating for executeAgent's
+  workspace: local and absolute, no plugin tool hooks or personal-agent gate,
+  Read not in hashline mode, WebFetch/WebSearch only headless) and runs
+  Read, Write, Edit, Grep, Glob, WebFetch and WebSearch with native.go. Bash,
+  Skill and the rest stay Node's (their bridges are the main turn's). A
+  result Go cannot clean exactly goes to a new `tool-result` call
+  (cleanToolResult + toModelOutput in executeAgent's context); rearview
+  visits ride on the next tool call or the end event (visitRearviewForTools,
+  agent:<taskId> key). Kill switch ALMA_NODE_SUBAGENT_NATIVE=1. Contract:
+  TestCtSubagentNativeTools (same results and files both modes; with Node's
+  tool calls sabotaged, only the missing-file Read reaches Node).
+- Next: Bash in subagent runs (gate/stream through the subagent call
+  channel), the Task tool itself (task records, crew context, model
+  resolution), the rest of compact, tool approvals.
