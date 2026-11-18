@@ -268,9 +268,11 @@ func TestCtGenB24NodeAndGoTurns(t *testing.T) {
 	c := newClient(t)
 	llm := ctLLM(t)
 	_, goModel := ctProvider(t, c, llm, "custom")
-	// A non-string header value: Go cannot reproduce it, the turn stays in
-	// Node (b5:custom-headers-shape).
-	nodeModel := b5Provider(t, c, llm, "custom", map[string]any{"apiFormat": "openai-chat", "customHeaders": `{"X-Ct-Num":1}`}, nil)
+	// A `__proto__` header name: normalizeHeaders drops it and the
+	// useMaxCompletionTokens spread would send it, which Go does not
+	// reproduce, so the turn stays in Node (b5:custom-headers-shape) and
+	// still streams. (Non-string values run in Go since 86ccdca7f.)
+	nodeModel := b5Provider(t, c, llm, "custom", map[string]any{"apiFormat": "openai-chat", "customHeaders": `{"__proto__":"ct"}`}, nil)
 	ws := wsDial(t, "/ws/threads")
 	r := &b23Rec{t: t, c: c, ws: ws, n: newB22Norm()}
 	tg := str(ctThread(t, c, map[string]any{"model": goModel})["id"])
