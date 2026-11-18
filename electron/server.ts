@@ -8,7 +8,6 @@ import { titleLanguageHint } from './title-language';
 import { unquoteTitle } from './title-quotes';
 import { wellFormedJsonStringify } from './well-formed-json';
 import { stripAlmaNotificationFromParts } from './alma-notification-channel';
-import { resolveReasoningEffort } from './effective-reasoning-effort';
 import { isStreamTerminationError } from './stream-termination';
 import { CompletionRecovery, usesAttemptCompletion } from './completionRecovery';
 import { mergeEndResources, parseThreadFileDelivery, prepareThreadFileResource, resolveThreadFileMessage, ThreadFileDeliveryError } from './threadFileDelivery';
@@ -95,6 +94,7 @@ import { buildBasePrompt, useGoTurnPrompt } from './turn-prompt';
 import { buildTurnChannel, useGoTurnChannel } from './turn-channel';
 import { buildTurnSkills, useGoTurnSkills } from './turn-skills';
 import { buildTurnGuide, useGoTurnGuide } from './turn-guide';
+import { buildTurnProviderOptions, useGoTurnProviderOptions } from './turn-provider-options';
 import { externalizeToolImageBase64, rehydrateCachedToolImages, slimMessageImagesForRenderer } from './rendererMessagePayload';
 import { MobileRelayClient, generateConnectCode } from './mobile-relay-client';
 import { LanDirectServer } from './lan-direct-server';
@@ -331,7 +331,6 @@ import {
 } from './plugin-provider-capability-overrides';
 import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
 import { effectiveContextWindow, isContextWindowError, parseRejectedTokens, recordAcceptance, recordRejection, recordReportedContextWindow } from './contextLimits';
-import { resolveNativeContextManagement } from './native-context-management';
 import { buildEffectiveMessages, planCompactionMarks } from './compaction-view';
 import { memoryAnchorsFromMessages } from './memory-chronology';
 import { regenerateRetryTarget, retryPromptAfterFailedAttempt, sliceBeforeRetriedMessage } from './retryResume';
@@ -356,14 +355,7 @@ import { getProviderTypeById, getAIModelByProviderId, getUnifiedProvider } from 
 import { withUsageTracking } from './usage-tracking';
 import { applyGatewayModelHints } from './gateway-model-hints';
 import { withInferredReasoningLevels } from './reasoning-levels';
-import { DEEPSEEK_REASONING_LEVELS, buildDeepSeekProviderOptions, createDeepSeekLanguageModel, supportsDeepSeekResponsesApi } from './deepseek-language-model';
-import {
-    getAnthropicThinkingOptions,
-    getForcedResponsesReasoningOptions,
-    getGoogleThinkingConfig,
-    getOpenAICompatibleOptionsKey,
-    shouldSendOpenAIPromptCacheKey,
-} from './reasoning-provider-options';
+import { DEEPSEEK_REASONING_LEVELS, createDeepSeekLanguageModel } from './deepseek-language-model';
 import { withUniversalMultimodalInput } from './multimodal-input';
 import { getStatelessResponseProviderKeys, stripUnpersistedResponseItemIds } from './stateless-responses';
 import {
@@ -3225,6 +3217,9 @@ if (GO_TURN_PROMPT_URL) useGoTurnPrompt(GO_TURN_PROMPT_URL, GO_BRIDGE_SECRET);
 const GO_TURN_GUIDE_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_GUIDE_URL) || '';
 delete process.env.ALMA_GO_TURN_GUIDE_URL;
 if (GO_TURN_GUIDE_URL) useGoTurnGuide(GO_TURN_GUIDE_URL, GO_BRIDGE_SECRET);
+const GO_TURN_PROVIDER_OPTIONS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_PROVIDER_OPTIONS_URL) || '';
+delete process.env.ALMA_GO_TURN_PROVIDER_OPTIONS_URL;
+if (GO_TURN_PROVIDER_OPTIONS_URL) useGoTurnProviderOptions(GO_TURN_PROVIDER_OPTIONS_URL, GO_BRIDGE_SECRET);
 const GO_TURN_CHANNEL_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_CHANNEL_URL) || '';
 delete process.env.ALMA_GO_TURN_CHANNEL_URL;
 if (GO_TURN_CHANNEL_URL) useGoTurnChannel(GO_TURN_CHANNEL_URL, GO_BRIDGE_SECRET);
@@ -23688,10 +23683,6 @@ ${memoryList}`;
             databaseProviderModelType = 'anthropic';
         }
         const effectiveProviderType = pluginSdkType || databaseProviderModelType;
-        // A custom provider in Anthropic format is built on the Anthropic SDK,
-        // so it reads providerOptions.anthropic (thinking) like the native type.
-        const isCustomAnthropicFormat = !isPluginProvider && provider?.type === 'custom' && provider?.apiFormat === 'anthropic';
-        const deepSeekResponsesEnabled = provider?.type === 'deepseek' && supportsDeepSeekResponsesApi(modelId);
 
         // === PARALLEL ANALYSIS SETUP: Extract common data for tool/memory/skill analysis ===
         // Get user message text for analysis (shared by all three operations)
@@ -24931,57 +24922,57 @@ ${memoryList}`;
         const projectDefaultEffort = getProjectRunDefaults(databaseService.getThreadById(threadId)?.workspaceId)?.reasoningEffort as
             | ReasoningEffort
             | undefined;
-        const effectiveReasoningEffort = resolveReasoningEffort({
-            supportsReasoning: modelSupportsReasoning,
-            requested: opts?.reasoningEffort,
-            threadEffort: databaseService.getThreadById(threadId)?.reasoningEffort as ReasoningEffort | undefined,
-            projectDefault: projectDefaultEffort,
-            levels: modelReasoningLevels,
+        // The provider options, the effort and native context management:
+        // turn-provider-options.ts (go-bridge(turnprovideropts) computes them in Go).
+        let imageAspectRatio: unknown = '';
+        if ((provider?.type === 'google' || pluginSdkType === 'google') && modelSupportsImageOutput) {
+            try {
+                const r = databaseService.getSettings();
+                if (r?.settingsData) imageAspectRatio = JSON.parse(r.settingsData)?.imageGen?.aspectRatio || '';
+            } catch {
+                /* settings unavailable — default shape */
+            }
+        }
+        const pluginUsesResponsesAPI =
+            isPluginProvider && pluginSdkType === 'openai' ? Boolean((await providerRegistry.getSDKConfig(providerId))?.useResponsesAPI) : false;
+        const turnProviderOptions = await buildTurnProviderOptions({
+            threadId,
+            providerId,
+            modelId,
+            isPluginProvider,
+            pluginSdkType: pluginSdkType ?? null,
+            pluginUsesResponsesAPI,
+            provider: provider
+                ? {
+                      type: provider.type,
+                      baseURL: provider.baseURL ?? null,
+                      apiFormat: provider.apiFormat ?? null,
+                      isResponseAPI: Boolean(provider.isResponseAPI),
+                      name: provider.name ?? null,
+                      availableModels: provider.type === 'opencode-go' ? (provider.availableModels ?? null) : null,
+                  }
+                : null,
+            modelSupportsReasoning: Boolean(modelSupportsReasoning),
+            modelSupportsImageOutput: Boolean(modelSupportsImageOutput),
+            reasoning: {
+                requested: opts?.reasoningEffort ?? null,
+                threadEffort: (databaseService.getThreadById(threadId)?.reasoningEffort as ReasoningEffort | undefined) ?? null,
+                projectDefault: projectDefaultEffort ?? null,
+                levels: modelReasoningLevels ?? null,
+            },
+            autoCompact: {
+                enabled: autoCompactSettings?.enabled === true,
+                thresholdPercent: autoCompactSettings?.threshold || 80,
+                contextWindow: contextWindow ?? null,
+                maxOutputTokens: autoCompactMaxOutputTokens ?? null,
+            },
+            imageAspectRatio,
+            userProviderOptions: enabledModel?.providerOptions ?? null,
         });
+        const effectiveReasoningEffort = turnProviderOptions.effort as ReasoningEffort;
         const reasoningEnabled = effectiveReasoningEffort !== 'off';
-
-        // Map reasoning effort to thinking budget
-        const getThinkingBudget = (effort: string): number => {
-            switch (effort) {
-                case 'low':
-                    return 4096;
-                case 'medium':
-                    return 16384;
-                case 'high':
-                    return 32768;
-                case 'xhigh':
-                    return 131072;
-                case 'max':
-                    return 196608;
-                case 'ultra':
-                    return 262144;
-                default:
-                    return 0;
-            }
-        };
-
-        // Map Alma's reasoning effort to OpenAI SDK's reasoningEffort value
-        // Alma uses: 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra'
-        // OpenAI SDK expects the effort string (or undefined for off). max/ultra
-        // are only offered for models that declare support (e.g. gpt-5.6-*); the
-        // Codex plugin sends them straight through on the Responses API.
-        const getOpenAIReasoningEffort = (effort: string): string | undefined => {
-            switch (effort) {
-                case 'low':
-                case 'medium':
-                case 'high':
-                case 'xhigh':
-                case 'max':
-                case 'ultra':
-                    return effort;
-                default:
-                    return undefined;
-            }
-        };
-
-        // Build provider options based on provider type
-        const providerOptions: Record<string, any> = {};
-        let usesNativeContextManagement = false;
+        const providerOptions: Record<string, any> = turnProviderOptions.providerOptions;
+        const usesNativeContextManagement = turnProviderOptions.usesNativeContextManagement;
         // Client-managed compaction is the compatibility path for every
         // provider without a verified native API. Inline binary is priced
         // at its worst-case wire size (one token per base64 char) unless
@@ -24990,353 +24981,6 @@ ${memoryList}`;
         // Chat-completions converters JSON-stringify tool output, so the
         // base64 really is text there.
         let useWireSafeBinaryCompactionEstimate = true;
-        const nativeContextManagement = resolveNativeContextManagement({
-            providerType: effectiveProviderType,
-            modelId,
-            baseURL: provider?.baseURL,
-            isPluginProvider,
-            enabled: autoCompactSettings?.enabled === true,
-            contextWindow,
-            thresholdPercent: autoCompactSettings?.threshold || 80,
-            maxOutputTokens: autoCompactMaxOutputTokens,
-        });
-
-        // Google provider options (for both database providers and plugin providers with google SDK type)
-        if (provider?.type === 'google' || pluginSdkType === 'google') {
-            const googleOptions: Record<string, any> = {
-                // Safety settings: disable all harm categories
-                safetySettings: [
-                    { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'OFF' },
-                    { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'OFF' },
-                    { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'OFF' },
-                    { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'OFF' },
-                ],
-            };
-            if (modelSupportsImageOutput) {
-                googleOptions.responseModalities = ['TEXT', 'IMAGE'];
-                // Apply the user's aspect-ratio choice (composer control → settings.imageGen.aspectRatio).
-                let imgAspect = '';
-                try {
-                    const r = databaseService.getSettings();
-                    if (r?.settingsData) imgAspect = JSON.parse(r.settingsData)?.imageGen?.aspectRatio || '';
-                } catch {
-                    /* settings unavailable — default shape */
-                }
-                googleOptions.imageConfig = {
-                    imageSize: '4K',
-                    ...(imgAspect && imgAspect !== 'auto' ? { aspectRatio: imgAspect } : {}),
-                };
-            }
-            // For plugin providers with Google SDK type (e.g., antigravity-auth),
-            // determine if the model supports thinking based on:
-            // - Claude models: require "thinking" in model name (claude-sonnet-4-5-thinking vs claude-sonnet-4-5)
-            // - Other models (Gemini, image models): use the reasoning capability from plugin
-            const modelNameHasThinking = modelId.toLowerCase().includes('thinking');
-            const isClaudeModel = modelId.toLowerCase().includes('claude');
-            const isThinkingModel = pluginSdkType === 'google' ? (isClaudeModel ? modelNameHasThinking : modelSupportsReasoning) : modelSupportsReasoning;
-            if (isThinkingModel && reasoningEnabled) {
-                googleOptions.thinkingConfig = getGoogleThinkingConfig(modelId, effectiveReasoningEffort);
-            }
-            providerOptions.google = googleOptions;
-        }
-
-        // Anthropic provider options (extended thinking) - skip for plugin providers
-        if (!isPluginProvider && (effectiveProviderType === 'anthropic' || isCustomAnthropicFormat) && modelSupportsReasoning && reasoningEnabled) {
-            providerOptions.anthropic = getAnthropicThinkingOptions(modelId, effectiveReasoningEffort);
-        }
-
-        if (nativeContextManagement?.providerKey === 'anthropic') {
-            providerOptions.anthropic = {
-                ...(providerOptions.anthropic || {}),
-                ...nativeContextManagement.options,
-            };
-            usesNativeContextManagement = true;
-            console.log(`[AutoCompact:native] Enabled Anthropic context management at ${nativeContextManagement.thresholdTokens} tokens`);
-        }
-
-        // OpenRouter provider options (reasoning) - skip for plugin providers
-        if (provider?.type === 'openrouter' && modelSupportsReasoning) {
-            if (reasoningEnabled) {
-                providerOptions.openrouter = {
-                    reasoning: {
-                        max_tokens: getThinkingBudget(effectiveReasoningEffort),
-                    },
-                };
-            } else {
-                // Explicitly disable reasoning when turned off
-                providerOptions.openrouter = {
-                    reasoning: {
-                        exclude: true,
-                    },
-                };
-            }
-        }
-
-        // DeepSeek (database provider). Neither transport was receiving the
-        // composer's effort before: the Responses adapter only emits
-        // `reasoning.effort` for OpenAI-known reasoning ids and the Chat
-        // adapter reads `providerOptions.deepseek` — so every level, and
-        // `off`, silently ran at DeepSeek's default `high`. Both transports
-        // read this one object (see deepseek-language-model.ts).
-        if (provider?.type === 'deepseek' && modelSupportsReasoning) {
-            const deepseekOptions = buildDeepSeekProviderOptions(effectiveReasoningEffort);
-            if (deepseekOptions) {
-                providerOptions.deepseek = { ...(providerOptions.deepseek || {}), ...deepseekOptions };
-            }
-        }
-
-        // OpenAI provider options
-        // Reference: opencode's implementation in transform.ts
-        const customProviderFormat = provider?.type === 'custom' ? provider?.apiFormat || (provider?.isResponseAPI ? 'openai-responses' : 'openai-chat') : null;
-        const isCustomOpenAIProvider = provider?.type === 'custom' && (customProviderFormat === 'openai-chat' || customProviderFormat === 'openai-responses');
-        const isOpenAIProvider = provider?.type === 'openai' || provider?.type === 'copilot' || pluginSdkType === 'openai' || isCustomOpenAIProvider;
-        if (isOpenAIProvider) {
-            const openaiReasoningEffort = getOpenAIReasoningEffort(effectiveReasoningEffort);
-
-            // Responses transports send the thread id as prompt_cache_key behind
-            // any base URL (relays route on it too); Chat-format compatible APIs
-            // like Volcengine Doubao reject it as an unknown field.
-            const shouldSendPromptCacheKey = shouldSendOpenAIPromptCacheKey({
-                providerType: provider?.type ?? null,
-                pluginSdkType: pluginSdkType ?? null,
-                customApiFormat: customProviderFormat,
-            });
-
-            providerOptions.openai = {
-                ...(providerOptions.openai || {}),
-                // promptCacheKey: Enable prompt caching with threadId as the cache key
-                // Reference: opencode transform.ts line 460-462
-                ...(shouldSendPromptCacheKey ? { promptCacheKey: threadId } : {}),
-                // Pass reasoning effort to OpenAI SDK for models that support it (e.g., o-series, GPT-5 series)
-                // The SDK sends this as `reasoning_effort` in the API request
-                ...(openaiReasoningEffort ? { reasoningEffort: openaiReasoningEffort } : {}),
-            };
-
-            // Additional options for plugin providers using Responses API (e.g., openai-codex-auth)
-            // Reference: opencode's implementation in llm.ts and transform.ts
-            if (isPluginProvider && pluginSdkType === 'openai') {
-                const sdkConfig = await providerRegistry.getSDKConfig(providerId);
-                if (sdkConfig?.useResponsesAPI) {
-                    providerOptions.openai = {
-                        ...providerOptions.openai,
-                        // store=false: Prevent AI SDK from generating item_reference for stateless mode
-                        // Without this, SDK generates item_reference for messages with itemId,
-                        // which get filtered out by the plugin, causing context loss
-                        // Reference: opencode transform.ts line 474-476, llm.ts line 104
-                        store: false,
-                        // include: Request encrypted reasoning content for stateless operation
-                        // Reference: opencode transform.ts line 488
-                        include: ['reasoning.encrypted_content'],
-                        // reasoningSummary: Auto-generate reasoning summaries
-                        // Reference: opencode transform.ts line 489
-                        reasoningSummary: 'auto',
-                    };
-                    console.log(`[ProviderOptions] Set OpenAI Responses API options for plugin: ${providerId}`);
-                }
-            }
-
-            // @ai-sdk/openai v4 uses the Responses API for every model
-            // returned by openai(modelId), not only gpt-5*. Keep all
-            // official OpenAI models on Alma's stateless replay policy.
-            if (provider?.type === 'openai') {
-                providerOptions.openai = {
-                    ...providerOptions.openai,
-                    store: false,
-                    include: ['reasoning.encrypted_content'],
-                    reasoningSummary: 'auto',
-                };
-                // AI SDK forwards this to Responses API as
-                // context_management. Keep custom base URLs out: an
-                // OpenAI-compatible API may silently ignore the field
-                // (DeepSeek currently documents it as unsupported).
-                if (nativeContextManagement?.providerKey === 'openai') {
-                    Object.assign(providerOptions.openai, nativeContextManagement.options);
-                    usesNativeContextManagement = true;
-                    console.log(`[AutoCompact:native] Enabled OpenAI Responses context management at ${nativeContextManagement.thresholdTokens} tokens`);
-                }
-                console.log(`[ProviderOptions] Set stateless OpenAI Responses API options for model: ${modelId}`);
-            }
-
-            // Copilot uses a custom SDK with providerOptions key "copilot"
-            // (matching opencode's transform.ts sdkKey mapping)
-            if (provider?.type === 'copilot') {
-                providerOptions.copilot = {
-                    ...(providerOptions.copilot || {}),
-                    store: false,
-                    ...(openaiReasoningEffort ? { reasoningEffort: openaiReasoningEffort } : {}),
-                };
-                // GPT-5+ models use Responses API and need reasoning options
-                // Reference: opencode transform.ts lines 478-487
-                const isGpt5Model = modelId.startsWith('gpt-5');
-                if (isGpt5Model) {
-                    providerOptions.copilot = {
-                        ...providerOptions.copilot,
-                        include: ['reasoning.encrypted_content'],
-                        reasoningSummary: 'auto',
-                    };
-                    // GPT-5.x models get textVerbosity: "low"
-                    // Reference: opencode transform.ts (implied by codex/5.2/5.3 handling)
-                    if (/^gpt-5\.\d/.test(modelId)) {
-                        providerOptions.copilot.textVerbosity = 'low';
-                    }
-                }
-                console.log(`[ProviderOptions] Set Copilot SDK options for model: ${modelId}`);
-            }
-        }
-
-        // OpenAI-compatible plugin providers (e.g. cursor-auth): the SDK instance is
-        // created with name `plugin-${providerId}` (see getAIModelForPluginProvider),
-        // and @ai-sdk/openai-compatible only reads providerOptions under that exact
-        // key. Forward the composer's reasoning effort so the plugin's proxy can map
-        // a collapsed base model + effort to the right backend variant (the SDK sends
-        // it as `reasoning_effort` in the request body).
-        if (isPluginProvider && pluginSdkType === 'openai-compatible' && modelSupportsReasoning) {
-            const compatibleReasoningEffort = getOpenAIReasoningEffort(effectiveReasoningEffort);
-            if (compatibleReasoningEffort) {
-                const pluginOptionsKey = `plugin-${providerId}`;
-                providerOptions[pluginOptionsKey] = {
-                    ...(providerOptions[pluginOptionsKey] || {}),
-                    reasoningEffort: compatibleReasoningEffort,
-                };
-            }
-        }
-
-        // Custom (user-added) providers go through the same SDK, created
-        // with `name: provider.name` (see ai-model.ts), so the `openai` key
-        // set above is never read for them: key the effort by the name
-        // @ai-sdk/openai-compatible derives (first dot-segment, trimmed).
-        if (isCustomOpenAIProvider && provider) {
-            const customOptionsKey = getOpenAICompatibleOptionsKey(provider.name);
-            const compatibleReasoningEffort = getOpenAIReasoningEffort(effectiveReasoningEffort);
-            if (customOptionsKey && compatibleReasoningEffort) {
-                providerOptions[customOptionsKey] = {
-                    ...(providerOptions[customOptionsKey] || {}),
-                    reasoningEffort: compatibleReasoningEffort,
-                };
-            }
-        }
-
-        // OpenCode Go's OpenAI-compatible SDK is registered under the
-        // `opencode-go` options key, its Responses-only families
-        // (muse-spark/grok/gpt) go through @ai-sdk/openai and read the
-        // `openai` key, Gemini goes through @ai-sdk/google and reads the
-        // `google` key, and its Anthropic models use the standard
-        // Anthropic options assembled above.
-        if (provider?.type === 'opencode-go' && effectiveProviderType === 'custom') {
-            const openCodeGoFormat = getOpenCodeGoModelApiFormat(modelId, provider.availableModels);
-            const compatibleReasoningEffort = modelSupportsReasoning ? getOpenAIReasoningEffort(effectiveReasoningEffort) : undefined;
-            if (openCodeGoFormat === 'google') {
-                if (modelSupportsReasoning && reasoningEnabled) {
-                    providerOptions.google = {
-                        ...(providerOptions.google || {}),
-                        thinkingConfig: getGoogleThinkingConfig(modelId, effectiveReasoningEffort),
-                    };
-                }
-            } else if (openCodeGoFormat === 'openai-responses') {
-                // Mirrors opencode's transform.ts for opencode-* providers on
-                // @ai-sdk/openai: stateless replay with encrypted reasoning,
-                // session-keyed prompt cache.
-                providerOptions.openai = {
-                    ...(providerOptions.openai || {}),
-                    store: false,
-                    include: ['reasoning.encrypted_content'],
-                    reasoningSummary: 'auto',
-                    promptCacheKey: threadId,
-                    ...(compatibleReasoningEffort ? { reasoningEffort: compatibleReasoningEffort } : {}),
-                };
-            } else if (compatibleReasoningEffort) {
-                providerOptions['opencode-go'] = {
-                    ...(providerOptions['opencode-go'] || {}),
-                    reasoningEffort: compatibleReasoningEffort,
-                };
-            }
-        }
-
-        // Additional options for custom providers using Responses API (api_format=openai-responses)
-        if (provider?.type === 'custom' && (provider?.apiFormat === 'openai-responses' || provider?.isResponseAPI)) {
-            providerOptions.openai = {
-                ...(providerOptions.openai || {}),
-                store: false,
-                // Without this the SDK drops reasoningEffort for any id it
-                // doesn't know as an OpenAI reasoning model.
-                ...(modelSupportsReasoning && getOpenAIReasoningEffort(effectiveReasoningEffort) ? getForcedResponsesReasoningOptions(modelId) : {}),
-            };
-            console.log(`[ProviderOptions] Set store=false for custom openai-responses provider: ${providerId}`);
-        }
-
-        // An OpenAI-type provider always talks Responses (see getAIModel), so a
-        // gateway serving deepseek/qwen/… under it hit the same SDK gate.
-        if (provider?.type === 'openai' && modelSupportsReasoning && getOpenAIReasoningEffort(effectiveReasoningEffort)) {
-            providerOptions.openai = { ...(providerOptions.openai || {}), ...getForcedResponsesReasoningOptions(modelId) };
-        }
-
-        // Merge user-configured providerOptions from model settings
-        // User options override auto-generated options (deep merge)
-        if (enabledModel?.providerOptions && Object.keys(enabledModel.providerOptions).length > 0) {
-            const userOptions = enabledModel.providerOptions;
-            // Known provider keys that indicate user is using nested format
-            const knownProviderKeys = ['openai', 'anthropic', 'google', 'openrouter', 'deepseek', 'azure'];
-            const hasProviderKey = Object.keys(userOptions).some(key => knownProviderKeys.includes(key));
-
-            if (hasProviderKey) {
-                // User already using nested format like {"openai": {"store": false}}
-                // Deep merge as before
-                for (const [key, value] of Object.entries(userOptions)) {
-                    if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-                        providerOptions[key] = {
-                            ...(providerOptions[key] || {}),
-                            ...value,
-                        };
-                    } else {
-                        providerOptions[key] = value;
-                    }
-                }
-                console.log(`[ProviderOptions] Merged user-configured options (nested format) for model ${modelId}:`, userOptions);
-            } else {
-                // User using flat format like {"store": false}
-                // Auto-wrap into the appropriate provider key based on provider type
-                const providerKey = pluginSdkType || provider?.type;
-                // custom providers use the openai-compatible API, except the Anthropic format
-                const targetKey = providerKey === 'custom' ? (isCustomAnthropicFormat ? 'anthropic' : 'openai') : providerKey;
-                if (targetKey && knownProviderKeys.includes(targetKey)) {
-                    providerOptions[targetKey] = {
-                        ...(providerOptions[targetKey] || {}),
-                        ...userOptions,
-                    };
-                    console.log(`[ProviderOptions] Auto-wrapped user options into "${targetKey}" for model ${modelId}:`, userOptions);
-                } else {
-                    // Unknown provider type, merge at top level as fallback
-                    for (const [key, value] of Object.entries(userOptions)) {
-                        if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-                            providerOptions[key] = {
-                                ...(providerOptions[key] || {}),
-                                ...value,
-                            };
-                        } else {
-                            providerOptions[key] = value;
-                        }
-                    }
-                    console.log(`[ProviderOptions] Merged user-configured options (fallback) for model ${modelId}:`, userOptions);
-                }
-            }
-        }
-
-        if (nativeContextManagement) {
-            usesNativeContextManagement = Boolean(
-                (providerOptions[nativeContextManagement.providerKey] as Record<string, unknown> | undefined)?.contextManagement
-            );
-        }
-
-        // All officially supported DeepSeek models run through the
-        // Responses endpoint. It is stateless, so force local replay
-        // after user options are merged and prevent store=true from
-        // reintroducing upstream item references.
-        if (deepSeekResponsesEnabled) {
-            providerOptions.openai = {
-                ...(providerOptions.openai || {}),
-                store: false,
-            };
-        }
 
         // The SDK replays full assistant text when store=false, but it
         // also retains the response's msg_* ID on that message. Strict

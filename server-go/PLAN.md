@@ -10749,6 +10749,28 @@ handed back to /turn/tool.
   mentions and pins; other kinds, a thread whose read would migrate its
   active path, non-string text and a lone surrogate stay in Node.
   Contract TestTurnRefs runs in both modes.
+- turn/prepare, twelfth piece: the turn's providerOptions, its reasoning
+  effort and whether native context management is on are computed in Go
+  (turns/provideropts.go; computeTurnProviderOptions in
+  electron/turn-provider-options.ts, the "Build provider options based on
+  provider type" block moved out of prepareTurnRequest verbatim). With
+  ALMA_GO_TURN_PROVIDER_OPTIONS_URL set (unless
+  ALMA_NODE_TURN_PROVIDER_OPTIONS=1) Node POSTs what the block read (provider
+  row, plugin SDK type and Responses flag, capabilities, the requested /
+  thread / project effort and the model's levels, the auto-compact settings,
+  the image aspect ratio, the model's own providerOptions) to
+  /__alma_go/turn/provider-options and prints the log lines Go returns. Go
+  ports resolveReasoningEffort + snapReasoningLevel, the Gemini/Claude
+  version parsing (the Claude minor's `(?!\d)` by hand), the Anthropic,
+  Google, OpenRouter, DeepSeek, OpenAI, Copilot, plugin-compatible,
+  custom-name, OpenCode Go and forced-Responses options, native context
+  management and the user-options merge (nested, flat, fallback). A
+  non-ASCII model id, user options that are a non-empty string or array or
+  carry a top-level `__proto__`, a spread over a non-empty string and an
+  availableModels Node's find would throw on stay in Node, as does a
+  request with a non-finite number. Pinned by
+  testdata/provider_options_golden.json (vitest records, Go replays byte
+  for byte).
 - compact, first piece: a Go turn's mid-turn step answers `none` itself
   (turns/compact_gate.go) instead of POSTing /turn/compact on every step.
   With the previous step's usage known, prepareStepCompaction's first
