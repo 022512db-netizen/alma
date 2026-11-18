@@ -49,7 +49,6 @@ type hdcDraft struct {
 	// interrupt: ⌘Enter while the agent works — stop it, then send,
 	// rather than queue behind the running turn.
 	interrupt bool
-	showKeys  bool
 
 	// The "/" list: the agent's own commands (asked for once per agent),
 	// the row picked, and the text Esc closed it at.
@@ -391,12 +390,6 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		a.hdcAttachPaths(ps, d, files)
 	}
 	col.Children(func() {
-		if d.showKeys {
-			hdtKeyStrip(c, p, func(keys ...string) {
-				b, id := sel.Backend, pane.ID
-				go func() { _ = b.SendKeys(context.Background(), id, keys...) }()
-			})
-		}
 		// AnimatePresence: a chip going away fades out over LEAVE.
 		var sugs []string
 		if suggestion != "" && d.text == "" && len(d.atts) == 0 && d.cite == nil {
@@ -526,9 +519,6 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 						}
 						a.update(func() { a.hdcAttachPaths(ps, d, paths) })
 					}()
-				}
-				if hdtKeysToggleSized(c.Key("keys"), p, d.showKeys, 22.75) {
-					d.showKeys = !d.showKeys
 				}
 				ui.Box(c.Key("spacer")).Grow(1)
 				a.hdcSendButton(c, p, d, pane.AgentStatus == "working", func() { a.hdcSubmit(ps, d, onSent) })

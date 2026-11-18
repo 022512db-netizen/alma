@@ -1799,12 +1799,8 @@ private struct AgentComposer: View {
     @State private var attachments: [Attachment] = []
     @State private var sending = false
     @State private var error: String?
-    @State private var showKeys = false
     /// The field's width while it shares the row with the buttons.
     @State private var compactFieldWidth: CGFloat = 0
-    /// ⌃ armed on the key strip: the next character typed goes to the
-    /// pane as a Ctrl chord and not into the draft.
-    @State private var ctrlArmed = false
     @State private var dictation = Dictation()
     @State private var restored = false
     @State private var typingModel = false
@@ -1852,12 +1848,6 @@ private struct AgentComposer: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if showKeys {
-                AgentKeyStrip(ctrlArmed: $ctrlArmed, onArm: { draftFocus += 1 }) { keys in
-                    Task { try? await agents.sendKeys(pane, keys) }
-                }
-                    .transition(.floatUp)
-            }
             if let q = quote.wrappedValue {
                 ReplyStrip(title: Text("Replying to \(pane.agent?.capitalized ?? String(localized: "the agent"))"), cite: q.cite) {
                     Haptics.selection()
@@ -1918,18 +1908,6 @@ private struct AgentComposer: View {
                 .floatingChrome(Circle())
                 .buttonStyle(.pressable)
                 .accessibilityLabel("Attach")
-                Button {
-                    Haptics.selection()
-                    withAnimation(Motion.settle) { showKeys.toggle() }
-                } label: {
-                    Image(systemName: "command")
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(showKeys ? Theme.Palette.primaryForeground : Theme.Text.primary)
-                        .frame(width: 30, height: 30)
-                        .contentTransition(.symbolEffect(.replace))
-                }
-                .glassButton(.circle, tint: showKeys ? Theme.accent : nil)
-                .accessibilityLabel(showKeys ? "Hide keys" : "Show keys")
                 if pane.agent == "claude", let chat {
                     settingsMenu(chat.settings)
                 }
@@ -2026,20 +2004,6 @@ private struct AgentComposer: View {
             draftFocus += 1
         }
         .onChange(of: text) { old, now in
-            if ctrlArmed, let ch = ControlKey.typedCharacter(from: old, to: now) {
-                // The character was the chord's: it leaves the draft.
-                text = old
-                ctrlArmed = false
-                Haptics.impact(.light)
-                Task {
-                    if let key = ControlKey.herdrKey(for: ch) {
-                        try? await agents.sendKeys(pane, [key])
-                    } else {
-                        try? await agents.sendText(pane, String(ch))
-                    }
-                }
-                return
-            }
             AgentComposerDrafts.saveText(pane.id, now, mac: mac)
         }
         .onDisappear {
