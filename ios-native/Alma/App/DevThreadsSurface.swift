@@ -15,7 +15,8 @@ struct DevThreadsSurface: View {
         }
         .onAppear {
             guard !ready else { return }
-            UserDefaults.standard.set(false, forKey: "home.personal")
+            // ALMA_DEV_THREADS_PERSONAL=1: Alma's home first, the list pushed over it.
+            UserDefaults.standard.set(ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_PERSONAL"] == "1", forKey: "home.personal")
             UserDefaults.standard.set(LaunchPage.home.rawValue, forKey: LaunchPage.key)
             // ALMA_DEV_THREADS_LAYOUT=projects|gtd: that layout instead of Recents.
             UserDefaults.standard.set(ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_LAYOUT"] ?? "recents", forKey: "threads.layout")

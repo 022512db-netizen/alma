@@ -748,14 +748,35 @@ struct ThreadsView: View {
                     .accessibilityLabel("Control Computer")
                     .disabled(!app.status.isOnline)
                 }
-            } else {
+            } else if split {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape") }
                 }
                 ToolbarItem(placement: .topBarLeading) { desktopButton }
-                if split {
-                    // The sidebar's bar has no title to open it from.
-                    ToolbarItem(placement: .topBarLeading) { deviceMenu }
+                // The sidebar's bar has no title to open it from.
+                ToolbarItem(placement: .topBarLeading) { deviceMenu }
+            } else {
+                // A phone: one circle a side of the title, so it sits in
+                // the middle. Settings and the computer in one capsule on
+                // the left, beside the back button, pushed the title off
+                // centre, and the road glyph showed on the screen icon
+                // and again beside the title.
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { showSettings = true } label: { Image(systemName: "gearshape") }
+                        .accessibilityLabel("Settings")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Haptics.selection()
+                        desktop = ScreenLiveModel(app: app)
+                    } label: {
+                        Image(systemName: "display")
+                    }
+                    .accessibilityLabel("Control Computer")
+                    .disabled(!app.status.isOnline)
+                }
+                if app.agents?.available == true, #available(iOS 26.0, *) {
+                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 }
             }
             if app.agents?.available == true {
