@@ -238,6 +238,7 @@ func (t *Titles) prepareTitle(ctx context.Context, db *sql.DB, threadID string, 
 		picked = objs[:4]
 	}
 	lines := make([]string, len(picked))
+	var userTexts []string
 	for i, o := range picked {
 		var role string
 		switch v := o.Val("role").(type) {
@@ -252,13 +253,16 @@ func (t *Titles) prepareTitle(ctx context.Context, db *sql.DB, threadID string, 
 			return nil, errTitleNode
 		}
 		texts, _ := titleMessageText(o, false)
+		if role == "user" {
+			userTexts = append(userTexts, texts...)
+		}
 		text, ok := u16cut(strings.Join(texts, "\n"), 500)
 		if !ok {
 			return nil, errTitleNode
 		}
 		lines[i] = role + ": " + text
 	}
-	job.conversation = strings.Join(lines, "\n\n")
+	job.conversation = strings.Join(lines, "\n\n") + titleLanguageHint(userTexts)
 
 	// chat.titleInstructions; a lone surrogate anywhere in the settings
 	// row stays Node's.
@@ -287,6 +291,48 @@ The title should be clear and informative, not generic.
 IMPORTANT: The title MUST be in the same language as the user's message. If the user writes in Chinese, respond with a Chinese title. If the user writes in Japanese, respond with a Japanese title. If the user writes in English, respond with an English title. And so on for any other language.
 Do NOT use quotes around the title.
 Do NOT include any explanation, just output the title directly.`
+
+// titleLanguage is electron/title-language.ts titleLanguage: the language
+// of the user messages as far as their script tells — Chinese, Japanese or
+// Korean — or "" (Latin text, fewer than two CJK characters). The title
+// prompt names it, since a small tool model handed a Chinese chat and the
+// instruction "the same language as the user's message" still answered in
+// Japanese, both written in kanji. (Discord: Lifesign)
+func titleLanguage(texts []string) string {
+	han, kana, hangul := 0, 0, 0
+	for _, text := range texts {
+		for _, c := range text {
+			switch {
+			case c >= 0x4e00 && c <= 0x9fff, c >= 0x3400 && c <= 0x4dbf, c >= 0xf900 && c <= 0xfaff, c >= 0x20000 && c <= 0x2ffff:
+				han++
+			case c >= 0x3040 && c <= 0x30ff && c != 0x30fb, c >= 0x31f0 && c <= 0x31ff, c >= 0xff66 && c <= 0xff9f:
+				kana++
+			case c >= 0xac00 && c <= 0xd7af, c >= 0x1100 && c <= 0x11ff, c >= 0x3130 && c <= 0x318f:
+				hangul++
+			}
+		}
+	}
+	switch {
+	case han+kana+hangul < 2:
+		return ""
+	case hangul > han+kana:
+		return "Korean"
+	case kana > 0 && kana*10 >= han+kana: // Japanese prose is rarely under a tenth kana; Chinese has none.
+		return "Japanese"
+	case han > 0:
+		return "Chinese"
+	}
+	return ""
+}
+
+// titleLanguageHint is the line the title prompt ends with for
+// titleLanguage's answer ("" for none).
+func titleLanguageHint(texts []string) string {
+	if lang := titleLanguage(texts); lang != "" {
+		return "\n\nThe user writes in " + lang + ": write the title in " + lang + "."
+	}
+	return ""
+}
 
 // unquoteTitle is electron/title-quotes.ts unquoteTitle.
 func unquoteTitle(raw string) string {

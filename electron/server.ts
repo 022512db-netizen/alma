@@ -4,6 +4,7 @@ import { parseThreadWindow } from './threadWindow';
 import { cronNextRunAt } from './services/cronNextRun';
 import { GENERATION_RETRY_MAX, GenerationRetryBudget } from './services/generationRetryBudget';
 import './ws-proxy-patch';
+import { titleLanguageHint } from './title-language';
 import { unquoteTitle } from './title-quotes';
 import { wellFormedJsonStringify } from './well-formed-json';
 import { stripAlmaNotificationFromParts } from './alma-notification-channel';
@@ -21843,7 +21844,9 @@ Do NOT include any explanation, just output the title directly.${custom ? `\n\nT
                 messages: [
                     {
                         role: 'user',
-                        content: `Generate a concise title for this conversation:\n\n${conversationText}`,
+                        content: `Generate a concise title for this conversation:\n\n${conversationText}${titleLanguageHint(
+                            picked.filter(m => m.role === 'user').map(m => this.extractTextFromUIMessage(m))
+                        )}`,
                     },
                 ],
             });
