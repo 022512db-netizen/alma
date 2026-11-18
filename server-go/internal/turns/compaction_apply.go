@@ -228,7 +228,7 @@ func (c *midTurnCompaction) plan(messages, tools []ai.ModelMessage, v gateVerdic
 	}
 
 	// The summary's input.
-	prev, rest, err := extractPreviousSummary(pl.toCompact)
+	prev, rest, err := extractPreviousSummary(pl.toCompact, firstTextOfModelMessage)
 	if err != nil {
 		return nil, false
 	}

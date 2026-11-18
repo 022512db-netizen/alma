@@ -522,12 +522,13 @@ func formatModelMessagesForSummary(msgs []any, maxInputTokens float64) (string, 
 	return capSummaryInput(formatted, maxInputTokens)
 }
 
-// extractPreviousSummary is context-compactor's over model messages:
-// the previous summary ("" = null) and the messages without its carrier.
-func extractPreviousSummary(msgs []any) (string, []any, error) {
+// extractPreviousSummary is context-compactor's, with firstText the
+// caller's first-text reader (model or UI messages): the previous summary
+// ("" = null) and the messages without its carrier.
+func extractPreviousSummary(msgs []any, firstText func(any) (string, error)) (string, []any, error) {
 	scan := min(len(msgs), 6)
 	for i := 0; i < scan; i++ {
-		ft, err := firstTextOfModelMessage(msgs[i])
+		ft, err := firstText(msgs[i])
 		if err != nil {
 			return "", nil, err
 		}
@@ -541,7 +542,7 @@ func extractPreviousSummary(msgs []any) (string, []any, error) {
 		}
 		skip := map[int]bool{i: true}
 		if i+1 < len(msgs) {
-			nt, err := firstTextOfModelMessage(msgs[i+1])
+			nt, err := firstText(msgs[i+1])
 			if err != nil {
 				return "", nil, err
 			}

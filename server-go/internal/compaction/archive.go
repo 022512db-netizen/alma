@@ -329,20 +329,218 @@ func isASCII(s string) bool {
 
 // RenderModelArchive renders the body renderCompactionArchive writes for
 // model messages (the header is added at write time).
-func RenderModelArchive(messages []any) (*ArchiveBody, error) {
+func RenderModelArchive(messages []any) (*ArchiveBody, error) { return RenderArchive(messages) }
+
+// RenderArchive renders the body renderCompactionArchive writes for UI
+// messages (they have parts) and model messages alike.
+func RenderArchive(messages []any) (*ArchiveBody, error) {
 	w := &archiveWriter{}
 	for i, m := range messages {
 		if w.size > MaxArchiveChars {
 			w.truncated = true
+			var ids []string
+			for _, r := range messages[i:] {
+				if o, ok := jsonx.AsObject(r); ok {
+					if id, ok := o.Val("id").(string); ok && id != "" {
+						ids = append(ids, "`"+id+"`")
+					}
+				}
+			}
+			idList := ""
+			if len(ids) > 0 {
+				idList = " Their ids: " + strings.Join(ids, ", ") + "."
+			}
 			w.push("## [ARCHIVE TRUNCATED]\n\nThe file reached its " + strconv.Itoa(MaxArchiveChars) + "-char cap; the remaining " +
-				strconv.Itoa(len(messages)-i) + " message(s) were NOT archived.\n")
+				strconv.Itoa(len(messages)-i) + " message(s) were NOT archived." + idList + "\n")
 			break
 		}
-		if err := w.modelMessage(m, i+1); err != nil {
+		var err error
+		if o, ok := jsonx.AsObject(m); ok && o.Has("parts") {
+			err = w.uiMessage(o, i+1)
+		} else {
+			err = w.modelMessage(m, i+1)
+		}
+		if err != nil {
 			return nil, err
 		}
 	}
 	return &ArchiveBody{text: w.b.String(), truncated: w.truncated, count: len(messages)}, nil
+}
+
+// tmplStrict is `${v}` that this port reproduces: no objects or arrays.
+func tmplStrict(v any, has bool) (string, error) {
+	if jsonx.IsJSObject(v) {
+		return "", ErrArchiveNode
+	}
+	return tmpl(v, has), nil
+}
+
+// orChain is `a || b || ...` over properties (the last operand's value when
+// none is truthy).
+func orChain(o *jsonx.Object, keys ...string) any {
+	var v any
+	for _, k := range keys {
+		v = o.Val(k)
+		if jsonx.Truthy(v) {
+			return v
+		}
+	}
+	return v
+}
+
+// nullish is `a ?? b ?? ...` over properties: the value and whether it is
+// defined.
+func nullish(o *jsonx.Object, keys ...string) (any, bool) {
+	var v any
+	var has bool
+	for _, k := range keys {
+		v, has = o.Get(k)
+		if has && v != nil {
+			return v, true
+		}
+	}
+	return v, has
+}
+
+// uiMessage is writeUIMessage.
+func (w *archiveWriter) uiMessage(msg *jsonx.Object, index int) error {
+	role, ok := msg.Val("role").(string)
+	if !ok || !isASCII(role) {
+		return ErrArchiveNode
+	}
+	id, hasID := msg.Get("id")
+	ids, err := tmplStrict(id, hasID)
+	if err != nil {
+		return err
+	}
+	var meta *jsonx.Object
+	if mv, has := msg.Get("metadata"); has && mv != nil {
+		if meta, ok = jsonx.AsObject(mv); !ok {
+			return ErrArchiveNode // a primitive's properties: not reproduced
+		}
+	}
+	sentAt := ""
+	if meta != nil {
+		if s, ok := meta.Val("sentAt").(string); ok {
+			sentAt = " · sent-at " + s
+		}
+	}
+	w.push("## [" + strconv.Itoa(index) + "] " + strings.ToUpper(role) + " · id `" + ids + "`" + sentAt + "\n\n")
+	if meta != nil {
+		if n, ok := meta.Val("compactedPartsBefore").(float64); ok {
+			w.push("(parts before #" + jsonx.ToString(n) + " of the stored row were archived by an earlier compaction)\n\n")
+		}
+	}
+	var parts []any
+	switch pv := msg.Val("parts").(type) {
+	case []any:
+		parts = pv
+	default:
+		if jsonx.Truthy(pv) {
+			return ErrArchiveNode
+		}
+	}
+	for i, part := range parts {
+		p, ok := jsonx.AsObject(part)
+		if !ok {
+			return ErrArchiveNode
+		}
+		typ, ok := p.Val("type").(string)
+		if !ok {
+			return ErrArchiveNode
+		}
+		pi := strconv.Itoa(i)
+		switch {
+		case typ == "step-start":
+			w.push("--- step ---\n\n")
+		case typ == "text":
+			if t := p.Val("text"); jsonx.Truthy(t) {
+				s, ok := t.(string)
+				if !ok {
+					return ErrArchiveNode
+				}
+				w.value("text", s)
+			}
+		case typ == "reasoning":
+			if t := p.Val("text"); jsonx.Truthy(t) {
+				s, ok := t.(string)
+				if !ok {
+					return ErrArchiveNode
+				}
+				w.push("### reasoning (part " + pi + ")\n\n")
+				w.value("reasoning", s)
+			}
+		case strings.HasPrefix(typ, "tool-") || typ == "dynamic-tool":
+			name := orChain(p, "toolName", "name")
+			if !jsonx.Truthy(name) {
+				name = strings.TrimPrefix(typ, "tool-")
+				if name == "" {
+					name = "tool"
+				}
+			}
+			names, err := tmplStrict(name, true)
+			if err != nil {
+				return err
+			}
+			head := "### tool: " + names + " (part " + pi
+			if c := p.Val("toolCallId"); jsonx.Truthy(c) {
+				cs, err := tmplStrict(c, true)
+				if err != nil {
+					return err
+				}
+				head += ", call `" + cs + "`"
+			}
+			if st := p.Val("state"); jsonx.Truthy(st) {
+				ss, err := tmplStrict(st, true)
+				if err != nil {
+					return err
+				}
+				head += ", " + ss
+			}
+			w.push(head + ")\n\n")
+			if in, has := nullish(p, "input", "args", "arguments"); has {
+				w.push("input:\n\n")
+				w.payload("tool input", in, true)
+			}
+			if out, has := nullish(p, "output", "result"); has {
+				w.push("output:\n\n")
+				w.payload("tool output", out, true)
+			}
+			if e := p.Val("errorText"); jsonx.Truthy(e) {
+				if jsonx.IsJSObject(e) {
+					return ErrArchiveNode
+				}
+				w.push("error:\n\n")
+				w.value("tool error", jsonx.ToString(e))
+			}
+		case typ == "file":
+			url := ""
+			if u, ok := p.Val("url").(string); ok && !strings.HasPrefix(u, "data:") {
+				url = " " + u
+			}
+			fname := orChain(p, "filename", "name")
+			if !jsonx.Truthy(fname) {
+				fname = "attachment"
+			}
+			fs, err := tmplStrict(fname, true)
+			if err != nil {
+				return err
+			}
+			mt := ""
+			if m := p.Val("mediaType"); jsonx.Truthy(m) {
+				ms, err := tmplStrict(m, true)
+				if err != nil {
+					return err
+				}
+				mt = " (" + ms + ")"
+			}
+			w.push("[file: " + fs + mt + url + "]\n\n")
+		default:
+			w.push("### " + typ + " (part " + pi + ")\n\n")
+			w.value(typ, stringifyArchive(p))
+		}
+	}
+	return nil
 }
 
 // ISOTime is Date.prototype.toISOString.

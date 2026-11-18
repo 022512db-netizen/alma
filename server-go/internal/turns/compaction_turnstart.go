@@ -1,0 +1,130 @@
+package turns
+
+// go-bridge(compaction) C5: the turn-start auto-compaction of
+// prepareTurnRequest, in Go. Node keeps the decision (usage anchor, thrash
+// state, churn guard), the started/compacted broadcasts and the persist;
+// it hands Go, on the bridge socket, what compactContext gets:
+//
+//	{"type":"__alma_go","op":"compact_turnstart","reqId":"…","threadId":"…",
+//	 "input":{"messages":[…],"systemPrompt":"…","targetTokenLimit":n,
+//	          "keepRecentMessages":n,"summary":{"providerId","modelId","provider"},
+//	          "archive":{"root","enabled"}}}
+//
+// Go answers compact_turnstart_ack {accepted} once it planned the call (no
+// side effect yet: a refusal is Node's own compactContext), then
+// compact_turnstart_done {result} with compactContext's result, its
+// emergency fallbackCompaction when the summary saved nothing, or null when
+// neither did (Node's compactionResult = null). ALMA_NODE_COMPACT_TURNSTART=1
+// (or ALMA_NODE_COMPACT=1) refuses every call.
+
+import (
+	"context"
+	"encoding/json"
+	"log"
+	"os"
+	"strconv"
+
+	"github.com/yetone/alma/server-go/internal/compaction"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+)
+
+// TurnStartInput is the frame's input.
+type TurnStartInput struct {
+	Messages           json.RawMessage              `json:"messages"`
+	SystemPrompt       string                       `json:"systemPrompt"`
+	TargetTokenLimit   float64                      `json:"targetTokenLimit"`
+	KeepRecentMessages float64                      `json:"keepRecentMessages"`
+	Summary            TurnStartSummaryModel        `json:"summary"`
+	Archive            nodebridge.CompactionArchive `json:"archive"`
+}
+
+// TurnStartSummaryModel is the summary model: a DB provider whose
+// getAIModel CompletionModel reproduces (Node admitted it).
+type TurnStartSummaryModel struct {
+	ProviderID string                   `json:"providerId"`
+	ModelID    string                   `json:"modelId"`
+	Provider   *nodebridge.TurnProvider `json:"provider"`
+}
+
+// CompactTurnStart plans one turn-start compaction; ok false hands it to
+// Node. run makes the calls and returns the result (nil: Node's null).
+func (r *Runner) CompactTurnStart(threadID string, raw json.RawMessage) (run func(ctx context.Context) any, ok bool) {
+	if os.Getenv("ALMA_NODE_COMPACT_TURNSTART") == "1" || os.Getenv("ALMA_NODE_COMPACT") == "1" {
+		return nil, false
+	}
+	ui, sum, ok := r.planCompactInput(threadID, raw, "[AutoCompact]")
+	if !ok {
+		return nil, false
+	}
+	plan, err := planUICompaction(ui)
+	if err != nil {
+		return nil, false
+	}
+	fallback, err := planUIFallback(ui, 1)
+	if err != nil {
+		return nil, false
+	}
+	return func(ctx context.Context) any {
+		return turnStartOutcome(plan.run(ctx, sum), fallback)
+	}, true
+}
+
+// planCompactInput reads a compactContext call Node handed over (the
+// turn-start frame's input, the manual route's body) and builds its
+// summary model; ok false hands it to Node.
+func (r *Runner) planCompactInput(threadID string, raw json.RawMessage, logPrefix string) (*UICompactInput, uiSummarizer, bool) {
+	if r.UsageTracking == nil || r.Fetch == nil {
+		return nil, nil, false
+	}
+	var in TurnStartInput
+	if err := json.Unmarshal(raw, &in); err != nil || in.Summary.Provider == nil || in.Summary.ProviderID == "" || in.Summary.ModelID == "" {
+		return nil, nil, false
+	}
+	if in.Archive.Enabled && in.Archive.Root == "" {
+		return nil, nil, false
+	}
+	mv, err := jsonx.Parse(in.Messages)
+	if err != nil {
+		return nil, nil, false
+	}
+	msgs, isArr := mv.([]any)
+	if !isArr {
+		return nil, nil, false
+	}
+	m, err := r.CompletionModel(in.Summary.ProviderID, in.Summary.ModelID, in.Summary.Provider, nil)
+	if err != nil {
+		log.Printf("%s thread %s: summary model: %v — Node compacts", logPrefix, threadID, err)
+		return nil, nil, false
+	}
+	tid := threadID
+	model := r.UsageTracking(m, "tool", in.Summary.ProviderID+":"+in.Summary.ModelID, &tid)
+	ui := &UICompactInput{
+		Messages: msgs, SystemPrompt: in.SystemPrompt, Target: in.TargetTokenLimit, KeepTurns: in.KeepRecentMessages,
+		ThreadID: threadID, Archive: in.Archive, LogPrefix: logPrefix,
+	}
+	return ui, func(ctx context.Context, req compaction.Request) (string, error) {
+		return generateSummaryText(ctx, model, req)
+	}, true
+}
+
+// turnStartOutcome is prepareTurnRequest's handling of compactContext's
+// result: an ineffective summary falls back to emergency truncation.
+func turnStartOutcome(res *UICompactResult, fallback *uiFallback) *UICompactResult {
+	if !res.Success || res.CompactedMessageCount == 0 {
+		return res
+	}
+	if res.OriginalTokenCount-res.CompactedTokenCount > 0 {
+		log.Printf("[AutoCompact] Successfully compacted %d messages. Tokens: %d -> %d", res.CompactedMessageCount, res.OriginalTokenCount, res.CompactedTokenCount)
+		return res
+	}
+	log.Printf("[AutoCompact] Ignoring ineffective compaction (saved=%d, tokens=%d -> %d)", res.OriginalTokenCount-res.CompactedTokenCount, res.OriginalTokenCount, res.CompactedTokenCount)
+	em := fallback.run()
+	saved := em.OriginalTokenCount - em.CompactedTokenCount
+	if em.CompactedMessageCount > 0 && saved > 0 {
+		log.Printf("[AutoCompact] Emergency truncation compacted %d messages (saved=%s)", em.CompactedMessageCount, strconv.Itoa(saved))
+		return em
+	}
+	log.Printf("[AutoCompact] Compaction skipped: no token reduction possible")
+	return nil
+}

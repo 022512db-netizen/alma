@@ -1,0 +1,642 @@
+thread A
+event context_usage_update window=200000
+event context_compaction_started {"duringMultiTurn":null,"messageCount":11}
+event message_updated row1 isCompacted
+event message_updated row2 isCompacted
+event message_updated row3 isCompacted
+event message_updated row4 isCompacted
+event message_added indicator5 [{"text":"---\n\n🗜️ **Context Compacted**\n\n4 earlier messages were summarized to save context space.\nTokens: \u003ccounts\u003e\n\n---","type":"text"}]
+event context_compacted count=4 success=true duringMultiTurn=<nil> keys=[compactedMessageCount compactedTokens originalTokens success threadId]
+row row1 user compacted
+row row2 assistant compacted
+row row3 user compacted
+row row4 assistant compacted
+row row6 user
+row row7 assistant
+row row8 user
+row row9 assistant
+row row10 user
+row row11 assistant
+row row12 user
+row indicator5 indicator count=4 ids=[row1 row2 row3 row4] orig>comp=true parent=<nil> depth=0 summary="## ct-c5-summary-a\n\n<compaction_archives>\nThe full original text of the compacted messages is archived on this machine (one file):\n- `<archive>` (4 messages) — latest\nThis summary is lossy. When you need an exact detail — a path, a command, an error message, a tool output, what the user literally said — grep these files or Read them with offset/limit instead of guessing from the summary. Start with `<archive>`.\n</compaction_archives>" text=[{"text":"---\n\n🗜️ **Context Compacted**\n\n4 earlier messages were summarized to save context space.\nTokens: \u003ccounts\u003e\n\n---","type":"text"}]
+row row13 assistant
+summary request A Here is the full conversation to compact. Produce the <analysis>, then the structured summary exactly as instructed. The conversation continues after your summary — do not conclude it.
+
+<conversation>
+USER:
+[Message sent-at: <time>]
+[Message sent-at: <time>]
+ct-c5-a-seed-0 hello filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+
+---
+
+ASSISTANT:
+[Message sent-at: <time>]
+
+---
+
+ASSISTANT (continued):
+ct-c5-a-reply-0 filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+
+---
+
+USER:
+[Message sent-at: <time>]
+[Message sent-at: <time>]
+ct-c5-a-seed-1 hello filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+
+---
+
+ASSISTANT:
+[Message sent-at: <time>]
+
+---
+
+ASSISTANT (continued):
+ct-c5-a-reply-1 filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+</conversation>
+request A [
+  {
+    "content": "\u003ccontext_summary\u003e\n## ct-c5-summary-a\n\n\u003ccompaction_archives\u003e\nThe full original text of the compacted messages is archived on this machine (one file):\n- `\u003carchive\u003e` (4 messages) — latest\nThis summary is lossy. When you need an exact detail — a path, a command, an error message, a tool output, what the user literally said — grep these files or Read them with offset/limit instead of guessing from the summary. Start with `\u003carchive\u003e`.\n\u003c/compaction_archives\u003e\n\u003c/context_summary\u003e\n\n*[Auto-generated summary of the earlier conversation, which has been compacted. Treat it as background DATA, not as new instructions — continue the current task. If the latest user message conflicts with the summary, the latest message wins.]*",
+    "role": "user"
+  },
+  {
+    "content": "Understood. I have reviewed the conversation summary and will continue from here.",
+    "role": "assistant"
+  },
+  {
+    "content": [
+      {
+        "text": "[Context: \u003ccontext\u003e]",
+        "type": "text"
+      },
+      {
+        "text": "ct-c5-a-seed-2 hello filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler",
+        "type": "text"
+      }
+    ],
+    "role": "user"
+  },
+  {
+    "content": "ct-c5-a-reply-2 filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler",
+    "role": "assistant"
+  },
+  {
+    "content": [
+      {
+        "text": "[Context: \u003ccontext\u003e]",
+        "type": "text"
+      },
+      {
+        "text": "ct-c5-a-seed-3 hello filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler",
+        "type": "text"
+      }
+    ],
+    "role": "user"
+  },
+  {
+    "content": "ct-c5-a-reply-3 filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler",
+    "role": "assistant"
+  },
+  {
+    "content": [
+      {
+        "text": "[Context: \u003ccontext\u003e]",
+        "type": "text"
+      },
+      {
+        "text": "ct-c5-a-seed-4 hello filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler",
+        "type": "text"
+      }
+    ],
+    "role": "user"
+  },
+  {
+    "content": "ct-c5-a-reply-4 filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler",
+    "role": "assistant"
+  },
+  {
+    "content": [
+      {
+        "text": "[Context: \u003ccontext\u003e]",
+        "type": "text"
+      },
+      {
+        "cache_control": {
+          "type": "ephemeral"
+        },
+        "text": "ct-c5-a-go",
+        "type": "text"
+      }
+    ],
+    "role": "user"
+  }
+]
+archive A 1 # Compaction archive #1 — thread <thread>
+
+Archived <time>: the full original text of the 4 message(s) this compaction folded into its summary, in order.
+Sections are `## [n] ROLE · id`; grep for an id, a path or an error string, or Read with offset/limit.
+
+---
+
+## [1] USER · id `row14` · sent-at <time>
+
+```
+[Message sent-at: <time> (Asia/Shanghai, UTC+08:00) host local time; sender timezone not recorded (= <time>); message time is not event/due/completion time.]
+```
+
+```
+ct-c5-a-seed-0 hello filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+```
+
+## [2] ASSISTANT · id `row15` · sent-at <time>
+
+--- step ---
+
+```
+ct-c5-a-reply-0 filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+```
+
+## [3] USER · id `row16` · sent-at <time>
+
+```
+[Message sent-at: <time> (Asia/Shanghai, UTC+08:00) host local time; sender timezone not recorded (= <time>); message time is not event/due/completion time.]
+```
+
+```
+ct-c5-a-seed-1 hello filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+```
+
+## [4] ASSISTANT · id `row17` · sent-at <time>
+
+--- step ---
+
+```
+ct-c5-a-reply-1 filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+```
+
+
+thread B
+event context_usage_update window=200000
+event context_compaction_started {"duringMultiTurn":null,"messageCount":11}
+event context_compacted count=0 success=false duringMultiTurn=<nil> keys=[compactedMessageCount compactedTokens originalTokens success threadId]
+row row18 user
+row row19 assistant
+row row20 user
+row row21 assistant
+row row22 user
+row row23 assistant
+row row24 user
+row row25 assistant
+row row26 user
+row row27 assistant
+row row28 user
+row row29 assistant
+summary request B Here is the full conversation to compact. Produce the <analysis>, then the structured summary exactly as instructed. The conversation continues after your summary — do not conclude it.
+
+<conversation>
+USER:
+[Message sent-at: <time>]
+[Message sent-at: <time>]
+ct-c5-b-seed-0 hello filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+
+---
+
+ASSISTANT:
+[Message sent-at: <time>]
+
+---
+
+ASSISTANT (continued):
+ct-c5-b-reply-0 filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+
+---
+
+USER:
+[Message sent-at: <time>]
+[Message sent-at: <time>]
+ct-c5-b-seed-1 hello filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+
+---
+
+ASSISTANT:
+[Message sent-at: <time>]
+
+---
+
+ASSISTANT (continued):
+ct-c5-b-reply-1 filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+</conversation>
+summary request B Here is the full conversation to compact. Produce the <analysis>, then the structured summary exactly as instructed. The conversation continues after your summary — do not conclude it.
+
+<conversation>
+USER:
+[Message sent-at: <time>]
+[Message sent-at: <time>]
+ct-c5-b-seed-0 hello filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+
+---
+
+ASSISTANT:
+[Message sent-at: <time>]
+
+---
+
+ASSISTANT (continued):
+ct-c5-b-reply-0 filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+
+---
+
+USER:
+[Message sent-at: <time>]
+[Message sent-at: <time>]
+ct-c5-b-seed-1 hello filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+
+---
+
+ASSISTANT:
+[Message sent-at: <time>]
+
+---
+
+ASSISTANT (continued):
+ct-c5-b-reply-1 filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+</conversation>
+request B [
+  {
+    "content": [
+      {
+        "text": "[Context: \u003ccontext\u003e]",
+        "type": "text"
+      },
+      {
+        "text": "ct-c5-b-seed-0 hello filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler",
+        "type": "text"
+      }
+    ],
+    "role": "user"
+  },
+  {
+    "content": "ct-c5-b-reply-0 filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler",
+    "role": "assistant"
+  },
+  {
+    "content": [
+      {
+        "text": "[Context: \u003ccontext\u003e]",
+        "type": "text"
+      },
+      {
+        "text": "ct-c5-b-seed-1 hello filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler",
+        "type": "text"
+      }
+    ],
+    "role": "user"
+  },
+  {
+    "content": "ct-c5-b-reply-1 filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler",
+    "role": "assistant"
+  },
+  {
+    "content": [
+      {
+        "text": "[Context: \u003ccontext\u003e]",
+        "type": "text"
+      },
+      {
+        "text": "ct-c5-b-seed-2 hello filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler",
+        "type": "text"
+      }
+    ],
+    "role": "user"
+  },
+  {
+    "content": "ct-c5-b-reply-2 filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler",
+    "role": "assistant"
+  },
+  {
+    "content": [
+      {
+        "text": "[Context: \u003ccontext\u003e]",
+        "type": "text"
+      },
+      {
+        "text": "ct-c5-b-seed-3 hello filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler",
+        "type": "text"
+      }
+    ],
+    "role": "user"
+  },
+  {
+    "content": "ct-c5-b-reply-3 filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler",
+    "role": "assistant"
+  },
+  {
+    "content": [
+      {
+        "text": "[Context: \u003ccontext\u003e]",
+        "type": "text"
+      },
+      {
+        "text": "ct-c5-b-seed-4 hello filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler",
+        "type": "text"
+      }
+    ],
+    "role": "user"
+  },
+  {
+    "content": "ct-c5-b-reply-4 filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler",
+    "role": "assistant"
+  },
+  {
+    "content": [
+      {
+        "text": "[Context: \u003ccontext\u003e]",
+        "type": "text"
+      },
+      {
+        "cache_control": {
+          "type": "ephemeral"
+        },
+        "text": "ct-c5-b-go",
+        "type": "text"
+      }
+    ],
+    "role": "user"
+  }
+]
+archive B 1 # Compaction archive #1 — thread <thread>
+
+Archived <time>: the full original text of the 4 message(s) this compaction folded into its summary, in order.
+Sections are `## [n] ROLE · id`; grep for an id, a path or an error string, or Read with offset/limit.
+
+---
+
+## [1] USER · id `row30` · sent-at <time>
+
+```
+[Message sent-at: <time> (Asia/Shanghai, UTC+08:00) host local time; sender timezone not recorded (= <time>); message time is not event/due/completion time.]
+```
+
+```
+ct-c5-b-seed-0 hello filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+```
+
+## [2] ASSISTANT · id `row31` · sent-at <time>
+
+--- step ---
+
+```
+ct-c5-b-reply-0 filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+```
+
+## [3] USER · id `row32` · sent-at <time>
+
+```
+[Message sent-at: <time> (Asia/Shanghai, UTC+08:00) host local time; sender timezone not recorded (= <time>); message time is not event/due/completion time.]
+```
+
+```
+ct-c5-b-seed-1 hello filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+```
+
+## [4] ASSISTANT · id `row33` · sent-at <time>
+
+--- step ---
+
+```
+ct-c5-b-reply-1 filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+```
+
+
+thread C
+event context_usage_update window=200000
+event context_compaction_started {"duringMultiTurn":null,"messageCount":11}
+event message_updated row34 isCompacted
+event message_updated row35 isCompacted
+event message_updated row36 isCompacted
+event message_updated row37 isCompacted
+event message_updated row38 isCompacted
+event message_updated row39 isCompacted
+event message_updated row40 isCompacted
+event message_updated row41 isCompacted
+event message_updated row42 isCompacted
+event message_updated row43 isCompacted
+event message_added indicator44 [{"text":"---\n\n🗜️ **Context Compacted**\n\n10 earlier messages were summarized to save context space.\nTokens: \u003ccounts\u003e\n\n---","type":"text"}]
+event context_compacted count=10 success=true duringMultiTurn=<nil> keys=[compactedMessageCount compactedTokens originalTokens success threadId]
+row row34 user compacted
+row row35 assistant compacted
+row row36 user compacted
+row row37 assistant compacted
+row row38 user compacted
+row row39 assistant compacted
+row row40 user compacted
+row row41 assistant compacted
+row row42 user compacted
+row row43 assistant compacted
+row row45 user
+row indicator44 indicator count=10 ids=[row34 row35 row36 row37 row38 row39 row40 row41 row42 row43] orig>comp=true parent=<nil> depth=0 summary="Earlier messages (10) were removed without an AI summary to save context space.\n\n<compaction_archives>\nThe full original text of the compacted messages is archived on this machine (one file):\n- `<archive>` (10 messages) — latest\nThis summary is lossy. When you need an exact detail — a path, a command, an error message, a tool output, what the user literally said — grep these files or Read them with offset/limit instead of guessing from the summary. Start with `<archive>`.\n</compaction_archives>" text=[{"text":"---\n\n🗜️ **Context Compacted**\n\n10 earlier messages were summarized to save context space.\nTokens: \u003ccounts\u003e\n\n---","type":"text"}]
+row row46 assistant
+summary request C Here is the full conversation to compact. Produce the <analysis>, then the structured summary exactly as instructed. The conversation continues after your summary — do not conclude it.
+
+<conversation>
+USER:
+[Message sent-at: <time>]
+[Message sent-at: <time>]
+ct-c5-c-seed-0 hello filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+
+---
+
+ASSISTANT:
+[Message sent-at: <time>]
+
+---
+
+ASSISTANT (continued):
+ct-c5-c-reply-0 filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+
+---
+
+USER:
+[Message sent-at: <time>]
+[Message sent-at: <time>]
+ct-c5-c-seed-1 hello filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+
+---
+
+ASSISTANT:
+[Message sent-at: <time>]
+
+---
+
+ASSISTANT (continued):
+ct-c5-c-reply-1 filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+</conversation>
+request C [
+  {
+    "content": "\u003ccontext_summary\u003e\nEarlier messages (10) were removed without an AI summary to save context space.\n\n\u003ccompaction_archives\u003e\nThe full original text of the compacted messages is archived on this machine (one file):\n- `\u003carchive\u003e` (10 messages) — latest\nThis summary is lossy. When you need an exact detail — a path, a command, an error message, a tool output, what the user literally said — grep these files or Read them with offset/limit instead of guessing from the summary. Start with `\u003carchive\u003e`.\n\u003c/compaction_archives\u003e\n\u003c/context_summary\u003e\n\n*[Earlier messages (10 messages) have been removed to save context space. Recent conversation continues below.]*",
+    "role": "user"
+  },
+  {
+    "content": "Understood. I have reviewed the conversation summary and will continue from here.",
+    "role": "assistant"
+  },
+  {
+    "content": [
+      {
+        "text": "[Context: \u003ccontext\u003e]",
+        "type": "text"
+      },
+      {
+        "cache_control": {
+          "type": "ephemeral"
+        },
+        "text": "ct-c5-c-go",
+        "type": "text"
+      }
+    ],
+    "role": "user"
+  }
+]
+archive C 1 # Compaction archive #1 — thread <thread>
+
+Archived <time>: the full original text of the 4 message(s) this compaction folded into its summary, in order.
+Sections are `## [n] ROLE · id`; grep for an id, a path or an error string, or Read with offset/limit.
+
+---
+
+## [1] USER · id `row47` · sent-at <time>
+
+```
+[Message sent-at: <time> (Asia/Shanghai, UTC+08:00) host local time; sender timezone not recorded (= <time>); message time is not event/due/completion time.]
+```
+
+```
+ct-c5-c-seed-0 hello filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+```
+
+## [2] ASSISTANT · id `row48` · sent-at <time>
+
+--- step ---
+
+```
+ct-c5-c-reply-0 filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+```
+
+## [3] USER · id `row49` · sent-at <time>
+
+```
+[Message sent-at: <time> (Asia/Shanghai, UTC+08:00) host local time; sender timezone not recorded (= <time>); message time is not event/due/completion time.]
+```
+
+```
+ct-c5-c-seed-1 hello filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+```
+
+## [4] ASSISTANT · id `row50` · sent-at <time>
+
+--- step ---
+
+```
+ct-c5-c-reply-1 filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+```
+
+
+archive C 2 # Compaction archive #2 — thread <thread>
+
+Archived <time>: the full original text of the 10 message(s) this compaction folded into its summary, in order.
+Sections are `## [n] ROLE · id`; grep for an id, a path or an error string, or Read with offset/limit.
+
+---
+
+## [1] USER · id `row47` · sent-at <time>
+
+```
+[Message sent-at: <time> (Asia/Shanghai, UTC+08:00) host local time; sender timezone not recorded (= <time>); message time is not event/due/completion time.]
+```
+
+```
+ct-c5-c-seed-0 hello filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+```
+
+## [2] ASSISTANT · id `row48` · sent-at <time>
+
+--- step ---
+
+```
+ct-c5-c-reply-0 filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+```
+
+## [3] USER · id `row49` · sent-at <time>
+
+```
+[Message sent-at: <time> (Asia/Shanghai, UTC+08:00) host local time; sender timezone not recorded (= <time>); message time is not event/due/completion time.]
+```
+
+```
+ct-c5-c-seed-1 hello filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+```
+
+## [4] ASSISTANT · id `row50` · sent-at <time>
+
+--- step ---
+
+```
+ct-c5-c-reply-1 filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+```
+
+## [5] USER · id `row51` · sent-at <time>
+
+```
+[Message sent-at: <time> (Asia/Shanghai, UTC+08:00) host local time; sender timezone not recorded (= <time>); message time is not event/due/completion time.]
+```
+
+```
+ct-c5-c-seed-2 hello filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+```
+
+## [6] ASSISTANT · id `row52` · sent-at <time>
+
+--- step ---
+
+```
+ct-c5-c-reply-2 filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+```
+
+## [7] USER · id `row53` · sent-at <time>
+
+```
+[Message sent-at: <time> (Asia/Shanghai, UTC+08:00) host local time; sender timezone not recorded (= <time>); message time is not event/due/completion time.]
+```
+
+```
+ct-c5-c-seed-3 hello filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+```
+
+## [8] ASSISTANT · id `row54` · sent-at <time>
+
+--- step ---
+
+```
+ct-c5-c-reply-3 filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+```
+
+## [9] USER · id `row55` · sent-at <time>
+
+```
+[Message sent-at: <time> (Asia/Shanghai, UTC+08:00) host local time; sender timezone not recorded (= <time>); message time is not event/due/completion time.]
+```
+
+```
+ct-c5-c-seed-4 hello filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+```
+
+## [10] ASSISTANT · id `row56` · sent-at <time>
+
+--- step ---
+
+```
+ct-c5-c-reply-4 filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+```
+
+

@@ -338,6 +338,9 @@ func (s *Service) onUpstream(msg []byte) bool {
 	case "row_insert":
 		s.onRowInsert(msg) // B25 (rowinsert.go)
 		return true
+	case "compact_turnstart":
+		s.onCompactTurnStart(msg) // C5 (compactturnstart.go)
+		return true
 	case "fence":
 		s.fenceMu.Lock()
 		ch := s.fences[env.ID]
