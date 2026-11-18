@@ -1,0 +1,207 @@
+package turns
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/routetest"
+	"github.com/yetone/alma/server-go/internal/tasks"
+)
+
+const taskCrewSchema = `
+CREATE TABLE chat_threads (id TEXT PRIMARY KEY);
+CREATE TABLE agent_missions (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, root_message_id TEXT NOT NULL, title TEXT NOT NULL,
+ objective TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'running', shared_summary TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE agent_runs (id TEXT PRIMARY KEY, mission_id TEXT NOT NULL, task_id TEXT NOT NULL UNIQUE, agent_id TEXT NOT NULL,
+ agent_name TEXT NOT NULL, parent_run_id TEXT, spawned_by_handoff_id TEXT, execution_mode TEXT NOT NULL, model TEXT,
+ status TEXT NOT NULL DEFAULT 'queued', input_summary TEXT NOT NULL, output_summary TEXT, created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL, harness_role TEXT, sprint_id TEXT, attempt_number INTEGER);
+CREATE TABLE agent_handoffs (id TEXT PRIMARY KEY, mission_id TEXT NOT NULL, from_run_id TEXT, to_agent_id TEXT NOT NULL,
+ to_agent_name TEXT NOT NULL, to_run_id TEXT, status TEXT NOT NULL DEFAULT 'created', packet TEXT NOT NULL, result_summary TEXT,
+ created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+INSERT INTO chat_threads (id) VALUES ('th1');
+`
+
+type fakeTaskBridge struct {
+	reqs  []nodebridge.TurnTaskRequest
+	begin nodebridge.TurnTaskResponse
+	run   nodebridge.TurnTaskResponse
+}
+
+func (b *fakeTaskBridge) TurnTask(_ context.Context, req nodebridge.TurnTaskRequest) (*nodebridge.TurnTaskResponse, error) {
+	b.reqs = append(b.reqs, req)
+	if req.Op == "begin" {
+		r := b.begin
+		return &r, nil
+	}
+	r := b.run
+	return &r, nil
+}
+
+func sp(s string) *string { return &s }
+
+func taskIn(t *testing.T, s string) *jsjson.Object {
+	t.Helper()
+	v, err := jsjson.DecodeString(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v.(*jsjson.Object)
+}
+
+func taskTurn(t *testing.T) (*turn, *sql.DB, *tasks.Mirror) {
+	t.Helper()
+	db := routetest.DB(t, taskCrewSchema)
+	m := &tasks.Mirror{}
+	mirrorPush(t, m, map[string]any{"snapshot": true, "records": []any{
+		taskRec("old", `{"id":"old","description":"d","prompt":"first","subagentType":"explore","runInBackground":true,"parentThreadId":"th1","status":"completed","createdAt":"c","updatedAt":"u","messages":[1]}`, false),
+	}})
+	tr := &turn{r: &Runner{DB: func() *sql.DB { return db }, Tasks: m}, p: &nodebridge.TurnPrepareResponse{TurnID: "turn1"}}
+	return tr, db, m
+}
+
+func fieldsMap(fs []nodebridge.TurnTaskField) (keys []string, vals map[string]string) {
+	vals = map[string]string{}
+	for _, f := range fs {
+		keys = append(keys, f.K)
+		vals[f.K] = string(f.V)
+	}
+	return keys, vals
+}
+
+var uuidRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+
+func TestNativeTaskForeground(t *testing.T) {
+	tr, db, m := taskTurn(t)
+	b := &fakeTaskBridge{
+		begin: nodebridge.TurnTaskResponse{ThreadID: sp("th1"), ParentMessageID: sp("m1"), BoundaryThreadID: "th1", WorkspacePath: "/w",
+			Resolved: &nodebridge.TurnTaskResolved{SubagentType: "general-purpose", Model: sp("p:pinned"), Agent: &nodebridge.TurnTaskAgent{ID: "developer", Name: "Developer", ExecutionMode: "general-purpose", ReasoningEffort: sp("high")}}},
+		run: nodebridge.TurnTaskResponse{Success: true, Result: json.RawMessage(`"done it"`), Status: json.RawMessage(`"completed"`), CreatedAt: json.RawMessage(`"c1"`), UpdatedAt: json.RawMessage(`"u1"`)},
+	}
+	out, err := tr.nativeTask(context.Background(), b, m, taskIn(t, `{"description":"Build","prompt":"Build the thing","agent_id":"developer","model":"x:y"}`), "call1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b.reqs) != 2 || !b.reqs[0].Resolve || string(b.reqs[0].Input) != `{"agent_id":"developer","model":"x:y","subagent_type":""}` {
+		t.Fatalf("begin = %+v", b.reqs)
+	}
+	run := b.reqs[1]
+	keys, vals := fieldsMap(run.Fields)
+	if got := strings.Join(keys, ","); got != "id,description,prompt,subagentType,agentProfileId,agentProfileName,agentExecutionMode,missionId,runId,handoffId,model,reasoningEffort,resumeFrom,runInBackground,parentThreadId,parentMessageId,parentToolCallId,workspacePath,status,createdAt,updatedAt" {
+		t.Errorf("keys = %s", got)
+	}
+	if !uuidRe.MatchString(run.TaskID) || vals["id"] != `"`+run.TaskID+`"` {
+		t.Errorf("id = %s %s", run.TaskID, vals["id"])
+	}
+	for k, want := range map[string]string{"model": `"p:pinned"`, "reasoningEffort": `"high"`, "agentProfileId": `"developer"`, "status": `"created"`,
+		"resumeFrom": "", "runInBackground": "", "parentToolCallId": `"call1"`, "workspacePath": `"/w"`, "parentMessageId": `"m1"`} {
+		if vals[k] != want {
+			t.Errorf("%s = %s, want %s", k, vals[k], want)
+		}
+	}
+	var runID string
+	db.QueryRow(`SELECT id FROM agent_runs WHERE task_id = ?`, run.TaskID).Scan(&runID)
+	if runID == "" || vals["runId"] != `"`+runID+`"` || vals["missionId"] == "" || vals["handoffId"] == "" {
+		t.Errorf("crew ids = %s %s %s (run %q)", vals["missionId"], vals["runId"], vals["handoffId"], runID)
+	}
+	want := `{"taskId":"` + run.TaskID + `","status":"completed","result":"done it","createdAt":"c1","updatedAt":"u1","message":"Agent completed successfully."}`
+	if got := jsjson.MarshalString(out); got != want {
+		t.Errorf("out = %s\nwant %s", got, want)
+	}
+
+	// A failed run.
+	b.reqs = nil
+	b.run = nodebridge.TurnTaskResponse{Result: json.RawMessage(`""`), ErrorText: json.RawMessage(`"boom"`), Status: json.RawMessage(`"failed"`), CreatedAt: json.RawMessage(`"c"`), UpdatedAt: json.RawMessage(`"u"`)}
+	out, _ = tr.nativeTask(context.Background(), b, m, taskIn(t, `{"description":"Build","prompt":"p"}`), "call2")
+	if got := jsjson.MarshalString(out); !strings.HasSuffix(got, `"status":"failed","error":"boom","createdAt":"c","updatedAt":"u","message":"Agent failed: boom"}`) {
+		t.Errorf("failed out = %s", got)
+	}
+}
+
+func TestNativeTaskBackgroundAndResume(t *testing.T) {
+	tr, _, m := taskTurn(t)
+	b := &fakeTaskBridge{
+		begin: nodebridge.TurnTaskResponse{ThreadID: sp("th1"), ParentMessageID: sp("m2"), WorkspacePath: "/w", Resolved: &nodebridge.TurnTaskResolved{SubagentType: "explore"}},
+		run:   nodebridge.TurnTaskResponse{Started: true, CreatedAt: json.RawMessage(`"c"`), UpdatedAt: json.RawMessage(`"u"`)},
+	}
+	out, err := tr.nativeTask(context.Background(), b, m, taskIn(t, `{"description":"Look","prompt":"again","resume":"old","run_in_background":true}`), "call3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := b.reqs[1]
+	if run.TaskID != "old" || !run.Background {
+		t.Fatalf("run = %+v", run)
+	}
+	keys, vals := fieldsMap(run.Fields)
+	if got := strings.Join(keys, ","); got != "prompt,status,runInBackground,agentProfileId,agentProfileName,agentExecutionMode,missionId,runId,handoffId,parentThreadId,parentMessageId,parentToolCallId,updatedAt" {
+		t.Errorf("resume keys = %s", got)
+	}
+	if vals["prompt"] != `"again"` || vals["status"] != `"resumed"` || vals["runInBackground"] != "true" || vals["parentMessageId"] != `"m2"` {
+		t.Errorf("resume vals = %v", vals)
+	}
+	want := `{"taskId":"old","status":"running","createdAt":"c","updatedAt":"u","message":"Agent started in background. If you have nothing else to do meanwhile, wait for it with TaskOutput (block: true) instead of ending your turn; the conversation resumes automatically when it finishes."}`
+	if got := jsjson.MarshalString(out); got != want {
+		t.Errorf("out = %s", got)
+	}
+
+	b.reqs = nil
+	b.run = nodebridge.TurnTaskResponse{CreatedAt: json.RawMessage(`"c"`), UpdatedAt: json.RawMessage(`"u"`)}
+	out, _ = tr.nativeTask(context.Background(), b, m, taskIn(t, `{"description":"Look","prompt":"p","run_in_background":true}`), "call4")
+	if got := jsjson.MarshalString(out); !strings.Contains(got, `"status":"failed","error":"Failed to start background agent - no model available","createdAt":"c","updatedAt":"u","message":"Failed to start background agent."}`) {
+		t.Errorf("not started = %s", got)
+	}
+}
+
+func TestNativeTaskNodeKeeps(t *testing.T) {
+	tr, _, m := taskTurn(t)
+	b := &fakeTaskBridge{begin: nodebridge.TurnTaskResponse{Resolved: &nodebridge.TurnTaskResolved{SubagentType: "explore"}}}
+	for _, in := range []string{
+		`{"description":"d","prompt":"p","handoff":{"harness":{"enabled":true}}}`,
+		`{"description":"d","prompt":"p","resume":"unknown"}`,
+		`{"description":"` + strings.Repeat("x", 70) + `😀def","prompt":"p"}`,
+	} {
+		b.reqs = nil
+		if _, err := tr.nativeTask(context.Background(), b, m, taskIn(t, in), "c"); !errors.Is(err, errNativeFallback) || len(b.reqs) != 0 {
+			t.Errorf("%s: err %v, %d calls", in, err, len(b.reqs))
+		}
+	}
+	// A Node fallback answer from begin, before any record.
+	b.begin = nodebridge.TurnTaskResponse{Fallback: true}
+	if _, err := tr.nativeTask(context.Background(), b, m, taskIn(t, `{"description":"d","prompt":"p"}`), "c"); !errors.Is(err, errNativeFallback) {
+		t.Errorf("fallback: %v", err)
+	}
+	// begin's error is the tool's error.
+	b.begin = nodebridge.TurnTaskResponse{Error: `Managed agent "x" is unavailable or disabled.`}
+	b.reqs = nil
+	_, err := tr.nativeTask(context.Background(), b, m, taskIn(t, `{"description":"d","prompt":"p","agent_id":"x"}`), "c")
+	var ne *nativeToolError
+	if !errors.As(err, &ne) || ne.Msg != `Managed agent "x" is unavailable or disabled.` || len(b.reqs) != 1 {
+		t.Errorf("error: %v", err)
+	}
+	// Go's resolver, when set, is used instead of Node's.
+	tr.r.TaskResolve = func(_ context.Context, in TaskResolveInput) (*TaskResolveResult, string, error) {
+		if in.ThreadID != "bt" || in.AgentID != "dev" {
+			t.Errorf("resolve input = %+v", in)
+		}
+		return nil, "pinned error", nil
+	}
+	b.begin = nodebridge.TurnTaskResponse{BoundaryThreadID: "bt"}
+	b.reqs = nil
+	_, err = tr.nativeTask(context.Background(), b, m, taskIn(t, `{"description":"d","prompt":"p","agent_id":"dev"}`), "c")
+	if !errors.As(err, &ne) || ne.Msg != "pinned error" || b.reqs[0].Resolve {
+		t.Errorf("go resolve: %v %+v", err, b.reqs)
+	}
+	tr.r.TaskResolve = func(context.Context, TaskResolveInput) (*TaskResolveResult, string, error) {
+		return nil, "", ErrTaskResolveNode
+	}
+	if _, err := tr.nativeTask(context.Background(), b, m, taskIn(t, `{"description":"d","prompt":"p"}`), "c"); !errors.Is(err, errNativeFallback) {
+		t.Errorf("resolve node: %v", err)
+	}
+}

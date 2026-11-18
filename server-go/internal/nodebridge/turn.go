@@ -123,6 +123,10 @@ type TurnNativeTools struct {
 	// TaskOutput is set when the Go server holds a copy of taskManager's
 	// records (go-tasks-mirror.ts).
 	TaskOutput *struct{} `json:"taskOutput,omitempty"`
+	// Task is set when Go may run the Task tool (native_task.go): the Go
+	// server writes the task records (ALMA_GO_TASKS_STORE) and Node did not
+	// set ALMA_NODE_TASK=1.
+	Task *struct{} `json:"task,omitempty"`
 }
 
 // TurnNativeAskUser is the turn's tool context for askUserQuestion.ts:
@@ -681,6 +685,80 @@ type TurnBashResponse struct {
 	ApprovalDecision json.RawMessage `json:"approvalDecision,omitempty"`
 	InjectedParts    json.RawMessage `json:"injectedParts,omitempty"`
 	Texts            []string        `json:"texts,omitempty"`
+}
+
+// TurnTaskRequest is one op of Go's native Task (/__alma_go/turn/task),
+// run in the turn's tool context:
+//
+//   - begin: subagentsEnabled, getSubagentExecutionInfo, the tool hooks
+//     context's thread and parent task, getWorkspaceRoot, and (Resolve) the
+//     call's input resolution while Go has no resolver of its own.
+//   - run: Fields (the record Go built) go into taskManager's map, then
+//     executeAgentWithCurrentModel (or InBackground) runs it.
+type TurnTaskRequest struct {
+	Op         string          `json:"op"`
+	TurnID     string          `json:"turnId"`
+	ToolCallID string          `json:"toolCallId"`
+	Resolve    bool            `json:"resolve,omitempty"`
+	Input      json.RawMessage `json:"input,omitempty"`
+	TaskID     string          `json:"taskId,omitempty"`
+	// Fields are the record's keys in order; a field without V is undefined.
+	Fields     []TurnTaskField `json:"fields,omitempty"`
+	Background bool            `json:"background,omitempty"`
+}
+
+// TurnTaskField is one key of a task record.
+type TurnTaskField struct {
+	K string          `json:"k"`
+	V json.RawMessage `json:"v,omitempty"`
+}
+
+// TurnTaskAgent is the managed agent profile the call resolved to.
+type TurnTaskAgent struct {
+	ID              string  `json:"id"`
+	Name            string  `json:"name"`
+	ExecutionMode   string  `json:"executionMode"`
+	ReasoningEffort *string `json:"reasoningEffort,omitempty"`
+}
+
+// TurnTaskResolved is resolveTaskInputs' answer.
+type TurnTaskResolved struct {
+	SubagentType string         `json:"subagentType"`
+	Model        *string        `json:"model,omitempty"`
+	FromCaller   bool           `json:"fromCaller"`
+	Agent        *TurnTaskAgent `json:"agent,omitempty"`
+}
+
+// TurnTaskResponse: Error is the text Node's Task would throw; Fallback
+// hands the whole call to Node.
+type TurnTaskResponse struct {
+	Aborted  bool   `json:"aborted,omitempty"`
+	Error    string `json:"error,omitempty"`
+	Fallback bool   `json:"fallback,omitempty"`
+	// begin
+	ThreadID         *string           `json:"threadId,omitempty"`
+	ParentMessageID  *string           `json:"parentMessageId,omitempty"`
+	BoundaryThreadID string            `json:"boundaryThreadId,omitempty"`
+	ParentTaskID     string            `json:"parentTaskId,omitempty"`
+	WorkspacePath    string            `json:"workspacePath,omitempty"`
+	Resolved         *TurnTaskResolved `json:"resolved,omitempty"`
+	// run: the executor's answer and the record after it.
+	Success   bool            `json:"success,omitempty"`
+	Started   bool            `json:"started,omitempty"`
+	Result    json.RawMessage `json:"result,omitempty"`
+	ErrorText json.RawMessage `json:"errorText,omitempty"`
+	Status    json.RawMessage `json:"status,omitempty"`
+	CreatedAt json.RawMessage `json:"createdAt,omitempty"`
+	UpdatedAt json.RawMessage `json:"updatedAt,omitempty"`
+}
+
+// TurnTask runs one native Task op in Node.
+func (c *Client) TurnTask(ctx context.Context, req TurnTaskRequest) (*TurnTaskResponse, error) {
+	var out TurnTaskResponse
+	if err := c.callJSON(ctx, "/__alma_go/turn/task", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // TurnBash runs one native Bash op in Node.

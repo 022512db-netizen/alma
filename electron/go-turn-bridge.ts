@@ -193,6 +193,8 @@ export interface GoTurnHost {
      * RegExp line filter).
      */
     bashOp?(op: string, body: Record<string, unknown>): Promise<Record<string, unknown>>;
+    /** Native Task (native_task.go, go-task-bridge.ts): `begin` and `run`, in the turn's tool context. */
+    taskOp?(op: string, body: Record<string, unknown>): Promise<Record<string, unknown>>;
     /** B7: getToolResultSafetyMode (the MCP `_meta` / description override included). */
     toolSafetyMode?(toolName: string): string;
     /** B7: cleanToolResult, for a direct MCP result Go cannot clean exactly (a possible secret). */
@@ -937,6 +939,24 @@ export class GoTurnBridge {
         return { status: 200, body: { allowed: true, ...(decision ? { approvalDecision: toWire(decision) } : {}) } };
     }
 
+    /** go-bridge(task): native_task.go's ops, in the turn's tool context. */
+    async task(body: unknown): Promise<BridgeResponse> {
+        if (!isRecord(body) || typeof body.op !== 'string' || typeof body.turnId !== 'string' || typeof body.toolCallId !== 'string') {
+            return { status: 400, body: { error: 'op, turnId and toolCallId are required' } };
+        }
+        if (!this.host.taskOp) return { status: 404, body: { error: 'native task is not available' } };
+        const bt = this.turns.get(body.turnId);
+        if (!bt) return { status: 404, body: { error: 'unknown turn' } };
+        if (bt.aborted) return { status: 200, body: { aborted: true, error: 'Generation stopped' } };
+        this.openContexts(bt, 'at first tool');
+        this.touch(bt);
+        const { op } = body;
+        const answer = await this.host.runInTurnContext(bt.turn, bt.attempt, bt.prepared, () => this.host.taskOp!(op, body));
+        if (bt.aborted || bt.controller.signal.aborted) return { status: 200, body: { aborted: true, error: 'Generation stopped' } };
+        this.touch(bt);
+        return { status: 200, body: toWire(answer) ?? {} };
+    }
+
     /** B7: the rearview visits Go queued for its direct MCP calls, before anything else of this call. */
     private async visitRearview(bt: BridgedTurn, visits: unknown): Promise<void> {
         if (!Array.isArray(visits) || visits.length === 0 || !this.host.visitRearview) return;
@@ -1583,6 +1603,7 @@ export function registerGoTurnBridgeRoutes(app: RouteApp, bridge: GoTurnBridge, 
     route('/__alma_go/turn/prepare', body => bridge.prepare(body));
     route('/__alma_go/turn/tool', body => bridge.tool(body));
     route('/__alma_go/turn/bash', body => bridge.bash(body));
+    route('/__alma_go/turn/task', body => bridge.task(body));
     route('/__alma_go/turn/finish', body => bridge.finish(body));
     route('/__alma_go/turn/broadcast-side-effects', body => bridge.sideEffects(body));
     route('/__alma_go/turn/row', body => bridge.row(body));

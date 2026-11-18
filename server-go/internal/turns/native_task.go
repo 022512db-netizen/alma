@@ -1,0 +1,395 @@
+package turns
+
+// Task (electron/tools/task.ts) in Go: the call's task record — a new one
+// as taskManager.createTask builds it, or a resumed one (resumeTask) — its
+// agent-crew rows (registerTaskCrewContext, internal/agentcrew) and its
+// metadata (updateTaskMetadata) are made here, and the answer is task.ts's.
+// Node keeps what only it has: the turn's subagent context (op "begin"),
+// and the subagent's run (op "run": executeAgentWithCurrentModel, or the
+// background one, on the record Go hands it), which reports progress on
+// the parent's tool part and writes the record's status and result.
+//
+// The call goes to Node unchanged for a mission harness (handoff.harness),
+// a resume of a task Go's copy does not hold, a summary Go cannot cut as
+// Node does, Windows, and whatever input resolution leaves to Node.
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"runtime"
+	"time"
+
+	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/internal/agentcrew"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/tasks"
+)
+
+// TaskBridge is the Node side of the native Task (*nodebridge.Client).
+type TaskBridge interface {
+	TurnTask(ctx context.Context, req nodebridge.TurnTaskRequest) (*nodebridge.TurnTaskResponse, error)
+}
+
+// TaskResolveInput is what the Task call's input resolution reads
+// (resolveTaskInputs: agent_id, subagent_type, model, the boundary thread).
+type TaskResolveInput struct {
+	AgentID, SubagentType, Model, ThreadID string
+}
+
+// TaskResolveAgent is the managed agent profile a call resolved to.
+type TaskResolveAgent struct {
+	ID, Name, ExecutionMode string
+	ReasoningEffort         string // "" when the profile has none
+}
+
+// TaskResolveResult is the resolution: the execution lane, the model
+// ("" for none: the subagent inherits the conversation's), whether it is
+// the caller's own choice, and the managed agent.
+type TaskResolveResult struct {
+	SubagentType string
+	Model        string
+	FromCaller   bool
+	Agent        *TaskResolveAgent
+}
+
+// ErrTaskResolveNode from Runner.TaskResolve hands the call to Node.
+var ErrTaskResolveNode = errors.New("task resolve: Node resolves this call")
+
+// taskUUID is crypto.randomUUID().
+func taskUUID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+func taskNow() string { return time.Now().UTC().Format("2006-01-02T15:04:05.000Z") }
+
+// strOrUndef is a string field that is undefined when absent.
+func strOrUndef(p *string) any {
+	if p == nil {
+		return jsjson.Undefined
+	}
+	return *p
+}
+
+func nonEmptyOrUndef(s string) any {
+	if s == "" {
+		return jsjson.Undefined
+	}
+	return s
+}
+
+// jsOr is a || b.
+func jsOr(a, b any) any {
+	if jsTruthy(a) {
+		return a
+	}
+	return b
+}
+
+func taskField(rec *jsjson.Object, k string) any {
+	v, ok := rec.Get(k)
+	if !ok {
+		return jsjson.Undefined
+	}
+	return v
+}
+
+// taskNeedsNode: the parts of task.ts Go leaves to Node.
+func taskNeedsNode(in *jsjson.Object) bool {
+	if runtime.GOOS == "windows" {
+		return true
+	}
+	if h, ok := in.Get("handoff"); ok && !jsjson.IsUndefined(h) {
+		if ho, ok := h.(*jsjson.Object); ok {
+			if harness, ok := ho.Get("harness"); ok && !jsjson.IsUndefined(harness) {
+				return true
+			}
+		}
+	}
+	for _, k := range []string{"description", "prompt"} {
+		if v, _ := in.Get(k); !isString(v) {
+			return true
+		}
+	}
+	return false
+}
+
+func (t *turn) nativeTask(ctx context.Context, tb TaskBridge, m *tasks.Mirror, in *jsjson.Object, toolCallID string) (any, error) {
+	if tb == nil || taskNeedsNode(in) {
+		return nil, errNativeFallback
+	}
+	description := in.GetString("description")
+	prompt := in.GetString("prompt")
+	var handoff *jsjson.Object
+	if h, ok := in.Get("handoff"); ok {
+		handoff, _ = h.(*jsjson.Object)
+	}
+	sums, ok := agentcrew.Prepare(description, prompt, handoff)
+	if !ok {
+		return nil, errNativeFallback
+	}
+	var resumed *jsjson.Object
+	resume := in.GetString("resume")
+	if resume != "" {
+		// resumeTask on a record the copy holds; one it does not hold (a push
+		// on its way, or none: Node creates a new task) stays with Node.
+		if resumed, ok = taskRecord(m, resume); !ok {
+			return nil, errNativeFallback
+		}
+	}
+	runInBackground, hasBG := in.Get("run_in_background")
+	if !hasBG {
+		runInBackground = jsjson.Undefined
+	}
+	if _, isBool := runInBackground.(bool); !isBool && !jsjson.IsUndefined(runInBackground) {
+		return nil, errNativeFallback
+	}
+
+	resolveInput := TaskResolveInput{AgentID: in.GetString("agent_id"), SubagentType: in.GetString("subagent_type"), Model: in.GetString("model")}
+	rawInput, _ := json.Marshal(map[string]string{"agent_id": resolveInput.AgentID, "subagent_type": resolveInput.SubagentType, "model": resolveInput.Model})
+	goResolve := t.r.TaskResolve != nil
+	begin, err := tb.TurnTask(ctx, nodebridge.TurnTaskRequest{Op: "begin", TurnID: t.p.TurnID, ToolCallID: toolCallID, Resolve: !goResolve, Input: rawInput})
+	if err != nil {
+		log.Printf("[turns] task begin: %v (Node runs the call)", err)
+		return nil, errNativeFallback
+	}
+	if begin.Aborted {
+		return nil, &nativeToolError{Aborted: true}
+	}
+	if begin.Fallback {
+		return nil, errNativeFallback
+	}
+	if begin.Error != "" {
+		return nil, &nativeToolError{Msg: begin.Error}
+	}
+	var res *TaskResolveResult
+	if goResolve {
+		resolveInput.ThreadID = begin.BoundaryThreadID
+		r, errText, err := t.r.TaskResolve(ctx, resolveInput)
+		switch {
+		case err != nil:
+			return nil, errNativeFallback
+		case errText != "":
+			return nil, &nativeToolError{Msg: errText}
+		}
+		res = r
+	} else if r := begin.Resolved; r != nil {
+		res = &TaskResolveResult{SubagentType: r.SubagentType, FromCaller: r.FromCaller}
+		if r.Model != nil {
+			res.Model = *r.Model
+		}
+		if a := r.Agent; a != nil {
+			res.Agent = &TaskResolveAgent{ID: a.ID, Name: a.Name, ExecutionMode: a.ExecutionMode}
+			if a.ReasoningEffort != nil {
+				res.Agent.ReasoningEffort = *a.ReasoningEffort
+			}
+		}
+	}
+	if res == nil {
+		return nil, errNativeFallback
+	}
+	threadID := strOrUndef(begin.ThreadID)
+	parentMessageID := strOrUndef(begin.ParentMessageID)
+	model := nonEmptyOrUndef(res.Model)
+	agent := res.Agent
+	agentField := func(get func(*TaskResolveAgent) string) any {
+		if agent == nil {
+			return jsjson.Undefined
+		}
+		return get(agent)
+	}
+
+	// From here on the call is Go's: no fallback.
+	var rec *jsjson.Object
+	if resumed != nil {
+		rec = resumed
+		rec.Set("prompt", prompt)
+		rec.Set("status", "resumed")
+		rec.Set("runInBackground", runInBackground)
+		rec.Set("updatedAt", taskNow())
+	} else {
+		effort := jsjson.Undefined
+		if agent != nil && !res.FromCaller && agent.ReasoningEffort != "" {
+			effort = agent.ReasoningEffort
+		}
+		now := taskNow()
+		rec = jsjson.NewObject()
+		for _, kv := range []struct {
+			k string
+			v any
+		}{
+			{"id", taskUUID()},
+			{"description", description},
+			{"prompt", prompt},
+			{"subagentType", res.SubagentType},
+			{"agentProfileId", agentField(func(a *TaskResolveAgent) string { return a.ID })},
+			{"agentProfileName", agentField(func(a *TaskResolveAgent) string { return a.Name })},
+			{"agentExecutionMode", agentField(func(a *TaskResolveAgent) string { return a.ExecutionMode })},
+			{"missionId", jsjson.Undefined},
+			{"runId", jsjson.Undefined},
+			{"handoffId", jsjson.Undefined},
+			{"model", model},
+			{"reasoningEffort", effort},
+			{"resumeFrom", jsjson.Undefined},
+			{"runInBackground", runInBackground},
+			{"parentThreadId", threadID},
+			{"parentMessageId", parentMessageID},
+			{"parentToolCallId", toolCallID},
+			{"workspacePath", begin.WorkspacePath},
+			{"status", "created"},
+			{"createdAt", now},
+			{"updatedAt", now},
+		} {
+			rec.Set(kv.k, kv.v)
+		}
+	}
+	taskID := rec.GetString("id")
+
+	// registerTaskCrewContext.
+	effectiveType := res.SubagentType
+	crewAgentID, crewAgentName, crewMode := effectiveType, effectiveType, effectiveType
+	if agent != nil {
+		crewAgentID = jsToString(jsOr(agent.ID, effectiveType))
+		crewAgentName = jsToString(jsOr(agent.Name, effectiveType))
+		crewMode = jsToString(jsOr(agent.ExecutionMode, effectiveType))
+	}
+	var crew agentcrew.Context
+	if t.r.DB != nil {
+		tid, _ := threadID.(string)
+		root, _ := parentMessageID.(string)
+		crew, err = agentcrew.RegisterTask(ctx, t.r.DB(), agentcrew.TaskParams{
+			TaskID: taskID, ThreadID: tid, RootMessageID: root,
+			AgentID: crewAgentID, AgentName: crewAgentName, ExecutionMode: crewMode,
+			Model: res.Model, ParentTaskID: begin.ParentTaskID, Summaries: sums,
+		})
+		if err != nil {
+			log.Printf("[AgentCrew] Failed to register task crew context: %v", err)
+			crew = agentcrew.Context{}
+		}
+	}
+
+	// updateTaskMetadata.
+	meta := []struct {
+		k string
+		v any
+	}{
+		{"agentProfileId", jsOr(agentField(func(a *TaskResolveAgent) string { return a.ID }), taskField(rec, "agentProfileId"))},
+		{"agentProfileName", jsOr(agentField(func(a *TaskResolveAgent) string { return a.Name }), taskField(rec, "agentProfileName"))},
+		{"agentExecutionMode", jsOr(agentField(func(a *TaskResolveAgent) string { return a.ExecutionMode }), taskField(rec, "agentExecutionMode"))},
+		{"missionId", nonEmptyOrUndef(crew.MissionID)},
+		{"runId", nonEmptyOrUndef(crew.RunID)},
+		{"handoffId", nonEmptyOrUndef(crew.HandoffID)},
+		{"parentThreadId", jsOr(threadID, taskField(rec, "parentThreadId"))},
+		{"parentMessageId", jsOr(parentMessageID, taskField(rec, "parentMessageId"))},
+		{"parentToolCallId", jsOr(nonEmptyOrUndef(toolCallID), taskField(rec, "parentToolCallId"))},
+	}
+	for _, kv := range meta {
+		rec.Set(kv.k, kv.v)
+	}
+	rec.Set("updatedAt", taskNow())
+
+	// The record for taskManager's map: all of it for a new task; for a
+	// resumed one the keys resumeTask and updateTaskMetadata set (its
+	// messages may have grown since the copy was pushed).
+	keys := rec.Keys()
+	if resumed != nil {
+		keys = []string{"prompt", "status", "runInBackground"}
+		for _, kv := range meta {
+			keys = append(keys, kv.k)
+		}
+		keys = append(keys, "updatedAt")
+	}
+	fields := make([]nodebridge.TurnTaskField, 0, len(keys))
+	for _, k := range keys {
+		v, _ := rec.Get(k)
+		f := nodebridge.TurnTaskField{K: k}
+		if !jsjson.IsUndefined(v) {
+			raw, err := jsjson.Marshal(v)
+			if err != nil {
+				return nil, &nativeToolError{Msg: err.Error()}
+			}
+			f.V = raw
+		}
+		fields = append(fields, f)
+	}
+	background := runInBackground == true
+	ran, err := tb.TurnTask(ctx, nodebridge.TurnTaskRequest{Op: "run", TurnID: t.p.TurnID, ToolCallID: toolCallID, TaskID: taskID, Fields: fields, Background: background})
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, &nativeToolError{Aborted: true}
+		}
+		return nil, &nativeToolError{Msg: err.Error()}
+	}
+	if ran.Aborted {
+		return nil, &nativeToolError{Aborted: true}
+	}
+	if ran.Error != "" {
+		return nil, &nativeToolError{Msg: ran.Error}
+	}
+	return taskAnswer(taskID, background, ran), nil
+}
+
+func rawValue(raw json.RawMessage) any {
+	if len(raw) == 0 {
+		return jsjson.Undefined
+	}
+	v, err := jsjson.Decode(raw)
+	if err != nil {
+		return jsjson.Undefined
+	}
+	return v
+}
+
+// taskAnswer is task.ts's return for a background start or a finished run.
+func taskAnswer(taskID string, background bool, ran *nodebridge.TurnTaskResponse) *jsjson.Object {
+	out := jsjson.NewObject()
+	out.Set("taskId", taskID)
+	set := func(k string, v any) {
+		if !jsjson.IsUndefined(v) {
+			out.Set(k, v)
+		}
+	}
+	if background {
+		if ran.Started {
+			out.Set("status", "running")
+		} else {
+			out.Set("status", "failed")
+			out.Set("error", "Failed to start background agent - no model available")
+		}
+		set("createdAt", rawValue(ran.CreatedAt))
+		set("updatedAt", rawValue(ran.UpdatedAt))
+		if ran.Started {
+			out.Set("message", "Agent started in background. If you have nothing else to do meanwhile, wait for it with TaskOutput (block: true) instead of ending your turn; the conversation resumes automatically when it finishes.")
+		} else {
+			out.Set("message", "Failed to start background agent.")
+		}
+		return out
+	}
+	set("status", rawValue(ran.Status))
+	if r := rawValue(ran.Result); jsTruthy(r) {
+		out.Set("result", r)
+	}
+	errv := rawValue(ran.ErrorText)
+	if jsTruthy(errv) {
+		out.Set("error", errv)
+	}
+	set("createdAt", rawValue(ran.CreatedAt))
+	set("updatedAt", rawValue(ran.UpdatedAt))
+	if ran.Success {
+		out.Set("message", "Agent completed successfully.")
+	} else {
+		text := "Unknown error"
+		if jsTruthy(errv) {
+			text = jsToString(errv)
+		}
+		out.Set("message", "Agent failed: "+text)
+	}
+	return out
+}

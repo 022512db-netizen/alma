@@ -301,6 +301,20 @@ export function createTask(
     return task;
 }
 
+/**
+ * go-bridge(task): a record the Go server built (native_task.go) — a new
+ * task's keys in createTask's order, or the keys resumeTask and
+ * updateTaskMetadata set on an existing one — goes into the map.
+ */
+export function adoptTaskFields(taskId: string, fields: Array<[string, unknown]>): TaskRecord {
+    const task = (tasks.get(taskId) ?? {}) as Record<string, unknown>;
+    for (const [k, v] of fields) task[k] = v;
+    tasks.set(taskId, task as unknown as TaskRecord);
+    persistTasks();
+    changed(taskId);
+    return task as unknown as TaskRecord;
+}
+
 export function resumeTask(taskId: string, prompt: string, runInBackground?: boolean): TaskRecord | undefined {
     const existing = tasks.get(taskId);
     if (!existing) return undefined;

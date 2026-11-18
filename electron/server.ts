@@ -388,6 +388,7 @@ import { steeringModelMessages } from './steeringModelMessages';
 import { GO_COMPLETION_PROVIDER_TYPES, registerGoCompletionsBridge } from './go-completions-bridge';
 import { useGoSubagents, useGoSubagentNativeTools } from './go-subagent-bridge';
 import { goTasksMirrorOn, startGoTasksMirror } from './go-tasks-mirror';
+import { goTaskOp } from './go-task-bridge';
 import { registerGoProxyBridge, type ProxyRouteResolution } from './go-proxy-bridge';
 import { registerB33GoBridge } from './go-b33-bridge';
 import { registerB35GoBridge } from './go-b35-bridge';
@@ -16837,6 +16838,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 const ask = userQuestionsUseGo() ? { askUserQuestion: typeof turn.opts?.source === 'string' ? { source: turn.opts.source } : {} } : {};
                 // TaskOutput: Go reads its copy of the task records (go-tasks-mirror.ts).
                 if (goTasksMirrorOn()) Object.assign(ask, { taskOutput: {} });
+                // Task: Go builds the record and its crew rows, Node runs the subagent (go-task-bridge.ts).
+                if (goTasksMirrorOn() && GO_TASKS_STORE && process.env.ALMA_NODE_TASK !== '1') Object.assign(ask, { task: {} });
                 const local =
                     !!root &&
                     path.isAbsolute(root) &&
@@ -16872,6 +16875,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         ? cfg.askUserQuestion !== undefined
                       : kind === 'TaskOutput'
                         ? cfg.taskOutput !== undefined
+                      : kind === 'Task'
+                        ? cfg.task !== undefined
                       : cfg.root === undefined
                         ? false
                         : kind === 'Bash' || kind === 'BashOutput' || kind === 'KillShell'
@@ -16880,6 +16885,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             // go-bridge(turns): native_bash.go
             bashGate: (command, cwd, toolCallId) => bashApprovalGate(command, cwd, toolCallId),
             bashStream: (toolCallId, chunk) => getBashStreamingInfo()?.onStream(toolCallId, -1, chunk),
+            // go-bridge(task): native_task.go
+            taskOp: (op, body) => goTaskOp(op, body),
             bashOp: async (op, body) => {
                 switch (op) {
                     case 'done':

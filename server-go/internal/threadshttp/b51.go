@@ -20,8 +20,8 @@ import (
 	"log"
 	"net/http"
 	"strings"
-	"unicode/utf16"
 
+	"github.com/yetone/alma/server-go/internal/agentcrew"
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -347,72 +347,9 @@ func hydrateMission(cm *crewMission, tasks map[string]taskText) (*jsonx.Object, 
 
 // ---- summarizeAgentCrewMarkdown ------------------------------------------
 
-func isJSSpaceUnit(u uint16) bool { return jsonx.IsJSSpace(rune(u)) }
-
-func trimEndUnits(u []uint16) []uint16 {
-	for len(u) > 0 && isJSSpaceUnit(u[len(u)-1]) {
-		u = u[:len(u)-1]
-	}
-	return u
-}
-
 // summarizeCrewMarkdown is summarizeAgentCrewMarkdown; ok=false when the
 // cut would leave half a surrogate pair (Node's JSON would carry a lone
 // surrogate escape).
 func summarizeCrewMarkdown(value string, max int) (string, bool) {
-	value = strings.ReplaceAll(value, "\r\n", "\n")
-	value = strings.ReplaceAll(value, "\r", "\n")
-	lines := strings.Split(value, "\n")
-	for i, l := range lines {
-		lines[i] = strings.TrimRight(l, " \t")
-	}
-	value = strings.Join(lines, "\n")
-	var b strings.Builder
-	run := 0
-	flush := func() {
-		if run >= 3 {
-			run = 2
-		}
-		b.WriteString(strings.Repeat("\n", run))
-		run = 0
-	}
-	for _, c := range value {
-		if c == '\n' {
-			run++
-			continue
-		}
-		flush()
-		b.WriteRune(c)
-	}
-	flush()
-	return truncateCrewText(jsonx.TrimJS(b.String()), max)
-}
-
-// truncateCrewText is truncateAgentCrewText, in UTF-16 units.
-func truncateCrewText(value string, max int) (string, bool) {
-	u := utf16.Encode([]rune(value))
-	if len(u) <= max {
-		return value, true
-	}
-	end := max - 1
-	if end < 0 {
-		end = 0
-	}
-	t := trimEndUnits(u[:end])
-	last := -1
-	for i := len(t) - 1; i >= 0; i-- {
-		if t[i] == '\n' || t[i] == ' ' {
-			last = i
-			break
-		}
-	}
-	cut := len(t)
-	if last >= max*6/10 { // Math.floor(maxLength * 0.6)
-		cut = last
-	}
-	out := trimEndUnits(t[:cut])
-	if n := len(out); n > 0 && out[n-1] >= 0xD800 && out[n-1] <= 0xDBFF {
-		return "", false
-	}
-	return string(utf16.Decode(out)) + "…", true
+	return agentcrew.SummarizeMarkdown(value, max)
 }

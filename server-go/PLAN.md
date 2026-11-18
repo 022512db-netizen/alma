@@ -10512,7 +10512,32 @@ handed back to /turn/tool.
   executionMode or a non-ASCII unknown delegation target. Kill switch:
   ALMA_NODE_SUBAGENT_PROMPT=1. Contract: TestCtSubagentSystemPrompt
   (sabotaged prompt ⇒ red in go mode).
-- Next: Task input resolution in Go (managed agent, project boundary,
-  model), then a Go-native Task path (crew
-  context, progress on the parent's tool part, traces); the rest of
-  compact, tool approvals.
+- A Go turn runs the Task tool on its native dispatcher
+  (turns/native_task.go). Go builds the task record as createTask does
+  (randomUUID, its key order, undefined keys left out) or resumes one from
+  its mirror copy as resumeTask does; it writes registerTaskCrewContext's
+  agent_missions/agent_runs/agent_handoffs rows itself (internal/agentcrew:
+  the summaries, the handoff packet, the mission's FK check Node's
+  connection enforces, the resume path that reuses the run), applies
+  updateTaskMetadata, and answers with task.ts's keys and texts. Node keeps
+  two ops at /__alma_go/turn/task (go-task-bridge.ts), run in the turn's
+  tool context: `begin` (the sub-agents switch, getSubagentExecutionInfo,
+  the boundary thread, the parent task, the workspace, and, while Go has
+  no resolver, the input resolution with task.ts's errors) and `run` (the
+  record goes into taskManager's map with adoptTaskFields, then
+  executeAgentWithCurrentModel or the background one runs the subagent:
+  progress on the parent's tool part, traces and status stay Node's).
+  Runner.TaskResolve is the hook for taskresolve; nil means Node resolves.
+  Node keeps a call with handoff.harness, a resume id Go's copy does not
+  hold, a summary that cuts a surrogate pair, a non-boolean
+  run_in_background, Windows, and anything before begin answers. Needs the
+  task mirror and ALMA_GO_TASKS_STORE. Kill switch: ALMA_NODE_TASK=1.
+  Contract: TestCtTaskNative (pinned, inherited, managed "developer",
+  background + TaskOutput; answer keys and texts, tasks.json record and
+  key order, crew rows; sabotaged message ⇒ red in go mode).
+- Next: wire taskresolve into Runner.TaskResolve (drop `resolve` from
+  begin); run the subagent itself from Go (turns/subagent.go is the loop,
+  executeAgent's setup — model choice, the subagent's thread rows,
+  progress events, updateTaskResult and the crew run's status — is still
+  Node's); Task for harness and ACP/Claude Code lanes stays Node's; the
+  rest of compact, tool approvals.

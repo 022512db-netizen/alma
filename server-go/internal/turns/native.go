@@ -36,7 +36,7 @@ import (
 // nativeNeedsRoot: the kinds that work in the turn's local workspace.
 func nativeNeedsRoot(kind string) bool {
 	switch kind {
-	case "AttemptCompletion", "widgetRenderer", "pieChart", "barChart", "widgetReadme", "Skill", "ToolSearch", "AskUserQuestion", "TaskOutput":
+	case "AttemptCompletion", "widgetRenderer", "pieChart", "barChart", "widgetReadme", "Skill", "ToolSearch", "AskUserQuestion", "TaskOutput", "Task":
 		return false
 	}
 	return true
@@ -59,6 +59,7 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		kind == "SlashCommand" && nt.Slash == nil ||
 		kind == "AskUserQuestion" && (nt.AskUser == nil || t.r.Questions == nil || t.p.ThreadID == "") ||
 		kind == "TaskOutput" && (nt.TaskOutput == nil || !t.r.Tasks.Ready()) ||
+		kind == "Task" && (nt.Task == nil || !t.r.Tasks.Ready() || t.r.DB == nil) ||
 		kind == "ToolSearch" && (nt.ToolSearch == nil || t.r.ToolText == nil || t.r.MCP == nil || t.r.DB == nil) || !webKind && nativeNeedsRoot(kind) && !filepath.IsAbs(nt.Root) {
 		return nil, false, nil
 	}
@@ -149,6 +150,10 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		bb, _ := t.r.Bridge.(BashBridge)
 		m := t.r.Tasks
 		run = func(c context.Context) (any, error) { return taskOutputRun(c, m, bb, in) }
+	case "Task":
+		tb, _ := t.r.Bridge.(TaskBridge)
+		m := t.r.Tasks
+		run = func(c context.Context) (any, error) { return t.nativeTask(c, tb, m, in, opts.ToolCallID) }
 	case "WebFetch":
 		run = func(c context.Context) (any, error) { return t.nativeWebFetch(c, in) }
 	case "WebSearch":

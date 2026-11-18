@@ -13,6 +13,7 @@ import { registerTaskCrewContext } from './agentCrewService';
 import { runMissionHarness, isHarnessRunning } from './missionHarness';
 import { databaseService } from '../database-sqlite';
 import { summarizeAgentCrewText } from '../../src/lib/agentCrew';
+import { tagNativeTool } from './nativeTool';
 
 const builtInManagedAgentsDescription = DEFAULT_MANAGED_AGENT_PROFILES.map(
     profile => `- ${profile.id}: ${profile.name}. ${profile.summary} (execution mode: ${profile.executionMode})`
@@ -453,3 +454,6 @@ export const taskTool = tool({
         };
     },
 });
+
+// go-bridge(task): a Go turn runs it (native_task.go) where host.nativeTools allows it.
+tagNativeTool(taskTool, 'Task');

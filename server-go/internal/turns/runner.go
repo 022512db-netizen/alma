@@ -111,6 +111,11 @@ type Runner struct {
 	// Tasks is the Go server's copy of taskManager's records for the native
 	// TaskOutput. nil, or not Ready: TaskOutput stays in Node.
 	Tasks *tasks.Mirror
+	// TaskResolve is the Task call's input resolution in Go
+	// (taskresolve.Resolver): errText is the error Node's Task throws, and
+	// ErrTaskResolveNode (or any error) hands the call to Node. nil: the
+	// native Task asks Node to resolve (op "begin").
+	TaskResolve func(ctx context.Context, in TaskResolveInput) (res *TaskResolveResult, errText string, err error)
 	// SubagentModel replaces the subagent run's model (tests).
 	SubagentModel func(*SubagentRequest) (provider.LanguageModel, error)
 	// SubagentPrompt (go-bridge(subagent prompt)) builds a subagent run's
