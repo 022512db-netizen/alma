@@ -776,6 +776,12 @@ func (a *App) paletteAction(it *paletteActionItem) {
 		a.newChat()
 	case "action:check-updates":
 		a.openSettingsTab("about", "")
+		// The action checks, as its name says, instead of leaving the
+		// button to press (after T3Code #31957).
+		st, u := pageState[aboutPage](&a.sw, "about"), &aboutUpd
+		if aboutUpdatesEnabled() && !st.checking && !u.downloading && u.status != "update-downloaded" {
+			a.aboutCheck(st)
+		}
 	case "action:reset-layout":
 		a.cvResetLayout()
 	case "action:capture-window":
