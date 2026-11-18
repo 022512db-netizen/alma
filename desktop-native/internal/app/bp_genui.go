@@ -46,6 +46,7 @@ type bpgState struct {
 	inputs  map[string]*bpgInput
 	widgets map[string]*bpgWidget
 	sweep   bool
+	heights map[string]float32 // ux_genuiheight.go: each page's last height, outliving its widget
 }
 
 var bpgStates = map[*App]*bpgState{}
@@ -53,7 +54,7 @@ var bpgStates = map[*App]*bpgState{}
 func (a *App) bpg() *bpgState {
 	st := bpgStates[a]
 	if st == nil {
-		st = &bpgState{inputs: map[string]*bpgInput{}, widgets: map[string]*bpgWidget{}}
+		st = &bpgState{inputs: map[string]*bpgInput{}, widgets: map[string]*bpgWidget{}, heights: map[string]float32{}}
 		bpgStates[a] = st
 	}
 	return st

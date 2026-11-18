@@ -116,12 +116,21 @@ func (a *App) bpWidget(c *ui.Context, p *theme.Palette, key string, in *bpgInput
 				}
 			})
 		}
-		if showLoading {
-			bpgLoadingBox(c, p, w.loadingSince)
-		}
 		if in.html == "" {
 			return
 		}
+		a.bpgHold(c, key, ready, streaming, func() {
+			if showLoading {
+				bpgLoadingBox(c, p, w.loadingSince)
+			}
+			a.bpgPage(c, p, w, ready)
+		})
+	})
+}
+
+// bpgPage is the widget's page, or the box standing in for it.
+func (a *App) bpgPage(c *ui.Context, p *theme.Palette, w *bpgWidget, ready bool) {
+	{
 		h := float32(0)
 		if ready {
 			h = w.height
@@ -137,7 +146,7 @@ func (a *App) bpWidget(c *ui.Context, p *theme.Palette, key string, in *bpgInput
 			// No window (tests, headless): a box the size the page has.
 			ui.Box(c.Key("bpg-ph")).Height(h).Radius(12.125).Border(1, p.Border.Alpha(0.6)).Background(p.Muted.Alpha(0.3))
 		}
-	})
+	}
 }
 
 func bpgOpacity(ready bool) float32 {
@@ -397,6 +406,7 @@ func (w *bpgWidget) drain(v *mygo.WebView) {
 			case "widget-resize":
 				if m.Height != nil {
 					w.height = float32(math.Max(50, math.Min(*m.Height+8, 4000)))
+					w.a.bpg().heights[w.key] = w.height // ux_genuiheight.go
 				}
 				azBpgElements(w, m.ElementCount) // az_genui.go
 			case "open-link":
