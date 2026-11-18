@@ -789,11 +789,14 @@ function isLoopbackTarget(input: RequestInfo | URL): boolean {
 // Per-request timeout/retry hints (see network-hints.ts): consumed and STRIPPED here,
 // never sent upstream. Callers that construct their own RequestInit can set
 // `almaTimeoutMs` / `almaRetryAttempts` directly instead.
-type FetchOverrides = { almaTimeoutMs?: number; almaRetryAttempts?: number };
+// `almaWatchedStream`: the request is a generation whose silence the turn's
+// inactivity watchdog judges (it carries an activity key).
+type FetchOverrides = { almaTimeoutMs?: number; almaRetryAttempts?: number; almaWatchedStream?: boolean };
 
 function takeFetchHintHeaders(headers: Headers, init: FetchOverrides): FetchOverrides {
     const overrides: FetchOverrides = { ...init };
     // Consumed by wrapFetchWithOpenAIStreamFix before this point; never sent upstream.
+    if (headers.has(ALMA_ACTIVITY_KEY_HEADER)) overrides.almaWatchedStream = true;
     headers.delete(ALMA_ACTIVITY_KEY_HEADER);
     const timeout = headers.get(ALMA_TIMEOUT_HEADER);
     if (timeout !== null) {
@@ -808,6 +811,75 @@ function takeFetchHintHeaders(headers: Headers, init: FetchOverrides): FetchOver
         if (Number.isFinite(parsed) && overrides.almaRetryAttempts === undefined) overrides.almaRetryAttempts = parsed;
     }
     return overrides;
+}
+
+export type TransportTimeouts = { headersTimeout?: number; bodyTimeout?: number };
+
+/**
+ * undici's own timeouts for one request, when a limit Alma exposes has to be
+ * the one in force.
+ *
+ * Every fetch also runs under undici's built-in 300s headersTimeout and
+ * bodyTimeout, which no setting reached, so they quietly capped the settings
+ * that did. A generation's silence is judged by the turn's inactivity watchdog
+ * (Settings → Network → Stream idle timeout, up to an hour), yet a stream
+ * silent for 300s died with `BodyTimeoutError` whatever that said. Silence that
+ * long is ordinary: gateways that buffer a tool call send nothing while the
+ * model writes the arguments (a 10KB file was 96s of dead air on one), so a
+ * large Write never arrived, and every retry regenerated it into the same wall.
+ * Likewise a header timer of more than 300s (network.llmTimeout) was cut at 300s.
+ *
+ *  - watched stream → no body timeout: the watchdog owns silence, aborts the
+ *    request itself, and the 4h generation watchdog backs it up;
+ *  - a caller's own positive header timer → no undici header timeout: the
+ *    caller's timer is the limit. Without a timer (0 = none) undici's stays as
+ *    the backstop, as before.
+ */
+export function transportTimeoutsFor(callerHeaderTimerMs: number | null, watchedStream: boolean): TransportTimeouts | null {
+    const timeouts: TransportTimeouts = {};
+    if (callerHeaderTimerMs !== null && callerHeaderTimerMs > 0) timeouts.headersTimeout = 0;
+    if (watchedStream) timeouts.bodyTimeout = 0;
+    return Object.keys(timeouts).length > 0 ? timeouts : null;
+}
+
+/**
+ * One request's undici timeouts, set on its dispatch. It wraps a SHARED
+ * dispatcher (proxy agent, IPv4 agent, the global one), so it never closes it.
+ */
+export class TransportTimeoutDispatcher extends Dispatcher {
+    constructor(
+        private readonly inner: Dispatcher,
+        private readonly timeouts: TransportTimeouts
+    ) {
+        super();
+    }
+
+    dispatch(options: Dispatcher.DispatchOptions, handler: Dispatcher.DispatchHandler): boolean {
+        return this.inner.dispatch({ ...options, ...this.timeouts }, handler);
+    }
+
+    close(): Promise<void>;
+    close(callback: () => void): void;
+    close(callback?: () => void): Promise<void> | void {
+        if (callback) return void queueMicrotask(callback);
+        return Promise.resolve();
+    }
+
+    destroy(): Promise<void>;
+    destroy(err: Error | null): Promise<void>;
+    destroy(callback: () => void): void;
+    destroy(err: Error | null, callback: () => void): void;
+    destroy(errOrCallback?: Error | null | (() => void), callback?: () => void): Promise<void> | void {
+        const cb = typeof errOrCallback === 'function' ? errOrCallback : callback;
+        if (cb) return void queueMicrotask(cb);
+        return Promise.resolve();
+    }
+}
+
+function withTransportTimeouts(dispatcher: Dispatcher | undefined, timeouts: TransportTimeouts | null): Dispatcher | undefined {
+    if (!timeouts) return dispatcher;
+    // No dispatcher of its own (loopback): fetch would use the global one.
+    return new TransportTimeoutDispatcher(dispatcher ?? getGlobalDispatcher(), timeouts);
 }
 
 /**
@@ -902,6 +974,10 @@ export const networkFetch: typeof fetch = async (input, init = {}) => {
                 : clamp(timeoutOverride, 1_000, MAX_LLM_TIMER_MS)
             : clamp(settings.timeout, 1_000, 300_000);
     const timeoutSource = describeTimeoutSource(overrides);
+    const requestDispatcher = withTransportTimeouts(
+        dispatcher,
+        transportTimeoutsFor(typeof timeoutOverride === 'number' ? timeoutMs : null, overrides.almaWatchedStream === true)
+    );
     const log = settings.requestLog ? describeRequest(input, init.method) : null;
 
     let attempt = 0;
@@ -914,7 +990,7 @@ export const networkFetch: typeof fetch = async (input, init = {}) => {
             const response = await baseFetch(input, {
                 ...init,
                 headers,
-                dispatcher,
+                dispatcher: requestDispatcher,
                 signal: abortController.signal,
             } as InternalRequestInit);
             if (log)
