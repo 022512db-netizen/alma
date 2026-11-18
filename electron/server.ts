@@ -16851,16 +16851,23 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 attempt.messageStorageId = `${threadId}--${uiMessageId}`;
                 attempt.retryReplacementStorageId = turn.opts?.retryOfMessageId ? attempt.messageStorageId : null;
                 this.inflightAssistantMessages.set(threadId, { messageStorageId: attempt.messageStorageId, uiMessageId });
-                agentTracingService.start({
-                    messageId: attempt.messageStorageId,
-                    threadId,
-                    surface: 'chat',
-                    model: prepared.modelId ? `${prepared.providerId}:${prepared.modelId}` : null,
-                    providerId: prepared.providerId ?? null,
-                });
+                // go-bridge(turn-trace): Go starts the op (server-go/internal/turns/trace.go);
+                // ALMA_NODE_TURN_TRACE=1 keeps it here.
+                const traceByGo = process.env.ALMA_NODE_TURN_TRACE !== '1';
+                if (traceByGo) {
+                    agentTracingService.markExternal(attempt.messageStorageId, threadId);
+                } else {
+                    agentTracingService.start({
+                        messageId: attempt.messageStorageId,
+                        threadId,
+                        surface: 'chat',
+                        model: prepared.modelId ? `${prepared.providerId}:${prepared.modelId}` : null,
+                        providerId: prepared.providerId ?? null,
+                    });
+                }
                 // B26: the tool contexts open when Go's runner starts
                 // (/turn/tool-context/open) or at the first tool, not here.
-                return { uiMessageId, messageStorageId: attempt.messageStorageId };
+                return { uiMessageId, messageStorageId: attempt.messageStorageId, ...(traceByGo ? { traceByGo } : {}) };
             },
             openToolContext: (turn, attempt, hooks) => openToolContext(turn, attempt, hooks),
             closeToolContext: threadId => this.closeGenerationContext(threadId),
@@ -25712,6 +25719,7 @@ Never:
             cacheWriteInputTokens,
             usageRecordByGo,
             archiveByGo,
+            traceByGo,
         } = outcome;
 
         const timeToFirstTokenMs = firstTokenTimestamp != null ? firstTokenTimestamp - generationRequestedAt : undefined;
@@ -25815,17 +25823,28 @@ Never:
         // the lost-data postmortem — when result.steps times out under a huge
         // context, the trace still has the truth, so message metadata is never
         // silently blank.
-        const tracedReason = lastStep?.rawFinishReason == null ? agentTracingService.getLiveTurnEndReason(messageStorageId!) : undefined;
-        const turnEndReason: string | undefined = lastStep?.rawFinishReason ?? tracedReason?.raw ?? undefined;
+        // go-bridge(turn-trace): a Go turn read the reason and stamped its op itself.
+        const tracedReason = traceByGo
+            ? outcome.turnEndReasonTraced
+                ? { raw: outcome.turnEndReason }
+                : undefined
+            : lastStep?.rawFinishReason == null
+              ? agentTracingService.getLiveTurnEndReason(messageStorageId!)
+              : undefined;
+        const turnEndReason: string | undefined = traceByGo ? outcome.turnEndReason : (lastStep?.rawFinishReason ?? tracedReason?.raw ?? undefined);
         if (turnEndReason !== undefined) {
             postGenMetadata.turnEndReason = turnEndReason;
         }
         // Backstop finalize: if no terminal stream hook fired (e.g. abnormal
         // completion), stamp the op now. Idempotent — a prior onFinish/onAbort wins.
-        agentTracingService.finalize(messageStorageId!, {
-            status: 'completed',
-            ...(turnEndReason ? { fallbackReason: turnEndReason, fallbackReasonNormalized: lastStep?.finishReason, fallbackSource: 'finish' } : {}),
-        });
+        if (traceByGo) {
+            agentTracingService.forgetExternal(messageStorageId!);
+        } else {
+            agentTracingService.finalize(messageStorageId!, {
+                status: 'completed',
+                ...(turnEndReason ? { fallbackReason: turnEndReason, fallbackReasonNormalized: lastStep?.finishReason, fallbackSource: 'finish' } : {}),
+            });
+        }
         console.log(
             `[Stream] Turn end reason for thread ${threadId}: rawFinishReason=${turnEndReason}` +
                 `${tracedReason ? ' (recovered from trace)' : ''}, finishReason=${lastStep?.finishReason}`

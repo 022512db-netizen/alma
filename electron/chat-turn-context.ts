@@ -289,6 +289,15 @@ export interface StreamTurnOutcome {
     usageRecordByGo?: boolean;
     /** go-bridge(turn-finish): the Go turn reports its end to the Go thread archiver itself. */
     archiveByGo?: boolean;
+    /**
+     * go-bridge(turn-trace): the Go turn finalized its own trace op
+     * (server-go/internal/turns/trace.go) and computed turnEndReason (the last
+     * step's rawFinishReason, else the trace's live reason; turnEndReasonTraced
+     * when it came from the trace).
+     */
+    traceByGo?: boolean;
+    turnEndReason?: string;
+    turnEndReasonTraced?: boolean;
 }
 
 /**

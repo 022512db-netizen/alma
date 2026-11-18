@@ -11142,3 +11142,34 @@ handed back to /turn/tool.
   action. Contract: ct_ws_pr_number_test.go + ws-pr-number.golden.txt
   (node-recorded, with the fake gh of B33; node, go, go-proxy and the kill
   switch green; passing the raw number to gh ⇒ red in go mode).
+- Turn finish, part 3 (trace): a Go turn's agent_op_traces op and step
+  rows are Go's own (internal/turns/trace.go; ALMA_NODE_TURN_TRACE=1, read
+  by Node at beginStream, keeps them in Node). The begin answer says
+  traceByGo and Node marks the op external instead of start(). Go starts
+  the op at Run, writes each step's row and the op's tallies/reason at the
+  step's end (/turn/trace then carries only the thinking signatures), notes
+  errored on a stream error, and before /turn/finish: the watchdog's
+  aborted finalize (finalizeTraceAborted), then finalizeTurn's turn-end
+  reason (last step's rawFinishReason, else getLiveTurnEndReason — memory,
+  then the row) sent as outcome.turnEndReason/turnEndReasonTraced, and the
+  completed finalize (skipped for a stopped turn, which never reaches
+  finalizeTurn). Still Node's, and why:
+  - recordError: the error name and cause chain are read from the JS error
+    /turn/trace rebuilds.
+  - The rearview provider visit and turn end: the ledger is Node memory and
+    Node its only writer; ending it from Go after /turn/finish could end a
+    follow-up turn's chain, and before it would precede the pending tool
+    visits the finish request carries. finalizeTurn reads Go's
+    turnEndReason for the mark.
+  - The finalizes Node drives (user stop, finalizeTurnError, the retry
+    shell's finalizeOpenOpsForThread): for an external op they read
+    startedAt/errorName/the step reason from the row, and a row no longer
+    'running' is final (the shared "first terminal hook wins").
+  - Subagent traces (subagent.go's traceStepWire path).
+  Known divergence, as before: a row the turn moved to mid-turn (steer
+  fold, compaction) has no op in either mode. A stop racing the outcome
+  (Go not yet aborted, Node already bt.aborted) stamps completed in Go where
+  Node stamped aborted. Contract: ct_turn_trace_go_test.go (text, tool,
+  truncated stream with the traced fallback, stop; node golden, go,
+  go-proxy and kill switch green; dropping the step reason's normalization
+  ⇒ red in go mode).

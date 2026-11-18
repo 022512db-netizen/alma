@@ -1,0 +1,32 @@
+finished text
+  op message=<id4> thread=<id2> surface=chat model=<id1>:mock-custom provider=<id1>
+  op status=completed reason=stop normalized=other source=step error=null
+  op steps=1 in=120 out=30 cached=40 cacheWrite=0 reasoning=7 total=150 context=120 responseId=true
+  op times ISO: true, ended: true, ended after start: true, duration>=0: true, created=started: true
+  step 1 id=op+seq: true ids: true number=0 type=call_llm raw=eos finish=other
+  step 1 in=120 out=30 cached=40 cacheWrite=0 reasoning=7 total=150 calls=0 names=null preview=ct-turntrace reply warnings=null responseId=true duration>=0: true created ISO: true
+  message turnEndReason=eos
+finished tool turn
+  op message=<id7> thread=<id5> surface=chat model=<id1>:mock-custom provider=<id1>
+  op status=completed reason=stop normalized=stop source=step error=null
+  op steps=2 in=350 out=20 cached=0 cacheWrite=0 reasoning=0 total=370 context=200 responseId=true
+  op times ISO: true, ended: true, ended after start: true, duration>=0: true, created=started: true
+  step 1 id=op+seq: true ids: true number=0 type=call_tool raw=tool_calls finish=tool-calls
+  step 1 in=150 out=9 cached=0 cacheWrite=0 reasoning=0 total=159 calls=1 names=["Bash"] preview=null warnings=null responseId=true duration>=0: true created ISO: true
+  step 2 id=op+seq: true ids: true number=1 type=call_llm raw=stop finish=stop
+  step 2 in=200 out=11 cached=0 cacheWrite=0 reasoning=0 total=211 calls=0 names=null preview=ct-turntrace after the tool warnings=null responseId=true duration>=0: true created ISO: true
+  message turnEndReason=stop
+truncated stream
+  op message=<id10> thread=<id8> surface=chat model=<id1>:mock-custom provider=<id1>
+  op status=completed reason=other normalized=other source=step error=null
+  op steps=1 in=0 out=0 cached=0 cacheWrite=0 reasoning=0 total=0 context=0 responseId=true
+  op times ISO: true, ended: true, ended after start: true, duration>=0: true, created=started: true
+  step 1 id=op+seq: true ids: true number=0 type=call_llm raw=null finish=other
+  step 1 in=0 out=0 cached=0 cacheWrite=0 reasoning=0 total=0 calls=0 names=null preview=ct-turntrace cut short warnings=null responseId=true duration>=0: true created ISO: true
+  message turnEndReason=other
+stopped turn
+  op message=<id13> thread=<id11> surface=chat model=<id1>:mock-custom provider=<id1>
+  op status=aborted reason=unrecorded normalized=null source=abort error=null
+  op steps=0 in=0 out=0 cached=0 cacheWrite=0 reasoning=0 total=0 context=0 responseId=false
+  op times ISO: true, ended: true, ended after start: true, duration>=0: true, created=started: true
+  message turnEndReason=null

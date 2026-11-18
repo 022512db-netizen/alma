@@ -611,6 +611,9 @@ type turn struct {
 	pendingTimer *time.Timer
 	// streamRowLogged: the first streaming row Go wrote is logged (streamrow.go).
 	streamRowLogged bool
+	// trace (turn-trace): the op Go starts, steps and finalizes when the
+	// begin answer said traceByGo (trace.go); nil: Node's.
+	trace *opTrace
 }
 
 func (t *turn) abort() {
@@ -665,6 +668,7 @@ func epochMs(tm time.Time) float64 { return float64(tm.UnixMilli()) }
 func (t *turn) run() {
 	p := t.p
 	log.Printf("[turns] go turn %s thread %s started", p.TurnID, p.ThreadID)
+	t.startTrace()
 	t.openToolContext()
 	maxTimer := time.AfterFunc(maxGenerationTime, func() {
 		log.Printf("[turns] turn %s exceeded %v, aborting", p.TurnID, maxGenerationTime)
@@ -728,6 +732,7 @@ func (t *turn) run() {
 			req.AbortReason = "tool_execution_timeout"
 		}
 	}
+	t.finishTrace(outcome, req.AbortReason)
 	resp, err := t.r.Bridge.TurnFinish(ctx, req)
 	t.finishUsageRecord(outcome, resp, err)
 	t.finishArchive(outcome, resp, err)
@@ -2206,6 +2211,16 @@ func (t *turn) recordTraceStep(s *ai.StepResult) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), traceTimeout)
 	defer cancel()
+	if t.trace != nil {
+		// turn-trace: the step is Go's; Node binds the thinking blocks only.
+		if t.trace.messageID == t.storageID {
+			t.trace.recordStep(ctx, step)
+		}
+		if len(sigs) == 0 {
+			return
+		}
+		step = nil
+	}
 	if err := t.r.Bridge.TurnTrace(ctx, nodebridge.TurnTraceRequest{TurnID: t.p.TurnID, Step: step, MessageStorageID: t.storageID, Signatures: sigs}); err != nil {
 		log.Printf("[turns] turn %s: trace step: %v", t.p.TurnID, err)
 	}
@@ -2215,6 +2230,9 @@ func (t *turn) recordTraceStep(s *ai.StepResult) {
 // bookkeeping (context-window rejection, the trace's error record).
 func (t *turn) onStreamError(err any) {
 	t.setCaptured(err, false)
+	if t.trace != nil && t.trace.messageID == t.storageID {
+		t.trace.noteError()
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), traceTimeout)
 	defer cancel()
 	if e := t.r.Bridge.TurnTrace(ctx, nodebridge.TurnTraceRequest{TurnID: t.p.TurnID, MessageStorageID: t.storageID, Error: toTurnError(err)}); e != nil {

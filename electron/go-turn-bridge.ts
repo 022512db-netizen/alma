@@ -135,7 +135,7 @@ export interface GoTurnHost {
             /** Bash output / subagent events: the turn is alive (B3: resets Go's watchdog). */
             onActivity?: () => void;
         }
-    ): { uiMessageId: string; messageStorageId: string };
+    ): { uiMessageId: string; messageStorageId: string; traceByGo?: boolean };
     /** Runs fn with the turn's tool context (tool hooks context, workspace, todo thread). */
     runInTurnContext<T>(turn: TurnContext, attempt: TurnAttempt, prepared: PreparedTurnRequest | null, fn: () => Promise<T>): Promise<T>;
     finalizeTurn(turn: TurnContext, attempt: TurnAttempt, prepared: PreparedTurnRequest, outcome: StreamTurnOutcome): void;
@@ -639,6 +639,13 @@ export function deserializeOutcome(raw: Record<string, unknown>, perfOffsetMs: n
         cacheWriteInputTokens: typeof raw.cacheWriteInputTokens === 'number' ? raw.cacheWriteInputTokens : undefined,
         ...(raw.usageRecordByGo === true ? { usageRecordByGo: true } : {}),
         ...(raw.archiveByGo === true ? { archiveByGo: true } : {}),
+        ...(raw.traceByGo === true
+            ? {
+                  traceByGo: true,
+                  ...(typeof raw.turnEndReason === 'string' ? { turnEndReason: raw.turnEndReason } : {}),
+                  ...(raw.turnEndReasonTraced === true ? { turnEndReasonTraced: true } : {}),
+              }
+            : {}),
     };
 }
 
@@ -981,6 +988,8 @@ export class GoTurnBridge {
                 savedUserMessageId: turn.savedUserMessageId ?? null,
                 messageStorageId: started.messageStorageId,
                 uiMessageId: started.uiMessageId,
+                // go-bridge(turn-trace): Go starts, steps and finalizes the op itself.
+                ...(started.traceByGo ? { traceByGo: true } : {}),
                 retryReplacementStorageId: attempt.retryReplacementStorageId,
                 workspacePath: turn.workspacePath,
                 workspaceHostId: turn.workspaceHostId,

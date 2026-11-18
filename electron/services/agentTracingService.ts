@@ -66,6 +66,25 @@ class AgentTracingService {
     // Ids whose terminal state has been stamped, so finalize() is safe to call
     // from multiple terminal hooks (onFinish / onAbort / onError / post-gen backstop).
     private finalized = new Set<string>();
+    // go-bridge(turn-trace): ops a Go turn starts, steps and finalizes itself
+    // (server-go/internal/turns/trace.go). Node holds no OpState for them; the
+    // paths that still finalize them here (the error path, a stop, the retry
+    // shell's backstop) read what finalize needs from the op row instead.
+    private external = new Map<string, { messageId: string; threadId: string }>();
+
+    /** go-bridge(turn-trace): a Go turn owns this op (no Node start/recordStep). */
+    markExternal(messageId: string, threadId: string): void {
+        const id = opIdFor(messageId);
+        this.finalized.delete(id);
+        this.external.set(id, { messageId, threadId });
+    }
+
+    /** go-bridge(turn-trace): Go finalized this op; the first terminal hook won. */
+    forgetExternal(messageId: string): void {
+        const id = opIdFor(messageId);
+        if (!this.external.delete(id)) return;
+        this.finalized.add(id);
+    }
 
     /** Stable op id for a message (so callers can fetch without holding state). */
     opId(messageId: string): string {
@@ -309,6 +328,9 @@ class AgentTracingService {
         for (const st of open) {
             this.finalize(st.messageId, params);
         }
+        for (const ext of [...this.external.values()]) {
+            if (ext.threadId === threadId && !ext.messageId.startsWith('sub_')) this.finalize(ext.messageId, params);
+        }
     }
 
     /**
@@ -333,7 +355,18 @@ class AgentTracingService {
         const id = opIdFor(messageId);
         if (this.finalized.has(id)) return; // first terminal hook wins
         this.finalized.add(id);
-        const state = this.ops.get(id);
+        let state: Pick<OpState, 'startedAtMs' | 'errored' | 'liveReason'> | undefined = this.ops.get(id);
+        if (!state && this.external.delete(id)) {
+            // go-bridge(turn-trace): Go's op. The row is the state: a row Go (or
+            // an earlier hook) already stamped is final, as `finalized` is here.
+            const row = databaseService.getAgentOpTrace(id);
+            if (!row || row.status !== 'running') return;
+            state = {
+                startedAtMs: Date.parse(row.startedAt),
+                errored: !!row.errorName,
+                liveReason: row.turnEndReasonSource === 'step' ? row.turnEndReason : undefined,
+            };
+        }
         try {
             const now = Date.now();
             const startedAtMs = state?.startedAtMs ?? now;

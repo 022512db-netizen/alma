@@ -1575,6 +1575,17 @@ describe('deserializeOutcome', () => {
         expect('archiveByGo' in deserializeOutcome(base, 0)).toBe(false);
         expect('archiveByGo' in deserializeOutcome({ ...base, archiveByGo: 1 }, 0)).toBe(false);
     });
+    it('carries traceByGo and the turn-end reason Go read only when Go owns the trace op', () => {
+        const base = { messageStorageId: 't1--a', uiMessageId: 'a' };
+        const traced = deserializeOutcome({ ...base, traceByGo: true, turnEndReason: 'end_turn', turnEndReasonTraced: true }, 0);
+        expect(traced.traceByGo).toBe(true);
+        expect(traced.turnEndReason).toBe('end_turn');
+        expect(traced.turnEndReasonTraced).toBe(true);
+        const none = deserializeOutcome({ ...base, traceByGo: true }, 0);
+        expect('turnEndReason' in none || 'turnEndReasonTraced' in none).toBe(false);
+        const nodeMode = deserializeOutcome({ ...base, turnEndReason: 'stop', turnEndReasonTraced: true }, 0);
+        expect('traceByGo' in nodeMode || 'turnEndReason' in nodeMode || 'turnEndReasonTraced' in nodeMode).toBe(false);
+    });
 });
 
 describe('goTurnNoBaseURLBlocks (#7)', () => {

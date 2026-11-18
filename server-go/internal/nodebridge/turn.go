@@ -284,6 +284,10 @@ type TurnPrepareResponse struct {
 	WorkspacePath             *string `json:"workspacePath,omitempty"`
 	WorkspaceHostID           *string `json:"workspaceHostId,omitempty"`
 
+	// TraceByGo (turn-trace): Node did not start the trace op; the Go turn
+	// starts, steps and finalizes it (ALMA_NODE_TURN_TRACE=1 keeps it in Node).
+	TraceByGo bool `json:"traceByGo,omitempty"`
+
 	ProviderID            string        `json:"providerId,omitempty"`
 	ModelID               string        `json:"modelId,omitempty"`
 	Provider              *TurnProvider `json:"provider,omitempty"`
@@ -481,6 +485,12 @@ type TurnOutcome struct {
 	// ArchiveByGo: the Go turn reports its end to the Go thread archiver
 	// itself; finalizeTurn skips its POST to /__alma_go/archive-node.
 	ArchiveByGo bool `json:"archiveByGo,omitempty"`
+	// TraceByGo (turn-trace): the Go turn finalized its own trace op and
+	// read TurnEndReason (the last step's rawFinishReason, else the trace's
+	// live reason: TurnEndReasonTraced); finalizeTurn uses them.
+	TraceByGo           bool    `json:"traceByGo,omitempty"`
+	TurnEndReason       *string `json:"turnEndReason,omitempty"`
+	TurnEndReasonTraced bool    `json:"turnEndReasonTraced,omitempty"`
 }
 
 // TurnError is a failed attempt as Node's error path classifies it.
