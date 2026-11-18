@@ -57,7 +57,7 @@ func cronChildEnv(env []string, r *router.Registry, port int) []string {
 	if r.Enabled(heartbeat.Group) {
 		out = append(out, "ALMA_GO_HEARTBEAT_URL="+url)
 	}
-	if r.Enabled(terminal.Group) {
+	if terminal.On(r) {
 		out = append(out, "ALMA_GO_TERMINAL_URL="+url)
 	}
 	if r.Enabled(email.Group) {

@@ -1,0 +1,50 @@
+create -> 200 {"sessionId":"<SID>","workspaceId":"<WS>","threadId":"<THREAD>","surface":"dock Terminal tab (Artifact Sidebar)"}
+threads: {"type":"terminal_created","data":{"threadId":"<THREAD>","workspaceId":"<WS>","sessionId":"<SID>","name":"golden","remote":false},"timestamp":"<TS>"}
+a opens: {"type":"terminal_resize","cols":80,"rows":24}
+  replay is the scrollback: true, marks []
+env:
+  output ["@@ /bin/sh|xterm-256color|<DIR>|<DIR>"]
+multibyte:
+  output ["@@ 中文-42 é"]
+bytes and garbage:
+  output ["@@ bytes-64" "@@ after-2"]
+resize 100x30:
+  {"type":"terminal_resize","cols":100,"rows":30}
+stty:
+  output ["@@ 30 100"]
+b opens: {"type":"terminal_resize","cols":100,"rows":30}
+  replay is the scrollback: true, marks ["@@ /bin/sh|xterm-256color|<DIR>|<DIR>" "@@ 中文-42 é" "@@ bytes-64" "@@ after-2" "@@ 30 100"]
+b resize 90.6x"20": a, then b:
+  {"type":"terminal_resize","cols":90,"rows":20}
+  {"type":"terminal_resize","cols":90,"rows":20}
+refused grids, stty:
+  output ["@@ 20 90"]
+  listed: id=<SID> workspaceId=<WS> threadId=<THREAD> name=golden createdAt=<T> cols=90 rows=20 busy=true process=bash (9 keys)
+b closed:
+  {"type":"terminal_resize","cols":100,"rows":30}
+  listed: id=<SID> workspaceId=<WS> threadId=<THREAD> name=golden createdAt=<T> cols=100 rows=30 busy=true process=bash (9 keys)
+all clients closed:
+  listed: id=<SID> workspaceId=<WS> threadId=<THREAD> name=golden createdAt=<T> cols=100 rows=30 busy=true process=bash (9 keys)
+d opens: {"type":"terminal_resize","cols":100,"rows":30}
+flood:
+  output ["@@ flood-5"]
+e replay: 100000 UTF-16 units, 99978 x, marks ["@@ flood-5"]
+exec -> 200 {"sessionId":"<SID>","output":"exec-6","exitCode":0,"timedOut":false}
+exit:
+  output ["@@ bye"]
+  {"type":"terminal_exit","exitCode":7}
+  open: true
+threads: {"type":"terminal_closed","data":{"threadId":"<THREAD>","workspaceId":"<WS>","sessionId":"<SID>"},"timestamp":"<TS>"}
+listed after exit: false
+delete exited -> 404 {"error":"Terminal session not found"}
+input exited -> 404 {"error":"Terminal session not found"}
+create unnamed -> 200 {"sessionId":"<KID>","workspaceId":"<WS>","threadId":null,"surface":"dock Terminal tab (Artifact Sidebar)"}
+delete -> 200 {"success":true}
+killed:
+  {"type":"terminal_killed"}
+  open: true
+terminal.shell:
+  output ["@@ /bin/bash|xterm-256color"]
+  listed: id=<PID> workspaceId=<WS> threadId=<nil> name= createdAt=<T> cols=80 rows=24 busy=false (8 keys)
+exec agent -> 200 {"sessionId":"<PID>","output":"/bin/bash","exitCode":0,"timedOut":false}
+unknown session: [{"type":"error","error":"Terminal session not found"}] close 1005 ""

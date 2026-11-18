@@ -20,6 +20,7 @@ var drain = exitDrain{after: 200}
 type unixProc struct {
 	master *os.File
 	cmd    *exec.Cmd
+	file   string // the spawned file (node-pty's _file)
 }
 
 // startProc spawns spec under a new PTY of cols x rows, as node-pty's
@@ -75,7 +76,7 @@ func startProc(spec Spec, cols, rows int32) (proc, error) {
 		return failedProc("execvp(3) failed.", err), nil
 	}
 	tty.Close()
-	return &unixProc{master: master, cmd: cmd}, nil
+	return &unixProc{master: master, cmd: cmd, file: file}, nil
 }
 
 // chdirErr is what chdir(2) to dir would fail with (nil if it would not).

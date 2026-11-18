@@ -815,7 +815,7 @@ func New(cfg Config) *Server {
 		s.Heartbeat = &heartbeat.Service{Settings: s.Settings, Node: s.Bridge.Heartbeat, BodyFunc: cron.ReqBody}
 		heartbeat.Register(r, s.Heartbeat)
 	}
-	if r.Enabled(terminal.Group) {
+	if terminal.On(r) {
 		s.Terminal = terminal.NewManager(s.Bridge.Terminal)
 		terminal.Register(r, s.Terminal)
 		s.termWS = &terminal.WS{

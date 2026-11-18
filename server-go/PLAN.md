@@ -2694,6 +2694,85 @@ same measurement at B14's base gives 447.
 - **Route table.** `routes.sh --check`: OK. 733 routes, 726 covered;
   terminal 6/6 and `/ws/terminal/:rest` are covered.
 
+## B14b: the /ws/terminal kill switch and golden
+
+Ported from Node 26055c318. There was no terminal drift to origin/main
+bf5d2bf3d (terminalManager.ts, goTerminalBridge.ts, shellDetector.ts,
+terminalEnv.ts and server.ts's terminal parts are unchanged).
+
+### Kill switch
+
+`ALMA_NODE_WS_TERMINAL=1` keeps every terminal session in Node.
+`terminal.On(r)` is the `terminal` group being on and the switch not set.
+With the switch set, Go registers none of the 6 routes, does not upgrade
+`/ws/terminal/*` and does not pass `ALMA_GO_TERMINAL_URL`, so Node's
+terminalManager (node-pty) creates the sessions. The kill-switch run logged
+13 node-pty "Created terminal session" lines.
+
+### Windows
+
+Windows stays Go-owned. B14 already tested ConPTY with win-run, and its
+one divergence (byte-array input dropped, because node-pty's ConPTY write
+throws there) is listed above.
+
+### busy/process now compares names, as Node does
+
+The golden found a divergence in `GET /api/terminal/sessions`. B14 listed
+a session busy when the terminal's foreground process group was not the
+shell's. Node's terminalManager.foreground compares names instead: it
+takes the basename of node-pty's `pty.process` and compares it with the
+basename of the shell file. `pty.process` is p_comm on macOS and argv[0]
+from `/proc/<pgrp>/cmdline` on Linux, falling back to the spawned file.
+
+So on macOS an idle `/bin/sh` session, which runs as `bash`, is listed
+`busy: true, process: "bash"`. Go now does the same: `fg_unix.go` and
+`fg_linux.go` read argv[0] from cmdline, and `session.shellName` is empty
+for a remote session, as in Node, so a remote session lists neither key.
+
+### Contract test
+
+`TestCtWSTerminalGolden` (ct_ws_terminal_golden_test.go, golden
+testdata/ws-terminal.golden.txt, recorded in node mode) drives:
+
+- create, the thread frames, the opening grid and replay;
+- the shell, TERM and cwd;
+- multibyte input, then byte-array input and garbage;
+- resize, then a second client's min grid, refused grids, the grow-back
+  when a client leaves, and the listing with every client gone;
+- the 100 000-unit scrollback after a 150 000-char flood;
+- exec;
+- exit 7, with terminal_exit and the socket staying open, late input
+  ignored, and DELETE/input after the exit;
+- a killed session;
+- `terminal.shell`, with an agent exec;
+- an unknown session.
+
+What the test normalises:
+
+- **Ids and paths.** Session, workspace and thread ids, cwd and the
+  agent session id become placeholders.
+- **The prompt and echo.** Only the shell's "@@ " lines are kept, with
+  ANSI codes and CR stripped. Output that has no such line is not
+  recorded: a prompt redrawn after a resize arrives or not depending on
+  timing.
+- **Chunking.** Output frames are joined.
+- **Timestamps.** `createdAt` and the broadcast `timestamp` are replaced.
+- **Timing.** Polling replaces fixed waits, and absence is checked over
+  a time window.
+
+Results on mac1:
+
+- **Each mode.** node, go, go-proxy and `ALMA_NODE_WS_TERMINAL=1` go
+  each passed (CT_RUN `TestCtTerminal|TestCtWSTerminal`).
+- **Sabotage.** With `scrollbackMax = 90_000`, go mode failed on the
+  golden: `e replay: 90000 UTF-16 units` where 100000 was expected.
+- **Go checks.** `go vet` was run on the terminal and server packages,
+  on terminal with GOOS=linux and GOOS=windows, and on the contract
+  package with the tag. `go test` of the terminal and server packages
+  passed on mac1, and the terminal package also passed on Linux
+  (wsl-run).
+- **tsc.** No TypeScript changed, so tsc was not run.
+
 ## B15 design: the email channel (IMAP runners, SMTP send) moves to Go
 
 Goal: with the `email` group on, Go owns every IMAP runner (one per enabled

@@ -8,6 +8,7 @@ import (
 	"math/big"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -30,6 +31,7 @@ type session struct {
 	createdAt   string
 	cols, rows  float64 // pty.cols / pty.rows
 	proc        proc
+	shellName   string // the local shell file's basename, "" for a remote session
 	clients     map[*wsClient]bool
 	sizes       map[*wsClient]grid
 	sb          scrollback
@@ -77,6 +79,7 @@ func (m *Manager) create(spec Spec, workspaceID, threadID, name any, remote, bro
 		cols:        80,
 		rows:        24,
 		proc:        p,
+		shellName:   shellNameOf(spec, remote),
 		clients:     map[*wsClient]bool{},
 		sizes:       map[*wsClient]grid{},
 		created:     make(chan struct{}),
@@ -101,6 +104,22 @@ func (m *Manager) create(spec Spec, workspaceID, threadID, name any, remote, bro
 	m.notifyNode(ev)
 	close(s.created)
 	return s, nil
+}
+
+// shellNameOf is TerminalSession.shellName: empty for a remote session,
+// else the shell file's basename (empty when it ends in a separator).
+func shellNameOf(spec Spec, remote bool) string {
+	if remote {
+		return ""
+	}
+	file := spec.File
+	if file == "" {
+		file = "sh"
+	}
+	if i := strings.LastIndexAny(file, `\/`); i >= 0 {
+		return file[i+1:]
+	}
+	return file
 }
 
 func (m *Manager) notifyNode(body any) {

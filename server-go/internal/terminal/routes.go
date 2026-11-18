@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -29,6 +30,14 @@ const Group = "terminal"
 // secret): requests its own handlers received, thread deletion's kills,
 // and a removed phone.
 const NodeBridgePath = "/__alma_go/terminal-node"
+
+// On reports whether Go owns the terminal sessions: the group is on and
+// ALMA_NODE_WS_TERMINAL=1 (the kill switch) is not set. Off, Go registers
+// none of the 6 routes, does not upgrade /ws/terminal/*, and does not pass
+// ALMA_GO_TERMINAL_URL, so Node's terminalManager (node-pty) owns them.
+func On(r *router.Registry) bool {
+	return r.Enabled(Group) && os.Getenv("ALMA_NODE_WS_TERMINAL") != "1"
+}
 
 // WSPrefix is the terminal socket's path prefix.
 const WSPrefix = "/ws/terminal/"
@@ -228,9 +237,9 @@ func (m *Manager) routeSessions(q map[string]any) (int, any) {
 		// busy/process: what the close button asks about (T3Code #35305).
 		// Left out where the terminal cannot say (Windows).
 		if f, ok := s.proc.(interface {
-			foreground() (bool, string, bool)
+			foreground(shellName string) (bool, string, bool)
 		}); ok {
-			if busy, name, known := f.foreground(); known {
+			if busy, name, known := f.foreground(s.shellName); known {
 				o.Set("busy", busy)
 				if name != "" {
 					o.Set("process", name)
