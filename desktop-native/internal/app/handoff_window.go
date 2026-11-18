@@ -193,7 +193,7 @@ func (a *App) hoCreate(p hoPairing, rules *mygo.ContentRules, done func(err erro
 		AutoHideMenuBar: true,
 		Hidden:          true,
 		Page: mygo.PageOptions{
-			PreloadScript: hoPreload + c3HoPreload, // c3_handoff.go: CSS url(), srcset, detached media
+			PreloadScript: hoPreload + c3HoPreload + hoIMEPreload, // c3_handoff.go: CSS url(), srcset, detached media
 			Session:       sess,
 			Untrusted:     true,
 			ContentRules:  []*mygo.ContentRules{rules},
@@ -326,5 +326,22 @@ const hoPreload = `(() => {
       t.click();
       t.remove();
     }, () => {});
+  }, true);
+})();`
+
+// hoIMEPreload keeps the key that ends an input method's composition the
+// input method's. WebKit (the handoff window on macOS and Linux) ends the
+// composition before it dispatches that key: the Return that picks a
+// pinyin candidate reaches the page as a keydown of Enter with isComposing
+// false, and the renderer's composer, which looks only at isComposing
+// (Chromium sets it there), took it for Send. That keydown still carries
+// keyCode 229, the input method's; it goes no further than the window, so
+// no handler of the page acts on it. The input method's own handling of
+// the key (its default action) is untouched.
+const hoIMEPreload = `
+;(() => {
+  const ENDS = new Set(['Enter', 'NumpadEnter', 'Escape', 'Tab']);
+  window.addEventListener('keydown', e => {
+    if (e.keyCode === 229 && !e.isComposing && (ENDS.has(e.code) || ENDS.has(e.key))) e.stopImmediatePropagation();
   }, true);
 })();`

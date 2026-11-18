@@ -762,8 +762,11 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
         }, []);
 
         const handleKeyDown: KeyboardEventHandler<HTMLTextAreaElement> = e => {
-            // Don't submit if IME composition is in progress
-            if (e.nativeEvent.isComposing) {
+            // Don't submit if IME composition is in progress. WebKit (the
+            // native app's handoff window, Safari) ends the composition before
+            // the Enter that picks a candidate, so that keydown has
+            // isComposing false — but still keyCode 229.
+            if (e.nativeEvent.isComposing || e.keyCode === 229) {
                 if (!useSystemCaret) scheduleCaretUpdate();
                 return;
             }

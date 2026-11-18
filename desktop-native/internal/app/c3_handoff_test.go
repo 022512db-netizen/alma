@@ -70,3 +70,56 @@ func TestC3HandoffPreload(t *testing.T) {
 	}
 	t.Log(strings.TrimSpace(string(out)))
 }
+
+// hoIMEHarness: in WebKit and Chromium, the Enter that WebKit sends after
+// it ended a composition (keyCode 229, isComposing false) never reaches the
+// page's handlers; a plain Enter and a key typed into the composition do.
+const hoIMEHarness = `
+const pw = require('playwright');
+(async () => {
+  for (const name of ['webkit', 'chromium']) {
+    const b = await pw[name].launch();
+    try {
+      const p = await b.newPage();
+      await p.addInitScript({ path: process.argv[2] });
+      await p.route('http://app.test/**', r => r.fulfill({ contentType: 'text/html', body: '<textarea id=t></textarea>' }));
+      await p.goto('http://app.test/');
+      const got = await p.evaluate(() => {
+        const seen = [];
+        document.getElementById('t').addEventListener('keydown', e => seen.push(e.key + ':' + e.keyCode));
+        const send = (key, code, keyCode, isComposing) => {
+          const e = new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true, isComposing });
+          Object.defineProperty(e, 'keyCode', { get: () => keyCode });
+          document.getElementById('t').dispatchEvent(e);
+        };
+        send('Enter', 'Enter', 229, false); // WebKit: the Return that picks a candidate
+        send('Escape', 'Escape', 229, false);
+        send('n', 'KeyN', 229, true); // typed into the composition
+        send('Enter', 'Enter', 13, false); // Send
+        return seen.join(',');
+      });
+      if (got !== 'n:229,Enter:13') throw new Error(name + ': ' + got);
+    } finally { await b.close(); }
+  }
+  console.log('OK');
+})().catch(e => { console.error(String(e)); process.exit(1); });
+`
+
+func TestHoIMEPreload(t *testing.T) {
+	if os.Getenv("C3_PLAYWRIGHT") == "" {
+		t.Skip("set C3_PLAYWRIGHT=1 (needs node + playwright)")
+	}
+	dir := t.TempDir()
+	pre := filepath.Join(dir, "preload.js")
+	js := filepath.Join(dir, "harness.js")
+	if err := os.WriteFile(pre, []byte(hoPreload+c3HoPreload+hoIMEPreload), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(js, []byte(hoIMEHarness), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("node", js, pre).CombinedOutput()
+	if err != nil || !strings.HasPrefix(string(out), "OK") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
