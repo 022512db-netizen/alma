@@ -17,6 +17,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { promisify } from 'node:util';
+import { compileIgnoreGlobs } from './snapshotIgnore';
 
 const gzip = promisify(zlib.gzip);
 const gunzip = promisify(zlib.gunzip);
@@ -128,6 +129,10 @@ export class SnapshotService {
         /\.env\.local/,
         /\.env\.\w+\.local/,
     ];
+    // config.json's ignorePatterns (snapshotIgnore.ts), on top of the
+    // defaults above; read again at every scan, so an edit applies to the
+    // next snapshot.
+    private configIgnorePatterns: RegExp[] = [];
 
     constructor(workspaceRoot: string) {
         this.workspaceRoot = workspaceRoot;
@@ -607,6 +612,7 @@ export class SnapshotService {
      * Uses incremental scanning with parallel processing for performance
      */
     private async scanWorkspace(): Promise<FileIndex | null> {
+        await this.loadConfigIgnorePatterns();
         const index: FileIndex = {};
         const previousIndex = this.currentIndex || {};
         let scannedCount = 0;
@@ -758,7 +764,19 @@ export class SnapshotService {
      * Check if a path should be ignored
      */
     private shouldIgnore(relativePath: string): boolean {
-        return this.ignorePatterns.some(pattern => pattern.test(relativePath));
+        if (this.ignorePatterns.some(pattern => pattern.test(relativePath))) return true;
+        if (this.configIgnorePatterns.length === 0) return false;
+        const slashed = path.sep === '/' ? relativePath : relativePath.split(path.sep).join('/');
+        return this.configIgnorePatterns.some(pattern => pattern.test(slashed));
+    }
+
+    /** Read config.json's ignorePatterns; a missing or broken file keeps none. */
+    private async loadConfigIgnorePatterns(): Promise<void> {
+        try {
+            this.configIgnorePatterns = compileIgnoreGlobs(JSON.parse(await fs.readFile(this.configPath, 'utf8'))?.ignorePatterns);
+        } catch {
+            this.configIgnorePatterns = [];
+        }
     }
 
     /**
