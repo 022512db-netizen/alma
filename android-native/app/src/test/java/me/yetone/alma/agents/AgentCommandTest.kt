@@ -28,4 +28,17 @@ class AgentCommandTest {
         assertEquals(false, "tree" in omp)
         assertEquals(emptyList<AgentCommand>(), AgentCommand.builtIn("pi"))
     }
+
+    @Test fun inChineseWhenThePhoneIs() {
+        val was = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.SIMPLIFIED_CHINESE)
+            assertEquals("选择模型", AgentCommand.builtIn("claude").first { it.name == "model" }.description)
+            assertEquals("退出 omp", AgentCommand.builtIn("omp").last().description)
+            java.util.Locale.setDefault(java.util.Locale.US)
+            assertEquals("Quit omp", AgentCommand.builtIn("omp").last().description)
+        } finally {
+            java.util.Locale.setDefault(was)
+        }
+    }
 }
