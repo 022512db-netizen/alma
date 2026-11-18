@@ -10756,8 +10756,28 @@ handed back to /turn/tool.
   (updateMessageMetadata, then the indicator), not in one transaction,
   and its broadcasts go through enrichMessageForBroadcast and
   toLocaleString, so a Go copy would not be the same rows and frames.
-- Next: Task for harness and ACP/Claude Code lanes stays Node's; the
-  manual compact route (POST /api/threads/:id/compact) on the same Go
-  compactContext. Tool approvals: a subagent's Bash gate is still Node's;
+- The manual compact route's compactContext (POST
+  /api/threads/:id/compact) runs in Go (turns/compaction_manual.go): Node
+  keeps the route — the effective messages, the summary model choice, the
+  window, fixed overhead and wire ratio, keepRecentMessages, the
+  started/compacted/usage broadcasts, the wire-scale counts,
+  persistCompactionResult and the JSON answer — and, when the summary model
+  is a DB provider Go builds (goModelAdmission), POSTs the call to
+  /__alma_go/compact/manual (ALMA_GO_COMPACT_URL, set only when Go streams
+  the turns; X-Alma-Go-Secret). Go answers {"node":true} at once when it
+  cannot reproduce it (Node runs its own compactContext), else keepalive
+  spaces and {"result":UICompactResult}, the same by-index answer as the
+  turn-start frame (no emergency fallback: the manual route has none). Kill
+  switch: ALMA_NODE_COMPACT_MANUAL=1 (or ALMA_NODE_COMPACT=1), on both
+  sides. Unit: compaction_manual_test.go (refusals, kill switch, child
+  env). Contract: TestC6ManualCompaction (a summary, a split inside an
+  agentic turn's assistant row, a failed summary; answers, broadcasts,
+  rows, summariser transcripts, the next request and the archives against
+  c6-manual.golden.txt; sabotaged summary text ⇒ red in go mode).
+  Observed while writing it: a Go turn whose steps stream ~20k one-word
+  deltas each stalls on its fifth request (the test uses 4 KiB chunks);
+  Node's turn does not.
+- Next: Task for harness and ACP/Claude Code lanes stays Node's.
+  Tool approvals: a subagent's Bash gate is still Node's;
   Node tools and ptc ask Go over the bridge; there is no approval push to
   the phone yet.

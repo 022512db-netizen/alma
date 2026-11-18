@@ -3126,6 +3126,9 @@ if (GO_TOOL_APPROVAL_URL) useGoToolApprovals(GO_TOOL_APPROVAL_URL, GO_BRIDGE_SEC
 // the completions bridge's: the same model construction in Go.
 const GO_SUBAGENT_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_SUBAGENT_URL) || '';
 delete process.env.ALMA_GO_SUBAGENT_URL;
+// go-bridge(compaction) C6: the manual compact route's compactContext runs in Go when set.
+const GO_COMPACT_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_COMPACT_URL) || '';
+delete process.env.ALMA_GO_COMPACT_URL;
 /**
  * go-bridge(subagent, compaction C5): a DB provider whose getAIModel the Go
  * server builds the same way (the completions bridge's checks): its public
@@ -15046,13 +15049,20 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             // Perform compaction. The budget is for the kept rows only; the system
             // prompt and tool definitions ride along on every send.
             const fixedOverheadTokens = this.fixedOverheadFor(threadId);
-            const compactionResult = await compactContext(messages, '', {
-                targetTokenLimit: compactionTargetTokenLimit(contextWindow, fixedOverheadTokens, this.wireRatioFor(threadId)),
-                keepRecentMessages,
-                model: summaryAiModel,
-                onProgress: (stage, msg) => console.log(`[ManualCompact] ${stage}: ${msg}`),
-                archiveThreadId: threadId,
-            });
+            const manualTarget = compactionTargetTokenLimit(contextWindow, fixedOverheadTokens, this.wireRatioFor(threadId));
+            // go-bridge(compaction) C6: Go makes the call when it builds the summary model.
+            const goManual = summaryProvider.dbProvider
+                ? await this.goCompactManual(threadId, messages, manualTarget, keepRecentMessages, summaryParsed)
+                : undefined;
+            const compactionResult =
+                goManual ??
+                (await compactContext(messages, '', {
+                    targetTokenLimit: manualTarget,
+                    keepRecentMessages,
+                    model: summaryAiModel,
+                    onProgress: (stage, msg) => console.log(`[ManualCompact] ${stage}: ${msg}`),
+                    archiveThreadId: threadId,
+                }));
 
             // Report on the wire scale (what the gauge shows): estimates + the fixed
             // overhead, with the provider's own count for "before" when we have one.
@@ -19462,6 +19472,15 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         });
         if (wire === undefined) return undefined;
         if (wire === null) return null;
+        return this.rebuildGoCompactResult(messages, wire);
+    }
+
+    /**
+     * go-bridge(compaction) C5/C6: Go's UICompactResult, by index into the
+     * messages Node handed over, as compactContext's CompactionResult built
+     * from Node's own message objects.
+     */
+    private rebuildGoCompactResult(messages: UIMessage[], wire: unknown): CompactionResult {
         const w = wire as {
             summary: string;
             originalTokenCount: number;
@@ -19496,6 +19515,51 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         if (w.hasSummaryMessage) result.summaryMessage = w.head[0];
         if (w.error !== undefined) result.error = w.error;
         return result;
+    }
+
+    /**
+     * go-bridge(compaction) C6: the manual route's compactContext, made by the
+     * Go server (ALMA_GO_COMPACT_URL) when the summary model is a DB provider
+     * it builds (goModelAdmission). undefined: Node compacts (no URL, a kill
+     * switch, a blocker, Go's {node:true}, or no answer).
+     */
+    private async goCompactManual(
+        threadId: string,
+        messages: UIMessage[],
+        targetTokenLimit: number,
+        keepRecentMessages: number,
+        summary: { providerId: string; modelId: string }
+    ): Promise<CompactionResult | undefined> {
+        if (!GO_COMPACT_URL || process.env.ALMA_NODE_COMPACT_MANUAL === '1' || process.env.ALMA_NODE_COMPACT === '1') return undefined;
+        const admission = goModelAdmission(summary.providerId);
+        if (admission.blocker !== undefined) {
+            console.log(`[ManualCompact] thread ${threadId}: Node compacts (${admission.blocker})`);
+            return undefined;
+        }
+        const input = {
+            messages,
+            systemPrompt: '',
+            targetTokenLimit,
+            keepRecentMessages,
+            summary: { providerId: summary.providerId, modelId: summary.modelId, provider: admission.provider },
+            archive: { root: compactionArchiveRoot(), enabled: compactionArchiveEnabled() },
+        };
+        let text: string;
+        try {
+            const res = await fetch(`${GO_COMPACT_URL}/__alma_go/compact/manual`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'x-alma-go-secret': GO_BRIDGE_SECRET },
+                body: JSON.stringify({ threadId, input }),
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            text = await res.text();
+        } catch (err) {
+            console.warn(`[ManualCompact] thread ${threadId}: Go compaction unreachable; Node compacts:`, err);
+            return undefined;
+        }
+        const body = JSON.parse(text) as { node?: boolean; result?: unknown };
+        if (body.node || !body.result) return undefined;
+        return this.rebuildGoCompactResult(messages, body.result);
     }
 
     /** go-bridge(turns) B27: per-thread order of the writes appended at the path's end through Go. */

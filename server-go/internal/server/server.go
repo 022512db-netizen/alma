@@ -195,6 +195,7 @@ type Server struct {
 	termWS     *terminal.WS
 	goTurns    bool                 // Go streams chat turns (turnsChildEnv)
 	subagents  *turns.Runner        // runs built-in subagent loops (turns.SubagentRunPath); nil while Node does
+	compactor  *turns.Runner        // the manual compact route's compactContext (turns.CompactManualPath); nil while Node does
 	taskMirror *tasks.Mirror        // taskManager's records, pushed by Node (tasks.MirrorPath); read once Ready
 	analysis   *toolanalysis.Bridge // the turns' auto tool selection (toolanalysis.NodeBridgePath)
 	memories   *memories.Service    // the turns' memory retrieval too (memories.RetrievalPath)
@@ -243,6 +244,7 @@ func New(cfg Config) *Server {
 	cfg.Child.Env, s.goTurns = turnsChildEnv(cfg.Child.Env, s.Registry)
 	cfg.Child.Env = acpChildEnv(cfg.Child.Env, s.Registry, s.goTurns, cfg.PublicPort) // B102
 	cfg.Child.Env = subagentChildEnv(cfg.Child.Env, s.goTurns, cfg.PublicPort)
+	cfg.Child.Env = turns.CompactManualChildEnv(cfg.Child.Env, s.goTurns, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort)) // C6
 	cfg.Child.Env = tasksChildEnv(cfg.Child.Env, cfg.PublicPort)
 	cfg.Child.Env = toolanalysis.ChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	cfg.Child.Env = toolanalysis.SkillChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
@@ -412,6 +414,9 @@ func New(cfg Config) *Server {
 		s.Threads.Turns = tr
 		if s.goTurns && hasEnv(cfg.Child.Env, subagentEnv) {
 			s.subagents = tr
+		}
+		if hasEnv(cfg.Child.Env, turns.CompactManualEnv) {
+			s.compactor = tr
 		}
 		// B24: the registry of running generations; stop / steer of a Go
 		// turn served in Go (threads/genctl.go).
@@ -960,6 +965,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.ClaudeSub != nil && r.Method == http.MethodPost && r.URL.Path == claudesub.NodeBridgePath && s.fromNode(r) {
 		s.openDB() // the network settings
 		s.ClaudeSub.ServeNode(w, r)
+		return
+	}
+	if s.compactor != nil && r.Method == http.MethodPost && r.URL.Path == turns.CompactManualPath && s.fromNode(r) {
+		s.openDB() // the summary call's usage row
+		s.compactor.ServeCompactManual(w, r)
 		return
 	}
 	if s.subagents != nil && r.Method == http.MethodPost && (r.URL.Path == turns.SubagentRunPath || r.URL.Path == turns.SubagentReplyPath) && s.fromNode(r) {
