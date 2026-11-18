@@ -63,9 +63,11 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
      *  agent works again. Kept on disk, so a restart doesn't bring them back. */
     var readDone by mutableStateOf<Set<String>>(emptySet()); private set
 
-    /** What Needs You lists: a Done agent drops out once it's been seen. */
+    /** What Needs You lists: what waits on the user. A finished agent is
+     *  news, not a request: it stays in Settled with its dot (T3's quiet
+     *  Completed), so scheduled checks finishing don't bury Working. */
     val needsYou: List<HerdrPane>
-        get() = snapshot.needsYou.filter { it.agentStatus != AgentStatus.Done || it.id !in readDone }
+        get() = snapshot.needsYou.filter { it.agentStatus != AgentStatus.Done }
 
     fun markRead(paneID: String) {
         if (snapshot.pane(paneID)?.agentStatus != AgentStatus.Done || paneID in readDone) return

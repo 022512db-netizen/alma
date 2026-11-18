@@ -104,11 +104,10 @@ fun AgentsHomeView(workspaceID: String? = null) {
     fun current(s: HerdrSnapshot): HerdrWorkspace? = s.workspaces.firstOrNull { it.id == (workspaceID ?: selected) }
     fun shown(s: HerdrSnapshot): List<HerdrWorkspace> = current(s)?.let { listOf(it) } ?: s.workspaces(spaceSort)
 
-    // Questions first, then finished agents. A Done agent that's been
-    // opened has left (01929877).
-    val needsYou = agents?.needsYou ?: snapshot.needsYou
+    // Only questions: a finished agent waits in Settled with its dot.
+    val needsYou = agents?.needsYou ?: snapshot.needsYou.filter { it.agentStatus != AgentStatus.Done }
     val mine = needsYou.filter { pane -> current(snapshot)?.let { it.id == pane.workspaceID } ?: true }
-    val urgent = mine.filter { it.agentStatus == AgentStatus.Blocked } + mine.filter { it.agentStatus == AgentStatus.Done }
+    val urgent = mine.filter { it.agentStatus == AgentStatus.Blocked }
 
     /** The page open beside a wide screen's list (none on a phone, where
      *  it covers the list). It stays in the section it was opened from

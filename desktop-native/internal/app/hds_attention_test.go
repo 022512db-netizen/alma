@@ -90,3 +90,25 @@ func TestHdsRowStatusReadDone(t *testing.T) {
 		t.Fatalf("shell row shows %q", got)
 	}
 }
+
+// A finished run, read or not, is not Needs you: scheduled checks finishing
+// every few minutes buried Working there. It stays in Settled with its dot.
+func TestHdsUrgentOnlyBlocked(t *testing.T) {
+	a := &App{}
+	blocked := hdsConv("b", herdr.StatusBlocked)
+	done := hdsConv("d", herdr.StatusDone)
+	done.Unread = true
+	working := hdsConv("w", herdr.StatusWorking)
+	shown := []herdr.Conversation{done, blocked, working}
+	urgent := hdsUrgent(shown)
+	if len(urgent) != 1 || urgent[0].Tab.ID != "b" {
+		t.Fatalf("urgent %v", urgent)
+	}
+	wk, st := a.hdsSections(shown, urgent, "")
+	if len(wk) != 1 || wk[0].Tab.ID != "w" || len(st) != 1 || st[0].Tab.ID != "d" {
+		t.Fatalf("working %v settled %v", wk, st)
+	}
+	if hdsRowStatus(st[0]) != herdr.StatusDone {
+		t.Fatal("the unread finished row lost its dot")
+	}
+}

@@ -46,20 +46,21 @@ final class HerdrNeedsYouTests: XCTestCase {
     func testHandledLeavesNeedsYouUntilThePaneWaitsAgain() {
         let model = AgentsModel(backend: NoBackend())
         _ = model.apply(Self.snapshot([Self.asking, Self.finished, Self.quit]))
-        XCTAssertEqual(model.needsYou.map(\.id), ["a", "c", "b"])
+        // A finished agent is news, not a request: it waits in Settled.
+        XCTAssertEqual(model.needsYou.map(\.id), ["a", "c"])
 
         let key = model.markHandled(model.snapshot.pane("a")!)
         model.markHandled(model.snapshot.pane("c")!)
-        XCTAssertEqual(model.needsYou.map(\.id), ["b"])
+        XCTAssertEqual(model.needsYou.map(\.id), [])
         model.unmarkHandled(key!)
-        XCTAssertEqual(model.needsYou.map(\.id), ["a", "b"])
+        XCTAssertEqual(model.needsYou.map(\.id), ["a"])
 
         // Back at work, then asking again: it is news again.
         model.markHandled(model.snapshot.pane("a")!)
         let working: JSONValue = .object(["pane_id": "a", "workspace_id": "w1", "tab_id": "t1", "agent": "claude", "agent_status": "working"])
         _ = model.apply(Self.snapshot([working, Self.finished, Self.quit]))
         _ = model.apply(Self.snapshot([Self.asking, Self.finished, Self.quit]))
-        XCTAssertEqual(model.needsYou.map(\.id), ["a", "b"])
+        XCTAssertEqual(model.needsYou.map(\.id), ["a"])
     }
 
     func testOpeningAPaneWhoseAgentQuitIsSeeingIt() {

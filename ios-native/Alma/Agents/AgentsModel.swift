@@ -95,11 +95,13 @@ final class AgentsModel {
     /// leaves Needs You until the pane waits for something new.
     private(set) var handled: Set<String> = []
 
-    /// Needs You: every question, the agents that quit, then the finished
-    /// agents not yet opened, less what was handled.
+    /// Needs You: every question and the agents that quit, less what was
+    /// handled. A finished agent is news, not a request: it stays in
+    /// Settled with its dot (T3's quiet Completed), so scheduled checks
+    /// finishing every few minutes don't bury Working.
     var needsYou: [HerdrPane] {
         snapshot.needsYou.filter { pane in
-            if pane.agent != nil, pane.agentStatus == .done, readDone.contains(pane.id) { return false }
+            if pane.agent != nil, pane.agentStatus == .done { return false }
             return pane.attentionKey.map { !handled.contains($0) } ?? true
         }
     }

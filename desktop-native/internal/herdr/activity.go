@@ -332,13 +332,14 @@ func IsUnread(a *ActivityState, p Pane) bool {
 	return ok && t > max(a.Seen[p.ID], a.Baseline)
 }
 
-// AttentionCount is the conversations that ask something or have news:
-// one per tab.
+// AttentionCount is the conversations that ask something of the user:
+// one per tab. A finished run is news, not a request, and is not counted
+// (T3 badges approvals and questions, not completions). a is unused.
 func AttentionCount(s Snapshot, a *ActivityState) int {
 	n := 0
 	for _, t := range s.Tabs {
 		p := PrimaryPane(s, t)
-		if p != nil && p.Agent != "" && (p.AgentStatus == StatusBlocked || IsUnread(a, *p)) {
+		if p != nil && p.Agent != "" && p.AgentStatus == StatusBlocked {
 			n++
 		}
 	}

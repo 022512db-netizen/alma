@@ -95,7 +95,7 @@ func TestSnapshotHelpers(t *testing.T) {
 		t.Fatal(n)
 	}
 	a := ActivityState{Times: map[string]int64{"p1": 200}, Seen: map[string]int64{}, Baseline: 100}
-	if !IsUnread(&a, s.Panes[0]) || AttentionCount(s, &a) != 2 {
+	if !IsUnread(&a, s.Panes[0]) || AttentionCount(s, &a) != 1 {
 		t.Fatal("unread")
 	}
 	if FirstString("pane_id", map[string]any{"tab": map[string]any{"panes": []any{map[string]any{"pane_id": "x"}}}}) != "x" {

@@ -831,17 +831,7 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	if pane := snap.FindPane(hdsActivePane(sel, a.cvRoute())); pane != nil {
 		activeTab = pane.TabID
 	}
-	var urgent []herdr.Conversation
-	for _, cv := range list {
-		if cv.Pane.Agent != "" && cv.Pane.AgentStatus == herdr.StatusBlocked {
-			urgent = append(urgent, cv)
-		}
-	}
-	for _, cv := range list {
-		if cv.Pane.Agent != "" && cv.Pane.AgentStatus == herdr.StatusDone && cv.Unread {
-			urgent = append(urgent, cv)
-		}
-	}
+	urgent := hdsUrgent(list)
 	// Pinned chats (hds_pinned.go) sit in their own section, out of the lists below.
 	var pinned []herdr.Conversation
 	if sel.Host != nil {
@@ -1206,6 +1196,21 @@ func (a *App) hdsDrop(sel hdsSel, t herdr.Tab, tabIDs []string) {
 			a.hdsFail("herdr.menu.moveFailed", "Couldn't move it: {{error}}", err)
 		}
 	}()
+}
+
+// hdsUrgent is Needs you: only what waits on the user, a question or an
+// approval (T3's Pending Approval / Awaiting Input). A finished run is
+// news, not a request: it stays in Settled with its unread dot, as T3's
+// quiet "Completed" pill. Scheduled checks finishing every few minutes
+// filled Needs you and buried Working.
+func hdsUrgent(list []herdr.Conversation) []herdr.Conversation {
+	var urgent []herdr.Conversation
+	for _, cv := range list {
+		if cv.Pane.Agent != "" && cv.Pane.AgentStatus == herdr.StatusBlocked {
+			urgent = append(urgent, cv)
+		}
+	}
+	return urgent
 }
 
 // hdsRowStatus is the state a row's accessory shows. herdr keeps a finished
