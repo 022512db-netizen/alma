@@ -20,6 +20,9 @@ import (
 type ux29Line struct {
 	icon *ui.SVG
 	text string
+	// ptype/picon, for the model line: the provider's logo instead of
+	// icon, as the model picker shows it (after T3Code #31527).
+	ptype, picon string
 	tone int // 0 muted, 1 warning, 2 error
 }
 
@@ -30,7 +33,14 @@ func (a *App) ux29Lines(t *api.Thread, now time.Time) []ux29Line {
 		out = append(out, ux29Line{icon: luFolder, text: a.sbWsDisplayName(t.WorkspaceID)})
 	}
 	if m := a.ux29ModelName(t.Model); m != "" {
-		out = append(out, ux29Line{icon: sbISparkles, text: m})
+		l := ux29Line{icon: sbISparkles, text: m}
+		for i := range a.cmp.models {
+			if cm := &a.cmp.models[i]; cm.Key() == t.Model {
+				l.ptype, l.picon = cm.ProviderType, cmpIcon(cm)
+				break
+			}
+		}
+		out = append(out, l)
 	}
 	ap, q := sbWaitingCounts(a, t.ID)
 	switch {
@@ -101,7 +111,11 @@ func (a *App) ux29Card(c *ui.Context, p *theme.Palette, row ui.Element, t *api.T
 							fg = p.Destructive
 						}
 						ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-							ui.Icon(c, l.icon).Size(12, 12).Shrink(0).TextColor(fg)
+							if l.ptype != "" {
+								provLogo(c, p, l.ptype, l.picon, 12, fg)
+							} else {
+								ui.Icon(c, l.icon).Size(12, 12).Shrink(0).TextColor(fg)
+							}
 							tx := fg
 							if l.tone == 0 {
 								tx = p.PopoverForeground.Alpha(0.75)
