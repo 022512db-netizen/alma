@@ -817,6 +817,11 @@ func artTermKey(vt *vtTerm, ev ui.InputEvent) (seq string, scroll int) {
 		}
 		return meta("\x7f"), 0
 	case ui.KeyTab:
+		if ctrl {
+			// Ctrl+Tab / Ctrl+Shift+Tab move between threads, as they do
+			// everywhere else (T3Code #26433); a shell has no use for them.
+			return "", 0
+		}
 		if shift {
 			return "\x1b[Z", 0
 		}

@@ -183,7 +183,7 @@ func (a *App) provSignInDialog(c *ui.Context, p *theme.Palette, st *provState) {
 						ui.Icon(c, siProvArrowUpRight).Size(13, 13).TextColor(p.PrimaryForeground)
 					})
 					if ob.Clicked() && view.URL != "" {
-						openExternal(view.URL)
+						openExternalWeb(view.URL)
 					}
 					icon, label := siProvCopy, provT("settings.providersUi.remoteSignIn.copyLink")
 					if s.copied {

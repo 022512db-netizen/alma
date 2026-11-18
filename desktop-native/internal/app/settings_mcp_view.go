@@ -219,7 +219,7 @@ func (a *App) mcMarketCard(c *ui.Context, p *theme.Palette, st *mcState, s api.M
 			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Margin(0, 0, 0, 6.5).Shrink(0).Children(func() {
 				if s.URL != "" {
 					if mcIconBtn(c.Key("mk-ext"), p, siMCExternalLink, T("settings.mcp.viewDocs", "View Documentation"), ui.Color{}, false, false).Clicked() {
-						openExternal(s.URL)
+						openExternalWeb(s.URL)
 					}
 				}
 				if installed {

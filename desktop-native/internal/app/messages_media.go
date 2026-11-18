@@ -158,7 +158,11 @@ func msgImageName(u, filename string) string {
 // msgImage is one image of a message, at most maxH tall (0: as tall as
 // it is): a muted 200×150 box while it loads, then the picture, which a
 // click opens in the lightbox and a right click offers the image menu.
-func (a *App) msgImage(c *ui.Context, p *theme.Palette, ts *threadState, u, filename string, maxH, radius float32, border bool) {
+//
+// in is the row of images it is one of, when there are several: the
+// lightbox then opens on it with the others beside it, so the arrow keys
+// step through them (T3Code #36321).
+func (a *App) msgImage(c *ui.Context, p *theme.Palette, ts *threadState, u, filename string, maxH, radius float32, border bool, in ...msgImgSet) {
 	pic := a.msgPic(u)
 	switch {
 	case pic.failed:
@@ -191,8 +195,12 @@ func (a *App) msgImage(c *ui.Context, p *theme.Palette, ts *threadState, u, file
 	if ts != nil {
 		threadID = ts.id
 	}
+	set := msgImgSet{}
+	if len(in) > 0 {
+		set = in[0]
+	}
 	if img.Clicked() {
-		a.msgLightbox(c, u, name, threadID, false)
+		a.msgLightboxSet(c, set, u, name, threadID, false)
 	}
 	img.ContextMenu(func(m *ui.Menu) {
 		if m.Item(i18n.T("chat.imageMenu.copyImage", "Copy Image")).Chosen() && pic.data != nil {
@@ -201,7 +209,7 @@ func (a *App) msgImage(c *ui.Context, p *theme.Palette, ts *threadState, u, file
 			a.cvTeamLightboxCopy(lb, pic.data)
 		}
 		if m.Item(i18n.T("chat.imageMenu.openImage", "Open Image")).Chosen() {
-			a.msgLightbox(c, u, name, threadID, false)
+			a.msgLightboxSet(c, set, u, name, threadID, false)
 		}
 		if m.Item(i18n.T("chat.imageMenu.saveImage", "Save Image")).Chosen() && pic.data != nil {
 			a.cvTeamLightboxDownload(&cvTeamLbImg{url: u, filename: name}, pic.data)
@@ -223,12 +231,68 @@ func (a *App) msgScratchImage(u, name, threadID string) {
 // whether it did. The window lives elsewhere (gw_lightbox.go's
 // gwOpenLightbox / gwOpenLightboxAnnotate); until it is wired, the image
 // opens in the in-window lightbox below.
-var msgOpenLightboxWindow func(a *App, url, filename, threadID string, annotate bool) bool
+var msgOpenLightboxWindow func(a *App, imgs []api.GwImage, index int, annotate bool) bool
+
+// msgImgSet is a row of images and which of them this one is.
+type msgImgSet struct {
+	imgs []api.GwImage
+	idx  int
+}
+
+// msgFileImgSet is the set of a message's image parts that part idx is
+// one of.
+func msgFileImgSet(ts *threadState, m *api.Message, idx int) msgImgSet {
+	tid := ""
+	if ts != nil {
+		tid = ts.id
+	}
+	var imgs []api.GwImage
+	at := -1
+	for k := range m.Message.Parts {
+		pt := &m.Message.Parts[k]
+		if pt.Type != "file" || !strings.Contains(pt.MediaType, "image") || pt.URL == "" {
+			continue
+		}
+		if k == idx {
+			at = len(imgs)
+		}
+		imgs = append(imgs, api.GwImage{ID: pt.URL, URL: pt.URL, Filename: msgImageName(pt.URL, pt.Filename), MediaType: pt.MediaType, ThreadID: tid, MessageID: m.ID})
+	}
+	if len(imgs) < 2 || at < 0 {
+		return msgImgSet{}
+	}
+	return msgImgSet{imgs: imgs, idx: at}
+}
+
+// msgImgSetOf is the set for image i of urls, nil when it stands alone.
+func msgImgSetOf(urls []string, i int, threadID string) msgImgSet {
+	if len(urls) < 2 {
+		return msgImgSet{}
+	}
+	imgs := make([]api.GwImage, len(urls))
+	for k, u := range urls {
+		imgs[k] = api.GwImage{ID: u, URL: u, Filename: msgImageName(u, ""), ThreadID: threadID}
+	}
+	return msgImgSet{imgs: imgs, idx: i}
+}
+
+// msgLightboxSet opens the lightbox on set when the image has siblings,
+// else on it alone.
+func (a *App) msgLightboxSet(c *ui.Context, set msgImgSet, u, name, threadID string, annotate bool) {
+	if len(set.imgs) < 2 || set.idx < 0 || set.idx >= len(set.imgs) {
+		a.msgLightbox(c, u, name, threadID, annotate)
+		return
+	}
+	if msgOpenLightboxWindow != nil && msgOpenLightboxWindow(a, set.imgs, set.idx, annotate) {
+		return
+	}
+	a.msgOpenLightboxImgs(c, set.imgs, set.idx)
+}
 
 // msgLightbox is openImageInLightbox: the Lightbox window, else the
 // in-window lightbox.
 func (a *App) msgLightbox(c *ui.Context, u, name, threadID string, annotate bool) {
-	if msgOpenLightboxWindow != nil && msgOpenLightboxWindow(a, u, name, threadID, annotate) {
+	if msgOpenLightboxWindow != nil && msgOpenLightboxWindow(a, []api.GwImage{{ID: u, URL: u, Filename: name, ThreadID: threadID}}, 0, annotate) {
 		return
 	}
 	a.msgOpenLightbox(c, u, name)
@@ -237,16 +301,24 @@ func (a *App) msgLightbox(c *ui.Context, u, name, threadID string, annotate bool
 // msgOpenLightbox opens one image in the lightbox, as openImageInLightbox
 // opens the LightboxWindow with it alone.
 func (a *App) msgOpenLightbox(c *ui.Context, u, name string) {
+	a.msgOpenLightboxImgs(c, []api.GwImage{{URL: u, Filename: name}}, 0)
+}
+
+// msgOpenLightboxImgs opens the in-window lightbox on imgs at idx.
+func (a *App) msgOpenLightboxImgs(c *ui.Context, imgs []api.GwImage, idx int) {
 	st := &a.msgState().media.lb
 	if st.img.pics == nil {
 		st.img.pics = map[string]*cvTeamPic{}
 	}
-	st.img.pics[u] = a.msgPic(u)
 	st.img.svc = c.Services()
-	st.img.lb.imgs = append(st.img.lb.imgs[:0], cvTeamLbImg{url: u, filename: name})
+	st.img.lb.imgs = st.img.lb.imgs[:0]
+	for _, im := range imgs {
+		st.img.pics[im.URL] = a.msgPic(im.URL)
+		st.img.lb.imgs = append(st.img.lb.imgs, cvTeamLbImg{url: im.URL, filename: im.Filename})
+	}
 	st.img.lb.open = true
 	st.img.lb.mxEnter = true
-	a.cvTeamLightboxGo(st, 0)
+	a.cvTeamLightboxGo(st, idx)
 }
 
 // msgMediaOverlay draws the lightbox while it is open: once a frame, from
@@ -347,7 +419,7 @@ func (a *App) msgFilePart(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 		box := ui.Box(key).Margin(6.5, 0).AlignSelf(ui.Start).MaxWidthPercent(100) // w5: inline-block, so the button sits on the image
 		hov := box.Hovered()
 		box.Children(func() {
-			a.msgImage(c, p, ts, pt.URL, pt.Filename, wh*.6, radiusXl, true)
+			a.msgImage(c, p, ts, pt.URL, pt.Filename, wh*.6, radiusXl, true, msgFileImgSet(ts, m, idx))
 			if a.msgPic(pt.URL).src != nil {
 				a.msgAnnotateButton(c, ts, pt.URL, msgImageName(pt.URL, pt.Filename), hov)
 			}

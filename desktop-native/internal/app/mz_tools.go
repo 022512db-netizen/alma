@@ -120,9 +120,17 @@ func (a *App) mzSegImages(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 	}
 	_, wh := c.Size()
 	ui.Column(c).Gap(6.5).AlignItems(ui.Start).MaxWidthPercent(100).Children(func() {
-		for _, im := range imgs {
+		urls := make([]string, len(imgs))
+		for i, im := range imgs {
+			urls[i] = im.u
+		}
+		tid := ""
+		if ts != nil {
+			tid = ts.id
+		}
+		for i, im := range imgs {
 			ui.Column(c.Key("mzimg:" + im.key)).AlignItems(ui.Start).MaxWidthPercent(100).Children(func() {
-				a.msgImage(c, p, ts, im.u, "", wh*.6, 8.125, true)
+				a.msgImage(c, p, ts, im.u, "", wh*.6, 8.125, true, msgImgSetOf(urls, i, tid))
 			})
 		}
 	})

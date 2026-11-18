@@ -10,15 +10,14 @@ import "github.com/yetone/alma/desktop-native/internal/api"
 // toolbar's text snippet dialog is msgChromeSnippetDialog, while
 // pjOpenSnippetDialog snapshots whole turns.
 func init() {
-	msgOpenLightboxWindow = func(a *App, url, filename, threadID string, annotate bool) bool {
+	msgOpenLightboxWindow = func(a *App, imgs []api.GwImage, index int, annotate bool) bool {
 		if a.win == nil {
 			return false // headless: the in-window lightbox
 		}
-		imgs := []api.GwImage{{ID: url, URL: url, Filename: filename, ThreadID: threadID}}
 		if annotate {
-			a.gwOpenLightboxAnnotate(imgs, 0)
+			a.gwOpenLightboxAnnotate(imgs, index)
 		} else {
-			a.gwOpenLightbox(imgs, 0)
+			a.gwOpenLightbox(imgs, index)
 		}
 		return true
 	}

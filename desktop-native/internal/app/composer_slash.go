@@ -416,7 +416,14 @@ func (a *App) cmpSlashRow(c *ui.Context, p *theme.Palette, s *cmpSlashState, i i
 		ui.Icon(c, icon).Size(14, 14).TextColor(fg).Shrink(0)
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 			a.tkSlashLabel(c, p, it)
-			ui.Text(c, it.desc).FontSize(textXs).LineHeight(lhXs).TextColor(cmpGray500).MaxLines(1).Ellipsis("…").Margin(1.625, 0, 0, 0)
+			// The highlighted row shows its description whole (to three
+			// lines), so a long skill description can be read before it is
+			// picked (T3Code #27414); the others keep to one line.
+			lines := 1
+			if i == s.sel {
+				lines = 3
+			}
+			ui.Text(c, it.desc).FontSize(textXs).LineHeight(lhXs).TextColor(cmpGray500).MaxLines(lines).Ellipsis("…").Margin(1.625, 0, 0, 0)
 		})
 	})
 	if i == s.sel && s.scroll {

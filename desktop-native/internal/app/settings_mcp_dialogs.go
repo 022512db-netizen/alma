@@ -143,7 +143,7 @@ func (a *App) mcDialogs(c *ui.Context, p *theme.Palette, st *mcState) {
 				ui.Row(c).Margin(3.25, 0, 0, 0).Children(func() {
 					if g4Btn(c.Key("mc-inst-docs"), p, g4B{v: g4LinkBtn, sm: true, icon: siMCExternalLink, gap: 9.75, fs: textXs,
 						label: T("settings.mcp.viewDocs", "View Documentation")}).Clicked() {
-						openExternal(s.URL)
+						openExternalWeb(s.URL)
 					}
 				})
 			}
