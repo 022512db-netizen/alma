@@ -956,6 +956,7 @@ func (a *App) cmpCreateAndSend(text string, atts []*cmpAtt) {
 	pg := a.cmp.goalPending
 	a.cmp.goalPending = nil
 	bg := a.cmp.bgOnce
+	from := a.current
 	go func() {
 		t, err := c.CreateThread(a.ctx, body)
 		if err == nil {
@@ -983,6 +984,11 @@ func (a *App) cmpCreateAndSend(text string, atts []*cmpAtt) {
 			a.n1NewChatDraftSent()
 			ts := a.state(t.ID)
 			ts.data = &api.ThreadWithMessages{Thread: *t}
+			// Opened another chat while this one was being created: it
+			// starts in the background rather than pulling the user back.
+			if !bg && a.current != from {
+				bg = true
+			}
 			if bg {
 				a.showToast(i18n.T("chat.startedInBackground", "Started in the background"))
 			} else {

@@ -135,6 +135,12 @@ func bpReadChromiumCookies(pr api.BpProfile) ([]mygo.Cookie, error) {
 		}
 		_ = os.WriteFile(tmp+suf, b, 0o600)
 	}
+	// A jar Chrome has wiped has no cookies table: nothing to import,
+	// rather than a failure (after T3Code #34698).
+	if t, err := exec.Command("/usr/bin/sqlite3", "-readonly", tmp,
+		"SELECT 1 FROM sqlite_master WHERE type='table' AND name='cookies'").Output(); err == nil && strings.TrimSpace(string(t)) == "" {
+		return nil, nil
+	}
 	out, err := exec.Command("/usr/bin/sqlite3", "-readonly", "-json", tmp,
 		"SELECT host_key, name, value, hex(encrypted_value) AS ev, path, expires_utc, is_secure, is_httponly, samesite FROM cookies").Output()
 	if err != nil {

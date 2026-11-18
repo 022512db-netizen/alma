@@ -227,8 +227,15 @@ func (a *App) artTree(c *ui.Context, p *theme.Palette, s *artState) {
 				ui.Text(c, i18n.T("artifactsUi.noFilesYet", "No files yet. AI will create files here.")).FontSize(textSm).
 					LineHeight(lhSm).TextColor(p.MutedForeground).Padding(26, 13).TextAlign(ui.Center).FillWidth()
 			}
-			for _, r := range rows {
+			lo, hi := artTreeWindow(c, st, rows)
+			if lo > 0 {
+				ui.Box(c.Key("art-tree-above")).Height(float32(lo) * artTreeRowH).FillWidth()
+			}
+			for _, r := range rows[lo:hi] {
 				a.artTreeRow(c, p, s, r, tokens, expanded)
+			}
+			if hi < len(rows) {
+				ui.Box(c.Key("art-tree-below")).Height(float32(len(rows)-hi) * artTreeRowH).FillWidth()
 			}
 			if filtering && filt.limited {
 				ui.Text(c, i18n.T("fileExplorer.resultLimit", "Showing the first {{count}} matches. Refine your search to narrow the results.",
@@ -246,7 +253,7 @@ func (a *App) artTreeRow(c *ui.Context, p *theme.Palette, s *artState, r artTree
 	dir := n.Type == "directory"
 	open := dir && expanded[n.Path]
 	selected := st.selected == n.Path
-	row := ui.Row(c.Key("row:" + n.Path)).FillWidth().Height(22.75).PaddingStart(float32(r.level)*12 + 8).PaddingEnd(6.5).
+	row := ui.Row(c.Key("row:" + n.Path)).FillWidth().Height(artTreeRowH).PaddingStart(float32(r.level)*12 + 8).PaddingEnd(6.5).
 		Gap(3.25).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(n.Name)
 	hovered := row.Hovered()
 	fg := p.Foreground
@@ -576,4 +583,41 @@ func (a *App) artFileDialogs(c *ui.Context, p *theme.Palette, s *artState) {
 				})
 			}
 		})
+}
+
+// artTreeRowH is a file tree row's height: every row has it.
+const artTreeRowH = 22.75
+
+// artTreeWindowMin is how many rows the tree builds in full; past it,
+// only those near the view (after T3Code #29996): a folder of thousands
+// of files otherwise rebuilt every row each frame.
+const artTreeWindowMin = 400
+
+// artTreeWindow is the rows [lo, hi) to build: all of a small tree, the
+// view and a screenful either side of it for a big one, taking in the
+// row a reveal asks for (it scrolls there on this frame).
+func artTreeWindow(c *ui.Context, st *artFilesState, rows []artTreeRow) (lo, hi int) {
+	n := len(rows)
+	if n <= artTreeWindowMin {
+		return 0, n
+	}
+	view := st.scroll.Bounds(c).H
+	if view <= 0 {
+		view = 1200
+	}
+	top := st.scroll.Y - 3.25 // the column's top padding
+	if st.reveal != "" {
+		for i, r := range rows {
+			if r.n.Path == st.reveal {
+				if y := float32(i) * artTreeRowH; y < top || y+artTreeRowH > top+view {
+					top = y - view/2
+				}
+				break
+			}
+		}
+	}
+	per := int(view/artTreeRowH) + 1
+	lo = max(0, int(top/artTreeRowH)-per)
+	hi = min(n, lo+3*per)
+	return lo, hi
 }

@@ -95,10 +95,11 @@ func rtkNumber(n float64) string {
 func rtkPct(p float64) string { return fmt.Sprintf("%.1f%%", p) }
 
 func rtkMs(ms float64) string {
+	// By what is shown: 59,960ms is "1.0m", not "60.0s" (after T3Code #29395).
 	switch {
-	case ms >= 60_000:
+	case ms >= 59_950:
 		return fmt.Sprintf("%.1fm", ms/60_000)
-	case ms >= 1_000:
+	case math.Round(ms) >= 1_000:
 		return fmt.Sprintf("%.1fs", ms/1_000)
 	}
 	return g3FormatNum(ms) + "ms"

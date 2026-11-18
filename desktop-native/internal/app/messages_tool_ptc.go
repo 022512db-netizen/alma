@@ -7,6 +7,7 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -74,7 +75,8 @@ func msgFmtDur(ms *float64) string {
 	if ms == nil {
 		return ""
 	}
-	if *ms < 1000 {
+	// Rounded first, so 999.6ms reads "1.0s", not "1000ms" (after T3Code #29377).
+	if math.Round(*ms) < 1000 {
 		return fmt.Sprintf("%.0fms", *ms)
 	}
 	return fmt.Sprintf("%.1fs", *ms/1000)

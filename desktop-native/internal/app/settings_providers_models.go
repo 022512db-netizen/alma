@@ -243,14 +243,24 @@ func (a *App) provAddManual(st *provState, id string) {
 		return
 	}
 	client := a.client
+	// Optimistic, so a second edit made before this one's reply builds on
+	// it instead of writing a list without it (after T3Code #36906); a
+	// failure takes back only this model, and the draft stays.
+	prov.AvailableModels = list
 	go func() {
 		_, err := client.ProvUpdate(a.ctx, id, map[string]any{"availableModels": list})
 		a.update(func() {
 			if err != nil {
+				if x := st.byID(id); x != nil {
+					var back []map[string]any
+					for _, m := range x.AvailableModels {
+						if provMID(m) != mid {
+							back = append(back, m)
+						}
+					}
+					x.AvailableModels = back
+				}
 				return
-			}
-			if x := st.byID(id); x != nil {
-				x.AvailableModels = list
 			}
 			st.avail[id] = append(st.avail[id], provModel{"id": mid, "name": name, "capabilities": map[string]any{}, "isManual": true})
 			*in = [2]string{}
@@ -270,9 +280,12 @@ func (a *App) provDeleteManual(st *provState, id, mid string) {
 		return
 	}
 	var list []map[string]any
+	var removed map[string]any
 	for _, m := range prov.AvailableModels {
 		if provMID(m) != mid {
 			list = append(list, m)
+		} else {
+			removed = m
 		}
 	}
 	if list == nil {
@@ -285,14 +298,19 @@ func (a *App) provDeleteManual(st *provState, id, mid string) {
 		}
 	}
 	client := a.client
+	wasOn := len(enabled) != len(prov.Models)
+	prov.AvailableModels, prov.Models = list, enabled // optimistic, as provAddManual
 	go func() {
 		_, err := client.ProvUpdate(a.ctx, id, map[string]any{"availableModels": list, "models": enabled})
 		a.update(func() {
 			if err != nil {
+				if x := st.byID(id); x != nil && removed != nil {
+					x.AvailableModels = append(x.AvailableModels, removed)
+					if wasOn {
+						x.Models = append(x.Models, mid)
+					}
+				}
 				return
-			}
-			if x := st.byID(id); x != nil {
-				x.AvailableModels, x.Models = list, enabled
 			}
 			var av []provModel
 			for _, m := range st.avail[id] {
