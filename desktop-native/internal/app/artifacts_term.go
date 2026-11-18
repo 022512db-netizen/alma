@@ -511,7 +511,7 @@ func (a *App) artTermToolbar(c *ui.Context, p *theme.Palette, s *artState, activ
 func (a *App) artTermTabButton(c *ui.Context, p *theme.Palette, ss *artTermSession, active bool) bool {
 	st := &a.artS().term
 	b := ui.ButtonBase(c).Height(19.5).MaxWidth(120).Shrink(0).Padding(3.25, 6.5).Gap(3.25).AlignItems(ui.Center).
-		Radius(radiusMd).Label(ss.name)
+		Radius(radiusMd).Label(artTermName(ss.name))
 	fg := p.MutedForeground
 	switch {
 	case active:
@@ -529,7 +529,7 @@ func (a *App) artTermTabButton(c *ui.Context, p *theme.Palette, ss *artTermSessi
 	hover := b.Hovered()
 	killed := false
 	b.Children(func() {
-		ui.Text(c, ss.name).FontSize(textXs).LineHeight(lhXs).TextColor(fg).SingleLine().Shrink(1).MinWidth(0).
+		ui.Text(c, artTermName(ss.name)).FontSize(textXs).LineHeight(lhXs).TextColor(fg).SingleLine().Shrink(1).MinWidth(0).
 			Margin(artTermTextNudge, 0, 0, 0)
 		x := ui.ButtonBase(c.Key("x")).Size(13, 13).Shrink(0).Radius(3.25).Justify(ui.Center).AlignItems(ui.Center).
 			Label(i18n.T("artifactsUi.closeTerminal", "Close terminal"))

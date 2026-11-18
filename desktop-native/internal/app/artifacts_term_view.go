@@ -169,7 +169,7 @@ func (a *App) artTermGrid(c *ui.Context, p *theme.Palette, s *artState, ss *artT
 	th := a.e1TermTheme(p)
 	blink := a.artTermSettingBool("cursorBlink", true)
 	g := ui.Box(c).Grow(1).FillWidth().MinHeight(0).Focusable().FocusRing(false).Cursor(ui.CursorText).
-		Label(ss.name)
+		Label(artTermName(ss.name))
 	// Fit to last frame's box (FitAddon), then send the size when it
 	// changed, as fitInstance on open, visibility and container resize.
 	if b := g.Bounds(); b.W > 0 && b.H > 0 {
