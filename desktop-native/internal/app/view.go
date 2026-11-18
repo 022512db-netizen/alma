@@ -83,6 +83,7 @@ func (a *App) View(c *ui.Context) {
 	a.sbShortcuts(c)
 	a.sbNarrowCollapse(c) // sidebar_narrow.go
 	a.hdsBadgeSync()      // hds_state.go: the Dock badge counts threads that need you
+	a.bpS().shown = false // bp_view.go sets it while the browser shows
 
 	cgDocRoot(ui.Box(c).Fill().Background(p.Background)).Children(func() { // cg_align.go
 		a.w3Root(c, p) // w3_retro.go: retro sidebar pane + title band

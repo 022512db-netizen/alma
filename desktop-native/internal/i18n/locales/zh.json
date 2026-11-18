@@ -1960,6 +1960,10 @@
                 "label": "上一个工作树",
                 "description": "在最近工作过的工作树中开始新对话"
             },
+            "focusInput": {
+                "label": "聚焦输入框",
+                "description": "将光标移到对话的输入框"
+            },
             "newLocalChat": {
                 "label": "新建本地对话",
                 "description": "在当前对话的项目中新建对话，使用项目本身的检出而非工作树"

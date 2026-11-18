@@ -210,6 +210,12 @@ func (a *App) artTermGrid(c *ui.Context, p *theme.Palette, s *artState, ss *artT
 		g.TextCaret(ui.Rect{X: float32(cx) * m.cw, Y: float32(cy) * m.ch, W: m.cw, H: m.ch})
 	}
 	g.HandleInput(func(ev ui.InputEvent) bool { return a.artTermInput(st, ss, m, ev) })
+	// Ctrl+L clears the shell's screen: the window's Ctrl+L (Focus Input
+	// on Windows and Linux) claims it before HandleInput sees it, so the
+	// focused terminal takes it as its own shortcut, the innermost one.
+	if g.Shortcut(ui.Ctrl, ui.KeyL) {
+		a.artTermInput(st, ss, m, ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyL, Mods: ui.Ctrl, Time: c.Now()})
+	}
 	w1TermLinkCursor(g, ss) // w1_term_links.go: WebLinksAddon's hover
 	key := m.key
 	if p.Dark {

@@ -1962,6 +1962,10 @@
                 "label": "Previous Worktree",
                 "description": "Start a new chat in the worktree worked in most recently"
             },
+            "focusInput": {
+                "label": "Focus Input",
+                "description": "Move the caret into the chat's message box"
+            },
             "newLocalChat": {
                 "label": "New Local Chat",
                 "description": "Start a new chat in the open chat's project, on its own checkout rather than a worktree"

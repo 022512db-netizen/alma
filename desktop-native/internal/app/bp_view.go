@@ -52,11 +52,10 @@ func (a *App) bpBrowserTab(c *ui.Context, p *theme.Palette, s *artState) bool {
 	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyT) {
 		a.bpReopen(w) // ux16_reopen.go
 	}
-	// T3Code's preview.focusUrl and preview.refresh; on macOS ⌘R is the
-	// View menu's Reload (fa6ViewMenu), which comes here.
-	if c.Shortcut(ui.Cmd, ui.KeyL) {
-		a.bpS().addrFocus = true
-	}
+	// T3Code's preview.focusUrl is ⌘L in ux15_keys.go, which knows where
+	// the focus ended up; preview.refresh: on macOS ⌘R is the View menu's
+	// Reload (fa6ViewMenu), which comes here.
+	a.bpS().shown = true
 	if runtime.GOOS != "darwin" && c.Shortcut(ui.Cmd, ui.KeyR) && t.url != "" {
 		a.bpReloadTab(w, t)
 	}
@@ -545,6 +544,7 @@ func (a *App) bpPage(c *ui.Context, p *theme.Palette, w *bpWs, t *bpTab) {
 	if p.Dark {
 		bg = ui.Hex("#171717")
 	}
+	a.bpS().pageHov = false
 	ui.Column(c.Key("bp-page")).Grow(1).FillWidth().MinHeight(0).Background(bg).Children(func() {
 		if t.loading {
 			track := ui.Box(c.Key("bp-loadbar")).FillWidth().Height(1.625).Shrink(0).Background(p.Primary.Alpha(0.2)).Clip()
@@ -564,6 +564,7 @@ func (a *App) bpPage(c *ui.Context, p *theme.Palette, w *bpWs, t *bpTab) {
 		}
 		if t.view != nil {
 			wv := a.brIabWebView(c, "bp-wv-"+t.id, t, false) // br_iab_viewport.go
+			a.bpS().pageHov = wv.Hovered()
 			a.bzNotePage(t, wv)
 			if a.bpPipHidesTab(t) {
 				wv.Invisible()

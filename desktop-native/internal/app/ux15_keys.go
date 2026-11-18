@@ -41,7 +41,8 @@ import (
 //   - ⌘⇧N starts a new chat in the open chat's project, on its own
 //     checkout, not a worktree (chat.newLocal);
 //   - ⌘⇧L starts a new chat in the worktree worked in last
-//     (composer.previousWorktree);
+//     (composer.previousWorktree), and ⌘L focuses the composer
+//     (chat.focusInput);
 //   - ⌘Z, with no text field focused, takes back the last delete while
 //     its toast still offers Undo (thread.undo);
 //   - in the composer, ⌥↑ with the caret at the start edits the last
@@ -132,6 +133,19 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 	}
 	if !a.pal.open && a.palKey(c, "previousWorktree") {
 		a.ux52NewInPrev() // ux52_prev_worktree.go
+	}
+	// ⌘L / Ctrl+L puts the caret in the composer, as a browser's puts it
+	// in the address bar. The in-app browser's ⌘L (T3Code's
+	// preview.focusUrl) is its address bar's while the focus is in the
+	// dock, or the pointer rests on the page with no field of Alma's
+	// focused, as when the page has the keyboard; a terminal's Ctrl+L
+	// (clear) is its own while it has the focus (artifacts_term_view.go).
+	if bs := a.bpS(); bs.shown && (a.f6.inDock || bs.pageHov && !c.TextFocused()) {
+		if c.Shortcut(ui.Cmd, ui.KeyL) {
+			bs.addrFocus = true // bp_view.go
+		}
+	} else if !a.pal.open && a.palKey(c, "focusInput") {
+		a.f6.cmpReq = true // composer.go
 	}
 	if !a.pal.open && a.current != "" && a.palKey(c, "previousTurn") {
 		a.ux28StepTurn(-1) // ux28_turnnav.go

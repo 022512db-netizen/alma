@@ -586,6 +586,11 @@ func (a *App) hdtScreen(c *ui.Context, p *theme.Palette, pane *hdtPane) {
 		if g.Shortcut(0, ui.KeyEscape) && st.composing == "" {
 			a.hdtSend(st, herdr.TerminalInput{Keys: []string{"esc"}})
 		}
+		// Ctrl+L, the shell's clear, likewise: the window's Focus Input
+		// takes it on Windows and Linux.
+		if g.Shortcut(ui.Ctrl, ui.KeyL) && st.composing == "" {
+			a.hdtScreenInput(st, pane, ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyL, Mods: ui.Ctrl, Time: c.Now()})
+		}
 		g.HandleInput(func(ev ui.InputEvent) bool { return a.hdtScreenInput(st, pane, ev) })
 		g.ContextMenu(func(m *ui.Menu) {
 			if m.Item(i18n.T("herdr.screen.copy", "Copy")).Disabled(st.sel.empty()).Chosen() {

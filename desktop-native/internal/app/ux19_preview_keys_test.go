@@ -8,7 +8,8 @@ import (
 )
 
 // ⌘L in the Preview puts the caret in its address bar (T3Code's
-// preview.focusUrl); ⌘R with no page has nothing to reload.
+// preview.focusUrl) while the focus is in the dock; elsewhere ⌘L is the
+// composer's (focus_input_test.go). ⌘R with no page has nothing to reload.
 func TestUx19PreviewKeys(t *testing.T) {
 	a, _ := liveApp()
 	tt := ui.NewTester(a.View, 1300, 800)
@@ -28,6 +29,13 @@ func TestUx19PreviewKeys(t *testing.T) {
 	}
 	if a.bpS().addrFocused {
 		t.Fatal("the address bar had the focus already")
+	}
+	for i := 0; i < 3 && !a.f6.inDock; i++ {
+		tt.Key(0, ui.KeyF6)
+		frames()
+	}
+	if !a.f6.inDock {
+		t.Fatal("F6 did not reach the dock")
 	}
 	tt.Key(ui.Cmd, ui.KeyL)
 	frames()

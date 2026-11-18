@@ -85,6 +85,11 @@ type bpState struct {
 	addrFocus   bool   // ask the input for focus next frame
 	addrFocused bool
 
+	// shown: the browser was built this frame (bp_view.go), so ⌘L may be
+	// its address bar's rather than the composer's (ux15_keys.go).
+	shown   bool
+	pageHov bool // the pointer is on the page
+
 	inspecting bool
 	inspectSeq int
 	inspectTab string
