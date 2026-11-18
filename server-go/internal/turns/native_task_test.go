@@ -204,4 +204,18 @@ func TestNativeTaskNodeKeeps(t *testing.T) {
 	if _, err := tr.nativeTask(context.Background(), b, m, taskIn(t, `{"description":"d","prompt":"p"}`), "c"); !errors.Is(err, errNativeFallback) {
 		t.Errorf("resolve node: %v", err)
 	}
+	// What Go would read differently from JS (a non-string, or a lone
+	// surrogate decoded to U+FFFD) is resolved by Node's begin.
+	b.begin = nodebridge.TurnTaskResponse{Error: "node resolved"}
+	for _, in := range []string{
+		`{"description":"d","prompt":"p","model":7}`,
+		`{"description":"d","prompt":"p","agent_id":null}`,
+		`{"description":"d","prompt":"p","agent_id":"a\ud800"}`,
+	} {
+		b.reqs = nil
+		_, err = tr.nativeTask(context.Background(), b, m, taskIn(t, in), "c")
+		if !errors.As(err, &ne) || ne.Msg != "node resolved" || len(b.reqs) != 1 || !b.reqs[0].Resolve {
+			t.Errorf("%s: %v %+v", in, err, b.reqs)
+		}
+	}
 }

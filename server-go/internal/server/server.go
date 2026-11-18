@@ -105,6 +105,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/subagentprompt"
 	"github.com/yetone/alma/server-go/internal/support"
 	"github.com/yetone/alma/server-go/internal/system"
+	"github.com/yetone/alma/server-go/internal/taskresolve"
 	"github.com/yetone/alma/server-go/internal/tasks"
 	"github.com/yetone/alma/server-go/internal/team"
 	"github.com/yetone/alma/server-go/internal/teamhost"
@@ -247,6 +248,7 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = skills.TurnChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	cfg.Child.Env = workspaces.TurnProjectChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	cfg.Child.Env = turnrefs.ChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
+	cfg.Child.Env = taskresolve.ChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	if s.Registry.Enabled(memories.Group) {
 		cfg.Child.Env = memories.RetrievalChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	}
@@ -308,6 +310,11 @@ func New(cfg Config) *Server {
 		tr.Todos = todoStore.Get
 		tr.Questions = s.Questions
 		tr.Tasks = s.taskMirror
+		// go-bridge(taskresolve): the native Task resolves its inputs here
+		// instead of in Node's `begin`; ALMA_NODE_TASK_RESOLVE=1 keeps Node's.
+		if taskresolve.Enabled() {
+			tr.TaskResolve = s.resolveTurnTask
+		}
 		// go-bridge(subagent prompt): a Task subagent's system prompt is
 		// built here from Node's inputs; ALMA_NODE_SUBAGENT_PROMPT=1 keeps
 		// Node's string.
@@ -957,6 +964,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.Workspaces.ServeTurnProject(w, r)
 		return
 	}
+	if r.Method == http.MethodPost && r.URL.Path == taskresolve.Path && s.fromNode(r) {
+		s.openDB()
+		s.taskResolver().ServeHTTP(w, r)
+		return
+	}
 	if r.Method == http.MethodPost && r.URL.Path == turnrefs.Path && s.fromNode(r) {
 		s.openDB()
 		(&turnrefs.Service{DB: s.DB}).ServeHTTP(w, r)
@@ -1267,4 +1279,33 @@ func childEnvValue(env []string, key string) string {
 		}
 	}
 	return v
+}
+
+// taskResolver reads the settings and workspaces services when it is
+// built (they are set up after the turn runner).
+func (s *Server) taskResolver() *taskresolve.Resolver {
+	tr := &taskresolve.Resolver{DB: s.DB}
+	if s.Settings != nil {
+		tr.Agents = s.Settings.ManagedAgents
+	}
+	if s.Workspaces != nil {
+		tr.Boundary = s.Workspaces.AgentBoundary
+	}
+	return tr
+}
+
+// resolveTurnTask is turns.Runner.TaskResolve over taskresolve.
+func (s *Server) resolveTurnTask(ctx context.Context, in turns.TaskResolveInput) (*turns.TaskResolveResult, string, error) {
+	r, errText, err := s.taskResolver().Resolve(ctx, taskresolve.Input{AgentID: in.AgentID, SubagentType: in.SubagentType, Model: in.Model, ThreadID: in.ThreadID})
+	if err != nil {
+		return nil, "", turns.ErrTaskResolveNode
+	}
+	if errText != "" {
+		return nil, errText, nil
+	}
+	out := &turns.TaskResolveResult{SubagentType: r.SubagentType, Model: r.Model, FromCaller: r.FromCaller}
+	if a := r.Agent; a != nil {
+		out.Agent = &turns.TaskResolveAgent{ID: a.ID, Name: a.Name, ExecutionMode: a.ExecutionMode, ReasoningEffort: a.ReasoningEffort}
+	}
+	return out, "", nil
 }

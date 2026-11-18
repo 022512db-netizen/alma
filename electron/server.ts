@@ -164,6 +164,7 @@ import { rearview, registerRearviewGoBridge } from './rearview';
 import { emailChannelManager } from './channels/email-manager';
 import { bareAddress, inboundEmailText } from './channels/email-quote';
 import { buildTurnReferencedObjectsContext, useGoTurnRefs } from './references/context';
+import { useGoTaskResolve } from './tools/taskResolve';
 import { backfillReferenceLinks, reindexAgentBodies, reindexObjectBodies, reindexSkillBodies } from './references/links';
 import { formatReferenceUri } from '../src/lib/references/core';
 import { assembleDocument as assembleWidgetDocument } from '../src/components/generative-ui/assemble-document';
@@ -3200,6 +3201,10 @@ if (GO_TURN_PROJECT_URL) useGoTurnProject(GO_TURN_PROJECT_URL, GO_BRIDGE_SECRET)
 const GO_TURN_REFS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_REFS_URL) || '';
 delete process.env.ALMA_GO_TURN_REFS_URL;
 if (GO_TURN_REFS_URL) useGoTurnRefs(GO_TURN_REFS_URL, GO_BRIDGE_SECRET);
+// go-bridge(taskresolve): a Task call's inputs (managed agent, project boundary, model) are resolved in Go.
+const GO_TASK_RESOLVE_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TASK_RESOLVE_URL) || '';
+delete process.env.ALMA_GO_TASK_RESOLVE_URL;
+if (GO_TASK_RESOLVE_URL) useGoTaskResolve(GO_TASK_RESOLVE_URL, GO_BRIDGE_SECRET);
 const GO_MEMORY_RETRIEVAL_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_MEMORY_RETRIEVAL_URL) || '';
 delete process.env.ALMA_GO_MEMORY_RETRIEVAL_URL;
 if (GO_MEMORY_RETRIEVAL_URL) useGoMemoryRetrieval(GO_MEMORY_RETRIEVAL_URL, GO_BRIDGE_SECRET);

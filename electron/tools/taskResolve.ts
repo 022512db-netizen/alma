@@ -1,0 +1,150 @@
+import { checkAgentAgainstBoundary } from '../projectCard';
+import { parseModelString } from '../model-utils';
+import { getAIModelByProviderId } from '../ai-model';
+import { resolveManagedAgentProfile, subagentsEnabled } from './managedAgents';
+import { resolveTaskModel, type ManagedAgentProfile } from '../../src/lib/managedAgents';
+
+/** What a Task call goes on with once its inputs are resolved. */
+export interface ResolvedTaskInputs {
+    managedAgent: Pick<ManagedAgentProfile, 'id' | 'name' | 'executionMode' | 'reasoningEffort'> | null;
+    subagentType: string | undefined;
+    model: string | undefined;
+    fromCaller: boolean;
+}
+
+export interface TaskResolveInput {
+    agent_id?: string;
+    subagent_type?: string;
+    model?: string;
+    /** The thread the project boundary is read for. */
+    threadId?: string;
+}
+
+let goTaskResolve: { base: string; secret: string } | null = null;
+
+/** go-bridge(taskresolve): the Go server resolves a Task call's inputs (see resolveTaskInputs). */
+export function useGoTaskResolve(base: string, secret: string): void {
+    goTaskResolve = base && secret ? { base, secret } : null;
+}
+
+type GoAnswer = {
+    error?: string;
+    fallback?: string;
+    result?: {
+        subagentType: string | null;
+        model: string | null;
+        fromCaller: boolean;
+        managedAgent: { id: string; name: string; executionMode: string; reasoningEffort: string | null } | null;
+    };
+};
+
+/**
+ * Resolves a Task call's inputs: sub-agents switched on, the managed agent
+ * behind agent_id, the project boundary, the effective subagent type and
+ * model, and an explicitly requested model that actually exists. Throws the
+ * error the Task call fails with. Through the Go server first: POST
+ * /__alma_go/task/resolve answers {"error"}, {"result"} or {"fallback"}; on a
+ * fallback (or a failed request) this process resolves them.
+ */
+export async function resolveTaskInputs(input: TaskResolveInput): Promise<ResolvedTaskInputs> {
+    const server = goTaskResolve;
+    if (server) {
+        let out: GoAnswer | null = null;
+        try {
+            const res = await fetch(server.base + '/__alma_go/task/resolve', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': server.secret },
+                body: JSON.stringify({
+                    agentId: input.agent_id,
+                    subagentType: input.subagent_type,
+                    model: input.model,
+                    threadId: input.threadId,
+                }),
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            out = (await res.json()) as GoAnswer;
+        } catch (err) {
+            console.warn('[GoTaskResolve] bridge failed:', err instanceof Error ? err.message : err);
+        }
+        if (out && typeof out.error === 'string') throw new Error(out.error);
+        if (out?.result && typeof out.result === 'object') {
+            const r = out.result;
+            const a = r.managedAgent;
+            const resolved: ResolvedTaskInputs = {
+                managedAgent: a
+                    ? {
+                          id: a.id,
+                          name: a.name,
+                          executionMode: a.executionMode as ManagedAgentProfile['executionMode'],
+                          reasoningEffort: (a.reasoningEffort ?? undefined) as ManagedAgentProfile['reasoningEffort'],
+                      }
+                    : null,
+                subagentType: r.subagentType ?? undefined,
+                model: r.model ?? undefined,
+                fromCaller: r.fromCaller === true,
+            };
+            logIgnoredModel(input, resolved);
+            return resolved;
+        }
+        if (out) console.warn('[GoTaskResolve] fallback:', out.fallback);
+    }
+    return resolveTaskInputsLocally(input);
+}
+
+function logIgnoredModel(input: TaskResolveInput, resolved: ResolvedTaskInputs): void {
+    const { model } = input;
+    if (model && !resolved.fromCaller && model.trim() !== resolved.model) {
+        console.log(`[Task] Agent "${input.agent_id}" is pinned to "${resolved.model}"; ignoring requested model "${model}"`);
+    }
+}
+
+async function resolveTaskInputsLocally({ agent_id, subagent_type, model, threadId }: TaskResolveInput): Promise<ResolvedTaskInputs> {
+    // Sub-agents switched off app-wide: the tool is left out of every
+    // chat's tool set, and a call that still arrives (an old transcript,
+    // PTC, /api/tools/invoke) is refused here.
+    if (!subagentsEnabled()) {
+        throw new Error('Sub-agents are turned off in Settings → Agents. Do the work directly in this conversation.');
+    }
+    const managedAgent = agent_id ? resolveManagedAgentProfile(agent_id) : null;
+    if (agent_id && !managedAgent) {
+        throw new Error(`Managed agent "${agent_id}" is unavailable or disabled.`);
+    }
+
+    // Project boundary ("仅限使用"): a restricted project only delegates to
+    // its allow-listed agents; subagents launching sub-subagents inherit
+    // the same check because they resolve the same thread context.
+    if (agent_id) {
+        const boundaryError = checkAgentAgainstBoundary(threadId, agent_id);
+        if (boundaryError) throw new Error(boundaryError);
+    }
+
+    const effectiveSubagentType = managedAgent?.executionMode || subagent_type;
+    const { model: effectiveModel, fromCaller } = resolveTaskModel(model, managedAgent?.model);
+    const resolved: ResolvedTaskInputs = {
+        managedAgent,
+        subagentType: effectiveSubagentType,
+        model: effectiveModel,
+        fromCaller,
+    };
+    logIgnoredModel({ agent_id, model }, resolved);
+
+    // An explicitly requested model must actually exist. The executor used to fall back to
+    // the parent conversation model silently (noted only in the task's JSONL log), so a
+    // typo'd or nonexistent model name still "passed" — the caller never learned their
+    // model choice was ignored.
+    if (fromCaller && effectiveModel) {
+        const parsed = parseModelString(effectiveModel);
+        const resolvedModel = parsed
+            ? await getAIModelByProviderId(parsed.providerId, parsed.modelId).catch(error => {
+                  console.warn(`[Task] Failed to resolve explicitly requested model "${model}":`, error);
+                  return null;
+              })
+            : null;
+        if (!resolvedModel) {
+            throw new Error(
+                `Model "${model}" is not available. Use "providerId:modelId" with a configured provider/model, or omit the model to inherit the conversation model.`
+            );
+        }
+    }
+    return resolved;
+}

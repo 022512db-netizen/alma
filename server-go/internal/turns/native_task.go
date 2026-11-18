@@ -21,7 +21,9 @@ import (
 	"fmt"
 	"log"
 	"runtime"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/agentcrew"
@@ -101,6 +103,24 @@ func taskField(rec *jsjson.Object, k string) any {
 	return v
 }
 
+// taskResolvableInGo: Runner.TaskResolve reads agent_id, subagent_type and
+// model as strings; a field that is present but not a string, or holds
+// U+FFFD (what a lone surrogate in the model's arguments decodes to), is
+// resolved by Node's `begin`, which reads the arguments as JS does.
+func taskResolvableInGo(in *jsjson.Object) bool {
+	for _, k := range []string{"agent_id", "subagent_type", "model"} {
+		v, ok := in.Get(k)
+		if !ok || jsjson.IsUndefined(v) {
+			continue
+		}
+		s, isStr := v.(string)
+		if !isStr || strings.ContainsRune(s, utf8.RuneError) {
+			return false
+		}
+	}
+	return true
+}
+
 // taskNeedsNode: the parts of task.ts Go leaves to Node.
 func taskNeedsNode(in *jsjson.Object) bool {
 	if runtime.GOOS == "windows" {
@@ -154,7 +174,7 @@ func (t *turn) nativeTask(ctx context.Context, tb TaskBridge, m *tasks.Mirror, i
 
 	resolveInput := TaskResolveInput{AgentID: in.GetString("agent_id"), SubagentType: in.GetString("subagent_type"), Model: in.GetString("model")}
 	rawInput, _ := json.Marshal(map[string]string{"agent_id": resolveInput.AgentID, "subagent_type": resolveInput.SubagentType, "model": resolveInput.Model})
-	goResolve := t.r.TaskResolve != nil
+	goResolve := t.r.TaskResolve != nil && taskResolvableInGo(in)
 	begin, err := tb.TurnTask(ctx, nodebridge.TurnTaskRequest{Op: "begin", TurnID: t.p.TurnID, ToolCallID: toolCallID, Resolve: !goResolve, Input: rawInput})
 	if err != nil {
 		log.Printf("[turns] task begin: %v (Node runs the call)", err)

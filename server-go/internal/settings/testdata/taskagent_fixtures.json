@@ -1,0 +1,389 @@
+{
+ "agents": [
+  {
+   "case": "defaults",
+   "agents": null,
+   "agentId": "developer",
+   "subagents": true,
+   "profile": {
+    "id": "developer",
+    "name": "Developer",
+    "executionMode": "coder",
+    "model": null,
+    "reasoningEffort": null
+   }
+  },
+  {
+   "case": "defaults",
+   "agents": null,
+   "agentId": "Developer",
+   "subagents": true,
+   "profile": {
+    "id": "developer",
+    "name": "Developer",
+    "executionMode": "coder",
+    "model": null,
+    "reasoningEffort": null
+   }
+  },
+  {
+   "case": "defaults",
+   "agents": null,
+   "agentId": " designer ",
+   "subagents": true,
+   "profile": {
+    "id": "designer",
+    "name": "Designer",
+    "executionMode": "general-purpose",
+    "model": null,
+    "reasoningEffort": null
+   }
+  },
+  {
+   "case": "defaults",
+   "agents": null,
+   "agentId": "nope",
+   "subagents": true,
+   "profile": null
+  },
+  {
+   "case": "defaults",
+   "agents": null,
+   "agentId": "!!!",
+   "subagents": true,
+   "profile": null
+  },
+  {
+   "case": "disabled",
+   "agents": {
+    "enabled": false
+   },
+   "agentId": "developer",
+   "subagents": true,
+   "profile": null
+  },
+  {
+   "case": "subagents off",
+   "agents": {
+    "subagents": false
+   },
+   "agentId": "developer",
+   "subagents": false,
+   "profile": {
+    "id": "developer",
+    "name": "Developer",
+    "executionMode": "coder",
+    "model": null,
+    "reasoningEffort": null
+   }
+  },
+  {
+   "case": "custom",
+   "agents": {
+    "profiles": [
+     {
+      "id": "developer",
+      "name": "Dev Lead",
+      "model": "  prov:pinned-model  ",
+      "reasoningEffort": "high"
+     },
+     {
+      "id": "ghost",
+      "name": "Ghost",
+      "enabled": false
+     },
+     {
+      "name": "Pin Blank",
+      "model": "   ",
+      "reasoningEffort": "bogus"
+     },
+     {
+      "id": "Mixed Case",
+      "executionMode": "Explore"
+     }
+    ]
+   },
+   "agentId": "developer",
+   "subagents": true,
+   "profile": {
+    "id": "developer",
+    "name": "Dev Lead",
+    "executionMode": "coder",
+    "model": "prov:pinned-model",
+    "reasoningEffort": "high"
+   }
+  },
+  {
+   "case": "custom",
+   "agents": {
+    "profiles": [
+     {
+      "id": "developer",
+      "name": "Dev Lead",
+      "model": "  prov:pinned-model  ",
+      "reasoningEffort": "high"
+     },
+     {
+      "id": "ghost",
+      "name": "Ghost",
+      "enabled": false
+     },
+     {
+      "name": "Pin Blank",
+      "model": "   ",
+      "reasoningEffort": "bogus"
+     },
+     {
+      "id": "Mixed Case",
+      "executionMode": "Explore"
+     }
+    ]
+   },
+   "agentId": "ghost",
+   "subagents": true,
+   "profile": null
+  },
+  {
+   "case": "custom",
+   "agents": {
+    "profiles": [
+     {
+      "id": "developer",
+      "name": "Dev Lead",
+      "model": "  prov:pinned-model  ",
+      "reasoningEffort": "high"
+     },
+     {
+      "id": "ghost",
+      "name": "Ghost",
+      "enabled": false
+     },
+     {
+      "name": "Pin Blank",
+      "model": "   ",
+      "reasoningEffort": "bogus"
+     },
+     {
+      "id": "Mixed Case",
+      "executionMode": "Explore"
+     }
+    ]
+   },
+   "agentId": "pin-blank",
+   "subagents": true,
+   "profile": {
+    "id": "pin-blank",
+    "name": "Pin Blank",
+    "executionMode": "general-purpose",
+    "model": null,
+    "reasoningEffort": null
+   }
+  },
+  {
+   "case": "custom",
+   "agents": {
+    "profiles": [
+     {
+      "id": "developer",
+      "name": "Dev Lead",
+      "model": "  prov:pinned-model  ",
+      "reasoningEffort": "high"
+     },
+     {
+      "id": "ghost",
+      "name": "Ghost",
+      "enabled": false
+     },
+     {
+      "name": "Pin Blank",
+      "model": "   ",
+      "reasoningEffort": "bogus"
+     },
+     {
+      "id": "Mixed Case",
+      "executionMode": "Explore"
+     }
+    ]
+   },
+   "agentId": "Pin Blank",
+   "subagents": true,
+   "profile": {
+    "id": "pin-blank",
+    "name": "Pin Blank",
+    "executionMode": "general-purpose",
+    "model": null,
+    "reasoningEffort": null
+   }
+  },
+  {
+   "case": "custom",
+   "agents": {
+    "profiles": [
+     {
+      "id": "developer",
+      "name": "Dev Lead",
+      "model": "  prov:pinned-model  ",
+      "reasoningEffort": "high"
+     },
+     {
+      "id": "ghost",
+      "name": "Ghost",
+      "enabled": false
+     },
+     {
+      "name": "Pin Blank",
+      "model": "   ",
+      "reasoningEffort": "bogus"
+     },
+     {
+      "id": "Mixed Case",
+      "executionMode": "Explore"
+     }
+    ]
+   },
+   "agentId": "mixed-case",
+   "subagents": true,
+   "profile": {
+    "id": "mixed-case",
+    "name": "Mixed Case",
+    "executionMode": "Explore",
+    "model": null,
+    "reasoningEffort": null
+   }
+  },
+  {
+   "case": "custom",
+   "agents": {
+    "profiles": [
+     {
+      "id": "developer",
+      "name": "Dev Lead",
+      "model": "  prov:pinned-model  ",
+      "reasoningEffort": "high"
+     },
+     {
+      "id": "ghost",
+      "name": "Ghost",
+      "enabled": false
+     },
+     {
+      "name": "Pin Blank",
+      "model": "   ",
+      "reasoningEffort": "bogus"
+     },
+     {
+      "id": "Mixed Case",
+      "executionMode": "Explore"
+     }
+    ]
+   },
+   "agentId": "Mixed Case",
+   "subagents": true,
+   "profile": {
+    "id": "mixed-case",
+    "name": "Mixed Case",
+    "executionMode": "Explore",
+    "model": null,
+    "reasoningEffort": null
+   }
+  },
+  {
+   "case": "custom",
+   "agents": {
+    "profiles": [
+     {
+      "id": "developer",
+      "name": "Dev Lead",
+      "model": "  prov:pinned-model  ",
+      "reasoningEffort": "high"
+     },
+     {
+      "id": "ghost",
+      "name": "Ghost",
+      "enabled": false
+     },
+     {
+      "name": "Pin Blank",
+      "model": "   ",
+      "reasoningEffort": "bogus"
+     },
+     {
+      "id": "Mixed Case",
+      "executionMode": "Explore"
+     }
+    ]
+   },
+   "agentId": "designer",
+   "subagents": true,
+   "profile": {
+    "id": "designer",
+    "name": "Designer",
+    "executionMode": "general-purpose",
+    "model": null,
+    "reasoningEffort": null
+   }
+  }
+ ],
+ "models": [
+  {
+   "requested": null,
+   "pinned": null,
+   "model": null,
+   "fromCaller": false
+  },
+  {
+   "requested": "a:b",
+   "pinned": null,
+   "model": "a:b",
+   "fromCaller": true
+  },
+  {
+   "requested": "  a:b  ",
+   "pinned": null,
+   "model": "a:b",
+   "fromCaller": true
+  },
+  {
+   "requested": "   ",
+   "pinned": null,
+   "model": null,
+   "fromCaller": false
+  },
+  {
+   "requested": "a:b",
+   "pinned": "p:q",
+   "model": "p:q",
+   "fromCaller": false
+  },
+  {
+   "requested": "a:b",
+   "pinned": "  p:q ",
+   "model": "p:q",
+   "fromCaller": false
+  },
+  {
+   "requested": "a:b",
+   "pinned": "  ",
+   "model": "a:b",
+   "fromCaller": true
+  },
+  {
+   "requested": null,
+   "pinned": "p:q",
+   "model": "p:q",
+   "fromCaller": false
+  },
+  {
+   "requested": " a:b﻿",
+   "pinned": null,
+   "model": "a:b",
+   "fromCaller": true
+  },
+  {
+   "requested": "a:b",
+   "pinned": null,
+   "model": "a:b",
+   "fromCaller": true
+  }
+ ]
+}

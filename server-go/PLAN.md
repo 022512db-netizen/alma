@@ -10558,8 +10558,26 @@ handed back to /turn/tool.
   RetryRequest, ClipForSummary (UTF-16, a cut inside a surrogate pair is
   not reproducible) and ExtractSummaryBody (ASCII-only /i, JS trim and /m)
   are the ports. Not wired yet: Node still builds and sends the summary.
-- Next: wire taskresolve into Runner.TaskResolve (drop `resolve` from
-  begin); run the subagent itself from Go (turns/subagent.go is the loop,
+- A Task call's inputs are resolved by Go (internal/taskresolve, POST
+  /__alma_go/task/resolve from tools/taskResolve.ts): sub-agents switched
+  on, the managed agent behind agent_id (settings.ResolveManagedAgent,
+  fixtures from electron/tools/managedAgents.ts), the project boundary
+  (workspaces.AgentBoundary), the effective type and model
+  (resolveTaskModel) and whether an explicit model exists
+  (parseModelString + getAIModelByProviderId: missing or disabled
+  provider, azure without a base URL). Go answers the exact error text
+  Node throws; Node resolves on a fallback: plugin providers, provider
+  types whose model creation awaits the network or can throw (copilot,
+  aihubmix, deepseek, opencode-go, acp, unknown), custom providers with
+  headers or a per-model body, non-string values, a non-ASCII agent id
+  with no exact match, lone surrogates. A Go turn's native Task uses the
+  same resolver (Runner.TaskResolve, with the boundary thread from
+  `begin`); `begin` still resolves an argument Go reads differently (a
+  non-string agent_id/subagent_type/model, or U+FFFD from a lone
+  surrogate), and a resolver fallback hands the whole call to Node. Kill
+  switch: ALMA_NODE_TASK_RESOLVE=1 (both paths). Contract:
+  TestCtTaskResolve (sabotaged error text ⇒ red in go mode).
+- Next: run the subagent itself from Go (turns/subagent.go is the loop,
   executeAgent's setup — model choice, the subagent's thread rows,
   progress events, updateTaskResult and the crew run's status — is still
   Node's); Task for harness and ACP/Claude Code lanes stays Node's; the

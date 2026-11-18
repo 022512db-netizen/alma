@@ -1,14 +1,11 @@
 import { tool, zodSchema } from 'ai';
-import { checkAgentAgainstBoundary } from '../projectCard';
 import { toolHooksContext } from './toolHooks';
 import { taskInputSchema, taskOutputSchema } from './taskSchema';
 import { createTask, resumeTask, getTask, updateTaskMetadata, updateTaskStatus, updateTaskResult, type SubagentType } from './taskManager';
-import { parseModelString } from '../model-utils';
-import { getAIModelByProviderId } from '../ai-model';
 import { executeAgentWithCurrentModel, executeAgentInBackgroundWithCurrentModel } from './agentExecutor';
 import { getSubagentExecutionInfo } from './subagentContext';
-import { resolveManagedAgentProfile, subagentsEnabled } from './managedAgents';
-import { DEFAULT_MANAGED_AGENT_PROFILES, resolveTaskModel } from '../../src/lib/managedAgents';
+import { resolveTaskInputs } from './taskResolve';
+import { DEFAULT_MANAGED_AGENT_PROFILES } from '../../src/lib/managedAgents';
 import { registerTaskCrewContext } from './agentCrewService';
 import { runMissionHarness, isHarnessRunning } from './missionHarness';
 import { databaseService } from '../database-sqlite';
@@ -152,51 +149,19 @@ export const taskTool = tool({
     execute: async ({ description, prompt, subagent_type, agent_id, model, resume, run_in_background, handoff }, options) => {
         // Extract toolCallId from AI SDK options for parent-child linking
         const parentToolCallId = (options as { toolCallId?: string })?.toolCallId;
-        // Sub-agents switched off app-wide: the tool is left out of every
-        // chat's tool set, and a call that still arrives (an old transcript,
-        // PTC, /api/tools/invoke) is refused here.
-        if (!subagentsEnabled()) {
-            throw new Error('Sub-agents are turned off in Settings → Agents. Do the work directly in this conversation.');
-        }
         const subagentInfo = getSubagentExecutionInfo();
-        const managedAgent = agent_id ? resolveManagedAgentProfile(agent_id) : null;
-        if (agent_id && !managedAgent) {
-            throw new Error(`Managed agent "${agent_id}" is unavailable or disabled.`);
-        }
-
-        // Project boundary ("仅限使用"): a restricted project only delegates to
-        // its allow-listed agents; subagents launching sub-subagents inherit
-        // the same check because they resolve the same thread context.
-        if (agent_id) {
-            const boundaryThreadId = toolHooksContext.getContext()?.threadId || subagentInfo?.threadId;
-            const boundaryError = checkAgentAgainstBoundary(boundaryThreadId, agent_id);
-            if (boundaryError) throw new Error(boundaryError);
-        }
-
-        const effectiveSubagentType = (managedAgent?.executionMode || subagent_type) as SubagentType;
-        const { model: effectiveModel, fromCaller } = resolveTaskModel(model, managedAgent?.model);
-        if (model && !fromCaller && model.trim() !== effectiveModel) {
-            console.log(`[Task] Agent "${agent_id}" is pinned to "${effectiveModel}"; ignoring requested model "${model}"`);
-        }
-
-        // An explicitly requested model must actually exist. The executor used to fall back to
-        // the parent conversation model silently (noted only in the task's JSONL log), so a
-        // typo'd or nonexistent model name still "passed" — the caller never learned their
-        // model choice was ignored.
-        if (fromCaller && effectiveModel) {
-            const parsed = parseModelString(effectiveModel);
-            const resolved = parsed
-                ? await getAIModelByProviderId(parsed.providerId, parsed.modelId).catch(error => {
-                      console.warn(`[Task] Failed to resolve explicitly requested model "${model}":`, error);
-                      return null;
-                  })
-                : null;
-            if (!resolved) {
-                throw new Error(
-                    `Model "${model}" is not available. Use "providerId:modelId" with a configured provider/model, or omit the model to inherit the conversation model.`
-                );
-            }
-        }
+        const {
+            managedAgent,
+            subagentType,
+            model: effectiveModel,
+            fromCaller,
+        } = await resolveTaskInputs({
+            agent_id,
+            subagent_type,
+            model,
+            threadId: toolHooksContext.getContext()?.threadId || subagentInfo?.threadId,
+        });
+        const effectiveSubagentType = subagentType as SubagentType;
 
         let task;
 

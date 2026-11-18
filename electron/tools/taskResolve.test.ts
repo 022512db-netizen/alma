@@ -1,0 +1,82 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const local = vi.hoisted(() => ({
+    subagents: true,
+    profile: null as null | { id: string; name: string; executionMode: string; model?: string; reasoningEffort?: string },
+    boundary: null as string | null,
+    model: null as object | null,
+}));
+
+vi.mock('./managedAgents', () => ({
+    subagentsEnabled: () => local.subagents,
+    resolveManagedAgentProfile: () => local.profile,
+}));
+vi.mock('../projectCard', () => ({ checkAgentAgainstBoundary: () => local.boundary }));
+vi.mock('../ai-model', () => ({ getAIModelByProviderId: async () => local.model }));
+
+import { resolveTaskInputs, useGoTaskResolve } from './taskResolve';
+
+function answer(body: unknown, status = 200) {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(body), { status }));
+    vi.stubGlobal('fetch', fetchMock);
+    useGoTaskResolve('http://go', 's3cret');
+    return fetchMock;
+}
+
+afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    useGoTaskResolve('', '');
+    Object.assign(local, { subagents: true, profile: null, boundary: null, model: null });
+});
+
+describe('resolveTaskInputs', () => {
+    it('resolves locally without the Go bridge', async () => {
+        local.model = {};
+        await expect(resolveTaskInputs({ subagent_type: 'Explore', model: ' a:b ' })).resolves.toEqual({
+            managedAgent: null,
+            subagentType: 'Explore',
+            model: 'a:b',
+            fromCaller: true,
+        });
+        await expect(resolveTaskInputs({ agent_id: 'nope' })).rejects.toThrow('Managed agent "nope" is unavailable or disabled.');
+        await expect(resolveTaskInputs({ model: 'gpt' })).rejects.toThrow('Model "gpt" is not available.');
+    });
+
+    it("throws Go's error text and sends the call's inputs", async () => {
+        const fetchMock = answer({ error: 'Managed agent "x" is unavailable or disabled.' });
+        await expect(resolveTaskInputs({ agent_id: 'x', model: 'm', threadId: 't' })).rejects.toThrow('Managed agent "x" is unavailable or disabled.');
+        const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+        expect(url).toBe('http://go/__alma_go/task/resolve');
+        expect((init.headers as Record<string, string>)['X-Alma-Go-Secret']).toBe('s3cret');
+        expect(JSON.parse(init.body as string)).toEqual({ agentId: 'x', model: 'm', threadId: 't' });
+    });
+
+    it("maps Go's result and logs an ignored model", async () => {
+        const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+        answer({
+            result: {
+                subagentType: 'coder',
+                model: 'p:q',
+                fromCaller: false,
+                managedAgent: { id: 'dev', name: 'Dev', executionMode: 'coder', reasoningEffort: null },
+            },
+        });
+        await expect(resolveTaskInputs({ agent_id: 'dev', model: 'a:b' })).resolves.toEqual({
+            managedAgent: { id: 'dev', name: 'Dev', executionMode: 'coder', reasoningEffort: undefined },
+            subagentType: 'coder',
+            model: 'p:q',
+            fromCaller: false,
+        });
+        expect(log).toHaveBeenCalledWith('[Task] Agent "dev" is pinned to "p:q"; ignoring requested model "a:b"');
+    });
+
+    it('falls back to Node on a fallback answer or a failed request', async () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        local.subagents = false;
+        answer({ fallback: 'taskresolve: node' });
+        await expect(resolveTaskInputs({})).rejects.toThrow('Sub-agents are turned off');
+        answer({}, 500);
+        await expect(resolveTaskInputs({})).rejects.toThrow('Sub-agents are turned off');
+    });
+});
