@@ -670,6 +670,39 @@ function bingSerpExtractor(): BaseResult[] {
     return results;
 }
 
+/** 360 Search (so.com): organic results only (li.res-list); its own onebox cards (h3.g-title) are skipped. */
+function so360SerpExtractor(): BaseResult[] {
+    function collapse(value?: string | null): string {
+        return (value ?? '').replace(/\s+/g, ' ').trim();
+    }
+
+    const results: BaseResult[] = [];
+    const seen = new Set<string>();
+
+    document.querySelectorAll('li.res-list').forEach(result => {
+        const anchor = result.querySelector<HTMLAnchorElement>('h3.res-title a');
+        const title = collapse(anchor?.textContent);
+        // href is an opaque so.com/link redirect; data-mdurl carries the target.
+        const url = anchor?.getAttribute('data-mdurl') || anchor?.href || '';
+        if (!title || !url) return;
+        if (seen.has(url)) return;
+        seen.add(url);
+
+        let text = '';
+        for (const selector of ['[data-result-summary]', '.res-desc', '.res-rich']) {
+            text = collapse(result.querySelector(selector)?.textContent);
+            if (text) break;
+        }
+        results.push({
+            title,
+            url,
+            snippet: text ? (text.length > 280 ? `${text.slice(0, 277)}…` : text) : undefined,
+        });
+    });
+
+    return results;
+}
+
 function xiaohongshuSerpExtractor(): BaseResult[] {
     function collapse(value?: string | null): string {
         return (value ?? '').replace(/\s+/g, ' ').trim();
@@ -791,6 +824,7 @@ const GOOGLE_SERP_EXTRACTOR_SOURCE = googleSerpExtractor.toString().replace(/__n
 const BING_SERP_EXTRACTOR_SOURCE = bingSerpExtractor.toString().replace(/__name\d*\([^)]*\);?/g, '');
 const BRAVE_SERP_EXTRACTOR_SOURCE = braveSerpExtractor.toString().replace(/__name\d*\([^)]*\);?/g, '');
 const DUCK_SERP_EXTRACTOR_SOURCE = duckDuckGoSerpExtractor.toString().replace(/__name\d*\([^)]*\);?/g, '');
+const SO360_SERP_EXTRACTOR_SOURCE = so360SerpExtractor.toString().replace(/__name\d*\([^)]*\);?/g, '');
 const XIAOHONGSHU_SERP_EXTRACTOR_SOURCE = xiaohongshuSerpExtractor.toString().replace(/__name\d*\([^)]*\);?/g, '');
 
 /**
@@ -956,15 +990,56 @@ const runExtractorOn = (doc: Document, extractorSource: string): BaseResult[] =>
     return Array.isArray(raw) ? (raw as BaseResult[]) : [];
 };
 
-const HTTP_SERP_ENGINES: ReadonlyArray<{ name: string; host: string; url: (q: string) => string; extractor: string }> = [
+const CJK_RE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]/;
+
+type HttpSerpEngine = { name: string; host: string; url: (q: string) => string; extractor: string; cjkOnly?: boolean };
+
+const HTTP_SERP_ENGINES: ReadonlyArray<HttpSerpEngine> = [
     {
         name: 'DuckDuckGo',
         host: 'duckduckgo.com',
         url: q => `https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`,
         extractor: DUCK_SERP_EXTRACTOR_SOURCE,
     },
+    // Reachable where DuckDuckGo is not (mainland China), and good at Chinese queries.
+    { name: '360 Search', host: 'so.com', url: q => `https://www.so.com/s?q=${encodeURIComponent(q)}`, extractor: SO360_SERP_EXTRACTOR_SOURCE, cjkOnly: true },
     { name: 'Bing', host: 'bing.com', url: q => `https://www.bing.com/search?q=${encodeURIComponent(q)}`, extractor: BING_SERP_EXTRACTOR_SOURCE },
 ];
+
+const QUERY_STOPWORDS = new Set(
+    'a an and are as at be by did do does for from how in is it of on or the to was were what when where which who whom why will with'.split(' ')
+);
+
+/** Terms a relevant result should share with the query: latin/digit words, and CJK character bigrams. */
+const queryTerms = (query: string): string[] => {
+    const terms = new Set<string>();
+    const lower = query.toLowerCase();
+    for (const word of lower.match(/[a-z0-9][a-z0-9.+#-]*/g) ?? []) {
+        if (word.length >= 2 && !QUERY_STOPWORDS.has(word)) terms.add(word);
+    }
+    for (const run of lower.match(new RegExp(`${CJK_RE.source}+`, 'g')) ?? []) {
+        if (run.length === 1) terms.add(run);
+        for (let i = 0; i + 1 < run.length; i++) terms.add(run.slice(i, i + 2));
+    }
+    return [...terms];
+};
+
+/**
+ * Whether a result page reads as an answer to the query. Bing, fetched without a
+ * browser, answers a scraper with a page of unrelated results (a solitaire site,
+ * whatever is trending) instead of an error; handing those to the model sends it
+ * off browsing betting sites and writing scrapers. A result page where hardly any
+ * result shares a term with the query is treated as a failed engine.
+ */
+const serpLooksRelevant = (query: string, results: BaseResult[]): boolean => {
+    const terms = queryTerms(query);
+    if (terms.length === 0 || results.length === 0) return true;
+    const matching = results.filter(r => {
+        const text = `${r.title} ${r.snippet ?? ''}`.toLowerCase();
+        return terms.some(t => text.includes(t));
+    }).length;
+    return matching > 0 && matching * 3 >= results.length;
+};
 
 const httpGet = async (url: string, timeoutMs: number, abortSignal?: AbortSignal): Promise<{ html: string; contentType: string; finalUrl: string }> => {
     const timeout = AbortSignal.timeout(timeoutMs);
@@ -990,8 +1065,10 @@ const httpGet = async (url: string, timeoutMs: number, abortSignal?: AbortSignal
 /** The first engine that returns organic results wins; errors only surface when every engine failed. */
 const collectSerpResultsHttp = async (query: string, abortSignal?: AbortSignal): Promise<BaseResult[]> => {
     const errors: string[] = [];
+    const cjk = CJK_RE.test(query);
     for (const engine of HTTP_SERP_ENGINES) {
         if (abortSignal?.aborted) break;
+        if (engine.cjkOnly && !cjk) continue;
         const url = engine.url(query);
         try {
             const { html, finalUrl } = await httpGet(url, MAX_VISIT_TIMEOUT_MS, abortSignal);
@@ -1004,6 +1081,11 @@ const collectSerpResultsHttp = async (query: string, abortSignal?: AbortSignal):
                 }
             });
             console.log(`[WebSearch] ${engine.name} (HTTP) returned ${results.length} results`);
+            if (results.length > 0 && !serpLooksRelevant(query, results)) {
+                console.warn(`[WebSearch] ${engine.name} (HTTP) results are unrelated to the query; trying the next engine`);
+                errors.push(`${engine.name}: results unrelated to the query (a bot-check page)`);
+                continue;
+            }
             if (results.length > 0) return results;
             errors.push(`${engine.name}: no results`);
         } catch (error) {
@@ -1609,6 +1691,8 @@ export const __webSearchTestUtils = {
     braveSerpExtractor,
     duckDuckGoSerpExtractor,
     xiaohongshuSerpExtractor,
+    so360SerpExtractor,
+    serpLooksRelevant,
     sanitizeSerpResults,
     decodeDuckDuckGoRedirect,
     normalizeTimeSensitiveQuery,

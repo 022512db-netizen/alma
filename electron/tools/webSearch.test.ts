@@ -3,7 +3,15 @@ import { JSDOM } from 'jsdom';
 
 import { __webSearchTestUtils } from './webSearch';
 
-const { googleSerpExtractor, duckDuckGoSerpExtractor, sanitizeSerpResults, decodeDuckDuckGoRedirect, normalizeTimeSensitiveQuery } = __webSearchTestUtils;
+const {
+    googleSerpExtractor,
+    duckDuckGoSerpExtractor,
+    so360SerpExtractor,
+    serpLooksRelevant,
+    sanitizeSerpResults,
+    decodeDuckDuckGoRedirect,
+    normalizeTimeSensitiveQuery,
+} = __webSearchTestUtils;
 
 type AnyGlobals = typeof globalThis & {
     document?: Document;
@@ -172,5 +180,46 @@ describe('normalizeTimeSensitiveQuery', () => {
 
     it('keeps explicit historical intent untouched', () => {
         expect(normalizeTimeSensitiveQuery('AI news history 2025')).toBe('AI news history 2025');
+    });
+});
+
+describe('so360SerpExtractor', () => {
+    it('takes the target from data-mdurl and skips onebox cards', () => {
+        const html = `
+            <ul>
+                <li class="res-list">
+                    <h3 class="res-title "><a href="https://www.so.com/link?m=abc" data-mdurl="https://www.thepaper.cn/newsdetail_forward_1">BLG夺得<em>S16全球总决赛冠军</em></a></h3>
+                    <p class="res-desc"><span class="gray">4天前 - </span><span data-result-summary>BLG以3:1击败Gen.G</span></p>
+                </li>
+                <li class="res-list">
+                    <h3 class="g-title"><a href="https://image.so.com/i?q=s16">s16_360图片</a></h3>
+                </li>
+            </ul>
+        `;
+        const results = withDom(html, () => so360SerpExtractor());
+        expect(results).toEqual([{ title: 'BLG夺得S16全球总决赛冠军', url: 'https://www.thepaper.cn/newsdetail_forward_1', snippet: 'BLG以3:1击败Gen.G' }]);
+    });
+});
+
+describe('serpLooksRelevant', () => {
+    const query = 'S16 全球总决赛 冠军 战队';
+
+    it('rejects the unrelated page Bing serves a scraper', () => {
+        const poisoned = ['World of Solitaire', '哔哩哔哩 - bilibili', '即梦AI - 一站式AI创作平台', 'Asia-Pacific Economic Cooperation'].map((title, i) => ({
+            title,
+            url: `https://example${i}.com/`,
+        }));
+        expect(serpLooksRelevant(query, poisoned)).toBe(false);
+    });
+
+    it('accepts results that answer the query', () => {
+        const real = [
+            { title: '2026英雄联盟全球总决赛_百度百科', url: 'https://baike.baidu.com/a' },
+            { title: 'BLG夺得S16全球总决赛冠军', url: 'https://news.qq.com/b' },
+            { title: '英雄联盟S16赛程', url: 'https://example.com/c' },
+            { title: 'Some unrelated page', url: 'https://example.com/d' },
+        ];
+        expect(serpLooksRelevant(query, real)).toBe(true);
+        expect(serpLooksRelevant('who won worlds 2026', [{ title: 'BLG wins Worlds 2026', url: 'https://example.com/' }])).toBe(true);
     });
 });
