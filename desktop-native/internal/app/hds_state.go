@@ -56,6 +56,9 @@ type hdsState struct {
 	gate     herdr.AlertGate
 	watched  map[string]bool
 
+	// The Dock badge (hdsBadgeSync): herdr's count, and what it shows.
+	herdrBadge, shownBadge int
+
 	// The side paths (useRememberSidePaths): the route last shown on each.
 	lastAgents, lastAlma string
 
@@ -176,12 +179,40 @@ func (a *App) hdsAlert(al herdr.Alert) {
 	a.qwNtNotify(n)
 }
 
-// hdsBadge is app.setBadgeCount.
+// hdsBadge is app.setBadgeCount for herdr's agents that need you.
 func (a *App) hdsBadge(n int) {
-	if a.win == nil || !mygo.App.IsReady() {
+	a.hds.herdrBadge = n
+	a.hdsBadgeSync()
+}
+
+// hdsBadgeSync keeps the Dock badge at what needs you: herdr's agents, and
+// the Alma threads that wait on an approval or an answer. A thread that is
+// only working stays out of it, as it does out of the sidebar's list
+// (ux_inbox.go). Run each frame; it sets the badge only on a change.
+func (a *App) hdsBadgeSync() {
+	n := a.hds.herdrBadge + hdsWaitingThreads(a)
+	if n == a.hds.shownBadge || a.win == nil || !mygo.App.IsReady() {
 		return
 	}
+	a.hds.shownBadge = n
 	mygo.App.SetBadgeCount(n)
+}
+
+// hdsWaitingThreads is how many threads have an approval or a question
+// pending.
+func hdsWaitingThreads(a *App) int {
+	s := a.msgPend
+	if s == nil {
+		return 0
+	}
+	seen := map[string]bool{}
+	for _, r := range s.approvals {
+		seen[r.ThreadID] = true
+	}
+	for _, q := range s.questions {
+		seen[q.ThreadID] = true
+	}
+	return len(seen)
 }
 
 // hdsWatch follows a host's store and activity, redrawing on each change.

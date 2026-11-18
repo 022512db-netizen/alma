@@ -23,7 +23,7 @@ type ux29Line struct {
 	// ptype/picon, for the model line: the provider's logo instead of
 	// icon, as the model picker shows it (after T3Code #31527).
 	ptype, picon string
-	tone int // 0 muted, 1 warning, 2 error
+	tone         int // 0 muted, 1 warning, 2 error
 }
 
 // ux29Lines is what the card says about t under its title.

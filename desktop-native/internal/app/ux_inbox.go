@@ -4,9 +4,9 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
-	"github.com/egoist/mygo/ui"
 )
 
 // The time-sorted sidebar is an inbox, after T3Code's: a thread an agent
