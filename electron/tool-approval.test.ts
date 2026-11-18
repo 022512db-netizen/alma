@@ -3,7 +3,7 @@ const mocks = vi.hoisted(() => ({ windows: vi.fn(), ipc: vi.fn(), settings: vi.f
 vi.mock('electron', () => ({ BrowserWindow: { getAllWindows: mocks.windows }, ipcMain: { handle: mocks.ipc } }));
 vi.mock('./database-sqlite', () => ({ databaseService: { getSettings: mocks.settings, getThreadById: () => null } }));
 vi.mock('./channels/channel-mapping', () => ({ channelMappingService: { getMappingByThreadId: () => null, getAnyMappingByThreadId: () => null } }));
-import { getPendingToolApprovals, requestToolApproval, respondToToolApproval, subscribeToolApprovals } from './tool-approval';
+import { approvalWithoutAsking, getPendingToolApprovals, requestToolApproval, respondToToolApproval, subscribeToolApprovals } from './tool-approval';
 import { handleHandoffApprovalRequest } from './handoffApprovalEndpoint';
 import { HANDOFF_APPROVAL_PATH } from '../src/lib/handoffApprovals';
 
@@ -87,5 +87,30 @@ describe('one host approval state across IPC and authenticated handoff', () => {
         expect(handleHandoffApprovalRequest(HANDOFF_APPROVAL_PATH, 'POST', body)?.status).toBe(409);
         expect(handleHandoffApprovalRequest('/api/anything-else', 'GET')).toBeNull();
         expect(handleHandoffApprovalRequest(HANDOFF_APPROVAL_PATH, 'DELETE')?.status).toBe(405);
+    });
+});
+
+describe('approvalWithoutAsking', () => {
+    const input = { source: 'bash' as const, title: '', message: '', threadId: 'fixture-thread', metadata: { command: 'make test' } };
+    afterEach(() => {
+        vi.unstubAllEnvs();
+    });
+    it('is null when someone would be asked', () => {
+        expect(approvalWithoutAsking(input)).toBeNull();
+    });
+    it('follows the headless policy', () => {
+        vi.stubEnv('ALMA_HEADLESS', '1');
+        vi.stubEnv('ALMA_TOOL_APPROVAL', 'auto');
+        expect(approvalWithoutAsking(input)).toMatchObject({ approved: true });
+        vi.stubEnv('ALMA_TOOL_APPROVAL', 'deny');
+        expect(approvalWithoutAsking(input)).toMatchObject({ approved: false });
+        vi.stubEnv('ALMA_TOOL_APPROVAL', 'ask');
+        expect(approvalWithoutAsking(input)).toBeNull();
+    });
+    it('approves under global auto-approve and for subagent or channel runs', () => {
+        expect(approvalWithoutAsking({ ...input, metadata: { ...input.metadata, isSubagent: true } })).toMatchObject({ approved: true });
+        expect(approvalWithoutAsking({ ...input, metadata: { ...input.metadata, source: 'discord' } })).toMatchObject({ approved: true });
+        mocks.settings.mockReturnValue({ settingsData: JSON.stringify({ security: { autoApproveToolRequests: true } }) });
+        expect(approvalWithoutAsking(input)).toMatchObject({ approved: true, action: 'allow_once' });
     });
 });

@@ -7,7 +7,7 @@ import { getBashStreamingInfo } from './bashStreamingContext';
 import { analyzeBashCommand } from './bash-analyzer';
 import { databaseService } from '../database-sqlite';
 import { toolHooksContext } from './toolHooks';
-import { requestToolApproval } from '../tool-approval';
+import { approvalWithoutAsking, requestToolApproval } from '../tool-approval';
 import { ToolPermissionDeniedError } from './toolErrors';
 import * as githubService from '../githubService';
 import { maybeApplyRtk, isRtkPrefixed, getRtkDbPath } from './rtkBridge';
@@ -137,6 +137,16 @@ export async function bashApprovalGate(command: string, cwd: string, toolCallId:
     const streamingInfo = getBashStreamingInfo();
     const context = toolHooksContext.getContext();
     const isSubagentExecution = context?.sessionId?.startsWith('subagent:') === true;
+    const approvalScope = {
+        source: 'bash' as const,
+        threadId: context?.threadId,
+        metadata: { toolCallId, command, isSubagent: isSubagentExecution, source: context?.source },
+    };
+    // The analysis only decides whether to ask and how to phrase the question.
+    // When nobody would be asked (auto-approve, a headless or channel run, an
+    // Always Allow), it was a model call per command for nothing — and with a
+    // slow tool model each one waited out its 10s timeout before the command ran.
+    if (approvalWithoutAsking({ ...approvalScope, title: '', message: '' })?.approved) return;
     const bashAnalysis = await analyzeBashCommand(command, cwd);
     console.log(`[Bash] Analysis complete: needsPermission=${bashAnalysis.needsPermission}, riskLevel=${bashAnalysis.riskLevel}`);
     if (bashAnalysis.needsPermission) {
@@ -164,14 +174,8 @@ export async function bashApprovalGate(command: string, cwd: string, toolCallId:
             confirmLabel: 'Allow',
             cancelLabel: 'Deny',
             type: bashAnalysis.riskLevel === 'high' ? 'danger' : 'warning',
-            threadId: context?.threadId,
-            metadata: {
-                toolCallId,
-                riskLevel: bashAnalysis.riskLevel,
-                command,
-                isSubagent: isSubagentExecution,
-                source: context?.source,
-            },
+            threadId: approvalScope.threadId,
+            metadata: { ...approvalScope.metadata, riskLevel: bashAnalysis.riskLevel },
         });
 
         if (!approval.approved) {

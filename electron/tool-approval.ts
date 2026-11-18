@@ -346,14 +346,19 @@ function shouldSkipApprovalGlobally(): boolean {
     }
 }
 
-export async function requestToolApproval(input: ToolApprovalRequestInput): Promise<ToolApprovalDecision> {
+/**
+ * The decision this request gets without asking anyone — a headless policy,
+ * global auto-approve, a subagent/channel/cron run, or an "Always Allow" on
+ * record — or null when someone would be asked. Callers that do work only to
+ * phrase a prompt (the Bash analyzer's model call) check this first.
+ */
+export function approvalWithoutAsking(input: ToolApprovalRequestInput): ToolApprovalDecision | null {
     // In headless mode ALMA_TOOL_APPROVAL decides: 'auto' (default) approves,
     // 'deny' refuses, and 'ask' falls through to the normal flow, which asks
     // the paired phone and denies when no client is connected to answer.
     const headlessPolicy = process.env.ALMA_HEADLESS === '1' ? process.env.ALMA_TOOL_APPROVAL || 'auto' : null;
     if (headlessPolicy !== null && headlessPolicy !== 'ask') {
-        const policy = headlessPolicy;
-        const approved = policy !== 'deny';
+        const approved = headlessPolicy !== 'deny';
         return {
             requestId: createRequestId(),
             approved,
@@ -362,45 +367,13 @@ export async function requestToolApproval(input: ToolApprovalRequestInput): Prom
         };
     }
 
-    ensureToolApprovalHandler();
-
-    if (shouldSkipApprovalGlobally()) {
-        return {
-            requestId: createRequestId(),
-            approved: true,
-            reason: 'approved',
-            action: 'allow_once',
-        };
-    }
-
-    if (shouldSkipApprovalForSubagent(input)) {
-        return {
-            requestId: createRequestId(),
-            approved: true,
-            reason: 'approved',
-            action: 'allow_once',
-        };
-    }
-
-    if (shouldSkipApprovalForChannelSource(input)) {
-        return {
-            requestId: createRequestId(),
-            approved: true,
-            reason: 'approved',
-            action: 'allow_once',
-        };
-    }
-
-    if (shouldSkipApprovalForThread(input.threadId)) {
-        return {
-            requestId: createRequestId(),
-            approved: true,
-            reason: 'approved',
-            action: 'allow_once',
-        };
-    }
-
-    if (shouldSkipApprovalForCronThread(input.threadId)) {
+    if (
+        shouldSkipApprovalGlobally() ||
+        shouldSkipApprovalForSubagent(input) ||
+        shouldSkipApprovalForChannelSource(input) ||
+        shouldSkipApprovalForThread(input.threadId) ||
+        shouldSkipApprovalForCronThread(input.threadId)
+    ) {
         return {
             requestId: createRequestId(),
             approved: true,
@@ -418,6 +391,15 @@ export async function requestToolApproval(input: ToolApprovalRequestInput): Prom
             action: 'allow_always',
         };
     }
+    return null;
+}
+
+export async function requestToolApproval(input: ToolApprovalRequestInput): Promise<ToolApprovalDecision> {
+    ensureToolApprovalHandler();
+
+    const decided = approvalWithoutAsking(input);
+    if (decided) return decided;
+    const allowPolicyKeys = buildAlwaysAllowPolicyKeys(input);
 
     if (input.abortSignal?.aborted) {
         return {
