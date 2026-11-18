@@ -26,7 +26,7 @@ import { ClaudeModelConfigReader, type ClaudeModelConfig } from './claude-models
 import { ClaudeSessionFinder, claudeConfigDirs, claudeSessionReport } from './claude-session';
 import { CodexSessionFinder } from './codex-session';
 import { isPiAgent, ompSessionAsPi, PiSessionFinder, piSessionReport } from './pi-session';
-import { AgySessions, findAgyTranscript } from './agy-session';
+import { AgySessions, agyIndexEntry, findAgyTranscript } from './agy-session';
 import { listFolders, makeFolder, paneFilePath } from './files';
 import { macDisplayName } from '../mobile-identity';
 import { listAgentCommands } from './commands';
@@ -204,6 +204,8 @@ function readLoginShellEnv(): void {
 }
 
 const STREAM_POLL_MS = 350;
+/** How often (in stream ticks) an agy chat looks at agy's index for a rewind: about every 2 s. */
+const AGY_INDEX_TICKS = 6;
 /** Background subagents' meta files are read every this many stream ticks (about two seconds). */
 const AGENT_CHECK_TICKS = 6;
 /** How many stream polls apart a chat's model config is looked at again (about ten seconds). */
@@ -1458,6 +1460,8 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             // away. Too much, or an offset from another file, and it gets the
             // latest page and starts over from it.
             const since = req.query.since !== undefined ? Number.parseInt(String(req.query.since), 10) : NaN;
+            // An agy rewind that only its index shows yet (Discord: OLIVERRRR).
+            if (found.transcript.format === 'agy') found.transcript.agyIndexed(agyIndexEntry(found.transcript.path));
             const page =
                 (req.query.before === undefined && Number.isFinite(since) ? found.transcript.readSince(since, 2000) : null) ??
                 found.transcript.readBefore(Number.isFinite(before) ? before : -1, clampInt(req.query.limit, 60, 1, 400));
@@ -1465,7 +1469,10 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             // Messages the user sent while Claude was working that it has not taken in yet.
             const queued = found.transcript.pendingQueue();
             const settings = await settingsWithModels(found.transcript, found.sessionId);
-            res.json({ session_id: found.sessionId, page, queued, settings, home: svc.homeFor(pane) });
+            // A rewound agy conversation is another branch: a client holding
+            // the abandoned one takes this page in place of what it has.
+            const branch = found.transcript.agyBranch();
+            res.json({ session_id: branch ? `${found.sessionId}~${branch}` : found.sessionId, page, queued, settings, home: svc.homeFor(pane) });
         } catch (err) {
             res.json({ error: { code: 'read_failed', message: err instanceof Error ? err.message : String(err) } });
         }
@@ -1869,6 +1876,36 @@ async function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): Prom
     checkModels();
     let agentTicks = 0;
     let modelTicks = 0;
+    // An agy conversation that is rewound keeps its transcript, and its later
+    // steps start again from an earlier index: the client reloads to drop the
+    // abandoned branch (Discord: OLIVERRRR).
+    const agy = transcript.format === 'agy';
+    let branch = '';
+    let agyCount: number | undefined;
+    let agyTicks = 0;
+    const agyRewound = (): boolean => {
+        try {
+            if (++agyTicks % AGY_INDEX_TICKS === 0) {
+                const index = agyIndexEntry(transcript.path);
+                transcript.agyIndexed(index, agyCount);
+                if (index) agyCount = index.count;
+            }
+            return transcript.agyBranch() !== branch;
+        } catch {
+            return false;
+        }
+    };
+    if (agy) {
+        try {
+            const index = agyIndexEntry(transcript.path);
+            transcript.agyIndexed(index);
+            if (index) agyCount = index.count;
+            // Rewound between the client's page and this stream: the page is the old branch.
+            branch = transcript.agyRewindAfter(offset) && offset > 0 ? '?' : transcript.agyBranch();
+        } catch {
+            /* read on the first tick */
+        }
+    }
     const timer = setInterval(() => {
         // An agent on another machine: its copy here is brought up to date for the next tick.
         void svc.prepareTranscript(pane);
@@ -1883,7 +1920,7 @@ async function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): Prom
         // The file was replaced under us: the client starts over rather than
         // taking the new file's history as new items.
         const now = fileSize();
-        if (now !== null && now < offset) {
+        if ((now !== null && now < offset) || (agy && agyRewound())) {
             send({ type: 'session_changed', session_id: sessionId });
             ws.close(1000, 'transcript replaced');
             return;

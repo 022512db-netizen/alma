@@ -263,6 +263,33 @@ export function agyRecentConversations(roots = agyDataDirs()): AgyRecent[] {
     return out;
 }
 
+/**
+ * What agy's index (conversation_summaries.db, in the app data folder the
+ * transcript is in) says of the transcript's conversation: how many steps
+ * it has and when its row last changed. A /rewind changes only this.
+ */
+export function agyIndexEntry(transcript: string): { count: number; at: number } | null {
+    const logs = path.dirname(transcript);
+    const conversation = path.basename(path.dirname(path.dirname(logs)));
+    const root = path.dirname(path.dirname(path.dirname(path.dirname(logs))));
+    if (!UUID.test(conversation)) return null;
+    const file = path.join(root, 'conversation_summaries.db');
+    if (!fs.existsSync(file)) return null;
+    let db: Database.Database | null = null;
+    try {
+        db = new Database(file, { readonly: true, fileMustExist: true });
+        const row = db
+            .prepare('SELECT step_count AS count, last_modified_time AS at FROM conversation_summaries WHERE lower(conversation_id) = ?')
+            .get(conversation.toLowerCase()) as { count: number; at: string } | undefined;
+        if (!row || typeof row.count !== 'number') return null;
+        return { count: row.count, at: agyTime(String(row.at ?? '')) || 0 };
+    } catch {
+        return null;
+    } finally {
+        db?.close();
+    }
+}
+
 /** A folder as compared: links resolved, no trailing separator, and case folded where the file system usually does. */
 function folderKey(p: string): string {
     let r = p;

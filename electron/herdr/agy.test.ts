@@ -123,9 +123,99 @@ describe('agy transcripts', () => {
     });
 
     it('gives a call left waiting by the next response no later result', () => {
-        const t = write(tmp(), USER, PLAN, DONE, R1);
+        const t = write(tmp(), USER, PLAN, DONE, step(8, 'GENERIC', { content: 'late' }));
         const items = t.readBefore(-1, 100).items;
         expect(items.filter(i => i.tool).every(i => !i.tool!.done)).toBe(true);
+    });
+
+    describe('a rewound conversation (Discord: OLIVERRRR)', () => {
+        const user = (i: number, text: string) => step(i, 'USER_INPUT', { content: `<USER_REQUEST>\n${text}\n</USER_REQUEST>` });
+        const plan = (i: number, text: string, calls = 0) =>
+            step(i, 'PLANNER_RESPONSE', {
+                content: text,
+                tool_calls: Array.from({ length: calls }, () => ({ name: 'run_command', args: { CommandLine: q('ls'), toolAction: q('Listing') } })),
+            });
+        const result = (i: number) => step(i, 'GENERIC', { content: 'out' });
+        // Steps 0–12 of the first branch: three turns, the last with a tool call.
+        const first = [
+            user(0, 'one'),
+            plan(1, 'answer one'),
+            user(2, 'two'),
+            plan(3, 'answer two', 1),
+            result(4),
+            plan(5, 'done two'),
+            user(6, 'three'),
+            plan(7, 'answer three'),
+            user(8, 'four'),
+            plan(9, 'answer four'),
+            user(10, 'five'),
+            plan(11, 'answer five', 1),
+            result(12),
+        ];
+        const texts = (items: HerdrChatItem[]) => items.map(i => i.text ?? i.tool?.name);
+
+        it('drops the steps a later line started again from', () => {
+            const t = write(tmp(), ...first, user(2, 'two again'), plan(3, 'answer two again'));
+            const items = t.readBefore(-1, 100).items;
+            expect(texts(items)).toEqual(['one', 'answer one', 'two again', 'answer two again']);
+            expect(new Set(items.map(i => i.id)).size).toBe(items.length);
+        });
+
+        it('leaves the abandoned steps out of an older page too', () => {
+            const t = write(tmp(), ...first, user(2, 'two again'), plan(3, 'answer two again'));
+            const all = fs.readFileSync(t.path, 'utf8');
+            const rewindAt = all.indexOf('two again');
+            const lineStart = all.lastIndexOf('\n', rewindAt) + 1;
+            // The page that ends where the new branch begins.
+            expect(texts(t.readBefore(lineStart, 100).items)).toEqual(['one', 'answer one']);
+        });
+
+        it('is another branch for a client that holds the old one, live or resuming', () => {
+            const dir = tmp();
+            const t = write(dir, ...first);
+            const tools = new Map<string, HerdrChatItem>();
+            const read = t.readFrom(0, tools);
+            expect(t.agyBranch()).toBe('');
+            fs.appendFileSync(t.path, `${user(2, 'two again')}\n`);
+            expect(t.agyRewindAfter(read.offset)).toBe(true);
+            expect(t.agyBranch()).not.toBe('');
+            // A client resuming from before the rewind can't merge it: it starts over.
+            expect(t.readSince(read.offset, 2000)).toBeNull();
+            // New steps after the rewind arrive on their own.
+            const after = t.readFrom(read.offset, tools);
+            expect(texts(after.items)).toEqual(['two again']);
+            const branch = t.agyBranch();
+            fs.appendFileSync(t.path, `${plan(3, 'answer two again')}\n`);
+            expect(t.agyBranch()).toBe(branch);
+            expect(t.readSince(after.offset, 2000)?.items.map(i => i.text)).toEqual(['answer two again']);
+        });
+
+        it("hides what agy's index says was rewound before the transcript shows it", () => {
+            const t = write(tmp(), ...first);
+            // Seen at 13 steps while following, then 6: rewound to before the third turn.
+            expect(t.agyIndexed({ count: 13, at: 0 })).toBe(false);
+            expect(t.agyIndexed({ count: 6, at: 0 }, 13)).toBe(true);
+            expect(t.agyIndexed({ count: 6, at: 0 }, 6)).toBe(false);
+            expect(texts(t.readBefore(-1, 100).items)).toEqual(['one', 'answer one', 'two', 'answer two', 'Bash', 'done two']);
+            const branch = t.agyBranch();
+            expect(branch).not.toBe('');
+            // The next turn is written from step 6: the file's own rewind takes over.
+            fs.appendFileSync(t.path, `${user(6, 'three again')}\n`);
+            t.agyIndexed({ count: 7, at: 0 }, 6);
+            expect(texts(t.readBefore(-1, 100).items)).toEqual(['one', 'answer one', 'two', 'answer two', 'Bash', 'done two', 'three again']);
+        });
+
+        it('takes an index row written after the transcript as a rewind, and never a lagging or empty one', () => {
+            const t = write(tmp(), ...first);
+            const mtime = fs.statSync(t.path).mtimeMs;
+            // agy writes the transcript first and its index after: a count behind it with an older row is lag.
+            expect(t.agyIndexed({ count: 8, at: mtime - 5_000 })).toBe(false);
+            // A conversation agy never indexed says 0 steps.
+            expect(t.agyIndexed({ count: 0, at: mtime + 5_000 })).toBe(false);
+            expect(t.readBefore(-1, 100).items).toHaveLength(13);
+            expect(t.agyIndexed({ count: 8, at: mtime + 5_000 })).toBe(true);
+            expect(texts(t.readBefore(-1, 100).items).at(-1)).toBe('answer three');
+        });
     });
 
     it('takes the user text out of what agy wraps it in', () => {

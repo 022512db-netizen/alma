@@ -121,7 +121,7 @@ export class HerdrTranscript {
                         start += i + 1;
                     }
                 }
-                const items = this.parse(buf, null);
+                const items = this.parse(buf, null, start);
                 if (items.length >= want || start === 0 || chunk >= 256 * MB) return { items, start, end };
                 chunk *= 4;
             }
@@ -144,7 +144,7 @@ export class HerdrTranscript {
             const i = buf.lastIndexOf(NEWLINE);
             if (i < 0) return { items: [], offset };
             const complete = buf.subarray(0, i + 1);
-            return { items: this.parse(complete, tools), offset: offset + complete.length };
+            return { items: this.parse(complete, tools, offset), offset: offset + complete.length };
         } finally {
             fs.closeSync(fd);
         }
@@ -179,7 +179,10 @@ export class HerdrTranscript {
         if (since > 0) {
             for (const item of this.readBefore(since, 40).items) if (item.tool && !item.tool.done) tools.set(item.tool.id, item);
         }
-        const items = this.parse(buf, tools);
+        // A rewind among the lines since: what the client holds is the
+        // abandoned branch, which merging can't take away.
+        if (this.format === 'agy' && this.agyRewindAfter(since)) return null;
+        const items = this.parse(buf, tools, since);
         if (items.length > maxItems) return null;
         return { items, start: since, end };
     }
@@ -227,14 +230,115 @@ export class HerdrTranscript {
     }
 
     /**
+     * Which branch of an agy conversation the file is on: '' until it was
+     * rewound, then a tag that changes with each rewind, so a client holding
+     * the abandoned branch starts over (see `parseAgy`).
+     */
+    agyBranch(): string {
+        if (this.format !== 'agy') return '';
+        const b = this.agyScan();
+        const ceiling = agyCeilings.get(this.path);
+        const last = b.rewinds[b.rewinds.length - 1];
+        const parts: string[] = [];
+        if (last) parts.push(`r${last.at}`);
+        if (ceiling && ceiling.size === b.size) parts.push(`c${ceiling.step}`);
+        return parts.join('.');
+    }
+
+    /** Whether the agy transcript turned back (a rewind) in a line at or after `offset`. */
+    agyRewindAfter(offset: number): boolean {
+        const b = this.agyScan();
+        return b.rewinds.some(r => r.at >= offset);
+    }
+
+    /**
+     * Takes what agy's conversation index says about this conversation: its
+     * step count, and when the row last changed. agy's /rewind writes only
+     * the index; the transcript keeps the abandoned steps until the next one
+     * is appended (Discord: OLIVERRRR). A count below the transcript's last
+     * step is a rewind when it fell from `prev` (seen while following), or
+     * the row changed after the transcript did (the index lags the
+     * transcript while agy works, never the other way round). Returns true
+     * when this moved the branch.
+     */
+    agyIndexed(index: { count: number; at: number } | null, prev?: number): boolean {
+        if (this.format !== 'agy' || !index) return false;
+        const b = this.agyScan();
+        let mtime = 0;
+        try {
+            mtime = fs.statSync(this.path).mtimeMs;
+        } catch {
+            return false;
+        }
+        const had = agyCeilings.get(this.path);
+        if (had && had.size !== b.size) agyCeilings.delete(this.path);
+        // A count of 0 is also what agy leaves on a conversation it never indexed.
+        if (b.last < 0 || index.count < 1 || index.count > b.last) return false;
+        const fell = prev !== undefined && index.count < prev;
+        if (!fell && !(index.at > mtime + 500)) return false;
+        const now = agyCeilings.get(this.path);
+        if (now && now.step === index.count) return false;
+        agyCeilings.set(this.path, { size: b.size, step: index.count });
+        return true;
+    }
+
+    /** Whether a line of this agy file was left behind by a later rewind: a line after it that starts again at or before its step, or an index rewind. */
+    private agyCut(base: number): ((at: number, step: number) => boolean) | undefined {
+        const b = this.agyScan();
+        const ceiling = agyCeilings.get(this.path);
+        const top = ceiling && ceiling.size === b.size ? ceiling.step : Infinity;
+        if (b.rewinds.length === 0 && top === Infinity) return undefined;
+        return (rel, step) => {
+            if (step >= top) return true;
+            const at = base + rel;
+            for (const r of b.rewinds) if (r.at > at && r.step <= step) return true;
+            return false;
+        };
+    }
+
+    /** The agy file's step indexes, read once and then as it grows. */
+    private agyScan(): AgyBranches {
+        let b = agyIndexes.get(this.path);
+        const fd = fs.openSync(this.path, 'r');
+        try {
+            const size = fs.fstatSync(fd).size;
+            if (!b || size < b.scanned) b = { scanned: 0, size: 0, last: -1, rewinds: [] };
+            const end = completeLinesEnd(fd, size);
+            let pos = b.scanned;
+            while (pos < end) {
+                const len = Math.min(8 * MB, end - pos);
+                const buf = readAt(fd, pos, len);
+                let lineEnd = buf.lastIndexOf(NEWLINE);
+                if (lineEnd < 0) {
+                    // One line longer than the chunk: read it whole.
+                    const whole = readAt(fd, pos, end - pos);
+                    lineEnd = whole.indexOf(NEWLINE);
+                    if (lineEnd < 0) break;
+                    agyScanLines(b, whole.subarray(0, lineEnd + 1), pos);
+                    pos += lineEnd + 1;
+                    continue;
+                }
+                agyScanLines(b, buf.subarray(0, lineEnd + 1), pos);
+                pos += lineEnd + 1;
+            }
+            b.scanned = pos;
+            b.size = size;
+            agyIndexes.set(this.path, b);
+            return b;
+        } finally {
+            fs.closeSync(fd);
+        }
+    }
+
+    /**
      * Turns transcript lines into items. A tool result updates its call's item
      * in place; when the call is in `tools` (from an earlier read) the updated
      * call is emitted again with the same ID.
      */
-    parse(buf: Buffer, tools: Map<string, HerdrChatItem> | null): HerdrChatItem[] {
+    parse(buf: Buffer, tools: Map<string, HerdrChatItem> | null, base = -1): HerdrChatItem[] {
         if (this.format === 'pi') return this.parsePi(buf, tools);
         if (this.format === 'codex') return this.parseCodex(buf, tools);
-        if (this.format === 'agy') return parseAgy(buf, tools);
+        if (this.format === 'agy') return parseAgy(buf, tools, base >= 0 ? this.agyCut(base) : undefined);
         const out: HerdrChatItem[] = [];
         const local = new Map<string, HerdrChatItem>();
         const emitted = new Set<string>();
@@ -1274,7 +1378,7 @@ interface AgyStep {
  * notices meant for the model) and CHECKPOINT steps (the compaction
  * summary) are not shown as talk.
  */
-export function parseAgy(buf: Buffer, tools: Map<string, HerdrChatItem> | null): HerdrChatItem[] {
+export function parseAgy(buf: Buffer, tools: Map<string, HerdrChatItem> | null, cut?: (at: number, step: number) => boolean): HerdrChatItem[] {
     const out: HerdrChatItem[] = [];
     const local = new Map<string, HerdrChatItem>();
     // The calls of the last response an earlier read saw, still waiting.
@@ -1285,12 +1389,27 @@ export function parseAgy(buf: Buffer, tools: Map<string, HerdrChatItem> | null):
         const last = Math.max(-1, ...open.map(step));
         waiting = open.filter(t => step(t) === last);
     }
-    let pos = 0;
-    while (pos < buf.length) {
+    // A rewind starts the steps again from an earlier index in the same
+    // file: the steps it went back over belong to the abandoned branch. Lines
+    // a rewind later in this buffer left behind are dropped here; `cut`
+    // knows those the rest of the file did.
+    const steps: { at: number; end: number; step: number }[] = [];
+    for (let pos = 0; pos < buf.length; ) {
         let nl = buf.indexOf(NEWLINE, pos);
         if (nl < 0) nl = buf.length;
-        const line = buf.subarray(pos, nl);
+        steps.push({ at: pos, end: nl, step: agyStepOf(buf.subarray(pos, nl)) });
         pos = nl + 1;
+    }
+    let floor = Infinity;
+    const keep: boolean[] = new Array(steps.length);
+    for (let i = steps.length - 1; i >= 0; i--) {
+        const { at, step } = steps[i];
+        keep[i] = step >= 0 && step < floor && !cut?.(at, step);
+        if (step >= 0) floor = Math.min(floor, step);
+    }
+    for (let i = 0; i < steps.length; i++) {
+        if (!keep[i]) continue;
+        const line = buf.subarray(steps[i].at, steps[i].end);
         let e: AgyStep;
         try {
             e = JSON.parse(line.toString('utf8'));
@@ -1348,6 +1467,47 @@ export function parseAgy(buf: Buffer, tools: Map<string, HerdrChatItem> | null):
     }
     if (tools) for (const [k, v] of local) tools.set(k, v);
     return out;
+}
+
+/** Where an agy transcript turned back: the line at `at` started again from `step`. */
+interface AgyBranches {
+    /** How far complete lines were read, and the file's size then. */
+    scanned: number;
+    size: number;
+    /** The step of the last line read. */
+    last: number;
+    rewinds: { at: number; step: number }[];
+}
+
+const agyIndexes = new Map<string, AgyBranches>();
+/** Rewinds agy's index told of that the transcript doesn't show yet: steps from `step` on are gone, while the file is still `size` long. */
+const agyCeilings = new Map<string, { size: number; step: number }>();
+
+/** A step line's `step_index` (agy writes it first), or -1. */
+function agyStepOf(line: Buffer): number {
+    const head = line.subarray(0, 64).toString('latin1');
+    const m = /^\s*\{\s*"step_index"\s*:\s*(\d+)/.exec(head);
+    if (m) return Number(m[1]);
+    if (line.indexOf('"step_index"') < 0) return -1;
+    try {
+        const e = JSON.parse(line.toString('utf8')) as { step_index?: unknown };
+        return typeof e?.step_index === 'number' ? e.step_index : -1;
+    } catch {
+        return -1;
+    }
+}
+
+function agyScanLines(b: AgyBranches, buf: Buffer, base: number): void {
+    for (let pos = 0; pos < buf.length; ) {
+        let nl = buf.indexOf(NEWLINE, pos);
+        if (nl < 0) nl = buf.length;
+        const step = agyStepOf(buf.subarray(pos, nl));
+        if (step >= 0) {
+            if (b.last >= 0 && step <= b.last) b.rewinds.push({ at: base + pos, step });
+            b.last = step;
+        }
+        pos = nl + 1;
+    }
 }
 
 /** What the user typed, out of the `<USER_REQUEST>` agy wraps it in, without the metadata it adds after. */
