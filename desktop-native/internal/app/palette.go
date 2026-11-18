@@ -139,6 +139,7 @@ type paletteState struct {
 	// recentThreads backs the empty palette's thread rows (ux6_palrecent.go).
 	recentThreads []palThreadResult
 	searching     bool
+	searchFailed  bool // ux_palfail.go: the conversation search errored
 	lastHovered   string
 
 	// The project files group (palette_files.go).
@@ -434,7 +435,7 @@ func (a *App) paletteFetch(q string) {
 	}
 	s.seq++
 	if q == "" {
-		s.results, s.searching = nil, false
+		s.results, s.searching, s.searchFailed = nil, false, false
 		s.gen++
 		return
 	}
@@ -458,9 +459,9 @@ func (a *App) paletteFetch(q string) {
 					r := &res[i]
 					out = append(out, palThreadResult{id: r.ID, title: r.Title, snippet: buildSnippet(r, q), matches: r.MatchCount})
 				}
-				a.pal.results = out
+				a.pal.results, a.pal.searchFailed = out, false
 			} else if ctx.Err() == nil {
-				a.pal.results = nil
+				a.pal.results, a.pal.searchFailed = nil, true
 			}
 			a.pal.searching = false
 			a.pal.cancel = nil
@@ -999,12 +1000,15 @@ func (a *App) paletteList(c *ui.Context, p *theme.Palette, groups []palGroup) {
 				if s.searching {
 					ui.Spinner(c).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 					ui.Text(c, palT().searching).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+				} else if s.searchFailed {
+					ui.Text(c, palT().searchFailed).FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive)
 				} else {
 					ui.Text(c, palT().noResults).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 				}
 			})
 			return
 		}
+		defer a.palFailNote(c, p) // ux_palfail.go
 		for gi, g := range groups {
 			ui.Column(c.Key(g.heading)).Padding(palGroupPad).TextColor(p.Foreground).Children(func() {
 				head := ui.Text(c, g.heading).FontSize(textXs).LineHeight(lhXs).FontWeight(500).

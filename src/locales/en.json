@@ -4145,6 +4145,7 @@
         "placeholder": "Search threads, files, settings, actions...",
         "searching": "Searching...",
         "noResults": "No results found.",
+        "searchFailed": "Couldn't search conversations. Type again to retry.",
         "group": {
             "quickActions": "Quick Actions",
             "settings": "Settings Pages",

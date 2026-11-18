@@ -3985,6 +3985,7 @@
         "placeholder": "スレッド、ファイル、設定、アクションを検索...",
         "searching": "検索中...",
         "noResults": "結果が見つかりません。",
+        "searchFailed": "会話を検索できませんでした。入力し直すと再試行します。",
         "group": {
             "quickActions": "クイックアクション",
             "settings": "設定ページ",

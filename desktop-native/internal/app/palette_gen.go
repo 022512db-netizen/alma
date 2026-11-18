@@ -114,6 +114,7 @@ type paletteTexts struct {
 	placeholder    string
 	searching      string
 	noResults      string
+	searchFailed   string
 	recent         string
 	removeRecent   string
 	actions        string
@@ -135,6 +136,7 @@ func paletteTextLoad() paletteTexts {
 		placeholder:    i18n.T("commandPalette.placeholder", "Search threads, files, settings, actions..."),
 		searching:      i18n.T("commandPalette.searching", "Searching..."),
 		noResults:      i18n.T("commandPalette.noResults", "No results found."),
+		searchFailed:   i18n.T("commandPalette.searchFailed", "Couldn't search conversations. Type again to retry."),
 		recent:         i18n.T("commandPalette.group.recent", "Recent Searches"),
 		removeRecent:   i18n.T("commandPalette.removeRecent", "Remove from history"),
 		actions:        i18n.T("commandPalette.group.actions", "Actions"),

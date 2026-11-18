@@ -4143,6 +4143,7 @@
         "placeholder": "搜索对话、文件、设置、操作...",
         "searching": "搜索中...",
         "noResults": "没有找到结果。",
+        "searchFailed": "搜索对话失败，重新输入以重试。",
         "group": {
             "quickActions": "快捷操作",
             "settings": "设置页面",
