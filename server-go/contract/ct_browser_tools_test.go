@@ -34,6 +34,14 @@ func TestCtBrowserToolsNative(t *testing.T) {
 	tid := str(ctThread(t, c, map[string]any{"model": model, "workspaceId": wsID})["id"])
 	ws := wsDial(t, "/ws/threads")
 
+	// The page scripts BrowserRead and BrowserReadDom send (Node's, and Go's pinned copy).
+	var scripts struct{ MainContent, ReadDom string }
+	if b, err := os.ReadFile("../internal/turns/browser_scripts.json"); err != nil || json.Unmarshal(b, &scripts) != nil {
+		t.Fatalf("browser_scripts.json: %v", err)
+	}
+	readDomCode := strings.TrimSpace(scripts.ReadDom)
+	readCode := "({ url: location.href, title: document.title, html: " + strings.TrimSpace(scripts.MainContent) + " })"
+
 	h := iabHost(t, c, nil, 0)
 	h.setReply(func(op string, body map[string]any) (any, any, bool) {
 		switch op {
@@ -52,7 +60,22 @@ func TestCtBrowserToolsNative(t *testing.T) {
 				return 500, map[string]any{}, true
 			}
 			return 200, map[string]any{"success": false, "error": "Not an input"}, true
+		case "back":
+			return 200, map[string]any{"success": true}, true
+		case "forward":
+			return 200, map[string]any{"success": false}, true
+		case "reload":
+			return 200, map[string]any{}, true
+		case "info":
+			return 200, map[string]any{"url": "https://ct.example/now", "title": "Now"}, true
 		case "eval":
+			switch body["code"] {
+			case readDomCode:
+				return 200, map[string]any{"success": true, "value": []any{map[string]any{"tag": "a", "selector": "#go"}}}, true
+			case readCode:
+				return 200, map[string]any{"success": true, "value": map[string]any{"url": "https://ct.example/now", "title": "Now",
+					"html": `<h2>Hello</h2><p>x  <a href="https://ct.example/a">link</a></p>`}}, true
+			}
 			if body["code"] == "boom" {
 				return 200, map[string]any{"success": false, "error": "ReferenceError: boom is not defined"}, true
 			}
@@ -77,11 +100,27 @@ func TestCtBrowserToolsNative(t *testing.T) {
 		{ID: "call_bt_eval", Name: "BrowserEval", Args: `{"code":" document.title; "}`},
 		{ID: "call_bt_eval_err", Name: "BrowserEval", Args: `{"code":"boom"}`},
 	}
+	turn3 := []mockllm.ToolCall{
+		{ID: "call_bt_back", Name: "BrowserBack", Args: `{}`},
+		{ID: "call_bt_forward", Name: "BrowserForward", Args: `{}`},
+		{ID: "call_bt_reload", Name: "BrowserReload", Args: `{}`},
+		{ID: "call_bt_close", Name: "BrowserClose", Args: `{}`},
+		{ID: "call_bt_readdom", Name: "BrowserReadDom", Args: `{}`},
+		{ID: "call_bt_read", Name: "BrowserRead", Args: `{}`},
+	}
 	var evs []map[string]any
 	runTurn := func(tag string, calls []mockllm.ToolCall) {
 		var load []mockllm.ToolCall
 		for _, n := range []string{"BrowserOpen", "BrowserClick", "BrowserType", "BrowserEval"} {
 			load = append(load, mockllm.ToolCall{ID: "call_" + tag + "_load_" + n, Name: n, Args: `{}`})
+		}
+		if tag == "ct-browser-three" {
+			// First calls of these tools in the thread: they only load ("not
+			// loaded yet; it is loaded now").
+			load = nil
+			for _, c := range calls {
+				load = append(load, mockllm.ToolCall{ID: "call_" + tag + "_load_" + c.Name, Name: c.Name, Args: `{}`})
+			}
 		}
 		loaded := load[len(load)-1].ID
 		last := calls[len(calls)-1].ID
@@ -103,7 +142,8 @@ func TestCtBrowserToolsNative(t *testing.T) {
 		return len(ts) == 1
 	})
 	runTurn("ct-browser-two", turn2)
-	calls := append(append([]mockllm.ToolCall{}, turn1...), turn2...)
+	runTurn("ct-browser-three", turn3)
+	calls := append(append(append([]mockllm.ToolCall{}, turn1...), turn2...), turn3...)
 
 	results := map[string]string{}
 	for _, r := range llm.RequestsOf(mockllm.KindChat) {
@@ -148,6 +188,12 @@ func TestCtBrowserToolsNative(t *testing.T) {
 		"call_bt_type_err":      `{"success":false,"error":"In-app browser type failed (HTTP 500).` + hint + `"}`,
 		"call_bt_eval":          `{"result":"{\n  \"n\": [\n    1,\n    2.5\n  ],\n  \"t\": \"CT Page\"\n}"}`,
 		"call_bt_eval_err":      `{"result":"","error":"ReferenceError: boom is not defined"}`,
+		"call_bt_back":          `{"success":true,"url":"https://ct.example/now","title":"Now"}`,
+		"call_bt_forward":       `{"success":false,"url":"https://ct.example/now","title":"Now"}`,
+		"call_bt_reload":        `{"url":"https://ct.example/now","title":"Now"}`,
+		"call_bt_close":         `{"closed":true}`,
+		"call_bt_readdom":       `{"url":"https://ct.example/now","title":"Now","elements":"[\n  {\n    \"selector\": \"#go\",\n    \"tag\": \"a\"\n  }\n]"}`,
+		"call_bt_read":          `{"url":"https://ct.example/now","title":"Now","markdown":"## Hello\n\nx [link](https://ct.example/a)","truncated":false}`,
 	}
 	for _, call := range calls {
 		got, ok := results[call.ID]
@@ -189,7 +235,14 @@ func TestCtBrowserToolsNative(t *testing.T) {
 		if !strings.HasPrefix(id, "r") {
 			t.Errorf("request %s %v: not the Go server's own (r<n>)", id, m["op"])
 		}
-		b, _ := json.Marshal(m["body"])
+		body, _ := m["body"].(map[string]any)
+		switch body["code"] {
+		case readDomCode:
+			body["code"] = "READ_DOM_SCRIPT"
+		case readCode:
+			body["code"] = "READ_SCRIPT"
+		}
+		b, _ := json.Marshal(body)
 		got = append(got, str(m["op"])+" "+strings.ReplaceAll(strings.ReplaceAll(string(b), tid, "<thread>"), wsID, "<ws>"))
 	}
 	wantReqs := []string{
@@ -202,6 +255,15 @@ func TestCtBrowserToolsNative(t *testing.T) {
 		`type {"pressEnter":true,"selector":"#q","text":"x","thread":"<thread>","workspace":"<ws>"}`,
 		`eval {"code":"document.title","thread":"<thread>","workspace":"<ws>"}`,
 		`eval {"code":"boom","thread":"<thread>","workspace":"<ws>"}`,
+		`back {"thread":"<thread>","workspace":"<ws>"}`,
+		`forward {"thread":"<thread>","workspace":"<ws>"}`,
+		`reload {"thread":"<thread>","workspace":"<ws>"}`,
+		`eval {"code":"READ_DOM_SCRIPT","thread":"<thread>","workspace":"<ws>"}`,
+		`eval {"code":"READ_SCRIPT","thread":"<thread>","workspace":"<ws>"}`,
+		`info {"thread":"<thread>","workspace":"<ws>"}`,
+		`info {"thread":"<thread>","workspace":"<ws>"}`,
+		`info {"thread":"<thread>","workspace":"<ws>"}`,
+		`info {"thread":"<thread>","workspace":"<ws>"}`,
 	}
 	sort.Strings(got)
 	sort.Strings(wantReqs)

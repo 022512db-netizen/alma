@@ -141,6 +141,8 @@ export const browserReadTool = tool({
         return browserManager.readContent();
     },
 });
+// go-bridge(turns): native_browser.go runs it in the native app's server.
+tagNativeTool(browserReadTool, 'BrowserRead');
 
 // ---- BrowserBack ----
 
@@ -158,6 +160,8 @@ export const browserBackTool = tool({
         return browserManager.goBack();
     },
 });
+// go-bridge(turns): native_browser.go runs it in the native app's server.
+tagNativeTool(browserBackTool, 'BrowserBack');
 
 // ---- BrowserForward ----
 
@@ -175,6 +179,8 @@ export const browserForwardTool = tool({
         return browserManager.goForward();
     },
 });
+// go-bridge(turns): native_browser.go runs it in the native app's server.
+tagNativeTool(browserForwardTool, 'BrowserForward');
 
 // ---- BrowserReload ----
 
@@ -191,6 +197,8 @@ export const browserReloadTool = tool({
         return browserManager.reload();
     },
 });
+// go-bridge(turns): native_browser.go runs it in the native app's server.
+tagNativeTool(browserReloadTool, 'BrowserReload');
 
 // ---- BrowserReadDom ----
 
@@ -209,6 +217,8 @@ export const browserReadDomTool = tool({
         return browserManager.readDom();
     },
 });
+// go-bridge(turns): native_browser.go runs it in the native app's server.
+tagNativeTool(browserReadDomTool, 'BrowserReadDom');
 
 // ---- BrowserEval ----
 
@@ -248,3 +258,5 @@ export const browserCloseTool = tool({
         return { closed: true };
     },
 });
+// go-bridge(turns): native_browser.go runs it in the native app's server.
+tagNativeTool(browserCloseTool, 'BrowserClose');

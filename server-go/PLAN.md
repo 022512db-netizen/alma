@@ -10360,11 +10360,20 @@ handed back to /turn/tool.
   drops trailing semicolons; a string value is the result as is, any
   other value is JSON.stringify(v, null, 2) (jsonx.MarshalIndent, JS key
   order), and an absent one is "". Every failure is the result's error.
+- BrowserBack, BrowserForward, BrowserReload, BrowserClose, BrowserRead
+  and BrowserReadDom in the native app's server, the same way.
+  Back/Forward/Reload wait 800ms after the op (Back/Forward only when the
+  host's success is not false; a stopped turn ends the wait) and then
+  read info. Close sends nothing. ReadDom and Read eval the page scripts,
+  which Go embeds as turns/browser_scripts.json, pinned to
+  nativeIabBrowser.ts by nativeIabBrowser.go.test.ts
+  (UPDATE_BROWSER_SCRIPTS=1 rewrites it). Read turns the HTML into
+  Markdown with htmlmd (the turndown port) and cuts it at 60000 UTF-16
+  units plus "\n..."; a turndown error, or a cut through a surrogate
+  pair, goes to Node.
 - Still handed to Node over /turn/tool (checked against builtInTools,
   2026-11-19):
-  - BrowserScreenshot (image output; visionToolBlockReason),
-    BrowserRead/ReadDom (turndown, READ_DOM_SCRIPT),
-    BrowserBack/Forward/Reload (the settle wait), BrowserClose, and every
+  - BrowserScreenshot (image output; visionToolBlockReason), and every
     Browser* tool outside the native app (Electron's BrowserWindow);
   - the 12 ChromeRelay* tools (Go owns the relay socket; the tools
     don't);

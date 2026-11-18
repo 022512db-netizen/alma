@@ -6,7 +6,7 @@ import { toolHooksContext } from './toolHooks';
 import { withOperationTimeout } from './operationTimeout';
 import { iabManager } from './iabManager';
 import { iabNativeHost } from '../iab-native-host';
-import { NativeIabBrowser, NATIVE_BROWSER_FALLBACK_HINT, usesNativeIabBrowser } from './nativeIabBrowser';
+import { MAIN_CONTENT_HTML_SCRIPT, NativeIabBrowser, NATIVE_BROWSER_FALLBACK_HINT, READ_DOM_SCRIPT, usesNativeIabBrowser } from './nativeIabBrowser';
 import { getMainWindow } from '../main-window-ref';
 import { databaseService } from '../database-sqlite';
 
@@ -186,70 +186,6 @@ const waitForPageLoad = (wc: WebContents, maxWaitMs = 15_000): Promise<void> => 
         setTimeout(checkStability, 500);
     });
 };
-
-/** The page's main content as HTML (BrowserRead without a Readability article). An expression. */
-const MAIN_CONTENT_HTML_SCRIPT = `
-    (function() {
-        const selectors = ['main', 'article', '[role="main"]', '.content', '#content', '.post', '.article'];
-        for (const sel of selectors) {
-            const el = document.querySelector(sel);
-            if (el && el.innerHTML.length > 500) return el.innerHTML;
-        }
-        return document.body ? document.body.innerHTML : '';
-    })()
-`;
-
-/** BrowserReadDom's interactive-element listing (a JSON string). An expression. */
-const READ_DOM_SCRIPT = `
-    (function() {
-        const results = [];
-        const interactiveSelectors = 'a, button, input, textarea, select, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [onclick], [contenteditable="true"]';
-        const els = document.querySelectorAll(interactiveSelectors);
-        els.forEach((el, i) => {
-            if (i >= 200) return; // limit to 200 elements
-            const rect = el.getBoundingClientRect();
-            // Skip invisible elements
-            if (rect.width === 0 && rect.height === 0) return;
-            if (window.getComputedStyle(el).display === 'none') return;
-            if (window.getComputedStyle(el).visibility === 'hidden') return;
-
-            const tag = el.tagName.toLowerCase();
-            const entry = { tag };
-
-            if (el.id) entry.id = el.id;
-            if (el.name) entry.name = el.name;
-            if (el.type) entry.type = el.type;
-            if (el.className && typeof el.className === 'string') {
-                const cls = el.className.trim();
-                if (cls) entry.class = cls.length > 80 ? cls.slice(0, 80) + '...' : cls;
-            }
-            if (el.href) entry.href = el.href;
-            if (el.placeholder) entry.placeholder = el.placeholder;
-            if (el.getAttribute('aria-label')) entry.ariaLabel = el.getAttribute('aria-label');
-            if (el.getAttribute('role')) entry.role = el.getAttribute('role');
-
-            const text = (el.textContent || '').trim();
-            if (text && text.length <= 80) entry.text = text;
-            else if (text) entry.text = text.slice(0, 80) + '...';
-
-            if (el.value !== undefined && el.value !== '') entry.value = String(el.value).slice(0, 80);
-            if (el.checked !== undefined) entry.checked = el.checked;
-            if (el.disabled) entry.disabled = true;
-
-            // Build a unique selector hint
-            if (el.id) {
-                entry.selector = '#' + el.id;
-            } else if (el.name) {
-                entry.selector = tag + '[name="' + el.name + '"]';
-            } else if (el.getAttribute('aria-label')) {
-                entry.selector = tag + '[aria-label="' + el.getAttribute('aria-label') + '"]';
-            }
-
-            results.push(entry);
-        });
-        return JSON.stringify(results, null, 2);
-    })()
-`;
 
 /** document.title without a round-trip into the page (never hangs). */
 const pageTitle = (wc: WebContents): string => wc.getTitle();

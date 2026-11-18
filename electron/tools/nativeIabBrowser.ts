@@ -42,6 +42,73 @@ const errorOf = (v: unknown): string | undefined => {
     return typeof e === 'string' && e ? e : undefined;
 };
 
+// BrowserRead's and BrowserReadDom's page scripts, shared with Electron's
+// BrowserManager. The Go turn has a copy (server-go/internal/turns/browser_scripts.json,
+// pinned by nativeIabBrowser.go.test.ts).
+/** The page's main content as HTML (BrowserRead without a Readability article). An expression. */
+export const MAIN_CONTENT_HTML_SCRIPT = `
+    (function() {
+        const selectors = ['main', 'article', '[role="main"]', '.content', '#content', '.post', '.article'];
+        for (const sel of selectors) {
+            const el = document.querySelector(sel);
+            if (el && el.innerHTML.length > 500) return el.innerHTML;
+        }
+        return document.body ? document.body.innerHTML : '';
+    })()
+`;
+
+/** BrowserReadDom's interactive-element listing (a JSON string). An expression. */
+export const READ_DOM_SCRIPT = `
+    (function() {
+        const results = [];
+        const interactiveSelectors = 'a, button, input, textarea, select, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [onclick], [contenteditable="true"]';
+        const els = document.querySelectorAll(interactiveSelectors);
+        els.forEach((el, i) => {
+            if (i >= 200) return; // limit to 200 elements
+            const rect = el.getBoundingClientRect();
+            // Skip invisible elements
+            if (rect.width === 0 && rect.height === 0) return;
+            if (window.getComputedStyle(el).display === 'none') return;
+            if (window.getComputedStyle(el).visibility === 'hidden') return;
+
+            const tag = el.tagName.toLowerCase();
+            const entry = { tag };
+
+            if (el.id) entry.id = el.id;
+            if (el.name) entry.name = el.name;
+            if (el.type) entry.type = el.type;
+            if (el.className && typeof el.className === 'string') {
+                const cls = el.className.trim();
+                if (cls) entry.class = cls.length > 80 ? cls.slice(0, 80) + '...' : cls;
+            }
+            if (el.href) entry.href = el.href;
+            if (el.placeholder) entry.placeholder = el.placeholder;
+            if (el.getAttribute('aria-label')) entry.ariaLabel = el.getAttribute('aria-label');
+            if (el.getAttribute('role')) entry.role = el.getAttribute('role');
+
+            const text = (el.textContent || '').trim();
+            if (text && text.length <= 80) entry.text = text;
+            else if (text) entry.text = text.slice(0, 80) + '...';
+
+            if (el.value !== undefined && el.value !== '') entry.value = String(el.value).slice(0, 80);
+            if (el.checked !== undefined) entry.checked = el.checked;
+            if (el.disabled) entry.disabled = true;
+
+            // Build a unique selector hint
+            if (el.id) {
+                entry.selector = '#' + el.id;
+            } else if (el.name) {
+                entry.selector = tag + '[name="' + el.name + '"]';
+            } else if (el.getAttribute('aria-label')) {
+                entry.selector = tag + '[aria-label="' + el.getAttribute('aria-label') + '"]';
+            }
+
+            results.push(entry);
+        });
+        return JSON.stringify(results, null, 2);
+    })()
+`;
+
 /** Time for a back/forward/reload to start loading before the page is read. */
 const SETTLE_MS = 800;
 

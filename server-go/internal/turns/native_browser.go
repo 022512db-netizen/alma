@@ -1,7 +1,8 @@
 package turns
 
-// BrowserOpen, BrowserClick, BrowserType and BrowserEval in the native desktop app's
-// server: nativeIabBrowser.ts sends each call to the app's in-app browser
+// The Browser* tools in the native desktop app's server (BrowserOpen,
+// Click, Type, Eval, Back, Forward, Reload, Close, Read and ReadDom):
+// nativeIabBrowser.ts sends each call to the app's in-app browser
 // host on /ws/iab-host, which the Go server holds (internal/iabhost). Node
 // sets TurnNativeTools.Browser only when its BrowserManager would take that
 // path (usesNativeIabBrowser) and ALMA_NODE_BROWSER_TOOLS is not 1; Go then
@@ -9,17 +10,47 @@ package turns
 // would ask the same hub over the bridged socket.
 //
 // Once a request is sent the call never falls back to Node (it would act on
-// the page twice): the host's answer, or its error, is the result.
+// the page twice): the host's answer, or its error, is the result. BrowserRead
+// alone may still go to Node after its read-only eval, when its markdown
+// cannot be made exactly as Node's (htmlmd's JSError, a cut surrogate).
 
 import (
 	"context"
 	"database/sql"
+	_ "embed"
+	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/internal/htmlmd"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
+
+// browser_scripts.json is nativeIabBrowser.ts's MAIN_CONTENT_HTML_SCRIPT and
+// READ_DOM_SCRIPT, pinned by nativeIabBrowser.go.test.ts.
+//
+//go:embed browser_scripts.json
+var browserScriptsJSON []byte
+
+var browserScripts = sync.OnceValue(func() (s struct {
+	MainContent string `json:"mainContent"`
+	ReadDom     string `json:"readDom"`
+}) {
+	if err := json.Unmarshal(browserScriptsJSON, &s); err != nil {
+		panic("turns: browser_scripts.json: " + err.Error())
+	}
+	return s
+})
+
+// browserSettle is SETTLE_MS: time for a back/forward/reload to start
+// loading before the page is read.
+const browserSettle = 800 * time.Millisecond
+
+// browserMaxMarkdown is browserManager.ts MAX_MARKDOWN_CHARS.
+const browserMaxMarkdown = 60_000
 
 // IABHost is the in-app browser host (*iabhost.Hub): iab-native-host.ts's
 // isConnected, listTargets and request.
@@ -38,6 +69,7 @@ type nativeBrowser struct {
 	ws       string // currentWorkspaceId(), "" for undefined
 	resolved bool
 	db       func() *sql.DB
+	settle   time.Duration
 }
 
 // workspace is browserManager.ts currentWorkspaceId: the thread's artifact
@@ -184,6 +216,125 @@ func (b *nativeBrowser) evaluate(ctx context.Context, code string) (any, error) 
 	return jsjson.Obj("result", s), nil
 }
 
+// info is NativeIabBrowser.info.
+func (b *nativeBrowser) info(ctx context.Context) (url, title string, err error) {
+	r, err := b.call(ctx, "info")
+	if err != nil {
+		return "", "", err
+	}
+	return iabStr(r.Val("url")), iabStr(r.Val("title")), nil
+}
+
+// evalInPage is NativeIabBrowser.evalInPage: the page's failure is a throw.
+func (b *nativeBrowser) evalInPage(ctx context.Context, code string) (any, error) {
+	r, err := b.call(ctx, "eval", "code", code)
+	if err != nil {
+		return nil, err
+	}
+	if r.Val("success") == false {
+		msg, ok := iabErrorOf(r)
+		if !ok {
+			msg = "Script failed in the page."
+		}
+		return nil, &nativeToolError{Msg: msg}
+	}
+	return r.Val("value"), nil
+}
+
+func (b *nativeBrowser) wait(ctx context.Context) error {
+	if b.settle <= 0 {
+		return nil
+	}
+	tm := time.NewTimer(b.settle)
+	defer tm.Stop()
+	select {
+	case <-tm.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// history is NativeIabBrowser.history (BrowserBack, BrowserForward).
+func (b *nativeBrowser) history(ctx context.Context, op string) (any, error) {
+	r, err := b.call(ctx, op)
+	if err != nil {
+		return nil, err
+	}
+	ok := r.Val("success") != false
+	if ok {
+		if err := b.wait(ctx); err != nil {
+			return nil, err
+		}
+	}
+	u, title, err := b.info(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return jsjson.Obj("success", ok, "url", u, "title", title), nil
+}
+
+// reload is NativeIabBrowser.reload (BrowserReload).
+func (b *nativeBrowser) reload(ctx context.Context) (any, error) {
+	if _, err := b.call(ctx, "reload"); err != nil {
+		return nil, err
+	}
+	if err := b.wait(ctx); err != nil {
+		return nil, err
+	}
+	u, title, err := b.info(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return jsjson.Obj("url", u, "title", title), nil
+}
+
+// readDom is NativeIabBrowser.readDom(READ_DOM_SCRIPT) (BrowserReadDom).
+func (b *nativeBrowser) readDom(ctx context.Context) (any, error) {
+	v, err := b.evalInPage(ctx, jsTrim(browserScripts().ReadDom))
+	if err != nil {
+		return nil, err
+	}
+	elements, isStr := v.(string)
+	if !isStr {
+		if v == nil {
+			v = []any{} // v ?? []
+		}
+		elements = string(jsonx.MarshalIndent(v, "  "))
+	}
+	u, title, err := b.info(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return jsjson.Obj("url", u, "title", title, "elements", elements), nil
+}
+
+// read is browserManager.ts readContent in the native app (BrowserRead):
+// readHtml, htmlToMarkdown and the MAX_MARKDOWN_CHARS cut.
+func (b *nativeBrowser) read(ctx context.Context) (any, error) {
+	v, err := b.evalInPage(ctx, "({ url: location.href, title: document.title, html: "+jsTrim(browserScripts().MainContent)+" })")
+	if err != nil {
+		return nil, err
+	}
+	page, _ := jsonx.AsObject(v)
+	if page == nil {
+		page = jsonx.NewObject()
+	}
+	md, err := htmlmd.ToMarkdown(iabStr(page.Val("html")))
+	if err != nil {
+		return nil, errNativeFallback
+	}
+	truncated := htmlmd.UTF16Len(md) > browserMaxMarkdown
+	if truncated {
+		p, ok := htmlmd.UTF16Prefix(md, browserMaxMarkdown)
+		if !ok {
+			return nil, errNativeFallback
+		}
+		md = p + "\n..."
+	}
+	return jsjson.Obj("url", iabStr(page.Val("url")), "title", iabStr(page.Val("title")), "markdown", md, "truncated", truncated), nil
+}
+
 func (t *turn) nativeBrowserFor() *nativeBrowser {
 	var h IABHost
 	if t.r.IAB != nil {
@@ -192,7 +343,7 @@ func (t *turn) nativeBrowserFor() *nativeBrowser {
 	if h == nil {
 		return nil
 	}
-	return &nativeBrowser{host: h, thread: t.p.ThreadID, db: t.r.DB}
+	return &nativeBrowser{host: h, thread: t.p.ThreadID, db: t.r.DB, settle: browserSettle}
 }
 
 func browserRun(ctx context.Context, b *nativeBrowser, kind string, in *jsjson.Object) (any, error) {
@@ -208,6 +359,20 @@ func browserRun(ctx context.Context, b *nativeBrowser, kind string, in *jsjson.O
 		return b.action(ctx, "type", "Could not type into "+sel, "selector", sel, "text", in.GetString("text"), "pressEnter", press == true)
 	case "BrowserEval":
 		return b.evaluate(ctx, in.GetString("code"))
+	case "BrowserBack":
+		return b.history(ctx, "back")
+	case "BrowserForward":
+		return b.history(ctx, "forward")
+	case "BrowserReload":
+		return b.reload(ctx)
+	case "BrowserClose":
+		// browserManager.close(): the native app's calls never make a target of
+		// their own, so there is nothing to destroy.
+		return jsjson.Obj("closed", true), nil
+	case "BrowserReadDom":
+		return b.readDom(ctx)
+	case "BrowserRead":
+		return b.read(ctx)
 	}
 	return nil, errNativeFallback
 }

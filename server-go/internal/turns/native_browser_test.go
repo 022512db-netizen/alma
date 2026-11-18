@@ -3,7 +3,9 @@ package turns
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -175,5 +177,103 @@ func TestNativeBrowserGate(t *testing.T) {
 	tr.r.IAB = func() IABHost { return &fakeIAB{} }
 	if tr.nativeBrowserFor() == nil {
 		t.Fatal("hub: Go runs it")
+	}
+}
+
+// The ops that make more than one request: back, forward, reload (each then
+// reads info), readDom, read; and close, which makes none.
+func TestNativeBrowserPage(t *testing.T) {
+	db := browserTestDB(t)
+	sc := browserScripts()
+	readCode := "({ url: location.href, title: document.title, html: " + jsTrim(sc.MainContent) + " })"
+	long := strings.Repeat("a", browserMaxMarkdown-1) + "😀b"
+	hint := " " + nativeBrowserHint
+	type rep struct {
+		status int
+		body   string
+	}
+	cases := []struct {
+		name, kind string
+		replies    map[string]rep
+		want       string
+		reqs       []string
+	}{
+		{"back", "BrowserBack", map[string]rep{"back": {200, `{"success":true}`}, "info": {200, `{"url":"https://a.test/1","title":"One"}`}},
+			`{"success":true,"url":"https://a.test/1","title":"One"}`, []string{`back {"thread":"th1"}`, `info {"thread":"th1"}`}},
+		{"back: no history (no settle wait)", "BrowserBack", map[string]rep{"back": {200, `{"success":false}`}, "info": {200, `{"url":5}`}},
+			`{"success":false,"url":"","title":""}`, []string{`back {"thread":"th1"}`, `info {"thread":"th1"}`}},
+		{"forward", "BrowserForward", map[string]rep{"forward": {200, `[]`}, "info": {200, `{"url":"u","title":"t"}`}},
+			`{"success":true,"url":"u","title":"t"}`, []string{`forward {"thread":"th1"}`, `info {"thread":"th1"}`}},
+		{"forward: host error throws", "BrowserForward", map[string]rep{"forward": {500, `{"error":"Tab gone"}`}},
+			"throw: Tab gone" + hint, []string{`forward {"thread":"th1"}`}},
+		{"back: info error throws", "BrowserBack", map[string]rep{"back": {200, `{}`}, "info": {504, `{}`}},
+			"throw: In-app browser info failed (HTTP 504)." + hint, []string{`back {"thread":"th1"}`, `info {"thread":"th1"}`}},
+		{"reload", "BrowserReload", map[string]rep{"reload": {200, `{"success":false}`}, "info": {200, `{"url":"u","title":"t"}`}},
+			`{"url":"u","title":"t"}`, []string{`reload {"thread":"th1"}`, `info {"thread":"th1"}`}},
+		{"close: no request", "BrowserClose", nil, `{"closed":true}`, nil},
+		{"readDom: a string as is", "BrowserReadDom", map[string]rep{"eval": {200, `{"success":true,"value":"[]x"}`}, "info": {200, `{"url":"u","title":"t"}`}},
+			`{"url":"u","title":"t","elements":"[]x"}`, []string{`eval {"code":` + jsonx.MarshalString(jsTrim(sc.ReadDom)) + `,"thread":"th1"}`, `info {"thread":"th1"}`}},
+		{"readDom: no value is []", "BrowserReadDom", map[string]rep{"eval": {200, `{}`}, "info": {200, `{}`}},
+			`{"url":"","title":"","elements":"[]"}`, []string{`eval {"code":` + jsonx.MarshalString(jsTrim(sc.ReadDom)) + `,"thread":"th1"}`, `info {"thread":"th1"}`}},
+		{"readDom: other values are stringified", "BrowserReadDom", map[string]rep{"eval": {200, `{"value":[{"tag":"a"}]}`}, "info": {200, `{}`}},
+			`{"url":"","title":"","elements":"[\n  {\n    \"tag\": \"a\"\n  }\n]"}`, []string{`eval {"code":` + jsonx.MarshalString(jsTrim(sc.ReadDom)) + `,"thread":"th1"}`, `info {"thread":"th1"}`}},
+		{"readDom: the page threw", "BrowserReadDom", map[string]rep{"eval": {200, `{"success":false}`}},
+			"throw: Script failed in the page.", []string{`eval {"code":` + jsonx.MarshalString(jsTrim(sc.ReadDom)) + `,"thread":"th1"}`}},
+		{"read", "BrowserRead", map[string]rep{"eval": {200, `{"value":{"url":"u","title":"t","html":"<h1>Hi</h1><p>a  <b>b</b></p>\n\n\n<p>c</p>"}}`}},
+			`{"url":"u","title":"t","markdown":"# Hi\n\na **b**\n\nc","truncated":false}`, []string{`eval {"code":` + jsonx.MarshalString(readCode) + `,"thread":"th1"}`}},
+		{"read: not an object", "BrowserRead", map[string]rep{"eval": {200, `{"value":[1]}`}},
+			`{"url":"","title":"","markdown":"","truncated":false}`, []string{`eval {"code":` + jsonx.MarshalString(readCode) + `,"thread":"th1"}`}},
+		{"read: cut at 60000 UTF-16 units", "BrowserRead", map[string]rep{"eval": {200, `{"value":{"html":` + jsonx.MarshalString(strings.Repeat("a", browserMaxMarkdown)+"b") + `}}`}},
+			`{"url":"","title":"","markdown":"` + strings.Repeat("a", browserMaxMarkdown) + `\n...","truncated":true}`, []string{`eval {"code":` + jsonx.MarshalString(readCode) + `,"thread":"th1"}`}},
+		{"read: a cut through a surrogate pair goes to Node", "BrowserRead", map[string]rep{"eval": {200, `{"value":{"html":` + jsonx.MarshalString(long) + `}}`}},
+			"throw: " + errNativeFallback.Error(), []string{`eval {"code":` + jsonx.MarshalString(readCode) + `,"thread":"th1"}`}},
+	}
+	for _, c := range cases {
+		h := &fakeIAB{connected: true, reply: func(op string, _ *jsonx.Object) (int, any) {
+			r, ok := c.replies[op]
+			if !ok {
+				t.Fatalf("%s: unexpected op %s", c.name, op)
+			}
+			return r.status, iabObj(r.body)
+		}}
+		b := &nativeBrowser{host: h, thread: "th1", db: db}
+		v, err := browserRun(context.Background(), b, c.kind, jsjson.NewObject())
+		got := ""
+		if err != nil {
+			got = "throw: " + err.Error()
+		} else {
+			got = jsjson.MarshalString(v)
+		}
+		if got != c.want {
+			t.Errorf("%s:\n got %s\nwant %s", c.name, got, c.want)
+		}
+		if strings.Join(h.got, "\n") != strings.Join(c.reqs, "\n") {
+			t.Errorf("%s: requests\n got %q\nwant %q", c.name, h.got, c.reqs)
+		}
+	}
+}
+
+// The settle wait: back, forward and reload wait before info; a stopped turn
+// ends the wait.
+func TestNativeBrowserSettle(t *testing.T) {
+	h := &fakeIAB{connected: true, reply: func(string, *jsonx.Object) (int, any) { return 200, iabObj(`{}`) }}
+	b := &nativeBrowser{host: h, thread: "", settle: 150 * time.Millisecond}
+	for _, kind := range []string{"BrowserBack", "BrowserForward", "BrowserReload"} {
+		start := time.Now()
+		if _, err := browserRun(context.Background(), b, kind, jsjson.NewObject()); err != nil {
+			t.Fatal(err)
+		}
+		if d := time.Since(start); d < 150*time.Millisecond {
+			t.Errorf("%s: returned after %v, before the settle wait", kind, d)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	h.got = nil
+	if _, err := browserRun(ctx, b, "BrowserReload", jsjson.NewObject()); err == nil {
+		t.Error("a stopped turn still waited and read the page")
+	}
+	if len(h.got) != 1 {
+		t.Errorf("requests after a stop: %q", h.got)
 	}
 }
