@@ -685,8 +685,13 @@ export async function writeTextFile(workspacePath: string, relativePath: string,
     return { bytes: Buffer.byteLength(content, 'utf-8') };
 }
 
-// Create an empty file (touch) - creates parent directories if needed
-export async function touchFile(workspacePath: string, relativePath: string): Promise<{ created: boolean }> {
+// Create an empty file (touch). Parent directories are created unless
+// `mkdirp: false`: the streaming Write placeholder passes that, because a
+// Write may say create_directories:false and that flag is not known while
+// the call streams — a placeholder that made the directory let such a Write
+// succeed in a Node turn where the tool itself (and a Go turn) fails ENOENT.
+export async function touchFile(workspacePath: string, relativePath: string, opts?: { mkdirp?: boolean }): Promise<{ created: boolean }> {
+    const mkdirp = opts?.mkdirp ?? true;
     // Remote workspace: same semantics through the daemon (no overwrite).
     const remoteHostId = resolveHostIdForPath(workspacePath);
     if (remoteHostId) {
@@ -705,7 +710,7 @@ export async function touchFile(workspacePath: string, relativePath: string): Pr
         // (observed through the docker-exec shim: exists → Write's writeFile →
         // this writeFile('') in that order). The local branch below has used
         // an exclusive create for the same reason.
-        const res = await daemon.call<{ created?: boolean }>('writeFile', { path: remotePath, b64: '', mkdirp: true, exclusive: true });
+        const res = await daemon.call<{ created?: boolean }>('writeFile', { path: remotePath, b64: '', mkdirp, exclusive: true });
         return { created: res.created !== false };
     }
 
@@ -730,7 +735,7 @@ export async function touchFile(workspacePath: string, relativePath: string): Pr
 
     // Create parent directories if needed
     const parentDir = path.dirname(fullPath);
-    await fs.mkdir(parentDir, { recursive: true });
+    if (mkdirp) await fs.mkdir(parentDir, { recursive: true });
 
     // Create empty file atomically (wx = exclusive create, fails if file exists)
     try {

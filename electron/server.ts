@@ -27453,7 +27453,14 @@ Never:
                                     // the root and grew a shadow of the machine's filesystem here.
                                     const relativePath = relativeInsideWorkspace(turn.workspacePath, filePath);
                                     if (relativePath) {
-                                        touchFile(turn.workspacePath, relativePath).catch(err => {
+                                        // Never creates directories: create_directories
+                                        // may still be streaming (it follows content), and
+                                        // a directory made here let a Write with
+                                        // create_directories:false succeed. A missing
+                                        // parent just means no placeholder; the Write
+                                        // itself creates (or refuses) the directory.
+                                        touchFile(turn.workspacePath, relativePath, { mkdirp: false }).catch(err => {
+                                            if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return;
                                             console.error('[Streaming] Failed to touch file:', err);
                                         });
                                     }

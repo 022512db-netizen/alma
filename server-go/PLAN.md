@@ -11579,8 +11579,9 @@ machine). It logs which process started each daemon. Three turns:
   directory), Grep (content with -i, a single file with a quote in its
   name, files_with_matches, count with glob, missing path), Glob (`**`,
   with stats, a sub-path);
-- writes: Write (new nested file, overwrite), Edit (match, no match,
-  missing file);
+- writes: Write (new nested file, overwrite, `create_directories:false`
+  into a missing directory (ENOENT) and into an existing one), Edit
+  (match, no match, missing file);
 - hashline on: Read, a 3-op Edit, a stale tag.
 
 The golden records each tool result and the workspace tree afterwards.
@@ -11604,7 +11605,20 @@ Lists are sorted (readdir order differs between file systems).
 the Grep script byte for byte. daemon_test.go pins the embedded daemon to
 electron/remote/alma-remote-daemon.mjs.
 
-**Finding (not fixed here).** A `Write` with `create_directories:false`
-into a missing directory succeeds in a Node turn but fails with ENOENT
-when the Go turn hands it to Node through /turn/tool, kill switch on or
-not. It is left out of the golden.
+**Fixed: `create_directories:false` in a Node turn.** A `Write` with
+`create_directories:false` into a missing directory succeeded in a Node
+turn but failed with ENOENT when a Go turn ran it (or handed it to Node
+through /turn/tool). The tool and the bridge were right; Node's turn loop
+was not. Its streaming Write tracker (server.ts, "Write tool file_path
+tracking") touches a placeholder once `file_path` is stable, through
+fileWatcher.ts touchFile, which made the parent directories (`mkdirp:
+true` on the daemon, `fs.mkdir` locally) before the tool ran. The flag
+streams after `content`, so it is not known then. The placeholder now
+never makes directories (`touchFile(..., { mkdirp: false })`; ENOENT is
+dropped quietly), so the tool alone decides, local and remote. A Write
+into a new directory gets no placeholder while it streams; the file
+appears when the Write runs. Go turns have no placeholder at all. The
+case is back in the golden (re-recorded in node mode on mac2: ENOENT, no
+`nodir/`). Before the fix node mode went red on exactly those lines.
+Node, go (Go's daemon), go-proxy and `ALMA_NODE_REMOTE_TOOLS=1` are green
+on WSL (mac1 and mac2 were over their load limits).

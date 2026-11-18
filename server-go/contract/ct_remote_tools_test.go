@@ -176,6 +176,11 @@ func TestCtRemoteTools(t *testing.T) {
 	turn("wr", []string{"Write", "Edit"}, []mockllm.ToolCall{
 		{ID: "call_rt_write", Name: "Write", Args: `{"file_path":"out/deep/new.txt","content":"héllo\nworld"}`},
 		{ID: "call_rt_write_over", Name: "Write", Args: `{"file_path":"src/deep/b.go","content":"package b\n\nconst Y = 2\n"}`},
+		// create_directories:false: a missing directory is ENOENT (the tool's
+		// contract; Node's streaming placeholder used to make the directory),
+		// an existing one is written.
+		{ID: "call_rt_write_nodir", Name: "Write", Args: `{"file_path":"nodir/x.txt","content":"no","create_directories":false}`},
+		{ID: "call_rt_write_nodir_ok", Name: "Write", Args: `{"file_path":"src/flat.txt","content":"yes","create_directories":false}`},
 		{ID: "call_rt_edit", Name: "Edit", Args: `{"file_path":"edit.txt","old_string":"value = 1\nend","new_string":"value = 2\nend"}`},
 		{ID: "call_rt_edit_nomatch", Name: "Edit", Args: `{"file_path":"notes.txt","old_string":"zzz","new_string":"y"}`},
 		{ID: "call_rt_edit_missing", Name: "Edit", Args: `{"file_path":"nope.txt","old_string":"a","new_string":"b"}`},
