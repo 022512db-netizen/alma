@@ -200,6 +200,19 @@ func (a *App) settingsIndex() []settingsHit {
 		name, _ := k.name()
 		add(settingsHit{id: "kb:" + k.id, title: name, tab: "keybindings"}, "shortcut keybinding", k.label)
 	}
+	// Each scheduled task by its name, so a search for it lands on its card
+	// (beyond T3Code #35715, which finds the page). The list loads with the
+	// first search, as it does when the page opens.
+	cs := pageState[cronState](&a.sw, "cron")
+	if !cs.asked && a.client != nil {
+		cs.asked = true
+		a.cronLoad(cs)
+	}
+	for _, j := range cs.jobs {
+		if j.Name != "" {
+			add(settingsHit{id: "cron:" + j.ID, title: j.Name, tab: "cron", anchor: "settings-cron-" + j.ID}, "scheduled task cron")
+		}
+	}
 	for _, pr := range a.sw.providers {
 		if pr.Name != "" {
 			add(settingsHit{id: "provider:" + pr.ID, title: pr.Name, tab: "providers", provider: pr.ID}, pr.ID, pr.Type)

@@ -182,7 +182,7 @@ func (a *App) settingsCron(c *ui.Context, p *theme.Palette) {
 		}
 		for i := range st.jobs {
 			j := st.jobs[i]
-			sCard(c.Key("cron-"+j.ID), p, func() {
+			a2Mark(c, p, "settings-cron-"+j.ID, sCard(c.Key("cron-"+j.ID), p, func() {
 				ui.Row(c).Gap(13).AlignItems(ui.Center).Children(func() {
 					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3.25).Children(func() {
 						fg := p.Foreground
@@ -248,7 +248,7 @@ func (a *App) settingsCron(c *ui.Context, p *theme.Palette) {
 				if st.open[j.ID] {
 					cronRunsView(c, p, st.runs[j.ID], now)
 				}
-			})
+			})) // a Settings search hit names the job (settings_search.go)
 		}
 	})
 
