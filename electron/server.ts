@@ -9,7 +9,7 @@ import { unquoteTitle } from './title-quotes';
 import { wellFormedJsonStringify } from './well-formed-json';
 import { stripAlmaNotificationFromParts } from './alma-notification-channel';
 import { isStreamTerminationError } from './stream-termination';
-import { CompletionRecovery, usesAttemptCompletion } from './completionRecovery';
+import { CompletionRecovery } from './completionRecovery';
 import { mergeEndResources, parseThreadFileDelivery, prepareThreadFileResource, resolveThreadFileMessage, ThreadFileDeliveryError } from './threadFileDelivery';
 import { parseThreadNotice, ThreadNoticeError } from './threadNotice';
 import { isUserParticipation, messageOriginMetadata } from '../src/lib/conversationTime';
@@ -96,6 +96,7 @@ import { buildTurnSkills, useGoTurnSkills } from './turn-skills';
 import { buildTurnGuide, useGoTurnGuide } from './turn-guide';
 import { buildTurnProviderOptions, useGoTurnProviderOptions } from './turn-provider-options';
 import { buildTurnMaxOutputTokens, useGoTurnMaxOutputTokens } from './turn-max-output-tokens';
+import { buildTurnAttemptCompletion, useGoTurnAttemptCompletion } from './turn-attempt-completion';
 import { externalizeToolImageBase64, rehydrateCachedToolImages, slimMessageImagesForRenderer } from './rendererMessagePayload';
 import { MobileRelayClient, generateConnectCode } from './mobile-relay-client';
 import { LanDirectServer } from './lan-direct-server';
@@ -3229,6 +3230,9 @@ if (GO_TURN_PROVIDER_OPTIONS_URL) useGoTurnProviderOptions(GO_TURN_PROVIDER_OPTI
 const GO_TURN_MAX_OUTPUT_TOKENS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_MAX_OUTPUT_TOKENS_URL) || '';
 delete process.env.ALMA_GO_TURN_MAX_OUTPUT_TOKENS_URL;
 if (GO_TURN_MAX_OUTPUT_TOKENS_URL) useGoTurnMaxOutputTokens(GO_TURN_MAX_OUTPUT_TOKENS_URL, GO_BRIDGE_SECRET);
+const GO_TURN_ATTEMPT_COMPLETION_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_ATTEMPT_COMPLETION_URL) || '';
+delete process.env.ALMA_GO_TURN_ATTEMPT_COMPLETION_URL;
+if (GO_TURN_ATTEMPT_COMPLETION_URL) useGoTurnAttemptCompletion(GO_TURN_ATTEMPT_COMPLETION_URL, GO_BRIDGE_SECRET);
 const GO_TURN_CHANNEL_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_CHANNEL_URL) || '';
 delete process.env.ALMA_GO_TURN_CHANNEL_URL;
 if (GO_TURN_CHANNEL_URL) useGoTurnChannel(GO_TURN_CHANNEL_URL, GO_BRIDGE_SECRET);
@@ -25234,7 +25238,7 @@ Never:
         // This tool provides a structured way for the model to signal task completion.
         // Reference: avante.nvim implementation of attempt_completion tool
         // Note: Only inject for Gemini text models (not image output models)
-        const isGeminiTextModel = usesAttemptCompletion(modelId, provider?.type, modelSupportsImageOutput);
+        const isGeminiTextModel = await buildTurnAttemptCompletion({ modelId, providerType: provider?.type ?? null, imageOutput: modelSupportsImageOutput });
         if (isGeminiTextModel) {
             if (!selectedTools) {
                 selectedTools = {};

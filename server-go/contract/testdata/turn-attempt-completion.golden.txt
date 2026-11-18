@@ -1,0 +1,5 @@
+google gemini AttemptCompletion=yes
+custom gemini AttemptCompletion=yes
+custom GEMINI AttemptCompletion=yes
+custom claude AttemptCompletion=no
+openrouter gemini AttemptCompletion=yes

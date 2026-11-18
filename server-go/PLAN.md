@@ -10789,6 +10789,22 @@ handed back to /turn/tool.
   Pinned by contract TestTurnMaxOutputTokens
   (testdata/turn-max-output-tokens.golden.txt: anthropic, custom
   openai-chat / anthropic and openai legs with and without an override).
+- turn/prepare, fourteenth piece: whether a turn runs Gemini's
+  AttemptCompletion loop is decided in Go (turns/attemptcompletion.go;
+  usesAttemptCompletion from completionRecovery.ts via
+  electron/turn-attempt-completion.ts, ported from Node at ce0e1167d). With
+  ALMA_GO_TURN_ATTEMPT_COMPLETION_URL set (unless
+  ALMA_NODE_TURN_ATTEMPT_COMPLETION=1) Node POSTs the model id, provider
+  type and image-output flag to /__alma_go/turn/attempt-completion: a
+  "gemini" id in any case, without image output, on any provider but acp.
+  A non-ASCII model id stays in Node (JS and Go lower-case some letters,
+  e.g. U+0130, differently), as does an image-output flag that is not a
+  boolean. Injecting the tool into selectedTools / initialActiveTools
+  stays in prepareTurnRequest behind this answer: builtInTools.
+  AttemptCompletion is a Node-memory tool object; the Go runner reads the
+  decision back as prepared.isGeminiTextModel. Pinned by contract
+  TestTurnAttemptCompletion (testdata/turn-attempt-completion.golden.txt:
+  google, custom in both cases, openrouter, and a non-Gemini leg).
 - compact, first piece: a Go turn's mid-turn step answers `none` itself
   (turns/compact_gate.go) instead of POSTing /turn/compact on every step.
   With the previous step's usage known, prepareStepCompaction's first
