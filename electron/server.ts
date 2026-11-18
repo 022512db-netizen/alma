@@ -189,6 +189,7 @@ import { getAihubmixModelCatalog, getAihubmixModelMetadata } from './aihubmix-mo
 import { resolveAutoCompactSettings } from '../src/lib/autoCompactDefaults';
 import base46Themes from '../src/themes/base46/themes.json';
 import { recipeTurnEnd, runRecipeEvaluation, scheduleRecipeEvaluation } from './references/recipes';
+import { goalTurnEnd } from './go-goal';
 import { registerCrystalRoutes } from './crystal/api';
 import { TeamCore } from './team/core';
 import { TeamClient } from './team/client';
@@ -3124,6 +3125,11 @@ delete process.env.ALMA_GO_BRIEFS_URL;
 // Go server) keeps scheduleRecipeEvaluation here.
 const GO_RECIPES_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_RECIPES_URL) || '';
 delete process.env.ALMA_GO_RECIPES_URL;
+// go-bridge(goal): the Go server evaluates a thread's goal at a turn end
+// (server-go/internal/threadshttp/goal.go); unset (ALMA_NODE_GOAL=1, or no
+// Go server) keeps evaluateGoalAfterTurn here.
+const GO_GOAL_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_GOAL_URL) || '';
+delete process.env.ALMA_GO_GOAL_URL;
 // go-bridge(personal, B86b): the Go server owns the personal agent —
 // state.json, its routes, triage, the notice queue — when it says so
 // (server-go/PLAN.md "B86b"); this process answers its host ops.
@@ -18174,6 +18180,40 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     }
                     case 'goal-set':
                         return res.json(this.setGoalCore(threadId, b.body, b.goBusy === true));
+                    // go-bridge(goal): the Go evaluator's questions and hand-offs.
+                    // goal-busy is runGoalEvaluation's threadBusy (the genMirror
+                    // view is this process's); goal-eval runs the whole
+                    // evaluation here, goal-decide what follows the evaluator
+                    // call (on the model's own text); goal-continue starts the
+                    // next goal turn as runGoalEvaluation does.
+                    case 'goal-busy':
+                        return res.json({
+                            busy: this.threadBusy(threadId, typeof b.site === 'string' ? b.site : 'goal check'),
+                            active: this.activeGenerations.has(threadId),
+                        });
+                    case 'goal-eval':
+                        await this.evaluateGoalAfterTurn(threadId).catch(err => console.error('[Goal] evaluation failed:', err));
+                        return res.json({ ok: true });
+                    case 'goal-decide': {
+                        const goal = b.goal as GoalState;
+                        const verdict =
+                            typeof b.text === 'string' ? parseVerdict(b.text) : { met: false, reason: 'Evaluator unavailable — treating as not met.' };
+                        try {
+                            this.finishGoalEvaluation(threadId, goal, verdict, (b.model ?? null) as string | null);
+                        } catch (err) {
+                            console.error('[Goal] evaluation failed:', err);
+                        }
+                        return res.json({ ok: true });
+                    }
+                    case 'goal-continue':
+                        return res.json({
+                            started: this.continueGoal(
+                                threadId,
+                                (b.model ?? null) as string | null,
+                                typeof b.guidance === 'string' ? b.guidance : '',
+                                typeof b.condition === 'string' ? b.condition : ''
+                            ),
+                        });
                     // go-bridge(turns) B31: Go wrote the goal (idle in Go and in
                     // the database, under its write gate); Node broadcasts it
                     // and, for a new goal, decides and starts the opening turn.
@@ -18748,9 +18788,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             // exits, and the hooks below spend small-model calls.
             if (goalThreadId && !this.turnEndFannedOut.has(goalThreadId)) {
                 this.turnEndFannedOut.add(goalThreadId);
-                queueMicrotask(() => {
-                    void this.evaluateGoalAfterTurn(goalThreadId).catch(err => console.error('[Goal] evaluation failed:', err));
-                });
+                goalTurnEnd(GO_GOAL_URL, goBridgePost, goalThreadId, () =>
+                    queueMicrotask(() => {
+                        void this.evaluateGoalAfterTurn(goalThreadId).catch(err => console.error('[Goal] evaluation failed:', err));
+                    })
+                );
                 // 合成配方表: same turn-end signal, same reset exclusion. Fully
                 // event-driven — nothing runs between turns, no LLM involved.
                 recipeTurnEnd(GO_RECIPES_URL, goBridgePost, goalThreadId, () =>
@@ -21191,6 +21233,15 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             console.warn('[Goal] evaluator call failed, treating as not met:', err);
         }
 
+        this.finishGoalEvaluation(threadId, goal, verdict, thread.model);
+    }
+
+    /**
+     * runGoalEvaluation after the evaluator answered: decide, store, and start
+     * the next turn. Shared with go-bridge(goal)'s goal-decide, where the Go
+     * evaluator hands the model's answer back.
+     */
+    private finishGoalEvaluation(threadId: string, goal: GoalState, verdict: { met: boolean; reason: string }, model: string | null | undefined): void {
         const decision = decideAfterTurn(goal, verdict);
         if (decision.action === 'none') return;
 
@@ -21198,12 +21249,16 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         console.log(`[Goal] thread ${threadId}: ${decision.action} — ${'reason' in decision ? decision.reason : ''}`);
 
         if (decision.action !== 'continue') return;
-        if (this.threadBusy(threadId, 'goal continue')) return;
+        this.continueGoal(threadId, model, decision.nextTurnGuidance, goal.condition);
+    }
 
-        const model = thread.model;
+    /** The next goal turn, unless the thread is busy or has no model; true when started. */
+    private continueGoal(threadId: string, model: string | null | undefined, guidance: string, condition: string): boolean {
+        if (this.threadBusy(threadId, 'goal continue')) return false;
+
         if (!model) {
             console.warn(`[Goal] thread ${threadId} has no model — cannot continue`);
-            return;
+            return false;
         }
         // The guidance has to be a real message, not ephemeral context. A turn
         // started with no user message produces nothing at all: measured, 17
@@ -21216,9 +21271,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         void this.generateChatResponse(
             threadId,
             model,
-            { role: 'user', parts: [{ type: 'text', text: decision.nextTurnGuidance }] },
-            { source: 'goal', userMessageMetadata: { almaGoalTurn: true, goalCondition: goal.condition } }
+            { role: 'user', parts: [{ type: 'text', text: guidance }] },
+            { source: 'goal', userMessageMetadata: { almaGoalTurn: true, goalCondition: condition } }
         ).catch(err => console.error('[Goal] continuation turn failed:', err));
+        return true;
     }
 
     /**

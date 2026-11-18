@@ -103,6 +103,9 @@ type Service struct {
 	// Titles (go-bridge(title)) runs auto titles and regenerate-title; nil
 	// = both stay in Node.
 	Titles *Titles
+	// Goals (go-bridge(goal)) runs a goal's end-of-turn evaluation; nil =
+	// it stays in Node.
+	Goals *Goals
 }
 
 var threadsTable = &dbrow.Table{Name: "chat_threads", Cols: []dbrow.Col{

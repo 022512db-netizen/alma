@@ -11492,10 +11492,38 @@ handed back to /turn/tool.
     cannot spread as JS would, a recipeId "__proto__"; the routes defer to
     Node in the same cases. CORRECTION_HINTS folds ASCII only (/i without
     u), as JS does. ALMA_NODE_RECIPES=1 keeps all of it in Node.
-  - goal stays in Node: evaluateGoalAfterTurn calls the AI SDK tool model
-    (generateText) to judge the goal and continues it through
-    generateChatResponse (source 'goal'), and goalEvaluationsInFlight and
-    threadBusy are Node's in-memory state; it moves with the turn loop.
+  - goal is Go's (threadshttp/goal.go; ported from Node at ce0e1167d):
+    the gate's goalTurnEnd (electron/go-goal.ts) posts {op:'turn-end',
+    threadId} to /__alma_go/goal-node (ALMA_GO_GOAL_URL, group
+    threads-goal) and Go runs evaluateGoalAfterTurn: one evaluation per
+    thread at a time (Goals.inFlight, goalEvaluationsInFlight), a running
+    goal only, busy from Node's threadBusy (threads-rt "goal-busy", the
+    genMirror view), the last 12 active-path rows into buildTranscript's
+    12000-unit transcript, the same evaluator prompt, the tool model
+    (toolmodel.Resolve, toolgen) called with the prompt alone as
+    generateText({model, prompt}) is, parseVerdict, decideNext,
+    applyDecision (JS spread key order) written with updateThread's
+    metadata merge in one write transaction, then goal_updated through
+    Node's broadcastThreadSync. A "continue" starts the next turn through
+    Node's generateChatResponse (threads-rt "goal-continue",
+    continueGoal: source 'goal', almaGoalTurn/goalCondition, the
+    threadBusy 'goal continue' re-check), so Go and Node turns both start
+    there, frames in the same order. Node evaluates instead (threads-rt
+    "goal-eval", the whole evaluateGoalAfterTurn) for: a metadata column
+    with a lone surrogate escape or bad JSON, a turnsEvaluated that is not
+    a number or a tokensSpent that is neither absent nor a number, a
+    repairing/generating thread read, a message Go cannot render as JS
+    would (a string message, a non-string non-bool role, a non-array
+    parts, a 500-unit output cut that splits a pair), no tool model, a
+    plugin or unported tool-model provider (toolgen ErrNode, e.g.
+    google), an unported request. Node decides on Go's model text
+    (threads-rt "goal-decide", finishGoalEvaluation) when the verdict has
+    a lone surrogate escape or its 80/200-unit cut splits a pair, or the
+    write fails. Both fallbacks keep Go's in-flight slot (ThreadsRTLong,
+    no timeout). Not mirrored: model text whose lone surrogate the
+    provider stream already turned into U+FFFD (Go cannot see it); the
+    console lines differ ("(Go)" suffix, Go logs the post-turn check
+    after the busy op). ALMA_NODE_GOAL=1 keeps all of it in Node.
   - the plugin hooks stay in Node (the plugin host).
   Tests: refs/recipes_test.go (label sanitizing, the surrogate decline,
   ASCII-only hints); contract TestCtTurnRecipes (a filled recipe's
@@ -11504,6 +11532,13 @@ handed back to /turn/tool.
   the log shows who evaluated) and TestCtRefsRecipes green in node, go,
   go-proxy and ALMA_NODE_RECIPES=1; a changed extract-prompt line ⇒ red in
   go mode.
+  Goal: contract TestCtTurnGoal (an opening turn, a prose verdict and a
+  not-met verdict that continue, a met one that ends it; a 50th turn
+  exhausted; a fresh goal met at once with its reason defaulted; a reason
+  cut through a pair decided in Node; a google tool model evaluated in
+  Node; the evaluator prompts, frames, user rows and stored goal; the log
+  shows who evaluated) green in node, go, go-proxy and ALMA_NODE_GOAL=1;
+  swapping achievedAt/lastReason for "achieved" ⇒ red in go mode.
 - Plugin-provider account routes: POST /api/providers/:id/authenticate and
   /logout, GET /api/providers/:id/accounts, DELETE .../accounts/:accountId
   and POST .../refresh-quotas are Go's for an id that is not a plugin

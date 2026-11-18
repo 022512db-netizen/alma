@@ -201,6 +201,7 @@ type Server struct {
 	taskMirror *tasks.Mirror        // taskManager's records, pushed by Node (tasks.MirrorPath); read once Ready
 	analysis   *toolanalysis.Bridge // the turns' auto tool selection (toolanalysis.NodeBridgePath)
 	titles     *threadshttp.Service // go-bridge(title): threadshttp.TitleSchedulePath
+	goals      *threadshttp.Service // go-bridge(goal): threadshttp.GoalNodePath
 	imageGen   *threadshttp.Service // go-bridge(imagegen): threadshttp.ImageGenPath
 	memories   *memories.Service    // the turns' memory retrieval too (memories.RetrievalPath)
 
@@ -241,6 +242,11 @@ func New(cfg Config) *Server {
 		cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, threadshttp.GroupTitle, threadshttp.TitleEnv, cfg.PublicPort)
 	} else {
 		cfg.Child.Env = urlChildEnv(cfg.Child.Env, router.New("off"), threadshttp.GroupTitle, threadshttp.TitleEnv, cfg.PublicPort)
+	}
+	if threadshttp.GoalEnabled() { // ALMA_NODE_GOAL=1 keeps the goal evaluation in Node
+		cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, threadshttp.GroupGoal, threadshttp.GoalEnv, cfg.PublicPort)
+	} else {
+		cfg.Child.Env = urlChildEnv(cfg.Child.Env, router.New("off"), threadshttp.GroupGoal, threadshttp.GoalEnv, cfg.PublicPort)
 	}
 	if refs.RecipesEnabled() { // ALMA_NODE_RECIPES=1 keeps the recipe table in Node
 		cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, refs.Group, refs.RecipesEnv, cfg.PublicPort)
@@ -509,6 +515,10 @@ func New(cfg Config) *Server {
 	if threadshttp.TitleEnabled() && s.Registry.Enabled(threadshttp.GroupTitle) {
 		ths.Titles = &threadshttp.Titles{Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}}
 		s.titles = ths
+	}
+	if threadshttp.GoalEnabled() && s.Registry.Enabled(threadshttp.GroupGoal) {
+		ths.Goals = &threadshttp.Goals{Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}, NodeLong: s.Bridge.ThreadsRTLong}
+		s.goals = ths
 	}
 	if threadshttp.ImageGenEnabled() && s.Registry.Enabled(threadshttp.GroupImageGen) {
 		ths.ImageNet = &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy, NodeLogsRequests: true}
@@ -1047,6 +1057,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.titles != nil && r.Method == http.MethodPost && r.URL.Path == threadshttp.TitleSchedulePath && s.fromNode(r) {
 		s.openDB()
 		s.titles.ServeTitleSchedule(w, r)
+		return
+	}
+	if s.goals != nil && r.Method == http.MethodPost && r.URL.Path == threadshttp.GoalNodePath && s.fromNode(r) {
+		s.openDB()
+		s.goals.ServeGoalNode(w, r)
 		return
 	}
 	if s.imageGen != nil && r.Method == http.MethodPost && r.URL.Path == threadshttp.ImageGenPath && s.fromNode(r) {

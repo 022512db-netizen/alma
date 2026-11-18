@@ -1,0 +1,68 @@
+goal a
+  PUT {"goal":{"condition":"ct-goal-a print DONE","setAt":"T","turnsEvaluated":0},"started":true}
+  ws goal_updated {"type":"goal_updated","data":{"threadId":"<id2>","goal":{"condition":"ct-goal-a print DONE","setAt":"T","turnsEvaluated":0}},"timestamp":"<ts>"}
+  ws message_added user <id4> parent=-
+  ws thread_generating true
+  ws message_added assistant <id6> parent=<id4>
+  ws generation_completed assistant=<id6> turnEndReason=stop toolCalls=0
+  ws thread_generating false
+  ws goal_updated {"type":"goal_updated","data":{"threadId":"<id2>","goal":{"condition":"ct-goal-a print DONE","setAt":"T","turnsEvaluated":1,"tokensSpent":0,"lastReason":"Evaluator gave no usable verdict (Sure! The work {is} not finished.) — treating as not met."}},"timestamp":"<ts>"}
+  ws message_added user <id8> parent=<id6>
+  ws thread_generating true
+  ws message_added assistant <id10> parent=<id8>
+  ws generation_completed assistant=<id10> turnEndReason=stop toolCalls=0
+  ws thread_generating false
+  ws goal_updated {"type":"goal_updated","data":{"threadId":"<id2>","goal":{"condition":"ct-goal-a print DONE","setAt":"T","turnsEvaluated":2,"tokensSpent":0,"lastReason":"ct-goal needs DONE"}},"timestamp":"<ts>"}
+  ws message_added user <id12> parent=<id10>
+  ws thread_generating true
+  ws message_added assistant <id14> parent=<id12>
+  ws generation_completed assistant=<id14> turnEndReason=stop toolCalls=0
+  ws thread_generating false
+  ws goal_updated {"type":"goal_updated","data":{"threadId":"<id2>","goal":{"condition":"ct-goal-a print DONE","setAt":"T","turnsEvaluated":3,"tokensSpent":0,"lastReason":"ct-goal shows DONE","achievedAt":"T"}},"timestamp":"<ts>"}
+  eval stream=false messages=[{"content":"You are judging whether a stated condition has been met, based ONLY on the transcript below.\nYou cannot run commands, read files, or check anything yourself. If the transcript does not\ndemonstrate the condition, the answer is no — even if it seems likely to be true.\n\nCONDITION: ct-goal-a print DONE\n\nTRANSCRIPT:\nuser: Work toward this goal until it holds:\n\nct-goal-a print DONE\n\nassistant: ct-goal reply one\n\nAnswer with a single line of JSON and nothing else:\n{\"met\": true|false, \"reason\": \"\u003cone sentence, max 200 chars\u003e\"}\n\nIf met is false, the reason is read as guidance for the next turn, so say what is still missing.","role":"user"}]
+  eval stream=false messages=[{"content":"You are judging whether a stated condition has been met, based ONLY on the transcript below.\nYou cannot run commands, read files, or check anything yourself. If the transcript does not\ndemonstrate the condition, the answer is no — even if it seems likely to be true.\n\nCONDITION: ct-goal-a print DONE\n\nTRANSCRIPT:\nuser: Work toward this goal until it holds:\n\nct-goal-a print DONE\n\nassistant: ct-goal reply one\n\nuser: \u003csystem-reminder\u003e\nYou are working toward this goal: ct-goal-a print DONE\nA separate evaluator judged the goal not yet met: Evaluator gave no usable verdict (Sure! The work {is} not finished.) — treating as not met.\nContinue from where you left off. Do not repeat work already done, and make the evidence for the\ncondition visible in your output so it can be judged.\n\u003c/system-reminder\u003e\n\nassistant: ct-goal reply two\n\nAnswer with a single line of JSON and nothing else:\n{\"met\": true|false, \"reason\": \"\u003cone sentence, max 200 chars\u003e\"}\n\nIf met is false, the reason is read as guidance for the next turn, so say what is still missing.","role":"user"}]
+  eval stream=false messages=[{"content":"You are judging whether a stated condition has been met, based ONLY on the transcript below.\nYou cannot run commands, read files, or check anything yourself. If the transcript does not\ndemonstrate the condition, the answer is no — even if it seems likely to be true.\n\nCONDITION: ct-goal-a print DONE\n\nTRANSCRIPT:\nuser: Work toward this goal until it holds:\n\nct-goal-a print DONE\n\nassistant: ct-goal reply one\n\nuser: \u003csystem-reminder\u003e\nYou are working toward this goal: ct-goal-a print DONE\nA separate evaluator judged the goal not yet met: Evaluator gave no usable verdict (Sure! The work {is} not finished.) — treating as not met.\nContinue from where you left off. Do not repeat work already done, and make the evidence for the\ncondition visible in your output so it can be judged.\n\u003c/system-reminder\u003e\n\nassistant: ct-goal reply two\n\nuser: \u003csystem-reminder\u003e\nYou are working toward this goal: ct-goal-a print DONE\nA separate evaluator judged the goal not yet met: ct-goal needs DONE\nContinue from where you left off. Do not repeat work already done, and make the evidence for the\ncondition visible in your output so it can be judged.\n\u003c/system-reminder\u003e\n\nassistant: ct-goal reply three\n\nAnswer with a single line of JSON and nothing else:\n{\"met\": true|false, \"reason\": \"\u003cone sentence, max 200 chars\u003e\"}\n\nIf met is false, the reason is read as guidance for the next turn, so say what is still missing.","role":"user"}]
+  evals 3
+  user "Work toward this goal until it holds:\n\nct-goal-a print DONE" row.almaGoalTurn=null row.goalCondition=null message.almaGoalTurn=null message.goalCondition=null
+  assistant "ct-goal reply one"
+  user "\u003csystem-reminder\u003e\nYou are working toward this goal: ct-goal-a print DONE\nA separate evaluator judged the goal not yet met: Evaluator gave no usable verdict (Sure! The work {is} not finished.) — treating as not met.\nContinue from where you left off. Do not repeat work already done, and make the evidence for the\ncondition visible in your output so it can be judged.\n\u003c/system-reminder\u003e" row.almaGoalTurn=true row.goalCondition="ct-goal-a print DONE" message.almaGoalTurn=null message.goalCondition=null
+  assistant "ct-goal reply two"
+  user "\u003csystem-reminder\u003e\nYou are working toward this goal: ct-goal-a print DONE\nA separate evaluator judged the goal not yet met: ct-goal needs DONE\nContinue from where you left off. Do not repeat work already done, and make the evidence for the\ncondition visible in your output so it can be judged.\n\u003c/system-reminder\u003e" row.almaGoalTurn=true row.goalCondition="ct-goal-a print DONE" message.almaGoalTurn=null message.goalCondition=null
+  assistant "ct-goal reply three"
+  stored goal {"condition":"ct-goal-a print DONE","setAt":"T","turnsEvaluated":3,"tokensSpent":0,"lastReason":"ct-goal shows DONE","achievedAt":"T"}
+goal b
+  ws message_added user <id17> parent=-
+  ws thread_generating true
+  ws message_added assistant <id19> parent=<id17>
+  ws generation_completed assistant=<id19> turnEndReason=stop toolCalls=0
+  ws thread_generating false
+  ws goal_updated {"type":"goal_updated","data":{"threadId":"<id15>","goal":{"condition":"ct-goal-b condition","setAt":1,"achievedAt":"T","turnsEvaluated":50,"lastReason":"Stopped after 50 goal turns without meeting the condition. Last check: Not met yet.","tokensSpent":7}},"timestamp":"<ts>"}
+  eval stream=false messages=[{"content":"You are judging whether a stated condition has been met, based ONLY on the transcript below.\nYou cannot run commands, read files, or check anything yourself. If the transcript does not\ndemonstrate the condition, the answer is no — even if it seems likely to be true.\n\nCONDITION: ct-goal-b condition\n\nTRANSCRIPT:\nuser: ct-goal-b turn\n\nassistant: ct-goal-b reply\n\nAnswer with a single line of JSON and nothing else:\n{\"met\": true|false, \"reason\": \"\u003cone sentence, max 200 chars\u003e\"}\n\nIf met is false, the reason is read as guidance for the next turn, so say what is still missing.","role":"user"}]
+  evals 1
+  stored goal {"condition":"ct-goal-b condition","setAt":1,"achievedAt":"T","turnsEvaluated":50,"lastReason":"Stopped after 50 goal turns without meeting the condition. Last check: Not met yet.","tokensSpent":7}
+goal d
+  ws message_added user <id22> parent=-
+  ws thread_generating true
+  ws message_added assistant <id24> parent=<id22>
+  ws generation_completed assistant=<id24> turnEndReason=stop toolCalls=0
+  ws thread_generating false
+  ws goal_updated {"type":"goal_updated","data":{"threadId":"<id20>","goal":{"condition":"ct-goal-d condition","setAt":1,"turnsEvaluated":1,"tokensSpent":0,"achievedAt":"T","lastReason":"rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\ud83d"}},"timestamp":"<ts>"}
+  stored goal {"condition":"ct-goal-d condition","setAt":1,"turnsEvaluated":1,"tokensSpent":0,"achievedAt":"T","lastReason":"rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\ud83d"}
+goal e
+  ws message_added user <id27> parent=-
+  ws thread_generating true
+  ws message_added assistant <id29> parent=<id27>
+  ws generation_completed assistant=<id29> turnEndReason=stop toolCalls=0
+  ws thread_generating false
+  ws goal_updated {"type":"goal_updated","data":{"threadId":"<id25>","goal":{"condition":"ct-goal-e condition","setAt":1,"turnsEvaluated":1,"tokensSpent":2,"achievedAt":"T","lastReason":"Condition met."}},"timestamp":"<ts>"}
+  eval stream=false messages=[{"content":"You are judging whether a stated condition has been met, based ONLY on the transcript below.\nYou cannot run commands, read files, or check anything yourself. If the transcript does not\ndemonstrate the condition, the answer is no — even if it seems likely to be true.\n\nCONDITION: ct-goal-e condition\n\nTRANSCRIPT:\nuser: ct-goal-e turn\n\nassistant: ct-goal-e reply\n\nAnswer with a single line of JSON and nothing else:\n{\"met\": true|false, \"reason\": \"\u003cone sentence, max 200 chars\u003e\"}\n\nIf met is false, the reason is read as guidance for the next turn, so say what is still missing.","role":"user"}]
+  evals 1
+  stored goal {"condition":"ct-goal-e condition","setAt":1,"turnsEvaluated":1,"tokensSpent":2,"achievedAt":"T","lastReason":"Condition met."}
+goal c
+  ws message_added user <id32> parent=-
+  ws thread_generating true
+  ws message_added assistant <id34> parent=<id32>
+  ws generation_completed assistant=<id34> turnEndReason=stop toolCalls=0
+  ws thread_generating false
+  ws goal_updated {"type":"goal_updated","data":{"threadId":"<id30>","goal":{"condition":"ct-goal-c condition","setAt":1,"turnsEvaluated":4,"pausedAt":0,"tokensSpent":0,"achievedAt":"T","lastReason":"ct-goal-c ok"}},"timestamp":"<ts>"}
+  stored goal {"condition":"ct-goal-c condition","setAt":1,"turnsEvaluated":4,"pausedAt":0,"tokensSpent":0,"achievedAt":"T","lastReason":"ct-goal-c ok"}

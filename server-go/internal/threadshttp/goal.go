@@ -1,0 +1,546 @@
+package threadshttp
+
+// go-bridge(goal): a thread goal's end-of-turn evaluation (server.ts
+// evaluateGoalAfterTurn / runGoalEvaluation, electron/goal.ts) runs here.
+// Node's turn-end gate in broadcastThreadSync POSTs {op:'turn-end',
+// threadId} to GoalNodePath (goalTurnEnd in electron/go-goal.ts) where it
+// queued evaluateGoalAfterTurn. Go keeps the in-flight set (one evaluation
+// per thread at a time), reads the goal, asks Node whether the thread is
+// busy (threads-rt "goal-busy": threadBusy, the genMirror view only Node
+// has), builds the transcript and the evaluator prompt, calls the tool
+// model, parses the verdict, decides, writes metadata.goal (updateThread's
+// merge) and broadcasts goal_updated through broadcastThreadSync. A
+// "continue" starts the next turn through Node's generateChatResponse
+// (threads-rt "goal-continue", source 'goal'), which hands it to a Go turn
+// where Node's turn path does.
+//
+// Node runs the whole evaluation (threads-rt "goal-eval") where Go cannot
+// reproduce its read before the model call: a metadata or goal shape Node
+// would coerce (a non-number turnsEvaluated or tokensSpent, a lone
+// surrogate, bad JSON), a read that repairs or a generating thread
+// (readThread's errDefer), a message Node would throw on or String(), a
+// 500-unit tool output cut through a surrogate pair, a tool model toolgen
+// does not build (plugin, unported type) or a request it does not send.
+// Node runs what follows the call (threads-rt "goal-decide": parseVerdict
+// on the same text, then decide, write, broadcast, continue) where the
+// verdict has a lone-surrogate escape or a cut (reason 200, text 80)
+// splits a pair, or Go's write did not commit.
+//
+// ALMA_NODE_GOAL=1 keeps all of it in Node.
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/internal/embeddings"
+	"github.com/yetone/alma/server-go/internal/httpx"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/msgtree"
+	"github.com/yetone/alma/server-go/internal/toolgen"
+	"github.com/yetone/alma/server-go/internal/toolmodel"
+)
+
+const (
+	// GoalNodePath is where Node's turn-end gate hands a thread over.
+	GoalNodePath = "/__alma_go/goal-node"
+	// GoalEnv tells the Node child Go evaluates goals.
+	GoalEnv = "ALMA_GO_GOAL_URL"
+	// GroupGoal is the goal evaluation's kill-switch group.
+	GroupGoal = "threads-goal"
+	// goalMaxTurns is MAX_GOAL_TURNS.
+	goalMaxTurns = 50
+	// goalUnavailable is runGoalEvaluation's default verdict reason.
+	goalUnavailable = "Evaluator unavailable — treating as not met."
+)
+
+// GoalEnabled is false under ALMA_NODE_GOAL=1.
+func GoalEnabled() bool { return os.Getenv("ALMA_NODE_GOAL") != "1" }
+
+// Goals is the evaluator's state (Node's goalEvaluationsInFlight) and its
+// dependencies.
+type Goals struct {
+	Gen *toolgen.Service
+	// NodeLong is a threads-rt op with no deadline of its own: "goal-eval"
+	// and "goal-decide" run a whole evaluation (or its tail) in Node, and
+	// the thread stays in flight until it ended.
+	NodeLong func(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error)
+	// Now is Date.now() (default time.Now).
+	Now func() time.Time
+
+	mu       sync.Mutex
+	inFlight map[string]bool
+}
+
+func (g *Goals) now() float64 {
+	if g.Now != nil {
+		return float64(g.Now().UnixMilli())
+	}
+	return float64(time.Now().UnixMilli())
+}
+
+// claim is the in-flight check and add; false = an evaluation is running.
+func (g *Goals) claim(threadID string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.inFlight == nil {
+		g.inFlight = map[string]bool{}
+	}
+	if g.inFlight[threadID] {
+		return false
+	}
+	g.inFlight[threadID] = true
+	return true
+}
+
+func (g *Goals) release(threadID string) {
+	g.mu.Lock()
+	delete(g.inFlight, threadID)
+	g.mu.Unlock()
+}
+
+// ServeGoalNode answers Node's POST /__alma_go/goal-node: {op:'turn-end',
+// threadId} is the gate's queued evaluateGoalAfterTurn. {"ok":true} = Go
+// took it; {"fallback":reason} = nothing ran, Node evaluates itself.
+func (s *Service) ServeGoalNode(w http.ResponseWriter, r *http.Request) {
+	answer := func(k string, v any) {
+		o := jsonx.NewObject()
+		o.Set(k, v)
+		httpx.JSON(w, r, http.StatusOK, o)
+	}
+	data, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	v, err := jsonx.Parse(data)
+	in, ok := jsonx.AsObject(v)
+	if err != nil || !ok || in.Val("op") != "turn-end" {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	threadID, ok := in.Val("threadId").(string)
+	if !ok || threadID == "" {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	db, err := s.writeDB()
+	if err != nil || s.Goals == nil || s.Goals.Gen == nil || s.Goals.NodeLong == nil || s.Node == nil {
+		answer("fallback", "off")
+		return
+	}
+	ctx := context.WithoutCancel(r.Context())
+	go s.evaluateGoal(ctx, db, threadID)
+	answer("ok", true)
+}
+
+// goalRead is getGoal plus what the port needs of it; node = Node must run
+// the evaluation (a shape it would coerce or throw on).
+func goalRead(ctx context.Context, db *sql.DB, threadID string) (goal *jsonx.Object, turns, tokens float64, node bool) {
+	var raw sql.NullString
+	err := db.QueryRowContext(ctx, `SELECT "metadata" FROM "chat_threads" WHERE "id" = ?`, threadID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && !raw.Valid) {
+		return nil, 0, 0, false // getThreadById undefined / metadata null: no goal
+	}
+	if err != nil || loneSurrogate.MatchString(raw.String) {
+		return nil, 0, 0, true
+	}
+	v, err := jsonx.Parse([]byte(raw.String))
+	if err != nil {
+		return nil, 0, 0, true
+	}
+	meta, ok := jsonx.AsObject(v)
+	if !ok {
+		return nil, 0, 0, false // (metadata || {}).goal of a primitive or an array: undefined
+	}
+	g, ok := jsonx.AsObject(meta.Val("goal"))
+	if !ok {
+		return nil, 0, 0, false // a primitive or an array has no string condition
+	}
+	if _, ok := g.Val("condition").(string); !ok {
+		return nil, 0, 0, false
+	}
+	if jsonx.Truthy(g.Val("achievedAt")) || jsonx.Truthy(g.Val("pausedAt")) {
+		return g, 0, 0, false // not running
+	}
+	turns, ok = g.Val("turnsEvaluated").(float64)
+	if !ok {
+		return nil, 0, 0, true // NaN / string arithmetic
+	}
+	switch t := g.Val("tokensSpent").(type) {
+	case nil:
+	case float64:
+		tokens = t
+	default:
+		return nil, 0, 0, true
+	}
+	return g, turns, tokens, false
+}
+
+// goalRunning is isGoalRunning for a goal goalRead returned.
+func goalRunning(g *jsonx.Object) bool {
+	return g != nil && !jsonx.Truthy(g.Val("achievedAt")) && !jsonx.Truthy(g.Val("pausedAt"))
+}
+
+// goalTranscriptLine is one rows.slice(-12).map(...) entry; ok=false where
+// Node would throw, String() a value or keep a lone surrogate half.
+func goalTranscriptLine(m *jsonx.Object) (role, text string, ok bool) {
+	msg := m.Val("message")
+	if _, isStr := msg.(string); isStr {
+		return "", "", false // a double-encoded row: JSON.parse again
+	}
+	o, isObj := jsonx.AsObject(msg)
+	if !isObj {
+		return "assistant", "", true // msg?.parts / msg?.role of a primitive or array
+	}
+	switch r := o.Val("role").(type) {
+	case nil:
+		role = "assistant"
+	case string:
+		role = r
+	case bool:
+		role = "false"
+		if r {
+			role = "true"
+		}
+	default:
+		return "", "", false
+	}
+	var texts []string
+	switch parts := o.Val("parts").(type) {
+	case nil:
+	case []any:
+		for _, p := range parts {
+			po, isObj := jsonx.AsObject(p)
+			if !isObj {
+				continue // part?.type of a primitive is undefined
+			}
+			if t := po.Val("type"); t != "text" && t != "tool-result" {
+				continue
+			}
+			if s, isStr := po.Val("text").(string); isStr {
+				texts = append(texts, s)
+				continue
+			}
+			out := po.Val("output")
+			if out == nil {
+				out = ""
+			}
+			cut, ok := cutUnits(jsonx.MarshalString(out), 500)
+			if !ok {
+				return "", "", false
+			}
+			texts = append(texts, cut)
+		}
+	default:
+		return "", "", false // .filter of a non-array
+	}
+	return role, strings.Join(texts, "\n"), true
+}
+
+// goalTranscript is buildTranscript(lines, 12_000).
+func goalTranscript(roles, texts []string) string {
+	var lines []string
+	used := 0
+	for i := len(roles) - 1; i >= 0; i-- {
+		line := roles[i] + ": " + texts[i]
+		n := u16len(line)
+		if used+n > 12000 {
+			lines = append([]string{"[earlier turns omitted]"}, lines...)
+			break
+		}
+		lines = append([]string{line}, lines...)
+		used += n
+	}
+	return strings.Join(lines, "\n\n")
+}
+
+// goalEvaluatorPrompt is buildEvaluatorPrompt.
+func goalEvaluatorPrompt(condition, transcript string) string {
+	return strings.Join([]string{
+		"You are judging whether a stated condition has been met, based ONLY on the transcript below.",
+		"You cannot run commands, read files, or check anything yourself. If the transcript does not",
+		"demonstrate the condition, the answer is no — even if it seems likely to be true.",
+		"",
+		"CONDITION: " + condition,
+		"",
+		"TRANSCRIPT:",
+		transcript,
+		"",
+		"Answer with a single line of JSON and nothing else:",
+		`{"met": true|false, "reason": "<one sentence, max 200 chars>"}`,
+		"",
+		"If met is false, the reason is read as guidance for the next turn, so say what is still missing.",
+	}, "\n")
+}
+
+// goalParseVerdict is parseVerdict; ok=false where JSON.parse would keep
+// a lone surrogate or a cut would split a pair (Node parses it then).
+func goalParseVerdict(raw string) (met bool, reason string, ok bool) {
+	text := jsonx.TrimJS(raw)
+	// /\{[\s\S]*?\}/: the first '{' and the first '}' after it.
+	if i := strings.IndexByte(text, '{'); i >= 0 {
+		if j := strings.IndexByte(text[i:], '}'); j >= 0 {
+			match := text[i : i+j+1]
+			if surrogateEscape.MatchString(match) {
+				return false, "", false
+			}
+			if v, err := jsonx.Parse([]byte(match)); err == nil {
+				if o, isObj := jsonx.AsObject(v); isObj {
+					if m, isBool := o.Val("met").(bool); isBool {
+						reason = "Not met yet."
+						if m {
+							reason = "Condition met."
+						}
+						if s, isStr := o.Val("reason").(string); isStr && jsonx.TrimJS(s) != "" {
+							reason = jsonx.TrimJS(s)
+						}
+						cut, ok := cutUnits(reason, 200)
+						return m, cut, ok
+					}
+				}
+			}
+		}
+	}
+	head, ok := cutUnits(text, 80)
+	if !ok {
+		return false, "", false
+	}
+	if head == "" {
+		head = "empty"
+	}
+	return false, "Evaluator gave no usable verdict (" + head + ") — treating as not met.", true
+}
+
+// goalDecision is decideAfterTurn's answer for a running goal.
+type goalDecision struct {
+	action, reason, guidance string
+}
+
+// goalDecide is decideAfterTurn(goal, verdict) for a running goal.
+func goalDecide(g *jsonx.Object, turns float64, met bool, reason string) goalDecision {
+	if met {
+		return goalDecision{action: "achieved", reason: reason}
+	}
+	if turns+1 >= goalMaxTurns {
+		return goalDecision{action: "exhausted", reason: "Stopped after 50 goal turns without meeting the condition. Last check: " + reason}
+	}
+	condition, _ := g.Val("condition").(string)
+	return goalDecision{action: "continue", reason: reason, guidance: strings.Join([]string{
+		"<system-reminder>",
+		"You are working toward this goal: " + condition,
+		"A separate evaluator judged the goal not yet met: " + reason,
+		"Continue from where you left off. Do not repeat work already done, and make the evidence for the",
+		"condition visible in your output so it can be judged.",
+		"</system-reminder>",
+	}, "\n")}
+}
+
+// goalApply is applyDecision(goal, decision) (tokensThisTurn 0): the
+// spread keeps every key where it was and appends the new ones in Node's
+// order.
+func goalApply(g *jsonx.Object, turns, tokens float64, d goalDecision, now float64) *jsonx.Object {
+	next := g.Clone()
+	next.Set("turnsEvaluated", turns+1)
+	next.Set("tokensSpent", tokens+0)
+	switch d.action {
+	case "achieved":
+		next.Set("achievedAt", now)
+		next.Set("lastReason", d.reason)
+	case "continue":
+		next.Set("lastReason", d.reason)
+	case "exhausted":
+		next.Set("lastReason", d.reason)
+		next.Set("achievedAt", now)
+	}
+	return next
+}
+
+// evaluateGoal is evaluateGoalAfterTurn.
+func (s *Service) evaluateGoal(ctx context.Context, db *sql.DB, threadID string) {
+	g := s.Goals
+	if !g.claim(threadID) {
+		return
+	}
+	defer g.release(threadID)
+
+	goal, turns, tokens, node := goalRead(ctx, db, threadID)
+	if node {
+		s.goalInNode(ctx, threadID, "goal")
+		return
+	}
+	if !goalRunning(goal) {
+		return
+	}
+
+	// runGoalEvaluation: threadBusy(threadId, 'goal check') is Node's view.
+	busy, err := s.threadsRT(ctx, "goal-busy", "threadId", threadID, "site", "goal check")
+	if err != nil {
+		s.goalInNode(ctx, threadID, "busy check: "+err.Error())
+		return
+	}
+	log.Printf("[Goal] post-turn check on %s: active=true busy=%v turns=%s (Go)", threadID, busy.Val("active") == true, jsonx.MarshalString(turns))
+	if busy.Val("busy") == true {
+		return
+	}
+
+	// getThreadById + getThreadWithMessages(threadId).messages.slice(-12)
+	var thread *jsonx.Object
+	if err := readTx(ctx, db, func(tx dbtx) error {
+		var err error
+		thread, err = readThread(tx, threadID)
+		return err
+	}); err != nil {
+		s.goalInNode(ctx, threadID, "thread read")
+		return
+	}
+	if thread == nil {
+		return
+	}
+	rows, _ := thread.Val("messages").([]any)
+	if len(rows) > 12 {
+		rows = rows[len(rows)-12:]
+	}
+	roles := make([]string, 0, len(rows))
+	texts := make([]string, 0, len(rows))
+	for _, v := range rows {
+		m, ok := jsonx.AsObject(v)
+		if !ok {
+			s.goalInNode(ctx, threadID, "message")
+			return
+		}
+		role, text, ok := goalTranscriptLine(m)
+		if !ok {
+			s.goalInNode(ctx, threadID, "message")
+			return
+		}
+		roles = append(roles, role)
+		texts = append(texts, text)
+	}
+	condition, _ := goal.Val("condition").(string)
+	prompt := goalEvaluatorPrompt(condition, goalTranscript(roles, texts))
+
+	// getEffectiveToolModel → parseModelString → getAIModelByProviderId →
+	// generateText({ model, prompt })
+	res, err := toolmodel.Resolve(db, false)
+	if err != nil {
+		s.goalInNode(ctx, threadID, "tool model")
+		return
+	}
+	var modelStr string
+	switch m := res.Val("model").(type) {
+	case string:
+		modelStr = m
+	case nil:
+	default:
+		s.goalInNode(ctx, threadID, "tool model")
+		return
+	}
+	var raw *string // nil: the default "unavailable" verdict
+	if pid, mid, ok := embeddings.ParseModelString(modelStr); modelStr != "" && ok {
+		lm, err := g.Gen.Model(ctx, pid, mid, toolgen.Usage{})
+		if err != nil {
+			s.goalInNode(ctx, threadID, "tool model provider")
+			return
+		}
+		if lm != nil {
+			out, err := ai.GenerateText(ctx, ai.GenerateTextOptions{
+				Model:         lm,
+				PromptOptions: ai.PromptOptions{Prompt: &prompt},
+				Internal:      g.Gen.Internal,
+			})
+			switch {
+			case errors.Is(err, toolgen.ErrNode):
+				s.goalInNode(ctx, threadID, "unported request")
+				return
+			case err != nil:
+				log.Printf("[Goal] evaluator call failed, treating as not met: %v", err)
+			default:
+				text := out.Text()
+				raw = &text
+			}
+		}
+	}
+
+	met, reason := false, goalUnavailable
+	if raw != nil {
+		var ok bool
+		if met, reason, ok = goalParseVerdict(*raw); !ok {
+			s.goalDecideInNode(ctx, threadID, goal, raw, thread.Val("model"), "verdict")
+			return
+		}
+	}
+	d := goalDecide(goal, turns, met, reason)
+	next := goalApply(goal, turns, tokens, d, g.now())
+
+	// setGoal: updateThread(threadId, { metadata: { goal } }), then goal_updated.
+	if err := writeTx(ctx, db, func(tx *sql.Tx) error {
+		return msgtree.UpdateMetadata(ctx, tx, threadID, false, func(*jsonx.Object) (*jsonx.Object, error) {
+			upd := jsonx.NewObject()
+			upd.Set("goal", next)
+			return upd, nil
+		})
+	}); err != nil {
+		s.goalDecideInNode(ctx, threadID, goal, raw, thread.Val("model"), "write")
+		return
+	}
+	ev := jsonx.NewObject()
+	ev.Set("threadId", threadID)
+	ev.Set("goal", next)
+	s.broadcast(ctx, "goal_updated", ev)
+	log.Printf("[Goal] thread %s: %s — %s (Go)", threadID, d.action, d.reason)
+
+	if d.action != "continue" {
+		return
+	}
+	out, err := s.threadsRT(ctx, "goal-continue", "threadId", threadID, "model", thread.Val("model"),
+		"guidance", d.guidance, "condition", condition)
+	if err != nil {
+		log.Printf("[Goal] thread %s: continuation not started: %v", threadID, err)
+		return
+	}
+	if out.Val("started") == true {
+		log.Printf("[Goal] thread %s: continuation turn started", threadID)
+	}
+}
+
+// goalInNode runs the whole evaluation in Node (threads-rt "goal-eval").
+func (s *Service) goalInNode(ctx context.Context, threadID, why string) {
+	b := jsonx.NewObject()
+	b.Set("op", "goal-eval")
+	b.Set("threadId", threadID)
+	if _, err := s.Goals.NodeLong(ctx, b); err != nil {
+		log.Printf("[Goal] thread %s: Node evaluation (%s): %v", threadID, why, err)
+		return
+	}
+	log.Printf("[Goal] thread %s: evaluated in Node (%s)", threadID, why)
+}
+
+// goalDecideInNode runs what follows the evaluator call in Node
+// (threads-rt "goal-decide"): text is the model's answer (nil for the
+// "unavailable" verdict), goal the state read before the call.
+func (s *Service) goalDecideInNode(ctx context.Context, threadID string, goal *jsonx.Object, text *string, model any, why string) {
+	b := jsonx.NewObject()
+	b.Set("op", "goal-decide")
+	b.Set("threadId", threadID)
+	b.Set("goal", goal)
+	if text != nil {
+		b.Set("text", *text)
+	} else {
+		b.Set("text", nil)
+	}
+	b.Set("model", model)
+	if _, err := s.Goals.NodeLong(ctx, b); err != nil {
+		log.Printf("[Goal] thread %s: Node decision (%s): %v", threadID, why, err)
+		return
+	}
+	log.Printf("[Goal] thread %s: decided in Node (%s)", threadID, why)
+}
