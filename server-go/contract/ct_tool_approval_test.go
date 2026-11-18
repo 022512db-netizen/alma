@@ -40,7 +40,6 @@ func newAPRig(t *testing.T) *apRig {
 	llm := ctLLM(t)
 	_, model := ctProvider(t, c, llm, "custom")
 	wsp := ctWorkspace(t, c, t.TempDir())
-	// route: WS /ws/handoff/tool-approvals
 	return &apRig{t: t, c: c, llm: llm, model: model, wsp: str(wsp["id"]), ap: wsDial(t, "/ws/handoff/tool-approvals"), ws: wsDial(t, "/ws/threads")}
 }
 
@@ -103,7 +102,6 @@ func (r *apRig) show(mark int, tid, callID, cmd string) string {
 	if got := apNorm(m, id); got != want {
 		r.t.Fatalf("show:\n got %s\nwant %s", got, want)
 	}
-	// route: GET /api/handoff/tool-approvals
 	list := r.c.get("/api/handoff/tool-approvals").Want(200).Arr()
 	if len(list) != 1 || apNorm(list[0], id) != apNorm(m["request"], id) { // one card at a time: the tool waits
 		r.t.Fatalf("pending list %v", list)
@@ -113,7 +111,6 @@ func (r *apRig) show(mark int, tid, callID, cmd string) string {
 
 func (r *apRig) answer(id string, response map[string]any) {
 	r.t.Helper()
-	// route: POST /api/handoff/tool-approvals
 	if res := r.c.post("/api/handoff/tool-approvals", map[string]any{"requestId": id, "response": response}).Want(200).Obj(); res["ok"] != true {
 		r.t.Fatalf("answer %v", res)
 	}
@@ -207,6 +204,10 @@ func (r *apRig) completed(mark int, tid string) {
 // TestCtToolApprovalApprove: a Bash call that needs approval shows a card;
 // allow_once runs it, and the part carries the decision.
 func TestCtToolApprovalApprove(t *testing.T) {
+	// The rig and its helpers exercise these:
+	// route: WS /ws/handoff/tool-approvals
+	// route: GET /api/handoff/tool-approvals
+	// route: POST /api/handoff/tool-approvals
 	r := newAPRig(t)
 	amark := r.ap.mark()
 	tid, mark := r.turn("ct-ap-approve", apBash("call_ap_ok", apCmd))

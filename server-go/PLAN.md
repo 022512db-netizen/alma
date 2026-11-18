@@ -10614,7 +10614,8 @@ handed back to /turn/tool.
   decideWithoutAsking): the Bash gate skips the analyzer only when Go says
   nobody would be asked, so a grant Go holds also saves the model call.
   Kill switch: ALMA_NODE_TOOL_APPROVAL=1. Contract: ct_tool_approval_test.go
-  (CT_TOOL_APPROVAL=ask; approve, deny, allow_always, abort).
+  (CT_TOOL_APPROVAL=ask; approve, deny, allow_always, abort), listed in
+  ROUTES.md for the handoff routes.
 - Next: run the subagent itself from Go (turns/subagent.go is the loop,
   executeAgent's setup — model choice, the subagent's thread rows,
   progress events, updateTaskResult and the crew run's status — is still
