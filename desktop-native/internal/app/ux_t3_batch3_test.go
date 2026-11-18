@@ -64,3 +64,16 @@ func TestImageSetOfMessage(t *testing.T) {
 		t.Fatalf("msgImgSetOf = %+v", set)
 	}
 }
+
+func TestArtAbsPathSeparator(t *testing.T) {
+	for _, tc := range [][3]string{
+		{`C:\work\app`, "src/main.go", `C:\work\app\src\main.go`},
+		{`C:\work\app\`, "a.txt", `C:\work\app\a.txt`},
+		{"/Users/me/app/", "src/main.go", "/Users/me/app/src/main.go"},
+		{"/home/me/app", "x", "/home/me/app/x"},
+	} {
+		if got := artAbsPath(tc[0], tc[1]); got != tc[2] {
+			t.Errorf("artAbsPath(%q, %q) = %q, want %q", tc[0], tc[1], got, tc[2])
+		}
+	}
+}

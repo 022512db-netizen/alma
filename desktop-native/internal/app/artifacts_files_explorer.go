@@ -360,7 +360,7 @@ func (a *App) artRowMenu(c *ui.Context, m *ui.Menu, s *artState, n *api.ArtFileN
 		c.WriteClipboard(n.Path)
 	}
 	if m.Item(i18n.T("fileExplorer.contextMenu.copyAbsolutePath", "Copy Absolute Path")).Chosen() {
-		c.WriteClipboard(strings.TrimSuffix(s.wsPath, "/") + "/" + n.Path)
+		c.WriteClipboard(artAbsPath(s.wsPath, n.Path))
 	}
 	m.Separator()
 	if m.Item(i18n.T("fileExplorer.contextMenu.delete", "Delete")).Chosen() {
@@ -620,4 +620,14 @@ func artTreeWindow(c *ui.Context, st *artFilesState, rows []artTreeRow) (lo, hi 
 	lo = max(0, int(top/artTreeRowH)-per)
 	hi = min(n, lo+3*per)
 	return lo, hi
+}
+
+// artAbsPath is rel under the workspace root, in the root's own separator:
+// a Windows folder (C:\work) gets backslashes all the way, a POSIX one
+// (local or a remote host's) slashes.
+func artAbsPath(root, rel string) string {
+	if strings.Contains(root, `\`) && !strings.Contains(root, "/") {
+		return strings.TrimRight(root, `\`) + `\` + strings.ReplaceAll(rel, "/", `\`)
+	}
+	return strings.TrimSuffix(root, "/") + "/" + rel
 }

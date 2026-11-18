@@ -230,7 +230,10 @@ func (a *App) cmpStashBar(c *ui.Context, p *theme.Palette, key string, text *str
 		if h.Clicked() {
 			a.stash.open = false
 		}
-		ui.Scroll(c).MaxHeight(180).Children(func() {
+		// At most a quarter of a short window, so the composer under it
+		// keeps its room (T3Code #35454).
+		_, wh := c.Size()
+		ui.Scroll(c).MaxHeight(min(180, max(wh*.25, 66))).Shrink(1).MinHeight(0).Children(func() {
 			for i, e := range a.stash.entries {
 				a.stashRow(c.Key(e.ID), p, key, text, i, e, now)
 			}

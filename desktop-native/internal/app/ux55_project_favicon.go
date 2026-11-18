@@ -15,6 +15,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -24,6 +25,11 @@ import (
 // ux55Fav holds each project's found favicon (a data: URL, "" for none),
 // fetched once per path; a key present with no value is being fetched.
 var ux55Fav = map[string]*string{}
+
+// ux55FavAt is when each favicon was last asked for.
+var ux55FavAt = map[string]time.Time{}
+
+const ux55FavTTL = 2 * time.Minute
 
 // ux55Image is the picture ws's tile shows: the picked image icon, else
 // the project's own favicon; nil for an emoji or the letter.
@@ -40,17 +46,28 @@ func (a *App) ux55Image(ws *api.Workspace) ui.ImageSource {
 	}
 	key := ws.ID + "\x00" + ws.Path
 	v, seen := ux55Fav[key]
-	if !seen && a.client != nil {
-		ux55Fav[key] = nil
+	// An icon added to the project later shows up within ux55FavTTL,
+	// without a restart; the old one stays meanwhile.
+	stale := seen && v != nil && time.Since(ux55FavAt[key]) > ux55FavTTL
+	if (!seen || stale) && a.client != nil {
+		if !seen {
+			ux55Fav[key] = nil
+		}
+		ux55FavAt[key] = time.Now()
 		cl, ctx, id := a.client, a.ctx, ws.ID
 		go func() {
 			u, err := cl.WorkspaceFavicon(ctx, id)
 			a.update(func() {
 				if err != nil {
-					delete(ux55Fav, key) // ask again next time
+					if !stale {
+						delete(ux55Fav, key) // ask again next time
+					}
 					return
 				}
-				ux55Fav[key] = &u
+				if old := ux55Fav[key]; old == nil || *old != u {
+					ux55Fav[key] = &u
+				}
+				ux55FavAt[key] = time.Now()
 			})
 		}()
 	}
