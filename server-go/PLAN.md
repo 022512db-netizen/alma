@@ -10395,12 +10395,28 @@ handed back to /turn/tool.
   The hub's request is not cancelled by a stopped turn, as in Node.
   Contract: ct_chrome_relay_tools_test.go (golden, recorded in node
   mode).
+- Hashline mode (Settings → Tools → hashline edit; native_hashline.go):
+  Read tags each line `LINE#HASH:` and the hashline Edit (tagged kind
+  EditHashline, since its name is Edit) runs in Go when Node sends
+  nativeTools.hashline (a local root, the setting on at prepare, and
+  ALMA_NODE_HASHLINE_TOOLS not 1). The hash, the tag parser and
+  applyHashlineEdits are copies of hashline.ts, pinned by
+  testdata/hashline_cases.json (electron/tools/hashline.go.test.ts,
+  UPDATE_HASHLINE_FIXTURE=1). Every throw in Node (a bad tag, a line out
+  of range, an inverted range, replace without pos), a line with a code
+  point Go's Unicode tables don't have, invalid UTF-8 and a non-regular
+  file go to Node. Known difference: Go fixes the mode at prepare, Node
+  reads the setting per call, so a toggle mid-turn takes effect at the
+  next turn in Go. Reachability fix in the same step: builtInTools'
+  `get Edit()` was read once by wrapToolsWithHooks at import, before
+  settings load, so hashline mode tagged Read lines while the model kept
+  the str_replace Edit; Edit is now a getter on the wrapped set.
+  Contract: ct_hashline_tools_test.go.
 - Still handed to Node over /turn/tool (checked against builtInTools,
   2026-11-19):
   - every Browser* tool outside the native app (Electron's
     BrowserWindow);
   - the 10 Presentation* tools;
-  - hashline Edit, and Read while hashline is on;
   - run_script (PTC) and plugin tools.
   - notebookEdit, enterPlanMode, exitPlanMode, operateMemory,
     createThread and deleteThread are in electron/tools but not in

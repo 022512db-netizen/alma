@@ -199,7 +199,7 @@ const strReplaceTool = tool({
         });
     },
 });
-tagNativeTool(strReplaceTool, 'Edit'); // go-bridge(turns): native.go (the hashline tool stays in Node)
+tagNativeTool(strReplaceTool, 'Edit'); // go-bridge(turns): native.go
 
 // ============================================================================
 // Hashline mode
@@ -231,7 +231,7 @@ const hashlineOutputSchema = z.object({
     firstChangedLine: z.number().optional(),
 });
 
-const hashlineEditTool = tool({
+export const hashlineEditTool = tool({
     description: `Applies precise file edits by referencing LINE#ID tags from read output. Each tag uniquely identifies a line.
 
 WORKFLOW: Read file → get LINE#ID tags → submit edits referencing those tags.
@@ -300,6 +300,9 @@ Tags MUST match the most recent read output. Stale tags are rejected with update
         });
     },
 });
+
+// go-bridge(turns): native_hashline.go (the tool is named Edit; the tag tells Go which one).
+tagNativeTool(hashlineEditTool, 'EditHashline');
 
 // ============================================================================
 // Export: dynamically selects mode based on setting

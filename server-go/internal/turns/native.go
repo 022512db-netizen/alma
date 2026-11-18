@@ -52,6 +52,18 @@ func nativeNeedsRoot(kind string) bool {
 	return !browserKind(kind) && !chromeRelayKind(kind)
 }
 
+// nativeKindOf: the kind Go runs a tool as ("" for none). The tag names the
+// tool, except hashline mode's Edit, tagged EditHashline (native_hashline.go).
+func nativeKindOf(def nodebridge.TurnTool) string {
+	if def.Native == nil {
+		return ""
+	}
+	if k := def.Native.Kind; k == def.Name || k == "EditHashline" && def.Name == "Edit" {
+		return k
+	}
+	return ""
+}
+
 // errNativeFallback: the call goes to Node.
 var errNativeFallback = errors.New("native tool: fall back to Node")
 
@@ -60,8 +72,8 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 	if nt == nil || def.Native == nil {
 		return nil, false, nil
 	}
-	kind := def.Native.Kind
-	if kind != def.Name {
+	kind := nativeKindOf(def)
+	if kind == "" {
 		return nil, false, nil
 	}
 	webKind := kind == "WebFetch" || kind == "WebSearch"
@@ -71,6 +83,7 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		kind == "TaskOutput" && (nt.TaskOutput == nil || !t.r.Tasks.Ready()) ||
 		browserKind(kind) && nt.Browser == nil ||
 		chromeRelayKind(kind) && (nt.ChromeRelay == nil || t.chromeRelayHost() == nil) ||
+		kind == "EditHashline" && nt.Hashline == nil ||
 		kind == "Task" && (nt.Task == nil || !t.r.Tasks.Ready() || t.r.DB == nil) ||
 		kind == "ToolSearch" && (nt.ToolSearch == nil || t.r.ToolText == nil || t.r.MCP == nil || t.r.DB == nil) || !webKind && nativeNeedsRoot(kind) && !filepath.IsAbs(nt.Root) {
 		return nil, false, nil
@@ -84,7 +97,7 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		ctx = t.ctx
 	}
 	name := def.Name
-	nw := &nativeWorkspace{root: nt.Root}
+	nw := &nativeWorkspace{root: nt.Root, hashline: nt.Hashline != nil}
 
 	var run func(context.Context) (any, error)
 	var lockPath string
@@ -108,6 +121,13 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		}
 		lockPath = p
 		run = func(context.Context) (any, error) { return nw.edit(in, p) }
+	case "EditHashline":
+		p, err := nw.resolve(in.GetString("path"))
+		if err != nil {
+			return nil, false, nil
+		}
+		lockPath = p
+		run = func(context.Context) (any, error) { return nw.editHashline(in, p) }
 	case "Grep":
 		run = func(c context.Context) (any, error) { return nw.grep(c, in) }
 	case "Glob":
@@ -395,7 +415,10 @@ func intField(in *jsjson.Object, k string) (n int, has, ok bool) {
 
 // ---- workspace paths (tools/utils.ts, local workspace) ----
 
-type nativeWorkspace struct{ root string }
+type nativeWorkspace struct {
+	root     string
+	hashline bool // Read prefixes LINE#HASH (native_hashline.go)
+}
 
 func (w *nativeWorkspace) resolve(target string) (string, error) {
 	if jsTrim(target) == "" {
@@ -461,6 +484,13 @@ func (w *nativeWorkspace) read(in *jsjson.Object) (any, error) {
 	if err != nil || !utf8.Valid(data) {
 		return nil, errNativeFallback
 	}
+	if w.hashline {
+		content, ok := readTextPageFmt(string(data), offset, limit, hashLineTag)
+		if !ok {
+			return nil, errNativeFallback
+		}
+		return jsjson.Obj("content", content), nil
+	}
 	return jsjson.Obj("content", readTextPage(string(data), offset, limit)), nil
 }
 
@@ -474,8 +504,15 @@ func nodeExtname(p string) string {
 	return base[i:]
 }
 
-// readTextPage is readTextPage.ts without formatLine (hashline mode stays in Node).
+// readTextPage is readTextPage.ts without formatLine.
 func readTextPage(text string, offset, limit int) string {
+	s, _ := readTextPageFmt(text, offset, limit, nil)
+	return s
+}
+
+// readTextPageFmt is readTextPage.ts; format is formatLine (ok=false: Node
+// formats it).
+func readTextPageFmt(text string, offset, limit int, format func(line string, n int) (string, bool)) (string, bool) {
 	lines := strings.Split(text, "\n")
 	for i := 0; i < len(lines)-1; i++ {
 		lines[i] = strings.TrimSuffix(lines[i], "\r")
@@ -485,17 +522,24 @@ func readTextPage(text string, offset, limit int) string {
 	var out []string
 	n := 0
 	for i := start; i < end; i++ {
-		next := n + len(lines[i])
+		line := lines[i]
+		if format != nil {
+			var ok bool
+			if line, ok = format(line, i+1); !ok {
+				return "", false
+			}
+		}
+		next := n + len(line)
 		if len(out) > 0 {
 			next++
 		}
 		if next > maxTextReadBytes {
 			if len(out) == 0 {
-				return "[Line " + strconv.Itoa(i+1) + " exceeds " + strconv.Itoa(maxTextReadBytes/1024) + "KB. No source content returned: line-based Read cannot paginate inside this line. Use bounded byte-range or structured extraction via Bash; this is NOT end of file.]"
+				return "[Line " + strconv.Itoa(i+1) + " exceeds " + strconv.Itoa(maxTextReadBytes/1024) + "KB. No source content returned: line-based Read cannot paginate inside this line. Use bounded byte-range or structured extraction via Bash; this is NOT end of file.]", true
 			}
 			break
 		}
-		out = append(out, lines[i])
+		out = append(out, line)
 		n = next
 	}
 	shownEnd := start + len(out)
@@ -507,7 +551,7 @@ func readTextPage(text string, offset, limit int) string {
 		}
 		content += "\n\n[Showing lines " + strconv.Itoa(start+1) + "-" + strconv.Itoa(shownEnd) + " of " + strconv.Itoa(len(lines)) + "." + stopped + " Use offset=" + strconv.Itoa(shownEnd+1) + " to continue.]"
 	}
-	return content
+	return content, true
 }
 
 // ---- Write (write.ts) ----

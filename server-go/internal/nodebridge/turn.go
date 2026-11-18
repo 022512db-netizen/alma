@@ -140,6 +140,10 @@ type TurnNativeTools struct {
 	// (native_chromerelay.go): Go owns the Chrome extension's socket
 	// (chromeRelayManager.goMode) and ALMA_NODE_CHROME_RELAY_TOOLS is not 1.
 	ChromeRelay *struct{} `json:"chromeRelay,omitempty"`
+	// Hashline is set while hashline edit mode is on (tools.hashlineEdit)
+	// and ALMA_NODE_HASHLINE_TOOLS is not 1: Go's Read prefixes LINE#HASH
+	// and Go runs the hashline Edit tool (native_hashline.go).
+	Hashline *struct{} `json:"hashline,omitempty"`
 }
 
 // TurnNativeTask: Run is set when Go may run the subagent itself too

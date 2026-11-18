@@ -4,7 +4,8 @@ import { bashTool } from './bash';
 import { globTool } from './glob';
 import { grepTool } from './grep';
 import { readTool } from './read';
-import { getEditTool } from './edit';
+import { editTool as strReplaceTool, hashlineEditTool } from './edit';
+import { isHashlineEnabled } from './utils';
 import { writeTool } from './write';
 import { bashOutputTool } from './bashOutput';
 import { killShellTool } from './killShell';
@@ -68,9 +69,8 @@ const rawBuiltInTools = {
     // File operations
     Read: readTool,
     Write: writeTool,
-    get Edit() {
-        return getEditTool();
-    },
+    // Swapped for the hashline tool by the getter below while the setting is on.
+    Edit: strReplaceTool as typeof strReplaceTool | typeof hashlineEditTool,
     // File search
     Glob: globTool,
     Grep: grepTool,
@@ -132,6 +132,18 @@ const rawBuiltInTools = {
 
 // Wrap all built-in tools with plugin hook triggers
 export const builtInTools = wrapToolsWithHooks(rawBuiltInTools);
+
+// Edit follows Settings → Tools → hashline edit on every read. (A getter in
+// rawBuiltInTools does not survive wrapToolsWithHooks: it was read once at
+// import, before settings load, so hashline mode kept the str_replace Edit
+// while Read tagged lines.)
+const wrappedStrReplaceEdit = builtInTools.Edit;
+const wrappedHashlineEdit = wrapToolsWithHooks({ Edit: hashlineEditTool }).Edit;
+Object.defineProperty(builtInTools, 'Edit', {
+    get: () => (isHashlineEnabled() ? wrappedHashlineEdit : wrappedStrReplaceEdit),
+    enumerable: true,
+    configurable: true,
+});
 
 export type BuiltInToolSet = typeof builtInTools;
 export { WORKSPACE_ROOT };

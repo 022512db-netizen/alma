@@ -195,7 +195,7 @@ export interface GoTurnHost {
      */
     nativeTools?(turn: TurnContext, prepared: PreparedTurnRequest): Record<string, unknown> | null;
     /**
-     * Whether Go may run this tagged built-in (Read: not in hashline mode; the
+     * Whether Go may run this tagged built-in (Read and EditHashline in hashline mode: with a `hashline` config; the
      * shell tools only when nativeTools carries a `bash` config).
      */
     nativeToolAllowed?(kind: string, nativeTools: Record<string, unknown>): boolean;
@@ -613,7 +613,9 @@ export async function toolSchemas(
         const mcp = safetyMode ? t[MCP_TOOL_META] : undefined;
         if (isRecord(mcp)) entry.mcp = { ...mcp, safetyMode: safetyMode!(name) };
         const kind = native ? t[NATIVE_TOOL] : undefined;
-        if (typeof kind === 'string' && kind === name && native!.allowed(kind)) entry.native = { kind, safetyMode: native!.safetyMode(name) };
+        // Hashline mode's Edit is tagged EditHashline (edit.ts).
+        if (typeof kind === 'string' && (kind === name || (kind === 'EditHashline' && name === 'Edit')) && native!.allowed(kind))
+            entry.native = { kind, safetyMode: native!.safetyMode(name) };
         out.push(entry);
     }
     return out;

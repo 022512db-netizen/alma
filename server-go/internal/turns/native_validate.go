@@ -47,6 +47,7 @@ type nvField struct {
 	item     []nvField // nvObjArray's element schema
 	maxItems int       // nvObjArray's .max(n) (0: none)
 	minItems int       // nvObjArray's .min(n)
+	nullable bool      // .nullable(): null passes as null
 }
 
 func nvStr(name string) nvField { return nvField{name: name, kind: nvString} }
@@ -77,6 +78,16 @@ var nativeSchemas = map[string][]nvField{
 		{name: "old_string", kind: nvString, minLen: 1},
 		nvDef(nvStr("new_string"), ""),
 		nvDef(nvField{name: "replace_all", kind: nvBool}, false),
+	},
+	// edit.ts hashlineInputSchema (hashline mode's Edit).
+	"EditHashline": {
+		nvStr("path"),
+		{name: "edits", kind: nvObjArray, minItems: 1, item: []nvField{
+			{name: "op", kind: nvString, enum: []string{"replace", "append", "prepend"}},
+			nvOpt(nvStr("pos")),
+			nvOpt(nvStr("end")),
+			{name: "lines", kind: nvStrArray, optional: true, nullable: true},
+		}},
 	},
 	"Grep": {
 		{name: "pattern", kind: nvString, minLen: 1},
@@ -207,6 +218,10 @@ func nvObject(fields []nvField, v any) (*jsjson.Object, bool) {
 				continue
 			}
 			return nil, false
+		}
+		if x == nil && f.nullable {
+			out.Set(f.name, nil)
+			continue
 		}
 		val, ok := f.check(x)
 		if !ok {

@@ -12,6 +12,7 @@ export function tagNativeTool<T extends object>(
         | 'Read'
         | 'Write'
         | 'Edit'
+        | 'EditHashline'
         | 'Grep'
         | 'Glob'
         | 'Bash'

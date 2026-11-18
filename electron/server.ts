@@ -16877,6 +16877,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 // subagent itself (go-task-run.ts; ALMA_NODE_TASK_RUN=1: executeAgent runs it).
                 if (goTasksMirrorOn() && GO_TASKS_STORE && process.env.ALMA_NODE_TASK !== '1')
                     Object.assign(ask, { task: process.env.ALMA_NODE_TASK_RUN === '1' ? {} : { run: true } });
+                // Hashline mode: Go's Read prefixes LINE#HASH and Go runs the hashline Edit (native_hashline.go).
+                if (isHashlineEnabled() && process.env.ALMA_NODE_HASHLINE_TOOLS !== '1') Object.assign(ask, { hashline: {} });
                 // Browser*: in the native app's server they go to the in-app browser host, which Go holds (native_browser.go).
                 if (usesNativeIabBrowser() && process.env.ALMA_NODE_BROWSER_TOOLS !== '1') Object.assign(ask, { browser: {} });
                 // ChromeRelay*: Go owns the extension's socket, so Go runs them on its hub (native_chromerelay.go).
@@ -16930,7 +16932,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         ? false
                         : kind === 'Bash' || kind === 'BashOutput' || kind === 'KillShell'
                           ? cfg.bash !== undefined
-                          : kind !== 'Read' || !isHashlineEnabled(),
+                          : kind === 'EditHashline'
+                            ? cfg.hashline !== undefined
+                            : kind !== 'Read' || !isHashlineEnabled() || cfg.hashline !== undefined,
             // go-bridge(turns): native_bash.go
             bashGate: (command, cwd, toolCallId, abortSignal) => bashApprovalGate(command, cwd, toolCallId, abortSignal),
             bashStream: (toolCallId, chunk) => getBashStreamingInfo()?.onStream(toolCallId, -1, chunk),

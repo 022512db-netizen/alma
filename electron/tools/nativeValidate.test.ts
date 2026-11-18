@@ -9,7 +9,7 @@ import { attemptCompletionTool } from './attemptCompletion';
 import { bashTool } from './bash';
 import { browserClickTool, browserEvalTool, browserOpenTool, browserTypeTool } from './browser';
 import { bashOutputTool } from './bashOutput';
-import { editTool } from './edit';
+import { editTool, hashlineEditTool } from './edit';
 import { barChartTool, pieChartTool, widgetReadmeTool, widgetRendererTool } from './generativeUI';
 import { globTool } from './glob';
 import { grepTool } from './grep';
@@ -35,6 +35,7 @@ const tools = {
     Read: readTool,
     Write: writeTool,
     Edit: editTool,
+    EditHashline: hashlineEditTool,
     Grep: grepTool,
     Glob: globTool,
     Bash: bashTool,

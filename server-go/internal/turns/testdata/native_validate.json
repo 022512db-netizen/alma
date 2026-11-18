@@ -16,6 +16,10 @@
       "new_string",
       "replace_all"
     ],
+    "EditHashline": [
+      "path",
+      "edits"
+    ],
     "Grep": [
       "pattern",
       "path",
@@ -1448,6 +1452,176 @@
     {
       "tool": "BrowserEval",
       "input": {},
+      "output": null
+    },
+    {
+      "tool": "EditHashline",
+      "input": {
+        "path": "a.txt",
+        "edits": [
+          {
+            "op": "replace",
+            "pos": "1#ZZ",
+            "lines": [
+              "x"
+            ],
+            "extra": 1
+          }
+        ],
+        "more": true
+      },
+      "output": {
+        "path": "a.txt",
+        "edits": [
+          {
+            "op": "replace",
+            "pos": "1#ZZ",
+            "lines": [
+              "x"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "tool": "EditHashline",
+      "input": {
+        "path": "a.txt",
+        "edits": [
+          {
+            "op": "replace",
+            "pos": "1#ZZ",
+            "lines": null
+          }
+        ]
+      },
+      "output": {
+        "path": "a.txt",
+        "edits": [
+          {
+            "op": "replace",
+            "pos": "1#ZZ",
+            "lines": null
+          }
+        ]
+      }
+    },
+    {
+      "tool": "EditHashline",
+      "input": {
+        "edits": [
+          {
+            "lines": [
+              "a"
+            ],
+            "end": "2#ZZ",
+            "op": "append",
+            "pos": "1#ZZ"
+          },
+          {
+            "op": "prepend"
+          }
+        ],
+        "path": "a.txt"
+      },
+      "output": {
+        "path": "a.txt",
+        "edits": [
+          {
+            "op": "append",
+            "pos": "1#ZZ",
+            "end": "2#ZZ",
+            "lines": [
+              "a"
+            ]
+          },
+          {
+            "op": "prepend"
+          }
+        ]
+      }
+    },
+    {
+      "tool": "EditHashline",
+      "input": {
+        "path": "a.txt",
+        "edits": []
+      },
+      "output": null
+    },
+    {
+      "tool": "EditHashline",
+      "input": {
+        "path": "a.txt",
+        "edits": [
+          {
+            "op": "delete",
+            "pos": "1#ZZ"
+          }
+        ]
+      },
+      "output": null
+    },
+    {
+      "tool": "EditHashline",
+      "input": {
+        "edits": [
+          {
+            "op": "append"
+          }
+        ]
+      },
+      "output": null
+    },
+    {
+      "tool": "EditHashline",
+      "input": {
+        "path": "a.txt",
+        "edits": [
+          {
+            "op": "append",
+            "lines": [
+              1
+            ]
+          }
+        ]
+      },
+      "output": null
+    },
+    {
+      "tool": "EditHashline",
+      "input": {
+        "path": "a.txt",
+        "edits": [
+          {
+            "op": "append",
+            "pos": 5
+          }
+        ]
+      },
+      "output": null
+    },
+    {
+      "tool": "EditHashline",
+      "input": {
+        "path": "a.txt",
+        "edits": {
+          "op": "append"
+        }
+      },
+      "output": null
+    },
+    {
+      "tool": "EditHashline",
+      "input": {
+        "path": "a.txt",
+        "edits": [
+          {
+            "op": "append",
+            "pos": null
+          }
+        ]
+      },
       "output": null
     }
   ]
