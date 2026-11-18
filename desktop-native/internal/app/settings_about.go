@@ -506,6 +506,15 @@ func (a *App) aboutDownload() {
 	u.status, u.transferred, u.total, u.bps = "downloading", 0, 0, 0
 	u.sampleAt, u.sampleBytes = time.Now(), 0
 	go func() {
+		// The offer can be half an hour old: ask again, so a release that
+		// came out since is the one downloaded (after T3Code #37476). A
+		// failed check keeps the offer in hand.
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		if fresh, err := pkgCheck(ctx); err == nil && fresh != nil {
+			up = fresh
+			a.update(func() { u.pending, u.version = fresh, fresh.Version })
+		}
+		cancel()
 		var mu sync.Mutex
 		last := time.Time{}
 		err := up.Install(context.Background(), func(done, total int64) {
