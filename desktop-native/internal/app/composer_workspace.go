@@ -300,6 +300,14 @@ func cmpWsChip(ws *api.CmpWorkspace, icon *ui.SVG) (string, *ui.SVG, float32) {
 	return cmpWsName(ws), icon, 78
 }
 
+// cmpWsChipShrink lets the chip give up room in a narrow toolbar before
+// the model button does: its name truncates down to the glyph, so a long
+// worktree folder no longer crushes the model and the context gauge
+// (Discord: WSFcloud).
+func cmpWsChipShrink(b ui.Element) {
+	b.MinWidth(26).Shrink(8).Clip()
+}
+
 // cmpWorkspace is the trigger and its card.
 func (a *App) cmpWorkspace(c *ui.Context, p *theme.Palette, key string, disabled bool) {
 	w := a.cmpWs()
@@ -345,10 +353,11 @@ func (a *App) cmpWorkspace(c *ui.Context, p *theme.Palette, key string, disabled
 	if hasWs {
 		name, chipIcon, maxW = cmpWsChip(cur, icon)
 	}
+	cmpWsChipShrink(b)
 	b.Children(func() {
-		ui.Icon(c, chipIcon).Size(13, 13).TextColor(fg)
+		ui.Icon(c, chipIcon).Size(13, 13).Shrink(0).TextColor(fg)
 		if hasWs && !isDefault {
-			ui.Text(c, name).FontSize(11).FontWeight(500).LineHeight(1.3).MaxWidth(maxW).MaxLines(1).Ellipsis("…").TextColor(fg)
+			ui.Text(c, name).FontSize(11).FontWeight(500).LineHeight(1.3).MaxWidth(maxW).MinWidth(0).Shrink(1).MaxLines(1).Ellipsis("…").TextColor(fg)
 		}
 		if hostDown {
 			ui.Box(c).Size(4.875, 4.875).Radius(2.4375).Background(cmpAmber500).Shrink(0)
@@ -390,10 +399,11 @@ func (a *App) cmpWsLocked(c *ui.Context, p *theme.Palette, cur *api.CmpWorkspace
 	a.mrTooltip(c, p, b, "ws-locked", mrTop, 300, true, func() { mrWsLockedTip(c, p, cur, sel.artifacts, hostDown, w.hostErr[hostID]) }) // mr_tips.go
 	fg := p.Foreground.Alpha(0.85)
 	name, chipIcon, maxW := cmpWsChip(cur, icon)
+	cmpWsChipShrink(b)
 	b.Opacity(0.6).Children(func() {
-		ui.Icon(c, chipIcon).Size(13, 13).TextColor(fg)
+		ui.Icon(c, chipIcon).Size(13, 13).Shrink(0).TextColor(fg)
 		if !isDefault {
-			ui.Text(c, name).FontSize(11).FontWeight(500).LineHeight(1.3).MaxWidth(maxW).MaxLines(1).Ellipsis("…").TextColor(fg)
+			ui.Text(c, name).FontSize(11).FontWeight(500).LineHeight(1.3).MaxWidth(maxW).MinWidth(0).Shrink(1).MaxLines(1).Ellipsis("…").TextColor(fg)
 		}
 		if hostDown {
 			ui.Box(c).Size(4.875, 4.875).Radius(2.4375).Background(cmpAmber500).Shrink(0)
