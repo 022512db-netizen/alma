@@ -160,10 +160,12 @@ func (a *App) sbIconButton(c *ui.Context, p *theme.Palette, icon *ui.SVG, label 
 }
 
 // sbResizeHandle is the card's right edge: w-1, bg-border/50 on hover,
-// /70 while dragging; a double click resets the width.
+// /70 while dragging; a double click resets the width. Its cursor is
+// the side panels' column resize, so every panel edge reads the same
+// (after T3Code #33083).
 func (a *App) sbResizeHandle(c *ui.Context, p *theme.Palette) {
 	s := &a.sb
-	h := ui.Box(c.Key("sbResize")).Absolute().Right(0).Top(0).Bottom(0).Width(3.25).Cursor(ui.CursorResizeEW)
+	h := ui.Box(c.Key("sbResize")).Absolute().Right(0).Top(0).Bottom(0).Width(3.25).Cursor(ui.CursorResizeColumn)
 	if !s.resizing {
 		szTitleTip(c, p, h, sbDividerHint()) // title={t('layout.dividerHint')}
 	}
