@@ -384,8 +384,8 @@ private struct BottomBand<Band: View>: ViewModifier {
 /// (9pt) under a flat veil smeared the rows into a sharp-plus-ghost
 /// double image just above the bars. Now the blur is strong (22pt) and
 /// reaches it within 80pt, and the veil rises with it, so a row
-/// dissolves on its way down instead of doubling. The blur starts 28pt
-/// above the band, below the scroll-to-end arrow, which stays sharp.
+/// dissolves on its way down instead of doubling. The blur starts at the
+/// band's top edge, never above it: the message text above stays sharp.
 private struct BottomGlassFade: View {
     static let page = Theme.Surface.background
     /// Past the band's bottom edge, a fixed overhang as well as
@@ -395,9 +395,11 @@ private struct BottomGlassFade: View {
     static let overhang: CGFloat = 60
 
     struct Look {
-        /// Above the band: where the blur starts, so the rows are already
-        /// soft when they reach the first bar.
-        var lead: CGFloat = 28
+        /// Above the band: where the blur starts. 0: the scroll view's
+        /// bottom inset ends at the band's top, so a transcript at rest sits
+        /// wholly above it, and anything blurred above that edge is the
+        /// last lines of the last message (28 blurred them on a device).
+        var lead: CGFloat = 0
         /// From that start, the points it takes to reach full strength.
         var ramp: CGFloat = 80
         /// Full strength, in points.
