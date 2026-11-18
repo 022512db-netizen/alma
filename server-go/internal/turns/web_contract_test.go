@@ -196,3 +196,33 @@ func TestReserveCitationBlock(t *testing.T) {
 		t.Fatalf("same turn: %d %d", a, b)
 	}
 }
+
+// TestSerpLooksRelevant mirrors webSearch.test.ts's serpLooksRelevant cases.
+func TestSerpLooksRelevant(t *testing.T) {
+	const query = "S16 全球总决赛 冠军 战队"
+	titles := func(ts ...string) []serpResult {
+		var out []serpResult
+		for i, title := range ts {
+			out = append(out, serpResult{title: title, url: "https://example.com/" + string(rune('a'+i))})
+		}
+		return out
+	}
+	for _, c := range []struct {
+		query   string
+		results []serpResult
+		want    bool
+	}{
+		{query, titles("World of Solitaire", "哔哩哔哩 - bilibili", "即梦AI - 一站式AI创作平台", "Asia-Pacific Economic Cooperation"), false},
+		{query, titles("2026英雄联盟全球总决赛_百度百科", "BLG夺得S16全球总决赛冠军", "英雄联盟S16赛程", "Some unrelated page"), true},
+		{"who won worlds 2026", titles("BLG wins Worlds 2026"), true},
+		{"the of", titles("anything"), true},
+	} {
+		got, ok := serpLooksRelevant(c.query, c.results)
+		if !ok || got != c.want {
+			t.Errorf("serpLooksRelevant(%q) = %v, %v; want %v", c.query, got, ok, c.want)
+		}
+	}
+	if _, ok := serpLooksRelevant("ΣΟΦΙΑ", titles("x")); ok {
+		t.Errorf("a capital sigma should fall back to Node")
+	}
+}

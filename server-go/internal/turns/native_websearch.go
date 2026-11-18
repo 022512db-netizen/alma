@@ -45,8 +45,11 @@ var webSearchDefaultSkipped = []string{"reddit.com", "x.com", "twitter.com", "yo
 // serpURL is collectSerpResultsHttp's engine URL.
 func serpURL(engine, q string) string {
 	enc := jsEncodeURIComponent(q)
-	if engine == "DuckDuckGo" {
+	switch engine {
+	case "DuckDuckGo":
 		return "https://html.duckduckgo.com/html/?q=" + enc
+	case "360 Search":
+		return "https://www.so.com/s?q=" + enc
 	}
 	return "https://www.bing.com/search?q=" + enc
 }
@@ -416,9 +419,13 @@ func (ws *webSearcher) httpGet(ctx context.Context, rawURL string) (page, conten
 // collectSerp is collectSerpResultsHttp.
 func (ws *webSearcher) collectSerp(ctx context.Context, query string) ([]serpResult, error) {
 	var errs []string
-	for _, engine := range []struct{ name, host string }{{"DuckDuckGo", "duckduckgo.com"}, {"Bing", "bing.com"}} {
+	cjk := strings.IndexFunc(query, isCJK) >= 0
+	for _, engine := range httpSerpEngines {
 		if ctx.Err() != nil {
 			break
+		}
+		if engine.cjkOnly && !cjk {
+			continue
 		}
 		page, _, final, err := ws.httpGet(ctx, serpURL(engine.name, query))
 		var results []serpResult
@@ -427,9 +434,12 @@ func (ws *webSearcher) collectSerp(ctx context.Context, query string) ([]serpRes
 			d := &domDoc{root: doc, address: final}
 			var raw []serpResult
 			var ok bool
-			if engine.name == "DuckDuckGo" {
+			switch engine.name {
+			case "DuckDuckGo":
 				raw, ok = duckDuckGoSerp(d)
-			} else {
+			case "360 Search":
+				raw, ok = so360Serp(d)
+			default:
 				raw, ok = bingSerp(d)
 			}
 			if !ok {
@@ -464,6 +474,14 @@ func (ws *webSearcher) collectSerp(ctx context.Context, query string) ([]serpRes
 			continue
 		}
 		if len(results) > 0 {
+			relevant, ok := serpLooksRelevant(query, results)
+			if !ok {
+				return nil, errNativeFallback
+			}
+			if !relevant {
+				errs = append(errs, engine.name+": results unrelated to the query (a bot-check page)")
+				continue
+			}
 			return results, nil
 		}
 		errs = append(errs, engine.name+": no results")
@@ -481,6 +499,118 @@ func (ws *webSearcher) collectSerp(ctx context.Context, query string) ([]serpRes
 		}
 	}
 	return nil, nil
+}
+
+// httpSerpEngines is HTTP_SERP_ENGINES: 360 Search is tried for CJK queries
+// only, where DuckDuckGo is often unreachable.
+var httpSerpEngines = []struct {
+	name, host string
+	cjkOnly    bool
+}{{"DuckDuckGo", "duckduckgo.com", false}, {"360 Search", "so.com", true}, {"Bing", "bing.com", false}}
+
+// isCJK is a rune of CJK_RE.
+func isCJK(r rune) bool {
+	return r >= 0x3040 && r <= 0x30ff || r >= 0x3400 && r <= 0x4dbf || r >= 0x4e00 && r <= 0x9fff || r >= 0xac00 && r <= 0xd7af
+}
+
+var queryStopwords = map[string]bool{}
+
+func init() {
+	for _, w := range strings.Fields("a an and are as at be by did do does for from how in is it of on or the to was were what when where which who whom why will with") {
+		queryStopwords[w] = true
+	}
+}
+
+// serpLower is toLowerCase; ok=false for a capital sigma, whose final form
+// JS picks by context and Go does not.
+func serpLower(s string) (string, bool) {
+	if strings.ContainsRune(s, '\u03a3') {
+		return "", false
+	}
+	return jsLower(s), true
+}
+
+// queryTerms is queryTerms: latin/digit words of two or more characters that
+// are not stopwords, and CJK character bigrams (a lone CJK character as is).
+func queryTerms(query string) ([]string, bool) {
+	lower, ok := serpLower(query)
+	if !ok {
+		return nil, false
+	}
+	var terms []string
+	seen := map[string]bool{}
+	add := func(t string) {
+		if !seen[t] {
+			seen[t] = true
+			terms = append(terms, t)
+		}
+	}
+	isWordStart := func(c byte) bool { return c >= 'a' && c <= 'z' || c >= '0' && c <= '9' }
+	isWord := func(c byte) bool { return isWordStart(c) || c == '.' || c == '+' || c == '#' || c == '-' }
+	for i := 0; i < len(lower); {
+		if !isWordStart(lower[i]) {
+			i++
+			continue
+		}
+		j := i + 1
+		for j < len(lower) && isWord(lower[j]) {
+			j++
+		}
+		if w := lower[i:j]; len(w) >= 2 && !queryStopwords[w] {
+			add(w)
+		}
+		i = j
+	}
+	var run []rune
+	flush := func() {
+		if len(run) == 1 {
+			add(string(run))
+		}
+		for i := 0; i+1 < len(run); i++ {
+			add(string(run[i : i+2]))
+		}
+		run = run[:0]
+	}
+	for _, r := range lower {
+		if isCJK(r) {
+			run = append(run, r)
+		} else {
+			flush()
+		}
+	}
+	flush()
+	return terms, true
+}
+
+// serpLooksRelevant is serpLooksRelevant: a result page where hardly any
+// result shares a term with the query is the unrelated page an engine serves
+// a scraper (a bot check), not an answer.
+func serpLooksRelevant(query string, results []serpResult) (relevant, ok bool) {
+	terms, ok := queryTerms(query)
+	if !ok {
+		return false, false
+	}
+	if len(terms) == 0 || len(results) == 0 {
+		return true, true
+	}
+	matching := 0
+	for _, r := range results {
+		text := r.title + " "
+		if r.snippet != nil {
+			text += *r.snippet
+		}
+		lower, ok := serpLower(text)
+		if !ok {
+			return false, false
+		}
+		for _, t := range terms {
+			if strings.Contains(lower, t) {
+				matching++
+				break
+			}
+		}
+	}
+	return matching > 0 && matching*3 >= len(results), true
 }
 
 func decodeDuckDuckGoRedirect(input string) (string, bool) {
@@ -1018,6 +1148,55 @@ func bingSerp(d *domDoc) ([]serpResult, bool) {
 	}
 	return results, true
 }
+
+// so360Serp is so360SerpExtractor: organic results (li.res-list) only, the
+// target taken from data-mdurl (href is an opaque so.com/link redirect).
+func so360Serp(d *domDoc) ([]serpResult, bool) {
+	var results []serpResult
+	seen := map[string]bool{}
+	for _, li := range d.querySelectorAll(d.root, so360List) {
+		a := d.querySelector(li, so360Anchor)
+		if a == nil {
+			continue
+		}
+		title := jsCollapse(htmlmd.TextContent(a))
+		href, _ := htmlmd.Attr(a, "data-mdurl")
+		if href == "" {
+			h, ok := d.anchorHref(a)
+			if !ok {
+				return nil, false
+			}
+			href = h
+		}
+		if title == "" || href == "" || seen[href] {
+			continue
+		}
+		seen[href] = true
+		var snippet *string
+		for _, sel := range so360SnippetSelect {
+			n := d.querySelector(li, sel)
+			if n == nil {
+				continue
+			}
+			if text := jsCollapse(htmlmd.TextContent(n)); text != "" {
+				s, ok := ellipsize(text, 280, 277)
+				if !ok {
+					return nil, false
+				}
+				snippet = &s
+				break
+			}
+		}
+		results = append(results, serpResult{title: title, url: href, snippet: snippet})
+	}
+	return results, true
+}
+
+var (
+	so360List          = mustSel(`li.res-list`)
+	so360Anchor        = mustSel(`h3.res-title a`)
+	so360SnippetSelect = []*selGroup{mustSel(`[data-result-summary]`), mustSel(`.res-desc`), mustSel(`.res-rich`)}
+)
 
 // ---- a DOM view with domino's selector semantics ----
 

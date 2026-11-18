@@ -8,6 +8,9 @@ vi.mock('electron', () => ({
     screen: { getAllDisplays: () => [] },
     shell: {},
     session: { fromPartition: () => ({}) },
+    // secretsService reads these at import time (the headless shim's keychain first).
+    keychainSafeStorage: undefined,
+    safeStorage: { isEncryptionAvailable: () => false },
 }));
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

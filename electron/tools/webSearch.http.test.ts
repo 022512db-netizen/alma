@@ -92,7 +92,7 @@ describe('WebSearch over HTTP (headless / native desktop)', () => {
             throw new Error(`unexpected fetch ${url}`);
         });
 
-        const results = await __webSearchInternal.performSearch({ query: 'something', max_results: 5, include_markdown: false });
+        const results = await __webSearchInternal.performSearch({ query: 'bing result', max_results: 5, include_markdown: false });
 
         expect(results).toHaveLength(1);
         expect(results[0]).toMatchObject({ url: 'https://bing-result.example/page', title: 'Bing page' });
