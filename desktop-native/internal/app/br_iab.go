@@ -376,6 +376,8 @@ func (a *App) brIabHandle(r api.BrIabRequest) (int, any) {
 	case "navigate":
 		a.c4PipNoteThread(ws, brIabStr(body, "thread")) // c4_pip.go
 		return a.brIabNavigate(ws, brIabStr(body, "url"), brIabStr(body, "env"))
+	case "scrape":
+		return a.brIabScrape(body) // br_iab_scrape.go: WebSearch's result page
 	}
 	b, err := a.brIabTargetFor(ws)
 	throws := map[string]bool{"info": true, "reload": true, "back": true, "forward": true, "screenshot": true, "cdp": true, "dom-click": true, "dom-type": true}

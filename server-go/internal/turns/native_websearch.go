@@ -10,6 +10,7 @@ package turns
 import (
 	"context"
 	"errors"
+	"log"
 	"regexp"
 	"strconv"
 	"strings"
@@ -22,6 +23,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/htmlmd"
 	"github.com/yetone/alma/server-go/internal/jsurl"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/providers"
 )
 
@@ -132,10 +134,22 @@ func countPreviousWebSearchResults(msgs []ai.ModelMessage) int {
 type webSearcher struct {
 	get       func(ctx context.Context, rawURL string, headers []providers.Header) (*providers.FetchResult, error)
 	userAgent string
+	// engine is Settings → Web Search's engine; "google" reads Google's
+	// page in the app's web view through host (native_websearch_google.go),
+	// and redirect resolves its /goto links.
+	engine   string
+	host     IABHost
+	redirect func(ctx context.Context, rawURL string) string
 }
 
-func (t *turn) nativeWebSearch(ctx context.Context, in *jsjson.Object, ua string, msgs []ai.ModelMessage) (any, error) {
-	ws := &webSearcher{get: t.webGet, userAgent: ua}
+func (t *turn) nativeWebSearch(ctx context.Context, in *jsjson.Object, web *nodebridge.TurnNativeWeb, msgs []ai.ModelMessage) (any, error) {
+	ws := &webSearcher{get: t.webGet, userAgent: web.UserAgent, engine: web.Engine}
+	if web.Engine == "google" && t.r.IAB != nil {
+		if h := t.r.IAB(); h != nil {
+			ws.host = h
+			ws.redirect = googleRedirectTarget(t.r.DB, web.UserAgent)
+		}
+	}
 	return ws.run(ctx, in, msgs, t.messageStorageID(), time.Now())
 }
 
@@ -418,6 +432,21 @@ func (ws *webSearcher) httpGet(ctx context.Context, rawURL string) (page, conten
 
 // collectSerp is collectSerpResultsHttp.
 func (ws *webSearcher) collectSerp(ctx context.Context, query string) ([]serpResult, error) {
+	if google := ws.googleViaHost(ctx, query); len(google) > 0 {
+		var results []serpResult
+		for _, r := range google {
+			if u, ok, sure := jsurl.Parse(r.url); sure && ok && !isGoogleHost(u.Hostname) {
+				results = append(results, r)
+			}
+		}
+		if relevant, ok := serpLooksRelevant(query, results); ok && relevant && len(results) > 0 {
+			return results, nil
+		}
+		log.Printf("[WebSearch] Google (app web view) results look unrelated; searching over HTTP")
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	var errs []string
 	cjk := strings.IndexFunc(query, isCJK) >= 0
 	for _, engine := range httpSerpEngines {

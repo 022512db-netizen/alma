@@ -8,6 +8,8 @@ import { tagNativeTool } from './nativeTool';
 import { applyProxyToSession, networkFetch, setupProxyAuth, TOOL_BROWSER_PARTITION, TOOL_BROWSER_USER_AGENT } from '../network';
 import { toolCookieJar } from '../toolCookieJar';
 import { toolHooksContext } from './toolHooks';
+import { iabNativeHost } from '../iab-native-host';
+import { usesNativeIabBrowser } from './nativeIabBrowser';
 
 type SearchEngine = 'google' | 'xiaohongshu';
 
@@ -372,7 +374,7 @@ const buildXiaohongshuSearchUrl = (query: string) => {
     return `https://www.xiaohongshu.com/search_result?${searchParams.toString()}`;
 };
 
-const getSearchEngineFromSettings = (): SearchEngine => {
+export const getSearchEngineFromSettings = (): SearchEngine => {
     try {
         const settings = databaseService.getSettings();
         if (settings?.settingsData) {
@@ -1062,6 +1064,87 @@ const httpGet = async (url: string, timeoutMs: number, abortSignal?: AbortSignal
     return { html: new TextDecoder('utf8').decode(limited), contentType: response.headers.get('content-type') ?? '', finalUrl: response.url || url };
 };
 
+// Google for the native desktop app's headless server: Google answers plain
+// HTTP with a page that needs JavaScript, so the app reads the result page in
+// a hidden web view of its own (the "scrape" host op, desktop-native
+// br_iab_scrape.go), as Electron does in its off-screen window. Mirrored by
+// server-go native_websearch_google.go.
+const GOOGLE_BLOCKED_JS = `location.pathname.indexOf('/sorry') === 0 || !!document.querySelector('form#captcha-form, iframe[src*="recaptcha"]')`;
+const GOOGLE_SCRAPE_TIMEOUT_MS = 20_000;
+
+const googleScrapeRequest = (query: string) => ({
+    url: buildGoogleSearchUrl(query),
+    // The whole page is parsed: the results arrive in its HTML, and the first one can be in the DOM before the rest.
+    ready: `document.readyState !== 'loading' && !!document.querySelector(${JSON.stringify(GOOGLE_RESULT_WAIT_SELECTOR)})`,
+    blocked: GOOGLE_BLOCKED_JS,
+    extract: `(${GOOGLE_SERP_EXTRACTOR_SOURCE})()`,
+    timeoutMs: GOOGLE_SCRAPE_TIMEOUT_MS,
+});
+
+const isGoogleHost = (url: string): boolean => {
+    try {
+        const host = new URL(url).hostname.toLowerCase();
+        return host.includes('google.com') || host.includes('google.co.') || host.includes('gstatic.com');
+    } catch {
+        return true;
+    }
+};
+
+/** Where a Google /goto link points: Google answers a request from its own pages (a Referer) with a redirect. */
+const googleRedirectTargetHttp = async (url: string, abortSignal?: AbortSignal): Promise<string | null> => {
+    const timeout = AbortSignal.timeout(5000);
+    try {
+        const response = await networkFetch(url, {
+            headers: { 'User-Agent': USER_AGENT, Referer: 'https://www.google.com/' },
+            redirect: 'manual',
+            signal: abortSignal ? AbortSignal.any([abortSignal, timeout]) : timeout,
+        });
+        await response.body?.cancel().catch(() => undefined);
+        if (response.status < 300 || response.status >= 400) return null;
+        const location = response.headers.get('location');
+        return location ? new URL(location, url).toString() : null;
+    } catch {
+        return null;
+    }
+};
+
+type GoogleHost = { isConnected(): boolean; request(op: string, body: unknown): Promise<{ status: number; body: unknown }> };
+
+/** Google's results through the app's web view; [] when there are none to give (the caller then searches over HTTP). */
+const collectGoogleViaNativeHost = async (
+    query: string,
+    host: GoogleHost,
+    abortSignal?: AbortSignal,
+    resolveRedirect: (url: string, abortSignal?: AbortSignal) => Promise<string | null> = googleRedirectTargetHttp
+): Promise<BaseResult[]> => {
+    if (!host.isConnected()) return [];
+    const { status, body } = await host.request('scrape', googleScrapeRequest(query));
+    const reply = (body && typeof body === 'object' ? body : {}) as { success?: unknown; value?: unknown; error?: unknown };
+    if (status !== 200 || reply.success !== true || !Array.isArray(reply.value)) {
+        console.warn(`[WebSearch] Google (app web view) gave no results (${status}): ${typeof reply.error === 'string' ? reply.error : ''}`);
+        return [];
+    }
+    const raw = (reply.value as unknown[]).flatMap(item => {
+        const o = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+        if (typeof o.title !== 'string' || typeof o.url !== 'string') return [];
+        return [{ title: o.title, url: o.url, ...(typeof o.snippet === 'string' && o.snippet ? { snippet: o.snippet } : {}) }];
+    });
+    const resolved = await Promise.all(
+        sanitizeSerpResults(raw).map(async r => {
+            if (!isGoogleGotoUrl(r.url)) return r;
+            const target = await resolveRedirect(r.url, abortSignal);
+            return target && /^https?:/i.test(target) && !isGoogleGotoUrl(target) ? { ...r, url: target } : null;
+        })
+    );
+    const results = sanitizeSerpResults(resolved.filter((r): r is BaseResult => r !== null)).filter(r => !isGoogleHost(r.url));
+    console.log(`[WebSearch] Google (app web view) returned ${results.length} results`);
+    if (results.length > 0 && !serpLooksRelevant(query, results)) {
+        console.warn('[WebSearch] Google (app web view) results look unrelated; searching over HTTP');
+        return [];
+    }
+    return results;
+};
+
 /** The first engine that returns organic results wins; errors only surface when every engine failed. */
 const collectSerpResultsHttp = async (query: string, abortSignal?: AbortSignal): Promise<BaseResult[]> => {
     const errors: string[] = [];
@@ -1628,12 +1711,15 @@ const performSearch = async (
     const http = searchesOverHttp();
     // Xiaohongshu needs a browser engine (JS-rendered, signed-in); over HTTP the general web search runs instead.
     const searchEngine: SearchEngine = http ? 'google' : getSearchEngineFromSettings();
-    console.log(`[WebSearch] Using search engine: ${http ? 'HTTP (DuckDuckGo, Bing)' : searchEngine}`);
+    console.log(`[WebSearch] Using search engine: ${http ? 'Google (app web view), then HTTP (DuckDuckGo, Bing)' : searchEngine}`);
 
     let serpResults: BaseResult[];
 
     if (http) {
-        serpResults = await collectSerpResultsHttp(query, abortSignal);
+        // The native app reads Google in its own web view when Google is the engine (an app without that, or a captcha, falls through).
+        serpResults =
+            usesNativeIabBrowser() && getSearchEngineFromSettings() === 'google' ? await collectGoogleViaNativeHost(query, iabNativeHost, abortSignal) : [];
+        if (serpResults.length === 0 && !abortSignal?.aborted) serpResults = await collectSerpResultsHttp(query, abortSignal);
     } else if (searchEngine === 'xiaohongshu') {
         const xiaohongshuUrl = buildXiaohongshuSearchUrl(query);
         console.log(`[WebSearch] Search URL: ${xiaohongshuUrl}`);
@@ -1700,6 +1786,8 @@ export const __webSearchTestUtils = {
 
 export const __webSearchInternal = {
     performSearch,
+    collectGoogleViaNativeHost,
+    googleScrapeRequest,
     __googleExtractorSource: GOOGLE_SERP_EXTRACTOR_SOURCE,
     __bingExtractorSource: BING_SERP_EXTRACTOR_SOURCE,
     __braveExtractorSource: BRAVE_SERP_EXTRACTOR_SOURCE,

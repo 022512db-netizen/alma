@@ -148,3 +148,60 @@ describe('decodeBingRedirect', () => {
         expect(decodeBingRedirect('https://example.com/ck/a?u=a1aHR0cHM6')).toBe('https://example.com/ck/a?u=a1aHR0cHM6');
     });
 });
+
+// The native desktop app reads Google in a hidden web view of its own (the
+// "scrape" host op); Google's /goto links resolve with a Referer, unfollowed.
+describe('Google through the native app (collectGoogleViaNativeHost)', () => {
+    const goto = (token: string) => `https://www.google.com/goto?url=${token}`;
+    const host = (reply: { status: number; body: unknown }) => {
+        const request = vi.fn(async () => reply);
+        return { isConnected: () => true, request };
+    };
+    beforeEach(() => fetchMock.mockReset());
+
+    it('asks the app for Google, resolves /goto links and drops Google-only ones', async () => {
+        const h = host({
+            status: 200,
+            body: {
+                success: true,
+                value: [
+                    { title: 'S16 Worlds - Liquipedia', url: goto('a'), snippet: 'S16 Worlds champion' },
+                    { title: 'S16 final recap', url: 'https://news.example/s16-final' },
+                    { title: 'Broken S16 link', url: goto('b') },
+                    { title: 'S16 on Google Maps', url: 'https://maps.google.com/x' },
+                ],
+            },
+        });
+        const resolve = vi.fn(async (url: string) => (url.endsWith('=a') ? 'https://liquipedia.net/s16' : null));
+
+        const results = await __webSearchInternal.collectGoogleViaNativeHost('S16 champion', h, undefined, resolve);
+
+        expect(h.request).toHaveBeenCalledWith('scrape', __webSearchInternal.googleScrapeRequest('S16 champion'));
+        const req = __webSearchInternal.googleScrapeRequest('S16 champion');
+        expect(req.url).toBe('https://www.google.com/search?q=S16+champion');
+        expect(req.extract).toContain('MjjYud');
+        expect(results.map(r => r.url)).toEqual(['https://liquipedia.net/s16', 'https://news.example/s16-final']);
+        expect(results[0].snippet).toBe('S16 Worlds champion');
+    });
+
+    it('gives nothing when the app has no results to give (captcha, old app, not connected)', async () => {
+        const blocked = host({ status: 200, body: { success: false, blocked: true, error: 'captcha' } });
+        expect(await __webSearchInternal.collectGoogleViaNativeHost('q', blocked)).toEqual([]);
+        const old = host({ status: 404, body: { error: 'unknown op' } });
+        expect(await __webSearchInternal.collectGoogleViaNativeHost('q', old)).toEqual([]);
+        const off = { isConnected: () => false, request: vi.fn() };
+        expect(await __webSearchInternal.collectGoogleViaNativeHost('q', off)).toEqual([]);
+        expect(off.request).not.toHaveBeenCalled();
+    });
+
+    it('resolves a /goto link from its redirect, sent with a Google Referer and not followed', async () => {
+        fetchMock.mockImplementation(async () => new Response(null, { status: 302, headers: { location: 'https://liquipedia.net/s16' } }));
+        const h = host({ status: 200, body: { success: true, value: [{ title: 'S16 Worlds', url: goto('a') }] } });
+
+        const results = await __webSearchInternal.collectGoogleViaNativeHost('S16 Worlds', h);
+
+        expect(results.map(r => r.url)).toEqual(['https://liquipedia.net/s16']);
+        const call = fetchMock.mock.calls.find(([url]) => url === goto('a'));
+        expect(call?.[1]).toMatchObject({ redirect: 'manual', headers: { Referer: 'https://www.google.com/' } });
+    });
+});

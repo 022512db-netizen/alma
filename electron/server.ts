@@ -129,6 +129,7 @@ import { GoTerminalBridge, registerGoTerminalBridge } from './goTerminalBridge';
 import { coalesceLatest } from './tools/coalesceStream';
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { usesNativeIabBrowser } from './tools/nativeIabBrowser'; // go-bridge(turns): native_browser.go
+import { getSearchEngineFromSettings } from './tools/webSearch'; // go-bridge(turns): TurnNativeWeb.Engine
 import { focusedWindowShowsThread } from './notificationVisibility';
 import { indexMessageTimeClues } from './references/timeClues';
 import { setTimeClueTextGenerator } from './references/timeClueModel';
@@ -3169,7 +3170,7 @@ useGoSubagentNativeTools(ctx => {
     if (!mcpDirectAllowed(ctx)) return null;
     const root = getWorkspaceRoot();
     const local = path.isAbsolute(root) && getWorkspaceHostId() === null;
-    const web = process.env.ALMA_HEADLESS === '1' ? { web: { userAgent: TOOL_BROWSER_USER_AGENT } } : {};
+    const web = process.env.ALMA_HEADLESS === '1' ? { web: { userAgent: TOOL_BROWSER_USER_AGENT, engine: getSearchEngineFromSettings() } } : {};
     if (!local && !('web' in web)) return null;
     const config: Record<string, unknown> = {
         ...(local ? { root, ...goNativeBashConfig(ctx.threadId) } : {}),
@@ -16882,7 +16883,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 if (process.env.ALMA_GO_NATIVE_TOOLS === '0' || process.platform === 'win32') return null;
                 if (!mcpDirectAllowed({ threadId: turn.threadId, source: typeof turn.opts?.source === 'string' ? turn.opts.source : undefined })) return null;
                 // WebFetch/WebSearch fetch over HTTP only headless (webFetch.ts, webSearch.ts searchesOverHttp); they need no workspace.
-                const web = process.env.ALMA_HEADLESS === '1' ? { web: { userAgent: TOOL_BROWSER_USER_AGENT } } : {};
+                const web = process.env.ALMA_HEADLESS === '1' ? { web: { userAgent: TOOL_BROWSER_USER_AGENT, engine: getSearchEngineFromSettings() } } : {};
                 // Without a workspace path the tools' root is whatever context /turn/tool runs in.
                 const root = turn.workspacePath;
                 // AskUserQuestion: the Go server's dispatcher shows the card (askUserQuestion.ts's metadata.source).

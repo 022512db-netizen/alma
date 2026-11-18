@@ -1,0 +1,192 @@
+package turns
+
+// Google for a WebSearch in the native desktop app's server (webSearch.ts
+// collectGoogleViaNativeHost). The server is headless and Google answers
+// plain HTTP with a page that needs JavaScript, so the native app reads the
+// result page in a hidden web view of its own (the "scrape" host op,
+// desktop-native br_iab_scrape.go), as Electron does in its off-screen
+// window. Its result links are opaque /goto redirects that Google resolves
+// for a request coming from its own pages (a Referer), without following.
+//
+// Anything short of results (no host, an app without the op, a captcha, a
+// timeout) returns nil and the search goes on over HTTP as before.
+
+import (
+	"context"
+	"database/sql"
+	_ "embed"
+	"fmt"
+	"log"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/jsurl"
+	"github.com/yetone/alma/server-go/internal/providers"
+)
+
+//go:embed google_serp.js
+var googleSerpExtractJS string
+
+const (
+	googleResultWaitSelector = "#search .MjjYud, #search h3, #rso h3, div.g h3"
+	googleBlockedJS          = `location.pathname.indexOf('/sorry') === 0 || !!document.querySelector('form#captcha-form, iframe[src*="recaptcha"]')`
+	googleScrapeTimeoutMs    = 20_000
+	googleRedirectTimeout    = 5 * time.Second
+)
+
+// googleScrapeBody is the "scrape" request for query (webSearch.ts googleScrapeRequest).
+func googleScrapeBody(query string) *jsonx.Object {
+	o := jsonx.NewObject()
+	o.Set("url", "https://www.google.com/search?q="+googleQueryEscape(query))
+	// The whole page is parsed: the results arrive in its HTML, and the
+	// first one can be in the DOM before the rest.
+	o.Set("ready", "document.readyState !== 'loading' && !!document.querySelector("+jsonx.MarshalString(googleResultWaitSelector)+")")
+	o.Set("blocked", googleBlockedJS)
+	o.Set("extract", googleSerpExtractJS)
+	o.Set("timeoutMs", float64(googleScrapeTimeoutMs))
+	return o
+}
+
+// googleQueryEscape is URLSearchParams' encoding of q (space as +).
+func googleQueryEscape(q string) string {
+	var b strings.Builder
+	for i := 0; i < len(q); i++ {
+		c := q[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', strings.IndexByte("*-._", c) >= 0:
+			b.WriteByte(c)
+		case c == ' ':
+			b.WriteByte('+')
+		default:
+			fmt.Fprintf(&b, "%%%02X", c)
+		}
+	}
+	return b.String()
+}
+
+// isGoogleGotoURL is webSearch.ts isGoogleGotoUrl.
+func isGoogleGotoURL(raw string) bool {
+	u, ok, sure := jsurl.Parse(raw)
+	if !sure || !ok {
+		return false
+	}
+	h := strings.ToLower(u.Hostname)
+	return (h == "google.com" || strings.HasPrefix(h, "google.") || strings.Contains(h, ".google.")) && u.Pathname == "/goto"
+}
+
+// isGoogleHost is a hostname of Google's own (the extractor's isGoogleInternalUrl).
+func isGoogleHost(host string) bool {
+	h := strings.ToLower(host)
+	return strings.Contains(h, "google.com") || strings.Contains(h, "google.co.") || strings.Contains(h, "gstatic.com")
+}
+
+// googleViaHost asks the app's web view for Google's results; nil when
+// there are none to give.
+func (ws *webSearcher) googleViaHost(ctx context.Context, query string) []serpResult {
+	if ws.engine != "google" || ws.host == nil || !ws.host.Connected() {
+		return nil
+	}
+	status, body := ws.host.Request(ctx, "scrape", googleScrapeBody(query))
+	o, _ := jsonx.AsObject(body)
+	if status != 200 || o == nil || o.Val("success") != true {
+		msg, _ := iabErrorOf(o)
+		log.Printf("[WebSearch] Google (app web view) gave no results (%d): %s", status, msg)
+		return nil
+	}
+	arr, _ := o.Val("value").([]any)
+	var raw []serpResult
+	for _, e := range arr {
+		m, ok := jsonx.AsObject(e)
+		if !ok {
+			continue
+		}
+		r := serpResult{title: iabStr(m.Val("title")), url: iabStr(m.Val("url"))}
+		if s := iabStr(m.Val("snippet")); s != "" {
+			r.snippet = &s
+		}
+		raw = append(raw, r)
+	}
+	results, ok := sanitizeSerpResults(raw)
+	if !ok {
+		return nil
+	}
+	results = ws.resolveGoogleRedirects(ctx, results)
+	log.Printf("[WebSearch] Google (app web view) returned %d results", len(results))
+	return results
+}
+
+// resolveGoogleRedirects is webSearch.ts resolveGoogleRedirectsHttp: each
+// /goto link becomes where it points, or is dropped.
+func (ws *webSearcher) resolveGoogleRedirects(ctx context.Context, in []serpResult) []serpResult {
+	resolve := ws.redirect
+	if resolve == nil {
+		return in
+	}
+	out := make([]*serpResult, len(in))
+	var wg sync.WaitGroup
+	for i, r := range in {
+		if !isGoogleGotoURL(r.url) {
+			out[i] = &in[i]
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			target := resolve(ctx, r.url)
+			if target == "" || !httpSchemeRe.MatchString(target) || isGoogleGotoURL(target) {
+				return
+			}
+			r.url = target
+			out[i] = &r
+		}()
+	}
+	wg.Wait()
+	var kept []serpResult
+	for _, r := range out {
+		if r != nil {
+			kept = append(kept, *r)
+		}
+	}
+	kept, ok := sanitizeSerpResults(kept)
+	if !ok {
+		return nil
+	}
+	return kept
+}
+
+// googleRedirectTarget is where a /goto link points, asked as a click on a
+// Google page would (a Referer), without following; "" when it does not say.
+func googleRedirectTarget(db func() *sql.DB, userAgent string) func(ctx context.Context, rawURL string) string {
+	client := &http.Client{
+		Transport:     providers.GlobalTransport{DB: db},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	return func(ctx context.Context, rawURL string) string {
+		ctx, cancel := context.WithTimeout(ctx, googleRedirectTimeout)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, "GET", rawURL, nil)
+		if err != nil {
+			return ""
+		}
+		req.Header.Set("Referer", "https://www.google.com/")
+		if userAgent != "" {
+			req.Header.Set("User-Agent", userAgent)
+		}
+		res, err := client.Do(req)
+		if err != nil {
+			return ""
+		}
+		res.Body.Close()
+		if res.StatusCode < 300 || res.StatusCode >= 400 {
+			return ""
+		}
+		loc, err := res.Location()
+		if err != nil {
+			return ""
+		}
+		return loc.String()
+	}
+}

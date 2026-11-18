@@ -214,6 +214,9 @@ type TurnSkillBoundary struct {
 // TurnNativeWeb is what the web tools need from Node.
 type TurnNativeWeb struct {
 	UserAgent string `json:"userAgent"`
+	// Engine is Settings → Web Search's engine (getSearchEngineFromSettings):
+	// "google" has WebSearch read Google in the native app's web view.
+	Engine string `json:"engine,omitempty"`
 }
 
 // TurnNativeBash is shellManager.ts buildShellSpawn's local branch as Node

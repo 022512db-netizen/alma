@@ -229,8 +229,8 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 	case "WebFetch":
 		run = func(c context.Context) (any, error) { return t.nativeWebFetch(c, in) }
 	case "WebSearch":
-		ua := nt.Web.UserAgent
-		run = func(c context.Context) (any, error) { return t.nativeWebSearch(c, in, ua, opts.Messages) }
+		web := nt.Web
+		run = func(c context.Context) (any, error) { return t.nativeWebSearch(c, in, web, opts.Messages) }
 	default:
 		return nil, false, nil
 	}
