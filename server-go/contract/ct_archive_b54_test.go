@@ -139,5 +139,14 @@ func TestCtThreadArchiveB54(t *testing.T) {
 		needle := "[ThreadArchiver] Started in Go (B54)"
 		eventually(t, 10*time.Second, needle, func() bool { return b27Count(t, 0, needle) >= 1 })
 	}
+	// go-bridge(turn-finish): a Go turn reports its end to the Go archiver
+	// itself (internal/turns/archive.go), unless ALMA_NODE_TURN_ARCHIVE=1.
+	if b24HasLog(t) {
+		inGo := b24Turns() && os.Getenv("ALMA_NODE_TURN_ARCHIVE") != "1"
+		has := strings.Contains(b24Log(t), "[turn-finish] thread "+turn+": archive reported in Go")
+		if has != inGo {
+			t.Errorf("thread %s: Go reported the archive = %v, want %v (mode %s, ALMA_NODE_TURN_ARCHIVE=%q)", turn, has, inGo, ctServer(), os.Getenv("ALMA_NODE_TURN_ARCHIVE"))
+		}
+	}
 	goldenCompare(t, "archive_b54.golden", lines)
 }

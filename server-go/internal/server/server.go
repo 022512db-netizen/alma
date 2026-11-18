@@ -430,6 +430,15 @@ func New(cfg Config) *Server {
 			}
 			return s.ACP
 		}
+		// A Go turn reports its end to the Go archiver (s.Archive, set further
+		// down) while the archiver group is on — Node is then told so by
+		// ALMA_GO_ARCHIVE_URL and runs none of its own.
+		tr.Archive = func() func(string) {
+			if s.Archive == nil || !r.Enabled(archiver.Group) {
+				return nil
+			}
+			return s.Archive.ArchiveThread
+		}
 		s.Threads.Turns = tr
 		if s.goTurns && hasEnv(cfg.Child.Env, subagentEnv) {
 			s.subagents = tr

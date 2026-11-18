@@ -85,6 +85,10 @@ type Runner struct {
 	// Bun is the Go server's Bun sandbox for the native run_script (nil, or
 	// a nil result: Node runs run_script).
 	Bun func() BunHost
+	// Archive, when it returns non-nil, is the Go thread archiver's
+	// ArchiveThread (the archiver group on): a finished turn reports to it
+	// instead of finalizeTurn's POST to /__alma_go/archive-node.
+	Archive func() func(threadID string)
 	// OnEnd (B24) runs when a turn's runner returns, after TurnFinish.
 	OnEnd func(threadID, turnID string)
 	// SteerQueue (B28), when set, is the registry's steering queue for a
@@ -708,6 +712,7 @@ func (t *turn) run() {
 	if outcome != nil {
 		req.CapturedError = capturedErr
 		outcome.UsageRecordByGo = usageRecordInGo() && t.r.DB != nil && t.r.DB() != nil
+		outcome.ArchiveByGo = t.r.archiver() != nil
 	}
 	// Only an error path reads turn.lastSentModelMessages
 	// (thinkingBindingRejectionError).
@@ -725,6 +730,7 @@ func (t *turn) run() {
 	}
 	resp, err := t.r.Bridge.TurnFinish(ctx, req)
 	t.finishUsageRecord(outcome, resp, err)
+	t.finishArchive(outcome, resp, err)
 	switch {
 	case err != nil:
 		log.Printf("[turns] go turn %s: finish failed: %v", p.TurnID, err)

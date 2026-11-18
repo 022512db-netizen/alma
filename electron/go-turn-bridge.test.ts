@@ -1569,6 +1569,12 @@ describe('deserializeOutcome', () => {
         expect('usageRecordByGo' in deserializeOutcome(base, 0)).toBe(false);
         expect('usageRecordByGo' in deserializeOutcome({ ...base, usageRecordByGo: 'yes' }, 0)).toBe(false);
     });
+    it('carries archiveByGo only when Go reports the turn to its archiver', () => {
+        const base = { messageStorageId: 't1--a', uiMessageId: 'a' };
+        expect(deserializeOutcome({ ...base, archiveByGo: true }, 0).archiveByGo).toBe(true);
+        expect('archiveByGo' in deserializeOutcome(base, 0)).toBe(false);
+        expect('archiveByGo' in deserializeOutcome({ ...base, archiveByGo: 1 }, 0)).toBe(false);
+    });
 });
 
 describe('goTurnNoBaseURLBlocks (#7)', () => {

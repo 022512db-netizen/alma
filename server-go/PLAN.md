@@ -11028,3 +11028,14 @@ handed back to /turn/tool.
   (17 legs over openai-chat, mct, anthropic, openai-responses; node golden,
   go and kill switch green; dropping the header TypeError ⇒ red in go mode).
   goModelAdmission and the plugin providerBlocker keep the old checks.
+- Turn finish, part 2 (archive report): a Go turn reports its end to the Go
+  thread archiver itself (internal/turns/archive.go; ALMA_NODE_TURN_ARCHIVE=1
+  keeps it in Node). finalizeTurn's deferred block POSTed {op:'thread'} to
+  /__alma_go/archive-node (ArchiveThread, 20 s debounce) when
+  ALMA_GO_ARCHIVE_URL was set; while the archiver group is on, Go sends
+  outcome.archiveByGo, Node skips the POST, and Go calls ArchiveThread once
+  /turn/finish answers without `aborted` (an adopted turn too: Node had
+  scheduled it before the rethrow). With the group off Node runs its own
+  archiver as before. Contract: ct_archive_b54_test.go's turn now checks
+  who reported it (go: Go; node, kill switch: Node), the archived file
+  unchanged across modes.

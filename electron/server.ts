@@ -25705,6 +25705,7 @@ Never:
             allSteps,
             cacheWriteInputTokens,
             usageRecordByGo,
+            archiveByGo,
         } = outcome;
 
         const timeToFirstTokenMs = firstTokenTimestamp != null ? firstTokenTimestamp - generationRequestedAt : undefined;
@@ -25974,7 +25975,10 @@ Never:
 
             // Archive the thread once its turns settle (debounced, chunked
             // and async inside the archiver — never a synchronous step here)
-            if (GO_ARCHIVE_URL) {
+            // go-bridge(turn-finish): a Go turn reports to the Go archiver itself.
+            if (archiveByGo) {
+                // nothing: Go's ArchiveThread runs once /turn/finish answers
+            } else if (GO_ARCHIVE_URL) {
                 goBridgePost(GO_ARCHIVE_URL, '/__alma_go/archive-node', { op: 'thread', threadId }).catch(err => {
                     console.error(`[ThreadArchiver] Failed to archive thread ${threadId}:`, err);
                 });

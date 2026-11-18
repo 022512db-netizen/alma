@@ -478,6 +478,9 @@ type TurnOutcome struct {
 	// UsageRecordByGo: Go writes the turn's usage_records row once
 	// /turn/finish answers, so finalizeTurn skips its deferred save.
 	UsageRecordByGo bool `json:"usageRecordByGo,omitempty"`
+	// ArchiveByGo: the Go turn reports its end to the Go thread archiver
+	// itself; finalizeTurn skips its POST to /__alma_go/archive-node.
+	ArchiveByGo bool `json:"archiveByGo,omitempty"`
 }
 
 // TurnError is a failed attempt as Node's error path classifies it.

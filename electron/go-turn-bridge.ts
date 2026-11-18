@@ -638,6 +638,7 @@ export function deserializeOutcome(raw: Record<string, unknown>, perfOffsetMs: n
         allSteps: Array.isArray(raw.allSteps) ? raw.allSteps : [],
         cacheWriteInputTokens: typeof raw.cacheWriteInputTokens === 'number' ? raw.cacheWriteInputTokens : undefined,
         ...(raw.usageRecordByGo === true ? { usageRecordByGo: true } : {}),
+        ...(raw.archiveByGo === true ? { archiveByGo: true } : {}),
     };
 }
 
