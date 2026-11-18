@@ -260,7 +260,7 @@ func TestClipOutputForModel(t *testing.T) {
 	if !tr || utf16Len(v) != bashOutputLimit || !strings.HasSuffix(v, "xyz") {
 		t.Fatal("appendWithLimit")
 	}
-	if bashPathInWorkspace("a/../../b", "/w") || !bashPathInWorkspace("/w/", "/w") {
+	if !nativeWindows && (bashPathInWorkspace("a/../../b", "/w") || !bashPathInWorkspace("/w/", "/w")) {
 		t.Fatal("path")
 	}
 	_ = filepath.Join

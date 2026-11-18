@@ -10547,9 +10547,10 @@ handed back to /turn/tool.
   null on win32. Go runs Read, Write, Edit (str_replace and hashline),
   Grep, Glob, AttemptCompletion, widgetReadme, widgetRenderer, pieChart,
   barChart, AskUserQuestion and the three PresentationList* tools there
-  (nativeKindOnPlatform in electron/tools/nativeTool.ts). Bash, BashOutput,
-  KillShell, run_script, Skill, SlashCommand, ToolSearch, Task, TaskOutput,
-  Browser*, ChromeRelay*, WebFetch and WebSearch stay in Node on Windows.
+  (nativeKindOnPlatform in electron/tools/nativeTool.ts), and Bash,
+  BashOutput and KillShell under Git Bash (next entry). run_script, Skill,
+  SlashCommand, ToolSearch, Task, TaskOutput, Browser*, ChromeRelay*,
+  WebFetch and WebSearch stay in Node on Windows.
   Kill switch: ALMA_NODE_WIN_NATIVE_TOOLS=1 keeps every tool call in Node
   on Windows only (ALMA_GO_NATIVE_TOOLS=0 still turns them off everywhere).
   resolve/rel moved to native_path_other.go (POSIX, unchanged) and
@@ -10590,6 +10591,45 @@ handed back to /turn/tool.
   relativise to Node's bytes, every call marked native must stay in Go,
   and Go's output, error text and files after each write must be Node's.
   The POSIX contract suites (node and go modes) cover the server.ts gate.
+- Bash, BashOutput and KillShell on Windows (ported from Node at
+  849d804a5: shellManager.ts, shellDetector.ts, runningCli.ts,
+  bash-analyzer.ts): native_bash_windows.go. Node still picks the shell
+  (getShellInfo: Git Bash from git.exe on PATH or the usual install paths,
+  else pwsh/powershell.exe; general.windowsShell) and goNativeBashConfig
+  sends Go a config only for Git Bash, so a PowerShell user's Bash stays in
+  Node (its quoting, `$env:PATH` binding and RTK `& '...'` prefix are not
+  ported). Go spawns as libuv does: the command line built by a port of
+  quote_cmd_arg (SysProcAttr.CmdLine), HideWindow + CREATE_NO_WINDOW, the
+  child in a kill-on-close job with silent breakaway, stdin a pipe already
+  at EOF (all platforms now; it was the null device), the environment
+  deduplicated as child_process does (keys JS-sorted, the first of each
+  case-insensitive name kept, so PATH beats Path) and the block sorted by
+  upper-cased name. The CLI directory goes on $PATH in toMsysPath spelling.
+  Every kill (timeout, stall, abort, KillShell, both passes) is
+  `taskkill /pid N /T /F`, not waited for, p.Kill only if it cannot start:
+  the process exits with code 1 and no signal, as in Node. Output is
+  decoded as Buffer#toString / StringDecoder (jsurl.DecodeUTF8, one U+FFFD
+  per maximal invalid subpart, on every platform now; it was
+  strings.ToValidUTF8), so cmd's CP936 bytes and CRLF come out as Node's.
+  The approval analysis uses path.win32 (isAbsolute, resolve, normalize,
+  a case-sensitive startsWith). Handed to Node (bashWinCertain): a shell
+  path that is not a drive-absolute .exe, an env name that is non-ASCII or
+  holds = or NUL, a libuv-required variable (HOMEDRIVE ... WINDIR) missing
+  from the env, NUL in the command or args, a workspace that is not a plain
+  drive path, and a write target that is X:rel on another drive, has a
+  colon past the drive or a DOS device name. Kill switches:
+  ALMA_GO_NATIVE_BASH=0, ALMA_NODE_WIN_NATIVE_TOOLS=1.
+  Check: electron/tools/nativeBashWindows.go.test.ts records Node's
+  shellManager on windows-pc (real Git Bash, controlled env with Path and
+  PATH, ZED_dup/zed_DUP, a non-ASCII value): 23 foreground runs (quoting,
+  $0, CRLF, cmd //c in CP936, invalid UTF-8, env, PATH head, pwd, stdin,
+  exit codes, timeouts, a grandchild that must die with the tree, 305k of
+  output), 8 background shells (caps on stdout/stderr in ASCII, CJK and
+  astral text, timeouts, KillShell with a grandchild) and 29 approval
+  cases. native_bash_windows_test.go replays it with Go's spawn on the same
+  machine. Not covered: a split multi-byte character across foreground
+  chunks (Node's foreground toString gives U+FFFD there, Go holds it back;
+  POSIX too) and a cap cut inside a surrogate pair (Go keeps the pair).
 - Still handed to Node over /turn/tool (checked against builtInTools,
   2026-11-19):
   - every Browser* tool outside the native app (Electron's

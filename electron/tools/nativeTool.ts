@@ -65,9 +65,10 @@ export function tagNativeTool<T extends object>(
 
 /**
  * On Windows the Go turn runs only the tools whose win32 paths it matches
- * (native_path_windows.go, pinned by nativeWindows.go.test.ts); Bash, Skill,
- * SlashCommand, ToolSearch, Task, TaskOutput, the browsers and the web tools
- * stay Node's there.
+ * (native_path_windows.go, pinned by nativeWindows.go.test.ts; Bash under
+ * Git Bash by native_bash_windows.go, pinned by nativeBashWindows.go.test.ts);
+ * Skill, SlashCommand, ToolSearch, Task, TaskOutput, the browsers and the web
+ * tools stay Node's there. Bash under PowerShell is never sent to Go.
  */
 const WINDOWS_NATIVE_KINDS: ReadonlySet<string> = new Set([
     'Read',
@@ -76,6 +77,9 @@ const WINDOWS_NATIVE_KINDS: ReadonlySet<string> = new Set([
     'EditHashline',
     'Grep',
     'Glob',
+    'Bash',
+    'BashOutput',
+    'KillShell',
     'AttemptCompletion',
     'widgetReadme',
     'widgetRenderer',

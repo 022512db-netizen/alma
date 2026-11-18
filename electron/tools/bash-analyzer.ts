@@ -228,7 +228,7 @@ function isWriteOperationPattern(pattern: RegExp): boolean {
     return WRITE_OPERATION_PATTERNS.some(wp => wp.source === pattern.source);
 }
 
-function quickLocalAnalysis(command: string, workspaceRoot?: string): BashAnalysisResult | null {
+export function quickLocalAnalysis(command: string, workspaceRoot?: string): BashAnalysisResult | null {
     const trimmedCommand = command.trim();
 
     // Check for safe commands first

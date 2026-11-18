@@ -353,6 +353,10 @@ func decodeUTF8Lossy(b []byte) string {
 	return whatwgUTF8(b)
 }
 
+// DecodeUTF8 is Buffer#toString('utf8') (and StringDecoder's text): no BOM
+// dropped, each maximal invalid subpart one U+FFFD.
+func DecodeUTF8(b []byte) string { return decodeUTF8Lossy(b) }
+
 // TextDecode is new TextDecoder('utf8').decode(b): a leading BOM dropped,
 // each maximal invalid subpart one U+FFFD.
 func TextDecode(b []byte) string {

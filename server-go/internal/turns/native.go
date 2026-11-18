@@ -144,7 +144,7 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		switch kind {
 		case "Bash":
 			cfg := nt.Bash
-			if cfg == nil {
+			if cfg == nil || !bashWinCertain(cfg, nt.Root, in.GetString("command")) {
 				return nil, false, nil
 			}
 			run = func(c context.Context) (any, error) { return t.nativeBash(c, bb, cfg, nt.Root, in, opts.ToolCallID) }

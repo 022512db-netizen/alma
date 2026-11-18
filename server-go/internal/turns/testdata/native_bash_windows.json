@@ -1,0 +1,460 @@
+{
+ "shell": {
+  "path": "C:\\Program Files\\Git\\bin\\bash.exe",
+  "args": [
+   "-l",
+   "-c"
+  ],
+  "type": "bash"
+ },
+ "cfg": {
+  "shell": "C:\\Program Files\\Git\\bin\\bash.exe",
+  "shellArgs": [
+   "-l",
+   "-c"
+  ],
+  "cliDir": "{base}\\userdata\\scratch\\cli-{pid}",
+  "env": {
+   "ALMA_USER_DATA_DIR": "{base}\\userdata",
+   "ComSpec": "C:\\windows\\system32\\cmd.exe",
+   "HOMEDRIVE": "C:",
+   "HOMEPATH": "\\Users\\me",
+   "LOGONSERVER": "\\\\windows-pc",
+   "NONASCII": "中文 café",
+   "Path": "C:\\Users\\me\\runs\\compact-go-0afddfc9\\node_modules\\.bin;C:\\Users\\me\\runs\\compact-go-0afddfc9\\node_modules\\.bin;C:\\Users\\me\\runs\\node_modules\\.bin;C:\\Users\\me\\node_modules\\.bin;C:\\Users\\node_modules\\.bin;C:\\node_modules\\.bin;C:\\Users\\me\\sdk\\node\\node_modules\\npm\\node_modules\\@npmcli\\run-script\\lib\\node-gyp-bin;C:\\Users\\me\\go\\bin;C:\\Users\\me\\sdk\\go\\bin;C:\\Users\\me\\sdk\\node;C:\\Users\\me\\sdk\\bun;C:\\windows\\system32;C:\\windows;C:\\windows\\System32\\Wbem;C:\\windows\\System32\\WindowsPowerShell\\v1.0\\;C:\\windows\\System32\\OpenSSH\\;C:\\Program Files\\Docker\\Docker\\resources\\bin;C:\\Program Files\\Git\\cmd;C:\\Users\\me\\runs\\win-ask-ci-d4a17a06\\sb-home\\AppData\\Local\\Programs\\magpie;C:\\Users\\me\\.cargo\\bin;C:\\Users\\me\\AppData\\Local\\Microsoft\\WindowsApps;C:\\Users\\me\\AppData\\Local\\Alma\\bin;C:\\Users\\me\\.local\\bin;C:\\Users\\me\\AppData\\Local\\Microsoft\\WinGet\\Links;C:\\Users\\me\\AppData\\Local\\Programs\\herdr-core;C:\\Users\\me\\wov\\home\\AppData\\Local\\Alma\\bin",
+   "PATHEXT": ".COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JSE;.WSF;.WSH;.MSC;.CPL",
+   "QUOTE": "a\"b\\c d",
+   "SystemDrive": "C:",
+   "SystemRoot": "C:\\windows",
+   "TEMP": "{base}\\userdata\\scratch",
+   "USERDOMAIN": "WORKGROUP",
+   "USERNAME": "yeton",
+   "USERPROFILE": "C:\\Users\\me",
+   "windir": "C:\\windows",
+   "ZED_dup": "upper",
+   "PATH": "{base}\\userdata\\scratch\\cli-{pid};C:\\Users\\me\\runs\\compact-go-0afddfc9\\bin;C:\\Users\\me\\runs\\compact-go-0afddfc9\\node_modules\\.bin;C:\\Users\\me\\runs\\compact-go-0afddfc9\\node_modules\\.bin;C:\\Users\\me\\runs\\node_modules\\.bin;C:\\Users\\me\\node_modules\\.bin;C:\\Users\\node_modules\\.bin;C:\\node_modules\\.bin;C:\\Users\\me\\sdk\\node\\node_modules\\npm\\node_modules\\@npmcli\\run-script\\lib\\node-gyp-bin;C:\\Users\\me\\go\\bin;C:\\Users\\me\\sdk\\go\\bin;C:\\Users\\me\\sdk\\node;C:\\Users\\me\\sdk\\bun;C:\\windows\\system32;C:\\windows;C:\\windows\\System32\\Wbem;C:\\windows\\System32\\WindowsPowerShell\\v1.0\\;C:\\windows\\System32\\OpenSSH\\;C:\\Program Files\\Docker\\Docker\\resources\\bin;C:\\Program Files\\Git\\cmd;C:\\Users\\me\\runs\\win-ask-ci-d4a17a06\\sb-home\\AppData\\Local\\Programs\\magpie;C:\\Users\\me\\.cargo\\bin;C:\\Users\\me\\AppData\\Local\\Microsoft\\WindowsApps;C:\\Users\\me\\AppData\\Local\\Alma\\bin;C:\\Users\\me\\.local\\bin;C:\\Users\\me\\AppData\\Local\\Microsoft\\WinGet\\Links;C:\\Users\\me\\AppData\\Local\\Programs\\herdr-core;C:\\Users\\me\\wov\\home\\AppData\\Local\\Alma\\bin",
+   "TMPDIR": "{base}\\userdata\\scratch",
+   "TMP": "{base}\\userdata\\scratch",
+   "CI": "1",
+   "DEBIAN_FRONTEND": "noninteractive"
+  },
+  "scratchDir": "{base}\\userdata\\scratch"
+ },
+ "extra": {
+  "zed_DUP": "lower",
+  "ALMA_THREAD_ID": "thread-1"
+ },
+ "fg": [
+  {
+   "cmd": "echo hello",
+   "stdout": "hello\n",
+   "stderr": "",
+   "exitCode": 0,
+   "timedOut": false
+  },
+  {
+   "cmd": "echo \"a  b\" 'c\"d' x\\\\y; echo $#",
+   "stdout": "a  b c\"d xy\n0\n",
+   "stderr": "",
+   "exitCode": 0,
+   "timedOut": false
+  },
+  {
+   "cmd": "printf \"%s|\" \"$0\" \"$@\"; echo",
+   "stdout": "/usr/bin/bash|\n",
+   "stderr": "",
+   "exitCode": 0,
+   "timedOut": false
+  },
+  {
+   "cmd": "printf 'a\\r\\nb\\n'; printf 'c\\r\\n' >&2",
+   "stdout": "a\r\nb\n",
+   "stderr": "c\r\n",
+   "exitCode": 0,
+   "timedOut": false
+  },
+  {
+   "cmd": "cmd //c \"echo hi\"",
+   "stdout": "hi\r\n",
+   "stderr": "",
+   "exitCode": 0,
+   "timedOut": false
+  },
+  {
+   "cmd": "cmd //c \"echo 中文\"",
+   "stdout": "����\r\n",
+   "stderr": "",
+   "exitCode": 0,
+   "timedOut": false
+  },
+  {
+   "cmd": "echo 中文 café 😀; echo 错误 >&2",
+   "stdout": "中文 café 😀\n",
+   "stderr": "错误\n",
+   "exitCode": 0,
+   "timedOut": false
+  },
+  {
+   "cmd": "printf '\\xff\\xfe\\xc3(\\xe4\\xb8\\xe4\\xb8\\xad\\xf0\\x9f\\x98\\n'",
+   "stdout": "���(�中�\n",
+   "stderr": "",
+   "exitCode": 0,
+   "timedOut": false
+  },
+  {
+   "cmd": "printf 'x\\xed\\xa0\\x80y\\xc0\\xafz\\xf4\\x90\\x80\\x80w\\n'",
+   "stdout": "x���y��z����w\n",
+   "stderr": "",
+   "exitCode": 0,
+   "timedOut": false
+  },
+  {
+   "cmd": "echo \"[$ZED_dup|$zed_DUP|$NONASCII|$QUOTE|$CI|$DEBIAN_FRONTEND|$TMP|$TEMP|$TMPDIR]\"",
+   "stdout": "[upper||中文 café|a\"b\\c d|1|noninteractive|/tmp|/tmp|/tmp]\n",
+   "stderr": "",
+   "exitCode": 0,
+   "timedOut": false
+  },
+  {
+   "cmd": "echo \"${PATH%%:*}\"",
+   "stdout": "{msysbase}/userdata/scratch/cli-{pid}\n",
+   "stderr": "",
+   "exitCode": 0,
+   "timedOut": false
+  },
+  {
+   "cmd": "env | grep -E \"^(ZED|zed|NONASCII|QUOTE|CI|DEBIAN|ALMA_)\" ",
+   "stdout": "ZED_dup=upper\nNONASCII=中文 café\nQUOTE=a\"b\\c d\nALMA_THREAD_ID=thread-1\nALMA_USER_DATA_DIR={base}\\userdata\nCI=1\nDEBIAN_FRONTEND=noninteractive\n",
+   "stderr": "",
+   "exitCode": 0,
+   "timedOut": false
+  },
+  {
+   "cmd": "cmd //c set | findstr /b /i \"zed nonascii quote ci= debian\"",
+   "stdout": "",
+   "stderr": "FINDSTR: �޷��� I:/\r\nFINDSTR: �޷��� zed nonascii quote ci= debian\r\n",
+   "exitCode": 1,
+   "timedOut": false
+  },
+  {
+   "cmd": "pwd; cd; pwd -W 2>/dev/null; echo \"$PWD\"",
+   "stdout": "{msysbase}/work\nC:/Users/me\n/c/Users/me\n",
+   "stderr": "",
+   "exitCode": 0,
+   "timedOut": false
+  },
+  {
+   "cmd": "[ -p /dev/stdin ] && echo stdin-pipe || echo stdin-other; cat; echo \"read:$?\"",
+   "stdout": "stdin-pipe\nread:0\n",
+   "stderr": "",
+   "exitCode": 0,
+   "timedOut": false
+  },
+  {
+   "cmd": "read x; echo \"read:$? [$x]\"",
+   "stdout": "read:1 []\n",
+   "stderr": "",
+   "exitCode": 0,
+   "timedOut": false
+  },
+  {
+   "cmd": "exit 3",
+   "stdout": "",
+   "stderr": "",
+   "exitCode": 3,
+   "timedOut": false
+  },
+  {
+   "cmd": "echo out; echo err >&2; false",
+   "stdout": "out\n",
+   "stderr": "err\n",
+   "exitCode": 1,
+   "timedOut": false
+  },
+  {
+   "cmd": "nonexistent-cmd-xyz",
+   "stdout": "",
+   "stderr": "/usr/bin/bash: line 1: nonexistent-cmd-xyz: command not found\n",
+   "exitCode": 127,
+   "timedOut": false
+  },
+  {
+   "cmd": "echo \"$(printf \"%0300d\" 0)\" | wc -c",
+   "stdout": "301\n",
+   "stderr": "",
+   "exitCode": 0,
+   "timedOut": false
+  },
+  {
+   "cmd": "echo start; sleep 30",
+   "timeoutMs": 2000,
+   "stdout": "start\n",
+   "stderr": "",
+   "exitCode": 1,
+   "timedOut": true
+  },
+  {
+   "cmd": "(sleep 3; echo late > m-fg) & echo start; sleep 30",
+   "timeoutMs": 1500,
+   "mark": "m-fg",
+   "stdout": "start\n",
+   "stderr": "",
+   "exitCode": 1,
+   "timedOut": true,
+   "marker": false
+  },
+  {
+   "cmd": "head -c 300000 /dev/zero | tr \"\\0\" x; echo; yes 中 | head -n 5000 | tr -d \"\\n\"",
+   "stdout": {
+    "len": 305001,
+    "head": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "tail": "中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中",
+    "sha": "d17c042cc2677f59a9c3dbd8e44a8d128b1a4f5a808f6826e554104ee72c1d3a"
+   },
+   "stderr": "",
+   "exitCode": 0,
+   "timedOut": false
+  }
+ ],
+ "bg": [
+  {
+   "cmd": "echo bg; echo bgerr >&2; exit 4",
+   "stdout": "bg\n",
+   "stderr": "bgerr\n",
+   "stdoutTruncated": false,
+   "stderrTruncated": false,
+   "running": false,
+   "exitCode": 4,
+   "signal": null,
+   "timedOut": false
+  },
+  {
+   "cmd": "head -c 250000 /dev/zero | tr \"\\0\" x; i=0; while [ $i -lt 21000 ]; do printf \"ERRORLINE\\n\"; i=$((i+1)); done >&2",
+   "stdout": {
+    "len": 200000,
+    "head": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "tail": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "sha": "d9b5ce7328ba2405204967fc2e261d6540afa496838ca2a971dcf1b7266dfa80"
+   },
+   "stderr": {
+    "len": 200000,
+    "head": "ERRORLINE\nERRORLINE\nERRORLINE\nERRORLINE\n",
+    "tail": "ERRORLINE\nERRORLINE\nERRORLINE\nERRORLINE\n",
+    "sha": "a35d783d2109a9910bd85738c3c11bb1dfb0ce1848ba1c060a80df475507943c"
+   },
+   "stdoutTruncated": true,
+   "stderrTruncated": true,
+   "running": false,
+   "exitCode": 0,
+   "signal": null,
+   "timedOut": false
+  },
+  {
+   "cmd": "yes 中 | head -n 210000 | tr -d \"\\n\"",
+   "stdout": {
+    "len": 200000,
+    "head": "中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中",
+    "tail": "中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中",
+    "sha": "d698d9bcc40cd8676c78c93921a1ce6682219235ef47794b9d9dce01c5d3d949"
+   },
+   "stderr": "",
+   "stdoutTruncated": true,
+   "stderrTruncated": false,
+   "running": false,
+   "exitCode": 0,
+   "signal": null,
+   "timedOut": false
+  },
+  {
+   "cmd": "yes 😀 | head -n 120000 | tr -d \"\\n\"",
+   "stdout": {
+    "len": 200000,
+    "head": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+    "tail": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+    "sha": "408930e62afed960677c9d681405d3484829cc25b42f7d754f1091224ce6e545"
+   },
+   "stderr": "",
+   "stdoutTruncated": true,
+   "stderrTruncated": false,
+   "running": false,
+   "exitCode": 0,
+   "signal": null,
+   "timedOut": false
+  },
+  {
+   "cmd": "printf 'a\\r\\n\\xff\\xfeb\\n'; cmd //c \"echo 中文\"",
+   "stdout": "a\r\n��b\n����\r\n",
+   "stderr": "",
+   "stdoutTruncated": false,
+   "stderrTruncated": false,
+   "running": false,
+   "exitCode": 0,
+   "signal": null,
+   "timedOut": false
+  },
+  {
+   "cmd": "echo t; sleep 30",
+   "timeoutMs": 1500,
+   "stdout": "t\n",
+   "stderr": "",
+   "stdoutTruncated": false,
+   "stderrTruncated": false,
+   "running": false,
+   "exitCode": 1,
+   "signal": null,
+   "timedOut": true
+  },
+  {
+   "cmd": "(sleep 3; echo late > m-bgt) & echo t; sleep 30",
+   "timeoutMs": 1500,
+   "mark": "m-bgt",
+   "stdout": "t\n",
+   "stderr": "",
+   "stdoutTruncated": false,
+   "stderrTruncated": false,
+   "running": false,
+   "exitCode": 1,
+   "signal": null,
+   "timedOut": true,
+   "marker": false
+  },
+  {
+   "cmd": "(sleep 3; echo late > m-kill) & echo k; sleep 30",
+   "killAfterMs": 1000,
+   "mark": "m-kill",
+   "kill": {
+    "killed": true,
+    "signal": "SIGTERM"
+   },
+   "stdout": "k\n",
+   "stderr": "",
+   "stdoutTruncated": false,
+   "stderrTruncated": false,
+   "running": false,
+   "exitCode": 1,
+   "signal": null,
+   "timedOut": false,
+   "marker": false
+  }
+ ],
+ "gate": [
+  {
+   "cmd": "echo hi > out.txt",
+   "needsPermission": false
+  },
+  {
+   "cmd": "echo hi > sub\\out.txt",
+   "needsPermission": false
+  },
+  {
+   "cmd": "echo hi > sub/../out.txt",
+   "needsPermission": false
+  },
+  {
+   "cmd": "echo hi > ..\\out.txt",
+   "needsPermission": true
+  },
+  {
+   "cmd": "echo hi > ../work/out.txt",
+   "needsPermission": false
+  },
+  {
+   "cmd": "echo hi > ../work2/out.txt",
+   "needsPermission": true
+  },
+  {
+   "cmd": "echo hi > {root}\\a.txt",
+   "needsPermission": false
+  },
+  {
+   "cmd": "echo hi > {rootfwd}/a.txt",
+   "needsPermission": false
+  },
+  {
+   "cmd": "echo hi > {ROOT}\\a.txt",
+   "needsPermission": true
+  },
+  {
+   "cmd": "echo hi > {root}",
+   "needsPermission": false
+  },
+  {
+   "cmd": "echo hi > {root}\\",
+   "needsPermission": false
+  },
+  {
+   "cmd": "echo hi > {msysroot}/a.txt",
+   "needsPermission": true
+  },
+  {
+   "cmd": "echo hi > /tmp/a.txt",
+   "needsPermission": true
+  },
+  {
+   "cmd": "echo hi > \\\\srv\\share\\a.txt",
+   "needsPermission": true
+  },
+  {
+   "cmd": "echo hi > C:a.txt",
+   "needsPermission": false
+  },
+  {
+   "cmd": "echo hi > Q:\\a.txt",
+   "needsPermission": true
+  },
+  {
+   "cmd": "echo hi > $HOME/a.txt",
+   "needsPermission": true
+  },
+  {
+   "cmd": "echo hi > ~/a.txt",
+   "needsPermission": true
+  },
+  {
+   "cmd": "echo hi >> log.txt",
+   "needsPermission": false
+  },
+  {
+   "cmd": "cat a > b; echo x > {root}\\..\\x",
+   "needsPermission": true
+  },
+  {
+   "cmd": "sed -i \"s/a/b/\" file.txt",
+   "needsPermission": null
+  },
+  {
+   "cmd": "sed -i \"s/a/b/\" C:\\Windows\\win.ini",
+   "needsPermission": null
+  },
+  {
+   "cmd": "echo hi > out.txt",
+   "root": "{root}\\",
+   "needsPermission": true
+  },
+  {
+   "cmd": "echo hi > OUT.txt",
+   "root": "{ROOT}",
+   "needsPermission": false
+  },
+  {
+   "cmd": "echo hi > a:b.txt",
+   "needsPermission": true
+  },
+  {
+   "cmd": "echo hi > nul",
+   "needsPermission": false
+  },
+  {
+   "cmd": "echo hi > sub\\con.txt",
+   "needsPermission": false
+  },
+  {
+   "cmd": "ls -la",
+   "needsPermission": false
+  },
+  {
+   "cmd": "rm -rf build",
+   "needsPermission": true
+  }
+ ]
+}

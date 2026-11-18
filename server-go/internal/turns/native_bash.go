@@ -24,7 +24,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -36,6 +35,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/internal/jsurl"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
@@ -172,28 +172,6 @@ func bashWriteTargets(command string) []string {
 		targets = append(targets, m[1])
 	}
 	return targets
-}
-
-// nodeNormalize is path.normalize (POSIX): a trailing slash survives.
-func nodeNormalize(p string) string {
-	c := filepath.Clean(p)
-	if strings.HasSuffix(p, "/") && c != "/" {
-		c += "/"
-	}
-	return c
-}
-
-func bashPathInWorkspace(target, root string) bool {
-	if strings.ContainsAny(target, "$~") {
-		return false
-	}
-	abs := target
-	if !filepath.IsAbs(target) {
-		abs = filepath.Join(root, target) // path.resolve
-	}
-	nt := nodeNormalize(abs)
-	nw := nodeNormalize(root)
-	return strings.HasPrefix(nt, nw+"/") || nt == nw
 }
 
 func bashWritesInWorkspace(command, root string) bool {
@@ -360,7 +338,7 @@ func shellQuote(v string) string { return "'" + strings.ReplaceAll(v, "'", `'\''
 // newBashSpawn is buildShellSpawn's local branch.
 func newBashSpawn(cfg *nodebridge.TurnNativeBash, root, command string, extra map[string]string) bashSpawn {
 	if cfg.CliDir != "" {
-		command = "export PATH=" + shellQuote(cfg.CliDir) + `:"$PATH"; ` + command
+		command = "export PATH=" + shellQuote(bashPathEntry(cfg.CliDir)) + `:"$PATH"; ` + command
 	}
 	args := append(append([]string(nil), cfg.ShellArgs...), command)
 	env := make(map[string]string, len(cfg.Env)+len(extra))
@@ -370,11 +348,7 @@ func newBashSpawn(cfg *nodebridge.TurnNativeBash, root, command string, extra ma
 	for k, v := range extra {
 		env[k] = v
 	}
-	envList := make([]string, 0, len(env))
-	for k, v := range env {
-		envList = append(envList, k+"="+v)
-	}
-	return bashSpawn{file: cfg.Shell, args: args, cwd: resolveBashCwd(root, cfg.ScratchDir), env: envList}
+	return bashSpawn{file: cfg.Shell, args: args, cwd: resolveBashCwd(root, cfg.ScratchDir), env: bashEnvList(env)}
 }
 
 // resolveBashCwd is resolveSpawnCwd.
@@ -417,6 +391,14 @@ func startBashProc(sp bashSpawn, onData func(int, string)) (*bashProc, error) {
 	if !bashNativeSupported {
 		return nil, errors.New("native bash is not supported on this platform")
 	}
+	// stdin is a pipe already at EOF, as Node's (child.stdin.end()): a
+	// prompt reads EOF, and the shell sees a pipe, not the null device.
+	inR, inW, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	inW.Close()
+	defer inR.Close()
 	outR, outW, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -430,9 +412,10 @@ func startBashProc(sp bashSpawn, onData func(int, string)) (*bashProc, error) {
 	cmd := exec.Command(sp.file, sp.args...)
 	cmd.Dir = sp.cwd
 	cmd.Env = sp.env
+	cmd.Stdin = inR
 	cmd.Stdout = outW
 	cmd.Stderr = errW
-	cmd.SysProcAttr = bashSysProcAttr()
+	cmd.SysProcAttr = bashSysProcAttr(sp)
 	if err := cmd.Start(); err != nil {
 		outR.Close()
 		outW.Close()
@@ -442,6 +425,7 @@ func startBashProc(sp bashSpawn, onData func(int, string)) (*bashProc, error) {
 	}
 	outW.Close()
 	errW.Close()
+	bashAfterStart(cmd.Process)
 	p := &bashProc{cmd: cmd, start: time.Now(), onData: onData, exited: make(chan struct{}), closed: make(chan struct{})}
 	var wg sync.WaitGroup
 	wg.Add(2)
@@ -498,7 +482,9 @@ func (p *bashProc) read(r *os.File, stream int, wg *sync.WaitGroup) {
 		if len(b) == 0 {
 			return
 		}
-		text := strings.ToValidUTF8(string(b), "�")
+		// Buffer#toString / StringDecoder: one U+FFFD per maximal invalid
+		// subpart (a non-UTF-8 code page's bytes come out as Node's do).
+		text := jsurl.DecodeUTF8(b)
 		p.mu.Lock()
 		if h := p.onData; h != nil {
 			h(stream, text)
@@ -592,6 +578,38 @@ func (s *bashShell) append(stream int, text string) {
 		s.stderr, s.errLen, trunc = appendWithLimit(s.stderr, s.errLen, text)
 		s.errTrunc = s.errTrunc || trunc
 	}
+}
+
+// startBashBackground is startBackgroundCommand.
+func startBashBackground(sp bashSpawn, command, description, threadID string, b BashBridge, timeout time.Duration) (*bashShell, error) {
+	var s *bashShell
+	var mu sync.Mutex
+	mu.Lock()
+	p, err := startBashProc(sp, func(stream int, text string) {
+		mu.Lock()
+		sh := s
+		mu.Unlock()
+		if sh != nil {
+			sh.append(stream, text)
+		}
+	})
+	if err != nil {
+		mu.Unlock()
+		return nil, &nativeToolError{Msg: fmt.Sprintf("Failed to start shell %q (cwd: %s): %s", sp.file+" (type: bash)", sp.cwd, spawnErrorText(sp.file, err))}
+	}
+	s = newBashShell(p, command, description, threadID, b, "", "", timeout)
+	p.mu.Lock()
+	p.onData = s.append
+	closedAlready := p.closedFlag
+	if !closedAlready {
+		p.onClose = s.finalize
+	}
+	p.mu.Unlock()
+	mu.Unlock()
+	if closedAlready {
+		s.finalize()
+	}
+	return s, nil
 }
 
 // newBashShell registers a running process as a background shell (startBackgroundCommand / registerAsBackground).
@@ -1062,33 +1080,9 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 	}
 
 	if bg == true {
-		sp := newBashSpawn(cfg, root, command, nil)
-		var s *bashShell
-		var mu sync.Mutex
-		mu.Lock()
-		p, err := startBashProc(sp, func(stream int, text string) {
-			mu.Lock()
-			sh := s
-			mu.Unlock()
-			if sh != nil {
-				sh.append(stream, text)
-			}
-		})
+		s, err := startBashBackground(newBashSpawn(cfg, root, command, nil), command, description, threadID, b, time.Duration(explicit)*time.Millisecond)
 		if err != nil {
-			mu.Unlock()
-			return nil, &nativeToolError{Msg: fmt.Sprintf("Failed to start shell %q (cwd: %s): %s", sp.file+" (type: bash)", sp.cwd, spawnErrorText(sp.file, err))}
-		}
-		s = newBashShell(p, command, description, threadID, b, "", "", time.Duration(explicit)*time.Millisecond)
-		p.mu.Lock()
-		p.onData = s.append
-		closedAlready := p.closedFlag
-		if !closedAlready {
-			p.onClose = s.finalize
-		}
-		p.mu.Unlock()
-		mu.Unlock()
-		if closedAlready {
-			s.finalize()
+			return nil, err
 		}
 		return bashBackgroundResult(s, "Started in the background — it is RUNNING and has NOT finished. "+
 			`Do not report it as complete; use BashOutput with bash_id="`+s.id+`" to wait for its output and confirm it has exited. `+

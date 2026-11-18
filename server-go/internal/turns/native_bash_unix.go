@@ -4,16 +4,34 @@ package turns
 
 import (
 	"os"
+	"path/filepath"
+	"strings"
 	"syscall"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
 const bashNativeSupported = true
 
 // The shell leads its own process group (spawn's detached), so a kill
 // reaches what it started.
-func bashSysProcAttr() *syscall.SysProcAttr { return &syscall.SysProcAttr{Setpgid: true} }
+func bashSysProcAttr(bashSpawn) *syscall.SysProcAttr { return &syscall.SysProcAttr{Setpgid: true} }
+
+func bashAfterStart(*os.Process) {}
+
+// bashPathEntry: the CLI directory as $PATH holds it.
+func bashPathEntry(dir string) string { return dir }
+
+// bashEnvList: execve takes the entries as given.
+func bashEnvList(env map[string]string) []string {
+	out := make([]string, 0, len(env))
+	for k, v := range env {
+		out = append(out, k+"="+v)
+	}
+	return out
+}
 
 // bashKillTree is killProcessTree: the group, else the process.
 func bashKillTree(p *os.Process, sig syscall.Signal) {
@@ -33,3 +51,28 @@ func bashSignalName(ps *os.ProcessState) string {
 	}
 	return ws.Signal().String()
 }
+
+// nodeNormalize is path.normalize (POSIX): a trailing slash survives.
+func nodeNormalize(p string) string {
+	c := filepath.Clean(p)
+	if strings.HasSuffix(p, "/") && c != "/" {
+		c += "/"
+	}
+	return c
+}
+
+func bashPathInWorkspace(target, root string) bool {
+	if strings.ContainsAny(target, "$~") {
+		return false
+	}
+	abs := target
+	if !filepath.IsAbs(target) {
+		abs = filepath.Join(root, target) // path.resolve
+	}
+	nt := nodeNormalize(abs)
+	nw := nodeNormalize(root)
+	return strings.HasPrefix(nt, nw+"/") || nt == nw
+}
+
+// bashWinCertain: on POSIX Go is always sure.
+func bashWinCertain(*nodebridge.TurnNativeBash, string, string) bool { return true }
