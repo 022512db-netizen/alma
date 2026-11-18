@@ -384,6 +384,12 @@ func New(cfg Config) *Server {
 			}
 			return s.Iab
 		}
+		tr.ChromeRelay = func() turns.ChromeRelayHost {
+			if s.Chrome == nil {
+				return nil
+			}
+			return s.Chrome
+		}
 		// The claude-subscription fetch takes its tokens and cloaking from
 		// s.ClaudeSub (set further down, when Go owns the tokens).
 		tr.ClaudeSub = func() turns.ClaudeSubAuth {

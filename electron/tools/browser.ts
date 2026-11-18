@@ -96,6 +96,11 @@ export const browserScreenshotTool = tool({
         return browserManager.screenshot();
     },
     toModelOutput: ({ output: result }) => {
+        // The vision gate's reason (toolHooks visionToolBlockReason) is the
+        // output as a string: the model reads it, not "Screenshot failed".
+        if (typeof result !== 'object' || result === null) {
+            return { type: 'text' as const, value: typeof result === 'string' ? result : String(result ?? '') };
+        }
         if (result.success && result.image_base64) {
             if (!modelCanSeeImages()) {
                 return {
@@ -122,6 +127,8 @@ export const browserScreenshotTool = tool({
         return { type: 'text' as const, value: result.error || 'Screenshot failed' };
     },
 });
+// go-bridge(turns): native_browser.go runs it in the native app's server.
+tagNativeTool(browserScreenshotTool, 'BrowserScreenshot');
 
 // ---- BrowserRead ----
 

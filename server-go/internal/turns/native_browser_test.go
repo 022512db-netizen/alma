@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/routetest"
@@ -225,6 +226,16 @@ func TestNativeBrowserPage(t *testing.T) {
 			`{"url":"","title":"","markdown":"","truncated":false}`, []string{`eval {"code":` + jsonx.MarshalString(readCode) + `,"thread":"th1"}`}},
 		{"read: cut at 60000 UTF-16 units", "BrowserRead", map[string]rep{"eval": {200, `{"value":{"html":` + jsonx.MarshalString(strings.Repeat("a", browserMaxMarkdown)+"b") + `}}`}},
 			`{"url":"","title":"","markdown":"` + strings.Repeat("a", browserMaxMarkdown) + `\n...","truncated":true}`, []string{`eval {"code":` + jsonx.MarshalString(readCode) + `,"thread":"th1"}`}},
+		{"screenshot", "BrowserScreenshot", map[string]rep{"screenshot": {200, `{"title":"T","image_base64":"iVBORw0","height":720,"width":1280.5,"url":"u"}`}},
+			`{"success":true,"image_base64":"iVBORw0","width":1280.5,"height":720,"url":"u","title":"T"}`, []string{`screenshot {"thread":"th1"}`}},
+		{"screenshot: sizes not numbers are left out", "BrowserScreenshot", map[string]rep{"screenshot": {200, `{"image_base64":"x","width":"1","url":3}`}},
+			`{"success":true,"image_base64":"x","url":"","title":""}`, []string{`screenshot {"thread":"th1"}`}},
+		{"screenshot: no image", "BrowserScreenshot", map[string]rep{"screenshot": {200, `{"image_base64":"","error":"Tab hidden"}`}},
+			`{"success":false,"error":"Tab hidden"}`, []string{`screenshot {"thread":"th1"}`}},
+		{"screenshot: no image, no error", "BrowserScreenshot", map[string]rep{"screenshot": {200, `{"image_base64":5}`}},
+			`{"success":false,"error":"The in-app browser returned no screenshot."}`, []string{`screenshot {"thread":"th1"}`}},
+		{"screenshot: the host's error is the result's", "BrowserScreenshot", map[string]rep{"screenshot": {502, `{}`}},
+			`{"success":false,"error":"In-app browser screenshot failed (HTTP 502).` + hint + `"}`, []string{`screenshot {"thread":"th1"}`}},
 		{"read: a cut through a surrogate pair goes to Node", "BrowserRead", map[string]rep{"eval": {200, `{"value":{"html":` + jsonx.MarshalString(long) + `}}`}},
 			"throw: " + errNativeFallback.Error(), []string{`eval {"code":` + jsonx.MarshalString(readCode) + `,"thread":"th1"}`}},
 	}
@@ -275,5 +286,58 @@ func TestNativeBrowserSettle(t *testing.T) {
 	}
 	if len(h.got) != 1 {
 		t.Errorf("requests after a stop: %q", h.got)
+	}
+}
+
+func TestNativeBrowserScreenshotDisconnected(t *testing.T) {
+	b := &nativeBrowser{host: &fakeIAB{}, thread: "th1"}
+	v, err := browserRun(context.Background(), b, "BrowserScreenshot", jsjson.NewObject())
+	want := `{"success":false,"error":"Browser tools use the Alma app's in-app browser, which is not connected right now. ` + nativeBrowserHint + `"}`
+	if err != nil || jsjson.MarshalString(v) != want {
+		t.Errorf("got %v %v", jsjson.MarshalString(v), err)
+	}
+}
+
+// browserScreenshotTool's toModelOutput (browser.ts).
+func TestBrowserScreenshotModelOutput(t *testing.T) {
+	yes, no := true, false
+	obj := func(s string) any {
+		v, err := jsjson.Decode([]byte(s))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	png := obj(`{"success":true,"image_base64":"iVBORw0","width":1280,"height":720.5,"url":"u","title":"T"}`)
+	caption := "Browser screenshot (1280x720.5) - T (u)"
+	wire := func(mo provider.ToolResultOutput) string {
+		if mo.Type != "content" {
+			return mo.Type + ":" + mo.Value.(string)
+		}
+		var parts []string
+		for _, c := range mo.Content {
+			parts = append(parts, c.Type+":"+c.Text+c.Data.Data+"|"+c.MediaType)
+		}
+		return "content:" + strings.Join(parts, ",")
+	}
+	cases := []struct {
+		name   string
+		out    any
+		vision *bool
+		want   string
+	}{
+		{"vision: the image (PNG)", png, &yes, "content:text:" + caption + "|,file:iVBORw0|image/png"},
+		{"vision: JPEG", obj(`{"success":true,"image_base64":"/9j/4A"}`), &yes, "content:text:Browser screenshot (undefinedxundefined) - undefined (undefined)|,file:/9j/4A|image/jpeg"},
+		{"null values", obj(`{"success":1,"image_base64":"x","width":null,"height":true,"title":"","url":"u"}`), &yes, "content:text:Browser screenshot (nullxtrue) -  (u)|,file:x|image/jpeg"},
+		{"no vision", png, &no, "text:" + caption + "\n" + toolImageNoticeUnsupported},
+		{"vision unknown", png, nil, "text:" + caption + "\n" + toolImageNoticeUnconfirmed},
+		{"failure", obj(`{"success":false,"error":"Tab gone"}`), &yes, "text:Tab gone"},
+		{"success without an image", obj(`{"success":true,"image_base64":""}`), &yes, "text:Screenshot failed"},
+		{"the vision gate's reason", "Image inspection is unavailable", &no, "text:Image inspection is unavailable"},
+	}
+	for _, c := range cases {
+		if got := wire(browserScreenshotModelOutput(c.out, c.vision)); got != c.want {
+			t.Errorf("%s:\n got %q\nwant %q", c.name, got, c.want)
+		}
 	}
 }

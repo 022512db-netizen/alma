@@ -1,9 +1,12 @@
 import { convertToModelMessages, type UIMessage } from 'ai';
-import { describe, it, expect } from 'vitest';
-import { toolHooksContext, modelCanSeeImages, runWithVisionInput } from './toolHooks';
+import { describe, it, expect, vi } from 'vitest';
+import { toolHooksContext, modelCanSeeImages, runWithVisionInput, visionToolBlockReason } from './toolHooks';
 import { readTool } from './read';
 import { screenshotTool } from './screenshot';
 import { browserScreenshotTool } from './browser';
+import { chromeRelayScreenshotTool } from './chromeRelay';
+
+vi.mock('./chromeRelayManager', () => ({ chromeRelayManager: {} }));
 
 /**
  * Regression suite for the image-on-a-text-model wedge.
@@ -105,6 +108,18 @@ describe('screenshot tools', () => {
         const out = withVision(false, () => toModelOutput(browserScreenshotTool, browserShot));
         expect(out.type).toBe('text');
         expect(String(out.value)).not.toContain('AAAA');
+    });
+
+    it("BrowserScreenshot hands the vision gate's reason to the model as is", () => {
+        const reason = visionToolBlockReason('BrowserScreenshot', {}, false)!;
+        expect(withVision(false, () => toModelOutput(browserScreenshotTool, reason))).toEqual({ type: 'text', value: reason });
+    });
+
+    it("ChromeRelayScreenshot hands the vision gate's reason to the model as is", () => {
+        const reason = visionToolBlockReason('ChromeRelayScreenshot', {}, undefined)!;
+        expect(reason).toContain('not confirmed');
+        expect(toModelOutput(chromeRelayScreenshotTool, reason)).toEqual({ type: 'text', value: reason });
+        expect(toModelOutput(chromeRelayScreenshotTool, { success: false })).toEqual({ type: 'text', value: 'Screenshot failed' });
     });
 
     it('both still deliver images to a vision model', () => {

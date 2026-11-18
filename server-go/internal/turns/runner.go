@@ -78,6 +78,9 @@ type Runner struct {
 	// IAB is the Go server's in-app browser host (nil, or a nil result:
 	// none, and the Browser* tools go through Node).
 	IAB func() IABHost
+	// ChromeRelay is the Go server's Chrome extension hub (nil, or a nil
+	// result: Node runs the ChromeRelay* tools).
+	ChromeRelay func() ChromeRelayHost
 	// OnEnd (B24) runs when a turn's runner returns, after TurnFinish.
 	OnEnd func(threadID, turnID string)
 	// SteerQueue (B28), when set, is the registry's steering queue for a

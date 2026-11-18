@@ -953,9 +953,14 @@ export class GoTurnBridge {
             if (bt.aborted) return { status: 200, body: { aborted: true, error: 'Generation stopped' } };
             this.touch(bt);
             const answer: Record<string, unknown> = { output: toWire(output) ?? null };
-            if (typeof tool.toModelOutput === 'function') {
+            const toModelOutput = tool.toModelOutput;
+            if (typeof toModelOutput === 'function') {
                 try {
-                    answer.modelOutput = toWire(await tool.toModelOutput({ toolCallId, input, output }));
+                    // In the turn's context, as streamText runs it: an image
+                    // tool's gate (modelCanSeeImages) reads the turn's vision.
+                    answer.modelOutput = toWire(
+                        await this.host.runInTurnContext(bt.turn, bt.attempt, bt.prepared, async () => toModelOutput({ toolCallId, input, output }))
+                    );
                 } catch (err) {
                     console.warn(`[GoTurn] ${toolName}.toModelOutput failed:`, err);
                 }

@@ -356,8 +356,8 @@ func indentJSON(b []byte) string {
 	return sb.String()
 }
 
-// visionBlockReason is visionToolBlockReason for an MCP tool (the Read branch
-// never applies: an MCP tool's name has "__").
+// visionBlockReason is visionToolBlockReason for an MCP tool or
+// BrowserScreenshot (the Read branch never applies to either).
 func visionBlockReason(name string, visionInput *bool) string {
 	if visionInput != nil && *visionInput {
 		return ""

@@ -271,3 +271,116 @@ func TestCtBrowserToolsNative(t *testing.T) {
 		t.Errorf("host requests:\n got %s\nwant %s", strings.Join(got, "\n"), strings.Join(wantReqs, "\n"))
 	}
 }
+
+// BrowserScreenshot in the native app: on a vision model the image reaches
+// the model; on a model that cannot see images, the vision gate's reason
+// does, and the host is never asked. The same in both modes (Go's own host
+// requests are r<n>).
+func TestCtBrowserScreenshotNative(t *testing.T) {
+	if os.Getenv("ALMA_NATIVE_BUNDLE") != "1" {
+		t.Skip("needs ALMA_NATIVE_BUNDLE=1 on the servers")
+	}
+	c := newClient(t)
+	iabNoHost(t, c)
+	llm := ctLLM(t)
+	vision := b5Provider(t, c, llm, "custom", map[string]any{"apiFormat": "openai-chat"},
+		map[string]any{"capabilityOverrides": map[string]any{"functionCalling": true, "vision": true}})
+	plain := b5Provider(t, c, llm, "custom", map[string]any{"apiFormat": "openai-chat"},
+		map[string]any{"capabilityOverrides": map[string]any{"functionCalling": true, "vision": false}})
+	ws := wsDial(t, "/ws/threads")
+	const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+
+	h := iabHost(t, c, nil, 0)
+	h.setReply(func(op string, body map[string]any) (any, any, bool) {
+		if op == "screenshot" {
+			return 200, map[string]any{"image_base64": png, "width": 1280, "height": 720, "url": "https://ct.example/shot", "title": "Shot"}, true
+		}
+		return 404, map[string]any{"error": "unexpected " + op}, true
+	})
+
+	results := map[string]string{}
+	threads := map[string]string{}
+	for _, tc := range []struct{ tag, model string }{{"ct-shot-vision", vision}, {"ct-shot-plain", plain}} {
+		tag := tc.tag
+		tid := str(ctThread(t, c, map[string]any{"model": tc.model})["id"])
+		threads[tag] = tid
+		load := []mockllm.ToolCall{{ID: "call_" + tag + "_load", Name: "BrowserScreenshot", Args: `{}`}}
+		call := []mockllm.ToolCall{{ID: "call_" + tag, Name: "BrowserScreenshot", Args: `{}`}}
+		mine := func(r *mockllm.Request) bool { return r.Stream && strings.Contains(r.LastUserText(), tag) }
+		llm.On(func(r *mockllm.Request) bool { return mine(r) && r.HasToolResult(call[0].ID) }, mockllm.Reply{Text: tag + " done"})
+		llm.Once(func(r *mockllm.Request) bool {
+			return mine(r) && r.HasToolResult(load[0].ID) && !r.HasToolResult(call[0].ID)
+		},
+			mockllm.Reply{ToolCalls: call})
+		llm.Once(func(r *mockllm.Request) bool { return mine(r) && !r.HasToolResult(load[0].ID) }, mockllm.Reply{ToolCalls: load})
+		turnEvents(t, ws, generate(t, ws, tid, tc.model, tag+" go"), tid)
+	}
+	for _, r := range llm.RequestsOf(mockllm.KindChat) {
+		if !r.Stream {
+			continue
+		}
+		var body struct {
+			Messages []map[string]any `json:"messages"`
+		}
+		if err := json.Unmarshal(r.Body, &body); err != nil {
+			t.Fatal(err)
+		}
+		// The tool message and any user message after it (an image a tool
+		// returned goes to openai-chat as a user message).
+		for i, m := range body.Messages {
+			id, _ := m["tool_call_id"].(string)
+			if !strings.HasPrefix(id, "call_ct-shot-") || strings.HasSuffix(id, "_load") {
+				continue
+			}
+			b, _ := json.Marshal(body.Messages[i:])
+			results[id] = string(b)
+		}
+	}
+	const reason = "Image inspection is unavailable because the active model does not support image input. Use DOM/text reading tools instead and tell the user that visual verification was not performed. Do not retry screenshots."
+	for id, w := range map[string]string{
+		"call_ct-shot-vision": `[{"cache_control":{"type":"ephemeral"},"content":"[{\"type\":\"text\",\"text\":\"Browser screenshot (1280x720) - Shot (https://ct.example/shot)\"}]","role":"tool","tool_call_id":"call_ct-shot-vision"},` +
+			`{"content":[{"text":"Images returned by the preceding tool call:","type":"text"},{"image_url":{"url":"data:image/png;base64,` + png + `"},"type":"image_url"}],"role":"user"}]`,
+		"call_ct-shot-plain": `[{"cache_control":{"type":"ephemeral"},"content":"` + reason + `","role":"tool","tool_call_id":"call_ct-shot-plain"}]`,
+	} {
+		t.Logf("%s => %s", id, results[id])
+		if results[id] != w {
+			t.Errorf("%s:\n got %s\nwant %s", id, results[id], w)
+		}
+	}
+
+	// The persisted outputs: the screenshot result, and the gate's reason.
+	for tag, w := range map[string]string{
+		// The stored part keeps the image in the inline-image cache.
+		"ct-shot-vision": `{"height":720,"image_cache_file":"inline-c414cd0e204de974.jpg","success":true,"title":"Shot","url":"https://ct.example/shot","width":1280}`,
+		"ct-shot-plain":  `"` + reason + `"`,
+	} {
+		got := ""
+		for _, m := range c.get("/api/threads/" + esc(threads[tag]) + "/messages").Want(200).Arr() {
+			ps, _ := dig(m, "message", "parts").([]any)
+			for _, p := range ps {
+				if str(dig(p, "toolCallId")) == "call_"+tag {
+					b, _ := json.Marshal(dig(p, "output"))
+					got = string(b)
+				}
+			}
+		}
+		if got != w {
+			t.Errorf("part %s:\n got %s\nwant %s", tag, got, w)
+		}
+	}
+
+	var reqs []string
+	for _, m := range h.p.received(func(m map[string]any) bool { return m["type"] == "request" }) {
+		id := str(m["id"])
+		if !strings.HasPrefix(id, "r") {
+			t.Errorf("request %s %v: not the Go server's own (r<n>)", id, m["op"])
+		}
+		b, _ := json.Marshal(m["body"])
+		reqs = append(reqs, str(m["op"])+" "+strings.ReplaceAll(string(b), threads["ct-shot-vision"], "<thread>"))
+	}
+	// The vision thread's call (its first only loads the tool); the other
+	// thread's never reaches the host.
+	if w := "screenshot {\"thread\":\"<thread>\"}"; strings.Join(reqs, "\n") != w {
+		t.Errorf("host requests: got %q want %q", reqs, w)
+	}
+}

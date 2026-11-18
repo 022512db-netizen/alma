@@ -891,6 +891,31 @@ describe('GoTurnBridge B7 (direct MCP calls)', () => {
         expect(offBody.tools.some((t: any) => t.mcp)).toBe(false);
     });
 
+    it('tool runs toModelOutput in the turn context (an image gate reads the turn vision there)', async () => {
+        let inContext = false;
+        const h = makeHarness({
+            tools: {
+                Shot: tool({
+                    description: 'Shot',
+                    inputSchema: z.object({}),
+                    execute: async () => ({ ok: true }),
+                    toModelOutput: () => ({ type: 'text' as const, value: inContext ? 'in turn' : 'outside' }),
+                }),
+            },
+            runInTurnContext: async (_t, _a, _p, fn) => {
+                inContext = true;
+                try {
+                    return await fn();
+                } finally {
+                    inContext = false;
+                }
+            },
+        });
+        const turnId = ((await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any).turnId;
+        const res = await h.bridge.tool({ turnId, toolCallId: 'c1', toolName: 'Shot', input: {} });
+        expect(res).toEqual({ status: 200, body: { output: { ok: true }, modelOutput: { type: 'text', value: 'in turn' } } });
+    });
+
     it('tool-result cleans in the turn context, runs toModelOutput and visits the rearview first', async () => {
         const order: string[] = [];
         let inContext = false;

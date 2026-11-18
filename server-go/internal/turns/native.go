@@ -37,7 +37,7 @@ import (
 func browserKind(kind string) bool {
 	switch kind {
 	case "BrowserOpen", "BrowserClick", "BrowserType", "BrowserEval", "BrowserBack", "BrowserForward",
-		"BrowserReload", "BrowserClose", "BrowserRead", "BrowserReadDom":
+		"BrowserReload", "BrowserClose", "BrowserRead", "BrowserReadDom", "BrowserScreenshot":
 		return true
 	}
 	return false
@@ -49,7 +49,7 @@ func nativeNeedsRoot(kind string) bool {
 	case "AttemptCompletion", "widgetRenderer", "pieChart", "barChart", "widgetReadme", "Skill", "ToolSearch", "AskUserQuestion", "TaskOutput", "Task":
 		return false
 	}
-	return !browserKind(kind)
+	return !browserKind(kind) && !chromeRelayKind(kind)
 }
 
 // errNativeFallback: the call goes to Node.
@@ -70,6 +70,7 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		kind == "AskUserQuestion" && (nt.AskUser == nil || t.r.Questions == nil || t.p.ThreadID == "") ||
 		kind == "TaskOutput" && (nt.TaskOutput == nil || !t.r.Tasks.Ready()) ||
 		browserKind(kind) && nt.Browser == nil ||
+		chromeRelayKind(kind) && (nt.ChromeRelay == nil || t.chromeRelayHost() == nil) ||
 		kind == "Task" && (nt.Task == nil || !t.r.Tasks.Ready() || t.r.DB == nil) ||
 		kind == "ToolSearch" && (nt.ToolSearch == nil || t.r.ToolText == nil || t.r.MCP == nil || t.r.DB == nil) || !webKind && nativeNeedsRoot(kind) && !filepath.IsAbs(nt.Root) {
 		return nil, false, nil
@@ -166,12 +167,32 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		m := t.r.Tasks
 		run = func(c context.Context) (any, error) { return t.nativeTask(c, tb, m, in, opts.ToolCallID) }
 	case "BrowserOpen", "BrowserClick", "BrowserType", "BrowserEval", "BrowserBack", "BrowserForward",
-		"BrowserReload", "BrowserClose", "BrowserRead", "BrowserReadDom":
+		"BrowserReload", "BrowserClose", "BrowserRead", "BrowserReadDom", "BrowserScreenshot":
 		b := t.nativeBrowserFor()
 		if b == nil {
 			return nil, false, nil
 		}
+		if kind == "BrowserScreenshot" {
+			// wrapToolExecute's vision gate, before the tool runs.
+			if reason := visionBlockReason(name, t.p.TurnVisionInput); reason != "" {
+				t.visit(name, rearviewFail)
+				t.setModelOutput(opts.ToolCallID, browserScreenshotModelOutput(reason, t.p.TurnVisionInput))
+				return reason, true, nil
+			}
+		}
 		run = func(c context.Context) (any, error) { return browserRun(c, b, kind, in) }
+	case "ChromeRelayListTabs", "ChromeRelayNavigate", "ChromeRelayClick", "ChromeRelayType", "ChromeRelayScreenshot",
+		"ChromeRelayRead", "ChromeRelayReadDom", "ChromeRelayEval", "ChromeRelayScroll", "ChromeRelayUpload",
+		"ChromeRelayBack", "ChromeRelayForward":
+		h := t.chromeRelayHost()
+		if kind == "ChromeRelayScreenshot" {
+			if reason := visionBlockReason(name, t.p.TurnVisionInput); reason != "" {
+				t.visit(name, rearviewFail)
+				t.setModelOutput(opts.ToolCallID, chromeRelayScreenshotModelOutput(reason))
+				return reason, true, nil
+			}
+		}
+		run = func(c context.Context) (any, error) { return chromeRelayRun(c, h, kind, in) }
 	case "WebFetch":
 		run = func(c context.Context) (any, error) { return t.nativeWebFetch(c, in) }
 	case "WebSearch":
@@ -267,6 +288,12 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 	cleaned := c.clean(o.v, mode)
 	if c.fallback {
 		return t.cleanInNode(ctx, name, input, o.v, opts.ToolCallID)
+	}
+	if kind == "BrowserScreenshot" {
+		t.setModelOutput(opts.ToolCallID, browserScreenshotModelOutput(cleaned, t.p.TurnVisionInput))
+	}
+	if kind == "ChromeRelayScreenshot" {
+		t.setModelOutput(opts.ToolCallID, chromeRelayScreenshotModelOutput(cleaned))
 	}
 	if kind == "Read" {
 		// read.ts toModelOutput for a text result.

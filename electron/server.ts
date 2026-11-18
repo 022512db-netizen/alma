@@ -16877,8 +16877,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 // subagent itself (go-task-run.ts; ALMA_NODE_TASK_RUN=1: executeAgent runs it).
                 if (goTasksMirrorOn() && GO_TASKS_STORE && process.env.ALMA_NODE_TASK !== '1')
                     Object.assign(ask, { task: process.env.ALMA_NODE_TASK_RUN === '1' ? {} : { run: true } });
-                // Browser* (all but BrowserScreenshot): in the native app's server they go to the in-app browser host, which Go holds (native_browser.go).
+                // Browser*: in the native app's server they go to the in-app browser host, which Go holds (native_browser.go).
                 if (usesNativeIabBrowser() && process.env.ALMA_NODE_BROWSER_TOOLS !== '1') Object.assign(ask, { browser: {} });
+                // ChromeRelay*: Go owns the extension's socket, so Go runs them on its hub (native_chromerelay.go).
+                if (chromeRelayManager.goMode && process.env.ALMA_NODE_CHROME_RELAY_TOOLS !== '1') Object.assign(ask, { chromeRelay: {} });
                 const local =
                     !!root &&
                     path.isAbsolute(root) &&
@@ -16920,6 +16922,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         ? cfg.taskOutput !== undefined
                       : kind === 'Task'
                         ? cfg.task !== undefined
+                      : kind.startsWith('ChromeRelay')
+                        ? cfg.chromeRelay !== undefined
                       : kind.startsWith('Browser')
                         ? cfg.browser !== undefined
                       : cfg.root === undefined

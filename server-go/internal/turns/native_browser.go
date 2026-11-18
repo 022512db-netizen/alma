@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/htmlmd"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -346,6 +347,95 @@ func (t *turn) nativeBrowserFor() *nativeBrowser {
 	return &nativeBrowser{host: h, thread: t.p.ThreadID, db: t.r.DB, settle: browserSettle}
 }
 
+// screenshot is NativeIabBrowser.screenshot (BrowserScreenshot): every
+// failure, the host's included, is the result's error.
+func (b *nativeBrowser) screenshot(ctx context.Context) (any, error) {
+	r, err := b.call(ctx, "screenshot")
+	if err != nil {
+		var te *nativeToolError
+		if errors.As(err, &te) {
+			return jsjson.Obj("success", false, "error", te.Msg), nil
+		}
+		return nil, err
+	}
+	image, _ := r.Val("image_base64").(string)
+	if image == "" {
+		msg, ok := iabErrorOf(r)
+		if !ok {
+			msg = "The in-app browser returned no screenshot."
+		}
+		return jsjson.Obj("success", false, "error", msg), nil
+	}
+	num := func(k string) any {
+		if f, ok := r.Val(k).(float64); ok {
+			return f
+		}
+		return jsjson.Undefined
+	}
+	str := func(k string) string { s, _ := r.Val(k).(string); return s }
+	return jsjson.Obj("success", true, "image_base64", image, "width", num("width"), "height", num("height"),
+		"url", str("url"), "title", str("title")), nil
+}
+
+// jsTemplateField is a template literal's ${o[k]} for the values a tool
+// result can hold.
+func jsTemplateField(o *jsjson.Object, k string) string {
+	v, set := o.Get(k)
+	switch x := v.(type) {
+	case string:
+		return x
+	case float64:
+		return jsonx.FormatNumber(x)
+	case bool:
+		if x {
+			return "true"
+		}
+		return "false"
+	case nil:
+		if set {
+			return "null"
+		}
+	}
+	return "undefined"
+}
+
+// browserScreenshotModelOutput is browserScreenshotTool's toModelOutput:
+// the image only for a model confirmed to see images (modelCanSeeImages),
+// else the caption and imageNotLoadedNotice; a string output (the vision
+// gate's reason) as is.
+func browserScreenshotModelOutput(out any, visionInput *bool) provider.ToolResultOutput {
+	o, ok := out.(*jsjson.Object)
+	if !ok || o == nil {
+		s, _ := out.(string)
+		return provider.ToolResultOutput{Type: "text", Value: s}
+	}
+	get := func(k string) any { v, _ := o.Get(k); return v }
+	image, _ := get("image_base64").(string)
+	if jsTruthy(get("success")) && image != "" {
+		tmpl := func(k string) string { return jsTemplateField(o, k) }
+		caption := "Browser screenshot (" + tmpl("width") + "x" + tmpl("height") + ") - " + tmpl("title") + " (" + tmpl("url") + ")"
+		if visionInput == nil || !*visionInput {
+			notice := toolImageNoticeUnconfirmed
+			if visionInput != nil {
+				notice = toolImageNoticeUnsupported
+			}
+			return provider.ToolResultOutput{Type: "text", Value: caption + "\n" + notice}
+		}
+		mt := "image/jpeg"
+		if strings.HasPrefix(image, "iVBOR") {
+			mt = "image/png" // Electron captures JPEG; the native app's browser answers PNG.
+		}
+		return provider.ToolResultOutput{Type: "content", Content: []provider.ToolResultContent{
+			{Type: "text", Text: caption},
+			{Type: "file", Data: provider.DataFromBase64(image), MediaType: mt},
+		}}
+	}
+	if e, ok := get("error").(string); ok && e != "" {
+		return provider.ToolResultOutput{Type: "text", Value: e}
+	}
+	return provider.ToolResultOutput{Type: "text", Value: "Screenshot failed"}
+}
+
 func browserRun(ctx context.Context, b *nativeBrowser, kind string, in *jsjson.Object) (any, error) {
 	switch kind {
 	case "BrowserOpen":
@@ -373,6 +463,8 @@ func browserRun(ctx context.Context, b *nativeBrowser, kind string, in *jsjson.O
 		return b.readDom(ctx)
 	case "BrowserRead":
 		return b.read(ctx)
+	case "BrowserScreenshot":
+		return b.screenshot(ctx)
 	}
 	return nil, errNativeFallback
 }

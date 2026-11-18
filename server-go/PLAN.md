@@ -10371,12 +10371,34 @@ handed back to /turn/tool.
   Markdown with htmlmd (the turndown port) and cuts it at 60000 UTF-16
   units plus "\n..."; a turndown error, or a cut through a surrogate
   pair, goes to Node.
+- BrowserScreenshot in the native app's server, the same way. The vision
+  gate (visionToolBlockReason: the model's vision capability and the
+  turn's vision input) answers the reason without asking the host; else
+  Go asks for the screenshot and sets the model output Node's
+  toModelOutput builds (the caption, then the image with the host's
+  media type). Two Node fixes on the way: toModelOutput ran outside the
+  turn's context (go-turn-bridge.ts), and a string result (the gate's
+  reason) became "Screenshot failed" (BrowserScreenshot and
+  ChromeRelayScreenshot). Contract: TestCtBrowserScreenshotNative.
+- The 12 ChromeRelay* tools in a Go turn (turns/native_chromerelay.go,
+  chromerelay/tools.go). In go mode chromeRelayManager only posts its
+  requests to the Go hub, so Node sends nativeTools.chromeRelay {}
+  (unless ALMA_NODE_CHROME_RELAY_TOOLS=1) and the turn calls
+  Hub.RunTool, which runs chromeRelay.ts's execute on the hub's own
+  ports (click, type, read, read-dom, evaluate, upload, settleTab) and
+  sends the same requests; the throw is the tool's error, and a request
+  Node would never settle waits for the tool's timeout. A turn's
+  requests are numbered treq_<n>, Node's and the routes' req_<n>.
+  ChromeRelayScreenshot keeps Node's vision gate, temp file, sips resize
+  over 1024px (macOS) and toModelOutput; its model output ignores a
+  non-string image_base64 or error (Node's Buffer.from takes an array).
+  The hub's request is not cancelled by a stopped turn, as in Node.
+  Contract: ct_chrome_relay_tools_test.go (golden, recorded in node
+  mode).
 - Still handed to Node over /turn/tool (checked against builtInTools,
   2026-11-19):
-  - BrowserScreenshot (image output; visionToolBlockReason), and every
-    Browser* tool outside the native app (Electron's BrowserWindow);
-  - the 12 ChromeRelay* tools (Go owns the relay socket; the tools
-    don't);
+  - every Browser* tool outside the native app (Electron's
+    BrowserWindow);
   - the 10 Presentation* tools;
   - hashline Edit, and Read while hashline is on;
   - run_script (PTC) and plugin tools.

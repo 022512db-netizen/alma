@@ -1,0 +1,66 @@
+call_cr_list model: [{"content":"{\"tabs\":[{\"active\":true,\"id\":1,\"title\":\"One\",\"url\":\"https://ct.example/one\"},{\"active\":false,\"id\":13,\"title\":\"Bad\",\"url\":\"https://ct.example/bad\"},{\"active\":false,\"id\":7,\"title\":\"Created\",\"url\":\"https://ct.example/new\"}]}","role":"tool","tool_call_id":"call_cr_list"}]
+call_cr_list part: {"errorText":null,"output":{"tabs":[{"active":true,"id":1,"title":"One","url":"https://ct.example/one"},{"active":false,"id":13,"title":"Bad","url":"https://ct.example/bad"},{"active":false,"id":7,"title":"Created","url":"https://ct.example/new"}]},"state":"output-available"}
+call_cr_create model: [{"content":"{\"url\":\"https://ct.example/new\",\"title\":\"Created\",\"tabId\":7}","role":"tool","tool_call_id":"call_cr_create"}]
+call_cr_create part: {"errorText":null,"output":{"tabId":7,"title":"Created","url":"https://ct.example/new"},"state":"output-available"}
+call_cr_nav model: [{"content":"{\"title\":\"Navigated\",\"url\":\"https://ct.example/two\",\"tabId\":1}","role":"tool","tool_call_id":"call_cr_nav"}]
+call_cr_nav part: {"errorText":null,"output":{"tabId":1,"title":"Navigated","url":"https://ct.example/two"},"state":"output-available"}
+call_cr_nav_err model: [{"content":"Error: ct cdp failure","role":"tool","tool_call_id":"call_cr_nav_err"}]
+call_cr_nav_err part: {"errorText":"ct cdp failure","output":null,"state":"output-error"}
+call_cr_click model: [{"content":"{\"success\":true,\"selector\":\"#q\",\"element\":{\"tag\":\"input\",\"visible\":true,\"editable\":true},\"matchCount\":2,\"matchedIndex\":0,\"note\":\"#q matched 2 elements; clicked index 0. Pass index to choose another, or use a ref from ChromeRelayReadDom.\"}","role":"tool","tool_call_id":"call_cr_click"}]
+call_cr_click part: {"errorText":null,"output":{"element":{"editable":true,"tag":"input","visible":true},"matchCount":2,"matchedIndex":0,"note":"#q matched 2 elements; clicked index 0. Pass index to choose another, or use a ref from ChromeRelayReadDom.","selector":"#q","success":true},"state":"output-available"}
+call_cr_type model: [{"content":"{\"success\":true,\"target\":{\"tag\":\"input\",\"visible\":true,\"editable\":true,\"id\":\"q\"},\"value\":\"old hi\",\"note\":\"Enter was pressed; the field may have been submitted and cleared.\"}","role":"tool","tool_call_id":"call_cr_type"}]
+call_cr_type part: {"errorText":null,"output":{"note":"Enter was pressed; the field may have been submitted and cleared.","success":true,"target":{"editable":true,"id":"q","tag":"input","visible":true},"value":"old hi"},"state":"output-available"}
+call_cr_shot model: [{"content":"[{\"type\":\"text\",\"text\":\"Chrome tab screenshot (800x600, resized to 1024px wide for context) - One (https://ct.example/one). Full resolution saved at: <tmp>/alma-chrome-screenshot-full-<ms>.jpg\"}]","role":"tool","tool_call_id":"call_cr_shot"},{"content":[{"text":"Images returned by the preceding tool call:","type":"text"},{"image_url":{"url":"data:image/png;base64,iVBORw0KGgpjdC1yZWxheS1zaG90"},"type":"image_url"}],"role":"user"}]
+call_cr_shot part: {"errorText":null,"output":{"full_image_path":"<tmp>/alma-chrome-screenshot-full-<ms>.jpg","height":600,"image_cache_file":"inline-e03f414e9a7372e3.jpg","success":true,"title":"One","url":"https://ct.example/one","width":800},"state":"output-available"}
+call_cr_shot_fail model: [{"content":"ct no such tab","role":"tool","tool_call_id":"call_cr_shot_fail"}]
+call_cr_shot_fail part: {"errorText":null,"output":{"error":"ct no such tab","success":false},"state":"output-available"}
+call_cr_read model: [{"content":"{\"url\":\"https://a.example/\",\"title\":\"Art\",\"markdown\":\"x **y**\",\"truncated\":false}","role":"tool","tool_call_id":"call_cr_read"}]
+call_cr_read part: {"errorText":null,"output":{"markdown":"x **y**","title":"Art","truncated":false,"url":"https://a.example/"},"state":"output-available"}
+call_cr_readdom model: [{"content":"{\"url\":\"https://a.example/\",\"title\":\"A page\",\"elements\":\"  e0 button \\\"Go\\\" \u003cbutton#go:now\u003e type=submit sel=#go\\\\:now [focused]\\n  e1 link \\\"Docs\\\" \u003ca\u003e href=https://d.example/x target=_blank sel=a[aria-label=\\\"Docs\\\"] [hidden: opacity:0]\\n  e2 textbox val=\\\"abc\\\" \u003cinput\u003e name=q sel=input[name=\\\"q\\\"] [disabled]\\n  e3 checkbox \\\"Agree \\\"all\\\" terms and conditions of this very long label that keeps going\\\" \u003cinput\u003e type=checkbox sel=input[data-testid=\\\"agree\\\"]\\ne4 button\\n\",\"usage\":\"Pass a ref (e.g. \\\"e4\\\") straight to ChromeRelayClick/ChromeRelayType as the selector — no need to build CSS. Refs belong to THIS snapshot: after the page navigates or re-renders, read the DOM again rather than reusing them (a stale ref is reported as such instead of silently hitting the wrong element). Anything the user cannot actually reach — transparent, scaled away, covered by another element, or parked off the document — is marked [hidden: …] on its line, and Click refuses it unless you pass allowHidden. Elements that are merely scrolled out of view are not marked: clicking scrolls to them.\"}","role":"tool","tool_call_id":"call_cr_readdom"}]
+call_cr_readdom part: {"errorText":null,"output":{"elements":"  e0 button \"Go\" \u003cbutton#go:now\u003e type=submit sel=#go\\:now [focused]\n  e1 link \"Docs\" \u003ca\u003e href=https://d.example/x target=_blank sel=a[aria-label=\"Docs\"] [hidden: opacity:0]\n  e2 textbox val=\"abc\" \u003cinput\u003e name=q sel=input[name=\"q\"] [disabled]\n  e3 checkbox \"Agree \"all\" terms and conditions of this very long label that keeps going\" \u003cinput\u003e type=checkbox sel=input[data-testid=\"agree\"]\ne4 button\n","title":"A page","url":"https://a.example/","usage":"Pass a ref (e.g. \"e4\") straight to ChromeRelayClick/ChromeRelayType as the selector — no need to build CSS. Refs belong to THIS snapshot: after the page navigates or re-renders, read the DOM again rather than reusing them (a stale ref is reported as such instead of silently hitting the wrong element). Anything the user cannot actually reach — transparent, scaled away, covered by another element, or parked off the document — is marked [hidden: …] on its line, and Click refuses it unless you pass allowHidden. Elements that are merely scrolled out of view are not marked: clicking scrolls to them."},"state":"output-available"}
+call_cr_eval model: [{"content":"{\"result\":\"A page\",\"type\":\"object\"}","role":"tool","tool_call_id":"call_cr_eval"}]
+call_cr_eval part: {"errorText":null,"output":{"result":"A page","type":"object"},"state":"output-available"}
+call_cr_eval_err model: [{"content":"{\"result\":\"\",\"error\":\"ct cdp failure\"}","role":"tool","tool_call_id":"call_cr_eval_err"}]
+call_cr_eval_err part: {"errorText":null,"output":{"error":"ct cdp failure","result":""},"state":"output-available"}
+call_cr_scroll model: [{"content":"{\"success\":true}","role":"tool","tool_call_id":"call_cr_scroll"}]
+call_cr_scroll part: {"errorText":null,"output":{"success":true},"state":"output-available"}
+call_cr_upload model: [{"content":"{\"success\":false,\"error\":\"Could not get document root\"}","role":"tool","tool_call_id":"call_cr_upload"}]
+call_cr_upload part: {"errorText":null,"output":{"error":"Could not get document root","success":false},"state":"output-available"}
+call_cr_back model: [{"content":"{\"success\":true}","role":"tool","tool_call_id":"call_cr_back"}]
+call_cr_back part: {"errorText":null,"output":{"success":true},"state":"output-available"}
+call_cr_forward model: [{"cache_control":{"type":"ephemeral"},"content":"{\"success\":true}","role":"tool","tool_call_id":"call_cr_forward"}]
+call_cr_forward part: {"errorText":null,"output":{"success":true},"state":"output-available"}
+> tabs.list {}
+> tabs.create {"url":"https://ct.example/new"}
+> tabs.list {}
+> tabs.navigate {"tabId":1,"url":"https://ct.example/two"}
+> tabs.navigate {"tabId":13,"url":"https://ct.example/bad"}
+> cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true},"tabId":1}
+> tabs.list {}
+> cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:9ffef603a20f","returnByValue":true},"tabId":1}
+> cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:5b0b4f48a233","returnByValue":true,"userGesture":true},"tabId":1}
+> tabs.list {}
+> cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true},"tabId":1}
+> cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:67eead4ae818","returnByValue":true},"tabId":1}
+> cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:216a34286753","returnByValue":true},"tabId":1}
+> cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:318cbc806a08","returnByValue":true},"tabId":1}
+> cdp.send {"method":"Input.dispatchKeyEvent","params":{"code":"Enter","key":"Enter","nativeVirtualKeyCode":13,"type":"keyDown","windowsVirtualKeyCode":13},"tabId":1}
+> cdp.send {"method":"Input.dispatchKeyEvent","params":{"code":"Enter","key":"Enter","nativeVirtualKeyCode":13,"type":"keyUp","windowsVirtualKeyCode":13},"tabId":1}
+> cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:ab92d7298ac4","returnByValue":true},"tabId":1}
+> tabs.screenshot {"tabId":1}
+> tabs.screenshot {"tabId":99}
+> cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:785be8315263","returnByValue":true},"tabId":1}
+> cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:33f68961c076","returnByValue":true},"tabId":1}
+> cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:a37bf3152178","returnByValue":true},"tabId":1}
+> cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true},"tabId":1}
+> cdp.send {"method":"Accessibility.getFullAXTree","params":{},"tabId":1}
+> cdp.send {"method":"DOM.getDocument","params":{"depth":-1,"pierce":true},"tabId":1}
+> cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:0ba3433b6a5e","returnByValue":true},"tabId":1}
+> cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:a37bf3152178","returnByValue":true},"tabId":1}
+> cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true},"tabId":1}
+> cdp.send {"method":"Runtime.evaluate","params":{"awaitPromise":true,"expression":"sha:a37bf3152178","replMode":true,"returnByValue":false,"userGesture":true},"tabId":1}
+> cdp.send {"method":"Runtime.evaluate","params":{"awaitPromise":true,"expression":"sha:6b86b273ff34","replMode":true,"returnByValue":false,"userGesture":true},"tabId":13}
+> cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:ea87eccba648","returnByValue":true},"tabId":1}
+> cdp.send {"method":"DOM.getDocument","params":{"depth":0},"tabId":1}
+> cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:2dd94e447c94","returnByValue":true},"tabId":1}
+> cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:f4a8201da3e7","returnByValue":true},"tabId":1}

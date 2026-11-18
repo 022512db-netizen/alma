@@ -40,6 +40,19 @@ export function tagNativeTool<T extends object>(
         | 'BrowserClose'
         | 'BrowserRead'
         | 'BrowserReadDom'
+        | 'BrowserScreenshot'
+        | 'ChromeRelayListTabs'
+        | 'ChromeRelayNavigate'
+        | 'ChromeRelayClick'
+        | 'ChromeRelayType'
+        | 'ChromeRelayScreenshot'
+        | 'ChromeRelayRead'
+        | 'ChromeRelayReadDom'
+        | 'ChromeRelayEval'
+        | 'ChromeRelayScroll'
+        | 'ChromeRelayUpload'
+        | 'ChromeRelayBack'
+        | 'ChromeRelayForward'
 ): T {
     (tool as any)[NATIVE_TOOL] = kind;
     return tool;

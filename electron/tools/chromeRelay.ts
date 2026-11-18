@@ -6,6 +6,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { promisify } from 'util';
 import { chromeRelayManager } from './chromeRelayManager';
+import { tagNativeTool } from './nativeTool';
 
 const execFileAsync = promisify(execFile);
 
@@ -227,6 +228,11 @@ export const chromeRelayScreenshotTool = tool({
         }
     },
     toModelOutput: ({ output: result }) => {
+        // The vision gate's reason (toolHooks visionToolBlockReason) is the
+        // output as a string: the model reads it, not "Screenshot failed".
+        if (typeof result !== 'object' || result === null) {
+            return { type: 'text' as const, value: typeof result === 'string' ? result : String(result ?? '') };
+        }
         if (result.success && result.image_base64) {
             return {
                 type: 'content' as const,
@@ -403,3 +409,18 @@ export const chromeRelayForwardTool = tool({
         return { success: true };
     },
 });
+
+// go-bridge(turns): when the Go server owns the extension's socket
+// (chromeRelayManager.goMode), native_chromerelay.go runs these on its hub.
+tagNativeTool(chromeRelayListTabsTool, 'ChromeRelayListTabs');
+tagNativeTool(chromeRelayNavigateTool, 'ChromeRelayNavigate');
+tagNativeTool(chromeRelayClickTool, 'ChromeRelayClick');
+tagNativeTool(chromeRelayTypeTool, 'ChromeRelayType');
+tagNativeTool(chromeRelayScreenshotTool, 'ChromeRelayScreenshot');
+tagNativeTool(chromeRelayReadTool, 'ChromeRelayRead');
+tagNativeTool(chromeRelayReadDomTool, 'ChromeRelayReadDom');
+tagNativeTool(chromeRelayEvalTool, 'ChromeRelayEval');
+tagNativeTool(chromeRelayScrollTool, 'ChromeRelayScroll');
+tagNativeTool(chromeRelayUploadTool, 'ChromeRelayUpload');
+tagNativeTool(chromeRelayBackTool, 'ChromeRelayBack');
+tagNativeTool(chromeRelayForwardTool, 'ChromeRelayForward');

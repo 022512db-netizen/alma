@@ -74,6 +74,14 @@ type Config struct {
 
 // Hub is chromeRelayManager's connection half.
 type Hub struct {
+	*hubCore
+	// idPrefix starts the ids of the requests this view sends: "req_" (as
+	// Node's) when empty; a Go turn's tools send "treq_" (tools.go).
+	idPrefix string
+}
+
+// hubCore is the hub's state, shared by its views.
+type hubCore struct {
 	cfg Config
 
 	mu       sync.Mutex
@@ -118,14 +126,14 @@ func New(cfg Config) *Hub {
 	if cfg.Logf == nil {
 		cfg.Logf = log.Printf
 	}
-	h := &Hub{
+	h := &Hub{hubCore: &hubCore{
 		cfg:      cfg,
 		pending:  map[string]*pendingReq{},
 		attached: []any{},
 		phones:   map[*client]bool{},
 		stateCh:  make(chan struct{}, 1),
 		done:     make(chan struct{}),
-	}
+	}}
 	go h.pushLoop()
 	return h
 }
@@ -298,7 +306,11 @@ func (h *Hub) Request(method string, params *jsonx.Object) (any, error) {
 		return nil, errors.New("Chrome extension is not connected")
 	}
 	h.counter++
-	id := fmt.Sprintf("req_%d_%d", h.counter, time.Now().UnixMilli())
+	prefix := h.idPrefix
+	if prefix == "" {
+		prefix = "req_"
+	}
+	id := fmt.Sprintf("%s%d_%d", prefix, h.counter, time.Now().UnixMilli())
 	p := &pendingReq{ch: make(chan reply, 1)}
 	timeout := h.cfg.Timeout
 	p.timer = time.AfterFunc(timeout, func() {
