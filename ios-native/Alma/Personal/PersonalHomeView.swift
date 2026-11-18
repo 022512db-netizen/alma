@@ -439,6 +439,8 @@ private struct SearchButton: View {
     @AppEnvironment private var app
 
     var body: some View {
-        GlassCircleButton(symbol: "magnifyingglass", label: "Chats and search", badge: app.agents?.snapshot.anyBlocked == true, action: action)
+        // It opens every conversation, not just a search box: a magnifier
+        // promised only search, and read as out of place over a chat.
+        GlassCircleButton(symbol: "bubble.left.and.bubble.right", label: "Chats and search", badge: app.agents?.snapshot.anyBlocked == true, action: action)
     }
 }

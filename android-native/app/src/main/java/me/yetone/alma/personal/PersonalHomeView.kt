@@ -376,7 +376,8 @@ private fun PersonalHeader(
  */
 @Composable
 private fun SearchButton(app: AppModel, onSearch: () -> Unit) {
-    GlassCircleButton("magnifyingglass", "Chats and search", badge = app.agents?.anyBlocked == true, action = onSearch)
+    // Every conversation, as on iOS — not just a search box.
+    GlassCircleButton("bubble.left.and.bubble.right", "Chats and search", badge = app.agents?.anyBlocked == true, action = onSearch)
 }
 
 /** Chat | Routines: one frosted capsule, the current page a raised chip. */
