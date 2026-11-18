@@ -426,3 +426,41 @@ func TestSubagentNativeBash(t *testing.T) {
 		t.Fatalf("end %+v", end)
 	}
 }
+
+func TestSubagentNativeSkill(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\nname: notes\ndescription: d\n---\nUse the notes CLI.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	schema := map[string]any{"type": "object", "properties": map[string]any{"skill": map[string]any{"type": "string"}}}
+	tools := []any{map[string]any{"name": "Skill", "description": "skill", "inputSchema": schema, "native": map[string]any{"kind": "Skill", "safetyMode": "exact"}}}
+	l := &llm{script: []func(http.ResponseWriter, http.Flusher){
+		sse(chunk(`{"role":"assistant","tool_calls":[{"index":0,"id":"call_s","type":"function","function":{"name":"Skill","arguments":"{\"skill\":\" Notes \"}"}}]}`, ""),
+			chunk(`{}`, "tool_calls"), usageChunk),
+		sse(chunk(`{"role":"assistant","content":"ok"}`, ""), chunk(`{}`, "stop"), usageChunk),
+	}}
+	var calls int
+	req := map[string]any{"runId": "rs", "threadId": "t1", "prompt": "x", "tools": tools, "maxSteps": 4,
+		"nativeTools": map[string]any{"timeoutMs": 60000, "longTimeoutMs": 60000, "maxTimeoutMs": 60000, "skills": map[string]any{
+			"list":      []any{map[string]any{"id": "s1", "name": "notes", "path": dir, "enabled": true}},
+			"available": []any{"notes"},
+		}}}
+	runSub(t, l, req, func(op string, raw json.RawMessage) any {
+		switch op {
+		case "validate":
+			var v nodebridge.TurnValidateRequest
+			_ = json.Unmarshal(raw, &v)
+			return map[string]any{"success": true, "value": v.Input}
+		case "tool":
+			calls++
+			return map[string]any{"output": "from node"}
+		}
+		return map[string]any{}
+	})
+	if calls != 0 {
+		t.Fatalf("%d tool calls reached node", calls)
+	}
+	if !strings.Contains(l.bodies[1], "# Skill: notes") || !strings.Contains(l.bodies[1], "Use the notes CLI.") {
+		t.Fatalf("second request %s", l.bodies[1])
+	}
+}

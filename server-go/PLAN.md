@@ -10467,8 +10467,8 @@ handed back to /turn/tool.
   useGoSubagentNativeTools, the main turn's gating for executeAgent's
   workspace: local and absolute, no plugin tool hooks or personal-agent gate,
   Read not in hashline mode, WebFetch/WebSearch only headless) and runs
-  Read, Write, Edit, Grep, Glob, WebFetch and WebSearch with native.go. Bash,
-  Skill and the rest stay Node's (their bridges are the main turn's). A
+  Read, Write, Edit, Grep, Glob, WebFetch and WebSearch with native.go. The
+  rest stay Node's (their bridges are the main turn's). A
   result Go cannot clean exactly goes to a new `tool-result` call
   (cleanToolResult + toModelOutput in executeAgent's context); rearview
   visits ride on the next tool call or the end event (visitRearviewForTools,
@@ -10486,5 +10486,9 @@ handed back to /turn/tool.
   'end' collects nothing (`alma send photo` parts wait on the parent's
   message). Same kill switches (ALMA_NODE_SUBAGENT_NATIVE=1,
   ALMA_GO_NATIVE_BASH=0). Contract: TestCtSubagentNativeTools' call_sn_bash.
+- Task subagents' Skill runs in Go too (native_skill.go with the main
+  turn's goNativeSkillsConfig for executeAgent's thread, so the project
+  boundary is the same). Contract: TestCtSubagentNativeTools' call_sn_skill
+  and call_sn_skill_missing.
 - Next: the Task tool itself (task records, crew context, model
-  resolution), Skill in subagent runs, the rest of compact, tool approvals.
+  resolution), the rest of compact, tool approvals.

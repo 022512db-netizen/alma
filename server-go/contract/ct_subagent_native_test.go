@@ -14,7 +14,7 @@ import (
 )
 
 // TestCtSubagentNativeTools: a Task subagent's Read, Write, Edit, Grep, Glob
-// and Bash in a local workspace give its model the same results and leave the
+// Bash and Skill in a local workspace give its model the same results and leave the
 // same files whichever runs them — Node's tools (node mode, or a Go subagent
 // run with ALMA_NODE_SUBAGENT_NATIVE=1) or the Go run's native ones.
 func TestCtSubagentNativeTools(t *testing.T) {
@@ -33,6 +33,10 @@ func TestCtSubagentNativeTools(t *testing.T) {
 		}
 	}
 	wsp := ctWorkspace(t, c, dir)
+	ctSkillsCleanup(t, c)
+	skill := uniq("ct-subnat-skill")
+	skillDir := ctWriteSkill(t, ctPersonalSkillsPath(t, c), skill, ctSkillMD(skill, "Subagent skill", "", "\n# Body\nRun the notes CLI.\n"))
+	c.post("/api/skills/refresh", map[string]any{}).Want(200)
 	llm := ctLLM(t)
 	_, model := ctProvider(t, c, llm, "custom")
 	tag := uniq("ct-subnat")
@@ -46,6 +50,8 @@ func TestCtSubagentNativeTools(t *testing.T) {
 		{ID: "call_sn_grep", Name: "Grep", Args: `{"pattern":"alpha","path":"src","output_mode":"content"}`},
 		{ID: "call_sn_glob", Name: "Glob", Args: `{"pattern":"src/**","includeStats":false}`},
 		{ID: "call_sn_bash", Name: "Bash", Args: `{"command":"echo \"t=${ALMA_THREAD_ID:+set} m=${ALMA_MESSAGE_ID:+set} c=$ALMA_TOOL_CALL_ID\"","description":"env"}`},
+		{ID: "call_sn_skill", Name: "Skill", Args: `{"skill":" ` + strings.ToUpper(skill) + ` "}`},
+		{ID: "call_sn_skill_missing", Name: "Skill", Args: `{"skill":"` + skill + `-nope"}`},
 		{ID: "call_sn_read_missing", Name: "Read", Args: `{"file_path":"missing.txt"}`},
 	}
 	last := calls[len(calls)-1].ID
@@ -104,13 +110,15 @@ func TestCtSubagentNativeTools(t *testing.T) {
 	}
 	walk(body)
 	want := map[string]string{
-		"call_sn_read":         "second line\nthird",
-		"call_sn_write":        `{"file_path":"out/new.txt","bytes_written":12,"updatedAt":"*"}`,
-		"call_sn_edit":         `{"file_path":"edit.txt","replacements":1,"changed":true,"preview":"keep\nvalue = 2\nend\n","start_line":2}`,
-		"call_sn_grep":         `{"cwd":"src","pattern":"alpha","mode":"content","matches":[{"file":"src/alpha.txt","line":1,"preview":"alpha one"},{"file":"src/alpha.txt","line":3,"preview":"alpha two"}],"rawOutput":"./alpha.txt:1:alpha one\n./alpha.txt:3:alpha two\n","engine":"ripgrep"}`,
-		"call_sn_glob":         `{"cwd":".","pattern":"src/**","matches":[{"path":"src/alpha.txt","type":"file"}]}`,
-		"call_sn_bash":         `{"stdout":"t=set m=set c=call_sn_bash\n","stderr":"","stdoutComplete":true,"stderrComplete":true,"exitCode":0,"durationMs":*,"timedOut":false,"cwd":"*","background":false}`,
-		"call_sn_read_missing": "Error: File does not exist.",
+		"call_sn_read":          "second line\nthird",
+		"call_sn_write":         `{"file_path":"out/new.txt","bytes_written":12,"updatedAt":"*"}`,
+		"call_sn_edit":          `{"file_path":"edit.txt","replacements":1,"changed":true,"preview":"keep\nvalue = 2\nend\n","start_line":2}`,
+		"call_sn_grep":          `{"cwd":"src","pattern":"alpha","mode":"content","matches":[{"file":"src/alpha.txt","line":1,"preview":"alpha one"},{"file":"src/alpha.txt","line":3,"preview":"alpha two"}],"rawOutput":"./alpha.txt:1:alpha one\n./alpha.txt:3:alpha two\n","engine":"ripgrep"}`,
+		"call_sn_glob":          `{"cwd":".","pattern":"src/**","matches":[{"path":"src/alpha.txt","type":"file"}]}`,
+		"call_sn_bash":          `{"stdout":"t=set m=set c=call_sn_bash\n","stderr":"","stdoutComplete":true,"stderrComplete":true,"exitCode":0,"durationMs":*,"timedOut":false,"cwd":"*","background":false}`,
+		"call_sn_read_missing":  "Error: File does not exist.",
+		"call_sn_skill":         "# Skill: " + skill + "\n\n**Skill Directory:** `" + skillDir + "`*\n# Body\nRun the notes CLI.*",
+		"call_sn_skill_missing": `Skill "` + skill + `-nope" not found. Available skills: *`,
 	}
 	for _, call := range calls {
 		got, ok := results[call.ID]

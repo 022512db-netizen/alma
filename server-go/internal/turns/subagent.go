@@ -83,7 +83,7 @@ type subagentBashCtx struct {
 // stay in Node.
 func subagentNativeKind(kind string) bool {
 	switch kind {
-	case "Read", "Write", "Edit", "Grep", "Glob", "WebFetch", "WebSearch", "Bash", "BashOutput", "KillShell":
+	case "Read", "Write", "Edit", "Grep", "Glob", "WebFetch", "WebSearch", "Bash", "BashOutput", "KillShell", "Skill":
 		return true
 	}
 	return false

@@ -3143,6 +3143,7 @@ useGoSubagentNativeTools(ctx => {
     if (!local && !('web' in web)) return null;
     const config: Record<string, unknown> = {
         ...(local ? { root, ...goNativeBashConfig(ctx.threadId) } : {}),
+        ...goNativeSkillsConfig(ctx.threadId),
         ...toolTimeoutSettings(),
         overflow: OVERFLOW_ENABLED,
         ...web,
@@ -3152,7 +3153,9 @@ useGoSubagentNativeTools(ctx => {
         overflowDir: OVERFLOW_DIR,
         safetyMode: name => getToolResultSafetyMode(name),
         allowed: kind =>
-            kind === 'WebFetch' || kind === 'WebSearch'
+            kind === 'Skill'
+                ? config.skills !== undefined
+                : kind === 'WebFetch' || kind === 'WebSearch'
                 ? config.web !== undefined
                 : kind === 'Bash' || kind === 'BashOutput' || kind === 'KillShell'
                   ? config.root !== undefined && config.bash !== undefined
