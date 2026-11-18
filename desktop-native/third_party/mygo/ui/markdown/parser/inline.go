@@ -614,17 +614,21 @@ func (ip *inlineParser) parseDollar() bool {
 	if ip.ext&ExtDollarMath == 0 {
 		return false
 	}
-	// A dollar followed by a space or a digit is money, not math.
-	if start+1 >= len(s) || s[start+1] == ' ' || s[start+1] == '\t' || s[start+1] == '\n' || isASCIIDigit(s[start+1]) {
+	// A dollar followed by a space is no math.
+	if start+1 >= len(s) || s[start+1] == ' ' || s[start+1] == '\t' || s[start+1] == '\n' {
 		return false
 	}
-	if ip.noDollar >= 0 && start >= ip.noDollar {
+	// A digit after it is math only up to the next dollar, as $1,1,1$
+	// (remark-math's singleDollarTextMath reads it so): $5 and $10 stay
+	// money, and money being written is not closed as math.
+	money := isASCIIDigit(s[start+1])
+	if !money && ip.noDollar >= 0 && start >= ip.noDollar {
 		return false
 	}
 	j := start + 1
 	defer func() {
 		ip.d.steps += j - start
-		if ip.pos == start {
+		if ip.pos == start && !money {
 			ip.noDollar = start
 		}
 	}()
@@ -638,6 +642,9 @@ func (ip *inlineParser) parseDollar() bool {
 			}
 		case '$':
 			if s[j-1] == ' ' || s[j-1] == '\t' || s[j-1] == '\n' || j+1 < len(s) && isASCIIDigit(s[j+1]) {
+				if money {
+					return false
+				}
 				continue
 			}
 			n := ip.newNode(Math, s[start+1:j], start, j+1)
@@ -646,7 +653,7 @@ func (ip *inlineParser) parseDollar() bool {
 			return true
 		}
 	}
-	if ip.openDollar < 0 {
+	if ip.openDollar < 0 && !money {
 		ip.openDollar = start
 	}
 	return false
