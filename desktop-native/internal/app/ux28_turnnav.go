@@ -51,6 +51,13 @@ func ux28Target(turns []cvTurn, ofMsg []int, first, last int, atEnd bool, pinned
 			if r := first + (last-first)/4; r < len(ofMsg) {
 				cur = ofMsg[r]
 			}
+			// A prompt at the top is the turn being read, even when the
+			// quarter mark falls in a short turn below it: else, with two
+			// prompts in a row, ↑ "went back" to the prompt already on top
+			// and stuck there (after T3Code #33036).
+			if first < len(ofMsg) && ofMsg[first] < n && turns[ofMsg[first]].msg == first {
+				cur = ofMsg[first]
+			}
 		}
 	}
 	cur = max(0, min(n-1, cur))

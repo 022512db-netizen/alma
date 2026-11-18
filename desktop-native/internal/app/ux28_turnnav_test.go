@@ -30,6 +30,16 @@ func TestUx28Target(t *testing.T) {
 			t.Errorf("%s: got (%d, %v), want (%d, %v)", c.name, row, end, c.row, c.end)
 		}
 	}
+	// Prompts on rows 3 and 4 in a row (T3Code #33036): with row 3 on top,
+	// ↑ goes to the turn before, not to row 3 again, and ↓ to row 4.
+	adj := []cvTurn{{msg: 0}, {msg: 3}, {msg: 4}, {msg: 7}}
+	adjOf := []int{0, 0, 0, 1, 2, 2, 2, 3, 3, 3}
+	if row, _ := ux28Target(adj, adjOf, 3, 9, false, -1, -1); row != 0 {
+		t.Errorf("adjacent prompts, up: got %d, want 0", row)
+	}
+	if row, _ := ux28Target(adj, adjOf, 3, 9, false, -1, 1); row != 4 {
+		t.Errorf("adjacent prompts, down: got %d, want 4", row)
+	}
 	if row, end := ux28Target(nil, nil, 0, 0, false, -1, 1); row != -1 || end {
 		t.Error("no turns: should go nowhere")
 	}
