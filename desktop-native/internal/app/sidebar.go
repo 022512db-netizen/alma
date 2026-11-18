@@ -298,6 +298,9 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 // sbRenameInput is the inline rename: a bare input in place of the title.
 // Enter or blur saves (skipUpdatedAt), Escape cancels.
 func (a *App) sbRenameInput(c *ui.Context, p *theme.Palette, id, title string, fg ui.Color) {
+	if a.sb.renameFor != id {
+		a.sb.renameFor, a.sb.renameOrig = id, a.renameText
+	}
 	in := ui.TextInputBase(c.Key("sbRename"), &a.renameText).PlainSelection().AutoFocus().Grow(1).Height(16.25).
 		TextColor(fg).FontSize(textSm).LineHeight(lhSm).FontWeight(500)
 	focused := in.Focused()
@@ -307,6 +310,7 @@ func (a *App) sbRenameInput(c *ui.Context, p *theme.Palette, id, title string, f
 		a.sbCommitRename(id, title)
 	case in.Dismissed():
 		a.sb.renameFocus = false
+		a.sb.renameFor = ""
 		a.renaming = ""
 	default:
 		a.sb.renameFocus = focused
@@ -315,8 +319,9 @@ func (a *App) sbRenameInput(c *ui.Context, p *theme.Palette, id, title string, f
 
 func (a *App) sbCommitRename(id, title string) {
 	s := strings.TrimSpace(a.renameText)
-	a.renaming = ""
-	if s == "" || s == title {
+	untouched := a.sb.renameFor == id && s == strings.TrimSpace(a.sb.renameOrig)
+	a.renaming, a.sb.renameFor = "", ""
+	if s == "" || s == title || untouched {
 		return
 	}
 	if t := a.threadByID(id); t != nil {

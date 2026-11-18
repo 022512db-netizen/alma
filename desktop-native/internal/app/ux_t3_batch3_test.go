@@ -77,3 +77,27 @@ func TestArtAbsPathSeparator(t *testing.T) {
 		}
 	}
 }
+
+// A title that arrives while the rename input is open survives an
+// untouched Enter; an edit still wins.
+func TestRenameKeepsArrivedTitle(t *testing.T) {
+	a, _ := liveApp()
+	tt := ui.NewTester(a.View, 1200, 800)
+	a.renaming, a.renameText = "t1", "Hello"
+	tt.Frame()
+	if a.sb.renameFor != "t1" {
+		t.Fatalf("rename input not shown: renameFor=%q", a.sb.renameFor)
+	}
+	a.threads[0].Title = "Generated title"
+	a.sbCommitRename("t1", "Generated title")
+	if got := a.threads[0].Title; got != "Generated title" {
+		t.Fatalf("untouched rename wrote %q over the new title", got)
+	}
+	a.renaming, a.renameText = "t1", "Generated title"
+	tt.Frame()
+	a.renameText = "Mine"
+	a.sbCommitRename("t1", "Generated title")
+	if got := a.threads[0].Title; got != "Mine" {
+		t.Fatalf("edited rename = %q, want Mine", got)
+	}
+}

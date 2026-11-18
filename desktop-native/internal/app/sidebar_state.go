@@ -91,6 +91,10 @@ type sbState struct {
 	fv          sbFrameVals
 	teamHosting bool // GET /api/team/status: mode host and running
 	renameFocus bool
+	// renameFor and renameOrig are the row being renamed and its text when
+	// the input opened: leaving that text as it was keeps the title, even
+	// one that arrived while the input was open (T3Code #35174).
+	renameFor, renameOrig string
 
 	// The rows' motion: ghosts, stagger, fades, the highlight.
 	mo sbMotion
