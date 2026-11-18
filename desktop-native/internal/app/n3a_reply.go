@@ -163,7 +163,6 @@ func (a *App) n3aMenuDraw(c *ui.Context, p *theme.Palette, ts *threadState, row 
 			if strings.TrimSpace(text) != "" && a.n3aMenuItem(c, p, "copy", luCopy, i18n.T("common.copy", "Copy"), fg).Clicked() {
 				closeMenu()
 				c.WriteClipboard(text)
-				a.showSuccess(i18n.T("common.copied", "Copied"), "")
 			}
 		})
 		if panel.PressedOutside() || panel.OverlayShortcut(0, ui.KeyEscape) {

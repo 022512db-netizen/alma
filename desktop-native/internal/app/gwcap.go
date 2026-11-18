@@ -919,7 +919,6 @@ func (a *App) gwcCopy() {
 			a.gwcFailed(err.Error())
 			return
 		}
-		a.showSuccess(i18n.T("capture.copied", "Copied to clipboard"), "")
 		a.gwcClose()
 	})
 }

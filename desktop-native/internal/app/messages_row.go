@@ -595,7 +595,6 @@ func (a *App) msgResourceCard(c *ui.Context, p *theme.Palette, r msgResource) {
 		mn.Separator()
 		if mn.Item(i18n.T("chat.endResource.copyPath", "Copy path")).Chosen() {
 			c.WriteClipboard(r.path)
-			a.showSuccess(i18n.T("chat.endResource.pathCopied", "Path copied"), "")
 		}
 	})
 	b.Children(func() {

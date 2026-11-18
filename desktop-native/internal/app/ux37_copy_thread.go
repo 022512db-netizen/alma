@@ -75,13 +75,12 @@ func ux37Markdown(title string, msgs []api.Message) string {
 	return b.String()
 }
 
-// ux37Copy writes s and says so.
+// ux37Copy writes s. A routine copy shows no toast (after T3Code #36527).
 func (a *App) ux37Copy(s string) {
 	ux37Clip(s)
 	if a.win != nil {
 		a.win.Invalidate()
 	}
-	a.showSuccess(i18n.T("common.copied", "Copied"), "")
 }
 
 // ux37CopyConversation copies threadID as Markdown.

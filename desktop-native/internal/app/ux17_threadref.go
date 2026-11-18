@@ -1,10 +1,6 @@
 package app
 
-import (
-	"github.com/egoist/mygo/ui"
-
-	"github.com/yetone/alma/desktop-native/internal/i18n"
-)
+import "github.com/egoist/mygo/ui"
 
 // Copy thread reference, after T3Code's thread.copyReference: ⌘⌥C puts
 // the open thread on the clipboard as @[title](alma://thread/id), which a
@@ -26,5 +22,4 @@ func (a *App) ux17CopyThreadRef(c *ui.Context) {
 		return
 	}
 	c.WriteClipboard(a.ux17ThreadRef(a.current))
-	a.showSuccess(i18n.T("chat.threadReferenceCopied", "Thread reference copied"), "")
 }

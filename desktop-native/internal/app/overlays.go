@@ -166,7 +166,6 @@ func (a *App) threadMenu(c *ui.Context, p *theme.Palette) {
 			}
 			if menuItem(c, p, luCopy, "Copy thread ID", p.Foreground).Margin(0, 0, 1.625, 0).Clicked() && open {
 				c.WriteClipboard(t.ID)
-				a.showSuccess("Copied", t.ID)
 				close()
 			}
 			favLabel := "Add to Favorites"

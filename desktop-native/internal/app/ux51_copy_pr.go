@@ -49,6 +49,5 @@ func (a *App) ux51Flush(c *ui.Context) {
 		return
 	}
 	c.WriteClipboard(ux51Copy)
-	a.showSuccess(i18n.T("chat.prNumberCopied", "PR number copied"), ux51Copy)
 	ux51Copy = ""
 }

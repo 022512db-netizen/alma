@@ -256,7 +256,6 @@ func (a *App) w5FileCard(c *ui.Context, p *theme.Palette, r msgResource, ws stri
 			mn.Separator()
 			if mn.Item(i18n.T("chat.endResource.copyPath", "Copy path")).Chosen() {
 				c.WriteClipboard(path)
-				a.showSuccess(i18n.T("chat.endResource.pathCopied", "Path copied"), "")
 			}
 		})
 }
@@ -323,7 +322,6 @@ func (a *App) w5WebsiteCard(c *ui.Context, p *theme.Palette, r msgResource) {
 			mn.Separator()
 			if mn.Item(i18n.T("chat.endResource.copyLink", "Copy link")).Chosen() && u != "" {
 				c.WriteClipboard(u)
-				a.showSuccess(i18n.T("chat.endResource.linkCopied", "Link copied"), "")
 			}
 		})
 }

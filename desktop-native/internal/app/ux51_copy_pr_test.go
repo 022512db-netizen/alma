@@ -51,18 +51,18 @@ func TestUx51CopyPR(t *testing.T) {
 	a.threads[0].WorkspaceID = &ws
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyK)
 	deadline := time.Now().Add(5 * time.Second)
-	copied := false
+	copied := false // a copied toast (none since T3Code #36527)
 	for tt.Clipboard() != "#42" && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 		frames(1)
 	}
 	for _, it := range a.toasts {
-		copied = copied || strings.Contains(it.title, "PR number copied") && it.desc == "#42"
+		copied = copied || it.desc == "#42"
 	}
 	if got := tt.Clipboard(); got != "#42" {
 		t.Fatalf("clipboard = %q", got)
 	}
-	if !copied && !a.w7SettingsAlive() {
-		t.Fatalf("no copied toast: %+v", a.toasts)
+	if copied {
+		t.Fatalf("a routine copy toasted: %+v", a.toasts)
 	}
 }
