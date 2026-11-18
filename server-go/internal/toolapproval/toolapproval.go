@@ -1,0 +1,583 @@
+// Package toolapproval is electron/tool-approval.ts in Go: the pending tool
+// approvals (Bash commands, run_script, ACP agents' permission requests),
+// their timeouts and the "Always Allow" grants. A turn asks; the card reaches
+// the native app and the phones over /ws/handoff/tool-approvals;
+// GET/POST /api/handoff/tool-approvals list and answer what is pending.
+// Requests are keyed by requestId and may be pending concurrently.
+//
+// Node's tools ask through ServeNode (POST /__alma_go/tool-approvals-node,
+// ALMA_GO_TOOL_APPROVAL_URL); Go's ACP agents call Request directly. The
+// grants live in memory, as Node's do: nothing is persisted.
+package toolapproval
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"math/big"
+	"os"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// Group is the router group that hands the approvals to Go. The kill switch
+// ALMA_NODE_TOOL_APPROVAL=1 leaves them to Node as well (Enabled).
+const Group = "tool-approvals"
+
+// Enabled reports whether Go holds the approvals, given the router group's
+// switch.
+func Enabled(group bool) bool { return group && os.Getenv("ALMA_NODE_TOOL_APPROVAL") != "1" }
+
+const (
+	maxTimeout     = 120 * time.Second
+	defaultTimeout = 10 * time.Minute
+	maxReason      = 800 // UTF-16 code units
+)
+
+// Input is ToolApprovalRequestInput as JSON carries it: a nil field was
+// undefined (absent). Aborted is an abortSignal that had already fired.
+type Input struct {
+	fields  *jsonx.Object
+	Aborted bool
+}
+
+// InputFrom reads an input object as Node's request body carries it.
+func InputFrom(o *jsonx.Object) Input {
+	if o == nil {
+		o = jsonx.NewObject()
+	}
+	return Input{fields: o}
+}
+
+func (in Input) val(k string) any {
+	if in.fields == nil {
+		return nil
+	}
+	return in.fields.Val(k)
+}
+
+func (in Input) has(k string) (any, bool) {
+	if in.fields == nil {
+		return nil, false
+	}
+	return in.fields.Get(k)
+}
+
+func (in Input) metadata() *jsonx.Object {
+	m, _ := jsonx.AsObject(in.val("metadata"))
+	return m
+}
+
+func (in Input) threadID() (string, bool) {
+	s, ok := in.val("threadId").(string)
+	return s, ok && s != ""
+}
+
+// Decision is ToolApprovalDecision.
+type Decision struct {
+	RequestID  string
+	Approved   bool
+	Reason     string // approved | rejected | timeout | no-window | aborted
+	Action     string // allow_once | allow_always | deny | deny_with_reason
+	DenyReason *string
+}
+
+// JSON is the decision as Node's object, key for key.
+func (d Decision) JSON() *jsonx.Object {
+	o := jsonx.NewObject()
+	o.Set("requestId", d.RequestID)
+	o.Set("approved", d.Approved)
+	o.Set("reason", d.Reason)
+	o.Set("action", d.Action)
+	if d.DenyReason != nil {
+		o.Set("denyReason", *d.DenyReason)
+	}
+	return o
+}
+
+type entry struct {
+	seq     uint64
+	request *jsonx.Object
+	keys    []string
+	done    chan Decision
+	timer   *time.Timer
+}
+
+// Dispatcher holds the pending approvals and the grants.
+type Dispatcher struct {
+	// DB is the app database the skip checks read (settings, channel
+	// mappings, cron threads); nil skips none of them.
+	DB func() *sql.DB
+
+	mu        sync.Mutex
+	pending   map[string]*entry
+	grants    map[string]bool
+	seq       uint64
+	listeners map[uint64]func([]byte)
+	nextL     uint64
+
+	// emitMu orders a request's show before its resolved for every listener.
+	emitMu sync.Mutex
+
+	now func() time.Time
+}
+
+// Subscribe adds a transport listener; it receives each event's JSON and
+// must not block. The return removes it.
+func (d *Dispatcher) Subscribe(fn func(event []byte)) func() {
+	d.mu.Lock()
+	if d.listeners == nil {
+		d.listeners = map[uint64]func([]byte){}
+	}
+	d.nextL++
+	id := d.nextL
+	d.listeners[id] = fn
+	d.mu.Unlock()
+	return func() {
+		d.mu.Lock()
+		delete(d.listeners, id)
+		d.mu.Unlock()
+	}
+}
+
+func (d *Dispatcher) emit(event *jsonx.Object, still func() bool) {
+	d.emitMu.Lock()
+	defer d.emitMu.Unlock()
+	d.mu.Lock()
+	if still != nil && !still() {
+		d.mu.Unlock()
+		return
+	}
+	ids := make([]uint64, 0, len(d.listeners))
+	for id := range d.listeners {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	fns := make([]func([]byte), 0, len(ids))
+	for _, id := range ids {
+		fns = append(fns, d.listeners[id])
+	}
+	d.mu.Unlock()
+	b := jsonx.Marshal(event)
+	for _, fn := range fns {
+		fn(b)
+	}
+}
+
+func (d *Dispatcher) clock() time.Time {
+	if d.now != nil {
+		return d.now()
+	}
+	return time.Now()
+}
+
+const base36 = "0123456789abcdefghijklmnopqrstuvwxyz"
+
+// newRequestID is createRequestId: tool-approval-<ms>-<8 base36 chars>.
+func (d *Dispatcher) newRequestID() string {
+	var sb strings.Builder
+	sb.WriteString("tool-approval-")
+	sb.WriteString(strconv.FormatInt(d.clock().UnixMilli(), 10))
+	sb.WriteByte('-')
+	for i := 0; i < 8; i++ {
+		n, err := rand.Int(rand.Reader, big.NewInt(36))
+		if err != nil {
+			sb.WriteByte('0')
+			continue
+		}
+		sb.WriteByte(base36[n.Int64()])
+	}
+	return sb.String()
+}
+
+// timeoutOf is normalizeTimeoutMs.
+func timeoutOf(v any) time.Duration {
+	f, ok := v.(float64)
+	if !ok || f != f || f <= 0 || f > 1e300 {
+		return defaultTimeout
+	}
+	t := time.Duration(f * float64(time.Millisecond))
+	if t > maxTimeout {
+		return maxTimeout
+	}
+	return t
+}
+
+// utf16Prefix is s.slice(0, n) counted in UTF-16 code units. A cut inside a
+// surrogate pair keeps the whole character out (JS keeps a lone surrogate,
+// which JSON would carry as U+FFFD).
+func utf16Prefix(s string, n int) string {
+	units := 0
+	for i, r := range s {
+		w := 1
+		if r >= 0x10000 {
+			w = 2
+		}
+		if units+w > n {
+			return s[:i]
+		}
+		units += w
+	}
+	return s
+}
+
+// sanitizeReason is sanitizeReasonText: nil when there is none.
+func sanitizeReason(v any) *string {
+	s, ok := v.(string)
+	if !ok {
+		return nil
+	}
+	s = jsonx.TrimJS(s)
+	if s == "" {
+		return nil
+	}
+	s = utf16Prefix(s, maxReason)
+	return &s
+}
+
+// jsLower is String.prototype.toLowerCase where it matters for comparing
+// with ASCII: JS turns U+0130 into "i̇", Go into "i".
+func jsLower(s string) string {
+	if strings.ContainsRune(s, 'İ') {
+		s = strings.ReplaceAll(s, "İ", "i̇")
+	}
+	return strings.ToLower(s)
+}
+
+// policyKeys is buildAlwaysAllowPolicyKeys.
+func policyKeys(in Input) []string {
+	scope := "thread:global"
+	if t := in.val("threadId"); jsonx.Truthy(t) {
+		scope = "thread:" + jsonx.ToString(t)
+	}
+	source, _ := in.val("source").(string)
+	meta := in.metadata()
+	str := func(k string) string {
+		if meta == nil {
+			return ""
+		}
+		s, _ := meta.Val(k).(string)
+		return jsonx.TrimJS(s)
+	}
+	var keys []string
+	switch source {
+	case "bash":
+		if c := str("command"); c != "" {
+			keys = append(keys, source+":"+scope+":command:"+c)
+		}
+		keys = append(keys, source+":"+scope+":all")
+	case "acp":
+		s := str("kind")
+		if s == "" {
+			s = str("toolName")
+		}
+		if s != "" {
+			keys = append(keys, source+":"+scope+":tool:"+s)
+		}
+		keys = append(keys, source+":"+scope+":all")
+	case "ptc":
+		keys = append(keys, source+":"+scope+":all")
+	}
+	return keys
+}
+
+// skipsForChannelSource is shouldSkipApprovalForChannelSource.
+func skipsForChannelSource(in Input) bool {
+	meta := in.metadata()
+	if meta == nil {
+		return false
+	}
+	s, _ := meta.Val("source").(string)
+	s = jsonx.TrimJS(jsLower(s))
+	switch {
+	case s == "":
+		return false
+	case strings.HasPrefix(s, "telegram"):
+		return true
+	}
+	switch s {
+	case "discord", "feishu", "lark", "cron", "heartbeat", "dispatch", "routed":
+		return true
+	}
+	return false
+}
+
+func channelPlatform(p string) bool {
+	switch p {
+	case "telegram", "discord", "feishu", "lark":
+		return true
+	}
+	return false
+}
+
+// skipsGlobally is shouldSkipApprovalGlobally: settings
+// security.autoApproveToolRequests === true.
+func skipsGlobally(db *sql.DB) bool {
+	var data string
+	if err := db.QueryRow(`SELECT settings_data FROM app_settings WHERE id = 'default'`).Scan(&data); err != nil {
+		return false
+	}
+	v, err := jsonx.Parse([]byte(data))
+	if err != nil {
+		return false
+	}
+	s, ok := jsonx.AsObject(v)
+	if !ok {
+		return false
+	}
+	sec, ok := jsonx.AsObject(s.Val("security"))
+	return ok && sec.Val("autoApproveToolRequests") == true
+}
+
+// skipsForThread is shouldSkipApprovalForThread: the thread's active
+// channel mapping decides; without one, any mapping (inactive included).
+func skipsForThread(db *sql.DB, tid string) bool {
+	var p string
+	err := db.QueryRow(`SELECT platform FROM channel_mappings WHERE thread_id = ? AND is_active = 1 LIMIT 1`, tid).Scan(&p)
+	if err == nil {
+		return channelPlatform(p)
+	}
+	if err != sql.ErrNoRows {
+		return false
+	}
+	if err := db.QueryRow(`SELECT platform FROM channel_mappings WHERE thread_id = ? LIMIT 1`, tid).Scan(&p); err != nil {
+		return false
+	}
+	return channelPlatform(p)
+}
+
+// skipsForCronThread is shouldSkipApprovalForCronThread. drizzle parses the
+// thread's JSON columns, and one that does not parse throws (false).
+func skipsForCronThread(db *sql.DB, tid string) bool {
+	var title, tools, skills, meta sql.NullString
+	if err := db.QueryRow(`SELECT title, tools, skill_ids, metadata FROM chat_threads WHERE id = ?`, tid).Scan(&title, &tools, &skills, &meta); err != nil {
+		return false
+	}
+	var m any
+	for i, c := range []sql.NullString{tools, skills, meta} {
+		if !c.Valid {
+			continue
+		}
+		b := []byte(c.String)
+		if !utf8.Valid(b) {
+			b = []byte(jsonx.DecodeUTF8(b))
+		}
+		v, err := jsonx.Parse(b)
+		if err != nil {
+			return false
+		}
+		if i == 2 {
+			m = v
+		}
+	}
+	if o, ok := jsonx.AsObject(m); ok && jsonx.Truthy(o.Val("isCron")) {
+		return true
+	}
+	return title.Valid && strings.HasPrefix(title.String, "⏰ Cron:")
+}
+
+// headlessPolicy is the headless server's ALMA_TOOL_APPROVAL: auto (the
+// default) approves, deny refuses, ask falls through to the cards. The Go
+// server always runs headless.
+func headlessPolicy() string {
+	if p := os.Getenv("ALMA_TOOL_APPROVAL"); p != "" {
+		return p
+	}
+	return "auto"
+}
+
+// Decide is approvalWithoutAsking: the decision a request gets without
+// a card (the headless policy, the skips, a grant), ok false when someone
+// would be asked.
+func (d *Dispatcher) Decide(in Input) (Decision, bool) {
+	quick := func(approved bool, reason, action string) (Decision, bool) {
+		return Decision{RequestID: d.newRequestID(), Approved: approved, Reason: reason, Action: action}, true
+	}
+	if p := headlessPolicy(); p != "ask" {
+		if p == "deny" {
+			return quick(false, "rejected", "deny")
+		}
+		return quick(true, "approved", "allow_once")
+	}
+	var db *sql.DB
+	if d.DB != nil {
+		db = d.DB()
+	}
+	tid, hasTID := in.threadID()
+	meta := in.metadata()
+	switch {
+	case db != nil && skipsGlobally(db),
+		meta != nil && meta.Val("isSubagent") == true,
+		skipsForChannelSource(in),
+		db != nil && hasTID && skipsForThread(db, tid),
+		db != nil && hasTID && skipsForCronThread(db, tid):
+		return quick(true, "approved", "allow_once")
+	}
+	keys := policyKeys(in)
+	d.mu.Lock()
+	granted := false
+	for _, k := range keys {
+		if d.grants[k] {
+			granted = true
+			break
+		}
+	}
+	d.mu.Unlock()
+	if granted {
+		return quick(true, "approved", "allow_always")
+	}
+	return Decision{}, false
+}
+
+// Request is requestToolApproval: it shows the card and waits for the
+// answer, the timeout, or ctx (the caller's abortSignal).
+func (d *Dispatcher) Request(ctx context.Context, in Input) Decision {
+	if dec, ok := d.Decide(in); ok {
+		return dec
+	}
+	if in.Aborted || ctx.Err() != nil {
+		return Decision{RequestID: d.newRequestID(), Approved: false, Reason: "aborted", Action: "deny"}
+	}
+	keys := policyKeys(in)
+
+	requestID := d.newRequestID()
+	req := jsonx.NewObject()
+	req.Set("requestId", requestID)
+	for _, k := range []string{"source", "title", "message", "confirmLabel", "cancelLabel"} {
+		if v, has := in.has(k); has {
+			req.Set(k, v)
+		}
+	}
+	if t := in.val("type"); t != nil {
+		req.Set("type", t)
+	} else {
+		req.Set("type", "warning")
+	}
+	for _, k := range []string{"threadId", "metadata"} {
+		if v, has := in.has(k); has {
+			req.Set(k, v)
+		}
+	}
+
+	e := &entry{request: req, keys: keys, done: make(chan Decision, 1)}
+	d.mu.Lock()
+	if d.pending == nil {
+		d.pending = map[string]*entry{}
+	}
+	d.seq++
+	e.seq = d.seq
+	d.pending[requestID] = e
+	listeners := len(d.listeners)
+	d.mu.Unlock()
+	e.timer = time.AfterFunc(timeoutOf(in.val("timeoutMs")), func() {
+		d.finalize(requestID, Decision{Reason: "timeout", Action: "deny"})
+	})
+	stop := context.AfterFunc(ctx, func() { d.finalize(requestID, Decision{Reason: "aborted", Action: "deny"}) })
+	defer stop()
+	if listeners == 0 {
+		// No window and no handoff client: nobody can answer.
+		d.finalize(requestID, Decision{Reason: "no-window", Action: "deny"})
+	} else {
+		ev := jsonx.NewObject()
+		ev.Set("type", "show")
+		ev.Set("request", req)
+		d.emit(ev, func() bool { return d.pending[requestID] == e })
+	}
+	return <-e.done
+}
+
+func (d *Dispatcher) finalize(requestID string, out Decision) bool {
+	return d.settle(requestID, out, nil)
+}
+
+// settle resolves a pending request; locked runs under the lock as it is
+// taken off the list (the grants, so that they land with the answer).
+func (d *Dispatcher) settle(requestID string, out Decision, locked func(*entry)) bool {
+	d.mu.Lock()
+	e := d.pending[requestID]
+	if e == nil {
+		d.mu.Unlock()
+		return false
+	}
+	delete(d.pending, requestID)
+	if locked != nil {
+		locked(e)
+	}
+	d.mu.Unlock()
+	if e.timer != nil {
+		e.timer.Stop()
+	}
+	out.RequestID = requestID
+	e.done <- out
+	ev := jsonx.NewObject()
+	ev.Set("type", "resolved")
+	ev.Set("decision", out.JSON())
+	d.emit(ev, nil)
+	return true
+}
+
+// normalizeResponse is normalizeDialogResponse: the action and the
+// sanitized reason.
+func normalizeResponse(v any) (string, *string) {
+	switch x := v.(type) {
+	case bool:
+		if x {
+			return "allow_once", nil
+		}
+		return "deny", nil
+	}
+	if o, ok := jsonx.AsObject(v); ok {
+		switch a, _ := o.Val("action").(string); a {
+		case "allow_once", "allow_always", "deny", "deny_with_reason":
+			return a, sanitizeReason(o.Val("reason"))
+		}
+	}
+	return "deny", nil
+}
+
+// Respond is respondToToolApproval: response is a boolean or
+// {action, reason?}. False when nothing is pending under requestID.
+func (d *Dispatcher) Respond(requestID string, response any) bool {
+	action, reason := normalizeResponse(response)
+	approved := action == "allow_once" || action == "allow_always"
+	out := Decision{Approved: approved, Reason: "rejected", Action: action}
+	if approved {
+		out.Reason = "approved"
+	}
+	if action == "deny_with_reason" {
+		out.DenyReason = reason
+	}
+	return d.settle(requestID, out, func(e *entry) {
+		if action != "allow_always" {
+			return
+		}
+		if d.grants == nil {
+			d.grants = map[string]bool{}
+		}
+		for _, k := range e.keys {
+			d.grants[k] = true
+		}
+	})
+}
+
+// Pending is getPendingToolApprovals, oldest first.
+func (d *Dispatcher) Pending() []any {
+	d.mu.Lock()
+	es := make([]*entry, 0, len(d.pending))
+	for _, e := range d.pending {
+		es = append(es, e)
+	}
+	d.mu.Unlock()
+	sort.Slice(es, func(i, j int) bool { return es[i].seq < es[j].seq })
+	out := make([]any, len(es))
+	for i, e := range es {
+		out[i] = e.request
+	}
+	return out
+}

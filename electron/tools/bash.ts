@@ -7,7 +7,7 @@ import { getBashStreamingInfo } from './bashStreamingContext';
 import { analyzeBashCommand } from './bash-analyzer';
 import { databaseService } from '../database-sqlite';
 import { toolHooksContext } from './toolHooks';
-import { approvalWithoutAsking, requestToolApproval } from '../tool-approval';
+import { decideWithoutAsking, requestToolApproval } from '../tool-approval';
 import { ToolPermissionDeniedError } from './toolErrors';
 import * as githubService from '../githubService';
 import { maybeApplyRtk, isRtkPrefixed, getRtkDbPath } from './rtkBridge';
@@ -131,9 +131,10 @@ function toPersistedApprovalDecision(approval: { action: PersistedApprovalDecisi
  * The Bash permission step: analyze the command and, when it needs it, ask the
  * user. Throws ToolPermissionDeniedError on a denial. Runs inside the tool's
  * context (thread, streaming); a Go turn's native Bash calls it through
- * /__alma_go/turn/bash (go-bridge(turns): native_bash.go).
+ * /__alma_go/turn/bash (go-bridge(turns): native_bash.go). abortSignal is the
+ * turn's: a Stop while the card waits takes the card down.
  */
-export async function bashApprovalGate(command: string, cwd: string, toolCallId: string): Promise<void> {
+export async function bashApprovalGate(command: string, cwd: string, toolCallId: string, abortSignal?: AbortSignal): Promise<void> {
     const streamingInfo = getBashStreamingInfo();
     const context = toolHooksContext.getContext();
     const isSubagentExecution = context?.sessionId?.startsWith('subagent:') === true;
@@ -146,7 +147,7 @@ export async function bashApprovalGate(command: string, cwd: string, toolCallId:
     // When nobody would be asked (auto-approve, a headless or channel run, an
     // Always Allow), it was a model call per command for nothing — and with a
     // slow tool model each one waited out its 10s timeout before the command ran.
-    if (approvalWithoutAsking({ ...approvalScope, title: '', message: '' })?.approved) return;
+    if ((await decideWithoutAsking({ ...approvalScope, title: '', message: '' }))?.approved) return;
     const bashAnalysis = await analyzeBashCommand(command, cwd);
     console.log(`[Bash] Analysis complete: needsPermission=${bashAnalysis.needsPermission}, riskLevel=${bashAnalysis.riskLevel}`);
     if (bashAnalysis.needsPermission) {
@@ -176,6 +177,7 @@ export async function bashApprovalGate(command: string, cwd: string, toolCallId:
             type: bashAnalysis.riskLevel === 'high' ? 'danger' : 'warning',
             threadId: approvalScope.threadId,
             metadata: { ...approvalScope.metadata, riskLevel: bashAnalysis.riskLevel },
+            abortSignal,
         });
 
         if (!approval.approved) {
@@ -266,7 +268,7 @@ export const bashTool = tagNativeTool(
                 `[Bash] Execute started: toolCallId=${toolCallId}, hasStreamingInfo=${!!streamingInfo}, hasContext=${!!context}, timeout=${explicitTimeout ?? '(default)'}`
             );
 
-            await bashApprovalGate(command, cwd, toolCallId);
+            await bashApprovalGate(command, cwd, toolCallId, abortSignal);
 
             // Only top-level (non-subagent) shells resume their thread on completion; a
             // subagent's background shell is transient and surfaced via TaskOutput instead.

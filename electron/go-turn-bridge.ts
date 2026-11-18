@@ -191,7 +191,7 @@ export interface GoTurnHost {
      * run in the turn's tool context (bash streaming, approvals). Throws
      * ToolPermissionDeniedError on a denial.
      */
-    bashGate?(command: string, cwd: string, toolCallId: string): Promise<void>;
+    bashGate?(command: string, cwd: string, toolCallId: string, abortSignal?: AbortSignal): Promise<void>;
     /** Native Bash: a throttled stdout/stderr chunk for the tool part, in the turn's tool context. */
     bashStream?(toolCallId: string, chunk: { stdout?: string; stderr?: string }): void;
     /**
@@ -843,7 +843,9 @@ export class GoTurnBridge {
             lastActivityAt: 0,
         };
         bt.contextHooks = {
-            onApprovalDecision: (toolCallId, decision) => bt.approvalDecisions.set(toolCallId, decision),
+            // As JSON keeps it: toWire would send reason: undefined as null, and
+            // the Node loop's part has no reason key then.
+            onApprovalDecision: (toolCallId, decision) => bt.approvalDecisions.set(toolCallId, JSON.parse(JSON.stringify(decision))),
             onActivity: () => this.onTurnActivity(bt),
         };
         const started = this.host.beginStream(turn, attempt, prepared, bt.contextHooks);
@@ -987,7 +989,7 @@ export class GoTurnBridge {
         this.touch(bt);
         const { command, cwd } = body;
         try {
-            await this.host.runInTurnContext(bt.turn, bt.attempt, bt.prepared, () => this.host.bashGate!(command, cwd, toolCallId));
+            await this.host.runInTurnContext(bt.turn, bt.attempt, bt.prepared, () => this.host.bashGate!(command, cwd, toolCallId, bt.controller.signal));
         } catch (error) {
             if (bt.aborted || bt.controller.signal.aborted) return { status: 200, body: { aborted: true, error: 'Generation stopped' } };
             this.touch(bt);

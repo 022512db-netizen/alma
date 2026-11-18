@@ -20,6 +20,8 @@
 #                 servers get ALMA_TEST_AUTH_BASE=http://127.0.0.1:<it>, so
 #                 Anthropic/GitHub requests reach the suite's in-process mock
 #   CT_VERBOSE=1  go test -v
+#   CT_TOOL_APPROVAL  the servers' ALMA_TOOL_APPROVAL (default auto; ask for
+#                 the TestCtToolApproval* tests)
 #   CT_LOG        copy the server log here when the run ends
 #   CT_CACHE      build cache (default ~/.cache/alma-ct), see below
 #   E2E_REBUILD=1 rebuild bin/server.mjs even when the sources look unchanged
@@ -206,15 +208,16 @@ if curl -fs "http://127.0.0.1:$port/api/health" >/dev/null 2>&1; then
 	echo "port $port is already serving; set CT_PORT"
 	exit 1
 fi
+approval=${CT_TOOL_APPROVAL:-auto}
 case $mode in
 node)
-	HOME=$sandbox SHELL=/bin/sh ALMA_DATA_DIR=$sandbox/data ALMA_PORT=$port ALMA_TOOL_APPROVAL=auto ALMA_TEST_AZURE_HTTP=1 \
+	HOME=$sandbox SHELL=/bin/sh ALMA_DATA_DIR=$sandbox/data ALMA_PORT=$port ALMA_TOOL_APPROVAL=$approval ALMA_TEST_AZURE_HTTP=1 \
 		node bin/server.mjs >"$sandbox/server.log" 2>&1 &
 	;;
 go | go-proxy)
 	routes=${ALMA_GO_ROUTES:-all}
 	[ "$mode" = go-proxy ] && routes=off
-	HOME=$sandbox SHELL=/bin/sh ALMA_DATA_DIR=$sandbox/data ALMA_PORT=$port ALMA_TOOL_APPROVAL=auto ALMA_TEST_AZURE_HTTP=1 \
+	HOME=$sandbox SHELL=/bin/sh ALMA_DATA_DIR=$sandbox/data ALMA_PORT=$port ALMA_TOOL_APPROVAL=$approval ALMA_TEST_AZURE_HTTP=1 \
 		ALMA_NODE_SERVER=$tree/bin/server.mjs ALMA_GO_ROUTES=$routes ALMA_CT_ROW_HOLD_MS=1500 ALMA_CT_FINISH_HOLD_MS=1500 ALMA_CT_SHADOW_READS=1 \
 		"$cache/alma-server" >"$sandbox/server.log" 2>&1 &
 	;;
@@ -236,7 +239,7 @@ cd "$root/server-go"
 status=0
 v=
 [ "${CT_VERBOSE:-}" = 1 ] && v=-v
-ALMA_CT_URL=http://127.0.0.1:$port ALMA_CT_AUTH_PORT=$authport ALMA_CT_SERVER=$mode ALMA_CT_DATA=$sandbox/data go test -tags contract -count=1 $v \
+ALMA_CT_URL=http://127.0.0.1:$port ALMA_CT_AUTH_PORT=$authport ALMA_CT_SERVER=$mode ALMA_CT_TOOL_APPROVAL=$approval ALMA_CT_DATA=$sandbox/data go test -tags contract -count=1 $v \
 	-run "${CT_RUN:-.}" -timeout "${CT_TIMEOUT:-10m}" ./contract/... || status=$?
 t3=$(date +%s)
 if [ $status -ne 0 ]; then

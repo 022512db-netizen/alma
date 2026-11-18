@@ -634,7 +634,7 @@ import { handleHandoffApprovalRequest } from './handoffApprovalEndpoint';
 import { HANDOFF_QUESTION_PATH, HANDOFF_QUESTION_WS_PATH } from '../src/lib/handoffQuestions';
 import { HANDOFF_APPROVAL_PATH, HANDOFF_APPROVAL_WS_PATH } from '../src/lib/handoffApprovals';
 import { cancelPendingQuestionsForThread, requestUserQuestion, subscribeUserQuestions, useGoServer as useGoUserQuestions, usesGoServer as userQuestionsUseGo } from './user-question';
-import { requestToolApproval, subscribeToolApprovals } from './tool-approval';
+import { requestToolApproval, subscribeToolApprovals, useGoServer as useGoToolApprovals } from './tool-approval';
 import { installedAppIcon, installedAppsSupported, listInstalledApps } from './installed-apps';
 import { siteIcon } from './site-icon';
 import { getSideChannelToolResult, recordSideChannelToolResult, settleUnfinishedToolPart } from './toolPartSettlement';
@@ -3113,6 +3113,11 @@ if (GO_COPILOT_URL) copilotService.useGoServer(body => goBridgePost(GO_COPILOT_U
 const GO_QUESTIONS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_QUESTIONS_URL) || '';
 delete process.env.ALMA_GO_QUESTIONS_URL;
 if (GO_QUESTIONS_URL) useGoUserQuestions(GO_QUESTIONS_URL, GO_BRIDGE_SECRET);
+// go-bridge(tool-approvals): the tool approvals (pending cards, timeouts,
+// grants) run in Go.
+const GO_TOOL_APPROVAL_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TOOL_APPROVAL_URL) || '';
+delete process.env.ALMA_GO_TOOL_APPROVAL_URL;
+if (GO_TOOL_APPROVAL_URL) useGoToolApprovals(GO_TOOL_APPROVAL_URL, GO_BRIDGE_SECRET);
 // go-bridge(subagent): the built-in Task subagent's model loop runs in Go
 // (go-subagent-bridge.ts); its tools still run here. The provider checks are
 // the completions bridge's: the same model construction in Go.
@@ -16887,7 +16892,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                           ? cfg.bash !== undefined
                           : kind !== 'Read' || !isHashlineEnabled(),
             // go-bridge(turns): native_bash.go
-            bashGate: (command, cwd, toolCallId) => bashApprovalGate(command, cwd, toolCallId),
+            bashGate: (command, cwd, toolCallId, abortSignal) => bashApprovalGate(command, cwd, toolCallId, abortSignal),
             bashStream: (toolCallId, chunk) => getBashStreamingInfo()?.onStream(toolCallId, -1, chunk),
             // go-bridge(task): native_task.go
             taskOp: (op, body) => goTaskOp(op, body),

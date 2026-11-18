@@ -119,6 +119,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 	"github.com/yetone/alma/server-go/internal/todos"
 	"github.com/yetone/alma/server-go/internal/toolanalysis"
+	"github.com/yetone/alma/server-go/internal/toolapproval"
 	"github.com/yetone/alma/server-go/internal/toolcookies"
 	"github.com/yetone/alma/server-go/internal/toolgen"
 	"github.com/yetone/alma/server-go/internal/toolgroupsummary"
@@ -189,6 +190,7 @@ type Server struct {
 	Bun        *bun.Sandbox             // the bun executions started through /api/bun/execute (B33)
 	Chrome     *chromerelay.Hub         // the Chrome extension's socket and token (B37); nil while Node owns them
 	Questions  *userquestion.Dispatcher // the AskUserQuestion cards; nil while Node holds them
+	Approvals  *toolapproval.Dispatcher // the tool approval cards and grants; nil while Node holds them
 	Iab        *iabhost.Hub             // the native app's in-app browser host (B66); nil while Node owns it
 	termWS     *terminal.WS
 	goTurns    bool                 // Go streams chat turns (turnsChildEnv)
@@ -229,6 +231,10 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, activity.Group, "ALMA_GO_ACTIVITY_URL", cfg.PublicPort)   // B87a
 	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, personal.Group, "ALMA_GO_PERSONAL_URL", cfg.PublicPort)   // B86b
 	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, userquestion.Group, "ALMA_GO_QUESTIONS_URL", cfg.PublicPort)
+	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, toolapproval.Group, "ALMA_GO_TOOL_APPROVAL_URL", cfg.PublicPort)
+	if !toolapproval.Enabled(true) { // ALMA_NODE_TOOL_APPROVAL=1
+		cfg.Child.Env = urlChildEnv(cfg.Child.Env, router.New("off"), toolapproval.Group, "ALMA_GO_TOOL_APPROVAL_URL", cfg.PublicPort)
+	}
 	cfg.Child.Env = archiveChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)                                // B54
 	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, usage.MigrationGroup, "ALMA_GO_USAGE_MIGRATION") // B55
 	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, memories.Group, "ALMA_GO_MEMORY_SLEEP")          // B76
@@ -300,6 +306,13 @@ func New(cfg Config) *Server {
 		})
 		s.Questions = q
 		r.HandleWS(mobilerelay.HandoffQuestionWSPath, userquestion.Group, http.HandlerFunc(s.serveQuestionsWS))
+	}
+	// The tool approvals: every Bash/run_script/ACP card, the grants, the
+	// handoff routes and their WebSocket. ALMA_NODE_TOOL_APPROVAL=1 leaves
+	// them to Node.
+	if toolapproval.Enabled(r.Enabled(toolapproval.Group)) {
+		s.Approvals = &toolapproval.Dispatcher{DB: s.DB}
+		r.HandleWS(mobilerelay.HandoffApprovalWSPath, toolapproval.Group, http.HandlerFunc(s.serveApprovalsWS))
 	}
 	// The tool cookie jar: its routes, and the headless WebFetch/WebSearch
 	// a Go turn runs itself (headerFor).
@@ -380,7 +393,7 @@ func New(cfg Config) *Server {
 		// B102: ACP turns run their agents in Go when the acp group is on.
 		if r.Enabled(acphost.Group) {
 			s.ACP = acphost.New(acphost.Deps{Hooks: s.Bridge, Threads: s.Threads, DB: s.DB,
-				APIPort: strconv.Itoa(cfg.PublicPort), Stderr: os.Stderr, Questions: s.Questions})
+				APIPort: strconv.Itoa(cfg.PublicPort), Stderr: os.Stderr, Questions: s.Questions, Approvals: s.Approvals})
 		}
 		tr.ACP = func() turns.ACPHost {
 			if s.ACP == nil {
@@ -547,7 +560,7 @@ func New(cfg Config) *Server {
 	remotehosts.Register(r, &remotehosts.Service{DB: s.DB, Status: s.Bridge.RemoteHostStatuses, Dispose: s.Bridge.RemoteHostDispose, ThreadSync: s.Bridge.ThreadSync, Report: s.Bridge.RemoteHostReport})
 	hooks.Register(r, &hooks.Service{Bridge: s.Bridge.Hooks}) // B33: GET/PUT/reload through hooksManager
 	groups.Register(r)
-	handoff.Register(r, s.Bridge.Handoff, s.Questions) // B78
+	handoff.Register(r, s.Bridge.Handoff, s.Questions, s.Approvals) // B78
 	(&herdr.Service{DataDir: s.cfg.DataDir, RPC: s.Bridge.HerdrRPC, PaneCwd: s.Bridge.HerdrPaneCwd, MutesChanged: s.Bridge.HerdrMutes, Transcript: s.Bridge.HerdrTranscript, Hub: s.Bridge.HerdrB88, DB: s.DB}).Register(r)
 	var teamSignIn team.SignInFunc
 	if r.Enabled(mobilerelay.Group) {
@@ -574,6 +587,7 @@ func New(cfg Config) *Server {
 			RT:        s.Bridge.MobileRelayRT,
 			DialNode:  s.dialNodeWS,
 			Questions: s.Questions,
+			Approvals: s.Approvals,
 		})
 	}
 	// B19: Node's TelegramBot keeps its brain; its Bot API requests and its
@@ -1016,6 +1030,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.Questions != nil && r.Method == http.MethodPost && r.URL.Path == userquestion.NodeBridgePath && s.fromNode(r) {
 		s.Questions.ServeNode(w, r)
+		return
+	}
+	if s.Approvals != nil && r.Method == http.MethodPost && r.URL.Path == toolapproval.NodeBridgePath && s.fromNode(r) {
+		s.Approvals.ServeNode(w, r)
 		return
 	}
 	if s.ACP != nil && r.Method == http.MethodPost && r.URL.Path == acphost.NodeBridgePath && s.fromNode(r) {

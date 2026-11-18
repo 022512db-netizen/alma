@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
     withoutAsking: vi.fn(),
 }));
 vi.mock('./bash-analyzer', () => ({ analyzeBashCommand: mocks.analyze }));
-vi.mock('../tool-approval', () => ({ requestToolApproval: mocks.approval, approvalWithoutAsking: mocks.withoutAsking }));
+vi.mock('../tool-approval', () => ({ requestToolApproval: mocks.approval, decideWithoutAsking: async (input: unknown) => mocks.withoutAsking(input) }));
 
 import { bashApprovalGate } from './bash';
 

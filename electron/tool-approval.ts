@@ -96,6 +96,66 @@ function notifyApprovalListeners(event: ToolApprovalEvent): void {
 }
 let approvalHandlerRegistered = false;
 
+// go-bridge(tool-approvals): with ALMA_GO_TOOL_APPROVAL_URL the Go server
+// holds the pending approvals, their timeouts and the grants; every request
+// is asked there over a held-open POST, and the abortSignal ends it.
+let goServer: { base: string; secret: string } | null = null;
+
+export function useGoServer(base: string, secret: string): void {
+    goServer = base && secret ? { base, secret } : null;
+}
+
+async function requestFromGo(input: ToolApprovalRequestInput): Promise<ToolApprovalDecision> {
+    const server = goServer!;
+    const { abortSignal, ...rest } = input;
+    // An already-fired signal is passed along, not sent: Go still runs the
+    // skips and the grants first, as below.
+    const aborted = abortSignal?.aborted === true;
+    try {
+        const res = await fetch(server.base + '/__alma_go/tool-approvals-node', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': server.secret },
+            body: JSON.stringify({ op: 'request', input: rest, ...(aborted ? { aborted: true } : {}) }),
+            signal: aborted ? undefined : abortSignal,
+        });
+        if (!res.ok) throw new Error(`Go bridge tool-approvals: HTTP ${res.status}`);
+        // The answer follows the spaces written while the card waits.
+        const out = JSON.parse(await res.text()) as { value?: ToolApprovalDecision; error?: unknown };
+        if (out.error !== undefined) throw new Error(String(out.error));
+        return out.value as ToolApprovalDecision;
+    } catch (error) {
+        if (abortSignal?.aborted) return { requestId: createRequestId(), approved: false, reason: 'aborted', action: 'deny' };
+        console.warn('[ToolApproval] Go dispatcher failed:', error);
+        return { requestId: createRequestId(), approved: false, reason: 'no-window', action: 'deny' };
+    }
+}
+
+/**
+ * approvalWithoutAsking, wherever the dispatcher lives: in Go mode the grants
+ * and skips are Go's, so it asks Go (op peek) and never raises a card. A Go
+ * that cannot be reached decides nothing (null): requestToolApproval then
+ * asks, and answers as it does.
+ */
+export async function decideWithoutAsking(input: ToolApprovalRequestInput): Promise<ToolApprovalDecision | null> {
+    if (!goServer) return approvalWithoutAsking(input);
+    const rest: ToolApprovalRequestInput = { ...input };
+    delete rest.abortSignal;
+    try {
+        const res = await fetch(goServer.base + '/__alma_go/tool-approvals-node', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': goServer.secret },
+            body: JSON.stringify({ op: 'peek', input: rest }),
+        });
+        if (!res.ok) throw new Error(`Go bridge tool-approvals: HTTP ${res.status}`);
+        const out = JSON.parse(await res.text()) as { value?: ToolApprovalDecision | null; error?: unknown };
+        if (out.error !== undefined) throw new Error(String(out.error));
+        return out.value ?? null;
+    } catch (error) {
+        console.warn('[ToolApproval] Go dispatcher failed:', error);
+        return null;
+    }
+}
+
 function normalizeTimeoutMs(timeoutMs?: number): number {
     if (typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
         return DEFAULT_APPROVAL_TIMEOUT_MS;
@@ -395,6 +455,7 @@ export function approvalWithoutAsking(input: ToolApprovalRequestInput): ToolAppr
 }
 
 export async function requestToolApproval(input: ToolApprovalRequestInput): Promise<ToolApprovalDecision> {
+    if (goServer) return requestFromGo(input);
     ensureToolApprovalHandler();
 
     const decided = approvalWithoutAsking(input);

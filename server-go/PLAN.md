@@ -10594,10 +10594,34 @@ handed back to /turn/tool.
   surrogate), and a resolver fallback hands the whole call to Node. Kill
   switch: ALMA_NODE_TASK_RESOLVE=1 (both paths). Contract:
   TestCtTaskResolve (sabotaged error text ⇒ red in go mode).
+- The tool-approval dispatcher moved to Go (internal/toolapproval, group
+  tool-approvals): the pending cards, their timeouts (timeoutMs, 10 min
+  default), the allow_always grants (bash command/all, acp tool/all, ptc
+  all, per thread or global), the headless policy (ALMA_TOOL_APPROVAL
+  read per call), the global/subagent/channel-source/channel-mapping/cron
+  skips (app_settings, channel_mappings, chat_threads read from the DB),
+  GET/POST /api/handoff/tool-approvals, WS /ws/handoff/tool-approvals and
+  the relay tunnel's in-process path. Node's requestToolApproval asks
+  through ALMA_GO_TOOL_APPROVAL_URL (POST /__alma_go/tool-approvals-node,
+  held open with keepalive spaces; the abort signal cancels the card, an
+  already-fired one is sent as aborted:true). Go's ACP agents ask in
+  process with the session's context. bashApprovalGate now takes the
+  turn's abort signal (bash.ts execute, go-turn-bridge's gate op), so a
+  Stop takes a waiting Bash card down in both modes. A Go turn's Bash part
+  no longer stores approvalDecision.reason: null (toWire turned the
+  undefined reason into null; the decision is kept as JSON keeps it).
+  approvalWithoutAsking is Go's too in Go mode (op peek, Node's
+  decideWithoutAsking): the Bash gate skips the analyzer only when Go says
+  nobody would be asked, so a grant Go holds also saves the model call.
+  Kill switch: ALMA_NODE_TOOL_APPROVAL=1. Contract: ct_tool_approval_test.go
+  (CT_TOOL_APPROVAL=ask; approve, deny, allow_always, abort).
 - Next: run the subagent itself from Go (turns/subagent.go is the loop,
   executeAgent's setup — model choice, the subagent's thread rows,
   progress events, updateTaskResult and the crew run's status — is still
   Node's); Task for harness and ACP/Claude Code lanes stays Node's; the
   rest of compact (Go formats the transcript and applies the result as
   compactModelMessages/persistCompactionResult do, then the turn-start
-  compaction and the manual route), tool approvals.
+  compaction and the manual route). Tool approvals: a Go turn's Bash
+  gate still runs Node's bashApprovalGate over the turn bridge (the
+  analyzer can call the tool model); Node tools and ptc ask Go over the
+  bridge; there is no approval push to the phone yet.

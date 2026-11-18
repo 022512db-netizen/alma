@@ -23,6 +23,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/toolapproval"
 	"github.com/yetone/alma/server-go/internal/userquestion"
 )
 
@@ -54,6 +55,9 @@ type Deps struct {
 	// Questions is the Go dispatcher for AskUserQuestion cards; nil asks
 	// Node's (the "question" and "cancel-questions" hooks).
 	Questions *userquestion.Dispatcher
+	// Approvals is the Go tool-approval dispatcher; nil asks Node's (the
+	// "approval" hook).
+	Approvals *toolapproval.Dispatcher
 }
 
 // Host is the server's ACP host; one per server.
@@ -324,6 +328,20 @@ func (h *Host) onCompaction(threadID string, s acpsession.CompactionStatus) {
 
 func (h *Host) requestApproval(ctx context.Context, r acpsession.ApprovalRequest) (acpsession.Approval, error) {
 	var out acpsession.Approval
+	if a := h.d.Approvals; a != nil {
+		b, err := json.Marshal(r)
+		if err != nil {
+			return out, err
+		}
+		v, err := jsonx.Parse(b)
+		if err != nil {
+			return out, err
+		}
+		o, _ := jsonx.AsObject(v)
+		dec := a.Request(ctx, toolapproval.InputFrom(o))
+		err = json.Unmarshal(jsonx.Marshal(dec.JSON()), &out)
+		return out, err
+	}
 	err := h.d.Hooks.ACPHook(ctx, "approval", r, &out)
 	return out, err
 }

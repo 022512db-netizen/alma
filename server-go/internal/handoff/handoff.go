@@ -5,9 +5,10 @@
 //
 // Node mounts them only on the headless server (ALMA_HEADLESS=1), and the
 // Go server always runs with that server (electron/headless/server-entry.ts
-// sets it), so Go mounts them too. Go checks every body here; what is
-// pending lives with the turn that waits on it, in Node's tool-approval.ts
-// and user-question.ts, so the list and the answer are one narrow bridge op
+// sets it), so Go mounts them too. Go checks every body here. What is
+// pending is Go's own (userquestion, toolapproval) when those dispatchers
+// run here; otherwise it lives in Node's tool-approval.ts and
+// user-question.ts, and the list and the answer are one narrow bridge op
 // each (nodebridge.Client.Handoff).
 //
 // Left to Node: a body express reads differently (not JSON, a JSON array or
@@ -23,6 +24,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/toolapproval"
 	"github.com/yetone/alma/server-go/internal/userquestion"
 )
 
@@ -40,12 +42,13 @@ const (
 type Bridge func(ctx context.Context, op, requestID string, response *jsonx.Object) (*nodebridge.Answer, error)
 
 // Register adds the routes; a nil bridge leaves them to Node. With q the
-// questions are the Go dispatcher's (userquestion), not Node's.
-func Register(r *router.Registry, b Bridge, q *userquestion.Dispatcher) {
+// questions are the Go dispatcher's (userquestion), not Node's; with a the
+// tool approvals are (toolapproval).
+func Register(r *router.Registry, b Bridge, q *userquestion.Dispatcher, a *toolapproval.Dispatcher) {
 	if b == nil {
 		return
 	}
-	s := &service{b, q}
+	s := &service{b, q, a}
 	r.Handle(http.MethodGet, questionPath, Group, false, s.list("questions"))
 	r.Handle(http.MethodPost, questionPath, Group, true, s.question)
 	r.Handle(http.MethodGet, approvalPath, Group, false, s.list("approvals"))
@@ -55,6 +58,7 @@ func Register(r *router.Registry, b Bridge, q *userquestion.Dispatcher) {
 type service struct {
 	bridge    Bridge
 	questions *userquestion.Dispatcher
+	approvals *toolapproval.Dispatcher
 }
 
 func errJSON(w http.ResponseWriter, r *http.Request, status int, msg string) {
@@ -72,6 +76,18 @@ func (s *service) send(w http.ResponseWriter, r *http.Request, op, id string, re
 			text = userquestion.OKText(true)
 		} else {
 			status, text = 409, userquestion.OKText(false)
+		}
+		httpx.Send(w, r, status, "application/json; charset=utf-8", []byte(text))
+		return nil
+	}
+	if a := s.approvals; a != nil && (op == "approvals" || op == "answer-approval") {
+		status, text := 200, ""
+		if op == "approvals" {
+			text = a.PendingText()
+		} else if a.Respond(id, resp) {
+			text = toolapproval.OKText(true)
+		} else {
+			status, text = 409, toolapproval.OKText(false)
 		}
 		httpx.Send(w, r, status, "application/json; charset=utf-8", []byte(text))
 		return nil
@@ -171,8 +187,6 @@ func (s *service) question(w http.ResponseWriter, r *http.Request, raw []byte, o
 	return s.send(w, r, "answer-question", id, out)
 }
 
-var approvalActions = map[string]bool{"allow_once": true, "allow_always": true, "deny": true, "deny_with_reason": true}
-
 // approval is handleHandoffApprovalRequest's POST.
 func (s *service) approval(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
 	o, size, ok := body(r, raw, over)
@@ -191,7 +205,7 @@ func (s *service) approval(w http.ResponseWriter, r *http.Request, raw []byte, o
 	action, _ := resp.Val("action").(string)
 	reason, hasReason := resp.Get("reason")
 	_, reasonOK := reason.(string)
-	if !approvalActions[action] || (hasReason && !reasonOK) {
+	if !toolapproval.Actions[action] || (hasReason && !reasonOK) {
 		errJSON(w, r, 400, "Invalid approval action")
 		return nil
 	}

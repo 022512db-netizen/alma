@@ -18,6 +18,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/toolapproval"
 	"github.com/yetone/alma/server-go/internal/userquestion"
 )
 
@@ -42,6 +43,8 @@ type RuntimeConfig struct {
 	// Questions is the Go dispatcher: the question handoff paths are
 	// answered here, not by Node.
 	Questions *userquestion.Dispatcher
+	// Approvals is the Go tool-approval dispatcher, likewise.
+	Approvals *toolapproval.Dispatcher
 	timing    *timing
 }
 
@@ -65,7 +68,7 @@ type Runtime struct {
 // NewRuntime makes an idle runtime.
 func NewRuntime(cfg RuntimeConfig) *Runtime {
 	rt := &Runtime{cfg: cfg}
-	rt.host = &bridgeHost{rt: cfg.RT, dial: cfg.DialNode, questions: cfg.Questions, local: cfg.LocalAddr}
+	rt.host = &bridgeHost{rt: cfg.RT, dial: cfg.DialNode, questions: cfg.Questions, approvals: cfg.Approvals, local: cfg.LocalAddr}
 	return rt
 }
 
@@ -289,6 +292,7 @@ type bridgeHost struct {
 	rt        RTFunc
 	dial      func(ctx context.Context, path string) (*websocket.Conn, *http.Response, error)
 	questions *userquestion.Dispatcher
+	approvals *toolapproval.Dispatcher
 	local     string
 }
 
@@ -309,6 +313,10 @@ func (h *bridgeHost) LAN(ctx context.Context) (string, error) {
 func (h *bridgeHost) Handoff(ctx context.Context, path, method string, body []byte) (int, string, error) {
 	if h.questions != nil && path == HandoffQuestionPath {
 		status, text := h.questions.HandleRaw(method, body)
+		return status, text, nil
+	}
+	if h.approvals != nil && path == HandoffApprovalPath {
+		status, text := h.approvals.HandleRaw(method, body)
 		return status, text, nil
 	}
 	if h.rt == nil {
@@ -332,7 +340,7 @@ func (h *bridgeHost) Handoff(ctx context.Context, path, method string, body []by
 }
 
 func (h *bridgeHost) HandoffWS(ctx context.Context, path string) (*websocket.Conn, *http.Response, error) {
-	if h.questions != nil && path == HandoffQuestionWSPath {
+	if (h.questions != nil && path == HandoffQuestionWSPath) || (h.approvals != nil && path == HandoffApprovalWSPath) {
 		// This server serves the subscription itself.
 		return websocket.Dial(ctx, "ws://"+h.local+path, nil)
 	}

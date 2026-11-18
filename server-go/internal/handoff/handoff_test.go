@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/routetest"
+	"github.com/yetone/alma/server-go/internal/toolapproval"
 	"github.com/yetone/alma/server-go/internal/userquestion"
 )
 
@@ -37,7 +38,7 @@ func reg(t *testing.T, fail bool) (*router.Registry, *[]call) {
 			return &nodebridge.Answer{Status: 200, Body: `{"ok":true}`}, nil
 		}
 		return &nodebridge.Answer{Status: 409, Body: `{"ok":false}`}, nil
-	}, nil)
+	}, nil, nil)
 	return r, &calls
 }
 
@@ -130,7 +131,7 @@ func TestQuestionsGo(t *testing.T) {
 	Register(r, func(_ context.Context, op, id string, resp *jsonx.Object) (*nodebridge.Answer, error) {
 		called = true
 		return &nodebridge.Answer{Status: 200, Body: `[]`}, nil
-	}, q)
+	}, q, nil)
 	q.Subscribe(func([]byte) {})
 	done := make(chan userquestion.Result, 1)
 	go func() {
@@ -156,5 +157,44 @@ func TestQuestionsGo(t *testing.T) {
 	}
 	if called {
 		t.Fatal("a question op reached Node")
+	}
+}
+
+// With the Go dispatcher the approval routes are answered here, not by Node.
+func TestApprovalsGo(t *testing.T) {
+	t.Setenv("ALMA_TOOL_APPROVAL", "ask")
+	r := router.New("")
+	called := false
+	a := &toolapproval.Dispatcher{}
+	Register(r, func(_ context.Context, op, id string, resp *jsonx.Object) (*nodebridge.Answer, error) {
+		called = true
+		return &nodebridge.Answer{Status: 200, Body: `[]`}, nil
+	}, nil, a)
+	a.Subscribe(func([]byte) {})
+	done := make(chan toolapproval.Decision, 1)
+	go func() {
+		v, _ := jsonx.Parse([]byte(`{"source":"bash","title":"T","message":"rm x","threadId":"t"}`))
+		o, _ := jsonx.AsObject(v)
+		done <- a.Request(context.Background(), toolapproval.InputFrom(o))
+	}()
+	var id string
+	for id == "" {
+		if p := a.Pending(); len(p) == 1 {
+			id = p[0].(*jsonx.Object).Val("requestId").(string)
+		}
+	}
+	if list := jsonx.MarshalString(routetest.Want(t, r, "GET", approvalPath, "", 200)); !strings.Contains(list, id) {
+		t.Fatalf("pending %s", list)
+	}
+	if got := jsonx.MarshalString(routetest.Obj(t, r, "POST", approvalPath, `{"requestId":"x","response":{"action":"deny"}}`, 409)); got != `{"ok":false}` {
+		t.Fatalf("unknown id: %s", got)
+	}
+	routetest.Obj(t, r, "POST", approvalPath, `{"requestId":"x","response":{"action":"later"}}`, 400)
+	routetest.Want(t, r, "POST", approvalPath, `{"requestId":"`+id+`","response":{"action":"deny_with_reason","reason":" no "}}`, 200)
+	if res := <-done; res.Action != "deny_with_reason" || res.DenyReason == nil || *res.DenyReason != "no" {
+		t.Fatalf("%+v", res)
+	}
+	if called {
+		t.Fatal("an approval op reached Node")
 	}
 }
