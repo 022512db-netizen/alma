@@ -498,7 +498,7 @@ func (a *App) cmpSubmitButton(c *ui.Context, p *theme.Palette, status string, di
 			ui.Icon(c, luX).Size(iconSize, iconSize).TextColor(fg)
 		case "submitted":
 			ic := ui.Icon(c, cmpLoader2).Size(iconSize, iconSize).TextColor(fg)
-			ic.Rotate(ic.Loop("spin", time.Second, ui.Linear) * 360)
+			ic.Rotate(spinDeg(ic, "spin", time.Second))
 		default:
 			ui.Icon(c, luSend).Size(iconSize, iconSize).TextColor(fg).Translate(-1, 1)
 		}

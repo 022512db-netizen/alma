@@ -140,7 +140,7 @@ func memButton(c *ui.Context, p *theme.Palette, v memBtnVariant, sz memBtnSize, 
 		if icon != nil {
 			ic := ui.Icon(c, icon).Size(13, 13).TextColor(fg).Shrink(0)
 			if spin {
-				ic.Rotate(b.Loop("spin", time.Second, ui.Linear) * 360)
+				ic.Rotate(spinDeg(b, "spin", time.Second))
 			}
 			if label != "" {
 				ic.Margin(0, sz.gap+iconMr, 0, 0)
@@ -156,7 +156,7 @@ func memButton(c *ui.Context, p *theme.Palette, v memBtnVariant, sz memBtnSize, 
 func memSpinner(c *ui.Context, s float32, col ui.Color) {
 	box := ui.Box(c).Size(s, s).Shrink(0)
 	box.Children(func() {
-		ui.Icon(c, siMemLoader2).Size(s, s).TextColor(col).Rotate(box.Loop("spin", time.Second, ui.Linear) * 360)
+		ui.Icon(c, siMemLoader2).Size(s, s).TextColor(col).Rotate(spinDeg(box, "spin", time.Second))
 	})
 }
 

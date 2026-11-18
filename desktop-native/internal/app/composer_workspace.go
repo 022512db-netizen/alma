@@ -409,7 +409,7 @@ func (a *App) cmpWsLocked(c *ui.Context, p *theme.Palette, cur *api.CmpWorkspace
 		rb.Children(func() {
 			ic := ui.Icon(c, cmpRefreshCw).Size(11.375, 11.375).TextColor(cmpAmber500)
 			if spin {
-				ic.Rotate(ic.Loop(cmpWsSpinKey{}, time.Second, ui.Linear) * 360)
+				ic.Rotate(spinDeg(ic, cmpWsSpinKey{}, time.Second))
 			}
 		})
 		if rb.Clicked() && !w.reconnect {
@@ -468,7 +468,7 @@ func (a *App) cmpWsBody(c *ui.Context, p *theme.Palette, key string, sel cmpWsSe
 			rb.Transition(colorFade(hoverDuration)).Children(func() {
 				ic := ui.Icon(c, cmpRefreshCw).Size(13, 13).TextColor(p.Foreground)
 				if spin {
-					ic.Rotate(ic.Loop(cmpWsSpinKey{}, time.Second, ui.Linear) * 360)
+					ic.Rotate(spinDeg(ic, cmpWsSpinKey{}, time.Second))
 				}
 			})
 			if rb.Clicked() && !w.refreshing {
@@ -535,7 +535,7 @@ func (a *App) cmpWsBody(c *ui.Context, p *theme.Palette, key string, sel cmpWsSe
 			rb.Children(func() {
 				ic := ui.Icon(c, cmpRefreshCw).Size(9.75, 9.75).TextColor(fg)
 				if spin {
-					ic.Rotate(ic.Loop(cmpWsSpinKey{}, time.Second, ui.Linear) * 360)
+					ic.Rotate(spinDeg(ic, cmpWsSpinKey{}, time.Second))
 				}
 				ui.Text(c, label).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(fg)
 			})

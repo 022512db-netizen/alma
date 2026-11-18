@@ -124,7 +124,7 @@ func (a *App) settingsRtk(c *ui.Context, p *theme.Palette) {
 		// isLoading: the centered spinner.
 		page.Height(208).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 			sp := ui.Box(c.Key("spin")).Size(26, 26).Radius(13).BorderWidth(0, 0, 1.625, 0).BorderColor(p.Primary).Margin(0, 0, 13, 0)
-			sp.Rotate(sp.Loop("spin", time.Second, ui.Linear) * 360)
+			sp.Rotate(spinDeg(sp, "spin", time.Second))
 			ui.Text(c, T("common.loading", "Loading...")).FontSize(13).LineHeight(1.4).TextColor(p.MutedForeground)
 		})
 		return

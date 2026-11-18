@@ -145,7 +145,7 @@ func w4ToastBody(c *ui.Context, p *theme.Palette, it *toastItem, fg, descFg ui.C
 		ui.Row(c).Width(w).Gap(9.75).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Shrink(1).Children(func() {
 				ic := ui.Icon(c, luLoaderCircle).Size(11.375, 11.375).TextColor(p.Primary).Shrink(0)
-				ic.Rotate(ic.Loop(msgSpinKey{}, time.Second, ui.Linear) * 360)
+				ic.Rotate(spinDeg(ic, msgSpinKey{}, time.Second))
 				title := w4Tf("ttsDownload.downloading", "Downloading {{label}} voice", "label", d.label)
 				if d.loading {
 					title = w4Tf("ttsDownload.loading", "Loading {{label}} voice…", "label", d.label)

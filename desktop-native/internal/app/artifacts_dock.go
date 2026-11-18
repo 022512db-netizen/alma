@@ -229,7 +229,7 @@ func artContentWidth(w, effW float32) float32 {
 func (a *App) artPreparing(c *ui.Context, p *theme.Palette) {
 	ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Gap(9.75).Children(func() {
 		ic := ui.Icon(c.Key("art-prep-spin"), artILoader2).Size(16.25, 16.25).TextColor(p.MutedForeground)
-		ic.TransformOrigin(0.5, 0.5).Rotate(ic.Loop("spin", time.Second, ui.Linear) * 360)
+		ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", time.Second))
 		ui.Text(c, i18n.T("artifactsUi.preparingWorkspace", "Preparing workspace...")).
 			FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 	})

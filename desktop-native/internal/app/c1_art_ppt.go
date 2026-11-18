@@ -304,7 +304,7 @@ func (a *App) c1ArtPptSub(c *ui.Context, p *theme.Palette, pv *apPrev, total int
 	ui.Row(c.Key("c1-st")).Grow(1).MinWidth(0).Gap(4.875).AlignItems(ui.Center).Children(func() {
 		if st.refreshing && st.pv == pv {
 			ic := ui.Icon(c, c1ArtILoader2).Size(9.75, 9.75).TextColor(p.MutedForeground).Shrink(0)
-			ic.TransformOrigin(0.5, 0.5).Rotate(ic.Loop("spin", 1e9, ui.Linear) * 360)
+			ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", 1e9))
 		}
 		ui.Text(c, text).FontSize(10).LineHeight(1.5).TextColor(p.MutedForeground).SingleLine().MinWidth(0)
 	})

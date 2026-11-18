@@ -475,7 +475,7 @@ func (a *App) polStrudelBlock(c *ui.Context, b *markdown.CodeBlockView, code str
 				switch {
 				case loading:
 					ic := ui.Icon(c, polLoader2).Size(13, 13).TextColor(p.Foreground)
-					ic.TransformOrigin(0.5, 0.5).Rotate(ic.Loop("spin", time.Second, ui.Linear) * 360)
+					ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", time.Second))
 				case playing:
 					ui.Icon(c, polSquare).Size(9.75, 9.75).TextColor(p.AccentForeground)
 				default:

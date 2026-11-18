@@ -406,7 +406,7 @@ func (a *App) c1ArtRowIcon(c *ui.Context, p *theme.Palette, path string) bool {
 		return false
 	}
 	ic := ui.Icon(c.Key("c1-spin"), c1ArtILoader2).Size(13, 13).Shrink(0).TextColor(p.Primary)
-	ic.TransformOrigin(0.5, 0.5).Rotate(ic.Loop("spin", 1e9, ui.Linear) * 360)
+	ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", 1e9))
 	return true
 }
 

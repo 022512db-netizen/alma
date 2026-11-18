@@ -401,7 +401,7 @@ func (a *App) spAction(c *ui.Context, p *theme.Palette, key string, busy bool) {
 			switch {
 			case loading:
 				ic := ui.Icon(c, cmpLoader2).Size(13, 13).TextColor(fg)
-				ic.Rotate(ic.Loop(spSpin{}, time.Second, ui.Linear) * 360)
+				ic.Rotate(spinDeg(ic, spSpin{}, time.Second))
 			case rec, elsewhere:
 				ui.Icon(c, spMicOff).Size(13, 13).TextColor(fg)
 			default:

@@ -629,7 +629,7 @@ func (a *App) cmpCapsMCP(c *ui.Context, p *theme.Palette, key string, disabled b
 				rb.Transition(colorFade(hoverDuration)).Children(func() {
 					ic := ui.Icon(c, cmpRefreshCw).Size(11.375, 11.375).TextColor(p.Foreground)
 					if spin {
-						ic.Rotate(ic.Loop(cmpSpinKey{}, time.Second, ui.Linear) * 360)
+						ic.Rotate(spinDeg(ic, cmpSpinKey{}, time.Second))
 					}
 				})
 				if rb.Clicked() && !a.cmp.capsRefresh {
@@ -680,7 +680,7 @@ func (a *App) cmpCapsMCPBody(c *ui.Context, p *theme.Palette, key string, disabl
 	case a.cmp.listsAt.IsZero():
 		ui.Row(c).Justify(ui.Center).Padding(13, 0).Children(func() {
 			ic := ui.Icon(c, cmpLoader2).Size(16.25, 16.25).TextColor(p.MutedForeground)
-			ic.Rotate(ic.Loop(cmpSpinKey{}, time.Second, ui.Linear) * 360)
+			ic.Rotate(spinDeg(ic, cmpSpinKey{}, time.Second))
 		})
 	case len(enabled) == 0:
 		ui.Column(c).AlignItems(ui.Center).Padding(9.75, 0).Children(func() {
@@ -745,7 +745,7 @@ func (a *App) cmpMCPRow(c *ui.Context, p *theme.Palette, key string, s api.MCSer
 				ui.Icon(c, cmpCheckCircle).Size(9.75, 9.75).TextColor(cmpEmerald).Shrink(0)
 			case "connecting":
 				ic := ui.Icon(c, cmpLoader2).Size(9.75, 9.75).TextColor(p.MutedForeground).Shrink(0)
-				ic.Rotate(ic.Loop(cmpSpinKey{}, time.Second, ui.Linear) * 360)
+				ic.Rotate(spinDeg(ic, cmpSpinKey{}, time.Second))
 			case "error":
 				ui.Icon(c, luCircleAlert).Size(9.75, 9.75).TextColor(cmpRed500).Shrink(0)
 			default:

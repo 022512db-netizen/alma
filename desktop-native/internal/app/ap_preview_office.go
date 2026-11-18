@@ -1085,7 +1085,7 @@ func (a *App) apPptStage(c *ui.Context, p *theme.Palette, pv *apPrev, pp *apPpt)
 		case pv.loading || pp == nil:
 			ui.Column(c.Key("ld")).Gap(6.5).AlignItems(ui.Center).Children(func() {
 				ic := ui.Icon(c, apILoader2).Size(19.5, 19.5).TextColor(p.MutedForeground)
-				ic.TransformOrigin(0.5, 0.5).Rotate(ic.Loop("spin", 1e9, ui.Linear) * 360)
+				ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", 1e9))
 				ui.Text(c, "Preparing presentation…").FontSize(11).LineHeight(1.5).TextColor(p.MutedForeground)
 			})
 		default:

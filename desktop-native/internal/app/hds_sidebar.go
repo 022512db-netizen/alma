@@ -108,7 +108,7 @@ func hdsReveal(c *ui.Context, key string, open bool, fn func(body ui.Element)) (
 
 // hdsSpin turns an icon once a second.
 func hdsSpin(ic ui.Element) ui.Element {
-	return ic.Rotate(ic.Loop(hdsSpinKey{}, time.Second, ui.Linear) * 360)
+	return ic.Rotate(spinDeg(ic, hdsSpinKey{}, time.Second))
 }
 
 // hdsRouteOf splits an /agents route: its host, its pane, whether it is

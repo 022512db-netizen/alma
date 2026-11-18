@@ -387,7 +387,7 @@ func bzTranslatingPill(c *ui.Context, p *theme.Palette, area ui.Rect, x, y float
 			Padding(3.25, 6.5).Radius(radiusMd).Border(1, p.Border).Background(p.Popover).Role(ui.RoleStatus).
 			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1)).Children(func() {
 			ic := ui.Icon(c.Key("spin"), bzILoader2).Size(9.75, 9.75).TextColor(p.MutedForeground)
-			ic.TransformOrigin(.5, .5).Rotate(ic.Loop("spin", time.Second, ui.Linear) * 360)
+			ic.TransformOrigin(.5, .5).Rotate(spinDeg(ic, "spin", time.Second))
 			ui.Text(c, i18n.T("translate.busy", "Translating…")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
 		})
 	})

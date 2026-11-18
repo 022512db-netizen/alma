@@ -83,6 +83,18 @@ func (e *node) Loop(key any, period time.Duration, ease Easing) float32 {
 	return ease(t)
 }
 
+// Spin returns the angle of a loading spinner that turns once every
+// period, for Rotate; key tells its turn apart as Loop's does. While the
+// desktop asks for less motion (Preferences.ReduceMotion), the spinner
+// stands still at 0 and asks for no frames, as CSS's
+// motion-safe:animate-spin.
+func (e *node) Spin(key any, period time.Duration) float32 {
+	if e.c.rt.preferences().ReduceMotion {
+		return 0
+	}
+	return e.Loop(key, period, Linear) * 360
+}
+
 // Easing maps the time an animation has run, from 0 to 1 of its duration,
 // to how far its value has gone, as CSS's timing functions do. Linear,
 // EaseIn, EaseOut and EaseInOut are easings, and Bounce makes more.

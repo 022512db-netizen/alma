@@ -343,7 +343,7 @@ func (a *App) artBrowserBar(c *ui.Context, p *theme.Palette, s *artState) {
 						ui.Text(c, i18n.T("artifactsUi.installing", "Installing...")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
 					} else {
 						ic := ui.Icon(c.Key("brw-spin"), artXILoader2).Size(9.75, 9.75).TextColor(p.MutedForeground)
-						ic.TransformOrigin(0.5, 0.5).Rotate(ic.Loop("spin", time.Second, ui.Linear) * 360)
+						ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", time.Second))
 						ui.Text(c, i18n.T("artifactsUi.starting", "Starting...")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
 					}
 				})
@@ -460,7 +460,7 @@ func (a *App) artBrowserBooting(c *ui.Context, p *theme.Palette, s *artState) {
 			ui.Text(c, i18n.T("artifactsUi.installingDeps", "Installing dependencies...")).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground)
 		} else {
 			ic := ui.Icon(c.Key("boot-spin"), artXILoader2).Size(13, 13).TextColor(p.Primary)
-			ic.TransformOrigin(0.5, 0.5).Rotate(ic.Loop("spin", time.Second, ui.Linear) * 360)
+			ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", time.Second))
 			ui.Text(c, i18n.T("artifactsUi.startingServer", "Starting server...")).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground)
 		}
 	})

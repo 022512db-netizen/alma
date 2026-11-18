@@ -511,7 +511,7 @@ func (a *App) tkResumeRow(c *ui.Context, p *theme.Palette, taskID string) {
 		b.Children(func() {
 			if busy {
 				ic := ui.Icon(c, msgIcLoaderCircle).Size(13, 13).TextColor(p.Foreground).Margin(0, 6.5, 0, 0)
-				ic.TransformOrigin(.5, .5).Rotate(ic.Loop("spin", time.Second, ui.Linear) * 360)
+				ic.TransformOrigin(.5, .5).Rotate(spinDeg(ic, "spin", time.Second))
 			} else {
 				ui.Icon(c, tkRotateCcw).Size(13, 13).TextColor(p.Foreground).Margin(0, 6.5, 0, 0)
 			}

@@ -379,7 +379,7 @@ func (a *App) supComposer(c *ui.Context, p *theme.Palette, st *supState) {
 		sb.Children(func() {
 			if st.streaming {
 				ic := ui.Icon(c, siAbLoader2).Size(13, 13).TextColor(p.PrimaryForeground)
-				ic.Rotate(ic.Loop("spin", time.Second, ui.Linear) * 360)
+				ic.Rotate(spinDeg(ic, "spin", time.Second))
 			} else {
 				ui.Icon(c, siAbArrowUp).Size(13, 13).TextColor(p.PrimaryForeground)
 			}

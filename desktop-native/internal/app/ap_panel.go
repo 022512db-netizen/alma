@@ -608,7 +608,7 @@ func (a *App) apContent(c *ui.Context, p *theme.Palette, s *apState, art *apArti
 func apLoading(c *ui.Context, p *theme.Palette) {
 	ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 		ic := ui.Icon(c.Key("ap-spin"), apILoader2).Size(19.5, 19.5).TextColor(p.MutedForeground)
-		ic.TransformOrigin(0.5, 0.5).Rotate(ic.Loop("spin", time.Second, ui.Linear) * 360)
+		ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", time.Second))
 	})
 }
 

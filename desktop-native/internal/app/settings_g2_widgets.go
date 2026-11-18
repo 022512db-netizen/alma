@@ -309,5 +309,5 @@ func g2DialogFooter(c *ui.Context, fn func()) {
 
 // g2Spinner is a 13px (or size) Loader2 animate-spin.
 func g2Spinner(c *ui.Context, e ui.Element, size float32, fg ui.Color) {
-	ui.Icon(c, siLoaderCircle).Size(size, size).Shrink(0).TextColor(fg).Rotate(e.Loop("spin", time.Second, ui.Linear) * 360)
+	ui.Icon(c, siLoaderCircle).Size(size, size).Shrink(0).TextColor(fg).Rotate(spinDeg(e, "spin", time.Second))
 }

@@ -456,7 +456,7 @@ func aboutIconButton(c *ui.Context, p *theme.Palette, v btnVariant, icon *ui.SVG
 		if icon != nil {
 			ic := ui.Icon(c, icon).Size(13, 13).TextColor(fg)
 			if spin {
-				ic.Rotate(ic.Loop("spin", time.Second, ui.Linear) * 360)
+				ic.Rotate(spinDeg(ic, "spin", time.Second))
 			}
 		}
 		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)

@@ -201,7 +201,7 @@ func (w *apWeb) apEval(js string) {
 func apCenterSpin(c *ui.Context, p *theme.Palette, size float32) {
 	ui.Column(c.Key("ap-fp-spin")).Grow(1).FillWidth().MinHeight(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 		ic := ui.Icon(c, apILoader2).Size(size, size).TextColor(p.MutedForeground)
-		ic.TransformOrigin(0.5, 0.5).Rotate(ic.Loop("spin", time.Second, ui.Linear) * 360)
+		ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", time.Second))
 	})
 }
 

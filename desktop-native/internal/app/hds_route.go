@@ -235,7 +235,7 @@ func hdsRouteLine(c *ui.Context, p *theme.Palette, h *herdr.Host) {
 	row.Children(func() {
 		ic := ui.Icon(c, look.icon).Size(11, 11).TextColor(fg).Shrink(0)
 		if look.spin {
-			ic.TransformOrigin(.5, .5).Rotate(ic.Loop("spin", time.Second, ui.Linear) * 360)
+			ic.TransformOrigin(.5, .5).Rotate(spinDeg(ic, "spin", time.Second))
 		}
 		ui.Text(c, look.text).FontSize(11).LineHeight(14.0 / 11).TextColor(fg).MaxLines(1).Ellipsis("…").TextAlign(ui.Start).Shrink(1).MinWidth(0)
 	})

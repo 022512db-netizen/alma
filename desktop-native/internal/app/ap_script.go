@@ -152,7 +152,7 @@ func (a *App) apScriptRenderer(c *ui.Context, p *theme.Palette, s *apState, art 
 				switch r.state {
 				case "running":
 					ic := ui.Icon(c, apILoader2).Size(13, 13).TextColor(p.MutedForeground)
-					ic.TransformOrigin(0.5, 0.5).Rotate(ic.Loop("spin", time.Second, ui.Linear) * 360)
+					ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", time.Second))
 				case "completed":
 					ui.Icon(c, apICheckCircle).Size(13, 13).TextColor(ui.Hex("#22c55e"))
 				case "error":

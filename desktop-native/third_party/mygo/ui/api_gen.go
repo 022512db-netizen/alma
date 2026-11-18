@@ -5969,6 +5969,21 @@ func (_handle Element) SnapLifted(dy float32) Element {
 	return wrapElement(_node.SnapLifted(dy))
 }
 
+// Spin returns the angle of a loading spinner that turns once every
+// period, for Rotate; key tells its turn apart as Loop's does. While the
+// desktop asks for less motion (Preferences.ReduceMotion), the spinner
+// stands still at 0 and asks for no frames, as CSS's
+// motion-safe:animate-spin.
+func (_handle Element) Spin(key any, period time.Duration) float32 {
+	_node := _handle.node()
+	if _node == nil {
+		return 0
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return _node.Spin(key, period)
+}
+
 // Spring returns a value following target with a spring, as AnimateTo
 // does with Animation{Spring: options}: Smooth's spring without options.
 func (_handle Element) Spring(key any, target float32, options ...SpringOptions) float32 {

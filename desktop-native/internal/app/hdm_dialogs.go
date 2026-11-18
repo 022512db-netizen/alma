@@ -124,7 +124,7 @@ func (a *App) hdmAddDialog(c *ui.Context, p *theme.Palette) {
 				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
 					if m.addBusy {
 						ic := ui.Icon(c, hdsILoader2).Size(11.375, 11.375).TextColor(fg).Shrink(0)
-						ic.TransformOrigin(.5, .5).Rotate(ic.Loop("spin", time.Second, ui.Linear) * 360)
+						ic.TransformOrigin(.5, .5).Rotate(spinDeg(ic, "spin", time.Second))
 					}
 					g4Xs(c, text, fg).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start)
 				})

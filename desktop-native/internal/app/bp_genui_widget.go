@@ -157,7 +157,7 @@ func bpgLoadingBox(c *ui.Context, p *theme.Palette, since time.Time) {
 		bar.Opacity(float32(0.75 + 0.25*math.Cos(2*math.Pi*float64(t))))
 		ui.Row(c).Padding(9.75, 13).Gap(9.75).AlignItems(ui.Center).Children(func() {
 			ic := ui.Icon(c, bpgLoader2).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
-			ic.TransformOrigin(0.5, 0.5).Rotate(ic.Loop("spin", time.Second, ui.Linear) * 360)
+			ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", time.Second))
 			i := int(time.Since(since)/bpgPhraseDur) % len(bpgPhrases)
 			ui.Text(c, bpgPhrases[i]).FontSize(13).LineHeight(1.4).FontWeight(500).TextColor(p.MutedForeground)
 		})

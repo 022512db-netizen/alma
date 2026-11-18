@@ -564,7 +564,7 @@ func qwShareButton(c *ui.Context, p *theme.Palette, primary, sm bool, icon *ui.S
 		if icon != nil {
 			ic := ui.Icon(c, icon).Size(iconSize, iconSize).TextColor(fg).MarginEnd(g.iconMargin)
 			if icon == cmpLoader2 { // fa5: isExporting's Loader2 animate-spin
-				ic.Rotate(ic.Loop("spin", time.Second, ui.Linear) * 360)
+				ic.Rotate(spinDeg(ic, "spin", time.Second))
 			}
 		}
 		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)

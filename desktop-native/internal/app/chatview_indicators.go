@@ -220,7 +220,7 @@ func (a *App) cvIndTodos(ts *threadState, t *cvIndT) []api.CVIndTodo {
 func cvIndSpin(c *ui.Context, p *theme.Palette, size float32) {
 	ic := ui.Icon(c, cviiLoaderCircle).Size(size, size).TextColor(p.MutedForeground).Shrink(0)
 	if !cvCrewSpinStill {
-		ic.Rotate(ic.Loop(cvIndSpinKey{}, time.Second, ui.Linear) * 360)
+		ic.Rotate(spinDeg(ic, cvIndSpinKey{}, time.Second))
 	}
 }
 

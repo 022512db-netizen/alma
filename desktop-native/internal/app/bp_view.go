@@ -202,7 +202,7 @@ func (a *App) bpTabChip(c *ui.Context, p *theme.Palette, s *artState, w *bpWs, t
 		}
 		ic := ui.Icon(c.Key("ic"), icon).Size(9.75, 9.75).Shrink(0).TextColor(ifg)
 		if t.loading {
-			ic.TransformOrigin(0.5, 0.5).Rotate(ic.Loop("spin", time.Second, ui.Linear) * 360)
+			ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", time.Second))
 		}
 		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(fg).SingleLine().Shrink(1).MinWidth(0)
 		if t.pinned {
@@ -512,7 +512,7 @@ func (a *App) bpServerControls(c *ui.Context, p *theme.Palette, s *artState) {
 				ui.Text(c, i18n.T("artifactsUi.installing", "Installing...")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
 			} else {
 				ic := ui.Icon(c.Key("bp-spin"), bpILoader2).Size(9.75, 9.75).TextColor(p.MutedForeground)
-				ic.TransformOrigin(0.5, 0.5).Rotate(ic.Loop("spin", time.Second, ui.Linear) * 360)
+				ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", time.Second))
 				ui.Text(c, i18n.T("artifactsUi.starting", "Starting...")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
 			}
 		})

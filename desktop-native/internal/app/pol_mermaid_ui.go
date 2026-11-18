@@ -72,7 +72,7 @@ func (a *App) polMerToolbar(c *ui.Context, p *theme.Palette, d *merDiagram, code
 			Justify(ui.Center).AlignItems(ui.Center).Opacity(0.4)
 		b.Children(func() {
 			ic := ui.Icon(c, polLoader2).Size(11.375, 11.375).TextColor(p.MutedForeground)
-			ic.TransformOrigin(0.5, 0.5).Rotate(ic.Loop("spin", time.Second, ui.Linear) * 360)
+			ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", time.Second))
 		})
 		return
 	}

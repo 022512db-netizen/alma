@@ -36,7 +36,7 @@ func g4Xs(c *ui.Context, s string, fg ui.Color) ui.Element { return g4Text(c, s,
 
 // g4Spin turns an icon once a second, animate-spin.
 func g4Spin(e ui.Element, icon ui.Element) ui.Element {
-	return icon.Rotate(e.Loop("g4spin", time.Second, ui.Linear) * 360)
+	return icon.Rotate(spinDeg(e, "g4spin", time.Second))
 }
 
 // g4Green is Tailwind v4's green-500, g4Amber600 its amber-600.

@@ -47,7 +47,7 @@ func (a *App) artPreview(c *ui.Context, p *theme.Palette, s *artState) {
 	case v.loading:
 		artCentered(c.Key("art-pv-loading"), func() {
 			ic := ui.Icon(c, artFILoader2).Size(19.5, 19.5).TextColor(p.MutedForeground)
-			ic.TransformOrigin(0.5, 0.5).Rotate(ic.Loop("spin", time.Second, ui.Linear) * 360)
+			ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", time.Second))
 		})
 	case v.err != "":
 		artCentered(c.Key("art-pv-err"), func() {
@@ -149,7 +149,7 @@ func (a *App) artPreviewHeader(c *ui.Context, p *theme.Palette, s *artState) {
 					}
 					ic := ui.Icon(c, icon).Size(9.75, 9.75).TextColor(p.Primary)
 					if st.saving {
-						ic.TransformOrigin(0.5, 0.5).Rotate(ic.Loop("spin", time.Second, ui.Linear) * 360)
+						ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", time.Second))
 					}
 					ui.Text(c, i18n.T("artifactsUi.save", "Save")).FontSize(textXs).LineHeight(lhXs).TextColor(p.Primary)
 				})

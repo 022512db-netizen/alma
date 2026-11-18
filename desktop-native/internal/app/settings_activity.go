@@ -411,7 +411,7 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 					if st.toggling {
 						sp := ui.Box(c.Key("spin"))
 						sp.Children(func() {
-							ui.Icon(c, siActivityLoader2).Size(16, 16).TextColor(muted).Rotate(sp.Loop("spin", time.Second, ui.Linear) * 360)
+							ui.Icon(c, siActivityLoader2).Size(16, 16).TextColor(muted).Rotate(spinDeg(sp, "spin", time.Second))
 						})
 					}
 					sw := ui.Box(c.Key("enable"))
@@ -628,7 +628,7 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 			col := g3OutlineFg(b, p, true, disabled)
 			b.Children(func() {
 				if st.clearing {
-					ui.Icon(c, siActivityLoader2).Size(13, 13).TextColor(col).Rotate(b.Loop("spin", time.Second, ui.Linear) * 360)
+					ui.Icon(c, siActivityLoader2).Size(13, 13).TextColor(col).Rotate(spinDeg(b, "spin", time.Second))
 				} else {
 					ui.Icon(c, siActivityTrash2).Size(13, 13).TextColor(col)
 				}

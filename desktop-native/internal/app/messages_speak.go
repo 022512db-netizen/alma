@@ -49,7 +49,7 @@ func (a *App) msgReadAloud(c *ui.Context, p *theme.Palette, btn ghostIcon, m *ap
 		}
 		e.Children(func() {
 			ic := ui.Icon(c, luLoaderCircle).Size(b.icon, b.icon).TextColor(b.fg)
-			ic.Rotate(ic.Loop(msgSpinKey{}, time.Second, ui.Linear) * 360)
+			ic.Rotate(spinDeg(ic, msgSpinKey{}, time.Second))
 		})
 	} else {
 		e = b.build(c, p, luVolume2, label)

@@ -96,7 +96,7 @@ func (a *App) settingsUsage(c *ui.Context, p *theme.Palette) {
 		// isLoading: the Loader2 spinner, centered in h-64.
 		ui.Row(c).Height(208).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 			ic := ui.Icon(c, siUsLoaderCircle).Size(26, 26).TextColor(p.MutedForeground)
-			ic.Rotate(ic.Loop("spin", time.Second, ui.Linear) * 360)
+			ic.Rotate(spinDeg(ic, "spin", time.Second))
 		})
 		return
 	case err != nil: // a2: `if (error)` comes before the data, as UsageSettings.tsx:259
@@ -345,7 +345,7 @@ func (a *App) usSMigrationBanner(c *ui.Context, p *theme.Palette, st *usSState) 
 		ui.Row(c).Padding(13, usSCardPadX).Gap(9.75).AlignItems(ui.Center).Children(func() {
 			if running {
 				ic := ui.Icon(c, siUsRefreshCw).Size(16.25, 16.25).TextColor(usSBlue500)
-				ic.Rotate(ic.Loop("spin", time.Second, ui.Linear) * 360)
+				ic.Rotate(spinDeg(ic, "spin", time.Second))
 			}
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 				if running {

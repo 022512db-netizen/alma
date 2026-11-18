@@ -206,7 +206,7 @@ func (a *App) e1AnnoDialog(c *ui.Context, p *theme.Palette, hs *hdcState, ps *hd
 					ui.Text(c, i18n.T("herdr.annotate.loadFailed", "Couldn't load the image.")).FontSize(13).TextColor(ui.RGBA(255, 255, 255, 0.6))
 				default:
 					ic := ui.Icon(c.Key("spin"), gwiLoader2).Size(16.25, 16.25).TextColor(ui.RGBA(255, 255, 255, 0.6))
-					ic.TransformOrigin(0.5, 0.5).Rotate(ic.Loop("spin", 1e9, ui.Linear) * 360)
+					ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", 1e9))
 				}
 				if an != nil && nRegions == 0 && an.drawing == nil {
 					ui.Box(c.Key("hint")).Absolute().Left(0).Right(0).Bottom(9.75).AlignItems(ui.Center).PassThrough().Children(func() {

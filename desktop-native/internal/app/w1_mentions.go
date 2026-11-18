@@ -120,7 +120,7 @@ func w1BusyButton(c *ui.Context, p *theme.Palette, destructive bool, label strin
 	return b.Children(func() {
 		if busy {
 			ic := ui.Icon(c, polLoader2).Size(11.375, 11.375).TextColor(fg)
-			ic.TransformOrigin(0.5, 0.5).Rotate(ic.Loop("spin", time.Second, ui.Linear) * 360)
+			ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", time.Second))
 		}
 		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
 	})

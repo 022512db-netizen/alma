@@ -330,7 +330,7 @@ func (a *App) bpCookieButton(c *ui.Context, p *theme.Palette, w *bpWs, t *bpTab)
 				case b.profLoading:
 					ui.Row(c).Padding(9.75).Gap(6.5).AlignItems(ui.Center).Children(func() {
 						ic := ui.Icon(c.Key("sp"), bpILoader2).Size(11.375, 11.375).TextColor(p.MutedForeground)
-						ic.TransformOrigin(0.5, 0.5).Rotate(ic.Loop("spin", time.Second, ui.Linear) * 360)
+						ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", time.Second))
 						ui.Text(c, i18n.T("artifactsUi.findingProfiles", "Finding browser profiles…")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 					})
 				case len(b.profiles) == 0:
@@ -369,7 +369,7 @@ func (a *App) bpCookieButton(c *ui.Context, p *theme.Palette, w *bpWs, t *bpTab)
 						})
 						if b.importing == pr.ID {
 							ic := ui.Icon(c.Key("sp"), bpILoader2).Size(11.375, 11.375).Shrink(0).TextColor(p.MutedForeground)
-							ic.TransformOrigin(0.5, 0.5).Rotate(ic.Loop("spin", time.Second, ui.Linear) * 360)
+							ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", time.Second))
 						}
 					})
 				}

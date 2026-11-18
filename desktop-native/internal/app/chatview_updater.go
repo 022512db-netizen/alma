@@ -349,7 +349,7 @@ func cvUpdButton(c *ui.Context, p *theme.Palette, key string, v btnVariant, icon
 			// h-3.5 w-3.5 loses to the button's [&_svg:not([class*='size-'])]:size-4.
 			ic := ui.Icon(c, icon).Size(13, 13).TextColor(fg)
 			if spin {
-				ic.Rotate(ic.Loop(cvUpdSpinKey{}, time.Second, ui.Linear) * 360)
+				ic.Rotate(spinDeg(ic, cvUpdSpinKey{}, time.Second))
 			}
 		}
 		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)

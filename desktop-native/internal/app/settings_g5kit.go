@@ -137,7 +137,7 @@ func g5Button(c *ui.Context, p *theme.Palette, o g5Btn, label string) ui.Element
 
 // g5Spin is animate-spin: one turn a second, linear.
 func g5Spin(e ui.Element) ui.Element {
-	return e.Rotate(e.Loop("spin", time.Second, ui.Linear) * 360)
+	return e.Rotate(spinDeg(e, "spin", time.Second))
 }
 
 // g5Spinner is a Loader2 of size s in color fg, spinning.

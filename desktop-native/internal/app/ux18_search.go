@@ -500,7 +500,7 @@ func (a *App) psStatus(c *ui.Context, p *theme.Palette, ms []psMatch) {
 		switch {
 		case s.pending:
 			ic := ui.Icon(c.Key("ps-spin"), artILoader2).Size(11.375, 11.375).TextColor(p.MutedForeground)
-			ic.TransformOrigin(0.5, 0.5).Rotate(ic.Loop("spin", 800*time.Millisecond, ui.Linear) * 360)
+			ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", 800*time.Millisecond))
 			ui.Text(c, i18n.T("projectSearch.searching", "Searching…")).FontSize(textXs).TextColor(p.MutedForeground)
 		case s.res.invalid:
 			ui.Text(c, i18n.T("projectSearch.invalidRegex", "Invalid regular expression")).FontSize(textXs).TextColor(p.Destructive)
