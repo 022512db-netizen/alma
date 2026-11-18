@@ -115,23 +115,26 @@ func (ws *webSearcher) googleViaHost(ctx context.Context, query string) []serpRe
 	if !ok {
 		return nil
 	}
-	results = ws.resolveGoogleRedirects(ctx, results)
-	log.Printf("[WebSearch] Google (app web view) returned %d results", len(results))
+	results, unresolved := ws.resolveGoogleRedirects(ctx, results)
+	log.Printf("[WebSearch] Google (app web view) returned %d results (%d links left as Google's)", len(results), unresolved)
 	return results
 }
 
-// resolveGoogleRedirects is webSearch.ts resolveGoogleRedirectsHttp: each
-// /goto link becomes where it points, or is dropped.
-func (ws *webSearcher) resolveGoogleRedirects(ctx context.Context, in []serpResult) []serpResult {
+// resolveGoogleRedirects is collectGoogleViaNativeHost's resolution: each
+// /goto link becomes where it points. Google lets a few resolve in a row and
+// answers the rest with a "Verifying your request" page; such a result keeps
+// its /goto link (a click in a browser still gets there) for its title and
+// snippet. unresolved counts them.
+func (ws *webSearcher) resolveGoogleRedirects(ctx context.Context, in []serpResult) (out []serpResult, unresolved int) {
 	resolve := ws.redirect
+	out = append([]serpResult(nil), in...)
 	if resolve == nil {
-		return in
+		return out, 0
 	}
-	out := make([]*serpResult, len(in))
 	var wg sync.WaitGroup
-	for i, r := range in {
+	var mu sync.Mutex
+	for i, r := range out {
 		if !isGoogleGotoURL(r.url) {
-			out[i] = &in[i]
 			continue
 		}
 		wg.Add(1)
@@ -139,24 +142,20 @@ func (ws *webSearcher) resolveGoogleRedirects(ctx context.Context, in []serpResu
 			defer wg.Done()
 			target := resolve(ctx, r.url)
 			if target == "" || !httpSchemeRe.MatchString(target) || isGoogleGotoURL(target) {
+				mu.Lock()
+				unresolved++
+				mu.Unlock()
 				return
 			}
-			r.url = target
-			out[i] = &r
+			out[i].url = target
 		}()
 	}
 	wg.Wait()
-	var kept []serpResult
-	for _, r := range out {
-		if r != nil {
-			kept = append(kept, *r)
-		}
-	}
-	kept, ok := sanitizeSerpResults(kept)
+	kept, ok := sanitizeSerpResults(out)
 	if !ok {
-		return nil
+		return nil, unresolved
 	}
-	return kept
+	return kept, unresolved
 }
 
 // googleRedirectTarget is where a /goto link points, asked as a click on a

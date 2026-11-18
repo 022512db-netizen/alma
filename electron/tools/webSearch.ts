@@ -1130,15 +1130,21 @@ const collectGoogleViaNativeHost = async (
         if (typeof o.title !== 'string' || typeof o.url !== 'string') return [];
         return [{ title: o.title, url: o.url, ...(typeof o.snippet === 'string' && o.snippet ? { snippet: o.snippet } : {}) }];
     });
+    // Google lets a few /goto links resolve in a row and answers the rest with a
+    // "Verifying your request" page; such a result keeps its /goto link (a click
+    // in a browser still gets there) for its title and snippet.
+    let unresolved = 0;
     const resolved = await Promise.all(
         sanitizeSerpResults(raw).map(async r => {
             if (!isGoogleGotoUrl(r.url)) return r;
             const target = await resolveRedirect(r.url, abortSignal);
-            return target && /^https?:/i.test(target) && !isGoogleGotoUrl(target) ? { ...r, url: target } : null;
+            if (target && /^https?:/i.test(target) && !isGoogleGotoUrl(target)) return { ...r, url: target };
+            unresolved++;
+            return r;
         })
     );
-    const results = sanitizeSerpResults(resolved.filter((r): r is BaseResult => r !== null)).filter(r => !isGoogleHost(r.url));
-    console.log(`[WebSearch] Google (app web view) returned ${results.length} results`);
+    const results = sanitizeSerpResults(resolved).filter(r => isGoogleGotoUrl(r.url) || !isGoogleHost(r.url));
+    console.log(`[WebSearch] Google (app web view) returned ${results.length} results (${unresolved} links left as Google's)`);
     if (results.length > 0 && !serpLooksRelevant(query, results)) {
         console.warn('[WebSearch] Google (app web view) results look unrelated; searching over HTTP');
         return [];
@@ -1752,7 +1758,13 @@ const performSearch = async (
     }
 
     // For other search engines, extract full content
-    const enriched = await Promise.all(filtered.map(candidate => (http ? visitAndExtractHttp(candidate, abortSignal) : visitAndExtract(candidate))));
+    // A Google /goto link that did not resolve is not visited: it would only spend
+    // another redirect and read Google's "Verifying your request" page.
+    const enriched = await Promise.all(
+        filtered.map(candidate =>
+            http && isGoogleGotoUrl(candidate.url) ? candidate : http ? visitAndExtractHttp(candidate, abortSignal) : visitAndExtract(candidate)
+        )
+    );
 
     if (include_markdown) {
         return enriched;

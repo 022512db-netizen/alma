@@ -159,7 +159,7 @@ describe('Google through the native app (collectGoogleViaNativeHost)', () => {
     };
     beforeEach(() => fetchMock.mockReset());
 
-    it('asks the app for Google, resolves /goto links and drops Google-only ones', async () => {
+    it('asks the app for Google, resolves /goto links, keeps unresolved ones and drops Google-only ones', async () => {
         const h = host({
             status: 200,
             body: {
@@ -181,7 +181,8 @@ describe('Google through the native app (collectGoogleViaNativeHost)', () => {
         expect(req.url).toBe('https://www.google.com/search?q=S16+champion');
         expect(req.extract).toContain('MjjYud');
         expect(req.blocked).toContain("location.hostname.indexOf('consent.') === 0");
-        expect(results.map(r => r.url)).toEqual(['https://liquipedia.net/s16', 'https://news.example/s16-final']);
+        // Google answers most /goto links past the first few with a "Verifying your request" page: the result stays, with its /goto link.
+        expect(results.map(r => r.url)).toEqual(['https://liquipedia.net/s16', 'https://news.example/s16-final', goto('b')]);
         expect(results[0].snippet).toBe('S16 Worlds champion');
     });
 

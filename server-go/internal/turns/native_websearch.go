@@ -435,7 +435,7 @@ func (ws *webSearcher) collectSerp(ctx context.Context, query string) ([]serpRes
 	if google := ws.googleViaHost(ctx, query); len(google) > 0 {
 		var results []serpResult
 		for _, r := range google {
-			if u, ok, sure := jsurl.Parse(r.url); sure && ok && !isGoogleHost(u.Hostname) {
+			if u, ok, sure := jsurl.Parse(r.url); sure && ok && (isGoogleGotoURL(r.url) || !isGoogleHost(u.Hostname)) {
 				results = append(results, r)
 			}
 		}
@@ -789,6 +789,11 @@ var (
 // visit is visitAndExtractHttp: a page's own failure becomes the result's
 // error; only errNativeFallback (or the turn's stop) is returned as err.
 func (ws *webSearcher) visit(ctx context.Context, r serpResult) (*jsjson.Object, error) {
+	if isGoogleGotoURL(r.url) {
+		// A /goto link that did not resolve: a visit would only spend
+		// another redirect and read Google's "Verifying your request" page.
+		return baseObject(r), nil
+	}
 	page, ct, _, err := ws.httpGet(ctx, r.url)
 	if err != nil {
 		var te *nativeToolError

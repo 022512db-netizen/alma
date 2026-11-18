@@ -81,11 +81,21 @@ func TestGoogleViaHost(t *testing.T) {
 	for _, r := range got {
 		urls = append(urls, r.url)
 	}
-	if strings.Join(urls, " ") != "https://liquipedia.net/s16 https://news.example/s16-final" || httpCalls != 0 {
+	// Google answers most /goto links past the first few with a "Verifying
+	// your request" page: the result stays, with its /goto link.
+	if strings.Join(urls, " ") != "https://liquipedia.net/s16 https://news.example/s16-final "+goto_("b") || httpCalls != 0 {
 		t.Fatalf("urls = %v, http calls %d", urls, httpCalls)
 	}
 	if got[0].snippet == nil || *got[0].snippet != "S16 Worlds champion" {
 		t.Fatalf("snippet = %v", got[0].snippet)
+	}
+	// and is not visited: that would only read the verification page.
+	o, err := ws.visit(context.Background(), got[2])
+	if err != nil || httpCalls != 0 {
+		t.Fatalf("visit of an unresolved /goto: err %v, http calls %d", err, httpCalls)
+	}
+	if v, _ := o.Get("url"); v != goto_("b") {
+		t.Fatalf("visit url = %v", v)
 	}
 
 	// A captcha, an app without the op, another engine: HTTP engines run.
