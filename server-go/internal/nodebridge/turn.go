@@ -297,6 +297,10 @@ type TurnPrepareResponse struct {
 	// the turn's own DB-provider model, built as getAIModel builds it, so a
 	// Go turn may make the mid-turn compaction's summary call itself.
 	CompactSummaryInGo bool `json:"compactSummaryInGo,omitempty"`
+	// CompactionArchive (go-bridge(compaction) C4): where compactModelMessages
+	// archives what it compacts; set by a Node that takes /turn/compact's
+	// "apply", so a Go turn may apply its mid-turn compaction itself.
+	CompactionArchive *CompactionArchive `json:"compactionArchive,omitempty"`
 	// AihubmixResponses (B101): an aihubmix model AIHubMix's catalog lists
 	// with a responses endpoint (getAIModel's useResponsesApi).
 	AihubmixResponses bool `json:"aihubmixResponses,omitempty"`
@@ -931,6 +935,30 @@ type TurnCompactRequest struct {
 	// with a request carrying Summary (the call's result) alone.
 	GoSummary bool                `json:"goSummary,omitempty"`
 	Summary   *TurnCompactSummary `json:"summary,omitempty"`
+	// Apply (C4): Go compacted the step itself; Node unbinds the thinking
+	// signatures and, with Persist, runs persistCompactionResult.
+	Apply *TurnCompactApply `json:"apply,omitempty"`
+}
+
+// CompactionArchive is compaction-archive.ts's store: its root and whether
+// ALMA_COMPACTION_ARCHIVE leaves it on.
+type CompactionArchive struct {
+	Root    string `json:"root"`
+	Enabled bool   `json:"enabled"`
+}
+
+// TurnCompactApply is what Node still does for a step Go compacted.
+type TurnCompactApply struct {
+	StaleSignatures []string            `json:"staleSignatures"`
+	Persist         *TurnCompactPersist `json:"persist,omitempty"`
+}
+
+// TurnCompactPersist is persistCompactionResult's CompactionResult.
+type TurnCompactPersist struct {
+	Summary             string   `json:"summary"`
+	CompactedMessageIDs []string `json:"compactedMessageIds"`
+	OriginalTokenCount  float64  `json:"originalTokenCount"`
+	CompactedTokenCount float64  `json:"compactedTokenCount"`
 }
 
 // TurnCompactSummary answers a "summarize": Text is the summary, Node true

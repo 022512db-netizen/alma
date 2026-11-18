@@ -10616,12 +10616,42 @@ handed back to /turn/tool.
   Kill switch: ALMA_NODE_TOOL_APPROVAL=1. Contract: ct_tool_approval_test.go
   (CT_TOOL_APPROVAL=ask; approve, deny, allow_always, abort), listed in
   ROUTES.md for the handoff routes.
+- A Go turn applies its mid-turn compaction itself
+  (turns/compaction_apply.go, turns/compaction_format.go,
+  compaction/archive.go): when Go makes the summary call (C3) and prepare
+  sends compactionArchive {root, enabled}, the step is compactModelMessages
+  ported — the budget-aware split (keepRecentMessages turns, then a split
+  inside the turn), the latest user objective, the archive file
+  (renderModelArchive, the 0001-<stamp>.md sequence, the pointer block
+  carried by each summary), the transcript (formatModelMessagesForSummary
+  with its input cap), the previous summary reused or updated, the
+  deterministic fallback on a summary error, the summary + continuation
+  messages and the tool-result image fit; then the
+  context_compaction_started / context_compacted / context_usage_update
+  broadcasts through Node's channel, the turn state (lastCompactionStep,
+  liveCompaction) and the UI ids to persist (the UI estimator's
+  budget-aware keep index). A Fence, then one /turn/compact `apply` call:
+  Node invalidates the stale thinking signatures and, unless the
+  compaction is live-only (a split inside the turn, an already rewritten
+  model list, or the whole history compacted: liveCompaction, persisted
+  at turn end as before), runs persistCompactionResult with Go's ids and
+  counts (rows, indicator, message_updated/message_added), so the rows
+  are Node's own.
+  Go defers the whole step to Node (Node's prepareStepCompaction, as
+  before) on anything it cannot reproduce: a non-ASCII role or a cut
+  inside a surrogate pair, an archive root it was not given, a
+  non-number keepRecentMessages, a CR/U+2028 in a pointer block.
+  Kill switch: ALMA_NODE_COMPACT_APPLY=1 (or ALMA_NODE_COMPACT=1).
+  Contract: TestC4MidTurnCompactionApply (two compactions in one turn —
+  persisted at step 1, live-only at step 3 and persisted at turn end —
+  and a failed summary's fallback; broadcasts, rows, the next requests and
+  the archives against c4-apply.golden.txt; sabotaged summary text ⇒ red
+  in go mode).
 - Next: run the subagent itself from Go (turns/subagent.go is the loop,
   executeAgent's setup — model choice, the subagent's thread rows,
   progress events, updateTaskResult and the crew run's status — is still
   Node's); Task for harness and ACP/Claude Code lanes stays Node's; the
-  rest of compact (Go formats the transcript and applies the result as
-  compactModelMessages/persistCompactionResult do, then the turn-start
+  rest of compact (persistCompactionResult's rows in Go, the turn-start
   compaction and the manual route). Tool approvals: a Go turn's Bash
   gate still runs Node's bashApprovalGate over the turn bridge (the
   analyzer can call the tool model); Node tools and ptc ask Go over the

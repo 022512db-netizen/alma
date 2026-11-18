@@ -1,0 +1,492 @@
+package turns
+
+// go-bridge(compaction) C4: a Go turn applies its mid-turn compaction
+// itself. Where Go has decided the step compacts (the usage-anchored gate),
+// it runs prepareStepCompaction's compaction half — compactModelMessages
+// (the kept tail, the archive, the summary or its fallback, the fitted
+// list), the state, the logs and the context_compaction_started /
+// context_compacted / context_usage_update broadcasts — and one more
+// /turn/compact call ("apply") leaves Node the thinking-binding ledger and,
+// when the compaction is not live-only, persistCompactionResult (rows,
+// indicator, message broadcasts). Everything that could make Go's result
+// differ from Node's is checked before the first side effect; such a step
+// goes to Node as before. ALMA_NODE_COMPACT_APPLY=1 (or ALMA_NODE_COMPACT=1)
+// leaves every step to Node.
+
+import (
+	"context"
+	"encoding/json"
+	"log"
+	"math"
+	"os"
+	"strconv"
+	"time"
+
+	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/internal/compaction"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+)
+
+// compactApply is what applying a step in Go needs from the turn.
+type compactApply struct {
+	threads    Broadcaster
+	threadID   string
+	archive    nodebridge.CompactionArchive
+	keepRecent float64 // Math.max(keepRecentMessages || 4, 2)
+	// turnHistoryModelCount is bt.prepared.modelMessages.length.
+	turnHistoryModelCount int
+	uiMessages            json.RawMessage
+	// strip is sanitizeStatelessResponseMessages.
+	strip func([]ai.ModelMessage) []ai.ModelMessage
+}
+
+// newCompactApply is nil (Node applies every step) without the kill
+// switches off, Node's apply support, a broadcaster or a plain setting.
+func newCompactApply(p *nodebridge.TurnPrepareResponse, threads Broadcaster, strip func([]ai.ModelMessage) []ai.ModelMessage) *compactApply {
+	if p.CompactionArchive == nil || threads == nil || os.Getenv("ALMA_NODE_COMPACT_APPLY") == "1" || os.Getenv("ALMA_NODE_COMPACT") == "1" {
+		return nil
+	}
+	if p.CompactionArchive.Enabled && p.CompactionArchive.Root == "" {
+		return nil
+	}
+	v, err := jsonx.Parse(p.AutoCompactSettings)
+	if err != nil {
+		return nil
+	}
+	o, ok := jsonx.AsObject(v)
+	if !ok {
+		return nil
+	}
+	keep := 4.0
+	switch k := o.Val("keepRecentMessages").(type) {
+	case float64:
+		if k != 0 {
+			keep = k
+		}
+	default:
+		if jsonx.Truthy(k) {
+			return nil
+		}
+	}
+	if math.IsNaN(keep) {
+		return nil
+	}
+	keep = math.Max(keep, 2)
+	var history []any
+	if len(p.ModelMessages) > 0 {
+		hv, err := jsonx.Parse(p.ModelMessages)
+		if err != nil {
+			return nil
+		}
+		history, _ = hv.([]any)
+	}
+	return &compactApply{threads: threads, threadID: p.ThreadID, archive: *p.CompactionArchive, keepRecent: keep,
+		turnHistoryModelCount: len(history), uiMessages: p.UIMessagesForCompaction, strip: strip}
+}
+
+// compactPlan is everything compactModelMessages and the persist half
+// compute before their first side effect.
+type compactPlan struct {
+	all, toKeep, toCompact []any
+	tokens                 []int
+	splitWithinTurn        bool
+	objective              string
+	originalTokenCount     int
+	previousRefs           []compaction.ArchiveRef
+	archiveBody            *compaction.ArchiveBody
+	previousSummary        string // "" = null
+	formatted              string
+	request                *compaction.Request // nil: the previous summary is reused
+	target                 float64
+	ratio                  float64
+	rawEstimate            float64
+	totalTokens            float64
+	persistIDs             []string
+}
+
+// plan prices and splits the step's messages as prepareStepCompaction and
+// compactModelMessages would; ok false leaves the step to Node.
+func (c *midTurnCompaction) plan(messages, tools []ai.ModelMessage, v gateVerdict, overhead float64) (*compactPlan, bool) {
+	a := c.apply
+	raw, err := json.Marshal(messages)
+	if err != nil {
+		return nil, false
+	}
+	parsed, err := jsonx.Parse(raw)
+	if err != nil {
+		return nil, false
+	}
+	all, ok := parsed.([]any)
+	if !ok || len(all) == 0 {
+		return nil, false
+	}
+	ws := c.gate.wireSafe
+	pl := &compactPlan{all: all, tokens: make([]int, len(all))}
+	sum := 0
+	for i, m := range all {
+		t, err := estimateModelMessageTokens(m, ws)
+		if err != nil {
+			return nil, false
+		}
+		pl.tokens[i] = t
+		sum += t
+	}
+	pl.originalTokenCount = sum
+	toolTokens, err := estimateToolMessagesTokens(tools, ws)
+	if err != nil {
+		return nil, false
+	}
+	pl.rawEstimate = float64(sum) + overhead + 50
+	pl.ratio = wireToEstimateRatio(v.measured, pl.rawEstimate-float64(toolTokens))
+	pl.totalTokens = math.Max(v.measured, v.current)
+	pl.target = compactionTargetTokenLimit(c.gate.contextWindow, overhead, pl.ratio)
+
+	// compactModelMessages' split.
+	keptBudget := keptBudgetOf(pl.target)
+	keepStart, err := budgetAwareKeepIndex(all, math.Max(a.keepRecent, 1), pl.target, pl.tokens)
+	if err != nil {
+		return nil, false
+	}
+	tail := make([]int, len(all)+1) // tail[i] = Σ tokens[i:]
+	for i := len(all) - 1; i >= 0; i-- {
+		tail[i] = tail[i+1] + pl.tokens[i]
+	}
+	if keepStart < len(all) && float64(tail[keepStart]) > keptBudget {
+		lastTurn, err := keepIndexByTurns(all, 1)
+		if err != nil {
+			return nil, false
+		}
+		best := -1
+		for i := max(keepStart, lastTurn) + 1; i < len(all); i++ {
+			if o, _ := jsonx.AsObject(all[i]); o == nil || o.Val("role") != "assistant" {
+				continue
+			}
+			best = i
+			if float64(tail[i]) <= keptBudget {
+				break
+			}
+		}
+		if best > keepStart {
+			keepStart = best
+			pl.splitWithinTurn = true
+		}
+	}
+	if keepStart <= 0 {
+		return nil, false // Node broadcasts the start, then answers none
+	}
+	pl.toKeep, pl.toCompact = all[keepStart:], all[:keepStart]
+	if pl.objective, err = latestUserObjective(all); err != nil {
+		return nil, false
+	}
+
+	// archiveCompactedMessages.
+	var texts []string
+	for _, m := range pl.toCompact {
+		o, _ := jsonx.AsObject(m)
+		if o == nil {
+			return nil, false
+		}
+		switch ct := o.Val("content").(type) {
+		case string:
+			texts = append(texts, ct)
+		case []any:
+			for _, part := range ct {
+				p, ok := jsonx.AsObject(part)
+				if !ok || p.Val("type") != "text" {
+					if part == nil {
+						return nil, false
+					}
+					continue
+				}
+				switch t := p.Val("text").(type) {
+				case nil:
+					texts = append(texts, "")
+				case string:
+					texts = append(texts, t)
+				default:
+					return nil, false
+				}
+			}
+		}
+	}
+	joined := ""
+	for i, t := range texts {
+		if i > 0 {
+			joined += "\n"
+		}
+		joined += t
+	}
+	if pl.previousRefs, ok = compaction.ParseArchiveRefs(joined); !ok {
+		return nil, false
+	}
+	if a.archive.Enabled {
+		if pl.archiveBody, err = compaction.RenderModelArchive(pl.toCompact); err != nil {
+			return nil, false
+		}
+	}
+
+	// The summary's input.
+	prev, rest, err := extractPreviousSummary(pl.toCompact)
+	if err != nil {
+		return nil, false
+	}
+	if prev != "" {
+		prev = compaction.StripArchiveBlocks(prev)
+	}
+	pl.previousSummary = prev
+	if pl.formatted, err = formatModelMessagesForSummary(rest, summaryInputTokenBudget(pl.target, prev)); err != nil {
+		return nil, false
+	}
+	if prev == "" || jsonx.TrimJS(pl.formatted) != "" {
+		req, ok := compaction.SummarizationRequest(pl.formatted, prev)
+		if !ok {
+			return nil, false
+		}
+		pl.request = &req
+	}
+
+	// The rows persistCompactionResult would mark (only used when the
+	// compaction is not live-only, but priced up front all the same).
+	var ui []any
+	if len(a.uiMessages) > 0 {
+		uv, err := jsonx.Parse(a.uiMessages)
+		if err != nil {
+			return nil, false
+		}
+		if ui, ok = uv.([]any); !ok {
+			return nil, false
+		}
+	}
+	uiTokens := make([]int, len(ui))
+	for i, m := range ui {
+		if uiTokens[i], err = estimateUIMessageTokens(m); err != nil {
+			return nil, false
+		}
+	}
+	uiKeep, err := budgetAwareKeepIndex(ui, a.keepRecent, pl.target, uiTokens)
+	if err != nil {
+		return nil, false
+	}
+	pl.persistIDs = make([]string, 0, uiKeep)
+	for _, m := range ui[:uiKeep] {
+		o, _ := jsonx.AsObject(m)
+		id, ok := o.Val("id").(string)
+		if !ok {
+			return nil, false
+		}
+		pl.persistIDs = append(pl.persistIDs, id)
+	}
+	return pl, true
+}
+
+// applyInGo compacts the step in Go (see the file comment). handled false:
+// nothing was done and the caller goes on to Node's path.
+func (c *midTurnCompaction) applyInGo(ctx context.Context, o ai.PrepareStepOptions, in nodebridge.TurnCompactInput, messages, tools []ai.ModelMessage,
+	v gateVerdict, overhead float64, remember bool, heartbeat func()) ([]ai.ModelMessage, []string, bool) {
+	if c.apply == nil || c.summarize == nil || !v.known || !v.compact {
+		return nil, nil, false
+	}
+	// A summary Go cannot request identically, or no request needed:
+	// both are fine; a request Go could not build was refused in plan.
+	pl, ok := c.plan(messages, tools, v, overhead)
+	if !ok {
+		return nil, nil, false
+	}
+	a := c.apply
+
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		t := time.NewTicker(compactionHeartbeatEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				heartbeat()
+			}
+		}
+	}()
+
+	if remember {
+		// prepareStepCompaction's rememberFixedOverhead: with usage and no
+		// messages, Node remembers the overhead and answers need-messages
+		// (its trigger is Go's).
+		rin := in
+		rin.Quiet, rin.RememberOverhead, rin.Messages = true, true, nil
+		resp, err := c.call(ctx, rin)
+		if err != nil {
+			log.Printf("[AutoCompact:prepareStep] go turn %s: step %d: compaction bridge call failed: %v", c.turnID, o.StepNumber, err)
+			return nil, nil, true
+		}
+		c.mu.Lock()
+		c.state = resp.State
+		r := overhead
+		c.rememberedOverhead = &r
+		c.mu.Unlock()
+		if resp.Kind != "need-messages" {
+			log.Printf("[AutoCompact:prepareStep] go turn %s: step %d: Node answered %s where Go compacts; following Node", c.turnID, o.StepNumber, resp.Kind)
+			return nil, nil, true
+		}
+	}
+
+	cw := c.gate.contextWindow
+	f := jsonx.FormatNumber
+	log.Printf("[AutoCompact:prepareStep] Step %d: current=%s (heuristic %s), previous=%s, wire/estimate=%s, trigger=%s, contextWindow=%s, outputReserve=%s; initiating compaction...",
+		o.StepNumber, f(v.current), f(pl.rawEstimate), f(v.measured), strconv.FormatFloat(pl.ratio, 'f', 2, 64), f(v.trigger), f(cw), f(c.gate.reserve()))
+	c.broadcast("context_compaction_started", jsjson.Obj("threadId", a.threadID, "messageCount", len(pl.all), "duringMultiTurn", true))
+
+	progress := func(stage, msg string) { log.Printf("[AutoCompact:prepareStep] %s: %s", stage, msg) }
+	progress("preparing", "Preparing messages for summarization...")
+	refs := pl.previousRefs
+	if a.archive.Enabled {
+		if ref := compaction.WriteArchive(a.archive.Root, a.threadID, pl.archiveBody, pl.previousRefs); ref != nil {
+			refs = append(append([]compaction.ArchiveRef(nil), pl.previousRefs...), *ref)
+		}
+	}
+
+	estimate := func(m any) (int, error) { return estimateModelMessageTokens(m, c.gate.wireSafe) }
+	build := func(summary string) ([]any, int, int, error) {
+		list := make([]any, 0, len(pl.toKeep)+2)
+		list = append(list, summaryModelMessage(summary), continuationModelMessage(pl.objective))
+		list = append(list, pl.toKeep...)
+		return fitToolResultImages(list, pl.target, estimate)
+	}
+	var (
+		summary  string
+		fitted   []any
+		compactT int
+	)
+	failure := ""
+	if pl.request == nil {
+		summary = pl.previousSummary
+	} else {
+		text, err := c.summarize(context.WithoutCancel(ctx), *pl.request)
+		if err != nil {
+			log.Printf("[AutoCompact:prepareStep] go turn %s: summary call failed: %v", c.turnID, err)
+			failure = err.Error()
+			if failure == "" {
+				failure = "summary call failed"
+			}
+		}
+		summary = text
+	}
+	if failure == "" && jsonx.TrimJS(summary) == "" {
+		failure = "Generated summary is empty"
+	}
+	if failure == "" {
+		summary = compaction.WithArchiveBlock(summary, refs)
+		list, omitted, total, err := build(summary)
+		if err != nil {
+			failure = "estimate"
+		} else {
+			fitted, compactT = list, total
+			images := ""
+			if omitted > 0 {
+				images = " and omitted " + strconv.Itoa(omitted) + " oversized inline image(s)"
+			}
+			progress("completed", "Compacted "+strconv.Itoa(len(pl.toCompact))+" messages"+images)
+		}
+	}
+	if failure != "" {
+		log.Printf("[ContextCompactor] ModelMessage compaction failed: %s", failure)
+		progress("error", "AI summary failed; applying deterministic safety fallback: "+failure)
+		summary = compaction.WithArchiveBlock(compactionFallbackSummary, refs)
+		list, _, total, err := build(summary)
+		if err != nil || total >= pl.originalTokenCount {
+			return nil, nil, true // compactModelMessages returns null: Node answers none
+		}
+		fitted, compactT = list, total
+	}
+
+	log.Printf("[AutoCompact:prepareStep] Compacted %d messages", len(pl.toCompact))
+	stale := thinkingSignaturesOf(fitted)
+	originalTokens := math.Max(pl.totalTokens, float64(pl.originalTokenCount))
+	compactedTokens := float64(compactT)
+	step := float64(o.StepNumber)
+
+	c.mu.Lock()
+	c.state.LastCompactionStep = &step
+	c.state.AllowOneExtraStep = true
+	split := pl.splitWithinTurn || c.state.RewroteModelList || len(pl.toCompact) >= a.turnHistoryModelCount
+	c.state.RewroteModelList = true
+	var live *jsonx.Object
+	if split {
+		keepFrom := max(0, c.state.TurnStepsBeforeThisCall+in.StepCount-keptAssistantStepCount(fitted))
+		live = jsonx.NewRecord(6)
+		live.Set("summary", summary)
+		live.Set("originalTokens", originalTokens)
+		live.Set("compactedTokens", compactedTokens)
+		live.Set("compactedCount", float64(len(pl.toCompact)))
+		live.Set("anchorToolCallId", firstToolCallIDOfKeptTail(fitted))
+		live.Set("keepFromStep", float64(keepFrom))
+		c.state.LiveCompaction = json.RawMessage(jsonx.Marshal(live))
+	}
+	callIndex := c.state.StreamCallIndex
+	st := c.state
+	c.mu.Unlock()
+
+	c.broadcast("context_compacted", jsjson.Obj("threadId", a.threadID, "compactedMessageCount", len(pl.toCompact),
+		"originalTokens", originalTokens, "compactedTokens", compactedTokens, "success", true, "duringMultiTurn", true))
+	usagePercent := 0.0
+	if cw > 0 {
+		usagePercent = jsRound(compactedTokens/cw*100*10) / 10
+	}
+	c.broadcast("context_usage_update", jsjson.Obj("threadId", a.threadID, "usagePercent", usagePercent, "totalTokens", compactedTokens, "contextWindow", cw))
+
+	apply := &nodebridge.TurnCompactApply{StaleSignatures: stale}
+	if apply.StaleSignatures == nil {
+		apply.StaleSignatures = []string{}
+	}
+	if split {
+		anchor := "no tool call"
+		if id, ok := live.Val("anchorToolCallId").(string); ok {
+			anchor = id
+		}
+		log.Printf("[AutoCompact:prepareStep] Active-turn compaction is live-only (call %d, kept tail anchored at %s, step %s); persisting at turn end",
+			callIndex, anchor, f(live.Val("keepFromStep").(float64)))
+	} else {
+		apply.Persist = &nodebridge.TurnCompactPersist{Summary: summary, CompactedMessageIDs: pl.persistIDs,
+			OriginalTokenCount: originalTokens, CompactedTokenCount: compactedTokens}
+	}
+	// Node's ledger and rows follow the broadcasts above, as in its own order.
+	if err := a.threads.Fence(ctx); err != nil {
+		log.Printf("[turns] fence: %v", err)
+	}
+	bctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bridgeCallTimeout)
+	_, err := c.bridge.TurnCompact(bctx, nodebridge.TurnCompactRequest{TurnID: c.turnID, State: st, Apply: apply})
+	cancel()
+	if err != nil {
+		log.Printf("[AutoCompact:prepareStep] go turn %s: step %d: compaction apply call failed: %v", c.turnID, o.StepNumber, err)
+	}
+
+	var out []ai.ModelMessage
+	if err := json.Unmarshal(jsonx.Marshal(fitted), &out); err != nil {
+		log.Printf("[AutoCompact:prepareStep] go turn %s: bad compacted messages: %v", c.turnID, err)
+		return nil, nil, true
+	}
+	if a.strip != nil {
+		out = a.strip(out)
+	}
+	return out, stale, true
+}
+
+func (c *midTurnCompaction) broadcast(typ string, data any) {
+	ctx, cancel := context.WithTimeout(context.Background(), broadcastTimeout)
+	defer cancel()
+	if err := c.apply.threads.Broadcast(ctx, typ, data, nil); err != nil {
+		log.Printf("[turns] turn %s: %s broadcast: %v", c.turnID, typ, err)
+	}
+}
+
+// reserve is prepareStepCompaction's outputReserve.
+func (g *compactGate) reserve() float64 {
+	limit := float64(outputTokenMax)
+	if g.outputLimit != nil {
+		limit = *g.outputLimit
+	}
+	return math.Min(limit, outputTokenMax)
+}

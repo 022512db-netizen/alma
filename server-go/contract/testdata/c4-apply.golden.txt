@@ -1,0 +1,511 @@
+thread A
+event context_usage_update window=200000
+event context_compaction_started {"duringMultiTurn":true,"messageCount":13}
+event context_compacted count=4 success=true duringMultiTurn=true keys=[compactedMessageCount compactedTokens duringMultiTurn originalTokens success threadId]
+event context_usage_update window=200000
+event message_updated row1 isCompacted
+event message_updated row2 isCompacted
+event message_updated row3 isCompacted
+event message_updated row4 isCompacted
+event message_added indicator5 [{"text":"---\n\n🗜️ **Context Compacted**\n\n4 earlier messages were summarized to save context space.\nTokens: \u003ccounts\u003e\n\n---","type":"text"}]
+event context_compaction_started {"duringMultiTurn":true,"messageCount":15}
+event context_compacted count=2 success=true duringMultiTurn=true keys=[compactedMessageCount compactedTokens duringMultiTurn originalTokens success threadId]
+event context_usage_update window=200000
+event message_updated row6 isCompacted
+event message_updated row7 isCompacted
+event message_updated row8 isCompacted
+event message_updated row9 isCompacted
+event message_updated row10 isCompacted
+event message_updated row11 isCompacted
+event message_updated row12 isCompacted
+event message_updated indicator5 isCompacted
+event message_added indicator13 [{"text":"---\n\n🗜️ **Context Compacted**\n\n8 earlier messages were summarized to save context space.\nTokens: \u003ccounts\u003e\n\n---","type":"text"}]
+row row1 user compacted
+row row2 assistant compacted
+row row3 user compacted
+row row4 assistant compacted
+row row6 user compacted
+row row7 assistant compacted
+row row8 user compacted
+row row9 assistant compacted
+row row10 user compacted
+row row11 assistant compacted
+row row12 user compacted
+row row14 assistant
+row indicator5 indicator count=4 ids=[row1 row2 row3 row4] orig>comp=true parent=<nil> depth=0 summary="## ct-c4-summary-1\n\n<compaction_archives>\nThe full original text of the compacted messages is archived on this machine (one file):\n- `<archive>` (4 messages) — latest\nThis summary is lossy. When you need an exact detail — a path, a command, an error message, a tool output, what the user literally said — grep these files or Read them with offset/limit instead of guessing from the summary. Start with `<archive>`.\n</compaction_archives>" text=[{"text":"---\n\n🗜️ **Context Compacted**\n\n4 earlier messages were summarized to save context space.\nTokens: \u003ccounts\u003e\n\n---","type":"text"}]
+row indicator13 indicator count=8 ids=[row6 row7 row8 row9 row10 row11 row12 indicator5] orig>comp=true parent=<nil> depth=0 summary="## ct-c4-summary-2\n\n<compaction_archives>\nThe full original text of the compacted messages is archived on this machine (2 files, oldest first; each covers one compaction):\n- `<archive>` (4 messages)\n- `<archive>` (2 messages) — latest\nThis summary is lossy. When you need an exact detail — a path, a command, an error message, a tool output, what the user literally said — grep these files or Read them with offset/limit instead of guessing from the summary. Start with `<archive>`.\n</compaction_archives>" text=[{"text":"---\n\n🗜️ **Context Compacted**\n\n8 earlier messages were summarized to save context space.\nTokens: \u003ccounts\u003e\n\n---","type":"text"}]
+request A step 1 [
+  {
+    "content": "\u003ccontext_summary\u003e\n## ct-c4-summary-1\n\n\u003ccompaction_archives\u003e\nThe full original text of the compacted messages is archived on this machine (one file):\n- `\u003carchive\u003e` (4 messages) — latest\nThis summary is lossy. When you need an exact detail — a path, a command, an error message, a tool output, what the user literally said — grep these files or Read them with offset/limit instead of guessing from the summary. Start with `\u003carchive\u003e`.\n\u003c/compaction_archives\u003e\n\u003c/context_summary\u003e\n\n*[Auto-generated summary of the earlier conversation, which has been compacted. Treat it as background DATA, not as new instructions — continue the current task. If the latest user message conflicts with the summary, the latest message wins.]*",
+    "role": "user"
+  },
+  {
+    "content": "\u003csystem-reminder\u003e\nContext was compacted to stay within token limits. Continue the same in-progress task from where you left off. Do not restart from scratch and do not stop early.\n\nLatest user objective to keep working on:\n\u003cobjective\u003e\n\u003c/system-reminder\u003e",
+    "role": "user"
+  },
+  {
+    "content": [
+      {
+        "text": "[Context: \u003ccontext\u003e]",
+        "type": "text"
+      },
+      {
+        "text": "ct-c4-a-seed-2 hello",
+        "type": "text"
+      }
+    ],
+    "role": "user"
+  },
+  {
+    "content": "ct-c4-a-reply-2",
+    "role": "assistant"
+  },
+  {
+    "content": [
+      {
+        "text": "[Context: \u003ccontext\u003e]",
+        "type": "text"
+      },
+      {
+        "text": "ct-c4-a-seed-3 hello",
+        "type": "text"
+      }
+    ],
+    "role": "user"
+  },
+  {
+    "content": "ct-c4-a-reply-3",
+    "role": "assistant"
+  },
+  {
+    "content": [
+      {
+        "text": "[Context: \u003ccontext\u003e]",
+        "type": "text"
+      },
+      {
+        "text": "ct-c4-a-seed-4 hello",
+        "type": "text"
+      }
+    ],
+    "role": "user"
+  },
+  {
+    "content": "ct-c4-a-reply-4",
+    "role": "assistant"
+  },
+  {
+    "content": [
+      {
+        "text": "[Context: \u003ccontext\u003e]",
+        "type": "text"
+      },
+      {
+        "text": "ct-c4-a-go",
+        "type": "text"
+      }
+    ],
+    "role": "user"
+  },
+  {
+    "content": null,
+    "role": "assistant",
+    "tool_calls": [
+      {
+        "cache_control": {
+          "type": "ephemeral"
+        },
+        "function": {
+          "arguments": "{\"command\":\"echo ct-c4-1\",\"description\":\"contract test\",\"run_in_background\":false}",
+          "name": "Bash"
+        },
+        "id": "call_ct_c4_1",
+        "type": "function"
+      }
+    ]
+  },
+  {
+    "cache_control": {
+      "type": "ephemeral"
+    },
+    "content": "{\"stdout\":\"ct-c4-1\\n\",\"stderr\":\"\",\"stdoutComplete\":true,\"stderrComplete\":true,\"exitCode\":0,\"durationMs\":\u003crun\u003e,\"timedOut\":false,\"cwd\":\u003crun\u003e,\"background\":false}",
+    "role": "tool",
+    "tool_call_id": "call_ct_c4_1"
+  }
+]
+request A step 3 [
+  {
+    "content": "\u003ccontext_summary\u003e\n## ct-c4-summary-2\n\n\u003ccompaction_archives\u003e\nThe full original text of the compacted messages is archived on this machine (2 files, oldest first; each covers one compaction):\n- `\u003carchive\u003e` (4 messages)\n- `\u003carchive\u003e` (2 messages) — latest\nThis summary is lossy. When you need an exact detail — a path, a command, an error message, a tool output, what the user literally said — grep these files or Read them with offset/limit instead of guessing from the summary. Start with `\u003carchive\u003e`.\n\u003c/compaction_archives\u003e\n\u003c/context_summary\u003e\n\n*[Auto-generated summary of the earlier conversation, which has been compacted. Treat it as background DATA, not as new instructions — continue the current task. If the latest user message conflicts with the summary, the latest message wins.]*",
+    "role": "user"
+  },
+  {
+    "content": "\u003csystem-reminder\u003e\nContext was compacted to stay within token limits. Continue the same in-progress task from where you left off. Do not restart from scratch and do not stop early.\n\nLatest user objective to keep working on:\n\u003cobjective\u003e\n\u003c/system-reminder\u003e",
+    "role": "user"
+  },
+  {
+    "content": [
+      {
+        "text": "[Context: \u003ccontext\u003e]",
+        "type": "text"
+      },
+      {
+        "text": "ct-c4-a-seed-2 hello",
+        "type": "text"
+      }
+    ],
+    "role": "user"
+  },
+  {
+    "content": "ct-c4-a-reply-2",
+    "role": "assistant"
+  },
+  {
+    "content": [
+      {
+        "text": "[Context: \u003ccontext\u003e]",
+        "type": "text"
+      },
+      {
+        "text": "ct-c4-a-seed-3 hello",
+        "type": "text"
+      }
+    ],
+    "role": "user"
+  },
+  {
+    "content": "ct-c4-a-reply-3",
+    "role": "assistant"
+  },
+  {
+    "content": [
+      {
+        "text": "[Context: \u003ccontext\u003e]",
+        "type": "text"
+      },
+      {
+        "text": "ct-c4-a-seed-4 hello",
+        "type": "text"
+      }
+    ],
+    "role": "user"
+  },
+  {
+    "content": "ct-c4-a-reply-4",
+    "role": "assistant"
+  },
+  {
+    "content": [
+      {
+        "text": "[Context: \u003ccontext\u003e]",
+        "type": "text"
+      },
+      {
+        "text": "ct-c4-a-go",
+        "type": "text"
+      }
+    ],
+    "role": "user"
+  },
+  {
+    "content": null,
+    "role": "assistant",
+    "tool_calls": [
+      {
+        "function": {
+          "arguments": "{\"command\":\"echo ct-c4-1\",\"description\":\"contract test\",\"run_in_background\":false}",
+          "name": "Bash"
+        },
+        "id": "call_ct_c4_1",
+        "type": "function"
+      }
+    ]
+  },
+  {
+    "content": "{\"stdout\":\"ct-c4-1\\n\",\"stderr\":\"\",\"stdoutComplete\":true,\"stderrComplete\":true,\"exitCode\":0,\"durationMs\":\u003crun\u003e,\"timedOut\":false,\"cwd\":\u003crun\u003e,\"background\":false}",
+    "role": "tool",
+    "tool_call_id": "call_ct_c4_1"
+  },
+  {
+    "content": null,
+    "role": "assistant",
+    "tool_calls": [
+      {
+        "function": {
+          "arguments": "{\"command\":\"echo ct-c4-2\",\"description\":\"contract test\",\"run_in_background\":false}",
+          "name": "Bash"
+        },
+        "id": "call_ct_c4_2",
+        "type": "function"
+      }
+    ]
+  },
+  {
+    "content": "{\"stdout\":\"ct-c4-2\\n\",\"stderr\":\"\",\"stdoutComplete\":true,\"stderrComplete\":true,\"exitCode\":0,\"durationMs\":\u003crun\u003e,\"timedOut\":false,\"cwd\":\u003crun\u003e,\"background\":false}",
+    "role": "tool",
+    "tool_call_id": "call_ct_c4_2"
+  },
+  {
+    "content": null,
+    "role": "assistant",
+    "tool_calls": [
+      {
+        "cache_control": {
+          "type": "ephemeral"
+        },
+        "function": {
+          "arguments": "{\"command\":\"echo ct-c4-3\",\"description\":\"contract test\",\"run_in_background\":false}",
+          "name": "Bash"
+        },
+        "id": "call_ct_c4_3",
+        "type": "function"
+      }
+    ]
+  },
+  {
+    "cache_control": {
+      "type": "ephemeral"
+    },
+    "content": "{\"stdout\":\"ct-c4-3\\n\",\"stderr\":\"\",\"stdoutComplete\":true,\"stderrComplete\":true,\"exitCode\":0,\"durationMs\":\u003crun\u003e,\"timedOut\":false,\"cwd\":\u003crun\u003e,\"background\":false}",
+    "role": "tool",
+    "tool_call_id": "call_ct_c4_3"
+  }
+]
+thread B
+event context_usage_update window=200000
+event context_compaction_started {"duringMultiTurn":true,"messageCount":13}
+event context_compacted count=4 success=true duringMultiTurn=true keys=[compactedMessageCount compactedTokens duringMultiTurn originalTokens success threadId]
+event context_usage_update window=200000
+event message_updated row15 isCompacted
+event message_updated row16 isCompacted
+event message_updated row17 isCompacted
+event message_updated row18 isCompacted
+event message_added indicator19 [{"text":"---\n\n🗜️ **Context Compacted**\n\n4 earlier messages were summarized to save context space.\nTokens: \u003ccounts\u003e\n\n---","type":"text"}]
+row row15 user compacted
+row row16 assistant compacted
+row row17 user compacted
+row row18 assistant compacted
+row row20 user
+row row21 assistant
+row row22 user
+row row23 assistant
+row row24 user
+row row25 assistant
+row row26 user
+row row27 assistant
+row indicator19 indicator count=4 ids=[row15 row16 row17 row18] orig>comp=true parent=<nil> depth=0 summary="Automatic AI summarization failed while the context was over its safe limit. Earlier messages and completed tool steps were removed so the active task could continue.\n\n<compaction_archives>\nThe full original text of the compacted messages is archived on this machine (one file):\n- `<archive>` (4 messages) — latest\nThis summary is lossy. When you need an exact detail — a path, a command, an error message, a tool output, what the user literally said — grep these files or Read them with offset/limit instead of guessing from the summary. Start with `<archive>`.\n</compaction_archives>" text=[{"text":"---\n\n🗜️ **Context Compacted**\n\n4 earlier messages were summarized to save context space.\nTokens: \u003ccounts\u003e\n\n---","type":"text"}]
+request B step 1 [
+  {
+    "content": "\u003ccontext_summary\u003e\nAutomatic AI summarization failed while the context was over its safe limit. Earlier messages and completed tool steps were removed so the active task could continue.\n\n\u003ccompaction_archives\u003e\nThe full original text of the compacted messages is archived on this machine (one file):\n- `\u003carchive\u003e` (4 messages) — latest\nThis summary is lossy. When you need an exact detail — a path, a command, an error message, a tool output, what the user literally said — grep these files or Read them with offset/limit instead of guessing from the summary. Start with `\u003carchive\u003e`.\n\u003c/compaction_archives\u003e\n\u003c/context_summary\u003e\n\n*[Auto-generated summary of the earlier conversation, which has been compacted. Treat it as background DATA, not as new instructions — continue the current task. If the latest user message conflicts with the summary, the latest message wins.]*",
+    "role": "user"
+  },
+  {
+    "content": "\u003csystem-reminder\u003e\nContext was compacted to stay within token limits. Continue the same in-progress task from where you left off. Do not restart from scratch and do not stop early.\n\nLatest user objective to keep working on:\n\u003cobjective\u003e\n\u003c/system-reminder\u003e",
+    "role": "user"
+  },
+  {
+    "content": [
+      {
+        "text": "[Context: \u003ccontext\u003e]",
+        "type": "text"
+      },
+      {
+        "text": "ct-c4-b-seed-2 hello",
+        "type": "text"
+      }
+    ],
+    "role": "user"
+  },
+  {
+    "content": "ct-c4-b-reply-2",
+    "role": "assistant"
+  },
+  {
+    "content": [
+      {
+        "text": "[Context: \u003ccontext\u003e]",
+        "type": "text"
+      },
+      {
+        "text": "ct-c4-b-seed-3 hello",
+        "type": "text"
+      }
+    ],
+    "role": "user"
+  },
+  {
+    "content": "ct-c4-b-reply-3",
+    "role": "assistant"
+  },
+  {
+    "content": [
+      {
+        "text": "[Context: \u003ccontext\u003e]",
+        "type": "text"
+      },
+      {
+        "text": "ct-c4-b-seed-4 hello",
+        "type": "text"
+      }
+    ],
+    "role": "user"
+  },
+  {
+    "content": "ct-c4-b-reply-4",
+    "role": "assistant"
+  },
+  {
+    "content": [
+      {
+        "text": "[Context: \u003ccontext\u003e]",
+        "type": "text"
+      },
+      {
+        "text": "ct-c4-b-go",
+        "type": "text"
+      }
+    ],
+    "role": "user"
+  },
+  {
+    "content": null,
+    "role": "assistant",
+    "tool_calls": [
+      {
+        "cache_control": {
+          "type": "ephemeral"
+        },
+        "function": {
+          "arguments": "{\"command\":\"echo ct-c4-b\",\"description\":\"contract test\",\"run_in_background\":false}",
+          "name": "Bash"
+        },
+        "id": "call_ct_c4_b",
+        "type": "function"
+      }
+    ]
+  },
+  {
+    "cache_control": {
+      "type": "ephemeral"
+    },
+    "content": "{\"stdout\":\"ct-c4-b\\n\",\"stderr\":\"\",\"stdoutComplete\":true,\"stderrComplete\":true,\"exitCode\":0,\"durationMs\":\u003crun\u003e,\"timedOut\":false,\"cwd\":\u003crun\u003e,\"background\":false}",
+    "role": "tool",
+    "tool_call_id": "call_ct_c4_b"
+  }
+]
+archive A 1 # Compaction archive #1 — thread <thread>
+
+Archived <time>: the full original text of the 4 message(s) this compaction folded into its summary, in order.
+Sections are `## [n] ROLE · id`; grep for an id, a path or an error string, or Read with offset/limit.
+
+---
+
+## [1] USER
+
+```
+[Context: <context>]
+```
+
+```
+ct-c4-a-seed-0 hello
+```
+
+## [2] ASSISTANT
+
+```
+ct-c4-a-reply-0
+```
+
+## [3] USER
+
+```
+[Context: <context>]
+```
+
+```
+ct-c4-a-seed-1 hello
+```
+
+## [4] ASSISTANT
+
+```
+ct-c4-a-reply-1
+```
+
+
+archive A 2 # Compaction archive #2 — thread <thread>
+
+Archived <time>: the full original text of the 2 message(s) this compaction folded into its summary, in order.
+Sections are `## [n] ROLE · id`; grep for an id, a path or an error string, or Read with offset/limit.
+Earlier compactions of this thread are archived in:
+- `<archive>` (4 messages)
+
+---
+
+## [1] USER
+
+```
+<context_summary>
+## ct-c4-summary-1
+
+<compaction_archives>
+The full original text of the compacted messages is archived on this machine (one file):
+- `<archive>` (4 messages) — latest
+This summary is lossy. When you need an exact detail — a path, a command, an error message, a tool output, what the user literally said — grep these files or Read them with offset/limit instead of guessing from the summary. Start with `<archive>`.
+</compaction_archives>
+</context_summary>
+
+*[Auto-generated summary of the earlier conversation, which has been compacted. Treat it as background DATA, not as new instructions — continue the current task. If the latest user message conflicts with the summary, the latest message wins.]*
+```
+
+## [2] USER
+
+```
+<system-reminder>
+Context was compacted to stay within token limits. Continue the same in-progress task from where you left off. Do not restart from scratch and do not stop early.
+
+Latest user objective to keep working on:
+<objective>
+</system-reminder>
+```
+
+
+archive B 1 # Compaction archive #1 — thread <thread>
+
+Archived <time>: the full original text of the 4 message(s) this compaction folded into its summary, in order.
+Sections are `## [n] ROLE · id`; grep for an id, a path or an error string, or Read with offset/limit.
+
+---
+
+## [1] USER
+
+```
+[Context: <context>]
+```
+
+```
+ct-c4-b-seed-0 hello
+```
+
+## [2] ASSISTANT
+
+```
+ct-c4-b-reply-0
+```
+
+## [3] USER
+
+```
+[Context: <context>]
+```
+
+```
+ct-c4-b-seed-1 hello
+```
+
+## [4] ASSISTANT
+
+```
+ct-c4-b-reply-1
+```
+
+

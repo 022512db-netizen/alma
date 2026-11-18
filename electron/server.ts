@@ -16778,6 +16778,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             resolveSystemProxy: target => resolveSystemProxyFor(target),
             persistHostedImage: (base64, mediaType) => this.persistInlineDataUrlToCache(`data:${mediaType};base64,${base64}`, mediaType),
             prepareStepCompaction: (ctx, state, input) => this.prepareStepCompaction(ctx, state, input),
+            // go-bridge(compaction) C4: the part of a step a Go turn compacted itself that stays Node's.
+            applyStepCompaction: (ctx, apply) => this.applyStepCompaction(ctx.threadId, apply),
             pendingSteering: threadId => this.pendingSteeringMessages.get(threadId)?.length ?? 0,
             takeSteering: (turn, attempt, prepared, go) => this.goTurnTakeSteering(turn, attempt, prepared, go),
             acpContinue: (turn, attempt) => this.goTurnAcpContinue(turn, attempt),
@@ -26120,6 +26122,40 @@ Never:
             return buildInitialActiveTools([], new Set(Object.keys(selectedTools ?? {})), this.isPtcEnabled());
         }
         return initialActiveTools;
+    }
+
+    /**
+     * go-bridge(compaction) C4: a Go turn ran prepareStepCompaction's
+     * compaction itself (summary, kept tail, archive, state, the
+     * context_* broadcasts). What is left is Node's in-memory thinking ledger
+     * and, unless the compaction is live-only, the same persist step.
+     */
+    applyStepCompaction(
+        threadId: string,
+        apply: {
+            staleSignatures: string[];
+            persist?: { summary: string; compactedMessageIds: string[]; originalTokenCount: number; compactedTokenCount: number };
+        }
+    ): void {
+        thinkingBindingLedger.invalidate(apply.staleSignatures);
+        const persist = apply.persist;
+        if (!persist) return;
+        try {
+            const currentDbMessages = databaseService.getActivePathMessages(threadId);
+            const compatResult: CompactionResult = {
+                success: true,
+                summary: persist.summary,
+                compactedMessageCount: persist.compactedMessageIds.length,
+                compactedMessageIds: persist.compactedMessageIds,
+                originalTokenCount: persist.originalTokenCount,
+                compactedTokenCount: persist.compactedTokenCount,
+                compactedMessages: [],
+            };
+            this.persistCompactionResult(threadId, compatResult, currentDbMessages);
+            console.log(`[AutoCompact:prepareStep] Persisted compaction: ${persist.compactedMessageIds.length} messages marked`);
+        } catch (persistError) {
+            console.error('[AutoCompact:prepareStep] Failed to persist compaction:', persistError);
+        }
     }
 
     /**

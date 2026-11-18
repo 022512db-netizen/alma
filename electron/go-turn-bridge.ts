@@ -70,6 +70,7 @@ import type {
     TurnContext,
 } from './chat-turn-context';
 import { countCjkChars, estimateTokensFromText } from './token-counter';
+import { compactionArchiveEnabled, compactionArchiveRoot } from './compaction-archive';
 
 /** What the bridge needs from APIServer (server.ts implements it with closures over its private methods). */
 export interface GoTurnHost {
@@ -169,6 +170,18 @@ export interface GoTurnHost {
         state: StepCompactionState,
         input: StepCompactionInput
     ): Promise<StepCompactionResult>;
+    /**
+     * go-bridge(compaction) C4: what is still Node's when a Go turn compacted a
+     * step itself — the thinking-binding ledger, and (persist) the rows
+     * persistCompactionResult marks and the indicator it adds.
+     */
+    applyStepCompaction?(
+        ctx: { prepared: PreparedTurnRequest; threadId: string },
+        apply: {
+            staleSignatures: string[];
+            persist?: { summary: string; compactedMessageIds: string[]; originalTokenCount: number; compactedTokenCount: number };
+        }
+    ): void;
     /**
      * B7: the settings of Go's direct MCP calls for this turn (timeouts, overflow),
      * or null when MCP tools must go through /turn/tool (plugin tool hooks, the
@@ -600,7 +613,7 @@ export async function toolSchemas(
 }
 
 /** The serializable PreparedTurnRequest fields (B1 result), with the provider reduced to public config. */
-function preparedForWire(prepared: PreparedTurnRequest, perfOffsetMs: number): Record<string, unknown> {
+function preparedForWire(prepared: PreparedTurnRequest, perfOffsetMs: number, applyCompaction = false): Record<string, unknown> {
     return {
         providerId: prepared.providerId,
         modelId: prepared.modelId,
@@ -628,6 +641,9 @@ function preparedForWire(prepared: PreparedTurnRequest, perfOffsetMs: number): R
         compactOverhead: compactOverheadForWire(prepared),
         // go-bridge(compaction) C3: Go may make the mid-turn summary call (the turn's own DB-provider model).
         compactSummaryInGo: compactSummaryInGo(prepared),
+        // go-bridge(compaction) C4: Go may apply a mid-turn compaction itself
+        // (it archives to this store, then calls /turn/compact with "apply").
+        ...(applyCompaction ? { compactionArchive: { root: compactionArchiveRoot(), enabled: compactionArchiveEnabled() } } : {}),
         isGeminiTextModel: prepared.isGeminiTextModel,
         hasCalledOtherToolsInSession: prepared.hasCalledOtherToolsInSession,
         isAcpProvider: prepared.isAcpProvider,
@@ -871,7 +887,7 @@ export class GoTurnBridge {
                 retryReplacementStorageId: attempt.retryReplacementStorageId,
                 workspacePath: turn.workspacePath,
                 workspaceHostId: turn.workspaceHostId,
-                ...preparedForWire(prepared, bt.perfOffsetMs),
+                ...preparedForWire(prepared, bt.perfOffsetMs, !!this.host.applyStepCompaction),
                 ...(this.host.streamSettings?.(turn, prepared) ?? {}),
                 ...(mcpDirect ? { mcpDirect } : {}),
                 ...(nativeTools ? { nativeTools } : {}),
@@ -1125,8 +1141,38 @@ export class GoTurnBridge {
      * summary call, the broadcasts and persistCompactionResult — so it stays
      * the only writer. `lastCompactionStep: null` is -Infinity on the wire.
      */
+    /**
+     * go-bridge(compaction) C4: a Go turn compacted a step itself (it sent the
+     * broadcasts and holds the new state); Node unbinds the thinking it dropped
+     * and, unless the compaction is live-only, persists it as its own
+     * prepareStepCompaction does.
+     */
+    compactApply(turnId: string, apply: Record<string, unknown>): BridgeResponse {
+        const bt = this.turns.get(turnId);
+        if (!bt) return { status: 404, body: { error: 'unknown turn' } };
+        if (!this.host.applyStepCompaction) return { status: 501, body: { error: 'apply is not supported' } };
+        const staleSignatures = Array.isArray(apply.staleSignatures) ? apply.staleSignatures.filter((s): s is string => typeof s === 'string') : [];
+        const p = apply.persist;
+        const persist =
+            isRecord(p) &&
+            typeof p.summary === 'string' &&
+            Array.isArray(p.compactedMessageIds) &&
+            typeof p.originalTokenCount === 'number' &&
+            typeof p.compactedTokenCount === 'number'
+                ? {
+                      summary: p.summary,
+                      compactedMessageIds: p.compactedMessageIds.filter((id): id is string => typeof id === 'string'),
+                      originalTokenCount: p.originalTokenCount,
+                      compactedTokenCount: p.compactedTokenCount,
+                  }
+                : undefined;
+        this.host.applyStepCompaction({ prepared: bt.prepared, threadId: bt.turn.threadId }, { staleSignatures, ...(persist ? { persist } : {}) });
+        return { status: 200, body: { kind: 'applied' } };
+    }
+
     async compact(body: unknown): Promise<BridgeResponse> {
         if (isRecord(body) && typeof body.turnId === 'string' && isRecord(body.summary)) return this.compactSummary(body.turnId, body.summary);
+        if (isRecord(body) && typeof body.turnId === 'string' && isRecord(body.apply)) return this.compactApply(body.turnId, body.apply);
         if (!isRecord(body) || typeof body.turnId !== 'string' || !isRecord(body.state) || !isRecord(body.input)) {
             return { status: 400, body: { error: 'turnId, state and input are required' } };
         }

@@ -54,6 +54,10 @@ type midTurnCompaction struct {
 	// summarize (C3) makes the summary call Node asks for with
 	// "summarize" (compaction_summary.go); nil: Node makes it.
 	summarize compactSummarizer
+
+	// apply (C4) lets Go apply the step's compaction (compaction_apply.go);
+	// nil: Node applies it.
+	apply *compactApply
 }
 
 // newMidTurnCompaction pre-gates what prepareStepCompaction would refuse on
@@ -180,6 +184,9 @@ func (c *midTurnCompaction) step(ctx context.Context, o ai.PrepareStepOptions, m
 			c.mu.Unlock()
 			if !v.compact && !remember {
 				return nil, nil
+			}
+			if out, stale, handled := c.applyInGo(ctx, o, in, messages, tools, v, overhead, remember, heartbeat); handled {
+				return out, stale
 			}
 			in.Quiet = true
 			in.RememberOverhead = remember

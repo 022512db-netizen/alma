@@ -36,6 +36,11 @@ const MAX_STORE_BYTES = 2 * 1024 * 1024 * 1024;
 
 const ENABLED = process.env.ALMA_COMPACTION_ARCHIVE !== '0';
 
+/** Whether compactions are archived at all (ALMA_COMPACTION_ARCHIVE=0 turns it off). */
+export function compactionArchiveEnabled(): boolean {
+    return ENABLED;
+}
+
 export const ARCHIVES_TAG = 'compaction_archives';
 
 export interface CompactionArchiveRef {

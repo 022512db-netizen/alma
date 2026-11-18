@@ -363,6 +363,34 @@ describe('GoTurnBridge', () => {
         expect(seen).toHaveLength(1);
     });
 
+    it('C4: hands Go the archive settings and applies the step compaction Go made', async () => {
+        const applied: any[] = [];
+        const h = makeHarness({
+            tools: echoTools(),
+            applyStepCompaction: (ctx, apply) => {
+                applied.push({ threadId: ctx.threadId, apply });
+            },
+        });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        expect(prep.compactionArchive).toEqual({ root: expect.any(String), enabled: expect.any(Boolean) });
+        const persist = { summary: 's', compactedMessageIds: ['a', 7, 'b'], originalTokenCount: 10, compactedTokenCount: 4 };
+        const r = await h.bridge.compact({ turnId: prep.turnId, apply: { staleSignatures: ['sig', 3], persist } });
+        expect(r).toEqual({ status: 200, body: { kind: 'applied' } });
+        // A live-only compaction carries no persist payload.
+        await h.bridge.compact({ turnId: prep.turnId, apply: { staleSignatures: [] } });
+        expect(applied).toEqual([
+            { threadId: 't1', apply: { staleSignatures: ['sig'], persist: { ...persist, compactedMessageIds: ['a', 'b'] } } },
+            { threadId: 't1', apply: { staleSignatures: [] } },
+        ]);
+        expect((await h.bridge.compact({ turnId: 'nope', apply: { staleSignatures: [] } })).status).toBe(404);
+
+        // A host that cannot apply never offers it: no archive settings, 501.
+        const n = makeHarness({ tools: echoTools() });
+        const prep2 = (await n.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        expect(prep2.compactionArchive).toBeUndefined();
+        expect((await n.bridge.compact({ turnId: prep2.turnId, apply: { staleSignatures: [] } })).status).toBe(501);
+    });
+
     it('C3: parks the compaction on the summary call Go makes, in two calls', async () => {
         const got: Array<string | null | Error> = [];
         let mayAsk = true;

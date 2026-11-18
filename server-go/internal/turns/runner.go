@@ -805,6 +805,11 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 	// B6: prepareStep's mid-turn compaction (compaction.go).
 	compaction := newMidTurnCompaction(t.r.Bridge, p)
 	compaction.summarize = t.compactionSummarizer(sink)
+	if compaction.gate != nil && compaction.overhead != nil && compaction.summarize != nil {
+		compaction.apply = newCompactApply(p, t.r.Threads, func(m []ai.ModelMessage) []ai.ModelMessage {
+			return stripUnpersistedResponseItemIDs(m, statelessKeys)
+		})
+	}
 	for {
 		compaction.startCall()
 		current = dropHollowAssistantModelMessages(stripUnpersistedResponseItemIDs(current, statelessKeys))
