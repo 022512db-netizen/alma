@@ -1045,6 +1045,50 @@ describe('HerdrCoreSource', () => {
         expect(source.machineUnreadable('box/t7')).toBe(false);
     });
 
+    it("finds a remote machine's omp session in that machine's ~/.omp and gives it as a pi session, its transcript copied here", async () => {
+        const sid = '01a1dd56-b194-77fb-b7bb-a033d7a19258';
+        const begun = new Date(Date.now() - 5_000).toISOString().replace(/[:.]/g, '-');
+        const file = `/home/u/.omp/agent/sessions/-proj/${begun}_${sid}.jsonl`;
+        const body = `${JSON.stringify({ type: 'session', id: sid, cwd: '/home/u/proj' })}\n`;
+        source = new HerdrCoreSource(new HerdrCoreClient(() => [core.socket]), {
+            home: dir,
+            appSocket: path.join(dir, 'app.sock'),
+            mirrorDir: path.join(dir, 'machines'),
+            machineExec: async (_machine, line) => {
+                const ok = (s: string) => ({ code: 0, stdout: Buffer.from(s) });
+                if (line.includes('pgrep codex'))
+                    return ok(
+                        [
+                            `now ${Math.floor(Date.now() / 1000)}`,
+                            'home /home/u',
+                            'real /home/u',
+                            'tmp /tmp',
+                            'E 601 00:06',
+                            `S ${Math.floor(Date.now() / 1000)} ${body.length} ${file}`,
+                        ].join('\n')
+                    );
+                if (line.includes('.omp/agent/sessions') && line.includes('ls -t')) return ok(`N ${file}\n`);
+                if (line.includes('tail -c +1 ')) return ok(`${body.length}\n${body}`);
+                return { code: 127, stdout: Buffer.alloc(0) };
+            },
+        });
+        const fg = { pid: 601, name: 'omp', argv: ['omp'], cwd: '/home/u/proj' };
+        core.terminals.set('box/t9', term('box/t9', { labels: { 'herdr.space': 'sp1' }, cwd: '/home/u/proj', foreground: fg }));
+        core.doc = { value: { spaces: [{ id: 'sp1', folder: '/work/app', name: 'App', tabs: [] }] }, version: 3 };
+        await vi.waitFor(
+            async () =>
+                expect((await source.snapshot()).panes).toEqual([
+                    expect.objectContaining({ pane_id: 'hc:box/t9', agent: 'omp', agent_session: { agent: 'pi', kind: 'id', value: sid } }),
+                ]),
+            { timeout: 4_000, interval: 50 }
+        );
+        await expect
+            .poll(() => core.calls.filter(c => c.method === 'terminal.label').map(c => c.params))
+            .toEqual([{ terminal: 'box/t9', labels: { 'alma.session': `omp:id:${sid}` } }]);
+        const copy = await source.remoteTranscript('box/t9', 'pi', sid);
+        expect(fs.readFileSync((copy as { file: string }).file, 'utf8')).toBe(body);
+    });
+
     it('says when it cannot read the machine a terminal is on', async () => {
         source = new HerdrCoreSource(new HerdrCoreClient(() => [core.socket]), {
             home: dir,

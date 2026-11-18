@@ -454,24 +454,25 @@ export class HerdrCoreSource {
     }
 
     /**
-     * Looks again at each machine with a Codex or Claude terminal (see
+     * Looks again at each machine with a Codex, Claude, pi or omp terminal (see
      * core-machine.ts). A slow machine doesn't hold the snapshot: its look
      * lands in a later one.
      */
     private async lookAtMachines(terminals: CoreTerminal[]): Promise<void> {
-        const wanted = new Map<string, number[]>();
+        const wanted = new Map<string, { claude: number[]; pi: number[] }>();
         for (const t of terminals) {
             const name = machineOf(t.address);
             if (!name || !(t.state === 'live' || t.state === undefined)) continue;
             const agent = coreAgentOf(t);
-            if (agent !== 'codex' && agent !== 'claude') continue;
-            const pids = wanted.get(name) ?? [];
-            if (agent === 'claude') pids.push(...[t.foreground?.pid, t.pid].filter((p): p is number => !!p));
+            if (agent !== 'codex' && agent !== 'claude' && !isPiAgent(agent)) continue;
+            const pids = wanted.get(name) ?? { claude: [], pi: [] };
+            if (agent === 'claude') pids.claude.push(...[t.foreground?.pid, t.pid].filter((p): p is number => !!p));
+            else if (isPiAgent(agent)) pids.pi.push(...[t.foreground?.pid ?? t.pid].filter((p): p is number => !!p));
             wanted.set(name, pids);
         }
         for (const name of this.machines.keys()) if (!wanted.has(name) && !terminals.some(t => machineOf(t.address) === name)) this.machines.delete(name);
         if (!wanted.size) return;
-        const looks = [...wanted].map(([name, pids]) => this.machine(name).refresh(pids));
+        const looks = [...wanted].map(([name, pids]) => this.machine(name).refresh(pids.claude, pids.pi));
         await Promise.race([Promise.all(looks), sleep(1_500)]);
     }
 
@@ -879,6 +880,8 @@ export class HerdrCoreSource {
             if (!machine.looked) continue;
             const theirs = all.filter(t => machineOf(t.address) === name).map(paneOf);
             for (const f of machine.codex.find(theirs)) found.push({ address: f.paneId, value: `codex:id:${f.sessionId}`, codex: true });
+            // A pi's or omp's, from that machine's session files.
+            for (const f of machine.piFind(theirs)) found.push({ address: f.paneId, value: f.value });
         }
 
         const now = Date.now();

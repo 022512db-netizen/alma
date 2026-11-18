@@ -18,7 +18,7 @@ export interface UnnamedPiPane {
     agent_session?: { value?: string } | null;
 }
 
-interface PiSessionFile {
+export interface PiSessionFile {
     id: string;
     /** When the session began, from the file's name. */
     at: number;
@@ -46,7 +46,7 @@ export function ompSessionAsPi<S extends { agent?: string | null; value?: string
 
 function piSessionDir(home: string, cwd: string, agent: PiAgent = 'pi'): string {
     if (agent === 'omp') return path.join(home, '.omp', 'agent', 'sessions', ompSessionDirName(real(cwd), real(home), real(os.tmpdir())));
-    return path.join(home, '.pi', 'agent', 'sessions', `--${cwd.replace(/^[/\\]/, '').replace(/[/\\:]/g, '-')}--`);
+    return path.join(home, '.pi', 'agent', 'sessions', piSessionDirName(cwd));
 }
 
 function real(p: string): string {
@@ -63,10 +63,10 @@ function real(p: string): string {
  * (the temp folder is looked at first, as it may be inside home), one under
  * home `-a-b` (home itself `-`), any other pi's `--a-b--`.
  */
-export function ompSessionDirName(cwd: string, home: string, tmp: string): string {
+export function ompSessionDirName(cwd: string, home: string, tmp: string, paths: typeof path.posix = path): string {
     const under = (root: string): string | null => {
-        const rel = path.relative(root, cwd);
-        return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)) ? rel : null;
+        const rel = paths.relative(root, cwd);
+        return rel === '' || (!rel.startsWith('..') && !paths.isAbsolute(rel)) ? rel : null;
     };
     const named = (prefix: string, rel: string): string => {
         const e = rel.replace(/[/\\:]/g, '-');
@@ -79,6 +79,17 @@ export function ompSessionDirName(cwd: string, home: string, tmp: string): strin
     return `--${cwd.replace(/^[/\\]/, '').replace(/[/\\:]/g, '-')}--`;
 }
 
+/** The folder pi keeps `cwd`'s sessions in: `--a-b--`. */
+export function piSessionDirName(cwd: string): string {
+    return `--${cwd.replace(/^[/\\]/, '').replace(/[/\\:]/g, '-')}--`;
+}
+
+/** A pi session file's ID and when it began, from its name; null for any other file. */
+export function piSessionFileName(n: string): PiSessionFile | null {
+    const m = n.match(/^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z_([\w-]+)\.jsonl$/);
+    return m ? { id: m[6], at: Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}.${m[5]}Z`), name: n } : null;
+}
+
 function piSessionFiles(dir: string): PiSessionFile[] | null {
     let names: string[];
     try {
@@ -86,12 +97,7 @@ function piSessionFiles(dir: string): PiSessionFile[] | null {
     } catch {
         return null;
     }
-    return names
-        .map(n => {
-            const m = n.match(/^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z_([\w-]+)\.jsonl$/);
-            return m ? { id: m[6], at: Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}.${m[5]}Z`), name: n } : null;
-        })
-        .filter((f): f is PiSessionFile => !!f);
+    return names.map(piSessionFileName).filter((f): f is PiSessionFile => !!f);
 }
 
 /** The pi sessions in `cwd`'s folder, by ID, with when each began. */

@@ -1,7 +1,16 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { CodexSessionFinder, parseCodexCommand, parseLsofRollouts, parseRolloutMeta, type CodexProcess, type Rollout, type RolloutFiles } from './codex-session';
+import {
+    CodexSessionFinder,
+    parseCodexCommand,
+    parseLsofRollouts,
+    parseRolloutMeta,
+    type CodexProcess,
+    type Rollout,
+    type RolloutFiles,
+} from './codex-session';
+import { isPiAgent, ompSessionDirName, piResumes, piSessionDirName, piSessionFileName } from './pi-session';
 
 /**
  * herdr-core's other machines, as Alma reads them.
@@ -12,9 +21,9 @@ import { CodexSessionFinder, parseCodexCommand, parseLsofRollouts, parseRolloutM
  * had its thread found, so the phone's chat said "No conversation yet" over
  * an agent that had been talking for an hour. The machine is read through hc
  * instead: one `machine.exec` look at its Codex processes, its recent
- * rollouts and its Claude session files every few seconds, and the
- * transcript itself copied here a piece at a time, so the chat reads it as
- * it reads a local one.
+ * rollouts, its Claude session files and its pi/omp sessions every few
+ * seconds, and the transcript itself copied here a piece at a time, so the
+ * chat reads it as it reads a local one.
  */
 
 /** The machine of a terminal address (`box/t7` → `box`); null for this machine's own. */
@@ -37,6 +46,12 @@ const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 const LOOK_TTL_MS = 5_000;
 /** Rollouts written within this many days are listed. */
 const LOOK_DAYS = 7;
+/** pi/omp sessions written within this many days are listed: `pi -c` takes up the last one, however old. */
+const PI_LOOK_DAYS = 30;
+/** A pi's session file is named for a moment a little before its process is seen to start. */
+const PI_START_SLACK_MS = 2_000;
+/** How long after it starts a session file pi begins is still its first. */
+const PI_BOOT_MS = 30_000;
 /** How long a found transcript path is trusted before looking for a newer one (a resumed Codex goes on in a new file). */
 const PATH_TTL_MS = 60_000;
 /** How much of a transcript one copy takes. */
@@ -52,14 +67,34 @@ const SYNC_MS = 800;
  *   L <lsof -Fpn line>                                what Codex processes have open
  *   F <mtime s> <size> <path>                         a recent rollout
  *   C\t<pid>\t<config dir>\t<sessions/<pid>.json>     a Claude's session file
+ *   real <dir> / tmp <dir>                            home's and the temp folder's real paths (omp names folders by them)
+ *   E <pid> <etime>                                   how long a pi/omp process has run
+ *   S <mtime s> <size> <path>                         a recent pi/omp session file
  */
-export function lookScript(claudePids: number[]): string {
-    const claude = claudePids.filter(p => Number.isInteger(p) && p > 0).join(' ');
+export function lookScript(claudePids: number[], piPids: number[] = []): string {
+    const ok = (pids: number[]) => pids.filter(p => Number.isInteger(p) && p > 0);
+    const claude = ok(claudePids).join(' ');
+    const pi = ok(piPids).join(',');
     return `export LC_ALL=C
 echo "now $(date +%s)"
 echo "home $HOME"
 os=$(uname)
-pids=$(pgrep codex 2>/dev/null | tr '\\n' ' ')
+${
+    pi
+        ? `echo "real $(cd "$HOME" 2>/dev/null && pwd -P)"
+echo "tmp $(cd "\${TMPDIR:-/tmp}" 2>/dev/null && pwd -P)"
+ps -o pid=,etime= -p ${pi} 2>/dev/null | sed 's/^ */E /'
+for d in "$HOME/.pi/agent/sessions" "$HOME/.omp/agent/sessions"; do
+  [ -d "$d" ] || continue
+  if [ "$os" = Darwin ]; then
+    find "$d" -name '*.jsonl' -mtime -${PI_LOOK_DAYS} -exec stat -f 'S %m %z %N' {} + 2>/dev/null
+  else
+    find "$d" -name '*.jsonl' -mtime -${PI_LOOK_DAYS} -exec stat -c 'S %Y %s %n' {} + 2>/dev/null
+  fi
+done
+`
+        : ''
+}pids=$(pgrep codex 2>/dev/null | tr '\\n' ' ')
 if [ -n "$pids" ]; then
   if [ "$os" = Darwin ]; then
     csv=$(echo $pids | tr ' ' ',')
@@ -111,6 +146,23 @@ export interface MachineLook {
     codex: CodexProcess[];
     files: Map<string, { mtimeMs: number; size: number }>;
     claude: Map<number, ClaudeRemoteSession>;
+    /** home's and the temp folder's real paths; empty when not asked. */
+    realHome: string;
+    tmp: string;
+    /** When each pi/omp process asked about started, on the machine's clock. */
+    piStarts: Map<number, number>;
+    /** pi/omp session files, on the machine's clock. */
+    piFiles: Map<string, { mtimeMs: number; size: number }>;
+}
+
+/** A pane on the machine that runs pi or omp, as the snapshot has it. */
+export interface RemotePiPane {
+    pane_id: string;
+    agent?: string | null;
+    cwd?: string | null;
+    pid?: number | null;
+    argv?: readonly string[] | null;
+    agent_session?: { value?: string } | null;
 }
 
 /** `ps -o etime=`'s `[[dd-]hh:]mm:ss`, in ms; null when it isn't that. */
@@ -134,8 +186,21 @@ export function parseLook(text: string, machine: string, localNow: number, isSid
     const lsof: string[] = [];
     const files = new Map<string, { mtimeMs: number; size: number }>();
     const claude = new Map<number, ClaudeRemoteSession>();
+    let realHome = '';
+    let tmp = '';
+    const piAges = new Map<number, number>();
+    const piFiles = new Map<string, { mtimeMs: number; size: number }>();
     for (const line of text.split('\n')) {
-        if (line.startsWith('now ')) {
+        if (line.startsWith('real ')) realHome = line.slice(5);
+        else if (line.startsWith('tmp ')) tmp = line.slice(4);
+        else if (line.startsWith('E ')) {
+            const m = /^E (\d+)\s+(\S+)/.exec(line);
+            const age = m ? etimeMs(m[2]) : null;
+            if (m && age !== null) piAges.set(Number(m[1]), age);
+        } else if (line.startsWith('S ')) {
+            const m = /^S (\d+) (\d+) (.+)$/.exec(line);
+            if (m) piFiles.set(m[3], { mtimeMs: Number(m[1]) * 1000, size: Number(m[2]) });
+        } else if (line.startsWith('now ')) {
             const s = Number(line.slice(4));
             if (Number.isFinite(s) && s > 0) remoteNow = s * 1000;
         } else if (line.startsWith('home ')) home = line.slice(5);
@@ -177,7 +242,8 @@ export function parseLook(text: string, machine: string, localNow: number, isSid
         const rollout = rollouts.get(p.pid);
         codex.push({ ...parsed, paneId: remoteAddress(machine, parsed.paneId), started: remoteNow - p.age, ...(rollout ? { rollout } : {}) });
     }
-    return { skew: remoteNow - localNow, home, codex, files, claude };
+    const piStarts = new Map([...piAges].map(([pid, age]) => [pid, remoteNow - age]));
+    return { skew: remoteNow - localNow, home, codex, files, claude, realHome, tmp, piStarts, piFiles };
 }
 
 /** The listing a look gives, as a folder tree for CodexSessionFinder. */
@@ -284,13 +350,80 @@ export class RemoteMachine {
         return this.look?.claude.get(pid) ?? null;
     }
 
+    /** When Alma first saw each pi pane, on the machine's clock: when its process's start is unknown. */
+    private piSeen = new Map<string, number>();
+
+    /**
+     * The session each pi/omp pane on the machine is in, from that machine's
+     * session files, as `<agent>:id:<id>`; '' takes a label that no longer
+     * holds off. Only changes are given. pi names a session's file for the
+     * folder and the moment it began: a pi alone in its folder is in the
+     * session written to last since it started (any, for `pi -c`); with two
+     * in a folder, each in one begun as it started, or later and not as the
+     * other did.
+     */
+    piFind(panes: RemotePiPane[]): { paneId: string; value: string }[] {
+        const look = this.look;
+        const mine = panes.filter(p => isPiAgent(p.agent) && p.cwd);
+        for (const id of this.piSeen.keys()) if (!mine.some(p => p.pane_id === id)) this.piSeen.delete(id);
+        if (!look || !mine.length) return [];
+        const now = this.now() + look.skew;
+        const kindOf = (p: RemotePiPane) => (p.agent === 'omp' ? 'omp' : 'pi');
+        const dirOf = (p: RemotePiPane) =>
+            kindOf(p) === 'omp'
+                ? path.posix.join(look.home, '.omp/agent/sessions', ompSessionDirName(p.cwd!, look.realHome || look.home, look.tmp || '/tmp', path.posix))
+                : path.posix.join(look.home, '.pi/agent/sessions', piSessionDirName(p.cwd!));
+        const filesIn = (dir: string) => {
+            const out: { id: string; at: number; mtime: number }[] = [];
+            for (const [file, s] of look.piFiles) {
+                if (path.posix.dirname(file) !== dir) continue;
+                const f = piSessionFileName(path.posix.basename(file));
+                if (f) out.push({ id: f.id, at: f.at, mtime: s.mtimeMs });
+            }
+            return out;
+        };
+        const startOf = (p: RemotePiPane) => (p.pid && look.piStarts.get(p.pid)) || null;
+        for (const p of mine) if (!this.piSeen.has(p.pane_id)) this.piSeen.set(p.pane_id, now);
+        const claimed = new Set(panes.map(p => p.agent_session?.value).filter(Boolean));
+        const out: { paneId: string; value: string }[] = [];
+        for (const p of mine) {
+            const dir = dirOf(p);
+            const files = filesIn(dir);
+            const had = p.agent_session?.value || undefined;
+            const others = mine.filter(q => q !== p && q.cwd === p.cwd && kindOf(q) === kindOf(p));
+            const start = startOf(p);
+            const since = start !== null ? start - PI_START_SLACK_MS : this.piSeen.get(p.pane_id)! - 60_000;
+            const resumes = piResumes(p.argv);
+            // The pane whose pi started last before a session began, within its boot.
+            const ownerOf = (at: number) => {
+                let owner: { pane: RemotePiPane; start: number } | null = null;
+                for (const q of [p, ...others]) {
+                    const s = startOf(q);
+                    if (s !== null && s - PI_START_SLACK_MS <= at && at <= s + PI_BOOT_MS && (!owner || s > owner.start)) owner = { pane: q, start: s };
+                }
+                return owner?.pane ?? null;
+            };
+            const free = files.filter(f => f.id === had || !claimed.has(f.id));
+            const fits = others.length
+                ? free.filter(f => f.at >= since && (ownerOf(f.at) ?? p) === p)
+                : free.filter(f => resumes || start === null || f.at >= since || f.mtime >= since);
+            const pick = fits.reduce<(typeof fits)[number] | null>((a, f) => (!a || f.mtime > a.mtime ? f : a), null);
+            const hadFile = had ? files.find(f => f.id === had) : undefined;
+            const id = pick?.id ?? (hadFile && (resumes || start === null || hadFile.mtime >= since || hadFile.at >= since) ? had : undefined);
+            if (id) claimed.add(id);
+            if (id === had) continue;
+            out.push({ paneId: p.pane_id, value: id ? `${kindOf(p)}:id:${id}` : '' });
+        }
+        return out;
+    }
+
     /** Looks at the machine again when the last look is a few seconds old. */
-    refresh(claudePids: number[] = []): Promise<void> {
+    refresh(claudePids: number[] = [], piPids: number[] = []): Promise<void> {
         const t = this.now();
         if (this.looking) return this.looking;
         if (t - this.lookedAt < LOOK_TTL_MS) return Promise.resolve();
         this.lookedAt = t;
-        this.looking = this.exec(this.name, lookScript(claudePids), 15)
+        this.looking = this.exec(this.name, lookScript(claudePids, piPids), 15)
             .then(r => {
                 const text = r.stdout.toString('utf8');
                 if (!/^now \d+/m.test(text)) throw new Error('no answer');
@@ -344,6 +477,9 @@ export class RemoteMachine {
         let line: string;
         if (agent === 'codex') {
             line = `find "$HOME/.codex/sessions" -type f \\( -name 'rollout-*-${sessionId}.jsonl' -o -name 'rollout-*-${sessionId}_*' -o -name 'rollout-*_${sessionId}.jsonl' \\) 2>/dev/null`;
+        } else if (agent === 'pi' || agent === 'omp') {
+            // omp's sessions are pi's, under its own folder.
+            line = `find "$HOME/.pi/agent/sessions" "$HOME/.omp/agent/sessions" -type f -name '*_${sessionId}.jsonl' 2>/dev/null`;
         } else if (agent === 'claude') {
             const dirs = [claudeDir ? shq(claudeDir) : '', '"${CLAUDE_CONFIG_DIR:-$HOME/.claude}"', '"$HOME/.claude"'].filter(Boolean).join(' ');
             line = `for c in ${dirs}; do ls "$c"/projects/*/${sessionId}.jsonl 2>/dev/null; done`;

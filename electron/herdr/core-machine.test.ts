@@ -18,6 +18,11 @@ function fakeMachine(files: Map<string, string>, look: () => string): { exec: Ma
             const text = files.get(head[1]);
             return text === undefined ? { code: 1, stdout: Buffer.alloc(0) } : ok(text.slice(0, text.indexOf('\n') + 1));
         }
+        if (line.includes('.pi/agent/sessions') && line.includes('ls -t')) {
+            const id = /-name '\*_(.+?)\.jsonl'/.exec(line)?.[1];
+            const hit = [...files.keys()].find(f => (f.includes('/.pi/') || f.includes('/.omp/')) && f.endsWith(`_${id}.jsonl`));
+            return ok(hit ? `N ${hit}\n` : '');
+        }
         if (line.includes('.codex/sessions') && line.includes('ls -t')) {
             const hit = [...files.keys()].find(f => f.endsWith(`-${SID}.jsonl`));
             return ok(hit ? `N ${hit}\n` : '');
@@ -111,7 +116,10 @@ describe('herdr-core machines', () => {
         const d = new Date(now);
         const day = `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())}`;
         const rollout = `/home/u/.codex/sessions/${day}/rollout-2026-11-09T10-00-00-${SID}.jsonl`;
-        const meta = { type: 'session_meta', payload: { id: SID, cwd: '/home/u/proj', timestamp: new Date(now - 20_000).toISOString(), originator: 'codex-tui' } };
+        const meta = {
+            type: 'session_meta',
+            payload: { id: SID, cwd: '/home/u/proj', timestamp: new Date(now - 20_000).toISOString(), originator: 'codex-tui' },
+        };
         const body = `${JSON.stringify(meta)}\n${JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'user', content: [] } })}\n`;
         const files = new Map([[rollout, body]]);
         const look = () =>
@@ -133,6 +141,80 @@ describe('herdr-core machines', () => {
         const file = await machine.mirror('codex', SID);
         expect(file).toBe(mirrorPath(dir, 'box', rollout));
         expect(fs.readFileSync(file!, 'utf8')).toBe(body);
+    });
+
+    it('asks after pi and omp processes and their session files only when there are some', () => {
+        expect(lookScript([])).not.toContain('.pi/agent/sessions');
+        const script = lookScript([], [31, -2, 32]);
+        expect(script).toContain('ps -o pid=,etime= -p 31,32');
+        expect(script).toContain('"$HOME/.omp/agent/sessions"');
+    });
+
+    it("finds the session a remote pi or omp is in from that machine's session files, and copies its transcript here", async () => {
+        const at = (ms: number) => new Date(ms).toISOString().replace(/[:.]/g, '-');
+        let t = 1_800_000_000_000;
+        const now = () => t;
+        const old = '01a1dd56-0000-7000-8000-000000000001';
+        const begun = '01a1dd56-0000-7000-8000-000000000002';
+        const omp = '01a1dd56-0000-7000-8000-000000000003';
+        const piDir = '/home/u/.pi/agent/sessions/--srv-app--';
+        // omp names a folder under home for its path from home; home is a symlink to /data/u.
+        const ompDir = '/home/u/.omp/agent/sessions/-proj';
+        const piFiles: string[] = [`S ${(t - 3_600_000) / 1000} 10 ${piDir}/${at(t - 3_600_000)}_${old}.jsonl`];
+        const look = () => ['now ' + t / 1000, 'home /home/u', 'real /data/u', 'tmp /tmp', 'E 41 00:20', 'E 42 01:00', ...piFiles].join('\n');
+        const files = new Map<string, string>([[`${ompDir}/${at(t - 50_000)}_${omp}.jsonl`, '{"type":"session"}\n']]);
+        const { exec } = fakeMachine(files, look);
+        const machine = new RemoteMachine('box', exec, dir, now);
+        const pi = { pane_id: 'box/t1', agent: 'pi', cwd: '/srv/app', pid: 41, argv: ['pi'], agent_session: null };
+        const ompPane = { pane_id: 'box/t2', agent: 'omp', cwd: '/data/u/proj', pid: 42, argv: ['omp'], agent_session: null };
+        await machine.refresh([], [41, 42]);
+        // A pi just run has said nothing yet: the old session in its folder is not its.
+        expect(machine.piFind([pi])).toEqual([]);
+
+        // It begins one; omp's, begun as it started, is found in omp's own folder.
+        piFiles.push(`S ${t / 1000} 10 ${piDir}/${at(t - 15_000)}_${begun}.jsonl`);
+        piFiles.push(`S ${t / 1000} 20 ${ompDir}/${at(t - 50_000)}_${omp}.jsonl`);
+        t += 6_000;
+        await machine.refresh([], [41, 42]);
+        expect(machine.piFind([pi, ompPane])).toEqual([
+            { paneId: 'box/t1', value: `pi:id:${begun}` },
+            { paneId: 'box/t2', value: `omp:id:${omp}` },
+        ]);
+        // Only changes are given.
+        expect(machine.piFind([{ ...pi, agent_session: { value: begun } }])).toEqual([]);
+        // `pi -c` takes up the last one, however old.
+        expect(machine.piFind([{ ...pi, argv: ['pi', '-c'], cwd: '/srv/app' }])[0].value).toBe(`pi:id:${begun}`);
+
+        const file = await machine.mirror('pi', omp);
+        expect(fs.readFileSync(file!, 'utf8')).toBe('{"type":"session"}\n');
+    });
+
+    it('gives two pis in one folder each the session begun as it started', async () => {
+        const at = (ms: number) => new Date(ms).toISOString().replace(/[:.]/g, '-');
+        const t = 1_800_000_000_000;
+        const dir2 = '/home/u/.pi/agent/sessions/--w--';
+        const a = '01a1dd56-0000-7000-8000-00000000000a';
+        const b = '01a1dd56-0000-7000-8000-00000000000b';
+        const look = () =>
+            [
+                'now ' + t / 1000,
+                'home /home/u',
+                'real /home/u',
+                'tmp /tmp',
+                'E 51 05:00',
+                'E 52 01:00',
+                `S ${t / 1000} 10 ${dir2}/${at(t - 299_000)}_${a}.jsonl`,
+                `S ${(t - 1000) / 1000} 10 ${dir2}/${at(t - 59_000)}_${b}.jsonl`,
+            ].join('\n');
+        const { exec } = fakeMachine(new Map(), look);
+        const machine = new RemoteMachine('box', exec, dir, () => t);
+        await machine.refresh([], [51, 52]);
+        const p1 = { pane_id: 'box/t1', agent: 'pi', cwd: '/w', pid: 51, argv: ['pi'], agent_session: null };
+        const p2 = { pane_id: 'box/t2', agent: 'pi', cwd: '/w', pid: 52, argv: ['pi'], agent_session: null };
+        expect(machine.piFind([p1, p2])).toEqual([
+            { paneId: 'box/t1', value: `pi:id:${a}` },
+            { paneId: 'box/t2', value: `pi:id:${b}` },
+        ]);
     });
 
     it('says so when hc cannot run anything on the machine', async () => {

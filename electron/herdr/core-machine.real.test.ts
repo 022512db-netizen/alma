@@ -4,6 +4,7 @@ import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { RemoteMachine, mirrorPath, type MachineExec } from './core-machine';
+import { ompSessionDirName } from './pi-session';
 
 /**
  * The look and the copy run by a real sh against a real process list, as
@@ -89,5 +90,27 @@ describe.skipIf(!tools)('herdr-core machines, read by a real shell', () => {
         t += 1_000;
         await machine.mirror('codex', SID);
         expect(fs.readFileSync(file!, 'utf8')).toBe(`${body}${JSON.stringify(reply)}\n`);
+    });
+
+    it("finds a running omp's session in omp's own folder, by how long the process has run, and copies it", async () => {
+        const realHome = (fs.mkdirSync(home, { recursive: true }), fs.realpathSync(home));
+        const cwd = path.join(realHome, 'proj');
+        const folder = path.join(home, '.omp', 'agent', 'sessions', ompSessionDirName(cwd, realHome, fs.realpathSync(os.tmpdir())));
+        fs.mkdirSync(folder, { recursive: true });
+        const id = '01a1dd56-b194-77fb-b7bb-a033d7a19258';
+        const begun = new Date(Date.now() - 1_000).toISOString().replace(/[:.]/g, '-');
+        const file = path.join(folder, `${begun}_${id}.jsonl`);
+        const body = `${JSON.stringify({ type: 'session', id, cwd })}\n`;
+        fs.writeFileSync(file, body);
+        codex = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore' });
+        await new Promise(r => setTimeout(r, 300));
+
+        const machine = new RemoteMachine('box', exec, path.join(dir, 'mirror'));
+        await machine.refresh([], [codex.pid!]);
+        expect(machine.unreadable).toBe(false);
+        const pane = { pane_id: 'box/t4', agent: 'omp', cwd, pid: codex.pid!, argv: ['omp'], agent_session: null };
+        expect(machine.piFind([pane])).toEqual([{ paneId: 'box/t4', value: `omp:id:${id}` }]);
+        const copy = await machine.mirror('pi', id);
+        expect(fs.readFileSync(copy!, 'utf8')).toBe(body);
     });
 });
