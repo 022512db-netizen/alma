@@ -2277,7 +2277,15 @@
             "accentColorDesc": "Buttons, links, highlights",
             "secondaryColor": "Secondary",
             "secondaryColorDesc": "Success states, info",
-            "switchToAdvanced": "Switch to Advanced mode to fine-tune individual colors."
+            "switchToAdvanced": "Switch to Advanced mode to fine-tune individual colors.",
+            "style": "Style",
+            "windowStyle": "Window",
+            "windowModern": "Modern",
+            "corners": "Corners",
+            "cornersRounded": "Rounded",
+            "cornersSquare": "Square",
+            "font": "Font",
+            "fontSystem": "System"
         },
         "skills": {
             "title": "Skills",

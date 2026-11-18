@@ -189,15 +189,7 @@ func gwmRaised(e ui.Element, t gwmRetroTokens, down bool) ui.Element {
 
 // gwmRetroName is the active retro theme (useIsWin98Theme), or "".
 func (a *App) gwmRetroName(dark bool) string {
-	path := "themeConfig.lightTheme"
-	if dark {
-		path = "themeConfig.darkTheme"
-	}
-	name, _ := a.settingAt(path).(string)
-	if palRetroThemes[name] {
-		return name
-	}
-	return ""
+	return a.retroName(dark) // tc_style.go: a custom scheme may wear one too
 }
 
 // gwmWin98Controls is Win98WindowControls.tsx for w under retro theme
@@ -206,6 +198,9 @@ func gwmWin98Controls(c *ui.Context, name string, w *mygo.Window) ui.Element {
 	t, ok := gwmRetroSets[name]
 	if !ok {
 		t = gwmRetroSets["win98"]
+	}
+	if w3Cur.name == name && w3Cur.sk != nil {
+		t = w3Cur.t // a custom scheme's tint (tc_style.go)
 	}
 	flags := gwmTrack(w)
 	btn := func(key string, icon *ui.SVG, iw, ih float32, label string, ml float32) bool {

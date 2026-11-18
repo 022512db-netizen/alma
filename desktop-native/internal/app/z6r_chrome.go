@@ -18,7 +18,7 @@ import (
 // .mx-auto *"), unfaded.
 func z6rCrumbFg(fg ui.Color, alpha float32) ui.Color {
 	if w3On() {
-		return colorWhite
+		return w3Cur.sk.fg // #fff, or a worn chrome's band text
 	}
 	return fg.Alpha(alpha)
 }
@@ -69,7 +69,7 @@ func z6rCorners(c *ui.Context) {
 		box := ui.Box(c.Key(key)).Absolute().Top(0).Size(8, 8).Clip().IgnoreInput(true)
 		side(box, 0)
 		box.Children(func() {
-			side(ui.Box(c).Absolute().Top(-8).Size(32, 32).ForceRadius(16).Border(8, ground).PassThrough(), -8)
+			side(ui.Box(c).Absolute().Top(-8).Size(32, 32).ForceRadius(16).Border(8, w3Re(ground)).PassThrough(), -8)
 		})
 	}
 }
@@ -88,11 +88,11 @@ func z6rArtRail(rail ui.Element) {
 		rail.Background(t.surface).Border(0, ui.Transparent)
 		gwmRaised(rail, t, false).Shadow(4, 4, 0, 0, ui.RGBA(0, 0, 0, 0.25))
 	case "winxp":
-		rail.Background(ui.Hex("#f7f6ef")).Border(1, ui.Hex("#aca899")).Shadow(2, 2, 3, 0, ui.RGBA(0, 24, 84, 0.18))
+		rail.Background(w3Re(ui.Hex("#f7f6ef"))).Border(1, w3Re(ui.Hex("#aca899"))).Shadow(2, 2, 3, 0, ui.RGBA(0, 24, 84, 0.18))
 	case "longhorn":
-		rail.Background(colorWhite).Border(1, ui.Hex("#c9d4ea")).Shadow(2, 3, 6, 0, ui.RGBA(60, 80, 120, 0.2))
+		rail.Background(w3Re(colorWhite)).Border(1, w3Re(ui.Hex("#c9d4ea"))).Shadow(2, 3, 6, 0, ui.RGBA(60, 80, 120, 0.2))
 	case "longhorn-dark":
-		rail.Background(ui.Hex("#1d1d22")).Border(1, ui.Hex("#33333c")).Shadow(2, 3, 8, 0, ui.RGBA(0, 0, 0, 0.5))
+		rail.Background(w3Re(ui.Hex("#1d1d22"))).Border(1, w3Re(ui.Hex("#33333c"))).Shadow(2, 3, 8, 0, ui.RGBA(0, 0, 0, 0.5))
 	}
 }
 

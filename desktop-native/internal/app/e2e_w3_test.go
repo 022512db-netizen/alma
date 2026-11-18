@@ -73,14 +73,25 @@ func TestE2EW3Retro(t *testing.T) {
 		}
 	}
 
-	for _, th := range []struct{ name, scheme string }{{"win98", "light"}, {"winxp", "light"}, {"longhorn", "light"}, {"longhorn-dark", "dark"}} {
+	// The last two: a modern scheme wearing a retro chrome through its
+	// style (tc_style.go), bevels and band in the scheme's own colours.
+	for _, th := range []struct{ name, scheme, wear string }{{"win98", "light", ""}, {"winxp", "light", ""}, {"longhorn", "light", ""}, {"longhorn-dark", "dark", ""},
+		{"win98", "light", "everforest_light"}, {"winxp", "dark", "catppuccin"}} {
+		pick := th.name
+		if th.wear != "" {
+			pick = th.wear
+		}
 		light, dark := "one_light", "onedark"
 		if th.scheme == "light" {
-			light = th.name
+			light = pick
 		} else {
-			dark = th.name
+			dark = pick
 		}
-		x.req("PUT", "/api/settings", map[string]any{"general": map[string]any{"theme": th.scheme}, "themeConfig": map[string]any{"lightTheme": light, "darkTheme": dark}, "ui": map[string]any{"sidebarMode": "simple"}})
+		tc := map[string]any{"lightTheme": light, "darkTheme": dark}
+		if th.wear != "" {
+			tc["styles"] = map[string]any{th.wear: map[string]any{"chrome": th.name, "square": false, "font": ""}}
+		}
+		x.req("PUT", "/api/settings", map[string]any{"general": map[string]any{"theme": th.scheme}, "themeConfig": tc, "ui": map[string]any{"sidebarMode": "simple"}})
 		x.a.loadSettings(x.a.client)
 		x.tt.SetDark(th.scheme == "dark")
 		st.SetDark(th.scheme == "dark")
@@ -90,7 +101,11 @@ func TestE2EW3Retro(t *testing.T) {
 		if got := x.a.gwmRetroName(th.scheme == "dark"); got != th.name {
 			t.Fatalf("retro name = %q, want %q", got, th.name)
 		}
-		sh := func(n string) { x.shot("w3-" + th.name + "-" + n) }
+		label := th.name
+		if th.wear != "" {
+			label = th.wear + "-as-" + th.name
+		}
+		sh := func(n string) { x.shot("w3-" + label + "-" + n) }
 
 		x.a.navigate("")
 		x.reset()
@@ -131,7 +146,7 @@ func TestE2EW3Retro(t *testing.T) {
 
 		x.a.sw.tab = "general"
 		settle(st, 900*time.Millisecond)
-		shot(t, st, "w3-"+th.name+"-7-settings")
+		shot(t, st, "w3-"+label+"-7-settings")
 		if _, ok := st.Find("Activity Recorder"); !ok {
 			t.Errorf("%s: no tab strip", th.name)
 		}
@@ -139,7 +154,7 @@ func TestE2EW3Retro(t *testing.T) {
 			st.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 			st.Move(500, 600)
 			settle(st, 900*time.Millisecond)
-			shot(t, st, "w3-"+th.name+"-8-settings-tab3")
+			shot(t, st, "w3-"+label+"-8-settings-tab3")
 			if x.a.sw.tab != "channels" {
 				t.Errorf("%s: tab click went to %q", th.name, x.a.sw.tab)
 			}
@@ -147,7 +162,7 @@ func TestE2EW3Retro(t *testing.T) {
 		if r, ok := st.Find("Providers"); ok {
 			st.Move(r.X+r.W/2, r.Y+r.H/2)
 			settle(st, 300*time.Millisecond)
-			shot(t, st, "w3-"+th.name+"-9-settings-hover")
+			shot(t, st, "w3-"+label+"-9-settings-hover")
 		}
 	}
 }

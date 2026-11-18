@@ -2275,7 +2275,15 @@
             "accentColorDesc": "按钮、链接、高亮",
             "secondaryColor": "辅助色",
             "secondaryColorDesc": "成功状态、信息提示",
-            "switchToAdvanced": "切换到高级模式可以微调每个颜色。"
+            "switchToAdvanced": "切换到高级模式可以微调每个颜色。",
+            "style": "样式",
+            "windowStyle": "窗口",
+            "windowModern": "现代",
+            "corners": "边角",
+            "cornersRounded": "圆角",
+            "cornersSquare": "直角",
+            "font": "字体",
+            "fontSystem": "系统"
         },
         "skills": {
             "title": "技能",

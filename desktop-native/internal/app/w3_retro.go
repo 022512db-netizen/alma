@@ -109,6 +109,8 @@ type w3State struct {
 	blurred bool
 	src     *theme.Palette // the palette band was derived from
 	srcName string
+	re      func(ui.Color) ui.Color // tc_style.go: a worn chrome's colours
+	tab     *w3TabSkin
 	band    theme.Palette // p with the band's white text and hovers
 	winW    float32
 }
@@ -123,6 +125,11 @@ func (a *App) w3Begin(p *theme.Palette, w *mygo.Window) {
 		return
 	}
 	w3Cur.t = gwmRetroSets[name]
+	w3Cur.re, w3Cur.tab = nil, nil
+	if a.retroCustom(p.Dark) {
+		w3Cur.t, w3Cur.sk = retroTinted(name, p) // tc_style.go
+		w3Cur.re, w3Cur.tab = retroTintCache.re, retroTintCache.tab
+	}
 	w3Cur.blurred = gwmTrack(w).blurred
 	if w3Cur.src != p || w3Cur.srcName != name {
 		w3Cur.src, w3Cur.srcName = p, name
@@ -271,7 +278,7 @@ func w3Field(e ui.Element) {
 	if w3Cur.name == "longhorn-dark" {
 		bg = ui.Hex("#101014")
 	}
-	e.Background(bg).Border(1, sk.fieldBorder)
+	e.Background(w3Re(bg)).Border(1, sk.fieldBorder)
 	z6rField(e) // z6: radius 3 under Longhorn
 }
 
@@ -337,7 +344,7 @@ func w3Menu(panel ui.Element) ui.Element {
 		if w3Cur.name == "longhorn-dark" {
 			bg = ui.Hex("#1d1d22")
 		}
-		panel.Background(bg).Border(1, sk.menuBorder)
+		panel.Background(w3Re(bg)).Border(1, sk.menuBorder)
 	}
 	return panel.Shadow(sk.msx, sk.msy, sk.mblur, 0, sk.menuShadow)
 }
@@ -348,6 +355,9 @@ func w3MenuHover(b ui.Element, fg ui.Color) ui.Color {
 		return fg
 	}
 	b.Background(w3Cur.sk.menuHi)
+	if w3Cur.re != nil {
+		return w3Cur.sk.fg // the scheme's text on its primary
+	}
 	return colorWhite
 }
 

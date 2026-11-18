@@ -176,7 +176,11 @@ func (a *App) tcPalette(dark bool) (*theme.Palette, *ui.Theme) {
 	if plugin == "" && name == "" {
 		return nil, nil
 	}
-	key := fmt.Sprint(dark, "|", plugin, "|", name, "|", d.gen)
+	style := tcStyle{}
+	if plugin == "" {
+		style = a.tcStyleOf(name)
+	}
+	key := fmt.Sprint(dark, "|", plugin, "|", name, "|", d.gen, "|", style)
 	if key == d.palKey {
 		return d.pal, d.ui
 	}
@@ -207,11 +211,7 @@ func (a *App) tcPalette(dark bool) (*theme.Palette, *ui.Theme) {
 	d.palKey, d.pal, d.ui = key, pal, nil
 	if pal != nil {
 		d.ui = pal.UI()
-		if palRetroThemes[name] && plugin == "" {
-			// win98.css's family-wide `* { border-radius: 0 !important }`.
-			d.ui.SquareCorners, d.ui.Radius = true, 0
-			w3ThemeUI(name, d.ui) // w3_retro.go: Tahoma, the 98 scrollbar
-		}
+		tcStyleUI(style, d.ui) // tc_style.go: the retro chrome, corners, font
 	}
 	return d.pal, d.ui
 }
@@ -333,6 +333,8 @@ func (a *App) settingsThemeConfig(c *ui.Context, p *theme.Palette) {
 								case 2:
 									tt := t
 									st.ed.open(&tt)
+									st.ed.style = a.tcStyleOf("custom:" + tt.Name)
+									st.ed.styleOpen = st.ed.style != (tcStyle{})
 									st.edOpen = true
 								case 3:
 									st.delTheme = t

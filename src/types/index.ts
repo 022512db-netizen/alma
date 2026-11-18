@@ -423,6 +423,11 @@ export interface AppSettings {
         // Win98 easter egg: dragging the window leaves the classic frozen-frame
         // trail. Undefined counts as enabled (default on).
         win98Trail?: boolean;
+        // A scheme's style beyond its colours, keyed by the scheme name
+        // ("custom:<name>" for a custom theme): a retro window chrome
+        // (win98 | winxp | longhorn | longhorn-dark), square corners and
+        // the UI font. Drawn by the native desktop app.
+        styles?: Record<string, { chrome?: string; square?: boolean; font?: string }>;
         // NvChad configuration sync
         nvchad: {
             enabled: boolean;

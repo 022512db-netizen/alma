@@ -72,12 +72,7 @@ var palRetroThemes = map[string]bool{"win98": true, "winxp": true, "longhorn": t
 // palRetro reports whether the active color scheme is a retro one
 // (themeConfig.darkTheme in dark mode, else themeConfig.lightTheme).
 func (a *App) palRetro(dark bool) bool {
-	path := "themeConfig.lightTheme"
-	if dark {
-		path = "themeConfig.darkTheme"
-	}
-	name, _ := a.settingAt(path).(string)
-	return palRetroThemes[name]
+	return a.retroName(dark) != ""
 }
 
 // palHooks are the actions whose windows or panels live in other areas

@@ -40,3 +40,40 @@ func TestThemePreviewOverride(t *testing.T) {
 		t.Fatal("saved nord theme not restored")
 	}
 }
+
+// TestThemeStyleWearsRetroChrome: a modern scheme whose style picks a
+// retro chrome is drawn as that chrome, square and in Tahoma, its bevels
+// tinted from its own palette; a square-only style squares the corners
+// and a font replaces the family.
+func TestThemeStyleWearsRetroChrome(t *testing.T) {
+	a := &App{settingsTree: map[string]any{"themeConfig": map[string]any{"lightTheme": "nord",
+		"styles": map[string]any{"nord": map[string]any{"chrome": "win98"}}}}}
+	if got := a.retroName(false); got != "win98" || !a.retroCustom(false) || !a.palRetro(false) {
+		t.Fatalf("retroName=%q custom=%v", got, a.retroCustom(false))
+	}
+	p, u := a.tcPalette(false)
+	if u == nil || !u.SquareCorners || u.Font != gwmTahoma {
+		t.Fatalf("ui = %+v", u)
+	}
+	tok, sk := retroTinted("win98", p)
+	if sk == nil || tok.surface != p.Background || tok == gwmRetroSets["win98"] {
+		t.Fatalf("tokens not tinted: %+v", tok)
+	}
+	if sk.menuHi.Mix(p.Primary, 0) == w3Skins["win98"].menuHi {
+		t.Errorf("menu highlight kept navy")
+	}
+
+	b := &App{settingsTree: map[string]any{"themeConfig": map[string]any{"lightTheme": "nord",
+		"styles": map[string]any{"nord": map[string]any{"square": true, "font": "Menlo"}}}}}
+	if b.retroName(false) != "" {
+		t.Fatal("square-only style is not retro")
+	}
+	if _, u := b.tcPalette(false); u == nil || !u.SquareCorners || u.Font != "Menlo" {
+		t.Fatalf("ui = %+v", u)
+	}
+	// A built-in retro scheme stays itself and untinted.
+	c := &App{settingsTree: map[string]any{"themeConfig": map[string]any{"lightTheme": "win98"}}}
+	if c.retroName(false) != "win98" || c.retroCustom(false) {
+		t.Fatal("win98 itself")
+	}
+}

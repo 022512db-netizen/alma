@@ -74,6 +74,9 @@ func (a *App) w3SettingsTab(c *ui.Context, tab settingsTab) {
 	s := &a.sw
 	t := w3Cur.t
 	sk := w3TabSkins[w3Cur.name]
+	if w3Cur.tab != nil {
+		sk = w3Cur.tab // tc_style.go: in a worn chrome's colours
+	}
 	name := tab.name()
 	active := s.tab == tab.id
 	b := ui.ButtonBase(c.Key("w3-tab-"+tab.id)).Grow(1).Height(24.8).Padding(4, 10).Justify(ui.Center).AlignItems(ui.Center).Label(name)

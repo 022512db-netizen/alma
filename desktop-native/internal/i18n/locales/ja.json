@@ -2166,7 +2166,15 @@
             "accentColorDesc": "ボタン、リンク、ハイライト",
             "secondaryColor": "セカンダリ",
             "secondaryColorDesc": "成功状態、情報",
-            "switchToAdvanced": "詳細モードに切り替えて、各色を微調整できます。"
+            "switchToAdvanced": "詳細モードに切り替えて、各色を微調整できます。",
+            "style": "スタイル",
+            "windowStyle": "ウィンドウ",
+            "windowModern": "モダン",
+            "corners": "角",
+            "cornersRounded": "丸角",
+            "cornersSquare": "直角",
+            "font": "フォント",
+            "fontSystem": "システム"
         },
         "skills": {
             "title": "スキル",

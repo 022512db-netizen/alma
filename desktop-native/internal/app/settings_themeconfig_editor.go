@@ -41,6 +41,11 @@ type tcEditor struct {
 
 	typeSel, cloneSel selectState
 	pickers           map[string]*tcPicker
+
+	// The style beyond the colours (tc_style.go), folded by default.
+	style                tcStyle
+	styleOpen            bool
+	chromeSel, cornerSel selectState
 }
 
 func tcCopyMap(m map[string]string) map[string]string {
@@ -96,7 +101,7 @@ func (e *tcEditor) setMode(m string) {
 }
 
 func (e *tcEditor) innerOpen() bool {
-	if e.typeSel.open || e.cloneSel.open {
+	if e.typeSel.open || e.cloneSel.open || e.chromeSel.open || e.cornerSel.open {
 		return true
 	}
 	for _, pk := range e.pickers {
@@ -251,6 +256,71 @@ func (a *App) tcEditorLeft(c *ui.Context, p *theme.Palette, e *tcEditor) {
 	} else {
 		a.tcAdvancedMode(c, p, e)
 	}
+	a.tcStyleSection(c.Key("tc-style"), p, e)
+}
+
+// tcStyleSection is the scheme's style beyond its colours: the retro
+// window chrome, square corners and the font. Folded until opened.
+func (a *App) tcStyleSection(c *ui.Context, p *theme.Palette, e *tcEditor) {
+	T := i18n.T
+	fg := tcDlgFg(p)
+	ui.Column(c).Margin(13, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Padding(9.75, 0, 0, 0).Gap(9.75).Children(func() {
+		h := ui.ButtonBase(c.Key("head")).AlignItems(ui.Center).Gap(6.5).Label(T("settings.themeEditor.style", "Style"))
+		h.Children(func() {
+			ic := siTcChevronRight
+			if e.styleOpen {
+				ic = siTcChevronDown
+			}
+			ui.Icon(c, ic).Size(13, 13).TextColor(p.MutedForeground)
+			tcLabel(c, p, T("settings.themeEditor.style", "Style"))
+		})
+		if h.Clicked() {
+			e.styleOpen = !e.styleOpen
+		}
+		if !e.styleOpen {
+			return
+		}
+		ui.Grid(c).Columns(3).Gap(9.75).Children(func() {
+			ui.Column(c).AlignItems(ui.Stretch).Children(func() {
+				tcLabel(c, p, T("settings.themeEditor.windowStyle", "Window")).Margin(0, 0, 6.5, 0)
+				if v, ok := tcSelect(c.Key("tc-chrome"), p, &e.chromeSel, e.style.chrome+"·", "", 0, []tcSelItem{
+					{value: "·", label: T("settings.themeEditor.windowModern", "Modern")},
+					{value: "win98·", label: "Windows 98"},
+					{value: "winxp·", label: "Windows XP"},
+					{value: "longhorn·", label: "Longhorn"},
+					{value: "longhorn-dark·", label: "Longhorn Dark"},
+				}); ok {
+					e.style.chrome = strings.TrimSuffix(v, "·")
+				}
+			})
+			ui.Column(c).AlignItems(ui.Stretch).Children(func() {
+				tcLabel(c, p, T("settings.themeEditor.corners", "Corners")).Margin(0, 0, 6.5, 0)
+				cur := "rounded"
+				if e.style.square || e.style.chrome != "" {
+					cur = "square"
+				}
+				if v, ok := tcSelect(c.Key("tc-corners"), p, &e.cornerSel, cur, "", 0, []tcSelItem{
+					{value: "rounded", label: T("settings.themeEditor.cornersRounded", "Rounded")},
+					{value: "square", label: T("settings.themeEditor.cornersSquare", "Square")},
+				}); ok {
+					e.style.square = v == "square"
+				}
+			})
+			ui.Column(c).Children(func() {
+				tcLabel(c, p, T("settings.themeEditor.font", "Font")).Margin(0, 0, 6.5, 0)
+				in := ui.TextInputBase(c.Key("tc-font"), &e.style.font).Placeholder(T("settings.themeEditor.fontSystem", "System")).
+					PlaceholderColor(p.MutedForeground.Alpha(0.6)).TextColor(fg).FontSize(textSm).LineHeight(lhSm).
+					Height(swControlH).Radius(radiusMd).Border(1, p.Input).Background(ui.Transparent).Padding(0, 9.75)
+				if p.Dark {
+					in.Background(p.Input.Alpha(0.3))
+				}
+				if in.Focused() {
+					in.BorderColor(p.Ring)
+				}
+				mpRing(in, p, in.Focused())
+			})
+		})
+	})
 }
 
 func (a *App) tcSimpleMode(c *ui.Context, p *theme.Palette, e *tcEditor) {
@@ -501,6 +571,7 @@ func (a *App) tcSaveTheme(st *tcPageState) {
 	in := api.CustomThemeInput{Name: e.internalName(), DisplayName: e.displayName, Type: e.typ,
 		Base30: tcCopyMap(e.base30), Base16: tcCopyMap(e.base16), BasedOn: e.basedOn}
 	editing := e.editing
+	style, key := e.style, "custom:"+in.Name
 	e.saving = true
 	go func() {
 		var err error
@@ -520,6 +591,10 @@ func (a *App) tcSaveTheme(st *tcPageState) {
 				return
 			}
 			st.edOpen = false // the dialog closing, the card in the list, say it (ux21)
+			style.font = strings.TrimSpace(style.font)
+			if style != a.tcStyleOf(key) {
+				a.tcSet("styles."+key, style.value()) // tc_style.go
+			}
 			a.tcLoadCustoms(true)
 		})
 	}()

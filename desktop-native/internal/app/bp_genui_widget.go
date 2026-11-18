@@ -479,14 +479,7 @@ type bpgThemeSnap struct {
 // bpgTheme snapshots the host theme: the palette as the widget's CSS
 // variables and the retro theme, if any.
 func (a *App) bpgTheme(p *theme.Palette) bpgThemeSnap {
-	path := "themeConfig.lightTheme"
-	if p.Dark {
-		path = "themeConfig.darkTheme"
-	}
-	name, _ := a.settingAt(path).(string)
-	if !palRetroThemes[name] {
-		name = ""
-	}
+	name := a.retroName(p.Dark)
 	vars := [][2]any{
 		{"--background", p.Background}, {"--foreground", p.Foreground},
 		{"--card", p.Card}, {"--card-foreground", p.CardForeground},
