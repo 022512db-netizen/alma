@@ -1157,6 +1157,9 @@ export function herdrB88ForGo() {
         followed: () => svc.watches.all().map(w => w.paneId),
         call: (method: string, params: unknown, timeoutMs?: number) => svc.call(method, params, timeoutMs),
         kick: () => svc.hub.kick(),
+        /** GET /api/herdr/prs and POST /api/herdr/pr/merge (Go's herdr/prs.go): this computer's panes and their folders. */
+        localPanes: () => svc.localPaneCwds(),
+        localCwdOf: (pane: string) => svc.localCwdOf(pane),
         watch: (w: Omit<HerdrTaskWatch, 'stops' | 'startedAt' | 'activeAt' | 'stalled'>) => svc.watches.watch(w),
         unwatch: (pane: string) => svc.watches.unwatch(pane),
         /** Whether chats are followed at all (onTaskStopped), and who follows for `thread`. */

@@ -1,6 +1,6 @@
 /**
  * The differential golden for the Go port of the B88 routes
- * (server-go/internal/herdr: prompt.go, task.go, restart.go): every case in
+ * (server-go/internal/herdr: prompt.go, task.go, restart.go, prs.go): every case in
  * testdata/b88-cases.json run through the TypeScript code, one JSON line
  * each. `HERDR_GOLDEN_UPDATE=1` writes b88-golden.jsonl; otherwise the
  * output must equal it. The Go test (TestB88Golden) compares its own output
@@ -12,6 +12,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { parsePrompt } from '../../src/lib/herdr/prompt';
 import { appendAttachmentPaths, type SavedAttachment } from '../services/turnAttachments';
 import { trustPrompt } from './prompt';
+import { parsePR, rollUpChecks } from './prs';
 import { keptFlags, resumeArgs, type ResumableAgent } from './restart';
 import { findWorkspace, listWorkspaces, taskLine, type TaskResult } from './task';
 import { answerSteps } from './watch';
@@ -54,6 +55,10 @@ function run(c: Case): unknown {
             const kept = keptFlags(c.agent as ResumableAgent, c.argv as string[]);
             return { kept, resume: resumeArgs(c.agent as ResumableAgent, kept, c.session as string) };
         }
+        case 'parsePR':
+            return parsePR(c.json as string, c.branch as string);
+        case 'rollUpChecks':
+            return rollUpChecks(c.rollup);
     }
     throw new Error('unknown op ' + c.op);
 }

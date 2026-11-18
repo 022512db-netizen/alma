@@ -11098,3 +11098,29 @@ handed back to /turn/tool.
   changes nothing. Contract: ct_data_storage_test.go + golden
   data_storage.golden (node-recorded; node, go, go-proxy and the kill switch
   green; skipping the auto_vacuum switch ⇒ red in go mode).
+- Herdr PRs: GET /api/herdr/prs and POST /api/herdr/pr/merge are Go's
+  (internal/herdr/prs.go; ALMA_NODE_HERDR_PRS=1 keeps both in Node, which
+  keeps its own HerdrPRs). Go runs prs.ts whole: branchOf (git rev-parse,
+  origin/HEAD, main/master), gh pr view's parse and check roll-up, the cache
+  by folder + branch with its TTLs (2 min none, 10 min closed/merged, 30 s
+  pending checks, 1 min otherwise), one lookup per key shared by callers, the
+  last answer kept through a failure, the 5-minute pause when gh is missing
+  or signed out, four lookups at once, and merge (forget, still on #n and
+  open, squash → merge commit → rebase from gh repo view, stderr's last three
+  lines). execRun is defaultRun: 15 s timeout, 4 MB per stream, prompts off,
+  execFile's "spawn X ENOENT" (also for a missing cwd) and "Command failed:"
+  messages. Node keeps only which panes are on this computer: the b88
+  bridge's local-panes (svc.localPaneCwds) and local-cwd (svc.localCwdOf).
+  Go defers before Node registered the herdr routes, when the bridge fails or
+  sends an off-shape pane, and for a merge body that is not a JSON object or
+  has a lone surrogate. One difference: Node adds the panes to `prs` as the
+  lookups finish, Go in the panes' order (Node's order was never stable).
+  Tests: parsePR and rollUpChecks in the b88 differential golden (38 cases,
+  TS-recorded); prs_test.go ports prs.test.ts and adds the limit, the merge
+  method, gh's error text, execRun against stand-in scripts and the routes
+  over a fake bridge; go-b88-bridge.test.ts covers the two ops. Contract
+  TestCtHerdrPRs (herdr offline in the sandbox: the empty list, merge's 400s
+  and 404s) green in node, go, go-proxy and the kill switch; taking out the
+  integer check ⇒ red in go mode. A live pane is not reachable from the
+  contract sandbox (no herdr socket), so the lookups are covered by the unit
+  tests only.

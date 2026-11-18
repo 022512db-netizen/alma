@@ -2679,5 +2679,297 @@
    "hello"
   ],
   "session": "sess-1"
+ },
+ {
+  "name": "pr/open",
+  "op": "parsePR",
+  "json": "{\"number\": 12, \"url\": \"https://github.com/o/r/pull/12\", \"title\": \"Fix it\", \"state\": \"OPEN\", \"isDraft\": false, \"headRefName\": \"fix-it\", \"baseRefName\": \"main\", \"isCrossRepository\": false, \"mergeable\": \"MERGEABLE\", \"reviewDecision\": \"\", \"statusCheckRollup\": [{\"status\": \"COMPLETED\", \"conclusion\": \"SUCCESS\"}]}",
+  "branch": "fix-it"
+ },
+ {
+  "name": "pr/approved-draft",
+  "op": "parsePR",
+  "json": "{\"number\": 12, \"url\": \"https://github.com/o/r/pull/12\", \"title\": \"Fix it\", \"state\": \"OPEN\", \"isDraft\": true, \"headRefName\": \"fix-it\", \"baseRefName\": \"main\", \"isCrossRepository\": false, \"mergeable\": \"MERGEABLE\", \"reviewDecision\": \"APPROVED\", \"statusCheckRollup\": [{\"status\": \"COMPLETED\", \"conclusion\": \"SUCCESS\"}]}",
+  "branch": "fix-it"
+ },
+ {
+  "name": "pr/fork",
+  "op": "parsePR",
+  "json": "{\"number\": 12, \"url\": \"https://github.com/o/r/pull/12\", \"title\": \"Fix it\", \"state\": \"OPEN\", \"isDraft\": false, \"headRefName\": \"fix-it\", \"baseRefName\": \"main\", \"isCrossRepository\": true, \"mergeable\": \"MERGEABLE\", \"reviewDecision\": \"\", \"statusCheckRollup\": [{\"status\": \"COMPLETED\", \"conclusion\": \"SUCCESS\"}]}",
+  "branch": "fix-it"
+ },
+ {
+  "name": "pr/other-head",
+  "op": "parsePR",
+  "json": "{\"number\": 12, \"url\": \"https://github.com/o/r/pull/12\", \"title\": \"Fix it\", \"state\": \"OPEN\", \"isDraft\": false, \"headRefName\": \"other\", \"baseRefName\": \"main\", \"isCrossRepository\": false, \"mergeable\": \"MERGEABLE\", \"reviewDecision\": \"\", \"statusCheckRollup\": [{\"status\": \"COMPLETED\", \"conclusion\": \"SUCCESS\"}]}",
+  "branch": "fix-it"
+ },
+ {
+  "name": "pr/not-json",
+  "op": "parsePR",
+  "json": "not json",
+  "branch": "fix-it"
+ },
+ {
+  "name": "pr/null",
+  "op": "parsePR",
+  "json": "null",
+  "branch": "fix-it"
+ },
+ {
+  "name": "pr/array",
+  "op": "parsePR",
+  "json": "[1,2]",
+  "branch": "fix-it"
+ },
+ {
+  "name": "pr/number-string",
+  "op": "parsePR",
+  "json": "{\"number\": \"12\", \"url\": \"https://github.com/o/r/pull/12\", \"title\": \"Fix it\", \"state\": \"OPEN\", \"isDraft\": false, \"headRefName\": \"fix-it\", \"baseRefName\": \"main\", \"isCrossRepository\": false, \"mergeable\": \"MERGEABLE\", \"reviewDecision\": \"\", \"statusCheckRollup\": [{\"status\": \"COMPLETED\", \"conclusion\": \"SUCCESS\"}]}",
+  "branch": "fix-it"
+ },
+ {
+  "name": "pr/no-url",
+  "op": "parsePR",
+  "json": "{\"number\": 12, \"title\": \"Fix it\", \"state\": \"OPEN\", \"isDraft\": false, \"headRefName\": \"fix-it\", \"baseRefName\": \"main\", \"isCrossRepository\": false, \"mergeable\": \"MERGEABLE\", \"reviewDecision\": \"\", \"statusCheckRollup\": [{\"status\": \"COMPLETED\", \"conclusion\": \"SUCCESS\"}]}",
+  "branch": "fix-it"
+ },
+ {
+  "name": "pr/merged",
+  "op": "parsePR",
+  "json": "{\"number\": 12, \"url\": \"https://github.com/o/r/pull/12\", \"title\": \"Fix it\", \"state\": \"MERGED\", \"isDraft\": false, \"headRefName\": \"fix-it\", \"baseRefName\": \"main\", \"isCrossRepository\": false, \"mergeable\": \"MERGEABLE\", \"reviewDecision\": \"\", \"statusCheckRollup\": [{\"status\": \"COMPLETED\", \"conclusion\": \"SUCCESS\"}]}",
+  "branch": "fix-it"
+ },
+ {
+  "name": "pr/closed",
+  "op": "parsePR",
+  "json": "{\"number\": 12, \"url\": \"https://github.com/o/r/pull/12\", \"title\": \"Fix it\", \"state\": \"CLOSED\", \"isDraft\": false, \"headRefName\": \"fix-it\", \"baseRefName\": \"main\", \"isCrossRepository\": false, \"mergeable\": \"MERGEABLE\", \"reviewDecision\": \"\", \"statusCheckRollup\": [{\"status\": \"COMPLETED\", \"conclusion\": \"SUCCESS\"}]}",
+  "branch": "fix-it"
+ },
+ {
+  "name": "pr/odd-state",
+  "op": "parsePR",
+  "json": "{\"number\": 12, \"url\": \"https://github.com/o/r/pull/12\", \"title\": \"Fix it\", \"state\": \"DRAFT\", \"isDraft\": false, \"headRefName\": \"fix-it\", \"baseRefName\": \"main\", \"isCrossRepository\": false, \"mergeable\": \"MERGEABLE\", \"reviewDecision\": \"\", \"statusCheckRollup\": [{\"status\": \"COMPLETED\", \"conclusion\": \"SUCCESS\"}]}",
+  "branch": "fix-it"
+ },
+ {
+  "name": "pr/no-state",
+  "op": "parsePR",
+  "json": "{\"number\": 12, \"url\": \"https://github.com/o/r/pull/12\", \"title\": \"Fix it\", \"isDraft\": false, \"headRefName\": \"fix-it\", \"baseRefName\": \"main\", \"isCrossRepository\": false, \"mergeable\": \"MERGEABLE\", \"reviewDecision\": \"\", \"statusCheckRollup\": [{\"status\": \"COMPLETED\", \"conclusion\": \"SUCCESS\"}]}",
+  "branch": "fix-it"
+ },
+ {
+  "name": "pr/loose-fields",
+  "op": "parsePR",
+  "json": "{\"number\": 12, \"url\": \"https://github.com/o/r/pull/12\", \"title\": 5, \"state\": \"OPEN\", \"isDraft\": \"true\", \"headRefName\": \"fix-it\", \"baseRefName\": null, \"isCrossRepository\": false, \"reviewDecision\": null}",
+  "branch": "fix-it"
+ },
+ {
+  "name": "pr/fraction",
+  "op": "parsePR",
+  "json": "{\"number\": 12.5, \"url\": \"https://github.com/o/r/pull/12\", \"title\": \"Fix it\", \"state\": \"OPEN\", \"isDraft\": false, \"headRefName\": \"fix-it\", \"baseRefName\": \"main\", \"isCrossRepository\": false, \"mergeable\": \"MERGEABLE\", \"reviewDecision\": \"\", \"statusCheckRollup\": [{\"status\": \"COMPLETED\", \"conclusion\": \"SUCCESS\"}]}",
+  "branch": "fix-it"
+ },
+ {
+  "name": "pr/huge",
+  "op": "parsePR",
+  "json": "{\"number\":1e21,\"url\":\"u\",\"headRefName\":\"b\"}",
+  "branch": "b"
+ },
+ {
+  "name": "pr/padded",
+  "op": "parsePR",
+  "json": "  \n{\"number\": 12, \"url\": \"https://github.com/o/r/pull/12\", \"title\": \"Fix it\", \"state\": \"OPEN\", \"isDraft\": false, \"headRefName\": \"fix-it\", \"baseRefName\": \"main\", \"isCrossRepository\": false, \"mergeable\": \"MERGEABLE\", \"reviewDecision\": \"\", \"statusCheckRollup\": [{\"status\": \"COMPLETED\", \"conclusion\": \"SUCCESS\"}]}\n\n",
+  "branch": "fix-it"
+ },
+ {
+  "name": "pr/reordered",
+  "op": "parsePR",
+  "json": "{\"z\":1,\"statusCheckRollup\":[],\"headRefName\":\"fix-it\",\"url\":\"u\",\"number\":3,\"title\":\"t\\u00e9\"}",
+  "branch": "fix-it"
+ },
+ {
+  "name": "pr/cross-false-string",
+  "op": "parsePR",
+  "json": "{\"number\": 12, \"url\": \"https://github.com/o/r/pull/12\", \"title\": \"Fix it\", \"state\": \"OPEN\", \"isDraft\": false, \"headRefName\": \"fix-it\", \"baseRefName\": \"main\", \"isCrossRepository\": \"true\", \"mergeable\": \"MERGEABLE\", \"reviewDecision\": \"\", \"statusCheckRollup\": [{\"status\": \"COMPLETED\", \"conclusion\": \"SUCCESS\"}]}",
+  "branch": "fix-it"
+ },
+ {
+  "name": "pr/trailing",
+  "op": "parsePR",
+  "json": "{\"number\": 12, \"url\": \"https://github.com/o/r/pull/12\", \"title\": \"Fix it\", \"state\": \"OPEN\", \"isDraft\": false, \"headRefName\": \"fix-it\", \"baseRefName\": \"main\", \"isCrossRepository\": false, \"mergeable\": \"MERGEABLE\", \"reviewDecision\": \"\", \"statusCheckRollup\": [{\"status\": \"COMPLETED\", \"conclusion\": \"SUCCESS\"}]} x",
+  "branch": "fix-it"
+ },
+ {
+  "name": "checks/missing",
+  "op": "rollUpChecks"
+ },
+ {
+  "name": "checks/null",
+  "op": "rollUpChecks",
+  "rollup": null
+ },
+ {
+  "name": "checks/empty",
+  "op": "rollUpChecks",
+  "rollup": []
+ },
+ {
+  "name": "checks/string",
+  "op": "rollUpChecks",
+  "rollup": "x"
+ },
+ {
+  "name": "checks/no-objects",
+  "op": "rollUpChecks",
+  "rollup": [
+   null,
+   1,
+   "s",
+   true
+  ]
+ },
+ {
+  "name": "checks/array-element",
+  "op": "rollUpChecks",
+  "rollup": [
+   []
+  ]
+ },
+ {
+  "name": "checks/success-skip",
+  "op": "rollUpChecks",
+  "rollup": [
+   {
+    "status": "COMPLETED",
+    "conclusion": "SUCCESS"
+   },
+   {
+    "status": "COMPLETED",
+    "conclusion": "SKIPPED"
+   },
+   {
+    "status": "COMPLETED",
+    "conclusion": "NEUTRAL"
+   }
+  ]
+ },
+ {
+  "name": "checks/progress",
+  "op": "rollUpChecks",
+  "rollup": [
+   {
+    "status": "IN_PROGRESS"
+   },
+   {
+    "status": "COMPLETED",
+    "conclusion": "SUCCESS"
+   }
+  ]
+ },
+ {
+  "name": "checks/progress-fail",
+  "op": "rollUpChecks",
+  "rollup": [
+   {
+    "status": "IN_PROGRESS"
+   },
+   {
+    "status": "COMPLETED",
+    "conclusion": "FAILURE"
+   }
+  ]
+ },
+ {
+  "name": "checks/contexts",
+  "op": "rollUpChecks",
+  "rollup": [
+   {
+    "state": "SUCCESS"
+   },
+   {
+    "state": "PENDING"
+   }
+  ]
+ },
+ {
+  "name": "checks/expected",
+  "op": "rollUpChecks",
+  "rollup": [
+   {
+    "state": "EXPECTED"
+   }
+  ]
+ },
+ {
+  "name": "checks/error",
+  "op": "rollUpChecks",
+  "rollup": [
+   {
+    "state": "ERROR"
+   }
+  ]
+ },
+ {
+  "name": "checks/state-empty-status",
+  "op": "rollUpChecks",
+  "rollup": [
+   {
+    "state": "SUCCESS",
+    "status": ""
+   }
+  ]
+ },
+ {
+  "name": "checks/state-zero-status",
+  "op": "rollUpChecks",
+  "rollup": [
+   {
+    "state": "FAILURE",
+    "status": 0
+   }
+  ]
+ },
+ {
+  "name": "checks/state-and-status",
+  "op": "rollUpChecks",
+  "rollup": [
+   {
+    "state": "SUCCESS",
+    "status": "COMPLETED",
+    "conclusion": "TIMED_OUT"
+   }
+  ]
+ },
+ {
+  "name": "checks/state-number",
+  "op": "rollUpChecks",
+  "rollup": [
+   {
+    "state": 5
+   }
+  ]
+ },
+ {
+  "name": "checks/completed-bare",
+  "op": "rollUpChecks",
+  "rollup": [
+   {
+    "status": "COMPLETED"
+   }
+  ]
+ },
+ {
+  "name": "checks/mixed",
+  "op": "rollUpChecks",
+  "rollup": [
+   {
+    "status": "QUEUED"
+   },
+   null,
+   {
+    "state": "SUCCESS"
+   }
+  ]
  }
 ]

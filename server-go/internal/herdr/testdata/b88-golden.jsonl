@@ -127,3 +127,41 @@
 {"name":"flags/codex/2","out":{"kept":["--yolo"],"resume":["--yolo","resume","sess-1"]}}
 {"name":"flags/pi/0","out":{"kept":["--model","x"],"resume":["--model","x","--session","sess-1"]}}
 {"name":"flags/pi/1","out":{"kept":["--provider","anthropic"],"resume":["--provider","anthropic","--session","sess-1"]}}
+{"name":"pr/open","out":{"number":12,"url":"https://github.com/o/r/pull/12","title":"Fix it","state":"OPEN","draft":false,"branch":"fix-it","base":"main","checks":"success","mergeable":"MERGEABLE","review":null}}
+{"name":"pr/approved-draft","out":{"number":12,"url":"https://github.com/o/r/pull/12","title":"Fix it","state":"OPEN","draft":true,"branch":"fix-it","base":"main","checks":"success","mergeable":"MERGEABLE","review":"APPROVED"}}
+{"name":"pr/fork","out":null}
+{"name":"pr/other-head","out":null}
+{"name":"pr/not-json","out":null}
+{"name":"pr/null","out":null}
+{"name":"pr/array","out":null}
+{"name":"pr/number-string","out":null}
+{"name":"pr/no-url","out":null}
+{"name":"pr/merged","out":{"number":12,"url":"https://github.com/o/r/pull/12","title":"Fix it","state":"MERGED","draft":false,"branch":"fix-it","base":"main","checks":"success","mergeable":"MERGEABLE","review":null}}
+{"name":"pr/closed","out":{"number":12,"url":"https://github.com/o/r/pull/12","title":"Fix it","state":"CLOSED","draft":false,"branch":"fix-it","base":"main","checks":"success","mergeable":"MERGEABLE","review":null}}
+{"name":"pr/odd-state","out":{"number":12,"url":"https://github.com/o/r/pull/12","title":"Fix it","state":"OPEN","draft":false,"branch":"fix-it","base":"main","checks":"success","mergeable":"MERGEABLE","review":null}}
+{"name":"pr/no-state","out":{"number":12,"url":"https://github.com/o/r/pull/12","title":"Fix it","state":"OPEN","draft":false,"branch":"fix-it","base":"main","checks":"success","mergeable":"MERGEABLE","review":null}}
+{"name":"pr/loose-fields","out":{"number":12,"url":"https://github.com/o/r/pull/12","title":"","state":"OPEN","draft":false,"branch":"fix-it","base":"","checks":null,"mergeable":"UNKNOWN","review":null}}
+{"name":"pr/fraction","out":{"number":12.5,"url":"https://github.com/o/r/pull/12","title":"Fix it","state":"OPEN","draft":false,"branch":"fix-it","base":"main","checks":"success","mergeable":"MERGEABLE","review":null}}
+{"name":"pr/huge","out":{"number":1e+21,"url":"u","title":"","state":"OPEN","draft":false,"branch":"b","base":"","checks":null,"mergeable":"UNKNOWN","review":null}}
+{"name":"pr/padded","out":{"number":12,"url":"https://github.com/o/r/pull/12","title":"Fix it","state":"OPEN","draft":false,"branch":"fix-it","base":"main","checks":"success","mergeable":"MERGEABLE","review":null}}
+{"name":"pr/reordered","out":{"number":3,"url":"u","title":"té","state":"OPEN","draft":false,"branch":"fix-it","base":"","checks":null,"mergeable":"UNKNOWN","review":null}}
+{"name":"pr/cross-false-string","out":{"number":12,"url":"https://github.com/o/r/pull/12","title":"Fix it","state":"OPEN","draft":false,"branch":"fix-it","base":"main","checks":"success","mergeable":"MERGEABLE","review":null}}
+{"name":"pr/trailing","out":null}
+{"name":"checks/missing","out":null}
+{"name":"checks/null","out":null}
+{"name":"checks/empty","out":null}
+{"name":"checks/string","out":null}
+{"name":"checks/no-objects","out":null}
+{"name":"checks/array-element","out":"pending"}
+{"name":"checks/success-skip","out":"success"}
+{"name":"checks/progress","out":"pending"}
+{"name":"checks/progress-fail","out":"failure"}
+{"name":"checks/contexts","out":"pending"}
+{"name":"checks/expected","out":"pending"}
+{"name":"checks/error","out":"failure"}
+{"name":"checks/state-empty-status","out":"success"}
+{"name":"checks/state-zero-status","out":"failure"}
+{"name":"checks/state-and-status","out":"failure"}
+{"name":"checks/state-number","out":"pending"}
+{"name":"checks/completed-bare","out":"failure"}
+{"name":"checks/mixed","out":"pending"}

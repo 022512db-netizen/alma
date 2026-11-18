@@ -357,10 +357,12 @@ func TestCtHerdrPRs(t *testing.T) {
 	}
 
 	// route: POST /api/herdr/pr/merge
-	for _, bad := range []any{map[string]any{}, map[string]any{"pane": "p"}, map[string]any{"pane": "p", "number": 0}, map[string]any{"pane": 1, "number": 2}, map[string]any{"pane": "p", "number": 1.5}} {
+	for _, bad := range []any{map[string]any{}, map[string]any{"pane": "p"}, map[string]any{"pane": "p", "number": 0}, map[string]any{"pane": 1, "number": 2}, map[string]any{"pane": "p", "number": 1.5}, map[string]any{"pane": "p", "number": -3}, map[string]any{"pane": "p", "number": "1"}, map[string]any{"pane": nil, "number": 1}} {
 		r := c.post("/api/herdr/pr/merge", bad).Want(400).Obj()
 		assertShape(t, "merge bad", r, obj{"error": obj{"code": "bad_request", "message": "pane and number are required"}})
 	}
 	r := c.post("/api/herdr/pr/merge", map[string]any{"pane": uniq("pane"), "number": 1}).Want(404).Obj()
 	assertShape(t, "merge unknown pane", r, obj{"error": obj{"code": "not_found", "message": "no folder for this pane"}})
+	r = c.post("/api/herdr/pr/merge", map[string]any{"pane": uniq("pane"), "number": 1e21}).Want(404).Obj()
+	assertShape(t, "merge unknown pane, huge number", r, obj{"error": obj{"code": "not_found", "message": "no folder for this pane"}})
 }

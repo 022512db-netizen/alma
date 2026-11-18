@@ -80,6 +80,7 @@ type Service struct {
 	mutes muteState
 	chat  chatState
 	b88State
+	prs prCache // GET /api/herdr/prs, POST /api/herdr/pr/merge (prs.go)
 
 	now    func() time.Time       // tests
 	launch func(url string) error // tests: open-url's system opener
@@ -112,6 +113,7 @@ func (s *Service) Register(r *router.Registry) {
 	if s.Hub != nil {
 		s.registerB88(r)
 		s.registerB100(r)
+		s.registerPRs(r) // ALMA_NODE_HERDR_PRS=1 keeps them in Node
 	}
 }
 

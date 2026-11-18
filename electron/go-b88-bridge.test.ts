@@ -51,6 +51,8 @@ describe('herdr service state for the Go herdr routes (B88)', () => {
             if (chrome instanceof Error) throw chrome;
             return chrome;
         },
+        localPanes: () => [{ pane: 'p1', cwd: '/w/a' }],
+        localCwdOf: pane => (pane === 'p1' ? '/w/a' : null),
     };
 
     beforeAll(async () => {
@@ -170,5 +172,12 @@ describe('herdr service state for the Go herdr routes (B88)', () => {
         expect(await json({ op: 'chrome-open', url: 'https://a.test/' })).toEqual({ found: true, error: 'relay gone' });
         chrome = null;
         expect(log).toEqual([['chrome', 'https://a.test/'], ['chrome', 'https://a.test/'], ['chrome', 'https://a.test/']]);
+    });
+
+    it("lists this computer's panes and a pane's folder for the PR routes", async () => {
+        expect(await json({ op: 'local-panes' })).toEqual({ found: true, panes: [{ pane: 'p1', cwd: '/w/a' }] });
+        expect(await json({ op: 'local-cwd', pane: 'p1' })).toEqual({ found: true, cwd: '/w/a' });
+        expect(await json({ op: 'local-cwd', pane: 'remote' })).toEqual({ found: true, cwd: null });
+        expect((await post({ op: 'local-cwd' })).status).toBe(400);
     });
 });

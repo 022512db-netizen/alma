@@ -21,6 +21,8 @@
 //          ok is install()+waitOnline() or ensureOnline()
 // windows → {rows}                    open-url's window list (null without the helper or on an error)
 // chrome-open {url} → {connected:false} | {connected:true, tabId} | {error}
+// local-panes → {panes: [{pane, cwd}]}  svc.localPaneCwds() (herdr/prs.go)
+// local-cwd {pane} → {cwd}            svc.localCwdOf(pane): null for a remote or unknown pane
 //
 // Every op answers {found:false} before the herdr routes are registered
 // (Go then defers), else {found:true, ...}.
@@ -124,6 +126,11 @@ export function registerB88GoBridge(
                 const rows = await svc.windows().catch(() => null);
                 return res.json({ found: true, rows: rows ?? null });
             }
+            case 'local-panes':
+                return res.json({ found: true, panes: svc.localPanes() });
+            case 'local-cwd':
+                if (typeof b.pane !== 'string') return bad();
+                return res.json({ found: true, cwd: svc.localCwdOf(b.pane) });
             case 'chrome-open': {
                 if (typeof b.url !== 'string') return bad();
                 try {

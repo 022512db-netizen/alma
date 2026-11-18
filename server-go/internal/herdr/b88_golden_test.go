@@ -124,6 +124,13 @@ func runB88Case(t *testing.T, c *jsonx.Object) any {
 		o.Set("kept", strs(kept))
 		o.Set("resume", strs(resumeArgs(str("agent"), kept, str("session"))))
 		return o
+	case "parsePR":
+		if p := parsePR(str("json"), str("branch")); p != nil {
+			return p.object()
+		}
+		return nil
+	case "rollUpChecks":
+		return nullable(rollUpChecks(c.Val("rollup")))
 	}
 	t.Fatalf("unknown op %q", str("op"))
 	return nil
