@@ -17,8 +17,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -89,7 +89,11 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		strings.HasPrefix(kind, "PresentationList") && nt.Presentation == nil ||
 		kind == "Task" && (nt.Task == nil || !t.r.Tasks.Ready() || t.r.DB == nil) ||
 		kind == "run_script" && !t.runScriptReady() ||
-		kind == "ToolSearch" && (nt.ToolSearch == nil || t.r.ToolText == nil || t.r.MCP == nil || t.r.DB == nil) || !webKind && nativeNeedsRoot(kind) && !filepath.IsAbs(nt.Root) {
+		kind == "ToolSearch" && (nt.ToolSearch == nil || t.r.ToolText == nil || t.r.MCP == nil || t.r.DB == nil) {
+		return nil, false, nil
+	}
+	remote := nativeRemoteFor(nt, t.r.Remote, kind)
+	if !webKind && nativeNeedsRoot(kind) && !filepath.IsAbs(nt.Root) && remote == nil {
 		return nil, false, nil
 	}
 	in, ok := input.(*jsjson.Object)
@@ -102,6 +106,9 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 	}
 	name := def.Name
 	nw := &nativeWorkspace{root: nt.Root, hashline: nt.Hashline != nil}
+	if remote != nil {
+		nw.root, nw.remote = remote.Root, &remoteWorkspace{fs: t.r.Remote, hostID: remote.HostID}
+	}
 
 	var run func(context.Context) (any, error)
 	var lockPath string
@@ -135,6 +142,10 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 	case "Grep":
 		run = func(c context.Context) (any, error) { return nw.grep(c, in) }
 	case "Glob":
+		if remote != nil {
+			run = func(context.Context) (any, error) { return nw.remoteGlob(in) }
+			break
+		}
 		run = func(c context.Context) (any, error) { return nw.glob(c, in) }
 	case "Bash", "BashOutput", "KillShell":
 		bb, ok := t.r.Bridge.(BashBridge)
@@ -239,6 +250,12 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 	timeoutMs := resolveToolTimeoutMs(name, input, md)
 	callCtx, cancel := context.WithTimeout(ctx, time.Duration(timeoutMs)*time.Millisecond)
 	defer cancel()
+
+	if lockPath != "" && remote != nil {
+		// Node's withFileLock is per process; this keeps a remote path's
+		// key apart from a local one.
+		lockPath = "remote\x00" + remote.HostID + "\x00" + lockPath
+	}
 
 	type outcome struct {
 		v       any
@@ -433,7 +450,8 @@ func intField(in *jsjson.Object, k string) (n int, has, ok bool) {
 
 type nativeWorkspace struct {
 	root     string
-	hashline bool // Read prefixes LINE#HASH (native_hashline.go)
+	hashline bool             // Read prefixes LINE#HASH (native_hashline.go)
+	remote   *remoteWorkspace // a remote workspace (native_remote.go); nil: local
 }
 
 // resolve and rel are resolveWorkspacePath and relativeToWorkspace:
@@ -462,6 +480,9 @@ func (w *nativeWorkspace) read(in *jsjson.Object) (any, error) {
 	if !has {
 		limit = maxTextReadLines
 	}
+	if w.remote != nil && remoteReadsLocalArchive(fp) {
+		return nil, errNativeFallback
+	}
 	resolved, err := w.resolve(fp)
 	if err != nil {
 		return nil, err
@@ -469,11 +490,10 @@ func (w *nativeWorkspace) read(in *jsjson.Object) (any, error) {
 	if readImageExts[strings.ToLower(nodeExtname(resolved))] {
 		return nil, errNativeFallback
 	}
-	st, err := os.Stat(resolved)
-	if err != nil || !st.Mode().IsRegular() {
+	if !w.isRegularFile(resolved) {
 		return nil, errNativeFallback
 	}
-	data, err := os.ReadFile(resolved)
+	data, err := w.readAll(resolved)
 	if err != nil || !utf8.Valid(data) {
 		return nil, errNativeFallback
 	}
@@ -558,12 +578,7 @@ func (w *nativeWorkspace) write(in *jsjson.Object, resolved string) (any, error)
 	if !ok {
 		return nil, errNativeFallback
 	}
-	if mkdirp {
-		if err := os.MkdirAll(filepath.Dir(resolved), 0o777); err != nil {
-			return nil, errNativeFallback
-		}
-	}
-	if err := os.WriteFile(resolved, []byte(content), 0o666); err != nil {
+	if err := w.writeAll(resolved, []byte(content), mkdirp); err != nil {
 		return nil, errNativeFallback
 	}
 	return jsjson.Obj(
@@ -590,11 +605,10 @@ func (w *nativeWorkspace) edit(in *jsjson.Object, resolved string) (any, error) 
 	if !ok {
 		return nil, errNativeFallback
 	}
-	st, err := os.Stat(resolved)
-	if err != nil || !st.Mode().IsRegular() {
+	if !w.isRegularFile(resolved) {
 		return nil, errNativeFallback
 	}
-	data, err := os.ReadFile(resolved)
+	data, err := w.readAll(resolved)
 	if err != nil || !utf8.Valid(data) {
 		return nil, errNativeFallback
 	}
@@ -603,7 +617,7 @@ func (w *nativeWorkspace) edit(in *jsjson.Object, resolved string) (any, error) 
 		return nil, err
 	}
 	if r.write {
-		if err := os.WriteFile(resolved, []byte(r.updated), 0o666); err != nil {
+		if err := w.writeAll(resolved, []byte(r.updated), false); err != nil {
 			return nil, errNativeFallback
 		}
 	}
@@ -813,18 +827,23 @@ func (w *nativeWorkspace) grep(ctx context.Context, in *jsjson.Object) (any, err
 	if err != nil {
 		return nil, err
 	}
-	st, err := os.Stat(resolved)
-	if err != nil {
+	stKind, ok := w.statKind(resolved)
+	if !ok {
 		return nil, errNativeFallback
 	}
 	cwd, searchTarget := resolved, "."
-	switch {
-	case st.Mode().IsRegular():
-		cwd, searchTarget = filepath.Dir(resolved), filepath.Base(resolved)
-	case st.IsDir():
+	switch stKind {
+	case "file":
+		if w.remote != nil {
+			cwd, searchTarget = path.Dir(resolved), path.Base(resolved)
+		} else {
+			cwd, searchTarget = filepath.Dir(resolved), filepath.Base(resolved)
+		}
+	case "directory":
 	default:
 		return nil, errNativeFallback
 	}
+	var grepRemote remoteGrepOpts
 
 	args := []string{"--color", "never"}
 	optBool := func(k string) (bool, bool) {
@@ -837,10 +856,12 @@ func (w *nativeWorkspace) grep(ctx context.Context, in *jsjson.Object) (any, err
 	}
 	if b, _ := optBool("-i"); b {
 		args = append(args, "-i")
+		grepRemote.ignoreCase = true
 	}
 	if b, has := optBool("-n"); (has && b) || (!has && mode == "content") {
 		args = append(args, "-n")
 	}
+	grepRemote.lineNumbers, grepRemote.hasLineNumbers = optBool("-n")
 	for _, k := range []string{"-A", "-B", "-C"} {
 		n, has, ok := intField(in, k)
 		if !ok {
@@ -848,10 +869,12 @@ func (w *nativeWorkspace) grep(ctx context.Context, in *jsjson.Object) (any, err
 		}
 		if has {
 			args = append(args, k, strconv.Itoa(n))
+			grepRemote.context = append(grepRemote.context, k, strconv.Itoa(n))
 		}
 	}
 	if b, _ := optBool("multiline"); b {
 		args = append(args, "-U")
+		grepRemote.rgOnly = true
 	}
 	for _, f := range []struct{ key, flag string }{{"glob", "--glob"}, {"type", "-t"}} {
 		if v, present := in.Get(f.key); present && v != nil && !jsjson.IsUndefined(v) {
@@ -861,6 +884,11 @@ func (w *nativeWorkspace) grep(ctx context.Context, in *jsjson.Object) (any, err
 			}
 			if s != "" {
 				args = append(args, f.flag, s)
+				if f.key == "glob" {
+					grepRemote.glob = s
+				} else {
+					grepRemote.rgOnly = true
+				}
 			}
 		}
 	}
@@ -871,6 +899,7 @@ func (w *nativeWorkspace) grep(ctx context.Context, in *jsjson.Object) (any, err
 	if headLimit > 0 {
 		args = append(args, "-m", strconv.Itoa(headLimit))
 	}
+	grepRemote.headLimit = headLimit
 	offset, _, ok := intField(in, "offset")
 	if !ok {
 		return nil, errNativeFallback
@@ -883,14 +912,24 @@ func (w *nativeWorkspace) grep(ctx context.Context, in *jsjson.Object) (any, err
 	}
 	args = append(args, pattern, searchTarget)
 
-	cmd := exec.CommandContext(ctx, "rg", args...)
-	cmd.Dir = cwd
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		var ee *exec.ExitError
-		if !errors.As(err, &ee) || ee.ExitCode() != 1 {
+	var stdout bytes.Buffer
+	if w.remote != nil {
+		grepRemote.mode, grepRemote.pattern, grepRemote.searchTarget = mode, pattern, searchTarget
+		out, ok := w.remoteRg(cwd, args, grepRemote)
+		if !ok {
 			return nil, errNativeFallback
+		}
+		stdout.Write(out)
+	} else {
+		cmd := exec.CommandContext(ctx, "rg", args...)
+		cmd.Dir = cwd
+		var stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		if err := cmd.Run(); err != nil {
+			var ee *exec.ExitError
+			if !errors.As(err, &ee) || ee.ExitCode() != 1 {
+				return nil, errNativeFallback
+			}
 		}
 	}
 	if !utf8.Valid(stdout.Bytes()) {
@@ -898,6 +937,12 @@ func (w *nativeWorkspace) grep(ctx context.Context, in *jsjson.Object) (any, err
 	}
 	out := stdout.String()
 	resolveIn := func(p string) string {
+		if w.remote != nil {
+			if strings.HasPrefix(p, "/") {
+				return w.rel(path.Clean(p))
+			}
+			return w.rel(path.Join(cwd, p))
+		}
 		if filepath.IsAbs(p) {
 			return w.rel(filepath.Clean(p))
 		}

@@ -1,0 +1,534 @@
+package remotehosts
+
+// The remote daemon's client (electron/remote/daemonManager.ts), for the
+// file tools a Go turn runs in a remote workspace (turns/native_remote.go).
+// Go keeps its own daemon process per host, next to Node's: the same
+// alma-remote-daemon.mjs (embedded here, pinned to electron/remote by
+// TestDaemonSourceMatchesNode, so both upload one file under one version),
+// the same ssh flags and ControlMaster, the same newline-delimited JSON-RPC
+// over ssh stdio. The status transitions daemonManager reports
+// (reportHostStatus) are replayed on Node's remoteHostService (Report).
+
+import (
+	"bufio"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	_ "embed"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"os/exec"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+//go:embed alma-remote-daemon.mjs
+var daemonSource []byte
+
+// daemonVersion is DAEMON_VERSION: the first 12 hex digits of the source's sha256.
+var daemonVersion = func() string {
+	sum := sha256.Sum256(daemonSource)
+	return hex.EncodeToString(sum[:])[:12]
+}()
+
+// remoteDaemonPath is REMOTE_DAEMON_PATH.
+func remoteDaemonPath() string {
+	return `"$HOME"/.cache/alma/alma-remote-daemon-` + daemonVersion + `.mjs`
+}
+
+// DaemonCallTimeout is CALL_TIMEOUT_MS.
+const DaemonCallTimeout = 60 * time.Second
+
+const noRuntimeMarker = "__ALMA_NO_RUNTIME__"
+
+// DaemonError is a daemon method's own error: message and .code.
+type DaemonError struct {
+	Code, Message string
+}
+
+func (e *DaemonError) Error() string { return e.Message }
+
+// Daemons holds one daemon per host (getRemoteDaemon / disposeRemoteDaemon).
+type Daemons struct {
+	DB func() *sql.DB
+	// Report is the nodebridge's RemoteHostReport (Service.Report).
+	Report func(ctx context.Context, id string, marks []any, info any) error
+
+	mu sync.Mutex
+	m  map[string]*daemon
+}
+
+type daemon struct {
+	ds *Daemons
+	id string
+
+	mu       sync.Mutex
+	proc     *daemonProc
+	starting chan struct{} // closed when the start in flight ends
+	startErr error
+}
+
+type daemonReply struct {
+	result json.RawMessage
+	err    error
+}
+
+type daemonProc struct {
+	cmd   *exec.Cmd
+	stdin io.WriteCloser
+	wmu   sync.Mutex
+
+	pmu     sync.Mutex
+	pending map[int]chan daemonReply
+	nextID  int
+	tail    string // stderrTail
+	ready   chan struct{}
+	readyOK bool
+
+	closed   chan struct{}
+	exitCode int
+}
+
+func (p *daemonProc) stderrTail() string {
+	p.pmu.Lock()
+	defer p.pmu.Unlock()
+	return p.tail
+}
+
+func (ds *Daemons) get(id string) *daemon {
+	ds.mu.Lock()
+	defer ds.mu.Unlock()
+	if ds.m == nil {
+		ds.m = map[string]*daemon{}
+	}
+	d := ds.m[id]
+	if d == nil {
+		d = &daemon{ds: ds, id: id}
+		ds.m[id] = d
+	}
+	return d
+}
+
+func (ds *Daemons) host(id string) (*host, error) {
+	if ds.DB == nil {
+		return nil, errors.New("remotehosts: no database")
+	}
+	h, err := lookupHost(ds.DB(), id)
+	if err != nil {
+		return nil, err
+	}
+	if h == nil {
+		return nil, fmt.Errorf("Remote host not found: %s. It may have been deleted — reselect the project's host in settings.", id)
+	}
+	return h, nil
+}
+
+func (ds *Daemons) report(id string, st marks) {
+	if len(st) == 0 || ds.Report == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := ds.Report(ctx, id, []any(st), nil); err != nil {
+		log.Printf("[Remote] host status report for %s failed: %v", id, err)
+	}
+}
+
+// Call is getRemoteDaemon(hostId).call(method, params, timeout).
+func (ds *Daemons) Call(ctx context.Context, hostID, method string, params map[string]any, timeout time.Duration) (json.RawMessage, error) {
+	d := ds.get(hostID)
+	p, err := d.ensureStarted()
+	if err != nil {
+		return nil, err
+	}
+	return d.call(ctx, p, method, params, timeout)
+}
+
+// Exec is execOnHost(hostId, script, {timeoutMs}), with the raw output bytes.
+func (ds *Daemons) Exec(hostID, script string, timeout time.Duration) (stdout, stderr []byte, code int, err error) {
+	h, err := ds.host(hostID)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	var st marks
+	stdout, stderr, code, err = execOnHostRaw(*h, script, nil, timeout, &st)
+	ds.report(hostID, st)
+	return stdout, stderr, code, err
+}
+
+// Dispose is disposeRemoteDaemon(hostId).
+func (ds *Daemons) Dispose(hostID string) {
+	ds.mu.Lock()
+	d := ds.m[hostID]
+	delete(ds.m, hostID)
+	ds.mu.Unlock()
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	p := d.proc
+	d.proc = nil
+	d.mu.Unlock()
+	if p != nil && p.cmd.Process != nil {
+		p.cmd.Process.Signal(syscall.SIGTERM)
+	}
+	if h, err := ds.host(hostID); err == nil {
+		go resetControlMaster(*h)
+	}
+}
+
+func (d *daemon) alive() *daemonProc {
+	if d.proc == nil {
+		return nil
+	}
+	select {
+	case <-d.proc.closed:
+		return nil
+	default:
+		return d.proc
+	}
+}
+
+// ensureStarted: one start at a time; callers that arrive meanwhile share it.
+func (d *daemon) ensureStarted() (*daemonProc, error) {
+	d.mu.Lock()
+	if p := d.alive(); p != nil {
+		d.mu.Unlock()
+		return p, nil
+	}
+	if ch := d.starting; ch != nil {
+		d.mu.Unlock()
+		<-ch
+		d.mu.Lock()
+		p, err := d.alive(), d.startErr
+		d.mu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		if p == nil {
+			return nil, errors.New("Remote daemon is not running")
+		}
+		return p, nil
+	}
+	ch := make(chan struct{})
+	d.starting = ch
+	d.mu.Unlock()
+
+	err := d.start()
+
+	d.mu.Lock()
+	d.starting = nil
+	d.startErr = err
+	p := d.alive()
+	d.mu.Unlock()
+	close(ch)
+	if err != nil {
+		return nil, err
+	}
+	if p == nil {
+		return nil, errors.New("Remote daemon is not running")
+	}
+	return p, nil
+}
+
+func (d *daemon) dropProc(p *daemonProc) {
+	d.mu.Lock()
+	if d.proc == p {
+		d.proc = nil
+	}
+	d.mu.Unlock()
+	if p != nil && p.cmd.Process != nil {
+		p.cmd.Process.Kill()
+	}
+}
+
+// start is start(): one fresh-handshake retry, unless the host has no runtime.
+func (d *daemon) start() error {
+	err := d.startOnce()
+	if err == nil {
+		return nil
+	}
+	if strings.Contains(err.Error(), "no Node.js or Bun runtime") {
+		return err
+	}
+	d.mu.Lock()
+	p := d.proc
+	d.mu.Unlock()
+	d.dropProc(p)
+	if h, herr := d.ds.host(d.id); herr == nil {
+		resetControlMaster(*h)
+	}
+	log.Printf("[Remote] Daemon start failed (%v) — retrying with a fresh SSH connection", err)
+	return d.startOnce()
+}
+
+func (d *daemon) ensureUploaded(h host) error {
+	var st marks
+	defer func() { d.ds.report(d.id, st) }()
+	path := remoteDaemonPath()
+	out, _, _, err := execOnHostRaw(h, "[ -f "+path+" ] && echo __ALMA_PRESENT__ || echo __ALMA_MISSING__", nil, 20*time.Second, &st)
+	if err != nil {
+		return err
+	}
+	if strings.Contains(jsonx.DecodeUTF8(out), "__ALMA_PRESENT__") {
+		return nil
+	}
+	_, errb, code, err := execOnHostRaw(h, `mkdir -p "$HOME"/.cache/alma && cat > `+path+`.tmp && mv `+path+`.tmp `+path, daemonSource, 30*time.Second, &st)
+	if err != nil {
+		return err
+	}
+	if code != 0 {
+		msg := jsonx.TrimJS(jsonx.DecodeUTF8(errb))
+		if msg == "" {
+			msg = fmt.Sprintf("exit %d", code)
+		}
+		return errors.New("Failed to upload the remote helper: " + msg)
+	}
+	return nil
+}
+
+func noRuntimeMessage(name string) string {
+	return `Remote host "` + name + `" has no Node.js or Bun runtime — file tools need one (Bash commands still work). Install node on the host to enable file editing.`
+}
+
+func (d *daemon) startOnce() error {
+	h, err := d.ds.host(d.id)
+	if err != nil {
+		return err
+	}
+	if err := d.ensureUploaded(*h); err != nil {
+		return err
+	}
+	runScript := `RUNTIME=$(command -v node || command -v bun) || { echo ` + noRuntimeMarker + ` >&2; exit 95; }; exec "$RUNTIME" ` + remoteDaemonPath() + ` --stdio`
+	cmd := exec.Command(sshBin(), append(buildSshArgs(*h), h.target, "sh -lc "+shq(runScript))...)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("Failed to start remote helper on %q: %v", h.name, err)
+	}
+	p := &daemonProc{cmd: cmd, stdin: stdin, pending: map[int]chan daemonReply{}, nextID: 1, ready: make(chan struct{}), closed: make(chan struct{})}
+	d.mu.Lock()
+	d.proc = p
+	d.mu.Unlock()
+
+	var readers sync.WaitGroup
+	readers.Add(2)
+	go func() {
+		defer readers.Done()
+		buf := make([]byte, 4096)
+		for {
+			n, err := stderr.Read(buf)
+			if n > 0 {
+				p.pmu.Lock()
+				t := p.tail + jsonx.DecodeUTF8(buf[:n])
+				if r := []rune(t); len(r) > 2000 {
+					// .slice(-2000) counts UTF-16 units; this tail is only
+					// shown in messages, so runes are close enough.
+					t = string(r[len(r)-2000:])
+				}
+				p.tail = t
+				p.pmu.Unlock()
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	go func() {
+		defer readers.Done()
+		r := bufio.NewReader(stdout)
+		for {
+			line, err := r.ReadBytes('\n')
+			if len(line) > 0 {
+				p.handleLine(line)
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	go func() {
+		readers.Wait()
+		cmd.Wait()
+		p.exitCode = cmd.ProcessState.ExitCode()
+		d.mu.Lock()
+		current := d.proc == p
+		if current {
+			d.proc = nil
+		}
+		d.mu.Unlock()
+		p.pmu.Lock()
+		pend := p.pending
+		p.pending = map[int]chan daemonReply{}
+		tail := p.tail
+		p.pmu.Unlock()
+		close(p.closed)
+		var reason string
+		if strings.Contains(tail, noRuntimeMarker) {
+			reason = noRuntimeMessage(h.name)
+		} else {
+			reason = `SSH connection to "` + h.name + `" dropped`
+			if t := jsonx.TrimJS(tail); t != "" {
+				reason += ": " + classifySshError(t)
+			}
+		}
+		// A superseded process (killed before a retry replaced it) reports
+		// nothing; a drop with calls in flight is a real disconnect.
+		if current && len(pend) > 0 {
+			var st marks
+			st.fail(reason)
+			d.ds.report(d.id, st)
+		}
+		for _, ch := range pend {
+			ch <- daemonReply{err: errors.New(reason)}
+		}
+	}()
+
+	// Wait for the ready event (or an early exit).
+	select {
+	case <-p.ready:
+	case <-p.closed:
+		tail := p.stderrTail()
+		if strings.Contains(tail, noRuntimeMarker) || p.exitCode == 95 {
+			return errors.New(noRuntimeMessage(h.name))
+		}
+		msg := jsonx.TrimJS(tail)
+		if msg == "" {
+			msg = fmt.Sprintf("ssh exited with code %d", p.exitCode)
+		}
+		return fmt.Errorf("Failed to start remote helper on %q: %s", h.name, classifySshError(msg))
+	case <-time.After(30 * time.Second):
+		cmd.Process.Kill()
+		return fmt.Errorf("Timed out starting the remote helper on %q.", h.name)
+	}
+
+	raw, err := d.call(context.Background(), p, "hello", map[string]any{}, 15*time.Second)
+	if err != nil {
+		return err
+	}
+	var hello struct{ Home, Platform string }
+	_ = json.Unmarshal(raw, &hello)
+	var st marks
+	st.add("connected", nil)
+	d.ds.report(d.id, st)
+	return nil
+}
+
+func (p *daemonProc) handleLine(line []byte) {
+	if strings.TrimSpace(string(line)) == "" {
+		return
+	}
+	var msg struct {
+		ID     *float64        `json:"id"`
+		Event  string          `json:"event"`
+		Result json.RawMessage `json:"result"`
+		Error  *struct {
+			Code    any `json:"code"`
+			Message any `json:"message"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(line, &msg) != nil {
+		return
+	}
+	if msg.Event == "ready" {
+		p.pmu.Lock()
+		if !p.readyOK {
+			p.readyOK = true
+			close(p.ready)
+		}
+		p.pmu.Unlock()
+		return
+	}
+	if msg.ID == nil {
+		return
+	}
+	id := int(*msg.ID)
+	if float64(id) != *msg.ID {
+		return
+	}
+	p.pmu.Lock()
+	ch := p.pending[id]
+	delete(p.pending, id)
+	p.pmu.Unlock()
+	if ch == nil {
+		return
+	}
+	if msg.Error != nil {
+		m, _ := msg.Error.Message.(string)
+		if m == "" {
+			m = "Remote file operation failed"
+		}
+		c, _ := msg.Error.Code.(string)
+		ch <- daemonReply{err: &DaemonError{Code: c, Message: m}}
+		return
+	}
+	ch <- daemonReply{result: msg.Result}
+}
+
+// call is RemoteDaemon.call on a running process.
+func (d *daemon) call(ctx context.Context, p *daemonProc, method string, params map[string]any, timeout time.Duration) (json.RawMessage, error) {
+	req, err := json.Marshal(map[string]any{"method": method, "params": params})
+	if err != nil {
+		return nil, err
+	}
+	ch := make(chan daemonReply, 1)
+	p.pmu.Lock()
+	id := p.nextID
+	p.nextID++
+	p.pending[id] = ch
+	p.pmu.Unlock()
+	// {"id":N,...}: the id first, as JSON.stringify({id, method, params}).
+	line := append([]byte(`{"id":`+fmt.Sprint(id)+`,`), req[1:]...)
+	line = append(line, '\n')
+	forget := func() {
+		p.pmu.Lock()
+		delete(p.pending, id)
+		p.pmu.Unlock()
+	}
+	p.wmu.Lock()
+	_, werr := p.stdin.Write(line)
+	p.wmu.Unlock()
+	if werr != nil {
+		forget()
+		select {
+		case r := <-ch: // the close handler got there first
+			return r.result, r.err
+		default:
+		}
+		return nil, werr
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case r := <-ch:
+		return r.result, r.err
+	case <-timer.C:
+		forget()
+		d.dropProc(p)
+		if h, err := d.ds.host(d.id); err == nil {
+			go resetControlMaster(*h)
+		}
+		return nil, fmt.Errorf("Remote file operation timed out (%s) — the SSH connection may have dropped.", method)
+	case <-ctx.Done():
+		forget()
+		return nil, ctx.Err()
+	}
+}

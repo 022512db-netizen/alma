@@ -105,6 +105,9 @@ type TurnNativeTools struct {
 	// Bash is set when Go may run Bash, BashOutput and KillShell itself: a
 	// local bash shell and no stored secrets (Node injects and redacts those).
 	Bash *TurnNativeBash `json:"bash,omitempty"`
+	// Remote is set in a remote (ssh) workspace, where Root is empty: Go
+	// runs the listed kinds over its own remote daemon (native_remote.go).
+	Remote *TurnNativeRemote `json:"remote,omitempty"`
 	// Web is set where WebFetch and WebSearch fetch over HTTP (headless):
 	// Go runs them with Node's user agent. They need no workspace root.
 	Web *TurnNativeWeb `json:"web,omitempty"`
@@ -1219,4 +1222,13 @@ func (c *Client) TurnSteeringAdd(ctx context.Context, turnID string, add TurnSte
 		return nil, err
 	}
 	return &out, nil
+}
+
+// TurnNativeRemote is a remote workspace's native file tools: the workspace
+// root on the host (POSIX), the remote_hosts id, and the tool kinds Go runs
+// there (each one's ALMA_NODE_REMOTE_<KIND> kill switch is off).
+type TurnNativeRemote struct {
+	Root   string   `json:"root"`
+	HostID string   `json:"hostId"`
+	Kinds  []string `json:"kinds"`
 }

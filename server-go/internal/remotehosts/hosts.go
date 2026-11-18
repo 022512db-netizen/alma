@@ -31,6 +31,9 @@ type Service struct {
 	// Report replays a test/browse run's markStatus calls on Node's
 	// remoteHostService, in order, caching info (nil: none) first (B57).
 	Report func(ctx context.Context, id string, marks []any, info any) error
+	// Daemons is Go's own remote daemons (daemon.go); a deleted host's is
+	// dropped with Node's.
+	Daemons *Daemons
 }
 
 var table = &dbrow.Table{Name: "remote_hosts", Cols: []dbrow.Col{
@@ -237,6 +240,9 @@ func (s *Service) delete(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 	// call can still hand the whole request to Node.
 	if err := s.Dispose(r.Context(), id); err != nil {
 		return httpx.ErrDefer
+	}
+	if s.Daemons != nil {
+		s.Daemons.Dispose(id)
 	}
 	tx, err := db.BeginTx(r.Context(), nil)
 	if err != nil {

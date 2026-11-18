@@ -15,7 +15,6 @@ package turns
 
 import (
 	"crypto/md5"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -533,11 +532,10 @@ func (w *nativeWorkspace) editHashline(in *jsjson.Object, resolved string) (any,
 		edits = append(edits, e)
 	}
 
-	st, err := os.Stat(resolved)
-	if err != nil || !st.Mode().IsRegular() {
+	if !w.isRegularFile(resolved) {
 		return nil, errNativeFallback
 	}
-	data, err := os.ReadFile(resolved)
+	data, err := w.readAll(resolved)
 	if err != nil || !utf8.Valid(data) {
 		return nil, errNativeFallback
 	}
@@ -565,7 +563,7 @@ func (w *nativeWorkspace) editHashline(in *jsjson.Object, resolved string) (any,
 	if strings.Contains(orig, "\r\n") {
 		final = strings.ReplaceAll(final, "\n", "\r\n")
 	}
-	if err := os.WriteFile(resolved, []byte(final), 0o666); err != nil {
+	if err := w.writeAll(resolved, []byte(final), false); err != nil {
 		return nil, errNativeFallback
 	}
 	added := strings.Count(r.lines, "\n") - strings.Count(norm, "\n")

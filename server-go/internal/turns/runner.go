@@ -113,6 +113,10 @@ type Runner struct {
 	// ACP (B102), when it returns non-nil, runs ACP turns' agents in Go
 	// (acphost.Host); a prepared turn with an ACP config needs it.
 	ACP func() ACPHost
+	// Remote is the Go server's remote daemon client (remotehosts.Daemons)
+	// for the file tools in a remote workspace (native_remote.go). nil: Node
+	// runs them.
+	Remote RemoteFS
 	// ToolCookies is toolCookieJar.headerFor for the native WebFetch and
 	// WebSearch (protocol, lower-case hostname, pathname); an error leaves
 	// the call to Node. nil: no cookies are sent.

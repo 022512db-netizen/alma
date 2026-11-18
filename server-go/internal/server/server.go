@@ -194,6 +194,7 @@ type Server struct {
 	Approvals  *toolapproval.Dispatcher // the tool approval cards and grants; nil while Node holds them
 	Iab        *iabhost.Hub             // the native app's in-app browser host (B66); nil while Node owns it
 	termWS     *terminal.WS
+	remoteFS   *remotehosts.Daemons // Go's own remote daemons, for a Go turn's file tools in a remote workspace
 	goTurns    bool                 // Go streams chat turns (turnsChildEnv)
 	subagents  *turns.Runner        // runs built-in subagent loops (turns.SubagentRunPath); nil while Node does
 	compactor  *turns.Runner        // the manual compact route's compactContext (turns.CompactManualPath); nil while Node does
@@ -332,11 +333,15 @@ func New(cfg Config) *Server {
 	// The tool cookie jar: its routes, and the headless WebFetch/WebSearch
 	// a Go turn runs itself (headerFor).
 	cookieJar := &toolcookies.Service{DataDir: s.cfg.DataDir, Invalidate: s.Bridge.ToolCookiesWritten}
+	s.remoteFS = &remotehosts.Daemons{DB: s.DB, Report: s.Bridge.RemoteHostReport}
 	if s.goTurns {
 		tr := turns.New(s.Bridge, s.DB, s.Threads)
 		tr.DataDir, tr.PublicPort = s.cfg.DataDir, s.cfg.PublicPort
 		tr.ToolCookies = cookieJar.HeaderFor
 		tr.Todos = todoStore.Get
+		// go-bridge(remote tools): a remote workspace's Read/Write/Edit/Grep/Glob
+		// over Go's own remote daemon (turns/native_remote.go).
+		tr.Remote = s.remoteFS
 		tr.Questions = s.Questions
 		tr.Approvals = s.Approvals
 		tr.Tasks = s.taskMirror
@@ -614,7 +619,7 @@ func New(cfg Config) *Server {
 	s.analysis = &toolanalysis.Bridge{Gen: analysisGen, Relay: analysisRelay}
 	(&computeruse.Service{DB: s.DB, Settings: s.Settings.Stored}).Register(r)
 	(&computeruse.Driver{Daemon: s.Bridge.ComputerUseDaemon, Shutdown: s.Bridge.ComputerUseShutdown, Activity: s.Bridge.ComputerUseActivity}).Register(r)
-	remotehosts.Register(r, &remotehosts.Service{DB: s.DB, Status: s.Bridge.RemoteHostStatuses, Dispose: s.Bridge.RemoteHostDispose, ThreadSync: s.Bridge.ThreadSync, Report: s.Bridge.RemoteHostReport})
+	remotehosts.Register(r, &remotehosts.Service{Daemons: s.remoteFS, DB: s.DB, Status: s.Bridge.RemoteHostStatuses, Dispose: s.Bridge.RemoteHostDispose, ThreadSync: s.Bridge.ThreadSync, Report: s.Bridge.RemoteHostReport})
 	hooks.Register(r, &hooks.Service{Bridge: s.Bridge.Hooks}) // B33: GET/PUT/reload through hooksManager
 	groups.Register(r)
 	handoff.Register(r, s.Bridge.Handoff, s.Questions, s.Approvals) // B78

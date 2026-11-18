@@ -11475,3 +11475,114 @@ on the url-404 leg.
 **Unit tests.** imagegen_test.go checks nodeBase64 and imageEditsForm byte
 for byte against Node 22's Buffer.from and `new Response(FormData)`.
 stream_test.go covers TestStreamerNodeLogsRequests.
+
+## Remote-workspace file tools in Go (Read, Write, Edit, Grep, Glob over ssh)
+
+Ported from Node f14f7f3b2 (electron/remote/daemonManager.ts,
+alma-remote-daemon.mjs, workspaceFs.ts, tools/{read,write,edit,grep,glob}.ts
+and the hashline Edit).
+
+### What runs in Go
+
+A Go turn in a remote (ssh) workspace used to send every file tool back to
+Node through /turn/tool. Now Node's turn gate sends
+`nativeTools.remote = {root, hostId, kinds}` (no `root`: the workspace is
+not local), and Go runs Read, Write, Edit, EditHashline, Grep and Glob
+itself (internal/turns/native_remote.go):
+
+- **The daemon** (internal/remotehosts/daemon.go, `Daemons`): the Go
+  server keeps its own alma-remote-daemon.mjs process per host, as
+  daemonManager.ts does. Same embedded file (a byte copy, pinned by
+  TestDaemonSourceMatchesNode), same version hash and remote path
+  (`~/.cache/alma/alma-remote-daemon-<sha12>.mjs`), same presence check
+  and upload, same `sh -lc` start with the no-runtime marker, ready
+  (30 s) then hello (15 s), one retry after a ControlMaster reset, 60 s
+  call timeout that drops the process. Host status marks (connected, or
+  error when a process with calls pending dies) go to Node through the
+  B57 remote-hosts report, so Node's status and broadcasts stay the one
+  source. A deleted host's Go daemon is disposed with Node's.
+- **Paths** follow resolveWorkspacePath's remote rules: POSIX join/clean
+  against the host root, `posix.relative` for what the model sees.
+- **Read/Write/Edit/EditHashline**: the local code with stat, readFile and
+  writeFile going through the daemon (`writeFile {b64, mkdirp}`).
+- **Glob**: glob.ts's remote branch, the daemon's `glob {cwd, pattern,
+  limit, dot:true}`.
+- **Grep**: grep.ts's remote branch, the same script through execOnHost:
+  `cd <root> || exit 96; if command -v rg …; then rg <args>; else <POSIX
+  grep fallback | exit 94>; fi`, with buildPosixGrepFallback's flags.
+
+### Exact parity: what Go hands back
+
+Go handles the success paths only; Node reruns the call over its own
+daemon and keeps its own error text for:
+
+- any daemon or ssh error (missing file, permission, timeout, a dropped
+  connection, no node/bun on the host);
+- a `~` path (the host's home), an absolute path with a trailing slash
+  (posix.normalize keeps it, Go's Clean does not), a NUL byte;
+- a Read under ~/.config/alma (read.ts reads overflow/compaction archives
+  on this machine whatever the host);
+- a Glob path with U+FFFD (it may stand for a lone surrogate);
+- Grep exits other than 0 and 1 (96 missing path, 94 rg required, rg
+  errors), and non-UTF-8 output.
+
+### Kept in Node
+
+- **Bash, BashOutput, KillShell** in a remote workspace: shellManager's
+  remote shells (buildRemoteShellArgs, the pty over ssh, the output
+  buffer the UI reads, kill by remote pid) are one piece with the local
+  shells Node still owns for Windows; they move with shellManager.
+- **Image Read** in a remote workspace (read.ts's image branch, the
+  resize pipeline): the local image path is Node's too.
+- Subagents in a remote workspace: their gate (useGoSubagentNativeTools)
+  sends no remote config yet.
+
+### Kill switches
+
+`ALMA_NODE_REMOTE_TOOLS=1` keeps every remote file tool in Node.
+Per tool: `ALMA_NODE_REMOTE_READ`, `ALMA_NODE_REMOTE_WRITE`,
+`ALMA_NODE_REMOTE_EDIT` (str_replace and hashline),
+`ALMA_NODE_REMOTE_GREP`, `ALMA_NODE_REMOTE_GLOB`.
+
+### Tests
+
+**Contract test.** `TestCtRemoteTools` (ct_remote_tools_test.go, golden
+testdata/remote_tools.golden, recorded in node mode on mac1). A fake ssh
+first on PATH runs the remote command locally, so the real
+alma-remote-daemon.mjs runs under the machine's node, with every rg
+directory taken off PATH (Grep takes the POSIX grep fallback on every
+machine). It logs which process started each daemon. Three turns:
+
+- read-only: Read (offset, absolute path with limit, `~/`, missing, a
+  directory), Grep (content with -i, a single file with a quote in its
+  name, files_with_matches, count with glob, missing path), Glob (`**`,
+  with stats, a sub-path);
+- writes: Write (new nested file, overwrite), Edit (match, no match,
+  missing file);
+- hashline on: Read, a 3-op Edit, a stale tag.
+
+The golden records each tool result and the workspace tree afterwards.
+Lists are sorted (readdir order differs between file systems).
+
+| Mode | Result |
+| --- | --- |
+| node | green (recorded); only node started a daemon |
+| go | green; the Go server ran the daemon and the greps, and Node only the handed-back calls |
+| go-proxy | green; only node started a daemon |
+| `ALMA_NODE_REMOTE_TOOLS=1` | green; only node started a daemon |
+
+**Sabotage.** Each one turned go mode red on the expected lines only:
+
+- a byte appended in readAll (Read, Edit previews, hashline Read);
+- a byte appended in writeAll (the written files);
+- an extra line in remoteRg's output (every Grep);
+- a changed Glob type.
+
+**Unit tests.** native_remote_test.go covers remoteRel, remoteResolve and
+the Grep script byte for byte. daemon_test.go pins the embedded daemon to
+electron/remote/alma-remote-daemon.mjs.
+
+**Finding (not fixed here).** A `Write` with `create_directories:false`
+into a missing directory succeeds in a Node turn but fails with ENOENT
+when the Go turn hands it to Node through /turn/tool, kill switch on or
+not. It is left out of the golden.

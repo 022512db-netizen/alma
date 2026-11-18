@@ -26,6 +26,9 @@ import (
 const nativeWindows = true
 
 func (w *nativeWorkspace) resolve(target string) (string, error) {
+	if w.remote != nil {
+		return w.remoteResolve(target)
+	}
 	if jsTrim(target) == "" {
 		return "", errNativeFallback
 	}
@@ -55,6 +58,9 @@ func (w *nativeWorkspace) resolve(target string) (string, error) {
 
 // rel is path.win32.relative(root, p) || '.': another drive gives p itself.
 func (w *nativeWorkspace) rel(p string) string {
+	if w.remote != nil {
+		return w.remoteRel(p)
+	}
 	r, err := filepath.Rel(w.root, p)
 	if err != nil {
 		return p

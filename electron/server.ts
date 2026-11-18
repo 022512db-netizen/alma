@@ -3368,6 +3368,27 @@ function goNativeToolSearchConfig(): { toolSearch?: Record<string, unknown> } {
  * RTK. Empty (Bash stays in Node) when stored secrets exist (their output is
  * redacted in Node) or the shell is not bash.
  */
+// go-bridge(remote tools): in a remote (ssh) workspace Go runs Read, Write, Edit, Grep and Glob over its own
+// remote daemon (server-go/internal/turns/native_remote.go); ALMA_NODE_REMOTE_TOOLS=1, or one kind's
+// ALMA_NODE_REMOTE_<KIND>=1, keeps them here. The root must be absolute on the host: `~` is the host's.
+const GO_REMOTE_TOOL_SWITCHES: ReadonlyArray<[string, string]> = [
+    ['Read', 'ALMA_NODE_REMOTE_READ'],
+    ['Write', 'ALMA_NODE_REMOTE_WRITE'],
+    ['Edit', 'ALMA_NODE_REMOTE_EDIT'],
+    ['EditHashline', 'ALMA_NODE_REMOTE_EDIT'],
+    ['Grep', 'ALMA_NODE_REMOTE_GREP'],
+    ['Glob', 'ALMA_NODE_REMOTE_GLOB'],
+];
+function goNativeRemoteConfig(root: string | undefined, hostId: string | null): { remote?: { root: string; hostId: string; kinds: string[] } } {
+    if (!root || !hostId || !root.startsWith('/') || process.env.ALMA_NODE_REMOTE_TOOLS === '1') return {};
+    const kinds = GO_REMOTE_TOOL_SWITCHES.filter(([, env]) => process.env[env] !== '1').map(([kind]) => kind);
+    return kinds.length ? { remote: { root, hostId, kinds } } : {};
+}
+function goNativeRemoteAllows(kind: string, cfg: Record<string, unknown>): boolean {
+    const remote = cfg.remote as { kinds?: unknown } | undefined;
+    return !!remote && Array.isArray(remote.kinds) && remote.kinds.includes(kind);
+}
+
 function goNativeBashConfig(threadId: string): { bash?: Record<string, unknown> } {
     if (process.env.ALMA_GO_NATIVE_BASH === '0') return {};
     try {
@@ -16929,13 +16950,20 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 // run_script: Go asks for approval and runs the Bun sandbox; the session its almaTool() calls use stays here (native_runscript.go).
                 if (GO_TOOL_APPROVAL_URL && process.env.ALMA_NODE_RUN_SCRIPT !== '1')
                     Object.assign(ask, { runScript: typeof turn.opts?.source === 'string' ? { source: turn.opts.source } : {} });
-                const local =
-                    !!root &&
-                    path.isAbsolute(root) &&
-                    // The host lookup can find a remote host for a path with no explicit workspaceHostId.
-                    !runWithWorkspace(root, () => getWorkspaceHostId(), turn.workspaceHostId);
+                // The host lookup can find a remote host for a path with no explicit workspaceHostId.
+                const hostId = root ? runWithWorkspace(root, () => getWorkspaceHostId(), turn.workspaceHostId) : null;
+                const local = !!root && path.isAbsolute(root) && !hostId;
                 // Skill needs no root either, but a remote workspace's project skills are on its host.
-                if (!local) return { ...toolTimeoutSettings(), overflow: OVERFLOW_ENABLED, ...web, ...ask, ...(root ? {} : goNativeSkillsConfig(turn.threadId)), ...goNativeToolSearchConfig() };
+                if (!local)
+                    return {
+                        ...toolTimeoutSettings(),
+                        overflow: OVERFLOW_ENABLED,
+                        ...web,
+                        ...ask,
+                        ...(root ? {} : goNativeSkillsConfig(turn.threadId)),
+                        ...goNativeToolSearchConfig(),
+                        ...goNativeRemoteConfig(root, hostId),
+                    };
                 return {
                     root,
                     ...toolTimeoutSettings(),
@@ -16981,7 +17009,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                       : kind.startsWith('PresentationList')
                         ? cfg.presentation !== undefined
                       : cfg.root === undefined
-                        ? false
+                        ? goNativeRemoteAllows(kind, cfg) &&
+                          (kind === 'EditHashline' ? cfg.hashline !== undefined : kind !== 'Read' || !isHashlineEnabled() || cfg.hashline !== undefined)
                         : kind === 'Bash' || kind === 'BashOutput' || kind === 'KillShell'
                           ? cfg.bash !== undefined
                           : kind === 'EditHashline'

@@ -11,6 +11,7 @@ package remotehosts
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -154,15 +155,28 @@ func resetControlMaster(h host) {
 // execOnHost is execOnHost(): `sh -c '<script>'` on the host, killed after
 // timeout; ssh's own 255 is a failed connection.
 func execOnHost(h host, script string, timeout time.Duration, st *marks) (execResult, error) {
+	out, errb, code, err := execOnHostRaw(h, script, nil, timeout, st)
+	if err != nil {
+		return execResult{}, err
+	}
+	return execResult{stdout: jsonx.DecodeUTF8(out), stderr: jsonx.DecodeUTF8(errb), code: code}, nil
+}
+
+// execOnHostRaw is execOnHost with opts.stdin (nil: none) and the raw
+// stdout/stderr bytes.
+func execOnHostRaw(h host, script string, stdin []byte, timeout time.Duration, st *marks) (stdout, stderr []byte, code int, err error) {
 	args := append(buildSshArgs(h), h.target, "sh -c "+shq(script))
 	cmd := exec.Command(sshBin(), args...)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
+	if stdin != nil {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
 	if err := cmd.Start(); err != nil {
 		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
-			return execResult{}, errors.New("The `ssh` binary was not found on this machine. Install OpenSSH client to use remote projects.")
+			return nil, nil, 0, errors.New("The `ssh` binary was not found on this machine. Install OpenSSH client to use remote projects.")
 		}
-		return execResult{}, err
+		return nil, nil, 0, err
 	}
 	done := make(chan struct{})
 	go func() { cmd.Wait(); close(done) }()
@@ -172,20 +186,19 @@ func execOnHost(h host, script string, timeout time.Duration, st *marks) (execRe
 		cmd.Process.Kill()
 		st.fail(fmt.Sprintf("SSH command timed out after %ds", secs))
 		go resetControlMaster(h)
-		return execResult{}, fmt.Errorf("SSH command on %s timed out after %ds", h.name, secs)
+		return nil, nil, 0, fmt.Errorf("SSH command on %s timed out after %ds", h.name, secs)
 	case <-done:
 	}
-	code := cmd.ProcessState.ExitCode()
-	stderr := jsonx.DecodeUTF8(errb.Bytes())
+	code = cmd.ProcessState.ExitCode()
 	if code == 255 {
-		msg := jsonx.TrimJS(stderr)
+		msg := jsonx.TrimJS(jsonx.DecodeUTF8(errb.Bytes()))
 		if msg == "" {
 			msg = "SSH connection failed"
 		}
 		st.fail(msg)
-		return execResult{}, fmt.Errorf("SSH connection to %s failed: %s", h.name, classifySshError(msg))
+		return nil, nil, 0, fmt.Errorf("SSH connection to %s failed: %s", h.name, classifySshError(msg))
 	}
-	return execResult{stdout: jsonx.DecodeUTF8(out.Bytes()), stderr: stderr, code: code}, nil
+	return out.Bytes(), errb.Bytes(), code, nil
 }
 
 // testConnection is testConnection(): the answer, the marks and the
@@ -326,7 +339,14 @@ func browseDirectory(h host, target string, st *marks) (*jsonx.Object, error) {
 
 // hostByID is getRemoteHostById(id) (nil, not there).
 func (s *Service) hostByID(id string) (*host, error) {
-	row, err := table.One(s.db(), `WHERE "id" = ?`, id)
+	return lookupHost(s.db(), id)
+}
+
+func lookupHost(db *sql.DB, id string) (*host, error) {
+	if db == nil {
+		return nil, errors.New("remotehosts: no database")
+	}
+	row, err := table.One(db, `WHERE "id" = ?`, id)
 	if err != nil || row == nil {
 		return nil, err
 	}

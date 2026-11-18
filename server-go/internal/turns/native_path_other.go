@@ -12,6 +12,9 @@ import (
 const nativeWindows = false
 
 func (w *nativeWorkspace) resolve(target string) (string, error) {
+	if w.remote != nil {
+		return w.remoteResolve(target)
+	}
 	if jsTrim(target) == "" {
 		return "", errNativeFallback
 	}
@@ -30,6 +33,9 @@ func (w *nativeWorkspace) resolve(target string) (string, error) {
 }
 
 func (w *nativeWorkspace) rel(p string) string {
+	if w.remote != nil {
+		return w.remoteRel(p)
+	}
 	r, err := filepath.Rel(w.root, p)
 	if err != nil || r == "" {
 		return "."
