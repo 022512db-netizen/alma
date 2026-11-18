@@ -174,6 +174,35 @@ final class NetworkWatch: @unchecked Sendable {
     }
 }
 
+/// The candidate that answered, and whether it is the Mac's tailnet address.
+struct LanReach: Sendable, Equatable {
+    let host: String
+    let tailnet: Bool
+}
+
+/// LAN hosts always win over the relay. A tailnet address is a road through
+/// the internet, often relayed by Tailscale's DERP far from home, and can be
+/// slower than Alma's relay: it is taken only when its round trip (the
+/// handshake's hi → hi, the same measure the relay's dial gives) is no
+/// slower than the relay's, and left again only when the relay is clearly
+/// faster, so two close roads don't flap.
+enum RouteChoice {
+    /// The tailnet must be this much slower than the relay before the tunnel leaves it.
+    static let switchBackMargin = 1.3
+
+    /// Take the tailnet over the relay? Unmeasured relay: yes, as before
+    /// (the check on the tailnet road measures it and moves if it must).
+    static func preferTailnet(tailnetRTT: Duration, relayRTT: Duration?) -> Bool {
+        guard let relayRTT else { return true }
+        return tailnetRTT <= relayRTT
+    }
+
+    /// On the tailnet: is the relay faster by more than the margin?
+    static func relayClearlyFaster(directRTT: Duration, relayRTT: Duration) -> Bool {
+        directRTT > relayRTT * switchBackMargin
+    }
+}
+
 enum LanProbe {
     /// The first candidate host that accepts a TCP connection within
     /// `timeout`, all tried at once. A host on another network, a Mac that
@@ -183,9 +212,18 @@ enum LanProbe {
     /// The LAN `hosts` are tried first; the `tailnet` ones only when none of
     /// them answers.
     static func firstReachable(_ c: LanCandidates, timeout: Duration, overCellular: Bool = false) async -> String? {
-        if let host = await firstReachable(c.hosts, port: c.port, timeout: timeout, overCellular: overCellular) { return host }
-        guard !c.tailnet.isEmpty, !Task.isCancelled else { return nil }
-        return await firstReachable(c.tailnet, port: c.port, timeout: timeout, overCellular: overCellular)
+        await reach(c, timeout: timeout, overCellular: overCellular)?.host
+    }
+
+    /// `firstReachable`, telling a LAN host from a tailnet one. `lanOnly`
+    /// leaves the tailnet out (it was slower than the relay a moment ago,
+    /// or the question is whether the Mac is on this very network).
+    static func reach(_ c: LanCandidates, timeout: Duration, overCellular: Bool = false, lanOnly: Bool = false) async -> LanReach? {
+        if let host = await firstReachable(c.hosts, port: c.port, timeout: timeout, overCellular: overCellular) {
+            return LanReach(host: host, tailnet: false)
+        }
+        guard !lanOnly, !c.tailnet.isEmpty, !Task.isCancelled else { return nil }
+        return await firstReachable(c.tailnet, port: c.port, timeout: timeout, overCellular: overCellular).map { LanReach(host: $0, tailnet: true) }
     }
 
     private static func firstReachable(_ hosts: [String], port: Int, timeout: Duration, overCellular: Bool) async -> String? {

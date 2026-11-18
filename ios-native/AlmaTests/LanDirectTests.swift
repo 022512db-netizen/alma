@@ -64,4 +64,41 @@ final class LanDirectTests: XCTestCase {
         let atHome = await LanProbe.firstReachable(home, timeout: .milliseconds(400))
         XCTAssertEqual(atHome, "localhost", "at home the LAN host wins")
     }
+    func testTailnetIsTakenOnlyWhenNoSlowerThanTheRelay() {
+        // Phone in China, Mac and self-hosted relay at home in Japan: Tailscale on DERP.
+        XCTAssertFalse(RouteChoice.preferTailnet(tailnetRTT: .milliseconds(420), relayRTT: .milliseconds(90)))
+        XCTAssertTrue(RouteChoice.preferTailnet(tailnetRTT: .milliseconds(40), relayRTT: .milliseconds(90)))
+        XCTAssertTrue(RouteChoice.preferTailnet(tailnetRTT: .milliseconds(90), relayRTT: .milliseconds(90)), "a tie goes to the direct road")
+        XCTAssertTrue(RouteChoice.preferTailnet(tailnetRTT: .milliseconds(420), relayRTT: nil), "relay unmeasured: try direct, as before")
+    }
+
+    func testTheTailnetIsLeftOnlyForAClearlyFasterRelay() {
+        XCTAssertTrue(RouteChoice.relayClearlyFaster(directRTT: .milliseconds(420), relayRTT: .milliseconds(90)))
+        XCTAssertFalse(RouteChoice.relayClearlyFaster(directRTT: .milliseconds(110), relayRTT: .milliseconds(90)), "within the margin: no flap")
+        XCTAssertFalse(RouteChoice.relayClearlyFaster(directRTT: .milliseconds(116), relayRTT: .milliseconds(90)))
+        XCTAssertTrue(RouteChoice.relayClearlyFaster(directRTT: .milliseconds(118), relayRTT: .milliseconds(90)))
+        // Between taking the tailnet (≤ relay) and leaving it (> 1.3× relay)
+        // lies a band where the road stays whichever it is on.
+        let tailnet = Duration.milliseconds(100), relay = Duration.milliseconds(90)
+        XCTAssertFalse(RouteChoice.preferTailnet(tailnetRTT: tailnet, relayRTT: relay))
+        XCTAssertFalse(RouteChoice.relayClearlyFaster(directRTT: tailnet, relayRTT: relay))
+    }
+
+    func testReachTellsTheTailnetApart() async throws {
+        let listener = try NWListener(using: .tcp, on: .any)
+        listener.newConnectionHandler = { $0.cancel() }
+        let ready = expectation(description: "listening")
+        listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
+        listener.start(queue: .global())
+        defer { listener.cancel() }
+        await fulfillment(of: [ready], timeout: 5)
+        let port = Int(try XCTUnwrap(listener.port?.rawValue))
+        let away = LanCandidates(port: port, hosts: ["192.0.2.1"], tailnet: ["127.0.0.1"])
+        let reach = await LanProbe.reach(away, timeout: .milliseconds(400))
+        XCTAssertEqual(reach, LanReach(host: "127.0.0.1", tailnet: true))
+        let lanOnly = await LanProbe.reach(away, timeout: .milliseconds(400), lanOnly: true)
+        XCTAssertNil(lanOnly, "a tailnet found slower is left out")
+        let home = await LanProbe.reach(LanCandidates(port: port, hosts: ["localhost"], tailnet: ["127.0.0.1"]), timeout: .milliseconds(400))
+        XCTAssertEqual(home, LanReach(host: "localhost", tailnet: false))
+    }
 }

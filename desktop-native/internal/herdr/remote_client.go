@@ -48,6 +48,7 @@ type RemoteClient struct {
 	state   string
 	conn    *websocket.Conn
 	sess    *rmtSession
+	rtt     time.Duration
 	epoch   int
 	counter int
 	ready   chan struct{}
@@ -101,6 +102,14 @@ func (c *RemoteClient) emit(state, err string) {
 }
 
 // Connect dials and handshakes, or waits for the dial under way.
+// RTT is the handshake's round trip to the host (hello to hello); zero
+// before the client was ever ready.
+func (c *RemoteClient) RTT() time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.rtt
+}
+
 func (c *RemoteClient) Connect(ctx context.Context) error {
 	c.mu.Lock()
 	switch c.state {
@@ -168,6 +177,7 @@ func (c *RemoteClient) dial(epoch int) {
 		return
 	}
 	c.conn, c.sess, c.state, c.lastErr = conn, sess, RemoteReady, ""
+	c.rtt = sess.rtt
 	close(c.ready)
 	c.mu.Unlock()
 	c.emit(RemoteReady, "")

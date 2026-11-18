@@ -33,6 +33,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/coder/websocket"
 )
@@ -116,10 +117,12 @@ type rmtFrame = map[string]any
 // rmtSession is the established channel: AeadStream each way.
 type rmtSession struct {
 	binary bool
-	seal   cipher.AEAD
-	open   cipher.AEAD
-	mu     sync.Mutex
-	ctr    uint64
+	// rtt runs from sending our hello to the peer's: one round trip to the host.
+	rtt  time.Duration
+	seal cipher.AEAD
+	open cipher.AEAD
+	mu   sync.Mutex
+	ctr  uint64
 }
 
 func (s *rmtSession) sealFrame(f rmtFrame) []byte {
@@ -276,6 +279,7 @@ func rmtInitiate(ctx context.Context, c rmtConn, code string) (*rmtSession, erro
 	if err := rmtWriteJSON(ctx, c, rmtHello{T: "hi", EPK: rmtB64(epk), N: rmtB64(nonce), Bin: 1}); err != nil {
 		return nil, err
 	}
+	helloSent := time.Now()
 	for {
 		h, err := rmtReadHello(ctx, c)
 		if err != nil {
@@ -283,6 +287,7 @@ func rmtInitiate(ctx context.Context, c rmtConn, code string) (*rmtSession, erro
 		}
 		switch h.T {
 		case "hi":
+			rtt := time.Since(helloSent)
 			peer, err1 := rmtUnB64(h.EPK)
 			nR, err2 := rmtUnB64(h.N)
 			cr, err3 := rmtUnB64(h.CR)
@@ -301,7 +306,7 @@ func rmtInitiate(ctx context.Context, c rmtConn, code string) (*rmtSession, erro
 				return nil, err
 			}
 			// The initiator sends with c2s and receives with s2c.
-			return &rmtSession{binary: h.Bin == 1, seal: rmtGCM(k.c2s), open: rmtGCM(k.s2c)}, nil
+			return &rmtSession{binary: h.Bin == 1, rtt: rtt, seal: rmtGCM(k.c2s), open: rmtGCM(k.s2c)}, nil
 		case "err":
 			if h.Message == RemotePairingReplaced && h.Proof != "" {
 				if p, err := rmtUnB64(h.Proof); err == nil && hmac.Equal(p, rmtReplacedProof(code, nonce)) {

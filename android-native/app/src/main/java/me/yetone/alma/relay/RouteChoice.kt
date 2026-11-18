@@ -1,0 +1,23 @@
+package me.yetone.alma.relay
+
+/**
+ * LAN hosts always win over the relay. A tailnet address is a road through
+ * the internet, often relayed by Tailscale's DERP far from home, and can be
+ * slower than Alma's relay: it is taken only when its round trip (the
+ * handshake's hi → hi, the same measure the relay's dial gives) is no slower
+ * than the relay's, and left again only when the relay is clearly faster, so
+ * two close roads don't flap.
+ */
+object RouteChoice {
+    /** The tailnet must be this much slower than the relay before the tunnel leaves it. */
+    const val SWITCH_BACK_MARGIN = 1.3
+
+    /** Take the tailnet over the relay? Unmeasured relay: yes, as before (the
+     *  check on the tailnet road measures it and moves if it must). */
+    fun preferTailnet(tailnetRttMs: Long, relayRttMs: Long?): Boolean =
+        relayRttMs == null || tailnetRttMs <= relayRttMs
+
+    /** On the tailnet: is the relay faster by more than the margin? */
+    fun relayClearlyFaster(directRttMs: Long, relayRttMs: Long): Boolean =
+        directRttMs > relayRttMs * SWITCH_BACK_MARGIN
+}

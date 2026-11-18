@@ -173,6 +173,14 @@ actor RelayTunnel {
     /// Local Network permission denied) is not tried again on connect for
     /// this long, so a relay connect never pays the probe twice in a row.
     static let lanFailureMemory: Duration = .seconds(180)
+    /// A tailnet road found slower than the relay is left out of the direct
+    /// checks on that network for this long.
+    static let tailnetSlowMemory: Duration = .seconds(300)
+    /// A relay round trip older than this no longer speaks for the relay.
+    static let relayRTTMaxAge: Duration = .seconds(900)
+    /// On the tailnet road, when to time the relay against it.
+    static let relayCheckDelays: [Duration] = [.seconds(15)]
+    static let relayCheckInterval: Duration = .seconds(300)
     /// A direct link that dies this soon after its handshake counts as a
     /// direct failure too. The handshake alone proves little: when the LAN
     /// socket dropped right after it (a firewall or access point killing the
@@ -241,6 +249,15 @@ actor RelayTunnel {
     private var lastNetwork: NetworkSnapshot?
     /// Network key → when the direct road last failed on it.
     private var lanFailures: [String: ContinuousClock.Instant] = [:]
+    /// Network key → the relay's last handshake round trip there.
+    private var relayRTTs: [String: (rtt: Duration, at: ContinuousClock.Instant)] = [:]
+    /// Network key → when its tailnet road was last found slower than the relay.
+    private var tailnetSlow: [String: ContinuousClock.Instant] = [:]
+    /// The ready link runs to the Mac's tailnet address.
+    private var onTailnet = false
+    /// The direct link's latest round trips (handshake, then heartbeat pings).
+    private var directRTTs: [Duration] = []
+    private var relayCheck: Task<Void, Never>?
     /// When the current link was installed; nil while there is none.
     private var installedAt: ContinuousClock.Instant?
     private var lanUpgrade: Task<Void, Never>?
@@ -445,16 +462,24 @@ actor RelayTunnel {
             return nil
         }
         let started = ContinuousClock.now
-        guard let host = await LanProbe.firstReachable(candidates, timeout: Self.probeTimeout(net), overCellular: net.tunnelOnly) else {
+        guard let reach = await LanProbe.reach(candidates, timeout: Self.probeTimeout(net), overCellular: net.tunnelOnly, lanOnly: tailnetIsSlow(net)) else {
             Log.relay.info("route: relay (Mac not reachable on the LAN: \(candidates.allHosts.joined(separator: ", ")):\(candidates.port))")
             noteLanFailure(net)
             return nil
         }
+        let host = reach.host
         guard epoch == myEpoch, let url = candidates.url(host: host) else { return nil }
         do {
-            let link = try await dial(url, route: .direct, timeout: Self.handshakeTimeout(net), overCellular: net.tunnelOnly)
+            var link = try await dial(url, route: .direct, timeout: Self.handshakeTimeout(net), overCellular: net.tunnelOnly)
+            link.tailnet = reach.tailnet
             lanFailures[net.key] = nil
-            Log.relay.info("route: direct via \(host):\(candidates.port) in \(ContinuousClock.now - started)")
+            if reach.tailnet, !RouteChoice.preferTailnet(tailnetRTT: link.rtt, relayRTT: relayRTT(net)) {
+                Log.relay.info("route: relay (tailnet \(host) answers in \(link.rtt), the relay in \(self.relayRTT(net).map(String.init(describing:)) ?? "?"))")
+                tailnetSlow[net.key] = .now
+                link.cancel()
+                return nil
+            }
+            Log.relay.info("route: direct via \(host):\(candidates.port) in \(ContinuousClock.now - started) (rtt \(link.rtt)\(reach.tailnet ? ", tailnet" : ""))")
             return link
         } catch {
             guard epoch == myEpoch else { return nil }
@@ -474,6 +499,17 @@ actor RelayTunnel {
 
     private func noteLanFailure(_ net: NetworkSnapshot) {
         lanFailures[net.key] = .now
+    }
+
+    /// The relay's round trip on this network, while it is recent enough to count.
+    private func relayRTT(_ net: NetworkSnapshot) -> Duration? {
+        guard let r = relayRTTs[net.key], ContinuousClock.now - r.at < Self.relayRTTMaxAge else { return nil }
+        return r.rtt
+    }
+
+    private func tailnetIsSlow(_ net: NetworkSnapshot) -> Bool {
+        guard let at = tailnetSlow[net.key] else { return false }
+        return ContinuousClock.now - at < Self.tailnetSlowMemory
     }
 
     private func waitReady() async throws {
@@ -507,6 +543,10 @@ actor RelayTunnel {
         heartbeat = nil
         lanUpgrade?.cancel()
         lanUpgrade = nil
+        relayCheck?.cancel()
+        relayCheck = nil
+        onTailnet = false
+        directRTTs = []
         task?.cancel(with: .normalClosure, reason: nil)
         task = nil
         session?.invalidateAndCancel()
@@ -552,6 +592,10 @@ actor RelayTunnel {
         let binary: Bool
         let streamedBodies: Bool
         let responseWindow: Bool
+        /// From sending our hello to the Mac's: one round trip to the Mac.
+        let rtt: Duration
+        /// Dialled to the Mac's tailnet address.
+        var tailnet = false
 
         func cancel() {
             task.cancel(with: .normalClosure, reason: nil)
@@ -644,6 +688,7 @@ actor RelayTunnel {
                 } catch {
                     throw DialError.unreachable(status: (task.response as? HTTPURLResponse)?.statusCode, error)
                 }
+                let helloSent = ContinuousClock.now
                 while true {
                     let message: URLSessionWebSocketTask.Message
                     do { message = try await task.receive() } catch {
@@ -656,6 +701,7 @@ actor RelayTunnel {
                           let t = obj["t"] as? String else { continue }
                     switch t {
                     case "hi":
+                        let rtt = ContinuousClock.now - helloSent
                         guard let epk = (obj["epk"] as? String).flatMap(Base64URL.decode),
                               let n = (obj["n"] as? String).flatMap(Base64URL.decode),
                               let cr = (obj["cr"] as? String).flatMap(Base64URL.decode) else {
@@ -689,7 +735,7 @@ actor RelayTunnel {
                         let streamed = (obj[InnerFrame.streamedBodiesField] as? Int) == 1
                         let windowed = (obj[InnerFrame.responseWindowField] as? Int) == 1
                         return Link(task: task, session: session, route: route, send: AeadStream(key: k.c2s), recv: AeadStream(key: k.s2c),
-                                    binary: binary, streamedBodies: streamed, responseWindow: windowed)
+                                    binary: binary, streamedBodies: streamed, responseWindow: windowed, rtt: rtt)
                     case "err":
                         if obj["message"] as? String == "pairing-replaced",
                            let proof = (obj["proof"] as? String).flatMap(Base64URL.decode),
@@ -735,6 +781,9 @@ actor RelayTunnel {
         responseAcks = ResponseAcks()
         lastProgress = .now
         installedAt = .now
+        onTailnet = link.route == .direct && link.tailnet
+        directRTTs = link.route == .direct ? [link.rtt] : []
+        if link.route == .relay, let net = network.current { relayRTTs[net.key] = (link.rtt, .now) }
         let task = link.task
         let closed = link.route == .relay ? String(localized: "Relay tunnel closed") : String(localized: "Direct connection closed")
         receiveLoop = Task { [weak self] in
@@ -766,6 +815,7 @@ actor RelayTunnel {
     /// keep looking for it nearby.
     private func afterReady(epoch e: Int) async {
         await refreshLanCandidates()
+        if epoch == e, route == .direct, onTailnet { startRelayCheck(epoch: e) }
         guard epoch == e, route == .relay else { return }
         await tryDirect(trigger: "ready")
         guard epoch == e, route == .relay else { return }
@@ -816,13 +866,14 @@ actor RelayTunnel {
         tryingDirect = true
         defer { tryingDirect = false }
         let myEpoch = epoch
-        guard let host = await LanProbe.firstReachable(candidates, timeout: Self.probeTimeout(net), overCellular: net.tunnelOnly) else {
+        guard let reach = await LanProbe.reach(candidates, timeout: Self.probeTimeout(net), overCellular: net.tunnelOnly, lanOnly: tailnetIsSlow(net)) else {
             Log.relay.debug("direct check (\(trigger)): Mac not reachable on the LAN")
             noteLanFailure(net)
             return
         }
+        let host = reach.host
         guard epoch == myEpoch, let url = candidates.url(host: host) else { return }
-        let link: Link
+        var link: Link
         do {
             link = try await dial(url, route: .direct, timeout: Self.handshakeTimeout(net), overCellular: net.tunnelOnly)
         } catch {
@@ -831,8 +882,15 @@ actor RelayTunnel {
             noteLanFailure(net)
             return
         }
+        link.tailnet = reach.tailnet
         lanFailures[net.key] = nil
-        guard await waitForSwitchWindow(epoch: myEpoch) else {
+        if reach.tailnet, !RouteChoice.preferTailnet(tailnetRTT: link.rtt, relayRTT: relayRTT(net)) {
+            Log.relay.info("direct check (\(trigger)): tailnet \(host) answers in \(link.rtt), the relay in \(self.relayRTT(net).map(String.init(describing:)) ?? "?"); staying on the relay")
+            tailnetSlow[net.key] = .now
+            link.cancel()
+            return
+        }
+        guard await waitForSwitchWindow(epoch: myEpoch, on: .relay) else {
             Log.relay.info("direct check (\(trigger)): reachable via \(host), but the tunnel stayed busy; staying on the relay for now")
             link.cancel()
             return
@@ -851,11 +909,11 @@ actor RelayTunnel {
     /// Waiting it out kept a phone behind a VPN on a dead relay until the
     /// heartbeat tore it down, and the redial picked the relay again. An
     /// upload still draining (`uploading`) can be silent for good reason.
-    private func waitForSwitchWindow(epoch myEpoch: Int) async -> Bool {
+    private func waitForSwitchWindow(epoch myEpoch: Int, on from: TunnelRoute) async -> Bool {
         let started = ContinuousClock.now
         let deadline = started + Self.lanSwitchWait
         while true {
-            guard epoch == myEpoch, case .ready = state, route == .relay else { return false }
+            guard epoch == myEpoch, case .ready = state, route == from else { return false }
             if canSwitchRoute { return true }
             if !uploading, Self.relayStalled(lastProgress: lastProgress, waitStarted: started, now: .now) {
                 Log.relay.info("direct check: the relay sent nothing for \(Self.stalledRelaySwitchAfter) with \(self.httpCalls.count) requests and \(self.pendingOpens.count) opens waiting; switching anyway")
@@ -877,6 +935,61 @@ actor RelayTunnel {
     private var canSwitchRoute: Bool {
         let draining = lastBulkSend.map { ContinuousClock.now - $0 < Self.switchSendGrace } ?? false
         return httpCalls.isEmpty && pendingOpens.isEmpty && !draining
+    }
+
+    /// On the tailnet road, time the relay now and then: a Tailscale path
+    /// that fell back to DERP far from home can be slower than the relay.
+    private func startRelayCheck(epoch e: Int) {
+        relayCheck?.cancel()
+        relayCheck = Task(priority: .utility) { [weak self] in
+            var round = 0
+            while !Task.isCancelled {
+                let delays = Self.relayCheckDelays
+                try? await Task.sleep(for: round < delays.count ? delays[round] : Self.relayCheckInterval)
+                round += 1
+                guard !Task.isCancelled, let self, await self.epoch == e else { return }
+                await self.tryRelay()
+            }
+        }
+    }
+
+    /// Dial the relay beside the tailnet link and take it if it is clearly
+    /// faster (`RouteChoice.relayClearlyFaster`); otherwise drop it.
+    private func tryRelay() async {
+        guard case .ready = state, route == .direct, onTailnet, !tryingDirect,
+              let net = network.current, let url = relayURL, let directRTT = directRTTs.min() else { return }
+        tryingDirect = true
+        defer { tryingDirect = false }
+        let myEpoch = epoch
+        let link: Link
+        do {
+            link = try await dial(url, route: .relay, timeout: Self.relayHandshakeTimeout)
+        } catch {
+            Log.relay.debug("relay check: dial failed: \(Self.describe(error))")
+            return
+        }
+        guard epoch == myEpoch else { link.cancel(); return }
+        relayRTTs[net.key] = (link.rtt, .now)
+        guard RouteChoice.relayClearlyFaster(directRTT: directRTT, relayRTT: link.rtt) else {
+            Log.relay.debug("relay check: tailnet \(directRTT), relay \(link.rtt); staying on the tailnet")
+            link.cancel()
+            return
+        }
+        tailnetSlow[net.key] = .now
+        guard await waitForSwitchWindow(epoch: myEpoch, on: .direct) else {
+            Log.relay.info("relay check: the relay is faster, but the tunnel stayed busy; staying on the tailnet for now")
+            link.cancel()
+            return
+        }
+        Log.relay.info("route: tailnet → relay (tailnet \(directRTT), relay \(link.rtt))")
+        routeSwitch.mark(for: Self.routeSwitchWindow)
+        teardown(reason: Self.routeSwitchReason)
+        install(link)
+    }
+
+    private func noteDirectRTT(_ rtt: Duration, epoch e: Int) {
+        guard epoch == e, route == .direct else { return }
+        directRTTs = Array((directRTTs + [rtt]).suffix(3))
     }
 
     private func watchNetwork() {
@@ -960,8 +1073,9 @@ actor RelayTunnel {
                 guard !Task.isCancelled, let self else { return }
                 guard await self.epoch == myEpoch else { return }
                 let pinged = ContinuousClock.now
-                let alive = await Self.ping(task, timeout: Self.pongTimeout)
+                let (alive, rtt) = await Self.timedPing(task, timeout: Self.pongTimeout)
                 guard !Task.isCancelled, await self.epoch == myEpoch else { return }
+                if let rtt { await self.noteDirectRTT(rtt, epoch: myEpoch) }
                 if !alive, await self.isBusy(since: pinged) {
                     Log.relay.info("heartbeat pong late while a send is in flight; keeping the tunnel")
                     continue
@@ -1014,7 +1128,7 @@ actor RelayTunnel {
         tryingDirect = true
         defer { tryingDirect = false }
         let myEpoch = epoch
-        guard let host = await LanProbe.firstReachable(candidates, timeout: Self.lanProbeTimeout),
+        guard let host = await LanProbe.reach(candidates, timeout: Self.lanProbeTimeout, lanOnly: true)?.host,
               epoch == myEpoch else { return }
         Log.relay.info("route: Mac answers at \(host) on the LAN; dropping the pending relay dial")
         teardown(reason: Self.routeSwitchReason)
@@ -1075,27 +1189,39 @@ actor RelayTunnel {
     /// True when the edge answers the ping in time. The completion handler
     /// of a ping on a dead path may never fire, so it is polled, not awaited.
     private nonisolated static func ping(_ task: URLSessionWebSocketTask, timeout: Duration) async -> Bool {
+        await timedPing(task, timeout: timeout).alive
+    }
+
+    /// `ping`, with the round trip when the pong came (on the direct road
+    /// the pong is the Mac's own; on the relay, only the edge's).
+    private nonisolated static func timedPing(_ task: URLSessionWebSocketTask, timeout: Duration) async -> (alive: Bool, rtt: Duration?) {
         let result = PingResult()
+        let sent = ContinuousClock.now
         task.sendPing { error in result.set(error == nil) }
         // Counted in running time: a ping sent just before the app froze
         // gets its full timeout after the thaw (see `frozenSlack`).
         let step: Duration = .milliseconds(100)
         var awake: Duration = .zero
+        func outcome(_ v: Bool) -> (alive: Bool, rtt: Duration?) {
+            (v, v ? result.at.map { $0 - sent } : nil)
+        }
         while awake < timeout {
-            if let v = result.value { return v }
+            if let v = result.value { return outcome(v) }
             let t0 = ContinuousClock.now
             try? await Task.sleep(for: step)
-            if Task.isCancelled { return true }
+            if Task.isCancelled { return (true, nil) }
             awake += awakeTime(step, took: ContinuousClock.now - t0)
         }
-        return result.value ?? false
+        return outcome(result.value ?? false)
     }
 
     private final class PingResult: @unchecked Sendable {
         private let lock = NSLock()
         private var stored: Bool?
+        private var answered: ContinuousClock.Instant?
         var value: Bool? { lock.lock(); defer { lock.unlock() }; return stored }
-        func set(_ v: Bool) { lock.lock(); stored = v; lock.unlock() }
+        var at: ContinuousClock.Instant? { lock.lock(); defer { lock.unlock() }; return answered }
+        func set(_ v: Bool) { lock.lock(); stored = v; answered = .now; lock.unlock() }
     }
 
     private func dispatch(_ frame: [String: Any]) {

@@ -144,6 +144,15 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     private var watchingNetwork = false
     private var lastNetwork: NetworkSnapshot? = null
     private val lanFailures = mutableMapOf<String, Long>()
+    /** Network key → the relay's last handshake round trip there (ms) and when. */
+    private val relayRtts = mutableMapOf<String, Pair<Long, Long>>()
+    /** Network key → when its tailnet road was last found slower than the relay. */
+    private val tailnetSlow = mutableMapOf<String, Long>()
+    /** The ready link runs to the Mac's tailnet address. */
+    private var onTailnet = false
+    /** The direct link's latest round trips (handshake, then heartbeat pings), ms. */
+    private var directRtts = listOf<Long>()
+    private var relayCheck: Job? = null
     /** When the current link was installed; null while there is none. */
     private var installedAt: Long? = null
     private var lanUpgrade: Job? = null
@@ -206,6 +215,14 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         /** How long a switch waits for a moment with nothing in flight. */
         const val LAN_SWITCH_WAIT = 15_000L
         const val LAN_FAILURE_MEMORY = 180_000L
+        /** A tailnet road found slower than the relay is left out of the
+         *  direct checks on that network for this long. */
+        const val TAILNET_SLOW_MEMORY = 300_000L
+        /** A relay round trip older than this no longer speaks for the relay. */
+        const val RELAY_RTT_MAX_AGE = 900_000L
+        /** On the tailnet road, when to time the relay against it. */
+        val RELAY_CHECK_DELAYS = listOf(15_000L)
+        const val RELAY_CHECK_INTERVAL = 300_000L
         /**
          * A direct link that dies this soon after its handshake counts as a
          * direct failure too. The handshake alone proves little: when the LAN
@@ -407,7 +424,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             return null
         }
         val started = now()
-        val reach = LanProbe.reach(candidates, net, probeTimeout(net))
+        val reach = LanProbe.reach(candidates, net, probeTimeout(net), lanOnly = tailnetIsSlow(net))
         if (reach == null) {
             Log.relay.info("route: relay (Mac not reachable on the LAN: ${(candidates.hosts + candidates.tailnet).joinToString(", ")}:${candidates.port})")
             noteLanFailure(net)
@@ -417,9 +434,15 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         if (epoch != myEpoch) return null
         val url = candidates.url(host) ?: return null
         return try {
-            val l = dial(url, TunnelRoute.Direct, handshakeTimeout(net), net.copy(network = reach.network))
+            val l = dial(url, TunnelRoute.Direct, handshakeTimeout(net), net.copy(network = reach.network)).also { it.tailnet = reach.tailnet }
             lanFailures.remove(net.key)
-            Log.relay.info("route: direct via $host:${candidates.port} in ${now() - started}ms")
+            if (reach.tailnet && !RouteChoice.preferTailnet(l.rttMs, relayRtt(net))) {
+                Log.relay.info("route: relay (tailnet $host answers in ${l.rttMs}ms, the relay in ${relayRtt(net)}ms)")
+                tailnetSlow[net.key] = now()
+                l.ws.cancel()
+                return null
+            }
+            Log.relay.info("route: direct via $host:${candidates.port} in ${now() - started}ms (rtt ${l.rttMs}ms${if (reach.tailnet) ", tailnet" else ""})")
             l
         } catch (e: Throwable) {
             if (epoch != myEpoch) return null
@@ -432,6 +455,13 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     private fun noteLanFailure(net: NetworkSnapshot) {
         lanFailures[net.key] = now()
     }
+
+    /** The relay's round trip on this network, while it is recent enough to count. */
+    private fun relayRtt(net: NetworkSnapshot): Long? =
+        relayRtts[net.key]?.takeIf { now() - it.second < RELAY_RTT_MAX_AGE }?.first
+
+    private fun tailnetIsSlow(net: NetworkSnapshot): Boolean =
+        tailnetSlow[net.key]?.let { now() - it < TAILNET_SLOW_MEMORY } ?: false
 
     private suspend fun waitReady() {
         when (val s = state) {
@@ -490,6 +520,9 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         receiveLoop?.cancel(); receiveLoop = null
         heartbeat?.cancel(); heartbeat = null
         lanUpgrade?.cancel(); lanUpgrade = null
+        relayCheck?.cancel(); relayCheck = null
+        onTailnet = false
+        directRtts = emptyList()
         link?.cancel(); link = null
         sendStream = null
         recvStream = null
@@ -515,7 +548,11 @@ class RelayTunnel(private val origin: URI, private val code: String) {
 
     // MARK: Dial
 
-    private class Link(val ws: WsLink, val route: TunnelRoute, val send: AeadStream, val recv: AeadStream, val responseWindow: Boolean)
+    /** `rttMs`: from sending our hello to the Mac's, one round trip to the Mac. */
+    private class Link(val ws: WsLink, val route: TunnelRoute, val send: AeadStream, val recv: AeadStream, val responseWindow: Boolean, val rttMs: Long) {
+        /** Dialled to the Mac's tailnet address. */
+        var tailnet = false
+    }
 
     private sealed class DialError(message: String, cause: Throwable? = null) : Exception(message, cause) {
         class Unreachable(val status: Int?, cause: Throwable) : DialError("unreachable", cause)
@@ -575,6 +612,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                 // `rw`: offer the response window (see ResponseAcks).
                 val hi = JsonValue.of("t" to "hi", "epk" to Base64URL.encode(myPub), "n" to Base64URL.encode(myNonce), RESPONSE_WINDOW_FIELD to 1)
                 if (!ws.sendText(hi.text)) throw DialError.Unreachable(null, Exception("send failed"))
+                val helloSent = now()
                 while (true) {
                     val m = ws.incoming.receiveCatching().getOrNull() ?: run {
                         Log.relay.error("tunnel receive failed during handshake")
@@ -588,6 +626,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                     val obj = JsonValue.parse(text) ?: continue
                     when (obj["t"]?.string) {
                         "hi" -> {
+                            val rtt = now() - helloSent
                             val epk = obj["epk"]?.string?.let { Base64URL.decode(it) }
                             val n = obj["n"]?.string?.let { Base64URL.decode(it) }
                             val cr = obj["cr"]?.string?.let { Base64URL.decode(it) }
@@ -606,7 +645,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                             }
                             // An older Mac ignores the offer and doesn't echo it: no window.
                             val windowed = obj[RESPONSE_WINDOW_FIELD]?.int == 1
-                            return@withTimeout Link(ws, route, AeadStream(k.c2s), AeadStream(k.s2c), windowed)
+                            return@withTimeout Link(ws, route, AeadStream(k.c2s), AeadStream(k.s2c), windowed, rtt)
                         }
                         "err" -> {
                             if (RelayCrypto.isPairingReplaced(obj, code, myNonce)) throw DialError.Replaced()
@@ -636,6 +675,9 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         responseAcks = ResponseAcks()
         lastProgress = now()
         installedAt = now()
+        onTailnet = l.route == TunnelRoute.Direct && l.tailnet
+        directRtts = if (l.route == TunnelRoute.Direct) listOf(l.rttMs) else emptyList()
+        if (l.route == TunnelRoute.Relay) network.current?.let { relayRtts[it.key] = l.rttMs to now() }
         val closed = if (l.route == TunnelRoute.Relay) "Relay tunnel closed" else "Direct connection closed"
         receiveLoop = scope.launch {
             for (m in l.ws.incoming) {
@@ -661,6 +703,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
 
     private suspend fun afterReady(e: Int) {
         refreshLanCandidates()
+        if (epoch == e && route == TunnelRoute.Direct && onTailnet) startRelayCheck(e)
         if (epoch != e || route != TunnelRoute.Relay) return
         tryDirect("ready")
         if (epoch != e || route != TunnelRoute.Relay) return
@@ -707,7 +750,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         tryingDirect = true
         try {
             val myEpoch = epoch
-            val reach = LanProbe.reach(candidates, net, probeTimeout(net))
+            val reach = LanProbe.reach(candidates, net, probeTimeout(net), lanOnly = tailnetIsSlow(net))
             if (reach == null) {
                 Log.relay.debug("direct check ($trigger): Mac not reachable on the LAN")
                 noteLanFailure(net)
@@ -717,7 +760,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             if (epoch != myEpoch) return
             val url = candidates.url(host) ?: return
             val l = try {
-                dial(url, TunnelRoute.Direct, handshakeTimeout(net), net.copy(network = reach.network))
+                dial(url, TunnelRoute.Direct, handshakeTimeout(net), net.copy(network = reach.network)).also { it.tailnet = reach.tailnet }
             } catch (e: Throwable) {
                 if (epoch != myEpoch) return
                 Log.relay.info("direct check ($trigger): handshake with $host failed: ${describeError(e)}")
@@ -725,7 +768,13 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                 return
             }
             lanFailures.remove(net.key)
-            if (!waitForSwitchWindow(myEpoch)) {
+            if (reach.tailnet && !RouteChoice.preferTailnet(l.rttMs, relayRtt(net))) {
+                Log.relay.info("direct check ($trigger): tailnet $host answers in ${l.rttMs}ms, the relay in ${relayRtt(net)}ms; staying on the relay")
+                tailnetSlow[net.key] = now()
+                l.ws.cancel()
+                return
+            }
+            if (!waitForSwitchWindow(myEpoch, TunnelRoute.Relay)) {
                 Log.relay.info("direct check ($trigger): reachable via $host, but the tunnel stayed busy; staying on the relay for now")
                 l.ws.cancel()
                 return
@@ -741,10 +790,10 @@ class RelayTunnel(private val origin: URI, private val code: String) {
 
     /** Waits up to [LAN_SWITCH_WAIT] for [isIdle]; false if the tunnel
      *  stayed busy or stopped being the relay meanwhile. */
-    private suspend fun waitForSwitchWindow(myEpoch: Int): Boolean {
+    private suspend fun waitForSwitchWindow(myEpoch: Int, from: TunnelRoute): Boolean {
         val deadline = now() + LAN_SWITCH_WAIT
         while (true) {
-            if (epoch != myEpoch || state != TunnelState.Ready || route != TunnelRoute.Relay) return false
+            if (epoch != myEpoch || state != TunnelState.Ready || route != from) return false
             if (isIdle) return true
             if (now() >= deadline) return false
             delay(200)
@@ -752,6 +801,66 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     }
 
     private val isIdle: Boolean get() = httpCalls.isEmpty() && pendingOpens.isEmpty() && !uploading
+
+    /** On the tailnet road, time the relay now and then: a Tailscale path
+     *  that fell back to DERP far from home can be slower than the relay. */
+    private fun startRelayCheck(e: Int) {
+        relayCheck?.cancel()
+        relayCheck = scope.launch {
+            var round = 0
+            while (isActive) {
+                delay(RELAY_CHECK_DELAYS.getOrElse(round) { RELAY_CHECK_INTERVAL })
+                round += 1
+                if (epoch != e) return@launch
+                tryRelay()
+            }
+        }
+    }
+
+    /** Dial the relay beside the tailnet link and take it if it is clearly
+     *  faster ([RouteChoice.relayClearlyFaster]); otherwise drop it. */
+    private suspend fun tryRelay() {
+        if (state != TunnelState.Ready || route != TunnelRoute.Direct || !onTailnet || tryingDirect) return
+        val net = network.current ?: return
+        val url = relayURL ?: return
+        val directRtt = directRtts.minOrNull() ?: return
+        tryingDirect = true
+        try {
+            val myEpoch = epoch
+            val l = try {
+                dial(url, TunnelRoute.Relay, RELAY_HANDSHAKE_TIMEOUT, null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Log.relay.debug("relay check: dial failed: ${describeError(e)}")
+                return
+            }
+            if (epoch != myEpoch) { l.ws.cancel(); return }
+            relayRtts[net.key] = l.rttMs to now()
+            if (!RouteChoice.relayClearlyFaster(directRtt, l.rttMs)) {
+                Log.relay.debug("relay check: tailnet ${directRtt}ms, relay ${l.rttMs}ms; staying on the tailnet")
+                l.ws.cancel()
+                return
+            }
+            tailnetSlow[net.key] = now()
+            if (!waitForSwitchWindow(myEpoch, TunnelRoute.Direct)) {
+                Log.relay.info("relay check: the relay is faster, but the tunnel stayed busy; staying on the tailnet for now")
+                l.ws.cancel()
+                return
+            }
+            Log.relay.info("route: tailnet → relay (tailnet ${directRtt}ms, relay ${l.rttMs}ms)")
+            routeSwitch.mark(ROUTE_SWITCH_WINDOW)
+            teardown(ROUTE_SWITCH_REASON)
+            install(l)
+        } finally {
+            tryingDirect = false
+        }
+    }
+
+    private fun noteDirectRtt(ms: Long, e: Int) {
+        if (epoch != e || route != TunnelRoute.Direct) return
+        directRtts = (directRtts + ms).takeLast(3)
+    }
 
     private fun watchNetwork() {
         if (watchingNetwork) return
@@ -827,7 +936,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                 delay(HEARTBEAT_INTERVAL)
                 if (epoch != myEpoch) return@launch
                 val pinged = now()
-                val alive = ping(ws, PONG_TIMEOUT)
+                val alive = ping(ws, PONG_TIMEOUT) { noteDirectRtt(it, myEpoch) }
                 if (epoch != myEpoch) return@launch
                 if (!alive && isBusy(pinged)) {
                     Log.relay.info("heartbeat pong late while a send is in flight; keeping the tunnel")
@@ -904,13 +1013,16 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     }
 
     /** True when the edge answers the ping in time; polled, never awaited. */
-    private suspend fun ping(ws: WsLink, timeoutMs: Long): Boolean {
+    private suspend fun ping(ws: WsLink, timeoutMs: Long, rtt: ((Long) -> Unit)? = null): Boolean {
         val sentAt = ws.ping() ?: return false
         // Counted in running time: a ping sent just before the app froze
         // gets its full timeout after the thaw (see FROZEN_SLACK).
         var awake = 0L
         while (awake < timeoutMs) {
-            if (ws.lastPongAt >= sentAt) return true
+            if (ws.lastPongAt >= sentAt) {
+                rtt?.invoke((ws.lastPongAt - sentAt) / 1_000_000)
+                return true
+            }
             if (ws.closed) return false
             val t0 = now()
             delay(100)

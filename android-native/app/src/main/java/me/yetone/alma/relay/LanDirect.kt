@@ -201,15 +201,17 @@ class NetworkWatch {
 
 object LanProbe {
     /** Where the direct road goes: the host that answered, and the network to reach it on. */
-    data class Reach(val host: String, val network: Network)
+    data class Reach(val host: String, val network: Network, val tailnet: Boolean = false)
 
     /** The LAN [LanCandidates.hosts] first, over [NetworkSnapshot.network];
-     *  when none answers, the tailnet addresses through the VPN. */
-    suspend fun reach(c: LanCandidates, net: NetworkSnapshot, timeoutMs: Long): Reach? {
+     *  when none answers, the tailnet addresses through the VPN. `lanOnly`
+     *  leaves the tailnet out (it was slower than the relay a moment ago). */
+    suspend fun reach(c: LanCandidates, net: NetworkSnapshot, timeoutMs: Long, lanOnly: Boolean = false): Reach? {
         net.network?.let { n -> firstReachable(c, n, timeoutMs)?.let { return Reach(it, n) } }
+        if (lanOnly) return null
         val vpn = net.vpn ?: return null
         if (c.tailnet.isEmpty()) return null
-        return firstReachable(c.copy(hosts = c.tailnet), vpn, timeoutMs)?.let { Reach(it, vpn) }
+        return firstReachable(c.copy(hosts = c.tailnet), vpn, timeoutMs)?.let { Reach(it, vpn, tailnet = true) }
     }
 
     /** The first candidate host that accepts a TCP connection within `timeoutMs`,

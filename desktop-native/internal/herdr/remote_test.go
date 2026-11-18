@@ -810,3 +810,72 @@ func TestRemoteHostsCheck(t *testing.T) {
 		t.Fatalf("tunnels %v", m.tunnels)
 	}
 }
+
+func TestRemoteTailnetVersusRelay(t *testing.T) {
+	ms := func(n int) time.Duration { return time.Duration(n) * time.Millisecond }
+	// Phone in China, host and self-hosted relay at home in Japan: Tailscale on DERP.
+	if rmtPreferTailnet(ms(420), ms(90)) {
+		t.Fatal("a slower tailnet beat the relay")
+	}
+	if !rmtPreferTailnet(ms(40), ms(90)) || !rmtPreferTailnet(ms(90), ms(90)) {
+		t.Fatal("a tailnet no slower than the relay lost to it")
+	}
+	if !rmtPreferTailnet(ms(420), 0) {
+		t.Fatal("unmeasured relay: try direct, as before")
+	}
+	if !rmtRelayClearlyFaster(ms(420), ms(90)) || !rmtRelayClearlyFaster(ms(118), ms(90)) {
+		t.Fatal("a clearly faster relay kept the tunnel on the tailnet")
+	}
+	if rmtRelayClearlyFaster(ms(110), ms(90)) || rmtRelayClearlyFaster(ms(116), ms(90)) {
+		t.Fatal("within the margin the tunnel left the tailnet")
+	}
+	// Between the thresholds the road stays whichever it is on.
+	if rmtPreferTailnet(ms(100), ms(90)) || rmtRelayClearlyFaster(ms(100), ms(90)) {
+		t.Fatal("no hysteresis band")
+	}
+	c := RemoteLan{Port: 1, Hosts: []string{"192.168.1.9"}, Tailnet: []string{"100.101.7.3"}}
+	if !rmtIsTailnet(c, "100.101.7.3") || rmtIsTailnet(c, "192.168.1.9") {
+		t.Fatal("tailnet host misread")
+	}
+	tun := NewRemoteTunnel(RemoteTunnelDeps{Log: func(string) {}})
+	if got := tun.probeCands(c, "k"); len(got.Tailnet) != 1 {
+		t.Fatalf("tailnet left out without cause: %+v", got)
+	}
+	tun.tailnetSlow["k"] = time.Now()
+	if got := tun.probeCands(c, "k"); len(got.Tailnet) != 0 || len(got.Hosts) != 1 {
+		t.Fatalf("a slow tailnet was probed again: %+v", got)
+	}
+	if got := tun.probeCands(c, "other"); len(got.Tailnet) != 1 {
+		t.Fatalf("slowness leaked to another network: %+v", got)
+	}
+	tun.relayRTTs["k"] = rmtRTTSample{ms(90), time.Now().Add(-rmtRelayRTTMaxAge - time.Second)}
+	if tun.relayRTT("k") != 0 {
+		t.Fatal("a stale relay round trip still counted")
+	}
+}
+
+// The handshake's round trip is what the route choice compares; a client
+// that completed one must report it.
+func TestRemoteClientReportsHandshakeRTT(t *testing.T) {
+	rmtShorten(t)
+	code := strings.Repeat("q", 43)
+	relay := newRmtFake(t, code)
+	m := rmtHostsFor(t, relay, "0123456789abcdef", false, func(RemoteLan, time.Duration) string { return "" })
+	if err := m.Connect("0123456789abcdef"); err != nil {
+		t.Fatal(err)
+	}
+	rmtWaitStatus(t, m, "0123456789abcdef", func(s TunnelStatus) bool { return s.State == TunnelReady })
+	m.mu.Lock()
+	var rtt time.Duration
+	for _, tun := range m.tunnels {
+		tun.mu.Lock()
+		if s, ok := tun.relayRTTs[tun.deps.Network().Key]; ok {
+			rtt = s.rtt
+		}
+		tun.mu.Unlock()
+	}
+	m.mu.Unlock()
+	if rtt <= 0 {
+		t.Fatal("no relay round trip recorded")
+	}
+}
