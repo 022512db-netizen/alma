@@ -334,7 +334,23 @@ func webViewMethods() []objc.MethodDef {
 			scrollWheel(w.host.surface, ev)
 		}),
 		method("rightMouseDown:", press(1)),
-		method("otherMouseDown:", press(2)),
+		// A mouse's back and forward buttons step through the page's
+		// history, as they do in a browser (T3Code #33276); WKWebView alone
+		// leaves them to the page, which does nothing with them.
+		method("otherMouseDown:", func(self id, cmd objc.SEL, ev id) {
+			if n := sendInt(ev, "buttonNumber"); n == 3 || n == 4 {
+				if w := theBackend.byWebView[self]; w != nil && w.host != nil {
+					w.pressed(ev, 2)
+				}
+				if n == 3 && sendBool(self, "canGoBack") {
+					send(self, "goBack")
+				} else if n == 4 && sendBool(self, "canGoForward") {
+					send(self, "goForward")
+				}
+				return
+			}
+			press(2)(self, cmd, ev)
+		}),
 		method("mouseMoved:", moved),
 		method("mouseEntered:", moved),
 		method("mouseExited:", exited),
