@@ -273,6 +273,7 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = turnprompt.GuideChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	cfg.Child.Env = turnprompt.ChannelChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	cfg.Child.Env = turns.ProviderOptionsChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
+	cfg.Child.Env = turns.MaxOutputTokensChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	cfg.Child.Env = skills.TurnChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	cfg.Child.Env = workspaces.TurnProjectChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	cfg.Child.Env = turnrefs.ChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
@@ -1077,6 +1078,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodPost && r.URL.Path == turns.ProviderOptionsPath && s.fromNode(r) {
 		turns.ServeProviderOptions(w, r)
+		return
+	}
+	if r.Method == http.MethodPost && r.URL.Path == turns.MaxOutputTokensPath && s.fromNode(r) {
+		turns.ServeMaxOutputTokens(w, r)
 		return
 	}
 	if r.Method == http.MethodPost && r.URL.Path == turnprompt.ChannelPath && s.fromNode(r) {

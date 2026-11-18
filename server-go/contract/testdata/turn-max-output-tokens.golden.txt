@@ -1,0 +1,7 @@
+anthropic anthropic max_tokens=4096
+anthropic override anthropic max_tokens=12345
+custom-chat openai-chat none
+custom-chat override openai-chat max_tokens=2222
+custom-anthropic anthropic max_tokens=4096
+custom-anthropic override anthropic max_tokens=4321
+openai override openai-responses max_output_tokens=3333

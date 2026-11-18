@@ -10771,6 +10771,24 @@ handed back to /turn/tool.
   request with a non-finite number. Pinned by
   testdata/provider_options_golden.json (vitest records, Go replays byte
   for byte).
+- turn/prepare, thirteenth piece: the turn's maxOutputTokens is computed in
+  Go (turns/maxout.go; computeTurnMaxOutputTokens in
+  electron/turn-max-output-tokens.ts, the "Set maxOutputTokens from model
+  capabilities" block moved out of prepareTurnRequest verbatim, ported from
+  Node at ce0e1167d). With ALMA_GO_TURN_MAX_OUTPUT_TOKENS_URL set (unless
+  ALMA_NODE_TURN_MAX_OUTPUT_TOKENS=1) Node POSTs the model id, whether a
+  database provider exists, its type, the effective SDK type, whether the
+  user set a maxOutputTokens override and the merged capability value to
+  /__alma_go/turn/max-output-tokens: explicit for anthropic and
+  claude-subscription providers or with an override, never for Copilot GPT
+  models. The capability lookup (getModelCapabilitiesWithOverrides) stays
+  in Node and only its value crosses, so Go never disagrees with Node's
+  in-memory models.dev cache. A capability that is null, a string or a
+  non-finite number stays in Node (Go answers a fallback too). The call is
+  made before generationRequestedAt, so it does not count toward TTFT.
+  Pinned by contract TestTurnMaxOutputTokens
+  (testdata/turn-max-output-tokens.golden.txt: anthropic, custom
+  openai-chat / anthropic and openai legs with and without an override).
 - compact, first piece: a Go turn's mid-turn step answers `none` itself
   (turns/compact_gate.go) instead of POSTing /turn/compact on every step.
   With the previous step's usage known, prepareStepCompaction's first

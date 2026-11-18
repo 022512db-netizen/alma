@@ -95,6 +95,7 @@ import { buildTurnChannel, useGoTurnChannel } from './turn-channel';
 import { buildTurnSkills, useGoTurnSkills } from './turn-skills';
 import { buildTurnGuide, useGoTurnGuide } from './turn-guide';
 import { buildTurnProviderOptions, useGoTurnProviderOptions } from './turn-provider-options';
+import { buildTurnMaxOutputTokens, useGoTurnMaxOutputTokens } from './turn-max-output-tokens';
 import { externalizeToolImageBase64, rehydrateCachedToolImages, slimMessageImagesForRenderer } from './rendererMessagePayload';
 import { MobileRelayClient, generateConnectCode } from './mobile-relay-client';
 import { LanDirectServer } from './lan-direct-server';
@@ -3225,6 +3226,9 @@ if (GO_TURN_GUIDE_URL) useGoTurnGuide(GO_TURN_GUIDE_URL, GO_BRIDGE_SECRET);
 const GO_TURN_PROVIDER_OPTIONS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_PROVIDER_OPTIONS_URL) || '';
 delete process.env.ALMA_GO_TURN_PROVIDER_OPTIONS_URL;
 if (GO_TURN_PROVIDER_OPTIONS_URL) useGoTurnProviderOptions(GO_TURN_PROVIDER_OPTIONS_URL, GO_BRIDGE_SECRET);
+const GO_TURN_MAX_OUTPUT_TOKENS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_MAX_OUTPUT_TOKENS_URL) || '';
+delete process.env.ALMA_GO_TURN_MAX_OUTPUT_TOKENS_URL;
+if (GO_TURN_MAX_OUTPUT_TOKENS_URL) useGoTurnMaxOutputTokens(GO_TURN_MAX_OUTPUT_TOKENS_URL, GO_BRIDGE_SECRET);
 const GO_TURN_CHANNEL_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_CHANNEL_URL) || '';
 delete process.env.ALMA_GO_TURN_CHANNEL_URL;
 if (GO_TURN_CHANNEL_URL) useGoTurnChannel(GO_TURN_CHANNEL_URL, GO_BRIDGE_SECRET);
@@ -25327,6 +25331,22 @@ Never:
             useWireSafeBinaryCompactionEstimate = !sendsNativeToolResultImages(aiModel);
         }
 
+        // The "Set maxOutputTokens from model capabilities" block lives in
+        // turn-max-output-tokens.ts (go-bridge(turnmaxout): computed in Go).
+        const { maxOutputTokens: turnMaxOutputTokens, explicit: shouldSetMaxOutputTokens } = await buildTurnMaxOutputTokens({
+            modelId,
+            hasProvider: !!provider,
+            providerType: provider?.type ?? null,
+            effectiveProviderType,
+            overrideSet: enabledModel?.capabilityOverrides?.maxOutputTokens !== undefined,
+            capsMaxOutputTokens: mergedModelCapabilities?.maxOutputTokens,
+        });
+        const maxOutputTokens = turnMaxOutputTokens as number | undefined;
+
+        if (provider) {
+            console.log(`[Chat] maxOutputTokens=${maxOutputTokens} for model ${modelId} (explicit=${shouldSetMaxOutputTokens})`);
+        }
+
         // Stream the response with abort controller
         const generationRequestedAt = performance.now();
 
@@ -25334,32 +25354,6 @@ Never:
         // ACP agents handle tool calls internally, so AI SDK should not auto-continue
         // Plugin providers are not ACP providers
         const isAcpProvider = provider?.type === 'acp';
-
-        // Set maxOutputTokens from model capabilities to ensure full output
-        // Claude 3.5+ requires explicit max_tokens for outputs > 4096 tokens
-        // Use getModelCapabilitiesWithOverrides to merge auto-detected and user overrides
-        // For plugin providers, use undefined (plugin handles this internally)
-        // Only explicitly set maxOutputTokens for providers that require it
-        // (Anthropic needs explicit max_tokens, others can manage it themselves)
-        // For other providers, setting maxOutputTokens can cause "exceeds model's maximum" errors
-        // when our cached capabilities are out of date or wrong
-        const PROVIDERS_NEEDING_EXPLICIT_MAX_TOKENS = ['anthropic', 'claude-subscription'];
-
-        // Only pass maxOutputTokens if it's a provider that strictly requires it,
-        // OR if the user has explicitly set an override in the model settings (transparent pass-through switch)
-        const shouldSetMaxOutputTokens =
-            (provider && PROVIDERS_NEEDING_EXPLICIT_MAX_TOKENS.includes(effectiveProviderType)) ||
-            enabledModel?.capabilityOverrides?.maxOutputTokens !== undefined;
-        let maxOutputTokens = shouldSetMaxOutputTokens ? mergedModelCapabilities?.maxOutputTokens : undefined;
-
-        // Match opencode copilot.ts chat.params hook: omit maxOutputTokens for Copilot GPT models
-        if (provider?.type === 'copilot' && modelId.includes('gpt')) {
-            maxOutputTokens = undefined;
-        }
-
-        if (provider) {
-            console.log(`[Chat] maxOutputTokens=${maxOutputTokens} for model ${modelId} (explicit=${shouldSetMaxOutputTokens})`);
-        }
 
         return {
             providerId,
