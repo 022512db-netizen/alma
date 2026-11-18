@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -22,6 +23,9 @@ import (
 // ($SHELL -ilc), followed by the entries only this process had.
 
 var fa6PathOnce sync.Once
+
+// fa6TimedOut is whether the last fa6ShellPath ran out of time.
+var fa6TimedOut atomic.Bool
 
 const fa6EnvMark = "_ALMA_SHELL_ENV_"
 
@@ -36,6 +40,12 @@ func fa6FixPath() {
 	fa6PathOnce.Do(func() {
 		start := time.Now()
 		shellPath := fa6ShellPath(10 * time.Second)
+		if shellPath == "" && fa6TimedOut.Load() {
+			// A profile can be slow only while the machine boots, the
+			// first shell warming the caches the second one reads: one
+			// longer wait still yields its PATH (T3Code #35033).
+			shellPath = fa6ShellPath(20 * time.Second)
+		}
 		before := os.Getenv("PATH")
 		merged := fa6MergePath(shellPath, before)
 		if runtime.GOOS == "darwin" && shellPath == "" {
@@ -67,6 +77,7 @@ func fa6ShellPath(timeout time.Duration) string {
 	cmd.WaitDelay = time.Second // a shell that leaves a child holding stdout
 	fa6NoTerminal(cmd)
 	out, err := cmd.Output()
+	fa6TimedOut.Store(ctx.Err() == context.DeadlineExceeded)
 	if err != nil && len(out) == 0 {
 		log.Printf("login shell %s: %v", sh, err)
 		return ""

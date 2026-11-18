@@ -45,3 +45,26 @@ func TestFa6ShellPathProfile(t *testing.T) {
 		t.Errorf("PATH %q", got)
 	}
 }
+
+// A login shell that outlasts the wait reports it timed out, so the fix
+// tries once more with a longer one (T3Code #35033).
+func TestFa6ShellPathTimeout(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("posix shells")
+	}
+	if _, err := os.Stat("/bin/bash"); err != nil {
+		t.Skip("no bash")
+	}
+	home := t.TempDir()
+	if err := os.WriteFile(home+"/.bash_profile", []byte("sleep 2\nexport PATH=/fa6/slow/bin:$PATH\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("SHELL", "/bin/bash")
+	if got := fa6ShellPath(300 * time.Millisecond); got != "" || !fa6TimedOut.Load() {
+		t.Fatalf("PATH %q, timed out %v", got, fa6TimedOut.Load())
+	}
+	if got := fa6ShellPath(10 * time.Second); !strings.HasPrefix(got, "/fa6/slow/bin:") || fa6TimedOut.Load() {
+		t.Fatalf("longer wait: PATH %q, timed out %v", got, fa6TimedOut.Load())
+	}
+}
