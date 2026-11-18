@@ -56,6 +56,8 @@ export interface GoSubagentRequest {
     /** Go runs the tools tagged native itself (goSubagentNativeTools). */
     nativeTools?: Record<string, unknown>;
     overflowDir?: string;
+    /** executeAgent's tool context, for native Bash's ALMA_* environment (bash.ts). */
+    bashContext?: { threadId: string; messageId: string };
 }
 
 /**
@@ -113,6 +115,10 @@ export interface GoSubagentHandlers {
     visitRearview?: (visits: unknown) => void;
     /** wrapToolExecute's cleanToolResult, for a native result Go cannot clean exactly. */
     cleanToolResult?: (toolName: string, result: unknown, input?: Record<string, unknown>) => unknown;
+    /** bashApprovalGate, for a Bash command Go runs natively (throws when denied). */
+    bashGate?: (command: string, cwd: string, toolCallId: string) => Promise<void>;
+    /** The native Bash command's output, streamed as bash.ts streams it. */
+    bashStream?: (toolCallId: string, chunk: { stdout?: string; stderr?: string }) => void;
     compact?: (args: { steps: any[]; stepNumber: number; messages: ModelMessage[] }) => Promise<ModelMessage[] | undefined>;
     onAdded?: (message: any) => void;
     onDelta?: (deltas: any[]) => void;
@@ -229,6 +235,33 @@ export async function answerGoSubagentCall(op: string, req: any, handlers: GoSub
             if (abortSignal?.aborted) return { aborted: true, error: 'Generation stopped' };
             return { error: error instanceof Error ? error.message : String(error), errorKind: 'execution' };
         }
+    }
+    if (op === 'bash') {
+        // native_bash.go: the gate and the output stream of a command Go runs.
+        const toolCallId = String(req?.toolCallId ?? '');
+        if (req?.op === 'stream') {
+            const chunk = {
+                ...(typeof req.stdout === 'string' && req.stdout ? { stdout: req.stdout } : {}),
+                ...(typeof req.stderr === 'string' && req.stderr ? { stderr: req.stderr } : {}),
+            };
+            try {
+                handlers.bashStream?.(toolCallId, chunk);
+            } catch (err) {
+                console.warn('[GoSubagent] bash stream failed:', err);
+            }
+            return {};
+        }
+        if (req?.op !== 'gate') return { error: `unknown bash op ${String(req?.op)}` };
+        if (abortSignal?.aborted) return { aborted: true, error: 'Generation stopped' };
+        if (!handlers.bashGate) return { error: 'native bash is not available' };
+        try {
+            await handlers.bashGate(String(req?.command ?? ''), String(req?.cwd ?? ''), toolCallId);
+        } catch (error) {
+            if (abortSignal?.aborted) return { aborted: true, error: 'Generation stopped' };
+            return { error: error instanceof Error ? error.message : String(error) };
+        }
+        if (abortSignal?.aborted) return { aborted: true, error: 'Generation stopped' };
+        return { allowed: true };
     }
     if (op === 'compact') {
         if (!handlers.compact) return {};

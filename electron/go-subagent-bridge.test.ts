@@ -176,6 +176,36 @@ describe('go-subagent-bridge', () => {
         });
     });
 
+    it("answers a native Bash gate and stream in the run's context", async () => {
+        const gated: string[] = [];
+        const streamed: unknown[] = [];
+        const handlers = {
+            tools: {},
+            bashGate: async (command: string, cwd: string, toolCallId: string) => {
+                gated.push(`${toolCallId}:${cwd}:${command}`);
+                if (command.includes('DENY')) throw new Error('[Bash Permission] Command denied by user.');
+            },
+            bashStream: (toolCallId: string, chunk: unknown) => void streamed.push([toolCallId, chunk]),
+        };
+        expect(await answerGoSubagentCall('bash', { op: 'gate', toolCallId: 'b1', command: 'rm x', cwd: '/w' }, handlers)).toEqual({ allowed: true });
+        expect(await answerGoSubagentCall('bash', { op: 'gate', toolCallId: 'b2', command: 'DENY', cwd: '/w' }, handlers)).toEqual({
+            error: '[Bash Permission] Command denied by user.',
+        });
+        expect(await answerGoSubagentCall('bash', { op: 'stream', toolCallId: 'b1', stdout: 'hi', stderr: '' }, handlers)).toEqual({});
+        expect(gated).toEqual(['b1:/w:rm x', 'b2:/w:DENY']);
+        expect(streamed).toEqual([['b1', { stdout: 'hi' }]]);
+        const ac = new AbortController();
+        ac.abort();
+        expect(await answerGoSubagentCall('bash', { op: 'gate', toolCallId: 'b3', command: 'x', cwd: '/w' }, handlers, ac.signal)).toEqual({
+            aborted: true,
+            error: 'Generation stopped',
+        });
+        expect(await answerGoSubagentCall('bash', { op: 'gate', toolCallId: 'b4', command: 'x', cwd: '/w' }, { tools: {} })).toEqual({
+            error: 'native bash is not available',
+        });
+        expect(gated).toHaveLength(2);
+    });
+
     it('asks the server hook for native tools unless ALMA_NODE_SUBAGENT_NATIVE=1', () => {
         expect(goSubagentNativeTools({ threadId: 't' })).toBeNull();
         const cfg = { config: { root: '/w' }, allowed: () => true, safetyMode: () => 'exact', overflowDir: '/o' };

@@ -353,3 +353,76 @@ func TestSubagentNativeTools(t *testing.T) {
 		t.Fatalf("node calls %+v", calls)
 	}
 }
+
+func TestSubagentNativeBash(t *testing.T) {
+	if !bashNativeSupported {
+		t.Skip("no native bash here")
+	}
+	dir := t.TempDir()
+	schema := map[string]any{"type": "object", "properties": map[string]any{"command": map[string]any{"type": "string"}}}
+	tools := []any{map[string]any{"name": "Bash", "description": "bash", "inputSchema": schema, "native": map[string]any{"kind": "Bash", "safetyMode": "exact"}}}
+	l := &llm{script: []func(http.ResponseWriter, http.Flusher){
+		sse(chunk(`{"role":"assistant","tool_calls":[{"index":0,"id":"call_b","type":"function","function":{"name":"Bash","arguments":"{\"command\":\"echo \\\"$ALMA_THREAD_ID/$ALMA_MESSAGE_ID/$ALMA_TOOL_CALL_ID\\\"\"}"}}]}`, ""),
+			chunk(`{}`, "tool_calls"), usageChunk),
+		sse(chunk(`{"role":"assistant","tool_calls":[{"index":0,"id":"call_d","type":"function","function":{"name":"Bash","arguments":"{\"command\":\"sudo touch x # DENY\"}"}}]}`, ""),
+			chunk(`{}`, "tool_calls"), usageChunk),
+		sse(chunk(`{"role":"assistant","content":"ok"}`, ""), chunk(`{}`, "stop"), usageChunk),
+	}}
+	var mu sync.Mutex
+	var bash []nodebridge.TurnBashRequest
+	var tool int
+	native := map[string]any{"root": dir, "timeoutMs": 60000, "longTimeoutMs": 60000, "maxTimeoutMs": 60000,
+		"bash": map[string]any{"shell": "/bin/bash", "shellArgs": []string{"-c"}, "env": map[string]string{"PATH": os.Getenv("PATH"), "HOME": dir}, "scratchDir": dir}}
+	req := map[string]any{"runId": "rb", "threadId": "t1", "prompt": "x", "tools": tools, "maxSteps": 4, "nativeTools": native,
+		"bashContext": map[string]any{"threadId": "t1", "messageId": "m9"}}
+	events := runSub(t, l, req, func(op string, raw json.RawMessage) any {
+		mu.Lock()
+		defer mu.Unlock()
+		switch op {
+		case "validate":
+			var v nodebridge.TurnValidateRequest
+			_ = json.Unmarshal(raw, &v)
+			return map[string]any{"success": true, "value": v.Input}
+		case "bash":
+			var r nodebridge.TurnBashRequest
+			_ = json.Unmarshal(raw, &r)
+			bash = append(bash, r)
+			if r.Op == "gate" {
+				if strings.Contains(r.Command, "DENY") {
+					return map[string]any{"error": "[Bash Permission] Command denied by user.", "approvalDecision": map[string]any{"approved": false}}
+				}
+				return map[string]any{"allowed": true}
+			}
+			return map[string]any{}
+		case "tool":
+			tool++
+		}
+		return map[string]any{"output": "from node"}
+	})
+	if tool != 0 {
+		t.Fatalf("%d tool calls reached Node", tool)
+	}
+	var gates, streamed []string
+	for _, b := range bash {
+		switch b.Op {
+		case "gate":
+			gates = append(gates, b.Command)
+		case "stream":
+			streamed = append(streamed, b.Stdout)
+		default:
+			t.Fatalf("op %q went to the run's channel", b.Op)
+		}
+	}
+	if len(gates) != 1 || !strings.Contains(gates[0], "DENY") {
+		t.Fatalf("gates %q", gates)
+	}
+	if strings.Join(streamed, "") != "t1/m9/call_b\n" {
+		t.Fatalf("streamed %q", streamed)
+	}
+	if !strings.Contains(l.bodies[1], `t1/m9/call_b\\n`) || !strings.Contains(l.bodies[2], "Command denied by user") {
+		t.Fatalf("requests\n%s\n%s", l.bodies[1], l.bodies[2])
+	}
+	if end := events[len(events)-1]; end.Type != "end" || end.Text != "ok" {
+		t.Fatalf("end %+v", end)
+	}
+}

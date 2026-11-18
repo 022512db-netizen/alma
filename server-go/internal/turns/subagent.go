@@ -3,6 +3,7 @@ package turns
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -66,14 +67,23 @@ type SubagentRequest struct {
 	// and tool context); the tools Node allowed carry their native tag.
 	NativeTools *nodebridge.TurnNativeTools `json:"nativeTools"`
 	OverflowDir string                      `json:"overflowDir"`
+	// BashContext is executeAgent's tool context, for native Bash's
+	// environment (bash.ts reads toolHooksContext).
+	BashContext *subagentBashCtx `json:"bashContext"`
 }
 
-// subagentNativeKind: the native kinds a subagent run executes in Go. The
-// rest need the main turn's bridges (Bash's gate and stream, the question
-// dispatcher, the task mirror, the MCP catalog) and stay in Node.
+type subagentBashCtx struct {
+	ThreadID  string `json:"threadId"`
+	MessageID string `json:"messageId"`
+}
+
+// subagentNativeKind: the native kinds a subagent run executes in Go (Bash's
+// gate and stream go to Node as calls). The rest need the main turn's
+// bridges (the question dispatcher, the task mirror, the MCP catalog) and
+// stay in Node.
 func subagentNativeKind(kind string) bool {
 	switch kind {
-	case "Read", "Write", "Edit", "Grep", "Glob", "WebFetch", "WebSearch":
+	case "Read", "Write", "Edit", "Grep", "Glob", "WebFetch", "WebSearch", "Bash", "BashOutput", "KillShell":
 		return true
 	}
 	return false
@@ -160,7 +170,39 @@ func (s *subagentRun) reply(callID string, res json.RawMessage) bool {
 
 // subagentBridge is the Bridge of a subagent's synthetic turn: tools and
 // validation go to Node as calls; a subagent has no row, steering or finish.
-type subagentBridge struct{ run *subagentRun }
+type subagentBridge struct {
+	run *subagentRun
+	// parent takes the Bash ops that outlive the run (a shell's completion,
+	// its PR, BashOutput's filter): the main turns' bridge.
+	parent BashBridge
+}
+
+// TurnBash: the gate and the output stream run in executeAgent's context;
+// a subagent's 'end' has nothing to collect (`alma send photo` queues its
+// parts on the parent's message, which the parent's turn picks up).
+func (b *subagentBridge) TurnBash(ctx context.Context, req nodebridge.TurnBashRequest) (*nodebridge.TurnBashResponse, error) {
+	switch req.Op {
+	case "end":
+		return &nodebridge.TurnBashResponse{}, nil
+	case "gate", "stream":
+		raw, err := b.run.call(ctx, "bash", req)
+		if err != nil {
+			return nil, err
+		}
+		var resp nodebridge.TurnBashResponse
+		if err := json.Unmarshal(raw, &resp); err != nil {
+			return nil, err
+		}
+		// The decision reaches the subagent's tool part as Node's part
+		// update, as it does for Node's own subagent Bash.
+		resp.ApprovalDecision = nil
+		return &resp, nil
+	}
+	if b.parent == nil {
+		return nil, errors.New("native bash is not available")
+	}
+	return b.parent.TurnBash(ctx, req)
+}
 
 func (b *subagentBridge) TurnRow(context.Context, nodebridge.TurnRowRequest) (*nodebridge.TurnRowResponse, error) {
 	return &nodebridge.TurnRowResponse{}, nil
@@ -335,11 +377,16 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 		d.MCP = nil
 		defs[i] = d
 	}
-	sub := &Runner{Bridge: &subagentBridge{run: run}, DB: r.DB, Fetch: r.Fetch}
+	parent, _ := r.Bridge.(BashBridge)
+	sub := &Runner{Bridge: &subagentBridge{run: run, parent: parent}, DB: r.DB, Fetch: r.Fetch}
 	p := &nodebridge.TurnPrepareResponse{TurnID: "subagent:" + in.RunID, ThreadID: in.ThreadID, ProviderID: in.ProviderID, ModelID: in.ModelID,
 		Provider: in.Provider, EffectiveProviderType: in.EffectiveProviderType, Tools: defs, TurnVisionInput: in.VisionInput,
 		NativeTools: in.NativeTools, OverflowDir: in.OverflowDir}
-	t := &turn{r: sub, p: p, ctx: ctx, cancel: cancel, storageID: in.DeltaMessageID, uiMessageID: in.DeltaMessageID,
+	bashCtx := in.BashContext
+	if bashCtx == nil {
+		bashCtx = &subagentBashCtx{}
+	}
+	t := &turn{r: sub, p: p, ctx: ctx, cancel: cancel, storageID: in.DeltaMessageID, uiMessageID: in.DeltaMessageID, bashCtx: bashCtx,
 		modelOutputs: map[string]*provider.ToolResultOutput{}, approvals: map[string]*jsjson.Object{},
 		toolStartTS: map[string]float64{}, toolStart: map[string]time.Time{}, toolDur: map[string]float64{},
 		reasonStart: map[int]float64{}, reasonDur: map[int]float64{}}

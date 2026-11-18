@@ -13,8 +13,8 @@ import (
 	"github.com/yetone/alma/server-go/internal/mockllm"
 )
 
-// TestCtSubagentNativeTools: a Task subagent's Read, Write, Edit, Grep and
-// Glob in a local workspace give its model the same results and leave the
+// TestCtSubagentNativeTools: a Task subagent's Read, Write, Edit, Grep, Glob
+// and Bash in a local workspace give its model the same results and leave the
 // same files whichever runs them — Node's tools (node mode, or a Go subagent
 // run with ALMA_NODE_SUBAGENT_NATIVE=1) or the Go run's native ones.
 func TestCtSubagentNativeTools(t *testing.T) {
@@ -45,6 +45,7 @@ func TestCtSubagentNativeTools(t *testing.T) {
 		{ID: "call_sn_edit", Name: "Edit", Args: `{"file_path":"edit.txt","old_string":"value = 1\nend","new_string":"value = 2\nend"}`},
 		{ID: "call_sn_grep", Name: "Grep", Args: `{"pattern":"alpha","path":"src","output_mode":"content"}`},
 		{ID: "call_sn_glob", Name: "Glob", Args: `{"pattern":"src/**","includeStats":false}`},
+		{ID: "call_sn_bash", Name: "Bash", Args: `{"command":"echo \"t=${ALMA_THREAD_ID:+set} m=${ALMA_MESSAGE_ID:+set} c=$ALMA_TOOL_CALL_ID\"","description":"env"}`},
 		{ID: "call_sn_read_missing", Name: "Read", Args: `{"file_path":"missing.txt"}`},
 	}
 	last := calls[len(calls)-1].ID
@@ -108,6 +109,7 @@ func TestCtSubagentNativeTools(t *testing.T) {
 		"call_sn_edit":         `{"file_path":"edit.txt","replacements":1,"changed":true,"preview":"keep\nvalue = 2\nend\n","start_line":2}`,
 		"call_sn_grep":         `{"cwd":"src","pattern":"alpha","mode":"content","matches":[{"file":"src/alpha.txt","line":1,"preview":"alpha one"},{"file":"src/alpha.txt","line":3,"preview":"alpha two"}],"rawOutput":"./alpha.txt:1:alpha one\n./alpha.txt:3:alpha two\n","engine":"ripgrep"}`,
 		"call_sn_glob":         `{"cwd":".","pattern":"src/**","matches":[{"path":"src/alpha.txt","type":"file"}]}`,
+		"call_sn_bash":         `{"stdout":"t=set m=set c=call_sn_bash\n","stderr":"","stdoutComplete":true,"stderrComplete":true,"exitCode":0,"durationMs":*,"timedOut":false,"cwd":"*","background":false}`,
 		"call_sn_read_missing": "Error: File does not exist.",
 	}
 	for _, call := range calls {

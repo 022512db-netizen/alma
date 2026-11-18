@@ -10475,6 +10475,16 @@ handed back to /turn/tool.
   agent:<taskId> key). Kill switch ALMA_NODE_SUBAGENT_NATIVE=1. Contract:
   TestCtSubagentNativeTools (same results and files both modes; with Node's
   tool calls sabotaged, only the missing-file Read reaches Node).
-- Next: Bash in subagent runs (gate/stream through the subagent call
-  channel), the Task tool itself (task records, crew context, model
-  resolution), the rest of compact, tool approvals.
+- Task subagents' Bash, BashOutput and KillShell run in Go too: the Bash
+  config is the main turn's (goNativeBashConfig for executeAgent's thread);
+  the gate (bashApprovalGate) and the output stream are `bash` calls on the
+  run's channel, answered in executeAgent's context, so approvals and the
+  streamed output land on the subagent's tool part as Node's do. A
+  subagent's shells never resume the thread (bash.ts resumeThreadId); the
+  ALMA_* environment is executeAgent's tool context (bashContext); the ops
+  that outlive the run (done, consumed, pr, filter) go to the main bridge;
+  'end' collects nothing (`alma send photo` parts wait on the parent's
+  message). Same kill switches (ALMA_NODE_SUBAGENT_NATIVE=1,
+  ALMA_GO_NATIVE_BASH=0). Contract: TestCtSubagentNativeTools' call_sn_bash.
+- Next: the Task tool itself (task records, crew context, model
+  resolution), Skill in subagent runs, the rest of compact, tool approvals.

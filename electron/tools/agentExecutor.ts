@@ -35,6 +35,8 @@ import { createSubagentContext } from './subagentStreaming';
 import type { MessageDelta, UIPart } from '../streaming-delta-types';
 import { toolHooksContext, visitRearviewForTools } from './toolHooks';
 import { cleanToolResult } from './toolResultCleaner';
+import { bashApprovalGate } from './bash';
+import { getBashStreamingInfo } from './bashStreamingContext';
 import { rearview } from '../rearview';
 import { repairToolCall } from './toolCallRepair';
 import { skillsManager } from '../skills/skillsManager';
@@ -1976,7 +1978,13 @@ export async function executeAgent(
                     systemPrompt,
                     prompt: task.prompt,
                     tools: await toolSchemas(tools, undefined, native ? { safetyMode: native.safetyMode, allowed: native.allowed } : undefined),
-                    ...(native ? { nativeTools: native.config, overflowDir: native.overflowDir } : {}),
+                    ...(native
+                        ? {
+                              nativeTools: native.config,
+                              overflowDir: native.overflowDir,
+                              bashContext: { threadId: hooksCtx?.threadId ?? '', messageId: hooksCtx?.messageId ?? '' },
+                          }
+                        : {}),
                     ...(subagentProviderOptions ? { providerOptions: subagentProviderOptions } : {}),
                     ...(subagentServiceTierHeader ? { headers: subagentServiceTierHeader as Record<string, string> } : {}),
                     visionInput: subagentVisionInput,
@@ -1989,6 +1997,8 @@ export async function executeAgent(
                     tools,
                     visitRearview: visitRearviewForTools,
                     cleanToolResult,
+                    bashGate: bashApprovalGate,
+                    bashStream: (toolCallId, chunk) => getBashStreamingInfo()?.onStream(toolCallId, -1, chunk),
                     ...(compactionStep ? { compact: args => compactionStep(args as Parameters<typeof compactionStep>[0]) } : {}),
                     onAdded: message => {
                         lastMessage = message as UIMessage;

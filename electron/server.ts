@@ -3141,7 +3141,12 @@ useGoSubagentNativeTools(ctx => {
     const local = path.isAbsolute(root) && getWorkspaceHostId() === null;
     const web = process.env.ALMA_HEADLESS === '1' ? { web: { userAgent: TOOL_BROWSER_USER_AGENT } } : {};
     if (!local && !('web' in web)) return null;
-    const config: Record<string, unknown> = { ...(local ? { root } : {}), ...toolTimeoutSettings(), overflow: OVERFLOW_ENABLED, ...web };
+    const config: Record<string, unknown> = {
+        ...(local ? { root, ...goNativeBashConfig(ctx.threadId) } : {}),
+        ...toolTimeoutSettings(),
+        overflow: OVERFLOW_ENABLED,
+        ...web,
+    };
     return {
         config,
         overflowDir: OVERFLOW_DIR,
@@ -3149,7 +3154,9 @@ useGoSubagentNativeTools(ctx => {
         allowed: kind =>
             kind === 'WebFetch' || kind === 'WebSearch'
                 ? config.web !== undefined
-                : (kind === 'Read' || kind === 'Write' || kind === 'Edit' || kind === 'Grep' || kind === 'Glob') && config.root !== undefined && (kind !== 'Read' || !isHashlineEnabled()),
+                : kind === 'Bash' || kind === 'BashOutput' || kind === 'KillShell'
+                  ? config.root !== undefined && config.bash !== undefined
+                  : (kind === 'Read' || kind === 'Write' || kind === 'Edit' || kind === 'Grep' || kind === 'Glob') && config.root !== undefined && (kind !== 'Read' || !isHashlineEnabled()),
     };
 });
 // go-bridge(tasks): the Go server keeps a copy of taskManager's records

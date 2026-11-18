@@ -1047,7 +1047,13 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 	if err := t.bashGate(ctx, b, command, root, toolCallID); err != nil {
 		return nil, err
 	}
-	threadID := t.p.ThreadID
+	// threadID resumes the thread when a shell finishes (a subagent's shells
+	// do not: bash.ts resumeThreadId); envThread and envMessage are the tool
+	// context's thread and message (ALMA_THREAD_ID, ALMA_MESSAGE_ID, PRs).
+	threadID, envThread, envMessage := t.p.ThreadID, t.p.ThreadID, t.messageStorageID()
+	if c := t.bashCtx; c != nil {
+		threadID, envThread, envMessage = "", c.ThreadID, c.MessageID
+	}
 
 	if bg == true {
 		sp := newBashSpawn(cfg, root, command, nil)
@@ -1084,12 +1090,18 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 			"If no other work remains, you may end the turn; completion will resume this thread."), nil
 	}
 
-	extra := map[string]string{"ALMA_THREAD_ID": threadID, "ALMA_TOOL_CALL_ID": toolCallID}
-	if id := t.messageStorageID(); id != "" {
-		extra["ALMA_MESSAGE_ID"] = id
-	}
-	if cfg.ChatID != "" {
-		extra["ALMA_CHAT_ID"] = cfg.ChatID
+	extra := map[string]string{}
+	if envThread != "" {
+		extra["ALMA_THREAD_ID"] = envThread
+		if envMessage != "" {
+			extra["ALMA_MESSAGE_ID"] = envMessage
+		}
+		if toolCallID != "" {
+			extra["ALMA_TOOL_CALL_ID"] = toolCallID
+		}
+		if cfg.ChatID != "" {
+			extra["ALMA_CHAT_ID"] = cfg.ChatID
+		}
 	}
 	effective := rtkApply(cfg.Rtk, command)
 	if rtkPrefixed(cfg.Rtk, effective) {
@@ -1122,7 +1134,7 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 			"To block until it is done instead of polling, run a waiting command WITH an explicit `timeout` — an explicit timeout is honoured in the foreground and is not promoted."), nil
 	}
 	if res.exitCode == 0 && prURLRe.MatchString(res.stdout+"\n"+res.stderr) {
-		bashNotify(b, nodebridge.TurnBashRequest{Op: "pr", Stdout: res.stdout, Stderr: res.stderr, Cwd: root, ThreadID: threadID})
+		bashNotify(b, nodebridge.TurnBashRequest{Op: "pr", Stdout: res.stdout, Stderr: res.stderr, Cwd: root, ThreadID: envThread})
 	}
 	stdout, outElided := clipOutputForModel(res.stdout)
 	stderr, errElided := clipOutputForModel(res.stderr)

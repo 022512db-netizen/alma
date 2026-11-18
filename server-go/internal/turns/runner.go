@@ -539,6 +539,9 @@ type turn struct {
 	activated []string
 	// rearview: direct MCP calls' rearview visits not yet sent to Node (B7).
 	rearview []nodebridge.RearviewVisit
+	// bashCtx: a subagent run's tool context for native Bash (nil on a main
+	// turn: the thread and the row are the turn's own).
+	bashCtx *subagentBashCtx
 
 	// tool / reasoning timing (ToolCallTimingTracker, ReasoningTimingTracker)
 	toolStartTS map[string]float64
