@@ -22,6 +22,10 @@ write(path.join(project, '.claude', 'skills', 'deploy', 'SKILL.md'), '---\ndescr
 write(path.join(home, '.codex', 'prompts', 'plan.md'), '---\ndescription: Make a plan\n---\n');
 write(path.join(home, '.pi', 'agent', 'skills', 'brave-search', 'SKILL.md'), '---\nname: brave-search\ndescription: Search the web\n---\n');
 write(path.join(home, '.pi', 'agent', 'prompts', 'fix.md'), 'Fix the bug');
+write(path.join(project, '.omp', 'commands', 'ship.md'), '---\ndescription: Ship it\n---\n');
+write(path.join(home, '.omp', 'agent', 'prompts', 'tidy.md'), 'Tidy up');
+write(path.join(home, '.omp', 'agent', 'skills', 'grep-it', 'SKILL.md'), '---\nname: grep-it\ndescription: Grep\n---\n');
+write(path.join(home, '.agents', 'skills', 'shared', 'SKILL.md'), '---\ndescription: Shared\n---\n');
 
 afterAll(() => fs.rmSync(base, { recursive: true, force: true }));
 
@@ -58,6 +62,25 @@ describe('listAgentCommands', () => {
                 .map(c => c.name)
                 .sort()
         ).toEqual(['fix', 'skill:brave-search']);
+    });
+
+    it("lists omp's own commands, prompts and skills, then .agents' and Claude Code's, as omp names them", () => {
+        const list = listAgentCommands('omp', { home, cwd: project });
+        expect(list.map(c => c.name)).toEqual([
+            'ship',
+            'tidy',
+            'skill:grep-it',
+            'skill:shared',
+            'review',
+            'skill:deploy',
+            'commit',
+            'frontend:lint',
+            'skill:weather',
+        ]);
+        expect(list[0]).toMatchObject({ description: 'Ship it', source: 'command' });
+        expect(list[1].source).toBe('prompt');
+        // pi's own folders are not omp's.
+        expect(list.some(c => c.name === 'fix' || c.name === 'skill:brave-search')).toBe(false);
     });
 
     it('has nothing for a shell, or a home with no agent folders', () => {

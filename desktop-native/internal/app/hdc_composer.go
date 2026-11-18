@@ -344,10 +344,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	}
 
 	// The "/" list, while the message is just a command name.
-	agent := pane.SessionAgent
-	if agent == "" {
-		agent = pane.Agent
-	}
+	agent := herdr.SlashAgent(pane.Agent, pane.SessionAgent)
 	builtins := herdr.BuiltinSlashCommands(agent)
 	query, asked := "", false
 	if len(d.atts) == 0 {

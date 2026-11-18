@@ -75,6 +75,42 @@ var piCommands = []SlashCommand{
 	builtin("quit", "Quit pi"),
 }
 
+// ompCommands are oh-my-pi's own, those that work from a message: the many
+// that open a full-screen view of omp's are left to its terminal.
+var ompCommands = []SlashCommand{
+	builtin("model", "Switch model for this session"),
+	builtin("new", "Start a new session"),
+	builtin("clear", "Clear the conversation context in place, keeping the session"),
+	builtin("compact", "Manually compact the session context"),
+	builtin("handoff", "Summarize the session into a handoff document and compact in place", "[focus instructions]"),
+	builtin("resume", "Resume a different session", "[session id]"),
+	builtin("retry", "Retry the last failed agent turn"),
+	builtin("plan", "Toggle plan mode (agent plans before executing)", "[prompt]"),
+	builtin("goal", "Toggle goal mode (persistent autonomous objective for this session)"),
+	builtin("btw", "Ask a side question", "[question]"),
+	builtin("queue", "Queue a message for after the agent yields", "<message>"),
+	builtin("fast", "Toggle fast service"),
+	builtin("context", "Show estimated context usage breakdown"),
+	builtin("usage", "Show provider usage and limits"),
+	builtin("todo", "View or modify the agent's todo list"),
+	builtin("rename", "Rename the current session (omit title to generate)", "[title]"),
+	builtin("export", "Export session to HTML file", "[path]"),
+	builtin("restart", "Restart omp with the same launch flags, resuming this session"),
+	builtin("quit", "Quit omp"),
+}
+
+// SlashAgent is whose commands a pane's "/" list shows: its session's
+// agent, or omp's for an omp, whose session is given out as pi's.
+func SlashAgent(agent, sessionAgent string) string {
+	if agent == "omp" {
+		return "omp"
+	}
+	if sessionAgent != "" {
+		return sessionAgent
+	}
+	return agent
+}
+
 // BuiltinSlashCommands is builtinSlashCommands.
 func BuiltinSlashCommands(agent string) []SlashCommand {
 	switch agent {
@@ -84,6 +120,8 @@ func BuiltinSlashCommands(agent string) []SlashCommand {
 		return codexCommands
 	case "pi":
 		return piCommands
+	case "omp":
+		return ompCommands
 	}
 	return nil
 }

@@ -1540,7 +1540,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
     // composer's "/" list. Names and descriptions only.
     app.get('/api/herdr/commands', (req: Request, res: Response) => {
         const agent = String(req.query.agent ?? '');
-        if (!['claude', 'codex', 'pi'].includes(agent)) return res.json({ commands: [] });
+        if (!['claude', 'codex', 'pi', 'omp'].includes(agent)) return res.json({ commands: [] });
         const commands = listAgentCommands(agent, {
             home: os.homedir(),
             cwd: svc.cwdOf(String(req.query.pane ?? '')),

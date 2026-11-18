@@ -301,6 +301,38 @@ func listAgentCommands(agent string, roots commandRoots) ([]agentCommand, bool) 
 		add(cmds, g, "prompt", nil)
 		sk, g := skillDirs(filepath.Join(roots.home, ".pi", "agent", "skills"))
 		add(sk, g, "skill", skill)
+	case "omp":
+		// oh-my-pi's own .omp folders, then .agents/.agent, then Claude
+		// Code's; skills as skill:<name>.
+		skill := func(n string) string { return "skill:" + n }
+		own := func(base string) {
+			cmds, g := markdownCommands(filepath.Join(base, "commands"), false, "", 0)
+			add(cmds, g, "command", nil)
+			cmds, g = markdownCommands(filepath.Join(base, "prompts"), false, "", 0)
+			add(cmds, g, "prompt", nil)
+			sk, g := skillDirs(filepath.Join(base, "skills"))
+			add(sk, g, "skill", skill)
+		}
+		if project != "" {
+			own(filepath.Join(project, ".omp"))
+		}
+		own(filepath.Join(roots.home, ".omp", "agent"))
+		for _, dir := range []string{".agents", ".agent"} {
+			if project != "" {
+				own(filepath.Join(project, dir))
+			}
+			own(filepath.Join(roots.home, dir))
+		}
+		if project != "" {
+			cmds, g := markdownCommands(filepath.Join(project, ".claude", "commands"), true, "", 0)
+			add(cmds, g, "command", nil)
+			sk, g := skillDirs(filepath.Join(project, ".claude", "skills"))
+			add(sk, g, "skill", skill)
+		}
+		cmds, g := markdownCommands(filepath.Join(roots.home, ".claude", "commands"), true, "", 0)
+		add(cmds, g, "command", nil)
+		sk, g := skillDirs(filepath.Join(roots.home, ".claude", "skills"))
+		add(sk, g, "skill", skill)
 	}
 	seen := map[string]bool{}
 	out := found[:0]
@@ -332,7 +364,7 @@ func (s *Service) commands(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 		return httpx.ErrDefer
 	}
 	agent := q["agent"]
-	if agent != "claude" && agent != "codex" && agent != "pi" {
+	if agent != "claude" && agent != "codex" && agent != "pi" && agent != "omp" {
 		// Node answers this without the hub, but only once the routes are
 		// registered: ask whether they are.
 		if _, found, err := s.PaneCwd(r.Context(), q["pane"]); err != nil || !found {

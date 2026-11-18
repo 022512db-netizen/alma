@@ -140,6 +140,28 @@ export function listAgentCommands(agent: string, roots: CommandRoots): AgentComm
         }
         add(markdownCommands(path.join(roots.home, '.pi', 'agent', 'prompts'), false), 'prompt');
         add(skills(path.join(roots.home, '.pi', 'agent', 'skills')), 'skill', n => `skill:${n}`);
+    } else if (agent === 'omp') {
+        // oh-my-pi reads its own .omp folders first, then the shared .agents
+        // (and .agent) ones, then Claude Code's: commands and prompts are
+        // typed by name, skills as skill:<name>, as pi's.
+        const skill = (n: string) => `skill:${n}`;
+        const own = (base: string) => {
+            add(markdownCommands(path.join(base, 'commands'), false), 'command');
+            add(markdownCommands(path.join(base, 'prompts'), false), 'prompt');
+            add(skills(path.join(base, 'skills')), 'skill', skill);
+        };
+        if (project) own(path.join(project, '.omp'));
+        own(path.join(roots.home, '.omp', 'agent'));
+        for (const dir of ['.agents', '.agent']) {
+            if (project) own(path.join(project, dir));
+            own(path.join(roots.home, dir));
+        }
+        if (project) {
+            add(markdownCommands(path.join(project, '.claude', 'commands'), true), 'command');
+            add(skills(path.join(project, '.claude', 'skills')), 'skill', skill);
+        }
+        add(markdownCommands(path.join(roots.home, '.claude', 'commands'), true), 'command');
+        add(skills(path.join(roots.home, '.claude', 'skills')), 'skill', skill);
     }
     const seen = new Set<string>();
     return found.filter(c => {

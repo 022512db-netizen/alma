@@ -33,3 +33,29 @@ func TestOmpOpensAsAChat(t *testing.T) {
 		t.Errorf("PaneAgentName = %q", got)
 	}
 }
+
+// An omp pane's "/" list is omp's, though its session is given out as pi's.
+func TestOmpSlashCommands(t *testing.T) {
+	omp := Pane{Agent: "omp", SessionAgent: "pi", SessionKind: "path"}
+	if got := SlashAgent(omp.Agent, omp.SessionAgent); got != "omp" {
+		t.Fatalf("SlashAgent(omp) = %q", got)
+	}
+	if got := SlashAgent("pi", "pi"); got != "pi" {
+		t.Fatalf("SlashAgent(pi) = %q", got)
+	}
+	if got := SlashAgent("claude", ""); got != "claude" {
+		t.Fatalf("SlashAgent(claude) = %q", got)
+	}
+	names := map[string]bool{}
+	for _, c := range BuiltinSlashCommands("omp") {
+		names[c.Name] = true
+	}
+	for _, n := range []string{"model", "compact", "plan", "handoff", "quit"} {
+		if !names[n] {
+			t.Errorf("omp's built-ins lack /%s", n)
+		}
+	}
+	if names["tree"] {
+		t.Error("omp's built-ins list /tree, which opens a full-screen view")
+	}
+}

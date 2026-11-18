@@ -98,6 +98,21 @@ func TestB62Commands(t *testing.T) {
 	if got := get("/api/herdr/commands?agent=pi"); got != `{"commands":[{"name":"skill:s","description":"Pi skill","source":"skill"}]}` {
 		t.Fatal(got)
 	}
+	write(t, filepath.Join(proj, ".omp/commands/ship.md"), "Ship it")
+	write(t, filepath.Join(home, ".omp/agent/prompts/fix.md"), "Fix the bug")
+	write(t, filepath.Join(home, ".omp/agent/skills/s/SKILL.md"), "omp skill")
+	write(t, filepath.Join(home, ".agents/skills/shared/SKILL.md"), "Shared skill")
+	if got := get("/api/herdr/commands?agent=omp&pane=p1"); got != `{"commands":[{"name":"ship","description":"Ship it","source":"command"},`+
+		`{"name":"fix","description":"Fix the bug","source":"prompt"},`+
+		`{"name":"skill:s","description":"omp skill","source":"skill"},`+
+		`{"name":"skill:shared","description":"Shared skill","source":"skill"},`+
+		`{"name":"fe:lint","description":"Lint","hint":"<path>","source":"command"},`+
+		`{"name":"review","description":"Review it","source":"command"},`+
+		`{"name":"skill:bad","description":"Bad","source":"skill"},`+
+		`{"name":"skill:web-search","description":"Search","source":"skill"},`+
+		`{"name":"user","description":"User","source":"command"}]}` {
+		t.Fatal(got)
+	}
 	if got := get("/api/herdr/commands?agent=x"); got != `{"commands":[]}` {
 		t.Fatal(got)
 	}
