@@ -45,6 +45,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/customthemes"
 	"github.com/yetone/alma/server-go/internal/dataexport"
 	"github.com/yetone/alma/server-go/internal/dataimport"
+	"github.com/yetone/alma/server-go/internal/datastorage"
 	"github.com/yetone/alma/server-go/internal/discord"
 	"github.com/yetone/alma/server-go/internal/email"
 	"github.com/yetone/alma/server-go/internal/embeddings"
@@ -841,6 +842,7 @@ func New(cfg Config) *Server {
 	s.memories.Register(r)
 	(&dataexport.Service{DB: s.DB, MemoryReady: s.Bridge.MemoryReady}).Register(r)
 	dataimport.Register(r, s.DB)
+	(&datastorage.Service{DataDir: s.cfg.DataDir, DB: s.DB}).Register(r) // ALMA_NODE_DATA_STORAGE=1 keeps it in Node
 	return s
 }
 

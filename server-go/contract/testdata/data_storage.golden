@@ -1,0 +1,6 @@
+setup auto_vacuum=0 freelist>0
+storage {"bytes":N} = db + wal
+reclaim {"before":N,"after":N}
+before > after
+auto_vacuum=2 freelist=0
+again auto_vacuum=2 keys=before,after

@@ -11039,3 +11039,15 @@ handed back to /turn/tool.
   archiver as before. Contract: ct_archive_b54_test.go's turn now checks
   who reported it (go: Go; node, kill switch: Node), the archived file
   unchanged across modes.
+- Data storage: GET /api/data/storage and POST /api/data/reclaim are Go's
+  (internal/datastorage; ALMA_NODE_DATA_STORAGE=1 keeps them in Node).
+  storage sums chat_threads.db and its -wal (a missing file is 0); reclaim
+  is reclaimSpace on one connection: TRUNCATE checkpoint, the size, a read
+  (so PRAGMA auto_vacuum answers the header as it is now, not as the
+  connection last saw it — another connection may have VACUUMed since),
+  auto_vacuum = INCREMENTAL unless it is 2, VACUUM, a TRUNCATE checkpoint.
+  No database yet and any SQLite error defer to Node (its 500 carries
+  better-sqlite3's wording); a checkpoint is idempotent and a failed VACUUM
+  changes nothing. Contract: ct_data_storage_test.go + golden
+  data_storage.golden (node-recorded; node, go, go-proxy and the kill switch
+  green; skipping the auto_vacuum switch ⇒ red in go mode).
