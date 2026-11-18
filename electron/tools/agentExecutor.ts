@@ -125,7 +125,7 @@ type StoredSettingsShape = {
     };
 };
 
-type CoderExecutionStrategy =
+export type CoderExecutionStrategy =
     | {
           kind: 'builtin';
           displayName: string;
@@ -360,7 +360,7 @@ async function buildACPConfigForProvider(provider: Provider, modelId: string, re
     };
 }
 
-async function resolveCoderExecutionStrategy(task: TaskRecord): Promise<CoderExecutionStrategy> {
+export async function resolveCoderExecutionStrategy(task: TaskRecord): Promise<CoderExecutionStrategy> {
     const configuredSelection = getConfiguredCoderAgentSelection();
 
     if (configuredSelection === CODER_AGENT_SELECTION_BUILTIN) {

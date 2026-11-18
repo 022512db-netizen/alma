@@ -6,8 +6,9 @@
  * stays here, as executeAgent has it:
  *
  * - `run-setup` (/__alma_go/turn/task, in the turn's tool context):
- *   executeAgent's reads for the built-in lanes — the current model, the
- *   preferred one, the subagent's tools, prompt, options and contexts — as
+ *   executeAgent's reads for the built-in lanes (a coder without a model
+ *   too, when its coding agent resolves to the built-in one) — the current
+ *   model, the preferred one, the subagent's tools, prompt, options and contexts — as
  *   the SubagentRequest Go runs. Nothing is written yet, so a `fallback`
  *   still hands the run to executeAgent ("run"). The async context the run's
  *   ops need (the subagent's tool hooks context) is kept with the run.
@@ -30,6 +31,7 @@ import {
     fireSubagentDidCompleteHook,
     getSystemPromptForSubagent,
     getToolsForSubagent,
+    resolveCoderExecutionStrategy,
     resolvePreferredBuiltinModel,
     resolveSubagentServiceTierHeader,
     SUBAGENT_TOOL_SETS,
@@ -121,6 +123,15 @@ export async function goTaskRunSetup(body: Body): Promise<Body> {
     const model = getCurrentModel(threadId);
     if (!model) return { noModel: true };
     if (!goSubagentsEnabled()) return { fallback: true };
+    // executeAgent's coder without a model: the configured coding agent. Go
+    // runs the built-in strategy (its fallback warning the first note);
+    // Claude Code and an ACP provider stay executeAgent's.
+    const notes: string[] = [];
+    if (task.subagentType === 'coder' && !task.model?.trim()) {
+        const strategy = await resolveCoderExecutionStrategy(task);
+        if (strategy.kind !== 'builtin') return { fallback: true };
+        if (strategy.warning) notes.push(`⚠️ ${strategy.warning}`);
+    }
 
     const savedContext = toolHooksContext.getContext();
     const context = threadId && parentMessageId && onStreamProgress ? createSubagentContext(task.id, threadId, parentMessageId, parentToolCallId) : null;
@@ -150,7 +161,6 @@ export async function goTaskRunSetup(body: Body): Promise<Body> {
         }
     }
 
-    const notes: string[] = [];
     const preferredModel = await resolvePreferredBuiltinModel(task, content => notes.push(content));
     const executionModel = preferredModel || model;
     const parentModelContext = getCurrentModelContext(threadId ?? task.parentThreadId ?? undefined);

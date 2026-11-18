@@ -10726,7 +10726,7 @@ handed back to /turn/tool.
   tool model, CT_TOOL_APPROVAL=ask).
 - A Go turn's Task runs its subagent in Go for the built-in lanes
   (turns/task_run.go: general-purpose, statusline-setup, Explore, Plan,
-  alma-guide, alma-operator, a coder with a model). Node's `run-setup`
+  alma-guide, alma-operator, a coder). Node's `run-setup`
   (go-task-run.ts, via /__alma_go/turn/task) does executeAgent's reads on
   the record without writing: the current model (none ⇒ Go writes
   executeAgentWithCurrentModel's failure), the prompt and skills, the
@@ -10743,13 +10743,27 @@ handed back to /turn/tool.
   the deferred model notes, rearview, tracing, the progress events on the
   parent's tool part, usage, the plugin hook, the completion listeners,
   runningAgents for a background run (whose Go context outlives the turn;
-  the turn's abort cancels it through cancelGoSubagentRun). Node's `run`
-  keeps a coder without a model (Claude Code / ACP), harness, plugin
+  the turn's abort cancels it through cancelGoSubagentRun). A coder
+  without a model follows Settings' coding agent (chat.coderAgentProviderId):
+  run-setup resolves executeAgent's strategy and answers the built-in one's
+  request, its fallback warning ("⚠️ Configured …") the first note, as
+  executeAgent appends it right after rearview.begin. Node's `run` keeps
+  the Claude Code lane (acpx / the claude CLI as a subprocess: its own
+  stdout parsing, task log and crash retries, no Go counterpart — B102's
+  agents are ACP sessions, not this driver), the ACP-provider lane (a
+  `subagent:<id>` session in Node's acpSessionManager with its update
+  handler; B102 leaves subagent sessions in Node, and the contract suite
+  has no fake ACP agent to hold both modes to), harness (missionHarness:
+  an in-process planner/worker/grader loop over nested Node agent runs,
+  the mission rows and isHarnessRunning/cancelMissionHarness's map — a
+  port is a rewrite of that orchestrator, not a lane of this loop), plugin
   providers, a model Go cannot build, no function calling, provider
   tools, a crew summary that cuts a surrogate pair (Node syncs it). Kill
   switch: ALMA_NODE_TASK_RUN=1. Contract: TestCtTaskRun (a Read tool
   call, a 400 failure, a background run; answer, tasks.json result and
-  log, crew rows; sabotaged log line ⇒ red in go mode).
+  log, crew rows; sabotaged log line ⇒ red in go mode);
+  TestCtTaskRunCoder (`__builtin__` and an unknown provider's warning;
+  a sabotaged warning in run-setup ⇒ red in go mode, green in node).
 - A Go turn's turn-start auto-compaction (prepareTurnRequest's
   compactContext) runs in Go (turns/compaction_ui.go,
   turns/compaction_turnstart.go, threads/compactturnstart.go): Node keeps

@@ -230,7 +230,7 @@ func TestTaskRunNoModelAndFallback(t *testing.T) {
 func TestTaskRunType(t *testing.T) {
 	for in, want := range map[string]bool{
 		`{"subagentType":"general-purpose"}`: true, `{"subagentType":"Explore"}`: true, `{"subagentType":"alma-operator"}`: true,
-		`{"subagentType":"coder"}`: false, `{"subagentType":"coder","model":" "}`: false, `{"subagentType":"coder","model":"p:m"}`: true,
+		`{"subagentType":"coder"}`: true, `{"subagentType":"coder","model":" "}`: true, `{"subagentType":"coder","model":"p:m"}`: true,
 		`{"subagentType":"explore"}`: false, `{"subagentType":"harness"}`: false,
 	} {
 		if got := taskRunType(taskIn(t, in)); got != want {

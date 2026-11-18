@@ -40,15 +40,13 @@ type TaskRunBridge interface {
 const taskNoModelError = "No model available. Agent execution requires an active model context."
 
 // taskRunType: SUBAGENT_TOOL_SETS' lanes executeAgent runs with its own
-// loop. A coder without a model follows Settings' coder backend (Claude
-// Code, ACP), which stays Node's.
+// loop. A coder without a model follows Settings' coding agent: run-setup
+// answers the built-in one's request (the fallback warning a note) and a
+// fallback for Claude Code or an ACP provider, which stay Node's.
 func taskRunType(rec *jsjson.Object) bool {
 	switch rec.GetString("subagentType") {
-	case "general-purpose", "statusline-setup", "Explore", "Plan", "alma-guide", "alma-operator":
+	case "general-purpose", "statusline-setup", "Explore", "Plan", "alma-guide", "alma-operator", "coder":
 		return true
-	case "coder":
-		m, _ := taskField(rec, "model").(string)
-		return jsonx.TrimJS(m) != ""
 	}
 	return false
 }
