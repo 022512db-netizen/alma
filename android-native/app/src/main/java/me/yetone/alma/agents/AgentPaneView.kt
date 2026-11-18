@@ -61,6 +61,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
@@ -1396,6 +1398,8 @@ private fun AgentComposer(
     var typingModel by remember { mutableStateOf(false) }
     var typedModel by remember { mutableStateOf("") }
     var draftFocus by remember { mutableIntStateOf(0) }
+    /** The agent's slash commands, read once "/" is typed. */
+    var commands by remember(pane.id) { mutableStateOf<List<AgentCommand>?>(null) }
     // What was typed and attached here before, back as it was left.
     LaunchedEffect(pane.id) {
         val draft = AgentComposerDrafts.load(agents.pairingId, pane.id)
@@ -1641,6 +1645,18 @@ private fun AgentComposer(
             if (suggestion != null) last = suggestion
             SuggestionChip(last, sending, onEdit = { text = last; draftFocus += 1 }, onSend = { send(last) })
         }
+        val slash = AgentCommand.slashQuery(text)
+        AnimatedVisibility(slash != null, enter = floatUpEnter(), exit = floatUpExit()) {
+            var last by remember { mutableStateOf("") }
+            if (slash != null) last = slash
+            LaunchedEffect(pane.id) {
+                if (commands == null) commands = AgentCommand.builtIn(pane.agent) + agents.commands(pane)
+            }
+            SlashCommandList(AgentCommand.matching(last, commands ?: AgentCommand.builtIn(pane.agent))) { command ->
+                Haptics.selection()
+                text = "/${command.name} "
+            }
+        }
         error?.let {
             T(it, IosFont.caption, Theme.Text.destructive, Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter))
         }
@@ -1862,6 +1878,38 @@ private fun AgentComposer(
 /** A prompt the agent gave back when stopped. Each is its own, so the
  *  same words stopped twice still land. */
 class RestoredPrompt(val text: String)
+
+/** The agent's slash commands above the field, narrowing as the name is typed. */
+@Composable
+private fun SlashCommandList(commands: List<AgentCommand>, pick: (AgentCommand) -> Unit) {
+    if (commands.isEmpty()) return
+    Column(
+        Modifier.padding(horizontal = Theme.Spacing.gutter).fillMaxWidth()
+            .heightIn(max = 240.dp)
+            .floatingChrome(RoundedCornerShape(22.dp))
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = 4.dp),
+    ) {
+        commands.forEach { command ->
+            key(command.name) {
+                Row(
+                    Modifier.fillMaxWidth().pressable { pick(command) }
+                        .semantics(mergeDescendants = true) {}
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    T(
+                        "/${command.name}",
+                        IosFont.subheadline.copy(fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace),
+                        Theme.Text.primary, maxLines = 1,
+                    )
+                    T(command.description, IosFont.footnote, Theme.Text.secondary, Modifier.weight(1f), maxLines = 1, align = TextAlign.Start)
+                }
+            }
+        }
+    }
+}
 
 /** Claude Code's suggested next prompt: tap to send it as is, or
  *  long-press to put it in the message field and edit it first. */

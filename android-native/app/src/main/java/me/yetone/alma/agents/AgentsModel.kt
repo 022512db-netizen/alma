@@ -450,6 +450,14 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         return null
     }
 
+    /** The pane's agent's own slash commands, from its folders on the computer. */
+    suspend fun commands(pane: HerdrPane): List<AgentCommand> {
+        val path = "/api/herdr/commands?agent=" + queryEncode(pane.agent ?: "") + "&pane=" + queryEncode(pane.id)
+        val r = try { backend.get(path) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+        if (r == null || !r.isOK) return emptyList()
+        return r.json?.get("commands")?.array.orEmpty().mapNotNull { AgentCommand.from(it) }
+    }
+
     suspend fun sendText(pane: HerdrPane, text: String) {
         rpc("pane.send_text", mapOf("pane_id" to pane.id, "text" to text))
     }
