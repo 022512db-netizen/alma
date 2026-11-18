@@ -198,6 +198,7 @@ type Server struct {
 	compactor  *turns.Runner        // the manual compact route's compactContext (turns.CompactManualPath); nil while Node does
 	taskMirror *tasks.Mirror        // taskManager's records, pushed by Node (tasks.MirrorPath); read once Ready
 	analysis   *toolanalysis.Bridge // the turns' auto tool selection (toolanalysis.NodeBridgePath)
+	titles     *threadshttp.Service // go-bridge(title): threadshttp.TitleSchedulePath
 	memories   *memories.Service    // the turns' memory retrieval too (memories.RetrievalPath)
 
 	dbMu sync.Mutex
@@ -233,6 +234,11 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, personal.Group, "ALMA_GO_PERSONAL_URL", cfg.PublicPort)   // B86b
 	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, userquestion.Group, "ALMA_GO_QUESTIONS_URL", cfg.PublicPort)
 	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, toolapproval.Group, "ALMA_GO_TOOL_APPROVAL_URL", cfg.PublicPort)
+	if threadshttp.TitleEnabled() { // ALMA_NODE_TITLE=1 keeps titles in Node
+		cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, threadshttp.GroupTitle, threadshttp.TitleEnv, cfg.PublicPort)
+	} else {
+		cfg.Child.Env = urlChildEnv(cfg.Child.Env, router.New("off"), threadshttp.GroupTitle, threadshttp.TitleEnv, cfg.PublicPort)
+	}
 	if !toolapproval.Enabled(true) { // ALMA_NODE_TOOL_APPROVAL=1
 		cfg.Child.Env = urlChildEnv(cfg.Child.Env, router.New("off"), toolapproval.Group, "ALMA_GO_TOOL_APPROVAL_URL", cfg.PublicPort)
 	}
@@ -461,6 +467,10 @@ func New(cfg Config) *Server {
 		if os.Getenv("ALMA_CT_SHADOW_READS") == "1" {
 			ths.ShadowGet = s.Bridge.Get
 		}
+	}
+	if threadshttp.TitleEnabled() && s.Registry.Enabled(threadshttp.GroupTitle) {
+		ths.Titles = &threadshttp.Titles{Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}}
+		s.titles = ths
 	}
 	threadshttp.Register(r, ths)
 	threadshttp.RegisterPromptAppExecute(r, ths) // B96
@@ -989,6 +999,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.taskMirror != nil && r.Method == http.MethodPost && r.URL.Path == tasks.MirrorPath && s.fromNode(r) {
 		s.taskMirror.ServeHTTP(w, r)
+		return
+	}
+	if s.titles != nil && r.Method == http.MethodPost && r.URL.Path == threadshttp.TitleSchedulePath && s.fromNode(r) {
+		s.openDB()
+		s.titles.ServeTitleSchedule(w, r)
 		return
 	}
 	if s.analysis != nil && r.Method == http.MethodPost && r.URL.Path == toolanalysis.NodeBridgePath && s.fromNode(r) {

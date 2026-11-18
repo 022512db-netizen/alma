@@ -10864,3 +10864,23 @@ handed back to /turn/tool.
   Tool approvals: a subagent's Bash gate is still Node's;
   Node tools and ptc ask Go over the bridge; there is no approval push to
   the phone yet.
+- Thread titles: a thread's auto title (scheduleThreadTitleGeneration) and
+  POST /api/threads/:id/regenerate-title run in Go
+  (internal/threadshttp/title.go, electron/go-title.ts). With
+  ALMA_GO_TITLE_URL set (threads-title group on, unless ALMA_NODE_TITLE=1)
+  Node, once its own in-flight set is clear, POSTs the thread and its
+  messages to /__alma_go/title/schedule; Go keeps the in-flight set, the
+  two-attempt cap and the late fallback requests, asks the tool model
+  (x-session-id, the same instructions plus the user's titleInstructions),
+  writes the title only while it is still the one it started from, and
+  broadcasts title_generating / title_generated as Node does; when no title
+  comes back it writes Node's 48-unit fallback while the title is still
+  'New Chat'. Inputs Go would read differently (lone surrogates, a cut
+  inside a surrogate pair, malformed parts, a non-ASCII thread id, a
+  plugin provider) come back as `fallback` or defer the route to Node.
+  Known gaps: a toolgen ErrNode mid-call ends as a failed call (fallback
+  title), not a hand-off; Go's and Node's in-flight sets are separate (Node
+  checks its own first); a lost answer after Go accepted may run twice.
+  Contract: ct_title_go_test.go (auto title, fallback title, regenerate:
+  success, rename meanwhile, 502, 404, 400; sabotaged prompt, fallback cut
+  and 502 text ⇒ red in go mode; green with ALMA_NODE_TITLE=1).

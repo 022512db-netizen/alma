@@ -172,7 +172,21 @@ func (s *Service) ResultReady(ctx context.Context, providerID, modelID, instruct
 	return s.generate(ctx, providerID, modelID, instructions, prompt, nil, nil, u, ready)
 }
 
+// TextHeaders is Text with generateText's headers (the title call's
+// x-session-id).
+func (s *Service) TextHeaders(ctx context.Context, providerID, modelID, instructions, prompt string, headers map[string]string, u Usage) (text string, ok bool, err error) {
+	res, ok, err := s.generateWith(ctx, providerID, modelID, instructions, prompt, nil, nil, headers, u, nil)
+	if err != nil || !ok {
+		return "", ok, err
+	}
+	return res.Text(), true, nil
+}
+
 func (s *Service) generate(ctx context.Context, providerID, modelID, instructions, prompt string, maxOutputTokens, maxRetries *int, u Usage, ready func()) (*ai.GenerateTextResult, bool, error) {
+	return s.generateWith(ctx, providerID, modelID, instructions, prompt, maxOutputTokens, maxRetries, nil, u, ready)
+}
+
+func (s *Service) generateWith(ctx context.Context, providerID, modelID, instructions, prompt string, maxOutputTokens, maxRetries *int, headers map[string]string, u Usage, ready func()) (*ai.GenerateTextResult, bool, error) {
 	m, err := s.Model(ctx, providerID, modelID, u)
 	if err != nil || m == nil {
 		return nil, false, err
@@ -188,6 +202,7 @@ func (s *Service) generate(ctx context.Context, providerID, modelID, instruction
 		},
 		CallSettings: ai.CallSettings{MaxOutputTokens: maxOutputTokens},
 		MaxRetries:   maxRetries,
+		Headers:      headers,
 		Internal:     s.Internal,
 	})
 	if err != nil {

@@ -371,6 +371,7 @@ import { isHarnessRunning } from './tools/missionHarness';
 import { shouldAttemptSteerFold } from './generation-routing';
 import { mergeAutoSelection, picksNewAutoSelection } from './autoSelectionOrder';
 import { useGoToolAnalysis } from './go-tool-analysis';
+import { goTitleOn, scheduleTitleInGo, useGoTitle } from './go-title';
 import { useGoSkillAnalysis } from './go-skill-analysis';
 import { goMemoryRetrievalOn, retrieveMemoriesInGo, useGoMemoryRetrieval } from './go-memory-retrieval';
 import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
@@ -3216,6 +3217,10 @@ if (GO_TURN_SKILLS_URL) useGoTurnSkills(GO_TURN_SKILLS_URL, GO_BRIDGE_SECRET);
 const GO_TURN_PROJECT_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_PROJECT_URL) || '';
 delete process.env.ALMA_GO_TURN_PROJECT_URL;
 if (GO_TURN_PROJECT_URL) useGoTurnProject(GO_TURN_PROJECT_URL, GO_BRIDGE_SECRET);
+// go-bridge(title): auto titles run in Go (ALMA_NODE_TITLE=1 keeps them here).
+const GO_TITLE_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TITLE_URL) || '';
+delete process.env.ALMA_GO_TITLE_URL;
+if (GO_TITLE_URL) useGoTitle(GO_TITLE_URL, GO_BRIDGE_SECRET);
 const GO_TURN_REFS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_REFS_URL) || '';
 delete process.env.ALMA_GO_TURN_REFS_URL;
 if (GO_TURN_REFS_URL) useGoTurnRefs(GO_TURN_REFS_URL, GO_BRIDGE_SECRET);
@@ -21870,7 +21875,33 @@ Do NOT include any explanation, just output the title directly.${custom ? `\n\nT
         }
     }
 
+    /**
+     * go-bridge(title): Go runs the title (server-go/internal/threadshttp/title.go)
+     * unless it hands it back, or a title this process started is still in
+     * flight (that run owns the thread's fallback request). One thread's
+     * hand-offs go out in order, so the completion pass never overtakes the
+     * user-message pass.
+     */
+    private threadTitleGoChain = new Map<string, Promise<void>>();
     private scheduleThreadTitleGeneration(threadId: string, messages: UIMessage[], options?: { applyFallback?: boolean }): void {
+        if (!goTitleOn() || this.threadTitleGenerationInFlight.has(threadId)) {
+            this.scheduleThreadTitleGenerationInNode(threadId, messages, options);
+            return;
+        }
+        const next = (this.threadTitleGoChain.get(threadId) ?? Promise.resolve())
+            .then(async () => {
+                if (this.threadTitleGenerationInFlight.has(threadId) || !(await scheduleTitleInGo(threadId, messages, options?.applyFallback === false))) {
+                    this.scheduleThreadTitleGenerationInNode(threadId, messages, options);
+                }
+            })
+            .catch(error => console.error('[TitleGen] Scheduling failed:', error));
+        this.threadTitleGoChain.set(threadId, next);
+        void next.finally(() => {
+            if (this.threadTitleGoChain.get(threadId) === next) this.threadTitleGoChain.delete(threadId);
+        });
+    }
+
+    private scheduleThreadTitleGenerationInNode(threadId: string, messages: UIMessage[], options?: { applyFallback?: boolean }): void {
         const thread = databaseService.getThreadById(threadId);
         if (!thread || thread.title !== 'New Chat') return;
         if (this.threadTitleGenerationInFlight.has(threadId)) {

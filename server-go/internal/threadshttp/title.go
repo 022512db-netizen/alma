@@ -1,0 +1,593 @@
+package threadshttp
+
+// go-bridge(title): a thread's auto title (server.ts
+// scheduleThreadTitleGeneration / generateThreadTitle) and
+// POST /api/threads/:id/regenerate-title run here. Go keeps the in-flight
+// set, the per-thread attempt counts and the fallback requests Node kept;
+// it asks the tool model, writes the title and broadcasts title_generating
+// / title_generated through Node's broadcastThreadSync, in Node's order.
+//
+// Node POSTs {threadId, messages, noFallback} to TitleSchedulePath when it
+// would schedule a title and gets {"done":true} (Go took it, or Node's own
+// checks would have stopped there) or {"fallback":reason} before anything
+// changed (Node runs its own scheduler then). Go leaves a title to Node
+// when the tool model is a plugin provider or one toolgen does not build,
+// when a cut (text.substring(0, 500), the 48-unit fallback title, the
+// 2000-unit custom instructions) would split a surrogate pair, when a
+// lone surrogate is in the messages or the settings, and when a message is
+// shaped so that Node's code would throw.
+//
+// Kept out: the [TitleGen] console logs. A request toolgen refuses only
+// once it is under way (an unported fetch input) ends as a failed call
+// here (title_generating false, no title), where Node would have sent it.
+//
+// ALMA_NODE_TITLE=1 keeps all of it in Node.
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+
+	"github.com/yetone/alma/server-go/internal/embeddings"
+	"github.com/yetone/alma/server-go/internal/httpx"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/toolgen"
+	"github.com/yetone/alma/server-go/internal/toolmodel"
+)
+
+const (
+	// TitleSchedulePath is where Node hands a scheduled title over.
+	TitleSchedulePath = "/__alma_go/title/schedule"
+	// TitleEnv tells the Node child Go runs titles.
+	TitleEnv = "ALMA_GO_TITLE_URL"
+	// GroupTitle is the regenerate-title route's kill-switch name.
+	GroupTitle = "threads-title"
+)
+
+// TitleEnabled is false under ALMA_NODE_TITLE=1.
+func TitleEnabled() bool { return os.Getenv("ALMA_NODE_TITLE") != "1" }
+
+// Titles is the title generator's state (Node's threadTitleGeneration*
+// fields) and its dependencies.
+type Titles struct {
+	Gen *toolgen.Service
+
+	mu                sync.Mutex
+	inFlight          map[string]bool
+	fallbackRequested map[string]bool
+	attempts          map[string]int
+}
+
+func (t *Titles) init() {
+	if t.inFlight == nil {
+		t.inFlight = map[string]bool{}
+		t.fallbackRequested = map[string]bool{}
+		t.attempts = map[string]int{}
+	}
+}
+
+var errTitleNode = errors.New("title: node")
+
+// titleJob is one generateThreadTitle call, prepared: everything Node
+// would compute before its first broadcast.
+type titleJob struct {
+	threadID          string
+	providerID, model string
+	noModel           bool // Node returns null before broadcasting
+	conversation      string
+	custom            string
+	fallback          *string // deriveThreadTitleFallback(messages)
+}
+
+// u16len is a string's JS length.
+func u16len(s string) int {
+	n := 0
+	for _, r := range s {
+		if r >= 0x10000 {
+			n += 2
+		} else {
+			n++
+		}
+	}
+	return n
+}
+
+// u16cut is s.slice(0, n) in UTF-16 units; ok is false when the cut would
+// split a surrogate pair.
+func u16cut(s string, n int) (string, bool) {
+	k := 0
+	for i, r := range s {
+		w := 1
+		if r >= 0x10000 {
+			w = 2
+		}
+		if k+w > n {
+			if k < n {
+				return "", false
+			}
+			return s[:i], true
+		}
+		k += w
+	}
+	return s, true
+}
+
+// titleMessageText is extractTextFromUIMessage(m); ok false where Node throws.
+func titleMessageText(m *jsonx.Object, trim bool) ([]string, bool) {
+	parts, has := m.Get("parts")
+	if !has || parts == nil {
+		return nil, true
+	}
+	list, ok := parts.([]any)
+	if !ok {
+		return nil, false
+	}
+	var out []string
+	for _, p := range list {
+		if p == nil {
+			return nil, false // part.type of null
+		}
+		po, ok := jsonx.AsObject(p)
+		if !ok {
+			continue
+		}
+		if po.Val("type") != "text" {
+			continue
+		}
+		text, ok := po.Val("text").(string)
+		if !ok {
+			continue
+		}
+		if trim {
+			text = jsonx.TrimJS(text)
+		}
+		out = append(out, text)
+	}
+	return out, true
+}
+
+// prepareTitle is generateThreadTitle up to its first broadcast, plus the
+// fallback title; errTitleNode = Node's to run.
+func (t *Titles) prepareTitle(ctx context.Context, db *sql.DB, threadID string, msgs []any, regenerate bool) (*titleJob, error) {
+	job := &titleJob{threadID: threadID}
+	if t.Gen == nil || db == nil {
+		return nil, errTitleNode
+	}
+	// x-session-id: a value undici sends as is.
+	for i := 0; i < len(threadID); i++ {
+		if c := threadID[i]; c < 0x20 || c >= 0x7f {
+			return nil, errTitleNode
+		}
+	}
+	objs := make([]*jsonx.Object, len(msgs))
+	for i, v := range msgs {
+		o, ok := jsonx.AsObject(v)
+		if !ok {
+			return nil, errTitleNode
+		}
+		if _, ok := titleMessageText(o, false); !ok {
+			return nil, errTitleNode
+		}
+		objs[i] = o
+	}
+
+	// deriveThreadTitleFallback
+	for _, o := range objs {
+		if o.Val("role") != "user" {
+			continue
+		}
+		texts, _ := titleMessageText(o, true)
+		var kept []string
+		for _, s := range texts {
+			if s != "" {
+				kept = append(kept, s)
+			}
+		}
+		if first := strings.Join(kept, " "); first != "" {
+			if u16len(first) > 48 {
+				cut, ok := u16cut(first, 48)
+				if !ok {
+					return nil, errTitleNode
+				}
+				first = cut + "…"
+			}
+			job.fallback = &first
+		}
+		break
+	}
+
+	// getEffectiveToolModel → parseModelString → getAIModelByProviderId
+	res, err := toolmodel.Resolve(db, false)
+	if err != nil {
+		return nil, errTitleNode
+	}
+	var model string
+	switch m := res.Val("model").(type) {
+	case string:
+		model = m
+	case nil:
+	default:
+		return nil, errTitleNode
+	}
+	pid, mid, ok := embeddings.ParseModelString(model)
+	if model == "" || !ok {
+		job.noModel = true
+		return job, nil
+	}
+	lm, err := t.Gen.Model(ctx, pid, mid, toolgen.Usage{})
+	if err != nil {
+		return nil, errTitleNode
+	}
+	if lm == nil {
+		job.noModel = true
+		return job, nil
+	}
+	job.providerID, job.model = pid, mid
+
+	picked := objs
+	if regenerate && len(objs) > 6 {
+		picked = append(append([]*jsonx.Object{}, objs[:2]...), objs[len(objs)-4:]...)
+	} else if len(objs) > 4 {
+		picked = objs[:4]
+	}
+	lines := make([]string, len(picked))
+	for i, o := range picked {
+		var role string
+		switch v := o.Val("role").(type) {
+		case string:
+			role = v
+		case nil:
+			role = "undefined"
+			if o.Has("role") {
+				role = "null"
+			}
+		default:
+			return nil, errTitleNode
+		}
+		texts, _ := titleMessageText(o, false)
+		text, ok := u16cut(strings.Join(texts, "\n"), 500)
+		if !ok {
+			return nil, errTitleNode
+		}
+		lines[i] = role + ": " + text
+	}
+	job.conversation = strings.Join(lines, "\n\n")
+
+	// chat.titleInstructions; a lone surrogate anywhere in the settings
+	// row stays Node's.
+	var raw any
+	if err := db.QueryRowContext(ctx, `SELECT "settings_data" FROM "app_settings" WHERE "id" = 'default' LIMIT 1`).Scan(&raw); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, errTitleNode
+	}
+	if s, ok := raw.(string); ok && loneSurrogate.MatchString(s) {
+		return nil, errTitleNode
+	}
+	v, err := toolmodel.Setting(db, "chat", "titleInstructions")
+	if err != nil {
+		return nil, errTitleNode
+	}
+	if s, ok := v.(string); ok {
+		if job.custom, ok = u16cut(jsonx.TrimJS(s), 2000); !ok {
+			return nil, errTitleNode
+		}
+	}
+	return job, nil
+}
+
+const titleInstructions = `You are a helpful assistant that generates concise, descriptive titles for chat conversations.
+Generate a short title (3-8 words) that captures the main topic or purpose of the conversation.
+The title should be clear and informative, not generic.
+IMPORTANT: The title MUST be in the same language as the user's message. If the user writes in Chinese, respond with a Chinese title. If the user writes in Japanese, respond with a Japanese title. If the user writes in English, respond with an English title. And so on for any other language.
+Do NOT use quotes around the title.
+Do NOT include any explanation, just output the title directly.`
+
+// unquoteTitle is electron/title-quotes.ts unquoteTitle.
+func unquoteTitle(raw string) string {
+	s := jsonx.TrimJS(raw)
+	pairs := map[rune]rune{'"': '"', '\'': '\'', '“': '”', '‘': '’', '「': '」', '`': '`'}
+	if s == "" {
+		return s
+	}
+	open := []rune(s)[0]
+	cl, ok := pairs[open]
+	if ok && u16len(s) >= 2 && strings.HasSuffix(s, string(cl)) {
+		inner := strings.TrimSuffix(strings.TrimPrefix(s, string(open)), string(cl))
+		if !strings.ContainsRune(inner, open) && !strings.ContainsRune(inner, cl) {
+			return jsonx.TrimJS(inner)
+		}
+	}
+	return s
+}
+
+func titleEvent(id string, title *string, generating bool) *jsonx.Object {
+	o := jsonx.NewObject()
+	o.Set("id", id)
+	if title != nil {
+		o.Set("title", *title)
+	}
+	o.Set("isGeneratingTitle", generating)
+	return o
+}
+
+// generate is generateThreadTitle from its first broadcast: the title
+// written (or the one a rename left), nil for Node's null.
+func (s *Service) generateTitle(ctx context.Context, db *sql.DB, job *titleJob, expected string) *string {
+	if job.noModel {
+		return nil
+	}
+	id := job.threadID
+	s.broadcast(ctx, "title_generating", titleEvent(id, nil, true))
+	instructions := titleInstructions
+	if job.custom != "" {
+		instructions += "\n\nThe user's own instructions for titles, which take precedence over the above:\n" + job.custom
+	}
+	text, ok, err := s.Titles.Gen.TextHeaders(ctx, job.providerID, job.model, instructions,
+		"Generate a concise title for this conversation:\n\n"+job.conversation,
+		map[string]string{"x-session-id": id}, toolgen.Usage{})
+	if err != nil || !ok {
+		if err != nil {
+			log.Printf("[TitleGen] Title generation failed: %v", err)
+		}
+		s.broadcast(ctx, "title_generating", titleEvent(id, nil, false))
+		return nil
+	}
+	title := unquoteTitle(text)
+	if title == "" || u16len(title) > 100 {
+		s.broadcast(ctx, "title_generating", titleEvent(id, nil, false))
+		return nil
+	}
+	var kept *string
+	err = writeTx(context.WithoutCancel(ctx), db, func(tx *sql.Tx) error {
+		cur, err := threadsTable.One(tx, `WHERE "id" = ?`, id)
+		if err != nil {
+			return err
+		}
+		if cur != nil {
+			ct, _ := cur.Val("title").(string)
+			if ct != expected {
+				kept = &ct
+				return nil
+			}
+		}
+		u := jsonx.NewObject()
+		u.Set("title", title)
+		_, err = updateRow(tx, id, u, false)
+		return err
+	})
+	if err != nil {
+		log.Printf("[TitleGen] Title update failed for %s", id)
+		s.broadcast(ctx, "title_generating", titleEvent(id, nil, false))
+		return nil
+	}
+	if kept != nil {
+		s.broadcast(ctx, "title_generating", titleEvent(id, nil, false))
+		return kept
+	}
+	s.broadcast(ctx, "title_generated", titleEvent(id, &title, false))
+	return &title
+}
+
+// ServeTitleSchedule answers Node's scheduleThreadTitleGeneration.
+func (s *Service) ServeTitleSchedule(w http.ResponseWriter, r *http.Request) {
+	answer := func(k string, v any) {
+		o := jsonx.NewObject()
+		o.Set(k, v)
+		httpx.JSON(w, r, 200, o)
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, 256<<20))
+	if err != nil {
+		answer("fallback", "read")
+		return
+	}
+	v, err := jsonx.Parse(raw)
+	in, ok := jsonx.AsObject(v)
+	if err != nil || !ok {
+		answer("fallback", "body")
+		return
+	}
+	threadID, _ := in.Val("threadId").(string)
+	msgs, isList := in.Val("messages").([]any)
+	noFallback := in.Val("noFallback") == true
+	db, derr := s.db()
+	if s.Titles == nil || derr != nil || s.ThreadSync == nil || threadID == "" || !isList {
+		answer("fallback", "off")
+		return
+	}
+	t := s.Titles
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.init()
+
+	var cur *jsonx.Object
+	if err := readTx(r.Context(), db, func(tx dbtx) error {
+		var err error
+		cur, err = threadsTable.One(tx, `WHERE "id" = ?`, threadID)
+		return err
+	}); err != nil {
+		answer("fallback", "thread")
+		return
+	}
+	if cur == nil || cur.Val("title") != "New Chat" {
+		answer("done", true)
+		return
+	}
+	if t.inFlight[threadID] {
+		if !noFallback {
+			t.fallbackRequested[threadID] = true
+		}
+		answer("done", true)
+		return
+	}
+	if t.attempts[threadID] >= 2 {
+		answer("done", true)
+		return
+	}
+	if loneSurrogate.Match(raw) {
+		answer("fallback", "surrogate")
+		return
+	}
+	job, err := t.prepareTitle(r.Context(), db, threadID, msgs, false)
+	if err != nil {
+		answer("fallback", "unported")
+		return
+	}
+	t.attempts[threadID]++
+	t.inFlight[threadID] = true
+	answer("done", true)
+
+	go func() {
+		ctx := context.Background()
+		title := s.generateTitle(ctx, db, job, "New Chat")
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		defer delete(t.inFlight, threadID)
+		requested := t.fallbackRequested[threadID]
+		delete(t.fallbackRequested, threadID)
+		if title != nil {
+			delete(t.attempts, threadID)
+			return
+		}
+		if noFallback && !requested {
+			return
+		}
+		if job.fallback == nil {
+			return
+		}
+		fb := *job.fallback
+		wrote := false
+		if err := writeTx(ctx, db, func(tx *sql.Tx) error {
+			cur, err := threadsTable.One(tx, `WHERE "id" = ?`, threadID)
+			if err != nil || cur == nil || cur.Val("title") != "New Chat" {
+				return err
+			}
+			u := jsonx.NewObject()
+			u.Set("title", fb)
+			if _, err := updateRow(tx, threadID, u, false); err != nil {
+				return err
+			}
+			wrote = true
+			return nil
+		}); err != nil {
+			log.Printf("[TitleGen] Scheduled title generation failed for %s", threadID)
+			return
+		}
+		if wrote {
+			s.broadcast(ctx, "title_generated", titleEvent(threadID, &fb, false))
+			delete(t.attempts, threadID)
+		}
+	}()
+}
+
+// regenerateTitle is POST /api/threads/:id/regenerate-title.
+func (s *Service) regenerateTitle(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
+	if len(body) > 0 || over {
+		if _, ok := jsonBody(r, body, over); !ok {
+			return httpx.ErrDefer
+		}
+	}
+	db, err := s.writeDB()
+	if err != nil || s.Titles == nil {
+		return httpx.ErrDefer
+	}
+	t := s.Titles
+	id := router.Param(r, "id")
+	var thread, full *jsonx.Object
+	surrogate := false
+	if err := readTx(r.Context(), db, func(tx dbtx) error {
+		var err error
+		if thread, err = threadsTable.One(tx, `WHERE "id" = ?`, id); err != nil || thread == nil {
+			return err
+		}
+		rows, err := tx.Query(`SELECT "message" FROM "chat_messages" WHERE "thread_id" = ?`, id)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var m any
+			if err := rows.Scan(&m); err != nil {
+				return err
+			}
+			if s, ok := m.(string); ok && loneSurrogate.MatchString(s) {
+				surrogate = true
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		full, err = readThread(tx, id)
+		return err
+	}); err != nil {
+		return httpx.ErrDefer
+	}
+	if thread == nil {
+		httpx.Error(w, r, 404, "Thread not found")
+		return nil
+	}
+	t.mu.Lock()
+	t.init()
+	busy := t.inFlight[id]
+	t.mu.Unlock()
+	if busy {
+		httpx.Error(w, r, 409, "A title is already being generated")
+		return nil
+	}
+	var msgs []any
+	if full != nil {
+		list, _ := full.Val("messages").([]any)
+		for _, row := range list {
+			ro, _ := jsonx.AsObject(row)
+			if ro == nil {
+				return httpx.ErrDefer
+			}
+			msgs = append(msgs, ro.Val("message"))
+		}
+	}
+	if len(msgs) == 0 {
+		httpx.Error(w, r, 400, "The thread has no messages yet")
+		return nil
+	}
+	from, ok := thread.Val("title").(string)
+	if !ok || surrogate {
+		return httpx.ErrDefer
+	}
+	job, err := t.prepareTitle(r.Context(), db, id, msgs, true)
+	if err != nil {
+		return httpx.ErrDefer
+	}
+	t.mu.Lock()
+	if t.inFlight[id] {
+		t.mu.Unlock()
+		httpx.Error(w, r, 409, "A title is already being generated")
+		return nil
+	}
+	t.inFlight[id] = true
+	t.mu.Unlock()
+	defer func() {
+		t.mu.Lock()
+		delete(t.inFlight, id)
+		t.mu.Unlock()
+	}()
+	title := s.generateTitle(context.WithoutCancel(r.Context()), db, job, from)
+	if title == nil || *title == "" {
+		httpx.Error(w, r, 502, "No title came back; check the tool model in Settings")
+		return nil
+	}
+	o := jsonx.NewObject()
+	o.Set("title", *title)
+	httpx.JSON(w, r, 200, o)
+	return nil
+}
+
+func registerTitle(r *router.Registry, s *Service) {
+	if s.Titles != nil {
+		r.Handle(http.MethodPost, "/api/threads/:id/regenerate-title", GroupTitle, true, s.regenerateTitle)
+	}
+}

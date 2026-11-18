@@ -96,6 +96,9 @@ type Service struct {
 	// Production (B97) is NODE_ENV === 'production' (Node's environment is
 	// Go's): Node registers no inject-test-message route then.
 	Production bool
+	// Titles (go-bridge(title)) runs auto titles and regenerate-title; nil
+	// = both stay in Node.
+	Titles *Titles
 }
 
 var threadsTable = &dbrow.Table{Name: "chat_threads", Cols: []dbrow.Col{
@@ -172,6 +175,7 @@ func Register(r *router.Registry, s *Service) {
 	registerB51(r, s)
 	registerB97(r, s)
 	registerB99(r, s)
+	registerTitle(r, s)
 }
 
 func (s *Service) db() (*sql.DB, error) {
