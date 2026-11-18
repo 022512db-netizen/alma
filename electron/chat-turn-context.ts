@@ -232,6 +232,8 @@ export interface PreparedTurnRequest {
     fixedOverheadAtPrepare?: number;
     sanitizeStatelessResponseMessages: (messages: ModelMessage[]) => ModelMessage[];
     systemWithCache: SystemModelMessage[];
+    /** go-bridge(turnpromptcache): prepare left the cache markers (modelMessages, systemWithCache) to Go. */
+    promptCacheInGo?: boolean;
     isGeminiTextModel: boolean;
     completionRecovery: CompletionRecovery;
     hasCalledOtherToolsInSession: boolean;

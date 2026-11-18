@@ -815,6 +815,13 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			instructions = ai.InstructionsMessages(sys...)
 		}
 	}
+	if p.PromptCacheInGo {
+		// go-bridge(turnpromptcache): prepare's applyCaching + buildSystemWithCacheControl.
+		current = applyCaching(current, p.EffectiveProviderType)
+		sys := buildSystemWithCacheControl(p.SystemPrompt, p.EffectiveProviderType)
+		instructions = ai.InstructionsMessages(sys...)
+		log.Printf("[PromptCache] Applied cache markers for %s provider (system: %d part(s), messages: last 2 marked)", p.EffectiveProviderType, len(sys))
+	}
 	var providerOptions provider.ProviderOptions
 	if len(p.ProviderOptions) > 0 && string(p.ProviderOptions) != "null" {
 		if err := json.Unmarshal(p.ProviderOptions, &providerOptions); err != nil {

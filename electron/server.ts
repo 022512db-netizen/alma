@@ -2012,6 +2012,20 @@ const buildSystemWithCacheControl = (systemPrompt: string, providerType: string)
 };
 
 /**
+ * go-bridge(turnpromptcache): Node runs a prepare that left its cache markers
+ * to Go (a goDriven attempt adopted back after prepare) — the markers prepare
+ * would have placed, placed now.
+ */
+const applyDeferredPromptCache = (prepared: PreparedTurnRequest): PreparedTurnRequest => {
+    const modelMessages = applyCaching(prepared.modelMessages, prepared.effectiveProviderType);
+    const systemWithCache = buildSystemWithCacheControl(prepared.systemPrompt, prepared.effectiveProviderType);
+    console.log(
+        `[PromptCache] Applied cache markers for ${prepared.effectiveProviderType} provider (system: ${systemWithCache.length} part(s), messages: last 2 marked)`
+    );
+    return { ...prepared, modelMessages, systemWithCache, promptCacheInGo: false };
+};
+
+/**
  * Wraps an AsyncIterable to catch errors during iteration and continue processing.
  * When the AI SDK encounters unknown chunk types from ACP providers (e.g. agent_thought_chunk,
  * tool_call_update, _meta), it throws errors like "Unknown chunk type" or "Unhandled chunk type".
@@ -3233,6 +3247,9 @@ if (GO_TURN_MAX_OUTPUT_TOKENS_URL) useGoTurnMaxOutputTokens(GO_TURN_MAX_OUTPUT_T
 const GO_TURN_ATTEMPT_COMPLETION_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_ATTEMPT_COMPLETION_URL) || '';
 delete process.env.ALMA_GO_TURN_ATTEMPT_COMPLETION_URL;
 if (GO_TURN_ATTEMPT_COMPLETION_URL) useGoTurnAttemptCompletion(GO_TURN_ATTEMPT_COMPLETION_URL, GO_BRIDGE_SECRET);
+// go-bridge(turnpromptcache): a Go-driven turn's cache markers are placed by Go (turns/promptcache.go).
+const GO_TURN_PROMPT_CACHE = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_PROMPT_CACHE === '1';
+delete process.env.ALMA_GO_TURN_PROMPT_CACHE;
 const GO_TURN_CHANNEL_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_CHANNEL_URL) || '';
 delete process.env.ALMA_GO_TURN_CHANNEL_URL;
 if (GO_TURN_CHANNEL_URL) useGoTurnChannel(GO_TURN_CHANNEL_URL, GO_BRIDGE_SECRET);
@@ -25212,16 +25229,24 @@ Never:
 </hummingbird_context_guidance>`;
         }
 
-        modelMessages = applyCaching(modelMessages, effectiveProviderType);
+        // go-bridge(turnpromptcache): a Go-driven turn leaves the markers to Go
+        // (applyDeferredPromptCache places them if Node ends up running it). A
+        // Gemini image model's keep their place before the thought signatures below.
+        const promptCacheInGo =
+            attempt.goDriven === true && GO_TURN_PROMPT_CACHE && !((provider?.type === 'google' || pluginSdkType === 'google') && modelSupportsImageOutput);
+        let systemWithCache: SystemModelMessage[] = [];
+        if (!promptCacheInGo) {
+            modelMessages = applyCaching(modelMessages, effectiveProviderType);
 
-        // Build system prompt with cache control providerOptions for supported providers.
-        // When system is passed as a plain string, the AI SDK creates system messages WITHOUT
-        // providerOptions, so providers like Anthropic never see cache_control on the system prompt.
-        // By passing SystemModelMessage[], the cache markers are preserved.
-        const systemWithCache = buildSystemWithCacheControl(systemPrompt, effectiveProviderType);
-        console.log(
-            `[PromptCache] Applied cache markers for ${effectiveProviderType} provider (system: ${systemWithCache.length} part(s), messages: last 2 marked)`
-        );
+            // Build system prompt with cache control providerOptions for supported providers.
+            // When system is passed as a plain string, the AI SDK creates system messages WITHOUT
+            // providerOptions, so providers like Anthropic never see cache_control on the system prompt.
+            // By passing SystemModelMessage[], the cache markers are preserved.
+            systemWithCache = buildSystemWithCacheControl(systemPrompt, effectiveProviderType);
+            console.log(
+                `[PromptCache] Applied cache markers for ${effectiveProviderType} provider (system: ${systemWithCache.length} part(s), messages: last 2 marked)`
+            );
+        }
 
         // Inject thought signatures for Gemini image generation models
         // This is required because Gemini API requires thought signatures on all content parts
@@ -25388,6 +25413,7 @@ Never:
             fixedOverheadAtPrepare: fixedOverheadTokens,
             sanitizeStatelessResponseMessages,
             systemWithCache,
+            promptCacheInGo,
             isGeminiTextModel,
             completionRecovery,
             hasCalledOtherToolsInSession,
@@ -26562,6 +26588,7 @@ Never:
      * ended without a final response. Throws what finalizeTurnError handles.
      */
     private async streamTurn(turn: TurnContext, attempt: TurnAttempt, prepared: PreparedTurnRequest): Promise<StreamTurnOutcome | null> {
+        if (prepared.promptCacheInGo) prepared = applyDeferredPromptCache(prepared);
         const { threadId, model, opts } = turn;
         const {
             providerId,

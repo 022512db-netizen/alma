@@ -10805,6 +10805,25 @@ handed back to /turn/tool.
   decision back as prepared.isGeminiTextModel. Pinned by contract
   TestTurnAttemptCompletion (testdata/turn-attempt-completion.golden.txt:
   google, custom in both cases, openrouter, and a non-Gemini leg).
+- turn/prepare, fifteenth piece: a Go-driven turn's prompt-cache markers
+  are placed in Go (turns/promptcache.go: applyCaching and
+  buildSystemWithCacheControl from server.ts, ported from Node at
+  ce0e1167d; the provider-option table and merge already lived in
+  stepmsgs.go for refreshCacheMarkers). Go puts ALMA_GO_TURN_PROMPT_CACHE=1
+  in Node's env (unless ALMA_NODE_TURN_PROMPT_CACHE=1); a goDriven prepare
+  then leaves modelMessages unmarked and systemWithCache empty and sends
+  promptCacheInGo, and the runner marks the first two system and last two
+  other messages (message level for anthropic/bedrock or string content,
+  else the last part) and builds the system messages itself (split after
+  the SYSTEM INFO line for anthropic/bedrock, blank parts dropped by JS
+  trim). No bridge call: the turn's own data is all it needs. Kept in
+  Node: a Google image-output turn (its thought signatures are injected
+  after the markers, so the order matters), every Node-run turn, and a
+  goDriven prepare Node ends up running (classifyPrepared adopts it, or a
+  prepare error): streamTurn applies the deferred markers first
+  (applyDeferredPromptCache). Pinned by contract TestTurnPromptCache
+  (testdata/turn-prompt-cache.golden.txt: anthropic, custom openai-chat,
+  custom anthropic and openrouter, second turn, every cache-key path).
 - compact, first piece: a Go turn's mid-turn step answers `none` itself
   (turns/compact_gate.go) instead of POSTing /turn/compact on every step.
   With the previous step's usage known, prepareStepCompaction's first

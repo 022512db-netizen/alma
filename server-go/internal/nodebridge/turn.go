@@ -325,6 +325,7 @@ type TurnPrepareResponse struct {
 	// overhead (system prompt + active tools) itself; nil: Node decides.
 	CompactOverhead              *CompactOverhead `json:"compactOverhead,omitempty"`
 	IsGeminiTextModel            bool             `json:"isGeminiTextModel,omitempty"`
+	PromptCacheInGo              bool             `json:"promptCacheInGo,omitempty"`
 	HasCalledOtherToolsInSession bool             `json:"hasCalledOtherToolsInSession,omitempty"`
 	IsAcpProvider                bool             `json:"isAcpProvider,omitempty"`
 	MaxOutputTokens              *float64         `json:"maxOutputTokens,omitempty"`

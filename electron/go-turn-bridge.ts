@@ -770,6 +770,7 @@ function preparedForWire(prepared: PreparedTurnRequest, perfOffsetMs: number, ap
         // (it archives to this store, then calls /turn/compact with "apply").
         ...(applyCompaction ? { compactionArchive: { root: compactionArchiveRoot(), enabled: compactionArchiveEnabled() } } : {}),
         isGeminiTextModel: prepared.isGeminiTextModel,
+        promptCacheInGo: prepared.promptCacheInGo === true,
         hasCalledOtherToolsInSession: prepared.hasCalledOtherToolsInSession,
         isAcpProvider: prepared.isAcpProvider,
         maxOutputTokens: prepared.maxOutputTokens ?? null,
