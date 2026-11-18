@@ -32,7 +32,8 @@ type artTermSession struct {
 	vt       *vtTerm
 	conn     *api.ArtTermConn
 	status   string
-	gen      int // bumps on reconnect: callbacks of an old socket drop
+	gen      int  // bumps on reconnect: callbacks of an old socket drop
+	hadFocus bool // the focus as of the last frame (focusReport)
 
 	// output the socket brought, not yet written (socket goroutine → UI)
 	mu      sync.Mutex

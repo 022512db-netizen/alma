@@ -202,6 +202,9 @@ func (a *App) artTermGrid(c *ui.Context, p *theme.Palette, s *artState, ss *artT
 	}
 	focused := g.Focused()
 	vt := ss.vt
+	if seq := ss.focusReport(focused); seq != "" {
+		a.artTermSendRaw(ss, seq)
+	}
 	if vt != nil {
 		cx, cy, _ := vt.Cursor()
 		g.TextCaret(ui.Rect{X: float32(cx) * m.cw, Y: float32(cy) * m.ch, W: m.cw, H: m.ch})
@@ -378,6 +381,34 @@ func (ss *artTermSession) drawCursor(p *ui.Painter, r ui.Rect, m *artTermMetrics
 		}
 		p.Glyphs(g, x, y+m.baseline, th.bg)
 	}
+	// The cell's lines stay, in the cursor's text color (after T3Code
+	// #37206): the block was painted over them.
+	if cl.At&vtUnderline != 0 {
+		p.Fill(ui.Rect{X: x, Y: y + m.baseline + 1, W: cell.W, H: 1}, th.bg, 0)
+	}
+	if cl.At&vtStrike != 0 {
+		p.Fill(ui.Rect{X: x, Y: y + m.ch/2, W: cell.W, H: 1}, th.bg, 0)
+	}
+	if cl.At&vtOverline != 0 {
+		p.Fill(ui.Rect{X: x, Y: y, W: cell.W, H: 1}, th.bg, 0)
+	}
+}
+
+// focusReport is what a program that asked for focus events (DECSET 1004:
+// vim, tmux) is sent as the terminal gains or loses the focus, as xterm.js
+// does (after T3Code #37066); "" when nothing changed or none was asked.
+func (ss *artTermSession) focusReport(focused bool) string {
+	if focused == ss.hadFocus {
+		return ""
+	}
+	ss.hadFocus = focused
+	if ss.vt == nil || !ss.vt.focusEvents {
+		return ""
+	}
+	if focused {
+		return "\x1b[I"
+	}
+	return "\x1b[O"
 }
 
 // row returns l's runs, shaping it again only when it changed.
@@ -676,8 +707,14 @@ func (a *App) artTermMouse(ss *artTermSession, btn, x, y int, press, motion bool
 	if vt.mouse == 9 && (motion || !press) {
 		return
 	}
-	enc := func(v int) rune { return rune(min(v+32, 255)) }
-	a.artTermSendRaw(ss, "\x1b[M"+string([]rune{enc(btn), enc(x + 1), enc(y + 1)}))
+	// X10 carries each value as one byte, 32 past it, but input goes as
+	// text: a byte past 127 would arrive as two of UTF-8, so a click past
+	// column or row 95 isn't reported rather than garbled (after T3Code
+	// #37223). Programs that need more ask for SGR.
+	if btn+32 > 127 || x+1+32 > 127 || y+1+32 > 127 {
+		return
+	}
+	a.artTermSendRaw(ss, "\x1b[M"+string([]byte{byte(btn + 32), byte(x + 1 + 32), byte(y + 1 + 32)}))
 }
 
 // artTermSendRaw sends without moving the view or the selection.
