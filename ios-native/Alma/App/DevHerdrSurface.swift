@@ -163,9 +163,7 @@ enum DevHerdrFixture {
             ["content": "Run the UI tests 20 times again", "status": "pending", "activeForm": "Running"],
             ["content": "Commit the fix", "status": "pending", "activeForm": "Committing"],
         ]
-        return [
-            "start": 0, "end": 4000,
-            "items": [
+        var items: [JSONValue] = [
                 ["id": "w1", "kind": "user", "time": iso(1900), "text": "Which UI tests failed on the last CI run?"],
                 ["id": "w2", "kind": "tool", "time": iso(1880), "tool": ["id": "a1", "name": "Bash", "done": true, "input": ["command": "gh run view 1834 --log-failed", "description": "Read the failed run"], "result": "MenuUITests.testOpensSettings failed"]],
                 ["id": "w3", "kind": "tool", "time": iso(1700), "tool": ["id": "a2", "name": "Grep", "done": true, "input": ["pattern": "testOpensSettings"], "result": "AlmaUITests/MenuUITests.swift"]],
@@ -176,8 +174,13 @@ enum DevHerdrFixture {
                 ["id": "w8", "kind": "tool", "time": iso(120), "tool": ["id": "a5", "name": "Read", "done": true, "input": ["file_path": "/Users/me/alma/ios-native/AlmaUITests/MenuUITests.swift"], "result": "…"]],
                 ["id": "w9", "kind": "tool", "time": iso(90), "tool": ["id": "a6", "name": "Grep", "done": true, "input": ["pattern": "waitForExistence"], "result": "…"]],
                 ["id": "w10", "kind": "tool", "time": iso(40), "tool": ["id": "a7", "name": "Edit", "done": false, "input": ["file_path": "/Users/me/alma/ios-native/AlmaUITests/MenuUITests.swift", "old_string": "app.buttons[\"Settings\"].tap()", "new_string": "XCTAssertTrue(app.buttons[\"Settings\"].waitForExistence(timeout: 2))\napp.buttons[\"Settings\"].tap()"]]],
-            ],
         ]
+        if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_LONG"] == "1" {
+            // Enough text to run under the composer's glass.
+            items.append(
+                ["id": "w11", "kind": "assistant", "time": iso(30), "text": "The menu test taps Settings before the menu has finished opening, so on a slow runner the tap lands on nothing.\n\n- **What fails:** `MenuUITests.testOpensSettings`, 3 runs in 20, only on CI.\n- **Why:** the menu animates in for 0.25 s and the test taps the button as soon as the menu exists, not when it can be hit.\n- **Fix:** wait for the button itself with `waitForExistence(timeout: 2)` before tapping it.\n  - The other menu tests already wait this way.\n  - No sleep, so a fast runner pays nothing.\n- **Check:** 20 runs in a row, all green, before committing.\n\nNext I'll run the whole UI suite once to make sure nothing else taps a menu too early."])
+        }
+        return ["start": 0, "end": 4000, "items": .array(items)]
     }
 
     /// The asking agent's chat (p1) when what it asks is to edit a file.

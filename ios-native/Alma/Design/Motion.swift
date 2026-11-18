@@ -380,31 +380,62 @@ private struct BottomBand<Band: View>: ViewModifier {
 /// History, all on a device: a material lifted the dark page to grey; a
 /// sheen read as a column of light; a page-colour veil near opaque hid
 /// the rows; and a material faded to 60% left the rows sharp — a mask
-/// crossfades a material, it doesn't thin its blur.
+/// crossfades a material, it doesn't thin its blur; then a weak blur
+/// (9pt) under a flat veil smeared the rows into a sharp-plus-ghost
+/// double image just above the bars. Now the blur is strong (22pt) and
+/// reaches it within 80pt, and the veil rises with it, so a row
+/// dissolves on its way down instead of doubling. The blur starts 28pt
+/// above the band, below the scroll-to-end arrow, which stays sharp.
 private struct BottomGlassFade: View {
-    static let lead: CGFloat = 32
-    static let run: CGFloat = 96
+    static let page = Theme.Surface.background
     /// Past the band's bottom edge, a fixed overhang as well as
     /// `ignoresSafeArea`: on a device the safe area below the composer
     /// (the home indicator's strip) wasn't always given to the background,
     /// and the rows scrolled through that strip bare, under the glass.
     static let overhang: CGFloat = 60
-    static let page = Theme.Surface.background
+
+    struct Look {
+        /// Above the band: where the blur starts, so the rows are already
+        /// soft when they reach the first bar.
+        var lead: CGFloat = 28
+        /// From that start, the points it takes to reach full strength.
+        var ramp: CGFloat = 80
+        /// Full strength, in points.
+        var radius: CGFloat = 22
+        /// The page's colour over the band at its thickest.
+        var veil: Double = 0.42
+    }
+
+    static let look: Look = {
+        var look = Look()
+        #if DEBUG
+        // ALMA_DEV_GLASS="radius,lead,ramp,veil" to compare looks.
+        let parts = (ProcessInfo.processInfo.environment["ALMA_DEV_GLASS"] ?? "")
+            .split(separator: ",").compactMap { Double($0) }
+        if parts.count == 4 {
+            look = Look(lead: parts[1], ramp: parts[2], radius: parts[0], veil: parts[3])
+        }
+        #endif
+        return look
+    }()
 
     var body: some View {
+        let look = Self.look
         ZStack {
-            ProgressiveBlur(radius: 9, ramp: Self.lead + Self.run)
+            ProgressiveBlur(radius: look.radius, ramp: look.ramp)
+            // The veil follows the blur's own ease, so where the rows are
+            // only slightly soft they are only slightly dimmed: the sharp
+            // ghost of a weak blur never stands out against the page.
             VStack(spacing: 0) {
-                LinearGradient(stops: [
-                    .init(color: Self.page.opacity(0), location: 0),
-                    .init(color: Self.page.opacity(0.15), location: 0.5),
-                    .init(color: Self.page.opacity(0.3), location: 1),
-                ], startPoint: .top, endPoint: .bottom)
-                .frame(height: Self.lead + Self.run)
-                Self.page.opacity(0.3)
+                LinearGradient(stops: (0...8).map { i in
+                    let t = Double(i) / 8
+                    return .init(color: Self.page.opacity(look.veil * t * t * (3 - 2 * t)), location: t)
+                }, startPoint: .top, endPoint: .bottom)
+                .frame(height: look.ramp)
+                Self.page.opacity(look.veil)
             }
         }
-        .padding(.top, -Self.lead)
+        .padding(.top, -look.lead)
         .padding(.bottom, -Self.overhang)
         // Sideways (a Duo's rail on the right, an iPhone's sensor
         // housing on either side) the window keeps horizontal insets:

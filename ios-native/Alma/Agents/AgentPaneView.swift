@@ -974,6 +974,14 @@ private struct AgentChatView: View {
             .environment(\.herdrPaneID, model.paneID)
             #if DEBUG
             .task {
+                // A row at the top, the rest running under the composer:
+                // ALMA_DEV_SCROLL_TO=<item id>.
+                guard let id = ProcessInfo.processInfo.environment["ALMA_DEV_SCROLL_TO"] else { return }
+                try? await Task.sleep(for: .seconds(5))
+                following = false
+                proxy.scrollTo(id, anchor: .top)
+            }
+            .task {
                 // "Load earlier" for a simulator run: ALMA_DEV_LOAD_OLDER=1
                 // puts the first row on top, then loads; =N loads N pages,
                 // one after another.
