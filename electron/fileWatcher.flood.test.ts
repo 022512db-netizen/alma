@@ -44,6 +44,12 @@ describe('file tree under a large workspace', () => {
     });
 });
 
+// These cases time real watcher delivery (FSEvents on macOS, inotify on
+// Linux) against waits of 0.8–2.5 s. A Mac whose fseventsd is struggling
+// fails them without any bug in the watcher: on 2026-11-19 the test Mac mac2
+// had a full data volume (215 MB free), and recursive fs.watch events there
+// arrived only after several seconds, so all four cases failed on origin/main,
+// while mac1 passed them. Check `df -h ~` before reading a red here as a regression.
 describe('watcher flood', () => {
     it('collapses thousands of new files into a bounded number of events', async () => {
         const dir = tempWorkspace(0);
