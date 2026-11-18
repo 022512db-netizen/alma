@@ -10884,3 +10884,13 @@ handed back to /turn/tool.
   Contract: ct_title_go_test.go (auto title, fallback title, regenerate:
   success, rename meanwhile, 502, 404, 400; sabotaged prompt, fallback cut
   and 502 text ⇒ red in go mode; green with ALMA_NODE_TITLE=1).
+- Workspace favicon: GET /api/workspaces/:id/favicon is Go's
+  (internal/workspaces/favicon.go): the same candidate files, then the icon
+  index.html or a root route links. Node's case-insensitive regexes fold
+  ASCII only (Go matches an ASCII-lowered copy, not (?i), which would fold
+  U+017F and U+212A); LINK's lookaheads are spelled out (the last href=
+  before the tag's first '>' wins, and its value may run past it); \s and
+  trim are JS's Unicode sets. A relative workspace path and a source file
+  that is not valid UTF-8 defer to Node, as do backslashes, colons and a
+  leading '/' in a Windows href. Contract: ct_favicon_test.go (21 layouts;
+  first-href and candidate-order sabotage ⇒ red in go mode).

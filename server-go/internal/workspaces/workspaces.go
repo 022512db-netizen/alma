@@ -133,6 +133,7 @@ func (s *Service) Register(r *router.Registry) {
 	h(post, ws+"/github/pr/merge", true, s.prAction(true))
 	h(post, ws+"/github/pr/close", false, s.prAction(false))
 	h(get, ws+"/github/pr/refresh", false, s.refreshPR)
+	h(get, ws+"/favicon", false, s.favicon)
 	h(get, ws+"/github/ci-logs", false, s.ciLogs)
 	h(get, ws+"/git/rebase/status", false, s.rebaseStatus)
 	h(post, ws+"/git/rebase", true, s.rebaseStart)
