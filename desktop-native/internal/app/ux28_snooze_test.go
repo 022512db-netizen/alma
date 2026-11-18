@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"sync"
 	"testing"
 	"time"
 
@@ -69,6 +70,11 @@ func TestUx28Snoozed(t *testing.T) {
 // A thread whose snooze came due wakes at the top of the list, once.
 func TestUx28Wake(t *testing.T) {
 	a, _ := liveApp()
+	// The scan wakes from a goroutine through update: it is held here, so
+	// the test's own wake doesn't race it.
+	var mu sync.Mutex
+	var posted []func()
+	a.post = func(fn func()) { mu.Lock(); posted = append(posted, fn); mu.Unlock() }
 	a.goneThreads = map[string]bool{}
 	past := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
 	future := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)

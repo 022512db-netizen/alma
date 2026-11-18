@@ -163,8 +163,16 @@ func (a *App) cmpQueueRow(c *ui.Context, p *theme.Palette, key string, m *cmpQue
 	}
 }
 
-// cmpCommitEdit is updateQueuedMessageContent with the trimmed text.
+// cmpCommitEdit is updateQueuedMessageContent with the trimmed text. An
+// edit into "/side …" leaves the queue and asks a side chat, as typing it
+// does, rather than going to the thread as text (after T3Code #37228).
 func (a *App) cmpCommitEdit(key, id, text string) {
+	if q, ok := ux34SideCommand(text); ok && key != "" {
+		a.cmp.editID, a.cmp.editText = "", ""
+		a.cmpQueueRemove(key, id)
+		a.ux34Open(key, q)
+		return
+	}
 	for _, m := range a.cmp.queue[key] {
 		if m.id == id {
 			m.content = strings.TrimSpace(text)

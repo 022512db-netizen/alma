@@ -103,11 +103,15 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 		if key != "" && key == a.current && a.msgResendEdit(s) { // messages_edit.go
 			return true
 		}
+		// Up brings it back (composer_history.go) with its @-references as
+		// chips, in their link form: cmpSubmit forgets the draft's table
+		// (after T3Code #31314).
+		hist := a.cmpRefMaterialize(key, s)
 		// Key-aware: a split pane (chatview_split.go) sends to its own thread.
 		if !a.cmpSubmit(key, s) {
 			return false
 		}
-		cmpHistory.Add(key, s) // Up brings it back (composer_history.go)
+		cmpHistory.Add(key, hist)
 		return true
 	}
 	submitKey, _ := a.settingAt("keybindings.sendMessage").(string)
