@@ -8,17 +8,9 @@ import { randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { databaseService } from '../database-sqlite';
 import { chromeExtensionDir } from './appDirs';
+import { htmlToMarkdown } from './htmlToMarkdown';
 
 const _require = createRequire(import.meta.url);
-const TurndownService: typeof import('turndown') = _require('turndown');
-const turndown = new TurndownService({
-    codeBlockStyle: 'fenced',
-    headingStyle: 'atx',
-});
-const { gfm } = _require('turndown-plugin-gfm') as {
-    gfm: Parameters<(typeof turndown)['use']>[0];
-};
-turndown.use(gfm);
 
 const MAX_MARKDOWN_CHARS = 60_000;
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -34,15 +26,7 @@ const getReadabilityBundle = (): string => {
     return readabilityBundle;
 };
 
-export const htmlToMarkdown = (html: string): string => {
-    const markdown = turndown.turndown(html);
-    return markdown
-        .split('\n')
-        .map((line: string) => line.trimEnd())
-        .join('\n')
-        .replace(/\n{3,}/g, '\n\n')
-        .trim();
-};
+export { htmlToMarkdown };
 
 // --- Token management ---
 let authToken: string | null = null;

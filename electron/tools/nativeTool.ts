@@ -57,6 +57,7 @@ export function tagNativeTool<T extends object>(
         | 'ChromeRelayUpload'
         | 'ChromeRelayBack'
         | 'ChromeRelayForward'
+        | 'run_script'
 ): T {
     (tool as any)[NATIVE_TOOL] = kind;
     return tool;

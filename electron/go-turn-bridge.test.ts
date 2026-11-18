@@ -536,6 +536,60 @@ describe('GoTurnBridge', () => {
         ]);
     });
 
+    it("ptc: open runs in the turn with run_script's state; close and discard need no turn", async () => {
+        const PTC = Symbol.for('alma.ptcExecutor');
+        const state = { siblingTools: {}, apiBaseUrl: 'http://x', almaBin: '/a' };
+        const runScript: any = { description: 'run' };
+        runScript[PTC] = state;
+        const ops: any[] = [];
+        let inContext = false;
+        const h = makeHarness({
+            tools: { ...echoTools(), run_script: runScript },
+            runInTurnContext: async (_t, _a, _p, fn) => {
+                inContext = true;
+                try {
+                    return await fn();
+                } finally {
+                    inContext = false;
+                }
+            },
+            ptcOp: (op, st, body) => {
+                ops.push([op, st, body.session, inContext]);
+                return op === 'open'
+                    ? { session: 's1', token: 'tk', preamble: 'P', workingDirectory: undefined }
+                    : op === 'close'
+                      ? { toolCalls: [{ name: 'Read', error: undefined }], savedTokens: 3, note: 'n' }
+                      : {};
+            },
+        });
+        const prep = await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage, opts: { source: 'test' } });
+        const turnId = (prep.body as any).turnId;
+        expect(await h.bridge.ptc({ op: 'open', turnId, toolCallId: 'c1' })).toEqual({ status: 200, body: { session: 's1', token: 'tk', preamble: 'P' } });
+        // An undefined field is left out (JSON), not sent as null.
+        const closed = await h.bridge.ptc({ op: 'close', session: 's1', stdoutTokens: 2 });
+        expect(JSON.stringify(closed.body)).toBe('{"toolCalls":[{"name":"Read"}],"savedTokens":3,"note":"n"}');
+        expect(await h.bridge.ptc({ op: 'discard', session: 's2' })).toEqual({ status: 200, body: {} });
+        expect(ops).toEqual([
+            ['open', state, undefined, true],
+            ['close', undefined, 's1', false],
+            ['discard', undefined, 's2', false],
+        ]);
+        expect((await h.bridge.ptc({ op: 'open', turnId: 'nope', toolCallId: 'c1' })).status).toBe(404);
+        expect((await h.bridge.ptc({ op: 'open', turnId })).status).toBe(400);
+        expect((await h.bridge.ptc({})).status).toBe(400);
+
+        // A turn without run_script, and one that was stopped.
+        const h2 = makeHarness({ tools: echoTools(), ptcOp: () => ({}) });
+        const p2 = await h2.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage, opts: { source: 'test' } });
+        const t2 = (p2.body as any).turnId;
+        expect((await h2.bridge.ptc({ op: 'open', turnId: t2, toolCallId: 'c1' })).body).toEqual({ error: 'run_script is not available in this turn' });
+        h2.bridge.abort({ turnId: t2 });
+        expect((await h2.bridge.ptc({ op: 'open', turnId: t2, toolCallId: 'c1' })).body).toEqual({ aborted: true, error: 'Generation stopped' });
+
+        const h3 = makeHarness();
+        expect((await h3.bridge.ptc({ op: 'close', session: 's' })).status).toBe(404);
+    });
+
     it('registers secret-guarded routes', async () => {
         const routes = new Map<string, (req: any, res: any) => Promise<unknown>>();
         const h = makeHarness();
@@ -546,6 +600,7 @@ describe('GoTurnBridge', () => {
             '/__alma_go/turn/bash',
             '/__alma_go/turn/task',
             '/__alma_go/turn/task-run',
+            '/__alma_go/turn/ptc',
             '/__alma_go/turn/finish',
             '/__alma_go/turn/broadcast-side-effects',
             '/__alma_go/turn/row',
@@ -1034,6 +1089,9 @@ describe('GoTurnBridge B10 (plugin tools)', () => {
 
 describe('wire helpers', () => {
     it('toWire flattens process-local values', () => {
+        // A tool output goes as JSON: an undefined field is left out.
+        expect(JSON.stringify(toWire({ a: undefined, b: [undefined, { c: undefined }], m: new Map([['k', undefined]]) }, undefined, true))).toBe('{"b":[null,{}],"m":{}}');
+        expect(JSON.stringify(toWire({ a: undefined }))).toBe('{"a":null}');
         const cyc: any = { a: 1 };
         cyc.self = cyc;
         expect(toWire({ b: new Uint8Array([255]), u: new URL('https://x.test/a'), m: new Map([['k', 1]]), s: new Set([1]), f: () => 1, n: NaN, cyc })).toEqual({

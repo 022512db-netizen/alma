@@ -222,6 +222,13 @@ export interface GoTurnHost {
     taskOp?(op: string, body: Record<string, unknown>): Promise<Record<string, unknown>>;
     /** A Task subagent run Go drives (task_run.go, go-task-run.ts): its ops, in the run's own context. */
     taskRunOp?(body: Record<string, unknown>): Promise<Record<string, unknown>>;
+    /**
+     * Native run_script (native_runscript.go): `open` reads the
+     * turn's run_script closure (`state`, ptcExecutorTool.ts PTC_EXECUTOR) in
+     * the turn's tool context; `close` ends the sandbox's session and
+     * `discard` one whose run failed.
+     */
+    ptcOp?(op: string, state: unknown, body: Record<string, unknown>): Record<string, unknown>;
     /** B7: getToolResultSafetyMode (the MCP `_meta` / description override included). */
     toolSafetyMode?(toolName: string): string;
     /** B7: cleanToolResult, for a direct MCP result Go cannot clean exactly (a possible secret). */
@@ -464,9 +471,11 @@ export function publicProviderConfig(provider: unknown): Record<string, unknown>
 /**
  * Deep copy into plain JSON: bytes become base64 strings (what the AI SDK
  * accepts as DataContent), URLs strings, Maps objects, Sets arrays; functions
- * and undefined are dropped, cycles cut.
+ * are dropped, cycles cut. An undefined field is null, or left out with
+ * `asJson` (what JSON.stringify does: a tool's output, which Node mode
+ * persists and shows the model as JSON).
  */
-export function toWire(value: unknown, seen: WeakSet<object> = new WeakSet()): unknown {
+export function toWire(value: unknown, seen: WeakSet<object> = new WeakSet(), asJson = false): unknown {
     if (value === null || value === undefined) return value ?? null;
     const t = typeof value;
     if (t === 'string' || t === 'boolean') return value;
@@ -481,20 +490,22 @@ export function toWire(value: unknown, seen: WeakSet<object> = new WeakSet()): u
     if (seen.has(obj)) return undefined;
     seen.add(obj);
     try {
-        if (Array.isArray(obj)) return obj.map(v => toWire(v, seen) ?? null);
+        if (Array.isArray(obj)) return obj.map(v => toWire(v, seen, asJson) ?? null);
         if (obj instanceof Map) {
             const out: Record<string, unknown> = {};
             for (const [k, v] of obj) {
-                const w = toWire(v, seen);
+                if (asJson && v === undefined) continue;
+                const w = toWire(v, seen, asJson);
                 if (w !== undefined) out[String(k)] = w;
             }
             return out;
         }
-        if (obj instanceof Set) return [...obj].map(v => toWire(v, seen) ?? null);
+        if (obj instanceof Set) return [...obj].map(v => toWire(v, seen, asJson) ?? null);
         if (obj instanceof Error) return serializeError(obj);
         const out: Record<string, unknown> = {};
         for (const [k, v] of Object.entries(obj)) {
-            const w = toWire(v, seen);
+            if (asJson && v === undefined) continue;
+            const w = toWire(v, seen, asJson);
             if (w !== undefined) out[k] = w;
         }
         return out;
@@ -560,6 +571,8 @@ export function deserializeOutcome(raw: Record<string, unknown>, perfOffsetMs: n
 const MCP_TOOL_META = Symbol.for('alma.mcpTool');
 /** tools/nativeTool.ts NATIVE_TOOL. */
 const NATIVE_TOOL = Symbol.for('alma.nativeTool');
+/** tools/ptcExecutorTool.ts PTC_EXECUTOR. */
+const PTC_EXECUTOR = Symbol.for('alma.ptcExecutor');
 /** B10: pluginTools.ts PLUGIN_TOOL_META (Symbol.for, likewise). */
 const PLUGIN_TOOL_META = Symbol.for('alma.pluginTool');
 
@@ -954,7 +967,7 @@ export class GoTurnBridge {
             });
             if (bt.aborted) return { status: 200, body: { aborted: true, error: 'Generation stopped' } };
             this.touch(bt);
-            const answer: Record<string, unknown> = { output: toWire(output) ?? null };
+            const answer: Record<string, unknown> = { output: toWire(output, undefined, true) ?? null };
             const toModelOutput = tool.toModelOutput;
             if (typeof toModelOutput === 'function') {
                 try {
@@ -1064,6 +1077,33 @@ export class GoTurnBridge {
     }
 
     /**
+     * go-bridge(turns): native_runscript.go — the run_script session Node
+     * keeps for the sandbox's almaTool() calls. `close` also runs after the
+     * turn ended or stopped: the sandbox it closes ran to its end.
+     */
+    async ptc(body: unknown): Promise<BridgeResponse> {
+        if (!isRecord(body) || typeof body.op !== 'string') return { status: 400, body: { error: 'op is required' } };
+        if (!this.host.ptcOp) return { status: 404, body: { error: 'native run_script is not available' } };
+        const { op } = body;
+        // JSON's view (an undefined field is left out, not null): Go puts
+        // the close answer's toolCalls in the tool result as they come.
+        const json = (v: unknown) => (v === undefined ? {} : JSON.parse(JSON.stringify(v)));
+        if (op === 'close' || op === 'discard') return { status: 200, body: json(this.host.ptcOp(op, undefined, body)) };
+        if (typeof body.turnId !== 'string' || typeof body.toolCallId !== 'string') {
+            return { status: 400, body: { error: 'turnId and toolCallId are required' } };
+        }
+        const bt = this.turns.get(body.turnId);
+        if (!bt) return { status: 404, body: { error: 'unknown turn' } };
+        if (bt.aborted) return { status: 200, body: { aborted: true, error: 'Generation stopped' } };
+        const state = (bt.prepared.selectedTools?.run_script as any)?.[PTC_EXECUTOR];
+        if (!state) return { status: 200, body: { error: 'run_script is not available in this turn' } };
+        this.openContexts(bt, 'at first tool');
+        this.touch(bt);
+        const answer = await this.host.runInTurnContext(bt.turn, bt.attempt, bt.prepared, async () => this.host.ptcOp!(op, state, body));
+        return { status: 200, body: json(answer) };
+    }
+
+    /**
      * go-bridge(task run): one op of a Task subagent run Go drives. The run
      * keeps its own context (go-task-run.ts) and outlives the turn (a
      * background run), so the turn is only kept alive while it is there.
@@ -1113,7 +1153,7 @@ export class GoTurnBridge {
         const input = body.input;
         return this.host.runInTurnContext(bt.turn, bt.attempt, bt.prepared, async () => {
             const output = this.host.cleanToolResult!(toolName, body.result, input);
-            const answer: Record<string, unknown> = { output: toWire(output) ?? null };
+            const answer: Record<string, unknown> = { output: toWire(output, undefined, true) ?? null };
             if (typeof tool.toModelOutput === 'function') {
                 try {
                     answer.modelOutput = toWire(await tool.toModelOutput({ toolCallId, input, output }));
@@ -1826,6 +1866,7 @@ export function registerGoTurnBridgeRoutes(app: RouteApp, bridge: GoTurnBridge, 
     route('/__alma_go/turn/bash', body => bridge.bash(body));
     route('/__alma_go/turn/task', body => bridge.task(body));
     route('/__alma_go/turn/task-run', body => bridge.taskRun(body));
+    route('/__alma_go/turn/ptc', body => bridge.ptc(body));
     route('/__alma_go/turn/finish', body => bridge.finish(body));
     route('/__alma_go/turn/broadcast-side-effects', body => bridge.sideEffects(body));
     route('/__alma_go/turn/row', body => bridge.row(body));

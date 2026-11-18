@@ -390,6 +390,13 @@ func New(cfg Config) *Server {
 			}
 			return s.Iab
 		}
+		// The Bun sandbox, once its routes made it (below), for the native run_script.
+		tr.Bun = func() turns.BunHost {
+			if s.Bun == nil {
+				return nil
+			}
+			return s.Bun
+		}
 		tr.ChromeRelay = func() turns.ChromeRelayHost {
 			if s.Chrome == nil {
 				return nil

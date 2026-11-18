@@ -52,6 +52,11 @@ func fakeBun(script string) {
 				os.Stdout.Write([]byte{b})
 				time.Sleep(5 * time.Millisecond)
 			}
+		case "env": // a variable's value
+			fmt.Fprintln(os.Stdout, arg+"="+os.Getenv(arg))
+		case "pwd":
+			wd, _ := os.Getwd()
+			fmt.Fprintln(os.Stdout, wd)
 		case "sleep":
 			d, _ := time.ParseDuration(arg)
 			time.Sleep(d)
@@ -368,5 +373,74 @@ func TestSweepFreesExpired(t *testing.T) {
 	s.mu.Unlock()
 	if !stopped {
 		t.Fatal("Close left the sweeper running")
+	}
+}
+
+// Run is executeAndWait with run_script's workingDirectory and env.
+func TestRunWorkDirEnv(t *testing.T) {
+	s := newSandbox(t)
+	wd := t.TempDir()
+	t.Setenv("ALMA_PTC_TOKEN", "from-server")
+	res, err := s.Run(context.Background(), RunConfig{
+		Code: "env ALMA_PTC_TOKEN\nenv ALMA_BIN\nenv TERM\npwd\nerr e\nexit 2\n", Language: "typescript", Timeout: 10000, WorkDir: wd,
+		Env: map[string]string{"ALMA_PTC_TOKEN": "tok", "ALMA_BIN": "/x/alma", "TERM": "dumb"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	real, _ := filepath.EvalSymlinks(wd)
+	want := "ALMA_PTC_TOKEN=tok\nALMA_BIN=/x/alma\nTERM=dumb\n"
+	if out := res.Val("stdout").(string); out != want+wd+"\n" && out != want+real+"\n" {
+		t.Fatalf("stdout %q", out)
+	}
+	if res.Val("success") != false || res.Val("exitCode") != float64(2) || res.Val("stderr") != "e\n" || res.Has("error") {
+		t.Fatalf("result %s", jsonx.Marshal(res))
+	}
+	// No workDir: the execution's temp dir.
+	res, err = s.Run(context.Background(), RunConfig{Code: "pwd\n", Language: "javascript", Timeout: 10000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := res.Val("stdout").(string); !strings.Contains(out, "bun-sandbox") || res.Val("success") != true {
+		t.Fatalf("result %s", jsonx.Marshal(res))
+	}
+}
+
+func TestRunTimeoutAbortSpawnError(t *testing.T) {
+	s := newSandbox(t)
+	res, err := s.Run(context.Background(), RunConfig{Code: "out a\nsleep 5s\n", Language: "javascript", Timeout: 300})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Val("error") != "Execution timed out after 300ms" || res.Val("exitCode") != float64(-1) || res.Val("success") != false || res.Val("stdout") != "a\n" {
+		t.Fatalf("timeout %s", jsonx.Marshal(res))
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(300*time.Millisecond, cancel)
+	start := time.Now()
+	res, err = s.Run(ctx, RunConfig{Code: "sleep 5s\n", Language: "javascript", Timeout: 10000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(start) > 4*time.Second || res.Val("success") != false || !strings.HasPrefix(jsonx.ToString(res.Val("error")), "Process terminated by signal: ") {
+		t.Fatalf("abort %s", jsonx.Marshal(res))
+	}
+
+	// A working directory that is not there: Node's 'error' result.
+	missing := filepath.Join(t.TempDir(), "gone")
+	res, err = s.Run(context.Background(), RunConfig{Code: "out a\n", Language: "javascript", Timeout: 10000, WorkDir: missing})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe, _ := os.Executable()
+	msg := "spawn " + exe + " ENOENT"
+	if res.Val("error") != msg || res.Val("stderr") != "\n"+msg || res.Val("stdout") != "" || res.Val("exitCode") != float64(-1) {
+		t.Fatalf("spawn error %s", jsonx.Marshal(res))
+	}
+
+	none := &Sandbox{BunPath: func(context.Context) (string, error) { return "", nil }}
+	if _, err := none.Run(context.Background(), RunConfig{Code: "x", Timeout: 1}); !errors.Is(err, ErrNoBun) {
+		t.Fatalf("no bun: %v", err)
 	}
 }

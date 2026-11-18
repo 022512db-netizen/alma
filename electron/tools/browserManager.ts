@@ -6,20 +6,12 @@ import { toolHooksContext } from './toolHooks';
 import { withOperationTimeout } from './operationTimeout';
 import { iabManager } from './iabManager';
 import { iabNativeHost } from '../iab-native-host';
+import { htmlToMarkdown } from './htmlToMarkdown';
 import { MAIN_CONTENT_HTML_SCRIPT, NativeIabBrowser, NATIVE_BROWSER_FALLBACK_HINT, READ_DOM_SCRIPT, usesNativeIabBrowser } from './nativeIabBrowser';
 import { getMainWindow } from '../main-window-ref';
 import { databaseService } from '../database-sqlite';
 
 const _require = createRequire(import.meta.url);
-const TurndownService: typeof import('turndown') = _require('turndown');
-const turndown = new TurndownService({
-    codeBlockStyle: 'fenced',
-    headingStyle: 'atx',
-});
-const { gfm } = _require('turndown-plugin-gfm') as {
-    gfm: Parameters<(typeof turndown)['use']>[0];
-};
-turndown.use(gfm);
 // All browser windows now share defaultSession for cookie consistency
 const MAX_NAV_TIMEOUT_MS = 30_000;
 const MAX_MARKDOWN_CHARS = 60_000;
@@ -64,16 +56,6 @@ const getReadabilityBundle = (): string => {
         })();
     `;
     return readabilityBundle;
-};
-
-const htmlToMarkdown = (html: string): string => {
-    const markdown = turndown.turndown(html);
-    return markdown
-        .split('\n')
-        .map(line => line.trimEnd())
-        .join('\n')
-        .replace(/\n{3,}/g, '\n\n')
-        .trim();
 };
 
 /**

@@ -148,6 +148,10 @@ type TurnNativeTools struct {
 	// locale orders the icon names unlike code units): Go answers
 	// PresentationListDesigns/Layouts/Icons (native_presentation.go).
 	Presentation *struct{} `json:"presentation,omitempty"`
+	// RunScript is set when Go may run run_script (native_runscript.go):
+	// Go holds the tool approvals and ALMA_NODE_RUN_SCRIPT is not 1. Source
+	// is the tool context's source.
+	RunScript *TurnNativeAskUser `json:"runScript,omitempty"`
 }
 
 // TurnNativeTask: Run is set when Go may run the subagent itself too
@@ -847,6 +851,47 @@ func (c *Client) TurnTaskRun(ctx context.Context, req TurnTaskRunRequest) (json.
 		return nil, err
 	}
 	return out, nil
+}
+
+// TurnPTCRequest is one op of the native run_script's session in Node
+// (go-turn-bridge.ts ptc):
+//   - "open" (after the approval, in the turn's tool context): the session
+//     the sandbox's almaTool() calls use, and the sandbox's setup.
+//   - "close": ends Session; StdoutTokens is the run's stdout estimate. The
+//     answer is the result's toolCalls, savedTokens and note.
+//   - "discard": ends Session without a record (the run failed).
+type TurnPTCRequest struct {
+	Op           string  `json:"op"`
+	TurnID       string  `json:"turnId,omitempty"`
+	ToolCallID   string  `json:"toolCallId,omitempty"`
+	Session      string  `json:"session,omitempty"`
+	StdoutTokens float64 `json:"stdoutTokens"`
+}
+
+// TurnPTCResponse answers a TurnPTCRequest.
+type TurnPTCResponse struct {
+	Aborted bool   `json:"aborted,omitempty"`
+	Error   string `json:"error,omitempty"`
+	// open
+	Preamble         string `json:"preamble,omitempty"`
+	APIBaseURL       string `json:"apiBaseUrl,omitempty"`
+	AlmaBin          string `json:"almaBin,omitempty"`
+	WorkingDirectory string `json:"workingDirectory,omitempty"`
+	Session          string `json:"session,omitempty"`
+	Token            string `json:"token,omitempty"`
+	// close
+	ToolCalls   json.RawMessage `json:"toolCalls,omitempty"`
+	SavedTokens float64         `json:"savedTokens"`
+	Note        string          `json:"note,omitempty"`
+}
+
+// TurnPTC runs one native run_script session op in Node.
+func (c *Client) TurnPTC(ctx context.Context, req TurnPTCRequest) (*TurnPTCResponse, error) {
+	var out TurnPTCResponse
+	if err := c.callJSON(ctx, "/__alma_go/turn/ptc", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // TurnTask runs one native Task op in Node.

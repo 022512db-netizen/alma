@@ -81,6 +81,9 @@ type Runner struct {
 	// ChromeRelay is the Go server's Chrome extension hub (nil, or a nil
 	// result: Node runs the ChromeRelay* tools).
 	ChromeRelay func() ChromeRelayHost
+	// Bun is the Go server's Bun sandbox for the native run_script (nil, or
+	// a nil result: Node runs run_script).
+	Bun func() BunHost
 	// OnEnd (B24) runs when a turn's runner returns, after TurnFinish.
 	OnEnd func(threadID, turnID string)
 	// SteerQueue (B28), when set, is the registry's steering queue for a

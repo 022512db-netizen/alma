@@ -10427,6 +10427,40 @@ handed back to /turn/tool.
   ASCII) goes to Node. The standard canvas' Number(x.toFixed(3)) rounds
   the double's exact value half up (big.Rat). Contract:
   ct_presentation_tools_test.go.
+- BrowserRead and BrowserReadDom (and ChromeRelayRead) turn HTML into
+  Markdown with internal/htmlmd, Turndown's port. Its fixtures
+  (htmlmd/testdata/turndown_fixtures.json, pages_fixtures.json) were
+  recorded from the real turndown; TestToMarkdownMatchesNode pins Go to
+  them, and electron/tools/htmlToMarkdown.go.test.ts pins Node's live
+  Turndown (one shared setup, tools/htmlToMarkdown.ts, used by
+  browserManager and chromeRelayManager) to the same files, so a
+  Turndown upgrade that changes the output fails in Node first.
+- run_script (PTC) in a main Go turn (turns/native_runscript.go,
+  bun.Sandbox.Run). Node sends nativeTools.runScript {source?} when the
+  Go approval broker is on (unless ALMA_NODE_RUN_SCRIPT=1); Go asks the
+  same approval (source ptc, the code preview cut at 4000 UTF-16 units,
+  the denial texts), then the bridge's /turn/ptc `open` makes Node's PTC
+  session in the turn's context (the denylist, threadId, messageId,
+  parentToolCallId) and returns the preamble, API URL, alma bin and
+  working directory. Go runs bun with Node's env and cwd, then `close`
+  ends the session in Node (the inner calls, ptcStats, savings note) and
+  Go shapes the result: hardCap at 256000 units with the overflow spill
+  (a cut inside a surrogate pair keeps the lone half, so that result is
+  cleaned in Node), the run_script clean profile, stdout always present,
+  stderr only when non-empty. The sandbox's almaTool() calls still go
+  to Node's /api/tools/invoke. Falls back to Node before anything is
+  asked for an input Go cannot read, a preview cut inside a pair, a bun
+  path that is not absolute, or a missing overflow dir. Subagents keep
+  Node's run_script. Unlike Node: a timeout, a stop or the tool timeout
+  kills the sandbox's whole process group, and a failed spawn says
+  "spawn <bun> ENOENT|EACCES" or Go's own text. Contract:
+  ct_run_script_tools_test.go (golden, recorded in node mode; a fake
+  bun runs the shell after #CT-SH and writes whether it got its own
+  process group, i.e. whether Go ran it).
+- A Node tool's output crosses /turn/tool and /turn/tool-result as JSON
+  (toWire's asJson): an undefined field is left out, as JSON.stringify
+  leaves it out in node mode, where it used to arrive as null (seen as
+  run_script's `"error":null` under ALMA_NODE_RUN_SCRIPT=1).
 - Still handed to Node over /turn/tool (checked against builtInTools,
   2026-11-19):
   - every Browser* tool outside the native app (Electron's
@@ -10436,7 +10470,7 @@ handed back to /turn/tool.
     layout heuristics), Render (LibreOffice), Review (the vision model),
     InspectTemplate (JSZip, and a regex RE2 can't run) and
     ExtractMaterial (document extraction);
-  - run_script (PTC) and plugin tools.
+  - run_script in a subagent, and plugin tools.
   - notebookEdit, enterPlanMode, exitPlanMode, operateMemory,
     createThread and deleteThread are in electron/tools but not in
     builtInTools.

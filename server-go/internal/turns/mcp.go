@@ -139,13 +139,19 @@ func (t *turn) setModelOutput(id string, mo provider.ToolResultOutput) {
 // a secret (the masks are Node's process-local references) or a cut that
 // would split a surrogate pair.
 func (t *turn) cleanInNode(ctx context.Context, name string, input, raw any, toolCallID string) (any, bool, error) {
-	in, err := jsjson.Marshal(input)
-	if err != nil || input == nil || jsjson.IsUndefined(input) {
-		in = json.RawMessage("{}")
-	}
 	res, err := jsjson.Marshal(raw)
 	if err != nil {
 		return nil, true, err
+	}
+	return t.cleanJSONInNode(ctx, name, input, res, toolCallID)
+}
+
+// cleanJSONInNode is cleanInNode for a result already in JSON (one that
+// holds what a Go string cannot, a lone surrogate's escape).
+func (t *turn) cleanJSONInNode(ctx context.Context, name string, input any, res json.RawMessage, toolCallID string) (any, bool, error) {
+	in, err := jsjson.Marshal(input)
+	if err != nil || input == nil || jsjson.IsUndefined(input) {
+		in = json.RawMessage("{}")
 	}
 	resp, err := t.r.Bridge.TurnToolResult(ctx, nodebridge.TurnToolResultRequest{TurnID: t.p.TurnID, ToolCallID: toolCallID, ToolName: name, Input: in, Result: res, Rearview: t.takeRearview()})
 	if err != nil {
@@ -591,6 +597,8 @@ func derivedCleanProfile(maxSerialized int, strs, lines map[string]int) cleanPro
 var (
 	pageReadCleanProfile  = derivedCleanProfile(25000, map[string]int{"markdown": 20000, "summary": 240}, map[string]int{"markdown": 1500})
 	webSearchCleanProfile = derivedCleanProfile(3400, map[string]int{"snippet": 220, "summary": 220, "markdown": 500}, map[string]int{"markdown": 60})
+	// runScriptProfile.
+	runScriptCleanProfile = derivedCleanProfile(24000, map[string]int{"stdout": 16000, "stderr": 2000}, map[string]int{"stdout": 400, "stderr": 120})
 )
 
 // grepProfile and globProfile in toolResultCleaner.ts.
@@ -684,6 +692,8 @@ func (c *resultCleaner) clean(result any, mode string) any {
 		profile = pageReadCleanProfile
 	} else if c.tool == "WebSearch" {
 		profile = webSearchCleanProfile
+	} else if c.tool == "run_script" {
+		profile = runScriptCleanProfile
 	} else if compactTools[c.tool] || c.tool == "Read" {
 		// Read's compaction marker carries a hint Go doesn't write.
 		// Not an MCP tool's profile; Node owns those.

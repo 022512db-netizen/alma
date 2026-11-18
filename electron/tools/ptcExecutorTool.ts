@@ -31,6 +31,7 @@ import { requestToolApproval } from '../tool-approval';
 import { ToolPermissionDeniedError } from './toolErrors';
 import { estimateTokensFromText } from '../token-counter';
 import { databaseService } from '../database-sqlite';
+import { tagNativeTool } from './nativeTool';
 
 // ESM: derive __dirname (electron main is "type": "module")
 const __ptcDirname = path.dirname(fileURLToPath(import.meta.url));
@@ -243,6 +244,79 @@ function buildDescription(toolNames: string[]): string {
 }
 
 /**
+ * go-bridge(turns): what a run_script's closure holds, for a Go turn that runs
+ * the tool itself (server-go/internal/turns/native_runscript.go). Go asks for
+ * approval, runs the sandbox and shapes the result; Node keeps the session the
+ * sandbox's almaTool() calls go through (/api/tools/invoke), as below.
+ */
+export const PTC_EXECUTOR = Symbol.for('alma.ptcExecutor');
+
+export interface PtcExecutorState {
+    siblingTools: Record<string, unknown>;
+    apiBaseUrl: string;
+    almaBin: string;
+}
+
+/** The sandbox's setup, read in the tool's context: no side effects. */
+export function ptcPrepare(state: PtcExecutorState): { preamble: string; apiBaseUrl: string; almaBin: string; workingDirectory?: string } {
+    // A REMOTE workspace path does not exist on this machine — the sandbox
+    // falls back to its temp dir (see execute).
+    const workingDirectory = getWorkspaceHostId() ? undefined : getWorkspaceRoot();
+    return { preamble: buildPreamble(), apiBaseUrl: state.apiBaseUrl, almaBin: state.almaBin, workingDirectory };
+}
+
+/** The session scoping which tools the sandbox may invoke (after approval). */
+export function ptcOpenSession(state: PtcExecutorState, toolCallId: string): { id: string; token: string } {
+    const ctx = toolHooksContext.getContext();
+    const exposedTools: Record<string, unknown> = {};
+    for (const [name, t] of Object.entries(state.siblingTools)) {
+        if (!PTC_TOOL_DENYLIST.has(name)) exposedTools[name] = t;
+    }
+    const session = ptcSessionManager.create(exposedTools, {
+        threadId: ctx?.threadId || 'ptc',
+        messageId: ctx?.messageId || 'ptc',
+        source: 'ptc-sandbox',
+        parentToolCallId: toolCallId,
+    });
+    return { id: session.id, token: session.token };
+}
+
+/** Ends a session whose run failed, without a record (execute's catch). */
+export function ptcDiscardSession(sessionId: string): void {
+    ptcSessionManager.destroy(sessionId);
+}
+
+/**
+ * Ends the session once the sandbox is done: records the savings and returns
+ * the result's per-call detail, savedTokens and note.
+ */
+export function ptcCloseSession(sessionId: string, stdoutTokens: number): { toolCalls: Array<Record<string, unknown>>; savedTokens: number; note: string } {
+    const live = ptcSessionManager.destroy(sessionId);
+    const calls = live?.calls ?? [];
+
+    // Savings: tool-result tokens consumed in the sandbox vs. the stdout returned to the model.
+    const resultTokens = calls.reduce((sum, c) => sum + (c.resultTokens ?? 0), 0);
+    const savedTokens = Math.max(0, resultTokens - stdoutTokens);
+    ptcStats.recordRun({ toolCalls: calls.length, resultTokens, stdoutTokens });
+    return {
+        // Rich per-call detail for UI observability. The args/resultPreview
+        // are STRIPPED before the model sees this (normalizeMessagesForConversion),
+        // so inner results never re-enter the model's context.
+        toolCalls: calls.map(c => ({
+            name: c.name,
+            ok: c.ok,
+            durationMs: Math.round(c.durationMs),
+            error: c.error,
+            args: serializeForUiPreview(c.args, 600),
+            resultPreview: typeof c.resultPreview === 'string' ? c.resultPreview : undefined,
+            resultTokens: c.resultTokens,
+        })),
+        savedTokens,
+        note: `Only stdout is shown to you; ${calls.length} tool result(s) (~${resultTokens} tokens) stayed in the sandbox, saving ~${savedTokens} context tokens.`,
+    };
+}
+
+/**
  * Create the `run_script` tool, closing over the sibling tools it may call.
  * @param siblingTools the full resolved tool map for this request (run_script is filtered out)
  */
@@ -250,8 +324,9 @@ export function createPtcExecutorTool(siblingTools: Record<string, unknown>, opt
     const apiBaseUrl = opts.apiBaseUrl || process.env.ALMA_API_URL || 'http://localhost:23001';
     const almaBin = resolveAlmaBin(opts.almaBin);
     const toolNames = Object.keys(siblingTools);
+    const state: PtcExecutorState = { siblingTools, apiBaseUrl, almaBin };
 
-    return tool({
+    const created = tool({
         description: buildDescription(toolNames),
         inputSchema: zodSchema(runScriptInputSchema),
         execute: async (input, options) => {
@@ -291,16 +366,7 @@ export function createPtcExecutorTool(siblingTools: Record<string, unknown>, opt
             }
 
             // --- session: scope which tools the sandbox may invoke ---
-            const exposedTools: Record<string, unknown> = {};
-            for (const [name, t] of Object.entries(siblingTools)) {
-                if (!PTC_TOOL_DENYLIST.has(name)) exposedTools[name] = t;
-            }
-            const session = ptcSessionManager.create(exposedTools, {
-                threadId: ctx?.threadId || 'ptc',
-                messageId: ctx?.messageId || 'ptc',
-                source: 'ptc-sandbox',
-                parentToolCallId: toolCallId,
-            });
+            const session = ptcOpenSession(state, toolCallId);
 
             try {
                 const fullCode = `${buildPreamble()}\n${code}\n`;
@@ -331,14 +397,7 @@ export function createPtcExecutorTool(siblingTools: Record<string, unknown>, opt
                     console.log(`[PTC] run_script ${toolCallId} sandbox ended after ${Date.now() - sandboxStartedAt}ms: ${result.error}`);
                 }
 
-                const live = ptcSessionManager.destroy(session.id);
-                const calls = live?.calls ?? [];
-
-                // Savings: tool-result tokens consumed in the sandbox vs. the stdout returned to the model.
-                const resultTokens = calls.reduce((sum, c) => sum + (c.resultTokens ?? 0), 0);
-                const stdoutTokens = estimateTokensFromText(result.stdout || '');
-                const savedTokens = Math.max(0, resultTokens - stdoutTokens);
-                ptcStats.recordRun({ toolCalls: calls.length, resultTokens, stdoutTokens });
+                const closed = ptcCloseSession(session.id, estimateTokensFromText(result.stdout || ''));
 
                 // Belt under the toolHooks cleaner: hard-cap the raw streams at
                 // the source so that even a future assembly path that forgets to
@@ -358,20 +417,7 @@ export function createPtcExecutorTool(siblingTools: Record<string, unknown>, opt
                     stderr: hardCap(result.stderr || undefined, 'stderr'),
                     exitCode: result.exitCode,
                     error: result.error,
-                    // Rich per-call detail for UI observability. The args/resultPreview
-                    // are STRIPPED before the model sees this (normalizeMessagesForConversion),
-                    // so inner results never re-enter the model's context.
-                    toolCalls: calls.map(c => ({
-                        name: c.name,
-                        ok: c.ok,
-                        durationMs: Math.round(c.durationMs),
-                        error: c.error,
-                        args: serializeForUiPreview(c.args, 600),
-                        resultPreview: typeof c.resultPreview === 'string' ? c.resultPreview : undefined,
-                        resultTokens: c.resultTokens,
-                    })),
-                    savedTokens,
-                    note: `Only stdout is shown to you; ${calls.length} tool result(s) (~${resultTokens} tokens) stayed in the sandbox, saving ~${savedTokens} context tokens.`,
+                    ...closed,
                 };
             } catch (err) {
                 ptcSessionManager.destroy(session.id);
@@ -379,4 +425,6 @@ export function createPtcExecutorTool(siblingTools: Record<string, unknown>, opt
             }
         },
     });
+    (created as unknown as Record<symbol, unknown>)[PTC_EXECUTOR] = state;
+    return tagNativeTool(created, 'run_script'); // go-bridge(turns): native_runscript.go
 }

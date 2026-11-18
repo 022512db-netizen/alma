@@ -138,7 +138,17 @@ import { repairToolCall, healToolInput, getToolInputJsonSchema } from './tools/t
 import { findCutOffToolInput } from './cut-off-tool-input';
 import { createHostedProviderToolMiddleware, withHostedProviderTools } from './tools/hostedProviderTools';
 import { ptcSessionManager } from './tools/ptcSession';
-import { injectPtcExecutor as injectPtcExecutorShared, isPtcDenylisted, isPtcEnabled as isPtcEnabledShared, setPtcApiBaseUrl } from './tools/ptcExecutorTool';
+import {
+    injectPtcExecutor as injectPtcExecutorShared,
+    isPtcDenylisted,
+    isPtcEnabled as isPtcEnabledShared,
+    ptcCloseSession,
+    ptcDiscardSession,
+    ptcOpenSession,
+    ptcPrepare,
+    setPtcApiBaseUrl,
+    type PtcExecutorState,
+} from './tools/ptcExecutorTool';
 import { serializeForUiPreview, stripPtcInnerCallDetailForModel } from './tools/ptcResultShaping';
 import { setTodoChangeCallback, setCurrentThreadId, type TodoState, writeTodos, getTodos, getTodosForThread, mirrorTodoUpdate } from './tools/todoState';
 import * as planWeave from './plan-weave';
@@ -16891,6 +16901,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 if (usesNativeIabBrowser() && process.env.ALMA_NODE_BROWSER_TOOLS !== '1') Object.assign(ask, { browser: {} });
                 // ChromeRelay*: Go owns the extension's socket, so Go runs them on its hub (native_chromerelay.go).
                 if (chromeRelayManager.goMode && process.env.ALMA_NODE_CHROME_RELAY_TOOLS !== '1') Object.assign(ask, { chromeRelay: {} });
+                // run_script: Go asks for approval and runs the Bun sandbox; the session its almaTool() calls use stays here (native_runscript.go).
+                if (GO_TOOL_APPROVAL_URL && process.env.ALMA_NODE_RUN_SCRIPT !== '1')
+                    Object.assign(ask, { runScript: typeof turn.opts?.source === 'string' ? { source: turn.opts.source } : {} });
                 const local =
                     !!root &&
                     path.isAbsolute(root) &&
@@ -16934,6 +16947,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         ? cfg.task !== undefined
                       : kind.startsWith('ChromeRelay')
                         ? cfg.chromeRelay !== undefined
+                      : kind === 'run_script'
+                        ? cfg.runScript !== undefined
                       : kind.startsWith('Browser')
                         ? cfg.browser !== undefined
                       : kind.startsWith('PresentationList')
@@ -16956,6 +16971,18 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             // go-bridge(task): native_task.go
             taskOp: (op, body) => goTaskOp(op, body),
             taskRunOp: body => goTaskRunOp(body),
+            // go-bridge(turns): native_runscript.go
+            ptcOp: (op, state, body) => {
+                if (op === 'close') return ptcCloseSession(String(body.session ?? ''), typeof body.stdoutTokens === 'number' ? body.stdoutTokens : 0);
+                if (op === 'discard') {
+                    ptcDiscardSession(String(body.session ?? ''));
+                    return {};
+                }
+                if (op !== 'open') return { error: `unknown op ${op}` };
+                const st = state as PtcExecutorState;
+                const session = ptcOpenSession(st, String(body.toolCallId));
+                return { ...ptcPrepare(st), session: session.id, token: session.token };
+            },
             bashOp: async (op, body) => {
                 switch (op) {
                     case 'done':

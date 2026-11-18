@@ -6,10 +6,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -80,6 +83,7 @@ type execution struct {
 	outCarry []byte
 	errCarry []byte
 	subs     map[*subscriber]struct{}
+	done     chan struct{} // closed once sess.result is set
 }
 
 // sessionTTL is cleanupOldSessions' hour. Like Node, a sweep every 30
@@ -200,24 +204,124 @@ var errUnsure = errors.New("bun: defer to Node")
 
 // execute is BunSandbox.execute for the route's config: the execution id.
 func (s *Sandbox) execute(ctx context.Context, code, language string, timeout float64) (string, error) {
+	id, _, err := s.start(ctx, RunConfig{Code: code, Language: language, Timeout: timeout})
+	var se *startError
+	if errors.As(err, &se) {
+		return "", errUnsure // a spawn that fails: let Node report it
+	}
+	return id, err
+}
+
+// RunConfig is the part of a BunExecutionConfig run_script passes.
+type RunConfig struct {
+	Code     string
+	Language string
+	Timeout  float64
+	// WorkDir is config.workingDirectory ("": the execution's temp dir).
+	WorkDir string
+	// Env is config.env, laid over buildEnv's variables.
+	Env map[string]string
+}
+
+// startError is a spawn that failed (Node's child 'error' event).
+type startError struct {
+	bunPath string
+	err     error
+}
+
+// Error is Node's spawn error message.
+func (e *startError) Error() string {
+	switch {
+	case errors.Is(e.err, fs.ErrNotExist):
+		return "spawn " + e.bunPath + " ENOENT"
+	case errors.Is(e.err, fs.ErrPermission):
+		return "spawn " + e.bunPath + " EACCES"
+	}
+	return e.err.Error()
+}
+
+// ErrNoBun is execute's 'Bun runtime not found'; ErrUnsure: a lookup Node
+// should make (the bridge failed, or a relative path).
+var (
+	ErrNoBun  = errNoBun
+	ErrUnsure = errUnsure
+)
+
+// Path is resolveBunPath().
+func (s *Sandbox) Path(ctx context.Context) (string, error) { return s.BunPath(ctx) }
+
+// Run is BunSandbox.executeAndWait: the execution's result. Ending ctx is
+// the abort signal (cancelExecution); a result that has not come
+// timeout+15s after the start is Node's "process did not exit" one. A spawn
+// that fails is a result too, like Node's 'error' handler builds; other
+// errors mean nothing ran.
+func (s *Sandbox) Run(ctx context.Context, cfg RunConfig) (*jsonx.Object, error) {
+	startedAt := nowMS()
+	id, ex, err := s.start(ctx, cfg)
+	var se *startError
+	if errors.As(err, &se) {
+		msg := se.Error()
+		res := jsonx.NewObject()
+		res.Set("success", false)
+		res.Set("stdout", "")
+		res.Set("stderr", "\n"+msg)
+		res.Set("exitCode", float64(-1))
+		res.Set("duration", float64(nowMS()-startedAt))
+		res.Set("error", msg)
+		return res, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	hard := time.NewTimer(time.Duration((cfg.Timeout + 15000) * float64(time.Millisecond)))
+	defer hard.Stop()
+	abort := ctx.Done()
+	for {
+		select {
+		case <-ex.done:
+			s.mu.Lock()
+			res := ex.sess.result
+			s.mu.Unlock()
+			return res, nil
+		case <-abort:
+			abort = nil
+			s.cancel(id)
+		case <-hard.C:
+			s.cancel(id)
+			res := jsonx.NewObject()
+			res.Set("success", false)
+			res.Set("stdout", "")
+			res.Set("stderr", "")
+			res.Set("exitCode", float64(-1))
+			res.Set("duration", float64(nowMS()-startedAt))
+			res.Set("error", "Execution timed out after "+jsonx.ToString(cfg.Timeout)+"ms (process did not exit)")
+			return res, nil
+		}
+	}
+}
+
+// start is BunSandbox.execute: the execution id, or a *startError when the
+// spawn failed.
+func (s *Sandbox) start(ctx context.Context, cfg RunConfig) (string, *execution, error) {
+	code, language, timeout := cfg.Code, cfg.Language, cfg.Timeout
 	bunPath, err := s.BunPath(ctx)
 	if err != nil {
-		return "", errUnsure
+		return "", nil, errUnsure
 	}
 	if bunPath == "" {
-		return "", errNoBun
+		return "", nil, errNoBun
 	}
 	if !filepath.IsAbs(bunPath) {
-		return "", errUnsure // Node would resolve it against the temp dir
+		return "", nil, errUnsure // Node would resolve it against the temp dir
 	}
 	id := "exec-" + jsonx.FormatNumber(float64(nowMS())) + "-" + randHex()
 	base := filepath.Join(s.tempDir(), "bun-sandbox")
 	if err := os.MkdirAll(base, 0o777); err != nil {
-		return "", errUnsure
+		return "", nil, errUnsure
 	}
 	dir := filepath.Join(base, "exec-"+jsonx.FormatNumber(float64(nowMS()))+"-"+randHex())
 	if err := os.MkdirAll(dir, 0o777); err != nil {
-		return "", errUnsure
+		return "", nil, errUnsure
 	}
 	ext := "js"
 	if language == "typescript" {
@@ -226,22 +330,25 @@ func (s *Sandbox) execute(ctx context.Context, code, language string, timeout fl
 	script := filepath.Join(dir, "script."+ext)
 	if err := os.WriteFile(script, []byte(code), 0o666); err != nil {
 		_ = os.RemoveAll(dir)
-		return "", errUnsure
+		return "", nil, errUnsure
 	}
 
 	sess := &session{id: id, status: "pending", startTime: nowMS()}
 	cmd := exec.Command(bunPath, "run", script)
 	cmd.Dir = dir
-	cmd.Env = buildEnv()
+	if cfg.WorkDir != "" {
+		cmd.Dir = cfg.WorkDir
+	}
+	cmd.Env = withEnv(buildEnv(), cfg.Env)
 	cmd.WaitDelay = waitDelay
-	ex := &execution{sess: sess, cmd: cmd, tempDir: dir, timeout: timeout, subs: map[*subscriber]struct{}{}}
+	ex := &execution{sess: sess, cmd: cmd, tempDir: dir, timeout: timeout, subs: map[*subscriber]struct{}{}, done: make(chan struct{})}
 	cmd.Stdout = &outWriter{s: s, ex: ex, typ: "stdout"}
 	cmd.Stderr = &outWriter{s: s, ex: ex, typ: "stderr"}
 	// stdio 'pipe': bun's stdin stays open (and empty) while it runs.
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		_ = os.RemoveAll(dir)
-		return "", errUnsure
+		return "", nil, errUnsure
 	}
 	setProcAttr(cmd)
 
@@ -251,7 +358,7 @@ func (s *Sandbox) execute(ctx context.Context, code, language string, timeout fl
 		s.mu.Unlock()
 		_ = stdin.Close()
 		_ = os.RemoveAll(dir)
-		return "", errUnsure // a spawn that fails: let Node report it
+		return "", nil, &startError{bunPath: bunPath, err: err}
 	}
 	ex.tree = newProcTree(cmd)
 	s.active[id] = ex
@@ -265,7 +372,30 @@ func (s *Sandbox) execute(ctx context.Context, code, language string, timeout fl
 	s.mu.Unlock()
 
 	go s.wait(ex, stdin)
-	return id, nil
+	return id, ex, nil
+}
+
+// withEnv is Object.assign(env, extra) on KEY=value pairs.
+func withEnv(env []string, extra map[string]string) []string {
+	if len(extra) == 0 {
+		return env
+	}
+	out := make([]string, 0, len(env)+len(extra))
+	for _, kv := range env {
+		k, _, _ := strings.Cut(kv, "=")
+		if _, ok := extra[k]; !ok {
+			out = append(out, kv)
+		}
+	}
+	keys := make([]string, 0, len(extra))
+	for k := range extra {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		out = append(out, k+"="+extra[k])
+	}
+	return out
 }
 
 func (s *Sandbox) onTimeout(ex *execution) {
@@ -335,6 +465,7 @@ func (s *Sandbox) wait(ex *execution, stdin io.Closer) {
 	}
 	s.done[sess.id] = sess
 	delete(s.active, sess.id)
+	close(ex.done)
 	s.mu.Unlock()
 
 	_ = os.RemoveAll(ex.tempDir)

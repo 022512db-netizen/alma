@@ -15,6 +15,7 @@ package turns
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -47,7 +48,7 @@ func browserKind(kind string) bool {
 func nativeNeedsRoot(kind string) bool {
 	switch kind {
 	case "AttemptCompletion", "widgetRenderer", "pieChart", "barChart", "widgetReadme", "Skill", "ToolSearch", "AskUserQuestion", "TaskOutput", "Task",
-		"PresentationListDesigns", "PresentationListLayouts", "PresentationListIcons":
+		"PresentationListDesigns", "PresentationListLayouts", "PresentationListIcons", "run_script":
 		return false
 	}
 	return !browserKind(kind) && !chromeRelayKind(kind)
@@ -87,6 +88,7 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		kind == "EditHashline" && nt.Hashline == nil ||
 		strings.HasPrefix(kind, "PresentationList") && nt.Presentation == nil ||
 		kind == "Task" && (nt.Task == nil || !t.r.Tasks.Ready() || t.r.DB == nil) ||
+		kind == "run_script" && !t.runScriptReady() ||
 		kind == "ToolSearch" && (nt.ToolSearch == nil || t.r.ToolText == nil || t.r.MCP == nil || t.r.DB == nil) || !webKind && nativeNeedsRoot(kind) && !filepath.IsAbs(nt.Root) {
 		return nil, false, nil
 	}
@@ -190,6 +192,9 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		bb, _ := t.r.Bridge.(BashBridge)
 		m := t.r.Tasks
 		run = func(c context.Context) (any, error) { return taskOutputRun(c, m, bb, in) }
+	case "run_script":
+		pb, _ := t.r.Bridge.(PTCBridge)
+		run = func(c context.Context) (any, error) { return t.nativeRunScript(c, pb, in, opts.ToolCallID) }
 	case "Task":
 		tb, _ := t.r.Bridge.(TaskBridge)
 		m := t.r.Tasks
@@ -311,6 +316,9 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		if cmd := in.GetString("command"); rtkApply(nt.Bash.Rtk, cmd) != cmd {
 			mode = "exact" // rtk already compacted it: only the secret check
 		}
+	}
+	if raw, ok := o.v.(runScriptRaw); ok {
+		return t.cleanJSONInNode(ctx, name, input, json.RawMessage(raw), opts.ToolCallID)
 	}
 	c := &resultCleaner{tool: name, dir: t.p.OverflowDir, spill: md.Overflow}
 	cleaned := c.clean(o.v, mode)
