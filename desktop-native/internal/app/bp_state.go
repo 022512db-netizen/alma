@@ -6,6 +6,7 @@ package app
 
 import (
 	"fmt"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -418,7 +419,8 @@ func bpTabLabel(t *bpTab, fallback string) string {
 }
 
 // bpAddress is the address bar's submit (PreviewContainer handleAddressSubmit):
-// localhost and bare IPs get http, anything else https.
+// an address typed without a scheme gets http where a browser's address
+// bar would, https otherwise (bpTypedHTTP).
 func bpAddress(text string) string {
 	t := strings.TrimSpace(text)
 	if t == "" {
@@ -427,22 +429,35 @@ func bpAddress(text string) string {
 	if strings.Contains(t, "://") || strings.HasPrefix(t, "about:") {
 		return t
 	}
-	if strings.HasPrefix(t, "localhost") || bpIPRe(t) {
+	if bpTypedHTTP(t) {
 		return "http://" + t
 	}
 	return "https://" + t
 }
 
-func bpIPRe(t string) bool {
-	n := 0
-	for _, r := range t {
-		if (r >= '0' && r <= '9') || r == '.' || r == ':' {
-			n++
-			continue
-		}
-		break
+// bpTypedHTTP reports whether an address typed without a scheme is
+// reached over plain http, as a browser's address bar takes it: an IP
+// address, a single-label name (localhost, an intranet or MagicDNS short
+// name such as nas:5000), a .local or .localhost name, and any host with a
+// port other than 443, which browsers never upgrade to https. A tailnet
+// name typed bare (nas.tailnet.ts.net) stays https, as tailscale serve
+// serves it.
+func bpTypedHTTP(t string) bool {
+	u, err := url.Parse("http://" + t)
+	if err != nil {
+		return false
 	}
-	return n > 0
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if host == "" {
+		return false
+	}
+	if p := u.Port(); p != "" && p != "443" {
+		return true
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		return true
+	}
+	return !strings.Contains(host, ".") || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".localhost")
 }
 
 // ---- web views ----

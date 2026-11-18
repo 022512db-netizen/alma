@@ -68,7 +68,12 @@ func (a appController) SetDataStoreProxy(store platform.DataStore, cfg platform.
 			// signs in with the URI's user info.
 			uri = scheme + "://" + url.UserPassword(cfg.Username, cfg.Password).String() + "@" + host + ":" + strconv.Itoa(cfg.Port)
 		}
-		ignore := [...]*byte{cs("localhost"), cs("127.0.0.0/8"), cs("::1"), nil}
+		// Loopback, as Chromium; and a tailnet (Tailscale's 100.64.0.0/10,
+		// its ULA prefix and MagicDNS names), which only this machine's own
+		// route reaches: a proxy would look the name up in public DNS or
+		// send 100.x out to the internet.
+		ignore := [...]*byte{cs("localhost"), cs("127.0.0.0/8"), cs("::1"),
+			cs("100.64.0.0/10"), cs("fd7a:115c:a1e0::/48"), cs("*.ts.net"), nil}
 		settings = webkitNetworkProxySettingsNew(cs(uri), unsafe.Pointer(&ignore[0]))
 		runtime.KeepAlive(&ignore)
 		defer webkitNetworkProxySettingsFree(settings)

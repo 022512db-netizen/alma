@@ -118,7 +118,10 @@ func z4Upstream(s herdr.RemoteProxySettings, target *url.URL) (*url.URL, error) 
 }
 
 func (f *z4Forwarder) upstream(target *url.URL) (*url.URL, error) {
-	if z4Loopback(target.Hostname()) {
+	// A tailnet (Tailscale) is reached by this machine's own route: a
+	// proxy, which would look the MagicDNS name up in public DNS or send
+	// 100.x out to the internet, never reaches it.
+	if z4Loopback(target.Hostname()) || bpTailnet(target.Hostname()) {
 		return nil, nil
 	}
 	return z4Upstream(f.settings(), target)

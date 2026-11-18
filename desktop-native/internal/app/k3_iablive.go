@@ -583,7 +583,7 @@ func k3ResolveTyped(raw string) string {
 		return s
 	}
 	if !k3SpaceRe.MatchString(s) && (k3LocalRe.MatchString(s) || k3HostRe.MatchString(s) || k3IPv4Re.MatchString(s)) {
-		return "https://" + s
+		return bpAddress(s) // http where a browser would: localhost, IPs, ports but 443
 	}
 	return "https://www.google.com/search?q=" + k3EncodeURIComponent(s)
 }

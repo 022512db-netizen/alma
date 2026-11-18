@@ -331,3 +331,28 @@ func TestZ4RerouteClosesKeptTunnels(t *testing.T) {
 		t.Fatalf("a kept tunnel of the old route carried %q", body)
 	}
 }
+
+// A tailnet is reached directly whatever the proxy: a proxy cannot look up
+// a MagicDNS name or route to 100.64.0.0/10 (Discord: soulz).
+func TestZ4TailnetGoesDirect(t *testing.T) {
+	proxy := herdr.RemoteProxySettings{Enabled: true, Type: "http", Host: "p", Port: 7890}
+	f := &z4Forwarder{settings: func() herdr.RemoteProxySettings { return proxy }}
+	for raw, direct := range map[string]bool{
+		"http://100.101.102.103:8080/": true,
+		"http://[fd7a:115c:a1e0::1]/":  true,
+		"https://nas.tail1234.ts.net/": true,
+		"http://127.0.0.1:3000/":       true,
+		"http://100.128.0.1/":          false, // outside 100.64.0.0/10
+		"https://example.com/":         false,
+		"https://ts.net.example.com/":  false,
+	} {
+		u, _ := url.Parse(raw)
+		up, err := f.upstream(u)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (up == nil) != direct {
+			t.Errorf("%s: upstream %v, want direct=%v", raw, up, direct)
+		}
+	}
+}

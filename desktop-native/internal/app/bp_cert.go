@@ -3,6 +3,7 @@ package app
 import (
 	"crypto/sha256"
 	"net"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -46,14 +47,14 @@ func bpCertOrigin(raw, host string) string {
 }
 
 // bpLocalHost reports whether host is this machine or a private network:
-// loopback and private addresses, localhost and .localhost, .local,
-// .test, .internal, .lan and .home.arpa names.
+// loopback and private addresses, a tailnet's (bpTailnet), localhost and
+// .localhost, .local, .test, .internal, .lan and .home.arpa names.
 func bpLocalHost(host string) bool {
 	host = strings.TrimSuffix(strings.ToLower(strings.Trim(host, "[]")), ".")
 	if ip := net.ParseIP(host); ip != nil {
-		return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast()
+		return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || bpTailnet(host)
 	}
-	if host == "localhost" {
+	if host == "localhost" || bpTailnet(host) {
 		return true
 	}
 	for _, s := range []string{".localhost", ".local", ".test", ".internal", ".lan", ".home.arpa"} {
@@ -117,4 +118,24 @@ func (a *App) bpWireCert(t *bpTab) {
 			}
 		})
 	})
+}
+
+// bpTailnetV4 and bpTailnetV6 are Tailscale's addresses: the CGNAT range
+// 100.64.0.0/10 it hands its nodes, and its ULA prefix.
+var (
+	bpTailnetV4 = netip.MustParsePrefix("100.64.0.0/10")
+	bpTailnetV6 = netip.MustParsePrefix("fd7a:115c:a1e0::/48")
+)
+
+// bpTailnet reports whether host is on a tailnet: one of Tailscale's
+// addresses or a MagicDNS name (*.ts.net). Neither is in public DNS or
+// routed on the internet, so only this machine's own route reaches them,
+// never a proxy.
+func bpTailnet(host string) bool {
+	host = strings.TrimSuffix(strings.ToLower(strings.Trim(host, "[]")), ".")
+	if ip, err := netip.ParseAddr(host); err == nil {
+		ip = ip.Unmap()
+		return bpTailnetV4.Contains(ip) || bpTailnetV6.Contains(ip)
+	}
+	return host == "ts.net" || strings.HasSuffix(host, ".ts.net")
 }

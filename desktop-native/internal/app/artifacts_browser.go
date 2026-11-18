@@ -203,7 +203,7 @@ func artPreviewErr(s *artState, msg string) *api.ArtPreviewInfo {
 }
 
 // artBrowserNavigate is the address bar's submit: a URL as is, a bare
-// host with https, anything else a search.
+// host with http or https as bpAddress gives it, anything else a search.
 func artBrowserNavigate(text string) string {
 	t := strings.TrimSpace(text)
 	switch {
@@ -213,11 +213,14 @@ func artBrowserNavigate(text string) string {
 		return t
 	case strings.HasPrefix(t, "localhost") || strings.HasPrefix(t, "127.0.0.1"):
 		return "http://" + t
-	case !strings.Contains(t, " ") && strings.Contains(t, "."):
-		return "https://" + t
+	case !strings.Contains(t, " ") && (strings.Contains(t, ".") || artHostPortRe.MatchString(t)):
+		return bpAddress(t)
 	}
 	return "https://www.google.com/search?q=" + strings.ReplaceAll(t, " ", "+")
 }
+
+// artHostPortRe is a single-label host with a port (nas:5000).
+var artHostPortRe = regexp.MustCompile(`^[\w-]+:\d+(/|$)`)
 
 var artAnsiRe = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
 

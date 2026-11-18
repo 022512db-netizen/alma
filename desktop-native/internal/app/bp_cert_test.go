@@ -39,9 +39,36 @@ func TestBpCertTrust(t *testing.T) {
 	if b.decide(mygo.CertificateError{URL: "https://example.com/", Host: "example.com", Certificate: cert}, ask) || len(asked) != 0 {
 		t.Fatal("a public host was asked about")
 	}
-	for host, want := range map[string]bool{"127.0.0.1": true, "[::1]": true, "192.168.1.9": true, "dev.local": true, "app.localhost": true, "8.8.8.8": false, "example.com": false} {
+	for host, want := range map[string]bool{"127.0.0.1": true, "[::1]": true, "192.168.1.9": true, "dev.local": true, "app.localhost": true, "8.8.8.8": false, "example.com": false, "100.101.102.103": true, "[fd7a:115c:a1e0::5]": true, "nas.tail1234.ts.net": true, "100.128.0.1": false} {
 		if bpLocalHost(host) != want {
 			t.Errorf("bpLocalHost(%q) = %v", host, !want)
+		}
+	}
+}
+
+// An address typed without a scheme opens as a browser's address bar
+// would: plain http for IPs, single-label and .local names and any port
+// but 443, so a tailnet machine's dev server opens (Discord: soulz).
+func TestBpAddress(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                           "",
+		"https://x.dev/a":            "https://x.dev/a",
+		"about:blank":                "about:blank",
+		"localhost:5173":             "http://localhost:5173",
+		"127.0.0.1:3000/x":           "http://127.0.0.1:3000/x",
+		"100.101.102.103":            "http://100.101.102.103",
+		"100.101.102.103:8080/app":   "http://100.101.102.103:8080/app",
+		"[fd7a:115c:a1e0::1]:3000":   "http://[fd7a:115c:a1e0::1]:3000",
+		"nas:5000":                   "http://nas:5000",
+		"nas.tail1234.ts.net:8080/x": "http://nas.tail1234.ts.net:8080/x",
+		"nas.tail1234.ts.net":        "https://nas.tail1234.ts.net",
+		"printer.local":              "http://printer.local",
+		"example.com":                "https://example.com",
+		"example.com:443/a":          "https://example.com:443/a",
+		"example.com/search?q=1":     "https://example.com/search?q=1",
+	} {
+		if got := bpAddress(in); got != want {
+			t.Errorf("bpAddress(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
