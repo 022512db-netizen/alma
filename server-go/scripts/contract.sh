@@ -48,6 +48,10 @@ node | go | go-proxy) ;;
 	;;
 esac
 
+# The goldens carry sent-at headers with the host's zone name and offset:
+# one zone everywhere, and one without DST.
+export TZ=Asia/Shanghai
+
 cache=${CT_CACHE:-$HOME/.cache/alma-ct}
 tree=$cache/tree
 mkdir -p "$cache"

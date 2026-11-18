@@ -7,7 +7,7 @@ hint headers:
       "role": "system"
     },
     {
-      "content": "Here is the full conversation to compact. Produce the \u003canalysis\u003e, then the structured summary exactly as instructed. The conversation continues after your summary — do not conclude it.\n\n\u003cconversation\u003e\nUSER:\n[Context: <context>]\n\n[Message sent-at: <time> (America/Los_Angeles, UTC-08:00) host local time; sender timezone not recorded (= <time>); message time is not event/due/completion time.]\nct-c3-seed-0 hello\n\n---\n\nASSISTANT:\nct-c3-reply-0\n\n---\n\nUSER:\n[Context: <context>]\n\n[Message sent-at: <time> (America/Los_Angeles, UTC-08:00) host local time; sender timezone not recorded (= <time>); message time is not event/due/completion time.]\nct-c3-seed-1 hello\n\n---\n\nASSISTANT:\nct-c3-reply-1\n\u003c/conversation\u003e",
+      "content": "Here is the full conversation to compact. Produce the \u003canalysis\u003e, then the structured summary exactly as instructed. The conversation continues after your summary — do not conclude it.\n\n\u003cconversation\u003e\nUSER:\n[Context: <context>]\n\n[Message sent-at: <time> (Asia/Shanghai, UTC+08:00) host local time; sender timezone not recorded (= <time>); message time is not event/due/completion time.]\nct-c3-seed-0 hello\n\n---\n\nASSISTANT:\nct-c3-reply-0\n\n---\n\nUSER:\n[Context: <context>]\n\n[Message sent-at: <time> (Asia/Shanghai, UTC+08:00) host local time; sender timezone not recorded (= <time>); message time is not event/due/completion time.]\nct-c3-seed-1 hello\n\n---\n\nASSISTANT:\nct-c3-reply-1\n\u003c/conversation\u003e",
       "role": "user"
     }
   ],
@@ -23,7 +23,7 @@ hint headers:
       "role": "system"
     },
     {
-      "content": "Here is the full conversation to compact. Skip the \u003canalysis\u003e block and produce only the structured summary exactly as instructed. The conversation continues after your summary — do not conclude it.\n\n\u003cconversation\u003e\nUSER:\n[Context: <context>]\n\n[Message sent-at: <time> (America/Los_Angeles, UTC-08:00) host local time; sender timezone not recorded (= <time>); message time is not event/due/completion time.]\nct-c3-seed-0 hello\n\n---\n\nASSISTANT:\nct-c3-reply-0\n\n---\n\nUSER:\n[Context: <context>]\n\n[Message sent-at: <time> (America/Los_Angeles, UTC-08:00) host local time; sender timezone not recorded (= <time>); message time is not event/due/completion time.]\nct-c3-seed-1 hello\n\n---\n\nASSISTANT:\nct-c3-reply-1\n\u003c/conversation\u003e",
+      "content": "Here is the full conversation to compact. Skip the \u003canalysis\u003e block and produce only the structured summary exactly as instructed. The conversation continues after your summary — do not conclude it.\n\n\u003cconversation\u003e\nUSER:\n[Context: <context>]\n\n[Message sent-at: <time> (Asia/Shanghai, UTC+08:00) host local time; sender timezone not recorded (= <time>); message time is not event/due/completion time.]\nct-c3-seed-0 hello\n\n---\n\nASSISTANT:\nct-c3-reply-0\n\n---\n\nUSER:\n[Context: <context>]\n\n[Message sent-at: <time> (Asia/Shanghai, UTC+08:00) host local time; sender timezone not recorded (= <time>); message time is not event/due/completion time.]\nct-c3-seed-1 hello\n\n---\n\nASSISTANT:\nct-c3-reply-1\n\u003c/conversation\u003e",
       "role": "user"
     }
   ],
