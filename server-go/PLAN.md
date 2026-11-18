@@ -10549,10 +10549,21 @@ handed back to /turn/tool.
   local gate above. Kill switch: ALMA_NODE_COMPACT=1 (or
   ALMA_NODE_STEP_COMPACT_GATE=1). Contract: TestB6MidTurnCompaction,
   TestB6MidTurnCompactionLocalGate (decision sabotaged ⇒ red in go mode).
+- The summariser request text is in Go (internal/compaction):
+  compaction_prompts.json holds COMPACTION_SYSTEM_PROMPT,
+  COMPACTION_UPDATE_SYSTEM_PROMPT, buildSummarizationRequest's two prompts
+  and generateSummaryText's output-limit retry, generated from
+  context-compactor.ts by scripts/gen-compaction-prompts.sh (--check) and
+  checked against the source by TestPromptsMatchTS; SummarizationRequest,
+  RetryRequest, ClipForSummary (UTF-16, a cut inside a surrogate pair is
+  not reproducible) and ExtractSummaryBody (ASCII-only /i, JS trim and /m)
+  are the ports. Not wired yet: Node still builds and sends the summary.
 - Next: wire taskresolve into Runner.TaskResolve (drop `resolve` from
   begin); run the subagent itself from Go (turns/subagent.go is the loop,
   executeAgent's setup — model choice, the subagent's thread rows,
   progress events, updateTaskResult and the crew run's status — is still
   Node's); Task for harness and ACP/Claude Code lanes stays Node's; the
-  rest of compact (the summary request in Go, then applying it and the
+  rest of compact (Go calls the summary model with the request above
+  through its provider stack, formats the transcript and applies the
+  result as compactModelMessages/persistCompactionResult do, then the
   manual route), tool approvals.
