@@ -61,21 +61,35 @@ type findState struct {
 	hdcNow, hdcLast *hdcPaneSt
 }
 
-// findRanges is where q is in text, ignoring case, as rune ranges.
+// findFold is r as find compares it: lower case, and a curly quote as the
+// straight one typed for it, so "don't" finds a reply's "don’t" (after
+// T3Code #29802). One rune for one, so ranges stay put.
+func findFold(r rune) rune {
+	switch r {
+	case '‘', '’', '‚', '‛', '′':
+		return '\''
+	case '“', '”', '„', '‟', '″':
+		return '"'
+	}
+	return unicode.ToLower(r)
+}
+
+// findRanges is where q is in text, ignoring case and quote style, as rune
+// ranges.
 func findRanges(text, q string) [][2]int {
 	qs := []rune(q)
 	if len(qs) == 0 {
 		return nil
 	}
 	for i, r := range qs {
-		qs[i] = unicode.ToLower(r)
+		qs[i] = findFold(r)
 	}
 	ts := []rune(text)
 	var out [][2]int
 	for i := 0; i+len(qs) <= len(ts); {
 		ok := true
 		for j, r := range qs {
-			if unicode.ToLower(ts[i+j]) != r {
+			if findFold(ts[i+j]) != r {
 				ok = false
 				break
 			}
