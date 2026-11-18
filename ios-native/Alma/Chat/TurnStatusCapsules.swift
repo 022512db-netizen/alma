@@ -6,7 +6,13 @@
 import SwiftUI
 
 struct TurnStatusCapsules: View {
-    @Environment(ThreadModel.self) private var model
+    /// Handed in, never read from the environment: this sits in the
+    /// composer's safeAreaBar, a hosting context of its own, and an iPad
+    /// going to the Home Screen resizes the window for its snapshot and
+    /// updates it before the environment reaches it. `@Environment(
+    /// ThreadModel.self)` force-unwraps, and that crashed the app in the
+    /// background (as AppModel did, see AppEnvironment).
+    let model: ThreadModel
     let openSubagents: () -> Void
 
     /// When the running turn began: the last message you sent.

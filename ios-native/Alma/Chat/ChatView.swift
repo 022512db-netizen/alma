@@ -492,7 +492,7 @@ struct ChatView: View {
     @ViewBuilder
     private func statusRow(inBand: Bool) -> some View {
         if !personalChat, inBand != Self.composerInBar {
-            TurnStatusCapsules { showSubagents = true }
+            TurnStatusCapsules(model: model) { showSubagents = true }
                 .padding(.leading, 16)
                 .padding(.bottom, inBand ? 0 : 8)
                 .offset(y: inBand ? -(36 + 8) : 0)
