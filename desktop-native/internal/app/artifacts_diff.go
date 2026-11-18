@@ -25,6 +25,7 @@ type artDiffState struct {
 	failed   bool
 	expanded map[string]bool
 	sc       ui.ScrollState
+	restoreY float32 // the remembered scroll, applied once the rows are in
 
 	// parsed rows, cached by the raw slice they came from
 	rawLen  int
@@ -50,11 +51,58 @@ type artDiffChange struct {
 func (ch *artDiffChange) key() string { return ch.Type + "-" + ch.FilePath + "-" + ch.ToolCallID }
 
 func (st *artDiffState) bind(a *App, s *artState) {
+	st.remember(s)
 	*st = artDiffState{thread: s.threadID, expanded: map[string]bool{}, diffs: map[string]*artDiffResult{}}
+	if m, ok := s.diffMem[s.threadID]; ok && s.threadID != "" {
+		for k, v := range m.expanded {
+			st.expanded[k] = v
+		}
+		st.restoreY = m.y
+	}
 	a.artDiffFetch(s)
 }
 
-func (st *artDiffState) leave(a *App, s *artState) { *st = artDiffState{} }
+func (st *artDiffState) leave(a *App, s *artState) {
+	st.remember(s)
+	*st = artDiffState{}
+}
+
+// artDiffMem is what the Changes tab showed of a thread: the files opened
+// and how far it was scrolled, back when the thread is (T3Code #35090).
+type artDiffMem struct {
+	expanded map[string]bool
+	y        float32
+}
+
+// artTabMemCap bounds how many threads or workspaces the tabs remember.
+const artTabMemCap = 20
+
+func (st *artDiffState) remember(s *artState) {
+	if st.thread == "" || st.expanded == nil {
+		return
+	}
+	if s.diffMem == nil {
+		s.diffMem = map[string]artDiffMem{}
+	}
+	y := st.sc.Y
+	if st.restoreY > 0 {
+		y = st.restoreY // never laid out since it came back
+	}
+	s.diffMem[st.thread] = artDiffMem{expanded: st.expanded, y: y}
+	artMemTrim(s.diffMem, st.thread)
+}
+
+// artMemTrim drops entries other than keep until m holds artTabMemCap.
+func artMemTrim[V any](m map[string]V, keep string) {
+	for k := range m {
+		if len(m) <= artTabMemCap {
+			return
+		}
+		if k != keep {
+			delete(m, k)
+		}
+	}
+}
 
 func (st *artDiffState) fileChanged(a *App, s *artState, path, event string) {}
 
@@ -230,6 +278,9 @@ func (a *App) artChangesTab(c *ui.Context, p *theme.Palette, s *artState) {
 			a.artDiffFetch(s)
 		}
 	})
+	if st.restoreY > 0 && st.loaded {
+		st.sc.Y, st.restoreY = st.restoreY, 0
+	}
 	ui.Scroll(c.Key("art-diff-scroll")).TrackScroll(&st.sc).Grow(1).Shrink(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Column(c).FillWidth().MinWidth(0).Children(func() {
 			for i := range changes {

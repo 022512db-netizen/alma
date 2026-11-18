@@ -50,6 +50,9 @@ type artState struct {
 	// dock
 	open           bool
 	hovered        bool // the pointer is over the open panel (last frame)
+	// what the Changes and Files tabs showed, by thread and by workspace
+	diffMem  map[string]artDiffMem
+	filesMem map[string]map[string]bool
 	tab            string
 	branchReq      bool    // ⌘⇧G: open the Commit tab's branch picker
 	width          float32 // requested width (settings.ui.artifactPanelWidth)

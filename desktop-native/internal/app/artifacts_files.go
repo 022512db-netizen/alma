@@ -22,6 +22,7 @@ import (
 type artFilesState struct {
 	// pending is a path artOpenFile asked to show, opened once the tree is in.
 	pending string
+	memFor  string // the workspace expanded belongs to
 
 	tree     []*api.ArtFileNode
 	loaded   bool
@@ -115,12 +116,31 @@ type artFileView struct {
 func (v *artFileView) tooLarge() bool { return v.content != nil && v.content.TooLarge }
 
 func (st *artFilesState) bind(a *App, s *artState) {
+	st.remember(s)
 	*st = artFilesState{pending: st.pending, wrap: st.wrap, wrapLoaded: st.wrapLoaded}
 	st.expanded = map[string]bool{}
+	// The folders left open in this workspace open again (T3Code #35067).
+	for k, v := range s.filesMem[s.wsPath] {
+		st.expanded[k] = v
+	}
+	st.memFor = s.wsPath
 	a.artLoadTree(s)
 }
 
+// remember keeps the open folders of the workspace the tab shows.
+func (st *artFilesState) remember(s *artState) {
+	if st.memFor == "" || st.expanded == nil {
+		return
+	}
+	if s.filesMem == nil {
+		s.filesMem = map[string]map[string]bool{}
+	}
+	s.filesMem[st.memFor] = st.expanded
+	artMemTrim(s.filesMem, st.memFor)
+}
+
 func (st *artFilesState) leave(a *App, s *artState) {
+	st.remember(s)
 	st.treeSeq++
 	st.view.seq++
 	st.tree, st.loaded, st.loading = nil, false, false

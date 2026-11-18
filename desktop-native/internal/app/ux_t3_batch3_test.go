@@ -171,3 +171,42 @@ func TestSideButtonOverPanelKeepsChat(t *testing.T) {
 		t.Fatalf("back over the chat did nothing: %v", a.navBack)
 	}
 }
+
+// Changes keeps each thread's opened files and scroll, Files each
+// workspace's open folders, across a switch away and back.
+func TestPanelTabsRememberState(t *testing.T) {
+	a, _ := liveApp()
+	s := a.artS()
+	st := &s.diff
+	s.threadID = "t1"
+	st.bind(a, s)
+	st.expanded["edit-a.go-1"] = true
+	st.sc.Y = 120
+	s.threadID = "t2"
+	st.bind(a, s)
+	if len(st.expanded) != 0 || st.restoreY != 0 {
+		t.Fatalf("t2 inherited t1's state: %v %v", st.expanded, st.restoreY)
+	}
+	s.threadID = "t1"
+	st.bind(a, s)
+	if !st.expanded["edit-a.go-1"] || st.restoreY != 120 {
+		t.Fatalf("t1 came back with %v, y %v", st.expanded, st.restoreY)
+	}
+
+	fs := &s.files
+	s.wsPath = "/a"
+	fs.bind(a, s)
+	fs.expanded["src"] = true
+	fs.leave(a, s)
+	s.wsPath = "/b"
+	fs.bind(a, s)
+	if len(fs.expanded) != 0 {
+		t.Fatalf("/b inherited /a's folders: %v", fs.expanded)
+	}
+	fs.leave(a, s)
+	s.wsPath = "/a"
+	fs.bind(a, s)
+	if !fs.expanded["src"] {
+		t.Fatalf("/a came back with %v", fs.expanded)
+	}
+}
