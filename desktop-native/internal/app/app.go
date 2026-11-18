@@ -16,6 +16,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -585,7 +586,9 @@ func (a *App) setMessages(ts *threadState, next *api.ThreadWithMessages, reason 
 	}
 }
 
-// mergeThreadMeta updates the sidebar's copy of a thread.
+// mergeThreadMeta updates the sidebar's copy of a thread. One updated
+// since it was listed (a message sent in it) moves to where GET
+// /api/threads would put it now, as a fetch of the list would.
 func (a *App) mergeThreadMeta(t api.Thread) {
 	if a.goneThreads[t.ID] {
 		return
@@ -593,13 +596,38 @@ func (a *App) mergeThreadMeta(t api.Thread) {
 	a.sbTouch()
 	for i := range a.threads {
 		if a.threads[i].ID == t.ID {
+			newer := sbParseTime(t.UpdatedAt).After(sbParseTime(a.threads[i].UpdatedAt))
 			a.threads[i] = t
+			if newer {
+				a.threads = slices.Delete(a.threads, i, i+1)
+				j := 0
+				for j < len(a.threads) && !threadListedBefore(&t, &a.threads[j]) {
+					j++
+				}
+				a.threads = slices.Insert(a.threads, j, t)
+			}
 			return
 		}
 	}
 	if !hiddenFromThreadList(t) {
 		a.threads = append([]api.Thread{t}, a.threads...)
 	}
+}
+
+// threadListedBefore reports whether GET /api/threads lists x before y:
+// favorites first, pinned ones before them in their order, then the
+// latest updated (database-sqlite.ts getAllThreads' ORDER BY).
+func threadListedBefore(x, y *api.Thread) bool {
+	if x.IsFavorited != y.IsFavorited {
+		return x.IsFavorited
+	}
+	if x.IsFavoritePinned != y.IsFavoritePinned {
+		return x.IsFavoritePinned
+	}
+	if xo, yo := x.FavoritePinnedOrder, y.FavoritePinnedOrder; (xo == nil) != (yo == nil) || xo != nil && *xo != *yo {
+		return yo == nil || xo != nil && *xo > *yo // NULL sorts last in DESC
+	}
+	return sbParseTime(x.UpdatedAt).After(sbParseTime(y.UpdatedAt))
 }
 
 // hiddenFromThreadList mirrors origin src/lib/threadListVisibility.ts: the
