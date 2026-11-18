@@ -4,7 +4,19 @@ import path from 'path';
 import { describe, expect, it } from 'vitest';
 import { parsePrompt } from '../../src/lib/herdr/prompt';
 import type { HerdrChatItem } from './transcript';
-import { HerdrTaskWatches, MAX_STOPS, STALL_MS, answerSteps, followedChats, isStop, lastReply, pendingQuestion, stopBrief } from './watch';
+import {
+    HerdrTaskWatches,
+    MAX_STOPS,
+    OWN_WAIT_MS,
+    STALL_MS,
+    answerSteps,
+    followedChats,
+    isStop,
+    lastReply,
+    pendingQuestion,
+    stopBrief,
+    waitsOnItself,
+} from './watch';
 
 const ask: HerdrChatItem = {
     id: 't1',
@@ -186,5 +198,90 @@ describe('followed chats for the running-tasks list', () => {
         expect(changes).toBe(3);
         w.unwatch('p1');
         expect(changes).toBe(3);
+    });
+});
+
+describe('following a chat that works on its own (Discord: lioders)', () => {
+    const MIN = 60_000;
+    it('checks on it after its own interval, at most its own number of times', () => {
+        let now = 0;
+        const w = new HerdrTaskWatches(null, () => now);
+        w.watch({ paneId: 'p1', threadId: 'main', task: 'fix it', workspace: 'alma', agent: 'claude', nudgeMs: 10 * MIN, maxNudges: 2 });
+        now = 9 * MIN;
+        expect(w.idle()).toEqual([]);
+        now = 10 * MIN;
+        expect(w.idle().map(x => x.paneId)).toEqual(['p1']);
+        expect(w.checkedOn('p1')?.nudges).toBe(1);
+        w.active('p1');
+        now += 10 * MIN;
+        expect(w.checkedOn('p1')?.nudges).toBe(2);
+        w.active('p1');
+        now += 60 * MIN;
+        expect(w.idle()).toEqual([]);
+        expect(stopBrief({ watch: w.get('p1')!, status: 'idle', lastReply: null, question: null, prompt: null, idleMinutes: 10 })).toContain(
+            'check-ons 2 of 2'
+        );
+        // Following it again may change them; leaving them out keeps them.
+        w.watch({ paneId: 'p1', threadId: 'main', task: 'fix it', workspace: 'alma', agent: 'claude', maxNudges: 3 });
+        w.watch({ paneId: 'p1', threadId: 'main', task: 'fix it', workspace: 'alma', agent: 'claude' });
+        expect(w.get('p1')).toMatchObject({ nudgeMs: 10 * MIN, maxNudges: 3, nudges: 2 });
+        expect(w.idle().map(x => x.paneId)).toEqual(['p1']);
+        // Without options: STALL_MS, and no cap but MAX_STOPS.
+        w.watch({ paneId: 'p2', threadId: 'main', task: 'x', workspace: 'alma', agent: 'claude', projectId: 'proj' });
+        expect(w.idle().map(x => x.paneId)).not.toContain('p2');
+        now += STALL_MS;
+        expect(w.idle().map(x => x.paneId)).toContain('p2');
+        expect(w.get('p2')?.projectId).toBe('proj');
+    });
+
+    it('a postponed check-on waits a whole interval again', () => {
+        let now = 0;
+        const w = new HerdrTaskWatches(null, () => now);
+        w.watch({ paneId: 'p1', threadId: 'main', task: 'fix it', workspace: 'alma', agent: 'claude' });
+        now = STALL_MS;
+        w.postpone('p1');
+        expect(w.idle()).toEqual([]);
+        now += STALL_MS;
+        expect(w.idle().map(x => x.paneId)).toEqual(['p1']);
+        expect(w.get('p1')?.stops).toBe(0);
+    });
+
+    const at = (ms: number) => new Date(ms).toISOString();
+    const T = Date.parse('2026-11-19T10:00:00Z');
+    const user = (ms: number): HerdrChatItem => ({ id: `u${ms}`, kind: 'user', time: at(ms), text: 'go' });
+    const tool = (ms: number, name: string, input: Record<string, unknown>, extra: Partial<HerdrChatItem['tool']> = {}): HerdrChatItem => ({
+        id: `t${ms}`,
+        kind: 'tool',
+        time: at(ms),
+        tool: { id: `c${ms}`, name, input, done: true, ...extra },
+    });
+    const ended = (ms: number): HerdrChatItem => ({
+        id: `n${ms}`,
+        kind: 'notice',
+        time: at(ms),
+        text: 'Background command finished',
+        tool: { id: `j${ms}`, name: 'Bash', done: true },
+    });
+
+    it('knows when the agent waits on a background job or a wakeup of its own', () => {
+        const bash = tool(T + 1_000, 'Bash', { command: 'pnpm test', run_in_background: true });
+        expect(waitsOnItself([user(T), bash], T + 40 * MIN)).toBe(true);
+        // Its end came back: nothing more of its own is coming.
+        expect(waitsOnItself([user(T), bash, ended(T + 5 * MIN)], T + 40 * MIN)).toBe(false);
+        // Long gone: a job that never reported in is not waited on forever.
+        expect(waitsOnItself([user(T), bash], T + OWN_WAIT_MS + MIN)).toBe(false);
+        // Started before the user's last message: that one moved it on.
+        expect(waitsOnItself([bash, user(T + 2_000)], T + 40 * MIN)).toBe(false);
+        // A background subagent still running.
+        expect(waitsOnItself([user(T), tool(T + 1_000, 'Agent', { prompt: 'x' }, { background: true, done: false })], T + 40 * MIN)).toBe(true);
+        expect(waitsOnItself([user(T), tool(T + 1_000, 'Agent', { prompt: 'x' }, { background: true, done: true })], T + 40 * MIN)).toBe(false);
+        // A wakeup an hour away: waiting until then (and a little after).
+        const wake = tool(T + 1_000, 'ScheduleWakeup', { delaySeconds: 3600 });
+        expect(waitsOnItself([user(T), wake], T + 40 * MIN)).toBe(true);
+        expect(waitsOnItself([user(T), wake], T + 65 * MIN)).toBe(true);
+        expect(waitsOnItself([user(T), wake], T + 80 * MIN)).toBe(false);
+        expect(waitsOnItself([user(T), tool(T + 1_000, 'ScheduleWakeup', { delaySeconds: 3600 }, { is_error: true })], T + 40 * MIN)).toBe(false);
+        // An ordinary stop.
+        expect(waitsOnItself([user(T), tool(T + 1_000, 'Bash', { command: 'ls' })], T + 40 * MIN)).toBe(false);
     });
 });

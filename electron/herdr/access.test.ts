@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { followRefusal, imagePathAllowed, phoneMayCall } from './index';
+import { followOptions, followRefusal, imagePathAllowed, phoneMayCall } from './index';
 
 describe('phoneMayCall', () => {
     it('allows what the phone uses', () => {
@@ -49,5 +49,25 @@ describe('followRefusal', () => {
 
     it('a followed one is not refused', () => {
         expect(followRefusal('t-1', 'main')).toBeNull();
+    });
+});
+
+describe('followOptions (Discord: lioders)', () => {
+    const projects = (v: string) => (v === 'p1' || v.toLowerCase() === 'herdr' ? 'p1' : null);
+    it('reads the nudge interval, the most nudges and the project', () => {
+        expect(followOptions({})).toEqual({});
+        expect(followOptions({ nudge_after: '45', max_nudges: '3', project: 'Herdr' }, projects)).toEqual({
+            nudgeMs: 45 * 60_000,
+            maxNudges: 3,
+            projectId: 'p1',
+        });
+        expect(followOptions({ max_nudges: 0 })).toEqual({ maxNudges: 0 });
+    });
+    it('refuses what it cannot use', () => {
+        expect(followOptions({ nudge_after: '2' })).toMatchObject({ error: { code: 'bad_request' } });
+        expect(followOptions({ nudge_after: 'soon' })).toMatchObject({ error: { code: 'bad_request' } });
+        expect(followOptions({ max_nudges: '-1' })).toMatchObject({ error: { code: 'bad_request' } });
+        expect(followOptions({ max_nudges: '1.5' })).toMatchObject({ error: { code: 'bad_request' } });
+        expect(followOptions({ project: 'nope' }, projects)).toMatchObject({ error: { code: 'project_not_found' } });
     });
 });

@@ -26,7 +26,21 @@ export interface HerdrTaskWatch {
     activeAt?: number;
     /** Already checked on in this idle stretch. */
     stalled?: boolean;
+    /** How long it sits still before it is checked on (`--nudge-after`); STALL_MS when unset. */
+    nudgeMs?: number;
+    /** At most this many check-ons (`--max-nudges`); only MAX_STOPS bounds them when unset. */
+    maxNudges?: number;
+    /** Check-ons so far. */
+    nudges?: number;
+    /** The Alma project its follow-ups' threads go in (`--project`); the default one when unset. */
+    projectId?: string;
 }
+
+/** What `alma herdr follow` may set on a watch besides its task. */
+export type HerdrWatchOptions = Pick<HerdrTaskWatch, 'nudgeMs' | 'maxNudges' | 'projectId'>;
+
+/** The watch fields a caller gives; the rest are kept by the watch itself. */
+export type HerdrWatchInput = Omit<HerdrTaskWatch, 'stops' | 'startedAt' | 'activeAt' | 'stalled' | 'nudges'>;
 
 export interface HerdrTaskStop {
     watch: HerdrTaskWatch;
@@ -85,14 +99,20 @@ export class HerdrTaskWatches {
      * followed (an answer, the next step) adds to its task: what it was
      * first asked still says what "done" means.
      */
-    watch(w: Omit<HerdrTaskWatch, 'stops' | 'startedAt' | 'activeAt' | 'stalled'>): void {
+    watch(w: HerdrWatchInput): void {
         const now = this.now();
         const prev = this.get(w.paneId);
-        if (prev && prev.threadId === w.threadId && prev.task.trim() !== w.task.trim()) {
-            prev.task = keepTask(`${prev.task}\n\n[Later sent to it:]\n${w.task}`);
-            prev.activeAt = now;
-            prev.stalled = false;
-        } else if (!prev || prev.threadId !== w.threadId) {
+        if (prev && prev.threadId === w.threadId) {
+            if (prev.task.trim() !== w.task.trim()) {
+                prev.task = keepTask(`${prev.task}\n\n[Later sent to it:]\n${w.task}`);
+                prev.activeAt = now;
+                prev.stalled = false;
+            }
+            // Options given again (a later follow) replace the ones it had.
+            if (w.nudgeMs !== undefined) prev.nudgeMs = w.nudgeMs;
+            if (w.maxNudges !== undefined) prev.maxNudges = w.maxNudges;
+            if (w.projectId !== undefined) prev.projectId = w.projectId;
+        } else {
             this.watches.set(w.paneId, { ...w, task: keepTask(w.task), stops: 0, startedAt: now, activeAt: now });
         }
         this.save();
@@ -113,10 +133,24 @@ export class HerdrTaskWatches {
         if (was) this.save();
     }
 
-    /** Followed chats that stopped and then sat still for `idleMs`, not yet checked on. */
+    /** Followed chats that stopped and then sat still for their nudge interval (`idleMs` by default), not yet checked on, with check-ons left. */
     idle(idleMs = STALL_MS): HerdrTaskWatch[] {
         const now = this.now();
-        return this.all().filter(w => !w.stalled && now - (w.activeAt ?? w.startedAt) >= idleMs);
+        return this.all().filter(
+            w => !w.stalled && (w.maxNudges === undefined || (w.nudges ?? 0) < w.maxNudges) && now - (w.activeAt ?? w.startedAt) >= (w.nudgeMs ?? idleMs)
+        );
+    }
+
+    /**
+     * Not checked on now: its agent is waiting on work of its own (a
+     * background job, a wakeup it scheduled), which wakes it by itself. The
+     * idle stretch starts again, so it is looked at once more later.
+     */
+    postpone(paneId: string): void {
+        const w = this.watches.get(paneId);
+        if (!w) return;
+        w.activeAt = this.now();
+        this.save();
     }
 
     /** Counts a check-on of an idle chat, once per idle stretch. */
@@ -124,6 +158,7 @@ export class HerdrTaskWatches {
         const w = this.get(paneId);
         if (!w) return undefined;
         w.stalled = true;
+        w.nudges = (w.nudges ?? 0) + 1;
         w.stops++;
         if (w.stops >= MAX_STOPS) this.watches.delete(paneId);
         this.save();
@@ -247,6 +282,42 @@ function keepTask(task: string): string {
     return t.length > TASK_HEAD + TASK_TAIL ? `${t.slice(0, TASK_HEAD)}\n…\n${t.slice(-TASK_TAIL)}` : t;
 }
 
+/** A background job, or a wakeup the agent scheduled, counts as still coming this long at most. */
+export const OWN_WAIT_MS = 6 * 60 * 60 * 1000;
+/** A scheduled wakeup that is this late has not come. */
+const WAKEUP_SLACK_MS = 10 * 60 * 1000;
+
+/**
+ * Whether the chat's agent stopped to wait on work of its own that wakes it
+ * by itself: a background shell, subagent or monitor it started since the
+ * user's last message and whose end it has not yet been told of, or a
+ * ScheduleWakeup still to come. Checking on it then only interrupts it
+ * (Discord: lioders).
+ */
+export function waitsOnItself(items: HerdrChatItem[], now: number): boolean {
+    let started = 0;
+    let ended = 0;
+    for (let i = items.length - 1; i >= 0; i--) {
+        const it = items[i];
+        if (it.kind === 'user' && !it.queued) break;
+        const at = it.time ? Date.parse(it.time) : NaN;
+        const recent = !Number.isFinite(at) || now - at <= OWN_WAIT_MS;
+        if (it.kind === 'notice' && (it.tool || /<task-notification>/.test(it.text ?? ''))) ended++;
+        const t = it.tool;
+        if (it.kind !== 'tool' || !t) continue;
+        if (t.name === 'ScheduleWakeup' && t.is_error !== true) {
+            const delay = Number((t.input as { delaySeconds?: unknown } | undefined)?.delaySeconds);
+            // The last call says when: a later one moved it.
+            if (Number.isFinite(at) && Number.isFinite(delay) && started === 0 && ended === 0)
+                return now < at + Math.min(delay * 1000, OWN_WAIT_MS) + WAKEUP_SLACK_MS;
+        }
+        const background =
+            t.background === true || (t.input as { run_in_background?: unknown } | undefined)?.run_in_background === true || t.name === 'Monitor';
+        if (background && t.is_error !== true && recent && !(t.background && t.done)) started++;
+    }
+    return started > ended;
+}
+
 /** The chat's last reply: the text of its final assistant message after the last user message. */
 export function lastReply(items: HerdrChatItem[]): string | null {
     for (let i = items.length - 1; i >= 0; i--) {
@@ -311,7 +382,7 @@ export function stopBrief(stop: HerdrTaskStop): string {
             ? `[A herdr chat you are following for the user has sat still for ${stop.idleMinutes} minutes since it last stopped. Check on it: nobody else is moving it on.]`
             : `[A herdr chat you handed a coding task to has stopped. Decide what it needs; nobody but you has looked at it yet.]`,
         '',
-        `Chat: ${pane} [${w.agent}] in "${w.workspace}". Status now: ${stop.status}${waits ? ' (waiting on an answer)' : ''}. Stops so far: ${w.stops} of ${MAX_STOPS}.`,
+        `Chat: ${pane} [${w.agent}] in "${w.workspace}". Status now: ${stop.status}${waits ? ' (waiting on an answer)' : ''}. Stops so far: ${w.stops} of ${MAX_STOPS}${w.maxNudges !== undefined ? `; check-ons ${w.nudges ?? 0} of ${w.maxNudges}` : ''}.`,
         '',
         'The task it was given:',
         w.task,

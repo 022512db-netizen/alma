@@ -404,3 +404,38 @@ func TestMainThreadTextSendsToRuns(t *testing.T) {
 		}
 	}
 }
+
+// Every stop of one herdr follow is looked at in one thread, in the project the
+// follow named; another pane, or a later follow, gets its own (Discord: lioders).
+func TestHerdrStoppedKeepsOneThreadPerFollow(t *testing.T) {
+	a, h, _ := newTurnAgent(t, `{"settings":{"threadId":"main"}}`)
+	ctx := context.Background()
+	w := HerdrWatch{ThreadID: "main", PaneID: "w1:p2", WorkspaceID: "w1", Workspace: "alma", Task: "Fix it",
+		StartedAt: float64(fixedNow.Add(-time.Minute).UnixMilli()), ProjectID: "proj-1"}
+	first := a.HerdrStopped(ctx, "stop one", w, "")
+	if first == nil || sv(first, "threadId") != "bg1" {
+		t.Fatalf("first: %v", jsonx.MarshalString(first))
+	}
+	if len(h.created) != 1 || !strings.Contains(h.created[0], `"projectId":"proj-1"`) {
+		t.Fatalf("created: %v", h.created)
+	}
+	waitFor(t, h, func() bool { return len(h.turns) == 1 })
+	second := a.HerdrStopped(ctx, "stop two", w, "")
+	if second == nil || sv(second, "id") != sv(first, "id") || sv(second, "threadId") != "bg1" {
+		t.Fatalf("second: %v", jsonx.MarshalString(second))
+	}
+	waitFor(t, h, func() bool { return len(h.turns) == 2 })
+	if !strings.HasPrefix(h.turns[1], "bg1|p:m|dispatch|stop two|") {
+		t.Fatalf("turn: %q", h.turns[1])
+	}
+	other := w
+	other.PaneID = "w1:p3"
+	if r := a.HerdrStopped(ctx, "stop", other, ""); r == nil || sv(r, "threadId") == "bg1" {
+		t.Fatalf("other pane: %v", jsonx.MarshalString(r))
+	}
+	later := w
+	later.StartedAt = float64(fixedNow.Add(time.Minute).UnixMilli())
+	if r := a.HerdrStopped(ctx, "stop", later, ""); r == nil || sv(r, "threadId") == "bg1" {
+		t.Fatalf("later follow: %v", jsonx.MarshalString(r))
+	}
+}

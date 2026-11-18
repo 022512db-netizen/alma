@@ -393,6 +393,38 @@ describe('PersonalAgent', () => {
         expect(posted.at(-1)?.meta).not.toHaveProperty('herdrPaneId');
     });
 
+    it('looks at every stop of one follow in one thread, in the project the follow named (Discord: lioders)', async () => {
+        const { agent, turns, threads } = setup({ messageText: () => '(no output)' });
+        const watch = {
+            paneId: 'w1:p2',
+            threadId: 'main',
+            task: 'Fix it',
+            workspace: 'alma',
+            workspaceId: 'w1',
+            agent: 'claude',
+            stops: 1,
+            startedAt: Date.now() - 1_000,
+            projectId: 'proj-1',
+        };
+        const stop = { watch, status: 'done', lastReply: 'Committed on a branch.', question: null, prompt: null };
+        const first = await agent.herdrStopped(stop);
+        expect(threads.get(first!.threadId!)).toMatchObject({ projectId: 'proj-1' });
+        agent.onThreadEvent('generation_completed', { threadId: first!.threadId!, source: 'dispatch', assistantMessageId: 'a1' });
+        expect(agent.getRun(first!.id)?.status).toBe('done');
+        const second = await agent.herdrStopped({ ...stop, watch: { ...watch, stops: 2 }, lastReply: 'Merged.' });
+        expect(second?.id).toBe(first!.id);
+        expect(second?.threadId).toBe(first!.threadId);
+        expect(agent.getRun(first!.id)?.status).toBe('running');
+        expect(turns.at(-1)).toMatchObject({ threadId: first!.threadId, source: 'dispatch' });
+        expect(turns.at(-1)?.text).toContain('Merged.');
+        expect(threads.size).toBe(2);
+        // Another pane, or a follow begun after that thread, gets a thread of its own.
+        const other = await agent.herdrStopped({ ...stop, watch: { ...watch, paneId: 'w1:p3' } });
+        expect(other?.threadId).not.toBe(first!.threadId);
+        const later = await agent.herdrStopped({ ...stop, watch: { ...watch, startedAt: Date.now() + 60_000 } });
+        expect(later?.threadId).not.toBe(first!.threadId);
+    });
+
     it('when no run can follow up, the "it stopped" message still names the chat', async () => {
         const { agent, posted } = setup({
             createThread: () => {

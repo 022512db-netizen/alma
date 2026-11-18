@@ -214,7 +214,15 @@ export class GoPersonalAgent implements PersonalAgentApi {
         return this.call({
             op: 'herdrStopped',
             brief: stopBrief(stop),
-            watch: { threadId: w.threadId, paneId: w.paneId, workspaceId: w.workspaceId ?? '', workspace: w.workspace, task: w.task ?? '' },
+            watch: {
+                threadId: w.threadId,
+                paneId: w.paneId,
+                workspaceId: w.workspaceId ?? '',
+                workspace: w.workspace,
+                task: w.task ?? '',
+                startedAt: w.startedAt,
+                projectId: w.projectId ?? '',
+            },
             contextFile: contextFile ?? '',
         });
     }

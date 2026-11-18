@@ -749,6 +749,8 @@ Usage:
   alma herdr send --pane P <task>      Continue a free chat with the task
   alma herdr answer --pane P --option N [--text T] | --submit   Answer the choice waiting on a chat's screen
   alma herdr follow --pane P <task> | --stop   Follow a chat until its task is done (personal agent), or stop following it
+      [--project NAME|ID]              Put the threads that look at its stops in this Alma project
+      [--nudge-after MIN] [--max-nudges N]   Check on it after MIN minutes still (default 30, at least 5), at most N times (0: never)
 
   alma personal                        Personal agent: main conversation, today's spend, waiting approvals
   alma personal dispatch [--title T] <task>   Hand a big job to its own work thread; its conclusion comes back here
@@ -4997,6 +4999,9 @@ Environment:
         }
         if (sub === 'follow') {
             const pane = flag('--pane') ?? flag('-p');
+            const project = flag('--project');
+            const nudgeAfter = flag('--nudge-after');
+            const maxNudges = flag('--max-nudges');
             const stop = rest.includes('--stop');
             const task = rest.filter(x => x !== '--stop').join(' ').trim();
             if (!pane || (!stop && !task)) {
@@ -5007,7 +5012,15 @@ Environment:
                 console.error('Error: missing ALMA_THREAD_ID — run this from an Alma conversation (its commands carry it), so the chat can be followed there (missing_thread)');
                 process.exit(1);
             }
-            const o = await api('POST', '/api/herdr/follow', { pane, task, stop, thread_id: process.env.ALMA_THREAD_ID || undefined });
+            const o = await api('POST', '/api/herdr/follow', {
+                pane,
+                task,
+                stop,
+                thread_id: process.env.ALMA_THREAD_ID || undefined,
+                project,
+                nudge_after: nudgeAfter,
+                max_nudges: maxNudges,
+            });
             if (o.error) {
                 console.error(`Error: ${o.error.message} (${o.error.code})`);
                 process.exit(1);

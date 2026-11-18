@@ -8215,6 +8215,13 @@ export class APIServer {
                 );
                 void agent.herdrStopped(stop, contextFile);
             },
+            // `alma herdr follow --project`: a project by id, else by name (case aside).
+            projectOf: idOrName => {
+                const byId = databaseService.getWorkspaceById(idOrName);
+                if (byId) return byId.id;
+                const name = idOrName.toLowerCase();
+                return databaseService.getAllWorkspaces().find(w => w.name?.toLowerCase() === name)?.id ?? null;
+            },
             // The running-tasks list shows the chats it follows: refetched when they change.
             onFollowedChange: () => this.personalAgent?.notifyChanged(),
             // `alma herdr new` without --agent opens the user's coding agent (Settings → coding agent), not always Claude Code.
@@ -37311,8 +37318,11 @@ ${result.logs}
                 const updated = databaseService.updateMessageMetadata(messageId, { personal: meta });
                 if (updated) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
             },
-            createThread: (title, model, metadata) => {
-                const thread = databaseService.createThread(title, model, databaseService.getOrCreateDefaultWorkspace().id);
+            createThread: (title, model, meta) => {
+                // A herdr follow-up's thread goes in the project its follow named (Discord: lioders).
+                const { projectId, ...metadata } = meta as Record<string, unknown> & { projectId?: unknown };
+                const project = typeof projectId === 'string' && projectId ? databaseService.getWorkspaceById(projectId) : undefined;
+                const thread = databaseService.createThread(title, model, (project ?? databaseService.getOrCreateDefaultWorkspace()).id);
                 const updated =
                     databaseService.updateThread(thread.id, { metadata: { ...((thread.metadata ?? {}) as Record<string, unknown>), ...metadata } }) ?? thread;
                 this.broadcastThreadSync('thread_created', updated);

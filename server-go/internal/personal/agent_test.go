@@ -33,6 +33,7 @@ type fakeHost struct {
 	nextID     int
 	voices     []string
 	stopped    []string
+	created    []string
 }
 
 func (h *fakeHost) StopGeneration(_ context.Context, threadID string) {
@@ -87,6 +88,7 @@ func (h *fakeHost) CreateThread(_ context.Context, title, model string, meta *js
 	h.nextID++
 	id := "bg" + string(rune('0'+h.nextID))
 	h.threads[id] = true
+	h.created = append(h.created, id+"|"+jsonx.MarshalString(meta))
 	return id, nil
 }
 func (h *fakeHost) PostNotice(_ context.Context, th, text string, meta *jsonx.Object, _ any) string {

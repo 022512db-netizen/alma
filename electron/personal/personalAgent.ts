@@ -872,7 +872,18 @@ export class PersonalAgent implements PersonalAgentApi {
         const task = [stopBrief(stop), ...(contextFile ? ['', conversationFileNote(contextFile, 'The main conversation so far')] : [])].join('\n');
         const herdr: HerdrChatRef = { paneId: stop.watch.paneId, ...(stop.watch.workspaceId ? { workspaceId: stop.watch.workspaceId } : {}) };
         try {
-            return await this.dispatch({ title: clip(`herdr · ${stop.watch.workspace}`, 60), task, sourceThreadId: main, busy: true, followUp: true, herdr });
+            // Every stop of one follow is looked at in one thread (Discord: lioders).
+            const prev = this.followUpRun(herdr, stop.watch.startedAt);
+            if (prev) return this.followUpAgain(prev, task);
+            return await this.dispatch({
+                title: clip(`herdr · ${stop.watch.workspace}`, 60),
+                task,
+                sourceThreadId: main,
+                busy: true,
+                followUp: true,
+                herdr,
+                ...(stop.watch.projectId ? { projectId: stop.watch.projectId } : {}),
+            });
         } catch (err) {
             console.warn('[Personal] herdr follow-up failed:', err instanceof Error ? err.message : err);
             // Nobody can look at it for the user: say it stopped, without claiming it finished.
@@ -883,6 +894,44 @@ export class PersonalAgent implements PersonalAgentApi {
             this.notify(said, { type: 'message', status: 'progress', title: ws, ...herdrMeta(herdr) }, { title: 'Alma', body: clip(said, 140) });
             return null;
         }
+    }
+
+    /** The run that looked at an earlier stop of this follow (since `since`), while its thread is still there. */
+    private followUpRun(herdr: HerdrChatRef, since: number): BackgroundRun | undefined {
+        const host = this.need();
+        const main = this.mainThreadId();
+        for (let i = this.state.runs.length - 1; i >= 0; i--) {
+            const r = this.state.runs[i];
+            if (r.herdr?.paneId !== herdr.paneId || (r.herdr.workspaceId ?? '') !== (herdr.workspaceId ?? '')) continue;
+            if (!r.threadId || r.threadId === main || !host.threadExists(r.threadId)) return undefined;
+            return Date.parse(r.startedAt) >= since ? r : undefined;
+        }
+        return undefined;
+    }
+
+    /** The next stop of a followed chat, looked at in the thread that looked at the last one. */
+    private followUpAgain(run: BackgroundRun, task: string): BackgroundRun {
+        const host = this.need();
+        const threadId = run.threadId as string;
+        const model = host.threadModel(threadId) || host.defaultModel();
+        if (!model) throw new PersonalError(400, 'No model configured');
+        if (run.status !== 'running' && run.status !== 'waiting') {
+            run.status = 'running';
+            run.resumed = true;
+            run.startedAt = new Date().toISOString();
+            delete run.completedAt;
+            delete run.summary;
+            delete run.error;
+            delete run.stopped;
+            this.save();
+            this.updateProgress(run, true);
+        }
+        host.startTurn(threadId, model, task, run.source ?? 'dispatch', { personalRunId: run.id }).catch(err => {
+            if (run.stopped) return;
+            this.finishRun(run, 'failed', undefined, err instanceof Error ? err.message : String(err), true);
+        });
+        this.changed();
+        return run;
     }
 
     async dispatch(input: {
@@ -899,6 +948,8 @@ export class PersonalAgent implements PersonalAgentApi {
         replyTo?: ChatMessageReplyTo | null;
         /** A follow-up on this herdr chat. */
         herdr?: HerdrChatRef;
+        /** The Alma project the run's thread goes in; the default one when unset. */
+        projectId?: string;
     }): Promise<BackgroundRun> {
         const host = this.need();
         const task = (input.task ?? '').trim();
@@ -928,6 +979,7 @@ export class PersonalAgent implements PersonalAgentApi {
         });
         const threadId = host.createThread(title, model, {
             personalRun: { runId: run.id, kind: 'dispatch', parentThreadId: input.sourceThreadId ?? s.threadId ?? null },
+            ...(input.projectId ? { projectId: input.projectId } : {}),
         });
         run.threadId = threadId;
         // An explicit dispatch carries only its task. The conversation it came

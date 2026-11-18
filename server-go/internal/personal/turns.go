@@ -673,6 +673,8 @@ type DispatchInput struct {
 	Busy, FollowUp                                      bool
 	ReplyTo                                             any
 	Herdr                                               *jsonx.Object
+	// ProjectID is the Alma project the run's thread goes in; the default one when empty.
+	ProjectID string
 }
 
 // Dispatch is dispatch(): a new work thread for a big job.
@@ -754,7 +756,7 @@ func (a *Agent) dispatchLocked(ctx context.Context, in DispatchInput) (*jsonx.Ob
 	pr.Set("runId", runID)
 	pr.Set("kind", "dispatch")
 	pr.Set("parentThreadId", parent)
-	threadID, err := host.CreateThread(ctx, title, model, obj("personalRun", pr))
+	threadID, err := host.CreateThread(ctx, title, model, obj("personalRun", pr, "projectId?", in.ProjectID))
 	if err != nil {
 		return nil, err
 	}
@@ -1007,6 +1009,9 @@ func (a *Agent) dropApprovalsLocked(ctx context.Context, run *jsonx.Object) {
 // HerdrWatch is the stopped herdr chat (watch.ts HerdrTaskStop.watch).
 type HerdrWatch struct {
 	ThreadID, PaneID, WorkspaceID, Workspace, Task string
+	// StartedAt is when the follow began (ms); ProjectID the project its threads go in.
+	StartedAt float64
+	ProjectID string
 }
 
 // HerdrStopped is herdrStopped; brief is watch.ts stopBrief(stop), made by Node.
@@ -1022,7 +1027,15 @@ func (a *Agent) HerdrStopped(ctx context.Context, brief string, w HerdrWatch, co
 		lines = append(lines, "", ConversationFileNote(contextFile, "The main conversation so far"))
 	}
 	herdr := obj("paneId", w.PaneID, "workspaceId?", w.WorkspaceID)
-	run, err := a.dispatchLocked(ctx, DispatchInput{Title: Clip("herdr · "+w.Workspace, 60), Task: strings.Join(lines, "\n"), SourceThreadID: main, Busy: true, FollowUp: true, Herdr: herdr})
+	task := strings.Join(lines, "\n")
+	var run *jsonx.Object
+	var err error
+	// Every stop of one follow is looked at in one thread (Discord: lioders).
+	if prev := a.followUpRunLocked(ctx, w, main); prev != nil {
+		run, err = a.followUpAgainLocked(ctx, prev, task)
+	} else {
+		run, err = a.dispatchLocked(ctx, DispatchInput{Title: Clip("herdr · "+w.Workspace, 60), Task: task, SourceThreadID: main, Busy: true, FollowUp: true, Herdr: herdr, ProjectID: w.ProjectID})
+	}
 	if err == nil {
 		return run.Clone()
 	}
@@ -1033,6 +1046,66 @@ func (a *Agent) HerdrStopped(ctx context.Context, brief string, w HerdrWatch, co
 	}
 	a.notifyLocked(ctx, said, herdrMeta(obj("type", "message", "status", "progress", "title", w.Workspace), herdr), obj("title", "Alma", "body", Clip(said, 140)), "", nil)
 	return nil
+}
+
+// followUpRunLocked is the run that looked at an earlier stop of this follow
+// (begun since it started), while its thread is still there.
+func (a *Agent) followUpRunLocked(ctx context.Context, w HerdrWatch, main string) *jsonx.Object {
+	if a.host == nil {
+		return nil
+	}
+	for i := len(a.st.runs) - 1; i >= 0; i-- {
+		r := a.st.runs[i]
+		h, _ := jsonx.AsObject(r.Val("herdr"))
+		if h == nil || sv(h, "paneId") != w.PaneID || sv(h, "workspaceId") != w.WorkspaceID {
+			continue
+		}
+		thread := sv(r, "threadId")
+		if thread == "" || thread == main || !a.host.ThreadExists(ctx, thread) {
+			return nil
+		}
+		t, err := parseISO(sv(r, "startedAt"))
+		if err != nil || float64(t.UnixMilli()) < w.StartedAt {
+			return nil
+		}
+		return r
+	}
+	return nil
+}
+
+// followUpAgainLocked looks at the next stop of a followed chat in the thread
+// that looked at the last one.
+func (a *Agent) followUpAgainLocked(ctx context.Context, r *jsonx.Object, task string) (*jsonx.Object, error) {
+	host, err := a.need()
+	if err != nil {
+		return nil, err
+	}
+	threadID := sv(r, "threadId")
+	model := host.ThreadModel(ctx, threadID)
+	if model == "" {
+		model = host.DefaultModel(ctx)
+	}
+	if model == "" {
+		return nil, perr(400, "No model configured")
+	}
+	if !liveRun(r) {
+		r.Set("status", "running")
+		r.Set("resumed", true)
+		r.Set("startedAt", a.iso())
+		r.Delete("completedAt")
+		r.Delete("summary")
+		r.Delete("error")
+		r.Delete("stopped")
+		a.save()
+		a.updateProgressLocked(r, true)
+	}
+	source := sv(r, "source")
+	if source == "" {
+		source = "dispatch"
+	}
+	a.startTurnAsync(threadID, model, task, source, obj("personalRunId", r.Val("id")), r, true)
+	a.changedLocked()
+	return r, nil
 }
 
 // ── side replies and the "on it" ack ───────────────────────────────────

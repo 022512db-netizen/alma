@@ -299,7 +299,8 @@ func (s *Service) nodeOp(ctx context.Context, in *jsonx.Object) (any, error) {
 		if wo == nil {
 			wo = jsonx.NewObject()
 		}
-		hw := HerdrWatch{ThreadID: sv(wo, "threadId"), PaneID: sv(wo, "paneId"), WorkspaceID: sv(wo, "workspaceId"), Workspace: sv(wo, "workspace"), Task: sv(wo, "task")}
+		hw := HerdrWatch{ThreadID: sv(wo, "threadId"), PaneID: sv(wo, "paneId"), WorkspaceID: sv(wo, "workspaceId"), Workspace: sv(wo, "workspace"), Task: sv(wo, "task"),
+			StartedAt: nv(wo, "startedAt"), ProjectID: sv(wo, "projectId")}
 		return runOrNil(a.HerdrStopped(ctx, sv(in, "brief"), hw, sv(in, "contextFile"))), nil
 	case "threadEvent":
 		data, _ := jsonx.AsObject(in.Val("data"))

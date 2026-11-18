@@ -50,9 +50,11 @@ import {
     isStop,
     lastReply,
     pendingQuestion,
+    waitsOnItself,
     type FollowedHerdrChat,
     type HerdrTaskStop,
     type HerdrTaskWatch,
+    type HerdrWatchOptions,
 } from './watch';
 import { parsePrompt } from '../../src/lib/herdr/prompt';
 import { snapshotSender } from './snapshotDelta';
@@ -257,6 +259,8 @@ export interface HerdrOptions {
     followerOf?: (threadId: string) => string | null;
     /** A followed task's chat stopped: finished, or waiting on an answer. */
     onTaskStopped?: (stop: HerdrTaskStop) => void;
+    /** The Alma project (workspace) id a `--project` id or name names, or null when none does. */
+    projectOf?: (idOrName: string) => string | null;
     /**
      * The files the user sent in the turn handing a task over (thread, and a
      * message of that turn), saved on this Mac; their paths go into the task.
@@ -669,10 +673,26 @@ class HerdrService {
                 continue;
             }
             if (this.workspaceGone(w.paneId)) continue;
+            // Waiting on a background job or a wakeup of its own: it moves itself on.
+            if (await this.waitsOnItself(w.paneId)) {
+                this.watches.postpone(w.paneId);
+                continue;
+            }
             const minutes = Math.round((Date.now() - (w.activeAt ?? w.startedAt)) / 60_000);
             const watch = this.watches.checkedOn(w.paneId);
             if (!watch) continue;
-            onStop({ ...(await this.stopOf(watch, status)), idleMinutes: Math.max(minutes, Math.round(STALL_MS / 60_000)) });
+            onStop({ ...(await this.stopOf(watch, status)), idleMinutes: Math.max(minutes, Math.round((watch.nudgeMs ?? STALL_MS) / 60_000)) });
+        }
+    }
+
+    private async waitsOnItself(paneId: string): Promise<boolean> {
+        await this.prepareTranscript(paneId);
+        const found = this.transcriptFor(paneId);
+        if ('error' in found) return false;
+        try {
+            return waitsOnItself(found.transcript.readBefore(-1, 60).items, Date.now());
+        } catch {
+            return false;
         }
     }
 
@@ -1006,6 +1026,39 @@ export function followRefusal(thread: string | undefined, follower: string | nul
         };
     if (!follower) return { code: 'not_followed', message: `only the personal agent's conversations follow herdr chats (this is ${thread})` };
     return null;
+}
+
+/** The fewest minutes `--nudge-after` takes: idle chats are looked at every five. */
+const MIN_NUDGE_MINUTES = 5;
+
+/**
+ * The options `alma herdr follow` gives a watch: how long a stopped chat sits
+ * still before it is checked on, at most how many check-ons, and the project
+ * its follow-ups' threads go in (Discord: lioders).
+ */
+export function followOptions(
+    b: Record<string, unknown>,
+    projectOf?: (idOrName: string) => string | null
+): HerdrWatchOptions | { error: { code: string; message: string } } {
+    const bad = (message: string) => ({ error: { code: 'bad_request', message } });
+    const out: HerdrWatchOptions = {};
+    if (b.nudge_after !== undefined && b.nudge_after !== null && b.nudge_after !== '') {
+        const m = Number(b.nudge_after);
+        if (!Number.isFinite(m) || m < MIN_NUDGE_MINUTES) return bad(`--nudge-after takes minutes, at least ${MIN_NUDGE_MINUTES}`);
+        out.nudgeMs = Math.round(m * 60_000);
+    }
+    if (b.max_nudges !== undefined && b.max_nudges !== null && b.max_nudges !== '') {
+        const n = Number(b.max_nudges);
+        if (!Number.isInteger(n) || n < 0) return bad('--max-nudges takes a whole number, 0 for never');
+        out.maxNudges = n;
+    }
+    const project = typeof b.project === 'string' ? b.project.trim() : '';
+    if (project) {
+        const id = projectOf?.(project) ?? null;
+        if (!id) return { error: { code: 'project_not_found', message: `no project "${project}"` } };
+        out.projectId = id;
+    }
+    return out;
 }
 
 export function followedHerdrChats(): FollowedHerdrChat[] {
@@ -1360,6 +1413,8 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         const p = snap?.panes?.find(x => x.pane_id === pane);
         if (!p) return res.json({ error: { code: 'pane_not_found', message: `no chat ${pane}; see alma herdr chats` } });
         const ws = snap?.workspaces?.find(w => w.workspace_id === p.workspace_id);
+        const opts = followOptions(b, options.projectOf);
+        if ('error' in opts) return res.json({ error: opts.error });
         svc.watches.watch({
             paneId: pane,
             threadId: follower,
@@ -1367,6 +1422,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             workspace: ws?.label || p.workspace_id,
             workspaceId: p.workspace_id,
             agent: p.agent || 'agent',
+            ...opts,
         });
         res.json({ ok: true, followed: true });
     });
