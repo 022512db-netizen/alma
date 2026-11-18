@@ -101,6 +101,27 @@ func proxySettingsFromURI(uri string) (proxySettings, bool) {
 	return p, true
 }
 
+// errInvalidProxyURL is the TypeError Node's networkFetch throws for a manual
+// http(s) proxy whose port is not an integer (8080.5 survives
+// normalizeProxySettings): undici's ProxyAgent cannot parse
+// http://host:8080.5, so getDispatcher fails before any request is made, and
+// the AI SDK hands the error on as it is (not "fetch failed").
+var errInvalidProxyURL error = nodeTypeError{msg: "Invalid URL", code: "ERR_INVALID_URL"}
+
+// nodeTypeError is a Node TypeError with a system error code.
+type nodeTypeError struct{ msg, code string }
+
+func (e nodeTypeError) Error() string { return e.msg }
+func (e nodeTypeError) Name() string  { return "TypeError" }
+func (e nodeTypeError) Code() string  { return e.code }
+
+// invalidProxyURL: getProxyDispatcher reaches createHttpProxyDispatcher
+// (enabled, a host, a port) with a port no URL accepts. A socks5 proxy takes
+// the port as a number and fails differently (it stays in Node: b5:proxy-port).
+func invalidProxyURL(p proxySettings) bool {
+	return p.Enabled && p.Host != "" && p.Port < 0 && (p.Type == "http" || p.Type == "https")
+}
+
 // LLMFetch is networkFetch(url, { headers: llmRequestHints() }) as a fetch
 // for the AI SDK port.
 func LLMFetch(o LLMFetchOptions) func(*http.Request) (*http.Response, error) {
@@ -117,6 +138,9 @@ func LLMFetch(o LLMFetchOptions) func(*http.Request) (*http.Response, error) {
 		}
 		if !loopback && s.Proxy.Enabled && s.Proxy.Type == "system" {
 			s.Proxy = o.systemProxy(req)
+		}
+		if !loopback && invalidProxyURL(s.Proxy) {
+			return nil, errInvalidProxyURL
 		}
 		var rt http.RoundTripper = envTransport
 		if tr, err := transportFor(s, loopback); err == nil {

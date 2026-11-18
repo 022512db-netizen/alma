@@ -1985,7 +1985,7 @@ opts in).
      opencode-go, and plugin providers;
    - models without function calling (`b3:no-function-calling`); the
      hermesToolMiddleware path is not ported;
-   - the b5 misconfiguration reasons (`b5:proxy-port`,
+   - the b5 misconfiguration reasons (`b5:proxy-port` for a socks5 proxy,
      `b5:custom-no-base-url`, `b5:custom-headers-shape`);
    - per-turn fallbacks that are not provider choices: model-boundary,
      invalid-model, provider-unavailable and prepare-error.
@@ -10959,3 +10959,18 @@ handed back to /turn/tool.
   text-start and the first delta come in separate provider reads, Node shows
   the empty row earlier than Go does. message_added and the FTS row now
   match (ct_turn_row_go_test.go unmasked; no deferral ⇒ red in go mode).
+- #7 proxy port: a manual http/https proxy whose port is not an integer
+  (normalizeProxySettings keeps 8080.5) no longer keeps a turn in Node.
+  undici's ProxyAgent cannot parse http://host:8080.5, so Node's
+  networkFetch throws TypeError "Invalid URL" (ERR_INVALID_URL) before any
+  request and the AI SDK passes it through; Go's LLMFetch returns the same
+  error (providers.errInvalidProxyURL) for a non-loopback target, where it
+  used to go direct, and toTurnError carries its `code`. A loopback provider
+  takes no proxy in either. A socks5 proxy fails later, in net.connect inside
+  undici's retries, so it stays in Node (`b5:proxy-port`), as does every
+  such turn with ALMA_NODE_PROXY_PORT=1; plugin turns keep the old check.
+  Tests: providers TestLLMFetchInvalidProxyPort; go-turn-bridge.test.ts
+  (which types block, the kill switch, the deserialized error reads like
+  `new URL('http://127.0.0.1:8080.5')`'s); contract TestB5ProxyPortTurn
+  (http, https, loopback; node golden, go and kill-switch green; dropping
+  the code ⇒ red in go mode).

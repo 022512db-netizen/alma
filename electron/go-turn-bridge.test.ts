@@ -10,6 +10,7 @@ import {
     compactOverheadForWire,
     deserializeError,
     goClaimAgrees,
+    goTurnProxyPortBlocks,
     goTurnToolBlocker,
     publicProviderConfig,
     registerGoTurnBridgeRoutes,
@@ -1519,5 +1520,41 @@ describe('compactOverheadForWire', () => {
         const loop: any = { a: 1 };
         loop.self = loop;
         expect(compactOverheadForWire({ ...makePrepared({ Loop: loop }), systemPrompt: '' })).toBeNull();
+    });
+});
+
+describe('goTurnProxyPortBlocks (#7)', () => {
+    afterEach(() => {
+        delete process.env.ALMA_NODE_PROXY_PORT;
+    });
+
+    it('keeps only a socks5 proxy with a non-integer port in Node', () => {
+        const p = { enabled: true, host: '127.0.0.1', port: 8080.5 };
+        expect(goTurnProxyPortBlocks({ ...p, type: 'http' })).toBe(false);
+        expect(goTurnProxyPortBlocks({ ...p, type: 'https' })).toBe(false);
+        expect(goTurnProxyPortBlocks({ ...p, type: 'system' })).toBe(false);
+        expect(goTurnProxyPortBlocks({ ...p, type: 'socks5' })).toBe(true);
+        expect(goTurnProxyPortBlocks({ ...p, type: 'socks5', port: 1080 })).toBe(false);
+        expect(goTurnProxyPortBlocks({ ...p, type: 'socks5', enabled: false })).toBe(false);
+        expect(goTurnProxyPortBlocks({ ...p, type: 'socks5', host: '' })).toBe(false);
+    });
+
+    it('ALMA_NODE_PROXY_PORT=1 keeps every non-integer port in Node', () => {
+        process.env.ALMA_NODE_PROXY_PORT = '1';
+        expect(goTurnProxyPortBlocks({ enabled: true, host: 'h', port: 8080.5, type: 'http' })).toBe(true);
+        expect(goTurnProxyPortBlocks({ enabled: true, host: 'h', port: 8080, type: 'http' })).toBe(false);
+    });
+
+    it("Go's Invalid URL error reads like the one undici throws for http://host:8080.5", () => {
+        let thrown: unknown;
+        try {
+            new URL('http://127.0.0.1:8080.5');
+        } catch (e) {
+            thrown = e;
+        }
+        expect(thrown).toBeInstanceOf(TypeError);
+        const fromGo = deserializeError({ message: 'Invalid URL', name: 'TypeError', code: 'ERR_INVALID_URL' });
+        expect(String(fromGo)).toBe(String(thrown));
+        expect(toPublicGenerationError(fromGo)).toEqual(toPublicGenerationError(thrown));
     });
 });

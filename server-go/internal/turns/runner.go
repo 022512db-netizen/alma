@@ -1900,7 +1900,13 @@ func toTurnError(err any) *nodebridge.TurnError {
 		if errors.Is(e, context.Canceled) {
 			name = "AbortError"
 		}
-		return &nodebridge.TurnError{Message: e.Error(), Name: name}
+		out := &nodebridge.TurnError{Message: e.Error(), Name: name}
+		// A Node system error's code (TypeError ERR_INVALID_URL):
+		// toPublicGenerationError reads it into details.code.
+		if c, ok := e.(interface{ Code() string }); ok {
+			out.Code = c.Code()
+		}
+		return out
 	case string:
 		return &nodebridge.TurnError{Message: e, Name: "Error"}
 	}

@@ -156,3 +156,42 @@ func TestProxySettingsFromURI(t *testing.T) {
 		}
 	}
 }
+
+// #7: a manual http(s) proxy whose port is not an integer fails like Node's
+// networkFetch (undici's ProxyAgent cannot parse http://host:8080.5): the
+// TypeError "Invalid URL", ERR_INVALID_URL, unwrapped, before any request.
+// Loopback targets never take the proxy; socks5 keeps Go's old fallback.
+func TestLLMFetchInvalidProxyPort(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "direct") }))
+	defer up.Close()
+	for _, typ := range []string{"http", "https"} {
+		db := llmDB(t, `{"proxy":{"enabled":true,"type":"`+typ+`","host":"127.0.0.1","port":8080.5},"llmTimeout":0}`)
+		fetch := LLMFetch(LLMFetchOptions{DB: db})
+		req, _ := http.NewRequest(http.MethodPost, "http://upstream.b7.invalid/v1/chat/completions", strings.NewReader("{}"))
+		_, err := fetch(req)
+		if err != errInvalidProxyURL {
+			t.Fatalf("%s: err = %v, want errInvalidProxyURL", typ, err)
+		}
+		n, _ := err.(interface{ Name() string })
+		c, _ := err.(interface{ Code() string })
+		if err.Error() != "Invalid URL" || n == nil || n.Name() != "TypeError" || c == nil || c.Code() != "ERR_INVALID_URL" {
+			t.Fatalf("%s: error %q %v %v", typ, err, n, c)
+		}
+		req, _ = http.NewRequest(http.MethodGet, up.URL, nil)
+		resp, err := fetch(req)
+		if err != nil {
+			t.Fatalf("%s loopback: %v", typ, err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if string(b) != "direct" {
+			t.Fatalf("%s loopback: %q", typ, b)
+		}
+	}
+	if invalidProxyURL(proxySettings{Enabled: true, Type: "socks5", Host: "h", Port: -1}) {
+		t.Fatal("socks5 must not take the Invalid URL path")
+	}
+	if invalidProxyURL(proxySettings{Enabled: true, Type: "http", Host: "h", Port: 8080}) {
+		t.Fatal("an integer port is valid")
+	}
+}

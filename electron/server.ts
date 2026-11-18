@@ -446,7 +446,7 @@ import {
     type GenerationChange,
     type SteeringChange,
 } from './generation-registry';
-import { GoTurnBridge, goClaimAgrees, goTurnCustomHeadersPortable, publicProviderConfig, goTurnToolBlocker, registerGoTurnBridgeRoutes, toolSchemas, type GoRowRequest, type GoSteeringTake, type GoStreamSettings, type GoTurnHost } from './go-turn-bridge';
+import { GoTurnBridge, goClaimAgrees, goTurnCustomHeadersPortable, goTurnProxyPortBlocks, publicProviderConfig, goTurnToolBlocker, registerGoTurnBridgeRoutes, toolSchemas, type GoRowRequest, type GoSteeringTake, type GoStreamSettings, type GoTurnHost } from './go-turn-bridge';
 import { compactionArchiveEnabled, compactionArchiveRoot } from './compaction-archive';
 import type {
     AdoptedTurn,
@@ -17118,8 +17118,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         // go-bridge(turns) B10: the system proxy streams in Go — its provider
         // fetch asks Node which proxy Chromium reports for each URL
         // (/__alma_go/turn/resolve-proxy, the dispatcher's own cache).
-        const proxy = getNetworkSettings().proxy;
-        if (proxy.enabled && proxy.host && !Number.isInteger(proxy.port)) return 'b5:proxy-port';
+        // go-bridge(turns) #7: a non-integer http(s) proxy port fails the same
+        // way in Go (goTurnProxyPortBlocks); socks5 stays here.
+        if (goTurnProxyPortBlocks(getNetworkSettings().proxy)) return 'b5:proxy-port';
         // B5: a model's customHeaders / extraBody are not applied to chat turns
         // (getAIModel ignores them; only ai-model.ts utility calls and image
         // generation read them), so they no longer keep a turn in Node.

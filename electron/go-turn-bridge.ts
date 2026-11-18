@@ -459,6 +459,22 @@ export function goTurnCustomHeadersPortable(raw: unknown): boolean {
     return true;
 }
 
+/**
+ * go-bridge(turns) #7: whether a manual proxy whose port is not an integer
+ * (8080.5 survives normalizeProxySettings) keeps a turn in Node. An http(s)
+ * proxy streams in Go: undici's ProxyAgent cannot parse http://host:8080.5,
+ * so networkFetch throws TypeError "Invalid URL" (ERR_INVALID_URL) before any
+ * request, and Go's LLMFetch fails the same way (errInvalidProxyURL); a
+ * loopback provider never takes the proxy in either. A socks5 proxy takes
+ * the port as a number and fails in net.connect, inside undici's retries, so
+ * it stays in Node, and so does everything with ALMA_NODE_PROXY_PORT=1.
+ */
+export function goTurnProxyPortBlocks(proxy: { enabled?: boolean; type?: string; host?: string; port?: number }): boolean {
+    if (!proxy.enabled || !proxy.host || Number.isInteger(proxy.port)) return false;
+    if (process.env.ALMA_NODE_PROXY_PORT === '1') return true;
+    return proxy.type === 'socks5';
+}
+
 export function publicProviderConfig(provider: unknown): Record<string, unknown> | null {
     if (!provider || typeof provider !== 'object') return null;
     const p = provider as Record<string, unknown>;
