@@ -4,7 +4,7 @@ import type { AddressInfo } from 'net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { E2ESession } from '../src/lib/relayE2E/session';
-import { LanDirectServer, lanHosts, ufwEnabled, windowsFirewallAllowScript, windowsFirewallCheckScript } from './lan-direct-server';
+import { LanDirectServer, lanHosts, tailnetHosts, ufwEnabled, windowsFirewallAllowScript, windowsFirewallCheckScript } from './lan-direct-server';
 
 const CODE = 'A'.repeat(43);
 
@@ -198,6 +198,24 @@ describe('lanHosts', () => {
     });
 });
 
+describe('tailnetHosts', () => {
+    const v4 = (address: string) => ({
+        address,
+        netmask: '255.255.255.255',
+        family: 'IPv4' as const,
+        mac: '00:00:00:00:00:00',
+        internal: false,
+        cidr: `${address}/32`,
+    });
+
+    it('lists the tailnet addresses, which lanHosts leaves out', () => {
+        const ifs = { en0: [v4('192.168.1.9')], utun4: [v4('100.101.7.3')], tailscale0: [v4('100.64.0.1'), v4('100.101.7.3')], wan: [v4('100.128.0.1')] };
+        expect(tailnetHosts(ifs)).toEqual(['100.101.7.3', '100.64.0.1']);
+        expect(lanHosts('mac', ifs)).toEqual(['mac.local', '192.168.1.9']);
+        expect(tailnetHosts({ en0: [v4('192.168.1.9')] })).toEqual([]);
+    });
+});
+
 describe('ufwEnabled', () => {
     it('reads ENABLED from ufw.conf', () => {
         expect(ufwEnabled('# comment\nENABLED=yes\nLOGLEVEL=low\n')).toBe(true);
@@ -215,7 +233,7 @@ describe('Windows firewall scripts', () => {
         expect(check).toContain("$port = '23019'");
         expect(check).toContain("catch { 'unknown'; exit 0 }");
         const allow = windowsFirewallAllowScript(exe, 23019);
-        expect(allow).toContain('-LocalPort 23019 -Program $exe -Profile Any -RemoteAddress LocalSubnet');
+        expect(allow).toContain('-LocalPort 23019 -Program $exe -Profile Any -RemoteAddress LocalSubnet,100.64.0.0/10');
         expect(allow).toContain("-DisplayName 'Alma LAN direct'");
     });
 });

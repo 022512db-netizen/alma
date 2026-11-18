@@ -27,13 +27,18 @@ import (
 type RemoteLan struct {
 	Port  int      `json:"port"`
 	Hosts []string `json:"hosts"`
+	// Tailnet: the host's Tailscale addresses, tried only when no Hosts
+	// entry answers, so a computer away from home reaches it through the
+	// tailnet with nothing to set up.
+	Tailnet []string `json:"tailnet,omitempty"`
 }
 
 // RemoteParseLan is parseLanCandidates; nil when it is not one.
 func RemoteParseLan(raw []byte) *RemoteLan {
 	var v struct {
-		Port  *float64 `json:"port"`
-		Hosts []any    `json:"hosts"`
+		Port    *float64 `json:"port"`
+		Hosts   []any    `json:"hosts"`
+		Tailnet []any    `json:"tailnet"`
 	}
 	if len(raw) == 0 || json.Unmarshal(raw, &v) != nil || v.Port == nil || v.Hosts == nil {
 		return nil
@@ -42,16 +47,20 @@ func RemoteParseLan(raw []byte) *RemoteLan {
 	if p != float64(int(p)) || p < 1 || p > 65535 {
 		return nil
 	}
-	var hosts []string
-	for _, h := range v.Hosts {
-		if s, ok := h.(string); ok && s != "" {
-			hosts = append(hosts, s)
+	strs := func(in []any) []string {
+		var out []string
+		for _, h := range in {
+			if s, ok := h.(string); ok && s != "" {
+				out = append(out, s)
+			}
 		}
+		return out
 	}
+	hosts := strs(v.Hosts)
 	if len(hosts) == 0 {
 		return nil
 	}
-	return &RemoteLan{Port: int(p), Hosts: hosts}
+	return &RemoteLan{Port: int(p), Hosts: hosts, Tailnet: strs(v.Tailnet)}
 }
 
 // RemoteLanURL is lanTunnelUrl.
@@ -68,6 +77,12 @@ type RemoteNetwork struct {
 	Local bool
 	// Key tells one network from another.
 	Key string
+}
+
+// rmtTailnetIPv4: Tailscale's 100.64.0.0/10.
+func rmtTailnetIPv4(ip net.IP) bool {
+	ip = ip.To4()
+	return ip != nil && ip[0] == 100 && ip[1] >= 64 && ip[1] <= 127
 }
 
 func rmtPrivateIPv4(ip net.IP) bool {
@@ -91,7 +106,7 @@ func RemoteCurrentNetwork() RemoteNetwork {
 				continue
 			}
 			parts = append(parts, ifc.Name+"="+ipn.IP.String())
-			local = local || rmtPrivateIPv4(ipn.IP)
+			local = local || rmtPrivateIPv4(ipn.IP) || rmtTailnetIPv4(ipn.IP)
 		}
 	}
 	sort.Strings(parts)
@@ -103,8 +118,18 @@ func RemoteCurrentNetwork() RemoteNetwork {
 }
 
 // RemoteFirstReachable is firstReachable: the first candidate that
-// accepts a TCP connection within timeout, all tried at once.
+// accepts a TCP connection within timeout, all tried at once — the LAN
+// Hosts first, the Tailnet ones only when none of them answers (a proxy
+// answers TCP for any address; mixed in, a 100.x could beat the LAN).
 func RemoteFirstReachable(c RemoteLan, timeout time.Duration) string {
+	if h := rmtFirstReachable(c.Hosts, c.Port, timeout); h != "" || len(c.Tailnet) == 0 {
+		return h
+	}
+	return rmtFirstReachable(c.Tailnet, c.Port, timeout)
+}
+
+func rmtFirstReachable(hosts []string, port int, timeout time.Duration) string {
+	c := RemoteLan{Port: port, Hosts: hosts}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	found := make(chan string, len(c.Hosts))
@@ -437,7 +462,7 @@ func (t *RemoteTunnel) dialDirect(epoch int) *RemoteClient {
 	}
 	host := t.deps.Probe(*cands, rmtLanProbe)
 	if host == "" {
-		t.log("route: relay (host not reachable on the LAN: " + strings.Join(cands.Hosts, ", ") + ":" + strconv.Itoa(cands.Port) + ")")
+		t.log("route: relay (host not reachable on the LAN: " + strings.Join(append(append([]string(nil), cands.Hosts...), cands.Tailnet...), ", ") + ":" + strconv.Itoa(cands.Port) + ")")
 		t.failedHere(nw.Key)
 		return nil
 	}

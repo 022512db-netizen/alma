@@ -17,10 +17,29 @@ enum TunnelRoute: String, Sendable {
 }
 
 /// Where the Mac's LAN server listens: `<hostname>.local` first, then its
-/// private IPv4 addresses.
+/// private IPv4 addresses. `tailnet`: its Tailscale addresses, tried only
+/// when no `hosts` entry answers — a proxy app answers TCP for any address,
+/// so mixed in they could win the race at home and fail the handshake.
 struct LanCandidates: Codable, Sendable, Equatable {
     let port: Int
     let hosts: [String]
+    let tailnet: [String]
+
+    init(port: Int, hosts: [String], tailnet: [String] = []) {
+        self.port = port
+        self.hosts = hosts
+        self.tailnet = tailnet
+    }
+
+    private enum CodingKeys: String, CodingKey { case port, hosts, tailnet }
+
+    /// Candidates saved before the tailnet existed decode with none.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        port = try c.decode(Int.self, forKey: .port)
+        hosts = try c.decode([String].self, forKey: .hosts)
+        tailnet = try c.decodeIfPresent([String].self, forKey: .tailnet) ?? []
+    }
 
     /// The body of GET /__alma_lan__: an object, or `null` when the Mac has
     /// no LAN server.
@@ -32,7 +51,11 @@ struct LanCandidates: Codable, Sendable, Equatable {
         guard !clean.isEmpty else { return nil }
         self.port = port
         self.hosts = clean
+        self.tailnet = ((obj["tailnet"] as? [Any]) ?? []).compactMap { $0 as? String }.filter { !$0.isEmpty }
     }
+
+    /// Every address, for logs.
+    var allHosts: [String] { hosts + tailnet }
 
     func url(host: String) -> URL? {
         var comps = URLComponents()
@@ -157,10 +180,18 @@ enum LanProbe {
     /// is off and a denied Local Network permission all come back nil.
     /// `overCellular`: the phone reaches its LAN only through a VPN riding
     /// cellular, so the probe may use it.
+    /// The LAN `hosts` are tried first; the `tailnet` ones only when none of
+    /// them answers.
     static func firstReachable(_ c: LanCandidates, timeout: Duration, overCellular: Bool = false) async -> String? {
+        if let host = await firstReachable(c.hosts, port: c.port, timeout: timeout, overCellular: overCellular) { return host }
+        guard !c.tailnet.isEmpty, !Task.isCancelled else { return nil }
+        return await firstReachable(c.tailnet, port: c.port, timeout: timeout, overCellular: overCellular)
+    }
+
+    private static func firstReachable(_ hosts: [String], port: Int, timeout: Duration, overCellular: Bool) async -> String? {
         await withTaskGroup(of: String?.self) { group in
-            for host in c.hosts {
-                group.addTask { await reachable(host: host, port: c.port, timeout: timeout, overCellular: overCellular) ? host : nil }
+            for host in hosts {
+                group.addTask { await reachable(host: host, port: port, timeout: timeout, overCellular: overCellular) ? host : nil }
             }
             for await result in group {
                 if let result {

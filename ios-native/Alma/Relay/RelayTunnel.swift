@@ -446,7 +446,7 @@ actor RelayTunnel {
         }
         let started = ContinuousClock.now
         guard let host = await LanProbe.firstReachable(candidates, timeout: Self.probeTimeout(net), overCellular: net.tunnelOnly) else {
-            Log.relay.info("route: relay (Mac not reachable on the LAN: \(candidates.hosts.joined(separator: ", ")):\(candidates.port))")
+            Log.relay.info("route: relay (Mac not reachable on the LAN: \(candidates.allHosts.joined(separator: ", ")):\(candidates.port))")
             noteLanFailure(net)
             return nil
         }
@@ -795,7 +795,7 @@ actor RelayTunnel {
             let json = head.status == 200 ? try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) : nil
             let candidates = json.flatMap(LanCandidates.init(json:))
             if candidates != LanCandidateStore.load(code: code) {
-                Log.relay.info("LAN candidates: \(candidates.map { "\($0.hosts.joined(separator: ", ")):\($0.port)" } ?? "none")")
+                Log.relay.info("LAN candidates: \(candidates.map { "\($0.allHosts.joined(separator: ", ")):\($0.port)" } ?? "none")")
             }
             LanCandidateStore.save(candidates, code: code)
         } catch {

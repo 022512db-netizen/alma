@@ -73,7 +73,7 @@ func windowsFirewallAllowScript(exe, port string) string {
 $exe = ` + psString(exe) + `
 Get-NetFirewallApplicationFilter | Where-Object { $_.Program -ieq $exe } | Get-NetFirewallRule | Where-Object { "$($_.Direction)" -eq 'Inbound' -and "$($_.Action)" -eq 'Block' } | Disable-NetFirewallRule
 Get-NetFirewallRule -DisplayName ` + psString(windowsRuleName) + ` -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-New-NetFirewallRule -DisplayName ` + psString(windowsRuleName) + ` -Direction Inbound -Action Allow -Protocol TCP -LocalPort ` + port + ` -Program $exe -Profile Any -RemoteAddress LocalSubnet | Out-Null
+New-NetFirewallRule -DisplayName ` + psString(windowsRuleName) + ` -Direction Inbound -Action Allow -Protocol TCP -LocalPort ` + port + ` -Program $exe -Profile Any -RemoteAddress LocalSubnet,100.64.0.0/10 | Out-Null
 `
 }
 

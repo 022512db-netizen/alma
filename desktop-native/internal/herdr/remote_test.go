@@ -433,6 +433,34 @@ func TestRemoteParseLan(t *testing.T) {
 	}
 }
 
+// TestRemoteTailnet: the host's Tailscale addresses ride apart from its LAN
+// hosts and are tried only when none of those answers.
+func TestRemoteTailnet(t *testing.T) {
+	got := RemoteParseLan([]byte(`{"port":23019,"hosts":["mac.local"],"tailnet":["100.101.7.3","",4]}`))
+	if got == nil || len(got.Tailnet) != 1 || got.Tailnet[0] != "100.101.7.3" {
+		t.Fatalf("tailnet %+v", got)
+	}
+	if old := RemoteParseLan([]byte(`{"port":23019,"hosts":["mac.local"]}`)); old == nil || old.Tailnet != nil {
+		t.Fatalf("older host %+v", old)
+	}
+	if !rmtTailnetIPv4(net.ParseIP("100.64.0.1")) || !rmtTailnetIPv4(net.ParseIP("100.127.255.254")) || rmtTailnetIPv4(net.ParseIP("100.128.0.1")) || rmtTailnetIPv4(net.ParseIP("192.168.1.1")) {
+		t.Fatal("tailnet ipv4")
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	port := ln.Addr().(*net.TCPAddr).Port
+	// 192.0.2.1 (TEST-NET-1) never answers: away from home the tailnet does.
+	if h := RemoteFirstReachable(RemoteLan{Port: port, Hosts: []string{"192.0.2.1"}, Tailnet: []string{"127.0.0.1"}}, 300*time.Millisecond); h != "127.0.0.1" {
+		t.Fatalf("away %q", h)
+	}
+	if h := RemoteFirstReachable(RemoteLan{Port: port, Hosts: []string{"localhost"}, Tailnet: []string{"127.0.0.1"}}, time.Second); h != "localhost" {
+		t.Fatalf("home %q", h)
+	}
+}
+
 // rmtHostsFor is a RemoteHosts whose one remembered host (id) pairs with
 // the fake behind relay.
 func rmtHostsFor(t *testing.T, relay *rmtFake, id string, local bool, probe func(RemoteLan, time.Duration) string) *RemoteHosts {

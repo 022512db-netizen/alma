@@ -36,4 +36,32 @@ final class LanDirectTests: XCTestCase {
         XCTAssertFalse(s.tunnelOnly)
         XCTAssertEqual(s.key, "offline")
     }
+
+    func testTailnetIsReadApartFromTheHosts() throws {
+        let c = try XCTUnwrap(LanCandidates(json: ["port": 23019, "hosts": ["mac.local", "192.168.1.9"], "tailnet": ["100.101.7.3", "", 3]]))
+        XCTAssertEqual(c.hosts, ["mac.local", "192.168.1.9"])
+        XCTAssertEqual(c.tailnet, ["100.101.7.3"])
+        XCTAssertEqual(try JSONDecoder().decode(LanCandidates.self, from: JSONEncoder().encode(c)), c)
+        // Saved by a build before the tailnet, or sent by an older Mac.
+        let old = try JSONDecoder().decode(LanCandidates.self, from: Data(#"{"port":23019,"hosts":["mac.local"]}"#.utf8))
+        XCTAssertEqual(old.tailnet, [])
+        XCTAssertEqual(LanCandidates(json: ["port": 23019, "hosts": ["mac.local"]])?.tailnet, [])
+    }
+
+    func testTailnetIsTriedOnlyWhenNoLanHostAnswers() async throws {
+        let listener = try NWListener(using: .tcp, on: .any)
+        listener.newConnectionHandler = { $0.cancel() }
+        let ready = expectation(description: "listening")
+        listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
+        listener.start(queue: .global())
+        defer { listener.cancel() }
+        await fulfillment(of: [ready], timeout: 5)
+        let port = try XCTUnwrap(listener.port?.rawValue)
+        let away = LanCandidates(port: Int(port), hosts: ["192.0.2.1"], tailnet: ["127.0.0.1"])
+        let found = await LanProbe.firstReachable(away, timeout: .milliseconds(400))
+        XCTAssertEqual(found, "127.0.0.1", "away from home the tailnet answers")
+        let home = LanCandidates(port: Int(port), hosts: ["localhost"], tailnet: ["127.0.0.1"])
+        let atHome = await LanProbe.firstReachable(home, timeout: .milliseconds(400))
+        XCTAssertEqual(atHome, "localhost", "at home the LAN host wins")
+    }
 }

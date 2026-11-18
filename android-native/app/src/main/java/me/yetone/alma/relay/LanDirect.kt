@@ -28,8 +28,11 @@ import java.util.concurrent.atomic.AtomicLong
 /** Which road the tunnel is on. */
 enum class TunnelRoute { Direct, Relay }
 
-/** Where the Mac's LAN server listens: `<hostname>.local` first, then its private IPv4s. */
-data class LanCandidates(val port: Int, val hosts: List<String>) {
+/** Where the Mac's LAN server listens: `<hostname>.local` first, then its
+ *  private IPv4s. [tailnet]: its Tailscale addresses, tried only when no
+ *  [hosts] entry answers (a proxy app answers TCP for any address, so mixed
+ *  in they could win the race at home and fail the handshake). */
+data class LanCandidates(val port: Int, val hosts: List<String>, val tailnet: List<String> = emptyList()) {
     fun url(host: String): URI? = try {
         val h = if (host.contains(':') && !host.startsWith("[")) "[$host]" else host
         URI("ws://$h:$port/__alma_e2e__")
@@ -37,7 +40,9 @@ data class LanCandidates(val port: Int, val hosts: List<String>) {
         null
     }
 
-    fun toJson(): JsonValue = JsonValue.of("port" to port, "hosts" to hosts)
+    fun toJson(): JsonValue =
+        if (tailnet.isEmpty()) JsonValue.of("port" to port, "hosts" to hosts)
+        else JsonValue.of("port" to port, "hosts" to hosts, "tailnet" to tailnet)
 
     companion object {
         /** The body of GET /__alma_lan__: an object, or `null` when there's no LAN server. */
@@ -46,7 +51,8 @@ data class LanCandidates(val port: Int, val hosts: List<String>) {
             if (port !in 1..65535) return null
             val hosts = json["hosts"]?.array?.mapNotNull { it.string }?.filter { it.isNotEmpty() } ?: return null
             if (hosts.isEmpty()) return null
-            return LanCandidates(port, hosts)
+            val tailnet = json["tailnet"]?.array?.mapNotNull { it.string }?.filter { it.isNotEmpty() } ?: emptyList()
+            return LanCandidates(port, hosts, tailnet)
         }
     }
 }
@@ -75,7 +81,15 @@ object LanCandidateStore {
  * [tunnelOnly]: through a VPN with no Wi-Fi/Ethernet under it. The direct
  * road, if any, rides the VPN over cellular, so [network] is the VPN itself.
  */
-data class NetworkSnapshot(val local: Boolean, val key: String, val network: Network?, val tunnelOnly: Boolean = false) {
+data class NetworkSnapshot(
+    val local: Boolean,
+    val key: String,
+    val network: Network?,
+    val tunnelOnly: Boolean = false,
+    /** The VPN when one is the default network: Tailscale's tailnet is only
+     *  reachable through it, while [network] may be the Wi-Fi under it. */
+    val vpn: Network? = null,
+) {
     override fun equals(other: Any?): Boolean =
         other is NetworkSnapshot && other.local == local && other.key == key && other.tunnelOnly == tunnelOnly
     override fun hashCode(): Int = (key.hashCode() * 31 + local.hashCode()) * 31 + tunnelOnly.hashCode()
@@ -149,8 +163,9 @@ class NetworkWatch {
         // Under a VPN the probe and the direct socket go out on the Wi-Fi
         // itself, as iOS's requiredInterfaceType does: through the VPN a
         // proxy app sends 192.168.x.x to its server, or nowhere.
-        if (lan != null && s.local) s = NetworkSnapshot(true, s.key, lan)
-        val changed = current != s || current?.network != s.network
+        if (lan != null && s.local) s = NetworkSnapshot(true, s.key, lan, vpn = network)
+        else if (s.tunnelOnly) s = s.copy(vpn = network)
+        val changed = current != s || current?.network != s.network || current?.vpn != s.vpn
         current = s
         if (changed) handler?.invoke(s)
     }
@@ -185,6 +200,18 @@ class NetworkWatch {
 }
 
 object LanProbe {
+    /** Where the direct road goes: the host that answered, and the network to reach it on. */
+    data class Reach(val host: String, val network: Network)
+
+    /** The LAN [LanCandidates.hosts] first, over [NetworkSnapshot.network];
+     *  when none answers, the tailnet addresses through the VPN. */
+    suspend fun reach(c: LanCandidates, net: NetworkSnapshot, timeoutMs: Long): Reach? {
+        net.network?.let { n -> firstReachable(c, n, timeoutMs)?.let { return Reach(it, n) } }
+        val vpn = net.vpn ?: return null
+        if (c.tailnet.isEmpty()) return null
+        return firstReachable(c.copy(hosts = c.tailnet), vpn, timeoutMs)?.let { Reach(it, vpn) }
+    }
+
     /** The first candidate host that accepts a TCP connection within `timeoutMs`,
      *  all tried at once, over the local network only (never cellular). */
     suspend fun firstReachable(c: LanCandidates, network: Network?, timeoutMs: Long): String? {

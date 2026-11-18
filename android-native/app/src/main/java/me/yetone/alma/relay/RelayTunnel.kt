@@ -407,16 +407,17 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             return null
         }
         val started = now()
-        val host = LanProbe.firstReachable(candidates, net.network, probeTimeout(net))
-        if (host == null) {
-            Log.relay.info("route: relay (Mac not reachable on the LAN: ${candidates.hosts.joinToString(", ")}:${candidates.port})")
+        val reach = LanProbe.reach(candidates, net, probeTimeout(net))
+        if (reach == null) {
+            Log.relay.info("route: relay (Mac not reachable on the LAN: ${(candidates.hosts + candidates.tailnet).joinToString(", ")}:${candidates.port})")
             noteLanFailure(net)
             return null
         }
+        val host = reach.host
         if (epoch != myEpoch) return null
         val url = candidates.url(host) ?: return null
         return try {
-            val l = dial(url, TunnelRoute.Direct, handshakeTimeout(net), net)
+            val l = dial(url, TunnelRoute.Direct, handshakeTimeout(net), net.copy(network = reach.network))
             lanFailures.remove(net.key)
             Log.relay.info("route: direct via $host:${candidates.port} in ${now() - started}ms")
             l
@@ -684,7 +685,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             val json = if (head.status == 200) JsonValue.parse(data) else null
             val candidates = LanCandidates.from(json)
             if (candidates != LanCandidateStore.load(code)) {
-                Log.relay.info("LAN candidates: ${candidates?.let { "${it.hosts.joinToString(", ")}:${it.port}" } ?: "none"}")
+                Log.relay.info("LAN candidates: ${candidates?.let { "${(it.hosts + it.tailnet).joinToString(", ")}:${it.port}" } ?: "none"}")
             }
             LanCandidateStore.save(candidates, code)
         } catch (e: Throwable) {
@@ -706,16 +707,17 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         tryingDirect = true
         try {
             val myEpoch = epoch
-            val host = LanProbe.firstReachable(candidates, net.network, probeTimeout(net))
-            if (host == null) {
+            val reach = LanProbe.reach(candidates, net, probeTimeout(net))
+            if (reach == null) {
                 Log.relay.debug("direct check ($trigger): Mac not reachable on the LAN")
                 noteLanFailure(net)
                 return
             }
+            val host = reach.host
             if (epoch != myEpoch) return
             val url = candidates.url(host) ?: return
             val l = try {
-                dial(url, TunnelRoute.Direct, handshakeTimeout(net), net)
+                dial(url, TunnelRoute.Direct, handshakeTimeout(net), net.copy(network = reach.network))
             } catch (e: Throwable) {
                 if (epoch != myEpoch) return
                 Log.relay.info("direct check ($trigger): handshake with $host failed: ${describeError(e)}")

@@ -27,6 +27,15 @@ const CLOSE_TRY_AGAIN_LATER = 1013;
 export interface LanCandidates {
     port: number;
     hosts: string[];
+    /**
+     * Tailscale addresses (100.64.0.0/10), tried only when no `hosts` entry
+     * answers: a phone away from home with Tailscale on reaches the Mac
+     * straight through the tailnet, with nothing to type. Kept apart from
+     * `hosts` because a proxy app on the phone (Surge, Clash) answers TCP for
+     * any address; mixed in, a 100.x could win the probe race at home, fail
+     * the handshake and leave the phone on the relay. Older phones ignore it.
+     */
+    tailnet?: string[];
 }
 
 function isPrivateIPv4(address: string): boolean {
@@ -66,6 +75,24 @@ export function lanHosts(hostname: string = os.hostname(), networkInterfaces: In
     }
     // Only virtual adapters left (a machine on a bridged VM network): better them than nothing.
     for (const address of real.length ? real : virtual) if (!hosts.includes(address)) hosts.push(address);
+    return hosts;
+}
+
+/** Tailscale's CGNAT range, 100.64.0.0/10: every tailnet node's IPv4 is in it. */
+export function isTailnetIPv4(address: string): boolean {
+    const [a, b] = address.split('.').map(Number);
+    return a === 100 && b >= 64 && b <= 127;
+}
+
+/** This machine's tailnet IPv4 addresses, on whatever adapter carries them (utunN on macOS, tailscale0, "Tailscale"). */
+export function tailnetHosts(networkInterfaces: Interfaces = os.networkInterfaces()): string[] {
+    const hosts: string[] = [];
+    for (const addresses of Object.values(networkInterfaces)) {
+        for (const info of addresses ?? []) {
+            if (info.internal || info.family !== 'IPv4' || !isTailnetIPv4(info.address)) continue;
+            if (!hosts.includes(info.address)) hosts.push(info.address);
+        }
+    }
     return hosts;
 }
 
@@ -146,14 +173,15 @@ foreach ($p in $need) {
 /**
  * Elevated PowerShell that lets the LAN reach Alma's port: turns off the
  * Block rules a dismissed first-run prompt left for the app and adds one
- * Allow rule, limited to TCP `port` from the local subnet, on every profile.
+ * Allow rule, limited to TCP `port` from the local subnet and the tailnet
+ * (100.64.0.0/10), on every profile.
  */
 export function windowsFirewallAllowScript(exe: string, port: number): string {
     return `$ErrorActionPreference = 'Stop'
 $exe = ${psString(exe)}
 Get-NetFirewallApplicationFilter | Where-Object { $_.Program -ieq $exe } | Get-NetFirewallRule | Where-Object { "$($_.Direction)" -eq 'Inbound' -and "$($_.Action)" -eq 'Block' } | Disable-NetFirewallRule
 Get-NetFirewallRule -DisplayName ${psString(WINDOWS_RULE_NAME)} -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-New-NetFirewallRule -DisplayName ${psString(WINDOWS_RULE_NAME)} -Direction Inbound -Action Allow -Protocol TCP -LocalPort ${port} -Program $exe -Profile Any -RemoteAddress LocalSubnet | Out-Null
+New-NetFirewallRule -DisplayName ${psString(WINDOWS_RULE_NAME)} -Direction Inbound -Action Allow -Protocol TCP -LocalPort ${port} -Program $exe -Profile Any -RemoteAddress LocalSubnet,100.64.0.0/10 | Out-Null
 `;
 }
 
@@ -230,7 +258,8 @@ export class LanDirectServer {
 
     candidates(): LanCandidates | null {
         if (this.listeningPort === null) return null;
-        return { port: this.listeningPort, hosts: lanHosts() };
+        const tailnet = tailnetHosts();
+        return tailnet.length ? { port: this.listeningPort, hosts: lanHosts(), tailnet } : { port: this.listeningPort, hosts: lanHosts() };
     }
 
     async start(): Promise<void> {
