@@ -289,20 +289,6 @@ func (s *Service) fromTurns(w http.ResponseWriter, r *http.Request, body []byte,
 	return errDefer
 }
 
-// POST /api/refs/recipes/state (validation; the state lives in thread metadata, the threads group's row)
-func (s *Service) recipeState(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
-	b, ok := httpx.JSONBody(r, body, over)
-	if !ok {
-		return errDefer
-	}
-	st, _ := b.Val("state").(string)
-	if !jsonx.Truthy(b.Val("threadId")) || !jsonx.Truthy(b.Val("recipeId")) || (st != "dismissed" && st != "extracted") {
-		httpx.Error(w, r, 400, "threadId, recipeId and state (dismissed|extracted) are required")
-		return nil
-	}
-	return errDefer
-}
-
 // normalizeSnippetTitle is providers.ts's: whitespace runs collapse, the
 // result is trimmed, empty is null, and more than 80 UTF-16 units throws.
 func normalizeSnippetTitle(v any) (any, string) {

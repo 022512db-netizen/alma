@@ -13,8 +13,9 @@ import (
 // /__alma_go/threads-rt): activate (the plugin manager, usage sums and
 // the thread.activated hook), rollback-files (busy when a generation is
 // active on the thread, else the snapshot store's rollback),
-// index-messages (addMessage's post-commit indexers) and brief-enabled
-// (the thread-brief clock).
+// index-messages (addMessage's post-commit indexers), brief-enabled
+// (the thread-brief clock) and recipes-eval (a turn-end recipe evaluation Go
+// cannot do exactly).
 func (c *Client) ThreadsRT(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error) {
 	v, err := c.call(ctx, "/__alma_go/threads-rt", body)
 	if err != nil {

@@ -186,7 +186,7 @@ import { createAihubmixChatLanguageModel, createAihubmixResponsesLanguageModel }
 import { getAihubmixModelCatalog, getAihubmixModelMetadata } from './aihubmix-model-catalog';
 import { resolveAutoCompactSettings } from '../src/lib/autoCompactDefaults';
 import base46Themes from '../src/themes/base46/themes.json';
-import { scheduleRecipeEvaluation } from './references/recipes';
+import { recipeTurnEnd, runRecipeEvaluation, scheduleRecipeEvaluation } from './references/recipes';
 import { registerCrystalRoutes } from './crystal/api';
 import { TeamCore } from './team/core';
 import { TeamClient } from './team/client';
@@ -3103,6 +3103,11 @@ delete process.env.ALMA_GO_CRYSTAL_URL;
 // says so (server-go/PLAN.md "B85"); the turn end is handed to it.
 const GO_BRIEFS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_BRIEFS_URL) || '';
 delete process.env.ALMA_GO_BRIEFS_URL;
+// go-bridge(recipes): the Go server evaluates the recipe table at a turn end
+// (server-go/internal/refs/recipes.go); unset (ALMA_NODE_RECIPES=1, or no
+// Go server) keeps scheduleRecipeEvaluation here.
+const GO_RECIPES_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_RECIPES_URL) || '';
+delete process.env.ALMA_GO_RECIPES_URL;
 // go-bridge(personal, B86b): the Go server owns the personal agent —
 // state.json, its routes, triage, the notice queue — when it says so
 // (server-go/PLAN.md "B86b"); this process answers its host ops.
@@ -18084,6 +18089,12 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         ensureThreadBriefEnabledAt();
                         return res.json({ ok: true });
                     }
+                    // go-bridge(recipes): a turn end's recipe evaluation the Go
+                    // server cannot reproduce exactly (a read that repairs, a
+                    // value Node would coerce): the timer's body, run here.
+                    case 'recipes-eval':
+                        runRecipeEvaluation(threadId, (t, d) => this.broadcastThreadSync(t, d));
+                        return res.json({ ok: true });
                     // go-bridge(turns) B29: the busy routes Go serves with its
                     // registry's Busy; Node writes in one synchronous step.
                     case 'notify':
@@ -18696,7 +18707,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 });
                 // 合成配方表: same turn-end signal, same reset exclusion. Fully
                 // event-driven — nothing runs between turns, no LLM involved.
-                scheduleRecipeEvaluation(goalThreadId, (t, d) => this.broadcastThreadSync(t, d));
+                recipeTurnEnd(GO_RECIPES_URL, goBridgePost, goalThreadId, () =>
+                    scheduleRecipeEvaluation(goalThreadId, (t, d) => this.broadcastThreadSync(t, d)),
+                );
                 // 结晶: extract appellations from the just-finished user turn
                 // (LLM clerk) and run slotted-seed scans (lexical). Same
                 // turn-end signal and reset exclusion.

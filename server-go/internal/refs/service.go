@@ -16,7 +16,7 @@
 // provider is (search.go, search_providers.go).
 //
 // Everything else (resolve, backlinks with their excerpts, graph,
-// related, context, text/web scratch promotion, snippet creation, recipes, the
+// related, context, text/web scratch promotion, snippet creation, the
 // time index, translate, reindex, date-calendar, link) is answered by Node:
 // those handlers return httpx.ErrDefer once the request passes validation.
 package refs
@@ -94,7 +94,7 @@ func (s *Service) Register(r *router.Registry) {
 	h(http.MethodPost, "/api/refs/snippets", true, s.requireBody("threadId and text are required", "threadId", "text"))
 	h(http.MethodPost, "/api/refs/snippets/from-turns", true, s.fromTurns)
 	h(http.MethodPatch, "/api/refs/snippets/:id", true, s.renameSnippet)
-	h(http.MethodGet, "/api/refs/recipes", false, requireQuery("threadId", "threadId is required"))
+	h(http.MethodGet, "/api/refs/recipes", false, s.getRecipes)
 	h(http.MethodPost, "/api/refs/recipes/state", true, s.recipeState)
 	h(http.MethodDelete, "/api/refs/snippets/:id", false, s.deleteSnippet)
 	h(http.MethodPost, "/api/refs/open", true, s.open)

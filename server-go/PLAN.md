@@ -11181,8 +11181,8 @@ handed back to /turn/tool.
   write (message_updated), live compaction, generation_completed,
   notifications, archive, plugin didReceive, context usage, memories,
   suggestions, end resources, skill extraction, title scheduling, and the
-  turn-end fan-out (goal, recipes, crystal, brief) in
-  applyThreadSyncSideEffects.
+  turn-end gate in applyThreadSyncSideEffects (its recipes, crystal and
+  brief run in Go, its goal in Node; see part 6).
 - #7 custom provider without a baseURL (`b5:custom-no-base-url` is gone;
   ALMA_NODE_CUSTOM_NO_BASE_URL=1 keeps it in Node). openai-chat: the SDK's
   url() is new URL("undefined/chat/completions"), TypeError "Invalid URL"
@@ -11412,6 +11412,45 @@ handed back to /turn/tool.
   the Weixin getupdates loop) in Node; it moves when the bots do (B95).
   finalizeTurn's only channel input, generation_completed's channelMapped
   flag, is still computed by Node with the frame.
+- Turn finish, part 6 (turn-end fan-out): the gate stays in Node, the
+  recipes are Go's (ported from Node at 0c1463471: recipes.ts as of
+  d5bed9775, core.ts's sanitizeReferenceLabel as of ae8f9cfe4). The gate, applyThreadSyncSideEffects' non-reset
+  isGenerating:false check with turnEndFannedOut, stays in Node:
+  broadcastThreadSync is the one ordered choke point every thread frame goes
+  through, a Go turn's included (threads.Service.Broadcast), so the fan-out
+  runs once per turn end in frame order; a gate in Go's hub would miss the
+  frames Node sends while the upstream is down, and reason:'reset' is
+  already checked there. From the gate:
+  - crystal and brief were already Go's (crystalTurnEnd, briefTurnEnd).
+  - recipes (合成配方表) are Go's (refs/recipes.go): the gate's
+    recipeTurnEnd posts {op:'turn-end', threadId} to
+    /__alma_go/recipes-node (ALMA_GO_RECIPES_URL); Go debounces 250 ms per
+    thread as scheduleRecipeEvaluation does, evaluates the signals (tool
+    parts, Write paths, reference_links, attachments, correction hints,
+    user turns) and marks every fresh recipe notified in one write
+    transaction, then broadcasts each recipe_ready through Node's
+    broadcastThreadSync. GET /api/refs/recipes and POST
+    /api/refs/recipes/state are Go's on the same code; one evaluation runs
+    at a time. Go hands the evaluation to Node (threads-rt "recipes-eval",
+    runRecipeEvaluation) where its answer could differ: a title or message
+    text whose 80-unit label cut splits a surrogate pair, a non-string text
+    or toolName that is not a string, bool or null, a non-array parts value,
+    a null part, a numeric reference to_kind, a metadata or recipeState Go
+    cannot spread as JS would, a recipeId "__proto__"; the routes defer to
+    Node in the same cases. CORRECTION_HINTS folds ASCII only (/i without
+    u), as JS does. ALMA_NODE_RECIPES=1 keeps all of it in Node.
+  - goal stays in Node: evaluateGoalAfterTurn calls the AI SDK tool model
+    (generateText) to judge the goal and continues it through
+    generateChatResponse (source 'goal'), and goalEvaluationsInFlight and
+    threadBusy are Node's in-memory state; it moves with the turn loop.
+  - the plugin hooks stay in Node (the plugin host).
+  Tests: refs/recipes_test.go (label sanitizing, the surrogate decline,
+  ASCII-only hints); contract TestCtTurnRecipes (a filled recipe's
+  recipe_ready frame, stored notified state and GET body; no frame on the
+  next turn; dismissed via POST; a surrogate-cut title evaluated by Node;
+  the log shows who evaluated) and TestCtRefsRecipes green in node, go,
+  go-proxy and ALMA_NODE_RECIPES=1; a changed extract-prompt line ⇒ red in
+  go mode.
 - Plugin-provider account routes: POST /api/providers/:id/authenticate and
   /logout, GET /api/providers/:id/accounts, DELETE .../accounts/:accountId
   and POST .../refresh-quotas are Go's for an id that is not a plugin

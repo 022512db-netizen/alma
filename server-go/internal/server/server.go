@@ -242,6 +242,11 @@ func New(cfg Config) *Server {
 	} else {
 		cfg.Child.Env = urlChildEnv(cfg.Child.Env, router.New("off"), threadshttp.GroupTitle, threadshttp.TitleEnv, cfg.PublicPort)
 	}
+	if refs.RecipesEnabled() { // ALMA_NODE_RECIPES=1 keeps the recipe table in Node
+		cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, refs.Group, refs.RecipesEnv, cfg.PublicPort)
+	} else {
+		cfg.Child.Env = urlChildEnv(cfg.Child.Env, router.New("off"), refs.Group, refs.RecipesEnv, cfg.PublicPort)
+	}
 	if threadshttp.ImageGenEnabled() { // ALMA_NODE_IMAGE_GEN=1 keeps image generation in Node
 		cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, threadshttp.GroupImageGen, threadshttp.ImageGenEnv, cfg.PublicPort)
 	} else {
@@ -1156,6 +1161,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.Crystal.ServeNode(w, r)
+		return
+	}
+	if s.Refs != nil && refs.RecipesEnabled() && s.Registry.Enabled(refs.Group) && r.URL.Path == refs.RecipesNodePath && s.fromNode(r) {
+		s.openDB()
+		if r.Method != http.MethodPost {
+			http.NotFound(w, r)
+			return
+		}
+		s.Refs.ServeRecipesNode(w, r)
 		return
 	}
 	if s.Briefs != nil && s.Registry.Enabled(threadbriefs.Group) && r.URL.Path == threadbriefs.NodeBridgePath && s.fromNode(r) {

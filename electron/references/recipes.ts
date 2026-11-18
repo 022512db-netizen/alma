@@ -240,14 +240,35 @@ export function scheduleRecipeEvaluation(threadId: string, broadcast: (type: str
     pendingEval.add(threadId);
     setTimeout(() => {
         pendingEval.delete(threadId);
-        try {
-            const { fresh } = evaluateRecipes(threadId);
-            for (const recipe of fresh) {
-                markRecipeState(threadId, recipe.id, 'notified');
-                broadcast('recipe_ready', { threadId, recipe });
-            }
-        } catch (err) {
-            console.warn('[Recipes] evaluation failed:', err instanceof Error ? err.message : err);
-        }
+        runRecipeEvaluation(threadId, broadcast);
     }, 250);
+}
+
+/**
+ * The evaluation scheduleRecipeEvaluation's timer runs. go-bridge(recipes):
+ * the Go server runs it (server-go/internal/refs/recipes.go) and hands it
+ * back here (threads-rt `recipes-eval`) for a thread it cannot read exactly.
+ */
+export function runRecipeEvaluation(threadId: string, broadcast: (type: string, data: unknown) => void): void {
+    try {
+        const { fresh } = evaluateRecipes(threadId);
+        for (const recipe of fresh) {
+            markRecipeState(threadId, recipe.id, 'notified');
+            broadcast('recipe_ready', { threadId, recipe });
+        }
+    } catch (err) {
+        console.warn('[Recipes] evaluation failed:', err instanceof Error ? err.message : err);
+    }
+}
+
+/**
+ * go-bridge(recipes): with the Go server's URL (ALMA_GO_RECIPES_URL), the
+ * turn end goes there, which debounces and evaluates as
+ * scheduleRecipeEvaluation does; `local` (the Node scheduler) otherwise.
+ */
+export function recipeTurnEnd(goUrl: string, post: (base: string, path: string, body: unknown) => Promise<unknown>, threadId: string, local: () => void): void {
+    if (!goUrl) return local();
+    void post(goUrl, '/__alma_go/recipes-node', { op: 'turn-end', threadId }).catch(err => {
+        console.warn('[Recipes] schedule failed:', err instanceof Error ? err.message : err);
+    });
 }

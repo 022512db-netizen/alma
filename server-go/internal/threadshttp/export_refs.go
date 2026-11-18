@@ -1,6 +1,7 @@
 package threadshttp
 
 import (
+	"context"
 	"database/sql"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -49,4 +50,38 @@ func MessageBySlot(tx *sql.Tx, threadID, slotID string) (*jsonx.Object, error) {
 		}
 	}
 	return rows[0].(*jsonx.Object), nil
+}
+
+// WriteTx is writeTx: fn in one transaction on a connection with
+// foreign_keys on; any error rolls back and comes back as httpx.ErrDefer.
+func WriteTx(ctx context.Context, db *sql.DB, fn func(tx *sql.Tx) error) error {
+	return writeTx(ctx, db, fn)
+}
+
+// MarkRecipeState is references/recipes.ts markRecipeState inside tx:
+// thread.metadata.recipeState[recipeID] = value, written through
+// updateThread(…, {skipUpdatedAt: true}). A missing thread is a no-op;
+// httpx.ErrDefer where Node's spread or assignment would differ.
+func MarkRecipeState(tx *sql.Tx, threadID, recipeID, value string) error {
+	if recipeID == "__proto__" {
+		return errDefer // the assignment sets the prototype
+	}
+	t, err := threadsTable.One(tx, `WHERE "id" = ?`, threadID)
+	if err != nil || t == nil {
+		return err
+	}
+	meta, ok := spreadBase(t.Val("metadata"))
+	if !ok {
+		return errDefer
+	}
+	state, ok := spreadBase(meta.Val("recipeState"))
+	if !ok {
+		return errDefer
+	}
+	state.Set(recipeID, value)
+	meta.Set("recipeState", state)
+	updates := jsonx.NewObject()
+	updates.Set("metadata", meta)
+	_, err = updateRow(tx, threadID, updates, true)
+	return err
 }
