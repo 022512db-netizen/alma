@@ -11173,3 +11173,38 @@ handed back to /turn/tool.
   truncated stream with the traced fallback, stop; node golden, go,
   go-proxy and kill switch green; dropping the step reason's normalization
   ⇒ red in go mode).
+- Plugin-provider account routes: POST /api/providers/:id/authenticate and
+  /logout, GET /api/providers/:id/accounts, DELETE .../accounts/:accountId
+  and POST .../refresh-quotas are Go's for an id that is not a plugin
+  provider's (providers/pluginroutes.go; ALMA_NODE_PROVIDER_PLUGIN_ROUTES=1
+  keeps all five in Node): each handler's first step is isPluginProvider
+  (the id starts with "plugin:"), and Go answers its 400 {error:'Not a
+  plugin provider'}. A plugin id goes to Node: everything past the check
+  (supportsMultiAccount, authenticate, getAccounts, removeAccount,
+  refreshQuotas and the provider_updated broadcast) is the plugin's own JS
+  in Node's plugin host, which is what Node stays for. A request with a
+  body goes to Node too (express.json may reject it first). Tests:
+  pluginroutes_test.go (ids, a %-encoded "plugin:", a body, the kill
+  switch); contract TestProviderPluginRoutesRejectNonPlugin and
+  TestProviderPluginRoutesUnknownPlugin green in node, go, go-proxy and
+  the kill switch; answering 400 for plugin ids too ⇒ red in go mode.
+- Left in Node after the low-frequency sweep (each reads state that exists
+  only inside the Node process, so a Go handler would only be a bridge
+  call; they move with their owners):
+  - GET /api/feishu/status and GET /api/weixin/status: the live bridges'
+    getStatus (the bots run in Node; B95).
+  - GET /api/local-embeddings/progress: the embedding worker's in-memory
+    download progress (B81).
+  - GET /api/tts/speech/events: the SSE of the speech runtime's emitter.
+  - POST /api/reaction/set: past its 400 for a missing emoji, it calls the
+    pending-reaction closure a running Telegram turn installed
+    (tools/setReaction.ts); Go answering only the 400 would split one
+    request between two servers for no gain, so it stays whole.
+  - GET /api/threads/:threadId/subagents/live: the running turns'
+    subagentAccumulators.
+  - POST .../github/pr/:number/checkout (see "Workspace PR by number").
+  - Skipped: team-host (electron/team/host.ts, ~500 lines: a second
+    listener on its own port for team members, with the invite page and
+    member identity) and herdr-remote (electron/herdr-remote, ~970 lines:
+    the relayed herdr HTTP and WebSocket sessions). Each is a stateful
+    subsystem rather than a low-frequency route and needs its own plan.
