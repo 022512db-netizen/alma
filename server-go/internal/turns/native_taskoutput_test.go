@@ -36,6 +36,19 @@ func (b *consumedBridge) got() []string {
 	return append([]string(nil), b.ids...)
 }
 
+// waitGot returns the ids once n have arrived: bashNotify sends "consumed"
+// through its async queue, so they land after taskOutputRun returns.
+func (b *consumedBridge) waitGot(n int) []string {
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		got := b.got()
+		if len(got) >= n || time.Now().After(deadline) {
+			return got
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 func mirrorPush(t *testing.T, m *tasks.Mirror, body any) {
 	t.Helper()
 	raw, _ := json.Marshal(body)
@@ -98,7 +111,7 @@ func TestNativeTaskOutput(t *testing.T) {
 	if time.Since(start) > 5*time.Second || jsonOf(t, out) != `{"task_id":"fg","status":"running","output":"Task is still running...","error":null,"createdAt":"c","updatedAt":"u"}` {
 		t.Fatalf("fg: %s", jsonOf(t, out))
 	}
-	if got := bb.got(); len(got) != 2 || got[0] != "done" || got[1] != "empty" {
+	if got := bb.waitGot(2); len(got) != 2 || got[0] != "done" || got[1] != "empty" {
 		t.Fatalf("consumed %v", got)
 	}
 
