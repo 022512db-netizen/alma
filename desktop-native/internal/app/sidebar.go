@@ -116,6 +116,10 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 	if !a.selectMode || collapsed {
 		rows = a.sbRows()
 	}
+	var work []int
+	if !a.selectMode && !collapsed {
+		work, rows = a.inboxSplit(rows) // ux_inbox.go: background work folds into Working
+	}
 	mo := &a.sb.mo
 	mo.shown = rows
 	a.ux20RevealCurrent(rows)
@@ -125,6 +129,16 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 		}
 		if pers {
 			a.sbPersonalCard(c, p) // sidebar_personal.go
+		}
+		if len(work) > 0 {
+			a.inboxHeader(c, p, len(work))
+			if inbox.open {
+				for _, ri := range work {
+					if t := a.sbThread(ri); t != nil {
+						a.threadRow(c, p, t, false)
+					}
+				}
+			}
 		}
 		ui.List(c, &a.threadList, len(rows), func(i int) {
 			if i >= len(rows) {

@@ -1,0 +1,125 @@
+package app
+
+import (
+	"strconv"
+	"time"
+
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+	"github.com/egoist/mygo/ui"
+)
+
+// The time-sorted sidebar is an inbox, after T3Code's: a thread an agent
+// is working on in the background folds into a Working group at the top,
+// closed by default, so a fleet of agents moving through their steps
+// doesn't keep reshuffling the list under the user. A thread leaves the
+// group when it needs the user: its run ends (it is back at the top of the
+// list, unread), or it asks for an approval or an answer, or it failed.
+// The open thread never folds, and a thread that has just stopped stays
+// folded inboxHold longer, so one that goes straight into its next step
+// (a background wake, a queued message) doesn't flicker out and back.
+
+const inboxHold = 2 * time.Second
+
+type inboxState struct {
+	open   bool                 // the group shown expanded
+	held   map[string]time.Time // stopped working, folded until then
+	folded map[string]bool      // last frame's fold
+	timer  *time.Timer          // redraws when a hold runs out
+	work   []int                // this frame's folded rows
+	rest   []int                // this frame's other rows
+}
+
+var inbox inboxState
+
+// inboxFolds reports whether thread id folds into Working now.
+func (a *App) inboxFolds(id string, now time.Time) bool {
+	if id == "" || id == a.current {
+		return false
+	}
+	if sbWaitingCounts != nil {
+		if ap, q := sbWaitingCounts(a, id); ap > 0 || q > 0 {
+			return false // it needs the user
+		}
+	}
+	if a.ux26Failed(id) {
+		return false
+	}
+	if a.generating[id] {
+		return true
+	}
+	until, ok := inbox.held[id]
+	return ok && now.Before(until)
+}
+
+// inboxSplit parts the rows into the Working group and the rest.
+func (a *App) inboxSplit(rows []int) (work, rest []int) {
+	st := &inbox
+	if st.held == nil {
+		st.held, st.folded = map[string]time.Time{}, map[string]bool{}
+	}
+	now := time.Now()
+	work, rest = st.work[:0], st.rest[:0]
+	next := map[string]bool{}
+	for _, ri := range rows {
+		if ri < 0 || ri >= len(a.threads) { // a ghost: a deleted row lifting away
+			rest = append(rest, ri)
+			continue
+		}
+		id := a.threads[ri].ID
+		if st.folded[id] && !a.generating[id] {
+			if _, ok := st.held[id]; !ok {
+				st.held[id] = now.Add(inboxHold)
+				a.inboxWake()
+			}
+		} else if a.generating[id] {
+			delete(st.held, id)
+		}
+		if a.inboxFolds(id, now) {
+			work = append(work, ri)
+			next[id] = true
+		} else {
+			rest = append(rest, ri)
+		}
+	}
+	for id, until := range st.held {
+		if !now.Before(until) || !next[id] {
+			delete(st.held, id)
+		}
+	}
+	st.folded, st.work, st.rest = next, work, rest
+	return work, rest
+}
+
+// inboxWake asks for a frame once the hold runs out.
+func (a *App) inboxWake() {
+	if inbox.timer != nil {
+		inbox.timer.Stop()
+	}
+	inbox.timer = time.AfterFunc(inboxHold+50*time.Millisecond, func() { a.update(func() {}) })
+}
+
+// inboxHeader is the Working group's row: chevron, spinner, label, count.
+func (a *App) inboxHeader(c *ui.Context, p *theme.Palette, n int) {
+	label := i18n.T("sidebar.working", "Working")
+	b := ui.ButtonBase(c.Key("inbox-working")).Radius(radiusXl).Padding(4.875, 9.75).Gap(6.5).AlignItems(ui.Center).Label(label).Margin(0, 0, 3.25, 0)
+	fg := p.MutedForeground
+	if b.Hovered() {
+		fg = p.Foreground
+	}
+	b.Transition(colorFade(hoverDuration))
+	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+	b.Children(func() {
+		ch := sbIChevronRight
+		if inbox.open {
+			ch = sbIChevronDown
+		}
+		ui.Icon(c, ch).Size(12, 12).TextColor(fg).Shrink(0)
+		ui.Text(c, label).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(fg)
+		ui.Spinner(c).FontSize(textXs).LineHeight(lhXs).TextColor(fg)
+		ui.Text(c, strconv.Itoa(n)).FontSize(10).LineHeight(1.3).FontFeatures("tnum").TextColor(fg).NoWrap()
+	})
+	if b.Clicked() {
+		inbox.open = !inbox.open
+	}
+}

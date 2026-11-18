@@ -3324,6 +3324,7 @@
         }
     },
     "sidebar": {
+        "working": "进行中",
         "card": {
             "approval": "等待你批准",
             "question": "等待你回答",

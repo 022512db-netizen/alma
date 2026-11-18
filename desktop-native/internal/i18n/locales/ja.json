@@ -3215,6 +3215,7 @@
         }
     },
     "sidebar": {
+        "working": "作業中",
         "card": {
             "approval": "承認待ち",
             "question": "回答待ち",

@@ -3326,6 +3326,7 @@
         }
     },
     "sidebar": {
+        "working": "Working",
         "card": {
             "approval": "Waiting for your approval",
             "question": "Waiting for your answer",
