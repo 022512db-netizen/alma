@@ -910,7 +910,7 @@ private struct AgentChatView: View {
             .scrollDismissesKeyboard(.interactively)
             // A tap on the conversation puts the keyboard away, as in Alma's own chats.
             .simultaneousGesture(TapGesture().onEnded { hideKeyboard() })
-            .chatScrollEdges()
+            .chatScrollEdges(bottom: false)
             .onRestPastEnd { proxy.scrollTo("bottom", anchor: .bottom) }
             .environment(\.herdrPaneID, model.paneID)
             #if DEBUG

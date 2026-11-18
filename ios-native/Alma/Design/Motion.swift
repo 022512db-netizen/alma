@@ -143,7 +143,8 @@ extension View {
     /// bar, so both ends come from one renderer (a gradient painted in the
     /// page colour only ever read as a flat wash next to the top's blur).
     /// Before 26.1 the rows fade into the page, over a short run. Without
-    /// `page`, a frosted fade. (The chat turns the 26.1+ edge effect off
+    /// `page`, glass that thickens downward (`BottomGlassFade`), drawn by
+    /// us on 26.1+ too. (The chat turns the 26.1+ edge effect off
     /// with `chatScrollEdges(bottom: false)`: the composer sits on the rows.)
     func bottomBand<Band: View>(page: Color? = nil, @ViewBuilder _ band: () -> Band) -> some View {
         modifier(BottomBand(page: page, band: band()))
@@ -353,34 +354,86 @@ private struct BottomBand<Band: View>: ViewModifier {
 
     // AnyView and 26.1 for the reason FloatingChrome gives.
     func body(content: Content) -> AnyView {
-        if #available(iOS 26.1, *), page != nil {
-            return AnyView(content.safeAreaBar(edge: .bottom, spacing: 0) { band })
+        if #available(iOS 26.1, *) {
+            if page != nil {
+                return AnyView(content.safeAreaBar(edge: .bottom, spacing: 0) { band })
+            }
+            // Our own glass, not the system's edge effect (the scroll view
+            // hides that: `chatScrollEdges(bottom: false)`), which lifted
+            // the dark page to a flat grey under the composer.
+            return AnyView(content.safeAreaBar(edge: .bottom, spacing: 0) {
+                band.background(alignment: .top) { BottomGlassFade() }
+            })
         }
         return AnyView(content.safeAreaInset(edge: .bottom, spacing: 0) {
             band.background(alignment: .top) {
-                if let page { BottomPageFade(page: page) } else { BottomEdgeFade() }
+                if let page { BottomPageFade(page: page) } else { BottomGlassFade() }
             }
         })
     }
 }
 
-/// Behind a bottom band: frosted where the band is, fading out above it.
-private struct BottomEdgeFade: View {
+/// Behind a bottom band: glass that thickens downward. The rows blur
+/// more the lower they go (frost ramping in down the fade), under a wash
+/// of the page's own hue, so the band keeps the page's colour and depth
+/// instead of lifting to the material's grey.
+private struct BottomGlassFade: View {
+    static let lead: CGFloat = 32
+    static let run: CGFloat = 96
+    /// The wash: the page's hue a step darker in dark mode, where the
+    /// frost lifts what it covers; half over the frost, it lands back on
+    /// the page's own colour.
+    static let wash = Theme.dyn(0xffffff, 0x161a22)
+
     var body: some View {
+        ZStack {
+            // Progressive blur: frost that ramps in down the fade.
+            frost(from: 0.0, to: 0.8)
+            // The wash over the frost: eased, so no line shows
+            // where it starts, and never fully opaque, so the blur reads.
+            ramp([
+                .init(color: Self.wash.opacity(0), location: 0),
+                .init(color: Self.wash.opacity(0.2), location: 0.35),
+                .init(color: Self.wash.opacity(0.4), location: 0.7),
+                .init(color: Self.wash.opacity(0.5), location: 1),
+            ], tail: Self.wash.opacity(0.5))
+            // A faint sheen through the middle of the ramp: the glass catching light.
+            VStack(spacing: 0) {
+                LinearGradient(stops: [
+                    .init(color: .white.opacity(0), location: 0.3),
+                    .init(color: .white.opacity(0.035), location: 0.5),
+                    .init(color: .white.opacity(0), location: 0.75),
+                ], startPoint: .top, endPoint: .bottom)
+                .frame(height: Self.run)
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(.top, -Self.lead)
+        // Sideways (a Duo's rail on the right, an iPhone's sensor
+        // housing on either side) the window keeps horizontal insets:
+        // stopping at them left a hard vertical seam against the bare
+        // page beside it.
+        .ignoresSafeArea(edges: [.bottom, .horizontal])
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// A frosted layer fading in between two points of the ramp, solid below it.
+    private func frost(from: CGFloat, to: CGFloat) -> some View {
         Rectangle()
             .fill(.ultraThinMaterial)
             .mask {
-                LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.4)],
-                               startPoint: .top, endPoint: .bottom)
+                ramp([.init(color: .clear, location: from), .init(color: .black, location: to)], tail: .black)
             }
-            .padding(.top, -20)
-            // Sideways (a Duo's rail on the right, an iPhone's sensor
-            // housing on either side) the window keeps horizontal insets:
-            // stopping at them left the frost a hard vertical seam against
-            // the bare page beside it.
-            .ignoresSafeArea(edges: [.bottom, .horizontal])
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+    }
+
+    /// A fixed-length ramp, then `tail` for the rest of the band: a taller
+    /// band (the key strip) doesn't stretch the fade.
+    private func ramp(_ stops: [Gradient.Stop], tail: Color) -> some View {
+        VStack(spacing: 0) {
+            LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom).frame(height: Self.run)
+            tail
+        }
     }
 }
 
