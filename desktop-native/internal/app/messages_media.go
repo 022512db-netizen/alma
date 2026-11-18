@@ -178,10 +178,11 @@ func (a *App) msgImage(c *ui.Context, p *theme.Palette, ts *threadState, u, file
 	if w <= 0 || h <= 0 {
 		return
 	}
-	if maxH > 0 && h > maxH {
-		w, h = w*maxH/h, maxH
-	}
+	w, h, sliver := msgImgBox(w, h, maxH)
 	img := ui.Image(c, pic.src).Width(w).AspectRatio(w / h).MaxWidthPercent(100).Radius(radius).Label("Image").Cursor(ui.CursorPointer)
+	if sliver {
+		img.Fit(ui.Contain).Background(p.Muted) // ux_imgsliver.go
+	}
 	if border {
 		img.Border(1, p.Border)
 	}
