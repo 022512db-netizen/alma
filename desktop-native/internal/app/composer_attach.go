@@ -51,6 +51,8 @@ func cmpMediaType(name string) string {
 		return "application/vnd.ms-powerpoint"
 	case ".pptx":
 		return "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+	case ".heic", ".heif", ".avif": // ux_heic.go: not in every system's table
+		return "image/" + ext[1:]
 	}
 	if t := mime.TypeByExtension(ext); t != "" {
 		if i := strings.IndexByte(t, ';'); i >= 0 {
@@ -138,6 +140,12 @@ func (a *App) cmpAddImage(key, name string, data []byte, mediaType string, size 
 	go func() {
 		// d1_image_slices.go (ecab774a): a long image is cut into readable
 		// slices, attached in order; one slice keeps the original name.
+		data, mt := data, mediaType
+		if !imgDecodable(data) { // ux_heic.go: HEIC, AVIF…
+			if j, err := osTranscodeJPEG(data); err == nil {
+				data, mt = j, "image/jpeg"
+			}
+		}
 		parts, err := d1CompressSlices(data)
 		if err != nil {
 			fail()
@@ -154,7 +162,7 @@ func (a *App) cmpAddImage(key, name string, data []byte, mediaType string, size 
 			if part.Thumb != nil {
 				src = ui.NewBitmap(part.Thumb)
 			}
-			at := &cmpAtt{name: name, mediaType: mediaType, size: size, dataURL: up.URL, thumb: src}
+			at := &cmpAtt{name: name, mediaType: mt, size: size, dataURL: up.URL, thumb: src}
 			if len(parts) > 1 {
 				at.name, at.mediaType, at.size = d1SliceName(name, i, len(parts)), "image/jpeg", int64(len(part.JPEG))
 			}

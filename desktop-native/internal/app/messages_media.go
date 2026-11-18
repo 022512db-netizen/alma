@@ -537,5 +537,11 @@ func msgDecodeSafe(b []byte) (src ui.ImageSource, err error) {
 			src, err = nil, fmt.Errorf("decode image: %v", r)
 		}
 	}()
-	return ui.DecodeImage(b)
+	src, err = ui.DecodeImage(b)
+	if err != nil && !imgDecodable(b) { // ux_heic.go: HEIC, AVIF…
+		if j, jerr := osTranscodeJPEG(b); jerr == nil {
+			return ui.DecodeImage(j)
+		}
+	}
+	return src, err
 }
