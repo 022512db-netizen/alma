@@ -25704,6 +25704,7 @@ Never:
             totalUsage,
             allSteps,
             cacheWriteInputTokens,
+            usageRecordByGo,
         } = outcome;
 
         const timeToFirstTokenMs = firstTokenTimestamp != null ? firstTokenTimestamp - generationRequestedAt : undefined;
@@ -25875,7 +25876,8 @@ Never:
         }
 
         // Defer usage record save: not user-visible, no need to block the WS flush.
-        if (hasMetadataChange && postGenMetadata.usage && totalUsage && messageStorageId) {
+        // go-bridge(turn-finish): a Go turn writes this row itself once finalize has run.
+        if (hasMetadataChange && postGenMetadata.usage && totalUsage && messageStorageId && !usageRecordByGo) {
             const usageTimestamp = updatedMessage?.timestamp || new Date().toISOString();
             const usageMessageId: string = messageStorageId;
             setImmediate(() => {

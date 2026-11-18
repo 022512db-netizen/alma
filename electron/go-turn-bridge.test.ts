@@ -9,6 +9,7 @@ import {
     type GoTurnHost,
     compactOverheadForWire,
     deserializeError,
+    deserializeOutcome,
     goClaimAgrees,
     goTurnProxyPortBlocks,
     goTurnToolBlocker,
@@ -1556,5 +1557,14 @@ describe('goTurnProxyPortBlocks (#7)', () => {
         const fromGo = deserializeError({ message: 'Invalid URL', name: 'TypeError', code: 'ERR_INVALID_URL' });
         expect(String(fromGo)).toBe(String(thrown));
         expect(toPublicGenerationError(fromGo)).toEqual(toPublicGenerationError(thrown));
+    });
+});
+
+describe('deserializeOutcome', () => {
+    it('carries usageRecordByGo only when Go writes the usage row', () => {
+        const base = { messageStorageId: 't1--a', uiMessageId: 'a', totalUsage: { inputTokens: 1 } };
+        expect(deserializeOutcome({ ...base, usageRecordByGo: true }, 0).usageRecordByGo).toBe(true);
+        expect('usageRecordByGo' in deserializeOutcome(base, 0)).toBe(false);
+        expect('usageRecordByGo' in deserializeOutcome({ ...base, usageRecordByGo: 'yes' }, 0)).toBe(false);
     });
 });

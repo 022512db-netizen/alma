@@ -691,6 +691,7 @@ func (t *turn) run() {
 	t.mu.Unlock()
 	if outcome != nil {
 		req.CapturedError = capturedErr
+		outcome.UsageRecordByGo = usageRecordInGo() && t.r.DB != nil && t.r.DB() != nil
 	}
 	// Only an error path reads turn.lastSentModelMessages
 	// (thinkingBindingRejectionError).
@@ -707,6 +708,7 @@ func (t *turn) run() {
 		}
 	}
 	resp, err := t.r.Bridge.TurnFinish(ctx, req)
+	t.finishUsageRecord(outcome, resp, err)
 	switch {
 	case err != nil:
 		log.Printf("[turns] go turn %s: finish failed: %v", p.TurnID, err)

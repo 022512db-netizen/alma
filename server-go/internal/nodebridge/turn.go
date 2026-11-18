@@ -475,6 +475,9 @@ type TurnOutcome struct {
 	TotalUsage               json.RawMessage `json:"totalUsage,omitempty"`
 	AllSteps                 json.RawMessage `json:"allSteps,omitempty"`
 	CacheWriteInputTokens    *float64        `json:"cacheWriteInputTokens,omitempty"`
+	// UsageRecordByGo: Go writes the turn's usage_records row once
+	// /turn/finish answers, so finalizeTurn skips its deferred save.
+	UsageRecordByGo bool `json:"usageRecordByGo,omitempty"`
 }
 
 // TurnError is a failed attempt as Node's error path classifies it.

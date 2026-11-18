@@ -285,6 +285,8 @@ export interface StreamTurnOutcome {
     allSteps: any[];
     /** Anthropic cache-creation tokens from provider metadata. */
     cacheWriteInputTokens: number | undefined;
+    /** go-bridge(turn-finish): a Go turn writes its own usage_records row after finalize (server-go/internal/turns/usagerecord.go). */
+    usageRecordByGo?: boolean;
 }
 
 /**

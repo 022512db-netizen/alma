@@ -10974,3 +10974,21 @@ handed back to /turn/tool.
   `new URL('http://127.0.0.1:8080.5')`'s); contract TestB5ProxyPortTurn
   (http, https, loopback; node golden, go and kill-switch green; dropping
   the code ⇒ red in go mode).
+
+- Turn finish, part 1 (usage record): a Go turn's usage_records row is Go's
+  (internal/turns/usagerecord.go; ALMA_NODE_USAGE_RECORD=1 keeps it in
+  Node). finalizeTurn's deferred saveUsageRecord ran when postGenMetadata.usage
+  was written (totalUsage there plus a count, a cache-write count or a
+  first-token/last-stream time); Go sends outcome.usageRecordByGo, Node
+  skips the save, and Go writes the same row once /turn/finish answers
+  without `aborted` (finalize ran): id usage_<row>, model/provider from
+  prepare's ids, the date and timestamp from the assistant row's timestamp
+  (now when it is gone), counts ?? 0, totalTokens ?? in + out, and an upsert
+  of the counts. Contract: ct_turn_usage_go_test.go (text turn, two-step
+  tool turn, stopped turn with no row; node / go / go-proxy and the kill
+  switch). Still Node's in finalizeTurn: the stuck-part fix and metadata
+  write (message_updated), live compaction, generation_completed,
+  notifications, archive, plugin didReceive, context usage, memories,
+  suggestions, end resources, skill extraction, title scheduling, and the
+  turn-end fan-out (goal, recipes, crystal, brief) in
+  applyThreadSyncSideEffects.

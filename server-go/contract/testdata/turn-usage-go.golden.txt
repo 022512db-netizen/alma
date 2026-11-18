@@ -1,0 +1,10 @@
+finished text
+  usage id=usage_<id4> message=<id4> thread=<id2> model=<id1>:mock-custom provider=<id1>
+  usage in=120 out=30 cached=40 cacheWrite=0 reasoning=7 total=150 types=integer,integer,integer
+  usage timestamp is the row's: true, date is its day: true, created_at ISO: true
+finished tool turn
+  usage id=usage_<id7> message=<id7> thread=<id5> model=<id1>:mock-custom provider=<id1>
+  usage in=200 out=11 cached=0 cacheWrite=0 reasoning=0 total=211 types=integer,integer,integer
+  usage timestamp is the row's: true, date is its day: true, created_at ISO: true
+stopped turn
+  usage rows 0
