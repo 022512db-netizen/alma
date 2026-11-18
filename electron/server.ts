@@ -3165,8 +3165,10 @@ useGoSubagentNativeTools(ctx => {
 // go-bridge(tasks): the Go server keeps a copy of taskManager's records
 // (go-tasks-mirror.ts); its agents routes and TaskOutput read it.
 const GO_TASKS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TASKS_URL) || '';
+const GO_TASKS_STORE = process.env.ALMA_GO_TASKS_STORE === '1';
 delete process.env.ALMA_GO_TASKS_URL;
-if (GO_TASKS_URL) startGoTasksMirror(body => goBridgePost(GO_TASKS_URL, '/__alma_go/tasks/mirror', body));
+delete process.env.ALMA_GO_TASKS_STORE;
+if (GO_TASKS_URL) startGoTasksMirror(body => goBridgePost(GO_TASKS_URL, '/__alma_go/tasks/mirror', body), { store: GO_TASKS_STORE });
 // go-bridge(tool-analysis): the turns' auto tool selection runs in Go.
 const GO_TOOL_ANALYSIS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TOOL_ANALYSIS_URL) || '';
 delete process.env.ALMA_GO_TOOL_ANALYSIS_URL;

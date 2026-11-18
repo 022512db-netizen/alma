@@ -3,7 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const tasks = new Map<string, Record<string, any>>();
 const running = new Set<string>();
 let listener: ((id: string, messagesOnly: boolean) => void) | null = null;
+let persistence: { persist(): void; log(id: string, line: string): void } | null = null;
+const local: string[] = [];
 vi.mock('./tools/taskManager', () => ({
+    setTaskPersistence: (p: typeof persistence) => {
+        persistence = p;
+    },
+    persistTasksLocally: () => local.push('persist'),
+    appendTaskLogLocally: (id: string, line: string) => local.push(`${id}:${line}`),
     listTasks: () => [...tasks.values()],
     getTask: (id: string) => tasks.get(id),
     isTaskAgentRunning: (id: string) => running.has(id),
@@ -21,6 +28,7 @@ describe('go-tasks-mirror', () => {
         stopGoTasksMirror();
         tasks.clear();
         running.clear();
+        local.length = 0;
     });
 
     it('sends a snapshot, then each change in order', async () => {
@@ -92,5 +100,72 @@ describe('go-tasks-mirror', () => {
             },
         ]);
         warn.mockRestore();
+    });
+
+    it('asks Go to write tasks.json and the logs when it stores them', async () => {
+        tasks.set('a', { id: 'a' });
+        const bodies: any[] = [];
+        startGoTasksMirror(async b => bodies.push(b), { store: true });
+        await tick();
+        expect(persistence).not.toBeNull();
+        tasks.set('a', { id: 'a', status: 'running' });
+        persistence!.persist();
+        persistence!.log('a', '{"n":1}\n');
+        listener!('a', false);
+        await tick();
+        expect(bodies[1]).toEqual({
+            records: [{ id: 'a', text: '{"id":"a","status":"running"}', listText: '{"id":"a","status":"running"}', running: false }],
+            persist: true,
+            logs: [{ id: 'a', line: '{"n":1}\n' }],
+        });
+        // Log lines alone wait with the log entries.
+        vi.useFakeTimers();
+        try {
+            persistence!.log('a', '{"n":2}\n');
+            await vi.advanceTimersByTimeAsync(300);
+        } finally {
+            vi.useRealTimers();
+        }
+        await tick();
+        expect(bodies[2]).toEqual({ records: [], logs: [{ id: 'a', line: '{"n":2}\n' }] });
+        expect(local).toEqual([]);
+        stopGoTasksMirror();
+        expect(persistence).toBeNull();
+    });
+
+    it('writes locally from the push Go could not write on', async () => {
+        tasks.set('a', { id: 'a' });
+        let fail = false;
+        const bodies: any[] = [];
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        startGoTasksMirror(
+            async b => {
+                if (fail) {
+                    fail = false;
+                    throw new Error('HTTP 500');
+                }
+                bodies.push(b);
+            },
+            { store: true }
+        );
+        await tick();
+        fail = true;
+        persistence!.log('a', 'L1\n');
+        persistence!.persist();
+        await tick();
+        await tick();
+        expect(local).toEqual(['a:L1\n', 'persist']);
+        expect(persistence).toBeNull();
+        // The next push is a snapshot again, without writes for Go.
+        listener!('a', false);
+        await tick();
+        await tick();
+        expect(bodies.at(-1)).toEqual({ snapshot: true, records: [{ id: 'a', text: '{"id":"a"}', listText: '{"id":"a"}', running: false }] });
+        warn.mockRestore();
+    });
+
+    it('does not ask Go to write without the handshake', async () => {
+        startGoTasksMirror(async () => {});
+        expect(persistence).toBeNull();
     });
 });

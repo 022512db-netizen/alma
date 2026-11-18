@@ -182,7 +182,23 @@ export function isTaskAgentRunning(taskId: string): boolean {
 
 // ─── Persistence ────────────────────────────────────────────
 
+// go-bridge(tasks): when the Go server writes these files (go-tasks-mirror.ts,
+// server-go/internal/tasks/store.go), persistTasks and the log appends ask it
+// to; a push it could not write comes back to persistTasksLocally and
+// appendTaskLogLocally.
+type TaskPersistence = { persist(): void; log(taskId: string, line: string): void };
+let persistence: TaskPersistence | null = null;
+
+export function setTaskPersistence(p: TaskPersistence | null): void {
+    persistence = p;
+}
+
 function persistTasks(): void {
+    if (persistence) persistence.persist();
+    else persistTasksLocally();
+}
+
+export function persistTasksLocally(): void {
     try {
         if (!existsSync(TASKS_DIR)) mkdirSync(TASKS_DIR, { recursive: true });
         // Only persist recent tasks (last 7 days) to avoid unbounded growth
@@ -359,9 +375,18 @@ export function appendTaskMessage(taskId: string, role: string, content: string)
     changed(taskId, true);
 
     // Append to per-task JSONL file on disk (survives restarts)
+    appendTaskLog(taskId, JSON.stringify(entry) + '\n');
+}
+
+function appendTaskLog(taskId: string, line: string): void {
+    if (persistence) persistence.log(taskId, line);
+    else appendTaskLogLocally(taskId, line);
+}
+
+export function appendTaskLogLocally(taskId: string, line: string): void {
     try {
         if (!existsSync(TASK_LOGS_DIR)) mkdirSync(TASK_LOGS_DIR, { recursive: true });
-        appendFileSync(join(TASK_LOGS_DIR, `${taskId}.jsonl`), JSON.stringify(entry) + '\n');
+        appendFileSync(join(TASK_LOGS_DIR, `${taskId}.jsonl`), line);
     } catch (err) {
         console.error(`[TaskManager] Failed to append log for ${taskId}:`, err);
     }
@@ -390,12 +415,7 @@ export function flushLastTaskMessage(taskId: string): void {
     const existing = tasks.get(taskId);
     if (!existing?.messages?.length) return;
     const last = existing.messages[existing.messages.length - 1];
-    try {
-        if (!existsSync(TASK_LOGS_DIR)) mkdirSync(TASK_LOGS_DIR, { recursive: true });
-        appendFileSync(join(TASK_LOGS_DIR, `${taskId}.jsonl`), JSON.stringify(last) + '\n');
-    } catch (err) {
-        console.error(`[TaskManager] Failed to flush log for ${taskId}:`, err);
-    }
+    appendTaskLog(taskId, JSON.stringify(last) + '\n');
 }
 
 /** Read persisted log entries for a task from disk. */

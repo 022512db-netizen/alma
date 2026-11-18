@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -14,14 +15,30 @@ import (
 func tasksChildEnv(env []string, port int) []string {
 	out := env[:0:0]
 	for _, kv := range env {
-		if !strings.HasPrefix(kv, tasks.Env+"=") {
+		if !strings.HasPrefix(kv, tasks.Env+"=") && !strings.HasPrefix(kv, tasks.StoreEnv+"=") {
 			out = append(out, kv)
 		}
 	}
 	if os.Getenv("ALMA_NODE_TASKS") != "1" {
 		out = append(out, tasks.Env+"=http://127.0.0.1:"+strconv.Itoa(port))
+		if tasksStoreDir() != "" {
+			out = append(out, tasks.StoreEnv+"=1")
+		}
 	}
 	return out
+}
+
+// tasksStoreDir is where Go writes taskManager's records
+// (~/.config/alma/tasks); empty under ALMA_NODE_TASK_STORE=1.
+func tasksStoreDir() string {
+	if os.Getenv("ALMA_NODE_TASK_STORE") == "1" {
+		return ""
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".config", "alma", "tasks")
 }
 
 // agentTasks is listTasks() without messages: Go's copy once Node's

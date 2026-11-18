@@ -249,7 +249,7 @@ func New(cfg Config) *Server {
 	if s.Registry.Enabled(memories.Group) {
 		cfg.Child.Env = memories.RetrievalChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	}
-	s.taskMirror = &tasks.Mirror{}
+	s.taskMirror = &tasks.Mirror{Dir: tasksStoreDir()}
 	userReady := cfg.Child.OnReady
 	cfg.Child.OnReady = func(port int) {
 		s.openDB()

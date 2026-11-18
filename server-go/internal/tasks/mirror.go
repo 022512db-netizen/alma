@@ -17,6 +17,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 	"sync"
@@ -37,6 +38,11 @@ type rec struct {
 
 // Mirror is the copy. The zero value is ready to receive.
 type Mirror struct {
+	// Dir is ~/.config/alma/tasks when Go writes the records to disk
+	// (store.go); empty, pushes are only kept in memory.
+	Dir string
+
+	ioMu    sync.Mutex
 	mu      sync.Mutex
 	ready   bool
 	order   []string
@@ -56,6 +62,10 @@ type push struct {
 	Records  []pushRecord `json:"records"`
 	// Running changes only the running flag of records already known.
 	Running map[string]bool `json:"running"`
+	// Persist asks for tasks.json to be written from the copy once the
+	// records are in; Logs are lines for the tasks' JSONL logs (store.go).
+	Persist bool      `json:"persist"`
+	Logs    []logLine `json:"logs"`
 }
 
 // ServeHTTP takes one push from Node.
@@ -73,6 +83,13 @@ func (m *Mirror) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	m.apply(&p)
 	w.Header().Set("Content-Type", "application/json")
+	if err := m.store(&p); err != nil {
+		// Node writes this push's lines and tasks.json itself.
+		log.Printf("[tasks] store: %v", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":"tasks store failed"}`))
+		return
+	}
 	_, _ = w.Write([]byte(`{}`))
 }
 

@@ -10490,5 +10490,16 @@ handed back to /turn/tool.
   turn's goNativeSkillsConfig for executeAgent's thread, so the project
   boundary is the same). Contract: TestCtSubagentNativeTools' call_sn_skill
   and call_sn_skill_missing.
-- Next: the Task tool itself (task records, crew context, model
-  resolution), the rest of compact, tool approvals.
+- Task records are written by Go: tasks.json (the last 7 days,
+  JSON.stringify(recent, null, 2) from the mirror's copy) and the
+  logs/<id>.jsonl appends (internal/tasks/store.go). Go sets
+  ALMA_GO_TASKS_STORE=1; Node's taskManager keeps its in-memory map and
+  sends `persist` and `logs` with its mirror pushes (setTaskPersistence).
+  A push Go fails to write (500, or the post throws) is written by Node,
+  and Node writes locally from then on. Kill switch:
+  ALMA_NODE_TASK_STORE=1. Contract: TestCtTaskStore (sabotaged store ⇒
+  red in go mode).
+- Next: Task input resolution in Go (managed agent, project boundary,
+  model), the subagent system prompt, then a Go-native Task path (crew
+  context, progress on the parent's tool part, traces); the rest of
+  compact, tool approvals.
