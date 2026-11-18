@@ -232,9 +232,33 @@ func (up *Update) Install(ctx context.Context, progress func(done, total int64))
 	return nil
 }
 
-func (u *Updater) download(ctx context.Context, up *Update, dst string, progress func(done, total int64)) error {
+// StallTimeout is how long a download may go without a byte before it
+// gives up, so a dead connection ends in an error the user can retry
+// instead of "Downloading…" forever (T3Code #26244).
+var StallTimeout = 60 * time.Second
+
+// ErrStalled is a download that received nothing for StallTimeout.
+var ErrStalled = errors.New("nupdate: the download stalled (no data for a while); try again")
+
+func (u *Updater) download(ctx context.Context, up *Update, dst string, progress func(done, total int64)) (err error) {
 	u.c3InFlight.Add(1)
 	defer u.c3InFlight.Add(-1)
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	idle := time.AfterFunc(StallTimeout, func() { stop(ErrStalled) })
+	defer idle.Stop()
+	defer func() {
+		if err != nil && errors.Is(context.Cause(ctx), ErrStalled) {
+			err = ErrStalled
+		}
+	}()
+	inner := progress
+	progress = func(done, total int64) {
+		idle.Reset(StallTimeout)
+		if inner != nil {
+			inner(done, total)
+		}
+	}
 	if err := u.c3Download(ctx, up, dst, progress); err == nil {
 		return nil
 	} else if ctx.Err() != nil {
