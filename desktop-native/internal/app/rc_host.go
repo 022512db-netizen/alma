@@ -269,6 +269,13 @@ func (a *App) rcSync() {
 		a.settingsTree = p.settingsTree
 		a.sidebarMode = p.sidebarMode
 		a.incognito = p.incognito
+		// One window, one sidebar width: Alma on another computer and
+		// herdr on this one share it, so switching sides doesn't jump
+		// (pseudoyu: each side kept its own width and the chat overlapped).
+		if !a.sb.resizing && p.sb.width > 0 { // 0: this computer's sidebar not laid out yet
+			a.sb.width, a.sb.widthSaved = p.sb.width, p.sb.widthSaved
+			a.sidebarWidth = p.sidebarWidth
+		}
 		return
 	}
 	if id := a.rc.pending; id != "" {

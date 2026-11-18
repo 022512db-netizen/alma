@@ -184,13 +184,23 @@ func (a *App) sbResizeHandle(c *ui.Context, p *theme.Palette) {
 	} else if s.resizing {
 		s.resizing = false
 		if s.width != s.widthSaved {
-			s.widthSaved = s.width
-			a.sbSaveUI(map[string]any{"sidebarWidth": s.width})
+			a.sbSaveWidth(s.width)
 		}
 	}
 	if h.DoubleClicked() {
-		s.width = 256
-		s.widthSaved = s.width
-		a.sbSaveUI(map[string]any{"sidebarWidth": s.width})
+		a.sbSaveWidth(256)
 	}
+}
+
+// sbSaveWidth keeps a sidebar width. The width is the window's: a remote
+// computer's chat (rc_host.go) hands it to this computer's App, which
+// saves it here and gives it back to every side on the next frame.
+func (a *App) sbSaveWidth(w float32) {
+	a.sb.width, a.sb.widthSaved = w, w
+	if r := a.rcRoot(); r != a {
+		r.sb.width, r.sb.widthSaved = w, w
+		r.sbSaveUI(map[string]any{"sidebarWidth": w})
+		return
+	}
+	a.sbSaveUI(map[string]any{"sidebarWidth": w})
 }
