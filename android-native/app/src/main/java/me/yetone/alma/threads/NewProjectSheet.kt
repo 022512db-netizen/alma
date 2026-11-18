@@ -121,11 +121,12 @@ private class FolderOptions(
 /** Shown as on the computer's own terminal: home as `~`. */
 private fun display(p: String, home: String): String = when {
     p == home -> "~"
-    p.startsWith("$home/") -> "~" + p.removePrefix(home)
+    p.startsWith("$home/") || p.startsWith("$home\\") -> "~" + p.removePrefix(home)
     else -> p
 }
 
-private fun lastComponent(p: String): String = p.trimEnd('/').substringAfterLast('/')
+/** A path's last name; a Windows computer's paths use `\` (`D:\` is "D:"). */
+private fun lastComponent(p: String): String = p.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\')
 
 /** One folder: its subfolders to step into, and "Use This Folder". */
 @Composable
@@ -207,7 +208,8 @@ private fun FolderPage(app: AppModel, path: String?, isRoot: Boolean, o: FolderO
                     else -> Box(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) { Spinner() }
                 }
             }
-            if (l != null) {
+            // A Windows computer's drive list is a place to pass through, not a folder.
+            if (l != null && !l.drives) {
                 // `.safeAreaInset(edge: .bottom)`: the prominent button on the page's own colour.
                 Box(
                     Modifier.fillMaxWidth().background(Theme.Surface.grouped).navigationBarsPadding()

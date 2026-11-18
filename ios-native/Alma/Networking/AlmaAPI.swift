@@ -410,6 +410,8 @@ struct FolderListing: Sendable, Equatable {
     let home: String
     let entries: [Entry]
     let truncated: Bool
+    /// A Windows computer's drive list ("This PC", above C:\), not a folder to pick.
+    let drives: Bool
 
     init?(_ json: JSONValue?) {
         guard let json, let path = json["path"]?.string else { return nil }
@@ -421,6 +423,7 @@ struct FolderListing: Sendable, Equatable {
             return Entry(name: name, path: p)
         }
         truncated = json["truncated"]?.bool ?? false
+        drives = json["drives"]?.bool ?? false
     }
 }
 

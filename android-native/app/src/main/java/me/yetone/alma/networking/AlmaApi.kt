@@ -386,8 +386,9 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
     }
 }
 
-/** A folder on the computer and the folders inside it (GET /api/fs/browse). */
-data class FolderListing(val path: String, val parent: String?, val home: String, val entries: List<Entry>, val truncated: Boolean) {
+/** A folder on the computer and the folders inside it (GET /api/fs/browse).
+ *  `drives`: a Windows computer's drive list ("This PC", above C:\), not a folder to pick. */
+data class FolderListing(val path: String, val parent: String?, val home: String, val entries: List<Entry>, val truncated: Boolean, val drives: Boolean = false) {
     data class Entry(val name: String, val path: String)
 
     companion object {
@@ -403,6 +404,7 @@ data class FolderListing(val path: String, val parent: String?, val home: String
                     Entry(name, p)
                 },
                 truncated = json.get("truncated")?.bool ?: false,
+                drives = json.get("drives")?.bool ?: false,
             )
         }
     }

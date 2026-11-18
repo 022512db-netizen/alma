@@ -385,6 +385,9 @@ type FsListing struct {
 	Home      string    `json:"home"`
 	Entries   []FsEntry `json:"entries"`
 	Truncated bool      `json:"truncated"`
+	// Drives is a Windows computer's drive list ("This PC", above C:\),
+	// a place to pass through, not a folder to choose.
+	Drives bool `json:"drives"`
 }
 
 // FsBrowse lists the folders in path on the server's computer ("" = its

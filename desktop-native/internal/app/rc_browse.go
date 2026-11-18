@@ -155,7 +155,7 @@ func (a *App) rcBrowseDialog(c *ui.Context, p *theme.Palette) {
 				a.rcBrowseClose("")
 			}
 			if g4Btn(c.Key("rc-choose"), p, g4B{v: g4Primary, label: i18n.T("remoteChat.browse.choose", "Choose"),
-				disabled: b.busy || b.at.Path == ""}).Clicked() {
+				disabled: b.busy || b.at.Path == "" || b.at.Drives}).Clicked() {
 				a.rcBrowseClose(b.at.Path)
 			}
 		})

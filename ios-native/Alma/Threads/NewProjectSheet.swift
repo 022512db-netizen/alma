@@ -96,14 +96,22 @@ private struct FolderPage: View {
     /// Shown as on the computer's own terminal: home as `~`.
     private func display(_ p: String, home: String) -> String {
         if p == home { return "~" }
-        if p.hasPrefix(home + "/") { return "~" + p.dropFirst(home.count) }
+        if p.hasPrefix(home + "/") || p.hasPrefix(home + "\\") { return "~" + p.dropFirst(home.count) }
         return p
     }
 
+    /// A path's last name; a Windows computer's paths use `\` (`D:\` is "D:").
+    private func lastComponent(_ p: String) -> String {
+        var s = Substring(p)
+        while let c = s.last, c == "/" || c == "\\" { s = s.dropLast() }
+        if let i = s.lastIndex(where: { $0 == "/" || $0 == "\\" }) { s = s[s.index(after: i)...] }
+        return String(s)
+    }
+
     private var title: String {
-        guard let listing else { return path.map { ($0 as NSString).lastPathComponent } ?? String(localized: "Home") }
+        guard let listing else { return path.map(lastComponent) ?? String(localized: "Home") }
         if listing.path == listing.home { return String(localized: "Home") }
-        let last = (listing.path as NSString).lastPathComponent
+        let last = lastComponent(listing.path)
         return last.isEmpty ? listing.path : last
     }
 
@@ -172,7 +180,8 @@ private struct FolderPage: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if let listing {
+            // A Windows computer's drive list is a place to pass through, not a folder.
+            if let listing, !listing.drives {
                 Button {
                     // An existing project goes through the same call: the server hands it back.
                     onPick(listing.path)
