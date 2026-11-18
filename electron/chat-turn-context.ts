@@ -226,6 +226,8 @@ export interface PreparedTurnRequest {
     useWireSafeBinaryCompactionEstimate: boolean;
     /** The output limit prepare resolved for auto-compaction (a Go turn's local step gate reads it). */
     compactOutputLimit?: number;
+    /** The fixed overhead (system prompt + active tools) prepare remembered for the thread (a Go turn's step decision starts from it). */
+    fixedOverheadAtPrepare?: number;
     sanitizeStatelessResponseMessages: (messages: ModelMessage[]) => ModelMessage[];
     systemWithCache: SystemModelMessage[];
     isGeminiTextModel: boolean;
@@ -320,6 +322,8 @@ export interface StepCompactionInput {
     activeToolNames: string[] | undefined;
     /** A repeated ask (Go's second phase): skip the per-step measurement log. */
     quiet?: boolean;
+    /** With `quiet`: remember the fixed overhead anyway (a Go turn decided the step and its overhead moved). */
+    rememberOverhead?: boolean;
 }
 
 export type StepCompactionResult =

@@ -69,6 +69,7 @@ import type {
     TurnAttempt,
     TurnContext,
 } from './chat-turn-context';
+import { countCjkChars, estimateTokensFromText } from './token-counter';
 
 /** What the bridge needs from APIServer (server.ts implements it with closures over its private methods). */
 export interface GoTurnHost {
@@ -597,6 +598,7 @@ function preparedForWire(prepared: PreparedTurnRequest, perfOffsetMs: number): R
         usesNativeContextManagement: prepared.usesNativeContextManagement,
         useWireSafeBinaryCompactionEstimate: prepared.useWireSafeBinaryCompactionEstimate,
         compactOutputLimit: prepared.compactOutputLimit ?? null,
+        compactOverhead: compactOverheadForWire(prepared),
         isGeminiTextModel: prepared.isGeminiTextModel,
         hasCalledOtherToolsInSession: prepared.hasCalledOtherToolsInSession,
         isAcpProvider: prepared.isAcpProvider,
@@ -610,6 +612,39 @@ function preparedForWire(prepared: PreparedTurnRequest, perfOffsetMs: number): R
         ...(prepared.plugin ? { plugin: toWire(prepared.plugin) } : {}),
         /** performance.now() base turned into epoch ms (time-to-first-token is measured from it). */
         generationRequestedAtMs: prepared.generationRequestedAt + perfOffsetMs,
+    };
+}
+
+/**
+ * What prepareStepCompaction's fixed overhead is made of, so a Go turn prices
+ * it for any active tool set without asking: the system prompt's estimate, the
+ * overhead prepare remembered for the thread, and each selectedTools entry as
+ * `[name, length of "name":<JSON>, CJK characters in it]` (length -1: an entry
+ * JSON.stringify leaves out). `tools` is null without selectedTools; the whole
+ * thing is null when a tool cannot be stringified (Node then decides).
+ */
+export function compactOverheadForWire(prepared: PreparedTurnRequest): Record<string, unknown> | null {
+    let tools: Array<[string, number, number]> | null = null;
+    if (prepared.selectedTools) {
+        tools = [];
+        try {
+            for (const [name, tool] of Object.entries(prepared.selectedTools)) {
+                const json = JSON.stringify(tool);
+                if (json === undefined) {
+                    tools.push([name, -1, 0]);
+                    continue;
+                }
+                const entry = `${JSON.stringify(name)}:${json}`;
+                tools.push([name, entry.length, countCjkChars(entry)]);
+            }
+        } catch {
+            return null;
+        }
+    }
+    return {
+        systemPromptTokens: estimateTokensFromText(prepared.systemPrompt),
+        remembered: typeof prepared.fixedOverheadAtPrepare === 'number' ? prepared.fixedOverheadAtPrepare : null,
+        tools,
     };
 }
 
@@ -1085,6 +1120,7 @@ export class GoTurnBridge {
             messages: Array.isArray(i.messages) ? (i.messages as ModelMessage[]) : undefined,
             activeToolNames: Array.isArray(i.activeToolNames) ? i.activeToolNames.filter((n): n is string => typeof n === 'string') : undefined,
             quiet: i.quiet === true,
+            rememberOverhead: i.rememberOverhead === true,
         };
         const result = await this.host.prepareStepCompaction(
             {

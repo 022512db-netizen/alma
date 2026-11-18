@@ -43,6 +43,13 @@ type midTurnCompaction struct {
 	// rememberedTools: the active tool set of the last non-quiet Node call,
 	// whose fixed overhead Node has remembered (nil until one is made).
 	rememberedTools *[]string
+
+	// overhead prices the fixed overhead for any active tool set (nil:
+	// prepare sent no compactOverhead; the gate above then needs Node's
+	// calls). rememberedOverhead is the value Node last remembered for
+	// the thread (nil: unknown).
+	overhead           *overheadModel
+	rememberedOverhead *float64
 }
 
 // newMidTurnCompaction pre-gates what prepareStepCompaction would refuse on
@@ -63,8 +70,14 @@ func newMidTurnCompaction(b Bridge, p *nodebridge.TurnPrepareResponse) *midTurnC
 		_ = json.Unmarshal(p.AutoCompactSettings, &settings)
 	}
 	c.enabled = settings.Enabled && p.ContextWindow != nil && *p.ContextWindow > 0 && p.HasSummaryModel && !p.UsesNativeContextManagement
-	if c.enabled && os.Getenv("ALMA_NODE_STEP_COMPACT_GATE") != "1" {
+	if c.enabled && os.Getenv("ALMA_NODE_STEP_COMPACT_GATE") != "1" && os.Getenv("ALMA_NODE_COMPACT") != "1" {
 		c.gate = newCompactGate(p.AutoCompactSettings, p.ContextWindow, p.CompactOutputLimit, p.UseWireSafeBinaryCompactionEstimate)
+		if c.gate != nil {
+			if c.overhead = newOverheadModel(p.CompactOverhead); c.overhead != nil && p.CompactOverhead.Remembered != nil {
+				r := *p.CompactOverhead.Remembered
+				c.rememberedOverhead = &r
+			}
+		}
 	}
 	return c
 }
@@ -149,7 +162,32 @@ func (c *midTurnCompaction) step(ctx context.Context, o ai.PrepareStepOptions, m
 	if !usageKnown {
 		in.Messages = messages
 	}
-	if c.localNone(o.StepNumber, usage, tools, activeTools) {
+	var rememberAs *float64
+	if c.overhead != nil {
+		// Go decides the step: Node is asked only to compact, or to
+		// remember an overhead that moved (ToolSearch widened the tools).
+		overhead := c.overhead.tokens(activeTools)
+		if v, ok := c.gate.decideFull(usage, tools, messages, overhead); ok {
+			if v.known {
+				c.logMeasured(o.StepNumber, v)
+			}
+			c.mu.Lock()
+			remember := c.rememberedOverhead == nil || *c.rememberedOverhead != overhead
+			c.mu.Unlock()
+			if !v.compact && !remember {
+				return nil, nil
+			}
+			in.Quiet = true
+			in.RememberOverhead = remember
+			if remember {
+				rememberAs = &overhead
+			}
+			if v.compact {
+				in.Messages = messages
+			}
+		}
+	}
+	if !in.Quiet && c.localNone(o.StepNumber, usage, tools, activeTools) {
 		return nil, nil
 	}
 
@@ -170,6 +208,7 @@ func (c *midTurnCompaction) step(ctx context.Context, o ai.PrepareStepOptions, m
 
 	resp, err := c.call(ctx, in)
 	if err == nil && resp.Kind == "need-messages" && in.Messages == nil {
+		// Node's trigger fired where Go's did not (or Go left it to Node).
 		in.Messages = messages
 		in.Quiet = true
 		resp, err = c.call(ctx, in)
@@ -180,9 +219,17 @@ func (c *midTurnCompaction) step(ctx context.Context, o ai.PrepareStepOptions, m
 	}
 	c.mu.Lock()
 	c.state = resp.State
-	// The first call was non-quiet: Node remembered this tool set's overhead.
-	at := append([]string(nil), activeTools...)
-	c.rememberedTools = &at
+	if rememberAs != nil {
+		c.rememberedOverhead = rememberAs
+	} else if !in.Quiet {
+		// The first call was non-quiet: Node remembered this tool set's overhead.
+		at := append([]string(nil), activeTools...)
+		c.rememberedTools = &at
+		if c.overhead != nil {
+			r := c.overhead.tokens(activeTools)
+			c.rememberedOverhead = &r
+		}
+	}
 	c.mu.Unlock()
 	if resp.Kind != "compacted" {
 		return nil, nil
@@ -211,9 +258,15 @@ func (c *midTurnCompaction) localNone(stepNumber int, usage ai.Usage, tools []ai
 	if !v.local {
 		return false
 	}
+	c.logMeasured(stepNumber, v)
+	return true
+}
+
+// logMeasured is prepareStepCompaction's per-step line with the provider's
+// own numbers (Node's quiet calls leave it to Go).
+func (c *midTurnCompaction) logMeasured(stepNumber int, v gateVerdict) {
 	log.Printf("[AutoCompact:prepareStep] Step %d: previous request measured %s tokens (in=%s, cacheRead=%s, out=%s) of %s",
 		stepNumber, jsonx.FormatNumber(v.measured), jsonx.FormatNumber(v.in), jsonx.FormatNumber(v.cacheRead), jsonx.FormatNumber(v.out), jsonx.FormatNumber(c.gate.contextWindow))
-	return true
 }
 
 func (c *midTurnCompaction) call(ctx context.Context, in nodebridge.TurnCompactInput) (*nodebridge.TurnCompactResponse, error) {

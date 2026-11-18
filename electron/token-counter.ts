@@ -14,6 +14,11 @@ const CHARS_PER_TOKEN_CJK = 2;
 // Regex to detect CJK characters (Chinese, Japanese, Korean)
 const CJK_REGEX = /[\u4e00-\u9fff\u3400-\u4dbf\u3040-\u309f\u30a0-\u30ff\uac00-\ud7af]/g;
 
+/** How many characters of `text` estimateTokensFromText counts as CJK. */
+export function countCjkChars(text: string): number {
+    return text.match(CJK_REGEX)?.length ?? 0;
+}
+
 /**
  * Estimate token count from text using character-based heuristics.
  * This is a fast approximation - actual token counts may vary by model.

@@ -213,3 +213,127 @@ func TestMidTurnCompactionLocalNone(t *testing.T) {
 		t.Fatalf("%d asks with the gate off", len(f.reqs))
 	}
 }
+
+// toolStat is compactOverheadForWire's entry for one tool.
+func toolStat(name, toolJSON string) []any {
+	nb, _ := json.Marshal(name)
+	entry := string(nb) + ":" + toolJSON
+	cjk := 0
+	for _, r := range entry {
+		if isCJKRune(r) {
+			cjk++
+		}
+	}
+	return []any{name, float64(jsLength(entry)), float64(cjk)}
+}
+
+// The overhead prepareStepCompaction prices is the system prompt's estimate
+// plus estimateTokensFromText(JSON.stringify(active subset)); Go rebuilds
+// the second from the per-tool lengths.
+func TestOverheadModelTokens(t *testing.T) {
+	read := `{"description":"读取文件 read a file","inputSchema":{"type":"object"}}`
+	bash := `{"description":"run a shell command","inputSchema":{"type":"object","properties":{"command":{"type":"string"}}}}`
+	tools := [][]any{toolStat("Read", read), toolStat("Bash", bash), {"Fn", -1.0, 0.0}}
+	m := newOverheadModel(&nodebridge.CompactOverhead{SystemPromptTokens: 100, Tools: &tools})
+	if m == nil {
+		t.Fatal("no model")
+	}
+	for _, c := range []struct {
+		active []string
+		json   string
+	}{
+		{nil, `{"Read":` + read + `,"Bash":` + bash + `}`},
+		{[]string{"Bash", "Missing"}, `{"Bash":` + bash + `}`},
+		{[]string{"Fn"}, `{}`},
+		{[]string{"Read"}, `{"Read":` + read + `}`},
+	} {
+		if got, want := m.tokens(c.active), 100+float64(estimateTextTokens(c.json)); got != want {
+			t.Errorf("%v: %v want %v", c.active, got, want)
+		}
+	}
+	// No selectedTools: the system prompt alone.
+	if got := newOverheadModel(&nodebridge.CompactOverhead{SystemPromptTokens: 7}).tokens([]string{"Read"}); got != 7 {
+		t.Fatalf("%v", got)
+	}
+	bad := [][]any{{"Read", 1.5, 0.0}}
+	if newOverheadModel(&nodebridge.CompactOverhead{Tools: &bad}) != nil || newOverheadModel(nil) != nil {
+		t.Fatal("odd stats accepted")
+	}
+}
+
+// With compactOverhead, Go decides every step: Node is asked only when the
+// trigger fires (or the previous request overflowed) and when the overhead
+// it remembered moved; those asks are quiet (Go logged the step line).
+func TestMidTurnCompactionGoDecides(t *testing.T) {
+	f := &fakeCompactBridge{}
+	none := func(r nodebridge.TurnCompactRequest) *nodebridge.TurnCompactResponse {
+		return &nodebridge.TurnCompactResponse{Kind: "none", State: r.State}
+	}
+	ol := 8000.0
+	cw := 200_000.0 // trigger 160000
+	bashJSON := `{"description":"run"}`
+	grepJSON := `{"description":"grep files"}`
+	tools := [][]any{toolStat("Bash", bashJSON), toolStat("Grep", grepJSON)}
+	remembered := 50 + float64(estimateTextTokens(`{"Bash":`+bashJSON+`}`))
+	p := compactPrepared(func(p *nodebridge.TurnPrepareResponse) {
+		p.ContextWindow, p.CompactOutputLimit = &cw, &ol
+		p.CompactOverhead = &nodebridge.CompactOverhead{SystemPromptTokens: 50, Remembered: &remembered, Tools: &tools}
+	})
+	c := newMidTurnCompaction(f, p)
+	c.startCall()
+	msgs := []ai.ModelMessage{{Role: "user", Parts: []ai.ModelPart{{Type: "text", Text: "hi"}}}}
+	stepAt := func(n, in int, active []string) {
+		steps := make([]*ai.StepResult, n)
+		for i := range steps {
+			steps[i] = &ai.StepResult{Usage: usageOf(in, 10, 0)}
+		}
+		c.step(context.Background(), ai.PrepareStepOptions{StepNumber: n, Steps: steps}, msgs, active, func() {})
+	}
+	stepAt(1, 1000, []string{"Bash"})    // prepare remembered this overhead: no ask
+	stepAt(2, 155_000, []string{"Bash"}) // under the trigger, inside the old margin: still Go's
+	if len(f.reqs) != 0 {
+		t.Fatalf("%d asks", len(f.reqs))
+	}
+	// The set widened: one quiet ask to remember the new overhead, no messages.
+	f.answers = append(f.answers, none)
+	stepAt(3, 2000, []string{"Bash", "Grep"})
+	stepAt(4, 3000, []string{"Grep", "Bash"})
+	if len(f.reqs) != 1 || !f.reqs[0].Input.Quiet || !f.reqs[0].Input.RememberOverhead || f.reqs[0].Input.Messages != nil {
+		t.Fatalf("asks %+v", f.reqs)
+	}
+	// The trigger fires: one quiet ask with the messages, nothing to remember.
+	f.answers = append(f.answers, none)
+	stepAt(5, 159_000, []string{"Bash", "Grep"}) // 159010 + 50 >= 160000? no: 159060 < 160000
+	if len(f.reqs) != 1 {
+		t.Fatalf("%d asks under the trigger", len(f.reqs))
+	}
+	stepAt(6, 160_000, []string{"Bash", "Grep"})
+	if len(f.reqs) != 2 || !f.reqs[1].Input.Quiet || f.reqs[1].Input.RememberOverhead || f.reqs[1].Input.Messages == nil {
+		t.Fatalf("asks %+v", f.reqs[1:])
+	}
+	// No usage: the heuristic estimate of the messages + overhead + 50.
+	c.step(context.Background(), ai.PrepareStepOptions{StepNumber: 7, Steps: []*ai.StepResult{{}}}, msgs, []string{"Bash", "Grep"}, func() {})
+	if len(f.reqs) != 2 {
+		t.Fatalf("%d asks without usage", len(f.reqs))
+	}
+	// Node disagreeing (need-messages to a remember-only ask) gets them.
+	f.answers = append(f.answers, func(r nodebridge.TurnCompactRequest) *nodebridge.TurnCompactResponse {
+		return &nodebridge.TurnCompactResponse{Kind: "need-messages", State: r.State}
+	}, none)
+	stepAt(9, 1000, []string{"Bash"})
+	if len(f.reqs) != 4 || f.reqs[3].Input.Messages == nil || !f.reqs[3].Input.Quiet || !f.reqs[3].Input.RememberOverhead {
+		t.Fatalf("asks %+v", f.reqs[2:])
+	}
+
+	// ALMA_NODE_COMPACT=1: Node decides every step again.
+	t.Setenv("ALMA_NODE_COMPACT", "1")
+	f.reqs = nil
+	c = newMidTurnCompaction(f, p)
+	c.startCall()
+	f.answers = append(f.answers, none, none)
+	stepAt(1, 1000, []string{"Bash"})
+	stepAt(2, 1000, []string{"Bash"})
+	if len(f.reqs) != 2 || f.reqs[0].Input.Quiet {
+		t.Fatalf("%d asks with the kill switch", len(f.reqs))
+	}
+}

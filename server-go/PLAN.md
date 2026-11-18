@@ -10535,9 +10535,24 @@ handed back to /turn/tool.
   Contract: TestCtTaskNative (pinned, inherited, managed "developer",
   background + TaskOutput; answer keys and texts, tasks.json record and
   key order, crew rows; sabotaged message ⇒ red in go mode).
+- A Go turn decides each step's compaction itself (turns/compaction.go,
+  compact_gate.go decideFull): prepare sends compactOverhead (the system
+  prompt's estimate, the overhead it remembered, and each selectedTools
+  entry's `"name":<JSON>` length and CJK count), so Go prices
+  prepareStepCompaction's fixed overhead for any active tool set, runs the
+  usage-anchored or heuristic estimate against the trigger with no margin,
+  checks isOverflow and logs the "previous request measured" line. Node is
+  asked only when the step compacts (quiet, with the messages) or when the
+  overhead it remembered moved (quiet + rememberOverhead, so the gauge and
+  manual compaction read the same fixedOverheadTokens). A need-messages
+  answer still gets the messages; no compactOverhead falls back to the
+  local gate above. Kill switch: ALMA_NODE_COMPACT=1 (or
+  ALMA_NODE_STEP_COMPACT_GATE=1). Contract: TestB6MidTurnCompaction,
+  TestB6MidTurnCompactionLocalGate (decision sabotaged ⇒ red in go mode).
 - Next: wire taskresolve into Runner.TaskResolve (drop `resolve` from
   begin); run the subagent itself from Go (turns/subagent.go is the loop,
   executeAgent's setup — model choice, the subagent's thread rows,
   progress events, updateTaskResult and the crew run's status — is still
   Node's); Task for harness and ACP/Claude Code lanes stays Node's; the
-  rest of compact, tool approvals.
+  rest of compact (the summary request in Go, then applying it and the
+  manual route), tool approvals.

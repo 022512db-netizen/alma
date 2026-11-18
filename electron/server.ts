@@ -25287,6 +25287,7 @@ Never:
             usesNativeContextManagement,
             useWireSafeBinaryCompactionEstimate,
             compactOutputLimit: autoCompactMaxOutputTokens,
+            fixedOverheadAtPrepare: fixedOverheadTokens,
             sanitizeStatelessResponseMessages,
             systemWithCache,
             isGeminiTextModel,
@@ -26173,7 +26174,9 @@ Never:
             : undefined;
         const toolDefinitionTokens = activeToolDefinitions ? estimateTokensFromText(JSON.stringify(activeToolDefinitions)) : 0;
         // ToolSearch can widen the active set mid-turn; keep the gauge's overhead current.
-        if (!input.quiet) this.rememberFixedOverhead(threadId, estimateTokensFromText(systemPrompt) + toolDefinitionTokens);
+        // A Go turn that decided the step itself (quiet) still asks for this
+        // when its own count of the overhead moved (rememberOverhead).
+        if (!input.quiet || input.rememberOverhead) this.rememberFixedOverhead(threadId, estimateTokensFromText(systemPrompt) + toolDefinitionTokens);
         // Priced only when there are messages to price (a Go turn's first
         // phase with usage known never needs it: see need-messages below).
         const rawEstimate = (messages: ModelMessage[]) =>

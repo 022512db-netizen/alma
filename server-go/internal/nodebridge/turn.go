@@ -279,11 +279,14 @@ type TurnPrepareResponse struct {
 	UseWireSafeBinaryCompactionEstimate bool            `json:"useWireSafeBinaryCompactionEstimate,omitempty"`
 	// CompactOutputLimit is the output limit prepare resolved for
 	// auto-compaction (null: none), read by the local step gate.
-	CompactOutputLimit           *float64 `json:"compactOutputLimit,omitempty"`
-	IsGeminiTextModel            bool     `json:"isGeminiTextModel,omitempty"`
-	HasCalledOtherToolsInSession bool     `json:"hasCalledOtherToolsInSession,omitempty"`
-	IsAcpProvider                bool     `json:"isAcpProvider,omitempty"`
-	MaxOutputTokens              *float64 `json:"maxOutputTokens,omitempty"`
+	CompactOutputLimit *float64 `json:"compactOutputLimit,omitempty"`
+	// CompactOverhead is what the step decision needs to price the fixed
+	// overhead (system prompt + active tools) itself; nil: Node decides.
+	CompactOverhead              *CompactOverhead `json:"compactOverhead,omitempty"`
+	IsGeminiTextModel            bool             `json:"isGeminiTextModel,omitempty"`
+	HasCalledOtherToolsInSession bool             `json:"hasCalledOtherToolsInSession,omitempty"`
+	IsAcpProvider                bool             `json:"isAcpProvider,omitempty"`
+	MaxOutputTokens              *float64         `json:"maxOutputTokens,omitempty"`
 	// DisableParallelToolCalls is prepare's openrouter rule (B6): getAIModel
 	// passes parallelToolCalls:false to the openrouter model when set.
 	DisableParallelToolCalls bool `json:"disableParallelToolCalls,omitempty"`
@@ -876,6 +879,16 @@ func (c *Client) TurnPersistImage(ctx context.Context, req TurnPersistImageReque
 	return out.URL, nil
 }
 
+// CompactOverhead is compactOverheadForWire (go-turn-bridge.ts): the system
+// prompt's estimate, the overhead prepare remembered (nil: none), and each
+// selectedTools entry as [name, length of `"name":<JSON>`, CJK characters]
+// (length -1: left out by JSON.stringify). Tools nil: no selectedTools.
+type CompactOverhead struct {
+	SystemPromptTokens float64  `json:"systemPromptTokens"`
+	Remembered         *float64 `json:"remembered"`
+	Tools              *[][]any `json:"tools"`
+}
+
 // TurnCompactState (B6) is streamTurn's mid-turn compaction state
 // (StepCompactionState). Go holds it for the turn and sends it with every
 // /turn/compact; Node answers it updated. LastCompactionStep nil = -Infinity.
@@ -899,6 +912,9 @@ type TurnCompactInput struct {
 	Messages             any      `json:"messages,omitempty"`
 	ActiveToolNames      []string `json:"activeToolNames,omitempty"`
 	Quiet                bool     `json:"quiet,omitempty"`
+	// RememberOverhead: with Quiet, Node still remembers the fixed overhead
+	// (Go decided the step and its count of the overhead moved).
+	RememberOverhead bool `json:"rememberOverhead,omitempty"`
 }
 
 // TurnCompactRequest is POST /__alma_go/turn/compact.

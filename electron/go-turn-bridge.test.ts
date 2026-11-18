@@ -3,7 +3,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { AdoptedTurn, PreparedTurnRequest, StreamTurnOutcome, TurnAttempt, TurnContext } from './chat-turn-context';
 import { toPublicGenerationError } from './generation-error';
-import { GoTurnBridge, type GoTurnHost, deserializeError, goClaimAgrees, goTurnToolBlocker, publicProviderConfig, registerGoTurnBridgeRoutes, toWire } from './go-turn-bridge';
+import { estimateTokensFromText } from './token-counter';
+import {
+    GoTurnBridge,
+    type GoTurnHost,
+    compactOverheadForWire,
+    deserializeError,
+    goClaimAgrees,
+    goTurnToolBlocker,
+    publicProviderConfig,
+    registerGoTurnBridgeRoutes,
+    toWire,
+} from './go-turn-bridge';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- stubbed host objects */
 
@@ -1292,5 +1303,48 @@ describe('GoTurnBridge B102 (ACP turns in Go)', () => {
         ]);
         expect((await h.bridge.acpHooks({})).status).toBe(400);
         expect((await makeHarness().bridge.acpHooks({ op: 'approval' })).status).toBe(501);
+    });
+});
+
+// go-bridge(turns) compact: Go rebuilds prepareStepCompaction's fixed overhead
+// (estimateTokensFromText(systemPrompt) + estimateTokensFromText(JSON.stringify(
+// the active subset))) from these per-tool lengths; this is that arithmetic.
+describe('compactOverheadForWire', () => {
+    const goTokens = (wire: any, active: string[] | undefined) => {
+        let units = 2;
+        let cjk = 0;
+        let n = 0;
+        for (const [name, len, c] of wire.tools) {
+            if (len < 0 || (active && !active.includes(name))) continue;
+            if (n > 0) units++;
+            units += len;
+            cjk += c;
+            n++;
+        }
+        return wire.systemPromptTokens + Math.ceil(cjk / 2) + Math.ceil((units - cjk) / 4);
+    };
+
+    it('prices any active subset as Node does', () => {
+        const selectedTools: Record<string, any> = {
+            Read: tool({ description: '读取文件 read a file', inputSchema: z.object({ path: z.string() }) }),
+            Bash: tool({ description: 'run "a" shell\ncommand', inputSchema: z.object({ command: z.string(), timeout: z.number().optional() }) }),
+            Fn: undefined,
+            'Odd\u2028名': { description: 'x' },
+        };
+        const prepared = { ...makePrepared(selectedTools), systemPrompt: 'You are 助手. '.repeat(40), fixedOverheadAtPrepare: 123 };
+        const wire = compactOverheadForWire(prepared) as any;
+        expect(wire.remembered).toBe(123);
+        expect(wire.systemPromptTokens).toBe(estimateTokensFromText(prepared.systemPrompt));
+        for (const active of [undefined, ['Read'], ['Bash', 'Fn'], ['Fn'], ['Odd\u2028名', 'Read', 'Missing']]) {
+            const subset = active ? Object.fromEntries(Object.entries(selectedTools).filter(([name]) => active.includes(name))) : selectedTools;
+            expect(goTokens(wire, active)).toBe(estimateTokensFromText(prepared.systemPrompt) + estimateTokensFromText(JSON.stringify(subset)));
+        }
+    });
+
+    it('sends no tools without selectedTools, and nothing for an unstringifiable tool', () => {
+        expect((compactOverheadForWire({ ...makePrepared(undefined), systemPrompt: 'abcd' }) as any).tools).toBeNull();
+        const loop: any = { a: 1 };
+        loop.self = loop;
+        expect(compactOverheadForWire({ ...makePrepared({ Loop: loop }), systemPrompt: '' })).toBeNull();
     });
 });

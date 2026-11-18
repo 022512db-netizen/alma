@@ -23,6 +23,7 @@ import (
 
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
 // outputTokenMax is token-counter's OUTPUT_TOKEN_MAX.
@@ -356,7 +357,7 @@ func estimateModelMessageTokens(m any, wireSafe bool) (int, error) {
 }
 
 // estimateToolMessagesTokens is estimateModelMessagesTokens over the
-// messages as the bridge request carries them.
+// messages as the bridge request carries them (tool results or a whole step).
 func estimateToolMessagesTokens(msgs []ai.ModelMessage, wireSafe bool) (int, error) {
 	raw, err := json.Marshal(msgs)
 	if err != nil {
@@ -388,6 +389,11 @@ type compactGate struct {
 
 // gateVerdict is the local decision: local true means Go answered `none`.
 type gateVerdict struct {
+	// known: the usage-anchored arithmetic ran (usage known, tools priced).
+	known bool
+	// compact: prepareStepCompaction would go on to compact (the trigger
+	// fired or the previous request overflowed).
+	compact            bool
 	local              bool
 	measured, current  float64
 	trigger            float64
@@ -420,17 +426,51 @@ func (g *compactGate) decide(u ai.Usage, lastStepTools []ai.ModelMessage) gateVe
 		limit = *g.outputLimit
 	}
 	reserve := math.Min(limit, outputTokenMax)
-	pct := math.Max(1, math.Min(g.threshold, 95))
-	trigger := math.Floor(math.Max(1, math.Min(g.contextWindow*(pct/100), g.contextWindow-reserve)))
+	trigger := g.trigger()
 	// isOverflow: its reserve also falls back on a zero limit.
 	ovReserve := reserve
 	if ovReserve == 0 || math.IsNaN(ovReserve) {
 		ovReserve = outputTokenMax
 	}
 	overflowed := g.contextWindow != 0 && measured > g.contextWindow-ovReserve
-	v := gateVerdict{measured: measured, current: current, trigger: trigger, in: in, out: out, cacheRead: cache}
+	v := gateVerdict{known: true, measured: measured, current: current, trigger: trigger, in: in, out: out, cacheRead: cache}
+	v.compact = current >= trigger || overflowed
 	v.local = !overflowed && current < trigger*localGateMargin
 	return v
+}
+
+// trigger is prepareStepCompaction's thresholdTokens.
+func (g *compactGate) trigger() float64 {
+	limit := float64(outputTokenMax)
+	if g.outputLimit != nil {
+		limit = *g.outputLimit
+	}
+	reserve := math.Min(limit, outputTokenMax)
+	pct := math.Max(1, math.Min(g.threshold, 95))
+	return math.Floor(math.Max(1, math.Min(g.contextWindow*(pct/100), g.contextWindow-reserve)))
+}
+
+// decideFull is prepareStepCompaction's whole decision, overhead included:
+// with usage, the usage-anchored estimate and isOverflow; without it, the
+// heuristic estimate of the step's messages plus the fixed overhead. ok
+// false: a value Go cannot price as Node would (Node then decides).
+func (g *compactGate) decideFull(u ai.Usage, lastStepTools, messages []ai.ModelMessage, overhead float64) (gateVerdict, bool) {
+	if g == nil {
+		return gateVerdict{}, false
+	}
+	if v := g.decide(u, lastStepTools); v.known {
+		return v, true
+	}
+	if u.InputTokens != nil && *u.InputTokens != 0 {
+		return gateVerdict{}, false // usage known but its tool results not priceable
+	}
+	est, err := estimateToolMessagesTokens(messages, g.wireSafe)
+	if err != nil {
+		return gateVerdict{}, false
+	}
+	v := gateVerdict{current: float64(est) + overhead + 50, trigger: g.trigger()}
+	v.compact = v.current >= v.trigger
+	return v, true
 }
 
 // computeTotalContextTokens is token-counter's.
@@ -488,4 +528,72 @@ func sameToolSet(a, b []string) bool {
 		seen[n] = true
 	}
 	return len(seen) == len(in)
+}
+
+// overheadModel is compactOverheadForWire's view of prepareStepCompaction's
+// fixed overhead: estimateTokensFromText(systemPrompt) +
+// estimateTokensFromText(JSON.stringify(the active selectedTools)).
+type overheadModel struct {
+	systemTokens float64
+	hasTools     bool // selectedTools defined
+	tools        []overheadTool
+}
+
+type overheadTool struct {
+	name       string
+	units, cjk int // of `"name":<JSON>`; units -1: left out by JSON.stringify
+}
+
+// newOverheadModel reads prepare's compactOverhead; nil when absent or
+// not the shape Node sends.
+func newOverheadModel(o *nodebridge.CompactOverhead) *overheadModel {
+	if o == nil {
+		return nil
+	}
+	m := &overheadModel{systemTokens: o.SystemPromptTokens}
+	if o.Tools == nil {
+		return m
+	}
+	m.hasTools = true
+	for _, t := range *o.Tools {
+		if len(t) != 3 {
+			return nil
+		}
+		name, ok1 := t[0].(string)
+		units, ok2 := t[1].(float64)
+		cjk, ok3 := t[2].(float64)
+		if !ok1 || !ok2 || !ok3 || units != math.Trunc(units) || cjk != math.Trunc(cjk) || cjk < 0 || units < -1 {
+			return nil
+		}
+		m.tools = append(m.tools, overheadTool{name: name, units: int(units), cjk: int(cjk)})
+	}
+	return m
+}
+
+// tokens prices the overhead for an active tool set as the bridge carries
+// it (empty = undefined = every selected tool).
+func (m *overheadModel) tokens(active []string) float64 {
+	if !m.hasTools {
+		return m.systemTokens
+	}
+	var in map[string]bool
+	if len(active) > 0 {
+		in = make(map[string]bool, len(active))
+		for _, n := range active {
+			in[n] = true
+		}
+	}
+	units, cjk, n := 2, 0, 0 // the braces
+	for _, t := range m.tools {
+		if t.units < 0 || (in != nil && !in[t.name]) {
+			continue
+		}
+		if n > 0 {
+			units++ // the comma
+		}
+		units += t.units
+		cjk += t.cjk
+		n++
+	}
+	return m.systemTokens + float64((cjk+1)/2+(units-cjk+3)/4)
 }
