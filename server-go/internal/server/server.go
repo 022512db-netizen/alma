@@ -200,6 +200,7 @@ type Server struct {
 	taskMirror *tasks.Mirror        // taskManager's records, pushed by Node (tasks.MirrorPath); read once Ready
 	analysis   *toolanalysis.Bridge // the turns' auto tool selection (toolanalysis.NodeBridgePath)
 	titles     *threadshttp.Service // go-bridge(title): threadshttp.TitleSchedulePath
+	imageGen   *threadshttp.Service // go-bridge(imagegen): threadshttp.ImageGenPath
 	memories   *memories.Service    // the turns' memory retrieval too (memories.RetrievalPath)
 
 	dbMu sync.Mutex
@@ -239,6 +240,11 @@ func New(cfg Config) *Server {
 		cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, threadshttp.GroupTitle, threadshttp.TitleEnv, cfg.PublicPort)
 	} else {
 		cfg.Child.Env = urlChildEnv(cfg.Child.Env, router.New("off"), threadshttp.GroupTitle, threadshttp.TitleEnv, cfg.PublicPort)
+	}
+	if threadshttp.ImageGenEnabled() { // ALMA_NODE_IMAGE_GEN=1 keeps image generation in Node
+		cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, threadshttp.GroupImageGen, threadshttp.ImageGenEnv, cfg.PublicPort)
+	} else {
+		cfg.Child.Env = urlChildEnv(cfg.Child.Env, router.New("off"), threadshttp.GroupImageGen, threadshttp.ImageGenEnv, cfg.PublicPort)
 	}
 	if !toolapproval.Enabled(true) { // ALMA_NODE_TOOL_APPROVAL=1
 		cfg.Child.Env = urlChildEnv(cfg.Child.Env, router.New("off"), toolapproval.Group, "ALMA_GO_TOOL_APPROVAL_URL", cfg.PublicPort)
@@ -488,6 +494,10 @@ func New(cfg Config) *Server {
 	if threadshttp.TitleEnabled() && s.Registry.Enabled(threadshttp.GroupTitle) {
 		ths.Titles = &threadshttp.Titles{Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}}
 		s.titles = ths
+	}
+	if threadshttp.ImageGenEnabled() && s.Registry.Enabled(threadshttp.GroupImageGen) {
+		ths.ImageNet = &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy, NodeLogsRequests: true}
+		s.imageGen = ths
 	}
 	threadshttp.Register(r, ths)
 	threadshttp.RegisterPromptAppExecute(r, ths) // B96
@@ -1022,6 +1032,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.titles != nil && r.Method == http.MethodPost && r.URL.Path == threadshttp.TitleSchedulePath && s.fromNode(r) {
 		s.openDB()
 		s.titles.ServeTitleSchedule(w, r)
+		return
+	}
+	if s.imageGen != nil && r.Method == http.MethodPost && r.URL.Path == threadshttp.ImageGenPath && s.fromNode(r) {
+		s.openDB()
+		s.imageGen.ServeImageGen(w, r)
 		return
 	}
 	if s.analysis != nil && r.Method == http.MethodPost && r.URL.Path == toolanalysis.NodeBridgePath && s.fromNode(r) {

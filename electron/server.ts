@@ -385,6 +385,7 @@ import { shouldAttemptSteerFold } from './generation-routing';
 import { mergeAutoSelection, picksNewAutoSelection } from './autoSelectionOrder';
 import { useGoToolAnalysis } from './go-tool-analysis';
 import { goTitleOn, scheduleTitleInGo, useGoTitle } from './go-title';
+import { generateImageInGo, useGoImageGen, type GoImageBranch } from './go-image-gen';
 import { useGoSkillAnalysis } from './go-skill-analysis';
 import { goMemoryRetrievalOn, retrieveMemoriesInGo, useGoMemoryRetrieval } from './go-memory-retrieval';
 import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
@@ -3237,6 +3238,10 @@ if (GO_TURN_PROJECT_URL) useGoTurnProject(GO_TURN_PROJECT_URL, GO_BRIDGE_SECRET)
 const GO_TITLE_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TITLE_URL) || '';
 delete process.env.ALMA_GO_TITLE_URL;
 if (GO_TITLE_URL) useGoTitle(GO_TITLE_URL, GO_BRIDGE_SECRET);
+// go-bridge(imagegen): image generation's provider call runs in Go (ALMA_NODE_IMAGE_GEN=1 keeps it here).
+const GO_IMAGE_GEN_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_IMAGE_GEN_URL) || '';
+delete process.env.ALMA_GO_IMAGE_GEN_URL;
+if (GO_IMAGE_GEN_URL) useGoImageGen(GO_IMAGE_GEN_URL, GO_BRIDGE_SECRET);
 const GO_TURN_REFS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_REFS_URL) || '';
 delete process.env.ALMA_GO_TURN_REFS_URL;
 if (GO_TURN_REFS_URL) useGoTurnRefs(GO_TURN_REFS_URL, GO_BRIDGE_SECRET);
@@ -28980,7 +28985,44 @@ Never:
             const storedImageModel = provider.availableModels?.find((model: StoredProviderModel) => model.id === modelId);
             const imageGenerationMode = storedImageModel?.imageGenerationMode ?? provider.imageGenerationMode ?? 'sync';
 
-            if (imageGenerationMode === 'async' && (provider as { type?: string }).type !== 'plugin') {
+            // go-bridge(imagegen): the volcengine, openrouter and gpt-image calls
+            // (and the image's gallery_cache file) run in Go when it is there.
+            const goImageBranch: GoImageBranch | null =
+                (imageGenerationMode === 'async' && (provider as { type?: string }).type !== 'plugin') ||
+                (provider as { type?: string }).type === 'plugin'
+                    ? null
+                    : provider.type === 'volcengine'
+                      ? 'volcengine'
+                      : provider.type === 'openrouter'
+                        ? 'openrouter'
+                        : /^(?:chatgpt-image|gpt-image)/i.test(modelId)
+                          ? 'openai'
+                          : null;
+            const goImage = goImageBranch
+                ? await generateImageInGo({
+                      branch: goImageBranch,
+                      modelId,
+                      prompt,
+                      referenceImages,
+                      rawAspect,
+                      imgSize,
+                      baseURL: provider.baseURL || null,
+                      apiKey: String(provider.apiKey),
+                      customHeaders: provider.customHeaders || null,
+                  })
+                : null;
+            if (goImage?.kind === 'error') throw new Error(goImage.message);
+            const goResponse = goImage?.kind === 'response' ? goImage.response : undefined;
+            let goCached: { cacheUrl: string; mediaType: string } | undefined;
+
+            if (goImage?.kind === 'done') {
+                if ('cacheUrl' in goImage) {
+                    goCached = goImage;
+                    imageDataUrl = goImage.cacheUrl;
+                } else {
+                    imageDataUrl = goImage.dataUrl;
+                }
+            } else if (imageGenerationMode === 'async' && (provider as { type?: string }).type !== 'plugin') {
                 const baseURL = (provider.baseURL || '').replace(/\/+$/, '');
                 if (!baseURL) throw new Error('Async image generation requires a provider Base URL');
 
@@ -29067,7 +29109,7 @@ Never:
                     requestBody.image_urls = referenceImages;
                 }
 
-                const response = await openaiNetworkFetch(`${baseURL}/images/generations`, {
+                const response = goResponse ?? await openaiNetworkFetch(`${baseURL}/images/generations`, {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
@@ -29112,7 +29154,7 @@ Never:
                         console.warn('[OpenRouter] Ignoring invalid custom headers:', error);
                     }
                 }
-                const response = await openaiNetworkFetch(`${baseURL}/images`, {
+                const response = goResponse ?? await openaiNetworkFetch(`${baseURL}/images`, {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
@@ -29154,7 +29196,9 @@ Never:
                 const fetchStartedAt = Date.now();
                 let response: Response;
 
-                if (referenceImages.length > 0) {
+                if (goResponse) {
+                    response = goResponse;
+                } else if (referenceImages.length > 0) {
                     const formData = new FormData();
                     formData.append('model', modelId);
                     formData.append('prompt', prompt);
@@ -29244,7 +29288,7 @@ Never:
             // type from the data-URL header — providers differ (xAI returns JPEG,
             // OpenAI PNG) and a mislabeled part breaks downstream re-use of the
             // image as an edit reference.
-            const generatedMime = imageDataUrl.match(/^data:([^;,]+)/)?.[1] || 'image/png';
+            const generatedMime = goCached ? goCached.mediaType : imageDataUrl.match(/^data:([^;,]+)/)?.[1] || 'image/png';
             const generatedExt = generatedMime.split('/')[1]?.replace('jpeg', 'jpg') || 'png';
             const uiMessageId = databaseService.generateId();
             const finalMessage: UIMessage = {

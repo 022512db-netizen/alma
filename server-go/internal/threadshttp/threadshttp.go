@@ -49,6 +49,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -93,6 +94,9 @@ type Service struct {
 	DataDir string
 	// PublicPort (B97) is Node's this.port, in the gallery cache URL.
 	PublicPort int
+	// ImageNet (go-bridge imagegen) sends an image generation's provider
+	// call; nil leaves image generation to Node.
+	ImageNet *providers.Streamer
 	// Production (B97) is NODE_ENV === 'production' (Node's environment is
 	// Go's): Node registers no inject-test-message route then.
 	Production bool

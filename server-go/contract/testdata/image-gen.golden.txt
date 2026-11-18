@@ -1,0 +1,176 @@
+== openai b64
+events message_added user, thread_updated, thread_generating true, thread_workspace_set, message_updated, thread_generating true, image_generating model=gpt-image-1, message_added assistant, thread_generating false
+POST /v1/images/generations
+  headers authorization=Bearer ct-key content-type=application/json
+  body {"model":"gpt-image-1","prompt":"[Message sent-at: <T>]\ndraw ct-img[openai b64]","size":"1536x1024"}
+file generated-<T>.png mediaType=image/png url=http://localhost:<PORT>/api/gallery/cache/inline-6b7fa434f92a8b80.png
+  cache file 200 70 bytes 6b7fa434
+== openai bom json
+events message_added user, thread_updated, thread_generating true, thread_workspace_set, message_updated, thread_generating true, image_generating model=gpt-image-1, message_added assistant, thread_generating false
+POST /v1/images/generations
+  headers authorization=Bearer ct-key content-type=application/json
+  body {"model":"gpt-image-1","prompt":"[Message sent-at: <T>]\ndraw ct-img[openai bom json]","size":"1536x1024"}
+file generated-<T>.png mediaType=image/png url=http://localhost:<PORT>/api/gallery/cache/inline-6b7fa434f92a8b80.png
+  cache file 200 70 bytes 6b7fa434
+== openai url webp
+events message_added user, thread_updated, thread_generating true, thread_workspace_set, message_updated, thread_generating true, image_generating model=gpt-image-1, message_added assistant, thread_generating false
+POST /v1/images/generations
+  headers authorization=Bearer ct-key content-type=application/json
+  body {"model":"gpt-image-1","prompt":"[Message sent-at: <T>]\ndraw ct-img[openai url webp]","size":"1536x1024"}
+file generated-<T>.webp mediaType=image/webp url=http://localhost:<PORT>/api/gallery/cache/inline-6b7fa434f92a8b80.webp
+  cache file 200 70 bytes 6b7fa434
+== openai url text
+events message_added user, thread_updated, thread_generating true, thread_workspace_set, message_updated, thread_generating true, image_generating model=gpt-image-1, message_added assistant, thread_generating false
+POST /v1/images/generations
+  headers authorization=Bearer ct-key content-type=application/json
+  body {"model":"gpt-image-1","prompt":"[Message sent-at: <T>]\ndraw ct-img[openai url text]","size":"1536x1024"}
+file generated-<T>.plain mediaType=text/plain url=data:text/plain;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==
+== openai url nocontenttype
+events message_added user, thread_updated, thread_generating true, thread_workspace_set, message_updated, thread_generating true, image_generating model=gpt-image-1, message_added assistant, thread_generating false
+POST /v1/images/generations
+  headers authorization=Bearer ct-key content-type=application/json
+  body {"model":"gpt-image-1","prompt":"[Message sent-at: <T>]\ndraw ct-img[openai url nocontenttype]","size":"1536x1024"}
+file generated-<T>.png mediaType=image/png url=http://localhost:<PORT>/api/gallery/cache/inline-6b7fa434f92a8b80.png
+  cache file 200 70 bytes 6b7fa434
+== openai url 404
+events message_added user, thread_updated, thread_generating true, thread_workspace_set, message_updated, thread_generating true, image_generating model=gpt-image-1, message_added assistant, generation_error "Failed to download generated image: 404", thread_generating false
+POST /v1/images/generations
+  headers authorization=Bearer ct-key content-type=application/json
+  body {"model":"gpt-image-1","prompt":"[Message sent-at: <T>]\ndraw ct-img[openai url 404]","size":"1536x1024"}
+text "Image generation failed: Failed to download generated image: 404"
+== openai bad json
+events message_added user, thread_updated, thread_generating true, thread_workspace_set, message_updated, thread_generating true, image_generating model=gpt-image-1, message_added assistant, generation_error "Unexpected token 'o', ...\"4_json\": nope}]}\" is not valid JSON", thread_generating false
+POST /v1/images/generations
+  headers authorization=Bearer ct-key content-type=application/json
+  body {"model":"gpt-image-1","prompt":"[Message sent-at: <T>]\ndraw ct-img[openai bad json]","size":"1536x1024"}
+text "Image generation failed: Unexpected token 'o', ...\"4_json\": nope}]}\" is not valid JSON"
+== openai number json
+events message_added user, thread_updated, thread_generating true, thread_workspace_set, message_updated, thread_generating true, image_generating model=gpt-image-1, message_added assistant, thread_generating false
+POST /v1/images/generations
+  headers authorization=Bearer ct-key content-type=application/json
+  body {"model":"gpt-image-1","prompt":"[Message sent-at: <T>]\ndraw ct-img[openai number json]","size":"1536x1024"}
+file generated-<T>.png mediaType=image/png url=http://localhost:<PORT>/api/gallery/cache/inline-b69343f70c6dda95.png
+  cache file 200 6 bytes b69343f7
+== openai empty list
+events message_added user, thread_updated, thread_generating true, thread_workspace_set, message_updated, thread_generating true, image_generating model=gpt-image-1, message_added assistant, generation_error "No image returned from OpenAI API", thread_generating false
+POST /v1/images/generations
+  headers authorization=Bearer ct-key content-type=application/json
+  body {"model":"gpt-image-1","prompt":"[Message sent-at: <T>]\ndraw ct-img[openai empty list]","size":"1536x1024"}
+text "Image generation failed: No image returned from OpenAI API"
+== openai empty item
+events message_added user, thread_updated, thread_generating true, thread_workspace_set, message_updated, thread_generating true, image_generating model=gpt-image-1, message_added assistant, generation_error "OpenAI API returned no image data (no url or b64_json)", thread_generating false
+POST /v1/images/generations
+  headers authorization=Bearer ct-key content-type=application/json
+  body {"model":"gpt-image-1","prompt":"[Message sent-at: <T>]\ndraw ct-img[openai empty item]","size":"1536x1024"}
+text "Image generation failed: OpenAI API returned no image data (no url or b64_json)"
+== openai null body
+events message_added user, thread_updated, thread_generating true, thread_workspace_set, message_updated, thread_generating true, image_generating model=gpt-image-1, message_added assistant, generation_error "Cannot read properties of null (reading 'data')", thread_generating false
+POST /v1/images/generations
+  headers authorization=Bearer ct-key content-type=application/json
+  body {"model":"gpt-image-1","prompt":"[Message sent-at: <T>]\ndraw ct-img[openai null body]","size":"1536x1024"}
+text "Image generation failed: Cannot read properties of null (reading 'data')"
+== openai status 500
+events message_added user, thread_updated, thread_generating true, thread_workspace_set, message_updated, thread_generating true, image_generating model=gpt-image-1, message_added assistant, generation_error "OpenAI image generation failed: 500 boom �� 中", thread_generating false
+POST /v1/images/generations
+  headers authorization=Bearer ct-key content-type=application/json
+  body {"model":"gpt-image-1","prompt":"[Message sent-at: <T>]\ndraw ct-img[openai status 500]","size":"1536x1024"}
+text "Image generation failed: OpenAI image generation failed: 500 boom �� 中"
+== openai status 429
+events message_added user, thread_updated, thread_generating true, thread_workspace_set, message_updated, thread_generating true, image_generating model=gpt-image-1, message_added assistant, generation_error "OpenAI image generation failed: 429 {\"error\":{\"message\":\"slow down\"}}", thread_generating false
+POST /v1/images/generations
+  headers authorization=Bearer ct-key content-type=application/json
+  body {"model":"gpt-image-1","prompt":"[Message sent-at: <T>]\ndraw ct-img[openai status 429]","size":"1536x1024"}
+text "Image generation failed: OpenAI image generation failed: 429 {\"error\":{\"message\":\"slow down\"}}"
+== openai edit b64
+events message_added user, thread_updated, thread_generating true, thread_workspace_set, message_updated, thread_generating true, image_generating model=gpt-image-1, message_added assistant, thread_generating false
+POST /v1/images/edits
+  headers authorization=Bearer ct-key
+  multipart undici boundary=true
+  part model = "gpt-image-1"
+  part prompt = "[Message sent-at: <T>]\r\ndraw ct-img[openai edit b64]"
+  part size = "1536x1024"
+  part image file="reference-0.png" type="image/png" 70 bytes 6b7fa434
+  multipart length 747
+file generated-<T>.png mediaType=image/png url=http://localhost:<PORT>/api/gallery/cache/inline-6b7fa434f92a8b80.png
+  cache file 200 70 bytes 6b7fa434
+== openai edits two b64
+events message_added user, thread_updated, thread_generating true, thread_workspace_set, message_updated, thread_generating true, image_generating model=gpt-image-1, message_added assistant, thread_generating false
+POST /v1/images/edits
+  headers authorization=Bearer ct-key
+  multipart undici boundary=true
+  part model = "gpt-image-1"
+  part prompt = "[Message sent-at: <T>]\r\ndraw ct-img[openai edits two b64]"
+  part size = "1536x1024"
+  part image[] file="reference-0.png" type="image/png" 70 bytes 6b7fa434
+  part image[] file="reference-1.jpeg" type="image/jpeg" 70 bytes 6b7fa434
+  multipart length 967
+file generated-<T>.png mediaType=image/png url=http://localhost:<PORT>/api/gallery/cache/inline-6b7fa434f92a8b80.png
+  cache file 200 70 bytes 6b7fa434
+== volc b64
+events message_added user, thread_updated, thread_generating true, thread_workspace_set, message_updated, thread_generating true, image_generating model=ct-seedream, message_added assistant, thread_generating false
+POST /v1//images/generations
+  headers authorization=Bearer ct-key content-type=application/json
+  body {"model":"ct-seedream","prompt":"[Message sent-at: <T>]\ndraw ct-img[volc b64]"}
+file generated-<T>.png mediaType=image/png url=http://localhost:<PORT>/api/gallery/cache/inline-6b7fa434f92a8b80.png
+  cache file 200 70 bytes 6b7fa434
+== volc edit url webp
+events message_added user, thread_updated, thread_generating true, thread_workspace_set, message_updated, thread_generating true, image_generating model=ct-seedream, message_added assistant, thread_generating false
+POST /v1//images/generations
+  headers authorization=Bearer ct-key content-type=application/json
+  body {"model":"ct-seedream","prompt":"[Message sent-at: <T>]\ndraw ct-img[volc edit url webp]","image":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="}
+file generated-<T>.webp mediaType=image/webp url=http://localhost:<PORT>/api/gallery/cache/inline-6b7fa434f92a8b80.webp
+  cache file 200 70 bytes 6b7fa434
+== volc two b64
+events message_added user, thread_updated, thread_generating true, thread_workspace_set, message_updated, thread_generating true, image_generating model=ct-seedream, message_added assistant, thread_generating false
+POST /v1//images/generations
+  headers authorization=Bearer ct-key content-type=application/json
+  body {"model":"ct-seedream","prompt":"[Message sent-at: <T>]\ndraw ct-img[volc two b64]","image_urls":["data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==","data:image/jpeg;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="]}
+file generated-<T>.png mediaType=image/png url=http://localhost:<PORT>/api/gallery/cache/inline-6b7fa434f92a8b80.png
+  cache file 200 70 bytes 6b7fa434
+== volc empty item
+events message_added user, thread_updated, thread_generating true, thread_workspace_set, message_updated, thread_generating true, image_generating model=ct-seedream, message_added assistant, generation_error "Volcengine API returned no image data (no url or b64_json)", thread_generating false
+POST /v1//images/generations
+  headers authorization=Bearer ct-key content-type=application/json
+  body {"model":"ct-seedream","prompt":"[Message sent-at: <T>]\ndraw ct-img[volc empty item]"}
+text "Image generation failed: Volcengine API returned no image data (no url or b64_json)"
+== volc status 500
+events message_added user, thread_updated, thread_generating true, thread_workspace_set, message_updated, thread_generating true, image_generating model=ct-seedream, message_added assistant, generation_error "Volcengine image generation failed: 500 boom �� 中", thread_generating false
+POST /v1//images/generations
+  headers authorization=Bearer ct-key content-type=application/json
+  body {"model":"ct-seedream","prompt":"[Message sent-at: <T>]\ndraw ct-img[volc status 500]"}
+POST /v1//images/generations
+  headers authorization=Bearer ct-key content-type=application/json
+  body {"model":"ct-seedream","prompt":"[Message sent-at: <T>]\ndraw ct-img[volc status 500]"}
+POST /v1//images/generations
+  headers authorization=Bearer ct-key content-type=application/json
+  body {"model":"ct-seedream","prompt":"[Message sent-at: <T>]\ndraw ct-img[volc status 500]"}
+POST /v1//images/generations
+  headers authorization=Bearer ct-key content-type=application/json
+  body {"model":"ct-seedream","prompt":"[Message sent-at: <T>]\ndraw ct-img[volc status 500]"}
+text "Image generation failed: Volcengine image generation failed: 500 boom �� 中"
+== router b64
+events message_added user, thread_updated, thread_generating true, thread_workspace_set, message_updated, thread_generating true, image_generating model=ct/flux, message_added assistant, thread_generating false
+POST /v1/images
+  headers authorization=Bearer ct-override content-type=application/json x-ct-one=1
+  body {"model":"ct/flux","prompt":"[Message sent-at: <T>]\ndraw ct-img[router b64]","aspect_ratio":"16:9"}
+file generated-<T>.png mediaType=image/png url=http://localhost:<PORT>/api/gallery/cache/inline-6b7fa434f92a8b80.png
+  cache file 200 70 bytes 6b7fa434
+== router jpeg media
+events message_added user, thread_updated, thread_generating true, thread_workspace_set, message_updated, thread_generating true, image_generating model=ct/flux, message_added assistant, thread_generating false
+POST /v1/images
+  headers authorization=Bearer ct-override content-type=application/json x-ct-one=1
+  body {"model":"ct/flux","prompt":"[Message sent-at: <T>]\ndraw ct-img[router jpeg media]","input_references":[{"type":"image_url","image_url":{"url":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="}}],"aspect_ratio":"16:9"}
+file generated-<T>.jpg mediaType=image/jpeg url=http://localhost:<PORT>/api/gallery/cache/inline-6b7fa434f92a8b80.jpg
+  cache file 200 70 bytes 6b7fa434
+== router empty item
+events message_added user, thread_updated, thread_generating true, thread_workspace_set, message_updated, thread_generating true, image_generating model=ct/flux, message_added assistant, generation_error "OpenRouter API returned no image data", thread_generating false
+POST /v1/images
+  headers authorization=Bearer ct-override content-type=application/json x-ct-one=1
+  body {"model":"ct/flux","prompt":"[Message sent-at: <T>]\ndraw ct-img[router empty item]","aspect_ratio":"16:9"}
+text "Image generation failed: OpenRouter API returned no image data"
+== router status 429
+events message_added user, thread_updated, thread_generating true, thread_workspace_set, message_updated, thread_generating true, image_generating model=ct/flux, message_added assistant, generation_error "OpenRouter image generation failed: 429 {\"error\":{\"message\":\"slow down\"}}", thread_generating false
+POST /v1/images
+  headers authorization=Bearer ct-override content-type=application/json x-ct-one=1
+  body {"model":"ct/flux","prompt":"[Message sent-at: <T>]\ndraw ct-img[router status 429]","aspect_ratio":"16:9"}
+text "Image generation failed: OpenRouter image generation failed: 429 {\"error\":{\"message\":\"slow down\"}}"

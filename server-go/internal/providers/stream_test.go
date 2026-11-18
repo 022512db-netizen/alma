@@ -134,3 +134,22 @@ func TestStreamerFailures(t *testing.T) {
 		t.Fatal(ErrTerminated)
 	}
 }
+
+func TestStreamerNodeLogsRequests(t *testing.T) {
+	req := StreamRequest{URL: "https://api.example.com/v1/images"}
+	on := &Streamer{DB: llmDB(t, `{"requestLog":true}`), NodeLogsRequests: true}
+	if err := on.Preflight(context.Background(), false, req); !Unported(err) {
+		t.Fatalf("requestLog on: %v", err)
+	}
+	if err := on.Preflight(context.Background(), true, req); err != nil {
+		t.Fatalf("bare fetch logs nothing: %v", err)
+	}
+	off := &Streamer{DB: llmDB(t, `{"requestLog":false}`), NodeLogsRequests: true}
+	if err := off.Preflight(context.Background(), false, req); err != nil {
+		t.Fatalf("requestLog off: %v", err)
+	}
+	other := &Streamer{DB: llmDB(t, `{"requestLog":true}`)}
+	if err := other.Preflight(context.Background(), false, req); err != nil {
+		t.Fatalf("without NodeLogsRequests: %v", err)
+	}
+}

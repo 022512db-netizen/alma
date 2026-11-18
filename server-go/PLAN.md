@@ -11287,3 +11287,113 @@ handed back to /turn/tool.
     member identity) and herdr-remote (electron/herdr-remote, ~970 lines:
     the relayed herdr HTTP and WebSocket sessions). Each is a stateful
     subsystem rather than a low-frequency route and needs its own plan.
+
+## Image generation in Go (handleImageGenerationRequest's provider call and gallery file)
+
+Ported from Node e22c3dee7 (origin/main). The image code in
+electron/server.ts, openrouter-images.ts and async-image-generation.ts has
+not changed since bf5d2bf3d.
+
+### What runs in Go
+
+A chat turn on an image-output model still enters Node's
+handleImageGenerationRequest. Node keeps:
+
+- the prompt and the reference-image extraction;
+- the aspect-ratio and size choice;
+- the assistant row, the broadcasts and the error text.
+
+Node then posts the call to Go: `POST /__alma_go/image-gen/run`
+(internal/threadshttp/imagegen.go, electron/go-image-gen.ts). Node chooses
+the branch, so its branch conditions stay the source of truth. The branches
+are:
+
+- **volcengine:** `baseURL||ark` + `/images/generations`, JSON with
+  `image` (one reference) or `image_urls`.
+- **openrouter:** `/images` with the custom headers merged in. It sends
+  `input_references` and `aspect_ratio`, with a 180 s per-request timeout
+  and no retries (Net's almaTimeoutMs/almaRetryAttempts, now
+  `StreamRequest.TimeoutMs/Retries`).
+- **gpt-image:** `/images/edits` as undici's FormData writes it: the
+  boundary `----formdata-undici-0` + 11 digits, CRLF-normalised values,
+  escaped names, the Blob type rule, `image` or `image[]`, and the
+  references through a Buffer.from-compatible base64 decoder. Otherwise it
+  calls `/images/generations` with `size`. Same overrides.
+
+Go then:
+
+- downloads a `url` result (`Failed to download generated image: <status>`;
+  the content type comes from Content-Type, image/png when there is none);
+- builds the data URL;
+- writes an image/* result into gallery_cache as `inline-<sha256[:16]>.<ext>`,
+  as persistInlineDataUrlToCache does;
+- answers `{done, cacheUrl, mediaType}`.
+
+A non-image type, such as text/plain from a download, answers
+`{done, dataUrl}`, and Node keeps it as a data URL, as before.
+`<Label> image generation failed: <status> <body>` (BOM-stripped, U+FFFD
+for invalid UTF-8) and the "no image" messages are Go's error answers, and
+Node throws them unchanged.
+
+### Exact parity: what Go hands back
+
+Go answers `{fallback}` only before anything is sent, and Node then runs
+the branch itself. That happens for:
+
+- a body with a lone-surrogate escape (Go cannot carry it);
+- customHeaders that are not a JSON object of strings;
+- a URL or a network setting the Streamer does not port (Preflight);
+- `network.requestLog` on: networkFetch writes network-requests.log and the
+  Streamer does not, so `Streamer.NodeLogsRequests` refuses it.
+
+After sending, an OK body that does not parse as the plain shapes is
+returned to Node as `{json: base64}`, and Node reads it with its own code.
+That covers invalid JSON (V8's SyntaxError text), `null`, a number as
+b64_json, and lone escapes. One log line differs: Node logs
+"OpenAI responded …" only for these handed-back bodies.
+
+### Kept in Node
+
+- **The async (polling) branch:** its job store, its poll loop and the
+  progress broadcasts live in Node's async-image-generation.ts.
+- **The plugin branch:** the plugin's own JS.
+- **The AI SDK generic branch** (Gemini, Grok and other generateImage
+  providers): AI SDK provider code with no Go counterpart.
+
+These move with their owners.
+
+### Kill switch
+
+`ALMA_NODE_IMAGE_GEN=1` stops Go from registering the bridge and from
+passing `ALMA_GO_IMAGE_GEN_URL`, so every branch runs in Node.
+
+### Tests
+
+**Contract test.** `TestCtImageGenGolden` (ct_image_gen_golden_test.go,
+golden testdata/image-gen.golden.txt, recorded in node mode) runs 24 turns
+against a local stub image provider:
+
+- openai: b64, BOM, url (webp, text/plain, no Content-Type, 404), invalid
+  JSON, a number, an empty list or item, null, 500 with invalid UTF-8,
+  429, and edits with one and with two references;
+- volcengine: b64, url with one reference, two references, empty, 500
+  with its 3 retries;
+- openrouter: custom headers, a jpeg media_type, empty, 429.
+
+The golden records the provider requests (headers, JSON body, multipart
+parts, undici boundary shape), the events, the stored parts and the
+gallery_cache file.
+
+| Mode | Result |
+| --- | --- |
+| node | green (recorded) |
+| go | green; Go sent every request, and Node sent only the 3 handed-back bodies |
+| go-proxy | green; Node sent all 15 openai requests |
+| `ALMA_NODE_IMAGE_GEN=1` | green; Node sent all 15 openai requests |
+
+**Sabotage.** Renaming the download error in imagegen.go turned go mode red
+on the url-404 leg.
+
+**Unit tests.** imagegen_test.go checks nodeBase64 and imageEditsForm byte
+for byte against Node 22's Buffer.from and `new Response(FormData)`.
+stream_test.go covers TestStreamerNodeLogsRequests.

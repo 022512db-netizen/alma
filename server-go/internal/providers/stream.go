@@ -42,6 +42,12 @@ type StreamRequest struct {
 	URL     string
 	Headers [][2]string
 	Body    []byte
+	// TimeoutMs / Retries are Net's almaTimeoutMs / almaRetryAttempts
+	// (nil = the network settings'): a timeout <= 0 is no header timer,
+	// any other is clamped into [1s, 1h] and its error names the
+	// per-request source; retries are clamped into [0, 10].
+	TimeoutMs *float64
+	Retries   *int
 }
 
 // StreamResponse is a response whose body is still to be read. Body is
@@ -86,6 +92,10 @@ type Streamer struct {
 	// ResolveSystemProxy answers network.proxy type "system" (as
 	// LLMFetchOptions does); nil makes Preflight refuse such settings.
 	ResolveSystemProxy func(ctx context.Context, target string) (string, error)
+	// NodeLogsRequests makes Preflight refuse a networkFetch request while
+	// network.requestLog is on: networkFetch appends each attempt to
+	// network-requests.log, which the Streamer does not write.
+	NodeLogsRequests bool
 	// sleep waits between networkFetch's retries (tests).
 	sleep func(ctx context.Context, d time.Duration)
 }
@@ -97,6 +107,7 @@ type streamPlan struct {
 	client    *http.Client
 	timeoutMs float64
 	retries   int
+	perReq    bool // the timeout is the request's own (llmTimeoutMessage)
 }
 
 func (s *Streamer) plan(ctx context.Context, plain bool, req StreamRequest) (*streamPlan, error) {
@@ -109,6 +120,9 @@ func (s *Streamer) plan(ctx context.Context, plain bool, req StreamRequest) (*st
 		if db := s.DB(); db != nil {
 			set = loadNetSettings(ctx, db)
 		}
+	}
+	if s.NodeLogsRequests && !plain && set.RequestLog {
+		return nil, errUnported
 	}
 	loopback := isLoopbackHost(u.Hostname())
 	ua := ""
@@ -146,6 +160,17 @@ func (s *Streamer) plan(ctx context.Context, plain bool, req StreamRequest) (*st
 			return nil, errUnported
 		}
 		p.retries = int(set.Retries)
+		if req.Retries != nil {
+			p.retries = int(jsClamp(float64(*req.Retries), 0, 10))
+		}
+		if req.TimeoutMs != nil {
+			p.perReq = true
+			if t := *req.TimeoutMs; t <= 0 || math.IsNaN(t) {
+				p.timeoutMs = 0
+			} else {
+				p.timeoutMs = jsClamp(t, 1000, maxLLMTimerMs)
+			}
+		}
 	}
 	tr, err := transportFor(set, loopback)
 	if err != nil {
@@ -267,6 +292,9 @@ func (s *Streamer) attempt(ctx context.Context, p *streamPlan, body []byte) (*St
 			resp.Body.Close()
 		}
 		cancel()
+		if p.perReq {
+			return nil, &fetchError{llmTimeoutMessage(p.timeoutMs)}
+		}
 		return nil, &fetchError{timeoutMessage(p.timeoutMs)}
 	}
 	if err != nil {
