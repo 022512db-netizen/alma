@@ -48,6 +48,8 @@ export interface CodexProcess {
     rollout?: string;
     /** Started as `codex resume` without an ID (the picker or `--last`): its thread began before it. */
     resumed?: boolean;
+    /** The CODEX_HOME its environment points at, when it sets one. */
+    home?: string;
 }
 
 export interface Rollout {
@@ -134,11 +136,13 @@ export class CodexSessionFinder {
     private registry: { at: number; list: CodexThread[] | null } | null = null;
 
     constructor(
-        private readonly home = os.homedir(),
+        home = os.homedir(),
         private readonly now = () => Date.now(),
         private readonly processes: () => CodexProcess[] = codexProcesses,
         private readonly threads: () => CodexThread[] | null = () => codexThreads(home),
-        private readonly files: RolloutFiles = localRolloutFiles
+        private readonly files: RolloutFiles = localRolloutFiles,
+        /** The Codex home folders (each with its sessions/): this computer's, or ~/.codex on another machine. */
+        private readonly homes: () => string[] = files === localRolloutFiles ? () => codexHomes(home) : () => [files.join(home, '.codex')]
     ) {}
 
     /** The sessions to report for this snapshot's panes, as pane → thread ID. */
@@ -445,13 +449,11 @@ export class CodexSessionFinder {
     /** The same, with the threads Codex runs beside the chat. */
     private recentAll(since: number): Rollout[] {
         const f = this.files;
-        const root = f.join(this.home, '.codex', 'sessions');
         const days = new Set<string>();
         // A day of slack: the folders go by local date, the threads by UTC.
         for (let d = this.now(); d >= since - 86_400_000; d -= 86_400_000) days.add(dayDir(new Date(d)).join('/'));
         const out: Rollout[] = [];
-        for (const day of days) {
-            const dir = f.join(root, ...day.split('/'));
+        for (const dir of this.dayDirs(days)) {
             const names = f.list(dir).filter(n => n.startsWith('rollout-') && n.endsWith('.jsonl'));
             for (const name of names) {
                 const file = f.join(dir, name);
@@ -464,27 +466,38 @@ export class CodexSessionFinder {
         return out;
     }
 
+    /** These day folders (`YYYY/MM/DD`), or every one when none are named, in each Codex home's sessions. */
+    private dayDirs(days?: Set<string>): string[] {
+        const f = this.files;
+        const out: string[] = [];
+        const dirs = (dir: string) => f.list(dir).filter(n => /^\d+$/.test(n));
+        for (const home of this.homes()) {
+            const root = f.join(home, 'sessions');
+            if (days) {
+                for (const day of days) out.push(f.join(root, ...day.split('/')));
+                continue;
+            }
+            for (const y of dirs(root)) for (const m of dirs(f.join(root, y))) for (const d of dirs(f.join(root, y, m))) out.push(f.join(root, y, m, d));
+        }
+        return out;
+    }
+
     /** Codex TUI rollouts in every day folder that were written since `since`, whenever they began. */
     private written(since: number, t: number): Rollout[] {
         const c = this.writtenCache;
         if (c && t - c.at <= WRITTEN_TTL_MS && c.since <= since) return c.list.filter(r => (r.written ?? 0) >= since);
         const f = this.files;
-        const root = f.join(this.home, '.codex', 'sessions');
         const list: Rollout[] = [];
-        const dirs = (dir: string) => f.list(dir).filter(n => /^\d+$/.test(n));
-        for (const y of dirs(root))
-            for (const m of dirs(f.join(root, y)))
-                for (const d of dirs(f.join(root, y, m))) {
-                    const dir = f.join(root, y, m, d);
-                    const names = f.list(dir).filter(n => n.startsWith('rollout-') && n.endsWith('.jsonl'));
-                    for (const name of names) {
-                        const file = f.join(dir, name);
-                        const mtime = f.stat(file)?.mtimeMs;
-                        if (mtime === undefined || mtime < since) continue;
-                        const meta = this.meta(file);
-                        if (meta && !meta.exec && !meta.side) list.push({ ...meta, written: mtime });
-                    }
-                }
+        for (const dir of this.dayDirs()) {
+            const names = f.list(dir).filter(n => n.startsWith('rollout-') && n.endsWith('.jsonl'));
+            for (const name of names) {
+                const file = f.join(dir, name);
+                const mtime = f.stat(file)?.mtimeMs;
+                if (mtime === undefined || mtime < since) continue;
+                const meta = this.meta(file);
+                if (meta && !meta.exec && !meta.side) list.push({ ...meta, written: mtime });
+            }
+        }
         this.writtenCache = { at: t, since, list };
         return list;
     }
@@ -510,9 +523,55 @@ function dayDir(d: Date): string[] {
     return [String(d.getFullYear()), pad(d.getMonth() + 1), pad(d.getDate())];
 }
 
-/** The threads table of the newest state_N.sqlite in Codex's home, or null when there is none. */
+/** Codex homes the environment of a Codex in a pane named (CODEX_HOME=…), or its open rollout lies in. */
+const seenHomes = new Set<string>();
+
+/**
+ * The folders Codex keeps its sessions and registry in: CODEX_HOME, ~/.codex,
+ * and any other a Codex running in a pane was seen using. A Codex started
+ * from a shell that sets CODEX_HOME writes its rollouts there, which Alma,
+ * started from the Dock without that variable, never looked in: the pane's
+ * chat stayed empty while its terminal showed the conversation (Discord:
+ * leslie_luo). Another computer's home (a test's, a remote's) is only its own.
+ */
+export function codexHomes(home = os.homedir(), env: Record<string, string | undefined> = process.env): string[] {
+    const own = path.join(home, '.codex');
+    if (home !== os.homedir()) return [own];
+    return [...new Set([env.CODEX_HOME, own, ...seenHomes].filter((d): d is string => !!d).map(d => path.resolve(d)))];
+}
+
+/** Notes the Codex homes these processes use, so their sessions are looked for there. */
+export function noteCodexHomes(procs: CodexProcess[]): void {
+    for (const p of procs) {
+        if (p.home && path.isAbsolute(p.home)) seenHomes.add(path.resolve(p.home));
+        const m = p.rollout ? /^(.*)[\\/]sessions[\\/]/.exec(p.rollout) : null;
+        if (m?.[1]) seenHomes.add(path.resolve(m[1]));
+    }
+    if (seenHomes.size > 32) seenHomes.clear();
+}
+
+/** The threads of the registries in every Codex home (see codexThreads), or null when there are none. */
+export function codexThreadsIn(homes: string[]): CodexThread[] | null {
+    let out: CodexThread[] | null = null;
+    for (const dir of homes) {
+        let list: CodexThread[] | null = null;
+        try {
+            list = registryThreads(dir);
+        } catch {
+            /* this one can't be read */
+        }
+        if (list) out = [...(out ?? []), ...list];
+    }
+    return out;
+}
+
+/** The threads table of the newest state_N.sqlite in each Codex home, or null when there is none. */
 export function codexThreads(home: string): CodexThread[] | null {
-    const dir = process.env.CODEX_HOME || path.join(home, '.codex');
+    return codexThreadsIn(codexHomes(home));
+}
+
+/** The threads table of the newest state_N.sqlite in one Codex home folder. */
+function registryThreads(dir: string): CodexThread[] | null {
     let file: string | undefined;
     try {
         file = fs
@@ -625,8 +684,9 @@ export function parseRolloutMeta(text: string): Rollout | null {
             id,
             cwd,
             started,
-            tui: originator === null || originator.startsWith('codex-tui'),
-            exec: originator?.startsWith('codex_exec') ?? false,
+            // Before Codex named its TUI codex-tui, the TUI wrote codex_cli_rs.
+            tui: p.source !== 'exec' && (originator === null || originator.startsWith('codex-tui') || originator === 'codex_cli_rs'),
+            exec: (originator?.startsWith('codex_exec') ?? false) || p.source === 'exec',
             ...(side ? { side } : {}),
         };
     } catch {
@@ -657,7 +717,9 @@ export function codexProcesses(): CodexProcess[] {
             // ps fails when one of the PIDs is gone, yet prints the rest.
             text = String((err as { stdout?: unknown }).stdout ?? '');
         }
-        return parseCodexPs(text, rollouts);
+        const procs = parseCodexPs(text, rollouts);
+        noteCodexHomes(procs);
+        return procs;
     }
     const boot = linuxBootTime();
     const tick = 100; // USER_HZ on every Linux that matters
@@ -674,6 +736,7 @@ export function codexProcesses(): CodexProcess[] {
             /* gone, or not ours */
         }
     }
+    noteCodexHomes(out);
     return out;
 }
 
@@ -764,9 +827,11 @@ export function parseCodexCommand(command: string): Omit<CodexProcess, 'started'
     // HERDR_PANE_ID from the old herdr, HC_TERMINAL_ID from herdr-core.
     const pane = /(?:^|\s)(?:HERDR_PANE_ID|HC_TERMINAL_ID)=(\S+)/.exec(command)?.[1];
     if (!pane) return null;
+    const home = /(?:^|\s)CODEX_HOME=(\S+)/.exec(command)?.[1];
+    const withHome = (p: Omit<CodexProcess, 'started'>) => (home ? { ...p, home } : p);
     const resume = /(?:^|\s)resume\s+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\s|$)/i.exec(command)?.[1];
-    if (resume) return { paneId: pane, resume };
-    return /(?:^|\s)resume(?:\s|$)/.test(command) ? { paneId: pane, resumed: true } : { paneId: pane };
+    if (resume) return withHome({ paneId: pane, resume });
+    return withHome(/(?:^|\s)resume(?:\s|$)/.test(command) ? { paneId: pane, resumed: true } : { paneId: pane });
 }
 
 function linuxBootTime(): number {

@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { codexHomes } from './codex-session';
 
 /** One row of the chat the phone draws for an agent pane. */
 export interface HerdrChatItem {
@@ -1704,7 +1705,6 @@ export function codexTool(p: CodexItem): { name: string; input: Record<string, u
  */
 export function findCodexTranscript(id: string, home = os.homedir()): string | null {
     if (!validSessionId(id)) return null;
-    const root = path.join(home, '.codex', 'sessions');
     const list = (dir: string) => {
         try {
             return fs.readdirSync(dir);
@@ -1716,27 +1716,29 @@ export function findCodexTranscript(id: string, home = os.homedir()): string | n
         f.startsWith('rollout-') && f.endsWith('.jsonl') && (f.endsWith(`-${id}.jsonl`) || f.includes(`-${id}_`) || f.endsWith(`_${id}.jsonl`));
     let best: string | null = null;
     let bestAt = -Infinity;
-    for (const y of list(root)) {
-        for (const m of list(path.join(root, y))) {
-            for (const d of list(path.join(root, y, m))) {
-                const dir = path.join(root, y, m, d);
-                for (const f of list(dir)) {
-                    if (!mine(f)) continue;
-                    const file = path.join(dir, f);
-                    let at: number;
-                    try {
-                        at = fs.statSync(file).mtimeMs;
-                    } catch {
-                        continue;
-                    }
-                    if (at > bestAt || (at === bestAt && best !== null && file > best)) {
-                        best = file;
-                        bestAt = at;
+    // Under CODEX_HOME too, and any other home a pane's Codex was seen using (Discord: leslie_luo).
+    for (const root of codexHomes(home).map(h => path.join(h, 'sessions')))
+        for (const y of list(root)) {
+            for (const m of list(path.join(root, y))) {
+                for (const d of list(path.join(root, y, m))) {
+                    const dir = path.join(root, y, m, d);
+                    for (const f of list(dir)) {
+                        if (!mine(f)) continue;
+                        const file = path.join(dir, f);
+                        let at: number;
+                        try {
+                            at = fs.statSync(file).mtimeMs;
+                        } catch {
+                            continue;
+                        }
+                        if (at > bestAt || (at === bestAt && best !== null && file > best)) {
+                            best = file;
+                            bestAt = at;
+                        }
                     }
                 }
             }
         }
-    }
     return best;
 }
 

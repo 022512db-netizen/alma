@@ -2,7 +2,17 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CodexSessionFinder, isSideThread, parseCodexCommand, parseCodexPs, parseLsofRollouts, registryThread } from './codex-session';
+import {
+    CodexSessionFinder,
+    codexHomes,
+    isSideThread,
+    noteCodexHomes,
+    parseCodexCommand,
+    parseCodexPs,
+    parseLsofRollouts,
+    parseRolloutMeta,
+    registryThread,
+} from './codex-session';
 
 const dirs: string[] = [];
 
@@ -611,6 +621,51 @@ describe('parseCodexCommand', () => {
         expect(parseCodexCommand('codex fix the app-server HERDR_PANE_ID=w2:pZ')).toEqual({ paneId: 'w2:pZ' });
         expect(parseCodexCommand('codex resume HC_SCOPE=x HC_TERMINAL_ID=t11 HOME=/u')).toEqual({ paneId: 't11', resumed: true });
         expect(parseCodexCommand('codex resume --last HC_TERMINAL_ID=t11')).toEqual({ paneId: 't11', resumed: true });
+        expect(parseCodexCommand('codex CODEX_HOME=/u/work-codex HC_TERMINAL_ID=t11')).toEqual({ paneId: 't11', home: '/u/work-codex' });
+    });
+});
+
+describe('a Codex whose home is not ~/.codex (Discord: leslie_luo)', () => {
+    it('looks for its threads under CODEX_HOME and the homes pane Codexes use', () => {
+        expect(codexHomes(os.homedir(), { CODEX_HOME: '/srv/ch' })).toEqual(expect.arrayContaining(['/srv/ch', path.join(os.homedir(), '.codex')]));
+        expect(codexHomes(os.homedir(), { CODEX_HOME: '/srv/ch' })[0]).toBe('/srv/ch');
+        noteCodexHomes([
+            { paneId: 'a', started: NOW, home: '/srv/pane-home' },
+            { paneId: 'b', started: NOW, rollout: '/srv/daemon-home/sessions/2026/10/30/rollout-x.jsonl' },
+            { paneId: 'c', started: NOW, home: 'relative' },
+        ]);
+        const all = codexHomes(os.homedir(), {});
+        expect(all).toEqual(expect.arrayContaining(['/srv/pane-home', '/srv/daemon-home']));
+        expect(all).not.toContain(path.resolve('relative'));
+        // Another home (a remote's, a test's) is only its own.
+        expect(codexHomes('/elsewhere', { CODEX_HOME: '/srv/ch' })).toEqual(['/elsewhere/.codex']);
+    });
+
+    it('names the pane’s thread from a rollout in another Codex home', () => {
+        const dir = home();
+        const other = home();
+        // The rollout helper writes under <dir>/.codex: that folder is the other Codex home.
+        rollout(other, 'new', '/p', NOW - 1_000);
+        const finder = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            () => [],
+            () => null,
+            undefined,
+            () => [path.join(dir, '.codex'), path.join(other, '.codex')]
+        );
+        expect(finder.find([codex('w1:a', '/p')])).toEqual([{ paneId: 'w1:a', sessionId: 'new' }]);
+    });
+
+    it('takes an older Codex’s TUI (codex_cli_rs) for a TUI, and never an exec run', () => {
+        const meta = (originator: string, source?: string) =>
+            parseRolloutMeta(
+                JSON.stringify({ type: 'session_meta', payload: { id: 'x', cwd: '/p', timestamp: new Date(NOW).toISOString(), originator, source } })
+            );
+        expect(meta('codex_cli_rs', 'cli')).toMatchObject({ tui: true, exec: false });
+        expect(meta('codex_cli_rs', 'exec')).toMatchObject({ tui: false, exec: true });
+        expect(meta('codex-tui', 'vscode')).toMatchObject({ tui: true, exec: false });
+        expect(meta('miyi-helper')).toMatchObject({ tui: false });
     });
 });
 
