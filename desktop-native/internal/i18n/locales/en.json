@@ -4131,6 +4131,7 @@
         "next": "Next",
         "submit": "Submit",
         "customPlaceholder": "Enter a custom answer...",
+        "answerReturned": "The question ended — your answer is back in the composer",
         "fallbackTitle": "Your input is needed",
         "sidebarWaiting": "Waiting for your answer",
         "waiting": "Waiting for your answer…",

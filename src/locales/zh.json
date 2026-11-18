@@ -264,6 +264,7 @@
             "emptyHint": "暂存是空的。输入框里有内容时按 {{key}} 即可暂存。"
         },
         "continueTurnMessage": "继续",
+        "enterToContinue": "按 Enter 继续，或输入新消息",
         "loadSlow": "对话仍在加载…",
         "loadFailed": "无法加载这个对话",
         "loadTimedOut": "Alma 服务没有及时响应。",
@@ -2274,7 +2275,19 @@
             "accentColorDesc": "按钮、链接、高亮",
             "secondaryColor": "辅助色",
             "secondaryColorDesc": "成功状态、信息提示",
-            "switchToAdvanced": "切换到高级模式可以微调每个颜色。"
+            "switchToAdvanced": "切换到高级模式可以微调每个颜色。",
+            "style": "样式",
+            "windowStyle": "窗口",
+            "windowModern": "现代",
+            "corners": "边角",
+            "cornersRounded": "圆角",
+            "cornersSquare": "直角",
+            "font": "字体",
+            "fontSystem": "系统",
+            "background": "背景图",
+            "backgroundChoose": "选择图片…",
+            "backgroundChange": "更换…",
+            "backgroundRemove": "移除"
         },
         "skills": {
             "title": "技能",
@@ -3323,6 +3336,7 @@
         }
     },
     "sidebar": {
+        "working": "进行中",
         "card": {
             "approval": "等待你批准",
             "question": "等待你回答",
@@ -4115,6 +4129,7 @@
         "next": "下一题",
         "submit": "提交",
         "customPlaceholder": "输入自定义答案...",
+        "answerReturned": "提问已结束，你写的回答已放回输入框",
         "fallbackTitle": "需要你的输入",
         "sidebarWaiting": "等待你的回答",
         "waiting": "等待你的回答…",

@@ -264,6 +264,7 @@
             "emptyHint": "Nothing stashed yet. Press {{key}} with a message in the box to stash it."
         },
         "continueTurnMessage": "Continue",
+        "enterToContinue": "Press Enter to continue, or type a message",
         "loadSlow": "Still loading this conversation…",
         "loadFailed": "Couldn't load this conversation",
         "loadTimedOut": "Alma's server didn't answer in time.",
@@ -2276,7 +2277,19 @@
             "accentColorDesc": "Buttons, links, highlights",
             "secondaryColor": "Secondary",
             "secondaryColorDesc": "Success states, info",
-            "switchToAdvanced": "Switch to Advanced mode to fine-tune individual colors."
+            "switchToAdvanced": "Switch to Advanced mode to fine-tune individual colors.",
+            "style": "Style",
+            "windowStyle": "Window",
+            "windowModern": "Modern",
+            "corners": "Corners",
+            "cornersRounded": "Rounded",
+            "cornersSquare": "Square",
+            "font": "Font",
+            "fontSystem": "System",
+            "background": "Background",
+            "backgroundChoose": "Choose Image…",
+            "backgroundChange": "Change…",
+            "backgroundRemove": "Remove"
         },
         "skills": {
             "title": "Skills",
@@ -3325,6 +3338,7 @@
         }
     },
     "sidebar": {
+        "working": "Working",
         "card": {
             "approval": "Waiting for your approval",
             "question": "Waiting for your answer",
@@ -4117,6 +4131,7 @@
         "next": "Next",
         "submit": "Submit",
         "customPlaceholder": "Enter a custom answer...",
+        "answerReturned": "The question ended — your answer is back in the composer",
         "fallbackTitle": "Your input is needed",
         "sidebarWaiting": "Waiting for your answer",
         "waiting": "Waiting for your answer…",

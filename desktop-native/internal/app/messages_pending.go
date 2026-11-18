@@ -25,6 +25,7 @@ type msgQDraft struct {
 	idx    int
 	sel    [][]string
 	custom []string
+	thread string // the thread whose composer gets the answers back (ux_qreturn.go)
 }
 
 // msgQResolved is what the user submitted for a question, kept so the
@@ -110,6 +111,7 @@ func (a *App) msgPending() *msgPendState {
 					if s.client == cl {
 						s.questions = list
 						s.forgetStale()
+						a.msgQReturnDrafts(s) // ux_qreturn.go
 						a.ux31Settle(s)
 					}
 				})
@@ -125,6 +127,7 @@ func (a *App) msgPending() *msgPendState {
 					}
 					s.questions = msgHandoffApply(s.questions, f, func(r api.QuestionRequest) string { return r.RequestID })
 					s.forgetStale()
+					a.msgQReturnDrafts(s) // ux_qreturn.go
 					a.ux31Settle(s)
 				}
 			})
@@ -585,7 +588,7 @@ func (a *App) msgQuestionCard(c *ui.Context, p *theme.Palette, q *api.QuestionRe
 	rid := q.RequestID
 	d := s.drafts[rid]
 	if d == nil || len(d.sel) != len(q.Questions) {
-		d = &msgQDraft{sel: make([][]string, len(q.Questions)), custom: make([]string, len(q.Questions))}
+		d = &msgQDraft{sel: make([][]string, len(q.Questions)), custom: make([]string, len(q.Questions)), thread: q.ThreadID}
 		s.drafts[rid] = d
 	}
 	total := len(q.Questions)

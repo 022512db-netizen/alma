@@ -3971,6 +3971,7 @@
         "next": "次の質問",
         "submit": "送信",
         "customPlaceholder": "カスタム回答を入力...",
+        "answerReturned": "質問は終了しました。入力した回答は入力欄に戻しました",
         "fallbackTitle": "入力が必要です",
         "sidebarWaiting": "回答を待っています",
         "waiting": "回答を待っています…",

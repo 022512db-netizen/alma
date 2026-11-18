@@ -264,6 +264,7 @@
             "emptyHint": "一時保存はまだありません。入力欄に書いて {{key}} を押すと一時保存できます。"
         },
         "continueTurnMessage": "続けて",
+        "enterToContinue": "Enter で続ける、またはメッセージを入力",
         "loadSlow": "会話を読み込んでいます…",
         "loadFailed": "この会話を読み込めませんでした",
         "loadTimedOut": "Alma のサーバーが時間内に応答しませんでした。",
@@ -2165,7 +2166,19 @@
             "accentColorDesc": "ボタン、リンク、ハイライト",
             "secondaryColor": "セカンダリ",
             "secondaryColorDesc": "成功状態、情報",
-            "switchToAdvanced": "詳細モードに切り替えて、各色を微調整できます。"
+            "switchToAdvanced": "詳細モードに切り替えて、各色を微調整できます。",
+            "style": "スタイル",
+            "windowStyle": "ウィンドウ",
+            "windowModern": "モダン",
+            "corners": "角",
+            "cornersRounded": "丸角",
+            "cornersSquare": "直角",
+            "font": "フォント",
+            "fontSystem": "システム",
+            "background": "背景画像",
+            "backgroundChoose": "画像を選択…",
+            "backgroundChange": "変更…",
+            "backgroundRemove": "削除"
         },
         "skills": {
             "title": "スキル",
@@ -3214,6 +3227,7 @@
         }
     },
     "sidebar": {
+        "working": "作業中",
         "card": {
             "approval": "承認待ち",
             "question": "回答待ち",
@@ -3957,6 +3971,7 @@
         "next": "次の質問",
         "submit": "送信",
         "customPlaceholder": "カスタム回答を入力...",
+        "answerReturned": "質問は終了しました。入力した回答は入力欄に戻しました",
         "fallbackTitle": "入力が必要です",
         "sidebarWaiting": "回答を待っています",
         "waiting": "回答を待っています…",

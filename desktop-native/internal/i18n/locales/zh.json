@@ -4129,6 +4129,7 @@
         "next": "下一题",
         "submit": "提交",
         "customPlaceholder": "输入自定义答案...",
+        "answerReturned": "提问已结束，你写的回答已放回输入框",
         "fallbackTitle": "需要你的输入",
         "sidebarWaiting": "等待你的回答",
         "waiting": "等待你的回答…",
