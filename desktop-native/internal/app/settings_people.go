@@ -2,7 +2,6 @@ package app
 
 import (
 	"encoding/base64"
-	"math"
 	"mime"
 	"net/http"
 	"os"
@@ -148,17 +147,16 @@ func (a *App) settingsPeople(c *ui.Context, p *theme.Palette) {
 
 // peopleRow is one virtualized row: border rounded-lg overflow-hidden
 // mb-2, its toggle button and, expanded, the details or the edit form.
-// The virtualizer stacks rows at whole-pixel measured heights.
+// The slot takes its height from the box in the same layout: a height
+// measured in the frame before left an expanded row drawn over the rows
+// under it until something else asked for a frame.
 func (a *App) peopleRow(c *ui.Context, p *theme.Palette, st *peopleState, pp api.PersonProfile) {
 	T := i18n.T
 	expanded := st.expanded == pp.Name
 	editing := st.editing != nil && !st.isNew && st.editing.name == pp.Name
-	slot := ui.Column(c)
+	slot := ui.Column(c).Padding(0, 0, 6.5, 0)
 	slot.Children(func() {
 		box := ui.Column(c.Key("box")).Radius(swCardRadius).Border(1, p.Border).Clip()
-		if h := box.Bounds().H; h > 0 {
-			slot.Height(float32(math.Round(float64(h + 6.5))))
-		}
 		box.Children(func() {
 			btn := ui.ButtonBase(c.Key("toggle")).Gap(9.75).AlignItems(ui.Center).Padding(9.75, 13).Label(pp.Name).FillWidth()
 			if btn.Hovered() {
