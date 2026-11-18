@@ -720,7 +720,10 @@ func traceStepWire(s *ai.StepResult) json.RawMessage {
 // a part with its snapshot by identity first; Go's snapshots are deep
 // copies, so an output counts as changed when the part's state changes or a
 // preliminary output's value does (outputs only change that way), and a
-// non-string input while it is still streaming.
+// non-string input while it is still streaming. A snapshot keeps the text
+// and string inputs its lengths were counted over, so a chunk counts only
+// what it added: re-counting the whole text every chunk made a long
+// one-word-per-chunk subagent reply quadratic.
 type subagentTracker struct {
 	seq   int
 	parts []subSnap
@@ -728,7 +731,9 @@ type subagentTracker struct {
 
 type subSnap struct {
 	typ, state, toolCallID string
+	text                   string // the text textLen was counted over
 	textLen                int
+	inputs                 map[string]string // the strings inputLens were counted over
 	inputLens              map[string]int
 	inputFP                int
 	hasOutput              bool
@@ -767,13 +772,20 @@ func nonStringInputFP(input any) int {
 
 func isPreliminary(p *ai.UIMessagePart) bool { return p.Preliminary != nil && *p.Preliminary }
 
-func (t *subagentTracker) snap(p *ai.UIMessagePart) subSnap {
-	s := subSnap{typ: p.Type, state: p.State, toolCallID: p.ToolCallID, textLen: utf16Len(p.Text), inputLens: map[string]int{}}
+// snap is p's snapshot; prev (the part's last one, or zero) spares
+// re-counting the text and string inputs it already counted.
+func (t *subagentTracker) snap(prev *subSnap, p *ai.UIMessagePart) subSnap {
+	s := subSnap{typ: p.Type, state: p.State, toolCallID: p.ToolCallID, text: p.Text, inputLens: map[string]int{}}
+	s.textLen, _ = grownUTF16(prev.text, prev.textLen, p.Text)
 	if o := inputObject(p.Input); o != nil {
 		for _, k := range o.Keys() {
 			if v, _ := o.Get(k); v != nil {
 				if str, ok := v.(string); ok {
-					s.inputLens[k] = utf16Len(str)
+					if s.inputs == nil {
+						s.inputs = map[string]string{}
+					}
+					s.inputs[k] = str
+					s.inputLens[k], _ = grownUTF16(prev.inputs[k], prev.inputLens[k], str)
 				}
 			}
 		}
@@ -791,7 +803,7 @@ func (t *subagentTracker) snap(p *ai.UIMessagePart) subSnap {
 func (t *subagentTracker) init(parts []ai.UIMessagePart) {
 	t.parts = make([]subSnap, len(parts))
 	for i := range parts {
-		t.parts[i] = t.snap(&parts[i])
+		t.parts[i] = t.snap(&subSnap{}, &parts[i])
 	}
 }
 
@@ -806,14 +818,21 @@ func (t *subagentTracker) outputChanged(prev subSnap, c *ai.UIMessagePart) bool 
 }
 
 func (t *subagentTracker) unchanged(prev subSnap, c *ai.UIMessagePart) bool {
-	if prev.typ != c.Type || prev.state != c.State || prev.toolCallID != c.ToolCallID || prev.textLen != utf16Len(c.Text) {
+	if prev.typ != c.Type || prev.state != c.State || prev.toolCallID != c.ToolCallID {
 		return false
+	}
+	if c.Text != prev.text {
+		if n, _ := grownUTF16(prev.text, prev.textLen, c.Text); n != prev.textLen {
+			return false
+		}
 	}
 	if o := inputObject(c.Input); o != nil {
 		for _, k := range o.Keys() {
 			if v, _ := o.Get(k); v != nil {
-				if s, ok := v.(string); ok && prev.inputLens[k] != utf16Len(s) {
-					return false
+				if s, ok := v.(string); ok && s != prev.inputs[k] {
+					if n, _ := grownUTF16(prev.inputs[k], prev.inputLens[k], s); n != prev.inputLens[k] {
+						return false
+					}
 				}
 			}
 		}
@@ -834,7 +853,7 @@ func (t *subagentTracker) deltas(threadID, messageID string, parts []ai.UIMessag
 		o := base("part_add")
 		o.Set("part", parts[i])
 		out = append(out, o)
-		t.parts = append(t.parts, t.snap(&parts[i]))
+		t.parts = append(t.parts, t.snap(&subSnap{}, &parts[i]))
 	}
 	n := min(len(t.parts), len(parts))
 	for i := 0; i < n; i++ {
@@ -844,11 +863,11 @@ func (t *subagentTracker) deltas(threadID, messageID string, parts []ai.UIMessag
 			continue
 		}
 		if (c.Type == "text" || c.Type == "reasoning") && prev.typ == c.Type {
-			if utf16Len(c.Text) > prev.textLen {
+			if n, tail := grownUTF16(prev.text, prev.textLen, c.Text); n > prev.textLen {
 				o := base("text_append")
 				o.Set("partIndex", i)
 				o.Set("partType", c.Type)
-				o.Set("text", utf16From(c.Text, prev.textLen))
+				o.Set("text", tail)
 				out = append(out, o)
 			}
 			if prev.state == "streaming" && c.State != "streaming" {
@@ -863,11 +882,11 @@ func (t *subagentTracker) deltas(threadID, messageID string, parts []ai.UIMessag
 				for _, k := range in.Keys() {
 					v, _ := in.Get(k)
 					s, _ := v.(string)
-					if utf16Len(s) > prev.inputLens[k] {
+					if n, tail := grownUTF16(prev.inputs[k], prev.inputLens[k], s); n > prev.inputLens[k] {
 						o := base("tool_input_append")
 						o.Set("partIndex", i)
 						o.Set("inputKey", k)
-						o.Set("text", utf16From(s, prev.inputLens[k]))
+						o.Set("text", tail)
 						out = append(out, o)
 					}
 				}
@@ -885,7 +904,7 @@ func (t *subagentTracker) deltas(threadID, messageID string, parts []ai.UIMessag
 				out = append(out, o)
 			}
 		}
-		t.parts[i] = t.snap(c)
+		t.parts[i] = t.snap(&prev, c)
 	}
 	return out
 }

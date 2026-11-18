@@ -321,11 +321,18 @@ func (t *tracker) update(parts []ai.UIMessagePart) {
 // new tail is walked: counting the whole reply every chunk made a long
 // one-word-per-chunk reply quadratic.
 func (s *partSnap) grownText(text string) (int, string) {
-	if len(text) >= len(s.text) && text[:len(s.text)] == s.text {
-		tail := text[len(s.text):]
-		return s.textLen + utf16Len(tail), tail
+	return grownUTF16(s.text, s.textLen, text)
+}
+
+// grownUTF16 is text's UTF-16 length and text.slice(prevLen), where prevLen
+// is prev's UTF-16 length: when text still starts with prev only the new
+// tail is walked.
+func grownUTF16(prev string, prevLen int, text string) (int, string) {
+	if len(text) >= len(prev) && text[:len(prev)] == prev {
+		tail := text[len(prev):]
+		return prevLen + utf16Len(tail), tail
 	}
-	return utf16Len(text), utf16From(text, s.textLen)
+	return utf16Len(text), utf16From(text, prevLen)
 }
 
 // utf16Len is a JS string's length (UTF-16 code units); the tracker's
