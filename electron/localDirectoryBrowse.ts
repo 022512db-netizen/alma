@@ -2,6 +2,11 @@
 // folder dialog (the phone app picking a folder for a new project). It lists
 // directories only — never file names or contents — and starts at the home
 // folder. Served as GET /api/fs/browse (see server.ts).
+//
+// On Windows the disks have no common root: above a drive root (C:\) comes
+// THIS_PC, a listing of the drive roots, so a picker can walk up from C:\
+// and over to D:\. It is a place to pass through, not a folder to pick
+// (`drives: true`).
 
 import fs from 'fs';
 import os from 'os';
@@ -22,7 +27,12 @@ export interface LocalBrowseResult {
     entries: LocalDirEntry[];
     /** True when the folder had more subfolders than are returned. */
     truncated: boolean;
+    /** True for THIS_PC, the list of drives: not a folder to pick. */
+    drives?: boolean;
 }
+
+/** The path of the drives list above Windows drive roots. */
+export const THIS_PC = 'This PC';
 
 export class LocalBrowseError extends Error {
     constructor(
@@ -41,6 +51,31 @@ export interface BrowseOptions {
     homeDir?: string;
     /** Cap on returned entries (a relay round trip should stay small). */
     limit?: number;
+    /** Override the platform (tests). */
+    platform?: NodeJS.Platform;
+    /** Override the drive roots found on Windows (tests). */
+    listDrives?: () => Promise<string[]>;
+}
+
+/** The drive roots that answer, `C:\` to `Z:\` (A: and B: are floppies, never probed). */
+export async function listWindowsDrives(): Promise<string[]> {
+    const letters = 'CDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+    const found = await Promise.all(
+        letters.map(async l => {
+            const root = `${l}:\\`;
+            try {
+                return (await fs.promises.stat(root)).isDirectory() ? root : null;
+            } catch {
+                // No such drive, or one with nothing in it (an empty card reader).
+                return null;
+            }
+        })
+    );
+    return found.filter((r): r is string => r !== null);
+}
+
+function isWindowsDriveRoot(dir: string): boolean {
+    return /^[A-Za-z]:\\$/.test(dir);
 }
 
 const DEFAULT_LIMIT = 2000;
@@ -71,6 +106,18 @@ function errorFor(err: unknown, target: string): LocalBrowseError {
 export async function browseLocalDirectory(target: string | undefined, options: BrowseOptions = {}): Promise<LocalBrowseResult> {
     const home = options.homeDir ?? os.homedir();
     const limit = options.limit ?? DEFAULT_LIMIT;
+    const windows = (options.platform ?? process.platform) === 'win32';
+    if (windows && (target ?? '').trim() === THIS_PC) {
+        const roots = await (options.listDrives ?? listWindowsDrives)();
+        return {
+            path: THIS_PC,
+            parent: null,
+            home,
+            entries: roots.map(r => ({ name: r.replace(/\\$/, ''), path: r })),
+            truncated: false,
+            drives: true,
+        };
+    }
     const dir = resolveBrowsePath(target, home);
 
     let dirents: fs.Dirent[];
@@ -101,7 +148,7 @@ export async function browseLocalDirectory(target: string | undefined, options: 
     const parent = path.dirname(dir);
     return {
         path: dir,
-        parent: parent === dir ? null : parent,
+        parent: parent !== dir ? parent : windows && isWindowsDriveRoot(dir) ? THIS_PC : null,
         home,
         entries: names.slice(0, limit).map(name => ({ name, path: path.join(dir, name) })),
         truncated: names.length > limit,

@@ -223,7 +223,7 @@ import type {
 import { runWithWorkspaceAsync, runWithWorkspace, enterWorkspace, setHashlineEnabled, isHashlineEnabled, setWorkspaceHostLookup, getWorkspaceHostId, getWorkspaceRoot, DEFAULT_WORKSPACE_ROOT } from './tools/utils';
 import { presentationIconOrderIsCodeUnitOrder } from './presentations/iconCatalog';
 import * as remoteHostService from './remote/remoteHostService';
-import { browseLocalDirectory, LocalBrowseError } from './localDirectoryBrowse';
+import { browseLocalDirectory, LocalBrowseError, THIS_PC } from './localDirectoryBrowse';
 import { listSshConfigHosts } from './remote/sshConfig';
 import { getRemoteDaemon, disposeRemoteDaemon } from './remote/daemonManager';
 import { getSnapshotService } from './snapshotService';
@@ -32762,6 +32762,11 @@ Never:
 
             if (remoteHostId && !databaseService.getRemoteHostById(remoteHostId)) {
                 return res.status(400).json({ error: 'Unknown remote host' });
+            }
+
+            // The drives list (GET /api/fs/browse) is not a folder.
+            if (!remoteHostId && process.platform === 'win32' && workspacePath === THIS_PC) {
+                return res.status(400).json({ error: 'Choose a drive or a folder in it.' });
             }
 
             // Check if workspace with this path already exists (scoped to the same

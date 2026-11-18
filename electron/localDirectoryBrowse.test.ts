@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { browseLocalDirectory, LocalBrowseError, resolveBrowsePath } from './localDirectoryBrowse';
+import { browseLocalDirectory, listWindowsDrives, LocalBrowseError, resolveBrowsePath, THIS_PC } from './localDirectoryBrowse';
 
 describe('browseLocalDirectory', () => {
     let home: string;
@@ -47,6 +47,7 @@ describe('browseLocalDirectory', () => {
     });
 
     it('has no parent at the filesystem root', async () => {
+        if (process.platform === 'win32') return; // a drive root's parent is This PC
         const root = path.parse(home).root;
         const r = await browseLocalDirectory(root, { homeDir: home });
         expect(r.parent).toBeNull();
@@ -62,5 +63,36 @@ describe('browseLocalDirectory', () => {
     it('resolves relative paths against home', () => {
         expect(resolveBrowsePath('code', '/h')).toBe(path.resolve('/h', 'code'));
         expect(resolveBrowsePath('  ', '/h')).toBe('/h');
+    });
+
+    it('lists the drives as This PC on Windows, a place to pass through', async () => {
+        const r = await browseLocalDirectory(THIS_PC, { homeDir: home, platform: 'win32', listDrives: async () => ['C:\\', 'D:\\'] });
+        expect(r).toEqual({
+            path: THIS_PC,
+            parent: null,
+            home,
+            entries: [
+                { name: 'C:', path: 'C:\\' },
+                { name: 'D:', path: 'D:\\' },
+            ],
+            truncated: false,
+            drives: true,
+        });
+    });
+
+    it('treats This PC as an ordinary name off Windows', async () => {
+        if (process.platform === 'win32') return;
+        await expect(browseLocalDirectory(THIS_PC, { homeDir: home, platform: 'linux' })).rejects.toMatchObject({ status: 404 });
+    });
+
+    it.runIf(process.platform === 'win32')('goes up from a drive root to This PC, which lists the system drive', async () => {
+        const systemRoot = path.parse(os.homedir()).root;
+        const r = await browseLocalDirectory(systemRoot, { homeDir: home });
+        expect(r.parent).toBe(THIS_PC);
+        expect(r.drives).toBeUndefined();
+        const pc = await browseLocalDirectory(r.parent!, { homeDir: home });
+        expect(pc.drives).toBe(true);
+        expect(pc.entries.map(e => e.path)).toContain(systemRoot.toUpperCase());
+        expect(await listWindowsDrives()).toContain(systemRoot.toUpperCase());
     });
 });

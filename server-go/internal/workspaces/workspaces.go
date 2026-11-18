@@ -35,6 +35,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -568,6 +569,10 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, raw []byte, ove
 	p, ok1 := path.(string)
 	n, ok2 := name.(string)
 	if !ok1 || !ok2 || strings.ContainsRune(p, 0) {
+		return errDefer
+	}
+	if runtime.GOOS == "windows" && p == "This PC" {
+		// The drives list of GET /api/fs/browse, which Node refuses.
 		return errDefer
 	}
 	if isTemp != nil {
