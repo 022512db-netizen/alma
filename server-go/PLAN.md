@@ -10661,10 +10661,33 @@ handed back to /turn/tool.
   ALMA_NODE_BASH_GATE=1. Unit: bash_gate_test.go (the prompt against
   bash-analyzer.ts); contract: ct_bash_gate_test.go (the mock LLM as the
   tool model, CT_TOOL_APPROVAL=ask).
-- Next: run the subagent itself from Go (turns/subagent.go is the loop,
-  executeAgent's setup — model choice, the subagent's thread rows,
-  progress events, updateTaskResult and the crew run's status — is still
-  Node's); Task for harness and ACP/Claude Code lanes stays Node's; the
+- A Go turn's Task runs its subagent in Go for the built-in lanes
+  (turns/task_run.go: general-purpose, statusline-setup, Explore, Plan,
+  alma-guide, alma-operator, a coder with a model). Node's `run-setup`
+  (go-task-run.ts, via /__alma_go/turn/task) does executeAgent's reads on
+  the record without writing: the current model (none ⇒ Go writes
+  executeAgentWithCurrentModel's failure), the prompt and skills, the
+  preferred model, the tools, vision, stateless/reasoning options, the
+  tier header, the compaction step, as a SubagentRequest. Go then runs
+  runSubagent in this process and owns the bookkeeping: the crew run and
+  handoff status (agentcrew.UpdateRunByTask = updateAgentRun), the
+  record's running status and result (success text, the empty-result
+  explanation, describeFailure's message with the cause chain, failure
+  {name, stack, lastToolCall, toolCallCount}), the tool log lines and the
+  answer. Node keeps what lives in its contexts, through
+  /__alma_go/turn/task-run (record/call/event/finish, in the async
+  context run-setup captured): adoptTaskFields + the change broadcast,
+  the deferred model notes, rearview, tracing, the progress events on the
+  parent's tool part, usage, the plugin hook, the completion listeners,
+  runningAgents for a background run (whose Go context outlives the turn;
+  the turn's abort cancels it through cancelGoSubagentRun). Node's `run`
+  keeps a coder without a model (Claude Code / ACP), harness, plugin
+  providers, a model Go cannot build, no function calling, provider
+  tools, a crew summary that cuts a surrogate pair (Node syncs it). Kill
+  switch: ALMA_NODE_TASK_RUN=1. Contract: TestCtTaskRun (a Read tool
+  call, a 400 failure, a background run; answer, tasks.json result and
+  log, crew rows; sabotaged log line ⇒ red in go mode).
+- Next: Task for harness and ACP/Claude Code lanes stays Node's; the
   rest of compact (persistCompactionResult's rows in Go, the turn-start
   compaction and the manual route). Tool approvals: a subagent's Bash
   gate is still Node's; Node tools and ptc ask Go over the bridge; there

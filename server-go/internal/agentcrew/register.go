@@ -283,3 +283,75 @@ func refreshMissionStatus(ctx context.Context, db *sql.DB, id string) error {
 	_, err = db.ExecContext(ctx, `UPDATE agent_missions SET status = ?, updated_at = ? WHERE id = ?`, next, dbrow.Now(), id)
 	return err
 }
+
+// RunStatus is syncTaskStatusToCrew's mapping of a task status.
+func RunStatus(taskStatus string) string {
+	switch taskStatus {
+	case "running", "failed", "completed":
+		return taskStatus
+	}
+	return "queued"
+}
+
+// UpdateRunByTask is updateAgentRunByTaskId with syncTaskStatusToCrew's
+// (outputSummary nil) or syncTaskResultToCrew's updates: the run's status
+// and summary with updatedAt, the handoff that spawned it, and the
+// mission's status. A task without a run is a no-op.
+func UpdateRunByTask(ctx context.Context, db *sql.DB, taskID, status string, outputSummary *string) error {
+	var id, mission string
+	var handoff sql.NullString
+	err := db.QueryRowContext(ctx, `SELECT id, mission_id, spawned_by_handoff_id FROM agent_runs WHERE task_id = ?`, taskID).Scan(&id, &mission, &handoff)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	set, args := `status = ?`, []any{status}
+	if outputSummary != nil {
+		set += `, output_summary = ?`
+		args = append(args, *outputSummary)
+	}
+	args = append(args, dbrow.Now(), id)
+	if _, err := db.ExecContext(ctx, `UPDATE agent_runs SET `+set+`, updated_at = ? WHERE id = ?`, args...); err != nil {
+		return err
+	}
+	if handoff.String != "" {
+		hset, hargs := []string{}, []any{}
+		switch status {
+		case "completed":
+			hset, hargs = append(hset, "status = ?"), append(hargs, "completed")
+		case "failed", "cancelled":
+			hset, hargs = append(hset, "status = ?"), append(hargs, "failed")
+		case "running":
+			hset, hargs = append(hset, "status = ?"), append(hargs, "accepted")
+		}
+		if outputSummary != nil {
+			hset, hargs = append(hset, "result_summary = ?"), append(hargs, *outputSummary)
+		}
+		if err := updateHandoffSet(ctx, db, handoff.String, hset, hargs...); err != nil {
+			return err
+		}
+	}
+	return refreshMissionStatus(ctx, db, mission)
+}
+
+// updateHandoffSet is updateHandoff for a set that may be empty (Drizzle
+// still writes updatedAt then).
+func updateHandoffSet(ctx context.Context, db *sql.DB, id string, set []string, args ...any) error {
+	if len(set) == 0 {
+		var mission string
+		err := db.QueryRowContext(ctx, `SELECT mission_id FROM agent_handoffs WHERE id = ?`, id).Scan(&mission)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := db.ExecContext(ctx, `UPDATE agent_handoffs SET updated_at = ? WHERE id = ?`, dbrow.Now(), id); err != nil {
+			return err
+		}
+		return touchMission(ctx, db, mission)
+	}
+	return updateHandoff(ctx, db, id, strings.Join(set, ", "), args...)
+}

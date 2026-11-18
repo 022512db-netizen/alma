@@ -391,6 +391,7 @@ import { GO_COMPLETION_PROVIDER_TYPES, registerGoCompletionsBridge } from './go-
 import { useGoSubagents, useGoSubagentNativeTools } from './go-subagent-bridge';
 import { goTasksMirrorOn, startGoTasksMirror } from './go-tasks-mirror';
 import { goTaskOp } from './go-task-bridge';
+import { goTaskRunOp } from './go-task-run';
 import { registerGoProxyBridge, type ProxyRouteResolution } from './go-proxy-bridge';
 import { registerB33GoBridge } from './go-b33-bridge';
 import { registerB35GoBridge } from './go-b35-bridge';
@@ -16854,8 +16855,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 const ask = userQuestionsUseGo() ? { askUserQuestion: typeof turn.opts?.source === 'string' ? { source: turn.opts.source } : {} } : {};
                 // TaskOutput: Go reads its copy of the task records (go-tasks-mirror.ts).
                 if (goTasksMirrorOn()) Object.assign(ask, { taskOutput: {} });
-                // Task: Go builds the record and its crew rows, Node runs the subagent (go-task-bridge.ts).
-                if (goTasksMirrorOn() && GO_TASKS_STORE && process.env.ALMA_NODE_TASK !== '1') Object.assign(ask, { task: {} });
+                // Task: Go builds the record and its crew rows (go-task-bridge.ts) and runs the
+                // subagent itself (go-task-run.ts; ALMA_NODE_TASK_RUN=1: executeAgent runs it).
+                if (goTasksMirrorOn() && GO_TASKS_STORE && process.env.ALMA_NODE_TASK !== '1')
+                    Object.assign(ask, { task: process.env.ALMA_NODE_TASK_RUN === '1' ? {} : { run: true } });
                 const local =
                     !!root &&
                     path.isAbsolute(root) &&
@@ -16912,6 +16915,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             },
             // go-bridge(task): native_task.go
             taskOp: (op, body) => goTaskOp(op, body),
+            taskRunOp: body => goTaskRunOp(body),
             bashOp: async (op, body) => {
                 switch (op) {
                     case 'done':

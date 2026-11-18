@@ -176,7 +176,11 @@ function getPreferredACPModelId(provider: Provider, task: TaskRecord): string {
     return extractPreferredModelId(task) || provider.models?.[0] || provider.availableModels?.[0]?.id || 'default';
 }
 
-async function resolvePreferredBuiltinModel(task: TaskRecord): Promise<LanguageModel | null> {
+/** `note` takes the task-log lines (go-task-run.ts defers them until the run starts). */
+export async function resolvePreferredBuiltinModel(
+    task: TaskRecord,
+    note: (content: string) => void = content => appendTaskMessage(task.id, 'system', content)
+): Promise<LanguageModel | null> {
     const rawModel = task.model?.trim();
     if (!rawModel) {
         return null;
@@ -184,7 +188,7 @@ async function resolvePreferredBuiltinModel(task: TaskRecord): Promise<LanguageM
 
     const parsedModel = parseModelString(rawModel);
     if (!parsedModel) {
-        appendTaskMessage(task.id, 'system', `⚠️ Preferred agent model is invalid: ${rawModel}. Falling back to parent conversation model.`);
+        note(`⚠️ Preferred agent model is invalid: ${rawModel}. Falling back to parent conversation model.`);
         return null;
     }
 
@@ -192,7 +196,7 @@ async function resolvePreferredBuiltinModel(task: TaskRecord): Promise<LanguageM
         // usage:false — the run records one aux row from its totals below (recordSubagentUsage).
         let preferredModel = (await getAIModelByProviderId(parsedModel.providerId, parsedModel.modelId, { usage: false })) as LanguageModel | null;
         if (!preferredModel) {
-            appendTaskMessage(task.id, 'system', `⚠️ Preferred agent model is unavailable: ${rawModel}. Falling back to parent conversation model.`);
+            note(`⚠️ Preferred agent model is unavailable: ${rawModel}. Falling back to parent conversation model.`);
             return null;
         }
 
@@ -205,12 +209,10 @@ async function resolvePreferredBuiltinModel(task: TaskRecord): Promise<LanguageM
             });
         }
 
-        appendTaskMessage(task.id, 'system', `Using preferred agent model: ${rawModel}`);
+        note(`Using preferred agent model: ${rawModel}`);
         return preferredModel;
     } catch (error) {
-        appendTaskMessage(
-            task.id,
-            'system',
+        note(
             `⚠️ Failed to initialize preferred agent model ${rawModel}: ${error instanceof Error ? error.message : String(error)}. Falling back to parent conversation model.`
         );
         return null;
@@ -425,7 +427,7 @@ export function getConfiguredCodingAgentName(): string {
 }
 
 // Tool sets for different subagent types
-const SUBAGENT_TOOL_SETS: Record<SubagentType, (keyof typeof builtInTools)[]> = {
+export const SUBAGENT_TOOL_SETS: Record<SubagentType, (keyof typeof builtInTools)[]> = {
     'general-purpose': ['Bash', 'Glob', 'Grep', 'Read', 'Edit', 'Write', 'Skill', 'WebSearch', 'WebFetch'],
     'statusline-setup': ['Read', 'Edit'],
     Explore: ['Bash', 'Glob', 'Grep', 'Read', 'Edit', 'Write', 'Skill', 'WebSearch', 'WebFetch'],
@@ -623,7 +625,7 @@ export function getSystemPromptForSubagent(subagentType: SubagentType): string {
  * the directory in the native spelling and, on Windows, both spellings the
  * shell will show it.
  */
-function buildSubagentEnvironmentNote(task: TaskRecord): string {
+export function buildSubagentEnvironmentNote(task: TaskRecord): string {
     const cwd = task.workspacePath || getWorkspaceRoot();
     const remote = (task.workspacePath ? resolveHostIdForPath(task.workspacePath) : getWorkspaceHostId()) !== null;
     const lines = [`Working directory: ${cwd}`];
@@ -1658,6 +1660,52 @@ async function executeWithACPProvider(
     }
 }
 
+export type SubagentDidCompleteArgs = {
+    success: boolean;
+    message?: UIMessage;
+    content: string;
+    finishReason?: string;
+    finishReasonNormalized?: string;
+    providerResponseId?: string;
+    usage?: { promptTokens: number; completionTokens: number; totalTokens: number; cachedInputTokens?: number };
+};
+
+/**
+ * Sub-agent counterpart to `chat.message.didReceive`: lets trace/observability
+ * plugins stitch the parent→sub-agent tree. All parent linkage lives on `task`;
+ * the session marker mirrors the one executeAgent sets in toolHooksContext.
+ */
+export function fireSubagentDidCompleteHook(task: TaskRecord, threadId: string | undefined, args: SubagentDidCompleteArgs): void {
+    try {
+        const parsed = task.model ? parseModelString(task.model) : null;
+        void pluginHooks
+            .trigger('chat.subagent.didComplete', {
+                taskId: task.id,
+                threadId: task.parentThreadId ?? threadId ?? '',
+                success: args.success,
+                message: args.message,
+                model: task.model || undefined,
+                providerId: parsed?.providerId,
+                parent: {
+                    sessionId: `subagent:${task.id}`,
+                    toolCallId: task.parentToolCallId,
+                    threadId: task.parentThreadId,
+                    messageId: task.parentMessageId,
+                },
+                response: {
+                    content: args.content,
+                    finishReason: args.finishReason,
+                    finishReasonNormalized: args.finishReasonNormalized,
+                    providerResponseId: args.providerResponseId,
+                    usage: args.usage,
+                },
+            })
+            .catch(err => console.error('[Plugins] Error in chat.subagent.didComplete hook:', err));
+    } catch (err) {
+        console.error('[Plugins] Failed to build chat.subagent.didComplete payload:', err);
+    }
+}
+
 /**
  * Execute an agent task with streaming support
  */
@@ -1744,44 +1792,7 @@ export async function executeAgent(
     // Sub-agent counterpart to `chat.message.didReceive`: lets trace/observability
     // plugins stitch the parent→sub-agent tree. All parent linkage lives on `task`;
     // the session marker mirrors the one set in toolHooksContext above.
-    const fireSubagentDidComplete = (args: {
-        success: boolean;
-        message?: UIMessage;
-        content: string;
-        finishReason?: string;
-        finishReasonNormalized?: string;
-        providerResponseId?: string;
-        usage?: { promptTokens: number; completionTokens: number; totalTokens: number; cachedInputTokens?: number };
-    }): void => {
-        try {
-            const parsed = task.model ? parseModelString(task.model) : null;
-            void pluginHooks
-                .trigger('chat.subagent.didComplete', {
-                    taskId: task.id,
-                    threadId: task.parentThreadId ?? threadId ?? '',
-                    success: args.success,
-                    message: args.message,
-                    model: task.model || undefined,
-                    providerId: parsed?.providerId,
-                    parent: {
-                        sessionId: `subagent:${task.id}`,
-                        toolCallId: task.parentToolCallId,
-                        threadId: task.parentThreadId,
-                        messageId: task.parentMessageId,
-                    },
-                    response: {
-                        content: args.content,
-                        finishReason: args.finishReason,
-                        finishReasonNormalized: args.finishReasonNormalized,
-                        providerResponseId: args.providerResponseId,
-                        usage: args.usage,
-                    },
-                })
-                .catch(err => console.error('[Plugins] Error in chat.subagent.didComplete hook:', err));
-        } catch (err) {
-            console.error('[Plugins] Failed to build chat.subagent.didComplete payload:', err);
-        }
-    };
+    const fireSubagentDidComplete = (args: SubagentDidCompleteArgs): void => fireSubagentDidCompleteHook(task, threadId, args);
 
     // Declared OUTSIDE the try on purpose: the catch below reads all four to
     // describe the failure. `let` is block-scoped, so declaring them inside
@@ -2356,6 +2367,22 @@ export function executeAgentInBackground(task: TaskRecord, model: LanguageModel,
 }
 
 /**
+ * A background run the Go server drives (go-task-run.ts), tracked as
+ * executeAgentInBackground tracks its own: `done` settles it.
+ */
+export function trackGoAgentRun(taskId: string): (result: { success: boolean; result: string; error?: string }) => void {
+    let settle!: (result: { success: boolean; result: string; error?: string }) => void;
+    const promise = new Promise<{ success: boolean; result: string; error?: string }>(resolve => (settle = resolve));
+    runningAgents.set(taskId, promise);
+    noteTaskAgentRunning(taskId, true);
+    promise.finally(() => {
+        if (runningAgents.get(taskId) === promise) runningAgents.delete(taskId);
+        noteTaskAgentRunning(taskId, false);
+    });
+    return settle;
+}
+
+/**
  * Wait for a background agent to complete
  */
 export async function waitForAgent(taskId: string, timeout: number = 30000): Promise<{ success: boolean; result: string; error?: string } | null> {
@@ -2430,7 +2457,7 @@ export async function executeAgentInBackgroundWithCurrentModel(task: TaskRecord,
  * parent chat's choice. Read at run time so a resumed task follows the
  * current setting.
  */
-async function resolveSubagentServiceTierHeader(
+export async function resolveSubagentServiceTierHeader(
     modelString: string | null,
     parentThreadId: string | null | undefined,
     agentProfileId: string | undefined

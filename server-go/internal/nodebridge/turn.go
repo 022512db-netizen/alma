@@ -130,7 +130,13 @@ type TurnNativeTools struct {
 	// Task is set when Go may run the Task tool (native_task.go): the Go
 	// server writes the task records (ALMA_GO_TASKS_STORE) and Node did not
 	// set ALMA_NODE_TASK=1.
-	Task *struct{} `json:"task,omitempty"`
+	Task *TurnNativeTask `json:"task,omitempty"`
+}
+
+// TurnNativeTask: Run is set when Go may run the subagent itself too
+// (task_run.go; ALMA_NODE_TASK_RUN=1 leaves it to executeAgent).
+type TurnNativeTask struct {
+	Run bool `json:"run,omitempty"`
 }
 
 // TurnNativeAskUser is the turn's tool context for askUserQuestion.ts:
@@ -712,6 +718,10 @@ type TurnBashResponse struct {
 //     call's input resolution while Go has no resolver of its own.
 //   - run: Fields (the record Go built) go into taskManager's map, then
 //     executeAgentWithCurrentModel (or InBackground) runs it.
+//   - run-setup: executeAgent's reads for a run Go drives (task_run.go),
+//     on the record in Fields: the current model, the subagent's tools,
+//     model, options and contexts, as Request (a SubagentRequest). Nothing
+//     is written, so Fallback still hands the run to "run".
 type TurnTaskRequest struct {
 	Op         string          `json:"op"`
 	TurnID     string          `json:"turnId"`
@@ -767,6 +777,59 @@ type TurnTaskResponse struct {
 	Status    json.RawMessage `json:"status,omitempty"`
 	CreatedAt json.RawMessage `json:"createdAt,omitempty"`
 	UpdatedAt json.RawMessage `json:"updatedAt,omitempty"`
+	// run-setup: no current model (executeAgentWithCurrentModel's check),
+	// or the run's SubagentRequest.
+	NoModel bool            `json:"noModel,omitempty"`
+	Request json.RawMessage `json:"request,omitempty"`
+}
+
+// TurnTaskRunRequest is one op of a subagent run Go drives
+// (/__alma_go/turn/task-run), in the async context run-setup left
+// (executeAgent's subagent tool context); it works after the turn ended,
+// for a background run:
+//
+//   - record: Fields go into taskManager's map (adoptTaskFields). Start
+//     begins the run's Node side (the rearview line, the trace): Base, the
+//     record run-setup read, goes into the map first, and the notes it
+//     deferred are appended after the fields; Background
+//     tracks it as a running agent (runningAgents); Result fires the
+//     completion listeners with it and ends the run's Node side; CrewResult
+//     has Node sync the result to the crew rows (a summary Go cannot cut).
+//     Answers the record's status, createdAt and updatedAt.
+//   - call: one of the run's calls (CallOp: validate, tool, tool-result,
+//     bash, compact), as answerGoSubagentCall answers it.
+//   - event: one progress event (added, delta, step, stream_error, or a
+//     tool log line Go wrote).
+//   - finish: the run's end in Node (tracing, usage, the plugin hook, the
+//     final progress event, the failure's log line); answers the stack of
+//     the error Node would have thrown.
+type TurnTaskRunRequest struct {
+	Op         string          `json:"op"`
+	TaskID     string          `json:"taskId"`
+	TurnID     string          `json:"turnId,omitempty"`
+	Fields     []TurnTaskField `json:"fields,omitempty"`
+	Base       []TurnTaskField `json:"base,omitempty"`
+	Start      bool            `json:"start,omitempty"`
+	Background bool            `json:"background,omitempty"`
+	Result     json.RawMessage `json:"result,omitempty"`
+	CrewResult bool            `json:"crewResult,omitempty"`
+	CallOp     string          `json:"callOp,omitempty"`
+	Req        json.RawMessage `json:"req,omitempty"`
+	Event      json.RawMessage `json:"event,omitempty"`
+	End        json.RawMessage `json:"end,omitempty"`
+	Success    bool            `json:"success,omitempty"`
+	FinalText  string          `json:"finalText,omitempty"`
+	Failure    json.RawMessage `json:"failure,omitempty"`
+}
+
+// TurnTaskRun runs one op of a Go-driven subagent run in Node; the answer
+// is the op's JSON.
+func (c *Client) TurnTaskRun(ctx context.Context, req TurnTaskRunRequest) (json.RawMessage, error) {
+	var out json.RawMessage
+	if err := c.callJSON(ctx, "/__alma_go/turn/task-run", req, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // TurnTask runs one native Task op in Node.

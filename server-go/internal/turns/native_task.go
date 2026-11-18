@@ -4,10 +4,11 @@ package turns
 // as taskManager.createTask builds it, or a resumed one (resumeTask) — its
 // agent-crew rows (registerTaskCrewContext, internal/agentcrew) and its
 // metadata (updateTaskMetadata) are made here, and the answer is task.ts's.
-// Node keeps what only it has: the turn's subagent context (op "begin"),
-// and the subagent's run (op "run": executeAgentWithCurrentModel, or the
-// background one, on the record Go hands it), which reports progress on
-// the parent's tool part and writes the record's status and result.
+// Node keeps what only it has: the turn's subagent context (op "begin").
+// The subagent's run is Go's too for the built-in lanes (task_run.go);
+// otherwise op "run" (executeAgentWithCurrentModel, or the background one,
+// on the record Go hands it) reports progress on the parent's tool part
+// and writes the record's status and result.
 //
 // The call goes to Node unchanged for a mission harness (handoff.harness),
 // a resume of a task Go's copy does not hold, a summary Go cannot cut as
@@ -340,7 +341,14 @@ func (t *turn) nativeTask(ctx context.Context, tb TaskBridge, m *tasks.Mirror, i
 		fields = append(fields, f)
 	}
 	background := runInBackground == true
-	ran, err := tb.TurnTask(ctx, nodebridge.TurnTaskRequest{Op: "run", TurnID: t.p.TurnID, ToolCallID: toolCallID, TaskID: taskID, Fields: fields, Background: background})
+	var ran *nodebridge.TurnTaskResponse
+	handled := false
+	if rb, ok := t.taskRunsInGo(rec); ok {
+		ran, handled, err = t.runTask(ctx, tb, rb, taskID, fields, background, toolCallID)
+	}
+	if !handled {
+		ran, err = tb.TurnTask(ctx, nodebridge.TurnTaskRequest{Op: "run", TurnID: t.p.TurnID, ToolCallID: toolCallID, TaskID: taskID, Fields: fields, Background: background})
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, &nativeToolError{Aborted: true}

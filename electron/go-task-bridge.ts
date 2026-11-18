@@ -12,6 +12,7 @@
  * - `run`: the record Go built goes into taskManager's map (adoptTaskFields),
  *   then executeAgentWithCurrentModel (or the background one) runs it with
  *   the subagent context's progress callback and abort signal.
+ * - `run-setup`: the subagent run Go drives itself (go-task-run.ts).
  */
 import { checkAgentAgainstBoundary } from './projectCard';
 import { toolHooksContext } from './tools/toolHooks';
@@ -24,6 +25,7 @@ import { resolveManagedAgentProfile, subagentsEnabled } from './tools/managedAge
 import { resolveTaskModel } from '../src/lib/managedAgents';
 import { getParentAgentTaskIdFromContext } from './tools/agentCrewService';
 import { getWorkspaceRoot } from './tools/utils';
+import { goTaskRunSetup } from './go-task-run';
 
 type Body = Record<string, unknown>;
 
@@ -99,6 +101,14 @@ export async function goTaskOp(op: string, body: Body): Promise<Body> {
             };
         } catch (error) {
             return { error: error instanceof Error ? error.message : String(error) };
+        }
+    }
+    if (op === 'run-setup') {
+        try {
+            return await goTaskRunSetup(body);
+        } catch (error) {
+            console.warn('[GoTaskRun] setup failed; executeAgent runs the subagent:', error);
+            return { fallback: true };
         }
     }
     if (op === 'run') {

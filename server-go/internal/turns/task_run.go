@@ -1,0 +1,495 @@
+package turns
+
+// The Task tool's subagent run, driven by Go (agentExecutor.ts executeAgent
+// for the built-in lanes): the record's status and result, the crew run's
+// rows, the tool-progress log lines and the result and error texts are
+// Go's; the loop is runSubagent's, in this process. Node keeps what lives in
+// its contexts — the tools, the model's options, the progress events on the
+// parent's tool part, tracing, usage, the plugin hook — reached through
+// /__alma_go/turn/task-run in the async context run-setup left
+// (go-task-bridge.ts), so a background run goes on after the turn ends.
+//
+// The run goes to Node's executeAgent ("run") for a coder without a model
+// (the Claude Code / ACP lanes), a type without a built-in tool set, and
+// whatever run-setup cannot hand over: a plugin provider, a model Go cannot
+// build, one without function calling, a provider tool
+// (ALMA_NODE_TASK_RUN=1: always).
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"regexp"
+	"strings"
+	"sync"
+	"unicode/utf16"
+
+	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/internal/agentcrew"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+)
+
+// TaskRunBridge is the Node side of a run Go drives (*nodebridge.Client).
+type TaskRunBridge interface {
+	TurnTaskRun(ctx context.Context, req nodebridge.TurnTaskRunRequest) (json.RawMessage, error)
+}
+
+const taskNoModelError = "No model available. Agent execution requires an active model context."
+
+// taskRunType: SUBAGENT_TOOL_SETS' lanes executeAgent runs with its own
+// loop. A coder without a model follows Settings' coder backend (Claude
+// Code, ACP), which stays Node's.
+func taskRunType(rec *jsjson.Object) bool {
+	switch rec.GetString("subagentType") {
+	case "general-purpose", "statusline-setup", "Explore", "Plan", "alma-guide", "alma-operator":
+		return true
+	case "coder":
+		m, _ := taskField(rec, "model").(string)
+		return jsonx.TrimJS(m) != ""
+	}
+	return false
+}
+
+func (t *turn) taskRunsInGo(rec *jsjson.Object) (TaskRunBridge, bool) {
+	nt := t.p.NativeTools
+	if nt == nil || nt.Task == nil || !nt.Task.Run || t.r.DB == nil || !taskRunType(rec) {
+		return nil, false
+	}
+	rb, ok := t.r.Bridge.(TaskRunBridge)
+	return rb, ok
+}
+
+// runTask runs the task's subagent: handled false hands it to Node's "run"
+// (nothing was written).
+func (t *turn) runTask(ctx context.Context, tb TaskBridge, rb TaskRunBridge, taskID string, fields []nodebridge.TurnTaskField, background bool, toolCallID string) (*nodebridge.TurnTaskResponse, bool, error) {
+	setup, err := tb.TurnTask(ctx, nodebridge.TurnTaskRequest{Op: "run-setup", TurnID: t.p.TurnID, ToolCallID: toolCallID, TaskID: taskID, Fields: fields, Background: background})
+	if err != nil {
+		log.Printf("[turns] task run-setup: %v (Node runs the subagent)", err)
+		return nil, false, nil
+	}
+	if setup.Aborted {
+		return setup, true, nil
+	}
+	if setup.Fallback || setup.Error != "" {
+		if setup.Error != "" {
+			log.Printf("[turns] task run-setup: %s (Node runs the subagent)", setup.Error)
+		}
+		return nil, false, nil
+	}
+	base := context.WithoutCancel(ctx)
+	run := &taskRun{r: t.r, rb: rb, base: base, taskID: taskID, turnID: t.p.TurnID, background: background}
+	if setup.NoModel {
+		// executeAgentWithCurrentModel's check: the result, no run.
+		rec, err := run.result(jsjson.Obj("success", false, "result", "", "error", taskNoModelError, "completedAt", taskNow()))
+		if err != nil {
+			return nil, true, err
+		}
+		if background {
+			return &nodebridge.TurnTaskResponse{CreatedAt: rec.CreatedAt, UpdatedAt: rec.UpdatedAt}, true, nil
+		}
+		return &nodebridge.TurnTaskResponse{ErrorText: taskJSON(taskNoModelError), Status: rec.Status, CreatedAt: rec.CreatedAt, UpdatedAt: rec.UpdatedAt}, true, nil
+	}
+	var in SubagentRequest
+	if err := json.Unmarshal(setup.Request, &in); err != nil || in.RunID != taskID {
+		log.Printf("[turns] task run-setup: bad request (%v); Node runs the subagent", err)
+		return nil, false, nil
+	}
+	if _, err := t.r.subagentModel(&in); err != nil {
+		log.Printf("[subagent %s] runs in Node: %v", taskID, err)
+		return nil, false, nil
+	}
+
+	// updateTaskStatus(running), then the run.
+	if err := agentcrew.UpdateRunByTask(base, t.r.DB(), taskID, "running", nil); err != nil {
+		log.Printf("[AgentCrew] Failed to sync task status: %v", err)
+	}
+	started, err := run.record(nodebridge.TurnTaskRunRequest{Base: fields, Fields: taskFields("status", "running", "updatedAt", taskNow()), Start: true, Background: background})
+	if err != nil {
+		return nil, true, err
+	}
+	runCtx, cancel := context.WithCancel(base)
+	t.r.taskRuns.Store(taskID, cancel)
+	if background {
+		go func() {
+			defer cancel()
+			defer t.r.taskRuns.Delete(taskID)
+			if _, err := run.run(runCtx, cancel, &in); err != nil {
+				log.Printf("[subagent %s] background run: %v", taskID, err)
+			}
+		}()
+		return &nodebridge.TurnTaskResponse{Started: true, CreatedAt: started.CreatedAt, UpdatedAt: started.UpdatedAt}, true, nil
+	}
+	stop := context.AfterFunc(ctx, cancel)
+	defer stop()
+	defer cancel()
+	defer t.r.taskRuns.Delete(taskID)
+	out, err := run.run(runCtx, cancel, &in)
+	if err != nil {
+		return nil, true, err
+	}
+	if ctx.Err() != nil {
+		return &nodebridge.TurnTaskResponse{Aborted: true}, true, nil
+	}
+	return out, true, nil
+}
+
+func taskJSON(v any) json.RawMessage {
+	b, _ := jsjson.Marshal(v)
+	return b
+}
+
+// taskFields is a record's changed keys, in order.
+func taskFields(kv ...any) []nodebridge.TurnTaskField {
+	out := make([]nodebridge.TurnTaskField, 0, len(kv)/2)
+	for i := 0; i+1 < len(kv); i += 2 {
+		out = append(out, nodebridge.TurnTaskField{K: kv[i].(string), V: taskJSON(kv[i+1])})
+	}
+	return out
+}
+
+// taskRun is one run's Node side and its log.
+type taskRun struct {
+	r          *Runner
+	rb         TaskRunBridge
+	base       context.Context
+	taskID     string
+	turnID     string
+	background bool
+	progress   bool
+
+	mu        sync.Mutex
+	end       json.RawMessage
+	fallback  string
+	streamErr *nodebridge.TurnError
+	toolCount int
+	lastTool  *jsjson.Object
+}
+
+type taskRecordState struct {
+	Status    json.RawMessage `json:"status"`
+	CreatedAt json.RawMessage `json:"createdAt"`
+	UpdatedAt json.RawMessage `json:"updatedAt"`
+}
+
+func (r *taskRun) op(ctx context.Context, req nodebridge.TurnTaskRunRequest) (json.RawMessage, error) {
+	req.TaskID, req.TurnID = r.taskID, r.turnID
+	return r.rb.TurnTaskRun(ctx, req)
+}
+
+func (r *taskRun) record(req nodebridge.TurnTaskRunRequest) (*taskRecordState, error) {
+	req.Op = "record"
+	raw, err := r.op(r.base, req)
+	if err != nil {
+		return nil, err
+	}
+	var out struct {
+		taskRecordState
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	if out.Error != "" {
+		return nil, errors.New(out.Error)
+	}
+	return &out.taskRecordState, nil
+}
+
+// result is updateTaskResult: the record, the crew run, then the
+// completion listeners (Node's, with the record in its map).
+func (r *taskRun) result(res *jsjson.Object) (*taskRecordState, error) {
+	success, _ := res.Get("success")
+	status := "failed"
+	if success == true {
+		status = "completed"
+	}
+	text := jsToString(jsOr(jsOr(taskField(res, "result"), taskField(res, "error")), ""))
+	crewInNode := false
+	if r.r.DB != nil {
+		if summary, ok := agentcrew.SummarizeMarkdown(text, 280); ok {
+			if err := agentcrew.UpdateRunByTask(r.base, r.r.DB(), r.taskID, status, &summary); err != nil {
+				log.Printf("[AgentCrew] Failed to sync task result: %v", err)
+			}
+		} else {
+			crewInNode = true
+		}
+	}
+	raw, err := jsjson.Marshal(res)
+	if err != nil {
+		return nil, err
+	}
+	return r.record(nodebridge.TurnTaskRunRequest{Fields: taskFields("result", res, "status", status, "updatedAt", taskNow()), Result: raw, CrewResult: crewInNode, Background: r.background})
+}
+
+// emit takes runSubagent's events: the end and the tool lines are Go's, the
+// rest goes to Node in order.
+func (r *taskRun) emit(o *jsjson.Object) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	switch o.GetString("type") {
+	case "end":
+		r.end, _ = jsjson.Marshal(o)
+		return
+	case "fallback":
+		r.fallback = o.GetString("reason")
+		return
+	case "tool":
+		// noteToolCall's log line.
+		r.toolCount++
+		last := jsjson.Obj("name", o.GetString("name"), "state", o.GetString("state"))
+		input, _ := o.Get("input")
+		output, _ := o.Get("output")
+		if input != nil && !jsjson.IsUndefined(input) {
+			last.Set("input", input)
+		}
+		if output != nil && !jsjson.IsUndefined(output) {
+			last.Set("output", output)
+		}
+		r.lastTool = last
+		mark := "✅"
+		if o.GetString("state") == "output-error" {
+			mark = "❌"
+		}
+		line := fmt.Sprintf("%s #%d %s %s", mark, r.toolCount, o.GetString("name"), last.GetString("input"))
+		if out := last.GetString("output"); out != "" {
+			line += "\n→ " + out
+		}
+		o = jsjson.Obj("type", "tool", "text", line)
+	case "stream_error":
+		if r.streamErr == nil {
+			if v, ok := o.Get("error"); ok {
+				if b, err := jsjson.Marshal(v); err == nil {
+					var e nodebridge.TurnError
+					if json.Unmarshal(b, &e) == nil {
+						if r.progress {
+							// With progress, executeAgent reads the stream
+							// through readUIMessageStream, whose onError sees
+							// first the error chunk's text as a plain Error.
+							e = nodebridge.TurnError{Name: "Error", Message: e.Message}
+						}
+						r.streamErr = &e
+					}
+				}
+			}
+		}
+	}
+	raw, err := jsjson.Marshal(o)
+	if err != nil {
+		return
+	}
+	if _, err := r.op(r.base, nodebridge.TurnTaskRunRequest{Op: "event", Event: raw}); err != nil {
+		log.Printf("[subagent %s] event: %v", r.taskID, err)
+	}
+}
+
+func (r *taskRun) call(ctx context.Context, op string, req any) (json.RawMessage, error) {
+	raw, err := json.Marshal(req)
+	if err != nil {
+		return nil, err
+	}
+	return r.op(ctx, nodebridge.TurnTaskRunRequest{Op: "call", CallOp: op, Req: raw})
+}
+
+type taskRunEnd struct {
+	Text    *string               `json:"text"`
+	Steps   *taskRunSteps         `json:"steps"`
+	Error   *nodebridge.TurnError `json:"error"`
+	Aborted bool                  `json:"aborted"`
+}
+
+type taskRunSteps struct {
+	Count        int      `json:"count"`
+	ToolNames    []string `json:"toolNames"`
+	FinishReason string   `json:"finishReason"`
+}
+
+// run is executeAgent from its loop on: the result or the failure, as the
+// record, the crew run and the answer.
+func (r *taskRun) run(ctx context.Context, cancel context.CancelFunc, in *SubagentRequest) (*nodebridge.TurnTaskResponse, error) {
+	r.mu.Lock()
+	r.progress = in.Progress
+	r.mu.Unlock()
+	r.r.runSubagent(ctx, cancel, r, in)
+	r.mu.Lock()
+	rawEnd, fallback, streamErr := r.end, r.fallback, r.streamErr
+	lastTool, toolCount := r.lastTool, r.toolCount
+	r.mu.Unlock()
+	var end taskRunEnd
+	if len(rawEnd) > 0 {
+		_ = json.Unmarshal(rawEnd, &end)
+	} else {
+		msg := "Go bridge subagent: the run ended without a result"
+		if fallback != "" {
+			msg = fallback
+		}
+		end.Error = &nodebridge.TurnError{Message: msg, Name: "Error"}
+		rawEnd = taskJSON(jsjson.Obj("type", "end", "error", end.Error))
+	}
+	var res *jsjson.Object
+	if end.Error == nil && !end.Aborted {
+		text := ""
+		if end.Text != nil {
+			text = *end.Text
+		}
+		if text == "" {
+			steps := end.Steps
+			if steps == nil {
+				steps = &taskRunSteps{}
+			}
+			text = describeEmptySubagentResult(steps.ToolNames, steps.FinishReason, steps.Count)
+			log.Printf("[Subagent] produced no final text; returning an explanatory result instead (%d tool calls, reason=%s)", len(steps.ToolNames), steps.FinishReason)
+		}
+		if _, err := r.op(r.base, nodebridge.TurnTaskRunRequest{Op: "finish", End: rawEnd, Success: true, FinalText: text}); err != nil {
+			log.Printf("[subagent %s] finish: %v", r.taskID, err)
+		}
+		res = jsjson.Obj("success", true, "result", text, "completedAt", taskNow())
+	} else {
+		// The stream's own error wins over the one the run ended with.
+		thrown := end.Error
+		if thrown == nil {
+			thrown = &nodebridge.TurnError{Name: "AbortError", Message: "This operation was aborted"}
+		}
+		cause := thrown
+		if streamErr != nil {
+			cause = streamErr
+		}
+		message, isAbort, name := describeTaskFailure(cause)
+		failure := jsjson.Obj("name", name, "message", message, "isAbort", isAbort, "cause", cause, "thrown", thrown, "toolCallCount", toolCount)
+		if lastTool != nil {
+			failure.Set("lastToolCall", lastTool)
+		}
+		var stack string
+		if raw, err := r.op(r.base, nodebridge.TurnTaskRunRequest{Op: "finish", End: rawEnd, Failure: taskJSON(failure)}); err != nil {
+			log.Printf("[subagent %s] finish: %v", r.taskID, err)
+		} else {
+			var out struct {
+				Stack string `json:"stack"`
+			}
+			_ = json.Unmarshal(raw, &out)
+			stack = out.Stack
+		}
+		f := jsjson.Obj("name", name)
+		if stack != "" {
+			f.Set("stack", stack)
+		}
+		if lastTool != nil {
+			lt := jsjson.Obj("name", lastTool.GetString("name"), "state", lastTool.GetString("state"))
+			for _, k := range []string{"input", "output"} {
+				if v, ok := lastTool.Get(k); ok {
+					if b := brief(v, 400); b != nil {
+						lt.Set(k, b)
+					}
+				}
+			}
+			f.Set("lastToolCall", lt)
+		}
+		f.Set("toolCallCount", toolCount)
+		res = jsjson.Obj("success", false, "result", "", "error", message, "completedAt", taskNow(), "failure", f)
+	}
+	rec, err := r.result(res)
+	if err != nil {
+		return nil, err
+	}
+	out := &nodebridge.TurnTaskResponse{Status: rec.Status, CreatedAt: rec.CreatedAt, UpdatedAt: rec.UpdatedAt}
+	if s, _ := res.Get("success"); s == true {
+		out.Success = true
+		out.Result = taskJSON(res.GetString("result"))
+	} else {
+		out.Result = taskJSON("")
+		out.ErrorText = taskJSON(res.GetString("error"))
+	}
+	return out, nil
+}
+
+var maskedErrorRe = regexp.MustCompile(`(?i)^an error occurred\.?$`)
+
+// describeTaskFailure is taskManager.ts describeFailure's message, isAbort
+// and name for a run's error (goSubagentError: an Error with the wire's
+// fields, its cause the wire's).
+func describeTaskFailure(cause *nodebridge.TurnError) (message string, isAbort bool, name string) {
+	name = cause.Name
+	if name == "" {
+		name = "Error"
+	}
+	raw := cause.Message
+	if raw == "" {
+		// goSubagentError's message for an empty one.
+		raw = "Subagent failed"
+	}
+	isAbort = name == "AbortError" || strings.Contains(raw, "aborted")
+	suffix := formatCauseChain(cause)
+	switch {
+	case isAbort:
+		message = "Generation stopped"
+	case maskedErrorRe.MatchString(jsonx.TrimJS(raw)):
+		message = "An error occurred (the provider stream reported no detail — see failure.lastToolCall and the task log)" + suffix
+	default:
+		message = raw + suffix
+	}
+	return message, isAbort, name
+}
+
+// formatCauseChain is taskManager.ts's, over the wire's cause chain.
+func formatCauseChain(err *nodebridge.TurnError) string {
+	var parts []string
+	for cur, depth := err.Cause, 0; cur != nil && depth < 4; cur, depth = cur.Cause, depth+1 {
+		name := cur.Name
+		if name == "" {
+			name = "Error"
+		}
+		code := ""
+		if cur.Code != "" {
+			code = " [" + cur.Code + "]"
+		}
+		parts = append(parts, name+code+": "+cutUnits(cur.Message, 200))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return " ← " + strings.Join(parts, " ← ")
+}
+
+// cutUnits is String.prototype.slice(0, n).
+func cutUnits(s string, n int) string {
+	if utf16Len(s) <= n {
+		return s
+	}
+	return string(utf16.Decode(utf16.Encode([]rune(s))[:n]))
+}
+
+// describeEmptySubagentResult is emptySubagentResult.ts's.
+func describeEmptySubagentResult(toolNames []string, finishReason string, steps int) string {
+	parts := []string{"The subagent finished without writing a final answer."}
+	if len(toolNames) > 0 {
+		var order []string
+		counted := map[string]int{}
+		for _, n := range toolNames {
+			if _, ok := counted[n]; !ok {
+				order = append(order, n)
+			}
+			counted[n]++
+		}
+		items := make([]string, len(order))
+		for i, n := range order {
+			if c := counted[n]; c > 1 {
+				items[i] = fmt.Sprintf("%s×%d", n, c)
+			} else {
+				items[i] = n
+			}
+		}
+		parts = append(parts, fmt.Sprintf("It ran %d tool call(s) over %d step(s): %s.", len(toolNames), steps, strings.Join(items, ", ")))
+	} else {
+		parts = append(parts, fmt.Sprintf("It ran no tools over %d step(s).", steps))
+	}
+	if finishReason != "" {
+		parts = append(parts, "Finish reason: "+finishReason+".")
+		if finishReason == "length" {
+			parts = append(parts, "That means it hit the output limit mid-thought — re-run with a narrower task.")
+		}
+	}
+	parts = append(parts, "Treat this as an INCOMPLETE result: inspect what it changed, or re-run with a more specific instruction.")
+	return strings.Join(parts, " ")
+}

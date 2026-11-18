@@ -162,6 +162,17 @@ export function goSubagentFinalResult(end: GoSubagentEnd): { text: Promise<strin
     return { text: Promise.resolve(end.text ?? ''), steps: Promise.resolve(steps), totalUsage: Promise.resolve(end.totalUsage) };
 }
 
+/** The parent's abort, for a run the Go server's own Task drives (go-task-run.ts). */
+export async function cancelGoSubagentRun(runId: string): Promise<void> {
+    const server = goServer;
+    if (!server) return;
+    await fetch(server.base + '/__alma_go/subagent/reply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': server.secret },
+        body: JSON.stringify({ runId, cancel: true }),
+    });
+}
+
 const GO_SUBAGENT_CANCEL_GRACE_MS = 10_000;
 
 function isAsyncIterable(v: unknown): v is AsyncIterable<unknown> {

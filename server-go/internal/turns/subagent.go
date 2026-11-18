@@ -92,6 +92,14 @@ func subagentNativeKind(kind string) bool {
 	return false
 }
 
+// subagentTransport is how a run talks to Node: events out, calls answered.
+// *subagentRun is the NDJSON stream of /subagent/run (Node's executeAgent
+// drives it); taskRunTransport is a run Go's own Task drives (task_run.go).
+type subagentTransport interface {
+	emit(o *jsjson.Object)
+	call(ctx context.Context, op string, req any) (json.RawMessage, error)
+}
+
 type subagentRun struct {
 	id     string
 	ctx    context.Context
@@ -174,7 +182,7 @@ func (s *subagentRun) reply(callID string, res json.RawMessage) bool {
 // subagentBridge is the Bridge of a subagent's synthetic turn: tools and
 // validation go to Node as calls; a subagent has no row, steering or finish.
 type subagentBridge struct {
-	run *subagentRun
+	run subagentTransport
 	// parent takes the Bash ops that outlive the run (a shell's completion,
 	// its PR, BashOutput's filter): the main turns' bridge.
 	parent BashBridge
@@ -265,7 +273,8 @@ func (r *Runner) subRun(id string) *subagentRun {
 	if !ok {
 		return nil
 	}
-	return v.(*subagentRun)
+	run, _ := v.(*subagentRun)
+	return run
 }
 
 // ServeSubagentReply answers a call: {runId, callId, result}; {runId,
@@ -286,6 +295,10 @@ func (r *Runner) ServeSubagentReply(w http.ResponseWriter, req *http.Request) {
 	if err == nil && body.Cancel && body.RunID != "" {
 		if run := r.subRun(body.RunID); run != nil {
 			run.cancel()
+		}
+		// A run Go's own Task drives (task_run.go): the parent's abort.
+		if v, ok := r.taskRuns.Load(body.RunID); ok {
+			v.(context.CancelFunc)()
 		}
 		_, _ = w.Write([]byte(`{"ok":true}`))
 		return
@@ -382,7 +395,7 @@ func (r *Runner) subagentModel(in *SubagentRequest) (provider.LanguageModel, err
 	return r.CompletionModel(in.ProviderID, in.ModelID, in.Provider, nil)
 }
 
-func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run *subagentRun, in *SubagentRequest) {
+func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run subagentTransport, in *SubagentRequest) {
 	model, err := r.subagentModel(in)
 	if err != nil {
 		run.emit(jsjson.Obj("type", "fallback", "reason", err.Error()))
@@ -589,7 +602,7 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 
 // subagentCompact asks Node's compaction step (createSubagentCompactionStep)
 // for this step's messages; it sees only the last step, as Node's does.
-func subagentCompact(ctx context.Context, run *subagentRun, o ai.PrepareStepOptions) ([]ai.ModelMessage, bool) {
+func subagentCompact(ctx context.Context, run subagentTransport, o ai.PrepareStepOptions) ([]ai.ModelMessage, bool) {
 	req := map[string]any{"stepNumber": o.StepNumber, "messages": o.Messages}
 	if n := len(o.Steps); n > 0 {
 		ls := o.Steps[n-1]

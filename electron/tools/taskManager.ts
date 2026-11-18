@@ -469,6 +469,13 @@ export function updateTaskResult(taskId: string, result: TaskResult): TaskRecord
     syncTaskResultToCrew(taskId, result);
 
     // Notify listeners (event-driven mission execution)
+    notifyTaskCompletion(taskId, result);
+
+    return existing;
+}
+
+/** updateTaskResult's completion listeners, for a result the Go server wrote (go-task-run.ts). */
+export function notifyTaskCompletion(taskId: string, result: TaskResult): void {
     for (const listener of completionListeners) {
         try {
             listener(taskId, result);
@@ -476,6 +483,4 @@ export function updateTaskResult(taskId: string, result: TaskResult): TaskRecord
             console.error('[TaskManager] Completion listener error:', err);
         }
     }
-
-    return existing;
 }

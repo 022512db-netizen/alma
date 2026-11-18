@@ -133,6 +133,9 @@ type Runner struct {
 	SubagentPrompt func(ctx context.Context, input json.RawMessage) (string, error)
 
 	subRuns sync.Map // run id → *subagentRun
+	// taskRuns: the subagent runs Go's own Task drives (task_run.go), task
+	// id → context.CancelFunc, which Node's abort cancels.
+	taskRuns sync.Map
 
 	mu    sync.Mutex
 	turns map[string]*turn
