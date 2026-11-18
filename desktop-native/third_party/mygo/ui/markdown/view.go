@@ -382,11 +382,21 @@ func (st *viewState) blockRange(c *ui.Context, from, to int, top0 bool, tight bo
 			}
 		}
 		var el ui.Element
-		if last >= 0 {
-			el = st.detailsBlock(c, j, last, to, base)
+		build := func() {
+			if last >= 0 {
+				el = st.detailsBlock(c, j, last, to, base)
+			} else {
+				el = st.block(c, j, tight, base)
+				st.fadeIn(el, b)
+			}
+		}
+		// A list, quote or fold reads in its text's direction (direction.go).
+		if dir, ok := st.blockDir(c, j, max(j, last), last >= 0); ok {
+			box := ui.Column(c).Direction(dir).AlignSelf(ui.Stretch)
+			box.Children(build)
+			el = box
 		} else {
-			el = st.block(c, j, tight, base)
-			st.fadeIn(el, b)
+			build()
 		}
 		if top0 {
 			st.ap.block(c, st, el, j)

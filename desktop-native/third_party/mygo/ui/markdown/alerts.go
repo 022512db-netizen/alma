@@ -184,7 +184,11 @@ func (st *viewState) detailsBlock(c *ui.Context, first, last, to int, base spanS
 		btn.Children(func() {
 			s := th.em(0.85)
 			ic := ui.Icon(c, chevronIcon).Size(s, s).TextColor(th.Muted)
+			// Closed, it points along the line: to the left right to left.
 			deg := float32(0)
+			if c.Direction() == ui.RightToLeft {
+				deg = 180
+			}
 			if open {
 				deg = 90
 			}
