@@ -373,10 +373,12 @@ private struct BottomBand<Band: View>: ViewModifier {
     }
 }
 
-/// Behind a bottom band: glass that thickens downward. The rows blur
-/// more the lower they go (frost ramping in down the fade), and the frost
-/// carries its own wash of the page's hue, so the band stays the page's
-/// colour all the way down instead of lifting to the material's grey.
+/// Behind a bottom band: the rows blur and fade into the page. The frost
+/// ramps in down the fade, and over it the page's own colour ramps in a
+/// step ahead, nearly opaque at the bottom, so at no height does the
+/// material show more than a sliver. A material's own tint lifts a dark
+/// page to a flat grey on a device (and a wash meant to cancel it was
+/// tuned on the simulator, whose material differs, and came out grey).
 /// No sheen or highlight: anything lighter than the page read as a column
 /// of light beside whatever floats in the band.
 private struct BottomGlassFade: View {
@@ -387,29 +389,22 @@ private struct BottomGlassFade: View {
     /// (the home indicator's strip) wasn't always given to the background,
     /// and the rows scrolled through that strip bare, under the glass.
     static let overhang: CGFloat = 60
-    /// Half over the frost, lands back on the page (`Theme.Surface.background`):
-    /// in dark mode the material lifts the page to about #383638 on a
-    /// device, so the wash is the page's blue a good step darker.
-    static let wash = Theme.dyn(0xffffff, 0x1a222e)
 
     var body: some View {
-        // One mask for the frost and its wash: where the frost is thin the
-        // wash is too, so no stretch of the ramp is under- or over-corrected.
         ZStack {
             Rectangle().fill(.ultraThinMaterial)
-            Self.wash.opacity(0.5)
-        }
-        .mask {
-            VStack(spacing: 0) {
-                LinearGradient(stops: [
-                    .init(color: .clear, location: 0),
-                    .init(color: .black.opacity(0.3), location: 0.35),
-                    .init(color: .black.opacity(0.75), location: 0.65),
-                    .init(color: .black, location: 0.9),
-                ], startPoint: .top, endPoint: .bottom)
-                .frame(height: Self.run)
-                Color.black
-            }
+                .mask { ramp([.init(color: .clear, location: 0),
+                              .init(color: .black.opacity(0.3), location: 0.35),
+                              .init(color: .black.opacity(0.75), location: 0.65),
+                              .init(color: .black, location: 0.9)], tail: .black) }
+            // Always at least as far in as the frost: where the frost is m,
+            // at most m × (1 − veil) of the material shows, ~12% at worst.
+            ramp([.init(color: Self.page.opacity(0), location: 0),
+                  .init(color: Self.page.opacity(0.45), location: 0.25),
+                  .init(color: Self.page.opacity(0.75), location: 0.5),
+                  .init(color: Self.page.opacity(0.85), location: 0.75),
+                  .init(color: Self.page.opacity(0.88), location: 1)],
+                 tail: Self.page.opacity(0.88))
         }
         .padding(.top, -Self.lead)
         .padding(.bottom, -Self.overhang)
@@ -420,6 +415,16 @@ private struct BottomGlassFade: View {
         .ignoresSafeArea(edges: [.bottom, .horizontal])
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    private static let page = Theme.Surface.background
+
+    private func ramp(_ stops: [Gradient.Stop], tail: Color) -> some View {
+        VStack(spacing: 0) {
+            LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
+                .frame(height: Self.run)
+            tail
+        }
     }
 }
 
