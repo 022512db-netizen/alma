@@ -51,6 +51,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/email"
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/feishu"
+	"github.com/yetone/alma/server-go/internal/feishubridge"
 	"github.com/yetone/alma/server-go/internal/fsbrowse"
 	"github.com/yetone/alma/server-go/internal/gallery"
 	"github.com/yetone/alma/server-go/internal/genreg"
@@ -187,6 +188,7 @@ type Server struct {
 	TelegramBrain *telegrambridge.Service // the Telegram bot's MessageBridge, unless ALMA_NODE_TELEGRAM=1
 	Discord    *discord.Runtime         // the Discord gateway shards and REST wire (B20)
 	DiscordBrain *discordbridge.Service // the Discord bot's DiscordBridge, unless ALMA_NODE_DISCORD=1
+	FeishuBrain  *feishubridge.Service  // the Feishu / Lark bot's FeishuBridge, unless ALMA_NODE_FEISHU=1
 	Crystal    *crystal.Service         // 结晶 routes and turn-end extractor (B21)
 	Briefs     *threadbriefs.Service    // the brief pipeline (B85)
 	Activity   *activity.Service        // the activity-recorder routes (B34, B87a)
@@ -238,6 +240,7 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = teamChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
 	cfg.Child.Env = telegramChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
 	cfg.Child.Env = discordChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
+	cfg.Child.Env = feishuChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
 	cfg.Child.Env = crystalChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
 	cfg.Child.Env = refsChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
 	cfg.Child.Env = chromeRelayChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
@@ -808,6 +811,18 @@ func New(cfg Config) *Server {
 	// Node keeps the live bots (feishu-bridge.ts, weixin-bridge.ts).
 	nodeUp := func() bool { return s.Child.Addr() != "" }
 	feishu.New(s.DB, s.Bridge.Feishu, nodeUp, &feishu.CLI{}).Register(r)
+	// The Feishu / Lark bot's brain (FeishuBridge) runs here unless
+	// ALMA_NODE_FEISHU=1; Node keeps the lark-cli transport
+	// (internal/feishubridge; ownership is fixed at startup by the child env).
+	if feishubridge.Enabled() {
+		s.FeishuBrain = feishubridge.New(feishubridge.Config{
+			DB:       s.DB,
+			Settings: s.Settings.Stored,
+			RT:       s.Bridge.FeishuBridge,
+			WSURL:    func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
+			Logf:     log.Printf,
+		})
+	}
 	(&weixin.Service{DataDir: s.cfg.DataDir, Node: s.Bridge.Weixin, NodeUp: nodeUp}).Register(r)
 	ptcstats.Register(r)
 	cookieJar.Register(r)
@@ -1028,6 +1043,9 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 	if s.DiscordBrain != nil {
 		s.DiscordBrain.Close()
+	}
+	if s.FeishuBrain != nil {
+		s.FeishuBrain.Close()
 	}
 	if s.Discord != nil {
 		s.Discord.Close()
@@ -1302,6 +1320,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.Personal.ServeNode(w, r)
+		return
+	}
+	if s.FeishuBrain != nil && s.Registry.Enabled(feishu.Group) && r.Method == http.MethodPost && r.URL.Path == feishubridge.Path && s.fromNode(r) {
+		s.openDB()
+		s.FeishuBrain.ServeNode(w, r)
 		return
 	}
 	if s.DiscordBrain != nil && s.Registry.Enabled(discord.Group) && r.Method == http.MethodPost && r.URL.Path == discordbridge.Path && s.fromNode(r) {

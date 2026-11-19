@@ -1,0 +1,13 @@
+short > /open-apis/im/v1/messages to="oc_dm1" type=text "Short answer from the mock."
+short reactions +1 -1
+long > /open-apis/im/v1/messages to="oc_dm1" type=text "Paragraph 1 of the long reply. Sentence 1 keeps the paragraph going. Sentence 1 keeps the paragraph going. Sentence 1 keeps the paragraph going. Sentence 1 keeps the paragraph going. Sentence 1 keeps the paragraph going. Sentence 1 keeps the paragraph going. \n\nParagraph 2 of the long reply. Sentence... (1563 bytes)"
+long reactions +1 -1
+long full true
+group > /open-apis/im/v1/messages/om_in3/reply to="" type=text "Group answer from the mock."
+group reactions +1 -1
+help > /open-apis/im/v1/messages to="oc_dm1" type=text "Help, answered as a message."
+help reactions +1 -1
+fail > /open-apis/im/v1/messages to="oc_dm1" type=text "❌ 错误: Generation failed after 1 retries: {"
+fail reactions +1 -1
+titles ["Feishu: oc_dm1" "Feishu: oc_grp1"]
+turns 28

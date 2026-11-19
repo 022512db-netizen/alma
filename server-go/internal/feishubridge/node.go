@@ -1,0 +1,70 @@
+package feishubridge
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// call is one call of the brain into its bot in Node:
+// /__alma_go/feishu-rt {op:'bridge', id, call, args} → {ok, result | error}.
+// The calls are FeishuBridge.goBridgeCall's cases.
+func (b *Bot) call(name string, args *jsonx.Object) (any, error) {
+	if args == nil {
+		args = jsonx.NewObject()
+	}
+	ctx, cancel := context.WithTimeout(b.ctx, 10*time.Minute)
+	defer cancel()
+	body := obj("op", "bridge", "id", b.id, "call", name, "args", args)
+	out, err := b.s.cfg.RT(ctx, body)
+	if err != nil {
+		return nil, err
+	}
+	if out.Val("ok") != true {
+		msg := str(out.Val("error"))
+		if msg == "" {
+			msg = "bridge call failed"
+		}
+		return nil, errors.New(name + ": " + msg)
+	}
+	return out.Val("result"), nil
+}
+
+// botCall is this.bot.<method>(...args) in Node; nil arguments are undefined.
+func (b *Bot) botCall(method string, args ...any) (any, error) {
+	if args == nil {
+		args = []any{}
+	}
+	return b.call("bot", obj("method", method, "args", args))
+}
+
+// sendMessage is FeishuBot.sendMessage(chatId, text, replyTo?, inTopic?):
+// the sent message's id ("" for none). It never throws in Node.
+func (b *Bot) sendMessage(chatID, text, replyTo string, inTopic bool) string {
+	args := []any{chatID, text}
+	if replyTo != "" || inTopic {
+		args = append(args, optStr(replyTo), inTopic)
+	}
+	v, err := b.botCall("sendMessage", args...)
+	if err != nil {
+		b.logf("sendMessage: %v", err)
+	}
+	return str(v)
+}
+
+// sendMessageWithOutcome is FeishuBot.sendMessageWithOutcome: how the send
+// went — 'sent', 'failed' (a definite rejection before any chunk landed) or
+// 'unknown'.
+func (b *Bot) sendMessageWithOutcome(chatID, text, replyTo string, inTopic bool) (string, error) {
+	args := []any{chatID, text}
+	if replyTo != "" || inTopic {
+		args = append(args, optStr(replyTo), inTopic)
+	}
+	v, err := b.botCall("sendMessageWithOutcome", args...)
+	if err != nil {
+		return "", err
+	}
+	return str(get(v, "delivery")), nil
+}

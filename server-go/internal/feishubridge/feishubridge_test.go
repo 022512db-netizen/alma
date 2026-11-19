@@ -1,0 +1,272 @@
+package feishubridge
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+func parseObj(t *testing.T, s string) *jsonx.Object {
+	t.Helper()
+	v, err := jsonx.Parse([]byte(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, ok := jsonx.AsObject(v)
+	if !ok {
+		t.Fatalf("not an object: %s", s)
+	}
+	return o
+}
+
+// fakeRT is Node's /__alma_go/feishu-rt: it records every bot call and
+// answers sendMessageWithOutcome with outcomes in turn.
+type fakeRT struct {
+	mu       sync.Mutex
+	calls    []string
+	outcomes []string
+	settings string
+}
+
+func (f *fakeRT) rt(_ context.Context, body *jsonx.Object) (*jsonx.Object, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	call := str(body.Val("call"))
+	args, _ := jsonx.AsObject(body.Val("args"))
+	var result any
+	if call == "bot" {
+		method := str(args.Val("method"))
+		a, _ := args.Val("args").([]any)
+		f.calls = append(f.calls, method+" "+string(jsonx.Marshal(a)))
+		switch method {
+		case "sendMessage":
+			result = "om_1"
+		case "sendMessageWithOutcome":
+			d := "sent"
+			if len(f.outcomes) > 0 {
+				d, f.outcomes = f.outcomes[0], f.outcomes[1:]
+			}
+			result = obj("messageId", "om_1", "delivery", d)
+		}
+	} else {
+		f.calls = append(f.calls, call)
+	}
+	return obj("ok", true, "result", result), nil
+}
+
+func (f *fakeRT) take() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c := f.calls
+	f.calls = nil
+	return c
+}
+
+func newTestBot(t *testing.T, f *fakeRT) *Bot {
+	t.Helper()
+	s := New(Config{
+		RT: f.rt,
+		Settings: func(context.Context) (*jsonx.Object, error) {
+			if f.settings == "" {
+				return jsonx.NewObject(), nil
+			}
+			return parseObj(t, f.settings), nil
+		},
+		Logf: t.Logf,
+	})
+	b := newBot(s, "brain-1", "feishu")
+	t.Cleanup(b.cancel)
+	return b
+}
+
+// A turn's first row (message_added) carries the first text chunk and the
+// deltas follow it: the reply is the frame's text plus the deltas, each once.
+func TestReplyAssembly(t *testing.T) {
+	b := newTestBot(t, &fakeRT{})
+	g := &gen{channelID: "oc_1", threadID: "t1"}
+	b.gens["t1"] = g
+	frame := func(s string) {
+		b.handleWsMessage(parseObj(t, `{"type":"message_added","data":{"threadId":"t1","id":"a1","message":{"id":"a1","role":"assistant","parts":[{"type":"text","text":"`+s+`"}]}}}`))
+	}
+	delta := func(s string) {
+		b.handleWsMessage(parseObj(t, `{"type":"message_delta","data":{"threadId":"t1","messageId":"a1","deltas":[{"type":"text_append","partType":"text","text":"`+s+`"}]}}`))
+	}
+	frame("Short ")
+	delta("answer ")
+	frame("Short answer ")
+	delta("from the mock.")
+	frame("Short ")
+	if g.accumulatedText != "Short answer from the mock." {
+		t.Fatalf("got %q", g.accumulatedText)
+	}
+}
+
+// The first tool call sends what the reply has so far, in the user's topic
+// when they wrote in one; the final reply then leaves it out.
+func TestEarlySendAndFinalReply(t *testing.T) {
+	f := &fakeRT{}
+	b := newTestBot(t, f)
+	g := &gen{channelID: "oc_1", threadID: "t1", userMessageID: "om_u", isGroupChat: true, inTopic: true}
+	b.gens["t1"] = g
+	b.handleWsMessage(parseObj(t, `{"type":"message_delta","data":{"threadId":"t1","messageId":"a1","deltas":[
+		{"type":"text_append","partType":"text","text":"Looking it up. "},
+		{"type":"part_add","part":{"type":"tool-Bash"}},
+		{"type":"part_add","part":{"type":"tool-Read"}},
+		{"type":"text_append","partType":"text","text":"Found it."}]}}`))
+	if g.earlySentText != "Looking it up." || g.toolStatus != 2 {
+		t.Fatalf("early %q tools %d", g.earlySentText, g.toolStatus)
+	}
+	// The early send runs on its own; wait for it.
+	for i := 0; ; i++ {
+		f.mu.Lock()
+		n := len(f.calls)
+		f.mu.Unlock()
+		if n > 0 {
+			break
+		}
+		if i > 200 {
+			t.Fatal("no early send")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// No database: the final text is the accumulated text.
+	attempted, err := b.deliver(g, "t1")
+	if err != nil || !attempted {
+		t.Fatalf("deliver: %v %v", attempted, err)
+	}
+	got := strings.Join(f.take(), "\n")
+	want := strings.Join([]string{
+		`sendMessage ["oc_1","Looking it up.","om_u",true]`,
+		`chat-log`,
+		`sendMessageWithOutcome ["oc_1","Found it.","om_u",true]`,
+		`tool-result-files`,
+	}, "\n")
+	if got != want {
+		t.Fatalf("calls:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// A definite rejection of a reply in a group is retried once, without the
+// reply target; an unknown outcome is never resent.
+func TestReplyRetry(t *testing.T) {
+	for _, tc := range []struct {
+		outcome string
+		sends   int
+	}{{"failed", 2}, {"unknown", 1}, {"sent", 1}} {
+		f := &fakeRT{outcomes: []string{tc.outcome}}
+		b := newTestBot(t, f)
+		g := &gen{channelID: "oc_1", threadID: "t1", userMessageID: "om_u", isGroupChat: true, accumulatedText: "Hi."}
+		if _, err := b.deliver(g, "t1"); err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		var last string
+		for _, c := range f.take() {
+			if strings.HasPrefix(c, "sendMessageWithOutcome") {
+				n++
+				last = c
+			}
+		}
+		if n != tc.sends {
+			t.Fatalf("%s: %d sends", tc.outcome, n)
+		}
+		if tc.sends == 2 && last != `sendMessageWithOutcome ["oc_1","Hi."]` {
+			t.Fatalf("retry %s", last)
+		}
+	}
+}
+
+func TestFilePaths(t *testing.T) {
+	dir := t.TempDir()
+	img := filepath.Join(dir, "a.png")
+	doc := filepath.Join(dir, "b.PDF")
+	for _, p := range []string{img, doc} {
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := &fakeRT{}
+	b := newTestBot(t, f)
+	g := &gen{channelID: "oc_1", threadID: "t1", accumulatedText: "Here " + img + " and " + doc + " and /no/such.csv done"}
+	if _, err := b.deliver(g, "t1"); err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(f.take(), "\n")
+	want := strings.Join([]string{
+		`chat-log`,
+		`sendMessageWithOutcome ["oc_1","Here and and done"]`,
+		`sendPhoto ["oc_1",` + string(jsonx.Marshal(img)) + `]`,
+		`sendFile ["oc_1",` + string(jsonx.Marshal(doc)) + `]`,
+		`tool-result-files`,
+	}, "\n")
+	if got != want {
+		t.Fatalf("calls:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestSentStatusSuppressed(t *testing.T) {
+	f := &fakeRT{}
+	b := newTestBot(t, f)
+	for _, s := range []string{"(sent)", "已发送.", "*Done*", "（消息已发送）"} {
+		if a, err := b.deliver(&gen{channelID: "oc_1", accumulatedText: s}, "t1"); a || err != nil {
+			t.Fatalf("%q: %v %v", s, a, err)
+		}
+	}
+	if c := f.take(); len(c) != 0 {
+		t.Fatalf("calls %v", c)
+	}
+}
+
+func TestSummarizeError(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                                       "生成失败",
+		"\n  Boom happened\n    at foo (x.js:1)": "Boom happened",
+		"   at only.js\n":                        "at only.js",
+		"Error: 401 Unauthorized":                "Error: 401 Unauthorized\n💡 模型提供商登录已失效，请在 Alma 设置 → 模型提供商 中重新登录。",
+		strings.Repeat("长", 600):                 strings.Repeat("长", 500),
+	} {
+		if got := summarizeError(in); got != want {
+			t.Errorf("%q: got %q want %q", in, got, want)
+		}
+	}
+}
+
+func TestCommands(t *testing.T) {
+	f := &fakeRT{settings: `{"feishu":{"defaultModel":"p:m"},"lark":{"defaultModel":"p:l"}}`}
+	b := newTestBot(t, f)
+	b.handleCommand("oc_1", "ou_1", "help", "")
+	b.handleCommand("oc_1", "ou_1", "model", "")
+	b.handleCommand("oc_1", "ou_1", "stop", "")
+	b.gens["t1"] = &gen{channelID: "oc_1", threadID: "t1"}
+	b.handleCommand("oc_1", "ou_1", "stop", "")
+	got := f.take()
+	want := []string{
+		"sendMessage " + string(jsonx.Marshal([]any{"oc_1", help})),
+		`sendMessage ["oc_1","🤖 当前模型: p:m"]`,
+		`sendMessage ["oc_1","当前没有活跃的生成任务"]`,
+		`sendMessage ["oc_1","🛑 生成已停止"]`,
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("calls:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if len(b.gens) != 0 {
+		t.Fatal("stop left the generation")
+	}
+	// /new needs the database: it fails with the command's message.
+	b.handleCommand("oc_1", "ou_1", "new", "x")
+	if got := f.take(); len(got) != 1 || got[0] != `sendMessage ["oc_1","❌ 命令执行失败"]` {
+		t.Fatalf("new: %v", got)
+	}
+}
+
+func TestMappingUserID(t *testing.T) {
+	if mappingUserID(false, "ou_1", "t") != "ou_1" || mappingUserID(true, "ou_1", "omt_1") != "group:topic:omt_1" || mappingUserID(true, "ou_1", "") != "group" {
+		t.Fatal("mappingUserID")
+	}
+}

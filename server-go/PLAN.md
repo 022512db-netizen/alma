@@ -12348,8 +12348,10 @@ electron/herdr-remote's vitest are green.
 Status: **Telegram implemented** (`internal/telegrambridge`, ported from
 Node 8485775d2, origin/main on 2026-11-19; the mirrored files last changed
 in 0169d24c1). **Discord implemented** (`internal/discordbridge`, ported
-from Node 5ce94c2bd, which is the first-chunk reply fix). Feishu and WeChat
-still run their brains in Node.
+from Node 5ce94c2bd, which is the first-chunk reply fix). **Feishu / Lark
+implemented** (`internal/feishubridge`, ported from Node origin/main
+2fd3904c5; feishu-bridge.ts last changed in 5ce94c2bd). WeChat still runs
+its brain in Node.
 The wires and routes from B19, B20 and B95 remain Go's.
 
 ### What is already Go's, and what the brain is
@@ -12616,3 +12618,57 @@ Sabotage check: with Go's reply no longer quoting the user's message in
 guilds (`isGroupChat` dropped from the replyTo condition), go mode fails at
 "short" on the missing `message_reference`. go-proxy and kill-switch still
 pass. The change was then restored.
+
+### Feishu / Lark, as built
+
+- **Ownership, chosen at startup.** Go's `feishuChildEnv` gives the Node
+  child `ALMA_GO_FEISHU_URL` and `ALMA_GO_FEISHU_BRAIN=1` only when the
+  feishu group is on and `ALMA_NODE_FEISHU` is not 1 (inherited values are
+  stripped). Node reads them once (`goFeishuBrain.use`, the generic
+  `createGoBrainWire` in `channels/go-brain-wire.ts`) and deletes them.
+  `FeishuBridge.start()` then starts the FeishuBot (lark-cli event consumer)
+  and registers a brain through `/__alma_go/feishu-brain {op:'start',
+  platform}`; one brain per brand (`feishu`, `lark`). `onMessage` and
+  `onCommand` are posted to Go. On stop, Node posts `stop` and waits for it
+  before unregistering, because Go takes the typing reactions back through
+  the bot while it stops.
+- **Go owns:** the `channel_mappings` SQL for the brand, the busy-thread
+  overlap (`Feishu: user` / `Feishu Chat`), the turn over `/ws/threads`
+  with source = brand, the Chinese slash commands, the 30 s watchdog, the
+  "Typing" reaction as typing indicator, the early send at the first tool
+  call (as a reply when in a topic), the final reply and its dedup (tool
+  sent text, `sent`-status replies, file paths, the reply-to retry without
+  replyTo), and the `❌ 错误: ` summary. The /ws/threads client reconnects
+  with 1–30 s backoff.
+- **Go → Node: `/__alma_go/feishu-rt {op:'bridge', id, call, args}`**
+  (10-minute client): `bot` (sendMessage, sendMessageWithOutcome,
+  addReaction, removeReaction, sendPhoto, sendFile only), `inbound` (chat
+  log and the NSFW shortcut), `workspace`, `create-thread`,
+  `update-thread`, `turn-input` (reply quote, hints, history, profiles,
+  people, images), `chat-log`, `tool-result-files`.
+- **Stays in Node, with Node as the fallback:** the whole FeishuBot: the
+  lark-cli process and its event consumer, event dedup and full-message
+  fetch, group mention detection and group history, media/file/audio
+  downloads and transcription, and every send (they keep the group history
+  and state-file bookkeeping). lark-cli is a local binary with its own
+  daemon; moving its process management buys nothing for the brain.
+- Commands cannot be reached from real events (the bot prefixes every
+  text, so it never starts with `/`); Go's commands are covered by unit
+  tests.
+
+### Contract (`ct_feishu_brain_test.go`, `feishu-brain.golden.txt`)
+
+The fake lark-cli of B95, patched at test time: `event consume` follows an
+events file the test appends to, `api DELETE` answers, and the log keeps
+escapes. Nothing reaches open.feishu.cn. Steps: a DM short turn, a DM long
+reply ("long full true"), a group message naming alma (answered as a
+`/reply` to it), `/help` typed as a message (a turn) and a stream error
+(`❌ 错误: …`), each with its Typing reaction added and removed; then the
+thread titles and LLM turn count.
+
+Results: the golden was recorded in node mode, identical on mac2, mac1 and
+WSL. go passed three times out of three (`Started (brain in Go)` in the
+log), go-proxy passed, and kill-switch (`ALMA_NODE_FEISHU=1`, no brain
+line) passed. Sabotage: with Go's group reply-to dropped, go mode fails at
+"group" (`/messages` instead of `/messages/om_in3/reply`); go-proxy still
+passes. Restored.

@@ -304,6 +304,7 @@ import {
 import { settleFinishedStepParts } from './settle-step-parts';
 import { useGoTelegram, useGoTelegramBrain, telegramFetch, telegramBareFetch, handleGoTelegramRT, handleGoTelegramBridge } from './channels/telegram-wire';
 import { useGoDiscord, handleGoDiscordRT, useGoDiscordBrain, handleGoDiscordBridge } from './channels/discord-wire';
+import { goFeishuBrain } from './channels/go-brain-wire';
 import { ALMA_ACTIVITY_KEY_HEADER, ALMA_TIMEOUT_HEADER, ALMA_RETRY_ATTEMPTS_HEADER, serviceTierHeader } from './network-hints';
 
 const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
@@ -3105,6 +3106,14 @@ if (GO_DISCORD_URL) useGoDiscord(GO_DISCORD_URL, GO_BRIDGE_SECRET);
 // brains in Go"); ALMA_NODE_DISCORD=1 on the Go side keeps it all here.
 useGoDiscordBrain(!!GO_DISCORD_URL && process.env.ALMA_GO_DISCORD_BRAIN === '1');
 delete process.env.ALMA_GO_DISCORD_BRAIN;
+// go-bridge(feishu brain): Go owns the Feishu / Lark bots' brain (mapping,
+// turns, commands, replies), chosen once at startup (server-go/PLAN.md
+// "Channel-bot brains in Go"); the lark-cli transport stays here, and
+// ALMA_NODE_FEISHU=1 on the Go side keeps it all here.
+const GO_FEISHU_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_FEISHU_URL) || '';
+delete process.env.ALMA_GO_FEISHU_URL;
+goFeishuBrain.use(GO_FEISHU_URL, GO_BRIDGE_SECRET, !!GO_FEISHU_URL && process.env.ALMA_GO_FEISHU_BRAIN === '1');
+delete process.env.ALMA_GO_FEISHU_BRAIN;
 // go-bridge(crystal): the Go server owns 结晶 — its routes and the turn-end
 // extractor — when it says so (server-go/PLAN.md "B21"). The turn end is
 // then handed to it, and it asks back here for the thread's user turns, the
@@ -18201,6 +18210,17 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             }
         });
         // end go-bridge(discord)
+        // go-bridge(feishu brain): the Go brain's calls into a Feishu / Lark bot.
+        this.app.post('/__alma_go/feishu-rt', async (req, res) => {
+            if (!authorized(req)) return res.status(403).end();
+            try {
+                const out = await goFeishuBrain.handle(asRecord(req.body));
+                res.status(out.status).json(out.json);
+            } catch (error) {
+                res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+            }
+        });
+        // end go-bridge(feishu brain)
         // go-bridge(threads, B22): the Go server serves GET /api/threads/:id,
         // branch, activate, message rollback and PUT /api/thread-briefs/config.
         // What they need from this process: the active generations, the
