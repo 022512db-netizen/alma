@@ -13061,14 +13061,13 @@ Ranked (value ÷ size), for "Node only when a plugin needs it":
    the progress event after the last defer point would close it.
    Test: TestCtMemoryRewriteNoToolModel (golden recorded in node mode;
    go mode also proves from the server log that no fallback ran).
-2. **memory-status (next concrete port).** Every memory read and every
-   retrieval asks Node `isReady()` (948 per run). Readiness is
-   `initialized && !error && rebuild != rebuilding`; Go already runs the
-   rebuild (B70) and tells Node each step. Port: Node pushes
-   `{initialized, error}` once after memoryService.initialize (and on a
-   failure), Go keeps the rebuild state it already drives, and asks Node
-   only while it has heard nothing. Small; one contract golden around a
-   rebuild window.
+2. **memory-status (done, 2026-11-20, "memory-status in Go" below).**
+   Every memory read and every retrieval asked Node `isReady()` (948 per
+   run). Readiness is `initialized && !error && rebuild != rebuilding`;
+   Go already runs the rebuild (B70) and tells Node each step. Go now
+   asks Node for `{initialized, error}` only until Node says initialized
+   with no error (once per Node child), and reads the rebuild half from
+   the progress it last handed Node. No Node change.
 3. **Per-turn lifecycle: turn/row, finish, finalize, tool-context/open,
    task-run, compact, bash, validate** (~5000 per run). Node still owns
    the generation registry entry, tool contexts and the stream row's
@@ -13109,6 +13108,41 @@ Ranked (value ÷ size), for "Node only when a plugin needs it":
 | Local embeddings | B81 download op, embedder | 3 | @huggingface/transformers (transformers.js, onnxruntime-node). |
 | Plugin tools and hooks | /turn/tool, plugin hooks | 3 | plugin runtime: the plugins' JS runs in Node's plugin host. |
 | Attachment conversion (DOCX, PDF) | recordTurnAttachments / processFilePartsToText | 3 | mammoth and the PDF reader are JS libraries. |
+
+### memory-status in Go (go-bridge(memory-status))
+
+Ported from Node 6f993ee55 (origin/main on 2026-11-20); memory-service.ts
+and server.ts's /__alma_go/memory-status unchanged since.
+
+- **What moved.** memoryService.isReady() for the memory reads, the turns'
+  retrieval, the sleep cycle, data export and GET /api/memories/status
+  (`internal/memories/readiness.go`). `initialized` and
+  `initializationError` are set once, by initialize() in Node's database
+  boot, and never change for that Node process; the rebuild state is Go's
+  (B70). Go asks Node (`/__alma_go/memory-status`) until it hears
+  initialized with no error, keeps that for the Node child it heard it
+  from (nodechild's Starts: a restarted Node is asked again), and answers
+  the rebuild half from the last step Node accepted (`Rebuild.nodeStatus`,
+  set when a progress push succeeds), so Go and Node agree on the window
+  even while a push is in flight.
+- **Still asks Node every time:** an initialization error (never latched);
+  the rebuild not Go's (no Rebuild wiring, the memories group off or
+  go-proxy, or a rebuild Go handed to Node, `nodeOwned`).
+- **Kill switch.** `ALMA_NODE_MEMORY_STATUS=1` (Go's env).
+- **Contract.** `ct_memory_status_go_test.go`,
+  `memory-status-go.golden.txt` (node mode, recorded twice, identical).
+  Reads (status, list, stats, search) before, during and after a rebuild
+  held on its first embedding (mockllm `HoldEmbeddings`): 503 with
+  serviceStatus rebuilding:true during, 200 around it. In go mode the log
+  proves Go asked Node at most once in the test (`[GoMemoryStatus] asked
+  Node`) and latched; under the kill switch no `[GoMemoryStatus]` line.
+- **Results (2026-11-20).** Golden recorded in node mode on WSL, node
+  compare on mac1 identical; go ×3 green (0 asks in the test, 1 since
+  boot), go-proxy green, go with ALMA_NODE_MEMORY_STATUS=1 green, with
+  TestCtMemoriesRebuildB70 in every run. Sabotage (Ready ignoring the
+  rebuild) goes red: the "rebuilding search" read is served and blocks on
+  the held embedding. vet and `-race` unit tests green (memories, mockllm,
+  dataexport).
 
 ### goModelAdmission widened (deepseek, azure, openrouter, moonshot, volcengine, zai-coding-plan, kimi-coding-plan, ollama)
 

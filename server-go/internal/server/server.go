@@ -997,20 +997,24 @@ func New(cfg Config) *Server {
 	}
 	memGen := &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}
 	s.MemSleep = &memories.Sleep{Gen: memGen, NodeMerge: s.Bridge.MemorySleepMerge, Event: s.Bridge.MemorySleepEvent} // B76
+	// go-bridge(memory-status): readiness answered in Go once Node's memory
+	// service said it initialized (ALMA_NODE_MEMORY_STATUS=1: always Node).
+	memRebuild := &memories.Rebuild{
+		Provider: func(ctx context.Context) (*embeddings.Provider, error) { return embeddings.Resolve(ctx, s.DB()) },
+		Embed:    embeddings.EmbedVia(s.DB, s.Bridge.MemoryEmbed),
+		Progress: s.Bridge.MemoryRebuildProgress,
+	}
+	memReady := &memories.Readiness{Ask: s.Bridge.MemoryState, NodeReady: s.Bridge.MemoryReady, Epoch: s.Child.Starts, Rebuild: memRebuild}
+	memRebuild.State = memReady.State
 	s.memories = &memories.Service{
-		DB: s.DB, Ready: s.Bridge.MemoryReady,
+		DB: s.DB, Ready: memReady.Ready,
 		Embed:   embeddings.MemoryEmbedder(s.DB, s.Bridge.MemoryEmbed),
 		Rewrite: memories.QueryRewriter(s.DB, memGen),
 		Sleep:   s.MemSleep,
-		Rebuild: &memories.Rebuild{
-			State:    s.Bridge.MemoryState,
-			Provider: func(ctx context.Context) (*embeddings.Provider, error) { return embeddings.Resolve(ctx, s.DB()) },
-			Embed:    embeddings.EmbedVia(s.DB, s.Bridge.MemoryEmbed),
-			Progress: s.Bridge.MemoryRebuildProgress,
-		},
+		Rebuild: memRebuild,
 	}
 	s.memories.Register(r)
-	(&dataexport.Service{DB: s.DB, MemoryReady: s.Bridge.MemoryReady}).Register(r)
+	(&dataexport.Service{DB: s.DB, MemoryReady: memReady.Ready}).Register(r)
 	dataimport.Register(r, s.DB)
 	(&datastorage.Service{DataDir: s.cfg.DataDir, DB: s.DB}).Register(r) // ALMA_NODE_DATA_STORAGE=1 keeps it in Node
 	return s

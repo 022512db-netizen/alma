@@ -54,6 +54,10 @@ type Rebuild struct {
 	cancel    func()
 	cancelled bool
 	nodeOwned bool
+	// served: the memories group is Go's (registerRebuild); nodeStatus is
+	// the status of the last step Node took (its rebuildProgress.status).
+	served     bool
+	nodeStatus string
 }
 
 // rebuildConcurrency is CONCURRENCY_LIMIT.
@@ -82,7 +86,30 @@ func (rb *Rebuild) push(ctx context.Context) {
 	rb.mu.Unlock()
 	if err := rb.Progress(ctx, snap); err != nil {
 		log.Printf("[memories] rebuild progress: %v", err)
+		return
 	}
+	st, _ := snap.Val("status").(string)
+	rb.mu.Lock()
+	rb.nodeStatus = st
+	rb.mu.Unlock()
+}
+
+// goOwned reports whether the rebuild state is Go's: served here and never
+// handed to Node (nil: not Go's).
+func (rb *Rebuild) goOwned() bool {
+	if rb == nil {
+		return false
+	}
+	rb.mu.Lock()
+	defer rb.mu.Unlock()
+	return rb.served && !rb.nodeOwned
+}
+
+// nodeSeesRebuilding is Node's isRebuilding() as Go last handed it.
+func (rb *Rebuild) nodeSeesRebuilding() bool {
+	rb.mu.Lock()
+	defer rb.mu.Unlock()
+	return rb.nodeStatus == "rebuilding"
 }
 
 func (s *Service) registerRebuild(r *router.Registry) {
@@ -90,6 +117,9 @@ func (s *Service) registerRebuild(r *router.Registry) {
 	if rb == nil || rb.State == nil || rb.Provider == nil || rb.Embed == nil || rb.Progress == nil {
 		return
 	}
+	rb.mu.Lock()
+	rb.served = r.Enabled(Group)
+	rb.mu.Unlock()
 	r.Handle(http.MethodGet, "/api/memories/status", Group, false, s.rebuildStatus)
 	r.Handle(http.MethodGet, "/api/memories/rebuild-progress", Group, false, s.rebuildProgress)
 	r.Handle(http.MethodPost, "/api/memories/rebuild", Group, false, s.rebuild)

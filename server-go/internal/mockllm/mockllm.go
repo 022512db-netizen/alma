@@ -161,6 +161,9 @@ type Server struct {
 	reqs     []Request
 	seq      int
 	aborts   int
+	// embedHold, while set, holds every embeddings request until it is
+	// closed or the client goes away (HoldEmbeddings).
+	embedHold chan struct{}
 }
 
 // New starts a mock on 127.0.0.1 with a random port.
@@ -227,6 +230,27 @@ func (s *Server) SetEmbeddingDims(n int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.dims = n
+}
+
+// HoldEmbeddings holds every embeddings request from now on, before any
+// response byte, until release is called (or the client goes away); the
+// requests are recorded when they arrive.
+func (s *Server) HoldEmbeddings() (release func()) {
+	ch := make(chan struct{})
+	s.mu.Lock()
+	s.embedHold = ch
+	s.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			s.mu.Lock()
+			if s.embedHold == ch {
+				s.embedHold = nil
+			}
+			s.mu.Unlock()
+			close(ch)
+		})
+	}
 }
 
 // Requests returns a copy of every request received so far.
@@ -409,6 +433,16 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.serveModels(w, &req)
 		return
 	case KindEmbeddings:
+		s.mu.Lock()
+		hold := s.embedHold
+		s.mu.Unlock()
+		if hold != nil {
+			select {
+			case <-hold:
+			case <-r.Context().Done():
+				return
+			}
+		}
 		s.serveEmbeddings(w, &req)
 		return
 	case "":

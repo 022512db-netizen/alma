@@ -1,0 +1,13 @@
+before status: 200 {"ready":true,"initialized":true,"error":null,"rebuilding":false}
+before list: 200
+before stats: 200
+before search: 200
+rebuilding status: 200 {"ready":false,"initialized":true,"error":null,"rebuilding":true}
+rebuilding list: 503 {"error":"Memory service not available","details":"Service not initialized","serviceStatus":{"initialized":true,"error":null,"rebuilding":true}}
+rebuilding stats: 503 {"error":"Memory service not available","details":"Service not initialized","serviceStatus":{"initialized":true,"error":null,"rebuilding":true}}
+rebuilding search: 503 {"error":"Memory service not available","details":"Service not initialized","serviceStatus":{"initialized":true,"error":null,"rebuilding":true}}
+rebuild: 200 {"success":true,"message":"Embedding rebuild completed"}
+after status: 200 {"ready":true,"initialized":true,"error":null,"rebuilding":false}
+after list: 200
+after stats: 200
+after search: 200
