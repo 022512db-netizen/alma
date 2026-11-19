@@ -29,7 +29,7 @@ import {
     noteTaskAgentRunning,
 } from './taskManager';
 import { builtInTools } from './builtInTools';
-import { getCurrentModel, getCurrentModelContext } from './modelRegistry';
+import { getCurrentModelContext, resolveCurrentModel } from './modelRegistry';
 import type { SubagentExecutionOptions, SubagentStreamContext } from './subagentStreaming';
 import { createSubagentContext } from './subagentStreaming';
 import type { MessageDelta, UIPart } from '../streaming-delta-types';
@@ -2422,7 +2422,7 @@ export async function executeAgentWithCurrentModel(
     result: string;
     error?: string;
 }> {
-    const model = getCurrentModel(options?.threadId);
+    const model = await resolveCurrentModel(options?.threadId);
     if (!model) {
         const error = 'No model available. Agent execution requires an active model context.';
         updateTaskResult(task.id, {
@@ -2441,7 +2441,7 @@ export async function executeAgentWithCurrentModel(
  * Execute an agent in the background using the current model
  */
 export async function executeAgentInBackgroundWithCurrentModel(task: TaskRecord, options?: SubagentExecutionOptions): Promise<boolean> {
-    const model = getCurrentModel(options?.threadId);
+    const model = await resolveCurrentModel(options?.threadId);
     if (!model) {
         updateTaskResult(task.id, {
             success: false,

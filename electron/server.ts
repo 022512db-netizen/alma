@@ -3252,6 +3252,9 @@ delete process.env.ALMA_GO_TURN_PROMPT_CACHE;
 // go-bridge(turnthoughtsig): a Go-driven Gemini image turn's thought signatures are Go's (turns/thoughtsig.go).
 const GO_TURN_THOUGHT_SIGNATURES = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_THOUGHT_SIGNATURES === '1';
 delete process.env.ALMA_GO_TURN_THOUGHT_SIGNATURES;
+// go-bridge(turnaimodel): a Go-driven turn's AI model instance is built by Go alone (turns/aimodel.go).
+const GO_TURN_AI_MODEL = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_AI_MODEL === '1';
+delete process.env.ALMA_GO_TURN_AI_MODEL;
 const GO_TURN_CHANNEL_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_CHANNEL_URL) || '';
 delete process.env.ALMA_GO_TURN_CHANNEL_URL;
 if (GO_TURN_CHANNEL_URL) useGoTurnChannel(GO_TURN_CHANNEL_URL, GO_BRIDGE_SECRET);
@@ -25342,6 +25345,8 @@ ${memoryList}`;
         // go-bridge(turns) B102: the Go server runs this attempt's agent.
         let acp: PreparedTurnRequest['acp'];
         let plugin: PreparedTurnRequest['plugin'];
+        let aiModelInGo = false;
+        let resolveAiModel: (() => Promise<LanguageModel>) | undefined;
         // ACP: the level goes to the agent only once it has advertised its own levels for this
         // model (recorded by recordAcpEffortLevels) — the picker shows from then on too.
         const acpReasoningEffort =
@@ -25383,25 +25388,47 @@ ${memoryList}`;
                 };
             }
         } else {
-            aiModel = await this.getAIModel(provider!, modelId, {
-                parallelToolCalls: disableParallelToolCalls ? false : undefined,
-                withTools: hasTools,
-                // ACP-specific options
-                threadId,
-                workspacePath: turn.workspacePath || undefined,
-                reasoningEffort: acpReasoningEffort,
-            });
+            const getTurnModel = () =>
+                this.getAIModel(provider!, modelId, {
+                    parallelToolCalls: disableParallelToolCalls ? false : undefined,
+                    withTools: hasTools,
+                    // ACP-specific options
+                    threadId,
+                    workspacePath: turn.workspacePath || undefined,
+                    reasoningEffort: acpReasoningEffort,
+                });
+            // go-bridge(turnaimodel): a Go-driven attempt on a provider type Go
+            // streams leaves the model to Go (the runner builds its own anyway).
+            // Node builds it only if it needs one after all: a Task subagent
+            // (resolveCurrentModel), the compaction estimate without Go's flag, or
+            // a turn adopted back (streamTurn). Azure without a baseURL throws
+            // here, so it keeps prepare's error.
+            aiModelInGo =
+                attempt.goDriven === true &&
+                GO_TURN_AI_MODEL &&
+                !!provider &&
+                APIServer.GO_TURN_PROVIDER_TYPES.has(provider.type) &&
+                !(provider.type === 'azure' && !provider.baseURL);
+            if (aiModelInGo) {
+                let pending: Promise<LanguageModel> | undefined;
+                resolveAiModel = () => (pending ??= getTurnModel());
+                aiModel = undefined as unknown as LanguageModel;
+            } else {
+                aiModel = await getTurnModel();
+            }
         }
 
         // Set model context for agent executor to use
         if (!acp) {
             setCurrentModelContext({
                 model: aiModel,
+                ...(resolveAiModel ? { resolveModel: resolveAiModel } : {}),
                 providerId: provider?.id ?? providerId,
                 modelId,
                 threadId,
             });
-            useWireSafeBinaryCompactionEstimate = !sendsNativeToolResultImages(aiModel);
+            // go-bridge(turnaimodel): with the model left to Go, the runner works it out.
+            if (!aiModelInGo) useWireSafeBinaryCompactionEstimate = !sendsNativeToolResultImages(aiModel);
         }
 
         // The "Set maxOutputTokens from model capabilities" block lives in
@@ -25463,6 +25490,7 @@ ${memoryList}`;
             completionRecovery,
             hasCalledOtherToolsInSession,
             aiModel,
+            ...(aiModelInGo ? { aiModelInGo, resolveAiModel } : {}),
             generationRequestedAt,
             isAcpProvider,
             maxOutputTokens,
@@ -26637,6 +26665,11 @@ ${memoryList}`;
         if (prepared.thoughtSignaturesInGo) {
             prepared = { ...prepared, modelMessages: this.injectThoughtSignaturesForGemini(prepared.modelMessages), thoughtSignaturesInGo: false };
             console.log(`[ThoughtSignature] Injected dummy thought signatures for Gemini image generation model: ${prepared.modelId}`);
+        }
+        if (prepared.aiModelInGo && prepared.resolveAiModel) {
+            // go-bridge(turnaimodel): prepare left the model to Go; Node streams this one.
+            const resolved = await prepared.resolveAiModel();
+            prepared = { ...prepared, aiModel: resolved, useWireSafeBinaryCompactionEstimate: !sendsNativeToolResultImages(resolved), aiModelInGo: false };
         }
         const { threadId, model, opts } = turn;
         const {

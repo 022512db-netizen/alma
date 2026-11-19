@@ -1,0 +1,2 @@
+moonshot compacted=success=true duringMultiTurn=true count=11
+anthropic compacted=no

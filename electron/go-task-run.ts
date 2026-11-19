@@ -39,7 +39,7 @@ import {
 } from './tools/agentExecutor';
 import { adoptTaskFields, appendTaskMessage, getTask, notifyTaskCompletion, type TaskRecord, type TaskResult } from './tools/taskManager';
 import { syncTaskResultToCrew } from './tools/agentCrewService';
-import { getCurrentModel, getCurrentModelContext } from './tools/modelRegistry';
+import { getCurrentModelContext, resolveCurrentModel } from './tools/modelRegistry';
 import { createSubagentContext, type SubagentStreamContext } from './tools/subagentStreaming';
 import { getSubagentExecutionInfo } from './tools/subagentContext';
 import { toolHooksContext, visitRearviewForTools, type ToolExecutionContext } from './tools/toolHooks';
@@ -120,7 +120,7 @@ export async function goTaskRunSetup(body: Body): Promise<Body> {
     const onStreamProgress = info?.onStreamProgress;
     const abortSignal = info?.abortSignal;
     // executeAgentWithCurrentModel's check: Go writes the result.
-    const model = getCurrentModel(threadId);
+    const model = await resolveCurrentModel(threadId);
     if (!model) return { noModel: true };
     if (!goSubagentsEnabled()) return { fallback: true };
     // executeAgent's coder without a model: the configured coding agent. Go

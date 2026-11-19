@@ -33,6 +33,9 @@ type midTurnCompaction struct {
 	bridge  compactBridge
 	turnID  string
 	enabled bool
+	// wireSafe (go-bridge(turnaimodel)) goes with each step request when
+	// prepare left the model to Go.
+	wireSafe *bool
 
 	// gate answers `none` locally (compact_gate.go); nil = Node decides.
 	gate *compactGate
@@ -66,6 +69,11 @@ type midTurnCompaction struct {
 // summarizer for it), so those turns make no bridge calls.
 func newMidTurnCompaction(b Bridge, p *nodebridge.TurnPrepareResponse) *midTurnCompaction {
 	c := &midTurnCompaction{turnID: p.TurnID, state: nodebridge.TurnCompactState{StreamCallIndex: -1}}
+	if p.AIModelInGo {
+		// go-bridge(turnaimodel): Node's compaction prices binary with the flag the runner worked out.
+		ws := p.UseWireSafeBinaryCompactionEstimate
+		c.wireSafe = &ws
+	}
 	cb, ok := b.(compactBridge)
 	if !ok {
 		return c
@@ -284,7 +292,7 @@ func (c *midTurnCompaction) call(ctx context.Context, in nodebridge.TurnCompactI
 	c.mu.Lock()
 	st := c.state
 	c.mu.Unlock()
-	resp, err := c.bridge.TurnCompact(ctx, nodebridge.TurnCompactRequest{TurnID: c.turnID, State: st, Input: in, GoSummary: c.summarize != nil})
+	resp, err := c.bridge.TurnCompact(ctx, nodebridge.TurnCompactRequest{TurnID: c.turnID, State: st, Input: in, GoSummary: c.summarize != nil, WireSafe: c.wireSafe})
 	if err != nil || resp.Kind != "summarize" {
 		return resp, err
 	}

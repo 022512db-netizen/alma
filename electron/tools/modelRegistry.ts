@@ -6,7 +6,10 @@ import type { LanguageModel } from 'ai';
  */
 
 type ModelContext = {
-    model: LanguageModel;
+    /** Unset while resolveModel has not run (go-bridge(turnaimodel): Go built the turn's model). */
+    model?: LanguageModel;
+    /** Builds the turn's model once, for a context registered without it. */
+    resolveModel?: () => Promise<LanguageModel>;
     providerId: string;
     modelId: string;
     threadId?: string;
@@ -56,4 +59,16 @@ export function getCurrentModelContext(threadId?: string): ModelContext | null {
 export function getCurrentModel(threadId?: string): LanguageModel | null {
     const context = getCurrentModelContext(threadId);
     return context?.model || null;
+}
+
+/**
+ * The current model, built first when the server registered the context
+ * without it (go-bridge(turnaimodel): a Go-driven turn's prepare left the
+ * model to Go, so Node builds its own only for a subagent that needs it).
+ */
+export async function resolveCurrentModel(threadId?: string): Promise<LanguageModel | null> {
+    const context = getCurrentModelContext(threadId);
+    if (!context) return null;
+    if (!context.model && context.resolveModel) context.model = await context.resolveModel();
+    return context.model || null;
 }

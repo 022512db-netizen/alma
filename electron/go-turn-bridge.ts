@@ -71,6 +71,7 @@ import type {
 } from './chat-turn-context';
 import { countCjkChars, estimateTokensFromText } from './token-counter';
 import { compactionArchiveEnabled, compactionArchiveRoot } from './compaction-archive';
+import { sendsNativeToolResultImages } from './context-compactor';
 
 /** What the bridge needs from APIServer (server.ts implements it with closures over its private methods). */
 export interface GoTurnHost {
@@ -774,6 +775,7 @@ function preparedForWire(prepared: PreparedTurnRequest, perfOffsetMs: number, ap
         isGeminiTextModel: prepared.isGeminiTextModel,
         promptCacheInGo: prepared.promptCacheInGo === true,
         thoughtSignaturesInGo: prepared.thoughtSignaturesInGo === true,
+        aiModelInGo: prepared.aiModelInGo === true,
         hasCalledOtherToolsInSession: prepared.hasCalledOtherToolsInSession,
         isAcpProvider: prepared.isAcpProvider,
         maxOutputTokens: prepared.maxOutputTokens ?? null,
@@ -1372,6 +1374,12 @@ export class GoTurnBridge {
         if (!bt) return { status: 404, body: { error: 'unknown turn' } };
         if (bt.aborted || !this.host.prepareStepCompaction) return { status: 200, body: { kind: 'none', state: body.state } };
         this.touch(bt);
+        // go-bridge(turnaimodel): the wire-safe estimate the Go runner worked out
+        // for a prepare that left the model to it (Node's own model otherwise).
+        if (bt.prepared.aiModelInGo) {
+            if (typeof body.wireSafe === 'boolean') bt.prepared.useWireSafeBinaryCompactionEstimate = body.wireSafe;
+            else if (bt.prepared.resolveAiModel) bt.prepared.useWireSafeBinaryCompactionEstimate = !sendsNativeToolResultImages(await bt.prepared.resolveAiModel());
+        }
         const w = body.state;
         const state: StepCompactionState = {
             lastCompactionStep: typeof w.lastCompactionStep === 'number' ? w.lastCompactionStep : -Infinity,

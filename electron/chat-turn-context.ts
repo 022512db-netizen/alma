@@ -240,6 +240,13 @@ export interface PreparedTurnRequest {
     completionRecovery: CompletionRecovery;
     hasCalledOtherToolsInSession: boolean;
     aiModel: LanguageModel;
+    /**
+     * go-bridge(turnaimodel): a Go-driven prepare left getAIModel to Go —
+     * `aiModel` is unset and useWireSafeBinaryCompactionEstimate is the
+     * runner's; resolveAiModel builds Node's model (once) if it needs it.
+     */
+    aiModelInGo?: boolean;
+    resolveAiModel?: () => Promise<LanguageModel>;
     /** performance.now() just before the first request (time-to-first-token base). */
     generationRequestedAt: number;
     isAcpProvider: boolean;

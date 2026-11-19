@@ -10908,6 +10908,30 @@ handed back to /turn/tool.
   ct_turn_hummingbird_test.go (a full context with every escape and the
   cut, a dump alone, a URL alone, nothing to render, a context the JS
   throws on, a turn not from QuickChat; the snippet and the guidance).
+- turn/prepare, twentieth piece: a Go-driven turn's AI model instance
+  (go-bridge(turnaimodel), from Node 760af9375). No bridge call: Go puts
+  ALMA_GO_TURN_AI_MODEL=1 in Node's env (turns.AIModelChildEnv), and a
+  goDriven prepare for a database provider of a type Go streams
+  (GO_TURN_PROVIDER_TYPES) skips getAIModel and sends aiModelInGo. The
+  runner already builds the model (t.r.Model); it now works out what
+  prepare derived from Node's model, useWireSafeBinaryCompactionEstimate
+  (!sendsNativeToolResultImages of the model's provider id, the ids checked
+  per typed provider in aimodel_test.go), prints getAIModel's log lines,
+  and sends wireSafe with every /turn/compact step request (Node's
+  prepareStepCompaction uses it instead of the model). Node's model is
+  built lazily where Node still needs one: the Task tool's model context
+  (modelRegistry resolveModel/resolveCurrentModel, memoized so the
+  parentModelContext.model identity checks hold), /turn/compact without
+  wireSafe, and streamTurn's start when Node ends up streaming the prepare
+  (adoption, a fallback). Stays in Node: every non-goDriven prepare, plugin
+  and ACP providers, azure without a baseURL (getAIModel's throw is
+  prepare's error), the hermes no-function-calling wrap (b3 blocks the Go
+  stream, so Node adopts the turn and builds the model), and the summary
+  model's getAIModel. ALMA_NODE_TURN_AI_MODEL=1 keeps it in Node.
+  Contract: ct_turn_aimodel_test.go (an MCP tool returning a 48000-char
+  base64 PDF at 140000 reported input tokens of a 200000 window: moonshot
+  compacts mid-turn, anthropic does not; the [turnaimodel] line in go mode
+  only).
 - compact, first piece: a Go turn's mid-turn step answers `none` itself
   (turns/compact_gate.go) instead of POSTing /turn/compact on every step.
   With the previous step's usage known, prepareStepCompaction's first

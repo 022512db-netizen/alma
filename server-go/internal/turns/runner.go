@@ -802,6 +802,10 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 	if err != nil {
 		return nil, &nodebridge.TurnError{Message: err.Error(), Name: "Error"}
 	}
+	if p.AIModelInGo && acpHost == nil {
+		// go-bridge(turnaimodel): what prepare derived from the model it left to Go.
+		adoptAIModel(p, model.Provider())
+	}
 	var current []ai.ModelMessage
 	if len(p.ModelMessages) > 0 {
 		if err := json.Unmarshal(p.ModelMessages, &current); err != nil {

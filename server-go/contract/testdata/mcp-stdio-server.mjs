@@ -9,11 +9,14 @@
 //             notifications/resources/updated for the uri.
 // argv[2], when given, prefixes tool/resource names so two instances differ.
 // argv[3] === 'b7' adds the B7 turn tools (b7Tools below): results of every
-// shape an MCP tool returns to a turn.
+// shape an MCP tool returns to a turn. argv[3] === 'aimodel' adds
+// aimodel_pdf instead: an embedded PDF of 48000 base64 chars (the
+// turnaimodel contract's wire-safe compaction estimate).
 import { createInterface } from 'node:readline';
 
 const tag = process.argv[2] || 'ct';
 const b7 = process.argv[3] === 'b7';
+const aimodel = process.argv[3] === 'aimodel';
 const send = msg => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n');
 const notify = (method, params) => send({ method, params });
 
@@ -53,6 +56,17 @@ const b7Tools = {
     },
     b7_secret: { call: () => ({ content: [{ type: 'text', text: 'here: api_key = "sk-ct0123456789abcdefghijklmnopqrstuvwxyz"' }] }) },
 };
+const aimodelTools = {
+    aimodel_pdf: {
+        call: () => ({
+            content: [
+                { type: 'text', text: 'the report:' },
+                { type: 'resource', resource: { uri: 'ct://doc/report', mimeType: 'application/pdf', blob: Buffer.alloc(36000, 'ct-pdf ').toString('base64') } },
+            ],
+        }),
+    },
+};
+const extraTools = b7 ? b7Tools : aimodel ? aimodelTools : {};
 
 const handlers = {
     initialize: p => ({
@@ -69,17 +83,15 @@ const handlers = {
                 inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
             },
             { name: 'touch_resources', description: 'Announce a resource list change', inputSchema: { type: 'object', properties: {} } },
-            ...(b7
-                ? Object.entries(b7Tools).map(([name, t]) => ({
-                      name,
-                      description: t.description || name,
-                      inputSchema: t.inputSchema || { type: 'object', properties: {} },
-                  }))
-                : []),
+            ...Object.entries(extraTools).map(([name, t]) => ({
+                name,
+                description: t.description || name,
+                inputSchema: t.inputSchema || { type: 'object', properties: {} },
+            })),
         ],
     }),
     'tools/call': p => {
-        if (b7 && b7Tools[p?.name]) return b7Tools[p.name].call(p.arguments);
+        if (Object.hasOwn(extraTools, p?.name)) return extraTools[p.name].call(p.arguments);
         if (p?.name === 'echo') return { content: [{ type: 'text', text: `echo: ${p.arguments?.text ?? ''}` }] };
         if (p?.name === 'touch_resources') {
             setTimeout(() => notify('notifications/resources/list_changed', {}), 20);

@@ -323,13 +323,16 @@ type TurnPrepareResponse struct {
 	CompactOutputLimit *float64 `json:"compactOutputLimit,omitempty"`
 	// CompactOverhead is what the step decision needs to price the fixed
 	// overhead (system prompt + active tools) itself; nil: Node decides.
-	CompactOverhead              *CompactOverhead `json:"compactOverhead,omitempty"`
-	IsGeminiTextModel            bool             `json:"isGeminiTextModel,omitempty"`
-	PromptCacheInGo              bool             `json:"promptCacheInGo,omitempty"`
-	ThoughtSignaturesInGo        bool             `json:"thoughtSignaturesInGo,omitempty"`
-	HasCalledOtherToolsInSession bool             `json:"hasCalledOtherToolsInSession,omitempty"`
-	IsAcpProvider                bool             `json:"isAcpProvider,omitempty"`
-	MaxOutputTokens              *float64         `json:"maxOutputTokens,omitempty"`
+	CompactOverhead       *CompactOverhead `json:"compactOverhead,omitempty"`
+	IsGeminiTextModel     bool             `json:"isGeminiTextModel,omitempty"`
+	PromptCacheInGo       bool             `json:"promptCacheInGo,omitempty"`
+	ThoughtSignaturesInGo bool             `json:"thoughtSignaturesInGo,omitempty"`
+	// AIModelInGo (go-bridge(turnaimodel)): prepare left getAIModel to Go,
+	// so UseWireSafeBinaryCompactionEstimate is the runner's to work out.
+	AIModelInGo                  bool     `json:"aiModelInGo,omitempty"`
+	HasCalledOtherToolsInSession bool     `json:"hasCalledOtherToolsInSession,omitempty"`
+	IsAcpProvider                bool     `json:"isAcpProvider,omitempty"`
+	MaxOutputTokens              *float64 `json:"maxOutputTokens,omitempty"`
 	// DisableParallelToolCalls is prepare's openrouter rule (B6): getAIModel
 	// passes parallelToolCalls:false to the openrouter model when set.
 	DisableParallelToolCalls bool `json:"disableParallelToolCalls,omitempty"`
@@ -1095,6 +1098,9 @@ type TurnCompactRequest struct {
 	// Apply (C4): Go compacted the step itself; Node unbinds the thinking
 	// signatures and, with Persist, runs persistCompactionResult.
 	Apply *TurnCompactApply `json:"apply,omitempty"`
+	// WireSafe (go-bridge(turnaimodel)) is the wire-safe binary estimate
+	// the runner worked out for a prepare that left the model to Go.
+	WireSafe *bool `json:"wireSafe,omitempty"`
 }
 
 // CompactionArchive is compaction-archive.ts's store: its root and whether
