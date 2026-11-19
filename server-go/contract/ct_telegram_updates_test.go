@@ -633,3 +633,230 @@ func TestCtTelegramUpdatesDetect(t *testing.T) {
 		}
 	}
 }
+
+// Slice 4, sentiment, reactions and stickers: a group message gets a
+// passive reaction (the first emoji of the tool model's answer) and, 5 s
+// later, the chat's emotion file; a reaction in another group is followed,
+// one inside the shared 30 s cooldown and the bot's own are not; a sticker
+// of a new set is indexed into stickers/index.json once, a known set is not
+// fetched.
+func TestCtTelegramUpdatesSentiment(t *testing.T) {
+	const (
+		group  = -100777
+		other  = -100778
+		member = 8202
+		botID  = 994
+	)
+	pre := newClient(t)
+	home := ctSandboxHome(t, pre)
+	cfg := filepath.Join(home, ".config", "alma")
+	emotionPath := filepath.Join(cfg, "emotions", "context", fmt.Sprintf("%d.md", group))
+	indexPath := filepath.Join(cfg, "stickers", "index.json")
+	gsPath := filepath.Join(cfg, "group-settings.json")
+	statePath := filepath.Join(cfg, "groups", "state.json")
+	time.Sleep(2500 * time.Millisecond)
+	type saved struct {
+		path string
+		data []byte
+		err  error
+	}
+	var backups []saved
+	for _, p := range []string{emotionPath, indexPath, gsPath, statePath} {
+		data, err := os.ReadFile(p)
+		backups = append(backups, saved{p, data, err})
+	}
+	t.Cleanup(func() {
+		time.Sleep(6 * time.Second) // a pending emotion analysis and state save land first
+		for _, f := range backups {
+			if f.err == nil {
+				_ = os.WriteFile(f.path, f.data, 0o644)
+			} else {
+				_ = os.Remove(f.path)
+			}
+		}
+	})
+	_ = os.Remove(statePath)
+	_ = os.Remove(emotionPath)
+	for _, d := range []string{cfg, filepath.Dir(indexPath)} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Every message is considered for a reaction; the classifier alone decides replies.
+	if err := os.WriteFile(gsPath, []byte(`{"defaults":{"randomBoostRate":0,"reactionRate":1}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(indexPath, []byte(`{"known_set":[{"emoji":"🙂","file_id":"k1"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	llm := ctLLM(t)
+	has := func(ss ...string) func(*mockllm.Request) bool {
+		return func(r *mockllm.Request) bool {
+			for _, s := range ss {
+				if !strings.Contains(string(r.Body), s) {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	const (
+		passive = "you react with a SINGLE emoji"
+		follow  = "Someone just reacted to a message with an emoji"
+		emotion = "You analyze chat conversation sentiment"
+	)
+	llm.On(has(`Answer ONLY \"YES\" or \"NO\"`), mockllm.Reply{Text: "NO"})
+	llm.On(has(`Reply with ONLY \"YES\" or \"NO\"`), mockllm.Reply{Text: "NO"})
+	llm.On(has(passive), mockllm.Reply{Text: " ❤️!\n"})
+	llm.On(has(follow), mockllm.Reply{Text: "🎉"})
+	llm.On(has(emotion), mockllm.Reply{Text: "amused | 0x7 |ct reason|tail\nignored|1|x"})
+
+	_, model := ctProvider(t, pre, llm, "custom")
+	mcToolModel(t, pre, model)
+	h := newTGUpdates(t, "657:ct-upd-sentiment", botID, []any{"8201"}, map[string]any{"defaultModel": model})
+	okJSON := func(result any) func(http.ResponseWriter, *http.Request, string) {
+		return func(w http.ResponseWriter, _ *http.Request, _ string) {
+			ctAuthWrite(w, 200, map[string]any{"ok": true, "result": result})
+		}
+	}
+	h.m.on("POST", h.api+"/getUserProfilePhotos", okJSON(map[string]any{"total_count": 0, "photos": []any{}}))
+	h.m.on("POST", h.api+"/getChatMember", okJSON(map[string]any{"status": "member", "user": map[string]any{"id": member, "is_bot": false, "first_name": "Member"}}))
+	h.m.on("POST", h.api+"/getChat", okJSON(map[string]any{"id": group, "type": "group", "title": "CT Sentiment"}))
+	h.m.on("GET", h.api+"/getStickerSet", okJSON(map[string]any{"name": "ct_set", "stickers": []any{
+		map[string]any{"emoji": "😀", "file_id": "s1", "is_animated": false, "is_video": false, "width": 512},
+		map[string]any{"file_id": "s2", "is_video": true},
+	}}))
+
+	now := time.Now().Unix()
+	msgID := 90
+	chat := map[string]any{"id": group, "type": "group", "title": "CT Sentiment"}
+	from := map[string]any{"id": member, "is_bot": false, "first_name": "Member", "username": "ct_member"}
+	say := func(extra map[string]any) map[string]any {
+		msgID++
+		m := map[string]any{"message_id": msgID, "date": now, "chat": chat, "from": from}
+		for k, v := range extra {
+			m[k] = v
+		}
+		return h.update("message", m)
+	}
+	react := func(chatID, userID int, emoji string) map[string]any {
+		return h.update("message_reaction", map[string]any{
+			"chat": map[string]any{"id": chatID, "type": "group"}, "message_id": 91, "date": now,
+			"user":         map[string]any{"id": userID, "is_bot": userID == botID, "first_name": "Reactor"},
+			"old_reaction": []any{}, "new_reaction": []any{map[string]any{"type": "emoji", "emoji": emoji}},
+		})
+	}
+	// sees records the reactions and sticker-set fetches a batch causes.
+	sees := func(label string, want int, batch ...any) {
+		t.Helper()
+		h.batches <- batch
+		var got []string
+		deadline := time.Now().Add(30 * time.Second)
+		quiet := time.Now()
+		for {
+			for _, q := range h.m.take() {
+				if strings.HasSuffix(q.Path, "/setMessageReaction") || strings.HasSuffix(q.Path, "/getStickerSet") || strings.HasSuffix(q.Path, "/sendMessage") {
+					got = append(got, h.norm(q.String()))
+					quiet = time.Now()
+				}
+			}
+			if len(got) >= want && time.Since(quiet) > 4*time.Second {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: %d of %d requests: %v", label, len(got), want, got)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		if len(got) != want {
+			t.Errorf("%s: %d requests, want %d", label, len(got), want)
+		}
+		for _, g := range got {
+			h.record(label + " > " + g)
+		}
+		if len(got) == 0 {
+			h.record(label + " > (nothing)")
+		}
+	}
+	isoRe := regexp.MustCompile(`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z`)
+	waitFile := func(label, path string) {
+		t.Helper()
+		deadline := time.Now().Add(30 * time.Second)
+		for {
+			if data, err := os.ReadFile(path); err == nil {
+				h.record(label + " " + strings.ReplaceAll(isoRe.ReplaceAllString(string(data), "<iso>"), "\n", " | "))
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: %s was not written", label, path)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	prompts := func(marker string) {
+		for _, r := range llm.Requests() {
+			if !strings.Contains(string(r.Body), marker) {
+				continue
+			}
+			var body map[string]any
+			if err := json.Unmarshal(r.Body, &body); err != nil {
+				t.Fatalf("%s body: %v", marker, err)
+			}
+			msgs, _ := body["messages"].([]any)
+			for _, m := range msgs {
+				if role := str(tgGet(m, "role")); role != "system" {
+					lines := strings.Split(fmt.Sprint(tgGet(m, "content")), "\n")
+					if marker == emotion {
+						// One batch's updates are handled concurrently (handleUpdate is
+						// not awaited), so the stickers reach the history in any order.
+						sort.Strings(lines)
+					}
+					h.record(fmt.Sprintf("%.12s max_tokens %v %s %s", marker, body["max_tokens"], role, strings.Join(lines, " | ")))
+				}
+			}
+		}
+	}
+
+	sees("passive", 1, say(map[string]any{"text": "ct-senti-one that was hilarious"}))
+	waitFile("emotion", emotionPath)
+	sees("reactions", 1, react(other, botID, "👍"), react(other, member, "👍"), react(group, member, "😂"))
+	sees("stickers", 1,
+		say(map[string]any{"sticker": map[string]any{"file_id": "x1", "file_unique_id": "u1", "emoji": "😀", "set_name": "ct_set", "type": "regular", "width": 512, "height": 512, "is_animated": true, "is_video": false}}),
+		say(map[string]any{"sticker": map[string]any{"file_id": "x2", "file_unique_id": "u2", "emoji": "😀", "set_name": "ct_set", "type": "regular", "width": 512, "height": 512, "is_animated": true, "is_video": false}}),
+		say(map[string]any{"sticker": map[string]any{"file_id": "x3", "file_unique_id": "u3", "emoji": "🙂", "set_name": "known_set", "type": "regular", "width": 512, "height": 512, "is_animated": true, "is_video": false}}))
+	waitFile("index", indexPath)
+	// The stickers' emotion analysis, 5 s after the last of them.
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		n := 0
+		for _, r := range llm.Requests() {
+			if strings.Contains(string(r.Body), emotion) {
+				n++
+			}
+		}
+		if n >= 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d emotion analyses, want 2", n)
+		}
+	}
+	time.Sleep(time.Second)
+	prompts(passive)
+	prompts(follow)
+	prompts(emotion)
+	h.golden("telegram-updates-sentiment.golden.txt")
+
+	inGo := tgSliceInGo("ALMA_NODE_TG_SENTIMENT") && os.Getenv("ALMA_NODE_TG_DETECT") != "1" && os.Getenv("ALMA_NODE_TG_LEDGER") != "1"
+	for _, l := range []string{`Passive reaction: "ct-senti-one that was hilarious" → ❤️`, `Follow reaction \(AI\): Reactor reacted 👍 → Alma reacts 🎉 on msg:91`,
+		`Emotion for -100777: amused \(7/10\) — ct reason\|tail`, `Auto-indexed sticker set: ct_set \(2 stickers\)`} {
+		goN := tgLogCount(t, regexp.MustCompile(`\[TelegramBrain\] `+l))
+		nodeN := tgLogCount(t, regexp.MustCompile(`\[TelegramBot\] `+l))
+		if goN < 0 {
+			break
+		}
+		if inGo && (goN < 1 || nodeN != 0) || !inGo && (goN != 0 || nodeN < 1) {
+			t.Errorf("%s: Go %d, Node %d (slice in Go: %v)", l, goN, nodeN, inGo)
+		}
+	}
+}

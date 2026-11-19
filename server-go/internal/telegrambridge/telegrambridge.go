@@ -39,10 +39,12 @@ import (
 //	{op:'command', id, chatId, userId, command, args}
 //	{op:'callback', id, callbackQueryId, chatId, userId, data, messageId}
 //	{op:'voice-sent', id, threadId}                   (the SendVoice tool spoke)
-//	{op:'group-history', call, ...}                   → {ok, result} (ledger.go, detect.go)
+//	{op:'group-history', call, ...}                   → {ok, result} (ledger.go, detect.go, sentiment.go)
 //
-// start answers ledger:true when Go keeps the group ledger (ledger.go) and
-// detect:true when it also keeps the detection queue (detect.go).
+// start answers ledger:true when Go keeps the group ledger (ledger.go),
+// detect:true when it also keeps the detection queue (detect.go) and
+// sentiment:true when it also keeps reactions, emotion and stickers
+// (sentiment.go).
 const Path = "/__alma_go/telegram-brain"
 
 // EnvBrain is the child env that hands Node's MessageBridge to this brain.
@@ -154,6 +156,26 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			result = true
+		case "passive", "reaction", "emotion", "sticker":
+			// Reactions, emotion and stickers (sentiment.go): per bot, off the
+			// request, as Node's fire-and-forget calls.
+			if !s.sentimentInGo() {
+				http.Error(w, `{"error":"sentiment is in Node"}`, http.StatusConflict)
+				return
+			}
+			if b := s.bot(id); b != nil {
+				switch str(body.Val("call")) {
+				case "passive":
+					go b.passive(body)
+				case "reaction":
+					go b.reaction(body)
+				case "emotion":
+					b.queueEmotion(num(body.Val("chatId")))
+				case "sticker":
+					go b.indexSticker(str(body.Val("setName")))
+				}
+			}
+			result = true
 		default:
 			result = l.op(body)
 			if v, ok := result.(*jsonx.Object); ok && str(body.Val("call")) == "view" && s.detectInGo() {
@@ -179,7 +201,7 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 		}
 		b.start()
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(jsonx.Marshal(obj("ok", true, "ledger", led, "detect", led && s.detectInGo())))
+		_, _ = w.Write(jsonx.Marshal(obj("ok", true, "ledger", led, "detect", led && s.detectInGo(), "sentiment", led && s.sentimentInGo())))
 		return
 	case "stop":
 		s.mu.Lock()

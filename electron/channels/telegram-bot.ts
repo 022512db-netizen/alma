@@ -191,6 +191,8 @@ export class TelegramBot {
             goLedger?: boolean;
             /** Go keeps the group detection queue and skippedMessages (telegrambridge/detect.go). */
             goDetect?: boolean;
+            /** Go keeps passive and follow reactions, emotion analysis and sticker indexing (telegrambridge/sentiment.go). */
+            goSentiment?: boolean;
         }
     ) {
         this.token = token;
@@ -204,6 +206,7 @@ export class TelegramBot {
         this.goBrainId = opts.goBrainId;
         this.goLedger = !!opts.goLedger;
         this.goDetect = this.goLedger && !!opts.goDetect;
+        this.goSentiment = this.goDetect && !!opts.goSentiment;
         // go-bridge(tg ledger): Go loads and saves state.json itself.
         if (!this.goLedger) this.loadState();
     }
@@ -215,6 +218,7 @@ export class TelegramBot {
      */
     private goLedger = false;
     private goDetect = false;
+    private goSentiment = false;
     private ledgerChain: Promise<unknown> = Promise.resolve();
 
     private ledgerCall<T>(call: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -2331,6 +2335,8 @@ export class TelegramBot {
         date: number;
         new_reaction: Array<{ type: string; emoji?: string }>;
     }): Promise<void> {
+        // go-bridge(tg sentiment): Go decides, with the shared cooldown.
+        if (this.goSentiment) return this.ledgerWrite('reaction', { reaction, botId: this.botId });
         const chatId = reaction.chat.id;
         // Only in group chats
         if (chatId >= 0) return;
@@ -2521,6 +2527,8 @@ Available reactions: 😂 🤣 😆 ❤️ 🥰 💕 👍 💪 🔥 💯 😢 �
     }
 
     private async maybePassiveReaction(chatId: number, messageId: number, senderName: string, text: string, messageDate?: number): Promise<void> {
+        // go-bridge(tg sentiment): Go decides, with the shared cooldown.
+        if (this.goSentiment) return this.ledgerWrite('passive', { chatId, messageId, senderName, text, messageDate });
         // Skip stale messages (older than 2 minutes) — e.g. from polling reconnect
         if (messageDate) {
             const ageMs = Date.now() - messageDate * 1000;
@@ -2589,6 +2597,8 @@ Be genuine. Don't force reactions. Real people react to maybe 1 in 5 messages.`,
     private static readonly EMOTION_DEBOUNCE_MS = 5000; // Analyze emotion every 5s at most
 
     private debouncedEmotionAnalysis(chatId: number): void {
+        // go-bridge(tg sentiment): Go keeps the debounce and writes the emotion file.
+        if (this.goSentiment) return this.ledgerWrite('emotion', { chatId });
         const existing = this.emotionDebounce.get(chatId);
         if (existing) clearTimeout(existing);
         this.emotionDebounce.set(
@@ -2662,9 +2672,60 @@ neutral|5|普通闲聊`,
 
     /** Auto-index a sticker set when we encounter it for the first time */
     private async autoIndexStickerSet(setName: string): Promise<void> {
+        // go-bridge(tg sentiment): Go keeps the indexed set and writes index.json.
+        if (this.goSentiment) {
+            if (setName) this.ledgerWrite('sticker', { setName });
+            return;
+        }
         if (!setName || this.indexedStickerSets.has(setName)) return;
         this.indexedStickerSets.add(setName);
+        await this.indexStickerSet(setName);
+    }
 
+    /** go-bridge(tg sentiment): getStickerSet for Go's sticker indexing (the Bot API transport is here). */
+    async goStickerSet(setName: string): Promise<unknown> {
+        const resp = await networkFetch(`https://api.telegram.org/bot${this.token}/getStickerSet?name=${encodeURIComponent(setName)}`);
+        return resp.json();
+    }
+
+    /** go-bridge(tg sentiment): the whole indexing, for an index.json Go would not rewrite the same way. */
+    async goIndexStickerSet(setName: string): Promise<null> {
+        await this.indexStickerSet(setName);
+        return null;
+    }
+
+    /** go-bridge(tg sentiment): Intl.Segmenter's first grapheme, for text Go does not segment itself. */
+    async goFirstGrapheme(text: string): Promise<string> {
+        return [...new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(text)][0]?.segment ?? '';
+    }
+
+    /**
+     * go-bridge(tg sentiment): the tool model's generateText for a model only
+     * Node builds (a plugin provider). null where Node would not call it.
+     * kind 'emotion' parses the model with parseModelString, the reactions
+     * split it at the first ':'.
+     */
+    async goToolText(kind: string, instructions: string, prompt: string, maxOutputTokens: number): Promise<string | null> {
+        const { getEffectiveToolModel } = await import('../tool-model');
+        const toolResult = await getEffectiveToolModel();
+        if (!toolResult.model) return null;
+        let parsed: { providerId: string; modelId: string } | null;
+        if (kind === 'emotion') {
+            const { parseModelString } = await import('../model-utils');
+            parsed = parseModelString(toolResult.model);
+            if (!parsed) return null;
+        } else {
+            parsed = { providerId: toolResult.model.split(':')[0], modelId: toolResult.model.split(':').slice(1).join(':') };
+        }
+        const { getAIModelByProviderId } = await import('../ai-model');
+        const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId, { usage: { purpose: 'channel' } });
+        if (!aiModel) return null;
+        const { generateText } = await import('ai');
+        const result = await generateText({ model: aiModel, instructions, prompt, maxOutputTokens });
+        return result.text;
+    }
+
+    private async indexStickerSet(setName: string): Promise<void> {
         const stickerDir = path.join(os.homedir(), '.config', 'alma', 'stickers');
         const indexPath = path.join(stickerDir, 'index.json');
 

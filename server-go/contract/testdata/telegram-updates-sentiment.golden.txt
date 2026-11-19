@@ -1,0 +1,9 @@
+passive > POST /api.telegram.org/bot657:ct-upd-sentiment/setMessageReaction [content-type=application/json user-agent=node] {"chat_id":-100777,"message_id":91,"reaction":[{"type":"emoji","emoji":"❤️"}]}
+emotion --- | mood: amused | valence: 7 | updated: <iso> | --- |  | ct reason|tail | 
+reactions > POST /api.telegram.org/bot657:ct-upd-sentiment/setMessageReaction [content-type=application/json user-agent=node] {"chat_id":-100778,"message_id":91,"reaction":[{"type":"emoji","emoji":"🎉"}]}
+stickers > GET /api.telegram.org/bot657:ct-upd-sentiment/getStickerSet?name=ct_set [user-agent=node]
+index { |   "known_set": [ |     { |       "emoji": "🙂", |       "file_id": "k1" |     } |   ], |   "ct_set": [ |     { |       "emoji": "😀", |       "file_id": "s1", |       "is_animated": false, |       "is_video": false |     }, |     { |       "file_id": "s2", |       "is_video": true |     } |   ] | }
+you react wi max_tokens 20 user [Member]: ct-senti-one that was hilarious
+Someone just max_tokens 20 user Recent chat context: | (no recent messages) |  | Reactor reacted with 👍 on a message.
+You analyze  max_tokens 50 user [Member]: ct-senti-one that was hilarious
+You analyze  max_tokens 50 user [Member]: [media] [sticker: 😀 set:ct_set] | [Member]: [media] [sticker: 😀 set:ct_set] | [Member]: [media] [sticker: 🙂 set:known_set] | [Member]: ct-senti-one that was hilarious

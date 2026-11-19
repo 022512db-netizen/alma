@@ -41,6 +41,11 @@ const GO_BRAIN_BOT_METHODS = new Set([
     'goDecideWithImages',
     'goIsDirected',
     'groupMemberCount',
+    // go-bridge(tg sentiment): reactions, emotion and stickers' Node halves (telegrambridge/sentiment.go).
+    'goToolText',
+    'goStickerSet',
+    'goIndexStickerSet',
+    'goFirstGrapheme',
 ]);
 
 function debugLog(msg: string, ...args: unknown[]) {
@@ -388,7 +393,7 @@ export class MessageBridge {
         };
         // The brain starts first: its answer says whether Go keeps the group
         // ledger (telegrambridge/ledger.go), which the bot needs from birth.
-        const started = (await postGoTelegramBrain({ op: 'start', id })) as { ledger?: boolean; detect?: boolean } | null;
+        const started = (await postGoTelegramBrain({ op: 'start', id })) as { ledger?: boolean; detect?: boolean; sentiment?: boolean } | null;
         this.bot = new TelegramBot(this.settings.botToken, {
             allowedUserIds: this.settings.allowedUserIds,
             onMessage: (chatId, userId, text, username, messageId, voiceFileId, imagePaths, topicId) =>
@@ -400,6 +405,7 @@ export class MessageBridge {
             goBrainId: id,
             goLedger: started?.ledger === true,
             goDetect: started?.detect === true,
+            goSentiment: started?.sentiment === true,
         });
         await this.bot.start();
         this.startHealthCheck();

@@ -542,39 +542,7 @@ func readMood(chatID int64) (mood string, energy, valence float64, ok bool) {
 // groupBoostRate is loadGroupSettings(chatId).randomBoostRate ?? 0.2, as a
 // number the comparisons coerce to.
 func groupBoostRate(chatID int64) float64 {
-	const def = 0.2
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return def
-	}
-	data, err := os.ReadFile(filepath.Join(home, ".config", "alma", "group-settings.json"))
-	if err != nil {
-		return def
-	}
-	v, err := jsonx.Parse([]byte(jsonx.DecodeUTF8(data)))
-	if err != nil {
-		return def
-	}
-	root, ok := jsonx.AsObject(v)
-	if !ok {
-		return def
-	}
-	var rate any
-	found := false
-	if d, ok := jsonx.AsObject(root.Val("defaults")); ok {
-		rate, found = d.Get("randomBoostRate")
-	}
-	if g, ok := jsonx.AsObject(root.Val("groups")); ok {
-		if p, ok := jsonx.AsObject(g.Val(jsonx.FormatNumber(float64(chatID)))); ok {
-			if r, ok := p.Get("randomBoostRate"); ok {
-				rate, found = r, true
-			}
-		}
-	}
-	if !found || rate == nil {
-		return def
-	}
-	f := jsNum(rate, true)
+	f := groupSettingNum(chatID, "randomBoostRate", 0.2)
 	if math.IsNaN(f) {
 		return 0 // NaN > 0 is false: never boosts
 	}

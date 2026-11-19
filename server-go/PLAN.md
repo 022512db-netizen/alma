@@ -13038,7 +13038,7 @@ Order inside a class is by how many turns it keeps out of Go.
 | Transport cut mid-stream (TurnError for a body cut off) | Go's `unexpected EOF` / ECONNRESET reached Node as a plain error: not retried, generation_error with a stack | 2 → done | Ported below ("turn cut error"): Go maps it to undici's `TypeError: terminated` and captures it the way readUIMessageStream's onError does. |
 | Pre-stream 4xx / RetryError detail (op row) | TurnError has no requestBodyValues; deserializeError leaves lastError a plain object | 2 → done | Ported below ("turn error detail"): Go sends the request body, and Node rebuilds lastError as an Error. |
 | rearview (provider visit, turn end) | Node memory ledger, Node its only writer | 2 → done | Go owns the ledger (go-bridge(rearview ledger)); Node's turns, subagents and support sessions forward their marks over `/__alma_go/rearview-node`. |
-| Telegram `handleUpdate` preprocessing | telegram-rt ops | 2 (slices 1–3 done) | Being moved slice by slice ("Telegram handleUpdate in Go" below): callback_query routing, the group ledger (state.json), owner learning and the detection queue are Go's; sentiment/stickers and media download are mapped with their state and next steps. Voice transcription needs the local whisper/sherpa runtime (3). |
+| Telegram `handleUpdate` preprocessing | telegram-rt ops | 2 (slices 1–4 done) | Being moved slice by slice ("Telegram handleUpdate in Go" below): callback_query routing, the group ledger (state.json), owner learning, the detection queue, reactions, emotion and sticker indexing are Go's; media download is mapped with its state and next steps. Voice transcription needs the local whisper/sherpa runtime (3). |
 | Presentation create / render tools | tools/presentation.ts in Node | 2 / 3 | the create/edit state store is plain JSON (2: Go writes, Node renders); rendering and export use pptxgenjs (3: JS-only library). The catalog tools are Go's already. |
 | ACP: subagent sessions, approval/question dialogs, tool part store | cleanupSessionForProvider, /__alma_go/acp-hooks | 2 | turns' agents are Go's (B102); the dialogs are Node's UI state, reached by one call. |
 | TTS (Read Aloud, Telegram voice) | tts group | 3 | sherpa-onnx-node and the MLX engine workers (native runtimes). |
@@ -13323,3 +13323,64 @@ Go's (B19).
   then was reverted. Unit tests in `detect_test.go`: case mappings,
   `===`/UTF-16, randomBoostRate, the emotion files, and skipped order and
   cap.
+
+**Slice 4: sentiment, reactions and stickers (done).**
+
+- **What moved.** maybePassiveReaction, handleReactionUpdate,
+  debouncedEmotionAnalysis/analyzeContextEmotion and autoIndexStickerSet
+  (`internal/telegrambridge/sentiment.go`). Per bot, Go owns their state:
+  lastPassiveReactionTime (the 30 s cooldown both reactions share), the 5 s
+  emotion debounce per chat (stopped with the bot) and the sticker sets
+  indexed this session. Node posts `{op:'group-history', call, id, ...}`
+  instead: `passive {chatId, messageId, senderName, text, messageDate}`,
+  `reaction {reaction, botId}`, `emotion {chatId}`, `sticker {setName}`;
+  Go answers at once and works off the request, as Node's fire-and-forget
+  calls did. Go does the filters (stale after 120 s, the cooldown, under 4
+  UTF-16 units or a command, group-settings.json's `reactionRate ?? 0.6`),
+  the tool-model call through toolgen with Node's instructions and
+  `maxOutputTokens` (20, 20, 50; the reactions split the model at the first
+  `:`, the emotion parses it with parseModelString), the answer checks, the
+  setReaction call through Node, the emotion file
+  (`emotions/context/<chatId>.md`, parseInt with its `0x` case, `|| 5` and
+  the clamp) and `stickers/index.json` (read, merged, written with 2-space
+  JSON). The emoji test is `[\p{Emoji_Presentation}\p{Extended_Pictographic}]`
+  as a RangeTable generated from V8's own regexp over every code point
+  (Node 22.23, ICU 78.3, Unicode 17.0). The reaction's first grapheme is
+  segmented in Go for the clusters it splits the same way as Intl.Segmenter.
+  Brain `start` answers `sentiment:true` and Node passes `goSentiment`.
+- **Still Node's, on purpose** (bot methods in GO_BRAIN_BOT_METHODS):
+  - `goToolText`: the whole getEffectiveToolModel → getAIModelByProviderId
+    → generateText when Go cannot build the tool model (a plugin provider,
+    toolgen.ErrNode, a build error). Nothing is sent from Go first.
+  - `goStickerSet`: getStickerSet, which goes through Node's Bot API
+    transport (networkFetch, its proxy).
+  - `goIndexStickerSet`: the whole indexing when index.json is unreadable
+    or not a JSON object (null, an array, a primitive): JS assignment on
+    those does things Go would not write the same way.
+  - `goFirstGrapheme`: Intl.Segmenter for an answer holding a ZWJ, conjoining
+    jamo, Indic or other SMP scripts, Prepend characters.
+- **Kill switch.** `ALMA_NODE_TG_SENTIMENT=1` (Go's env): start answers
+  `sentiment:false` and all four run in Node. `ALMA_NODE_TG_DETECT=1` and
+  `ALMA_NODE_TG_LEDGER=1` imply it.
+- **Contract.** TestCtTelegramUpdatesSentiment,
+  `telegram-updates-sentiment.golden.txt`, recorded twice in node mode (the
+  two identical). group-settings.json sets `reactionRate: 1` and
+  `randomBoostRate: 0`; index.json is seeded with one known set. Steps:
+  - a group message: the passive reaction (the answer " ❤️!\n" reacts ❤️),
+    then 5 s later the emotion file (`amused | 0x7 |ct reason|tail` gives
+    valence 7, reason `ct reason|tail`);
+  - three reactions: the bot's own in a second group (ignored), a member's
+    there (followed with 🎉, "(no recent messages)" context), and one in
+    the first group inside the cooldown (ignored);
+  - three stickers: a new set twice (one getStickerSet, merged into
+    index.json beside the known set, undefined fields dropped) and the
+    known set (not fetched).
+
+  It records each reaction and fetch, both files, and each tool-model
+  prompt with its max_tokens (the emotion prompt's lines sorted: one
+  batch's updates are handled concurrently). Log check: the four Go lines
+  from TelegramBrain in go mode, from TelegramBot in node mode, go-proxy and
+  the kill switches.
+
+  Unit tests in `sentiment_test.go`: firstEmoji and firstGrapheme against
+  V8's answers, parseInt, `reactionRate` with null and string values.
