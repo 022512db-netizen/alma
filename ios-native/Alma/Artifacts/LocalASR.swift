@@ -860,8 +860,10 @@ final class Rescorer: @unchecked Sendable {
         queue.async { [weak self] in
             let clock = ContinuousClock()
             let start = clock.now
+            Log.dictation.info("SenseVoice: loading (\(LocalRecognizers.isLoaded(.senseVoice) ? "still loaded" : "from disk"))")
             let reader = try? load()
             let took = clock.now - start
+            Log.dictation.info("SenseVoice: \(reader == nil ? "failed to load" : "ready") in \(AppMemory.ms(took)) ms, \(AppMemory.footprint) MB")
             let held = AppMemory.footprint
             guard let self else { return }
             self.lock.withLock {

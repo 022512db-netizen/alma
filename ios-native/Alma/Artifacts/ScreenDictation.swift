@@ -164,6 +164,9 @@ final class Dictation {
             return
         }
         self.pipe = pipe
+        // Where a dictation got to, in the log that survives a relaunch: a
+        // crash on the phone often comes back with no crash log at all.
+        Log.dictation.info("Dictation \(mine): \(engine.rawValue), \(String(describing: type(of: pipe)))\(recordingVoice ? ", recording" : ""), \(AppMemory.footprint) MB")
         if recordingVoice, let r = try? VoiceNoteRecorder() {
             recorder = r
             MicTee.shared.attach(r)
@@ -752,13 +755,15 @@ private final class AnalyzerPipe: DictationPipe, AudioSharing, @unchecked Sendab
     private let locale: Locale
     var onAudio: (@Sendable (AVAudioPCMBuffer) -> Void)?
     private let mic = MicTap()
+    // Under `lock`. start() runs on its own, finish() in a task of its
+    // own, and stop() comes from the main actor: with SenseVoice answering
+    // first (RescoredPipe), stop() lands while finish() is still settling.
+    private let lock = NSLock()
     private var input: AsyncStream<AnalyzerInput>.Continuation?
     private var analyzer: SpeechAnalyzer?
     private var results: Task<String, Never>?
-    // stop() comes from the main actor while start() runs elsewhere.
-    private let stopLock = NSLock()
     private var stopped = false
-    private var isStopped: Bool { stopLock.withLock { stopped } }
+    private var isStopped: Bool { lock.withLock { stopped } }
 
     init(locale: Locale) { self.locale = locale }
 
@@ -766,7 +771,10 @@ private final class AnalyzerPipe: DictationPipe, AudioSharing, @unchecked Sendab
                onLevel: @escaping @Sendable (Double) -> Void,
                onError: @escaping @Sendable (String) -> Void) async throws {
         let (stream, input) = AsyncStream<AnalyzerInput>.makeStream()
-        self.input = input
+        guard lock.withLock({ () -> Bool in
+            if !stopped { self.input = input }
+            return !stopped
+        }) else { return }
         // The audio thread yields to its own copy of the continuation:
         // finish() and stop() clear `input` from another thread, and a
         // reference read while it is being released crashes. Yielding after
@@ -787,18 +795,11 @@ private final class AnalyzerPipe: DictationPipe, AudioSharing, @unchecked Sendab
             guard !isStopped else { return }
             try mic.start(format: format, onLevel: onLevel, onLost: onError, onBuffer: feed)
             open = true
+            Log.dictation.info("Apple: microphone open, taking an analyzer")
             guard !isStopped else { return mic.stop() }
         }
         let (analyzer, transcriber, format) = try await AnalyzerCache.shared.take(locale)
-        guard !isStopped else {
-            mic.stop()
-            // Unused: the next dictation takes it rather than making another.
-            await AnalyzerCache.shared.giveBack(locale, analyzer, transcriber)
-            return
-        }
-        self.analyzer = analyzer
-
-        results = Task { [weak self] in
+        let results = Task { [weak self] in
             var settled = AttributedString()
             do {
                 for try await result in transcriber.results {
@@ -814,18 +815,35 @@ private final class AnalyzerPipe: DictationPipe, AudioSharing, @unchecked Sendab
             }
             return String(settled.characters)
         }
+        guard lock.withLock({ () -> Bool in
+            if !stopped {
+                self.analyzer = analyzer
+                self.results = results
+            }
+            return !stopped
+        }) else {
+            results.cancel()
+            mic.stop()
+            // Unused: the next dictation takes it rather than making another.
+            await AnalyzerCache.shared.giveBack(locale, analyzer, transcriber)
+            return
+        }
 
         if !open { try mic.start(format: format, onLevel: onLevel, onLost: onError, onBuffer: feed) }
         guard !isStopped else { return mic.stop() }
         try await analyzer.start(inputSequence: stream)
+        Log.dictation.info("Apple: analyzer started")
     }
 
     /// Ends the audio and waits for the transcriber to settle every word:
     /// the revised, final words are better than the last ones shown.
     func finish() async -> String? {
         mic.stop()
+        let (input, analyzer, results) = lock.withLock { () -> (AsyncStream<AnalyzerInput>.Continuation?, SpeechAnalyzer?, Task<String, Never>?) in
+            defer { self.input = nil }
+            return (self.input, self.analyzer, self.results)
+        }
         input?.finish()
-        input = nil
         guard let analyzer, let results else { return nil }
         do {
             try await analyzer.finalizeAndFinishThroughEndOfInput()
@@ -837,21 +855,28 @@ private final class AnalyzerPipe: DictationPipe, AudioSharing, @unchecked Sendab
     }
 
     func stop() {
-        guard stopLock.withLock({ () -> Bool in
-            defer { stopped = true }
-            return !stopped
-        }) else { return }
+        let taken = lock.withLock { () -> (AsyncStream<AnalyzerInput>.Continuation?, SpeechAnalyzer?, Task<String, Never>?)? in
+            guard !stopped else { return nil }
+            stopped = true
+            defer {
+                input = nil
+                analyzer = nil
+                results = nil
+            }
+            return (input, analyzer, results)
+        }
+        guard let (input, analyzer, results) = taken else { return }
+        Log.dictation.info("Apple: stopped\(analyzer == nil ? " before its analyzer" : "")")
         mic.stop()
         input?.finish()
-        input = nil
         results?.cancel()
-        results = nil
-        if let analyzer {
-            Task { await analyzer.cancelAndFinishNow() }
+        // The next analyzer is made only once this one has let go: made
+        // beside one still settling (the hold was let go a moment ago),
+        // it is the one the next hold takes.
+        Task.detached(priority: .utility) {
+            if let analyzer { await analyzer.cancelAndFinishNow() }
+            await AnalyzerCache.shared.prewarm()
         }
-        analyzer = nil
-        // Ready the next one.
-        Task.detached(priority: .utility) { await AnalyzerCache.shared.prewarm() }
     }
 }
 
