@@ -93,12 +93,50 @@ func TestCtTeamHostSubmit(t *testing.T) {
 		s = file.ReplaceAllString(s, "/api/team/files/<FILE>")
 		return regexp.MustCompile(`"(id|slotId)":"[^"]*"`).ReplaceAllString(s, `"$1":"<ID>"`)
 	}
-	for _, want := range []string{"hello team", "second"} {
+	// Silent mode: a mention is kept and not answered (reason silent).
+	prev := c.get("/api/team/policy").Want(200).Obj()
+	t.Cleanup(func() { c.put("/api/team/policy", map[string]any{"mode": dig(prev, "policy", "mode")}) })
+	c.put("/api/team/policy", map[string]any{"mode": "silent"}).Want(200)
+	rec.resp("silent mention", mc.post(sub, map[string]any{"text": "hey @alma, third"}), false)
+	for _, want := range []string{"hello team", "second", "third"} {
 		f := ws.waitFor(mark, 10*time.Second, "message_added "+want, func(m map[string]any) bool {
 			return m["type"] == "message_added" && strings.Contains(norm(m["data"]), want)
 		})
 		rec.line("frame %s %s", f["type"], norm(f["data"]))
 	}
+	// The stored rows: the tree (parent by position), the message with its
+	// gallery file, the metadata in its key order, the activePath.
+	port := regexp.MustCompile(`http://localhost:\d+/`)
+	pos := map[string]string{}
+	mrows, err := db.Query(`SELECT id, parent_id, slot_id, depth, message, metadata FROM chat_messages WHERE thread_id = ? ORDER BY created_at, rowid`, chID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for i := 0; mrows.Next(); i++ {
+		var id, slot, msg, meta string
+		var parent *string
+		var depth int
+		if err := mrows.Scan(&id, &parent, &slot, &depth, &msg, &meta); err != nil {
+			t.Fatal(err)
+		}
+		pos[id] = "#" + itoa(i)
+		ids = append(ids, id)
+		par := "null"
+		if parent != nil {
+			par = pos[*parent]
+		}
+		msg = strings.Replace(msg, strings.TrimPrefix(id, chID+"--"), "<UI>", 1)
+		meta = stamp.ReplaceAllString(meta, `"$1":"<T>"`)
+		rec.line("row #%d parent %s depth %d ownSlot %v %s %s", i, par, depth, slot == id, port.ReplaceAllString(msg, "http://localhost:<PUB>/"), meta)
+	}
+	mrows.Close()
+	var path string
+	_ = db.QueryRow(`SELECT json_extract(metadata, '$.activePath') FROM chat_threads WHERE id = ?`, chID).Scan(&path)
+	for _, id := range ids {
+		path = strings.ReplaceAll(path, `"`+id+`"`, pos[id])
+	}
+	rec.line("activePath %s", path)
 	rows, err := db.Query(`SELECT action, detail FROM team_audit WHERE actor = ? AND action LIKE 'channel.%' ORDER BY id`, mid)
 	if err != nil {
 		t.Fatal(err)

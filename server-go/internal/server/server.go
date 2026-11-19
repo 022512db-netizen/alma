@@ -720,6 +720,7 @@ func New(cfg Config) *Server {
 			DataDir:   s.cfg.DataDir,
 			// The channel views rewrite Node's gallery URLs.
 			PublicPort: cfg.PublicPort,
+			BeginWrite: s.Threads.BeginWrite, // a member's post that Team Alma does not answer
 		})
 	}
 	if r.Enabled(mobilerelay.Group) {

@@ -18248,6 +18248,19 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         await goTeam.host?.flushed();
                         return res.json(out);
                     }
+                    case 'submit-added': {
+                        // Go wrote a member's post that Team Alma does not answer — its
+                        // audit row and the row on the activePath (ALMA_NODE_TEAMHOST_SUBMIT
+                        // unset); as appendTeamMessage, it is indexed and broadcast here.
+                        const threadId = typeof body.threadId === 'string' ? body.threadId : '';
+                        const messageId = typeof body.messageId === 'string' ? body.messageId : '';
+                        const saved = messageId ? databaseService.getMessageById(messageId) : undefined;
+                        if (!saved || saved.threadId !== threadId) return res.status(404).json({ error: 'Message not found' });
+                        databaseService.indexInsertedMessage(messageId);
+                        this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(saved));
+                        await goTeam.host?.flushed();
+                        return res.json({ ok: true });
+                    }
                     case 'members-changed':
                         // Go wrote a member's profile (ALMA_NODE_TEAM_HOST_WRITES unset).
                         return res.json(await goTeam.membersChanged(this.teamCore));

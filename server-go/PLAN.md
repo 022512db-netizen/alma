@@ -12442,10 +12442,8 @@ member sockets (`goTeam.host.flushed()`) before it answers.
 - **The steer or the Team Alma turn.** These are Node's turn machinery.
   This port does not touch thread-state rules 1–9 or postmortems 011 and
   012: no thread state is written from Go.
-- Next step: Go could write the row of a submission that does not
-  address Team Alma once Node's message_added fan-out can be triggered for
-  a row Go wrote, and the rate check is done under one write lock with
-  the organizer's path.
+- Done since: Go writes the row of a submission Team Alma does not
+  answer ("Team host listener: submit writes in Go" below).
 
 ### Defers (Node's listener app answers; nothing is written)
 
@@ -12496,6 +12494,96 @@ Node), the op's exact payload, the defers and the kill switch. `go vet`
 (also `-tags contract`) is clean. **Node:** `tsc` has 145 errors, the
 same as the baseline. vitest go-b38-team, go-team and threadStateLedger:
 58 passed.
+
+## Team host listener: submit writes in Go
+
+Ported from Node 78f93f1d2 (0.4.870). The "next step" above: once Go has
+answered every refusal (internal/teamhost/submitwrite.go), it decides
+whether Team Alma answers (decideTeamAlma: askTeamAlma, the `@alma`
+mention, a topic, the organizer, silent mode, the hourly rate counts over
+`alma.answer` audit rows). When it does not (`not_addressed`, `silent`,
+`rate_member`, `rate_channel`), Go writes the post:
+
+- the inline images into gallery_cache as `inline-<sha256[:16]>.<ext>`,
+  kept when the file exists (persistInlineDataUrlToCache), the part's url
+  becoming `http://localhost:<port>/api/gallery/cache/<name>`;
+- one transaction under `threads.BeginWrite`: the `channel.submit` audit
+  row (detail key order kept) and msgtree's insert — id
+  `<thread>--<generateId>`, the slot its own id, parent and depth from the
+  activePath read inside the transaction, refused while `is_generating`,
+  the chronology merge, updated_at and the path append;
+- the metadata in Node's key order: source, teamAuthor, submittedAt,
+  replyToSlotId (raw truthy value), quote, sentAtTimeZone
+  (messageOriginMetadata: a canonical zone or `unknown`).
+
+Then the new team-host-rt op `{op:'submit-added', threadId, messageId}`:
+Node runs indexInsertedMessage (gallery sync, FTS, time clues),
+broadcasts `message_added` with enrichMessageForBroadcast (as
+appendTeamMessage did), and answers after `goTeam.host.flushed()`, so the
+frame reaches Go's member sockets before the 200.
+
+The rate limit is not split: a verdict that answers always goes to
+Node's `submit` op, which decides again and writes `alma.answer` itself.
+A Go "rate" verdict can only be wrong if a row aged out between the two
+reads, the same window Node has.
+
+### Defers (Node's `submit` op takes it; nothing written in Go)
+
+A verdict that answers (steer or Team Alma turn); `BeginWrite` refused
+(a Go turn) or `is_generating` set; an image type outside
+AttachmentImageExtensions (Node names others by subtype) or base64 that
+Go's strict decoder rejects (Buffer.from is lenient); a time zone not in
+`canonicalZones` (tzcanon_gen.go, generated from Node 22 / ICU 77 by
+testdata/gen-tzcanon.mjs: Intl renames `Asia/Kolkata` to `Asia/Calcutta`
+and rejects unknown names); a topic, text or mediaType JS lower-cases
+differently (İ, Σ); a filename whose 120-unit cut splits a surrogate
+pair; a non-string text; msgtree's own defers.
+
+Not reproduced: Node's `dataUrlToCacheUrlMemo` (keyed by length and the
+first and last 64 characters) can give a second, different image the
+first one's file; Go writes each image's own file, as rowimages.go does.
+
+### Kill switch
+
+`ALMA_NODE_TEAMHOST_SUBMIT=1` sends every accepted submission to Node's
+`submit` op (the previous section's path). `ALMA_NODE_TEAM_HOST_SUBMIT=1`
+still sends the whole request to Node's listener app.
+
+### Results
+
+Contract TestCtTeamHostSubmit grew a silent-mode mention, the stored rows
+(parent, depth, own slot, message and metadata JSON in key order, the
+inline image's file name) and the activePath; golden recorded in node
+mode on mac1 and matched by a second node run.
+
+- mac1: node ×2, go ×3 (each "Go wrote row" 6 times in the server log),
+  go-proxy, go with `ALMA_NODE_TEAMHOST_SUBMIT=1` (0 Go writes): all green
+  for TestCtTeamHostSubmit, HostViews, HostListener, HostGo and B38.
+- WSL (Linux): node, go and the kill switch green for the same set after
+  the checkFiles fix; the full node-mode suite no longer fails
+  TeamHostSubmit (it did before: "too large -> 500 Maximum call stack size
+  exceeded"). In that run TeamHostGo's profile step once saw the members
+  frame after the answer (frames-before-answer 0, Node only, timing; it
+  passed in the run before) and the suite hit go test's 10m timeout on WSL.
+- Sabotage: sentAtTimeZone set before quote in Go's metadata turns go mode
+  red on row #1's metadata; reverted.
+- `go vet` (teamhost, team, server, contract) and `go test -race
+  ./internal/teamhost ./internal/team` green; vitest
+  electron/team/core-inline.test.ts, go-team, go-b38-team and
+  threadStateLedger green; tsc 147 errors (baseline).
+
+### Linux: "Maximum call stack size exceeded" on an over-limit image
+
+Node's TeamCore.checkFiles matched each inline image with
+`/^data:([^;,]+);base64,([A-Za-z0-9+/=]+)$/`. The contract's "too large"
+image is 11M characters (an 8 MB image plus four); in a long-running Node
+server on Linux x64 V8's irregexp ran out of backtrack stack on the capture
+and threw RangeError, so the member got a 500 instead of 413 "Image too
+large" — and a real image near the 8 MB limit would fail the same way. A
+standalone node on the same box did not reproduce it, which is why only
+the full suite on WSL showed it. inlineBase64Payload (core.ts) parses the
+header with indexOf and scans the payload in a loop; same accept set
+(core-inline.test.ts compares it with the regex), same messages.
 
 ## herdr-remote in Go (/api/herdr-remote/ and its socket)
 
@@ -13104,6 +13192,7 @@ Ranked (value ÷ size), for "Node only when a plugin needs it":
 | Telegram `handleUpdate` preprocessing | telegram-rt ops | 2 → slices 1–5d done; what is left is voice transcription (3) | Moved slice by slice ("Telegram handleUpdate in Go" below): callback_query routing, the group ledger (state.json), owner learning, the detection queue, reactions, emotion and sticker indexing, the private chat logs, all media downloads and emitDetected's text and voice branches (5d) are Go's with its state and next steps. Voice transcription needs the local whisper/sherpa runtime (3). |
 | Presentation create / render tools | tools/presentation.ts in Node, through /turn/tool | 1 (low value) / 3 | re-checked 2026-11-19: the turn is already Go's (the tools run as a /turn/tool callback), so porting moves no turn. PresentationValidate (validation.ts, pure) and PresentationCreate (a mirror of the zod presentationSchema, schema.ts) are class 1 but only save the callback; Upsert, Render and Review need pptxgenjs (compiler.ts), LibreOffice and the vision model (3). The catalog tools are Go's already (native_presentation.go). |
 | ACP: subagent sessions, approval/question dialogs, tool part store | cleanupSessionForProvider, /__alma_go/acp-hooks, /turn/acp-continue | 2 (low value) / 3 | re-checked 2026-11-19: turns' agents are Go's (B102), and approval/question already go to Go's toolapproval/userquestion when those groups are on (the hooks are only their fallback). Left: message-content (Node saves the tool part's row and broadcasts message_updated), reported-window and effort-levels (Node's in-memory caches its context-window and model-picker code read), cancel-questions (the fallback's), acp-continue (Node saves the continuation row with the turn's insert options). Each is one call per tool result or turn and moves no turn; they go when Node's readers of those caches and its row writes do. ACP Task subagents (agentExecutor → acp-session-manager.ts, a second process manager in Node) are class 3 with the subagent loop: see the plugin/ACP admission row. |
+| Team host submit writes (a member post Team Alma does not answer) | team-host-rt `submit` op wrote the audit and the row | 2 → done | Ported ("Team host listener: submit writes in Go" below): Go writes both in one transaction; Node keeps only `submit-added` (index + message_added broadcast) and every post Team Alma answers. |
 | TTS (Read Aloud, Telegram voice) | tts group | 3 | sherpa-onnx-node and the MLX engine workers (native runtimes). |
 | Local embeddings | B81 download op, embedder | 3 | @huggingface/transformers (transformers.js, onnxruntime-node). |
 | Plugin tools and hooks | /turn/tool, plugin hooks | 3 | plugin runtime: the plugins' JS runs in Node's plugin host. |
@@ -13674,4 +13763,7 @@ mode on WSL and in go mode on mac1. None of the 20 was a Go bug:
 | CtWeixinBrain | test leak (both OSes) | Counted the Discord/Telegram brains' own "Second chat" threads; now counts only threads it made. Failed on mac1 too when run after them. |
 
 Node-only failures on Linux, not Go's: TeamHostSubmit (Node "Maximum call
-stack size exceeded"), VisionPastedImageDeepSeekChat (go-only path).
+stack size exceeded": core.ts checkFiles ran /^data:([^;,]+);base64,([A-Za-z0-9+/=]+)$/
+over the 11M-character over-limit image; fixed with a linear scan,
+inlineBase64Payload, see "Team host listener: submit writes in Go"),
+VisionPastedImageDeepSeekChat (go-only path).

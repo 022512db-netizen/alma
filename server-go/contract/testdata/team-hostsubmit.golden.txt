@@ -22,7 +22,14 @@ archived unauth -> 401 {"error":"Unauthorized"}
 rows after refusals: 0
 accepted -> 200 {"asked":false,"steered":false,"reason":"not_addressed"}
 accepted %2D id -> 200 {"asked":false,"steered":false,"reason":"not_addressed"}
+silent mention -> 200 {"asked":false,"steered":false,"reason":"silent"}
 frame message_added {"id":"<ID>","metadata":{"depth":0,"sentAtTimeZone":"Europe/Berlin","slotId":"<ID>","source":"team","submittedAt":"<T>","teamAuthor":{"avatar":null,"memberId":"<MEMBER>","name":"CT Submitter"},"versionCount":1,"versionIndex":0},"parts":[{"text":"hello team","type":"text"},{"filename":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","mediaType":"image/png","type":"file","url":"/api/team/files/<FILE>"}],"role":"user","threadId":"<CH>","timestamp":"<T>"}
 frame message_added {"id":"<ID>","metadata":{"depth":1,"quote":"the passage","replyToSlotId":"slot-x","sentAtTimeZone":"unknown","slotId":"<ID>","source":"team","submittedAt":"<T>","teamAuthor":{"avatar":null,"memberId":"<MEMBER>","name":"CT Submitter"},"versionCount":1,"versionIndex":0},"parts":[{"text":"second","type":"text"}],"role":"user","threadId":"<CH>","timestamp":"<T>"}
+frame message_added {"id":"<ID>","metadata":{"depth":2,"sentAtTimeZone":"unknown","slotId":"<ID>","source":"team","submittedAt":"<T>","teamAuthor":{"avatar":null,"memberId":"<MEMBER>","name":"CT Submitter"},"versionCount":1,"versionIndex":0},"parts":[{"text":"hey @alma, third","type":"text"}],"role":"user","threadId":"<CH>","timestamp":"<T>"}
+row #0 parent null depth 0 ownSlot true {"id":"<UI>","role":"user","parts":[{"type":"text","text":"hello team"},{"type":"file","mediaType":"image/png","url":"http://localhost:<PUB>/api/gallery/cache/inline-6cd7ad52eedd7210.png","filename":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"}]} {"source":"team","teamAuthor":{"memberId":"<MEMBER>","name":"CT Submitter","avatar":null},"submittedAt":"<T>","sentAtTimeZone":"Europe/Berlin"}
+row #1 parent #0 depth 1 ownSlot true {"id":"<UI>","role":"user","parts":[{"type":"text","text":"second"}]} {"source":"team","teamAuthor":{"memberId":"<MEMBER>","name":"CT Submitter","avatar":null},"submittedAt":"<T>","replyToSlotId":"slot-x","quote":"the passage","sentAtTimeZone":"unknown"}
+row #2 parent #1 depth 2 ownSlot true {"id":"<UI>","role":"user","parts":[{"type":"text","text":"hey @alma, third"}]} {"source":"team","teamAuthor":{"memberId":"<MEMBER>","name":"CT Submitter","avatar":null},"submittedAt":"<T>","sentAtTimeZone":"unknown"}
+activePath [#0,#1,#2]
 audit channel.submit {"threadId":"<CH>","chars":10,"files":1,"ask":false,"reason":"not_addressed"}
 audit channel.submit {"threadId":"<CH>","chars":6,"files":0,"ask":false,"reason":"not_addressed"}
+audit channel.submit {"threadId":"<CH>","chars":16,"files":0,"ask":false,"reason":"silent"}

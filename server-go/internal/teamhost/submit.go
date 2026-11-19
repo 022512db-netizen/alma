@@ -207,6 +207,9 @@ func (l *listener) submit(w http.ResponseWriter, r *http.Request, rawID string) 
 	author.Set("memberId", mid)
 	author.Set("name", member.Val("name"))
 	author.Set("avatar", member.Val("avatar"))
+	if l.submitWrite(w, r, id, mid, author, b) {
+		return true
+	}
 	in := jsonx.NewObject()
 	in.Set("op", "submit")
 	in.Set("threadId", id)

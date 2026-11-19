@@ -129,6 +129,9 @@ func copyIf(to *jsonx.Object, k string, from *jsonx.Object) {
 // TrimSlice is v.trim().slice(0, n) (the team-host listener's too).
 func TrimSlice(v string, n int) (string, bool) { return trimSlice(v, n) }
 
+// JSSlice is s.slice(0, n) in UTF-16 units (jsSlice, for the team-host listener).
+func JSSlice(s string, n int) (string, bool) { return jsSlice(s, n) }
+
 // jsSlice is s.slice(0, n) in UTF-16 units; ok=false when the cut would
 // split a surrogate pair (JS keeps the lone half, Go cannot).
 func jsSlice(s string, n int) (string, bool) {

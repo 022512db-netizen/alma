@@ -45,6 +45,8 @@ const statusDebounce = 250 * time.Millisecond
 //	{op:'busy', ids}               → {busy: [threadBusy(id, 'team'), …]}
 //	{op:'submit', threadId, author, body}
 //	                               → {value: core.submit's answer} | {error:{status,message}}
+//	{op:'submit-added', threadId, messageId}
+//	                               → {ok} once Go's row is indexed and its message_added reached Go
 //	{op:'join', code, name, avatar} / {op:'me', authorization, name, avatar}
 //	                               → the B38 writes, while ALMA_NODE_TEAM_HOST_WRITES=1
 type RTFunc func(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error)
@@ -70,6 +72,9 @@ type Config struct {
 	// PublicPort is Node's this.port: a stored image's URL is
 	// http://localhost:<it>/api/gallery/cache/<name> (the views rewrite it).
 	PublicPort int
+	// BeginWrite holds a thread against Go's turns while a submission's row
+	// is written here (threads.Service.BeginWrite); nil keeps the row in Node.
+	BeginWrite func(threadID string) (end func(), ok bool)
 	// relayTiming shortens the relay client's timers in tests.
 	newRelay func(mobilerelay.ClientConfig) *mobilerelay.Client
 }
