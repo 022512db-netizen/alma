@@ -4005,7 +4005,8 @@
             "recentThreads": "最近のスレッド",
             "projectFiles": "プロジェクトファイル",
             "projectFilesIn": "{{name}} のファイル",
-            "actions": "アクション"
+            "actions": "アクション",
+            "plugins": "プラグインコマンド"
         },
         "hint": {
             "openBeside": "横に分割して開く",

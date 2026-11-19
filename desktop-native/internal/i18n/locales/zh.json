@@ -4163,7 +4163,8 @@
             "recentThreads": "最近对话",
             "projectFiles": "项目文件",
             "projectFilesIn": "{{name}} 中的文件",
-            "actions": "操作"
+            "actions": "操作",
+            "plugins": "插件命令"
         },
         "hint": {
             "openBeside": "侧边分屏打开",

@@ -88,6 +88,7 @@ const (
 	palNav
 	palThread
 	palFileRow
+	palPlugin
 )
 
 type palThreadResult struct {
@@ -106,6 +107,7 @@ type palRow struct {
 	nav    *paletteNavItem
 	thread *palThreadResult
 	file   *palFile
+	plug   *api.TkPluginCommand
 }
 
 type palGroup struct {
@@ -176,6 +178,7 @@ func (a *App) openPalette() {
 	}
 	a.pal.open = true
 	a.pal.gen++ // the recent threads may have changed since (ux6_palrecent.go)
+	a.tkPluginsLoad()
 }
 
 func (a *App) closePalette() {
@@ -591,6 +594,7 @@ func (a *App) paletteGroupsBuild(retro bool) []palGroup {
 		}
 	}
 	add(tx.actions, palRanked(acts, actSc))
+	add(palPluginsHeading(), a.palPluginRows(search)) // palette_plugins.go
 	var toggles []palRow
 	var setSc []int
 	if a.settingsTree != nil {
@@ -734,6 +738,10 @@ func (a *App) paletteSelect(r palRow, beside bool) {
 		rememberQuery(s.query)
 		a.closePalette()
 		a.openSettingsTab(r.nav.id, "")
+	case palPlugin:
+		rememberQuery(s.query)
+		a.closePalette()
+		a.palRunPlugin(r.plug)
 	case palFileRow:
 		rememberQuery(s.query)
 		a.closePalette()
@@ -1117,6 +1125,8 @@ func (a *App) paletteRow(c *ui.Context, p *theme.Palette, r palRow, selected boo
 				a.kbKeycap(c, p, id)
 			}
 			chevron()
+		case palPlugin:
+			a.palPluginRow(c, p, r.plug, label)
 		case palFileRow:
 			f := r.file
 			ui.Icon(c, piFileText).Size(iconSize, iconSize).TextColor(muted).Shrink(0)

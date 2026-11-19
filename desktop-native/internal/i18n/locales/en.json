@@ -4165,7 +4165,8 @@
             "recentThreads": "Recent Threads",
             "projectFiles": "Project Files",
             "projectFilesIn": "Files in {{name}}",
-            "actions": "Actions"
+            "actions": "Actions",
+            "plugins": "Plugin Commands"
         },
         "hint": {
             "openBeside": "open beside",

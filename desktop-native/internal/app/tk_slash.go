@@ -22,20 +22,7 @@ func (a *App) tkSlashLoad(key, text string) {
 	if a.client == nil || !strings.Contains(text, "/") {
 		return
 	}
-	if !a.tk.plugGet && time.Since(a.tk.plugAt) > f2PlCommandsTTL {
-		a.tk.plugGet = true
-		cl, ctx := a.client, a.ctx
-		go func() {
-			cmds, err := cl.F2PluginCommands(ctx)
-			a.update(func() {
-				a.tk.plugGet, a.tk.plugAt = false, time.Now()
-				if err == nil {
-					a.tk.plugins = cmds
-					a.tk.slashGen++
-				}
-			})
-		}()
-	}
+	a.tkPluginsLoad()
 	pid := a.tkACPProvider(key)
 	if pid == "" {
 		return
@@ -189,4 +176,25 @@ func (a *App) tkSlashLabel(c *ui.Context, p *theme.Palette, it cmpSlashItem) {
 		label()
 		ui.Text(c, "<"+it.hint+">").FontSize(textXs).LineHeight(lhXs).Italic().TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
 	})
+}
+
+// tkPluginsLoad fetches the plugin commands, again after f2PlCommandsTTL,
+// for the slash picker and the command palette.
+func (a *App) tkPluginsLoad() {
+	if a.client == nil || a.tk.plugGet || time.Since(a.tk.plugAt) <= f2PlCommandsTTL {
+		return
+	}
+	a.tk.plugGet = true
+	cl, ctx := a.client, a.ctx
+	go func() {
+		cmds, err := cl.F2PluginCommands(ctx)
+		a.update(func() {
+			a.tk.plugGet, a.tk.plugAt = false, time.Now()
+			if err == nil {
+				a.tk.plugins = cmds
+				a.tk.slashGen++
+				a.pal.gen++
+			}
+		})
+	}()
 }
