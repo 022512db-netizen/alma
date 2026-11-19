@@ -10,9 +10,13 @@ package threadshttp
 // has), builds the transcript and the evaluator prompt, calls the tool
 // model, parses the verdict, decides, writes metadata.goal (updateThread's
 // merge) and broadcasts goal_updated through broadcastThreadSync. A
-// "continue" starts the next turn through Node's generateChatResponse
-// (threads-rt "goal-continue", source 'goal'), which hands it to a Go turn
-// where Node's turn path does.
+// "continue" starts the next turn from Go (go-bridge(goal-continue)): Go's
+// registry answers continueGoal's busy check and a generate_response with
+// continueGoal's message, source 'goal' and metadata goes to Node's handler
+// as a client's send does, under a claim, so the turn streams in Go
+// (turn_run) where Node's turn path allows. ALMA_NODE_GOAL_CONTINUE=1, Go
+// turns off or a model the WebSocket path would resolve keep it in Node's
+// continueGoal (threads-rt "goal-continue").
 //
 // Node runs the whole evaluation (threads-rt "goal-eval") where Go cannot
 // reproduce its read before the model call: a metadata or goal shape Node
@@ -62,6 +66,10 @@ const (
 	goalUnavailable = "Evaluator unavailable — treating as not met."
 )
 
+// GoalContinueEnabled is false under ALMA_NODE_GOAL_CONTINUE=1: Node's
+// goal-continue op starts every continuation turn.
+func GoalContinueEnabled() bool { return os.Getenv("ALMA_NODE_GOAL_CONTINUE") != "1" }
+
 // GoalEnabled is false under ALMA_NODE_GOAL=1.
 func GoalEnabled() bool { return os.Getenv("ALMA_NODE_GOAL") != "1" }
 
@@ -73,6 +81,11 @@ type Goals struct {
 	// and "goal-decide" run a whole evaluation (or its tail) in Node, and
 	// the thread stays in flight until it ended.
 	NodeLong func(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error)
+	// StartTurn (go-bridge(goal-continue)) sends a generate_response Go
+	// started through the threads bridge with a claim taken only while the
+	// thread is idle (threads.Service.StartTurn); nil = Node's goal-continue
+	// op starts the continuation.
+	StartTurn func(threadID string, frame []byte) (claimID string, sent, busy bool)
 	// Now is Date.now() (default time.Now).
 	Now func() time.Time
 
@@ -501,6 +514,9 @@ func (s *Service) evaluateGoal(ctx context.Context, db *sql.DB, threadID string)
 	if d.action != "continue" {
 		return
 	}
+	if s.goalContinueInGo(threadID, thread.Val("model"), d.guidance, condition) {
+		return
+	}
 	out, err := s.threadsRT(ctx, "goal-continue", "threadId", threadID, "model", thread.Val("model"),
 		"guidance", d.guidance, "condition", condition)
 	if err != nil {
@@ -510,6 +526,54 @@ func (s *Service) evaluateGoal(ctx context.Context, db *sql.DB, threadID string)
 	if out.Val("started") == true {
 		log.Printf("[Goal] thread %s: continuation turn started", threadID)
 	}
+}
+
+// goalContinueInGo is continueGoal started from Go
+// (go-bridge(goal-continue)): the busy check is Go's registry (Node's
+// threadBusy 'goal continue' reads it), taken with the send's claim in one
+// step; the turn is the generate_response a client's send is, with
+// continueGoal's message, source and metadata, so Node's turn path hands it
+// to a Go turn (turn_run) where it can. true = handled (started, or
+// busy); false = Node's goal-continue op starts it: the kill switch
+// (ALMA_NODE_GOAL_CONTINUE=1), Go turns off (no registry), no model or one
+// the WebSocket path would resolve (no ':'), or a send Node never got.
+func (s *Service) goalContinueInGo(threadID string, model any, guidance, condition string) bool {
+	g := s.Goals
+	if g.StartTurn == nil || !GoalContinueEnabled() {
+		return false
+	}
+	m, isStr := model.(string)
+	if !isStr || !strings.Contains(m, ":") {
+		return false
+	}
+	text := jsonx.NewObject()
+	text.Set("type", "text")
+	text.Set("text", guidance)
+	um := jsonx.NewObject()
+	um.Set("role", "user")
+	um.Set("parts", []any{text})
+	meta := jsonx.NewObject()
+	meta.Set("almaGoalTurn", true)
+	meta.Set("goalCondition", condition)
+	data := jsonx.NewObject()
+	data.Set("threadId", threadID)
+	data.Set("model", m)
+	data.Set("userMessage", um)
+	data.Set("source", "goal")
+	data.Set("userMessageMetadata", meta)
+	data.Set("goalContinue", true)
+	frame := jsonx.NewObject()
+	frame.Set("type", "generate_response")
+	frame.Set("data", data)
+	claim, sent, busy := g.StartTurn(threadID, jsonx.Marshal(frame))
+	switch {
+	case busy:
+		return true
+	case !sent:
+		return false
+	}
+	log.Printf("[Goal] thread %s: continuation turn started from Go (claim %s)", threadID, claim)
+	return true
 }
 
 // goalInNode runs the whole evaluation in Node (threads-rt "goal-eval").

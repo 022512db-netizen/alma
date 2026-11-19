@@ -3,8 +3,11 @@
  * server (server-go/internal/threadshttp/goal.go) when it says so
  * (ALMA_GO_GOAL_URL). The turn-end gate hands the thread over instead of
  * queueing evaluateGoalAfterTurn; Go keeps the in-flight set, asks the tool
- * model, writes and broadcasts the goal, and starts a continuation through
- * this process's generateChatResponse (threads-rt "goal-continue"). Where Go
+ * model, writes and broadcasts the goal, and starts a continuation itself
+ * (go-bridge(goal-continue): a claimed generate_response with source 'goal'
+ * through the threads bridge, so it may stream in Go) or, under
+ * ALMA_NODE_GOAL_CONTINUE=1 / an unprefixed model / Go turns off, through
+ * this process's continueGoal (threads-rt "goal-continue"). Where Go
  * cannot reproduce a step it asks this process to run it ("goal-eval",
  * "goal-decide").
  *

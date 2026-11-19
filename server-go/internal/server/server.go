@@ -548,6 +548,9 @@ func New(cfg Config) *Server {
 	}
 	if threadshttp.GoalEnabled() && s.Registry.Enabled(threadshttp.GroupGoal) {
 		ths.Goals = &threadshttp.Goals{Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}, NodeLong: s.Bridge.ThreadsRTLong}
+		if s.Threads != nil {
+			ths.Goals.StartTurn = s.Threads.StartTurn // go-bridge(goal-continue)
+		}
 		s.goals = ths
 	}
 	if threadshttp.ImageGenEnabled() && s.Registry.Enabled(threadshttp.GroupImageGen) {

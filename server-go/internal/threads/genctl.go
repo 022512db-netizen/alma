@@ -41,6 +41,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/genreg"
+	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/wshub"
 )
@@ -481,4 +482,39 @@ func (s *Service) onBridgeDown() {
 		log.Printf("[genctl] bridge down: go turn %s stopped", turnID)
 		s.ctl.Runner.Abort(turnID)
 	}
+}
+
+// goalClientID is the client id on a turn Go starts itself
+// (go-bridge(goal-continue)): Node's replies to it (a failed turn's error)
+// have no socket to reach, as Node's own continueGoal has none.
+const goalClientID = "go-goal"
+
+// StartTurn (go-bridge(goal-continue)) hands Node's handler a
+// generate_response Go started itself, as forward hands a client's: a B26
+// claim (decision turn) taken only while the thread is not Busy, in one
+// step, so the turn never folds into one that started in between; a claimed
+// send waits for an open Go write. busy = the thread runs or holds a claim
+// (Node's threadBusy); sent = false and busy = false = TURNS off or Node not
+// reached (nothing ran: the caller falls back).
+func (s *Service) StartTurn(threadID string, frame []byte) (claimID string, sent, busy bool) {
+	if s.ctl == nil || threadID == "" {
+		return "", false, false
+	}
+	id := "c" + strconv.FormatUint(s.claimID.Add(1), 10)
+	if !s.ctl.Gen.ClaimIdle(threadID, id) {
+		return "", false, true
+	}
+	if s.ctl.Gen.Writing(threadID) {
+		if waited, done := s.ctl.Gen.WaitWrites(threadID, writeWait); done {
+			log.Printf("[genctl] send %s on thread %s: waited %v for a Go write", id, threadID, waited.Round(time.Millisecond))
+		}
+	}
+	env := envelope{Type: "__alma_go", Op: "message", ClientID: goalClientID, Payload: string(frame), ClaimID: id, Decision: genreg.DecisionTurn}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := s.Channel.SendUpstream(ctx, jsonx.Marshal(env)); err != nil {
+		s.ctl.Gen.Release(id, "not sent")
+		return "", false, false
+	}
+	return id, true, false
 }

@@ -11785,11 +11785,29 @@ handed back to /turn/tool.
     generateText({model, prompt}) is, parseVerdict, decideNext,
     applyDecision (JS spread key order) written with updateThread's
     metadata merge in one write transaction, then goal_updated through
-    Node's broadcastThreadSync. A "continue" starts the next turn through
-    Node's generateChatResponse (threads-rt "goal-continue",
-    continueGoal: source 'goal', almaGoalTurn/goalCondition, the
-    threadBusy 'goal continue' re-check), so Go and Node turns both start
-    there, frames in the same order. Node evaluates instead (threads-rt
+    Node's broadcastThreadSync. A "continue" starts the next turn from Go
+    (go-bridge(goal-continue), ported from Node at bc53c5916):
+    continueGoal's threadBusy 'goal continue' is Go's registry
+    (genreg.ClaimIdle: a turn claim taken only while the thread is neither
+    running nor claimed, in one step, so no send folds into it), and Go
+    hands Node's /ws/threads handler, through the bridge as a client's send
+    (threads.StartTurn, client "go-goal", decision turn), the
+    generate_response continueGoal's call is: the guidance as the user
+    message, source 'goal', userMessageMetadata {almaGoalTurn,
+    goalCondition}, goalContinue:true. Node's handler then runs its normal
+    path (begin → turn_run), so the turn streams in Go where Node's turn
+    path allows; source 'goal' skips forkBusyMainTurn, and a generation
+    Node registered before Go's claim (activeGenerations, goalContinue)
+    drops the turn (claim outcome busy) where it would otherwise fold. The
+    effective frames are the same: the bridge socket as sourceClient only
+    targets generation_error at an unknown client, which Go drops, and
+    every other client gets it once as before. Node's continueGoal
+    (threads-rt "goal-continue") still starts it for: no model or one
+    without ':' (the WebSocket path would resolveUnprefixedModel), Go
+    turns off (no registry), a send that never reached Node.
+    ALMA_NODE_GOAL_CONTINUE=1 keeps every continuation in Node's
+    continueGoal. A new goal's opening turn (setGoalCore/startGoalTurn)
+    stays Node's generateChatResponse. Node evaluates instead (threads-rt
     "goal-eval", the whole evaluateGoalAfterTurn) for: a metadata column
     with a lone surrogate escape or bad JSON, a turnsEvaluated that is not
     a number or a tokensSpent that is neither absent nor a number, a
@@ -11820,6 +11838,13 @@ handed back to /turn/tool.
   Node; the evaluator prompts, frames, user rows and stored goal; the log
   shows who evaluated) green in node, go, go-proxy and ALMA_NODE_GOAL=1;
   swapping achievedAt/lastReason for "achieved" ⇒ red in go mode.
+  goal-continue: TestCtTurnGoal's log checks also want a's two
+  continuations started from Go and streamed in Go (go mode; none under
+  ALMA_NODE_GOAL_CONTINUE=1, which passes on the same golden); the
+  prefixed-model check inverted ⇒ red in go mode (0 from Go, want 2).
+  Unit: genreg TestClaimIdle, threads TestStartTurnClaimsIdle /
+  TestStartTurnWithoutControls, threadshttp TestGoalContinueInGo (the
+  frame, busy, unsent, models, kill switch).
 - Plugin-provider account routes: POST /api/providers/:id/authenticate and
   /logout, GET /api/providers/:id/accounts, DELETE .../accounts/:accountId
   and POST .../refresh-quotas are Go's for an id that is not a plugin

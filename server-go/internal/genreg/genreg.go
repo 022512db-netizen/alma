@@ -104,6 +104,31 @@ func (r *Registry) Claim(threadID, claimID, decision string) {
 	r.notify()
 }
 
+// ClaimIdle is Claim with decision turn, taken only if the thread is not
+// Busy, in one step (go-bridge(goal-continue): a turn Go starts itself
+// must not fold into one that started in between). false = busy, nothing
+// claimed.
+func (r *Registry) ClaimIdle(threadID, claimID string) bool {
+	if threadID == "" || claimID == "" {
+		return false
+	}
+	r.mu.Lock()
+	if _, running := r.m[threadID]; running || len(r.claims[threadID]) > 0 {
+		r.mu.Unlock()
+		return false
+	}
+	if r.claims == nil {
+		r.claims = map[string]map[string]string{}
+		r.claimOf = map[string]string{}
+	}
+	r.claims[threadID] = map[string]string{claimID: DecisionTurn}
+	r.claimOf[claimID] = threadID
+	r.mu.Unlock()
+	log.Printf("[genreg] thread %s: claimed by Go before prepare (claim %s, decision %s)", threadID, claimID, DecisionTurn)
+	r.notify()
+	return true
+}
+
 // Release ends a claim (Node's claim_end, or the frame never reached Node).
 // It returns the claim's thread and decision.
 func (r *Registry) Release(claimID, outcome string) (threadID, decision string, ok bool) {

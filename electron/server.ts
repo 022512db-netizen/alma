@@ -19268,6 +19268,15 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 // Node's own finalizeTurn would have in its one tick.
                 const finalizing = this.goTurnBridge?.finalizingFor(threadId);
                 if (finalizing) await finalizing;
+                // go-bridge(goal-continue): the Go goal evaluator's next turn
+                // (server-go threadshttp/goal.go), claimed in Go while the thread
+                // was idle. continueGoal never folds: a generation this process
+                // registered before Go saw it keeps the thread, and the goal turn
+                // is dropped as continueGoal's threadBusy check drops it.
+                if (goClaim && source === 'goal' && payload.data.goalContinue === true && this.activeGenerations.has(threadId)) {
+                    claimOutcome = 'busy';
+                    return;
+                }
                 if (shouldAttemptSteerFold({ hasUserMessage: !!userMessage, retryOfMessageId, replaceMessageId })) {
                     // The personal main conversation never makes the user wait:
                     // a message sent while it is busy becomes its own run.

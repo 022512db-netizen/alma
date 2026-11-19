@@ -202,3 +202,25 @@ func TestRegistryOrderedIsMapOrder(t *testing.T) {
 		t.Fatalf("after reset: %v", got)
 	}
 }
+
+// TestClaimIdle (go-bridge(goal-continue)): a turn claim taken only while
+// the thread is neither running nor claimed.
+func TestClaimIdle(t *testing.T) {
+	var r Registry
+	if !r.ClaimIdle("t1", "c1") || !r.Claimed("t1") {
+		t.Fatal("an idle thread was not claimed")
+	}
+	if r.ClaimIdle("t1", "c2") {
+		t.Fatal("a claimed thread was claimed again")
+	}
+	if th, d, ok := r.Release("c1", "turn"); !ok || th != "t1" || d != DecisionTurn {
+		t.Fatalf("Release(c1) = %q %q %v", th, d, ok)
+	}
+	r.NodeSet("t1")
+	if r.ClaimIdle("t1", "c3") || r.Claimed("t1") {
+		t.Fatal("a running thread was claimed")
+	}
+	if r.ClaimIdle("", "c4") || r.ClaimIdle("t2", "") {
+		t.Fatal("an empty thread or claim id was claimed")
+	}
+}
