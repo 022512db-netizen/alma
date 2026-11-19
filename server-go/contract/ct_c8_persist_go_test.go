@@ -34,6 +34,10 @@ var c8Tokens = regexp.MustCompile(`"(originalTokens|compactedTokens|fixedOverhea
 // memory extraction that may land before or after the compaction.
 var c8Racy = regexp.MustCompile(`"(snapshotId|workspaceId)":"[^"]*"|"memoryExtracted":true,"memoryExtractedAt":"[^"]*",`)
 
+// c8Skills are the auto-selected skills' ids, a hash of where the bundled
+// skills are installed (they differ from machine to machine).
+var c8Skills = regexp.MustCompile(`"autoSelectedSkills":\[[^\]]*\]`)
+
 // c8Marked is a frame of the compaction's: a row it marked or its indicator.
 var c8Marked = regexp.MustCompile(`"(isCompacted|compactedPartsBefore|isCompactionIndicator)":`)
 
@@ -96,6 +100,7 @@ func TestC8CompactionPersist(t *testing.T) {
 			}
 			return ""
 		})
+		s = c8Skills.ReplaceAllString(s, `"autoSelectedSkills":<ids>`)
 		s = strings.ReplaceAll(s, provider, "<provider>")
 		return c3Stamp.ReplaceAllString(n.str(s), "<time>")
 	}

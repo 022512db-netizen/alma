@@ -3672,6 +3672,18 @@ export class DatabaseService {
         return (this.sqlite.prepare('SELECT key FROM mobile_revoked_devices').all() as Array<{ key: string }>).map(r => r.key);
     }
 
+    /**
+     * One IMMEDIATE transaction around writes no reader may see half done
+     * (the Go server reads this database from its own connection). Nested
+     * transactions (addMessage's) become savepoints.
+     */
+    writeTransaction<T>(fn: () => T): T {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        return this.sqlite.transaction(fn).immediate();
+    }
+
     /** One IMMEDIATE transaction around a push-device read-then-write (see MobilePushStore). */
     mobilePushTransaction<T>(fn: () => T): T {
         if (!this.sqlite) {

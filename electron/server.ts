@@ -15036,6 +15036,24 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         historyUiIds: string[],
         turnStartedAtMs: number
     ): void {
+        // The marks and the indicator commit together (CLAUDE.md rule 9): one
+        // at a time, a reader between them (the Go server's own connection)
+        // saw this turn's rows compacted with no summary on the path. It stays
+        // synchronous — finalizeTurn broadcasts generation_completed right
+        // after, and the next send must find the indicator — so it is not
+        // Go's (server-go/PLAN.md, compaction).
+        databaseService.writeTransaction(() =>
+            this.persistLiveCompactionRows(threadId, bubbleDbId, live, historyUiIds, turnStartedAtMs)
+        );
+    }
+
+    private persistLiveCompactionRows(
+        threadId: string,
+        bubbleDbId: string,
+        live: LiveTurnCompaction,
+        historyUiIds: string[],
+        turnStartedAtMs: number
+    ): void {
         const bubble = databaseService.getMessageById(bubbleDbId);
         if (!bubble) {
             console.warn(`[AutoCompact] Live compaction not persisted: bubble ${bubbleDbId} not found`);

@@ -11285,9 +11285,25 @@ handed back to /turn/tool.
   row, a patch carrying usage, metadata or usage that is not an object
   (the spreads read a string or array differently), an indicator row that
   already exists, the indicator on another thread, any failed write.
-  Stays in Node: persistLiveCompactionAtTurnEnd (it runs from the
-  synchronous finalizeTurn, and its rows are the live turn's, written by
-  the turn-finish path), and the in-memory compaction state. Kill switch:
+  Stays in Node: persistLiveCompactionAtTurnEnd, and the in-memory
+  compaction state. persistLiveCompactionAtTurnEnd cannot move exactly:
+  it runs inside the synchronous finalizeTurn, between the bubble's final
+  message_updated and generation_completed, and the next send's
+  compaction decision must find its indicator. A Go write is an HTTP
+  round trip, so it either lands after generation_completed (frame order
+  changes, and a quick next send decides on rows without the indicator)
+  or finalizeTurn turns async and every turn end waits on the bridge (the
+  Go turn bridge's finalize hook and the retry loop are synchronous
+  around it). What it lacked was rule 9: it wrote each mark, the bubble's
+  compactedPartsBefore and the indicator one statement at a time, so the
+  Go server's own connection could read this turn's rows compacted with
+  no summary on the path. Its writes now run in one IMMEDIATE SQLite
+  transaction in Node (databaseService.writeTransaction; addMessage's own
+  transaction nests as a savepoint): same rows, same frames, same order.
+  Covered by TestC4MidTurnCompactionApply (thread A's second, live-only
+  compaction is persisted at turn end; its rows and frames are in
+  c4-apply.golden.txt); sabotage: throwing after the writes ⇒ C4 red
+  (rolled back, nothing half written). Kill switch:
   ALMA_NODE_COMPACT_PERSIST=1 (or ALMA_NODE_COMPACT=1). Unit:
   TestCompactPersist (every fallback writes nothing; the merges, the
   indicator and the path commit together), TestCompactPersistChildEnv.
