@@ -31,12 +31,16 @@ func turnFinalizeInGo() bool {
 // turnFinalizeTiming is the usage's timing: it varies by run.
 var turnFinalizeTiming = regexp.MustCompile(`"(timeToFirstTokenMs|streamingDurationMs|tokensPerSecond|reasoningStartedAt|reasoningDurationMs|reasoningDuration)":(-?[0-9][0-9.e+-]*)`)
 
+// The auto-selected skills' ids are masked as C8 masks them (c8Skills): a
+// hash of where the bundled skills are installed.
+
 // turnFinalizeMemory is the memory job's later stamp: not the finalize's,
 // and timed by the job.
 var turnFinalizeMemory = regexp.MustCompile(`,"memoryExtracted":true,"memoryExtractedAt":"<ts>"`)
 
 func turnFinalizeNorm(s string) string {
-	return turnFinalizeMemory.ReplaceAllString(turnFinalizeTiming.ReplaceAllString(turnRowNorm(s), `"$1":<n>`), "")
+	s = turnFinalizeMemory.ReplaceAllString(turnFinalizeTiming.ReplaceAllString(turnRowNorm(s), `"$1":<n>`), "")
+	return c8Skills.ReplaceAllString(s, `"autoSelectedSkills":<ids>`)
 }
 
 // turnFinalizeTimingShape says what the timing values are, not their numbers:
