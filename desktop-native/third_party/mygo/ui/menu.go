@@ -338,17 +338,23 @@ func (rt *engine) textMenu(s *state) *state {
 
 // menuTarget returns the innermost element of chain with a context menu, a
 // text input's or the view's, or nil.
+//
+// An Unselectable element keeps the text menu of a Selectable container
+// around it from opening, but not a ContextMenu of an element around it
+// (alma patch): a tree row's Unselectable name took every right-click on
+// the name, and the row's menu opened only over its icon or padding.
 func (rt *engine) menuTarget(chain []uint64) *state {
+	unselectable := false
 	for _, id := range chain {
 		s := rt.states[id]
 		if s == nil || s.flags&flagDisabled != 0 {
 			continue
 		}
-		if s.flags&(flagContextMenu|flagEditable|flagSelectable) != 0 {
+		if s.flags&(flagContextMenu|flagEditable) != 0 || (!unselectable && s.flags&flagSelectable != 0) {
 			return s
 		}
 		if s.flags&flagUnselectable != 0 {
-			return nil
+			unselectable = true
 		}
 	}
 	return nil
