@@ -12565,6 +12565,12 @@ mode on mac1 and matched by a second node run.
   exceeded"). In that run TeamHostGo's profile step once saw the members
   frame after the answer (frames-before-answer 0, Node only, timing; it
   passed in the run before) and the suite hit go test's 10m timeout on WSL.
+  Both fixed after: the test read the member socket's frames as soon as
+  POST /api/team/me answered, a race with its own reader goroutine (Node
+  writes the frame first; under CPU load 2 of 8 node runs on WSL read 0).
+  It now pings that socket first (ctWS.synced: the pong is read after
+  every frame sent before it) — 10 of 10 under the same load. The
+  contract's default -timeout is 30m (CT_TIMEOUT).
 - Sabotage: sentAtTimeZone set before quote in Go's metadata turns go mode
   red on row #1's metadata; reverted.
 - `go vet` (teamhost, team, server, contract) and `go test -race

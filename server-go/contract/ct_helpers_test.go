@@ -378,6 +378,20 @@ func (w *ctWS) send(v any) {
 	}
 }
 
+// synced returns once every frame the server wrote before this call has
+// been recorded: a ping goes out on the same connection, and its pong is
+// read by the reader goroutine only after the frames ahead of it. A frame
+// the server sent before an HTTP answer is then in raws, however slow the
+// reader; one sent after it may or may not be.
+func (w *ctWS) synced() {
+	w.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := w.conn.Ping(ctx); err != nil {
+		w.t.Fatalf("ws ping: %v", err)
+	}
+}
+
 // mark returns the number of messages received so far, for waitFor.
 func (w *ctWS) mark() int {
 	w.mu.Lock()

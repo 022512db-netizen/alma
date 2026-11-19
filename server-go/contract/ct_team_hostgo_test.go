@@ -222,6 +222,7 @@ func TestCtTeamHostGo(t *testing.T) {
 	for _, b := range []string{`{"name":"  CT Ann Renamed  "}`, `{"name":"   ","avatar":"` + strings.Repeat("c", 64) + `"}`, `{"avatar":null}`, `{"avatar":"NOPE","name":5}`, `{}`} {
 		mark := mws.mark()
 		res := mc.post("/api/team/me", raw(b))
+		mws.synced()
 		frames := mws.rawSince(mark)
 		rec.resp("post me "+b, norm(res), false)
 		var name string

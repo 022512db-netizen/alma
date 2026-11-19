@@ -14,7 +14,7 @@
 #
 # Environment:
 #   CT_RUN        -run pattern for go test (default: all)
-#   CT_TIMEOUT    go test -timeout (default 10m)
+#   CT_TIMEOUT    go test -timeout (default 30m: the full suite runs ~15m on WSL)
 #   CT_PORT       server port (default 23671)
 #   CT_AUTH_PORT  the account services' mock port (default CT_PORT+1): both
 #                 servers get ALMA_TEST_AUTH_BASE=http://127.0.0.1:<it>, so
@@ -251,7 +251,7 @@ status=0
 v=
 [ "${CT_VERBOSE:-}" = 1 ] && v=-v
 ALMA_CT_URL=http://127.0.0.1:$port ALMA_CT_AUTH_PORT=$authport ALMA_CT_SERVER=$mode ALMA_CT_TOOL_APPROVAL=$approval ALMA_CT_DATA=$sandbox/data go test -tags contract -count=1 $v \
-	-run "${CT_RUN:-.}" -timeout "${CT_TIMEOUT:-10m}" ./contract/... || status=$?
+	-run "${CT_RUN:-.}" -timeout "${CT_TIMEOUT:-30m}" ./contract/... || status=$?
 t3=$(date +%s)
 if [ $status -ne 0 ]; then
 	echo "--- server log tail"
