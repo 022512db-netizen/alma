@@ -17,6 +17,7 @@ import { channelMappingService, getWorkspaceIdForChannel } from './channel-mappi
 import { databaseService } from '../database-sqlite';
 import { squashWhitespace, stripSentPrefix } from './sent-text';
 import { addBridgeDeltaText, addBridgeFrameText, toBridgeMessageDelta } from './bridgeEvents';
+import { goWeixinBrain } from './go-brain-wire';
 
 export { stripSentPrefix };
 
@@ -178,6 +179,12 @@ export class WeixinBridge {
     /** How long a detached turn may still deliver before it is forgotten. */
     private static readonly DETACHED_MAX_MS = 2 * 60 * 60 * 1000;
     private static readonly WATCHDOG_TICK_MS = 15_000;
+    /** go-bridge(weixin brain): this bridge's id in the Go brain, once registered. */
+    private goBrainId: string | null = null;
+    private goBrainReady: Promise<void> | null = null;
+    /** Messages whose reply the Go brain settles ('deliver'), with their downloaded media. */
+    private goReplies = new Map<string, { resolve: (reply: WeixinReply) => void; reject: (err: Error) => void; media?: MediaAttachment[] }>();
+    private goReqSeq = 0;
 
     constructor(settings: WeixinSettings, port: number) {
         this.settings = settings;
@@ -204,6 +211,15 @@ export class WeixinBridge {
     }
 
     async stop(): Promise<void> {
+        if (this.goBrainId) {
+            const id = this.goBrainId;
+            this.goBrainId = null;
+            this.goBrainReady = null;
+            await goWeixinBrain.post({ op: 'stop', id }).catch(err => debugLog('[WeixinBridge] Go brain stop failed:', err));
+            goWeixinBrain.unregister(id);
+            for (const [, pending] of this.goReplies) pending.reject(new Error('Bridge stopped'));
+            this.goReplies.clear();
+        }
         await this.bot?.stop();
         this.bot = null;
         this.stopPing();
@@ -326,6 +342,11 @@ export class WeixinBridge {
     // ── WebSocket ──
 
     private connectWebSocket(): void {
+        // The Go brain holds the /ws/threads socket; this side only registers.
+        if (goWeixinBrain.enabled()) {
+            void this.ensureGoBrain().catch(err => debugLog('[WeixinBridge] Go brain start failed:', err));
+            return;
+        }
         if (this.ws) {
             try {
                 this.ws.close();
@@ -392,6 +413,8 @@ export class WeixinBridge {
     private async handleMessage(conversationId: string, text: string, _contextToken: string, media?: MediaAttachment[]): Promise<WeixinReply> {
         debugLog('[WeixinBridge] handleMessage', { conversationId, text: text?.substring(0, 100), media: media?.length || 0 });
 
+        if (this.goBrainReady) return this.handleMessageInGo(conversationId, text, media);
+
         if (!text.trim() && (!media || media.length === 0)) return {};
 
         const command = !media || media.length === 0 ? parseWeixinCommand(text) : null;
@@ -446,6 +469,113 @@ export class WeixinBridge {
             debugLog('[WeixinBridge] handleMessage error:', errMsg);
             return { text: `⚠️ Error:\n${errMsg}` };
         }
+    }
+
+    /**
+     * Go owns the brain (server-go/internal/weixinbridge): the WeixinBot runs
+     * here and hands each message to Go, which settles its reply through
+     * goBridgeCall('deliver'). No /ws/threads socket on this side.
+     */
+    private ensureGoBrain(): Promise<void> {
+        if (!this.goBrainReady) {
+            const id = goWeixinBrain.register(this);
+            this.goBrainId = id;
+            this.goBrainReady = goWeixinBrain.post({ op: 'start', id }).then(() => debugLog('[WeixinBridge] Brain in Go'));
+        }
+        return this.goBrainReady;
+    }
+
+    private async handleMessageInGo(conversationId: string, text: string, media?: MediaAttachment[]): Promise<WeixinReply> {
+        await this.goBrainReady;
+        const id = this.goBrainId;
+        if (!id) throw new Error('Bridge stopped');
+        const reqId = `wx-${++this.goReqSeq}`;
+        return new Promise<WeixinReply>((resolve, reject) => {
+            this.goReplies.set(reqId, { resolve, reject, media });
+            goWeixinBrain
+                .post({ op: 'message', id, reqId, conversationId, text, mediaTypes: (media ?? []).map(m => m.type) })
+                .catch(err => {
+                    this.goReplies.delete(reqId);
+                    reject(err instanceof Error ? err : new Error(String(err)));
+                });
+        });
+    }
+
+    /** The Go brain's calls into this bridge (server-go/internal/weixinbridge/node.go). */
+    async goBridgeCall(call: string, a: Record<string, unknown>): Promise<unknown> {
+        const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
+        const conversationId = str(a.conversationId) ?? '';
+        switch (call) {
+            case 'deliver': {
+                const text = str(a.text);
+                let voiceBuffer: Buffer | undefined;
+                const voiceFile = str(a.voiceFile);
+                if (voiceFile) {
+                    try {
+                        voiceBuffer = await fs.promises.readFile(voiceFile);
+                    } catch {
+                        /* ignore */
+                    }
+                } else if (a.tts === true && text) {
+                    voiceBuffer = (await this.textToSpeech(text)) ?? undefined;
+                }
+                const reply: WeixinReply = {
+                    text: voiceBuffer ? undefined : text,
+                    mediaFiles: Array.isArray(a.mediaFiles) && a.mediaFiles.length > 0 ? (a.mediaFiles as string[]) : undefined,
+                    voiceBuffer,
+                };
+                const reqId = str(a.reqId);
+                if (reqId) {
+                    const pending = this.goReplies.get(reqId);
+                    this.goReplies.delete(reqId);
+                    pending?.resolve(reply);
+                    return null;
+                }
+                try {
+                    await this.bot?.sendReply(conversationId, reply);
+                } catch (err) {
+                    debugLog('[WeixinBridge] Late delivery failed:', err instanceof Error ? err.message : err);
+                }
+                return null;
+            }
+            case 'send-text':
+                if (this.bot) await this.bot.sendTextMessage(conversationId, typeof a.text === 'string' ? a.text : '');
+                return null;
+            case 'turn-input': {
+                const pending = this.goReplies.get(str(a.reqId) ?? '');
+                const parts = buildWeixinParts(typeof a.text === 'string' ? a.text : '', pending?.media);
+                if (pending) pending.media = undefined;
+                return { parts };
+            }
+            case 'workspace':
+                return { workspaceId: getWorkspaceIdForChannel('weixin', conversationId) ?? null };
+            case 'create-thread': {
+                const t = databaseService.createThread(str(a.title) ?? 'New Chat', str(a.model), str(a.workspaceId), undefined, str(a.parentThreadId));
+                return { id: t.id };
+            }
+            case 'update-thread': {
+                const updates: { title?: string; workspaceId?: string } = {};
+                if (typeof a.title === 'string') updates.title = a.title;
+                if (typeof a.workspaceId === 'string') updates.workspaceId = a.workspaceId;
+                databaseService.updateThread(str(a.threadId) ?? '', updates);
+                return null;
+            }
+            case 'model-choices': {
+                const { listModelPickerProviders } = await import('./model-picker-providers');
+                const providers = await listModelPickerProviders();
+                return { choices: providers.flatMap(p => p.enabledModels.map(m => `${p.id}:${m}`)) };
+            }
+            case 'set-model': {
+                const picked = str(a.model) ?? '';
+                const settings = this.readSettings();
+                if (!settings.weixin) settings.weixin = {};
+                settings.weixin.defaultModel = picked;
+                databaseService.saveSettings(JSON.stringify(settings));
+                this.settings = { ...this.settings, defaultModel: picked };
+                return null;
+            }
+        }
+        throw new Error(`unknown call ${call}`);
     }
 
     private generateAndWait(

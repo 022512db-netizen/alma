@@ -52,6 +52,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/feishu"
 	"github.com/yetone/alma/server-go/internal/feishubridge"
+	"github.com/yetone/alma/server-go/internal/weixinbridge"
 	"github.com/yetone/alma/server-go/internal/fsbrowse"
 	"github.com/yetone/alma/server-go/internal/gallery"
 	"github.com/yetone/alma/server-go/internal/genreg"
@@ -189,6 +190,7 @@ type Server struct {
 	Discord    *discord.Runtime         // the Discord gateway shards and REST wire (B20)
 	DiscordBrain *discordbridge.Service // the Discord bot's DiscordBridge, unless ALMA_NODE_DISCORD=1
 	FeishuBrain  *feishubridge.Service  // the Feishu / Lark bot's FeishuBridge, unless ALMA_NODE_FEISHU=1
+	WeixinBrain  *weixinbridge.Service  // the WeChat bot's WeixinBridge, unless ALMA_NODE_WEIXIN=1
 	Crystal    *crystal.Service         // 结晶 routes and turn-end extractor (B21)
 	Briefs     *threadbriefs.Service    // the brief pipeline (B85)
 	Activity   *activity.Service        // the activity-recorder routes (B34, B87a)
@@ -241,6 +243,7 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = telegramChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
 	cfg.Child.Env = discordChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
 	cfg.Child.Env = feishuChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
+	cfg.Child.Env = weixinChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
 	cfg.Child.Env = crystalChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
 	cfg.Child.Env = refsChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
 	cfg.Child.Env = chromeRelayChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
@@ -824,6 +827,18 @@ func New(cfg Config) *Server {
 		})
 	}
 	(&weixin.Service{DataDir: s.cfg.DataDir, Node: s.Bridge.Weixin, NodeUp: nodeUp}).Register(r)
+	// The WeChat bot's brain (WeixinBridge) runs here unless
+	// ALMA_NODE_WEIXIN=1; Node keeps the WeixinBot transport
+	// (internal/weixinbridge; ownership is fixed at startup by the child env).
+	if weixinbridge.Enabled() {
+		s.WeixinBrain = weixinbridge.New(weixinbridge.Config{
+			DB:       s.DB,
+			Settings: s.Settings.Stored,
+			RT:       s.Bridge.WeixinBridge,
+			WSURL:    func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
+			Logf:     log.Printf,
+		})
+	}
 	ptcstats.Register(r)
 	cookieJar.Register(r)
 	pushSvc.Register(r)
@@ -1046,6 +1061,9 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 	if s.FeishuBrain != nil {
 		s.FeishuBrain.Close()
+	}
+	if s.WeixinBrain != nil {
+		s.WeixinBrain.Close()
 	}
 	if s.Discord != nil {
 		s.Discord.Close()
@@ -1320,6 +1338,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.Personal.ServeNode(w, r)
+		return
+	}
+	if s.WeixinBrain != nil && s.Registry.Enabled(weixin.Group) && r.Method == http.MethodPost && r.URL.Path == weixinbridge.Path && s.fromNode(r) {
+		s.openDB()
+		s.WeixinBrain.ServeNode(w, r)
 		return
 	}
 	if s.FeishuBrain != nil && s.Registry.Enabled(feishu.Group) && r.Method == http.MethodPost && r.URL.Path == feishubridge.Path && s.fromNode(r) {

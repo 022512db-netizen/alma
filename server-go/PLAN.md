@@ -12672,3 +12672,61 @@ log), go-proxy passed, and kill-switch (`ALMA_NODE_FEISHU=1`, no brain
 line) passed. Sabotage: with Go's group reply-to dropped, go mode fails at
 "group" (`/messages` instead of `/messages/om_in3/reply`); go-proxy still
 passes. Restored.
+
+### WeChat (Weixin), as built
+
+- **Ownership, chosen at startup.** Go's `weixinChildEnv` gives the Node
+  child `ALMA_GO_WEIXIN_URL` and `ALMA_GO_WEIXIN_BRAIN=1` only when the
+  weixin group is on and `ALMA_NODE_WEIXIN` is not 1 (inherited values are
+  stripped). Node reads them once (`goWeixinBrain.use`) and deletes them.
+  In brain mode `WeixinBridge.connectWebSocket()` opens no /ws/threads
+  socket; it registers the bridge and posts `/__alma_go/weixin-brain
+  {op:'start'}`.
+- **The reply is a promise.** WeixinBot awaits `handleMessage()` (its
+  typing loop runs meanwhile) and sends what it returns. In brain mode Node
+  keeps `{resolve, reject, media}` under a `reqId` and posts `{op:'message',
+  reqId, conversationId, text, mediaTypes}`. Go settles it with the bridge
+  call `deliver {reqId, text?, mediaFiles?, voiceFile?, tts?}`; a `deliver`
+  without `reqId` (a turn that outlived its watchdog, or a steered turn's
+  adopted reply) is sent by `bot.sendReply`. Node makes the voice buffer
+  (a voice file Go found, or TTS of the text when Go says so).
+- **Go owns:** the `channel_mappings` SQL for weixin and the thread title,
+  the workspace stamp, the turn over `/ws/threads` (source = weixin) and
+  steering a busy thread, the commands (/help, /new, /threads, /thread,
+  /stop, /model), the idle watchdog (5 min, 15 min after a tool call; a
+  detached turn's reply is delivered late, up to 2 h), the early send at
+  the first tool call and the final reply without it, the dedup of a
+  completion, the reply's files (file parts written to tmp, paths in tool
+  output and in the text, audio as a voice file) and the error summaries.
+- **Go → Node: `/__alma_go/weixin-rt {op:'bridge', id, call, args}`**:
+  `deliver`, `send-text` (the early send), `turn-input` (the user parts
+  with the downloaded media), `workspace`, `create-thread`,
+  `update-thread`, `model-choices`, `set-model`.
+- **Stays in Node, with Node as the fallback:** the whole WeixinBot: QR
+  login and credentials, the ilink long poll and its cursor, debounce,
+  context tokens, media download/decrypt (AES, SILK) and transcription,
+  typing tickets, every send and media upload, and TTS. These are the
+  transport and its crypto; the brain needs none of it.
+
+### Contract (`ct_weixin_brain_test.go`, `weixin-brain.golden.txt`)
+
+The test serves a fake ilink API (getupdates hands out the test's
+messages, sendmessage is recorded) and writes `weixin-state/
+credentials.json` pointing at it; nothing reaches ilinkai.weixin.qq.com.
+Steps: a short turn, a long reply ("long full true"), a tool turn (early
+send, then the rest), /help, a message starting with a path (a turn),
+/stop with nothing running, /new, /threads, /thread 2, /thread 9, /model,
+/model 1, a stream error; then the thread titles and LLM turn count.
+
+The `/threads` order is a tie in Node itself (`setActiveChannelMapping`
+stamps the deactivated and the new mapping in the same millisecond), so
+the test checks the list as a set and `/thread 2` against the second
+entry listed; the failing stream's retries are not counted (distinct
+prompts only).
+
+Results: the golden was recorded in node mode on mac1 and matched in node
+mode on WSL. go passed three times out of three (`[WeixinBrain]` lines in
+the log), go-proxy passed and kill-switch (`ALMA_NODE_WEIXIN=1`, no brain
+lines) passed. Sabotage: with Go no longer stripping the early-sent text
+from the final reply, go mode fails at "tool" (`Let me check that
+first.\nChecked: …` instead of `Checked: …`). Restored.

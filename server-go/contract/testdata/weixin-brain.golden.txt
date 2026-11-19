@@ -1,0 +1,18 @@
+short > to="wxid_ct_owner@im.wechat" ctx="ctx-1" type=1 "Short answer from the mock."
+long > to="wxid_ct_owner@im.wechat" ctx="ctx-2" type=1 "Paragraph 1 of the long reply. Sentence 1 keeps the paragraph going. Sentence 1 keeps the paragraph going. Sentence 1 keeps the paragraph going. Sentence 1 keeps the paragraph going. Sentence 1 keeps the paragraph going. Sentence 1 keeps the paragraph going. \n\nParagraph 2 of the long reply. Sentence 2 keeps the paragraph going. Sentence 2 keeps th... (1623 bytes)
+long full true
+tool > to="wxid_ct_owner@im.wechat" ctx="ctx-3" type=1 "Let me check that first."
+tool > to="wxid_ct_owner@im.wechat" ctx="ctx-3" type=1 "Checked: ctwx-tool-ok came back."
+help > to="wxid_ct_owner@im.wechat" ctx="ctx-4" type=1 "👋 Alma 在此！\n\n发送任何消息，我会使用 AI 回复。\n\n命令：\n/new [标题] - 开始新对话\n/threads - 列出你的对话\n/thread <序号> - 切换到某个对话\n/stop - 停止当前生成\n/model [序号|模型] - 显示或切换当前模型"
+path > to="wxid_ct_owner@im.wechat" ctx="ctx-5" type=1 "That path is not a command."
+stop-idle > to="wxid_ct_owner@im.wechat" ctx="ctx-6" type=1 "当前没有活跃的生成任务"
+new > to="wxid_ct_owner@im.wechat" ctx="ctx-7" type=1 "✅ 新对话已创建: \"Second chat\"（继承自 ID…）"
+threads > to="wxid_ct_owner@im.wechat" ctx="ctx-8" type=1 "📋 你的对话：\n\n\n发送 /thread <序号> 切换。" entries ["Second chat ✅" "WeChat: hello ctwx-short"]
+thread > thread (checked below)
+thread 2 is the second listed: true
+thread-bad > to="wxid_ct_owner@im.wechat" ctx="ctx-10" type=1 "没有第 9 个对话，发送 /threads 查看列表。"
+model > to="wxid_ct_owner@im.wechat" ctx="ctx-11" type=1 "🤖 当前模型: MODEL\n\n1. MODEL ✅\n\n发送 /model <序号> 切换。"
+model-pick > to="wxid_ct_owner@im.wechat" ctx="ctx-12" type=1 "✅ 模型已切换为: MODEL"
+fail > to="wxid_ct_owner@im.wechat" ctx="ctx-13" type=1 "⚠️ Generation error:\nGeneration failed after 1 retries: {\n  \"message\": \"upstream blew up mid-stream\",\n  \"type\": \"servererror\",\n  \"code\": \"mockstream_error\"\n}"
+titles ["Second chat" "WeChat: hello ctwx-short"]
+prompts 5
