@@ -40,6 +40,7 @@ func setup(t *testing.T) (*router.Registry, *fakeBridge, string) {
 
 func TestGetReloadPath(t *testing.T) {
 	reg, f, p := setup(t)
+	t.Setenv(GetEnv, "1") // GET as hooksManager answers it
 	w, err := routetest.Do(t, reg, "GET", "/api/hooks", "")
 	if err != nil || w.Code != 200 || w.Body.String() != `{"op":"get"}` {
 		t.Fatalf("get: %v %d %s", err, w.Code, w.Body)
@@ -110,5 +111,67 @@ func TestPutWriteFailureDefers(t *testing.T) {
 	}
 	if len(f.ops) != 0 {
 		t.Fatalf("applied after a failed write: %v", f.ops)
+	}
+}
+
+// GET /api/hooks reads hooks.json as loadConfig does.
+func TestGetFromFile(t *testing.T) {
+	reg, f, p := setup(t)
+	get := func() string {
+		t.Helper()
+		w, err := routetest.Do(t, reg, "GET", "/api/hooks", "")
+		if err != nil {
+			return "defer"
+		}
+		if w.Code != 200 || w.Header().Get("Content-Type") != "application/json; charset=utf-8" {
+			t.Fatalf("%d %q", w.Code, w.Header().Get("Content-Type"))
+		}
+		return w.Body.String()
+	}
+	pj := jsonx.Marshal(p)
+	wrap := func(config string) string { return `{"config":` + config + `,"configPath":` + string(pj) + `}` }
+	write := func(s string) {
+		t.Helper()
+		os.MkdirAll(filepath.Dir(p), 0o777)
+		if err := os.WriteFile(p, []byte(s), 0o666); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// No file: { hooks: {} }.
+	if got := get(); got != wrap(`{"hooks":{}}`) {
+		t.Fatalf("no file: %s", got)
+	}
+	// JSON.parse then JSON.stringify: key order, duplicate keys (the last
+	// value at the first position), number forms.
+	write("{\n \"x\": 1.50, \"hooks\": {\"tool.willExecute\": [{\"matcher\": \"a\", \"hooks\": [{\"type\": \"command\", \"command\": \"echo\", \"timeout\": 1e3}]}]}, \"x\": 2\n}")
+	if got := get(); got != wrap(`{"x":2,"hooks":{"tool.willExecute":[{"matcher":"a","hooks":[{"type":"command","command":"echo","timeout":1000}]}]}}`) {
+		t.Fatalf("object: %s", got)
+	}
+	// A falsy hooks is replaced in place; a missing one is appended.
+	write(`{"hooks": null, "a": 1}`)
+	if got := get(); got != wrap(`{"hooks":{},"a":1}`) {
+		t.Fatalf("null hooks: %s", got)
+	}
+	write(`{"a": 1}`)
+	if got := get(); got != wrap(`{"a":1,"hooks":{}}`) {
+		t.Fatalf("no hooks: %s", got)
+	}
+	if len(f.ops) != 0 {
+		t.Fatalf("asked Node: %v", f.ops)
+	}
+	// What loadConfig reads differently goes to Node.
+	for _, body := range []string{`{"hooks":`, `[1]`, `null`, `"s"`, "{\"a\":\"\\ud800\"}", "{\"a\":\"\xff\"}", "\ufeff{}"} {
+		write(body)
+		if got := get(); got != `{"op":"get"}` {
+			t.Fatalf("%q: %s", body, got)
+		}
+	}
+	os.Remove(p)
+	os.Mkdir(p, 0o777) // a read error
+	if got := get(); got != `{"op":"get"}` {
+		t.Fatalf("read error: %s", got)
+	}
+	if len(f.ops) != 8 {
+		t.Fatalf("ops %v", f.ops)
 	}
 }

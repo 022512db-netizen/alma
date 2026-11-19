@@ -14062,3 +14062,35 @@ top ops are hub broadcasts, so they wait for the hub.
   hub's message_added. context-gauge, goal-busy and goal-set read Node's
   in-memory turn state (the lifecycle work). These wait for the hub and
   lifecycle ports.
+
+## What is left off the hub, and GET /api/hooks in Go (2026-11-20, Node 5eb5b4009)
+
+Tally from the full go-mode WSL run (850 s, all green), the bridge calls
+left once the hub, broadcasts and the turn lifecycle are set aside:
+
+| Node call | calls | cost to port | decision |
+| --- | ---: | --- | --- |
+| mcp-state | 101 | none to port: Go pushes its MCP state to Node for Node's tool sets | goes when tool execution moves (lifecycle) |
+| plugins state / load / activate / deactivate / forget, plugin-providers, execute-command, ui-host | 88 / ~20 each / 87 / 19 / 17 | the plugin JS runtime is Node by design | stays in Node |
+| hooks get | 19 | low: read hooks.json as loadConfig does | **ported (below)** |
+| hooks apply / reload | 19 / few | handlers run in Node's agentExecutor | stays in Node |
+| tts runtime / paths | 11 / 8 | MLX and sherpa engines are native, in-process | stays in Node |
+| presentations/model | 10 | medium-high: a faithful port of the zod schema (11 element types, hex transforms, refinements) plus model.ts | later, if ever |
+| presentation Upsert / preview-render / Review | few | pptxgenjs compile, LibreOffice/renderer | stays in Node |
+| indexInsertedMessage (index-messages 6, inject-added 43) | 49 | high: FTS tokenizing uses jieba for CJK, time clues use the tool model plus src/lib's date grammar, gallery sync lives in the lifecycle turns package | waits for the lifecycle work; jieba and time clues stay in Node until ported |
+| voice transcription | 0 | — | — |
+
+GET /api/hooks: Go reads `~/.config/alma/hooks.json` the way
+hooksManager.loadConfig does (no file → `{ hooks: {} }`; a falsy `hooks`
+becomes `{}` in place) and answers `{ config, configPath }`. The file is
+what hooksManager holds: it loaded it, reloads it 300 ms after a change,
+or was handed the config Go's PUT just wrote. Go is the fresher of the two
+in that 300 ms window. A read error, a parse error, a lone surrogate,
+invalid UTF-8, a BOM or a non-object top level go to Node (loadConfig
+answers `{ hooks: {} }` there, and the file and its memory may differ).
+Kill switch `ALMA_NODE_HOOKS_GET=1`.
+
+Tests: TestGetFromFile (no file, key order, duplicate keys, number forms,
+null/missing hooks, every defer case); contract TestCtHooks*|TestCtB10 in
+node ×2, go ×3, go-proxy and go with the kill switch. Sabotage: dropping
+configPath from Go's answer fails TestCtHooksConfig.

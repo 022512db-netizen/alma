@@ -4,9 +4,10 @@
 // (reloadHooks).
 //
 // hooksManager keeps the parsed config, the registered handlers and the
-// file watcher in Node's memory, so it stays their single owner: GET and
-// reload are answered by it through the bridge (/__alma_go/hooks), with
-// the exact text its res.json would send. PUT validates here, writes
+// file watcher in Node's memory, so it stays their owner: reload is
+// answered by it through the bridge (/__alma_go/hooks), with the exact text
+// its res.json would send. GET reads hooks.json here, the file hooksManager
+// holds (see get); ALMA_NODE_HOOKS_GET=1 asks hooksManager instead. PUT validates here, writes
 // hooks.json here (JSON.stringify(config, null, 2)), then has hooksManager
 // apply the config it was given (saveConfig's reload step). POST
 // /api/hooks/app-will-quit stays in Node: it runs plugin hooks.
@@ -19,10 +20,13 @@ package hooks
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -88,8 +92,61 @@ func (s *Service) send(w http.ResponseWriter, r *http.Request, op string, config
 	return nil
 }
 
+// GetEnv keeps GET /api/hooks with hooksManager in Node.
+const GetEnv = "ALMA_NODE_HOOKS_GET"
+
+// get answers GET /api/hooks from hooks.json, read as hooksManager's
+// loadConfig reads it: a missing file is { hooks: {} }; an object's falsy
+// hooks becomes {} in place. hooksManager holds the last file it loaded (it
+// reloads 300 ms after the file changes) or the config Go's PUT handed it,
+// which Go also wrote to the file, so the file is what it holds. Anything
+// loadConfig would read differently from jsonx goes to Node: a read error,
+// a parse error, a lone surrogate, invalid UTF-8, a top level that is not
+// an object.
 func (s *Service) get(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	if os.Getenv(GetEnv) != "1" {
+		if out, ok := s.readConfig(); ok {
+			httpx.JSON(w, r, 200, out)
+			return nil
+		}
+	}
 	return s.send(w, r, "get", nil)
+}
+
+func (s *Service) readConfig() (*jsonx.Object, bool) {
+	p, ok := s.Path()
+	if !ok {
+		return nil, false
+	}
+	var config *jsonx.Object
+	raw, err := os.ReadFile(p)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		config = jsonx.NewObject()
+		config.Set("hooks", jsonx.NewObject())
+	case err != nil:
+		return nil, false
+	default:
+		if hasSurrogateEscape(raw) || !utf8.Valid(raw) {
+			return nil, false
+		}
+		v, err := jsonx.Parse(raw)
+		if err != nil {
+			return nil, false
+		}
+		o, ok := jsonx.AsObject(v)
+		if !ok {
+			return nil, false
+		}
+		if !jsonx.Truthy(o.Val("hooks")) {
+			o.Set("hooks", jsonx.NewObject())
+		}
+		config = o
+	}
+	out := jsonx.NewObject()
+	out.Set("config", config)
+	out.Set("configPath", p)
+	return out, true
 }
 
 func (s *Service) reload(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
