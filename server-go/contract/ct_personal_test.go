@@ -115,6 +115,31 @@ func TestCtPersonalMainThread(t *testing.T) {
 	assertShape(t, "main deleted", c.get("/api/personal").Want(200).Obj(), obj{"threadId": nil})
 }
 
+// A new main conversation keeps the one it replaced reachable (Lifesign).
+func TestCtPersonalPastMain(t *testing.T) {
+	c := newClient(t)
+	first := ctPersonalMain(t, c)
+	second := ctPersonalMain(t, c)
+	// route: GET /api/personal/past
+	got := c.get("/api/personal/past").Want(200).Obj()
+	assertShape(t, "past", got, obj{"threads": arr{obj{"threadId": "string", "until": "string", "title": "string"}}})
+	threads, _ := got["threads"].([]any)
+	if len(threads) == 0 || dig(threads[0].(map[string]any), "threadId") != first {
+		t.Fatalf("past: newest first should be %s: %v", first, got)
+	}
+	// Made main again, it leaves the list and the one it replaces joins it.
+	c.put("/api/personal/main", map[string]any{"threadId": first}).Want(200)
+	threads, _ = c.get("/api/personal/past").Want(200).Obj()["threads"].([]any)
+	if len(threads) == 0 || dig(threads[0].(map[string]any), "threadId") != second {
+		t.Fatalf("past after switching back: %v", threads)
+	}
+	for _, p := range threads {
+		if dig(p.(map[string]any), "threadId") == first {
+			t.Fatalf("the main conversation is listed as past: %v", threads)
+		}
+	}
+}
+
 func TestCtPersonalInbound(t *testing.T) {
 	c := newClient(t)
 	// No triage model: the fallback rules decide, the same every time.

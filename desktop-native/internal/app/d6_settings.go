@@ -87,7 +87,8 @@ func (a *App) d6OnEvent(ev api.Event) {
 	if ev.Type != "personal_state_changed" {
 		return
 	}
-	a.sb.pers.stale = true // the sidebar's card: a new main thread (sidebar_personal.go)
+	a.sb.pers.stale = true     // the sidebar's card: a new main thread (sidebar_personal.go)
+	a.sb.pers.pastStale = true // and the ones before it (d6_persona.go)
 	if st, ok := a.sw.pages["personal"].(*d6State); ok {
 		st.ovStale, st.runsStal = true, true
 	}
@@ -268,7 +269,9 @@ func (a *App) d6Settings(c *ui.Context, p *theme.Palette) {
 	T := i18n.T
 	st := pageState[d6State](&a.sw, "personal")
 	page := ui.Column(c.Key("d6-page")).Gap(19.5)
-	a.d6Fetch(st, g3Mounted(page))
+	mounted := g3Mounted(page)
+	a.d6Fetch(st, mounted)
+	a.persPastFetch(mounted)
 
 	if st.ovErr {
 		page.Children(func() {
@@ -305,15 +308,28 @@ func (a *App) d6Settings(c *ui.Context, p *theme.Palette) {
 			ui.Row(c).Margin(13, 0, 0, 0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(13).Children(func() {
 				ui.Text(c, T("settings.personal.main", "Main conversation")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Shrink(0)
 				if ov.ThreadID != nil && *ov.ThreadID != "" {
-					if d6SmButton(c.Key("d6-open-main"), p, btnOutline, T("settings.personal.openMain", "Open"), false).Shrink(0).Clicked() {
-						a.d6OpenThread(*ov.ThreadID)
-					}
+					ui.Row(c).AlignItems(ui.Center).Gap(6.5).Shrink(0).Children(func() {
+						busy := a.sb.pers.busy
+						if d6SmButton(c.Key("d6-new-main"), p, btnOutline, T("settings.personal.newMain", "New conversation"), busy).Shrink(0).Clicked() && !busy {
+							a.persNewMain(true) // d6_persona.go
+						}
+						if d6SmButton(c.Key("d6-open-main"), p, btnOutline, T("settings.personal.openMain", "Open"), false).Shrink(0).Clicked() {
+							a.d6OpenThread(*ov.ThreadID)
+						}
+					})
 				} else {
 					ui.Text(c, T("settings.personal.noMain", "Not set yet. Open Alma on your phone, or start one from the Personal home.")).
 						FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Shrink(1).MinWidth(0)
+					busy := a.sb.pers.busy
+					if d6SmButton(c.Key("d6-new-main"), p, btnOutline, T("settings.personal.newMain", "New conversation"), busy).Shrink(0).Clicked() && !busy {
+						a.persNewMain(true)
+					}
 				}
 			})
+			a.d6PastList(c, p) // d6_persona.go
 		})
+
+		a.d6PersonaCard(c, p) // d6_persona.go
 
 		// Waiting for your OK.
 		if len(approvals) > 0 {

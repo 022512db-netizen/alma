@@ -111,6 +111,9 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 	if gtd {
 		w = 182
 	}
+	if t.ID == a.sb.pers.id && !a.selectMode {
+		w = 196 // Alma's card: New conversation, Past conversations (d6_persona.go)
+	}
 	ui.Overlay(c, func() {
 		panel := menuPanel(ui.Column(c.Key("sb-thread-menu")), p, w)
 		h := panel.LayoutBounds().H
@@ -152,6 +155,7 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 				a.mvBatchItems(c, p, item, sub, close) // sidebar_move.go
 				return
 			}
+			a.persMenuItems(c, p, t, item, sub, close) // d6_persona.go
 			if gtd && !a.selectMode {
 				if item("sel", luSquareCheckBig, p.Foreground, i18n.T("sidebar.gtd.selectMode", "Select Mode"), p.Foreground) {
 					a.sbEnterSelect(t.ID)
@@ -340,7 +344,7 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 func (a *App) sbSubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, x, y float32) ui.Element {
 	s := &a.sb
 	w := float32(104)
-	fixed := s.subOpen == "pin" || s.subOpen == "move" || s.subOpen == "bmove"
+	fixed := s.subOpen == "pin" || s.subOpen == "move" || s.subOpen == "bmove" || s.subOpen == "ppast"
 	if fixed {
 		w = 208
 	}
@@ -360,6 +364,8 @@ func (a *App) sbSubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, x, y flo
 		switch s.subOpen {
 		case "snooze":
 			a.ux28SubMenu(c, p, t, fs, close)
+		case "ppast":
+			a.persPastSub(c, p, fs, close) // d6_persona.go
 		case "copy":
 			a.ux37SubMenu(c, p, t, fs, close)
 		case "move", "bmove": // sidebar_move.go

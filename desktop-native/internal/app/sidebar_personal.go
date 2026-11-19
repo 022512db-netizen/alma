@@ -1,8 +1,11 @@
 package app
 
 import (
+	"time"
+
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -16,6 +19,13 @@ type sbPersonal struct {
 	asked bool
 	stale bool // personal_state_changed: read it again
 	ti    int  // its index in a.threads while it shows, else -1
+
+	// The conversations that were main before (d6_persona.go).
+	past      []api.D6PastThread
+	pastIn    bool
+	pastAt    time.Time
+	pastStale bool
+	busy      bool // a new main conversation or Make main is on its way
 }
 
 // sbPersonalFetch reads the main thread once connected, and again after

@@ -52,6 +52,15 @@ export function registerPersonalRoutes(
         }
     });
 
+    // The conversations that were the main one before (a new main conversation keeps them reachable).
+    app.get('/api/personal/past', (_req, res) => {
+        try {
+            res.json({ threads: need().pastMainThreads() });
+        } catch (err) {
+            fail(res, err);
+        }
+    });
+
     app.put('/api/personal/settings', (req, res) => {
         try {
             const body = req.body && typeof req.body === 'object' ? req.body : {};

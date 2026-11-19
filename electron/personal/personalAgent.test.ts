@@ -298,6 +298,30 @@ describe('PersonalAgent', () => {
         return { agent, ...h };
     }
 
+    it('keeps the main conversations it replaced, newest first, and drops the one made main again (Lifesign)', () => {
+        const { agent, threads } = setup();
+        threads.set('second', { title: 'Second' });
+        threads.set('third', { title: 'Third' });
+        expect(agent.pastMainThreads()).toEqual([]);
+        agent.setMainThread('second');
+        agent.setMainThread('second'); // the same one again: nothing replaced
+        agent.setMainThread('third');
+        expect(agent.pastMainThreads().map(p => [p.threadId, p.title])).toEqual([
+            ['second', 'Second'],
+            ['main', 'Alma'],
+        ]);
+        expect(agent.pastMainThreads()[0].until).toMatch(/^\d{4}-\d\d-\d\dT/);
+        // Back to the first one: it leaves the past, the one it replaces joins it.
+        agent.setMainThread('main');
+        expect(agent.pastMainThreads().map(p => p.threadId)).toEqual(['third', 'second']);
+        // The list survives a restart; a deleted conversation ('second' is not on this host) is left out.
+        const h = makeHost();
+        h.threads.set('third', { title: 'Third' });
+        const third = new PersonalAgent(dir);
+        third.attach(h.host);
+        expect(third.pastMainThreads().map(p => p.threadId)).toEqual(['third']);
+    });
+
     it('turns a message sent to the busy main conversation into its own run', async () => {
         const { agent, turns } = setup();
         const run = await agent.dispatchWhileBusy('main', '查一下明天的天气', '/snap/main-1.md');

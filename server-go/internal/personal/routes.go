@@ -39,6 +39,7 @@ func (s *Service) agent() *Agent {
 func (s *Service) Register(r *router.Registry) {
 	r.Handle(http.MethodGet, "/api/personal", Group, false, s.overview)
 	r.Handle(http.MethodPut, "/api/personal/main", Group, true, s.setMain)
+	r.Handle(http.MethodGet, "/api/personal/past", Group, false, s.past)
 	r.Handle(http.MethodPut, "/api/personal/settings", Group, true, s.updateSettings)
 	r.Handle(http.MethodGet, "/api/personal/runs", Group, false, s.runs)
 	r.Handle(http.MethodGet, "/api/personal/runs/:id", Group, false, s.run)
@@ -110,6 +111,23 @@ func (s *Service) setMain(w http.ResponseWriter, r *http.Request, b []byte, over
 		return fail(w, r, err)
 	}
 	httpx.JSON(w, r, 200, a.Overview(r.Context()))
+	return nil
+}
+
+// past is GET /api/personal/past: the conversations that were the main
+// one before.
+func (s *Service) past(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	a, err := s.need()
+	var threads []any
+	if err == nil {
+		threads, err = a.PastMainThreads(r.Context())
+	}
+	if err != nil {
+		return fail(w, r, err)
+	}
+	o := jsonx.NewObject()
+	o.Set("threads", threads)
+	httpx.JSON(w, r, 200, o)
 	return nil
 }
 

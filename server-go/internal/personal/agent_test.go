@@ -312,3 +312,48 @@ func mustQuery(q string) url.Values {
 	}
 	return v
 }
+
+// A new main conversation keeps the ones it replaced reachable: newest
+// first, the one made main again leaves the list, deleted ones are left
+// out, and the list survives a restart (Lifesign).
+func TestPastMainThreads(t *testing.T) {
+	a, h, dir := newAgent(t)
+	s := &Service{Agent: a}
+	if code, body := serve(t, s, "GET", "/api/personal/past", ""); code != 200 || body != `{"threads":[]}` {
+		t.Fatal(code, body)
+	}
+	h.mu.Lock()
+	h.threads["second"] = true
+	h.mu.Unlock()
+	for _, id := range []string{"second", "second", "other"} {
+		if code, body := serve(t, s, "PUT", "/api/personal/main", `{"threadId":"`+id+`"}`); code != 200 {
+			t.Fatal(code, body)
+		}
+	}
+	until := fixedNow.UTC().Format("2006-01-02T15:04:05.000Z")
+	want := `{"threads":[{"threadId":"second","until":"` + until + `","title":"T second"},{"threadId":"main","until":"` + until + `","title":"T main"}]}`
+	if _, body := serve(t, s, "GET", "/api/personal/past", ""); body != want {
+		t.Fatal(body)
+	}
+	if code, _ := serve(t, s, "PUT", "/api/personal/main", `{"threadId":"main"}`); code != 200 {
+		t.Fatal(code)
+	}
+	if _, body := serve(t, s, "GET", "/api/personal/past", ""); !strings.HasPrefix(body, `{"threads":[{"threadId":"other"`) || strings.Contains(body, `"main"`) {
+		t.Fatal(body)
+	}
+	raw, _ := os.ReadFile(filepath.Join(dir, "state.json"))
+	if !strings.Contains(string(raw), `"pastMain":[{"threadId":"second"`) {
+		t.Fatal(string(raw))
+	}
+	h.mu.Lock()
+	delete(h.threads, "second")
+	h.mu.Unlock()
+	b := New(dir, h)
+	list, err := b.PastMainThreads(context.Background())
+	if err != nil || len(list) != 1 || sv(list[0].(*jsonx.Object), "threadId") != "other" {
+		t.Fatal(list, err)
+	}
+	if code, body := serve(t, &Service{}, "GET", "/api/personal/past", ""); code != 503 {
+		t.Fatal(code, body)
+	}
+}

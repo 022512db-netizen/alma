@@ -20,6 +20,9 @@ const (
 	idlePoll     = 1500 * time.Millisecond
 	idleMax      = 5 * time.Minute
 	maxApprovals = 300
+	// maxPastMain is MAX_PAST_MAIN: how many past main conversations are
+	// remembered.
+	maxPastMain = 50
 )
 
 // Error is PersonalError: an HTTP status and a message.
@@ -44,6 +47,9 @@ type state struct {
 	grants       []*jsonx.Object
 	queue        []*jsonx.Object
 	checkInJobID string
+	// pastMain is State.pastMain: the conversations that were the main
+	// one before, oldest first ({threadId, until}).
+	pastMain []*jsonx.Object
 }
 
 // Agent is PersonalAgent: the one owner of state.json.
@@ -119,6 +125,12 @@ func (a *Agent) load() {
 		st.queue = append(st.queue, n)
 	}
 	st.checkInJobID, _ = raw.Val("checkInJobId").(string)
+	for _, p := range objects(raw.Val("pastMain")) {
+		id, _ := p.Val("threadId").(string)
+		if _, ok := p.Val("until").(string); ok && id != "" {
+			st.pastMain = append(st.pastMain, p)
+		}
+	}
 	a.st = st
 }
 
@@ -143,6 +155,9 @@ func (a *Agent) save() {
 	o.Set("queue", list(a.st.queue))
 	if a.st.checkInJobID != "" {
 		o.Set("checkInJobId", a.st.checkInJobID)
+	}
+	if a.st.pastMain != nil {
+		o.Set("pastMain", list(a.st.pastMain))
 	}
 	if err := os.MkdirAll(filepath.Dir(a.file), 0o755); err == nil {
 		tmp := a.file + ".tmp"
@@ -257,6 +272,26 @@ func (a *Agent) SetMainThread(ctx context.Context, threadID string) error {
 		return perr(404, "Thread not found")
 	}
 	s := a.settingsLocked()
+	if prev := s.ThreadID; prev != threadID {
+		// The one it replaces stays reachable (Settings → Personal agent
+		// → Past conversations).
+		past := make([]*jsonx.Object, 0, len(a.st.pastMain)+1)
+		for _, p := range a.st.pastMain {
+			if id := sv(p, "threadId"); id != threadID && id != prev {
+				past = append(past, p)
+			}
+		}
+		if prev != "" {
+			p := jsonx.NewObject()
+			p.Set("threadId", prev)
+			p.Set("until", a.iso())
+			past = append(past, p)
+		}
+		if len(past) > maxPastMain {
+			past = past[len(past)-maxPastMain:]
+		}
+		a.st.pastMain = past
+	}
 	s.ThreadID = threadID
 	a.st.settings = s.JS()
 	a.save()
@@ -264,6 +299,39 @@ func (a *Agent) SetMainThread(ctx context.Context, threadID string) error {
 	a.settingsChanged()
 	a.changed()
 	return nil
+}
+
+// PastMainThreads is pastMainThreads(): the conversations that were the
+// main one before, newest first, each {threadId, until, title}; deleted
+// ones are left out.
+func (a *Agent) PastMainThreads(ctx context.Context) ([]any, error) {
+	a.mu.Lock()
+	host, err := a.need()
+	if err != nil {
+		a.mu.Unlock()
+		return nil, err
+	}
+	main := a.settingsLocked().ThreadID
+	past := append([]*jsonx.Object(nil), a.st.pastMain...)
+	a.mu.Unlock()
+	out := []any{}
+	for i := len(past) - 1; i >= 0; i-- {
+		id := sv(past[i], "threadId")
+		if id == main {
+			continue
+		}
+		meta := host.ThreadMetadata(ctx, id)
+		if meta == nil {
+			continue
+		}
+		title, _ := meta.Val("title").(string)
+		o := jsonx.NewObject()
+		o.Set("threadId", id)
+		o.Set("until", sv(past[i], "until"))
+		o.Set("title", title)
+		out = append(out, o)
+	}
+	return out, nil
 }
 
 // UpdateSettings is updateSettings: a patch over the current settings,

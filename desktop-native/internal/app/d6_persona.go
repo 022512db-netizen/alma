@@ -1,0 +1,295 @@
+package app
+
+import (
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// Alma's persona and her main conversation, from Settings → Personal agent
+// and the sidebar card's menu (Lifesign): the files she is made of
+// (SOUL.md, USER.md, MEMORY.md and the daily notes in ~/.config/alma,
+// persona.go on the server), a new main conversation, and the ones that
+// were main before (GET /api/personal/past).
+
+// d6PersonaDir is ~/.config/alma, where the server reads the persona
+// (server-go/internal/persona). A var: tests point it elsewhere.
+var d6PersonaDir = func() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".config", "alma")
+}
+
+// d6PersonaOpen opens a persona file or folder with the system; a file
+// type nothing opens is shown in its folder instead. A var for tests.
+var d6PersonaOpen = func(p string) error {
+	if err := mygo.Shell.OpenPath(p); err != nil {
+		mygo.Shell.ShowItemInFolder(p)
+	}
+	return nil
+}
+
+// d6PersonaItem is one row of the Persona & memory card.
+type d6PersonaItem struct {
+	key, en, name string
+	dir           bool
+}
+
+var d6PersonaItems = []d6PersonaItem{
+	{"soul", "Personality", "SOUL.md", false},
+	{"user", "About you", "USER.md", false},
+	{"memory", "Long-term memory", "MEMORY.md", false},
+	{"dailyNotes", "Daily notes", "memory", true},
+}
+
+// d6OpenPersona opens it, made empty first when it isn't there yet: the
+// server reads an empty file as none, so nothing changes until the user
+// writes in it.
+func (a *App) d6OpenPersona(it d6PersonaItem) {
+	root := d6PersonaDir()
+	if root == "" {
+		return
+	}
+	p := filepath.Join(root, it.name)
+	if it.dir {
+		if err := os.MkdirAll(p, 0o755); err != nil {
+			a.showError(err.Error())
+			return
+		}
+	} else if _, err := os.Stat(p); os.IsNotExist(err) {
+		if err := os.MkdirAll(root, 0o755); err != nil {
+			a.showError(err.Error())
+			return
+		}
+		f, err := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		if err != nil && !os.IsExist(err) {
+			a.showError(err.Error())
+			return
+		}
+		if f != nil {
+			f.Close()
+		}
+	}
+	if err := d6PersonaOpen(p); err != nil {
+		a.showError(err.Error())
+	}
+}
+
+// d6PersonaCard is the Persona & memory card: one row per file, each
+// with Open. Only for this computer's server: a remote one's files are
+// not here.
+func (a *App) d6PersonaCard(c *ui.Context, p *theme.Palette) {
+	if a.rcRemote() {
+		return
+	}
+	T := i18n.T
+	sCard(c.Key("d6-persona"), p, func() {
+		d6H3(c, p, T("settings.personal.persona", "Persona & memory"))
+		d6Divided(c, p, 9.75, len(d6PersonaItems), func(i int, first bool) {
+			it := d6PersonaItems[i]
+			row := ui.Row(c.Key("d6-persona-"+it.key)).AlignItems(ui.Center).Gap(13).Padding(6.5, 0)
+			if !first {
+				row.BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
+			}
+			row.Children(func() {
+				ui.Row(c).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center).Gap(6.5).Children(func() {
+					d6Sm(c, p, T("settings.personal."+it.key, it.en)).Shrink(0)
+					name := it.name
+					if it.dir {
+						name += "/"
+					}
+					d6Xs(c, p, name).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+				})
+				if d6SmButton(c.Key("open"), p, btnOutline, T("settings.personal.openMain", "Open"), false).Shrink(0).Clicked() {
+					a.d6OpenPersona(it)
+				}
+			})
+		})
+	})
+}
+
+// persPastFetch reads the past main conversations: once, again after the
+// personal agent's state changed, and on a Settings mount past the dedupe.
+func (a *App) persPastFetch(mounted bool) {
+	s := &a.sb.pers
+	client := a.client
+	if client == nil || s.pastIn {
+		return
+	}
+	if s.pastAt.IsZero() || s.pastStale || mounted && time.Since(s.pastAt) >= d6Dedupe {
+		s.pastIn, s.pastAt, s.pastStale = true, time.Now(), false
+		go func() {
+			list, err := client.PersonalPast(a.ctx)
+			a.update(func() {
+				a.sb.pers.pastIn = false
+				if err == nil {
+					a.sb.pers.past = list
+				}
+			})
+		}()
+	}
+}
+
+// persMakeMain is PUT /api/personal/main: id becomes Alma's conversation.
+// The card follows at once; the server's personal_state_changed refreshes
+// the rest.
+func (a *App) persMakeMain(id string) {
+	client := a.client
+	if client == nil || id == "" || a.sb.pers.busy {
+		return
+	}
+	a.sb.pers.busy = true
+	go func() {
+		_, err := client.SetPersonalMainThread(a.ctx, id)
+		a.update(func() {
+			a.persMainSet(id, err)
+		})
+	}()
+}
+
+// persMainSet takes a new main thread into the card and the lists.
+func (a *App) persMainSet(id string, err error) {
+	s := &a.sb.pers
+	s.busy = false
+	if err != nil {
+		a.showError(err.Error())
+		return
+	}
+	s.pastStale, s.stale = true, true
+	if st, ok := a.sw.pages["personal"].(*d6State); ok {
+		st.ovStale = true
+	}
+	if s.id != id {
+		s.id = id
+		a.sbTouch()
+	}
+}
+
+// persNewMain starts a new main conversation: a new thread, made main,
+// opened. The old one stays a chat of its own and is listed under Past
+// conversations. From Settings, the window closes first, as Open does.
+func (a *App) persNewMain(fromSettings bool) {
+	client := a.client
+	if client == nil || a.sb.pers.busy {
+		return
+	}
+	a.sb.pers.busy = true
+	model := a.pickModelFor(a.sb.pers.id)
+	go func() {
+		body := map[string]any{"title": api.NewThreadTitle}
+		if model != "" {
+			body["model"] = model
+		}
+		t, err := client.CreateThread(a.ctx, body)
+		if err == nil {
+			_, err = client.SetPersonalMainThread(a.ctx, t.ID)
+		}
+		a.update(func() {
+			if err != nil {
+				a.persMainSet("", err)
+				return
+			}
+			a.mergeThreadMeta(*t)
+			a.persMainSet(t.ID, nil)
+			ts := a.state(t.ID)
+			if ts.data == nil {
+				ts.data = &api.ThreadWithMessages{Thread: *t}
+			}
+			if fromSettings {
+				a.closeSettings()
+			}
+			a.pushNav(t.ID)
+			a.current = t.ID
+			ts.entryFence = nowMs()
+			if fromSettings {
+				a.menusShowWindow()
+			}
+		})
+	}()
+}
+
+// d6PastList is the Past conversations rows under the main one: the
+// title, when it stopped being main, Open and Make main.
+func (a *App) d6PastList(c *ui.Context, p *theme.Palette) {
+	past := a.sb.pers.past
+	if len(past) == 0 {
+		return
+	}
+	T := i18n.T
+	ui.Column(c.Key("d6-past")).Margin(13, 0, 0, 0).Children(func() {
+		d6Xs(c, p, T("settings.personal.past", "Past conversations"))
+		d6Divided(c, p, 3.25, len(past), func(i int, first bool) {
+			pt := past[i]
+			row := ui.Row(c.Key("d6-past-"+pt.ThreadID)).AlignItems(ui.Center).Gap(9.75).Padding(6.5, 0)
+			if !first {
+				row.BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
+			}
+			row.Children(func() {
+				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+					title := pt.Title
+					if title == "" {
+						title = api.NewThreadTitle
+					}
+					d6Sm(c, p, title).MaxLines(1).Ellipsis("…")
+					d6Xs(c, p, d6When(pt.Until))
+				})
+				if d6SmButton(c.Key("open"), p, btnOutline, T("settings.personal.openMain", "Open"), false).Shrink(0).Clicked() {
+					a.d6OpenThread(pt.ThreadID)
+				}
+				busy := a.sb.pers.busy
+				if d6SmButton(c.Key("make"), p, btnOutline, T("settings.personal.makeMain", "Make main"), busy).Shrink(0).Clicked() && !busy {
+					a.persMakeMain(pt.ThreadID)
+				}
+			})
+		})
+	})
+}
+
+// persMenuItems are the card's own items at the top of its context menu:
+// New conversation and Past conversations.
+func (a *App) persMenuItems(c *ui.Context, p *theme.Palette, t *api.Thread, item func(string, *ui.SVG, ui.Color, string, ui.Color) bool, sub func(string, *ui.SVG, string), close func()) {
+	if t.ID == "" || t.ID != a.sb.pers.id || a.selectMode {
+		return
+	}
+	a.persPastFetch(false)
+	if item("pnew", luSquarePen, p.Foreground, i18n.T("settings.personal.newMain", "New conversation"), p.Foreground) {
+		a.persNewMain(false)
+		close()
+	}
+	if len(a.sb.pers.past) > 0 {
+		sub("ppast", artGIHistory, i18n.T("settings.personal.past", "Past conversations"))
+	}
+	menuSeparator(c, p)
+}
+
+// persPastSub is the Past conversations submenu: a pick opens it.
+func (a *App) persPastSub(c *ui.Context, p *theme.Palette, fs func(ui.Element) ui.Element, close func()) {
+	for _, pt := range a.sb.pers.past {
+		title := pt.Title
+		if title == "" {
+			title = api.NewThreadTitle
+		}
+		b := ui.ButtonBase(c.Key("past-"+pt.ThreadID)).MinHeight(26).Radius(radiusSm).Padding(4.875, 6.5).Gap(6.5).AlignItems(ui.Center).Label(title).Margin(0, 0, 1.625, 0).FocusRing(false)
+		fs(b)
+		if b.Hovered() || b.FocusVisible() {
+			b.Background(p.Muted)
+		}
+		b.Children(func() {
+			ui.Icon(c, luMessageSquare).Size(14, 14).TextColor(p.MutedForeground).Shrink(0)
+			ui.Text(c, title).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+		})
+		if b.Clicked() {
+			a.ux21OpenRow(pt.ThreadID)
+			close()
+		}
+	}
+}

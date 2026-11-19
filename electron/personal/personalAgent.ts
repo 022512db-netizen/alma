@@ -161,7 +161,23 @@ interface State {
     queue: PendingNotice[];
     /** The "Check in" routine this agent keeps for the main conversation. */
     checkInJobId?: string;
+    /** Conversations that were the main one before, oldest first: a new main conversation keeps the old ones reachable. */
+    pastMain?: PastMain[];
 }
+
+/** A conversation that was the main one until `until`. */
+export interface PastMain {
+    threadId: string;
+    until: string;
+}
+
+/** A past main conversation as GET /api/personal/past lists it. */
+export interface PastMainThread extends PastMain {
+    title: string;
+}
+
+/** How many past main conversations are remembered. */
+const MAX_PAST_MAIN = 50;
 
 /** Stored on a report / approval message so clients can draw it as a card. */
 export interface PersonalNoticeMeta {
@@ -405,6 +421,13 @@ export class PersonalAgent implements PersonalAgentApi {
     setMainThread(threadId: string): void {
         const host = this.need();
         if (!host.threadExists(threadId)) throw new PersonalError(404, 'Thread not found');
+        const prev = this.settings().threadId;
+        if (prev !== threadId) {
+            // The one it replaces stays reachable (Settings → Personal agent → Past conversations).
+            const past = (this.state.pastMain ?? []).filter(p => p.threadId !== threadId && p.threadId !== prev);
+            if (prev) past.push({ threadId: prev, until: new Date().toISOString() });
+            this.state.pastMain = past.slice(-MAX_PAST_MAIN);
+        }
         this.state.settings = { ...this.settings(), threadId };
         this.save();
         this.syncCheckIn();
@@ -425,6 +448,20 @@ export class PersonalAgent implements PersonalAgentApi {
         this.syncCheckIn();
         this.changed();
         return next;
+    }
+
+    /** The conversations that were the main one before, newest first; deleted ones are left out. */
+    pastMainThreads(): PastMainThread[] {
+        const host = this.need();
+        const main = this.settings().threadId;
+        const out: PastMainThread[] = [];
+        for (const p of [...(this.state.pastMain ?? [])].reverse()) {
+            if (p.threadId === main) continue;
+            const meta = host.threadMetadata(p.threadId);
+            if (!meta) continue;
+            out.push({ threadId: p.threadId, until: p.until, title: typeof meta.title === 'string' ? meta.title : '' });
+        }
+        return out;
     }
 
     spentToday(): number {
@@ -1731,6 +1768,9 @@ export class PersonalAgent implements PersonalAgentApi {
                 // Progress cards are gone; one queued by an older version stays unsaid.
                 queue: Array.isArray(raw.queue) ? raw.queue.filter((n: PendingNotice) => n?.meta?.type !== 'progress') : [],
                 checkInJobId: typeof raw.checkInJobId === 'string' ? raw.checkInJobId : undefined,
+                pastMain: Array.isArray(raw.pastMain)
+                    ? raw.pastMain.filter((p: PastMain) => typeof p?.threadId === 'string' && p.threadId && typeof p.until === 'string')
+                    : undefined,
             };
         } catch {
             // First run, or an unreadable file: start empty.

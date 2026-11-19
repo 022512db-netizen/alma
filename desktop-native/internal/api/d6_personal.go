@@ -159,3 +159,24 @@ func (c *Client) PersonalDecide(ctx context.Context, id, decision string) (*D6Ap
 	}
 	return &out, nil
 }
+
+// D6PastThread is PastMainThread: a conversation that was the main one
+// until Until.
+type D6PastThread struct {
+	ThreadID string `json:"threadId"`
+	Until    string `json:"until"`
+	Title    string `json:"title"`
+}
+
+// PersonalPast is GET /api/personal/past: the conversations that were the
+// main one before, newest first. A server older than the list answers 404:
+// none.
+func (c *Client) PersonalPast(ctx context.Context) ([]D6PastThread, error) {
+	var out struct {
+		Threads []D6PastThread `json:"threads"`
+	}
+	if err := c.do(ctx, "GET", "/api/personal/past", nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Threads, nil
+}
