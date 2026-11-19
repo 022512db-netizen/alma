@@ -7,6 +7,11 @@ package app
 // from the menu of a picked row in Select Mode (GTD's batch menu
 // included). A move is the CLI's PUT /api/threads/:id {workspaceId}: the
 // server broadcasts thread_updated, so other windows and phones follow.
+//
+// Back to Uncategorized (Discord, Lifesign): once in a project a thread
+// could not leave it. The submenu ends with Uncategorized whenever a
+// thread it moves is in a project; picking it is PUT {workspaceId: null},
+// which both the Go server and Node's updateThread write as NULL.
 
 import (
 	"sort"
@@ -20,6 +25,8 @@ import (
 )
 
 var luFolderInput = lucide(`<path d="M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1"></path><path d="M2 13h10"></path><path d="m9 16 3-3-3-3"></path>`)
+
+var luFolderMinus = lucide(`<path d="M9 13h6"></path><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"></path>`)
 
 func mvLabel() string { return i18n.T("sidebar.contextMenu.moveToProject", "Move to project") }
 
@@ -60,11 +67,36 @@ func (a *App) mvCurrent(t *api.Thread) string {
 	return a.ux39Root(*t.WorkspaceID)
 }
 
+// mvInProject reports whether t files under a project it can leave for
+// Uncategorized: a listed one, not a chat's temporary folder.
+func (a *App) mvInProject(t *api.Thread) bool {
+	cur := a.mvCurrent(t)
+	if cur == "" {
+		return false
+	}
+	ws := a.sbWorkspace(cur)
+	return ws != nil && !ws.IsTemporary
+}
+
+// mvAnyInProject reports whether a thread of ids is in a project.
+func (a *App) mvAnyInProject(ids []string) bool {
+	for _, id := range ids {
+		if a.mvInProject(a.threadByID(id)) {
+			return true
+		}
+	}
+	return false
+}
+
 // mvOffer reports whether t's menu has Move to project: some project other
-// than its own, and no turn running in it.
+// than its own, or Uncategorized for one in a project; no turn running in
+// it.
 func (a *App) mvOffer(t *api.Thread) bool {
 	if t == nil || a.generating[t.ID] {
 		return false
+	}
+	if a.mvInProject(t) {
+		return true
 	}
 	cur := a.mvCurrent(t)
 	for _, ws := range a.mvProjects() {
@@ -75,27 +107,41 @@ func (a *App) mvOffer(t *api.Thread) bool {
 	return false
 }
 
-// mvMove moves threads to project wsID, here at once and on the server; a
-// move of the selection leaves Select Mode.
+// mvMove moves threads to project wsID ("" for Uncategorized), here at
+// once and on the server; a move of the selection leaves Select Mode.
 func (a *App) mvMove(ids []string, wsID string) {
-	ws := a.sbWorkspace(wsID)
-	if ws == nil {
-		return
+	var ws *api.Workspace
+	if wsID != "" {
+		if ws = a.sbWorkspace(wsID); ws == nil {
+			return
+		}
 	}
 	n := 0
 	for _, id := range ids {
 		t := a.threadByID(id)
-		if t == nil || a.generating[id] || a.mvCurrent(t) == wsID {
+		if t == nil || a.generating[id] {
 			continue
 		}
-		v := wsID
-		t.WorkspaceID = &v
+		var v *string
+		var patch any // null: no project
+		if wsID == "" {
+			if !a.mvInProject(t) {
+				continue
+			}
+		} else {
+			if a.mvCurrent(t) == wsID {
+				continue
+			}
+			s := wsID
+			v, patch = &s, wsID
+		}
+		t.WorkspaceID = v
 		if ts := a.states[id]; ts != nil && ts.data != nil {
 			next := *ts.data
-			next.WorkspaceID = &v
+			next.WorkspaceID = v
 			ts.data = &next
 		}
-		a.sbUpdateThread(id, map[string]any{"workspaceId": wsID, "skipUpdatedAt": true})
+		a.sbUpdateThread(id, map[string]any{"workspaceId": patch, "skipUpdatedAt": true})
 		n++
 	}
 	if a.selectMode && (len(ids) > 1 || len(ids) == 1 && a.selected[ids[0]]) {
@@ -105,12 +151,19 @@ func (a *App) mvMove(ids []string, wsID string) {
 		return
 	}
 	a.sbTouch()
-	a.showSuccess(i18n.T("sidebar.contextMenu.movedToProject", "Moved to {{name}}", "name", sbWsName(ws)), "")
+	name := mvUncatLabel()
+	if ws != nil {
+		name = sbWsName(ws)
+	}
+	a.showSuccess(i18n.T("sidebar.contextMenu.movedToProject", "Moved to {{name}}", "name", name), "")
 }
 
-// mvItems lists the projects, cur checked and not pickable; pick gets the
-// chosen one. wrap lets the caller hook each item (keyboard focus).
-func (a *App) mvItems(c *ui.Context, p *theme.Palette, cur string, wrap func(key string, b ui.Element) ui.Element, pick func(id string)) {
+func mvUncatLabel() string { return i18n.T("sidebar.project.uncategorized", "Uncategorized") }
+
+// mvItems lists the projects, cur checked and not pickable, then
+// Uncategorized when uncat; pick gets the chosen one ("" Uncategorized).
+// wrap lets the caller hook each item (keyboard focus).
+func (a *App) mvItems(c *ui.Context, p *theme.Palette, cur string, uncat bool, wrap func(key string, b ui.Element) ui.Element, pick func(id string)) {
 	list := a.mvProjects()
 	ui.Scroll(c.Key("mv-list")).MaxHeight(300).Children(func() {
 		for _, ws := range list {
@@ -128,6 +181,14 @@ func (a *App) mvItems(c *ui.Context, p *theme.Palette, cur string, wrap func(key
 			}
 		}
 	})
+	if uncat {
+		if len(list) > 0 {
+			menuSeparator(c, p)
+		}
+		if wrap("mv-uncat", sbMenuItem(c, p, "mv-uncat", luFolderMinus, p.MutedForeground, mvUncatLabel(), p.Foreground, nil)).Clicked() {
+			pick("")
+		}
+	}
 }
 
 // mvSelRowMenu opens the selection's menu on a Select Mode row's
@@ -146,7 +207,7 @@ func (a *App) mvSelRowMenu(row ui.Element, id string) {
 // Move to project, the bar's Favorite and Delete.
 func (a *App) mvBatchItems(c *ui.Context, p *theme.Palette, item func(key string, icon *ui.SVG, iconFg ui.Color, label string, fg ui.Color) bool, sub func(key string, icon *ui.SVG, label string), close func()) {
 	ids := a.sbSelectedIDs()
-	if len(a.mvProjects()) > 0 {
+	if len(a.mvProjects()) > 0 || a.mvAnyInProject(ids) {
 		sub("bmove", luFolderInput, mvLabel())
 	}
 	if item("bfav", luStar, p.Foreground, sbSelFavLabel(a.sbAllFavorited(ids)), p.Foreground) {

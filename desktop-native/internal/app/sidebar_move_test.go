@@ -231,3 +231,85 @@ func TestMoveToProjectSelection(t *testing.T) {
 		}
 	}
 }
+
+// TestMoveToUncategorizedMenu (Lifesign): a thread in a project leaves it
+// from Move to project's Uncategorized — PUT {workspaceId: null} — and a
+// thread in no project is not offered it.
+func TestMoveToUncategorizedMenu(t *testing.T) {
+	a, puts := mvSeed(t)
+	tt := ui.NewTester(a.View, 1200, 800)
+	tt.SetScale(2)
+	mvFrames(tt, 3)
+	sub := mvOpenSub(t, tt, a, "Harbor notes")
+	u := sub("Uncategorized")
+	if l := sub("Lantern"); u.Y <= l.Y {
+		t.Fatalf("Uncategorized %v is not below the projects (Lantern %v)", u, l)
+	}
+	a.toasts = nil
+	mvFrames(tt, 2)
+	mvShot(t, tt, "move-to-uncategorized-menu")
+	tt.Move(u.X+u.W/2, u.Y+u.H/2)
+	mvFrames(tt, 2)
+	tt.ClickAt(u.X+u.W/2, u.Y+u.H/2)
+	mvFrames(tt, 3)
+	got := mvWait(t, puts)
+	if v, has := got.body["workspaceId"]; got.id != "t2" || !has || v != nil {
+		t.Fatalf("PUT %s %v", got.id, got.body)
+	}
+	if th := a.threadByID("t2"); th.WorkspaceID != nil {
+		t.Fatalf("the thread is still in %q", *th.WorkspaceID)
+	}
+	if a.sb.menu != nil {
+		t.Fatal("the menu stayed open")
+	}
+
+	// Loose chat is in no project: its submenu has only the projects.
+	a.sb.menu, a.sb.subOpen = nil, ""
+	mvFrames(tt, 10)
+	mvOpenSub(t, tt, a, "Loose chat")
+	m, _ := tt.Find("Move to project")
+	for _, r := range tt.FindAll("Uncategorized") {
+		if r.X > m.X+m.W-8 {
+			t.Fatal("Uncategorized offered to a thread in no project")
+		}
+	}
+}
+
+// TestMoveToUncategorizedSelection: a selection's Uncategorized takes the
+// picked threads that are in a project out of it, and leaves the others.
+func TestMoveToUncategorizedSelection(t *testing.T) {
+	for _, mode := range []string{"", "project"} {
+		a, puts := mvSeed(t)
+		if mode != "" {
+			a.sidebarMode = mode
+		}
+		a.selectMode = true
+		a.selected = map[string]bool{"t1": true}
+		tt := ui.NewTester(a.View, 1200, 800)
+		tt.SetScale(2)
+		mvFrames(tt, 3)
+		sub := mvOpenSub(t, tt, a, "Loose chat")
+		if a.sb.subOpen != "bmove" {
+			t.Fatalf("%s: submenu %q", mode, a.sb.subOpen)
+		}
+		u := sub("Uncategorized")
+		a.toasts = nil
+		mvFrames(tt, 2)
+		mvShot(t, tt, "move-to-uncategorized-selection"+mode)
+		tt.Move(u.X+u.W/2, u.Y+u.H/2)
+		mvFrames(tt, 2)
+		tt.ClickAt(u.X+u.W/2, u.Y+u.H/2)
+		p := mvWait(t, puts)
+		if v, has := p.body["workspaceId"]; p.id != "t1" || !has || v != nil {
+			t.Fatalf("%s: PUT %s %v", mode, p.id, p.body)
+		}
+		select {
+		case p := <-puts:
+			t.Fatalf("%s: moved a thread in no project: %v", mode, p)
+		case <-time.After(200 * time.Millisecond):
+		}
+		if a.threadByID("t1").WorkspaceID != nil || a.selectMode {
+			t.Fatalf("%s: t1 %v, Select Mode %v", mode, a.threadByID("t1").WorkspaceID, a.selectMode)
+		}
+	}
+}

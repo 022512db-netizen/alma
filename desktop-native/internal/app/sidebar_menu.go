@@ -367,7 +367,7 @@ func (a *App) sbSubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, x, y flo
 			if s.subOpen == "bmove" {
 				ids, cur = a.sbSelectedIDs(), ""
 			}
-			a.mvItems(c, p, cur, func(_ string, b ui.Element) ui.Element { return fs(b) }, func(id string) {
+			a.mvItems(c, p, cur, a.mvAnyInProject(ids), func(_ string, b ui.Element) ui.Element { return fs(b) }, func(id string) {
 				a.mvMove(ids, id)
 				close()
 			})
