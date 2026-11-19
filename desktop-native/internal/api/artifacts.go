@@ -289,9 +289,16 @@ func (c *Client) ArtFetchBytes(ctx context.Context, u string, limit int64) ([]by
 	return io.ReadAll(io.LimitReader(resp.Body, limit))
 }
 
-// ArtTouch creates an empty file.
-func (c *Client) ArtTouch(ctx context.Context, id, path string) error {
-	return c.do(ctx, http.MethodPost, artWS(id)+"/files/touch", map[string]any{"filePath": path}, nil)
+// ArtTouch creates an empty file, and its folders; created is false when
+// one was there already, which it leaves as it was.
+func (c *Client) ArtTouch(ctx context.Context, id, path string) (created bool, err error) {
+	var out struct {
+		Created *bool `json:"created"`
+	}
+	if err := c.do(ctx, http.MethodPost, artWS(id)+"/files/touch", map[string]any{"filePath": path}, &out); err != nil {
+		return false, err
+	}
+	return out.Created == nil || *out.Created, nil
 }
 
 // ArtMkdir creates a directory.

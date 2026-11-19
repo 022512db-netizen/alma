@@ -3809,9 +3809,15 @@
             "revealInExplorer": "Reveal in File Explorer",
             "copyRelativePath": "Copy Relative Path",
             "copyAbsolutePath": "Copy Absolute Path",
+            "newFile": "New File",
             "newFolder": "New Folder",
             "delete": "Delete",
             "deleteConfirm": "Are you sure you want to delete \"{{name}}\"?"
+        },
+        "newFileDialog": {
+            "title": "New File",
+            "placeholder": "Enter file name",
+            "exists": "\"{{name}}\" already exists."
         },
         "newFolderDialog": {
             "title": "New Folder",

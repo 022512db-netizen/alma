@@ -3698,9 +3698,15 @@
             "revealInExplorer": "エクスプローラーで表示",
             "copyRelativePath": "相対パスをコピー",
             "copyAbsolutePath": "絶対パスをコピー",
+            "newFile": "新しいファイル",
             "newFolder": "新しいフォルダ",
             "delete": "削除",
             "deleteConfirm": "\"{{name}}\" を削除してもよろしいですか？"
+        },
+        "newFileDialog": {
+            "title": "新しいファイル",
+            "placeholder": "ファイル名を入力",
+            "exists": "\"{{name}}\" は既に存在します。"
         },
         "newFolderDialog": {
             "title": "新しいフォルダ",

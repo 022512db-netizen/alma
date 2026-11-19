@@ -47,6 +47,7 @@ type artFilesState struct {
 	renameVal  string
 	renamePres presence
 	mkdirOpen  bool
+	mkdirFile  bool // New File: an empty file rather than a folder
 	mkdirDir   string
 	mkdirVal   string
 	mkdirPres  presence

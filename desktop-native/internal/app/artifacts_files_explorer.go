@@ -1,11 +1,12 @@
 package app
 
 // FileExplorer.tsx: the EXPLORER header and its actions, the filter row,
-// the tree with its context menus, and the rename / new folder / delete
-// dialogs.
+// the tree with its context menus, and the rename / new file / new folder
+// / delete dialogs.
 
 import (
 	"context"
+	"errors"
 	"path"
 	"runtime"
 	"strconv"
@@ -208,8 +209,11 @@ func (a *App) artTree(c *ui.Context, p *theme.Palette, s *artState) {
 
 	sc := ui.Scroll(c.Key("art-tree")).Grow(1).FillWidth().MinHeight(0).TrackScroll(&st.scroll)
 	sc.ContextMenu(func(m *ui.Menu) {
+		if m.Item(i18n.T("fileExplorer.contextMenu.newFile", "New File")).Chosen() {
+			a.artAskNew(s, "", true)
+		}
 		if m.Item(i18n.T("fileExplorer.contextMenu.newFolder", "New Folder")).Chosen() {
-			a.artAskMkdir(s, "")
+			a.artAskNew(s, "", false)
 		}
 		if st.clip.path != "" {
 			if m.Item(i18n.T("fileExplorer.contextMenu.paste", "Paste")).Chosen() {
@@ -344,8 +348,11 @@ func (a *App) artRowMenu(c *ui.Context, m *ui.Menu, s *artState, n *api.ArtFileN
 		}
 	}
 	if dir {
+		if m.Item(i18n.T("fileExplorer.contextMenu.newFile", "New File")).Chosen() {
+			a.artAskNew(s, n.Path, true)
+		}
 		if m.Item(i18n.T("fileExplorer.contextMenu.newFolder", "New Folder")).Chosen() {
-			a.artAskMkdir(s, n.Path)
+			a.artAskNew(s, n.Path, false)
 		}
 	}
 	m.Separator()
@@ -399,10 +406,11 @@ func (a *App) artMentionPath(s *artState, p string) {
 	a.draft[key] += token + " "
 }
 
-// artAskMkdir opens the new folder dialog in dir ("" = the root).
-func (a *App) artAskMkdir(s *artState, dir string) {
+// artAskNew opens the new file (file) or new folder dialog in dir ("" =
+// the root).
+func (a *App) artAskNew(s *artState, dir string, file bool) {
 	st := &s.files
-	st.mkdirOpen, st.mkdirDir, st.mkdirVal = true, dir, ""
+	st.mkdirOpen, st.mkdirFile, st.mkdirDir, st.mkdirVal = true, file, dir, ""
 }
 
 // artJoin joins a workspace dir and a name.
@@ -465,7 +473,8 @@ func (a *App) artPaste(s *artState, dir string) {
 	})
 }
 
-// artFileDialogs builds the rename, new folder and delete dialogs.
+// artFileDialogs builds the rename, new file / new folder and delete
+// dialogs.
 func (a *App) artFileDialogs(c *ui.Context, p *theme.Palette, s *artState) {
 	st := &s.files
 
@@ -523,26 +532,48 @@ func (a *App) artFileDialogs(c *ui.Context, p *theme.Palette, s *artState) {
 		})
 	})
 
-	// New folder
+	// New file / new folder
 	mkdirOK := strings.TrimSpace(st.mkdirVal) != ""
 	doMkdir := func() {
 		if !mkdirOK {
 			return
 		}
-		dir, name := st.mkdirDir, strings.TrimSpace(st.mkdirVal)
+		dir, name, file := st.mkdirDir, strings.TrimSpace(st.mkdirVal), st.mkdirFile
 		st.mkdirOpen = false
+		target := artJoin(dir, name)
 		a.artFileOp(s, func(ctx context.Context, c *api.Client, id string) error {
-			return c.ArtMkdir(ctx, id, artJoin(dir, name))
+			if !file {
+				return c.ArtMkdir(ctx, id, target)
+			}
+			created, err := c.ArtTouch(ctx, id, target)
+			if err == nil && !created {
+				err = errors.New(i18n.T("fileExplorer.newFileDialog.exists", `"{{name}}" already exists.`, "name", name))
+			}
+			return err
 		}, func() {
 			if dir != "" {
 				st.expanded[dir] = true
 			}
+			if file {
+				// The new file opens, its folders open and its row shows.
+				for d := path.Dir(target); d != "." && d != "/" && d != ""; d = path.Dir(d) {
+					st.expanded[d] = true
+				}
+				st.reveal = target
+				a.artSelectFile(s, target)
+			}
 		})
 	}
+	title, placeholder := i18n.T("fileExplorer.newFolderDialog.title", "New Folder"),
+		i18n.T("fileExplorer.newFolderDialog.placeholder", "Enter folder name")
+	if st.mkdirFile {
+		title, placeholder = i18n.T("fileExplorer.newFileDialog.title", "New File"),
+			i18n.T("fileExplorer.newFileDialog.placeholder", "Enter file name")
+	}
 	g3Dialog(c, p, "art-mkdir", &st.mkdirPres, st.mkdirOpen, func() { st.mkdirOpen = false }, func() {
-		g3DialogHeader(c, p, i18n.T("fileExplorer.newFolderDialog.title", "New Folder"))
+		g3DialogHeader(c, p, title)
 		ui.Column(c).Padding(3.25, 16.25).Children(func() {
-			in := g5Input(c.Key("mkdir-in"), p, &st.mkdirVal, i18n.T("fileExplorer.newFolderDialog.placeholder", "Enter folder name"))
+			in := g5Input(c.Key("mkdir-in"), p, &st.mkdirVal, placeholder)
 			if st.mkdirPres.entering {
 				in.Focus()
 			}

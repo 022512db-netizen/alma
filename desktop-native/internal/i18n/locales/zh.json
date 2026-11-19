@@ -3807,9 +3807,15 @@
             "revealInExplorer": "在资源管理器中显示",
             "copyRelativePath": "复制相对路径",
             "copyAbsolutePath": "复制绝对路径",
+            "newFile": "新建文件",
             "newFolder": "新建文件夹",
             "delete": "删除",
             "deleteConfirm": "确定要删除 \"{{name}}\" 吗？"
+        },
+        "newFileDialog": {
+            "title": "新建文件",
+            "placeholder": "输入文件名称",
+            "exists": "\"{{name}}\" 已存在。"
         },
         "newFolderDialog": {
             "title": "新建文件夹",
