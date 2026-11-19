@@ -755,7 +755,9 @@ function preparedForWire(prepared: PreparedTurnRequest, perfOffsetMs: number, ap
         contextWindow: prepared.contextWindow ?? null,
         uiMessagesForCompaction: toWire(prepared.uiMessagesForCompaction),
         turnVisionInput: prepared.turnVisionInput ?? null,
-        modelMessages: toWire(prepared.modelMessages),
+        // As JSON: the provider request JSON.stringifies these, so a tool
+        // output's undefined field is left out, never sent as null.
+        modelMessages: toWire(prepared.modelMessages, undefined, true),
         insertOptions: toWire(prepared.insertOptions),
         modelSupportsReasoning: prepared.modelSupportsReasoning,
         modelServiceTiers: prepared.modelServiceTiers ?? null,

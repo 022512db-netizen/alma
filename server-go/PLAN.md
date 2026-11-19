@@ -10842,6 +10842,33 @@ handed back to /turn/tool.
   ct_turn_activity_test.go (three greetings, a question, a greeting with
   the recorder off; the digest + hint section of the user message and the
   capability section of the system prompt).
+- turn/prepare, seventeenth piece: the history conversion
+  (go-bridge(turnhistory), from Node 20dae1ea0). POST /__alma_go/turn/history
+  (turns/history.go, electron/turn-history.ts) takes the turn's UI messages
+  (after memory / compaction / plugin hooks), the selected tools whose
+  toModelOutput is read.ts's (tagged NATIVE_TOOL 'Read'), the turn's
+  visionInput and gallery_cache, and answers the model messages:
+  normalizeMessagesForConversion (output limits, the PTC inner-call strip,
+  duplicate toolCallIds, interrupted / permission-denied / approval tool
+  states, blank text, hollow assistants), rehydrateToolImagesForModel,
+  convertToModelMessages with Read's toModelOutput (corrupted payloads,
+  the not-loaded notices) and withSanitizedModelMessages. Stays in Node,
+  whoever converted: saving the user's files and the attachment notes
+  (recordTurnAttachments, processFilePartsToText: DOCX via mammoth, PDFs,
+  remote copies), the vision relay (preprocessImagesWithVisionModel needs a
+  Node-resolved model's generateText and its LRU) and the image strip,
+  which run on the converted list as before. Falls back to Node: a history
+  with any other tool that has a toModelOutput (screenshot, browser,
+  chromeRelay, MCP), a file URL `new URL()` would rewrite, a lone
+  surrogate, an output_text part, a string tool input, a tool output past
+  10M UTF-16 units, any value of a type read.ts or the normalizer would
+  treat differently. ALMA_NODE_TURN_HISTORY=1 keeps it in Node. A
+  Go-driven turn's model messages now cross the bridge as JSON
+  (go-turn-bridge.ts toWire asJson): an undefined field in a tool output
+  was sent to the provider as null, where Node's request left it out.
+  Contract: ct_turn_history_test.go (an imported history with every case
+  above on Anthropic, Anthropic with vision, and a no-vision chat
+  provider; the provider request's history).
 - compact, first piece: a Go turn's mid-turn step answers `none` itself
   (turns/compact_gate.go) instead of POSTing /turn/compact on every step.
   With the previous step's usage known, prepareStepCompaction's first

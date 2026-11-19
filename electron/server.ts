@@ -97,6 +97,7 @@ import { buildTurnGuide, useGoTurnGuide } from './turn-guide';
 import { buildTurnProviderOptions, useGoTurnProviderOptions } from './turn-provider-options';
 import { buildTurnMaxOutputTokens, useGoTurnMaxOutputTokens } from './turn-max-output-tokens';
 import { buildTurnAttemptCompletion, useGoTurnAttemptCompletion } from './turn-attempt-completion';
+import { buildTurnHistory, useGoTurnHistory } from './turn-history';
 import { buildTurnActivity, useGoTurnActivity } from './turn-activity';
 import { externalizeToolImageBase64, rehydrateCachedToolImages, slimMessageImagesForRenderer } from './rendererMessagePayload';
 import { MobileRelayClient, generateConnectCode } from './mobile-relay-client';
@@ -3235,6 +3236,9 @@ if (GO_TURN_MAX_OUTPUT_TOKENS_URL) useGoTurnMaxOutputTokens(GO_TURN_MAX_OUTPUT_T
 const GO_TURN_ATTEMPT_COMPLETION_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_ATTEMPT_COMPLETION_URL) || '';
 delete process.env.ALMA_GO_TURN_ATTEMPT_COMPLETION_URL;
 if (GO_TURN_ATTEMPT_COMPLETION_URL) useGoTurnAttemptCompletion(GO_TURN_ATTEMPT_COMPLETION_URL, GO_BRIDGE_SECRET);
+const GO_TURN_HISTORY_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_HISTORY_URL) || '';
+delete process.env.ALMA_GO_TURN_HISTORY_URL;
+if (GO_TURN_HISTORY_URL) useGoTurnHistory(GO_TURN_HISTORY_URL, GO_BRIDGE_SECRET);
 const GO_TURN_ACTIVITY_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_ACTIVITY_URL) || '';
 delete process.env.ALMA_GO_TURN_ACTIVITY_URL;
 if (GO_TURN_ACTIVITY_URL) useGoTurnActivity(GO_TURN_ACTIVITY_URL, GO_BRIDGE_SECRET);
@@ -24883,11 +24887,22 @@ ${memoryList}`;
         // An endpoint that already refused images this session overrides any vision claim.
         const turnVisionInput = imageRejectingModels.has(model) ? false : mergedModelCapabilities?.vision;
 
-        const normalizedMessages = await this.rehydrateToolImagesForModel(normalizeMessagesForConversion(messagesWithMemory));
-        // A corrupted image payload anywhere in the replayed history wedges
-        // the thread on EVERY later turn — see modelMessageSanitizer.ts.
-        let modelMessages = withSanitizedModelMessages(
-            await runWithVisionInput(turnVisionInput, () => convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined))
+        // normalizeMessagesForConversion drops only role- or parts-less
+        // messages and hollow assistants, so these are its user messages' ids.
+        const normalizedUserIds = messagesWithMemory.filter(m => m.role === 'user' && m.parts).map(m => m.id);
+        // go-bridge(turnhistory): Go converts the history when it can (turn-history.ts).
+        let modelMessages = await buildTurnHistory(
+            { messages: messagesWithMemory, tools: selectedTools, visionInput: turnVisionInput, galleryCacheDir: this.galleryCacheDir },
+            async () => {
+                const normalizedMessages = await this.rehydrateToolImagesForModel(normalizeMessagesForConversion(messagesWithMemory));
+                // A corrupted image payload anywhere in the replayed history wedges
+                // the thread on EVERY later turn — see modelMessageSanitizer.ts.
+                return withSanitizedModelMessages(
+                    await runWithVisionInput(turnVisionInput, () =>
+                        convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined)
+                    )
+                );
+            }
         );
         // The user's files are saved and their paths recorded, whatever
         // this model can read (turnAttachments.ts).
@@ -25188,12 +25203,12 @@ ${memoryList}`;
         {
             const placed = placeTurnContexts(
                 modelMessages,
-                normalizedMessages.filter(m => m.role === 'user').map(m => m.id),
+                normalizedUserIds,
                 databaseService.getTurnContexts(threadId),
                 { memory: memoryContext || '', dynamic: dynamicContext || '', fileMemory: fileMemoryContext }
             );
             if (placed?.isNew) {
-                const currentUserId = normalizedMessages.findLast(m => m.role === 'user')?.id;
+                const currentUserId = normalizedUserIds.at(-1);
                 if (currentUserId) databaseService.saveTurnContext(threadId, currentUserId, placed.context);
             }
         }

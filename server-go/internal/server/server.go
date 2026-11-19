@@ -281,6 +281,7 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = turns.ProviderOptionsChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	cfg.Child.Env = turns.MaxOutputTokensChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	cfg.Child.Env = turns.AttemptCompletionChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
+	cfg.Child.Env = turns.HistoryChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	cfg.Child.Env = turns.PromptCacheChildEnv(cfg.Child.Env)
 	cfg.Child.Env = activity.TurnContextChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	cfg.Child.Env = skills.TurnChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
@@ -1107,6 +1108,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodPost && r.URL.Path == turns.AttemptCompletionPath && s.fromNode(r) {
 		turns.ServeAttemptCompletion(w, r)
+		return
+	}
+	if r.Method == http.MethodPost && r.URL.Path == turns.HistoryPath && s.fromNode(r) {
+		turns.ServeHistory(w, r)
 		return
 	}
 	if r.Method == http.MethodPost && r.URL.Path == activity.TurnContextPath && s.fromNode(r) {
