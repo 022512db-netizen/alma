@@ -92,13 +92,7 @@ var surrogate = regexp.MustCompile(`\\u[dD][89a-fA-F][0-9a-fA-F]{2}`)
 // Insert runs the transaction. It returns ErrDefer (nothing written) when
 // Node must do the write.
 func Insert(ctx context.Context, db *sql.DB, req Request) error {
-	if req.ThreadID == "" || req.Row.ID == "" || req.Row.Message == "" || req.Row.SlotID == "" {
-		return ErrDefer
-	}
-	if req.Row.Depth != float64(int64(req.Row.Depth)) {
-		return ErrDefer
-	}
-	if req.ParentFromPath && (!req.AppendToActivePath || req.ReplaceAt != "") {
+	if !insertable(req) {
 		return ErrDefer
 	}
 	tx, err := db.BeginTx(ctx, nil)
@@ -128,6 +122,27 @@ func Insert(ctx context.Context, db *sql.DB, req Request) error {
 	}
 	log.Printf("[msgtree] thread %s: %s row %s inserted in Go%s", req.ThreadID, role, req.Row.ID, rep)
 	return nil
+}
+
+// insertable is Insert's request checks.
+func insertable(req Request) bool {
+	if req.ThreadID == "" || req.Row.ID == "" || req.Row.Message == "" || req.Row.SlotID == "" {
+		return false
+	}
+	if req.Row.Depth != float64(int64(req.Row.Depth)) {
+		return false
+	}
+	return !req.ParentFromPath || (req.AppendToActivePath && req.ReplaceAt == "")
+}
+
+// InsertTx is Insert's writes inside the caller's transaction, for a caller
+// that writes more in the same one (compaction's persist): no commit, no
+// TxHook, no log line. ErrDefer as Insert.
+func InsertTx(ctx context.Context, tx *sql.Tx, req Request) error {
+	if !insertable(req) {
+		return ErrDefer
+	}
+	return insertTx(ctx, tx, req)
 }
 
 type txn struct {

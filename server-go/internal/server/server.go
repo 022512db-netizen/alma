@@ -209,6 +209,9 @@ type Server struct {
 	imageGen   *threadshttp.Service // go-bridge(imagegen): threadshttp.ImageGenPath
 	memories   *memories.Service    // the turns' memory retrieval too (memories.RetrievalPath)
 
+	// go-bridge(compactpersist): threadshttp.CompactPersistPath
+	compactPersist *threadshttp.Service
+
 	dbMu sync.Mutex
 	db   *sql.DB
 }
@@ -288,6 +291,7 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = turns.HistoryChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	cfg.Child.Env = turns.HummingbirdChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	cfg.Child.Env = turns.CompactDecideChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
+	cfg.Child.Env = threadshttp.CompactPersistChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	cfg.Child.Env = turns.PromptCacheChildEnv(cfg.Child.Env)
 	cfg.Child.Env = turns.ThoughtSignaturesChildEnv(cfg.Child.Env)
 	cfg.Child.Env = turns.AIModelChildEnv(cfg.Child.Env)
@@ -533,6 +537,9 @@ func New(cfg Config) *Server {
 	if threadshttp.ImageGenEnabled() && s.Registry.Enabled(threadshttp.GroupImageGen) {
 		ths.ImageNet = &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy, NodeLogsRequests: true}
 		s.imageGen = ths
+	}
+	if threadshttp.CompactPersistEnabled() {
+		s.compactPersist = ths
 	}
 	threadshttp.Register(r, ths)
 	threadshttp.RegisterPromptAppExecute(r, ths) // B96
@@ -1140,6 +1147,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodPost && r.URL.Path == turns.HummingbirdPath && s.fromNode(r) {
 		turns.ServeHummingbird(w, r)
+		return
+	}
+	if s.compactPersist != nil && r.Method == http.MethodPost && r.URL.Path == threadshttp.CompactPersistPath && s.fromNode(r) {
+		s.compactPersist.ServeCompactPersist(w, r)
 		return
 	}
 	if r.Method == http.MethodPost && r.URL.Path == turns.CompactDecidePath && s.fromNode(r) {

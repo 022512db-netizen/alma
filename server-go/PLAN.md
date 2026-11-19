@@ -11261,6 +11261,43 @@ handed back to /turn/tool.
   [AutoCompact] lines against c7-decide.golden.txt, run-varying estimates
   masked; the log proves Go decided each send in go mode and none with
   the kill switch).
+- A compaction's writes commit in ONE SQLite transaction in Go
+  (threadshttp/compactpersist.go; Node side electron/compact-persist.ts and
+  server.ts persistCompactionWrites, ported from Node at 8485775d2, no
+  drift to origin/main): persistCompactionResult's updateMessageMetadata
+  merges ({...metadata, ...patch}, usage cloned) of the rows
+  planCompactionMarks marks (isCompacted / compactedPartsBefore) and the
+  indicator's addMessage (msgtree.InsertTx: insert, chronology,
+  updated_at, activePath append). Before, Node wrote each mark and the
+  indicator as separate statements, so a thread switch between them saw
+  rows marked compacted with no summary on the path (CLAUDE.md rule 9).
+  Node POSTs {threadId, marks, indicator row built as goRowInsert} to
+  /__alma_go/compact/persist (ALMA_GO_COMPACT_PERSIST_URL); Go answers
+  {result:{timeClues}} after the commit and Node runs the post-commit
+  work it always ran (indexMessageTimeClues for the user rows,
+  indexInsertedMessage for the indicator) and then every broadcast, read
+  from the committed rows, so the message_updated / message_added frames
+  are byte-identical; they now go out after the indicator is written
+  rather than before (no frame changes, only the moment). Every caller
+  (manual compact, turn-start, prepareStep, the step-compaction apply the
+  Go turn bridge calls, the generate path) awaits it. Fallback to Node
+  (nothing written in Go): a lone surrogate in the body or in a marked
+  row, a patch carrying usage, metadata or usage that is not an object
+  (the spreads read a string or array differently), an indicator row that
+  already exists, the indicator on another thread, any failed write.
+  Stays in Node: persistLiveCompactionAtTurnEnd (it runs from the
+  synchronous finalizeTurn, and its rows are the live turn's, written by
+  the turn-finish path), and the in-memory compaction state. Kill switch:
+  ALMA_NODE_COMPACT_PERSIST=1 (or ALMA_NODE_COMPACT=1). Unit:
+  TestCompactPersist (every fallback writes nothing; the merges, the
+  indicator and the path commit together), TestCompactPersistChildEnv.
+  Contract: TestC8CompactionPersist (a manual compaction of four turns;
+  the marked rows' and indicator's frames byte for byte and the thread
+  after it against c8-persist.golden.txt, recorded in node mode; the log
+  proves Go wrote it once in go mode and never with the kill switch;
+  sabotage: dropping the patch merge ⇒ red in go mode, the marked frames
+  gone). C3–C7 and B6 stay green in node, go, go-proxy and kill-switch
+  modes.
 - Long streamed replies: a Go turn's per-chunk work no longer grows with
   the reply. Every UI snapshot was marshaled whole (even when the 1 s row
   throttle only queued it) and the delta tracker re-counted every text

@@ -193,7 +193,7 @@ export interface GoTurnHost {
             staleSignatures: string[];
             persist?: { summary: string; compactedMessageIds: string[]; originalTokenCount: number; compactedTokenCount: number };
         }
-    ): void;
+    ): void | Promise<void>;
     /**
      * B7: the settings of Go's direct MCP calls for this turn (timeouts, overflow),
      * or null when MCP tools must go through /turn/tool (plugin tool hooks, the
@@ -1341,7 +1341,7 @@ export class GoTurnBridge {
      * and, unless the compaction is live-only, persists it as its own
      * prepareStepCompaction does.
      */
-    compactApply(turnId: string, apply: Record<string, unknown>): BridgeResponse {
+    async compactApply(turnId: string, apply: Record<string, unknown>): Promise<BridgeResponse> {
         const bt = this.turns.get(turnId);
         if (!bt) return { status: 404, body: { error: 'unknown turn' } };
         if (!this.host.applyStepCompaction) return { status: 501, body: { error: 'apply is not supported' } };
@@ -1360,7 +1360,7 @@ export class GoTurnBridge {
                       compactedTokenCount: p.compactedTokenCount,
                   }
                 : undefined;
-        this.host.applyStepCompaction({ prepared: bt.prepared, threadId: bt.turn.threadId }, { staleSignatures, ...(persist ? { persist } : {}) });
+        await this.host.applyStepCompaction({ prepared: bt.prepared, threadId: bt.turn.threadId }, { staleSignatures, ...(persist ? { persist } : {}) });
         return { status: 200, body: { kind: 'applied' } };
     }
 

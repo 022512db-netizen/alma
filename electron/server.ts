@@ -100,6 +100,7 @@ import { buildTurnAttemptCompletion, useGoTurnAttemptCompletion } from './turn-a
 import { buildTurnHistory, useGoTurnHistory } from './turn-history';
 import { hummingbirdGuidance, renderTurnHummingbirdContext, useGoTurnHummingbird } from './turn-hummingbird';
 import { decideTurnStartCompaction, useGoTurnCompactDecide } from './turn-compact-decide';
+import { goCompactPersist, useGoCompactPersist } from './compact-persist';
 import { buildTurnActivity, useGoTurnActivity } from './turn-activity';
 import { externalizeToolImageBase64, rehydrateCachedToolImages, slimMessageImagesForRenderer } from './rendererMessagePayload';
 import { MobileRelayClient, generateConnectCode } from './mobile-relay-client';
@@ -3250,6 +3251,12 @@ if (GO_TURN_HUMMINGBIRD_URL) useGoTurnHummingbird(GO_TURN_HUMMINGBIRD_URL, GO_BR
 const GO_TURN_COMPACT_DECIDE_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_COMPACT_DECIDE_URL) || '';
 delete process.env.ALMA_GO_TURN_COMPACT_DECIDE_URL;
 if (GO_TURN_COMPACT_DECIDE_URL) useGoTurnCompactDecide(GO_TURN_COMPACT_DECIDE_URL, GO_BRIDGE_SECRET);
+// go-bridge(compactpersist): a compaction's marks and indicator are written by
+// the Go server in one transaction (server-go/PLAN.md "Compaction in Go");
+// ALMA_NODE_COMPACT_PERSIST=1 on the Go side keeps the writes here.
+const GO_COMPACT_PERSIST_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_COMPACT_PERSIST_URL) || '';
+delete process.env.ALMA_GO_COMPACT_PERSIST_URL;
+if (GO_COMPACT_PERSIST_URL) useGoCompactPersist(GO_COMPACT_PERSIST_URL, GO_BRIDGE_SECRET);
 const GO_TURN_ACTIVITY_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_ACTIVITY_URL) || '';
 delete process.env.ALMA_GO_TURN_ACTIVITY_URL;
 if (GO_TURN_ACTIVITY_URL) useGoTurnActivity(GO_TURN_ACTIVITY_URL, GO_BRIDGE_SECRET);
@@ -14900,7 +14907,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
      * Persist compaction result to database: mark messages as compacted and add indicator
      * Shared by both manual and auto compaction
      */
-    private persistCompactionResult(threadId: string, compactionResult: CompactionResult, dbMessages: { id: string; message: UIMessage }[]): void {
+    private async persistCompactionResult(
+        threadId: string,
+        compactionResult: CompactionResult,
+        dbMessages: { id: string; message: UIMessage }[]
+    ): Promise<void> {
         if (!compactionResult.success || compactionResult.compactedMessageCount === 0) {
             return;
         }
@@ -14909,17 +14920,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         // A partially compacted row keeps its tail live; only the part boundary
         // moves (buildEffectiveMessages slices from it).
         const marks = planCompactionMarks(threadId, compactionResult, dbMessages);
-        for (const dbId of marks.compacted) databaseService.updateMessageMetadata(dbId, { isCompacted: true });
-        for (const { dbId, keepFromPart } of marks.partial) databaseService.updateMessageMetadata(dbId, { compactedPartsBefore: keepFromPart });
         const compactedDbIds = marks.compactedDbIds;
-
-        // Broadcast metadata updates so frontend knows these messages are compacted
-        for (const dbId of compactedDbIds) {
-            const updatedMsg = databaseService.getMessageById(dbId);
-            if (updatedMsg) {
-                this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMsg));
-            }
-        }
 
         // Create and add compaction indicator message (shows in the chat as a divider)
         // Store the summary in the indicator's metadata so LLM can use it
@@ -14934,17 +14935,30 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             ],
         };
 
-        const [indicatorDbMsg] = databaseService.addMessage(threadId, compactionIndicatorMessage, {
-            appendToActivePath: true,
-            metadata: {
+        const indicatorDbMsg = await this.persistCompactionWrites(
+            threadId,
+            [
+                ...marks.compacted.map(id => ({ id, patch: { isCompacted: true } })),
+                ...marks.partial.map(({ dbId, keepFromPart }) => ({ id: dbId, patch: { compactedPartsBefore: keepFromPart } })),
+            ],
+            compactionIndicatorMessage,
+            {
                 isCompactionIndicator: true,
                 compactedMessageCount: compactionResult.compactedMessageCount,
                 compactedMessageIds: compactedDbIds, // Store which messages were compacted
                 compactionSummary: compactionResult.summary, // Store summary for LLM context
                 originalTokens: compactionResult.originalTokenCount,
                 compactedTokens: compactionResult.compactedTokenCount,
-            },
-        });
+            }
+        );
+
+        // Broadcast metadata updates so frontend knows these messages are compacted
+        for (const dbId of compactedDbIds) {
+            const updatedMsg = databaseService.getMessageById(dbId);
+            if (updatedMsg) {
+                this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMsg));
+            }
+        }
 
         this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(indicatorDbMsg));
 
@@ -14952,6 +14966,31 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             `[Compaction] Persisted: ${compactionResult.compactedMessageCount} messages marked, indicator added. ` +
                 `Tokens: ${compactionResult.originalTokenCount} -> ${compactionResult.compactedTokenCount}`
         );
+    }
+
+    /**
+     * go-bridge(compactpersist): a compaction's marks (updateMessageMetadata
+     * patches) and its indicator (addMessage, appended to the active path),
+     * written by the Go server in ONE transaction when it can
+     * (electron/compact-persist.ts) — then only the post-commit indexing runs
+     * here — else here as before. The caller broadcasts from the rows.
+     */
+    private async persistCompactionWrites(
+        threadId: string,
+        marks: Array<{ id: string; patch: Record<string, unknown> }>,
+        indicator: UIMessage,
+        indicatorMetadata: Record<string, unknown>
+    ): Promise<ChatMessage> {
+        const clues = await goCompactPersist({ threadId, marks, indicator, indicatorMetadata });
+        if (clues) {
+            const indicatorId = `${threadId}--${indicator.id}`;
+            for (const id of clues) void indexMessageTimeClues(databaseService, id).catch(() => {});
+            databaseService.indexInsertedMessage(indicatorId);
+            const row = databaseService.getMessageById(indicatorId);
+            if (row) return row;
+        }
+        for (const { id, patch } of marks) databaseService.updateMessageMetadata(id, patch);
+        return databaseService.addMessage(threadId, indicator, { appendToActivePath: true, metadata: indicatorMetadata })[0];
     }
 
     /**
@@ -15228,7 +15267,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             }
 
             // Persist compaction result (mark messages, add indicator)
-            this.persistCompactionResult(threadId, compactionResult, dbMessages);
+            await this.persistCompactionResult(threadId, compactionResult, dbMessages);
 
             // Broadcast compaction completion
             this.broadcastThreadSync('context_compacted', {
@@ -24750,7 +24789,7 @@ ${memoryList}`;
 
                         const savedTokens = compactionResult.originalTokenCount - compactionResult.compactedTokenCount;
                         if (savedTokens > 0) {
-                            this.persistCompactionResult(threadId, compactionResult, dbMessages);
+                            await this.persistCompactionResult(threadId, compactionResult, dbMessages);
                         } else {
                             compactionResult = null;
                             console.warn('[AutoCompact] Skipping persistence for ineffective compaction');
@@ -26238,13 +26277,13 @@ ${memoryList}`;
      * context_* broadcasts). What is left is Node's in-memory thinking ledger
      * and, unless the compaction is live-only, the same persist step.
      */
-    applyStepCompaction(
+    async applyStepCompaction(
         threadId: string,
         apply: {
             staleSignatures: string[];
             persist?: { summary: string; compactedMessageIds: string[]; originalTokenCount: number; compactedTokenCount: number };
         }
-    ): void {
+    ): Promise<void> {
         thinkingBindingLedger.invalidate(apply.staleSignatures);
         const persist = apply.persist;
         if (!persist) return;
@@ -26259,7 +26298,7 @@ ${memoryList}`;
                 compactedTokenCount: persist.compactedTokenCount,
                 compactedMessages: [],
             };
-            this.persistCompactionResult(threadId, compatResult, currentDbMessages);
+            await this.persistCompactionResult(threadId, compatResult, currentDbMessages);
             console.log(`[AutoCompact:prepareStep] Persisted compaction: ${persist.compactedMessageIds.length} messages marked`);
         } catch (persistError) {
             console.error('[AutoCompact:prepareStep] Failed to persist compaction:', persistError);
@@ -26508,7 +26547,7 @@ ${memoryList}`;
                         compactedMessages: [], // Not needed for persistence
                     };
 
-                    this.persistCompactionResult(threadId, compatResult, currentDbMessages);
+                    await this.persistCompactionResult(threadId, compatResult, currentDbMessages);
                     console.log(`[AutoCompact:prepareStep] Persisted compaction: ${compactedUiMessages.length} messages marked`);
                 } catch (persistError) {
                     console.error('[AutoCompact:prepareStep] Failed to persist compaction:', persistError);
@@ -28515,7 +28554,7 @@ ${memoryList}`;
 
                             if (compactionResult && isEffectiveCompaction(compactionResult)) {
                                 const dbMessages = databaseService.getActivePathMessages(threadId);
-                                this.persistCompactionResult(threadId, compactionResult, dbMessages);
+                                await this.persistCompactionResult(threadId, compactionResult, dbMessages);
 
                                 // Broadcast compaction completion
                                 this.broadcastThreadSync('context_compacted', {
