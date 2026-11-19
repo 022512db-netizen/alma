@@ -420,8 +420,8 @@ func (a *App) mcDialogs(c *ui.Context, p *theme.Palette, st *mcState) {
 			g4Sm(c, T("settings.mcp.resourcesDescription", "Browse and view resources from connected MCP servers"), ui.RGB(107, 114, 128))
 		})
 		ui.Row(c).Padding(0, 16.25, 16.25, 16.25).Height(500).Gap(13).Shrink(1).MinHeight(0).Children(func() {
-			ui.Column(c).Width((728-32.5-13)/3).Shrink(0).BorderWidth(0, 1, 0, 0).BorderColor(p.Border).Padding(0, 13, 0, 0).Children(func() {
-				ui.Scroll(c.Key("mc-res-list")).Grow(1).MinHeight(0).Children(func() {
+			ui.Column(c).Width((728-32.5-13)/3).FillHeight().Shrink(0).MinHeight(0).BorderWidth(0, 1, 0, 0).BorderColor(p.Border).Padding(0, 13, 0, 0).Children(func() {
+				ui.Scroll(c.Key("mc-res-list")).Grow(1).FillWidth().MinHeight(0).Children(func() {
 					if !st.resLoaded {
 						a2Spinner(c, p, 20, 26)
 						return
@@ -454,7 +454,7 @@ func (a *App) mcDialogs(c *ui.Context, p *theme.Palette, st *mcState) {
 										}
 										b.Transition(colorFade(hoverDuration))
 										b.Children(func() {
-											ui.Column(c).AlignItems(ui.Start).Children(func() {
+											ui.Column(c).FillWidth().AlignItems(ui.Start).Children(func() {
 												ui.Row(c).Gap(6.5).AlignItems(ui.Center).MinWidth(0).Children(func() {
 													ui.Icon(c, siMCFileText).Size(14, 14).TextColor(p.MutedForeground).Shrink(0)
 													g4Sm(c, r.Name, fg).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
@@ -475,7 +475,7 @@ func (a *App) mcDialogs(c *ui.Context, p *theme.Palette, st *mcState) {
 					})
 				})
 			})
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).FillHeight().MinHeight(0).Children(func() {
 				a.mcResourceContent(c, p, st)
 			})
 		})
