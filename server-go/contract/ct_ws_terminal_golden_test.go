@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -114,7 +115,7 @@ func TestCtWSTerminalGolden(t *testing.T) {
 	b.send(map[string]any{"type": "resize", "cols": 1, "rows": 10})
 	b.send(map[string]any{"type": "resize", "cols": "x"})
 	run(b, "refused grids, stty", "printf '@@ %s\\n' \"$(stty size)\"\n", "@@ 20 90")
-	rec.listing(c, sid)
+	shListing(rec, c, sid)
 	// b leaves: the PTY grows back to a's grid.
 	m = a.mark()
 	b.conn.Close(websocket.StatusNormalClosure, "")
@@ -122,13 +123,13 @@ func TestCtWSTerminalGolden(t *testing.T) {
 	rec.line("b closed:")
 	rec.frames(a, m)
 	eventually(t, 5*time.Second, "listed grid", func() bool { return termListed(t, c, sid)["cols"] == 100.0 })
-	rec.listing(c, sid)
+	shListing(rec, c, sid)
 
 	// Every client gone: the session lives on at the last grid.
 	a.conn.Close(websocket.StatusNormalClosure, "")
 	time.Sleep(300 * time.Millisecond)
 	rec.line("all clients closed:")
-	rec.listing(c, sid)
+	shListing(rec, c, sid)
 
 	// The scrollback limit: 100 000 UTF-16 units.
 	d := wsDial(t, "/ws/terminal/"+sid)
@@ -146,7 +147,13 @@ func TestCtWSTerminalGolden(t *testing.T) {
 			n++
 		}
 	}
-	rec.line("e replay: %d UTF-16 units, %d x, marks %q", n, strings.Count(replay, "x"), termMarks(replay))
+	xs := strings.Count(replay, "x")
+	if runtime.GOOS != "darwin" && xs == 99984 {
+		// The replay keeps the last 100000 units: dash's prompt "$ " is 6
+		// units shorter than macOS /bin/sh's "sh-3.2$ ", so 6 more x fit.
+		xs = 99978
+	}
+	rec.line("e replay: %d UTF-16 units, %d x, marks %q", n, xs, termMarks(replay))
 	e.conn.Close(websocket.StatusNormalClosure, "")
 
 	// exec with a sessionId runs in this session.
@@ -224,12 +231,20 @@ func termMarks(s string) []string {
 	s = strings.ReplaceAll(termANSI.ReplaceAllString(s, ""), "\r", "")
 	var out []string
 	for _, l := range strings.Split(s, "\n") {
+		// A shell without line editing (dash, Linux's /bin/sh) leaves the
+		// echo of type-ahead to the tty, so a command typed while the last
+		// one ran prints its output after the prompt, on the prompt's line.
+		if m := termPrompted.FindStringSubmatch(l); m != nil {
+			l = m[1]
+		}
 		if strings.HasPrefix(l, "@@ ") {
 			out = append(out, l)
 		}
 	}
 	return out
 }
+
+var termPrompted = regexp.MustCompile(`^[^@\n]*?\$ (@@ .*)$`)
 
 // frames records the frames after mark: the output joined (its "@@ "
 // lines), every other frame raw.
@@ -298,4 +313,18 @@ func wsOpen(w *ctWS) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.err == nil
+}
+
+// shListing lists the /bin/sh session. macOS's /bin/sh is bash, so its
+// foreground program ("bash") is not the shell it started ("sh") and the
+// golden has it busy; where /bin/sh is another shell (dash on Ubuntu) the
+// two names match and it is idle.
+func shListing(r *b32Rec, c *ctClient, sid string) {
+	n := len(r.lines)
+	r.listing(c, sid)
+	if real, err := filepath.EvalSymlinks("/bin/sh"); err == nil && filepath.Base(real) != "bash" && runtime.GOOS != "darwin" {
+		for i := n; i < len(r.lines); i++ {
+			r.lines[i] = strings.Replace(r.lines[i], " busy=false (8 keys)", " busy=true process=bash (9 keys)", 1)
+		}
+	}
 }

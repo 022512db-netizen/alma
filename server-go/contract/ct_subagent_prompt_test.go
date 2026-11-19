@@ -3,6 +3,7 @@
 package contract
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 
@@ -98,7 +99,12 @@ func TestCtSubagentSystemPrompt(t *testing.T) {
 				t.Errorf("does not start with the %s prompt and the environment note", tc.typ)
 			}
 			env := sys[len(base):]
-			if i := strings.Index(env, "</environment>"); i < 0 || !strings.Contains(env[:i], "\nPlatform: macOS.\n") ||
+			// agentExecutor's note: macOS on darwin, Linux elsewhere (off Windows).
+			platform := "\nPlatform: Linux.\n"
+			if runtime.GOOS == "darwin" {
+				platform = "\nPlatform: macOS.\n"
+			}
+			if i := strings.Index(env, "</environment>"); i < 0 || !strings.Contains(env[:i], platform) ||
 				!strings.Contains(env[:i], strings.TrimPrefix(dir, "/private")) {
 				t.Errorf("environment note: %q", env[:min(len(env), 300)])
 			}

@@ -13646,3 +13646,32 @@ runner.go wraps the DB model with it when Node sends
   `internal/hermes` checks its middleware against a corpus recorded from
   the real library (`testdata/gen-middleware.mjs`, 24 cases), and RJSON
   against `TestRjsonCorpus`.
+
+
+## Full go-mode run on Linux (WSL ubuntu-wsl, 2026-11-20)
+
+A full `contract.sh go` on WSL failed 20 tests. Each one was rerun in node
+mode on WSL and in go mode on mac1. None of the 20 was a Go bug:
+
+| Test | Class | What it was / what changed |
+| --- | --- | --- |
+| CtGenB29GoalStart, CtGenB31Goal | test drift | go-bridge(goal-start) opens a goal's turn from Go; the log expectations follow `goalStartGo()` (kill switch `ALMA_NODE_GOAL_START=1` keeps Node's lines). Failed on mac too. |
+| CtSubagentSystemPrompt | Linux env | "Platform: macOS." vs "Platform: Linux." from the runtime OS. |
+| CtRemoteSSHB57 | Linux env | `"platform":"Darwin|Linux"` masked to `<os>` in the golden. |
+| CtChromeRelayB37 | Linux env | Node's extension dir is `~/alma/chrome-extension` on darwin/win32, `<data>/chrome-extension` on Linux: `<EXTDIR>` and its Content-Length masked. |
+| CtRefsB44 | Linux env | Native Calendar is macOS-only: off darwin the unsupported answer is checked directly, not recorded. |
+| CtWorkspacesGitRebaseConflicts | Linux env | git's "no rebase in progress" wording differs by version (case, "?"). |
+| EmailB15MailFlow | Linux env | Connection-error text differs; checks the IMAP/SMTP prefixes and ECONNREFUSED. |
+| ComputerUseHelperMissing | darwin-only feature | Off darwin each daemon route answers 400 `unsupported_platform`; that is asserted. |
+| IabStateRoutes | darwin-only feature | Browser history is macOS-only; the error answer is asserted off darwin. |
+| CtNativeTools, CtSubagentNativeTools | Linux env | No `rg` on WSL: Grep answers Node's "ripgrep (rg) is not installed" error (`ctRgWant`). |
+| CtRunScriptTools | Linux env | The compaction marker carries the sandbox HOME path (`/var/folders/…` vs `/tmp/tmp.X`), so counts are written as `n+<home>`. The fake `ps` stderr is silenced. Golden re-recorded on mac1 (node ×2). |
+| B7MCPTurnChat, B7MCPTurnAnthropic | Linux env | Same HOME-length shift moves the compaction cut: compacted strings are compared head/tail (`b7Preview`). |
+| CtVoiceB99 | Linux env | With ffmpeg on PATH (WSL), a WAV voice note becomes m4a, as in Node; asserted and mapped back to the darwin line. |
+| TtsB89SeededFiles | darwin-only feature | The MLX engine reads only on Apple Silicon; elsewhere model-status is sherpa without English, asserted directly. |
+| CtToolModelTestB90 | Linux env | The prompt's tool list is per platform: `tool_model_test_b90.linux.golden` recorded on WSL in node mode. |
+| CtWSTerminalGolden | Linux env | Ubuntu's /bin/sh is dash: no line editing, so type-ahead output lands after the `$ ` prompt (go mode hit this; node by timing didn't); `ps` names it "sh" so the session is idle where macOS's bash-as-sh is busy; the flood replay holds 6 more x (shorter prompt). |
+| CtWeixinBrain | test leak (both OSes) | Counted the Discord/Telegram brains' own "Second chat" threads; now counts only threads it made. Failed on mac1 too when run after them. |
+
+Node-only failures on Linux, not Go's: TeamHostSubmit (Node "Maximum call
+stack size exceeded"), VisionPastedImageDeepSeekChat (go-only path).

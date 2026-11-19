@@ -165,8 +165,10 @@ func TestEmailB15MailFlow(t *testing.T) {
 	}
 	// Answers that depend on the resolver and OpenSSL (Go leaves both to
 	// Node): checked loosely.
+	// An empty host: macOS's resolver leaves IMAP's message empty, Linux's
+	// connects to 127.0.0.1:993 and is refused.
 	r := c.post("/api/email/accounts/test", map[string]any{}).Want(200).Obj()
-	if e := str(r["error"]); !strings.HasPrefix(e, "IMAP: ; SMTP: connect ECONNREFUSED ") {
+	if e := str(r["error"]); r["imap"] != false || r["smtp"] != false || !strings.HasPrefix(e, "IMAP: ") || !strings.Contains(e, "; SMTP: connect ECONNREFUSED ") {
 		t.Errorf("test empty: %v", r)
 	}
 	r = c.post("/api/email/accounts/test", map[string]any{"imapHost": "127.0.0.1", "imapPort": m.IMAPPort, "imapSecure": true, "smtpHost": "127.0.0.1", "smtpPort": m.SMTPPort, "smtpSecure": true, "username": m.User, "password": m.Pass}).Want(200).Obj()

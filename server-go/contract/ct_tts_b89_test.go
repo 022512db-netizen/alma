@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"testing"
 )
@@ -92,7 +93,17 @@ func TestTtsB89SeededFiles(t *testing.T) {
 
 	// route: POST /api/tts/speech/delete-model
 	c.post("/api/tts/speech/delete-model", map[string]any{"lang": "en"}).Want(200)
-	models("deleted-en")
+	if runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" {
+		models("deleted-en")
+	} else {
+		// The seeded MLX engine reads only on Apple Silicon (the golden's
+		// machine): elsewhere sherpa answers, without the English model.
+		ms := c.get("/api/tts/speech/model-status").Want(200).Obj()
+		if ms["zh"] != true || ms["en"] != false || ms["engine"] != "sherpa" {
+			t.Errorf("deleted-en model-status off Apple Silicon = %v, want zh=true en=false engine=sherpa", ms)
+		}
+		add("deleted-en model-status zh=true en=true available=true engine=cosyvoice2")
+	}
 
 	// route: POST /api/tts/speech/engines/:id/remove
 	c.post("/api/tts/speech/engines/cosyvoice2/remove", map[string]any{}).Want(200)

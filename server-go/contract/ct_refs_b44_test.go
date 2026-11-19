@@ -37,8 +37,14 @@ func TestCtRefsB44(t *testing.T) {
 	step("calendar reversed", c.get("/api/refs/date-calendar?rangeId="+esc("2031-07-02..2031-07-01~UTC")))
 	step("calendar zone", c.get("/api/refs/date-calendar?rangeId="+esc("2031-07-01..2031-07-02~Not/AZone")))
 	step("calendar year+", c.get("/api/refs/date-calendar?rangeId="+esc("2031-01-01..2032-01-03~Asia/Shanghai")))
-	if runtime.GOOS != "darwin" { // on macOS Node runs the CalTool helper
-		step("calendar", c.get("/api/refs/date-calendar?rangeId="+esc("2031-07-01..2031-07-08~UTC")))
+	// On macOS Node runs the CalTool helper; elsewhere native Calendar is
+	// unsupported. The golden is recorded on darwin, so this line is checked
+	// here rather than recorded.
+	if runtime.GOOS != "darwin" {
+		got := string(c.get("/api/refs/date-calendar?rangeId=" + esc("2031-07-01..2031-07-08~UTC")).Want(200).Body)
+		if want := `{"status":"unsupported","events":[],"error":"Connect a calendar plugin on this host; native Calendar is macOS-only."}`; got != want {
+			t.Errorf("calendar off macOS = %s, want %s", got, want)
+		}
 	}
 
 	w := ctWorkspace(t, c, ctTempDir(t))

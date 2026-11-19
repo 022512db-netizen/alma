@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -86,15 +87,28 @@ func TestCtChromeRelayB37(t *testing.T) {
 	// These bodies carry the sandbox and the token, so their ETag changes
 	// from run to run.
 	noEtag := func(res *ctResp) *ctResp { res.Header.Del("Etag"); return res }
-	rec.repl = append(rec.repl, sandbox, "<SANDBOX>")
+	// chromeExtensionDir: ~/alma/chrome-extension on macOS and Windows,
+	// Alma's data dir on Linux (no legacy copy in this sandbox). A body that
+	// carries it is as long as the sandbox path, so its length is masked.
+	extDir := filepath.Join(sandbox, "alma", "chrome-extension")
+	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
+		extDir = filepath.Join(os.Getenv("ALMA_CT_DATA"), "chrome-extension")
+	}
+	withExt := func(res *ctResp) *ctResp {
+		if strings.Contains(string(res.Body), extDir) {
+			res.Header.Set("Content-Length", "<len>")
+		}
+		return noEtag(res)
+	}
+	rec.repl = append(rec.repl, extDir, "<EXTDIR>", sandbox, "<SANDBOX>")
 	port := strings.TrimPrefix(ctBase[strings.LastIndex(ctBase, ":"):], ":")
 
 	// ---- not connected ------------------------------------------------------
 	// route: GET /api/chrome-relay/status
-	rec.resp("status", noEtag(c.get("/api/chrome-relay/status")), true)
+	rec.resp("status", withExt(c.get("/api/chrome-relay/status")), true)
 	// route: GET /api/chrome-relay/extension-path
-	rec.resp("extension-path", noEtag(c.get("/api/chrome-relay/extension-path")), true)
-	cfg, _ := os.ReadFile(sandbox + "/alma/chrome-extension/config.json")
+	rec.resp("extension-path", withExt(c.get("/api/chrome-relay/extension-path")), true)
+	cfg, _ := os.ReadFile(filepath.Join(extDir, "config.json"))
 	tok := crToken(c)
 	rec.repl = append(rec.repl, tok, "<TOKEN>")
 	var cfgv struct{ Token string }

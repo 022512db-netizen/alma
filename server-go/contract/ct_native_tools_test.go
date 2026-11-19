@@ -5,6 +5,7 @@ package contract
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,6 +16,16 @@ import (
 // TestCtNativeTools: Read, Write, Edit, Grep and Glob in a local workspace
 // give the model the same results and leave the same files whichever runs
 // them — Node's tools (node mode) or the Go turn's native ones (go mode).
+// ctRgWant is a Grep call's want: Grep runs ripgrep from PATH, and without
+// it (ubuntu-wsl's WSL has none) Node and Go both answer with grep.ts's
+// error.
+func ctRgWant(w string) string {
+	if _, err := exec.LookPath("rg"); err != nil {
+		return "Error: ripgrep (rg) is not installed or not available in PATH."
+	}
+	return w
+}
+
 func TestCtNativeTools(t *testing.T) {
 	c := newClient(t)
 	dir := t.TempDir()
@@ -108,8 +119,8 @@ func TestCtNativeTools(t *testing.T) {
 		"call_nt_read":         "second line\nthird",
 		"call_nt_write":        `{"file_path":"out/new.txt","bytes_written":12,"updatedAt":"*"}`,
 		"call_nt_edit":         `{"file_path":"edit.txt","replacements":1,"changed":true,"preview":"keep\nvalue = 2\nend\n","start_line":2}`,
-		"call_nt_grep":         `{"cwd":"src","pattern":"alpha","mode":"content","matches":[{"file":"src/alpha.txt","line":1,"preview":"alpha one"},{"file":"src/alpha.txt","line":3,"preview":"alpha two"}],"rawOutput":"./alpha.txt:1:alpha one\n./alpha.txt:3:alpha two\n","engine":"ripgrep"}`,
-		"call_nt_grep_files":   `{"cwd":".","pattern":"a","mode":"files_with_matches","files":["*"],"engine":"ripgrep"}`,
+		"call_nt_grep":         ctRgWant(`{"cwd":"src","pattern":"alpha","mode":"content","matches":[{"file":"src/alpha.txt","line":1,"preview":"alpha one"},{"file":"src/alpha.txt","line":3,"preview":"alpha two"}],"rawOutput":"./alpha.txt:1:alpha one\n./alpha.txt:3:alpha two\n","engine":"ripgrep"}`),
+		"call_nt_grep_files":   ctRgWant(`{"cwd":".","pattern":"a","mode":"files_with_matches","files":["*"],"engine":"ripgrep"}`),
 		"call_nt_glob":         `{"cwd":".","pattern":"src/**","matches":[{"path":"src/alpha.txt","type":"file"},{"path":"src/deep","type":"directory"},{"path":"src/deep/b.go","type":"file"}]}`,
 		"call_nt_glob_brace":   `{"cwd":".","pattern":"{src,lib}/*.{txt,go}","matches":[{"path":"src/alpha.txt","type":"file"}]}`,
 		"call_nt_read_missing": "Error: File does not exist.",

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -85,7 +86,18 @@ func TestCtVoiceB99(t *testing.T) {
 
 	wav := b99Wav(500)
 	v := mcRaw(t, "POST", "/api/voice-notes", "audio/wav", wav, nil).Want(200).Obj()
-	lines = append(lines, b99Line(t, "wav", v, nil))
+	// A WAV becomes .m4a when a converter takes it: the golden's machine
+	// (mac1/mac2: no ffmpeg, afconvert gives no m4a for it) keeps the WAV;
+	// with ffmpeg on PATH (ubuntu-wsl's WSL) both servers convert it.
+	// That case must be m4a and is recorded as the golden's line.
+	wavLine := b99Line(t, "wav", v, nil)
+	if _, err := exec.LookPath("ffmpeg"); err == nil {
+		if v["mediaType"] != "audio/mp4" || !strings.HasSuffix(str(v["url"]), ".m4a") {
+			t.Fatalf("wav with ffmpeg on PATH: %v, want audio/mp4 .m4a", v)
+		}
+		wavLine = strings.Replace(strings.Replace(wavLine, `"mediaType":"audio/mp4"`, `"mediaType":"audio/wav"`, 1), `\u003cconverted\u003e.m4a`, `\u003cconverted\u003e.wav`, 1)
+	}
+	lines = append(lines, wavLine)
 	// 50 levels a second, at most 64 bars: 25 for half a second.
 	if len(v["waveform"].([]any)) != 25 || v["durationMs"] != float64(500) {
 		t.Fatalf("wav analysis: %v", v)

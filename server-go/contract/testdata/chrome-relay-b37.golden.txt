@@ -1,11 +1,11 @@
-status -> 200 {"connected":false,"attachedTabs":[],"extensionPath":"<SANDBOX>/alma/chrome-extension"}
+status -> 200 {"connected":false,"attachedTabs":[],"extensionPath":"<EXTDIR>"}
   access-control-allow-origin: *
-  content-length: 141
+  content-length: <len>
   content-type: application/json; charset=utf-8
   x-powered-by: Express
-extension-path -> 200 {"path":"<SANDBOX>/alma/chrome-extension","available":true}
+extension-path -> 200 {"path":"<EXTDIR>","available":true}
   access-control-allow-origin: *
-  content-length: 113
+  content-length: <len>
   content-type: application/json; charset=utf-8
   x-powered-by: Express
 config.json token is the current one: true
@@ -24,7 +24,7 @@ regenerate -> 200 {"token":"<TOKEN2>"}
   content-type: application/json; charset=utf-8
   x-powered-by: Express
 token after regenerate -> 200 {"token":"<TOKEN2>"}
-status form -> 200 {"connected":false,"attachedTabs":[],"extensionPath":"<SANDBOX>/alma/chrome-extension"}
+status form -> 200 {"connected":false,"attachedTabs":[],"extensionPath":"<EXTDIR>"}
 tabs form -> 500 {"error":"Chrome extension is not connected"}
 tabs bad json -> 400 <html error> SyntaxError: Expected property name or &#39;}&#39; in JSON at position 1 (line 1 column 2)
 config origins [] -> 200 {"port":"<PORT>","token":"<TOKEN2>"}
@@ -33,7 +33,7 @@ config origins ["https://ct.example"] -> 403 {"error":"forbidden"}
 config origins ["chrome-extension://ct" "https://ct.example"] -> 200 {"port":"<PORT>","token":"<TOKEN2>"}
 config origins ["https://ct.example" "chrome-extension://ct"] -> 403 {"error":"forbidden"}
 config origins [""] -> 200 {"port":"<PORT>","token":"<TOKEN2>"}
-status connected -> 200 {"connected":true,"attachedTabs":[1,"x",null],"extensionPath":"<SANDBOX>/alma/chrome-extension"}
+status connected -> 200 {"connected":true,"attachedTabs":[1,"x",null],"extensionPath":"<EXTDIR>"}
 tabs -> 200 {"tabs":[{"active":true,"id":1,"title":"One","url":"https://ct.example/one"},{"active":false,"id":13,"title":"Bad","url":"https://ct.example/bad"},{"active":false,"id":7,"title":"Created","url":"https://ct.example/new"}]}
   > tabs.list {}
 tabs  -> 200 {}
@@ -331,7 +331,7 @@ detach-all "result":[1,{"id":13},{"id":"s"}] -> 200 {"results":[{"detached":true
 detach-all "error":"x" -> 500 {"error":"x"}
   > tabs.list {}
 replaced extension closed 1005
-status replaced -> 200 {"connected":true,"attachedTabs":[],"extensionPath":"<SANDBOX>/alma/chrome-extension"}
-status gone -> 200 {"connected":false,"attachedTabs":[],"extensionPath":"<SANDBOX>/alma/chrome-extension"}
+status replaced -> 200 {"connected":true,"attachedTabs":[],"extensionPath":"<EXTDIR>"}
+status gone -> 200 {"connected":false,"attachedTabs":[],"extensionPath":"<EXTDIR>"}
 tabs gone -> 500 {"error":"Chrome extension is not connected"}
 lines 333

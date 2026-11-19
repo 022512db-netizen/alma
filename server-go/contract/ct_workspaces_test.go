@@ -894,7 +894,11 @@ func TestCtWorkspacesGitRebaseConflicts(t *testing.T) {
 		t.Fatalf("history after rebase = %q", s)
 	}
 	// route: POST /api/workspaces/:id/git/rebase/abort
-	wsWantErr(t, c.post(p+"/git/rebase/abort", map[string]any{}), 500, "fatal: no rebase in progress")
+	// git's own message: "fatal: no rebase in progress" (newer git, mac1/mac2)
+	// or "fatal: No rebase in progress?" (older git, Ubuntu 24.04).
+	if r := c.post(p+"/git/rebase/abort", map[string]any{}).Want(500); !strings.EqualFold(strings.TrimSuffix(str(r.Obj()["error"]), "?"), "fatal: no rebase in progress") {
+		t.Fatalf("rebase abort error = %q, want git's no-rebase message", str(r.Obj()["error"]))
+	}
 
 	// Second repo: two conflicts, one resolved by AI, one failing, one by
 	// hand, then the rebase is aborted.

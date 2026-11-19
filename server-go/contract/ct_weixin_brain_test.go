@@ -38,6 +38,14 @@ func TestCtWeixinBrain(t *testing.T) {
 	ctSandboxHome(t, c)
 	llm := ctLLM(t)
 	_, model := ctProvider(t, c, llm, "custom")
+	// Threads that were here before (the Discord and Telegram brains make
+	// a "Second chat" of their own) are not this test's.
+	before := map[string]bool{}
+	for _, th := range c.get("/api/threads?showExternal=true").Want(200).Arr() {
+		if o, ok := th.(map[string]any); ok {
+			before[fmt.Sprint(o["id"])] = true
+		}
+	}
 
 	const user = "wxid_ct_owner@im.wechat"
 	var (
@@ -237,6 +245,9 @@ func TestCtWeixinBrain(t *testing.T) {
 	for _, th := range c.get("/api/threads?showExternal=true").Want(200).Arr() {
 		if o, ok := th.(map[string]any); ok {
 			title := fmt.Sprint(o["title"])
+			if before[fmt.Sprint(o["id"])] {
+				continue
+			}
 			if strings.Contains(title, "WeChat") || title == "Second chat" {
 				titles = append(titles, title)
 			}

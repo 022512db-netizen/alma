@@ -1,7 +1,7 @@
-test ok 200 {"ok":true,"latencyMs":<n>,"info":{"home":"<home>","platform":"Darwin","hostname":<host>}}
+test ok 200 {"ok":true,"latencyMs":<n>,"info":{"home":"<home>","platform":<os>,"hostname":<host>}}
   ws {"hostId":"<ok>","status":{"checkedAt":<t>,"latencyMs":<n>,"state":"connected"}}
   status {"checkedAt":<t>,"latencyMs":<n>,"state":"connected"}
-test ok again 200 {"ok":true,"latencyMs":<n>,"info":{"home":"<home>","platform":"Darwin","hostname":<host>}}
+test ok again 200 {"ok":true,"latencyMs":<n>,"info":{"home":"<home>","platform":<os>,"hostname":<host>}}
   status {"checkedAt":<t>,"latencyMs":<n>,"state":"connected"}
 browse proj 200 {"path":"<home>/ct-b57","parent":"<home>","entries":[{"name":".hidden","isDirectory":false},{"name":"a.txt","isDirectory":false},{"name":"sub dir","isDirectory":true}]}
   status {"checkedAt":<t>,"state":"connected"}
@@ -30,5 +30,5 @@ browse exit3 500 {"error":"boom"}
 test exit3 200 {"ok":false,"latencyMs":<n>,"error":"boom"}
   ws {"hostId":"<exit3>","status":{"checkedAt":<t>,"error":"boom","state":"error"}}
   status {"checkedAt":<t>,"error":"boom","state":"error"}
-test ok after 200 {"ok":true,"latencyMs":<n>,"info":{"home":"<home>","platform":"Darwin","hostname":<host>}}
+test ok after 200 {"ok":true,"latencyMs":<n>,"info":{"home":"<home>","platform":<os>,"hostname":<host>}}
   status {"checkedAt":<t>,"latencyMs":<n>,"state":"connected"}

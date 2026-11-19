@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -157,10 +158,18 @@ func TestIabStateRoutes(t *testing.T) {
 
 	// route: POST /api/iab/history
 	hs := c.post("/api/iab/history", map[string]any{"source": "safari"}).Want(200).Obj()
-	assertShape(t, "history unknown source", hs, obj{"success": false, "error": "Unknown browser source: safari", "entries": arr{}})
-	// A chromium source needs a profilePath.
-	hs = c.post("/api/iab/history", map[string]any{"source": "chrome"}).Want(200).Obj()
-	assertShape(t, "history no profile", hs, obj{"success": false, "error": "profilePath is required", "entries": arr{}})
+	if runtime.GOOS != "darwin" {
+		// Reading history is macOS-only: every source gets the same answer.
+		const off = "Reading browser history is currently supported on macOS only."
+		assertShape(t, "history off macOS", hs, obj{"success": false, "error": off, "entries": arr{}})
+		hs = c.post("/api/iab/history", map[string]any{"source": "chrome"}).Want(200).Obj()
+		assertShape(t, "history off macOS (chrome)", hs, obj{"success": false, "error": off, "entries": arr{}})
+	} else {
+		assertShape(t, "history unknown source", hs, obj{"success": false, "error": "Unknown browser source: safari", "entries": arr{}})
+		// A chromium source needs a profilePath.
+		hs = c.post("/api/iab/history", map[string]any{"source": "chrome"}).Want(200).Obj()
+		assertShape(t, "history no profile", hs, obj{"success": false, "error": "profilePath is required", "entries": arr{}})
+	}
 
 	// route: POST /api/iab/clipboard
 	cb := c.post("/api/iab/clipboard", map[string]any{"action": "read"}).Want(200).Obj()

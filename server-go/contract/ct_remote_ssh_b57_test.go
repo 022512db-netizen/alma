@@ -58,10 +58,13 @@ func TestCtRemoteSSHB57(t *testing.T) {
 	}
 	lat := regexp.MustCompile(`"(latencyMs)":\d+`)
 	at := regexp.MustCompile(`"checkedAt":"[^"]+"`)
+	osName := regexp.MustCompile(`"platform":"(Darwin|Linux)"`)
 	clean := func(b []byte) string {
 		s := n.str(string(b))
 		s = lat.ReplaceAllString(s, `"$1":<n>`)
 		s = at.ReplaceAllString(s, `"checkedAt":<t>`)
+		// The fake ssh runs uname -s here: Darwin on mac1/mac2, Linux on WSL.
+		s = osName.ReplaceAllString(s, `"platform":<os>`)
 		if hn != "" {
 			s = strings.ReplaceAll(s, `"hostname":"`+hn+`"`, `"hostname":<host>`)
 			s = strings.ReplaceAll(s, `"hostname":"`+strings.SplitN(hn, ".", 2)[0]+`"`, `"hostname":<host>`)

@@ -159,6 +159,52 @@ func b7Turn(t *testing.T, c *ctClient, llm *mockllm.Server, model, server, tag s
 	return b7Normalize(map[string]any{"modelToolResults": results, "persistedToolParts": parts}, server).(map[string]any)
 }
 
+// b7Preview keeps 40 runes of a compacted result's head and tail. The
+// compaction marker carries the overflow path (<HOME>/.config/alma/
+// tool-overflow, HOME the run's mktemp -d sandbox), so the preview's budget
+// and its cut points move with the sandbox's length (/var/folders/… on
+// macOS, /tmp on Linux); the counts in the marker do not.
+func b7Preview(v any) any {
+	const keep = 40
+	switch x := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, e := range x {
+			out[k] = b7Preview(e)
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = b7Preview(e)
+		}
+		return out
+	case string:
+		// The model side carries the tool result as a JSON string.
+		if strings.HasPrefix(x, "[") || strings.HasPrefix(x, "{") {
+			var inner any
+			if json.Unmarshal([]byte(x), &inner) == nil {
+				b, _ := json.Marshal(b7Preview(inner))
+				return string(b)
+			}
+		}
+		i := strings.Index(x, "\n...[alma compacted ")
+		j := strings.LastIndex(x, "]...\n")
+		if i < 0 || j < i {
+			return x
+		}
+		head, tail := []rune(x[:i]), []rune(x[j+len("]...\n"):])
+		if len(head) > keep {
+			head = append(head[:keep:keep], '…')
+		}
+		if len(tail) > keep {
+			tail = append([]rune{'…'}, tail[len(tail)-keep:]...)
+		}
+		return string(head) + x[i:j+len("]...\n")] + string(tail)
+	}
+	return v
+}
+
 // b7Golden compares got with the golden entry key; a missing or different
 // entry fails with got in full (paste it into the golden after checking it
 // against node mode).
@@ -167,7 +213,8 @@ func b7Golden(t *testing.T, key string, got map[string]any) {
 	raw, _ := os.ReadFile(filepath.Join("testdata", "b7-mcp-turn.golden.json"))
 	var golden map[string]any
 	_ = json.Unmarshal(raw, &golden)
-	want := golden[key]
+	want := b7Preview(golden[key])
+	got = b7Preview(got).(map[string]any)
 	gb, _ := json.MarshalIndent(got, "", "  ")
 	wb, _ := json.MarshalIndent(want, "", "  ")
 	if string(gb) == string(wb) {

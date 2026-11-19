@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -32,7 +33,7 @@ func TestCtRunScriptTools(t *testing.T) {
 	_ = os.Remove(pgidLog)
 	b33WriteExec(t, filepath.Join(sandbox, "bun", "bun"), `#!/bin/sh
 own=shared
-[ "$(ps -o pgid= -p $$ | tr -d ' ')" = "$$" ] && own=own
+[ "$(ps -o pgid= -p $$ 2>/dev/null | tr -d ' ')" = "$$" ] && own=own
 echo "$own" >>`+rsShellQuote(pgidLog)+`
 sed -n '/^#CT-SH$/,$p' "$2" >"$2.sh"
 exec /bin/sh "$2.sh"
@@ -78,7 +79,18 @@ exec /bin/sh "$2.sh"
 	session := regexp.MustCompile(`ptc-\d+-[0-9a-f]{12}`)
 	duration := regexp.MustCompile(`(\\*"durationMs\\*":)\d+`)
 	spill := regexp.MustCompile(`saved to [^ "\\]*run_script-(stdout|stderr)-[0-9a-f]{12}\.\w+`)
+	// The hard cap's note carries the overflow path (<sandbox>/.config/alma/
+	// tool-overflow/…), so the big run's compacted counts move with the
+	// sandbox's length (mktemp -d: /var/folders/… on macOS, /tmp on Linux):
+	// they are written relative to it.
+	home := len(sandbox)
+	counts := regexp.MustCompile(`(compacted |\(2 lines, )(\d+)( chars| bytes)`)
 	norm := func(s string) string {
+		s = counts.ReplaceAllStringFunc(s, func(m string) string {
+			g := counts.FindStringSubmatch(m)
+			n, _ := strconv.Atoi(g[2])
+			return g[1] + itoa(n-home) + "+<home>" + g[3]
+		})
 		s = strings.ReplaceAll(s, readFile, "<file>")
 		s = strings.ReplaceAll(s, sandbox, "<sandbox>")
 		s = session.ReplaceAllString(s, "<session>")
@@ -88,7 +100,7 @@ exec /bin/sh "$2.sh"
 	// The big run's 300000 a's (model side: what is left of them) are one token.
 	as := regexp.MustCompile(`a{200,}`)
 	squash := func(s string) string {
-		return as.ReplaceAllStringFunc(s, func(m string) string { return "<a×" + itoa(len(m)) + ">" })
+		return as.ReplaceAllStringFunc(s, func(m string) string { return "<a×" + itoa(len(m)+2*home) + "-2<home>>" })
 	}
 	var lines []string
 	results := map[string]string{}

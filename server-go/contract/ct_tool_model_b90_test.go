@@ -4,6 +4,7 @@ package contract
 
 import (
 	"encoding/json"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -16,7 +17,8 @@ import (
 // hit, a wrong pick, MCP-free filtering, an unparseable answer, reasoning
 // candidates and a provider error. totalTimeMs and the per-run provider id
 // are normalized. The system prompt is platform-specific; the golden is
-// recorded on darwin (mac1/mac2).
+// recorded on darwin (mac1/mac2), tool_model_test_b90.linux.golden on
+// ubuntu-wsl's WSL.
 func TestCtToolModelTestB90(t *testing.T) {
 	c := newClient(t)
 	llm := ctLLM(t)
@@ -60,5 +62,11 @@ func TestCtToolModelTestB90(t *testing.T) {
 		qb, _ := json.Marshal(reqs[0].JSON)
 		lines = append(lines, sc.name+" request "+norm(string(qb)))
 	}
-	goldenCompare(t, "tool_model_test_b90.golden", lines)
+	// The tool list in the prompt follows the platform (macOS-only tools):
+	// darwin keeps the original golden, other systems their own.
+	golden := "tool_model_test_b90.golden"
+	if runtime.GOOS != "darwin" {
+		golden = "tool_model_test_b90." + runtime.GOOS + ".golden"
+	}
+	goldenCompare(t, golden, lines)
 }
