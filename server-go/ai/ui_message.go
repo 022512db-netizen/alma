@@ -160,6 +160,10 @@ type UIMessagePart struct {
 	Title     *string
 	MediaType string
 	Filename  *string
+	// FilenameFirst keeps a file part's key order when its source object
+	// wrote filename before mediaType (send-photo's injected part does);
+	// the AI SDK order is mediaType, filename.
+	FilenameFirst bool
 	// ProviderReference is the file part's provider reference
 	// (Record<string,string>) or nil.
 	ProviderReference map[string]string
@@ -287,8 +291,11 @@ func (p UIMessagePart) MarshalJSON() ([]byte, error) {
 		}
 		setPM(o, "providerMetadata", p.ProviderMetadata)
 	case p.Type == "file" || p.Type == "reasoning-file":
+		if p.FilenameFirst && p.Filename != nil {
+			o.Set("filename", *p.Filename)
+		}
 		o.Set("mediaType", p.MediaType)
-		if p.Filename != nil {
+		if p.Filename != nil && !p.FilenameFirst {
 			o.Set("filename", *p.Filename)
 		}
 		o.Set("url", p.URL)
@@ -498,6 +505,19 @@ func newObjReader(b []byte) (*objReader, error) {
 	return &objReader{o: o, used: map[string]bool{}}, nil
 }
 
+// keyBefore reports that o holds a before b (or a without b).
+func keyBefore(o *jsjson.Object, a, b string) bool {
+	for _, k := range o.Keys() {
+		switch k {
+		case a:
+			return true
+		case b:
+			return false
+		}
+	}
+	return false
+}
+
 // UnmarshalJSON parses a JS-shaped part.
 func (p *UIMessagePart) UnmarshalJSON(b []byte) error {
 	r, err := newObjReader(b)
@@ -527,6 +547,7 @@ func (p *UIMessagePart) UnmarshalJSON(b []byte) error {
 	case p.Type == "file" || p.Type == "reasoning-file":
 		p.MediaType = r.str("mediaType")
 		p.Filename = r.strPtr("filename")
+		p.FilenameFirst = p.Filename != nil && keyBefore(r.o, "filename", "mediaType")
 		p.URL = r.str("url")
 		if ref := r.obj("providerReference"); ref != nil {
 			p.ProviderReference = map[string]string{}

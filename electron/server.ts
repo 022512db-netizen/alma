@@ -3947,6 +3947,8 @@ export class APIServer {
             buf.push({ afterToolCallId: anchor, part: { type: 'text', text: trimmedCaption } as UIPart });
         }
         this.pendingMessagePartInjections.set(messageStorageId, buf);
+        // go-bridge(turn-touch): a Go turn writing this row reads the parts on its next row.
+        this.goTurnBridge?.injected(messageStorageId);
         return true;
     }
     private heartbeatService: HeartbeatService | null = null;
@@ -19444,6 +19446,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     const begun = await this.goTurnBridge.begin(threadId, model, userMessage ?? null, { ...turnOpts, goRowWrites: true }, {
                         notifyAborted: turnId => sendToGo({ op: 'turn_aborted', turnId }),
                         notifyActivity: turnId => sendToGo({ op: 'turn_activity', turnId }),
+                        notifyInjected: turnId => sendToGo({ op: 'turn_injected', turnId }),
                     });
                     this.ctHoldGenSet.delete(threadId);
                     const body = begun.body as { kind?: string; reason?: string; adopted?: boolean; turnId?: string };

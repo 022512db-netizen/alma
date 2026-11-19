@@ -370,6 +370,8 @@ interface BridgedTurn {
     notifyAborted?: (turnId: string) => void;
     /** B3: tells Go a tool is producing output (the bridge socket's turn_activity). */
     notifyActivity?: (turnId: string) => void;
+    /** go-bridge(turn-touch): tells Go parts were queued for the turn's row (turn_injected). */
+    notifyInjected?: (turnId: string) => void;
     lastActivityAt: number;
     /** B4: why Go aborted the turn (Node's streamAbortReasonRef): 'max_generation_time'. */
     abortReason?: string;
@@ -422,6 +424,11 @@ export interface GoTurnBeginHooks {
     notifyAborted?: (turnId: string) => void;
     /** Throttled to one call a second per turn. */
     notifyActivity?: (turnId: string) => void;
+    /**
+     * go-bridge(turn-touch): parts were queued for the turn's row. With it and
+     * notifyAborted, Go skips the per-row touch (touchPush in the answer).
+     */
+    notifyInjected?: (turnId: string) => void;
 }
 
 /** Bash / subagent activity reaches Go at most this often per turn. */
@@ -1045,6 +1052,7 @@ export class GoTurnBridge {
             insertOptions: prepared.insertOptions as Record<string, unknown> | undefined,
             notifyAborted: hooks.notifyAborted,
             notifyActivity: hooks.notifyActivity,
+            notifyInjected: hooks.notifyInjected,
             lastActivityAt: 0,
         };
         bt.contextHooks = {
@@ -1075,6 +1083,8 @@ export class GoTurnBridge {
                 uiMessageId: started.uiMessageId,
                 // go-bridge(turn-trace): Go starts, steps and finalizes the op itself.
                 ...(started.traceByGo ? { traceByGo: true } : {}),
+                // go-bridge(turn-touch): aborts and injected parts reach Go by push.
+                ...(hooks.notifyAborted && hooks.notifyInjected ? { touchPush: true } : {}),
                 retryReplacementStorageId: attempt.retryReplacementStorageId,
                 workspacePath: turn.workspacePath,
                 workspaceHostId: turn.workspaceHostId,
@@ -2038,6 +2048,22 @@ export class GoTurnBridge {
 
     private adopt(adopted: AdoptedTurn): void {
         void this.host.adoptTurn(adopted).catch(err => console.error(`[GoTurn] adopted turn failed (thread ${adopted.turn.threadId}):`, err));
+    }
+
+    /**
+     * go-bridge(turn-touch): parts were queued for the row `messageStorageId`
+     * (send-photo's injection): the Go turn writing it reads them on its next
+     * row (turn_injected makes that row touch).
+     */
+    injected(messageStorageId: string): void {
+        for (const bt of this.turns.values()) {
+            if (bt.aborted || bt.attempt.messageStorageId !== messageStorageId) continue;
+            try {
+                bt.notifyInjected?.(bt.id);
+            } catch (err) {
+                console.warn('[GoTurn] turn_injected notify failed:', err);
+            }
+        }
     }
 
     private touch(bt: BridgedTurn): void {

@@ -323,6 +323,10 @@ type TurnPrepareResponse struct {
 	// TraceByGo (turn-trace): Node did not start the trace op; the Go turn
 	// starts, steps and finalizes it (ALMA_NODE_TURN_TRACE=1 keeps it in Node).
 	TraceByGo bool `json:"traceByGo,omitempty"`
+	// TouchPush (go-bridge(turn-touch)): Node pushes turn_aborted and
+	// turn_injected for this turn, so a streaming row Go writes needs no
+	// /turn/row touch while neither came (internal/turns/touch.go).
+	TouchPush bool `json:"touchPush,omitempty"`
 
 	ProviderID            string        `json:"providerId,omitempty"`
 	ModelID               string        `json:"modelId,omitempty"`

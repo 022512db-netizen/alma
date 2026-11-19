@@ -17,6 +17,7 @@
 //	Node → Go  {"type":"__alma_go","op":"turn_run","turn":{…prepare answer…}}
 //	           {"type":"__alma_go","op":"turn_aborted","turnId":"…"}
 //	           {"type":"__alma_go","op":"turn_activity","turnId":"…"}  (bash/subagent output)
+//	           {"type":"__alma_go","op":"turn_injected","turnId":"…"}  (parts to splice, turn-touch)
 //	           {"type":"__alma_go","op":"fence","id":"…"}           (echo)
 //	           {"type":"__alma_go","op":"sse_debug_state","active":bool}  (B4: the SSE debug panel)
 //	           {"type":"__alma_go","op":"row_insert","reqId":"…",…}       (B25: a new row, rowinsert.go)
@@ -115,6 +116,9 @@ type TurnRunner interface {
 	// Activity reports that a tool of the turn is producing output in Node
 	// (turn_activity): bash output, subagent events.
 	Activity(turnID string)
+	// Injected reports that Node queued parts to splice into the turn's
+	// message (turn_injected, go-bridge(turn-touch)).
+	Injected(turnID string)
 }
 
 type clientState struct {
@@ -330,6 +334,11 @@ func (s *Service) onUpstream(msg []byte) bool {
 	case "turn_activity":
 		if s.Turns != nil {
 			s.Turns.Activity(env.TurnID)
+		}
+		return true
+	case "turn_injected":
+		if s.Turns != nil {
+			s.Turns.Injected(env.TurnID)
 		}
 		return true
 	case "sse_debug_state":

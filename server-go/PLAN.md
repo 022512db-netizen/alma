@@ -13163,7 +13163,8 @@ Ranked (value ÷ size), for "Node only when a plugin needs it":
    with no error (once per Node child), and reads the rebuild half from
    the progress it last handed Node. No Node change.
 3. **Per-turn lifecycle: turn/row, finish, finalize, tool-context/open,
-   task-run, compact, bash, validate** (~5000 per run). Node still owns
+   task-run, compact, bash, validate** (~5000 per run). Slice 1, the
+   stream row touch, is in Go ("Stream row touch in Go" below). Node still owns
    the generation registry entry, tool contexts and the stream row's
    ledger write. Largest win, largest change: the generation registry
    and the tool-context hooks must move first (postmortem 011/012 rules
@@ -13240,6 +13241,52 @@ and server.ts's /__alma_go/memory-status unchanged since.
   rebuild) goes red: the "rebuilding search" read is served and blocks on
   the held embedding. vet and `-race` unit tests green (memories, mockllm,
   dataexport).
+
+### Stream row touch in Go (go-bridge(turn-touch)), lifecycle slice 1
+
+Ported from Node 6f993ee55; go-turn-bridge.ts and server.ts's turn paths
+unchanged on origin/main since (the one server.ts change, f67d476bc, is
+the team host's submit-added op).
+
+- **What moved.** Before each streaming row Go asked Node
+  `/turn/row {op:'touch'}` for `{aborted, injectedParts}` (the most
+  frequent lifecycle call). Node already pushes `turn_aborted`; it now
+  also pushes `turn_injected` when send-photo queues a part for the
+  turn's row (`GoTurnBridge.injected(messageStorageId)` from
+  tryInjectImageIntoInflightMessage), and says so in the begin body
+  (`touchPush`). Go skips the touch while no `turn_injected` came since
+  the last one and the last one is under a minute old (the touch also
+  resets Node's idle timer, 30 min; a minute keeps it fed). A skipped
+  touch still honours a pushed abort. Logged once per turn: `[turn-touch]
+  turn T: stream row touch answered in Go`.
+- **Still asks Node:** the first streaming row; after `turn_injected`;
+  after a minute; after a failed touch; an older Node without `touchPush`.
+- **Kill switch.** `ALMA_NODE_TURN_TOUCH=1` (Go's env), or
+  `ALMA_NODE_TURN_ROW=1`.
+- **Found on the way.** A Go turn re-marshalled send-photo's injected
+  file part as `{type, mediaType, filename, url}`; Node writes `{type,
+  filename, mediaType, url}`. `ai.UIMessagePart` now keeps
+  `FilenameFirst` from the source object (TestFilePartKeyOrderRoundTrips).
+  This was older than the slice: it also failed under the kill switch.
+- **Contract.** `ct_turn_touch_go_test.go`, `turn-touch-go.golden.txt`
+  (node mode, recorded twice, identical): a held reply streams, send-photo
+  injects into it mid-stream, the row holds the picture and the caption
+  before END, then stop. In go mode the log must show a skipped touch;
+  under the kill switch it must not.
+- **Results (2026-11-20, WSL).** Golden recorded in node mode twice
+  (mac1), identical; node, go ×3, go-proxy and go with
+  ALMA_NODE_TURN_TOUCH=1 green, with TestCtTurnRowGo in every run; a
+  wider go run (`Turn|Photo|File|Gallery|Attach|Image`) green. Sabotage
+  (Runner.Injected a no-op) goes red: the picture never reaches the
+  streamed row ("timed out ... holds the picture and END"). vet green;
+  `-race` green for ai, turns, threads, nodebridge, except
+  TestRunLongOneWordStreamFinishes and TestSubagentLongOneWordStreamFinishes,
+  whose 20 s bound the race detector exceeds on WSL on origin/main too
+  (33–37 s); without -race they take 3–4 s. tsc 147 (baseline), vitest
+  go-turn-bridge + threadStateLedger 121 passed.
+- **Re-measure** the lifecycle calls per run (the inventory above counts
+  ~5000) after this slice; the next slices are finish, finalize,
+  tool-context/open and task-run.
 
 ### goModelAdmission widened (deepseek, azure, openrouter, moonshot, volcengine, zai-coding-plan, kimi-coding-plan, ollama)
 

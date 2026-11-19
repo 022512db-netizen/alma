@@ -21,6 +21,7 @@ type fakeRunner struct {
 func (r *fakeRunner) Run(turn json.RawMessage) { r.runs <- string(turn) }
 func (r *fakeRunner) Abort(id string)          { r.aborts <- id }
 func (r *fakeRunner) Activity(id string)       { r.activity <- id }
+func (r *fakeRunner) Injected(string)          {}
 
 // TestBridgeTurnOps covers B3's turn envelopes: turn_run / turn_aborted
 // reach the runner, a Go broadcast reaches Node as op broadcast, and Fence

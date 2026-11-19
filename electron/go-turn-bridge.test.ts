@@ -935,6 +935,31 @@ describe('GoTurnBridge B3 (Go-driven turns)', () => {
         h.host.stopGeneration('t1');
         expect(notified).toEqual([res.turnId]);
     });
+
+    it('go-bridge(turn-touch): injected parts reach Go through the begin hook; touchPush needs both pushes', async () => {
+        const injected: string[] = [];
+        const h = makeHarness({ tools: echoTools() }, { abortedGraceMs: 10 });
+        const res = (
+            await h.bridge.begin('t1', 'p1:gpt-x', userMessage as any, undefined, {
+                notifyAborted: () => {},
+                notifyInjected: id => injected.push(id),
+            })
+        ).body as any;
+        expect(res.touchPush).toBe(true);
+        h.bridge.injected('t1--other');
+        expect(injected).toEqual([]);
+        h.bridge.injected(res.messageStorageId);
+        expect(injected).toEqual([res.turnId]);
+        // A stopped turn is not told.
+        h.host.stopGeneration('t1');
+        h.bridge.injected(res.messageStorageId);
+        expect(injected).toEqual([res.turnId]);
+
+        const h2 = makeHarness({ tools: echoTools() });
+        const res2 = (await h2.bridge.begin('t1', 'p1:gpt-x', userMessage as any, undefined, { notifyAborted: () => {} })).body as any;
+        expect(res2.kind).toBe('go');
+        expect(res2.touchPush).toBeUndefined();
+    });
 });
 
 describe('GoTurnBridge B4 (fidelity)', () => {

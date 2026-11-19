@@ -647,6 +647,11 @@ type turn struct {
 	// streamRowLogged: the first streaming row Go wrote is logged (streamrow.go).
 	streamRowLogged bool
 	imageRowLogged  bool
+	// go-bridge(turn-touch) (touch.go): the last /turn/row touch, a
+	// turn_injected since it, and the first skipped touch logged.
+	lastTouch       time.Time
+	injectPending   bool
+	touchSkipLogged bool
 	// trace (turn-trace): the op Go starts, steps and finalizes when the
 	// begin answer said traceByGo (trace.go); nil: Node's.
 	trace *opTrace

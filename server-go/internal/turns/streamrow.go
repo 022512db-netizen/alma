@@ -35,6 +35,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
@@ -139,15 +140,26 @@ func (t *turn) streamRowGo(msgID string, body []byte) bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
 	defer cancel()
-	resp, err := t.r.Bridge.TurnRow(ctx, nodebridge.TurnRowRequest{TurnID: t.p.TurnID, Op: RowTouch})
-	if err != nil {
-		return false
-	}
-	t.setInjected(resp.InjectedParts)
-	if resp.Aborted {
-		// Node's stream op answers the same without writing.
-		t.abort()
-		return true
+	if t.skipTouch() {
+		// go-bridge(turn-touch): Node pushed no abort and no injected part.
+		if t.isAborted() {
+			return true
+		}
+	} else {
+		t.touching()
+		resp, err := t.r.Bridge.TurnRow(ctx, nodebridge.TurnRowRequest{TurnID: t.p.TurnID, Op: RowTouch})
+		if err != nil {
+			t.mu.Lock()
+			t.lastTouch = time.Time{}
+			t.mu.Unlock()
+			return false
+		}
+		t.setInjected(resp.InjectedParts)
+		if resp.Aborted {
+			// Node's stream op answers the same without writing.
+			t.abort()
+			return true
+		}
 	}
 	// The cache files are written once the turn is known live, as Node's op
 	// does after its abort gate; a row Go cannot reproduce goes to Node.
@@ -159,7 +171,7 @@ func (t *turn) streamRowGo(msgID string, body []byte) bool {
 		stored = img.stored
 	}
 	id := t.p.ThreadID + "--" + msgID
-	err = func() error {
+	err := func() error {
 		tx, err := db.BeginTx(ctx, nil)
 		if err != nil {
 			return err
