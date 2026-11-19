@@ -117,15 +117,27 @@ struct AgentPaneView: View {
                         ToolbarItem(placement: .topBarTrailing) { viewSwitch(current) }
                     }
                 } else {
-                    if toggles {
-                        ToolbarItem(placement: .topBarTrailing) { viewSwitch(current) }
-                    }
-                    // An iPhone Duo's inner display has no status bar row:
-                    // the clock and icons share the bar's row, and with every
-                    // tool out too the title found no room and was dropped.
-                    // There they wait under More, as on a phone.
-                    ToolbarItemGroup(placement: .topBarTrailing) {
-                        tools(agents, pane, current, roomy: sizeClass == .regular && !OrientationLock.isDuo)
+                    if roomyBar {
+                        if toggles {
+                            ToolbarItem(placement: .topBarTrailing) { viewSwitch(current) }
+                        }
+                        ToolbarItemGroup(placement: .topBarTrailing) {
+                            tools(agents, pane, current, roomy: true)
+                        }
+                    } else {
+                        // A phone's bar (and an iPhone Duo's inner display,
+                        // whose clock and icons share its row) folds items
+                        // into an overflow as soon as the title wants their
+                        // room, and Find and the view switch went first.
+                        // One item holding them all stays whole: Find stands
+                        // in the bar, where under More nobody found it.
+                        ToolbarItem(placement: .topBarTrailing) {
+                            HStack(spacing: 0) {
+                                if current == .chat { findButton }
+                                if toggles { viewSwitch(current) }
+                                tools(agents, pane, current, roomy: false)
+                            }
+                        }
                     }
                 }
             }
@@ -214,11 +226,7 @@ extension AgentPaneView {
     @ViewBuilder
     private func tools(_ agents: AgentsModel, _ pane: HerdrPane, _ current: Mode, roomy: Bool) -> some View {
         if roomy {
-            if current == .chat {
-                Button("Find in Chat", systemImage: "magnifyingglass") { findInChat() }
-                    .tint(Theme.Text.primary)
-                    .accessibilityIdentifier("agentFindOpen")
-            }
+            if current == .chat { findButton }
             if pane.cwd != nil {
                 Button("Browse Files", systemImage: "folder") { browseFiles() }
                     .tint(Theme.Text.primary)
@@ -250,15 +258,21 @@ extension AgentPaneView {
                 PRMenuItems(target: PRTarget(pr: pr, pane: pane), agents: agents, merging: $merging)
             }
             if !roomy {
-                if current == .chat {
-                    Button("Find in Chat", systemImage: "magnifyingglass") { findInChat() }
-                        .accessibilityIdentifier("agentFindOpen")
-                }
                 Button("Control Computer", systemImage: "display") { controlComputer() }
                 Button("Simulators", systemImage: "iphone") { showSimulators() }
             }
         }
         .tint(Theme.Text.primary)
+    }
+
+    /// Room in the bar for every tool: not a phone, nor a Duo's inner
+    /// display, whose clock and icons share the bar's row.
+    private var roomyBar: Bool { sizeClass == .regular && !OrientationLock.isDuo }
+
+    private var findButton: some View {
+        Button("Find in Chat", systemImage: "magnifyingglass") { findInChat() }
+            .tint(Theme.Text.primary)
+            .accessibilityIdentifier("agentFindOpen")
     }
 
     private func findInChat() {
