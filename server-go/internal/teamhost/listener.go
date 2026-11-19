@@ -370,7 +370,7 @@ func (l *listener) ping(w http.ResponseWriter, r *http.Request) bool {
 // member is an authed read: one bridge call authenticates the bearer
 // token, touches the member and reads the view (readTeamListenerForGo).
 func (l *listener) member(w http.ResponseWriter, r *http.Request, what string, args map[string]string) bool {
-	if l.rt.goReads() && (what == "me" || what == "members" || what == "policy" || what == "file") && l.memberGo(w, r, what, args) {
+	if (l.rt.goReads() && (what == "me" || what == "members" || what == "policy" || what == "file") || l.rt.viewInGo(what)) && l.memberGo(w, r, what, args) {
 		return true
 	}
 	b := jsonx.NewObject()

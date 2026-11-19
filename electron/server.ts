@@ -18183,6 +18183,12 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     case 'members-changed':
                         // Go wrote a member's profile (ALMA_NODE_TEAM_HOST_WRITES unset).
                         return res.json(await goTeam.membersChanged(this.teamCore));
+                    case 'busy': {
+                        // Go reads the channel list (ALMA_NODE_TEAM_HOST_CHANNELS unset);
+                        // a running turn is this process's memory (TeamCore deps.isGenerating).
+                        const ids = Array.isArray(body.ids) ? body.ids : [];
+                        return res.json({ busy: ids.map(id => typeof id === 'string' && this.threadBusy(id, 'team')) });
+                    }
                 }
                 res.status(400).json({ error: 'unknown op' });
             } catch (error) {

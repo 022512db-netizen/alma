@@ -42,6 +42,7 @@ const statusDebounce = 250 * time.Millisecond
 //	{op:'view', what, …}           → see listener.view
 //	{op:'relay-status', status}    → {ok}
 //	{op:'members-changed'}         → {ok} once membersChanged's broadcast reached Go
+//	{op:'busy', ids}               → {busy: [threadBusy(id, 'team'), …]}
 //	{op:'join', code, name, avatar} / {op:'me', authorization, name, avatar}
 //	                               → the B38 writes, while ALMA_NODE_TEAM_HOST_WRITES=1
 type RTFunc func(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error)
@@ -64,6 +65,9 @@ type Config struct {
 	Settings func(context.Context) (*jsonx.Object, error)
 	// DataDir holds gallery_cache, where the team's files live.
 	DataDir string
+	// PublicPort is Node's this.port: a stored image's URL is
+	// http://localhost:<it>/api/gallery/cache/<name> (the views rewrite it).
+	PublicPort int
 	// relayTiming shortens the relay client's timers in tests.
 	newRelay func(mobilerelay.ClientConfig) *mobilerelay.Client
 }

@@ -12159,9 +12159,9 @@ the shared SQLite file itself; Node keeps what lives only in its memory.
 
 ### What stays in Node, and why
 
-- Channels, messages, search and submit: `generating` is a running
-  turn's memory (TeamCore), messages are enriched and their images
-  slimmed by Node's chat code, and submit may start a Team Alma turn.
+- Submit: it may start a Team Alma turn. (Channels, messages and search
+  moved to Go later; see "Team host listener: channels, messages and
+  search in Go".)
 - membersChanged's broadcast and the revoke check on every broadcast
   (the member list Node mirrors), hosting and relay decisions,
   TeamClient, drafts and the loopback `/api/team/*` routes (B38's ops).
@@ -12214,6 +12214,93 @@ the join audit's name changed ⇒ red in go only.
 auth variants, touch, members, policy, files, catch-all, join and me
 rows, both kill switches, normalizePolicy and hostIdentity defers);
 electron/go-team.test.ts covers `GoTeamLink.membersChanged`.
+
+## Team host listener: channels, messages and search in Go
+
+Ported from Node 4b9a56f39 (origin/main 0.4.833; electron/team/ last
+changed in 0169d24c1). The member listener's GET /api/team/channels,
+GET /api/team/channels/:id/messages and GET /api/team/search are now
+answered by Go (internal/teamhost/views.go) from the shared SQLite file.
+Before, they were the bridge's `view` op.
+
+### What runs in Go
+
+- **channels:** `listChannels` (the same SQL, `created_at ASC`) and
+  `toChannel`. A `thread` channel takes its thread's current title.
+  `messageCount` is the length of `metadata.activePath`, and
+  `lastMessageAt` is the thread's `updatedAt`.
+- **messages:** `decodeURIComponent(:id)`. A channel that does not exist
+  is `404 Not a team channel`. Then `getThreadWithMessages`, through
+  threadshttp.ReadThread, which already adds slotId, depth, versionIndex
+  and versionCount; Node's broadcast enrich re-applies the same keys.
+  Then `toView`: a user message with no `teamAuthor` is the organizer
+  (hostIdentity). File parts and tool-output `image_url`s that point at
+  `http://localhost:<public port>/api/gallery/cache/<name>` become
+  `/api/team/files/<encodeURIComponent(name)>` (galleryFileNameFromUrl).
+- **search:** `q` read the way Express 5's `querystring.parse` reads it:
+  exactly one `q`, `+` as a space, then decodeURIComponent, otherwise
+  `''`. It is trimmed and lowercased. Every channel's text parts are
+  joined with `\n` and matched. The hits get `channelName` and
+  `channelKind`, are sorted by `timestamp` descending (a stable sort),
+  and capped at 50.
+
+### What stays in Node, and why
+
+- `generating`: whether a channel's turn is running is TeamCore's memory
+  (`deps.isGenerating`, i.e. `threadBusy(id, 'team')`). Go asks for it
+  through a new op on the team-host-rt bridge,
+  `{op:'busy', ids} → {busy:[…]}`, after the read transaction, as Node
+  does. Go's genreg mirror does not see every Node turn (plugins, the
+  Node fallback), so it is not used.
+- Submit: it may start a Team Alma turn, and it persists inline images.
+  It is still the bridge.
+
+### Defers (Node's `view` op answers; nothing is written)
+
+- A message whose tool output still carries `image_base64` or
+  `image_cache_file`: Node's enrich slims it, which Go does not port.
+- Anything ReadThread defers on: a generating thread (`is_generating`),
+  a repair, a chronology mismatch, or a lone-surrogate escape.
+- A channel column that is not a string; non-array truthy `parts` in
+  search; a timestamp that is not an ASCII string (sort order).
+- An id or `q` that decodeURIComponent rejects (Express answers its own
+  400 for the id). A query with 1000 or more `&`s (querystring's
+  maxKeys). A query containing İ or Σ, where JS toLowerCase differs from
+  Go's.
+- A gallery name that decodeURIComponent rejects or that contains `\`.
+- A listener with no public port, and a malformed `busy` answer.
+
+### Kill switches
+
+`ALMA_NODE_TEAM_HOST_CHANNELS=1`, `ALMA_NODE_TEAM_HOST_MESSAGES=1` and
+`ALMA_NODE_TEAM_HOST_SEARCH=1` send that view back to the bridge's
+`view` op. `ALMA_NODE_TEAM_HOST_READS=1` turns all three off as well.
+
+### Results
+
+Contract TestCtTeamHostViews (testdata/team-hostviews.golden.txt) covers:
+a channel and a shared thread; organizer and member posts with images
+(the gallery URL rewritten); channels with counts; messages, an
+`%2D`-escaped id, a channel that does not exist, a bad escape and 401;
+and search with case, `+` and `%20`, other keys, a repeated `q`, an empty
+or missing `q`, a bad escape, `Q=`, and 401.
+
+| Mode | TestCtTeamHostViews |
+| --- | --- |
+| node, recorded twice | identical |
+| go ×3 | green |
+| go-proxy | green |
+| the three kill switches | green |
+
+**Sabotage:** search sorted ascending ⇒ red in go mode, on exactly the
+two multi-hit search lines. Reverted.
+
+**Unit tests:** views_test.go covers the exact channels and messages
+JSON, the organizer author, the 404, search order and empty queries, and
+that no view reached Node. It also covers the defers (slim, Σ, a bad
+`%`, a generating thread) and the kill switch. `go vet` is clean.
+**Node:** `tsc` has 145 errors, the same as the baseline. vitest
+go-b38-team and threadStateLedger: 50 passed.
 
 ## herdr-remote in Go (/api/herdr-remote/ and its socket)
 

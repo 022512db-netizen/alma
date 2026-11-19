@@ -479,6 +479,32 @@ func (l *listener) memberGo(w http.ResponseWriter, r *http.Request, what string,
 		if file, err = l.rt.teamFilePath(ctx, args["name"]); err != nil {
 			return false
 		}
+	case "channels", "messages", "search":
+		var list []any
+		switch what {
+		case "channels":
+			list, err = l.rt.channelsView(ctx)
+		case "messages":
+			list, err = l.rt.messagesView(ctx, args["id"])
+		default:
+			q, ok := searchQuery(args["query"])
+			if !ok {
+				return false
+			}
+			list, err = l.rt.search(ctx, q)
+		}
+		var ve *viewErr
+		if errors.As(err, &ve) {
+			// The route's try/catch (touchMember ran before the view).
+			l.rt.touch(ctx, id)
+			sendError(w, r, ve.status, ve.msg)
+			return true
+		}
+		if err != nil {
+			return false
+		}
+		body = jsonx.NewObject()
+		body.Set(map[string]string{"channels": "channels", "messages": "messages", "search": "results"}[what], list)
 	default:
 		return false
 	}

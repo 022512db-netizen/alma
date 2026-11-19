@@ -1,0 +1,87 @@
+submit -> 200 {"asked":false,"steered":false,"reason":"not_addressed"}
+submit -> 200 {"asked":false,"steered":false,"reason":"not_addressed"}
+submit -> 200 {"asked":false,"steered":false,"reason":"not_addressed"}
+submit -> 200 {"asked":false,"steered":false,"reason":"not_addressed"}
+channels -> 200
+  {"threadId":"<CH>","name":"<CHNAME>","kind":"channel","createdAt":"<T>","archivedAt":null,"generating":false,"messageCount":2,"lastMessageAt":"<T>"}
+  {"threadId":"<SH>","name":"<SHTITLE>","kind":"thread","createdAt":"<T>","archivedAt":null,"generating":false,"messageCount":2,"lastMessageAt":"<T>"}
+channels unauth -> 401 {"error":"Unauthorized"}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-length: 24
+  content-type: application/json; charset=utf-8
+  etag: W/"18-XPDV80vbMk4yY1/PADG4jYM4rSI"
+messages channel -> 200 {"messages":[{"id":"<MSG1>","threadId":"<CH>","role":"user","parts":[{"type":"text","text":"organizer <WORD> first"}],"timestamp":"<T>","metadata":{"source":"team","teamAuthor":{"memberId":"organizer","name":"<TEAM>","avatar":"bc636292be57be732536b221145bb6c5deaec8f177ce59297935d2a4bfd5a44d"},"submittedAt":"<T>","sentAtTimeZone":"<TZ>","slotId":"<SLOT1>","depth":0,"versionIndex":0,"versionCount":1}},{"id":"<MSG2>","threadId":"<CH>","role":"user","parts":[{"type":"text","text":"member <UPPERWORD>"},{"type":"file","mediaType":"image/png","url":"/api/team/files/<FILE>","filename":"a b.png"}],"timestamp":"<T>","metadata":{"source":"team","teamAuthor":{"memberId":"<MEMBER>","name":"CT Viewer","avatar":null},"submittedAt":"<T>","sentAtTimeZone":"unknown","slotId":"<SLOT2>","depth":1,"versionIndex":0,"versionCount":1}}]}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-type: application/json; charset=utf-8
+messages shared -> 200 {"messages":[{"id":"<MSG3>","threadId":"<SH>","role":"user","parts":[{"type":"text","text":"shared <WORD>"},{"type":"file","mediaType":"image/png","url":"/api/team/files/<FILE>"}],"timestamp":"<T>","metadata":{"source":"team","teamAuthor":{"memberId":"organizer","name":"<TEAM>","avatar":"bc636292be57be732536b221145bb6c5deaec8f177ce59297935d2a4bfd5a44d"},"submittedAt":"<T>","sentAtTimeZone":"<TZ>","slotId":"<SLOT3>","depth":0,"versionIndex":0,"versionCount":1}},{"id":"<MSG4>","threadId":"<SH>","role":"user","parts":[{"type":"text","text":"no match here"}],"timestamp":"<T>","metadata":{"source":"team","teamAuthor":{"memberId":"<MEMBER>","name":"CT Viewer","avatar":null},"submittedAt":"<T>","sentAtTimeZone":"unknown","slotId":"<SLOT4>","depth":1,"versionIndex":0,"versionCount":1}}]}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-type: application/json; charset=utf-8
+messages escaped id -> 200 {"messages":[{"id":"<MSG1>","threadId":"<CH>","role":"user","parts":[{"type":"text","text":"organizer <WORD> first"}],"timestamp":"<T>","metadata":{"source":"team","teamAuthor":{"memberId":"organizer","name":"<TEAM>","avatar":"bc636292be57be732536b221145bb6c5deaec8f177ce59297935d2a4bfd5a44d"},"submittedAt":"<T>","sentAtTimeZone":"<TZ>","slotId":"<SLOT1>","depth":0,"versionIndex":0,"versionCount":1}},{"id":"<MSG2>","threadId":"<CH>","role":"user","parts":[{"type":"text","text":"member <UPPERWORD>"},{"type":"file","mediaType":"image/png","url":"/api/team/files/<FILE>","filename":"a b.png"}],"timestamp":"<T>","metadata":{"source":"team","teamAuthor":{"memberId":"<MEMBER>","name":"CT Viewer","avatar":null},"submittedAt":"<T>","sentAtTimeZone":"unknown","slotId":"<SLOT2>","depth":1,"versionIndex":0,"versionCount":1}}]}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-type: application/json; charset=utf-8
+messages not a channel -> 404 {"error":"Not a team channel"}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-type: application/json; charset=utf-8
+messages bad escape -> 400
+messages unauth -> 401 {"error":"Unauthorized"}
+search q=<WORD> -> 200 {"results":[{"id":"<MSG3>","threadId":"<SH>","role":"user","parts":[{"type":"text","text":"shared <WORD>"},{"type":"file","mediaType":"image/png","url":"/api/team/files/<FILE>"}],"timestamp":"<T>","metadata":{"source":"team","teamAuthor":{"memberId":"organizer","name":"<TEAM>","avatar":"bc636292be57be732536b221145bb6c5deaec8f177ce59297935d2a4bfd5a44d"},"submittedAt":"<T>","sentAtTimeZone":"<TZ>","slotId":"<SLOT3>","depth":0,"versionIndex":0,"versionCount":1},"channelName":"<SHTITLE>","channelKind":"thread"},{"id":"<MSG2>","threadId":"<CH>","role":"user","parts":[{"type":"text","text":"member <UPPERWORD>"},{"type":"file","mediaType":"image/png","url":"/api/team/files/<FILE>","filename":"a b.png"}],"timestamp":"<T>","metadata":{"source":"team","teamAuthor":{"memberId":"<MEMBER>","name":"CT Viewer","avatar":null},"submittedAt":"<T>","sentAtTimeZone":"unknown","slotId":"<SLOT2>","depth":1,"versionIndex":0,"versionCount":1},"channelName":"<CHNAME>","channelKind":"channel"},{"id":"<MSG1>","threadId":"<CH>","role":"user","parts":[{"type":"text","text":"organizer <WORD> first"}],"timestamp":"<T>","metadata":{"source":"team","teamAuthor":{"memberId":"organizer","name":"<TEAM>","avatar":"bc636292be57be732536b221145bb6c5deaec8f177ce59297935d2a4bfd5a44d"},"submittedAt":"<T>","sentAtTimeZone":"<TZ>","slotId":"<SLOT1>","depth":0,"versionIndex":0,"versionCount":1},"channelName":"<CHNAME>","channelKind":"channel"}]}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-type: application/json; charset=utf-8
+search q=+<UPPERWORD>+ -> 200 {"results":[{"id":"<MSG3>","threadId":"<SH>","role":"user","parts":[{"type":"text","text":"shared <WORD>"},{"type":"file","mediaType":"image/png","url":"/api/team/files/<FILE>"}],"timestamp":"<T>","metadata":{"source":"team","teamAuthor":{"memberId":"organizer","name":"<TEAM>","avatar":"bc636292be57be732536b221145bb6c5deaec8f177ce59297935d2a4bfd5a44d"},"submittedAt":"<T>","sentAtTimeZone":"<TZ>","slotId":"<SLOT3>","depth":0,"versionIndex":0,"versionCount":1},"channelName":"<SHTITLE>","channelKind":"thread"},{"id":"<MSG2>","threadId":"<CH>","role":"user","parts":[{"type":"text","text":"member <UPPERWORD>"},{"type":"file","mediaType":"image/png","url":"/api/team/files/<FILE>","filename":"a b.png"}],"timestamp":"<T>","metadata":{"source":"team","teamAuthor":{"memberId":"<MEMBER>","name":"CT Viewer","avatar":null},"submittedAt":"<T>","sentAtTimeZone":"unknown","slotId":"<SLOT2>","depth":1,"versionIndex":0,"versionCount":1},"channelName":"<CHNAME>","channelKind":"channel"},{"id":"<MSG1>","threadId":"<CH>","role":"user","parts":[{"type":"text","text":"organizer <WORD> first"}],"timestamp":"<T>","metadata":{"source":"team","teamAuthor":{"memberId":"organizer","name":"<TEAM>","avatar":"bc636292be57be732536b221145bb6c5deaec8f177ce59297935d2a4bfd5a44d"},"submittedAt":"<T>","sentAtTimeZone":"<TZ>","slotId":"<SLOT1>","depth":0,"versionIndex":0,"versionCount":1},"channelName":"<CHNAME>","channelKind":"channel"}]}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-type: application/json; charset=utf-8
+search q=%20<WORD>%20first -> 200 {"results":[{"id":"<MSG1>","threadId":"<CH>","role":"user","parts":[{"type":"text","text":"organizer <WORD> first"}],"timestamp":"<T>","metadata":{"source":"team","teamAuthor":{"memberId":"organizer","name":"<TEAM>","avatar":"bc636292be57be732536b221145bb6c5deaec8f177ce59297935d2a4bfd5a44d"},"submittedAt":"<T>","sentAtTimeZone":"<TZ>","slotId":"<SLOT1>","depth":0,"versionIndex":0,"versionCount":1},"channelName":"<CHNAME>","channelKind":"channel"}]}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-type: application/json; charset=utf-8
+search q=organizer+<WORD> -> 200 {"results":[{"id":"<MSG1>","threadId":"<CH>","role":"user","parts":[{"type":"text","text":"organizer <WORD> first"}],"timestamp":"<T>","metadata":{"source":"team","teamAuthor":{"memberId":"organizer","name":"<TEAM>","avatar":"bc636292be57be732536b221145bb6c5deaec8f177ce59297935d2a4bfd5a44d"},"submittedAt":"<T>","sentAtTimeZone":"<TZ>","slotId":"<SLOT1>","depth":0,"versionIndex":0,"versionCount":1},"channelName":"<CHNAME>","channelKind":"channel"}]}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-type: application/json; charset=utf-8
+search x=1&q=<WORD>&y -> 200 {"results":[{"id":"<MSG3>","threadId":"<SH>","role":"user","parts":[{"type":"text","text":"shared <WORD>"},{"type":"file","mediaType":"image/png","url":"/api/team/files/<FILE>"}],"timestamp":"<T>","metadata":{"source":"team","teamAuthor":{"memberId":"organizer","name":"<TEAM>","avatar":"bc636292be57be732536b221145bb6c5deaec8f177ce59297935d2a4bfd5a44d"},"submittedAt":"<T>","sentAtTimeZone":"<TZ>","slotId":"<SLOT3>","depth":0,"versionIndex":0,"versionCount":1},"channelName":"<SHTITLE>","channelKind":"thread"},{"id":"<MSG2>","threadId":"<CH>","role":"user","parts":[{"type":"text","text":"member <UPPERWORD>"},{"type":"file","mediaType":"image/png","url":"/api/team/files/<FILE>","filename":"a b.png"}],"timestamp":"<T>","metadata":{"source":"team","teamAuthor":{"memberId":"<MEMBER>","name":"CT Viewer","avatar":null},"submittedAt":"<T>","sentAtTimeZone":"unknown","slotId":"<SLOT2>","depth":1,"versionIndex":0,"versionCount":1},"channelName":"<CHNAME>","channelKind":"channel"},{"id":"<MSG1>","threadId":"<CH>","role":"user","parts":[{"type":"text","text":"organizer <WORD> first"}],"timestamp":"<T>","metadata":{"source":"team","teamAuthor":{"memberId":"organizer","name":"<TEAM>","avatar":"bc636292be57be732536b221145bb6c5deaec8f177ce59297935d2a4bfd5a44d"},"submittedAt":"<T>","sentAtTimeZone":"<TZ>","slotId":"<SLOT1>","depth":0,"versionIndex":0,"versionCount":1},"channelName":"<CHNAME>","channelKind":"channel"}]}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-type: application/json; charset=utf-8
+search q=<WORD>&q=<WORD> -> 200 {"results":[]}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-type: application/json; charset=utf-8
+search q= -> 200 {"results":[]}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-type: application/json; charset=utf-8
+search  -> 200 {"results":[]}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-type: application/json; charset=utf-8
+search q=%E0<WORD> -> 200 {"results":[]}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-type: application/json; charset=utf-8
+search Q=<WORD> -> 200 {"results":[]}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-type: application/json; charset=utf-8
+search unauth -> 401 {"error":"Unauthorized"}

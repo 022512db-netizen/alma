@@ -690,6 +690,8 @@ func New(cfg Config) *Server {
 			DB:        s.DB,
 			Settings:  s.Settings.Stored,
 			DataDir:   s.cfg.DataDir,
+			// The channel views rewrite Node's gallery URLs.
+			PublicPort: cfg.PublicPort,
 		})
 	}
 	if r.Enabled(mobilerelay.Group) {
