@@ -3339,6 +3339,8 @@
             "replaceTitle": "置き換えるピン留めスレッドを選択"
         },
         "selectionMode": {
+            "favorite": "お気に入り",
+            "unfavorite": "お気に入り解除",
             "selected": "{{count}} 件選択中"
         },
         "batchDeleteConfirm": {

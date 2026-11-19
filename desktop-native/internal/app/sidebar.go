@@ -403,6 +403,7 @@ func (a *App) selectBar(c *ui.Context, p *theme.Palette, vis []int) {
 	}
 	ui.Row(c).Height(26).Shrink(0).Padding(0, 3.25).Margin(0, 0, 6.5, 0).Gap(3.25).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, i18n.T("sidebar.selectionMode.selected", "{{count}} selected", "count", n)).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Grow(1).TextAlign(ui.Start)
+		a.sbSelFavButton(c, p, 26, 8.45, radiusXl, 13, textSm, lhSm)
 		del := ui.ButtonBase(c.Key("sbSelDel")).Height(26).PaddingX(8.45).Radius(radiusXl).AlignItems(ui.Center).Label("Delete").Disabled(n == 0)
 		if del.Hovered() && n > 0 {
 			del.Background(p.Destructive.Alpha(0.1))

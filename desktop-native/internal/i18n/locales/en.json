@@ -3448,6 +3448,8 @@
             "replaceTitle": "Choose a pinned thread to replace"
         },
         "selectionMode": {
+            "favorite": "Favorite",
+            "unfavorite": "Unfavorite",
             "selected": "{{count}} selected"
         },
         "batchDeleteConfirm": {

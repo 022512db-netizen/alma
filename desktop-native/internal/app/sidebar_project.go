@@ -796,7 +796,9 @@ func (a *App) sbProjSelectBand(c *ui.Context, p *theme.Palette) {
 	}
 	ui.Row(c.Key("sbSelBand")).Shrink(0).Margin(0, 0, 3.25, 0).Padding(4.875, 9.75).Radius(8.125).Border(1, p.Border.Alpha(0.35)).Background(p.Muted.Alpha(0.3)).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, i18n.T("sidebar.selectionMode.selected", "{{count}} selected", "count", n)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-		del := ui.ButtonBase(c.Key("sbSelDel")).Height(19.5).PaddingX(6.5).MarginStart(6.5).Radius(radiusMd).AlignItems(ui.Center).Label("Delete").Disabled(n == 0)
+		ui.Row(c).Width(6.5).Shrink(0)
+		a.sbSelFavButton(c, p, 19.5, 6.5, radiusMd, 12, textXs, lhXs)
+		del := ui.ButtonBase(c.Key("sbSelDel")).Height(19.5).PaddingX(6.5).Radius(radiusMd).AlignItems(ui.Center).Label("Delete").Disabled(n == 0)
 		if del.Hovered() && n > 0 {
 			del.Background(p.Destructive.Alpha(0.1))
 		}

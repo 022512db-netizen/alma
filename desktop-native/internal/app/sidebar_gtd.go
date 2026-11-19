@@ -662,6 +662,10 @@ func (a *App) sbBatchMenuItems(c *ui.Context, p *theme.Palette, item func(key st
 		sub("blabels", sbITag, i18n.T("sidebar.gtd.toggleLabel", "Toggle Label"))
 	}
 	if ids := a.sbSelectedIDs(); len(ids) > 0 {
+		if item("bfav", luStar, p.Foreground, sbSelFavLabel(a.sbAllFavorited(ids)), p.Foreground) {
+			a.sbFavoriteSelected(ids)
+			close()
+		}
 		on := a.ux36AllUnread(ids)
 		if item("bunread", luMailDot, p.Foreground, ux36Label(on, len(ids)), p.Foreground) { // ux36_mark_unread.go
 			a.ux36SetUnread(ids, !on)

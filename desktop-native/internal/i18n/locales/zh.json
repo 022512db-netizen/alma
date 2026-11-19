@@ -3446,6 +3446,8 @@
             "replaceTitle": "选择要替换的置顶对话"
         },
         "selectionMode": {
+            "favorite": "收藏",
+            "unfavorite": "取消收藏",
             "selected": "已选择 {{count}} 项"
         },
         "batchDeleteConfirm": {
