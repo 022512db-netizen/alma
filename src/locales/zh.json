@@ -257,6 +257,7 @@
             "broughtBackDesc": "主对话会在你下一条消息时一并收到。",
             "refLabel": "旁聊：{{question}}",
             "noNesting": "旁聊里不能再开旁聊。",
+            "askSelection": "在旁聊中提问",
             "needsMessage": "发出第一条消息后才能开旁聊。",
             "commandDescription": "带着当前对话的上下文另问一句，不打扰主对话"
         },

@@ -257,6 +257,7 @@
             "broughtBackDesc": "The main thread gets it with your next message there.",
             "refLabel": "Side chat: {{question}}",
             "noNesting": "Side chats cannot start side chats.",
+            "askSelection": "Ask in side chat",
             "needsMessage": "Side chats start after the first message.",
             "commandDescription": "Ask a side question with this thread's context, apart from it"
         },

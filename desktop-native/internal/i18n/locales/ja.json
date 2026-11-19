@@ -257,6 +257,7 @@
             "broughtBackDesc": "メインのスレッドには次のメッセージと一緒に渡されます。",
             "refLabel": "サイドチャット: {{question}}",
             "noNesting": "サイドチャットから別のサイドチャットは開けません。",
+            "askSelection": "サイドチャットで聞く",
             "needsMessage": "最初のメッセージの後にサイドチャットを開けます。",
             "commandDescription": "このスレッドの文脈のまま、別に質問します"
         },

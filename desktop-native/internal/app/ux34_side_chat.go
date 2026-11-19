@@ -14,7 +14,10 @@ package app
 //     thread's composer, and the pane closes;
 //   - closing a side chat nobody wrote in deletes it; one with a
 //     conversation stays in the sidebar like any branch;
-//   - a side chat does not start another.
+//   - a side chat does not start another;
+//   - text selected in a message has Ask in side chat in its pill
+//     (messages_chrome_select.go): the side chat opens with the selection
+//     quoted in its composer, for the question to follow.
 
 import (
 	"encoding/json"
@@ -41,6 +44,7 @@ const ux34Key = "alma:side-chats"
 var (
 	ux34Sides  map[string]*ux34Side
 	ux34Prompt = map[string]string{} // a /side question waiting for its pane to load
+	ux34Quote  = map[string]string{} // a quoted selection waiting for its pane's composer
 	ux34Busy   = map[string]bool{}   // a main thread whose side chat is being made, or a side chat being brought back
 	ux34SideRE = regexp.MustCompile(`(?i)^\s*/side(?:\s+|$)`)
 )
@@ -84,6 +88,35 @@ func ux34SideCommand(text string) (string, bool) {
 
 // ux34Open opens parentID's side chat beside it, asking prompt when set.
 func (a *App) ux34Open(parentID, prompt string) {
+	a.ux34OpenThen(parentID, func(sideID string) { a.ux34Ask(sideID, prompt) })
+}
+
+// ux34AskSelection is the selection pill's Ask in side chat: parentID's
+// side chat opens (or the open one takes it) with sel quoted in its
+// composer and the caret under the quote.
+func (a *App) ux34AskSelection(parentID, sel string) {
+	sel = strings.TrimSpace(sel)
+	if sel == "" {
+		return
+	}
+	a.ux34OpenThen(parentID, func(sideID string) {
+		ux34Quote[sideID] = ux34QuoteText(sel)
+		a.ux34Ask(sideID, "")
+	})
+}
+
+// ux34QuoteText is sel as a Markdown quote with a blank line under it.
+func ux34QuoteText(sel string) string {
+	lines := strings.Split(strings.TrimSpace(sel), "\n")
+	for i, l := range lines {
+		lines[i] = "> " + strings.TrimRight(l, " \t\r")
+	}
+	return strings.Join(lines, "\n") + "\n\n"
+}
+
+// ux34OpenThen opens parentID's side chat beside it, or finds the open
+// one, and hands it to then.
+func (a *App) ux34OpenThen(parentID string, then func(sideID string)) {
 	if parentID == "" || a.client == nil {
 		return
 	}
@@ -94,7 +127,7 @@ func (a *App) ux34Open(parentID, prompt string) {
 	// One open at a time: the open one takes the question.
 	for id, s := range ux34Load() {
 		if s.Parent == parentID && a.cvSplitPaneOpen(id) {
-			a.ux34Ask(id, prompt)
+			then(id)
 			return
 		}
 	}
@@ -129,7 +162,7 @@ func (a *App) ux34Open(parentID, prompt string) {
 			ux34Save()
 			a.fetchThreads()
 			a.cvSplitDrop(parentID, tw.ID, "right")
-			a.ux34Ask(tw.ID, prompt)
+			then(tw.ID)
 		})
 	}()
 }
@@ -156,6 +189,19 @@ func (a *App) ux34Ask(sideID, prompt string) {
 // ux34Pane runs in a side chat's pane while it is the thread being built:
 // the waiting question goes as soon as the copied history is there.
 func (a *App) ux34Pane(ts *threadState) {
+	if quote, ok := ux34Quote[ts.id]; ok && ts.data != nil {
+		delete(ux34Quote, ts.id)
+		d := a.draft[ts.id]
+		if strings.TrimSpace(d) != "" {
+			d = strings.TrimRight(d, " \t\r\n") + "\n\n"
+		} else {
+			d = ""
+		}
+		d += quote
+		a.draft[ts.id] = d
+		k := ts.id
+		a.cmp.caret, a.cmp.caretKey, a.cmp.refFocus = len([]rune(d)), ts.id, &k
+	}
 	q, ok := ux34Prompt[ts.id]
 	if !ok || ts.data == nil || a.generating[ts.id] {
 		return

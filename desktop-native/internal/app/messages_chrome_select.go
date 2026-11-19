@@ -316,6 +316,13 @@ func (a *App) msgSelPill(c *ui.Context, p *theme.Palette, st *msgSelToolbar, ts 
 				done()
 				a.msgTranslate(parts, msgID)
 			}
+			// ux34_side_chat.go: ask about the selection beside the thread
+			// (Discord: Lifesign), not from inside a side chat.
+			if ux34Of(st.threadID) == nil && button("side-chat", piMessagesSquare, i18n.T("chat.sideChat.askSelection", "Ask in side chat")) {
+				text, threadID := st.text, st.threadID
+				done()
+				a.ux34AskSelection(threadID, text)
+			}
 			for i, act := range actions {
 				if button(fmt.Sprintf("act-%d", i), msgIcMessageSquareQuote, act.label) {
 					text, threadID := st.text, st.threadID

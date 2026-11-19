@@ -78,6 +78,7 @@ func (a *App) View(c *ui.Context) {
 	// x2_codetheme.go: base46 code colours
 	a.x2ThemeSync(p)
 	a.uiSApply(c)
+	a.mpFrame(c) // mp_messages.go: the thread panes' fades
 	a.polDenSync()
 	a.shortcuts(c)
 	a.sbShortcuts(c)

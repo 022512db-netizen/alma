@@ -17,11 +17,20 @@ type mpState struct {
 	entry map[string]*mpEntry   // user message id -> its entry motion, locked at first render
 	smoke map[string]*mpSmoking // message id -> its delete smoke
 
-	homeShown  bool      // the new-chat hero drew since a thread pane did
-	homeAt     time.Time // when it came in
-	paneThread string    // the thread whose message pane drew last
-	paneAt     time.Time // when it came in
+	homeShown bool      // the new-chat hero drew since a thread pane did
+	homeAt    time.Time // when it came in
+
+	// The thread panes' fades, one per thread on screen: split panes
+	// (chatview_split.go) draw several message panes a frame, and a single
+	// "last pane" slot restarted the fade for each of them every frame, so
+	// every pane of a split sat at opacity 0 (Discord: Lifesign, side chat).
+	panes            map[string]*mpPaneFade
+	frame, prevFrame time.Time // this frame's and the last frame's c.Now()
 }
+
+// mpPaneFade is one thread pane's fade: when it came in, and the last
+// frame that drew it.
+type mpPaneFade struct{ at, seen time.Time }
 
 // mpEntryKind is ChatMessageCard's userEntryKind.
 type mpEntryKind uint8
@@ -237,7 +246,7 @@ const (
 func (a *App) mpHeroFade(c *ui.Context, e ui.Element) ui.Element {
 	s := &a.mp
 	if !s.homeShown {
-		s.homeShown, s.homeAt, s.paneThread = true, c.Now(), ""
+		s.homeShown, s.homeAt = true, c.Now()
 	}
 	u := float32(c.Now().Sub(s.homeAt)) / float32(mpHeroDur)
 	if u < 1 {
@@ -247,15 +256,41 @@ func (a *App) mpHeroFade(c *ui.Context, e ui.Element) ui.Element {
 	return e
 }
 
+// mpFrame starts a frame of the pane fades (view.go, every frame): a
+// pane the last frame did not draw comes in with a fade.
+func (a *App) mpFrame(c *ui.Context) { a.mp.tick(c.Now()) }
+
+func (s *mpState) tick(now time.Time) {
+	if now == s.frame {
+		return
+	}
+	s.prevFrame, s.frame = s.frame, now
+	for k, f := range s.panes {
+		if f.seen.Before(s.prevFrame) {
+			delete(s.panes, k) // off screen since before the last frame
+		}
+	}
+}
+
 // mpThreadFade fades a thread's message pane in over 120ms, as Chat.tsx
 // shows the messages container once the thread's content is ready.
 func (a *App) mpThreadFade(c *ui.Context, pane ui.Element, id string) {
 	s := &a.mp
 	s.homeShown = false
-	if s.paneThread != id {
-		s.paneThread, s.paneAt = id, c.Now()
+	now := c.Now()
+	s.tick(now)
+	if s.panes == nil {
+		s.panes = map[string]*mpPaneFade{}
 	}
-	u := float32(c.Now().Sub(s.paneAt)) / float32(mpThreadDur)
+	// A pane comes in when the last frame did not draw it: a thread opened,
+	// or one shown again after the hero or another page.
+	f := s.panes[id]
+	if f == nil || (f.seen != s.frame && f.seen != s.prevFrame) {
+		f = &mpPaneFade{at: now}
+		s.panes[id] = f
+	}
+	f.seen = now
+	u := float32(now.Sub(f.at)) / float32(mpThreadDur)
 	if u < 1 {
 		pane.Opacity(cssEase(max(u, 0)))
 		c.AnimationFrame()
