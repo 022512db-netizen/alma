@@ -554,9 +554,27 @@ func (h *windowHost) idle() {
 		return
 	}
 	h.soft.Release()
+	if h.wideStale() {
+		// The drawables still hold float16 extended sRGB, though the last
+		// frame shows no color outside sRGB: only a frame switches them
+		// back (useWide), and none comes to an idle window. Without it a
+		// window idle after a selection or a transition kept a 64-bit
+		// extended-range layer on screen for good, which the window server
+		// composites, with the whole display, at a much higher cost. This
+		// frame draws the same picture in sRGB; idle runs again after it.
+		h.invalidate()
+		return
+	}
 	if s, ok := h.conn.Surface.(platform.IdleSurface); ok {
 		s.Idle()
 	}
+}
+
+// wideStale reports whether the GPU renderer still draws a wide gamut
+// past wideHold while the last frame presented has no wide colors.
+func (h *windowHost) wideStale() bool {
+	return h.wide && h.last != nil && len(h.last.Wide) == 0 &&
+		!time.Now().Before(h.wideUntil) && h.conn.Invalidate != nil
 }
 
 // useWide has the GPU renderer draw the colors of s outside the sRGB gamut
