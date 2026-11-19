@@ -1,3 +1,6 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { describe, expect, it, vi } from 'vitest';
 import type { HerdrChatItem } from './transcript';
 import { cleanTitle, grounded, latestTurn, TurnTitles } from './turn-title';
@@ -42,7 +45,7 @@ describe('cleanTitle', () => {
         expect(cleanTitle('“修复通知标题”')).toBe('修复通知标题');
         expect(cleanTitle('"Open in" menu ignores Finder')).toBe('"Open in" menu ignores Finder');
         expect(cleanTitle('Rename "foo" to "bar"')).toBe('Rename "foo" to "bar"');
-        expect(cleanTitle("Explain `vp check`")).toBe('Explain `vp check`');
+        expect(cleanTitle('Explain `vp check`')).toBe('Explain `vp check`');
     });
 });
 
@@ -95,5 +98,86 @@ describe('TurnTitles', () => {
     it('drops a title the turn does not support', async () => {
         const titles = new TurnTitles(async () => '行乐<br>');
         expect(await titles.titleOf('s', { id: 'u1', text: 'User: 继续看看后方工作流程' })).toBeNull();
+    });
+});
+
+describe('TurnTitles queue and file', () => {
+    const tick = () => new Promise(r => setTimeout(r, 0));
+
+    it('summarizes only a few turns at once, however many panes ask', async () => {
+        const waiting: ((t: string) => void)[] = [];
+        let busy = 0;
+        let most = 0;
+        const titles = new TurnTitles(
+            () =>
+                new Promise(r => {
+                    most = Math.max(most, ++busy);
+                    waiting.push(t => {
+                        busy--;
+                        r(t);
+                    });
+                }),
+            10,
+            null,
+            2
+        );
+        const all = Array.from({ length: 6 }, (_, i) => titles.titleOf('s', { id: `u${i}`, text: `User: pane ${i}` }, Infinity));
+        await tick();
+        expect(waiting).toHaveLength(2);
+        while (waiting.length) {
+            waiting.shift()!('Pane');
+            await tick();
+        }
+        expect(await Promise.all(all)).toEqual(Array(6).fill('Pane'));
+        expect(most).toBe(2);
+    });
+
+    it('puts a notification ahead of the background naming', async () => {
+        const order: string[] = [];
+        const waiting: (() => void)[] = [];
+        const titles = new TurnTitles(
+            text =>
+                new Promise(r => {
+                    order.push(text);
+                    waiting.push(() => r(text.replace('User: ', '')));
+                }),
+            1_000,
+            null,
+            1
+        );
+        void titles.titleOf('s', { id: 'a', text: 'User: alpha' }, Infinity);
+        void titles.titleOf('s', { id: 'b', text: 'User: bravo' }, Infinity);
+        void titles.titleOf('s', { id: 'c', text: 'User: charlie' }, Infinity);
+        // A notification for a turn already queued in the background moves it up.
+        const alert = titles.titleOf('s', { id: 'c', text: 'User: charlie' });
+        await tick();
+        while (waiting.length) {
+            waiting.shift()!();
+            await tick();
+        }
+        expect(order).toEqual(['User: alpha', 'User: charlie', 'User: bravo']);
+        expect(await alert).toBe('charlie');
+    });
+
+    it('keeps its titles across a restart', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'turn-titles-'));
+        const file = path.join(dir, 'turn-titles.json');
+        const first = new TurnTitles(async () => 'Notification titles', 1_000, file);
+        expect(await first.titleOf('s', { id: 'u1', text: 'User: notification titles' })).toBe('Notification titles');
+        first.save();
+        const summarize = vi.fn(async () => 'Other');
+        const second = new TurnTitles(summarize, 1_000, file);
+        expect(await second.titleOf('s', { id: 'u1', text: 'User: notification titles' })).toBe('Notification titles');
+        expect(summarize).not.toHaveBeenCalled();
+        fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    it('starts empty from a missing or broken file', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'turn-titles-'));
+        const file = path.join(dir, 'turn-titles.json');
+        fs.writeFileSync(file, '{not json');
+        const titles = new TurnTitles(async () => 'Notification titles', 1_000, file);
+        expect(await titles.titleOf('s', { id: 'u1', text: 'User: notification titles' })).toBe('Notification titles');
+        fs.rmSync(dir, { recursive: true, force: true });
     });
 });

@@ -367,7 +367,7 @@ class HerdrService {
         this.setup = session ? null : new HerdrCoreSetup({ onChange: () => this.hub.announce() });
         if (this.setup) this.hub.setSetup(() => this.setup!.state());
         this.images = new HerdrImageStore(path.join(options.dataDir, 'images'));
-        this.turnTitles = options.summarizeTurn ? new TurnTitles(options.summarizeTurn) : null;
+        this.turnTitles = options.summarizeTurn ? new TurnTitles(options.summarizeTurn, undefined, path.join(options.dataDir, 'turn-titles.json')) : null;
         this.mutes = new HerdrMutes(path.join(options.dataDir, 'muted-workspaces.json'));
         this.watches = new HerdrTaskWatches(options.onTaskStopped ? path.join(options.dataDir, 'task-watches.json') : null, Date.now, () =>
             this.followedChanged()
@@ -757,7 +757,8 @@ class HerdrService {
         if (!this.turnTitles) return;
         this.panesNamed.add(paneId);
         setTimeout(() => {
-            void this.turnTitle(paneId, 20_000).then(title => {
+            // Background: waits behind notifications for as long as the queue takes.
+            void this.turnTitle(paneId, Infinity).then(title => {
                 if (!title || this.paneTurns.get(paneId) === title || !this.panesNamed.has(paneId)) return;
                 this.paneTurns.set(paneId, title);
                 this.hub.redecorate();
@@ -775,7 +776,7 @@ class HerdrService {
         if (!this.turnTitles || !this.activity.active) return;
         setTimeout(() => {
             // Nothing waits on this one: the model may take its time.
-            void this.turnTitle(paneId, 20_000).then(title => {
+            void this.turnTitle(paneId, Infinity).then(title => {
                 if (title) this.activity.setTurnTitle(paneId, title);
             });
         }, delayMs);

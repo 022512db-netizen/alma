@@ -10,6 +10,8 @@
  * turn (finished, then a question) reuses the name.
  */
 
+import fs from 'fs';
+import path from 'path';
 import type { HerdrChatItem } from './transcript';
 import { unquoteTitle } from '../title-quotes';
 
@@ -20,7 +22,11 @@ export type TurnSummarizer = (turn: string) => Promise<string | null>;
 export const TURN_TITLE_TIMEOUT_MS = 6_000;
 const USER_CHARS = 1_200;
 const REPLY_CHARS = 800;
-const CACHE_SIZE = 64;
+/** Titles kept, in memory and in the file: enough for every pane of a busy desk. */
+const CACHE_SIZE = 500;
+/** How many turns are summarized at once; the rest wait their turn. */
+export const TURN_TITLE_CONCURRENCY = 2;
+const SAVE_DELAY_MS = 1_000;
 
 export interface LatestTurn {
     /** The user message that began the turn: the cache key. */
@@ -68,7 +74,9 @@ export function cleanTitle(raw: string | null | undefined): string | null {
         .replace(/^[*#\s]+|[*\s.。]+$/g, '')
         .trim();
     // Quotes go only as a pair around the whole title: `"Open in" menu` keeps its term.
-    const u = unquoteTitle(t).replace(/[.。]+$/, '').trim();
+    const u = unquoteTitle(t)
+        .replace(/[.。]+$/, '')
+        .trim();
     if (!u || u.length > 80) return null;
     return u;
 }
@@ -89,47 +97,146 @@ export function grounded(title: string | null, turn: string): string | null {
     return pairs.some(p => text.includes(p)) || words.some(w => text.includes(w)) ? title : null;
 }
 
+/**
+ * Names turns with the tool model, a few at a time.
+ *
+ * Opening Alma with many agent panes used to ask for every pane's title at
+ * once: the gateway behind the tool model filled up and the whole wave timed
+ * out (HTTP 499), and since titles lived only in memory the next start asked
+ * again. Now requests wait their turn (a notification's first), and every
+ * title is kept in a file so a restart doesn't ask for it again.
+ */
 export class TurnTitles {
     private readonly cache = new Map<string, string>();
-    private readonly pending = new Map<string, Promise<string | null>>();
+    private readonly pending = new Map<string, { promise: Promise<string | null>; job: Job | null }>();
+    private readonly queue: Job[] = [];
+    private running = 0;
+    private saveTimer: ReturnType<typeof setTimeout> | null = null;
 
     constructor(
         private readonly summarize: TurnSummarizer,
-        private readonly timeoutMs = TURN_TITLE_TIMEOUT_MS
-    ) {}
+        private readonly timeoutMs = TURN_TITLE_TIMEOUT_MS,
+        private readonly file: string | null = null,
+        private readonly concurrency = TURN_TITLE_CONCURRENCY
+    ) {
+        if (file) this.load(file);
+    }
 
-    /** The title of `turn` in `session`, or null when the model is unavailable, fails or is too slow. */
+    /**
+     * The title of `turn` in `session`, or null when the model is unavailable,
+     * fails or is too slow. A `timeoutMs` of Infinity is background naming:
+     * it waits however long the queue is, behind every notification (which
+     * waits only `timeoutMs`).
+     */
     async titleOf(session: string, turn: LatestTurn, timeoutMs = this.timeoutMs): Promise<string | null> {
+        const urgent = Number.isFinite(timeoutMs);
         const key = `${session}\u0000${turn.id}`;
         const hit = this.cache.get(key);
         if (hit) return hit;
-        let p = this.pending.get(key);
-        if (!p) {
-            p = this.summarize(turn.text)
-                .then(raw => grounded(cleanTitle(raw), turn.text))
-                .catch(err => {
-                    console.warn(`[herdr] summarizing a turn failed: ${err}`);
-                    return null;
-                })
-                .then(title => {
-                    this.pending.delete(key);
-                    if (title) {
-                        this.cache.set(key, title);
-                        if (this.cache.size > CACHE_SIZE) this.cache.delete(this.cache.keys().next().value!);
-                    }
-                    return title;
-                });
-            this.pending.set(key, p);
+        let entry = this.pending.get(key);
+        if (!entry) {
+            let job: Job | null = null;
+            const promise = new Promise<string | null>(resolve => {
+                job = { urgent, run: () => this.run(key, turn.text).then(resolve) };
+            });
+            entry = { promise, job };
+            this.pending.set(key, entry);
+            this.enqueue(job!);
+        } else if (urgent && entry.job && !entry.job.urgent) {
+            // A notification now waits on a turn the background queued: it goes first.
+            const i = this.queue.indexOf(entry.job);
+            if (i >= 0) {
+                this.queue.splice(i, 1);
+                entry.job.urgent = true;
+                this.enqueue(entry.job);
+            }
         }
+        if (!Number.isFinite(timeoutMs)) return entry.promise;
         // A slow model doesn't hold the notification; a later alert in this turn gets the name.
         let timer: ReturnType<typeof setTimeout> | undefined;
         const late = new Promise<null>(resolve => (timer = setTimeout(() => resolve(null), timeoutMs)));
         try {
-            return await Promise.race([p, late]);
+            return await Promise.race([entry.promise, late]);
         } finally {
             clearTimeout(timer);
         }
     }
+
+    private enqueue(job: Job): void {
+        if (job.urgent) {
+            const at = this.queue.findIndex(j => !j.urgent);
+            this.queue.splice(at < 0 ? this.queue.length : at, 0, job);
+        } else this.queue.push(job);
+        this.next();
+    }
+
+    private next(): void {
+        while (this.running < this.concurrency && this.queue.length) {
+            const job = this.queue.shift()!;
+            this.running++;
+            void job.run().finally(() => {
+                this.running--;
+                this.next();
+            });
+        }
+    }
+
+    private async run(key: string, text: string): Promise<string | null> {
+        const entry = this.pending.get(key);
+        if (entry) entry.job = null;
+        const title = await this.summarize(text)
+            .then(raw => grounded(cleanTitle(raw), text))
+            .catch(err => {
+                console.warn(`[herdr] summarizing a turn failed: ${err}`);
+                return null;
+            });
+        this.pending.delete(key);
+        if (title) {
+            this.cache.set(key, title);
+            while (this.cache.size > CACHE_SIZE) this.cache.delete(this.cache.keys().next().value!);
+            this.scheduleSave();
+        }
+        return title;
+    }
+
+    private load(file: string): void {
+        try {
+            const saved: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
+            if (!Array.isArray(saved)) return;
+            for (const e of saved.slice(-CACHE_SIZE)) {
+                if (Array.isArray(e) && typeof e[0] === 'string' && typeof e[1] === 'string' && e[1]) this.cache.set(e[0], e[1]);
+            }
+        } catch {
+            /* nothing named yet */
+        }
+    }
+
+    private scheduleSave(): void {
+        if (!this.file || this.saveTimer) return;
+        this.saveTimer = setTimeout(() => {
+            this.saveTimer = null;
+            this.save();
+        }, SAVE_DELAY_MS);
+        this.saveTimer.unref?.();
+    }
+
+    /** Writes the titles now (tests, and a quit that shouldn't lose the last few). */
+    save(): void {
+        if (!this.file) return;
+        try {
+            fs.mkdirSync(path.dirname(this.file), { recursive: true });
+            const tmp = `${this.file}.tmp`;
+            fs.writeFileSync(tmp, JSON.stringify([...this.cache]));
+            fs.renameSync(tmp, this.file);
+        } catch (err) {
+            console.warn(`[herdr] saving turn titles failed: ${err}`);
+        }
+    }
+}
+
+interface Job {
+    urgent: boolean;
+    run: () => Promise<void>;
 }
 
 function clip(s: string, n: number): string {
