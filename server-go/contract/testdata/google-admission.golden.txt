@@ -1,0 +1,48 @@
+pinned subagent requests=2
+pinned req0 path=/v1beta/models/mock-google:streamGenerateContent keys=contents,generationConfig,systemInstruction,toolConfig,tools
+pinned req0 headers x-goog-api-key=ct-key content-type=application/json
+pinned req0 generationConfig={}
+pinned req0 toolConfig={"functionCallingConfig":{"mode":"AUTO"}}
+pinned req0 contents user(text)
+pinned req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+pinned req1 path=/v1beta/models/mock-google:streamGenerateContent keys=contents,generationConfig,systemInstruction,toolConfig,tools
+pinned req1 headers x-goog-api-key=ct-key content-type=application/json
+pinned req1 generationConfig={}
+pinned req1 toolConfig={"functionCallingConfig":{"mode":"AUTO"}}
+pinned req1 contents user(text) model(functionCall) user(functionResponse)
+pinned req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+pinned parent result carries subagent text=true rows=3
+inherited subagent requests=2
+inherited req0 path=/v1beta/models/mock-google:streamGenerateContent keys=contents,generationConfig,systemInstruction,toolConfig,tools
+inherited req0 headers x-goog-api-key=ct-key content-type=application/json
+inherited req0 generationConfig={}
+inherited req0 toolConfig={"functionCallingConfig":{"mode":"AUTO"}}
+inherited req0 contents user(text)
+inherited req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+inherited req1 path=/v1beta/models/mock-google:streamGenerateContent keys=contents,generationConfig,systemInstruction,toolConfig,tools
+inherited req1 headers x-goog-api-key=ct-key content-type=application/json
+inherited req1 generationConfig={}
+inherited req1 toolConfig={"functionCallingConfig":{"mode":"AUTO"}}
+inherited req1 contents user(text) model(functionCall) user(functionResponse)
+inherited req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+inherited parent result carries subagent text=true rows=3
+agent-effort subagent requests=3
+agent-effort req0 path=/v1beta/models/mock-google:streamGenerateContent keys=contents,generationConfig,systemInstruction,toolConfig,tools
+agent-effort req0 headers x-goog-api-key=ct-key content-type=application/json
+agent-effort req0 generationConfig={"thinkingConfig":{"includeThoughts":true,"thinkingBudget":32768}}
+agent-effort req0 toolConfig={"functionCallingConfig":{"mode":"AUTO"}}
+agent-effort req0 contents user(text)
+agent-effort req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+agent-effort req1 path=/v1beta/models/mock-google:streamGenerateContent keys=contents,generationConfig,systemInstruction,toolConfig,tools
+agent-effort req1 headers x-goog-api-key=ct-key content-type=application/json
+agent-effort req1 generationConfig={"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"high"}}
+agent-effort req1 toolConfig={"functionCallingConfig":{"mode":"AUTO"}}
+agent-effort req1 contents user(text)
+agent-effort req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+agent-effort req2 path=/v1beta/models/mock-google:streamGenerateContent keys=contents,generationConfig,systemInstruction,toolConfig,tools
+agent-effort req2 headers x-goog-api-key=ct-key content-type=application/json
+agent-effort req2 generationConfig={"thinkingConfig":{"includeThoughts":true,"thinkingBudget":32768}}
+agent-effort req2 toolConfig={"functionCallingConfig":{"mode":"AUTO"}}
+agent-effort req2 contents user(text) model(functionCall) user(functionResponse)
+agent-effort req2 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+agent-effort parent result carries subagent text=true rows=3

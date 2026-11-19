@@ -62,6 +62,15 @@ func TestGoogleThinkingLevelFallback(t *testing.T) {
 		t.Fatalf("bodies: %q", bodies)
 	}
 
+	// The retry keeps JSON.stringify's key order: thinkingLevel goes last in
+	// thinkingConfig ({...rest, thinkingLevel}), every other key stays put.
+	bodies = nil
+	res, err = fetch(req(`{"generationConfig":{"thinkingConfig":{"thinkingBudget":20000,"includeThoughts":true},"maxOutputTokens":1.5e3},"contents":[]}`))
+	if err != nil || res.StatusCode != 200 || len(bodies) != 2 ||
+		bodies[1] != `{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"high"},"maxOutputTokens":1500},"contents":[]}` {
+		t.Fatalf("order: %v %q", err, bodies)
+	}
+
 	// Another 400 is passed through with its body intact.
 	bodies = nil
 	fetch = googleThinkingLevelFallback(func(r *http.Request) (*http.Response, error) {

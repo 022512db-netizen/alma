@@ -8,6 +8,7 @@ import {
     goSubagentError,
     goSubagentFinalResult,
     goModelAdmissionType,
+    goSubagentModelFlags,
     goSubagentNativeTools,
     resolveGoSubagentProvider,
     runSubagentInGo,
@@ -232,11 +233,23 @@ describe('go-subagent-bridge', () => {
         for (const type of ['custom', 'openai', 'anthropic', 'deepseek', 'azure', 'openrouter', 'moonshot', 'volcengine', 'zai-coding-plan', 'kimi-coding-plan', 'ollama']) {
             expect(goModelAdmissionType(type, completion, {}), type).toBe(true);
         }
-        for (const type of ['google', 'cloudflare-ai-gateway', 'opencode-go', 'claude-subscription', 'aihubmix', 'copilot', 'acp', 'unknown']) {
+        for (const type of ['cloudflare-ai-gateway', 'opencode-go', 'claude-subscription', 'aihubmix', 'copilot', 'acp', 'unknown']) {
             expect(goModelAdmissionType(type, completion, {}), type).toBe(false);
         }
         // ALMA_NODE_MODEL_ADMISSION=1: only the completions bridge's types.
         expect(goModelAdmissionType('deepseek', completion, { ALMA_NODE_MODEL_ADMISSION: '1' })).toBe(false);
         expect(goModelAdmissionType('custom', completion, { ALMA_NODE_MODEL_ADMISSION: '1' })).toBe(true);
+    });
+
+    it('admits google under its own kill switch and flags the getRawAIModel build', () => {
+        const completion = new Set(['custom', 'openai', 'anthropic']);
+        expect(goModelAdmissionType('google', completion, {})).toBe(true);
+        expect(goModelAdmissionType('google', completion, { ALMA_NODE_GOOGLE_ADMISSION: '1' })).toBe(false);
+        expect(goModelAdmissionType('google', completion, { ALMA_NODE_MODEL_ADMISSION: '1' })).toBe(false);
+        expect(goModelAdmissionType('deepseek', completion, { ALMA_NODE_GOOGLE_ADMISSION: '1' })).toBe(true);
+        // A preferred model is ai-model.ts's (thinkingLevel fallback); an inherited one is server.ts's.
+        expect(goSubagentModelFlags('google', true)).toEqual({ googleThinkingLevelFallback: true });
+        expect(goSubagentModelFlags('google', false)).toEqual({});
+        expect(goSubagentModelFlags('deepseek', true)).toEqual({});
     });
 });

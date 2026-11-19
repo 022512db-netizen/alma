@@ -383,6 +383,10 @@ type TurnPrepareResponse struct {
 	// AihubmixResponses (B101): an aihubmix model AIHubMix's catalog lists
 	// with a responses endpoint (getAIModel's useResponsesApi).
 	AihubmixResponses bool `json:"aihubmixResponses,omitempty"`
+	// GoogleThinkingLevelFallback (go-bridge(google admission)): a google
+	// model built as ai-model.ts's getRawAIModel builds it (a subagent's
+	// preferred model); getAIModel's has no fallback.
+	GoogleThinkingLevelFallback bool `json:"googleThinkingLevelFallback,omitempty"`
 	// ACP (B102) is set for an ACP provider's turn: Go runs the agent.
 	ACP *TurnACP `json:"acp,omitempty"`
 	// Plugin (B103) is set for a plugin provider's turn: Go builds the

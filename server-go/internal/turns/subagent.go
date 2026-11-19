@@ -55,6 +55,10 @@ type SubagentRequest struct {
 	Headers               map[string]string        `json:"headers"`
 	VisionInput           *bool                    `json:"visionInput"`
 	MaxSteps              int                      `json:"maxSteps"`
+	// GoogleThinkingLevelFallback (go-bridge(google admission)): the model is
+	// Node's getRawAIModel one (a preferred model), whose google fetch retries
+	// a rejected thinkingBudget as thinkingLevel.
+	GoogleThinkingLevelFallback bool `json:"googleThinkingLevelFallback"`
 	// Compaction: Node built a compaction step for this run.
 	Compaction bool `json:"compaction"`
 	// Progress: Node streams the subagent's message (a subagent context and
@@ -387,12 +391,15 @@ func (r *Runner) subagentSystemPrompt(ctx context.Context, in *SubagentRequest) 
 }
 
 // subagentModel builds the run's model (getAIModelByProviderId's database
-// branch: getAIModel). Tests replace it.
+// branch: getAIModel; a preferred google model with getRawAIModel's
+// thinkingLevel fallback). Tests replace it.
 func (r *Runner) subagentModel(in *SubagentRequest) (provider.LanguageModel, error) {
 	if r.SubagentModel != nil {
 		return r.SubagentModel(in)
 	}
-	return r.CompletionModel(in.ProviderID, in.ModelID, in.Provider, nil)
+	p := &nodebridge.TurnPrepareResponse{ProviderID: in.ProviderID, ModelID: in.ModelID, Provider: in.Provider,
+		GoogleThinkingLevelFallback: in.GoogleThinkingLevelFallback}
+	return r.dbModelWith(p, r.Fetch, func(string, string) string { return "" })
 }
 
 func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run subagentTransport, in *SubagentRequest) {

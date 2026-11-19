@@ -17,8 +17,10 @@ import { toWire } from './go-turn-bridge';
  * bridge's whose model ai-model.ts's getRawAIModel (a preferred subagent
  * model, a summary model) and server.ts's getAIModel (the parent turn's
  * model a subagent inherits) build alike, and Go's typedModel builds the
- * same way (server-go/PLAN.md "goModelAdmission widened"). Not here: google
- * (only ai-model.ts adds the thinkingLevel fallback), cloudflare-ai-gateway
+ * same way (server-go/PLAN.md "goModelAdmission widened"). google is
+ * admitted on its own (goModelAdmissionType below): only ai-model.ts wraps its
+ * fetch in the thinkingLevel fallback, so a run says which builder Node would
+ * have used (googleThinkingLevelFallback). Not here: cloudflare-ai-gateway
  * (ai-model.ts throws), opencode-go and claude-subscription (a session id
  * that depends on which object Node uses), aihubmix (Node's catalog lookup;
  * server.ts's 128K beta header), copilot (token owner). ALMA_NODE_MODEL_ADMISSION=1
@@ -38,7 +40,20 @@ export const GO_ADMISSION_TYPED_PROVIDER_TYPES: ReadonlySet<string> = new Set([
 /** Whether goModelAdmission lets Go build this provider type's model. */
 export function goModelAdmissionType(type: string, completionTypes: ReadonlySet<string>, env: Record<string, string | undefined> = process.env): boolean {
     if (completionTypes.has(type)) return true;
-    return env.ALMA_NODE_MODEL_ADMISSION !== '1' && GO_ADMISSION_TYPED_PROVIDER_TYPES.has(type);
+    if (env.ALMA_NODE_MODEL_ADMISSION === '1') return false;
+    // go-bridge(google admission): ALMA_NODE_GOOGLE_ADMISSION=1 keeps google in Node.
+    if (type === 'google') return env.ALMA_NODE_GOOGLE_ADMISSION !== '1';
+    return GO_ADMISSION_TYPED_PROVIDER_TYPES.has(type);
+}
+
+/**
+ * go-bridge(google admission): a subagent's preferred model is ai-model.ts's
+ * getRawAIModel, whose google fetch retries a rejected thinkingBudget as
+ * thinkingLevel; the parent model it inherits is server.ts's getAIModel,
+ * whose fetch does not. Go wraps the fetch only when told to.
+ */
+export function goSubagentModelFlags(providerType: string, preferred: boolean): { googleThinkingLevelFallback?: true } {
+    return preferred && providerType === 'google' ? { googleThinkingLevelFallback: true } : {};
 }
 
 /** What the Go server needs to build a provider's model, or why it cannot. */
@@ -71,6 +86,8 @@ export interface GoSubagentRequest {
     modelId: string;
     provider: Record<string, unknown>;
     effectiveProviderType?: string;
+    /** google: wrap the model's fetch as getRawAIModel does (goSubagentModelFlags). */
+    googleThinkingLevelFallback?: boolean;
     systemPrompt: string;
     /**
      * go-bridge(subagent prompt): the inputs Go builds systemPrompt from

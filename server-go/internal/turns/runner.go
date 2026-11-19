@@ -346,6 +346,7 @@ func (r *Runner) dbModelWith(p *nodebridge.TurnPrepareResponse, fetch providerut
 			pr.AvailableModels, pr.SessionID = avail.String, p.ThreadID
 		}
 		pr.AihubmixResponses = p.AihubmixResponses
+		pr.GoogleThinkingLevelFallback = p.GoogleThinkingLevelFallback
 		if typ == "claude-subscription" {
 			pr.SessionID = p.ThreadID
 			if r.ClaudeSub != nil {

@@ -32,6 +32,8 @@ type typedProvider struct {
 	SessionID       string
 	// aihubmix: AIHubMix's catalog lists a responses endpoint for the model.
 	AihubmixResponses bool
+	// google: wrap the fetch in getRawAIModel's thinkingLevel fallback.
+	GoogleThinkingLevelFallback bool
 	// claude-subscription: the token owner (nil: Node owns the tokens).
 	ClaudeSub ClaudeSubAuth
 	// copilot: the account owner (nil: Node owns the accounts) and the
@@ -111,8 +113,13 @@ func typedModel(pr typedProvider, modelID string, fetch providerutils.FetchFunc,
 		return ap.LanguageModel(modelID), nil
 	}
 	googleModel := func() provider.LanguageModel {
-		// createGoogleGenerativeAI({apiKey, baseURL: baseURL || undefined}).
-		return google.New(google.Settings{APIKey: pr.APIKey, BaseURL: pr.BaseURL, Fetch: fetch}).LanguageModel(modelID)
+		// createGoogleGenerativeAI({apiKey, baseURL: baseURL || undefined});
+		// ai-model.ts's adds wrapFetchWithGoogleThinkingLevelFallback.
+		f := fetch
+		if pr.GoogleThinkingLevelFallback {
+			f = googleThinkingLevelFallback(fetch)
+		}
+		return google.New(google.Settings{APIKey: pr.APIKey, BaseURL: pr.BaseURL, Fetch: f}).LanguageModel(modelID)
 	}
 	if d, ok := openAICompatDefaults[pr.Type]; ok {
 		base := pr.BaseURL

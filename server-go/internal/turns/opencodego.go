@@ -17,6 +17,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/openaicompat"
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/ai/providerutils"
+	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
 // opencode-go-provider.ts: OpenCode Go serves each model family over its own
@@ -173,20 +174,30 @@ func googleThinkingLevelFallback(fetch providerutils.FetchFunc) providerutils.Fe
 		if rerr != nil || !thinkingBudgetUnsupportedRE.Match(errText) {
 			return res, nil
 		}
-		var obj map[string]any
-		if json.Unmarshal(body, &obj) != nil {
+		// jsonx keeps JSON.parse/JSON.stringify's key order and numbers;
+		// {...rest, thinkingLevel} puts thinkingLevel last.
+		parsed, perr := jsonx.Parse(body)
+		obj, _ := parsed.(*jsonx.Object)
+		if perr != nil || obj == nil {
 			return res, nil
 		}
-		gc, _ := obj["generationConfig"].(map[string]any)
-		tc, _ := gc["thinkingConfig"].(map[string]any)
-		budget, ok := tc["thinkingBudget"].(float64)
+		gc, _ := jsonx.AsObject(obj.Val("generationConfig"))
+		var tc *jsonx.Object
+		if gc != nil {
+			tc, _ = jsonx.AsObject(gc.Val("thinkingConfig"))
+		}
+		if tc == nil {
+			return res, nil
+		}
+		budget, ok := tc.Val("thinkingBudget").(float64)
 		if !ok {
 			return res, nil
 		}
-		delete(tc, "thinkingBudget")
-		tc["thinkingLevel"] = thinkingLevelForBudget(budget)
-		log.Printf("[Google] thinkingBudget rejected upstream; retrying with thinkingLevel=%s", tc["thinkingLevel"])
-		nb, _ := json.Marshal(obj)
+		level := thinkingLevelForBudget(budget)
+		tc.Delete("thinkingBudget")
+		tc.Set("thinkingLevel", level)
+		log.Printf("[Google] thinkingBudget rejected upstream; retrying with thinkingLevel=%s", level)
+		nb := jsonx.Marshal(obj)
 		r2 := r.Clone(r.Context())
 		r2.Body = io.NopCloser(bytes.NewReader(nb))
 		r2.ContentLength = int64(len(nb))
