@@ -5675,5 +5675,11 @@
         "loading": "ワークスペースを探しています…",
         "noResults": "結果が見つかりません。",
         "noWorkspace": "このチャットには検索できるワークスペースがありません"
+    },
+    "browser": {
+        "inspect": "検証",
+        "loadFailed": "このページを開けません",
+        "loadFailedUnknown": "ページを読み込めませんでした。",
+        "tryAgain": "再試行"
     }
 }

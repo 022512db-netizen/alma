@@ -5817,5 +5817,11 @@
         "loading": "Finding the workspace…",
         "noResults": "No results found.",
         "noWorkspace": "This chat has no workspace to search"
+    },
+    "browser": {
+        "inspect": "Inspect",
+        "loadFailed": "Can't open this page",
+        "loadFailedUnknown": "The page didn't load.",
+        "tryAgain": "Try Again"
     }
 }

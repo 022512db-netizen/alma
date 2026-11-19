@@ -5270,16 +5270,6 @@
         }
     },
     "herdr": {
-        "pr": {
-            "open": "PR #{{number}} を開く",
-            "fixCI": "CI を修正",
-            "fixFailed": "エージェントに依頼できませんでした: {{error}}",
-            "merge": "PR をマージ…",
-            "mergeTitle": "プルリクエスト #{{number}} をマージしますか？",
-            "mergeAction": "マージ",
-            "mergeFailed": "マージできませんでした: {{error}}",
-            "merged": "プルリクエスト #{{number}} をマージしました"
-        },
         "notify": {
             "needsYou": "入力が必要です",
             "finished": "完了しました",
@@ -5685,5 +5675,11 @@
         "loading": "ワークスペースを探しています…",
         "noResults": "結果が見つかりません。",
         "noWorkspace": "このチャットには検索できるワークスペースがありません"
+    },
+    "browser": {
+        "inspect": "検証",
+        "loadFailed": "このページを開けません",
+        "loadFailedUnknown": "ページを読み込めませんでした。",
+        "tryAgain": "再試行"
     }
 }

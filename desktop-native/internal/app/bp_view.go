@@ -94,6 +94,10 @@ func (a *App) bpReloadTab(w *bpWs, t *bpTab) {
 	if t.view != nil {
 		v := t.view
 		t.loading = true
+		if u := t.failed; u != "" { // the error page's: the address again (bp_loaderr.go)
+			go func() { _ = v.Page().LoadURL(u) }()
+			return
+		}
 		go v.Page().Reload()
 	} else {
 		a.bpEnsureView(w, t)

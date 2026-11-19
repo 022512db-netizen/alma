@@ -176,6 +176,9 @@ func (a *App) bzOpenGuestMenu(t *bpTab, x, y float32, sel, img, media string) {
 		}})
 	}
 	items = append(items, bzMenuItem{bzIPaperclip, i18n.T("references.scratch.addPage", "Add the whole page as a reference"), func() { a.bpAddPage(t) }})
+	if v := t.view; v != nil {
+		items = append(items, bzMenuItem{bpIInspect, i18n.T("browser.inspect", "Inspect"), func() { go v.Page().OpenDevTools() }})
+	}
 	z.menu.show(bzMenuGuest, x, y, z.page, items)
 	z.menuTab = t.id
 	z.sel = nil // the menu takes the strip's place

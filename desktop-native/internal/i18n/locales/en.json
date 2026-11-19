@@ -5401,16 +5401,6 @@
         }
     },
     "herdr": {
-        "pr": {
-            "open": "Open PR #{{number}}",
-            "fixCI": "Fix CI",
-            "fixFailed": "Couldn't ask the agent: {{error}}",
-            "merge": "Merge PR…",
-            "mergeTitle": "Merge pull request #{{number}}?",
-            "mergeAction": "Merge",
-            "mergeFailed": "Couldn't merge: {{error}}",
-            "merged": "Merged pull request #{{number}}"
-        },
         "notify": {
             "needsYou": "Needs your input",
             "finished": "Finished",
@@ -5827,5 +5817,11 @@
         "loading": "Finding the workspace…",
         "noResults": "No results found.",
         "noWorkspace": "This chat has no workspace to search"
+    },
+    "browser": {
+        "inspect": "Inspect",
+        "loadFailed": "Can't open this page",
+        "loadFailedUnknown": "The page didn't load.",
+        "tryAgain": "Try Again"
     }
 }

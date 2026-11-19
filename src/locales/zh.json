@@ -5791,5 +5791,11 @@
         "loading": "正在查找工作区…",
         "noResults": "没有找到结果。",
         "noWorkspace": "这个对话没有可搜索的工作区"
+    },
+    "browser": {
+        "inspect": "检查",
+        "loadFailed": "无法打开此页面",
+        "loadFailedUnknown": "页面没有加载出来。",
+        "tryAgain": "重试"
     }
 }

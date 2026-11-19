@@ -5386,16 +5386,6 @@
         }
     },
     "herdr": {
-        "pr": {
-            "open": "打开 PR #{{number}}",
-            "fixCI": "修复 CI",
-            "fixFailed": "无法让 Agent 处理：{{error}}",
-            "merge": "合并 PR…",
-            "mergeTitle": "合并 PR #{{number}}？",
-            "mergeAction": "合并",
-            "mergeFailed": "无法合并：{{error}}",
-            "merged": "已合并 PR #{{number}}"
-        },
         "notify": {
             "needsYou": "需要你回复",
             "finished": "已完成",
@@ -5801,5 +5791,11 @@
         "loading": "正在查找工作区…",
         "noResults": "没有找到结果。",
         "noWorkspace": "这个对话没有可搜索的工作区"
+    },
+    "browser": {
+        "inspect": "检查",
+        "loadFailed": "无法打开此页面",
+        "loadFailedUnknown": "页面没有加载出来。",
+        "tryAgain": "重试"
     }
 }

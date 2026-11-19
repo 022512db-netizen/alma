@@ -43,6 +43,7 @@ type bpTab struct {
 	offs     []func()
 	loadSeq  int
 	loaded   string // the URL last handed to LoadURL
+	failed   string // the URL whose load failed, while its error page shows (bp_loaderr.go)
 }
 
 // bpWs is a WorkspaceBrowserState.
@@ -515,6 +516,9 @@ func (a *App) bpEnsureView(w *bpWs, t *bpTab) {
 				SwipeNavigation:      true,
 				BackgroundThrottling: mygo.ThrottlingOff,
 				PreloadScript:        bzSelPreload, // bz_guestjs.go: the selection reporter
+				// Inspect (the guest menu's) is a browser's: a page that
+				// misbehaves can be looked into (Discord: soulz).
+				DevTools: mygo.DevToolsEnabled,
 			},
 		})
 		a.update(func() {
@@ -539,7 +543,7 @@ func (a *App) bpLoad(t *bpTab, u string) {
 	if t.view == nil {
 		return
 	}
-	t.loaded, t.loading = u, true
+	t.loaded, t.loading, t.failed = u, true, ""
 	t.loadSeq++
 	seq := t.loadSeq
 	v := t.view
@@ -583,13 +587,27 @@ func (a *App) bpWire(w *bpWs, t *bpTab) {
 		pg.OnWillNavigate(func(e *mygo.NavigateEvent) {
 			a.update(func() { t.loading = true })
 		}),
-		pg.OnDidNavigate(func(string) { refresh() }),
+		pg.OnDidNavigate(func(u string) {
+			if u != "" && u != "about:blank" {
+				a.update(func() { t.failed = "" })
+			}
+			refresh()
+		}),
 		pg.OnDidFinishLoad(func() {
 			a.update(func() { t.loading = false; t.loadSeq++ })
 			refresh()
 		}),
-		pg.OnDidFailLoad(func(*mygo.LoadError) {
+		pg.OnDidFailLoad(func(e *mygo.LoadError) {
 			a.update(func() { t.loading = false; t.loadSeq++ })
+			v := t.view
+			go func() {
+				committed := v.Page().URL()
+				a.update(func() {
+					if t.view == v {
+						a.bpLoadFailed(t, e, committed) // bp_loaderr.go: say why
+					}
+				})
+			}()
 		}),
 		pg.OnContextMenu(func(e *mygo.ContextMenuEvent) { a.bpGuestMenu(w, t, e) }),
 		pg.OnRenderProcessGone(func(string) { // render-process-gone stops loading
