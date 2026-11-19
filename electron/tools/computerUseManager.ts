@@ -163,8 +163,18 @@ export type RemoteInputArgs =
           window_id?: number;
       }
     | { kind: 'scroll'; x: number; y: number; dx: number; dy: number; display_id?: number; window_id?: number }
+    /** The scroll area at x, y to `value` (0 top … 1 bottom): the phone's mirrored scrollbar (macOS). */
+    | { kind: 'scroll_to'; x: number; y: number; value: number; display_id?: number; window_id?: number }
     | { kind: 'key'; key: string; display_id?: number; window_id?: number }
     | { kind: 'text'; text: string; display_id?: number; window_id?: number };
+
+/** The vertical scrollbar of the scroll area under a point (RemoteScroll.swift). */
+export interface RemoteScrollInfo {
+    /** 0 at the top, 1 at the bottom. */
+    value: number;
+    /** The share of the content in view (0…1), when the app says. */
+    visible?: number;
+}
 
 export interface RemoteCursorShape {
     ok: boolean;
@@ -227,6 +237,7 @@ type Cmd =
     | 'shot'
     | 'shot_display'
     | 'remote_input'
+    | 'remote_scroll_info'
     | 'session_state'
     | 'screen_windows'
     | 'shot_window'
@@ -294,6 +305,9 @@ class ComputerUseManager {
     private child: ChildProcess | null = null;
     /** The one connection the main process shares; see computerUseConnection.ts. */
     private conn: DaemonConnection | null = null;
+    /** The phone's remote input, apart from the shared connection (callInput). */
+    private inputConn: DaemonConnection | null = null;
+    private inputConnecting: Promise<DaemonConnection | null> | null = null;
     private connecting: Promise<void> | null = null;
     private socketPath = defaultSocketPath();
     private appshotMonitorListeners = new Set<(e: AppshotMonitorEvent) => void>();
@@ -452,8 +466,24 @@ class ComputerUseManager {
      * global HID tap and moves the real cursor on purpose. Coordinates are
      * 0…1 fractions of the display's bounds.
      */
-    async remoteInput(args: RemoteInputArgs): Promise<{ ok: boolean; display: { id: number; width: number; height: number } }> {
-        return this.call('remote_input', args) as Promise<{ ok: boolean; display: { id: number; width: number; height: number } }>;
+    async remoteInput(args: RemoteInputArgs): Promise<{ ok: boolean; display: { id: number; width: number; height: number }; scroll?: RemoteScrollInfo | null }> {
+        // Its own connection: the daemon answers one connection's requests
+        // in turn, and on the shared one a scroll step waited out whatever
+        // screenshot was being taken (the phone's scrollbar felt sticky).
+        return this.callInput('remote_input', args) as Promise<{
+            ok: boolean;
+            display: { id: number; width: number; height: number };
+            scroll?: RemoteScrollInfo | null;
+        }>;
+    }
+
+    /**
+     * The scrollbar of the scroll area at x, y (0…1 fractions of the display
+     * or window), for the phone's own to mirror; null where none is found.
+     */
+    async remoteScrollInfo(args: { x: number; y: number; display_id?: number; window_id?: number }): Promise<RemoteScrollInfo | null> {
+        const r = (await this.call('remote_scroll_info', args, 2000)) as { scroll?: RemoteScrollInfo | null };
+        return r?.scroll ?? null;
     }
 
     /**
@@ -640,6 +670,47 @@ class ComputerUseManager {
             return Promise.reject(new ComputerUseError({ code: 'connection_reset', message: `computer-use connection was reset before ${cmd} was sent` }));
         }
         return conn.request(cmd, args, { timeoutMs, signal });
+    }
+
+    /**
+     * A request on the input lane: a second connection to the same daemon,
+     * so the phone's pointer and scroll never queue behind a capture or an
+     * AX walk on the shared one. The shared connection still vets and
+     * spawns the daemon; the lane falls back to it when it can't open.
+     */
+    private async callInput(cmd: Cmd, args: object): Promise<unknown> {
+        if (process.platform !== 'darwin') return this.call(cmd, args);
+        await this.ensureConnected();
+        const lane = await this.ensureInputLane().catch(() => null);
+        if (!lane) return this.send(cmd, args, REQUEST_TIMEOUT_MS);
+        return lane.request(cmd, args, { timeoutMs: REQUEST_TIMEOUT_MS });
+    }
+
+    private ensureInputLane(): Promise<DaemonConnection | null> {
+        if (this.inputConn?.usable) return Promise.resolve(this.inputConn);
+        if (this.inputConnecting) return this.inputConnecting;
+        this.inputConnecting = new Promise<DaemonConnection | null>(resolve => {
+            const s = createConnection({ path: this.socketPath });
+            s.once('error', () => {
+                s.removeAllListeners();
+                s.destroy();
+                resolve(null);
+            });
+            s.once('connect', () => {
+                s.removeAllListeners('error');
+                const conn: DaemonConnection = new DaemonConnection(s, {
+                    onClose: () => {
+                        if (this.inputConn === conn) this.inputConn = null;
+                    },
+                    log: line => process.stderr.write(line + '\n'),
+                });
+                this.inputConn = conn;
+                resolve(conn);
+            });
+        }).finally(() => {
+            this.inputConnecting = null;
+        });
+        return this.inputConnecting;
     }
 
     private async ensureConnected(): Promise<void> {
@@ -836,6 +907,9 @@ class ComputerUseManager {
         const conn = this.conn;
         this.conn = null;
         conn?.close({ code: 'helper_stopped', message: 'daemon stopped.' });
+        const lane = this.inputConn;
+        this.inputConn = null;
+        lane?.close({ code: 'helper_stopped', message: 'daemon stopped.' });
         try {
             this.child?.kill('SIGTERM');
         } catch {

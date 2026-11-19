@@ -1225,6 +1225,16 @@ final class Daemon {
                     at: RemoteControl.point(fx: fx, fy: fy, on: d),
                     dx: req.args.double("dx") ?? 0, dy: req.args.double("dy") ?? 0
                 )
+            case "scroll_to":
+                // The phone's mirrored scrollbar (RemoteScroll.swift): the
+                // scroll area at the point goes to `value` (0…1).
+                guard let fx = req.args.double("x"), let fy = req.args.double("y"), let value = req.args.double("value") else {
+                    throw CUError.invalidArg("remote_input scroll_to requires x, y and value")
+                }
+                let at = RemoteControl.point(fx: fx, fy: fy, on: d)
+                let after = try RemoteScroll.scroll(at: at, to: value)
+                return ["ok": true, "display": ["id": Int(d.id), "width": Int(d.bounds.width), "height": Int(d.bounds.height)],
+                        "scroll": RemoteScroll.json(after)] as [String: Any?]
             case "key", "text":
                 // A password prompt (an authorization dialog, a sheet's
                 // secure field) or the lock screen has the keyboard: keys
@@ -1240,6 +1250,22 @@ final class Daemon {
                 throw CUError.invalidArg("unknown remote_input kind \"\(kind)\"")
             }
             return ["ok": true, "display": ["id": Int(d.id), "width": Int(d.bounds.width), "height": Int(d.bounds.height)]]
+
+        case "remote_scroll_info":
+            // The scrollbar under the phone's pointer, for the phone's own to
+            // mirror (RemoteScroll.swift). `scroll` is absent where there is
+            // none to be found.
+            guard let fx = req.args.double("x"), let fy = req.args.double("y") else {
+                throw CUError.invalidArg("remote_scroll_info requires x and y (0…1 fractions)")
+            }
+            var d = RemoteControl.display(req.args.int("display_id"))
+            if let wid = req.args.int("window_id") {
+                guard let w = RemoteWindows.find(CGWindowID(wid)) else {
+                    throw CUError.internalError("window_closed: the window is no longer on screen")
+                }
+                d = RemoteControl.Display(id: RemoteWindows.displayID(for: w.bounds), bounds: w.bounds)
+            }
+            return ["scroll": RemoteScroll.json(RemoteScroll.info(at: RemoteControl.point(fx: fx, fy: fy, on: d)))] as [String: Any?]
 
         case "remote_cursor":
             // The phone draws the pointer itself (mouse mode): hide the

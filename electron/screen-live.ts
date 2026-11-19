@@ -35,8 +35,10 @@
  *                  {type:'rtc_offer', sdp, iceServers} | {type:'rtc_ice', candidate} | {type:'rtc', state}
  *                  {type:'unlock_result', ok, outcome:'unlocked'|'not_locked'|'still_locked'|'error', error?}
  *                  {type:'rtc_stats', width, height, fps, kbps, targetKbps, qp, rttMs, codec, profile, encoder, path, limit}
+ *                  {type:'scroll_info', value?, visible?}   // the scrollbar under the pointer, mouse mode (screen-scroll.ts)
  *   phone -> mac : {type:'pointer', action:'move'|'down'|'up'|'click'|'double'|'right'|'middle', x, y, button?}
  *                  {type:'scroll', x, y, dx, dy}       // dx/dy in Mac points, natural direction
+ *                  {type:'scroll_to', x, y, value}     // the scroll area there to value (0 top … 1 bottom), macOS
  *                  {type:'text', text} | {type:'key', key}
  *                  {type:'unlock', password} | {type:'lock'}
  *                  {type:'windows'}                   // the window picker's list (icons + snapshots)
@@ -59,6 +61,7 @@ import { iabRtcBridge, type RtcDisplaySource, type RtcIceServer, type RtcSession
 import { msSinceLastComputerUseAction } from './pip/computerUseActivityClock';
 import { openLinuxScreen, type LinuxScreen, type ScreenDisplay } from './screen-linux';
 import { screenCursorPlan } from './screen-cursor';
+import { foldScroll, parseScrollInfo, ScrollInfoWatch, type PendingScroll } from './screen-scroll';
 import { readScreenLockSetting } from './screenLockSetting';
 import { clipboardIsTransient, readClipboardText, writeClipboardText } from './system-clipboard';
 import { computerUseManager, ComputerUseError, isRetryableComputerUseError, type RemoteInputArgs, type ScreenWindowRow } from './tools/computerUseManager';
@@ -649,24 +652,77 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     // ---- input ----
     const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
     const frac = (v: unknown) => Math.min(1, Math.max(0, num(v)));
-    const remote = (args: RemoteInputArgs) => {
+    /** `args` may be worked out when its turn comes (a folded scroll); null: nothing left to do. */
+    const remote = (input: RemoteInputArgs | (() => RemoteInputArgs | null)) => {
         if (INPUT_DRY_RUN) {
             // A developer's own machine under test: log what the phone sent
             // instead of moving the mouse out from under them.
-            console.log('[screen-live] dry-run input', JSON.stringify(args));
+            const args = typeof input === 'function' ? input() : input;
+            if (args) console.log('[screen-live] dry-run input', JSON.stringify(args));
             return;
         }
         lastInputAt = Date.now();
         inputQueue = inputQueue
             .then(async () => {
-                if (linuxScreen) await linuxScreen.input(args);
-                else if (!linux) await computerUseManager.remoteInput(args);
+                const args = typeof input === 'function' ? input() : input;
+                if (!args) return;
+                if (linuxScreen) {
+                    if (args.kind !== 'scroll_to') await linuxScreen.input(args);
+                } else if (!linux) {
+                    const r = await computerUseManager.remoteInput(args);
+                    if (args.kind === 'scroll_to') scrollWatch.note(r?.scroll);
+                }
             })
             .catch(e => {
                 if (isWindowClosed(e)) windowGone();
                 else sendError(e instanceof Error ? e.message : String(e));
             });
     };
+
+    // ---- scrolling (screen-scroll.ts) ----
+    // One step waiting at a time: the next adds to it (or, for the mirrored
+    // bar, replaces it), so a fast finger never builds a backlog.
+    let scrollWaiting: (PendingScroll & { display_id?: number; window_id?: number }) | null = null;
+    let scrollToWaiting: { x: number; y: number; value: number; display_id?: number; window_id?: number } | null = null;
+    const queueScroll = (step: PendingScroll & { display_id?: number; window_id?: number }) => {
+        if (scrollWaiting) {
+            scrollWaiting = { ...foldScroll(scrollWaiting, step), display_id: step.display_id, window_id: step.window_id };
+            return;
+        }
+        scrollWaiting = step;
+        remote(() => {
+            const s = scrollWaiting;
+            scrollWaiting = null;
+            return s ? { kind: 'scroll', ...s } : null;
+        });
+    };
+    const queueScrollTo = (to: { x: number; y: number; value: number; display_id?: number; window_id?: number }) => {
+        const queued = scrollToWaiting !== null;
+        scrollToWaiting = to;
+        if (queued) return;
+        remote(() => {
+            const s = scrollToWaiting;
+            scrollToWaiting = null;
+            return s ? { kind: 'scroll_to', ...s } : null;
+        });
+    };
+    // Where the phone's pointer is, for reading the scrollbar under it.
+    let pointerAt = { x: 0.5, y: 0.5 };
+    const scrollWatch = new ScrollInfoWatch(
+        async () => {
+            if (locked || !helper || linux || process.platform !== 'darwin') return null;
+            const win = windowMode() ? windowId : undefined;
+            const raw = await computerUseManager.remoteScrollInfo({
+                x: pointerAt.x,
+                y: pointerAt.y,
+                display_id: win !== undefined ? windowInfo?.displayId : displayId,
+                window_id: win,
+            });
+            return parseScrollInfo(raw);
+        },
+        send
+    );
+    const scrollMirrorAvailable = () => !linux && process.platform === 'darwin' && helper && !INPUT_DRY_RUN;
 
     // ---- clipboard ----
     // Text copied on the Mac while the phone watches goes to the phone;
@@ -849,7 +905,9 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 const action = String(msg.action || 'click');
                 if (!['move', 'down', 'up', 'click', 'double', 'right', 'middle'].includes(action)) return;
                 const button = msg.button === 'right' || msg.button === 'middle' ? msg.button : 'left';
+                pointerAt = { x: frac(msg.x), y: frac(msg.y) };
                 remote({ kind: 'pointer', action: action as 'click', x: frac(msg.x), y: frac(msg.y), button, display_id, window_id });
+                scrollWatch.moved();
                 if (action === 'click' || action === 'double' || action === 'up') followFocus('click');
                 break;
             }
@@ -859,10 +917,20 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 applyCursorPlan();
                 // …and draws it in the Mac's current shape.
                 watchCursorShape(cursorClaim, msg.on === true ? send : null);
+                // …and its scrollbar mirrors the one under the pointer.
+                if (msg.on === true && scrollMirrorAvailable()) scrollWatch.start();
+                else scrollWatch.stop();
                 break;
             }
             case 'scroll':
-                remote({ kind: 'scroll', x: frac(msg.x), y: frac(msg.y), dx: num(msg.dx), dy: num(msg.dy), display_id, window_id });
+                pointerAt = { x: frac(msg.x), y: frac(msg.y) };
+                queueScroll({ x: pointerAt.x, y: pointerAt.y, dx: num(msg.dx), dy: num(msg.dy), display_id, window_id });
+                scrollWatch.scrolled();
+                break;
+            case 'scroll_to':
+                if (!scrollMirrorAvailable()) break;
+                pointerAt = { x: frac(msg.x), y: frac(msg.y) };
+                queueScrollTo({ x: pointerAt.x, y: pointerAt.y, value: frac(msg.value), display_id, window_id });
                 break;
             case 'text':
                 if (typeof msg.text === 'string' && msg.text) lastTextAt = Date.now();
@@ -1159,6 +1227,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     ws.on('close', () => {
         closed = true;
         session.abort();
+        scrollWatch.stop();
         if (pumpTimer) {
             clearTimeout(pumpTimer);
             pumpTimer = null;
