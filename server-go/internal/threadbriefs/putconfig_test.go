@@ -43,11 +43,29 @@ func TestPutConfig(t *testing.T) {
 		t.Fatalf("stored %s", stored)
 	}
 
-	// Enabled: ensureEnabledAt (Node's) runs before the broadcast.
+	// Enabled: ensureEnabledAt stamps thread_brief_meta here, before the
+	// broadcast, and keeps the first stamp.
+	stamp := func() string {
+		var v string
+		db.QueryRow(`SELECT value FROM thread_brief_meta WHERE key = 'enabledAt'`).Scan(&v)
+		return v
+	}
+	order = nil
+	routetest.Obj(t, reg, "PUT", "/api/thread-briefs/config", "", 200)
+	first := stamp()
+	if len(order) != 1 || order[0] != "thread_brief_config_changed "+defaults || len(first) != 24 {
+		t.Fatalf("order = %v, enabledAt %q", order, first)
+	}
+	routetest.Obj(t, reg, "PUT", "/api/thread-briefs/config", "", 200)
+	if got := stamp(); got != first {
+		t.Fatalf("enabledAt moved: %q → %q", first, got)
+	}
+	// The kill switch leaves the stamp to Node (threads-rt brief-enabled).
+	t.Setenv(EnabledAtEnv, "1")
 	order = nil
 	routetest.Obj(t, reg, "PUT", "/api/thread-briefs/config", "", 200)
 	if len(order) != 2 || order[0] != `node {"op":"brief-enabled"}` || order[1] != "thread_brief_config_changed "+defaults {
-		t.Fatalf("order = %v", order)
+		t.Fatalf("kill switch: order = %v", order)
 	}
 	for _, body := range []string{`{"minUserTurns":"3"}`, `[1]`, `{"x":"\ud800"}`} {
 		if _, err := routetest.Do(t, reg, "PUT", "/api/thread-briefs/config", body); err != httpx.ErrDefer {

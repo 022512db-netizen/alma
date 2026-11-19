@@ -13927,3 +13927,24 @@ top ops are hub broadcasts, so they wait for the hub.
   (no nucleus formed) and TestCtCrystalMaterialAndPrefill (502).
   `TestCrystalSmallTextFallbacks` passes under `-race` and vet.
 - That leaves crystal with embed-local only, which stays in Node.
+
+## threads-rt brief-enabled in Go (2026-11-20, Node 0a856e7d7)
+
+- PUT /api/thread-briefs/config with `enabled: true` stamps
+  `thread_brief_meta.enabledAt` with Go's `ensureEnabledAt` (the same row
+  and SQL as Node's ensureEnabledAt, kept on later PUTs, errors logged and
+  swallowed), so it no longer calls threads-rt `brief-enabled`. Without a DB,
+  or with `ALMA_NODE_BRIEF_ENABLED_AT=1`, Node stamps it.
+- Results (WSL, TestThreadBriefs*, TestCtThreadsB22*, TestCtCrystal* and
+  TestProjectSuggestions*, 16 tests): node ×2, go ×3, go-proxy and go with
+  the kill switch all pass. TestPutConfig passes under `-race` and vet.
+  Sabotage (skip Go's stamp without falling back): TestPutConfig fails
+  (`enabledAt ""`). The contract cannot see it, because the brief pipeline's
+  own ensureEnabledAt (pipeline.go) has stamped the row before that PUT.
+- The other threads-rt ops stay in Node for now. deleted (575 a run),
+  notice-added, loop-written and goal-written broadcast on the `/ws/threads`
+  hub, and deleted also cleans up ACP sessions and aborts generations.
+  inject-added and index-messages need a Go indexInsertedMessage plus the
+  hub's message_added. context-gauge, goal-busy and goal-set read Node's
+  in-memory turn state (the lifecycle work). These wait for the hub and
+  lifecycle ports.

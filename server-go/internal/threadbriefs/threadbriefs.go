@@ -16,6 +16,7 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"os"
 	"regexp"
 	"unicode/utf16"
 
@@ -233,6 +234,30 @@ func (s *Service) config(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 	return nil
 }
 
+// EnabledAtEnv keeps PUT config's ensureEnabledAt in Node (threads-rt
+// brief-enabled).
+const EnabledAtEnv = "ALMA_NODE_BRIEF_ENABLED_AT"
+
+// ensureEnabledAt is the PUT's ensureThreadBriefEnabledAt(): the stamp in
+// thread_brief_meta (the same DB in both servers), errors swallowed as
+// Node's best effort does. Without a DB, or under the kill switch, Node
+// stamps it.
+func (s *Service) ensureEnabledAt(ctx context.Context) {
+	if os.Getenv(EnabledAtEnv) != "1" && s.DB != nil {
+		if db := s.DB(); db != nil {
+			if err := ensureEnabledAt(ctx, db); err != nil {
+				log.Printf("[thread-briefs] ensureEnabledAt: %v", err)
+			}
+			return
+		}
+	}
+	o := jsonx.NewObject()
+	o.Set("op", "brief-enabled")
+	if _, err := s.Node(ctx, o); err != nil {
+		log.Printf("[thread-briefs] ensureEnabledAt: %v", err)
+	}
+}
+
 // putConfig is PUT /api/thread-briefs/config: save, ensureEnabledAt when
 // enabled (Node owns thread_brief_meta), then the one broadcast.
 func (s *Service) putConfig(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
@@ -262,11 +287,7 @@ func (s *Service) putConfig(w http.ResponseWriter, r *http.Request, body []byte,
 	}
 	ctx := context.WithoutCancel(r.Context())
 	if next.Val("enabled") == true {
-		o := jsonx.NewObject()
-		o.Set("op", "brief-enabled")
-		if _, err := s.Node(ctx, o); err != nil {
-			log.Printf("[thread-briefs] ensureEnabledAt: %v", err)
-		}
+		s.ensureEnabledAt(ctx)
 	}
 	if err := s.ThreadSync(ctx, "thread_brief_config_changed", next); err != nil {
 		log.Printf("[thread-briefs] broadcast thread_brief_config_changed: %v", err)
