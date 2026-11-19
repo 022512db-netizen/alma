@@ -145,5 +145,8 @@ Object.defineProperty(builtInTools, 'Edit', {
     configurable: true,
 });
 
+/** Both Edit tools builtInTools.Edit can return (go-bridge(turntools) catalog keys Edit / EditHashline). */
+export const builtInEditTools = { strReplace: wrappedStrReplaceEdit, hashline: wrappedHashlineEdit };
+
 export type BuiltInToolSet = typeof builtInTools;
 export { WORKSPACE_ROOT };

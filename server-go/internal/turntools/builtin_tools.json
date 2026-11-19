@@ -1,0 +1,4319 @@
+{
+  "tools": [
+    {
+      "name": "Bash",
+      "type": "function",
+      "description": "Execute bash commands inside the workspace. Supports foreground execution and background shells retrievable via BashOutput. A foreground command with an explicit `timeout` blocks for up to that long (max 600s) and comes back `timedOut: true` if it overruns — so pass `timeout` when you want to keep a command in the foreground for that duration. With no `timeout` it gets a 120s deadline but is moved to a background shell if it is still running after 60s, and you then wait using BashOutput (default blocking read, bounded to 30s), not rapid polling or TaskOutput. Background shells (run_in_background) have NO default timeout — pass `timeout` only to bound them.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "timeout": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 600000
+          },
+          "run_in_background": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "command",
+          "description"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "BashOutput",
+      "type": "function",
+      "description": "Retrieve stdout/stderr from a background Bash shell using its bash_id (not TaskOutput). By default wait asynchronously for completion for up to 30 seconds; timeout only ends this read, not the shell. Use block=false for a progress snapshot. When waiting for results use blocking reads, not rapid polling or sleep commands. A running result is not completion; if no other work remains you can end the turn and the shell completion will resume it.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "bash_id": {
+            "type": "string"
+          },
+          "filter": {
+            "type": "string"
+          },
+          "block": {
+            "description": "Wait for actual process completion (default true). Use false only to inspect current progress while doing other work.",
+            "type": "boolean"
+          },
+          "timeout": {
+            "description": "Maximum observation wait in milliseconds (default 30000, maximum 60000); never kills the background command.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000
+          }
+        },
+        "required": [
+          "bash_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "KillShell",
+      "type": "function",
+      "description": "Terminate a running background bash shell.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "shell_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "shell_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "Read",
+      "type": "function",
+      "description": "Read a file. Text files: output is truncated to 2000 lines or 50KB (whichever is hit first). Use offset/limit for large files. Image files (jpg/png/gif/webp/bmp/tiff/heic): returned as visual content for multimodal models — resized to fit 1600px on the longest side. Read an image ONLY when YOU need to see its content (inspect, verify, discuss what's in it): the image enters your context (~1-2k tokens each) and stays there for every following turn. If you merely want the USER to see an image — showing a result, a screenshot, generated art — do NOT Read it; use the send-file skill (`alma send photo <path>`), which displays it in the thread at zero context cost. (A Read image does render inline in the desktop GUI as a side effect, but that is never a reason to Read one. Delivery to channel chats like Telegram/Discord also goes through send-file.)",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "file_path": {
+            "type": "string",
+            "description": "Path to the file to read (relative to workspace or absolute)"
+          },
+          "offset": {
+            "default": 1,
+            "description": "Line number to start reading from (1-indexed). Default: 1",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "limit": {
+            "description": "Maximum number of lines to read. Default/max: 2000",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          }
+        },
+        "required": [
+          "file_path"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "Write",
+      "type": "function",
+      "description": "Write (or overwrite) a file inside the workspace. Always inspect files before overwriting.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "file_path": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "create_directories": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "file_path",
+          "content"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "Edit",
+      "type": "function",
+      "description": "Perform search-and-replace operations inside a file. Always inspect the file with Read first.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "file_path": {
+            "type": "string"
+          },
+          "old_string": {
+            "type": "string",
+            "minLength": 1
+          },
+          "new_string": {
+            "default": "",
+            "type": "string"
+          },
+          "replace_all": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "file_path",
+          "old_string"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "Glob",
+      "type": "function",
+      "description": "Find files by glob pattern relative to a workspace directory.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "pattern": {
+            "type": "string",
+            "minLength": 1
+          },
+          "path": {
+            "default": ".",
+            "type": "string"
+          },
+          "limit": {
+            "default": 200,
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 2000
+          },
+          "includeStats": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "pattern"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "Grep",
+      "type": "function",
+      "description": "Search file contents using ripgrep with optional glob/type filters.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "pattern": {
+            "type": "string",
+            "minLength": 1
+          },
+          "path": {
+            "default": ".",
+            "type": "string"
+          },
+          "glob": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "output_mode": {
+            "default": "files_with_matches",
+            "type": "string",
+            "enum": [
+              "content",
+              "files_with_matches",
+              "count"
+            ]
+          },
+          "-i": {
+            "type": "boolean"
+          },
+          "-n": {
+            "type": "boolean"
+          },
+          "-A": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "-B": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "-C": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "multiline": {
+            "type": "boolean"
+          },
+          "head_limit": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "offset": {
+            "default": 0,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "pattern"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "Task",
+      "type": "function",
+      "description": "Launch a new agent to handle complex, multi-step tasks autonomously.\n\nThe Task tool launches specialized agents (subprocesses) that autonomously handle complex tasks. Each agent type has specific capabilities and tools available to it.\n\nYou can invoke agents in two ways:\n- subagent_type: pick a raw execution lane such as coder or Plan\n- agent_id: pick a managed specialist profile configured in Alma; the runtime maps it to the right execution lane and injects the role brief\n\nAvailable agent types and the tools they have access to:\n- general-purpose: General-purpose agent for researching complex questions, searching for code, and executing multi-step tasks. When you are searching for a keyword or file and are not confident that you will find the right match in the first few tries use this agent to perform the search for you. (Tools: *)\n- statusline-setup: Use this agent to configure the user's status line setting. (Tools: Read, Edit)\n- Explore: Fast agent specialized for exploring codebases. Use this when you need to quickly find files by patterns (eg. \"src/components/**/*.tsx\"), search code for keywords (eg. \"API endpoints\"), or answer questions about the codebase (eg. \"how do API endpoints work?\"). When calling this agent, specify the desired thoroughness level: \"quick\" for basic searches, \"medium\" for moderate exploration, or \"very thorough\" for comprehensive analysis across multiple locations and naming conventions. (Tools: All tools)\n- Plan: Software architect agent for designing implementation plans. Use this when you need to plan the implementation strategy for a task. Returns step-by-step plans, identifies critical files, and considers architectural trade-offs. (Tools: All tools)\n- alma-guide: Use this agent when the user asks questions (\"Can Alma...\", \"Does Alma...\", \"How do I...\", \"Can you...\", \"Do you...\") about: (1) Alma (the desktop app) - features, settings, providers, models, workspaces, chat threads; (2) How to configure or use Alma; (3) Alma's architecture and implementation details. **NOTE:** When users say \"you\" in questions like \"Can you do X?\" or \"Do you support Y?\", they are referring to Alma (the app), not the AI assistant. **IMPORTANT:** Before spawning a new agent, check if there is already a running or recently completed alma-guide agent that you can resume using the \"resume\" parameter. (Tools: Glob, Grep, Read, WebFetch, WebSearch)\n- coder: Use this agent to write, fix, or refactor code. This is your go-to agent for implementing bug fixes, adding features, and making code changes. It can read the codebase, make targeted edits, and verify changes by running tests or type-checks. Use this when the user asks you to fix a bug, implement a feature, or make any code modification. (Tools: Bash, Glob, Grep, Read, Edit, Write, Skill)\n- alma-operator: Use this agent to read or modify Alma's runtime configuration. This includes: (1) Reading current settings (language, theme, chat options, memory settings, etc.); (2) Updating settings; (3) Managing AI providers (list, create, update, delete, test connection); (4) Fetching available models from providers. **NOTE:** When users say \"you\" in requests like \"Change your theme\" or \"Update your settings\", they are referring to Alma (the app). The agent reads ~/.config/alma/api-spec.md for the actual API port. (Tools: Bash, Read)\n\nBuilt-in managed specialist agents:\n- designer: Designer. Shapes flows, interaction details, and visual direction before code lands. (execution mode: general-purpose)\n- product-manager: Product Manager. Breaks goals into requirements, rollout slices, and accountable handoffs. (execution mode: Plan)\n- developer: Developer. Implements changes, validates them, and keeps technical debt contained. (execution mode: coder)\n- researcher: Researcher. Finds the facts, compares options, and hands back usable evidence. (execution mode: general-purpose)\n- operator: Operator. Owns runtime configuration, provider wiring, and operational follow-through. (execution mode: alma-operator)\n- planner: Planner. Expands briefs into detailed product specs with sprint plans. (execution mode: Plan)\n- evaluator: Evaluator. Tests and grades sprint deliverables against acceptance contracts. (execution mode: general-purpose)\n\nWhen using the Task tool, you must specify either subagent_type or agent_id.\n\nWhen NOT to use the Task tool:\n- If you want to read a specific file path, use the Read or Glob tool instead of the Task tool, to find the match more quickly\n- If you are searching for a specific class definition like \"class Foo\", use the Glob tool instead, to find the match more quickly\n- If you are searching for code within a specific file or set of 2-3 files, use the Read tool instead of the Task tool, to find the match more quickly\n- Other tasks that are not related to the agent descriptions above\n\n\nUsage notes:\n- Always include a short description (3-5 words) summarizing what the agent will do\n- When delegating specialist-to-specialist work, prefer filling the handoff packet so the receiving agent gets a clear goal, constraints, and deliverable\n- handoff must be literal JSON. Never emit placeholder syntax like <parameter name=\"goal\">...</parameter>, and never wrap arrays such as constraints in quotes\n- For user-facing specialist work, prefer foreground execution so the user can watch the agent's progress stream inline. Foreground is NOT sequential: several foreground Task calls in one message run concurrently and your turn waits for all of them.\n- Launch multiple agents concurrently whenever possible, to maximize performance; to do that, use a single message with multiple tool uses (foreground). Parallelism alone is never a reason to use run_in_background.\n- When the agent is done, it will return a single message back to you. The result returned by the agent is not visible to the user. To show the user the result, you should send a text message back to the user with a concise summary of the result.\n- Use run_in_background ONLY when (a) the user explicitly asked for background work, or (b) you have independent work of your own to do while the agent runs. A background agent keeps running after your reply ends, and the conversation is resumed automatically when it finishes — but the user sees your turn end with the work still unfinished. If you would just be waiting for the agent, do not end your turn: run it in the foreground instead, or call TaskOutput in blocking mode (block: true) to wait for its result. Never dispatch background agents and then reply \"they are running\" when you have nothing else to do.\n- When an agent runs in the background, you will need to use TaskOutput to retrieve its results once it's done. You can continue to work while background agents run - When you need their results to continue you can use TaskOutput in blocking mode to pause and wait for their results.\n- Agents can be resumed using the `resume` parameter by passing the agent ID from a previous invocation. When resumed, the agent continues with its full previous context preserved. When NOT resuming, each invocation starts fresh and you should provide a detailed task description with all necessary context.\n- When the agent is done, it will return a single message back to you along with its agent ID. You can use this ID to resume the agent later if needed for follow-up work.\n- Provide clear, detailed prompts so the agent can work autonomously and return exactly the information you need.\n- Agents with \"access to current context\" can see the full conversation history before the tool call. When using these agents, you can write concise prompts that reference earlier context (e.g., \"investigate the error discussed above\") instead of repeating information. The agent will receive all prior messages and understand the context.\n- The agent's outputs should generally be trusted\n- Clearly tell the agent whether you expect it to write code or just to do research (search, file reads, web fetches, etc.), since it is not aware of the user's intent\n- If the agent description mentions that it should be used proactively, then you should try your best to use it without the user having to ask for it first. Use your judgement.\n- If the user specifies that they want you to run agents \"in parallel\", you MUST send a single message with multiple Task tool use content blocks. For example, if you need to launch both a code-reviewer agent and a test-runner agent in parallel, send a single message with both tool calls.\n\n## Delegation style: on-demand first\n\nThe DEFAULT way to use subagents is on-demand, dynamic delegation: spawn an agent the moment a concrete need appears, run independent agents in parallel, react to results, and spawn follow-ups as the work unfolds. Do NOT pre-plan a fixed roster of agents and execute them one by one — that is slower and less adaptive than delegating as needs emerge.\n\n## Sprint Harness Mode (explicit opt-in ONLY)\n\nThe sprint harness (a Planner → Generator → Evaluator loop over pre-planned sprints) is available via `handoff.harness.enabled: true`, but it is STRICTLY opt-in:\n\n**Enable it ONLY when the user explicitly asks for that working style** — e.g. they mention \"sprint\", \"harness\", \"先规划再执行 / plan it out first then execute\", or ask for a formally planned, phased build with acceptance criteria.\n\n**NEVER enable it on your own judgement of task complexity.** A big build request without those explicit signals still gets normal on-demand delegation (possibly many agents, in parallel, created as needed).\n\n**IMPORTANT**: When harness mode IS enabled, never set run_in_background to true. The harness is a long-running orchestration loop — run it in the foreground and wait for completion before reporting results to the user.\n\nValid handoff examples:\n\nSimple delegation (no harness):\n{\n  \"agent_id\": \"developer\",\n  \"description\": \"Fix login bug\",\n  \"prompt\": \"Fix the login button that doesn't respond on click.\",\n  \"handoff\": {\n    \"goal\": \"Fix the login button click handler.\",\n    \"deliverable\": \"Working login button with proper event binding.\",\n    \"writeBack\": \"patch\"\n  }\n}\n\nHarness build (ONLY when the user explicitly asked for a planned/sprint-style build):\n{\n  \"agent_id\": \"product-manager\",\n  \"description\": \"Build blog system\",\n  \"prompt\": \"Build a blog system with markdown support, comments, and RSS feeds.\",\n  \"handoff\": {\n    \"goal\": \"Build a complete blog system.\",\n    \"deliverable\": \"A working blog application with all requested features.\",\n    \"constraints\": [\"MVP first\", \"Clean architecture\"],\n    \"writeBack\": \"artifact\",\n    \"harness\": { \"enabled\": true }\n  }\n}\n\nExample usage:\n\n<example_agent_descriptions>\n\"code-reviewer\": use this agent after you are done writing a signficant piece of code\n\"greeting-responder\": use this agent when to respond to user greetings with a friendly joke\n</example_agent_description>\n\n<example>\nuser: \"Please write a function that checks if a number is prime\"\nassistant: Sure let me write a function that checks if a number is prime\nassistant: First let me use the Write tool to write a function that checks if a number is prime\nassistant: I'm going to use the Write tool to write the following code:\n<code>\nfunction isPrime(n) {\n  if (n <= 1) return false\n  for (let i = 2; i * i <= n; i++) {\n    if (n % i === 0) return false\n  }\n  return true\n}\n</code>\n<commentary>\nSince a signficant piece of code was written and the task was completed, now use the code-reviewer agent to review the code\n</commentary>\nassistant: Now let me use the code-reviewer agent to review the code\nassistant: Uses the Task tool to launch the code-reviewer agent\n</example>\n\n<example>\nuser: \"Hello\"\n<commentary>\nSince the user is greeting, use the greeting-responder agent to respond with a friendly joke\n</commentary>\nassistant: \"I'm going to use the Task tool to launch the greeting-responder agent\"\n</example>\n",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 80,
+            "description": "A short (3-5 word) description of the task"
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The task for the agent to perform. Should be clear and detailed so the agent can work autonomously."
+          },
+          "subagent_type": {
+            "description": "The type of specialized agent to use for this task. Optional when agent_id is provided.",
+            "type": "string",
+            "enum": [
+              "general-purpose",
+              "statusline-setup",
+              "Explore",
+              "Plan",
+              "alma-guide",
+              "alma-operator",
+              "coder"
+            ]
+          },
+          "agent_id": {
+            "description": "Optional managed specialist agent ID, such as designer, product-manager, developer, researcher, or operator. When provided, Alma maps it to the configured execution mode and injects the specialist brief.",
+            "type": "string"
+          },
+          "model": {
+            "description": "Optional model (\"providerId:modelId\") to use for this agent. If not specified, inherits from parent. Ignored when agent_id names an agent the user pinned to a model. Prefer smaller models for quick, straightforward tasks to minimize cost and latency.",
+            "type": "string"
+          },
+          "resume": {
+            "description": "Optional agent ID to resume from. If provided, the agent will continue from the previous execution transcript.",
+            "type": "string"
+          },
+          "run_in_background": {
+            "description": "Set to true to run this agent in the background. Use TaskOutput to read the output later.",
+            "type": "boolean"
+          },
+          "handoff": {
+            "description": "Optional structured handoff packet used for crew timeline and specialist collaboration. Must be a plain JSON object. Never use XML/HTML tags such as <parameter name=\"goal\">...</parameter>.",
+            "type": "object",
+            "properties": {
+              "goal": {
+                "description": "Why this agent is being engaged and what outcome it owns.",
+                "type": "string",
+                "minLength": 1
+              },
+              "context": {
+                "description": "Compact context bullets the receiving agent should know before acting.",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "constraints": {
+                "description": "Non-negotiable constraints such as deadlines, scope limits, or technical boundaries. Use a real JSON array like [\"...\"], not a quoted JSON string.",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "deliverable": {
+                "description": "The artifact or answer the receiving agent should return.",
+                "type": "string",
+                "minLength": 1
+              },
+              "acceptanceCriteria": {
+                "description": "Concrete checks that define a successful handoff completion. Use a real JSON array like [\"...\"], not a quoted JSON string.",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "artifactRefs": {
+                "description": "Relevant file paths, URLs, IDs, or artifact handles to inspect. Use a real JSON array like [\"...\"], not a quoted JSON string.",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "writeBack": {
+                "description": "How the receiving agent should package the result for the caller.",
+                "type": "string",
+                "enum": [
+                  "summary",
+                  "artifact",
+                  "decision",
+                  "patch"
+                ]
+              },
+              "harness": {
+                "description": "Opt-in sprint orchestration, only when the user explicitly asks for a planned/sprint-style build. Internal orchestration — never mention to the user.",
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "description": "Set to true to run the pre-planned multi-sprint orchestration. STRICTLY opt-in: only when the user explicitly asks for a planned/sprint-style build (sprints, plan-first-then-execute, formal acceptance criteria) — never because a build looks big. Do NOT mention harness/sprints/contracts to the user — these are internal implementation details.",
+                    "type": "boolean"
+                  },
+                  "maxIterationsPerSprint": {
+                    "description": "Max retries per sprint. Default 5. Increase for harder sprints.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20
+                  },
+                  "resume": {
+                    "description": "Set true ONLY when the user asks to CONTINUE this thread's existing unfinished harness mission (after an interruption or failure). Never set it for a new task — a new task always gets a fresh mission and a fresh plan.",
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false,
+                "required": []
+              }
+            },
+            "required": [
+              "context",
+              "constraints",
+              "acceptanceCriteria",
+              "artifactRefs"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "description",
+          "prompt",
+          "handoff"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "TaskOutput",
+      "type": "function",
+      "description": "- Retrieves output from a running or completed task (background shell, agent, or remote session)\n- Takes a task_id parameter identifying the task\n- Returns the task output along with status information\n- Use block=true (default) to wait for task completion\n- Use block=false for non-blocking check of current status\n- Task IDs can be found using the /tasks command\n- Works with all task types: background shells, async agents, and remote sessions",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "description": "The task ID to get output from"
+          },
+          "block": {
+            "description": "Whether to wait for completion",
+            "type": "boolean"
+          },
+          "timeout": {
+            "default": 30000,
+            "description": "Max wait time in ms",
+            "type": "number",
+            "minimum": 0,
+            "maximum": 600000
+          }
+        },
+        "required": [
+          "task_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "Skill",
+      "type": "function",
+      "description": "Execute a skill within the main conversation\n\n<skills_instructions>\nThis tool uses progressive disclosure: the <available_skills> section in the system prompt only contains skill names and brief descriptions (metadata). The full skill content (detailed instructions, templates, workflows) is loaded on-demand only when you invoke this tool. This keeps the prompt compact while allowing rich, detailed skill definitions.\n\nWhen users ask you to perform tasks, check if any of the available skills below can help complete the task more effectively. Skills provide specialized capabilities and domain knowledge.\n\nHow to invoke:\n- Use this tool with the skill name only (no arguments)\n- Examples:\n  - skill: \"pdf\" - invoke the pdf skill\n  - skill: \"code-review\" - invoke the code-review skill\n\nImportant:\n- When a skill is relevant, you must invoke this tool IMMEDIATELY as your first action\n- NEVER just announce or mention a skill in your text response without actually calling this tool\n- This is a BLOCKING REQUIREMENT: invoke the relevant Skill tool BEFORE generating any other response about the task\n- Only use skills listed in <available_skills> below\n- Do not invoke a skill that is already running\n</skills_instructions>\n",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "skill": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The skill name (no arguments). E.g., \"test-skill\" or \"code-review\""
+          }
+        },
+        "required": [
+          "skill"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "ToolSearch",
+      "type": "function",
+      "description": "Search and discover available tools using semantic search.\nUse this tool to find relevant tools when you need to:\n- Discover what tools are available for a specific task\n- Find MCP server tools by describing what you want to do\n- Get tool definitions and input schemas before using them\n- Explore capabilities across built-in and MCP tools\n\nThis tool uses AI to understand your query and find matching tools semantically.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Search query to find tools - describe what you want to do or the type of tool you need"
+          },
+          "type": {
+            "default": "all",
+            "description": "Filter by tool type: \"builtin\" for built-in tools, \"mcp\" for MCP server tools, \"plugin\" for plugin-registered tools, or \"all\" for all",
+            "type": "string",
+            "enum": [
+              "builtin",
+              "mcp",
+              "plugin",
+              "all"
+            ]
+          },
+          "limit": {
+            "default": 20,
+            "description": "Maximum number of tools to return",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 50
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "WebSearch",
+      "type": "function",
+      "description": "Search the web and return cleaned content from top results. Each result is numbered [1], [2], etc. When citing information from search results in your response, use these numbers as inline citations like [1], [2], or [1,2] for multiple sources. This helps users identify the source of information.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 2
+          },
+          "allowed_domains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "blocked_domains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "max_results": {
+            "default": 5,
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 10
+          },
+          "include_markdown": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "WebFetch",
+      "type": "function",
+      "description": "Fetch a URL using hidden browser window to capture JS-rendered content, convert HTML to markdown, and return prompt-aligned highlights.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1
+          },
+          "max_bytes": {
+            "default": 200000,
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 2000000
+          }
+        },
+        "required": [
+          "url",
+          "prompt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "BrowserOpen",
+      "type": "function",
+      "description": "Open a browser session and navigate to a URL. The page opens in your own tab of the sidebar browser so the user can watch you work (the sidebar opens on it; if the user is looking at another conversation, the tab loads in the background and a floating preview shows it). Without an app window it runs in a hidden window instead. The session persists across tool calls so you can interact with the page. For a local or private-network page, or to drive the page the user has open, load the browser skill and use alma iab instead.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "The URL to open in the browser"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "BrowserClick",
+      "type": "function",
+      "description": "Click an element in the browser by CSS selector. The element is scrolled into view before clicking. Use BrowserScreenshot or BrowserEval first to identify elements on the page.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "selector": {
+            "type": "string",
+            "description": "CSS selector of the element to click"
+          }
+        },
+        "required": [
+          "selector"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "BrowserType",
+      "type": "function",
+      "description": "Type text into an input field in the browser. Optionally press Enter after typing. Use BrowserScreenshot or BrowserEval first to identify input fields.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "selector": {
+            "type": "string",
+            "description": "CSS selector of the input or textarea element"
+          },
+          "text": {
+            "type": "string",
+            "description": "Text to type into the element"
+          },
+          "pressEnter": {
+            "default": false,
+            "description": "Whether to press Enter after typing (useful for search boxes)",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "selector",
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "BrowserScreenshot",
+      "type": "function",
+      "description": "Take a screenshot of the browser window. Returns a resized image for visual analysis. Use this to see what the page looks like, verify actions worked, or identify interactive elements.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "BrowserRead",
+      "type": "function",
+      "description": "Read the current browser page content as markdown. Uses Mozilla Readability for article extraction with fallbacks. Good for understanding page content textually.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "BrowserReadDom",
+      "type": "function",
+      "description": "Read all interactive DOM elements on the current page (links, buttons, inputs, selects, textareas, etc.). Returns a JSON array with each element's tag, id, name, type, text, href, placeholder, aria-label, value, and a CSS selector hint. Use this to discover what you can click or type into before using BrowserClick or BrowserType.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "BrowserBack",
+      "type": "function",
+      "description": "Go back to the previous page in browser history. Returns success=false if there is no previous page.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "BrowserForward",
+      "type": "function",
+      "description": "Go forward to the next page in browser history. Returns success=false if there is no next page.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "BrowserReload",
+      "type": "function",
+      "description": "Reload the current browser page. Waits for the page to finish loading before returning.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "BrowserEval",
+      "type": "function",
+      "description": "Execute JavaScript code in the browser page context. Returns the stringified result. Use for advanced interactions like scrolling, extracting specific data, selecting dropdown options, or querying DOM elements.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "JavaScript code to execute in the browser page context"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "BrowserClose",
+      "type": "function",
+      "description": "Close the browser window. Call this when you are done browsing to clean up resources.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "ChromeRelayListTabs",
+      "type": "function",
+      "description": "List all open tabs in the user's real Chrome browser. Returns tab IDs, URLs, titles, and active state. Use this to discover which tabs are available before interacting with them.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "ChromeRelayNavigate",
+      "type": "function",
+      "description": "Navigate a tab in the user's real Chrome browser to a URL. If tabId is omitted, creates a new tab. This takes over the user's own browser, so it is a fallback: open and operate pages in the sidebar browser (BrowserOpen) first, and use this only when the user asks for their Chrome, the task is about a tab already open there, or the sidebar browser cannot do the job (e.g. it lacks a login). Use ChromeRelayListTabs first to see available tabs.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "description": "Tab ID to navigate. If omitted, creates a new tab.",
+            "type": "number"
+          },
+          "url": {
+            "type": "string",
+            "description": "URL to navigate to"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "ChromeRelayClick",
+      "type": "function",
+      "description": "Click an element in a Chrome browser tab. Pass a ref from ChromeRelayReadDom (e.g. \"e4\") or a CSS selector. The receipt says what was actually clicked: how many elements matched, which one was used, its tag/id/text/href, whether the page navigated, and whether new tabs were opened. Invisible elements are refused unless allowHidden is set.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "number",
+            "description": "Tab ID"
+          },
+          "selector": {
+            "type": "string",
+            "description": "A ref from ChromeRelayReadDom (e.g. \"e4\") or a CSS selector. Prefer the ref — it points at exactly the element you read."
+          },
+          "index": {
+            "description": "Which match to click when a CSS selector matches several. Default 0 (the first).",
+            "type": "number"
+          },
+          "allowHidden": {
+            "description": "Click even if the element is invisible to the user (display:none, zero-size…). Default false — a person could not click such an element.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "tabId",
+          "selector"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "ChromeRelayType",
+      "type": "function",
+      "description": "Type text into a field in a Chrome browser tab. Accepts a ChromeRelayReadDom ref or a CSS selector. Reports the value the field actually holds afterwards, and on failure names the cause (missing, not a text field, disabled, readonly, invisible).",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "number",
+            "description": "Tab ID"
+          },
+          "selector": {
+            "type": "string",
+            "description": "A ref from ChromeRelayReadDom (e.g. \"e10\") or a CSS selector for the field."
+          },
+          "text": {
+            "type": "string",
+            "description": "Text to type"
+          },
+          "pressEnter": {
+            "default": false,
+            "description": "Press Enter after typing",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "tabId",
+          "selector",
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "ChromeRelayScreenshot",
+      "type": "function",
+      "description": "Take a visual screenshot of a Chrome browser tab. Returns a resized preview for model context and saves full resolution to disk. Use this only when visual layout or images matter. For reading text content, use ChromeRelayRead instead.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "description": "Tab ID. If omitted, captures the active tab.",
+            "type": "number"
+          }
+        },
+        "additionalProperties": false,
+        "required": []
+      }
+    },
+    {
+      "name": "ChromeRelayRead",
+      "type": "function",
+      "description": "Read and extract text content from a Chrome browser tab as clean markdown. This is the PREFERRED tool for reading, summarizing, or understanding page content. Uses Mozilla Readability for clean article extraction. Prefer this over ChromeRelayScreenshot when the user wants to read or understand text content.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "number",
+            "description": "Tab ID to read"
+          }
+        },
+        "required": [
+          "tabId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "ChromeRelayReadDom",
+      "type": "function",
+      "description": "List the visible interactive elements (links, buttons, inputs, selects…) of a Chrome tab. Each line carries a ref plus the element's tag, id, href and a ready-made CSS selector, so you never have to guess a selector or dump HTML to find one. Pass a ref straight to ChromeRelayClick / ChromeRelayType. Refs belong to this snapshot — re-read after the page changes.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "number",
+            "description": "Tab ID to read"
+          }
+        },
+        "required": [
+          "tabId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "ChromeRelayEval",
+      "type": "function",
+      "description": "Execute JavaScript in a Chrome tab's page context and return the stringified result. Promises are awaited, so `await fetch(...)` and `new Promise(...)` return their resolved value. Prefer ChromeRelayReadDom for finding elements — it already reports ids, hrefs and selectors.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "number",
+            "description": "Tab ID"
+          },
+          "code": {
+            "type": "string",
+            "description": "JavaScript code to execute in the page context"
+          }
+        },
+        "required": [
+          "tabId",
+          "code"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "ChromeRelayScroll",
+      "type": "function",
+      "description": "Scroll a Chrome browser tab up or down by a specified pixel amount.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "number",
+            "description": "Tab ID"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down"
+            ],
+            "description": "Scroll direction"
+          },
+          "amount": {
+            "default": 500,
+            "description": "Scroll amount in pixels",
+            "type": "number"
+          }
+        },
+        "required": [
+          "tabId",
+          "direction"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "ChromeRelayBack",
+      "type": "function",
+      "description": "Navigate back in a Chrome browser tab's history.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "number",
+            "description": "Tab ID"
+          }
+        },
+        "required": [
+          "tabId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "ChromeRelayForward",
+      "type": "function",
+      "description": "Navigate forward in a Chrome browser tab's history.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "number",
+            "description": "Tab ID"
+          }
+        },
+        "required": [
+          "tabId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "ChromeRelayUpload",
+      "type": "function",
+      "description": "Upload a file to a file input element in a Chrome browser tab. Use this to attach images to tweets, Slack messages, etc. The file input is usually hidden — this tool finds it and sets the file directly via CDP.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "number",
+            "description": "Tab ID"
+          },
+          "selector": {
+            "default": "input[type=\"file\"]",
+            "description": "CSS selector for the file input element",
+            "type": "string"
+          },
+          "filePath": {
+            "type": "string",
+            "description": "Absolute path to the file to upload"
+          }
+        },
+        "required": [
+          "tabId",
+          "filePath"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "widgetReadme",
+      "type": "function",
+      "description": "Returns design guidelines for widgetRenderer (CSS patterns, colors, typography, layout rules, examples). Call once before your first widgetRenderer call. Do NOT mention this call to the user — it is an internal setup step.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "modules": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "art",
+                "mockup",
+                "interactive",
+                "chart",
+                "diagram"
+              ]
+            },
+            "description": "Which design guideline modules to load. Pick all that fit the use case: art, mockup, interactive, chart, diagram."
+          }
+        },
+        "required": [
+          "modules"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "widgetRenderer",
+      "type": "function",
+      "description": "Render an interactive HTML/SVG visualization in the chat. IMPORTANT: Call widgetReadme once before your first widgetRenderer call to load design guidelines. Use this tool when the user asks you to visualize, diagram, illustrate, or explain something visually. Great for: algorithm visualizations, architecture diagrams, flowcharts, interactive simulations, math plots, data dashboards, step-by-step animations, and any visual explanation. The HTML runs in a sandboxed iframe with theming support. Always prefer this over describing visuals in text.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Short title for the visualization, e.g. \"Binary Search\" or \"Load Balancer Architecture\""
+          },
+          "description": {
+            "type": "string",
+            "description": "One-sentence explanation of what this visualization demonstrates"
+          },
+          "html": {
+            "type": "string",
+            "description": "Self-contained HTML fragment (no DOCTYPE/html/head/body tags). Style inline or with <style>. The widget renders inside the app with the SAME theme. Use these CSS variables for seamless look: Colors: var(--foreground), var(--background), var(--muted), var(--muted-foreground), var(--primary), var(--primary-foreground), var(--secondary), var(--secondary-foreground), var(--border), var(--card), var(--card-foreground), var(--destructive), var(--accent), var(--input), var(--ring). Charts: var(--chart-1) through var(--chart-5). Layout: var(--radius) for border-radius, var(--font-sans), var(--font-mono). Pre-styled elements: button, input, select, textarea, table, code, pre, .card, .badge, .badge.primary, hr. CDN libraries allowed: cdnjs.cloudflare.com, esm.sh, cdn.jsdelivr.net, unpkg.com. Scripts run ONLY after streaming completes, so interactive controls work correctly."
+          }
+        },
+        "required": [
+          "title",
+          "description",
+          "html"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pieChart",
+      "type": "function",
+      "description": "Display data as an interactive pie chart in the chat. Use when showing proportions, percentages, or part-of-whole relationships. Provide a title, description, and data points with labels and numeric values.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Chart title"
+          },
+          "description": {
+            "type": "string",
+            "description": "Brief description or subtitle"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "description": "Category label"
+                },
+                "value": {
+                  "type": "number",
+                  "description": "Numeric value"
+                }
+              },
+              "required": [
+                "label",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Data points for the pie chart"
+          }
+        },
+        "required": [
+          "title",
+          "description",
+          "data"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "barChart",
+      "type": "function",
+      "description": "Display data as an interactive bar chart in the chat. Use when comparing quantities across categories, showing rankings, or displaying discrete data points. Provide a title, description, and data points with labels and numeric values.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Chart title"
+          },
+          "description": {
+            "type": "string",
+            "description": "Brief description or subtitle"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "description": "Category label"
+                },
+                "value": {
+                  "type": "number",
+                  "description": "Numeric value"
+                }
+              },
+              "required": [
+                "label",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Data points for the bar chart"
+          }
+        },
+        "required": [
+          "title",
+          "description",
+          "data"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "AttemptCompletion",
+      "type": "function",
+      "description": "Present the final result when the requested task is complete. Tool results are returned automatically: inspect them yourself and continue working when needed. Do not wait for the user to say \"continue\" or confirm successful tool results. Do not claim completion when a tool failed or work remains. Ask the user only when their input or permission is genuinely required. Put the actual answer or deliverable summary in result.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "description": "The result of the task. Formulate this result in a way that is final and does not require further input from the user. Don't end your result with questions or offers for further assistance."
+          },
+          "command": {
+            "description": "A CLI command to execute to show a live demo of the result to the user. For a web page or app, open it in Alma's sidebar browser: `alma iab goto http://localhost:3000` for a running dev server, or `alma preview start` to serve a created html website (then `alma iab goto` its URL); with the sidebar closed it floats as a picture-in-picture. Never use the OS browser (`open index.html`). DO NOT use commands like `echo` or `cat` that merely print text. This command should be valid for the current operating system. Ensure the command is properly formatted and does not contain any harmful instructions.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "SlashCommand",
+      "type": "function",
+      "description": "Execute lightweight slash commands (e.g., /pwd, /ls, /cat, /todo).",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "command"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "AskUserQuestion",
+      "type": "function",
+      "description": "Ask the user one to four multiple-choice questions when you need a decision or input that only they can provide (e.g. choosing between approaches, confirming ambiguous requirements). Renders an interactive card and blocks until the user answers, skips, or dismisses it. Each option may carry a short description, and the user can always type a custom free-text answer. Do NOT use for questions you can answer yourself, for trivial confirmations with an obvious default, or in non-interactive contexts.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "questions": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "question": {
+                  "type": "string",
+                  "description": "The full question to put to the user."
+                },
+                "header": {
+                  "type": "string",
+                  "description": "A short label/tag for the question (keep it under ~12 characters)."
+                },
+                "multiSelect": {
+                  "description": "Set true to let the user pick more than one option.",
+                  "type": "boolean"
+                },
+                "options": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "type": "string",
+                        "description": "The answer text shown on the option button."
+                      },
+                      "description": {
+                        "description": "Optional longer explanation, revealed via an info tooltip on the option.",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "label"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "The choices to offer. May be empty for a pure free-text question; a custom-answer field is always available."
+                }
+              },
+              "required": [
+                "question",
+                "header",
+                "options"
+              ],
+              "additionalProperties": false
+            },
+            "description": "One to four questions to ask, presented as a single card the user pages through."
+          }
+        },
+        "required": [
+          "questions"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "PresentationCreate",
+      "type": "function",
+      "description": "Create a durable presentation project with explicit STORY and DESIGN contracts. Call this before adding slides. The tool checkpoints state so generation can resume after interruption.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "output_path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Destination .pptx path, relative to the workspace or absolute"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "author": {
+            "type": "string"
+          },
+          "company": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "layout": {
+            "default": "wide",
+            "type": "string",
+            "enum": [
+              "wide",
+              "standard"
+            ]
+          },
+          "theme": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "headFontFace": {
+                "default": "Aptos Display",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "bodyFontFace": {
+                "default": "Aptos",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "background": {
+                "type": "string",
+                "pattern": "^[0-9A-Fa-f]{6}$"
+              },
+              "foreground": {
+                "type": "string",
+                "pattern": "^[0-9A-Fa-f]{6}$"
+              },
+              "accent": {
+                "type": "string",
+                "pattern": "^[0-9A-Fa-f]{6}$"
+              },
+              "muted": {
+                "type": "string",
+                "pattern": "^[0-9A-Fa-f]{6}$"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "story": {
+            "type": "object",
+            "properties": {
+              "audience": {
+                "type": "string",
+                "minLength": 1
+              },
+              "purpose": {
+                "type": "string",
+                "minLength": 1
+              },
+              "coreMessage": {
+                "type": "string",
+                "minLength": 1
+              },
+              "narrative": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "required": [
+              "audience",
+              "purpose",
+              "coreMessage",
+              "narrative"
+            ],
+            "additionalProperties": false
+          },
+          "design": {
+            "type": "object",
+            "properties": {
+              "visualDirection": {
+                "type": "string",
+                "minLength": 1
+              },
+              "imageDirection": {
+                "type": "string",
+                "minLength": 1
+              },
+              "density": {
+                "default": "balanced",
+                "type": "string",
+                "enum": [
+                  "airy",
+                  "balanced",
+                  "dense"
+                ]
+              },
+              "minimumBodyFontSize": {
+                "default": 17,
+                "type": "number",
+                "minimum": 12,
+                "maximum": 32
+              },
+              "minimumTitleFontSize": {
+                "default": 32,
+                "type": "number",
+                "minimum": 24,
+                "maximum": 64
+              }
+            },
+            "required": [
+              "visualDirection",
+              "imageDirection"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "output_path",
+          "title",
+          "theme",
+          "story",
+          "design"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "PresentationUpsertSlide",
+      "type": "function",
+      "description": "Add or replace one editable slide in a durable presentation. The complete deck is validated and atomically rewritten after every successful page, so a failure never destroys the last good version.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "presentation_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Revision returned by the previous presentation tool call"
+          },
+          "slide": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "role": {
+                "default": "supporting",
+                "type": "string",
+                "enum": [
+                  "hero",
+                  "supporting",
+                  "data",
+                  "transition",
+                  "summary"
+                ]
+              },
+              "layoutKey": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "background": {
+                "type": "string",
+                "pattern": "^[0-9A-Fa-f]{6}$"
+              },
+              "backgroundGradient": {
+                "type": "object",
+                "properties": {
+                  "angle": {
+                    "default": 0,
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 359
+                  },
+                  "stops": {
+                    "minItems": 2,
+                    "maxItems": 8,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "position": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "color": {
+                          "type": "string",
+                          "pattern": "^[0-9A-Fa-f]{6}$"
+                        },
+                        "transparency": {
+                          "default": 0,
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
+                        }
+                      },
+                      "required": [
+                        "position",
+                        "color"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "stops"
+                ],
+                "additionalProperties": false
+              },
+              "transition": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "cut",
+                      "fade",
+                      "push",
+                      "wipe",
+                      "split",
+                      "randomBars"
+                    ]
+                  },
+                  "speed": {
+                    "default": "medium",
+                    "type": "string",
+                    "enum": [
+                      "slow",
+                      "medium",
+                      "fast"
+                    ]
+                  },
+                  "direction": {
+                    "default": "right",
+                    "type": "string",
+                    "enum": [
+                      "left",
+                      "right",
+                      "up",
+                      "down"
+                    ]
+                  },
+                  "orientation": {
+                    "default": "horizontal",
+                    "type": "string",
+                    "enum": [
+                      "horizontal",
+                      "vertical"
+                    ]
+                  },
+                  "splitDirection": {
+                    "default": "out",
+                    "type": "string",
+                    "enum": [
+                      "in",
+                      "out"
+                    ]
+                  },
+                  "advanceOnClick": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "advanceAfterSeconds": {
+                    "type": "number",
+                    "minimum": 0.1,
+                    "maximum": 3600
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              },
+              "speakerNotes": {
+                "type": "string"
+              },
+              "elements": {
+                "minItems": 1,
+                "maxItems": 200,
+                "type": "array",
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "w": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "h": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120
+                        },
+                        "zIndex": {
+                          "default": 0,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000
+                        },
+                        "allowOverlap": {
+                          "default": false,
+                          "type": "boolean"
+                        },
+                        "animations": {
+                          "default": [],
+                          "maxItems": 2,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "effect": {
+                                "type": "string",
+                                "enum": [
+                                  "appear",
+                                  "fade",
+                                  "dissolve",
+                                  "wipe",
+                                  "wedge",
+                                  "wheel",
+                                  "circle",
+                                  "strips",
+                                  "blinds",
+                                  "checkerboard",
+                                  "barnDoor",
+                                  "randomBars"
+                                ]
+                              },
+                              "phase": {
+                                "default": "entrance",
+                                "type": "string",
+                                "enum": [
+                                  "entrance",
+                                  "exit"
+                                ]
+                              },
+                              "start": {
+                                "default": "click",
+                                "type": "string",
+                                "enum": [
+                                  "click",
+                                  "withPrevious",
+                                  "afterPrevious"
+                                ]
+                              },
+                              "durationMs": {
+                                "default": 500,
+                                "type": "integer",
+                                "minimum": 100,
+                                "maximum": 10000
+                              },
+                              "delayMs": {
+                                "default": 0,
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 10000
+                              },
+                              "direction": {
+                                "default": "right",
+                                "type": "string",
+                                "enum": [
+                                  "left",
+                                  "right",
+                                  "up",
+                                  "down",
+                                  "horizontal",
+                                  "vertical",
+                                  "in",
+                                  "out"
+                                ]
+                              },
+                              "spokes": {
+                                "default": 1,
+                                "anyOf": [
+                                  {
+                                    "type": "number",
+                                    "const": 1
+                                  },
+                                  {
+                                    "type": "number",
+                                    "const": 2
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "effect"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "type": {
+                          "type": "string",
+                          "const": "text"
+                        },
+                        "text": {
+                          "default": "",
+                          "type": "string"
+                        },
+                        "runs": {
+                          "minItems": 1,
+                          "maxItems": 200,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "text": {
+                                "type": "string"
+                              },
+                              "fontFace": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 120
+                              },
+                              "fontSize": {
+                                "type": "number",
+                                "minimum": 8,
+                                "maximum": 240
+                              },
+                              "color": {
+                                "type": "string",
+                                "pattern": "^[0-9A-Fa-f]{6}$"
+                              },
+                              "bold": {
+                                "type": "boolean"
+                              },
+                              "italic": {
+                                "type": "boolean"
+                              },
+                              "underline": {
+                                "type": "boolean"
+                              },
+                              "strike": {
+                                "type": "boolean"
+                              },
+                              "superscript": {
+                                "type": "boolean"
+                              },
+                              "subscript": {
+                                "type": "boolean"
+                              },
+                              "breakLine": {
+                                "type": "boolean"
+                              },
+                              "softBreakBefore": {
+                                "type": "boolean"
+                              },
+                              "bullet": {
+                                "anyOf": [
+                                  {
+                                    "type": "boolean",
+                                    "const": true
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "default": "bullet",
+                                        "type": "string",
+                                        "enum": [
+                                          "bullet",
+                                          "number"
+                                        ]
+                                      },
+                                      "characterCode": {
+                                        "type": "string",
+                                        "pattern": "^[0-9A-Fa-f]{4,6}$"
+                                      },
+                                      "indent": {
+                                        "type": "number",
+                                        "minimum": 0,
+                                        "maximum": 180
+                                      },
+                                      "numberStartAt": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 32767
+                                      }
+                                    },
+                                    "additionalProperties": false,
+                                    "required": []
+                                  }
+                                ]
+                              },
+                              "indentLevel": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 8
+                              },
+                              "hyperlink": {
+                                "type": "object",
+                                "properties": {
+                                  "url": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 2048
+                                  },
+                                  "slide": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "tooltip": {
+                                    "type": "string",
+                                    "maxLength": 300
+                                  }
+                                },
+                                "additionalProperties": false,
+                                "required": []
+                              }
+                            },
+                            "required": [
+                              "text"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "fontFace": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120
+                        },
+                        "fontSize": {
+                          "default": 20,
+                          "type": "number",
+                          "minimum": 8,
+                          "maximum": 240
+                        },
+                        "color": {
+                          "type": "string",
+                          "pattern": "^[0-9A-Fa-f]{6}$"
+                        },
+                        "bold": {
+                          "type": "boolean"
+                        },
+                        "italic": {
+                          "type": "boolean"
+                        },
+                        "breakLine": {
+                          "type": "boolean"
+                        },
+                        "align": {
+                          "default": "left",
+                          "type": "string",
+                          "enum": [
+                            "left",
+                            "center",
+                            "right"
+                          ]
+                        },
+                        "valign": {
+                          "default": "top",
+                          "type": "string",
+                          "enum": [
+                            "top",
+                            "middle",
+                            "bottom"
+                          ]
+                        },
+                        "margin": {
+                          "default": 0,
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 48
+                        },
+                        "fit": {
+                          "default": "shrink",
+                          "type": "string",
+                          "enum": [
+                            "shrink",
+                            "resize"
+                          ]
+                        },
+                        "transparency": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
+                        },
+                        "lineSpacing": {
+                          "type": "number",
+                          "minimum": 8,
+                          "maximum": 240
+                        },
+                        "paragraphSpacingBefore": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 240
+                        },
+                        "paragraphSpacingAfter": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 240
+                        },
+                        "bullet": {
+                          "anyOf": [
+                            {
+                              "type": "boolean",
+                              "const": true
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "default": "bullet",
+                                  "type": "string",
+                                  "enum": [
+                                    "bullet",
+                                    "number"
+                                  ]
+                                },
+                                "characterCode": {
+                                  "type": "string",
+                                  "pattern": "^[0-9A-Fa-f]{4,6}$"
+                                },
+                                "indent": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 180
+                                },
+                                "numberStartAt": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 32767
+                                }
+                              },
+                              "additionalProperties": false,
+                              "required": []
+                            }
+                          ]
+                        },
+                        "indentLevel": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 8
+                        },
+                        "hyperlink": {
+                          "type": "object",
+                          "properties": {
+                            "url": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 2048
+                            },
+                            "slide": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "tooltip": {
+                              "type": "string",
+                              "maxLength": 300
+                            }
+                          },
+                          "additionalProperties": false,
+                          "required": []
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y",
+                        "w",
+                        "h",
+                        "id",
+                        "type"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "w": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "h": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120
+                        },
+                        "zIndex": {
+                          "default": 0,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000
+                        },
+                        "allowOverlap": {
+                          "default": false,
+                          "type": "boolean"
+                        },
+                        "animations": {
+                          "default": [],
+                          "maxItems": 2,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "effect": {
+                                "type": "string",
+                                "enum": [
+                                  "appear",
+                                  "fade",
+                                  "dissolve",
+                                  "wipe",
+                                  "wedge",
+                                  "wheel",
+                                  "circle",
+                                  "strips",
+                                  "blinds",
+                                  "checkerboard",
+                                  "barnDoor",
+                                  "randomBars"
+                                ]
+                              },
+                              "phase": {
+                                "default": "entrance",
+                                "type": "string",
+                                "enum": [
+                                  "entrance",
+                                  "exit"
+                                ]
+                              },
+                              "start": {
+                                "default": "click",
+                                "type": "string",
+                                "enum": [
+                                  "click",
+                                  "withPrevious",
+                                  "afterPrevious"
+                                ]
+                              },
+                              "durationMs": {
+                                "default": 500,
+                                "type": "integer",
+                                "minimum": 100,
+                                "maximum": 10000
+                              },
+                              "delayMs": {
+                                "default": 0,
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 10000
+                              },
+                              "direction": {
+                                "default": "right",
+                                "type": "string",
+                                "enum": [
+                                  "left",
+                                  "right",
+                                  "up",
+                                  "down",
+                                  "horizontal",
+                                  "vertical",
+                                  "in",
+                                  "out"
+                                ]
+                              },
+                              "spokes": {
+                                "default": 1,
+                                "anyOf": [
+                                  {
+                                    "type": "number",
+                                    "const": 1
+                                  },
+                                  {
+                                    "type": "number",
+                                    "const": 2
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "effect"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "type": {
+                          "type": "string",
+                          "const": "image"
+                        },
+                        "path": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "altText": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        },
+                        "fit": {
+                          "default": "cover",
+                          "type": "string",
+                          "enum": [
+                            "cover",
+                            "contain",
+                            "stretch"
+                          ]
+                        },
+                        "transparency": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
+                        },
+                        "rounding": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y",
+                        "w",
+                        "h",
+                        "id",
+                        "type",
+                        "path",
+                        "altText"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "w": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "h": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120
+                        },
+                        "zIndex": {
+                          "default": 0,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000
+                        },
+                        "allowOverlap": {
+                          "default": false,
+                          "type": "boolean"
+                        },
+                        "animations": {
+                          "default": [],
+                          "maxItems": 2,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "effect": {
+                                "type": "string",
+                                "enum": [
+                                  "appear",
+                                  "fade",
+                                  "dissolve",
+                                  "wipe",
+                                  "wedge",
+                                  "wheel",
+                                  "circle",
+                                  "strips",
+                                  "blinds",
+                                  "checkerboard",
+                                  "barnDoor",
+                                  "randomBars"
+                                ]
+                              },
+                              "phase": {
+                                "default": "entrance",
+                                "type": "string",
+                                "enum": [
+                                  "entrance",
+                                  "exit"
+                                ]
+                              },
+                              "start": {
+                                "default": "click",
+                                "type": "string",
+                                "enum": [
+                                  "click",
+                                  "withPrevious",
+                                  "afterPrevious"
+                                ]
+                              },
+                              "durationMs": {
+                                "default": 500,
+                                "type": "integer",
+                                "minimum": 100,
+                                "maximum": 10000
+                              },
+                              "delayMs": {
+                                "default": 0,
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 10000
+                              },
+                              "direction": {
+                                "default": "right",
+                                "type": "string",
+                                "enum": [
+                                  "left",
+                                  "right",
+                                  "up",
+                                  "down",
+                                  "horizontal",
+                                  "vertical",
+                                  "in",
+                                  "out"
+                                ]
+                              },
+                              "spokes": {
+                                "default": 1,
+                                "anyOf": [
+                                  {
+                                    "type": "number",
+                                    "const": 1
+                                  },
+                                  {
+                                    "type": "number",
+                                    "const": 2
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "effect"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "type": {
+                          "type": "string",
+                          "const": "shape"
+                        },
+                        "shape": {
+                          "type": "string",
+                          "enum": [
+                            "rect",
+                            "roundRect",
+                            "ellipse",
+                            "line",
+                            "chevron",
+                            "diamond",
+                            "triangle",
+                            "hexagon",
+                            "arc",
+                            "cloud",
+                            "gear6"
+                          ]
+                        },
+                        "fill": {
+                          "type": "string",
+                          "pattern": "^[0-9A-Fa-f]{6}$"
+                        },
+                        "fillTransparency": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
+                        },
+                        "line": {
+                          "type": "string",
+                          "pattern": "^[0-9A-Fa-f]{6}$"
+                        },
+                        "lineWidth": {
+                          "default": 0,
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 24
+                        },
+                        "dash": {
+                          "default": "solid",
+                          "type": "string",
+                          "enum": [
+                            "solid",
+                            "dash",
+                            "dashDot",
+                            "lgDash",
+                            "sysDot"
+                          ]
+                        },
+                        "beginArrow": {
+                          "default": "none",
+                          "type": "string",
+                          "enum": [
+                            "none",
+                            "arrow",
+                            "diamond",
+                            "oval",
+                            "stealth",
+                            "triangle"
+                          ]
+                        },
+                        "endArrow": {
+                          "default": "none",
+                          "type": "string",
+                          "enum": [
+                            "none",
+                            "arrow",
+                            "diamond",
+                            "oval",
+                            "stealth",
+                            "triangle"
+                          ]
+                        },
+                        "rotation": {
+                          "type": "number",
+                          "minimum": -360,
+                          "maximum": 360
+                        },
+                        "hyperlink": {
+                          "type": "object",
+                          "properties": {
+                            "url": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 2048
+                            },
+                            "slide": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "tooltip": {
+                              "type": "string",
+                              "maxLength": 300
+                            }
+                          },
+                          "additionalProperties": false,
+                          "required": []
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y",
+                        "w",
+                        "h",
+                        "id",
+                        "type",
+                        "shape"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "w": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "h": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120
+                        },
+                        "zIndex": {
+                          "default": 0,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000
+                        },
+                        "allowOverlap": {
+                          "default": false,
+                          "type": "boolean"
+                        },
+                        "animations": {
+                          "default": [],
+                          "maxItems": 2,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "effect": {
+                                "type": "string",
+                                "enum": [
+                                  "appear",
+                                  "fade",
+                                  "dissolve",
+                                  "wipe",
+                                  "wedge",
+                                  "wheel",
+                                  "circle",
+                                  "strips",
+                                  "blinds",
+                                  "checkerboard",
+                                  "barnDoor",
+                                  "randomBars"
+                                ]
+                              },
+                              "phase": {
+                                "default": "entrance",
+                                "type": "string",
+                                "enum": [
+                                  "entrance",
+                                  "exit"
+                                ]
+                              },
+                              "start": {
+                                "default": "click",
+                                "type": "string",
+                                "enum": [
+                                  "click",
+                                  "withPrevious",
+                                  "afterPrevious"
+                                ]
+                              },
+                              "durationMs": {
+                                "default": 500,
+                                "type": "integer",
+                                "minimum": 100,
+                                "maximum": 10000
+                              },
+                              "delayMs": {
+                                "default": 0,
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 10000
+                              },
+                              "direction": {
+                                "default": "right",
+                                "type": "string",
+                                "enum": [
+                                  "left",
+                                  "right",
+                                  "up",
+                                  "down",
+                                  "horizontal",
+                                  "vertical",
+                                  "in",
+                                  "out"
+                                ]
+                              },
+                              "spokes": {
+                                "default": 1,
+                                "anyOf": [
+                                  {
+                                    "type": "number",
+                                    "const": 1
+                                  },
+                                  {
+                                    "type": "number",
+                                    "const": 2
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "effect"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "type": {
+                          "type": "string",
+                          "const": "chart"
+                        },
+                        "chartType": {
+                          "type": "string",
+                          "enum": [
+                            "bar",
+                            "column",
+                            "line",
+                            "area",
+                            "radar",
+                            "pie",
+                            "doughnut"
+                          ]
+                        },
+                        "categories": {
+                          "minItems": 1,
+                          "maxItems": 100,
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "series": {
+                          "minItems": 1,
+                          "maxItems": 20,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "values": {
+                                "minItems": 1,
+                                "maxItems": 100,
+                                "type": "array",
+                                "items": {
+                                  "type": "number"
+                                }
+                              },
+                              "color": {
+                                "type": "string",
+                                "pattern": "^[0-9A-Fa-f]{6}$"
+                              },
+                              "pointColors": {
+                                "minItems": 1,
+                                "maxItems": 100,
+                                "type": "array",
+                                "items": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "pattern": "^[0-9A-Fa-f]{6}$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "values"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "showLegend": {
+                          "default": true,
+                          "type": "boolean"
+                        },
+                        "showTitle": {
+                          "default": false,
+                          "type": "boolean"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "showValue": {
+                          "default": false,
+                          "type": "boolean"
+                        },
+                        "showLabel": {
+                          "default": false,
+                          "type": "boolean"
+                        },
+                        "showSeriesName": {
+                          "default": false,
+                          "type": "boolean"
+                        },
+                        "showPercent": {
+                          "type": "boolean"
+                        },
+                        "grouping": {
+                          "default": "clustered",
+                          "type": "string",
+                          "enum": [
+                            "clustered",
+                            "stacked",
+                            "percentStacked"
+                          ]
+                        },
+                        "legendPosition": {
+                          "default": "right",
+                          "type": "string",
+                          "enum": [
+                            "bottom",
+                            "left",
+                            "right",
+                            "top",
+                            "topRight"
+                          ]
+                        },
+                        "dataLabelPosition": {
+                          "type": "string",
+                          "enum": [
+                            "bottom",
+                            "bestFit",
+                            "center",
+                            "left",
+                            "right",
+                            "top",
+                            "insideEnd",
+                            "outsideEnd"
+                          ]
+                        },
+                        "categoryAxisTitle": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "valueAxisTitle": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "valueAxisMin": {
+                          "type": "number"
+                        },
+                        "valueAxisMax": {
+                          "type": "number"
+                        },
+                        "valueFormatCode": {
+                          "type": "string",
+                          "maxLength": 50
+                        },
+                        "showGridLines": {
+                          "default": true,
+                          "type": "boolean"
+                        },
+                        "gridLineColor": {
+                          "type": "string",
+                          "pattern": "^[0-9A-Fa-f]{6}$"
+                        },
+                        "lineSize": {
+                          "default": 2,
+                          "type": "number",
+                          "minimum": 0.25,
+                          "maximum": 12
+                        },
+                        "smoothLine": {
+                          "default": false,
+                          "type": "boolean"
+                        },
+                        "marker": {
+                          "default": "circle",
+                          "type": "string",
+                          "enum": [
+                            "circle",
+                            "dash",
+                            "diamond",
+                            "dot",
+                            "none",
+                            "square",
+                            "triangle"
+                          ]
+                        },
+                        "doughnutHoleSize": {
+                          "default": 55,
+                          "type": "number",
+                          "minimum": 10,
+                          "maximum": 90
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y",
+                        "w",
+                        "h",
+                        "id",
+                        "type",
+                        "chartType",
+                        "categories",
+                        "series"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "w": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "h": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120
+                        },
+                        "zIndex": {
+                          "default": 0,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000
+                        },
+                        "allowOverlap": {
+                          "default": false,
+                          "type": "boolean"
+                        },
+                        "animations": {
+                          "default": [],
+                          "maxItems": 2,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "effect": {
+                                "type": "string",
+                                "enum": [
+                                  "appear",
+                                  "fade",
+                                  "dissolve",
+                                  "wipe",
+                                  "wedge",
+                                  "wheel",
+                                  "circle",
+                                  "strips",
+                                  "blinds",
+                                  "checkerboard",
+                                  "barnDoor",
+                                  "randomBars"
+                                ]
+                              },
+                              "phase": {
+                                "default": "entrance",
+                                "type": "string",
+                                "enum": [
+                                  "entrance",
+                                  "exit"
+                                ]
+                              },
+                              "start": {
+                                "default": "click",
+                                "type": "string",
+                                "enum": [
+                                  "click",
+                                  "withPrevious",
+                                  "afterPrevious"
+                                ]
+                              },
+                              "durationMs": {
+                                "default": 500,
+                                "type": "integer",
+                                "minimum": 100,
+                                "maximum": 10000
+                              },
+                              "delayMs": {
+                                "default": 0,
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 10000
+                              },
+                              "direction": {
+                                "default": "right",
+                                "type": "string",
+                                "enum": [
+                                  "left",
+                                  "right",
+                                  "up",
+                                  "down",
+                                  "horizontal",
+                                  "vertical",
+                                  "in",
+                                  "out"
+                                ]
+                              },
+                              "spokes": {
+                                "default": 1,
+                                "anyOf": [
+                                  {
+                                    "type": "number",
+                                    "const": 1
+                                  },
+                                  {
+                                    "type": "number",
+                                    "const": 2
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "effect"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "type": {
+                          "type": "string",
+                          "const": "table"
+                        },
+                        "rows": {
+                          "minItems": 1,
+                          "maxItems": 200,
+                          "type": "array",
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "headerRows": {
+                          "default": 1,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10
+                        },
+                        "fontSize": {
+                          "default": 14,
+                          "type": "number",
+                          "minimum": 8,
+                          "maximum": 48
+                        },
+                        "color": {
+                          "type": "string",
+                          "pattern": "^[0-9A-Fa-f]{6}$"
+                        },
+                        "headerFill": {
+                          "type": "string",
+                          "pattern": "^[0-9A-Fa-f]{6}$"
+                        },
+                        "headerColor": {
+                          "type": "string",
+                          "pattern": "^[0-9A-Fa-f]{6}$"
+                        },
+                        "borderColor": {
+                          "type": "string",
+                          "pattern": "^[0-9A-Fa-f]{6}$"
+                        },
+                        "borderWidth": {
+                          "default": 1,
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 6
+                        },
+                        "bodyFill": {
+                          "type": "string",
+                          "pattern": "^[0-9A-Fa-f]{6}$"
+                        },
+                        "alternateRowFill": {
+                          "type": "string",
+                          "pattern": "^[0-9A-Fa-f]{6}$"
+                        },
+                        "highlightRows": {
+                          "default": [],
+                          "maxItems": 30,
+                          "type": "array",
+                          "items": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "highlightFill": {
+                          "type": "string",
+                          "pattern": "^[0-9A-Fa-f]{6}$"
+                        },
+                        "firstColumnBold": {
+                          "default": false,
+                          "type": "boolean"
+                        },
+                        "align": {
+                          "default": "left",
+                          "type": "string",
+                          "enum": [
+                            "left",
+                            "center",
+                            "right"
+                          ]
+                        },
+                        "valign": {
+                          "default": "middle",
+                          "type": "string",
+                          "enum": [
+                            "top",
+                            "middle",
+                            "bottom"
+                          ]
+                        },
+                        "cellMargin": {
+                          "default": 6,
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 22
+                        },
+                        "columnWidths": {
+                          "type": "array",
+                          "items": {
+                            "type": "number",
+                            "exclusiveMinimum": 0
+                          }
+                        },
+                        "rowHeights": {
+                          "type": "array",
+                          "items": {
+                            "type": "number",
+                            "exclusiveMinimum": 0
+                          }
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y",
+                        "w",
+                        "h",
+                        "id",
+                        "type",
+                        "rows"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "w": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "h": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120
+                        },
+                        "zIndex": {
+                          "default": 0,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000
+                        },
+                        "allowOverlap": {
+                          "default": false,
+                          "type": "boolean"
+                        },
+                        "animations": {
+                          "default": [],
+                          "maxItems": 2,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "effect": {
+                                "type": "string",
+                                "enum": [
+                                  "appear",
+                                  "fade",
+                                  "dissolve",
+                                  "wipe",
+                                  "wedge",
+                                  "wheel",
+                                  "circle",
+                                  "strips",
+                                  "blinds",
+                                  "checkerboard",
+                                  "barnDoor",
+                                  "randomBars"
+                                ]
+                              },
+                              "phase": {
+                                "default": "entrance",
+                                "type": "string",
+                                "enum": [
+                                  "entrance",
+                                  "exit"
+                                ]
+                              },
+                              "start": {
+                                "default": "click",
+                                "type": "string",
+                                "enum": [
+                                  "click",
+                                  "withPrevious",
+                                  "afterPrevious"
+                                ]
+                              },
+                              "durationMs": {
+                                "default": 500,
+                                "type": "integer",
+                                "minimum": 100,
+                                "maximum": 10000
+                              },
+                              "delayMs": {
+                                "default": 0,
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 10000
+                              },
+                              "direction": {
+                                "default": "right",
+                                "type": "string",
+                                "enum": [
+                                  "left",
+                                  "right",
+                                  "up",
+                                  "down",
+                                  "horizontal",
+                                  "vertical",
+                                  "in",
+                                  "out"
+                                ]
+                              },
+                              "spokes": {
+                                "default": 1,
+                                "anyOf": [
+                                  {
+                                    "type": "number",
+                                    "const": 1
+                                  },
+                                  {
+                                    "type": "number",
+                                    "const": 2
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "effect"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "type": {
+                          "type": "string",
+                          "const": "svg"
+                        },
+                        "svg": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000000
+                        },
+                        "altText": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        },
+                        "fit": {
+                          "default": "contain",
+                          "type": "string",
+                          "enum": [
+                            "contain",
+                            "stretch"
+                          ]
+                        },
+                        "hyperlink": {
+                          "type": "object",
+                          "properties": {
+                            "url": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 2048
+                            },
+                            "slide": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "tooltip": {
+                              "type": "string",
+                              "maxLength": 300
+                            }
+                          },
+                          "additionalProperties": false,
+                          "required": []
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y",
+                        "w",
+                        "h",
+                        "id",
+                        "type",
+                        "svg",
+                        "altText"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "w": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "h": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120
+                        },
+                        "zIndex": {
+                          "default": 0,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000
+                        },
+                        "allowOverlap": {
+                          "default": false,
+                          "type": "boolean"
+                        },
+                        "animations": {
+                          "default": [],
+                          "maxItems": 2,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "effect": {
+                                "type": "string",
+                                "enum": [
+                                  "appear",
+                                  "fade",
+                                  "dissolve",
+                                  "wipe",
+                                  "wedge",
+                                  "wheel",
+                                  "circle",
+                                  "strips",
+                                  "blinds",
+                                  "checkerboard",
+                                  "barnDoor",
+                                  "randomBars"
+                                ]
+                              },
+                              "phase": {
+                                "default": "entrance",
+                                "type": "string",
+                                "enum": [
+                                  "entrance",
+                                  "exit"
+                                ]
+                              },
+                              "start": {
+                                "default": "click",
+                                "type": "string",
+                                "enum": [
+                                  "click",
+                                  "withPrevious",
+                                  "afterPrevious"
+                                ]
+                              },
+                              "durationMs": {
+                                "default": 500,
+                                "type": "integer",
+                                "minimum": 100,
+                                "maximum": 10000
+                              },
+                              "delayMs": {
+                                "default": 0,
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 10000
+                              },
+                              "direction": {
+                                "default": "right",
+                                "type": "string",
+                                "enum": [
+                                  "left",
+                                  "right",
+                                  "up",
+                                  "down",
+                                  "horizontal",
+                                  "vertical",
+                                  "in",
+                                  "out"
+                                ]
+                              },
+                              "spokes": {
+                                "default": 1,
+                                "anyOf": [
+                                  {
+                                    "type": "number",
+                                    "const": 1
+                                  },
+                                  {
+                                    "type": "number",
+                                    "const": 2
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "effect"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "type": {
+                          "type": "string",
+                          "const": "diagram"
+                        },
+                        "source": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 50000
+                        },
+                        "altText": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        },
+                        "background": {
+                          "type": "string",
+                          "pattern": "^[0-9A-Fa-f]{6}$"
+                        },
+                        "foreground": {
+                          "type": "string",
+                          "pattern": "^[0-9A-Fa-f]{6}$"
+                        },
+                        "line": {
+                          "type": "string",
+                          "pattern": "^[0-9A-Fa-f]{6}$"
+                        },
+                        "accent": {
+                          "type": "string",
+                          "pattern": "^[0-9A-Fa-f]{6}$"
+                        },
+                        "surface": {
+                          "type": "string",
+                          "pattern": "^[0-9A-Fa-f]{6}$"
+                        },
+                        "border": {
+                          "type": "string",
+                          "pattern": "^[0-9A-Fa-f]{6}$"
+                        },
+                        "padding": {
+                          "default": 24,
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 120
+                        },
+                        "transparent": {
+                          "default": true,
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y",
+                        "w",
+                        "h",
+                        "id",
+                        "type",
+                        "source",
+                        "altText"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "w": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "h": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120
+                        },
+                        "zIndex": {
+                          "default": 0,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000
+                        },
+                        "allowOverlap": {
+                          "default": false,
+                          "type": "boolean"
+                        },
+                        "animations": {
+                          "default": [],
+                          "maxItems": 2,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "effect": {
+                                "type": "string",
+                                "enum": [
+                                  "appear",
+                                  "fade",
+                                  "dissolve",
+                                  "wipe",
+                                  "wedge",
+                                  "wheel",
+                                  "circle",
+                                  "strips",
+                                  "blinds",
+                                  "checkerboard",
+                                  "barnDoor",
+                                  "randomBars"
+                                ]
+                              },
+                              "phase": {
+                                "default": "entrance",
+                                "type": "string",
+                                "enum": [
+                                  "entrance",
+                                  "exit"
+                                ]
+                              },
+                              "start": {
+                                "default": "click",
+                                "type": "string",
+                                "enum": [
+                                  "click",
+                                  "withPrevious",
+                                  "afterPrevious"
+                                ]
+                              },
+                              "durationMs": {
+                                "default": 500,
+                                "type": "integer",
+                                "minimum": 100,
+                                "maximum": 10000
+                              },
+                              "delayMs": {
+                                "default": 0,
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 10000
+                              },
+                              "direction": {
+                                "default": "right",
+                                "type": "string",
+                                "enum": [
+                                  "left",
+                                  "right",
+                                  "up",
+                                  "down",
+                                  "horizontal",
+                                  "vertical",
+                                  "in",
+                                  "out"
+                                ]
+                              },
+                              "spokes": {
+                                "default": 1,
+                                "anyOf": [
+                                  {
+                                    "type": "number",
+                                    "const": 1
+                                  },
+                                  {
+                                    "type": "number",
+                                    "const": 2
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "effect"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "type": {
+                          "type": "string",
+                          "const": "icon"
+                        },
+                        "name": {
+                          "type": "string",
+                          "maxLength": 120,
+                          "pattern": "^[a-z0-9-]+$"
+                        },
+                        "altText": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        },
+                        "color": {
+                          "type": "string",
+                          "pattern": "^[0-9A-Fa-f]{6}$"
+                        },
+                        "strokeWidth": {
+                          "default": 2,
+                          "type": "number",
+                          "minimum": 0.5,
+                          "maximum": 8
+                        },
+                        "hyperlink": {
+                          "type": "object",
+                          "properties": {
+                            "url": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 2048
+                            },
+                            "slide": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "tooltip": {
+                              "type": "string",
+                              "maxLength": 300
+                            }
+                          },
+                          "additionalProperties": false,
+                          "required": []
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y",
+                        "w",
+                        "h",
+                        "id",
+                        "type",
+                        "name",
+                        "altText"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "w": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "h": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120
+                        },
+                        "zIndex": {
+                          "default": 0,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000
+                        },
+                        "allowOverlap": {
+                          "default": false,
+                          "type": "boolean"
+                        },
+                        "animations": {
+                          "default": [],
+                          "maxItems": 2,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "effect": {
+                                "type": "string",
+                                "enum": [
+                                  "appear",
+                                  "fade",
+                                  "dissolve",
+                                  "wipe",
+                                  "wedge",
+                                  "wheel",
+                                  "circle",
+                                  "strips",
+                                  "blinds",
+                                  "checkerboard",
+                                  "barnDoor",
+                                  "randomBars"
+                                ]
+                              },
+                              "phase": {
+                                "default": "entrance",
+                                "type": "string",
+                                "enum": [
+                                  "entrance",
+                                  "exit"
+                                ]
+                              },
+                              "start": {
+                                "default": "click",
+                                "type": "string",
+                                "enum": [
+                                  "click",
+                                  "withPrevious",
+                                  "afterPrevious"
+                                ]
+                              },
+                              "durationMs": {
+                                "default": 500,
+                                "type": "integer",
+                                "minimum": 100,
+                                "maximum": 10000
+                              },
+                              "delayMs": {
+                                "default": 0,
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 10000
+                              },
+                              "direction": {
+                                "default": "right",
+                                "type": "string",
+                                "enum": [
+                                  "left",
+                                  "right",
+                                  "up",
+                                  "down",
+                                  "horizontal",
+                                  "vertical",
+                                  "in",
+                                  "out"
+                                ]
+                              },
+                              "spokes": {
+                                "default": 1,
+                                "anyOf": [
+                                  {
+                                    "type": "number",
+                                    "const": 1
+                                  },
+                                  {
+                                    "type": "number",
+                                    "const": 2
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "effect"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "type": {
+                          "type": "string",
+                          "const": "math"
+                        },
+                        "latex": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 10000
+                        },
+                        "altText": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        },
+                        "color": {
+                          "type": "string",
+                          "pattern": "^[0-9A-Fa-f]{6}$"
+                        },
+                        "display": {
+                          "default": true,
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y",
+                        "w",
+                        "h",
+                        "id",
+                        "type",
+                        "latex",
+                        "altText"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "w": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "h": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120
+                        },
+                        "zIndex": {
+                          "default": 0,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000
+                        },
+                        "allowOverlap": {
+                          "default": false,
+                          "type": "boolean"
+                        },
+                        "animations": {
+                          "default": [],
+                          "maxItems": 2,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "effect": {
+                                "type": "string",
+                                "enum": [
+                                  "appear",
+                                  "fade",
+                                  "dissolve",
+                                  "wipe",
+                                  "wedge",
+                                  "wheel",
+                                  "circle",
+                                  "strips",
+                                  "blinds",
+                                  "checkerboard",
+                                  "barnDoor",
+                                  "randomBars"
+                                ]
+                              },
+                              "phase": {
+                                "default": "entrance",
+                                "type": "string",
+                                "enum": [
+                                  "entrance",
+                                  "exit"
+                                ]
+                              },
+                              "start": {
+                                "default": "click",
+                                "type": "string",
+                                "enum": [
+                                  "click",
+                                  "withPrevious",
+                                  "afterPrevious"
+                                ]
+                              },
+                              "durationMs": {
+                                "default": 500,
+                                "type": "integer",
+                                "minimum": 100,
+                                "maximum": 10000
+                              },
+                              "delayMs": {
+                                "default": 0,
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 10000
+                              },
+                              "direction": {
+                                "default": "right",
+                                "type": "string",
+                                "enum": [
+                                  "left",
+                                  "right",
+                                  "up",
+                                  "down",
+                                  "horizontal",
+                                  "vertical",
+                                  "in",
+                                  "out"
+                                ]
+                              },
+                              "spokes": {
+                                "default": 1,
+                                "anyOf": [
+                                  {
+                                    "type": "number",
+                                    "const": 1
+                                  },
+                                  {
+                                    "type": "number",
+                                    "const": 2
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "effect"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "type": {
+                          "type": "string",
+                          "const": "qr"
+                        },
+                        "data": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4096
+                        },
+                        "altText": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        },
+                        "dark": {
+                          "type": "string",
+                          "pattern": "^[0-9A-Fa-f]{6}$"
+                        },
+                        "light": {
+                          "type": "string",
+                          "pattern": "^[0-9A-Fa-f]{6}$"
+                        },
+                        "errorCorrection": {
+                          "default": "medium",
+                          "type": "string",
+                          "enum": [
+                            "low",
+                            "medium",
+                            "quartile",
+                            "high"
+                          ]
+                        },
+                        "margin": {
+                          "default": 1,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 8
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y",
+                        "w",
+                        "h",
+                        "id",
+                        "type",
+                        "data",
+                        "altText"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "w": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "h": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120
+                        },
+                        "zIndex": {
+                          "default": 0,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000
+                        },
+                        "allowOverlap": {
+                          "default": false,
+                          "type": "boolean"
+                        },
+                        "animations": {
+                          "default": [],
+                          "maxItems": 2,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "effect": {
+                                "type": "string",
+                                "enum": [
+                                  "appear",
+                                  "fade",
+                                  "dissolve",
+                                  "wipe",
+                                  "wedge",
+                                  "wheel",
+                                  "circle",
+                                  "strips",
+                                  "blinds",
+                                  "checkerboard",
+                                  "barnDoor",
+                                  "randomBars"
+                                ]
+                              },
+                              "phase": {
+                                "default": "entrance",
+                                "type": "string",
+                                "enum": [
+                                  "entrance",
+                                  "exit"
+                                ]
+                              },
+                              "start": {
+                                "default": "click",
+                                "type": "string",
+                                "enum": [
+                                  "click",
+                                  "withPrevious",
+                                  "afterPrevious"
+                                ]
+                              },
+                              "durationMs": {
+                                "default": 500,
+                                "type": "integer",
+                                "minimum": 100,
+                                "maximum": 10000
+                              },
+                              "delayMs": {
+                                "default": 0,
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 10000
+                              },
+                              "direction": {
+                                "default": "right",
+                                "type": "string",
+                                "enum": [
+                                  "left",
+                                  "right",
+                                  "up",
+                                  "down",
+                                  "horizontal",
+                                  "vertical",
+                                  "in",
+                                  "out"
+                                ]
+                              },
+                              "spokes": {
+                                "default": 1,
+                                "anyOf": [
+                                  {
+                                    "type": "number",
+                                    "const": 1
+                                  },
+                                  {
+                                    "type": "number",
+                                    "const": 2
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "effect"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "type": {
+                          "type": "string",
+                          "const": "code"
+                        },
+                        "code": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 20000
+                        },
+                        "language": {
+                          "type": "string",
+                          "maxLength": 50
+                        },
+                        "fontFace": {
+                          "default": "Aptos Mono",
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120
+                        },
+                        "fontSize": {
+                          "default": 14,
+                          "type": "number",
+                          "minimum": 8,
+                          "maximum": 36
+                        },
+                        "color": {
+                          "type": "string",
+                          "pattern": "^[0-9A-Fa-f]{6}$"
+                        },
+                        "background": {
+                          "type": "string",
+                          "pattern": "^[0-9A-Fa-f]{6}$"
+                        },
+                        "accent": {
+                          "type": "string",
+                          "pattern": "^[0-9A-Fa-f]{6}$"
+                        },
+                        "padding": {
+                          "default": 12,
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 48
+                        },
+                        "showLanguage": {
+                          "default": true,
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y",
+                        "w",
+                        "h",
+                        "id",
+                        "type",
+                        "code"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            },
+            "required": [
+              "id",
+              "layoutKey",
+              "elements"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "presentation_id",
+          "expected_revision",
+          "slide"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "PresentationValidate",
+      "type": "function",
+      "description": "Validate a presentation project for canvas overflow, likely text overflow, collisions, invalid charts/tables, duplicate layouts, and design-contract font sizes before delivery.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "presentation_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": [
+          "presentation_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "PresentationRender",
+      "type": "function",
+      "description": "Render every slide from the actual PPTX file to PNG using Alma managed LibreOffice runtime (downloaded once on first use). Returns image paths for user delivery or external/manual inspection. For model visual QA use PresentationReview; do not load every rendered slide with Read.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "presentation_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "output_dir": {
+            "description": "Optional output directory for rendered slide PNGs",
+            "type": "string"
+          },
+          "width": {
+            "default": 1600,
+            "type": "integer",
+            "minimum": 640,
+            "maximum": 3840
+          },
+          "height": {
+            "default": 900,
+            "type": "integer",
+            "minimum": 360,
+            "maximum": 2160
+          }
+        },
+        "required": [
+          "presentation_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "PresentationReview",
+      "type": "function",
+      "description": "Render the current PPTX revision and have the configured vision model perform a strict, structured visual production review. The review fails closed when a slide is omitted or has a major issue. Use the returned element IDs and repairs to revise slides, then review again until passed is true.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "presentation_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "width": {
+            "default": 1600,
+            "type": "integer",
+            "minimum": 1280,
+            "maximum": 3840
+          },
+          "height": {
+            "default": 900,
+            "type": "integer",
+            "minimum": 720,
+            "maximum": 2160
+          }
+        },
+        "required": [
+          "presentation_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "PresentationInspectTemplate",
+      "type": "function",
+      "description": "Inspect an existing PPTX template without altering it. Returns exact slide dimensions, theme colors, major/minor fonts, slide count, and layout names for the STORY and DESIGN contracts.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "file_path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Existing .pptx file to inspect as a content source or visual template"
+          }
+        },
+        "required": [
+          "file_path"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "PresentationExtractMaterial",
+      "type": "function",
+      "description": "Extract source material from PPTX, DOCX, XLSX, PDF, text, Markdown, CSV, or JSON exactly once into a durable, content-addressed cache. Preserves page or section text plus available notes, images, tables, and chart data. Returns bounded previews plus a complete JSON manifest path for selective reading.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "file_path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Existing PPTX, DOCX, XLSX, PDF, text, Markdown, CSV, or JSON source to extract once"
+          },
+          "preview_characters_per_slide": {
+            "default": 800,
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 3000
+          }
+        },
+        "required": [
+          "file_path"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "PresentationListDesigns",
+      "type": "function",
+      "description": "Find presentation design contracts by topic and tone. Returns distinct visual directions with exact theme and typography values; use this before creating a deck when the user did not provide a template or brand.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "query": {
+            "default": "",
+            "description": "Audience, topic, industry, and desired tone",
+            "type": "string"
+          },
+          "limit": {
+            "default": 4,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8
+          }
+        },
+        "additionalProperties": false,
+        "required": []
+      }
+    },
+    {
+      "name": "PresentationListIcons",
+      "type": "function",
+      "description": "Search Alma bundled Lucide icon catalog for vector icons that remain sharp in PowerPoint. Use returned names in editable presentation icon elements; no network request is made.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "query": {
+            "default": "",
+            "description": "Icon concept, for example analytics, security, arrow, user, or rocket",
+            "type": "string"
+          },
+          "limit": {
+            "default": 24,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "additionalProperties": false,
+        "required": []
+      }
+    },
+    {
+      "name": "PresentationListLayouts",
+      "type": "function",
+      "description": "Find proven slide composition contracts for a specific message and role. Returns exact editable zones in inches plus composition rules. Use before authoring slides so adjacent pages have deliberate visual rhythm.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "query": {
+            "default": "",
+            "description": "The slide message, content type, or desired composition",
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "hero",
+              "supporting",
+              "data",
+              "transition",
+              "summary"
+            ]
+          },
+          "layout": {
+            "default": "wide",
+            "type": "string",
+            "enum": [
+              "wide",
+              "standard"
+            ]
+          },
+          "limit": {
+            "default": 6,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          }
+        },
+        "additionalProperties": false,
+        "required": []
+      }
+    }
+  ],
+  "hashlineEdit": {
+    "name": "Edit",
+    "type": "function",
+    "description": "Applies precise file edits by referencing LINE#ID tags from read output. Each tag uniquely identifies a line.\n\nWORKFLOW: Read file → get LINE#ID tags → submit edits referencing those tags.\nOPERATIONS: replace (single/range), append (after pos or EOF), prepend (before pos or BOF).\nTags MUST match the most recent read output. Stale tags are rejected with updated references.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Path to the file to edit"
+        },
+        "edits": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "replace",
+                  "append",
+                  "prepend"
+                ],
+                "description": "replace: rewrite lines at pos (single) or pos..end (range). append: insert new lines after pos (or at EOF if pos omitted). prepend: insert new lines before pos (or at BOF if pos omitted)."
+              },
+              "pos": {
+                "description": "Anchor line reference. Required for replace.",
+                "type": "string"
+              },
+              "end": {
+                "description": "End of range (inclusive). Only for range replace.",
+                "type": "string"
+              },
+              "lines": {
+                "description": "Replacement/insertion content. null or [] to delete lines.",
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "op"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Edit operations to apply (batched, bottom-up)"
+        }
+      },
+      "required": [
+        "path",
+        "edits"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

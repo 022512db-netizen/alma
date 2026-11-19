@@ -212,6 +212,12 @@ export interface GoTurnHost {
      */
     nativeToolAllowed?(kind: string, nativeTools: Record<string, unknown>): boolean;
     /**
+     * go-bridge(turntools): the Go catalog key of a tool that is Node's own
+     * built-in (Go fills in its definition), or undefined to send the tool's
+     * definition. Unset: every definition is sent.
+     */
+    builtinToolKey?(name: string, tool: unknown): Promise<string | undefined>;
+    /**
      * Native Bash (go-bridge(turns): native_bash.go): the permission gate,
      * run in the turn's tool context (bash streaming, approvals). Throws
      * ToolPermissionDeniedError on a denial.
@@ -707,26 +713,31 @@ export function goTurnToolBlocker(tools: Record<string, any> | undefined, builtI
 export async function toolSchemas(
     tools: Record<string, any> | undefined,
     safetyMode?: (toolName: string) => string,
-    native?: { safetyMode: (toolName: string) => string; allowed: (kind: string) => boolean }
+    native?: { safetyMode: (toolName: string) => string; allowed: (kind: string) => boolean },
+    builtinKey?: (name: string, tool: unknown) => Promise<string | undefined>
 ): Promise<Array<Record<string, unknown>>> {
     if (!tools) return [];
     const out: Array<Record<string, unknown>> = [];
     for (const [name, t] of Object.entries(tools)) {
         if (!t || typeof t !== 'object') continue;
-        const entry: Record<string, unknown> = { name, type: typeof t.type === 'string' ? t.type : 'function' };
-        if (typeof t.description === 'string') entry.description = t.description;
-        try {
-            entry.inputSchema = toWire(await asSchema(t.inputSchema).jsonSchema);
-        } catch (err) {
-            entry.inputSchema = { type: 'object', properties: {} };
-            console.warn(`[GoTurn] tool ${name}: input schema could not be converted:`, err);
+        // go-bridge(turntools): Go fills in a catalog built-in's definition.
+        const key = builtinKey ? await builtinKey(name, t) : undefined;
+        const entry: Record<string, unknown> = key ? { name, builtin: key } : { name, type: typeof t.type === 'string' ? t.type : 'function' };
+        if (!key) {
+            if (typeof t.description === 'string') entry.description = t.description;
+            try {
+                entry.inputSchema = toWire(await asSchema(t.inputSchema).jsonSchema);
+            } catch (err) {
+                entry.inputSchema = { type: 'object', properties: {} };
+                console.warn(`[GoTurn] tool ${name}: input schema could not be converted:`, err);
+            }
+            if (t.type === 'provider') {
+                if (typeof t.id === 'string') entry.id = t.id;
+                if (t.args !== undefined) entry.args = toWire(t.args);
+            }
+            if (typeof t.strict === 'boolean') entry.strict = t.strict;
+            if (t.providerOptions !== undefined) entry.providerOptions = toWire(t.providerOptions);
         }
-        if (t.type === 'provider') {
-            if (typeof t.id === 'string') entry.id = t.id;
-            if (t.args !== undefined) entry.args = toWire(t.args);
-        }
-        if (typeof t.strict === 'boolean') entry.strict = t.strict;
-        if (t.providerOptions !== undefined) entry.providerOptions = toWire(t.providerOptions);
         const mcp = safetyMode ? t[MCP_TOOL_META] : undefined;
         if (isRecord(mcp)) entry.mcp = { ...mcp, safetyMode: safetyMode!(name) };
         const kind = native ? t[NATIVE_TOOL] : undefined;
@@ -1034,7 +1045,8 @@ export class GoTurnBridge {
                               safetyMode: name => this.host.toolSafetyMode?.(name) ?? 'exact',
                               allowed: kind => this.host.nativeToolAllowed?.(kind, nativeTools) ?? true,
                           }
-                        : undefined
+                        : undefined,
+                    this.host.builtinToolKey ? (name, tool) => this.host.builtinToolKey!(name, tool) : undefined
                 ),
             },
         };

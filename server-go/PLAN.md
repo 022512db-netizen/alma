@@ -10932,6 +10932,28 @@ handed back to /turn/tool.
   base64 PDF at 140000 reported input tokens of a 200000 window: moonshot
   compacts mid-turn, anthropic does not; the [turnaimodel] line in go mode
   only).
+- turn/prepare, twenty-first piece: a Go-driven turn's built-in tool
+  definitions (go-bridge(turntools), from Node fdb8562c6). Go embeds a
+  catalog of what toolSchemas sends for every builtInTools entry after
+  normalizeToolSchemas, plus the hashline Edit (key EditHashline):
+  internal/turntools/builtin_tools.json, recorded by
+  electron/turn-tools.golden.test.ts (TURN_TOOLS_GOLDEN_UPDATE=1), which
+  fails on any drift of Node's definitions. Go puts
+  ALMA_GO_TURN_TOOLS_BUILTIN=<key>:<sha256/16 of the entry's compact
+  JSON>,... in Node's env (turntools.BuiltinChildEnv); prepare's
+  toolSchemas then sends `{name, builtin: key}` (native/mcp tags kept) for
+  a tool that is the very builtInTools object (either Edit) and whose live
+  definition hashes to the catalog's (once per tool object), and
+  nodebridge.TurnPrepare fills it in. Anything else carries its own
+  definition: plugin and MCP tools, run_script (its description lists the
+  sibling tools), a replaced built-in, a definition that differs on this
+  machine. Still in Node: which tools a turn has and their order
+  (effectiveToolKeys, initialActiveTools, resolveAllAvailableTools, the
+  project boundary, sub-agents), MCP and plugin definitions.
+  ALMA_NODE_TURN_TOOLS_BUILTIN=1 keeps it in Node. Contract:
+  ct_turn_tools_builtin_test.go (every built-in asked for on anthropic,
+  custom openai-chat and custom openai-chat with hashline Edit; each
+  declaration's canonical JSON digest, in order).
 - compact, first piece: a Go turn's mid-turn step answers `none` itself
   (turns/compact_gate.go) instead of POSTing /turn/compact on every step.
   With the previous step's usage known, prepareStepCompaction's first

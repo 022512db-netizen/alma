@@ -427,7 +427,12 @@ func (r *Runner) hostedImagePersist(turnID string) hostedImagePersist {
 // Run starts a turn (turn_run). It must not block.
 func (r *Runner) Run(raw json.RawMessage) {
 	var p nodebridge.TurnPrepareResponse
-	if err := json.Unmarshal(raw, &p); err != nil || p.TurnID == "" {
+	err := json.Unmarshal(raw, &p)
+	if err == nil {
+		// go-bridge(turntools): built-ins Node sent by catalog key.
+		err = nodebridge.FillBuiltinTools(p.Tools)
+	}
+	if err != nil || p.TurnID == "" {
 		log.Printf("[turns] bad turn_run: %v", err)
 		if p.TurnID != "" {
 			go r.finishError(p.TurnID, &nodebridge.TurnError{Message: "bad turn_run: " + errString(err), Name: "Error"}, nil)

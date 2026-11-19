@@ -25,6 +25,8 @@ import (
 	"io"
 	"net/http"
 	"os"
+
+	"github.com/yetone/alma/server-go/internal/turntools"
 )
 
 // TurnsEnabled reports whether Go may drive chat turns itself (B3). On by
@@ -86,6 +88,37 @@ type TurnTool struct {
 	// Native is set on a built-in tool Go runs itself this turn (Read, Write,
 	// Edit, Grep): the turn has NativeTools.
 	Native *TurnNativeTool `json:"native,omitempty"`
+	// Builtin (go-bridge(turntools)) is the catalog key of a built-in tool
+	// Node sent without its definition; TurnPrepare and turns.Runner.Run
+	// (turn_run) fill it in from turntools (FillBuiltinTools) and clear it.
+	Builtin string `json:"builtin,omitempty"`
+}
+
+// FillBuiltinTools puts the turntools catalog's definition on each tool Node
+// sent by catalog key.
+func FillBuiltinTools(tools []TurnTool) error {
+	for i := range tools {
+		t := &tools[i]
+		if t.Builtin == "" {
+			continue
+		}
+		d, ok := turntools.Builtin(t.Builtin)
+		if !ok {
+			return fmt.Errorf("nodebridge: turn/prepare: tool %s: no built-in %q in the catalog", t.Name, t.Builtin)
+		}
+		t.Type = d.Type
+		t.Description = ""
+		if d.Description != nil {
+			t.Description = *d.Description
+		}
+		t.InputSchema = d.InputSchema
+		t.ID = d.ID
+		t.Args = d.Args
+		t.Strict = d.Strict
+		t.ProviderOptions = d.ProviderOptions
+		t.Builtin = ""
+	}
+	return nil
 }
 
 // TurnNativeTool: Kind is the tool Go implements; SafetyMode is
@@ -696,6 +729,9 @@ func (c *Client) TurnPrepare(ctx context.Context, req TurnPrepareRequest) (*Turn
 	case TurnKindGo:
 		if out.TurnID == "" {
 			return nil, fmt.Errorf("nodebridge: turn/prepare: kind go without a turnId")
+		}
+		if err := FillBuiltinTools(out.Tools); err != nil {
+			return nil, err
 		}
 	case TurnKindNode, TurnKindDone:
 	default:

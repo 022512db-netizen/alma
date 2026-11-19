@@ -133,6 +133,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/turnprompt"
 	"github.com/yetone/alma/server-go/internal/turnrefs"
 	"github.com/yetone/alma/server-go/internal/turns"
+	"github.com/yetone/alma/server-go/internal/turntools"
 	"github.com/yetone/alma/server-go/internal/updatehost"
 	"github.com/yetone/alma/server-go/internal/usage"
 	"github.com/yetone/alma/server-go/internal/userquestion"
@@ -303,6 +304,7 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = turns.PromptCacheChildEnv(cfg.Child.Env)
 	cfg.Child.Env = turns.ThoughtSignaturesChildEnv(cfg.Child.Env)
 	cfg.Child.Env = turns.AIModelChildEnv(cfg.Child.Env)
+	cfg.Child.Env = turntools.BuiltinChildEnv(cfg.Child.Env)
 	cfg.Child.Env = activity.TurnContextChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	cfg.Child.Env = skills.TurnChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	cfg.Child.Env = workspaces.TurnProjectChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))

@@ -293,3 +293,19 @@ func TestResolveProxy(t *testing.T) {
 		t.Fatalf("paths = %v", *paths)
 	}
 }
+
+func TestFillBuiltinTools(t *testing.T) {
+	tools := []TurnTool{{Name: "Edit", Builtin: "EditHashline", Native: &TurnNativeTool{Kind: "EditHashline"}}, {Name: "mcp_x", Type: "function", InputSchema: json.RawMessage(`{}`)}}
+	if err := FillBuiltinTools(tools); err != nil {
+		t.Fatal(err)
+	}
+	if tools[0].Builtin != "" || tools[0].Type != "function" || tools[0].Description == "" || !strings.Contains(string(tools[0].InputSchema), "\"properties\"") || tools[0].Native == nil {
+		t.Fatalf("filled = %+v", tools[0])
+	}
+	if string(tools[1].InputSchema) != `{}` {
+		t.Fatalf("non-builtin changed: %+v", tools[1])
+	}
+	if err := FillBuiltinTools([]TurnTool{{Name: "x", Builtin: "NoSuchTool"}}); err == nil {
+		t.Fatal("unknown key: nil error")
+	}
+}
