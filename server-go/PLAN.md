@@ -12181,3 +12181,147 @@ host`), green with both kill switches.
 **Unit tests:** herdrremote_test.go (parseRemotePath's cases, the HTTP
 answers and defers, the socket's ownership). tsc and
 electron/herdr-remote's vitest are green.
+
+## Channel-bot brains in Go (Telegram, Discord, Feishu, WeChat) — design, not started
+
+Status: design only. Nothing in this section has moved yet. Every bot's
+brain still runs in Node, unchanged; the wires and routes from B19, B20 and
+B95 remain Go's. Surveyed against Node 27c7fd6cd (origin/main on
+2026-11-19).
+
+### What is already Go's, and what the brain is
+
+- Telegram (B19): the Bot API wire (`/__alma_go/telegram-wire`), the
+  getUpdates long poll, test-telegram and detect-telegram-users.
+- Discord (B20): the gateway and REST, through the discord.js seams.
+- Feishu and WeChat (B95): the lark-cli routes and the QR login.
+
+The brain is what stays in Node: `telegram-bot.ts` (2940 lines) plus
+`message-bridge.ts` (2707), `discord-bot.ts` + `discord-bridge.ts` (3157),
+`feishu-bot.ts` + `feishu-bridge.ts` (2263), and `weixin-bot.ts` +
+`weixin-bridge.ts` (2173). The brain does four jobs:
+
+- maps a chat to a thread;
+- starts or steers the turn over `/ws/threads`;
+- replies on `generation_completed` / `generation_error` / `generation_stopped`;
+- serves the live-state routes, such as GET `/api/feishu/status` and
+  `/api/weixin/status`.
+
+### Why a bot cannot be split per update
+
+All of a bot's turns share one set of in-memory state in its bridge:
+
+- `activeGenerations`, with the typing loop, the idle watchdog and the
+  tool-wait recovery timers;
+- `steeredThreads`, `recentlySentThreads`, `recentlySentMessages` and
+  `lastDeliveredAssistantMsgId`;
+- `staleIdRetryCount`.
+
+The bot object holds a second set:
+
+- `groupHistory` and `lastBotReplyTime`;
+- `activeTopicId`;
+- the owner username and `allowedUserIds`;
+- the media-group buffer;
+- the chat-log appends done inside `sendMessage`.
+
+Handling some updates in Go and the rest in Node would split this state.
+A steer could then reach a thread whose turn the other process started,
+and a reply could be sent twice or never. The rule is the one the task
+sets: one process owns a bot's brain, chosen at startup.
+
+### Seam (Telegram first, the same shape for the other three)
+
+`TelegramMessageBridge` moves to Go as `internal/telegrambridge`. Its
+`/ws/threads` client follows `internal/cron/ws.go`: it reconnects after 3
+s, as Node's does, and on close it sends `⚠️ <reason>` to every open
+generation (`cleanupAllGenerations`).
+
+**Go owns:**
+
+- `getOrCreateMapping` (`channel-mapping.ts`) and the steer or
+  generate decision;
+- the slash commands (`/start`, `/new`, `/threads`, `/thread`, `/stop`,
+  `/model`) and the model-picker callbacks (`mp:`, `ms:`, `mb`);
+- `activeGenerations`, the typing loop, the 30 s idle watchdog (5 min, or
+  15 min after a tool call) and the tool-wait recovery;
+- `handleGenerationCompleted` and `deliverResponse`:
+  - the "tool already sent to this chat" check against the thread in the DB;
+  - stripping the early-ack text;
+  - suppressing `HEARTBEAT_OK` and "(sent)" replies;
+  - truncating to 4000 characters;
+  - `sendReply`'s paragraph split, with 500–2000 ms delays;
+  - `sendGeneratedImages` and `sendFilesFromToolResults`;
+- `handleGenerationError`:
+  - the stale `msg_` itemId strip, with one retry;
+  - the string-too-long move to a fresh thread;
+  - the `出了点问题[model: …]：…` text.
+
+**Node keeps, called from Go as `/__alma_go/telegram-rt` ops:**
+
+- **Update preprocessing (`TelegramBot.handleUpdate`)**: group detection
+  and its LLM queue, media downloads, the stranger-DM refusal, and owner
+  learning. Node hands Go a finished `{chatId, userId, text, parts,
+  topicId, isVoiceInput, ...}` in place of calling `onMessage`.
+- **`sendMessage` and the other send methods**: they write
+  `groupHistory` and the chat logs as a side effect, so they stay in the
+  bot. Go calls one `send` op. The wire under it is already Go's.
+- **The calls that depend on an LLM or on Node**: voice transcription,
+  TTS and `convertToOpus`, `detectAndReact`, `detectCommitment`,
+  `shouldSendVoiceSmart`, `fatigue`, and the `ephemeralContext` builder
+  (platformHint, peopleContext, group history and rules, sender profile,
+  link auto-fetch). Go calls one `context` op per turn.
+- **The pending callbacks for the in-process Node tools**:
+  `tools/createThread.ts`, `tools/setReaction.ts` and `tools/sendVoice.ts`
+  call `setPendingSwitchCallback` / `setPendingReactionCallback` /
+  `setPendingSendVoiceCallback` on the bridge object. In go mode Node keeps
+  a stub bridge, and its callbacks call a Go op.
+
+**Other pieces:**
+
+- **The server.ts call sites**: 35 `this.messageBridge` call sites (pin,
+  unpin, group send/photo/document/video, the status reads) become calls to
+  the Go bridge, behind the same stub.
+- **Kill switch**: `ALMA_NODE_TELEGRAM=1` gives Node the whole brain, as
+  today. Go then starts neither its ws client nor its bridge.
+- **Discord, Feishu and WeChat**: these follow with `ALMA_NODE_DISCORD`,
+  `ALMA_NODE_FEISHU` and `ALMA_NODE_WEIXIN`. Their status routes move with
+  their bridges, because they read live bridge state.
+
+### Thread-state rules (postmortems 011 and 012)
+
+- The Go bridge is a `/ws/threads` client, like the Node one. It never
+  writes ChatLayout state, so ledger rules 1–5 do not reach it.
+- Rule 7 applies: completion side effects (the reply and the commitment
+  follow-up) are gated on `reason !== 'reset'` and are never hung on a
+  bare `thread_generating:false`.
+
+### Contract plan, and why the brain did not move this round
+
+The plan is one golden per bot, recorded in node mode against the B16
+mock with `ALMA_TEST_AUTH_BASE` and mockllm. The golden captures:
+
+- the getUpdates batch;
+- the turn's `generate_response` frame;
+- the sendMessage / sendChatAction / setMessageReaction requests;
+- the chat logs.
+
+The run then repeats in go, go-proxy and kill-switch modes, followed by one
+sabotage check.
+
+Two things make exact parity hard to record:
+
+- **Random delays.** `sendReply`'s 500–2000 ms delays and its 2–3
+  segments make long replies nondeterministic. The contract needs
+  `ALMA_TEST_TELEGRAM_SPLIT_DELAY_MS=0` in both servers, or replies under
+  200 characters.
+- **LLM side checks in the mockllm script.** `detectAndReact`, and
+  `detectCommitment` when it is on, each spend one mockllm reply before
+  or after the turn's own.
+
+The work is a Go bridge of roughly 2–3 thousand lines plus the Node ops and
+stub, and it did not fit in the session that wrote this section. Rather
+than land a partial brain, which would break the single-owner rule, nothing
+moved. Next step: build `internal/telegrambridge` text-only first. Turns
+with voice or media hand their whole preprocessing to Node's ops, so the
+bridge itself stays whole.
