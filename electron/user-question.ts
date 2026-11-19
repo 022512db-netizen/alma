@@ -110,6 +110,11 @@ export function useGoServer(base: string, secret: string): void {
     goServer = base && secret ? { base, secret } : null;
 }
 
+/** Where the pending questions live when Go holds them (see goToolApprovalBase); null while they are this process's. */
+export function goUserQuestionBase(): string | null {
+    return goServer?.base ?? null;
+}
+
 /** go-bridge(turns): the Go server holds the dispatcher, so a Go turn may run AskUserQuestion itself. */
 export function usesGoServer(): boolean {
     return goServer !== null;

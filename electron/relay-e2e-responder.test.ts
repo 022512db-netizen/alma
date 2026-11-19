@@ -5,8 +5,8 @@ import { E2ESession } from '../src/lib/relayE2E/session';
 
 vi.mock('./handoffApprovalEndpoint', () => ({ handleHandoffApprovalRequest: () => undefined }));
 vi.mock('./handoffQuestionEndpoint', () => ({ handleHandoffQuestionRequest: () => undefined }));
-vi.mock('./tool-approval', () => ({ subscribeToolApprovals: () => () => {} }));
-vi.mock('./user-question', () => ({ subscribeUserQuestions: () => () => {} }));
+vi.mock('./tool-approval', () => ({ subscribeToolApprovals: () => () => {}, goToolApprovalBase: () => null }));
+vi.mock('./user-question', () => ({ subscribeUserQuestions: () => () => {}, goUserQuestionBase: () => null }));
 
 const { RelayE2EResponder, RESPONSE_WINDOW_BYTES } = await import('./relay-e2e-responder');
 

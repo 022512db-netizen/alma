@@ -105,6 +105,16 @@ export function useGoServer(base: string, secret: string): void {
     goServer = base && secret ? { base, secret } : null;
 }
 
+/**
+ * Where the pending approvals live when Go holds them (its public port, which
+ * serves /api/handoff/tool-approvals and its WebSocket); null while they are
+ * this process's. A tunnel's handoff requests go there: this process's list
+ * is empty then (Discord: Aethryn, remote window never showed the card).
+ */
+export function goToolApprovalBase(): string | null {
+    return goServer?.base ?? null;
+}
+
 async function requestFromGo(input: ToolApprovalRequestInput): Promise<ToolApprovalDecision> {
     const server = goServer!;
     const { abortSignal, ...rest } = input;

@@ -14,10 +14,23 @@ import WebSocket from 'ws';
 import { E2ESession } from '../src/lib/relayE2E/session';
 import { HANDOFF_APPROVAL_PATH, HANDOFF_APPROVAL_WS_PATH } from '../src/lib/handoffApprovals';
 import { handleHandoffApprovalRequest } from './handoffApprovalEndpoint';
-import { subscribeToolApprovals } from './tool-approval';
+import { goToolApprovalBase, subscribeToolApprovals } from './tool-approval';
 import { HANDOFF_QUESTION_PATH, HANDOFF_QUESTION_WS_PATH } from '../src/lib/handoffQuestions';
 import { handleHandoffQuestionRequest } from './handoffQuestionEndpoint';
-import { subscribeUserQuestions } from './user-question';
+import { goUserQuestionBase, subscribeUserQuestions } from './user-question';
+
+/**
+ * The server that holds what a handoff path lists and answers, when it is not
+ * this process: with ALMA_GO_TOOL_APPROVAL_URL / ALMA_GO_QUESTIONS_URL the Go
+ * server owns those cards and serves the routes and sockets itself, and this
+ * process's lists stay empty. null: answer in-process (Node owns them), or not
+ * a handoff path.
+ */
+function handoffOwner(path: string): string | null {
+    if (path === HANDOFF_APPROVAL_PATH || path === HANDOFF_APPROVAL_WS_PATH) return goToolApprovalBase();
+    if (path === HANDOFF_QUESTION_PATH || path === HANDOFF_QUESTION_WS_PATH) return goUserQuestionBase();
+    return null;
+}
 
 /**
  * Response bodies go to the phone in frames this big. The phone tears the
@@ -291,7 +304,8 @@ export class RelayE2EResponder {
             }
             headers['accept-encoding'] = 'identity';
 
-            const inProcess = req.path === HANDOFF_APPROVAL_PATH || req.path === HANDOFF_QUESTION_PATH;
+            const owner = handoffOwner(req.path);
+            const inProcess = !owner && (req.path === HANDOFF_APPROVAL_PATH || req.path === HANDOFF_QUESTION_PATH);
             const whole = !hasBody
                 ? undefined
                 : streamed && inProcess
@@ -304,9 +318,8 @@ export class RelayE2EResponder {
             const isLanQuery = method === 'GET' && (req.path || '').split('?')[0] === LAN_INFO_PATH;
             const response =
                 (isLanQuery ? new Response(JSON.stringify(this.lan?.() ?? null), { headers: { 'content-type': 'application/json' } }) : undefined) ??
-                handleHandoffApprovalRequest(req.path, method, whole) ??
-                handleHandoffQuestionRequest(req.path, method, whole) ??
-                (await fetch(`http://127.0.0.1:${this.localPort}${req.path}`, {
+                (inProcess ? (handleHandoffApprovalRequest(req.path, method, whole) ?? handleHandoffQuestionRequest(req.path, method, whole)) : undefined) ??
+                (await fetch(`${owner ?? `http://127.0.0.1:${this.localPort}`}${req.path}`, {
                     method,
                     headers,
                     body,
@@ -361,7 +374,8 @@ export class RelayE2EResponder {
     }
 
     private proxyWsOpen(id: string, path: string): void {
-        if (path === HANDOFF_APPROVAL_WS_PATH || path === HANDOFF_QUESTION_WS_PATH) {
+        const owner = handoffOwner(path);
+        if (!owner && (path === HANDOFF_APPROVAL_WS_PATH || path === HANDOFF_QUESTION_WS_PATH)) {
             this.approvalSockets.get(id)?.();
             const notify = (event: unknown) => this.send({ t: 'wmsg', id, s: JSON.stringify(event) });
             this.approvalSockets.set(id, path === HANDOFF_APPROVAL_WS_PATH ? subscribeToolApprovals(notify) : subscribeUserQuestions(notify));
@@ -370,7 +384,7 @@ export class RelayE2EResponder {
         }
         let socket: WebSocket;
         try {
-            socket = new WebSocket(`ws://127.0.0.1:${this.localPort}${path}`);
+            socket = new WebSocket(owner ? `${owner.replace(/^http/, 'ws')}${path}` : `ws://127.0.0.1:${this.localPort}${path}`);
         } catch (error) {
             this.send({ t: 'werr', id, message: error instanceof Error ? error.message : String(error) });
             return;
