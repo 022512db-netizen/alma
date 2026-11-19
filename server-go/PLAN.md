@@ -11209,10 +11209,9 @@ handed back to /turn/tool.
   ineffective summary and its emergency truncation; broadcasts, rows,
   summariser transcripts, the next request and the archives against
   c5-turnstart.golden.txt; sabotaged notice text ⇒ red in go mode).
-  persistCompactionResult stays Node's: it writes row by row
-  (updateMessageMetadata, then the indicator), not in one transaction,
-  and its broadcasts go through enrichMessageForBroadcast and
-  toLocaleString, so a Go copy would not be the same rows and frames.
+  persistCompactionResult's planning and broadcasts stay Node's (they go
+  through enrichMessageForBroadcast and toLocaleString); its writes now
+  commit in one Go transaction (the compactpersist entry below).
 - The manual compact route's compactContext (POST
   /api/threads/:id/compact) runs in Go (turns/compaction_manual.go): Node
   keeps the route — the effective messages, the summary model choice, the
