@@ -300,7 +300,7 @@ import {
     TOOL_BROWSER_USER_AGENT,
 } from './network';
 import { settleFinishedStepParts } from './settle-step-parts';
-import { useGoTelegram, telegramFetch, telegramBareFetch, handleGoTelegramRT } from './channels/telegram-wire';
+import { useGoTelegram, useGoTelegramBrain, telegramFetch, telegramBareFetch, handleGoTelegramRT, handleGoTelegramBridge } from './channels/telegram-wire';
 import { useGoDiscord, handleGoDiscordRT } from './channels/discord-wire';
 import { ALMA_ACTIVITY_KEY_HEADER, ALMA_TIMEOUT_HEADER, ALMA_RETRY_ATTEMPTS_HEADER, serviceTierHeader } from './network-hints';
 
@@ -3088,6 +3088,11 @@ delete process.env.ALMA_GO_TEAM_HOST_URL;
 const GO_TELEGRAM_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TELEGRAM_URL) || '';
 delete process.env.ALMA_GO_TELEGRAM_URL;
 if (GO_TELEGRAM_URL) useGoTelegram(GO_TELEGRAM_URL, GO_BRIDGE_SECRET);
+// go-bridge(telegram brain): Go owns the bot's brain as well (mapping, turns,
+// commands, replies), chosen once at startup (server-go/PLAN.md "Channel-bot
+// brains in Go"); ALMA_NODE_TELEGRAM=1 on the Go side keeps it all here.
+useGoTelegramBrain(!!GO_TELEGRAM_URL && process.env.ALMA_GO_TELEGRAM_BRAIN === '1');
+delete process.env.ALMA_GO_TELEGRAM_BRAIN;
 // go-bridge(discord): the Go server runs the Discord bot's gateway shards and
 // sends its REST requests when it says so (server-go/PLAN.md "B20"); the
 // discord.js Client and the bot's brain stay here.
@@ -18090,10 +18095,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         // end go-bridge(team-host)
         // go-bridge(telegram, B19): Go's getUpdates poll hands each batch here,
         // in order, and asks this process to poll itself when it cannot.
-        this.app.post('/__alma_go/telegram-rt', (req, res) => {
+        this.app.post('/__alma_go/telegram-rt', async (req, res) => {
             if (!authorized(req)) return res.status(403).end();
             try {
-                const out = handleGoTelegramRT(asRecord(req.body));
+                const body = asRecord(req.body);
+                const out = body.op === 'bridge' ? await handleGoTelegramBridge(body) : handleGoTelegramRT(body);
                 res.status(out.status).json(out.json);
             } catch (error) {
                 res.status(500).json({ error: error instanceof Error ? error.message : String(error) });

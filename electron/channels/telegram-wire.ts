@@ -166,9 +166,73 @@ export function handleGoTelegramRT(body: Record<string, unknown>): { status: num
     return { status: 400, json: { error: 'unknown op' } };
 }
 
+// --- the bot's brain in Go (server-go/PLAN.md "Channel-bot brains in Go") ---
+//
+// With ALMA_GO_TELEGRAM_BRAIN=1 (set by Go at startup unless
+// ALMA_NODE_TELEGRAM=1), the Go server owns the bot's brain: thread mapping,
+// turn start and steer, slash commands, the model picker, the watchdog and
+// the replies (server-go/internal/telegrambridge). This process keeps the
+// TelegramBot (update preprocessing, media, voice) and answers the brain's
+// calls (op 'bridge' on /__alma_go/telegram-rt).
+
+/** What the Go brain calls on a bot. */
+export interface GoTelegramBrainHost {
+    goBridgeCall(call: string, args: Record<string, unknown>): Promise<unknown>;
+}
+
+let brainMode = false;
+const brains = new Map<string, GoTelegramBrainHost>();
+let brainSeq = 0;
+
+/** Go owns the bot's brain (server.ts, when ALMA_GO_TELEGRAM_BRAIN=1). */
+export function useGoTelegramBrain(on: boolean): void {
+    brainMode = on;
+}
+
+export function goTelegramBrainEnabled(): boolean {
+    return brainMode && !!goBase;
+}
+
+export function registerGoTelegramBrain(host: GoTelegramBrainHost): string {
+    const id = `brain-${++brainSeq}-${Date.now().toString(36)}`;
+    brains.set(id, host);
+    return id;
+}
+
+export function unregisterGoTelegramBrain(id: string): void {
+    brains.delete(id);
+}
+
+/** One op of the bot to the Go brain (/__alma_go/telegram-brain). */
+export async function postGoTelegramBrain(body: Record<string, unknown>): Promise<unknown> {
+    const res = await fetch(`${goBase}/__alma_go/telegram-brain`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': goSecret },
+        body: JSON.stringify(body),
+    });
+    const text = await res.text();
+    if (!res.ok) throw new Error(`telegram-brain ${String(body.op)}: HTTP ${res.status} ${text.slice(0, 300)}`);
+    return text ? JSON.parse(text) : null;
+}
+
+/** The Go brain's call into a bot (op 'bridge' on /__alma_go/telegram-rt). */
+export async function handleGoTelegramBridge(body: Record<string, unknown>): Promise<{ status: number; json: unknown }> {
+    const host = typeof body.id === 'string' ? brains.get(body.id) : undefined;
+    if (!host) return { status: 410, json: { error: 'no such bot' } };
+    const args = body.args && typeof body.args === 'object' && !Array.isArray(body.args) ? (body.args as Record<string, unknown>) : {};
+    try {
+        const result = await host.goBridgeCall(typeof body.call === 'string' ? body.call : '', args);
+        return { status: 200, json: { ok: true, result: result ?? null } };
+    } catch (error) {
+        return { status: 200, json: { ok: false, error: error instanceof Error ? error.message : String(error) } };
+    }
+}
+
 /** Test hook: forget the gate and the polls. */
 export function resetGoTelegramForTest(): void {
     goBase = '';
     goSecret = '';
     polls.clear();
+    brainMode = false;
+    brains.clear();
 }

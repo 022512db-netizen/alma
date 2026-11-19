@@ -185,6 +185,9 @@ export ALMA_TEST_MODELS_DEV=$root/server-go/contract/testdata/models-dev.json
 # Node's plugin update checker (20 s after boot, and GET /api/plugins/updates)
 # fetches the marketplace registry from GitHub: point it at a closed port.
 export ALMA_TEST_PLUGIN_REGISTRY_URL=http://127.0.0.1:9/registry.json
+# The Telegram brain sends a split reply's paragraphs without the human
+# 1–2 s pause between them (both servers read it).
+export ALMA_TEST_TELEGRAM_SPLIT_DELAY_MS=0
 # B29: the generation mirror's `agrees` lines are debug output; the suite
 # proves each read with them (TURNS only; nothing reads them otherwise).
 # B31: no more ALMA_GEN_MIRROR_DEBUG (every read compared). The sampler runs

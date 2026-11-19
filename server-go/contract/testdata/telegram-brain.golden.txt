@@ -1,0 +1,25 @@
+stop idle > POST /api.telegram.org/bot321:ct-brain/sendMessage [content-type=application/json user-agent=node] {"chat_id":4343,"text":"No active generation to stop."}
+stop idle typing false
+threads none > POST /api.telegram.org/bot321:ct-brain/sendMessage [content-type=application/json user-agent=node] {"chat_id":4343,"text":"No conversations yet. Just send a message to start one!"}
+threads none typing false
+short > POST /api.telegram.org/bot321:ct-brain/sendMessage [content-type=application/json user-agent=node] {"chat_id":4343,"text":"answer from the mock."}
+short typing true
+long > POST /api.telegram.org/bot321:ct-brain/sendMessage [content-type=application/json user-agent=node] {"chat_id":4343,"text":"paragraph of a long reply, long enough that the whole answer passes two hundred characters."}
+long > POST /api.telegram.org/bot321:ct-brain/sendMessage [content-type=application/json user-agent=node] {"chat_id":4343,"text":"Second paragraph: the bridge sends each paragraph as its own Telegram message, in order."}
+long > POST /api.telegram.org/bot321:ct-brain/sendMessage [content-type=application/json user-agent=node] {"chat_id":4343,"text":"Third and last paragraph, sent after the second one."}
+long typing true
+threads one > POST /api.telegram.org/bot321:ct-brain/sendMessage [content-type=application/json user-agent=node] {"chat_id":4343,"text":"📋 Your conversations:\n\nTelegram: ct_owner ✅\n\nUse /thread <number> to switch."}
+threads one typing false
+new > POST /api.telegram.org/bot321:ct-brain/sendMessage [content-type=application/json user-agent=node] {"chat_id":4343,"text":"✅ 新对话已创建: \"Second chat\" (继承自 ID…)"}
+new typing false
+threads two > POST /api.telegram.org/bot321:ct-brain/sendMessage [content-type=application/json user-agent=node] {"chat_id":4343,"text":"📋 Your conversations:\n\nSecond chat ✅ | Telegram: ct_owner\n\nUse /thread <number> to switch."}
+threads two typing false
+switch > POST /api.telegram.org/bot321:ct-brain/sendMessage [content-type=application/json user-agent=node] {"chat_id":4343,"text":"✅ 已切换到: \"Telegram: ct_owner\""}
+switch typing false
+threads back > POST /api.telegram.org/bot321:ct-brain/sendMessage [content-type=application/json user-agent=node] {"chat_id":4343,"text":"📋 Your conversations:\n\nSecond chat | Telegram: ct_owner ✅\n\nUse /thread <number> to switch."}
+threads back typing false
+missing > POST /api.telegram.org/bot321:ct-brain/sendMessage [content-type=application/json user-agent=node] {"chat_id":4343,"text":"Thread #9 not found. Use /threads to see available conversations."}
+missing typing false
+unknown > POST /api.telegram.org/bot321:ct-brain/sendMessage [content-type=application/json user-agent=node] {"chat_id":4343,"text":"Unknown command: /frobnicate\nSend /start for help."}
+unknown typing false
+turns 2

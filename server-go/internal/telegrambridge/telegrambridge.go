@@ -1,0 +1,226 @@
+// Package telegrambridge is the Telegram bot's brain in Go: MessageBridge
+// (electron/channels/message-bridge.ts) for a bot whose TelegramBot runs in
+// Node. It owns the chat → thread mapping, starting and steering turns, the
+// slash commands and the model picker, the generation watchdog, the
+// /ws/threads socket and every reply (server-go/PLAN.md "Channel-bot brains
+// in Go").
+//
+// Node keeps the TelegramBot (update preprocessing, media download, voice)
+// and the pieces that need its process: transcription, TTS, the turn's
+// ephemeral context, the reaction and commitment classifiers, media
+// replies, the tool callbacks. The brain calls them through
+// /__alma_go/telegram-rt {op:'bridge', id, call, args} (node.go).
+//
+// Ownership is chosen once, at startup: Go sets ALMA_GO_TELEGRAM_BRAIN=1 on
+// the Node child unless ALMA_NODE_TELEGRAM=1, and only then does Node's
+// MessageBridge hand its messages here (op 'start' registers it).
+package telegrambridge
+
+import (
+	"context"
+	"database/sql"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"sync"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// Path is where Node's MessageBridge hands the brain its bot's input
+// (X-Alma-Go-Secret):
+//
+//	{op:'start', id}                                  → {ok}
+//	{op:'stop', id}                                   → {ok}
+//	{op:'message', id, chatId, userId, text, username, messageId, voiceFileId, imagePaths, topicId}
+//	{op:'command', id, chatId, userId, command, args}
+//	{op:'callback', id, callbackQueryId, chatId, userId, data, messageId}
+//	{op:'voice-sent', id, threadId}                   (the SendVoice tool spoke)
+const Path = "/__alma_go/telegram-brain"
+
+// EnvBrain is the child env that hands Node's MessageBridge to this brain.
+const EnvBrain = "ALMA_GO_TELEGRAM_BRAIN"
+
+// Enabled is the kill switch: ALMA_NODE_TELEGRAM=1 keeps the whole bot —
+// brain, Bot API wire and poll — in Node.
+func Enabled() bool { return os.Getenv("ALMA_NODE_TELEGRAM") != "1" }
+
+// Config is what the brain needs of the server.
+type Config struct {
+	DB       func() *sql.DB
+	Settings func(ctx context.Context) (*jsonx.Object, error)
+	// RT calls Node's /__alma_go/telegram-rt (nodebridge.TelegramRT).
+	RT    func(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error)
+	WSURL func() string
+	Logf  func(format string, args ...any)
+}
+
+// Service holds the bots Node has handed over, by id.
+type Service struct {
+	cfg  Config
+	mu   sync.Mutex
+	bots map[string]*Bot
+}
+
+func New(cfg Config) *Service {
+	if cfg.Logf == nil {
+		cfg.Logf = log.Printf
+	}
+	return &Service{cfg: cfg, bots: map[string]*Bot{}}
+}
+
+func (s *Service) bot(id string) *Bot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.bots[id]
+}
+
+// ServeNode answers Path.
+func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
+	data, err := io.ReadAll(io.LimitReader(r.Body, 8<<20))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	v, err := jsonx.Parse(data)
+	body, ok := jsonx.AsObject(v)
+	if err != nil || !ok {
+		http.Error(w, "bad body", http.StatusBadRequest)
+		return
+	}
+	id := str(body.Val("id"))
+	op := str(body.Val("op"))
+	switch op {
+	case "start":
+		b := newBot(s, id)
+		s.mu.Lock()
+		old := s.bots[id]
+		s.bots[id] = b
+		s.mu.Unlock()
+		if old != nil {
+			old.stop()
+		}
+		b.start()
+	case "stop":
+		s.mu.Lock()
+		b := s.bots[id]
+		delete(s.bots, id)
+		s.mu.Unlock()
+		if b != nil {
+			b.stop()
+		}
+	case "message", "command", "callback", "voice-sent":
+		b := s.bot(id)
+		if b == nil {
+			http.Error(w, `{"error":"no such bot"}`, http.StatusGone)
+			return
+		}
+		if op == "voice-sent" {
+			b.voiceSent(str(body.Val("threadId")))
+			break
+		}
+		// MessageBridge's handlers are fire-and-forget on the TelegramBot
+		// side; answer now and run the handler on its own.
+		go func() {
+			defer func() {
+				if p := recover(); p != nil {
+					s.cfg.Logf("[TelegramBrain] %s handler panic: %v", op, p)
+				}
+			}()
+			switch op {
+			case "message":
+				b.handleMessage(inboundMessage{
+					chatID:      num(body.Val("chatId")),
+					userID:      num(body.Val("userId")),
+					text:        str(body.Val("text")),
+					username:    str(body.Val("username")),
+					messageID:   num(body.Val("messageId")),
+					voiceFileID: str(body.Val("voiceFileId")),
+					imagePaths:  strList(body.Val("imagePaths")),
+					topicID:     num(body.Val("topicId")),
+				})
+			case "command":
+				b.handleCommand(num(body.Val("chatId")), num(body.Val("userId")), str(body.Val("command")), str(body.Val("args")))
+			case "callback":
+				b.handleCallbackQuery(str(body.Val("callbackQueryId")), num(body.Val("chatId")), str(body.Val("data")), num(body.Val("messageId")))
+			}
+		}()
+	default:
+		http.Error(w, "unknown op", http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write([]byte(`{"ok":true}`))
+}
+
+// Close stops every bot (server shutdown).
+func (s *Service) Close() {
+	s.mu.Lock()
+	bots := s.bots
+	s.bots = map[string]*Bot{}
+	s.mu.Unlock()
+	for _, b := range bots {
+		b.stop()
+	}
+}
+
+// --- small JSON helpers ---
+
+func str(v any) string {
+	s, _ := v.(string)
+	return s
+}
+
+// num is a JS number field as int64 (0: absent — Telegram ids are never 0).
+func num(v any) int64 {
+	f, ok := v.(float64)
+	if !ok {
+		return 0
+	}
+	return int64(f)
+}
+
+func strList(v any) []string {
+	a, ok := v.([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]string, 0, len(a))
+	for _, e := range a {
+		if s, ok := e.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// opt is a JS optional number argument: undefined (null on the wire) for 0.
+func opt(n int64) any {
+	if n == 0 {
+		return nil
+	}
+	return n
+}
+
+func get(v any, keys ...string) any {
+	for _, k := range keys {
+		o, ok := jsonx.AsObject(v)
+		if !ok {
+			return nil
+		}
+		v = o.Val(k)
+	}
+	return v
+}
+
+func obj(kv ...any) *jsonx.Object {
+	o := jsonx.NewObject()
+	for i := 0; i+1 < len(kv); i += 2 {
+		o.Set(kv[i].(string), kv[i+1])
+	}
+	return o
+}
+
+func nowMS() int64 { return time.Now().UnixMilli() }

@@ -112,6 +112,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/team"
 	"github.com/yetone/alma/server-go/internal/teamhost"
 	"github.com/yetone/alma/server-go/internal/telegram"
+	"github.com/yetone/alma/server-go/internal/telegrambridge"
 	"github.com/yetone/alma/server-go/internal/terminal"
 	"github.com/yetone/alma/server-go/internal/testworkspaceroute"
 	"github.com/yetone/alma/server-go/internal/themes"
@@ -182,6 +183,7 @@ type Server struct {
 	RelayOAuth *mobilerelay.OAuth       // the relay sign-in flow (B80); nil while Node owns it
 	TeamHost   *teamhost.Runtime        // nil while Node owns the team listener and relay
 	Telegram   *telegram.Runtime        // the Telegram wire, poll and settings routes (B19)
+	TelegramBrain *telegrambridge.Service // the Telegram bot's MessageBridge, unless ALMA_NODE_TELEGRAM=1
 	Discord    *discord.Runtime         // the Discord gateway shards and REST wire (B20)
 	Crystal    *crystal.Service         // 结晶 routes and turn-end extractor (B21)
 	Briefs     *threadbriefs.Service    // the brief pipeline (B85)
@@ -687,6 +689,17 @@ func New(cfg Config) *Server {
 	// getUpdates poll run here (the wire is served only while the group is on).
 	s.Telegram = telegram.New(telegram.Config{DB: s.DB, RT: s.Bridge.TelegramRT, Gone: nodebridge.ErrTelegramGone, Logf: log.Printf})
 	s.Telegram.Register(r)
+	// The bot's brain (MessageBridge) runs here too unless ALMA_NODE_TELEGRAM=1
+	// (internal/telegrambridge; ownership is fixed at startup by the child env).
+	if telegrambridge.Enabled() {
+		s.TelegramBrain = telegrambridge.New(telegrambridge.Config{
+			DB:       s.DB,
+			Settings: s.Settings.Stored,
+			RT:       s.Bridge.TelegramBridge,
+			WSURL:    func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
+			Logf:     log.Printf,
+		})
+	}
 	// B20: Node's DiscordBot and discord.js Client keep the brain; the
 	// gateway WebSocket and the REST requests run here (served only while
 	// the group is on).
@@ -983,6 +996,9 @@ func (s *Server) Run(ctx context.Context) error {
 	if s.TeamHost != nil {
 		s.TeamHost.Close()
 	}
+	if s.TelegramBrain != nil {
+		s.TelegramBrain.Close()
+	}
 	if s.Telegram != nil {
 		s.Telegram.Close()
 	}
@@ -1191,6 +1207,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.TeamHost != nil && r.Method == http.MethodPost && r.URL.Path == teamhost.NodeBridgePath && s.fromNode(r) {
 		s.openDB() // the relay dial reads the network settings
 		s.TeamHost.ServeNode(w, r)
+		return
+	}
+	if s.TelegramBrain != nil && s.Registry.Enabled(telegram.Group) && r.Method == http.MethodPost && r.URL.Path == telegrambridge.Path && s.fromNode(r) {
+		s.openDB()
+		s.TelegramBrain.ServeNode(w, r)
 		return
 	}
 	if s.Telegram != nil && s.Registry.Enabled(telegram.Group) && (r.URL.Path == telegram.NodeBridgePath || r.URL.Path == telegram.WirePath) && s.fromNode(r) {
