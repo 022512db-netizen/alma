@@ -406,7 +406,7 @@ import { persistBinaryAttachment } from './attachmentPersistence';
 import { withSanitizedModelMessages } from './modelMessageSanitizer';
 import { steeringModelMessages } from './steeringModelMessages';
 import { GO_COMPLETION_PROVIDER_TYPES, registerGoCompletionsBridge } from './go-completions-bridge';
-import { useGoSubagents, useGoSubagentNativeTools } from './go-subagent-bridge';
+import { goModelAdmissionType, useGoSubagents, useGoSubagentNativeTools } from './go-subagent-bridge';
 import { goTasksMirrorOn, startGoTasksMirror } from './go-tasks-mirror';
 import { goTaskOp } from './go-task-bridge';
 import { goTaskRunOp } from './go-task-run';
@@ -3186,7 +3186,9 @@ function goModelAdmission(providerId: string): { provider: Record<string, unknow
     if (providerRegistry.isPluginProvider(providerId)) return { blocker: 'plugin-provider' };
     const provider = databaseService.getProviderByIdFromDatabaseOnly(providerId) as any;
     if (!provider || !provider.enabled) return { blocker: 'provider-unavailable' };
-    if (!GO_COMPLETION_PROVIDER_TYPES.has(provider.type)) return { blocker: `provider-type:${provider.type}` };
+    if (!goModelAdmissionType(provider.type, GO_COMPLETION_PROVIDER_TYPES)) return { blocker: `provider-type:${provider.type}` };
+    // createAzure needs the resource endpoint; both getAIModels throw without one.
+    if (provider.type === 'azure' && !provider.baseURL) return { blocker: 'azure-no-base-url' };
     if (provider.type === 'custom' && !goTurnCustomHeadersPortable(provider.customHeaders)) return { blocker: 'custom-headers-shape' };
     if (provider.type === 'custom' && !provider.baseURL) return { blocker: 'custom-no-base-url' };
     const proxy = getNetworkSettings().proxy;

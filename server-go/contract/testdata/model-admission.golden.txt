@@ -1,0 +1,232 @@
+deepseek pinned subagent requests=2
+deepseek pinned req0 path=/v1/chat/completions keys=messages,model,stream,stream_options,tool_choice,tools
+deepseek pinned req0 headers authorization=Bearer ct-key content-type=application/json
+deepseek pinned req0 model="mock-deepseek"
+deepseek pinned req0 stream=true
+deepseek pinned req0 stream_options={"include_usage":true}
+deepseek pinned req0 tool_choice="auto"
+deepseek pinned req0 messages system(text) user(text)
+deepseek pinned req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+deepseek pinned req1 path=/v1/chat/completions keys=messages,model,stream,stream_options,tool_choice,tools
+deepseek pinned req1 headers authorization=Bearer ct-key content-type=application/json
+deepseek pinned req1 model="mock-deepseek"
+deepseek pinned req1 stream=true
+deepseek pinned req1 stream_options={"include_usage":true}
+deepseek pinned req1 tool_choice="auto"
+deepseek pinned req1 messages system(text) user(text) assistant(text)[tool_calls=1] tool(text)
+deepseek pinned req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+deepseek pinned parent result carries subagent text=true rows=3
+deepseek inherited subagent requests=2
+deepseek inherited req0 path=/v1/chat/completions keys=messages,model,stream,stream_options,tool_choice,tools
+deepseek inherited req0 headers authorization=Bearer ct-key content-type=application/json
+deepseek inherited req0 model="mock-deepseek"
+deepseek inherited req0 stream=true
+deepseek inherited req0 stream_options={"include_usage":true}
+deepseek inherited req0 tool_choice="auto"
+deepseek inherited req0 messages system(text) user(text)
+deepseek inherited req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+deepseek inherited req1 path=/v1/chat/completions keys=messages,model,stream,stream_options,tool_choice,tools
+deepseek inherited req1 headers authorization=Bearer ct-key content-type=application/json
+deepseek inherited req1 model="mock-deepseek"
+deepseek inherited req1 stream=true
+deepseek inherited req1 stream_options={"include_usage":true}
+deepseek inherited req1 tool_choice="auto"
+deepseek inherited req1 messages system(text) user(text) assistant(text)[tool_calls=1] tool(text)
+deepseek inherited req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+deepseek inherited parent result carries subagent text=true rows=3
+openrouter pinned subagent requests=2
+openrouter pinned req0 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+openrouter pinned req0 headers authorization=Bearer ct-key content-type=application/json
+openrouter pinned req0 model="mock-openrouter"
+openrouter pinned req0 stream=true
+openrouter pinned req0 tool_choice="auto"
+openrouter pinned req0 messages system(text) user(text)
+openrouter pinned req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+openrouter pinned req1 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+openrouter pinned req1 headers authorization=Bearer ct-key content-type=application/json
+openrouter pinned req1 model="mock-openrouter"
+openrouter pinned req1 stream=true
+openrouter pinned req1 tool_choice="auto"
+openrouter pinned req1 messages system(text) user(text) assistant[tool_calls=1] tool(text)
+openrouter pinned req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+openrouter pinned parent result carries subagent text=true rows=3
+openrouter inherited subagent requests=2
+openrouter inherited req0 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+openrouter inherited req0 headers authorization=Bearer ct-key content-type=application/json
+openrouter inherited req0 model="mock-openrouter"
+openrouter inherited req0 stream=true
+openrouter inherited req0 tool_choice="auto"
+openrouter inherited req0 messages system(text) user(text)
+openrouter inherited req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+openrouter inherited req1 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+openrouter inherited req1 headers authorization=Bearer ct-key content-type=application/json
+openrouter inherited req1 model="mock-openrouter"
+openrouter inherited req1 stream=true
+openrouter inherited req1 tool_choice="auto"
+openrouter inherited req1 messages system(text) user(text) assistant[tool_calls=1] tool(text)
+openrouter inherited req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+openrouter inherited parent result carries subagent text=true rows=3
+moonshot pinned subagent requests=2
+moonshot pinned req0 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+moonshot pinned req0 headers authorization=Bearer ct-key content-type=application/json
+moonshot pinned req0 model="mock-moonshot"
+moonshot pinned req0 stream=true
+moonshot pinned req0 tool_choice="auto"
+moonshot pinned req0 messages system(text) user(text)
+moonshot pinned req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+moonshot pinned req1 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+moonshot pinned req1 headers authorization=Bearer ct-key content-type=application/json
+moonshot pinned req1 model="mock-moonshot"
+moonshot pinned req1 stream=true
+moonshot pinned req1 tool_choice="auto"
+moonshot pinned req1 messages system(text) user(text) assistant[tool_calls=1] tool(text)
+moonshot pinned req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+moonshot pinned parent result carries subagent text=true rows=3
+moonshot inherited subagent requests=2
+moonshot inherited req0 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+moonshot inherited req0 headers authorization=Bearer ct-key content-type=application/json
+moonshot inherited req0 model="mock-moonshot"
+moonshot inherited req0 stream=true
+moonshot inherited req0 tool_choice="auto"
+moonshot inherited req0 messages system(text) user(text)
+moonshot inherited req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+moonshot inherited req1 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+moonshot inherited req1 headers authorization=Bearer ct-key content-type=application/json
+moonshot inherited req1 model="mock-moonshot"
+moonshot inherited req1 stream=true
+moonshot inherited req1 tool_choice="auto"
+moonshot inherited req1 messages system(text) user(text) assistant[tool_calls=1] tool(text)
+moonshot inherited req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+moonshot inherited parent result carries subagent text=true rows=3
+volcengine pinned subagent requests=2
+volcengine pinned req0 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+volcengine pinned req0 headers authorization=Bearer ct-key content-type=application/json
+volcengine pinned req0 model="mock-volcengine"
+volcengine pinned req0 stream=true
+volcengine pinned req0 tool_choice="auto"
+volcengine pinned req0 messages system(text) user(text)
+volcengine pinned req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+volcengine pinned req1 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+volcengine pinned req1 headers authorization=Bearer ct-key content-type=application/json
+volcengine pinned req1 model="mock-volcengine"
+volcengine pinned req1 stream=true
+volcengine pinned req1 tool_choice="auto"
+volcengine pinned req1 messages system(text) user(text) assistant[tool_calls=1] tool(text)
+volcengine pinned req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+volcengine pinned parent result carries subagent text=true rows=3
+volcengine inherited subagent requests=2
+volcengine inherited req0 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+volcengine inherited req0 headers authorization=Bearer ct-key content-type=application/json
+volcengine inherited req0 model="mock-volcengine"
+volcengine inherited req0 stream=true
+volcengine inherited req0 tool_choice="auto"
+volcengine inherited req0 messages system(text) user(text)
+volcengine inherited req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+volcengine inherited req1 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+volcengine inherited req1 headers authorization=Bearer ct-key content-type=application/json
+volcengine inherited req1 model="mock-volcengine"
+volcengine inherited req1 stream=true
+volcengine inherited req1 tool_choice="auto"
+volcengine inherited req1 messages system(text) user(text) assistant[tool_calls=1] tool(text)
+volcengine inherited req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+volcengine inherited parent result carries subagent text=true rows=3
+zai-coding-plan pinned subagent requests=2
+zai-coding-plan pinned req0 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+zai-coding-plan pinned req0 headers authorization=Bearer ct-key content-type=application/json
+zai-coding-plan pinned req0 model="mock-zai-coding-plan"
+zai-coding-plan pinned req0 stream=true
+zai-coding-plan pinned req0 tool_choice="auto"
+zai-coding-plan pinned req0 messages system(text) user(text)
+zai-coding-plan pinned req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+zai-coding-plan pinned req1 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+zai-coding-plan pinned req1 headers authorization=Bearer ct-key content-type=application/json
+zai-coding-plan pinned req1 model="mock-zai-coding-plan"
+zai-coding-plan pinned req1 stream=true
+zai-coding-plan pinned req1 tool_choice="auto"
+zai-coding-plan pinned req1 messages system(text) user(text) assistant[tool_calls=1] tool(text)
+zai-coding-plan pinned req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+zai-coding-plan pinned parent result carries subagent text=true rows=3
+zai-coding-plan inherited subagent requests=2
+zai-coding-plan inherited req0 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+zai-coding-plan inherited req0 headers authorization=Bearer ct-key content-type=application/json
+zai-coding-plan inherited req0 model="mock-zai-coding-plan"
+zai-coding-plan inherited req0 stream=true
+zai-coding-plan inherited req0 tool_choice="auto"
+zai-coding-plan inherited req0 messages system(text) user(text)
+zai-coding-plan inherited req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+zai-coding-plan inherited req1 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+zai-coding-plan inherited req1 headers authorization=Bearer ct-key content-type=application/json
+zai-coding-plan inherited req1 model="mock-zai-coding-plan"
+zai-coding-plan inherited req1 stream=true
+zai-coding-plan inherited req1 tool_choice="auto"
+zai-coding-plan inherited req1 messages system(text) user(text) assistant[tool_calls=1] tool(text)
+zai-coding-plan inherited req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+zai-coding-plan inherited parent result carries subagent text=true rows=3
+kimi-coding-plan pinned subagent requests=2
+kimi-coding-plan pinned req0 path=/v1/messages keys=max_tokens,messages,model,stream,system,tool_choice,tools
+kimi-coding-plan pinned req0 headers x-api-key=ct-key anthropic-beta=interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14 anthropic-version=2023-06-01 content-type=application/json
+kimi-coding-plan pinned req0 max_tokens=4096
+kimi-coding-plan pinned req0 model="mock-kimi-coding-plan"
+kimi-coding-plan pinned req0 stream=true
+kimi-coding-plan pinned req0 tool_choice={"type":"auto"}
+kimi-coding-plan pinned req0 messages user(text)
+kimi-coding-plan pinned req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+kimi-coding-plan pinned req1 path=/v1/messages keys=max_tokens,messages,model,stream,system,tool_choice,tools
+kimi-coding-plan pinned req1 headers x-api-key=ct-key anthropic-beta=interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14 anthropic-version=2023-06-01 content-type=application/json
+kimi-coding-plan pinned req1 max_tokens=4096
+kimi-coding-plan pinned req1 model="mock-kimi-coding-plan"
+kimi-coding-plan pinned req1 stream=true
+kimi-coding-plan pinned req1 tool_choice={"type":"auto"}
+kimi-coding-plan pinned req1 messages user(text) assistant(tool_use) user(tool_result)
+kimi-coding-plan pinned req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+kimi-coding-plan pinned parent result carries subagent text=true rows=3
+kimi-coding-plan inherited subagent requests=2
+kimi-coding-plan inherited req0 path=/v1/messages keys=max_tokens,messages,model,stream,system,tool_choice,tools
+kimi-coding-plan inherited req0 headers x-api-key=ct-key anthropic-beta=interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14 anthropic-version=2023-06-01 content-type=application/json
+kimi-coding-plan inherited req0 max_tokens=4096
+kimi-coding-plan inherited req0 model="mock-kimi-coding-plan"
+kimi-coding-plan inherited req0 stream=true
+kimi-coding-plan inherited req0 tool_choice={"type":"auto"}
+kimi-coding-plan inherited req0 messages user(text)
+kimi-coding-plan inherited req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+kimi-coding-plan inherited req1 path=/v1/messages keys=max_tokens,messages,model,stream,system,tool_choice,tools
+kimi-coding-plan inherited req1 headers x-api-key=ct-key anthropic-beta=interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14 anthropic-version=2023-06-01 content-type=application/json
+kimi-coding-plan inherited req1 max_tokens=4096
+kimi-coding-plan inherited req1 model="mock-kimi-coding-plan"
+kimi-coding-plan inherited req1 stream=true
+kimi-coding-plan inherited req1 tool_choice={"type":"auto"}
+kimi-coding-plan inherited req1 messages user(text) assistant(tool_use) user(tool_result)
+kimi-coding-plan inherited req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+kimi-coding-plan inherited parent result carries subagent text=true rows=3
+ollama pinned subagent requests=2
+ollama pinned req0 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+ollama pinned req0 headers authorization=Bearer ct-key content-type=application/json
+ollama pinned req0 model="mock-ollama"
+ollama pinned req0 stream=true
+ollama pinned req0 tool_choice="auto"
+ollama pinned req0 messages system(text) user(text)
+ollama pinned req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+ollama pinned req1 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+ollama pinned req1 headers authorization=Bearer ct-key content-type=application/json
+ollama pinned req1 model="mock-ollama"
+ollama pinned req1 stream=true
+ollama pinned req1 tool_choice="auto"
+ollama pinned req1 messages system(text) user(text) assistant[tool_calls=1] tool(text)
+ollama pinned req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+ollama pinned parent result carries subagent text=true rows=3
+ollama inherited subagent requests=2
+ollama inherited req0 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+ollama inherited req0 headers authorization=Bearer ct-key content-type=application/json
+ollama inherited req0 model="mock-ollama"
+ollama inherited req0 stream=true
+ollama inherited req0 tool_choice="auto"
+ollama inherited req0 messages system(text) user(text)
+ollama inherited req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+ollama inherited req1 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+ollama inherited req1 headers authorization=Bearer ct-key content-type=application/json
+ollama inherited req1 model="mock-ollama"
+ollama inherited req1 stream=true
+ollama inherited req1 tool_choice="auto"
+ollama inherited req1 messages system(text) user(text) assistant[tool_calls=1] tool(text)
+ollama inherited req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+ollama inherited parent result carries subagent text=true rows=3

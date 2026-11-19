@@ -7,6 +7,7 @@ import {
     answerGoSubagentCall,
     goSubagentError,
     goSubagentFinalResult,
+    goModelAdmissionType,
     goSubagentNativeTools,
     resolveGoSubagentProvider,
     runSubagentInGo,
@@ -224,5 +225,18 @@ describe('go-subagent-bridge', () => {
         expect(resolveGoSubagentProvider('p')).toEqual({ blocker: 'off' });
         useGoSubagents('http://x', 's', () => ({ blocker: 'plugin-provider' }));
         expect(resolveGoSubagentProvider('p')).toEqual({ blocker: 'plugin-provider' });
+    });
+
+    it('admits the provider types Go builds as both getAIModels do', () => {
+        const completion = new Set(['custom', 'openai', 'anthropic']);
+        for (const type of ['custom', 'openai', 'anthropic', 'deepseek', 'azure', 'openrouter', 'moonshot', 'volcengine', 'zai-coding-plan', 'kimi-coding-plan', 'ollama']) {
+            expect(goModelAdmissionType(type, completion, {}), type).toBe(true);
+        }
+        for (const type of ['google', 'cloudflare-ai-gateway', 'opencode-go', 'claude-subscription', 'aihubmix', 'copilot', 'acp', 'unknown']) {
+            expect(goModelAdmissionType(type, completion, {}), type).toBe(false);
+        }
+        // ALMA_NODE_MODEL_ADMISSION=1: only the completions bridge's types.
+        expect(goModelAdmissionType('deepseek', completion, { ALMA_NODE_MODEL_ADMISSION: '1' })).toBe(false);
+        expect(goModelAdmissionType('custom', completion, { ALMA_NODE_MODEL_ADMISSION: '1' })).toBe(true);
     });
 });

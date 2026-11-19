@@ -12,6 +12,35 @@ import { safeValidateTypes } from '@ai-sdk/provider-utils';
 import type { ModelMessage, ToolSet } from 'ai';
 import { toWire } from './go-turn-bridge';
 
+/**
+ * go-bridge(model admission): the provider types beyond the completions
+ * bridge's whose model ai-model.ts's getRawAIModel (a preferred subagent
+ * model, a summary model) and server.ts's getAIModel (the parent turn's
+ * model a subagent inherits) build alike, and Go's typedModel builds the
+ * same way (server-go/PLAN.md "goModelAdmission widened"). Not here: google
+ * (only ai-model.ts adds the thinkingLevel fallback), cloudflare-ai-gateway
+ * (ai-model.ts throws), opencode-go and claude-subscription (a session id
+ * that depends on which object Node uses), aihubmix (Node's catalog lookup;
+ * server.ts's 128K beta header), copilot (token owner). ALMA_NODE_MODEL_ADMISSION=1
+ * keeps them in Node.
+ */
+export const GO_ADMISSION_TYPED_PROVIDER_TYPES: ReadonlySet<string> = new Set([
+    'deepseek',
+    'azure',
+    'openrouter',
+    'moonshot',
+    'volcengine',
+    'zai-coding-plan',
+    'kimi-coding-plan',
+    'ollama',
+]);
+
+/** Whether goModelAdmission lets Go build this provider type's model. */
+export function goModelAdmissionType(type: string, completionTypes: ReadonlySet<string>, env: Record<string, string | undefined> = process.env): boolean {
+    if (completionTypes.has(type)) return true;
+    return env.ALMA_NODE_MODEL_ADMISSION !== '1' && GO_ADMISSION_TYPED_PROVIDER_TYPES.has(type);
+}
+
 /** What the Go server needs to build a provider's model, or why it cannot. */
 export type GoSubagentProvider = { provider: Record<string, unknown>; providerType: string } | { blocker: string };
 
