@@ -13013,3 +13013,34 @@ the log), go-proxy passed and kill-switch (`ALMA_NODE_WEIXIN=1`, no brain
 lines) passed. Sabotage: with Go no longer stripping the early-sent text
 from the final reply, go mode fails at "tool" (`Let me check that
 first.\nChecked: …` instead of `Checked: …`). Restored.
+
+## What still needs Node (inventory, 2026-11-19, Node 7a0760b3e)
+
+Every place where a Go-driven turn or route still calls into Node, with
+its class: **1** portable now (pure logic Go can mirror, or a pattern
+already proven elsewhere); **2** portable with a narrow callback (Go owns
+the flow, Node answers one call); **3** stays in Node, with the reason.
+Order inside a class is by how many turns it keeps out of Go.
+
+| Piece | Where Node is reached | Class | Notes |
+| --- | --- | --- | --- |
+| goModelAdmission: deepseek, azure, openrouter, moonshot, volcengine, zai-coding-plan, kimi-coding-plan, ollama | Task subagents and compaction summaries on these providers run their model loop / summary in Node (`provider-type:*`) | 1 | ai-model.ts's getRawAIModel and server.ts's getAIModel build these the same way, and Go's typedModel already builds them for turns. Ported below ("goModelAdmission widened"). |
+| goModelAdmission: google | same | 2 | ai-model.ts (a preferred subagent model, a summary model) wraps the fetch in the thinkingLevel fallback, server.ts's turn model (the parent model a subagent inherits) does not; Go cannot tell which object Node would have used without Node saying so. |
+| goModelAdmission: cloudflare-ai-gateway | same | 2 | ai-model.ts throws "Unsupported provider type" for it; a Go build would succeed where Node fails. Needs Node to say which source the model came from. |
+| goModelAdmission: opencode-go, claude-subscription | same | 2 | the model depends on a session id (x-opencode-session / the per-thread metadata.user_id) that differs between the parent's model (threadId) and ai-model.ts's (none / 'alma-default'). |
+| goModelAdmission: aihubmix | same | 2 | the AIHubMix catalog lookup is Node's, and only server.ts adds the 128K anthropic-beta header. |
+| goModelAdmission: copilot | same | 2 | Copilot tokens: Go builds the turn model only while it owns them (B101). |
+| goModelAdmission: plugin, ACP providers | subagents in Node; compaction already lends Node's model (C9) | 3 | plugin runtime (getSDKConfig/fetch live in the plugin host); ACP agents are processes. |
+| PUT /api/threads/:id/goal, the opening turn | setGoalCore → startGoalTurn → Node's generateChatResponse, so the first goal turn streams in Node | 1 | the continuation already starts from Go (62419b567: genreg.ClaimIdle + threads.StartTurn); the opening turn can take the same path. |
+| Semantic search in /turn/prepare (activity digest for a non-greeting, memory retrieval's embedder) | the embedder object in Node | 1 / 3 | 1 for an API embedding provider (internal/embeddings already calls them); 3 for the local transformers.js model. |
+| MCP tool schemas | prepare sends each MCP tool's definition | 1 | jsonSchemaToZod → zod → JSON Schema is a lossy but pure round trip; Go can mirror it with a recorded golden. Turns already stream in Go, so this only saves prepare work. |
+| Models without function calling (`b3:no-function-calling`) | Node adopts the turn (hermesToolMiddleware) | 1, deferred | @ai-sdk-tool/parser's hermes middleware is pure JS (prompt rewrite + XML tool-call parse), but a large surface whose exact text is hard to match; earlier decision (B3) keeps it in Node. Low turn share. |
+| recordError | /turn/trace rebuilds the JS error for agentTracingService | 2 | the error name and cause chain come from the JS SDK's error classes; Go's TurnError would need to carry them. Already one narrow call. |
+| rearview (provider visit, turn end) | Node memory ledger, Node its only writer | 2 | Go would own the ledger; Node's own turns (and subagents) append over a bridge op. |
+| Telegram `handleUpdate` preprocessing | telegram-rt ops | 2 | group detection's LLM queue (a model Node may build: plugin providers), media downloads and owner learning are portable; voice transcription needs the local whisper/sherpa runtime (3). |
+| Presentation create / render tools | tools/presentation.ts in Node | 2 / 3 | the create/edit state store is plain JSON (2: Go writes, Node renders); rendering and export use pptxgenjs (3: JS-only library). The catalog tools are Go's already. |
+| ACP: subagent sessions, approval/question dialogs, tool part store | cleanupSessionForProvider, /__alma_go/acp-hooks | 2 | turns' agents are Go's (B102); the dialogs are Node's UI state, reached by one call. |
+| TTS (Read Aloud, Telegram voice) | tts group | 3 | sherpa-onnx-node and the MLX engine workers (native runtimes). |
+| Local embeddings | B81 download op, embedder | 3 | @huggingface/transformers (transformers.js, onnxruntime-node). |
+| Plugin tools and hooks | /turn/tool, plugin hooks | 3 | plugin runtime: the plugins' JS runs in Node's plugin host. |
+| Attachment conversion (DOCX, PDF) | recordTurnAttachments / processFilePartsToText | 3 | mammoth and the PDF reader are JS libraries. |
