@@ -262,6 +262,9 @@ func (l *listener) serveNative(w http.ResponseWriter, r *http.Request) bool {
 		case "/api/team/me":
 			return l.updateMe(w, r)
 		}
+		if id, ok := segment(rawPath(r), "/api/team/channels/", "/submit"); ok {
+			return l.submit(w, r, id)
+		}
 	}
 	if hasBody(r) {
 		return false

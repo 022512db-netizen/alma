@@ -1,0 +1,28 @@
+gallery url -> 400 {"error":"Images must be sent inline"}
+no channel -> 404 {"error":"Not a team channel"}
+archived -> 409 {"error":"This channel is archived"}
+files object -> 400 {"error":"files must be an array"}
+seven files -> 400 {"error":"At most 6 images per post"}
+null file -> 400 {"error":"Bad file part"}
+string file -> 400 {"error":"Bad file part"}
+no media type -> 400 {"error":"Bad file part"}
+text media type -> 400 {"error":"Only images can be posted to a channel"}
+not base64 -> 400 {"error":"Image must be a data: URL"}
+too large -> 413 {"error":"Image too large"}
+blank -> 400 {"error":"Empty submission"}
+null text -> 400 {"error":"Empty submission"}
+no body -> 400 {"error":"Empty submission"}
+too long -> 413 {"error":"Submission too long"}
+quote without target -> 400 {"error":"A quote needs a reply target"}
+quote too long -> 413 {"error":"Quote too long"}
+bad file before empty -> 400 {"error":"Image must be a data: URL"}
+number text -> 500 {"error":"(n.text ?? \"\").trim is not a function"}
+unauth -> 401 {"error":"Unauthorized"}
+archived unauth -> 401 {"error":"Unauthorized"}
+rows after refusals: 0
+accepted -> 200 {"asked":false,"steered":false,"reason":"not_addressed"}
+accepted %2D id -> 200 {"asked":false,"steered":false,"reason":"not_addressed"}
+frame message_added {"id":"<ID>","metadata":{"depth":0,"sentAtTimeZone":"Europe/Berlin","slotId":"<ID>","source":"team","submittedAt":"<T>","teamAuthor":{"avatar":null,"memberId":"<MEMBER>","name":"CT Submitter"},"versionCount":1,"versionIndex":0},"parts":[{"text":"hello team","type":"text"},{"filename":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","mediaType":"image/png","type":"file","url":"/api/team/files/<FILE>"}],"role":"user","threadId":"<CH>","timestamp":"<T>"}
+frame message_added {"id":"<ID>","metadata":{"depth":1,"quote":"the passage","replyToSlotId":"slot-x","sentAtTimeZone":"unknown","slotId":"<ID>","source":"team","submittedAt":"<T>","teamAuthor":{"avatar":null,"memberId":"<MEMBER>","name":"CT Submitter"},"versionCount":1,"versionIndex":0},"parts":[{"text":"second","type":"text"}],"role":"user","threadId":"<CH>","timestamp":"<T>"}
+audit channel.submit {"threadId":"<CH>","chars":10,"files":1,"ask":false,"reason":"not_addressed"}
+audit channel.submit {"threadId":"<CH>","chars":6,"files":0,"ask":false,"reason":"not_addressed"}

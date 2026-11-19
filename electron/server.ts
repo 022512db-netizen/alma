@@ -200,7 +200,7 @@ import { TeamCore } from './team/core';
 import { TeamClient } from './team/client';
 import { registerTeamRoutes, readTeamForGo, writeTeamForGo, DEFAULT_TEAM_PORT, type TeamApiDeps, type TeamHostSettings, type TeamRelayStatus } from './team/api';
 import { gravatarHash as teamGravatarHash, getMember as getTeamMember } from './team/service';
-import { readTeamListenerForGo } from './team/host';
+import { readTeamListenerForGo, submitTeamListenerForGo } from './team/host';
 import { initCrystalExtractor, scheduleCrystalExtraction } from './crystal/extractor';
 import { crystalTurnEnd, registerCrystalGoBridge } from './crystal/goBridge';
 import { briefTurnEnd } from './threadBrief/goBridge';
@@ -18178,6 +18178,15 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         const out = readTeamListenerForGo(this.teamCore, body);
                         // `me` ran membersChanged: its broadcast reaches Go before the answer.
                         if (body.op === 'me') await goTeam.host?.flushed();
+                        return res.json(out);
+                    }
+                    case 'submit': {
+                        // Go read the body, authenticated the member and answered the refusals
+                        // (ALMA_NODE_TEAM_HOST_SUBMIT unset); TeamCore.submit writes and may start a turn.
+                        if (!this.teamCore) return res.status(503).json({ error: 'team not initialized' });
+                        const out = await submitTeamListenerForGo(this.teamCore, body);
+                        // The message_added fan-out reaches Go's member sockets before the answer.
+                        await goTeam.host?.flushed();
                         return res.json(out);
                     }
                     case 'members-changed':

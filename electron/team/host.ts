@@ -309,25 +309,8 @@ export class TeamHostListener implements TeamHostLike {
 
         app.post('/api/team/channels/:id/submit', auth, async (req: MemberRequest, res) => {
             try {
-                const { text, replyToSlotId, quote, askTeamAlma, files, timeZone } = (req.body ?? {}) as {
-                    text?: string;
-                    replyToSlotId?: string;
-                    quote?: string | null;
-                    askTeamAlma?: boolean;
-                    files?: TeamSubmitFile[];
-                    timeZone?: string | null;
-                };
-                // Over the wire only inline images are accepted — a member's
-                // gallery URL points at the member's machine, not this one.
-                if (Array.isArray(files) && files.some(f => typeof f?.url === 'string' && !f.url.startsWith('data:'))) {
-                    return res.status(400).json({ error: 'Images must be sent inline' });
-                }
-                const result = await this.core.submit(
-                    req.params.id,
-                    { memberId: req.member!.id, name: req.member!.name, avatar: req.member!.avatar },
-                    { text: text ?? '', replyToSlotId: replyToSlotId ?? null, quote: quote ?? null, askTeamAlma: askTeamAlma === true, files, timeZone }
-                );
-                res.json(result);
+                const m = req.member!;
+                res.json(await submitAsMember(this.core, req.params.id, { memberId: m.id, name: m.name, avatar: m.avatar }, req.body));
             } catch (err) {
                 sendError(res, err);
             }
@@ -399,6 +382,47 @@ export class TeamHostListener implements TeamHostLike {
             // Keep-alive connections would otherwise hold close() open.
             s.closeAllConnections?.();
         });
+    }
+}
+
+/** The listener's submit route after auth (and go-bridge op `submit`, where Go authenticated the member and ran the checks). */
+function submitAsMember(core: TeamCore, threadId: string, author: svc.TeamAuthor, body: unknown) {
+    const { text, replyToSlotId, quote, askTeamAlma, files, timeZone } = (body ?? {}) as {
+        text?: string;
+        replyToSlotId?: string;
+        quote?: string | null;
+        askTeamAlma?: boolean;
+        files?: TeamSubmitFile[];
+        timeZone?: string | null;
+    };
+    // Over the wire only inline images are accepted — a member's
+    // gallery URL points at the member's machine, not this one.
+    if (Array.isArray(files) && files.some(f => typeof f?.url === 'string' && !f.url.startsWith('data:'))) {
+        throw Object.assign(new Error('Images must be sent inline'), { status: 400 });
+    }
+    return core.submit(threadId, author, {
+        text: text ?? '',
+        replyToSlotId: replyToSlotId ?? null,
+        quote: quote ?? null,
+        askTeamAlma: askTeamAlma === true,
+        files,
+        timeZone,
+    });
+}
+
+/**
+ * go-bridge(team-host): POST /api/team/channels/:id/submit once Go has read
+ * the body, authenticated the member and answered every refusal
+ * (ALMA_NODE_TEAM_HOST_SUBMIT unset). The verdict, its audit rows, the
+ * images, the row with its broadcast and Team Alma's turn stay here.
+ */
+export async function submitTeamListenerForGo(core: TeamCore, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const author = (body.author ?? {}) as svc.TeamAuthor;
+    try {
+        return { value: await submitAsMember(core, String(body.threadId), author, body.body) };
+    } catch (err) {
+        const e = err as { message?: unknown; status?: unknown };
+        return { error: { status: typeof e.status === 'number' ? e.status : 500, message: e.message ?? String(err) } };
     }
 }
 

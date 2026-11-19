@@ -636,7 +636,7 @@ Covered-by lists the contract tests (server-go/contract) that declare the route 
 | GET | `/api/system/site-icon` | system | electron/server.ts:8139 | TestCtSystemB65, TestSystemSiteIcon |
 | GET | `/api/team/channels` | team | electron/team/api.ts:353 (+1) | TestCtTeamChannels, TestCtTeamHostViews, TestCtTeamMember, TestCtTeamNoneMode |
 | GET | `/api/team/channels/:id/messages` | team | electron/team/api.ts:362 (+1) | TestCtTeamChannels, TestCtTeamHostViews, TestCtTeamMember, TestCtTeamNoneMode |
-| POST | `/api/team/channels/:id/submit` | team | electron/team/api.ts:371 (+1) | TestCtTeamB38, TestCtTeamChannels, TestCtTeamMember, TestCtTeamNoneMode |
+| POST | `/api/team/channels/:id/submit` | team | electron/team/api.ts:371 (+1) | TestCtTeamB38, TestCtTeamChannels, TestCtTeamHostSubmit, TestCtTeamMember, TestCtTeamNoneMode |
 | DELETE | `/api/team/drafts` | team | electron/team/api.ts:474 | TestCtTeamB38, TestCtTeamChannels, TestCtTeamMember, TestCtTeamNoneMode |
 | GET | `/api/team/drafts` | team | electron/team/api.ts:470 | TestCtTeamChannels, TestCtTeamMember, TestCtTeamNoneMode, TestCtTeamStatusOrder |
 | POST | `/api/team/drafts` | team | electron/team/api.ts:454 | TestCtTeamB38, TestCtTeamChannels, TestCtTeamMember, TestCtTeamNoneMode |
@@ -845,31 +845,31 @@ Covered-by lists the contract tests (server-go/contract) that declare the route 
 | POST | `/api/worktrunk/install` | worktrunk | electron/server.ts:8244 | TestCtWorktrunk |
 | GET | `/api/worktrunk/status` | worktrunk | electron/server.ts:8243 | TestCtWorktrunk |
 | WS | `/api/herdr-remote/:rest` | herdr-remote | electron/herdr-remote/index.ts:288 | TestCtHerdrRemoteGo, TestCtHerdrRemoteSocketUnknownPath |
-| WS | `/ws/browser-relay` | ws | electron/server.ts:20355 | TestChromeRelayOperations, TestChromeRelayTokenAndStatus, TestCtChromeRelayB37, TestWsBrowserRelayToken |
-| WS | `/ws/bun/:rest` | ws | electron/server.ts:20509 | TestCtBunB33, TestCtBunExecute, TestCtBunExecuteValidation, TestWsBunUnknownExecution |
-| WS | `/ws/chrome` | ws | electron/server.ts:20569 |  |
-| WS | `/ws/debug-sse` | ws | electron/server.ts:20345 | TestWsDebugSSEStreamsTurnDiagnostics, TestWsSilentBroadcastChannels |
+| WS | `/ws/browser-relay` | ws | electron/server.ts:20364 | TestChromeRelayOperations, TestChromeRelayTokenAndStatus, TestCtChromeRelayB37, TestWsBrowserRelayToken |
+| WS | `/ws/bun/:rest` | ws | electron/server.ts:20518 | TestCtBunB33, TestCtBunExecute, TestCtBunExecuteValidation, TestWsBunUnknownExecution |
+| WS | `/ws/chrome` | ws | electron/server.ts:20578 |  |
+| WS | `/ws/debug-sse` | ws | electron/server.ts:20354 | TestWsDebugSSEStreamsTurnDiagnostics, TestWsSilentBroadcastChannels |
 | WS | `/ws/handoff/tool-approvals` | ws | electron/relay-e2e-responder.ts:364 (+2) | TestCtToolApprovalApprove, TestWsHandoffUserQuestions |
 | WS | `/ws/handoff/user-questions` | ws | electron/relay-e2e-responder.ts:364 (+2) | TestWsHandoffUserQuestions |
 | WS | `/ws/herdr` | ws | electron/herdr/index.ts:1762 | TestWsHerdrOffline |
 | WS | `/ws/herdr/chat` | ws | electron/herdr/index.ts:1767 | TestWsHerdrOffline |
 | WS | `/ws/herdr/screen` | ws | electron/herdr/index.ts:1772 | TestWsHerdrOffline |
-| WS | `/ws/iab-host` | ws | electron/server.ts:20528 (+1) | TestCtIabHostB66, TestIabNativeHostForwarding, TestIabNativeHostReplaced, TestWsIabHostRelay |
-| WS | `/ws/iab-rtc-bridge` | ws | electron/server.ts:20525 | TestIabRtcBridgeToken, TestWsIabRtcBridgeBadToken |
-| WS | `/ws/iab/:rest` | ws | electron/server.ts:20547 (+1) | TestCtIabHostB66, TestIabLiveRelayedToHost, TestIabLiveSocket, TestWsIabHostRelay, TestWsIabNoHost |
-| WS | `/ws/mcp-resources` | ws | electron/server.ts:20336 | TestCtMCPClientSubscribeWS, TestWsSilentBroadcastChannels |
-| WS | `/ws/memory` | ws | electron/server.ts:20318 | TestMemoriesRebuild, TestMemoriesSleepCycle, TestThreads2NotifyAndInject, TestWsMemoryInjectedMessage, TestWsSilentBroadcastChannels |
-| WS | `/ws/plugins` | ws | electron/server.ts:20553 | TestCtPluginsInputBox, TestCtPluginsProgress, TestCtPluginsUIHost, TestWsPluginsHello |
-| WS | `/ws/preview/:rest` | ws | electron/server.ts:20583 | TestCtPreviewB73, TestCtWorkspacesPreview, TestWsPreviewUnknownWorkspace |
-| WS | `/ws/providers` | ws | electron/server.ts:20309 | TestProvidersCRUD, TestWsProvidersFanOut, TestWsSilentBroadcastChannels |
-| WS | `/ws/screen` | ws | electron/server.ts:20556 | TestWsScreenOffline |
-| WS | `/ws/settings` | ws | electron/server.ts:20278 | TestSettingsWSBroadcast, TestThreadLabelsCRUD, TestThreadLabelsReorder, TestWsSettingsThemePreviewFanOut |
-| WS | `/ws/simulator/:rest` | ws | electron/server.ts:20578 | TestSimulatorLiveSocketBadID, TestWsSimulatorOffline |
-| WS | `/ws/skills` | ws | electron/server.ts:20327 | TestCtSkillsPersonal, TestWsSilentBroadcastChannels, TestWsSkillsRefreshBroadcast |
-| WS | `/ws/team` | ws | electron/server.ts:20265 | TestWsTeamStatusOnConnect |
-| WS | `/ws/terminal/:rest` | ws | electron/server.ts:20375 | TestCtTerminalSessionAndSocket, TestCtTerminalSharedGrid, TestCtTerminalShellExit, TestCtTerminalSocketFrames, TestCtTerminalValidation, TestCtWSTerminalGolden, TestWsTerminalSession |
-| WS | `/ws/threads` | ws | electron/server.ts:20238 (+1) | ?, TestChatTurnStreamsAndPersists, TestChatTurnToolCallRoundTrip, TestChatTurnUnknownModel, TestChatTurnUpstreamError, TestCtCronRunIsolated, TestCtCronScheduledFireIsolated, TestCtCronScheduledFireMain, TestCtGenB23Control, TestCtGenB24ControlsRaceCompletion, TestCtGenB24DeleteDuringGoTurn, TestCtGenB24NodeAndGoTurns, TestCtGenB24NodeDiesDuringGoTurn, TestCtGenB24ServedBy, TestCtGenB25SendRetryEdit, TestCtGenB26Send, TestCtGenB27, TestCtGenB28Busy, TestCtGenB28Close, TestCtGenB28CronStop, TestCtGenB28Edit, TestCtGenB28LateSteer, TestCtGenB28LiveCheck, TestCtGenB28SafetyNet, TestCtGenB28Stop, TestCtGenB28TakenOver, TestCtGenB29Busy, TestCtGenB29ClaimNotify, TestCtGenB29NoLag, TestCtGenB30Notice, TestCtGenB30SteerBodies, TestCtGenB30SteerOverCap, TestCtGenB30WriteGate, TestCtGenB31BatchDelete, TestCtGenB31GenSet, TestCtImageGenGolden, TestCtPromptAppsExecute, TestCtTerminalSessionAndSocket, TestCtTerminalShellExit, TestCtThreadsHTTPCreate, TestCtVoiceB99, TestCtWSTerminalGolden, TestMessagesReactions, TestPlanLifecycle, TestRearviewTurnEntryAndFreeze, TestThreadFlowEditBranchesTheTree, TestThreadFlowModelFallbackAndErrors, TestThreadFlowRegenerate, TestThreadFlowRetryAndSwitchVersion, TestThreadFlowRetryDuringGenerationSupersedes, TestThreadFlowSteering, TestThreadFlowStopIdleIsReset, TestThreadFlowStopMidStream, TestThreads2BatchDelete, TestThreads2Branch, TestThreads2Compact, TestThreads2Goal, TestThreads2GoalStartsTurn, TestThreads2Loop, TestThreads2NotifyAndInject, TestThreads2SendDocument, TestThreads2SendPhoto, TestThreads2SidebarPin, TestThreadsCRUD, TestThreadsWSSnapshotOnConnect, TestTodosWriteBroadcast |
-| WS | `/ws/workspace/:rest` | ws | electron/server.ts:20421 | TestWsWorkspaceFileWatch |
+| WS | `/ws/iab-host` | ws | electron/server.ts:20537 (+1) | TestCtIabHostB66, TestIabNativeHostForwarding, TestIabNativeHostReplaced, TestWsIabHostRelay |
+| WS | `/ws/iab-rtc-bridge` | ws | electron/server.ts:20534 | TestIabRtcBridgeToken, TestWsIabRtcBridgeBadToken |
+| WS | `/ws/iab/:rest` | ws | electron/server.ts:20556 (+1) | TestCtIabHostB66, TestIabLiveRelayedToHost, TestIabLiveSocket, TestWsIabHostRelay, TestWsIabNoHost |
+| WS | `/ws/mcp-resources` | ws | electron/server.ts:20345 | TestCtMCPClientSubscribeWS, TestWsSilentBroadcastChannels |
+| WS | `/ws/memory` | ws | electron/server.ts:20327 | TestMemoriesRebuild, TestMemoriesSleepCycle, TestThreads2NotifyAndInject, TestWsMemoryInjectedMessage, TestWsSilentBroadcastChannels |
+| WS | `/ws/plugins` | ws | electron/server.ts:20562 | TestCtPluginsInputBox, TestCtPluginsProgress, TestCtPluginsUIHost, TestWsPluginsHello |
+| WS | `/ws/preview/:rest` | ws | electron/server.ts:20592 | TestCtPreviewB73, TestCtWorkspacesPreview, TestWsPreviewUnknownWorkspace |
+| WS | `/ws/providers` | ws | electron/server.ts:20318 | TestProvidersCRUD, TestWsProvidersFanOut, TestWsSilentBroadcastChannels |
+| WS | `/ws/screen` | ws | electron/server.ts:20565 | TestWsScreenOffline |
+| WS | `/ws/settings` | ws | electron/server.ts:20287 | TestSettingsWSBroadcast, TestThreadLabelsCRUD, TestThreadLabelsReorder, TestWsSettingsThemePreviewFanOut |
+| WS | `/ws/simulator/:rest` | ws | electron/server.ts:20587 | TestSimulatorLiveSocketBadID, TestWsSimulatorOffline |
+| WS | `/ws/skills` | ws | electron/server.ts:20336 | TestCtSkillsPersonal, TestWsSilentBroadcastChannels, TestWsSkillsRefreshBroadcast |
+| WS | `/ws/team` | ws | electron/server.ts:20274 | TestWsTeamStatusOnConnect |
+| WS | `/ws/terminal/:rest` | ws | electron/server.ts:20384 | TestCtTerminalSessionAndSocket, TestCtTerminalSharedGrid, TestCtTerminalShellExit, TestCtTerminalSocketFrames, TestCtTerminalValidation, TestCtWSTerminalGolden, TestWsTerminalSession |
+| WS | `/ws/threads` | ws | electron/server.ts:20247 (+1) | ?, TestChatTurnStreamsAndPersists, TestChatTurnToolCallRoundTrip, TestChatTurnUnknownModel, TestChatTurnUpstreamError, TestCtCronRunIsolated, TestCtCronScheduledFireIsolated, TestCtCronScheduledFireMain, TestCtGenB23Control, TestCtGenB24ControlsRaceCompletion, TestCtGenB24DeleteDuringGoTurn, TestCtGenB24NodeAndGoTurns, TestCtGenB24NodeDiesDuringGoTurn, TestCtGenB24ServedBy, TestCtGenB25SendRetryEdit, TestCtGenB26Send, TestCtGenB27, TestCtGenB28Busy, TestCtGenB28Close, TestCtGenB28CronStop, TestCtGenB28Edit, TestCtGenB28LateSteer, TestCtGenB28LiveCheck, TestCtGenB28SafetyNet, TestCtGenB28Stop, TestCtGenB28TakenOver, TestCtGenB29Busy, TestCtGenB29ClaimNotify, TestCtGenB29NoLag, TestCtGenB30Notice, TestCtGenB30SteerBodies, TestCtGenB30SteerOverCap, TestCtGenB30WriteGate, TestCtGenB31BatchDelete, TestCtGenB31GenSet, TestCtImageGenGolden, TestCtPromptAppsExecute, TestCtTerminalSessionAndSocket, TestCtTerminalShellExit, TestCtThreadsHTTPCreate, TestCtVoiceB99, TestCtWSTerminalGolden, TestMessagesReactions, TestPlanLifecycle, TestRearviewTurnEntryAndFreeze, TestThreadFlowEditBranchesTheTree, TestThreadFlowModelFallbackAndErrors, TestThreadFlowRegenerate, TestThreadFlowRetryAndSwitchVersion, TestThreadFlowRetryDuringGenerationSupersedes, TestThreadFlowSteering, TestThreadFlowStopIdleIsReset, TestThreadFlowStopMidStream, TestThreads2BatchDelete, TestThreads2Branch, TestThreads2Compact, TestThreads2Goal, TestThreads2GoalStartsTurn, TestThreads2Loop, TestThreads2NotifyAndInject, TestThreads2SendDocument, TestThreads2SendPhoto, TestThreads2SidebarPin, TestThreadsCRUD, TestThreadsWSSnapshotOnConnect, TestTodosWriteBroadcast |
+| WS | `/ws/workspace/:rest` | ws | electron/server.ts:20430 | TestWsWorkspaceFileWatch |
 
 ## Runtime-bound routes
 

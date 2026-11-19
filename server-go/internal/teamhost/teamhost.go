@@ -43,6 +43,8 @@ const statusDebounce = 250 * time.Millisecond
 //	{op:'relay-status', status}    → {ok}
 //	{op:'members-changed'}         → {ok} once membersChanged's broadcast reached Go
 //	{op:'busy', ids}               → {busy: [threadBusy(id, 'team'), …]}
+//	{op:'submit', threadId, author, body}
+//	                               → {value: core.submit's answer} | {error:{status,message}}
 //	{op:'join', code, name, avatar} / {op:'me', authorization, name, avatar}
 //	                               → the B38 writes, while ALMA_NODE_TEAM_HOST_WRITES=1
 type RTFunc func(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error)

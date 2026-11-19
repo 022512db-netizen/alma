@@ -12159,9 +12159,9 @@ the shared SQLite file itself; Node keeps what lives only in its memory.
 
 ### What stays in Node, and why
 
-- Submit: it may start a Team Alma turn. (Channels, messages and search
-  moved to Go later; see "Team host listener: channels, messages and
-  search in Go".)
+- Submit's write and turn. (Channels, messages and search moved to Go
+  later, and so did submit's checks; see "Team host listener: channels,
+  messages and search in Go" and "Team host listener: submit in Go".)
 - membersChanged's broadcast and the revoke check on every broadcast
   (the member list Node mirrors), hosting and relay decisions,
   TeamClient, drafts and the loopback `/api/team/*` routes (B38's ops).
@@ -12252,8 +12252,7 @@ Before, they were the bridge's `view` op.
   `{op:'busy', ids} → {busy:[…]}`, after the read transaction, as Node
   does. Go's genreg mirror does not see every Node turn (plugins, the
   Node fallback), so it is not used.
-- Submit: it may start a Team Alma turn, and it persists inline images.
-  It is still the bridge.
+- Submit's write and turn: see the next section.
 
 ### Defers (Node's `view` op answers; nothing is written)
 
@@ -12301,6 +12300,101 @@ that no view reached Node. It also covers the defers (slim, Σ, a bad
 `%`, a generating thread) and the kill switch. `go vet` is clean.
 **Node:** `tsc` has 145 errors, the same as the baseline. vitest
 go-b38-team and threadStateLedger: 50 passed.
+
+## Team host listener: submit in Go
+
+Ported from Node 4b9a56f39, like the views. POST
+/api/team/channels/:id/submit on the member listener
+(internal/teamhost/submit.go) used to go to Node's listener app whole.
+Go now reads the body and authenticates the member, touching
+`last_seen_at`. It then makes every check that the route and
+TeamCore.submit make before they touch state, in their order, and
+answers each refusal itself:
+
+1. a non-`data:` image URL: `400 Images must be sent inline`;
+2. `404 Not a team channel`;
+3. archived: `409`;
+4. checkFiles: an array of at most 6; each part an object with string
+   `url` and `mediaType`; `image/*` after JS toLowerCase; the
+   `^data:([^;,]+);base64,…$` form; at most 8 MiB decoded (413);
+5. `Empty submission`;
+6. text over 20000 UTF-16 units (413);
+7. a quote with no truthy `replyToSlotId`; a quote over 2000 units (413).
+
+An accepted body goes to Node through a new team-host-rt op,
+`{op:'submit', threadId, author, body}`. It runs the route's own code,
+now `submitAsMember` in electron/team/host.ts, which both the Express
+route and the op call. Node waits until the fan-out has reached Go's
+member sockets (`goTeam.host.flushed()`) before it answers.
+
+### What stays in Node, and why
+
+- **The verdict and its audit rows.** decideTeamAlma counts `alma.answer`
+  rows for the rate limit. Node's other submit path (the organizer's,
+  B38's `submit` write op) decides and writes the audit in one
+  synchronous step. If Go decided in parallel, a burst could pass the
+  limit twice.
+- **The inline images and the row.** persistUIMessageImages writes them
+  to the gallery cache. appendTeamMessage calls addMessage, then
+  broadcastThreadSync, which feeds TeamCore's member fan-out and every
+  /ws/threads client.
+- **The steer or the Team Alma turn.** These are Node's turn machinery.
+  This port does not touch thread-state rules 1–9 or postmortems 011 and
+  012: no thread state is written from Go.
+- Next step: Go could write the row of a submission that does not
+  address Team Alma once Node's message_added fan-out can be triggered for
+  a row Go wrote, and the rate check is done under one write lock with
+  the organizer's path.
+
+### Defers (Node's listener app answers; nothing is written)
+
+- A body Go does not read the way express.json does: another type,
+  invalid JSON, an array, Content-Encoding, or more than 40 MiB. The
+  listener allows 68mb but the bridge allows 50mb, so a bigger body goes
+  to Node whole.
+- A body with a `\uD800`–`\uDFFF` escape. Go's JSON decoding would turn
+  a lone surrogate into U+FFFD before forwarding it.
+- An id decodeURIComponent rejects (Express's 400), a non-string text
+  (Node's TypeError 500), and a mediaType with İ or Σ.
+- A missing or non-`alma_tm_` bearer is handled the same way as for the
+  reads.
+- When Node is not reachable before the op is sent, the request
+  defers. A bridge error after the op was sent is a 500, never a second
+  try: the write may have run.
+
+### Kill switch
+
+`ALMA_NODE_TEAM_HOST_SUBMIT=1` sends the request to Node's listener app
+whole. `ALMA_NODE_TEAM_HOST_READS=1` does too.
+
+### Results
+
+Contract TestCtTeamHostSubmit (testdata/team-hostsubmit.golden.txt)
+covers:
+
+- each refusal above, an id that does not exist, an archived channel,
+  `files: null`, no body, a numeric text and 401;
+- "rows after refusals: 0";
+- two accepted posts (images, a filename cut to 120, a time zone, a quote
+  with a reply target, an `%2D`-escaped id), with their `message_added`
+  frames on the member socket and their `channel.submit` audit rows.
+
+| Mode | TestCtTeamHostSubmit (+ HostViews, HostListener, HostGo, B38) |
+| --- | --- |
+| node, recorded twice | identical |
+| go ×3 | green |
+| go-proxy | green |
+| `ALMA_NODE_TEAM_HOST_SUBMIT=1` | green |
+
+**Sabotage:** the empty check flipped to `text == "" || n == 0`. go mode
+went red because the text-only "second" post was refused (no
+message_added frame). Reverted.
+
+**Unit tests:** submit_test.go covers every refusal (none reaches
+Node), the op's exact payload, the defers and the kill switch. `go vet`
+(also `-tags contract`) is clean. **Node:** `tsc` has 145 errors, the
+same as the baseline. vitest go-b38-team, go-team and threadStateLedger:
+58 passed.
 
 ## herdr-remote in Go (/api/herdr-remote/ and its socket)
 
