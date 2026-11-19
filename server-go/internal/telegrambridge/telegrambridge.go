@@ -169,6 +169,28 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			result = true
+		case "media":
+			// Private and directed media (media.go): the downloads before
+			// the answer; false hands the message back to Node's branch.
+			taken := false
+			if b := s.bot(id); b != nil && s.mediaInGo() {
+				taken = b.takeMedia(body)
+			}
+			result = taken
+		case "group-media", "detected-media":
+			// Group media (groupmedia.go): null/false hands it back to Node.
+			var r any
+			if str(body.Val("call")) == "detected-media" {
+				r = false
+			}
+			if b := s.bot(id); b != nil && s.groupMediaInGo() {
+				if str(body.Val("call")) == "group-media" {
+					r = b.groupMedia(body)
+				} else {
+					r = b.takeDetectedMedia(body)
+				}
+			}
+			result = r
 		case "passive", "reaction", "emotion", "sticker":
 			// Reactions, emotion and stickers (sentiment.go): per bot, off the
 			// request, as Node's fire-and-forget calls.
@@ -214,7 +236,7 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 		}
 		b.start()
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(jsonx.Marshal(obj("ok", true, "ledger", led, "detect", led && s.detectInGo(), "sentiment", led && s.sentimentInGo(), "chatLog", chatLogInGo())))
+		_, _ = w.Write(jsonx.Marshal(obj("ok", true, "ledger", led, "detect", led && s.detectInGo(), "sentiment", led && s.sentimentInGo(), "chatLog", chatLogInGo(), "media", led && s.mediaInGo(), "groupMedia", led && s.groupMediaInGo())))
 		return
 	case "stop":
 		s.mu.Lock()

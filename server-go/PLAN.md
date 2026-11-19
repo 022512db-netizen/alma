@@ -13038,7 +13038,7 @@ Order inside a class is by how many turns it keeps out of Go.
 | Transport cut mid-stream (TurnError for a body cut off) | Go's `unexpected EOF` / ECONNRESET reached Node as a plain error: not retried, generation_error with a stack | 2 → done | Ported below ("turn cut error"): Go maps it to undici's `TypeError: terminated` and captures it the way readUIMessageStream's onError does. |
 | Pre-stream 4xx / RetryError detail (op row) | TurnError has no requestBodyValues; deserializeError leaves lastError a plain object | 2 → done | Ported below ("turn error detail"): Go sends the request body, and Node rebuilds lastError as an Error. |
 | rearview (provider visit, turn end) | Node memory ledger, Node its only writer | 2 → done | Go owns the ledger (go-bridge(rearview ledger)); Node's turns, subagents and support sessions forward their marks over `/__alma_go/rearview-node`. |
-| Telegram `handleUpdate` preprocessing | telegram-rt ops | 2 (slices 1–4, 5a done) | Being moved slice by slice ("Telegram handleUpdate in Go" below): callback_query routing, the group ledger (state.json), owner learning, the detection queue, reactions, emotion and sticker indexing and the private chat logs are Go's; media download (5b, 5c) is mapped with its state and next steps. Voice transcription needs the local whisper/sherpa runtime (3). |
+| Telegram `handleUpdate` preprocessing | telegram-rt ops | 2 (slices 1–5 done) | Moved slice by slice ("Telegram handleUpdate in Go" below): callback_query routing, the group ledger (state.json), owner learning, the detection queue, reactions, emotion and sticker indexing, the private chat logs and all media downloads are Go's with its state and next steps. Voice transcription needs the local whisper/sherpa runtime (3). |
 | Presentation create / render tools | tools/presentation.ts in Node | 2 / 3 | the create/edit state store is plain JSON (2: Go writes, Node renders); rendering and export use pptxgenjs (3: JS-only library). The catalog tools are Go's already. |
 | ACP: subagent sessions, approval/question dialogs, tool part store | cleanupSessionForProvider, /__alma_go/acp-hooks | 2 | turns' agents are Go's (B102); the dialogs are Node's UI state, reached by one call. |
 | TTS (Read Aloud, Telegram voice) | tts group | 3 | sherpa-onnx-node and the MLX engine workers (native runtimes). |
@@ -13419,3 +13419,78 @@ Go's (B19).
   Unit tests in `chatlog_test.go`: the line for a user, no username, the
   bot, no ids, no text, a null and a far timestamp; two appends to a
   HOME tempdir.
+
+**Slice 5b: private and directed media (done).**
+
+- **What moved.** handleUpdate's media branches for a private message or a
+  group message aimed at the bot (`internal/telegrambridge/media.go`):
+  getFile + the file download through providers.NetForward, Node's file
+  names under `~/.config/alma/chats/media/` (`alma-telegram-photo-<ms>-<msgid><ext>`,
+  `alma-telegram-video-<ms>.<ext>`, `alma-telegram-<ms>-<name>`,
+  `alma-telegram-sticker-<ms>.<ext>`, `alma-telegram-reply-photo-<ms><ext>`),
+  the turn text (caption, fwdPrefix, replyContext, the video System hint,
+  the document's `[file: …]` text), the chat log line (private only), the
+  sticker index, and the album buffer (800 ms per media_group_id, flushed
+  as one turn with `[album: N photos]`). Node posts
+  `{op:'group-history', call:'media', id, msg, isGroup, replyContext, fwdPrefix, token}`
+  directly (not through the ledger chain, so a download does not hold it)
+  and returns when Go answers true. Brain `start` answers `media:true`.
+- **Still Node's, on purpose.** Voice/audio transcription: Go downloads
+  the reply photo and hands the voice file id to handleMessage, which calls
+  Node's transcription as before. A message Go does not read the same way
+  (non-object msg, a non-string file id or name, an unported transport) is
+  answered false and Node runs its own branch.
+- **Kill switch.** `ALMA_NODE_TG_MEDIA=1` (Go's env): start answers
+  `media:false`. It needs the chat-log and sentiment slices on.
+- **Contract.** TestCtTelegramUpdatesMedia,
+  `telegram-updates-media.golden.txt`, recorded twice in node mode: a
+  photo, a two-photo album, a video, an image document, a text document, a
+  sticker and a voice message replying to a photo, against a fake
+  getFile/file host with a fake token. It records each turn's text and
+  images, the sends, the chat log and the files written. Node handles a
+  batch's updates concurrently, so the requests, the album's paths and its
+  log line's msg id (42|43, the photo downloaded first) are sorted or
+  masked. Log check: eight `media taken in Go` lines in go mode, none in
+  node mode, go-proxy and the kill switch.
+
+  Unit tests in `media_test.go`: isImageName, photoExt, largestPhotoID,
+  voiceFileID, and mediaJob handing bad shapes back.
+
+**Slice 5c: group media (done).**
+
+- **What moved.** handleUpdate's group-history downloads
+  (`internal/telegrambridge/groupmedia.go`): photo, document, video,
+  voice/audio and sticker, in Node's order and with Node's names under
+  `~/.config/alma/groups/media/` (`<chat>_photo_<ms>.jpg`,
+  `<chat>_doc_<ms>_<name|file_<ms>>`, `<chat>_video_<ms>.<ext>`,
+  `<chat>_audio_<ms>.<ogg|mp3>`, `<chat>_sticker_<ms>.<ext>`), a failed
+  download ignored as Node's catch does, and the sticker index. Node posts
+  `{op:'group-history', call:'group-media', id, msg, token}` and gets
+  `{info, audioPath}`: info is groupMediaInfo for its addToGroupHistory,
+  audioPath goes to transcribeGroupVoice. And emitDetected's photo, video
+  and document branches: Node posts
+  `{call:'detected-media', id, msg, senderName, replyContext, token}`
+  before downloadReplyPhoto; Go downloads the reply photo and the file,
+  builds the `[From: …]` text and hands the turn to handleMessage. Brain
+  `start` answers `groupMedia:true`.
+- **Still Node's, on purpose.** transcribeGroupVoice (the whisper runtime),
+  emitDetected's voice and text branches (collectRecentGroupImages), and
+  any shape Go does not read the same way: a document name path.join would
+  resolve (`/`, `\`, `..`), a non-string id, name, mime type, caption or
+  emoji, a fractional id, an unported transport. Those answer null/false
+  and Node runs its own code.
+- **Kill switch.** `ALMA_NODE_TG_GROUPMEDIA=1` (Go's env): start answers
+  `groupMedia:false`. It needs the 5b switch on.
+- **Contract.** TestCtTelegramUpdatesGroupMedia,
+  `telegram-updates-groupmedia.golden.txt`, recorded twice in node mode: a
+  group photo, document, video, voice message and sticker the classifier
+  answers NO for, then a photo replying to the first photo that it answers
+  YES for, against a fake getFile/file host and a fake token, with
+  whisper off. It records the sends, the turn's history, text and images,
+  the group log and the files written. Log check: six `group media taken
+  in Go` and one `detected media taken in Go` in go mode, none in node
+  mode, go-proxy and the kill switch.
+
+  Unit tests in `media_test.go`: safeName, groupMediaJob and
+  detectedMediaJob handing bad shapes back, and the voice and text
+  branches staying Node's.

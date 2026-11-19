@@ -26,8 +26,9 @@ type Bot struct {
 	staleRetry    map[string]int      // staleIdRetryCount
 	modelCache    map[string][]string // modelSelectCache: providerId → model ids
 
-	det  detector  // the group detection queue (detect.go)
-	sent sentiment // reactions, emotion and stickers (sentiment.go)
+	det   detector   // the group detection queue (detect.go)
+	sent  sentiment  // reactions, emotion and stickers (sentiment.go)
+	media mediaState // the albums (media.go)
 
 	wsMu   sync.Mutex
 	wsOpen bool
@@ -65,6 +66,7 @@ func (b *Bot) stop() {
 	b.gens = map[string]*gen{}
 	b.stopDetectionLocked()
 	b.stopSentimentLocked()
+	b.stopMediaLocked()
 	b.mu.Unlock()
 }
 

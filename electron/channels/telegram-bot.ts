@@ -195,6 +195,9 @@ export class TelegramBot {
             goSentiment?: boolean;
             /** Go writes the private chat logs, chats/<chatId>_<date>.log (telegrambridge/chatlog.go). */
             goChatLog?: boolean;
+            /** Go downloads private and directed media and hands the message on (telegrambridge/media.go). */
+            goMedia?: boolean;
+            goGroupMedia?: boolean;
         }
     ) {
         this.token = token;
@@ -210,6 +213,8 @@ export class TelegramBot {
         this.goDetect = this.goLedger && !!opts.goDetect;
         this.goSentiment = this.goDetect && !!opts.goSentiment;
         this.goChatLog = !!opts.goBrainId && !!opts.goChatLog;
+        this.goMedia = this.goChatLog && !!opts.goMedia;
+        this.goGroupMedia = this.goMedia && !!opts.goGroupMedia;
         // go-bridge(tg ledger): Go loads and saves state.json itself.
         if (!this.goLedger) this.loadState();
     }
@@ -223,6 +228,8 @@ export class TelegramBot {
     private goDetect = false;
     private goSentiment = false;
     private goChatLog = false;
+    private goMedia = false;
+    private goGroupMedia = false;
     private ledgerChain: Promise<unknown> = Promise.resolve();
 
     private ledgerCall<T>(call: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -668,7 +675,19 @@ export class TelegramBot {
             // Always track group messages for context
             // Download group photos and documents to persistent storage
             let groupMediaInfo = '';
-            if (msg.photo && msg.photo.length > 0) {
+            // go-bridge(tg group media): Go downloads the files and answers the history text; null keeps them here.
+            let goGroup = false;
+            if (this.goGroupMedia && (msg.photo?.length || msg.document || msg.video || msg.video_note || msg.voice || msg.audio || (msg as Record<string, unknown>).sticker)) {
+                const r = await postGoTelegramBrain({ op: 'group-history', call: 'group-media', id: this.goBrainId, msg, token: this.token })
+                    .then(r => (r as { result?: { info?: unknown; audioPath?: unknown } | null } | null)?.result)
+                    .catch(err => { console.warn('[TelegramBot] group media in Go failed:', err); return null; });
+                if (r && typeof r.info === 'string') {
+                    goGroup = true;
+                    groupMediaInfo = r.info;
+                    if (typeof r.audioPath === 'string') this.transcribeGroupVoice(chatId, r.audioPath, senderName, msg.message_id).catch(() => {});
+                }
+            }
+            if (!goGroup && (msg.photo && msg.photo.length > 0)) {
                 try {
                     const largestPhoto = msg.photo[msg.photo.length - 1];
                     const fileUrl = await this.getFileUrl(largestPhoto.file_id);
@@ -683,7 +702,7 @@ export class TelegramBot {
                     /* ignore download errors for background group photos */
                 }
             }
-            if (msg.document) {
+            if (!goGroup && (msg.document)) {
                 try {
                     const fileUrl = await this.getFileUrl(msg.document.file_id);
                     if (fileUrl) {
@@ -698,7 +717,7 @@ export class TelegramBot {
                     /* ignore download errors */
                 }
             }
-            if (msg.video || msg.video_note) {
+            if (!goGroup && (msg.video || msg.video_note)) {
                 try {
                     const vid = msg.video || msg.video_note;
                     const fileUrl = await this.getFileUrl(vid!.file_id);
@@ -714,7 +733,7 @@ export class TelegramBot {
                     /* ignore */
                 }
             }
-            if (msg.voice || msg.audio) {
+            if (!goGroup && (msg.voice || msg.audio)) {
                 try {
                     const fileId = (msg.voice || msg.audio)!.file_id;
                     const fileUrl = await this.getFileUrl(fileId);
@@ -732,7 +751,7 @@ export class TelegramBot {
                     /* ignore */
                 }
             }
-            if ((msg as Record<string, unknown>).sticker) {
+            if (!goGroup && ((msg as Record<string, unknown>).sticker)) {
                 const sticker = (msg as Record<string, unknown>).sticker as {
                     file_id: string;
                     emoji?: string;
@@ -830,6 +849,20 @@ export class TelegramBot {
 
         const replyContext = this.buildReplyContext(msg.reply_to_message);
         const fwdPrefix = this.getForwardPrefix(msg as Record<string, unknown>);
+
+        // go-bridge(tg media): Go downloads the files and hands the message on; false keeps it here.
+        if (
+            this.goMedia &&
+            (msg.voice?.file_id || msg.audio?.file_id || msg.photo?.length || msg.video || msg.video_note || msg.document || (msg as Record<string, unknown>).sticker)
+        ) {
+            const taken = await postGoTelegramBrain({ op: 'group-history', call: 'media', id: this.goBrainId, msg, isGroup, replyContext, fwdPrefix, token: this.token })
+                .then(r => (r as { result?: unknown } | null)?.result === true)
+                .catch(err => {
+                    console.warn('[TelegramBot] media in Go failed:', err);
+                    return false;
+                });
+            if (taken) return;
+        }
 
         // Download photo from replied-to message (if any)
         const replyPhotoPath = await this.downloadReplyPhoto(msg.reply_to_message);
@@ -2118,6 +2151,22 @@ export class TelegramBot {
             // Build consistent sender prefix for group messages
             const senderTag = username ? ` (@${username})` : '';
             const senderPrefix = `[From: ${latest.senderName}${senderTag} [id:${userId}] [msg:${messageId}]]`;
+
+            // go-bridge(tg group media): Go downloads a photo, video or document and hands the turn on; false keeps it here.
+            if (this.goGroupMedia && !voiceFileId && (msg.photo?.length || msg.video || msg.video_note || msg.document)) {
+                const taken = await postGoTelegramBrain({
+                    op: 'group-history',
+                    call: 'detected-media',
+                    id: this.goBrainId,
+                    msg,
+                    senderName: latest.senderName,
+                    replyContext: this.buildReplyContext(msg.reply_to_message),
+                    token: this.token,
+                })
+                    .then(r => (r as { result?: unknown } | null)?.result === true)
+                    .catch(err => { console.warn('[TelegramBot] detected media in Go failed:', err); return false; });
+                if (taken) return;
+            }
 
             // Download reply photo if present
             const replyPhotoPath = await this.downloadReplyPhoto(msg.reply_to_message);
