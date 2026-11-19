@@ -15,6 +15,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -28,6 +29,11 @@ var ux55Fav = map[string]*string{}
 
 // ux55FavAt is when each favicon was last asked for.
 var ux55FavAt = map[string]time.Time{}
+
+// ux55FavMu guards both maps: they are shared by every App in the
+// process, and an App without a window runs its updates on the fetch
+// goroutine.
+var ux55FavMu sync.Mutex
 
 const ux55FavTTL = 2 * time.Minute
 
@@ -45,6 +51,7 @@ func (a *App) ux55Image(ws *api.Workspace) ui.ImageSource {
 		return nil
 	}
 	key := ws.ID + "\x00" + ws.Path
+	ux55FavMu.Lock()
 	v, seen := ux55Fav[key]
 	// An icon added to the project later shows up within ux55FavTTL,
 	// without a restart; the old one stays meanwhile.
@@ -58,6 +65,8 @@ func (a *App) ux55Image(ws *api.Workspace) ui.ImageSource {
 		go func() {
 			u, err := cl.WorkspaceFavicon(ctx, id)
 			a.update(func() {
+				ux55FavMu.Lock()
+				defer ux55FavMu.Unlock()
 				if err != nil {
 					if !stale {
 						delete(ux55Fav, key) // ask again next time
@@ -71,6 +80,7 @@ func (a *App) ux55Image(ws *api.Workspace) ui.ImageSource {
 			})
 		}()
 	}
+	ux55FavMu.Unlock()
 	if v == nil || *v == "" {
 		return nil
 	}
