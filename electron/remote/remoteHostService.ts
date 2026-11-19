@@ -52,7 +52,10 @@ export function getRemoteHost(hostId: string): RemoteHost {
     if (!host) {
         throw new Error(`Remote host not found: ${hostId}. It may have been deleted — reselect the project's host in settings.`);
     }
-    return host;
+    // A blank name (a row written by another client, or an edit that cleared
+    // it) still names the host by its target in every message: an error read
+    // 'Remote host ""' (Discord: soulz).
+    return host.name?.trim() ? host : { ...host, name: host.sshTarget };
 }
 
 /**

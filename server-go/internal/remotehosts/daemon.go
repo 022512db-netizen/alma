@@ -49,12 +49,11 @@ const DaemonCallTimeout = 60 * time.Second
 
 const noRuntimeMarker = "__ALMA_NO_RUNTIME__"
 
-// findRuntime sets RUNTIME to the daemon's node or bun. `sh -lc` reads the
-// login profile only, so a node from nvm/fnm/volta/mise/asdf (set up in
-// .bashrc/.zshrc) was invisible and the host was reported as having none
-// (Discord: soulz): PATH first, then the usual install places (newest
-// nvm/fnm version last wins), then what the user's interactive shell finds.
-const findRuntime = `RUNTIME=$(command -v node || command -v bun); if [ -z "$RUNTIME" ]; then for c in /usr/local/bin/node /opt/homebrew/bin/node /snap/bin/node "$HOME"/.volta/bin/node "$HOME"/.bun/bin/bun "$HOME"/.asdf/shims/node "$HOME"/.local/share/mise/shims/node "$HOME"/.asdf/installs/nodejs/*/bin/node "$HOME"/.local/share/mise/installs/node/*/bin/node "$HOME"/.local/share/fnm/node-versions/*/installation/bin/node "$HOME"/.fnm/node-versions/*/installation/bin/node "$HOME"/.nvm/versions/node/*/bin/node; do [ -x "$c" ] && RUNTIME=$c; done; fi; if [ -z "$RUNTIME" ] && [ -n "$SHELL" ]; then RUNTIME=$("$SHELL" -ic 'command -v node || command -v bun' </dev/null 2>/dev/null | tail -n 1); case "$RUNTIME" in /*) [ -x "$RUNTIME" ] || RUNTIME= ;; *) RUNTIME= ;; esac; fi`
+// findRuntime is FIND_RUNTIME (electron/remote/findRuntime.ts, which says
+// why each step is there; TestFindRuntimeMatchesNode keeps the two equal):
+// PATH, then the usual install places, then the user's own shell
+// (interactive, then interactive-login) running node for its execPath.
+const findRuntime = `RUNTIME=$(command -v node || command -v nodejs || command -v bun); if [ -z "$RUNTIME" ]; then for c in /usr/local/bin/node /opt/homebrew/bin/node /home/linuxbrew/.linuxbrew/bin/node /snap/bin/node "$HOME"/.linuxbrew/bin/node "$HOME"/.local/bin/node "$HOME"/n/bin/node "$HOME"/.volta/bin/node "$HOME"/.bun/bin/bun "$HOME"/.nodenv/shims/node "$HOME"/.asdf/shims/node "$HOME"/.local/share/mise/shims/node "$HOME"/.asdf/installs/nodejs/*/bin/node "$HOME"/.local/share/mise/installs/node/*/bin/node "$HOME"/.local/share/fnm/node-versions/*/installation/bin/node "$HOME"/.fnm/node-versions/*/installation/bin/node "$HOME"/.config/nvm/versions/node/*/bin/node "$HOME"/.nvm/versions/node/*/bin/node; do [ -x "$c" ] && RUNTIME=$c; done; fi; if [ -z "$RUNTIME" ] && [ -n "$SHELL" ]; then for f in -ic -lic; do RUNTIME=$("$SHELL" $f 'printf __ALMA_RT__; node -p process.execPath || bun -p process.execPath' </dev/null 2>/dev/null | sed -n 's/^.*__ALMA_RT__//p' | tail -n 1); case "$RUNTIME" in /*) [ -x "$RUNTIME" ] && break ;; esac; RUNTIME=; done; fi`
 
 // DaemonError is a daemon method's own error: message and .code.
 type DaemonError struct {

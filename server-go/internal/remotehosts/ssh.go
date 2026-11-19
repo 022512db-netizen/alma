@@ -354,6 +354,9 @@ func lookupHost(db *sql.DB, id string) (*host, error) {
 	h.name, _ = row.Val("name").(string)
 	h.target, _ = row.Val("sshTarget").(string)
 	h.identity, _ = row.Val("identityFile").(string)
+	if strings.TrimSpace(h.name) == "" {
+		h.name = h.target // getRemoteHost: a blank name is shown as the target
+	}
 	return h, nil
 }
 
