@@ -539,9 +539,9 @@ fun NavTitle(text: String) = T(text, IosFont.headline, Sys.label, maxLines = 1)
 
 /** A toolbar button on iOS 26: a 44pt glass circle holding a 17pt symbol. */
 @Composable
-fun NavCircleButton(symbol: String, contentDescription: String? = null, tint: Color = Theme.Text.primary, enabled: Boolean = true, onClick: () -> Unit) {
+fun NavCircleButton(symbol: String, contentDescription: String? = null, tint: Color = Theme.Text.primary, enabled: Boolean = true, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     Box(
-        Modifier.size(44.dp).floatingChrome(CircleShape).pressable(enabled) { onClick() },
+        Modifier.size(44.dp).floatingChrome(CircleShape).pressable(enabled, onLongClick = onLongClick) { onClick() },
         contentAlignment = Alignment.Center,
     ) {
         // Over glass iOS lifts the label: the dark back chevron reads

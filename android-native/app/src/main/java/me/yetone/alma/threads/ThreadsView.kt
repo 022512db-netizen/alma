@@ -482,18 +482,41 @@ fun ThreadsView(app: AppModel) {
                         }
                     }
                 }
-                ListSearchBar(query, { query = it }, path.ids.lastOrNull(), { searchFocused = it }, Modifier.align(Alignment.BottomCenter))
+                // Tap: a new chat. Hold: a new chat in a project, or a new project.
+                // The menu opens over the button, toward the room: down from the
+                // bar, up from the search row.
+                val newChatMenu = @Composable { up: Boolean ->
+                    IosMenu(newMenu, { newMenu = false },
+                        projects.map { ws -> MenuItem(ws.displayName, "folder") { newChat(ws.id) } } +
+                            MenuItem("No project", "tray") { newChat(null, noProject = true) } +
+                            MenuItem.Divider +
+                            MenuItem("New Project…", "folder.badge.plus") { creatingProject = true },
+                        alignment = if (up) Alignment.BottomEnd else Alignment.TopEnd)
+                }
+                // A phone's list: the search field along the bottom with the
+                // new-chat circle beside it, as Mail does (iOS bottomBar), so
+                // the bar up top keeps one circle a side of the title.
+                ListSearchBar(query, { query = it }, path.ids.lastOrNull(), { searchFocused = it }, Modifier.align(Alignment.BottomCenter),
+                    trailing = if (sidebar) null else ({
+                        Box {
+                            NavCircleButton("square.and.pencil", "New Chat", enabled = app.status.isOnline,
+                                onLongClick = { Haptics.impact(Haptics.Impact.Medium); newMenu = true }) { newChat(null) }
+                            newChatMenu(true)
+                        }
+                    }))
                 // The navigation bar: settings, the title with its route glyph, agents and new chat.
                 NavBar(
                     // A sidebar's bar has no room for the title beside its buttons.
                     title = if (sidebar) null else ({ ComputerTitle(app, if (personalHome) "Chats" else "Alma") }),
                     // Clear: nothing scrolls under it (search is pinned below), and a
                     // page fill cut the search field's shadow off in a hard line.
-                    // Settings and the computer's screen share one glass group, as on iOS.
+                    // A phone: one circle a side of the title, so it sits in the
+                    // middle (iOS caf3f7141) — Settings left, the computer and the
+                    // agents right. A sidebar keeps Settings and the screen in one
+                    // glass group, as on iOS. The row already sets 8dp between.
                     leading = {
                         if (personalHome && path.canPop) {
                             NavCircleButton("chevron.left", "Back") { path.pop() }
-                            Spacer(Modifier.width(8.dp))
                         }
                         // Beside a page the list offers to step aside (iOS's
                         // sidebarToggle); its bar is the only place it can.
@@ -503,47 +526,62 @@ fun ThreadsView(app: AppModel) {
                                 Haptics.selection()
                                 split.toggle()
                             }
-                            Spacer(Modifier.width(8.dp))
                         }
-                        // iOS: a 110pt capsule, the gear's centre 24.5pt in and the screen's 26.3pt from the end.
-                        NavButtonGroup(spacing = 8.4.dp) {
-                            NavGroupIcon("gearshape", contentDescription = "Settings", width = 49.dp) { showSettings = true }
-                            ToolbarButton(width = 52.6.dp, enabled = app.status.isOnline, contentDescription = "Control Computer", onClick = {
-                                Haptics.selection()
-                                desktop = ScreenLiveModel(app)
-                            }) { tint ->
-                                RouteBadge(app) { Sym("display", toolbarSymbolSize("display"), tint) }
+                        if (sidebar) {
+                            // iOS: a 110pt capsule, the gear's centre 24.5pt in and the screen's 26.3pt from the end.
+                            NavButtonGroup(spacing = 8.4.dp) {
+                                NavGroupIcon("gearshape", contentDescription = "Settings", width = 49.dp) { showSettings = true }
+                                ToolbarButton(width = 52.6.dp, enabled = app.status.isOnline, contentDescription = "Control Computer", onClick = {
+                                    Haptics.selection()
+                                    desktop = ScreenLiveModel(app)
+                                }) { tint ->
+                                    RouteBadge(app) { Sym("display", toolbarSymbolSize("display"), tint) }
+                                }
                             }
+                        } else {
+                            NavCircleButton("gearshape", "Settings") { showSettings = true }
                         }
                     },
                     trailing = {
-                        // iOS: 104pt with both buttons, glyphs 56pt apart (equal-size shots).
-                        NavButtonGroup(spacing = 8.dp) {
-                            if (app.agents?.available == true) {
-                                // The herdr ram (herdr.dev logo), cut to a circle (9a6ee64f).
-                                ToolbarButton(width = 48.dp, contentDescription = "Agents", onClick = { path.set(listOf(AgentRoute.HOME)) }) { tint ->
-                                    Box {
-                                        androidx.compose.foundation.Image(
-                                            androidx.compose.ui.res.painterResource(me.yetone.alma.R.drawable.herdr_mark), "Agents",
-                                            Modifier.size(24.dp), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(tint),
-                                        )
-                                        if (app.agents?.anyBlocked == true) {
-                                            Box(Modifier.align(Alignment.TopEnd).offset(3.dp, (-2).dp).size(7.dp).clip(CircleShape).background(Sys.orange))
-                                        }
-                                    }
+                        // The herdr ram (herdr.dev logo), cut to a circle (9a6ee64f).
+                        val agentsMark = @Composable { tint: Color ->
+                            Box {
+                                androidx.compose.foundation.Image(
+                                    androidx.compose.ui.res.painterResource(me.yetone.alma.R.drawable.herdr_mark), "Agents",
+                                    Modifier.size(24.dp), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(tint),
+                                )
+                                if (app.agents?.anyBlocked == true) {
+                                    Box(Modifier.align(Alignment.TopEnd).offset(3.dp, (-2).dp).size(7.dp).clip(CircleShape).background(Sys.orange))
                                 }
                             }
-                            // Tap: a new chat. Hold: a new chat in a project, or a new project.
-                            Box {
-                                NavGroupIcon("square.and.pencil", enabled = app.status.isOnline, contentDescription = "New Chat", width = 48.dp,
-                                    onLongClick = { Haptics.impact(Haptics.Impact.Medium); newMenu = true }) { newChat(null) }
-                                IosMenu(newMenu, { newMenu = false },
-                                    projects.map { ws -> MenuItem(ws.displayName, "folder") { newChat(ws.id) } } +
-                                        MenuItem("No project", "tray") { newChat(null, noProject = true) } +
-                                        MenuItem.Divider +
-                                        MenuItem("New Project…", "folder.badge.plus") { creatingProject = true },
+                        }
+                        val openAgents = { path.set(listOf(AgentRoute.HOME)) }
+                        if (!sidebar) {
+                            // No road glyph on the screen: the title beside it shows the road.
+                            NavCircleButton("display", "Control Computer", enabled = app.status.isOnline) {
+                                Haptics.selection()
+                                desktop = ScreenLiveModel(app)
+                            }
+                            if (app.agents?.available == true) {
+                                // Its own circle, a step apart (iOS's fixed ToolbarSpacer).
+                                Spacer(Modifier.width(4.dp))
+                                Box(Modifier.size(44.dp).floatingChrome(CircleShape).pressable { openAgents() }
+                                    .semantics { contentDescription = "Agents" }, contentAlignment = Alignment.Center) {
+                                    agentsMark(Theme.Text.primary)
+                                }
+                            }
+                        } else {
+                            // iOS: 104pt with both buttons, glyphs 56pt apart (equal-size shots).
+                            NavButtonGroup(spacing = 8.dp) {
+                                if (app.agents?.available == true) {
+                                    ToolbarButton(width = 48.dp, contentDescription = "Agents", onClick = openAgents) { tint -> agentsMark(tint) }
+                                }
+                                Box {
+                                    NavGroupIcon("square.and.pencil", enabled = app.status.isOnline, contentDescription = "New Chat", width = 48.dp,
+                                        onLongClick = { Haptics.impact(Haptics.Impact.Medium); newMenu = true }) { newChat(null) }
                                     // iOS 26 opens a bar button's menu over the button, tops level.
-                                    alignment = Alignment.TopEnd)
+                                    newChatMenu(false)
+                                }
                             }
                         }
                     },
@@ -1165,7 +1203,7 @@ private fun androidx.compose.foundation.layout.BoxScope.AlmaFigure(slot: AlmaSlo
  * search, Esc, its button, or when a chat is picked. Port of iOS ListSearch.
  */
 @Composable
-private fun ListSearchBar(query: String, onChange: (String) -> Unit, openPage: String?, onFocus: (Boolean) -> Unit, modifier: Modifier) {
+private fun ListSearchBar(query: String, onChange: (String) -> Unit, openPage: String?, onFocus: (Boolean) -> Unit, modifier: Modifier, trailing: (@Composable () -> Unit)? = null) {
     var focused by remember { mutableStateOf(false) }
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     LaunchedEffect(openPage) { if (focused) focus.clearFocus() }
@@ -1173,12 +1211,18 @@ private fun ListSearchBar(query: String, onChange: (String) -> Unit, openPage: S
     val sink by androidx.compose.animation.core.animateDpAsState(
         if (focused) 0.dp else minOf(18.dp, maxOf(0.dp, inset - 8.dp)), label = "sink",
     )
-    SearchField(
-        query, onChange, hidesKeyboard = true,
-        onFocus = { focused = it; onFocus(it) },
-        modifier = modifier
+    Row(
+        modifier.fillMaxWidth()
             .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.ime.union(iosBottomInsets))
             .offset(y = sink)
             .padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 8.dp),
-    )
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SearchField(query, onChange, hidesKeyboard = true, onFocus = { focused = it; onFocus(it) }, modifier = Modifier.weight(1f))
+        // While typing the field's own button (hide the keyboard) stands there.
+        if (trailing != null && !focused) {
+            Spacer(Modifier.width(8.dp))
+            androidx.compose.runtime.CompositionLocalProvider(LocalToolbarGlass provides true) { trailing() }
+        }
+    }
 }

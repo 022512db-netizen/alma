@@ -1684,7 +1684,7 @@ private fun AgentComposer(
         ) {
             Box {
                 Box(
-                    Modifier.size(36.dp).floatingChrome(CircleShape)
+                    Modifier.size(40.dp).floatingChrome(CircleShape)
                         .pressable { attachMenu = true }
                         .semantics { contentDescription = "Attach" },
                     contentAlignment = Alignment.Center,
@@ -1709,7 +1709,7 @@ private fun AgentComposer(
                 val settings = agentChat.settings
                 Box {
                     Box(
-                        Modifier.size(36.dp).floatingChrome(CircleShape)
+                        Modifier.size(40.dp).floatingChrome(CircleShape)
                             .pressable { settingsMenu = true }
                             .semantics { contentDescription = "Model and effort" },
                         contentAlignment = Alignment.Center,
@@ -1790,7 +1790,7 @@ private fun AgentComposer(
                         Haptics.selection()
                         text = s
                     }
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 focusRequest = focusRequest + draftFocus,
                 onReturn = { if (canSend) submit() },
             ) { images ->
@@ -1803,7 +1803,7 @@ private fun AgentComposer(
                 exit = fadeOut(Motion.snappy()) + scaleOut(Motion.snappy(), targetScale = 0.6f),
             ) {
                 Box(
-                    Modifier.size(36.dp)
+                    Modifier.size(40.dp)
                         .floatingChrome(CircleShape, tint = Theme.accent)
                         .pressable {
                             Haptics.impact(Haptics.Impact.Light)
@@ -1818,7 +1818,7 @@ private fun AgentComposer(
             val sendPulse = rememberInfiniteTransition(label = "sending")
             val pulse by sendPulse.animateFloat(1f, 0.4f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "p")
             Box(
-                Modifier.size(36.dp)
+                Modifier.size(40.dp)
                     .floatingChrome(CircleShape, tint = if (canSend) Theme.accent else null)
                     .pressable(enabled = canSend) { submit() }
                     .semantics { contentDescription = "Send" },

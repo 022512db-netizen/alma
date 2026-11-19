@@ -171,8 +171,10 @@ fun PersonalRunsButton(app: AppModel, model: PersonalRunsModel, onClick: () -> U
     val tasks = model.tasks(app.agents)
     val active = tasks.filter { it.isActive }
     val waiting = active.any { it.status == BackgroundRun.Status.Waiting }
+    // A bare glyph, as on iOS (a plain button, no glass): two 44dp
+    // circles side by side on the right made the header read crowded.
     Box(
-        Modifier.size(44.dp)
+        Modifier.size(width = 32.dp, height = 44.dp)
             .pressable {
                 Haptics.selection()
                 onClick()
@@ -181,15 +183,18 @@ fun PersonalRunsButton(app: AppModel, model: PersonalRunsModel, onClick: () -> U
                 contentDescription = "Running tasks"
                 stateDescription = if (active.isEmpty()) "None" else "${active.size} in progress"
             },
+        contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(44.dp).personalGlass(CircleShape), contentAlignment = Alignment.Center) {
-            Sym("timer", 17.dp, Theme.Personal.ink)
-        }
-        if (active.isNotEmpty()) {
-            Box(
-                Modifier.align(Alignment.TopEnd).offset(x = (-6).dp, y = 6.dp).size(9.dp).clip(CircleShape)
-                    .background(if (waiting) Theme.Personal.amber else Theme.Personal.teal),
-            )
+        Box {
+            Sym("timer", 20.dp, Theme.Personal.ink)
+            if (active.isNotEmpty()) {
+                // The dot on the glyph's top right, ringed by the page so it reads as a badge.
+                Box(
+                    Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-2).dp).size(9.dp).clip(CircleShape)
+                        .background(Theme.Personal.page).padding(1.5.dp).clip(CircleShape)
+                        .background(if (waiting) Theme.Personal.amber else Theme.Personal.teal),
+                )
+            }
         }
     }
 }
