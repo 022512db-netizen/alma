@@ -18406,11 +18406,24 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         const goal = (b.goal ?? null) as GoalState | null;
                         this.broadcastThreadSync('goal_updated', { threadId, goal });
                         let started = false;
-                        if (b.created === true && goal) {
+                        // go-bridge(goal-start): goStarts = Go sends the opening
+                        // turn itself after this broadcast (ALMA_NODE_GOAL_START=1
+                        // or a model Go does not take leaves it here).
+                        if (b.created === true && goal && b.goStarts !== true) {
                             const body = (b.body ?? undefined) as Record<string, any> | undefined;
                             started = this.startGoalTurn(threadId, body?.model || databaseService.getThreadById(threadId)?.model, goal, false);
                         }
-                        console.log(`[GoGoal] thread ${threadId}: goal_updated broadcast${b.created === true ? (started ? ', opening turn started' : ', no opening turn') : ''}`);
+                        console.log(
+                            `[GoGoal] thread ${threadId}: goal_updated broadcast${b.created === true ? (b.goStarts === true ? ', opening turn from Go' : started ? ', opening turn started' : ', no opening turn') : ''}`
+                        );
+                        return res.json({ started });
+                    }
+                    // go-bridge(goal-start): Go's opening-turn send never reached
+                    // this process's handler; startGoalTurn decides as goal-written would have.
+                    case 'goal-start': {
+                        const goal = (b.goal ?? null) as GoalState | null;
+                        const body = (b.body ?? undefined) as Record<string, any> | undefined;
+                        const started = !!goal && this.startGoalTurn(threadId, body?.model || databaseService.getThreadById(threadId)?.model, goal, false);
                         return res.json({ started });
                     }
                     // go-bridge(threads) B45: Go wrote the loop (PUT/DELETE
@@ -19275,7 +19288,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 // was idle. continueGoal never folds: a generation this process
                 // registered before Go saw it keeps the thread, and the goal turn
                 // is dropped as continueGoal's threadBusy check drops it.
-                if (goClaim && source === 'goal' && payload.data.goalContinue === true && this.activeGenerations.has(threadId)) {
+                // go-bridge(goal-start): a new goal's opening turn sent from Go, likewise.
+                if (goClaim && source === 'goal' && (payload.data.goalContinue === true || payload.data.goalStart === true) && this.activeGenerations.has(threadId)) {
                     claimOutcome = 'busy';
                     return;
                 }

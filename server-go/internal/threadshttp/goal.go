@@ -546,26 +546,10 @@ func (s *Service) goalContinueInGo(threadID string, model any, guidance, conditi
 	if !isStr || !strings.Contains(m, ":") {
 		return false
 	}
-	text := jsonx.NewObject()
-	text.Set("type", "text")
-	text.Set("text", guidance)
-	um := jsonx.NewObject()
-	um.Set("role", "user")
-	um.Set("parts", []any{text})
 	meta := jsonx.NewObject()
 	meta.Set("almaGoalTurn", true)
 	meta.Set("goalCondition", condition)
-	data := jsonx.NewObject()
-	data.Set("threadId", threadID)
-	data.Set("model", m)
-	data.Set("userMessage", um)
-	data.Set("source", "goal")
-	data.Set("userMessageMetadata", meta)
-	data.Set("goalContinue", true)
-	frame := jsonx.NewObject()
-	frame.Set("type", "generate_response")
-	frame.Set("data", data)
-	claim, sent, busy := g.StartTurn(threadID, jsonx.Marshal(frame))
+	claim, sent, busy := g.StartTurn(threadID, goalTurnFrame(threadID, m, guidance, meta, "goalContinue"))
 	switch {
 	case busy:
 		return true
@@ -574,6 +558,79 @@ func (s *Service) goalContinueInGo(threadID string, model any, guidance, conditi
 	}
 	log.Printf("[Goal] thread %s: continuation turn started from Go (claim %s)", threadID, claim)
 	return true
+}
+
+// goalTurnFrame is the generate_response a goal turn Go starts sends:
+// generateChatResponse's user message (one text part), source 'goal', the
+// user message metadata when there is one, and flag (goalContinue or
+// goalStart) set, which Node's handler reads to drop the turn when a
+// generation it registered before Go saw it holds the thread.
+func goalTurnFrame(threadID, model, text string, meta *jsonx.Object, flag string) []byte {
+	part := jsonx.NewObject()
+	part.Set("type", "text")
+	part.Set("text", text)
+	um := jsonx.NewObject()
+	um.Set("role", "user")
+	um.Set("parts", []any{part})
+	data := jsonx.NewObject()
+	data.Set("threadId", threadID)
+	data.Set("model", model)
+	data.Set("userMessage", um)
+	data.Set("source", "goal")
+	if meta != nil {
+		data.Set("userMessageMetadata", meta)
+	}
+	data.Set(flag, true)
+	frame := jsonx.NewObject()
+	frame.Set("type", "generate_response")
+	frame.Set("data", data)
+	return jsonx.Marshal(frame)
+}
+
+// GoalStartEnabled is false under ALMA_NODE_GOAL_START=1: Node's
+// startGoalTurn (threads-rt goal-written) starts a new goal's opening turn.
+func GoalStartEnabled() bool { return os.Getenv("ALMA_NODE_GOAL_START") != "1" }
+
+// goalOpeningModel is startGoalTurn's model, `body?.model || thread.model`,
+// when Go can start the opening turn with it (go-bridge(goal-start)): a
+// string with a provider prefix, as goalContinueInGo takes. "" = Node
+// starts it (the kill switch, no StartTurn, no model or one the WebSocket
+// path would resolve, a model value Go does not reproduce).
+func (s *Service) goalOpeningModel(ctx context.Context, db *sql.DB, threadID string, in *jsonx.Object) string {
+	if s.Goals == nil || s.Goals.StartTurn == nil || !GoalStartEnabled() {
+		return ""
+	}
+	v := in.Val("model")
+	if !jsonx.Truthy(v) {
+		var m sql.NullString
+		if err := db.QueryRowContext(ctx, `SELECT model FROM chat_threads WHERE id = ?`, threadID).Scan(&m); err != nil || !m.Valid {
+			return ""
+		}
+		v = m.String
+	}
+	m, isStr := v.(string)
+	if !isStr || !strings.Contains(m, ":") {
+		return ""
+	}
+	return m
+}
+
+// goalStartInGo sends a new goal's opening turn (startGoalTurn's message,
+// source 'goal', no metadata) from Go, under a claim taken only while the
+// thread is idle; started as startGoalTurn returns it. ok=false: the send
+// never reached Node, and Node's startGoalTurn must decide (threads-rt
+// goal-start).
+func (s *Service) goalStartInGo(threadID, model, condition string) (started, ok bool) {
+	claim, sent, busy := s.Goals.StartTurn(threadID, goalTurnFrame(threadID, model, "Work toward this goal until it holds:\n\n"+condition, nil, "goalStart"))
+	switch {
+	case busy:
+		log.Printf("[Goal] thread %s: opening turn not started, busy in Go", threadID)
+		return false, true
+	case !sent:
+		return false, false
+	}
+	log.Printf("[Goal] thread %s: opening turn started from Go (claim %s)", threadID, claim)
+	return true, true
 }
 
 // goalInNode runs the whole evaluation in Node (threads-rt "goal-eval").

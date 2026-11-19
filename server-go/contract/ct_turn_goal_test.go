@@ -18,7 +18,9 @@ import (
 // (internal/threadshttp/goal.go); Node's thread_generating:false gate posts
 // the turn end to it, and a "continue" starts the next turn from Go
 // (go-bridge(goal-continue): a claimed generate_response, source 'goal',
-// that streams in Go; ALMA_NODE_GOAL_CONTINUE=1 keeps Node's continueGoal).
+// that streams in Go; ALMA_NODE_GOAL_CONTINUE=1 keeps Node's continueGoal),
+// as does a new goal's opening turn (go-bridge(goal-start);
+// ALMA_NODE_GOAL_START=1 keeps Node's startGoalTurn).
 //
 //   - a: a new goal's opening turn, an unusable verdict (prose) that
 //     continues, a not-met JSON verdict that continues, a met verdict (its
@@ -250,8 +252,15 @@ func TestCtTurnGoal(t *testing.T) {
 	if got := strings.Count(log, "[Goal] thread "+a+": continuation turn started from Go (claim "); got != map[bool]int{true: 2}[fromGo] {
 		t.Errorf("a continuations started from Go = %d, want %d (from Go %v)", got, map[bool]int{true: 2}[fromGo], fromGo)
 	}
-	if got := len(regexp.MustCompile(`\[GoTurn\] thread ` + regexp.QuoteMeta(a) + `: turn \S+ streams in Go`).FindAllString(log, -1)); got != map[bool]int{true: 2}[fromGo] {
-		t.Errorf("a turns streamed in Go = %d, want %d (from Go %v)", got, map[bool]int{true: 2}[fromGo], fromGo)
+	// go-bridge(goal-start): a's opening turn (PUT goal) is sent from Go
+	// too; ALMA_NODE_GOAL_START=1 keeps Node's startGoalTurn.
+	startGo := goalInGo() && os.Getenv("ALMA_NODE_GOAL_START") != "1" && os.Getenv("ALMA_GO_TURNS") != "0"
+	if got := strings.Count(log, "[Goal] thread "+a+": opening turn started from Go (claim "); got != map[bool]int{true: 1}[startGo] {
+		t.Errorf("a opening turns started from Go = %d, want %d (from Go %v)", got, map[bool]int{true: 1}[startGo], startGo)
+	}
+	wantStreamed := map[bool]int{true: 2}[fromGo] + map[bool]int{true: 1}[startGo]
+	if got := len(regexp.MustCompile(`\[GoTurn\] thread ` + regexp.QuoteMeta(a) + `: turn \S+ streams in Go`).FindAllString(log, -1)); got != wantStreamed {
+		t.Errorf("a turns streamed in Go = %d, want %d (continuations from Go %v, opening from Go %v)", got, wantStreamed, fromGo, startGo)
 	}
 	for _, tid := range []string{cc, d} {
 		if regexp.MustCompile(`(?m)\[Goal\] thread ` + regexp.QuoteMeta(tid) + `: \w+ — .*\(Go\)$`).MatchString(log) {

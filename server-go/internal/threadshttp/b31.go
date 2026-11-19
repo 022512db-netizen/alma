@@ -287,9 +287,16 @@ func (s *Service) goalSetGo(w http.ResponseWriter, r *http.Request, threadID str
 	if err != nil {
 		return false
 	}
-	end, ok := s.BeginWrite(threadID)
+	endWrite, ok := s.BeginWrite(threadID)
 	if !ok {
 		return false // busy in Go: B29 logs it and asks Node
+	}
+	ended := false
+	end := func() {
+		if !ended {
+			ended = true
+			endWrite()
+		}
 	}
 	defer end()
 	ctx := r.Context()
@@ -311,12 +318,34 @@ func (s *Service) goalSetGo(w http.ResponseWriter, r *http.Request, threadID str
 		return false
 	}
 	log.Printf("[gen-b31] goal thread %s: Go wrote goal (%s)", threadID, kind)
+	// go-bridge(goal-start): a new goal's opening turn is sent from Go after
+	// Node's broadcast (goStarts: Node only broadcasts), so it streams in Go
+	// where Node's turn path allows.
+	var model string
+	if kind == "create" {
+		model = s.goalOpeningModel(ctx, db, threadID, in)
+	}
 	started := false
-	res, err := s.threadsRT(ctx, "goal-written", "threadId", threadID, "goal", next, "body", in, "created", kind == "create")
+	res, err := s.threadsRT(ctx, "goal-written", "threadId", threadID, "goal", next, "body", in, "created", kind == "create", "goStarts", model != "")
 	if err != nil {
 		log.Printf("[gen-b31] goal thread %s: Node's half did not answer: %v", threadID, err)
 	} else {
 		started = res.Val("started") == true
+	}
+	if err == nil && model != "" {
+		// The claim must not wait on this request's own write gate.
+		end()
+		condition, _ := next.Val("condition").(string)
+		var sentOK bool
+		started, sentOK = s.goalStartInGo(threadID, model, condition)
+		if !sentOK {
+			res, err := s.threadsRT(ctx, "goal-start", "threadId", threadID, "goal", next, "body", in)
+			if err != nil {
+				log.Printf("[gen-b31] goal thread %s: Node's goal-start did not answer: %v", threadID, err)
+			} else {
+				started = res.Val("started") == true
+			}
+		}
 	}
 	out := jsonx.NewObject()
 	out.Set("goal", next)
