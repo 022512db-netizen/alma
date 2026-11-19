@@ -10,10 +10,77 @@
  *     ('analyzed','not_worth','skipped') older than cold threshold are purged entirely.
  */
 
+import { execFile } from 'child_process';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { nativeImage } from 'electron';
 import type { ActivityStore, StorageTier } from './activityStore';
+
+export interface RecompressTarget {
+    maxWidth: number;
+    maxHeight: number;
+    jpegQuality: number;
+}
+
+/** A snapshot re-encoded as JPEG; null when it couldn't be read. */
+export type Recompressor = (file: string, target: RecompressTarget) => Promise<{ jpeg: Buffer; width: number; height: number } | null>;
+
+/** The largest size within the target box that keeps the aspect ratio, never upscaled. */
+export function fitWithin(width: number, height: number, maxWidth: number, maxHeight: number): { width: number; height: number } {
+    const scale = Math.min(1, maxWidth / width, maxHeight / height);
+    return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+}
+
+function run(file: string, args: string[]): Promise<string> {
+    return new Promise((resolve, reject) => {
+        execFile(file, args, { timeout: 30_000, maxBuffer: 1024 * 1024 }, (err, stdout) => (err ? reject(err) : resolve(String(stdout))));
+    });
+}
+
+/**
+ * macOS: ImageIO in a `sips` child process. The full-size bitmap is decoded
+ * and freed in that process, so a pass over hundreds of screenshots leaves
+ * nothing behind in the server (alma-releases#552: decoding them in-process
+ * took the server to 5 GB in seconds, ~1 GB of it never returned).
+ */
+export const sipsRecompressor: Recompressor = async (file, target) => {
+    const info = await run('/usr/bin/sips', ['-g', 'pixelWidth', '-g', 'pixelHeight', file]);
+    const w = Number(/pixelWidth:\s*(\d+)/.exec(info)?.[1]);
+    const h = Number(/pixelHeight:\s*(\d+)/.exec(info)?.[1]);
+    if (!(w > 0 && h > 0)) return null;
+    const size = fitWithin(w, h, target.maxWidth, target.maxHeight);
+    const out = path.join(os.tmpdir(), `alma-rotator-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.jpg`);
+    const args = ['-s', 'format', 'jpeg', '-s', 'formatOptions', String(Math.max(1, Math.min(100, target.jpegQuality)))];
+    if (size.width !== w || size.height !== h) args.push('-z', String(size.height), String(size.width));
+    try {
+        await run('/usr/bin/sips', [...args, file, '--out', out]);
+        const jpeg = await fs.promises.readFile(out);
+        return jpeg.length ? { jpeg, ...size } : null;
+    } finally {
+        fs.promises.unlink(out).catch(() => {});
+    }
+};
+
+/** Elsewhere: nativeImage in-process, one image at a time. */
+export const nativeImageRecompressor: Recompressor = async (file, target) => {
+    const img = nativeImage.createFromPath(file);
+    if (img.isEmpty()) return null;
+    const { width, height } = img.getSize();
+    const size = fitWithin(width, height, target.maxWidth, target.maxHeight);
+    const resized = size.width !== width || size.height !== height ? img.resize({ ...size, quality: 'good' }) : img;
+    const jpeg = resized.toJPEG(target.jpegQuality);
+    return jpeg.length ? { jpeg, ...resized.getSize() } : null;
+};
+
+export const defaultRecompressor: Recompressor =
+    process.platform === 'darwin' && fs.existsSync('/usr/bin/sips') ? sipsRecompressor : nativeImageRecompressor;
+
+/** Snapshots one pass re-encodes at most; the rest wait for the next pass. */
+const MAX_RECOMPRESS_PER_PASS = 60;
+
+/** Lets the event loop (and GC) run between images. */
+const breathe = () => new Promise<void>(resolve => setImmediate(resolve));
 
 export interface RotatorConfig {
     hotRetentionMs: number;
@@ -49,7 +116,8 @@ export class ActivityRotator {
 
     constructor(
         private readonly store: ActivityStore,
-        private readonly config: RotatorConfig = DEFAULT_ROTATOR_CONFIG
+        private readonly config: RotatorConfig = DEFAULT_ROTATOR_CONFIG,
+        private readonly recompressor: Recompressor = defaultRecompressor
     ) {}
 
     start(): void {
@@ -79,6 +147,7 @@ export class ActivityRotator {
             let deleted = 0;
             let bytesFreed = 0;
             let recompressed = 0;
+            let encodes = 0;
 
             // Tier demotion (with optional recompression)
             for (const stage of [
@@ -100,6 +169,11 @@ export class ActivityRotator {
                     if (t - snap.timestamp <= stage.threshold) continue;
                     let freed = 0;
                     if (stage.recompress.enabled && snap.filePath) {
+                        // Out of budget for this pass: leave it in its tier, so
+                        // the next pass recompresses it instead of skipping it.
+                        if (encodes >= MAX_RECOMPRESS_PER_PASS) continue;
+                        encodes++;
+                        await breathe();
                         freed = await this.recompressSnapshot(snap.id, snap.filePath, snap.sizeBytes, stage.recompress, stage.nextTier);
                         if (freed > 0) {
                             recompressed++;
@@ -160,27 +234,14 @@ export class ActivityRotator {
      * disk space. Updates the DB (size_bytes, width/height, file_path, tier)
      * and returns bytes freed. Returns 0 if no-op / failed.
      */
-    private async recompressSnapshot(
-        id: string,
-        filePath: string,
-        currentBytes: number,
-        target: { maxWidth: number; maxHeight: number; jpegQuality: number },
-        nextTier: StorageTier
-    ): Promise<number> {
+    private async recompressSnapshot(id: string, filePath: string, currentBytes: number, target: RecompressTarget, nextTier: StorageTier): Promise<number> {
         try {
             const abs = path.isAbsolute(filePath) ? filePath : path.resolve(filePath);
             if (!fs.existsSync(abs)) return 0;
 
-            const img = nativeImage.createFromPath(abs);
-            if (img.isEmpty()) return 0;
-
-            // Only bother if the current dimensions exceed the target — otherwise
-            // re-encoding wastes CPU for tiny or no gain.
-            const { width, height } = img.getSize();
-            const resized =
-                width > target.maxWidth || height > target.maxHeight ? img.resize({ width: target.maxWidth, height: target.maxHeight, quality: 'good' }) : img;
-
-            const jpeg = resized.toJPEG(target.jpegQuality);
+            const out = await this.recompressor(abs, target);
+            if (!out) return 0;
+            const { jpeg } = out;
             if (jpeg.length >= currentBytes) {
                 // No benefit — leave the file alone, just flip the tier.
                 this.store.setSnapshotTier(id, nextTier);
@@ -201,11 +262,10 @@ export class ActivityRotator {
                     /* ignore */
                 }
             }
-            const { width: finalW, height: finalH } = resized.getSize();
             this.store.updateSnapshotAfterRecompress(id, {
                 sizeBytes: jpeg.length,
-                width: finalW,
-                height: finalH,
+                width: out.width,
+                height: out.height,
                 filePath: newPath,
                 tier: nextTier,
             });
