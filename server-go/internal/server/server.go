@@ -820,17 +820,18 @@ func New(cfg Config) *Server {
 	att.RegisterVoice(r) // B99
 	planmode.Register(r)
 	(&plan.Service{DB: s.DB, Bridge: s.Bridge}).Register(r)
+	crReads := &crystalReads{Client: s.Bridge, DB: s.DB}
 	s.Briefs = &threadbriefs.Service{DB: s.DB, Settings: s.Settings, ThreadSync: s.Bridge.ThreadSync, Node: s.Bridge.ThreadsRT,
 		Accept: &threadbriefs.AcceptHooks{ // B50
 			ThreadExists: ths.ThreadExists, ProjectAt: wss.ProjectAt, ConfirmCard: wss.ConfirmCard, LinkThread: ths.LinkWorkspace,
 		},
 		Brief: &threadbriefs.Pipeline{ // B85
-			Material: s.Bridge.BriefMaterial, SmallText: s.Bridge.CrystalSmallText, ThreadRow: ths.ThreadRow, TagTodo: ths.TagTodo,
+			Material: crReads.BriefMaterial, SmallText: s.Bridge.CrystalSmallText, ThreadRow: ths.ThreadRow, TagTodo: ths.TagTodo,
 		}}
 	s.Briefs.Register(r)
 	// B21: the crystal lifecycle and its extractor run here; Node answers
 	// the extractor's thread, model and embedding questions.
-	s.Crystal = &crystal.Service{DB: s.DB, Settings: s.Settings, Bridge: s.Bridge, Logf: log.Printf}
+	s.Crystal = &crystal.Service{DB: s.DB, Settings: s.Settings, Bridge: crReads, Logf: log.Printf}
 	s.Crystal.Register(r)
 	emailSvc := &email.Service{DB: s.DB, SyncRunners: s.Bridge.EmailSyncRunners, ThreadSync: s.Bridge.ThreadSync}
 	if r.Enabled(email.Group) {

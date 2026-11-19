@@ -13811,3 +13811,53 @@ no broadcast, no runtime state.
   package pass on mac1. Sabotage: appending "!" to the Go title makes
   TestCtPersonalPastMain fail ("past title: … ct thread-…!").
 
+
+## Node-held callbacks after 0.4.872: per-op counts (2026-11-20, Node 0a856e7d7)
+
+One full go-mode run on mac1, with a temporary tally on every
+`/__alma_go/{threads-rt,crystal,personal-host}` call (registered before
+all routes):
+
+| Op | Calls | Where it can go |
+| --- | --- | --- |
+| threads-rt deleted | 575 | Holds: thread_deleted on the `/ws/threads` hub, ACP session cleanup, aborting a late generation |
+| crystal turns | 435 | Go (below) |
+| crystal small-text | 257 | Go's tool model (next) |
+| crystal brief-material | 163 | Go (below) |
+| personal-host stateChanged | 141 | Holds: personal_state_changed on the `/ws/threads` hub |
+| threads-rt inject-added | 43 | Needs a Go indexInsertedMessage first |
+| personal-host cron | 42 | Node's cron facade |
+| threads-rt notice-added / loop-written / goal-written | 27 / 20 / 16 | Hold: `/ws/threads` broadcasts |
+| everything else | ≤ 15 each | |
+
+personal-host threadExists/threadMetadata are 0 now (278774ed4). Nothing
+high-volume is left in personal-host outside the hub. threads-rt's
+top ops are hub broadcasts, so they wait for the hub.
+
+## crystal turns and brief-material in Go (2026-11-20, Node 0a856e7d7)
+
+- `internal/server/crystalreads.go`: `crystalReads` wraps the bridge for
+  the extractor (`crystal.Bridge`) and the brief pipeline (`Material`).
+  Both read the thread through `threadshttp.ReadThread` (Node's
+  getThreadWithMessages, deferring wherever Node's read would write: a
+  generating thread, the activePath migration, a message it does not read).
+- turns: the user rows (`row.message.role === 'user'`) not in
+  `crystal_processed_anchors`; the last three carry
+  `uiMessageText(row.message)` (`refs.UIMessageText`) and
+  `String(row.timestamp ?? new Date().toISOString()).slice(0, 10)`.
+- brief-material: every user or assistant row's role and uiMessageText.
+- Node answers (logged `[GoCrystalReads] … node`) on any defer, a null
+  message (Node's `row.message.role` throws), a non-string text part, and a
+  non-ASCII or non-string timestamp. `ALMA_NODE_CRYSTAL_READS=1` keeps both
+  ops in Node.
+- Tests: `internal/server/crystalreads_test.go`, covering the cut at three,
+  processed anchors, roles, empty and non-text parts, a missing thread, a null
+  timestamp's UTC day, every fallback and the kill switch.
+- Results (WSL): TestCtCrystal*, TestThreadBriefs*, TestProjectSuggestions*,
+  TestCtProjectSuggestions* and TestCtProjectConsult* (13 tests) pass in
+  node ×2, go ×3, go-proxy and go with the kill switch. In go mode, turns
+  never fell back. brief-material fell back 7 times per run, all on imported
+  threads, where ReadThread defers (Node's read would run the activePath
+  migration). Sabotage: ignoring processed anchors fails
+  TestCtCrystalPassivePipeline ("the clerk was asked 3 times for this
+  thread, want 2").
