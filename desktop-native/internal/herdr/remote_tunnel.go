@@ -74,7 +74,8 @@ func RemoteLanURL(host string, port int) string {
 
 // RemoteNetwork is this computer's network, as far as LAN-direct cares.
 type RemoteNetwork struct {
-	// Local: on a network where the host may be (a private IPv4 address).
+	// Local: on a network where the host may be (a private IPv4 address,
+	// or a tailnet one).
 	Local bool
 	// Key tells one network from another.
 	Key string
@@ -94,21 +95,39 @@ func rmtPrivateIPv4(ip net.IP) bool {
 // RemoteCurrentNetwork is currentNetwork.
 func RemoteCurrentNetwork() RemoteNetwork {
 	ifs, _ := net.Interfaces()
-	var parts []string
-	local := false
+	var addrs []rmtIfAddr
 	for _, ifc := range ifs {
 		if ifc.Flags&net.FlagLoopback != 0 {
 			continue
 		}
-		addrs, _ := ifc.Addrs()
-		for _, a := range addrs {
-			ipn, ok := a.(*net.IPNet)
-			if !ok || ipn.IP.To4() == nil || ipn.IP.IsLoopback() {
-				continue
+		as, _ := ifc.Addrs()
+		for _, a := range as {
+			if ipn, ok := a.(*net.IPNet); ok {
+				addrs = append(addrs, rmtIfAddr{ifc.Name, ipn.IP})
 			}
-			parts = append(parts, ifc.Name+"="+ipn.IP.String())
-			local = local || rmtPrivateIPv4(ipn.IP) || rmtTailnetIPv4(ipn.IP)
 		}
+	}
+	return rmtNetworkOf(addrs)
+}
+
+// rmtIfAddr is one address on one of this computer's interfaces.
+type rmtIfAddr struct {
+	Name string
+	IP   net.IP
+}
+
+// rmtNetworkOf is the network these addresses make: local when one is
+// private or on a tailnet (a computer with only Tailscale beside a public
+// or hotspot address still reaches its hosts through the tailnet).
+func rmtNetworkOf(addrs []rmtIfAddr) RemoteNetwork {
+	var parts []string
+	local := false
+	for _, a := range addrs {
+		if a.IP.To4() == nil || a.IP.IsLoopback() {
+			continue
+		}
+		parts = append(parts, a.Name+"="+a.IP.String())
+		local = local || rmtPrivateIPv4(a.IP) || rmtTailnetIPv4(a.IP)
 	}
 	sort.Strings(parts)
 	key := strings.Join(parts, ",")
@@ -122,22 +141,28 @@ func RemoteCurrentNetwork() RemoteNetwork {
 // accepts a TCP connection within timeout, all tried at once — the LAN
 // Hosts first, the Tailnet ones only when none of them answers (a proxy
 // answers TCP for any address; mixed in, a 100.x could beat the LAN).
+// The tailnet gets at least rmtTailnetProbe: a peer across the internet,
+// or one whose Tailscale link is only now waking, can take longer than a
+// LAN host to answer, and a miss sends the tunnel to the relay for
+// rmtLanFailureMemory.
 func RemoteFirstReachable(c RemoteLan, timeout time.Duration) string {
 	if h := rmtFirstReachable(c.Hosts, c.Port, timeout); h != "" || len(c.Tailnet) == 0 {
 		return h
 	}
-	return rmtFirstReachable(c.Tailnet, c.Port, timeout)
+	return rmtFirstReachable(c.Tailnet, c.Port, max(timeout, rmtTailnetProbe))
 }
+
+// rmtProbeDial dials a probe; a var so tests can see each one's deadline.
+var rmtProbeDial = (&net.Dialer{}).DialContext
 
 func rmtFirstReachable(hosts []string, port int, timeout time.Duration) string {
 	c := RemoteLan{Port: port, Hosts: hosts}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	found := make(chan string, len(c.Hosts))
-	var d net.Dialer
 	for _, h := range c.Hosts {
 		go func(h string) {
-			conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(h, strconv.Itoa(c.Port)))
+			conn, err := rmtProbeDial(ctx, "tcp", net.JoinHostPort(h, strconv.Itoa(c.Port)))
 			if err != nil {
 				found <- ""
 				return
@@ -179,6 +204,7 @@ type RemoteTunnelDeps struct {
 // The tunnel's timings (tunnel.ts); vars so tests can shorten them.
 var (
 	rmtLanProbe         = 700 * time.Millisecond
+	rmtTailnetProbe     = 2 * time.Second // once no LAN host answered
 	rmtLanHandshake     = 3 * time.Second
 	rmtRelayHandshake   = 20 * time.Second
 	rmtLanUpgrade       = 60 * time.Second

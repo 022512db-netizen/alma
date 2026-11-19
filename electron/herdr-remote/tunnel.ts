@@ -27,14 +27,19 @@ export interface HostTunnelStatus {
 export interface LanCandidates {
     port: number;
     hosts: string[];
+    /** The host's Tailscale addresses, tried only when no `hosts` entry answers. */
+    tailnet?: string[];
 }
 
 export function parseLanCandidates(json: unknown): LanCandidates | null {
     if (!json || typeof json !== 'object') return null;
-    const { port, hosts } = json as { port?: unknown; hosts?: unknown };
+    const { port, hosts, tailnet } = json as { port?: unknown; hosts?: unknown; tailnet?: unknown };
     if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535 || !Array.isArray(hosts)) return null;
-    const clean = hosts.filter((h): h is string => typeof h === 'string' && h.length > 0);
-    return clean.length ? { port, hosts: clean } : null;
+    const strings = (list: unknown[]) => list.filter((h): h is string => typeof h === 'string' && h.length > 0);
+    const clean = strings(hosts);
+    if (!clean.length) return null;
+    const tail = Array.isArray(tailnet) ? strings(tailnet) : [];
+    return tail.length ? { port, hosts: clean, tailnet: tail } : { port, hosts: clean };
 }
 
 export function lanTunnelUrl(host: string, port: number): string {
@@ -44,7 +49,7 @@ export function lanTunnelUrl(host: string, port: number): string {
 
 /** This computer's network, as far as LAN-direct cares. */
 export interface NetworkSnapshot {
-    /** On a network where the host may be: a private IPv4 address. */
+    /** On a network where the host may be: a private IPv4 address, or a tailnet one. */
     local: boolean;
     /** Tells one network from another. */
     key: string;
@@ -53,6 +58,12 @@ export interface NetworkSnapshot {
 function isPrivateIPv4(address: string): boolean {
     const [a, b] = address.split('.').map(Number);
     return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
+/** Tailscale's 100.64.0.0/10. */
+function isTailnetIPv4(address: string): boolean {
+    const [a, b] = address.split('.').map(Number);
+    return a === 100 && b >= 64 && b <= 127;
 }
 
 export function currentNetwork(): NetworkSnapshot {
@@ -64,12 +75,36 @@ export function currentNetwork(): NetworkSnapshot {
         }
     }
     parts.sort();
-    return { local: parts.some(p => isPrivateIPv4(p.slice(p.indexOf('=') + 1))), key: parts.join(',') || 'offline' };
+    return networkOf(parts);
 }
 
-/** The first candidate that accepts a TCP connection within `timeoutMs`, all tried at once. */
-export function firstReachable(c: LanCandidates, timeoutMs: number): Promise<string | null> {
+/** The network `name=address` parts make: local when one is private or on a tailnet. */
+export function networkOf(parts: string[]): NetworkSnapshot {
+    const sorted = [...parts].sort();
+    const local = sorted.some(p => {
+        const address = p.slice(p.indexOf('=') + 1);
+        return isPrivateIPv4(address) || isTailnetIPv4(address);
+    });
+    return { local, key: sorted.join(',') || 'offline' };
+}
+
+/**
+ * The first candidate that accepts a TCP connection within `timeoutMs`, all
+ * tried at once: the LAN hosts first, the tailnet ones only when none of
+ * them answers (a proxy answers TCP for any address; mixed in, a 100.x could
+ * beat the LAN), and on at least TAILNET_PROBE_MS, since a Tailscale link
+ * that is only now waking can take longer than a LAN host to answer.
+ */
+export async function firstReachable(c: LanCandidates, timeoutMs: number): Promise<string | null> {
+    const host = await anyReachable(c.hosts, c.port, timeoutMs);
+    if (host || !c.tailnet?.length) return host;
+    return anyReachable(c.tailnet, c.port, Math.max(timeoutMs, TAILNET_PROBE_MS));
+}
+
+function anyReachable(hosts: string[], port: number, timeoutMs: number): Promise<string | null> {
+    const c = { hosts, port };
     return new Promise(resolve => {
+        if (!c.hosts.length) return resolve(null);
         let pending = c.hosts.length;
         let done = false;
         const sockets: net.Socket[] = [];
@@ -112,6 +147,8 @@ export interface HostTunnelDeps {
 }
 
 const LAN_PROBE_MS = 700;
+/** The tailnet candidates' probe, once no LAN host answered. */
+export const TAILNET_PROBE_MS = 2_000;
 const LAN_HANDSHAKE_MS = 3_000;
 const RELAY_HANDSHAKE_MS = 20_000;
 const LAN_UPGRADE_MS = 60_000;
@@ -248,7 +285,7 @@ export class HostTunnel {
         }
         const host = await this.deps.probe(candidates, LAN_PROBE_MS);
         if (!host) {
-            this.log(`route: relay (host not reachable on the LAN: ${candidates.hosts.join(', ')}:${candidates.port})`);
+            this.log(`route: relay (host not reachable on the LAN: ${[...candidates.hosts, ...(candidates.tailnet ?? [])].join(', ')}:${candidates.port})`);
             this.lanFailures.set(net.key, Date.now());
             return null;
         }

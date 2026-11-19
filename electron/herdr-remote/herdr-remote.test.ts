@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../network', () => ({ getProxyNodeAgent: () => undefined }));
 
 const { HERDR_REMOTE_PREFIX, herdrRemoteToken, parseRemotePath } = await import('./index');
-const { HostTunnel, lanTunnelUrl, parseLanCandidates } = await import('./tunnel');
+const { HostTunnel, firstReachable, lanTunnelUrl, networkOf, parseLanCandidates } = await import('./tunnel');
 type TunnelClient = import('./tunnel').TunnelClient;
 
 const host = '0123456789abcdef';
@@ -49,6 +49,37 @@ describe('LAN candidates', () => {
         expect(parseLanCandidates({ port: 0, hosts: ['a'] })).toBeNull();
         expect(parseLanCandidates({ port: 80, hosts: [] })).toBeNull();
         expect(parseLanCandidates(null)).toBeNull();
+    });
+
+    it('keeps the host\'s tailnet addresses, and loads a cache from before them (alma-releases#551)', () => {
+        const lan = parseLanCandidates({ port: 23019, hosts: ['mac.local'], tailnet: ['100.101.7.3', '', 4] });
+        expect(lan).toEqual({ port: 23019, hosts: ['mac.local'], tailnet: ['100.101.7.3'] });
+        expect(parseLanCandidates(JSON.parse(JSON.stringify(lan)))).toEqual(lan);
+        expect(parseLanCandidates({ port: 23019, hosts: ['mac.local'] })).toEqual({ port: 23019, hosts: ['mac.local'] });
+    });
+
+    it('counts a tailnet address as a network where the host may answer', () => {
+        expect(networkOf(['en0=203.0.113.7', 'utun4=100.88.1.2']).local).toBe(true);
+        expect(networkOf(['en0=192.168.1.4']).local).toBe(true);
+        expect(networkOf(['en0=203.0.113.7']).local).toBe(false);
+        expect(networkOf(['en0=100.128.0.1']).local).toBe(false);
+        expect(networkOf([]).key).toBe('offline');
+        expect(networkOf(['b=100.88.1.2', 'a=203.0.113.7']).key).toBe(networkOf(['a=203.0.113.7', 'b=100.88.1.2']).key);
+    });
+
+    it('tries the tailnet only when no LAN host answers', async () => {
+        const net = await import('node:net');
+        const server = net.createServer(s => s.destroy());
+        await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+        const port = (server.address() as import('node:net').AddressInfo).port;
+        try {
+            // 127.0.0.2 refuses on this port (nothing listens there): away from home.
+            expect(await firstReachable({ port, hosts: ['127.0.0.2'], tailnet: ['127.0.0.1'] }, 300)).toBe('127.0.0.1');
+            expect(await firstReachable({ port, hosts: ['127.0.0.1'], tailnet: ['100.101.7.3'] }, 1000)).toBe('127.0.0.1');
+            expect(await firstReachable({ port, hosts: ['127.0.0.2'] }, 300)).toBeNull();
+        } finally {
+            server.close();
+        }
     });
 
     it('brackets an IPv6 address', () => {
