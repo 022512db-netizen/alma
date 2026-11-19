@@ -302,8 +302,7 @@ func TestCtGenB31Goal(t *testing.T) {
 	b27Lines(t, from, 2, "[gen-b31] goal thread "+tid+": Go wrote goal (pause)")
 	b27Lines(t, from, 2, "[gen-b31] goal thread "+tid+": Go wrote goal (edit)")
 	b27Lines(t, from, 1, "[gen-b31] goal thread "+mt+": Go wrote goal (create)")
-	b27Lines(t, from, 1, "[GoGoal] thread "+mt+": goal_updated broadcast, opening turn started")
-	b27Lines(t, from, 1, "[GoBusy] goal start thread "+mt+": idle in Go")
+	b29GoalStartLines(t, from, mt)
 	// not a string, goal not an object, blank, the missing thread and the
 	// split pair are B29's Node op.
 	b27Lines(t, from, 3, "[gen-b29] goal thread "+tid+": idle in Go")

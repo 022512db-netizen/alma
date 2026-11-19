@@ -181,8 +181,25 @@ func TestCtGenB29GoalStart(t *testing.T) {
 	r.settleStopped(smark, tid)
 	tfIdle(t, c, tid)
 	b27Lines(t, from, 1, "[gen-b31] goal thread "+tid+": Go wrote goal (create)") // B31: Go writes it
-	b27Lines(t, from, 1, "[GoBusy] goal start thread "+tid+": idle in Go")
+	b29GoalStartLines(t, from, tid)
 	b28Clean(t)
+}
+
+// b29GoalStartLines: who started thread tid's opening goal turn. Go sends
+// it (go-bridge(goal-start)) unless ALMA_NODE_GOAL_START=1 keeps Node's
+// startGoalTurn, which asks Go's busy state first.
+func b29GoalStartLines(t *testing.T, from int, tid string) {
+	t.Helper()
+	if !goalStartGo() {
+		b27Lines(t, from, 1, "[GoGoal] thread "+tid+": goal_updated broadcast, opening turn started")
+		b27Lines(t, from, 1, "[GoBusy] goal start thread "+tid+": idle in Go")
+		return
+	}
+	b27Lines(t, from, 1, "[GoGoal] thread "+tid+": goal_updated broadcast, opening turn from Go")
+	b27Lines(t, from, 1, "[Goal] thread "+tid+": opening turn started from Go (claim ")
+	if k := b27Count(t, from, "[GoBusy] goal start thread "+tid); k > 0 {
+		t.Errorf("thread %s: Node started the opening goal turn too (%d [GoBusy] goal start line(s))", tid, k)
+	}
 }
 
 // TestCtGenB29ClaimNotify (TURNS): a notice sent while Go's claim holds a

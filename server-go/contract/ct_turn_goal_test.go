@@ -45,6 +45,12 @@ func goalInGo() bool {
 	return ctServer() == "go" && os.Getenv("ALMA_NODE_GOAL") != "1" && os.Getenv("ALMA_GO_ROUTES") != "off"
 }
 
+// goalStartGo: go-bridge(goal-start) sends a new goal's opening turn from
+// Go; ALMA_NODE_GOAL_START=1 (or Go turns off) keeps Node's startGoalTurn.
+func goalStartGo() bool {
+	return goalInGo() && os.Getenv("ALMA_NODE_GOAL_START") != "1" && os.Getenv("ALMA_GO_TURNS") != "0"
+}
+
 var goalTimes = regexp.MustCompile(`"(setAt|achievedAt|pausedAt)":[1-9][0-9]{9,}[0-9.e+]*`)
 
 func goalNorm(s string) string { return goalTimes.ReplaceAllString(s, `"$1":"T"`) }
@@ -254,7 +260,7 @@ func TestCtTurnGoal(t *testing.T) {
 	}
 	// go-bridge(goal-start): a's opening turn (PUT goal) is sent from Go
 	// too; ALMA_NODE_GOAL_START=1 keeps Node's startGoalTurn.
-	startGo := goalInGo() && os.Getenv("ALMA_NODE_GOAL_START") != "1" && os.Getenv("ALMA_GO_TURNS") != "0"
+	startGo := goalStartGo()
 	if got := strings.Count(log, "[Goal] thread "+a+": opening turn started from Go (claim "); got != map[bool]int{true: 1}[startGo] {
 		t.Errorf("a opening turns started from Go = %d, want %d (from Go %v)", got, map[bool]int{true: 1}[startGo], startGo)
 	}
