@@ -11864,16 +11864,38 @@ handed back to /turn/tool.
   only inside the Node process, so a Go handler would only be a bridge
   call; they move with their owners):
   - GET /api/feishu/status and GET /api/weixin/status: the live bridges'
-    getStatus (the bots run in Node; B95).
+    getStatus (the bots run in Node; B95). Rechecked 2026-11-19 (Node
+    bc53c5916) after the Feishu and WeChat brains moved to Go (9517d2d66,
+    acf79a5e7): getStatus is the transport's, not the brain's — FeishuBot's
+    lark-cli event consumer (running, startedAt, lastEventTime,
+    wsConnected, consecutiveHealthFailures, logFile) and WeixinBot's ilink
+    long poll and credentials (running, loggedIn, ...), both of which stay
+    in Node by design ("Stays in Node" under each brain); the only
+    bridge-side field is bridgeLogFile, a dated tmp path. Go's brains hold
+    none of it, so a Go route would be one bridge call for the same object:
+    they stay until the transports move.
   - GET /api/local-embeddings/progress: the embedding worker's in-memory
-    download progress (B81).
+    download progress (B81). Rechecked: downloadProgress is written only
+    by the transformers.js load in Node's LocalEmbeddingService (Go's
+    download route starts it through the `download` op); stays.
   - GET /api/tts/speech/events: the SSE of the speech runtime's emitter.
+    Rechecked: every ttsEvents emit (sherpa downloads, MLX engine
+    installs) is in Node's runtime (B89); stays with the runtime.
   - POST /api/reaction/set: past its 400 for a missing emoji, it calls the
     pending-reaction closure a running Telegram turn installed
     (tools/setReaction.ts); Go answering only the 400 would split one
     request between two servers for no gain, so it stays whole.
+    Rechecked after the Telegram brain moved to Go (c8ada8e6b): Go's brain
+    asks Node to install the closure (bridge call `callbacks`, with
+    chatId/userMessageId) and to clear it, and the setReaction tool, which
+    runs in Node's tool layer, reads that same closure. A Go copy of the
+    pending target would be a second source of truth the tool never
+    reads, and the ALMA_NODE_TELEGRAM=1 brain installs it with no Go
+    involvement at all; stays.
   - GET /api/threads/:threadId/subagents/live: the running turns'
-    subagentAccumulators.
+    subagentAccumulators. Rechecked: written only by Node's subagent
+    stream handling (the task tool runs in Node, Go turns included); Go
+    has no subagent state; stays.
   - POST .../github/pr/:number/checkout (see "Workspace PR by number").
   - team-host's reads and writes moved later (see "Team host listener:
     the team tables in Go"). Skipped: herdr-remote (electron/herdr-remote, ~970 lines:
