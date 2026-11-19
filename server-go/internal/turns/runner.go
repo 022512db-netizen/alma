@@ -147,6 +147,11 @@ type Runner struct {
 	// aux_usage_records row per call (toolgen.Service.WithUsageTracking).
 	// nil: the mid-turn compaction's summary call stays in Node.
 	UsageTracking func(m provider.LanguageModel, purpose, model string, threadID *string) provider.LanguageModel
+	// NodeSummary (C9) is Node's generateSummaryText on the summary model
+	// it registered under id (nodebridge.Client.CompactSummarize), for a
+	// compaction Go runs whose summary model only Node builds. nil: such a
+	// compaction stays in Node.
+	NodeSummary func(ctx context.Context, id, instructions, prompt string) (string, error)
 	// SubagentModel replaces the subagent run's model (tests).
 	SubagentModel func(*SubagentRequest) (provider.LanguageModel, error)
 	// SubagentPrompt (go-bridge(subagent prompt)) builds a subagent run's

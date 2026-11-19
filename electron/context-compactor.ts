@@ -881,7 +881,7 @@ async function streamSummary(model: LanguageModel, instructions: string, prompt:
     return { text, finishReason };
 }
 
-async function generateSummaryText(model: LanguageModel, request: { instructions: string; prompt: string }): Promise<string> {
+export async function generateSummaryText(model: LanguageModel, request: { instructions: string; prompt: string }): Promise<string> {
     const first = await streamSummary(model, request.instructions, request.prompt);
     const extracted = extractSummaryBody(first.text);
     if (extracted.summary && first.finishReason !== 'length') {

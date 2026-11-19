@@ -412,6 +412,9 @@ func New(cfg Config) *Server {
 		// C3: the mid-turn compaction's summary call, made by a Go turn,
 		// writes its aux_usage_records row as Node's withUsageTracking does.
 		tr.UsageTracking = toolText.WithUsageTracking
+		// C9: a compaction Go runs whose summary model only Node builds
+		// (plugin, ACP) hands Node just the summary call.
+		tr.NodeSummary = s.Bridge.CompactSummarize
 		// llmRequestHints: network.llmTimeout, no retry, the request log.
 		th := s.Threads
 		// B10: network.proxy type "system" uses the proxy Node's dispatcher

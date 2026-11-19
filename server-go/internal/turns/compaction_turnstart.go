@@ -40,11 +40,22 @@ type TurnStartInput struct {
 }
 
 // TurnStartSummaryModel is the summary model: a DB provider whose
-// getAIModel CompletionModel reproduces (Node admitted it).
+// getAIModel CompletionModel reproduces (Node admitted it), or (C9, Node
+// set Node instead of Provider) a model only Node builds — a plugin or ACP
+// provider, any goModelAdmission blocker — whose generateSummaryText Node
+// makes on the object it registered under that id (NodeSummary).
 type TurnStartSummaryModel struct {
 	ProviderID string                   `json:"providerId"`
 	ModelID    string                   `json:"modelId"`
 	Provider   *nodebridge.TurnProvider `json:"provider"`
+	Node       string                   `json:"node"`
+}
+
+// NodeSummaryEnabled is false under ALMA_NODE_COMPACT_CALLBACK=1 (or
+// ALMA_NODE_COMPACT=1): a summary model only Node builds keeps the whole
+// compaction in Node.
+func NodeSummaryEnabled() bool {
+	return os.Getenv("ALMA_NODE_COMPACT_CALLBACK") != "1" && os.Getenv("ALMA_NODE_COMPACT") != "1"
 }
 
 // CompactTurnStart plans one turn-start compaction; ok false hands it to
@@ -74,11 +85,12 @@ func (r *Runner) CompactTurnStart(threadID string, raw json.RawMessage) (run fun
 // turn-start frame's input, the manual route's body) and builds its
 // summary model; ok false hands it to Node.
 func (r *Runner) planCompactInput(threadID string, raw json.RawMessage, logPrefix string) (*UICompactInput, uiSummarizer, bool) {
-	if r.UsageTracking == nil || r.Fetch == nil {
+	var in TurnStartInput
+	if err := json.Unmarshal(raw, &in); err != nil || in.Summary.ProviderID == "" || in.Summary.ModelID == "" {
 		return nil, nil, false
 	}
-	var in TurnStartInput
-	if err := json.Unmarshal(raw, &in); err != nil || in.Summary.Provider == nil || in.Summary.ProviderID == "" || in.Summary.ModelID == "" {
+	viaNode := in.Summary.Provider == nil && in.Summary.Node != ""
+	if viaNode && (r.NodeSummary == nil || !NodeSummaryEnabled()) || !viaNode && (in.Summary.Provider == nil || r.UsageTracking == nil || r.Fetch == nil) {
 		return nil, nil, false
 	}
 	if in.Archive.Enabled && in.Archive.Root == "" {
@@ -92,6 +104,19 @@ func (r *Runner) planCompactInput(threadID string, raw json.RawMessage, logPrefi
 	if !isArr {
 		return nil, nil, false
 	}
+	ui := &UICompactInput{
+		Messages: msgs, SystemPrompt: in.SystemPrompt, Target: in.TargetTokenLimit, KeepTurns: in.KeepRecentMessages,
+		ThreadID: threadID, Archive: in.Archive, LogPrefix: logPrefix,
+	}
+	if viaNode {
+		// C9: Node's own model object (usage tracking included, as Node
+		// built it); the rest of compactContext stays here.
+		id := in.Summary.Node
+		log.Printf("[compactcallback] thread %s: Go compacts, Node makes the summary call (%s:%s)", threadID, in.Summary.ProviderID, in.Summary.ModelID)
+		return ui, func(ctx context.Context, req compaction.Request) (string, error) {
+			return r.NodeSummary(ctx, id, req.Instructions, req.Prompt)
+		}, true
+	}
 	m, err := r.CompletionModel(in.Summary.ProviderID, in.Summary.ModelID, in.Summary.Provider, nil)
 	if err != nil {
 		log.Printf("%s thread %s: summary model: %v — Node compacts", logPrefix, threadID, err)
@@ -99,10 +124,6 @@ func (r *Runner) planCompactInput(threadID string, raw json.RawMessage, logPrefi
 	}
 	tid := threadID
 	model := r.UsageTracking(m, "tool", in.Summary.ProviderID+":"+in.Summary.ModelID, &tid)
-	ui := &UICompactInput{
-		Messages: msgs, SystemPrompt: in.SystemPrompt, Target: in.TargetTokenLimit, KeepTurns: in.KeepRecentMessages,
-		ThreadID: threadID, Archive: in.Archive, LogPrefix: logPrefix,
-	}
 	return ui, func(ctx context.Context, req compaction.Request) (string, error) {
 		return generateSummaryText(ctx, model, req)
 	}, true

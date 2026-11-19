@@ -765,7 +765,9 @@ func summarizeWithOneRetry(ctx context.Context, sum uiSummarizer, req, smaller c
 		return s, nil
 	}
 	first := "Generated summary is empty"
-	if err != nil {
+	if js, ok := err.(interface{ JSString() string }); ok {
+		first = js.JSString() // a value Node's call threw (C9)
+	} else if err != nil {
 		first = err.Error()
 	}
 	log.Printf("[ContextCompactor] Summarizer failed (%s); retrying once on a smaller transcript", first)
@@ -798,6 +800,9 @@ func (pl *uiPlan) run(ctx context.Context, sum uiSummarizer) *UICompactResult {
 	summary := pl.previousSummary
 	if pl.request != nil {
 		s, err := summarizeWithOneRetry(ctx, sum, *pl.request, *pl.smaller)
+		if se, ok := err.(*nodebridge.SummaryError); ok && se.IsError {
+			return pl.failedWith(se.Message) // an Error's message, "" included (C9)
+		}
 		if err != nil {
 			return pl.failed(err.Error())
 		}
@@ -823,6 +828,11 @@ func (pl *uiPlan) failed(msg string) *UICompactResult {
 	if msg == "" {
 		msg = "Unknown error during compaction"
 	}
+	return pl.failedWith(msg)
+}
+
+// failedWith is failed with compactContext's errorMessage as it is.
+func (pl *uiPlan) failedWith(msg string) *UICompactResult {
 	log.Printf("[ContextCompactor] Compaction failed: %s", msg)
 	pl.progress("error", "Compaction failed: "+msg)
 	return unchanged(pl.original, false, msg)

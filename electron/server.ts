@@ -630,6 +630,7 @@ import {
     compactContext,
     fallbackCompaction,
     compactModelMessages,
+    generateSummaryText,
     estimateModelMessagesTokens,
     getKeepIndexByTurns,
     getBudgetAwareKeepIndex,
@@ -8562,6 +8563,25 @@ Write it in the same language as the user's message. No quotes, no trailing punc
 
         // 邮箱 Channel (原料仓): accounts, inbox items, confirm-gated send.
         registerEmailRoutes(this.app, (type, data) => this.broadcastThreadSync(type, data));
+        // go-bridge(compaction) C9: a compaction Go runs whose summary model only
+        // Node builds asks for the one generateSummaryText call here, on the
+        // model object goSummarySpec registered.
+        this.app.post('/__alma_go/compact/summarize', async (req, res) => {
+            if (!isGoBridgeRequest(req.headers)) return res.status(403).end();
+            const b = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+            const model = typeof b.id === 'string' ? this.goSummaryModels.get(b.id) : undefined;
+            const thrown = (err: unknown) => ({
+                error: { isError: err instanceof Error, message: err instanceof Error ? err.message : '', string: String(err) },
+            });
+            if (!model || typeof b.instructions !== 'string' || typeof b.prompt !== 'string') {
+                return res.json(thrown(new Error('Summary model is no longer available')));
+            }
+            try {
+                res.json({ text: await generateSummaryText(model, { instructions: b.instructions, prompt: b.prompt }) });
+            } catch (err) {
+                res.json(thrown(err));
+            }
+        });
         // go-bridge(personal, B86b): Go serves /api/personal/* and asks for these ops.
         this.app.post('/__alma_go/personal-host', async (req, res) => {
             if (!isGoBridgeRequest(req.headers)) return res.status(403).end();
@@ -15227,9 +15247,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             const fixedOverheadTokens = this.fixedOverheadFor(threadId);
             const manualTarget = compactionTargetTokenLimit(contextWindow, fixedOverheadTokens, this.wireRatioFor(threadId));
             // go-bridge(compaction) C6: Go makes the call when it builds the summary model.
-            const goManual = summaryProvider.dbProvider
-                ? await this.goCompactManual(threadId, messages, manualTarget, keepRecentMessages, summaryParsed)
-                : undefined;
+            const goManual = await this.goCompactManual(threadId, messages, manualTarget, keepRecentMessages, summaryParsed, summaryAiModel);
             const compactionResult =
                 goManual ??
                 (await compactContext(messages, '', {
@@ -19689,6 +19707,41 @@ Write it in the same language as the user's message. No quotes, no trailing punc
     private goCompactPending = new Map<string, { ws: WebSocket; ack: (accepted: boolean) => void; done: (result: unknown) => void }>();
     private goCompactSeq = 0;
 
+    /** go-bridge(compaction) C9: summary models only Node builds, lent to a Go compaction by id. */
+    private goSummaryModels = new Map<string, LanguageModel>();
+    private goSummarySeq = 0;
+
+    /**
+     * go-bridge(compaction) C5/C6/C9: the summary model as Go's compaction
+     * input reads it — a DB provider Go builds (its public config), else,
+     * when Node built the model (a plugin or ACP provider, any other
+     * goModelAdmission blocker), the id of Node's own object, lent for the
+     * one narrow callback (/__alma_go/compact/summarize) until `release`.
+     * undefined: Node compacts. ALMA_NODE_COMPACT_CALLBACK=1 (or
+     * ALMA_NODE_COMPACT=1) keeps the second kind in Node.
+     */
+    private goSummarySpec(
+        threadId: string,
+        summary: { providerId: string; modelId: string },
+        model: LanguageModel | undefined,
+        logPrefix: string
+    ): { spec: Record<string, unknown>; release: () => void } | undefined {
+        const admission = goModelAdmission(summary.providerId);
+        if (admission.blocker === undefined) {
+            return { spec: { providerId: summary.providerId, modelId: summary.modelId, provider: admission.provider }, release: () => {} };
+        }
+        if (!model || process.env.ALMA_NODE_COMPACT_CALLBACK === '1' || process.env.ALMA_NODE_COMPACT === '1') {
+            console.log(`${logPrefix} thread ${threadId}: Node compacts (${admission.blocker})`);
+            return undefined;
+        }
+        const id = `s${++this.goSummarySeq}`;
+        this.goSummaryModels.set(id, model);
+        return {
+            spec: { providerId: summary.providerId, modelId: summary.modelId, node: id },
+            release: () => this.goSummaryModels.delete(id),
+        };
+    }
+
     /**
      * go-bridge(compaction) C5: the turn-start compactContext (and, when its
      * summary saved nothing, the emergency fallbackCompaction) run by the Go
@@ -19707,16 +19760,30 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         systemPrompt: string,
         targetTokenLimit: number,
         keepRecentMessages: number,
-        summary: { providerId: string; modelId: string } | undefined
+        summary: { providerId: string; modelId: string } | undefined,
+        summaryModel?: LanguageModel
     ): Promise<CompactionResult | null | undefined> {
         const ws = opts?.goRowWrites ? opts.sourceClient : undefined;
         if (!summary || !ws || process.env.ALMA_GO_TURNS !== '1' || !this.goBridgeSockets.has(ws) || ws.readyState !== WebSocket.OPEN) return undefined;
         if (process.env.ALMA_NODE_COMPACT_TURNSTART === '1' || process.env.ALMA_NODE_COMPACT === '1') return undefined;
-        const admission = goModelAdmission(summary.providerId);
-        if (admission.blocker !== undefined) {
-            console.log(`[AutoCompact] thread ${threadId}: Node compacts (${admission.blocker})`);
-            return undefined;
+        const lent = this.goSummarySpec(threadId, summary, summaryModel, '[AutoCompact]');
+        if (!lent) return undefined;
+        try {
+            return await this.goCompactTurnStartWith(ws, threadId, messages, systemPrompt, targetTokenLimit, keepRecentMessages, lent.spec);
+        } finally {
+            lent.release();
         }
+    }
+
+    private async goCompactTurnStartWith(
+        ws: WebSocket,
+        threadId: string,
+        messages: UIMessage[],
+        systemPrompt: string,
+        targetTokenLimit: number,
+        keepRecentMessages: number,
+        summary: Record<string, unknown>
+    ): Promise<CompactionResult | null | undefined> {
         const reqId = `c${++this.goCompactSeq}`;
         const wire = await new Promise<unknown>(resolve => {
             const timer = setTimeout(() => {
@@ -19750,7 +19817,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                             systemPrompt,
                             targetTokenLimit,
                             keepRecentMessages,
-                            summary: { providerId: summary.providerId, modelId: summary.modelId, provider: admission.provider },
+                            summary,
                             archive: { root: compactionArchiveRoot(), enabled: compactionArchiveEnabled() },
                         },
                     })
@@ -19818,20 +19885,18 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         messages: UIMessage[],
         targetTokenLimit: number,
         keepRecentMessages: number,
-        summary: { providerId: string; modelId: string }
+        summary: { providerId: string; modelId: string },
+        summaryModel?: LanguageModel
     ): Promise<CompactionResult | undefined> {
         if (!GO_COMPACT_URL || process.env.ALMA_NODE_COMPACT_MANUAL === '1' || process.env.ALMA_NODE_COMPACT === '1') return undefined;
-        const admission = goModelAdmission(summary.providerId);
-        if (admission.blocker !== undefined) {
-            console.log(`[ManualCompact] thread ${threadId}: Node compacts (${admission.blocker})`);
-            return undefined;
-        }
+        const lent = this.goSummarySpec(threadId, summary, summaryModel, '[ManualCompact]');
+        if (!lent) return undefined;
         const input = {
             messages,
             systemPrompt: '',
             targetTokenLimit,
             keepRecentMessages,
-            summary: { providerId: summary.providerId, modelId: summary.modelId, provider: admission.provider },
+            summary: lent.spec,
             archive: { root: compactionArchiveRoot(), enabled: compactionArchiveEnabled() },
         };
         let text: string;
@@ -19846,6 +19911,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         } catch (err) {
             console.warn(`[ManualCompact] thread ${threadId}: Go compaction unreachable; Node compacts:`, err);
             return undefined;
+        } finally {
+            lent.release();
         }
         const body = JSON.parse(text) as { node?: boolean; result?: unknown };
         if (body.node || !body.result) return undefined;
@@ -24609,6 +24676,8 @@ ${memoryList}`;
                         if (summaryProvider.isPlugin) {
                             const pluginModel = await getAIModelByProviderId(parsedSummaryModel.providerId, parsedSummaryModel.modelId);
                             summaryAiModel = pluginModel ?? undefined;
+                            // go-bridge(compaction) C9: Go compacts, Node makes the call.
+                            if (summaryAiModel) summaryGoModel = { providerId: parsedSummaryModel.providerId, modelId: parsedSummaryModel.modelId };
                         } else if (summaryProvider.dbProvider) {
                             summaryAiModel = withUsageTracking(
                                 await this.getAIModel(summaryProvider.dbProvider, parsedSummaryModel.modelId, {
@@ -24697,7 +24766,8 @@ ${memoryList}`;
                                 systemPrompt,
                                 targetTokenLimit,
                                 keepRecentMessages,
-                                summaryGoModel
+                                summaryGoModel,
+                                summaryAiModel
                             );
                             if (goResult !== undefined) {
                                 compactionResult = goResult;

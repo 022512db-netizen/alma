@@ -11218,7 +11218,8 @@ handed back to /turn/tool.
   window, fixed overhead and wire ratio, keepRecentMessages, the
   started/compacted/usage broadcasts, the wire-scale counts,
   persistCompactionResult and the JSON answer — and, when the summary model
-  is a DB provider Go builds (goModelAdmission), POSTs the call to
+  is a DB provider Go builds (goModelAdmission; any other model since
+  the C9 callback entry below), POSTs the call to
   /__alma_go/compact/manual (ALMA_GO_COMPACT_URL, set only when Go streams
   the turns; X-Alma-Go-Secret). Go answers {"node":true} at once when it
   cannot reproduce it (Node runs its own compactContext), else keepalive
@@ -11297,6 +11298,42 @@ handed back to /turn/tool.
   sabotage: dropping the patch merge ⇒ red in go mode, the marked frames
   gone). C3–C7 and B6 stay green in node, go, go-proxy and kill-switch
   modes.
+- A compaction whose summary model only Node builds — a plugin provider's,
+  an ACP provider's, any DB provider goModelAdmission refuses (custom
+  headers Go cannot send, a proxy port, a provider type Go lacks) — still
+  runs in Go at turn start (C5) and in the manual route (C6); Node keeps
+  only the model call (turns/compaction_turnstart.go planCompactInput,
+  nodebridge/compactsummary.go; Node side server.ts goSummarySpec and
+  /__alma_go/compact/summarize, ported from Node at 8485775d2). Node lends
+  Go the model object it already built (the plugin model, or the DB/ACP
+  model wrapped in withUsageTracking) under an id for the length of the
+  compaction and sends summary {providerId, modelId, node: id} instead of
+  the provider config; Go runs the selection, prompt, archive, retry and
+  result, and for each summariser call POSTs {id, instructions, prompt};
+  Node answers {text} from context-compactor's generateSummaryText (its
+  own finishReason 'length' retry included) or {error: {isError, message,
+  string}} — the thrown value, read as compactContext reads it: an
+  Error's message as it is ("" included), anything else "Unknown error
+  during compaction", and the first-failure log line String(value).
+  Fallback to Node: no callback wired, the kill switch, an input with
+  neither a provider nor a Node id. Not exact (documented, not handled):
+  a lone surrogate in the plugin model's reply text comes back as U+FFFD
+  (Go's JSON decoding), and a bridge transport failure (Node gone
+  mid-call) fails the compaction with Go's error text where Node would
+  not have been asked at all. The mid-turn compaction (C3) is unchanged:
+  for a summary model other than the turn's own DB model it stays wholly
+  in Node (Node formats and applies it there anyway). Kill switch:
+  ALMA_NODE_COMPACT_CALLBACK=1 (or ALMA_NODE_COMPACT=1). Unit:
+  TestC9PlanViaNode (the call carries Node's id, instructions and prompt;
+  one retry; the error mapping), TestC9PlanViaNodeRefuses,
+  TestCompactSummarize. Contract: TestC9CompactionSummaryCallback (a
+  plugin provider as the compaction model: a turn-start summary, a failed
+  one, a manual one; every summary request goes through the plugin's own
+  fetch; broadcasts, rows, summariser transcripts and the next requests
+  against c9-callback.golden.txt, recorded in node mode; the log proves
+  Go ran each compaction in go mode and none in go-proxy or with the
+  kill switch; sabotage: a changed prompt ⇒ red in go mode). C3–C8 and B6
+  stay green in node, go, go-proxy and kill-switch modes.
 - Long streamed replies: a Go turn's per-chunk work no longer grows with
   the reply. Every UI snapshot was marshaled whole (even when the 1 s row
   throttle only queued it) and the delta tracker re-counted every text
