@@ -36,10 +36,15 @@ func TestCtMiscB34(t *testing.T) {
 		t.Skip("ALMA_CT_DATA is not set")
 	}
 	rec.repl = append(rec.repl, filepath.Dir(data), "<SANDBOX>", esc(filepath.Dir(data)), "<SANDBOX>")
-	// An etag hashes the body before the sandbox path is replaced.
+	// An etag hashes the body before the sandbox path is replaced, and the
+	// content-length counts the sandbox path's bytes (mktemp's length differs
+	// between machines): a length that matches the body is recorded as such.
 	sandboxed := func(res *ctResp) *ctResp {
 		if strings.Contains(string(res.Body), filepath.Dir(data)) || strings.Contains(string(res.Body), esc(filepath.Dir(data))) {
 			res.Header.Del("Etag")
+			if res.Header.Get("Content-Length") == strconv.Itoa(len(res.Body)) {
+				res.Header.Set("Content-Length", "<body length>")
+			}
 		}
 		return res
 	}

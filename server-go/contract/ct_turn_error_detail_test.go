@@ -36,6 +36,9 @@ import (
 var (
 	turnDetailHost = regexp.MustCompile(`http://127\.0\.0\.1:\d+`)
 	turnDetailDate = regexp.MustCompile(`"date": ?"[^"]*"`)
+	// The system prompt names the host's OS ("You run on the owner's macOS
+	// computer"): the request body's prefix would differ between machines.
+	turnDetailOS = regexp.MustCompile(`('s) (?:macOS|Linux|Windows) (comput)`)
 )
 
 const turnDetailBodyPrefix = 160
@@ -43,6 +46,7 @@ const turnDetailBodyPrefix = 160
 func turnDetailRow(s string) string {
 	s = turnCutStack.ReplaceAllString(s, "")
 	s = turnDetailDate.ReplaceAllString(turnDetailHost.ReplaceAllString(s, "HOST"), `"date":<date>`)
+	s = turnDetailOS.ReplaceAllString(s, "$1 <os> $2")
 	if i := strings.Index(s, "\nlastError: "); i >= 0 {
 		// A RetryError's own stack and its lastError's fill node mode's 2000
 		// chars right after lastError's first lines (toString, then the

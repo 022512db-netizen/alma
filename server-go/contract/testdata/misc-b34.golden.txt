@@ -1,6 +1,6 @@
 status -> 200 {"running":false,"currentSessionId":null,"screenLocked":false,"frontmost":{"bundleId":null,"appName":null},"config":{"enabled":true,"outputDir":"<SANDBOX>/data/ct-b34-rec","snapshotDebounceMs":4000,"heartbeatIntervalMs":120000,"idleThresholdMs":30000,"typingPauseMs":1200,"visualCheckIntervalMs":12000,"histogramChangeThreshold":0.05,"pixelDiffThreshold":0.02,"pixelTolerance":30,"enableOcr":true,"ocrLanguages":["en-US","zh-Hans","zh-Hant","ja"],"ocrEveryN":3,"enableInputMonitor":true,"sensitiveApps":["com.apple.keychainaccess","com.apple.Passwords","com.1password.1password","com.agilebits.onepassword7","com.bitwarden.desktop","com.lastpass.LastPass","com.dashlane.dashlanephonefinal"],"maxStorageBytes":10737418240,"captureFormat":"jpg","jpegQuality":55,"browserPollIntervalMs":12000,"nativeCaptureMac":true},"outputDir":"<SANDBOX>/data/ct-b34-rec","totalBytes":30,"sessionCount":3}
   access-control-allow-origin: *
-  content-length: 996
+  content-length: <body length>
   content-type: application/json; charset=utf-8
   x-powered-by: Express
 sessions since=978307200000&until=978393600000 -> 200 {"sessions":[{"id":"ctb34-beta","startedAt":978314400000,"endedAt":978314460000,"durationMs":60000,"triggerKind":"idle","appNames":[],"eventCount":1,"snapshotCount":0,"totalBytes":99,"analysisStatus":"failed","analysisTitle":null,"analysisDescription":null,"analysisModel":null,"analysisError":null,"analyzedAt":null,"worthMemory":false,"worthKnowledge":false,"isMeeting":false,"storageTier":"hot","entities":{},"topics":[],"project":null,"highlights":[],"createdAt":978314400000,"updatedAt":978314400000},{"id":"ctb34-alpha-2","startedAt":978310800000,"endedAt":978310800001,"durationMs":null,"triggerKind":"idle","appNames":[],"eventCount":0,"snapshotCount":0,"totalBytes":0,"analysisStatus":"pending","analysisTitle":null,"analysisDescription":null,"analysisModel":null,"analysisError":null,"analyzedAt":null,"worthMemory":false,"worthKnowledge":false,"isMeeting":true,"storageTier":"hot","entities":[1],"topics":null,"project":null,"highlights":[],"createdAt":978310800000,"updatedAt":978310800000},{"id":"ctb34-alpha-1","startedAt":978307200000,"endedAt":978307800000,"durationMs":600000,"triggerKind":"app_switch","appNames":["Code","Safari"],"eventCount":3,"snapshotCount":2,"totalBytes":1234,"analysisStatus":"analyzed","analysisTitle":"Fix é bug","analysisDescription":"two\nlines","analysisModel":"ct-model","analysisError":null,"analyzedAt":978307900000,"worthMemory":true,"worthKnowledge":false,"isMeeting":false,"storageTier":"hot","entities":{"people":["ct"]},"topics":["go"],"project":"alma","highlights":[{"t":1}],"createdAt":978307200000,"updatedAt":978307200001}]}
@@ -118,7 +118,7 @@ snapshot-file /etc/hosts -> 403 {"error":"forbidden path"}
   x-powered-by: Express
 snapshot-file <SANDBOX>/data/ct-b34-rec -> 404 {"error":"Route not found","path":"/api/activity-recorder/snapshot-file?path=<SANDBOX>%2Fdata%2Fct-b34-rec"}
   access-control-allow-origin: *
-  content-length: 174
+  content-length: <body length>
   content-type: application/json; charset=utf-8
   x-powered-by: Express
 snapshot-file <SANDBOX>/data/ct-b34-recx/a.jpg -> 403 {"error":"forbidden path"}
