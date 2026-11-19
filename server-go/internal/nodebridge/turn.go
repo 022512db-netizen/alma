@@ -327,6 +327,10 @@ type TurnPrepareResponse struct {
 	// turn_injected for this turn, so a streaming row Go writes needs no
 	// /turn/row touch while neither came (internal/turns/touch.go).
 	TouchPush bool `json:"touchPush,omitempty"`
+	// LazyContexts (go-bridge(tool-context-lazy)): Node opens the turn's
+	// tool contexts at the first tool that reaches it, so the runner skips
+	// /turn/tool-context/open (internal/turns/runner.go openToolContext).
+	LazyContexts bool `json:"lazyContexts,omitempty"`
 
 	ProviderID            string        `json:"providerId,omitempty"`
 	ModelID               string        `json:"modelId,omitempty"`

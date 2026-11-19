@@ -1,0 +1,6 @@
+turn ended generation_completed
+subagent events subagent_message_added,subagent_message_completed,subagent_message_delta
+rows 3
+parent text true
+subagent row true final true
+subagent bash output true

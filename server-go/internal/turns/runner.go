@@ -399,7 +399,17 @@ type toolContextOpener interface {
 // events, bash streaming) as the turn starts (B26): Node's prepare no longer
 // opens them, and its /turn/tool opens them at the first tool if this call
 // did not get through.
+//
+// go-bridge(tool-context-lazy): when Node says it opens them at the first
+// tool (lazyContexts), the call is skipped: every Node entry a tool of this
+// turn reaches (/turn/tool, /turn/bash, /turn/task, /turn/ptc) opens them
+// before it runs, and nothing else reads them. Kill switch
+// ALMA_NODE_TOOL_CONTEXT_OPEN=1.
 func (t *turn) openToolContext() {
+	if t.p.LazyContexts && os.Getenv("ALMA_NODE_TOOL_CONTEXT_OPEN") != "1" {
+		log.Printf("[tool-context] turn %s: contexts left to Node's first tool", t.p.TurnID)
+		return
+	}
 	op, ok := t.r.Bridge.(toolContextOpener)
 	if !ok {
 		return

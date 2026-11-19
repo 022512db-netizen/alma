@@ -13284,9 +13284,123 @@ the team host's submit-added op).
   whose 20 s bound the race detector exceeds on WSL on origin/main too
   (33–37 s); without -race they take 3–4 s. tsc 147 (baseline), vitest
   go-turn-bridge + threadStateLedger 121 passed.
-- **Re-measure** the lifecycle calls per run (the inventory above counts
-  ~5000) after this slice; the next slices are finish, finalize,
-  tool-context/open and task-run.
+- **Re-measured** below: turn/row 2233 → 1772 per run.
+
+### Re-measured after the touch slice (2026-11-20, d01485bd9)
+
+One full go-mode contract run (WSL, 587 Go turns, all green), every
+`/__alma_go/*` request counted at Go's client (a temporary RoundTripper,
+not committed): 10514 in all. Against the 18e2d68da inventory:
+
+- **turn/row 1772** (was 2233): reindex 599, first 574, touch 560 (was
+  ~1020: now the first streaming row of each turn only), stopped 39.
+- **Unchanged lifecycle calls:** turn/tool-context/open 585 (one per Go
+  turn), turn/finish 585, turn/finalize 520, turn/task-run 722 (event 514,
+  record 94, call 67, finish 47), turn/compact 136, turn/validate 131,
+  turn/bash 129, turn/tool-context/close 69, turn/task 101 (begin 54,
+  run-setup 47), turn/steering 32, turn/tool 30, turn/trace 27.
+- **Other groups:** refs-effect 1128, threads-rt 687 (deleted 577),
+  settings-written 290, telegram-rt 301, providers-written 224,
+  personal-host ops in the top 60: stateChanged 141, cron 42 (1995 before its thread reads moved), team-read 136,
+  activity/state 137. memory-status no longer appears (948 before).
+- The Node tool entries that open contexts were called 213 times in all
+  (tool 30, bash 129, task 54), so at most 213 of the 585 turns need their
+  contexts: slice A below takes at least ~370 calls off every run.
+
+### Lifecycle slicing: the generation registry and tool-context hooks move to Go (design, 2026-11-20)
+
+Ported from Node 6f993ee55 (drift checked before each push). The calls
+left per Go turn and what holds each in Node:
+
+| Call | Per run | What Node does there | Holds it in Node |
+| --- | --- | --- | --- |
+| turn/tool-context/open | 585 | `setSubagentContextForThread` / `setBashStreamingContextForThread` for the turn | nothing: every Node tool entry (/turn/tool, /turn/bash, /turn/task, /turn/ptc) already opens them at its first call (`openContexts`), and only Node tools read them |
+| turn/finalize | 520 | opens the finalize window (every stop of the thread waits for the finish), answers the ingredients (generationRequestedAt, selections, side-channel results) | the window: `stopGeneration`, prepareTurn's supersede and Node-side stop callers are in Node and read `activeGenerations` |
+| turn/finish | 585 | finalizeTurn's broadcasts and side effects (usage, notifications, memory summarization, suggestions, skill extraction), the retry shell, unregister + `thread_generating:false` | the registry entry (`activeGenerations` is still Node's map, Go's genreg mirrors it), the retry shell, plugin/notification side effects |
+| turn/task-run | 722 (event 514, record 94, call 67, finish 47) | a Go-run subagent's ops (touch, rearview, its row) | the subagent context (`getSubagentExecutionInfo`) and the task registry |
+
+Slices, each landing on its own with a kill switch; each keeps the
+postmortem 011/012 rules (below):
+
+- **A. Lazy tool-context/open** (`go-bridge(tool-context-lazy)`). Node says
+  `lazyContexts: true` in the begin body when it has the open hook; Go's
+  runner then skips `/turn/tool-context/open`. Nothing else changes: the
+  first Node tool opens the contexts with the same message id (set once at
+  beginStream, not changed by steering), stop and supersede do not need
+  them open (`closeGenerationContext` reads the registry; release clears
+  what is there). Kill switch `ALMA_NODE_TOOL_CONTEXT_OPEN=1` (Go).
+  Broadcasts: none added or changed.
+- **B. The registry entry becomes Go's** (B31's deferred step). Today
+  prepareTurn sets `activeGenerations` and `isGenerating:true` in one tick
+  and Go's genreg mirrors it (gen-set ack before the stream). Go owns the
+  entry: Node's map becomes a pure mirror written from Go's `gen-set` /
+  `gen-clear` frames; every Node reader goes through `genMirrorRead`
+  (already there for close, stop, busy, live check, cron stop) with Go's
+  answer authoritative and no fallback to the Node map once Go is caught
+  up. The retry shell and the shutdown clear keep going through
+  `[GenSet]`. Kill switch `ALMA_NODE_GEN_REGISTRY=1`. Tests: the B28–B31
+  goldens plus a stop-during-retry and a supersede-during-finalize golden.
+- **C. Stops of Go turns in Go.** With B, every stop of a thread whose
+  generation Go owns is decided in Go (user stop, supersede, cron stop,
+  shutdown); Node's `stopGeneration` asks Go first. The finalize window
+  then lives in Go (a stop waits on the turn's local finalize), so
+  `/turn/finalize` carries only the ingredients; generationRequestedAt and
+  selections go in the begin body, and the call is made only when the turn
+  ran a Node tool with a side-channel result. Kill switch
+  `ALMA_NODE_TURN_FINALIZE_WINDOW=1`.
+- **D. finish.** Go writes the end state (`isGenerating:false`,
+  `thread_generating` with `reason` unset — only resets carry
+  `reason:'reset'`) and the usage broadcast; Node keeps the side effects
+  that need plugins/notifications through one fire-and-forget push that
+  carries no state Go needs back. The retry shell (empty stream, backoff,
+  token-limit compaction) is ported first as its own sub-slice, since a
+  finish that Node adopts must not have broadcast completion. Kill switch
+  `ALMA_NODE_TURN_FINISH=1`.
+- **E. task-run.** Go-run subagents' touches answered in Go like the
+  stream row touch (push for aborts), leaving rearview and the row.
+
+Postmortem 011/012 rules each slice keeps:
+
+- No overloaded broadcast: a completion (`generation_completed`,
+  `thread_generating:false` after a turn) and a reset/sync are separate
+  events; a reset carries `reason:'reset'` and clients gate completion
+  side effects on `reason !== 'reset'` (`isTurnTransition`).
+- Every live write Go makes to a row is a live write in the renderer's
+  ledger (message deltas and `message_updated` of the in-flight row);
+  deletions and rollbacks broadcast so the client tombstones.
+- Path replacement stays atomic (one SQLite transaction for truncate,
+  insert, activePath append); no slice splits it.
+- Test plan per slice: golden recorded in node mode twice; go ×3, go-proxy,
+  go under the kill switch; a sabotage run; vet and `-race`; tsc ≤ 147;
+  vitest for the touched files plus `src/lib/threadStateLedger.test.ts`.
+
+### Lazy tool-context/open (go-bridge(tool-context-lazy)), lifecycle slice A
+
+Ported from Node 6f993ee55 (go-turn-bridge.ts, server.ts unchanged on
+origin/main d01485bd9 for these paths).
+
+- **What moved.** Go's runner called `/turn/tool-context/open` once per
+  turn as it started (B26). Node now says `lazyContexts: true` in the
+  begin body when it has the open hook, and the runner skips the call
+  (logged `[tool-context] turn T: contexts left to Node's first tool`).
+  The first Node tool entry opens them, as it already did when the call
+  failed. No broadcast added or changed; the registry is untouched.
+- **Kill switch.** `ALMA_NODE_TOOL_CONTEXT_OPEN=1` (Go's env).
+- **Contract.** `ct_tool_context_lazy_go_test.go`,
+  `tool-context-lazy-go.golden.txt` (node mode, recorded twice,
+  identical): a Task whose subagent runs Bash; its subagent events
+  (message added, delta, completed) reach the client and the rows match.
+  The log proves who opened the contexts in each mode.
+- **Results (2026-11-20).** mac1: node ×2 identical; go ×3, go-proxy, go
+  under the kill switch green (twice). Sabotage: Go always opening goes
+  red on the log check; Node's first tool not opening goes red on the
+  golden (`subagent events` empty), so the golden does depend on the
+  contexts. vet green; `-race` turns + nodebridge green (LongOneWordStream
+  pair run without -race, as before); vitest go-turn-bridge +
+  threadStateLedger 122 passed; tsc 147. A wider run
+  (`Subagent|Task|Bash|Turn|B2[4-9]|B3[01]|Gen|ToolContext`) green in go
+  and node (WSL); TestTurnPromptCache failed once on mac1 at load ~20 and
+  passed alone in go and under the kill switch, and in the WSL run.
 
 ### goModelAdmission widened (deepseek, azure, openrouter, moonshot, volcengine, zai-coding-plan, kimi-coding-plan, ollama)
 

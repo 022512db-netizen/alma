@@ -413,6 +413,24 @@ func TestRunToolContextOpenFails(t *testing.T) {
 	}
 }
 
+// go-bridge(tool-context-lazy): Node opens the contexts at its first tool
+// (lazyContexts), so the runner does not call tool-context/open; the kill
+// switch ALMA_NODE_TOOL_CONTEXT_OPEN=1 brings the call back.
+func TestRunToolContextLazy(t *testing.T) {
+	for _, tc := range []struct {
+		kill  string
+		opens int
+	}{{"", 0}, {"1", 1}} {
+		t.Setenv("ALMA_NODE_TOOL_CONTEXT_OPEN", tc.kill)
+		l := &llm{script: []func(http.ResponseWriter, http.Flusher){sse(chunk(`{"role":"assistant","content":"ok"}`, ""), chunk(`{}`, "stop"))}}
+		b, th := newFakeBridge(), &fakeThreads{}
+		_, fin := startTurn(t, l, b, th, func(p map[string]any) { p["lazyContexts"] = true })
+		if fin.Error != nil || fin.Outcome == nil || len(b.opens) != tc.opens {
+			t.Fatalf("kill=%q: finish = %+v, opens = %v", tc.kill, fin, b.opens)
+		}
+	}
+}
+
 func TestRunEmptyStream(t *testing.T) {
 	l := &llm{script: []func(http.ResponseWriter, http.Flusher){sse(chunk(`{"role":"assistant","content":""}`, ""), chunk(`{}`, "stop"))}}
 	b, th := newFakeBridge(), &fakeThreads{}

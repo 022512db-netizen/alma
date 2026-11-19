@@ -1085,6 +1085,9 @@ export class GoTurnBridge {
                 ...(started.traceByGo ? { traceByGo: true } : {}),
                 // go-bridge(turn-touch): aborts and injected parts reach Go by push.
                 ...(hooks.notifyAborted && hooks.notifyInjected ? { touchPush: true } : {}),
+                // go-bridge(tool-context-lazy): every Node tool entry opens the
+                // contexts at its first call (openContexts), so Go need not open them.
+                ...(this.host.openToolContext ? { lazyContexts: true } : {}),
                 retryReplacementStorageId: attempt.retryReplacementStorageId,
                 workspacePath: turn.workspacePath,
                 workspaceHostId: turn.workspaceHostId,

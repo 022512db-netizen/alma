@@ -1541,6 +1541,13 @@ describe('GoTurnBridge B26 (tool contexts opened by Go)', () => {
         expect(opened).toEqual(['t1']);
     });
 
+    it('go-bridge(tool-context-lazy): begin tells Go the first tool opens them only when Node has the hook', async () => {
+        const h = makeHarness({ tools: echoTools(), ...opener([]) });
+        expect(((await h.bridge.begin('t1', 'p1:gpt-x', userMessage as any, undefined)).body as any).lazyContexts).toBe(true);
+        const h2 = makeHarness({ tools: echoTools() });
+        expect(((await h2.bridge.begin('t1', 'p1:gpt-x', userMessage as any, undefined)).body as any).lazyContexts).toBeUndefined();
+    });
+
     it('never opens them for a stopped turn or one a newer turn replaced', async () => {
         const opened: string[] = [];
         const h = makeHarness({ tools: echoTools(), ...opener(opened) });
