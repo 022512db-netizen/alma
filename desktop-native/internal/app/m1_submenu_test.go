@@ -111,3 +111,71 @@ func m1SubPixels(tt *ui.Tester, trig ui.Rect) int {
 	}
 	return sum
 }
+
+// An open submenu stays put while the pointer rests on it. The app still
+// draws now and then (the composer's caret blinks every 530ms), and those
+// frames, coming more than 250ms apart, must not be taken for a menu that
+// was closed and opened again: each replayed the submenu's enter from
+// opacity 0, so Snooze's times (and Move to project's list) flashed twice
+// a second for as long as they were open (Lifesign, 0.4.854).
+func TestM1SubMenuStaysAfterIdle(t *testing.T) {
+	a, _ := liveApp()
+	tt := ui.NewTester(a.View, 1100, 760)
+	frames := func() {
+		for i := 0; i < 20; i++ {
+			tt.Advance(16 * time.Millisecond)
+			tt.Frame()
+		}
+	}
+	frames()
+	if err := tt.RightClick("Hello"); err != nil {
+		t.Fatalf("%v; texts %v", err, tt.Texts())
+	}
+	frames()
+	sn := tt.FindAll("Snooze") // the row's hover clock first; the menu's entry last
+	if len(sn) == 0 {
+		t.Fatalf("no Snooze: %v", tt.Texts())
+	}
+	trig := sn[len(sn)-1]
+	tt.Move(trig.X+trig.W/2, trig.Y+trig.H/2)
+	frames()
+	if a.sb.subOpen != "snooze" {
+		t.Fatalf("hovering Snooze opened %q", a.sb.subOpen)
+	}
+	first, ok := tt.Find("In 1 hour")
+	if !ok {
+		t.Fatalf("no submenu: %v", tt.Texts())
+	}
+	custom, ok := tt.Find("Custom…")
+	if !ok {
+		t.Fatalf("no Custom…: %v", tt.Texts())
+	}
+	label := func() int { // the first item's label, never hovered here
+		img := tt.Image()
+		sc := float32(img.Bounds().Dx()) / 1100
+		sum := 0
+		for y := int(first.Y * sc); y < int((first.Y+first.H)*sc); y++ {
+			for x := int(first.X * sc); x < int((first.X+first.W)*sc); x++ {
+				o := img.PixOffset(x, y)
+				sum += int(img.Pix[o]) + int(img.Pix[o+1]) + int(img.Pix[o+2])
+			}
+		}
+		return sum
+	}
+	settled := label()
+	rest := func(where string) {
+		for i := 0; i < 60; i++ { // 3s, looked at every 50ms
+			tt.Advance(50 * time.Millisecond)
+			if got := label(); got != settled {
+				t.Fatalf("the submenu replayed its enter %v after the pointer came to rest %s (label pixels %d, settled %d)", time.Duration(i+1)*50*time.Millisecond, where, got, settled)
+			}
+		}
+	}
+	rest("on Snooze")
+	tt.Move(custom.X+custom.W/2, custom.Y+custom.H/2)
+	tt.Frame()
+	if a.sb.subOpen != "snooze" {
+		t.Fatalf("moving into the submenu closed it: %q", a.sb.subOpen)
+	}
+	rest("in the submenu")
+}

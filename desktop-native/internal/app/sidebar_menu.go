@@ -95,12 +95,14 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 		s.menuShown = *s.menu
 	}
 	if !s.menuPres.shown(open) {
+		m1SubReset("sb") // m1_submenu.go
 		return true
 	}
 	m := &s.menuShown
 	t := a.threadByID(m.threadID)
 	if t == nil {
 		s.menu, s.menuPres = nil, presence{}
+		m1SubReset("sb")
 		return true
 	}
 	gtd := a.sidebarMode == "gtd"
@@ -318,7 +320,7 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 			subPanel = a.sbSubMenu(c, p, t, x+w-4, subAt.Y)
 			m1SubPlace(c, "sb", key, subPanel, subAt, x+w-4, subAt.Y) // m1_submenu.go: flip, shift, enter; top on the trigger's (Radix align start)
 		} else {
-			m1SubGone(c, "sb")
+			m1SubGone("sb")
 		}
 		a.m1SbSubGhost(c, p, t) // m1_submenu.go: the closed submenu's animate-out
 		if open && panel.OverlayShortcut(0, ui.KeyEscape) {

@@ -10,8 +10,6 @@ package app
 // (recorded: m1-out/ref/motion.json, wide-sub-open).
 
 import (
-	"time"
-
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/theme"
@@ -26,8 +24,7 @@ import (
 type m1SubState struct {
 	key  string
 	pres presence
-	x, y float32   // where the open one was placed
-	at   time.Time // the last build
+	x, y float32 // where the open one was placed
 
 	ghost      string // the submenu leaving, "" if none
 	ghostPres  presence
@@ -53,15 +50,17 @@ func m1SubFlip(ww, sw, x float32, trig ui.Rect) (nx, dx float32, left bool) {
 
 // m1SubAt returns menu id's submenu state at this build, key the open
 // submenu ("" for none): a change of key starts the old one's exit.
-func m1SubAt(c *ui.Context, id, key string) *m1SubState {
+//
+// The state lives until m1SubReset, when the menu is gone, never by the
+// time since the last build: an idle window draws only now and then (the
+// composer's caret every 530ms), and a submenu that took such a gap for a
+// reopen replayed its enter, from opacity 0, on every one of them.
+func m1SubAt(id, key string) *m1SubState {
 	st := m1Subs[id]
-	now := c.Now()
-	if st == nil || now.Sub(st.at) > 250*time.Millisecond {
-		// New, or the menu was not built for a while: nothing is leaving.
+	if st == nil {
 		st = &m1SubState{}
 		m1Subs[id] = st
 	}
-	st.at = now
 	if st.key != key {
 		switch {
 		case key != "" && key == st.ghost:
@@ -82,7 +81,7 @@ func m1SubAt(c *ui.Context, id, key string) *m1SubState {
 // m1SubPlace places the open submenu sp (key, opened from trig, at x, y
 // on the right) of menu id and plays its enter.
 func m1SubPlace(c *ui.Context, id, key string, sp ui.Element, trig ui.Rect, x, y float32) {
-	st := m1SubAt(c, id, key)
+	st := m1SubAt(id, key)
 	ww, wh := c.Size()
 	b := sp.LayoutBounds()
 	if b.W <= 0 {
@@ -104,7 +103,11 @@ func m1SubPlace(c *ui.Context, id, key string, sp ui.Element, trig ui.Rect, x, y
 }
 
 // m1SubGone tells menu id's submenu is not open this frame.
-func m1SubGone(c *ui.Context, id string) { m1SubAt(c, id, "") }
+func m1SubGone(id string) { m1SubAt(id, "") }
+
+// m1SubReset forgets menu id's submenu once the menu itself is gone
+// (its exit played): the next menu opens with nothing leaving.
+func m1SubReset(id string) { delete(m1Subs, id) }
 
 // m1SbSubGhost builds the sidebar thread menu's leaving submenu, if any,
 // for thread t. Call it after the open one is placed.
