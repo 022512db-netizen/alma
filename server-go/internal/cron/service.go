@@ -191,10 +191,10 @@ func getDeliveryPlatform(payload any) (string, error) {
 	if isUndef(p) || p == "telegram" {
 		return "telegram", nil
 	}
-	if p == "discord" {
-		return "discord", nil
+	if p == "discord" || p == "weixin" {
+		return p.(string), nil
 	}
-	return "", errors.New("deliveryPlatform must be telegram or discord")
+	return "", errors.New("deliveryPlatform must be telegram, discord or weixin")
 }
 
 func (s *Service) applyDefaultTimezone(scheduleType any, payload any) *jsonx.Object {

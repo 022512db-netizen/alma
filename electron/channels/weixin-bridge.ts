@@ -481,6 +481,8 @@ export class WeixinBridge {
 
 WECHAT CHANNEL FILE SENDING: You CAN send files (PDF, images, videos, documents, etc.) to the user. When the user asks for a file, use a tool to write it to disk. The file will be AUTOMATICALLY detected and sent to the user via WeChat — do NOT mention the file path in your text reply. Just say something like "Here is the PDF" and the file will be delivered alongside your message. Do NOT say you cannot send files.
 
+SCHEDULED TASKS: For a reminder or routine whose result should reach this WeChat chat, create it with \`alma cron add ... --delivery-platform weixin --deliver-to $ALMA_CHAT_ID\`.
+
 TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. Do not use markdown headers, bold, italic, or code blocks — they will be stripped before sending.]`;
 
             // Send generate request

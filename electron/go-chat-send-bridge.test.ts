@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { registerChatSendGoBridge, type GoChatSendBot, type GoChatSendTelegram } from './go-chat-send-bridge';
+import { registerChatSendGoBridge, type GoChatSendBot, type GoChatSendTelegram, type GoChatSendWeixin } from './go-chat-send-bridge';
 
 describe('POST /__alma_go/chat-send', () => {
     let base = '';
@@ -14,6 +14,7 @@ describe('POST /__alma_go/chat-send', () => {
     let discord: GoChatSendBot | null = null;
     let feishu: GoChatSendBot | null = null;
     let lark: GoChatSendBot | null = null;
+    let weixin: GoChatSendWeixin | null = null;
     let opusFails = false;
     const dir = mkdtempSync(path.join(tmpdir(), 'ct-chat-send-'));
     const audio = path.join(dir, 'a.mp3');
@@ -38,6 +39,7 @@ describe('POST /__alma_go/chat-send', () => {
             discord: () => discord,
             feishu: () => feishu,
             lark: () => lark,
+            weixin: () => weixin,
             convertToOpus: async input => {
                 if (opusFails) throw new Error('ffmpeg missing');
                 return Buffer.from(`OPUS(${input.toString()})`);
@@ -51,7 +53,7 @@ describe('POST /__alma_go/chat-send', () => {
     afterAll(() => server.close());
     beforeEach(() => {
         calls.length = 0;
-        telegram = discord = feishu = lark = null;
+        telegram = discord = feishu = lark = weixin = null;
         opusFails = false;
     });
 
@@ -72,7 +74,7 @@ describe('POST /__alma_go/chat-send', () => {
 
     it('answers inactive for a platform whose bot is not running', async () => {
         discord = bot('dc');
-        for (const platform of ['telegram', 'feishu', 'lark']) {
+        for (const platform of ['telegram', 'feishu', 'lark', 'weixin']) {
             expect((await post({ platform, kind: 'photo', chatId: 'x', filePath: '/a' })).body).toEqual({ inactive: true });
         }
         expect(calls).toEqual([]);
@@ -104,6 +106,21 @@ describe('POST /__alma_go/chat-send', () => {
             ['tg', 'voice', 5, 'MP3'],
             ['tg', 'voice', 5, 'OPUS(MP3)'],
             ['tg', 'voice', 5, 'MP3'],
+        ]);
+    });
+
+    it('sends WeChat media to the user id, voice from the file', async () => {
+        weixin = {
+            sendMediaMessage: async (...a) => void calls.push(['wx', 'media', ...a]),
+            sendVoiceMessage: async (userId, buf) => void calls.push(['wx', 'voice', userId, buf.toString()]),
+        };
+        expect((await post({ platform: 'weixin', kind: 'photo', chatId: 'u1@im.wechat', filePath: '/p.png', caption: 'hi' })).body).toEqual({ sent: true });
+        expect((await post({ platform: 'weixin', kind: 'document', chatId: 'u1@im.wechat', filePath: '/d.pdf' })).body).toEqual({ sent: true });
+        expect((await post({ platform: 'weixin', kind: 'voice', chatId: 'u1@im.wechat', filePath: audio })).body).toEqual({ sent: true });
+        expect(calls).toEqual([
+            ['wx', 'media', 'u1@im.wechat', '/p.png', 'hi'],
+            ['wx', 'media', 'u1@im.wechat', '/d.pdf', undefined],
+            ['wx', 'voice', 'u1@im.wechat', 'MP3'],
         ]);
     });
 

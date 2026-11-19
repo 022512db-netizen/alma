@@ -23,11 +23,19 @@ export interface GoChatSendBot {
     sendFile(chatId: string, filePath: string, caption?: string): Promise<Id>;
 }
 
+/** The WeChat bot: a chat id is the user id; nothing comes back as a message id. */
+export interface GoChatSendWeixin {
+    sendMediaMessage(userId: string, filePath: string, caption?: string): Promise<void>;
+    sendVoiceMessage(userId: string, audio: Buffer): Promise<void>;
+}
+
 export interface GoChatSendHost {
     telegram: () => GoChatSendTelegram | null | undefined;
     discord: () => GoChatSendBot | null | undefined;
     feishu: () => GoChatSendBot | null | undefined;
     lark: () => GoChatSendBot | null | undefined;
+    /** null unless the WeChat bot is logged in. */
+    weixin?: () => GoChatSendWeixin | null | undefined;
     /** tts-utils convertToOpus (ffmpeg). */
     convertToOpus: (input: Buffer) => Promise<Buffer>;
 }
@@ -41,6 +49,13 @@ export async function chatSend(host: GoChatSendHost, b: Record<string, any>): Pr
         const messageId =
             kind === 'photo' ? await bot.sendPhoto(chatId, filePath, caption) : await bot.sendFile(chatId, filePath, kind === 'voice' ? undefined : caption);
         return { sent: true, messageId };
+    }
+    if (platform === 'weixin') {
+        const wx = host.weixin?.();
+        if (!wx) return { inactive: true };
+        if (kind === 'voice') await wx.sendVoiceMessage(String(chatId), await fs.readFile(filePath));
+        else await wx.sendMediaMessage(String(chatId), filePath, caption);
+        return { sent: true };
     }
     const tg = host.telegram();
     if (!tg) return { inactive: true };

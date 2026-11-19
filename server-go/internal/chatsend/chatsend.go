@@ -8,8 +8,9 @@
 //	POST /api/chat/:chatId/send-audio   (Telegram only)
 //
 // Go owns the route: the body checks, the platform a chat id belongs to
-// (detectPlatformForChatId's channel_mappings lookup), WeChat's refusals,
+// (detectPlatformForChatId's channel_mappings lookup),
 // the JS Number() parse of a Telegram chat id, and the answer's shape.
+// A WeChat chat id is the user id; Node's logged-in WeChat bot sends it.
 //
 // The bots are Node's: their connections, the Telegram bot's topic and group
 // history, discord.js and the Feishu/Lark SDK clients. One narrow op,
@@ -49,14 +50,14 @@ type Service struct {
 	NodeUp func() bool
 }
 
-// kinds are the routes; noun is the WeChat refusal's word.
+// kinds are the routes.
 var kinds = []struct {
-	name, kind, noun string
+	name, kind string
 }{
-	{"send-photo", "photo", "photos"},
-	{"send-document", "document", "documents"},
-	{"send-video", "video", "videos"},
-	{"send-voice", "voice", "voice"},
+	{"send-photo", "photo"},
+	{"send-document", "document"},
+	{"send-video", "video"},
+	{"send-voice", "voice"},
 }
 
 var loneSurrogate = regexp.MustCompile(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
@@ -66,7 +67,7 @@ func (s *Service) Register(r *router.Registry) {
 	for _, k := range kinds {
 		k := k
 		r.Handle(http.MethodPost, "/api/chat/:chatId/"+k.name, Group, true, func(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
-			return s.platformSend(w, r, raw, over, k.kind, k.noun)
+			return s.platformSend(w, r, raw, over, k.kind)
 		})
 	}
 	r.Handle(http.MethodPost, "/api/chat/:chatId/send-audio", Group, true, s.audio)
@@ -111,6 +112,7 @@ var inactive = map[string]string{
 	"feishu":   "Feishu bot not active",
 	"lark":     "Lark bot not active",
 	"telegram": "Telegram bot not active",
+	"weixin":   "WeChat bot not active",
 }
 
 // telegramChat is `Number(raw)` with the route's `!chatId || isNaN(chatId)`
@@ -127,7 +129,7 @@ func telegramChat(raw string) (n float64, ok, deferIt bool) {
 	return n, true, false
 }
 
-func (s *Service) platformSend(w http.ResponseWriter, r *http.Request, raw []byte, over bool, kind, noun string) error {
+func (s *Service) platformSend(w http.ResponseWriter, r *http.Request, raw []byte, over bool, kind string) error {
 	if s.Send == nil || s.DB == nil {
 		return httpx.ErrDefer
 	}
@@ -150,9 +152,6 @@ func (s *Service) platformSend(w http.ResponseWriter, r *http.Request, raw []byt
 	req.Set("platform", platform)
 	req.Set("kind", kind)
 	switch platform {
-	case "weixin":
-		httpx.Error(w, r, http.StatusBadRequest, "WeChat does not support sending "+noun+" via this endpoint")
-		return nil
 	case "telegram":
 		n, ok, deferIt := telegramChat(rawChat)
 		if deferIt {

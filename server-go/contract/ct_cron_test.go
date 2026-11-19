@@ -166,7 +166,7 @@ func TestCtCronValidation(t *testing.T) {
 	}{
 		{map[string]any{"name": "x", "scheduleType": "every", "schedule": "soon"}, "Invalid interval: soon"},
 		{map[string]any{"name": "x", "scheduleType": "every", "schedule": "30d"}, "Interval must be a positive duration within the native timer limit"},
-		{map[string]any{"name": "x", "scheduleType": "every", "schedule": "1h", "payload": map[string]any{"deliveryPlatform": "slack"}}, "deliveryPlatform must be telegram or discord"},
+		{map[string]any{"name": "x", "scheduleType": "every", "schedule": "1h", "payload": map[string]any{"deliveryPlatform": "slack"}}, "deliveryPlatform must be telegram, discord or weixin"},
 		{map[string]any{"name": "x", "scheduleType": "every", "schedule": "1h", "payload": map[string]any{"timeoutSeconds": 5}}, "timeoutSeconds must be 0 (no limit) or a whole number of seconds from 30 to"},
 		{map[string]any{"name": "x", "scheduleType": "every", "schedule": "1h", "payload": map[string]any{"timeoutSeconds": 45.5}}, "timeoutSeconds must be"},
 	}
@@ -188,7 +188,7 @@ func TestCtCronValidation(t *testing.T) {
 		err  string
 	}{
 		{map[string]any{"schedule": "whenever"}, "Invalid interval: whenever"},
-		{map[string]any{"payload": map[string]any{"deliveryPlatform": "sms"}}, "deliveryPlatform must be telegram or discord"},
+		{map[string]any{"payload": map[string]any{"deliveryPlatform": "sms"}}, "deliveryPlatform must be telegram, discord or weixin"},
 		{map[string]any{"payload": map[string]any{"timeoutSeconds": -1}}, "timeoutSeconds must be"},
 	} {
 		if e := str(c.put("/api/cron/jobs/"+esc(id), tc.body).Want(400).Obj()["error"]); !strings.HasPrefix(e, tc.err) {

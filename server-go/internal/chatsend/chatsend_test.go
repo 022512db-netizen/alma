@@ -70,10 +70,6 @@ func TestChecks(t *testing.T) {
 		}
 	}
 	for _, c := range []struct{ path, msg string }{
-		{"/api/chat/wx1/send-photo", "WeChat does not support sending photos via this endpoint"},
-		{"/api/chat/wx1/send-document", "WeChat does not support sending documents via this endpoint"},
-		{"/api/chat/wx1/send-video", "WeChat does not support sending videos via this endpoint"},
-		{"/api/chat/wx1/send-voice", "WeChat does not support sending voice via this endpoint"},
 		{"/api/chat/abc/send-photo", "Invalid chatId"},
 		{"/api/chat/0/send-photo", "Invalid chatId"},
 		{"/api/chat/-0/send-photo", "Invalid chatId"},
@@ -122,6 +118,13 @@ func TestSends(t *testing.T) {
 			`{"platform":"lark","kind":"video","chatId":"oc_l","filePath":"/v.mp4"}`},
 		{"/api/chat/dc1/send-voice", `{"filePath":"/v.ogg","caption":"dropped"}`,
 			`{"platform":"discord","kind":"voice","chatId":"dc1","filePath":"/v.ogg"}`},
+		// A WeChat chat id is the user id, sent as is.
+		{"/api/chat/wx1/send-photo", `{"filePath":"/a.png","caption":"hi"}`,
+			`{"platform":"weixin","kind":"photo","chatId":"wx1","filePath":"/a.png","caption":"hi"}`},
+		{"/api/chat/wx1/send-document", `{"filePath":"/a.pdf"}`,
+			`{"platform":"weixin","kind":"document","chatId":"wx1","filePath":"/a.pdf"}`},
+		{"/api/chat/wx1/send-voice", `{"filePath":"/v.wav","caption":"dropped"}`,
+			`{"platform":"weixin","kind":"voice","chatId":"wx1","filePath":"/v.wav"}`},
 		// An inactive mapping is not a platform: Telegram, Number(' 777').
 		{"/api/chat/777/send-photo", `{"filePath":5}`,
 			`{"platform":"telegram","kind":"photo","chatId":777,"filePath":5}`},
@@ -172,6 +175,8 @@ func TestAnswers(t *testing.T) {
 		{"/api/chat/dc1/send-photo", []any{"inactive", true}, 400, `{"error":"Discord bot not active"}`},
 		{"/api/chat/oc_f/send-voice", []any{"inactive", true}, 400, `{"error":"Feishu bot not active"}`},
 		{"/api/chat/oc_l/send-video", []any{"inactive", true}, 400, `{"error":"Lark bot not active"}`},
+		{"/api/chat/wx1/send-video", []any{"inactive", true}, 400, `{"error":"WeChat bot not active"}`},
+		{"/api/chat/wx1/send-photo", []any{"sent", true}, 200, `{"ok":true}`},
 		{"/api/chat/12/send-photo", []any{"sent", true, "messageId", nil}, 200, `{"ok":true,"messageId":null}`},
 		{"/api/chat/dc1/send-photo", []any{"sent", true}, 200, `{"ok":true}`},
 		{"/api/chat/dc1/send-photo", []any{"sent", true, "messageId", "1234"}, 200, `{"ok":true,"messageId":"1234"}`},

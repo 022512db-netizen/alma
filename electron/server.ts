@@ -426,7 +426,7 @@ import { registerB95GoBridge } from './go-b95-bridge';
 import { registerB72GoBridge } from './go-b72-bridge';
 import { presentationModel, registerMediaGoBridge, type ImagePickerEntry } from './go-media-bridge';
 import { goDailySummary, registerMiscGoBridge } from './go-misc-bridge';
-import { registerChatSendGoBridge } from './go-chat-send-bridge';
+import { chatSend, registerChatSendGoBridge, type GoChatSendHost } from './go-chat-send-bridge';
 import { registerComputerUseGoBridge } from './go-computer-use-bridge';
 import {
     compareSteerQueues,
@@ -3696,6 +3696,21 @@ export class APIServer {
     private weixinBridge: WeixinBridge | null = null;
 
     /** Detect platform for a chatId by checking channel_mappings */
+    /** The bots /api/chat/:chatId/send-* reaches (Go's chat-send bridge and the Node routes). */
+    private chatSendHost(): GoChatSendHost {
+        return {
+            telegram: () => this.messageBridge,
+            discord: () => this.discordBridge,
+            feishu: () => this.feishuBridge,
+            lark: () => this.larkBridge,
+            weixin: () => {
+                const bot = this.weixinBridge?.getBot();
+                return bot?.isLoggedIn() ? bot : null;
+            },
+            convertToOpus: async input => (await import('./channels/tts-utils')).convertToOpus(input),
+        };
+    }
+
     private detectPlatformForChatId(chatId: string): 'telegram' | 'discord' | 'feishu' | 'lark' | 'weixin' {
         try {
             const sqlite = databaseService.getSqlite();
@@ -7051,7 +7066,9 @@ export class APIServer {
                     return res.json({ ok: true, messageId });
                 }
                 if (platform === 'weixin') {
-                    return res.status(400).json({ error: 'WeChat does not support sending photos via this endpoint' });
+                    const r = await chatSend(this.chatSendHost(), { platform, kind: 'photo', chatId: rawChatId, filePath, caption });
+                    if ('inactive' in r) return res.status(400).json({ error: 'WeChat bot not active' });
+                    return res.json({ ok: true });
                 }
                 // Default: Telegram
                 const chatId = Number(rawChatId);
@@ -7084,7 +7101,9 @@ export class APIServer {
                     return res.json({ ok: true, messageId });
                 }
                 if (platform === 'weixin') {
-                    return res.status(400).json({ error: 'WeChat does not support sending documents via this endpoint' });
+                    const r = await chatSend(this.chatSendHost(), { platform, kind: 'document', chatId: rawChatId, filePath, caption });
+                    if ('inactive' in r) return res.status(400).json({ error: 'WeChat bot not active' });
+                    return res.json({ ok: true });
                 }
                 const chatId = Number(rawChatId);
                 if (!chatId || isNaN(chatId)) return res.status(400).json({ error: 'Invalid chatId' });
@@ -7116,7 +7135,9 @@ export class APIServer {
                     return res.json({ ok: true, messageId });
                 }
                 if (platform === 'weixin') {
-                    return res.status(400).json({ error: 'WeChat does not support sending videos via this endpoint' });
+                    const r = await chatSend(this.chatSendHost(), { platform, kind: 'video', chatId: rawChatId, filePath, caption });
+                    if ('inactive' in r) return res.status(400).json({ error: 'WeChat bot not active' });
+                    return res.json({ ok: true });
                 }
                 const chatId = Number(rawChatId);
                 if (!chatId || isNaN(chatId)) return res.status(400).json({ error: 'Invalid chatId' });
@@ -7724,7 +7745,9 @@ export class APIServer {
                     return res.json({ ok: true, messageId });
                 }
                 if (platform === 'weixin') {
-                    return res.status(400).json({ error: 'WeChat does not support sending voice via this endpoint' });
+                    const r = await chatSend(this.chatSendHost(), { platform, kind: 'voice', chatId: rawChatId, filePath, caption });
+                    if ('inactive' in r) return res.status(400).json({ error: 'WeChat bot not active' });
+                    return res.json({ ok: true });
                 }
                 const chatId = Number(rawChatId);
                 if (!chatId || isNaN(chatId)) return res.status(400).json({ error: 'Invalid chatId' });
@@ -17623,13 +17646,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             },
         });
         // go-bridge(chat-send) B93: Go serves /api/chat/:chatId/send-*; the bots' sends stay here.
-        registerChatSendGoBridge(this.app, authorized, {
-            telegram: () => this.messageBridge,
-            discord: () => this.discordBridge,
-            feishu: () => this.feishuBridge,
-            lark: () => this.larkBridge,
-            convertToOpus: async input => (await import('./channels/tts-utils')).convertToOpus(input),
-        });
+        registerChatSendGoBridge(this.app, authorized, this.chatSendHost());
         // go-bridge(activity) B34: activity-recorder reads in Go (go-misc-bridge.ts).
         registerMiscGoBridge(this.app, authorized, {
             ensure: () => this.ensureActivityServices(),
@@ -37418,6 +37435,7 @@ ${result.logs}
 
             this.cronService.setSendToTelegram((chatId, text) => this.cronSendToTelegram(chatId, text));
             this.cronService.setSendToDiscord((channelId, text) => this.cronSendToDiscord(channelId, text));
+            this.cronService.setSendToWeixin((userId, text) => this.cronSendToWeixin(userId, text));
             this.cronService.setPostToThread((threadId, text, meta, replyTo) => this.cronPostToThread(threadId, text, meta, replyTo));
 
             this.cronService.start();
@@ -37434,6 +37452,13 @@ ${result.logs}
         const botToken = settings.telegram?.botToken;
         if (!botToken) throw new Error('Telegram bot token not configured (Settings → Telegram)');
         await deliverTelegramCronResult(botToken, chatId, text, telegramBareFetch);
+    }
+
+    // WeChat delivery: the chat id is the user id; a bot without a login drops sends silently.
+    private async cronSendToWeixin(userId: string, text: string): Promise<void> {
+        const bot = this.weixinBridge?.getBot();
+        if (!bot?.isLoggedIn()) throw new Error('WeChat bot not active (Settings → WeChat)');
+        await bot.sendTextMessage(userId, text);
     }
 
     // Discord delivery — always reference current bridge to survive restarts
@@ -37559,6 +37584,7 @@ ${result.logs}
             }
             case 'deliver':
                 if (b.platform === 'discord') await this.cronSendToDiscord(b.target, b.text);
+                else if (b.platform === 'weixin') await this.cronSendToWeixin(b.target, b.text);
                 else await this.cronSendToTelegram(b.target, b.text);
                 return {};
             case 'post':

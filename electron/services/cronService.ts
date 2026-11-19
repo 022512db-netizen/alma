@@ -23,7 +23,9 @@ import type { ChatMessageReplyTo } from '../database-schema';
 
 export type ScheduleType = 'at' | 'every' | 'cron';
 export type ExecutionMode = 'main' | 'isolated';
-export type DeliveryPlatform = 'telegram' | 'discord';
+export type DeliveryPlatform = 'telegram' | 'discord' | 'weixin';
+
+const DELIVERY_CHANNEL: Record<DeliveryPlatform, string> = { telegram: 'Telegram', discord: 'Discord', weixin: 'WeChat' };
 
 export interface CronJobPayload {
     /** System event text injected as user message */
@@ -170,8 +172,8 @@ function applyDefaultCronTimezone(scheduleType: ScheduleType, payload?: CronJobP
 function getDeliveryPlatform(payload?: CronJobPayload): DeliveryPlatform {
     const platform = payload?.deliveryPlatform;
     if (platform === undefined || platform === 'telegram') return 'telegram';
-    if (platform === 'discord') return 'discord';
-    throw new Error('deliveryPlatform must be telegram or discord');
+    if (platform === 'discord' || platform === 'weixin') return platform;
+    throw new Error('deliveryPlatform must be telegram, discord or weixin');
 }
 
 // ── Run time limit ──
@@ -372,6 +374,7 @@ export class CronService {
     private wsReconnectTimer: ReturnType<typeof setTimeout> | null = null;
     private sendToTelegram: ((chatId: string, text: string) => Promise<void>) | null = null;
     private sendToDiscord: ((channelId: string, text: string) => Promise<void>) | null = null;
+    private sendToWeixin: ((userId: string, text: string) => Promise<void>) | null = null;
     /** Posts a routine's reply into a conversation; null while that conversation is busy. */
     private postToThread: ((threadId: string, text: string, meta: RoutineReplyMeta, replyTo?: ChatMessageReplyTo) => string | null) | null = null;
     // Track active isolated generations: jobId -> threadId
@@ -596,6 +599,14 @@ export class CronService {
         this.sendToDiscord = fn;
     }
 
+    setSendToWeixin(fn: (userId: string, text: string) => Promise<void>): void {
+        this.sendToWeixin = fn;
+    }
+
+    private deliveryFn(platform: DeliveryPlatform): ((target: string, text: string) => Promise<void>) | null {
+        return platform === 'discord' ? this.sendToDiscord : platform === 'weixin' ? this.sendToWeixin : this.sendToTelegram;
+    }
+
     setPostToThread(fn: (threadId: string, text: string, meta: RoutineReplyMeta, replyTo?: ChatMessageReplyTo) => string | null): void {
         this.postToThread = fn;
     }
@@ -746,9 +757,9 @@ export class CronService {
         let outcome: string;
         try {
             const platform = getDeliveryPlatform(job.payload);
-            const deliver = platform === 'discord' ? this.sendToDiscord : this.sendToTelegram;
+            const deliver = this.deliveryFn(platform);
             if (!deliver) {
-                outcome = `[Failure Notice Not Sent] ${platform === 'discord' ? 'Discord' : 'Telegram'} bot not configured or active`;
+                outcome = `[Failure Notice Not Sent] ${DELIVERY_CHANNEL[platform]} bot not configured or active`;
             } else {
                 await deliver(target, `⚠️ Scheduled task "${job.name}" failed: ${reason}`);
                 outcome = '[Failure Notice Sent]';
@@ -936,7 +947,7 @@ export class CronService {
             // Only an explicit platform selects Discord. Legacy targets remain
             // Telegram; the numeric ID format cannot distinguish these channels.
             const platform = getDeliveryPlatform(job.payload);
-            const deliver = platform === 'discord' ? this.sendToDiscord : this.sendToTelegram;
+            const deliver = this.deliveryFn(platform);
             console.log(`[CronService] Delivery check: platform=${platform}, hasTarget=${!!job.payload.deliverTo}, hasSendFn=${!!deliver}`);
             if (job.payload.deliverTo && deliver && responseText) {
                 // The job prompt defines a sentinel (matched whole, in any
@@ -966,7 +977,7 @@ export class CronService {
                 // A deliver-to target with no way to reach it is a failed
                 // delivery, not a plain success (the run history is the only
                 // place the user can learn why nothing arrived).
-                const channel = platform === 'discord' ? 'Discord' : 'Telegram';
+                const channel = DELIVERY_CHANNEL[platform];
                 console.error(`[CronService] ${channel} delivery is unavailable — result not delivered`);
                 this.recordRun(jobId, responseText, `[Delivery Failed] ${channel} bot not configured or active (Settings → ${channel})`);
             } else if (active?.deliverThreadId) {

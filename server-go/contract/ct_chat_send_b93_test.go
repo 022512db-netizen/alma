@@ -27,7 +27,6 @@ func TestCtChatSendB93(t *testing.T) {
 	ins(p+"off-m", "discord", "424242", 0)
 	t.Cleanup(func() { ctExec(t, db, `DELETE FROM channel_mappings WHERE id LIKE ?`, p+"%") })
 
-	nouns := map[string]string{"send-photo": "photos", "send-document": "documents", "send-video": "videos", "send-voice": "voice"}
 	// route: POST /api/chat/:chatId/send-photo
 	// route: POST /api/chat/:chatId/send-document
 	// route: POST /api/chat/:chatId/send-video
@@ -38,7 +37,7 @@ func TestCtChatSendB93(t *testing.T) {
 		assertShape(t, kind+" discord", send(chats["discord"], file).Want(400).Obj(), obj{"error": "Discord bot not active"})
 		assertShape(t, kind+" feishu", send(chats["feishu"], file).Want(400).Obj(), obj{"error": "Feishu bot not active"})
 		assertShape(t, kind+" lark", send(chats["lark"], file).Want(400).Obj(), obj{"error": "Lark bot not active"})
-		assertShape(t, kind+" weixin", send(chats["weixin"], file).Want(400).Obj(), obj{"error": "WeChat does not support sending " + nouns[kind] + " via this endpoint"})
+		assertShape(t, kind+" weixin", send(chats["weixin"], file).Want(400).Obj(), obj{"error": "WeChat bot not active"})
 		assertShape(t, kind+" unknown platform", send(chats["slack"], file).Want(400).Obj(), obj{"error": "Invalid chatId"})
 		assertShape(t, kind+" inactive mapping", send("424242", file).Want(400).Obj(), obj{"error": "Telegram bot not active"})
 		assertShape(t, kind+" weixin no file", send(chats["weixin"], map[string]any{"filePath": ""}).Want(400).Obj(), obj{"error": "filePath required"})

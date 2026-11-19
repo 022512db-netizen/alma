@@ -807,6 +807,11 @@ export class WeixinBot {
         }
     }
 
+    /** Logged in: sends reach WeChat (without credentials they are dropped silently). */
+    isLoggedIn(): boolean {
+        return !!this.credentials;
+    }
+
     async sendTextMessage(toUserID: string, text: string): Promise<void> {
         if (!this.credentials) return;
         const contextToken = this.contextTokens.get(toUserID) || '';
