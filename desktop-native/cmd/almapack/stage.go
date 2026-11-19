@@ -404,6 +404,15 @@ func (p *packer) stage() error {
 				"NSCalendarsUsageDescription":           "Alma needs access to your calendars to query and manage events.",
 				"NSCalendarsFullAccessUsageDescription": "Alma needs full access to your calendars to query and manage events.",
 				"LSApplicationCategoryType":             "public.app-category.productivity",
+				// The built-in browser opens what the user types, plain http
+				// included: App Transport Security let WKWebView reach http
+				// on private LAN addresses only, and refused a Tailscale
+				// 100.x one with -1022 (Discord: soulz). Web content only;
+				// the app's own connections keep ATS.
+				"NSAppTransportSecurity": map[string]any{
+					"NSAllowsArbitraryLoadsInWebContent": true,
+					"NSAllowsLocalNetworking":            true,
+				},
 			},
 		},
 	}
