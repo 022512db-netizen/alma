@@ -454,3 +454,182 @@ func TestCtTelegramUpdatesLedger(t *testing.T) {
 		}
 	}
 }
+
+// Slice 3, the group detection queue: a member's message that does not
+// name the bot waits 1.5 s, then is filtered and classified by the tool
+// model (isDirectedAtBot). One aimed at another bot (bob) is dropped with
+// no model call, a NO is kept as skipped, and two messages inside the
+// debounce go to the classifier as one batch whose YES makes the latest a
+// turn. The classifier's request is compared too.
+func TestCtTelegramUpdatesDetect(t *testing.T) {
+	const (
+		group  = -100888
+		member = 8102
+	)
+	pre := newClient(t)
+	home := ctSandboxHome(t, pre)
+	cfg := filepath.Join(home, ".config", "alma")
+	statePath := filepath.Join(cfg, "groups", "state.json")
+	gsPath := filepath.Join(cfg, "group-settings.json")
+	time.Sleep(2500 * time.Millisecond)
+	oldState, stateErr := os.ReadFile(statePath)
+	oldGS, gsErr := os.ReadFile(gsPath)
+	t.Cleanup(func() {
+		time.Sleep(2500 * time.Millisecond)
+		for _, f := range []struct {
+			path string
+			data []byte
+			err  error
+		}{{statePath, oldState, stateErr}, {gsPath, oldGS, gsErr}} {
+			if f.err == nil {
+				_ = os.WriteFile(f.path, f.data, 0o644)
+			} else {
+				_ = os.Remove(f.path)
+			}
+		}
+	})
+	_ = os.Remove(statePath)
+	if err := os.MkdirAll(cfg, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// No random participation boost: the classifier alone decides.
+	if err := os.WriteFile(gsPath, []byte(`{"defaults":{"randomBoostRate":0}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	llm := ctLLM(t)
+	has := func(ss ...string) func(*mockllm.Request) bool {
+		return func(r *mockllm.Request) bool {
+			for _, s := range ss {
+				if !strings.Contains(string(r.Body), s) {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	const classifier = `Answer ONLY \"YES\" or \"NO\"`
+	llm.On(has(classifier, "ct-detect-two"), mockllm.Reply{Text: " yes."})
+	llm.On(has(classifier), mockllm.Reply{Text: "NO"})
+	llm.On(has(`Reply with ONLY \"YES\" or \"NO\"`), mockllm.Reply{Text: "NO"})
+	llm.On(has("single emoji reaction"), mockllm.Reply{Text: "none"})
+	llm.On(has("chat conversation sentiment"), mockllm.Reply{Text: `{"emotion":"neutral","intensity":0.1}`})
+	llm.On(tfStream("ct-detect-two"), mockllm.Reply{Text: "ct-detect reply"})
+
+	_, model := ctProvider(t, pre, llm, "custom")
+	mcToolModel(t, pre, model)
+	pid := model[:strings.Index(model, ":")]
+	pidRe := regexp.MustCompile(regexp.QuoteMeta(pid))
+	h := newTGUpdates(t, "656:ct-upd-detect", 993, []any{"8101"}, map[string]any{"defaultModel": model})
+	okJSON := func(result any) func(http.ResponseWriter, *http.Request, string) {
+		return func(w http.ResponseWriter, _ *http.Request, _ string) {
+			ctAuthWrite(w, 200, map[string]any{"ok": true, "result": result})
+		}
+	}
+	h.m.on("POST", h.api+"/getUserProfilePhotos", okJSON(map[string]any{"total_count": 0, "photos": []any{}}))
+	h.m.on("POST", h.api+"/getChatMember", okJSON(map[string]any{"status": "member", "user": map[string]any{"id": member, "is_bot": false, "first_name": "Member"}}))
+	h.m.on("POST", h.api+"/getChat", okJSON(map[string]any{"id": group, "type": "group", "title": "CT Detect"}))
+
+	msgID := 80
+	say := func(text string) map[string]any {
+		msgID++
+		return h.update("message", map[string]any{
+			"message_id": msgID, "date": 1, "text": text,
+			"chat": map[string]any{"id": group, "type": "group", "title": "CT Detect"},
+			"from": map[string]any{"id": member, "is_bot": false, "first_name": "Member", "username": "ct_member"},
+		})
+	}
+	sends := func(label string, want int, batch ...any) {
+		t.Helper()
+		h.batches <- batch
+		var got []string
+		deadline := time.Now().Add(30 * time.Second)
+		quiet := time.Now()
+		for {
+			for _, q := range h.m.take() {
+				if strings.HasSuffix(q.Path, "/sendMessage") {
+					got = append(got, h.norm(q.String()))
+					quiet = time.Now()
+				}
+			}
+			if len(got) >= want && time.Since(quiet) > 4*time.Second {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: %d of %d sends: %v", label, len(got), want, got)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		if len(got) != want {
+			t.Errorf("%s: %d sends, want %d", label, len(got), want)
+		}
+		for _, g := range got {
+			h.record(label + " > " + g)
+		}
+		if len(got) == 0 {
+			h.record(label + " > (nothing)")
+		}
+	}
+	classified := func() int {
+		n := 0
+		for _, r := range llm.Requests() {
+			if strings.Contains(string(r.Body), classifier) {
+				n++
+			}
+		}
+		return n
+	}
+
+	sends("bob", 0, say("hey bob ct-detect-bob are you awake"))
+	h.record(fmt.Sprintf("classifier calls %d", classified()))
+	sends("no", 0, say("ct-detect-no nice weather today"))
+	h.record(fmt.Sprintf("classifier calls %d", classified()))
+	sends("batch", 1, say("ct-detect-one anyone here?"), say("ct-detect-two what do you think about rust"))
+	h.record(fmt.Sprintf("classifier calls %d", classified()))
+
+	for _, r := range llm.Requests() {
+		if !strings.Contains(string(r.Body), classifier) {
+			continue
+		}
+		var body map[string]any
+		if err := json.Unmarshal(r.Body, &body); err != nil {
+			t.Fatalf("classifier body: %v", err)
+		}
+		keys := make([]string, 0, len(body))
+		for k := range body {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			if k == "messages" {
+				continue
+			}
+			h.record(fmt.Sprintf("classifier %s %s", k, pidRe.ReplaceAllString(fmt.Sprint(body[k]), "<pid>")))
+		}
+		msgs, _ := body["messages"].([]any)
+		for _, m := range msgs {
+			role := str(tgGet(m, "role"))
+			content := tgGet(m, "content")
+			text, ok := content.(string)
+			if !ok {
+				b, _ := json.Marshal(content)
+				text = string(b)
+			}
+			if role == "system" {
+				text = fmt.Sprintf("<%d chars>", len(text))
+			}
+			h.record("classifier " + role + " " + strings.ReplaceAll(text, "\n", " | "))
+		}
+	}
+	h.golden("telegram-updates-detect.golden.txt")
+
+	inGo := tgSliceInGo("ALMA_NODE_TG_DETECT") && os.Getenv("ALMA_NODE_TG_LEDGER") != "1"
+	goLogs := tgLogCount(t, regexp.MustCompile(`\[TelegramBrain\] Debounced detection: \d+ messages from group -100888`))
+	nodeLogs := tgLogCount(t, regexp.MustCompile(`\[TelegramBot\] Debounced detection: \d+ messages from group -100888`))
+	goBob := tgLogCount(t, regexp.MustCompile(`\[TelegramBrain\] Skipping detection — message appears directed at another bot`))
+	if goLogs >= 0 {
+		if inGo && (goLogs != 2 || nodeLogs != 0 || goBob != 1) || !inGo && (goLogs != 0 || nodeLogs != 2 || goBob != 0) {
+			t.Errorf("detections: Go %d, Node %d, Go bob skips %d (slice in Go: %v)", goLogs, nodeLogs, goBob, inGo)
+		}
+	}
+}

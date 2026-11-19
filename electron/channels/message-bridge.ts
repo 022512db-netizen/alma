@@ -36,6 +36,11 @@ const GO_BRAIN_BOT_METHODS = new Set([
     'answerCallbackQuery',
     'sendMessageWithInlineKeyboard',
     'editMessageWithInlineKeyboard',
+    // go-bridge(tg detect): the detection queue's Node halves (telegrambridge/detect.go).
+    'goDetected',
+    'goDecideWithImages',
+    'goIsDirected',
+    'groupMemberCount',
 ]);
 
 function debugLog(msg: string, ...args: unknown[]) {
@@ -383,7 +388,7 @@ export class MessageBridge {
         };
         // The brain starts first: its answer says whether Go keeps the group
         // ledger (telegrambridge/ledger.go), which the bot needs from birth.
-        const started = (await postGoTelegramBrain({ op: 'start', id })) as { ledger?: boolean } | null;
+        const started = (await postGoTelegramBrain({ op: 'start', id })) as { ledger?: boolean; detect?: boolean } | null;
         this.bot = new TelegramBot(this.settings.botToken, {
             allowedUserIds: this.settings.allowedUserIds,
             onMessage: (chatId, userId, text, username, messageId, voiceFileId, imagePaths, topicId) =>
@@ -394,6 +399,7 @@ export class MessageBridge {
             ownerId: () => this.getOwnerInfo().telegramId || this.settings.ownerId || undefined,
             goBrainId: id,
             goLedger: started?.ledger === true,
+            goDetect: started?.detect === true,
         });
         await this.bot.start();
         this.startHealthCheck();

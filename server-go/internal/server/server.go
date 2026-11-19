@@ -751,6 +751,7 @@ func New(cfg Config) *Server {
 			RT:       s.Bridge.TelegramBridge,
 			WSURL:    func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
 			Logf:     log.Printf,
+			Gen:      &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}},
 		})
 	}
 	// B20: Node's DiscordBot and discord.js Client keep the brain; the

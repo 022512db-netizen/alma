@@ -75,6 +75,8 @@ func jsNum(v any, present bool) float64 {
 	switch x := v.(type) {
 	case float64:
 		return x
+	case int64:
+		return float64(x)
 	case string:
 		return jsonx.StringToNumber(x)
 	case bool:

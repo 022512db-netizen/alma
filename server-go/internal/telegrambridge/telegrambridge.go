@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/toolgen"
 )
 
 // Path is where Node's MessageBridge hands the brain its bot's input
@@ -38,9 +39,10 @@ import (
 //	{op:'command', id, chatId, userId, command, args}
 //	{op:'callback', id, callbackQueryId, chatId, userId, data, messageId}
 //	{op:'voice-sent', id, threadId}                   (the SendVoice tool spoke)
-//	{op:'group-history', call, ...}                   → {ok, result} (ledger.go)
+//	{op:'group-history', call, ...}                   → {ok, result} (ledger.go, detect.go)
 //
-// start answers ledger:true when Go keeps the group ledger (ledger.go).
+// start answers ledger:true when Go keeps the group ledger (ledger.go) and
+// detect:true when it also keeps the detection queue (detect.go).
 const Path = "/__alma_go/telegram-brain"
 
 // EnvBrain is the child env that hands Node's MessageBridge to this brain.
@@ -58,6 +60,8 @@ type Config struct {
 	RT    func(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error)
 	WSURL func() string
 	Logf  func(format string, args ...any)
+	// Gen runs the detection queue's tool-model call (detect.go).
+	Gen *toolgen.Service
 }
 
 // Service holds the bots Node has handed over, by id.
@@ -134,8 +138,34 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, `{"error":"the group ledger is in Node"}`, http.StatusConflict)
 			return
 		}
+		var result any
+		switch str(body.Val("call")) {
+		case "detect", "clear-skipped":
+			// The detection queue (detect.go): per bot, as TelegramBot's.
+			if !s.detectInGo() {
+				http.Error(w, `{"error":"the detection queue is in Node"}`, http.StatusConflict)
+				return
+			}
+			if b := s.bot(id); b != nil {
+				if str(body.Val("call")) == "detect" {
+					b.queueDetection(body)
+				} else {
+					b.clearSkipped(num(body.Val("chatId")))
+				}
+			}
+			result = true
+		default:
+			result = l.op(body)
+			if v, ok := result.(*jsonx.Object); ok && str(body.Val("call")) == "view" && s.detectInGo() {
+				skipped := []any{}
+				if b := s.bot(id); b != nil {
+					skipped = b.skippedView()
+				}
+				v.Set("skipped", skipped)
+			}
+		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(jsonx.Marshal(obj("ok", true, "result", l.op(body))))
+		_, _ = w.Write(jsonx.Marshal(obj("ok", true, "result", result)))
 		return
 	case "start":
 		led := s.reloadLedger()
@@ -149,7 +179,7 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 		}
 		b.start()
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(jsonx.Marshal(obj("ok", true, "ledger", led)))
+		_, _ = w.Write(jsonx.Marshal(obj("ok", true, "ledger", led, "detect", led && s.detectInGo())))
 		return
 	case "stop":
 		s.mu.Lock()

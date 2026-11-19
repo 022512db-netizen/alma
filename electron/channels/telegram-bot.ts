@@ -189,6 +189,8 @@ export class TelegramBot {
             goBrainId?: string;
             /** Go keeps groupHistory, lastBotReplyTime and ownerUsername (telegrambridge/ledger.go). */
             goLedger?: boolean;
+            /** Go keeps the group detection queue and skippedMessages (telegrambridge/detect.go). */
+            goDetect?: boolean;
         }
     ) {
         this.token = token;
@@ -201,6 +203,7 @@ export class TelegramBot {
         this.ownerId = opts.ownerId;
         this.goBrainId = opts.goBrainId;
         this.goLedger = !!opts.goLedger;
+        this.goDetect = this.goLedger && !!opts.goDetect;
         // go-bridge(tg ledger): Go loads and saves state.json itself.
         if (!this.goLedger) this.loadState();
     }
@@ -211,11 +214,12 @@ export class TelegramBot {
      * Calls are chained, so a read sees every write made before it.
      */
     private goLedger = false;
+    private goDetect = false;
     private ledgerChain: Promise<unknown> = Promise.resolve();
 
     private ledgerCall<T>(call: string, args: Record<string, unknown> = {}): Promise<T> {
         const next = this.ledgerChain
-            .then(() => postGoTelegramBrain({ op: 'group-history', call, ...args }))
+            .then(() => postGoTelegramBrain({ op: 'group-history', call, id: this.goBrainId, ...args }))
             .then(r => (r as { result?: unknown } | null)?.result as T);
         this.ledgerChain = next.catch(() => {});
         return next;
@@ -228,18 +232,30 @@ export class TelegramBot {
     /** The ledger as Maps: this bot's own, or Go's (one chat's, when chatId is given). */
     private async ledgerView(
         chatId?: number
-    ): Promise<{ history: Map<number, GroupMessage[]>; lastReply: Map<number, number>; ownerUsername: string | null }> {
-        if (!this.goLedger) return { history: this.groupHistory, lastReply: this.lastBotReplyTime, ownerUsername: this.ownerUsername };
+    ): Promise<{
+        history: Map<number, GroupMessage[]>;
+        lastReply: Map<number, number>;
+        ownerUsername: string | null;
+        skipped: Map<number, GroupMessage[]>;
+    }> {
+        if (!this.goLedger)
+            return { history: this.groupHistory, lastReply: this.lastBotReplyTime, ownerUsername: this.ownerUsername, skipped: this.skippedMessages };
         try {
             const v = await this.ledgerCall<{
                 history?: Array<[number, GroupMessage[]]>;
                 lastBotReply?: Array<[number, number]>;
                 ownerUsername?: string | null;
+                skipped?: Array<[number, GroupMessage[]]>;
             } | null>('view', chatId === undefined ? {} : { chatId });
-            return { history: new Map(v?.history ?? []), lastReply: new Map(v?.lastBotReply ?? []), ownerUsername: v?.ownerUsername ?? null };
+            return {
+                history: new Map(v?.history ?? []),
+                lastReply: new Map(v?.lastBotReply ?? []),
+                ownerUsername: v?.ownerUsername ?? null,
+                skipped: this.goDetect ? new Map(v?.skipped ?? []) : this.skippedMessages,
+            };
         } catch (err) {
             console.warn('[TelegramBot] group ledger read failed:', err);
-            return { history: new Map(), lastReply: new Map(), ownerUsername: null };
+            return { history: new Map(), lastReply: new Map(), ownerUsername: null, skipped: this.goDetect ? new Map() : this.skippedMessages };
         }
     }
 
@@ -1846,7 +1862,7 @@ export class TelegramBot {
             minutesSinceLastMessage: number | null;
         }>
     > {
-        const { history: groupHistory, lastReply: lastBotReplyTime } = await this.ledgerView();
+        const { history: groupHistory, lastReply: lastBotReplyTime, skipped: skippedMessages } = await this.ledgerView();
         const now = Date.now();
         const result: Array<{
             chatId: number;
@@ -1858,11 +1874,11 @@ export class TelegramBot {
         }> = [];
 
         // Check all groups with any history
-        const allGroupIds = new Set([...groupHistory.keys(), ...this.skippedMessages.keys()]);
+        const allGroupIds = new Set([...groupHistory.keys(), ...skippedMessages.keys()]);
 
         for (const chatId of allGroupIds) {
             const history = groupHistory.get(chatId) || [];
-            const skipped = this.skippedMessages.get(chatId) || [];
+            const skipped = skippedMessages.get(chatId) || [];
             const lastBotReply = lastBotReplyTime.get(chatId) || null;
             const lastMsg = history.length > 0 ? history[history.length - 1].timestamp : null;
 
@@ -1883,7 +1899,8 @@ export class TelegramBot {
      * Clear skipped messages for a group after heartbeat processes them.
      */
     clearSkippedMessages(chatId: number): void {
-        this.skippedMessages.delete(chatId);
+        if (this.goDetect) this.ledgerWrite('clear-skipped', { chatId });
+        else this.skippedMessages.delete(chatId);
     }
 
     /**
@@ -1926,6 +1943,11 @@ export class TelegramBot {
     }
 
     private queueForDetection(chatId: number, senderName: string, text: string, msg: TelegramMessage): void {
+        if (this.goDetect) {
+            // go-bridge(tg detect): Go owns the queue, its debounce and the decision.
+            this.ledgerWrite('detect', { chatId, senderName, text, msg, botId: this.botId, botUsername: this.botUsername });
+            return;
+        }
         if (!this.pendingDetection.has(chatId)) this.pendingDetection.set(chatId, []);
         this.pendingDetection.get(chatId)!.push({ senderName, text, msg });
 
@@ -1989,6 +2011,34 @@ export class TelegramBot {
         const combinedText = pending.map(p => `[${p.senderName}]: ${p.text}`).join('\n');
 
         // Collect image data from pending messages for vision-based detection
+        const detectionImages = await this.detectionImages(pending);
+
+        console.log(
+            `[TelegramBot] Debounced detection: ${pending.length} messages from group ${chatId}, explicitMention: ${explicitMention}, images: ${detectionImages.length}`
+        );
+
+        const directed =
+            explicitMention ||
+            isReplyToAlma ||
+            isRecentConversation ||
+            (await this.isDirectedAtBot(chatId, latest.senderName, combinedText, detectionImages, isReplyToOtherPerson));
+        if (isRecentConversation && !explicitMention && !isReplyToAlma) {
+            console.log(`[TelegramBot] Conversation continuity: Alma replied <2min ago in ${chatId}, treating as directed`);
+        }
+        if (directed) {
+            await this.emitDetected(chatId, latest.senderName, latest.msg);
+        } else {
+            // Track as skipped
+            for (const p of pending) {
+                if (!this.skippedMessages.has(chatId)) this.skippedMessages.set(chatId, []);
+                const skipped = this.skippedMessages.get(chatId)!;
+                skipped.push({ from: p.senderName, text: p.text, isBot: false, timestamp: Date.now() });
+                while (skipped.length > 20) skipped.shift();
+            }
+        }
+    }
+
+    private async detectionImages(pending: { msg: TelegramMessage }[]): Promise<Array<{ base64: string; mediaType: string }>> {
         const detectionImages: Array<{ base64: string; mediaType: string }> = [];
         for (const p of pending) {
             if (p.msg.photo && p.msg.photo.length > 0) {
@@ -2005,23 +2055,51 @@ export class TelegramBot {
                 }
             }
         }
+        return detectionImages;
+    }
 
+    /** go-bridge(tg detect): Go's queue decided a batch with photos; their bytes go to the classifier here. */
+    async goDecideWithImages(
+        chatId: number,
+        pending: { senderName: string; text: string; msg: TelegramMessage }[],
+        explicitMention: boolean,
+        shortcut: boolean,
+        isReplyToOtherPerson: boolean
+    ): Promise<boolean> {
+        const detectionImages = await this.detectionImages(pending);
         console.log(
             `[TelegramBot] Debounced detection: ${pending.length} messages from group ${chatId}, explicitMention: ${explicitMention}, images: ${detectionImages.length}`
         );
+        if (shortcut) return true;
+        const latest = pending[pending.length - 1];
+        const combinedText = pending.map(p => `[${p.senderName}]: ${p.text}`).join('\n');
+        return this.isDirectedAtBot(chatId, latest.senderName, combinedText, detectionImages, isReplyToOtherPerson);
+    }
 
-        const directed =
-            explicitMention ||
-            isReplyToAlma ||
-            isRecentConversation ||
-            (await this.isDirectedAtBot(chatId, latest.senderName, combinedText, detectionImages, isReplyToOtherPerson));
-        if (isRecentConversation && !explicitMention && !isReplyToAlma) {
-            console.log(`[TelegramBot] Conversation continuity: Alma replied <2min ago in ${chatId}, treating as directed`);
-        }
-        if (directed) {
+    /** go-bridge(tg detect): isDirectedAtBot for a tool model only Node builds (a plugin provider). */
+    async goIsDirected(chatId: number, senderName: string, text: string, isReplyToOtherPerson: boolean): Promise<boolean> {
+        return this.isDirectedAtBot(chatId, senderName, text, [], isReplyToOtherPerson);
+    }
+
+    /** go-bridge(tg detect): groupMeta's member count for Go's isDirectedAtBot prompt. */
+    async groupMemberCount(chatId: number): Promise<number> {
+        return this.groupMeta.get(chatId)?.members?.size ?? 0;
+    }
+
+    /** go-bridge(tg detect): the directed branch for a batch Go's queue decided. */
+    async goDetected(chatId: number, senderName: string, msg: TelegramMessage): Promise<null> {
+        await this.emitDetected(chatId, senderName, msg);
+        return null;
+    }
+
+    /** processDetectionQueue's directed branch: the latest message goes to the normal handler. */
+    private async emitDetected(chatId: number, latestSenderName: string, msg: TelegramMessage): Promise<void> {
+        const mediaDir = path.join(os.homedir(), '.config', 'alma', chatId < 0 ? 'groups' : 'chats', 'media');
+        if (!fs.existsSync(mediaDir)) fs.mkdirSync(mediaDir, { recursive: true });
+        const latest = { senderName: latestSenderName };
+        {
             // Process the latest message through the normal handler
             // Re-emit with a flag to skip group detection
-            const msg = latest.msg;
             const userId = msg.from!.id;
             const text = msg.text || msg.caption || '';
             const username = msg.from!.username;
@@ -2123,14 +2201,6 @@ export class TelegramBot {
                 const recentImages = this.collectRecentGroupImages(chatId, 60_000);
                 const allImgs = [...(replyPhotoPath ? [replyPhotoPath] : []), ...recentImages];
                 this.onMessage(chatId, userId, prefixedText, username, messageId, undefined, allImgs.length > 0 ? allImgs : undefined, detectedTopicId);
-            }
-        } else {
-            // Track as skipped
-            for (const p of pending) {
-                if (!this.skippedMessages.has(chatId)) this.skippedMessages.set(chatId, []);
-                const skipped = this.skippedMessages.get(chatId)!;
-                skipped.push({ from: p.senderName, text: p.text, isBot: false, timestamp: Date.now() });
-                while (skipped.length > 20) skipped.shift();
             }
         }
     }

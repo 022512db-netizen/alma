@@ -13038,7 +13038,7 @@ Order inside a class is by how many turns it keeps out of Go.
 | Transport cut mid-stream (TurnError for a body cut off) | Go's `unexpected EOF` / ECONNRESET reached Node as a plain error: not retried, generation_error with a stack | 2 → done | Ported below ("turn cut error"): Go maps it to undici's `TypeError: terminated` and captures it the way readUIMessageStream's onError does. |
 | Pre-stream 4xx / RetryError detail (op row) | TurnError has no requestBodyValues; deserializeError leaves lastError a plain object | 2 → done | Ported below ("turn error detail"): Go sends the request body, and Node rebuilds lastError as an Error. |
 | rearview (provider visit, turn end) | Node memory ledger, Node its only writer | 2 → done | Go owns the ledger (go-bridge(rearview ledger)); Node's turns, subagents and support sessions forward their marks over `/__alma_go/rearview-node`. |
-| Telegram `handleUpdate` preprocessing | telegram-rt ops | 2 (slices 1, 2 done) | Being moved slice by slice ("Telegram handleUpdate in Go" below): callback_query routing, the group ledger (state.json) and owner learning are Go's; the detection queue, sentiment/stickers and media download are mapped with their state and next steps. Voice transcription needs the local whisper/sherpa runtime (3). |
+| Telegram `handleUpdate` preprocessing | telegram-rt ops | 2 (slices 1–3 done) | Being moved slice by slice ("Telegram handleUpdate in Go" below): callback_query routing, the group ledger (state.json), owner learning and the detection queue are Go's; sentiment/stickers and media download are mapped with their state and next steps. Voice transcription needs the local whisper/sherpa runtime (3). |
 | Presentation create / render tools | tools/presentation.ts in Node | 2 / 3 | the create/edit state store is plain JSON (2: Go writes, Node renders); rendering and export use pptxgenjs (3: JS-only library). The catalog tools are Go's already. |
 | ACP: subagent sessions, approval/question dialogs, tool part store | cleanupSessionForProvider, /__alma_go/acp-hooks | 2 | turns' agents are Go's (B102); the dialogs are Node's UI state, reached by one call. |
 | TTS (Read Aloud, Telegram voice) | tts group | 3 | sherpa-onnx-node and the MLX engine workers (native runtimes). |
@@ -13262,3 +13262,64 @@ Go's (B19).
   mode red on `"ownerUsername": null`, then reverted. Unit:
   `ledger_test.go` (load order and TTL, the writes, the debounce and close,
   op/view).
+
+**Slice 3: the group detection queue (done).**
+
+- **What moved.** queueForDetection and processDetectionQueue
+  (`internal/telegrambridge/detect.go`). Per bot, Go owns the pending
+  messages per chat, the 1.5 s debounce timer (restarted by each message,
+  stopped with the bot) and `skippedMessages` (last 20 per chat, Map order).
+  Node posts `{op:'group-history', call:'detect', id, chatId, senderName,
+  text, msg, botId, botUsername}` instead of queueing. When the timer fires,
+  Go makes the media dir, runs the filters (explicit mention, bub/bob, reply
+  to Alma or to another bot, with JS lowercasing and `===` on ids) and the
+  2-minute continuity check against the ledger's lastBotReplyTime. Then it
+  decides, and either hands the latest message to Node or keeps the batch
+  as skipped. isDirectedAtBot is ported for a batch without photos: the
+  prompt (a 1,500-char history budget counted in UTF-16 units, the cooldown,
+  group-size, emotion and reply hints), getEffectiveToolModel, the call
+  through toolgen with `maxOutputTokens: 16`, the YES check with JS
+  uppercasing, and group-settings.json's `randomBoostRate ?? 0.2` boost.
+  `view` also answers `skipped`, so getGroupChatStatus (heartbeat) reads it.
+  `clear-skipped` is clearSkippedMessages. Brain `start` answers
+  `detect:true` and Node passes `goDetect` to TelegramBot.
+- **Still Node's, on purpose.** Each of these is a bot method Go calls over
+  the `bot` call (GO_BRAIN_BOT_METHODS):
+  - `goDetected`: the directed branch (downloads the media of the latest
+    message, builds the turn's text, onMessage). That is slice 5's media path
+    plus Node's turn entry.
+  - `goDecideWithImages`: a batch with photos. Their bytes go to a
+    multimodal generateText call, and toolgen has no image input. Node logs
+    the `Debounced detection` line for that batch.
+  - `goIsDirected`: isDirectedAtBot when Go cannot build the tool model.
+    This covers a plugin provider (toolgen.ErrNode), getEffectiveToolModel
+    deferring to plugin providers, and a model build error. Nothing is sent
+    before Go falls back.
+  - `groupMemberCount`: groupMeta's member count. groupMeta is Node's.
+- **Kill switch.** `ALMA_NODE_TG_DETECT=1` (Go's env): start answers
+  `detect:false` and the queue runs in Node. `ALMA_NODE_TG_LEDGER=1`
+  implies it.
+- **Contract.** TestCtTelegramUpdatesDetect, `telegram-updates-detect.golden.txt`.
+  It was recorded twice in node mode, and the two recordings are identical.
+  The tool model is set explicitly, and group-settings.json sets
+  `randomBoostRate: 0`. There are three steps, all from a group member:
+  - "bob": no classifier call, nothing sent.
+  - A message the classifier answers NO: kept as skipped, nothing sent.
+  - Two messages in one batch: one combined classification answered
+    " yes." (trimmed and uppercased), then one reply to the latest message.
+
+  The test records the sends, the classifier call count after each step,
+  and each classifier request: max_tokens, the model, the system prompt's
+  length and the full user prompt. Log check:
+  - go mode: two `[TelegramBrain] Debounced detection` lines and one Go
+    bob skip;
+  - node mode, go-proxy and both kill switches: none, and two from
+    TelegramBot.
+
+  Passed: go ×3, go-proxy, `ALMA_NODE_TG_DETECT=1`, `ALMA_NODE_TG_LEDGER=1`,
+  and the neighbours (TestCtTelegramUpdatesCallback,
+  TestCtTelegramUpdatesLedger, TestCtTelegramBrain). Sabotage: the "bob"
+  filter broken in Go turned go mode red on "classifier calls 1, want 0",
+  then was reverted. Unit tests in `detect_test.go`: case mappings,
+  `===`/UTF-16, randomBoostRate, the emotion files, and skipped order and
+  cap.

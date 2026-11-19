@@ -26,6 +26,8 @@ type Bot struct {
 	staleRetry    map[string]int      // staleIdRetryCount
 	modelCache    map[string][]string // modelSelectCache: providerId → model ids
 
+	det detector // the group detection queue (detect.go)
+
 	wsMu   sync.Mutex
 	wsOpen bool
 	wsOut  chan []byte
@@ -60,6 +62,7 @@ func (b *Bot) stop() {
 		g.stopTimers()
 	}
 	b.gens = map[string]*gen{}
+	b.stopDetectionLocked()
 	b.mu.Unlock()
 }
 
