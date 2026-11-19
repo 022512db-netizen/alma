@@ -11587,9 +11587,8 @@ handed back to /turn/tool.
   - GET /api/threads/:threadId/subagents/live: the running turns'
     subagentAccumulators.
   - POST .../github/pr/:number/checkout (see "Workspace PR by number").
-  - Skipped: team-host (electron/team/host.ts, ~500 lines: a second
-    listener on its own port for team members, with the invite page and
-    member identity) and herdr-remote (electron/herdr-remote, ~970 lines:
+  - team-host's reads and writes moved later (see "Team host listener:
+    the team tables in Go"). Skipped: herdr-remote (electron/herdr-remote, ~970 lines:
     the relayed herdr HTTP and WebSocket sessions). Each is a stateful
     subsystem rather than a low-frequency route and needs its own plan.
 
@@ -11902,3 +11901,107 @@ on the Go server's PATH, the `sh -c` wrapper dropped.
 **Unit tests.** shell_test.go pins the script and the argv;
 native_remote_bash_test.go covers the gate, the spawn (sent env, PATH
 lookup, scratch cwd) and every hand-back case.
+
+## Team host listener: the team tables in Go
+
+Ported from Node 1266f697b (origin/main; electron/team/host.ts,
+service.ts, policy.ts and go-team.ts unchanged since). B18 left the
+member listener's answers to bridge calls (`/__alma_go/team-host-rt`, op
+`view`/`auth`) and B38 sent its two writes (POST join, POST me) through
+the same bridge. The listener now reads and writes the team tables in
+the shared SQLite file itself; Node keeps what lives only in its memory.
+
+### What runs in Go (internal/teamhost/reads.go, writes.go)
+
+- **Auth:** `Bearer <token>` (Express's trim, `alma_tm_` prefix), the
+  `sha256(token)` hex looked up among `status='active'` members, then
+  touchMember (`last_seen_at`). The `/ws/team` upgrade does the same for
+  `?token=`.
+- **hostIdentity:** `settings.team.host.name` trimmed, else the OS user
+  (`os/user`; Windows defers to Node); the organizer's avatar is the
+  sha256 of the trimmed, lowercased `host.email`, else of the mobile
+  relay's account email (`mobilerelay.StoredAccountEmail`).
+- **GET /api/team/me, /members, /policy, /files/:name** and the ping,
+  invite page and team name (B18's `view name`): getMember, membersView
+  (online from Go's own member sockets), getPolicy/normalizePolicy,
+  teamFilePath (the `instr` lookup in the channels' messages, then
+  `gallery_cache/<name>` sent by team.SendFile).
+- **The catch-all:** a GET with no body whose path cannot match an
+  Express route (not `/api*`, `/invite*`, `/ws*`, no `%` or `\`, not
+  `//…`) is Go's `404 {"error":"Not found"}`.
+- **POST /api/team/join:** redeemInvite in one BEGIN IMMEDIATE
+  transaction (invite check: invalid / used / expired, the member row,
+  the invite's use), then the `member.join` audit row.
+- **POST /api/team/me:** auth, touch, updateMemberProfile (name, then
+  avatar), the `member.profile` audit row, then the bridge op
+  `members-changed` (Node runs `core.membersChanged()` and waits until
+  its broadcast reached Go's sockets, so the frame still precedes the
+  answer).
+
+### Kill switches
+
+- `ALMA_NODE_TEAM_HOST_READS=1`: every read back to the bridge's `view`
+  and `auth` ops, the catch-all back to Node's listener app. Writes need
+  the reads, so it turns them off too.
+- `ALMA_NODE_TEAM_HOST_WRITES=1`: join and me back to the bridge's `join`
+  and `me` ops.
+- Both are read by Go only; Node's ops stay in place for them and for
+  every defer below.
+
+### What stays in Node, and why
+
+- Channels, messages, search and submit: `generating` is a running
+  turn's memory (TeamCore), messages are enriched and their images
+  slimmed by Node's chat code, and submit may start a Team Alma turn.
+- membersChanged's broadcast and the revoke check on every broadcast
+  (the member list Node mirrors), hosting and relay decisions,
+  TeamClient, drafts and the loopback `/api/team/*` routes (B38's ops).
+
+### Parity notes and defers
+
+- Two writers: the team tables now have Go (join, profile, touch, audit)
+  and Node (invites, revoke, policy, channels); SQLite serializes them.
+  The B18 line "one writer, Node" no longer holds.
+- Node memoizes `isTeamFile` per name (`teamFileMemo`); Go looks it up
+  every time. A file whose message was deleted is 404 in Go where Node
+  may still serve it until restart.
+- `online` comes from Go's sockets, not Node's presence mirror (the same
+  set, without the bridge's delay).
+- Defers to Node (nothing written): an Authorization header with
+  non-ASCII bytes (Node reads latin1); a `/ws/team` query outside
+  `[A-Za-z0-9_.~=&-]` (bridge `auth`); policy data with lone-surrogate
+  escapes, a topic with a non-ASCII cased letter, or a string/object
+  rate; a host name containing U+FFFD; a join name whose 64-unit cut
+  would split a surrogate pair; a column read as a blob; a file name
+  decodeURIComponent rejects.
+- Fixed on the way: electron/server.ts's team-host-rt switch had no
+  `join`/`me` cases, so B38's Go path always got a 400 and the listener
+  proxied both writes to Node. The ops are routed now (and kept for
+  `ALMA_NODE_TEAM_HOST_WRITES=1`).
+
+### Results
+
+Contract TestCtTeamHostGo (testdata/team-hostgo.golden.txt, recorded in
+node mode on mac1): join (fallback names, a 70-char cut, a bad avatar,
+used, invalid, expired) with the member, invite and audit rows; nine 401
+headers; GET me and `last_seen_at`; the hello frame; members with
+online; policy rows Node normalizes (odd rates, bad mode, bad JSON);
+team, private, hidden and encoded file names; POST me with its rows,
+audit and the frame before the answer; revoked tokens; the catch-all.
+
+| Mode | TestCtTeamHostGo, TestCtTeamB38, TestCtTeamHostListener, TestCtTeamHostRelay |
+| --- | --- |
+| node | green (recorded) |
+| go | green |
+| go-proxy | green |
+| `ALMA_NODE_TEAM_HOST_READS=1` | green |
+| `ALMA_NODE_TEAM_HOST_WRITES=1` | green |
+
+**Sabotage:** the policy's default mode changed ⇒ red in go and with
+`ALMA_NODE_TEAM_HOST_WRITES=1`, green with `ALMA_NODE_TEAM_HOST_READS=1`;
+the join audit's name changed ⇒ red in go only.
+
+**Unit tests:** reads_test.go and writes_test.go (a real SQLite file:
+auth variants, touch, members, policy, files, catch-all, join and me
+rows, both kill switches, normalizePolicy and hostIdentity defers);
+electron/go-team.test.ts covers `GoTeamLink.membersChanged`.

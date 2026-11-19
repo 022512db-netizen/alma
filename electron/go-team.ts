@@ -176,6 +176,19 @@ export class GoTeamLink {
      * stopped listener still runs membersChanged, as a close after stop()
      * did here.
      */
+    /**
+     * Go wrote a member's profile (the listener's POST /api/team/me):
+     * membersChanged, answered once its broadcast has reached Go, so the
+     * member sockets hear it before the HTTP answer, as with
+     * TeamHostListener.
+     */
+    async membersChanged(core: TeamCore | null): Promise<{ ok: true }> {
+        core?.membersChanged();
+        const host = this.host;
+        if (host) await host.flushed();
+        return { ok: true };
+    }
+
     async presence(core: TeamCore | null, gen: unknown, ids: unknown): Promise<{ teamName: string }> {
         const host = this.host;
         const list = Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : null;

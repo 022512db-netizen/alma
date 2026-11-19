@@ -110,6 +110,30 @@ describe('GoTeamLink presence', () => {
     });
 });
 
+describe('GoTeamLink membersChanged', () => {
+    it('answers once the broadcast it fanned out has reached Go', async () => {
+        const { calls, link, core, hold, release } = setup(b => (b.op === 'start' ? { ok: true, gen: 4 } : { ok: true }));
+        const host = link.createHost(core, 1);
+        await host.start();
+        core.membersChanged.mockImplementation(() => host.broadcast('members'));
+        hold();
+        let answered = false;
+        const p = link.membersChanged(core).then(v => ((answered = true), v));
+        await new Promise(r => setTimeout(r, 10));
+        expect(core.membersChanged).toHaveBeenCalledTimes(1);
+        expect(answered).toBe(false);
+        release();
+        expect(await p).toEqual({ ok: true });
+        expect(calls.slice(1)).toEqual([{ op: 'broadcast', raw: 'members', revoke: [] }]);
+    });
+
+    it('still announces without a host', async () => {
+        const { link, core } = setup();
+        expect(await link.membersChanged(core)).toEqual({ ok: true });
+        expect(core.membersChanged).toHaveBeenCalledTimes(1);
+    });
+});
+
 describe('GoTeamLink relay', () => {
     it('moves the mirror at once and takes Go’s answer', async () => {
         const status = { state: 'connected', lastError: null, connectedAt: 1, activeTunnels: 0, lastPhoneActivityAt: null };

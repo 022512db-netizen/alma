@@ -301,10 +301,36 @@ func (l *listener) serveNative(w http.ResponseWriter, r *http.Request) bool {
 		}
 		return l.member(w, r, "file", map[string]string{"name": name})
 	}
+	if l.rt.goReads() && noRoute(p) {
+		// The listener app's last middleware.
+		sendError(w, r, 404, "Not found")
+		return true
+	}
 	return false
 }
 
+// noRoute: no listener route can match p under Express's rules (paths
+// match case-insensitively, with an optional trailing slash, on the raw
+// path): it is outside /api/team, /, /invite and /ws, with no escape.
+func noRoute(p string) bool {
+	if p == "" || strings.ContainsAny(p, "%\\") || strings.Trim(p, "/") == "" {
+		return false
+	}
+	lp := strings.ToLower(p)
+	for _, pre := range []string{"/api", "/invite", "/ws"} {
+		if strings.HasPrefix(lp, pre) {
+			return false
+		}
+	}
+	return !strings.HasPrefix(lp, "//")
+}
+
 func (l *listener) teamName(r *http.Request) (string, bool) {
+	if l.rt.goReads() {
+		if name, _, err := l.rt.hostIdentity(r.Context()); err == nil {
+			return name, true
+		}
+	}
 	b := jsonx.NewObject()
 	b.Set("op", "view")
 	b.Set("what", "name")
@@ -344,6 +370,9 @@ func (l *listener) ping(w http.ResponseWriter, r *http.Request) bool {
 // member is an authed read: one bridge call authenticates the bearer
 // token, touches the member and reads the view (readTeamListenerForGo).
 func (l *listener) member(w http.ResponseWriter, r *http.Request, what string, args map[string]string) bool {
+	if l.rt.goReads() && (what == "me" || what == "members" || what == "policy" || what == "file") && l.memberGo(w, r, what, args) {
+		return true
+	}
 	b := jsonx.NewObject()
 	b.Set("op", "view")
 	b.Set("what", what)
@@ -470,6 +499,9 @@ func (l *listener) join(w http.ResponseWriter, r *http.Request) bool {
 		in.Set("name", name)
 	}
 	copyKey(in, "avatar", b)
+	if l.rt.goWrites() && l.joinGo(w, r, b, code) {
+		return true
+	}
 	out, err := l.rt.call(r.Context(), in)
 	if err != nil {
 		return false
@@ -509,6 +541,16 @@ func (l *listener) updateMe(w http.ResponseWriter, r *http.Request) bool {
 		in.Set("name", v)
 	}
 	copyKey(in, "avatar", b)
+	if l.rt.goWrites() {
+		patch := jsonx.NewObject()
+		copyKey(patch, "name", in)
+		if v, has := b.Get("avatar"); has {
+			patch.Set("avatar", cleanAvatar(v))
+		}
+		if l.updateMeGo(w, r, patch) {
+			return true
+		}
+	}
 	out, err := l.rt.call(r.Context(), in)
 	if err != nil {
 		return false
@@ -624,15 +666,11 @@ func (l *listener) upgrade(w http.ResponseWriter, r *http.Request) {
 		destroy(w, "")
 		return
 	}
-	b := jsonx.NewObject()
-	b.Set("op", "auth")
-	b.Set("query", r.URL.RawQuery)
-	out, err := l.rt.call(r.Context(), b)
+	member, ok, err := l.wsAuth(r)
 	if err != nil {
 		destroy(w, "")
 		return
 	}
-	member, ok := jsonx.AsObject(out.Val("member"))
 	if !ok {
 		destroy(w, "HTTP/1.1 401 Unauthorized\r\n\r\n")
 		return

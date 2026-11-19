@@ -562,3 +562,19 @@ func (s *Service) reconnect(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 	httpx.JSON(w, r, 200, out)
 	return nil
 }
+
+// StoredAccountEmail is getMobileRelayPublicStatus().accountEmail, or ""
+// read from the stored settings (the team host's Gravatar fallback).
+// ok=false where this port leaves the decode to Node.
+func StoredAccountEmail(st *jsonx.Object) (string, bool) {
+	c, ok := readConfig(st)
+	if !ok {
+		return "", false
+	}
+	email, ok := accountEmail(c.registrationKey)
+	if !ok {
+		return "", false
+	}
+	s, _ := email.(string)
+	return s, true
+}

@@ -658,6 +658,9 @@ func New(cfg Config) *Server {
 			RT:        s.Bridge.TeamHostRT,
 			Secret:    s.Secret,
 			RelayHTTP: func() *http.Client { return providers.GlobalClient(s.DB) },
+			DB:        s.DB,
+			Settings:  s.Settings.Stored,
+			DataDir:   s.cfg.DataDir,
 		})
 	}
 	if r.Enabled(mobilerelay.Group) {

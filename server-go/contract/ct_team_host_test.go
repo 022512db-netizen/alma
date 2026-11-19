@@ -59,6 +59,7 @@ func teamDialWS(t *testing.T, u string) (*ctWS, error) {
 			var m map[string]any
 			if json.Unmarshal(data, &m) == nil {
 				w.msgs = append(w.msgs, m)
+				w.raws = append(w.raws, string(data))
 			}
 			w.cond.Broadcast()
 			w.mu.Unlock()

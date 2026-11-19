@@ -1,0 +1,247 @@
+join named -> 200 member=avatar,id,invitedAt,joinedAt,lastSeenAt,name,revokedAt,role,status name=CT Ann avatar=abababababababababababababababababababababababababababababababab role=member status=active teamName=<TEAM> token-shape=true
+  join named raw -> 200 {"token":"<TOK1>","member":{"id":"<M1>","name":"CT Ann","avatar":"abababababababababababababababababababababababababababababababab","role":"member","status":"active","invitedAt":"<T>","joinedAt":"<T>","revokedAt":null,"lastSeenAt":null},"teamName":"<TEAM>"}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-length: 370
+  content-type: application/json; charset=utf-8
+  row name="CT Ann" avatar=abababababababababababababababababababababababababababababababab role=member status=active hash-ok=true joined=invited:true seen=false
+  invite used_by=<M1> used_at=joined:true
+  audit {"name":"CT Ann"}
+join invite name -> 200 member=avatar,id,invitedAt,joinedAt,lastSeenAt,name,revokedAt,role,status name=CT Invited avatar= role=member status=active teamName=<TEAM> token-shape=true
+  join invite name raw -> 200 {"token":"<TOK2>","member":{"id":"<M2>","name":"CT Invited","avatar":null,"role":"member","status":"active","invitedAt":"<T>","joinedAt":"<T>","revokedAt":null,"lastSeenAt":null},"teamName":"<TEAM>"}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-length: 312
+  content-type: application/json; charset=utf-8
+  row name="CT Invited" avatar= role=member status=active hash-ok=true joined=invited:true seen=false
+  invite used_by=<M2> used_at=joined:true
+  audit {"name":"CT Invited"}
+join blank name -> 200 member=avatar,id,invitedAt,joinedAt,lastSeenAt,name,revokedAt,role,status name=member avatar= role=member status=active teamName=<TEAM> token-shape=true
+  join blank name raw -> 200 {"token":"<TOK3>","member":{"id":"<M3>","name":"member","avatar":null,"role":"member","status":"active","invitedAt":"<T>","joinedAt":"<T>","revokedAt":null,"lastSeenAt":null},"teamName":"<TEAM>"}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-length: 308
+  content-type: application/json; charset=utf-8
+  row name="member" avatar= role=member status=active hash-ok=true joined=invited:true seen=false
+  invite used_by=<M3> used_at=joined:true
+  audit {"name":"member"}
+join long name -> 200 member=avatar,id,invitedAt,joinedAt,lastSeenAt,name,revokedAt,role,status name=éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé avatar= role=member status=active teamName=<TEAM> token-shape=true
+  join long name raw -> 200 {"token":"<TOK4>","member":{"id":"<M4>","name":"éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé","avatar":null,"role":"member","status":"active","invitedAt":"<T>","joinedAt":"<T>","revokedAt":null,"lastSeenAt":null},"teamName":"<TEAM>"}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-length: 430
+  content-type: application/json; charset=utf-8
+  row name="éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé" avatar= role=member status=active hash-ok=true joined=invited:true seen=false
+  invite used_by=<M4> used_at=joined:true
+  audit {"name":"éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"}
+join non-string name -> 200 member=avatar,id,invitedAt,joinedAt,lastSeenAt,name,revokedAt,role,status name=ct inv e avatar= role=member status=active teamName=<TEAM> token-shape=true
+  join non-string name raw -> 200 {"token":"<TOK5>","member":{"id":"<M5>","name":"ct inv e","avatar":null,"role":"member","status":"active","invitedAt":"<T>","joinedAt":"<T>","revokedAt":null,"lastSeenAt":null},"teamName":"<TEAM>"}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-length: 310
+  content-type: application/json; charset=utf-8
+  row name="ct inv e" avatar= role=member status=active hash-ok=true joined=invited:true seen=false
+  invite used_by=<M5> used_at=joined:true
+  audit {"name":"ct inv e"}
+join first use -> 200 member=avatar,id,invitedAt,joinedAt,lastSeenAt,name,revokedAt,role,status name=ct used avatar= role=member status=active teamName=<TEAM> token-shape=true
+  join first use raw -> 200 {"token":"<TOK6>","member":{"id":"<M6>","name":"ct used","avatar":null,"role":"member","status":"active","invitedAt":"<T>","joinedAt":"<T>","revokedAt":null,"lastSeenAt":null},"teamName":"<TEAM>"}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-length: 309
+  content-type: application/json; charset=utf-8
+  row name="ct used" avatar= role=member status=active hash-ok=true joined=invited:true seen=false
+  invite used_by=<M6> used_at=joined:true
+  audit {"name":"ct used"}
+join used -> 403 {"error":"Invite code already used"}
+join invalid -> 403 {"error":"Invalid invite code"}
+join expired -> 403 {"error":"Invite code expired"}
+me auth= -> 401 {"error":"Unauthorized"}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-length: 24
+  content-type: application/json; charset=utf-8
+  etag: W/"18-XPDV80vbMk4yY1/PADG4jYM4rSI"
+me auth=Bearer -> 401 {"error":"Unauthorized"}
+me auth=Bearer  -> 401 {"error":"Unauthorized"}
+me auth=bearer <TOK1> -> 401 {"error":"Unauthorized"}
+me auth=Basic <TOK1> -> 401 {"error":"Unauthorized"}
+me auth=Bearer x<TOK1> -> 401 {"error":"Unauthorized"}
+me auth=Bearer <HEX1> -> 401 {"error":"Unauthorized"}
+me auth=Bearer alma_tm_000000000000000000000000000000000000000000000000 -> 401 {"error":"Unauthorized"}
+me auth=Bearer <TOK1> x -> 401 {"error":"Unauthorized"}
+seen before GET me=false
+me -> 200 {"member":{"id":"<M1>","name":"CT Ann","avatar":"abababababababababababababababababababababababababababababababab","role":"member","status":"active","invitedAt":"<T>","joinedAt":"<T>","revokedAt":null,"lastSeenAt":null},"teamName":"<TEAM>"}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-length: 303
+  content-type: application/json; charset=utf-8
+seen after GET me=true
+ws hello {"type":"team_hello","data":{"member":{"id":"<M1>","name":"CT Ann","avatar":"abababababababababababababababababababababababababababababababab","role":"member","status":"active","invitedAt":"<T>","joinedAt":"<T>","revokedAt":null,"lastSeenAt":"<T>"},"teamName":"<TEAM>"},"team":true}
+ws escaped query -> open
+ws bad token -> 401
+members -> 200
+members organizer={"id":"organizer","name":"<TEAM>","avatar":"274bfb3abe7b03d9ea4aa882abc88dc03e566c82da0d68364dd1ee4e579ebc39"}
+  {"id":"<M1>","name":"CT Ann","avatar":"abababababababababababababababababababababababababababababababab","status":"active","online":true}
+  {"id":"<M2>","name":"CT Invited","avatar":null,"status":"active","online":true}
+  {"id":"<M3>","name":"member","avatar":null,"status":"active","online":false}
+  {"id":"<M4>","name":"éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé","avatar":null,"status":"active","online":false}
+  {"id":"<M5>","name":"ct inv e","avatar":null,"status":"active","online":false}
+  {"id":"<M6>","name":"ct used","avatar":null,"status":"active","online":false}
+policy default -> 200 {"policy":{"mode":"on_mention","topics":[],"rate":{"perMember":null,"perChannel":null},"updatedAt":"<T>"}}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-type: application/json; charset=utf-8
+policy topics -> 200 {"policy":{"mode":"topics","topics":["Deploy","中文","ÄBC"],"rate":{"perMember":2,"perChannel":null},"updatedAt":"<T>"}}
+policy odd row -> 200 {"policy":{"mode":"silent","topics":[],"rate":{"perMember":1,"perChannel":10000},"updatedAt":"<T>"}}
+policy bad mode -> 200 {"policy":{"mode":"on_mention","topics":["A","b"],"rate":{"perMember":null,"perChannel":null},"updatedAt":"<T>"}}
+policy bad json -> 200 {"policy":{"mode":"on_mention","topics":[],"rate":{"perMember":null,"perChannel":null},"updatedAt":null}}
+file <TEAMFILE> -> 200 bytes-ok=true
+  accept-ranges: bytes
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  cache-control: private, max-age=86400
+  content-length: 32
+  content-type: image/png
+file <PRIVFILE> -> 404 {"error":"Not found"}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-length: 21
+  content-type: application/json; charset=utf-8
+file .hidden-ct.png -> 404 {"error":"Not found"}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-length: 21
+  content-type: application/json; charset=utf-8
+file a%2Fb.png -> 404 {"error":"Not found"}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-length: 21
+  content-type: application/json; charset=utf-8
+file nope.png -> 404 {"error":"Not found"}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-length: 21
+  content-type: application/json; charset=utf-8
+file %2e%2e -> 404 {"error":"Not found"}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-length: 21
+  content-type: application/json; charset=utf-8
+file unauth -> 401 {"error":"Unauthorized"}
+post me {"name":"  CT Ann Renamed  "} -> 200 {"member":{"id":"<M1>","name":"CT Ann Renamed","avatar":"abababababababababababababababababababababababababababababababab","role":"member","status":"active","invitedAt":"<T>","joinedAt":"<T>","revokedAt":null,"lastSeenAt":"<T>"},"teamName":"<TEAM>"}
+  row name="CT Ann Renamed" avatar=abababababababababababababababababababababababababababababababab audit={"name":"CT Ann Renamed"} frames-before-answer=1
+  frame organizer={"id":"organizer","name":"<TEAM>","avatar":"274bfb3abe7b03d9ea4aa882abc88dc03e566c82da0d68364dd1ee4e579ebc39"}
+  {"id":"<M1>","name":"CT Ann Renamed","avatar":"abababababababababababababababababababababababababababababababab","status":"active","online":true}
+  {"id":"<M2>","name":"CT Invited","avatar":null,"status":"active","online":true}
+  {"id":"<M3>","name":"member","avatar":null,"status":"active","online":false}
+  {"id":"<M4>","name":"éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé","avatar":null,"status":"active","online":false}
+  {"id":"<M5>","name":"ct inv e","avatar":null,"status":"active","online":false}
+  {"id":"<M6>","name":"ct used","avatar":null,"status":"active","online":false}
+post me {"name":"   ","avatar":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"} -> 200 {"member":{"id":"<M1>","name":"CT Ann Renamed","avatar":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","role":"member","status":"active","invitedAt":"<T>","joinedAt":"<T>","revokedAt":null,"lastSeenAt":"<T>"},"teamName":"<TEAM>"}
+  row name="CT Ann Renamed" avatar=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc audit={"avatar":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"} frames-before-answer=1
+  frame organizer={"id":"organizer","name":"<TEAM>","avatar":"274bfb3abe7b03d9ea4aa882abc88dc03e566c82da0d68364dd1ee4e579ebc39"}
+  {"id":"<M1>","name":"CT Ann Renamed","avatar":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","status":"active","online":true}
+  {"id":"<M2>","name":"CT Invited","avatar":null,"status":"active","online":true}
+  {"id":"<M3>","name":"member","avatar":null,"status":"active","online":false}
+  {"id":"<M4>","name":"éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé","avatar":null,"status":"active","online":false}
+  {"id":"<M5>","name":"ct inv e","avatar":null,"status":"active","online":false}
+  {"id":"<M6>","name":"ct used","avatar":null,"status":"active","online":false}
+post me {"avatar":null} -> 200 {"member":{"id":"<M1>","name":"CT Ann Renamed","avatar":null,"role":"member","status":"active","invitedAt":"<T>","joinedAt":"<T>","revokedAt":null,"lastSeenAt":"<T>"},"teamName":"<TEAM>"}
+  row name="CT Ann Renamed" avatar= audit={"avatar":null} frames-before-answer=1
+  frame organizer={"id":"organizer","name":"<TEAM>","avatar":"274bfb3abe7b03d9ea4aa882abc88dc03e566c82da0d68364dd1ee4e579ebc39"}
+  {"id":"<M1>","name":"CT Ann Renamed","avatar":null,"status":"active","online":true}
+  {"id":"<M2>","name":"CT Invited","avatar":null,"status":"active","online":true}
+  {"id":"<M3>","name":"member","avatar":null,"status":"active","online":false}
+  {"id":"<M4>","name":"éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé","avatar":null,"status":"active","online":false}
+  {"id":"<M5>","name":"ct inv e","avatar":null,"status":"active","online":false}
+  {"id":"<M6>","name":"ct used","avatar":null,"status":"active","online":false}
+post me {"avatar":"NOPE","name":5} -> 200 {"member":{"id":"<M1>","name":"CT Ann Renamed","avatar":null,"role":"member","status":"active","invitedAt":"<T>","joinedAt":"<T>","revokedAt":null,"lastSeenAt":"<T>"},"teamName":"<TEAM>"}
+  row name="CT Ann Renamed" avatar= audit={"avatar":null} frames-before-answer=1
+  frame organizer={"id":"organizer","name":"<TEAM>","avatar":"274bfb3abe7b03d9ea4aa882abc88dc03e566c82da0d68364dd1ee4e579ebc39"}
+  {"id":"<M1>","name":"CT Ann Renamed","avatar":null,"status":"active","online":true}
+  {"id":"<M2>","name":"CT Invited","avatar":null,"status":"active","online":true}
+  {"id":"<M3>","name":"member","avatar":null,"status":"active","online":false}
+  {"id":"<M4>","name":"éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé","avatar":null,"status":"active","online":false}
+  {"id":"<M5>","name":"ct inv e","avatar":null,"status":"active","online":false}
+  {"id":"<M6>","name":"ct used","avatar":null,"status":"active","online":false}
+post me {} -> 200 {"member":{"id":"<M1>","name":"CT Ann Renamed","avatar":null,"role":"member","status":"active","invitedAt":"<T>","joinedAt":"<T>","revokedAt":null,"lastSeenAt":"<T>"},"teamName":"<TEAM>"}
+  row name="CT Ann Renamed" avatar= audit={} frames-before-answer=1
+  frame organizer={"id":"organizer","name":"<TEAM>","avatar":"274bfb3abe7b03d9ea4aa882abc88dc03e566c82da0d68364dd1ee4e579ebc39"}
+  {"id":"<M1>","name":"CT Ann Renamed","avatar":null,"status":"active","online":true}
+  {"id":"<M2>","name":"CT Invited","avatar":null,"status":"active","online":true}
+  {"id":"<M3>","name":"member","avatar":null,"status":"active","online":false}
+  {"id":"<M4>","name":"éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé","avatar":null,"status":"active","online":false}
+  {"id":"<M5>","name":"ct inv e","avatar":null,"status":"active","online":false}
+  {"id":"<M6>","name":"ct used","avatar":null,"status":"active","online":false}
+post me unauth -> 401 {"error":"Unauthorized"}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-length: 24
+  content-type: application/json; charset=utf-8
+  etag: W/"18-XPDV80vbMk4yY1/PADG4jYM4rSI"
+me revoked -> 401 {"error":"Unauthorized"}
+post me revoked -> 401 {"error":"Unauthorized"}
+get /favicon.ico -> 404 {"error":"Not found"}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-length: 21
+  content-type: application/json; charset=utf-8
+  etag: W/"15-bm7tJgu8FHlq5QU+Y6gDxOGPfRc"
+get /x/y?z=1 -> 404 {"error":"Not found"}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-length: 21
+  content-type: application/json; charset=utf-8
+  etag: W/"15-bm7tJgu8FHlq5QU+Y6gDxOGPfRc"
+get /api/team/nope -> 404 {"error":"Not found"}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-length: 21
+  content-type: application/json; charset=utf-8
+  etag: W/"15-bm7tJgu8FHlq5QU+Y6gDxOGPfRc"
+get /API -> 404 {"error":"Not found"}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-length: 21
+  content-type: application/json; charset=utf-8
+  etag: W/"15-bm7tJgu8FHlq5QU+Y6gDxOGPfRc"
+get /ws -> 404 {"error":"Not found"}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-length: 21
+  content-type: application/json; charset=utf-8
+  etag: W/"15-bm7tJgu8FHlq5QU+Y6gDxOGPfRc"
+head /favicon.ico -> 404 
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-length: 21
+  content-type: application/json; charset=utf-8
+  etag: W/"15-bm7tJgu8FHlq5QU+Y6gDxOGPfRc"
+ping -> 200 {"ok":true,"team":"<TEAM>","version":1}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-length: 50
+  content-type: application/json; charset=utf-8

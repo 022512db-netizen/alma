@@ -18039,8 +18039,17 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         return res.json(await goTeam.presence(this.teamCore, body.gen, body.ids));
                     case 'auth':
                     case 'view':
+                    case 'join':
+                    case 'me': {
                         if (!this.teamCore) return res.status(503).json({ error: 'team not initialized' });
-                        return res.json(readTeamListenerForGo(this.teamCore, body));
+                        const out = readTeamListenerForGo(this.teamCore, body);
+                        // `me` ran membersChanged: its broadcast reaches Go before the answer.
+                        if (body.op === 'me') await goTeam.host?.flushed();
+                        return res.json(out);
+                    }
+                    case 'members-changed':
+                        // Go wrote a member's profile (ALMA_NODE_TEAM_HOST_WRITES unset).
+                        return res.json(await goTeam.membersChanged(this.teamCore));
                 }
                 res.status(400).json({ error: 'unknown op' });
             } catch (error) {

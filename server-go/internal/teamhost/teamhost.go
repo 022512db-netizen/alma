@@ -3,17 +3,20 @@
 // the team relay tunnel that reaches it from outside the LAN.
 //
 // Node keeps deciding: TeamCore starts and stops hosting and
-// syncTeamRelay picks the relay config, and the team tables have one
-// writer, Node. Go owns the sockets: it binds the listener, holds the
-// members' /ws/team connections (presence, broadcasts, revocation),
-// answers the listener's read routes byte for byte through one bridge
-// call each, proxies everything else (the writes, the catch-all) to
-// Node's own listener app on a secret-guarded loopback port, and runs the
-// relay client toward the listener.
+// syncTeamRelay picks the relay config. Go owns the sockets: it binds the
+// listener, holds the members' /ws/team connections (presence,
+// broadcasts, revocation) and runs the relay client toward the listener.
+// It reads the team tables itself for auth, me, members, policy and files
+// (reads.go) and writes them for join and the member's profile
+// (writes.go), so the tables have two writers, Go and Node, serialized by
+// SQLite. What needs Node's memory (channels, messages, submit) is a
+// bridge call or proxied to Node's own listener app on a secret-guarded
+// loopback port.
 package teamhost
 
 import (
 	"context"
+	"database/sql"
 	"net/http"
 	"sync"
 	"time"
@@ -38,6 +41,9 @@ const statusDebounce = 250 * time.Millisecond
 //	{op:'presence', ids}           → {teamName}
 //	{op:'view', what, …}           → see listener.view
 //	{op:'relay-status', status}    → {ok}
+//	{op:'members-changed'}         → {ok} once membersChanged's broadcast reached Go
+//	{op:'join', code, name, avatar} / {op:'me', authorization, name, avatar}
+//	                               → the B38 writes, while ALMA_NODE_TEAM_HOST_WRITES=1
 type RTFunc func(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error)
 
 // Config wires a Runtime.
@@ -49,6 +55,15 @@ type Config struct {
 	RelayHTTP func() *http.Client
 	// ListenHost is the listener's bind address ("" is 0.0.0.0).
 	ListenHost string
+	// DB is the shared database (nil until it opens): the listener's
+	// member reads and writes (ReadsEnabled, WritesEnabled). Without DB or
+	// Settings they go through RT.
+	DB func() *sql.DB
+	// Settings reads the stored settings row (the organizer's name and
+	// Gravatar).
+	Settings func(context.Context) (*jsonx.Object, error)
+	// DataDir holds gallery_cache, where the team's files live.
+	DataDir string
 	// relayTiming shortens the relay client's timers in tests.
 	newRelay func(mobilerelay.ClientConfig) *mobilerelay.Client
 }
