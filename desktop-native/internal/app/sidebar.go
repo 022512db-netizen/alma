@@ -465,6 +465,7 @@ func (a *App) sbSelectRow(c *ui.Context, p *theme.Palette, i int, t *api.Thread)
 			sbWaitingLines(c, p, x, 1.625, 0)
 		})
 	})
+	a.mvSelRowMenu(row, id) // sidebar_move.go
 	if row.Clicked() {
 		if c.Modifiers()&ui.Shift != 0 && a.sb.lastSel >= 0 {
 			vis := a.sbVisible()

@@ -146,6 +146,10 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 				a.sbBatchMenuItems(c, p, item, sub, close)
 				return
 			}
+			if a.selectMode && a.selected[t.ID] {
+				a.mvBatchItems(c, p, item, sub, close) // sidebar_move.go
+				return
+			}
 			if gtd && !a.selectMode {
 				if item("sel", luSquareCheckBig, p.Foreground, i18n.T("sidebar.gtd.selectMode", "Select Mode"), p.Foreground) {
 					a.sbEnterSelect(t.ID)
@@ -268,6 +272,9 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 					close()
 				}
 			}
+			if a.mvOffer(t) {
+				sub("move", luFolderInput, mvLabel()) // sidebar_move.go
+			}
 			if a.ux41Offer(t) && !a.generating[t.ID] {
 				if item("toproj", luFolderPlus, p.Foreground, i18n.T("sidebar.contextMenu.turnIntoProject", "Turn into project"), p.Foreground) { // ux39_project_scope.go
 					a.ux41Turn(t)
@@ -331,11 +338,12 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 func (a *App) sbSubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, x, y float32) ui.Element {
 	s := &a.sb
 	w := float32(104)
-	if s.subOpen == "pin" {
+	fixed := s.subOpen == "pin" || s.subOpen == "move" || s.subOpen == "bmove"
+	if fixed {
 		w = 208
 	}
 	sp := menuPanel(ui.Column(c.Key("sb-sub-"+s.subOpen)), p, 0).MinWidth(w).Absolute().Left(x).Top(y)
-	if s.subOpen == "pin" {
+	if fixed {
 		sp.Width(w)
 	} else {
 		sp.Width(ui.Auto)
@@ -352,6 +360,15 @@ func (a *App) sbSubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, x, y flo
 			a.ux28SubMenu(c, p, t, fs, close)
 		case "copy":
 			a.ux37SubMenu(c, p, t, fs, close)
+		case "move", "bmove": // sidebar_move.go
+			ids, cur := []string{t.ID}, a.mvCurrent(t)
+			if s.subOpen == "bmove" {
+				ids, cur = a.sbSelectedIDs(), ""
+			}
+			a.mvItems(c, p, cur, func(_ string, b ui.Element) ui.Element { return fs(b) }, func(id string) {
+				a.mvMove(ids, id)
+				close()
+			})
 		case "status":
 			cur := sbThreadMeta(t).GtdStatus
 			for _, st := range sbGtdStatuses {

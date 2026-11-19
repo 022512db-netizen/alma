@@ -1169,6 +1169,7 @@ func (a *App) sbProjSelectRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 			sbWaitingLines(c, p, x, 1, 0)
 		})
 	})
+	a.mvSelRowMenu(row, id) // sidebar_move.go
 	if row.Clicked() {
 		a.selected[id] = !on
 	}
