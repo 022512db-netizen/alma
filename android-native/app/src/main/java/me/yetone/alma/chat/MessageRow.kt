@@ -347,8 +347,22 @@ private fun UserRow(message: ChatMessage, generating: Boolean) {
             })
             add(MenuItem.Divider)
         }
+        val unsent = thread != null && thread.unsentId == message.id
+        if (unsent) {
+            // Never reached the computer: send it again, change it, or drop it.
+            add(MenuItem("Retry", "arrow.clockwise") {
+                Haptics.impact(Haptics.Impact.Light)
+                scope.launch { thread!!.retryLast() }
+            })
+            add(MenuItem("Edit", "pencil") {
+                Haptics.selection()
+                thread!!.editUnsent()
+            })
+            add(MenuItem.Divider)
+        }
         addAll(MessageMenu(parsed.plain) { selecting = true })
         if (thread != null && !generating && !message.isOptimistic) addAll(deleteMenuItems { deleting = true })
+        else if (unsent) addAll(deleteMenuItems { thread!!.discardUnsent() })
     }
 
     Row(

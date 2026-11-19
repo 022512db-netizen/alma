@@ -13,6 +13,8 @@ struct SettingsView: View {
     @AppStorage(TerminalInput.lineModeKey) private var terminalLineInput = false
     @AppStorage(DictationEngine.defaultsKey) private var dictationEngineRaw = DictationEngine.alma.rawValue
     @AppStorage(VoiceOut.autoReadKey) private var voiceOutAutoRead = false
+    @AppStorage(ScreenLiveModel.naturalScrollKey) private var screenNaturalScroll = true
+    @State private var showsAdvanced = false
     /// The Mac a Forget is waiting to be confirmed for.
     @State private var forgetting: Pairing?
     @State private var adding = false
@@ -172,6 +174,15 @@ struct SettingsView: View {
                     Text("Voice")
                 } footer: {
                     Text("When you hold to talk, she answers out loud. Her speaker reads any reply.")
+                }
+                Section {
+                    DisclosureGroup("Advanced", isExpanded: $showsAdvanced) {
+                        Toggle(isOn: $screenNaturalScroll) {
+                            Text("Natural scrolling")
+                            Text("Remote screen in mouse mode")
+                        }
+                        .tint(Theme.accent)
+                    }
                 }
                 Section("About") {
                     // Held, the version copies: it is what people paste into a bug report.

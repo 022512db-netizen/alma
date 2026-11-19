@@ -853,6 +853,31 @@ fun ComposerView(model: ThreadModel) {
         }
     }
 
+    // An unsent message's Edit: its words (and files) back in the field.
+    var lastRefill by remember { mutableStateOf(model.refill) }
+    LaunchedEffect(model.refill) {
+        val refill = model.refill ?: return@LaunchedEffect
+        if (refill == lastRefill) return@LaunchedEffect
+        lastRefill = refill
+        val (plain, refs) = ComposerReferences.unmaterialize(refill.text)
+        if (text.isBlank()) {
+            tokens = refs
+            text = plain
+        } else {
+            tokens = tokens + refs
+            text = plain + "\n" + text
+        }
+        attachments = refill.files.map { f ->
+            val bytes = runCatching { Base64.decode(f.dataURL.substringAfter(','), Base64.DEFAULT) }.getOrNull()
+            val bitmap = if (f.mediaType.startsWith("image/") && bytes != null) BitmapFactory.decodeByteArray(bytes, 0, bytes.size) else null
+            ComposerAttachment(
+                if (bitmap != null) ComposerAttachment.Kind.Image(bitmap) else ComposerAttachment.Kind.File(bytes?.size ?: 0),
+                f.dataURL, f.mediaType, f.filename,
+            )
+        } + attachments
+        runCatching { focusRequester.requestFocus() }
+    }
+
     // Replying puts the cursor in the field.
     LaunchedEffect(model.replying) {
         if (model.replying != null) runCatching { focusRequester.requestFocus() }

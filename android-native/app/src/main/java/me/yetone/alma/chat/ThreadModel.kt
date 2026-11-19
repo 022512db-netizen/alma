@@ -640,6 +640,35 @@ class ThreadModel private constructor(
         if (next != null) retry(next.id) else retryLast()
     }
 
+    /** The bubble of a send that never reached the computer and waits for
+     *  Retry; Edit and Delete also apply to it. */
+    val unsentId: String? get() = pendingSend?.optimisticId
+
+    /** What an unsent message's Edit hands back to the composer. [token]
+     *  lets the same words come back twice. */
+    data class Refill(val text: String, val files: List<FileAttachment>, val token: Int)
+    var refill by mutableStateOf<Refill?>(null); private set
+
+    /** The unsent message goes back into the composer, to change before
+     *  sending it again; its bubble goes. A spoken one comes back as words. */
+    fun editUnsent() {
+        val p = pendingSend ?: return
+        discardUnsent()
+        p.replyTo?.let { replying = it }
+        refill = Refill(p.text, p.files, (refill?.token ?: 0) + 1)
+    }
+
+    /** Drop the unsent message. It never reached the computer, so there is
+     *  nothing to delete there: the bubble and the outbox copy go. */
+    fun discardUnsent() {
+        val p = pendingSend ?: return
+        pendingSend = null
+        lastError = null
+        ledger.addTombstone(p.optimisticId)
+        messages = messages.filter { it.id != p.optimisticId }
+        SendOutbox.remove(pairingId, threadId, p.optimisticId)
+    }
+
     suspend fun retryLast() {
         lastError = null
         val p = pendingSend

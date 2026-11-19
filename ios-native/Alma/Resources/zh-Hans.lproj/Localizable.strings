@@ -1076,3 +1076,13 @@
 "Merge pull request #%lld?" = "合并 PR #%lld？";
 "Merge" = "合并";
 "Couldn't merge" = "无法合并";
+
+/* Remote screen, mouse mode: the scroll strip along the picture's right edge (ScreenPointer.swift). */
+"Slide two fingers, or along the right edge" = "双指滑动，或沿右边缘滑动";
+
+/* Settings: the fold for rarely changed settings (SettingsView.swift). */
+"Advanced" = "高级";
+
+/* Settings → Advanced: the remote screen's scroll direction in mouse mode (SettingsView.swift). */
+"Natural scrolling" = "自然滚动";
+"Remote screen in mouse mode" = "远程屏幕的鼠标模式";

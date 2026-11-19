@@ -968,6 +968,12 @@ struct ScreenStage: View {
                     if live.mouseMode, live.phoneDrawsPointer {
                         ScreenCursor(live: live, fit: fit, zoom: zoom)
                     }
+                    if live.mouseMode, live.bound, fit.width > 0 {
+                        // The part of the box above the keyboard, its right edge.
+                        ScreenScrollStrip(live: live, k: live.displaySize.width / fit.width / zoom.scale)
+                            .frame(height: max(viewport.height - g.covered, 0))
+                            .offset(x: viewport.width - ScreenScrollStrip.width)
+                    }
                 }
                 // Top-leading, never the default centre: the ZStack is as big
                 // as the magnified page, and centring it in the box would hide

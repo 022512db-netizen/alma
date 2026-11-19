@@ -580,6 +580,11 @@ struct ScreenLaptopTrackpad: View {
                     }
                 }
             }
+            .overlay(alignment: .trailing) {
+                if picture.width > 0 {
+                    ScreenScrollStrip(live: live, k: live.displaySize.width / picture.width)
+                }
+            }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Trackpad")
             .accessibilityIdentifier("screen.trackpad")

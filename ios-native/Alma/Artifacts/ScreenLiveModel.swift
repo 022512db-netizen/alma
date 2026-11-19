@@ -241,6 +241,10 @@ final class ScreenLiveModel: Identifiable {
     // picture, for a desktop too small to hit with a fingertip.
 
     static let mouseModeKey = "screen.mouseMode"
+    /// Mouse mode's scroll direction; natural (the content follows the
+    /// fingers) unless turned off.
+    static let naturalScrollKey = "screen.naturalScroll"
+    static var naturalScroll: Bool { UserDefaults.standard.object(forKey: naturalScrollKey) as? Bool ?? true }
     private static let mouseHintKey = "screen.mouseHintSeen"
 
     /// Fingers move a pointer rather than touching where they land. Kept
@@ -1276,12 +1280,17 @@ final class ScreenLiveModel: Identifiable {
 
     /// A finger dragging the picture by `d` (display points) moves the
     /// content the same way: the Mac scrolls naturally.
+    ///
+    /// In mouse mode the direction is the reader's (Settings → Advanced →
+    /// Natural scrolling): off, the content moves against the fingers, as a
+    /// mouse wheel's does. Touch mode always drags the picture directly.
     func scroll(at p: CGPoint, by d: CGVector) {
         guard let (x, y) = fraction(p) else { return }
+        let sign: CGFloat = mouseMode && !Self.naturalScroll ? -1 : 1
         // `d` arrives as the page's scroll delta (finger drag reversed);
         // the Mac wants the finger's own movement.
-        scrollRemainder.dx -= d.dx
-        scrollRemainder.dy -= d.dy
+        scrollRemainder.dx -= d.dx * sign
+        scrollRemainder.dy -= d.dy * sign
         let dx = scrollRemainder.dx.rounded(.towardZero)
         let dy = scrollRemainder.dy.rounded(.towardZero)
         guard dx != 0 || dy != 0 else { return }

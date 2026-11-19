@@ -618,7 +618,11 @@ struct ChatView: View {
                                             ThinkingIndicator().padding(.horizontal, Theme.Spacing.gutter)
                                         }
                                         if let err = model.lastError {
-                                            ErrorRow(text: err) { Task { await model.retryLast() } }
+                                            // A message that never left: change it or drop it, not only resend.
+                                            let unsent = model.unsentId != nil
+                                            ErrorRow(text: err,
+                                                     edit: unsent ? { model.editUnsent() } : nil,
+                                                     delete: unsent ? { model.discardUnsent() } : nil) { Task { await model.retryLast() } }
                                         }
                                     }
                                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
@@ -1223,13 +1227,40 @@ struct ThinkingIndicator: View {
 
 struct ErrorRow: View {
     let text: String
+    /// An unsent message: back into the composer, or dropped.
+    var edit: (() -> Void)? = nil
+    var delete: (() -> Void)? = nil
     let retry: () -> Void
+    @State private var confirmingDelete = false
+
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "exclamationmark.circle").foregroundStyle(Theme.Text.destructive)
             Text(text).font(.subheadline).foregroundStyle(.secondary)
             Spacer()
-            Button("Retry", action: retry).font(.subheadline.weight(.semibold))
+            HStack(spacing: 18) {
+                if let edit {
+                    Button {
+                        Haptics.selection()
+                        edit()
+                    } label: { Image(systemName: "pencil") }
+                    .accessibilityLabel("Edit")
+                }
+                if delete != nil {
+                    Button { confirmingDelete = true } label: { Image(systemName: "trash") }
+                        .foregroundStyle(Theme.Text.destructive)
+                        .accessibilityLabel("Delete")
+                }
+                Button("Retry", action: retry)
+            }
+            .font(.subheadline.weight(.semibold))
+            .buttonStyle(.borderless)
+        }
+        .confirmationDialog("Delete this message?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) {
+                Haptics.impact(.medium)
+                delete?()
+            }
         }
         .padding(12)
         .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 12, style: .continuous))

@@ -279,9 +279,23 @@ private struct UserRow: View {
                 } label: { Label("Retry", systemImage: "arrow.clockwise") }
                 Divider()
             }
+            if let thread, thread.unsentId == message.id {
+                // Never reached the computer: send it again, change it, or drop it.
+                Button {
+                    Haptics.impact(.light)
+                    Task { await thread.retryLast() }
+                } label: { Label("Retry", systemImage: "arrow.clockwise") }
+                Button {
+                    Haptics.selection()
+                    thread.editUnsent()
+                } label: { Label("Edit", systemImage: "pencil") }
+                Divider()
+            }
             MessageMenu(text: parsed.plain) { selecting = true }
             if thread != nil, !generating, !message.isOptimistic {
                 DeleteMenuItem { deleting = true }
+            } else if let thread, thread.unsentId == message.id {
+                DeleteMenuItem { thread.discardUnsent() }
             }
         } preview: {
             MessagePreview(text: parsed.plain, user: true)

@@ -668,7 +668,13 @@ fun ChatView(
                                     ThinkingIndicator(Modifier.padding(horizontal = Theme.Spacing.gutter))
                                 }
                                 model.lastError?.let { err ->
-                                    ErrorRow(err) { app.scope.launch { model.retryLast() } }
+                                    // A message that never left: change it or drop it, not only resend.
+                                    val unsent = model.unsentId != null
+                                    ErrorRow(
+                                        err,
+                                        edit = if (unsent) ({ model.editUnsent() }) else null,
+                                        delete = if (unsent) ({ model.discardUnsent() }) else null,
+                                    ) { app.scope.launch { model.retryLast() } }
                                 }
                             }
                         }
@@ -935,7 +941,8 @@ fun ThinkingIndicator(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun ErrorRow(text: String, retry: () -> Unit) {
+fun ErrorRow(text: String, edit: (() -> Unit)? = null, delete: (() -> Unit)? = null, retry: () -> Unit) {
+    var confirmingDelete by remember { mutableStateOf(false) }
     Row(
         Modifier.padding(horizontal = Theme.Spacing.gutter).fillMaxWidth()
             .clip(RoundedCornerShape(12.dp)).background(Theme.Surface.code).padding(12.dp),
@@ -944,7 +951,31 @@ fun ErrorRow(text: String, retry: () -> Unit) {
     ) {
         Sym("exclamationmark.circle", tint = Theme.Text.destructive)
         T(text, IosFont.subheadline, Sys.secondaryLabel, Modifier.weight(1f))
-        T("Retry", IosFont.subheadline.semibold, Theme.accent, Modifier.pressable { retry() })
+        // An unsent message: back into the composer, or dropped.
+        Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (edit != null) {
+                Sym("pencil", tint = Theme.accent, contentDescription = "Edit",
+                    modifier = Modifier.pressable { Haptics.selection(); edit() })
+            }
+            if (delete != null) {
+                Sym("trash", tint = Theme.Text.destructive, contentDescription = "Delete",
+                    modifier = Modifier.pressable { confirmingDelete = true })
+            }
+            T("Retry", IosFont.subheadline.semibold, Theme.accent, Modifier.pressable { retry() })
+        }
+    }
+    if (confirmingDelete && delete != null) {
+        me.yetone.alma.design.IosConfirmationDialog(
+            title = "Delete this message?",
+            buttons = listOf(
+                me.yetone.alma.design.AlertButton("Delete", me.yetone.alma.design.AlertButton.Role.Destructive) {
+                    Haptics.impact(Haptics.Impact.Medium)
+                    delete()
+                },
+                me.yetone.alma.design.AlertButton("Cancel", me.yetone.alma.design.AlertButton.Role.Cancel),
+            ),
+            onDismiss = { confirmingDelete = false },
+        )
     }
 }
 

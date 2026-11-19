@@ -729,6 +729,41 @@ final class ThreadModel {
         }
     }
 
+    /// The bubble of a send that never reached the Mac and waits for
+    /// Retry; Edit and Delete also apply to it.
+    var unsentId: String? { pendingSend?.optimisticId }
+
+    /// What an unsent message's Edit hands back to the composer. The token
+    /// lets the same words come back twice.
+    struct Refill: Equatable {
+        let text: String
+        let files: [ComposerFile]
+        let token: Int
+    }
+    struct ComposerFile: Equatable { let mediaType: String; let dataURL: String; let filename: String }
+    private(set) var refill: Refill?
+
+    /// The unsent message goes back into the composer, to change before
+    /// sending it again; its bubble goes. A spoken one comes back as words.
+    func editUnsent() {
+        guard let p = pendingSend else { return }
+        discardUnsent()
+        if let reply = p.replyTo { replying = reply }
+        refill = Refill(text: p.text, files: p.files.map { ComposerFile(mediaType: $0.mediaType, dataURL: $0.dataURL, filename: $0.filename) },
+                        token: (refill?.token ?? 0) &+ 1)
+    }
+
+    /// Drop the unsent message. It never reached the Mac, so there is
+    /// nothing to delete there: the bubble and the outbox copy go.
+    func discardUnsent() {
+        guard let p = pendingSend else { return }
+        pendingSend = nil
+        lastError = nil
+        ledger.addTombstone(p.optimisticId)
+        messages.removeAll { $0.id == p.optimisticId }
+        SendOutbox.remove(threadId, id: p.optimisticId, mac: mac)
+    }
+
     func retryLast() async {
         lastError = nil
         if let p = pendingSend {

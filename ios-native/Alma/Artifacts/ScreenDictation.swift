@@ -640,6 +640,7 @@ final class MicTap: @unchecked Sendable {
     private var onBuffer: (@Sendable (AVAudioPCMBuffer) -> Void)?
     private var onLost: (@Sendable (String) -> Void)?
     private var changes: NSObjectProtocol?
+    private static let rerouting = DispatchQueue(label: "me.yetone.alma.mic.reroute", qos: .userInitiated)
 
     func start(format: AVAudioFormat,
                onLevel: @escaping @Sendable (Double) -> Void,
@@ -661,8 +662,10 @@ final class MicTap: @unchecked Sendable {
             stop()
             throw error
         }
+        // Off the posting thread: the change can be posted from inside
+        // engine.start() while `lock` (not recursive) is held.
         changes = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
-            self?.reroute()
+            Self.rerouting.async { self?.reroute() }
         }
         lock.unlock()
     }
@@ -764,9 +767,14 @@ private final class AnalyzerPipe: DictationPipe, AudioSharing, @unchecked Sendab
                onError: @escaping @Sendable (String) -> Void) async throws {
         let (stream, input) = AsyncStream<AnalyzerInput>.makeStream()
         self.input = input
-        let feed: @Sendable (AVAudioPCMBuffer) -> Void = { [weak self] buffer in
-            self?.input?.yield(AnalyzerInput(buffer: buffer))
-            self?.onAudio?(buffer)
+        // The audio thread yields to its own copy of the continuation:
+        // finish() and stop() clear `input` from another thread, and a
+        // reference read while it is being released crashes. Yielding after
+        // finish() is a no-op.
+        let onAudio = self.onAudio
+        let feed: @Sendable (AVAudioPCMBuffer) -> Void = { buffer in
+            input.yield(AnalyzerInput(buffer: buffer))
+            onAudio?(buffer)
         }
         // The format is known from an earlier dictation: open the
         // microphone first, the stream holding the audio until the analyzer

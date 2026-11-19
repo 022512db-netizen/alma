@@ -96,6 +96,15 @@ struct ComposerView: View {
         let filename: String
     }
 
+    /// A file of an unsent message, back in the composer.
+    private static func attachment(_ f: ThreadModel.ComposerFile) -> ComposerAttachment {
+        let bytes = f.dataURL.firstIndex(of: ",").flatMap { Data(base64Encoded: String(f.dataURL[f.dataURL.index(after: $0)...])) }
+        if f.mediaType.hasPrefix("image/"), let bytes, let image = UIImage(data: bytes) {
+            return ComposerAttachment(kind: .image(image), dataURL: f.dataURL, mediaType: f.mediaType, filename: f.filename)
+        }
+        return ComposerAttachment(kind: .file(bytes: bytes?.count ?? 0), dataURL: f.dataURL, mediaType: f.mediaType, filename: f.filename)
+    }
+
     /// Unsent attachments per thread, beside the text ComposerDrafts keeps,
     /// so leaving the chat doesn't drop them. Held while the app runs.
     @MainActor private static var keptAttachments: [String: [ComposerAttachment]] = [:]
@@ -513,6 +522,20 @@ struct ComposerView: View {
                 text = plain
                 focused = true
             }
+        }
+        .onChange(of: model.refill) { _, refill in
+            // An unsent message's Edit: its words (and files) back in the field.
+            guard let refill else { return }
+            let (plain, refs) = ComposerReferences.unmaterialize(refill.text)
+            if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                tokens = refs
+                text = plain
+            } else {
+                tokens += refs
+                text = plain + "\n" + text
+            }
+            attachments = refill.files.map(Self.attachment) + attachments
+            focused = true
         }
         .onChange(of: model.replying) { old, new in
             // Picking Reply puts the cursor in the field, as in Messages.
