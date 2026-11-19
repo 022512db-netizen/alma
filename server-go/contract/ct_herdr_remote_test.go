@@ -16,7 +16,9 @@ import (
 // through the relay. The token is a per-launch secret only the renderer is
 // given (over Electron IPC), so a black-box client never holds one: every
 // path it can send is an unknown path. The proxying itself is not
-// reachable from here.
+// reachable from here (no server but Electron's configures a tunnel);
+// TestCtHerdrRemoteGo sends well-formed paths with the token contract.sh
+// fixes for both servers.
 
 func TestCtHerdrRemoteUnknownPath(t *testing.T) {
 	c := newClient(t)

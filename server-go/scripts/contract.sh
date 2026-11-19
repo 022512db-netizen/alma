@@ -206,6 +206,10 @@ export ALMA_TEST_BUN_PATH=$sandbox/bun/bun
 # there only while TestCtComputerUseB69 runs (contract/fakecu answers the
 # daemon protocol without touching the desktop).
 export ALMA_TEST_COMPUTER_USE_HELPER=$sandbox/cu/fakecu
+# herdr-remote: a fixed per-launch token, so TestCtHerdrRemoteGo can send a
+# well-formed /api/herdr-remote/<token>/<host>/… path (no tunnel is ever
+# configured outside Electron: the answer is Node's unknown_host).
+export ALMA_TEST_HERDR_REMOTE_TOKEN=ct-herdr-remote-token_0123456789
 mkdir -p "$sandbox/ghbin"
 export PATH="$sandbox/ghbin:$PATH"
 if curl -fs "http://127.0.0.1:$port/api/health" >/dev/null 2>&1; then

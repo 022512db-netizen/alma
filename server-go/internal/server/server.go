@@ -60,6 +60,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/health"
 	"github.com/yetone/alma/server-go/internal/heartbeat"
 	"github.com/yetone/alma/server-go/internal/herdr"
+	"github.com/yetone/alma/server-go/internal/herdrremote"
 	"github.com/yetone/alma/server-go/internal/hooks"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/iabhost"
@@ -194,6 +195,7 @@ type Server struct {
 	Approvals  *toolapproval.Dispatcher // the tool approval cards and grants; nil while Node holds them
 	Iab        *iabhost.Hub             // the native app's in-app browser host (B66); nil while Node owns it
 	termWS     *terminal.WS
+	herdrRem   *herdrremote.Service // /api/herdr-remote/ (its HTTP route is in the registry; the socket is matched below)
 	remoteFS   *remotehosts.Daemons // Go's own remote daemons, for a Go turn's file tools in a remote workspace
 	goTurns    bool                 // Go streams chat turns (turnsChildEnv)
 	subagents  *turns.Runner        // runs built-in subagent loops (turns.SubagentRunPath); nil while Node does
@@ -644,6 +646,8 @@ func New(cfg Config) *Server {
 	hooks.Register(r, &hooks.Service{Bridge: s.Bridge.Hooks}) // B33: GET/PUT/reload through hooksManager
 	groups.Register(r)
 	handoff.Register(r, s.Bridge.Handoff, s.Questions, s.Approvals) // B78
+	s.herdrRem = herdrremote.New()
+	s.herdrRem.Register(r) // ALMA_NODE_HERDR_REMOTE_HTTP=1 keeps the route in Node
 	(&herdr.Service{DataDir: s.cfg.DataDir, RPC: s.Bridge.HerdrRPC, PaneCwd: s.Bridge.HerdrPaneCwd, MutesChanged: s.Bridge.HerdrMutes, Transcript: s.Bridge.HerdrTranscript, Hub: s.Bridge.HerdrB88, DB: s.DB}).Register(r)
 	var teamSignIn team.SignInFunc
 	if r.Enabled(mobilerelay.Group) {
@@ -1308,6 +1312,17 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				} else {
 					s.Iab.ServePhone(w, r, thread)
 				}
+				return
+			}
+		}
+		// handleHerdrRemoteSocket matched the URL's pathname on its prefix
+		// (ALMA_NODE_HERDR_REMOTE_WS=1 keeps it in Node).
+		if s.herdrRem != nil && herdrremote.WSEnabled() && s.Registry.Enabled(herdrremote.Group) {
+			if p := terminal.Pathname(r.RequestURI); herdrremote.OwnsSocket(r, p) {
+				if isPhoneRequest(r.Header) {
+					s.Bridge.PhoneSeen()
+				}
+				s.herdrRem.ServeWS(w, r, p, s.revoked(r.Context(), r.Header))
 				return
 			}
 		}

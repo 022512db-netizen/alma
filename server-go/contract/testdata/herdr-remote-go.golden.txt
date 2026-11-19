@@ -1,0 +1,425 @@
+GET /api/herdr-remote/ -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+GET /api/herdr-remote -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+GET /api/herdr-remotex/abc -> 404 {"error":"Route not found","path":"/api/herdr-remotex/abc"}
+  access-control-allow-origin: *
+  content-length: 59
+  content-type: application/json; charset=utf-8
+  etag: W/"3b-OSsA9TNECbj0OvlMkdJXhIEKIa8"
+  x-powered-by: Express
+GET /API/HERDR-REMOTE/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr/info -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+GET /api/Herdr-Remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr/info -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+GET /api/herdr-remote//ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr/info -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+GET /api/herdr-remote/abc/0123456789abcdef/api/herdr/info -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789x/0123456789abcdef/api/herdr/info -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_012345678/0123456789abcdef/api/herdr/info -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789ABCDEF/api/herdr/info -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcde/api/herdr/info -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr/info -> 404 {"error":{"code":"unknown_host","message":"Remote herdr is not available"}}
+  access-control-allow-origin: *
+  content-length: 75
+  content-type: application/json; charset=utf-8
+  etag: W/"4b-Le2hERKuMxuqvUhZAeyVBVN7ptM"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr/info?x=1&y=%zz -> 404 {"error":{"code":"unknown_host","message":"Remote herdr is not available"}}
+  access-control-allow-origin: *
+  content-length: 75
+  content-type: application/json; charset=utf-8
+  etag: W/"4b-Le2hERKuMxuqvUhZAeyVBVN7ptM"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr/info/ -> 404 {"error":{"code":"unknown_host","message":"Remote herdr is not available"}}
+  access-control-allow-origin: *
+  content-length: 75
+  content-type: application/json; charset=utf-8
+  etag: W/"4b-Le2hERKuMxuqvUhZAeyVBVN7ptM"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr/ -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr%2Finfo -> 404 {"error":{"code":"unknown_host","message":"Remote herdr is not available"}}
+  access-control-allow-origin: *
+  content-length: 75
+  content-type: application/json; charset=utf-8
+  etag: W/"4b-Le2hERKuMxuqvUhZAeyVBVN7ptM"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr/%C0%80 -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr/%E0%A4 -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr/%ED%A0%80 -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr/%C3%A9 -> 404 {"error":{"code":"unknown_host","message":"Remote herdr is not available"}}
+  access-control-allow-origin: *
+  content-length: 75
+  content-type: application/json; charset=utf-8
+  etag: W/"4b-Le2hERKuMxuqvUhZAeyVBVN7ptM"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr/a..b -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr/a%2e%2eb -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr/x/../y -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr/a%5Cb -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr/a%0Ab -> 404 {"error":{"code":"unknown_host","message":"Remote herdr is not available"}}
+  access-control-allow-origin: *
+  content-length: 75
+  content-type: application/json; charset=utf-8
+  etag: W/"4b-Le2hERKuMxuqvUhZAeyVBVN7ptM"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr//x -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/HERDR/info -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ws/herdr -> 404 {"error":{"code":"unknown_host","message":"Remote herdr is not available"}}
+  access-control-allow-origin: *
+  content-length: 75
+  content-type: application/json; charset=utf-8
+  etag: W/"4b-Le2hERKuMxuqvUhZAeyVBVN7ptM"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ws/herdr/chat -> 404 {"error":{"code":"unknown_host","message":"Remote herdr is not available"}}
+  access-control-allow-origin: *
+  content-length: 75
+  content-type: application/json; charset=utf-8
+  etag: W/"4b-Le2hERKuMxuqvUhZAeyVBVN7ptM"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ws/herdr/Chat -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ws/herdr/chat/x -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ws/screen -> 404 {"error":{"code":"unknown_host","message":"Remote herdr is not available"}}
+  access-control-allow-origin: *
+  content-length: 75
+  content-type: application/json; charset=utf-8
+  etag: W/"4b-Le2hERKuMxuqvUhZAeyVBVN7ptM"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ws/screen/ -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ws/chrome -> 404 {"error":{"code":"unknown_host","message":"Remote herdr is not available"}}
+  access-control-allow-origin: *
+  content-length: 75
+  content-type: application/json; charset=utf-8
+  etag: W/"4b-Le2hERKuMxuqvUhZAeyVBVN7ptM"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/simulators -> 404 {"error":{"code":"unknown_host","message":"Remote herdr is not available"}}
+  access-control-allow-origin: *
+  content-length: 75
+  content-type: application/json; charset=utf-8
+  etag: W/"4b-Le2hERKuMxuqvUhZAeyVBVN7ptM"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/simulators/0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0/boot -> 404 {"error":{"code":"unknown_host","message":"Remote herdr is not available"}}
+  access-control-allow-origin: *
+  content-length: 75
+  content-type: application/json; charset=utf-8
+  etag: W/"4b-Le2hERKuMxuqvUhZAeyVBVN7ptM"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/simulators/0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0/shutdown -> 404 {"error":{"code":"unknown_host","message":"Remote herdr is not available"}}
+  access-control-allow-origin: *
+  content-length: 75
+  content-type: application/json; charset=utf-8
+  etag: W/"4b-Le2hERKuMxuqvUhZAeyVBVN7ptM"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/simulators/android:emulator-5554/shutdown -> 404 {"error":{"code":"unknown_host","message":"Remote herdr is not available"}}
+  access-control-allow-origin: *
+  content-length: 75
+  content-type: application/json; charset=utf-8
+  etag: W/"4b-Le2hERKuMxuqvUhZAeyVBVN7ptM"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/simulators/android:/boot -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/simulators/x/boot -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/simulators/0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0 -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ws/simulator/0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0 -> 404 {"error":{"code":"unknown_host","message":"Remote herdr is not available"}}
+  access-control-allow-origin: *
+  content-length: 75
+  content-type: application/json; charset=utf-8
+  etag: W/"4b-Le2hERKuMxuqvUhZAeyVBVN7ptM"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ws/simulator/android:Pixel_8.API-35 -> 404 {"error":{"code":"unknown_host","message":"Remote herdr is not available"}}
+  access-control-allow-origin: *
+  content-length: 75
+  content-type: application/json; charset=utf-8
+  etag: W/"4b-Le2hERKuMxuqvUhZAeyVBVN7ptM"
+  x-powered-by: Express
+GET /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ws/simulator/0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0/x -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+HEAD good -> 404 
+  access-control-allow-origin: *
+  content-length: 75
+  content-type: application/json; charset=utf-8
+  etag: W/"4b-Le2hERKuMxuqvUhZAeyVBVN7ptM"
+  x-powered-by: Express
+HEAD bad -> 404 
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+POST good json -> 404 {"error":{"code":"unknown_host","message":"Remote herdr is not available"}}
+  access-control-allow-origin: *
+  content-length: 75
+  content-type: application/json; charset=utf-8
+  etag: W/"4b-Le2hERKuMxuqvUhZAeyVBVN7ptM"
+  x-powered-by: Express
+POST good bad json -> 404 {"error":{"code":"unknown_host","message":"Remote herdr is not available"}}
+  access-control-allow-origin: *
+  content-length: 75
+  content-type: application/json; charset=utf-8
+  etag: W/"4b-Le2hERKuMxuqvUhZAeyVBVN7ptM"
+  x-powered-by: Express
+POST bad json -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+POST upper bad json -> 400
+POST gzip -> 400
+POST identity -> 404 {"error":{"code":"unknown_host","message":"Remote herdr is not available"}}
+  access-control-allow-origin: *
+  content-length: 75
+  content-type: application/json; charset=utf-8
+  etag: W/"4b-Le2hERKuMxuqvUhZAeyVBVN7ptM"
+  x-powered-by: Express
+POST form -> 404 {"error":{"code":"unknown_host","message":"Remote herdr is not available"}}
+  access-control-allow-origin: *
+  content-length: 75
+  content-type: application/json; charset=utf-8
+  etag: W/"4b-Le2hERKuMxuqvUhZAeyVBVN7ptM"
+  x-powered-by: Express
+PUT -> 404 {"error":{"code":"unknown_host","message":"Remote herdr is not available"}}
+  access-control-allow-origin: *
+  content-length: 75
+  content-type: application/json; charset=utf-8
+  etag: W/"4b-Le2hERKuMxuqvUhZAeyVBVN7ptM"
+  x-powered-by: Express
+PATCH -> 404 {"error":{"code":"unknown_host","message":"Remote herdr is not available"}}
+  access-control-allow-origin: *
+  content-length: 75
+  content-type: application/json; charset=utf-8
+  etag: W/"4b-Le2hERKuMxuqvUhZAeyVBVN7ptM"
+  x-powered-by: Express
+DELETE -> 404 {"error":{"code":"unknown_host","message":"Remote herdr is not available"}}
+  access-control-allow-origin: *
+  content-length: 75
+  content-type: application/json; charset=utf-8
+  etag: W/"4b-Le2hERKuMxuqvUhZAeyVBVN7ptM"
+  x-powered-by: Express
+DELETE bad -> 404 {"error":{"code":"not_found","message":"unknown remote path"}}
+  access-control-allow-origin: *
+  content-length: 62
+  content-type: application/json; charset=utf-8
+  etag: W/"3e-CnrDobFtQXey3Y/H3xCIp5SQt+U"
+  x-powered-by: Express
+GET if-none-match -> 404 {"error":{"code":"unknown_host","message":"Remote herdr is not available"}}
+  access-control-allow-origin: *
+  content-length: 75
+  content-type: application/json; charset=utf-8
+  etag: W/"4b-Le2hERKuMxuqvUhZAeyVBVN7ptM"
+  x-powered-by: Express
+WS /api/herdr-remote/ -> close 4404 unknown remote path
+WS /api/herdr-remote//ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr/info -> close 4404 unknown remote path
+WS /api/herdr-remote/abc/0123456789abcdef/api/herdr/info -> close 4404 unknown remote path
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789x/0123456789abcdef/api/herdr/info -> close 4404 unknown remote path
+WS /api/herdr-remote/ct-herdr-remote-token_012345678/0123456789abcdef/api/herdr/info -> close 4404 unknown remote path
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789ABCDEF/api/herdr/info -> close 4404 unknown remote path
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcde/api/herdr/info -> close 4404 unknown remote path
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef -> close 4404 unknown remote path
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ -> close 4404 unknown remote path
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr/info -> close 4404 unknown host
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr/info?x=1&y=%zz -> close 4404 unknown host
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr/info/ -> close 4404 unknown host
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr/ -> close 4404 unknown remote path
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr -> close 4404 unknown remote path
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr%2Finfo -> close 4404 unknown host
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr/%C0%80 -> close 4404 unknown remote path
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr/%E0%A4 -> close 4404 unknown remote path
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr/%ED%A0%80 -> close 4404 unknown remote path
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr/%C3%A9 -> close 4404 unknown host
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr/a..b -> close 4404 unknown remote path
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr/a%2e%2eb -> close 4404 unknown remote path
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr/x/../y -> close 4404 unknown host
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr/a%5Cb -> close 4404 unknown remote path
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr/a%0Ab -> close 4404 unknown host
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/herdr//x -> close 4404 unknown remote path
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/HERDR/info -> close 4404 unknown remote path
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ws/herdr -> close 4404 unknown host
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ws/herdr/chat -> close 4404 unknown host
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ws/herdr/Chat -> close 4404 unknown remote path
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ws/herdr/chat/x -> close 4404 unknown remote path
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ws/screen -> close 4404 unknown host
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ws/screen/ -> close 4404 unknown remote path
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ws/chrome -> close 4404 unknown host
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/simulators -> close 4404 unknown host
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/simulators/0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0/boot -> close 4404 unknown host
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/simulators/0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0/shutdown -> close 4404 unknown host
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/simulators/android:emulator-5554/shutdown -> close 4404 unknown host
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/simulators/android:/boot -> close 4404 unknown remote path
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/simulators/x/boot -> close 4404 unknown remote path
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/api/simulators/0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0 -> close 4404 unknown remote path
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ws/simulator/0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0 -> close 4404 unknown host
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ws/simulator/android:Pixel_8.API-35 -> close 4404 unknown host
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ws/simulator/0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0/x -> close 4404 unknown remote path
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ws/herdr?client=desktop -> close 4404 unknown host
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ws/herdr? -> close 4404 unknown host
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ws/herdr/./chat -> close 4404 unknown host
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ws/herdr/x/../chat -> close 4404 unknown host
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ws/herdr/%2e%2E/screen -> close 4404 unknown host
+WS /api/herdr-remote/x/../ct-herdr-remote-token_0123456789/0123456789abcdef/ws/herdr -> close 4404 unknown host
+WS /api/x/../herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ws/herdr -> close 4404 unknown host
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ws/herdr/%63hat -> close 4404 unknown host
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ws/s%63reen -> close 4404 unknown host
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ws/herdr/ch{a}t -> close 4404 unknown remote path
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ws/herdr/ch%7Ba%7Dt -> close 4404 unknown remote path
+WS /api/herdr-remote/ct-herdr-remote-token_0123456789/0123456789abcdef/ws/simulator/0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0%2Fx -> close 4404 unknown remote path
+GET revoked good -> 403 {"error":"device_revoked"}
+  access-control-allow-origin: *
+  content-length: 26
+  content-type: application/json; charset=utf-8
+  etag: W/"1a-jRMXm1dCqW0TdjE/8QdBGlnJaTI"
+  x-powered-by: Express
+GET revoked bad -> 403 {"error":"device_revoked"}
+  access-control-allow-origin: *
+  content-length: 26
+  content-type: application/json; charset=utf-8
+  etag: W/"1a-jRMXm1dCqW0TdjE/8QdBGlnJaTI"
+  x-powered-by: Express
+WS revoked good -> close 4403 device_revoked
+WS revoked bad -> close 4403 device_revoked

@@ -30,7 +30,8 @@ export const HERDR_REMOTE_PREFIX = '/api/herdr-remote/';
 const IDLE_CLOSE_MS = 10 * 60_000;
 const LOG_MAX_BYTES = 512 * 1024;
 
-const token = randomBytes(24).toString('base64url');
+// ALMA_TEST_HERDR_REMOTE_TOKEN: the contract suite gives both servers one, to send a well-formed path.
+const token = process.env.ALMA_TEST_HERDR_REMOTE_TOKEN || randomBytes(24).toString('base64url');
 
 export function herdrRemoteToken(): string {
     return token;

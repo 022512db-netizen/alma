@@ -420,7 +420,8 @@ Stays in Node, each because it owns a live connection or in-memory state
 - the rest of `herdr`: hub-backed routes (info, rpc, follow, tasks,
   transcripts), the mute and live-activity caches, the herdr WebSockets
   and `herdr-remote` (tunnel). They move with the hub connection, as one
-  unit.
+  unit. (herdr-remote's answers in this server are Go's now; its tunnel
+  is Electron's alone: see "herdr-remote in Go".)
 
 #### B1 result: the turn split in Node (port-chat-b1, 2026-11-08)
 
@@ -2094,7 +2095,7 @@ Verdicts:
 | alma (vitals) | 1 | fatigue/emotion state in memory | stays — in-memory state |
 | mcp (OAuth callback) | 1 | MCP OAuth flow in Node memory | stays — the flow |
 | browser-relay | 1 | relay token (chromeRelayManager) | stays — the relay |
-| herdr-remote (WS) | 1 | proxy runtime | stays |
+| herdr-remote (WS) | 1 | proxy runtime | Go answers it (see "herdr-remote in Go"); the tunnel is Electron's |
 | ptc | 1 | ptc-stats.json written by Node's run_script | **port now** (read-only) |
 | search | 1 | SQLite messages_fts + chat_threads/messages | **port now** (read-only) |
 | test-workspace-route | 1 | constant | **port now** |
@@ -11617,7 +11618,8 @@ handed back to /turn/tool.
   - team-host's reads and writes moved later (see "Team host listener:
     the team tables in Go"). Skipped: herdr-remote (electron/herdr-remote, ~970 lines:
     the relayed herdr HTTP and WebSocket sessions). Each is a stateful
-    subsystem rather than a low-frequency route and needs its own plan.
+    subsystem rather than a low-frequency route and needs its own plan. (herdr-remote: done, see
+    "herdr-remote in Go".)
 
 ## Image generation in Go (handleImageGenerationRequest's provider call and gallery file)
 
@@ -12032,3 +12034,131 @@ the join audit's name changed ⇒ red in go only.
 auth variants, touch, members, policy, files, catch-all, join and me
 rows, both kill switches, normalizePolicy and hostIdentity defers);
 electron/go-team.test.ts covers `GoTeamLink.membersChanged`.
+
+## herdr-remote in Go (/api/herdr-remote/ and its socket)
+
+Ported from Node 5616f1f81 (origin/main); electron/herdr-remote is the
+same there as at be941bea2, where the port began.
+
+### What there is to port
+
+electron/herdr-remote (index.ts, tunnel.ts: ~970 lines) proxies HTTP
+and WebSockets under `/api/herdr-remote/<token>/<host>/…` to another
+computer's herdr, over LAN direct or the relay (E2E frames from
+src/lib/relayE2E, a heartbeat, LAN upgrade, network polling, wake
+checks, an idle sweeper, herdr-remote.log and herdr-remote-lan.json).
+None of it runs in the server this binary fronts:
+
+- Only electron/main.ts calls `configureHerdrRemote` (the remembered
+  hosts' pairing links, userData) and hands the per-launch token to its
+  own windows over IPC (`herdr-remote-info`). That is Electron's
+  in-process APIServer; bin/server.mjs, the Node child here, never
+  configures a tunnel and never discloses its token.
+- The native desktop app has its own Go port of the tunnel and of the
+  loopback proxy (desktop-native/internal/herdr/remote_*.go) and never
+  calls this server's route.
+- It writes no database rows. Its files (log, LAN candidates) are
+  written only by a configured tunnel.
+
+So every request this server gets ends in one of Node's refusals, and
+that is the whole of what moves:
+
+| Request | Node | Go |
+| --- | --- | --- |
+| HTTP, path parseRemotePath rejects | 404 `{"error":{"code":"not_found","message":"unknown remote path"}}` | same |
+| HTTP, well-formed path (right token) | tunnelFor throws: 404 `{"error":{"code":"unknown_host","message":"Remote herdr is not available"}}` | same |
+| WS, pathname under the prefix, rejected | close 4404 `unknown remote path` | same |
+| WS, well-formed | close 4404 `unknown host` | same |
+| revoked device | 403 `device_revoked` / close 4403 | same (the server's usual check) |
+
+The tunnel, the relay and LAN protocol, the frames, the timers and the
+files stay in Electron's in-process Node: nothing in this server could
+reach them, and Electron runs no Go. They move when Electron does (it is
+frozen; native desktop already has them in Go).
+
+### What runs in Go
+
+internal/herdrremote:
+
+- A per-launch token (24 random bytes, base64url, as Node's), never
+  disclosed. `ALMA_TEST_HERDR_REMOTE_TOKEN` overrides it, in Go and in
+  Node (one line in index.ts), so the contract suite can send a
+  well-formed path to both.
+- `ParseRemotePath`: parseRemotePath line for line (the same regexes,
+  jsurl.DecodeURIComponent for decodeURIComponent, a constant-time token
+  compare).
+- HTTP: GET, POST, PUT, PATCH, DELETE (HEAD through GET) on
+  `/api/herdr-remote/{*rest}`, group `herdr-remote`, parsing
+  `r.RequestURI` as Node parses `req.originalUrl`.
+- WebSocket: server.go matches `terminal.Pathname(r.RequestURI)` on the
+  prefix (Node's `url.pathname.startsWith`) before the registry, checks
+  the revoked device, accepts and closes 4403/4404 as Node does. Node's
+  search never changes the answer (the pathname holds no `?`), so the
+  pathname alone is parsed.
+
+Kill switches: `ALMA_NODE_HERDR_REMOTE_HTTP=1` (the route is not
+registered), `ALMA_NODE_HERDR_REMOTE_WS=1` (the socket is proxied);
+`ALMA_GO_ROUTES=-herdr-remote` turns both off.
+
+### Parity notes and defers
+
+Defers to Node (the request is proxied unchanged):
+
+- HTTP whose target does not start, case-sensitively, with
+  `/api/herdr-remote/`: Express's `app.use` matches case-insensitively
+  and without the slash, but the global JSON and form parsers skip only
+  a case-sensitive `req.path` match, so a body there may get their 400
+  first (recorded: `POST upper bad json -> 400`).
+- A target with bytes outside 0x21–0x7E or a `#`; a `Content-Encoding`
+  header (express.raw inflates or refuses it before the handler:
+  `POST gzip -> 400`); a body over express.raw's 30mb.
+- What the registry's pattern does not match: `/api/herdr-remote/`
+  alone, an empty segment (`//`), a param that does not decode (Node then
+  answers not_found).
+- OPTIONS (cors() answers it) and methods other than the five.
+- A socket whose target is not origin-form (`//…`, absolute), or whose
+  Host has characters other than `[A-Za-z0-9.:-]` (Node builds
+  `new URL(req.url, 'http://' + host)` from it).
+
+Found on the way, both front-door divergences of the whole server, not
+of this route (left as they are, recorded here):
+
+- net/http answers 400 itself to a request target with a malformed
+  escape (`%zz` in the path) before any handler or the proxy; Node
+  passed it to Express (here: not_found / close 4404). The golden uses
+  escapes that are well-formed but are not UTF-8 (`%ED%A0%80`,
+  `%C0%80`, `%E0%A4`) for the decode failures instead.
+- The proxy re-escapes a backslash in the path (`\` → `%5C`,
+  ReverseProxy's `URL.RequestURI()`), so Node sees another path: a
+  socket at `/api\herdr-remote\…` that Node closes 4404 stays open
+  behind the proxy. Go's own handler answers it as Node does; the
+  contract checks that case only in node and go modes.
+
+### Results
+
+Contract TestCtHerdrRemoteGo (testdata/herdr-remote-go.golden.txt,
+recorded in node mode on mac1, raw TCP requests so every target goes out
+exactly as written): 47 paths over GET (case and slash variants, bad and
+near tokens, host shapes, every allowed herdr, screen, chrome and
+simulator path and their near misses, encoded slashes, dot segments,
+backslashes, escapes that are not UTF-8, a query), HEAD, POST (JSON, bad
+JSON, gzip, identity, form), PUT, PATCH, DELETE and a conditional GET,
+with every header; the same paths and dot-segment, query and encoding
+variants as sockets with their close codes; a revoked phone over HTTP
+and WS. TestCtHerdrRemoteUnknownPath and
+TestCtHerdrRemoteSocketUnknownPath stay as they were.
+
+| Mode | TestCtHerdrRemote* |
+| --- | --- |
+| node | green (recorded) |
+| go | green |
+| go-proxy | green |
+| `ALMA_NODE_HERDR_REMOTE_HTTP=1 ALMA_NODE_HERDR_REMOTE_WS=1` | green |
+
+**Sabotage:** ParseRemotePath without its `..` check ⇒ red in go (the
+`a..b`, `a%2e%2eb` and `x/../y` answers turn unknown_host / `unknown
+host`), green with both kill switches.
+
+**Unit tests:** herdrremote_test.go (parseRemotePath's cases, the HTTP
+answers and defers, the socket's ownership). tsc and
+electron/herdr-remote's vitest are green.
