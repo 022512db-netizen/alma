@@ -2275,16 +2275,27 @@ func (t *turn) recordTraceStep(s *ai.StepResult) {
 	}
 }
 
-// onStreamError is streamTurn's onError: the captured error, then Node's
-// bookkeeping (context-window rejection, the trace's error record).
+// onStreamError is streamTurn's onError: the captured error, the trace's
+// error record (Go's when Go owns the op), then Node's bookkeeping (the
+// context-window rejection ledger, and the error record when Go did not
+// write it).
 func (t *turn) onStreamError(err any) {
 	t.setCaptured(err, false)
-	if t.trace != nil && t.trace.messageID == t.storageID {
-		t.trace.noteError()
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), traceTimeout)
 	defer cancel()
-	if e := t.r.Bridge.TurnTrace(ctx, nodebridge.TurnTraceRequest{TurnID: t.p.TurnID, MessageStorageID: t.storageID, Error: toTurnError(err)}); e != nil {
+	te := toTurnError(err)
+	traced := false
+	if t.trace != nil && t.trace.messageID == t.storageID {
+		t.trace.noteError()
+		traced = t.trace.recordError(ctx, err, te)
+	}
+	req := nodebridge.TurnTraceRequest{TurnID: t.p.TurnID, MessageStorageID: t.storageID, Error: te, ErrorTraced: traced}
+	if o, ok := err.(*jsjson.Object); ok && o != nil {
+		if b, e := jsjson.Marshal(o); e == nil {
+			req.RawError = b
+		}
+	}
+	if e := t.r.Bridge.TurnTrace(ctx, req); e != nil {
 		log.Printf("[turns] turn %s: trace error: %v", t.p.TurnID, e)
 	}
 }

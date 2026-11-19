@@ -1,0 +1,6 @@
+chat in-stream error: generation_error=true
+chat in-stream error ops x24 status=error error_name=Object error_message=ct-errtrace upstream blew up mid-stream
+chat in-stream error ops=24
+responses in-stream error: generation_error=true
+responses in-stream error ops x24 status=error error_name=Object error_message={"type":"response.failed","sequence_number":9,"response":{"error":{"code":"server_error","message":"ct-errtrace responses failed mid-stream"},"incomplete_details":null}}
+responses in-stream error ops=24

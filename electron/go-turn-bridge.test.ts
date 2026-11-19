@@ -941,12 +941,12 @@ describe('GoTurnBridge B4 (fidelity)', () => {
     it('trace() records a step, its thinking signatures and a stream error as they happen', async () => {
         const steps: [string, unknown[]][] = [];
         const signatures: string[][] = [];
-        const errors: [string, any][] = [];
+        const errors: [string, any, boolean | undefined][] = [];
         const h = makeHarness({
             tools: echoTools(),
             recordTraceSteps: (id, s) => steps.push([id, s]),
             recordStepSignatures: (_p, s) => signatures.push(s),
-            recordStreamError: (id, _p, e) => errors.push([id, e]),
+            recordStreamError: (id, _p, e, traced) => errors.push([id, e, traced]),
         });
         const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
         const step = { stepNumber: 0, text: 'hi' };
@@ -956,6 +956,15 @@ describe('GoTurnBridge B4 (fidelity)', () => {
         expect(signatures).toEqual([['sig1']]);
         expect(errors[0][0]).toBe('t1--m2');
         expect(errors[0][1].message).toMatch(/prompt is too long/);
+        expect(errors[0][2]).toBe(false);
+        // Go wrote the op's error row: Node keeps only the rejection ledger.
+        h.bridge.trace({ turnId: prep.turnId, messageStorageId: 't1--m2', error: { message: 'boom', name: 'AI_APICallError' }, errorTraced: true });
+        expect(errors[1][2]).toBe(true);
+        // A provider's error object reaches recordError as the plain object streamTurn saw.
+        const rawError = { message: 'upstream blew up', type: 'server_error' };
+        h.bridge.trace({ turnId: prep.turnId, messageStorageId: 't1--m2', error: { message: JSON.stringify(rawError), name: 'Error' }, rawError });
+        expect(errors[2][1]).toEqual(rawError);
+        expect(errors[2][1] instanceof Error).toBe(false);
         // Still accepted after a stop, while the turn is known.
         h.host.stopGeneration('t1');
         h.bridge.trace({ turnId: prep.turnId, step });

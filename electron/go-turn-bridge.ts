@@ -148,8 +148,13 @@ export interface GoTurnHost {
      * signatures it produced, bound to this turn's system prompt.
      */
     recordStepSignatures?(prepared: PreparedTurnRequest, signatures: string[]): void;
-    /** B4: streamTurn's onError bookkeeping (recordRejection, agentTracingService.recordError). */
-    recordStreamError?(messageStorageId: string, prepared: PreparedTurnRequest, error: Error): void;
+    /**
+     * B4: streamTurn's onError bookkeeping (recordRejection, agentTracingService.recordError).
+     * `error` is what streamTurn's onError saw: the rebuilt Error, or a provider's
+     * plain error object as is. `errorTraced`: Go owns the op and already wrote
+     * its error name/message.
+     */
+    recordStreamError?(messageStorageId: string, prepared: PreparedTurnRequest, error: unknown, errorTraced?: boolean): void;
     /** B4: streamText's onAbort for a watchdog abort: the trace ends aborted, naming the cause. */
     finalizeTraceAborted?(messageStorageId: string, reason: string): void;
     /**
@@ -1515,7 +1520,8 @@ export class GoTurnBridge {
         }
         if (body.error != null) {
             try {
-                this.host.recordStreamError?.(storageId, bt.prepared, deserializeError(body.error));
+                const error = isRecord(body.rawError) ? body.rawError : deserializeError(body.error);
+                this.host.recordStreamError?.(storageId, bt.prepared, error, body.errorTraced === true);
             } catch (error) {
                 console.error('[GoTurn] recording a stream error failed:', error);
             }

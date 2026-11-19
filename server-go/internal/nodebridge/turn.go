@@ -477,6 +477,13 @@ type TurnTraceRequest struct {
 	Signatures []string `json:"signatures,omitempty"`
 	// Error: streamTurn's onError (recordRejection + recordError).
 	Error *TurnError `json:"error,omitempty"`
+	// ErrorTraced: Go wrote recordError's row half (the op's error name and
+	// message) itself; Node keeps the rejection ledger only.
+	ErrorTraced bool `json:"errorTraced,omitempty"`
+	// RawError: the stream error itself when it is a provider's error
+	// object, which streamTurn's onError saw as a plain object (Error
+	// carries it as an Error for the classification).
+	RawError json.RawMessage `json:"rawError,omitempty"`
 	// Step is omitted for an error-only post.
 }
 

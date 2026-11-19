@@ -17304,7 +17304,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 const turnSystemHash = hashSystemPrompt(prepared.systemPrompt);
                 for (const signature of signatures) thinkingBindingLedger.record(signature, turnSystemHash);
             },
-            recordStreamError: (messageStorageId, prepared, error) => {
+            recordStreamError: (messageStorageId, prepared, error, errorTraced) => {
                 try {
                     const msg = error instanceof Error ? error.message : String(error);
                     if (isContextWindowError(msg)) {
@@ -17317,7 +17317,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 } catch {
                     // Never let bookkeeping break error handling.
                 }
-                agentTracingService.recordError(messageStorageId, error);
+                // Go owns the op and wrote its error row (ALMA_NODE_TURN_ERROR_TRACE=1 leaves it here).
+                if (!errorTraced) agentTracingService.recordError(messageStorageId, error);
             },
             finalizeTraceAborted: (messageStorageId, reason) => {
                 agentTracingService.finalize(messageStorageId, { status: 'aborted', fallbackSource: 'abort', fallbackReason: reason });

@@ -16,10 +16,12 @@
 //     reason), both before /turn/finish, so they win as Node's did;
 //   - the turnEndReason finalizeTurn reads (outcome.turnEndReason).
 //
-// Still Node's: recordError (the error's name and cause chain are read from
-// the JS error /turn/trace rebuilds; Go notes errored itself, as Node did) and
-// the finalize of the paths Node drives (the error path, a stop, the retry
-// shell's backstop). Node marks the op external and those finalizes read
+// recordError is Go's too (the error name and message with its cause chain,
+// read off the wire TurnError the way Node read the JS error /turn/trace
+// rebuilt; ALMA_NODE_TURN_ERROR_TRACE=1 leaves the row write to Node).
+//
+// Still Node's: the finalize of the paths Node drives (the error path, a
+// stop, the retry shell's backstop). Node marks the op external and those finalizes read
 // startedAt / errorName / the step reason from the row, which is the state
 // Go keeps there. The rearview provider visit and end stay in finalizeTurn:
 // the ledger is Node's memory and Node is its only line writer; the mark is
@@ -32,6 +34,7 @@ import (
 	"encoding/json"
 	"log"
 	"math"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -288,11 +291,61 @@ func (op *opTrace) recordStep(ctx context.Context, raw json.RawMessage) {
 // jsNumString is String(n) for the step counter.
 func jsNumString(f float64) string { return jsjson.FormatNumber(f) }
 
-// noteError is recordError's in-memory half (Node writes the row).
+// noteError is recordError's in-memory half.
 func (op *opTrace) noteError() {
 	op.mu.Lock()
 	op.errored = true
 	op.mu.Unlock()
+}
+
+// turnErrorTraceInGo: ALMA_NODE_TURN_ERROR_TRACE=1 leaves recordError's row
+// write to Node.
+func turnErrorTraceInGo() bool { return os.Getenv("ALMA_NODE_TURN_ERROR_TRACE") != "1" }
+
+// recordError is agentTracingService.recordError's row half over the error
+// streamTurn's onError saw. A Go error is read off its wire TurnError, as
+// Node read the JS error /turn/trace rebuilt (deserializeError): the name,
+// else 'Error'; the message plus taskManager.ts's cause chain. A provider's
+// in-stream error object (a plain JS object in Node) is the name it carries,
+// else 'Object' (its constructor's), and its message, else JSON.stringify of
+// it (unless '{}', then String(): '[object Object]'); no cause chain. Both
+// are sliced to 2000. Any other value, and a message-less Error (Node
+// JSON.stringify's the rebuilt Error), is left to Node. It reports whether
+// it wrote the row.
+func (op *opTrace) recordError(ctx context.Context, raw any, te *nodebridge.TurnError) bool {
+	if op.db == nil || !turnErrorTraceInGo() {
+		return false
+	}
+	var name, msg string
+	switch e := raw.(type) {
+	case *jsjson.Object:
+		name, msg = e.GetString("name"), e.GetString("message")
+		if name == "" {
+			name = "Object"
+		}
+		if msg == "" {
+			if msg = jsjson.MarshalString(e); msg == "{}" || msg == "" {
+				msg = "[object Object]"
+			}
+		}
+	case error:
+		if te == nil || te.Message == "" {
+			return false
+		}
+		name, msg = te.Name, te.Message+formatCauseChain(te)
+		if name == "" {
+			name = "Error"
+		}
+	default:
+		return false
+	}
+	if _, err := op.db.ExecContext(ctx, `UPDATE agent_op_traces SET error_name = ?, error_message = ?, updated_at = ? WHERE id = ?`,
+		name, jsSlice16(msg, 2000), traceISO(traceNow().UnixMilli()), op.id); err != nil {
+		log.Printf("[Trace] recordError failed: %v", err)
+	} else {
+		log.Printf("[Trace] op %s: error recorded in Go", op.id)
+	}
+	return true
 }
 
 // liveTurnEndReason is getLiveTurnEndReason: the step reason in memory,

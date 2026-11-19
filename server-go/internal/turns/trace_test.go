@@ -4,10 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/store"
 )
@@ -55,7 +58,7 @@ func opRow(t *testing.T, db *sql.DB, id string) map[string]any {
 	t.Helper()
 	rows, err := db.Query(`SELECT model, provider_id, status, turn_end_reason, turn_end_reason_normalized, turn_end_reason_source,
 		step_count, input_tokens, output_tokens, cached_input_tokens, cache_write_input_tokens, reasoning_tokens, total_tokens,
-		context_tokens, duration_ms, provider_response_id, started_at, ended_at FROM agent_op_traces WHERE id = ?`, id)
+		context_tokens, duration_ms, provider_response_id, error_name, error_message, started_at, ended_at FROM agent_op_traces WHERE id = ?`, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,4 +240,62 @@ func TestTraceNormalizers(t *testing.T) {
 			t.Errorf("normalizeTraceProviderID(%q) = %q, want %q", in, got, want)
 		}
 	}
+}
+
+// recordError is agentTracingService.recordError over the wire error Node
+// would rebuild: the name else 'Error', the message plus the cause chain
+// (4 deep, 200 units each), sliced to 2000 units.
+func TestTraceRecordError(t *testing.T) {
+	db := traceTestDB(t)
+	traceClock(t)
+	ctx := context.Background()
+
+	op := startTrace(ctx, db, "t--e", "t", "p", "m")
+	te := &nodebridge.TurnError{Message: "terminated", Name: "TypeError", Cause: &nodebridge.TurnError{Message: "other side closed", Name: "SocketError",
+		Code: "UND_ERR_SOCKET", Cause: &nodebridge.TurnError{Message: strings.Repeat("x", 250)}}}
+	if !op.recordError(ctx, errors.New("terminated"), te) {
+		t.Fatal("recordError did not write")
+	}
+	expect(t, "chain", opRow(t, db, "op_t--e"), map[string]any{"error_name": "TypeError",
+		"error_message": "terminated ← SocketError [UND_ERR_SOCKET]: other side closed ← Error: " + strings.Repeat("x", 200)})
+
+	op = startTrace(ctx, db, "t--f", "t", "p", "m")
+	if !op.recordError(ctx, errors.New("x"), &nodebridge.TurnError{Message: strings.Repeat("é", 2100)}) {
+		t.Fatal("recordError did not write")
+	}
+	expect(t, "nameless, sliced", opRow(t, db, "op_t--f"), map[string]any{"error_name": "Error", "error_message": strings.Repeat("é", 2000)})
+
+	// A provider's in-stream error object: its name else 'Object', its
+	// message else JSON.stringify (else '[object Object]'), no cause chain.
+	for i, tc := range []struct{ raw, name, msg string }{
+		{`{"message":"upstream blew up","type":"server_error"}`, "Object", "upstream blew up"},
+		{`{"name":"Overloaded","message":"busy"}`, "Overloaded", "busy"},
+		{`{"type":"server_error","code":"x","message":""}`, "Object", `{"type":"server_error","code":"x","message":""}`},
+		{`{}`, "Object", "[object Object]"},
+	} {
+		id := "t--o" + string(rune('a'+i))
+		op = startTrace(ctx, db, id, "t", "p", "m")
+		obj, err := jsjson.Decode([]byte(tc.raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !op.recordError(ctx, obj, toTurnError(obj)) {
+			t.Fatalf("%s: not written", tc.raw)
+		}
+		expect(t, tc.raw, opRow(t, db, "op_"+id), map[string]any{"error_name": tc.name, "error_message": tc.msg})
+	}
+
+	// A message-less Error and any other value are Node's.
+	op = startTrace(ctx, db, "t--g", "t", "p", "m")
+	if op.recordError(ctx, errors.New(""), &nodebridge.TurnError{Name: "AI_APICallError"}) {
+		t.Error("message-less error written in Go")
+	}
+	if op.recordError(ctx, "a string", toTurnError("a string")) {
+		t.Error("string written in Go")
+	}
+	t.Setenv("ALMA_NODE_TURN_ERROR_TRACE", "1")
+	if op.recordError(ctx, errors.New("boom"), &nodebridge.TurnError{Message: "boom"}) {
+		t.Error("kill switch: written in Go")
+	}
+	expect(t, "left to Node", opRow(t, db, "op_t--g"), map[string]any{"error_name": nil, "error_message": nil})
 }
