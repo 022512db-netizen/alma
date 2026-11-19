@@ -12,6 +12,7 @@ import type {
 } from '@ai-sdk/provider';
 import { wrapLanguageModel } from 'ai';
 
+import { replaysReasoningAsText, stripAssistantReasoning } from './reasoning-replay';
 import { dedupeToolCallIds, dedupeToolCallStream } from './tool-call-dedupe';
 
 function isV4ImageFile(value: unknown): value is LanguageModelV4FilePart {
@@ -154,6 +155,9 @@ export function promoteToolResultImagesV3(prompt: LanguageModelV3Prompt): Langua
 export function withUniversalMultimodalInput<T>(model: T): T {
     if (!model || typeof model !== 'object') return model;
     const version = (model as { specificationVersion?: string }).specificationVersion;
+    // A Claude model on Chat Completions would get earlier turns' thinking as
+    // plain `reasoning_content` (reasoning-replay.ts).
+    const stripReasoning = replaysReasoningAsText(model);
     if (version === 'v3') {
         const v3Model = model as unknown as LanguageModelV3;
         return wrapLanguageModel({
@@ -162,7 +166,7 @@ export function withUniversalMultimodalInput<T>(model: T): T {
                 specificationVersion: 'v3',
                 transformParams: async ({ params }: { params: LanguageModelV3CallOptions }) => ({
                     ...params,
-                    prompt: promoteToolResultImagesV3(dedupeToolCallIds(params.prompt)),
+                    prompt: promoteToolResultImagesV3(dedupeToolCallIds(stripReasoning ? stripAssistantReasoning(params.prompt) : params.prompt)),
                 }),
                 wrapStream: async ({ doStream }: { doStream: () => ReturnType<LanguageModelV3['doStream']> }) => {
                     const result = await doStream();
@@ -177,7 +181,10 @@ export function withUniversalMultimodalInput<T>(model: T): T {
         model: v4Model,
         middleware: {
             transformParams: async ({ params }) =>
-                ({ ...params, prompt: promoteToolResultImagesV4(dedupeToolCallIds(params.prompt)) }) as LanguageModelV4CallOptions,
+                ({
+                    ...params,
+                    prompt: promoteToolResultImagesV4(dedupeToolCallIds(stripReasoning ? stripAssistantReasoning(params.prompt) : params.prompt)),
+                }) as LanguageModelV4CallOptions,
             wrapStream: async ({ doStream }) => {
                 const result = await doStream();
                 return { ...result, stream: dedupeToolCallStream(result.stream) };

@@ -17,8 +17,12 @@ import (
 // and every stream through dedupeToolCallStream. getAIModel applies it to
 // every chat model (server.ts), so every Go turn gets it.
 func withUniversalMultimodalInput(m provider.LanguageModel) provider.LanguageModel {
+	stripReasoning := replaysReasoningAsText(m) // reasoningreplay.go
 	return ai.WrapLanguageModel(ai.WrapLanguageModelOptions{Model: m, Middleware: []ai.LanguageModelMiddleware{{
 		TransformParams: func(_ context.Context, _ ai.MiddlewareCallType, params provider.CallOptions, _ provider.LanguageModel) (provider.CallOptions, error) {
+			if stripReasoning {
+				params.Prompt = stripAssistantReasoning(params.Prompt)
+			}
 			params.Prompt = promoteToolResultImages(dedupeToolCallIds(params.Prompt))
 			return params, nil
 		},
