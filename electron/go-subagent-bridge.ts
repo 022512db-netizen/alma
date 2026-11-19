@@ -29,8 +29,10 @@ import { getAihubmixModelMetadata, type AihubmixModelMetadata } from './aihubmix
  * opencode-go and claude-subscription too: their session id is the thread
  * getAIModel was given, which a run passes on (goSubagentSession);
  * claude-subscription only while Go owns its tokens (server.ts), and a
- * preferred one stays in Node (goSubagentPreferredBlocker). Not here: copilot
- * (token owner). ALMA_NODE_MODEL_ADMISSION=1 keeps them in Node.
+ * preferred one stays in Node (goSubagentPreferredBlocker). copilot likewise
+ * only while Go owns its accounts (server.ts), and only as getAIModel builds
+ * it (createCopilotSDK; a preferred one stays in Node).
+ * ALMA_NODE_MODEL_ADMISSION=1 keeps them in Node.
  */
 export const GO_ADMISSION_TYPED_PROVIDER_TYPES: ReadonlySet<string> = new Set([
     'deepseek',
@@ -56,6 +58,8 @@ export function goModelAdmissionType(type: string, completionTypes: ReadonlySet<
     // go-bridge(session admission): ALMA_NODE_OPENCODE_GO_ADMISSION=1 / ALMA_NODE_CLAUDE_SUB_ADMISSION=1 keep them in Node.
     if (type === 'opencode-go') return env.ALMA_NODE_OPENCODE_GO_ADMISSION !== '1';
     if (type === 'claude-subscription') return env.ALMA_NODE_CLAUDE_SUB_ADMISSION !== '1';
+    // go-bridge(copilot admission): ALMA_NODE_COPILOT_ADMISSION=1 keeps copilot in Node.
+    if (type === 'copilot') return env.ALMA_NODE_COPILOT_ADMISSION !== '1';
     return GO_ADMISSION_TYPED_PROVIDER_TYPES.has(type);
 }
 
@@ -70,9 +74,16 @@ export function goModelAdmissionType(type: string, completionTypes: ReadonlySet<
  * go-bridge(session admission): getRawAIModel's claude-subscription model
  * sends no anthropic-beta header and talks to the SDK's own base URL, unlike
  * getAIModel's (and Go's); a preferred one stays in Node too.
+ *
+ * go-bridge(copilot admission): getRawAIModel's copilot model is
+ * createOpenAI's on the stream-fixing fetch, choosing Responses by Copilot's
+ * model catalog (copilotService.isModelUsingResponses); getAIModel's (and
+ * Go's) is the Copilot SDK, choosing by the model id. A preferred one stays
+ * in Node.
  */
+const GO_RAW_BUILD_BLOCKED: ReadonlySet<string> = new Set(['cloudflare-ai-gateway', 'claude-subscription', 'copilot']);
 export function goSubagentPreferredBlocker(providerType: string, preferred: boolean): string | undefined {
-    return preferred && (providerType === 'cloudflare-ai-gateway' || providerType === 'claude-subscription') ? `raw-build:${providerType}` : undefined;
+    return preferred && GO_RAW_BUILD_BLOCKED.has(providerType) ? `raw-build:${providerType}` : undefined;
 }
 
 /**

@@ -235,7 +235,7 @@ describe('go-subagent-bridge', () => {
         for (const type of ['custom', 'openai', 'anthropic', 'deepseek', 'azure', 'openrouter', 'moonshot', 'volcengine', 'zai-coding-plan', 'kimi-coding-plan', 'ollama']) {
             expect(goModelAdmissionType(type, completion, {}), type).toBe(true);
         }
-        for (const type of ['copilot', 'acp', 'unknown']) {
+        for (const type of ['acp', 'unknown']) {
             expect(goModelAdmissionType(type, completion, {}), type).toBe(false);
         }
         // ALMA_NODE_MODEL_ADMISSION=1: only the completions bridge's types.
@@ -305,5 +305,16 @@ describe('go-subagent-bridge', () => {
         expect(goSubagentSession(false, 'th-1')).toEqual({ sessionThreadId: 'th-1' });
         expect(goSubagentSession(true, 'th-1')).toEqual({});
         expect(goSubagentSession(false, undefined)).toEqual({});
+    });
+
+    it('admits copilot under its own kill switch, only as getAIModel builds it', () => {
+        const completion = new Set(['custom', 'openai', 'anthropic']);
+        expect(goModelAdmissionType('copilot', completion, {})).toBe(true);
+        expect(goModelAdmissionType('copilot', completion, { ALMA_NODE_COPILOT_ADMISSION: '1' })).toBe(false);
+        expect(goModelAdmissionType('copilot', completion, { ALMA_NODE_MODEL_ADMISSION: '1' })).toBe(false);
+        expect(goModelAdmissionType('opencode-go', completion, { ALMA_NODE_COPILOT_ADMISSION: '1' })).toBe(true);
+        // getRawAIModel builds it with createOpenAI and Copilot's catalog: a preferred model stays in Node.
+        expect(goSubagentPreferredBlocker('copilot', true)).toBe('raw-build:copilot');
+        expect(goSubagentPreferredBlocker('copilot', false)).toBeUndefined();
     });
 });

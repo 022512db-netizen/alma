@@ -1,0 +1,71 @@
+gpt-4o inherited subagent requests=2
+gpt-4o inherited req0 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+gpt-4o inherited req0 headers authorization=Bearer cop-adm content-type=application/json
+gpt-4o inherited req0 model="gpt-4o"
+gpt-4o inherited req0 stream=true
+gpt-4o inherited req0 tool_choice="auto"
+gpt-4o inherited req0 messages system(text) user(text)
+gpt-4o inherited req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+gpt-4o inherited req0 copilot x-initiator=user openai-intent=conversation-edits copilot-integration-id=vscode-chat editor-version=vscode/1.104.1 copilot-vision-request= user-agent=GitHubCopilotChat/0.26.7 ai-sdk/openai-compatible/0.1.0 ai-sdk/provider-utils/5.0.10 runtime/*
+gpt-4o inherited req1 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+gpt-4o inherited req1 headers authorization=Bearer cop-adm content-type=application/json
+gpt-4o inherited req1 model="gpt-4o"
+gpt-4o inherited req1 stream=true
+gpt-4o inherited req1 tool_choice="auto"
+gpt-4o inherited req1 messages system(text) user(text) assistant[tool_calls=1] tool(text)
+gpt-4o inherited req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+gpt-4o inherited req1 copilot x-initiator=agent openai-intent=conversation-edits copilot-integration-id=vscode-chat editor-version=vscode/1.104.1 copilot-vision-request= user-agent=GitHubCopilotChat/0.26.7 ai-sdk/openai-compatible/0.1.0 ai-sdk/provider-utils/5.0.10 runtime/*
+gpt-4o inherited parent result carries subagent text=true rows=3
+claude-sonnet-4.5 inherited subagent requests=2
+claude-sonnet-4.5 inherited req0 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+claude-sonnet-4.5 inherited req0 headers authorization=Bearer cop-adm anthropic-beta=interleaved-thinking-2025-05-14 content-type=application/json
+claude-sonnet-4.5 inherited req0 model="claude-sonnet-4.5"
+claude-sonnet-4.5 inherited req0 stream=true
+claude-sonnet-4.5 inherited req0 tool_choice="auto"
+claude-sonnet-4.5 inherited req0 messages system(text) user(text)
+claude-sonnet-4.5 inherited req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+claude-sonnet-4.5 inherited req0 copilot x-initiator=user openai-intent=conversation-edits copilot-integration-id=vscode-chat editor-version=vscode/1.104.1 copilot-vision-request= user-agent=GitHubCopilotChat/0.26.7 ai-sdk/openai-compatible/0.1.0 ai-sdk/provider-utils/5.0.10 runtime/*
+claude-sonnet-4.5 inherited req1 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+claude-sonnet-4.5 inherited req1 headers authorization=Bearer cop-adm anthropic-beta=interleaved-thinking-2025-05-14 content-type=application/json
+claude-sonnet-4.5 inherited req1 model="claude-sonnet-4.5"
+claude-sonnet-4.5 inherited req1 stream=true
+claude-sonnet-4.5 inherited req1 tool_choice="auto"
+claude-sonnet-4.5 inherited req1 messages system(text) user(text) assistant[tool_calls=1] tool(text)
+claude-sonnet-4.5 inherited req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+claude-sonnet-4.5 inherited req1 copilot x-initiator=agent openai-intent=conversation-edits copilot-integration-id=vscode-chat editor-version=vscode/1.104.1 copilot-vision-request= user-agent=GitHubCopilotChat/0.26.7 ai-sdk/openai-compatible/0.1.0 ai-sdk/provider-utils/5.0.10 runtime/*
+claude-sonnet-4.5 inherited parent result carries subagent text=true rows=3
+gpt-5.2 inherited subagent requests=2
+gpt-5.2 inherited req0 path=/v1/responses keys=include,input,model,reasoning,store,stream,text,tool_choice,tools
+gpt-5.2 inherited req0 headers authorization=Bearer cop-adm content-type=application/json
+gpt-5.2 inherited req0 include=["reasoning.encrypted_content"]
+gpt-5.2 inherited req0 model="gpt-5.2"
+gpt-5.2 inherited req0 reasoning={"summary":"auto"}
+gpt-5.2 inherited req0 store=false
+gpt-5.2 inherited req0 stream=true
+gpt-5.2 inherited req0 text={"verbosity":"low"}
+gpt-5.2 inherited req0 tool_choice="auto"
+gpt-5.2 inherited req0 items developer(text) user(input_text)
+gpt-5.2 inherited req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+gpt-5.2 inherited req0 copilot x-initiator=user openai-intent=conversation-edits copilot-integration-id=vscode-chat editor-version=vscode/1.104.1 copilot-vision-request= user-agent=GitHubCopilotChat/0.26.7 ai-sdk/openai-compatible/0.1.0 ai-sdk/provider-utils/5.0.10 runtime/*
+gpt-5.2 inherited req1 path=/v1/responses keys=include,input,model,reasoning,store,stream,text,tool_choice,tools
+gpt-5.2 inherited req1 headers authorization=Bearer cop-adm content-type=application/json
+gpt-5.2 inherited req1 include=["reasoning.encrypted_content"]
+gpt-5.2 inherited req1 model="gpt-5.2"
+gpt-5.2 inherited req1 reasoning={"summary":"auto"}
+gpt-5.2 inherited req1 store=false
+gpt-5.2 inherited req1 stream=true
+gpt-5.2 inherited req1 text={"verbosity":"low"}
+gpt-5.2 inherited req1 tool_choice="auto"
+gpt-5.2 inherited req1 items developer(text) user(input_text) function_call function_call_output
+gpt-5.2 inherited req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+gpt-5.2 inherited req1 copilot x-initiator=agent openai-intent=conversation-edits copilot-integration-id=vscode-chat editor-version=vscode/1.104.1 copilot-vision-request= user-agent=GitHubCopilotChat/0.26.7 ai-sdk/openai-compatible/0.1.0 ai-sdk/provider-utils/5.0.10 runtime/*
+gpt-5.2 inherited parent result carries subagent text=true rows=3
+compact answer success=true compactedCount=2 error=<nil>
+compact summary requests=1
+compact summary req0 path=/v1/chat/completions keys=messages,model,stream
+compact summary req0 headers authorization=Bearer cop-adm content-type=application/json
+compact summary req0 model="gpt-4o"
+compact summary req0 stream=true
+compact summary req0 messages system(text) user(text)
+compact summary req0 tools 
+compact summary req0 copilot x-initiator=user openai-intent=conversation-edits copilot-integration-id=vscode-chat editor-version=vscode/1.104.1 copilot-vision-request= user-agent=GitHubCopilotChat/0.26.7 ai-sdk/openai-compatible/0.1.0 ai-sdk/provider-utils/5.0.10 runtime/*
