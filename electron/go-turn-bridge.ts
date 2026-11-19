@@ -622,16 +622,22 @@ function serializeError(error: unknown): { message: string; name?: string } {
     return { message: String(error) };
 }
 
-/** Rebuilds the error Go reports (`{message, name?, statusCode?, ..., originalError?}`) as an Error the error paths classify by message. */
+/**
+ * Rebuilds the error Go reports (`{message, name?, statusCode?, ..., originalError?}`) as an Error the error paths classify by message.
+ * A RetryError's lastError is an Error as the AI SDK's is: formatGenerationError formats it as one
+ * (a plain object came out as its JSON), and isTokenLimitError reads only its narrow fields, never the
+ * requestBodyValues Go now sends with it. ALMA_NODE_TURN_ERROR_DETAIL=1 leaves it a plain object again.
+ */
 export function deserializeError(raw: unknown): Error {
     if (raw instanceof Error) return raw;
     if (typeof raw === 'string') return new Error(raw);
     const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
     const err = new Error(typeof r.message === 'string' ? r.message : 'Generation failed');
+    const lastErrorAsError = process.env.ALMA_NODE_TURN_ERROR_DETAIL !== '1';
     for (const [k, v] of Object.entries(r)) {
         if (k === 'message' || k === 'stack') continue;
         if (k === 'name' && typeof v === 'string') err.name = v;
-        else if (k === 'originalError' || k === 'cause') (err as any)[k] = deserializeError(v);
+        else if (k === 'originalError' || k === 'cause' || (k === 'lastError' && lastErrorAsError && v && typeof v === 'object')) (err as any)[k] = deserializeError(v);
         else (err as any)[k] = v;
     }
     return err;

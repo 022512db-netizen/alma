@@ -2,7 +2,7 @@ import { tool } from 'ai';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { AdoptedTurn, PreparedTurnRequest, StreamTurnOutcome, TurnAttempt, TurnContext } from './chat-turn-context';
-import { toPublicGenerationError } from './generation-error';
+import { isTokenLimitError, toPublicGenerationError } from './generation-error';
 import { estimateTokensFromText } from './token-counter';
 import {
     GoTurnBridge,
@@ -1198,6 +1198,33 @@ describe('wire helpers', () => {
         expect(err.statusCode).toBe(429);
         expect(err.originalError.message).toBe('inner');
         expect(deserializeError('plain').message).toBe('plain');
+    });
+
+    it("a Go RetryError's lastError is an Error, so its request body stays out of the token-limit check", () => {
+        const body = { model: 'm', messages: [{ role: 'system', content: 'mind the context window' }] };
+        const raw = {
+            message: 'Failed after 3 attempts. Last error: Bad Request',
+            name: 'AI_RetryError',
+            lastError: { message: 'Bad Request', name: 'AI_APICallError', statusCode: 400, requestBodyValues: body },
+        };
+        const err = deserializeError(raw) as any;
+        expect(err.lastError).toBeInstanceOf(Error);
+        expect(err.lastError.name).toBe('AI_APICallError');
+        expect(err.lastError.statusCode).toBe(400);
+        expect(err.lastError.requestBodyValues).toEqual(body);
+        expect(isTokenLimitError(err)).toBe(false);
+        const prev = process.env.ALMA_NODE_TURN_ERROR_DETAIL;
+        process.env.ALMA_NODE_TURN_ERROR_DETAIL = '1';
+        try {
+            const plain = deserializeError(raw) as any;
+            expect(plain.lastError).not.toBeInstanceOf(Error);
+            expect(plain.lastError.name).toBe('AI_APICallError');
+            // As a plain object it is JSON.stringified, request body and all.
+            expect(isTokenLimitError(plain)).toBe(true);
+        } finally {
+            if (prev === undefined) delete process.env.ALMA_NODE_TURN_ERROR_DETAIL;
+            else process.env.ALMA_NODE_TURN_ERROR_DETAIL = prev;
+        }
     });
 
     it("a Go turn's rate-limit headers give the error its resetAt", () => {

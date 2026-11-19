@@ -272,3 +272,35 @@ func TestTurnHeadersNameTheSession(t *testing.T) {
 		t.Fatalf("no thread: %v", h)
 	}
 }
+
+// An API call error's request body rides its TurnError as Node's APICallError
+// carries it (formatGenerationError's requestBody line), in the body's own key
+// order, on a RetryError's lastError too; ALMA_NODE_TURN_ERROR_DETAIL=1 drops it.
+func TestToTurnErrorRequestBody(t *testing.T) {
+	body := jsjson.Obj("model", "m", "messages", []any{jsjson.Obj("role", "user", "content", "<hi>")}, "stream", true)
+	api := &provider.APICallError{Message: "Bad Request", StatusCode: 400, URL: "http://x/v1/chat/completions", RequestBodyValues: body}
+	want := `{"model":"m","messages":[{"role":"user","content":"<hi>"}],"stream":true}`
+	if got := string(toTurnError(api).RequestBodyValues); got != want {
+		t.Fatalf("APICallError body %s, want %s", got, want)
+	}
+	retry := &ai.RetryError{Message: "Failed after 3 attempts.", LastError: api}
+	te := toTurnError(retry)
+	if te.LastError == nil || string(te.LastError.RequestBodyValues) != want || te.RequestBodyValues != nil {
+		t.Fatalf("RetryError: %+v", te)
+	}
+	wire, _ := json.Marshal(te)
+	var back map[string]any
+	if err := json.Unmarshal(wire, &back); err != nil {
+		t.Fatal(err)
+	}
+	if rb := back["lastError"].(map[string]any)["requestBodyValues"].(map[string]any); rb["model"] != "m" {
+		t.Fatalf("wire lastError: %s", wire)
+	}
+	if got := toTurnError(&provider.APICallError{Message: "x"}).RequestBodyValues; got != nil {
+		t.Fatalf("no body: %s", got)
+	}
+	t.Setenv("ALMA_NODE_TURN_ERROR_DETAIL", "1")
+	if got := toTurnError(api).RequestBodyValues; got != nil {
+		t.Fatalf("kill switch: %s", got)
+	}
+}

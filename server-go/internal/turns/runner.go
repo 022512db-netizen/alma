@@ -1976,6 +1976,11 @@ func toTurnErrorAsIs(err any) *nodebridge.TurnError {
 		if e.Cause != nil {
 			out.Cause = toTurnErrorAsIs(e.Cause)
 		}
+		if e.RequestBodyValues != nil && turnErrorDetailInGo() {
+			if b, err := jsjson.Marshal(e.RequestBodyValues); err == nil {
+				out.RequestBodyValues = b
+			}
+		}
 		return out
 	case *ai.RetryError:
 		out := &nodebridge.TurnError{Message: e.Message, Name: e.Name()}
@@ -2003,6 +2008,11 @@ func toTurnErrorAsIs(err any) *nodebridge.TurnError {
 	}
 	return &nodebridge.TurnError{Message: uiErrorText(err), Name: "Error"}
 }
+
+// turnErrorDetailInGo: ALMA_NODE_TURN_ERROR_DETAIL=1 leaves an API call
+// error's request body off its TurnError again (Node reads the same switch
+// and leaves a RetryError's lastError a plain object).
+func turnErrorDetailInGo() bool { return os.Getenv("ALMA_NODE_TURN_ERROR_DETAIL") != "1" }
 
 // turnCutErrorInGo: ALMA_NODE_TURN_CUT_ERROR=1 sends a transport cut as Go's
 // own error ("unexpected EOF", through streamTurn's onError) again.

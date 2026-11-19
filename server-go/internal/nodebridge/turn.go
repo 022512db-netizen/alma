@@ -567,6 +567,9 @@ type TurnError struct {
 	URL         string     `json:"url,omitempty"`
 	LastError   *TurnError `json:"lastError,omitempty"`
 	Cause       *TurnError `json:"cause,omitempty"`
+	// RequestBodyValues is an API call error's request body, as the AI SDK's
+	// APICallError carries it: formatGenerationError's `requestBody:` line.
+	RequestBodyValues json.RawMessage `json:"requestBodyValues,omitempty"`
 	// StreamInactivityTimeoutError's fields.
 	ThresholdMs *float64 `json:"thresholdMs,omitempty"`
 	Reason      string   `json:"reason,omitempty"`
