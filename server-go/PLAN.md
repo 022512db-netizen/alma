@@ -10889,6 +10889,25 @@ handed back to /turn/tool.
   it in Node. Contract: ct_turn_thoughtsig_test.go (an imported history on
   a google image-output model and a text-only control; every content
   part's keys and signature).
+- turn/prepare, nineteenth piece: a QuickChat turn's Hummingbird context
+  (go-bridge(turnhummingbird), from Node 6d4b0f76e). POST
+  /__alma_go/turn/hummingbird (turns/hummingbird.go,
+  electron/turn-hummingbird.ts) answers the <hummingbird_context_guidance>
+  section prepareTurnRequest appends to a QuickChat turn's system prompt
+  and, given {frontApp, traversal}, renderHummingbirdContext's snippet
+  (the <front-app> attributes, the <text-selection> cut at 1500 UTF-16
+  units, the <context> dump), which prepareTurn prepends to the last user
+  message. It runs for every QuickChat turn, Go-driven or not. Stays in
+  Node: the quickChatInjectScreenContext setting, the pre-warm check, the
+  macOS focused-window probe (its result is rendered through the same
+  bridge), the permission ping to the QuickChat window. Falls back to
+  Node: a captured value the JS would throw on (a truthy non-string name,
+  title, URL, selection or dump), a selection the 1500 cut would split
+  mid-pair, a lone surrogate anywhere in the context (never sent).
+  ALMA_NODE_TURN_HUMMINGBIRD=1 keeps it in Node. Contract:
+  ct_turn_hummingbird_test.go (a full context with every escape and the
+  cut, a dump alone, a URL alone, nothing to render, a context the JS
+  throws on, a turn not from QuickChat; the snippet and the guidance).
 - compact, first piece: a Go turn's mid-turn step answers `none` itself
   (turns/compact_gate.go) instead of POSTing /turn/compact on every step.
   With the previous step's usage known, prepareStepCompaction's first

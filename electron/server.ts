@@ -98,6 +98,7 @@ import { buildTurnProviderOptions, useGoTurnProviderOptions } from './turn-provi
 import { buildTurnMaxOutputTokens, useGoTurnMaxOutputTokens } from './turn-max-output-tokens';
 import { buildTurnAttemptCompletion, useGoTurnAttemptCompletion } from './turn-attempt-completion';
 import { buildTurnHistory, useGoTurnHistory } from './turn-history';
+import { hummingbirdGuidance, renderTurnHummingbirdContext, useGoTurnHummingbird } from './turn-hummingbird';
 import { buildTurnActivity, useGoTurnActivity } from './turn-activity';
 import { externalizeToolImageBase64, rehydrateCachedToolImages, slimMessageImagesForRenderer } from './rendererMessagePayload';
 import { MobileRelayClient, generateConnectCode } from './mobile-relay-client';
@@ -556,7 +557,7 @@ import { goAnalyzeSession } from './services/activityGoBridge';
 import { ActivityEmbedder } from './services/activityEmbedder';
 import { generateDailySummary, generateWeeklySummary, getCachedDailySummary, getCachedWeeklySummary } from './services/activitySummary';
 import { renderCapabilityHint, renderRichDigest, getRelevantActivityContext } from './services/activityContext';
-import { probeFocusedWindow, renderHummingbirdContext, type FrontAppContext, type TraversalResult } from './services/focusedWindowProbe';
+import { probeFocusedWindow, type FrontAppContext, type TraversalResult } from './services/focusedWindowProbe';
 import { generateActivityReport } from './services/activityReport';
 import { pluginHooks } from './plugins/hooks';
 import { cloudSyncService } from './cloud-sync/cloudSyncService';
@@ -3239,6 +3240,9 @@ if (GO_TURN_ATTEMPT_COMPLETION_URL) useGoTurnAttemptCompletion(GO_TURN_ATTEMPT_C
 const GO_TURN_HISTORY_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_HISTORY_URL) || '';
 delete process.env.ALMA_GO_TURN_HISTORY_URL;
 if (GO_TURN_HISTORY_URL) useGoTurnHistory(GO_TURN_HISTORY_URL, GO_BRIDGE_SECRET);
+const GO_TURN_HUMMINGBIRD_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_HUMMINGBIRD_URL) || '';
+delete process.env.ALMA_GO_TURN_HUMMINGBIRD_URL;
+if (GO_TURN_HUMMINGBIRD_URL) useGoTurnHummingbird(GO_TURN_HUMMINGBIRD_URL, GO_BRIDGE_SECRET);
 const GO_TURN_ACTIVITY_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_ACTIVITY_URL) || '';
 delete process.env.ALMA_GO_TURN_ACTIVITY_URL;
 if (GO_TURN_ACTIVITY_URL) useGoTurnActivity(GO_TURN_ACTIVITY_URL, GO_BRIDGE_SECRET);
@@ -23362,7 +23366,7 @@ ${memoryList}`;
 
                     const prewarm = opts.hummingbirdContext;
                     if (prewarm && (prewarm.frontApp || prewarm.traversal)) {
-                        snippet = renderHummingbirdContext({
+                        snippet = await renderTurnHummingbirdContext({
                             frontApp: prewarm.frontApp ?? null,
                             traversal: prewarm.traversal ?? null,
                         });
@@ -23398,7 +23402,7 @@ ${memoryList}`;
                                       durationMs: probe.durationMs,
                                   }
                                 : null;
-                            snippet = renderHummingbirdContext({
+                            snippet = await renderTurnHummingbirdContext({
                                 frontApp: syntheticFront,
                                 traversal: syntheticTraversal,
                             });
@@ -25258,21 +25262,10 @@ ${memoryList}`;
         // the XML tags we prepend to QuickChat user messages. Added
         // only when the request actually came from QuickChat, so
         // we don't waste tokens on other surfaces.
+        // go-bridge(turnhummingbird): the section's text is Go's
+        // (turns/hummingbird.go), turn-hummingbird.ts's HUMMINGBIRD_GUIDANCE otherwise.
         if (opts?.fromQuickChat) {
-            systemPrompt += `\n\n<hummingbird_context_guidance>
-QuickChat messages may be prefixed with LittleBird-style XML tags capturing what was on the user's screen the moment they summoned you. Read but do not echo them back.
-
-- \`<front-app name="..." bundle-id="..." window="..." url="..."/>\`: which app was frontmost and the active window title / URL. Use to ground the scene.
-- \`<text-selection>...</text-selection>\`: text the user had HIGHLIGHTED at summon time. Treat this as the most likely target of their question — it's almost always what "this", "it", "that" refers to. Quote short spans when confirming you're looking at the right thing.
-- \`<context>...raw AX-tree dump...</context>\`: everything else visible in the focused window. Noisy and may contain UI chrome. Use only when the user's question can't be answered from the front-app attrs or text selection alone.
-
-Priority for resolving pronouns / deictic references: text-selection > front-app window+url > context dump > nothing.
-
-Never:
-- Quote the entire context block back to the user.
-- Mention these tags as "tags" or "XML" — refer to what they describe ("your Chrome window", "the highlighted text").
-- Assume the captured snapshot is current after tool calls; if you navigate / edit / scroll via tools, the snapshot becomes stale.
-</hummingbird_context_guidance>`;
+            systemPrompt += await hummingbirdGuidance();
         }
 
         // go-bridge(turnthoughtsig): a Go-driven Gemini image turn's thought
