@@ -76,6 +76,7 @@ type cmpState struct {
 	compacting map[string]bool
 	held       map[string]string // ux24_upload.go: sends waiting on uploads
 	submitting bool
+	paneDrop   bool // files dragged over the conversation, which takes them for this composer (mainpane.go)
 	steerOnce  bool // ⌘↩ while the model answers: this submit steers (ux15_keys.go)
 	bgOnce     bool // ⌘⌥↩ in a new chat: start it without opening it (ux15_keys.go)
 

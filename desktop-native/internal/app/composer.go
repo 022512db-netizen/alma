@@ -61,7 +61,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 	a.asNoteForm(form) // the Appshot fly's drop target (as_service.go)
 	// Where the PiP panel rests above (bz_pip.go).
 	a.bzNoteComposer(form.Bounds())
-	dragOver := form.FileDragOver()
+	dragOver := form.FileDragOver() || (!home && a.cmp.paneDrop)
 	if files := form.DroppedFiles(); len(files) > 0 && !noModel {
 		k := key
 		go func() {

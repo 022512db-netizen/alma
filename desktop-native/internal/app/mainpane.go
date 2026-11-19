@@ -47,6 +47,19 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 			return
 		}
 		a.cv.page = ""
+		// Files dropped anywhere on the conversation, not only on the
+		// composer, attach to it (Discord: Been, Windows): the composer is a
+		// narrow target at the window's bottom, and a drop over the messages
+		// was refused. Inner targets (the composer, a herdr pane) still win.
+		a.cmp.paneDrop = pane.FileDragOver()
+		if files := pane.DroppedFiles(); len(files) > 0 && a.pickModel() != "" {
+			k := a.current
+			go func() {
+				for _, f := range files {
+					a.cmpAddPath(k, f)
+				}
+			}()
+		}
 		a.cvSplitHost(c, p, func(ts *threadState) { // chatview_split.go
 			a.chat(c, p, ts)
 			a.cgRevealFade(c, ui.Column(c).Shrink(0).Padding(0, 9.1, 9.75, 9.75), cgRevInput).Children(func() { // cg_reveal.go; p1: pb-3 is 9.75 (was 9.8)
