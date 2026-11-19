@@ -5,16 +5,19 @@
 // Auto-detection also weighs plugin providers, which live in Node's plugin
 // runtime (providerRegistry). They sort last, so Go answers whenever a
 // configured model or a database provider decides the result, and defers
-// to Node when only a plugin provider could. POST /api/tool-model/test is
-// internal/toolanalysis's (B90).
+// to Node when only a plugin provider could — unless Node has just said
+// its plugin registry is empty (SetPluginsEmpty): then the answer is null
+// here too. POST /api/tool-model/test is internal/toolanalysis's (B90).
 package toolmodel
 
 import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"os"
 	"regexp"
 	"strings"
+	"sync/atomic"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -33,6 +36,29 @@ var preferred = map[string][]string{
 var priority = []string{"openai", "anthropic", "google", "openrouter", "custom", "plugin"}
 
 var officialHosts = map[string]bool{"api.openai.com": true, "api.anthropic.com": true, "generativelanguage.googleapis.com": true}
+
+var pluginsEmpty atomic.Pointer[func() bool]
+
+// SetPluginsEmpty installs the check that Node's plugin provider registry
+// is empty (providerRegistry.list() is []): auto-detection that no
+// database provider decides is then null, as Node's loop finds nothing
+// either. Nil, an answer of false, or ALMA_NODE_TOOL_MODEL_PLUGINS=1 keeps
+// deferring to Node.
+func SetPluginsEmpty(f func() bool) {
+	if f == nil {
+		pluginsEmpty.Store(nil)
+		return
+	}
+	pluginsEmpty.Store(&f)
+}
+
+func noPluginProviders() bool {
+	if os.Getenv("ALMA_NODE_TOOL_MODEL_PLUGINS") == "1" {
+		return false
+	}
+	f := pluginsEmpty.Load()
+	return f != nil && (*f)()
+}
 
 // Register adds the group's Go routes.
 func Register(r *router.Registry, db func() *sql.DB) {
@@ -80,8 +106,11 @@ func resolve(db *sql.DB, memory bool) (*jsonx.Object, error) {
 	if err != nil {
 		return nil, err
 	}
-	model, decided := autoDetect(providers)
+	model, decided, pluginsNext := autoDetect(providers)
 	if !decided {
+		if pluginsNext && noPluginProviders() {
+			return result(nil, true), nil // getAutoDetectedToolModel's null
+		}
 		return nil, httpx.ErrDefer // plugin providers decide
 	}
 	return result(model, true), nil
@@ -217,8 +246,9 @@ func rank(typ string) int {
 
 // autoDetect is getAutoDetectedToolModel over the database providers.
 // decided=false when none of them yields a model: Node would go on to its
-// plugin providers (always ranked after these).
-func autoDetect(providers []provider) (model any, decided bool) {
+// plugin providers (always ranked after these), pluginsNext=true; false
+// when this port cannot tell (a base URL it does not parse).
+func autoDetect(providers []provider) (model any, decided, pluginsNext bool) {
 	var cands []provider
 	for _, p := range providers {
 		if p.enabled && p.apiKey != "" && p.typ != "acp" {
@@ -241,7 +271,7 @@ func autoDetect(providers []provider) (model any, decided bool) {
 		}
 		isOfficial, ok := official(p.baseURL)
 		if !ok {
-			return nil, false
+			return nil, false, false
 		}
 		var pick string
 		if isOfficial {
@@ -262,9 +292,9 @@ func autoDetect(providers []provider) (model any, decided bool) {
 		if pick == "" {
 			continue
 		}
-		return p.id + ":" + pick, true
+		return p.id + ":" + pick, true, false
 	}
-	return nil, false
+	return nil, false, true
 }
 
 // knownModels is the string ids of models and availableModels[].id.

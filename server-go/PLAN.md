@@ -13021,6 +13021,70 @@ already proven elsewhere); **2** portable with a narrow callback (Go owns
 the flow, Node answers one call); **3** stays in Node, with the reason.
 Order inside a class is by how many turns it keeps out of Go.
 
+### Re-measured 2026-11-20 (origin/main 18e2d68da)
+
+Measured from one full go-mode contract run's server log (WSL, 585 Go
+turns; built-in providers only, no plugin installed for most tests).
+What is left is no longer whole turns but per-turn callbacks and the
+groups whose state still lives in Node:
+
+- **Turns: done.** 585 streamed in Go, 4 in Node, each a forced edge case
+  (2× `b5:custom-headers-shape`, `provider-unavailable`, `prepare-error`).
+  Subagents: 50 in Go, 0 in Node. Hermes is Go's (ae11c0605).
+- **Go-side fallbacks per run:** `[GoMemoryRetrieval] fallback` 97 (fixed,
+  see below), `[recipes] evaluated in Node` 28, `[GoTaskResolve] taskresolve:
+  node` 4, `[GoTurnRefs]` 2, threads-http "generation running" 3, genctl
+  personal-main 2, Hummingbird / Guide / SkillAnalysis (toolgen) 1 each.
+- **`/__alma_go/*` callbacks per run** (what keeps Node on the hot path):
+  turn/row 2233, personal-host 1995, refs-effect 1124, crystal 961,
+  memory-status 948, threads-rt 776, turn/task-run 722,
+  turn/tool-context/open 583, turn/finish 582, turn/finalize 519,
+  telegram-rt 304, settings-written 286, providers-written 223,
+  team-write 209, plugins 188, turn/compact 136, turn/bash 136,
+  turn/validate 131, turn/task 101, mcp-state 99, proxy/prepare 71.
+
+Ranked (value ÷ size), for "Node only when a plugin needs it":
+
+1. **Memory retrieval with no tool model (done, 2026-11-20).** With query
+   rewriting on and no tool model, toolmodel.Resolve deferred because a
+   plugin provider *might* decide auto-detection, so the whole retrieval
+   went to Node (97 per run, every turn of a user who set no tool model
+   and has no openai/anthropic/google key). It now answers null while
+   Node says its plugin registry is empty (nodebridge's pluginSet, the
+   same word GET /api/providers trusts); this also covers every other
+   toolmodel.Resolve caller (titles, goal, bash gate, ToolSearch, git AI,
+   consult, Telegram detection). Kill switch `ALMA_NODE_TOOL_MODEL_PLUGINS=1`.
+   Found on the way: a retrieval Go defers after its "retrieving"
+   progress (Rewrite, the query embed, a vector mismatch, the search)
+   sends `memory_retrieval_progress` "retrieving" twice, once from Go
+   and once from Node. The defers left after this fix are rare; moving
+   the progress event after the last defer point would close it.
+   Test: TestCtMemoryRewriteNoToolModel (golden recorded in node mode;
+   go mode also proves from the server log that no fallback ran).
+2. **memory-status (next concrete port).** Every memory read and every
+   retrieval asks Node `isReady()` (948 per run). Readiness is
+   `initialized && !error && rebuild != rebuilding`; Go already runs the
+   rebuild (B70) and tells Node each step. Port: Node pushes
+   `{initialized, error}` once after memoryService.initialize (and on a
+   failure), Go keeps the rebuild state it already drives, and asks Node
+   only while it has heard nothing. Small; one contract golden around a
+   rebuild window.
+3. **Per-turn lifecycle: turn/row, finish, finalize, tool-context/open,
+   task-run, compact, bash, validate** (~5000 per run). Node still owns
+   the generation registry entry, tool contexts and the stream row's
+   ledger write. Largest win, largest change: the generation registry
+   and the tool-context hooks must move first (postmortem 011/012 rules
+   apply to every broadcast).
+4. **personal-host (1995), refs-effect (1124), crystal (961),
+   threads-rt (776)**: Node-held runtime state for the personal agent,
+   refs effects, Crystal and the threads realtime fan-out; each a group
+   port of its own.
+5. **recipes (28), taskresolve (4)**: recipe evaluation and the
+   plugin-auth check; small, low traffic.
+6. **Stays in Node (3):** plugin tools/hooks/providers, ACP, local ML
+   (transformers.js embeddings, sherpa/whisper TTS and STT), DOCX/PDF
+   conversion.
+
 | Piece | Where Node is reached | Class | Notes |
 | --- | --- | --- | --- |
 | goModelAdmission: deepseek, azure, openrouter, moonshot, volcengine, zai-coding-plan, kimi-coding-plan, ollama | Task subagents and compaction summaries on these providers run their model loop / summary in Node (`provider-type:*`) | 1 | ai-model.ts's getRawAIModel and server.ts's getAIModel build these the same way, and Go's typedModel already builds them for turns. Ported below ("goModelAdmission widened"). |
@@ -13033,12 +13097,12 @@ Order inside a class is by how many turns it keeps out of Go.
 | PUT /api/threads/:id/goal, the opening turn | setGoalCore → startGoalTurn → Node's generateChatResponse, so the first goal turn streams in Node | 1 | Ported below ("PUT goal's opening turn from Go"), on the continuation's path (62419b567). |
 | Semantic search in /turn/prepare (the activity recorder's relevance path for a non-greeting) | `getRelevantActivityContext(activityStore, activityEmbedder, …)` | 3 | corrected 2026-11-19: ActivityEmbedder is local only (`localEmbeddingService`, transformers.js multilingual-e5-small), so there is no API-embedder case; memory retrieval's embedder is already Go's (retrieveMemoriesInGo). |
 | MCP tool schemas | prepare sends each MCP tool's definition | 1, not worth it alone | re-checked 2026-11-19: jsonSchemaToZod → zod → JSON Schema is pure and Go could mirror it against a recorded golden, but Node still builds every MCP tool object (getMCPToolSet: the catalog, wrapToolsWithHooks, execute), so a Go-built declaration saves only the bridge bytes. Node cannot tell whether Go's build matches its own without serializing and hashing its definition, which is the work being saved. No turn moves; do it together with moving the MCP tool set out of Node's catalog. |
-| Models without function calling (`b3:no-function-calling`) | Node adopts the turn (hermesToolMiddleware) | 1, deferred (re-checked 2026-11-19) | still the only stream blocker left for database providers (goTurnStreamBlocker). @ai-sdk-tool/parser 5.1.4's dist is ~15k lines (the hermes protocol's system prompt, rjson, schema coercion, a streaming XML tool-call parser); the system prompt and tool-call text would have to match byte for byte, and unlike a callback a stream cannot fall back mid-turn once Go has sent deltas. Only a user-unchecked function-calling capability reaches it, so the turn share stays low: keep it in Node until the parser has a contract golden of its own (recorded prompt + chunked XML replies). |
+| Models without function calling (`b3:no-function-calling`) | Node adopted the turn (hermesToolMiddleware) | 1 → done (ae11c0605, "Hermes (no-function-calling) result" below) | still the only stream blocker left for database providers (goTurnStreamBlocker). @ai-sdk-tool/parser 5.1.4's dist is ~15k lines (the hermes protocol's system prompt, rjson, schema coercion, a streaming XML tool-call parser); the system prompt and tool-call text would have to match byte for byte, and unlike a callback a stream cannot fall back mid-turn once Go has sent deltas. Only a user-unchecked function-calling capability reaches it, so the turn share stays low: keep it in Node until the parser has a contract golden of its own (recorded prompt + chunked XML replies). |
 | recordError | /turn/trace rebuilds the JS error for agentTracingService | 2 → done | Ported below ("turn error trace"): Go writes the op's error_name / error_message from the raw stream error and its TurnError; Node keeps the rejection ledger. |
 | Transport cut mid-stream (TurnError for a body cut off) | Go's `unexpected EOF` / ECONNRESET reached Node as a plain error: not retried, generation_error with a stack | 2 → done | Ported below ("turn cut error"): Go maps it to undici's `TypeError: terminated` and captures it the way readUIMessageStream's onError does. |
 | Pre-stream 4xx / RetryError detail (op row) | TurnError has no requestBodyValues; deserializeError leaves lastError a plain object | 2 → done | Ported below ("turn error detail"): Go sends the request body, and Node rebuilds lastError as an Error. |
 | rearview (provider visit, turn end) | Node memory ledger, Node its only writer | 2 → done | Go owns the ledger (go-bridge(rearview ledger)); Node's turns, subagents and support sessions forward their marks over `/__alma_go/rearview-node`. |
-| Telegram `handleUpdate` preprocessing | telegram-rt ops | 2 (slices 1–5d done) | Moved slice by slice ("Telegram handleUpdate in Go" below): callback_query routing, the group ledger (state.json), owner learning, the detection queue, reactions, emotion and sticker indexing, the private chat logs, all media downloads and emitDetected's text and voice branches (5d) are Go's with its state and next steps. Voice transcription needs the local whisper/sherpa runtime (3). |
+| Telegram `handleUpdate` preprocessing | telegram-rt ops | 2 → slices 1–5d done; what is left is voice transcription (3) | Moved slice by slice ("Telegram handleUpdate in Go" below): callback_query routing, the group ledger (state.json), owner learning, the detection queue, reactions, emotion and sticker indexing, the private chat logs, all media downloads and emitDetected's text and voice branches (5d) are Go's with its state and next steps. Voice transcription needs the local whisper/sherpa runtime (3). |
 | Presentation create / render tools | tools/presentation.ts in Node, through /turn/tool | 1 (low value) / 3 | re-checked 2026-11-19: the turn is already Go's (the tools run as a /turn/tool callback), so porting moves no turn. PresentationValidate (validation.ts, pure) and PresentationCreate (a mirror of the zod presentationSchema, schema.ts) are class 1 but only save the callback; Upsert, Render and Review need pptxgenjs (compiler.ts), LibreOffice and the vision model (3). The catalog tools are Go's already (native_presentation.go). |
 | ACP: subagent sessions, approval/question dialogs, tool part store | cleanupSessionForProvider, /__alma_go/acp-hooks, /turn/acp-continue | 2 (low value) / 3 | re-checked 2026-11-19: turns' agents are Go's (B102), and approval/question already go to Go's toolapproval/userquestion when those groups are on (the hooks are only their fallback). Left: message-content (Node saves the tool part's row and broadcasts message_updated), reported-window and effort-levels (Node's in-memory caches its context-window and model-picker code read), cancel-questions (the fallback's), acp-continue (Node saves the continuation row with the turn's insert options). Each is one call per tool result or turn and moves no turn; they go when Node's readers of those caches and its row writes do. ACP Task subagents (agentExecutor → acp-session-manager.ts, a second process manager in Node) are class 3 with the subagent loop: see the plugin/ACP admission row. |
 | TTS (Read Aloud, Telegram voice) | tts group | 3 | sherpa-onnx-node and the MLX engine workers (native runtimes). |

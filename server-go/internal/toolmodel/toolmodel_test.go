@@ -70,3 +70,37 @@ func TestOfficial(t *testing.T) {
 		t.Error("nil is official")
 	}
 }
+
+func TestNoPluginProviders(t *testing.T) {
+	reg, db := setup(t)
+	empty := true
+	SetPluginsEmpty(func() bool { return empty })
+	t.Cleanup(func() { SetPluginsEmpty(nil) })
+	// No provider at all and no plugin provider: Node's loop finds nothing.
+	for _, path := range []string{"/api/tool-model", "/api/tool-model/memory"} {
+		if got := jsonx.MarshalString(routetest.Obj(t, reg, "GET", path, "", 200)); got != `{"model":null,"isAutoDetected":true}` {
+			t.Fatal(path, got)
+		}
+	}
+	// A database provider without a preferred model decides nothing either.
+	db.Exec(`INSERT INTO providers (id, type, api_key, created_at) VALUES ('ds', 'deepseek', 'k', '2024-01-02')`)
+	if res, err := Resolve(db, true); err != nil || jsonx.MarshalString(res) != `{"model":null,"isAutoDetected":true}` {
+		t.Fatal(res, err)
+	}
+	// A registry Node did not say is empty: its plugin providers decide.
+	empty = false
+	if _, err := Resolve(db, false); !errors.Is(err, httpx.ErrDefer) {
+		t.Fatal("must defer while plugin providers may exist")
+	}
+	empty = true
+	t.Setenv("ALMA_NODE_TOOL_MODEL_PLUGINS", "1")
+	if _, err := Resolve(db, false); !errors.Is(err, httpx.ErrDefer) {
+		t.Fatal("ALMA_NODE_TOOL_MODEL_PLUGINS=1 must defer")
+	}
+	t.Setenv("ALMA_NODE_TOOL_MODEL_PLUGINS", "")
+	// A base URL this port does not parse still defers.
+	db.Exec(`INSERT INTO providers (id, type, api_key, base_url, created_at) VALUES ('odd', 'openai', 'k', 'https://user@host', '2024-01-09')`)
+	if _, err := Resolve(db, false); !errors.Is(err, httpx.ErrDefer) {
+		t.Fatal("unparsed base URL must defer")
+	}
+}

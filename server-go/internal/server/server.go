@@ -332,6 +332,13 @@ func New(cfg Config) *Server {
 	s.Child = nodechild.New(cfg.Child)
 	s.Proxy = proxy.New(s.Child.Addr, s.waitReady)
 	s.Bridge = nodebridge.New(s.Child.Addr, s.Secret)
+	// Tool-model auto-detection that no database provider decides is null
+	// while Node's plugin provider registry is empty (toolmodel).
+	toolmodel.SetPluginsEmpty(func() bool {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		return s.Bridge.PluginProvidersEmpty(ctx)
+	})
 
 	s.Health = &health.Service{DB: s.DB, Ready: s.Child.Ready}
 	s.SettingsW = &wshub.Channel{

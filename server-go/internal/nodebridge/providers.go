@@ -52,6 +52,20 @@ func (c *Client) PluginProviders(ctx context.Context) ([]any, error) {
 	return c.list(ctx, "/__alma_go/plugin-providers")
 }
 
+// PluginProvidersEmpty reports that Node's plugin provider registry is
+// empty (its count, not getPluginProvidersForAPI's filtered list): from
+// the last word Node gave while still fresh, else by asking. An error is
+// false (not known empty).
+func (c *Client) PluginProvidersEmpty(ctx context.Context) bool {
+	if c.plugins.knownEmpty(time.Now()) {
+		return true
+	}
+	if _, err := c.list(ctx, "/__alma_go/plugin-providers"); err != nil {
+		return false
+	}
+	return c.plugins.knownEmpty(time.Now())
+}
+
 // PluginModels returns what GET /api/models lists for the plugin providers.
 func (c *Client) PluginModels(ctx context.Context) ([]any, error) {
 	return c.list(ctx, "/__alma_go/plugin-models")

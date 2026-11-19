@@ -1,0 +1,8 @@
+/api/tool-model: model=<nil> isAutoDetected=true
+/api/tool-model/memory: model=<nil> isAutoDetected=true
+completed: true
+stages: retrieving,ready
+first retrieved is the memory: true
+rewrite requests: 0
+memory in the turn's instructions: true
+accessCount: 1
