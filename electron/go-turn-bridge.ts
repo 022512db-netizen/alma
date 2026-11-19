@@ -717,6 +717,39 @@ export function goTurnToolBlocker(tools: Record<string, any> | undefined, builtI
 }
 
 /**
+ * go-bridge(turns) b3: whether a JSON schema uses "patternProperties"
+ * anywhere. The hermes middleware's input coercion runs those keys as JS
+ * regexes, which Go's RE2 may not express, so such turns stay in Node.
+ */
+export function goTurnSchemaDeclaresPatternProperties(schema: unknown, depth = 0): boolean {
+    if (depth > 64 || !schema || typeof schema !== 'object') return false;
+    if (Array.isArray(schema)) return schema.some((v) => goTurnSchemaDeclaresPatternProperties(v, depth + 1));
+    for (const [k, v] of Object.entries(schema as Record<string, unknown>)) {
+        if (k === 'patternProperties') return true;
+        if (goTurnSchemaDeclaresPatternProperties(v, depth + 1)) return true;
+    }
+    return false;
+}
+
+/**
+ * go-bridge(turns) b3: what keeps a hermes-wrapped turn (tools, no native
+ * function calling) in Node: a tool schema that cannot be converted, or one
+ * with patternProperties.
+ */
+export async function goTurnHermesBlocker(tools: Record<string, any>): Promise<string | null> {
+    for (const t of Object.values(tools)) {
+        let schema: unknown;
+        try {
+            schema = await asSchema(t?.inputSchema).jsonSchema;
+        } catch {
+            return 'b3:no-function-calling';
+        }
+        if (goTurnSchemaDeclaresPatternProperties(schema)) return 'b3:no-function-calling:pattern-properties';
+    }
+    return null;
+}
+
+/**
  * One tool's definition as the model sees it (no execute closure). B7: with
  * `safetyMode` (Go calls MCP directly this turn), an MCP tool carries
  * `mcp: {server, tool | resource, safetyMode}`.
@@ -805,6 +838,7 @@ function preparedForWire(prepared: PreparedTurnRequest, perfOffsetMs: number, ap
         disableParallelToolCalls: prepared.disableParallelToolCalls === true,
         hasSummaryModel: !!prepared.summaryAiModel,
         aihubmixResponses: prepared.aihubmixResponses === true,
+        hermesToolMiddleware: prepared.hermesToolMiddleware === true,
         // B102: an ACP turn's agent (the Go server spawns it).
         ...(prepared.acp ? { acp: toWire(prepared.acp) } : {}),
         ...(prepared.plugin ? { plugin: toWire(prepared.plugin) } : {}),

@@ -13526,3 +13526,25 @@ Go's (B19).
   list. Unit tests: TestRecentGroupImages (window edge, /i, Kelvin sign,
   UTF-16 order, the cut) and TestDetectedTextAndVoiceKillSwitch.
 
+
+## Hermes (no-function-calling) result
+
+`b3:no-function-calling` no longer keeps a turn in Node. `internal/hermes`
+ports the parts of @ai-sdk-tool/parser 5.1.4 that Alma's streaming turns
+use: the Hermes system prompt (with input examples), the prompt conversion
+(tool calls to `<tool_call>` text, tool results and approvals to
+`<tool_response>` user text), the Hermes stream parser, the bare-JSON
+stream recovery, RJSON, argument coercion and the prototype-key policy.
+runner.go wraps the DB model with it when Node sends
+`hermesToolMiddleware: true`.
+- Kept in Node: a tool schema with `patternProperties`
+  (`b3:no-function-calling:pattern-properties`), a schema that `asSchema`
+  cannot convert, and every turn under the kill switch
+  `ALMA_NODE_HERMES=1`. Generate calls and a forced toolChoice
+  (tool/required) return `hermes.ErrUnsupported`; Alma's turns send
+  neither.
+- Tests: `TestTurnHermes` (golden recorded in node mode; it passes in go
+  and go-proxy, and under the kill switch the turn stays in Node).
+  `internal/hermes` checks its middleware against a corpus recorded from
+  the real library (`testdata/gen-middleware.mjs`, 24 cases), and RJSON
+  against `TestRjsonCorpus`.

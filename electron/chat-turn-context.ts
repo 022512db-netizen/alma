@@ -216,6 +216,8 @@ export interface PreparedTurnRequest {
     summaryIsTurnModel?: boolean;
     /** go-bridge(turns) B101: an aihubmix model goes over Responses (getAIModel's useResponsesApi); set by goTurnStreamBlocker. */
     aihubmixResponses?: boolean;
+    /** go-bridge(turns) b3: getAIModel wraps the model in hermesToolMiddleware (tools, no native function calling); set by goTurnStreamBlocker. */
+    hermesToolMiddleware?: boolean;
     /** UI history the request was built from (after pre-send compaction); mid-turn compaction marks rows of it. */
     uiMessagesForCompaction: UIMessage[];
     turnVisionInput: boolean | undefined;

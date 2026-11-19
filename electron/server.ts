@@ -452,7 +452,7 @@ import {
 import { builtinToolKey, HASHLINE_EDIT_KEY } from './turn-tools';
 import { buildTurnToolKeys, goTurnCatalog, turnToolKeys, useGoTurnToolKeys, type TurnToolKeysRequest } from './turn-tool-keys';
 import { normalizeToolSchemas } from './turn-tools-schema';
-import { GoTurnBridge, goClaimAgrees, goTurnCustomHeadersBlocks, goTurnCustomHeadersPortable, goTurnNoBaseURLBlocks, goTurnProxyPortBlocks, publicProviderConfig, goTurnToolBlocker, registerGoTurnBridgeRoutes, toolSchemas, type GoRowRequest, type GoSteeringTake, type GoStreamSettings, type GoTurnHost } from './go-turn-bridge';
+import { GoTurnBridge, goClaimAgrees, goTurnHermesBlocker, goTurnCustomHeadersBlocks, goTurnCustomHeadersPortable, goTurnNoBaseURLBlocks, goTurnProxyPortBlocks, publicProviderConfig, goTurnToolBlocker, registerGoTurnBridgeRoutes, toolSchemas, type GoRowRequest, type GoSteeringTake, type GoStreamSettings, type GoTurnHost } from './go-turn-bridge';
 import { compactionArchiveEnabled, compactionArchiveRoot } from './compaction-archive';
 import type {
     AdoptedTurn,
@@ -17433,7 +17433,17 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             // B6: a catalog over 40 with no initial set gets streamTurn's
             // PM-011 fallback set in beginStream (guardActiveToolsInvariant).
             const caps = await resolveModelCapabilities(prepared.providerId, prepared.modelId);
-            if (caps.functionCalling !== true) return 'b3:no-function-calling';
+            if (caps.functionCalling !== true) {
+                // b3: getAIModel wraps this model in hermesToolMiddleware; Go
+                // wraps it the same way (server-go/internal/hermes), except
+                // a schema with patternProperties (its JS regexes may not
+                // compile in Go). ALMA_NODE_HERMES=1 keeps every such turn here.
+                if (process.env.ALMA_NODE_HERMES === '1') return 'b3:no-function-calling';
+                const hermesBlock = await goTurnHermesBlocker(tools);
+                if (hermesBlock) return hermesBlock;
+                prepared.hermesToolMiddleware = true;
+                console.log(`[GoTurn] ${prepared.modelId} has no native function calling: its tool-call middleware (hermes) streams in Go`);
+            }
         }
         return null;
     }

@@ -1,0 +1,10434 @@
+[
+ {
+  "in": "{}",
+  "out": "{}",
+  "ok": true,
+  "rout": "{}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[]",
+  "out": "[]",
+  "ok": true,
+  "rout": "[]",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":1}",
+  "out": "{\"a\":1}",
+  "ok": true,
+  "rout": "{\"a\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[1,2,3]",
+  "out": "[1,2,3]",
+  "ok": true,
+  "rout": "[1,2,3]",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":{\"b\":[1,{\"c\":null}]}}",
+  "out": "{\"a\":{\"b\":[1,{\"c\":null}]}}",
+  "ok": true,
+  "rout": "{\"a\":{\"b\":[1,{\"c\":null}]}}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "true",
+  "out": "true",
+  "ok": true,
+  "rout": "true",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "false",
+  "out": "false",
+  "ok": true,
+  "rout": "false",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "null",
+  "out": "null",
+  "ok": true,
+  "rout": "null",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\"str\"",
+  "out": "\"str\"",
+  "ok": true,
+  "rout": "\"str\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "0",
+  "out": "0",
+  "ok": true,
+  "rout": "0",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "-1",
+  "out": "-1",
+  "ok": true,
+  "rout": "-1",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "1.5",
+  "out": "1.5",
+  "ok": true,
+  "rout": "1.5",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "1e10",
+  "out": "10000000000",
+  "ok": true,
+  "rout": "10000000000",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "1E-7",
+  "out": "1e-7",
+  "ok": true,
+  "rout": "1e-7",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "-0",
+  "out": "0",
+  "ok": true,
+  "rout": "0",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "-0.0",
+  "out": "0",
+  "ok": true,
+  "rout": "0",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "0.0000001",
+  "out": "1e-7",
+  "ok": true,
+  "rout": "1e-7",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "1e21",
+  "out": "1e+21",
+  "ok": true,
+  "rout": "1e+21",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "1e-7",
+  "out": "1e-7",
+  "ok": true,
+  "rout": "1e-7",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "123456789012345678901234567890",
+  "out": "1.2345678901234568e+29",
+  "ok": true,
+  "rout": "1.2345678901234568e+29",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\": \"b\", \"c\": [true, false, null]}",
+  "out": "{\"a\":\"b\",\"c\":[true,false,null]}",
+  "ok": true,
+  "rout": "{\"a\":\"b\",\"c\":[true,false,null]}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "  {\"a\" : 1 }  ",
+  "out": "{\"a\":1}",
+  "ok": true,
+  "rout": "{\"a\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\n\t{\"a\":\r\n1}\n",
+  "out": "{\"a\":1}",
+  "ok": true,
+  "rout": "{\"a\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"name\":\"get_weather\",\"arguments\":{\"location\":\"Tokyo\",\"unit\":\"celsius\"}}",
+  "out": "{\"name\":\"get_weather\",\"arguments\":{\"location\":\"Tokyo\",\"unit\":\"celsius\"}}",
+  "ok": true,
+  "rout": "{\"name\":\"get_weather\",\"arguments\":{\"location\":\"Tokyo\",\"unit\":\"celsius\"}}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[[[[[]]]]]",
+  "out": "[[[[[]]]]]",
+  "ok": true,
+  "rout": "[[[[[]]]]]",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[{}, [], \"\", 0]",
+  "out": "[{},[],\"\",0]",
+  "ok": true,
+  "rout": "[{},[],\"\",0]",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"\":\"\"}",
+  "out": "{\"\":\"\"}",
+  "ok": true,
+  "rout": "{\"\":\"\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"\": 1, \" \": 2}",
+  "out": "{\"\":1,\" \":2}",
+  "ok": true,
+  "rout": "{\"\":1,\" \":2}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "'abc'",
+  "out": "\"abc\"",
+  "ok": true,
+  "rout": "\"abc\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{'a': 'b'}",
+  "out": "{\"a\":\"b\"}",
+  "ok": true,
+  "rout": "{\"a\":\"b\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{'a': \"b\"}",
+  "out": "{\"a\":\"b\"}",
+  "ok": true,
+  "rout": "{\"a\":\"b\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\": 'it\\'s'}",
+  "out": "{\"a\":\"it's\"}",
+  "ok": true,
+  "rout": "{\"a\":\"it's\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "'say \"hi\"'",
+  "out": "\"say \\\"hi\\\"\"",
+  "ok": true,
+  "rout": "\"say \\\"hi\\\"\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "'a\\\"b'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'\\''",
+  "out": "\"'\"",
+  "ok": true,
+  "rout": "\"'\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "''",
+  "out": "\"\"",
+  "ok": true,
+  "rout": "\"\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "'\\n\\t\\r\\b\\f\\\\\\/'",
+  "out": "\"\\n\\t\\r\\b\\f\\\\/\"",
+  "ok": true,
+  "rout": "\"\\n\\t\\r\\b\\f\\\\/\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "'\\u0041\\u00e9'",
+  "out": "\"Aé\"",
+  "ok": true,
+  "rout": "\"Aé\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "'\\/'",
+  "out": "\"/\"",
+  "ok": true,
+  "rout": "\"/\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "'a\\/b\\\\c'",
+  "out": "\"a/b\\\\c\"",
+  "ok": true,
+  "rout": "\"a/b\\\\c\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "'\\x41'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'\\0'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'unterminated",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{'k': 'v', 'k2': 'v2',}",
+  "out": "{\"k\":\"v\",\"k2\":\"v2\"}",
+  "ok": true,
+  "rout": "{\"k\":\"v\",\"k2\":\"v2\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "'a\nb'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'tab\there'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'\\\\'",
+  "out": "\"\\\\\"",
+  "ok": true,
+  "rout": "\"\\\\\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "'\\\\\\''",
+  "out": "\"\\\\'\"",
+  "ok": true,
+  "rout": "\"\\\\'\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "'\"'",
+  "out": "\"\\\"\"",
+  "ok": true,
+  "rout": "\"\\\"\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "'\\\"'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\n\\t\\r\\b\\f\\\\\\/\\\"\"",
+  "out": "\"\\n\\t\\r\\b\\f\\\\/\\\"\"",
+  "ok": true,
+  "rout": "\"\\n\\t\\r\\b\\f\\\\/\\\"\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\"\\u0041\"",
+  "out": "\"A\"",
+  "ok": true,
+  "rout": "\"A\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\"\\u00e9\\u4e2d\"",
+  "out": "\"é中\"",
+  "ok": true,
+  "rout": "\"é中\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\"\\uD83D\\uDE00\"",
+  "out": "\"😀\"",
+  "ok": true,
+  "rout": "\"😀\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\"\\ud83d\\ude00\"",
+  "out": "\"😀\"",
+  "ok": true,
+  "rout": "\"😀\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\"\\uD83D\"",
+  "out": "\"�\"",
+  "ok": true,
+  "rout": "\"�\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\"\\uDE00\"",
+  "out": "\"�\"",
+  "ok": true,
+  "rout": "\"�\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\"\\uD83Dx\"",
+  "out": "\"�x\"",
+  "ok": true,
+  "rout": "\"�x\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\"\\uDE00\\uD83D\"",
+  "out": "\"��\"",
+  "ok": true,
+  "rout": "\"��\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\"\\uD83D\\uD83D\\uDE00\"",
+  "out": "\"�😀\"",
+  "ok": true,
+  "rout": "\"�😀\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\"a\\uD83D\\u0041\"",
+  "out": "\"a�A\"",
+  "ok": true,
+  "rout": "\"a�A\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\"\\u12\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\u12G4\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\x41\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\'\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\a\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\0\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"abc",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"a\nb\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"a\tb\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"a\u0001b\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"a\u001fb\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"ab\"",
+  "out": "\"ab\"",
+  "ok": true,
+  "rout": "\"ab\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\"a b\"",
+  "out": "\"a b\"",
+  "ok": true,
+  "rout": "\"a b\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\"a b\"",
+  "out": "\"a b\"",
+  "ok": true,
+  "rout": "\"a b\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\" \"",
+  "out": "\" \"",
+  "ok": true,
+  "rout": "\" \"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\"﻿\"",
+  "out": "\"﻿\"",
+  "ok": true,
+  "rout": "\"﻿\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\"emoji 😀 中文\"",
+  "out": "\"emoji 😀 中文\"",
+  "ok": true,
+  "rout": "\"emoji 😀 中文\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\"é\"",
+  "out": "\"é\"",
+  "ok": true,
+  "rout": "\"é\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\"\\u0000\"",
+  "out": "\"\\u0000\"",
+  "ok": true,
+  "rout": "\"\\u0000\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\"\\u001f\"",
+  "out": "\"\\u001f\"",
+  "ok": true,
+  "rout": "\"\\u001f\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\"\\u2028\"",
+  "out": "\" \"",
+  "ok": true,
+  "rout": "\" \"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\"<script>&amp;</script>\"",
+  "out": "\"<script>&amp;</script>\"",
+  "ok": true,
+  "rout": "\"<script>&amp;</script>\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\"'\"",
+  "out": "\"'\"",
+  "ok": true,
+  "rout": "\"'\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{a: 1}",
+  "out": "{\"a\":1}",
+  "ok": true,
+  "rout": "{\"a\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{a: b}",
+  "out": "{\"a\":\"b\"}",
+  "ok": true,
+  "rout": "{\"a\":\"b\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{a-b: c.d}",
+  "out": "{\"a-b\":\"c.d\"}",
+  "ok": true,
+  "rout": "{\"a-b\":\"c.d\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{$x: _y}",
+  "out": "{\"$x\":\"_y\"}",
+  "ok": true,
+  "rout": "{\"$x\":\"_y\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{a: hello world}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{a: +1}",
+  "out": "{\"a\":\"+1\"}",
+  "ok": true,
+  "rout": "{\"a\":\"+1\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{a: .5}",
+  "out": "{\"a\":\".5\"}",
+  "ok": true,
+  "rout": "{\"a\":\".5\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{a: 5.}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{a: 1.5.3}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{a: Infinity}",
+  "out": "{\"a\":\"Infinity\"}",
+  "ok": true,
+  "rout": "{\"a\":\"Infinity\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{a: -Infinity}",
+  "out": "{\"a\":\"-Infinity\"}",
+  "ok": true,
+  "rout": "{\"a\":\"-Infinity\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{a: NaN}",
+  "out": "{\"a\":\"NaN\"}",
+  "ok": true,
+  "rout": "{\"a\":\"NaN\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{a: undefined}",
+  "out": "{\"a\":\"undefined\"}",
+  "ok": true,
+  "rout": "{\"a\":\"undefined\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{a: 0x1F}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{a: 0b101}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{a: 1_000}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{a: 007}",
+  "out": "{\"a\":7}",
+  "ok": true,
+  "rout": "{\"a\":7}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{a: 00}",
+  "out": "{\"a\":0}",
+  "ok": true,
+  "rout": "{\"a\":0}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{a: -}",
+  "out": "{\"a\":\"-\"}",
+  "ok": true,
+  "rout": "{\"a\":\"-\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{a: -abc}",
+  "out": "{\"a\":\"-abc\"}",
+  "ok": true,
+  "rout": "{\"a\":\"-abc\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{a: --1}",
+  "out": "{\"a\":\"--1\"}",
+  "ok": true,
+  "rout": "{\"a\":\"--1\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{a: 1e}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{a: 1e+}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{a: 1.e5}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{a: 1e5.5}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{a: trueish}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{a: nullx}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{a: truefalse}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{true: 1}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{null: 1}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{1: 2}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{-1: 2}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{a/b: c}",
+  "out": "{\"a/b\":\"c\"}",
+  "ok": true,
+  "rout": "{\"a/b\":\"c\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{a\\b: c}",
+  "out": "{\"a\\\\b\":\"c\"}",
+  "ok": true,
+  "rout": "{\"a\\\\b\":\"c\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{a#b: c}",
+  "out": "{\"a#b\":\"c\"}",
+  "ok": true,
+  "rout": "{\"a#b\":\"c\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{a?: b!}",
+  "out": "{\"a?\":\"b!\"}",
+  "ok": true,
+  "rout": "{\"a?\":\"b!\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{a|b&c%d^e: *}",
+  "out": "{\"a|b&c%d^e\":\"*\"}",
+  "ok": true,
+  "rout": "{\"a|b&c%d^e\":\"*\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{a@b: c}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{a~b: c}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{a=b}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{a;b}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{a: (b)}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{a: <b>}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{a: `b`}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{é: 1}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{a: é}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{中: 1}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "abc",
+  "out": "\"abc\"",
+  "ok": true,
+  "rout": "\"abc\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "abc def",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "+",
+  "out": "\"+\"",
+  "ok": true,
+  "rout": "\"+\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "-",
+  "out": "\"-\"",
+  "ok": true,
+  "rout": "\"-\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": ".",
+  "out": "\".\"",
+  "ok": true,
+  "rout": "\".\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "/",
+  "out": "\"/\"",
+  "ok": true,
+  "rout": "\"/\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\\",
+  "out": "\"\\\\\"",
+  "ok": true,
+  "rout": "\"\\\\\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "#",
+  "out": "\"#\"",
+  "ok": true,
+  "rout": "\"#\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "?",
+  "out": "\"?\"",
+  "ok": true,
+  "rout": "\"?\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "Infinity",
+  "out": "\"Infinity\"",
+  "ok": true,
+  "rout": "\"Infinity\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "NaN",
+  "out": "\"NaN\"",
+  "ok": true,
+  "rout": "\"NaN\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "undefined",
+  "out": "\"undefined\"",
+  "ok": true,
+  "rout": "\"undefined\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "True",
+  "out": "\"True\"",
+  "ok": true,
+  "rout": "\"True\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "FALSE",
+  "out": "\"FALSE\"",
+  "ok": true,
+  "rout": "\"FALSE\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "Null",
+  "out": "\"Null\"",
+  "ok": true,
+  "rout": "\"Null\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "nul",
+  "out": "\"nul\"",
+  "ok": true,
+  "rout": "\"nul\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "tru",
+  "out": "\"tru\"",
+  "ok": true,
+  "rout": "\"tru\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "truex",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "null null",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":1} {\"b\":2}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "[1] [2]",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1 2",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\": True}",
+  "out": "{\"a\":\"True\"}",
+  "ok": true,
+  "rout": "{\"a\":\"True\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[1,]",
+  "out": "[1]",
+  "ok": true,
+  "rout": "[1]",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[1, ]",
+  "out": "[1]",
+  "ok": true,
+  "rout": "[1]",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[1,,]",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "[,]",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "[,1]",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "[1,,2]",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":1,}",
+  "out": "{\"a\":1}",
+  "ok": true,
+  "rout": "{\"a\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":1 , }",
+  "out": "{\"a\":1}",
+  "ok": true,
+  "rout": "{\"a\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{,}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{,\"a\":1}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":1,,}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "[1,/*c*/]",
+  "out": "[1]",
+  "ok": true,
+  "rout": "[1]",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[1, // c\n]",
+  "out": "[1]",
+  "ok": true,
+  "rout": "[1]",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":[1,2,],}",
+  "out": "{\"a\":[1,2]}",
+  "ok": true,
+  "rout": "{\"a\":[1,2]}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[[],]",
+  "out": "[[]]",
+  "ok": true,
+  "rout": "[[]]",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[{},]",
+  "out": "[{}]",
+  "ok": true,
+  "rout": "[{}]",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "1,]",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ",",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ",]",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "[1,}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":1,]",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "[,,]",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "[1,2,3,,,]",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{a:1,b:2,}",
+  "out": "{\"a\":1,\"b\":2}",
+  "ok": true,
+  "rout": "{\"a\":1,\"b\":2}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[ , ]",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "// c\n{\"a\":1}",
+  "out": "{\"a\":1}",
+  "ok": true,
+  "rout": "{\"a\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":1} // c\n",
+  "out": "{\"a\":1}",
+  "ok": true,
+  "rout": "{\"a\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":1} // c",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/* c */ {\"a\":1}",
+  "out": "{\"a\":1}",
+  "ok": true,
+  "rout": "{\"a\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":/* c */1}",
+  "out": "{\"a\":1}",
+  "ok": true,
+  "rout": "{\"a\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":1/* c */}",
+  "out": "{\"a\":1}",
+  "ok": true,
+  "rout": "{\"a\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{/*x*/\"a\"/*y*/:/*z*/1/*w*/}",
+  "out": "{\"a\":1}",
+  "ok": true,
+  "rout": "{\"a\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "/**/1",
+  "out": "1",
+  "ok": true,
+  "rout": "1",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "/***/1",
+  "out": "1",
+  "ok": true,
+  "rout": "1",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "/*/1",
+  "out": "\"/*/1\"",
+  "ok": true,
+  "rout": "\"/*/1\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "/* unterminated",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1 /* x",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "// only\n",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "// only",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "//\n1",
+  "out": "1",
+  "ok": true,
+  "rout": "1",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "1//c\r\n",
+  "out": "1",
+  "ok": true,
+  "rout": "1",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "1//c\r",
+  "out": "1",
+  "ok": true,
+  "rout": "1",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "//c \n1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "//c x\n1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\"://c\n1}",
+  "out": "{\"a\":1}",
+  "ok": true,
+  "rout": "{\"a\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":1}//",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":1}/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\": 1 /* nested /* c */ */}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/* a */ /* b */ [/* c */]",
+  "out": "[]",
+  "ok": true,
+  "rout": "[]",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "#comment\n1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{a: b//c\n}",
+  "out": "{\"a\":\"b//c\"}",
+  "ok": true,
+  "rout": "{\"a\":\"b//c\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{a: b/*c*/}",
+  "out": "{\"a\":\"b/*c*/\"}",
+  "ok": true,
+  "rout": "{\"a\":\"b/*c*/\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{a: b /*c*/}",
+  "out": "{\"a\":\"b\"}",
+  "ok": true,
+  "rout": "{\"a\":\"b\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[1]// ",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "//a\r\n//b\n2",
+  "out": "2",
+  "ok": true,
+  "rout": "2",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": " ",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\n",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "[",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "]",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ":",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":1,",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "[1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "[1,",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "[1,2",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\" 1}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\"::1}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{:1}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":1 \"b\":2}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "[1 2]",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{1:2}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{true:1}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{[1]:2}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{{}:1}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "[:]",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "[}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{]",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":,}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "[1,:2]",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":1}}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "[1]]",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":1},",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":{\"b\":1}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "<tool_call>",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":1}<x>",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "null,",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "tru e",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":1}\u0000",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\u0000",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\" :1}",
+  "out": "{\"a\":1}",
+  "ok": true,
+  "rout": "{\"a\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "﻿{\"a\":1}",
+  "out": "{\"a\":1}",
+  "ok": true,
+  "rout": "{\"a\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "　[1] ",
+  "out": "[1]",
+  "ok": true,
+  "rout": "[1]",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\u000b1\f",
+  "out": "1",
+  "ok": true,
+  "rout": "1",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "᠎1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "​1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":1;}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":1}\n\n\n",
+  "out": "{\"a\":1}",
+  "ok": true,
+  "rout": "{\"a\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\"unterminated",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1e309",
+  "out": "null",
+  "ok": true,
+  "rout": "null",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "-1e309",
+  "out": "null",
+  "ok": true,
+  "rout": "null",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "1e-400",
+  "out": "0",
+  "ok": true,
+  "rout": "0",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "-1e-400",
+  "out": "0",
+  "ok": true,
+  "rout": "0",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "1.7976931348623157e308",
+  "out": "1.7976931348623157e+308",
+  "ok": true,
+  "rout": "1.7976931348623157e+308",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "1.7976931348623159e308",
+  "out": "null",
+  "ok": true,
+  "rout": "null",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "5e-324",
+  "out": "5e-324",
+  "ok": true,
+  "rout": "5e-324",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "2.4703282292062328e-324",
+  "out": "5e-324",
+  "ok": true,
+  "rout": "5e-324",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "0.1",
+  "out": "0.1",
+  "ok": true,
+  "rout": "0.1",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "0.30000000000000004",
+  "out": "0.30000000000000004",
+  "ok": true,
+  "rout": "0.30000000000000004",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "9007199254740993",
+  "out": "9007199254740992",
+  "ok": true,
+  "rout": "9007199254740992",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "1e+2",
+  "out": "100",
+  "ok": true,
+  "rout": "100",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "1E+02",
+  "out": "100",
+  "ok": true,
+  "rout": "100",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "-1.5e-3",
+  "out": "-0.0015",
+  "ok": true,
+  "rout": "-0.0015",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[1e400, -1e400, 0, -0]",
+  "out": "[null,null,0,0]",
+  "ok": true,
+  "rout": "[null,null,0,0]",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"n\": -0}",
+  "out": "{\"n\":0}",
+  "ok": true,
+  "rout": "{\"n\":0}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "12345678901234567890",
+  "out": "12345678901234567000",
+  "ok": true,
+  "rout": "12345678901234567000",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "0.000001",
+  "out": "0.000001",
+  "ok": true,
+  "rout": "0.000001",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "1e20",
+  "out": "100000000000000000000",
+  "ok": true,
+  "rout": "100000000000000000000",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "100e19",
+  "out": "1e+21",
+  "ok": true,
+  "rout": "1e+21",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "123.456e-2",
+  "out": "1.23456",
+  "ok": true,
+  "rout": "1.23456",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[-0.0e0]",
+  "out": "[0]",
+  "ok": true,
+  "rout": "[0]",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "1.0",
+  "out": "1",
+  "ok": true,
+  "rout": "1",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "1.50",
+  "out": "1.5",
+  "ok": true,
+  "rout": "1.5",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "01.5",
+  "out": "1.5",
+  "ok": true,
+  "rout": "1.5",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "-01",
+  "out": "-1",
+  "ok": true,
+  "rout": "-1",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "- 1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "-.5",
+  "out": "\"-.5\"",
+  "ok": true,
+  "rout": "\"-.5\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "+.5",
+  "out": "\"+.5\"",
+  "ok": true,
+  "rout": "\"+.5\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": ".5e1",
+  "out": "\".5e1\"",
+  "ok": true,
+  "rout": "\".5e1\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "1e01",
+  "out": "10",
+  "ok": true,
+  "rout": "10",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "1e-01",
+  "out": "0.1",
+  "ok": true,
+  "rout": "0.1",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "4294967295",
+  "out": "4294967295",
+  "ok": true,
+  "rout": "4294967295",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "4294967296",
+  "out": "4294967296",
+  "ok": true,
+  "rout": "4294967296",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "-1e-7",
+  "out": "-1e-7",
+  "ok": true,
+  "rout": "-1e-7",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":1,\"a\":2}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{a:1,\"a\":2}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{'a':1,a:2}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":1,\"b\":{\"a\":2}}",
+  "out": "{\"a\":1,\"b\":{\"a\":2}}",
+  "ok": true,
+  "rout": "{\"a\":1,\"b\":{\"a\":2}}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"x\":{\"y\":1,\"y\":2}}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"__proto__\":1,\"__proto__\":2}",
+  "ok": false,
+  "out": "",
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"constructor\":1,\"constructor\":2}",
+  "ok": false,
+  "out": "",
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"toString\":1}",
+  "out": "{\"toString\":1}",
+  "ok": true,
+  "rout": "{\"toString\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"hasOwnProperty\":1}",
+  "out": "{\"hasOwnProperty\":1}",
+  "ok": true,
+  "rout": "{\"hasOwnProperty\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"valueOf\":1,\"valueOf\":2}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"1\":1,\"01\":2}",
+  "out": "{\"1\":1,\"01\":2}",
+  "ok": true,
+  "rout": "{\"1\":1,\"01\":2}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"1\":1,\"1.0\":2}",
+  "out": "{\"1\":1,\"1.0\":2}",
+  "ok": true,
+  "rout": "{\"1\":1,\"1.0\":2}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"1\":1,1:2}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"__proto__\":{\"x\":1}}",
+  "out": "{\"__proto__\":{\"x\":1}}",
+  "ok": true,
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"__proto__\":null}",
+  "out": "{\"__proto__\":null}",
+  "ok": true,
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{__proto__:1}",
+  "out": "{\"__proto__\":1}",
+  "ok": true,
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{'__proto__':1}",
+  "out": "{\"__proto__\":1}",
+  "ok": true,
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"constructor\":{\"prototype\":1}}",
+  "out": "{\"constructor\":{\"prototype\":1}}",
+  "ok": true,
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"a\":{\"__proto__\":{\"polluted\":true}}}",
+  "out": "{\"a\":{\"__proto__\":{\"polluted\":true}}}",
+  "ok": true,
+  "rout": "{\"a\":{}}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "[{\"prototype\":1}]",
+  "out": "[{\"prototype\":1}]",
+  "ok": true,
+  "rout": "[{}]",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"prototype\":[1,2]}",
+  "out": "{\"prototype\":[1,2]}",
+  "ok": true,
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"constructor\":\"x\",\"b\":2}",
+  "out": "{\"constructor\":\"x\",\"b\":2}",
+  "ok": true,
+  "rout": "{\"b\":2}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"__proto__\":1,\"b\":{\"constructor\":2}}",
+  "out": "{\"__proto__\":1,\"b\":{\"constructor\":2}}",
+  "ok": true,
+  "rout": "{\"b\":{}}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"__proto__x\":1}",
+  "out": "{\"__proto__x\":1}",
+  "ok": true,
+  "rout": "{\"__proto__x\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"__PROTO__\":1}",
+  "out": "{\"__PROTO__\":1}",
+  "ok": true,
+  "rout": "{\"__PROTO__\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"Constructor\":1}",
+  "out": "{\"Constructor\":1}",
+  "ok": true,
+  "rout": "{\"Constructor\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"\\u005f_proto__\":1}",
+  "out": "{\"__proto__\":1}",
+  "ok": true,
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"__proto__\":1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": true
+ },
+ {
+  "in": "{\"__proto__\":1,}",
+  "out": "{\"__proto__\":1}",
+  "ok": true,
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"__proto__\":1,\"__proto__\":2,\"a\":3}",
+  "ok": false,
+  "out": "",
+  "rout": "{\"a\":3}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"constructor\":1} x",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": true
+ },
+ {
+  "in": "\"__proto__\"",
+  "out": "\"__proto__\"",
+  "ok": true,
+  "rout": "\"__proto__\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[\"__proto__\"]",
+  "out": "[\"__proto__\"]",
+  "ok": true,
+  "rout": "[\"__proto__\"]",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":\"__proto__\"}",
+  "out": "{\"a\":\"__proto__\"}",
+  "ok": true,
+  "rout": "{\"a\":\"__proto__\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"b\":1,\"a\":2,\"1\":3,\"0\":4}",
+  "out": "{\"0\":4,\"1\":3,\"b\":1,\"a\":2}",
+  "ok": true,
+  "rout": "{\"0\":4,\"1\":3,\"b\":1,\"a\":2}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"10\":1,\"2\":2,\"1\":3}",
+  "out": "{\"1\":3,\"2\":2,\"10\":1}",
+  "ok": true,
+  "rout": "{\"1\":3,\"2\":2,\"10\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"-1\":1,\"1\":2}",
+  "out": "{\"1\":2,\"-1\":1}",
+  "ok": true,
+  "rout": "{\"1\":2,\"-1\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"01\":1,\"1\":2}",
+  "out": "{\"1\":2,\"01\":1}",
+  "ok": true,
+  "rout": "{\"1\":2,\"01\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"1.5\":1,\"1\":2}",
+  "out": "{\"1\":2,\"1.5\":1}",
+  "ok": true,
+  "rout": "{\"1\":2,\"1.5\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"4294967294\":1,\"4294967295\":2,\"1\":3}",
+  "out": "{\"1\":3,\"4294967294\":1,\"4294967295\":2}",
+  "ok": true,
+  "rout": "{\"1\":3,\"4294967294\":1,\"4294967295\":2}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"9999999999\":1,\"0\":2}",
+  "out": "{\"0\":2,\"9999999999\":1}",
+  "ok": true,
+  "rout": "{\"0\":2,\"9999999999\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"z\":1,\"y\":2,\"x\":3}",
+  "out": "{\"z\":1,\"y\":2,\"x\":3}",
+  "ok": true,
+  "rout": "{\"z\":1,\"y\":2,\"x\":3}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"0\":1}",
+  "out": "{\"0\":1}",
+  "ok": true,
+  "rout": "{\"0\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{1:a, 0:b}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\" 1\":1,\"1\":2}",
+  "out": "{\"1\":2,\" 1\":1}",
+  "ok": true,
+  "rout": "{\"1\":2,\" 1\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"name\": \"run\", \"arguments\": {\"cmd\": \"ls -la\", \"cwd\": \"/tmp\"}}",
+  "out": "{\"name\":\"run\",\"arguments\":{\"cmd\":\"ls -la\",\"cwd\":\"/tmp\"}}",
+  "ok": true,
+  "rout": "{\"name\":\"run\",\"arguments\":{\"cmd\":\"ls -la\",\"cwd\":\"/tmp\"}}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{name: 'run', arguments: {cmd: 'echo \"hi\"', timeout: 30,},}",
+  "out": "{\"name\":\"run\",\"arguments\":{\"cmd\":\"echo \\\"hi\\\"\",\"timeout\":30}}",
+  "ok": true,
+  "rout": "{\"name\":\"run\",\"arguments\":{\"cmd\":\"echo \\\"hi\\\"\",\"timeout\":30}}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\n  \"name\": \"write_file\",\n  \"arguments\": {\n    \"path\": \"a.txt\",\n    \"content\": \"line1\\nline2\"\n  }\n}",
+  "out": "{\"name\":\"write_file\",\"arguments\":{\"path\":\"a.txt\",\"content\":\"line1\\nline2\"}}",
+  "ok": true,
+  "rout": "{\"name\":\"write_file\",\"arguments\":{\"path\":\"a.txt\",\"content\":\"line1\\nline2\"}}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"name\":\"x\",\"arguments\":\"{\\\"a\\\":1}\"}",
+  "out": "{\"name\":\"x\",\"arguments\":\"{\\\"a\\\":1}\"}",
+  "ok": true,
+  "rout": "{\"name\":\"x\",\"arguments\":\"{\\\"a\\\":1}\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":[1,[2,[3,[4]]]]}",
+  "out": "{\"a\":[1,[2,[3,[4]]]]}",
+  "ok": true,
+  "rout": "{\"a\":[1,[2,[3,[4]]]]}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":{\"b\":{\"c\":{\"d\":{}}}}}",
+  "out": "{\"a\":{\"b\":{\"c\":{\"d\":{}}}}}",
+  "ok": true,
+  "rout": "{\"a\":{\"b\":{\"c\":{\"d\":{}}}}}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"list\": [ {\"k\": 1}, {\"k\": 2}, ]}",
+  "out": "{\"list\":[{\"k\":1},{\"k\":2}]}",
+  "ok": true,
+  "rout": "{\"list\":[{\"k\":1},{\"k\":2}]}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{'a': [ 'x', 'y', ], 'b': { 'c': null, }, }",
+  "out": "{\"a\":[\"x\",\"y\"],\"b\":{\"c\":null}}",
+  "ok": true,
+  "rout": "{\"a\":[\"x\",\"y\"],\"b\":{\"c\":null}}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"text\": \"multi\\nline\\ttext with \\\"quotes\\\" and \\\\backslash\"}",
+  "out": "{\"text\":\"multi\\nline\\ttext with \\\"quotes\\\" and \\\\backslash\"}",
+  "ok": true,
+  "rout": "{\"text\":\"multi\\nline\\ttext with \\\"quotes\\\" and \\\\backslash\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"url\":\"https://a.b/c?d=e&f=g#h\"}",
+  "out": "{\"url\":\"https://a.b/c?d=e&f=g#h\"}",
+  "ok": true,
+  "rout": "{\"url\":\"https://a.b/c?d=e&f=g#h\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{url: https://a.b/c}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{path: /usr/local/bin}",
+  "out": "{\"path\":\"/usr/local/bin\"}",
+  "ok": true,
+  "rout": "{\"path\":\"/usr/local/bin\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{path: C:\\\\x}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"emoji\":\"🎉\",\"cjk\":\"日本語\"}",
+  "out": "{\"emoji\":\"🎉\",\"cjk\":\"日本語\"}",
+  "ok": true,
+  "rout": "{\"emoji\":\"🎉\",\"cjk\":\"日本語\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\":1}\n",
+  "out": "{\"a\":1}",
+  "ok": true,
+  "rout": "{\"a\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\n{\"name\": \"foo\"}\n",
+  "out": "{\"name\":\"foo\"}",
+  "ok": true,
+  "rout": "{\"name\":\"foo\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"html\":\"<b>bold</b>\"}",
+  "out": "{\"html\":\"<b>bold</b>\"}",
+  "ok": true,
+  "rout": "{\"html\":\"<b>bold</b>\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{k: 1}",
+  "out": "{\"k\":1}",
+  "ok": true,
+  "rout": "{\"k\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[1, 1]",
+  "out": "[1,1]",
+  "ok": true,
+  "rout": "[1,1]",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"k\":1,}",
+  "out": "{\"k\":1}",
+  "ok": true,
+  "rout": "{\"k\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{k:1 x}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k: -2.5e3}",
+  "out": "{\"k\":-2500}",
+  "ok": true,
+  "rout": "{\"k\":-2500}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[-2.5e3, -2.5e3]",
+  "out": "[-2500,-2500]",
+  "ok": true,
+  "rout": "[-2500,-2500]",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"k\":-2.5e3,}",
+  "out": "{\"k\":-2500}",
+  "ok": true,
+  "rout": "{\"k\":-2500}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[-2.5e3",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k:-2.5e3 x}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k: \"s\"}",
+  "out": "{\"k\":\"s\"}",
+  "ok": true,
+  "rout": "{\"k\":\"s\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[\"s\", \"s\"]",
+  "out": "[\"s\",\"s\"]",
+  "ok": true,
+  "rout": "[\"s\",\"s\"]",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"k\":\"s\",}",
+  "out": "{\"k\":\"s\"}",
+  "ok": true,
+  "rout": "{\"k\":\"s\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[\"s\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k:\"s\" x}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k: 'q'}",
+  "out": "{\"k\":\"q\"}",
+  "ok": true,
+  "rout": "{\"k\":\"q\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "['q', 'q']",
+  "out": "[\"q\",\"q\"]",
+  "ok": true,
+  "rout": "[\"q\",\"q\"]",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"k\":'q',}",
+  "out": "{\"k\":\"q\"}",
+  "ok": true,
+  "rout": "{\"k\":\"q\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "['q'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k:'q' x}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k: id}",
+  "out": "{\"k\":\"id\"}",
+  "ok": true,
+  "rout": "{\"k\":\"id\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[id, id]",
+  "out": "[\"id\",\"id\"]",
+  "ok": true,
+  "rout": "[\"id\",\"id\"]",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"k\":id,}",
+  "out": "{\"k\":\"id\"}",
+  "ok": true,
+  "rout": "{\"k\":\"id\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[id",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k:id x}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k: true}",
+  "out": "{\"k\":true}",
+  "ok": true,
+  "rout": "{\"k\":true}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[true, true]",
+  "out": "[true,true]",
+  "ok": true,
+  "rout": "[true,true]",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"k\":true,}",
+  "out": "{\"k\":true}",
+  "ok": true,
+  "rout": "{\"k\":true}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[true",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k:true x}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k: null}",
+  "out": "{\"k\":null}",
+  "ok": true,
+  "rout": "{\"k\":null}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[null, null]",
+  "out": "[null,null]",
+  "ok": true,
+  "rout": "[null,null]",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"k\":null,}",
+  "out": "{\"k\":null}",
+  "ok": true,
+  "rout": "{\"k\":null}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[null",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k:null x}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k: []}",
+  "out": "{\"k\":[]}",
+  "ok": true,
+  "rout": "{\"k\":[]}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[[], []]",
+  "out": "[[],[]]",
+  "ok": true,
+  "rout": "[[],[]]",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"k\":[],}",
+  "out": "{\"k\":[]}",
+  "ok": true,
+  "rout": "{\"k\":[]}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[[]",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k:[] x}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k: {}}",
+  "out": "{\"k\":{}}",
+  "ok": true,
+  "rout": "{\"k\":{}}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[{}, {}]",
+  "out": "[{},{}]",
+  "ok": true,
+  "rout": "[{},{}]",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"k\":{},}",
+  "out": "{\"k\":{}}",
+  "ok": true,
+  "rout": "{\"k\":{}}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[{}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k:{} x}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k: [1,]}",
+  "out": "{\"k\":[1]}",
+  "ok": true,
+  "rout": "{\"k\":[1]}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[[1,], [1,]]",
+  "out": "[[1],[1]]",
+  "ok": true,
+  "rout": "[[1],[1]]",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"k\":[1,],}",
+  "out": "{\"k\":[1]}",
+  "ok": true,
+  "rout": "{\"k\":[1]}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[[1,]",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k:[1,] x}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k: {a:1,}}",
+  "out": "{\"k\":{\"a\":1}}",
+  "ok": true,
+  "rout": "{\"k\":{\"a\":1}}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[{a:1,}, {a:1,}]",
+  "out": "[{\"a\":1},{\"a\":1}]",
+  "ok": true,
+  "rout": "[{\"a\":1},{\"a\":1}]",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"k\":{a:1,},}",
+  "out": "{\"k\":{\"a\":1}}",
+  "ok": true,
+  "rout": "{\"k\":{\"a\":1}}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[{a:1,}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k:{a:1,} x}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k: /*c*/2}",
+  "out": "{\"k\":2}",
+  "ok": true,
+  "rout": "{\"k\":2}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[/*c*/2, /*c*/2]",
+  "out": "[2,2]",
+  "ok": true,
+  "rout": "[2,2]",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"k\":/*c*/2,}",
+  "out": "{\"k\":2}",
+  "ok": true,
+  "rout": "{\"k\":2}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[/*c*/2",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k:/*c*/2 x}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k: \"\\u00e9\"}",
+  "out": "{\"k\":\"é\"}",
+  "ok": true,
+  "rout": "{\"k\":\"é\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[\"\\u00e9\", \"\\u00e9\"]",
+  "out": "[\"é\",\"é\"]",
+  "ok": true,
+  "rout": "[\"é\",\"é\"]",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"k\":\"\\u00e9\",}",
+  "out": "{\"k\":\"é\"}",
+  "ok": true,
+  "rout": "{\"k\":\"é\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[\"\\u00e9\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k:\"\\u00e9\" x}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1+1,\"b\"\n/*c*/1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "tru\"é\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "null{\"b\"\"b\"x-y}'\n]\"constructor",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"__proto__\"[",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1e3/*c*/]*\"\"\"__proto__\" ",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"1\"k\n*1\n\n{",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "*constructor0\t+1 ",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1e3-0\t:-02.5\"__proto__\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"é\"-0/*c*/1e3\\1e3",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "null1x-y\"é\"*'\\'',",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\t}x-y/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'k}0/-0",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "true\"1\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "k\t",
+  "out": "\"k\"",
+  "ok": true,
+  "rout": "\"k\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "1",
+  "out": "1",
+  "ok": true,
+  "rout": "1",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "/*c*/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "*1e3\"__proto__\"'\\''true*k\t",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'+1constructork}-0'\"é\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "2.5*\"constructorx-y\"é\"true,\"\\n\"}'\"a\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"a\"}\"b\"\n\"😀\"]{k}\"\\u0041\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\n\"\"a\"+11e3\"😀\"'c'constructor\"\\n\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'\\'':",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\u0041\"/*c*/\"\\n\"+1tru:/\"é\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'1-0\"é\"2.5'c']\"a\"2.5k",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\n'['\\''/\"null:",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"2.51e3\"1\"1[\"\\n\"\"1\",/\"b\"/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "+1",
+  "out": "\"+1\"",
+  "ok": true,
+  "rout": "\"+1\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "2.5**",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'*]}'c'\"1\"\\constructor\"\\u0041\"\ttru",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'\\''\"///c\n:/-0constructor",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\t",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "constructor\"\\n\"tru\"1\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "}'\"b\"'\\''\"😀\"x-y/\"__proto__\"\"\\n\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "*/\"\\u0041\"\\/*c*/constructor+1,",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "-0\"__proto__\":true\n*-0'c':/]",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1e3tru\"\\n\"1e3}tru",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'\\''\"b\"-02.5\"a\"}{:+1-0",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "*",
+  "out": "\"*\"",
+  "ok": true,
+  "rout": "\"*\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\t*'c'///c\n0]//c\n\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "x-y\n\"b\"/constructor-0//c\n\"é\"\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "0//c\n{\tx-y11,",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "0{: \"\\u0041\"\"é\"]{2.5",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "k{constructor\"😀\"\"1\"\"a\"]",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"b\"/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"1\"\"a\"k",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "k\"\\u0041\" null-0\"a\"\"\\u0041\":",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "k[",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"__proto__\"\"é\"\"😀\"/2.52.5true'\\''1e3+1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\n\"",
+  "out": "\"\\n\"",
+  "ok": true,
+  "rout": "\"\\n\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\"__proto__\"\"😀\"true/*c*//+1\"\\u0041\"\"\\n\"]:",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\\'\"__proto__\"\"+1\"1\"/*c*/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\t\\\t1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"__proto__\"\"😀\"+1{\"1,\"😀\"\"é\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": " ''\\''{\"😀\"'c'tru*{",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\nconstructor\\,+1]2.5\"😀\"\"__proto__\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "tru-0",
+  "out": "\"tru-0\"",
+  "ok": true,
+  "rout": "\"tru-0\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": ",'c' +1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\u0041\"k1e3\"1\"\"😀\"[truex-y',\t",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/x-y1e3true\"b\"*'c'{2.5tru\"\\n\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{}\"\\n\"//*c*/,*'-0+1\"b\"2.5",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/1\"\\u0041\"true\"a\"1constructor*:null",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"b\"\"b\"true\t//c\ntru{[-0\"é\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "+1/*c*/true-001e3\"1\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'\\''truetrue-0\"😀\"\\",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "+1//c\n\"\\u0041\"\"😀\"\"b\"\"__proto__\"null,02.5",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'k\"b\"[\\*\"__proto__\"kconstructorconstructortru",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "*[\ntrue\nnullconstructor'\\''\t\"\\u0041\"'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{'c'\"é\"constructor\ntrue0///c\n",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "null[-0/*c*/\"1\" true:{1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "tru*\"b\"{*\"é\"'/'c'\n\t'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "2.5[*'\"\\u0041\" '\"é\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'c'\"\\n\":",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'1e3]:nullnull+1\"\\n\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "constructor\"a\":[k,true}constructor\ttru",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\u0041\"\"\\u0041\"true1e3\"a\"]",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"1\"\"b\"null",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\n\"//c\n0['\\'''\\''constructor\"__proto__\"'c','\\''k",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "[\"é\"\"\\u0041\"2.5",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"😀\"\"1\"[\nk'[constructorconstructor'*,",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "01\"é\"/*c*/\"😀\"\"é\"2.52.5tru{",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "//c\nk",
+  "out": "\"k\"",
+  "ok": true,
+  "rout": "\"k\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\"__proto__\"\\ //c\n\n 1e3 /true",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/\"\\n\"\ntrue/*c*/constructor",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\\*\"\\n\"'c'\"é\"[\"1\"null\"\\u0041\"\"__proto__\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'c'}\"a\"}]\"😀\"*,",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{//c\n,{\t\t\\1e3",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'0tru\"é\"x-y]1'2.5'c'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\u0041\"1/*c*/x-y0{",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1e3\"\\n\"true/*c*/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"😀\"[//c\nconstructor2.5/+1/*c*/ k",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "constructorconstructor",
+  "out": "\"constructorconstructor\"",
+  "ok": true,
+  "rout": "\"constructorconstructor\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "}1e3\"\\n\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'c''c'[{truex-y\"1\"\"a\"]'\\''1e3}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "constructor\"__proto__\"\\true\"\\n\"x-y\t\"😀\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1e3]/*c*/x-y\\-0\t\"\"\\n\",1x-y",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"__proto__\"\t\"1\",{\"😀\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "2.5/*1e3\\\"\\u0041\":",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "2.5*\nx-yk'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "2.52.5constructor'-0,",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\constructor/\\\\\"😀\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"-0tru",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'\\'':/*c*/null'c'/*c*/'\\'':}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "+1-0 \"1\"1e3\"é\"]\"\\u0041\"\"b\"-0tru",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "[ constructor\"a\"'c'\"__proto__\"'\\''\"b\"\"\\u0041\"1e3",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"1\"",
+  "out": "\"1\"",
+  "ok": true,
+  "rout": "\"1\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\"__proto__\"x-y:\"\\u0041\"\t0\"é\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\ntrue\"\\n\"//c\n/\"1\"constructor\"b\"k{\"\\u0041\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"b\"",
+  "out": "\"b\"",
+  "ok": true,
+  "rout": "\"b\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": ":\"1\"\t'\\''\n\"1\"1tru'\\''//c\n{",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "x-y/*c*/constructork'\\''}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\t/",
+  "out": "\"/\"",
+  "ok": true,
+  "rout": "\"/\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "x-y:nulltru \"\\n\":\tk",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{{x-y//c\nx-y}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "constructor\"\\n\"1e3\"é\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\n\"}constructor",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "}null1/*c*/x-y\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "k1e3\\\"b\"/'0\"é\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "//c\n\"é\"//c\n',\"\\u0041\"null/*c*/'+1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "]\"a\"\"é\"\"__proto__\"constructorconstructor]\\\t\"\\n\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"1\":,constructor",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'c'",
+  "out": "\"c\"",
+  "ok": true,
+  "rout": "\"c\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "*,]\"1\"\"a\"true//c\n1x-y\"😀\"}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1-0\nk\"1\"1\"\\n\"{2.5\"\\n\"'c'\\",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "[\"__proto__\":*:/'\\''/*c*/-0/*c*/'c'k",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'\"1\"constructornull+1\"é\"true",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\" ",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "-01e3",
+  "out": "-1000",
+  "ok": true,
+  "rout": "-1000",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "02.5:null\t\"b\"\"__proto__\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/*\"\\n\"\"\\u0041\"tru",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\n\" -0",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'\\''*\"é\"1\"a\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"true'c':\t",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "true\"\\u0041\"\"😀\"\"\\n\",k",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "0null*]}{'c'\"\\u0041\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1/*c*/\"\\u0041\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "[/\"😀\"//c\n\"\\u0041\"\"\\n\"\"é\"}\\",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "x-y\"b\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "k\"\\u0041\"'\"\\n\"]\"\\n\"\"\\n\"\t/*c*/\\*,",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\u0041\"}'\\''{//\"a\"*truex-y\"é\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "-0\"1\"'\\''1+1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"b\"\"a\"\"😀\"nulltrue\\",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"a\",",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1e3+1true/\"\\u0041\"tru'c'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "+1*null{\"a\"+1{",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1e3\t1k\"a\"tru1k",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1e3,truex-y",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\n\"\\'tru2.5+1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "}true[1e3}\t}kk",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"b\"\t\\x-yk\\constructor\"😀\"]+1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"é\":tru1\"\\u0041\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\t*",
+  "out": "\"*\"",
+  "ok": true,
+  "rout": "\"*\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "kk/\"\\n\"/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'c'constructor\"a\"0*\"kconstructortru'tru\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"é\"-0k///c\n\ttrue+1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "//c\n\t[2.5/\"\\n\"\"é\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\n\"*'/\"b\"\"b\"}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "null\"\\u0041\"1e3null+1-0{\t\n[constructor",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "*\n",
+  "out": "\"*\"",
+  "ok": true,
+  "rout": "\"*\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\"\\n\"1x-y/*c*//*c*//*c*/ }truenullconstructor",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"😀\"\"a\"2.5x-y\"😀\"k }1e3constructor2.5:",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"__proto__\"/*c*//'c'0/}*",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "*2.51x-y\ttru+1]",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'\\'']'\\''\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"😀\"k -0'\\''/*c*/-0 //c\n/[",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1e3constructor0null'c'\"😀\"+1,constructortrue",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "[truek/*0+1\"__proto__\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"1\"/*c*/[\t\t\\ktrue",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "x-y \"\\n\"\"\"\\u0041\"\"\\u0041\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "null\"\"1\"-0/*c*//*c*/\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "//c\n ",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'\\''/*c*/1e32.5*\"\\u0041\",true\"\"\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "x-yk true2.5/\"__proto__\"truk+1/'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "]'\\''x-y\"\\n\"/*c*/''+1k//c\n\"__proto__\"'c'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\\null'} [\"__proto__\"'c'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'1e3\"b\"\"a\"0'/*c*/null\n\"__proto__\"1e3",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'c'-0\"1\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1-0[",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "constructor*} 'c'\"__proto__\"+1*\"\\u0041\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"1\"truktru0null",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": " \"\"é\":0}[x-y\"b\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"a\"\"😀\"-0\\/*c*/*\"é\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"😀\"\"😀\" 1\t,\"/'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ",\"1\"{\"b\"x-y[\"é\"k}/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "null\"é\"true:/*c*/k\"b\" ",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "]\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "///c\nconstructorx-y//c\n",
+  "out": "\"constructorx-y//c\"",
+  "ok": true,
+  "rout": "\"constructorx-y//c\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{/*c*/\\\"\\u0041\"  2.5",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\t\"\\n\"\"😀\"\\ \"😀\"'c'[1\\\"b\"{",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'1e3'\\''-0:,",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "tru/[\n1:",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\n\"😀\"\t",
+  "out": "\"😀\"",
+  "ok": true,
+  "rout": "\"😀\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "-0\"\\u0041\"\"__proto__\"/{\t1e3'\n[",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "]//c\n",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "k*truetru0/2.5-0,",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{2.5",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "x-y+1[",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "+1k\"\\n\"/\t\"\\n\"[,{\"b\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\\\t//c\n//c\n\"1\"\"b\" 2.5+11e3",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "//c\n\t'c'/*c*/\"__proto__\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\\k/\"\\u0041\"kconstructor'c'[/*c*/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"é\"truktrue/*k[\"a\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "tru'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "tru/[null\"1\"}]0-0\"é\"k",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "0\"a\"-0\"__proto__\"[/*c*/true+1\"x-y\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'\\''null\"1\"//c\n\"😀\"+1constructor//c\nnull\"__proto__\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/*c*/\\0*/\"a\",\"__proto__\"null}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "2.5'\"__proto__\"/{:{1e3 tru'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"1\"null",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "tru+1",
+  "out": "\"tru+1\"",
+  "ok": true,
+  "rout": "\"tru+1\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "//c\n,1e3k\tk\\],/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\u0041\"**//c\n\"\"é\":true+1[",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"a\"},]/[",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "2.5+1}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "ktrue{'\\'':1e3-0\"__proto__\"1e3",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "2.5[\n",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "*''\\''\"__proto__\"\"\t\"1\"\"é\"/*c*/true\"😀\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'\\''true",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\ttru\"1\"*\"__proto__\"/*c*/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "-0-0'\"é\"}}'\\''/*c*/2.5\"\\n\"2.5\"\\n\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'\\'' 0[\"1\"['\\''{'c''c'\n",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\":'\\''+10",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "tru['c'\"a\"/'\\''\"\\u0041\"\t']/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"a\"\\:{\"a\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "x-ytrue'\\''\n*\"é\"true\"b\"/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\ntru[:{\"é\"'\\''",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\ntrutruenullconstructor\"😀\"\\",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "+1:\"\\n\"{/*c*/null1e3\"é\"\"b\"[tru1e3",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"\"1\"\"é\"\"b\"]+1'c'k0",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1e3\"__proto__\"/*c*/\n\"😀\"\t\"\\n\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"é\"/trutrue''c'constructor'\"é\"null",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"1\"2.5\"😀\",\"😀\"{1\\x-yconstructor",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1e3tru\"__proto__\"0\"é\"x-y{,null",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "tru\"b\"{\t2.5\"b\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "*:\n}}//c\n\"é\"}{",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\u0041\":0\"é\"null:\t\\",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"é\"/2.5truconstructork}+1:\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"😀\"\"é\"*kconstructor //'\"b\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\\\"é\"/\n1e3{\"a\"2.52.52.5",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "0k*/\"\\n\",-0x-y\"\\u0041\"[\n",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "nullnull\"b\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/\t\n:/\\\"*",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "//c\nnull-0*-0\n",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "x-y//c\n0constructor\\\"1\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "2.5/*c*/\"1\"2.5x-y//c\n\t \tconstructortru\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "0}constructor\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": " /*c*/constructor\"a\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/*c*/\"a\"\t",
+  "out": "\"a\"",
+  "ok": true,
+  "rout": "\"a\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "1e3\"\\n\"\"1\"\"😀\"}{\"\\u0041\"'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\t1",
+  "out": "1",
+  "ok": true,
+  "rout": "1",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[x-y//c\n",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'\\''''}\"😀\"}2.5[",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "constructor1e3null,'1e3\"__proto__\"0\"a\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'c'[//c\n'c'\"\\u0041\"\t\"\\n\"''\\''\"1\"\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "constructor,",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"a\"true:1e3*x-y}-0[",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "//c\n2.5true]{2.5\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\n\"a\"constructor}\"b\"\"é\"{/*c*//*c*/\"\\n\",[",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "0{\"__proto__\"true\"1\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"b\"{",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/constructorx-y1e3\"constructor2.5\"é\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\n/*c*/\"__proto__\"1\n k'c'\\",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/\"b\"'c'\"__proto__\"\\",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"]'+11",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "constructor'c'} +1\"1\"\"\\u0041\"\"\\n\"+1/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "nullnull\"\\n\"\n\"😀\"'c'\"a\"/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/\"1\"\"é\":'\"é\"{\"\\u0041\"'\\'']//c\n",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{true//c\n\t",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\n\"tru\n\"a\":",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "-0]2.5\ntrue-0\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'\\''null'+1 , *:\"1\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "constructor\"😀\"\"\\n\"/*c*/'c']\"a\" \tk",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"a\"\"\\n\"'\\''//c\n-0true0k",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\n\"😀\"\t\"a\"constructor",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\\\"\\n\"]-0\n'constructornull}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "//c\n//c\n\"__proto__\":",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\n\" \"\\u0041\"\"b\"['c'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"1\"\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1e3",
+  "out": "1000",
+  "ok": true,
+  "rout": "1000",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": " \tconstructor\"\\n\"-0",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "truetrue",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "+1\"😀\"\"é\"\"é\"\"__proto__\"nulltrue-0\t//c\n*",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"1\"-0-0}\"\\n\"'\\''null}\tconstructor",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1e3}x-ynull-01",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "//c\n",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "null,,\"\\n\"/*c*/x-y[2.5",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'\\''-0",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\n\"'\\'']1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "tru\"b\",\"__proto__\"x-y0{\"\\n\"}\"a\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1\"a\"[\"😀\"/1\"\\n\"0//c\n",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"é\"tru+1\"2.5['\\''1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/\\",
+  "out": "\"/\\\\\"",
+  "ok": true,
+  "rout": "\"/\\\\\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "[k0//c\n'tru}{",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "//c\n2.5*{-0\"__proto__\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"b\"\"é\"0\\,[\"a\"'\\''+1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\n\"}\"__proto__\"1e3\"1\":0+1\"é\"2.5",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "]]\"\\u0041\"1e3",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "+1]\"\\n\"true/*c*/'c'\tnull[1e3*",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\u0041\"'\\''\t\"'c'\"é\"\\'\"\\n\"true",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"😀\"\\",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ":x-y//c\n\"é\"'\\''\"\\n\"-0",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": " //c\n\"\\u0041\"\t\"\\u0041\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": " }{\"a\"trutru\"\\'\"__proto__\"\\",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ",\"1\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "true/1e3/11e3\n\"a\":1tru",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'c'true\n\"__proto__\"{0[0'c'null ",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'c',x-y",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\n\"x-y\"\\u0041\"constructor",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "tru\"b\"constructor'c''c'-0\n",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "]true:\n",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": " 0\"__proto__\"\"1\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "*//c\n\"é\"\"😀\"\n0 \"😀\"\"b\"+1\"__proto__\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1e3\"{x-y}\"1e3:\"__proto__\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1e3\"😀\"1e3-01e3'c'\\//c\n/*c*/{/0",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "}\"1\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'\\''1'\"1\",]\n:",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'\\''\"b\"trutrue\\'c''-0/*c*/\"1\"-0",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/1\"__proto__\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "true/1tru{\"😀\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{}\"😀\"2.5x-y[//c\n'\\''\n,",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\t\n\"__proto__\"\"\\n\"\"é\"\"'\\''/*c*/\"\"__proto__\"x-y+1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'\\''-0\"b\"1e31e3,\"1\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/,true,\"\\u0041\"null",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ", nulltru\"b\"/,",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": " k-0null/'\\''1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "**k:constructor\"a\"0",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "-0\"é\"true'constructor 2.5null\"'c'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "0'1e3",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\u0041\"\n01\"1\"'c''\\''1e3",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'c'\t//c\n ",
+  "out": "\"c\"",
+  "ok": true,
+  "rout": "\"c\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "constructor *//c\ntru",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "tru 'c'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\\\"b\"\"\\n\"\"1\"1'c'[\"__proto__\":\"b\"tru",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "]x-y}'{/*c*/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\nx-y'true[/]\"b\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "true1e3*+1/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"😀\"\"😀\"2.51/*c*//*:tru\"k-0",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\t1x-y'/*c*/1e3//c\n+1/*c*/\"😀\"-0",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "*/*c*/-0+1\"__proto__\"'\\'': //c\n",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/tru+1,*0-0\"__proto__\"\"a\"/}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "*\"a\"}//c\n\"\\u0041\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"a\"null/*c*/\"a\"[\"1\"**,\"__proto__\"/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'c'-0,\n-0",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ":+1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "k\"__proto__\"01e3}\\",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{'0",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/2.5",
+  "out": "\"/2.5\"",
+  "ok": true,
+  "rout": "\"/2.5\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\"\\n\"/\"\\u0041\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "}-0\"b\"\"é\"truconstructor \"é\"}+1}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1e3true,\"😀\"2.5null\"\\n\"truk",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1null",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "constructor\n",
+  "out": "\"constructor\"",
+  "ok": true,
+  "rout": "\"constructor\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "}\"1\"\t\"b\"+1\"\\u0041\"\\]\"b\"12.5//c\n",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/*c*/*]\"😀\"}//c\n ",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "true,'c'constructor\"a\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ",\"1\"x-y\t",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "constructor{}null",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "tru:constructor'2.5\"\\n\"2.5\"b\"\"b\" \"\"1\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "truek",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\n\"\"\\n\",constructor}//c\n\"a\"\t[",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "constructor\"é\"/true[0///c\n\"\"é\"*\"é\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "0/-0\n",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"1\"2.5",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "12.5truconstructor'\\'''\t\"a\"1e3]}\"b\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\u0041\"{\"\\u0041\"tru\"😀\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "constructor\"b\" ",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "} 0+1\t1e3",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "0'\\''\"x-y-0\"1\"/*c*/[\"\\n\"\"null",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "-0:",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "tru\"__proto__\",\n\"\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1e3\"__proto__\"k\t] 0[\"1\"/*c*/\"😀\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "true\"\\u0041\"\"a\"\"é\"*\"\\u0041\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\u0041\"'\\''\nnull \"a\":*true",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\u0041\"'\\''\ntru\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'\\'''}nulltru-0\"__proto__\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"a\"trutru1\n/*c*/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "-0-0'\"é\"* \t\n[",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'\\''x-y} ",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ",\"__proto__\",true\n\"1\"1-0x-y2.5\"é\",",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "k\t'}'\\''1-00\n2.5",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "constructor",
+  "out": "\"constructor\"",
+  "ok": true,
+  "rout": "\"constructor\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "]*",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1,-0x-y2.5k\"😀\"::\n{'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\n\"*nulltrue*0{",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\n/constructor\\],tru\tx-y2.5\"😀\",",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "-0\"b\"-0\t\n",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "0[\"é\"\"1\"2.5",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "+1\t\"a\"/*c*//]",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "*:\"\\u0041\"\n:*tru:[",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"😀\"0\\0",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ",+1:[",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ":constructor",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "2.5x-y\"1\"[",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "true]tru}:\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "null\"😀\"x-yx-y1e32.5",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "00\"1\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'null[ \"__proto__\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1\n\tx-yconstructor\"\\n\"2.50//c\n1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'\\\"1\",\"\\n\"\"é\"''\\''/*c*/\n\"é\"x-y",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\ttru\" \"b\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/tru'c'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ",* null-0/*c*/ ",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/\"\\u0041\"\\}\"😀\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\n\"\"é\"\n[\t\"\\u0041\"\\",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"é\"\"__proto__\"null}//c\n\"1\"\\",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"__proto__\"-0'c'true[ ,:1e3'x-yconstructor",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1e3+11e32.5 'c'-0null{constructor",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ",,\\",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "tru+1\"é\"{1e3constructor//c\nk",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\n0",
+  "out": "0",
+  "ok": true,
+  "rout": "0",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\"\\u0041\"'\\''\n11e301e3'/*\"1\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "*\"\\u0041\"\\k'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ":/]\"a\"tru\"b\"+1\"\\u0041\"]\"a\"\"😀\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{1e3\"b\"\"1\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "0null\n-0]:-0]}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "x-y1/*c*/tru\"b\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1constructor/*c*/0'\\''0\\\"__proto__\"\"\\n\"}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "2.5+1x-y/\"1\"'\\''\"'\\''",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "constructor\"b\"\"'\\''/0 trux-y'c'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"b\"/,truk\"//c\n",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "nulltrue",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "//c\n\t}+1//c\n\"__proto__\"null}*2.5",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ",\"😀\" \"b\"knull\"__proto__\"}\"\\n\"x-y",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"b\"+1 true",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\n\"//*c*/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'1true\"\\u0041\"2.5\"\\n\"[2.5",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "tru +1\"\\u0041\"]\"😀\"/\"\\n\"*+1k",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "}\n/*c*/*'\\''\n\"\\n\"constructor\"1\"\"1\"\"\\n\"+1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'\"__proto__\"/*c*/0[:'c']\"__proto__\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"1\"{\"\\u0041\"'c'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"😀\"\"k}\"a\"\"\\n\"true]",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "12.51\"é\"1\n\"null1/\"😀\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/\n/*c*/-0\"b\"\"__proto__\",[k",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'\\''k+1 x-ytrue-0\"é\"constructor",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"1\"//c\n/*c*/\"\"b\"+1}+1-0x-y",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1kx-y\\/*c*/truetruk0\"😀\"\"a\"]",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/*c*/k'\\0['\\''\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ":}\"😀\"true/ 0\\\n",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "2.5\"__proto__\"\"\\u0041\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\n{\"\\n\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/k]\"😀\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\n\"\"__proto__\"\"😀\"'\\''nullconstructortrue\"b\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"1\"]0\n\"1\"k",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\n\"2.5\"__proto__\"{\ttruetrue\"null\"b\"\n",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "[\"é\"k*:\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"é\"constructor0\"\\n\"0 1e3]null",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"😀\"{\"b\"/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/ \t0truenull/true",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{*-02.51-0\"é\", null",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"b\"1e3null'\\''x-ytrue'c'''\\''/*c*/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\n 0/*c*/\"\\u0041\"\"b\"[",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\t\"é\"\"1\"\"__proto__\"x-y2.5//c\n\\",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"a\"/*c*/k1e3'*\\]1e3'\\''/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1\"\\u0041\"\"\\u0041\"/*c*/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1\"\\u0041\"\"1\"*constructor\"__proto__\",tru'\\''\\x-y*",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "true'\\''\"é\"\"a\" +1//c\n-0\"\\n\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"__proto__\" null1'\\'' \"1\"\"\\n\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"😀\"1k1e32.5",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"😀\"//c\n\"1\" ",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "//c\n+1x-y\"__proto__\"\tx-y'c']",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\\]'}\"a\"\"é\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": " +1\n\"\\n\"null+1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"é\" 1e3[//c\n]",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "0\"é\"0\"\\u0041\"true+1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "-0constructor,0\\+1\"a\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "2.5",
+  "out": "2.5",
+  "ok": true,
+  "rout": "2.5",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "kx-yconstructor]\n,}'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"😀\": \"b\"1e3x-y'c'true\"\\u0041\"\ntrue\"b\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ",\"b\"[k\n\\+1//c\n\"a\"-01e3",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "*\"\\u0041\"x-y\"b\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\t1e3null+1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ",}*",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "x-ynull'\\''",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"x-yk+1\"😀\"-0-0tru*\n",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "tru\ttrue:{\"😀\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "+1,\\\\\"a\"\t\"__proto__\" //c\n+1k\"1\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"a\"{0null\"é\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{}1e3'c'2.5\"😀\"1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "true{+1*",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"1\"\"\\n\"[\"é\"/*c*/'\\''",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "*\"\\n\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\\'-02.5-0\"b\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "constructor\"constructor,true],/*c*/\"\\n\"constructor ",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1e3\n",
+  "out": "1000",
+  "ok": true,
+  "rout": "1000",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\"b\"constructor\"😀\"true\"b\"truetru*\t/*c*/,0",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\\1e3''\\''kconstructor\"a\"true\"b\"*",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ",\"a\"x-ytrue\\:true'\\'''c'true",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "}}x-y\"é\"\\1'\t//c\n-0\\ ",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\" 'c'{-0\"\\n\"\"a\"{",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\u0041\"constructor[[]\t{[]}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ",constructor\"\\u0041\"\"a\"1null\"\\n\"\n*0",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"b\"tru\"1\"\"a\"null{\t\"a\"\"\\n\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"b\"x-y",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "2.5]\"b\"'c'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "x-y\\\"😀\"tru",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "k-0{}x-y[\"__proto__\"\"a\"\t\"\\u0041\"truek",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "[*\"a\"\"\\u0041\"\"__proto__\"\"a\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\n\"\\u0041\"//c\n\"a\"tru",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\n1e3\"😀\"null *\"__proto__\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"😀\"//c\n\"\\n\"\\/*c*/\"1\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"😀\"\"😀\",true\"__proto__\"trueconstructor*]//c\n[\n",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "}\"\"b\"/\n//c\n2.5 ",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/*c*/\n/\nnull\"\\u0041\"*0'\\''tru\"😀\"-0",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ",\"constructor//c\n",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "[constructor'\\''\"\\n\"]-0*\"\\u0041\"1*true\n",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "]::1e3]{\n",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"é\"'\\''0{}] \"é\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"__proto__\"tru\"😀\"\"a\"+100",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"b\"x-y::'true0",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'-0: {tru/*c*//",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "tru1/*c*/[2.5",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "]\"😀\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"b\"k",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "null'+1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/*c*/\\\"b\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "null'c''*}\t-0]k",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "true\"é\"\"\\u0041\"0\n\"1\"/*c*/-0+1:'\\''",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "true\"k-0\"b\"\"\\u0041\"constructornull/*c*//",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"1\"tru+1\"\\u0041\"k\t\"\\n\"k}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\n*0\"😀\"/*c*/\"__proto__\"/*c*/\"__proto__\"{",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "true'\\''\"\\u0041\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\u0041\"2.50",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\"1\"\"\\n\"//c\nk",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"__proto__\"/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'+1'\\''\"__proto__\"\"😀\"\n",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "2.5\t'\"a\" ]:\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "//c\n1",
+  "out": "1",
+  "ok": true,
+  "rout": "1",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\n\"é\"[true/*c*/tru//c\n1//c\n\"__proto__\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/*c*/,\"a\"/*c*/}\"\"😀\"0\\\t:'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "null00",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/\"😀\"\":constructor\t/[1\"b\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\n\\tru*+1\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "//c\n\"😀\"'\"\\u0041\"constructor",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "]'\\''truenull\"é\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/*c*/'constructor\"\\u0041\"'c'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\n/*c*/*\"\\u0041\"\n,'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1'c']/'c'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "k\"\\n\"\n\"😀\"\"😀\"\"__proto__\"*'\\''1e3",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "//c\n\ttruk\t \\+1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "k}:'\\''k\"a\"'c'\"1\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "//c\n\"a\"2.5/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ":\\\"é\"x-y\"é\"\"😀\"/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'c']x-yconstructor\"b\"1e3 ",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"__proto__\"\"b\"{{x-y\"\\n\"null'\\''\"__proto__\"/*c*/\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "]/\"😀\"x-y1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "null\"\t",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"1/{truetrue\"a\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "k\n",
+  "out": "\"k\"",
+  "ok": true,
+  "rout": "\"k\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": ",[x-y'c':k\\null\"1\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/*c*/ \"\\u0041\"\"\\u0041\"0\"\\n\"trutrue-0",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"é\"\tx-yx-ynull[",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"é\"*",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\\\"\\n\"\"😀\"11\"é\"\"__proto__\"0 \"\\n\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "tru\"__proto__\"nullk,0:",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"a\"\"\"b\"-0\"*[/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/{]'\\''\"😀\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "k\"😀\"*}\t",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "] [*",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "true*1\t\"__proto__\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "0\nconstructor0",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "true}null",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ":kx-y\"\\n\",]*\"__proto__\"\\",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "]\"\\n\"constructor",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "*0\n\tconstructornull\"😀\"'\\''",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"a\"{[",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ",\"😀\"tru]null\"b\"2.5",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\",",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "+1\"a\"'\\''1\n\"1\"\"\\n\" 01e3\"a\"\"a\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ":\\",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"0\\:+1truek",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "[ [{,null\"\\n\"1e3\t'\\''{\n",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ",-0\"\\u0041\"}truconstructor",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "]\"+1\nnull{[\tconstructor2.5\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"é\" []\"😀\"2.5",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\\+1\"1\"true]x-y\"b\"null/ ",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "null]\"__proto__\"trutru'c'\"\\u0041\"constructor-0*",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'c'\"constructor\"😀\"[]",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "]:\"1\"[*",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"a\"true *' 1\"\\u0041\"\"b\" ",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "[2.5\"a\"\"😀\"\"\\u0041\"2.5",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"]*}+1/*c*/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\\[",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"1\"\"\\u0041\"1}1e3\"a\"\"😀\"//c\n'c'1e3//c\n",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "x-y",
+  "out": "\"x-y\"",
+  "ok": true,
+  "rout": "\"x-y\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "\"b\"x-ytrue'c',\"😀\"-0\"\\n\"\"__proto__\"*\t1e3",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'\"a\"\n\"1\"\t\"__proto__\":1e3*\"1\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "tru2.51{",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"a\"\t]true1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "tru\"\\u0041\"\"a\"1e31e30,\"1\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\nconstructor'c'+1\"\\n\"-0,/x-y'c'+1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/*c*/\"__proto__\"'\"\\u0041\"}tru,k-0k+1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ",k\\\"b\"\"😀\"\"a\"k'\\''\t",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"a\"'c'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1+1\nk\"a\"]\"a\"\"é\"'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'\\''\"\\u0041\"'1e3\"\\n\"x-y \"é\"/*'c',",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"null,k//c\nk\"\"b\"\"😀\" \nconstructor",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "null]\"😀\"[]*\"1\"\"😀\"\"\\n\"2.5*1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"b\"\"é\"null'\\''2.5\"\\u0041\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"é\"-0",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "[\"\\u0041\"\"é\"*",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "k\n+1'constructor}\"😀\"-0{1",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "null-0[k}tru 0+1/*",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "11*}\"a\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "null/k\n}1e31e3",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "true/*c*/\"\\n\"\nx-y",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'\\'''c'2.5*//c\n'c'tru0\"__proto__\"\"\\n\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1}1,\"😀\"\"😀\"/*c*/\t constructor]",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "x-y/*c*//*c*/\"\\n\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "/*c*//*c*/1e3\"é\"1e3'\\''null1e3'c'-0*",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "]}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "null-0}\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ",{\"é\"null\t1+1'\\'''c'/*c*/\"\\u0041\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"😀\"*x-y'}\"__proto__\"-0/\t",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'c''\\''**\"b\"\"]/*c*/true'\\''/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"b\"/*c*/",
+  "out": "\"b\"",
+  "ok": true,
+  "rout": "\"b\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "/*c*/x-yconstructor",
+  "out": "\"x-yconstructor\"",
+  "ok": true,
+  "rout": "\"x-yconstructor\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": ":x-y/\"/*c*/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\t/\"\\n\"*\"b\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\u0041\"]//c\n'\"b\"constructor\"😀\"1-01e3,",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"b\"tru]",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ",true1\"ktrue0x-y\"1\":\\",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ",0\"a\"]0",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\"0//c\n{\"1\"/*c*/'\\''\"__proto__\"true\"é\"\"__proto__\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"😀\",*",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\n\"\\k'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\nk",
+  "out": "\"k\"",
+  "ok": true,
+  "rout": "\"k\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": ",tru\"\\u0041\"\"\\u0041\"constructor//c\n-0\"😀\"-0true\"\\u0041\"'\\''",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": " constructor//c\n\"b\"//c\n\\null+1-0\"😀\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "]{1e3]\"😀\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\u0041\"{truex-yx-y\"a\",\"b\"'",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\"é\"\"é\"\"__proto__\"/*c*/\"a\"\n:/\"😀\"k",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "x-y+1\"1\"\\",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "*x-y x-y'\\''\"\\n\"true'c''c'tru",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\n\"+1\\\t[\"1\"[{::",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "x-y\"\\u0041\"]true\"b\"tru\\\\\"1\"2.5true/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"\\u0041\"tru/*c*/x-y\"é\"constructor}\"__proto__\"\"1\":",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "0}/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "//",
+  "out": "\"//\"",
+  "ok": true,
+  "rout": "\"//\"",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "1/\n1e3null/\t':",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "]null0'tru+1//c\n\"b\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ":0/",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"__proto__\"constructor,\t]/constructor'\\''",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"tru",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "constructor01e301e3//c\n'///c\n",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1e3* k1e3\"\\n\" /\"é\"\"\\n\"x-y",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\"true/*c*/x-y'k\"é\"\"\\u0041\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "'null2.5\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": ":1e3\"é\"\n0\"\\u0041\":\"b\"2.5null",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "1-0\"\\u0041\"*]x-y\n\n]x-y",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "\"é\"\\'\\'''\\''/*c*/\\{tru]2.5",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "+1/*c*/*\"__proto__\"\"b\"\"\\n\"\"😀\"\"a\"\"b\"\"a\"",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\": id, a: null, 'c': {x:1,}}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\": null}",
+  "out": "{\"a\":null}",
+  "ok": true,
+  "rout": "{\"a\":null}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"constructor\": 1}",
+  "out": "{\"constructor\":1}",
+  "ok": true,
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{prototype: false, k2: \"\\uD83D\\uDE00\", k2: id, 'c': \"v\"}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": true
+ },
+ {
+  "in": "{k2: id, prototype: \"v\", \"a\": -1e-3,}",
+  "out": "{\"k2\":\"id\",\"prototype\":\"v\",\"a\":-0.001}",
+  "ok": true,
+  "rout": "{\"k2\":\"id\",\"a\":-0.001}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{'c': 1, a: \"\\uD83D\\uDE00\", a: \"v\", __proto__: null}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{prototype: -1e-3, __proto__: -1e-3, __proto__: -1e-3}",
+  "ok": false,
+  "out": "",
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{'c': \"\\uD83D\\uDE00\", a: false}",
+  "out": "{\"c\":\"😀\",\"a\":false}",
+  "ok": true,
+  "rout": "{\"c\":\"😀\",\"a\":false}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"b\": {x:1,}, \"constructor\": false}",
+  "out": "{\"b\":{\"x\":1},\"constructor\":false}",
+  "ok": true,
+  "rout": "{\"b\":{\"x\":1}}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{'c': id, \"b\": {x:1,}, \"b\": id, \"a\": [1,2,],}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"b\": \"v\", \"0\": id,}",
+  "out": "{\"0\":\"id\",\"b\":\"v\"}",
+  "ok": true,
+  "rout": "{\"0\":\"id\",\"b\":\"v\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{1: \"v\", \"0\": \"v\",}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{'c': id}",
+  "out": "{\"c\":\"id\"}",
+  "ok": true,
+  "rout": "{\"c\":\"id\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"b\": null, \"constructor\": 1, \"a\": 'w'}",
+  "out": "{\"b\":null,\"constructor\":1,\"a\":\"w\"}",
+  "ok": true,
+  "rout": "{\"b\":null,\"a\":\"w\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{a: \"\\uD83D\\uDE00\", \"constructor\": 1, 1: false,}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": true
+ },
+ {
+  "in": "{1: {x:1,}, prototype: 'w', 'c': -1e-3, \"0\": id,}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{prototype: id}",
+  "out": "{\"prototype\":\"id\"}",
+  "ok": true,
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"0\": 'w', __proto__: false, \"a\": null}",
+  "out": "{\"0\":\"w\",\"__proto__\":false,\"a\":null}",
+  "ok": true,
+  "rout": "{\"0\":\"w\",\"a\":null}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{prototype: 'w', \"0\": id, __proto__: 1,}",
+  "out": "{\"0\":\"id\",\"prototype\":\"w\",\"__proto__\":1}",
+  "ok": true,
+  "rout": "{\"0\":\"id\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"b\": {x:1,}, \"a\": 'w', __proto__: -1e-3, \"b\": 1}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": true
+ },
+ {
+  "in": "{\"0\": 1}",
+  "out": "{\"0\":1}",
+  "ok": true,
+  "rout": "{\"0\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"0\": [1,2,], 1: false, 'c': null, \"b\": [1,2,]}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"0\": \"\\uD83D\\uDE00\", prototype: {x:1,},}",
+  "out": "{\"0\":\"😀\",\"prototype\":{\"x\":1}}",
+  "ok": true,
+  "rout": "{\"0\":\"😀\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{a: [1,2,], \"constructor\": -1e-3, a: false,}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": true
+ },
+ {
+  "in": "{prototype: false, \"0\": 1, k2: \"v\"}",
+  "out": "{\"0\":1,\"prototype\":false,\"k2\":\"v\"}",
+  "ok": true,
+  "rout": "{\"0\":1,\"k2\":\"v\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{k2: {x:1,}, \"a\": false, 'c': \"\\uD83D\\uDE00\", 1: 'w'}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k2: null, prototype: \"v\"}",
+  "out": "{\"k2\":null,\"prototype\":\"v\"}",
+  "ok": true,
+  "rout": "{\"k2\":null}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{a: 'w', prototype: [1,2,], __proto__: id}",
+  "out": "{\"a\":\"w\",\"prototype\":[1,2],\"__proto__\":\"id\"}",
+  "ok": true,
+  "rout": "{\"a\":\"w\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{a: 'w', \"b\": \"\\uD83D\\uDE00\"}",
+  "out": "{\"a\":\"w\",\"b\":\"😀\"}",
+  "ok": true,
+  "rout": "{\"a\":\"w\",\"b\":\"😀\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{'c': -1e-3,}",
+  "out": "{\"c\":-0.001}",
+  "ok": true,
+  "rout": "{\"c\":-0.001}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"b\": [1,2,],}",
+  "out": "{\"b\":[1,2]}",
+  "ok": true,
+  "rout": "{\"b\":[1,2]}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{prototype: false}",
+  "out": "{\"prototype\":false}",
+  "ok": true,
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{a: -1e-3, \"constructor\": 'w',}",
+  "out": "{\"a\":-0.001,\"constructor\":\"w\"}",
+  "ok": true,
+  "rout": "{\"a\":-0.001}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"a\": 1, \"constructor\": null}",
+  "out": "{\"a\":1,\"constructor\":null}",
+  "ok": true,
+  "rout": "{\"a\":1}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{1: null, \"0\": false, __proto__: null}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{1: 1, \"b\": false, \"constructor\": {x:1,}}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{a: \"v\", 'c': null, \"b\": [1,2,],}",
+  "out": "{\"a\":\"v\",\"c\":null,\"b\":[1,2]}",
+  "ok": true,
+  "rout": "{\"a\":\"v\",\"c\":null,\"b\":[1,2]}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{a: \"v\", \"a\": null,}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{1: {x:1,}, __proto__: {x:1,}}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{__proto__: \"v\"}",
+  "out": "{\"__proto__\":\"v\"}",
+  "ok": true,
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{a: \"\\uD83D\\uDE00\", a: [1,2,], \"b\": false, \"b\": \"v\",}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"b\": id, k2: -1e-3, prototype: {x:1,}, \"constructor\": \"v\"}",
+  "out": "{\"b\":\"id\",\"k2\":-0.001,\"prototype\":{\"x\":1},\"constructor\":\"v\"}",
+  "ok": true,
+  "rout": "{\"b\":\"id\",\"k2\":-0.001}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"b\": 'w', \"0\": \"v\",}",
+  "out": "{\"0\":\"v\",\"b\":\"w\"}",
+  "ok": true,
+  "rout": "{\"0\":\"v\",\"b\":\"w\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{__proto__: null, \"constructor\": id, \"a\": false}",
+  "out": "{\"__proto__\":null,\"constructor\":\"id\",\"a\":false}",
+  "ok": true,
+  "rout": "{\"a\":false}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"b\": {x:1,}, \"0\": id,}",
+  "out": "{\"0\":\"id\",\"b\":{\"x\":1}}",
+  "ok": true,
+  "rout": "{\"0\":\"id\",\"b\":{\"x\":1}}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{1: {x:1,}}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{1: \"\\uD83D\\uDE00\"}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{1: -1e-3}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"b\": \"\\uD83D\\uDE00\", 'c': false, k2: null}",
+  "out": "{\"b\":\"😀\",\"c\":false,\"k2\":null}",
+  "ok": true,
+  "rout": "{\"b\":\"😀\",\"c\":false,\"k2\":null}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{prototype: 'w'}",
+  "out": "{\"prototype\":\"w\"}",
+  "ok": true,
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{prototype: \"v\", \"constructor\": \"\\uD83D\\uDE00\", \"b\": false,}",
+  "out": "{\"prototype\":\"v\",\"constructor\":\"😀\",\"b\":false}",
+  "ok": true,
+  "rout": "{\"b\":false}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"a\": 1, \"0\": false, prototype: false}",
+  "out": "{\"0\":false,\"a\":1,\"prototype\":false}",
+  "ok": true,
+  "rout": "{\"0\":false,\"a\":1}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"0\": 1, \"b\": \"\\uD83D\\uDE00\", \"b\": \"v\",}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{__proto__: {x:1,}, \"constructor\": -1e-3, \"b\": 'w',}",
+  "out": "{\"__proto__\":{\"x\":1},\"constructor\":-0.001,\"b\":\"w\"}",
+  "ok": true,
+  "rout": "{\"b\":\"w\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{1: null}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{a: [1,2,], 'c': null}",
+  "out": "{\"a\":[1,2],\"c\":null}",
+  "ok": true,
+  "rout": "{\"a\":[1,2],\"c\":null}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{'c': \"\\uD83D\\uDE00\", \"constructor\": 1}",
+  "out": "{\"c\":\"😀\",\"constructor\":1}",
+  "ok": true,
+  "rout": "{\"c\":\"😀\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"constructor\": 'w'}",
+  "out": "{\"constructor\":\"w\"}",
+  "ok": true,
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{1: false, k2: \"\\uD83D\\uDE00\", 1: false, 1: \"\\uD83D\\uDE00\",}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\": null,}",
+  "out": "{\"a\":null}",
+  "ok": true,
+  "rout": "{\"a\":null}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"constructor\": false, \"a\": null, a: \"v\", 1: null}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": true
+ },
+ {
+  "in": "{\"b\": id, k2: -1e-3, \"0\": 'w'}",
+  "out": "{\"0\":\"w\",\"b\":\"id\",\"k2\":-0.001}",
+  "ok": true,
+  "rout": "{\"0\":\"w\",\"b\":\"id\",\"k2\":-0.001}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{__proto__: id, 1: 1, k2: {x:1,},}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": true
+ },
+ {
+  "in": "{1: [1,2,],}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k2: id, 1: false, \"a\": -1e-3}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k2: {x:1,}}",
+  "out": "{\"k2\":{\"x\":1}}",
+  "ok": true,
+  "rout": "{\"k2\":{\"x\":1}}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{k2: null, prototype: 'w', 1: \"v\", a: -1e-3}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": true
+ },
+ {
+  "in": "{\"b\": null,}",
+  "out": "{\"b\":null}",
+  "ok": true,
+  "rout": "{\"b\":null}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\": -1e-3, \"0\": \"v\", __proto__: \"v\", a: \"v\"}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": true
+ },
+ {
+  "in": "{\"constructor\": false, k2: \"v\"}",
+  "out": "{\"constructor\":false,\"k2\":\"v\"}",
+  "ok": true,
+  "rout": "{\"k2\":\"v\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"b\": \"\\uD83D\\uDE00\", prototype: 'w', \"a\": -1e-3, 1: 1}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": true
+ },
+ {
+  "in": "{\"a\": [1,2,]}",
+  "out": "{\"a\":[1,2]}",
+  "ok": true,
+  "rout": "{\"a\":[1,2]}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{1: false, k2: null}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k2: \"v\", k2: id, \"a\": false, \"constructor\": 'w',}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"b\": -1e-3,}",
+  "out": "{\"b\":-0.001}",
+  "ok": true,
+  "rout": "{\"b\":-0.001}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{__proto__: [1,2,]}",
+  "out": "{\"__proto__\":[1,2]}",
+  "ok": true,
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{prototype: -1e-3,}",
+  "out": "{\"prototype\":-0.001}",
+  "ok": true,
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"0\": -1e-3, k2: 1, \"constructor\": 1}",
+  "out": "{\"0\":-0.001,\"k2\":1,\"constructor\":1}",
+  "ok": true,
+  "rout": "{\"0\":-0.001,\"k2\":1}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{'c': \"v\", \"b\": [1,2,], \"constructor\": \"v\", \"constructor\": null,}",
+  "ok": false,
+  "out": "",
+  "rout": "{\"c\":\"v\",\"b\":[1,2]}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{a: -1e-3, k2: [1,2,]}",
+  "out": "{\"a\":-0.001,\"k2\":[1,2]}",
+  "ok": true,
+  "rout": "{\"a\":-0.001,\"k2\":[1,2]}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"0\": null, \"0\": {x:1,}, \"a\": 'w', __proto__: null}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k2: {x:1,}, \"b\": 1, prototype: id,}",
+  "out": "{\"k2\":{\"x\":1},\"b\":1,\"prototype\":\"id\"}",
+  "ok": true,
+  "rout": "{\"k2\":{\"x\":1},\"b\":1}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{'c': {x:1,}, 1: {x:1,}, \"a\": 'w'}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\": 'w'}",
+  "out": "{\"a\":\"w\"}",
+  "ok": true,
+  "rout": "{\"a\":\"w\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"b\": \"v\", \"constructor\": false, \"0\": {x:1,},}",
+  "out": "{\"0\":{\"x\":1},\"b\":\"v\",\"constructor\":false}",
+  "ok": true,
+  "rout": "{\"0\":{\"x\":1},\"b\":\"v\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{__proto__: 1, \"a\": [1,2,], 'c': 'w',}",
+  "out": "{\"__proto__\":1,\"a\":[1,2],\"c\":\"w\"}",
+  "ok": true,
+  "rout": "{\"a\":[1,2],\"c\":\"w\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{k2: [1,2,], __proto__: {x:1,}}",
+  "out": "{\"k2\":[1,2],\"__proto__\":{\"x\":1}}",
+  "ok": true,
+  "rout": "{\"k2\":[1,2]}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{'c': null, __proto__: 'w'}",
+  "out": "{\"c\":null,\"__proto__\":\"w\"}",
+  "ok": true,
+  "rout": "{\"c\":null}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{__proto__: {x:1,}, k2: id, 'c': \"v\", \"0\": 1}",
+  "out": "{\"0\":1,\"__proto__\":{\"x\":1},\"k2\":\"id\",\"c\":\"v\"}",
+  "ok": true,
+  "rout": "{\"0\":1,\"k2\":\"id\",\"c\":\"v\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{a: false, __proto__: {x:1,}, prototype: 'w',}",
+  "out": "{\"a\":false,\"__proto__\":{\"x\":1},\"prototype\":\"w\"}",
+  "ok": true,
+  "rout": "{\"a\":false}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{'c': -1e-3, \"b\": 1,}",
+  "out": "{\"c\":-0.001,\"b\":1}",
+  "ok": true,
+  "rout": "{\"c\":-0.001,\"b\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"0\": id, __proto__: -1e-3, k2: -1e-3, a: id}",
+  "out": "{\"0\":\"id\",\"__proto__\":-0.001,\"k2\":-0.001,\"a\":\"id\"}",
+  "ok": true,
+  "rout": "{\"0\":\"id\",\"k2\":-0.001,\"a\":\"id\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"constructor\": 1, __proto__: {x:1,}, \"0\": id, 'c': id,}",
+  "out": "{\"0\":\"id\",\"constructor\":1,\"__proto__\":{\"x\":1},\"c\":\"id\"}",
+  "ok": true,
+  "rout": "{\"0\":\"id\",\"c\":\"id\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{'c': false, __proto__: \"v\", a: [1,2,],}",
+  "out": "{\"c\":false,\"__proto__\":\"v\",\"a\":[1,2]}",
+  "ok": true,
+  "rout": "{\"c\":false,\"a\":[1,2]}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{__proto__: 1, \"b\": 1}",
+  "out": "{\"__proto__\":1,\"b\":1}",
+  "ok": true,
+  "rout": "{\"b\":1}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"a\": null, \"a\": \"v\",}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"constructor\": id, prototype: null, \"0\": false}",
+  "out": "{\"0\":false,\"constructor\":\"id\",\"prototype\":null}",
+  "ok": true,
+  "rout": "{\"0\":false}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{'c': \"v\"}",
+  "out": "{\"c\":\"v\"}",
+  "ok": true,
+  "rout": "{\"c\":\"v\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"constructor\": \"v\", \"0\": [1,2,],}",
+  "out": "{\"0\":[1,2],\"constructor\":\"v\"}",
+  "ok": true,
+  "rout": "{\"0\":[1,2]}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"constructor\": {x:1,}, \"constructor\": false, prototype: 1, \"b\": -1e-3}",
+  "ok": false,
+  "out": "",
+  "rout": "{\"b\":-0.001}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{k2: -1e-3, k2: null, prototype: {x:1,}}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{prototype: {x:1,}, \"0\": false}",
+  "out": "{\"0\":false,\"prototype\":{\"x\":1}}",
+  "ok": true,
+  "rout": "{\"0\":false}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{a: \"v\", a: 'w', \"b\": 1, 'c': \"v\",}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{'c': 1, prototype: false, 'c': \"\\uD83D\\uDE00\"}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": true
+ },
+ {
+  "in": "{\"0\": {x:1,}}",
+  "out": "{\"0\":{\"x\":1}}",
+  "ok": true,
+  "rout": "{\"0\":{\"x\":1}}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{a: false, \"constructor\": {x:1,}, __proto__: 1}",
+  "out": "{\"a\":false,\"constructor\":{\"x\":1},\"__proto__\":1}",
+  "ok": true,
+  "rout": "{\"a\":false}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{prototype: id, \"a\": null, __proto__: null}",
+  "out": "{\"prototype\":\"id\",\"a\":null,\"__proto__\":null}",
+  "ok": true,
+  "rout": "{\"a\":null}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"constructor\": \"v\", 1: {x:1,}, \"0\": null, prototype: false,}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": true
+ },
+ {
+  "in": "{__proto__: [1,2,], 'c': false, \"b\": [1,2,]}",
+  "out": "{\"__proto__\":[1,2],\"c\":false,\"b\":[1,2]}",
+  "ok": true,
+  "rout": "{\"c\":false,\"b\":[1,2]}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{a: 'w', \"0\": \"v\", a: {x:1,}}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{'c': id, 'c': null}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"constructor\": \"\\uD83D\\uDE00\", 'c': false, \"a\": id}",
+  "out": "{\"constructor\":\"😀\",\"c\":false,\"a\":\"id\"}",
+  "ok": true,
+  "rout": "{\"c\":false,\"a\":\"id\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"constructor\": 1, \"b\": null, __proto__: 1, k2: false}",
+  "out": "{\"constructor\":1,\"b\":null,\"__proto__\":1,\"k2\":false}",
+  "ok": true,
+  "rout": "{\"b\":null,\"k2\":false}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"0\": 'w', \"a\": false}",
+  "out": "{\"0\":\"w\",\"a\":false}",
+  "ok": true,
+  "rout": "{\"0\":\"w\",\"a\":false}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"b\": null}",
+  "out": "{\"b\":null}",
+  "ok": true,
+  "rout": "{\"b\":null}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{k2: \"\\uD83D\\uDE00\", prototype: false, __proto__: false}",
+  "out": "{\"k2\":\"😀\",\"prototype\":false,\"__proto__\":false}",
+  "ok": true,
+  "rout": "{\"k2\":\"😀\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{'c': false, a: null, k2: 1}",
+  "out": "{\"c\":false,\"a\":null,\"k2\":1}",
+  "ok": true,
+  "rout": "{\"c\":false,\"a\":null,\"k2\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{'c': \"\\uD83D\\uDE00\", \"constructor\": -1e-3,}",
+  "out": "{\"c\":\"😀\",\"constructor\":-0.001}",
+  "ok": true,
+  "rout": "{\"c\":\"😀\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"0\": null,}",
+  "out": "{\"0\":null}",
+  "ok": true,
+  "rout": "{\"0\":null}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"constructor\": null, \"constructor\": [1,2,]}",
+  "ok": false,
+  "out": "",
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{__proto__: id, 1: \"v\", 'c': 1, 'c': id,}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": true
+ },
+ {
+  "in": "{\"b\": \"\\uD83D\\uDE00\", \"0\": [1,2,], prototype: {x:1,}, a: id,}",
+  "out": "{\"0\":[1,2],\"b\":\"😀\",\"prototype\":{\"x\":1},\"a\":\"id\"}",
+  "ok": true,
+  "rout": "{\"0\":[1,2],\"b\":\"😀\",\"a\":\"id\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{a: \"v\", \"a\": \"\\uD83D\\uDE00\",}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{1: false, \"b\": 'w', \"0\": id}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{prototype: 1, k2: {x:1,}, prototype: \"\\uD83D\\uDE00\"}",
+  "ok": false,
+  "out": "",
+  "rout": "{\"k2\":{\"x\":1}}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"constructor\": \"v\"}",
+  "out": "{\"constructor\":\"v\"}",
+  "ok": true,
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"0\": null, prototype: [1,2,], 1: null}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": true
+ },
+ {
+  "in": "{__proto__: [1,2,], a: {x:1,}, a: false, 1: \"\\uD83D\\uDE00\"}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": true
+ },
+ {
+  "in": "{\"constructor\": id, \"0\": [1,2,],}",
+  "out": "{\"0\":[1,2],\"constructor\":\"id\"}",
+  "ok": true,
+  "rout": "{\"0\":[1,2]}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"0\": 'w'}",
+  "out": "{\"0\":\"w\"}",
+  "ok": true,
+  "rout": "{\"0\":\"w\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"constructor\": {x:1,}, __proto__: \"\\uD83D\\uDE00\", \"0\": id, __proto__: false}",
+  "ok": false,
+  "out": "",
+  "rout": "{\"0\":\"id\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"a\": 'w', prototype: {x:1,}, 'c': [1,2,], a: \"v\"}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": true
+ },
+ {
+  "in": "{a: 1, k2: false, \"constructor\": 'w'}",
+  "out": "{\"a\":1,\"k2\":false,\"constructor\":\"w\"}",
+  "ok": true,
+  "rout": "{\"a\":1,\"k2\":false}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"a\": false, a: [1,2,],}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{a: 'w', a: \"\\uD83D\\uDE00\",}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\": 1, 1: {x:1,}, 1: \"v\", \"0\": 'w'}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{1: null, \"a\": \"\\uD83D\\uDE00\"}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\": 1, __proto__: 'w', 'c': false}",
+  "out": "{\"a\":1,\"__proto__\":\"w\",\"c\":false}",
+  "ok": true,
+  "rout": "{\"a\":1,\"c\":false}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{'c': [1,2,], __proto__: 1, \"b\": -1e-3, 1: 'w'}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": true
+ },
+ {
+  "in": "{'c': 1, \"a\": -1e-3, 'c': 1, \"b\": 1}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\": 1, a: [1,2,], 'c': false}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{prototype: -1e-3, \"constructor\": null, \"constructor\": 1}",
+  "ok": false,
+  "out": "",
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"0\": false, 1: null, prototype: 'w', a: [1,2,],}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{prototype: id, __proto__: [1,2,]}",
+  "out": "{\"prototype\":\"id\",\"__proto__\":[1,2]}",
+  "ok": true,
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{'c': [1,2,], \"constructor\": 1, \"a\": null}",
+  "out": "{\"c\":[1,2],\"constructor\":1,\"a\":null}",
+  "ok": true,
+  "rout": "{\"c\":[1,2],\"a\":null}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{__proto__: -1e-3, 'c': 'w', \"b\": \"v\"}",
+  "out": "{\"__proto__\":-0.001,\"c\":\"w\",\"b\":\"v\"}",
+  "ok": true,
+  "rout": "{\"c\":\"w\",\"b\":\"v\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{__proto__: \"\\uD83D\\uDE00\", __proto__: \"\\uD83D\\uDE00\", k2: {x:1,}}",
+  "ok": false,
+  "out": "",
+  "rout": "{\"k2\":{\"x\":1}}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"0\": 1,}",
+  "out": "{\"0\":1}",
+  "ok": true,
+  "rout": "{\"0\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{prototype: \"\\uD83D\\uDE00\",}",
+  "out": "{\"prototype\":\"😀\"}",
+  "ok": true,
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"b\": 1, a: id, \"b\": {x:1,}}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"constructor\": \"\\uD83D\\uDE00\"}",
+  "out": "{\"constructor\":\"😀\"}",
+  "ok": true,
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{k2: \"\\uD83D\\uDE00\", a: -1e-3, a: -1e-3, \"b\": {x:1,},}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k2: null,}",
+  "out": "{\"k2\":null}",
+  "ok": true,
+  "rout": "{\"k2\":null}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{k2: id, a: \"\\uD83D\\uDE00\", 'c': {x:1,}, __proto__: \"v\"}",
+  "out": "{\"k2\":\"id\",\"a\":\"😀\",\"c\":{\"x\":1},\"__proto__\":\"v\"}",
+  "ok": true,
+  "rout": "{\"k2\":\"id\",\"a\":\"😀\",\"c\":{\"x\":1}}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"0\": -1e-3, a: [1,2,], \"a\": -1e-3,}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{__proto__: -1e-3, prototype: [1,2,],}",
+  "out": "{\"__proto__\":-0.001,\"prototype\":[1,2]}",
+  "ok": true,
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"b\": id,}",
+  "out": "{\"b\":\"id\"}",
+  "ok": true,
+  "rout": "{\"b\":\"id\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"b\": 'w', a: -1e-3}",
+  "out": "{\"b\":\"w\",\"a\":-0.001}",
+  "ok": true,
+  "rout": "{\"b\":\"w\",\"a\":-0.001}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"constructor\": \"v\", prototype: 1, \"constructor\": [1,2,]}",
+  "ok": false,
+  "out": "",
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{a: {x:1,}, prototype: [1,2,], 1: null, \"0\": \"v\",}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": true
+ },
+ {
+  "in": "{a: [1,2,]}",
+  "out": "{\"a\":[1,2]}",
+  "ok": true,
+  "rout": "{\"a\":[1,2]}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{__proto__: id, \"a\": 'w',}",
+  "out": "{\"__proto__\":\"id\",\"a\":\"w\"}",
+  "ok": true,
+  "rout": "{\"a\":\"w\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{k2: -1e-3, \"a\": {x:1,}, a: [1,2,]}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k2: id, \"constructor\": 1,}",
+  "out": "{\"k2\":\"id\",\"constructor\":1}",
+  "ok": true,
+  "rout": "{\"k2\":\"id\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{prototype: \"\\uD83D\\uDE00\", k2: id}",
+  "out": "{\"prototype\":\"😀\",\"k2\":\"id\"}",
+  "ok": true,
+  "rout": "{\"k2\":\"id\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"0\": [1,2,]}",
+  "out": "{\"0\":[1,2]}",
+  "ok": true,
+  "rout": "{\"0\":[1,2]}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{k2: [1,2,]}",
+  "out": "{\"k2\":[1,2]}",
+  "ok": true,
+  "rout": "{\"k2\":[1,2]}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\": 'w', \"0\": \"\\uD83D\\uDE00\",}",
+  "out": "{\"0\":\"😀\",\"a\":\"w\"}",
+  "ok": true,
+  "rout": "{\"0\":\"😀\",\"a\":\"w\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{1: {x:1,}, k2: false, k2: false}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{prototype: \"\\uD83D\\uDE00\", a: \"v\", \"constructor\": \"v\"}",
+  "out": "{\"prototype\":\"😀\",\"a\":\"v\",\"constructor\":\"v\"}",
+  "ok": true,
+  "rout": "{\"a\":\"v\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{1: false, \"a\": id}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"0\": \"\\uD83D\\uDE00\", \"0\": \"v\", 'c': [1,2,]}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\": 'w', __proto__: false, 'c': \"v\"}",
+  "out": "{\"a\":\"w\",\"__proto__\":false,\"c\":\"v\"}",
+  "ok": true,
+  "rout": "{\"a\":\"w\",\"c\":\"v\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{k2: -1e-3, \"b\": [1,2,], prototype: null,}",
+  "out": "{\"k2\":-0.001,\"b\":[1,2],\"prototype\":null}",
+  "ok": true,
+  "rout": "{\"k2\":-0.001,\"b\":[1,2]}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{k2: 'w', __proto__: 1, a: null, 1: -1e-3}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": true
+ },
+ {
+  "in": "{\"0\": \"\\uD83D\\uDE00\", prototype: 'w'}",
+  "out": "{\"0\":\"😀\",\"prototype\":\"w\"}",
+  "ok": true,
+  "rout": "{\"0\":\"😀\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"constructor\": \"\\uD83D\\uDE00\", 1: -1e-3, __proto__: id}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": true
+ },
+ {
+  "in": "{\"constructor\": id, 'c': false,}",
+  "out": "{\"constructor\":\"id\",\"c\":false}",
+  "ok": true,
+  "rout": "{\"c\":false}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{prototype: null,}",
+  "out": "{\"prototype\":null}",
+  "ok": true,
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{prototype: \"\\uD83D\\uDE00\"}",
+  "out": "{\"prototype\":\"😀\"}",
+  "ok": true,
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{k2: \"v\"}",
+  "out": "{\"k2\":\"v\"}",
+  "ok": true,
+  "rout": "{\"k2\":\"v\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{k2: [1,2,], \"b\": 1, \"0\": 'w', prototype: [1,2,]}",
+  "out": "{\"0\":\"w\",\"k2\":[1,2],\"b\":1,\"prototype\":[1,2]}",
+  "ok": true,
+  "rout": "{\"0\":\"w\",\"k2\":[1,2],\"b\":1}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"constructor\": \"\\uD83D\\uDE00\", 'c': 'w'}",
+  "out": "{\"constructor\":\"😀\",\"c\":\"w\"}",
+  "ok": true,
+  "rout": "{\"c\":\"w\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"a\": false, 1: \"\\uD83D\\uDE00\", a: null}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"constructor\": \"\\uD83D\\uDE00\", \"a\": \"v\", 'c': id, k2: \"v\"}",
+  "out": "{\"constructor\":\"😀\",\"a\":\"v\",\"c\":\"id\",\"k2\":\"v\"}",
+  "ok": true,
+  "rout": "{\"a\":\"v\",\"c\":\"id\",\"k2\":\"v\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"b\": \"\\uD83D\\uDE00\", \"constructor\": 'w', \"constructor\": {x:1,},}",
+  "ok": false,
+  "out": "",
+  "rout": "{\"b\":\"😀\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{a: id, 'c': -1e-3}",
+  "out": "{\"a\":\"id\",\"c\":-0.001}",
+  "ok": true,
+  "rout": "{\"a\":\"id\",\"c\":-0.001}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{prototype: -1e-3, \"0\": -1e-3, \"b\": false, \"a\": \"v\",}",
+  "out": "{\"0\":-0.001,\"prototype\":-0.001,\"b\":false,\"a\":\"v\"}",
+  "ok": true,
+  "rout": "{\"0\":-0.001,\"b\":false,\"a\":\"v\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"0\": 'w', 'c': 1, \"b\": {x:1,}, \"constructor\": {x:1,}}",
+  "out": "{\"0\":\"w\",\"c\":1,\"b\":{\"x\":1},\"constructor\":{\"x\":1}}",
+  "ok": true,
+  "rout": "{\"0\":\"w\",\"c\":1,\"b\":{\"x\":1}}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"constructor\": 1,}",
+  "out": "{\"constructor\":1}",
+  "ok": true,
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"constructor\": \"\\uD83D\\uDE00\", k2: {x:1,},}",
+  "out": "{\"constructor\":\"😀\",\"k2\":{\"x\":1}}",
+  "ok": true,
+  "rout": "{\"k2\":{\"x\":1}}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"b\": false, \"b\": \"v\", \"a\": id, \"constructor\": false}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{prototype: -1e-3, k2: 'w', \"b\": 1, \"0\": {x:1,}}",
+  "out": "{\"0\":{\"x\":1},\"prototype\":-0.001,\"k2\":\"w\",\"b\":1}",
+  "ok": true,
+  "rout": "{\"0\":{\"x\":1},\"k2\":\"w\",\"b\":1}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{__proto__: null, \"b\": -1e-3, \"b\": [1,2,]}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": true
+ },
+ {
+  "in": "{\"a\": false, \"b\": 1,}",
+  "out": "{\"a\":false,\"b\":1}",
+  "ok": true,
+  "rout": "{\"a\":false,\"b\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{1: [1,2,]}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\": \"\\uD83D\\uDE00\", \"b\": 1}",
+  "out": "{\"a\":\"😀\",\"b\":1}",
+  "ok": true,
+  "rout": "{\"a\":\"😀\",\"b\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"b\": 'w'}",
+  "out": "{\"b\":\"w\"}",
+  "ok": true,
+  "rout": "{\"b\":\"w\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"a\": 1, 'c': -1e-3, k2: -1e-3,}",
+  "out": "{\"a\":1,\"c\":-0.001,\"k2\":-0.001}",
+  "ok": true,
+  "rout": "{\"a\":1,\"c\":-0.001,\"k2\":-0.001}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{1: null,}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"0\": 'w', \"b\": null,}",
+  "out": "{\"0\":\"w\",\"b\":null}",
+  "ok": true,
+  "rout": "{\"0\":\"w\",\"b\":null}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"0\": -1e-3, 'c': id, 'c': [1,2,], prototype: {x:1,}}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{'c': 1}",
+  "out": "{\"c\":1}",
+  "ok": true,
+  "rout": "{\"c\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{__proto__: id, \"0\": \"v\", \"b\": {x:1,}}",
+  "out": "{\"0\":\"v\",\"__proto__\":\"id\",\"b\":{\"x\":1}}",
+  "ok": true,
+  "rout": "{\"0\":\"v\",\"b\":{\"x\":1}}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{__proto__: -1e-3,}",
+  "out": "{\"__proto__\":-0.001}",
+  "ok": true,
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{prototype: id, 'c': 1, k2: 1, 1: [1,2,]}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": true
+ },
+ {
+  "in": "{prototype: null, \"0\": [1,2,], \"0\": id, 'c': -1e-3,}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": true
+ },
+ {
+  "in": "{'c': [1,2,], \"0\": 1, \"b\": 1}",
+  "out": "{\"0\":1,\"c\":[1,2],\"b\":1}",
+  "ok": true,
+  "rout": "{\"0\":1,\"c\":[1,2],\"b\":1}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{'c': 'w', a: id, k2: \"\\uD83D\\uDE00\", __proto__: \"v\"}",
+  "out": "{\"c\":\"w\",\"a\":\"id\",\"k2\":\"😀\",\"__proto__\":\"v\"}",
+  "ok": true,
+  "rout": "{\"c\":\"w\",\"a\":\"id\",\"k2\":\"😀\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{1: id, prototype: {x:1,}}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k2: \"v\", \"b\": [1,2,], \"a\": \"\\uD83D\\uDE00\", 1: \"v\"}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{1: {x:1,}, \"0\": {x:1,}}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"b\": \"v\", \"constructor\": -1e-3, k2: 'w'}",
+  "out": "{\"b\":\"v\",\"constructor\":-0.001,\"k2\":\"w\"}",
+  "ok": true,
+  "rout": "{\"b\":\"v\",\"k2\":\"w\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"0\": \"v\"}",
+  "out": "{\"0\":\"v\"}",
+  "ok": true,
+  "rout": "{\"0\":\"v\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{'c': false, \"b\": {x:1,}, prototype: 'w',}",
+  "out": "{\"c\":false,\"b\":{\"x\":1},\"prototype\":\"w\"}",
+  "ok": true,
+  "rout": "{\"c\":false,\"b\":{\"x\":1}}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"b\": -1e-3}",
+  "out": "{\"b\":-0.001}",
+  "ok": true,
+  "rout": "{\"b\":-0.001}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"b\": [1,2,], \"0\": {x:1,}, \"b\": 'w', 'c': {x:1,}}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{1: \"\\uD83D\\uDE00\", prototype: null,}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"0\": id,}",
+  "out": "{\"0\":\"id\"}",
+  "ok": true,
+  "rout": "{\"0\":\"id\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{'c': -1e-3, k2: false, \"constructor\": {x:1,}, \"a\": [1,2,]}",
+  "out": "{\"c\":-0.001,\"k2\":false,\"constructor\":{\"x\":1},\"a\":[1,2]}",
+  "ok": true,
+  "rout": "{\"c\":-0.001,\"k2\":false,\"a\":[1,2]}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{\"0\": id, 1: null, \"a\": false, prototype: 'w'}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{k2: \"\\uD83D\\uDE00\"}",
+  "out": "{\"k2\":\"😀\"}",
+  "ok": true,
+  "rout": "{\"k2\":\"😀\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{prototype: null, 'c': \"\\uD83D\\uDE00\", \"constructor\": \"v\", __proto__: \"v\"}",
+  "out": "{\"prototype\":null,\"c\":\"😀\",\"constructor\":\"v\",\"__proto__\":\"v\"}",
+  "ok": true,
+  "rout": "{\"c\":\"😀\"}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{prototype: \"v\", \"0\": -1e-3}",
+  "out": "{\"0\":-0.001,\"prototype\":\"v\"}",
+  "ok": true,
+  "rout": "{\"0\":-0.001}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{'c': 'w'}",
+  "out": "{\"c\":\"w\"}",
+  "ok": true,
+  "rout": "{\"c\":\"w\"}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"constructor\": -1e-3, __proto__: \"v\", \"constructor\": id}",
+  "ok": false,
+  "out": "",
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{k2: 'w', k2: \"v\", prototype: \"\\uD83D\\uDE00\", __proto__: id}",
+  "ok": false,
+  "out": "",
+  "rok": false,
+  "rout": "",
+  "rsaw": false
+ },
+ {
+  "in": "{\"b\": 1, 'c': -1e-3,}",
+  "out": "{\"b\":1,\"c\":-0.001}",
+  "ok": true,
+  "rout": "{\"b\":1,\"c\":-0.001}",
+  "rok": true,
+  "rsaw": false
+ },
+ {
+  "in": "{\"b\": false, \"constructor\": null, \"0\": \"\\uD83D\\uDE00\", __proto__: -1e-3}",
+  "out": "{\"0\":\"😀\",\"b\":false,\"constructor\":null,\"__proto__\":-0.001}",
+  "ok": true,
+  "rout": "{\"0\":\"😀\",\"b\":false}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{prototype: 1}",
+  "out": "{\"prototype\":1}",
+  "ok": true,
+  "rout": "{}",
+  "rok": true,
+  "rsaw": true
+ },
+ {
+  "in": "{k2: false, \"b\": 1}",
+  "out": "{\"k2\":false,\"b\":1}",
+  "ok": true,
+  "rout": "{\"k2\":false,\"b\":1}",
+  "rok": true,
+  "rsaw": false
+ }
+]

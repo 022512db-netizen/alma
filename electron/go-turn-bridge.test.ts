@@ -1,4 +1,4 @@
-import { tool } from 'ai';
+import { jsonSchema, tool } from 'ai';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { AdoptedTurn, PreparedTurnRequest, StreamTurnOutcome, TurnAttempt, TurnContext } from './chat-turn-context';
@@ -12,6 +12,7 @@ import {
     deserializeOutcome,
     goClaimAgrees,
     goTurnCustomHeadersBlocks,
+    goTurnHermesBlocker,
     goTurnNoBaseURLBlocks,
     goTurnProxyPortBlocks,
     goTurnToolBlocker,
@@ -713,6 +714,22 @@ describe('GoTurnBridge', () => {
         );
         expect(ok.code).toBe(200);
         expect(ok.payload).toEqual({ ok: true, send: true });
+    });
+});
+
+describe('goTurnHermesBlocker (b3: no native function calling)', () => {
+    it('lets plain schemas stream in Go and keeps patternProperties in Node', async () => {
+        const plain = tool({ description: 'p', inputSchema: z.object({ a: z.string(), b: z.array(z.number()).optional() }), execute: async () => 'ok' });
+        const record = tool({ description: 'r', inputSchema: z.object({ m: z.record(z.string().regex(/^x/), z.number()) }), execute: async () => 'ok' });
+        const nested = tool({
+            description: 'n',
+            inputSchema: jsonSchema<any>({ type: 'object', properties: { deep: { anyOf: [{ type: 'object', patternProperties: { '^a': {} } }] } } }),
+            execute: async () => 'ok',
+        });
+        await expect(goTurnHermesBlocker({ plain })).resolves.toBeNull();
+        const recordSchema = JSON.stringify(await (await import('@ai-sdk/provider-utils')).asSchema(record.inputSchema).jsonSchema);
+        await expect(goTurnHermesBlocker({ plain, record })).resolves.toBe(recordSchema.includes('patternProperties') ? 'b3:no-function-calling:pattern-properties' : null);
+        await expect(goTurnHermesBlocker({ plain, nested })).resolves.toBe('b3:no-function-calling:pattern-properties');
     });
 });
 

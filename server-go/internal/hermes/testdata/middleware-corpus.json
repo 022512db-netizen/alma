@@ -1,0 +1,5711 @@
+[
+ {
+  "name": "basic",
+  "tools": [
+   {
+    "type": "function",
+    "name": "echo",
+    "description": "Echo text back.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string",
+       "description": "  The text.  "
+      }
+     },
+     "required": [
+      "text"
+     ]
+    }
+   },
+   {
+    "type": "function",
+    "name": "count",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "n": {
+       "type": "integer"
+      },
+      "label": {
+       "type": "string"
+      },
+      "tags": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "any": {
+       "type": [
+        "string",
+        "number"
+       ]
+      },
+      "map": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "boolean"
+       }
+      },
+      "flag": {
+       "type": "boolean"
+      },
+      "ratio": {
+       "type": "number"
+      },
+      "raw": {}
+     }
+    },
+    "inputExamples": [
+     {
+      "input": {
+       "n": 1,
+       "label": "one"
+      }
+     },
+     {},
+     {
+      "input": {
+       "n": 2
+      }
+     }
+    ]
+   }
+  ],
+  "toolChoice": null,
+  "prompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   }
+  ],
+  "parts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "t1"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "Hi "
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "<to"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ol_"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "cal"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "l>{"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\"na"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "me\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": ":\"e"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "cho"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\",\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "arg"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ume"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "nts"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\":{"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\"te"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "xt\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": ":\"a"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\"}}"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "</t"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ool"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "_ca"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ll>"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": " by"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "e"
+   },
+   {
+    "type": "text-end",
+    "id": "t1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    },
+    "usage": {
+     "inputTokens": {
+      "total": 1
+     },
+     "outputTokens": {
+      "total": 1
+     }
+    }
+   }
+  ],
+  "outPrompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   },
+   {
+    "role": "system",
+    "content": "You are a function calling AI model. You are provided with function signatures within <tools></tools> XML tags. You may call one or more functions to assist with the user query. Don't make assumptions about what values to plug into functions. Here are the available tools: <tools> {\"type\": \"function\", \"function\": {\"name\": \"echo\", \"description\": \"echo(text: str) - Echo text back.\\n\\n    Args:\\n        text(str): The text.\\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"  The text.  \"}},\"required\":[\"text\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"count\", \"description\": \"count(n: int, label: str, tags: list[str], any: Union[str,float], map: dict[str, bool], flag: bool, ratio: float, raw: Any) - \\n\\n    Args:\\n        n(int): \\n        label(str): \\n        tags(list[str]): \\n        any(Union[str,float]): \\n        map(dict[str, bool]): \\n        flag(bool): \\n        ratio(float): \\n        raw(Any): \\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"},\"label\":{\"type\":\"string\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"any\":{\"type\":[\"string\",\"number\"]},\"map\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"boolean\"}},\"flag\":{\"type\":\"boolean\"},\"ratio\":{\"type\":\"number\"},\"raw\":{}}}}} </tools>\nUse the following pydantic model json schema for each tool call you will make: {\"properties\": {\"name\": {\"title\": \"Name\", \"type\": \"string\"}, \"arguments\": {\"title\": \"Arguments\", \"type\": \"object\"}}, \"required\": [\"name\", \"arguments\"], \"title\": \"FunctionCall\", \"type\": \"object\"}\nFor each function call return a json object with function name and arguments within <tool_call></tool_call> XML tags as follows:\n<tool_call>\n{\"name\": \"<function-name>\", \"arguments\": <args-dict>}\n</tool_call>\n\n# Input Examples\n\nTreat these as canonical tool-call patterns.\n\nReuse the closest structure and nesting, change only values, and do not invent parameters.\n\nDo not copy example values unless they match the user's request.\n\nTool: count\nExample 1:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":1,\"label\":\"one\"}}\n</tool_call>\n\nExample 2:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":2}}\n</tool_call>"
+   }
+  ],
+  "outTools": 0,
+  "outToolChoice": null,
+  "outParts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "id1"
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": "Hi "
+   },
+   {
+    "type": "text-end",
+    "id": "id1"
+   },
+   {
+    "type": "tool-input-start",
+    "id": "id2",
+    "toolName": "echo"
+   },
+   {
+    "type": "tool-input-delta",
+    "id": "id2",
+    "delta": "{\"text\":\"a\"}"
+   },
+   {
+    "type": "tool-input-end",
+    "id": "id2"
+   },
+   {
+    "type": "tool-call",
+    "toolCallId": "id2",
+    "toolName": "echo",
+    "input": "{\"text\":\"a\"}"
+   },
+   {
+    "type": "text-start",
+    "id": "id3"
+   },
+   {
+    "type": "text-delta",
+    "id": "id3",
+    "delta": " by"
+   },
+   {
+    "type": "text-delta",
+    "id": "id3",
+    "delta": "e"
+   },
+   {
+    "type": "text-end",
+    "id": "id3"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "tool-calls",
+     "raw": "stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "coerce",
+  "tools": [
+   {
+    "type": "function",
+    "name": "echo",
+    "description": "Echo text back.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string",
+       "description": "  The text.  "
+      }
+     },
+     "required": [
+      "text"
+     ]
+    }
+   },
+   {
+    "type": "function",
+    "name": "count",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "n": {
+       "type": "integer"
+      },
+      "label": {
+       "type": "string"
+      },
+      "tags": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "any": {
+       "type": [
+        "string",
+        "number"
+       ]
+      },
+      "map": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "boolean"
+       }
+      },
+      "flag": {
+       "type": "boolean"
+      },
+      "ratio": {
+       "type": "number"
+      },
+      "raw": {}
+     }
+    },
+    "inputExamples": [
+     {
+      "input": {
+       "n": 1,
+       "label": "one"
+      }
+     },
+     {},
+     {
+      "input": {
+       "n": 2
+      }
+     }
+    ]
+   }
+  ],
+  "toolChoice": null,
+  "prompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   }
+  ],
+  "parts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "t1"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "<too"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "l_ca"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ll>\n"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "{\"na"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "me\":"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\"cou"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "nt\","
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\"arg"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "umen"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ts\":"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "{\"n\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": ":\"7\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": ",\"fl"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ag\":"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\"tru"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "e\",\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "rati"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "o\":\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "0.5\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": ",\"ta"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "gs\":"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\"x\"}"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "}\n</"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "tool"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "_cal"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "l>"
+   },
+   {
+    "type": "text-end",
+    "id": "t1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    },
+    "usage": {
+     "inputTokens": {
+      "total": 1
+     },
+     "outputTokens": {
+      "total": 1
+     }
+    }
+   }
+  ],
+  "outPrompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   },
+   {
+    "role": "system",
+    "content": "You are a function calling AI model. You are provided with function signatures within <tools></tools> XML tags. You may call one or more functions to assist with the user query. Don't make assumptions about what values to plug into functions. Here are the available tools: <tools> {\"type\": \"function\", \"function\": {\"name\": \"echo\", \"description\": \"echo(text: str) - Echo text back.\\n\\n    Args:\\n        text(str): The text.\\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"  The text.  \"}},\"required\":[\"text\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"count\", \"description\": \"count(n: int, label: str, tags: list[str], any: Union[str,float], map: dict[str, bool], flag: bool, ratio: float, raw: Any) - \\n\\n    Args:\\n        n(int): \\n        label(str): \\n        tags(list[str]): \\n        any(Union[str,float]): \\n        map(dict[str, bool]): \\n        flag(bool): \\n        ratio(float): \\n        raw(Any): \\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"},\"label\":{\"type\":\"string\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"any\":{\"type\":[\"string\",\"number\"]},\"map\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"boolean\"}},\"flag\":{\"type\":\"boolean\"},\"ratio\":{\"type\":\"number\"},\"raw\":{}}}}} </tools>\nUse the following pydantic model json schema for each tool call you will make: {\"properties\": {\"name\": {\"title\": \"Name\", \"type\": \"string\"}, \"arguments\": {\"title\": \"Arguments\", \"type\": \"object\"}}, \"required\": [\"name\", \"arguments\"], \"title\": \"FunctionCall\", \"type\": \"object\"}\nFor each function call return a json object with function name and arguments within <tool_call></tool_call> XML tags as follows:\n<tool_call>\n{\"name\": \"<function-name>\", \"arguments\": <args-dict>}\n</tool_call>\n\n# Input Examples\n\nTreat these as canonical tool-call patterns.\n\nReuse the closest structure and nesting, change only values, and do not invent parameters.\n\nDo not copy example values unless they match the user's request.\n\nTool: count\nExample 1:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":1,\"label\":\"one\"}}\n</tool_call>\n\nExample 2:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":2}}\n</tool_call>"
+   }
+  ],
+  "outTools": 0,
+  "outToolChoice": null,
+  "outParts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "tool-input-start",
+    "id": "id1",
+    "toolName": "count"
+   },
+   {
+    "type": "tool-input-delta",
+    "id": "id1",
+    "delta": "{\"n\":7,\"flag\":true,\"ratio\":0.5,\"tags\":[\"x\"]}"
+   },
+   {
+    "type": "tool-input-end",
+    "id": "id1"
+   },
+   {
+    "type": "tool-call",
+    "toolCallId": "id1",
+    "toolName": "count",
+    "input": "{\"n\":7,\"flag\":true,\"ratio\":0.5,\"tags\":[\"x\"]}"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "tool-calls",
+     "raw": "stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "two-calls",
+  "tools": [
+   {
+    "type": "function",
+    "name": "echo",
+    "description": "Echo text back.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string",
+       "description": "  The text.  "
+      }
+     },
+     "required": [
+      "text"
+     ]
+    }
+   },
+   {
+    "type": "function",
+    "name": "count",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "n": {
+       "type": "integer"
+      },
+      "label": {
+       "type": "string"
+      },
+      "tags": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "any": {
+       "type": [
+        "string",
+        "number"
+       ]
+      },
+      "map": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "boolean"
+       }
+      },
+      "flag": {
+       "type": "boolean"
+      },
+      "ratio": {
+       "type": "number"
+      },
+      "raw": {}
+     }
+    },
+    "inputExamples": [
+     {
+      "input": {
+       "n": 1,
+       "label": "one"
+      }
+     },
+     {},
+     {
+      "input": {
+       "n": 2
+      }
+     }
+    ]
+   }
+  ],
+  "toolChoice": null,
+  "prompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   }
+  ],
+  "parts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "t1"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "a<tool_"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "call>{\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "name\":\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "echo\",\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "argumen"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ts\":{\"t"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ext\":\"1"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\"}}</to"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ol_call"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": ">b<tool"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "_call>{"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\"name\":"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\"count\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": ",\"argum"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ents\":{"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\"n\":3}}"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "</tool_"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "call>c"
+   },
+   {
+    "type": "text-end",
+    "id": "t1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    },
+    "usage": {
+     "inputTokens": {
+      "total": 1
+     },
+     "outputTokens": {
+      "total": 1
+     }
+    }
+   }
+  ],
+  "outPrompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   },
+   {
+    "role": "system",
+    "content": "You are a function calling AI model. You are provided with function signatures within <tools></tools> XML tags. You may call one or more functions to assist with the user query. Don't make assumptions about what values to plug into functions. Here are the available tools: <tools> {\"type\": \"function\", \"function\": {\"name\": \"echo\", \"description\": \"echo(text: str) - Echo text back.\\n\\n    Args:\\n        text(str): The text.\\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"  The text.  \"}},\"required\":[\"text\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"count\", \"description\": \"count(n: int, label: str, tags: list[str], any: Union[str,float], map: dict[str, bool], flag: bool, ratio: float, raw: Any) - \\n\\n    Args:\\n        n(int): \\n        label(str): \\n        tags(list[str]): \\n        any(Union[str,float]): \\n        map(dict[str, bool]): \\n        flag(bool): \\n        ratio(float): \\n        raw(Any): \\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"},\"label\":{\"type\":\"string\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"any\":{\"type\":[\"string\",\"number\"]},\"map\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"boolean\"}},\"flag\":{\"type\":\"boolean\"},\"ratio\":{\"type\":\"number\"},\"raw\":{}}}}} </tools>\nUse the following pydantic model json schema for each tool call you will make: {\"properties\": {\"name\": {\"title\": \"Name\", \"type\": \"string\"}, \"arguments\": {\"title\": \"Arguments\", \"type\": \"object\"}}, \"required\": [\"name\", \"arguments\"], \"title\": \"FunctionCall\", \"type\": \"object\"}\nFor each function call return a json object with function name and arguments within <tool_call></tool_call> XML tags as follows:\n<tool_call>\n{\"name\": \"<function-name>\", \"arguments\": <args-dict>}\n</tool_call>\n\n# Input Examples\n\nTreat these as canonical tool-call patterns.\n\nReuse the closest structure and nesting, change only values, and do not invent parameters.\n\nDo not copy example values unless they match the user's request.\n\nTool: count\nExample 1:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":1,\"label\":\"one\"}}\n</tool_call>\n\nExample 2:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":2}}\n</tool_call>"
+   }
+  ],
+  "outTools": 0,
+  "outToolChoice": null,
+  "outParts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "id1"
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": "a"
+   },
+   {
+    "type": "text-end",
+    "id": "id1"
+   },
+   {
+    "type": "tool-input-start",
+    "id": "id2",
+    "toolName": "echo"
+   },
+   {
+    "type": "tool-input-delta",
+    "id": "id2",
+    "delta": "{\"text\":\"1\"}"
+   },
+   {
+    "type": "tool-input-end",
+    "id": "id2"
+   },
+   {
+    "type": "tool-call",
+    "toolCallId": "id2",
+    "toolName": "echo",
+    "input": "{\"text\":\"1\"}"
+   },
+   {
+    "type": "text-start",
+    "id": "id3"
+   },
+   {
+    "type": "text-delta",
+    "id": "id3",
+    "delta": "b"
+   },
+   {
+    "type": "text-end",
+    "id": "id3"
+   },
+   {
+    "type": "tool-input-start",
+    "id": "id4",
+    "toolName": "count"
+   },
+   {
+    "type": "tool-input-delta",
+    "id": "id4",
+    "delta": "{\"n\":3}"
+   },
+   {
+    "type": "tool-input-end",
+    "id": "id4"
+   },
+   {
+    "type": "tool-call",
+    "toolCallId": "id4",
+    "toolName": "count",
+    "input": "{\"n\":3}"
+   },
+   {
+    "type": "text-start",
+    "id": "id5"
+   },
+   {
+    "type": "text-delta",
+    "id": "id5",
+    "delta": "c"
+   },
+   {
+    "type": "text-end",
+    "id": "id5"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "tool-calls",
+     "raw": "stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "bare-json",
+  "tools": [
+   {
+    "type": "function",
+    "name": "echo",
+    "description": "Echo text back.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string",
+       "description": "  The text.  "
+      }
+     },
+     "required": [
+      "text"
+     ]
+    }
+   },
+   {
+    "type": "function",
+    "name": "count",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "n": {
+       "type": "integer"
+      },
+      "label": {
+       "type": "string"
+      },
+      "tags": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "any": {
+       "type": [
+        "string",
+        "number"
+       ]
+      },
+      "map": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "boolean"
+       }
+      },
+      "flag": {
+       "type": "boolean"
+      },
+      "ratio": {
+       "type": "number"
+      },
+      "raw": {}
+     }
+    },
+    "inputExamples": [
+     {
+      "input": {
+       "n": 1,
+       "label": "one"
+      }
+     },
+     {},
+     {
+      "input": {
+       "n": 2
+      }
+     }
+    ]
+   }
+  ],
+  "toolChoice": null,
+  "prompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   }
+  ],
+  "parts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "t1"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "{\"nam"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "e\":\"c"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ount\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": ",\"arg"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ument"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "s\":{\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "n\":2}"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "}"
+   },
+   {
+    "type": "text-end",
+    "id": "t1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    },
+    "usage": {
+     "inputTokens": {
+      "total": 1
+     },
+     "outputTokens": {
+      "total": 1
+     }
+    }
+   }
+  ],
+  "outPrompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   },
+   {
+    "role": "system",
+    "content": "You are a function calling AI model. You are provided with function signatures within <tools></tools> XML tags. You may call one or more functions to assist with the user query. Don't make assumptions about what values to plug into functions. Here are the available tools: <tools> {\"type\": \"function\", \"function\": {\"name\": \"echo\", \"description\": \"echo(text: str) - Echo text back.\\n\\n    Args:\\n        text(str): The text.\\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"  The text.  \"}},\"required\":[\"text\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"count\", \"description\": \"count(n: int, label: str, tags: list[str], any: Union[str,float], map: dict[str, bool], flag: bool, ratio: float, raw: Any) - \\n\\n    Args:\\n        n(int): \\n        label(str): \\n        tags(list[str]): \\n        any(Union[str,float]): \\n        map(dict[str, bool]): \\n        flag(bool): \\n        ratio(float): \\n        raw(Any): \\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"},\"label\":{\"type\":\"string\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"any\":{\"type\":[\"string\",\"number\"]},\"map\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"boolean\"}},\"flag\":{\"type\":\"boolean\"},\"ratio\":{\"type\":\"number\"},\"raw\":{}}}}} </tools>\nUse the following pydantic model json schema for each tool call you will make: {\"properties\": {\"name\": {\"title\": \"Name\", \"type\": \"string\"}, \"arguments\": {\"title\": \"Arguments\", \"type\": \"object\"}}, \"required\": [\"name\", \"arguments\"], \"title\": \"FunctionCall\", \"type\": \"object\"}\nFor each function call return a json object with function name and arguments within <tool_call></tool_call> XML tags as follows:\n<tool_call>\n{\"name\": \"<function-name>\", \"arguments\": <args-dict>}\n</tool_call>\n\n# Input Examples\n\nTreat these as canonical tool-call patterns.\n\nReuse the closest structure and nesting, change only values, and do not invent parameters.\n\nDo not copy example values unless they match the user's request.\n\nTool: count\nExample 1:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":1,\"label\":\"one\"}}\n</tool_call>\n\nExample 2:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":2}}\n</tool_call>"
+   }
+  ],
+  "outTools": 0,
+  "outToolChoice": null,
+  "outParts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "tool-input-start",
+    "id": "id1",
+    "toolName": "count"
+   },
+   {
+    "type": "tool-input-delta",
+    "id": "id1",
+    "delta": "{\"n\":2}"
+   },
+   {
+    "type": "tool-input-end",
+    "id": "id1"
+   },
+   {
+    "type": "tool-call",
+    "toolCallId": "id1",
+    "toolName": "count",
+    "input": "{\"n\":2}"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "tool-calls",
+     "raw": "stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "bare-json-array",
+  "tools": [
+   {
+    "type": "function",
+    "name": "echo",
+    "description": "Echo text back.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string",
+       "description": "  The text.  "
+      }
+     },
+     "required": [
+      "text"
+     ]
+    }
+   },
+   {
+    "type": "function",
+    "name": "count",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "n": {
+       "type": "integer"
+      },
+      "label": {
+       "type": "string"
+      },
+      "tags": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "any": {
+       "type": [
+        "string",
+        "number"
+       ]
+      },
+      "map": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "boolean"
+       }
+      },
+      "flag": {
+       "type": "boolean"
+      },
+      "ratio": {
+       "type": "number"
+      },
+      "raw": {}
+     }
+    },
+    "inputExamples": [
+     {
+      "input": {
+       "n": 1,
+       "label": "one"
+      }
+     },
+     {},
+     {
+      "input": {
+       "n": 2
+      }
+     }
+    ]
+   }
+  ],
+  "toolChoice": null,
+  "prompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   }
+  ],
+  "parts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "t1"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "[{\"nam"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "e\":\"ec"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ho\",\"a"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "rgumen"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ts\":{\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "text\":"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\"x\"}},"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": " {\"nam"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "e\":\"ec"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ho\",\"a"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "rgumen"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ts\":{\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "text\":"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\"y\"}}]"
+   },
+   {
+    "type": "text-end",
+    "id": "t1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    },
+    "usage": {
+     "inputTokens": {
+      "total": 1
+     },
+     "outputTokens": {
+      "total": 1
+     }
+    }
+   }
+  ],
+  "outPrompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   },
+   {
+    "role": "system",
+    "content": "You are a function calling AI model. You are provided with function signatures within <tools></tools> XML tags. You may call one or more functions to assist with the user query. Don't make assumptions about what values to plug into functions. Here are the available tools: <tools> {\"type\": \"function\", \"function\": {\"name\": \"echo\", \"description\": \"echo(text: str) - Echo text back.\\n\\n    Args:\\n        text(str): The text.\\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"  The text.  \"}},\"required\":[\"text\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"count\", \"description\": \"count(n: int, label: str, tags: list[str], any: Union[str,float], map: dict[str, bool], flag: bool, ratio: float, raw: Any) - \\n\\n    Args:\\n        n(int): \\n        label(str): \\n        tags(list[str]): \\n        any(Union[str,float]): \\n        map(dict[str, bool]): \\n        flag(bool): \\n        ratio(float): \\n        raw(Any): \\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"},\"label\":{\"type\":\"string\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"any\":{\"type\":[\"string\",\"number\"]},\"map\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"boolean\"}},\"flag\":{\"type\":\"boolean\"},\"ratio\":{\"type\":\"number\"},\"raw\":{}}}}} </tools>\nUse the following pydantic model json schema for each tool call you will make: {\"properties\": {\"name\": {\"title\": \"Name\", \"type\": \"string\"}, \"arguments\": {\"title\": \"Arguments\", \"type\": \"object\"}}, \"required\": [\"name\", \"arguments\"], \"title\": \"FunctionCall\", \"type\": \"object\"}\nFor each function call return a json object with function name and arguments within <tool_call></tool_call> XML tags as follows:\n<tool_call>\n{\"name\": \"<function-name>\", \"arguments\": <args-dict>}\n</tool_call>\n\n# Input Examples\n\nTreat these as canonical tool-call patterns.\n\nReuse the closest structure and nesting, change only values, and do not invent parameters.\n\nDo not copy example values unless they match the user's request.\n\nTool: count\nExample 1:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":1,\"label\":\"one\"}}\n</tool_call>\n\nExample 2:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":2}}\n</tool_call>"
+   }
+  ],
+  "outTools": 0,
+  "outToolChoice": null,
+  "outParts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "tool-input-start",
+    "id": "id1",
+    "toolName": "echo"
+   },
+   {
+    "type": "tool-input-delta",
+    "id": "id1",
+    "delta": "{\"text\":\"x\"}"
+   },
+   {
+    "type": "tool-input-end",
+    "id": "id1"
+   },
+   {
+    "type": "tool-call",
+    "toolCallId": "id1",
+    "toolName": "echo",
+    "input": "{\"text\":\"x\"}"
+   },
+   {
+    "type": "tool-input-start",
+    "id": "id2",
+    "toolName": "echo"
+   },
+   {
+    "type": "tool-input-delta",
+    "id": "id2",
+    "delta": "{\"text\":\"y\"}"
+   },
+   {
+    "type": "tool-input-end",
+    "id": "id2"
+   },
+   {
+    "type": "tool-call",
+    "toolCallId": "id2",
+    "toolName": "echo",
+    "input": "{\"text\":\"y\"}"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "tool-calls",
+     "raw": "stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "bare-json-unknown",
+  "tools": [
+   {
+    "type": "function",
+    "name": "echo",
+    "description": "Echo text back.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string",
+       "description": "  The text.  "
+      }
+     },
+     "required": [
+      "text"
+     ]
+    }
+   },
+   {
+    "type": "function",
+    "name": "count",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "n": {
+       "type": "integer"
+      },
+      "label": {
+       "type": "string"
+      },
+      "tags": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "any": {
+       "type": [
+        "string",
+        "number"
+       ]
+      },
+      "map": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "boolean"
+       }
+      },
+      "flag": {
+       "type": "boolean"
+      },
+      "ratio": {
+       "type": "number"
+      },
+      "raw": {}
+     }
+    },
+    "inputExamples": [
+     {
+      "input": {
+       "n": 1,
+       "label": "one"
+      }
+     },
+     {},
+     {
+      "input": {
+       "n": 2
+      }
+     }
+    ]
+   }
+  ],
+  "toolChoice": null,
+  "prompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   }
+  ],
+  "parts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "t1"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "{\"nam"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "e\":\"z"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "zz\",\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "argum"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ents\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": ":{}}"
+   },
+   {
+    "type": "text-end",
+    "id": "t1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    },
+    "usage": {
+     "inputTokens": {
+      "total": 1
+     },
+     "outputTokens": {
+      "total": 1
+     }
+    }
+   }
+  ],
+  "outPrompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   },
+   {
+    "role": "system",
+    "content": "You are a function calling AI model. You are provided with function signatures within <tools></tools> XML tags. You may call one or more functions to assist with the user query. Don't make assumptions about what values to plug into functions. Here are the available tools: <tools> {\"type\": \"function\", \"function\": {\"name\": \"echo\", \"description\": \"echo(text: str) - Echo text back.\\n\\n    Args:\\n        text(str): The text.\\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"  The text.  \"}},\"required\":[\"text\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"count\", \"description\": \"count(n: int, label: str, tags: list[str], any: Union[str,float], map: dict[str, bool], flag: bool, ratio: float, raw: Any) - \\n\\n    Args:\\n        n(int): \\n        label(str): \\n        tags(list[str]): \\n        any(Union[str,float]): \\n        map(dict[str, bool]): \\n        flag(bool): \\n        ratio(float): \\n        raw(Any): \\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"},\"label\":{\"type\":\"string\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"any\":{\"type\":[\"string\",\"number\"]},\"map\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"boolean\"}},\"flag\":{\"type\":\"boolean\"},\"ratio\":{\"type\":\"number\"},\"raw\":{}}}}} </tools>\nUse the following pydantic model json schema for each tool call you will make: {\"properties\": {\"name\": {\"title\": \"Name\", \"type\": \"string\"}, \"arguments\": {\"title\": \"Arguments\", \"type\": \"object\"}}, \"required\": [\"name\", \"arguments\"], \"title\": \"FunctionCall\", \"type\": \"object\"}\nFor each function call return a json object with function name and arguments within <tool_call></tool_call> XML tags as follows:\n<tool_call>\n{\"name\": \"<function-name>\", \"arguments\": <args-dict>}\n</tool_call>\n\n# Input Examples\n\nTreat these as canonical tool-call patterns.\n\nReuse the closest structure and nesting, change only values, and do not invent parameters.\n\nDo not copy example values unless they match the user's request.\n\nTool: count\nExample 1:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":1,\"label\":\"one\"}}\n</tool_call>\n\nExample 2:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":2}}\n</tool_call>"
+   }
+  ],
+  "outTools": 0,
+  "outToolChoice": null,
+  "outParts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "id1"
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": "{\"name\":\"zzz\",\"arguments\":{}}"
+   },
+   {
+    "type": "text-end",
+    "id": "id1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "fence",
+  "tools": [
+   {
+    "type": "function",
+    "name": "echo",
+    "description": "Echo text back.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string",
+       "description": "  The text.  "
+      }
+     },
+     "required": [
+      "text"
+     ]
+    }
+   },
+   {
+    "type": "function",
+    "name": "count",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "n": {
+       "type": "integer"
+      },
+      "label": {
+       "type": "string"
+      },
+      "tags": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "any": {
+       "type": [
+        "string",
+        "number"
+       ]
+      },
+      "map": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "boolean"
+       }
+      },
+      "flag": {
+       "type": "boolean"
+      },
+      "ratio": {
+       "type": "number"
+      },
+      "raw": {}
+     }
+    },
+    "inputExamples": [
+     {
+      "input": {
+       "n": 1,
+       "label": "one"
+      }
+     },
+     {},
+     {
+      "input": {
+       "n": 2
+      }
+     }
+    ]
+   }
+  ],
+  "toolChoice": null,
+  "prompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   }
+  ],
+  "parts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "t1"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "```j"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "son\n"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "{\"na"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "me\":"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\"ech"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "o\",\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "argu"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ment"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "s\":{"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\"tex"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "t\":\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "f\"}}"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\n```"
+   },
+   {
+    "type": "text-end",
+    "id": "t1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    },
+    "usage": {
+     "inputTokens": {
+      "total": 1
+     },
+     "outputTokens": {
+      "total": 1
+     }
+    }
+   }
+  ],
+  "outPrompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   },
+   {
+    "role": "system",
+    "content": "You are a function calling AI model. You are provided with function signatures within <tools></tools> XML tags. You may call one or more functions to assist with the user query. Don't make assumptions about what values to plug into functions. Here are the available tools: <tools> {\"type\": \"function\", \"function\": {\"name\": \"echo\", \"description\": \"echo(text: str) - Echo text back.\\n\\n    Args:\\n        text(str): The text.\\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"  The text.  \"}},\"required\":[\"text\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"count\", \"description\": \"count(n: int, label: str, tags: list[str], any: Union[str,float], map: dict[str, bool], flag: bool, ratio: float, raw: Any) - \\n\\n    Args:\\n        n(int): \\n        label(str): \\n        tags(list[str]): \\n        any(Union[str,float]): \\n        map(dict[str, bool]): \\n        flag(bool): \\n        ratio(float): \\n        raw(Any): \\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"},\"label\":{\"type\":\"string\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"any\":{\"type\":[\"string\",\"number\"]},\"map\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"boolean\"}},\"flag\":{\"type\":\"boolean\"},\"ratio\":{\"type\":\"number\"},\"raw\":{}}}}} </tools>\nUse the following pydantic model json schema for each tool call you will make: {\"properties\": {\"name\": {\"title\": \"Name\", \"type\": \"string\"}, \"arguments\": {\"title\": \"Arguments\", \"type\": \"object\"}}, \"required\": [\"name\", \"arguments\"], \"title\": \"FunctionCall\", \"type\": \"object\"}\nFor each function call return a json object with function name and arguments within <tool_call></tool_call> XML tags as follows:\n<tool_call>\n{\"name\": \"<function-name>\", \"arguments\": <args-dict>}\n</tool_call>\n\n# Input Examples\n\nTreat these as canonical tool-call patterns.\n\nReuse the closest structure and nesting, change only values, and do not invent parameters.\n\nDo not copy example values unless they match the user's request.\n\nTool: count\nExample 1:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":1,\"label\":\"one\"}}\n</tool_call>\n\nExample 2:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":2}}\n</tool_call>"
+   }
+  ],
+  "outTools": 0,
+  "outToolChoice": null,
+  "outParts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "tool-input-start",
+    "id": "id1",
+    "toolName": "echo"
+   },
+   {
+    "type": "tool-input-delta",
+    "id": "id1",
+    "delta": "{\"text\":\"f\"}"
+   },
+   {
+    "type": "tool-input-end",
+    "id": "id1"
+   },
+   {
+    "type": "tool-call",
+    "toolCallId": "id1",
+    "toolName": "echo",
+    "input": "{\"text\":\"f\"}"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "tool-calls",
+     "raw": "stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "brace-text",
+  "tools": [
+   {
+    "type": "function",
+    "name": "echo",
+    "description": "Echo text back.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string",
+       "description": "  The text.  "
+      }
+     },
+     "required": [
+      "text"
+     ]
+    }
+   },
+   {
+    "type": "function",
+    "name": "count",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "n": {
+       "type": "integer"
+      },
+      "label": {
+       "type": "string"
+      },
+      "tags": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "any": {
+       "type": [
+        "string",
+        "number"
+       ]
+      },
+      "map": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "boolean"
+       }
+      },
+      "flag": {
+       "type": "boolean"
+      },
+      "ratio": {
+       "type": "number"
+      },
+      "raw": {}
+     }
+    },
+    "inputExamples": [
+     {
+      "input": {
+       "n": 1,
+       "label": "one"
+      }
+     },
+     {},
+     {
+      "input": {
+       "n": 2
+      }
+     }
+    ]
+   }
+  ],
+  "toolChoice": null,
+  "prompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   }
+  ],
+  "parts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "t1"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "{not"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": " jso"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "n at"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": " all"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "} an"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "d mo"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "re"
+   },
+   {
+    "type": "text-end",
+    "id": "t1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    },
+    "usage": {
+     "inputTokens": {
+      "total": 1
+     },
+     "outputTokens": {
+      "total": 1
+     }
+    }
+   }
+  ],
+  "outPrompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   },
+   {
+    "role": "system",
+    "content": "You are a function calling AI model. You are provided with function signatures within <tools></tools> XML tags. You may call one or more functions to assist with the user query. Don't make assumptions about what values to plug into functions. Here are the available tools: <tools> {\"type\": \"function\", \"function\": {\"name\": \"echo\", \"description\": \"echo(text: str) - Echo text back.\\n\\n    Args:\\n        text(str): The text.\\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"  The text.  \"}},\"required\":[\"text\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"count\", \"description\": \"count(n: int, label: str, tags: list[str], any: Union[str,float], map: dict[str, bool], flag: bool, ratio: float, raw: Any) - \\n\\n    Args:\\n        n(int): \\n        label(str): \\n        tags(list[str]): \\n        any(Union[str,float]): \\n        map(dict[str, bool]): \\n        flag(bool): \\n        ratio(float): \\n        raw(Any): \\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"},\"label\":{\"type\":\"string\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"any\":{\"type\":[\"string\",\"number\"]},\"map\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"boolean\"}},\"flag\":{\"type\":\"boolean\"},\"ratio\":{\"type\":\"number\"},\"raw\":{}}}}} </tools>\nUse the following pydantic model json schema for each tool call you will make: {\"properties\": {\"name\": {\"title\": \"Name\", \"type\": \"string\"}, \"arguments\": {\"title\": \"Arguments\", \"type\": \"object\"}}, \"required\": [\"name\", \"arguments\"], \"title\": \"FunctionCall\", \"type\": \"object\"}\nFor each function call return a json object with function name and arguments within <tool_call></tool_call> XML tags as follows:\n<tool_call>\n{\"name\": \"<function-name>\", \"arguments\": <args-dict>}\n</tool_call>\n\n# Input Examples\n\nTreat these as canonical tool-call patterns.\n\nReuse the closest structure and nesting, change only values, and do not invent parameters.\n\nDo not copy example values unless they match the user's request.\n\nTool: count\nExample 1:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":1,\"label\":\"one\"}}\n</tool_call>\n\nExample 2:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":2}}\n</tool_call>"
+   }
+  ],
+  "outTools": 0,
+  "outToolChoice": null,
+  "outParts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "id1"
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": "{not json at all} and more"
+   },
+   {
+    "type": "text-end",
+    "id": "id1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "leading-text",
+  "tools": [
+   {
+    "type": "function",
+    "name": "echo",
+    "description": "Echo text back.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string",
+       "description": "  The text.  "
+      }
+     },
+     "required": [
+      "text"
+     ]
+    }
+   },
+   {
+    "type": "function",
+    "name": "count",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "n": {
+       "type": "integer"
+      },
+      "label": {
+       "type": "string"
+      },
+      "tags": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "any": {
+       "type": [
+        "string",
+        "number"
+       ]
+      },
+      "map": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "boolean"
+       }
+      },
+      "flag": {
+       "type": "boolean"
+      },
+      "ratio": {
+       "type": "number"
+      },
+      "raw": {}
+     }
+    },
+    "inputExamples": [
+     {
+      "input": {
+       "n": 1,
+       "label": "one"
+      }
+     },
+     {},
+     {
+      "input": {
+       "n": 2
+      }
+     }
+    ]
+   }
+  ],
+  "toolChoice": null,
+  "prompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   }
+  ],
+  "parts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "t1"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "Sure"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": ": {\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "name"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\":\"e"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "cho\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": ",\"ar"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "gume"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "nts\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": ":{\"t"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ext\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": ":\"z\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "}}"
+   },
+   {
+    "type": "text-end",
+    "id": "t1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    },
+    "usage": {
+     "inputTokens": {
+      "total": 1
+     },
+     "outputTokens": {
+      "total": 1
+     }
+    }
+   }
+  ],
+  "outPrompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   },
+   {
+    "role": "system",
+    "content": "You are a function calling AI model. You are provided with function signatures within <tools></tools> XML tags. You may call one or more functions to assist with the user query. Don't make assumptions about what values to plug into functions. Here are the available tools: <tools> {\"type\": \"function\", \"function\": {\"name\": \"echo\", \"description\": \"echo(text: str) - Echo text back.\\n\\n    Args:\\n        text(str): The text.\\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"  The text.  \"}},\"required\":[\"text\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"count\", \"description\": \"count(n: int, label: str, tags: list[str], any: Union[str,float], map: dict[str, bool], flag: bool, ratio: float, raw: Any) - \\n\\n    Args:\\n        n(int): \\n        label(str): \\n        tags(list[str]): \\n        any(Union[str,float]): \\n        map(dict[str, bool]): \\n        flag(bool): \\n        ratio(float): \\n        raw(Any): \\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"},\"label\":{\"type\":\"string\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"any\":{\"type\":[\"string\",\"number\"]},\"map\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"boolean\"}},\"flag\":{\"type\":\"boolean\"},\"ratio\":{\"type\":\"number\"},\"raw\":{}}}}} </tools>\nUse the following pydantic model json schema for each tool call you will make: {\"properties\": {\"name\": {\"title\": \"Name\", \"type\": \"string\"}, \"arguments\": {\"title\": \"Arguments\", \"type\": \"object\"}}, \"required\": [\"name\", \"arguments\"], \"title\": \"FunctionCall\", \"type\": \"object\"}\nFor each function call return a json object with function name and arguments within <tool_call></tool_call> XML tags as follows:\n<tool_call>\n{\"name\": \"<function-name>\", \"arguments\": <args-dict>}\n</tool_call>\n\n# Input Examples\n\nTreat these as canonical tool-call patterns.\n\nReuse the closest structure and nesting, change only values, and do not invent parameters.\n\nDo not copy example values unless they match the user's request.\n\nTool: count\nExample 1:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":1,\"label\":\"one\"}}\n</tool_call>\n\nExample 2:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":2}}\n</tool_call>"
+   }
+  ],
+  "outTools": 0,
+  "outToolChoice": null,
+  "outParts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "id1"
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": "Sure"
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": ": {\""
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": "name"
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": "\":\"e"
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": "cho\""
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": ",\"ar"
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": "gume"
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": "nts\""
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": ":{\"t"
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": "ext\""
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": ":\"z\""
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": "}}"
+   },
+   {
+    "type": "text-end",
+    "id": "id1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "unterminated",
+  "tools": [
+   {
+    "type": "function",
+    "name": "echo",
+    "description": "Echo text back.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string",
+       "description": "  The text.  "
+      }
+     },
+     "required": [
+      "text"
+     ]
+    }
+   },
+   {
+    "type": "function",
+    "name": "count",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "n": {
+       "type": "integer"
+      },
+      "label": {
+       "type": "string"
+      },
+      "tags": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "any": {
+       "type": [
+        "string",
+        "number"
+       ]
+      },
+      "map": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "boolean"
+       }
+      },
+      "flag": {
+       "type": "boolean"
+      },
+      "ratio": {
+       "type": "number"
+      },
+      "raw": {}
+     }
+    },
+    "inputExamples": [
+     {
+      "input": {
+       "n": 1,
+       "label": "one"
+      }
+     },
+     {},
+     {
+      "input": {
+       "n": 2
+      }
+     }
+    ]
+   }
+  ],
+  "toolChoice": null,
+  "prompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   }
+  ],
+  "parts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "t1"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "go <t"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ool_c"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "all>{"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\"name"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\":\"ec"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ho\",\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "argum"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ents\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": ":{\"te"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "xt\":\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "u\"}}"
+   },
+   {
+    "type": "text-end",
+    "id": "t1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    },
+    "usage": {
+     "inputTokens": {
+      "total": 1
+     },
+     "outputTokens": {
+      "total": 1
+     }
+    }
+   }
+  ],
+  "outPrompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   },
+   {
+    "role": "system",
+    "content": "You are a function calling AI model. You are provided with function signatures within <tools></tools> XML tags. You may call one or more functions to assist with the user query. Don't make assumptions about what values to plug into functions. Here are the available tools: <tools> {\"type\": \"function\", \"function\": {\"name\": \"echo\", \"description\": \"echo(text: str) - Echo text back.\\n\\n    Args:\\n        text(str): The text.\\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"  The text.  \"}},\"required\":[\"text\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"count\", \"description\": \"count(n: int, label: str, tags: list[str], any: Union[str,float], map: dict[str, bool], flag: bool, ratio: float, raw: Any) - \\n\\n    Args:\\n        n(int): \\n        label(str): \\n        tags(list[str]): \\n        any(Union[str,float]): \\n        map(dict[str, bool]): \\n        flag(bool): \\n        ratio(float): \\n        raw(Any): \\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"},\"label\":{\"type\":\"string\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"any\":{\"type\":[\"string\",\"number\"]},\"map\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"boolean\"}},\"flag\":{\"type\":\"boolean\"},\"ratio\":{\"type\":\"number\"},\"raw\":{}}}}} </tools>\nUse the following pydantic model json schema for each tool call you will make: {\"properties\": {\"name\": {\"title\": \"Name\", \"type\": \"string\"}, \"arguments\": {\"title\": \"Arguments\", \"type\": \"object\"}}, \"required\": [\"name\", \"arguments\"], \"title\": \"FunctionCall\", \"type\": \"object\"}\nFor each function call return a json object with function name and arguments within <tool_call></tool_call> XML tags as follows:\n<tool_call>\n{\"name\": \"<function-name>\", \"arguments\": <args-dict>}\n</tool_call>\n\n# Input Examples\n\nTreat these as canonical tool-call patterns.\n\nReuse the closest structure and nesting, change only values, and do not invent parameters.\n\nDo not copy example values unless they match the user's request.\n\nTool: count\nExample 1:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":1,\"label\":\"one\"}}\n</tool_call>\n\nExample 2:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":2}}\n</tool_call>"
+   }
+  ],
+  "outTools": 0,
+  "outToolChoice": null,
+  "outParts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "id1"
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": "go "
+   },
+   {
+    "type": "text-end",
+    "id": "id1"
+   },
+   {
+    "type": "tool-input-start",
+    "id": "id2",
+    "toolName": "echo"
+   },
+   {
+    "type": "tool-input-delta",
+    "id": "id2",
+    "delta": "{\"text\":\"u\"}"
+   },
+   {
+    "type": "tool-input-end",
+    "id": "id2"
+   },
+   {
+    "type": "tool-call",
+    "toolCallId": "id2",
+    "toolName": "echo",
+    "input": "{\"text\":\"u\"}"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "tool-calls",
+     "raw": "stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "unknown-tool",
+  "tools": [
+   {
+    "type": "function",
+    "name": "echo",
+    "description": "Echo text back.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string",
+       "description": "  The text.  "
+      }
+     },
+     "required": [
+      "text"
+     ]
+    }
+   },
+   {
+    "type": "function",
+    "name": "count",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "n": {
+       "type": "integer"
+      },
+      "label": {
+       "type": "string"
+      },
+      "tags": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "any": {
+       "type": [
+        "string",
+        "number"
+       ]
+      },
+      "map": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "boolean"
+       }
+      },
+      "flag": {
+       "type": "boolean"
+      },
+      "ratio": {
+       "type": "number"
+      },
+      "raw": {}
+     }
+    },
+    "inputExamples": [
+     {
+      "input": {
+       "n": 1,
+       "label": "one"
+      }
+     },
+     {},
+     {
+      "input": {
+       "n": 2
+      }
+     }
+    ]
+   }
+  ],
+  "toolChoice": null,
+  "prompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   }
+  ],
+  "parts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "t1"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "<tool"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "_call"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": ">{\"na"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "me\":\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "nope\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": ",\"arg"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ument"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "s\":{}"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "}</to"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ol_ca"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ll>"
+   },
+   {
+    "type": "text-end",
+    "id": "t1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    },
+    "usage": {
+     "inputTokens": {
+      "total": 1
+     },
+     "outputTokens": {
+      "total": 1
+     }
+    }
+   }
+  ],
+  "outPrompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   },
+   {
+    "role": "system",
+    "content": "You are a function calling AI model. You are provided with function signatures within <tools></tools> XML tags. You may call one or more functions to assist with the user query. Don't make assumptions about what values to plug into functions. Here are the available tools: <tools> {\"type\": \"function\", \"function\": {\"name\": \"echo\", \"description\": \"echo(text: str) - Echo text back.\\n\\n    Args:\\n        text(str): The text.\\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"  The text.  \"}},\"required\":[\"text\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"count\", \"description\": \"count(n: int, label: str, tags: list[str], any: Union[str,float], map: dict[str, bool], flag: bool, ratio: float, raw: Any) - \\n\\n    Args:\\n        n(int): \\n        label(str): \\n        tags(list[str]): \\n        any(Union[str,float]): \\n        map(dict[str, bool]): \\n        flag(bool): \\n        ratio(float): \\n        raw(Any): \\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"},\"label\":{\"type\":\"string\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"any\":{\"type\":[\"string\",\"number\"]},\"map\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"boolean\"}},\"flag\":{\"type\":\"boolean\"},\"ratio\":{\"type\":\"number\"},\"raw\":{}}}}} </tools>\nUse the following pydantic model json schema for each tool call you will make: {\"properties\": {\"name\": {\"title\": \"Name\", \"type\": \"string\"}, \"arguments\": {\"title\": \"Arguments\", \"type\": \"object\"}}, \"required\": [\"name\", \"arguments\"], \"title\": \"FunctionCall\", \"type\": \"object\"}\nFor each function call return a json object with function name and arguments within <tool_call></tool_call> XML tags as follows:\n<tool_call>\n{\"name\": \"<function-name>\", \"arguments\": <args-dict>}\n</tool_call>\n\n# Input Examples\n\nTreat these as canonical tool-call patterns.\n\nReuse the closest structure and nesting, change only values, and do not invent parameters.\n\nDo not copy example values unless they match the user's request.\n\nTool: count\nExample 1:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":1,\"label\":\"one\"}}\n</tool_call>\n\nExample 2:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":2}}\n</tool_call>"
+   }
+  ],
+  "outTools": 0,
+  "outToolChoice": null,
+  "outParts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "tool-input-start",
+    "id": "id1",
+    "toolName": "nope"
+   },
+   {
+    "type": "tool-input-delta",
+    "id": "id1",
+    "delta": "{}"
+   },
+   {
+    "type": "tool-input-end",
+    "id": "id1"
+   },
+   {
+    "type": "tool-call",
+    "toolCallId": "id1",
+    "toolName": "nope",
+    "input": "{}"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "tool-calls",
+     "raw": "stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "relaxed",
+  "tools": [
+   {
+    "type": "function",
+    "name": "echo",
+    "description": "Echo text back.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string",
+       "description": "  The text.  "
+      }
+     },
+     "required": [
+      "text"
+     ]
+    }
+   },
+   {
+    "type": "function",
+    "name": "count",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "n": {
+       "type": "integer"
+      },
+      "label": {
+       "type": "string"
+      },
+      "tags": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "any": {
+       "type": [
+        "string",
+        "number"
+       ]
+      },
+      "map": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "boolean"
+       }
+      },
+      "flag": {
+       "type": "boolean"
+      },
+      "ratio": {
+       "type": "number"
+      },
+      "raw": {}
+     }
+    },
+    "inputExamples": [
+     {
+      "input": {
+       "n": 1,
+       "label": "one"
+      }
+     },
+     {},
+     {
+      "input": {
+       "n": 2
+      }
+     }
+    ]
+   }
+  ],
+  "toolChoice": null,
+  "prompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   }
+  ],
+  "parts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "t1"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "<tool"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "_call"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": ">{nam"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "e: 'e"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "cho',"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": " argu"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ments"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": ": {te"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "xt: '"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "r',}}"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "</too"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "l_cal"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "l>"
+   },
+   {
+    "type": "text-end",
+    "id": "t1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    },
+    "usage": {
+     "inputTokens": {
+      "total": 1
+     },
+     "outputTokens": {
+      "total": 1
+     }
+    }
+   }
+  ],
+  "outPrompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   },
+   {
+    "role": "system",
+    "content": "You are a function calling AI model. You are provided with function signatures within <tools></tools> XML tags. You may call one or more functions to assist with the user query. Don't make assumptions about what values to plug into functions. Here are the available tools: <tools> {\"type\": \"function\", \"function\": {\"name\": \"echo\", \"description\": \"echo(text: str) - Echo text back.\\n\\n    Args:\\n        text(str): The text.\\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"  The text.  \"}},\"required\":[\"text\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"count\", \"description\": \"count(n: int, label: str, tags: list[str], any: Union[str,float], map: dict[str, bool], flag: bool, ratio: float, raw: Any) - \\n\\n    Args:\\n        n(int): \\n        label(str): \\n        tags(list[str]): \\n        any(Union[str,float]): \\n        map(dict[str, bool]): \\n        flag(bool): \\n        ratio(float): \\n        raw(Any): \\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"},\"label\":{\"type\":\"string\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"any\":{\"type\":[\"string\",\"number\"]},\"map\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"boolean\"}},\"flag\":{\"type\":\"boolean\"},\"ratio\":{\"type\":\"number\"},\"raw\":{}}}}} </tools>\nUse the following pydantic model json schema for each tool call you will make: {\"properties\": {\"name\": {\"title\": \"Name\", \"type\": \"string\"}, \"arguments\": {\"title\": \"Arguments\", \"type\": \"object\"}}, \"required\": [\"name\", \"arguments\"], \"title\": \"FunctionCall\", \"type\": \"object\"}\nFor each function call return a json object with function name and arguments within <tool_call></tool_call> XML tags as follows:\n<tool_call>\n{\"name\": \"<function-name>\", \"arguments\": <args-dict>}\n</tool_call>\n\n# Input Examples\n\nTreat these as canonical tool-call patterns.\n\nReuse the closest structure and nesting, change only values, and do not invent parameters.\n\nDo not copy example values unless they match the user's request.\n\nTool: count\nExample 1:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":1,\"label\":\"one\"}}\n</tool_call>\n\nExample 2:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":2}}\n</tool_call>"
+   }
+  ],
+  "outTools": 0,
+  "outToolChoice": null,
+  "outParts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "tool-input-start",
+    "id": "id1",
+    "toolName": "echo"
+   },
+   {
+    "type": "tool-input-delta",
+    "id": "id1",
+    "delta": "{\"text\":\"r\"}"
+   },
+   {
+    "type": "tool-input-end",
+    "id": "id1"
+   },
+   {
+    "type": "tool-call",
+    "toolCallId": "id1",
+    "toolName": "echo",
+    "input": "{\"text\":\"r\"}"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "tool-calls",
+     "raw": "stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "proto",
+  "tools": [
+   {
+    "type": "function",
+    "name": "echo",
+    "description": "Echo text back.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string",
+       "description": "  The text.  "
+      }
+     },
+     "required": [
+      "text"
+     ]
+    }
+   },
+   {
+    "type": "function",
+    "name": "count",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "n": {
+       "type": "integer"
+      },
+      "label": {
+       "type": "string"
+      },
+      "tags": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "any": {
+       "type": [
+        "string",
+        "number"
+       ]
+      },
+      "map": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "boolean"
+       }
+      },
+      "flag": {
+       "type": "boolean"
+      },
+      "ratio": {
+       "type": "number"
+      },
+      "raw": {}
+     }
+    },
+    "inputExamples": [
+     {
+      "input": {
+       "n": 1,
+       "label": "one"
+      }
+     },
+     {},
+     {
+      "input": {
+       "n": 2
+      }
+     }
+    ]
+   }
+  ],
+  "toolChoice": null,
+  "prompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   }
+  ],
+  "parts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "t1"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "<tool"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "_call"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": ">{\"na"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "me\":\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "echo\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": ",\"arg"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ument"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "s\":{\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "text\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": ":\"p\","
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\"__pr"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "oto__"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\":{\"x"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\":1}}"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "}</to"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ol_ca"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ll>"
+   },
+   {
+    "type": "text-end",
+    "id": "t1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    },
+    "usage": {
+     "inputTokens": {
+      "total": 1
+     },
+     "outputTokens": {
+      "total": 1
+     }
+    }
+   }
+  ],
+  "outPrompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   },
+   {
+    "role": "system",
+    "content": "You are a function calling AI model. You are provided with function signatures within <tools></tools> XML tags. You may call one or more functions to assist with the user query. Don't make assumptions about what values to plug into functions. Here are the available tools: <tools> {\"type\": \"function\", \"function\": {\"name\": \"echo\", \"description\": \"echo(text: str) - Echo text back.\\n\\n    Args:\\n        text(str): The text.\\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"  The text.  \"}},\"required\":[\"text\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"count\", \"description\": \"count(n: int, label: str, tags: list[str], any: Union[str,float], map: dict[str, bool], flag: bool, ratio: float, raw: Any) - \\n\\n    Args:\\n        n(int): \\n        label(str): \\n        tags(list[str]): \\n        any(Union[str,float]): \\n        map(dict[str, bool]): \\n        flag(bool): \\n        ratio(float): \\n        raw(Any): \\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"},\"label\":{\"type\":\"string\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"any\":{\"type\":[\"string\",\"number\"]},\"map\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"boolean\"}},\"flag\":{\"type\":\"boolean\"},\"ratio\":{\"type\":\"number\"},\"raw\":{}}}}} </tools>\nUse the following pydantic model json schema for each tool call you will make: {\"properties\": {\"name\": {\"title\": \"Name\", \"type\": \"string\"}, \"arguments\": {\"title\": \"Arguments\", \"type\": \"object\"}}, \"required\": [\"name\", \"arguments\"], \"title\": \"FunctionCall\", \"type\": \"object\"}\nFor each function call return a json object with function name and arguments within <tool_call></tool_call> XML tags as follows:\n<tool_call>\n{\"name\": \"<function-name>\", \"arguments\": <args-dict>}\n</tool_call>\n\n# Input Examples\n\nTreat these as canonical tool-call patterns.\n\nReuse the closest structure and nesting, change only values, and do not invent parameters.\n\nDo not copy example values unless they match the user's request.\n\nTool: count\nExample 1:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":1,\"label\":\"one\"}}\n</tool_call>\n\nExample 2:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":2}}\n</tool_call>"
+   }
+  ],
+  "outTools": 0,
+  "outToolChoice": null,
+  "outParts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "reasoning",
+  "tools": [
+   {
+    "type": "function",
+    "name": "echo",
+    "description": "Echo text back.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string",
+       "description": "  The text.  "
+      }
+     },
+     "required": [
+      "text"
+     ]
+    }
+   },
+   {
+    "type": "function",
+    "name": "count",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "n": {
+       "type": "integer"
+      },
+      "label": {
+       "type": "string"
+      },
+      "tags": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "any": {
+       "type": [
+        "string",
+        "number"
+       ]
+      },
+      "map": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "boolean"
+       }
+      },
+      "flag": {
+       "type": "boolean"
+      },
+      "ratio": {
+       "type": "number"
+      },
+      "raw": {}
+     }
+    },
+    "inputExamples": [
+     {
+      "input": {
+       "n": 1,
+       "label": "one"
+      }
+     },
+     {},
+     {
+      "input": {
+       "n": 2
+      }
+     }
+    ]
+   }
+  ],
+  "toolChoice": null,
+  "prompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   }
+  ],
+  "parts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "reasoning-start",
+    "id": "r1"
+   },
+   {
+    "type": "reasoning-delta",
+    "id": "r1",
+    "delta": "think"
+   },
+   {
+    "type": "reasoning-end",
+    "id": "r1"
+   },
+   {
+    "type": "text-start",
+    "id": "t1"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "<tool_ca"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ll>{\"nam"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "e\":\"echo"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\",\"argum"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ents\":{\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "text\":\"q"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\"}}</too"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "l_call>"
+   },
+   {
+    "type": "text-end",
+    "id": "t1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    },
+    "usage": {
+     "inputTokens": {
+      "total": 1
+     },
+     "outputTokens": {
+      "total": 1
+     }
+    }
+   }
+  ],
+  "outPrompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   },
+   {
+    "role": "system",
+    "content": "You are a function calling AI model. You are provided with function signatures within <tools></tools> XML tags. You may call one or more functions to assist with the user query. Don't make assumptions about what values to plug into functions. Here are the available tools: <tools> {\"type\": \"function\", \"function\": {\"name\": \"echo\", \"description\": \"echo(text: str) - Echo text back.\\n\\n    Args:\\n        text(str): The text.\\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"  The text.  \"}},\"required\":[\"text\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"count\", \"description\": \"count(n: int, label: str, tags: list[str], any: Union[str,float], map: dict[str, bool], flag: bool, ratio: float, raw: Any) - \\n\\n    Args:\\n        n(int): \\n        label(str): \\n        tags(list[str]): \\n        any(Union[str,float]): \\n        map(dict[str, bool]): \\n        flag(bool): \\n        ratio(float): \\n        raw(Any): \\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"},\"label\":{\"type\":\"string\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"any\":{\"type\":[\"string\",\"number\"]},\"map\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"boolean\"}},\"flag\":{\"type\":\"boolean\"},\"ratio\":{\"type\":\"number\"},\"raw\":{}}}}} </tools>\nUse the following pydantic model json schema for each tool call you will make: {\"properties\": {\"name\": {\"title\": \"Name\", \"type\": \"string\"}, \"arguments\": {\"title\": \"Arguments\", \"type\": \"object\"}}, \"required\": [\"name\", \"arguments\"], \"title\": \"FunctionCall\", \"type\": \"object\"}\nFor each function call return a json object with function name and arguments within <tool_call></tool_call> XML tags as follows:\n<tool_call>\n{\"name\": \"<function-name>\", \"arguments\": <args-dict>}\n</tool_call>\n\n# Input Examples\n\nTreat these as canonical tool-call patterns.\n\nReuse the closest structure and nesting, change only values, and do not invent parameters.\n\nDo not copy example values unless they match the user's request.\n\nTool: count\nExample 1:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":1,\"label\":\"one\"}}\n</tool_call>\n\nExample 2:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":2}}\n</tool_call>"
+   }
+  ],
+  "outTools": 0,
+  "outToolChoice": null,
+  "outParts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "reasoning-start",
+    "id": "id1"
+   },
+   {
+    "type": "reasoning-delta",
+    "id": "id1",
+    "delta": "think"
+   },
+   {
+    "type": "reasoning-end",
+    "id": "id1"
+   },
+   {
+    "type": "tool-input-start",
+    "id": "id2",
+    "toolName": "echo"
+   },
+   {
+    "type": "tool-input-delta",
+    "id": "id2",
+    "delta": "{\"text\":\"q\"}"
+   },
+   {
+    "type": "tool-input-end",
+    "id": "id2"
+   },
+   {
+    "type": "tool-call",
+    "toolCallId": "id2",
+    "toolName": "echo",
+    "input": "{\"text\":\"q\"}"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "tool-calls",
+     "raw": "stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "finish-other",
+  "tools": [
+   {
+    "type": "function",
+    "name": "echo",
+    "description": "Echo text back.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string",
+       "description": "  The text.  "
+      }
+     },
+     "required": [
+      "text"
+     ]
+    }
+   },
+   {
+    "type": "function",
+    "name": "count",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "n": {
+       "type": "integer"
+      },
+      "label": {
+       "type": "string"
+      },
+      "tags": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "any": {
+       "type": [
+        "string",
+        "number"
+       ]
+      },
+      "map": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "boolean"
+       }
+      },
+      "flag": {
+       "type": "boolean"
+      },
+      "ratio": {
+       "type": "number"
+      },
+      "raw": {}
+     }
+    },
+    "inputExamples": [
+     {
+      "input": {
+       "n": 1,
+       "label": "one"
+      }
+     },
+     {},
+     {
+      "input": {
+       "n": 2
+      }
+     }
+    ]
+   }
+  ],
+  "toolChoice": null,
+  "prompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   }
+  ],
+  "parts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "t1"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "<tool_ca"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ll>{\"nam"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "e\":\"echo"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\",\"argum"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ents\":{\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "text\":\"o"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\"}}</too"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "l_call>"
+   },
+   {
+    "type": "text-end",
+    "id": "t1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "other"
+    },
+    "usage": {
+     "inputTokens": {
+      "total": 1
+     },
+     "outputTokens": {
+      "total": 1
+     }
+    }
+   }
+  ],
+  "outPrompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   },
+   {
+    "role": "system",
+    "content": "You are a function calling AI model. You are provided with function signatures within <tools></tools> XML tags. You may call one or more functions to assist with the user query. Don't make assumptions about what values to plug into functions. Here are the available tools: <tools> {\"type\": \"function\", \"function\": {\"name\": \"echo\", \"description\": \"echo(text: str) - Echo text back.\\n\\n    Args:\\n        text(str): The text.\\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"  The text.  \"}},\"required\":[\"text\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"count\", \"description\": \"count(n: int, label: str, tags: list[str], any: Union[str,float], map: dict[str, bool], flag: bool, ratio: float, raw: Any) - \\n\\n    Args:\\n        n(int): \\n        label(str): \\n        tags(list[str]): \\n        any(Union[str,float]): \\n        map(dict[str, bool]): \\n        flag(bool): \\n        ratio(float): \\n        raw(Any): \\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"},\"label\":{\"type\":\"string\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"any\":{\"type\":[\"string\",\"number\"]},\"map\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"boolean\"}},\"flag\":{\"type\":\"boolean\"},\"ratio\":{\"type\":\"number\"},\"raw\":{}}}}} </tools>\nUse the following pydantic model json schema for each tool call you will make: {\"properties\": {\"name\": {\"title\": \"Name\", \"type\": \"string\"}, \"arguments\": {\"title\": \"Arguments\", \"type\": \"object\"}}, \"required\": [\"name\", \"arguments\"], \"title\": \"FunctionCall\", \"type\": \"object\"}\nFor each function call return a json object with function name and arguments within <tool_call></tool_call> XML tags as follows:\n<tool_call>\n{\"name\": \"<function-name>\", \"arguments\": <args-dict>}\n</tool_call>\n\n# Input Examples\n\nTreat these as canonical tool-call patterns.\n\nReuse the closest structure and nesting, change only values, and do not invent parameters.\n\nDo not copy example values unless they match the user's request.\n\nTool: count\nExample 1:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":1,\"label\":\"one\"}}\n</tool_call>\n\nExample 2:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":2}}\n</tool_call>"
+   }
+  ],
+  "outTools": 0,
+  "outToolChoice": null,
+  "outParts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "tool-input-start",
+    "id": "id1",
+    "toolName": "echo"
+   },
+   {
+    "type": "tool-input-delta",
+    "id": "id1",
+    "delta": "{\"text\":\"o\"}"
+   },
+   {
+    "type": "tool-input-end",
+    "id": "id1"
+   },
+   {
+    "type": "tool-call",
+    "toolCallId": "id1",
+    "toolName": "echo",
+    "input": "{\"text\":\"o\"}"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "tool-calls",
+     "raw": "other"
+    }
+   }
+  ]
+ },
+ {
+  "name": "finish-length",
+  "tools": [
+   {
+    "type": "function",
+    "name": "echo",
+    "description": "Echo text back.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string",
+       "description": "  The text.  "
+      }
+     },
+     "required": [
+      "text"
+     ]
+    }
+   },
+   {
+    "type": "function",
+    "name": "count",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "n": {
+       "type": "integer"
+      },
+      "label": {
+       "type": "string"
+      },
+      "tags": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "any": {
+       "type": [
+        "string",
+        "number"
+       ]
+      },
+      "map": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "boolean"
+       }
+      },
+      "flag": {
+       "type": "boolean"
+      },
+      "ratio": {
+       "type": "number"
+      },
+      "raw": {}
+     }
+    },
+    "inputExamples": [
+     {
+      "input": {
+       "n": 1,
+       "label": "one"
+      }
+     },
+     {},
+     {
+      "input": {
+       "n": 2
+      }
+     }
+    ]
+   }
+  ],
+  "toolChoice": null,
+  "prompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   }
+  ],
+  "parts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "t1"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "<tool_ca"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ll>{\"nam"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "e\":\"echo"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\",\"argum"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ents\":{\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "text\":\"l"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\"}}</too"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "l_call>"
+   },
+   {
+    "type": "text-end",
+    "id": "t1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "length",
+     "raw": "length"
+    },
+    "usage": {
+     "inputTokens": {
+      "total": 1
+     },
+     "outputTokens": {
+      "total": 1
+     }
+    }
+   }
+  ],
+  "outPrompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   },
+   {
+    "role": "system",
+    "content": "You are a function calling AI model. You are provided with function signatures within <tools></tools> XML tags. You may call one or more functions to assist with the user query. Don't make assumptions about what values to plug into functions. Here are the available tools: <tools> {\"type\": \"function\", \"function\": {\"name\": \"echo\", \"description\": \"echo(text: str) - Echo text back.\\n\\n    Args:\\n        text(str): The text.\\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"  The text.  \"}},\"required\":[\"text\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"count\", \"description\": \"count(n: int, label: str, tags: list[str], any: Union[str,float], map: dict[str, bool], flag: bool, ratio: float, raw: Any) - \\n\\n    Args:\\n        n(int): \\n        label(str): \\n        tags(list[str]): \\n        any(Union[str,float]): \\n        map(dict[str, bool]): \\n        flag(bool): \\n        ratio(float): \\n        raw(Any): \\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"},\"label\":{\"type\":\"string\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"any\":{\"type\":[\"string\",\"number\"]},\"map\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"boolean\"}},\"flag\":{\"type\":\"boolean\"},\"ratio\":{\"type\":\"number\"},\"raw\":{}}}}} </tools>\nUse the following pydantic model json schema for each tool call you will make: {\"properties\": {\"name\": {\"title\": \"Name\", \"type\": \"string\"}, \"arguments\": {\"title\": \"Arguments\", \"type\": \"object\"}}, \"required\": [\"name\", \"arguments\"], \"title\": \"FunctionCall\", \"type\": \"object\"}\nFor each function call return a json object with function name and arguments within <tool_call></tool_call> XML tags as follows:\n<tool_call>\n{\"name\": \"<function-name>\", \"arguments\": <args-dict>}\n</tool_call>\n\n# Input Examples\n\nTreat these as canonical tool-call patterns.\n\nReuse the closest structure and nesting, change only values, and do not invent parameters.\n\nDo not copy example values unless they match the user's request.\n\nTool: count\nExample 1:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":1,\"label\":\"one\"}}\n</tool_call>\n\nExample 2:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":2}}\n</tool_call>"
+   }
+  ],
+  "outTools": 0,
+  "outToolChoice": null,
+  "outParts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "tool-input-start",
+    "id": "id1",
+    "toolName": "echo"
+   },
+   {
+    "type": "tool-input-delta",
+    "id": "id1",
+    "delta": "{\"text\":\"l\"}"
+   },
+   {
+    "type": "tool-input-end",
+    "id": "id1"
+   },
+   {
+    "type": "tool-call",
+    "toolCallId": "id1",
+    "toolName": "echo",
+    "input": "{\"text\":\"l\"}"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "length",
+     "raw": "length"
+    }
+   }
+  ]
+ },
+ {
+  "name": "no-call",
+  "tools": [
+   {
+    "type": "function",
+    "name": "echo",
+    "description": "Echo text back.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string",
+       "description": "  The text.  "
+      }
+     },
+     "required": [
+      "text"
+     ]
+    }
+   },
+   {
+    "type": "function",
+    "name": "count",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "n": {
+       "type": "integer"
+      },
+      "label": {
+       "type": "string"
+      },
+      "tags": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "any": {
+       "type": [
+        "string",
+        "number"
+       ]
+      },
+      "map": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "boolean"
+       }
+      },
+      "flag": {
+       "type": "boolean"
+      },
+      "ratio": {
+       "type": "number"
+      },
+      "raw": {}
+     }
+    },
+    "inputExamples": [
+     {
+      "input": {
+       "n": 1,
+       "label": "one"
+      }
+     },
+     {},
+     {
+      "input": {
+       "n": 2
+      }
+     }
+    ]
+   }
+  ],
+  "toolChoice": null,
+  "prompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   }
+  ],
+  "parts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "t1"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "Just"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": " tex"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "t, n"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "o ca"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "lls."
+   },
+   {
+    "type": "text-end",
+    "id": "t1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    },
+    "usage": {
+     "inputTokens": {
+      "total": 1
+     },
+     "outputTokens": {
+      "total": 1
+     }
+    }
+   }
+  ],
+  "outPrompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   },
+   {
+    "role": "system",
+    "content": "You are a function calling AI model. You are provided with function signatures within <tools></tools> XML tags. You may call one or more functions to assist with the user query. Don't make assumptions about what values to plug into functions. Here are the available tools: <tools> {\"type\": \"function\", \"function\": {\"name\": \"echo\", \"description\": \"echo(text: str) - Echo text back.\\n\\n    Args:\\n        text(str): The text.\\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"  The text.  \"}},\"required\":[\"text\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"count\", \"description\": \"count(n: int, label: str, tags: list[str], any: Union[str,float], map: dict[str, bool], flag: bool, ratio: float, raw: Any) - \\n\\n    Args:\\n        n(int): \\n        label(str): \\n        tags(list[str]): \\n        any(Union[str,float]): \\n        map(dict[str, bool]): \\n        flag(bool): \\n        ratio(float): \\n        raw(Any): \\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"},\"label\":{\"type\":\"string\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"any\":{\"type\":[\"string\",\"number\"]},\"map\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"boolean\"}},\"flag\":{\"type\":\"boolean\"},\"ratio\":{\"type\":\"number\"},\"raw\":{}}}}} </tools>\nUse the following pydantic model json schema for each tool call you will make: {\"properties\": {\"name\": {\"title\": \"Name\", \"type\": \"string\"}, \"arguments\": {\"title\": \"Arguments\", \"type\": \"object\"}}, \"required\": [\"name\", \"arguments\"], \"title\": \"FunctionCall\", \"type\": \"object\"}\nFor each function call return a json object with function name and arguments within <tool_call></tool_call> XML tags as follows:\n<tool_call>\n{\"name\": \"<function-name>\", \"arguments\": <args-dict>}\n</tool_call>\n\n# Input Examples\n\nTreat these as canonical tool-call patterns.\n\nReuse the closest structure and nesting, change only values, and do not invent parameters.\n\nDo not copy example values unless they match the user's request.\n\nTool: count\nExample 1:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":1,\"label\":\"one\"}}\n</tool_call>\n\nExample 2:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":2}}\n</tool_call>"
+   }
+  ],
+  "outTools": 0,
+  "outToolChoice": null,
+  "outParts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "id1"
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": "Just"
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": " tex"
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": "t, n"
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": "o ca"
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": "lls."
+   },
+   {
+    "type": "text-end",
+    "id": "id1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "no-text-end",
+  "tools": [
+   {
+    "type": "function",
+    "name": "echo",
+    "description": "Echo text back.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string",
+       "description": "  The text.  "
+      }
+     },
+     "required": [
+      "text"
+     ]
+    }
+   },
+   {
+    "type": "function",
+    "name": "count",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "n": {
+       "type": "integer"
+      },
+      "label": {
+       "type": "string"
+      },
+      "tags": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "any": {
+       "type": [
+        "string",
+        "number"
+       ]
+      },
+      "map": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "boolean"
+       }
+      },
+      "flag": {
+       "type": "boolean"
+      },
+      "ratio": {
+       "type": "number"
+      },
+      "raw": {}
+     }
+    },
+    "inputExamples": [
+     {
+      "input": {
+       "n": 1,
+       "label": "one"
+      }
+     },
+     {},
+     {
+      "input": {
+       "n": 2
+      }
+     }
+    ]
+   }
+  ],
+  "toolChoice": null,
+  "prompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   }
+  ],
+  "parts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "t1"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "{\"nam"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "e\":\"c"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ount\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": ",\"arg"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ument"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "s\":{\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "n\":5}"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "}"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    },
+    "usage": {
+     "inputTokens": {
+      "total": 1
+     },
+     "outputTokens": {
+      "total": 1
+     }
+    }
+   }
+  ],
+  "outPrompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   },
+   {
+    "role": "system",
+    "content": "You are a function calling AI model. You are provided with function signatures within <tools></tools> XML tags. You may call one or more functions to assist with the user query. Don't make assumptions about what values to plug into functions. Here are the available tools: <tools> {\"type\": \"function\", \"function\": {\"name\": \"echo\", \"description\": \"echo(text: str) - Echo text back.\\n\\n    Args:\\n        text(str): The text.\\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"  The text.  \"}},\"required\":[\"text\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"count\", \"description\": \"count(n: int, label: str, tags: list[str], any: Union[str,float], map: dict[str, bool], flag: bool, ratio: float, raw: Any) - \\n\\n    Args:\\n        n(int): \\n        label(str): \\n        tags(list[str]): \\n        any(Union[str,float]): \\n        map(dict[str, bool]): \\n        flag(bool): \\n        ratio(float): \\n        raw(Any): \\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"},\"label\":{\"type\":\"string\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"any\":{\"type\":[\"string\",\"number\"]},\"map\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"boolean\"}},\"flag\":{\"type\":\"boolean\"},\"ratio\":{\"type\":\"number\"},\"raw\":{}}}}} </tools>\nUse the following pydantic model json schema for each tool call you will make: {\"properties\": {\"name\": {\"title\": \"Name\", \"type\": \"string\"}, \"arguments\": {\"title\": \"Arguments\", \"type\": \"object\"}}, \"required\": [\"name\", \"arguments\"], \"title\": \"FunctionCall\", \"type\": \"object\"}\nFor each function call return a json object with function name and arguments within <tool_call></tool_call> XML tags as follows:\n<tool_call>\n{\"name\": \"<function-name>\", \"arguments\": <args-dict>}\n</tool_call>\n\n# Input Examples\n\nTreat these as canonical tool-call patterns.\n\nReuse the closest structure and nesting, change only values, and do not invent parameters.\n\nDo not copy example values unless they match the user's request.\n\nTool: count\nExample 1:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":1,\"label\":\"one\"}}\n</tool_call>\n\nExample 2:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":2}}\n</tool_call>"
+   }
+  ],
+  "outTools": 0,
+  "outToolChoice": null,
+  "outParts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "tool-input-start",
+    "id": "id1",
+    "toolName": "count"
+   },
+   {
+    "type": "tool-input-delta",
+    "id": "id1",
+    "delta": "{\"n\":5}"
+   },
+   {
+    "type": "tool-input-end",
+    "id": "id1"
+   },
+   {
+    "type": "tool-call",
+    "toolCallId": "id1",
+    "toolName": "count",
+    "input": "{\"n\":5}"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "tool-calls",
+     "raw": "stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "provider-tool",
+  "tools": [
+   {
+    "type": "function",
+    "name": "echo",
+    "description": "Echo text back.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string",
+       "description": "  The text.  "
+      }
+     },
+     "required": [
+      "text"
+     ]
+    }
+   },
+   {
+    "type": "provider",
+    "id": "openai.web_search",
+    "name": "web_search",
+    "args": {}
+   },
+   {
+    "type": "provider",
+    "id": "x.thing",
+    "args": {}
+   }
+  ],
+  "toolChoice": null,
+  "prompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   }
+  ],
+  "parts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "t1"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "<tool_cal"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "l>{\"name\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": ":\"echo\",\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "arguments"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\":{\"text\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": ":\"w\"}}</t"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ool_call>"
+   },
+   {
+    "type": "text-end",
+    "id": "t1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    },
+    "usage": {
+     "inputTokens": {
+      "total": 1
+     },
+     "outputTokens": {
+      "total": 1
+     }
+    }
+   }
+  ],
+  "outPrompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   },
+   {
+    "role": "system",
+    "content": "You are a function calling AI model. You are provided with function signatures within <tools></tools> XML tags. You may call one or more functions to assist with the user query. Don't make assumptions about what values to plug into functions. Here are the available tools: <tools> {\"type\": \"function\", \"function\": {\"name\": \"echo\", \"description\": \"echo(text: str) - Echo text back.\\n\\n    Args:\\n        text(str): The text.\\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"  The text.  \"}},\"required\":[\"text\"]}}} </tools>\nUse the following pydantic model json schema for each tool call you will make: {\"properties\": {\"name\": {\"title\": \"Name\", \"type\": \"string\"}, \"arguments\": {\"title\": \"Arguments\", \"type\": \"object\"}}, \"required\": [\"name\", \"arguments\"], \"title\": \"FunctionCall\", \"type\": \"object\"}\nFor each function call return a json object with function name and arguments within <tool_call></tool_call> XML tags as follows:\n<tool_call>\n{\"name\": \"<function-name>\", \"arguments\": <args-dict>}\n</tool_call>"
+   }
+  ],
+  "outTools": 0,
+  "outToolChoice": null,
+  "outParts": [
+   {
+    "type": "stream-start",
+    "warnings": [
+     {
+      "type": "unsupported",
+      "feature": "provider tool web_search",
+      "details": "Prompt-based tool-call middleware only supports function tools; the provider tool was removed from the request."
+     },
+     {
+      "type": "unsupported",
+      "feature": "provider tool x.thing",
+      "details": "Prompt-based tool-call middleware only supports function tools; the provider tool was removed from the request."
+     }
+    ]
+   },
+   {
+    "type": "tool-input-start",
+    "id": "id1",
+    "toolName": "echo"
+   },
+   {
+    "type": "tool-input-delta",
+    "id": "id1",
+    "delta": "{\"text\":\"w\"}"
+   },
+   {
+    "type": "tool-input-end",
+    "id": "id1"
+   },
+   {
+    "type": "tool-call",
+    "toolCallId": "id1",
+    "toolName": "echo",
+    "input": "{\"text\":\"w\"}"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "tool-calls",
+     "raw": "stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "provider-tool-no-stream-start",
+  "tools": [
+   {
+    "type": "function",
+    "name": "echo",
+    "description": "Echo text back.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string",
+       "description": "  The text.  "
+      }
+     },
+     "required": [
+      "text"
+     ]
+    }
+   },
+   {
+    "type": "provider",
+    "id": "openai.web_search",
+    "name": "web_search",
+    "args": {}
+   }
+  ],
+  "toolChoice": null,
+  "prompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   }
+  ],
+  "parts": [
+   {
+    "type": "text-start",
+    "id": "t1"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "plain"
+   },
+   {
+    "type": "text-end",
+    "id": "t1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    },
+    "usage": {
+     "inputTokens": {
+      "total": 1
+     },
+     "outputTokens": {
+      "total": 1
+     }
+    }
+   }
+  ],
+  "outPrompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   },
+   {
+    "role": "system",
+    "content": "You are a function calling AI model. You are provided with function signatures within <tools></tools> XML tags. You may call one or more functions to assist with the user query. Don't make assumptions about what values to plug into functions. Here are the available tools: <tools> {\"type\": \"function\", \"function\": {\"name\": \"echo\", \"description\": \"echo(text: str) - Echo text back.\\n\\n    Args:\\n        text(str): The text.\\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"  The text.  \"}},\"required\":[\"text\"]}}} </tools>\nUse the following pydantic model json schema for each tool call you will make: {\"properties\": {\"name\": {\"title\": \"Name\", \"type\": \"string\"}, \"arguments\": {\"title\": \"Arguments\", \"type\": \"object\"}}, \"required\": [\"name\", \"arguments\"], \"title\": \"FunctionCall\", \"type\": \"object\"}\nFor each function call return a json object with function name and arguments within <tool_call></tool_call> XML tags as follows:\n<tool_call>\n{\"name\": \"<function-name>\", \"arguments\": <args-dict>}\n</tool_call>"
+   }
+  ],
+  "outTools": 0,
+  "outToolChoice": null,
+  "outParts": [
+   {
+    "type": "stream-start",
+    "warnings": [
+     {
+      "type": "unsupported",
+      "feature": "provider tool web_search",
+      "details": "Prompt-based tool-call middleware only supports function tools; the provider tool was removed from the request."
+     }
+    ]
+   },
+   {
+    "type": "text-start",
+    "id": "id1"
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": "plain"
+   },
+   {
+    "type": "text-end",
+    "id": "id1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "toolchoice-none",
+  "tools": [
+   {
+    "type": "function",
+    "name": "echo",
+    "description": "Echo text back.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string",
+       "description": "  The text.  "
+      }
+     },
+     "required": [
+      "text"
+     ]
+    }
+   },
+   {
+    "type": "function",
+    "name": "count",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "n": {
+       "type": "integer"
+      },
+      "label": {
+       "type": "string"
+      },
+      "tags": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "any": {
+       "type": [
+        "string",
+        "number"
+       ]
+      },
+      "map": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "boolean"
+       }
+      },
+      "flag": {
+       "type": "boolean"
+      },
+      "ratio": {
+       "type": "number"
+      },
+      "raw": {}
+     }
+    },
+    "inputExamples": [
+     {
+      "input": {
+       "n": 1,
+       "label": "one"
+      }
+     },
+     {},
+     {
+      "input": {
+       "n": 2
+      }
+     }
+    ]
+   }
+  ],
+  "toolChoice": {
+   "type": "none"
+  },
+  "prompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   }
+  ],
+  "parts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "t1"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "<tool_cal"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "l>{\"name\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": ":\"echo\",\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "arguments"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "\":{\"text\""
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": ":\"n\"}}</t"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ool_call>"
+   },
+   {
+    "type": "text-end",
+    "id": "t1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    },
+    "usage": {
+     "inputTokens": {
+      "total": 1
+     },
+     "outputTokens": {
+      "total": 1
+     }
+    }
+   }
+  ],
+  "outPrompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   }
+  ],
+  "outTools": 0,
+  "outToolChoice": null,
+  "outParts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "id1"
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": "<tool_cal"
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": "l>{\"name\""
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": ":\"echo\",\""
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": "arguments"
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": "\":{\"text\""
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": ":\"n\"}}</t"
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": "ool_call>"
+   },
+   {
+    "type": "text-end",
+    "id": "id1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "toolchoice-auto",
+  "tools": [
+   {
+    "type": "function",
+    "name": "echo",
+    "description": "Echo text back.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string",
+       "description": "  The text.  "
+      }
+     },
+     "required": [
+      "text"
+     ]
+    }
+   },
+   {
+    "type": "function",
+    "name": "count",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "n": {
+       "type": "integer"
+      },
+      "label": {
+       "type": "string"
+      },
+      "tags": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "any": {
+       "type": [
+        "string",
+        "number"
+       ]
+      },
+      "map": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "boolean"
+       }
+      },
+      "flag": {
+       "type": "boolean"
+      },
+      "ratio": {
+       "type": "number"
+      },
+      "raw": {}
+     }
+    },
+    "inputExamples": [
+     {
+      "input": {
+       "n": 1,
+       "label": "one"
+      }
+     },
+     {},
+     {
+      "input": {
+       "n": 2
+      }
+     }
+    ]
+   },
+   {
+    "type": "function",
+    "name": "bare",
+    "description": "No properties.",
+    "inputSchema": {
+     "type": "object"
+    }
+   }
+  ],
+  "toolChoice": {
+   "type": "auto"
+  },
+  "prompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   }
+  ],
+  "parts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "t1"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ok"
+   },
+   {
+    "type": "text-end",
+    "id": "t1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    },
+    "usage": {
+     "inputTokens": {
+      "total": 1
+     },
+     "outputTokens": {
+      "total": 1
+     }
+    }
+   }
+  ],
+  "outPrompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hello"
+     }
+    ]
+   },
+   {
+    "role": "system",
+    "content": "You are a function calling AI model. You are provided with function signatures within <tools></tools> XML tags. You may call one or more functions to assist with the user query. Don't make assumptions about what values to plug into functions. Here are the available tools: <tools> {\"type\": \"function\", \"function\": {\"name\": \"echo\", \"description\": \"echo(text: str) - Echo text back.\\n\\n    Args:\\n        text(str): The text.\\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"  The text.  \"}},\"required\":[\"text\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"count\", \"description\": \"count(n: int, label: str, tags: list[str], any: Union[str,float], map: dict[str, bool], flag: bool, ratio: float, raw: Any) - \\n\\n    Args:\\n        n(int): \\n        label(str): \\n        tags(list[str]): \\n        any(Union[str,float]): \\n        map(dict[str, bool]): \\n        flag(bool): \\n        ratio(float): \\n        raw(Any): \\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"},\"label\":{\"type\":\"string\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"any\":{\"type\":[\"string\",\"number\"]},\"map\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"boolean\"}},\"flag\":{\"type\":\"boolean\"},\"ratio\":{\"type\":\"number\"},\"raw\":{}}}}}\n{\"type\": \"function\", \"function\": {\"name\": \"bare\", \"description\": \"bare() - No properties.\\n\\n\", \"parameters\": {\"type\":\"object\"}}} </tools>\nUse the following pydantic model json schema for each tool call you will make: {\"properties\": {\"name\": {\"title\": \"Name\", \"type\": \"string\"}, \"arguments\": {\"title\": \"Arguments\", \"type\": \"object\"}}, \"required\": [\"name\", \"arguments\"], \"title\": \"FunctionCall\", \"type\": \"object\"}\nFor each function call return a json object with function name and arguments within <tool_call></tool_call> XML tags as follows:\n<tool_call>\n{\"name\": \"<function-name>\", \"arguments\": <args-dict>}\n</tool_call>\n\n# Input Examples\n\nTreat these as canonical tool-call patterns.\n\nReuse the closest structure and nesting, change only values, and do not invent parameters.\n\nDo not copy example values unless they match the user's request.\n\nTool: count\nExample 1:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":1,\"label\":\"one\"}}\n</tool_call>\n\nExample 2:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":2}}\n</tool_call>"
+   }
+  ],
+  "outTools": 0,
+  "outToolChoice": null,
+  "outParts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "id1"
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": "ok"
+   },
+   {
+    "type": "text-end",
+    "id": "id1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "prompt-conversion",
+  "tools": [
+   {
+    "type": "function",
+    "name": "echo",
+    "description": "Echo text back.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string",
+       "description": "  The text.  "
+      }
+     },
+     "required": [
+      "text"
+     ]
+    }
+   },
+   {
+    "type": "function",
+    "name": "count",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "n": {
+       "type": "integer"
+      },
+      "label": {
+       "type": "string"
+      },
+      "tags": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "any": {
+       "type": [
+        "string",
+        "number"
+       ]
+      },
+      "map": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "boolean"
+       }
+      },
+      "flag": {
+       "type": "boolean"
+      },
+      "ratio": {
+       "type": "number"
+      },
+      "raw": {}
+     }
+    },
+    "inputExamples": [
+     {
+      "input": {
+       "n": 1,
+       "label": "one"
+      }
+     },
+     {},
+     {
+      "input": {
+       "n": 2
+      }
+     }
+    ]
+   }
+  ],
+  "toolChoice": null,
+  "prompt": [
+   {
+    "role": "system",
+    "content": "You are Alma."
+   },
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "one"
+     },
+     {
+      "type": "text",
+      "text": "two"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "text",
+      "text": "Calling."
+     },
+     {
+      "type": "tool-call",
+      "toolCallId": "c1",
+      "toolName": "echo",
+      "input": {
+       "text": "x"
+      }
+     },
+     {
+      "type": "tool-call",
+      "toolCallId": "c2",
+      "toolName": "count",
+      "input": "{\"n\":1}"
+     },
+     {
+      "type": "tool-call",
+      "toolCallId": "c3",
+      "toolName": "count",
+      "input": "not json"
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "content": [
+     {
+      "type": "tool-result",
+      "toolCallId": "c1",
+      "toolName": "echo",
+      "output": {
+       "type": "text",
+       "value": "x back"
+      }
+     },
+     {
+      "type": "tool-approval-response",
+      "approvalId": "a1",
+      "approved": true
+     },
+     {
+      "type": "tool-result",
+      "toolCallId": "c2",
+      "toolName": "count",
+      "output": {
+       "type": "json",
+       "value": {
+        "n": 1,
+        "list": [
+         1,
+         "a",
+         null
+        ]
+       }
+      }
+     },
+     {
+      "type": "tool-approval-response",
+      "approvalId": "a2",
+      "approved": false,
+      "reason": "no thanks"
+     },
+     {
+      "type": "tool-result",
+      "toolCallId": "c3",
+      "toolName": "count",
+      "output": {
+       "type": "execution-denied",
+       "reason": "user said no"
+      }
+     },
+     {
+      "type": "tool-result",
+      "toolCallId": "c4",
+      "toolName": "count",
+      "output": {
+       "type": "execution-denied"
+      }
+     },
+     {
+      "type": "tool-result",
+      "toolCallId": "c5",
+      "toolName": "echo",
+      "output": {
+       "type": "error-text",
+       "value": "boom"
+      }
+     },
+     {
+      "type": "tool-result",
+      "toolCallId": "c6",
+      "toolName": "echo",
+      "output": {
+       "type": "error-json",
+       "value": {
+        "code": 7
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "after tools"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "reasoning",
+      "text": "hmm"
+     },
+     {
+      "type": "text",
+      "text": "With reasoning."
+     },
+     {
+      "type": "tool-call",
+      "toolCallId": "c7",
+      "toolName": "echo",
+      "input": {
+       "text": "y"
+      }
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "content": [
+     {
+      "type": "tool-result",
+      "toolCallId": "c7",
+      "toolName": "echo",
+      "output": {
+       "type": "content",
+       "value": [
+        {
+         "type": "text",
+         "text": "first"
+        },
+        {
+         "type": "text",
+         "text": ""
+        },
+        {
+         "type": "file",
+         "mediaType": "image/png",
+         "data": {
+          "type": "data",
+          "data": "iVBORw0KGgo="
+         }
+        },
+        {
+         "type": "file",
+         "mediaType": "application/pdf",
+         "filename": "a.pdf",
+         "data": {
+          "type": "url",
+          "url": "https://example.com/a.pdf"
+         }
+        },
+        {
+         "type": "file",
+         "mediaType": "image/jpeg",
+         "data": {
+          "type": "url",
+          "url": "ftp://example.com/a.jpg"
+         }
+        },
+        {
+         "type": "file",
+         "mediaType": "text/plain",
+         "data": {
+          "type": "text",
+          "text": "inline text"
+         }
+        },
+        {
+         "type": "file",
+         "mediaType": "application/pdf",
+         "data": {
+          "type": "reference",
+          "reference": {
+           "openai": "file-1"
+          }
+         }
+        },
+        {
+         "type": "custom",
+         "kind": "x"
+        },
+        {
+         "type": "text",
+         "text": "last"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "content": [
+     {
+      "type": "tool-result",
+      "toolCallId": "c8",
+      "toolName": "echo",
+      "output": {
+       "type": "content",
+       "value": [
+        {
+         "type": "text",
+         "text": "only text"
+        },
+        {
+         "type": "file",
+         "mediaType": "image/gif",
+         "data": {
+          "type": "url",
+          "url": "nope"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "see"
+     },
+     {
+      "type": "file",
+      "mediaType": "image/png",
+      "data": {
+       "type": "data",
+       "data": "AAAA"
+      }
+     }
+    ]
+   },
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "tail"
+     }
+    ]
+   }
+  ],
+  "parts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "t1"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "done"
+   },
+   {
+    "type": "text-end",
+    "id": "t1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    },
+    "usage": {
+     "inputTokens": {
+      "total": 1
+     },
+     "outputTokens": {
+      "total": 1
+     }
+    }
+   }
+  ],
+  "outPrompt": [
+   {
+    "role": "system",
+    "content": "You are Alma.\n\nYou are a function calling AI model. You are provided with function signatures within <tools></tools> XML tags. You may call one or more functions to assist with the user query. Don't make assumptions about what values to plug into functions. Here are the available tools: <tools> {\"type\": \"function\", \"function\": {\"name\": \"echo\", \"description\": \"echo(text: str) - Echo text back.\\n\\n    Args:\\n        text(str): The text.\\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"  The text.  \"}},\"required\":[\"text\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"count\", \"description\": \"count(n: int, label: str, tags: list[str], any: Union[str,float], map: dict[str, bool], flag: bool, ratio: float, raw: Any) - \\n\\n    Args:\\n        n(int): \\n        label(str): \\n        tags(list[str]): \\n        any(Union[str,float]): \\n        map(dict[str, bool]): \\n        flag(bool): \\n        ratio(float): \\n        raw(Any): \\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"},\"label\":{\"type\":\"string\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"any\":{\"type\":[\"string\",\"number\"]},\"map\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"boolean\"}},\"flag\":{\"type\":\"boolean\"},\"ratio\":{\"type\":\"number\"},\"raw\":{}}}}} </tools>\nUse the following pydantic model json schema for each tool call you will make: {\"properties\": {\"name\": {\"title\": \"Name\", \"type\": \"string\"}, \"arguments\": {\"title\": \"Arguments\", \"type\": \"object\"}}, \"required\": [\"name\", \"arguments\"], \"title\": \"FunctionCall\", \"type\": \"object\"}\nFor each function call return a json object with function name and arguments within <tool_call></tool_call> XML tags as follows:\n<tool_call>\n{\"name\": \"<function-name>\", \"arguments\": <args-dict>}\n</tool_call>\n\n# Input Examples\n\nTreat these as canonical tool-call patterns.\n\nReuse the closest structure and nesting, change only values, and do not invent parameters.\n\nDo not copy example values unless they match the user's request.\n\nTool: count\nExample 1:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":1,\"label\":\"one\"}}\n</tool_call>\n\nExample 2:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":2}}\n</tool_call>"
+   },
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "one\ntwo"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "text",
+      "text": "Calling.\n<tool_call>{\"name\":\"echo\",\"arguments\":{\"text\":\"x\"}}</tool_call>\n<tool_call>{\"name\":\"count\",\"arguments\":{\"n\":1}}</tool_call>\n<tool_call>{\"name\":\"count\",\"arguments\":\"not json\"}</tool_call>"
+     }
+    ]
+   },
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "<tool_response>{\"name\":\"echo\",\"content\":\"x back\"}</tool_response>\n<tool_response>{\"name\":\"count\",\"content\":{\"n\":1,\"list\":[1,\"a\",null]}}</tool_response>\n<tool_response>{\"name\":\"count\",\"content\":\"[Execution Denied: user said no]\"}</tool_response>\n<tool_response>{\"name\":\"count\",\"content\":\"[Execution Denied]\"}</tool_response>\n<tool_response>{\"name\":\"echo\",\"content\":\"[Error: boom]\"}</tool_response>\n<tool_response>{\"name\":\"echo\",\"content\":\"[Error: {\\\"code\\\":7}]\"}</tool_response>\n[Tool Approval Approved]\n[Tool Approval Denied: no thanks]\nafter tools"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "reasoning",
+      "text": "hmm"
+     },
+     {
+      "type": "text",
+      "text": "With reasoning."
+     },
+     {
+      "type": "text",
+      "text": "<tool_call>{\"name\":\"echo\",\"arguments\":{\"text\":\"y\"}}</tool_call>"
+     }
+    ]
+   },
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "<tool_response>{\"name\":\"echo\",\"content\":\"first\\n[Image URL: ftp://example.com/a.jpg]\\n[Custom content]\\nlast\"}</tool_response>"
+     },
+     {
+      "type": "file",
+      "data": {
+       "type": "data",
+       "data": "iVBORw0KGgo="
+      },
+      "mediaType": "image/png"
+     },
+     {
+      "type": "file",
+      "data": {
+       "type": "url",
+       "url": "https://example.com/a.pdf"
+      },
+      "mediaType": "application/pdf",
+      "filename": "a.pdf"
+     },
+     {
+      "type": "file",
+      "data": {
+       "type": "text",
+       "text": "inline text"
+      },
+      "mediaType": "text/plain"
+     },
+     {
+      "type": "file",
+      "data": {
+       "type": "reference",
+       "reference": {
+        "openai": "file-1"
+       }
+      },
+      "mediaType": "application/pdf"
+     }
+    ]
+   },
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "<tool_response>{\"name\":\"echo\",\"content\":\"only text\\n[Image URL: nope]\"}</tool_response>"
+     }
+    ]
+   },
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "see"
+     },
+     {
+      "type": "file",
+      "mediaType": "image/png",
+      "data": {
+       "type": "data",
+       "data": "AAAA"
+      }
+     }
+    ]
+   },
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "tail"
+     }
+    ]
+   }
+  ],
+  "outTools": 0,
+  "outToolChoice": null,
+  "outParts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "id1"
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": "done"
+   },
+   {
+    "type": "text-end",
+    "id": "id1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "prompt-no-system",
+  "tools": [
+   {
+    "type": "function",
+    "name": "echo",
+    "description": "Echo text back.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string",
+       "description": "  The text.  "
+      }
+     },
+     "required": [
+      "text"
+     ]
+    }
+   },
+   {
+    "type": "function",
+    "name": "count",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "n": {
+       "type": "integer"
+      },
+      "label": {
+       "type": "string"
+      },
+      "tags": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "any": {
+       "type": [
+        "string",
+        "number"
+       ]
+      },
+      "map": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "boolean"
+       }
+      },
+      "flag": {
+       "type": "boolean"
+      },
+      "ratio": {
+       "type": "number"
+      },
+      "raw": {}
+     }
+    },
+    "inputExamples": [
+     {
+      "input": {
+       "n": 1,
+       "label": "one"
+      }
+     },
+     {},
+     {
+      "input": {
+       "n": 2
+      }
+     }
+    ]
+   },
+   {
+    "type": "function",
+    "name": "bare",
+    "description": "No properties.",
+    "inputSchema": {
+     "type": "object"
+    }
+   }
+  ],
+  "toolChoice": null,
+  "prompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "a"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "text",
+      "text": "b"
+     }
+    ]
+   },
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "c"
+     }
+    ]
+   }
+  ],
+  "parts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "t1"
+   },
+   {
+    "type": "text-delta",
+    "id": "t1",
+    "delta": "ok"
+   },
+   {
+    "type": "text-end",
+    "id": "t1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    },
+    "usage": {
+     "inputTokens": {
+      "total": 1
+     },
+     "outputTokens": {
+      "total": 1
+     }
+    }
+   }
+  ],
+  "outPrompt": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "a"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "text",
+      "text": "b"
+     }
+    ]
+   },
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "c"
+     }
+    ]
+   },
+   {
+    "role": "system",
+    "content": "You are a function calling AI model. You are provided with function signatures within <tools></tools> XML tags. You may call one or more functions to assist with the user query. Don't make assumptions about what values to plug into functions. Here are the available tools: <tools> {\"type\": \"function\", \"function\": {\"name\": \"echo\", \"description\": \"echo(text: str) - Echo text back.\\n\\n    Args:\\n        text(str): The text.\\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"  The text.  \"}},\"required\":[\"text\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"count\", \"description\": \"count(n: int, label: str, tags: list[str], any: Union[str,float], map: dict[str, bool], flag: bool, ratio: float, raw: Any) - \\n\\n    Args:\\n        n(int): \\n        label(str): \\n        tags(list[str]): \\n        any(Union[str,float]): \\n        map(dict[str, bool]): \\n        flag(bool): \\n        ratio(float): \\n        raw(Any): \\n\", \"parameters\": {\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"},\"label\":{\"type\":\"string\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"any\":{\"type\":[\"string\",\"number\"]},\"map\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"boolean\"}},\"flag\":{\"type\":\"boolean\"},\"ratio\":{\"type\":\"number\"},\"raw\":{}}}}}\n{\"type\": \"function\", \"function\": {\"name\": \"bare\", \"description\": \"bare() - No properties.\\n\\n\", \"parameters\": {\"type\":\"object\"}}} </tools>\nUse the following pydantic model json schema for each tool call you will make: {\"properties\": {\"name\": {\"title\": \"Name\", \"type\": \"string\"}, \"arguments\": {\"title\": \"Arguments\", \"type\": \"object\"}}, \"required\": [\"name\", \"arguments\"], \"title\": \"FunctionCall\", \"type\": \"object\"}\nFor each function call return a json object with function name and arguments within <tool_call></tool_call> XML tags as follows:\n<tool_call>\n{\"name\": \"<function-name>\", \"arguments\": <args-dict>}\n</tool_call>\n\n# Input Examples\n\nTreat these as canonical tool-call patterns.\n\nReuse the closest structure and nesting, change only values, and do not invent parameters.\n\nDo not copy example values unless they match the user's request.\n\nTool: count\nExample 1:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":1,\"label\":\"one\"}}\n</tool_call>\n\nExample 2:\n<tool_call>\n{\"name\":\"count\",\"arguments\":{\"n\":2}}\n</tool_call>"
+   }
+  ],
+  "outTools": 0,
+  "outToolChoice": null,
+  "outParts": [
+   {
+    "type": "stream-start",
+    "warnings": []
+   },
+   {
+    "type": "text-start",
+    "id": "id1"
+   },
+   {
+    "type": "text-delta",
+    "id": "id1",
+    "delta": "ok"
+   },
+   {
+    "type": "text-end",
+    "id": "id1"
+   },
+   {
+    "type": "finish",
+    "finishReason": {
+     "unified": "stop",
+     "raw": "stop"
+    }
+   }
+  ]
+ }
+]

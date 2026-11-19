@@ -38,6 +38,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/ai/providerutils"
 	"github.com/yetone/alma/server-go/internal/acpsession"
+	"github.com/yetone/alma/server-go/internal/hermes"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/tasks"
@@ -376,7 +377,17 @@ func (r *Runner) dbModelWith(p *nodebridge.TurnPrepareResponse, fetch providerut
 		}
 		m = tm
 	}
-	return withHostedProviderTools(withDSMLToolCalls(withUniversalMultimodalInput(m)), persist), nil
+	return withHostedProviderTools(withHermes(withDSMLToolCalls(withUniversalMultimodalInput(m)), p.HermesToolMiddleware), persist), nil
+}
+
+// withHermes is getAIModel's hermesToolMiddleware wrap (withTools and no
+// native function calling, decided by Node in prepare), between the
+// multimodal normalization and the hosted provider tools as in getAIModel.
+func withHermes(m provider.LanguageModel, on bool) provider.LanguageModel {
+	if !on {
+		return m
+	}
+	return hermes.Wrap(m)
 }
 
 // toolContextOpener is the bridge's tool-context/open call (*nodebridge.Client).

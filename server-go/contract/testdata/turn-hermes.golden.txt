@@ -1,0 +1,149 @@
+request 1: tools=no tool_choice=no
+  system (hermes part, after Alma's prompt + "\n\n"):
+    "You are a function calling AI model. You are provided with function signatures within <tools></tools> XML tags. You may call one or more functions to assist with the user query. Don't make assumptions about what values to plug into functions. Here are the available tools: <tools> "
+      tool Bash: 1301 bytes, sha256 1d8900c918d05489
+      tool BashOutput: 1471 bytes, sha256 e71ac224baaa6a30
+      tool KillShell: 365 bytes, sha256 89b92d3b5855fe30
+      tool Task: 17811 bytes, sha256 6d3afea9bb185d27
+      tool TaskOutput: 1160 bytes, sha256 b0413324a91c475a
+      tool Skill: 1724 bytes, sha256 e2ccaacb681eba1d
+      tool ToolSearch: 1547 bytes, sha256 f7b7ba40ef9e9ae2
+      tool widgetReadme: 885 bytes, sha256 602b6bbf83bb3cf1
+      tool widgetRenderer: 3138 bytes, sha256 6c68c0cda2462cce
+      tool pieChart: 1085 bytes, sha256 4b23953943d48a88
+      tool barChart: 1113 bytes, sha256 e6982c9cf967f16d
+      tool AskUserQuestion: 1900 bytes, sha256 e3484167b9019450
+      "{\"type\": \"function\", \"function\": {\"name\": \"<srv>__echo\", \"description\": \"<srv>__echo(text: str) - Echo the text back (<srv>)\\n\\n    Args:\\n        text(str): \\n\", \"parameters\": {\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"],\"additionalProperties\":false}}}"
+      "{\"type\": \"function\", \"function\": {\"name\": \"<srv>__b7_count\", \"description\": \"<srv>__b7_count(n: int, label: str) - Count (an integer the model may send as a string)\\n\\n    Args:\\n        n(int): \\n        label(str): \\n\", \"parameters\": {\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\",\"minimum\":-9007199254740991,\"maximum\":9007199254740991},\"label\":{\"type\":\"string\"}},\"required\":[\"n\"],\"additionalProperties\":false}}}"
+      tool run_script: 5004 bytes, sha256 d0ca64d1e7d5ef31
+    " </tools>\nUse the following pydantic model json schema for each tool call you will make: {\"properties\": {\"name\": {\"title\": \"Name\", \"type\": \"string\"}, \"arguments\": {\"title\": \"Arguments\", \"type\": \"object\"}}, \"required\": [\"name\", \"arguments\"], \"title\": \"FunctionCall\", \"type\": \"object\"}\nFor each function call return a json object with function name and arguments within <tool_call></tool_call> XML tags as follows:\n<tool_call>\n{\"name\": \"<function-name>\", \"arguments\": <args-dict>}\n</tool_call>"
+  user (context, then): "use the tools <tag>"
+request 2: tools=no tool_choice=no
+  system (hermes part, after Alma's prompt + "\n\n"):
+    "You are a function calling AI model. You are provided with function signatures within <tools></tools> XML tags. You may call one or more functions to assist with the user query. Don't make assumptions about what values to plug into functions. Here are the available tools: <tools> "
+      tool Bash: 1301 bytes, sha256 1d8900c918d05489
+      tool BashOutput: 1471 bytes, sha256 e71ac224baaa6a30
+      tool KillShell: 365 bytes, sha256 89b92d3b5855fe30
+      tool Task: 17811 bytes, sha256 6d3afea9bb185d27
+      tool TaskOutput: 1160 bytes, sha256 b0413324a91c475a
+      tool Skill: 1724 bytes, sha256 e2ccaacb681eba1d
+      tool ToolSearch: 1547 bytes, sha256 f7b7ba40ef9e9ae2
+      tool widgetReadme: 885 bytes, sha256 602b6bbf83bb3cf1
+      tool widgetRenderer: 3138 bytes, sha256 6c68c0cda2462cce
+      tool pieChart: 1085 bytes, sha256 4b23953943d48a88
+      tool barChart: 1113 bytes, sha256 e6982c9cf967f16d
+      tool AskUserQuestion: 1900 bytes, sha256 e3484167b9019450
+      "{\"type\": \"function\", \"function\": {\"name\": \"<srv>__echo\", \"description\": \"<srv>__echo(text: str) - Echo the text back (<srv>)\\n\\n    Args:\\n        text(str): \\n\", \"parameters\": {\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"],\"additionalProperties\":false}}}"
+      "{\"type\": \"function\", \"function\": {\"name\": \"<srv>__b7_count\", \"description\": \"<srv>__b7_count(n: int, label: str) - Count (an integer the model may send as a string)\\n\\n    Args:\\n        n(int): \\n        label(str): \\n\", \"parameters\": {\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\",\"minimum\":-9007199254740991,\"maximum\":9007199254740991},\"label\":{\"type\":\"string\"}},\"required\":[\"n\"],\"additionalProperties\":false}}}"
+      tool run_script: 5004 bytes, sha256 d0ca64d1e7d5ef31
+    " </tools>\nUse the following pydantic model json schema for each tool call you will make: {\"properties\": {\"name\": {\"title\": \"Name\", \"type\": \"string\"}, \"arguments\": {\"title\": \"Arguments\", \"type\": \"object\"}}, \"required\": [\"name\", \"arguments\"], \"title\": \"FunctionCall\", \"type\": \"object\"}\nFor each function call return a json object with function name and arguments within <tool_call></tool_call> XML tags as follows:\n<tool_call>\n{\"name\": \"<function-name>\", \"arguments\": <args-dict>}\n</tool_call>"
+  user (context, then): "use the tools <tag>"
+  assistant: "Let me look.\n<tool_call>{\"name\":\"<srv>__echo\",\"arguments\":{\"text\":\"hi hermes\"}}</tool_call>\n<tool_call>{\"name\":\"<srv>__b7_count\",\"arguments\":{\"n\":7,\"label\":\"seven\"}}</tool_call>\nBoth sent."
+  user: "<tool_response>{\"name\":\"<srv>__echo\",\"content\":\"echo: hi hermes\"}</tool_response>\n<tool_response>{\"name\":\"<srv>__b7_count\",\"content\":\"n=number:7 label=seven\"}</tool_response>"
+request 3: tools=no tool_choice=no
+  system (hermes part, after Alma's prompt + "\n\n"):
+    "You are a function calling AI model. You are provided with function signatures within <tools></tools> XML tags. You may call one or more functions to assist with the user query. Don't make assumptions about what values to plug into functions. Here are the available tools: <tools> "
+      tool Bash: 1301 bytes, sha256 1d8900c918d05489
+      tool BashOutput: 1471 bytes, sha256 e71ac224baaa6a30
+      tool KillShell: 365 bytes, sha256 89b92d3b5855fe30
+      tool Task: 17811 bytes, sha256 6d3afea9bb185d27
+      tool TaskOutput: 1160 bytes, sha256 b0413324a91c475a
+      tool Skill: 1724 bytes, sha256 e2ccaacb681eba1d
+      tool ToolSearch: 1547 bytes, sha256 f7b7ba40ef9e9ae2
+      tool widgetReadme: 885 bytes, sha256 602b6bbf83bb3cf1
+      tool widgetRenderer: 3138 bytes, sha256 6c68c0cda2462cce
+      tool pieChart: 1085 bytes, sha256 4b23953943d48a88
+      tool barChart: 1113 bytes, sha256 e6982c9cf967f16d
+      tool AskUserQuestion: 1900 bytes, sha256 e3484167b9019450
+      "{\"type\": \"function\", \"function\": {\"name\": \"<srv>__echo\", \"description\": \"<srv>__echo(text: str) - Echo the text back (<srv>)\\n\\n    Args:\\n        text(str): \\n\", \"parameters\": {\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"],\"additionalProperties\":false}}}"
+      "{\"type\": \"function\", \"function\": {\"name\": \"<srv>__b7_count\", \"description\": \"<srv>__b7_count(n: int, label: str) - Count (an integer the model may send as a string)\\n\\n    Args:\\n        n(int): \\n        label(str): \\n\", \"parameters\": {\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\",\"minimum\":-9007199254740991,\"maximum\":9007199254740991},\"label\":{\"type\":\"string\"}},\"required\":[\"n\"],\"additionalProperties\":false}}}"
+      tool run_script: 5004 bytes, sha256 d0ca64d1e7d5ef31
+    " </tools>\nUse the following pydantic model json schema for each tool call you will make: {\"properties\": {\"name\": {\"title\": \"Name\", \"type\": \"string\"}, \"arguments\": {\"title\": \"Arguments\", \"type\": \"object\"}}, \"required\": [\"name\", \"arguments\"], \"title\": \"FunctionCall\", \"type\": \"object\"}\nFor each function call return a json object with function name and arguments within <tool_call></tool_call> XML tags as follows:\n<tool_call>\n{\"name\": \"<function-name>\", \"arguments\": <args-dict>}\n</tool_call>"
+  user (context, then): "use the tools <tag>"
+  assistant: "Let me look.\n<tool_call>{\"name\":\"<srv>__echo\",\"arguments\":{\"text\":\"hi hermes\"}}</tool_call>\n<tool_call>{\"name\":\"<srv>__b7_count\",\"arguments\":{\"n\":7,\"label\":\"seven\"}}</tool_call>\nBoth sent."
+  user: "<tool_response>{\"name\":\"<srv>__echo\",\"content\":\"echo: hi hermes\"}</tool_response>\n<tool_response>{\"name\":\"<srv>__b7_count\",\"content\":\"n=number:7 label=seven\"}</tool_response>"
+  assistant: "Next: \n then \n<tool_call>{\"name\":\"<srv>__echo\",\"arguments\":{\"text\":\"relaxed\"}}</tool_call>\n and \n<tool_call>{\"name\":\"<srv>__echo\",\"arguments\":{\"text\":\"tag </tool_call> inside\"}}</tool_call>\n end"
+  user: "<tool_response>{\"name\":\"<srv>__echo\",\"content\":\"echo: relaxed\"}</tool_response>\n<tool_response>{\"name\":\"<srv>__echo\",\"content\":\"echo: tag </tool_call> inside\"}</tool_response>"
+request 4: tools=no tool_choice=no
+  system (hermes part, after Alma's prompt + "\n\n"):
+    "You are a function calling AI model. You are provided with function signatures within <tools></tools> XML tags. You may call one or more functions to assist with the user query. Don't make assumptions about what values to plug into functions. Here are the available tools: <tools> "
+      tool Bash: 1301 bytes, sha256 1d8900c918d05489
+      tool BashOutput: 1471 bytes, sha256 e71ac224baaa6a30
+      tool KillShell: 365 bytes, sha256 89b92d3b5855fe30
+      tool Task: 17811 bytes, sha256 6d3afea9bb185d27
+      tool TaskOutput: 1160 bytes, sha256 b0413324a91c475a
+      tool Skill: 1724 bytes, sha256 e2ccaacb681eba1d
+      tool ToolSearch: 1547 bytes, sha256 f7b7ba40ef9e9ae2
+      tool widgetReadme: 885 bytes, sha256 602b6bbf83bb3cf1
+      tool widgetRenderer: 3138 bytes, sha256 6c68c0cda2462cce
+      tool pieChart: 1085 bytes, sha256 4b23953943d48a88
+      tool barChart: 1113 bytes, sha256 e6982c9cf967f16d
+      tool AskUserQuestion: 1900 bytes, sha256 e3484167b9019450
+      "{\"type\": \"function\", \"function\": {\"name\": \"<srv>__echo\", \"description\": \"<srv>__echo(text: str) - Echo the text back (<srv>)\\n\\n    Args:\\n        text(str): \\n\", \"parameters\": {\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"],\"additionalProperties\":false}}}"
+      "{\"type\": \"function\", \"function\": {\"name\": \"<srv>__b7_count\", \"description\": \"<srv>__b7_count(n: int, label: str) - Count (an integer the model may send as a string)\\n\\n    Args:\\n        n(int): \\n        label(str): \\n\", \"parameters\": {\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\",\"minimum\":-9007199254740991,\"maximum\":9007199254740991},\"label\":{\"type\":\"string\"}},\"required\":[\"n\"],\"additionalProperties\":false}}}"
+      tool run_script: 5004 bytes, sha256 d0ca64d1e7d5ef31
+    " </tools>\nUse the following pydantic model json schema for each tool call you will make: {\"properties\": {\"name\": {\"title\": \"Name\", \"type\": \"string\"}, \"arguments\": {\"title\": \"Arguments\", \"type\": \"object\"}}, \"required\": [\"name\", \"arguments\"], \"title\": \"FunctionCall\", \"type\": \"object\"}\nFor each function call return a json object with function name and arguments within <tool_call></tool_call> XML tags as follows:\n<tool_call>\n{\"name\": \"<function-name>\", \"arguments\": <args-dict>}\n</tool_call>"
+  user (context, then): "use the tools <tag>"
+  assistant: "Let me look.\n<tool_call>{\"name\":\"<srv>__echo\",\"arguments\":{\"text\":\"hi hermes\"}}</tool_call>\n<tool_call>{\"name\":\"<srv>__b7_count\",\"arguments\":{\"n\":7,\"label\":\"seven\"}}</tool_call>\nBoth sent."
+  user: "<tool_response>{\"name\":\"<srv>__echo\",\"content\":\"echo: hi hermes\"}</tool_response>\n<tool_response>{\"name\":\"<srv>__b7_count\",\"content\":\"n=number:7 label=seven\"}</tool_response>"
+  assistant: "Next: \n then \n<tool_call>{\"name\":\"<srv>__echo\",\"arguments\":{\"text\":\"relaxed\"}}</tool_call>\n and \n<tool_call>{\"name\":\"<srv>__echo\",\"arguments\":{\"text\":\"tag </tool_call> inside\"}}</tool_call>\n end"
+  user: "<tool_response>{\"name\":\"<srv>__echo\",\"content\":\"echo: relaxed\"}</tool_response>\n<tool_response>{\"name\":\"<srv>__echo\",\"content\":\"echo: tag </tool_call> inside\"}</tool_response>"
+  assistant: "<tool_call>{\"name\":\"<srv>__echo\",\"arguments\":{\"text\":\"arr 1\"}}</tool_call>\n<tool_call>{\"name\":\"<srv>__echo\",\"arguments\":{\"text\":\"arr 2\"}}</tool_call>\n\n\n<tool_call>{\"name\":\"<srv>__echo\",\"arguments\":{\"text\":\"unterminated\"}}</tool_call>"
+  user: "<tool_response>{\"name\":\"<srv>__echo\",\"content\":\"echo: arr 1\"}</tool_response>\n<tool_response>{\"name\":\"<srv>__echo\",\"content\":\"echo: arr 2\"}</tool_response>\n<tool_response>{\"name\":\"<srv>__echo\",\"content\":\"echo: unterminated\"}</tool_response>"
+request 5: tools=no tool_choice=no
+  system (hermes part, after Alma's prompt + "\n\n"):
+    "You are a function calling AI model. You are provided with function signatures within <tools></tools> XML tags. You may call one or more functions to assist with the user query. Don't make assumptions about what values to plug into functions. Here are the available tools: <tools> "
+      tool Bash: 1301 bytes, sha256 1d8900c918d05489
+      tool BashOutput: 1471 bytes, sha256 e71ac224baaa6a30
+      tool KillShell: 365 bytes, sha256 89b92d3b5855fe30
+      tool Task: 17811 bytes, sha256 6d3afea9bb185d27
+      tool TaskOutput: 1160 bytes, sha256 b0413324a91c475a
+      tool Skill: 1724 bytes, sha256 e2ccaacb681eba1d
+      tool ToolSearch: 1547 bytes, sha256 f7b7ba40ef9e9ae2
+      tool widgetReadme: 885 bytes, sha256 602b6bbf83bb3cf1
+      tool widgetRenderer: 3138 bytes, sha256 6c68c0cda2462cce
+      tool pieChart: 1085 bytes, sha256 4b23953943d48a88
+      tool barChart: 1113 bytes, sha256 e6982c9cf967f16d
+      tool AskUserQuestion: 1900 bytes, sha256 e3484167b9019450
+      "{\"type\": \"function\", \"function\": {\"name\": \"<srv>__echo\", \"description\": \"<srv>__echo(text: str) - Echo the text back (<srv>)\\n\\n    Args:\\n        text(str): \\n\", \"parameters\": {\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"],\"additionalProperties\":false}}}"
+      "{\"type\": \"function\", \"function\": {\"name\": \"<srv>__b7_count\", \"description\": \"<srv>__b7_count(n: int, label: str) - Count (an integer the model may send as a string)\\n\\n    Args:\\n        n(int): \\n        label(str): \\n\", \"parameters\": {\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\",\"minimum\":-9007199254740991,\"maximum\":9007199254740991},\"label\":{\"type\":\"string\"}},\"required\":[\"n\"],\"additionalProperties\":false}}}"
+      tool run_script: 5004 bytes, sha256 d0ca64d1e7d5ef31
+    " </tools>\nUse the following pydantic model json schema for each tool call you will make: {\"properties\": {\"name\": {\"title\": \"Name\", \"type\": \"string\"}, \"arguments\": {\"title\": \"Arguments\", \"type\": \"object\"}}, \"required\": [\"name\", \"arguments\"], \"title\": \"FunctionCall\", \"type\": \"object\"}\nFor each function call return a json object with function name and arguments within <tool_call></tool_call> XML tags as follows:\n<tool_call>\n{\"name\": \"<function-name>\", \"arguments\": <args-dict>}\n</tool_call>"
+  user (context, then): "use the tools <tag>"
+  assistant: "Let me look.\n<tool_call>{\"name\":\"<srv>__echo\",\"arguments\":{\"text\":\"hi hermes\"}}</tool_call>\n<tool_call>{\"name\":\"<srv>__b7_count\",\"arguments\":{\"n\":7,\"label\":\"seven\"}}</tool_call>\nBoth sent."
+  user: "<tool_response>{\"name\":\"<srv>__echo\",\"content\":\"echo: hi hermes\"}</tool_response>\n<tool_response>{\"name\":\"<srv>__b7_count\",\"content\":\"n=number:7 label=seven\"}</tool_response>"
+  assistant: "Next: \n then \n<tool_call>{\"name\":\"<srv>__echo\",\"arguments\":{\"text\":\"relaxed\"}}</tool_call>\n and \n<tool_call>{\"name\":\"<srv>__echo\",\"arguments\":{\"text\":\"tag </tool_call> inside\"}}</tool_call>\n end"
+  user: "<tool_response>{\"name\":\"<srv>__echo\",\"content\":\"echo: relaxed\"}</tool_response>\n<tool_response>{\"name\":\"<srv>__echo\",\"content\":\"echo: tag </tool_call> inside\"}</tool_response>"
+  assistant: "<tool_call>{\"name\":\"<srv>__echo\",\"arguments\":{\"text\":\"arr 1\"}}</tool_call>\n<tool_call>{\"name\":\"<srv>__echo\",\"arguments\":{\"text\":\"arr 2\"}}</tool_call>\n\n\n<tool_call>{\"name\":\"<srv>__echo\",\"arguments\":{\"text\":\"unterminated\"}}</tool_call>"
+  user: "<tool_response>{\"name\":\"<srv>__echo\",\"content\":\"echo: arr 1\"}</tool_response>\n<tool_response>{\"name\":\"<srv>__echo\",\"content\":\"echo: arr 2\"}</tool_response>\n<tool_response>{\"name\":\"<srv>__echo\",\"content\":\"echo: unterminated\"}</tool_response>"
+  assistant: "Unknown: \n<tool_call>{\"name\":\"nope_tool\",\"arguments\":{}}</tool_call>\n proto \n nested \n<tool_call>{\"name\":\"<srv>__echo\",\"arguments\":{\"text\":\"nested a\"}}</tool_call>\n<tool_call>{\"name\":\"<srv>__echo\",\"arguments\":{\"text\":\"nested b\"}}</tool_call>"
+  user: "<tool_response>{\"name\":\"nope_tool\",\"content\":\"[Error: AI_NoSuchToolError: Model tried to call unavailable tool 'nope_tool'. Available tools: Bash, BashOutput, KillShell, Task, TaskOutput, Skill, ToolSearch, widgetReadme, widgetRenderer, pieChart, barChart, AskUserQuestion, <srv>__echo, <srv>__b7_count, run_script.]\"}</tool_response>\n<tool_response>{\"name\":\"<srv>__echo\",\"content\":\"echo: nested a\"}</tool_response>\n<tool_response>{\"name\":\"<srv>__echo\",\"content\":\"echo: nested b\"}</tool_response>"
+persisted assistant: 28 parts
+  {"type":"step-start"}
+  {"state":"done","text":"weighing hermes tools","type":"reasoning"}
+  {"state":"done","text":"Let me look.\n","type":"text"}
+  {"input":{"text":"hi hermes"},"output":{"content":[{"text":"echo: hi hermes","type":"text"}]},"state":"output-available","toolCallId":"call#1","type":"tool-<srv>__echo"}
+  {"state":"done","text":"\n","type":"text"}
+  {"input":{"label":"seven","n":7},"output":{"content":[{"text":"n=number:7 label=seven","type":"text"}]},"state":"output-available","toolCallId":"call#2","type":"tool-<srv>__b7_count"}
+  {"state":"done","text":"\nBoth sent.","type":"text"}
+  {"type":"step-start"}
+  {"state":"done","text":"Next: ","type":"text"}
+  {"state":"done","text":" then ","type":"text"}
+  {"input":{"text":"relaxed"},"output":{"content":[{"text":"echo: relaxed","type":"text"}]},"state":"output-available","toolCallId":"call#3","type":"tool-<srv>__echo"}
+  {"state":"done","text":" and ","type":"text"}
+  {"input":{"text":"tag </tool_call> inside"},"output":{"content":[{"text":"echo: tag </tool_call> inside","type":"text"}]},"state":"output-available","toolCallId":"call#4","type":"tool-<srv>__echo"}
+  {"state":"done","text":" end","type":"text"}
+  {"type":"step-start"}
+  {"input":{"text":"arr 1"},"output":{"content":[{"text":"echo: arr 1","type":"text"}]},"state":"output-available","toolCallId":"call#5","type":"tool-<srv>__echo"}
+  {"input":{"text":"arr 2"},"output":{"content":[{"text":"echo: arr 2","type":"text"}]},"state":"output-available","toolCallId":"call#6","type":"tool-<srv>__echo"}
+  {"state":"done","text":"\n","type":"text"}
+  {"input":{"text":"unterminated"},"output":{"content":[{"text":"echo: unterminated","type":"text"}]},"state":"output-available","toolCallId":"call#7","type":"tool-<srv>__echo"}
+  {"type":"step-start"}
+  {"state":"done","text":"Unknown: ","type":"text"}
+  {"errorText":"AI_NoSuchToolError: Model tried to call unavailable tool 'nope_tool'. Available tools: Bash, BashOutput, KillShell, Task, TaskOutput, Skill, ToolSearch, widgetReadme, widgetRenderer, pieChart, barChart, AskUserQuestion, <srv>__echo, <srv>__b7_count, run_script.","state":"output-error","toolCallId":"call#8","type":"tool-nope_tool"}
+  {"state":"done","text":" proto ","type":"text"}
+  {"state":"done","text":" nested ","type":"text"}
+  {"input":{"text":"nested a"},"output":{"content":[{"text":"echo: nested a","type":"text"}]},"state":"output-available","toolCallId":"call#9","type":"tool-<srv>__echo"}
+  {"input":{"text":"nested b"},"output":{"content":[{"text":"echo: nested b","type":"text"}]},"state":"output-available","toolCallId":"call#10","type":"tool-<srv>__echo"}
+  {"type":"step-start"}
+  {"state":"done","text":"hermes done.","type":"text"}

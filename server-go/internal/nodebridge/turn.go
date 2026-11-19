@@ -383,6 +383,11 @@ type TurnPrepareResponse struct {
 	// AihubmixResponses (B101): an aihubmix model AIHubMix's catalog lists
 	// with a responses endpoint (getAIModel's useResponsesApi).
 	AihubmixResponses bool `json:"aihubmixResponses,omitempty"`
+	// HermesToolMiddleware (b3:no-function-calling): getAIModel wraps the
+	// model in hermesToolMiddleware (tools in the system prompt, <tool_call>
+	// text parsed back into calls) because it has tools and no native
+	// function calling; Go wraps it the same way (internal/hermes).
+	HermesToolMiddleware bool `json:"hermesToolMiddleware,omitempty"`
 	// GoogleThinkingLevelFallback (go-bridge(google admission)): a google
 	// model built as ai-model.ts's getRawAIModel builds it (a subagent's
 	// preferred model); getAIModel's has no fallback.
