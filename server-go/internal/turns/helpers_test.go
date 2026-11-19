@@ -1,11 +1,15 @@
 package turns
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"os"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/yetone/alma/server-go/ai"
@@ -221,6 +225,41 @@ func TestToTurnError(t *testing.T) {
 	}
 	if raw, _ := json.Marshal(e.LastError); !strings.Contains(string(raw), `"responseHeaders":{"retry-after":"30"}`) {
 		t.Fatalf("wire = %s", raw)
+	}
+}
+
+// A body cut off mid-stream is undici's `TypeError: terminated`, its cause the
+// socket's; a fetch's own rejection and a stop are not.
+func TestToTurnErrorTransportCut(t *testing.T) {
+	cut := func(err any) string {
+		e := toTurnError(err)
+		s := e.Name + ": " + e.Message
+		if e.Cause != nil {
+			s += " <- " + e.Cause.Name + " [" + e.Cause.Code + "]: " + e.Cause.Message
+		}
+		return s
+	}
+	for _, tc := range []struct {
+		err  any
+		want string
+	}{
+		{io.ErrUnexpectedEOF, "TypeError: terminated <- SocketError [UND_ERR_SOCKET]: other side closed"},
+		{fmt.Errorf("read body: %w", io.ErrUnexpectedEOF), "TypeError: terminated <- SocketError [UND_ERR_SOCKET]: other side closed"},
+		{&net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.ECONNRESET)}, "TypeError: terminated <- Error [ECONNRESET]: read ECONNRESET"},
+		{provider.NewAPICallError(provider.APICallError{Message: "Cannot connect to API: unexpected EOF", Cause: io.ErrUnexpectedEOF}, provider.Bool(true)), "AI_APICallError: Cannot connect to API: unexpected EOF <- Error []: unexpected EOF"},
+		{fmt.Errorf("stopped: %w", context.Canceled), "AbortError: stopped: context canceled"},
+		{io.EOF, "Error: EOF"},
+	} {
+		if got := cut(tc.err); got != tc.want {
+			t.Errorf("%v: got %q, want %q", tc.err, got, tc.want)
+		}
+	}
+	if cutError(io.ErrUnexpectedEOF) == nil {
+		t.Fatal("cut not recognized")
+	}
+	t.Setenv("ALMA_NODE_TURN_CUT_ERROR", "1")
+	if got := cut(io.ErrUnexpectedEOF); got != "Error: unexpected EOF" {
+		t.Fatalf("kill switch: got %q", got)
 	}
 }
 

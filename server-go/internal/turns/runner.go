@@ -15,15 +15,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"iter"
 	"log"
 	"math"
 	"net/http"
 	"os"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/yetone/alma/server-go/ai"
@@ -1954,6 +1957,16 @@ func (t *turn) validate(toolName string, v any) (any, error) {
 
 // toTurnError maps a stream error onto what Node's error classification reads.
 func toTurnError(err any) *nodebridge.TurnError {
+	if te := cutError(err); te != nil {
+		return te
+	}
+	return toTurnErrorAsIs(err)
+}
+
+// toTurnErrorAsIs is toTurnError without the cut mapping, for an API call
+// error's cause: a connection that died before the response is the fetch's
+// rejection, not a cut body.
+func toTurnErrorAsIs(err any) *nodebridge.TurnError {
 	switch e := err.(type) {
 	case nil:
 		return &nodebridge.TurnError{Message: "unknown error", Name: "Error"}
@@ -1961,7 +1974,7 @@ func toTurnError(err any) *nodebridge.TurnError {
 		retryable := e.IsRetryable
 		out := &nodebridge.TurnError{Message: e.Message, Name: e.Name(), StatusCode: e.StatusCode, ResponseBody: e.ResponseBody, ResponseHeaders: e.ResponseHeaders, URL: e.URL, IsRetryable: &retryable}
 		if e.Cause != nil {
-			out.Cause = toTurnError(e.Cause)
+			out.Cause = toTurnErrorAsIs(e.Cause)
 		}
 		return out
 	case *ai.RetryError:
@@ -1989,6 +2002,40 @@ func toTurnError(err any) *nodebridge.TurnError {
 		return &nodebridge.TurnError{Message: e, Name: "Error"}
 	}
 	return &nodebridge.TurnError{Message: uiErrorText(err), Name: "Error"}
+}
+
+// turnCutErrorInGo: ALMA_NODE_TURN_CUT_ERROR=1 sends a transport cut as Go's
+// own error ("unexpected EOF", through streamTurn's onError) again.
+func turnCutErrorInGo() bool { return os.Getenv("ALMA_NODE_TURN_CUT_ERROR") != "1" }
+
+// wsaECONNRESET is WSAECONNRESET, Windows' ECONNRESET.
+const wsaECONNRESET = syscall.Errno(10054)
+
+// cutError is undici's body error for a response that broke off mid-body,
+// for the Go error that says so: `TypeError: terminated` whose cause is the
+// socket's (SocketError UND_ERR_SOCKET "other side closed" for a closed
+// connection, ECONNRESET for a reset). stream-termination.ts and
+// isRetryableError read it as a cut stream, and toPublicGenerationError's
+// details come from the cause. A fetch's own rejection (an APICallError,
+// "Cannot connect to API") is not a cut. nil when err is not one.
+func cutError(err any) *nodebridge.TurnError {
+	e, ok := err.(error)
+	if !ok || e == nil || !turnCutErrorInGo() {
+		return nil
+	}
+	var api *provider.APICallError
+	if errors.As(e, &api) || errors.Is(e, context.Canceled) || errors.Is(e, context.DeadlineExceeded) {
+		return nil
+	}
+	switch {
+	case errors.Is(e, io.ErrUnexpectedEOF):
+		return &nodebridge.TurnError{Name: "TypeError", Message: "terminated",
+			Cause: &nodebridge.TurnError{Name: "SocketError", Code: "UND_ERR_SOCKET", Message: "other side closed"}}
+	case errors.Is(e, syscall.ECONNRESET) || (runtime.GOOS == "windows" && errors.Is(e, wsaECONNRESET)):
+		return &nodebridge.TurnError{Name: "TypeError", Message: "terminated",
+			Cause: &nodebridge.TurnError{Name: "Error", Code: "ECONNRESET", Message: "read ECONNRESET"}}
+	}
+	return nil
 }
 
 // toolCompanions is activeToolSet.ts TOOL_COMPANIONS (in its key order): a
@@ -2280,6 +2327,15 @@ func (t *turn) recordTraceStep(s *ai.StepResult) {
 // context-window rejection ledger, and the error record when Go did not
 // write it).
 func (t *turn) onStreamError(err any) {
+	if cutError(err) != nil {
+		// A body cut off mid-stream is not an error chunk in Node: undici's
+		// "terminated" errors the provider's pipe, streamText's onError never
+		// sees it (no trace record, no rejection check) and readUIMessageStream's
+		// onError captures it if nothing came first.
+		log.Printf("[turns] turn %s: transport cut (%v) is undici's terminated", t.p.TurnID, err)
+		t.setCaptured(err, true)
+		return
+	}
 	t.setCaptured(err, false)
 	ctx, cancel := context.WithTimeout(context.Background(), traceTimeout)
 	defer cancel()
