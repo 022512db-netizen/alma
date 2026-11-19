@@ -47,6 +47,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/dataimport"
 	"github.com/yetone/alma/server-go/internal/datastorage"
 	"github.com/yetone/alma/server-go/internal/discord"
+	"github.com/yetone/alma/server-go/internal/discordbridge"
 	"github.com/yetone/alma/server-go/internal/email"
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/feishu"
@@ -185,6 +186,7 @@ type Server struct {
 	Telegram   *telegram.Runtime        // the Telegram wire, poll and settings routes (B19)
 	TelegramBrain *telegrambridge.Service // the Telegram bot's MessageBridge, unless ALMA_NODE_TELEGRAM=1
 	Discord    *discord.Runtime         // the Discord gateway shards and REST wire (B20)
+	DiscordBrain *discordbridge.Service // the Discord bot's DiscordBridge, unless ALMA_NODE_DISCORD=1
 	Crystal    *crystal.Service         // 结晶 routes and turn-end extractor (B21)
 	Briefs     *threadbriefs.Service    // the brief pipeline (B85)
 	Activity   *activity.Service        // the activity-recorder routes (B34, B87a)
@@ -714,6 +716,17 @@ func New(cfg Config) *Server {
 	s.Discord = discord.New(discord.Config{DB: s.DB, RT: s.Bridge.DiscordRT, Gone: nodebridge.ErrDiscordGone, Route: s.Bridge.DiscordRoute, Logf: log.Printf})
 	// B91: the /api/discord/* routes run here; Node keeps discord.js's caches.
 	s.Discord.Register(r)
+	// The bot's brain (DiscordBridge) runs here too unless ALMA_NODE_DISCORD=1
+	// (internal/discordbridge; ownership is fixed at startup by the child env).
+	if discordbridge.Enabled() {
+		s.DiscordBrain = discordbridge.New(discordbridge.Config{
+			DB:       s.DB,
+			Settings: s.Settings.Stored,
+			RT:       s.Bridge.DiscordBridge,
+			WSURL:    func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
+			Logf:     log.Printf,
+		})
+	}
 	pushSvc := &mobilepush.Service{DB: s.DB, Status: func(ctx context.Context) (mobilepush.Status, error) {
 		ready, capable, err := s.Bridge.MobilePushStatus(ctx)
 		return mobilepush.Status{Ready: ready, PushCapable: capable}, err
@@ -1010,6 +1023,9 @@ func (s *Server) Run(ctx context.Context) error {
 	if s.Telegram != nil {
 		s.Telegram.Close()
 	}
+	if s.DiscordBrain != nil {
+		s.DiscordBrain.Close()
+	}
 	if s.Discord != nil {
 		s.Discord.Close()
 	}
@@ -1283,6 +1299,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.Personal.ServeNode(w, r)
+		return
+	}
+	if s.DiscordBrain != nil && s.Registry.Enabled(discord.Group) && r.Method == http.MethodPost && r.URL.Path == discordbridge.Path && s.fromNode(r) {
+		s.openDB()
+		s.DiscordBrain.ServeNode(w, r)
 		return
 	}
 	if s.Discord != nil && s.Registry.Enabled(discord.Group) && (r.URL.Path == discord.NodeBridgePath || r.URL.Path == discord.WirePath) && s.fromNode(r) {

@@ -1,0 +1,217 @@
+package discordbridge
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/dbrow"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/threadshttp"
+)
+
+// The channel → thread mapping (channelMappingService for platform discord),
+// on channel_mappings directly.
+
+const platform = "discord"
+
+var errNoDB = errors.New("database not open")
+
+func (b *Bot) db() (*sql.DB, error) {
+	if b.s.cfg.DB == nil {
+		return nil, errNoDB
+	}
+	db := b.s.cfg.DB()
+	if db == nil {
+		return nil, errNoDB
+	}
+	return db, nil
+}
+
+func isoNow() string { return time.Now().UTC().Format("2006-01-02T15:04:05.000Z") }
+
+func randomUUID() string {
+	var u [16]byte
+	_, _ = rand.Read(u[:])
+	u[6] = u[6]&0x0f | 0x40
+	u[8] = u[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", u[0:4], u[4:6], u[6:8], u[8:10], u[10:16])
+}
+
+// activeMapping is getActiveChannelMapping.
+func (b *Bot) activeMapping(chatID, userID string) (string, bool, error) {
+	db, err := b.db()
+	if err != nil {
+		return "", false, err
+	}
+	var threadID string
+	err = db.QueryRow(`SELECT thread_id FROM channel_mappings WHERE platform = ? AND external_chat_id = ? AND external_user_id = ? AND is_active = 1`, platform, chatID, userID).Scan(&threadID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	return threadID, err == nil, err
+}
+
+// getOrCreateMapping is channelMappingService.getOrCreateMapping.
+func (b *Bot) getOrCreateMapping(chatID, userID string, defaultModel, workspaceID any) (string, bool, error) {
+	if id, ok, err := b.activeMapping(chatID, userID); err != nil || ok {
+		return id, false, err
+	}
+	// channelMappingService titles every new mapping's thread "Telegram Chat";
+	// DiscordBridge renames it after the user when it knows the name.
+	threadID, err := b.createThread("Telegram Chat", defaultModel, workspaceID, nil)
+	if err != nil {
+		return "", false, err
+	}
+	db, err := b.db()
+	if err != nil {
+		return "", false, err
+	}
+	now := isoNow()
+	_, err = db.Exec(`INSERT INTO channel_mappings (id, platform, external_chat_id, external_user_id, thread_id, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)`,
+		randomUUID(), platform, chatID, userID, threadID, now, now)
+	if err != nil {
+		return "", false, err
+	}
+	return threadID, true, nil
+}
+
+// setActiveThread is setActiveChannelMapping.
+func (b *Bot) setActiveThread(chatID, userID, threadID string) error {
+	db, err := b.db()
+	if err != nil {
+		return err
+	}
+	if _, err := db.Exec(`UPDATE channel_mappings SET is_active = 0, updated_at = ? WHERE platform = ? AND external_chat_id = ? AND external_user_id = ?`, isoNow(), platform, chatID, userID); err != nil {
+		return err
+	}
+	res, err := db.Exec(`UPDATE channel_mappings SET is_active = 1, updated_at = ? WHERE platform = ? AND external_chat_id = ? AND external_user_id = ? AND thread_id = ?`, isoNow(), platform, chatID, userID, threadID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		now := isoNow()
+		_, err = db.Exec(`INSERT INTO channel_mappings (id, platform, external_chat_id, external_user_id, thread_id, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)`,
+			dbrow.NewID(), platform, chatID, userID, threadID, now, now)
+	}
+	return err
+}
+
+// mappedChat is the fallback path's
+// SELECT external_chat_id, external_user_id … WHERE platform = 'discord' AND thread_id = ? AND is_active = 1.
+func (b *Bot) mappedChat(threadID string) (string, string, bool, error) {
+	db, err := b.db()
+	if err != nil {
+		return "", "", false, err
+	}
+	var chat, user string
+	err = db.QueryRow(`SELECT external_chat_id, external_user_id FROM channel_mappings WHERE platform = ? AND thread_id = ? AND is_active = 1 LIMIT 1`, platform, threadID).Scan(&chat, &user)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", false, nil
+	}
+	return chat, user, err == nil, err
+}
+
+// --- threads, messages, settings ---
+
+type threadRow struct {
+	title        sql.NullString
+	model        sql.NullString
+	workspaceID  sql.NullString
+	isGenerating bool
+}
+
+// thread is getThreadById (nil: none).
+func (b *Bot) thread(id string) (*threadRow, error) {
+	db, err := b.db()
+	if err != nil {
+		return nil, err
+	}
+	var t threadRow
+	var gen sql.NullInt64
+	err = db.QueryRow(`SELECT title, model, workspace_id, is_generating FROM chat_threads WHERE id = ?`, id).Scan(&t.title, &t.model, &t.workspaceID, &gen)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	t.isGenerating = gen.Valid && gen.Int64 != 0
+	return &t, nil
+}
+
+// createThread is databaseService.createThread in Node.
+func (b *Bot) createThread(title string, model, workspaceID, parentThreadID any) (string, error) {
+	v, err := b.call("create-thread", obj("title", title, "model", model, "workspaceId", workspaceID, "parentThreadId", parentThreadID))
+	if err != nil {
+		return "", err
+	}
+	id := str(get(v, "id"))
+	if id == "" {
+		return "", errors.New("create-thread: no id")
+	}
+	return id, nil
+}
+
+// lastAssistant is [...getMessagesByThreadId(threadId)].reverse().find(role === 'assistant'):
+// the row's id and its message.
+func (b *Bot) lastAssistant(threadID string) (string, *jsonx.Object, error) {
+	db, err := b.db()
+	if err != nil {
+		return "", nil, err
+	}
+	rows, err := threadshttp.ThreadMessages(db, threadID)
+	if err != nil {
+		return "", nil, err
+	}
+	for i := len(rows) - 1; i >= 0; i-- {
+		msg := get(rows[i], "message")
+		if s, ok := msg.(string); ok {
+			if v, err := jsonx.Parse([]byte(s)); err == nil {
+				msg = v
+			}
+		}
+		if m, ok := jsonx.AsObject(msg); ok && m.Val("role") == "assistant" {
+			return jsonx.ToString(get(rows[i], "id")), m, nil
+		}
+	}
+	return "", nil, nil
+}
+
+func parts(msg *jsonx.Object) []any {
+	if msg == nil {
+		return nil
+	}
+	p, _ := msg.Val("parts").([]any)
+	return p
+}
+
+// settings is JSON.parse(databaseService.getSettings().settingsData).
+func (b *Bot) settings() *jsonx.Object {
+	if b.s.cfg.Settings == nil {
+		return jsonx.NewObject()
+	}
+	ctx, cancel := context.WithTimeout(b.ctx, 10*time.Second)
+	defer cancel()
+	o, err := b.s.cfg.Settings(ctx)
+	if err != nil || o == nil {
+		return jsonx.NewObject()
+	}
+	return o
+}
+
+// or is a || b.
+func or(vs ...any) any {
+	for _, v := range vs {
+		if jsonx.Truthy(v) {
+			return v
+		}
+	}
+	if len(vs) == 0 {
+		return nil
+	}
+	return vs[len(vs)-1]
+}

@@ -356,8 +356,72 @@ export function wireDiscordClient(client: any, djs: any): void {
 }
 
 /** Test hook: forget the gate and the strategies. */
+// --- the bot's brain in Go (server-go/PLAN.md "Channel-bot brains in Go") ---
+//
+// With ALMA_GO_DISCORD_BRAIN=1 (set by Go at startup unless
+// ALMA_NODE_DISCORD=1), the Go server owns the bot's brain: thread mapping,
+// turn start, slash commands, the watchdog, the typing loop and the replies
+// (server-go/internal/discordbridge). This process keeps the DiscordBot
+// (gateway, filters, components) and answers the brain's calls (op 'bridge'
+// on /__alma_go/discord-rt).
+
+/** What the Go brain calls on a bot. */
+export interface GoDiscordBrainHost {
+    goBridgeCall(call: string, args: Record<string, unknown>): Promise<unknown>;
+}
+
+let brainMode = false;
+const brains = new Map<string, GoDiscordBrainHost>();
+let brainSeq = 0;
+
+/** Go owns the bot's brain (server.ts, when ALMA_GO_DISCORD_BRAIN=1). */
+export function useGoDiscordBrain(on: boolean): void {
+    brainMode = on;
+}
+
+export function goDiscordBrainEnabled(): boolean {
+    return brainMode && !!goBase;
+}
+
+export function registerGoDiscordBrain(host: GoDiscordBrainHost): string {
+    const id = `brain-${++brainSeq}-${Date.now().toString(36)}`;
+    brains.set(id, host);
+    return id;
+}
+
+export function unregisterGoDiscordBrain(id: string): void {
+    brains.delete(id);
+}
+
+/** One op of the bot to the Go brain (/__alma_go/discord-brain). */
+export async function postGoDiscordBrain(body: Record<string, unknown>): Promise<unknown> {
+    const res = await fetch(`${goBase}/__alma_go/discord-brain`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': goSecret },
+        body: JSON.stringify(body),
+    });
+    const text = await res.text();
+    if (!res.ok) throw new Error(`discord-brain ${String(body.op)}: HTTP ${res.status} ${text.slice(0, 300)}`);
+    return text ? JSON.parse(text) : null;
+}
+
+/** The Go brain's call into a bot (op 'bridge' on /__alma_go/discord-rt). */
+export async function handleGoDiscordBridge(body: Record<string, unknown>): Promise<{ status: number; json: unknown }> {
+    const host = typeof body.id === 'string' ? brains.get(body.id) : undefined;
+    if (!host) return { status: 410, json: { error: 'no such bot' } };
+    const args = body.args && typeof body.args === 'object' && !Array.isArray(body.args) ? (body.args as Record<string, unknown>) : {};
+    try {
+        const result = await host.goBridgeCall(typeof body.call === 'string' ? body.call : '', args);
+        return { status: 200, json: { ok: true, result: result ?? null } };
+    } catch (error) {
+        return { status: 200, json: { ok: false, error: error instanceof Error ? error.message : String(error) } };
+    }
+}
+
 export function resetGoDiscordForTest(): void {
     goBase = '';
     goSecret = '';
     strategies.clear();
+    brainMode = false;
+    brains.clear();
 }

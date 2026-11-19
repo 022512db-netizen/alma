@@ -12294,7 +12294,9 @@ electron/herdr-remote's vitest are green.
 
 Status: **Telegram implemented** (`internal/telegrambridge`, ported from
 Node 8485775d2, origin/main on 2026-11-19; the mirrored files last changed
-in 0169d24c1). Discord, Feishu and WeChat still run their brains in Node.
+in 0169d24c1). **Discord implemented** (`internal/discordbridge`, ported
+from Node 5ce94c2bd, which is the first-chunk reply fix). Feishu and WeChat
+still run their brains in Node.
 The wires and routes from B19, B20 and B95 remain Go's.
 
 ### What is already Go's, and what the brain is
@@ -12480,3 +12482,84 @@ What stays Node-only, with Node as the fallback: the whole of
 `TelegramBot.handleUpdate` (group detection and its LLM queue, media
 groups, downloads, owner learning). The server.ts group-send, pin and
 leave call sites keep calling the Node bot directly, as they do today.
+
+### Discord, as built
+
+- **Ownership, chosen at startup.** Go's `discordChildEnv` gives the Node
+  child `ALMA_GO_DISCORD_BRAIN=1` (next to `ALMA_GO_DISCORD_URL`) only when
+  the discord group is on and `ALMA_NODE_DISCORD` is not 1. Inherited
+  values are stripped. Node reads it once (`useGoDiscordBrain`) and deletes
+  it. `DiscordBridge.start()` then starts the DiscordBot and registers a
+  brain through `/__alma_go/discord-brain {op:'start'}`. The bot's
+  `onMessage` and `onCommand` are posted to Go (`message`, `command`).
+  `ALMA_NODE_DISCORD=1` keeps the wire and the brain in Node.
+- **Go owns:**
+  - the `channel_mappings` SQL (guild channels map `group`, DMs map the
+    user), the busy-thread overlap, and the turn over `/ws/threads` with
+    source `discord`;
+  - the slash commands `help`/`start`, `new`, `stop` and `model`; an
+    unknown command goes in as a DM-style message, as in Node;
+  - the typing loop (5 s, 10-minute cap) and the 30 s generation
+    watchdog (5 or 15 minutes idle);
+  - the early send at the first substantive tool call, and the final
+    reply: AttemptCompletion, the early text stripped, the dedup of
+    tool-sent text and of `sent`-status replies, file paths, and the reply
+    to the user's message in guilds or when overlapped;
+  - the commitment follow-up turn, and the error summary.
+- **Go → Node: `/__alma_go/discord-rt {op:'bridge', id, call, args}`**
+  (15-minute client). The calls are:
+  - `bot` (`sendTyping` and `setReaction` only);
+  - `send`, the 2000-character split and the send dedup map, which the
+    `/api/discord` routes share;
+  - `inbound` (the chat log and the owner's selfie shortcut);
+  - `workspace`, `create-thread`, `update-thread`;
+  - `turn-input` (parts, images, files, people profile and avatar cache,
+    ephemeral context);
+  - `commitment`, `model-menu` (components), `chat-log`;
+  - `media` (voice replies, generated images, tool files) and
+    `fallback-image`.
+- **Reply text.** The reply equals the assistant's full text, with the
+  first chunk included. A turn's first row (`message_added`) already
+  carries the first text chunk, and deltas only follow it. Go counts frame
+  text per message id beyond what deltas counted (`countedText`, as
+  bridgeEvents' `addBridgeFrameText`). The final reply reads the DB row's
+  text parts, so it never depends on the stream.
+- **Stays in Node, with Node as the fallback:** the whole DiscordBot
+  (gateway, filters, the should-respond classifier and its debounce,
+  attachments and transcription, component interactions such as the model
+  menu's select), and voice/TTS.
+
+### Contract (`ct_discord_brain_test.go`, `discord-brain.golden.txt`)
+
+Scripted gateway (`ctDiscordGateway`, loopback) and the REST mock from B20;
+nothing reaches discord.com. The user's people profile and avatar are
+pre-created in the sandbox HOME, so the bridge never fetches the CDN. The
+steps are `/help`, `/stop` while idle, a mentioned short turn, a long reply
+in two messages (asserted equal to the full mock text, "long full true"),
+`/model`, `/new <title>` and an unknown command. The test also records the
+renamed `Discord: owner` thread and the number of LLM turns.
+
+Test notes:
+
+- A guild turn's ephemeral context holds the channel's earlier messages,
+  so the mock rules are ordered with the later step's marker first.
+- Each step settles 2.5 s, past the bridge's 2 s finally timer, so the
+  next message does not overlap a finished turn.
+- `/api/threads` hides channel threads; the titles are read with
+  `showExternal=true`.
+- The test switches the bot off and waits for the gateway to close, so
+  `TestDiscordNotConnected` after it still finds no bot.
+
+Results:
+
+- The golden was recorded in node mode with Node 5ce94c2bd (the reply
+  includes the first chunk), stable across two runs, "long full true".
+- go passed three times out of three, with `[DiscordBrain]` in the
+  server log. go-proxy passed, and so did kill-switch
+  (`ALMA_NODE_DISCORD=1`, no `[DiscordBrain]` line). B20, B91 and
+  `TestDiscordNotConnected` stay green in every mode.
+
+Sabotage check: with Go's reply no longer quoting the user's message in
+guilds (`isGroupChat` dropped from the replyTo condition), go mode fails at
+"short" on the missing `message_reference`. go-proxy and kill-switch still
+pass. The change was then restored.

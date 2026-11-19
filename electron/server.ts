@@ -303,7 +303,7 @@ import {
 } from './network';
 import { settleFinishedStepParts } from './settle-step-parts';
 import { useGoTelegram, useGoTelegramBrain, telegramFetch, telegramBareFetch, handleGoTelegramRT, handleGoTelegramBridge } from './channels/telegram-wire';
-import { useGoDiscord, handleGoDiscordRT } from './channels/discord-wire';
+import { useGoDiscord, handleGoDiscordRT, useGoDiscordBrain, handleGoDiscordBridge } from './channels/discord-wire';
 import { ALMA_ACTIVITY_KEY_HEADER, ALMA_TIMEOUT_HEADER, ALMA_RETRY_ATTEMPTS_HEADER, serviceTierHeader } from './network-hints';
 
 const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
@@ -3099,6 +3099,11 @@ delete process.env.ALMA_GO_TELEGRAM_BRAIN;
 const GO_DISCORD_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_DISCORD_URL) || '';
 delete process.env.ALMA_GO_DISCORD_URL;
 if (GO_DISCORD_URL) useGoDiscord(GO_DISCORD_URL, GO_BRIDGE_SECRET);
+// go-bridge(discord brain): Go owns the bot's brain as well (mapping, turns,
+// commands, replies), chosen once at startup (server-go/PLAN.md "Channel-bot
+// brains in Go"); ALMA_NODE_DISCORD=1 on the Go side keeps it all here.
+useGoDiscordBrain(!!GO_DISCORD_URL && process.env.ALMA_GO_DISCORD_BRAIN === '1');
+delete process.env.ALMA_GO_DISCORD_BRAIN;
 // go-bridge(crystal): the Go server owns 结晶 — its routes and the turn-end
 // extractor — when it says so (server-go/PLAN.md "B21"). The turn end is
 // then handed to it, and it asks back here for the thread's user turns, the
@@ -18149,10 +18154,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         // end go-bridge(telegram)
         // go-bridge(discord, B20): Go's gateway shards hand their events here,
         // in order, for the discord.js WebSocketManager.
-        this.app.post('/__alma_go/discord-rt', (req, res) => {
+        this.app.post('/__alma_go/discord-rt', async (req, res) => {
             if (!authorized(req)) return res.status(403).end();
             try {
-                const out = handleGoDiscordRT(asRecord(req.body));
+                const body = asRecord(req.body);
+                const out = body.op === 'bridge' ? await handleGoDiscordBridge(body) : handleGoDiscordRT(body);
                 res.status(out.status).json(out.json);
             } catch (error) {
                 res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
