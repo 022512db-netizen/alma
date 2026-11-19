@@ -16,13 +16,22 @@ import (
 // the image centred in it, so pan is kept in the wrapper's bounds at the
 // wrapper's size times the scale.
 //
-//   - Wheel: scale += ±0.001·|deltaY| (wheel.smoothStep), rounded to 3
-//     decimals, at once, about the pointer.
+//   - Wheel: scrolls the preview (pans it), so a long conversation can be
+//     read top to bottom; with Cmd/Ctrl held it zooms instead, scale +=
+//     ±0.001·|deltaY| (wheel.smoothStep), rounded to 3 decimals, at once,
+//     about the pointer. (The reference zooms on a bare wheel, so a
+//     two-finger scroll on a trackpad only zoomed in and the bottom of
+//     the image moved further out of reach.)
 //   - Pinch: scale × pinch, at once, about the pinch.
 //   - zoomIn/zoomOut: scale·e^(±0.5) about the view centre, 300ms.
 //   - resetTransform: back to 0.5 centred, 200ms.
 //   - Drag: pans, up to 100px past the bounds (alignmentAnimation sizeX/Y),
 //     springing back in 200ms on release.
+//
+// The bounds (szPanRange) are the library's, widened to the image: its
+// content box is only the wrapper's size, so an image taller than the
+// wrapper could never be panned far enough to show its bottom, and the
+// more it was zoomed the more of it stayed out of reach.
 //
 // Every animation is the library's "easeOut", which is in fact
 // -cos(πt)/2 + 0.5.
@@ -76,6 +85,22 @@ func szAbs32(v float32) float32 {
 
 func szClamp32(v, lo, hi float32) float32 { return min(hi, max(lo, v)) }
 
+// szPanRange is where pan may go at scale z on each axis: szBounds, widened
+// so that an image bigger than the wrapper can be brought into view edge
+// to edge. The image's centre sits at the pan plus r1SharePinY.
+func (s *qwShare) szPanRange(z float32) (lx, hx, ly, hy float32) {
+	bx, by := s.szBounds(z)
+	lx, hx, ly, hy = -bx, bx, -by, by
+	if ox := (s.bmpW*z - s.sz.bw) / 2; ox > 0 {
+		lx, hx = min(lx, -ox), max(hx, ox)
+	}
+	if oy := (s.bmpH*z - s.sz.bh) / 2; oy > 0 {
+		pin := r1SharePinY(s, z)
+		ly, hy = min(ly, -oy-pin), max(hy, oy-pin)
+	}
+	return
+}
+
 // szZoomAt sets scale z about the point (mx, my) of the wrapper, measured
 // from its centre, keeping that point under the pointer.
 func (s *qwShare) szZoomAt(z, mx, my float32, d time.Duration) {
@@ -87,8 +112,8 @@ func (s *qwShare) szZoomAt(z, mx, my float32, d time.Duration) {
 	k := z / from
 	x := mx - (mx-s.sz.x)*k
 	y := my - (my-s.sz.y)*k
-	bx, by := s.szBounds(z)
-	s.zoom, s.panX, s.panY = z, szClamp32(x, -bx, bx), szClamp32(y, -by, by)
+	lx, hx, ly, hy := s.szPanRange(z)
+	s.zoom, s.panX, s.panY = z, szClamp32(x, lx, hx), szClamp32(y, ly, hy)
 	s.sz.dur = d
 	s.sz.jump = d == 0
 }
@@ -102,6 +127,16 @@ func (s *qwShare) szInput(box ui.Element) {
 		mx, my := ev.X-s.sz.bw/2, ev.Y-s.sz.bh/2
 		switch ev.Kind {
 		case ui.InputScroll:
+			if ev.Mods&(ui.Ctrl|ui.Super) == 0 {
+				if ev.DX == 0 && ev.DY == 0 {
+					return false
+				}
+				lx, hx, ly, hy := s.szPanRange(s.zoom)
+				s.panX = szClamp32(s.panX-ev.DX, lx, hx)
+				s.panY = szClamp32(s.panY-ev.DY, ly, hy)
+				s.sz.dur, s.sz.jump = 0, true
+				return true
+			}
 			if ev.DY == 0 {
 				return false
 			}
@@ -120,17 +155,17 @@ func (s *qwShare) szInput(box ui.Element) {
 	if dx, dy, ok := box.Dragged(); ok {
 		s.fa3FlingMove(box, dx, dy) // fa3_share_fling.go
 		s.sz.dragging = true
-		bx, by := s.szBounds(s.sz.z)
-		s.panX = szClamp32(s.sz.x+dx, -bx-szShareAlignPad, bx+szShareAlignPad)
-		s.panY = szClamp32(s.sz.y+dy, -by-szShareAlignPad, by+szShareAlignPad)
+		lx, hx, ly, hy := s.szPanRange(s.sz.z)
+		s.panX = szClamp32(s.sz.x+dx, lx-szShareAlignPad, hx+szShareAlignPad)
+		s.panY = szClamp32(s.sz.y+dy, ly-szShareAlignPad, hy+szShareAlignPad)
 		s.sz.dur, s.sz.jump = 0, true
 	} else if s.sz.dragging && !box.Dragging() {
 		s.sz.dragging = false
 		if s.fa3FlingRelease(box) { // fa3_share_fling.go: the release glides
 			return
 		}
-		bx, by := s.szBounds(s.zoom)
-		s.panX, s.panY = szClamp32(s.panX, -bx, bx), szClamp32(s.panY, -by, by)
+		lx, hx, ly, hy := s.szPanRange(s.zoom)
+		s.panX, s.panY = szClamp32(s.panX, lx, hx), szClamp32(s.panY, ly, hy)
 		s.sz.dur = szShareAlignTime
 	}
 }

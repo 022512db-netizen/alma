@@ -3134,6 +3134,7 @@
         "includeTimestamp": "タイムスタンプを含める",
         "preview": "プレビュー",
         "previewHint": "スクロールで拡大縮小、ドラッグで移動",
+        "previewHintPan": "スクロールまたはドラッグで移動、{{mod}}+スクロールまたはピンチで拡大縮小",
         "noMessagesSelected": "メッセージが選択されていません",
         "saveAsPng": "PNGとして保存",
         "copyToClipboard": "クリップボードにコピー",

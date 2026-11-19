@@ -3243,6 +3243,7 @@
         "includeTimestamp": "包含时间戳",
         "preview": "预览",
         "previewHint": "滚轮缩放，拖拽平移",
+        "previewHintPan": "滚动或拖拽移动，{{mod}}+滚轮或双指捏合缩放",
         "noMessagesSelected": "未选择消息",
         "saveAsPng": "保存为 PNG",
         "copyToClipboard": "复制到剪贴板",

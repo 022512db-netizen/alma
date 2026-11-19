@@ -110,9 +110,9 @@ func (s *qwShare) fa3FlingStep(box ui.Element) bool {
 	f.last = now
 	step := szShareEase(el / f.dur)
 	align := 1 - szShareEase(min(1, el/fa3FlingAlign))
-	bx, by := s.szBounds(s.zoom)
-	s.panX = fa3FlingPos(s.panX+f.vx*(1-step)*k, f.sx, s.panX, -bx, bx, s.sz.bw, align)
-	s.panY = fa3FlingPos(s.panY+f.vy*(1-step)*k, f.sy, s.panY, -by, by, s.sz.bh, align)
+	lx, hx, ly, hy := s.szPanRange(s.zoom) // sz_share.go
+	s.panX = fa3FlingPos(s.panX+f.vx*(1-step)*k, f.sx, s.panX, lx, hx, s.sz.bw, align)
+	s.panY = fa3FlingPos(s.panY+f.vy*(1-step)*k, f.sy, s.panY, ly, hy, s.sz.bh, align)
 	s.sz.dur, s.sz.jump = 0, true
 	return true
 }

@@ -43,6 +43,14 @@ const (
 	qwShareMaxZoom  = 2
 	qwShareZoomStep = 0.1
 	qwShareInitZoom = 0.5
+	qwShareMsgGap   = 13 // between exported messages (space-y-4)
+
+	// When the window is short the message list gives up its height
+	// before the preview does, so the preview and the buttons under it
+	// stay in the window.
+	qwShareListH       = 200
+	qwShareListMinH    = 78
+	qwSharePreviewMinH = 160
 )
 
 // qwShareMarker is the colour of the row under SharePreview's footer that
@@ -265,7 +273,9 @@ func (a *App) qwShareExportView(c *ui.Context, msgs []api.Message, title string,
 						FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Margin(3.25, 0, 0, 0)
 				})
 			}
-			ui.Column(c).Children(func() { // SharePreview's plain <div>: messages touch
+			// SharePreview's plain <div> lets the messages touch, so a question's
+			// bubble sat right on its reply's; the chat's space between turns.
+			ui.Column(c).Gap(qwShareMsgGap).Children(func() {
 				for i := range msgs {
 					a.qwShareExportMessage(c.Key(msgs[i].ID), p, &a.md, &msgs[i], stamp)
 				}
@@ -595,7 +605,7 @@ func (a *App) qwShareView(c *ui.Context) {
 			ui.Row(c).Shrink(0).Padding(9.75, 13, 9.75, left).BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.5)).AlignItems(ui.Center).DragWindow().Children(func() {
 				ui.Text(c, i18n.T("share.title", "Share Conversation")).FontSize(14.625).LineHeight(t2ShareTitleLH).FontWeight(600).TextColor(p.Foreground)
 			})
-			ui.Column(c).Grow(1).Padding(13).Gap(13).Children(func() {
+			ui.Column(c).Grow(1).MinHeight(0).Padding(13).Gap(13).Children(func() {
 				a.qwShareSelector(c, p, s)
 				a.qwShareOptions(c, p, s)
 				a.qwSharePreview(c, p, s)
@@ -608,8 +618,8 @@ func (a *App) qwShareView(c *ui.Context) {
 
 func (a *App) qwShareSelector(c *ui.Context, p *theme.Palette, s *qwShare) {
 	n, total := s.count(), len(s.msgs)
-	ui.Column(c).Shrink(0).Gap(9.75).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Children(func() {
+	ui.Column(c).Shrink(1).MinHeight(0).Gap(9.75).Children(func() {
+		ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
 			label := i18n.T("share.selectMessages", "{{selected}} of {{total}} messages selected")
 			label = strings.NewReplacer("{{selected}}", fmt.Sprint(n), "{{total}}", fmt.Sprint(total)).Replace(label)
 			ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Grow(1)
@@ -624,7 +634,7 @@ func (a *App) qwShareSelector(c *ui.Context, p *theme.Palette, s *qwShare) {
 				}
 			})
 		})
-		ui.Scroll(c.Key("sh-list")).Height(200).Radius(radiusMd).Border(1, p.Border).Children(func() {
+		ui.Scroll(c.Key("sh-list")).Height(qwShareListH).Shrink(1).MinHeight(qwShareListMinH).Radius(radiusMd).Border(1, p.Border).Children(func() {
 			ui.Column(c).Padding(6.5).Gap(3.25).Children(func() {
 				for i := range s.msgs {
 					a.qwShareRow(c.Key(s.msgs[i].ID), p, s, &s.msgs[i])
@@ -695,15 +705,20 @@ func (a *App) qwShareOptions(c *ui.Context, p *theme.Palette, s *qwShare) {
 }
 
 func (a *App) qwSharePreview(c *ui.Context, p *theme.Palette, s *qwShare) {
-	ui.Column(c).Grow(1).MinHeight(0).Children(func() {
+	ui.Column(c).Grow(1).Shrink(0).MinHeight(qwSharePreviewMinH).Children(func() {
 		ui.Row(c).Shrink(0).AlignItems(ui.Center).Margin(0, 0, 6.5, 0).Children(func() {
 			ui.Text(c, i18n.T("share.preview", "Preview")).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).Grow(1)
-			ui.Text(c, i18n.T("share.previewHint", "Scroll to zoom, drag to pan")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+			mod := "Ctrl"
+			if runtime.GOOS == "darwin" {
+				mod = "⌘"
+			}
+			hint := strings.ReplaceAll(i18n.T("share.previewHintPan", "Scroll or drag to move, {{mod}}+scroll or pinch to zoom"), "{{mod}}", mod)
+			ui.Text(c, hint).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 		})
-		// h-full under the hint row: Electron's box is as tall as the whole
-		// column, so it overflows by the hint row (22.75) and the actions
-		// row paints over its bottom edge.
-		box := ui.Box(c.Key("sh-preview")).Grow(1).MinHeight(200).Margin(0, 0, -22.75, 0).Radius(radiusMd).Border(1, p.Border).Background(p.Muted.Alpha(0.3)).Clip().
+		// Electron's box is h-full under the hint row, so it overflows the
+		// column by that row and the buttons cover its bottom edge; here it
+		// takes what is left, and the image's bottom can be seen.
+		box := ui.Box(c.Key("sh-preview")).Grow(1).MinHeight(0).Radius(radiusMd).Border(1, p.Border).Background(p.Muted.Alpha(0.3)).Clip().
 			Justify(ui.Center).AlignItems(ui.Center)
 		if s.bmp != nil && s.count() > 0 {
 			s.szInput(box)
@@ -723,7 +738,15 @@ func (a *App) qwSharePreview(c *ui.Context, p *theme.Palette, s *qwShare) {
 				img := ui.Image(c.Key("sh-img"), s.bmp)
 				z, x, y := s.szShow(img)
 				y += r1SharePinY(s, z) // r1_share.go: a tall image's top is pinned, not centred
-				img.Size(s.bmpW*z, s.bmpH*z).Translate(x, y).
+				w, h := s.bmpW*z, s.bmpH*z
+				img.Size(w, h).Translate(x, y)
+				if s.sz.bw > 0 {
+					// Centred by hand: flex centring puts an image taller than
+					// the wrapper at its top instead, so the pan (which counts
+					// from the centre) left the image's bottom out of reach.
+					img.Absolute().Left((s.sz.bw - 2 - w) / 2).Top((s.sz.bh - 2 - h) / 2)
+				}
+				img.
 					Radius(radiusXs). // p3: the img's `rounded` is 0.25rem, not rounded-md
 					Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 4, 6, -4, ui.RGBA(0, 0, 0, 0.1))
 			}

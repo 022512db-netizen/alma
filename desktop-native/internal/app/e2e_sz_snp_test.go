@@ -9,8 +9,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// TestE2ESzShareZoom: the Share preview zooms about the pointer on the
-// wheel, eases the zoom buttons (300ms) and reset (200ms), and shows its
+// TestE2ESzShareZoom: the Share preview zooms about the pointer on a
+// pinch, eases the zoom buttons (300ms) and reset (200ms), and shows its
 // toasts as sonner's; light and dark.
 func TestE2ESzShareZoom(t *testing.T) {
 	base := qwE2ESeed(t)
@@ -33,16 +33,17 @@ func TestE2ESzShareZoom(t *testing.T) {
 		tt.SetDark(scheme == "dark")
 		s.szReset()
 		tt.Advance(400 * time.Millisecond)
-		// Wheel up 200px off-centre: +0.2 about the pointer.
+		// Pinch ×1.4 off-centre: 0.7 about the pointer (a bare wheel pans;
+		// the Tester's wheel carries no Cmd).
 		px, py := float32(300), float32(420)
 		tt.Move(px, py)
-		tt.Scroll(px, py, 0, -200)
+		tt.Pinch(px, py, 1.4)
 		tt.Advance(50 * time.Millisecond)
 		if s.zoom < 0.69 || s.zoom > 0.71 {
-			t.Errorf("wheel zoom = %v, want 0.7", s.zoom)
+			t.Errorf("pinch zoom = %v, want 0.7", s.zoom)
 		}
 		if s.panX <= 0 {
-			t.Errorf("wheel zoom did not hold the point under the pointer: pan %v,%v", s.panX, s.panY)
+			t.Errorf("pinch zoom did not hold the point under the pointer: pan %v,%v", s.panX, s.panY)
 		}
 		t.Logf("wheel: zoom %v pan %v,%v box %vx%v", s.zoom, s.panX, s.panY, s.sz.bw, s.sz.bh)
 		shot(t, tt, scheme+"-sz-share-wheel")

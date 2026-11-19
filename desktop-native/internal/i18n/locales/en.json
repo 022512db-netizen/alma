@@ -3245,6 +3245,7 @@
         "includeTimestamp": "Include timestamps",
         "preview": "Preview",
         "previewHint": "Scroll to zoom, drag to pan",
+        "previewHintPan": "Scroll or drag to move, {{mod}}+scroll or pinch to zoom",
         "noMessagesSelected": "No messages selected",
         "saveAsPng": "Save as PNG",
         "copyToClipboard": "Copy to Clipboard",
