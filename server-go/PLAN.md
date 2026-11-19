@@ -10824,6 +10824,24 @@ handed back to /turn/tool.
   (applyDeferredPromptCache). Pinned by contract TestTurnPromptCache
   (testdata/turn-prompt-cache.golden.txt: anthropic, custom openai-chat,
   custom anthropic and openrouter, second turn, every cache-key path).
+- turn/prepare, sixteenth piece: the activity-recorder context
+  (go-bridge(turnactivity), from Node ce0e1167d). POST
+  /__alma_go/turn/activity (activity/turn.go, electron/turn-activity.ts)
+  takes the last user message's content and answers the typed input (the
+  last text part cut at the first `\n\n## ` / `\n\n---` line, trimmed),
+  looksLikeGreeting, and for a greeting getRecentDigest (48h, 5 analyzed,
+  900 chars, read from the shared SQLite file) plus the personalization
+  hint; it also answers renderCapabilityHint, which the system prompt
+  carries. Stays in Node: whether the store exists and the recorder is
+  enabled (the caller's checks, as before), and the embedder's semantic
+  path for a non-greeting (the embedder and its model are Node memory).
+  Falls back to Node: text with a lone surrogate (never sent), text with ſ
+  or K (RE2's (?i) folds them, a non-unicode JS /i does not), a slice
+  that would cut a surrogate pair, any row the digest reads that the JS
+  would throw on. ALMA_NODE_TURN_ACTIVITY=1 keeps it in Node. Contract:
+  ct_turn_activity_test.go (three greetings, a question, a greeting with
+  the recorder off; the digest + hint section of the user message and the
+  capability section of the system prompt).
 - compact, first piece: a Go turn's mid-turn step answers `none` itself
   (turns/compact_gate.go) instead of POSTing /turn/compact on every step.
   With the previous step's usage known, prepareStepCompaction's first
