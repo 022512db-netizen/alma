@@ -2152,8 +2152,9 @@ export class TelegramBot {
             const senderTag = username ? ` (@${username})` : '';
             const senderPrefix = `[From: ${latest.senderName}${senderTag} [id:${userId}] [msg:${messageId}]]`;
 
-            // go-bridge(tg group media): Go downloads a photo, video or document and hands the turn on; false keeps it here.
-            if (this.goGroupMedia && !voiceFileId && (msg.photo?.length || msg.video || msg.video_note || msg.document)) {
+            // go-bridge(tg group media): Go downloads the reply photo (and a photo, video or document) and hands the turn on —
+            // the voice and text branches too (go-bridge(tg detected text)); false keeps it here.
+            if (this.goGroupMedia) {
                 const taken = await postGoTelegramBrain({
                     op: 'group-history',
                     call: 'detected-media',

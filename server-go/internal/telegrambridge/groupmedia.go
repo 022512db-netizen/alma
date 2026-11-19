@@ -14,9 +14,13 @@ package telegrambridge
 //	{op:'group-history', call:'detected-media', id, msg, senderName, replyContext, token}
 //	  → true | false
 //
-// emitDetected's photo, video and document branches: Go downloads the reply
-// photo and the file and hands the turn to handleMessage. false (a voice
-// message, a text message, a shape Go does not read the same way) keeps the
+// emitDetected's branches: Go downloads the reply photo (and the photo,
+// video or document) and hands the turn to handleMessage. The voice branch
+// hands over the voice file id with the reply context as the text, so the
+// transcription stays Node's (handleMessage's, as for a private voice
+// message); the text branch adds the group's recent photos
+// (collectRecentGroupImages). false (a shape Go does not read the same way,
+// or ALMA_NODE_TG_DETECTEDTEXT=1 for the voice and text branches) keeps the
 // branch in Node.
 
 import (
@@ -24,14 +28,21 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
 // EnvNodeGroupMedia keeps the group media in Node.
 const EnvNodeGroupMedia = "ALMA_NODE_TG_GROUPMEDIA"
+
+// EnvNodeDetectedText keeps emitDetected's voice and text branches in Node.
+const EnvNodeDetectedText = "ALMA_NODE_TG_DETECTEDTEXT"
 
 func (s *Service) groupMediaInGo() bool {
 	return s.mediaInGo() && !nodeKeeps(EnvNodeGroupMedia)
@@ -198,17 +209,28 @@ func (b *Bot) groupMediaJob(body *jsonx.Object) (string, string, error) {
 // takeDetectedMedia answers detected-media: whether Go took the turn.
 func (b *Bot) takeDetectedMedia(body *jsonx.Object) bool {
 	err := b.detectedMediaJob(body)
-	if err != nil {
+	if err != nil && !errors.Is(err, errDetectedText) && !errors.Is(err, errDetectedVoice) {
 		if !errors.Is(err, errNotMedia) {
 			b.logf("detected media handed back to Node")
 		}
 		return false
 	}
-	b.logf("detected media taken in Go: message %s", jsonx.ToString(get(body.Val("msg"), "message_id")))
+	kind := "media"
+	if errors.Is(err, errDetectedText) {
+		kind = "text"
+	} else if errors.Is(err, errDetectedVoice) {
+		kind = "voice"
+	}
+	b.logf("detected %s taken in Go: message %s", kind, jsonx.ToString(get(body.Val("msg"), "message_id")))
 	return true
 }
 
-var errNotMedia = errors.New("not a photo, video or document")
+var (
+	errNotMedia = errors.New("left to Node by its kill switch")
+	// Not failures: which branch took the turn.
+	errDetectedText  = errors.New("text branch")
+	errDetectedVoice = errors.New("voice branch")
+)
 
 func (b *Bot) detectedMediaJob(body *jsonx.Object) error {
 	msg := body.Val("msg")
@@ -225,19 +247,27 @@ func (b *Bot) detectedMediaJob(body *jsonx.Object) error {
 	if !vOK {
 		return errMediaNode
 	}
+	var (
+		photo         string
+		hasPhoto, ok  bool
+		vid, doc      any
+		voice, isText bool
+	)
 	if voiceID != "" {
-		return errNotMedia
+		voice = true
+	} else {
+		photo, hasPhoto, ok = largestPhotoID(msg)
+		if !ok || hasPhoto && photo == "" {
+			return errMediaNode
+		}
+		vid = get(msg, "video")
+		if !jsTruthy(vid) {
+			vid = get(msg, "video_note")
+		}
+		doc = get(msg, "document")
+		isText = !hasPhoto && !jsTruthy(vid) && !jsTruthy(doc)
 	}
-	photo, hasPhoto, ok := largestPhotoID(msg)
-	if !ok || hasPhoto && photo == "" {
-		return errMediaNode
-	}
-	vid := get(msg, "video")
-	if !jsTruthy(vid) {
-		vid = get(msg, "video_note")
-	}
-	doc := get(msg, "document")
-	if !hasPhoto && !jsTruthy(vid) && !jsTruthy(doc) {
+	if (voice || isText) && nodeKeeps(EnvNodeDetectedText) {
 		return errNotMedia
 	}
 	username, ok1 := optStr(from, "username")
@@ -258,7 +288,7 @@ func (b *Bot) detectedMediaJob(body *jsonx.Object) error {
 	}
 	var vidID, mime, docID, docName string
 	switch {
-	case hasPhoto:
+	case voice, isText, hasPhoto:
 	case jsTruthy(vid):
 		var ok1, ok2 bool
 		vidID, ok1 = get(vid, "file_id").(string)
@@ -302,6 +332,33 @@ func (b *Bot) detectedMediaJob(body *jsonx.Object) error {
 	}
 
 	switch {
+	case voice:
+		// this.onMessage(chatId, userId, replyContext || '', username, messageId, voiceFileId, imgs, detectedTopicId)
+		m.text = replyContext
+		m.voiceFileID = voiceID
+		if replyPhotoPath != "" {
+			m.imagePaths = []string{replyPhotoPath}
+		}
+		b.deliver(m)
+		return errDetectedVoice
+
+	case isText:
+		t := senderPrefix
+		if replyContext != "" {
+			t += " " + replyContext
+		}
+		m.text = t + " " + orText
+		var imgs []string
+		if replyPhotoPath != "" {
+			imgs = append(imgs, replyPhotoPath)
+		}
+		m.imagePaths = append(imgs, recentGroupImages(home, chatID, 60_000, float64(time.Now().UnixMilli()))...)
+		if len(m.imagePaths) == 0 {
+			m.imagePaths = nil
+		}
+		b.deliver(m)
+		return errDetectedText
+
 	case hasPhoto:
 		p, err := b.grab(ctx, token, photo, func(u string) string {
 			return mediaDir + "/alma-telegram-photo-" + msNow() + photoExt(u)
@@ -370,4 +427,64 @@ func (b *Bot) detectedMediaJob(body *jsonx.Object) error {
 	}
 	b.deliver(m)
 	return nil
+}
+
+var recentPhotoTS = regexp.MustCompile(`_photo_([0-9]+)\.`)
+
+// recentGroupImages is collectRecentGroupImages: the chat's
+// `<chatId>_photo_<ms>.(jpg|jpeg|png)` files under groups/media sent within
+// windowMs of now, sorted as JS sorts strings (UTF-16 code units), the last
+// five.
+func recentGroupImages(home string, chatID, windowMs, now float64) []string {
+	mediaDir := filepath.Join(home, ".config", "alma", "groups", "media")
+	entries, err := os.ReadDir(mediaDir)
+	if err != nil {
+		return nil
+	}
+	prefix := jsonx.FormatNumber(chatID) + "_photo_"
+	var recent []string
+	for _, e := range entries {
+		f := e.Name()
+		if !strings.HasPrefix(f, prefix) || !photoName(f) {
+			continue
+		}
+		m := recentPhotoTS.FindStringSubmatch(f)
+		if m == nil {
+			continue
+		}
+		// parseInt: only ErrRange is possible, and its ±Inf is parseInt's Infinity.
+		ts, _ := strconv.ParseFloat(m[1], 64)
+		if now-ts <= windowMs {
+			recent = append(recent, filepath.Join(mediaDir, f))
+		}
+	}
+	sort.SliceStable(recent, func(i, j int) bool { return utf16Less(recent[i], recent[j]) })
+	if len(recent) > 5 {
+		recent = recent[len(recent)-5:]
+	}
+	return recent
+}
+
+// photoName is /\.(jpg|jpeg|png)$/i (ASCII case folding: no u flag).
+func photoName(name string) bool {
+	i := strings.LastIndexByte(name, '.')
+	if i < 0 || !asciiOnly(name[i+1:]) {
+		return false
+	}
+	switch strings.ToLower(name[i+1:]) {
+	case "jpg", "jpeg", "png":
+		return true
+	}
+	return false
+}
+
+// utf16Less is JS's default sort order: UTF-16 code units.
+func utf16Less(a, b string) bool {
+	ua, ub := utf16.Encode([]rune(a)), utf16.Encode([]rune(b))
+	for i := 0; i < len(ua) && i < len(ub); i++ {
+		if ua[i] != ub[i] {
+			return ua[i] < ub[i]
+		}
+	}
+	return len(ua) < len(ub)
 }

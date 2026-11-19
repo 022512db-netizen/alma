@@ -13033,14 +13033,14 @@ Order inside a class is by how many turns it keeps out of Go.
 | PUT /api/threads/:id/goal, the opening turn | setGoalCore → startGoalTurn → Node's generateChatResponse, so the first goal turn streams in Node | 1 | Ported below ("PUT goal's opening turn from Go"), on the continuation's path (62419b567). |
 | Semantic search in /turn/prepare (the activity recorder's relevance path for a non-greeting) | `getRelevantActivityContext(activityStore, activityEmbedder, …)` | 3 | corrected 2026-11-19: ActivityEmbedder is local only (`localEmbeddingService`, transformers.js multilingual-e5-small), so there is no API-embedder case; memory retrieval's embedder is already Go's (retrieveMemoriesInGo). |
 | MCP tool schemas | prepare sends each MCP tool's definition | 1, not worth it alone | re-checked 2026-11-19: jsonSchemaToZod → zod → JSON Schema is pure and Go could mirror it against a recorded golden, but Node still builds every MCP tool object (getMCPToolSet: the catalog, wrapToolsWithHooks, execute), so a Go-built declaration saves only the bridge bytes. Node cannot tell whether Go's build matches its own without serializing and hashing its definition, which is the work being saved. No turn moves; do it together with moving the MCP tool set out of Node's catalog. |
-| Models without function calling (`b3:no-function-calling`) | Node adopts the turn (hermesToolMiddleware) | 1, deferred | @ai-sdk-tool/parser's hermes middleware is pure JS (prompt rewrite + XML tool-call parse), but a large surface whose exact text is hard to match; earlier decision (B3) keeps it in Node. Low turn share. |
+| Models without function calling (`b3:no-function-calling`) | Node adopts the turn (hermesToolMiddleware) | 1, deferred (re-checked 2026-11-19) | still the only stream blocker left for database providers (goTurnStreamBlocker). @ai-sdk-tool/parser 5.1.4's dist is ~15k lines (the hermes protocol's system prompt, rjson, schema coercion, a streaming XML tool-call parser); the system prompt and tool-call text would have to match byte for byte, and unlike a callback a stream cannot fall back mid-turn once Go has sent deltas. Only a user-unchecked function-calling capability reaches it, so the turn share stays low: keep it in Node until the parser has a contract golden of its own (recorded prompt + chunked XML replies). |
 | recordError | /turn/trace rebuilds the JS error for agentTracingService | 2 → done | Ported below ("turn error trace"): Go writes the op's error_name / error_message from the raw stream error and its TurnError; Node keeps the rejection ledger. |
 | Transport cut mid-stream (TurnError for a body cut off) | Go's `unexpected EOF` / ECONNRESET reached Node as a plain error: not retried, generation_error with a stack | 2 → done | Ported below ("turn cut error"): Go maps it to undici's `TypeError: terminated` and captures it the way readUIMessageStream's onError does. |
 | Pre-stream 4xx / RetryError detail (op row) | TurnError has no requestBodyValues; deserializeError leaves lastError a plain object | 2 → done | Ported below ("turn error detail"): Go sends the request body, and Node rebuilds lastError as an Error. |
 | rearview (provider visit, turn end) | Node memory ledger, Node its only writer | 2 → done | Go owns the ledger (go-bridge(rearview ledger)); Node's turns, subagents and support sessions forward their marks over `/__alma_go/rearview-node`. |
-| Telegram `handleUpdate` preprocessing | telegram-rt ops | 2 (slices 1–5 done) | Moved slice by slice ("Telegram handleUpdate in Go" below): callback_query routing, the group ledger (state.json), owner learning, the detection queue, reactions, emotion and sticker indexing, the private chat logs and all media downloads are Go's with its state and next steps. Voice transcription needs the local whisper/sherpa runtime (3). |
-| Presentation create / render tools | tools/presentation.ts in Node | 2 / 3 | the create/edit state store is plain JSON (2: Go writes, Node renders); rendering and export use pptxgenjs (3: JS-only library). The catalog tools are Go's already. |
-| ACP: subagent sessions, approval/question dialogs, tool part store | cleanupSessionForProvider, /__alma_go/acp-hooks | 2 | turns' agents are Go's (B102); the dialogs are Node's UI state, reached by one call. |
+| Telegram `handleUpdate` preprocessing | telegram-rt ops | 2 (slices 1–5d done) | Moved slice by slice ("Telegram handleUpdate in Go" below): callback_query routing, the group ledger (state.json), owner learning, the detection queue, reactions, emotion and sticker indexing, the private chat logs, all media downloads and emitDetected's text and voice branches (5d) are Go's with its state and next steps. Voice transcription needs the local whisper/sherpa runtime (3). |
+| Presentation create / render tools | tools/presentation.ts in Node, through /turn/tool | 1 (low value) / 3 | re-checked 2026-11-19: the turn is already Go's (the tools run as a /turn/tool callback), so porting moves no turn. PresentationValidate (validation.ts, pure) and PresentationCreate (a mirror of the zod presentationSchema, schema.ts) are class 1 but only save the callback; Upsert, Render and Review need pptxgenjs (compiler.ts), LibreOffice and the vision model (3). The catalog tools are Go's already (native_presentation.go). |
+| ACP: subagent sessions, approval/question dialogs, tool part store | cleanupSessionForProvider, /__alma_go/acp-hooks, /turn/acp-continue | 2 (low value) / 3 | re-checked 2026-11-19: turns' agents are Go's (B102), and approval/question already go to Go's toolapproval/userquestion when those groups are on (the hooks are only their fallback). Left: message-content (Node saves the tool part's row and broadcasts message_updated), reported-window and effort-levels (Node's in-memory caches its context-window and model-picker code read), cancel-questions (the fallback's), acp-continue (Node saves the continuation row with the turn's insert options). Each is one call per tool result or turn and moves no turn; they go when Node's readers of those caches and its row writes do. ACP Task subagents (agentExecutor → acp-session-manager.ts, a second process manager in Node) are class 3 with the subagent loop: see the plugin/ACP admission row. |
 | TTS (Read Aloud, Telegram voice) | tts group | 3 | sherpa-onnx-node and the MLX engine workers (native runtimes). |
 | Local embeddings | B81 download op, embedder | 3 | @huggingface/transformers (transformers.js, onnxruntime-node). |
 | Plugin tools and hooks | /turn/tool, plugin hooks | 3 | plugin runtime: the plugins' JS runs in Node's plugin host. |
@@ -13493,4 +13493,36 @@ Go's (B19).
 
   Unit tests in `media_test.go`: safeName, groupMediaJob and
   detectedMediaJob handing bad shapes back, and the voice and text
-  branches staying Node's.
+  branches staying Node's (until 5d).
+
+**Slice 5d: emitDetected's text and voice branches (done, go-bridge(tg detected text)).**
+
+- **What moved.** Node's emitDetected now posts `detected-media` for every
+  detected message while `groupMedia` is on, not only photo/video/document.
+  Go (`detectedMediaJob`) downloads the reply photo and then:
+  - voice (a voice/audio file id): text = the reply context, images = the
+    reply photo, voiceFileID set; handleMessage transcribes it as before
+    (Node's whisper runtime; only the transcription stays Node's);
+  - text (no photo, video or document): `[From: …] [reply context] text`,
+    images = the reply photo, then `recentGroupImages`, a mirror of
+    collectRecentGroupImages: `<chat>_photo_*.(jpg|jpeg|png)` (ASCII,
+    case-insensitive) in groups/media whose `_photo_(\d+)\.` timestamp is
+    within 60 s, sorted in UTF-16 order, the last five; none gives no
+    images (undefined).
+  Log: `detected text|voice taken in Go: message N`.
+- **Still Node's.** The transcription, and any shape Go does not read the
+  same way (a non-string voice id or text answers null and Node runs its
+  own branch).
+- **Kill switch.** `ALMA_NODE_TG_DETECTEDTEXT=1` (Go's env): text and voice
+  answer null and Node runs emitDetected itself; photo/video/document stay
+  under 5c's switch.
+- **Contract.** TestCtTelegramUpdatesDetectedText,
+  `telegram-updates-detectedtext.golden.txt`, recorded twice in node mode
+  (identical): a group photo answered NO, then a text and a voice message
+  replying to it answered YES, with whisper off and seeded group photos
+  (six recent in mixed extension case, one too old, a .gif, one without a
+  timestamp, another chat's). Go ×3, go-proxy and the kill switch green;
+  breaking the last-five cut in Go turns go mode red on the turn's image
+  list. Unit tests: TestRecentGroupImages (window edge, /i, Kelvin sign,
+  UTF-16 order, the cut) and TestDetectedTextAndVoiceKillSwitch.
+

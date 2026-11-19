@@ -2,6 +2,9 @@ package telegrambridge
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -109,8 +112,8 @@ func TestGroupMediaHandsBack(t *testing.T) {
 	}
 	det := `{"token":"1:x","senderName":"A","msg":{` + base + `,`
 	for c, want := range map[string]error{
-		det + `"voice":{"file_id":"v"},"photo":[{"file_id":"p"}]}}`: errNotMedia, // the voice branch is Node's
-		det + `"text":"hi"}}`: errNotMedia, // the text branch is Node's
+		det + `"voice":{"file_id":3}}}`: errMediaNode, // file_id not a string
+		det + `"text":3}}`:              errMediaNode, // text not a string
 		`{"token":"1:x","msg":{` + base + `,"photo":[{"file_id":"p"}]}}`: errMediaNode, // no senderName
 		det + `"photo":[{"file_id":"p"}],"caption":2}}`:                  errMediaNode, // caption not a string
 		det + `"video":{"file_id":"v","mime_type":[]}}}`:                 errMediaNode, // mime_type not a string
@@ -118,5 +121,66 @@ func TestGroupMediaHandsBack(t *testing.T) {
 		if err := b.detectedMediaJob(parseObj(t, c)); !errors.Is(err, want) {
 			t.Errorf("%s: %v, want %v", c, err, want)
 		}
+	}
+}
+
+func TestDetectedTextAndVoiceKillSwitch(t *testing.T) {
+	t.Setenv(EnvNodeDetectedText, "1")
+	s := New(Config{Logf: func(string, ...any) {}})
+	b := newBot(s, "ct")
+	defer b.stop()
+	det := `{"token":"1:x","senderName":"A","msg":{"chat":{"id":-5,"type":"group"},"from":{"id":5,"first_name":"A"},"message_id":1,`
+	for _, c := range []string{
+		det + `"voice":{"file_id":"v"},"photo":[{"file_id":"p"}]}}`, // the voice branch, not the photo's
+		det + `"audio":{"file_id":"a"}}}`,
+		det + `"text":"hi"}}`,
+		det + `"photo":[],"sticker":{"file_id":"s"}}}`, // an empty photo array is the text branch
+	} {
+		if err := b.detectedMediaJob(parseObj(t, c)); !errors.Is(err, errNotMedia) {
+			t.Errorf("%s: %v, want the kill switch's", c, err)
+		}
+	}
+}
+
+func TestRecentGroupImages(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, ".config", "alma", "groups", "media")
+	if got := recentGroupImages(home, -7, 60_000, 1e12); got != nil {
+		t.Fatalf("no dir: %v", got)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const now = 1_700_000_100_000
+	for _, n := range []string{
+		"-7_photo_1700000040000.jpg",         // exactly 60 s old: kept (<=)
+		"-7_photo_1700000039999.jpg",         // 1 ms too old
+		"-7_photo_1700000050000.PNG",         // /i
+		"-7_photo_1700000060000.x.jpeg",      // the timestamp before the first dot
+		"-7_photo_1700000070000.gif",         // not jpg/jpeg/png
+		"-7_photo_abc.jpg",                   // no timestamp
+		"-7_photo_x_photo_1700000080000.jpg", // the first _photo_<digits>. wins: this one
+		"-7_photo_1700000090000.jpg",
+		"-7_photo_1700000200000.jpg",  // in the future: kept
+		"-70_photo_1700000090000.jpg", // another chat
+		"-7_doc_1700000090000.jpg",
+		"-7_photo_1700000095000.jpKg", // not ASCII
+	} {
+		if err := os.WriteFile(filepath.Join(dir, n), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := recentGroupImages(home, -7, 60_000, now)
+	var names []string
+	for _, p := range got {
+		names = append(names, filepath.Base(p))
+	}
+	want := []string{"-7_photo_1700000050000.PNG", "-7_photo_1700000060000.x.jpeg", "-7_photo_1700000090000.jpg", "-7_photo_1700000200000.jpg", "-7_photo_x_photo_1700000080000.jpg"}
+	if strings.Join(names, " ") != strings.Join(want, " ") {
+		t.Errorf("got %v\nwant %v", names, want)
+	}
+	// U+1F600's lead surrogate (0xD83D) sorts before U+FFFF in UTF-16, after it in UTF-8.
+	if !utf16Less("a\U0001F600", "a\uFFFF") || utf16Less("a\uFFFF", "a\U0001F600") {
+		t.Error("utf16Less is not UTF-16 order")
 	}
 }
