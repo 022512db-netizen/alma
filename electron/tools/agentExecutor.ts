@@ -96,6 +96,7 @@ import {
     resolveGoSubagentProvider,
     goSubagentModelFlags,
     goSubagentPreferredBlocker,
+    goSubagentSession,
     runSubagentInGo,
     goSubagentNativeTools,
     type GoSubagentEnd,
@@ -1998,6 +1999,7 @@ export async function executeAgent(
                     modelId: parsedExec.modelId,
                     provider: resolved.provider,
                     ...(await goSubagentModelFlags(resolved.providerType, parsedExec.modelId, preferredModel !== null)),
+                    ...goSubagentSession(preferredModel !== null, parentModelContext?.threadId),
                     systemPrompt,
                     // go-bridge(subagent prompt): Go builds systemPrompt from these
                     // itself; Node's string is the fallback (ALMA_NODE_SUBAGENT_PROMPT=1: Node's).

@@ -65,6 +65,11 @@ type SubagentRequest struct {
 	// 128K-output beta header.
 	AihubmixResponses    bool `json:"aihubmixResponses"`
 	AihubmixNoOutput128K bool `json:"aihubmixNoOutput128k"`
+	// SessionThreadID (go-bridge(session admission)): the thread server.ts's
+	// getAIModel built the inherited parent model for, which names
+	// opencode-go's and claude-subscription's session; empty for a preferred
+	// model (getRawAIModel builds it with none).
+	SessionThreadID string `json:"sessionThreadId"`
 	// Compaction: Node built a compaction step for this run.
 	Compaction bool `json:"compaction"`
 	// Progress: Node streams the subagent's message (a subagent context and
@@ -398,12 +403,12 @@ func (r *Runner) subagentSystemPrompt(ctx context.Context, in *SubagentRequest) 
 
 // subagentModel builds the run's model (getAIModelByProviderId's database
 // branch: getAIModel; a preferred google model with getRawAIModel's
-// thinkingLevel fallback). Tests replace it.
+// thinkingLevel fallback; an inherited one's session thread). Tests replace it.
 func (r *Runner) subagentModel(in *SubagentRequest) (provider.LanguageModel, error) {
 	if r.SubagentModel != nil {
 		return r.SubagentModel(in)
 	}
-	p := &nodebridge.TurnPrepareResponse{ProviderID: in.ProviderID, ModelID: in.ModelID, Provider: in.Provider,
+	p := &nodebridge.TurnPrepareResponse{ThreadID: in.SessionThreadID, ProviderID: in.ProviderID, ModelID: in.ModelID, Provider: in.Provider,
 		GoogleThinkingLevelFallback: in.GoogleThinkingLevelFallback,
 		AihubmixResponses:           in.AihubmixResponses, AihubmixNoOutput128K: in.AihubmixNoOutput128K}
 	return r.dbModelWith(p, r.Fetch, func(string, string) string { return "" })

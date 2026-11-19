@@ -1,0 +1,130 @@
+opencode-go profile subagent requests=2 parent requests=2
+opencode-go profile parent0 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+opencode-go profile parent0 headers authorization=Bearer ct-key content-type=application/json
+opencode-go profile parent0 model="kimi-k2"
+opencode-go profile parent0 stream=true
+opencode-go profile parent0 tool_choice="auto"
+opencode-go profile parent0 messages system(text) user(text+text)
+opencode-go profile parent0 tools AskUserQuestion,Bash,BashOutput,KillShell,Skill,Task,TaskOutput,ToolSearch,barChart,pieChart,run_script,widgetReadme,widgetRenderer
+opencode-go profile parent0 session=thread user-agent=Alma-Desktop/1.0
+opencode-go profile parent1 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+opencode-go profile parent1 headers authorization=Bearer ct-key content-type=application/json
+opencode-go profile parent1 model="kimi-k2"
+opencode-go profile parent1 stream=true
+opencode-go profile parent1 tool_choice="auto"
+opencode-go profile parent1 messages system(text) user(text+text) assistant[tool_calls=1] tool(text)
+opencode-go profile parent1 tools AskUserQuestion,Bash,BashOutput,KillShell,Skill,Task,TaskOutput,ToolSearch,barChart,pieChart,run_script,widgetReadme,widgetRenderer
+opencode-go profile parent1 session=thread user-agent=Alma-Desktop/1.0
+opencode-go profile req0 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+opencode-go profile req0 headers authorization=Bearer ct-key content-type=application/json
+opencode-go profile req0 model="kimi-k2"
+opencode-go profile req0 stream=true
+opencode-go profile req0 tool_choice="auto"
+opencode-go profile req0 messages system(text) user(text)
+opencode-go profile req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+opencode-go profile req0 session=random#1 user-agent=Alma-Desktop/1.0
+opencode-go profile req1 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+opencode-go profile req1 headers authorization=Bearer ct-key content-type=application/json
+opencode-go profile req1 model="kimi-k2"
+opencode-go profile req1 stream=true
+opencode-go profile req1 tool_choice="auto"
+opencode-go profile req1 messages system(text) user(text) assistant[tool_calls=1] tool(text)
+opencode-go profile req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+opencode-go profile req1 session=random#1 user-agent=Alma-Desktop/1.0
+opencode-go profile parent result carries subagent text=true rows=3
+opencode-go inherited subagent requests=2 parent requests=2
+opencode-go inherited parent0 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+opencode-go inherited parent0 headers authorization=Bearer ct-key content-type=application/json
+opencode-go inherited parent0 model="kimi-k2"
+opencode-go inherited parent0 stream=true
+opencode-go inherited parent0 tool_choice="auto"
+opencode-go inherited parent0 messages system(text) user(text+text)
+opencode-go inherited parent0 tools AskUserQuestion,Bash,BashOutput,KillShell,Skill,Task,TaskOutput,ToolSearch,barChart,pieChart,run_script,widgetReadme,widgetRenderer
+opencode-go inherited parent0 session=thread user-agent=Alma-Desktop/1.0
+opencode-go inherited parent1 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+opencode-go inherited parent1 headers authorization=Bearer ct-key content-type=application/json
+opencode-go inherited parent1 model="kimi-k2"
+opencode-go inherited parent1 stream=true
+opencode-go inherited parent1 tool_choice="auto"
+opencode-go inherited parent1 messages system(text) user(text+text) assistant[tool_calls=1] tool(text)
+opencode-go inherited parent1 tools AskUserQuestion,Bash,BashOutput,KillShell,Skill,Task,TaskOutput,ToolSearch,barChart,pieChart,run_script,widgetReadme,widgetRenderer
+opencode-go inherited parent1 session=thread user-agent=Alma-Desktop/1.0
+opencode-go inherited req0 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+opencode-go inherited req0 headers authorization=Bearer ct-key content-type=application/json
+opencode-go inherited req0 model="kimi-k2"
+opencode-go inherited req0 stream=true
+opencode-go inherited req0 tool_choice="auto"
+opencode-go inherited req0 messages system(text) user(text)
+opencode-go inherited req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+opencode-go inherited req0 session=thread user-agent=Alma-Desktop/1.0
+opencode-go inherited req1 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+opencode-go inherited req1 headers authorization=Bearer ct-key content-type=application/json
+opencode-go inherited req1 model="kimi-k2"
+opencode-go inherited req1 stream=true
+opencode-go inherited req1 tool_choice="auto"
+opencode-go inherited req1 messages system(text) user(text) assistant[tool_calls=1] tool(text)
+opencode-go inherited req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+opencode-go inherited req1 session=thread user-agent=Alma-Desktop/1.0
+opencode-go inherited parent result carries subagent text=true rows=3
+claude-sub inherited subagent requests=2 parent requests=2
+claude-sub inherited parent0 path=/v1/messages keys=max_tokens,messages,metadata,model,stream,system,tool_choice,tools
+claude-sub inherited parent0 headers authorization=Bearer ct-sub-a anthropic-beta=claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,redact-thinking-2026-02-12,context-management-2025-06-27,prompt-caching-scope-2026-01-05,advanced-tool-use-2025-11-20,effort-2025-11-24 anthropic-version=2023-06-01 content-type=application/json
+claude-sub inherited parent0 max_tokens=4096
+claude-sub inherited parent0 metadata={"user_id":"{\"device_id\":\"HEX\",\"account_uuid\":\"acct-ct\",\"session_id\":\"UUID\"}"}
+claude-sub inherited parent0 model="claude-opus-5-5"
+claude-sub inherited parent0 stream=true
+claude-sub inherited parent0 tool_choice={"type":"auto"}
+claude-sub inherited parent0 messages user(text+text)
+claude-sub inherited parent0 tools AskUserQuestion,Bash,BashOutput,KillShell,Skill,Task,TaskOutput,ToolSearch,barChart,pieChart,run_script,widgetReadme,widgetRenderer
+claude-sub inherited parent0 x-app=cli session-header=true
+claude-sub inherited parent1 path=/v1/messages keys=max_tokens,messages,metadata,model,stream,system,tool_choice,tools
+claude-sub inherited parent1 headers authorization=Bearer ct-sub-a anthropic-beta=claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,redact-thinking-2026-02-12,context-management-2025-06-27,prompt-caching-scope-2026-01-05,advanced-tool-use-2025-11-20,effort-2025-11-24 anthropic-version=2023-06-01 content-type=application/json
+claude-sub inherited parent1 max_tokens=4096
+claude-sub inherited parent1 metadata={"user_id":"{\"device_id\":\"HEX\",\"account_uuid\":\"acct-ct\",\"session_id\":\"UUID\"}"}
+claude-sub inherited parent1 model="claude-opus-5-5"
+claude-sub inherited parent1 stream=true
+claude-sub inherited parent1 tool_choice={"type":"auto"}
+claude-sub inherited parent1 messages user(text+text) assistant(tool_use) user(tool_result)
+claude-sub inherited parent1 tools AskUserQuestion,Bash,BashOutput,KillShell,Skill,Task,TaskOutput,ToolSearch,barChart,pieChart,run_script,widgetReadme,widgetRenderer
+claude-sub inherited parent1 x-app=cli session-header=true
+claude-sub inherited req0 path=/v1/messages keys=max_tokens,messages,metadata,model,stream,system,tool_choice,tools
+claude-sub inherited req0 headers authorization=Bearer ct-sub-a anthropic-beta=claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,redact-thinking-2026-02-12,context-management-2025-06-27,prompt-caching-scope-2026-01-05,advanced-tool-use-2025-11-20,effort-2025-11-24 anthropic-version=2023-06-01 content-type=application/json
+claude-sub inherited req0 max_tokens=4096
+claude-sub inherited req0 metadata={"user_id":"{\"device_id\":\"HEX\",\"account_uuid\":\"acct-ct\",\"session_id\":\"UUID\"}"}
+claude-sub inherited req0 model="claude-opus-5-5"
+claude-sub inherited req0 stream=true
+claude-sub inherited req0 tool_choice={"type":"auto"}
+claude-sub inherited req0 messages user(text)
+claude-sub inherited req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+claude-sub inherited req0 x-app=cli session-header=true
+claude-sub inherited req1 path=/v1/messages keys=max_tokens,messages,metadata,model,stream,system,tool_choice,tools
+claude-sub inherited req1 headers authorization=Bearer ct-sub-a anthropic-beta=claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,redact-thinking-2026-02-12,context-management-2025-06-27,prompt-caching-scope-2026-01-05,advanced-tool-use-2025-11-20,effort-2025-11-24 anthropic-version=2023-06-01 content-type=application/json
+claude-sub inherited req1 max_tokens=4096
+claude-sub inherited req1 metadata={"user_id":"{\"device_id\":\"HEX\",\"account_uuid\":\"acct-ct\",\"session_id\":\"UUID\"}"}
+claude-sub inherited req1 model="claude-opus-5-5"
+claude-sub inherited req1 stream=true
+claude-sub inherited req1 tool_choice={"type":"auto"}
+claude-sub inherited req1 messages user(text) assistant(tool_use) user(tool_result)
+claude-sub inherited req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+claude-sub inherited req1 x-app=cli session-header=true
+claude-sub inherited parent result carries subagent text=true rows=3
+opencode-go compact answer success=true compactedCount=2 error=<nil>
+opencode-go compact summary requests=1
+opencode-go compact summary req0 path=/v1/chat/completions keys=messages,model,stream
+opencode-go compact summary req0 headers authorization=Bearer ct-key content-type=application/json
+opencode-go compact summary req0 model="kimi-k2"
+opencode-go compact summary req0 stream=true
+opencode-go compact summary req0 messages system(text) user(text)
+opencode-go compact summary req0 tools 
+opencode-go compact summary req0 session=thread user-agent=Alma-Desktop/1.0
+claude-subscription compact answer success=true compactedCount=2 error=<nil>
+claude-subscription compact summary requests=1
+claude-subscription compact summary req0 path=/v1/messages keys=max_tokens,messages,metadata,model,stream,system
+claude-subscription compact summary req0 headers authorization=Bearer ct-sub-a anthropic-beta=claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,redact-thinking-2026-02-12,context-management-2025-06-27,prompt-caching-scope-2026-01-05,advanced-tool-use-2025-11-20,effort-2025-11-24 anthropic-version=2023-06-01 content-type=application/json
+claude-subscription compact summary req0 max_tokens=4096
+claude-subscription compact summary req0 metadata={"user_id":"{\"device_id\":\"HEX\",\"account_uuid\":\"acct-ct\",\"session_id\":\"UUID\"}"}
+claude-subscription compact summary req0 model="claude-opus-5-5"
+claude-subscription compact summary req0 stream=true
+claude-subscription compact summary req0 messages user(text)
+claude-subscription compact summary req0 tools 
+claude-subscription compact summary req0 x-app=cli session-header=true

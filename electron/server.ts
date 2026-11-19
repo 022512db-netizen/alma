@@ -3193,6 +3193,8 @@ function goModelAdmission(providerId: string): { provider: Record<string, unknow
     const provider = databaseService.getProviderByIdFromDatabaseOnly(providerId) as any;
     if (!provider || !provider.enabled) return { blocker: 'provider-unavailable' };
     if (!goModelAdmissionType(provider.type, GO_COMPLETION_PROVIDER_TYPES)) return { blocker: `provider-type:${provider.type}` };
+    // go-bridge(session admission): Go's claude-subscription model reads the tokens Go owns (ALMA_GO_CLAUDE_SUB_URL).
+    if (provider.type === 'claude-subscription' && !GO_CLAUDE_SUB_URL) return { blocker: 'claude-sub-tokens-in-node' };
     // createAzure needs the resource endpoint; both getAIModels throw without one.
     if (provider.type === 'azure' && !provider.baseURL) return { blocker: 'azure-no-base-url' };
     if (provider.type === 'custom' && !goTurnCustomHeadersPortable(provider.customHeaders)) return { blocker: 'custom-headers-shape' };

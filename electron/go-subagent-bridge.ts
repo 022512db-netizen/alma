@@ -26,9 +26,11 @@ import { getAihubmixModelMetadata, type AihubmixModelMetadata } from './aihubmix
  * builder is getRawAIModel, which sends no 128K-output beta header
  * (aihubmixNoOutput128k). cloudflare-ai-gateway too, as server.ts's
  * getAIModel builds it (ai-model.ts throws: goSubagentPreferredBlocker).
- * Not here: opencode-go and claude-subscription (a session id that depends on
- * which object Node uses), copilot (token owner). ALMA_NODE_MODEL_ADMISSION=1
- * keeps them in Node.
+ * opencode-go and claude-subscription too: their session id is the thread
+ * getAIModel was given, which a run passes on (goSubagentSession);
+ * claude-subscription only while Go owns its tokens (server.ts), and a
+ * preferred one stays in Node (goSubagentPreferredBlocker). Not here: copilot
+ * (token owner). ALMA_NODE_MODEL_ADMISSION=1 keeps them in Node.
  */
 export const GO_ADMISSION_TYPED_PROVIDER_TYPES: ReadonlySet<string> = new Set([
     'deepseek',
@@ -51,6 +53,9 @@ export function goModelAdmissionType(type: string, completionTypes: ReadonlySet<
     if (type === 'aihubmix') return env.ALMA_NODE_AIHUBMIX_ADMISSION !== '1';
     // go-bridge(cloudflare admission): ALMA_NODE_CLOUDFLARE_ADMISSION=1 keeps cloudflare-ai-gateway in Node.
     if (type === 'cloudflare-ai-gateway') return env.ALMA_NODE_CLOUDFLARE_ADMISSION !== '1';
+    // go-bridge(session admission): ALMA_NODE_OPENCODE_GO_ADMISSION=1 / ALMA_NODE_CLAUDE_SUB_ADMISSION=1 keep them in Node.
+    if (type === 'opencode-go') return env.ALMA_NODE_OPENCODE_GO_ADMISSION !== '1';
+    if (type === 'claude-subscription') return env.ALMA_NODE_CLAUDE_SUB_ADMISSION !== '1';
     return GO_ADMISSION_TYPED_PROVIDER_TYPES.has(type);
 }
 
@@ -61,9 +66,23 @@ export function goModelAdmissionType(type: string, completionTypes: ReadonlySet<
  * falls back to the parent model); only server.ts's getAIModel builds it (an
  * inherited parent model, a turn's summary model). Go builds either, so a
  * preferred cloudflare model, were one ever to reach a run, stays in Node.
+ *
+ * go-bridge(session admission): getRawAIModel's claude-subscription model
+ * sends no anthropic-beta header and talks to the SDK's own base URL, unlike
+ * getAIModel's (and Go's); a preferred one stays in Node too.
  */
 export function goSubagentPreferredBlocker(providerType: string, preferred: boolean): string | undefined {
-    return preferred && providerType === 'cloudflare-ai-gateway' ? `raw-build:${providerType}` : undefined;
+    return preferred && (providerType === 'cloudflare-ai-gateway' || providerType === 'claude-subscription') ? `raw-build:${providerType}` : undefined;
+}
+
+/**
+ * go-bridge(session admission): the thread an inherited parent model was
+ * built for (server.ts's getAIModel: opencode-go's session, claude-subscription's
+ * cloaking session key). A preferred model is getRawAIModel's, built with no
+ * session: opencode-go then picks a random one, as Go does for an empty id.
+ */
+export function goSubagentSession(preferred: boolean, parentThreadId: string | undefined): { sessionThreadId?: string } {
+    return !preferred && parentThreadId ? { sessionThreadId: parentThreadId } : {};
 }
 
 /**
@@ -125,6 +144,8 @@ export interface GoSubagentRequest {
     /** aihubmix: the catalog lists a responses endpoint; the builder sends no 128K beta (goSubagentModelFlags). */
     aihubmixResponses?: boolean;
     aihubmixNoOutput128k?: boolean;
+    /** The thread the inherited parent model was built for (goSubagentSession). */
+    sessionThreadId?: string;
     systemPrompt: string;
     /**
      * go-bridge(subagent prompt): the inputs Go builds systemPrompt from

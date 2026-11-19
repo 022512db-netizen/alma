@@ -10,6 +10,7 @@ import {
     goModelAdmissionType,
     goSubagentModelFlags,
     goSubagentPreferredBlocker,
+    goSubagentSession,
     goSubagentNativeTools,
     resolveGoSubagentProvider,
     runSubagentInGo,
@@ -234,7 +235,7 @@ describe('go-subagent-bridge', () => {
         for (const type of ['custom', 'openai', 'anthropic', 'deepseek', 'azure', 'openrouter', 'moonshot', 'volcengine', 'zai-coding-plan', 'kimi-coding-plan', 'ollama']) {
             expect(goModelAdmissionType(type, completion, {}), type).toBe(true);
         }
-        for (const type of ['opencode-go', 'claude-subscription', 'copilot', 'acp', 'unknown']) {
+        for (const type of ['copilot', 'acp', 'unknown']) {
             expect(goModelAdmissionType(type, completion, {}), type).toBe(false);
         }
         // ALMA_NODE_MODEL_ADMISSION=1: only the completions bridge's types.
@@ -284,5 +285,25 @@ describe('go-subagent-bridge', () => {
         expect(goSubagentPreferredBlocker('cloudflare-ai-gateway', false)).toBeUndefined();
         expect(goSubagentPreferredBlocker('google', true)).toBeUndefined();
         await expect(goSubagentModelFlags('cloudflare-ai-gateway', 'm', false, async () => undefined)).resolves.toEqual({});
+    });
+
+    it('admits opencode-go and claude-subscription under their kill switches, with the session thread an inherited model was built for', () => {
+        const completion = new Set(['custom', 'openai', 'anthropic']);
+        expect(goModelAdmissionType('opencode-go', completion, {})).toBe(true);
+        expect(goModelAdmissionType('claude-subscription', completion, {})).toBe(true);
+        expect(goModelAdmissionType('opencode-go', completion, { ALMA_NODE_OPENCODE_GO_ADMISSION: '1' })).toBe(false);
+        expect(goModelAdmissionType('claude-subscription', completion, { ALMA_NODE_OPENCODE_GO_ADMISSION: '1' })).toBe(true);
+        expect(goModelAdmissionType('claude-subscription', completion, { ALMA_NODE_CLAUDE_SUB_ADMISSION: '1' })).toBe(false);
+        expect(goModelAdmissionType('opencode-go', completion, { ALMA_NODE_CLAUDE_SUB_ADMISSION: '1' })).toBe(true);
+        expect(goModelAdmissionType('opencode-go', completion, { ALMA_NODE_MODEL_ADMISSION: '1' })).toBe(false);
+        expect(goModelAdmissionType('claude-subscription', completion, { ALMA_NODE_MODEL_ADMISSION: '1' })).toBe(false);
+        // getRawAIModel's claude-subscription model differs (no beta header, the SDK's base URL); opencode-go's does not.
+        expect(goSubagentPreferredBlocker('claude-subscription', true)).toBe('raw-build:claude-subscription');
+        expect(goSubagentPreferredBlocker('claude-subscription', false)).toBeUndefined();
+        expect(goSubagentPreferredBlocker('opencode-go', true)).toBeUndefined();
+        // An inherited model carries its thread; a preferred one none (opencode-go: a random session).
+        expect(goSubagentSession(false, 'th-1')).toEqual({ sessionThreadId: 'th-1' });
+        expect(goSubagentSession(true, 'th-1')).toEqual({});
+        expect(goSubagentSession(false, undefined)).toEqual({});
     });
 });

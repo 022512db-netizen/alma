@@ -120,7 +120,9 @@ func (r *Runner) planCompactInput(threadID string, raw json.RawMessage, logPrefi
 			return r.NodeSummary(ctx, id, req.Instructions, req.Prompt)
 		}, true
 	}
-	m, err := r.dbModelWith(&nodebridge.TurnPrepareResponse{ProviderID: in.Summary.ProviderID, ModelID: in.Summary.ModelID, Provider: in.Summary.Provider,
+	// go-bridge(session admission): Node builds a summary model with the
+	// thread (getAIModel's threadId: opencode-go's and claude-subscription's session).
+	m, err := r.dbModelWith(&nodebridge.TurnPrepareResponse{ThreadID: threadID, ProviderID: in.Summary.ProviderID, ModelID: in.Summary.ModelID, Provider: in.Summary.Provider,
 		AihubmixResponses: in.Summary.AihubmixResponses}, r.Fetch, func(string, string) string { return "" })
 	if err != nil {
 		log.Printf("%s thread %s: summary model: %v — Node compacts", logPrefix, threadID, err)

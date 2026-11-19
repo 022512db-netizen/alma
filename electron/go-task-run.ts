@@ -71,6 +71,7 @@ import {
     resolveGoSubagentProvider,
     goSubagentModelFlags,
     goSubagentPreferredBlocker,
+    goSubagentSession,
     type GoSubagentEnd,
     type GoSubagentHandlers,
     type GoSubagentRequest,
@@ -244,6 +245,7 @@ export async function goTaskRunSetup(body: Body): Promise<Body> {
         modelId: parsedExec.modelId,
         provider: resolved.provider,
         ...(await goSubagentModelFlags(resolved.providerType, parsedExec.modelId, preferredModel !== null)),
+        ...goSubagentSession(preferredModel !== null, parentModelContext?.threadId),
         systemPrompt,
         ...(process.env.ALMA_NODE_SUBAGENT_PROMPT === '1'
             ? {}
