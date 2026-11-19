@@ -616,9 +616,12 @@ func (e *node) Keyframes(key any, frames []Keyframe, options ...KeyframeOptions)
 		s.value, s.done, s.rested = s.final(), true, rt.frame
 	default:
 		s.value, s.done = s.sample(now)
-		if s.done {
+		switch {
+		case s.done:
 			s.rested = rt.frame
-		} else {
+		case o.Repeat == RepeatForever:
+			e.c.loopFrame()
+		default:
 			e.c.AnimationFrame()
 		}
 	}

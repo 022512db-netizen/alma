@@ -463,6 +463,30 @@ func (c *context) Invalidate() { c.rt.host.invalidate() }
 // Painter.AnimationFrame instead, whose frames do not build the view.
 func (c *context) AnimationFrame() { c.rt.animating = true }
 
+// The rates of the frames an endless animation (Loop, Spin, keyframes
+// repeating for ever) asks for: a spinner or a pulse reads as smooth at 30
+// a second, and behind another app 10 do. Each frame of a window is a
+// recomposite of the whole of it, whatever moved: at the display's rate
+// (60, 120 on ProMotion) a small spinner kept the GPU busy on a 4K screen
+// for as long as it turned. Moves that end (Animate, transitions, finite
+// keyframes) still draw at the display's rate.
+const (
+	loopFPS           = 30
+	loopFPSBackground = 10
+)
+
+// loopFrame asks for the next frame of an endless animation, on a grid of
+// loopFPS shared by every window, so the loops that show together draw
+// in the same frames.
+func (c *context) loopFrame() {
+	tick := time.Second / loopFPS
+	if !c.rt.windowFocus() {
+		tick = time.Second / loopFPSBackground
+	}
+	n := c.now.UnixNano() % int64(tick)
+	c.After(tick - time.Duration(n))
+}
+
 // DisableAnimations makes the values that animate in this frame
 // (AnimateTo, Animate, Spring), the element transitions and the pages of
 // routers go to their targets at once, as SwiftUI's disablesAnimations:

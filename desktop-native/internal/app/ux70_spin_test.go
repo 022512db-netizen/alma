@@ -22,8 +22,15 @@ func TestSpinnerStillUnderReducedMotion(t *testing.T) {
 	tt := ui.NewTester(view, 40, 40)
 	tt.Frame()
 	tt.Advance(250 * time.Millisecond)
-	if deg < 45 || !tt.FramePending() {
-		t.Fatalf("spinner at %v° (pending %v), want it turning", deg, tt.FramePending())
+	if deg < 45 {
+		t.Fatalf("spinner at %v°, want it turning", deg)
+	}
+	// It goes on turning, on the frames it asks for (at the endless
+	// animations' rate, ui's loopFPS).
+	was := deg
+	tt.Advance(100 * time.Millisecond)
+	if deg == was {
+		t.Fatalf("spinner stopped at %v°, want it turning", deg)
 	}
 	tt2 := ui.NewTester(view, 40, 40)
 	tt2.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})

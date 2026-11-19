@@ -360,7 +360,7 @@ func (a *App) spAction(c *ui.Context, p *theme.Palette, key string, busy bool) {
 					ui.Box(c).Size(3, h).Radius(1.5).Background(p.Primary)
 				}
 			})
-			wave.Loop(spSpin{}, time.Second, ui.Linear) // a frame every vsync, as requestAnimationFrame
+			c.AnimationFrame() // the level meter: a frame every vsync, as requestAnimationFrame
 		}
 		base := i18n.T("speech.startRecording", "Click to start voice input")
 		switch {
