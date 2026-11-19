@@ -55,9 +55,12 @@ type permState struct {
 	probed time.Time
 }
 
-// permMount is what the mounted checklist keeps (toastFired), dropped
-// when the tab is left as React's ref is.
-type permMount struct{ toastFired bool }
+// permMount is what the mounted checklist keeps, dropped when the tab is
+// left as React's ref is. The toast is for the moment the last required
+// permission is granted: a checklist that has seen one missing (sawMissing)
+// and then sees them all. Opening the page with everything already granted
+// shows the green checks and no toast (Discord: Lifesign).
+type permMount struct{ toastFired, sawMissing bool }
 
 func (a *App) settingsPermissions(c *ui.Context, p *theme.Palette) {
 	st := pageState[permState](&a.sw, "permissions")
@@ -104,7 +107,10 @@ func (a *App) permChecklist(c *ui.Context, p *theme.Palette, st *permState, moun
 	for _, it := range d.items {
 		all = all && (!it.required || it.granted)
 	}
-	if all && !mount.toastFired {
+	if !all {
+		mount.sawMissing = true
+	}
+	if all && mount.sawMissing && !mount.toastFired {
 		mount.toastFired = true
 		// toast(title, {description, duration: 6000}). The Settings window
 		// has no Toaster natively; the main window's shows it.
@@ -142,7 +148,12 @@ func (a *App) permRow(c *ui.Context, p *theme.Palette, st *permState, it permIte
 	}
 	fg := p.MutedForeground
 	if it.granted {
-		icon, fg = siPermCheck, p.Foreground
+		// Granted reads at a glance: a green check (emerald, as a PR's
+		// "Can be merged").
+		icon, fg = siPermCheck, artGEmerald600
+		if p.Dark {
+			fg = artGEmerald400
+		}
 	}
 	box := ui.Box(c).Size(22.75, 22.75).Margin(1.625, 0, 0, 0).Shrink(0).Radius(swCardRadius).Background(p.Muted).
 		Justify(ui.Center).AlignItems(ui.Center)
