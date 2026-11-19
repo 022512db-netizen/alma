@@ -92,6 +92,29 @@ const MAX_TEAM_QUOTE_CHARS = 2000;
 
 const FORWARDED_EVENTS = new Set(['message_added', 'message_updated', 'message_deleted', 'thread_generating', 'thread_updated', 'generation_error']);
 
+/**
+ * The base64 length of a `data:<type>;base64,<payload>` URL, or null when the
+ * URL is not that form — /^data:([^;,]+);base64,([A-Za-z0-9+/=]+)$/ without
+ * running a regex over the payload. That regex, given an over-limit image
+ * (11M characters), threw "Maximum call stack size exceeded" in a long-running
+ * server on Linux x64, so the post got a 500 instead of the 413.
+ */
+export function inlineBase64Payload(url: string): number | null {
+    if (!url.startsWith('data:')) return null;
+    let semi = 5;
+    while (semi < url.length && url[semi] !== ';' && url[semi] !== ',') semi++;
+    if (semi === 5 || !url.startsWith(';base64,', semi)) return null;
+    const start = semi + ';base64,'.length;
+    if (start === url.length) return null;
+    for (let i = start; i < url.length; i++) {
+        const c = url.charCodeAt(i);
+        const ok =
+            (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 43 /* + */ || c === 47 /* / */ || c === 61; /* = */
+        if (!ok) return null;
+    }
+    return url.length - start;
+}
+
 export class TeamCore {
     private host: TeamHostLike | null = null;
 
@@ -428,9 +451,9 @@ export class TeamCore {
             if (!mediaType.startsWith('image/')) throw Object.assign(new Error('Only images can be posted to a channel'), { status: 400 });
             const own = this.deps.galleryFileName(f.url);
             if (!own) {
-                const m = /^data:([^;,]+);base64,([A-Za-z0-9+/=]+)$/.exec(f.url);
-                if (!m) throw Object.assign(new Error('Image must be a data: URL'), { status: 400 });
-                if ((m[2].length * 3) / 4 > MAX_TEAM_FILE_BYTES) throw Object.assign(new Error('Image too large'), { status: 413 });
+                const payload = inlineBase64Payload(f.url);
+                if (payload === null) throw Object.assign(new Error('Image must be a data: URL'), { status: 400 });
+                if ((payload * 3) / 4 > MAX_TEAM_FILE_BYTES) throw Object.assign(new Error('Image too large'), { status: 413 });
             }
             const filename = typeof f.filename === 'string' ? f.filename.slice(0, 120) : undefined;
             return { url: f.url, mediaType, filename };
