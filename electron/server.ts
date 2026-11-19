@@ -7772,7 +7772,7 @@ export class APIServer {
                     return res.json({ ok: true, messageId });
                 }
                 if (platform === 'weixin') {
-                    const r = await chatSend(this.chatSendHost(), { platform, kind: 'voice', chatId: rawChatId, filePath, caption });
+                    const r = await chatSend(this.chatSendHost(), { platform, kind: 'voice', chatId: rawChatId, filePath });
                     if ('inactive' in r) return res.status(400).json({ error: 'WeChat bot not active' });
                     return res.json({ ok: true });
                 }
