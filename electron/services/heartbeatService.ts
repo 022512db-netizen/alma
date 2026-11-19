@@ -54,6 +54,16 @@ const REFLECTION_RETRY_MS = 25 * 60 * 1000;
 const DEFAULT_HEARTBEAT_PROMPT =
     'Read HEARTBEAT.md if it exists (at ~/.config/alma/HEARTBEAT.md). Follow it strictly. Do not infer or repeat old tasks from prior chats.\n\nIMPORTANT: Reply HEARTBEAT_OK if nothing needs the user\'s personal attention — this includes cases where you handled things yourself (e.g., replied to group chats). Only reply with an alert (non-HEARTBEAT_OK) when the user personally needs to know or act on something. Do NOT report routine status like "I replied to groups" or "HEARTBEAT.md not found" — those are internal and should be HEARTBEAT_OK.';
 
+type GroupStatus = {
+    chatId: number | string;
+    platform?: 'telegram' | 'discord' | 'feishu' | 'lark';
+    skippedCount: number;
+    recentMessages: Array<{ from: string; text: string; isBot: boolean; timestamp: number }>;
+    lastBotReply: number | null;
+    minutesSinceLastBotReply: number | null;
+    minutesSinceLastMessage: number | null;
+};
+
 export class HeartbeatService {
     private timer: ReturnType<typeof setInterval> | null = null;
     private config: HeartbeatConfig = { ...DEFAULT_HEARTBEAT_CONFIG };
@@ -78,17 +88,7 @@ export class HeartbeatService {
         }
     }
 
-    private getGroupStatus:
-        | (() => Array<{
-              chatId: number | string;
-              platform?: 'telegram' | 'discord' | 'feishu' | 'lark';
-              skippedCount: number;
-              recentMessages: Array<{ from: string; text: string; isBot: boolean; timestamp: number }>;
-              lastBotReply: number | null;
-              minutesSinceLastBotReply: number | null;
-              minutesSinceLastMessage: number | null;
-          }>)
-        | null = null;
+    private getGroupStatus: (() => GroupStatus[] | Promise<GroupStatus[]>) | null = null;
 
     private clearGroupSkipped: ((chatId: number | string) => void) | null = null;
 
@@ -428,7 +428,7 @@ export class HeartbeatService {
         const isNightTime = currentHour >= 23 || currentHour < 8;
         if (this.getGroupStatus && patrolConfig.enabled && !isNightTime) {
             try {
-                const groups = this.getGroupStatus();
+                const groups = await this.getGroupStatus();
                 const now = Date.now();
                 const cooldownMs = patrolConfig.cooldownMinutes * 60 * 1000;
 

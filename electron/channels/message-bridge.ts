@@ -381,6 +381,9 @@ export class MessageBridge {
         const forward = (body: Record<string, unknown>) => {
             void postGoTelegramBrain({ ...body, id }).catch(err => debugLog(`[MessageBridge] Go brain ${String(body.op)} failed:`, err));
         };
+        // The brain starts first: its answer says whether Go keeps the group
+        // ledger (telegrambridge/ledger.go), which the bot needs from birth.
+        const started = (await postGoTelegramBrain({ op: 'start', id })) as { ledger?: boolean } | null;
         this.bot = new TelegramBot(this.settings.botToken, {
             allowedUserIds: this.settings.allowedUserIds,
             onMessage: (chatId, userId, text, username, messageId, voiceFileId, imagePaths, topicId) =>
@@ -390,8 +393,8 @@ export class MessageBridge {
             onExternal: this.onExternal,
             ownerId: () => this.getOwnerInfo().telegramId || this.settings.ownerId || undefined,
             goBrainId: id,
+            goLedger: started?.ledger === true,
         });
-        await postGoTelegramBrain({ op: 'start', id });
         await this.bot.start();
         this.startHealthCheck();
         console.log('[MessageBridge] Started (brain in Go)');
@@ -572,8 +575,8 @@ export class MessageBridge {
         return this.bot?.isRunning() ?? false;
     }
 
-    getGroupChatStatus() {
-        return this.bot?.getGroupChatStatus() ?? [];
+    async getGroupChatStatus() {
+        return (await this.bot?.getGroupChatStatus()) ?? [];
     }
 
     async sendGroupMessage(chatId: number, text: string): Promise<number | null> {
@@ -641,8 +644,8 @@ export class MessageBridge {
         return this.bot?.unpinMessage(chatId, messageId) ?? false;
     }
 
-    getRecentGroupMessages(chatId: number, limit = 20) {
-        return this.bot?.getRecentGroupMessages(chatId, limit) ?? [];
+    async getRecentGroupMessages(chatId: number, limit = 20) {
+        return (await this.bot?.getRecentGroupMessages(chatId, limit)) ?? [];
     }
 
     updateSettings(settings: TelegramSettings, port: number): void {
@@ -1208,7 +1211,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
         // Inject recent group chat history as context — critical for continuity
         let groupChatContext = '';
         if (isGroupChat && this.bot) {
-            const recentMsgs = this.bot.getRecentGroupMessages(chatId, 30);
+            const recentMsgs = await this.bot.getRecentGroupMessages(chatId, 30);
             if (recentMsgs.length > 0) {
                 const lines = recentMsgs.map(m => {
                     const ts = new Date(m.timestamp).toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' });
@@ -1240,7 +1243,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
         // Inject cross-group context for private chats (so Alma knows what happened in groups recently)
         let crossGroupContext = '';
         if (!isGroupChat && this.bot && username) {
-            const groupContexts = this.bot.getRecentGroupContextForUser(username);
+            const groupContexts = await this.bot.getRecentGroupContextForUser(username);
             if (groupContexts.length > 0) {
                 const sections = groupContexts.map(g => {
                     const lines = g.messages.map(m => {
@@ -2827,12 +2830,10 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
      * AI-driven decision: should this reply be sent as voice?
      */
     private async shouldSendVoiceSmart(replyText: string, chatId: number, isVoiceInput: boolean, isGroupChat: boolean): Promise<boolean> {
-        const recentLines = isGroupChat
-            ? this.bot
-                  ?.getRecentGroupMessages(chatId, 5)
-                  .map(message => `[${message.from}]: ${message.text.substring(0, 100)}`)
-                  .join('\n')
-            : undefined;
+        const recentLines =
+            isGroupChat && this.bot
+                ? (await this.bot.getRecentGroupMessages(chatId, 5)).map(message => `[${message.from}]: ${message.text.substring(0, 100)}`).join('\n')
+                : undefined;
         return decideVoiceReply(replyText, isVoiceInput, isGroupChat, recentLines);
     }
 

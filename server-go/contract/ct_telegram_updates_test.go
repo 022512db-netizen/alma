@@ -3,15 +3,19 @@
 package contract
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/mockllm"
 )
 
 // TelegramBot.handleUpdate's preprocessing, moved to Go slice by slice
@@ -247,4 +251,206 @@ func tgGet(v any, keys ...string) any {
 		v = m[k]
 	}
 	return v
+}
+
+// tgStrings is every string in a decoded JSON value, in document order.
+func tgStrings(v any, out *[]string) {
+	switch x := v.(type) {
+	case string:
+		*out = append(*out, x)
+	case []any:
+		for _, e := range x {
+			tgStrings(e, out)
+		}
+	case map[string]any:
+		keys := make([]string, 0, len(x))
+		for k := range x {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			tgStrings(x[k], out)
+		}
+	}
+}
+
+// tgBetween is the part of the request's strings from start up to end.
+func tgBetween(r mockllm.Request, start, end string) (string, bool) {
+	var v any
+	if json.Unmarshal(r.Body, &v) != nil {
+		return "", false
+	}
+	var ss []string
+	tgStrings(v, &ss)
+	for _, s := range ss {
+		i := strings.Index(s, start)
+		if i < 0 {
+			continue
+		}
+		s = s[i:]
+		if j := strings.Index(s, end); j >= 0 {
+			s = s[:j]
+		}
+		return s, true
+	}
+	return "", false
+}
+
+// Slice 2, the group ledger: groupHistory, lastBotReplyTime and the
+// owner's @username, persisted in groups/state.json. The bot starts from a
+// seeded state.json (a stale entry is dropped), learns the owner's
+// username from their message, puts the group's history (with its own
+// replies) in front of the turn, treats a follow-up < 2 min after its reply
+// as directed, spots an @mention of the owner, and saves the ledger back.
+func TestCtTelegramUpdatesLedger(t *testing.T) {
+	const (
+		group  = -100777
+		owner  = 7001
+		member = 7002
+	)
+	pre := newClient(t)
+	home := ctSandboxHome(t, pre)
+	cfg := filepath.Join(home, ".config", "alma")
+	statePath := filepath.Join(cfg, "groups", "state.json")
+	userPath := filepath.Join(cfg, "USER.md")
+	// A save an earlier bot left pending lands within 2 s.
+	time.Sleep(2500 * time.Millisecond)
+	oldState, stateErr := os.ReadFile(statePath)
+	oldUser, userErr := os.ReadFile(userPath)
+	t.Cleanup(func() {
+		time.Sleep(2500 * time.Millisecond)
+		if stateErr == nil {
+			_ = os.WriteFile(statePath, oldState, 0o644)
+		} else {
+			_ = os.Remove(statePath)
+		}
+		if userErr == nil {
+			_ = os.WriteFile(userPath, oldUser, 0o644)
+		} else {
+			_ = os.Remove(userPath)
+		}
+	})
+	if err := os.MkdirAll(filepath.Dir(statePath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UnixMilli()
+	seed := fmt.Sprintf(`{"lastBotReplyTime": {}, "groupHistory": {"%d": [
+  {"from": "Old", "text": "ct-ledger-stale", "isBot": false, "timestamp": %d},
+  {"from": "Seed", "text": "ct-ledger-seed", "isBot": false, "timestamp": %d, "messageId": 3}
+]}, "ownerUsername": null, "savedAt": "2026-01-01T00:00:00.000Z"}`, group, now-3*60*60*1000, now-60*1000)
+	if err := os.WriteFile(statePath, []byte(seed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(userPath, []byte(fmt.Sprintf("---\nname: CT Boss\ntelegram_id: \"%d\"\n---\n", owner)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	llm := ctLLM(t)
+	has := func(s string) func(*mockllm.Request) bool {
+		return func(r *mockllm.Request) bool { return strings.Contains(string(r.Body), s) }
+	}
+	llm.On(has(`Answer ONLY \"YES\" or \"NO\"`), mockllm.Reply{Text: "NO"})
+	llm.On(has(`Reply with ONLY \"YES\" or \"NO\"`), mockllm.Reply{Text: "NO"})
+	llm.On(has("single emoji reaction"), mockllm.Reply{Text: "none"})
+	llm.On(has("chat conversation sentiment"), mockllm.Reply{Text: `{"emotion":"neutral","intensity":0.1}`})
+	llm.On(tfStream("ct-ledger-follow"), mockllm.Reply{Text: "ct-ledger reply two"})
+	llm.On(tfStream("ct-ledger-ask"), mockllm.Reply{Text: "ct-ledger reply one"})
+
+	_, model := ctProvider(t, pre, llm, "custom")
+	h := newTGUpdates(t, "655:ct-upd-ledger", 992, []any{fmt.Sprint(owner)}, map[string]any{"defaultModel": model})
+	okJSON := func(result any) func(http.ResponseWriter, *http.Request, string) {
+		return func(w http.ResponseWriter, _ *http.Request, _ string) {
+			ctAuthWrite(w, 200, map[string]any{"ok": true, "result": result})
+		}
+	}
+	h.m.on("POST", h.api+"/getUserProfilePhotos", okJSON(map[string]any{"total_count": 0, "photos": []any{}}))
+	h.m.on("POST", h.api+"/getChatMember", okJSON(map[string]any{"status": "member", "user": map[string]any{"id": member, "is_bot": false, "first_name": "Member"}}))
+	h.m.on("POST", h.api+"/getChat", okJSON(map[string]any{"id": group, "type": "group", "title": "CT Ledger"}))
+
+	msgID := 60
+	say := func(from int, first, username, text string) map[string]any {
+		msgID++
+		return h.update("message", map[string]any{
+			"message_id": msgID, "date": 1, "text": text,
+			"chat": map[string]any{"id": group, "type": "group", "title": "CT Ledger"},
+			"from": map[string]any{"id": from, "is_bot": false, "first_name": first, "username": username},
+		})
+	}
+	// Only the sends are compared: the profile lookups race them.
+	sends := func(label string, want int, batch ...any) {
+		t.Helper()
+		h.batches <- batch
+		var got []string
+		deadline := time.Now().Add(30 * time.Second)
+		quiet := time.Now()
+		for {
+			for _, q := range h.m.take() {
+				if strings.HasSuffix(q.Path, "/sendMessage") {
+					got = append(got, h.norm(q.String()))
+					quiet = time.Now()
+				}
+			}
+			if len(got) >= want && time.Since(quiet) > 3*time.Second {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: %d of %d sends: %v", label, len(got), want, got)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		if len(got) != want {
+			t.Errorf("%s: %d sends, want %d", label, len(got), want)
+		}
+		for _, g := range got {
+			h.record(label + " > " + g)
+		}
+		if len(got) == 0 {
+			h.record(label + " > (nothing)")
+		}
+	}
+
+	sends("owner", 0, say(owner, "Boss", "ct_boss", "ct-ledger-hello everyone"))
+	sends("ask", 1, say(member, "Member", "ct_member", "alma ct-ledger-ask what did the boss say"))
+	sends("follow", 1, say(member, "Member", "ct_member", "@ct_boss ct-ledger-follow are you there"))
+
+	clock := regexp.MustCompile(`\[\d\d:\d\d\] `)
+	for _, r := range llm.Requests() {
+		if !r.IsGeneration() {
+			continue
+		}
+		if s, ok := tgBetween(r, "Recent group chat:\n", "\n\nNew message from"); ok {
+			h.record("detect " + strings.ReplaceAll(s, "\n", " | "))
+		}
+		if r.Stream {
+			if s, ok := tgBetween(r, "⚠️ RECENT GROUP CHAT HISTORY (READ", "---END HISTORY---"); ok {
+				lines := strings.Split(s, "\n")
+				h.record("turn history " + strings.ReplaceAll(clock.ReplaceAllString(strings.Join(lines[min(2, len(lines)):], "\n"), "[hh:mm] "), "\n", " | "))
+			}
+		}
+	}
+
+	time.Sleep(2500 * time.Millisecond)
+	data, err := os.ReadFile(statePath)
+	if err != nil {
+		t.Fatalf("state.json: %v", err)
+	}
+	st := regexp.MustCompile(`("timestamp": |"-100777": )\d+`).ReplaceAllString(string(data), "$1<ts>")
+	st = regexp.MustCompile(`"savedAt": "[^"]*"`).ReplaceAllString(st, `"savedAt": "<iso>"`)
+	for _, l := range strings.Split(strings.TrimRight(st, "\n"), "\n") {
+		h.record("state.json " + l)
+	}
+	h.golden("telegram-updates-ledger.golden.txt")
+
+	inGo := tgSliceInGo("ALMA_NODE_TG_LEDGER")
+	goLoads := tgLogCount(t, regexp.MustCompile(`\[TelegramBrain\] group ledger loaded: 0 reply times, 1 group histories`))
+	nodeLoads := tgLogCount(t, regexp.MustCompile(`\[TelegramBot\] Loaded state: 0 reply times, 1 group histories`))
+	mentions := tgLogCount(t, regexp.MustCompile(`\[TelegramBot\] external message owner_mention from 7002`))
+	if goLoads >= 0 {
+		if inGo && (goLoads != 1 || nodeLoads != 0) || !inGo && (goLoads != 0 || nodeLoads != 1) {
+			t.Errorf("state.json loads: Go %d, Node %d (slice in Go: %v)", goLoads, nodeLoads, inGo)
+		}
+		if mentions != 1 {
+			t.Errorf("%d owner_mention notices, want 1", mentions)
+		}
+	}
 }

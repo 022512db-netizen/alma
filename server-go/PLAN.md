@@ -13038,7 +13038,7 @@ Order inside a class is by how many turns it keeps out of Go.
 | Transport cut mid-stream (TurnError for a body cut off) | Go's `unexpected EOF` / ECONNRESET reached Node as a plain error: not retried, generation_error with a stack | 2 → done | Ported below ("turn cut error"): Go maps it to undici's `TypeError: terminated` and captures it the way readUIMessageStream's onError does. |
 | Pre-stream 4xx / RetryError detail (op row) | TurnError has no requestBodyValues; deserializeError leaves lastError a plain object | 2 → done | Ported below ("turn error detail"): Go sends the request body, and Node rebuilds lastError as an Error. |
 | rearview (provider visit, turn end) | Node memory ledger, Node its only writer | 2 → done | Go owns the ledger (go-bridge(rearview ledger)); Node's turns, subagents and support sessions forward their marks over `/__alma_go/rearview-node`. |
-| Telegram `handleUpdate` preprocessing | telegram-rt ops | 2 (slice 1 done) | Being moved slice by slice ("Telegram handleUpdate in Go" below): callback_query routing is Go's; the group ledger, owner detection, the detection queue, sentiment/stickers and media download are mapped with their state and next steps. Voice transcription needs the local whisper/sherpa runtime (3). |
+| Telegram `handleUpdate` preprocessing | telegram-rt ops | 2 (slices 1, 2 done) | Being moved slice by slice ("Telegram handleUpdate in Go" below): callback_query routing, the group ledger (state.json) and owner learning are Go's; the detection queue, sentiment/stickers and media download are mapped with their state and next steps. Voice transcription needs the local whisper/sherpa runtime (3). |
 | Presentation create / render tools | tools/presentation.ts in Node | 2 / 3 | the create/edit state store is plain JSON (2: Go writes, Node renders); rendering and export use pptxgenjs (3: JS-only library). The catalog tools are Go's already. |
 | ACP: subagent sessions, approval/question dialogs, tool part store | cleanupSessionForProvider, /__alma_go/acp-hooks | 2 | turns' agents are Go's (B102); the dialogs are Node's UI state, reached by one call. |
 | TTS (Read Aloud, Telegram voice) | tts group | 3 | sherpa-onnx-node and the MLX engine workers (native runtimes). |
@@ -13217,3 +13217,48 @@ Go's (B19).
   press answered). Unit: telegram `TestPollClaimsForTheGoBrain`,
   telegrambridge `TestClaimAndHandleCallbackQuery`; vitest
   `hands the Go brain the updates it claims…`.
+
+**Slice 2: group ledger and owner learning (done).**
+
+- **What moved.** The Go server owns TelegramBot's `groupHistory`,
+  `lastBotReplyTime` and `ownerUsername`, and is the only writer of
+  `~/.config/alma/groups/state.json` (`internal/telegrambridge/ledger.go`):
+  load with the 2 h TTL, at most 50 entries per chat, a save 2 s after the
+  last change keeping the last 30 per chat, `MarshalIndent` with two spaces,
+  JS Map insertion order and JS object key order (integer-like keys first),
+  `ownerUsername` null when unset. Brain `start` reloads it (a pending save
+  is written first), as each new TelegramBot's constructor called loadState,
+  and answers `{ok:true, ledger:true}`; Close flushes it. Node passes
+  `goLedger` to TelegramBot, which then loads and saves nothing and calls
+  ServeNode `{op:'group-history', call}`: `add` (addToGroupHistory, including
+  the send methods' own lines), `replied` (sendMessage), `voice`
+  (updateGroupVoiceTranscription), `owner` (owner learning: Node decides that
+  the sender is the owner, since the owner id is MessageBridge's; Go learns
+  and saves the username) and `view` (one chat or all). All calls go through
+  one promise chain, so writes stay in order and a read sees the writes
+  before it. The readers (the detection queue, the reaction and emotion
+  classifiers, isDirectedAtBot, the owner-mention check, message-bridge's
+  `getRecentGroupMessages`/`getRecentGroupContextForUser`/`getGroupChatStatus`
+  and the heartbeat's group status) became async and read `view`; in Node
+  mode `ledgerView` hands back the live Maps.
+- **Still Node's, on purpose.** groupMeta (README.md), the group and chat
+  logs and the member list: they are written by the send methods and the
+  media branches alongside Bot API composition, which stays Node's
+  (transport). activeTopicId: read by every Node send method.
+- **Kill switch.** `ALMA_NODE_TG_LEDGER=1` (Go's env): start answers
+  `ledger:false`, and TelegramBot loads and saves state.json itself.
+- **Contract.** TestCtTelegramUpdatesLedger, `telegram-updates-ledger.golden.txt`
+  (node mode, recorded twice, identical). A seeded state.json (one stale and
+  one fresh entry), USER.md naming the owner, then three group messages: the
+  owner talks (nothing sent), a member asks Alma (reply one), a member
+  @mentions the owner and asks again (reply two). It records each
+  sendMessage, the turn prompt's group history (clocks masked; the bot's own
+  line from the ledger), and state.json after the save (times masked).
+  Log check: go mode logs `[TelegramBrain] group ledger loaded: 0 reply
+  times, 1 group histories` once and node mode TelegramBot's `Loaded state`
+  once; every mode logs one `owner_mention` external message. Passed: go ×3,
+  go-proxy, the kill switch, and neighbours (TestCtTelegramUpdatesCallback,
+  TestCtTelegramBrain). Sabotage: learnOwner's change check inverted → go
+  mode red on `"ownerUsername": null`, then reverted. Unit:
+  `ledger_test.go` (load order and TTL, the writes, the debounce and close,
+  op/view).

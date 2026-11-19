@@ -38,6 +38,9 @@ import (
 //	{op:'command', id, chatId, userId, command, args}
 //	{op:'callback', id, callbackQueryId, chatId, userId, data, messageId}
 //	{op:'voice-sent', id, threadId}                   (the SendVoice tool spoke)
+//	{op:'group-history', call, ...}                   → {ok, result} (ledger.go)
+//
+// start answers ledger:true when Go keeps the group ledger (ledger.go).
 const Path = "/__alma_go/telegram-brain"
 
 // EnvBrain is the child env that hands Node's MessageBridge to this brain.
@@ -62,6 +65,38 @@ type Service struct {
 	cfg  Config
 	mu   sync.Mutex
 	bots map[string]*Bot
+
+	ledMu sync.Mutex
+	led   *ledger // state.json, from the first start (ledger.go)
+}
+
+// reloadLedger reads state.json again, as each new TelegramBot's
+// constructor does (a pending save is written first); false when Node
+// keeps the ledger.
+func (s *Service) reloadLedger() bool {
+	if os.Getenv(EnvNodeLedger) == "1" {
+		return false
+	}
+	s.ledMu.Lock()
+	defer s.ledMu.Unlock()
+	if s.led != nil {
+		s.led.close()
+	}
+	s.led = newLedger(statePath(), s.cfg.Logf)
+	return true
+}
+
+// ledger is the group ledger, loaded on first use; nil when Node keeps it.
+func (s *Service) ledger() *ledger {
+	if os.Getenv(EnvNodeLedger) == "1" {
+		return nil
+	}
+	s.ledMu.Lock()
+	defer s.ledMu.Unlock()
+	if s.led == nil {
+		s.led = newLedger(statePath(), s.cfg.Logf)
+	}
+	return s.led
 }
 
 func New(cfg Config) *Service {
@@ -93,7 +128,17 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 	id := str(body.Val("id"))
 	op := str(body.Val("op"))
 	switch op {
+	case "group-history":
+		l := s.ledger()
+		if l == nil {
+			http.Error(w, `{"error":"the group ledger is in Node"}`, http.StatusConflict)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(jsonx.Marshal(obj("ok", true, "result", l.op(body))))
+		return
 	case "start":
+		led := s.reloadLedger()
 		b := newBot(s, id)
 		s.mu.Lock()
 		old := s.bots[id]
@@ -103,6 +148,9 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 			old.stop()
 		}
 		b.start()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(jsonx.Marshal(obj("ok", true, "ledger", led)))
+		return
 	case "stop":
 		s.mu.Lock()
 		b := s.bots[id]
@@ -163,6 +211,12 @@ func (s *Service) Close() {
 	s.mu.Unlock()
 	for _, b := range bots {
 		b.stop()
+	}
+	s.ledMu.Lock()
+	l := s.led
+	s.ledMu.Unlock()
+	if l != nil {
+		l.close()
 	}
 }
 

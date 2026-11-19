@@ -1,0 +1,58 @@
+owner > (nothing)
+ask > POST /api.telegram.org/bot655:ct-upd-ledger/sendMessage [content-type=application/json user-agent=node] {"chat_id":-100777,"text":"ct-ledger reply one","reply_parameters":{"message_id":62}}
+follow > POST /api.telegram.org/bot655:ct-upd-ledger/sendMessage [content-type=application/json user-agent=node] {"chat_id":-100777,"text":"ct-ledger reply two","reply_parameters":{"message_id":63}}
+turn history [hh:mm] [Seed]: ct-ledger-seed | [hh:mm] [Boss]: ct-ledger-hello everyone | [hh:mm] [Member]: alma ct-ledger-ask what did the boss say | 
+turn history [hh:mm] [Seed]: ct-ledger-seed | [hh:mm] [Boss]: ct-ledger-hello everyone | [hh:mm] [Member]: alma ct-ledger-ask what did the boss say | [hh:mm] [Alma (YOU)]: ct-ledger reply one | [hh:mm] [Member]: @ct_boss ct-ledger-follow are you there | 
+state.json {
+state.json   "lastBotReplyTime": {
+state.json     "-100777": <ts>
+state.json   },
+state.json   "groupHistory": {
+state.json     "-100777": [
+state.json       {
+state.json         "from": "Seed",
+state.json         "text": "ct-ledger-seed",
+state.json         "isBot": false,
+state.json         "timestamp": <ts>,
+state.json         "messageId": 3
+state.json       },
+state.json       {
+state.json         "from": "Boss",
+state.json         "text": "ct-ledger-hello everyone",
+state.json         "isBot": false,
+state.json         "timestamp": <ts>,
+state.json         "messageId": 61
+state.json       },
+state.json       {
+state.json         "from": "Member",
+state.json         "text": "alma ct-ledger-ask what did the boss say",
+state.json         "isBot": false,
+state.json         "timestamp": <ts>,
+state.json         "messageId": 62
+state.json       },
+state.json       {
+state.json         "from": "Alma",
+state.json         "text": "ct-ledger reply one",
+state.json         "isBot": true,
+state.json         "timestamp": <ts>,
+state.json         "messageId": 1201
+state.json       },
+state.json       {
+state.json         "from": "Member",
+state.json         "text": "@ct_boss ct-ledger-follow are you there",
+state.json         "isBot": false,
+state.json         "timestamp": <ts>,
+state.json         "messageId": 63
+state.json       },
+state.json       {
+state.json         "from": "Alma",
+state.json         "text": "ct-ledger reply two",
+state.json         "isBot": true,
+state.json         "timestamp": <ts>,
+state.json         "messageId": 1202
+state.json       }
+state.json     ]
+state.json   },
+state.json   "ownerUsername": "ct_boss",
+state.json   "savedAt": "<iso>"
+state.json }

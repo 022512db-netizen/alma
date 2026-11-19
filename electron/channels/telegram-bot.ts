@@ -11,7 +11,7 @@ import { BoundedSeenSet } from './inbound-dedupe';
 import * as path from 'path';
 import * as os from 'os';
 // go-bridge(telegram, B19): Bot API requests go through the Go server when it sends them.
-import { telegramFetch as networkFetch, goTelegramEnabled, startGoPoll, stopGoPoll } from './telegram-wire';
+import { telegramFetch as networkFetch, goTelegramEnabled, postGoTelegramBrain, startGoPoll, stopGoPoll } from './telegram-wire';
 import { databaseService } from '../database-sqlite';
 import { getAIModelByProviderId } from '../ai-model';
 
@@ -187,6 +187,8 @@ export class TelegramBot {
             ownerId?: () => string | undefined;
             /** The Go brain this bot hands its messages to (message-bridge.ts startGoBrain). */
             goBrainId?: string;
+            /** Go keeps groupHistory, lastBotReplyTime and ownerUsername (telegrambridge/ledger.go). */
+            goLedger?: boolean;
         }
     ) {
         this.token = token;
@@ -198,10 +200,51 @@ export class TelegramBot {
         this.onExternal = opts.onExternal;
         this.ownerId = opts.ownerId;
         this.goBrainId = opts.goBrainId;
-        this.loadState();
+        this.goLedger = !!opts.goLedger;
+        // go-bridge(tg ledger): Go loads and saves state.json itself.
+        if (!this.goLedger) this.loadState();
+    }
+
+    /**
+     * go-bridge(tg ledger): Go is the single owner of the group ledger
+     * (groupHistory, lastBotReplyTime, ownerUsername and their state.json).
+     * Calls are chained, so a read sees every write made before it.
+     */
+    private goLedger = false;
+    private ledgerChain: Promise<unknown> = Promise.resolve();
+
+    private ledgerCall<T>(call: string, args: Record<string, unknown> = {}): Promise<T> {
+        const next = this.ledgerChain
+            .then(() => postGoTelegramBrain({ op: 'group-history', call, ...args }))
+            .then(r => (r as { result?: unknown } | null)?.result as T);
+        this.ledgerChain = next.catch(() => {});
+        return next;
+    }
+
+    private ledgerWrite(call: string, args: Record<string, unknown>): void {
+        this.ledgerCall(call, args).catch(err => console.warn(`[TelegramBot] group ledger ${call} failed:`, err));
+    }
+
+    /** The ledger as Maps: this bot's own, or Go's (one chat's, when chatId is given). */
+    private async ledgerView(
+        chatId?: number
+    ): Promise<{ history: Map<number, GroupMessage[]>; lastReply: Map<number, number>; ownerUsername: string | null }> {
+        if (!this.goLedger) return { history: this.groupHistory, lastReply: this.lastBotReplyTime, ownerUsername: this.ownerUsername };
+        try {
+            const v = await this.ledgerCall<{
+                history?: Array<[number, GroupMessage[]]>;
+                lastBotReply?: Array<[number, number]>;
+                ownerUsername?: string | null;
+            } | null>('view', chatId === undefined ? {} : { chatId });
+            return { history: new Map(v?.history ?? []), lastReply: new Map(v?.lastBotReply ?? []), ownerUsername: v?.ownerUsername ?? null };
+        } catch (err) {
+            console.warn('[TelegramBot] group ledger read failed:', err);
+            return { history: new Map(), lastReply: new Map(), ownerUsername: null };
+        }
     }
 
     private emitExternal(m: TelegramExternalMessage): void {
+        console.log(`[TelegramBot] external message ${m.reason} from ${m.fromId}`);
         try {
             this.onExternal?.(m);
         } catch (err) {
@@ -533,7 +576,9 @@ export class TelegramBot {
 
         const ownerId = this.ownerId?.();
         const fromOwner = !!ownerId && String(userId) === ownerId;
-        if (fromOwner && msg.from.username && msg.from.username !== this.ownerUsername) {
+        if (fromOwner && msg.from.username && this.goLedger) {
+            this.ledgerWrite('owner', { username: msg.from.username });
+        } else if (fromOwner && msg.from.username && msg.from.username !== this.ownerUsername) {
             this.ownerUsername = msg.from.username;
             this.saveState();
         }
@@ -714,22 +759,27 @@ export class TelegramBot {
                 // Not for the bot, but maybe for its owner: a reply to them or an @mention of them.
                 if (!fromOwner && !msg.from.is_bot && ownerId && text) {
                     const replyToOwner = String(msg.reply_to_message?.from?.id ?? '') === ownerId;
-                    // Telegram usernames are [A-Za-z0-9_] only.
-                    const ou = this.ownerUsername?.replace(/\W/g, '');
-                    const mentionsOwner = !!ou && new RegExp(`(^|\\W)@${ou}(?!\\w)`, 'i').test(text);
-                    if (replyToOwner || mentionsOwner) {
-                        this.emitExternal({
-                            reason: replyToOwner ? 'owner_reply' : 'owner_mention',
-                            chatId,
-                            chatTitle: msg.chat.title,
-                            isGroup: true,
-                            fromId: userId,
-                            fromName: senderName,
-                            fromUsername: msg.from.username,
-                            text,
-                            messageId: msg.message_id,
-                        });
-                    }
+                    const fromUsername = msg.from.username;
+                    const notifyOwner = (ownerUsername: string | null) => {
+                        // Telegram usernames are [A-Za-z0-9_] only.
+                        const ou = ownerUsername?.replace(/\W/g, '');
+                        const mentionsOwner = !!ou && new RegExp(`(^|\\W)@${ou}(?!\\w)`, 'i').test(text);
+                        if (replyToOwner || mentionsOwner) {
+                            this.emitExternal({
+                                reason: replyToOwner ? 'owner_reply' : 'owner_mention',
+                                chatId,
+                                chatTitle: msg.chat.title,
+                                isGroup: true,
+                                fromId: userId,
+                                fromName: senderName,
+                                fromUsername,
+                                text,
+                                messageId: msg.message_id,
+                            });
+                        }
+                    };
+                    if (this.goLedger && !replyToOwner) void this.ledgerView(chatId).then(v => notifyOwner(v.ownerUsername));
+                    else notifyOwner(this.ownerUsername);
                 }
                 // Debounce: buffer messages and check after they settle
                 // Enrich empty text with media hints so AI detection knows what was sent
@@ -1088,8 +1138,12 @@ export class TelegramBot {
                 // Private chat — only log to chat log, NOT group history
                 this.appendToChatLog(chatId, 'Alma', preparedText.substring(0, 500), true, Date.now(), result.result.message_id).catch(() => {});
             }
-            this.lastBotReplyTime.set(chatId, Date.now());
-            this.saveState();
+            if (this.goLedger) {
+                this.ledgerWrite('replied', { chatId });
+            } else {
+                this.lastBotReplyTime.set(chatId, Date.now());
+                this.saveState();
+            }
             return result.result.message_id;
         }
 
@@ -1733,8 +1787,8 @@ export class TelegramBot {
     /**
      * Get recent message history for a specific group chat.
      */
-    getRecentGroupMessages(chatId: number, limit = 20): GroupMessage[] {
-        const history = this.groupHistory.get(chatId) || [];
+    async getRecentGroupMessages(chatId: number, limit = 20): Promise<GroupMessage[]> {
+        const history = (await this.ledgerView(chatId)).history.get(chatId) || [];
         return history.slice(-limit);
     }
 
@@ -1763,11 +1817,15 @@ export class TelegramBot {
      * Get recent group interactions for a specific user (by username) across all groups.
      * Used to inject cross-chat context when user DMs the bot after group interaction.
      */
-    getRecentGroupContextForUser(username: string, maxAgeMs = 30 * 60 * 1000): Array<{ groupTitle: string; chatId: number; messages: GroupMessage[] }> {
+    async getRecentGroupContextForUser(
+        username: string,
+        maxAgeMs = 30 * 60 * 1000
+    ): Promise<Array<{ groupTitle: string; chatId: number; messages: GroupMessage[] }>> {
         const results: Array<{ groupTitle: string; chatId: number; messages: GroupMessage[] }> = [];
+        const { history: groupHistory } = await this.ledgerView();
         const cutoff = Date.now() - maxAgeMs;
 
-        for (const [chatId, history] of this.groupHistory) {
+        for (const [chatId, history] of groupHistory) {
             // Get recent messages involving this user or bot replies
             const relevant = history.filter(m => m.timestamp > cutoff && (m.from.toLowerCase().includes(username.toLowerCase()) || m.isBot));
             if (relevant.length > 0) {
@@ -1778,14 +1836,17 @@ export class TelegramBot {
         return results;
     }
 
-    getGroupChatStatus(): Array<{
-        chatId: number;
-        skippedCount: number;
-        recentMessages: GroupMessage[];
-        lastBotReply: number | null;
-        minutesSinceLastBotReply: number | null;
-        minutesSinceLastMessage: number | null;
-    }> {
+    async getGroupChatStatus(): Promise<
+        Array<{
+            chatId: number;
+            skippedCount: number;
+            recentMessages: GroupMessage[];
+            lastBotReply: number | null;
+            minutesSinceLastBotReply: number | null;
+            minutesSinceLastMessage: number | null;
+        }>
+    > {
+        const { history: groupHistory, lastReply: lastBotReplyTime } = await this.ledgerView();
         const now = Date.now();
         const result: Array<{
             chatId: number;
@@ -1797,12 +1858,12 @@ export class TelegramBot {
         }> = [];
 
         // Check all groups with any history
-        const allGroupIds = new Set([...this.groupHistory.keys(), ...this.skippedMessages.keys()]);
+        const allGroupIds = new Set([...groupHistory.keys(), ...this.skippedMessages.keys()]);
 
         for (const chatId of allGroupIds) {
-            const history = this.groupHistory.get(chatId) || [];
+            const history = groupHistory.get(chatId) || [];
             const skipped = this.skippedMessages.get(chatId) || [];
-            const lastBotReply = this.lastBotReplyTime.get(chatId) || null;
+            const lastBotReply = lastBotReplyTime.get(chatId) || null;
             const lastMsg = history.length > 0 ? history[history.length - 1].timestamp : null;
 
             result.push({
@@ -1904,7 +1965,7 @@ export class TelegramBot {
 
         // Conversation continuity: if Alma replied in this group very recently (< 2 min),
         // treat follow-up messages as likely still directed at Alma
-        const lastReply = this.lastBotReplyTime.get(chatId) || 0;
+        const lastReply = (await this.ledgerView(chatId)).lastReply.get(chatId) || 0;
         const isRecentConversation = Date.now() - lastReply < 2 * 60 * 1000;
 
         if (mentionsOtherBot && !mentionsAlma && !isReplyToAlma) {
@@ -2084,19 +2145,23 @@ export class TelegramBot {
         userId?: number,
         messageId?: number
     ): void {
-        if (!this.groupHistory.has(chatId)) {
+        if (!this.goLedger && !this.groupHistory.has(chatId)) {
             this.groupHistory.set(chatId, []);
         }
-        const history = this.groupHistory.get(chatId)!;
         const now = Date.now();
-        // Remove stale messages
-        while (history.length > 0 && now - history[0].timestamp > TelegramBot.GROUP_HISTORY_TTL_MS) {
-            history.shift();
-        }
-        history.push({ from, text, isBot, timestamp: now, messageId });
-        // Keep max size
-        while (history.length > TelegramBot.GROUP_HISTORY_MAX) {
-            history.shift();
+        if (this.goLedger) {
+            this.ledgerWrite('add', { chatId, from, text, isBot, messageId });
+        } else {
+            const history = this.groupHistory.get(chatId)!;
+            // Remove stale messages
+            while (history.length > 0 && now - history[0].timestamp > TelegramBot.GROUP_HISTORY_TTL_MS) {
+                history.shift();
+            }
+            history.push({ from, text, isBot, timestamp: now, messageId });
+            // Keep max size
+            while (history.length > TelegramBot.GROUP_HISTORY_MAX) {
+                history.shift();
+            }
         }
 
         // Track member info
@@ -2109,7 +2174,7 @@ export class TelegramBot {
 
         // Persist to log file for CLI access
         this.appendToGroupLog(chatId, from, text, isBot, now, messageId).catch(() => {});
-        this.saveState();
+        if (!this.goLedger) this.saveState();
     }
 
     // In-memory cache of group metadata for README generation
@@ -2223,7 +2288,7 @@ export class TelegramBot {
 
             // Get recent group context for smarter decisions
             const recentMessages =
-                this.groupHistory
+                (await this.ledgerView(chatId)).history
                     .get(chatId)
                     ?.slice(-5)
                     .map(m => `[${m.from}]: ${m.text}`)
@@ -2370,7 +2435,8 @@ Available reactions: 😂 🤣 😆 ❤️ 🥰 💕 👍 💪 🔥 💯 😢 �
 
     private updateGroupVoiceTranscription(chatId: number, senderName: string, transcribed: string, messageId: number): void {
         // Update the last group history entry for this sender to include transcription
-        const history = this.groupHistory.get(chatId);
+        const history = this.goLedger ? undefined : this.groupHistory.get(chatId);
+        if (this.goLedger) this.ledgerWrite('voice', { chatId, from: senderName, text: transcribed });
         if (history) {
             for (let i = history.length - 1; i >= 0; i--) {
                 if (history[i].from === senderName && history[i].text.includes('[audio:')) {
@@ -2479,7 +2545,7 @@ Be genuine. Don't force reactions. Real people react to maybe 1 in 5 messages.`,
             if (!aiModel) return;
 
             // Get recent messages for analysis
-            const history = this.groupHistory.get(chatId) || [];
+            const history = (await this.ledgerView(chatId)).history.get(chatId) || [];
             const recent = history.slice(-10);
             if (recent.length === 0) return;
 
@@ -2818,7 +2884,8 @@ neutral|5|普通闲聊`,
 
             // Build recent context with token budget (~500 tokens ≈ ~1500 chars for mixed CJK/English)
             const TOKEN_BUDGET_CHARS = 1500;
-            const history = this.groupHistory.get(chatId) || [];
+            const ledger = await this.ledgerView(chatId);
+            const history = ledger.history.get(chatId) || [];
             const contextLines: string[] = [];
             let charCount = 0;
             for (let i = history.length - 1; i >= 0; i--) {
@@ -2831,7 +2898,7 @@ neutral|5|普通闲聊`,
             const recentCtx = contextLines.join('\n');
 
             // Rate-limit: if Alma replied recently, be more selective
-            const lastReply = this.lastBotReplyTime.get(chatId);
+            const lastReply = ledger.lastReply.get(chatId);
             const minutesSinceReply = lastReply ? (Date.now() - lastReply) / 60000 : 999;
             const recentlyActive = minutesSinceReply < 2;
 
