@@ -406,7 +406,7 @@ import { persistBinaryAttachment } from './attachmentPersistence';
 import { withSanitizedModelMessages } from './modelMessageSanitizer';
 import { steeringModelMessages } from './steeringModelMessages';
 import { GO_COMPLETION_PROVIDER_TYPES, registerGoCompletionsBridge } from './go-completions-bridge';
-import { goModelAdmissionType, useGoSubagents, useGoSubagentNativeTools } from './go-subagent-bridge';
+import { goModelAdmissionType, goSubagentModelFlags, useGoSubagents, useGoSubagentNativeTools } from './go-subagent-bridge';
 import { goTasksMirrorOn, startGoTasksMirror } from './go-tasks-mirror';
 import { goTaskOp } from './go-task-bridge';
 import { goTaskRunOp } from './go-task-run';
@@ -19832,15 +19832,17 @@ Write it in the same language as the user's message. No quotes, no trailing punc
      * undefined: Node compacts. ALMA_NODE_COMPACT_CALLBACK=1 (or
      * ALMA_NODE_COMPACT=1) keeps the second kind in Node.
      */
-    private goSummarySpec(
+    private async goSummarySpec(
         threadId: string,
         summary: { providerId: string; modelId: string },
         model: LanguageModel | undefined,
         logPrefix: string
-    ): { spec: Record<string, unknown>; release: () => void } | undefined {
+    ): Promise<{ spec: Record<string, unknown>; release: () => void } | undefined> {
         const admission = goModelAdmission(summary.providerId);
         if (admission.blocker === undefined) {
-            return { spec: { providerId: summary.providerId, modelId: summary.modelId, provider: admission.provider }, release: () => {} };
+            // go-bridge(aihubmix admission): getAIModel's catalog answer (the summary model is never getRawAIModel's).
+            const flags = await goSubagentModelFlags(admission.providerType, summary.modelId, false);
+            return { spec: { providerId: summary.providerId, modelId: summary.modelId, provider: admission.provider, ...flags }, release: () => {} };
         }
         if (!model || process.env.ALMA_NODE_COMPACT_CALLBACK === '1' || process.env.ALMA_NODE_COMPACT === '1') {
             console.log(`${logPrefix} thread ${threadId}: Node compacts (${admission.blocker})`);
@@ -19878,7 +19880,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         const ws = opts?.goRowWrites ? opts.sourceClient : undefined;
         if (!summary || !ws || process.env.ALMA_GO_TURNS !== '1' || !this.goBridgeSockets.has(ws) || ws.readyState !== WebSocket.OPEN) return undefined;
         if (process.env.ALMA_NODE_COMPACT_TURNSTART === '1' || process.env.ALMA_NODE_COMPACT === '1') return undefined;
-        const lent = this.goSummarySpec(threadId, summary, summaryModel, '[AutoCompact]');
+        const lent = await this.goSummarySpec(threadId, summary, summaryModel, '[AutoCompact]');
         if (!lent) return undefined;
         try {
             return await this.goCompactTurnStartWith(ws, threadId, messages, systemPrompt, targetTokenLimit, keepRecentMessages, lent.spec);
@@ -20001,7 +20003,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         summaryModel?: LanguageModel
     ): Promise<CompactionResult | undefined> {
         if (!GO_COMPACT_URL || process.env.ALMA_NODE_COMPACT_MANUAL === '1' || process.env.ALMA_NODE_COMPACT === '1') return undefined;
-        const lent = this.goSummarySpec(threadId, summary, summaryModel, '[ManualCompact]');
+        const lent = await this.goSummarySpec(threadId, summary, summaryModel, '[ManualCompact]');
         if (!lent) return undefined;
         const input = {
             messages,

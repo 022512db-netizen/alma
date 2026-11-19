@@ -387,6 +387,10 @@ type TurnPrepareResponse struct {
 	// model built as ai-model.ts's getRawAIModel builds it (a subagent's
 	// preferred model); getAIModel's has no fallback.
 	GoogleThinkingLevelFallback bool `json:"googleThinkingLevelFallback,omitempty"`
+	// AihubmixNoOutput128K (go-bridge(aihubmix admission)): an aihubmix
+	// model built as getRawAIModel builds it (a subagent's preferred model):
+	// no Claude 3.7 128K-output beta header, which only getAIModel adds.
+	AihubmixNoOutput128K bool `json:"aihubmixNoOutput128k,omitempty"`
 	// ACP (B102) is set for an ACP provider's turn: Go runs the agent.
 	ACP *TurnACP `json:"acp,omitempty"`
 	// Plugin (B103) is set for a plugin provider's turn: Go builds the

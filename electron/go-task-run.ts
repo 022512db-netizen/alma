@@ -237,7 +237,7 @@ export async function goTaskRunSetup(body: Body): Promise<Body> {
         providerId: parsedExec.providerId,
         modelId: parsedExec.modelId,
         provider: resolved.provider,
-        ...goSubagentModelFlags(resolved.providerType, preferredModel !== null),
+        ...(await goSubagentModelFlags(resolved.providerType, parsedExec.modelId, preferredModel !== null)),
         systemPrompt,
         ...(process.env.ALMA_NODE_SUBAGENT_PROMPT === '1'
             ? {}

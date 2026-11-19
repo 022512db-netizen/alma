@@ -59,6 +59,12 @@ type SubagentRequest struct {
 	// Node's getRawAIModel one (a preferred model), whose google fetch retries
 	// a rejected thinkingBudget as thinkingLevel.
 	GoogleThinkingLevelFallback bool `json:"googleThinkingLevelFallback"`
+	// AihubmixResponses / AihubmixNoOutput128K (go-bridge(aihubmix
+	// admission)): AIHubMix's catalog lists a responses endpoint for the
+	// model (Node's lookup); the model is getRawAIModel's, which sends no
+	// 128K-output beta header.
+	AihubmixResponses    bool `json:"aihubmixResponses"`
+	AihubmixNoOutput128K bool `json:"aihubmixNoOutput128k"`
 	// Compaction: Node built a compaction step for this run.
 	Compaction bool `json:"compaction"`
 	// Progress: Node streams the subagent's message (a subagent context and
@@ -398,7 +404,8 @@ func (r *Runner) subagentModel(in *SubagentRequest) (provider.LanguageModel, err
 		return r.SubagentModel(in)
 	}
 	p := &nodebridge.TurnPrepareResponse{ProviderID: in.ProviderID, ModelID: in.ModelID, Provider: in.Provider,
-		GoogleThinkingLevelFallback: in.GoogleThinkingLevelFallback}
+		GoogleThinkingLevelFallback: in.GoogleThinkingLevelFallback,
+		AihubmixResponses:           in.AihubmixResponses, AihubmixNoOutput128K: in.AihubmixNoOutput128K}
 	return r.dbModelWith(p, r.Fetch, func(string, string) string { return "" })
 }
 

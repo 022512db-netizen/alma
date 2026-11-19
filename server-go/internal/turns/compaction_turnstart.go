@@ -49,6 +49,9 @@ type TurnStartSummaryModel struct {
 	ModelID    string                   `json:"modelId"`
 	Provider   *nodebridge.TurnProvider `json:"provider"`
 	Node       string                   `json:"node"`
+	// AihubmixResponses (go-bridge(aihubmix admission)): getAIModel's
+	// catalog answer for an aihubmix summary model.
+	AihubmixResponses bool `json:"aihubmixResponses"`
 }
 
 // NodeSummaryEnabled is false under ALMA_NODE_COMPACT_CALLBACK=1 (or
@@ -117,7 +120,8 @@ func (r *Runner) planCompactInput(threadID string, raw json.RawMessage, logPrefi
 			return r.NodeSummary(ctx, id, req.Instructions, req.Prompt)
 		}, true
 	}
-	m, err := r.CompletionModel(in.Summary.ProviderID, in.Summary.ModelID, in.Summary.Provider, nil)
+	m, err := r.dbModelWith(&nodebridge.TurnPrepareResponse{ProviderID: in.Summary.ProviderID, ModelID: in.Summary.ModelID, Provider: in.Summary.Provider,
+		AihubmixResponses: in.Summary.AihubmixResponses}, r.Fetch, func(string, string) string { return "" })
 	if err != nil {
 		log.Printf("%s thread %s: summary model: %v — Node compacts", logPrefix, threadID, err)
 		return nil, nil, false

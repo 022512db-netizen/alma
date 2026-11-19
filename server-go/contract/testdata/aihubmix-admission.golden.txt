@@ -1,0 +1,76 @@
+claude-3-7-sonnet pinned subagent requests=2
+claude-3-7-sonnet pinned req0 path=/v1/chat/completions keys=messages,model,stream,stream_options,tool_choice,tools
+claude-3-7-sonnet pinned req0 headers authorization=Bearer ct-key app-code=OJQA1051 content-type=application/json
+claude-3-7-sonnet pinned req0 model="claude-3-7-sonnet"
+claude-3-7-sonnet pinned req0 stream=true
+claude-3-7-sonnet pinned req0 stream_options={"include_usage":true}
+claude-3-7-sonnet pinned req0 tool_choice="auto"
+claude-3-7-sonnet pinned req0 items system(text) user(text)
+claude-3-7-sonnet pinned req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+claude-3-7-sonnet pinned req1 path=/v1/chat/completions keys=messages,model,stream,stream_options,tool_choice,tools
+claude-3-7-sonnet pinned req1 headers authorization=Bearer ct-key app-code=OJQA1051 content-type=application/json
+claude-3-7-sonnet pinned req1 model="claude-3-7-sonnet"
+claude-3-7-sonnet pinned req1 stream=true
+claude-3-7-sonnet pinned req1 stream_options={"include_usage":true}
+claude-3-7-sonnet pinned req1 tool_choice="auto"
+claude-3-7-sonnet pinned req1 items system(text) user(text) assistant[tool_calls=1] tool(text)
+claude-3-7-sonnet pinned req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+claude-3-7-sonnet pinned parent result carries subagent text=true rows=3
+claude-3-7-sonnet inherited subagent requests=2
+claude-3-7-sonnet inherited req0 path=/v1/chat/completions keys=messages,model,stream,stream_options,tool_choice,tools
+claude-3-7-sonnet inherited req0 headers authorization=Bearer ct-key app-code=OJQA1051 anthropic-beta=output-128k-2025-02-19 content-type=application/json
+claude-3-7-sonnet inherited req0 model="claude-3-7-sonnet"
+claude-3-7-sonnet inherited req0 stream=true
+claude-3-7-sonnet inherited req0 stream_options={"include_usage":true}
+claude-3-7-sonnet inherited req0 tool_choice="auto"
+claude-3-7-sonnet inherited req0 items system(text) user(text)
+claude-3-7-sonnet inherited req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+claude-3-7-sonnet inherited req1 path=/v1/chat/completions keys=messages,model,stream,stream_options,tool_choice,tools
+claude-3-7-sonnet inherited req1 headers authorization=Bearer ct-key app-code=OJQA1051 anthropic-beta=output-128k-2025-02-19 content-type=application/json
+claude-3-7-sonnet inherited req1 model="claude-3-7-sonnet"
+claude-3-7-sonnet inherited req1 stream=true
+claude-3-7-sonnet inherited req1 stream_options={"include_usage":true}
+claude-3-7-sonnet inherited req1 tool_choice="auto"
+claude-3-7-sonnet inherited req1 items system(text) user(text) assistant[tool_calls=1] tool(text)
+claude-3-7-sonnet inherited req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+claude-3-7-sonnet inherited parent result carries subagent text=true rows=3
+ct-gpt-r pinned subagent requests=2
+ct-gpt-r pinned req0 path=/v1/responses keys=input,model,stream,tool_choice,tools
+ct-gpt-r pinned req0 headers authorization=Bearer ct-key app-code=OJQA1051 content-type=application/json
+ct-gpt-r pinned req0 model="ct-gpt-r"
+ct-gpt-r pinned req0 stream=true
+ct-gpt-r pinned req0 tool_choice="auto"
+ct-gpt-r pinned req0 items system(text) user(input_text)
+ct-gpt-r pinned req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+ct-gpt-r pinned req1 path=/v1/responses keys=input,model,stream,tool_choice,tools
+ct-gpt-r pinned req1 headers authorization=Bearer ct-key app-code=OJQA1051 content-type=application/json
+ct-gpt-r pinned req1 model="ct-gpt-r"
+ct-gpt-r pinned req1 stream=true
+ct-gpt-r pinned req1 tool_choice="auto"
+ct-gpt-r pinned req1 items system(text) user(input_text) function_call function_call_output
+ct-gpt-r pinned req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+ct-gpt-r pinned parent result carries subagent text=true rows=3
+ct-gpt-r inherited subagent requests=2
+ct-gpt-r inherited req0 path=/v1/responses keys=input,model,stream,tool_choice,tools
+ct-gpt-r inherited req0 headers authorization=Bearer ct-key app-code=OJQA1051 content-type=application/json
+ct-gpt-r inherited req0 model="ct-gpt-r"
+ct-gpt-r inherited req0 stream=true
+ct-gpt-r inherited req0 tool_choice="auto"
+ct-gpt-r inherited req0 items system(text) user(input_text)
+ct-gpt-r inherited req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+ct-gpt-r inherited req1 path=/v1/responses keys=input,model,stream,tool_choice,tools
+ct-gpt-r inherited req1 headers authorization=Bearer ct-key app-code=OJQA1051 content-type=application/json
+ct-gpt-r inherited req1 model="ct-gpt-r"
+ct-gpt-r inherited req1 stream=true
+ct-gpt-r inherited req1 tool_choice="auto"
+ct-gpt-r inherited req1 items system(text) user(input_text) function_call function_call_output
+ct-gpt-r inherited req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+ct-gpt-r inherited parent result carries subagent text=true rows=3
+compact answer success=true compactedCount=2 error=<nil>
+compact summary requests=1
+compact summary req0 path=/v1/responses keys=input,model,stream
+compact summary req0 headers authorization=Bearer ct-key app-code=OJQA1051 content-type=application/json
+compact summary req0 model="ct-gpt-r"
+compact summary req0 stream=true
+compact summary req0 items system(text) user(input_text)
+compact summary req0 tools 

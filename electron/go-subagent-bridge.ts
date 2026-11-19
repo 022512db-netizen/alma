@@ -11,6 +11,7 @@
 import { safeValidateTypes } from '@ai-sdk/provider-utils';
 import type { ModelMessage, ToolSet } from 'ai';
 import { toWire } from './go-turn-bridge';
+import { getAihubmixModelMetadata, type AihubmixModelMetadata } from './aihubmix-model-catalog';
 
 /**
  * go-bridge(model admission): the provider types beyond the completions
@@ -20,10 +21,12 @@ import { toWire } from './go-turn-bridge';
  * same way (server-go/PLAN.md "goModelAdmission widened"). google is
  * admitted on its own (goModelAdmissionType below): only ai-model.ts wraps its
  * fetch in the thinkingLevel fallback, so a run says which builder Node would
- * have used (googleThinkingLevelFallback). Not here: cloudflare-ai-gateway
- * (ai-model.ts throws), opencode-go and claude-subscription (a session id
- * that depends on which object Node uses), aihubmix (Node's catalog lookup;
- * server.ts's 128K beta header), copilot (token owner). ALMA_NODE_MODEL_ADMISSION=1
+ * have used (googleThinkingLevelFallback). aihubmix likewise: Node looks the
+ * model up in AIHubMix's catalog (aihubmixResponses) and says whether the
+ * builder is getRawAIModel, which sends no 128K-output beta header
+ * (aihubmixNoOutput128k). Not here: cloudflare-ai-gateway (ai-model.ts
+ * throws), opencode-go and claude-subscription (a session id that depends on
+ * which object Node uses), copilot (token owner). ALMA_NODE_MODEL_ADMISSION=1
  * keeps them in Node.
  */
 export const GO_ADMISSION_TYPED_PROVIDER_TYPES: ReadonlySet<string> = new Set([
@@ -43,6 +46,8 @@ export function goModelAdmissionType(type: string, completionTypes: ReadonlySet<
     if (env.ALMA_NODE_MODEL_ADMISSION === '1') return false;
     // go-bridge(google admission): ALMA_NODE_GOOGLE_ADMISSION=1 keeps google in Node.
     if (type === 'google') return env.ALMA_NODE_GOOGLE_ADMISSION !== '1';
+    // go-bridge(aihubmix admission): ALMA_NODE_AIHUBMIX_ADMISSION=1 keeps aihubmix in Node.
+    if (type === 'aihubmix') return env.ALMA_NODE_AIHUBMIX_ADMISSION !== '1';
     return GO_ADMISSION_TYPED_PROVIDER_TYPES.has(type);
 }
 
@@ -51,9 +56,23 @@ export function goModelAdmissionType(type: string, completionTypes: ReadonlySet<
  * getRawAIModel, whose google fetch retries a rejected thinkingBudget as
  * thinkingLevel; the parent model it inherits is server.ts's getAIModel,
  * whose fetch does not. Go wraps the fetch only when told to.
+ *
+ * go-bridge(aihubmix admission): both builders pick the Responses API when
+ * AIHubMix's catalog lists a responses endpoint for the model (Node's lookup,
+ * cached); only getAIModel adds the Claude 3.7 128K-output beta header.
+ * `preferred`: the model is getRawAIModel's (a Task's or agent profile's
+ * model), not getAIModel's (an inherited parent model, a turn's summary model).
  */
-export function goSubagentModelFlags(providerType: string, preferred: boolean): { googleThinkingLevelFallback?: true } {
-    return preferred && providerType === 'google' ? { googleThinkingLevelFallback: true } : {};
+export async function goSubagentModelFlags(
+    providerType: string,
+    modelId: string,
+    preferred: boolean,
+    lookup: (modelId: string) => Promise<AihubmixModelMetadata | undefined> = getAihubmixModelMetadata
+): Promise<{ googleThinkingLevelFallback?: true; aihubmixResponses?: true; aihubmixNoOutput128k?: true }> {
+    if (providerType === 'google') return preferred ? { googleThinkingLevelFallback: true } : {};
+    if (providerType !== 'aihubmix') return {};
+    const responses = (await lookup(modelId))?.endpoints.includes('responses') === true;
+    return { ...(responses ? { aihubmixResponses: true as const } : {}), ...(preferred ? { aihubmixNoOutput128k: true as const } : {}) };
 }
 
 /** What the Go server needs to build a provider's model, or why it cannot. */
@@ -88,6 +107,9 @@ export interface GoSubagentRequest {
     effectiveProviderType?: string;
     /** google: wrap the model's fetch as getRawAIModel does (goSubagentModelFlags). */
     googleThinkingLevelFallback?: boolean;
+    /** aihubmix: the catalog lists a responses endpoint; the builder sends no 128K beta (goSubagentModelFlags). */
+    aihubmixResponses?: boolean;
+    aihubmixNoOutput128k?: boolean;
     systemPrompt: string;
     /**
      * go-bridge(subagent prompt): the inputs Go builds systemPrompt from

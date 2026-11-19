@@ -34,12 +34,12 @@ func aihubmixBase(baseURL string) string {
 }
 
 // aihubmixFetch is getAIModel's aihubmixFetch: APP-Code on every request
-// and the 128K-output beta for Claude 3.7.
-func aihubmixFetch(fetch providerutils.FetchFunc, modelID string) providerutils.FetchFunc {
+// and the 128K-output beta for Claude 3.7. ai-model.ts's (raw) sends no beta.
+func aihubmixFetch(fetch providerutils.FetchFunc, modelID string, raw bool) providerutils.FetchFunc {
 	if fetch == nil {
 		fetch = providerutils.DefaultFetch
 	}
-	long := strings.Contains(modelID, "claude-3-7") || strings.Contains(modelID, "claude-3.7")
+	long := !raw && (strings.Contains(modelID, "claude-3-7") || strings.Contains(modelID, "claude-3.7"))
 	return func(r *http.Request) (*http.Response, error) {
 		r = r.Clone(r.Context())
 		r.Header.Set("APP-Code", aihubmixAppCode)
@@ -70,7 +70,7 @@ var aihubmixImageURLRE = regexp.MustCompile(`^https?://.*$`)
 // createAihubmixResponsesLanguageModel.
 func aihubmixModel(pr typedProvider, modelID string, fetch providerutils.FetchFunc) provider.LanguageModel {
 	base := aihubmixBase(pr.BaseURL)
-	f := aihubmixFetch(fetch, modelID)
+	f := aihubmixFetch(fetch, modelID, pr.AihubmixNoOutput128K)
 	headers := map[string]string{"APP-Code": aihubmixAppCode}
 	if pr.IsResponseAPI || pr.AihubmixResponses {
 		return openai.New(openai.Settings{Name: "aihubmix", APIKey: pr.APIKey, BaseURL: base, Headers: headers, Fetch: f}).Responses(modelID)

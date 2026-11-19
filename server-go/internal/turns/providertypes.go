@@ -34,6 +34,8 @@ type typedProvider struct {
 	AihubmixResponses bool
 	// google: wrap the fetch in getRawAIModel's thinkingLevel fallback.
 	GoogleThinkingLevelFallback bool
+	// aihubmix: getRawAIModel's build, without the 128K-output beta header.
+	AihubmixNoOutput128K bool
 	// claude-subscription: the token owner (nil: Node owns the tokens).
 	ClaudeSub ClaudeSubAuth
 	// copilot: the account owner (nil: Node owns the accounts) and the

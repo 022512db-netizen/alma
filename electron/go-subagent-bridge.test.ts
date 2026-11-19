@@ -233,7 +233,7 @@ describe('go-subagent-bridge', () => {
         for (const type of ['custom', 'openai', 'anthropic', 'deepseek', 'azure', 'openrouter', 'moonshot', 'volcengine', 'zai-coding-plan', 'kimi-coding-plan', 'ollama']) {
             expect(goModelAdmissionType(type, completion, {}), type).toBe(true);
         }
-        for (const type of ['cloudflare-ai-gateway', 'opencode-go', 'claude-subscription', 'aihubmix', 'copilot', 'acp', 'unknown']) {
+        for (const type of ['cloudflare-ai-gateway', 'opencode-go', 'claude-subscription', 'copilot', 'acp', 'unknown']) {
             expect(goModelAdmissionType(type, completion, {}), type).toBe(false);
         }
         // ALMA_NODE_MODEL_ADMISSION=1: only the completions bridge's types.
@@ -241,15 +241,34 @@ describe('go-subagent-bridge', () => {
         expect(goModelAdmissionType('custom', completion, { ALMA_NODE_MODEL_ADMISSION: '1' })).toBe(true);
     });
 
-    it('admits google under its own kill switch and flags the getRawAIModel build', () => {
+    it('admits google under its own kill switch and flags the getRawAIModel build', async () => {
         const completion = new Set(['custom', 'openai', 'anthropic']);
         expect(goModelAdmissionType('google', completion, {})).toBe(true);
         expect(goModelAdmissionType('google', completion, { ALMA_NODE_GOOGLE_ADMISSION: '1' })).toBe(false);
         expect(goModelAdmissionType('google', completion, { ALMA_NODE_MODEL_ADMISSION: '1' })).toBe(false);
         expect(goModelAdmissionType('deepseek', completion, { ALMA_NODE_GOOGLE_ADMISSION: '1' })).toBe(true);
         // A preferred model is ai-model.ts's (thinkingLevel fallback); an inherited one is server.ts's.
-        expect(goSubagentModelFlags('google', true)).toEqual({ googleThinkingLevelFallback: true });
-        expect(goSubagentModelFlags('google', false)).toEqual({});
-        expect(goSubagentModelFlags('deepseek', true)).toEqual({});
+        const none = async () => undefined;
+        await expect(goSubagentModelFlags('google', 'gemini-x', true, none)).resolves.toEqual({ googleThinkingLevelFallback: true });
+        await expect(goSubagentModelFlags('google', 'gemini-x', false, none)).resolves.toEqual({});
+        await expect(goSubagentModelFlags('deepseek', 'd', true, none)).resolves.toEqual({});
+    });
+
+    it('admits aihubmix under its own kill switch with the catalog answer and the builder', async () => {
+        const completion = new Set(['custom', 'openai', 'anthropic']);
+        expect(goModelAdmissionType('aihubmix', completion, {})).toBe(true);
+        expect(goModelAdmissionType('aihubmix', completion, { ALMA_NODE_AIHUBMIX_ADMISSION: '1' })).toBe(false);
+        expect(goModelAdmissionType('aihubmix', completion, { ALMA_NODE_MODEL_ADMISSION: '1' })).toBe(false);
+        expect(goModelAdmissionType('google', completion, { ALMA_NODE_AIHUBMIX_ADMISSION: '1' })).toBe(true);
+        const seen: string[] = [];
+        const catalog = async (id: string) => {
+            seen.push(id);
+            return id === 'gpt-r' ? ({ id, name: id, endpoints: ['responses', 'chat_completions'], inputModalities: [], outputModalities: [], capabilities: [] } as any) : undefined;
+        };
+        await expect(goSubagentModelFlags('aihubmix', 'gpt-r', false, catalog)).resolves.toEqual({ aihubmixResponses: true });
+        await expect(goSubagentModelFlags('aihubmix', 'gpt-r', true, catalog)).resolves.toEqual({ aihubmixResponses: true, aihubmixNoOutput128k: true });
+        await expect(goSubagentModelFlags('aihubmix', 'claude-3-7-sonnet', true, catalog)).resolves.toEqual({ aihubmixNoOutput128k: true });
+        await expect(goSubagentModelFlags('aihubmix', 'claude-3-7-sonnet', false, catalog)).resolves.toEqual({});
+        expect(seen).toEqual(['gpt-r', 'gpt-r', 'claude-3-7-sonnet', 'claude-3-7-sonnet']);
     });
 });

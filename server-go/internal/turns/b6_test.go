@@ -84,6 +84,8 @@ func TestTypedModelRequests(t *testing.T) {
 			url: "https://api.inferera.com/v1/chat/completions", header: [2]string{"authorization", "Bearer sk"}},
 		{name: "aihubmix claude 3.7", pr: typedProvider{Type: "aihubmix", APIKey: &key, BaseURL: "https://gw.test/v1"}, model: "claude-3-7-sonnet",
 			url: "https://gw.test/v1/chat/completions", header: [2]string{"anthropic-beta", "output-128k-2025-02-19"}},
+		{name: "aihubmix claude 3.7 raw", pr: typedProvider{Type: "aihubmix", APIKey: &key, BaseURL: "https://gw.test/v1", AihubmixNoOutput128K: true}, model: "claude-3-7-sonnet",
+			url: "https://gw.test/v1/chat/completions", header: [2]string{"anthropic-beta", ""}},
 		{name: "aihubmix catalog responses", pr: typedProvider{Type: "aihubmix", APIKey: &key, AihubmixResponses: true}, model: "gpt-5",
 			url: "https://api.inferera.com/v1/responses", header: [2]string{"app-code", "OJQA1051"}},
 		{name: "aihubmix provider responses", pr: typedProvider{Type: "aihubmix", APIKey: &key, IsResponseAPI: true}, model: "o3",
