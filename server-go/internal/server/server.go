@@ -729,7 +729,18 @@ func New(cfg Config) *Server {
 	}
 	// B19: Node's TelegramBot keeps its brain; its Bot API requests and its
 	// getUpdates poll run here (the wire is served only while the group is on).
-	s.Telegram = telegram.New(telegram.Config{DB: s.DB, RT: s.Bridge.TelegramRT, Gone: nodebridge.ErrTelegramGone, Logf: log.Printf})
+	s.Telegram = telegram.New(telegram.Config{DB: s.DB, RT: s.Bridge.TelegramRT, Gone: nodebridge.ErrTelegramGone, Logf: log.Printf,
+		// The update preprocessing the Go brain has taken over from
+		// TelegramBot.handleUpdate (telegrambridge/update.go).
+		Claim: func(brain string, u any) bool {
+			return s.TelegramBrain != nil && s.TelegramBrain.Claim(brain, u)
+		},
+		Handle: func(brain string, u any) {
+			if s.TelegramBrain != nil {
+				s.TelegramBrain.HandleUpdate(brain, u)
+			}
+		},
+	})
 	s.Telegram.Register(r)
 	// The bot's brain (MessageBridge) runs here too unless ALMA_NODE_TELEGRAM=1
 	// (internal/telegrambridge; ownership is fixed at startup by the child env).

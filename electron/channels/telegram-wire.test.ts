@@ -192,6 +192,37 @@ describe('telegram poll bridge', () => {
         expect(handleGoTelegramRT({ op: 'updates', id, updates: [] }).status).toBe(410);
     });
 
+    it('hands the Go brain the updates it claims, once, after the offset and seen set', async () => {
+        answer = (_req, res) => {
+            res.writeHead(200, { 'content-type': 'application/json' });
+            res.end('{"ok":true}');
+        };
+        const handled: number[] = [];
+        const seenIds = new Set<number>();
+        const bot = {
+            ingestGoUpdates: (u: unknown[], claimed?: ReadonlySet<number>, fresh?: number[]) => {
+                let offset = 0;
+                for (const x of u as { update_id: number }[]) {
+                    offset = x.update_id + 1;
+                    if (seenIds.has(x.update_id)) continue;
+                    seenIds.add(x.update_id);
+                    if (claimed?.has(x.update_id)) fresh?.push(x.update_id);
+                    else handled.push(x.update_id);
+                }
+                return offset;
+            },
+            pollFromNode: vi.fn(),
+        };
+        const id = await startGoPoll(bot, '1:x', 0, 'brain-1');
+        expect(JSON.parse(seen[0].body.toString())).toEqual({ op: 'start', id, token: '1:x', offset: 0, brain: 'brain-1' });
+        const updates = [{ update_id: 5 }, { update_id: 6 }, { update_id: 7 }];
+        expect(handleGoTelegramRT({ op: 'updates', id, updates, claim: [5, 7] })).toEqual({ status: 200, json: { ok: true, offset: 8, go: [5, 7] } });
+        // A redelivered batch: nothing is fresh.
+        expect(handleGoTelegramRT({ op: 'updates', id, updates, claim: [5, 7] })).toEqual({ status: 200, json: { ok: true, offset: 8, go: [] } });
+        expect(handled).toEqual([6]);
+        await stopGoPoll(id);
+    });
+
     it('defers the poll to this process', async () => {
         answer = (_req, res) => {
             res.writeHead(200);

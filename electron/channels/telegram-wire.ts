@@ -105,8 +105,12 @@ export const telegramBareFetch: typeof fetch = wired('bare', (url, init) => fetc
 
 /** What the Go poll needs of a bot. */
 export interface GoPolledBot {
-    /** Takes one getUpdates batch, in order, as pollLoop does; returns the next offset (null: stopped). */
-    ingestGoUpdates(updates: unknown[]): number | null;
+    /**
+     * Takes one getUpdates batch, in order, as pollLoop does; returns the next offset (null: stopped).
+     * claimed: the update_ids the Go brain preprocesses itself (offset and seen set only, no
+     * handleUpdate); those not seen before are pushed to fresh, for Go to run.
+     */
+    ingestGoUpdates(updates: unknown[], claimed?: ReadonlySet<number>, fresh?: number[]): number | null;
     /** Go cannot poll for this bot (its network settings): poll from here. */
     pollFromNode(): void;
 }
@@ -124,12 +128,16 @@ async function postNode(body: unknown): Promise<void> {
     await res.arrayBuffer();
 }
 
-/** Start Go's poll for bot from offset; returns its id. */
-export async function startGoPoll(bot: GoPolledBot, token: string, offset: number): Promise<string> {
+/**
+ * Start Go's poll for bot from offset; returns its id. brain: the Go brain the bot hands its
+ * messages to, whose update preprocessing Go may take over (server-go/PLAN.md "Telegram
+ * handleUpdate in Go").
+ */
+export async function startGoPoll(bot: GoPolledBot, token: string, offset: number, brain?: string): Promise<string> {
     const id = `tg-${process.pid}-${++pollSeq}`;
     polls.set(id, bot);
     try {
-        await postNode({ op: 'start', id, token, offset });
+        await postNode(brain ? { op: 'start', id, token, offset, brain } : { op: 'start', id, token, offset });
     } catch (err) {
         polls.delete(id);
         throw err;
@@ -154,6 +162,13 @@ export function handleGoTelegramRT(body: Record<string, unknown>): { status: num
     switch (body.op) {
         case 'updates': {
             const updates = Array.isArray(body.updates) ? body.updates : [];
+            if (Array.isArray(body.claim)) {
+                const claimed = new Set(body.claim.filter((v): v is number => typeof v === 'number'));
+                const fresh: number[] = [];
+                const offset = bot.ingestGoUpdates(updates, claimed, fresh);
+                if (offset === null) return { status: 410, json: { error: 'bot stopped' } };
+                return { status: 200, json: { ok: true, offset, go: fresh } };
+            }
             const offset = bot.ingestGoUpdates(updates);
             if (offset === null) return { status: 410, json: { error: 'bot stopped' } };
             return { status: 200, json: { ok: true, offset } };

@@ -389,6 +389,7 @@ export class MessageBridge {
             onCallbackQuery: (callbackQueryId, chatId, userId, data, messageId) => forward({ op: 'callback', callbackQueryId, chatId, userId, data, messageId }),
             onExternal: this.onExternal,
             ownerId: () => this.getOwnerInfo().telegramId || this.settings.ownerId || undefined,
+            goBrainId: id,
         });
         await postGoTelegramBrain({ op: 'start', id });
         await this.bot.start();

@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/authbase"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/providers"
 )
@@ -248,7 +249,7 @@ func TestPollDeliversInOrderWithNodeOffset(t *testing.T) {
 	}}
 	rt := New(Config{Fetch: ff.fetch, RT: rec.rt, Gone: errGone, Sleep: noSleep})
 	defer rt.Close()
-	if err := rt.Start("b1", "1:x", float64(0)); err != nil {
+	if err := rt.Start("b1", "1:x", "", float64(0)); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "4 polls", func() bool { return len(ff.all()) >= 4 })
@@ -314,7 +315,7 @@ func TestPollBackoff(t *testing.T) {
 		mu.Unlock()
 	}})
 	defer rt.Close()
-	rt.Start("b", "1:x", float64(3))
+	rt.Start("b", "1:x", "", float64(3))
 	waitFor(t, "7 polls", func() bool { return len(ff.all()) >= 7 })
 	mu.Lock()
 	defer mu.Unlock()
@@ -346,7 +347,7 @@ func TestPollRedeliversAfterFailureAndEndsOnGone(t *testing.T) {
 	}}
 	rt := New(Config{Fetch: ff.fetch, RT: rec.rt, Gone: errGone, Sleep: noSleep})
 	defer rt.Close()
-	rt.Start("b", "1:x", float64(0))
+	rt.Start("b", "1:x", "", float64(0))
 	waitFor(t, "poll end", func() bool { return !rt.Polling("b") })
 	if len(rec.all()) != 2 || len(ff.all()) != 2 {
 		t.Fatalf("rt %d fetch %d", len(rec.all()), len(ff.all()))
@@ -361,7 +362,7 @@ func TestPollDefersToNode(t *testing.T) {
 	rec := &rtRecorder{fn: func(*jsonx.Object) (*jsonx.Object, error) { return jsonx.NewObject(), nil }}
 	rt := New(Config{Fetch: ff.fetch, RT: rec.rt, Sleep: noSleep})
 	defer rt.Close()
-	rt.Start("b", "1:x", float64(0))
+	rt.Start("b", "1:x", "", float64(0))
 	waitFor(t, "defer", func() bool { return !rt.Polling("b") && len(rec.all()) == 1 })
 	if s := string(jsonx.Marshal(rec.all()[0])); s != `{"op":"defer","id":"b"}` {
 		t.Fatal(s)
@@ -377,10 +378,10 @@ func TestPollStopAbortsInFlight(t *testing.T) {
 	}}
 	rec := &rtRecorder{fn: func(*jsonx.Object) (*jsonx.Object, error) { return jsonx.NewObject(), nil }}
 	rt := New(Config{Fetch: ff.fetch, RT: rec.rt, Sleep: noSleep})
-	rt.Start("b", "1:x", float64(0))
+	rt.Start("b", "1:x", "", float64(0))
 	<-inFlight
 	// A restart under the same id replaces the old poll.
-	rt.Start("b", "2:y", float64(5))
+	rt.Start("b", "2:y", "", float64(5))
 	<-inFlight
 	if !rt.Polling("b") {
 		t.Fatal("not polling")
@@ -394,7 +395,7 @@ func TestPollStopAbortsInFlight(t *testing.T) {
 		t.Fatalf("%+v", calls)
 	}
 	rt.Close()
-	if err := rt.Start("c", "1:x", float64(0)); err == nil {
+	if err := rt.Start("c", "1:x", "", float64(0)); err == nil {
 		t.Fatal("start after close")
 	}
 	if len(rec.all()) != 0 {
@@ -596,4 +597,74 @@ func TestDetectUsers(t *testing.T) {
 	if _, err := detectUsers(dir); err == nil {
 		t.Fatal("no error for a directory named .md")
 	}
+}
+
+// A bot whose brain is Go's: the updates Claim takes go to Node as claim
+// (offset and seen set only), and Handle runs those Node reports fresh, in
+// order; a bot without a brain is never asked.
+func TestPollClaimsForTheGoBrain(t *testing.T) {
+	var n int
+	var mu sync.Mutex
+	ff := &fakeFetch{fn: func(ctx context.Context, c call) (*providers.FetchResult, error) {
+		mu.Lock()
+		n++
+		k := n
+		mu.Unlock()
+		if k == 1 {
+			return jsonRes(200, `{"ok":true,"result":[{"update_id":5,"callback_query":{"id":"a"}},{"update_id":6,"message":{"text":"m"}},{"update_id":7,"callback_query":{"id":"b"}},{"update_id":8,"callback_query":{"id":"c"}}]}`), nil
+		}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}}
+	rec := &rtRecorder{fn: func(b *jsonx.Object) (*jsonx.Object, error) {
+		v, _ := jsonx.Parse([]byte(`{"ok":true,"offset":9,"go":[5,8]}`))
+		o, _ := jsonx.AsObject(v)
+		return o, nil
+	}}
+	var handled []string
+	var brains []string
+	rt := New(Config{Fetch: ff.fetch, RT: rec.rt, Gone: errGone, Sleep: noSleep,
+		Claim: func(brain string, u any) bool {
+			mu.Lock()
+			brains = append(brains, brain)
+			mu.Unlock()
+			return authbase.Truthy(authbase.Opt(u, "callback_query"))
+		},
+		Handle: func(brain string, u any) {
+			mu.Lock()
+			handled = append(handled, brain+":"+authbase.String(authbase.Opt(authbase.Opt(u, "callback_query"), "id")))
+			mu.Unlock()
+		},
+	})
+	defer rt.Close()
+	if err := rt.Start("b1", "1:x", "brain-1", float64(0)); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "2 polls", func() bool { return len(ff.all()) >= 2 })
+	waitFor(t, "handled", func() bool { mu.Lock(); defer mu.Unlock(); return len(handled) == 2 })
+	got := rec.all()
+	if len(got) != 1 || !strings.Contains(string(jsonx.Marshal(got[0])), `"claim":[5,7,8]`) {
+		t.Fatalf("rt %s", jsonx.Marshal(got[0]))
+	}
+	mu.Lock()
+	if strings.Join(handled, ",") != "brain-1:a,brain-1:c" || len(brains) != 4 || brains[0] != "brain-1" {
+		t.Fatalf("handled %v brains %v", handled, brains)
+	}
+	mu.Unlock()
+	if body := string(ff.all()[1].body); !strings.Contains(body, `"offset":9`) {
+		t.Fatalf("offset %s", body)
+	}
+
+	// No brain: no claim, Claim not asked.
+	rt2 := New(Config{Fetch: (&fakeFetch{fn: func(ctx context.Context, c call) (*providers.FetchResult, error) {
+		return jsonRes(200, `{"ok":true,"result":[{"update_id":1,"callback_query":{"id":"a"}}]}`), nil
+	}}).fetch, RT: (&rtRecorder{fn: func(b *jsonx.Object) (*jsonx.Object, error) {
+		if _, has := b.Get("claim"); has {
+			t.Error("claim without a brain")
+		}
+		return nil, errGone
+	}}).rt, Gone: errGone, Sleep: noSleep, Claim: func(string, any) bool { t.Error("asked"); return true }})
+	defer rt2.Close()
+	rt2.Start("b2", "1:x", "", float64(0))
+	waitFor(t, "gone", func() bool { return !rt2.Polling("b2") })
 }

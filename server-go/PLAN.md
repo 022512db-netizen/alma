@@ -13038,7 +13038,7 @@ Order inside a class is by how many turns it keeps out of Go.
 | Transport cut mid-stream (TurnError for a body cut off) | Go's `unexpected EOF` / ECONNRESET reached Node as a plain error: not retried, generation_error with a stack | 2 → done | Ported below ("turn cut error"): Go maps it to undici's `TypeError: terminated` and captures it the way readUIMessageStream's onError does. |
 | Pre-stream 4xx / RetryError detail (op row) | TurnError has no requestBodyValues; deserializeError leaves lastError a plain object | 2 → done | Ported below ("turn error detail"): Go sends the request body, and Node rebuilds lastError as an Error. |
 | rearview (provider visit, turn end) | Node memory ledger, Node its only writer | 2 → done | Go owns the ledger (go-bridge(rearview ledger)); Node's turns, subagents and support sessions forward their marks over `/__alma_go/rearview-node`. |
-| Telegram `handleUpdate` preprocessing | telegram-rt ops | 2 | group detection's LLM queue (a model Node may build: plugin providers), media downloads and owner learning are portable; voice transcription needs the local whisper/sherpa runtime (3). |
+| Telegram `handleUpdate` preprocessing | telegram-rt ops | 2 (slice 1 done) | Being moved slice by slice ("Telegram handleUpdate in Go" below): callback_query routing is Go's; the group ledger, owner detection, the detection queue, sentiment/stickers and media download are mapped with their state and next steps. Voice transcription needs the local whisper/sherpa runtime (3). |
 | Presentation create / render tools | tools/presentation.ts in Node | 2 / 3 | the create/edit state store is plain JSON (2: Go writes, Node renders); rendering and export use pptxgenjs (3: JS-only library). The catalog tools are Go's already. |
 | ACP: subagent sessions, approval/question dialogs, tool part store | cleanupSessionForProvider, /__alma_go/acp-hooks | 2 | turns' agents are Go's (B102); the dialogs are Node's UI state, reached by one call. |
 | TTS (Read Aloud, Telegram voice) | tts group | 3 | sherpa-onnx-node and the MLX engine workers (native runtimes). |
@@ -13126,3 +13126,94 @@ Order inside a class is by how many turns it keeps out of Go.
 - **Kill switch.** `ALMA_NODE_TURN_ERROR_DETAIL=1`, read by Go (no body) and Node (lastError left a plain object).
 - **Contract.** `ct_turn_error_detail_test.go`, `turn-error-detail.golden.txt` (node mode, recorded twice, identical). It covers chat 400, responses 400 and chat 500 (RetryError after 3 attempts) from mockllm. It prints generation_error and each op row with stack frames stripped and the host and date masked. Each row is compared up to a 160-char prefix of its request body; a RetryError row stops after lastError's first two lines, because there node mode's stacks fill the 2000-char slice. The kill-switch run skips the golden and checks that the 400 rows carry no request body. Unit: `TestToTurnErrorRequestBody` (key order, the RetryError's lastError, the wire form, the kill switch); vitest `a Go RetryError's lastError is an Error…` (also: as a plain object it counts as a token-limit error).
 - **Pass.** node ×2: same, then node compare; go ×3, go-proxy, `ALMA_NODE_TURN_ERROR_DETAIL=1`: green. Sabotage, both red in go mode, then reverted: (1) Go sending no body makes the 400 rows show `responseBody:` where `requestBody:` should be; (2) Node leaving lastError plain turns the 500 into `Error: TOKEN_LIMIT_ERROR`. tsc 145; vitest go-turn-bridge + threadStateLedger green (119).
+
+### Telegram handleUpdate in Go (go-bridge(tg handleUpdate))
+
+Ported from Node 65b3cbc48 (origin/main on 2026-11-19); telegram-bot.ts,
+message-bridge.ts and telegram-wire.ts last changed in 5ce94c2bd.
+
+**Seam.** Go's getUpdates poll (internal/telegram) learns the bot's brain:
+Node's `startGoPoll` sends `brain` (MessageBridge.startGoBrain's id, passed
+to TelegramBot as `goBrainId`) on `{op:'start'}`. For each update of such a
+bot the poll asks `telegrambridge.Service.Claim`. The batch still goes to
+Node with `claim: [update_id…]`; Node's `ingestGoUpdates` advances its
+offset and marks the seen set for every update (the transport stays in
+Node), skips handleUpdate for the claimed ones, and answers
+`go: [ids not seen before]`. Go then runs `Service.HandleUpdate` for those,
+in batch order. A redelivered batch is therefore never handled twice, and
+an old Node (no `go` in the answer) means Go handles nothing. Claim is false
+for a brain Go does not hold, so Node's path (and its 410) is unchanged.
+Each slice's kill switch is Go's env `ALMA_NODE_TG_<X>=1`;
+`ALMA_NODE_TELEGRAM=1` keeps everything in Node (no brain, no claim).
+
+**Still Node's, on purpose (transport).** The Bot API request composition
+in the send methods (they write groupHistory and the chat logs), the
+offset and the `seenUpdates` set (ingestGoUpdates), getMe at start, and the
+Node pollLoop fallback when Go cannot poll (`defer`). The long poll itself is
+Go's (B19).
+
+**Map of handleUpdate (telegram-bot.ts), with the state each branch uses.**
+
+| Branch | Reads | Writes / effects | Slice |
+| --- | --- | --- | --- |
+| `callback_query` | — | onCallbackQuery (the brain) | 1, **done** |
+| `message_reaction` (handleReactionUpdate) | botId, lastPassiveReactionTime, groupHistory (last 5) | tool-model LLM (getEffectiveToolModel → getAIModelByProviderId: plugin providers possible), setReaction, lastPassiveReactionTime | 4 (sentiment) |
+| forum topic | — | activeTopicId (read by every send method) | 2 |
+| bot added to a group | botId | updateGroupMeta (groups/meta files), addToGroupHistory (System line), onMessage (the invite prompt) | 2 |
+| owner learning | ownerId(), ownerUsername | ownerUsername, saveState (state.json, shared with groupHistory and lastBotReplyTime) | 2 |
+| stranger DM | allowedUserIds | sendMessage refusal, onExternal `stranger_dm` | 2 |
+| ignored group user | isUserIgnored (ignore list file) | updateGroupMeta, addToGroupHistory | 2 |
+| group, every message | botId/botUsername, the directed flags | updateGroupMeta; media download (photo, document, video, voice, sticker); transcribeGroupVoice (whisper/sherpa); autoIndexStickerSet; addToGroupHistory; extractAndInjectLinkContent; debouncedEmotionAnalysis (LLM); maybePassiveReaction (LLM); ensureUserProfile, cacheUserAvatar, enrichUserProfile (profile files, getChatMember) | 2, 4, 5 |
+| group, not directed | ownerUsername, reply_to.from | onExternal `owner_reply` / `owner_mention`; queueForDetection → 1.5 s debounce → processDetectionQueue (LLM; skippedMessages, lastBotReplyTime, groupHistory) | 2, 3 |
+| directed / private | — | buildReplyContext, getForwardPrefix, downloadReplyPhoto | 5 |
+| voice / photo / album / video / document / sticker | mediaGroupBuffer (800 ms) | downloads to ~/.config/alma/{groups,chats}/media, appendToChatLog, onMessage | 5 |
+| text | botUsername | sender tag, @bot strip, onCommand or appendToChatLog + onMessage | 5 |
+
+**Why the rest is not moved yet, and what each next slice needs.**
+
+- **2, group ledger and owner detection.** `groupHistory` is read
+  synchronously in about 30 places: the detection queue, the emotion and
+  reaction classifiers, the turn's ephemeralContext builder in
+  message-bridge.ts (`getRecentGroupMessages`,
+  `getRecentGroupContextForUser`), and written by every send method (the
+  bot's own lines). Moving it means: Go keeps the ledger (and state.json,
+  which also holds ownerUsername and lastBotReplyTime, so the file has one
+  writer), Node's readers become one async `group-history` call, and the
+  send methods report their lines to Go. Owner learning goes with it, since
+  saveState writes the three together. activeTopicId is read by every
+  Node send method, so it moves only with the sends or as a value Go passes
+  on each send.
+- **3, detection queue.** Its LLM call can use a plugin provider
+  (getEffectiveToolModel → getAIModelByProviderId), which only Node can
+  build: Go would own the debounce and the queue and ask Node for the
+  decision when the tool model is not Go-buildable (fall back, never
+  diverge). Needs slice 2's ledger first.
+- **4, sentiment, reactions and stickers.** Same tool-model constraint;
+  autoIndexStickerSet writes the sticker index files and calls getStickerSet.
+- **5, media download.** Portable (getFile + download through the wire Go
+  already owns, written under the same media dirs with the same names), but
+  each branch ends in appendToChatLog and onMessage with Node-built text;
+  voice transcription stays Node's (3: local whisper/sherpa runtime).
+
+**Slice 1: callback_query routing (done).**
+
+- **What moved.** An inline keyboard press of a bot whose brain is Go's no
+  longer goes through Node's handleUpdate and its `callback` post: Go's poll
+  claims it and `HandleUpdate` calls the brain's `handleCallbackQuery`
+  directly, with handleUpdate's guard (`cq.message.chat.id && cq.data`,
+  JavaScript truthiness) and a log line
+  `[TelegramBrain] callback_query <id> handled in Go`.
+- **Kill switch.** `ALMA_NODE_TG_CALLBACK=1` (Go's env).
+- **Contract.** `ct_telegram_updates_test.go` (TestCtTelegramUpdatesCallback,
+  with a harness the next slices reuse), `telegram-updates-callback.golden.txt`
+  (node mode, recorded twice, identical; the provider id masked as `<pid>`).
+  It covers `mp:`, `ms:` (and the settings it writes), `mb`, an expired
+  `ms:`, a press without data and one without its message (dropped), a
+  redelivered batch (dropped by the seen set), and a press after it. Log
+  check: go mode handles 5 presses in Go; node, go-proxy and the kill switch
+  none. Passed: go ×3, go-proxy, the kill switch, and neighbours
+  (TestCtTelegramBrain, TestCtTelegramB19). Sabotage: the `cq.data` guard
+  dropped in Go → go mode red on "dropped: 1 requests, want 0" (the dataless
+  press answered). Unit: telegram `TestPollClaimsForTheGoBrain`,
+  telegrambridge `TestClaimAndHandleCallbackQuery`; vitest
+  `hands the Go brain the updates it claims…`.

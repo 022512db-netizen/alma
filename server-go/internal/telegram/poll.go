@@ -19,6 +19,7 @@ const redeliverDelay = 2 * time.Second
 type poll struct {
 	id     string
 	token  string
+	brain  string // the Go brain this bot hands its messages to ("" none)
 	cancel context.CancelFunc
 	done   chan struct{}
 }
@@ -33,13 +34,15 @@ func (p *poll) halt() {
 
 // Start runs the poll for Node's bot id from offset (Node's this.offset,
 // any JSON value: it is sent as JSON.stringify would). A poll already
-// running for id is stopped first.
-func (rt *Runtime) Start(id, token string, offset any) error {
+// running for id is stopped first. brain is the Go brain (telegrambridge)
+// the bot hands its messages to, "" when Node owns the brain; Config.Claim
+// is asked about each update of such a bot.
+func (rt *Runtime) Start(id, token, brain string, offset any) error {
 	if token == "" {
 		return errors.New("token required")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	p := &poll{id: id, token: token, cancel: cancel, done: make(chan struct{})}
+	p := &poll{id: id, token: token, brain: brain, cancel: cancel, done: make(chan struct{})}
 	rt.mu.Lock()
 	if rt.closed {
 		rt.mu.Unlock()
@@ -141,6 +144,16 @@ func (rt *Runtime) loop(ctx context.Context, p *poll, offset any) {
 		b.Set("op", "updates")
 		b.Set("id", p.id)
 		b.Set("updates", updates)
+		claimed := rt.claims(p, updates)
+		if len(claimed) > 0 {
+			ids := make([]any, 0, len(claimed))
+			for _, u := range updates {
+				if id, _ := authbase.Opt(u, "update_id").(float64); claimed[id] != nil {
+					ids = append(ids, id)
+				}
+			}
+			b.Set("claim", ids)
+		}
 		ans, err := rt.cfg.RT(ctx, b)
 		if ctx.Err() != nil {
 			return
@@ -157,6 +170,49 @@ func (rt *Runtime) loop(ctx context.Context, p *poll, offset any) {
 		}
 		if v, has := ans.Get("offset"); has {
 			offset = v
+		}
+		rt.handleClaimed(p, updates, claimed, ans.Val("go"))
+	}
+}
+
+// claims are the update_ids of the batch that Go preprocesses itself
+// (Config.Claim): Node's TelegramBot still advances its offset and marks
+// them seen (the transport stays there) but does not run handleUpdate.
+func (rt *Runtime) claims(p *poll, updates []any) map[float64]any {
+	if p.brain == "" || rt.cfg.Claim == nil {
+		return nil
+	}
+	var out map[float64]any
+	for _, u := range updates {
+		id, ok := authbase.Opt(u, "update_id").(float64)
+		if !ok || !rt.cfg.Claim(p.brain, u) {
+			continue
+		}
+		if out == nil {
+			out = map[float64]any{}
+		}
+		out[id] = u
+	}
+	return out
+}
+
+// handleClaimed runs Config.Handle for each claimed update Node had not
+// seen yet (its answer's go list), in the batch's order.
+func (rt *Runtime) handleClaimed(p *poll, updates []any, claimed map[float64]any, fresh any) {
+	if len(claimed) == 0 || rt.cfg.Handle == nil {
+		return
+	}
+	list, _ := fresh.([]any)
+	ok := map[float64]bool{}
+	for _, v := range list {
+		if f, isNum := v.(float64); isNum {
+			ok[f] = true
+		}
+	}
+	for _, u := range updates {
+		id, _ := authbase.Opt(u, "update_id").(float64)
+		if _, mine := claimed[id]; mine && ok[id] {
+			rt.cfg.Handle(p.brain, u)
 		}
 	}
 }

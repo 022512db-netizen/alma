@@ -185,6 +185,8 @@ export class TelegramBot {
             /** Messages for the owner the bot will not answer (see TelegramExternalMessage). */
             onExternal?: (m: TelegramExternalMessage) => void;
             ownerId?: () => string | undefined;
+            /** The Go brain this bot hands its messages to (message-bridge.ts startGoBrain). */
+            goBrainId?: string;
         }
     ) {
         this.token = token;
@@ -195,6 +197,7 @@ export class TelegramBot {
         this.onCallbackQuery = opts.onCallbackQuery;
         this.onExternal = opts.onExternal;
         this.ownerId = opts.ownerId;
+        this.goBrainId = opts.goBrainId;
         this.loadState();
     }
 
@@ -299,7 +302,7 @@ export class TelegramBot {
             // go-bridge(telegram): Go runs the getUpdates long poll and hands
             // each batch to ingestGoUpdates, in order.
             const generation = ++this.pollGeneration;
-            startGoPoll(this, this.token, this.offset)
+            startGoPoll(this, this.token, this.offset, this.goBrainId)
                 .then(id => {
                     if (!this.running || generation !== this.pollGeneration) {
                         stopGoPoll(id).catch(() => {});
@@ -331,13 +334,19 @@ export class TelegramBot {
 
     private goPollId: string | null = null;
     private pollGeneration = 0;
+    private goBrainId?: string;
 
     /** go-bridge(telegram): one getUpdates batch from Go's poll — pollLoop's loop body. */
-    ingestGoUpdates(updates: unknown[]): number | null {
+    ingestGoUpdates(updates: unknown[], claimed?: ReadonlySet<number>, fresh?: number[]): number | null {
         if (!this.running) return null;
         for (const update of updates as TelegramUpdate[]) {
             this.offset = update.update_id + 1;
             if (this.seenUpdates.checkAndMark(String(update.update_id))) continue;
+            // The Go brain preprocesses this one itself (telegrambridge/update.go).
+            if (claimed?.has(update.update_id)) {
+                fresh?.push(update.update_id);
+                continue;
+            }
             this.handleUpdate(update);
         }
         return this.offset;

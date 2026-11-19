@@ -1,0 +1,12 @@
+provider > POST /api.telegram.org/bot654:ct-upd-cb/editMessageText [content-type=application/json user-agent=node] {"chat_id":6161,"message_id":500,"text":"📦 CT custom\n\nSelect a model:","reply_markup":{"inline_keyboard":[[{"text":"mock-custom","callback_data":"ms:<pid>:0"}],[{"text":"⬅️ Back to providers","callback_data":"mb"}]]}}
+provider > POST /api.telegram.org/bot654:ct-upd-cb/answerCallbackQuery [content-type=application/json user-agent=node] {"callback_query_id":"cq-1"}
+model > POST /api.telegram.org/bot654:ct-upd-cb/editMessageText [content-type=application/json user-agent=node] {"chat_id":6161,"message_id":500,"text":"✅ Model switched to: <pid>:mock-custom\n\nSelect a provider to change again:","reply_markup":{"inline_keyboard":[[{"text":"📦 CT custom","callback_data":"mp:<pid>"}]]}}
+model > POST /api.telegram.org/bot654:ct-upd-cb/answerCallbackQuery [content-type=application/json user-agent=node] {"callback_query_id":"cq-2","text":"Switched to mock-custom"}
+defaultModel <pid>:mock-custom
+back > POST /api.telegram.org/bot654:ct-upd-cb/editMessageText [content-type=application/json user-agent=node] {"chat_id":6161,"message_id":500,"text":"🤖 Current model: <pid>:mock-custom\n\nSelect a provider to browse models:","reply_markup":{"inline_keyboard":[[{"text":"📦 CT custom","callback_data":"mp:<pid>"}]]}}
+back > POST /api.telegram.org/bot654:ct-upd-cb/answerCallbackQuery [content-type=application/json user-agent=node] {"callback_query_id":"cq-3"}
+expired > POST /api.telegram.org/bot654:ct-upd-cb/answerCallbackQuery [content-type=application/json user-agent=node] {"callback_query_id":"cq-4","text":"Session expired, use /model again"}
+dropped > (nothing)
+redelivered > (nothing)
+after > POST /api.telegram.org/bot654:ct-upd-cb/editMessageText [content-type=application/json user-agent=node] {"chat_id":6161,"message_id":500,"text":"📦 CT custom\n\nSelect a model:","reply_markup":{"inline_keyboard":[[{"text":"mock-custom","callback_data":"ms:<pid>:0"}],[{"text":"⬅️ Back to providers","callback_data":"mb"}]]}}
+after > POST /api.telegram.org/bot654:ct-upd-cb/answerCallbackQuery [content-type=application/json user-agent=node] {"callback_query_id":"cq-7"}

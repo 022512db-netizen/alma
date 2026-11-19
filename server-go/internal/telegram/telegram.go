@@ -30,7 +30,7 @@ const Group = "telegram"
 
 // NodeBridgePath is where Node drives the poll (X-Alma-Go-Secret):
 //
-//	{op:'start', id, token, offset} → {ok}
+//	{op:'start', id, token, offset, brain?} → {ok}
 //	{op:'stop', id}                 → {ok}
 const NodeBridgePath = "/__alma_go/telegram-node"
 
@@ -69,6 +69,11 @@ type Config struct {
 	Sleep func(ctx context.Context, d time.Duration)
 	// Logf logs one line (nil: discarded).
 	Logf func(format string, args ...any)
+	// Claim reports whether the Go brain preprocesses this update of a bot
+	// whose brain is Go's (telegrambridge.Service.Claim); Handle then runs
+	// it. nil: Node's handleUpdate takes every update.
+	Claim  func(brain string, update any) bool
+	Handle func(brain string, update any)
 }
 
 // Runtime holds the running polls.
@@ -142,11 +147,12 @@ func (rt *Runtime) ServeNode(w http.ResponseWriter, r *http.Request) {
 	switch o.Val("op") {
 	case "start":
 		token, _ := o.Val("token").(string)
+		brain, _ := o.Val("brain").(string)
 		offset, has := o.Get("offset")
 		if !has {
 			offset = float64(0)
 		}
-		if err := rt.Start(id, token, offset); err != nil {
+		if err := rt.Start(id, token, brain, offset); err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": err.Error()})
 			return
 		}
