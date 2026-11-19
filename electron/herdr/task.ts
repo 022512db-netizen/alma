@@ -259,7 +259,7 @@ export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskRe
         const ws = all.find(w => w.chats.some(c => c.pane_id === req.pane));
         const chat = ws?.chats.find(c => c.pane_id === req.pane);
         if (!ws || !chat) throw new HerdrRpcError('not_found', `no herdr chat ${req.pane}; run \`alma herdr chats\``);
-        if (!chat.agent) throw new HerdrRpcError('no_agent', `${req.pane} is a shell with no agent in it; open a new chat in ${ws.label}`);
+        if (!chat.agent) throw new HerdrRpcError('no_agent', `${req.pane} is a shell with no agent in it; type a command into it with \`alma herdr run --pane ${req.pane} "<command>"\`, or open a new chat in ${ws.label}`);
         if (chat.status === 'working') throw new HerdrRpcError('busy', `${req.pane} is in the middle of a turn; pick a free chat or open a new one`);
         if (chat.status === 'blocked') throw new HerdrRpcError('agent_blocked', `${req.pane} is waiting on the user; pick a free chat or open a new one`);
         await prompt(deps, chat.pane_id, chat.pane_id, text, false);

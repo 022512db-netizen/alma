@@ -636,7 +636,7 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 			return nil, rpcErr("not_found", "no herdr chat "+req.pane+"; run `alma herdr chats`")
 		}
 		if chat.agent == "" {
-			return nil, rpcErr("no_agent", req.pane+" is a shell with no agent in it; open a new chat in "+ws.label)
+			return nil, rpcErr("no_agent", req.pane+" is a shell with no agent in it; type a command into it with `alma herdr run --pane "+req.pane+" \"<command>\"`, or open a new chat in "+ws.label)
 		}
 		if chat.status == "working" {
 			return nil, rpcErr("busy", req.pane+" is in the middle of a turn; pick a free chat or open a new one")

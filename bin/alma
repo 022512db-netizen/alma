@@ -749,6 +749,9 @@ Usage:
   alma herdr send --pane P <task>      Continue a free chat with the task
   alma herdr answer --pane P --option N [--text T] | --submit   Answer the choice waiting on a chat's screen
   alma herdr follow --pane P <task> | --stop   Follow a chat until its task is done (personal agent), or stop following it
+  alma herdr run --pane P "<cmd>" [--wait S]   Type a command into a pane's terminal and press Enter (a shell with no agent too)
+  alma herdr keys --pane P <key>...    Press keys in a pane (ctrl+c, enter, escape, up, tab)
+  alma herdr read --pane P [--lines N] A pane's screen, and N lines of history above it
       [--project NAME|ID]              Put the threads that look at its stops in this Alma project
       [--nudge-after MIN] [--max-nudges N]   Check on it after MIN minutes still (default 30, at least 5), at most N times (0: never)
 
@@ -5028,7 +5031,56 @@ Environment:
             console.log(stop ? `✅ No longer following ${pane}.` : `✅ Following ${pane}: you'll be told each time it stops, until it is done.`);
             return;
         }
-        console.error(`Unknown: alma herdr ${sub}. Try: alma herdr computers | workspaces | chats [workspace] | new | send | answer | follow  (--computer <name> runs it on another computer)`);
+        // A pane's terminal itself — a shell with no agent in it as well as a chat:
+        // type a command (`run`), press keys (`keys`), read its screen (`read`).
+        if (sub === 'run' || sub === 'keys' || sub === 'read') {
+            const pane = flag('--pane') ?? flag('-p');
+            const lines = flag('--lines');
+            const wait = flag('--wait');
+            const noEnter = rest.includes('--no-enter');
+            const words = rest.filter(x => x !== '--no-enter');
+            const usage = {
+                run: 'Usage: alma herdr run --pane <pane id> "<command>" [--no-enter] [--wait <seconds>]   (type into the pane\'s terminal, then Enter)',
+                keys: 'Usage: alma herdr keys --pane <pane id> <key>...   (e.g. ctrl+c, enter, escape, up, tab)',
+                read: 'Usage: alma herdr read --pane <pane id> [--lines <n>]   (its screen, and n lines of history above it)',
+            }[sub];
+            const text = words.join(' ');
+            if (!pane || (sub === 'run' && !text.trim()) || (sub === 'keys' && !words.length)) {
+                console.error(usage);
+                process.exit(1);
+            }
+            const rpc = async (method, params) => {
+                const o = await api('POST', `${hp}/rpc`, { method, params: { pane_id: pane, ...params } });
+                if (o?.error) {
+                    console.error(`Error: ${o.error.message} (${o.error.code})`);
+                    process.exit(1);
+                }
+                return o?.result;
+            };
+            const read = async () => {
+                const n = lines === undefined ? 0 : Math.max(0, Math.floor(Number(lines)) || 0);
+                const r = await rpc('pane.read', n ? { source: 'recent', lines: n } : { source: 'visible' });
+                const out = String(r?.read?.text ?? '').replace(/\s+$/, '');
+                if (out) console.log(out);
+            };
+            if (sub === 'read') return read();
+            if (sub === 'run') {
+                await rpc('pane.send_text', { text });
+                if (!noEnter) {
+                    // The text is typed first; an Enter in the same write can land before a shell has read it.
+                    await new Promise(r => setTimeout(r, 150));
+                    await rpc('pane.send_keys', { keys: ['enter'] });
+                }
+            } else await rpc('pane.send_keys', { keys: words });
+            console.log(`✅ ${sub === 'run' ? (noEnter ? 'Typed into' : 'Ran in') : 'Sent keys to'} ${pane}`);
+            const secs = wait === undefined ? 0 : Math.min(600, Math.max(0, Number(wait) || 0));
+            if (secs) {
+                await new Promise(r => setTimeout(r, secs * 1000));
+                await read();
+            } else console.log(`Its output: alma herdr read --pane ${pane}${computer ? ` --computer ${computer.id}` : ''}`);
+            return;
+        }
+        console.error(`Unknown: alma herdr ${sub}. Try: alma herdr computers | workspaces | chats [workspace] | new | send | answer | follow | run | keys | read  (--computer <name> runs it on another computer)`);
         process.exit(1);
     }
 

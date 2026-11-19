@@ -89,6 +89,18 @@ alma herdr answer --pane w2:p31 --submit                        # a multiple-cho
 
 It refuses when nothing waits on the screen, and prints what still waits after it answered. A chat that ended its turn on a question in its reply (`done` or `idle`) is answered with `alma herdr send --pane <pane> "<answer>"`.
 
+## A pane's terminal itself
+
+`send` hands a task to an agent. To run a command in a pane's terminal instead — a shell with no agent in it (`alma herdr chats` lists it as `none`), a dev server, a test run — type into it directly:
+
+```bash
+alma herdr run --pane w2:p9 "pnpm test" --wait 20   # types it, presses Enter, prints the screen after 20s
+alma herdr read --pane w2:p9 --lines 200            # its screen, and 200 lines of history above it
+alma herdr keys --pane w2:p9 ctrl+c                 # stop what runs there
+```
+
+Don't type into a chat whose agent is working or waiting on the user; use `send` and `answer` for chats.
+
 ## When herdr isn't running
 
 `alma herdr` starts Herdr Core on its own when it is installed but not running, so don't start it yourself. If `alma herdr` still says herdr is unavailable, there is no herdr to hand the work to: it isn't installed, or didn't start. Don't stop there and don't ask the user to install or open it. Do the coding work in this conversation yourself, and mention in a few words that herdr wasn't reachable. Only when the user said they want this task in herdr, tell them herdr isn't available and that the agents sidebar in Alma installs Herdr Core with one click, and wait for them.
