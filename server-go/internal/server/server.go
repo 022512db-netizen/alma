@@ -287,6 +287,7 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = turns.AttemptCompletionChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	cfg.Child.Env = turns.HistoryChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	cfg.Child.Env = turns.HummingbirdChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
+	cfg.Child.Env = turns.CompactDecideChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	cfg.Child.Env = turns.PromptCacheChildEnv(cfg.Child.Env)
 	cfg.Child.Env = turns.ThoughtSignaturesChildEnv(cfg.Child.Env)
 	cfg.Child.Env = turns.AIModelChildEnv(cfg.Child.Env)
@@ -1139,6 +1140,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodPost && r.URL.Path == turns.HummingbirdPath && s.fromNode(r) {
 		turns.ServeHummingbird(w, r)
+		return
+	}
+	if r.Method == http.MethodPost && r.URL.Path == turns.CompactDecidePath && s.fromNode(r) {
+		turns.ServeCompactDecide(w, r)
 		return
 	}
 	if r.Method == http.MethodPost && r.URL.Path == activity.TurnContextPath && s.fromNode(r) {

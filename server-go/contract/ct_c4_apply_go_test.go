@@ -35,7 +35,7 @@ var (
 	c4Archive   = regexp.MustCompile("/[^`\\s]*compaction-archive/[^`\\s]*\\.md")
 	c4Context   = regexp.MustCompile(`(?s)\[Context: .*?\n\n\[Message sent-at[^\n]*\]`)
 	c4Objective = regexp.MustCompile(`(?s)(Latest user objective to keep working on:\n).*?(\n</system-reminder>)`)
-	c4Saved     = regexp.MustCompile(`Tokens: [\d,]+ → [\d,]+ \(saved ~[\d,]+\)`)
+	c4Saved     = regexp.MustCompile(`Tokens: [\d,]+ → [\d,]+ \(saved ~-?[\d,]+\)`)
 	c4ToolRun   = regexp.MustCompile(`"durationMs":\d+|"cwd":"[^"]*"`)
 )
 

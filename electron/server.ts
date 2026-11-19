@@ -99,6 +99,7 @@ import { buildTurnMaxOutputTokens, useGoTurnMaxOutputTokens } from './turn-max-o
 import { buildTurnAttemptCompletion, useGoTurnAttemptCompletion } from './turn-attempt-completion';
 import { buildTurnHistory, useGoTurnHistory } from './turn-history';
 import { hummingbirdGuidance, renderTurnHummingbirdContext, useGoTurnHummingbird } from './turn-hummingbird';
+import { decideTurnStartCompaction, useGoTurnCompactDecide } from './turn-compact-decide';
 import { buildTurnActivity, useGoTurnActivity } from './turn-activity';
 import { externalizeToolImageBase64, rehydrateCachedToolImages, slimMessageImagesForRenderer } from './rendererMessagePayload';
 import { MobileRelayClient, generateConnectCode } from './mobile-relay-client';
@@ -617,7 +618,6 @@ import { acpSessionManager, type ACPSessionConfig, type ACPToolExecutionResult }
 import { SubagentTranscriptReader } from './acp-subagent-transcript';
 import { bunSandbox, type BunExecutionConfig } from './bunSandbox';
 import {
-    shouldCompact,
     estimateTotalContextTokens,
     isOverflow,
     computeTotalContextTokens,
@@ -632,7 +632,6 @@ import {
     estimateModelMessagesTokens,
     getKeepIndexByTurns,
     getBudgetAwareKeepIndex,
-    findWithinTurnPartSplit,
     compactionTargetTokenLimit,
     wireToEstimateRatio,
     firstToolCallIdOfKeptTail,
@@ -3248,6 +3247,9 @@ if (GO_TURN_HISTORY_URL) useGoTurnHistory(GO_TURN_HISTORY_URL, GO_BRIDGE_SECRET)
 const GO_TURN_HUMMINGBIRD_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_HUMMINGBIRD_URL) || '';
 delete process.env.ALMA_GO_TURN_HUMMINGBIRD_URL;
 if (GO_TURN_HUMMINGBIRD_URL) useGoTurnHummingbird(GO_TURN_HUMMINGBIRD_URL, GO_BRIDGE_SECRET);
+const GO_TURN_COMPACT_DECIDE_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_COMPACT_DECIDE_URL) || '';
+delete process.env.ALMA_GO_TURN_COMPACT_DECIDE_URL;
+if (GO_TURN_COMPACT_DECIDE_URL) useGoTurnCompactDecide(GO_TURN_COMPACT_DECIDE_URL, GO_BRIDGE_SECRET);
 const GO_TURN_ACTIVITY_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_ACTIVITY_URL) || '';
 delete process.env.ALMA_GO_TURN_ACTIVITY_URL;
 if (GO_TURN_ACTIVITY_URL) useGoTurnActivity(GO_TURN_ACTIVITY_URL, GO_BRIDGE_SECRET);
@@ -24589,158 +24591,40 @@ ${memoryList}`;
                 // Key differences from old approach:
                 // 1. Uses isOverflow which reserves space for output (context - output_reserve)
                 // 2. Checks for summary flag to avoid re-compacting already compacted context
-                let shouldDoCompact = false;
                 const dbMessages = databaseService.getActivePathMessages(threadId);
 
-                // Mirror the context gauge (GET /context-usage): the last bubble that
-                // was generated on the CURRENT context is the wire truth. A compaction
-                // indicator persisted at turn end sits after the bubble it compacted,
-                // yet that bubble's last step already ran on the compacted context
-                // (liveTurnMessageId); a pre-request or manual compaction makes every
-                // earlier usage stale.
-                let lastCompactionIndex = -1;
-                for (let i = dbMessages.length - 1; i >= 0; i--) {
-                    if (dbMessages[i].metadata?.isCompactionIndicator) {
-                        lastCompactionIndex = i;
-                        break;
-                    }
-                }
-                const liveTurnMessageId = lastCompactionIndex >= 0 ? dbMessages[lastCompactionIndex].metadata?.liveTurnMessageId : undefined;
-                let lastAssistantUsage: TokenUsage | undefined;
-                let lastAssistantUsageMessageId: string | undefined;
-                let lastAssistantIsSummary = false;
-                for (let i = dbMessages.length - 1; i >= 0; i--) {
-                    const msg = dbMessages[i];
-                    if (msg.metadata?.isCompacted) continue;
-                    if (msg.metadata?.isCompactionIndicator) {
-                        // A summary with nothing measured after it: the usage-based
-                        // check has no anchor unless the summary came from a live turn.
-                        if (msg.id !== dbMessages[lastCompactionIndex]?.id || !liveTurnMessageId) {
-                            lastAssistantIsSummary = true;
-                            break;
-                        }
-                        continue;
-                    }
-                    if (msg.message.role === 'assistant') {
-                        const usage = msg.metadata?.usage;
-                        const generatedOnCurrentContext = lastCompactionIndex === -1 || i > lastCompactionIndex || msg.id === liveTurnMessageId;
-                        if (usage?.inputTokens && generatedOnCurrentContext) {
-                            lastAssistantUsage = {
-                                inputTokens: usage.inputTokens,
-                                outputTokens: usage.outputTokens ?? 0,
-                                cacheReadTokens: usage.cachedInputTokens ?? 0,
-                            };
-                            lastAssistantUsageMessageId = msg.message.id;
-                        }
-                        break;
-                    }
-                }
-
-                const threshold = autoCompactSettings.threshold || 80;
-                const estimatedCurrentCount = estimateTotalContextTokens(systemPrompt, messagesWithMemory) + toolDefinitionTokens;
-                let wireRatio = this.wireRatioFor(threadId);
-
-                // Avoid repeating the previous usage-based compaction immediately after a summary,
-                // but still honor the current request estimate. A large new user message or injected
-                // context can exceed the threshold even when the last assistant message is a summary.
-                if (lastAssistantIsSummary && !lastAssistantUsage) {
-                    const usagePercent = ((estimatedCurrentCount * wireRatio) / contextWindow) * 100;
-                    shouldDoCompact = usagePercent >= threshold;
-
-                    if (shouldDoCompact) {
-                        console.log(
-                            `[AutoCompact] Current request exceeds threshold after summary: ${usagePercent.toFixed(1)}% >= ${threshold}%, ` +
-                                `estimatedCurrentTokens=${estimatedCurrentCount}, contextWindow=${contextWindow}`
-                        );
-                    } else {
-                        console.log('[AutoCompact] Skipping pre-request check: last assistant message is already a compaction summary');
-                    }
-                } else if (lastAssistantUsage) {
-                    // Use actual API token count with threshold check
-                    const count = computeTotalContextTokens(
-                        lastAssistantUsage.inputTokens,
-                        lastAssistantUsage.outputTokens,
-                        lastAssistantUsage.cacheReadTokens
-                    );
-                    // The previous assistant usage is accurate, but it does not include
-                    // the current user message, dynamic context, memory injection, or
-                    // prompt growth for this turn. Anchor on the measured usage and add
-                    // an estimate of only what was appended since that request; the
-                    // pure heuristic over-counts prose and tool output by 10-30%, which
-                    // used to trigger a whole compaction (and a summary call) on a
-                    // request the provider would have accepted with room to spare.
-                    const anchorIndex = lastAssistantUsageMessageId ? messagesWithMemory.findIndex(message => message.id === lastAssistantUsageMessageId) : -1;
-                    const appendedSinceMeasured = anchorIndex >= 0 ? messagesWithMemory.slice(anchorIndex + 1) : undefined;
-                    if (anchorIndex >= 0) {
-                        // The same request both ways: the provider's count vs our estimate
-                        // of the rows it carried plus the prompt and tool definitions.
-                        const estimatedAtAnchor = estimateTotalContextTokens('', messagesWithMemory.slice(0, anchorIndex + 1)) + fixedOverheadTokens;
-                        wireRatio = wireToEstimateRatio(count, estimatedAtAnchor);
-                        this.rememberWireRatio(threadId, wireRatio);
-                    }
-                    const effectiveCount = appendedSinceMeasured
-                        ? count + estimateTotalContextTokens('', appendedSinceMeasured) + 50
-                        : Math.max(count, estimatedCurrentCount);
-                    const usagePercent = (effectiveCount / contextWindow) * 100;
-
-                    // Trigger compaction if usage exceeds threshold
-                    shouldDoCompact = usagePercent >= threshold;
-
-                    // Anti-thrash: this usage is the REAL size of the request that ran
-                    // AFTER the previous compaction. If it is still over the threshold,
-                    // compaction cannot bring this thread under — the steady state
-                    // (system prompt + tools + kept turns + summary) is simply bigger
-                    // than threshold% of this window. Re-compacting every send only
-                    // burns an LLM call and flashes "Compacting…" at the user.
-                    const thrash = this.compactionThrashState.get(threadId);
-                    if (thrash?.phase === 'verify') {
-                        if ((count / contextWindow) * 100 >= threshold) {
-                            this.compactionThrashState.set(threadId, { phase: 'suspended' });
-                            shouldDoCompact = false;
-                            console.warn(
-                                `[AutoCompact] Post-compaction usage is still ${((count / contextWindow) * 100).toFixed(1)}% >= ${threshold}% — ` +
-                                    `steady-state context exceeds the threshold for this window; suspending usage-triggered auto-compaction for thread ${threadId}`
-                            );
-                        } else {
-                            this.compactionThrashState.delete(threadId);
-                        }
-                    } else if (thrash?.phase === 'suspended') {
-                        // Recover only when usage falls CLEARLY below the threshold
-                        // (something structural changed: turns deleted, bigger window,
-                        // manual compact, smaller prompt).
-                        if (usagePercent < threshold - 10) {
-                            this.compactionThrashState.delete(threadId);
-                        } else {
-                            shouldDoCompact = false;
-                        }
-                    }
-
-                    console.log(
-                        `[AutoCompact] Pre-request check: ${usagePercent.toFixed(1)}% of ${contextWindow} ` +
-                            `(measured ${count} from ${lastAssistantUsageMessageId ?? 'last assistant'}` +
-                            (appendedSinceMeasured ? ` + ${appendedSinceMeasured.length} appended message(s)` : ', no anchor in this request') +
-                            `; heuristic ${estimatedCurrentCount}, wire/estimate ${wireRatio.toFixed(2)}); threshold ${threshold}%${shouldDoCompact ? ' exceeded' : ''}`
-                    );
-                } else {
-                    // No previous usage data, fall back to character-based estimation with threshold
-                    shouldDoCompact = shouldCompact(systemPrompt, messagesWithMemory, contextWindow, threshold);
-                }
-
-                // Churn guard: right after a compaction the history may hold nothing
-                // meaningfully compactable (e.g. only the summary + the current turn).
-                // Re-running compaction then just flashes a new "Context Compacted"
-                // result at the user on every send without freeing any tokens.
-                if (shouldDoCompact) {
-                    const prospectiveTarget = compactionTargetTokenLimit(contextWindow, fixedOverheadTokens, wireRatio);
-                    const prospectiveKeepIndex = getBudgetAwareKeepIndex(messagesWithMemory, configuredKeepRecentMessages, prospectiveTarget);
-                    // A thread whose very first turn is one giant agentic assistant row
-                    // has keepIndex 0 but IS compactable inside that row (PM-248); only
-                    // skip when compactContext itself would have nothing to fold.
-                    if (prospectiveKeepIndex <= 0 && !findWithinTurnPartSplit(messagesWithMemory, prospectiveKeepIndex, prospectiveTarget)) {
-                        shouldDoCompact = false;
-                        console.log('[AutoCompact] Skipping: nothing compactable before the keep boundary');
-                    }
-                }
+                // The usage-anchored estimate against the threshold, the wire ratio,
+                // the anti-thrash state and the churn guard (turn-compact-decide.ts;
+                // go-bridge(compactdecide): decided in Go when Go decides the same).
+                const thrashPhase = this.compactionThrashState.get(threadId)?.phase ?? null;
+                const decision = await decideTurnStartCompaction({
+                    threadId,
+                    rows: dbMessages.map(row => ({
+                        id: row.id,
+                        uiId: row.message.id,
+                        role: row.message.role,
+                        metadata: {
+                            isCompacted: row.metadata?.isCompacted,
+                            isCompactionIndicator: row.metadata?.isCompactionIndicator,
+                            liveTurnMessageId: row.metadata?.liveTurnMessageId,
+                            usage: row.metadata?.usage,
+                        },
+                    })),
+                    messages: messagesWithMemory,
+                    systemPrompt,
+                    toolDefinitionTokens,
+                    fixedOverheadTokens,
+                    contextWindow,
+                    threshold: autoCompactSettings.threshold || 80,
+                    configuredKeepRecentMessages,
+                    wireRatio: this.wireRatioFor(threadId),
+                    thrash: thrashPhase,
+                });
+                const wireRatio = decision.wireRatio;
+                if (decision.rememberWireRatio) this.rememberWireRatio(threadId, wireRatio);
+                if (decision.thrash === 'suspended') this.compactionThrashState.set(threadId, { phase: 'suspended' });
+                else if (decision.thrash === 'delete') this.compactionThrashState.delete(threadId);
+                const shouldDoCompact = decision.shouldCompact;
 
                 // Check if we should compact
                 if (shouldDoCompact) {
