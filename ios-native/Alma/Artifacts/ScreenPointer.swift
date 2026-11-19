@@ -131,66 +131,6 @@ private struct ArrowShape: Shape {
     }
 }
 
-/// Mouse mode's scroll strip: a rail along the picture's right edge that
-/// one finger slides on to scroll at the pointer, as a laptop trackpad's
-/// edge does. Two fingers anywhere still scroll; the strip is there to be
-/// seen, and for a hand that holds the phone with the other.
-struct ScreenScrollStrip: View {
-    let live: ScreenLiveModel
-    /// Mac points per point of finger travel at the picture's scale.
-    let k: CGFloat
-    @State private var last: CGFloat?
-    @State private var active = false
-
-    static let width: CGFloat = 30
-    /// A short rail covers a long page: each point of travel goes this far.
-    static let gain: CGFloat = 2.5
-
-    var body: some View {
-        Capsule()
-            .fill(Color.white.opacity(active ? 0.7 : 0.35))
-            .frame(width: 4)
-            .padding(.vertical, 14)
-            .frame(width: 14)
-            .background(Capsule().fill(Color.black.opacity(active ? 0.4 : 0.22)))
-            .padding(.vertical, 12)
-            .frame(width: Self.width)
-            .frame(maxHeight: .infinity)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { v in
-                        if !active {
-                            active = true
-                            Haptics.selection()
-                        }
-                        let y = v.location.y
-                        if let last, y != last {
-                            live.scroll(at: live.cursor, by: CGVector(dx: 0, dy: -(y - last) * k * Self.gain))
-                        }
-                        last = y
-                    }
-                    .onEnded { _ in
-                        last = nil
-                        active = false
-                    }
-            )
-            .animation(.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.15), value: active)
-            .accessibilityElement()
-            .accessibilityLabel("Scroll")
-            .accessibilityAdjustableAction { direction in
-                // A notch of a wheel, as the content moving under the fingers.
-                let notch: CGFloat = 120
-                switch direction {
-                case .increment: live.scroll(at: live.cursor, by: CGVector(dx: 0, dy: notch))
-                case .decrement: live.scroll(at: live.cursor, by: CGVector(dx: 0, dy: -notch))
-                @unknown default: break
-                }
-            }
-            .accessibilityIdentifier("screen.scrollStrip")
-    }
-}
-
 /// Touch or mouse: shows the mode in use, lit while it is the mouse.
 struct ScreenMouseModeButton: View {
     let live: ScreenLiveModel

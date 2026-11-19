@@ -261,6 +261,7 @@ final class ScreenLiveModel: Identifiable {
                 if !UserDefaults.standard.bool(forKey: Self.mouseHintKey) { showMouseHint() }
             } else {
                 dismissMouseHint()
+                scrollInfo = nil
             }
         }
     }
@@ -339,6 +340,16 @@ final class ScreenLiveModel: Identifiable {
     /// the latest position winning.
     @ObservationIgnored private var movePending = false
     @ObservationIgnored private var lastMoveSent: CFTimeInterval = 0
+    /// The scrollbar under the pointer on the computer (mouse mode), for
+    /// the edge strip to mirror; nil while none is known, and the strip is
+    /// a trackpad's edge. Only the strip reads it.
+    private(set) var scrollInfo: ScreenScrollInfo?
+    /// Scrolling not yet sent: like moves, at most one message a frame
+    /// (~60 a second), the steps between added up and the last target kept.
+    @ObservationIgnored private var scrollAt: CGPoint?
+    @ObservationIgnored private var scrollTarget: Double?
+    @ObservationIgnored private var lastScrollSent: CFTimeInterval = 0
+    @ObservationIgnored private var scrollFlush: Task<Void, Never>?
     @ObservationIgnored private var moveFlush: Task<Void, Never>?
 
     init(app: AppModel) {
@@ -887,7 +898,7 @@ final class ScreenLiveModel: Identifiable {
             // A clean status clears a complaint from before, such as the
             // ask to approve sharing, so it isn't shown as a failure later.
             lastError = json["error"]?.string ?? (bound ? nil : lastError)
-            if !bound { frame = nil }
+            if !bound { frame = nil; scrollInfo = nil }
             if bound { requestRTC() }
             if bound { sendMouseMode() }
             if bound, frame == nil, DevFlags.screenFakeFrame { seedFakeFrame() }
@@ -918,6 +929,9 @@ final class ScreenLiveModel: Identifiable {
             noteFocus(json)
         case "pointer":
             phoneDrawsPointer = json["phone"]?.bool ?? false
+        case "scroll_info":
+            let info = ScreenScrollInfo(json)
+            if info != scrollInfo { scrollInfo = info }
         case "cursor":
             if let shape = ScreenCursorShape(json), shape.id != cursorShape?.id { cursorShape = shape }
         case "error":
@@ -1193,12 +1207,14 @@ final class ScreenLiveModel: Identifiable {
     /// A tap lands as a left click (two quick ones make a double click on
     /// the Mac, which counts them itself).
     func click(at p: CGPoint) {
+        flushScroll()
         dropPendingMove()
         guard let (x, y) = fraction(p) else { return }
         send(["type": "pointer", "action": "click", "x": x, "y": y])
     }
 
     func rightClick(at p: CGPoint) {
+        flushScroll()
         dropPendingMove()
         guard let (x, y) = fraction(p) else { return }
         send(["type": "pointer", "action": "right", "x": x, "y": y])
@@ -1265,6 +1281,7 @@ final class ScreenLiveModel: Identifiable {
 
     /// The button goes down at `p` (a drag starting).
     func pointerDown(at p: CGPoint) {
+        flushScroll()
         dropPendingMove()
         guard let (x, y) = fraction(p) else { return }
         send(["type": "pointer", "action": "down", "x": x, "y": y])
@@ -1284,18 +1301,58 @@ final class ScreenLiveModel: Identifiable {
     /// In mouse mode the direction is the reader's (Settings → Advanced →
     /// Natural scrolling): off, the content moves against the fingers, as a
     /// mouse wheel's does. Touch mode always drags the picture directly.
+    ///
+    /// Steps add up and go at most once a frame: one message per finger
+    /// update (up to 120 a second) used to queue up on the computer and
+    /// keep it scrolling after the finger had stopped.
     func scroll(at p: CGPoint, by d: CGVector) {
-        guard let (x, y) = fraction(p) else { return }
+        guard displaySize.width > 0, displaySize.height > 0 else { return }
         let sign: CGFloat = mouseMode && !Self.naturalScroll ? -1 : 1
         // `d` arrives as the page's scroll delta (finger drag reversed);
         // the Mac wants the finger's own movement.
         scrollRemainder.dx -= d.dx * sign
         scrollRemainder.dy -= d.dy * sign
+        scrollAt = p
+        scheduleScrollFlush()
+    }
+
+    /// The mirrored scrollbar: the scroll area under the pointer to
+    /// `value` (0 top … 1 bottom). The latest target of a frame wins.
+    func scroll(to value: Double) {
+        guard displaySize.width > 0, displaySize.height > 0 else { return }
+        scrollTarget = min(max(value, 0), 1)
+        scrollAt = cursor
+        scheduleScrollFlush()
+    }
+
+    private func scheduleScrollFlush() {
+        let wait = lastScrollSent + 1.0 / 60 - CACurrentMediaTime()
+        if wait <= 0 {
+            flushScroll()
+        } else if scrollFlush == nil {
+            scrollFlush = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(wait))
+                guard !Task.isCancelled else { return }
+                self?.flushScroll()
+            }
+        }
+    }
+
+    private func flushScroll() {
+        scrollFlush?.cancel()
+        scrollFlush = nil
+        guard let p = scrollAt, let (x, y) = fraction(p) else { return }
+        if let target = scrollTarget {
+            scrollTarget = nil
+            lastScrollSent = CACurrentMediaTime()
+            send(["type": "scroll_to", "x": x, "y": y, "value": .number((target * 100_000).rounded() / 100_000)])
+        }
         let dx = scrollRemainder.dx.rounded(.towardZero)
         let dy = scrollRemainder.dy.rounded(.towardZero)
         guard dx != 0 || dy != 0 else { return }
         scrollRemainder.dx -= dx
         scrollRemainder.dy -= dy
+        lastScrollSent = CACurrentMediaTime()
         send(["type": "scroll", "x": x, "y": y, "dx": .number(dx), "dy": .number(dy)])
     }
 
