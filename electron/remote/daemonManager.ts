@@ -17,6 +17,13 @@ const DAEMON_VERSION = createHash('sha256').update(daemonSource).digest('hex').s
 const REMOTE_DAEMON_PATH = `"$HOME"/.cache/alma/alma-remote-daemon-${DAEMON_VERSION}.mjs`;
 const CALL_TIMEOUT_MS = 60_000;
 
+// Where the daemon's runtime is looked for. `sh -lc` reads the login profile
+// only, so a node from nvm/fnm/volta/mise/asdf (set up in .bashrc/.zshrc)
+// was invisible and the host was reported as having none (Discord: soulz):
+// PATH first, then the usual install places (newest nvm/fnm version last
+// wins), then what the user's own interactive shell finds.
+const FIND_RUNTIME = `RUNTIME=$(command -v node || command -v bun); if [ -z "$RUNTIME" ]; then for c in /usr/local/bin/node /opt/homebrew/bin/node /snap/bin/node "$HOME"/.volta/bin/node "$HOME"/.bun/bin/bun "$HOME"/.asdf/shims/node "$HOME"/.local/share/mise/shims/node "$HOME"/.asdf/installs/nodejs/*/bin/node "$HOME"/.local/share/mise/installs/node/*/bin/node "$HOME"/.local/share/fnm/node-versions/*/installation/bin/node "$HOME"/.fnm/node-versions/*/installation/bin/node "$HOME"/.nvm/versions/node/*/bin/node; do [ -x "$c" ] && RUNTIME=$c; done; fi; if [ -z "$RUNTIME" ] && [ -n "$SHELL" ]; then RUNTIME=$("$SHELL" -ic 'command -v node || command -v bun' </dev/null 2>/dev/null | tail -n 1); case "$RUNTIME" in /*) [ -x "$RUNTIME" ] || RUNTIME= ;; *) RUNTIME= ;; esac; fi`;
+
 export interface DaemonError extends Error {
     code?: string;
 }
@@ -101,7 +108,7 @@ class RemoteDaemon {
     private async startOnce(): Promise<void> {
         await this.ensureUploaded();
         const host = getRemoteHost(this.hostId);
-        const runScript = `RUNTIME=$(command -v node || command -v bun) || { echo __ALMA_NO_RUNTIME__ >&2; exit 95; }; exec "$RUNTIME" ${REMOTE_DAEMON_PATH} --stdio`;
+        const runScript = `${FIND_RUNTIME}; [ -n "$RUNTIME" ] || { echo __ALMA_NO_RUNTIME__ >&2; exit 95; }; exec "$RUNTIME" ${REMOTE_DAEMON_PATH} --stdio`;
         const child = spawn(sshBin(), [...buildSshArgs(host), host.sshTarget, `sh -lc ${shq(runScript)}`], {
             stdio: ['pipe', 'pipe', 'pipe'],
             windowsHide: true,
