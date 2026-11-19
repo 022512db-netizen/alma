@@ -317,9 +317,16 @@ func (a *App) sbProjBuild() {
 		gi := group(rid, rws)
 		groups[gi].threads = append(groups[gi].threads, ti)
 	}
+	// While the list keeps to some projects (ux39), the others' threads are
+	// left out above; a group for each of them would read as an empty
+	// project, so only the projects in scope get one.
+	scoped := a.ux39ScopeKey() != ""
 	for i := range s.workspaces {
 		ws := &s.workspaces[i]
 		if ws.IsTemporary || ws.IsWorktree || hidden(ws.ID) || root(ws.ID) != ws.ID {
+			continue
+		}
+		if scoped && !a.ux39In(ws.ID) {
 			continue
 		}
 		group(ws.ID, ws)

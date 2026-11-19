@@ -48,3 +48,38 @@ func TestUx25IdleProjects(t *testing.T) {
 		t.Fatalf("one empty project folded: %v", heads)
 	}
 }
+
+// With the list kept to one project, the other projects are left out, not
+// shown (and folded) as empty ones: their threads are only out of scope
+// (Discord: Been, "9 个空项目").
+func TestUx39ScopeHidesOtherProjects(t *testing.T) {
+	a := New()
+	a.settingsTree = map[string]any{}
+	old := time.Now().Add(-72 * time.Hour).UTC().Format(time.RFC3339)
+	ws := func(id, name string) api.Workspace { return api.Workspace{ID: id, Name: name, CreatedAt: old} }
+	a.sb.workspaces = []api.Workspace{ws("a", "Alpha"), ws("b", "Beta"), ws("c", "Gamma"), ws("e", "Eps")}
+	wa, wb, wc := "a", "b", "c"
+	a.threads = []api.Thread{
+		{ID: "t1", Title: "One", WorkspaceID: &wa, UpdatedAt: old},
+		{ID: "t2", Title: "Two", WorkspaceID: &wb, UpdatedAt: old},
+		{ID: "t3", Title: "Three", WorkspaceID: &wc, UpdatedAt: old},
+	}
+	a.threadsReady = true
+	defer func() { ux39Scope, ux39Loaded = "", false }()
+	ux39Scope, ux39Loaded = "a", true
+	a.sb.projKey = sbProjKey{}
+	a.sb.proj.rev++
+	a.sbProjBuild()
+	var heads []string
+	for _, it := range a.sb.projItems {
+		switch it.kind {
+		case sbPKHeader:
+			heads = append(heads, a.sb.proj.groups[it.g].id)
+		case sbPKIdleFold:
+			t.Fatalf("projects out of scope folded as %d empty ones", it.hidden)
+		}
+	}
+	if len(heads) != 1 || heads[0] != "a" {
+		t.Fatalf("headers %v, want only a", heads)
+	}
+}
