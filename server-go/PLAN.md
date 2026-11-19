@@ -13171,7 +13171,9 @@ Ranked (value ÷ size), for "Node only when a plugin needs it":
 4. **personal-host (1995), refs-effect (1124), crystal (961),
    threads-rt (776)**: Node-held runtime state for the personal agent,
    refs effects, Crystal and the threads realtime fan-out; each a group
-   port of its own.
+   port of its own. personal-host's two read ops (threadExists,
+   threadMetadata: 1780 of its ~2000 calls) are now Go DB reads
+   ("personal-host thread reads in Go" below); the rest is costed there.
 5. **recipes (28), taskresolve (4)**: recipe evaluation and the
    plugin-auth check; small, low traffic.
 6. **Stays in Node (3):** plugin tools/hooks/providers, ACP, local ML
@@ -13773,3 +13775,39 @@ stack size exceeded": core.ts checkFiles ran /^data:([^;,]+);base64,([A-Za-z0-9+
 over the 11M-character over-limit image; fixed with a linear scan,
 inlineBase64Payload, see "Team host listener: submit writes in Go"),
 VisionPastedImageDeepSeekChat (go-only path).
+
+## personal-host thread reads in Go (2026-11-20, Node a93035f74)
+
+Cost of the four Node-held groups, from one full go-mode run on WSL
+(a temporary per-op tally on `/__alma_go/*`) and reading their handlers:
+
+| Group | Calls (inventory) | What the calls are | Cost to port |
+| --- | --- | --- | --- |
+| personal-host | 1995 | threadExists 1247, threadMetadata 533, stateChanged 141, cron 42, smallText 8, costOf 5, the rest ≤ 3 each | threadExists/threadMetadata: one `chat_threads` read each, smallest. stateChanged is a Node broadcast; cron/smallText reach Node runtimes |
+| refs-effect | 1124 | resolve-cache invalidation and a `/ws/threads` broadcast | Small handler, but the broadcast is on Node's `/ws/threads` hub, so it waits for the hub (postmortem 012) |
+| crystal | 961 | turns, brief material, small text, local embeddings | embed-local stays in Node (transformers.js); the rest needs the model plumbing |
+| threads-rt | 776 | a grab bag of thread runtime ops | Many unrelated ops, each its own port |
+
+So the first piece is personal-host's two reads: 1780 of its ~2000 calls,
+no broadcast, no runtime state.
+
+- `personal.NodeHost` gets `DB`; `ThreadExists`/`ThreadMetadata` read
+  `SELECT title, metadata FROM chat_threads WHERE id = ?`. ThreadMetadata
+  is Node's `{ ...(t.metadata ?? {}), title: t.title }` over drizzle's
+  JSON.parse: an object is copied in JSON.parse key order and `title` set
+  in place (spread then assignment keeps an existing key's position);
+  NULL, JSON null, a number or a bool give `{title}`.
+- It asks Node instead (the old op) where the copy is not plain or Node
+  would throw: metadata that is a JSON string or array (spread adds index
+  keys), metadata that is not JSON, and any DB error.
+- Kill switch `ALMA_NODE_PERSONAL_THREAD_READS=1`: both ops go to Node.
+- Tests: `internal/personal/threadreads_test.go` (key order, a stored
+  `title` key, NULL/null/number, a NULL title, the three fallbacks, a
+  missing thread, the kill switch). `TestCtPersonalPastMain` now checks
+  the past thread's title against `GET /api/threads/:id`.
+- Results (WSL ubuntu-wsl): TestCtPersonal* node ×2, go ×3, go-proxy,
+  and go with the kill switch all pass (the same set passed on mac1
+  before the title assertion was added); go vet and `-race` on the
+  package pass on mac1. Sabotage: appending "!" to the Go title makes
+  TestCtPersonalPastMain fail ("past title: … ct thread-…!").
+

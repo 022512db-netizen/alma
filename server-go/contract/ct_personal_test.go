@@ -127,6 +127,10 @@ func TestCtPersonalPastMain(t *testing.T) {
 	if len(threads) == 0 || dig(threads[0].(map[string]any), "threadId") != first {
 		t.Fatalf("past: newest first should be %s: %v", first, got)
 	}
+	// The title is the thread's own (the host's threadMetadata read).
+	if want := dig(c.get("/api/threads/"+esc(first)).Want(200).Obj(), "title"); dig(threads[0].(map[string]any), "title") != want {
+		t.Fatalf("past title: %v, want %v", threads[0], want)
+	}
 	// Made main again, it leaves the list and the one it replaces joins it.
 	c.put("/api/personal/main", map[string]any{"threadId": first}).Want(200)
 	threads, _ = c.get("/api/personal/past").Want(200).Obj()["threads"].([]any)

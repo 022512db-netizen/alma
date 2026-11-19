@@ -917,7 +917,7 @@ func New(cfg Config) *Server {
 		}}
 	s.Activity.Register(r)
 	// B86b: the personal agent; Node's GoPersonalAgent starts it (op start).
-	s.Personal = &personal.Service{Node: &personal.NodeHost{Call: s.Bridge.Personal}}
+	s.Personal = &personal.Service{Node: &personal.NodeHost{Call: s.Bridge.Personal, DB: s.DB}}
 	s.Personal.Register(r)
 	(&vitals.Service{}).Register(r)
 	if r.Enabled(iabhost.Group) {

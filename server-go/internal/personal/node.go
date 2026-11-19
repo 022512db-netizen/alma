@@ -2,9 +2,12 @@ package personal
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"io"
 	"log"
 	"net/http"
+	"os"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -20,6 +23,62 @@ const NodeBridgePath = "/__alma_go/personal-node"
 // TS agent. Call is nodebridge.Client.Personal (long: no timeout).
 type NodeHost struct {
 	Call func(ctx context.Context, body any, long bool) (any, error)
+	// DB, when set, answers ThreadExists and ThreadMetadata here (Node's
+	// lambdas are plain chat_threads reads); ThreadReadsEnv=1 keeps them
+	// in Node.
+	DB func() *sql.DB
+}
+
+// ThreadReadsEnv is the kill switch for the Go thread reads.
+const ThreadReadsEnv = "ALMA_NODE_PERSONAL_THREAD_READS"
+
+// threadRow reads the thread's title and raw metadata; ok false sends the
+// op to Node (no DB, the switch, a read error).
+func (h *NodeHost) threadRow(ctx context.Context, id string) (found bool, title sql.NullString, meta sql.NullString, ok bool) {
+	if h.DB == nil || os.Getenv(ThreadReadsEnv) == "1" {
+		return false, title, meta, false
+	}
+	db := h.DB()
+	if db == nil {
+		return false, title, meta, false
+	}
+	err := db.QueryRowContext(ctx, `SELECT title, metadata FROM chat_threads WHERE id = ?`, id).Scan(&title, &meta)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, title, meta, true
+	}
+	if err != nil {
+		return false, title, meta, false
+	}
+	return true, title, meta, true
+}
+
+// threadMeta is Node's `{ ...(t.metadata ?? {}), title: t.title }` over
+// drizzle's JSON.parse of the column; ok false where the spread is not a
+// plain copy (a string or array spreads its indices) or the text is not
+// JSON (drizzle throws; Node answers its error).
+func threadMeta(title, meta sql.NullString) (*jsonx.Object, bool) {
+	out := jsonx.NewObject()
+	if meta.Valid {
+		v, err := jsonx.Parse([]byte(meta.String))
+		if err != nil {
+			return nil, false
+		}
+		switch m := v.(type) {
+		case *jsonx.Object:
+			for _, k := range m.Keys() {
+				out.Set(k, m.Val(k))
+			}
+		case nil, bool, float64:
+		default:
+			return nil, false
+		}
+	}
+	if title.Valid {
+		out.Set("title", title.String)
+	} else {
+		out.Set("title", nil)
+	}
+	return out, true
 }
 
 func (h *NodeHost) op(ctx context.Context, name string, long bool, kv ...any) (any, error) {
@@ -42,10 +101,21 @@ func (h *NodeHost) str(ctx context.Context, name string, kv ...any) string {
 }
 
 func (h *NodeHost) ThreadExists(ctx context.Context, id string) bool {
+	if found, _, _, ok := h.threadRow(ctx, id); ok {
+		return found
+	}
 	return h.quick(ctx, "threadExists", "threadId", id) == true
 }
 
 func (h *NodeHost) ThreadMetadata(ctx context.Context, id string) *jsonx.Object {
+	if found, title, meta, ok := h.threadRow(ctx, id); ok {
+		if !found {
+			return nil
+		}
+		if o, ok := threadMeta(title, meta); ok {
+			return o
+		}
+	}
 	o, _ := jsonx.AsObject(h.quick(ctx, "threadMetadata", "threadId", id))
 	return o
 }
