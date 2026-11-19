@@ -234,6 +234,8 @@ export interface PreparedTurnRequest {
     systemWithCache: SystemModelMessage[];
     /** go-bridge(turnpromptcache): prepare left the cache markers (modelMessages, systemWithCache) to Go. */
     promptCacheInGo?: boolean;
+    /** go-bridge(turnthoughtsig): prepare left a Gemini image model's thought signatures to Go. */
+    thoughtSignaturesInGo?: boolean;
     isGeminiTextModel: boolean;
     completionRecovery: CompletionRecovery;
     hasCalledOtherToolsInSession: boolean;

@@ -773,6 +773,7 @@ function preparedForWire(prepared: PreparedTurnRequest, perfOffsetMs: number, ap
         ...(applyCompaction ? { compactionArchive: { root: compactionArchiveRoot(), enabled: compactionArchiveEnabled() } } : {}),
         isGeminiTextModel: prepared.isGeminiTextModel,
         promptCacheInGo: prepared.promptCacheInGo === true,
+        thoughtSignaturesInGo: prepared.thoughtSignaturesInGo === true,
         hasCalledOtherToolsInSession: prepared.hasCalledOtherToolsInSession,
         isAcpProvider: prepared.isAcpProvider,
         maxOutputTokens: prepared.maxOutputTokens ?? null,

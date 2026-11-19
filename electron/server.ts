@@ -3245,6 +3245,9 @@ if (GO_TURN_ACTIVITY_URL) useGoTurnActivity(GO_TURN_ACTIVITY_URL, GO_BRIDGE_SECR
 // go-bridge(turnpromptcache): a Go-driven turn's cache markers are placed by Go (turns/promptcache.go).
 const GO_TURN_PROMPT_CACHE = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_PROMPT_CACHE === '1';
 delete process.env.ALMA_GO_TURN_PROMPT_CACHE;
+// go-bridge(turnthoughtsig): a Go-driven Gemini image turn's thought signatures are Go's (turns/thoughtsig.go).
+const GO_TURN_THOUGHT_SIGNATURES = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_THOUGHT_SIGNATURES === '1';
+delete process.env.ALMA_GO_TURN_THOUGHT_SIGNATURES;
 const GO_TURN_CHANNEL_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_CHANNEL_URL) || '';
 delete process.env.ALMA_GO_TURN_CHANNEL_URL;
 if (GO_TURN_CHANNEL_URL) useGoTurnChannel(GO_TURN_CHANNEL_URL, GO_BRIDGE_SECRET);
@@ -25255,11 +25258,16 @@ Never:
 </hummingbird_context_guidance>`;
         }
 
+        // go-bridge(turnthoughtsig): a Go-driven Gemini image turn's thought
+        // signatures are injected by Go (turns/thoughtsig.go), after the markers;
+        // streamTurn injects them if Node ends up running it.
+        const isGeminiImageModel = (provider?.type === 'google' || pluginSdkType === 'google') && modelSupportsImageOutput;
+        const thoughtSignaturesInGo = attempt.goDriven === true && GO_TURN_THOUGHT_SIGNATURES && isGeminiImageModel;
         // go-bridge(turnpromptcache): a Go-driven turn leaves the markers to Go
         // (applyDeferredPromptCache places them if Node ends up running it). A
-        // Gemini image model's keep their place before the thought signatures below.
-        const promptCacheInGo =
-            attempt.goDriven === true && GO_TURN_PROMPT_CACHE && !((provider?.type === 'google' || pluginSdkType === 'google') && modelSupportsImageOutput);
+        // Gemini image model's keep their place before the thought signatures below,
+        // so they go to Go only with the signatures.
+        const promptCacheInGo = attempt.goDriven === true && GO_TURN_PROMPT_CACHE && (!isGeminiImageModel || thoughtSignaturesInGo);
         let systemWithCache: SystemModelMessage[] = [];
         if (!promptCacheInGo) {
             modelMessages = applyCaching(modelMessages, effectiveProviderType);
@@ -25279,7 +25287,7 @@ Never:
         // when using models with thinking enabled (which includes image generation models)
         // See: https://ai.google.dev/gemini-api/docs/thought-signatures
         // Also apply to plugin providers with Google SDK type
-        if ((provider?.type === 'google' || pluginSdkType === 'google') && modelSupportsImageOutput) {
+        if (isGeminiImageModel && !thoughtSignaturesInGo) {
             modelMessages = this.injectThoughtSignaturesForGemini(modelMessages);
             console.log(`[ThoughtSignature] Injected dummy thought signatures for Gemini image generation model: ${modelId}`);
         }
@@ -25440,6 +25448,7 @@ Never:
             sanitizeStatelessResponseMessages,
             systemWithCache,
             promptCacheInGo,
+            thoughtSignaturesInGo,
             isGeminiTextModel,
             completionRecovery,
             hasCalledOtherToolsInSession,
@@ -26615,6 +26624,10 @@ Never:
      */
     private async streamTurn(turn: TurnContext, attempt: TurnAttempt, prepared: PreparedTurnRequest): Promise<StreamTurnOutcome | null> {
         if (prepared.promptCacheInGo) prepared = applyDeferredPromptCache(prepared);
+        if (prepared.thoughtSignaturesInGo) {
+            prepared = { ...prepared, modelMessages: this.injectThoughtSignaturesForGemini(prepared.modelMessages), thoughtSignaturesInGo: false };
+            console.log(`[ThoughtSignature] Injected dummy thought signatures for Gemini image generation model: ${prepared.modelId}`);
+        }
         const { threadId, model, opts } = turn;
         const {
             providerId,

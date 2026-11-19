@@ -326,6 +326,7 @@ type TurnPrepareResponse struct {
 	CompactOverhead              *CompactOverhead `json:"compactOverhead,omitempty"`
 	IsGeminiTextModel            bool             `json:"isGeminiTextModel,omitempty"`
 	PromptCacheInGo              bool             `json:"promptCacheInGo,omitempty"`
+	ThoughtSignaturesInGo        bool             `json:"thoughtSignaturesInGo,omitempty"`
 	HasCalledOtherToolsInSession bool             `json:"hasCalledOtherToolsInSession,omitempty"`
 	IsAcpProvider                bool             `json:"isAcpProvider,omitempty"`
 	MaxOutputTokens              *float64         `json:"maxOutputTokens,omitempty"`

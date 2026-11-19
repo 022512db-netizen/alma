@@ -10870,6 +10870,25 @@ handed back to /turn/tool.
   Contract: ct_turn_history_test.go (an imported history with every case
   above on Anthropic, Anthropic with vision, and a no-vision chat
   provider; the provider request's history).
+- turn/prepare, eighteenth piece: Gemini image models' thought signatures
+  (go-bridge(turnthoughtsig), from Node 20dae1ea0). No bridge call: Go puts
+  ALMA_GO_TURN_THOUGHT_SIGNATURES=1 in Node's env
+  (turns.ThoughtSignaturesChildEnv), and a goDriven prepare for a google
+  model with image output leaves injectThoughtSignaturesForGemini out and
+  sends thoughtSignaturesInGo; the runner gives every text / image / file
+  part of a user or assistant message with array content
+  providerOptions.google.thoughtSignature (the dummy), unless it has a
+  truthy one, after the prompt-cache markers as prepare did
+  (turns/thoughtsig.go). The prompt-cache markers of such a turn now go to
+  Go only together with the signatures (the order markers → signatures
+  holds either way). A prepare Node ends up running (fallback) injects them
+  at streamTurn's start, after applyDeferredPromptCache. Stays in Node: the
+  other call site (convertChatCompletionMessages, the OpenAI-compatible
+  /api/chat/completions path)
+  and every non-goDriven prepare. ALMA_NODE_TURN_THOUGHT_SIGNATURES=1 keeps
+  it in Node. Contract: ct_turn_thoughtsig_test.go (an imported history on
+  a google image-output model and a text-only control; every content
+  part's keys and signature).
 - compact, first piece: a Go turn's mid-turn step answers `none` itself
   (turns/compact_gate.go) instead of POSTing /turn/compact on every step.
   With the previous step's usage known, prepareStepCompaction's first

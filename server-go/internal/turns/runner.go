@@ -822,6 +822,11 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		instructions = ai.InstructionsMessages(sys...)
 		log.Printf("[PromptCache] Applied cache markers for %s provider (system: %d part(s), messages: last 2 marked)", p.EffectiveProviderType, len(sys))
 	}
+	if p.ThoughtSignaturesInGo {
+		// go-bridge(turnthoughtsig): prepare's injectThoughtSignaturesForGemini, after the markers.
+		current = injectThoughtSignaturesForGemini(current)
+		log.Printf("[ThoughtSignature] Injected dummy thought signatures for Gemini image generation model: %s (Go)", p.ModelID)
+	}
 	var providerOptions provider.ProviderOptions
 	if len(p.ProviderOptions) > 0 && string(p.ProviderOptions) != "null" {
 		if err := json.Unmarshal(p.ProviderOptions, &providerOptions); err != nil {
