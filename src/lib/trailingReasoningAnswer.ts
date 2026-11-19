@@ -9,6 +9,27 @@ function hasText(part: Part): boolean {
 }
 
 /**
+ * A Claude thinking block: reasoning that carries an Anthropic signature or a
+ * redacted payload. Claude never answers in thinking — the text is a summary
+ * of its private reasoning ("I'm checking…, I'm weighing…"), so it is never an
+ * answer to promote.
+ */
+function isClaudeThinking(part: Part): boolean {
+    for (const key of ['providerMetadata', 'providerOptions'] as const) {
+        const anthropic = (part[key] as { anthropic?: { signature?: unknown; redactedData?: unknown } } | undefined)?.anthropic;
+        if (anthropic && (anthropic.signature || anthropic.redactedData)) return true;
+    }
+    return false;
+}
+
+/**
+ * Turn ends after which trailing reasoning is cut-off thinking, never an
+ * answer: a refusal or content filter (a provider that blocked the request
+ * mid-stream), an error, or an abort.
+ */
+const NON_ANSWER_TURN_ENDS = new Set(['refusal', 'content_filter', 'content-filter', 'error', 'abort', 'aborted', 'SAFETY', 'PROHIBITED_CONTENT']);
+
+/**
  * Show a finished turn's trailing reasoning as its answer when the turn has no
  * answer text of its own.
  *
@@ -26,9 +47,16 @@ function hasText(part: Part): boolean {
  * that reasoning is unfinished thinking, not an answer. Promoting it dumped the
  * thoughts into the reply (Discord: ferock4669). The server marks such rows
  * `metadata.stopped`; pass it as `opts.stopped` and they are left alone.
+ *
+ * Two more cases are never promoted (Discord: 琪露诺, Claude Opus 5.5 through an
+ * Anthropic-format gateway that blocked the request as distillation): a turn
+ * whose `metadata.turnEndReason` is a refusal, filter, error or abort, and a
+ * Claude thinking block (signed or redacted) — its summarized thinking was
+ * shown as the reply body.
  */
-export function promoteTrailingReasoningToAnswer<T>(parts: T[], opts?: { stopped?: boolean }): T[] {
+export function promoteTrailingReasoningToAnswer<T>(parts: T[], opts?: { stopped?: boolean; turnEndReason?: string }): T[] {
     if (opts?.stopped) return parts;
+    if (opts?.turnEndReason && NON_ANSWER_TURN_ENDS.has(opts.turnEndReason)) return parts;
     let last = -1;
     for (let i = parts.length - 1; i >= 0; i--) {
         const p = parts[i] as Part;
@@ -39,7 +67,7 @@ export function promoteTrailingReasoningToAnswer<T>(parts: T[], opts?: { stopped
     }
     if (last < 0) return parts;
     const trailing = parts[last] as Part;
-    if (trailing.type !== 'reasoning' || !hasText(trailing)) return parts;
+    if (trailing.type !== 'reasoning' || !hasText(trailing) || isClaudeThinking(trailing)) return parts;
     for (let i = last - 1; i >= 0; i--) {
         const p = parts[i] as Part;
         if (!p || typeof p !== 'object') continue;

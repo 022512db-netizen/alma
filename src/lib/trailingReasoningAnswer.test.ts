@@ -53,4 +53,25 @@ describe('promoteTrailingReasoningToAnswer', () => {
             text: 'Let me think about the user question...',
         });
     });
+
+    it('never promotes Claude thinking: a signed or redacted block is a summary, not an answer (Discord: 琪露诺)', () => {
+        const signed = [
+            { type: 'step-start' },
+            { type: 'reasoning', text: "I'm checking the config. I'm weighing the options.", providerMetadata: { anthropic: { signature: 'sig' } } },
+        ];
+        expect(promoteTrailingReasoningToAnswer(signed)).toBe(signed);
+        const redacted = [tool, { type: 'reasoning', text: 'x', providerMetadata: { anthropic: { redactedData: 'enc' } } }];
+        expect(promoteTrailingReasoningToAnswer(redacted)).toBe(redacted);
+        // Another provider's thought is still promoted.
+        const gemini = [{ type: 'reasoning', text: 'answer', providerMetadata: { google: { thoughtSignature: 's' } } }];
+        expect(promoteTrailingReasoningToAnswer(gemini)[0]).toEqual({ type: 'text', text: 'answer' });
+    });
+
+    it('keeps the thinking of a refused, filtered or failed turn as thinking', () => {
+        const parts = [{ type: 'step-start' }, { type: 'reasoning', text: "I'm looking into it" }];
+        for (const turnEndReason of ['refusal', 'content-filter', 'error', 'abort']) {
+            expect(promoteTrailingReasoningToAnswer(parts, { turnEndReason })).toBe(parts);
+        }
+        expect(promoteTrailingReasoningToAnswer(parts, { turnEndReason: 'stop' })[1]).toEqual({ type: 'text', text: "I'm looking into it" });
+    });
 });

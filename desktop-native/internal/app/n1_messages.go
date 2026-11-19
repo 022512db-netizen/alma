@@ -18,9 +18,17 @@ func n1SubagentWords(pt *api.Part) bool {
 // n1PromoteIndex is promoteTrailingReasoningToAnswer (b00389e4): the index
 // of a finished turn's trailing reasoning that stands as its answer, or -1.
 // A turn the user stopped (metadata.stopped) keeps its thinking folded, and
-// subagent transcripts (sub:/acp: ids) are never promoted.
+// subagent transcripts (sub:/acp: ids) are never promoted. Nor is a turn
+// that ended in a refusal, filter, error or abort, or a Claude thinking
+// block (signed or redacted): its text summarizes private reasoning and is
+// never the answer (Discord: 琪露诺, Claude Opus 5.5 through an
+// Anthropic-format gateway — the "I'm …" thinking showed as the reply).
 func n1PromoteIndex(m *api.Message, streaming bool) int {
 	if streaming || strings.HasPrefix(m.ID, "sub:") || strings.HasPrefix(m.ID, "acp:") || msgMetaBool(m, "stopped") {
+		return -1
+	}
+	var endReason string
+	if msgMeta(m, "turnEndReason", &endReason) && n1NonAnswerTurnEnds[endReason] {
 		return -1
 	}
 	parts := m.Message.Parts
@@ -33,7 +41,7 @@ func n1PromoteIndex(m *api.Message, streaming bool) int {
 		last = i
 		break
 	}
-	if last < 0 || parts[last].Type != "reasoning" || strings.TrimSpace(parts[last].Text) == "" {
+	if last < 0 || parts[last].Type != "reasoning" || strings.TrimSpace(parts[last].Text) == "" || n1ClaudeThinking(&parts[last]) {
 		return -1
 	}
 	for i := last - 1; i >= 0; i-- {
@@ -48,13 +56,42 @@ func n1PromoteIndex(m *api.Message, streaming bool) int {
 	return last
 }
 
-// n1MsgSigExtra widens msgSignature so a late metadata.stopped mark
-// re-derives the groups.
-func n1MsgSigExtra(m *api.Message) string {
-	if msgMetaBool(m, "stopped") {
-		return "|stopped"
+// n1NonAnswerTurnEnds are the metadata.turnEndReason values after which
+// trailing reasoning is cut-off thinking (trailingReasoningAnswer.ts).
+var n1NonAnswerTurnEnds = map[string]bool{
+	"refusal": true, "content_filter": true, "content-filter": true, "error": true,
+	"abort": true, "aborted": true, "SAFETY": true, "PROHIBITED_CONTENT": true,
+}
+
+// n1ClaudeThinking reports a reasoning part carrying an Anthropic signature
+// or redacted payload in providerMetadata/providerOptions.
+func n1ClaudeThinking(pt *api.Part) bool {
+	for _, key := range []string{"providerMetadata", "providerOptions"} {
+		var meta struct {
+			Anthropic *struct {
+				Signature    string `json:"signature"`
+				RedactedData string `json:"redactedData"`
+			} `json:"anthropic"`
+		}
+		if msgRawField(pt, key, &meta) && meta.Anthropic != nil && (meta.Anthropic.Signature != "" || meta.Anthropic.RedactedData != "") {
+			return true
+		}
 	}
-	return ""
+	return false
+}
+
+// n1MsgSigExtra widens msgSignature so a late metadata.stopped or
+// turnEndReason mark re-derives the groups.
+func n1MsgSigExtra(m *api.Message) string {
+	extra := ""
+	if msgMetaBool(m, "stopped") {
+		extra = "|stopped"
+	}
+	var endReason string
+	if msgMeta(m, "turnEndReason", &endReason) && n1NonAnswerTurnEnds[endReason] {
+		extra += "|end:" + endReason
+	}
+	return extra
 }
 
 // n1ImageResultTool is isImageResultToolPart (8d041733): a finished tool
