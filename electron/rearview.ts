@@ -117,8 +117,28 @@ const MILESTONES = [100, 500, 1000, 5000, 10000, 50000];
 /** A run left open this long with no end receipt is honestly a '?'. */
 const STALE_CHAIN_MS = 60 * 60_000;
 
+/** POST to the Go server's ledger (go-bridge(rearview ledger)). */
+export type RearviewGoPost = (body: Record<string, unknown>) => Promise<any>;
+
+function showMilestone(hit: number): void {
+    try {
+        if (Notification.isSupported()) {
+            new Notification({
+                title: '倒后镜 · Rearview',
+                body: `足迹已累计 ${hit} 条。可随时 @倒后镜 查看，或在设置 → 数据 中冻结快照检查。`,
+            }).show();
+        }
+    } catch {
+        /* notifications are garnish */
+    }
+}
+
 class RearviewLedger {
     private chains = new Map<string, OpenChain>();
+    // go-bridge(rearview ledger): while the Go server owns the ledger, the
+    // chain marks go there in call order and the readers ask it first.
+    private goPost: RearviewGoPost | null = null;
+    private goQueue: Promise<void> = Promise.resolve();
     private dir: string | null = null;
     private writeQueue: string[] = [];
     private flushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -161,6 +181,47 @@ class RearviewLedger {
         return path.join(this.dir!, 'meta.json');
     }
 
+    /**
+     * go-bridge(rearview ledger): hand the ledger to the Go server
+     * (ALMA_GO_REARVIEW_URL). Nothing is loaded or written here after this:
+     * begin/visit/end are forwarded in order, and syncFromGo() takes the
+     * folder, count and milestone from it before a read.
+     */
+    useGoServer(post: RearviewGoPost): void {
+        this.goPost = post;
+        this.loaded = true;
+        this.dir = null;
+    }
+
+    private forward(body: Record<string, unknown>): void {
+        const post = this.goPost!;
+        this.goQueue = this.goQueue.then(
+            () => post(body).then(
+                () => undefined,
+                err => console.error(`[Rearview] Go ledger ${String(body.op)} failed:`, err instanceof Error ? err.message : err)
+            )
+        );
+    }
+
+    /**
+     * Before a read while the Go server owns the ledger: the marks sent so
+     * far land, Go writes its queue out, and its folder, count and milestone
+     * become this reader's. A no-op otherwise.
+     */
+    async syncFromGo(): Promise<void> {
+        if (!this.goPost) return;
+        await this.goQueue;
+        try {
+            const st = await this.goPost({ op: 'sync' });
+            this.dir = st?.enabled && typeof st.dir === 'string' ? st.dir : null;
+            this.count = Number(st?.count) || 0;
+            this.lastMilestone = Number(st?.lastMilestone) || 0;
+        } catch (err) {
+            console.error('[Rearview] Go ledger sync failed:', err instanceof Error ? err.message : err);
+            this.dir = null;
+        }
+    }
+
     snapshotDir(): string {
         this.ensureLoaded();
         return path.join(this.dir ?? '', 'snapshots');
@@ -168,6 +229,7 @@ class RearviewLedger {
 
     /** Open a new chain for an execution context; flushes any stale previous one as '?'. */
     begin(key: string, root: 'turn' | 'agent' | 'support', threadId?: string | null): void {
+        if (this.goPost) return this.forward({ op: 'begin', key, root, threadId: threadId ?? null });
         this.ensureLoaded();
         if (!this.dir) return;
         const previous = this.chains.get(key);
@@ -182,6 +244,10 @@ class RearviewLedger {
      * records what happened, not the best case.
      */
     visit(key: string, waypoint: RearviewWaypoint, mark: RearviewMark = '✓'): void {
+        if (this.goPost) {
+            if (WAYPOINT_SET.has(waypoint)) this.forward({ op: 'visit', key, waypoint, mark });
+            return;
+        }
         this.ensureLoaded();
         if (!this.dir || !WAYPOINT_SET.has(waypoint)) return;
         const chain = this.chains.get(key);
@@ -197,6 +263,7 @@ class RearviewLedger {
 
     /** Close a chain with the run's final receipt and append the line. */
     end(key: string, mark: RearviewMark): void {
+        if (this.goPost) return this.forward({ op: 'end', key, mark });
         this.ensureLoaded();
         if (!this.dir) return;
         const chain = this.chains.get(key);
@@ -263,16 +330,7 @@ class RearviewLedger {
         const hit = MILESTONES.filter(m => m <= this.count && m > this.lastMilestone).pop();
         if (!hit) return;
         this.lastMilestone = hit;
-        try {
-            if (Notification.isSupported()) {
-                new Notification({
-                    title: '倒后镜 · Rearview',
-                    body: `足迹已累计 ${hit} 条。可随时 @倒后镜 查看，或在设置 → 数据 中冻结快照检查。`,
-                }).show();
-            }
-        } catch {
-            /* notifications are garnish */
-        }
+        showMilestone(hit);
     }
 
     /**
@@ -329,6 +387,7 @@ class RearviewLedger {
     }
 
     ackMilestone(): void {
+        if (this.goPost) return this.forward({ op: 'ack' });
         this.ensureLoaded();
         if (!this.dir) return;
         try {
@@ -396,6 +455,9 @@ export const rearview = new RearviewLedger();
  * go-bridge(rearview-chain): POST /__alma_go/rearview/chain is one chain
  * mark for a run Go owns (the support sessions): { op: 'begin', key, root }
  * | { op: 'visit', key, waypoint, mark } | { op: 'end', key, mark }.
+ *
+ * go-bridge(rearview ledger): POST /__alma_go/rearview/milestone { hit }
+ * shows the milestone notification for the ledger Go owns.
  */
 export function registerRearviewGoBridge(
     app: Express,
@@ -409,6 +471,13 @@ export function registerRearviewGoBridge(
         } catch (error) {
             res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
         }
+    });
+    app.post('/__alma_go/rearview/milestone', (req, res) => {
+        if (!authorized(req)) return res.status(403).end();
+        const hit = Number(req.body?.hit);
+        if (!Number.isFinite(hit)) return res.status(400).json({ error: 'hit is required' });
+        showMilestone(hit);
+        res.json({ ok: true });
     });
     app.post('/__alma_go/rearview/chain', (req, res) => {
         if (!authorized(req)) return res.status(403).end();

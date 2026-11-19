@@ -3082,6 +3082,11 @@ const GO_CLAUDE_SUB_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_CLAUDE_SUB_UR
 const GO_COPILOT_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_COPILOT_URL) || '';
 delete process.env.ALMA_GO_CLAUDE_SUB_URL;
 delete process.env.ALMA_GO_COPILOT_URL;
+// go-bridge(rearview ledger): the Go server owns the rearview ledger (its
+// open chains, count, milestone and files); electron/rearview.ts forwards
+// the chain marks there. ALMA_NODE_REARVIEW_LEDGER=1 keeps it here.
+const GO_REARVIEW_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_REARVIEW_URL) || '';
+delete process.env.ALMA_GO_REARVIEW_URL;
 // go-bridge(mobile-relay): the Go server owns the relay connection when it
 // says so (server-go/PLAN.md "B17"); syncMobileRelayFromSettings then hands
 // it the config instead of dialing the relay here.
@@ -3164,6 +3169,7 @@ const GO_REFS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_REFS_URL) || '';
 delete process.env.ALMA_GO_REFS_URL;
 if (GO_CLAUDE_SUB_URL) claudeSubscriptionService.useGoServer(body => goBridgePost(GO_CLAUDE_SUB_URL, '/__alma_go/claude-subscription-node', body));
 if (GO_COPILOT_URL) copilotService.useGoServer(body => goBridgePost(GO_COPILOT_URL, '/__alma_go/copilot-node', body));
+if (GO_REARVIEW_URL) rearview.useGoServer(body => goBridgePost(GO_REARVIEW_URL, '/__alma_go/rearview-node', body));
 // go-bridge(turns) B102: the Go server runs the chat turns' ACP agents when it
 // says so; a thread's cleanup and the slash-commands endpoint reach them there.
 // go-bridge(user-questions): the AskUserQuestion dispatcher runs in Go.
@@ -5146,16 +5152,29 @@ export class APIServer {
         // 倒后镜 (rearview): the local system-waypoint ledger. Read-only plus
         // freeze; there is deliberately NO upload path — sharing a snapshot is
         // a manual act on a file the user has personally reviewed.
-        this.app.get('/api/rearview/status', (_req, res) => res.json(rearview.status()));
-        this.app.get('/api/rearview/entries', (req, res) => res.json({ entries: rearview.readEntries(Number(req.query.limit) || 100) }));
-        this.app.get('/api/rearview/stats', (_req, res) => res.json(rearview.stats()));
-        this.app.get('/api/rearview/entry/:id', (req, res) => {
+        // go-bridge(rearview ledger): while Go owns the ledger, syncFromGo
+        // lands the forwarded marks and takes its folder and count first.
+        this.app.get('/api/rearview/status', async (_req, res) => {
+            await rearview.syncFromGo();
+            res.json(rearview.status());
+        });
+        this.app.get('/api/rearview/entries', async (req, res) => {
+            await rearview.syncFromGo();
+            res.json({ entries: rearview.readEntries(Number(req.query.limit) || 100) });
+        });
+        this.app.get('/api/rearview/stats', async (_req, res) => {
+            await rearview.syncFromGo();
+            res.json(rearview.stats());
+        });
+        this.app.get('/api/rearview/entry/:id', async (req, res) => {
+            await rearview.syncFromGo();
             const entry = rearview.getEntryById(req.params.id);
             if (!entry) return res.status(404).json({ error: 'entry not found' });
             res.json(entry);
         });
-        this.app.post('/api/rearview/freeze', (req, res) => {
+        this.app.post('/api/rearview/freeze', async (req, res) => {
             try {
+                await rearview.syncFromGo();
                 const only = Array.isArray(req.body?.onlyMarks) ? req.body.onlyMarks.filter((m: unknown) => m === '✓' || m === '!' || m === '?') : undefined;
                 res.json(rearview.freeze({ onlyMarks: only }));
             } catch (err) {

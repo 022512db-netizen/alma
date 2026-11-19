@@ -101,6 +101,7 @@ export async function buildExport(kind: SupportExportKind): Promise<{ title: str
             };
         }
         case 'rearview': {
+            await rearview.syncFromGo();
             const entries = rearview.readEntries(30);
             return {
                 title: '倒后镜片段（最近 30 条）',

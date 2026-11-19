@@ -223,6 +223,10 @@ type Server struct {
 
 	dbMu sync.Mutex
 	db   *sql.DB
+
+	// RearviewLedger is the rearview ledger Go owns; nil while Node owns it
+	// (go-bridge(rearview ledger)).
+	RearviewLedger *rearview.Ledger
 }
 
 // NewSecret returns a random per-launch bridge secret.
@@ -249,6 +253,7 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = weixinChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
 	cfg.Child.Env = crystalChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
 	cfg.Child.Env = refsChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
+	cfg.Child.Env = rearviewChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
 	cfg.Child.Env = chromeRelayChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
 	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, iabhost.Group, "ALMA_GO_IAB_HOST_URL", cfg.PublicPort)    // B66
 	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, threadbriefs.Group, "ALMA_GO_BRIEFS_URL", cfg.PublicPort) // B85
@@ -864,11 +869,25 @@ func New(cfg Config) *Server {
 		enabled, dir, count, last, err := s.Bridge.RearviewSync(ctx)
 		return rearview.State{Enabled: enabled, Dir: dir, Count: count, LastMilestone: last}, err
 	}}
+	rvChain := s.Bridge.RearviewChain
+	if rearviewOwned(r) { // go-bridge(rearview ledger)
+		s.RearviewLedger = &rearview.Ledger{UserData: s.cfg.DataDir, Milestone: func(hit float64) {
+			if err := s.Bridge.RearviewMilestone(context.Background(), hit); err != nil {
+				log.Printf("[Rearview] milestone %v: %v", hit, err)
+			}
+		}}
+		rv.Ledger = s.RearviewLedger
+		rvChain = func(_ context.Context, op, key, root, waypoint, mark string) error {
+			s.RearviewLedger.Chain(op, key, root, waypoint, mark)
+			return nil
+		}
+		log.Printf("[Rearview] the ledger is Go's")
+	}
 	rv.Register(r)
 	s.Refs.Rearview = rv.SearchEntries        // B84
 	(&support.Service{Rearview: rv, DB: s.DB, // B75
 		Models: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}},
-		Chain:  s.Bridge.RearviewChain}).Register(r)
+		Chain:  rvChain}).Register(r)
 	s.Activity = &activity.Service{DB: s.DB, State: s.Bridge.ActivityState, // B34, B87a, B87b
 		Control: s.Bridge.ActivityControl, OpenURL: activity.OpenExternal,
 		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}},
@@ -1138,6 +1157,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.Terminal != nil && r.Method == http.MethodPost && r.URL.Path == terminal.NodeBridgePath && s.fromNode(r) {
 		s.Terminal.ServeNode(w, r)
+		return
+	}
+	if s.RearviewLedger != nil && r.Method == http.MethodPost && r.URL.Path == rearview.NodeBridgePath && s.fromNode(r) {
+		s.RearviewLedger.ServeNode(w, r)
 		return
 	}
 	if s.ClaudeSub != nil && r.Method == http.MethodPost && r.URL.Path == claudesub.NodeBridgePath && s.fromNode(r) {

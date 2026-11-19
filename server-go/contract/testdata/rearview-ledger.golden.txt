@@ -1,0 +1,13 @@
+count grew by 6; pendingMilestoneAck=bool nextMilestone=float64
+line turn ✓ thread=plain keys=c,i,m,t,x id/time ok=true
+line turn>bash>tool ✓ thread=tools keys=c,i,m,t,x id/time ok=true
+line turn ? thread=failing keys=c,i,m,t,x id/time ok=true
+line turn ✓ thread=failing keys=c,i,m,t,x id/time ok=true
+line agent>bash ✓ thread=task keys=c,i,m,t,x id/time ok=true
+line turn>task ✓ thread=task keys=c,i,m,t,x id/time ok=true
+stats total grew by 6
+stats byMark ✓ grew by 5
+stats byMark ! grew by 0
+stats byMark ? grew by 1
+stats byWaypoint grew agent+1 bash+2 task+1 tool+1 turn+5
+after ack pendingMilestoneAck=false

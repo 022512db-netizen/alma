@@ -54,16 +54,37 @@ type State struct {
 type Service struct {
 	// Sync is POST /__alma_go/rearview.
 	Sync func(ctx context.Context) (State, error)
+	// Ledger, when set, is the ledger Go owns (ledger.go); Sync is unused.
+	Ledger *Ledger
 }
 
 // Register adds the group's Go routes.
 func (s *Service) Register(r *router.Registry) {
-	r.Handle(http.MethodGet, "/api/rearview/status", Group, false, s.status)
-	r.Handle(http.MethodGet, "/api/rearview/entries", Group, false, s.entries)
-	r.Handle(http.MethodGet, "/api/rearview/stats", Group, false, s.stats)
-	r.Handle(http.MethodGet, "/api/rearview/entry/:id", Group, false, s.entry)
-	r.Handle(http.MethodPost, "/api/rearview/freeze", Group, true, s.freeze)
-	r.Handle(http.MethodPost, "/api/rearview/ack", Group, false, s.ack)
+	r.Handle(http.MethodGet, "/api/rearview/status", Group, false, s.guard(s.status, false))
+	r.Handle(http.MethodGet, "/api/rearview/entries", Group, false, s.guard(s.entries, false))
+	r.Handle(http.MethodGet, "/api/rearview/stats", Group, false, s.guard(s.stats, false))
+	r.Handle(http.MethodGet, "/api/rearview/entry/:id", Group, false, s.guard(s.entry, false))
+	r.Handle(http.MethodPost, "/api/rearview/freeze", Group, true, s.guard(s.freeze, true))
+	r.Handle(http.MethodPost, "/api/rearview/ack", Group, false, s.guard(s.ack, true))
+}
+
+// guard writes the owned ledger's queue out (as Node's readers do) and
+// holds its files for the route: shared for a read, alone for ack/freeze.
+func (s *Service) guard(h router.Handler, write bool) router.Handler {
+	if s.Ledger == nil {
+		return h
+	}
+	return func(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
+		s.Ledger.Flush()
+		if write {
+			s.Ledger.io.Lock()
+			defer s.Ledger.io.Unlock()
+		} else {
+			s.Ledger.io.RLock()
+			defer s.Ledger.io.RUnlock()
+		}
+		return h(w, r, body, over)
+	}
 }
 
 var errDefer = httpx.ErrDefer
@@ -81,6 +102,14 @@ var protoKeys = map[string]bool{
 }
 
 func (s *Service) sync(r *http.Request) (State, error) {
+	if s != nil && s.Ledger != nil {
+		// guard wrote the queue out.
+		st := s.Ledger.State()
+		if !st.Enabled {
+			return State{}, errDefer
+		}
+		return st, nil
+	}
 	if s == nil || s.Sync == nil {
 		return State{}, errDefer
 	}
@@ -334,6 +363,11 @@ func toFixed2(x float64) float64 {
 // (support exports): the bridge's flush, then the ledger's last limit
 // entries, newest first. A missing bridge or a disabled ledger defers.
 func (s *Service) Entries(r *http.Request, limit float64) ([]*jsonx.Object, error) {
+	if s != nil && s.Ledger != nil {
+		s.Ledger.Flush()
+		s.Ledger.io.RLock()
+		defer s.Ledger.io.RUnlock()
+	}
 	st, err := s.sync(r)
 	if err != nil {
 		return nil, err
@@ -344,6 +378,16 @@ func (s *Service) Entries(r *http.Request, limit float64) ([]*jsonx.Object, erro
 // SearchEntries is rearview.readEntries(limit) for the reference search
 // (B84): a ledger with no folder is [] there, as in Node.
 func (s *Service) SearchEntries(ctx context.Context, limit float64) ([]*jsonx.Object, error) {
+	if s != nil && s.Ledger != nil {
+		s.Ledger.Flush()
+		s.Ledger.io.RLock()
+		defer s.Ledger.io.RUnlock()
+		st := s.Ledger.State()
+		if st.Dir == "" {
+			return []*jsonx.Object{}, nil
+		}
+		return readEntries(st.Dir, limit)
+	}
 	if s == nil || s.Sync == nil {
 		return nil, errDefer
 	}

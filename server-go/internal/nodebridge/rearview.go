@@ -48,3 +48,12 @@ func (c *Client) RearviewChain(ctx context.Context, op, key, root, waypoint, mar
 	_, err := c.call(ctx, "/__alma_go/rearview/chain", b)
 	return err
 }
+
+// RearviewMilestone is go-bridge(rearview ledger): the ledger Go owns
+// reached a milestone, and Node shows its notification.
+func (c *Client) RearviewMilestone(ctx context.Context, hit float64) error {
+	b := jsonx.NewObject()
+	b.Set("hit", hit)
+	_, err := c.call(ctx, "/__alma_go/rearview/milestone", b)
+	return err
+}

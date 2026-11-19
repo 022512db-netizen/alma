@@ -1856,6 +1856,7 @@ const rearviewProvider: ReferenceProvider = {
     kind: 'rearview',
     async search({ query, limit = 8 }) {
         const { rearview } = await import('../rearview');
+        await rearview.syncFromGo();
         const entries = rearview.readEntries(200);
         const cand = entries.map(e => ({
             uri: formatReferenceUri('rearview', e.i),
@@ -1870,6 +1871,7 @@ const rearviewProvider: ReferenceProvider = {
     },
     async resolve(ref) {
         const { rearview } = await import('../rearview');
+        await rearview.syncFromGo();
         const e = rearview.getEntryById(ref.id);
         if (!e) return { uri: ref.uri, kind: 'rearview', id: ref.id, exists: false, title: ref.id };
         const stats = rearview.status();
