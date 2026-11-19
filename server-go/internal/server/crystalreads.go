@@ -3,14 +3,18 @@ package server
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"log"
 	"os"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/refs"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
+	"github.com/yetone/alma/server-go/internal/toolgen"
+	"github.com/yetone/alma/server-go/internal/toolmodel"
 )
 
 // CrystalReadsEnv keeps crystal's 'turns' and 'brief-material' questions
@@ -27,6 +31,7 @@ const crystalMaxTurnsPerRun = 3
 type crystalReads struct {
 	*nodebridge.Client
 	DB  func() *sql.DB
+	Gen *toolgen.Service // the tool model's generateText (small-text)
 	Now func() time.Time
 }
 
@@ -199,4 +204,74 @@ func (c *crystalReads) briefMaterial(ctx context.Context, threadID string) (rows
 		rows = append(rows, nodebridge.BriefRow{Role: role, Text: text})
 	}
 	return rows, true, true
+}
+
+// CrystalSmallTextEnv keeps crystal's 'small-text' op in Node.
+const CrystalSmallTextEnv = "ALMA_NODE_CRYSTAL_SMALLTEXT"
+
+// CrystalSmallText is op 'small-text' (crystalSmallText in
+// electron/server.ts): getEffectiveToolModel → parseModelString →
+// getAIModelByProviderId → generateText({ model, system, prompt }) with a
+// 30 s timeout, trimmed; ok false is Node's null (no tool model, an empty
+// answer, or a failed call). A model Go does not build (a plugin provider,
+// toolgen.ErrNode) is Node's call.
+func (c *crystalReads) CrystalSmallText(ctx context.Context, system, prompt string) (string, bool, error) {
+	if text, ok, inGo := c.smallText(ctx, system, prompt); inGo {
+		return text, ok, nil
+	}
+	if os.Getenv(CrystalSmallTextEnv) != "1" {
+		log.Printf("[GoCrystalReads] small-text: node")
+	}
+	return c.Client.CrystalSmallText(ctx, system, prompt)
+}
+
+func (c *crystalReads) smallText(ctx context.Context, system, prompt string) (text string, ok, inGo bool) {
+	if c.Gen == nil || c.DB == nil || os.Getenv(CrystalSmallTextEnv) == "1" {
+		return "", false, false
+	}
+	db := c.DB()
+	if db == nil {
+		return "", false, false
+	}
+	res, err := toolmodel.Resolve(db, false)
+	if err != nil {
+		return "", false, false
+	}
+	var model string
+	switch m := res.Val("model").(type) {
+	case string:
+		model = m
+	case nil:
+	default:
+		return "", false, false
+	}
+	if model == "" {
+		return "", false, true
+	}
+	pid, mid, ok := embeddings.ParseModelString(model)
+	if !ok {
+		return "", false, true
+	}
+	lm, err := c.Gen.Model(ctx, pid, mid, toolgen.Usage{})
+	if err != nil {
+		return "", false, false
+	}
+	if lm == nil {
+		return "", false, true
+	}
+	tctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	raw, ok, err := c.Gen.Text(tctx, pid, mid, system, prompt, toolgen.Usage{})
+	if errors.Is(err, toolgen.ErrNode) {
+		return "", false, false
+	}
+	if err != nil {
+		log.Printf("[Crystal] small-model call failed: %v", err)
+		return "", false, true
+	}
+	if !ok {
+		return "", false, true
+	}
+	text = jsonx.TrimJS(raw)
+	return text, text != "", true
 }

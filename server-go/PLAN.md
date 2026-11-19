@@ -13908,3 +13908,22 @@ top ops are hub broadcasts, so they wait for the hub.
   migration). Sabotage: ignoring processed anchors fails
   TestCtCrystalPassivePipeline ("the clerk was asked 3 times for this
   thread, want 2").
+
+## crystal small-text in Go (2026-11-20, Node 0a856e7d7)
+
+- `crystalReads.CrystalSmallText` is crystalSmallText: getEffectiveToolModel
+  (`toolmodel.Resolve`) → parseModelString → getAIModelByProviderId
+  (`toolgen.Service.Model`, usage tracked as 'tool') → generateText with a 30 s
+  timeout, trimmed. Node's null (no tool model, an unparsable one, a missing
+  or disabled provider, an empty answer, a failed call, which is logged
+  `[Crystal] small-model call failed`) is answered in Go.
+- Node answers (logged `[GoCrystalReads] small-text: node`) when Go does not
+  build the model: a plugin provider, an unreadable settings or providers
+  row, plugin auto-detection, or any `toolgen.ErrNode`.
+  `ALMA_NODE_CRYSTAL_SMALLTEXT=1` keeps the op in Node.
+- Results (WSL, the same 13 crystal, brief and suggestion tests): node ×2,
+  go ×3, go-proxy, and go with both kill switches all pass, with 0 small-text
+  fallbacks. Sabotage: a prefixed answer fails TestCtCrystalPassivePipeline
+  (no nucleus formed) and TestCtCrystalMaterialAndPrefill (502).
+  `TestCrystalSmallTextFallbacks` passes under `-race` and vet.
+- That leaves crystal with embed-local only, which stays in Node.

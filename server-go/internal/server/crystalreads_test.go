@@ -14,6 +14,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/routetest"
+	"github.com/yetone/alma/server-go/internal/toolgen"
 )
 
 const crystalReadsSchema = `
@@ -146,5 +147,45 @@ func TestCrystalReads(t *testing.T) {
 	c.BriefMaterial(ctx, "a")
 	if len(asked) != 7 {
 		t.Fatalf("kill switch: %v", asked)
+	}
+}
+
+func TestCrystalSmallTextFallbacks(t *testing.T) {
+	db := routetest.DB(t, `
+CREATE TABLE app_settings (id TEXT PRIMARY KEY, settings_data TEXT NOT NULL, created_at TEXT, updated_at TEXT);
+CREATE TABLE providers (id TEXT PRIMARY KEY, name TEXT, type TEXT, api_key TEXT, base_url TEXT, custom_headers TEXT, models TEXT,
+ available_models TEXT, use_max_completion_tokens INTEGER, enabled INTEGER, acp_args TEXT, acp_mcp_server_ids TEXT, acp_model_mapping TEXT, created_at TEXT);
+`)
+	var asked int
+	node := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked++
+		io.WriteString(w, `{"text":"from node"}`)
+	}))
+	defer node.Close()
+	addr := strings.TrimPrefix(node.URL, "http://")
+	c := &crystalReads{Client: nodebridge.New(func() string { return addr }, "s"), DB: func() *sql.DB { return db },
+		Gen: &toolgen.Service{DB: func() *sql.DB { return db }}}
+	ctx := context.Background()
+	set := func(model string) {
+		mustExec(t, db, `INSERT OR REPLACE INTO app_settings (id, settings_data) VALUES ('default', ?)`, `{"toolModel":{"model":"`+model+`"}}`)
+	}
+	// Node's null, answered here: an unparsable model string, a provider
+	// that does not exist, a disabled one.
+	mustExec(t, db, `INSERT INTO providers (id, name, type, api_key, available_models, enabled) VALUES ('off', 'Off', 'openai', 'k', '[]', 0)`)
+	for _, m := range []string{"nocolon", "gone:m", "off:m"} {
+		set(m)
+		if text, ok, err := c.CrystalSmallText(ctx, "s", "p"); err != nil || ok || text != "" || asked != 0 {
+			t.Fatalf("%s: %q %v %v asked %d", m, text, ok, err, asked)
+		}
+	}
+	// A plugin provider's model is Node's to build.
+	set("plugin:p:x:m")
+	if text, ok, err := c.CrystalSmallText(ctx, "s", "p"); err != nil || !ok || text != "from node" || asked != 1 {
+		t.Fatalf("plugin: %q %v %v asked %d", text, ok, err, asked)
+	}
+	t.Setenv(CrystalSmallTextEnv, "1")
+	set("gone:m")
+	if text, _, _ := c.CrystalSmallText(ctx, "s", "p"); text != "from node" || asked != 2 {
+		t.Fatalf("kill switch: %q asked %d", text, asked)
 	}
 }
