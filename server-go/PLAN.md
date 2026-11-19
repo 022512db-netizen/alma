@@ -13038,7 +13038,7 @@ Order inside a class is by how many turns it keeps out of Go.
 | Transport cut mid-stream (TurnError for a body cut off) | Go's `unexpected EOF` / ECONNRESET reached Node as a plain error: not retried, generation_error with a stack | 2 → done | Ported below ("turn cut error"): Go maps it to undici's `TypeError: terminated` and captures it the way readUIMessageStream's onError does. |
 | Pre-stream 4xx / RetryError detail (op row) | TurnError has no requestBodyValues; deserializeError leaves lastError a plain object | 2 → done | Ported below ("turn error detail"): Go sends the request body, and Node rebuilds lastError as an Error. |
 | rearview (provider visit, turn end) | Node memory ledger, Node its only writer | 2 → done | Go owns the ledger (go-bridge(rearview ledger)); Node's turns, subagents and support sessions forward their marks over `/__alma_go/rearview-node`. |
-| Telegram `handleUpdate` preprocessing | telegram-rt ops | 2 (slices 1–4 done) | Being moved slice by slice ("Telegram handleUpdate in Go" below): callback_query routing, the group ledger (state.json), owner learning, the detection queue, reactions, emotion and sticker indexing are Go's; media download is mapped with its state and next steps. Voice transcription needs the local whisper/sherpa runtime (3). |
+| Telegram `handleUpdate` preprocessing | telegram-rt ops | 2 (slices 1–4, 5a done) | Being moved slice by slice ("Telegram handleUpdate in Go" below): callback_query routing, the group ledger (state.json), owner learning, the detection queue, reactions, emotion and sticker indexing and the private chat logs are Go's; media download (5b, 5c) is mapped with its state and next steps. Voice transcription needs the local whisper/sherpa runtime (3). |
 | Presentation create / render tools | tools/presentation.ts in Node | 2 / 3 | the create/edit state store is plain JSON (2: Go writes, Node renders); rendering and export use pptxgenjs (3: JS-only library). The catalog tools are Go's already. |
 | ACP: subagent sessions, approval/question dialogs, tool part store | cleanupSessionForProvider, /__alma_go/acp-hooks | 2 | turns' agents are Go's (B102); the dialogs are Node's UI state, reached by one call. |
 | TTS (Read Aloud, Telegram voice) | tts group | 3 | sherpa-onnx-node and the MLX engine workers (native runtimes). |
@@ -13384,3 +13384,38 @@ Go's (B19).
 
   Unit tests in `sentiment_test.go`: firstEmoji and firstGrapheme against
   V8's answers, parseInt, `reactionRate` with null and string values.
+
+**Slice 5a: the private chat logs (done).**
+
+- **What moved.** appendToChatLog's writes
+  (`internal/telegrambridge/chatlog.go`): `~/.config/alma/chats/<chatId>_<date>.log`,
+  the same line (`[HH:MM:SS]`, ` [msg:N]` for a truthy messageId,
+  `[Alma]` for the bot, `[from (@username||unknown) [id:U]]` for a sender
+  with a truthy userId, newlines as spaces) and the same file (the UTC date
+  of the call's timestamp). Every Node call site (the media and text
+  branches, sendMessage's bot replies, MessageBridge's logSentMessageId,
+  updateGroupVoiceTranscription) posts
+  `{op:'group-history', call:'chat-log', chatId, from, text, isBot, timestamp, messageId, userId, username}`
+  through the ledger's promise chain, so the lines land in call order and
+  Go is the file's only writer. timestamp is Node's Date.now() at the call.
+  Node's line has no dedup (each call appends one), and neither has Go's.
+  Brain `start` answers `chatLog:true` and Node passes `goChatLog`.
+- **Still Node's, on purpose.** A line whose timestamp toISOString would
+  not write with a four-digit year (not a finite number, or out of range):
+  Go answers false and Node writes it. A non-string text writes nothing,
+  as Node's catch does.
+- **Kill switch.** `ALMA_NODE_TG_CHATLOG=1` (Go's env): start answers
+  `chatLog:false`. Independent of the ledger switch.
+- **Contract.** TestCtTelegramUpdatesChatLog,
+  `telegram-updates-chatlog.golden.txt`, recorded twice in node mode (the
+  two identical): a private two-line text and its two-line reply, then a
+  group message aimed at the bot and its reply. It records both sends and
+  every line of the private and group logs (clocks and dates masked),
+  `[sent text]` lines included. Log check: one `chat log written in Go`
+  for the private file in go mode, none in node mode, go-proxy and the
+  kill switch. Sabotage: keeping the newline as two spaces fails go mode
+  on the golden's log lines.
+
+  Unit tests in `chatlog_test.go`: the line for a user, no username, the
+  bot, no ids, no text, a null and a far timestamp; two appends to a
+  HOME tempdir.

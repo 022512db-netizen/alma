@@ -393,7 +393,7 @@ export class MessageBridge {
         };
         // The brain starts first: its answer says whether Go keeps the group
         // ledger (telegrambridge/ledger.go), which the bot needs from birth.
-        const started = (await postGoTelegramBrain({ op: 'start', id })) as { ledger?: boolean; detect?: boolean; sentiment?: boolean } | null;
+        const started = (await postGoTelegramBrain({ op: 'start', id })) as { ledger?: boolean; detect?: boolean; sentiment?: boolean; chatLog?: boolean } | null;
         this.bot = new TelegramBot(this.settings.botToken, {
             allowedUserIds: this.settings.allowedUserIds,
             onMessage: (chatId, userId, text, username, messageId, voiceFileId, imagePaths, topicId) =>
@@ -406,6 +406,7 @@ export class MessageBridge {
             goLedger: started?.ledger === true,
             goDetect: started?.detect === true,
             goSentiment: started?.sentiment === true,
+            goChatLog: started?.chatLog === true,
         });
         await this.bot.start();
         this.startHealthCheck();

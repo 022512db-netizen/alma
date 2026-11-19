@@ -1,0 +1,8 @@
+dm > POST /api.telegram.org/bot658:ct-upd-chatlog/sendMessage [content-type=application/json user-agent=node] {"chat_id":9301,"text":"ct-chatlog dm reply\nline two"}
+group > POST /api.telegram.org/bot658:ct-upd-chatlog/sendMessage [content-type=application/json user-agent=node] {"chat_id":-100931,"text":"ct-chatlog group reply","reply_parameters":{"message_id":32}}
+chats 9301_<date>.log [hh:mm:ss] [msg:31] [Dee (@ct_dee) [id:9301]]: ct-chatlog-dm hello second line
+chats 9301_<date>.log [hh:mm:ss] [msg:1201] [Alma]: ct-chatlog dm reply line two
+chats 9301_<date>.log [hh:mm:ss] [msg:1201] [Alma]: [sent text]
+chats -100931_<date>.log [hh:mm:ss] [msg:1202] [Alma]: [sent text]
+groups -100931_<date>.log [hh:mm:ss] [msg:32] [Member]: alma ct-chatlog-group what now
+groups -100931_<date>.log [hh:mm:ss] [msg:1202] [Alma (BOT)]: ct-chatlog group reply

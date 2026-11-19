@@ -39,12 +39,13 @@ import (
 //	{op:'command', id, chatId, userId, command, args}
 //	{op:'callback', id, callbackQueryId, chatId, userId, data, messageId}
 //	{op:'voice-sent', id, threadId}                   (the SendVoice tool spoke)
-//	{op:'group-history', call, ...}                   → {ok, result} (ledger.go, detect.go, sentiment.go)
+//	{op:'group-history', call, ...}                   → {ok, result} (ledger.go, detect.go, sentiment.go, chatlog.go)
 //
 // start answers ledger:true when Go keeps the group ledger (ledger.go),
 // detect:true when it also keeps the detection queue (detect.go) and
 // sentiment:true when it also keeps reactions, emotion and stickers
-// (sentiment.go).
+// (sentiment.go), and chatLog:true when it writes the private chat logs
+// (chatlog.go).
 const Path = "/__alma_go/telegram-brain"
 
 // EnvBrain is the child env that hands Node's MessageBridge to this brain.
@@ -74,6 +75,8 @@ type Service struct {
 
 	ledMu sync.Mutex
 	led   *ledger // state.json, from the first start (ledger.go)
+
+	logs chatLogs // the private chat logs Go has written (chatlog.go)
 }
 
 // reloadLedger reads state.json again, as each new TelegramBot's
@@ -135,6 +138,16 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 	op := str(body.Val("op"))
 	switch op {
 	case "group-history":
+		if str(body.Val("call")) == "chat-log" {
+			// The private chat logs (chatlog.go): their own switch, not the ledger's.
+			if !chatLogInGo() {
+				http.Error(w, `{"error":"the chat logs are in Node"}`, http.StatusConflict)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(jsonx.Marshal(obj("ok", true, "result", s.chatLog(body))))
+			return
+		}
 		l := s.ledger()
 		if l == nil {
 			http.Error(w, `{"error":"the group ledger is in Node"}`, http.StatusConflict)
@@ -201,7 +214,7 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 		}
 		b.start()
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(jsonx.Marshal(obj("ok", true, "ledger", led, "detect", led && s.detectInGo(), "sentiment", led && s.sentimentInGo())))
+		_, _ = w.Write(jsonx.Marshal(obj("ok", true, "ledger", led, "detect", led && s.detectInGo(), "sentiment", led && s.sentimentInGo(), "chatLog", chatLogInGo())))
 		return
 	case "stop":
 		s.mu.Lock()

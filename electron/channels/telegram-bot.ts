@@ -193,6 +193,8 @@ export class TelegramBot {
             goDetect?: boolean;
             /** Go keeps passive and follow reactions, emotion analysis and sticker indexing (telegrambridge/sentiment.go). */
             goSentiment?: boolean;
+            /** Go writes the private chat logs, chats/<chatId>_<date>.log (telegrambridge/chatlog.go). */
+            goChatLog?: boolean;
         }
     ) {
         this.token = token;
@@ -207,6 +209,7 @@ export class TelegramBot {
         this.goLedger = !!opts.goLedger;
         this.goDetect = this.goLedger && !!opts.goDetect;
         this.goSentiment = this.goDetect && !!opts.goSentiment;
+        this.goChatLog = !!opts.goBrainId && !!opts.goChatLog;
         // go-bridge(tg ledger): Go loads and saves state.json itself.
         if (!this.goLedger) this.loadState();
     }
@@ -219,6 +222,7 @@ export class TelegramBot {
     private goLedger = false;
     private goDetect = false;
     private goSentiment = false;
+    private goChatLog = false;
     private ledgerChain: Promise<unknown> = Promise.resolve();
 
     private ledgerCall<T>(call: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -2298,6 +2302,14 @@ export class TelegramBot {
         userId?: number,
         username?: string
     ): Promise<void> {
+        // go-bridge(tg chat log): Go is the file's only writer; false hands the line back.
+        if (this.goChatLog) {
+            const handled = await this.ledgerCall<boolean>('chat-log', { chatId, from, text, isBot, timestamp, messageId, userId, username }).catch(err => {
+                console.warn('[TelegramBot] chat log write failed:', err);
+                return true;
+            });
+            if (handled !== false) return;
+        }
         try {
             const fsMod = await import('fs');
             const pathMod = await import('path');
