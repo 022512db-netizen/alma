@@ -3496,6 +3496,7 @@
         "help": "ヘルプ",
         "ready": "準備完了",
         "initializing": "初期化中...",
+        "initFailed": "初期化に失敗しました",
         "playing": "再生中...",
         "helpTitle": "ライブコーディングヘルプ",
         "helpDescription": "Strudelライブコーディングパターンのクイックリファレンス",

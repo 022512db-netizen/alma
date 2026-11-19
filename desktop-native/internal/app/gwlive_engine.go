@@ -257,6 +257,9 @@ func gwlCall(page *mygo.Page, loaded <-chan struct{}, d time.Duration, js string
 	return r
 }
 
+// gwlEval is the engine worker's gwlCall (a test's fake engine).
+var gwlEval = gwlCall
+
 // gwlJS quotes s as a JavaScript string literal.
 func gwlJS(s string) string {
 	b, _ := json.Marshal(s)
@@ -270,10 +273,14 @@ func gwlJS(s string) string {
 // async steps in order. fn gets the window and page it was queued for.
 func (a *App) gwlJob(fn func(w *mygo.Window, page *mygo.Page, loaded <-chan struct{})) {
 	s := a.gwlS()
-	if s.jobs == nil || s.view == nil {
+	if s.jobs == nil {
 		return // headless: no engine
 	}
-	w, page, loaded := s.win, s.view.Page(), s.loaded
+	w, loaded := s.win, s.loaded
+	var page *mygo.Page
+	if s.view != nil {
+		page = s.view.Page()
+	}
 	select {
 	case s.jobs <- func() { fn(w, page, loaded) }:
 	default:
@@ -303,7 +310,7 @@ func (a *App) gwlEnsure(w *mygo.Window, page *mygo.Page, loaded <-chan struct{})
 		return true
 	}
 	a.gwlUpdate(w, func(s *gwlState) { s.loading = true })
-	r := gwlCall(page, loaded, 60*time.Second, "init()")
+	r := gwlEval(page, loaded, 60*time.Second, "init()")
 	a.gwlUpdate(w, func(s *gwlState) {
 		s.loading = false
 		if r.OK {
@@ -316,11 +323,44 @@ func (a *App) gwlEnsure(w *mygo.Window, page *mygo.Page, loaded <-chan struct{})
 	return r.OK
 }
 
+// gwlInit starts the engine: init() with isLoading while it runs, the
+// failure in the console strip.
+func (a *App) gwlInit() {
+	a.gwlJob(func(w *mygo.Window, page *mygo.Page, loaded <-chan struct{}) {
+		a.gwlEnsure(w, page, loaded)
+	})
+}
+
+// The bottom bar's engine status.
+const (
+	gwlStatusInitializing = iota
+	gwlStatusReady
+	gwlStatusFailed
+)
+
+// gwlStatusOf is the engine status s shows: an init that failed says so
+// rather than spinning on.
+func gwlStatusOf(s *gwlState) int {
+	switch {
+	case s.ready:
+		return gwlStatusReady
+	case s.err != "" && !s.loading:
+		return gwlStatusFailed
+	}
+	return gwlStatusInitializing
+}
+
+// gwlPlayDisabled is Play's disabled: until the engine is ready, but for
+// a failed init, which Play retries (play() runs ensureEngine first).
+func gwlPlayDisabled(s *gwlState) bool {
+	return s.loading || gwlStatusOf(s) == gwlStatusInitializing
+}
+
 // gwlEvalStep evaluates code and stores the pattern and mini locations;
 // it reports whether it did. Worker only.
 func (a *App) gwlEvalStep(w *mygo.Window, page *mygo.Page, loaded <-chan struct{}, code string) bool {
 	a.gwlUpdate(w, func(s *gwlState) { s.loading, s.err = true, "" })
-	r := gwlCall(page, loaded, 30*time.Second, "evaluate("+gwlJS(code)+")")
+	r := gwlEval(page, loaded, 30*time.Second, "evaluate("+gwlJS(code)+")")
 	if !r.OK {
 		a.gwlUpdate(w, func(s *gwlState) { s.err, s.loading = r.Error, false })
 		return false
@@ -334,7 +374,7 @@ func (a *App) gwlEvalStep(w *mygo.Window, page *mygo.Page, loaded <-chan struct{
 
 // gwlPlayStep plays the stored pattern. Worker only.
 func (a *App) gwlPlayStep(w *mygo.Window, page *mygo.Page, loaded <-chan struct{}) gwlRes {
-	r := gwlCall(page, loaded, 15*time.Second, "play()")
+	r := gwlEval(page, loaded, 15*time.Second, "play()")
 	if r.OK {
 		a.gwlUpdate(w, func(s *gwlState) {
 			s.playing = true
@@ -406,7 +446,7 @@ func (a *App) gwlPlayPattern(w *mygo.Window, page *mygo.Page, loaded <-chan stru
 // gwlStop is stop(): hush, then isPlaying false.
 func (a *App) gwlStop() {
 	a.gwlJob(func(w *mygo.Window, page *mygo.Page, loaded <-chan struct{}) {
-		gwlCall(page, loaded, 10*time.Second, "stop()")
+		gwlEval(page, loaded, 10*time.Second, "stop()")
 		a.gwlUpdate(w, func(s *gwlState) {
 			s.playing = false
 			s.activeKey = ""
@@ -447,7 +487,7 @@ func (a *App) gwlPoll(w *mygo.Window, page *mygo.Page, loaded <-chan struct{}, g
 	s := a.gwlS()
 	key := ""
 	for s.pollGen.Load() == gen {
-		r := gwlCall(page, loaded, 5*time.Second, "nextActive("+gwlJS(key)+")")
+		r := gwlEval(page, loaded, 5*time.Second, "nextActive("+gwlJS(key)+")")
 		if r.Error != "" || s.pollGen.Load() != gen {
 			return
 		}
@@ -473,6 +513,6 @@ func (a *App) gwlSetTheme(dark bool) {
 		js = "setTheme(true)"
 	}
 	a.gwlJob(func(w *mygo.Window, page *mygo.Page, loaded <-chan struct{}) {
-		gwlCall(page, loaded, 5*time.Second, js)
+		gwlEval(page, loaded, 5*time.Second, js)
 	})
 }

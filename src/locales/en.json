@@ -3603,6 +3603,7 @@
         "help": "Help",
         "ready": "Ready",
         "initializing": "Initializing...",
+        "initFailed": "Failed to initialize",
         "playing": "Playing...",
         "helpTitle": "Live Coding Help",
         "helpDescription": "Quick reference for Strudel live coding patterns",

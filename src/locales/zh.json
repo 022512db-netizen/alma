@@ -3601,6 +3601,7 @@
         "help": "帮助",
         "ready": "就绪",
         "initializing": "初始化中...",
+        "initFailed": "初始化失败",
         "playing": "播放中...",
         "helpTitle": "现场编程帮助",
         "helpDescription": "Strudel 现场编程模式快速参考",

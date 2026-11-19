@@ -166,6 +166,11 @@ func (a *App) gwlStartEngine(s *gwlState, w *mygo.Window) {
 	var once sync.Once
 	v.Page().OnDOMReady(func() { once.Do(func() { close(loaded) }) })
 	s.view, s.loaded = v, loaded
+	a.gwlStartWorker(s)
+}
+
+// gwlStartWorker starts the engine worker, and the engine on it.
+func (a *App) gwlStartWorker(s *gwlState) {
 	jobs := make(chan func(), 32)
 	s.jobs = jobs
 	go func() {
@@ -176,6 +181,11 @@ func (a *App) gwlStartEngine(s *gwlState, w *mygo.Window) {
 			fn()
 		}
 	}()
+	// The engine starts as the window opens. Electron's useLiveCoding made
+	// init lazy (first play/evaluate) for chat code blocks, but this
+	// window's Play is disabled until the engine is ready, so a lazy init
+	// left it at Initializing... for good: only Mod-Enter could start it.
+	a.gwlInit()
 }
 
 // setCode is setCode + editor.setValue: the text, with the error cleared.
@@ -287,7 +297,7 @@ func (a *App) gwlPlayButton(c *ui.Context, p *theme.Palette, s *gwlState) {
 	if s.playing {
 		label = i18n.T("liveCoding.stop", "Stop")
 	}
-	disabled := !s.ready || s.loading
+	disabled := gwlPlayDisabled(s)
 	b := ui.ButtonBase(c.Key("play")).Size(32.5, 32.5).Radius(16.25).Justify(ui.Center).AlignItems(ui.Center).
 		Label(label).Disabled(disabled)
 	// m3: disabled:opacity-50 is Disabled's own half alpha (mygo ownAlpha); an Opacity here dimmed it twice
@@ -595,10 +605,15 @@ func (a *App) gwlBottomBar(c *ui.Context, p *theme.Palette, s *gwlState) {
 	ui.Row(c).FillWidth().Shrink(0).Padding(6.5, 13).AlignItems(ui.Center).Justify(ui.SpaceBetween).
 		BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Background(p.Muted.Alpha(0.3)).Children(func() {
 		ui.Row(c).Gap(3.25).AlignItems(ui.Center).Children(func() {
-			if s.ready {
+			switch gwlStatusOf(s) {
+			case gwlStatusReady:
 				ui.Box(c).Size(4.875, 4.875).Radius(2.4375).Background(ui.Hex("#00c950"))
 				ui.Text(c, i18n.T("liveCoding.ready", "Ready")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
-			} else {
+			case gwlStatusFailed:
+				// The reason is in the console strip above; Play retries.
+				ui.Box(c).Size(4.875, 4.875).Radius(2.4375).Background(p.Destructive)
+				ui.Text(c, i18n.T("liveCoding.initFailed", "Failed to initialize")).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).NoWrap()
+			default:
 				g5Spin(ui.Icon(c, gwliLoaderCircle).Size(9.75, 9.75).TextColor(p.MutedForeground))
 				ui.Text(c, i18n.T("liveCoding.initializing", "Initializing...")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
 			}
