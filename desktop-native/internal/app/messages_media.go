@@ -163,6 +163,20 @@ func msgImageName(u, filename string) string {
 // lightbox then opens on it with the others beside it, so the arrow keys
 // step through them (T3Code #36321).
 func (a *App) msgImage(c *ui.Context, p *theme.Palette, ts *threadState, u, filename string, maxH, radius float32, border bool, in ...msgImgSet) {
+	a.msgImageFit(c, p, ts, u, filename, 0, maxH, radius, border, in...)
+}
+
+// msgUserImgMaxW and msgUserImgMaxH bound an image the user pasted, dropped
+// or picked into their own message: a thumbnail, as ChatGPT and Claude
+// show one, since a Retina screenshot at its pixel size filled the chat
+// column (Lifesign). A click still opens it whole in the lightbox.
+const (
+	msgUserImgMaxW = 360
+	msgUserImgMaxH = 280
+)
+
+// msgImageFit is msgImage within maxW as well (0 for no bound).
+func (a *App) msgImageFit(c *ui.Context, p *theme.Palette, ts *threadState, u, filename string, maxW, maxH, radius float32, border bool, in ...msgImgSet) {
 	pic := a.msgPic(u)
 	switch {
 	case pic.failed:
@@ -177,6 +191,9 @@ func (a *App) msgImage(c *ui.Context, p *theme.Palette, ts *threadState, u, file
 	w, h := ui.ImageSize(pic.src)
 	if w <= 0 || h <= 0 {
 		return
+	}
+	if maxW > 0 && w > maxW {
+		w, h = maxW, h*maxW/w
 	}
 	w, h, sliver := msgImgBox(w, h, maxH)
 	img := ui.Image(c, pic.src).Width(w).AspectRatio(w / h).MaxWidthPercent(100).Radius(radius).Label("Image").Cursor(ui.CursorPointer)
@@ -420,7 +437,11 @@ func (a *App) msgFilePart(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 		box := ui.Box(key).Margin(6.5, 0).AlignSelf(ui.Start).MaxWidthPercent(100) // w5: inline-block, so the button sits on the image
 		hov := box.Hovered()
 		box.Children(func() {
-			a.msgImage(c, p, ts, pt.URL, pt.Filename, wh*.6, radiusXl, true, msgFileImgSet(ts, m, idx))
+			maxW, maxH := float32(0), wh*.6
+			if m.Role() == "user" {
+				maxW, maxH = msgUserImgMaxW, min(maxH, msgUserImgMaxH)
+			}
+			a.msgImageFit(c, p, ts, pt.URL, pt.Filename, maxW, maxH, radiusXl, true, msgFileImgSet(ts, m, idx))
 			if a.msgPic(pt.URL).src != nil {
 				a.msgAnnotateButton(c, ts, pt.URL, msgImageName(pt.URL, pt.Filename), hov)
 			}
