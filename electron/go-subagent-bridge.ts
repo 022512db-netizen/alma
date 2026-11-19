@@ -24,8 +24,9 @@ import { getAihubmixModelMetadata, type AihubmixModelMetadata } from './aihubmix
  * have used (googleThinkingLevelFallback). aihubmix likewise: Node looks the
  * model up in AIHubMix's catalog (aihubmixResponses) and says whether the
  * builder is getRawAIModel, which sends no 128K-output beta header
- * (aihubmixNoOutput128k). Not here: cloudflare-ai-gateway (ai-model.ts
- * throws), opencode-go and claude-subscription (a session id that depends on
+ * (aihubmixNoOutput128k). cloudflare-ai-gateway too, as server.ts's
+ * getAIModel builds it (ai-model.ts throws: goSubagentPreferredBlocker).
+ * Not here: opencode-go and claude-subscription (a session id that depends on
  * which object Node uses), copilot (token owner). ALMA_NODE_MODEL_ADMISSION=1
  * keeps them in Node.
  */
@@ -48,7 +49,21 @@ export function goModelAdmissionType(type: string, completionTypes: ReadonlySet<
     if (type === 'google') return env.ALMA_NODE_GOOGLE_ADMISSION !== '1';
     // go-bridge(aihubmix admission): ALMA_NODE_AIHUBMIX_ADMISSION=1 keeps aihubmix in Node.
     if (type === 'aihubmix') return env.ALMA_NODE_AIHUBMIX_ADMISSION !== '1';
+    // go-bridge(cloudflare admission): ALMA_NODE_CLOUDFLARE_ADMISSION=1 keeps cloudflare-ai-gateway in Node.
+    if (type === 'cloudflare-ai-gateway') return env.ALMA_NODE_CLOUDFLARE_ADMISSION !== '1';
     return GO_ADMISSION_TYPED_PROVIDER_TYPES.has(type);
+}
+
+/**
+ * go-bridge(cloudflare admission): ai-model.ts's getRawAIModel throws
+ * "Unsupported provider type" for cloudflare-ai-gateway, so a Task's or
+ * agent profile's model on it never initializes (resolvePreferredBuiltinModel
+ * falls back to the parent model); only server.ts's getAIModel builds it (an
+ * inherited parent model, a turn's summary model). Go builds either, so a
+ * preferred cloudflare model, were one ever to reach a run, stays in Node.
+ */
+export function goSubagentPreferredBlocker(providerType: string, preferred: boolean): string | undefined {
+    return preferred && providerType === 'cloudflare-ai-gateway' ? `raw-build:${providerType}` : undefined;
 }
 
 /**

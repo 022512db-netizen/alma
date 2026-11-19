@@ -95,6 +95,7 @@ import {
     goSubagentsEnabled,
     resolveGoSubagentProvider,
     goSubagentModelFlags,
+    goSubagentPreferredBlocker,
     runSubagentInGo,
     goSubagentNativeTools,
     type GoSubagentEnd,
@@ -1975,6 +1976,11 @@ export async function executeAgent(
             const resolved = resolveGoSubagentProvider(parsedExec.providerId);
             if ('blocker' in resolved) {
                 console.info(`[Subagent ${task.id}] runs in Node: ${resolved.blocker}`);
+                return null;
+            }
+            const preferredBlocker = goSubagentPreferredBlocker(resolved.providerType, preferredModel !== null);
+            if (preferredBlocker) {
+                console.info(`[Subagent ${task.id}] runs in Node: ${preferredBlocker}`);
                 return null;
             }
             if ((await resolveModelCapabilities(parsedExec.providerId, parsedExec.modelId)).functionCalling !== true) return null;

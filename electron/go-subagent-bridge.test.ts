@@ -9,6 +9,7 @@ import {
     goSubagentFinalResult,
     goModelAdmissionType,
     goSubagentModelFlags,
+    goSubagentPreferredBlocker,
     goSubagentNativeTools,
     resolveGoSubagentProvider,
     runSubagentInGo,
@@ -233,7 +234,7 @@ describe('go-subagent-bridge', () => {
         for (const type of ['custom', 'openai', 'anthropic', 'deepseek', 'azure', 'openrouter', 'moonshot', 'volcengine', 'zai-coding-plan', 'kimi-coding-plan', 'ollama']) {
             expect(goModelAdmissionType(type, completion, {}), type).toBe(true);
         }
-        for (const type of ['cloudflare-ai-gateway', 'opencode-go', 'claude-subscription', 'copilot', 'acp', 'unknown']) {
+        for (const type of ['opencode-go', 'claude-subscription', 'copilot', 'acp', 'unknown']) {
             expect(goModelAdmissionType(type, completion, {}), type).toBe(false);
         }
         // ALMA_NODE_MODEL_ADMISSION=1: only the completions bridge's types.
@@ -270,5 +271,18 @@ describe('go-subagent-bridge', () => {
         await expect(goSubagentModelFlags('aihubmix', 'claude-3-7-sonnet', true, catalog)).resolves.toEqual({ aihubmixNoOutput128k: true });
         await expect(goSubagentModelFlags('aihubmix', 'claude-3-7-sonnet', false, catalog)).resolves.toEqual({});
         expect(seen).toEqual(['gpt-r', 'gpt-r', 'claude-3-7-sonnet', 'claude-3-7-sonnet']);
+    });
+
+    it('admits cloudflare-ai-gateway under its own kill switch, only as getAIModel builds it', async () => {
+        const completion = new Set(['custom', 'openai', 'anthropic']);
+        expect(goModelAdmissionType('cloudflare-ai-gateway', completion, {})).toBe(true);
+        expect(goModelAdmissionType('cloudflare-ai-gateway', completion, { ALMA_NODE_CLOUDFLARE_ADMISSION: '1' })).toBe(false);
+        expect(goModelAdmissionType('cloudflare-ai-gateway', completion, { ALMA_NODE_MODEL_ADMISSION: '1' })).toBe(false);
+        expect(goModelAdmissionType('aihubmix', completion, { ALMA_NODE_CLOUDFLARE_ADMISSION: '1' })).toBe(true);
+        // ai-model.ts's getRawAIModel throws for it: a preferred model stays in Node.
+        expect(goSubagentPreferredBlocker('cloudflare-ai-gateway', true)).toBe('raw-build:cloudflare-ai-gateway');
+        expect(goSubagentPreferredBlocker('cloudflare-ai-gateway', false)).toBeUndefined();
+        expect(goSubagentPreferredBlocker('google', true)).toBeUndefined();
+        await expect(goSubagentModelFlags('cloudflare-ai-gateway', 'm', false, async () => undefined)).resolves.toEqual({});
     });
 });

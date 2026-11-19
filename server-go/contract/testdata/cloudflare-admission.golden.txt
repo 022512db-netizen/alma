@@ -1,0 +1,75 @@
+openai pinned subagent requests=0
+openai pinned parent result carries subagent text=false rows=2
+openai profile subagent requests=2
+openai profile req0 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+openai profile req0 headers authorization=Bearer ct-key content-type=application/json
+openai profile req0 model="mock-custom"
+openai profile req0 stream=true
+openai profile req0 tool_choice="auto"
+openai profile req0 messages system(text) user(text)
+openai profile req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+openai profile req1 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+openai profile req1 headers authorization=Bearer ct-key content-type=application/json
+openai profile req1 model="mock-custom"
+openai profile req1 stream=true
+openai profile req1 tool_choice="auto"
+openai profile req1 messages system(text) user(text) assistant[tool_calls=1] tool(text)
+openai profile req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+openai profile parent result carries subagent text=true rows=3
+anthropic inherited subagent requests=2
+anthropic inherited req0 path=/v1/acct/gw/anthropic/messages keys=max_tokens,messages,model,stream,system,tool_choice,tools
+anthropic inherited req0 headers x-api-key=ct-key anthropic-beta=interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14 anthropic-version=2023-06-01 content-type=application/json
+anthropic inherited req0 max_tokens=4096
+anthropic inherited req0 model="mock-cf-ant"
+anthropic inherited req0 stream=true
+anthropic inherited req0 tool_choice={"type":"auto"}
+anthropic inherited req0 messages user(text)
+anthropic inherited req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+anthropic inherited req1 path=/v1/acct/gw/anthropic/messages keys=max_tokens,messages,model,stream,system,tool_choice,tools
+anthropic inherited req1 headers x-api-key=ct-key anthropic-beta=interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14 anthropic-version=2023-06-01 content-type=application/json
+anthropic inherited req1 max_tokens=4096
+anthropic inherited req1 model="mock-cf-ant"
+anthropic inherited req1 stream=true
+anthropic inherited req1 tool_choice={"type":"auto"}
+anthropic inherited req1 messages user(text) assistant(tool_use) user(tool_result)
+anthropic inherited req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+anthropic inherited parent result carries subagent text=true rows=3
+google inherited subagent requests=2
+google inherited req0 path=/v1/acct/gw/google-ai-studio/v1beta/models/mock-cf-goo:streamGenerateContent keys=contents,generationConfig,systemInstruction,toolConfig,tools
+google inherited req0 headers x-goog-api-key=ct-key content-type=application/json
+google inherited req0 generationConfig={}
+google inherited req0 toolConfig={"functionCallingConfig":{"mode":"AUTO"}}
+google inherited req0 contents user(text)
+google inherited req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+google inherited req1 path=/v1/acct/gw/google-ai-studio/v1beta/models/mock-cf-goo:streamGenerateContent keys=contents,generationConfig,systemInstruction,toolConfig,tools
+google inherited req1 headers x-goog-api-key=ct-key content-type=application/json
+google inherited req1 generationConfig={}
+google inherited req1 toolConfig={"functionCallingConfig":{"mode":"AUTO"}}
+google inherited req1 contents user(text) model(functionCall) user(functionResponse)
+google inherited req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+google inherited parent result carries subagent text=true rows=3
+openai inherited subagent requests=2
+openai inherited req0 path=/v1/acct/gw/openai/responses keys=input,model,stream,tool_choice,tools
+openai inherited req0 headers authorization=Bearer ct-key content-type=application/json
+openai inherited req0 model="mock-cf-oai"
+openai inherited req0 stream=true
+openai inherited req0 tool_choice="auto"
+openai inherited req0 items system(text) user(input_text)
+openai inherited req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+openai inherited req1 path=/v1/acct/gw/openai/responses keys=input,model,stream,tool_choice,tools
+openai inherited req1 headers authorization=Bearer ct-key content-type=application/json
+openai inherited req1 model="mock-cf-oai"
+openai inherited req1 stream=true
+openai inherited req1 tool_choice="auto"
+openai inherited req1 items system(text) user(input_text) function_call function_call_output
+openai inherited req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
+openai inherited parent result carries subagent text=true rows=3
+compact answer success=true compactedCount=2 error=<nil>
+compact summary requests=1
+compact summary req0 path=/v1/acct/gw/anthropic/messages keys=max_tokens,messages,model,stream,system
+compact summary req0 headers x-api-key=ct-key anthropic-beta=interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14 anthropic-version=2023-06-01 content-type=application/json
+compact summary req0 max_tokens=4096
+compact summary req0 model="mock-cf-sum"
+compact summary req0 stream=true
+compact summary req0 messages user(text)
+compact summary req0 tools 
