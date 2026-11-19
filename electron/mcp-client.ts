@@ -191,6 +191,11 @@ class MCPClientManager extends EventEmitter {
         return this.goMCP !== null;
     }
 
+    /** go-bridge(turntools): the Go MCP state `servers` holds (-1 while this process owns MCP). */
+    goStateSeq(): number {
+        return this.goMCP ? this.goSeq : -1;
+    }
+
     applyGoState(state: any): void {
         if (!this.goMCP || !state || typeof state.seq !== 'number' || state.seq <= this.goSeq) return;
         this.goSeq = state.seq;

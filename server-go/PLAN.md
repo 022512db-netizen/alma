@@ -10947,13 +10947,46 @@ handed back to /turn/tool.
   nodebridge.TurnPrepare fills it in. Anything else carries its own
   definition: plugin and MCP tools, run_script (its description lists the
   sibling tools), a replaced built-in, a definition that differs on this
-  machine. Still in Node: which tools a turn has and their order
-  (effectiveToolKeys, initialActiveTools, resolveAllAvailableTools, the
-  project boundary, sub-agents), MCP and plugin definitions.
-  ALMA_NODE_TURN_TOOLS_BUILTIN=1 keeps it in Node. Contract:
-  ct_turn_tools_builtin_test.go (every built-in asked for on anthropic,
-  custom openai-chat and custom openai-chat with hashline Edit; each
-  declaration's canonical JSON digest, in order).
+  machine. Which tools a turn has and their order moved to Go in the
+  twenty-second and twenty-third pieces. Still in Node: MCP tool schemas
+  (Node builds them with jsonSchemaToZod, whose round trip back to JSON
+  Schema is lossy, so Go cannot send the same declaration), plugin tools
+  and their hooks (they live in the plugin host), and ACP turns (the agent
+  brings its own tools). ALMA_NODE_TURN_TOOLS_BUILTIN=1 keeps it in Node.
+  Contract: ct_turn_tools_builtin_test.go (every built-in asked for on
+  anthropic, custom openai-chat and custom openai-chat with hashline Edit;
+  each declaration's canonical JSON digest, in order).
+- turn/prepare, twenty-second piece: a turn's tool keys and starting
+  active set (go-bridge(turntools) op "keys", internal/turnkeys, from Node
+  2af52b46c). After skills, Node POSTs /__alma_go/turn/tools with what
+  only the turn knows (the analysis picks, the turn's tool-ToolSearch
+  parts, the skills' required tools, the catalog's keys, the MCP state seq
+  it read the analysis tools from); Go reads the thread's earlier
+  autoSelectedTools (chat_messages by timestamp), enable_artifacts and
+  metadata.headless itself, merges the picks (mergeAutoSelection), expands
+  every MCP server named to all its tools, adds the artifact tools, the
+  tools earlier ToolSearch steps found and the skills' tools, and builds
+  buildInitialActiveTools (PTC from settings). Falls back to Node when Go
+  does not own MCP or its seq moved, on a parts list that is not objects,
+  and on any DB error. ACP turns stay in Node (turnToolKeys).
+  ALMA_NODE_TURN_TOOLS_KEYS=1 keeps it in Node. Contract:
+  ct_turn_tools_keys_test.go TestTurnToolsKeys (history picks with an MCP
+  tool and a ToolSearch step in an artifact thread, an analysis MCP pick,
+  failed analysis, explicit keys headless, an always-inject skill's
+  allowed tools).
+- turn/prepare, twenty-third piece: the turn's tool catalog, names and
+  order (op "catalog"): built-ins (Edit as EditHashline when
+  tools.hashlineEdit), the MCP tools of Go's initialized servers and the
+  resource tools, the plugin tool names Node sends, run_script when PTC is
+  on; then the project boundary (workspaces.ToolBoundary, with companions)
+  and the sub-agents switch. Node fills the names with its tool objects
+  (MCP schemas, plugin tools and run_script's closure stay Node's) and
+  falls back to resolveAllAvailableTools when anything disagrees (a name
+  it lacks, the Edit variant, the size, run_script). Go falls back on
+  canonical-array-index names (JS orders them first) and a moved MCP seq.
+  ALMA_NODE_TURN_TOOLS_CATALOG=1 keeps it in Node. Contract:
+  TestTurnToolsCatalog (MCP, plugin, Task, AskUserQuestion; hashline with
+  sub-agents off, a project boundary, PTC off).
 - compact, first piece: a Go turn's mid-turn step answers `none` itself
   (turns/compact_gate.go) instead of POSTing /turn/compact on every step.
   With the previous step's usage known, prepareStepCompaction's first

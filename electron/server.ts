@@ -135,7 +135,7 @@ import { getShellInfo, configureWindowsShellPreference, configureTerminalShell, 
 import { terminalEnv } from './terminalEnv';
 import { GoTerminalBridge, registerGoTerminalBridge } from './goTerminalBridge';
 import { coalesceLatest } from './tools/coalesceStream';
-import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
+import { builtInEditTools, builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { usesNativeIabBrowser } from './tools/nativeIabBrowser'; // go-bridge(turns): native_browser.go
 import { getSearchEngineFromSettings } from './tools/webSearch'; // go-bridge(turns): TurnNativeWeb.Engine
 import { focusedWindowShowsThread } from './notificationVisibility';
@@ -383,13 +383,13 @@ import {
 } from './generation-error';
 import { isHarnessRunning } from './tools/missionHarness';
 import { shouldAttemptSteerFold } from './generation-routing';
-import { mergeAutoSelection, picksNewAutoSelection } from './autoSelectionOrder';
+import { picksNewAutoSelection } from './autoSelectionOrder';
 import { useGoToolAnalysis } from './go-tool-analysis';
 import { goTitleOn, scheduleTitleInGo, useGoTitle } from './go-title';
 import { generateImageInGo, useGoImageGen, type GoImageBranch } from './go-image-gen';
 import { useGoSkillAnalysis } from './go-skill-analysis';
 import { goMemoryRetrievalOn, retrieveMemoriesInGo, useGoMemoryRetrieval } from './go-memory-retrieval';
-import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
+import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey } from './tool-analysis';
 import { analyzeSkillsForMessage, type SkillAnalysisProgress, skillsToSkillInfo } from './skill-analysis';
 import { shouldEnablePresentationSkill } from './presentation-routing';
 import {
@@ -449,7 +449,8 @@ import {
     type GenerationChange,
     type SteeringChange,
 } from './generation-registry';
-import { builtinToolKey } from './turn-tools';
+import { builtinToolKey, HASHLINE_EDIT_KEY } from './turn-tools';
+import { buildTurnToolKeys, goTurnCatalog, turnToolKeys, useGoTurnToolKeys, type TurnToolKeysRequest } from './turn-tool-keys';
 import { normalizeToolSchemas } from './turn-tools-schema';
 import { GoTurnBridge, goClaimAgrees, goTurnCustomHeadersBlocks, goTurnCustomHeadersPortable, goTurnNoBaseURLBlocks, goTurnProxyPortBlocks, publicProviderConfig, goTurnToolBlocker, registerGoTurnBridgeRoutes, toolSchemas, type GoRowRequest, type GoSteeringTake, type GoStreamSettings, type GoTurnHost } from './go-turn-bridge';
 import { compactionArchiveEnabled, compactionArchiveRoot } from './compaction-archive';
@@ -3298,6 +3299,10 @@ if (GO_TURN_CHANNEL_URL) useGoTurnChannel(GO_TURN_CHANNEL_URL, GO_BRIDGE_SECRET)
 const GO_TURN_SKILLS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_SKILLS_URL) || '';
 delete process.env.ALMA_GO_TURN_SKILLS_URL;
 if (GO_TURN_SKILLS_URL) useGoTurnSkills(GO_TURN_SKILLS_URL, GO_BRIDGE_SECRET);
+// go-bridge(turntools) parts 2 and 3: the turn's tool keys and catalog order (turn-tool-keys.ts).
+useGoTurnToolKeys(process.env.ALMA_GO_TURN_TOOLS_KEYS_URL || '', process.env.ALMA_GO_TURN_TOOLS_CATALOG_URL || '', GO_BRIDGE_SECRET || '');
+delete process.env.ALMA_GO_TURN_TOOLS_KEYS_URL;
+delete process.env.ALMA_GO_TURN_TOOLS_CATALOG_URL;
 const GO_TURN_PROJECT_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_PROJECT_URL) || '';
 delete process.env.ALMA_GO_TURN_PROJECT_URL;
 if (GO_TURN_PROJECT_URL) useGoTurnProject(GO_TURN_PROJECT_URL, GO_BRIDGE_SECRET);
@@ -13562,6 +13567,60 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         // Sub-agents switched off app-wide (Settings → Agents) take the Task
         // tool out of the same choke.
         return withoutSubagents(filterToolsByProjectBoundary(allTools, threadId));
+    }
+
+    /**
+     * resolveAllAvailableTools(threadId) for a turn, with the Go server
+     * deciding the names and their order (go-bridge(turntools) part 3,
+     * turn-tool-keys.ts): built-ins, the MCP tools Go is connected to, the
+     * plugin tools named here, run_script; then the project boundary and the
+     * sub-agents switch. The tool objects stay this process's (MCP schemas
+     * through jsonSchemaToZod, plugin tools, the hook wrappers, run_script's
+     * closure). Any disagreement on what exists resolves here instead.
+     */
+    private async resolveTurnCatalog(threadId: string): Promise<Record<string, any>> {
+        const mcpSeq = mcpClientManager.goStateSeq();
+        const pluginToolSet = getPluginToolsForAISDK();
+        const go = await goTurnCatalog(threadId, Object.keys(pluginToolSet), mcpSeq);
+        if (!go || mcpClientManager.goStateSeq() !== mcpSeq) return this.resolveAllAvailableTools(threadId);
+        const combinedMcpToolSet = { ...mcpClientManager.getMCPToolSet(), ...mcpClientManager.getMCPResourceToolSet() };
+        const sources: Record<string, Record<string, any>> = {
+            builtin: builtInTools,
+            mcp: Object.keys(combinedMcpToolSet).length > 0 ? wrapToolsWithHooks(combinedMcpToolSet) : {},
+            plugin: Object.keys(pluginToolSet).length > 0 ? wrapToolsWithHooks(pluginToolSet) : {},
+        };
+        // What this process has, as Object.fromEntries would keep it (the last source of a name).
+        const expected = new Map<string, string>();
+        for (const from of ['builtin', 'mcp', 'plugin']) for (const name of Object.keys(sources[from])) expected.set(name, from);
+        const editKey = builtInTools.Edit === builtInEditTools.hashline ? HASHLINE_EDIT_KEY : 'Edit';
+        const allTools: Record<string, any> = {};
+        let goPtc = false;
+        let agrees = true;
+        for (const e of go.all) {
+            if (e.from === 'ptc') {
+                goPtc = e.name === 'run_script';
+                continue;
+            }
+            if (expected.get(e.name) !== e.from || (e.from === 'builtin' && e.builtin !== (e.name === 'Edit' ? editKey : e.name))) {
+                agrees = false;
+                break;
+            }
+            allTools[e.name] = sources[e.from][e.name];
+        }
+        if (!agrees || Object.keys(allTools).length !== expected.size) {
+            console.warn('[GoTurnTools] catalog disagrees with this process; resolving here');
+            return this.resolveAllAvailableTools(threadId);
+        }
+        APIServer.normalizeToolSchemas(allTools);
+        // PTC: expose the run_script executor so any model can call tools programmatically.
+        const hadRunScript = 'run_script' in allTools;
+        this.injectPtcExecutor(allTools);
+        if (goPtc !== (!hadRunScript && 'run_script' in allTools) || !go.tools.every(name => name in allTools)) {
+            console.warn('[GoTurnTools] catalog run_script or names disagree; resolving here');
+            return this.resolveAllAvailableTools(threadId);
+        }
+        console.log('[Tools] All available tools loaded:', Object.keys(allTools).length, 'tools');
+        return Object.fromEntries(go.tools.map(name => [name, allTools[name]]));
     }
 
     /**
@@ -24034,8 +24093,8 @@ ${memoryList}`;
         // Prepare MCP tools for analysis (needed for tool analysis)
         const enabledMCPServerIds = opts?.enabledMCPServerIds || [];
         const enabledServerIdSet = new Set(enabledMCPServerIds);
-        const enabledServerIdDnsSet = new Set(enabledMCPServerIds.map(toDnsFormat));
         const allMcpTools = mcpClientManager.getAllTools();
+        const mcpSeqForAnalysis = mcpClientManager.goStateSeq();
         const mcpToolsForAnalysis = allMcpTools
             .filter(t => enabledServerIdSet.has(t.serverName))
             .map(t => ({
@@ -24299,108 +24358,32 @@ ${memoryList}`;
         }
 
         // === PROCESS TOOL ANALYSIS RESULT ===
-        let effectiveToolKeys: string[] = opts?.toolKeys ?? [];
-        if (useAutoToolSelection) {
-            // Earlier turns' picks are kept even when this turn's analysis failed
-            // or had no text: dropping them shrank the tool list and lost the prompt cache.
-            {
-                console.log('[AutoToolSelection] Enabled MCP servers:', enabledMCPServerIds);
-                console.log(
-                    '[AutoToolSelection] MCP tools for analysis:',
-                    mcpToolsForAnalysis.map(t => t.id)
-                );
-
-                // Merge with previously accumulated tools from this thread's messages
-                // (earlier picks first, see mergeAutoSelection)
-                const earlierBuiltInTools: AnalyzableToolKey[] = [];
-                const accumulatedMcpTools = new Set<string>();
-                const selectedMcpServerNames = new Set<string>();
-
-                const threadMessages = databaseService.getMessagesByThreadId(threadId);
-                for (const msg of threadMessages) {
-                    const metadata = msg.metadata as { autoSelectedTools?: string[] } | undefined;
-                    if (metadata?.autoSelectedTools) {
-                        for (const tool of metadata.autoSelectedTools) {
-                            if (ALL_ANALYZABLE_TOOL_KEYS.includes(tool as AnalyzableToolKey)) {
-                                earlierBuiltInTools.push(tool as AnalyzableToolKey);
-                            } else if (tool.includes('__')) {
-                                // MCP tool format: dnsServerName__toolName
-                                const dnsServerName = tool.split('__')[0];
-                                if (enabledServerIdDnsSet.has(dnsServerName)) {
-                                    // Add server to selected servers so all its tools get included
-                                    selectedMcpServerNames.add(dnsServerName);
-                                }
-                            }
-                        }
-                    }
-                }
-
-                const accumulatedBuiltInTools = mergeAutoSelection(earlierBuiltInTools, toolAnalysisResult?.tools);
-                // When any MCP tool is selected, we'll include ALL tools from that server
-                for (const toolId of toolAnalysisResult?.mcpTools ?? []) selectedMcpServerNames.add(toolId.split('__')[0]);
-
-                // Expand accumulated MCP tools to include all tools from selected servers
-                for (const mcpTool of mcpToolsForAnalysis) {
-                    if (selectedMcpServerNames.has(toDnsFormat(mcpTool.serverName))) {
-                        accumulatedMcpTools.add(mcpTool.id);
-                    }
-                }
-
-                // Combine built-in and MCP tools
-                effectiveToolKeys = [...accumulatedBuiltInTools, ...Array.from(accumulatedMcpTools)];
-                console.log('Auto tool selection result:', toolAnalysisResult);
-                console.log('Accumulated tools for thread:', effectiveToolKeys);
-            }
-        }
-
-        // Skip tool injection for ACP providers - they manage their own tools via MCP
-        // Plugin providers use standard tools like database providers
-        if (!provider || provider.type !== 'acp') {
-            // Auto-inject artifact tools when artifact mode is enabled
-            if (threadForAnalysis?.enableArtifacts) {
-                const artifactTools = ['Write', 'Edit', 'Read', 'Glob', 'Bash', 'Skill'];
-                for (const tool of artifactTools) {
-                    if (!effectiveToolKeys.includes(tool)) {
-                        effectiveToolKeys.push(tool);
-                    }
-                }
-                console.log('Injected artifact tools:', artifactTools);
-                console.log('Effective tool keys after artifact injection:', effectiveToolKeys);
-            }
-
-            // Auto-inject ALL built-in tools when skills are selected for the thread
-            // (handled later after determining effectiveSkillIds)
-        }
-
-        // Extract discovered tools from previous ToolSearch results in messages
-        // This allows tools discovered via ToolSearch to be available in subsequent turns
-        const discoveredToolIds = new Set<string>();
-        for (const msg of turn.messages) {
-            if (msg.parts) {
-                for (const part of msg.parts) {
-                    if (
-                        part.type === 'tool-ToolSearch' &&
-                        (part as { state?: string }).state === 'output-available' &&
-                        (part as { output?: { tools?: Array<{ id: string }> } }).output?.tools
-                    ) {
-                        const toolSearchOutput = (part as { output: { tools: Array<{ id: string }> } }).output;
-                        for (const tool of toolSearchOutput.tools) {
-                            discoveredToolIds.add(tool.id);
-                        }
-                    }
-                }
-            }
-        }
-
-        // Merge discovered tools into effectiveToolKeys
-        if (discoveredToolIds.size > 0) {
-            for (const toolId of discoveredToolIds) {
-                if (!effectiveToolKeys.includes(toolId)) {
-                    effectiveToolKeys.push(toolId);
-                }
-            }
-            console.log('[ToolSearch] Merged discovered tools into effectiveToolKeys:', Array.from(discoveredToolIds));
-        }
+        // Which tools this turn wants (the thread's auto-selected tools, the
+        // artifact tools, the tools ToolSearch found, the skills' tools) and
+        // which start active: the Go server's in go mode (turn-tool-keys.ts).
+        // An ACP turn reads them here, before choosing its tools.
+        const isAcpTurn = provider?.type === 'acp';
+        const toolKeysRequest: TurnToolKeysRequest = {
+            threadId,
+            toolKeys: opts?.toolKeys ?? [],
+            auto: !!useAutoToolSelection,
+            analysisTools: toolAnalysisResult?.tools,
+            analysisMcpTools: toolAnalysisResult?.mcpTools,
+            enabledMCPServerIds,
+            mcpToolsForAnalysis,
+            mcpSeq: mcpSeqForAnalysis,
+            threadMessages: () => databaseService.getMessagesByThreadId(threadId),
+            toDnsFormat,
+            messages: turn.messages,
+            acp: isAcpTurn,
+            artifacts: !!threadForAnalysis?.enableArtifacts,
+            noTools: !!(opts?.noTools || forceNoTools),
+            headless: headlessRun,
+            skillRequiredTools: [],
+            catalog: null,
+            ptc: () => this.isPtcEnabled(),
+        };
+        let effectiveToolKeys: string[] = isAcpTurn ? turnToolKeys(toolKeysRequest).effectiveToolKeys : [];
 
         // For ACP providers, use acpTools() for MCP tools (it handles merging internally)
         // For other providers (including plugin providers), load ALL tools and use activeTools for filtering
@@ -24443,23 +24426,9 @@ ${memoryList}`;
                 selectedTools = acpSession?.provider.tools;
             }
         } else {
-            // Load ALL available tools (built-in + MCP) to enable ToolSearch dynamic activation
-            selectedTools = this.resolveAllAvailableTools(threadId);
-
-            // ALWAYS set a small activeTools set — even when auto-selection picked
-            // nothing (effectiveToolKeys empty). If activeTools is left undefined the
-            // AI SDK ships the ENTIRE catalog (ai@6 index.mjs prepareToolsAndToolChoice:
-            // `activeTools != null ? filter : all`), i.e. ~145 tools, which both wastes
-            // tokens and trips Anthropic's "too many tools → third-party" billing check
-            // on the claude-subscription provider. ToolSearch is always present so the
-            // model can dynamically activate anything not in the initial set.
-            {
-                // Single source of truth (electron/tools/activeToolSet.ts) — always
-                // returns a small, non-empty set, never the full catalog. See PM-011.
-                initialActiveTools = buildInitialActiveTools(effectiveToolKeys, new Set(Object.keys(selectedTools ?? {})), this.isPtcEnabled(), {
-                    headless: headlessRun,
-                });
-            }
+            // Load ALL available tools (built-in + MCP) to enable ToolSearch dynamic
+            // activation; the initial activeTools come with the tool keys, after skills.
+            selectedTools = await this.resolveTurnCatalog(threadId);
         }
 
         // === PROCESS MEMORY RETRIEVAL RESULT (from parallel analysis) ===
@@ -24531,40 +24500,17 @@ ${memoryList}`;
 
         if (effectiveSkillIds.length > 0) {
             systemPrompt += turnSkillsResult.prompt;
+        }
 
-            // Auto-inject only the minimal tools needed for skills to function.
-            // Skills use CLI commands via Bash (skill-first architecture), so they need
-            // Bash + Skill as baseline. Each skill can also declare allowedTools for
-            // additional tools it requires.
-            // Skip if noTools flag is set (e.g., image generation mode)
-            if (!(opts?.noTools || forceNoTools) && (!provider || provider.type !== 'acp')) {
-                const skillRequiredTools = new Set(turnSkillsResult.requiredTools);
-                for (const tool of skillRequiredTools) {
-                    if (!effectiveToolKeys.includes(tool)) {
-                        effectiveToolKeys.push(tool);
-                    }
-                }
-                console.log('[Skills] Auto-injected skill-required tools:', Array.from(skillRequiredTools));
-                // Update initialActiveTools to include newly added tools.
-                // IMPORTANT: Do NOT replace selectedTools here. When selectedTools was
-                // loaded via resolveAllAvailableTools(), it contains ALL tools (built-in +
-                // MCP + plugin) which is required for ToolSearch dynamic activation in
-                // prepareStep. Replacing it with resolveToolSelection(effectiveToolKeys)
-                // would drop MCP/plugin tools not explicitly in effectiveToolKeys, causing
-                // ToolSearch to discover tools that can never be activated.
-                if (initialActiveTools) {
-                    // Same single source of truth as the initial build (PM-126: this
-                    // branch used to drift and silently drop the always-on tools).
-                    initialActiveTools = buildInitialActiveTools(effectiveToolKeys, new Set(Object.keys(selectedTools ?? {})), this.isPtcEnabled(), {
-                        headless: headlessRun,
-                    });
-                    console.log('[Skills] Updated initialActiveTools:', initialActiveTools.length, 'tools');
-                } else {
-                    // No activeTools filtering in place — all tools in selectedTools are
-                    // already available, so no action needed.
-                    console.log('[Skills] No activeTools filtering — all tools already available');
-                }
-            }
+        if (!isAcpTurn) {
+            // The skills' tools join the turn's (skill-first: Bash + Skill, plus
+            // each skill's allowedTools), unless the turn has no tools. selectedTools
+            // stays the whole catalog: ToolSearch activates from it in prepareStep.
+            ({ effectiveToolKeys, initialActiveTools } = await buildTurnToolKeys({
+                ...toolKeysRequest,
+                skillRequiredTools: effectiveSkillIds.length > 0 && !(opts?.noTools || forceNoTools) ? turnSkillsResult.requiredTools : [],
+                catalog: selectedTools ? Object.keys(selectedTools) : null,
+            }));
         }
 
         // TodoWrite guidance is now part of the todo skill

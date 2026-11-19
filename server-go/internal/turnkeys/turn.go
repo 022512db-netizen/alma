@@ -1,0 +1,760 @@
+package turnkeys
+
+// go-bridge(turntools) parts 2 and 3: which tools a turn wants and which
+// start active (op "keys", electron/turn-tool-keys.ts), and the turn's tool
+// catalog, its names and order (op "catalog"). Node POSTs to TurnPath and
+// gets {"result": ...} or {"fallback": reason}; on a fallback, or a failed
+// request, Node's own code runs. Node keeps the tool objects themselves
+// (MCP schemas, plugin tools, hooks, run_script's closure) and ACP turns.
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"strings"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/mcpclient"
+	"github.com/yetone/alma/server-go/internal/toolanalysis"
+	"github.com/yetone/alma/server-go/internal/turntools"
+)
+
+const (
+	TurnPath   = "/__alma_go/turn/tools"
+	KeysEnv    = "ALMA_GO_TURN_TOOLS_KEYS_URL"
+	CatalogEnv = "ALMA_GO_TURN_TOOLS_CATALOG_URL"
+)
+
+// TurnChildEnv points the Node child at TurnPath for each op;
+// ALMA_NODE_TURN_TOOLS_KEYS=1 and ALMA_NODE_TURN_TOOLS_CATALOG=1 keep the
+// op in Node.
+func TurnChildEnv(env []string, url string) []string {
+	out := env[:0:0]
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, KeysEnv+"=") && !strings.HasPrefix(kv, CatalogEnv+"=") {
+			out = append(out, kv)
+		}
+	}
+	if os.Getenv("ALMA_NODE_TURN_TOOLS_KEYS") != "1" {
+		out = append(out, KeysEnv+"="+url)
+	}
+	if os.Getenv("ALMA_NODE_TURN_TOOLS_CATALOG") != "1" {
+		out = append(out, CatalogEnv+"="+url)
+	}
+	return out
+}
+
+// errNode: Node decides (a value it reads its own way, a state Go does not
+// share).
+var errNode = errors.New("turntools: node")
+
+// Service answers the bridge.
+type Service struct {
+	DB func() *sql.DB
+	// Settings is the stored settings object (nil: no row).
+	Settings func(ctx context.Context) (*jsonx.Object, error)
+	// Agents is getManagedAgentsSettings() (normalized).
+	Agents func(ctx context.Context) (*jsonx.Object, error)
+	// Boundary is getProjectBoundary's tool half (workspaces.ToolBoundary).
+	Boundary func(ctx context.Context, threadID string) (restricted bool, name string, tools, mcpServers []string, err error)
+	// MCP is the MCP state Go owns (nil while Node owns the connections).
+	MCP func() *mcpclient.Snapshot
+}
+
+// KeysRequest is op "keys": prepareTurnRequest's effectiveToolKeys and
+// initialActiveTools for a non-ACP turn.
+type KeysRequest struct {
+	ThreadID string `json:"threadId"`
+	// ToolKeys is opts.toolKeys ?? [].
+	ToolKeys []any `json:"toolKeys"`
+	// Auto is useAutoToolSelection.
+	Auto bool `json:"auto"`
+	// AnalysisTools / AnalysisMcpTools are toolAnalysisResult?.tools and
+	// ?.mcpTools (null: none).
+	AnalysisTools    []any `json:"analysisTools"`
+	AnalysisMcpTools []any `json:"analysisMcpTools"`
+	// EnabledMCPServerIDs is opts.enabledMCPServerIds || [].
+	EnabledMCPServerIDs []any `json:"enabledMCPServerIds"`
+	// MCPSeq is the MCP state Node's copy reflects (-1: Node owns MCP).
+	MCPSeq int64 `json:"mcpSeq"`
+	// ToolSearchParts are turn.messages' tool-ToolSearch parts, in order.
+	ToolSearchParts []any `json:"toolSearchParts"`
+	NoTools         bool  `json:"noTools"`
+	// SkillRequiredTools is turnSkillsResult.requiredTools when the turn
+	// has skills ([] otherwise).
+	SkillRequiredTools []any `json:"skillRequiredTools"`
+	// Catalog is Object.keys(selectedTools) (null: no tools).
+	Catalog []string `json:"catalog"`
+}
+
+// KeysResult is what Node applies.
+type KeysResult struct {
+	EffectiveToolKeys  []string `json:"effectiveToolKeys"`
+	InitialActiveTools []string `json:"initialActiveTools"`
+}
+
+// CatalogRequest is op "catalog": resolveAllAvailableTools(threadId)'s
+// names and order.
+type CatalogRequest struct {
+	ThreadID string `json:"threadId"`
+	// PluginTools are Object.keys(getPluginToolsForAISDK()), in order.
+	PluginTools []string `json:"pluginTools"`
+	MCPSeq      int64    `json:"mcpSeq"`
+}
+
+// CatalogEntry is one tool of the catalog before the filters.
+type CatalogEntry struct {
+	Name string `json:"name"`
+	// From is builtin, mcp, plugin or ptc.
+	From string `json:"from"`
+	// Builtin is the catalog key of a built-in (Edit or EditHashline for Edit).
+	Builtin string `json:"builtin,omitempty"`
+}
+
+// CatalogResult: All is the map run_script closes over (Object.fromEntries
+// order, run_script last when PTC adds it); Tools are the names left after
+// the project boundary and the sub-agents switch, in order.
+type CatalogResult struct {
+	All   []CatalogEntry `json:"all"`
+	Tools []string       `json:"tools"`
+}
+
+// ServeHTTP answers {op: "keys"|"catalog", ...}.
+func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	raw, err := io.ReadAll(io.LimitReader(r.Body, 16<<20))
+	var head struct {
+		Op string `json:"op"`
+	}
+	if err == nil {
+		err = json.Unmarshal(raw, &head)
+	}
+	if err != nil {
+		http.Error(w, `{"error":"bad turn tools request"}`, http.StatusBadRequest)
+		return
+	}
+	var res any
+	switch head.Op {
+	case "keys":
+		var req KeysRequest
+		if err = json.Unmarshal(raw, &req); err == nil {
+			res, err = s.Keys(r.Context(), req)
+		}
+	case "catalog":
+		var req CatalogRequest
+		if err = json.Unmarshal(raw, &req); err == nil {
+			res, err = s.Catalog(r.Context(), req)
+		}
+	default:
+		err = errNode
+	}
+	w.Header().Set("Content-Type", "application/json")
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	if err != nil {
+		_ = enc.Encode(map[string]string{"fallback": err.Error()})
+		return
+	}
+	_ = enc.Encode(map[string]any{"result": res})
+}
+
+// ArtifactTools are the tools artifact mode injects.
+var ArtifactTools = []string{"Write", "Edit", "Read", "Glob", "Bash", "Skill"}
+
+// orderedSet is a JS Set of strings / an array grown with includes checks.
+type orderedSet struct {
+	list []string
+	has  map[string]bool
+}
+
+func newOrderedSet() *orderedSet { return &orderedSet{has: map[string]bool{}} }
+
+func (o *orderedSet) add(s string) {
+	if !o.has[s] {
+		o.has[s] = true
+		o.list = append(o.list, s)
+	}
+}
+
+func strs(list []any) ([]string, error) {
+	out := make([]string, 0, len(list))
+	for _, v := range list {
+		s, ok := v.(string)
+		if !ok {
+			return nil, errNode
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
+// Keys is prepareTurnRequest's tool selection for a non-ACP turn.
+func (s *Service) Keys(ctx context.Context, req KeysRequest) (*KeysResult, error) {
+	db := s.db()
+	if db == nil {
+		return nil, errNode
+	}
+	toolKeys, err := strs(req.ToolKeys)
+	if err != nil {
+		return nil, err
+	}
+	// effectiveToolKeys is an array: the request's keys keep their
+	// duplicates; later additions are includes-checked.
+	eff := append([]string{}, toolKeys...)
+	if req.Auto {
+		eff, err = s.autoSelection(ctx, db, req)
+		if err != nil {
+			return nil, err
+		}
+	}
+	has := func(k string) bool {
+		for _, e := range eff {
+			if e == k {
+				return true
+			}
+		}
+		return false
+	}
+	push := func(k string) {
+		if !has(k) {
+			eff = append(eff, k)
+		}
+	}
+	artifacts, headless, err := threadFlags(ctx, db, req.ThreadID)
+	if err != nil {
+		return nil, err
+	}
+	if artifacts {
+		for _, t := range ArtifactTools {
+			push(t)
+		}
+	}
+	discovered, err := discoveredTools(req.ToolSearchParts)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range discovered {
+		push(t)
+	}
+	res := &KeysResult{}
+	if !req.NoTools {
+		skill, err := strs(req.SkillRequiredTools)
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range skill {
+			push(t)
+		}
+		if req.Catalog == nil {
+			return nil, errNode
+		}
+		ptc, err := s.ptcEnabled(ctx)
+		if err != nil {
+			return nil, err
+		}
+		avail := map[string]bool{}
+		for _, k := range req.Catalog {
+			avail[k] = true
+		}
+		res.InitialActiveTools = BuildInitialActiveTools(eff, avail, ptc, headless)
+	}
+	res.EffectiveToolKeys = eff
+	return res, nil
+}
+
+// autoSelection is the auto-selection branch: the thread's earlier picks
+// (every message's metadata.autoSelectedTools) merged with this turn's,
+// and every tool of each MCP server either named.
+func (s *Service) autoSelection(ctx context.Context, db *sql.DB, req KeysRequest) ([]string, error) {
+	enabledIDs, err := strs(req.EnabledMCPServerIDs)
+	if err != nil {
+		return nil, err
+	}
+	enabledDNS := map[string]bool{}
+	for _, id := range enabledIDs {
+		enabledDNS[mcpclient.ToDNSFormat(id)] = true
+	}
+	analyzable := map[string]bool{}
+	for _, k := range toolanalysis.Keys {
+		analyzable[k] = true
+	}
+	merged := newOrderedSet()
+	selected := map[string]bool{}
+	rows, err := db.QueryContext(ctx, `SELECT metadata FROM chat_messages WHERE thread_id = ? ORDER BY timestamp ASC`, req.ThreadID)
+	if err != nil {
+		return nil, errNode
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var mv any
+		if err := rows.Scan(&mv); err != nil {
+			return nil, errNode
+		}
+		meta, err := jsonColumn(mv)
+		if err != nil {
+			return nil, err
+		}
+		o, ok := jsonx.AsObject(meta)
+		if !ok {
+			if meta != nil {
+				// A JSON scalar or array: metadata?.autoSelectedTools reads
+				// what JS reads off it; leave that to Node.
+				return nil, errNode
+			}
+			continue
+		}
+		v := o.Val("autoSelectedTools")
+		if !truthy(v) {
+			continue
+		}
+		list, ok := v.([]any)
+		if !ok {
+			return nil, errNode
+		}
+		for _, x := range list {
+			t, ok := x.(string)
+			if !ok {
+				return nil, errNode
+			}
+			if analyzable[t] {
+				merged.add(t)
+			} else if strings.Contains(t, "__") {
+				if dns := strings.Split(t, "__")[0]; enabledDNS[dns] {
+					selected[dns] = true
+				}
+			}
+		}
+	}
+	if rows.Err() != nil {
+		return nil, errNode
+	}
+	cur, err := strs(req.AnalysisTools)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range cur {
+		merged.add(t)
+	}
+	mcpPicks, err := strs(req.AnalysisMcpTools)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range mcpPicks {
+		selected[strings.Split(t, "__")[0]] = true
+	}
+	eff := merged.list
+	if len(selected) > 0 {
+		snap, err := s.mcpView(req.MCPSeq)
+		if err != nil {
+			return nil, err
+		}
+		enabled := map[string]bool{}
+		for _, id := range enabledIDs {
+			enabled[id] = true
+		}
+		acc := newOrderedSet()
+		// mcpToolsForAnalysis: getAllTools() (every server, initialized
+		// or not) of the enabled servers.
+		for _, sv := range snap.Servers {
+			if !enabled[sv.Name] || !selected[mcpclient.ToDNSFormat(sv.Name)] {
+				continue
+			}
+			for _, t := range sv.Tools {
+				name, ok := t.Val("name").(string)
+				if !ok {
+					return nil, errNode
+				}
+				acc.add(mcpclient.ToolID(sv.Name, name))
+			}
+		}
+		eff = append(eff, acc.list...)
+	}
+	if eff == nil {
+		eff = []string{}
+	}
+	return eff, nil
+}
+
+func (s *Service) mcpView(seq int64) (*mcpclient.Snapshot, error) {
+	if s.MCP == nil {
+		return nil, errNode
+	}
+	snap := s.MCP()
+	if snap == nil || seq < 0 || snap.Seq != seq {
+		return nil, errNode
+	}
+	return snap, nil
+}
+
+// discoveredTools are the ids of every finished ToolSearch's output.tools.
+func discoveredTools(parts []any) ([]string, error) {
+	out := newOrderedSet()
+	for _, p := range parts {
+		o, ok := p.(map[string]any)
+		if !ok || o["type"] != "tool-ToolSearch" {
+			return nil, errNode
+		}
+		if o["state"] != "output-available" {
+			continue
+		}
+		output, _ := o["output"].(map[string]any)
+		if output == nil {
+			if truthy(o["output"]) {
+				return nil, errNode
+			}
+			continue
+		}
+		tools := output["tools"]
+		if !truthy(tools) {
+			continue
+		}
+		list, ok := tools.([]any)
+		if !ok {
+			return nil, errNode
+		}
+		for _, t := range list {
+			to, ok := t.(map[string]any)
+			if !ok {
+				return nil, errNode
+			}
+			id, ok := to["id"].(string)
+			if !ok {
+				return nil, errNode
+			}
+			out.add(id)
+		}
+	}
+	return out.list, nil
+}
+
+// truthy is JS truthiness of a decoded JSON value.
+func truthy(v any) bool {
+	switch x := v.(type) {
+	case nil:
+		return false
+	case bool:
+		return x
+	case string:
+		return x != ""
+	case float64:
+		return x != 0
+	case json.Number:
+		return x != "0"
+	}
+	return true
+}
+
+// jsonColumn is drizzle's json-mode read: JSON.parse of the text, null for
+// NULL.
+func jsonColumn(v any) (any, error) {
+	var text []byte
+	switch x := v.(type) {
+	case nil:
+		return nil, nil
+	case string:
+		text = []byte(x)
+	case []byte:
+		text = x
+	default:
+		return nil, errNode
+	}
+	out, err := jsonx.Parse(text)
+	if err != nil {
+		return nil, errNode
+	}
+	return out, nil
+}
+
+// threadFlags reads getThreadById(threadId)'s enableArtifacts (boolean
+// mode: Number(v) === 1) and metadata.headless === true.
+func threadFlags(ctx context.Context, db *sql.DB, threadID string) (artifacts, headless bool, err error) {
+	var ea, mv any
+	err = db.QueryRowContext(ctx, `SELECT enable_artifacts, metadata FROM chat_threads WHERE id = ? LIMIT 1`, threadID).Scan(&ea, &mv)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, false, nil
+	}
+	if err != nil {
+		return false, false, errNode
+	}
+	switch x := ea.(type) {
+	case nil:
+	case int64:
+		artifacts = x == 1
+	case float64:
+		artifacts = x == 1
+	default:
+		return false, false, errNode
+	}
+	meta, err := jsonColumn(mv)
+	if err != nil {
+		return false, false, err
+	}
+	if o, ok := jsonx.AsObject(meta); ok {
+		headless = o.Val("headless") == true
+	} else if meta != nil {
+		return false, false, errNode
+	}
+	return artifacts, headless, nil
+}
+
+func (s *Service) db() *sql.DB {
+	if s.DB == nil {
+		return nil
+	}
+	return s.DB()
+}
+
+func (s *Service) stored(ctx context.Context) (*jsonx.Object, error) {
+	if s.Settings == nil {
+		return nil, errNode
+	}
+	st, err := s.Settings(ctx)
+	if err != nil {
+		return nil, errNode
+	}
+	return st, nil
+}
+
+// ptcEnabled is isPtcEnabled(): advanced.programmaticToolCalling !== false.
+func (s *Service) ptcEnabled(ctx context.Context) (bool, error) {
+	st, err := s.stored(ctx)
+	if err != nil {
+		return false, err
+	}
+	if st == nil {
+		return true, nil
+	}
+	adv, _ := jsonx.AsObject(st.Val("advanced"))
+	if adv == nil {
+		return true, nil
+	}
+	return adv.Val("programmaticToolCalling") != false, nil
+}
+
+// Always-on tools (electron/tools/activeToolSet.ts).
+var (
+	AlwaysActive         = []string{"ToolSearch", "AskUserQuestion", "widgetReadme", "widgetRenderer", "pieChart", "barChart"}
+	HeadlessAlwaysActive = []string{"ToolSearch"}
+	PTCActive            = []string{"run_script", "Task", "TaskOutput"}
+	companions           = []struct {
+		parent string
+		with   []string
+	}{{"Bash", []string{"BashOutput", "KillShell"}}, {"Task", []string{"TaskOutput"}}}
+)
+
+// BuildInitialActiveTools is buildInitialActiveTools.
+func BuildInitialActiveTools(effective []string, available map[string]bool, ptc, headless bool) []string {
+	set := newOrderedSet()
+	for _, k := range effective {
+		set.add(k)
+	}
+	always := AlwaysActive
+	if headless {
+		always = HeadlessAlwaysActive
+	}
+	for _, k := range always {
+		set.add(k)
+	}
+	if ptc && available["run_script"] {
+		for _, k := range PTCActive {
+			if available[k] {
+				set.add(k)
+			}
+		}
+	}
+	for _, c := range companions {
+		if !set.has[c.parent] {
+			continue
+		}
+		for _, k := range c.with {
+			if available[k] {
+				set.add(k)
+			}
+		}
+	}
+	return set.list
+}
+
+// Catalog is resolveAllAvailableTools(threadId)'s names: built-ins, the MCP
+// tools (and the resource tools), the plugin tools, run_script; then the
+// project boundary and the sub-agents switch.
+func (s *Service) Catalog(ctx context.Context, req CatalogRequest) (*CatalogResult, error) {
+	snap, err := s.mcpView(req.MCPSeq)
+	if err != nil {
+		return nil, err
+	}
+	st, err := s.stored(ctx)
+	if err != nil {
+		return nil, err
+	}
+	hashline := false
+	if st != nil {
+		if tools, ok := jsonx.AsObject(st.Val("tools")); ok {
+			hashline = tools.Val("hashlineEdit") == true
+		}
+	}
+	res := &CatalogResult{}
+	seen := map[string]bool{}
+	add := func(e CatalogEntry) {
+		// Object.fromEntries: a repeated key keeps its first place.
+		if seen[e.Name] {
+			for i := range res.All {
+				if res.All[i].Name == e.Name {
+					res.All[i] = e
+				}
+			}
+			return
+		}
+		seen[e.Name] = true
+		res.All = append(res.All, e)
+	}
+	for _, name := range turntools.BuiltinNames() {
+		e := CatalogEntry{Name: name, From: "builtin", Builtin: name}
+		if name == "Edit" && hashline {
+			e.Builtin = turntools.HashlineEditKey
+		}
+		add(e)
+	}
+	// {...getMCPToolSet(), ...getMCPResourceToolSet()}
+	mcp := newOrderedSet()
+	hasResources := false
+	for _, sv := range snap.Servers {
+		if !sv.Initialized {
+			continue
+		}
+		if len(sv.Resources) > 0 {
+			hasResources = true
+		}
+		for _, t := range sv.Tools {
+			name, ok := t.Val("name").(string)
+			if !ok {
+				return nil, errNode
+			}
+			mcp.add(mcpclient.ToolID(sv.Name, name))
+		}
+	}
+	if hasResources {
+		mcp.add("mcp_list_resources")
+		mcp.add("mcp_read_resource")
+	}
+	for _, name := range mcp.list {
+		add(CatalogEntry{Name: name, From: "mcp"})
+	}
+	for _, name := range req.PluginTools {
+		add(CatalogEntry{Name: name, From: "plugin"})
+	}
+	ptc, err := s.ptcEnabled(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if ptc && !seen["run_script"] && len(res.All) > 0 {
+		add(CatalogEntry{Name: "run_script", From: "ptc"})
+	}
+	names := make([]string, len(res.All))
+	for i, e := range res.All {
+		if arrayIndex(e.Name) {
+			// An integer-like key: JS objects list it first.
+			return nil, errNode
+		}
+		names[i] = e.Name
+	}
+	if names, err = s.filterBoundary(ctx, req.ThreadID, names); err != nil {
+		return nil, err
+	}
+	if s.Agents == nil {
+		return nil, errNode
+	}
+	agents, err := s.Agents(ctx)
+	if err != nil || agents == nil {
+		return nil, errNode
+	}
+	sub, ok := agents.Val("subagents").(bool) // settings.SubagentsEnabled
+	if !ok {
+		return nil, errNode
+	}
+	res.Tools = names[:0:0]
+	for _, n := range names {
+		if !sub && n == "Task" {
+			continue
+		}
+		res.Tools = append(res.Tools, n)
+	}
+	return res, nil
+}
+
+// boundaryCompanions ride along with their parent capability
+// (projectCard.ts TOOL_COMPANIONS).
+var boundaryCompanions = companions
+
+// filterBoundary is filterToolsByProjectBoundary over the names.
+func (s *Service) filterBoundary(ctx context.Context, threadID string, names []string) ([]string, error) {
+	if s.Boundary == nil {
+		return nil, errNode
+	}
+	restricted, wsName, tools, mcpServers, err := s.Boundary(ctx, threadID)
+	if err != nil {
+		return nil, errNode
+	}
+	if !restricted {
+		return names, nil
+	}
+	var toolAllow, mcpAllow map[string]bool
+	if len(tools) > 0 {
+		toolAllow = map[string]bool{}
+		for _, t := range tools {
+			toolAllow[t] = true
+		}
+		for _, c := range boundaryCompanions {
+			if toolAllow[c.parent] {
+				for _, k := range c.with {
+					toolAllow[k] = true
+				}
+			}
+		}
+		toolAllow["AttemptCompletion"] = true
+	}
+	if len(mcpServers) > 0 {
+		mcpAllow = map[string]bool{}
+		for _, m := range mcpServers {
+			mcpAllow[m] = true
+		}
+	}
+	out := make([]string, 0, len(names))
+	dropped := 0
+	for _, key := range names {
+		// key.split('__')[0], falsy when the key starts with "__".
+		if server, _, _ := strings.Cut(key, "__"); server != "" && server != key {
+			if mcpAllow != nil && !mcpAllow[server] {
+				dropped++
+				continue
+			}
+		} else if toolAllow != nil && !toolAllow[key] {
+			dropped++
+			continue
+		}
+		out = append(out, key)
+	}
+	if dropped > 0 {
+		log.Printf("[ProjectBoundary] %q: dropped %d tools outside the project's allow-list", wsName, dropped)
+	}
+	return out, nil
+}
+
+// arrayIndex is a key JS orders before every other (a canonical array index).
+func arrayIndex(k string) bool {
+	if k == "" || len(k) > 10 || (len(k) > 1 && k[0] == '0') {
+		return false
+	}
+	n := 0
+	for i := 0; i < len(k); i++ {
+		if k[i] < '0' || k[i] > '9' {
+			return false
+		}
+		n = n*10 + int(k[i]-'0')
+	}
+	return n < 1<<32-1
+}

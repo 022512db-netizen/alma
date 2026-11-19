@@ -1,0 +1,8 @@
+default: 18 tools Edit 09141a276d66912d
+  Bash BashOutput KillShell Read Edit Task TaskOutput Skill ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion SRV__echo mcp_list_resources plugin--PLUGIN--do run_script
+hashline no subagents: 17 tools Edit f1da6a6e5908a84a
+  Bash BashOutput KillShell Read Edit TaskOutput Skill ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion SRV__echo mcp_list_resources plugin--PLUGIN--do run_script
+boundary: 7 tools Edit f1da6a6e5908a84a
+  Bash BashOutput KillShell Read Edit SRV__echo plugin--PLUGIN--do
+no ptc: 16 tools Edit f1da6a6e5908a84a
+  Bash BashOutput KillShell Read Edit TaskOutput Skill ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion SRV__echo mcp_list_resources plugin--PLUGIN--do

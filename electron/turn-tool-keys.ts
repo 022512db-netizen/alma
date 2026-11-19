@@ -1,0 +1,236 @@
+/**
+ * go-bridge(turntools) parts 2 and 3: which tools a turn wants and which
+ * start active (op "keys"), and the names and order of the turn's tool
+ * catalog (op "catalog"), are the Go server's (server-go/internal/turntools/turn.go).
+ *
+ * The Go server puts ALMA_GO_TURN_TOOLS_KEYS_URL and
+ * ALMA_GO_TURN_TOOLS_CATALOG_URL in Node's env (unless
+ * ALMA_NODE_TURN_TOOLS_KEYS=1 / ALMA_NODE_TURN_TOOLS_CATALOG=1). Node POSTs
+ * to /__alma_go/turn/tools and gets {"result": ...} or {"fallback": reason};
+ * on a fallback, or a failed request, this process's own reading runs.
+ *
+ * Go reads the thread's earlier picks (every message's
+ * metadata.autoSelectedTools), the thread's artifact mode and headless flag,
+ * the PTC switch and its own MCP state; Node sends what only this turn
+ * knows (the analysis result, the turn's ToolSearch parts, the skills'
+ * required tools, the catalog's keys). ACP turns stay here.
+ */
+import { mergeAutoSelection } from './autoSelectionOrder';
+import { ALL_ANALYZABLE_TOOL_KEYS, type AnalyzableToolKey } from './tool-analysis';
+import { buildInitialActiveTools } from './tools/activeToolSet';
+
+export type TurnToolKeysRequest = {
+    threadId: string;
+    /** opts.toolKeys ?? []. */
+    toolKeys: string[];
+    auto: boolean;
+    analysisTools: string[] | null | undefined;
+    analysisMcpTools: string[] | null | undefined;
+    enabledMCPServerIds: string[];
+    /** The MCP tools of the enabled servers (mcpToolsForAnalysis). */
+    mcpToolsForAnalysis: Array<{ id: string; serverName: string }>;
+    /** The MCP state mcpToolsForAnalysis was read from (-1: Node owns MCP). */
+    mcpSeq: number;
+    /** The thread's earlier messages' metadata (Node's own reading only). */
+    threadMessages: () => Array<{ metadata?: unknown }>;
+    toDnsFormat: (name: string) => string;
+    messages: Array<{ parts?: unknown }>;
+    acp: boolean;
+    artifacts: boolean;
+    noTools: boolean;
+    headless: boolean;
+    /** turnSkillsResult.requiredTools when the turn has skills, else []. */
+    skillRequiredTools: string[];
+    /** Object.keys(selectedTools), or null without tools. */
+    catalog: string[] | null;
+    ptc: () => boolean;
+};
+
+export type TurnToolKeys = { effectiveToolKeys: string[]; initialActiveTools: string[] | undefined };
+
+let keysURL = '';
+let catalogURL = '';
+let secret = '';
+
+export function useGoTurnToolKeys(keys: string, catalog: string, bridgeSecret: string): void {
+    secret = bridgeSecret;
+    keysURL = bridgeSecret ? keys : '';
+    catalogURL = bridgeSecret ? catalog : '';
+}
+
+async function post<T>(base: string, body: Record<string, unknown>): Promise<T | null> {
+    try {
+        const res = await fetch(base + '/__alma_go/turn/tools', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': secret },
+            body: JSON.stringify(body),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const out = (await res.json()) as { result?: T; fallback?: string };
+        if (out.result) return out.result;
+        console.warn(`[GoTurnTools] ${body.op} fallback:`, out.fallback);
+    } catch (err) {
+        console.warn(`[GoTurnTools] ${body.op} bridge failed:`, err instanceof Error ? err.message : err);
+    }
+    return null;
+}
+
+/** The turn's tool-ToolSearch parts, or null when a message's parts are not a list of objects. */
+function toolSearchParts(messages: Array<{ parts?: unknown }>): unknown[] | null {
+    const out: unknown[] = [];
+    for (const msg of messages) {
+        if (!msg.parts) continue;
+        if (!Array.isArray(msg.parts)) return null;
+        for (const part of msg.parts) {
+            if (!part || typeof part !== 'object') return null;
+            if ((part as { type?: unknown }).type === 'tool-ToolSearch') out.push(part);
+        }
+    }
+    return out;
+}
+
+export async function buildTurnToolKeys(req: TurnToolKeysRequest): Promise<TurnToolKeys> {
+    const parts = keysURL && !req.acp ? toolSearchParts(req.messages) : null;
+    if (parts) {
+        const r = await post<{ effectiveToolKeys: string[]; initialActiveTools: string[] | null }>(keysURL, {
+            op: 'keys',
+            threadId: req.threadId,
+            toolKeys: req.toolKeys,
+            auto: req.auto,
+            analysisTools: req.analysisTools ?? null,
+            analysisMcpTools: req.analysisMcpTools ?? null,
+            enabledMCPServerIds: req.enabledMCPServerIds,
+            mcpSeq: req.mcpSeq,
+            toolSearchParts: parts,
+            noTools: req.noTools,
+            skillRequiredTools: req.skillRequiredTools,
+            catalog: req.catalog,
+        });
+        if (r && Array.isArray(r.effectiveToolKeys)) {
+            console.log('[GoTurnTools] effectiveToolKeys:', r.effectiveToolKeys);
+            return { effectiveToolKeys: r.effectiveToolKeys, initialActiveTools: r.initialActiveTools ?? undefined };
+        }
+    }
+    return turnToolKeys(req);
+}
+
+/** This process's own reading (the fallback, and ACP turns). */
+export function turnToolKeys(req: TurnToolKeysRequest): TurnToolKeys {
+    let effectiveToolKeys: string[] = req.toolKeys;
+    if (req.auto) {
+        // Earlier turns' picks are kept even when this turn's analysis failed
+        // or had no text: dropping them shrank the tool list and lost the prompt cache.
+        console.log('[AutoToolSelection] Enabled MCP servers:', req.enabledMCPServerIds);
+        console.log(
+            '[AutoToolSelection] MCP tools for analysis:',
+            req.mcpToolsForAnalysis.map(t => t.id)
+        );
+        const enabledServerIdDnsSet = new Set(req.enabledMCPServerIds.map(req.toDnsFormat));
+
+        // Merge with previously accumulated tools from this thread's messages
+        // (earlier picks first, see mergeAutoSelection)
+        const earlierBuiltInTools: AnalyzableToolKey[] = [];
+        const accumulatedMcpTools = new Set<string>();
+        const selectedMcpServerNames = new Set<string>();
+
+        for (const msg of req.threadMessages()) {
+            const metadata = msg.metadata as { autoSelectedTools?: string[] } | undefined;
+            if (metadata?.autoSelectedTools) {
+                for (const tool of metadata.autoSelectedTools) {
+                    if (ALL_ANALYZABLE_TOOL_KEYS.includes(tool as AnalyzableToolKey)) {
+                        earlierBuiltInTools.push(tool as AnalyzableToolKey);
+                    } else if (tool.includes('__')) {
+                        // MCP tool format: dnsServerName__toolName
+                        const dnsServerName = tool.split('__')[0];
+                        if (enabledServerIdDnsSet.has(dnsServerName)) {
+                            // Add server to selected servers so all its tools get included
+                            selectedMcpServerNames.add(dnsServerName);
+                        }
+                    }
+                }
+            }
+        }
+
+        const accumulatedBuiltInTools = mergeAutoSelection(earlierBuiltInTools, req.analysisTools);
+        // When any MCP tool is selected, we'll include ALL tools from that server
+        for (const toolId of req.analysisMcpTools ?? []) selectedMcpServerNames.add(toolId.split('__')[0]);
+
+        // Expand accumulated MCP tools to include all tools from selected servers
+        for (const mcpTool of req.mcpToolsForAnalysis) {
+            if (selectedMcpServerNames.has(req.toDnsFormat(mcpTool.serverName))) {
+                accumulatedMcpTools.add(mcpTool.id);
+            }
+        }
+
+        // Combine built-in and MCP tools
+        effectiveToolKeys = [...accumulatedBuiltInTools, ...Array.from(accumulatedMcpTools)];
+        console.log('Accumulated tools for thread:', effectiveToolKeys);
+    }
+
+    // Skip tool injection for ACP providers - they manage their own tools via MCP
+    if (!req.acp && req.artifacts) {
+        // Auto-inject artifact tools when artifact mode is enabled
+        const artifactTools = ['Write', 'Edit', 'Read', 'Glob', 'Bash', 'Skill'];
+        for (const tool of artifactTools) {
+            if (!effectiveToolKeys.includes(tool)) {
+                effectiveToolKeys.push(tool);
+            }
+        }
+        console.log('Effective tool keys after artifact injection:', effectiveToolKeys);
+    }
+
+    // Tools discovered via ToolSearch in earlier steps stay available in this turn.
+    const discoveredToolIds = new Set<string>();
+    for (const msg of req.messages) {
+        if (msg.parts) {
+            for (const part of msg.parts as Array<{ type?: string; state?: string; output?: { tools?: Array<{ id: string }> } }>) {
+                if (part.type === 'tool-ToolSearch' && part.state === 'output-available' && part.output?.tools) {
+                    for (const tool of part.output.tools) {
+                        discoveredToolIds.add(tool.id);
+                    }
+                }
+            }
+        }
+    }
+    if (discoveredToolIds.size > 0) {
+        for (const toolId of discoveredToolIds) {
+            if (!effectiveToolKeys.includes(toolId)) {
+                effectiveToolKeys.push(toolId);
+            }
+        }
+        console.log('[ToolSearch] Merged discovered tools into effectiveToolKeys:', Array.from(discoveredToolIds));
+    }
+
+    if (req.acp || req.noTools) return { effectiveToolKeys, initialActiveTools: undefined };
+
+    // Skills use CLI commands via Bash (skill-first architecture): Bash + Skill,
+    // plus each skill's allowedTools.
+    for (const tool of new Set(req.skillRequiredTools)) {
+        if (!effectiveToolKeys.includes(tool)) {
+            effectiveToolKeys.push(tool);
+        }
+    }
+    if (req.skillRequiredTools.length > 0) console.log('[Skills] Auto-injected skill-required tools:', Array.from(new Set(req.skillRequiredTools)));
+
+    // ALWAYS set a small activeTools set — even when auto-selection picked
+    // nothing (effectiveToolKeys empty). If activeTools is left undefined the
+    // AI SDK ships the ENTIRE catalog (ai@6 index.mjs prepareToolsAndToolChoice:
+    // `activeTools != null ? filter : all`), i.e. ~145 tools, which both wastes
+    // tokens and trips Anthropic's "too many tools → third-party" billing check
+    // on the claude-subscription provider. ToolSearch is always present so the
+    // model can dynamically activate anything not in the initial set.
+    // Single source of truth (electron/tools/activeToolSet.ts) — see PM-011, PM-126.
+    const initialActiveTools = req.catalog
+        ? buildInitialActiveTools(effectiveToolKeys, new Set(req.catalog), req.ptc(), { headless: req.headless })
+        : undefined;
+    return { effectiveToolKeys, initialActiveTools };
+}
+
+export type TurnCatalogEntry = { name: string; from: 'builtin' | 'mcp' | 'plugin' | 'ptc'; builtin?: string };
+
+/** Go's catalog for the thread: the pre-filter map's order and the final names, or null to resolve here. */
+export async function goTurnCatalog(threadId: string | undefined, pluginTools: string[], mcpSeq: number): Promise<{ all: TurnCatalogEntry[]; tools: string[] } | null> {
+    if (!catalogURL) return null;
+    const r = await post<{ all: TurnCatalogEntry[]; tools: string[] }>(catalogURL, { op: 'catalog', threadId: threadId ?? '', pluginTools, mcpSeq });
+    return r && Array.isArray(r.all) && Array.isArray(r.tools) ? r : null;
+}

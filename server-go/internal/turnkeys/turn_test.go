@@ -1,0 +1,265 @@
+package turnkeys
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/mcpclient"
+	"github.com/yetone/alma/server-go/internal/routetest"
+	"github.com/yetone/alma/server-go/internal/turntools"
+)
+
+const turnSchema = `CREATE TABLE chat_threads (id TEXT PRIMARY KEY, enable_artifacts INTEGER, metadata TEXT);
+CREATE TABLE chat_messages (id TEXT PRIMARY KEY, thread_id TEXT, timestamp INTEGER, metadata TEXT);`
+
+type turnEnv struct {
+	db       *sql.DB
+	svc      *Service
+	settings string
+	agents   string
+	snap     *mcpclient.Snapshot
+	boundary func() (bool, string, []string, []string, error)
+}
+
+func newTurnEnv(t *testing.T) *turnEnv {
+	t.Helper()
+	e := &turnEnv{db: routetest.DB(t, turnSchema), settings: `{}`, agents: `{"subagents":true}`}
+	e.svc = &Service{
+		DB: func() *sql.DB { return e.db },
+		Settings: func(context.Context) (*jsonx.Object, error) {
+			if e.settings == "" {
+				return nil, nil
+			}
+			v, err := jsonx.Parse([]byte(e.settings))
+			o, _ := jsonx.AsObject(v)
+			return o, err
+		},
+		Agents: func(context.Context) (*jsonx.Object, error) {
+			v, err := jsonx.Parse([]byte(e.agents))
+			o, _ := jsonx.AsObject(v)
+			return o, err
+		},
+		Boundary: func(context.Context, string) (bool, string, []string, []string, error) {
+			if e.boundary == nil {
+				return false, "", nil, nil, nil
+			}
+			return e.boundary()
+		},
+		MCP: func() *mcpclient.Snapshot { return e.snap },
+	}
+	return e
+}
+
+func (e *turnEnv) exec(t *testing.T, q string, args ...any) {
+	t.Helper()
+	if _, err := e.db.Exec(q, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func tool(name string) *jsonx.Object {
+	o := jsonx.NewObject()
+	o.Set("name", name)
+	return o
+}
+
+func anys(s ...string) []any {
+	out := make([]any, len(s))
+	for i, v := range s {
+		out[i] = v
+	}
+	return out
+}
+
+func parts(t *testing.T, raw string) []any {
+	var v []any
+	if err := json.Unmarshal([]byte(raw), &v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func TestKeysAutoHistoryMCPArtifactsSearchSkills(t *testing.T) {
+	e := newTurnEnv(t)
+	e.exec(t, `INSERT INTO chat_threads VALUES ('t1', 1, '{"headless":false}')`)
+	e.exec(t, `INSERT INTO chat_messages VALUES ('m2','t1',2,'{"autoSelectedTools":["Grep","srv-a__echo","off__x"]}')`)
+	e.exec(t, `INSERT INTO chat_messages VALUES ('m1','t1',1,'{"autoSelectedTools":["WebFetch","PresentationCreate","Grep"]}')`)
+	e.exec(t, `INSERT INTO chat_messages VALUES ('m3','t1',3,NULL)`)
+	e.exec(t, `INSERT INTO chat_messages VALUES ('m4','t1',4,'{"autoSelectedTools":[]}')`)
+	e.snap = &mcpclient.Snapshot{Seq: 7, Servers: []mcpclient.ServerState{
+		{Name: "srv-b", Tools: []*jsonx.Object{tool("one")}},
+		{Name: "srv-a", Initialized: true, Tools: []*jsonx.Object{tool("echo"), tool("count")}},
+		{Name: "off", Initialized: true, Tools: []*jsonx.Object{tool("x")}},
+	}}
+	res, err := e.svc.Keys(context.Background(), KeysRequest{
+		ThreadID: "t1", ToolKeys: anys("__auto__"), Auto: true,
+		AnalysisTools: anys("Grep", "Bash"), AnalysisMcpTools: anys("srv-b__one"),
+		EnabledMCPServerIDs: anys("srv-a", "srv-b"), MCPSeq: 7,
+		ToolSearchParts:    parts(t, `[{"type":"tool-ToolSearch","state":"output-available","output":{"tools":[{"id":"Glob"},{"id":"Read"}]}},{"type":"tool-ToolSearch","state":"input-available"}]`),
+		SkillRequiredTools: anys("Bash", "Skill", "Task"),
+		Catalog:            []string{"Bash", "BashOutput", "KillShell", "Task", "TaskOutput", "run_script", "ToolSearch"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantEff := []string{"PresentationCreate", "Grep", "Bash", "srv-b__one", "srv-a__echo", "srv-a__count", "Write", "Edit", "Read", "Glob", "Skill", "Task"}
+	if !reflect.DeepEqual(res.EffectiveToolKeys, wantEff) {
+		t.Fatalf("eff = %v\nwant %v", res.EffectiveToolKeys, wantEff)
+	}
+	wantActive := append(append([]string{}, wantEff...), "ToolSearch", "AskUserQuestion", "widgetReadme", "widgetRenderer", "pieChart", "barChart", "run_script", "TaskOutput", "BashOutput", "KillShell")
+	if !reflect.DeepEqual(res.InitialActiveTools, wantActive) {
+		t.Fatalf("active = %v\nwant %v", res.InitialActiveTools, wantActive)
+	}
+}
+
+func TestKeysExplicitHeadlessNoTools(t *testing.T) {
+	e := newTurnEnv(t)
+	e.exec(t, `INSERT INTO chat_threads VALUES ('t1', NULL, '{"headless":true}')`)
+	res, err := e.svc.Keys(context.Background(), KeysRequest{ThreadID: "t1", ToolKeys: anys("Bash", "Bash"), Catalog: []string{"Bash"}, SkillRequiredTools: []any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(res.EffectiveToolKeys, []string{"Bash", "Bash"}) || !reflect.DeepEqual(res.InitialActiveTools, []string{"Bash", "ToolSearch"}) {
+		t.Fatalf("got %+v", res)
+	}
+	// PTC off: run_script and Task stay out.
+	e.settings = `{"advanced":{"programmaticToolCalling":false}}`
+	res, _ = e.svc.Keys(context.Background(), KeysRequest{ThreadID: "t1", Catalog: []string{"run_script", "Task"}})
+	if !reflect.DeepEqual(res.InitialActiveTools, []string{"ToolSearch"}) {
+		t.Fatalf("ptc off: %v", res.InitialActiveTools)
+	}
+	res, _ = e.svc.Keys(context.Background(), KeysRequest{ThreadID: "t1", NoTools: true, ToolKeys: anys("Read"), SkillRequiredTools: anys("Bash")})
+	if res.InitialActiveTools != nil || !reflect.DeepEqual(res.EffectiveToolKeys, []string{"Read"}) {
+		t.Fatalf("noTools: %+v", res)
+	}
+}
+
+func TestKeysFallbacks(t *testing.T) {
+	ctx := context.Background()
+	for name, c := range map[string]struct {
+		setup func(e *turnEnv)
+		req   KeysRequest
+	}{
+		"mcp owned by node": {func(e *turnEnv) {}, KeysRequest{ThreadID: "t1", Auto: true, AnalysisMcpTools: anys("a__b"), MCPSeq: -1, Catalog: []string{}}},
+		"mcp seq differs":   {func(e *turnEnv) { e.snap = &mcpclient.Snapshot{Seq: 3} }, KeysRequest{ThreadID: "t1", Auto: true, AnalysisMcpTools: anys("a__b"), MCPSeq: 2, Catalog: []string{}}},
+		"non-string key":    {func(e *turnEnv) {}, KeysRequest{ThreadID: "t1", ToolKeys: []any{1.0}, Catalog: []string{}}},
+		"bad metadata": {func(e *turnEnv) {
+			e.exec(t, `INSERT INTO chat_messages VALUES ('m','t1',1,'{nope')`)
+		}, KeysRequest{ThreadID: "t1", Auto: true, Catalog: []string{}}},
+		"picks not a list": {func(e *turnEnv) {
+			e.exec(t, `INSERT INTO chat_messages VALUES ('m','t1',1,'{"autoSelectedTools":"Bash"}')`)
+		}, KeysRequest{ThreadID: "t1", Auto: true, Catalog: []string{}}},
+		"search tools not a list": {func(e *turnEnv) {}, KeysRequest{ThreadID: "t1", ToolSearchParts: parts(t, `[{"type":"tool-ToolSearch","state":"output-available","output":{"tools":"x"}}]`), Catalog: []string{}}},
+		"no catalog":              {func(e *turnEnv) {}, KeysRequest{ThreadID: "t1"}},
+		"settings not readable":   {func(e *turnEnv) { e.settings = `[` }, KeysRequest{ThreadID: "t1", Catalog: []string{}}},
+	} {
+		e := newTurnEnv(t)
+		c.setup(e)
+		if _, err := e.svc.Keys(ctx, c.req); !errors.Is(err, errNode) {
+			t.Errorf("%s: err = %v, want errNode", name, err)
+		}
+	}
+}
+
+func TestCatalog(t *testing.T) {
+	e := newTurnEnv(t)
+	e.settings = `{"tools":{"hashlineEdit":true}}`
+	e.agents = `{"subagents":false}`
+	res0 := jsonx.NewObject()
+	res0.Set("uri", "x://1")
+	e.snap = &mcpclient.Snapshot{Seq: 4, Servers: []mcpclient.ServerState{
+		{Name: "down", Tools: []*jsonx.Object{tool("z")}, Resources: []*jsonx.Object{res0}},
+		{Name: "srv", Initialized: true, Tools: []*jsonx.Object{tool("echo")}, Resources: []*jsonx.Object{res0}},
+		{Name: "other", Initialized: true, Tools: []*jsonx.Object{tool("y")}},
+	}}
+	e.boundary = func() (bool, string, []string, []string, error) {
+		return true, "proj", []string{"Bash", "Edit"}, []string{"srv"}, nil
+	}
+	res, err := e.svc.Catalog(context.Background(), CatalogRequest{ThreadID: "t1", PluginTools: []string{"plugin--p--do", "Read"}, MCPSeq: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := turntools.BuiltinNames()
+	if len(res.All) != len(names)+6 {
+		t.Fatalf("all = %+v", res.All)
+	}
+	for _, e := range res.All {
+		switch {
+		case e.Name == "Edit" && e.Builtin != turntools.HashlineEditKey:
+			t.Fatalf("Edit = %+v", e)
+		case e.Name == "Read" && e.From != "plugin":
+			t.Fatalf("Read keeps its place but takes the plugin: %+v", e)
+		}
+	}
+	tail := []string{}
+	for _, e := range res.All[len(names):] {
+		tail = append(tail, e.Name+":"+e.From)
+	}
+	if want := []string{"srv__echo:mcp", "other__y:mcp", "mcp_list_resources:mcp", "mcp_read_resource:mcp", "plugin--p--do:plugin", "run_script:ptc"}; !reflect.DeepEqual(tail, want) {
+		t.Fatalf("tail = %v", tail)
+	}
+	want := []string{"Bash", "BashOutput", "KillShell", "Edit", "srv__echo"}
+	got := res.Tools
+	// The boundary keeps the allow-listed tools, their companions, AttemptCompletion and the srv tools.
+	for _, n := range got {
+		if strings.HasPrefix(n, "other__") || n == "Task" || n == "run_script" || n == "plugin--p--do" {
+			t.Fatalf("tools = %v", got)
+		}
+	}
+	for _, w := range want {
+		if !contains(got, w) {
+			t.Fatalf("tools = %v, missing %s", got, w)
+		}
+	}
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+func TestCatalogSubagentsAndFallbacks(t *testing.T) {
+	ctx := context.Background()
+	e := newTurnEnv(t)
+	e.snap = &mcpclient.Snapshot{Seq: 1}
+	res, err := e.svc.Catalog(ctx, CatalogRequest{MCPSeq: 1})
+	if err != nil || !contains(res.Tools, "Task") || !contains(res.Tools, "run_script") {
+		t.Fatalf("res = %+v err = %v", res, err)
+	}
+	e.agents = `{"subagents":false}`
+	res, _ = e.svc.Catalog(ctx, CatalogRequest{MCPSeq: 1})
+	if contains(res.Tools, "Task") {
+		t.Fatalf("Task with sub-agents off")
+	}
+	for name, req := range map[string]CatalogRequest{
+		"seq":       {MCPSeq: 2},
+		"array key": {MCPSeq: 1, PluginTools: []string{"42"}},
+		"node mcp":  {MCPSeq: -1},
+	} {
+		if _, err := e.svc.Catalog(ctx, req); !errors.Is(err, errNode) {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+	e.boundary = func() (bool, string, []string, []string, error) { return false, "", nil, nil, errors.New("x") }
+	if _, err := e.svc.Catalog(ctx, CatalogRequest{MCPSeq: 1}); !errors.Is(err, errNode) {
+		t.Errorf("boundary error: %v", err)
+	}
+}
+
+func TestTurnChildEnv(t *testing.T) {
+	t.Setenv("ALMA_NODE_TURN_TOOLS_KEYS", "1")
+	env := TurnChildEnv([]string{KeysEnv + "=old", "A=1"}, "http://x")
+	if strings.Join(env, " ") != "A=1 "+CatalogEnv+"=http://x" {
+		t.Fatalf("env = %v", env)
+	}
+}
