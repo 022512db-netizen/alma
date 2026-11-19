@@ -70,6 +70,22 @@ describe('Telegram bridge event ownership and recovery', () => {
         });
         expect(generation.accumulatedText).toBe(' 第一字\n"原文" 🙂');
     });
+    it('builds the reply from the first row and the deltas after it', () => {
+        const { bridge, generation } = fixture();
+        const bot = { sendMessage: vi.fn(async () => 1), setReaction: vi.fn(async () => {}) };
+        bridge['bot'] = bot as never;
+        const row = { id: 'a1', threadId: 'owned', message: { id: 'a1', role: 'assistant', parts: [{ type: 'text', text: 'Short ', state: 'streaming' }] } };
+        bridge['handleWsMessage']({ type: 'message_added', data: row });
+        bridge['handleWsMessage']({ type: 'message_added', data: { ...row, threadId: 'other' } });
+        bridge['handleWsMessage']({
+            type: 'message_delta',
+            data: { threadId: 'owned', messageId: 'a1', deltas: [{ type: 'text_append', partType: 'text', text: 'answer from the mock.' }] },
+        });
+        expect(generation.accumulatedText).toBe('Short answer from the mock.');
+        // The first tool call sends the text so far, whole.
+        bridge['handleWsMessage']({ type: 'message_delta', data: { threadId: 'owned', messageId: 'a1', deltas: [{ type: 'part_add', part: { type: 'tool-Bash' } }] } });
+        expect(bot.sendMessage).toHaveBeenCalledWith(-100123, 'Short answer from the mock.', undefined, undefined, undefined);
+    });
     it('does not delete a live thread when another thread in the same chat completes', async () => {
         const { bridge, generation } = fixture();
         mocks.sqlite.mockReturnValue({ prepare: () => ({ get: () => ({ external_chat_id: '-100123' }) }) });

@@ -16,6 +16,7 @@ import { WeixinBot, type WeixinSettings, type MediaAttachment, type WeixinReply 
 import { channelMappingService, getWorkspaceIdForChannel } from './channel-mapping';
 import { databaseService } from '../database-sqlite';
 import { squashWhitespace, stripSentPrefix } from './sent-text';
+import { addBridgeDeltaText, addBridgeFrameText, toBridgeMessageDelta } from './bridgeEvents';
 
 export { stripSentPrefix };
 
@@ -127,6 +128,7 @@ interface PendingGeneration {
     threadId: string;
     conversationId: string;
     accumulatedText: string;
+    countedText?: Map<string, string>; // per assistant message: text already in accumulatedText (bridgeEvents)
     earlySentText: string;
     hadToolCalls: boolean;
     isVoiceInput: boolean; // whether the original message was a voice message
@@ -655,6 +657,12 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
             case 'message_delta':
                 this.handleMessageDelta(msg.data as any);
                 break;
+            case 'message_added': {
+                // The first row carries the reply's first text chunk; deltas only follow it.
+                const gen = typeof msg.data?.threadId === 'string' ? this.pendingGenerations.get(msg.data.threadId) : undefined;
+                if (gen) addBridgeFrameText(gen, msg.data);
+                break;
+            }
             case 'generation_completed':
                 this.handleGenerationCompleted(msg.data as any);
                 break;
@@ -704,18 +712,13 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
         }
     }
 
-    private handleMessageDelta(data: { threadId: string; deltas: Array<Record<string, unknown>> }): void {
+    private handleMessageDelta(data: { threadId: string; messageId?: string; deltas: Array<Record<string, unknown>> }): void {
         const gen = this.pendingGenerations.get(data.threadId);
         if (!gen) return;
         gen.lastActivity = Date.now();
         for (const delta of data.deltas) {
-            if (delta.type === 'text_append' && (delta.partType === 'text' || delta.partType === 'output_text')) {
-                gen.accumulatedText += delta.text;
-            } else if (delta.type === 'text-delta' && delta.textDelta) {
-                gen.accumulatedText += delta.textDelta;
-            } else if (delta.type === 'part_add' && (delta.part as any)?.type === 'text' && (delta.part as any)?.text) {
-                gen.accumulatedText += (delta.part as any).text;
-            }
+            const decoded = toBridgeMessageDelta(delta);
+            if (decoded) addBridgeDeltaText(gen, data.messageId, decoded);
 
             // Detect tool invocation → send early acknowledgment
             if (

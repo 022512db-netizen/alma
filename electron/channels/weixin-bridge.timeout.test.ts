@@ -141,3 +141,34 @@ describe('stripSentPrefix', () => {
         expect(stripSentPrefix('Other text', 'AB')).toBe('Other text');
     });
 });
+
+describe('WeixinBridge reply assembly', () => {
+    beforeEach(() => {
+        vi.useFakeTimers();
+        mocks.messages.mockReturnValue([]);
+    });
+    afterEach(() => vi.useRealTimers());
+
+    const firstRow = (bridge: any, text: string) =>
+        bridge.handleWsMessage({
+            type: 'message_added',
+            data: { id: 'a1', threadId: 't1', message: { id: 'a1', role: 'assistant', parts: [{ type: 'text', text, state: 'streaming' }] } },
+        });
+
+    it('keeps the first chunk the first row carries', async () => {
+        const { bridge, reply, delta, complete } = fixture();
+        firstRow(bridge, 'Short ');
+        delta([{ type: 'text_append', partType: 'text', text: 'answer from the mock.' }]);
+        // Nothing stored: the reply is the assembled text.
+        await complete();
+        await expect(reply).resolves.toMatchObject({ text: 'Short answer from the mock.' });
+    });
+
+    it('acknowledges a tool call with the whole text so far', () => {
+        const { bridge, bot, delta } = fixture();
+        firstRow(bridge, 'Let ');
+        delta([{ type: 'text_append', partType: 'text', text: 'me check.' }]);
+        delta([{ type: 'part_add', part: { type: 'tool-Bash' } }]);
+        expect(bot.sendTextMessage).toHaveBeenCalledWith('wx-user', 'Let me check.');
+    });
+});

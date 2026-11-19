@@ -31,7 +31,7 @@ function fixture(gen: Record<string, unknown> = {}) {
         ...gen,
     });
     const complete = () => (bridge as any).handleGenerationCompleted({ threadId: 't1' });
-    return { bot, complete };
+    return { bridge, bot, complete };
 }
 
 beforeEach(() => mocks.messages.mockReturnValue([]));
@@ -58,5 +58,40 @@ describe('Discord final replies', () => {
         mocks.messages.mockReturnValue(stored({ type: 'tool-Bash' }, { type: 'text', text: 'Answer two.' }));
         await complete();
         expect(bot.sendMessageParts).toHaveBeenCalledWith('c1', 'Answer two.', 'q1');
+    });
+});
+
+describe('Discord reply assembly', () => {
+    it('keeps the first chunk the first row carries', async () => {
+        const { bridge, bot, complete } = fixture({ hadToolCalls: false });
+        const ws = (type: string, data: Record<string, unknown>) => (bridge as any).handleWsMessage({ type, data });
+        ws('message_added', { id: 'a1', threadId: 't1', message: { id: 'a1', role: 'assistant', parts: [{ type: 'text', text: 'Short ', state: 'streaming' }] } });
+        ws('message_delta', { threadId: 't1', messageId: 'a1', deltas: [{ type: 'text_append', partType: 'text', text: 'answer from the mock.' }] });
+        const gen = (bridge as any).activeGenerations.get('t1');
+        expect(gen.accumulatedText).toBe('Short answer from the mock.');
+        // No stored row to read: the reply is the assembled text.
+        await complete();
+        expect(bot.sendMessageParts).toHaveBeenCalledWith('c1', 'Short answer from the mock.', undefined);
+    });
+
+    it('acknowledges a tool call with the whole text, and the reply does not repeat it', async () => {
+        const { bridge, bot, complete } = fixture({ hadToolCalls: false });
+        const sent = vi.fn(async () => 'm0');
+        (bridge as any).sendMessageDedup = sent;
+        const ws = (type: string, data: Record<string, unknown>) => (bridge as any).handleWsMessage({ type, data });
+        ws('message_added', { id: 'a1', threadId: 't1', message: { id: 'a1', role: 'assistant', parts: [{ type: 'text', text: 'Let ', state: 'streaming' }] } });
+        ws('message_delta', {
+            threadId: 't1',
+            messageId: 'a1',
+            deltas: [
+                { type: 'text_append', partType: 'text', text: 'me check.' },
+                { type: 'part_add', part: { type: 'tool-Bash' } },
+            ],
+        });
+        expect(sent).toHaveBeenCalledWith('c1', 'Let me check.', undefined);
+        mocks.messages.mockReturnValue(stored({ type: 'text', text: 'Let me check.' }, { type: 'tool-Bash' }, { type: 'text', text: 'Found it.' }));
+        await complete();
+        expect(bot.sendMessageParts).toHaveBeenCalledTimes(1);
+        expect(bot.sendMessageParts).toHaveBeenCalledWith('c1', 'Found it.', undefined);
     });
 });

@@ -35,7 +35,16 @@ func (b *Bot) handleWsMessage(v any) {
 		messageID, _ := data.Val("messageId").(string)
 		deltas, _ := data.Val("deltas").([]any)
 		if threadID != "" && messageID != "" {
-			b.handleMessageDelta(threadID, deltas)
+			b.handleMessageDelta(threadID, messageID, deltas)
+		}
+	case "message_added":
+		// The first row carries the reply's first text chunk; deltas only follow it.
+		if threadID != "" {
+			b.mu.Lock()
+			if g := b.gens[threadID]; g != nil && !g.completed {
+				g.addFrameText(data)
+			}
+			b.mu.Unlock()
 		}
 	case "generation_completed":
 		if threadID != "" {
@@ -78,8 +87,70 @@ func strField(o any, k string) string {
 	return s
 }
 
+// isReplyTextPart is a part type whose text is the reply's.
+func isReplyTextPart(t string) bool { return t == "text" || t == "output_text" }
+
+// deltaText is the reply text one delta carries ("" when it carries none).
+func deltaText(d any) string {
+	switch strField(d, "type") {
+	case "text_append":
+		if isReplyTextPart(strField(d, "partType")) {
+			return strField(d, "text")
+		}
+	case "text-delta":
+		return strField(d, "textDelta")
+	case "part_add":
+		// A new text part with its first chunk; later chunks come as text_append.
+		if part := get(d, "part"); isReplyTextPart(strField(part, "type")) {
+			return strField(part, "text")
+		}
+	}
+	return ""
+}
+
+// addDeltaText appends a delta's text to the reply.
+func (g *gen) addDeltaText(messageID, text string) {
+	g.accumulatedText += text
+	if g.countedText == nil {
+		g.countedText = map[string]string{}
+	}
+	g.countedText[messageID] += text
+}
+
+// addFrameText takes a full-message frame (message_added's data, the stored
+// row {id, message}). A bot's reply is the assistant's whole text, and a
+// turn's first row already carries the first text chunk: the server diffs
+// every later delta against that row, so the deltas never repeat it, and a
+// reply built from deltas alone lost its opening words ("Short answer" →
+// "answer"). Only text not yet counted for the message joins the reply, so a
+// frame repeated for a message (a retry or a continuation re-announcing it)
+// adds only what is new, and an older one nothing.
+func (g *gen) addFrameText(row *jsonx.Object) {
+	id, _ := row.Val("id").(string)
+	msg, ok := jsonx.AsObject(row.Val("message"))
+	if id == "" || !ok || msg.Val("role") != "assistant" {
+		return
+	}
+	var text strings.Builder
+	for _, p := range parts(msg) {
+		if s, ok := get(p, "text").(string); ok && isReplyTextPart(strField(p, "type")) {
+			text.WriteString(s)
+		}
+	}
+	full := text.String()
+	counted := g.countedText[id]
+	if len(full) <= len(counted) || !strings.HasPrefix(full, counted) {
+		return
+	}
+	g.accumulatedText += full[len(counted):]
+	if g.countedText == nil {
+		g.countedText = map[string]string{}
+	}
+	g.countedText[id] = full
+}
+
 // handleMessageDelta is MessageBridge.handleMessageDelta.
-func (b *Bot) handleMessageDelta(threadID string, deltas []any) {
+func (b *Bot) handleMessageDelta(threadID, messageID string, deltas []any) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	g := b.gens[threadID]
@@ -94,19 +165,14 @@ func (b *Bot) handleMessageDelta(threadID string, deltas []any) {
 			continue
 		}
 		dt := strField(d, "type")
-		pt := strField(d, "partType")
 		part, _ := jsonx.AsObject(get(d, "part"))
 		partType := ""
 		if part != nil {
 			partType = strField(part, "type")
 		}
-		switch {
-		case dt == "text_append" && (pt == "text" || pt == "output_text"):
-			g.accumulatedText += strField(d, "text")
-		case dt == "text-delta" && strField(d, "textDelta") != "":
-			g.accumulatedText += strField(d, "textDelta")
-		case dt == "part_add" && (partType == "text" || partType == "output_text") && strField(part, "text") != "":
-			g.accumulatedText += strField(part, "text")
+		switch text := deltaText(d); {
+		case text != "":
+			g.addDeltaText(messageID, text)
 		case dt == "part_add" && (partType == "tool-invocation" || (strings.HasPrefix(partType, "tool-") && !strings.Contains(partType, "result"))):
 			g.toolStatus++
 			g.hadToolCalls = true

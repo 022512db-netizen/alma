@@ -2,9 +2,9 @@ stop idle > POST /api.telegram.org/bot321:ct-brain/sendMessage [content-type=app
 stop idle typing false
 threads none > POST /api.telegram.org/bot321:ct-brain/sendMessage [content-type=application/json user-agent=node] {"chat_id":4343,"text":"No conversations yet. Just send a message to start one!"}
 threads none typing false
-short > POST /api.telegram.org/bot321:ct-brain/sendMessage [content-type=application/json user-agent=node] {"chat_id":4343,"text":"answer from the mock."}
+short > POST /api.telegram.org/bot321:ct-brain/sendMessage [content-type=application/json user-agent=node] {"chat_id":4343,"text":"Short answer from the mock."}
 short typing true
-long > POST /api.telegram.org/bot321:ct-brain/sendMessage [content-type=application/json user-agent=node] {"chat_id":4343,"text":"paragraph of a long reply, long enough that the whole answer passes two hundred characters."}
+long > POST /api.telegram.org/bot321:ct-brain/sendMessage [content-type=application/json user-agent=node] {"chat_id":4343,"text":"First paragraph of a long reply, long enough that the whole answer passes two hundred characters."}
 long > POST /api.telegram.org/bot321:ct-brain/sendMessage [content-type=application/json user-agent=node] {"chat_id":4343,"text":"Second paragraph: the bridge sends each paragraph as its own Telegram message, in order."}
 long > POST /api.telegram.org/bot321:ct-brain/sendMessage [content-type=application/json user-agent=node] {"chat_id":4343,"text":"Third and last paragraph, sent after the second one."}
 long typing true

@@ -1,0 +1,64 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({ messages: vi.fn() }));
+vi.mock('./feishu-bot', () => ({ FeishuBot: class {}, feishuMappingUserId: vi.fn() }));
+vi.mock('./lark-cli-manager', () => ({ getLarkCliManager: vi.fn() }));
+vi.mock('./channel-mapping', () => ({ channelMappingService: {}, getWorkspaceIdForChannel: vi.fn() }));
+vi.mock('../database-sqlite', () => ({ databaseService: { getMessagesByThreadId: mocks.messages, getSettings: () => null } }));
+import { FeishuBridge } from './feishu-bridge';
+
+const stored = (...parts: Array<Record<string, unknown>>) => [
+    { id: 'u1', message: { role: 'user', parts: [{ type: 'text', text: 'hi' }] } },
+    { id: 'a1', message: { role: 'assistant', parts } },
+];
+
+// The turn's first row (message_added) carries the first text chunk; the
+// deltas follow it. A reply built from the deltas alone lost its opening words.
+function fixture() {
+    const bridge = new FeishuBridge({ enabled: false } as never, 1);
+    const bot = {
+        sendMessage: vi.fn(async () => 'm1'),
+        sendMessageWithOutcome: vi.fn(async () => ({ delivery: 'sent' })),
+        removeReaction: vi.fn(async () => {}),
+        sendPhoto: vi.fn(),
+        sendFile: vi.fn(),
+    };
+    const b = bridge as any;
+    b.bot = bot;
+    b.log = vi.fn();
+    b.appendChatLog = vi.fn();
+    b.activeGenerations.set('t1', { channelId: 'c1', threadId: 't1', accumulatedText: '', toolStatus: [], completed: false });
+    const ws = (type: string, data: Record<string, unknown>) => b.handleWsMessage({ type, data });
+    const firstRow = (text: string) =>
+        ws('message_added', { id: 'a1', threadId: 't1', message: { id: 'a1', role: 'assistant', parts: [{ type: 'text', text, state: 'streaming' }] } });
+    const append = (text: string) => ws('message_delta', { threadId: 't1', messageId: 'a1', deltas: [{ type: 'text_append', partType: 'text', text }] });
+    const complete = () => b.handleGenerationCompleted({ threadId: 't1' });
+    return { b, bot, ws, firstRow, append, complete };
+}
+
+beforeEach(() => mocks.messages.mockReturnValue([]));
+
+describe('Feishu reply assembly', () => {
+    it('keeps the first chunk the first row carries', async () => {
+        const { b, bot, firstRow, append, complete } = fixture();
+        firstRow('Short ');
+        append('answer from the mock.');
+        expect(b.activeGenerations.get('t1').accumulatedText).toBe('Short answer from the mock.');
+        // Nothing stored: the reply is the assembled text.
+        await complete();
+        expect(bot.sendMessageWithOutcome).toHaveBeenCalledWith('c1', 'Short answer from the mock.', undefined, undefined);
+    });
+
+    it('acknowledges a tool call with the whole text, and the reply does not repeat it', async () => {
+        const { bot, ws, firstRow, append, complete } = fixture();
+        firstRow('Let ');
+        append('me check.');
+        ws('message_delta', { threadId: 't1', messageId: 'a1', deltas: [{ type: 'part_add', part: { type: 'tool-Bash' } }] });
+        expect(bot.sendMessage).toHaveBeenCalledWith('c1', 'Let me check.');
+        mocks.messages.mockReturnValue(stored({ type: 'text', text: 'Let me check.' }, { type: 'tool-Bash' }, { type: 'text', text: 'Found it.' }));
+        await complete();
+        expect(bot.sendMessageWithOutcome).toHaveBeenCalledTimes(1);
+        expect(bot.sendMessageWithOutcome).toHaveBeenCalledWith('c1', 'Found it.', undefined, undefined);
+    });
+});

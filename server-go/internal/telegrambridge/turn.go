@@ -19,6 +19,9 @@ type gen struct {
 	userMessageID   int64
 	topicID         int64
 	accumulatedText string
+	// countedText is, per assistant message, the text already counted into
+	// accumulatedText (see addFrameText).
+	countedText     map[string]string
 	toolStatus      int
 	completed       bool
 	responseSent    bool

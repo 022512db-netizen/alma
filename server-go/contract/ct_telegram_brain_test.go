@@ -3,6 +3,7 @@
 package contract
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -170,8 +171,28 @@ func TestCtTelegramBrain(t *testing.T) {
 
 	step("stop idle", "/stop", 1)
 	step("threads none", "/threads", 1)
+	// The reply is the assistant's whole text: the first chunk comes in the
+	// turn's first row (message_added), not as a delta, and a reply built
+	// from deltas alone sent "answer from the mock.".
+	replyIs := func(label string, want ...string) {
+		t.Helper()
+		var got []string
+		for _, b := range lastBodies {
+			var m map[string]any
+			if err := json.Unmarshal([]byte(b), &m); err != nil {
+				t.Fatalf("%s: %v in %q", label, err, b)
+			}
+			s, _ := m["text"].(string)
+			got = append(got, s)
+		}
+		if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
+			t.Errorf("%s: sent %q, want %q", label, got, want)
+		}
+	}
 	step("short", "hello ctbrain-short", 1)
+	replyIs("short", "Short answer from the mock.")
 	step("long", "tell me ctbrain-long", 3)
+	replyIs("long", strings.Split(long, "\n\n")...)
 	step("threads one", "/threads", 1)
 	step("new", "/new Second chat", 1)
 	step("threads two", "/threads", 1)

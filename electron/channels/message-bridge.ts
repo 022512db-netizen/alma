@@ -51,7 +51,7 @@ import { channelMappingService, getWorkspaceIdForChannel } from './channel-mappi
 import { databaseService } from '../database-sqlite';
 import { listModelPickerProviders, getModelPickerProvider } from './model-picker-providers';
 import { shouldSendVoiceSmart as decideVoiceReply } from './tts-utils';
-import { isBridgeRecord, toBridgeMessageDelta, type BridgeMessageDelta } from './bridgeEvents';
+import { addBridgeDeltaText, addBridgeFrameText, bridgeDeltaText, isBridgeRecord, toBridgeMessageDelta, type BridgeMessageDelta } from './bridgeEvents';
 
 /** Structured result from voice transcription, preserving spoken language metadata. */
 interface TranscriptionResult {
@@ -196,6 +196,7 @@ interface ActiveGeneration {
     userMessageId?: number;
     topicId?: number; // Forum topic thread ID — stored per-generation to avoid cross-topic replies
     accumulatedText: string;
+    countedText?: Map<string, string>; // per assistant message: text already in accumulatedText (bridgeEvents)
     toolStatus: string[];
     completed: boolean;
     stopTyping?: () => void;
@@ -1662,9 +1663,12 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                 if (threadId && messageId) this.handleMessageDelta({ messageId, threadId, deltas });
                 break;
             }
-            case 'message_added':
-                // We track by threadId, so we just note the message
+            case 'message_added': {
+                // The first row carries the reply's first text chunk; deltas only follow it.
+                const gen = threadId ? this.activeGenerations.get(threadId) : undefined;
+                if (gen && !gen.completed) addBridgeFrameText(gen, data);
                 break;
+            }
             case 'generation_completed':
                 if (threadId) void this.handleGenerationCompleted({ threadId }).catch(error => debugLog('[MessageBridge] Completion handling failed:', error));
                 break;
@@ -1697,14 +1701,8 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
         }
 
         for (const delta of data.deltas) {
-            if (delta.type === 'text_append' && (delta.partType === 'text' || delta.partType === 'output_text')) {
-                gen.accumulatedText += delta.text ?? '';
-            } else if (delta.type === 'text-delta' && delta.textDelta) {
-                gen.accumulatedText += delta.textDelta;
-            } else if (delta.type === 'part_add' && (delta.part?.type === 'text' || delta.part?.type === 'output_text') && delta.part?.text) {
-                // Accumulate initial text from new text parts (part_add delivers the
-                // first chunk of each text part; subsequent chunks come as text_append)
-                gen.accumulatedText += delta.part.text;
+            if (bridgeDeltaText(delta)) {
+                addBridgeDeltaText(gen, data.messageId, delta);
             } else if (
                 delta.type === 'part_add' &&
                 (delta.part?.type === 'tool-invocation' || (delta.part?.type?.startsWith?.('tool-') && !delta.part?.type?.includes?.('result')))

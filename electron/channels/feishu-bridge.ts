@@ -16,6 +16,7 @@ import { promisify } from 'util';
 import { FeishuBot, feishuMappingUserId, type FeishuSettings } from './feishu-bot';
 import { getLarkCliManager, type FeishuBrand } from './lark-cli-manager';
 import { channelMappingService, getWorkspaceIdForChannel } from './channel-mapping';
+import { addBridgeDeltaText, addBridgeFrameText, bridgeDeltaText, toBridgeMessageDelta } from './bridgeEvents';
 import { databaseService } from '../database-sqlite';
 
 const execFileAsync = promisify(execFile);
@@ -39,6 +40,7 @@ interface ActiveGeneration {
     threadId: string;
     userMessageId?: string;
     accumulatedText: string;
+    countedText?: Map<string, string>; // per assistant message: text already in accumulatedText (bridgeEvents)
     toolStatus: string[];
     completed: boolean;
     generationTimer?: ReturnType<typeof setInterval>;
@@ -740,6 +742,12 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
             case 'message_delta':
                 this.handleMessageDelta(data as any);
                 break;
+            case 'message_added': {
+                // The first row carries the reply's first text chunk; deltas only follow it.
+                const gen = typeof data?.threadId === 'string' ? this.activeGenerations.get(data.threadId) : undefined;
+                if (gen && !gen.completed) addBridgeFrameText(gen, data);
+                break;
+            }
             case 'generation_completed':
                 this.handleGenerationCompleted(data as any);
                 break;
@@ -749,21 +757,16 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
         }
     }
 
-    private handleMessageDelta(data: { threadId: string; deltas: Array<Record<string, unknown>> }): void {
+    private handleMessageDelta(data: { threadId: string; messageId?: string; deltas: Array<Record<string, unknown>> }): void {
         const gen = this.activeGenerations.get(data.threadId);
         if (!gen || gen.completed) return;
 
         if (gen.generationTimer) gen.lastActivity = Date.now();
 
         for (const delta of data.deltas) {
-            if (delta.type === 'text_append' && delta.partType === 'text') {
-                gen.accumulatedText += delta.text;
-            } else if (delta.type === 'text-delta' && delta.textDelta) {
-                gen.accumulatedText += delta.textDelta;
-            } else if (delta.type === 'part_add' && (delta.part as any)?.type === 'text' && (delta.part as any)?.text) {
-                // Accumulate initial text from new text parts (part_add delivers the
-                // first chunk of each text part; subsequent chunks come as text_append)
-                gen.accumulatedText += (delta.part as any).text;
+            const decoded = toBridgeMessageDelta(delta);
+            if (decoded && bridgeDeltaText(decoded)) {
+                addBridgeDeltaText(gen, data.messageId, decoded);
             } else if (delta.type === 'part_add' && ((delta.part as any)?.type === 'tool-invocation' || (delta.part as any)?.type?.startsWith?.('tool-'))) {
                 const toolName = (delta.part as any)?.toolInvocation?.toolName || (delta.part as any)?.toolName || 'unknown';
                 gen.toolStatus.push(`🔧 Using: ${toolName}`);
