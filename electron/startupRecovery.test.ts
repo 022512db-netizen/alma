@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { shouldResumeAfterRestart } from './startupRecovery';
+import { describe, expect, it, vi } from 'vitest';
+import { keepGeneratingAcrossShutdown, shouldResumeAfterRestart, startRecoveryTurn } from './startupRecovery';
 
 const now = Date.UTC(2026, 9, 27, 12);
 const min = 60 * 1000;
@@ -42,5 +42,90 @@ describe('shouldResumeAfterRestart', () => {
         expect(shouldResumeAfterRestart({ wasGenerating: false, updatedAtMs: now - min, nowMs: now, lastMessage: finished })).toBe(false);
         expect(shouldResumeAfterRestart({ wasGenerating: true, updatedAtMs: now - 3 * 60 * min, nowMs: now, lastMessage: finished })).toBe(false);
         expect(shouldResumeAfterRestart({ wasGenerating: true, updatedAtMs: now - min, nowMs: now, lastMessage: null })).toBe(false);
+    });
+});
+
+describe('a quit mid-turn (update relaunch)', () => {
+    // The database as startup recovery sees it, and the server's running turns.
+    function harness() {
+        const rows = new Map<string, { isGenerating: boolean; updatedAtMs: number }>();
+        const active = new Set<string>();
+        const setGenerating = (id: string, v: boolean) => rows.set(id, { isGenerating: v, updatedAtMs: now - min });
+        const send = (id: string) => {
+            active.add(id);
+            setGenerating(id, true);
+        };
+        // An aborted turn's finalize (finalizeTurn / finalizeTurnError): isGenerating:false.
+        const finalize = (id: string) => {
+            active.delete(id);
+            setGenerating(id, false);
+        };
+        const lastMessage = { role: 'assistant', parts: [{ type: 'text', text: 'Running tests' }, doneTool] };
+        const resumes = (id: string) => {
+            const r = rows.get(id)!;
+            return shouldResumeAfterRestart({ wasGenerating: r.isGenerating, updatedAtMs: r.updatedAtMs, nowMs: now, lastMessage });
+        };
+        return { active, send, finalize, setGenerating, resumes };
+    }
+
+    it('leaves a turn the shutdown aborted resumable on the next start', () => {
+        const h = harness();
+        h.send('t1');
+        // stop(): take the running turns, abort them, their finalizers clear the flag…
+        const interrupted = [...h.active];
+        for (const id of interrupted) h.finalize(id);
+        expect(h.resumes('t1')).toBe(false); // what every update did before the fix
+        // …and the flag is set back before the database closes.
+        expect(keepGeneratingAcrossShutdown(interrupted, id => h.setGenerating(id, true))).toBe(1);
+        expect(h.resumes('t1')).toBe(true);
+    });
+
+    it('does not resume a turn the user stopped before quitting', () => {
+        const h = harness();
+        h.send('t1');
+        h.send('t2');
+        h.finalize('t2'); // Stop button: stopGeneration clears it and drops it from activeGenerations
+        const interrupted = [...h.active];
+        for (const id of interrupted) h.finalize(id);
+        keepGeneratingAcrossShutdown(interrupted, id => h.setGenerating(id, true));
+        expect(h.resumes('t1')).toBe(true);
+        expect(h.resumes('t2')).toBe(false);
+    });
+
+    it('keeps going when one write fails (the database is closing)', () => {
+        const set = vi.fn((id: string) => {
+            if (id === 'bad') throw new Error('database connection is not open');
+        });
+        const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+        expect(keepGeneratingAcrossShutdown(['bad', 'ok', 'ok'], set)).toBe(1);
+        expect(set).toHaveBeenCalledWith('ok');
+        err.mockRestore();
+    });
+});
+
+describe('startRecoveryTurn', () => {
+    it('starts the turn in-process with the recovery text, on the thread model or the fallback', async () => {
+        const startTurn = vi.fn(async () => {});
+        const resolveModel = vi.fn(async (_id: string, preferred?: string) => preferred ?? 'openai:gpt-fallback');
+        expect(await startRecoveryTurn({ id: 't1', model: 'anthropic:claude' }, 'continue', { isBusy: () => false, resolveModel, startTurn })).toBe('started');
+        expect(startTurn).toHaveBeenCalledWith('t1', 'anthropic:claude', { role: 'user', parts: [{ type: 'text', text: 'continue' }] });
+        expect(await startRecoveryTurn({ id: 't2' }, 'continue', { isBusy: () => false, resolveModel, startTurn })).toBe('started');
+        expect(startTurn).toHaveBeenLastCalledWith('t2', 'openai:gpt-fallback', expect.anything());
+    });
+
+    it('leaves a thread the user already took over, and one with no usable model', async () => {
+        const startTurn = vi.fn(async () => {});
+        expect(await startRecoveryTurn({ id: 't1' }, 'x', { isBusy: () => true, resolveModel: async () => 'm', startTurn })).toBe('busy');
+        expect(await startRecoveryTurn({ id: 't1' }, 'x', { isBusy: () => false, resolveModel: async () => undefined, startTurn })).toBe('no-model');
+        expect(startTurn).not.toHaveBeenCalled();
+    });
+
+    it('does not let a failing turn escape as an unhandled rejection', async () => {
+        const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const startTurn = vi.fn(() => Promise.reject(new Error('provider down')));
+        expect(await startRecoveryTurn({ id: 't1' }, 'x', { isBusy: () => false, resolveModel: async () => 'm', startTurn })).toBe('started');
+        await new Promise(r => setTimeout(r, 0));
+        expect(err).toHaveBeenCalled();
+        err.mockRestore();
     });
 });

@@ -40,3 +40,56 @@ export function shouldResumeAfterRestart(args: {
     if (age > INTERRUPTED_TOOL_WINDOW_MS) return false;
     return lastMessage.role === 'assistant' && hasInterruptedToolCall(lastMessage.parts);
 }
+
+/**
+ * A quit (an update's relaunch included) aborts every running turn, and each
+ * aborted turn's finalize writes isGenerating:false — the very flag startup
+ * recovery reads to know what to resume. stop() takes the threads that were
+ * running before it aborts them and, once every await of the shutdown has
+ * let those finalizers run, sets the flag back for them just before the
+ * database closes. A turn the user stopped is gone from the running set
+ * before the quit, so it stays stopped.
+ */
+export function keepGeneratingAcrossShutdown(interrupted: Iterable<string>, setGenerating: (threadId: string) => void): number {
+    let n = 0;
+    for (const id of new Set(interrupted)) {
+        try {
+            setGenerating(id);
+            n++;
+        } catch (err) {
+            console.error(`[StartupRecovery] Could not keep thread ${id} flagged for resume:`, err);
+        }
+    }
+    return n;
+}
+
+export interface RecoveryTurnDeps {
+    /** A turn already runs (or is claimed) for the thread: the user got there first. */
+    isBusy(threadId: string): boolean;
+    /** The thread's model, or the next usable one (resolveAutomatedTurnModel). */
+    resolveModel(threadId: string, preferred?: string): Promise<string | undefined>;
+    /** generateChatResponse with a user message. */
+    startTurn(threadId: string, model: string, message: { role: 'user'; parts: Array<{ type: 'text'; text: string }> }): Promise<void>;
+}
+
+/**
+ * Starts the recovery turn in-process. It used to be a self-request to
+ * POST /api/chat/completions with { threadId, message } — but that is the
+ * OpenAI-compatible endpoint, which answers 400 "Messages array is required"
+ * to that body, and the .then() logged "Resuming" without reading the
+ * status. No interrupted task ever resumed (Discord: 8ugMak1r).
+ */
+export async function startRecoveryTurn(
+    thread: { id: string; model?: string },
+    text: string,
+    deps: RecoveryTurnDeps
+): Promise<'started' | 'busy' | 'no-model'> {
+    if (deps.isBusy(thread.id)) return 'busy';
+    const model = await deps.resolveModel(thread.id, thread.model);
+    if (!model) return 'no-model';
+    if (deps.isBusy(thread.id)) return 'busy';
+    void deps.startTurn(thread.id, model, { role: 'user', parts: [{ type: 'text', text }] }).catch(err => {
+        console.error(`[StartupRecovery] Resumed turn in thread ${thread.id} failed:`, err);
+    });
+    return 'started';
+}

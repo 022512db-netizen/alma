@@ -586,7 +586,13 @@ import {
     mentionsOverflowArchive,
     noteDeferredToolsLoaded,
 } from './tools/activeToolSet';
-import { INTERRUPTED_TOOL_WINDOW_MS, STUCK_GENERATION_WINDOW_MS, shouldResumeAfterRestart } from './startupRecovery';
+import {
+    INTERRUPTED_TOOL_WINDOW_MS,
+    STUCK_GENERATION_WINDOW_MS,
+    keepGeneratingAcrossShutdown,
+    shouldResumeAfterRestart,
+    startRecoveryTurn,
+} from './startupRecovery';
 import { captureInteractiveTurnSettings, inheritTurnSettings, type InheritableTurnSettings } from './turnSettingsInheritance';
 import {
     setBackgroundResumeHandler,
@@ -30894,26 +30900,17 @@ ${memoryList}`;
                         ? `[System: The app was restarted mid-task. ${resumedSubagents.length} interrupted subagent(s) were automatically resumed from their saved transcripts and have finished — their results are now filled into the corresponding Task tool call(s) above. Continue the overall task using those results, and only redo the minimum still required.]`
                         : `[System: The app was restarted while you were in the middle of a task. Your previous generation was interrupted.\n${taskContext}\nPlease review what you were doing and continue where you left off. Check the results of any interrupted tool calls — they may have partially completed. If the task is no longer relevant, just acknowledge the interruption.]`;
 
-                // Inject recovery message and trigger generation
-                const model = thread.model || undefined;
-                // Use HTTP API to trigger generation (self-request)
-                const url = `http://127.0.0.1:${this.port}/api/chat/completions`;
-                fetch(url, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        threadId: thread.id,
-                        model,
-                        message: { role: 'user', parts: [{ type: 'text', text: recoveryMessage }] },
-                        source: 'recovery',
-                    }),
-                })
-                    .then(() => {
-                        console.log(`[StartupRecovery] Resuming interrupted task in thread: ${thread.id} ("${thread.title}")`);
-                    })
-                    .catch((err: Error) => {
-                        console.error(`[StartupRecovery] Failed to resume thread ${thread.id}:`, err.message);
-                    });
+                const outcome = await startRecoveryTurn(thread, recoveryMessage, {
+                    isBusy: id => this.threadBusy(id, 'recovery'),
+                    resolveModel: (id, preferred) => this.resolveAutomatedTurnModel(id, 'StartupRecovery', preferred),
+                    startTurn: (id, model, message) =>
+                        this.generateChatResponse(id, model, message, {
+                            source: 'recovery',
+                            userMessageMetadata: { source: 'recovery', automated: true },
+                        }),
+                });
+                if (outcome === 'started') console.log(`[StartupRecovery] Resuming interrupted task in thread: ${thread.id} ("${thread.title}")`);
+                else console.warn(`[StartupRecovery] Not resuming thread ${thread.id} ("${thread.title}"): ${outcome}`);
             } catch (err) {
                 console.error(`[StartupRecovery] Failed to resume thread ${thread.id}:`, err);
             }
@@ -30924,6 +30921,10 @@ ${memoryList}`;
 
     async stop(): Promise<void> {
         this.genMirrorSampler.flush();
+        // The turns this quit cuts off: their finalizers clear isGenerating as
+        // they wind down, and it is set back for them before the database
+        // closes, so the next start resumes them (keepGeneratingAcrossShutdown).
+        const interruptedByShutdown = [...this.activeGenerations.keys()];
         await this.teamCore?.stopHost().catch(() => undefined);
         // Stop all active generations
         for (const [threadId, abortController] of this.activeGenerations) {
@@ -31003,6 +31004,9 @@ ${memoryList}`;
 
         // Stop MCP servers
         await mcpClientManager.stopAll();
+
+        const kept = keepGeneratingAcrossShutdown(interruptedByShutdown, id => databaseService.updateThread(id, { isGenerating: true }));
+        if (kept > 0) console.log(`[StartupRecovery] ${kept} interrupted turn(s) left flagged for resume on next start`);
 
         // Close database
         databaseService.close();
