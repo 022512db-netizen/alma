@@ -12,9 +12,15 @@ package app
 // could not leave it. The submenu ends with Uncategorized whenever a
 // thread it moves is in a project; picking it is PUT {workspaceId: null},
 // which both the Go server and Node's updateThread write as NULL.
+//
+// Into a new project (Discord, Lifesign): the submenu has New project…,
+// which picks a folder as the sidebar's add-project does, creates the
+// project and moves the threads into it; a folder that already is a
+// project takes them as it is.
 
 import (
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -107,9 +113,79 @@ func (a *App) mvOffer(t *api.Thread) bool {
 	return false
 }
 
-// mvMove moves threads to project wsID ("" for Uncategorized), here at
-// once and on the server; a move of the selection leaves Select Mode.
+// mvNewID is the pick of New project… in mvItems.
+const mvNewID = "\x00new"
+
+// mvNewProject picks a folder, makes it a project (or finds the one it
+// already is) and moves ids into it.
+func (a *App) mvNewProject(ids []string) {
+	c := a.client
+	if c == nil {
+		return
+	}
+	ids = append([]string(nil), ids...)
+	a.rcPickDir(func(path string) { a.mvCreateAndMove(ids, path) }, nil) // rc_browse.go: the chat's computer's folders
+}
+
+// mvCreateAndMove makes path a project and moves ids into it, off the UI
+// thread.
+func (a *App) mvCreateAndMove(ids []string, path string) {
+	c := a.client
+	if c == nil {
+		return
+	}
+	name := rcBase(path)
+	if name == "" || name == "." {
+		name = path
+	}
+	ws, err := c.CreateWorkspace(a.ctx, path, name)
+	if err != nil && !strings.Contains(err.Error(), "already exists") {
+		a.update(func() { a.showError(err.Error()) })
+		return
+	}
+	list, lerr := c.Workspaces(a.ctx, true, true)
+	a.update(func() {
+		if lerr == nil {
+			a.sb.workspaces = list
+		}
+		id := ""
+		if err == nil && ws != nil {
+			id = ws.ID
+			if a.sbWorkspace(id) == nil {
+				a.sb.workspaces = append(a.sb.workspaces, *ws)
+			}
+		} else {
+			id = a.mvByPath(path)
+		}
+		a.sbTouch()
+		if id != "" {
+			a.mvMove(ids, id)
+		}
+	})
+}
+
+// mvByPath is the project at path, "" for none.
+func (a *App) mvByPath(path string) string {
+	clean := strings.TrimRight(path, `/\`)
+	for i := range a.sb.workspaces {
+		if strings.TrimRight(a.sb.workspaces[i].Path, `/\`) == clean {
+			return a.ux39Root(a.sb.workspaces[i].ID)
+		}
+	}
+	return ""
+}
+
+// mvMove moves threads to project wsID ("" for Uncategorized, mvNewID for
+// a new one), here at once and on the server; a move of the selection
+// leaves Select Mode.
 func (a *App) mvMove(ids []string, wsID string) {
+	if wsID == mvNewID {
+		if a.selectMode {
+			a.selectMode, a.selected = false, map[string]bool{}
+		}
+		a.mvNewProject(ids)
+		return
+	}
 	var ws *api.Workspace
 	if wsID != "" {
 		if ws = a.sbWorkspace(wsID); ws == nil {
@@ -161,7 +237,8 @@ func (a *App) mvMove(ids []string, wsID string) {
 func mvUncatLabel() string { return i18n.T("sidebar.project.uncategorized", "Uncategorized") }
 
 // mvItems lists the projects, cur checked and not pickable, then
-// Uncategorized when uncat; pick gets the chosen one ("" Uncategorized).
+// New project…, and Uncategorized when uncat; pick gets the chosen one
+// ("" Uncategorized, mvNewID New project…).
 // wrap lets the caller hook each item (keyboard focus).
 func (a *App) mvItems(c *ui.Context, p *theme.Palette, cur string, uncat bool, wrap func(key string, b ui.Element) ui.Element, pick func(id string)) {
 	list := a.mvProjects()
@@ -181,10 +258,13 @@ func (a *App) mvItems(c *ui.Context, p *theme.Palette, cur string, uncat bool, w
 			}
 		}
 	})
+	if len(list) > 0 {
+		menuSeparator(c, p)
+	}
+	if wrap("mv-new", sbMenuItem(c, p, "mv-new", luFolderPlus, p.MutedForeground, i18n.T("sidebar.contextMenu.moveToNewProject", "New project…"), p.Foreground, nil)).Clicked() {
+		pick(mvNewID)
+	}
 	if uncat {
-		if len(list) > 0 {
-			menuSeparator(c, p)
-		}
 		if wrap("mv-uncat", sbMenuItem(c, p, "mv-uncat", luFolderMinus, p.MutedForeground, mvUncatLabel(), p.Foreground, nil)).Clicked() {
 			pick("")
 		}

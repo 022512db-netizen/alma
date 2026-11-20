@@ -3310,6 +3310,7 @@
             "turnIntoProject": "プロジェクトにする",
             "moveToProject": "プロジェクトに移動",
             "movedToProject": "{{name}} に移動しました",
+            "moveToNewProject": "新しいプロジェクト…",
             "projectCreated": "プロジェクトを作成しました",
             "notTemporary": "このチャットにはすでにプロジェクトがあります。",
             "filterThreadsByProject": "プロジェクトで絞り込む",

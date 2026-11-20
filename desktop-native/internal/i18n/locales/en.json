@@ -3419,6 +3419,7 @@
             "turnIntoProject": "Turn into project",
             "moveToProject": "Move to project",
             "movedToProject": "Moved to {{name}}",
+            "moveToNewProject": "New project…",
             "projectCreated": "Project created",
             "notTemporary": "This chat already has a project.",
             "filterThreadsByProject": "Filter by project",

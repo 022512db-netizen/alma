@@ -3417,6 +3417,7 @@
             "turnIntoProject": "转为项目",
             "moveToProject": "移动到项目",
             "movedToProject": "已移到 {{name}}",
+            "moveToNewProject": "新建项目…",
             "projectCreated": "已创建项目",
             "notTemporary": "这个对话已经属于一个项目。",
             "filterThreadsByProject": "按项目筛选",
