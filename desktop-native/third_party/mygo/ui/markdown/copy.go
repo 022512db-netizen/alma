@@ -64,6 +64,10 @@ func (st *viewState) writeText(b *strings.Builder, inf elemInfo, p ui.SelectedTe
 		}
 		r--
 	}
+	if inf.line > -1 && st.doc.Block(inf.block).Kind == parser.CodeBlock {
+		b.WriteString(st.codeText(inf, p.Start, p.End))
+		return
+	}
 	if inf.line != -1 || inf.block >= len(st.paras) || !st.paras[inf.block].ok || len(st.paras[inf.block].p.objects) == 0 {
 		b.WriteString(text)
 		return
@@ -163,6 +167,29 @@ func (st *viewState) within(i, anc int) bool {
 	return false
 }
 
+// codeText returns the source of shown runes from to to of a chunk of
+// code lines: its tabs, not the spaces they show as.
+func (st *viewState) codeText(inf elemInfo, from, to int) string {
+	d := st.doc
+	n := min(inf.line+chunkLines, d.LineCount(inf.block))
+	var b strings.Builder
+	r := 0 // the shown rune line k starts at
+	for k := inf.line; k < n; k++ {
+		line, _ := d.Line(inf.block, k)
+		w := codeWidth(line)
+		if k > inf.line && from < r && to >= r {
+			b.WriteString("\n") // the newline before line k
+		}
+		if from <= r+w && to >= r {
+			a := codeRune(line, max(from-r, 0), false)
+			z := codeRune(line, min(to-r, w), true)
+			b.WriteString(runeSlice(line, a, max(a, z)))
+		}
+		r += w + 1
+	}
+	return b.String()
+}
+
 // srcAt returns the source offset of rune r of an element's text, for
 // the end of a selection when end.
 func (st *viewState) srcAt(inf elemInfo, r int, end bool) int {
@@ -175,6 +202,15 @@ func (st *viewState) srcAt(inf elemInfo, r int, end bool) int {
 		for k := max(inf.line, 0); k < n; k++ {
 			line, at := d.Line(inf.block, k)
 			c := utf8.RuneCountInString(line)
+			if b.Kind == parser.CodeBlock {
+				// Shown with its tabs as spaces.
+				if w := codeWidth(line); r <= w || k == n-1 {
+					r = codeRune(line, r, end)
+				} else {
+					r -= w + 1
+					continue
+				}
+			}
 			if r <= c || k == n-1 {
 				// Spaces standing for a tab partly taken by indentation
 				// are not the source's.

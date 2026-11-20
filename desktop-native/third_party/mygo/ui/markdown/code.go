@@ -234,11 +234,13 @@ func (st *viewState) highlight(cs *codeState, i int) {
 				ch.spans = append(ch.spans, ui.Span{Text: "\n"})
 			}
 			line := cs.lines[l]
-			start := 0
+			start, col := 0, 0
 			for _, t := range cs.toks[l] {
 				end := min(t.End, len(line))
 				if end > start {
-					sp := ui.Span{Text: line[start:end], Color: ct.TokenColor(t.Kind)}
+					var text string
+					text, col = expandTabsFrom(line[start:end], col)
+					sp := ui.Span{Text: text, Color: ct.TokenColor(t.Kind)}
 					if s := ct.Tokens[t.Kind]; s.Bold {
 						sp.Weight = 600
 					} else if s.Italic {
@@ -249,7 +251,8 @@ func (st *viewState) highlight(cs *codeState, i int) {
 				start = max(start, end)
 			}
 			if start < len(line) {
-				ch.spans = append(ch.spans, ui.Span{Text: line[start:], Color: ct.Text})
+				text, _ := expandTabsFrom(line[start:], col)
+				ch.spans = append(ch.spans, ui.Span{Text: text, Color: ct.Text})
 			}
 		}
 		if len(ch.spans) == 0 {
