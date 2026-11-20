@@ -352,6 +352,10 @@ type TurnPrepareResponse struct {
 	// RowPush (lifecycle endgame F5): Node takes this turn's row ops as
 	// pushes on the bridge socket (call "row") instead of /turn/row.
 	RowPush bool `json:"rowPush,omitempty"`
+	// RetryPush (lifecycle endgame F8): Node takes the steps of this turn's
+	// retry as pushes on the bridge socket (call "retry") instead of
+	// /turn/retry.
+	RetryPush bool `json:"retryPush,omitempty"`
 	// FinalizeWindow (lifecycle slice C): Node asks Go before every stop of
 	// this turn (/__alma_go/turn/stop-gate), so the finalize window is Go's;
 	// these are finalizeTurn's ingredients as of the begin (perfOffsetMs,

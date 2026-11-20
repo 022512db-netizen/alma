@@ -275,6 +275,8 @@ func TestCtLifecycleRetrySuccess(t *testing.T) {
 		creates = 2
 	}
 	lifecycleF1Check(t, from, r.tid, creates)
+	// Lifecycle endgame F8: the reset and the attempt are pushes.
+	lifecycleF8Check(t, from, r.tid, "reset", "attempt")
 	b31NoWarn(t, from, r.tid)
 	goldenCompare(t, "lifecycle-retry-success.golden.txt", r.lines)
 	b28Clean(t)
@@ -290,6 +292,8 @@ func TestCtLifecycleRetryGiveUp(t *testing.T) {
 	// route: WS /ws/threads
 	mark := generate(t, ws, r.tid, model, r.tag)
 	r.finish(t, llm, mark, "retry then give up (empty stream)")
+	// Lifecycle endgame F8: two attempts, then the give-up, as pushes.
+	lifecycleF8Check(t, from, r.tid, "attempt", "attempt", "giveup")
 	b31NoWarn(t, from, r.tid)
 	goldenCompare(t, "lifecycle-retry-giveup.golden.txt", r.lines)
 	b28Clean(t)

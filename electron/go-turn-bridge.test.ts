@@ -2557,6 +2557,25 @@ describe('GoTurnBridge: lifecycle slice D1 (Go runs the retry shell)', () => {
         }
     });
 
+    it('lifecycle endgame F8: a retry step pushed on the socket answers as /turn/retry does', async () => {
+        const { h, steps, runs, begin } = retryHarness({ thrown: new Error('503 overloaded') });
+        const a = await begin();
+        expect(a.retryPush).toBeUndefined(); // the harness host has no retryPush
+        const fin = (await h.bridge.finish({ turnId: a.turnId, error: { message: '503 overloaded' }, retryByGo: true })).body as any;
+        const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+        expect((await h.bridge.pushedCall('retry', { retryId: fin.retryId, op: 'reset' })).body).toEqual({ ok: true });
+        const next = (await h.bridge.pushedCall('retry', { retryId: fin.retryId, op: 'attempt', retryState: { empty: 0, attempt: 1, failures: 1 } })).body as any;
+        expect(next).toEqual({ ok: true, turnId: runs[0][0].turnId });
+        expect(steps.filter(s => s[0] === 'reset')).toHaveLength(1);
+        expect(log.mock.calls.filter(c => /thread t1: retry (reset|attempt) pushed by Go/.test(String(c[0])))).toHaveLength(2);
+        expect((await h.bridge.pushedCall('retry', { retryId: fin.retryId, op: 'attempt' })).status).toBe(404);
+        log.mockRestore();
+        // The host's retryPush with a retry host: begin says retryPush.
+        const r = makeHarness({ retryPush: true, retry: {} as GoRetryHost });
+        expect(((await r.bridge.begin('t1', 'p1:gpt-x', userMessage as any, undefined)).body as any).retryPush).toBe(true);
+        expect(((await makeHarness({ retryPush: true }).bridge.begin('t1', 'p1:gpt-x', userMessage as any, undefined)).body as any).retryPush).toBeUndefined();
+    });
+
     it('a stop during the backoff ends the retry in Node; a stopped turn never reaches Go', async () => {
         let after = true;
         const r1 = retryHarness({ thrown: new Error('503 x'), afterBackoff: () => after });

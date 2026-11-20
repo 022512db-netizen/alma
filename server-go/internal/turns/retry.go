@@ -95,9 +95,9 @@ type genReserver interface {
 // runRetry runs the retry the finish handed Go (fr.Retry), after the failed
 // turn ended (its registry entry is Node's again, as when Node's shell runs
 // the backoff). st is the turn's counts before this failure.
-func (r *Runner) runRetry(threadID string, st nodebridge.TurnRetryState, fr *nodebridge.TurnFinishResponse) {
+func (r *Runner) runRetry(threadID string, st nodebridge.TurnRetryState, fr *nodebridge.TurnFinishResponse, push bool) {
 	rt, ok := r.Bridge.(retrier)
-	if !ok {
+	if !ok && !push {
 		log.Printf("[turns] thread %s: retry %s without the bridge's /turn/retry", threadID, fr.RetryID)
 		return
 	}
@@ -110,7 +110,7 @@ func (r *Runner) runRetry(threadID string, st nodebridge.TurnRetryState, fr *nod
 		if g, ok := r.Starter.(genReserver); ok && op == nodebridge.RetryOpReset {
 			req.Gid = g.ReserveGeneration(threadID)
 		}
-		resp, err := rt.TurnRetry(ctx, req)
+		resp, err := r.turnRetry(ctx, push, rt, req)
 		if err != nil {
 			// Node stops the turn when no call comes (its retry hold).
 			log.Printf("[turns] thread %s: retry %s %s failed: %v", threadID, fr.RetryID, op, err)

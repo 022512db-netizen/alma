@@ -346,6 +346,12 @@ export interface GoTurnHost {
      * need no /turn/row call (begin's `rowPush`).
      */
     rowPush?: boolean;
+    /**
+     * Lifecycle endgame F8: the bridge socket takes the steps of a retry Go
+     * runs as pushes (pushedCall 'retry', answered by a turn_reply frame), so
+     * a Go retry needs no /turn/retry call (begin's `retryPush`).
+     */
+    retryPush?: boolean;
     /** B24: stopGeneration's row phase (markPartsStopped + message_updated), after Go's stop broadcasts. */
     settleStoppedRows?(threadId: string): void;
     /** B27: inflightAssistantMessages' row for the thread (regenerateRetryTarget's target), for a Go-executed supersede. */
@@ -1338,6 +1344,8 @@ export class GoTurnBridge {
                 ...(this.host.finishPush ? { finishPush: true } : {}),
                 // Lifecycle endgame F5: Go pushes this turn's row ops.
                 ...(this.host.rowPush && this.host.writeRow ? { rowPush: true } : {}),
+                // Lifecycle endgame F8: Go pushes the steps of this turn's retry.
+                ...(this.host.retryPush && this.host.retry ? { retryPush: true } : {}),
                 // Lifecycle slice C: the finalize window is Go's; finalizeTurn's
                 // ingredients as of now (Go asks /turn/finalize only for a
                 // side-channel result or selections a tool changed).
@@ -2603,6 +2611,13 @@ export class GoTurnBridge {
             // touch and stream run about once a second: only the others are logged.
             if (op !== 'touch' && op !== 'stream') console.log(`[GoTurn] turn ${turnId}: row ${op} pushed by Go`);
             return this.row(body);
+        }
+        // Lifecycle endgame F8: a retry step (/turn/retry's body and answer).
+        if (call === 'retry') {
+            const rec = isRecord(body) && typeof body.retryId === 'string' ? this.retries.get(body.retryId) : undefined;
+            const op = isRecord(body) && typeof body.op === 'string' ? body.op : '?';
+            console.log(`[GoTurn] thread ${rec?.turn.threadId ?? '?'}: retry ${op} pushed by Go`);
+            return this.retry(body);
         }
         if (call === 'finish') {
             console.log(`[GoTurn] turn ${turnId}: finish pushed by Go`);

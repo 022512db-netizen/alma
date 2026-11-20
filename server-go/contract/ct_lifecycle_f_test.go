@@ -192,3 +192,36 @@ func lifecycleF7Check(t *testing.T, from int, op string) {
 		t.Errorf("%d pushed threads-rt line(s) with F7 off", k)
 	}
 }
+
+// lifecycleF8InGo: Go pushes the steps of a Go turn's retry (F8; only when
+// Go runs the retry, D1).
+func lifecycleF8InGo() bool {
+	return lifecycleD1InGo() && os.Getenv("ALMA_NODE_GEN_RETRY_PUSH") != "1" && os.Getenv("ALMA_NODE_GEN_OWNER") != "1" &&
+		os.Getenv("ALMA_NODE_GEN_REGISTRY") != "1"
+}
+
+// lifecycleF8Check: thread tid's retry steps since from (ops, in order)
+// came as pushes and no /turn/retry request was made, with F8 on; none
+// pushed with it off.
+func lifecycleF8Check(t *testing.T, from int, tid string, ops ...string) {
+	t.Helper()
+	if !b24HasLog(t) {
+		return
+	}
+	prefix := "[GoTurn] thread " + tid + ": retry "
+	if lifecycleF8InGo() {
+		eventually(t, 10*time.Second, "retry steps pushed by Go", func() bool {
+			return b27Count(t, from, prefix, " pushed by Go") == len(ops)
+		})
+		for _, op := range ops {
+			if k := b27Count(t, from, prefix+op+" pushed by Go"); k < 1 {
+				t.Errorf("thread %s: retry %s not pushed by Go", tid, op)
+			}
+		}
+		if k := b27Count(t, from, "POST /__alma_go/turn/retry"); k != 0 {
+			t.Errorf("%d /turn/retry request(s) with F8 on", k)
+		}
+	} else if k := b27Count(t, from, prefix, " pushed by Go"); k != 0 {
+		t.Errorf("thread %s: %d pushed retry line(s) with F8 off", tid, k)
+	}
+}

@@ -506,7 +506,7 @@ func (r *Runner) Run(raw json.RawMessage) {
 			// Lifecycle slice D1: the retry the finish handed Go, after the
 			// turn ended (its registry entry is Node's for the backoff).
 			if t.retryNext != nil {
-				r.runRetry(p.ThreadID, t.retryState, t.retryNext)
+				r.runRetry(p.ThreadID, t.retryState, t.retryNext, r.retryPush(&p))
 			}
 		}()
 		t.run()

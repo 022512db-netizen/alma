@@ -14968,6 +14968,29 @@ any mirror insert must be synchronous in the handler anyway.
   test `TestThreadsRTPush`.
 - **Validated:** first wide run red: the frames went through encoding/json, which writes a `*jsonx.Object` body or broadcast data as {} (threads-rt "unknown op", empty plan_update) — frames are now built with jsonx (`refsEffectFrame`, `pushBody`; unit test `TestPushFramesEncodeJSONXObjects`). Then on mac2, wide set + TestPlan: go ×3 75/75, 0 DISAGREES, refs effects pushed 235, threads-rt pushed ~175, HTTP refs-effect and threads-rt 0; bridge calls 1005 → 638. go-proxy 74/74 (nothing pushed); both kill switches 75/75 (235 refs-effect + 175 threads-rt over HTTP, 1047 calls); ALMA_NODE_GEN_OWNER=1 75/75 (2037 calls). Each kill switch alone (mac1) 75/75, 0 DISAGREES (REFS_PUSH=1: 0 refs pushed, 173 threads-rt pushed, 859 calls; RT_PUSH=1: 235 refs pushed, 0 threads-rt pushed, 797 calls). Sabotage (each push condition inverted, go mode): TestPlanLifecycle fails on "refs effect pushed by Go: plan_update", TestCtGenB30Notice on "threads-rt notice-added pushed by Go". vet, -race turns/threads/nodebridge (turns once red on TestTaskEventPush, whose call:* fence check raced the stream's events; narrowed, then -count=400 green), vitest 176, tsc 148.
 
+### F8: retry steps are pushes on the bridge socket (2026-11-21, Node 1e16e852b)
+
+- **Shape.** When Node's begin says `retryPush` (the host has a retry
+  host), `Runner.runRetry`'s steps (giveup / reset / attempt) go to Node
+  as `turn_call` frames with call `retry` (`turns/retrypush.go` →
+  `PushCall`) instead of POST `/__alma_go/turn/retry`. Body and answer are
+  the HTTP call's: `GoTurnBridge.pushedCall('retry')` runs `retry()` and
+  logs "[GoTurn] thread X: retry <op> pushed by Go". A frame that could not
+  be sent goes over HTTP; one sent and then failed does not (the step may
+  have run). The steps land in socket order with the turn's row/finish
+  frames, so a reset can no longer overtake the failed attempt's last row
+  push.
+- **Kill switch.** `ALMA_NODE_GEN_RETRY_PUSH=1` (or `ALMA_NODE_GEN_OWNER=1`,
+  `ALMA_NODE_GEN_REGISTRY=1`).
+- **Contract.** Goldens unchanged (lifecycle-retry-success / giveup /
+  budget cover the paths). `lifecycleF8Check` in RetrySuccess (reset,
+  attempt) and RetryGiveUp (attempt ×2, giveup): each step pushed and no
+  `/turn/retry` request in go mode; none pushed under the kill switch. Go
+  unit test `TestRetryPush`, vitest `lifecycle endgame F8`.
+- **Validated:** go mode on mac1, wide set + TestPlan: 75/75, 0 DISAGREES; 100 reset, 103 attempt and 6 giveup steps pushed, 0 `/turn/retry` requests; bridge calls 633 → 419 (go2 421, go3 422, both 75/75). go-proxy 74/74 (none pushed); ALMA_NODE_GEN_RETRY_PUSH=1 75/75, 0 pushed, 625 calls; ALMA_NODE_GEN_OWNER=1 75/75 on F8 (2074 calls; its one red was the S1 golden, not yet recorded in that tree). Sabotage (`!p.RetryPush`): RetrySuccess and RetryGiveUp fail on "retry steps pushed by Go", RetryBudget passes. vet (+ -tags contract), -race turns/threads/nodebridge, vitest 177, tsc 148.
+
+  Remaining calls in go mode after F8 (wide set + TestPlan): personal-host 66, turn/trace 62, turn/task-run 59, cron 51, turn/task 37, plugin-providers 33, turn/steering 27, turn/validate 20, crystal 17, providers-written 14, settings-written 11, turn/bash 9, skills-effect 4, ≤ 2 each for turn/compact, plugins, memory-status, skills-env, rearview/milestone, mcp-state.
+
 ### What a Go turn still asks of Node (after F1, go mode, 2026-11-20)
 
 Counted with `ALMA_GO_BRIDGE_TRACE=1` (Node logs one `[GoBridge] call`

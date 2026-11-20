@@ -17196,6 +17196,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             finishPush: true,
             // Lifecycle endgame F5: Go pushes a Go turn's row ops (turn_call 'row').
             rowPush: true,
+            // Lifecycle endgame F8: Go pushes the steps of a Go turn's retry (turn_call 'retry').
+            retryPush: true,
             endGeneration: turn => {
                 if (this.activeGenerations.get(turn.threadId) !== turn.abortController) return false;
                 this.activeGenerations.delete(turn.threadId);
