@@ -35,11 +35,15 @@ func (b *Bot) handleWsMessage(v any) {
 		b.handleMessageDelta(threadID, messageID, deltas)
 	case "message_added":
 		// The first row carries the reply's first text chunk; deltas only follow it.
-		b.mu.Lock()
-		if g := b.gens[threadID]; g != nil {
-			addFrameText(g, data)
+		// A personal agent's post is a message of its own, never part of the turn.
+		if _, personal, ok := backgroundPost(data); !ok || !personal {
+			b.mu.Lock()
+			if g := b.gens[threadID]; g != nil {
+				addFrameText(g, data)
+			}
+			b.mu.Unlock()
 		}
-		b.mu.Unlock()
+		b.handleMessageAdded(threadID, data)
 	case "generation_completed":
 		assistantID, _ := data.Val("assistantMessageId").(string)
 		b.handleGenerationCompleted(threadID, assistantID)
@@ -199,6 +203,9 @@ func (b *Bot) handleGenerationCompleted(threadID, assistantID string) {
 	}
 	if g == nil {
 		b.mu.Unlock()
+		// No WeChat message waits for this turn: a bound thread's answer
+		// still goes to its chat (background.go).
+		go b.recoverGo("fallback", func() { b.completionFallback(threadID, assistantID) })
 		return
 	}
 	g.stopTimers()
@@ -206,7 +213,7 @@ func (b *Bot) handleGenerationCompleted(threadID, assistantID string) {
 		delete(b.gens, threadID)
 	}
 	if assistantID != "" {
-		b.lastDelivered[threadID] = assistantID
+		b.markDelivered(threadID, assistantID)
 	}
 	b.mu.Unlock()
 	go b.recoverGo("generation_completed", func() { b.complete(g, threadID, assistantID) })
@@ -254,6 +261,7 @@ func (b *Bot) complete(g *gen, threadID, assistantID string) {
 		if last >= 0 {
 			// A steer folded into this answer: no follow-up turn is coming.
 			b.mu.Lock()
+			b.markDelivered(threadID, rows[last].id)
 			if _, ok := b.steered[threadID]; ok {
 				lastUser := -1
 				for i, r := range rows {

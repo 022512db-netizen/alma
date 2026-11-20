@@ -101,13 +101,22 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 	id := str(body.Val("id"))
 	switch op := str(body.Val("op")); op {
 	case "start":
+		// Node runs one WeixinBridge: a bot registered under another id is
+		// one a Node child that went away never stopped. It would keep its
+		// socket, and the replies of the turns it started would go to a
+		// handler that no longer exists; the new bot takes those turns over.
 		b := newBot(s, id)
 		s.mu.Lock()
-		old := s.bots[id]
+		var olds []*Bot
+		for oid, o := range s.bots {
+			olds = append(olds, o)
+			delete(s.bots, oid)
+		}
 		s.bots[id] = b
 		s.mu.Unlock()
-		if old != nil {
-			old.stop()
+		for _, o := range olds {
+			b.adopt(o)
+			o.stop()
 		}
 		b.start()
 	case "stop":

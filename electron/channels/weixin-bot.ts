@@ -197,16 +197,62 @@ function loadCredentials(): WeixinCredentials | null {
 }
 
 function clearCredentials(): void {
-    try {
-        fs.unlinkSync(path.join(stateDir(), 'credentials.json'));
-    } catch {
-        /* ignore */
+    for (const name of ['credentials.json', 'cursor.json', CONTEXT_TOKENS_FILE]) {
+        try {
+            fs.unlinkSync(path.join(stateDir(), name));
+        } catch {
+            /* ignore */
+        }
     }
+}
+
+// ── Context tokens ──
+// sendmessage must carry the context_token of the user's latest message.
+// Kept only in memory, a restart sent every reply with an empty token until
+// that user wrote again, and WeChat drops such a send without an error the
+// old code looked at: replies (and routines' results) after a restart never
+// arrived. They are kept next to the cursor.
+
+export const CONTEXT_TOKENS_FILE = 'context-tokens.json';
+
+export function loadContextTokens(dir = stateDir()): Map<string, string> {
     try {
-        fs.unlinkSync(path.join(stateDir(), 'cursor.json'));
+        const data = JSON.parse(fs.readFileSync(path.join(dir, CONTEXT_TOKENS_FILE), 'utf-8'));
+        const out = new Map<string, string>();
+        if (data && typeof data === 'object') {
+            for (const [user, token] of Object.entries(data)) {
+                if (typeof token === 'string' && token) out.set(user, token);
+            }
+        }
+        return out;
     } catch {
-        /* ignore */
+        return new Map();
     }
+}
+
+export function saveContextTokens(tokens: Map<string, string>, dir = stateDir()): void {
+    try {
+        fs.mkdirSync(dir, { recursive: true });
+        const file = path.join(dir, CONTEXT_TOKENS_FILE);
+        fs.writeFileSync(file, JSON.stringify(Object.fromEntries(tokens)), 'utf-8');
+        fs.chmodSync(file, 0o600);
+    } catch (err) {
+        debugLog('[WeixinBot] Saving context tokens failed:', err instanceof Error ? err.message : err);
+    }
+}
+
+/**
+ * The error a sendmessage answer carries (ret / errcode not 0), or null. The
+ * API answers a refused send with HTTP 200, so an unchecked answer hid every
+ * failed reply.
+ */
+export function weixinSendError(resp: unknown): string | null {
+    if (!resp || typeof resp !== 'object') return null;
+    const r = resp as Record<string, unknown>;
+    const ret = typeof r.ret === 'number' ? r.ret : 0;
+    const errcode = typeof r.errcode === 'number' ? r.errcode : 0;
+    if (ret === 0 && errcode === 0) return null;
+    return `sendmessage failed: ret=${ret} errcode=${errcode}${r.errmsg ? ` ${String(r.errmsg)}` : ''}`;
 }
 
 function saveCursor(cursor: string): void {
@@ -410,7 +456,10 @@ export class WeixinBot {
     constructor(onMessage: WeixinMessageHandler) {
         this.onMessage = onMessage;
         this.credentials = loadCredentials();
-        if (this.credentials) this.loggedIn = true;
+        if (this.credentials) {
+            this.loggedIn = true;
+            this.contextTokens = loadContextTokens();
+        }
     }
 
     // ── Login flow ──
@@ -652,10 +701,13 @@ export class WeixinBot {
         const allItems: WeixinMessageItem[] = [];
         for (const msg of msgs) {
             if (msg.context_token) {
-                this.contextTokens.set(userId, msg.context_token);
                 latestContextToken = msg.context_token;
             }
             allItems.push(...msg.item_list);
+        }
+        if (latestContextToken && this.contextTokens.get(userId) !== latestContextToken) {
+            this.contextTokens.set(userId, latestContextToken);
+            saveContextTokens(this.contextTokens);
         }
 
         // Extract text (including voice transcription and quoted message context)
@@ -944,6 +996,11 @@ export class WeixinBot {
             },
             this.credentials.bot_token
         );
+        const sendError = weixinSendError(resp);
+        if (sendError) {
+            debugLog('[WeixinBot]', sendError, 'to', toUserID, contextToken ? '' : '(no context token)');
+            throw new Error(sendError);
+        }
         // Users mostly quote Alma's own replies: remember what we sent under the
         // client id and whatever ids the server hands back.
         const sentText = item?.type === ITEM_TYPE_TEXT ? (item.text_item?.text ?? '') : '';

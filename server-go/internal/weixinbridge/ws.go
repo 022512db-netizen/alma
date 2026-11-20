@@ -27,6 +27,11 @@ type Bot struct {
 	lastDelivered map[string]string
 	// modelChoices is the numbered list of the last /model, per conversation.
 	modelChoices map[string][]string
+	// forwarded is the assistant messages already sent to WeChat
+	// (background.go), so a message goes out once.
+	forwarded map[string]bool
+	// stoppedAt is when /stop ended the thread's turn (ms).
+	stoppedAt map[string]int64
 
 	wsMu   sync.Mutex
 	wsOpen bool
@@ -47,6 +52,8 @@ func newBot(s *Service, id string) *Bot {
 		steered:       map[string]steer{},
 		lastDelivered: map[string]string{},
 		modelChoices:  map[string][]string{},
+		forwarded:     map[string]bool{},
+		stoppedAt:     map[string]int64{},
 		wsOut:         make(chan []byte, 256),
 	}
 }

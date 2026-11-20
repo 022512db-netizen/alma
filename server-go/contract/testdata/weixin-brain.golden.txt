@@ -1,4 +1,5 @@
 short > to="wxid_ct_owner@im.wechat" ctx="ctx-1" type=1 "Short answer from the mock."
+notify > to="wxid_ct_owner@im.wechat" ctx="ctx-1" type=1 "Routine result: ctwx-notify done."
 long > to="wxid_ct_owner@im.wechat" ctx="ctx-2" type=1 "Paragraph 1 of the long reply. Sentence 1 keeps the paragraph going. Sentence 1 keeps the paragraph going. Sentence 1 keeps the paragraph going. Sentence 1 keeps the paragraph going. Sentence 1 keeps the paragraph going. Sentence 1 keeps the paragraph going. \n\nParagraph 2 of the long reply. Sentence 2 keeps the paragraph going. Sentence 2 keeps th... (1623 bytes)
 long full true
 tool > to="wxid_ct_owner@im.wechat" ctx="ctx-3" type=1 "Let me check that first."

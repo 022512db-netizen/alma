@@ -408,6 +408,8 @@ func (s *Service) logout(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 	if ans.Val("bot") == true {
 		_ = os.Remove(filepath.Join(s.stateDir(), "credentials.json"))
 		_ = os.Remove(filepath.Join(s.stateDir(), "cursor.json"))
+		// The last message's context_token per user (WeixinBot's sends need it).
+		_ = os.Remove(filepath.Join(s.stateDir(), "context-tokens.json"))
 		s.mu.Lock()
 		s.qrURL, s.qrToken = nil, nil
 		s.mu.Unlock()

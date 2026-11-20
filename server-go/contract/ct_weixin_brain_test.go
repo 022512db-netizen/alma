@@ -221,6 +221,35 @@ func TestCtWeixinBrain(t *testing.T) {
 	time.Sleep(1500 * time.Millisecond)
 
 	step("short", "hello ctwx-short", 1)
+	// A message written into the bound thread outside a WeChat turn (a
+	// routine's result, `alma thread notify`) goes to the chat too, once.
+	var bound string
+	for _, th := range c.get("/api/threads?showExternal=true").Want(200).Arr() {
+		if o, ok := th.(map[string]any); ok && !before[fmt.Sprint(o["id"])] && fmt.Sprint(o["title"]) == "WeChat: hello ctwx-short" {
+			bound = fmt.Sprint(o["id"])
+		}
+	}
+	if bound == "" {
+		t.Fatal("no thread bound to the WeChat chat")
+	}
+	{
+		before := sentCount()
+		c.post("/api/threads/"+bound+"/notify", map[string]any{"text": "Routine result: ctwx-notify done."}).Want(200)
+		deadline := time.Now().Add(30 * time.Second)
+		for sentCount() < before+1 && time.Now().Before(deadline) {
+			time.Sleep(50 * time.Millisecond)
+		}
+		time.Sleep(2500 * time.Millisecond)
+		mu.Lock()
+		got := append([]string(nil), sent[before:]...)
+		mu.Unlock()
+		for _, s := range got {
+			lines = append(lines, "notify > "+s)
+		}
+		if len(got) != 1 {
+			t.Errorf("notify: %d sends, want 1", len(got))
+		}
+	}
 	step("long", "tell me ctwx-long", 1)
 	squash := regexp.MustCompile(`\s+`)
 	lines = append(lines, fmt.Sprintf("long full %v", strings.TrimSpace(squash.ReplaceAllString(strings.Join(lastTexts, " "), " ")) == strings.TrimSpace(squash.ReplaceAllString(long, " "))))

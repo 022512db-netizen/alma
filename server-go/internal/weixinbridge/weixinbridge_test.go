@@ -3,6 +3,8 @@ package weixinbridge
 import (
 	"strings"
 	"testing"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
 func TestParseCommand(t *testing.T) {
@@ -72,5 +74,71 @@ func TestJSParseInt(t *testing.T) {
 		if n != c.n || ok != c.okay {
 			t.Errorf("jsParseInt(%q) = %d %v", c.in, n, ok)
 		}
+	}
+}
+
+func TestBackgroundPost(t *testing.T) {
+	for _, c := range []struct {
+		row      string
+		id       string
+		personal bool
+		ok       bool
+	}{
+		// alma thread notify / a routine's result: a finished text message.
+		{`{"id":"m1","threadId":"t","message":{"id":"m1","role":"assistant","parts":[{"type":"text","text":"Done."}]}}`, "m1", false, true},
+		// The personal agent's side reply.
+		{`{"id":"m2","message":{"role":"assistant","parts":[{"type":"text","text":"hi"}]},"metadata":{"personal":{"type":"message"}}}`, "m2", true, true},
+		{`{"id":"m3","message":{"role":"assistant","parts":[{"type":"step-start"},{"type":"text","text":"r"}],"metadata":{"personal":{"type":"routine"}}}}`, "m3", true, true},
+		// A turn's first row: still streaming, or reasoning / a tool call.
+		{`{"id":"m4","message":{"role":"assistant","parts":[{"type":"text","text":"Hal","state":"streaming"}]}}`, "", false, false},
+		{`{"id":"m5","message":{"role":"assistant","parts":[{"type":"reasoning","text":"…"},{"type":"text","text":"x"}]}}`, "", false, false},
+		{`{"id":"m6","message":{"role":"assistant","parts":[]}}`, "", false, false},
+		{`{"id":"m7","message":{"role":"user","parts":[{"type":"text","text":"hi"}]}}`, "", false, false},
+		{`{"id":"m8","message":{"role":"assistant","parts":[{"type":"text","text":"  "}]}}`, "", false, false},
+	} {
+		v, err := jsonx.Parse([]byte(c.row))
+		if err != nil {
+			t.Fatal(err)
+		}
+		row, _ := jsonx.AsObject(v)
+		id, personal, ok := backgroundPost(row)
+		if id != c.id || personal != c.personal || ok != c.ok {
+			t.Errorf("backgroundPost(%s) = %q %v %v, want %q %v %v", c.row, id, personal, ok, c.id, c.personal, c.ok)
+		}
+	}
+}
+
+func TestMarkDeliveredOnce(t *testing.T) {
+	b := newBot(New(Config{}), "x")
+	if !b.markDelivered("t", "a") || b.markDelivered("t", "a") {
+		t.Fatal("a message goes out once")
+	}
+	// The thread's completion and its message_added both name it: one send.
+	b.lastDelivered["t2"] = "c"
+	if b.markDelivered("t2", "c") {
+		t.Fatal("the turn's delivered answer was sent again")
+	}
+	if !b.markDelivered("t", "b") || b.markDelivered("t", "a") {
+		t.Fatal("an earlier message came back")
+	}
+}
+
+func TestAdoptTakesOverGenerations(t *testing.T) {
+	s := New(Config{})
+	old := newBot(s, "old")
+	old.gens["t"] = &gen{threadID: "t", conversationID: "u", reqID: "r1"}
+	old.lastDelivered["t"] = "m"
+	b := newBot(s, "new")
+	b.adopt(old)
+	g := b.gens["t"]
+	if g == nil || !g.detached || g.reqID != "" || g.conversationID != "u" {
+		t.Fatalf("adopted %+v", g)
+	}
+	if len(old.gens) != 0 || b.lastDelivered["t"] != "m" {
+		t.Fatal("state not moved")
+	}
+	g.stopTimers()
+	if g.stopWatchdog != nil {
+		g.stopWatchdog()
 	}
 }

@@ -123,6 +123,31 @@ function buildWeixinParts(text: string, media?: MediaAttachment[]): Array<Record
 }
 
 /**
+ * A message_added frame that is a finished assistant message written outside
+ * a turn (text only, nothing streaming, no reasoning or tool call): its id,
+ * and whether the personal agent posted it (metadata.personal message/routine).
+ */
+export function weixinBackgroundPost(row: unknown): { id: string; personal: boolean } | undefined {
+    if (!row || typeof row !== 'object') return undefined;
+    const r = row as Record<string, any>;
+    const msg = r.message && typeof r.message === 'object' ? (r.message as Record<string, any>) : undefined;
+    if (typeof r.id !== 'string' || !r.id || msg?.role !== 'assistant') return undefined;
+    let hasText = false;
+    for (const p of Array.isArray(msg.parts) ? msg.parts : []) {
+        if (p?.state === 'streaming') return undefined;
+        if (p?.type === 'text' || p?.type === 'output_text') {
+            if (typeof p.text === 'string' && p.text.trim()) hasText = true;
+        } else if (p?.type !== 'file' && p?.type !== 'step-start') {
+            return undefined;
+        }
+    }
+    if (!hasText) return undefined;
+    const meta = r.metadata && typeof r.metadata === 'object' ? r.metadata : msg.metadata;
+    const type = meta?.personal?.type;
+    return { id: r.id, personal: type === 'message' || type === 'routine' };
+}
+
+/**
  * Tracks an in-flight Alma generation triggered by a WeChat message.
  */
 interface PendingGeneration {
@@ -162,6 +187,11 @@ export class WeixinBridge {
     private steeredThreads = new Map<string, { conversationId: string; at: number; isVoiceInput: boolean }>();
     /** Last assistant message delivered per thread; drops duplicate completions. */
     private lastDeliveredAssistantMsgId = new Map<string, string>();
+    /** Assistant messages already sent to WeChat (bounded), so each goes out once. */
+    private forwardedMessageIds = new Set<string>();
+    /** When /stop ended a thread's turn: its completion right after is not an answer. */
+    private stoppedAt = new Map<string, number>();
+    private static readonly STOP_QUIET_MS = 30_000;
     /** Numbered model list from the last `/model`, so `/model <n>` can pick one. */
     private modelChoices = new Map<string, string[]>();
     private static readonly STEER_PENDING_MS = 30 * 60 * 1000;
@@ -726,6 +756,7 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
                         clearInterval(gen.watchdog);
                         this.pendingGenerations.delete(threadId);
                         this.steeredThreads.delete(threadId);
+                        this.stoppedAt.set(threadId, Date.now());
                         // The waiting handler ends quietly; this reply is the answer.
                         if (!gen.detached) gen.resolve({});
                         return { text: '🛑 生成已停止' };
@@ -789,8 +820,11 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
                 break;
             case 'message_added': {
                 // The first row carries the reply's first text chunk; deltas only follow it.
+                // A personal agent's post is a message of its own, never part of the turn.
+                const post = weixinBackgroundPost(msg.data);
                 const gen = typeof msg.data?.threadId === 'string' ? this.pendingGenerations.get(msg.data.threadId) : undefined;
-                if (gen) addBridgeFrameText(gen, msg.data);
+                if (gen && !post?.personal) addBridgeFrameText(gen, msg.data);
+                if (post && typeof msg.data?.threadId === 'string') this.handleBackgroundPost(msg.data.threadId, post);
                 break;
             }
             case 'generation_completed':
@@ -905,12 +939,22 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
             debugLog('[WeixinBridge] Assistant message already delivered, skipping:', data.assistantMessageId);
             return;
         }
-        const gen = this.pendingGenerations.get(data.threadId) ?? this.adoptSteeredTurn(data.threadId);
-        if (!gen) return;
-        clearInterval(gen.watchdog);
-        this.pendingGenerations.delete(data.threadId);
-        if (data.assistantMessageId) this.lastDeliveredAssistantMsgId.set(data.threadId, data.assistantMessageId);
+        let gen = this.pendingGenerations.get(data.threadId) ?? this.adoptSteeredTurn(data.threadId);
+        if (!gen) {
+            // No WeChat message waits for this turn: a bound thread's answer
+            // still goes to its chat (as the Telegram bridge's completionFallback).
+            gen = this.completionFallback(data);
+            if (!gen) return;
+        } else {
+            clearInterval(gen.watchdog);
+            this.pendingGenerations.delete(data.threadId);
+            if (data.assistantMessageId) this.markDelivered(data.threadId, data.assistantMessageId);
+        }
+        await this.completeGeneration(gen, data);
+    }
 
+    /** Builds the reply from the stored message (its text, the files it carries or names, the voice) and delivers it. */
+    private async completeGeneration(gen: PendingGeneration, data: { threadId: string; assistantMessageId?: string }): Promise<void> {
         let finalText = gen.accumulatedText.trim();
         const mediaFiles: string[] = [];
 
@@ -926,6 +970,7 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
                     return msg.role === 'assistant';
                 });
             if (lastAssistant) {
+                this.markDelivered(data.threadId, String(lastAssistant.id));
                 // A steer that landed before this answer was folded into it: no
                 // follow-up turn is coming, so stop waiting for one.
                 // (The server stores a folded steer as `user-steer-*`; a steer that
@@ -1067,6 +1112,86 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
             mediaFiles: nonVoiceFiles.length > 0 ? nonVoiceFiles : undefined,
             voiceBuffer,
         });
+    }
+
+    // ── Replies no WeChat message waits for ──
+    //
+    // A turn the desktop started on a bound thread, the startup recovery of a
+    // reply cut off by a restart, a routine's result (cron isolated +
+    // sourceThreadId), a check-in, the personal agent's side reply or run
+    // result, POST /api/threads/:id/notify: all of them used to stay on the
+    // desktop, since only a pending WeChat generation was ever sent.
+
+    /** Records a message as sent; false when it already was. */
+    private markDelivered(threadId: string, messageId: string): boolean {
+        if (!messageId) return true;
+        if (this.forwardedMessageIds.has(messageId) || this.lastDeliveredAssistantMsgId.get(threadId) === messageId) return false;
+        if (this.forwardedMessageIds.size >= 512) this.forwardedMessageIds.clear();
+        this.forwardedMessageIds.add(messageId);
+        this.lastDeliveredAssistantMsgId.set(threadId, messageId);
+        return true;
+    }
+
+    /** The WeChat conversation a thread is bound to (its active mapping). */
+    private mappedConversation(threadId: string): string | undefined {
+        const db = databaseService.getSqlite();
+        if (!db) return undefined;
+        const row = db
+            .prepare(
+                "SELECT external_chat_id FROM channel_mappings WHERE platform = 'weixin' AND thread_id = ? AND is_active = 1 ORDER BY updated_at DESC LIMIT 1"
+            )
+            .get(threadId) as { external_chat_id?: string } | undefined;
+        return row?.external_chat_id || undefined;
+    }
+
+    private detachedGen(threadId: string, conversationId: string): PendingGeneration {
+        const now = Date.now();
+        return {
+            threadId,
+            conversationId,
+            accumulatedText: '',
+            earlySentText: '',
+            hadToolCalls: false,
+            isVoiceInput: false,
+            resolve: () => {},
+            reject: () => {},
+            startedAt: now,
+            lastActivity: now,
+            detached: true,
+        };
+    }
+
+    /** A detached generation for a completion no WeChat message waits for, or none. */
+    private completionFallback(data: { threadId: string; assistantMessageId?: string }): PendingGeneration | undefined {
+        const conversationId = this.mappedConversation(data.threadId);
+        if (!conversationId) return undefined;
+        const stopped = this.stoppedAt.get(data.threadId);
+        if (stopped && Date.now() - stopped < WeixinBridge.STOP_QUIET_MS) return undefined;
+        let id = data.assistantMessageId;
+        if (!id) {
+            const messages = databaseService.getMessagesByThreadId(data.threadId);
+            const last = [...messages].reverse().find((m: any) => (typeof m.message === 'string' ? JSON.parse(m.message) : m.message)?.role === 'assistant');
+            id = last ? String(last.id) : undefined;
+        }
+        if (!id || !this.markDelivered(data.threadId, id)) return undefined;
+        debugLog('[WeixinBridge] Forwarding completion with no WeChat message waiting:', data.threadId, id);
+        return this.detachedGen(data.threadId, conversationId);
+    }
+
+    /** Forwards a finished message written into a bound thread outside a WeChat turn. */
+    private handleBackgroundPost(threadId: string, post: { id: string; personal: boolean }): void {
+        // A row while a WeChat turn runs is that turn's, unless the personal agent posted it on the side.
+        if (!post.personal && (this.pendingGenerations.has(threadId) || this.steeredThreads.has(threadId))) return;
+        const conversationId = this.mappedConversation(threadId);
+        if (!conversationId) return;
+        // A plain row while the thread generates is a turn's first row; the turn's completion sends the answer.
+        if (!post.personal && databaseService.getThreadById(threadId)?.isGenerating) return;
+        if (!this.markDelivered(threadId, post.id)) return;
+        debugLog('[WeixinBridge] Forwarding background message:', threadId, post.id);
+        // The completion path builds the reply: the stored message's text and files.
+        void this.completeGeneration(this.detachedGen(threadId, conversationId), { threadId, assistantMessageId: post.id }).catch(err =>
+            debugLog('[WeixinBridge] Background forward failed:', err instanceof Error ? err.message : err)
+        );
     }
 
     private handleGenerationError(data: { threadId: string; error?: string }): void {

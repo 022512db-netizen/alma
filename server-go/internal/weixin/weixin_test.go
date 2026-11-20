@@ -167,10 +167,13 @@ func TestLogin(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(s.DataDir, "weixin-state", "cursor.json"), []byte(`{"cursor":"c"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(s.DataDir, "weixin-state", "context-tokens.json"), []byte(`{"u":"ctx"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if o := routetest.Obj(t, reg, "POST", "/api/weixin/logout", "", 200); jsonx.MarshalString(o) != `{"ok":true}` {
 		t.Fatalf("logout %s", jsonx.MarshalString(o))
 	}
-	for _, p := range []string{creds, filepath.Join(s.DataDir, "weixin-state", "cursor.json")} {
+	for _, p := range []string{creds, filepath.Join(s.DataDir, "weixin-state", "cursor.json"), filepath.Join(s.DataDir, "weixin-state", "context-tokens.json")} {
 		if _, err := os.Stat(p); !os.IsNotExist(err) {
 			t.Fatalf("%s survived", p)
 		}

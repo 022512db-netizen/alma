@@ -447,6 +447,7 @@ func (b *Bot) commandText(conv, command, args string) (string, error) {
 		}
 		delete(b.gens, g.threadID)
 		delete(b.steered, g.threadID)
+		b.stoppedAt[g.threadID] = nowMS()
 		detached := g.detached
 		b.mu.Unlock()
 		if b.wsIsOpen() {
