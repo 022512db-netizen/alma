@@ -2,8 +2,10 @@
 // /api/presentations/preview (electron/server.ts getPresentationModel,
 // previewPresentationFile): the validation ladder, the workspace lookup
 // and the path checks run here, in Node's order and with its messages.
-// The presentation state store, the element model builder and the
-// PowerPoint renderer stay in Node behind /__alma_go/presentations/*
+// The model route reads the presentation state and builds the element
+// model here too (model.go, schema.go), deferring to Node's
+// /__alma_go/presentations/model on any doubt; the PowerPoint renderer
+// stays in Node behind /__alma_go/presentations/preview
 // (electron/go-media-bridge.ts; server-go/PLAN.md "B32 design" §5).
 package presentations
 
@@ -189,6 +191,14 @@ func (s *Service) model(w http.ResponseWriter, r *http.Request, raw []byte, over
 		resolved = resolveIn(root, filePath)
 		if outside(root, resolved) {
 			httpx.Error(w, r, 403, "Access denied")
+			return nil
+		}
+	}
+	if os.Getenv(ModelEnv) != "1" {
+		if p, ok := localModel(root, resolved, body.Val("presentationId")); ok {
+			out := jsonx.NewObject()
+			out.Set("presentation", p)
+			httpx.JSON(w, r, 200, out)
 			return nil
 		}
 	}

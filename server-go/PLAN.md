@@ -14152,3 +14152,58 @@ Tests: TestGetFromFile (no file, key order, duplicate keys, number forms,
 null/missing hooks, every defer case); contract TestCtHooks*|TestCtB10 in
 node ×2, go ×3, go-proxy and go with the kill switch. Sabotage: dropping
 configPath from Go's answer fails TestCtHooksConfig.
+
+## POST /api/presentations/model in Go, and message-index helpers (2026-11-20, Node 720a0fbe5)
+
+presentations/model: Go reads `.alma/presentations/*/presentation.json`
+and builds the element model itself (internal/presentations/schema.go,
+model.go). schema.go validates against presentationSpecSchema
+(electron/presentations/schema.ts, zod 4.3.5): the 11 element types,
+hex colors, hyperlink/bullet unions, safe integers, finite numbers,
+UTF-16 lengths, and datetimes (`YYYY-MM-DDTHH:MM[:SS[.fff]]Z`,
+calendar-checked). Go may be stricter than zod but never looser. When a
+state matches the requested path and Go has any doubt, the request goes
+to Node. model.go is findPresentationStateByOutputPath plus model.ts.
+The presentationId fast path is tried first. The latest state wins by
+updatedAt, then revision, then slide count. Labels use the JS trim and an
+80-unit UTF-16 cut. Chart-point geometry wraps every product in
+float64() so arm64 does not fuse it into FMA.
+
+Go hands the request to Node for:
+
+- a read, UTF-8 or parse error, or a lone surrogate escape;
+- a matching state that fails the schema;
+- more than 500 entries in the directory, or a full tie (both cases
+  depend on readdir order);
+- a label cut through a surrogate pair;
+- a series with fewer values than categories;
+- any non-finite geometry, such as 1e308 bars, where Node writes null;
+- an id that is not a plain path segment;
+- Windows (path.win32).
+
+Upsert, render and review stay in Node. Kill switch:
+`ALMA_NODE_PRESENTATION_MODEL=1`.
+
+Tests:
+
+- TestLocalModel and TestSchemaEdges in Go.
+- Contract test TestCtPresentationModelGolden, with golden file
+  `presentation-model.golden.txt`. It covers every element type, both
+  chart geometries, state selection and the deferred cases. It passed,
+  together with TestPresentationsModel and TestCtMediaB32, in node ×2,
+  go ×3, go-proxy and go with the kill switch.
+- Sabotage: leaving seriesColor in lower case fails the golden test.
+
+internal/msgindex: the pieces of indexInsertedMessage that do not depend
+on the lifecycle. They are standalone and not wired in yet:
+
+- Text and TextFromJSON are extractTextFromMessage{Object,Json}.
+- Tokenize is tokenizeForIndex for text without CJK. CJK text returns
+  !ok, because jieba-wasm's dictionary and HMM are not carried in Go.
+- WriteFTS is updateFtsForMessage's FTS delete and insert. It returns
+  ErrNode for CJK text, before it writes anything.
+- ReferenceLinks is indexReferenceLinksForMessage: the slot lookup, the
+  self-link skip, first-URI-wins dedupe, and the same-source replace in
+  one transaction.
+
+Gallery sync and time clues stay where they are.

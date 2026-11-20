@@ -341,15 +341,16 @@ func (s *Service) replaceMessageLinks(r *http.Request, msgID, thread, slot strin
 	return tx.Commit()
 }
 
-// InlineRef is one extractInlineReferences token: its label and canonical URI.
-type InlineRef struct{ Label, URI string }
+// InlineRef is one extractInlineReferences token: its label, canonical URI
+// and kind.
+type InlineRef struct{ Label, URI, Kind string }
 
 // ExtractInline is extractInlineReferences for another package (B72's
 // project-card consult).
 func ExtractInline(text string) []InlineRef {
 	var out []InlineRef
 	for _, r := range extractInline(text) {
-		out = append(out, InlineRef{Label: r.label, URI: r.uri})
+		out = append(out, InlineRef{Label: r.label, URI: r.uri, Kind: r.kind})
 	}
 	return out
 }

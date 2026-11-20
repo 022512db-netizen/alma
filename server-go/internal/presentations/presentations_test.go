@@ -129,6 +129,7 @@ func TestPreviewStatus(t *testing.T) {
 
 func TestModel(t *testing.T) {
 	reg, fb, root := setup(t)
+	t.Setenv(ModelEnv, "1") // the bridge path
 	const p = "/api/presentations/model"
 	check(t, reg, p, `{}`, 400, `{"error":"workspaceId is required"}`)
 	check(t, reg, p, `{"workspaceId":7}`, 400, `{"error":"workspaceId is required"}`)
