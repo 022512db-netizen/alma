@@ -4,7 +4,7 @@ import readline from 'node:readline';
 import daemonSource from './alma-remote-daemon.mjs?raw';
 import { buildSshArgs, sshBin, getRemoteHost, classifySshError, execOnHost, reportHostStatus, resetControlMaster } from './remoteHostService';
 import { shq } from './sshConfig';
-import { FIND_RUNTIME } from './findRuntime';
+import { FIND_RUNTIME, PROVISION_RUNTIME } from './findRuntime';
 
 /**
  * Per-host lifecycle of the alma-remote daemon: a dependency-free Node script
@@ -90,7 +90,15 @@ class RemoteDaemon {
             // fresh connection cannot change it. Everything else (timeouts, drops,
             // exec failures) is most often a wedged ControlMaster: reset it and
             // give the whole sequence one fresh-handshake retry.
-            if (error instanceof Error && error.message.includes('no Node.js or Bun runtime')) throw error;
+            // A host with no runtime gets a private Node in ~/.cache/alma
+            // (PROVISION_RUNTIME) and one more start; when that cannot be done
+            // the no-runtime message stands.
+            if (error instanceof Error && error.message.includes('no Node.js or Bun runtime')) {
+                if (!(await this.provisionRuntime())) throw error;
+                this.child = null;
+                await this.startOnce();
+                return;
+            }
             this.child?.kill('SIGKILL');
             this.child = null;
             await resetControlMaster(this.hostId);
@@ -200,6 +208,19 @@ class RemoteDaemon {
         } else {
             pending.resolve(msg.result);
         }
+    }
+
+    private async provisionRuntime(): Promise<boolean> {
+        const host = getRemoteHost(this.hostId);
+        console.log(`[Remote] "${host.name}" has no Node.js or Bun — installing a private Node into ~/.cache/alma/node`);
+        try {
+            const result = await execOnHost(this.hostId, PROVISION_RUNTIME, { timeoutMs: 600_000 });
+            if (result.exitCode === 0) return true;
+            console.log(`[Remote] Could not install Node on "${host.name}" (exit ${result.exitCode})`);
+        } catch (error) {
+            console.log(`[Remote] Could not install Node on "${host.name}": ${error instanceof Error ? error.message : error}`);
+        }
+        return false;
     }
 
     private async ensureUploaded(): Promise<void> {

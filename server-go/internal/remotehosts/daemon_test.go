@@ -38,12 +38,34 @@ func TestFindRuntimeMatchesNode(t *testing.T) {
 	const open = "export const FIND_RUNTIME = `"
 	s := string(raw)
 	i := strings.Index(s, open)
-	j := strings.LastIndex(s, "`;")
+	j := -1
+	if i >= 0 {
+		j = strings.Index(s[i:], "`;") + i
+	}
 	if i < 0 || j < i {
 		t.Fatal("FIND_RUNTIME not found in findRuntime.ts")
 	}
 	if got := s[i+len(open) : j]; got != findRuntime {
 		t.Fatalf("findRuntime differs from electron/remote/findRuntime.ts:\n go: %s\nnode: %s", findRuntime, got)
+	}
+}
+
+// TestProvisionRuntimeMatchesNode: the same private-Node install as
+// electron/remote/findRuntime.ts.
+func TestProvisionRuntimeMatchesNode(t *testing.T) {
+	raw, err := os.ReadFile("../../../electron/remote/findRuntime.ts")
+	if err != nil {
+		t.Skipf("no Node source: %v", err)
+	}
+	const open = "export const PROVISION_RUNTIME = `"
+	s := string(raw)
+	i := strings.Index(s, open)
+	if i < 0 {
+		t.Fatal("PROVISION_RUNTIME not found in findRuntime.ts")
+	}
+	rest := s[i+len(open):]
+	if got := rest[:strings.Index(rest, "`;")]; got != provisionRuntime {
+		t.Fatalf("provisionRuntime differs from findRuntime.ts:\n go: %s\nnode: %s", provisionRuntime, got)
 	}
 }
 
