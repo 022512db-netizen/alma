@@ -184,7 +184,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 					}
 					return true
 				}
-				if a.ux15SteerKey(key, k, submitKey) { // ⌘↩ steers while the model answers (ux15_keys.go)
+				if a.ux15SteerKey(key, k, submitKey) { // ⌘↩ does the other follow-up while the model answers (ux15_keys.go)
 					if a.ux15SteerSubmit(submit, k.Text()) {
 						k.SetText("")
 						a.draft[key] = ""
@@ -332,11 +332,15 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 					a.cmpSubmitButton(c, p, "streaming", false, i18n.T("chat.stopGeneration", "Stop generation"), func() { a.ux1Stop(key) }, i18n.T("chat.stopGeneration", "Stop generation")+" (Esc)")
 				}
 				if a.cmpCanSubmit(key, text) {
-					a.cmpSubmitButton(c, p, "ready", false, i18n.T("chat.queueMessage", "Queue message"), func() {
+					label, tip := i18n.T("chat.queueMessage", "Queue message"), i18n.T("chat.queueMessageHint", "Queue message")
+					if a.followUpSteerDefault() { // chat.followUpBehavior (composer_state.go)
+						label, tip = i18n.T("chat.steer", "Steer"), i18n.T("chat.steerGeneration", "Send now — steers the current response")
+					}
+					a.cmpSubmitButton(c, p, "ready", false, label, func() {
 						if submit(text) {
 							text = ""
 						}
-					}, i18n.T("chat.queueMessageHint", "Queue message"))
+					}, tip)
 				}
 			} else {
 				status := "ready"

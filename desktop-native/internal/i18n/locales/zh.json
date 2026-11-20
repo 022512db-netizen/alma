@@ -1426,6 +1426,11 @@
                 "none": "禁用技能",
                 "noneDesc": "默认禁用技能（纯对话模式）"
             },
+            "followUpBehavior": {
+                "title": "跟进消息",
+                "queue": "排队",
+                "steer": "引导"
+            },
             "autoSuggestions": {
                 "enable": "启用快捷回复建议",
                 "enableDesc": "在 AI 回复后显示建议的快捷回复，帮助继续对话"

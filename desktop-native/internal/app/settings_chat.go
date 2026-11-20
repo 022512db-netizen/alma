@@ -35,6 +35,7 @@ func init() {
 		"chat.autoCompact.threshold":          80.0,
 		"chat.autoCompact.keepRecentMessages": 4.0,
 		"chat.autoSuggestions.enabled":        true,
+		"chat.followUpBehavior":               "queue",
 		"tools.hashlineEdit":                  false,
 	} {
 		if _, ok := settingsDefaults[k]; !ok {
@@ -122,6 +123,7 @@ func (a *App) settingsChat(c *ui.Context, p *theme.Palette) {
 				})
 			chatSwitch(c, p, s, "settings-chat-open-links", "chat.openLinksInApp", T("settings.chat.openLinksInApp", "Open links in the built-in browser"),
 				T("settings.chatShort.openLinks", "Cmd/Ctrl+click still opens the system browser"), false, nil)
+			chatSelectRow(c, p, s, "chat.followUpBehavior", "settings.chat.followUpBehavior", "queue", "steer")
 		})
 		sGroup(c.Key("tools"), p, T("settings.groups.tools", "Tools"), func() {
 			chatSelectRow(c, p, s, "chat.defaultToolSelection", "settings.chat.defaultToolSelection")
@@ -163,20 +165,28 @@ func chatSwitch(c *ui.Context, p *theme.Palette, s *settingsWindow, anchor, path
 }
 
 // chatSelectRow is Default Tool / Skill Selection as a row: auto / all /
-// none in a select, the chosen one's hint under the title.
-func chatSelectRow(c *ui.Context, p *theme.Palette, s *settingsWindow, path, key string) {
+// none (or vals, the first the default) in a select, the chosen one's
+// hint, when it has one, under the title.
+func chatSelectRow(c *ui.Context, p *theme.Palette, s *settingsWindow, path, key string, vals ...string) {
 	T := i18n.T
+	if len(vals) == 0 {
+		vals = []string{"auto", "all", "none"}
+	}
 	cur := s.str(path)
 	if cur == "" {
-		cur = "auto"
+		cur = vals[0]
 	}
 	var opts []selOpt
-	for _, v := range []string{"auto", "all", "none"} {
+	for _, v := range vals {
 		opts = append(opts, selOpt{v, T(key+"."+v, v)})
+	}
+	desc := ""
+	if i18n.Has(key + "." + cur + "Desc") {
+		desc = T(key+"."+cur+"Desc", "")
 	}
 	id := a2ChatRadioID[path] // a2_anchor.go
 	a2Mark(c, p, id, sRowOf(c.Key(path), p, sRowSpec{
-		title: T(key+".title", ""), desc: T(key+"."+cur+"Desc", ""), reset: s.resetFor(path),
+		title: T(key+".title", ""), desc: desc, reset: s.resetFor(path),
 		control: func() {
 			if v, ok := s.rowSelect(c, p, id, cur, opts); ok {
 				s.set(path, v)

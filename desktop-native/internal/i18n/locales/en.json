@@ -1428,6 +1428,11 @@
                 "none": "No Skills",
                 "noneDesc": "Disable skills by default (pure conversation mode)"
             },
+            "followUpBehavior": {
+                "title": "Follow-up messages",
+                "queue": "Queue",
+                "steer": "Steer"
+            },
             "autoSuggestions": {
                 "enable": "Enable Quick Reply Suggestions",
                 "enableDesc": "Show suggested quick replies after AI responses to help continue the conversation"

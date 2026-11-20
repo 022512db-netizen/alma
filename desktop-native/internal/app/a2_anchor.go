@@ -86,8 +86,9 @@ func a2Pulse(t time.Duration) (spread, alpha float32) {
 	return 4 * k, 0.4 * (1 - k)
 }
 
-// a2ChatRadioID names ChatSettings' two radio cards.
+// a2ChatRadioID names ChatSettings' select rows.
 var a2ChatRadioID = map[string]string{
 	"chat.defaultToolSelection":  "settings-chat-tool-selection",
 	"chat.defaultSkillSelection": "settings-chat-skill-selection",
+	"chat.followUpBehavior":      "settings-chat-follow-up",
 }

@@ -77,7 +77,7 @@ type cmpState struct {
 	held       map[string]string // ux24_upload.go: sends waiting on uploads
 	submitting bool
 	paneDrop   bool // files dragged over the conversation, which takes them for this composer (mainpane.go)
-	steerOnce  bool // ⌘↩ while the model answers: this submit steers (ux15_keys.go)
+	steerOnce  bool // ⌘↩ while the model answers: this submit does the other follow-up (ux15_keys.go)
 	bgOnce     bool // ⌘⌥↩ in a new chat: start it without opening it (ux15_keys.go)
 
 	// popovers
@@ -804,8 +804,9 @@ func (a *App) cmpSubmit(key, text string) bool {
 	atts = a.cmpTakeReadyAtts(key, true)
 	text = a.asInject(text, atts) // hidden <appshot> blocks (as_composer.go)
 	a.n3aReplyTake(key)           // n3a_state.go: the pending reply rides this turn
-	// c2: QuickChat steers the running turn
-	if key != "" && a.generating[key] && (a.qwQuickChat() || a.cmp.steerOnce) {
+	// c2: QuickChat steers the running turn; elsewhere the follow-up
+	// setting picks, and ⌘↩ does the other
+	if key != "" && a.generating[key] && a.cmpFollowUpSteers() {
 		a.cmpSend(key, "steer_generation", text, atts, nil)
 		return true
 	}
@@ -819,6 +820,22 @@ func (a *App) cmpSubmit(key, text string) bool {
 	}
 	a.cmpSend(key, "generate_response", text, atts, nil)
 	return true
+}
+
+// cmpFollowUpSteers reports whether a submit while a reply runs steers
+// it rather than queueing: chat.followUpBehavior ("queue" by default) for
+// the send key, its opposite for ⌘↩, always steer in QuickChat.
+func (a *App) cmpFollowUpSteers() bool {
+	if a.qwQuickChat() {
+		return true
+	}
+	return a.followUpSteerDefault() != a.cmp.steerOnce
+}
+
+// followUpSteerDefault is whether the send key steers a running reply.
+func (a *App) followUpSteerDefault() bool {
+	v, _ := a.settingAt("chat.followUpBehavior").(string)
+	return v == "steer"
 }
 
 // cmpTakeReadyAtts returns the attachments that finished processing,

@@ -247,13 +247,14 @@ func (a *App) ux15PaletteToggle(root ui.Element) bool {
 }
 
 // ux15SteerKey reports whether k is ⌘↩ in the composer of a thread whose
-// reply is running, and ⌘↩ isn't the send key itself.
+// reply is running, and ⌘↩ isn't the send key itself: it does the other
+// of the follow-up setting (steer when Enter queues, queue when it steers).
 func (a *App) ux15SteerKey(key string, k ui.TextKey, submitKey string) bool {
 	return key != "" && a.generating[key] && k.Key == ui.KeyEnter && k.Mods == ui.Cmd &&
 		kbSFormat(k.Mods, k.Key) != submitKey
 }
 
-// ux15SteerSubmit submits text as a steer rather than to the queue.
+// ux15SteerSubmit submits text the other way from the follow-up setting.
 func (a *App) ux15SteerSubmit(submit func(string) bool, text string) bool {
 	a.cmp.steerOnce = true
 	defer func() { a.cmp.steerOnce = false }()

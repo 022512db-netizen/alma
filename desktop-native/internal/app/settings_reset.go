@@ -68,6 +68,7 @@ var settingsResetPaths = map[string][]string{
 		"chat.autoCompact.enabled", "chat.autoCompact.threshold", "chat.autoCompact.keepRecentMessages",
 		"chat.autoCompact.summaryModel", "chat.autoSettleDays", "chat.temperature", "chat.maxTokens",
 		"chat.singleDollarTextMath", "chat.infographicEnabled", "chat.browserAutoPip", "tools.hashlineEdit",
+		"chat.followUpBehavior",
 	},
 	"whisper": {"whisper.enabled", "whisper.model", "whisper.language"},
 	"tts":     {"tts.autoReadReplies", "tts.readNotifications"},
