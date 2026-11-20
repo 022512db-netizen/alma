@@ -1,5 +1,4 @@
 thread A
-event context_usage_update window=200000
 event context_compaction_started {"duringMultiTurn":null,"messageCount":11}
 event message_updated row1 isCompacted
 event message_updated row2 isCompacted
@@ -133,7 +132,6 @@ request A [
   }
 ]
 thread B
-event context_usage_update window=200000
 event context_compaction_started {"duringMultiTurn":null,"messageCount":11}
 event context_compacted count=0 success=false duringMultiTurn=<nil> keys=[compactedMessageCount compactedTokens originalTokens success threadId]
 row row14 user
@@ -323,7 +321,6 @@ request B [
 ]
 answer M success=true compactedCount=2 saved>0=true
 thread M
-event context_usage_update window=200000
 event context_compaction_started {"duringMultiTurn":null,"messageCount":10}
 event message_updated row26 isCompacted
 event message_updated row27 isCompacted

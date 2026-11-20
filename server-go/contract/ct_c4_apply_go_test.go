@@ -109,7 +109,7 @@ func c4Tokens(t *testing.T, v any) float64 {
 
 func (r *c4Rec) events(evs []map[string]any, window float64) {
 	t := r.t
-	for _, ev := range evs {
+	for i, ev := range evs {
 		typ := str(ev["type"])
 		data, _ := ev["data"].(map[string]any)
 		switch typ {
@@ -125,8 +125,13 @@ func (r *c4Rec) events(evs []map[string]any, window float64) {
 			sort.Strings(keys)
 			r.line("event %s count=%v success=%v duringMultiTurn=%v keys=%v", typ, data["compactedMessageCount"], data["success"], data["duringMultiTurn"], keys)
 		case "context_usage_update":
-			if data["contextWindow"] != window {
-				continue // the turn-end gauge, not a compaction's
+			// A compaction's update comes right after its context_compacted.
+			// Any other is a turn's end gauge: Node sends it from an async
+			// lookup after thread_generating false, a Go turn (lifecycle D3)
+			// right after it, so whether it lands in this turn's events or
+			// the next one's is timing, not behaviour.
+			if data["contextWindow"] != window || i == 0 || str(evs[i-1]["type"]) != "context_compacted" {
+				continue
 			}
 			total := c4Tokens(t, data["totalTokens"])
 			if want := math.Round(total/window*100*10) / 10; data["usagePercent"] != want {

@@ -1,5 +1,4 @@
 thread A
-event context_usage_update window=200000
 event context_compaction_started {"duringMultiTurn":true,"messageCount":13}
 event context_compacted count=4 success=true duringMultiTurn=true keys=[compactedMessageCount compactedTokens duringMultiTurn originalTokens success threadId]
 event context_usage_update window=200000
@@ -271,7 +270,6 @@ request A step 3 [
   }
 ]
 thread B
-event context_usage_update window=200000
 event context_compaction_started {"duringMultiTurn":true,"messageCount":13}
 event context_compacted count=4 success=true duringMultiTurn=true keys=[compactedMessageCount compactedTokens duringMultiTurn originalTokens success threadId]
 event context_usage_update window=200000

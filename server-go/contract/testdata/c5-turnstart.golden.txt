@@ -1,5 +1,4 @@
 thread A
-event context_usage_update window=200000
 event context_compaction_started {"duringMultiTurn":null,"messageCount":11}
 event message_updated row1 isCompacted
 event message_updated row2 isCompacted
@@ -177,7 +176,6 @@ ct-c5-a-reply-1 filler filler filler filler filler filler filler filler filler f
 
 
 thread B
-event context_usage_update window=200000
 event context_compaction_started {"duringMultiTurn":null,"messageCount":11}
 event context_compacted count=0 success=false duringMultiTurn=<nil> keys=[compactedMessageCount compactedTokens originalTokens success threadId]
 row row18 user
@@ -410,7 +408,6 @@ ct-c5-b-reply-1 filler filler filler filler filler filler filler filler filler f
 
 
 thread C
-event context_usage_update window=200000
 event context_compaction_started {"duringMultiTurn":null,"messageCount":11}
 event message_updated row34 isCompacted
 event message_updated row35 isCompacted
