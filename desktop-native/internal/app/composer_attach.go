@@ -292,19 +292,32 @@ func (a *App) cmpPaste(svc ui.Services, key, text string) bool {
 	}
 	// The window's clipboard (ui.Services), which a test sets (z5).
 	if files, err := svc.ReadClipboardData(transfer.FileList, transfer.URIList).Files(); err == nil && len(files) > 0 {
+		if a.cmpPasteAgain(key, []byte(strings.Join(files, "\n"))) { // cmp_paste_once.go
+			return true
+		}
 		for _, f := range files {
 			go a.cmpAddPath(key, f)
 		}
 		return true
 	}
-	if a.w4PasteImage(svc, key) { // w4_composer.go: any image/* the clipboard holds
+	// w4_composer.go: any image/* the clipboard holds, else its PNG.
+	mt, data, ok := w4ClipImage(svc.ClipboardFormats(), func(f transfer.Format) ([]byte, error) {
+		return svc.ReadClipboardData(f).Read(f)
+	})
+	name := "image.png"
+	if ok {
+		name = w4ImageName(mt)
+	} else {
+		var err error
+		if data, err = svc.ReadClipboardData(transfer.PNG).Read(transfer.PNG); err != nil || len(data) == 0 {
+			return false
+		}
+		mt = "image/png"
+	}
+	if a.cmpPasteAgain(key, data) {
 		return true
 	}
-	data, err := svc.ReadClipboardData(transfer.PNG).Read(transfer.PNG)
-	if err != nil || len(data) == 0 {
-		return false
-	}
-	a.cmpAddImage(key, "image.png", data, "image/png", int64(len(data)))
+	a.cmpAddImage(key, name, data, mt, int64(len(data)))
 	return true
 }
 

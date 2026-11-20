@@ -54,6 +54,7 @@ type cmpState struct {
 
 	atts   map[string][]*cmpAtt
 	attSeq int
+	paste  cmpPasteMark // the last paste taken (cmp_paste_once.go)
 
 	effort      map[string]string // explicit choices; "" key = home
 	fast        map[string]*bool

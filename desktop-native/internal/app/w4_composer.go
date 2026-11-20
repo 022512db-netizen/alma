@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/transfer"
-	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
@@ -33,21 +32,13 @@ func (a *App) w4RemoteHostStatus(ev api.Event) {
 	w.hostState[d.HostID], w.hostErr[d.HostID] = d.Status.State, d.Status.Error
 }
 
-// w4PasteImage is handlePaste's first `image/*` item: jpeg, gif, webp…
-// attach as pasted, not only PNG. PNG keeps the existing path's naming.
-func (a *App) w4PasteImage(svc ui.Services, key string) bool {
-	mt, data, ok := w4ClipImage(svc.ClipboardFormats(), func(f transfer.Format) ([]byte, error) {
-		return svc.ReadClipboardData(f).Read(f)
-	})
-	if !ok {
-		return false
-	}
+// w4ImageName is the name a pasted image of type mt attaches as.
+func w4ImageName(mt string) string {
 	ext := strings.TrimPrefix(mt, "image/")
 	if i := strings.IndexAny(ext, "+;"); i >= 0 {
 		ext = ext[:i]
 	}
-	a.cmpAddImage(key, "image."+ext, data, mt, int64(len(data)))
-	return true
+	return "image." + ext
 }
 
 // w4ClipImage picks the clipboard's first readable non-PNG image; it
