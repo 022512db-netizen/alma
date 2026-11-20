@@ -4603,6 +4603,7 @@
         "tabChanges": "变更",
         "tabCommit": "提交",
         "tabTerminal": "终端",
+        "quoteInChat": "引用到对话",
         "tabBrowser": "浏览器",
         "tabTools": "工具",
         "moreTabs": "更多标签页",

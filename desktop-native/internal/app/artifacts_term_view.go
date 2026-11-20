@@ -13,6 +13,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -216,6 +217,23 @@ func (a *App) artTermGrid(c *ui.Context, p *theme.Palette, s *artState, ss *artT
 	if g.Shortcut(ui.Ctrl, ui.KeyL) {
 		a.artTermInput(st, ss, m, ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyL, Mods: ui.Ctrl, Time: c.Now()})
 	}
+	g.ContextMenu(func(m *ui.Menu) {
+		if m.Item(i18n.T("herdr.screen.copy", "Copy")).Disabled(ss.sel.empty()).Chosen() {
+			if txt := ss.selText(); txt != "" {
+				c.WriteClipboard(txt)
+			}
+		}
+		if m.Item(i18n.T("herdr.screen.paste", "Paste")).Chosen() {
+			st.pasteReq, st.focusReq = true, true
+		}
+		// An error a run printed goes to the chat as a quote: the
+		// selection, or with none the screen as it stands (Discord).
+		if m.Item(i18n.T("artifactsUi.quoteInChat", "Quote in Chat")).Disabled(vt == nil).Chosen() {
+			if q := ss.chatQuote(); q != nil {
+				a.tkSetQuote(q)
+			}
+		}
+	})
 	w1TermLinkCursor(g, ss) // w1_term_links.go: WebLinksAddon's hover
 	key := m.key
 	if p.Dark {
@@ -517,6 +535,38 @@ func (ss *artTermSession) selText() string {
 		lines[i] = strings.TrimRight(l, " ")
 	}
 	return strings.Join(lines, "\n")
+}
+
+// artTermQuoteMax caps a quoted screen: the last lines are the error.
+const artTermQuoteMax = 200
+
+// chatQuote is the selection, or the screen without its trailing blank
+// lines, as a composer quote named after the session; nil when blank.
+func (ss *artTermSession) chatQuote() *tkQuote {
+	txt := ss.selText()
+	if txt == "" && ss.vt != nil {
+		top := ss.vt.ViewTop()
+		lines := strings.Split(ss.vt.Text(top, 0, top+ss.vt.rows-1, ss.vt.cols), "\n")
+		for i, l := range lines {
+			lines[i] = strings.TrimRight(l, " ")
+		}
+		txt = strings.Join(lines, "\n")
+	}
+	txt = strings.Trim(txt, "\n")
+	if strings.TrimSpace(txt) == "" {
+		return nil
+	}
+	lines := strings.Split(txt, "\n")
+	if len(lines) > artTermQuoteMax {
+		lines = lines[len(lines)-artTermQuoteMax:]
+	}
+	name := i18n.T("artifactsUi.tabTerminal", "Terminal")
+	if n := artTermName(ss.name); strings.HasPrefix(n, name) {
+		name = n // "Terminal 2"
+	} else if n != "" {
+		name += " · " + n
+	}
+	return &tkQuote{filePath: name, content: strings.Join(lines, "\n"), start: 1, end: len(lines)}
 }
 
 // artTermPaste is xterm's paste: newlines as CR, bracketed when the

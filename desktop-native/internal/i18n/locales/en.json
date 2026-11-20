@@ -4613,6 +4613,7 @@
         "tabChanges": "Changes",
         "tabCommit": "Commit",
         "tabTerminal": "Terminal",
+        "quoteInChat": "Quote in Chat",
         "tabBrowser": "Browser",
         "tabTools": "Tools",
         "moreTabs": "More tabs",

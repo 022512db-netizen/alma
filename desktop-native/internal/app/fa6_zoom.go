@@ -102,7 +102,8 @@ func (a *App) fa6ViewMenu() *mygo.MenuItem {
 		{Role: mygo.RoleReload, Click: func(*mygo.MenuItem, *mygo.Window) {
 			a.update(func() { a.bpReloadShown() }) // ⌘R reloads the Preview's page
 		}},
-		{Role: mygo.RoleForceReload},
+		// No Force Reload: a native window has nothing to reload past its
+		// cache, and its ⇧⌘R took the key from Run Action (Discord).
 		{Role: mygo.RoleToggleDevTools},
 		mygo.Separator(),
 		zoom(mygo.RoleResetZoom, 0),
