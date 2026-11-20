@@ -61,6 +61,8 @@ type artFilesState struct {
 	wrapLoaded bool
 	mdCode     bool     // the markdown's Code side of Preview | Code
 	csv        *ux23Csv // the CSV's table, parsed (ux23_csv.go)
+	fmSrc      string   // the content mdSource last converted, and
+	fmOut      string   // what it became (md_frontmatter.go)
 	editing    bool
 	draft      string
 	saving     bool

@@ -379,7 +379,7 @@ func (a *App) artMarkdownView(c *ui.Context, p *theme.Palette, s *artState) {
 	a.tkQuoteArea("md", sc.Bounds(), 0) // the quote popup (tk_quote.go)
 	sc.Children(func() {
 		ui.Column(c).FillWidth().Padding(13).Children(func() {
-			markdown.View(c, s.files.view.content.Content, o)
+			markdown.View(c, s.files.mdSource(), o) // md_frontmatter.go
 		})
 	})
 }
