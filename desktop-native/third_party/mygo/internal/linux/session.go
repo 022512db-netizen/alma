@@ -64,6 +64,9 @@ func (a appController) NewDataStore(opts platform.DataStoreOptions) (platform.Da
 		if err := os.MkdirAll(opts.DataDir, 0o700); err != nil {
 			return nil, err
 		}
+		if err := spawnPreflight(); err != nil {
+			return nil, err
+		}
 		manager = webkitWebsiteDataManagerNew(cs("base-data-directory"), cs(opts.DataDir), cs("base-cache-directory"), cs(opts.CacheDir), 0)
 	}
 	if manager == 0 {
