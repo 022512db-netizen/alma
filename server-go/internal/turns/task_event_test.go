@@ -115,9 +115,12 @@ func TestTaskEventPush(t *testing.T) {
 			if !strings.HasPrefix(got, "record | ") || !strings.Contains(got, "push:tool@task1/turn1") || !strings.HasSuffix(got, "fence | finish | record") {
 				t.Fatalf("ops = %s (want like %s ... push:tool | fence | finish | record)", got, want)
 			}
+			// Only finish and the last record come after every event: the
+			// stream's events run alongside the tool calls (call:*), so a
+			// delta may land after a call's fence and before the call.
 			ops := strings.Split(got, " | ")
 			for i, o := range ops {
-				if (strings.HasPrefix(o, "call:") || o == "finish" || o == "record") && i > 0 && strings.HasPrefix(ops[i-1], "push:") {
+				if (o == "finish" || o == "record") && i > 0 && strings.HasPrefix(ops[i-1], "push:") {
 					t.Fatalf("%s right after a push, unfenced: %s", o, got)
 				}
 			}
