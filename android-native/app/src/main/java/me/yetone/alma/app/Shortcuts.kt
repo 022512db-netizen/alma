@@ -13,7 +13,6 @@ package me.yetone.alma.app
 
 import android.content.Intent
 import android.os.SystemClock
-import java.util.Locale
 
 /** What a shortcut asked for. Stale after 30 s: a page that opens much
  *  later (pairing, a slow launch) shouldn't suddenly start listening. */
@@ -37,7 +36,7 @@ object AlmaShortcuts {
 /** What a shortcut says when it can't do its part, in Chinese when the
  *  phone is (as HoldToTalk.Words). */
 object ShortcutWords {
-    private val zh: Boolean get() = Locale.getDefault().language == "zh"
+    private val zh: Boolean get() = me.yetone.alma.support.L10n.chinese
     val connectFirst: String get() = if (zh) "先连上你的 Mac" else "Connect to your Mac first"
     val connectFirstDetail: String
         get() = if (zh) "在电脑上打开 Alma → 设置 → 远程访问，扫描配对二维码。"

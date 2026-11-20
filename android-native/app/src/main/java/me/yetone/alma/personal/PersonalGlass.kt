@@ -159,8 +159,8 @@ fun TwoTone(
     val sep = if (last in 0x3000..0x303F || last in 0xFF00..0xFFEF) "" else " "
     val ink = Theme.Personal.ink
     val text = buildAnnotatedString {
-        withStyle(SpanStyle(color = ink)) { append(lead) }
-        if (rest.isNotEmpty()) withStyle(SpanStyle(color = restColor, fontWeight = restWeight)) { append(sep + rest) }
+        withStyle(SpanStyle(color = ink)) { append(me.yetone.alma.support.L10n.tr(lead)) }
+        if (rest.isNotEmpty()) withStyle(SpanStyle(color = restColor, fontWeight = restWeight)) { append(sep + me.yetone.alma.support.L10n.tr(rest)) }
     }
     val base = sysFont(size, FontWeight.SemiBold)
     androidx.compose.material3.Text(

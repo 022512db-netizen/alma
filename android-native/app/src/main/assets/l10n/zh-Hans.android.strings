@@ -1,0 +1,59 @@
+/* What only the Android app says. Keys are the English text; %@ stands for
+   an interpolated value. The rest comes from iOS (zh-Hans.strings). */
+
+/* Settings */
+"Language" = "语言";
+"Alma shows one device at a time. Notifications arrive from all of them; tapping one opens its device." = "Alma 一次只显示一台设备。所有设备的通知都会送达，点通知会打开对应的设备。";
+"Check for Updates" = "检查更新";
+"Download %@" = "下载 %@";
+"Turn on in Android Settings" = "在 Android 设置中开启";
+"Up to date" = "已是最新版本";
+"Update to %@" = "更新到 %@";
+"Alma %@ is available" = "Alma %@ 可以更新了";
+"Alma %@ is ready · Restart" = "Alma %@ 已就绪 · 重启";
+"Alma updated to %@" = "Alma 已更新到 %@";
+"Switch between your devices in Settings." = "可在设置中切换设备。";
+
+/* Voice */
+"Hold to talk" = "按住说话";
+"Release to cancel" = "松开取消";
+"Release to edit" = "松开编辑";
+"Release to send" = "松开发送";
+"Play voice message" = "播放语音消息";
+"Pause voice message" = "暂停语音消息";
+"Your phone's own recognizer, in its language. Nothing to set up." = "使用手机自带的识别器和它的语言，无需设置。";
+"Frees %@. Voice input switches back to System until you download it again." = "释放 %@。重新下载前，语音输入会改回系统识别。";
+
+/* Personal */
+"Your computer is offline" = "你的电脑已离线";
+"1 routine." = "1 个例行任务。";
+"%@ routines." = "%@ 个例行任务。";
+"Alma tells you in the chat when one is done." = "完成后 Alma 会在对话里告诉你。";
+"Alma has a question" = "Alma 有个问题";
+"Alma has a question for you" = "Alma 有个问题想问你";
+"%@ days" = "%@ 天";
+"%@ hours" = "%@ 小时";
+"%@ min" = "%@ 分钟";
+
+/* Screen */
+"Alma's screen helper on the computer stopped. Try again to restart it." = "电脑上的 Alma 屏幕助手已停止，重试即可重启它。";
+"The computer took too long to send its screen." = "电脑发送屏幕画面超时。";
+"Mouse mode: switch to touch" = "鼠标模式：切换到触控";
+"Touch mode: switch to mouse" = "触控模式：切换到鼠标";
+"Remember on this phone" = "在这台手机上记住";
+"Controlling the entire screen" = "正在控制整个屏幕";
+"Controlling %@: %@" = "正在控制 %1$@：%2$@";
+"held for the next key" = "按住，等待下一个键";
+
+/* Agents */
+"ran 1 command" = "运行了 1 条命令";
+"edited 1 file" = "编辑了 1 个文件";
+"read 1 file" = "读取了 1 个文件";
+"ran 1 subagent" = "运行了 1 个子 Agent";
+"Agents at work" = "Agent 工作中";
+"%@ quit but didn't open again" = "%@ 已退出，但没有重新打开";
+
+/* Files */
+"No app on this phone opens this kind of document. Share it to one that can." = "这台手机上没有能打开这类文件的应用，请分享给能打开的应用。";
+"Show page" = "显示页面";
+"Untitled" = "无标题";

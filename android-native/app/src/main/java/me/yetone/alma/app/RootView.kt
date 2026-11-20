@@ -195,9 +195,9 @@ private fun ReconnectingNote(app: AppModel, place: TopChrome.Placement?) {
             androidx.compose.material3.Text(
                 buildAnnotatedString {
                     withStyle(SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)) {
-                        append(if (connecting) "Connecting…" else "Connection lost")
+                        append(me.yetone.alma.support.L10n.tr(if (connecting) "Connecting…" else "Connection lost"))
                     }
-                    if (!connecting) withStyle(SpanStyle(color = secondary)) { append(" · Reconnecting") }
+                    if (!connecting) withStyle(SpanStyle(color = secondary)) { append(me.yetone.alma.support.L10n.tr(" · Reconnecting")) }
                 },
                 style = IosFont.footnote, color = Theme.Text.primary, maxLines = 1,
             )

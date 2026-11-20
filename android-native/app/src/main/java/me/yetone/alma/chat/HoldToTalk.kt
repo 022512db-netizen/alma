@@ -49,7 +49,6 @@ import me.yetone.alma.design.Theme
 import me.yetone.alma.design.monospaced
 import me.yetone.alma.design.semibold
 import me.yetone.alma.personal.personalGlass
-import java.util.Locale
 
 /**
  * Hold to talk in Alma's conversation (iOS: HoldToTalk.swift). The resting
@@ -98,7 +97,7 @@ object HoldToTalk {
     }
 
     object Words {
-        private val zh: Boolean get() = Locale.getDefault().language == "zh"
+        private val zh: Boolean get() = me.yetone.alma.support.L10n.chinese
         val placeholder: String get() = if (zh) "按住 说话" else "Hold to talk"
         val release: String get() = if (zh) "松开 发送" else "Release to send"
         val releaseToCancel: String get() = if (zh) "松开 取消" else "Release to cancel"

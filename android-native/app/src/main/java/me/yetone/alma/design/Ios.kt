@@ -95,7 +95,7 @@ import kotlin.math.sin
 
 // MARK: - Text helpers
 
-/** `Text` with an iOS text style and colour. */
+/** `Text` with an iOS text style and colour, in the UI language (`L10n`). */
 @Composable
 fun T(
     text: String,
@@ -115,7 +115,7 @@ fun T(
         modifier.heightIn(max = dp).wrapContentHeight(Alignment.CenterVertically, unbounded = true)
     } else modifier
     Text(
-        text, m, color = if (color == Color.Unspecified) LocalContentColor.current else color,
+        me.yetone.alma.support.L10n.tr(text), m, color = if (color == Color.Unspecified) LocalContentColor.current else color,
         style = style, maxLines = maxLines, overflow = overflow, textAlign = align,
     )
 }

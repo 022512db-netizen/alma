@@ -4,7 +4,6 @@
 package me.yetone.alma.agents
 
 import me.yetone.alma.support.JsonValue
-import java.util.Locale
 
 data class AgentCommand(val name: String, val description: String, val hint: String? = null) {
     companion object {
@@ -13,7 +12,7 @@ data class AgentCommand(val name: String, val description: String, val hint: Str
             return AgentCommand(name, json["description"]?.string ?: "", json["hint"]?.string)
         }
 
-        private val zh: Boolean get() = Locale.getDefault().language == "zh"
+        private val zh: Boolean get() = me.yetone.alma.support.L10n.chinese
 
         /** The descriptions in Chinese when the phone is, as iOS has them
          *  (zh-Hans.lproj/Localizable.strings). */

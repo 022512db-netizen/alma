@@ -39,6 +39,7 @@ import me.yetone.alma.design.*
 import me.yetone.alma.pairing.Pairing
 import me.yetone.alma.pairing.PairingView
 import me.yetone.alma.relay.TunnelRoute
+import me.yetone.alma.support.L10n
 import me.yetone.alma.support.DevFlags
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.AppUpdate
@@ -249,6 +250,16 @@ private fun SettingsRoot(
                         listOf("system", "light", "dark"), Appearance.raw,
                         { when (it) { "light" -> "Light"; "dark" -> "Dark"; else -> "System" } },
                         { Appearance.set(it) },
+                    )
+                }
+            }
+
+            IosSection(header = "Language") {
+                Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 15.5.dp, bottom = 14.5.dp)) {
+                    SegmentedPicker(
+                        listOf(L10n.SYSTEM, L10n.EN, L10n.ZH), L10n.choice,
+                        { when (it) { L10n.EN -> "English"; L10n.ZH -> "简体中文"; else -> "System" } },
+                        { L10n.set(it) },
                     )
                 }
             }
