@@ -15141,6 +15141,57 @@ with no Node work.
   vitest 184 (go-worktree, go-snapshot, go-turn-bridge,
   generation-registry, threadStateLedger); tsc 148.
 
+### S4a: a Go turn's user row is saved by Go (2026-11-21, Node 5f105c51f)
+
+- **Shape.** prepareTurn's step 1 for a Go-bridged turn (`goRowWrites`,
+  `ALMA_GO_TURNS=1` and Go's `ALMA_GO_USER_SAVE=1`) sends a `user_save`
+  frame on the bridge socket (`{reqId, threadId, message: {id, role,
+  parts} before persistence, metadata: messageOriginMetadata,
+  replaceMessageId?, userParticipation}`) and waits ≤ 10 s for
+  `user_saved`. Go (`threads/usersave.go` → `threadshttp/turn_user.go`)
+  does what Node's block did: persistUIMessageImages
+  (`turns.PersistUIMessageImages`, gallery cache), the insert position
+  (the edited row's parent/slot/depth, else the activePath's tail and
+  length), the row insert + activePath append/replace in one transaction
+  (`msgtree.Insert`, B25's line and B26's hold kept), the gallery delete,
+  the FTS and message index (`msgindex.Reindex`), the user
+  `message_added` (enriched: slotId, depth, versionIndex, versionCount),
+  pushed ahead of the answer so Node's later events keep Node's order.
+  It answers `{ok, id, broadcast}`: `broadcast:false` when the index needs
+  Node (`msgindex.ErrNode`) or a tool part makes the row Node's to enrich
+  — Node indexes and broadcasts.
+  `{ok:false, fallback}` (no db, a data URL Go does not persist, a missing
+  replace target, an insert error) writes nothing and Node saves the row
+  as before, with the same ui id. Still Node's: the time clue
+  (`indexMessageTimeClues`, no Go extractTimeClues yet), the title
+  scheduling (Node's title chain orders the user-message pass before the
+  completion pass — a Go-scheduled pass outside it raced the session
+  slug's title read, TestCtTurnSlug; with the Go title path on the work is
+  Go's `/turn/title` anyway), the history read and `thread_updated`, and
+  the compaction view.
+- **Kill switch.** `ALMA_NODE_GEN_USER_SAVE=1` (or `ALMA_NODE_GEN_OWNER=1`,
+  `ALMA_NODE_GEN_REGISTRY=1`): Go does not set `ALMA_GO_USER_SAVE` for
+  Node. go-proxy mode has no Go turns, so Node saves it.
+- **Contract.** New golden `turn-user-save.golden.txt`
+  (TestCtTurnUserSave, recorded twice in node mode, identical): a first
+  send with userMessageMetadata, a second, an edit of the second (version
+  1 of 2, savedTails) and an inline PNG (rewritten to a gallery cache URL
+  that serves 200). Each send keeps the user message_added and
+  thread_updated payloads, the event order up to `thread_generating:true`,
+  the activePath and savedTails; the edited text is found by the thread
+  search; `wireTokenRatio` (usage calibration) is normalised. In go mode
+  each row is saved in Go (`[turns-s4] ... saved in
+  Go`), in every other mode none. Go unit tests `TestUserSaveChildEnv`,
+  `TestSaveTurnUser`.
+- **Validated:** (mac1): wide set + TestPlan + TestCtTurnUserSave go
+  80/80 ×3, 174 user rows saved in Go per run, bridge calls 442 (S4a adds
+  none: the frames ride the bridge socket); proxy 79/79, kill switch
+  80/80, OWNER 80/80, none saved in Go. DISAGREES 0 everywhere. Sabotage
+  (versionIndex + 1) fails TestCtTurnUserSave on the golden. vet
+  (+ -tags contract) and -race (threads, threadshttp, turns, server) OK;
+  vitest 177 (go-turn-bridge, generation-registry, threadStateLedger);
+  tsc 148.
+
 ### What a Go turn still asks of Node (after F1, go mode, 2026-11-20)
 
 Counted with `ALMA_GO_BRIDGE_TRACE=1` (Node logs one `[GoBridge] call`

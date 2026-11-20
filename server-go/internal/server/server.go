@@ -310,6 +310,7 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, plugins.Group, "ALMA_GO_PLUGIN_UPDATES")         // B94
 	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, threads.Group, "ALMA_GO_DB_READS")               // Node's page cache shrinks
 	cfg.Child.Env, s.goTurns = turnsChildEnv(cfg.Child.Env, s.Registry)
+	cfg.Child.Env = threadshttp.UserSaveChildEnv(cfg.Child.Env, s.goTurns) // S4a
 	cfg.Child.Env = acpChildEnv(cfg.Child.Env, s.Registry, s.goTurns, cfg.PublicPort) // B102
 	cfg.Child.Env = subagentChildEnv(cfg.Child.Env, s.goTurns, cfg.PublicPort)
 	cfg.Child.Env = turns.CompactManualChildEnv(cfg.Child.Env, s.goTurns, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort)) // C6
@@ -628,6 +629,16 @@ func New(cfg Config) *Server {
 	}
 	if threadshttp.CompactPersistEnabled() {
 		s.compactPersist = ths
+	}
+	if s.goTurns && threadshttp.UserSaveEnabled() && s.Threads != nil { // S4a: a Go turn's user row
+		ths.PersistImages = func(stored []byte) ([]byte, bool) {
+			return turns.PersistUIMessageImages(stored, s.cfg.DataDir, s.cfg.PublicPort)
+		}
+		ths.Reindex = func(ctx context.Context, db *sql.DB, id string) (bool, error) {
+			err := msgindex.Reindex(ctx, db, id, time.Now())
+			return !errors.Is(err, msgindex.ErrNode), err
+		}
+		s.Threads.UserSave = ths.SaveTurnUser
 	}
 	threadshttp.Register(r, ths)
 	threadshttp.RegisterPromptAppExecute(r, ths) // B96

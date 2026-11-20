@@ -91,6 +91,22 @@ type imageRow struct {
 	cacheDir  string
 }
 
+// PersistUIMessageImages is persistUIMessageImages over a message's
+// JSON.stringify text, for a row Go saves outside a turn's stream (S4a: the
+// user row a turn begins with): the text to store, its images written to
+// gallery_cache. ok=false: Node persists it (prepareImageRow's cases, and
+// a message with base64 under ALMA_NODE_ROW_IMAGES=1).
+func PersistUIMessageImages(norm []byte, dataDir string, publicPort int) ([]byte, bool) {
+	if !rowImagesInGo() && bytes.Contains(norm, []byte("base64")) {
+		return nil, false
+	}
+	row := (&Runner{DataDir: dataDir, PublicPort: publicPort}).prepareImageRow(norm)
+	if row == nil {
+		return nil, false
+	}
+	return row.stored, true
+}
+
 // prepareImageRow applies persistUIMessageImages to norm (the JSON.stringify
 // text of the snapshot), writing the cache files, and lists the gallery
 // images of the result. nil: Node writes the row.

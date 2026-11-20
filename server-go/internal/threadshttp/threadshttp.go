@@ -104,6 +104,11 @@ type Service struct {
 	// Titles (go-bridge(title)) runs auto titles and regenerate-title; nil
 	// = both stay in Node.
 	Titles *Titles
+	// PersistImages and Reindex (S4a, turn_user.go; server.go wires
+	// turns.PersistUIMessageImages and msgindex.Reindex): nil = a Go turn's
+	// user row is saved by Node.
+	PersistImages func(stored []byte) ([]byte, bool)
+	Reindex       func(ctx context.Context, db *sql.DB, id string) (bool, error)
 	// Slugs (turn begin S1) generates a first turn's session-workspace
 	// slug; nil = Node does.
 	Slugs *toolgen.Service

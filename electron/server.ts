@@ -20108,6 +20108,63 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         return databaseService.getMessageById(messageId) ?? null;
     }
 
+    /** go-bridge(turns) S4a: user_save requests waiting for Go's answer, by reqId. */
+    private goUserSavePending = new Map<string, { ws: WebSocket; resolve: (saved: { id: string; broadcast: boolean } | null) => void }>();
+
+    /**
+     * go-bridge(turns) S4a: prepareTurn's user-row save for a Go-bridged turn
+     * (opts.goRowWrites, ALMA_GO_TURNS=1, ALMA_GO_USER_SAVE=1 from the Go
+     * server). Go persists the images, takes the insert position (the edited
+     * row's, else the activePath's), inserts the row in one transaction,
+     * indexes it and — `broadcast` — pushes its message_added on this socket
+     * ahead of the answer. The title stays Node's (its chain). null: nothing
+     * was written (or no answer within 10 s), Node saves the row as before.
+     */
+    private async goUserSave(
+        opts: GenerateChatResponseOptions | undefined,
+        threadId: string,
+        message: UIMessage,
+        metadata: Record<string, unknown>
+    ): Promise<{ id: string; broadcast: boolean } | null> {
+        const ws = opts?.goRowWrites ? opts.sourceClient : undefined;
+        if (!ws || process.env.ALMA_GO_TURNS !== '1' || process.env.ALMA_GO_USER_SAVE !== '1' || !this.goBridgeSockets.has(ws) || ws.readyState !== WebSocket.OPEN) {
+            return null;
+        }
+        const reqId = `u${++this.goRowSeq}`;
+        return new Promise(resolve => {
+            const timer = setTimeout(() => {
+                this.goUserSavePending.delete(reqId);
+                console.warn(`[GoRow] thread ${threadId}: no answer from Go for the user row; Node saves it`);
+                resolve(null);
+            }, 10_000);
+            this.goUserSavePending.set(reqId, {
+                ws,
+                resolve: saved => {
+                    clearTimeout(timer);
+                    this.goUserSavePending.delete(reqId);
+                    resolve(saved);
+                },
+            });
+            try {
+                ws.send(
+                    JSON.stringify({
+                        type: '__alma_go',
+                        op: 'user_save',
+                        reqId,
+                        threadId,
+                        message: JSON.stringify(message),
+                        metadata: JSON.stringify(metadata),
+                        replaceMessageId: opts?.replaceMessageId || undefined,
+                        userParticipation: isUserParticipation({ message, parentToolCallId: null, metadata } as Parameters<typeof isUserParticipation>[0]),
+                    })
+                );
+            } catch (err) {
+                console.warn('[GoRow] user_save send failed:', err);
+                this.goUserSavePending.get(reqId)?.resolve(null);
+            }
+        });
+    }
+
     /** go-bridge(compaction) C5: compact_turnstart requests waiting for Go, by reqId. */
     private goCompactPending = new Map<string, { ws: WebSocket; ack: (accepted: boolean) => void; done: (result: unknown) => void }>();
     private goCompactSeq = 0;
@@ -20475,6 +20532,15 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 if (pending && pending.ws === ws) {
                     if (r.ok !== true && typeof r.error === 'string' && !r.error.includes('defer to Node')) console.warn('[GoRow] Go deferred a row:', r.error);
                     pending.resolve(r.ok === true);
+                }
+                return;
+            }
+            // go-bridge(turns): S4a — Go's answer to a user_save (goUserSave).
+            if (env.op === 'user_saved') {
+                const r = env as { reqId?: unknown; ok?: unknown; id?: unknown; broadcast?: unknown };
+                const pending = typeof r.reqId === 'string' ? this.goUserSavePending.get(r.reqId) : undefined;
+                if (pending && pending.ws === ws) {
+                    pending.resolve(r.ok === true && typeof r.id === 'string' ? { id: r.id, broadcast: r.broadcast === true } : null);
                 }
                 return;
             }
@@ -23760,11 +23826,17 @@ ${memoryList}`;
             // Convert inline base64 images to gallery_cache URLs up front so the
             // DB row, FTS index, WS broadcast, and downstream prompt assembly
             // never carry multi-MB strings (the main "submit freezes the app" cause).
-            const uiMessage: UIMessage = this.persistUIMessageImages({
+            const rawUserMessage = {
                 id: `user-${Date.now()}`,
                 role: userMessage.role,
                 parts: userMessage.parts,
-            });
+            } as UIMessage;
+            const userOrigin = messageOriginMetadata(opts?.userMessageMetadata, opts?.source || 'app');
+            // go-bridge(turns) S4a: a Go turn's user row is saved by Go (images,
+            // insert position, insert, indexing, message_added).
+            const goSaved = await this.goUserSave(opts, threadId, rawUserMessage, userOrigin);
+            const goRow = goSaved ? databaseService.getMessageById(goSaved.id) : undefined;
+            const uiMessage: UIMessage = goRow ? (goRow.message as UIMessage) : this.persistUIMessageImages(rawUserMessage);
 
             let userInsertOptions: {
                 parentId?: string | null;
@@ -23800,11 +23872,20 @@ ${memoryList}`;
                 };
             }
 
-            const [savedUserMessage] = await this.addMessageForTurn(opts, threadId, uiMessage, {
-                ...userInsertOptions,
-                metadata: messageOriginMetadata(opts?.userMessageMetadata, opts?.source || 'app'),
-            });
-            this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(savedUserMessage));
+            let savedUserMessage: ChatMessage;
+            if (goRow) {
+                savedUserMessage = goRow;
+                if (!goSaved?.broadcast) {
+                    databaseService.indexInsertedMessage(goRow.id);
+                    this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(savedUserMessage));
+                }
+            } else {
+                [savedUserMessage] = await this.addMessageForTurn(opts, threadId, uiMessage, {
+                    ...userInsertOptions,
+                    metadata: userOrigin,
+                });
+                this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(savedUserMessage));
+            }
 
             // One bounded tool-model reading of this message, off the turn's
             // critical path; the dialog learns of its clues when they land.

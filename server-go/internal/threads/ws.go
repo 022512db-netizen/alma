@@ -21,6 +21,7 @@
 //	           {"type":"__alma_go","op":"fence","id":"…"}           (echo)
 //	           {"type":"__alma_go","op":"sse_debug_state","active":bool}  (B4: the SSE debug panel)
 //	           {"type":"__alma_go","op":"row_insert","reqId":"…",…}       (B25: a new row, rowinsert.go)
+//	           {"type":"__alma_go","op":"user_save","reqId":"…",…}        (S4a: a turn's user row, usersave.go)
 //	Go → Node  {"type":"__alma_go","op":"broadcast","payload":{type,data},"partTypes":[…]}
 //	           {"type":"__alma_go","op":"fence","id":"…"}
 //	           {"type":"__alma_go","op":"sse_debug","lines":[…]}     (B4: raw provider SSE lines)
@@ -82,6 +83,9 @@ type Service struct {
 	// OnBroadcast sees each of Node's thread-sync broadcasts before it goes
 	// to the clients (the todo store reads todo_update); it must be quick.
 	OnBroadcast func(frame []byte)
+	// UserSave saves the user row a Go turn begins with (S4a, usersave.go);
+	// nil = Node does.
+	UserSave UserSaveFunc
 
 	nextID atomic.Uint64
 	mu     sync.Mutex
@@ -352,6 +356,9 @@ func (s *Service) onUpstream(msg []byte) bool {
 		return true
 	case "row_insert":
 		s.onRowInsert(msg) // B25 (rowinsert.go)
+		return true
+	case "user_save":
+		s.onUserSave(msg) // S4a (usersave.go)
 		return true
 	case "compact_turnstart":
 		s.onCompactTurnStart(msg) // C5 (compactturnstart.go)
