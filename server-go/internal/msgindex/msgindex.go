@@ -1,8 +1,10 @@
 // Package msgindex holds the pieces of databaseService.indexInsertedMessage
 // (electron/database-sqlite.ts) that do not depend on the turn lifecycle:
 // the FTS text extraction, the FTS write (updateFtsForMessage) and the
-// reference-link write (indexReferenceLinksForMessage). Nothing calls them
-// yet; the lifecycle port wires them in once Go owns message inserts.
+// reference-link write (indexReferenceLinksForMessage). Reindex is a Go
+// turn's settle-time reindex (reindexMessageSearchIndex; kill switch
+// ALMA_NODE_ROW_REINDEX=1 in internal/turns); inserts stay Node's until the
+// lifecycle port owns them.
 //
 // CJK text is segmented by internal/tokenizer over internal/jieba, a
 // pure-Go port of the jieba-wasm cut that tokenizer.ts calls (kill switch
@@ -165,4 +167,63 @@ func ReferenceLinks(ctx context.Context, db Begin, messageID, threadID string, r
 		}
 	}
 	return tx.Commit()
+}
+
+// Reindex is reindexMessageSearchIndex (database-sqlite.ts): the stored row's
+// FTS entry and reference links rebuilt from its message JSON, as
+// updateFtsForMessage(id, row.threadId, row.message). No row: nothing.
+// ErrNode (nothing from this call needs undoing: both writes replace) for a
+// message Go cannot read as Node does — JSON that does not parse (drizzle
+// throws), a lone surrogate escape, a value that is not an object or a
+// string, a CJK text under the jieba kill switch, a role that is not a
+// string. Any other error is Node's logged-and-skipped failure: the FTS
+// one does not stop the links, and the first is returned for the log.
+func Reindex(ctx context.Context, db Begin, messageID string, now time.Time) error {
+	var threadID, raw string
+	err := db.QueryRowContext(ctx, `SELECT thread_id, message FROM chat_messages WHERE id = ?`, messageID).Scan(&threadID, &raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if hasSurrogateEscape(raw) {
+		return ErrNode
+	}
+	v, err := jsonx.Parse([]byte(raw))
+	if err != nil {
+		return ErrNode
+	}
+	var text string
+	var role any
+	switch m := v.(type) {
+	case string:
+		// updateFtsForMessage's string branch: the string is message JSON.
+		var ok bool
+		if text, ok = TextFromJSON(m); !ok {
+			return ErrNode
+		}
+		role = "user"
+	default:
+		o, isObj := jsonx.AsObject(v)
+		if !isObj {
+			return ErrNode
+		}
+		text, role = Text(v), o.Val("role")
+	}
+	if text != "" && strings.Contains(text, "](alma://") {
+		if _, isStr := role.(string); !isStr {
+			return ErrNode
+		}
+	}
+	ftsErr := WriteFTS(ctx, db, messageID, threadID, text)
+	if errors.Is(ftsErr, ErrNode) {
+		return ErrNode
+	}
+	if err := ReferenceLinks(ctx, db, messageID, threadID, role, text, now); err != nil {
+		if ftsErr == nil {
+			ftsErr = err
+		}
+	}
+	return ftsErr
 }

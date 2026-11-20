@@ -13505,7 +13505,10 @@ moved to 9b2effe12 meanwhile with no change to either window site).
   `TestCtLifecycleSupersedeInFinalize` red (the stop lands in the window).
   vet green (turns, threads, server, nodebridge, contract); `-race`
   threads, nodebridge, server green, turns green but for the two
-  stream_long timing bounds on WSL under -race (green without -race);
+  stream_long timing bounds on WSL under -race (green without -race;
+  they fail the same on the base 3149f878d under -race on WSL, twice:
+  TestRunLongOneWordStreamFinishes 25.8/27.1 s, TestSubagentLong…
+  31.6/30.7 s — the host, not slice C);
   vitest go-turn-bridge + generation-registry + threadStateLedger 148
   passed; tsc 147.
 
@@ -14313,10 +14316,9 @@ word that finds nothing, a title-only match, an AND that spans two rows).
 In go mode it also reads the server log: no deferral line, or one per
 query with a kill switch on.
 
-Still in Node only for the tokenizer: the Go turn's settle-time reindex
-(nodebridge.RowReindex, called from turns/runner.go and
-turns/finalize.go) runs reindexMessageSearchIndex = updateFtsForMessage,
-which msgindex.WriteFTS + ReferenceLinks now cover.
+The Go turn's settle-time reindex (nodebridge.RowReindex, from
+turns/runner.go and turns/finalize.go) moved to Go afterwards: see "A Go
+turn's search reindex in Go (go-bridge(row-reindex))".
 
 Tests (differential corpus in internal/jieba/testdata):
 
@@ -14336,4 +14338,43 @@ Tests (differential corpus in internal/jieba/testdata):
 - Sabotage checks:
   - a plain `>` HMM tie rule: 3 lines differ;
   - Viterbi replaced by single characters: 1,028 lines differ.
+
+## A Go turn's search reindex in Go (go-bridge(row-reindex), 2026-11-20, Node 3149f878d)
+
+- **What moved.** A Go turn asked Node, once at settle (runner.go) and once
+  after Go's finalize write (finalize.go), to run
+  reindexMessageSearchIndex (= updateFtsForMessage: the FTS row, tokenized
+  by jieba for CJK, and the message's reference_links) over the row op
+  `reindex`. Go now does it: `msgindex.Reindex` reads the row's
+  thread_id and message JSON and runs `WriteFTS` + `ReferenceLinks`, as
+  Node's string/object branches do. turns cannot import msgindex
+  (msgindex → refs → threadshttp → toolgen → turns), so server.go hands
+  it in as `Runner.RowReindex`. Logged `[turns] turn X: settle|finalize
+  reindex of R in Go`.
+- **Back to Node** (`… deferred to Node`, then the row op as before):
+  `msgindex.ErrNode` — JSON that does not parse (drizzle throws), a lone
+  surrogate escape, a value neither object nor string, CJK under
+  ALMA_NODE_JIEBA=1, an alma:// link with a non-string role. A subagent
+  run never reindexes (its row op was a no-op). An SQL error in Go is
+  logged and skipped, as Node logs and skips its own.
+- **Kill switch.** `ALMA_NODE_ROW_REINDEX=1` (Go's env): every reindex is
+  Node's row op again.
+- **Broadcasts.** None.
+- **Contract.** `ct_turn_reindex_test.go`, `turn-row-reindex.golden.txt`
+  (node mode, recorded twice, identical): three Go turns — plain English,
+  CJK mixed with English, and two alma:// links — each with its FTS row,
+  its reference_links rows and an FTS MATCH read back from SQLite. In go
+  mode the log shows every row reindexed in Go and none deferred; under
+  the kill switch and in go-proxy, none in Go.
+- **Results (2026-11-20).** node: recorded twice, identical. WSL: go ×3
+  (`TestCtTurnRowReindex|TestCtTurnRowGo|TestSearch`) green; the wide set
+  (Gen, Lifecycle, Turn, Steer, Goal, Cron, Retry, Stop, Supersede,
+  Delete, BgResume, ToolContext, TestSearch) green in go, go-proxy, node
+  and go under the kill switch. Wide go log: 155 reindexes in Go, none
+  deferred, no Go error, no DISAGREES; kill switch: none in Go. Sabotage:
+  Reindex writing the links from empty text turns `TestCtTurnRowReindex`
+  red (both link rows gone). mac1: vet (msgindex, turns, server,
+  contract) green; `-race` msgindex (TestReindex) and turns
+  (TestTurnReindex, TestStopGate, TestFinalize*, TestRun*) green. No
+  TypeScript change.
 

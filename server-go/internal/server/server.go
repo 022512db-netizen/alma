@@ -80,6 +80,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/mobilerelay"
 	"github.com/yetone/alma/server-go/internal/modelcaps"
 	"github.com/yetone/alma/server-go/internal/mood"
+	"github.com/yetone/alma/server-go/internal/msgindex"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/nodechild"
 	"github.com/yetone/alma/server-go/internal/people"
@@ -395,6 +396,11 @@ func New(cfg Config) *Server {
 		tr.DataDir, tr.PublicPort = s.cfg.DataDir, s.cfg.PublicPort
 		tr.ToolCookies = cookieJar.HeaderFor
 		tr.Todos = todoStore.Get
+		// go-bridge(row-reindex): the settle-time search reindex in Go.
+		tr.RowReindex = func(ctx context.Context, db *sql.DB, id string) (bool, error) {
+			err := msgindex.Reindex(ctx, db, id, time.Now())
+			return !errors.Is(err, msgindex.ErrNode), err
+		}
 		// go-bridge(remote tools): a remote workspace's Read/Write/Edit/Grep/Glob
 		// over Go's own remote daemon (turns/native_remote.go).
 		tr.Remote = s.remoteFS

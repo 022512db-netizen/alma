@@ -1,0 +1,11 @@
+ct-rri-plain
+  fts plain reply about the weather
+  match weather 1
+ct-rri-cjk
+  fts 我们 今天 讨论 了 自然语言 处理 的 分词 问题  and some English
+  match 分词 1
+ct-rri-link
+  fts see @[the plan](alma://project/ct-rri-proj) and @[other](alma://thread/ct-rri-other)
+  link alma://thread/<id5>/message/<id6> alma://project/ct-rri-proj project the plan <id5> <id6> assistant message
+  link alma://thread/<id5>/message/<id6> alma://thread/ct-rri-other thread other <id5> <id6> assistant message
+  match plan 1

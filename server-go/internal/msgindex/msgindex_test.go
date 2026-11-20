@@ -208,3 +208,47 @@ func dump(t *testing.T, db *sql.DB, q string) string {
 	}
 	return strings.Join(out, "|")
 }
+
+// TestReindex: reindexMessageSearchIndex from the stored row — FTS and links
+// from its message JSON, nothing for a missing row, ErrNode where Node's
+// reading differs.
+func TestReindex(t *testing.T) {
+	db := open(t)
+	ctx := context.Background()
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for _, q := range []string{
+		`ALTER TABLE chat_messages ADD COLUMN thread_id TEXT`,
+		`ALTER TABLE chat_messages ADD COLUMN message TEXT`,
+		`UPDATE chat_messages SET thread_id='t', message='{"role":"assistant","parts":[{"type":"text","text":"南京市长江大桥 @[P](alma://project/p)"},{"type":"tool-x"},{"type":"text","text":"two"}]}' WHERE id='m1'`,
+		`UPDATE chat_messages SET thread_id='t', message='{"role":"assistant","parts":[]}' WHERE id='m2'`,
+		`INSERT INTO chat_messages (id, slot_id, thread_id, message) VALUES ('s1', NULL, 't', '"{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"text\":\"str @[P](alma://project/q)\"}]}"'),
+			('bad', NULL, 't', '{oops'), ('sur', NULL, 't', '{"role":"user","parts":[{"type":"text","text":"\ud800"}]}'),
+			('arr', NULL, 't', '[1]'), ('norole', NULL, 't', '{"parts":[{"type":"text","text":"@[P](alma://project/p)"}]}')`,
+		`INSERT INTO messages_fts VALUES ('m2', 't', 'stale')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(q, err)
+		}
+	}
+	for _, id := range []string{"m1", "m2", "s1", "missing"} {
+		if err := Reindex(ctx, db, id, now); err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+	}
+	tok, _ := Tokenize("南京市长江大桥 @[P](alma://project/p)\ntwo")
+	if got := dump(t, db, `SELECT message_id || ':' || content FROM messages_fts ORDER BY message_id`); got != "m1:"+tok+"|m9:keep|s1:str @[P](alma://project/q)" {
+		t.Fatalf("fts: %q", got)
+	}
+	if got := dump(t, db, `SELECT message_id||' '||from_uri||' '||to_uri||' '||role FROM reference_links WHERE source='message' ORDER BY message_id`); got != "m1 alma://thread/t/message/slot1 alma://project/p assistant|s1 alma://thread/t/message/s1 alma://project/q user" {
+		t.Fatalf("links: %q", got)
+	}
+	for _, id := range []string{"bad", "sur", "arr", "norole"} {
+		if err := Reindex(ctx, db, id, now); !errors.Is(err, ErrNode) {
+			t.Fatalf("%s: %v", id, err)
+		}
+	}
+	t.Setenv(JiebaEnv, "1")
+	if err := Reindex(ctx, db, "m1", now); !errors.Is(err, ErrNode) {
+		t.Fatalf("CJK under the jieba kill switch: %v", err)
+	}
+}

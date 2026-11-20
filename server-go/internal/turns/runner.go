@@ -72,6 +72,11 @@ type Runner struct {
 	Bridge  Bridge
 	Threads Broadcaster
 	DB      func() *sql.DB
+	// RowReindex (go-bridge(row-reindex)) is msgindex.Reindex, which turns
+	// cannot import (msgindex → refs → threadshttp → toolgen → turns):
+	// the settle-time search reindex of row id; inGo=false hands it to
+	// Node (msgindex.ErrNode). Unset, Node reindexes.
+	RowReindex func(ctx context.Context, db *sql.DB, id string) (inGo bool, err error)
 	// DataDir and PublicPort place the gallery cache (<DataDir>/gallery_cache)
 	// and its URLs (http://localhost:<PublicPort>/api/gallery/cache/…) for a
 	// row with images (rowimages.go); unset, Node writes such rows.
@@ -1275,9 +1280,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				}
 			}
 		}
-		if _, err := t.row(nodebridge.RowReindex, nil, false); err != nil {
-			log.Printf("[turns] turn %s: reindex: %v", p.TurnID, err)
-		}
+		t.reindex("settle", t.storageID)
 		if iterations == 0 && !aborted {
 			iterCancel()
 			t.mu.Lock()

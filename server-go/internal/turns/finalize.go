@@ -367,11 +367,8 @@ func (t *turn) finalizeWrite(ctx context.Context, db *sql.DB, o *nodebridge.Turn
 		return false, err
 	}
 	if hasContent {
-		// updateFtsForMessage: Node's reindex runs the same indexing from the
-		// row just written.
-		if _, err := t.row(nodebridge.RowReindex, nil, false); err != nil {
-			log.Printf("[turns] turn %s: finalize reindex: %v", t.p.TurnID, err)
-		}
+		// updateFtsForMessage, from the row just written.
+		t.reindex("finalize", id)
 	}
 	return true, nil
 }
