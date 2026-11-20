@@ -167,6 +167,7 @@ func (s *Service) executeIsolated(t *task, job any, retryCount int) error {
 	gen := &activeGen{threadID: threadID, jobID: id, startedAt: now, lastActivityAt: now, retryCount: retryCount, runID: runID, attemptID: randomUUID()}
 	s.active[k] = gen
 	s.runThreads[runID] = threadID
+	s.setRunThread(runID, threadID)
 	s.observe("start", "job", job, "runId", runID, "threadId", threadID)
 
 	raw := get(payload, "agentTurn")
@@ -241,6 +242,7 @@ func (s *Service) executeMainSession(t *task, job any, retryCount int) error {
 	s.active[k] = gen
 	delete(s.pending, k)
 	s.runThreads[runID] = side
+	s.setRunThread(runID, side)
 	s.observe("start", "job", job, "runId", runID, "threadId", side)
 	s.generate(side, model, messageText, gen)
 	log.Printf("[CronService] Main session job %q running in side thread %s for %s with model %s", toStr(get(job, "name")), side, tid, toStr(model))
@@ -303,6 +305,28 @@ func (s *Service) startRun(jobID any) string {
 		log.Printf("[CronService] Failed to persist run start: %v", err)
 	}
 	return id
+}
+
+// setRunThread names the conversation a run is written in, so its history
+// can open it.
+func (s *Service) setRunThread(runID, threadID string) {
+	if runID == "" {
+		return
+	}
+	for _, r := range s.runs {
+		if get(r, "id") != runID {
+			continue
+		}
+		o, ok := jsonx.AsObject(r)
+		if !ok || get(o, "threadId") == threadID {
+			return
+		}
+		o.Set("threadId", threadID)
+		if err := s.saveRuns(); err != nil {
+			log.Printf("[CronService] Failed to persist run thread: %v", err)
+		}
+		return
+	}
 }
 
 // recordRun closes a run (the given one, else the job's newest open one,

@@ -144,6 +144,8 @@ describe('one-shot cron lifecycle', () => {
         expect(service.getJob(job.id)?.enabled).toBe(false);
         expect(service.getJobRuns(job.id)).toHaveLength(1);
         expect(service.getJobRuns(job.id)[0].completedAt).toBeNull();
+        // the run names its conversation, so its history can open it
+        expect(service.getJobRuns(job.id)[0].threadId).toBe(service['activeIsolatedGenerations'].get(job.id)!.threadId);
         expect(mocks.send.mock.calls.map(([raw]) => JSON.parse(raw).type)).toEqual(['generate_response']);
         complete(job.id);
         complete(job.id);
@@ -171,6 +173,7 @@ describe('one-shot cron lifecycle', () => {
         expect(second.threadId).not.toBe(first.threadId);
         expect(second.deliverThreadId).toBe(mode === 'main' ? 'current-thread' : undefined);
         expect(service.getJobRuns(job.id)).toHaveLength(1);
+        expect(service.getJobRuns(job.id)[0].threadId).toBe(second.threadId);
         expect(mocks.send).toHaveBeenCalledTimes(2);
         service['handleWsMessage'](event); // late duplicate from the prior attempt
         await vi.advanceTimersByTimeAsync(10_000);

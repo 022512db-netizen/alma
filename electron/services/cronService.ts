@@ -79,6 +79,8 @@ export interface CronJobRunRecord {
     completedAt: string | null;
     result: string | null;
     error: string | null;
+    /** The conversation the run was written in (its own "⏰ Cron" thread, or the job's). */
+    threadId?: string;
 }
 
 // An isolated profile (ALMA_USER_DATA_DIR — dev/E2E instances) must own its
@@ -1302,6 +1304,7 @@ export class CronService {
         });
         this.pendingMainDispatches.delete(job.id);
         this.runThreads.set(runId, side.id);
+        this.setRunThread(runId, side.id);
         this.observe(o => o.onRunStart(job, runId, side.id));
 
         socket.send(
@@ -1397,6 +1400,7 @@ export class CronService {
         });
         const openRunId = this.activeIsolatedGenerations.get(job.id)!.runId!;
         this.runThreads.set(openRunId, threadId);
+        this.setRunThread(openRunId, threadId);
         this.observe(o => o.onRunStart(job, openRunId, threadId));
 
         const rawMessage = job.payload.agentTurn || job.payload.systemEvent || `[CronJob: ${job.name}]`;
@@ -1440,6 +1444,18 @@ export class CronService {
             console.error('[CronService] Failed to persist run start:', err);
         }
         return id;
+    }
+
+    /** Names the conversation a run is written in, so its history can open it. */
+    private setRunThread(runId: string | undefined, threadId: string): void {
+        const run = runId ? this.runs.find(r => r.id === runId) : undefined;
+        if (!run || run.threadId === threadId) return;
+        run.threadId = threadId;
+        try {
+            this.saveRunsSync();
+        } catch (err) {
+            console.error('[CronService] Failed to persist run thread:', err);
+        }
     }
 
     /**

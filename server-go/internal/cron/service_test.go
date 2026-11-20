@@ -608,6 +608,9 @@ func TestOneShotDispatchKeepsItsReceipt(t *testing.T) {
 			if mode == "main" && (info.threadID == "current-thread" || info.deliverThreadID != "current-thread") {
 				t.Fatalf("main routine ran in %s for %s", info.threadID, info.deliverThreadID)
 			}
+			if r := h.runs(job); r[0]["threadId"] != info.threadID { // the run's conversation can be opened from its history
+				t.Fatalf("run threadId %v, ran in %s", r[0]["threadId"], info.threadID)
+			}
 			h.complete(job)
 			h.wsEvent("generation_completed", mkObj("threadId", info.threadID, "source", "cron", "cronRunId", info.runID,
 				"cronAttemptId", info.attemptID, "assistantMessageId", "reply:"+info.threadID))
@@ -645,8 +648,8 @@ func TestRetriesInTheSameModeAndRun(t *testing.T) {
 			if (mode == "main") != (second.deliverThreadID == "current-thread") {
 				t.Fatalf("deliverThreadId %q", second.deliverThreadID)
 			}
-			if len(h.runs(job)) != 1 {
-				t.Fatalf("runs: %v", h.runs(job))
+			if r := h.runs(job); len(r) != 1 || r[0]["threadId"] != second.threadID {
+				t.Fatalf("runs: %v", r)
 			}
 			h.fail(first, "temporary error") // a late duplicate from the prior attempt
 			time.Sleep(200 * time.Millisecond)

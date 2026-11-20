@@ -85,6 +85,7 @@ type CronRunRecord struct {
 	CompletedAt *string `json:"completedAt"`
 	Result      *string `json:"result"`
 	Error       *string `json:"error"`
+	ThreadID    string  `json:"threadId,omitempty"` // the conversation the run was written in
 }
 
 // CronHistory is GET /api/cron/jobs/:id/runs, newest first.

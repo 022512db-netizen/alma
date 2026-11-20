@@ -246,7 +246,7 @@ func (a *App) settingsCron(c *ui.Context, p *theme.Palette) {
 					}
 				})
 				if st.open[j.ID] {
-					cronRunsView(c, p, st.runs[j.ID], now)
+					a.cronRunsView(c, p, st.runs[j.ID], now)
 				}
 			})) // a Settings search hit names the job (settings_search.go)
 		}
@@ -284,8 +284,10 @@ func (a *App) cronLoadRuns(st *cronState, id string) {
 }
 
 // cronRunsView lists a job's recent runs under its card: when, how long,
-// and the first line of what it said, red when it failed.
-func cronRunsView(c *ui.Context, p *theme.Palette, runs []api.CronRunRecord, now time.Time) {
+// and the first line of what it said, red when it failed. A run that names
+// its conversation opens it (Discord: a run's conversation could not be
+// found — an isolated run writes into a "⏰ Cron" thread the sidebar hides).
+func (a *App) cronRunsView(c *ui.Context, p *theme.Palette, runs []api.CronRunRecord, now time.Time) {
 	ui.Column(c).Gap(4.875).Margin(9.75, 0, 0, 0).Padding(9.75, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
 		if runs == nil {
 			ic := ui.Icon(c, siLoaderCircle).Size(13, 13).TextColor(p.MutedForeground)
@@ -293,7 +295,17 @@ func cronRunsView(c *ui.Context, p *theme.Palette, runs []api.CronRunRecord, now
 			return
 		}
 		for _, r := range runs {
-			ui.Row(c.Key("run-" + r.ID)).Gap(8.125).AlignItems(ui.Center).Children(func() {
+			row := ui.Row(c.Key("run-" + r.ID)).Gap(8.125).AlignItems(ui.Center).Padding(3.25, 6.5).Radius(radiusSm)
+			if r.ThreadID != "" {
+				row.Cursor(ui.CursorPointer).Tooltip(g4T("settings.cron.openThread", "Open conversation"))
+				if row.Hovered() {
+					row.Background(p.Muted)
+				}
+				if row.Clicked() {
+					a.d6OpenThread(r.ThreadID)
+				}
+			}
+			row.Children(func() {
 				dot, text := ui.Hex("#22c55e"), ""
 				switch {
 				case r.Error != nil && *r.Error != "":
