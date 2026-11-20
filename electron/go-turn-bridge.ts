@@ -284,6 +284,15 @@ export interface GoTurnHost {
      */
     settleTurnEnd(turn: TurnContext, go?: { steerQueue?: string[] }): void;
     /**
+     * Lifecycle slice D5: settleTurnEnd as Go decided it (server-go
+     * turns/settle.go) for a turn whose end state Go wrote. Node's reads must
+     * agree with Go's; it then makes only its in-memory part (the late steers
+     * off its queue, the safety net's cleanup) and answers the follow-up's
+     * model, which Go starts. Null: Node's reads differ — the caller settles
+     * the turn in Node. Without it settleTurnEnd stays Node's.
+     */
+    settleTurnEndByGo?(turn: TurnContext, go: GoTurnSettle): Promise<{ followUpModel?: string } | null>;
+    /**
      * Lifecycle slice D2: finalizeTurn's end-state writes (isGenerating:false,
      * the bare thread_generating:false) for a finish Go was to write and did
      * not. Without it a Go turn's end state stays Node's.
@@ -446,6 +455,28 @@ interface EndReport {
     completed: boolean;
     contextUsage: boolean;
     errorSent: boolean;
+}
+
+/** Lifecycle slice D5: settleTurnEnd's decision, made in Go (/turn/end-state `settle`). */
+export interface GoTurnSettle {
+    aborted: boolean;
+    takenOver: boolean;
+    steers: string[];
+    /** Go found the thread still marked generating and reset it (isGenerating false, the bare thread_generating false). */
+    safetyNet: boolean;
+    /** Go starts the steering follow-up (under a claim it takes once Node agrees). */
+    followUp: boolean;
+}
+
+function goTurnSettleFromWire(v: unknown): GoTurnSettle | null {
+    if (!isRecord(v) || !Array.isArray(v.steers)) return null;
+    return {
+        aborted: v.aborted === true,
+        takenOver: v.takenOver === true,
+        steers: v.steers.filter((x): x is string => typeof x === 'string'),
+        safetyNet: v.safetyNet === true,
+        followUp: v.followUp === true,
+    };
 }
 
 const NOTHING_BY_GO: EndReport = { written: false, completed: false, contextUsage: false, errorSent: false };
@@ -2093,20 +2124,30 @@ export class GoTurnBridge {
      * contextUsage, errorSent} — what Go broadcast and wrote; Node makes the
      * rest, in Node's order.
      */
-    endState(body: unknown): BridgeResponse {
+    async endState(body: unknown): Promise<BridgeResponse> {
         if (!isRecord(body) || typeof body.id !== 'string') return { status: 400, body: { error: 'id is required' } };
         const rec = this.ends.get(body.id);
         if (!rec) return { status: 404, body: { error: 'unknown end state' } };
-        this.settleEnd(rec, {
-            written: body.written === true,
-            completed: body.completed === true,
-            contextUsage: body.contextUsage === true,
-            errorSent: body.errorSent === true,
-        });
-        return { status: 200, body: { ok: true } };
+        const settled = await this.settleEnd(
+            rec,
+            {
+                written: body.written === true,
+                completed: body.completed === true,
+                contextUsage: body.contextUsage === true,
+                errorSent: body.errorSent === true,
+            },
+            body.written === true ? goTurnSettleFromWire(body.settle) : null
+        );
+        return { status: 200, body: { ok: true, ...settled } };
     }
 
-    private settleEnd(rec: PendingEnd, by: EndReport): void {
+    /**
+     * The rest of the end Go did not make, then settleTurnEnd. Lifecycle slice
+     * D5: with Go's `settle`, Node checks it and makes only its part
+     * (`settled: 'go'`, and the follow-up's model for Go to start), or settles
+     * the turn itself when its reads differ (`settled: 'node'`).
+     */
+    private settleEnd(rec: PendingEnd, by: EndReport, settle: GoTurnSettle | null = null): Record<string, unknown> | Promise<Record<string, unknown>> {
         if (rec.timer) clearTimeout(rec.timer);
         rec.timer = null;
         this.ends.delete(rec.id);
@@ -2128,7 +2169,16 @@ export class GoTurnBridge {
         if (rec.usageToNode) releaseCompletion({ contextUsage: rec.completion?.contextUsage, emitContextUsage: rec.completion?.emitContextUsage });
         bt.endHeld = false;
         bt.endFinalizing?.();
+        if (settle && this.host.settleTurnEndByGo) {
+            return this.host.settleTurnEndByGo(bt.turn, settle).then(byGo => {
+                if (byGo) return { settled: 'go', ...(byGo.followUpModel ? { followUpModel: byGo.followUpModel } : {}) };
+                console.log(`[turn-finish] thread ${threadId}: Node's turn-end reads differ from Go's — Node settles it (turn ${bt.id})`);
+                this.host.settleTurnEnd(bt.turn, { steerQueue: settle.steers });
+                return { settled: 'node', reason: 'reads differ' };
+            });
+        }
         this.host.settleTurnEnd(bt.turn, rec.steerQueue ? { steerQueue: rec.steerQueue } : undefined);
+        return settle ? { settled: 'node', reason: 'no settle host' } : {};
     }
 
     /**

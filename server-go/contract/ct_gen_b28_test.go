@@ -292,6 +292,13 @@ func TestCtGenB28SafetyNet(t *testing.T) {
 	if n := b27Count(t, from, "[Safety] Thread "+tid); n != 0 {
 		t.Fatalf("the safety net reset thread %s", tid)
 	}
+	// Lifecycle slice D5: Go settled the turn's end; Node's reads agreed.
+	if lifecycleD5InGo() {
+		b27Lines(t, from, 1, "[turn-finish] thread "+tid+": turn end settled by Go")
+		if n := b27Count(t, from, "[turn-finish] thread "+tid+": Node's turn-end reads differ"); n != 0 {
+			t.Fatalf("thread %s: Node's turn-end reads differ from Go's", tid)
+		}
+	}
 	b28Clean(t)
 }
 

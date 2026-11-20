@@ -65,7 +65,7 @@ func TestRunLongOneWordStreamFinishes(t *testing.T) {
 	}
 	t.Logf("turn took %v", took)
 	// About 2 s on mac2 and 7 s on the WSL box; over a minute unfixed.
-	if took > 20*time.Second {
+	if took > 20*time.Second && !raceEnabled {
 		t.Fatalf("turn took %v: the per-chunk work grows with the reply", took)
 	}
 }
@@ -141,7 +141,7 @@ func TestSubagentLongOneWordStreamFinishes(t *testing.T) {
 	}
 	t.Logf("subagent run took %v", took)
 	// About 2 s on mac2; about 50 s unfixed.
-	if took > 20*time.Second {
+	if took > 20*time.Second && !raceEnabled {
 		t.Fatalf("subagent run took %v: the per-chunk work grows with the reply", took)
 	}
 }

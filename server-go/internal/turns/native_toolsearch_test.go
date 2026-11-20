@@ -11,6 +11,10 @@ import (
 )
 
 func TestToolSearchRun(t *testing.T) {
+	// The cache outlives the test (-count=N reruns it).
+	toolSearchCache.Lock()
+	toolSearchCache.m = map[string]toolSearchCached{}
+	toolSearchCache.Unlock()
 	ts := &nodebridge.TurnNativeToolSearch{
 		Builtin: []string{"Bash", "Read", "WebFetch"},
 		Plugin:  []nodebridge.TurnNativePluginToolInfo{{ID: "hello.greet", APIName: "plugin--hello--greet", Name: "greet", PluginID: "hello", Description: "Greets"}},

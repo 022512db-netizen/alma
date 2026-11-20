@@ -14639,3 +14639,57 @@ path replacement stays one transaction.
   Sabotage (Go reports errorSent without broadcasting):
   TestCtLifecycleFinishError red, waiting for `generation_error`. vitest
   (3 new D4 cases), tsc 147, vet green.
+
+### D5: settleTurnEnd in Go (2026-11-20, Node f1959ca22)
+
+- **Shape.** After `writeEndState` (D2–D4), a Go turn whose end state Go
+  wrote settles the turn's end itself (`turns/settle.go`), unless
+  `ALMA_NODE_TURN_SETTLE=1` or `ALMA_NODE_TURN_FINISH=1`. Go waits (5 ms
+  polls, at most 2 s) until its registry no longer names this turn (Node's
+  delete frame, sent by finalizeTurn), then reads what settleTurnEnd reads:
+  aborted, taken over (an entry is back), the steering queue. A follow-up
+  is due when the turn was not aborted, not taken over and steers are
+  left. The safety net: a thread still `is_generating=1` that was not
+  taken over gets 0 and the bare `thread_generating:false`. The reads go
+  to `/turn/end-state` as `settle`.
+- **Node.** `settleTurnEndByGo` (through genMirrorDefer) reads the same
+  things and compares: aborted, takeover (the 'turn end' and 'safety net'
+  reads), `steerMirrorCompare`, follow-up vs its queue, isGenerating. When
+  all agree, Node deletes its queue, logs the `[Steering] N steering
+  message(s) left at turn end` line, does its safety-net in-memory cleanup
+  and answers `{settled:'go', followUpModel}`; it does not start the
+  follow-up. Any read that differs: "Node's turn-end reads differ from
+  Go's — Node settles it", settleTurnEnd as before, `{settled:'node'}`.
+- **The follow-up.** Only after `settled:'go'` with a model does Go claim
+  the thread (`ClaimIdle`) and send the `generate_response` frame
+  (`source:'steering-followup'`, `goSettle:true`) as client `go-turn-end`
+  (`SendClaimed`), so a fallback never races a Go claim. A busy thread
+  (a newer turn already claimed it) drops it: the steers are in history.
+  Node's generate_response answers a `goSettle` send on a busy thread
+  with `claimOutcome='busy'`.
+- **Contract.** `ct-hold-finish` now holds in node mode too
+  (`ctFinishHold` between streamTurn and finalizeTurn,
+  `ALMA_CT_FINISH_HOLD_MS=1500` in contract.sh), so a steer can land late
+  in both modes. `TestCtLifecycleLateSteer`,
+  `lifecycle-late-steer.golden.txt` (node mode, recorded twice,
+  identical): a steer sent while the finish is held is answered by a
+  second turn (`source` in its generation_completed), 4 rows, 2 provider
+  requests. In TURNS mode the log must show "turn end settled by Go" and
+  "follow-up turn started from Go", never "reads differ";
+  `TestCtGenB28SafetyNet` checks the settle line too.
+- **The `-race` timeout in turns.** No deadlock. Under `-race`,
+  TestRunLongOneWordStreamFinishes and TestSubagentLongOneWordStreamFinishes
+  take 20–40 s (their bound was 20 s), and a full pass is 53–56 s on mac1,
+  ~100 s on WSL; `-count>1` also failed on global state
+  (TestReserveCitationBlock's fixed key, TestToolSearchRun's cache). The
+  time bound is skipped under race (`raceEnabled`, build-tagged), the
+  key is unique, the cache reset. WSL `-race -count=2`: turns 186 s green,
+  threads, genreg, nodebridge green.
+- **Validated.** Wide set (Gen, Turn, Steer, Goal, Cron, Retry, Stop,
+  Supersede, Delete, BgResume, ToolContext, Lifecycle, Search) on WSL: go
+  ×3, go-proxy, `ALMA_NODE_TURN_SETTLE=1`, `ALMA_NODE_TURN_FINISH=1`, 0
+  DISAGREES, 0 "reads differ", ~97 ends settled by Go per go run. The
+  steer is sent once the log shows "finish held" (sent earlier it can be
+  folded mid-stream); with that, LateSteer + B28 3× green in all three
+  modes. Sabotage (Go never sends the follow-up): LateSteer and B28
+  LateSteer go red in go mode.

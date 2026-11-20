@@ -510,24 +510,52 @@ const goalClientID = "go-goal"
 // (Node's threadBusy); sent = false and busy = false = TURNS off or Node not
 // reached (nothing ran: the caller falls back).
 func (s *Service) StartTurn(threadID string, frame []byte) (claimID string, sent, busy bool) {
-	if s.ctl == nil || threadID == "" {
-		return "", false, false
+	id, ok := s.ClaimIdle(threadID)
+	if !ok {
+		return "", false, s.ctl != nil && threadID != ""
 	}
-	id := "c" + strconv.FormatUint(s.claimID.Add(1), 10)
-	if !s.ctl.Gen.ClaimIdle(threadID, id) {
-		return "", false, true
-	}
-	if s.ctl.Gen.Writing(threadID) {
-		if waited, done := s.ctl.Gen.WaitWrites(threadID, writeWait); done {
-			log.Printf("[genctl] send %s on thread %s: waited %v for a Go write", id, threadID, waited.Round(time.Millisecond))
-		}
-	}
-	env := envelope{Type: "__alma_go", Op: "message", ClientID: goalClientID, Payload: string(frame), ClaimID: id, Decision: genreg.DecisionTurn}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := s.Channel.SendUpstream(ctx, jsonx.Marshal(env)); err != nil {
-		s.ctl.Gen.Release(id, "not sent")
+	if !s.SendClaimed(threadID, id, goalClientID, frame) {
 		return "", false, false
 	}
 	return id, true, false
+}
+
+// ClaimIdle takes StartTurn's claim alone (lifecycle slice D5: a Go turn's
+// end claims the thread for its steering follow-up before Node takes the
+// steers off its queue). ok = false: no controls, or the thread is Busy.
+func (s *Service) ClaimIdle(threadID string) (claimID string, ok bool) {
+	if s.ctl == nil || threadID == "" {
+		return "", false
+	}
+	id := "c" + strconv.FormatUint(s.claimID.Add(1), 10)
+	if !s.ctl.Gen.ClaimIdle(threadID, id) {
+		return "", false
+	}
+	return id, true
+}
+
+// SendClaimed sends a generate_response Go started itself under a claim
+// ClaimIdle took (StartTurn's send), from clientID; false = not sent, and
+// the claim is released.
+func (s *Service) SendClaimed(threadID, claimID, clientID string, frame []byte) bool {
+	if s.ctl.Gen.Writing(threadID) {
+		if waited, done := s.ctl.Gen.WaitWrites(threadID, writeWait); done {
+			log.Printf("[genctl] send %s on thread %s: waited %v for a Go write", claimID, threadID, waited.Round(time.Millisecond))
+		}
+	}
+	env := envelope{Type: "__alma_go", Op: "message", ClientID: clientID, Payload: string(frame), ClaimID: claimID, Decision: genreg.DecisionTurn}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := s.Channel.SendUpstream(ctx, jsonx.Marshal(env)); err != nil {
+		s.ctl.Gen.Release(claimID, "not sent")
+		return false
+	}
+	return true
+}
+
+// ReleaseClaim drops a claim ClaimIdle took that is not sent.
+func (s *Service) ReleaseClaim(claimID, outcome string) {
+	if s.ctl != nil {
+		s.ctl.Gen.Release(claimID, outcome)
+	}
 }

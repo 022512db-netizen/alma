@@ -2054,6 +2054,40 @@ describe('GoTurnBridge: lifecycle slice D2 (Go writes the end state)', () => {
         expect((await h.bridge.endState({ id: fin.endState, written: true })).status).toBe(404);
     });
 
+    it('lifecycle D5: settleTurnEnd as Go decided it — Node agrees and answers the follow-up, or settles it itself', async () => {
+        const seen: unknown[] = [];
+        let verdict: { followUpModel?: string } | null = { followUpModel: 'p1:gpt-x' };
+        const { h } = endHarness({
+            settleTurnEndByGo: async (_turn, go) => {
+                seen.push(go);
+                return verdict;
+            },
+        });
+        const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+        const settle = { aborted: false, takenOver: false, steers: ['s1'], followUp: true };
+        const p1 = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        const f1 = (await h.bridge.finish({ turnId: p1.turnId, outcome })).body as any;
+        expect((await h.bridge.endState({ id: f1.endState, written: true, settle })).body).toEqual({ ok: true, settled: 'go', followUpModel: 'p1:gpt-x' });
+        expect(seen).toEqual([{ ...settle, safetyNet: false }]);
+        expect(h.calls.settleTurnEnd).toHaveLength(0);
+        // Node's reads differ: Node settles the turn, with Go's queue for the compare.
+        verdict = null;
+        const p2 = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        const f2 = (await h.bridge.finish({ turnId: p2.turnId, outcome })).body as any;
+        expect((await h.bridge.endState({ id: f2.endState, written: true, settle })).body).toEqual({ ok: true, settled: 'node', reason: 'reads differ' });
+        expect(h.calls.settleTurnEnd).toHaveLength(1);
+        // No settle (D5 off), or an end state Go did not write: Node's settleTurnEnd.
+        const p3 = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        const f3 = (await h.bridge.finish({ turnId: p3.turnId, outcome })).body as any;
+        expect((await h.bridge.endState({ id: f3.endState, written: true })).body).toEqual({ ok: true });
+        const p4 = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        const f4 = (await h.bridge.finish({ turnId: p4.turnId, outcome })).body as any;
+        expect((await h.bridge.endState({ id: f4.endState, written: false, settle })).body).toEqual({ ok: true });
+        expect(h.calls.settleTurnEnd).toHaveLength(3);
+        expect(seen).toHaveLength(2);
+        log.mockRestore();
+    });
+
     it('Node writes what Go could not; a call that never comes is written after the hold', async () => {
         const a = endHarness();
         const p1 = (await a.h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;

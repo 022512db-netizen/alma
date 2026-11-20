@@ -535,6 +535,12 @@ func New(cfg Config) *Server {
 		tr.SteerQueue = gen.Steers
 		// B30: and its bodies, which the take carries to Node.
 		tr.SteerBodies = gen.SteerSnapshot
+		// Lifecycle slice D5: settleTurnEnd's takeover read and follow-up.
+		tr.GenEntry = func(threadID string) (string, string, bool) {
+			e, ok := gen.Get(threadID)
+			return e.Owner, e.TurnID, ok
+		}
+		tr.Starter = s.Threads
 		s.Threads.EnableControls(&threads.Controls{Gen: gen, Bridge: s.Bridge, Runner: tr, DB: s.DB})
 	}
 	// B23: /api/chat/completions (text-only requests on custom / openai /

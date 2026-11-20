@@ -54,7 +54,7 @@ func errorEndInGo() bool {
 
 // endStater is the bridge's /turn/end-state (nodebridge.Client).
 type endStater interface {
-	TurnEndState(ctx context.Context, req nodebridge.TurnEndStateRequest) error
+	TurnEndState(ctx context.Context, req nodebridge.TurnEndStateRequest) (*nodebridge.TurnEndStateResponse, error)
 }
 
 // endStateByGo reports whether this turn's finish asks to write the end state.
@@ -118,14 +118,20 @@ func (t *turn) writeEndState(resp *nodebridge.TurnFinishResponse) {
 			req.ContextUsage = true
 		}
 	}
+	// Lifecycle slice D5 (settle.go): settleTurnEnd, once the end state is out.
+	if req.Written {
+		req.Settle = t.settle(ctx)
+	}
 	if req.Completed || req.Written {
 		t.r.fence()
 	}
-	if err := t.r.Bridge.(endStater).TurnEndState(ctx, req); err != nil {
+	out, err := t.r.Bridge.(endStater).TurnEndState(ctx, req)
+	if err != nil {
 		// Node writes it itself when no call comes (END_STATE_HOLD_MS).
 		log.Printf("[turns] go turn %s: end-state: %v", t.p.TurnID, err)
 		return
 	}
+	t.settled(req.Settle, out)
 	if req.Completed {
 		log.Printf("[turns] go turn %s: completion broadcast in Go", t.p.TurnID)
 	}

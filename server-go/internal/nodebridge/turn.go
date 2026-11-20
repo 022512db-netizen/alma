@@ -799,6 +799,37 @@ type TurnEndStateRequest struct {
 	Completed    bool   `json:"completed"`
 	ContextUsage bool   `json:"contextUsage"`
 	ErrorSent    bool   `json:"errorSent"`
+	// Settle (lifecycle slice D5) is Go's settleTurnEnd for the turn: nil =
+	// Node settles it (settleTurnEnd), as before.
+	Settle *TurnSettle `json:"settle,omitempty"`
+}
+
+// TurnSettle (lifecycle slice D5) is settleTurnEnd as Go decided it, from
+// its own state: Aborted (the turn's stop), TakenOver (Go's registry holds
+// the thread for another generation), Steers (Go's copy of the steering
+// queue, read once the registry dropped the turn), SafetyNet (the thread
+// was still marked generating and Go reset it: isGenerating false and the
+// bare thread_generating false). With steers left at the end and the turn
+// neither stopped nor taken over, Go holds a claim on the thread for the
+// follow-up turn (FollowUp).
+type TurnSettle struct {
+	Aborted   bool     `json:"aborted"`
+	TakenOver bool     `json:"takenOver"`
+	Steers    []string `json:"steers"`
+	SafetyNet bool     `json:"safetyNet,omitempty"`
+	FollowUp  bool     `json:"followUp,omitempty"`
+}
+
+// TurnEndStateResponse (lifecycle slice D5): Settled "go" = Node agreed
+// with Go's settle (it made only its in-memory part); FollowUpModel set =
+// Node took the late steers off its queue and Go starts the follow-up turn
+// on that model. Settled "node" (or empty: an older Node) = Node settled the
+// turn itself; Go releases its claim.
+type TurnEndStateResponse struct {
+	OK            bool   `json:"ok"`
+	Settled       string `json:"settled,omitempty"`
+	FollowUpModel string `json:"followUpModel,omitempty"`
+	Reason        string `json:"reason,omitempty"`
 }
 
 // TurnBroadcast is one thread-sync broadcast ({type, data}).
@@ -1168,11 +1199,12 @@ func (c *Client) TurnRetry(ctx context.Context, req TurnRetryRequest) (*TurnRetr
 }
 
 // TurnEndState ends the finish Go wrote the end state of (lifecycle slice D2).
-func (c *Client) TurnEndState(ctx context.Context, req TurnEndStateRequest) error {
-	var out struct {
-		OK bool `json:"ok"`
+func (c *Client) TurnEndState(ctx context.Context, req TurnEndStateRequest) (*TurnEndStateResponse, error) {
+	var out TurnEndStateResponse
+	if err := c.callJSON(ctx, "/__alma_go/turn/end-state", req, &out); err != nil {
+		return nil, err
 	}
-	return c.callJSON(ctx, "/__alma_go/turn/end-state", req, &out)
+	return &out, nil
 }
 
 // TurnRow runs one assistant-row operation in Node.

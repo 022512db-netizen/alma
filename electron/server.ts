@@ -453,7 +453,7 @@ import {
 import { builtinToolKey, HASHLINE_EDIT_KEY } from './turn-tools';
 import { buildTurnToolKeys, goTurnCatalog, turnToolKeys, useGoTurnToolKeys, type TurnToolKeysRequest } from './turn-tool-keys';
 import { normalizeToolSchemas } from './turn-tools-schema';
-import { GoTurnBridge, goClaimAgrees, goTurnHermesBlocker, goTurnCustomHeadersBlocks, goTurnCustomHeadersPortable, goTurnNoBaseURLBlocks, goTurnProxyPortBlocks, publicProviderConfig, goTurnToolBlocker, registerGoTurnBridgeRoutes, toolSchemas, type GoRetryHost, type GoRowRequest, type GoSteeringTake, type GoStreamSettings, type GoTurnHost } from './go-turn-bridge';
+import { GoTurnBridge, goClaimAgrees, goTurnHermesBlocker, goTurnCustomHeadersBlocks, goTurnCustomHeadersPortable, goTurnNoBaseURLBlocks, goTurnProxyPortBlocks, publicProviderConfig, goTurnToolBlocker, registerGoTurnBridgeRoutes, toolSchemas, type GoRetryHost, type GoRowRequest, type GoSteeringTake, type GoStreamSettings, type GoTurnHost, type GoTurnSettle } from './go-turn-bridge';
 import { compactionArchiveEnabled, compactionArchiveRoot } from './compaction-archive';
 import type {
     AdoptedTurn,
@@ -3553,6 +3553,19 @@ function goNativeBashConfig(threadId: string): { bash?: Record<string, unknown> 
     }
 }
 
+
+/**
+ * Contract tests only (lifecycle slice D5): ALMA_CT_FINISH_HOLD_MS holds a
+ * turn whose messages carry "ct-hold-finish" after its last steering check,
+ * before its finalize — so a steer sent meanwhile is late, as Go's
+ * ctFinishHold (server-go turns/runner.go) holds a Go turn.
+ */
+async function ctFinishHold(turn: { messages: unknown[]; turnId?: unknown }): Promise<void> {
+    const ms = Number(process.env.ALMA_CT_FINISH_HOLD_MS);
+    if (!(ms > 0) || !JSON.stringify(turn.messages).includes('ct-hold-finish')) return;
+    console.log(`[turn] finish held ${ms} ms (contract)`);
+    await new Promise(resolve => setTimeout(resolve, ms));
+}
 export class APIServer {
     private app: express.Application;
     private server: import('http').Server | null = null;
@@ -17398,6 +17411,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 agentTracingService.finalize(messageStorageId, { status: 'aborted', fallbackSource: 'abort', fallbackReason: reason });
             },
             settleTurnEnd: (turn, go) => this.settleTurnEnd(turn, go),
+            settleTurnEndByGo: (turn, go) => this.settleTurnEndByGo(turn, go),
             // Lifecycle slice D2: finalizeTurn's end-state writes, when Go did not make them.
             writeEndState: threadId => {
                 databaseService.updateThread(threadId, { isGenerating: false });
@@ -19399,7 +19413,12 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 // registered before Go saw it keeps the thread, and the goal turn
                 // is dropped as continueGoal's threadBusy check drops it.
                 // go-bridge(goal-start): a new goal's opening turn sent from Go, likewise.
-                if (goClaim && source === 'goal' && (payload.data.goalContinue === true || payload.data.goalStart === true) && this.genHas('goal claim', threadId)) {
+                // Lifecycle slice D5: so is settleTurnEnd's late-steer follow-up
+                // Go sends (server-go turns/settle.go) — a generation that took
+                // the thread has the steers in its history.
+                const goStarted =
+                    (source === 'goal' && (payload.data.goalContinue === true || payload.data.goalStart === true)) || (source === 'steering-followup' && payload.data.goSettle === true);
+                if (goClaim && goStarted && this.genHas('goal claim', threadId)) {
                     claimOutcome = 'busy';
                     return;
                 }
@@ -28634,6 +28653,7 @@ ${memoryList}`;
                 // The image-generation shortcut ran the whole attempt.
                 if (!prepared) return;
                 const outcome = await this.streamTurn(turn, attempt, prepared);
+                if (outcome) await ctFinishHold(turn);
                 if (outcome) this.finalizeTurn(turn, attempt, prepared, outcome);
             } catch (error) {
                 this.finalizeTurnError(turn, attempt, error);
@@ -29059,6 +29079,63 @@ ${memoryList}`;
         // B28: a Go turn's end reads Go's registry once it has the turn's delete.
         if (this.genMirrorDefer('turn end', turn.threadId, turn.abortController, () => this.settleTurnEndNow(turn, go))) return;
         this.settleTurnEndNow(turn, go);
+    }
+
+    /**
+     * Lifecycle slice D5: settleTurnEnd as Go decided it, for a Go turn whose
+     * end state Go wrote (server-go turns/settle.go). Go read the turn's abort,
+     * its registry once it had the turn's delete, its copy of the steering
+     * queue and the thread row, and reset a still-generating thread itself. Node's own reads (once Go acked the
+     * turn's frames) must agree; Node then makes only its in-memory part — the
+     * late steers off its queue, the safety net's cleanup — and answers the
+     * follow-up's model, which Go starts. Null when a read differs: the caller
+     * settles the turn in Node. ALMA_NODE_TURN_SETTLE=1 keeps it Node's.
+     */
+    private settleTurnEndByGo(turn: TurnContext, go: GoTurnSettle): Promise<{ followUpModel?: string } | null> {
+        return new Promise(resolve => {
+            const now = () => resolve(this.settleTurnEndByGoNow(turn, go));
+            if (!this.genMirrorDefer('turn end', turn.threadId, turn.abortController, now)) now();
+        });
+    }
+
+    private settleTurnEndByGoNow(turn: TurnContext, go: GoTurnSettle): { followUpModel?: string } | null {
+        const { threadId, model } = turn;
+        const aborted = turn.abortController.signal.aborted;
+        if (aborted !== go.aborted) return null;
+        let followUp = false;
+        if (!aborted) {
+            const takenOver = this.threadTakenOverByAnotherGeneration(threadId, turn.abortController, 'turn end');
+            if (takenOver !== go.takenOver) return null;
+            if (!takenOver) {
+                if (!this.steerMirrorCompare('turn end', threadId, go.steers)) return null;
+                const late = this.pendingSteeringMessages.get(threadId);
+                followUp = Boolean(late && late.length > 0);
+                if (followUp !== go.followUp) return null;
+            }
+        } else if (go.followUp) return null;
+        const thread = databaseService.getThreadById(threadId);
+        const takenOver = this.threadTakenOverByAnotherGeneration(threadId, turn.abortController, 'safety net');
+        if (takenOver !== go.takenOver) return null;
+        // Go wrote the safety net's reset; a thread still marked generating
+        // that no generation holds now is one Go did not see.
+        if (thread?.isGenerating && !takenOver) return null;
+        if (followUp) {
+            const late = this.pendingSteeringMessages.get(threadId) ?? [];
+            this.pendingSteeringMessages.delete(threadId);
+            console.log(`[Steering] ${late.length} steering message(s) left at turn end; starting follow-up turn for thread ${threadId}`);
+        }
+        if (go.safetyNet && !takenOver) {
+            console.warn(`[Safety] Thread ${threadId} still marked as generating after executeWithRetry — forcing cleanup`);
+            this.activeGenerations.delete(threadId);
+            this.generationTimerResetRefs.delete(threadId);
+            this.acpPermissionDeniedThreads.delete(threadId);
+            this.deniedAcpToolCallIds.delete(threadId);
+            clearCurrentModelContext(threadId);
+            clearSubagentContextForThread(threadId);
+            clearBashStreamingContextForThread(threadId);
+        }
+        console.log(`[turn-finish] thread ${threadId}: turn end settled by Go${followUp ? ' (follow-up turn from Go)' : ''}`);
+        return followUp ? { followUpModel: model } : {};
     }
 
     private settleTurnEndNow(turn: TurnContext, go?: { steerQueue?: string[] }): void {

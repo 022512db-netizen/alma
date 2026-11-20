@@ -113,6 +113,13 @@ type Runner struct {
 	// from one read (genreg.SteerSnapshot): the take carries both, and Node
 	// folds Go's bodies.
 	SteerBodies func(threadID string) ([]string, []json.RawMessage)
+	// GenEntry (lifecycle slice D5) reads the registry's entry for a
+	// thread (genreg.Get): settleTurnEnd's takeover read. nil, or no
+	// Starter: settleTurnEnd stays Node's.
+	GenEntry func(threadID string) (owner, turnID string, ok bool)
+	// Starter (lifecycle slice D5) claims an idle thread and sends the
+	// turn Go starts on it (threads.Service): the late-steer follow-up.
+	Starter TurnStarter
 	// ClaudeSub, when it returns non-nil, is the Go owner of the Claude
 	// subscription tokens: claude-subscription turns run in Go.
 	ClaudeSub func() ClaudeSubAuth

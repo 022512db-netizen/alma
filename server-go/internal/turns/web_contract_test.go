@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"regexp"
@@ -192,7 +193,9 @@ func TestReserveCitationBlock(t *testing.T) {
 	if got := reserveCitationBlock("", 3, 2); got != 4 {
 		t.Fatalf("no key: %d", got)
 	}
-	if a, b := reserveCitationBlock("turn-x", 3, 2), reserveCitationBlock("turn-x", 3, 4); a != 4 || b != 6 {
+	// A key of its own: the blocks outlive the test (-count=N reruns it).
+	key := fmt.Sprintf("turn-x-%d", time.Now().UnixNano())
+	if a, b := reserveCitationBlock(key, 3, 2), reserveCitationBlock(key, 3, 4); a != 4 || b != 6 {
 		t.Fatalf("same turn: %d %d", a, b)
 	}
 }
