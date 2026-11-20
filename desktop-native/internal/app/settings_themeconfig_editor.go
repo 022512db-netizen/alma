@@ -160,7 +160,10 @@ func (a *App) tcEditorDialog(c *ui.Context, p *theme.Palette, st *tcPageState) {
 			bg, edge = ui.Hex("#262626"), ui.Hex("#404040").Alpha(0.5)
 			titleFg, descFg = ui.Hex("#e5e7eb"), ui.Hex("#99a1af")
 		}
-		panel := ui.Column(c.Key("tc-editor-panel")).Absolute().Left((ww-w)/2).Top(wh/2).Width(w).
+		// max-h-[90vh] with a scrolling body, as ThemeEditorDialog.tsx: a
+		// window shorter than the editor kept it from overflowing past the
+		// top, under the traffic lights (Lifesign).
+		panel := ui.Column(c.Key("tc-editor-panel")).Absolute().Left((ww-w)/2).Top(wh/2).Width(w).MaxHeight(wh*0.9).
 			Padding(16.25).Gap(9.75).Radius(12.125).Border(1, edge).Background(bg).
 			Shadow(n1DlgShadow(p.Dark)).TransformOrigin(0.5, 0.5)
 		if h := panel.Bounds().H; h > 0 {
@@ -172,7 +175,7 @@ func (a *App) tcEditorDialog(c *ui.Context, p *theme.Palette, st *tcPageState) {
 		}
 		panel.Children(func() {
 			// Header
-			ui.Column(c).Gap(4.875).Children(func() {
+			ui.Column(c).Gap(4.875).Shrink(0).Children(func() {
 				title := T("settings.themeEditor.createTitle", "Create Custom Theme")
 				desc := T("settings.themeEditor.createDescription", "Design your own color scheme with 30 UI colors and 16 syntax highlighting colors.")
 				if e.editing != nil {
@@ -183,21 +186,23 @@ func (a *App) tcEditorDialog(c *ui.Context, p *theme.Palette, st *tcPageState) {
 				ui.Text(c, desc).FontSize(textSm).LineHeight(lhSm).TextColor(descFg)
 			})
 			// Body
-			ui.Row(c).Gap(13).AlignItems(ui.Start).Children(func() {
-				ui.Column(c).Grow(1).Shrink(1).Width(0).Children(func() {
-					a.tcEditorLeft(c, p, e)
-				})
-				ui.Column(c).Width(260).Shrink(0).Children(func() {
-					tcLabel(c, p, T("settings.themeEditor.preview", "Preview")).Margin(0, 0, 6.5, 0)
-					name := e.displayName
-					if name == "" {
-						name = "Preview"
-					}
-					tcThemePreview(c, name, e.typ, e.base30, e.base16)
+			ui.Scroll(c.Key("tc-editor-body")).Grow(1).Shrink(1).MinHeight(0).FillWidth().Children(func() {
+				ui.Row(c).Gap(13).AlignItems(ui.Start).Children(func() {
+					ui.Column(c).Grow(1).Shrink(1).Width(0).Children(func() {
+						a.tcEditorLeft(c, p, e)
+					})
+					ui.Column(c).Width(260).Shrink(0).Children(func() {
+						tcLabel(c, p, T("settings.themeEditor.preview", "Preview")).Margin(0, 0, 6.5, 0)
+						name := e.displayName
+						if name == "" {
+							name = "Preview"
+						}
+						tcThemePreview(c, name, e.typ, e.base30, e.base16)
+					})
 				})
 			})
 			// Footer
-			ui.Row(c).Gap(6.5).Justify(ui.End).Children(func() {
+			ui.Row(c).Gap(6.5).Justify(ui.End).Shrink(0).Children(func() {
 				if sButton(c.Key("tc-ed-cancel"), p, btnOutline, T("common.cancel", "Cancel"), false).Clicked() {
 					closeIt()
 				}
