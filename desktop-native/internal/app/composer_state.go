@@ -443,6 +443,16 @@ func (a *App) cmpSkills(key string) cmpSel {
 			return *s
 		}
 	}
+	return a.n1DefaultSkillSel()
+}
+
+// n1DefaultSkillSel is getDefaultSkillSelection: settings.chat.
+// defaultSkillSelection "none" starts a chat with no skills (the setting's
+// "plain chat" mode); anything else is auto.
+func (a *App) n1DefaultSkillSel() cmpSel {
+	if a.settingAt("chat.defaultSkillSelection") == "none" {
+		return cmpSel{ids: []string{}}
+	}
 	return cmpSel{auto: true}
 }
 
