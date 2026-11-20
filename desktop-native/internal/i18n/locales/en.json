@@ -4032,6 +4032,8 @@
         "noDefault": "None (use temporary)",
         "autoWorktree": "Auto Worktree",
         "autoWorktreeDescription": "Automatically create a git worktree for each new conversation",
+        "autoWorktreeAll": "Auto Worktree for all projects",
+        "autoWorktreeAllDescription": "New chats in every Git project start in their own worktree",
         "outputs": {
             "label": "Outputs",
             "tooltip": "Open this session's Outputs folder"

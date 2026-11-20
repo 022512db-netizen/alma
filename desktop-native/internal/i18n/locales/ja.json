@@ -3921,6 +3921,8 @@
         "noDefault": "なし（一時を使用）",
         "autoWorktree": "自動ワークツリー",
         "autoWorktreeDescription": "新しい会話ごとにgitワークツリーを自動作成",
+        "autoWorktreeAll": "すべてのプロジェクトで自動ワークツリー",
+        "autoWorktreeAllDescription": "すべての Git プロジェクトで新しいチャットを専用のワークツリーで開始します",
         "outputs": {
             "label": "成果物",
             "tooltip": "このセッションの成果物フォルダを開く"

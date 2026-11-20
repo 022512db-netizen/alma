@@ -604,7 +604,7 @@ func (a *App) cmpWsBody(c *ui.Context, p *theme.Palette, key string, sel cmpWsSe
 		}
 	})
 
-	treeOn := hasWs && (sel.tree != nil && *sel.tree || sel.tree == nil && cur != nil && cur.AutoWorktree)
+	treeOn := hasWs && (sel.tree != nil && *sel.tree || sel.tree == nil && cur != nil && (cur.AutoWorktree || a.wsAutoWorktreeAll()))
 	if !(cur != nil && cur.IsWorktree) && !sel.artifacts {
 		desc := i18n.T("workspace.worktree.needsProject", "Select a project to use a worktree")
 		if hasWs {

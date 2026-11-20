@@ -50,6 +50,15 @@ func (a *App) n1WsProjectsCard(c *ui.Context, p *theme.Palette, st *wsState) {
 			})
 		})
 
+		all := a.wsAutoWorktreeAll()
+		ui.Row(c).Gap(6.5).AlignItems(ui.Center).Margin(9.75, 0, 0, 0).Tooltip(T("workspace.autoWorktreeAllDescription", "New chats in every Git project start in their own worktree")).Children(func() {
+			ui.Icon(c, siWsGitBranch).Size(12, 12).Shrink(0).TextColor(p.MutedForeground)
+			ui.Text(c, T("workspace.autoWorktreeAll", "Auto Worktree for all projects")).Grow(1).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm)
+			if sSwitch(c, p, T("workspace.autoWorktreeAll", "Auto Worktree for all projects"), all) {
+				a.wsSaveGeneral("autoWorktreeAll", !all)
+			}
+		})
+
 		if st.deleteErr != "" {
 			n1WsErrorBox(c, p, st)
 		}
@@ -238,14 +247,14 @@ func (a *App) n1WsRow(c *ui.Context, p *theme.Palette, st *wsState, w api.WSWork
 					ui.Row(c).Gap(4.875).AlignItems(ui.Center).Tooltip(T("workspace.autoWorktreeDescription", "")).Children(func() {
 						ui.Icon(c, siWsGitBranch).Size(12, 12).Shrink(0).TextColor(p.MutedForeground)
 						ui.Text(c, T("workspace.autoWorktree", "Auto Worktree")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-						if sSwitch(c, p, T("workspace.autoWorktree", "Auto Worktree"), w.AutoWorktree) {
+						if all := a.wsAutoWorktreeAll(); sSwitch(c, p, T("workspace.autoWorktree", "Auto Worktree"), w.AutoWorktree || all) && !all {
 							on := !w.AutoWorktree
 							a.wsPatch(st, w.ID, map[string]any{"autoWorktree": on},
 								func(x *api.WSWorkspace) { x.AutoWorktree = on },
 								func(x *api.WSWorkspace) { x.AutoWorktree = !on })
 						}
 					})
-					if w.AutoWorktree {
+					if w.AutoWorktree || a.wsAutoWorktreeAll() {
 						a.n1WsBranchInput(c, p, st, w)
 					}
 				})

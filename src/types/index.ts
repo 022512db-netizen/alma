@@ -23,6 +23,8 @@ export interface AppSettings {
         quickChatClickThroughDefault?: boolean;
         // Default workspace for new threads (if not set, creates temporary workspace)
         defaultWorkspaceId?: string;
+        // New chats in every git project start in a worktree (per-project autoWorktree otherwise)
+        autoWorktreeAll?: boolean;
         // App icon selection
         appIcon?: 'default' | 'alt1';
         // Language selected text is translated into; unset or 'auto' = the UI language.

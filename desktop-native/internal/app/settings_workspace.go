@@ -293,18 +293,26 @@ func (a *App) wsSaveEdit(st *wsState, id string) {
 // wsSetDefault is handleSetDefaultWorkspace: general.defaultWorkspaceId
 // saved at once, outside the window's Save.
 func (a *App) wsSetDefault(id string) {
+	if id == "" {
+		a.wsSaveGeneral("defaultWorkspaceId", nil)
+		return
+	}
+	a.wsSaveGeneral("defaultWorkspaceId", id)
+}
+
+// wsAutoWorktreeAll: every git project starts its new chats in a worktree,
+// whatever its own Auto Worktree switch says.
+func (a *App) wsAutoWorktreeAll() bool { return truthy(a.settingAt("general.autoWorktreeAll")) }
+
+// wsSaveGeneral saves general.<key> at once, outside the window's Save; a
+// nil v removes it.
+func (a *App) wsSaveGeneral(key string, v any) {
 	s := &a.sw
 	general := map[string]any{}
 	if g, ok := s.saved["general"].(map[string]any); ok {
 		general, _ = deepCopy(g).(map[string]any)
 	}
-	var v any
-	if id != "" {
-		v = id
-		general["defaultWorkspaceId"] = id
-	} else {
-		general["defaultWorkspaceId"] = nil
-	}
+	general[key] = v
 	apply := func(m map[string]any) {
 		if m == nil {
 			return
@@ -315,33 +323,31 @@ func (a *App) wsSetDefault(id string) {
 			m["general"] = g
 		}
 		if v == nil {
-			delete(g, "defaultWorkspaceId")
+			delete(g, key)
 		} else {
-			g["defaultWorkspaceId"] = v
+			g[key] = v
 		}
 	}
 	prevSaved, _ := deepCopy(s.saved).(map[string]any)
 	prevLocal, _ := deepCopy(s.local).(map[string]any)
+	prevTree, _ := deepCopy(a.settingsTree).(map[string]any)
 	apply(s.saved)
 	apply(s.local)
+	tree, _ := deepCopy(a.settingsTree).(map[string]any)
+	if tree == nil {
+		tree = map[string]any{}
+	}
+	apply(tree)
+	a.settingsTree = tree
 	client := a.client
 	if client == nil {
 		return
 	}
 	go func() {
 		err := client.UpdateSettings(a.ctx, map[string]any{"general": general})
-		a.update(func() {
-			if err != nil {
-				s.saved, s.local = prevSaved, prevLocal
-				return
-			}
-			tree, _ := deepCopy(a.settingsTree).(map[string]any)
-			if tree == nil {
-				tree = map[string]any{}
-			}
-			apply(tree)
-			a.settingsTree = tree
-		})
+		if err != nil {
+			a.update(func() { s.saved, s.local, a.settingsTree = prevSaved, prevLocal, prevTree })
+		}
 	}()
 }
 

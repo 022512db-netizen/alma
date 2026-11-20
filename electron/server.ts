@@ -24003,7 +24003,14 @@ ${memoryList}`;
             // Per-thread choice made at new-chat time wins; threads without an
             // explicit choice follow the workspace's autoWorktree setting.
             const threadUseWorktree = (thread.metadata as { useWorktree?: boolean } | null | undefined)?.useWorktree;
-            const shouldCreateWorktree = threadUseWorktree ?? workspace?.autoWorktree;
+            // Settings → Projects → "Auto Worktree for all projects" turns it on
+            // for every project (Discord: one switch instead of one per project).
+            let autoWorktreeAll = false;
+            try {
+                const settingsRow = databaseService.getSettings();
+                autoWorktreeAll = !!(settingsRow ? JSON.parse(settingsRow.settingsData) : {})?.general?.autoWorktreeAll;
+            } catch {}
+            const shouldCreateWorktree = threadUseWorktree ?? (workspace?.autoWorktree || autoWorktreeAll);
 
             // Auto-worktrees are local-only for now: creating them would need
             // remote mkdir + dependency setup on the host. Remote threads work

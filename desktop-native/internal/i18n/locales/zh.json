@@ -4030,6 +4030,8 @@
         "noDefault": "无（使用临时目录）",
         "autoWorktree": "自动工作树",
         "autoWorktreeDescription": "为每个新对话自动创建 git 工作树",
+        "autoWorktreeAll": "所有项目自动工作树",
+        "autoWorktreeAllDescription": "每个 Git 项目的新对话都在独立的工作树里开始",
         "outputs": {
             "label": "产物",
             "tooltip": "打开此会话的产物目录"
