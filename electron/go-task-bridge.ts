@@ -26,6 +26,7 @@ import { resolveTaskModel } from '../src/lib/managedAgents';
 import { getParentAgentTaskIdFromContext } from './tools/agentCrewService';
 import { getWorkspaceRoot } from './tools/utils';
 import { goTaskRunSetup } from './go-task-run';
+import { builtinTypeAsAgentId } from './tools/taskResolve';
 
 type Body = Record<string, unknown>;
 
@@ -33,8 +34,7 @@ const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== 
 
 /** task.ts's input resolution (managed agent, project boundary, model). Throws task.ts's errors. */
 async function resolveInputs(input: Body, boundaryThreadId: string | undefined) {
-    const agent_id = str(input.agent_id);
-    const subagent_type = str(input.subagent_type);
+    const { agent_id, subagent_type } = builtinTypeAsAgentId({ agent_id: str(input.agent_id), subagent_type: str(input.subagent_type) });
     const model = str(input.model);
     const managedAgent = agent_id ? resolveManagedAgentProfile(agent_id) : null;
     if (agent_id && !managedAgent) {

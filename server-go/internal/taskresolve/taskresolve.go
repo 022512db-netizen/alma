@@ -106,6 +106,22 @@ func (r *Resolver) Resolve(ctx context.Context, in Input) (res *Result, errText 
 		return nil, msgSubagentsOff, nil
 	}
 
+	// A model that names a built-in subagent type (alma-guide, Explore, …)
+	// as agent_id meant subagent_type; no profile by that id means it runs
+	// as that type rather than failing the call.
+	if builtinSubagentTypes[in.AgentID] {
+		p, err := settings.ResolveManagedAgent(n, in.AgentID)
+		if err != nil {
+			return nil, "", ErrNode
+		}
+		if p == nil {
+			if in.SubagentType == "" {
+				in.SubagentType = in.AgentID
+			}
+			in.AgentID = ""
+		}
+	}
+
 	res = &Result{}
 	var pinned string
 	if in.AgentID != "" {
@@ -376,4 +392,10 @@ func orNull(s string) any {
 		return nil
 	}
 	return s
+}
+
+// builtinSubagentTypes is taskSchema.ts's subagent_type enum.
+var builtinSubagentTypes = map[string]bool{
+	"general-purpose": true, "statusline-setup": true, "Explore": true, "Plan": true,
+	"alma-guide": true, "alma-operator": true, "coder": true,
 }

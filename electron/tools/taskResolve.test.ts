@@ -79,4 +79,18 @@ describe('resolveTaskInputs', () => {
         answer({}, 500);
         await expect(resolveTaskInputs({})).rejects.toThrow('Sub-agents are turned off');
     });
+
+    it('takes a built-in subagent type passed as agent_id as subagent_type', async () => {
+        await expect(resolveTaskInputs({ agent_id: 'alma-guide' })).resolves.toEqual({
+            managedAgent: null,
+            subagentType: 'alma-guide',
+            model: undefined,
+            fromCaller: false,
+        });
+        const fetchMock = answer({ result: { subagentType: 'Explore', model: null, fromCaller: false, managedAgent: null } });
+        await resolveTaskInputs({ agent_id: 'Explore', threadId: 't' });
+        const sent = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+        expect(sent.agentId).toBeUndefined();
+        expect(sent.subagentType).toBe('Explore');
+    });
 });

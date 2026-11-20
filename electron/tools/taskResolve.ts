@@ -38,6 +38,20 @@ type GoAnswer = {
     };
 };
 
+/** taskSchema.ts's subagent_type enum. */
+const BUILTIN_SUBAGENT_TYPES = new Set(['general-purpose', 'statusline-setup', 'Explore', 'Plan', 'alma-guide', 'alma-operator', 'coder']);
+
+/**
+ * A model that names a built-in subagent type (alma-guide, Explore, …) as
+ * agent_id meant subagent_type: with no managed profile by that id, the call
+ * runs as that type instead of failing with "unavailable or disabled".
+ */
+export function builtinTypeAsAgentId<T extends { agent_id?: string; subagent_type?: string }>(input: T): T {
+    const id = input.agent_id;
+    if (!id || !BUILTIN_SUBAGENT_TYPES.has(id) || resolveManagedAgentProfile(id)) return input;
+    return { ...input, agent_id: undefined, subagent_type: input.subagent_type || id };
+}
+
 /**
  * Resolves a Task call's inputs: sub-agents switched on, the managed agent
  * behind agent_id, the project boundary, the effective subagent type and
@@ -47,6 +61,7 @@ type GoAnswer = {
  * fallback (or a failed request) this process resolves them.
  */
 export async function resolveTaskInputs(input: TaskResolveInput): Promise<ResolvedTaskInputs> {
+    input = builtinTypeAsAgentId(input);
     const server = goTaskResolve;
     if (server) {
         let out: GoAnswer | null = null;
