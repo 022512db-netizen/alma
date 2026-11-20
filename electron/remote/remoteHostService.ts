@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { databaseService } from '../database-sqlite';
 import type { RemoteHost } from '../database-schema';
-import { shq, remoteCdExpr } from './sshConfig';
+import { shq, remoteCdExpr, splitSshTarget } from './sshConfig';
 
 export type { RemoteHost };
 
@@ -55,7 +55,14 @@ export function getRemoteHost(hostId: string): RemoteHost {
     // A blank name (a row written by another client, or an edit that cleared
     // it) still names the host by its target in every message: an error read
     // 'Remote host ""' (Discord: soulz).
-    return host.name?.trim() ? host : { ...host, name: host.sshTarget };
+    const named = host.name?.trim() ? host : { ...host, name: host.sshTarget };
+    return withTargetPort(named);
+}
+
+function withTargetPort(host: RemoteHost): RemoteHost {
+    const { target, port } = splitSshTarget(host.sshTarget);
+    if (target === host.sshTarget) return host;
+    return { ...host, sshTarget: target, port: port ?? host.port };
 }
 
 /**

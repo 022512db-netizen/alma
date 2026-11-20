@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -357,7 +358,40 @@ func lookupHost(db *sql.DB, id string) (*host, error) {
 	if strings.TrimSpace(h.name) == "" {
 		h.name = h.target // getRemoteHost: a blank name is shown as the target
 	}
+	if t, p := splitSSHTarget(h.target); t != h.target {
+		h.target = t
+		if p > 0 {
+			h.port = float64(p) // what was typed with the host wins over the port field
+		}
+	}
 	return h, nil
+}
+
+var sshTargetPort = regexp.MustCompile(`^(.*?)(?:\[([^\]]+)\]|([^:\[\]]+)):(\d{1,5})$`)
+
+// splitSSHTarget is splitSshTarget(): a port typed into the target
+// ("user@host:2222", "ssh://user@host:2222", an frp-mapped SSH) moves to
+// the port — ssh took "host:2222" as a host name, "Could not resolve
+// hostname" (Discord: Malpl3nalnk). An IPv6 literal keeps its colons
+// unless bracketed ("[::1]:2222").
+func splitSSHTarget(target string) (string, int) {
+	t := strings.TrimSpace(target)
+	if len(t) >= 6 && strings.EqualFold(t[:6], "ssh://") {
+		t = strings.TrimRight(t[6:], "/")
+	}
+	m := sshTargetPort.FindStringSubmatch(t)
+	if m == nil || (m[2] == "" && strings.Count(t, ":") > 1) {
+		return t, 0
+	}
+	p, err := strconv.Atoi(m[4])
+	if err != nil || p <= 0 || p >= 65536 {
+		return t, 0
+	}
+	h := m[3]
+	if m[2] != "" {
+		h = m[2]
+	}
+	return m[1] + h, p
 }
 
 func (s *Service) report(r *http.Request, id string, st marks, info *jsonx.Object) error {

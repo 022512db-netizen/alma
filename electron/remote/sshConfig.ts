@@ -106,3 +106,21 @@ export function remoteCdExpr(remotePath: string): string {
     if (remotePath.startsWith('~/')) return `cd "$HOME"/${shq(remotePath.slice(2))}`;
     return `cd ${shq(remotePath)}`;
 }
+
+/**
+ * Splits a port typed into the target ("user@host:2222", "ssh://user@host:2222"
+ * — the usual way to write an frp-mapped SSH) into the host's port: ssh takes
+ * the whole "host:2222" as a host name and fails with "Could not resolve
+ * hostname" (Discord: Malpl3nalnk). It wins over the port field, which may
+ * hold a default; an IPv6 literal
+ * keeps its colons unless bracketed ("[::1]:2222").
+ */
+export function splitSshTarget(target: string): { target: string; port?: number } {
+    let t = target.trim();
+    if (t.toLowerCase().startsWith('ssh://')) t = t.slice(6).replace(/\/+$/, '');
+    const m = /^(.*?)(?:\[([^\]]+)\]|([^:\[\]]+)):(\d{1,5})$/.exec(t);
+    if (!m || (m[3] !== undefined && t.split(':').length > 2)) return { target: t };
+    const port = Number(m[4]);
+    if (!(port > 0 && port < 65536)) return { target: t };
+    return { target: m[1] + (m[2] ?? m[3]), port };
+}
