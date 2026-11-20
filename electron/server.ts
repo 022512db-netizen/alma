@@ -3311,6 +3311,11 @@ if (GO_TURN_COMPACT_DECIDE_URL) useGoTurnCompactDecide(GO_TURN_COMPACT_DECIDE_UR
 const GO_COMPACT_PERSIST_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_COMPACT_PERSIST_URL) || '';
 delete process.env.ALMA_GO_COMPACT_PERSIST_URL;
 if (GO_COMPACT_PERSIST_URL) useGoCompactPersist(GO_COMPACT_PERSIST_URL, GO_BRIDGE_SECRET);
+// Lifecycle slice C: the finalize window of a Go turn is Go's; a stop of one
+// asks Go first (server-go turns/finwindow.go). ALMA_NODE_TURN_FINALIZE_WINDOW=1
+// on the Go side keeps the window here.
+const GO_TURN_STOP_GATE_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_STOP_GATE_URL) || '';
+delete process.env.ALMA_GO_TURN_STOP_GATE_URL;
 const GO_TURN_ACTIVITY_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_ACTIVITY_URL) || '';
 delete process.env.ALMA_GO_TURN_ACTIVITY_URL;
 if (GO_TURN_ACTIVITY_URL) useGoTurnActivity(GO_TURN_ACTIVITY_URL, GO_BRIDGE_SECRET);
@@ -17331,6 +17336,20 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 }
                 return { generationRequestedAt: prepared.generationRequestedAt, selections: this.postGenSelections(turn, prepared), sideChannel };
             },
+            ...(GO_TURN_STOP_GATE_URL
+                ? {
+                      stopGate: async (turnIds: string[]) => {
+                          const res = await fetch(GO_TURN_STOP_GATE_URL + '/__alma_go/turn/stop-gate', {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': GO_BRIDGE_SECRET },
+                              body: JSON.stringify({ turnIds }),
+                          });
+                          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                          const body = (await res.json()) as { results?: Record<string, string> };
+                          return body.results ?? {};
+                      },
+                  }
+                : {}),
             // go-bridge(turns): B3 — a Go turn's steps reach the trace ledger here
             // (Node's own turns record them from streamTurn's onStepEnd).
             recordTraceSteps: (messageStorageId, steps) => {
@@ -19348,7 +19367,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 // go-bridge(turn-finalize): the steer fold and the claim below read
                 // the live generation; a Go turn writing its finalize ends first, as
                 // Node's own finalizeTurn would have in its one tick.
-                const finalizing = this.goTurnBridge?.finalizingFor(threadId);
+                // Lifecycle slice C: Go decides (goTurnBridge.stopGate).
+                const finalizing = this.goTurnBridge?.stopGate(threadId);
                 if (finalizing) await finalizing;
                 // go-bridge(goal-continue): the Go goal evaluator's next turn
                 // (server-go threadshttp/goal.go), claimed in Go while the thread
@@ -21693,9 +21713,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
     stopGeneration(threadId: string, opts?: { superseded?: boolean }) {
         // go-bridge(turn-finalize): the thread's Go turn is writing its finalize;
         // the stop lands after the finish, where one a moment later would.
-        const finalizing = this.goTurnBridge?.finalizingFor(threadId);
+        // Lifecycle slice C: a live Go turn's stop asks Go first (goTurnBridge.stopGate).
+        const finalizing = this.goTurnBridge?.stopGate(threadId);
         if (finalizing) {
-            console.log(`[Stop] thread ${threadId}: Go turn finalizing — stop deferred until its finish`);
+            console.log(`[Stop] thread ${threadId}: Go turn's stop gate — stop deferred until Go answers`);
             void finalizing.then(() => this.stopGeneration(threadId, opts));
             return;
         }
@@ -23392,7 +23413,8 @@ ${memoryList}`;
     ): Promise<TurnContext> {
         // go-bridge(turn-finalize): a turn that would supersede the thread's Go
         // turn while it writes its finalize starts after that finish instead.
-        const finalizing = this.goTurnBridge?.finalizingFor(threadId);
+        // Lifecycle slice C: Go decides (goTurnBridge.stopGate).
+        const finalizing = this.goTurnBridge?.stopGate(threadId);
         if (finalizing) await finalizing;
         // Track user message ID for snapshot association later (declared here for proper scoping)
         let savedUserMessageId: string | undefined;

@@ -407,6 +407,104 @@ describe('GoTurnBridge', () => {
         expect(h.bridge.finalizingFor('t1')).toBeUndefined();
     });
 
+    describe('lifecycle slice C: the finalize window is Go\'s', () => {
+        const ingredients = () => ({ generationRequestedAt: 5, selections: { autoSelectedSkills: ['s1'] }, sideChannel: { c9: { output: 'x' } } });
+        const gated = () => {
+            const asked: string[][] = [];
+            let answer!: (r: Record<string, string>) => void;
+            let fail!: (e: Error) => void;
+            const stopGate = (ids: string[]) => {
+                asked.push(ids);
+                return new Promise<Record<string, string>>((res, rej) => {
+                    answer = res;
+                    fail = rej;
+                });
+            };
+            return { asked, stopGate, answer: (r: Record<string, string>) => answer(r), fail: (e: Error) => fail(e) };
+        };
+
+        it('the begin carries the ingredients; finalize answers them without a window', async () => {
+            const g = gated();
+            const h = makeHarness({ tools: echoTools(), finalizeIngredients: ingredients, stopGate: g.stopGate });
+            const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+            expect(prep.finalizeWindow).toEqual({ perfOffsetMs: expect.any(Number), generationRequestedAt: 5, selections: { autoSelectedSkills: ['s1'] } });
+            const fin = h.bridge.finalize({ turnId: prep.turnId, toolCallIds: ['c9'], ingredientsOnly: true });
+            expect(fin.body).toEqual({ perfOffsetMs: prep.finalizeWindow.perfOffsetMs, ...ingredients() });
+            expect(h.bridge.finalizingFor('t1')).toBeUndefined();
+            expect(g.asked).toEqual([]);
+        });
+
+        it('a stop asks Go once; stops in the meantime wait on the same answer, then run in their own tick', async () => {
+            const g = gated();
+            const h = makeHarness({ tools: echoTools(), finalizeIngredients: ingredients, stopGate: g.stopGate });
+            const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+            expect(h.bridge.stopGate('t2')).toBeUndefined();
+            const first = h.bridge.stopGate('t1');
+            const second = h.bridge.stopGate('t1');
+            expect(first).toBeInstanceOf(Promise);
+            expect(second).toBeInstanceOf(Promise);
+            expect(g.asked).toEqual([[prep.turnId]]);
+            const order: string[] = [];
+            void first!.then(() => order.push('first'));
+            void second!.then(() => order.push('second'));
+            g.answer({ [prep.turnId]: 'claimed' });
+            await flush();
+            await flush();
+            expect(order).toEqual(['first', 'second']);
+            expect(h.bridge.stopGate('t1')).toBeUndefined();
+            expect(g.asked).toHaveLength(1);
+        });
+
+        it('a failed stop gate lets the stop go ahead', async () => {
+            const g = gated();
+            const h = makeHarness({ tools: echoTools(), finalizeIngredients: ingredients, stopGate: g.stopGate });
+            await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage });
+            const p = h.bridge.stopGate('t1')!;
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+            g.fail(new Error('connection refused'));
+            await p;
+            warn.mockRestore();
+            expect(h.bridge.stopGate('t1')).toBeUndefined();
+        });
+
+        it("a stopped turn is not asked about; Go's own stop marks the turn claimed", async () => {
+            const g = gated();
+            const h = makeHarness({ tools: echoTools(), finalizeIngredients: ingredients, stopGate: g.stopGate, closeToolContext: () => false, settleStoppedRows: () => {} });
+            const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+            await h.bridge.toolContextCloseRoute({ turnId: prep.turnId, reason: 'stop' });
+            expect(h.bridge.stopGate('t1')).toBeUndefined();
+            expect(g.asked).toEqual([]);
+        });
+
+        it("a finish whose finalize Go wrote keeps the thread's stops off until it is out", async () => {
+            const g = gated();
+            const h = makeHarness({ tools: echoTools(), finalizeIngredients: ingredients, stopGate: g.stopGate });
+            const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+            const finish = h.bridge.finish({ turnId: prep.turnId, outcome: { messageStorageId: 't1--m1', uiMessageId: 'm1', allSteps: [], finalizeByGo: { written: true } } });
+            const tail = h.bridge.stopGate('t1');
+            expect(tail).toBeInstanceOf(Promise);
+            expect(g.asked).toEqual([]);
+            let done = false;
+            void tail!.then(() => (done = true));
+            await finish;
+            expect(h.calls.finalizeTurn).toHaveLength(1);
+            await new Promise(r => setImmediate(r));
+            await flush();
+            expect(done).toBe(true);
+            expect(h.bridge.stopGate('t1')).toBeUndefined();
+        });
+
+        it('without the host stop gate (ALMA_NODE_TURN_FINALIZE_WINDOW=1) the window is Node\'s', async () => {
+            const h = makeHarness({ tools: echoTools(), finalizeIngredients: ingredients });
+            const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+            expect(prep.finalizeWindow).toBeUndefined();
+            expect(h.bridge.stopGate('t1')).toBeUndefined();
+            h.bridge.finalize({ turnId: prep.turnId });
+            expect(h.bridge.stopGate('t1')).toBe(h.bridge.finalizingFor('t1'));
+            expect(h.bridge.stopGate('t1')).toBeInstanceOf(Promise);
+        });
+    });
+
     it('runs prepareStepCompaction for a Go turn with its wire state', async () => {
         const seen: any[] = [];
         const h = makeHarness({
@@ -874,8 +972,9 @@ describe('GoTurnBridge B3 (Go-driven turns)', () => {
         };
         const h = makeHarness({ tools: recall });
         const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
-        await h.bridge.tool({ turnId: prep.turnId, toolCallId: 'c1', toolName: 'Recall', input: { q: 'tea' } });
-        await h.bridge.tool({ turnId: prep.turnId, toolCallId: 'c2', toolName: 'Recall', input: { q: 'tea' } });
+        // Lifecycle slice C: the first Recall changed the selections, the second did not.
+        expect(((await h.bridge.tool({ turnId: prep.turnId, toolCallId: 'c1', toolName: 'Recall', input: { q: 'tea' } })).body as any).selectionsChanged).toBe(true);
+        expect(((await h.bridge.tool({ turnId: prep.turnId, toolCallId: 'c2', toolName: 'Recall', input: { q: 'tea' } })).body as any).selectionsChanged).toBeUndefined();
         await h.bridge.finish({
             turnId: prep.turnId,
             capturedError: { message: 'upstream reset', name: 'AI_APICallError' },

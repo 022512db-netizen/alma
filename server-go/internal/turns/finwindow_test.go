@@ -1,0 +1,171 @@
+package turns
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+)
+
+func gateTurn(r *Runner, id string, goWindow bool) *turn {
+	p := &nodebridge.TurnPrepareResponse{TurnID: id}
+	if goWindow {
+		off, at := 1.5, 2.5
+		p.FinalizeWindow = &nodebridge.TurnFinalizeResponse{PerfOffsetMs: &off, GenerationRequestedAt: &at, Selections: json.RawMessage(`{"usedMemories":[]}`)}
+	}
+	t := &turn{r: r, p: p}
+	r.mu.Lock()
+	if r.turns == nil {
+		r.turns = map[string]*turn{}
+	}
+	r.turns[id] = t
+	r.mu.Unlock()
+	return t
+}
+
+// TestStopGate (lifecycle slice C): a stop before the window claims the turn
+// (the window never opens); a stop in the window waits for the finish; a
+// turn Node holds the window for (kill switch) is never claimed.
+func TestStopGate(t *testing.T) {
+	r := &Runner{}
+	if got := r.StopGate("none"); got != StopGateGone {
+		t.Fatalf("unknown turn: %q", got)
+	}
+
+	node := gateTurn(r, "node", false)
+	if got := r.StopGate("node"); got != StopGateClaimed {
+		t.Fatalf("Node's window: %q", got)
+	}
+	if !node.openFinalizeWindow() {
+		t.Fatal("a turn Node holds the window for was claimed")
+	}
+
+	a := gateTurn(r, "a", true)
+	if got := r.StopGate("a"); got != StopGateClaimed {
+		t.Fatalf("before the window: %q", got)
+	}
+	if a.openFinalizeWindow() {
+		t.Fatal("the window opened after a claim")
+	}
+
+	ab := gateTurn(r, "ab", true)
+	ab.mu.Lock()
+	ab.aborted = true
+	ab.mu.Unlock()
+	if ab.openFinalizeWindow() {
+		t.Fatal("the window opened on an aborted turn")
+	}
+
+	b := gateTurn(r, "b", true)
+	if !b.openFinalizeWindow() {
+		t.Fatal("the window did not open")
+	}
+	done := make(chan string, 1)
+	go func() { done <- r.StopGate("b") }()
+	select {
+	case got := <-done:
+		t.Fatalf("the stop did not wait for the window: %q", got)
+	case <-time.After(150 * time.Millisecond):
+	}
+	b.closeFinalizeWindow()
+	b.closeFinalizeWindow() // idempotent
+	select {
+	case got := <-done:
+		if got != StopGateWaited {
+			t.Fatalf("in the window: %q", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stop was not released by the finish")
+	}
+
+	old := finWindowHold
+	finWindowHold = 50 * time.Millisecond
+	defer func() { finWindowHold = old }()
+	c := gateTurn(r, "c", true)
+	c.openFinalizeWindow()
+	if got := r.StopGate("c"); got != StopGateWaited {
+		t.Fatalf("bounded wait: %q", got)
+	}
+}
+
+func TestServeStopGate(t *testing.T) {
+	r := &Runner{}
+	gateTurn(r, "a", true)
+	w := httptest.NewRecorder()
+	r.ServeStopGate(w, httptest.NewRequest(http.MethodPost, StopGatePath, strings.NewReader(`{"turnIds":["a","zz"]}`)))
+	var out struct {
+		Results map[string]string `json:"results"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if out.Results["a"] != StopGateClaimed || out.Results["zz"] != StopGateGone {
+		t.Fatalf("results = %v", out.Results)
+	}
+	w = httptest.NewRecorder()
+	r.ServeStopGate(w, httptest.NewRequest(http.MethodPost, StopGatePath, strings.NewReader(`{}`)))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("empty body: %d", w.Code)
+	}
+}
+
+func TestStopGateChildEnv(t *testing.T) {
+	env := []string{"A=1", StopGateEnv + "=stale"}
+	got := strings.Join(StopGateChildEnv(env, true, "http://x"), " ")
+	if got != "A=1 "+StopGateEnv+"=http://x" {
+		t.Fatalf("on: %s", got)
+	}
+	if got := strings.Join(StopGateChildEnv(env, false, "http://x"), " "); got != "A=1" {
+		t.Fatalf("no go turns: %s", got)
+	}
+	t.Setenv("ALMA_NODE_TURN_FINALIZE_WINDOW", "1")
+	if got := strings.Join(StopGateChildEnv(env, true, "http://x"), " "); got != "A=1" {
+		t.Fatalf("kill switch: %s", got)
+	}
+	t.Setenv("ALMA_NODE_TURN_FINALIZE_WINDOW", "")
+	t.Setenv("ALMA_NODE_TURN_FINALIZE", "1")
+	if got := strings.Join(StopGateChildEnv(env, true, "http://x"), " "); got != "A=1" {
+		t.Fatalf("finalize in Node: %s", got)
+	}
+}
+
+type fakeFinalize struct {
+	reqs []nodebridge.TurnFinalizeRequest
+	resp *nodebridge.TurnFinalizeResponse
+}
+
+func (f *fakeFinalize) TurnFinalize(_ context.Context, req nodebridge.TurnFinalizeRequest) (*nodebridge.TurnFinalizeResponse, error) {
+	f.reqs = append(f.reqs, req)
+	return f.resp, nil
+}
+
+// TestFinalizeIngredients (lifecycle slice C): the begin's ingredients serve
+// unless the row needs a side-channel result or a Node tool changed the
+// selections; then /turn/finalize answers them, ingredients only.
+func TestFinalizeIngredients(t *testing.T) {
+	r := &Runner{}
+	tt := gateTurn(r, "a", true)
+	fb := &fakeFinalize{resp: &nodebridge.TurnFinalizeResponse{Selections: json.RawMessage(`{"x":1}`)}}
+	got, err := tt.finalizeIngredients(context.Background(), fb, &finalizeRow{})
+	if err != nil || len(fb.reqs) != 0 || got == tt.p.FinalizeWindow || *got.PerfOffsetMs != 1.5 || string(got.Selections) != `{"usedMemories":[]}` {
+		t.Fatalf("begin's: %+v %v %v", got, err, fb.reqs)
+	}
+	got, _ = tt.finalizeIngredients(context.Background(), fb, &finalizeRow{toolCallIDs: []string{"c1"}})
+	if len(fb.reqs) != 1 || !fb.reqs[0].IngredientsOnly || fb.reqs[0].ToolCallIDs[0] != "c1" || string(got.Selections) != `{"x":1}` {
+		t.Fatalf("side channel: %+v %+v", got, fb.reqs)
+	}
+	tt.selectionsChanged = true
+	tt.finalizeIngredients(context.Background(), fb, &finalizeRow{})
+	if len(fb.reqs) != 2 {
+		t.Fatalf("stale selections: %+v", fb.reqs)
+	}
+	fb.resp = &nodebridge.TurnFinalizeResponse{Aborted: true}
+	if got, err := tt.finalizeIngredients(context.Background(), fb, &finalizeRow{}); got != nil || err != nil {
+		t.Fatalf("aborted: %+v %v", got, err)
+	}
+}

@@ -618,6 +618,16 @@ type turn struct {
 	approvals       map[string]*jsjson.Object
 	captured        any
 	latestStepInput []ai.ModelMessage
+
+	// lifecycle slice C (finwindow.go): the finalize window, open from
+	// finalizeGo until /turn/finish returned; a stop that came first claims
+	// the turn (stopClaimed) and the window never opens.
+	finWin      chan struct{}
+	finClosed   bool
+	stopClaimed bool
+	// selectionsChanged: a Node tool changed finalizeTurn's selections.
+	selectionsChanged bool
+
 	// sentImages is attempt.sentImages for the images a step sent (Node
 	// set it from the prepared messages; the retry shell reads it).
 	sentImages bool
@@ -793,6 +803,7 @@ func (t *turn) run() {
 		t.finalizeGo(outcome, req.AbortReason)
 	}
 	resp, err := t.r.Bridge.TurnFinish(ctx, req)
+	t.closeFinalizeWindow()
 	t.finishUsageRecord(outcome, resp, err)
 	t.finishArchive(outcome, resp, err)
 	switch {
@@ -1944,6 +1955,9 @@ func (t *turn) execInNode(name string, input any, opts ai.ToolExecutionOptions) 
 	}
 	t.setInjected(resp.InjectedParts)
 	t.mu.Lock()
+	if resp.SelectionsChanged {
+		t.selectionsChanged = true
+	}
 	if len(resp.ModelOutput) > 0 && string(resp.ModelOutput) != "null" {
 		var mo provider.ToolResultOutput
 		if json.Unmarshal(resp.ModelOutput, &mo) == nil {

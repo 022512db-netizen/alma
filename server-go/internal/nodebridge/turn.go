@@ -331,6 +331,12 @@ type TurnPrepareResponse struct {
 	// tool contexts at the first tool that reaches it, so the runner skips
 	// /turn/tool-context/open (internal/turns/runner.go openToolContext).
 	LazyContexts bool `json:"lazyContexts,omitempty"`
+	// FinalizeWindow (lifecycle slice C): Node asks Go before every stop of
+	// this turn (/__alma_go/turn/stop-gate), so the finalize window is Go's;
+	// these are finalizeTurn's ingredients as of the begin (perfOffsetMs,
+	// generationRequestedAt, selections). nil: Node keeps the window
+	// (ALMA_NODE_TURN_FINALIZE_WINDOW=1, or an older Node).
+	FinalizeWindow *TurnFinalizeResponse `json:"finalizeWindow,omitempty"`
 
 	ProviderID            string        `json:"providerId,omitempty"`
 	ModelID               string        `json:"modelId,omitempty"`
@@ -527,6 +533,9 @@ type TurnToolResponse struct {
 	// InjectedParts (B3) is the out-of-band parts queued for the assistant
 	// row ([{afterToolCallId?, part}]).
 	InjectedParts json.RawMessage `json:"injectedParts,omitempty"`
+	// SelectionsChanged (lifecycle slice C): the call changed finalizeTurn's
+	// selections (a Recall added used memories), so the begin's are stale.
+	SelectionsChanged bool `json:"selectionsChanged,omitempty"`
 }
 
 // TurnToolTiming is ToolCallTimingTracker as Go reports it (epoch ms).
@@ -1328,6 +1337,9 @@ type TurnNativeRemoteBash struct {
 type TurnFinalizeRequest struct {
 	TurnID      string   `json:"turnId"`
 	ToolCallIDs []string `json:"toolCallIds"`
+	// IngredientsOnly (lifecycle slice C): the window is Go's; Node only
+	// answers the ingredients (or aborted) and opens no window.
+	IngredientsOnly bool `json:"ingredientsOnly,omitempty"`
 }
 
 // TurnFinalizeResponse: Aborted = the turn was stopped (Go writes nothing,

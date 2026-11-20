@@ -13460,6 +13460,55 @@ go-turn-bridge.ts unchanged on origin/main 7c3560ead).
   nodebridge green; vitest go-turn-bridge + generation-registry +
   threadStateLedger 142 passed; tsc 147.
 
+### The finalize window is Go's (go-bridge(finalize-window)), lifecycle slice C
+
+Ported from Node 6718249da (server.ts and go-turn-bridge.ts; origin/main
+moved to 9b2effe12 meanwhile with no change to either window site).
+
+- **What moved.** Node opened the finalize window (`/turn/finalize`) and
+  deferred every stop of the thread until `/turn/finish` returned. Now
+  every stop of a live Go turn asks Go first (`turns/finwindow.go`
+  `Runner.StopGate`): Go-served stops and supersedes in-process
+  (`genctl.serveStop` / `serveSupersede`), Node's `stopGeneration`, the
+  generate_response steer/claim and prepareTurn's start through
+  `/__alma_go/turn/stop-gate` (`goTurnBridge.stopGate`, one call per
+  turn, later callers wait on the same answer). Go answers `waited` when
+  the window is open (after the finish; bounded at 15 s), else `claimed`
+  (the window never opens: that turn's finalize stays Node's one tick),
+  or `gone`. finalizeTurn's ingredients come with the begin
+  (`finalizeWindow {perfOffsetMs, generationRequestedAt, selections}`);
+  `/turn/finalize` (`ingredientsOnly`, no window) is called only when the
+  row has an unfinished tool part (side channel), a Recall changed the
+  selections (`selectionsChanged` on the tool answer) or the begin had
+  none. Node keeps only the window's tail: from a finish carrying
+  `finalizeByGo` to the end of its broadcasts (`openFinishTail`).
+  `ctFinalizeHold` now holds inside Go's window.
+- **Kill switch.** `ALMA_NODE_TURN_FINALIZE_WINDOW=1` (Go's env): no
+  `ALMA_GO_TURN_STOP_GATE_URL`, no `finalizeWindow` in the begin, Node's
+  window as before; StopGate answers `claimed` without a claim.
+- **Broadcasts.** None added or changed: a stop in the window still lands
+  as the idle reset after the finish.
+- **Contract.** `ct_lifecycle_c_test.go`, `lifecycle-stop-finalize.golden.txt`
+  (recorded in node mode twice, identical): a user stop while the Go turn
+  is held in its finalize window; the turn completes untouched, the stop
+  is the reset after it. With the slice on the log shows one stop-gate
+  wait, no ingredient call to Node and the finalize written in Go; slice
+  off, none of the first two.
+- **Results (2026-11-20).** node: recorded twice, identical. WSL
+  (mac1 and mac2 over their load caps): Lifecycle go ×3 green; the wide
+  set (`TestCtGen|TestCtLifecycle|TestCtTurn|Steer|Goal|Cron|Retry|Stop|
+  Supersede|Delete|BgResume|ToolContext`) green in go, go-proxy, node and
+  go under the kill switch. Wide go log: 2 stop-gate waits, 38 claims, no
+  ingredient call to Node, no window bound hit, no DISAGREES; kill switch:
+  no waits, no DISAGREES. Sabotage: StopGate claiming an open window
+  turns `TestCtLifecycleStopInFinalize` and
+  `TestCtLifecycleSupersedeInFinalize` red (the stop lands in the window).
+  vet green (turns, threads, server, nodebridge, contract); `-race`
+  threads, nodebridge, server green, turns green but for the two
+  stream_long timing bounds on WSL under -race (green without -race);
+  vitest go-turn-bridge + generation-registry + threadStateLedger 148
+  passed; tsc 147.
+
 ### goModelAdmission widened (deepseek, azure, openrouter, moonshot, volcengine, zai-coding-plan, kimi-coding-plan, ollama)
 
 - **What moved.** server.ts `goModelAdmission` admitted only the completions bridge's types (custom, openai, anthropic). It now also admits `GO_ADMISSION_TYPED_PROVIDER_TYPES` (electron/go-subagent-bridge.ts, `goModelAdmissionType`). For these types ai-model.ts's getRawAIModel (a Task's named model) and server.ts's getAIModel (the inherited parent model) build the same object, and Go's `typedModel` (internal/turns/providertypes.go) already builds it for turns. So a Task subagent on one of them runs its model loop in Go (`[Subagent …] runs in Go`), and compaction summarizes with Go's model instead of lending Node's (C9). No Go change.

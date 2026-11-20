@@ -1,0 +1,9 @@
+user stop during the turn's finalize window
+  ws message_added user <id3> parent=-
+  ws thread_generating true
+  ws message_added assistant <id5> parent=<id3>
+  ws generation_completed assistant=<id5> turnEndReason=stop toolCalls=0
+  ws thread_generating false
+  ws thread_generating false reason="reset"
+  row user <id3> stopped=- parts=[text] text=ct-lcc-fin-held ct-hold-finalize
+  row assistant <id5> stopped=- parts=[text:done] text=held reply

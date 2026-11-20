@@ -74,22 +74,40 @@ func (t *turn) finalizeGo(o *nodebridge.TurnOutcome, abortReason string) {
 	ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
 	defer cancel()
 	id := o.MessageStorageID
-	row, err := readFinalizeRow(ctx, db, id)
-	if err != nil {
-		return
-	}
-	resp, err := fb.TurnFinalize(ctx, nodebridge.TurnFinalizeRequest{TurnID: t.p.TurnID, ToolCallIDs: row.toolCallIDs})
-	if err != nil {
-		log.Printf("[turns] turn %s: finalize window: %v (Node finalizes)", t.p.TurnID, err)
-		return
-	}
-	if resp.Aborted {
-		return // stopped: Node's finish answers aborted and finalizes nothing
-	}
-	ctFinalizeHold(t.p)
-	// Re-read inside the window: nothing writes the row now but this.
-	if row, err = readFinalizeRow(ctx, db, id); err != nil {
-		return
+	var (
+		row  *finalizeRow
+		resp *nodebridge.TurnFinalizeResponse
+		err  error
+	)
+	if t.p.FinalizeWindow != nil {
+		// Lifecycle slice C: the window is Go's (finwindow.go).
+		if !t.openFinalizeWindow() {
+			return // a stop claimed the turn first: Node finalizes in its one tick
+		}
+		ctFinalizeHold(t.p)
+		if row, err = readFinalizeRow(ctx, db, id); err != nil {
+			return
+		}
+		if resp, err = t.finalizeIngredients(ctx, fb, row); err != nil || resp == nil {
+			return
+		}
+	} else {
+		if row, err = readFinalizeRow(ctx, db, id); err != nil {
+			return
+		}
+		resp, err = fb.TurnFinalize(ctx, nodebridge.TurnFinalizeRequest{TurnID: t.p.TurnID, ToolCallIDs: row.toolCallIDs})
+		if err != nil {
+			log.Printf("[turns] turn %s: finalize window: %v (Node finalizes)", t.p.TurnID, err)
+			return
+		}
+		if resp.Aborted {
+			return // stopped: Node's finish answers aborted and finalizes nothing
+		}
+		ctFinalizeHold(t.p)
+		// Re-read inside the window: nothing writes the row now but this.
+		if row, err = readFinalizeRow(ctx, db, id); err != nil {
+			return
+		}
 	}
 	written, err := t.finalizeWrite(ctx, db, o, row, resp)
 	if err != nil {
@@ -100,6 +118,31 @@ func (t *turn) finalizeGo(o *nodebridge.TurnOutcome, abortReason string) {
 	}
 	o.FinalizeByGo = &nodebridge.TurnFinalizeByGo{Written: written}
 	log.Printf("[turn-finish] thread %s: finalize of %s written in Go", t.p.ThreadID, id)
+}
+
+// finalizeIngredients (lifecycle slice C) is the begin's ingredients, or
+// Node's answer to /turn/finalize (IngredientsOnly) when the row needs a
+// side-channel result, a Node tool changed the selections, or the begin
+// carried none. nil: the turn was stopped (Node finalizes nothing).
+func (t *turn) finalizeIngredients(ctx context.Context, fb finalizeBridge, row *finalizeRow) (*nodebridge.TurnFinalizeResponse, error) {
+	fw := t.p.FinalizeWindow
+	t.mu.Lock()
+	stale := t.selectionsChanged
+	t.mu.Unlock()
+	if len(row.toolCallIDs) == 0 && !stale && fw.PerfOffsetMs != nil && fw.GenerationRequestedAt != nil {
+		r := *fw
+		return &r, nil
+	}
+	log.Printf("[turns] turn %s: finalize ingredients from Node (tool parts %d, selections changed %v)", t.p.TurnID, len(row.toolCallIDs), stale)
+	resp, err := fb.TurnFinalize(ctx, nodebridge.TurnFinalizeRequest{TurnID: t.p.TurnID, ToolCallIDs: row.toolCallIDs, IngredientsOnly: true})
+	if err != nil {
+		log.Printf("[turns] turn %s: finalize ingredients: %v (Node finalizes)", t.p.TurnID, err)
+		return nil, err
+	}
+	if resp.Aborted {
+		return nil, nil
+	}
+	return resp, nil
 }
 
 // finalizeRow is the assistant row as finalizeTurn's getMessageById reads it.

@@ -172,6 +172,7 @@ type ctlRunner struct {
 	fakeRunner
 	log  *ctlLog
 	live map[string]bool
+	gate map[string]string // StopGate's answers (nil: "claimed")
 }
 
 func (r *ctlRunner) HoldStop(turnID string) (func(), bool) {
@@ -185,6 +186,13 @@ func (r *ctlRunner) HoldStop(turnID string) (func(), bool) {
 
 func (r *ctlRunner) Abort(turnID string) { r.log.add("abort " + turnID) }
 
+func (r *ctlRunner) StopGate(turnID string) string {
+	if r.gate != nil {
+		return r.gate[turnID]
+	}
+	return "claimed"
+}
+
 type ctlHarness struct {
 	svc    *Service
 	up     *websocket.Conn
@@ -193,6 +201,7 @@ type ctlHarness struct {
 	bridge *ctlBridge
 	gen    *genreg.Registry
 	node   *ctlNode
+	runner *ctlRunner
 }
 
 func newCtlHarness(t *testing.T) *ctlHarness {
@@ -219,7 +228,7 @@ func newCtlHarness(t *testing.T) *ctlHarness {
 	}
 	t.Cleanup(func() { c.Close(websocket.StatusNormalClosure, "") })
 	read(t, c) // snapshot
-	return &ctlHarness{svc: svc, up: up, client: c, log: log, bridge: bridge, gen: gen, node: node}
+	return &ctlHarness{svc: svc, up: up, client: c, log: log, bridge: bridge, gen: gen, node: node, runner: runner}
 }
 
 // own makes th1's generation Go turn u1's, as Node's prepare + turn_run do.
@@ -329,6 +338,23 @@ func TestGoServedStopHandedBack(t *testing.T) {
 				t.Fatalf("Go acted on a stop it handed back: %v", evs)
 			}
 		})
+	}
+}
+
+// TestGoServedStopInFinalizeWindow (lifecycle slice C): a stop whose turn
+// finished in its finalize window (the stop gate waited) goes to Node, which
+// resets; Go holds, closes and broadcasts nothing.
+func TestGoServedStopInFinalizeWindow(t *testing.T) {
+	h := newCtlHarness(t)
+	h.runner.gate = map[string]string{"u1": "waited"}
+	h.own(t)
+	h.write(t, `{"type":"stop_generation","data":{"threadId":"th1"}}`)
+	h.log.waitFor(t, "node:message stop_generation")
+	evs := h.log.snapshot()
+	for _, e := range []string{"hold u1", "close u1", "abort u1", "node:broadcast thread_generating"} {
+		if indexOf(evs, e) >= 0 {
+			t.Fatalf("Go acted on a stop in the finalize window (%s): %v", e, evs)
+		}
 	}
 }
 

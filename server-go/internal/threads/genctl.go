@@ -56,7 +56,14 @@ type ControlBridge interface {
 type StopHolder interface {
 	HoldStop(turnID string) (release func(), ok bool)
 	Abort(turnID string)
+	// StopGate (lifecycle slice C, turns/finwindow.go) is asked before the
+	// stop: "waited" = the turn was in its finalize window and has finished
+	// (the stop is Node's idle reset now); "claimed" / "gone" = go ahead.
+	StopGate(turnID string) string
 }
+
+// stopGateWaited is turns.StopGateWaited.
+const stopGateWaited = "waited"
 
 // Controls enables the registry and the Go-served controls.
 type Controls struct {
@@ -263,6 +270,9 @@ func (s *Service) serve(st *clientState, id string, q queued) serveResult {
 // send with "superseded" so Node's prepareTurn starts the new turn without
 // stopping the old one again. false = nothing was done: forward it as is.
 func (s *Service) serveSupersede(st *clientState, id string, q queued, threadID, turnID string) bool {
+	if s.ctl.Runner.StopGate(turnID) == stopGateWaited {
+		return false // it finished in its finalize window: Node's prepareTurn starts the new turn
+	}
 	release, ok := s.ctl.Runner.HoldStop(turnID)
 	if !ok {
 		return false // the runner returned: Node's prepareTurn supersedes as before
@@ -292,6 +302,9 @@ func (s *Service) serveSupersede(st *clientState, id string, q queued, threadID,
 }
 
 func (s *Service) serveStop(st *clientState, threadID, turnID string) bool {
+	if s.ctl.Runner.StopGate(turnID) == stopGateWaited {
+		return false // it finished in its finalize window: Node's stop resets
+	}
 	release, ok := s.ctl.Runner.HoldStop(turnID)
 	if !ok {
 		return false // the runner returned: Node's stop (it resets) runs as before

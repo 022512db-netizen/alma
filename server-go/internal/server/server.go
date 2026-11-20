@@ -211,6 +211,7 @@ type Server struct {
 	goTurns    bool                 // Go streams chat turns (turnsChildEnv)
 	subagents  *turns.Runner        // runs built-in subagent loops (turns.SubagentRunPath); nil while Node does
 	compactor  *turns.Runner        // the manual compact route's compactContext (turns.CompactManualPath); nil while Node does
+	stopGate   *turns.Runner        // lifecycle C: Node's stop gate (turns.StopGatePath); nil while Node holds the finalize window
 	taskMirror *tasks.Mirror        // taskManager's records, pushed by Node (tasks.MirrorPath); read once Ready
 	analysis   *toolanalysis.Bridge // the turns' auto tool selection (toolanalysis.NodeBridgePath)
 	titles     *threadshttp.Service // go-bridge(title): threadshttp.TitleSchedulePath
@@ -293,6 +294,7 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = acpChildEnv(cfg.Child.Env, s.Registry, s.goTurns, cfg.PublicPort) // B102
 	cfg.Child.Env = subagentChildEnv(cfg.Child.Env, s.goTurns, cfg.PublicPort)
 	cfg.Child.Env = turns.CompactManualChildEnv(cfg.Child.Env, s.goTurns, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort)) // C6
+	cfg.Child.Env = turns.StopGateChildEnv(cfg.Child.Env, s.goTurns, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort)) // lifecycle C
 	cfg.Child.Env = tasksChildEnv(cfg.Child.Env, cfg.PublicPort)
 	cfg.Child.Env = toolanalysis.ChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	cfg.Child.Env = toolanalysis.SkillChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
@@ -515,6 +517,9 @@ func New(cfg Config) *Server {
 		}
 		if hasEnv(cfg.Child.Env, turns.CompactManualEnv) {
 			s.compactor = tr
+		}
+		if hasEnv(cfg.Child.Env, turns.StopGateEnv) {
+			s.stopGate = tr
 		}
 		// B24: the registry of running generations; stop / steer of a Go
 		// turn served in Go (threads/genctl.go).
@@ -1191,6 +1196,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.ClaudeSub != nil && r.Method == http.MethodPost && r.URL.Path == claudesub.NodeBridgePath && s.fromNode(r) {
 		s.openDB() // the network settings
 		s.ClaudeSub.ServeNode(w, r)
+		return
+	}
+	if s.stopGate != nil && r.Method == http.MethodPost && r.URL.Path == turns.StopGatePath && s.fromNode(r) {
+		s.stopGate.ServeStopGate(w, r)
 		return
 	}
 	if s.compactor != nil && r.Method == http.MethodPost && r.URL.Path == turns.CompactManualPath && s.fromNode(r) {

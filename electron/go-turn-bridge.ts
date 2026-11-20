@@ -169,6 +169,14 @@ export interface GoTurnHost {
         toolCallIds: string[]
     ): { generationRequestedAt: number; selections: Record<string, unknown>; sideChannel: Record<string, unknown> };
     /**
+     * Lifecycle slice C: Go holds the finalize window (server-go
+     * turns/finwindow.go). Asked before a stop of these live Go turns:
+     * turnId → 'claimed' (the window will not open; stop now), 'waited' (the
+     * turn finished in its window) or 'gone'. Unset = Node holds the window
+     * (ALMA_NODE_TURN_FINALIZE_WINDOW=1 on the Go side).
+     */
+    stopGate?(turnIds: string[]): Promise<Record<string, string>>;
+    /**
      * B10: the system proxy (network.proxy type 'system') Node's dispatcher
      * would use for this URL — a proxy URL, or null to go direct.
      */
@@ -389,6 +397,10 @@ interface BridgedTurn {
     finalizing?: Promise<void>;
     /** Ends the finalize window (after the finish, or FINALIZE_HOLD_MS). */
     endFinalizing?: () => void;
+    /** Lifecycle slice C: Go answered a stop gate for this turn (or Go itself is serving its stop). */
+    stopClaimed?: boolean;
+    /** Lifecycle slice C: the stop gate in flight; later stops wait on the same answer, in order. */
+    stopGateP?: Promise<void>;
 }
 
 /** C3: a compaction parked on the summary call Go makes. */
@@ -1088,6 +1100,10 @@ export class GoTurnBridge {
                 // go-bridge(tool-context-lazy): every Node tool entry opens the
                 // contexts at its first call (openContexts), so Go need not open them.
                 ...(this.host.openToolContext ? { lazyContexts: true } : {}),
+                // Lifecycle slice C: the finalize window is Go's; finalizeTurn's
+                // ingredients as of now (Go asks /turn/finalize only for a
+                // side-channel result or selections a tool changed).
+                ...(this.host.stopGate && this.host.finalizeIngredients ? { finalizeWindow: this.beginIngredients(bt) } : {}),
                 retryReplacementStorageId: attempt.retryReplacementStorageId,
                 workspacePath: turn.workspacePath,
                 workspaceHostId: turn.workspaceHostId,
@@ -1165,7 +1181,12 @@ export class GoTurnBridge {
             }
             const decision = bt.approvalDecisions.get(toolCallId);
             if (decision) answer.approvalDecision = toWire(decision);
-            if (toolName === 'Recall') recordRecalledMemories(bt.prepared, output);
+            if (toolName === 'Recall') {
+                const before = bt.prepared.usedMemories.length;
+                recordRecalledMemories(bt.prepared, output);
+                // Lifecycle slice C: the begin's selections are stale now.
+                if (bt.prepared.usedMemories.length !== before) answer.selectionsChanged = true;
+            }
             const injected = this.host.injectedParts?.(bt.attempt);
             if (injected && injected.length > 0) answer.injectedParts = toWire(injected);
             return { status: 200, body: answer };
@@ -1604,6 +1625,10 @@ export class GoTurnBridge {
         if (!isRecord(body.outcome) && body.error === undefined) return { status: 400, body: { error: 'outcome or error is required' } };
         const bt = this.turns.get(body.turnId);
         if (!bt) return { status: 404, body: { error: 'unknown turn' } };
+        // Lifecycle slice C: Go wrote the finalize and held its window until
+        // now; from here to the end of finalizeTurn's broadcasts the window's
+        // tail is Node's (finishTurn drops the turn, so no stop gate would ask).
+        if (this.host.stopGate && isRecord(body.outcome) && isRecord(body.outcome.finalizeByGo) && !bt.endFinalizing) this.openFinishTail(bt);
         try {
             return await this.finishTurn(bt, body);
         } finally {
@@ -1630,6 +1655,18 @@ export class GoTurnBridge {
         const toolCallIds = Array.isArray(body.toolCallIds) ? body.toolCallIds.filter((x): x is string => typeof x === 'string') : [];
         const ingredients = this.host.finalizeIngredients(bt.turn, bt.prepared, toolCallIds);
         this.touch(bt);
+        // Lifecycle slice C: Go holds the window; only the ingredients.
+        if (body.ingredientsOnly === true) return { status: 200, body: { perfOffsetMs: bt.perfOffsetMs, ...ingredients } };
+        this.openFinishTail(bt);
+        return { status: 200, body: { perfOffsetMs: bt.perfOffsetMs, ...ingredients } };
+    }
+
+    /**
+     * Opens Node's finalize window for bt (until the finish has returned, or
+     * FINALIZE_HOLD_MS): every stop of the thread waits for it. Lifecycle
+     * slice C opens only its tail here, at the finish.
+     */
+    private openFinishTail(bt: BridgedTurn): void {
         const threadId = bt.turn.threadId;
         let resolve!: () => void;
         const finalizing = new Promise<void>(r => (resolve = r));
@@ -1650,12 +1687,67 @@ export class GoTurnBridge {
         bt.finalizing = finalizing;
         bt.endFinalizing = end;
         this.finalizingThreads.set(threadId, finalizing);
-        return { status: 200, body: { perfOffsetMs: bt.perfOffsetMs, ...ingredients } };
     }
 
     /** go-bridge(turn-finalize): the finalize window of the thread's Go turn, if one is open. */
     finalizingFor(threadId: string): Promise<void> | undefined {
         return this.finalizingThreads.get(threadId);
+    }
+
+    /** Lifecycle slice C: finalizeTurn's ingredients for the begin body (no side channel). */
+    private beginIngredients(bt: BridgedTurn): Record<string, unknown> {
+        const { generationRequestedAt, selections } = this.host.finalizeIngredients!(bt.turn, bt.prepared, []);
+        return { perfOffsetMs: bt.perfOffsetMs, generationRequestedAt, selections };
+    }
+
+    /**
+     * What a stop of the thread (or a turn that would supersede or steer into
+     * its generation) waits for first; undefined = go ahead now.
+     *
+     * Lifecycle slice C: Go decides. Each live Go turn of the thread not yet
+     * claimed is asked once (/turn/stop-gate): Go either claims it (its
+     * finalize window never opens, so its finalize stays Node's one tick) or
+     * answers once the turn, already in its window, has finished — the stop
+     * then lands where one just after the finish would, as before. Every
+     * caller in the meantime waits on the same answer, so stops keep their
+     * order; after it they find the turn claimed (or gone) and run in their
+     * own tick. A finish whose finalize Go wrote keeps stops off until its
+     * broadcasts are out (the tail of the window, finalizingThreads).
+     * Without the host's stopGate (the kill switch) Node's window is this.
+     */
+    stopGate(threadId: string): Promise<void> | undefined {
+        const tail = this.finalizingThreads.get(threadId);
+        if (!this.host.stopGate) return tail;
+        const pending: Promise<void>[] = tail ? [tail] : [];
+        const ask: BridgedTurn[] = [];
+        for (const bt of this.turns.values()) {
+            // A turn in its finish tail is covered by `tail`.
+            if (bt.turn.threadId !== threadId || bt.aborted || bt.controller.signal.aborted || bt.finalizing) continue;
+            if (bt.stopGateP) pending.push(bt.stopGateP);
+            else if (!bt.stopClaimed) ask.push(bt);
+        }
+        if (ask.length > 0) {
+            const gate = this.host
+                .stopGate(ask.map(bt => bt.id))
+                .then(
+                    results => {
+                        for (const bt of ask) {
+                            if (results[bt.id] === 'waited') console.log(`[Stop] thread ${threadId}: Go turn ${bt.id} finished in its finalize window — stop lands after it`);
+                        }
+                    },
+                    err => console.warn(`[GoTurn] stop gate (thread ${threadId}) failed — stopping now:`, err)
+                )
+                .then(() => {
+                    for (const bt of ask) {
+                        bt.stopClaimed = true;
+                        bt.stopGateP = undefined;
+                    }
+                });
+            for (const bt of ask) bt.stopGateP = gate;
+            pending.push(gate);
+        }
+        if (pending.length === 0) return undefined;
+        return pending.length === 1 ? pending[0] : Promise.all(pending).then(() => undefined);
     }
 
     private async finishTurn(bt: BridgedTurn, body: Record<string, unknown>): Promise<BridgeResponse> {
@@ -1906,7 +1998,10 @@ export class GoTurnBridge {
      * finds the turn gone (stopped:false: Go hands it to Node, which resets).
      */
     async toolContextCloseRoute(body: unknown): Promise<BridgeResponse> {
-        const finalizing = isRecord(body) && typeof body.turnId === 'string' && body.settle !== true ? this.turns.get(body.turnId)?.finalizing : undefined;
+        const bt = isRecord(body) && typeof body.turnId === 'string' && body.settle !== true ? this.turns.get(body.turnId) : undefined;
+        // Lifecycle slice C: Go's stop gate claimed the turn before serving this.
+        if (bt && this.host.stopGate) bt.stopClaimed = true;
+        const finalizing = bt?.finalizing;
         if (finalizing) await finalizing;
         return this.toolContextClose(body);
     }
@@ -2043,6 +2138,7 @@ export class GoTurnBridge {
         for (const bt of [...this.turns.values()]) {
             if (!bt.aborted && this.host.ownsThread(bt.turn)) {
                 if (reason) console.log(`[GoTurn] thread ${bt.turn.threadId}: turn ${bt.id} stopped (${reason})`);
+                bt.stopClaimed = true; // the Go bridge is gone: no stop gate to ask
                 this.host.stopGeneration(bt.turn.threadId);
             }
             this.drop(bt);
@@ -2081,6 +2177,7 @@ export class GoTurnBridge {
             console.warn(`[GoTurn] turn ${bt.id} (thread ${bt.turn.threadId}) idle for ${this.idleTimeoutMs}ms — stopping it`);
             // A stuck Go stream must not leave the thread generating: stop it the way the
             // Stop button does when this turn still owns the thread, else just cut it loose.
+            bt.stopClaimed = true; // the Go side is stuck: no stop gate to ask
             if (this.host.ownsThread(bt.turn)) this.host.stopGeneration(bt.turn.threadId);
             else bt.controller.abort();
         }
