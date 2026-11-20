@@ -74,6 +74,9 @@ describe('slash commands Claude Code runs itself (Discord: lazyeo)', () => {
         expect(claudeLocalCommand(pane('claude'), '/status')).toBe('status');
         expect(claudeLocalCommand(pane('claude'), '  /Cost  ')).toBe('cost');
         expect(claudeLocalCommand(pane('claude'), '/compact keep the plan')).toBeNull();
+        // Claude Code's names for /clear: the new session records them as /clear.
+        expect(claudeLocalCommand(pane('claude'), '/new')).toBeNull();
+        expect(claudeLocalCommand(pane('claude'), '/reset')).toBeNull();
         expect(claudeLocalCommand(pane('claude'), '/Users/me/notes.md says hi')).toBeNull();
         expect(claudeLocalCommand(pane('claude'), 'hello')).toBeNull();
         expect(claudeLocalCommand(pane('codex'), '/status')).toBeNull();

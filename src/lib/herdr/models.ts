@@ -149,7 +149,8 @@ export function commandShowsOnScreen(p: HerdrPane, message: string): boolean {
  * Claude Code's commands that become a turn, or start a new session, and so
  * always land in the transcript; the chat never stands in for them.
  */
-const CLAUDE_RECORDED_COMMANDS = new Set(['compact', 'clear', 'init', 'review', 'security-review', 'pr-comments', 'exit', 'quit']);
+// /new and /reset are Claude Code's names for /clear, which the new session's transcript records as /clear.
+const CLAUDE_RECORDED_COMMANDS = new Set(['compact', 'clear', 'new', 'reset', 'init', 'review', 'security-review', 'pr-comments', 'exit', 'quit']);
 
 /**
  * The slash command a message to Claude Code is ("status" for "/status"),

@@ -136,7 +136,9 @@ func (p ChatPane) ConversationTitle() string {
 var (
 	reShowsOnScreen = regexp.MustCompile(`(?i)^/[a-z][\w:.-]*(\s|$)`)
 	reLocalCommand  = regexp.MustCompile(`(?i)^/([a-z][\w:.-]*)(?:\s|$)`)
-	claudeRecorded  = map[string]bool{"compact": true, "clear": true, "init": true, "review": true, "security-review": true, "pr-comments": true, "exit": true, "quit": true}
+	// /new and /reset are Claude Code's names for /clear, which the new
+	// session's transcript records as /clear.
+	claudeRecorded = map[string]bool{"compact": true, "clear": true, "new": true, "reset": true, "init": true, "review": true, "security-review": true, "pr-comments": true, "exit": true, "quit": true}
 )
 
 // CommandShowsOnScreen is commandShowsOnScreen.

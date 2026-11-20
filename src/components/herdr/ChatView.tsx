@@ -104,8 +104,8 @@ export function ChatView({
     // Claude Code keeps /status, /cost and /help out of the transcript: the
     // chat shows such a command itself, until the transcript has it.
     const [echoes, setEchoes] = useState<LocalCommandEcho[]>([]);
-    const latest = useRef({ transcript, queued });
-    latest.current = { transcript, queued };
+    const latest = useRef({ transcript, queued, session: `${pane.id}\0${pane.sessionID}` });
+    latest.current = { transcript, queued, session: `${pane.id}\0${pane.sessionID}` };
     useEffect(() => setEchoes([]), [pane.id, pane.sessionID]);
     const items = useMemo(() => withCommandEchoes(transcript, queued, echoes), [transcript, queued, echoes]);
     const echoTimers = useRef<number[]>([]);
@@ -113,7 +113,7 @@ export function ChatView({
     const echoIfUnrecorded = (message: string) => {
         const name = claudeLocalCommand(pane, message);
         if (!name) return;
-        const { transcript: atSend, queued: queuedAtSend } = latest.current;
+        const { transcript: atSend, queued: queuedAtSend, session } = latest.current;
         const echo: LocalCommandEcho = {
             id: `local-command:${Date.now()}:${name}`,
             name,
@@ -126,6 +126,8 @@ export function ChatView({
         const timer = window.setTimeout(() => {
             const now = latest.current;
             if (commandCount(now.transcript, now.queued, name) > echo.countAtSend) return;
+            // The pane moved to another session meanwhile (/resume): the command is the old one's.
+            if (now.session !== session) return;
             setEchoes(list => [...list, echo]);
         }, ECHO_AFTER_MS);
         echoTimers.current.push(timer);
@@ -322,8 +324,8 @@ export function ChatView({
                   : phase.code === 'remote_unavailable'
                     ? t('herdr.chat.remoteUnavailable', { name: agent })
                     : phase.code === 'unsupported_agent'
-                    ? t('herdr.chat.unsupportedAgent', { name: agent })
-                    : t('herdr.chat.noTranscript')
+                      ? t('herdr.chat.unsupportedAgent', { name: agent })
+                      : t('herdr.chat.noTranscript')
             : null;
 
     return (

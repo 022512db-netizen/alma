@@ -568,10 +568,17 @@ func (a *App) hdcEchoIfUnrecorded(s *hdcState, ps *hdcPaneSt, message string) {
 		Text: strings.TrimSpace(message), AfterID: after, CountAtSend: herdr.CommandCount(st.Items, st.Queued, name), Time: time.Now(),
 	}
 	store := s.store
+	session := pane.ID + "\x00" + pane.SessionID
 	time.AfterFunc(hdcEchoAfter, func() {
 		a.update(func() {
 			now := store.State()
 			if herdr.CommandCount(now.Items, now.Queued, name) > echo.CountAtSend {
+				return
+			}
+			// The pane moved to another session meanwhile (/resume): the
+			// command is the old session's, and an echo placed in the new
+			// one stayed below everything said there.
+			if p := ps.sel.Pane; now.Generation != st.Generation || p.ID+"\x00"+p.SessionID != session {
 				return
 			}
 			ps.echoes = append(ps.echoes, echo)
