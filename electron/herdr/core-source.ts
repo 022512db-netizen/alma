@@ -92,9 +92,10 @@ const TYPED_RECENTLY_MS = 4_000;
 /** Agents that open on a question (Claude's and Codex's "do you trust this folder?") before any turn. */
 const FIRST_SCREEN_AGENTS = new Set(['claude', 'codex']);
 
-function statMtime(file: string): number | null {
+function statFile(file: string): { mtime: number; size: number } | null {
     try {
-        return fs.statSync(file).mtimeMs;
+        const st = fs.statSync(file);
+        return { mtime: st.mtimeMs, size: st.size };
     } catch {
         return null;
     }
@@ -343,8 +344,14 @@ export class HerdrCoreSource {
     private processDirsAsked = 0;
     /** When text was last typed into each terminal, by address. */
     private typedAt = new Map<string, number>();
-    /** Each terminal's turn as its agent's transcript tells it, where hc reports no status. */
-    private turns = new Map<string, { file: string; mtime: number; turn: Turn | null; state: string | null; since: number }>();
+    /**
+     * Each terminal's turn as its agent's transcript tells it, where hc
+     * reports no status, read again when the file changes. `written` is
+     * when it was last seen to: Windows leaves the mtime of a file a program
+     * holds open where it was (Codex's rollout kept its creation time while
+     * it grew), so a growing size counts too.
+     */
+    private turns = new Map<string, { file: string; mtime: number; size: number; written: number; turn: Turn | null; state: string | null; since: number }>();
     /** Transcript files found, by agent and session. */
     private transcripts = new Map<string, { file: string; at: number }>();
     /** Terminals whose screen asks the person to allow something, and when each screen was last read. */
@@ -1094,8 +1101,8 @@ export class HerdrCoreSource {
             const read = agent ? TURN_READERS[agent] : undefined;
             const session = agent && read ? this.sessionOf(t, agent) : null;
             const file = session && agent ? this.transcriptFile(agent, session, t.foreground?.cwd || t.cwd || undefined) : null;
-            const mtime = file ? statMtime(file) : null;
-            if (agent && mtime === null && FIRST_SCREEN_AGENTS.has(agent)) {
+            const st = file ? statFile(file) : null;
+            if (agent && st === null && FIRST_SCREEN_AGENTS.has(agent)) {
                 // No turn yet: the agent may be on its first screen, asking
                 // whether to trust the folder. That waits on the person, so
                 // Chat offers its choices; a task typed at it would answer it.
@@ -1109,11 +1116,14 @@ export class HerdrCoreSource {
                 }
                 continue;
             }
-            if (!agent || !read || !file || mtime === null) continue;
+            if (!agent || !read || !file || st === null) continue;
             kept.add(t.address);
             let entry = this.turns.get(t.address);
-            if (!entry || entry.file !== file || entry.mtime !== mtime) {
-                entry = { file, mtime, turn: read(tailLines(file)), state: entry?.file === file ? entry.state : null, since: entry?.since ?? 0 };
+            if (!entry || entry.file !== file || entry.mtime !== st.mtime || entry.size !== st.size) {
+                // Seen to change since the last look: written about now,
+                // whatever the mtime says.
+                const written = entry?.file === file ? Math.max(st.mtime, now) : st.mtime;
+                entry = { file, ...st, written, turn: read(tailLines(file)), state: entry?.file === file ? entry.state : null, since: entry?.since ?? 0 };
                 this.turns.set(t.address, entry);
             }
             if (!entry.turn) continue;
@@ -1138,10 +1148,10 @@ export class HerdrCoreSource {
                 const idleAt = this.claudeIdleAt(t, session.value);
                 if (idleAt !== null && entry.turn.at !== undefined && idleAt >= entry.turn.at) state = 'done';
             }
-            if (state === 'done' && mtime < this.startedAt) state = 'idle';
+            if (state === 'done' && entry.written < this.startedAt) state = 'idle';
             // A tool that hasn't answered for a moment may be waiting to be allowed.
             if (entry.turn.asks) state = 'blocked';
-            else if (state === 'working' && entry.turn.toolPending && now - mtime > 1_500) {
+            else if (state === 'working' && entry.turn.toolPending && now - entry.written > 1_500) {
                 this.readScreen(t.address);
                 if (this.asking.get(t.address)) state = 'blocked';
             } else this.asking.delete(t.address);

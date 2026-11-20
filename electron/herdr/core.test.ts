@@ -822,6 +822,33 @@ describe('HerdrCoreSource', () => {
             expect(await statusOf()).toBe('done');
         });
 
+        it('reads the turn again when the transcript grows with its mtime where it was, as Windows leaves a file a program holds open (X: Suxinnai_)', async () => {
+            // Codex holds its rollout open on Windows: lines are added while
+            // the mtime keeps the file's creation time, and the status stayed
+            // "working" with an approval on screen, so Chat never asked.
+            const at = ago(10_000);
+            write({ type: 'user', message: { role: 'user', content: 'fix it' } });
+            fs.utimesSync(file, at, at);
+            expect(await statusOf()).toBe('working');
+            write(
+                { type: 'user', message: { role: 'user', content: 'fix it' } },
+                {
+                    type: 'assistant',
+                    message: { role: 'assistant', stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'q1', name: 'AskUserQuestion', input: {} }] },
+                }
+            );
+            fs.utimesSync(file, at, at);
+            expect(await statusOf()).toBe('blocked');
+            write(
+                { type: 'user', message: { role: 'user', content: 'fix it' } },
+                { type: 'assistant', message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'Fixed.' }] } },
+                { type: 'system', subtype: 'turn_duration' }
+            );
+            fs.utimesSync(file, at, at);
+            // Seen to change while Alma watched: done, not a turn from before.
+            expect(await statusOf()).toBe('done');
+        });
+
         it('is idle for a turn that ended before Alma was watching', async () => {
             write({ type: 'system', subtype: 'turn_duration' });
             fs.utimesSync(file, ago(3_600_000), ago(3_600_000));
