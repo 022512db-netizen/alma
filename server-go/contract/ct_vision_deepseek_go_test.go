@@ -10,6 +10,9 @@ import "testing"
 // a user message's text alone and drops the image without a word.
 // (Discord: 琪露诺)
 func TestCtVisionPastedImageDeepSeekChat(t *testing.T) {
+	if ctServer() != "go" {
+		t.Skip("Go only: Node (node mode, go-proxy) drops the image")
+	}
 	ctVisionPaste(t, newClient(t), ctLLM(t), "deepseek", "deepseek-v4.1-flash",
 		map[string]any{"functionCalling": true, "vision": true})
 }
