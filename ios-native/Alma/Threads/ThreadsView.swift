@@ -865,7 +865,11 @@ struct ThreadsView: View {
             .frame(maxWidth: .infinity)
             // Rows scroll under this band. Kept inside the safe area:
             // a background that spills upward would cover the title.
-            .background(split ? .clear : personalHomeShown ? Theme.Personal.page : Theme.Surface.background, ignoresSafeAreaEdges: [])
+            // Beside the Duo's rail it fills the bar strip above and the
+            // column by the rail too: there the system's scroll edge
+            // effect, left showing around the band, came out a lighter
+            // grey than the list, with rows blurring through it.
+            .background(split ? .clear : personalHomeShown ? Theme.Personal.page : Theme.Surface.background, ignoresSafeAreaEdges: rail && !split ? [.top, .trailing] : [])
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { listTop = $0 }
         }
         .sheet(isPresented: $showSettings) { SettingsView() }

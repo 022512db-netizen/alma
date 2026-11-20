@@ -2587,8 +2587,15 @@ struct RailProbe: UIViewRepresentable {
             // the list column on the left is a plain sidebar: it keeps the
             // sidebar's margins, or its rows touch the screen's left edge.
             let right = convert(bounds, to: window).maxX
-            let value = insets.right > 40 && insets.left < 1
+            var value = insets.right > 40 && insets.left < 1
                 && right >= window.bounds.width - insets.right - 1
+            #if DEBUG
+            // ALMA_DEV_RAIL: a phone simulator turned sideways (the island
+            // leaves a safe area on both sides) laid out as the Duo's rail.
+            if ProcessInfo.processInfo.environment["ALMA_DEV_RAIL"] != nil {
+                value = insets.right > 40 && right >= window.bounds.width - insets.right - 1
+            }
+            #endif
             // Mid-slide (a page pushed over this one, or popped off it) the
             // edge stops short of the rail for a moment: that is not the
             // rail going away. Reporting it swapped the rail's buttons for
