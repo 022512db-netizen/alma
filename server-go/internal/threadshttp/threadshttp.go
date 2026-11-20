@@ -51,6 +51,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/toolgen"
 )
 
 // Group is the route group's kill-switch name.
@@ -103,6 +104,9 @@ type Service struct {
 	// Titles (go-bridge(title)) runs auto titles and regenerate-title; nil
 	// = both stay in Node.
 	Titles *Titles
+	// Slugs (turn begin S1) generates a first turn's session-workspace
+	// slug; nil = Node does.
+	Slugs *toolgen.Service
 	// Goals (go-bridge(goal)) runs a goal's end-of-turn evaluation; nil =
 	// it stays in Node.
 	Goals *Goals

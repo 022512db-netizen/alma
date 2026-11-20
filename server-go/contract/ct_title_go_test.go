@@ -178,6 +178,10 @@ func TestCtTitle(t *testing.T) {
 		if res["title"] != want || len(res) != 1 {
 			t.Fatalf("regenerate %v", res)
 		}
+		// The broadcast comes on the socket, not with the answer: wait for it.
+		ws.waitFor(mark, 10*time.Second, "title_generated", func(m map[string]any) bool {
+			return m["type"] == "title_generated" && dig(m, "data", "id") == tid
+		})
 		got := titleEvents(ws, mark, tid)
 		exp := []string{
 			`title_generating {"id":"` + tid + `","isGeneratingTitle":true}`,
@@ -224,6 +228,9 @@ func TestCtTitle(t *testing.T) {
 		if res["title"] != mine {
 			t.Fatalf("regenerate after a rename %v", res)
 		}
+		ws.waitFor(mark, 10*time.Second, "title_generating false", func(m map[string]any) bool {
+			return m["type"] == "title_generating" && dig(m, "data", "id") == tid && dig(m, "data", "isGeneratingTitle") == false
+		})
 		got = titleEvents(ws, mark, tid)
 		exp = []string{
 			`title_generating {"id":"` + tid + `","isGeneratingTitle":true}`,
@@ -243,6 +250,9 @@ func TestCtTitle(t *testing.T) {
 		if bad["error"] != "No title came back; check the tool model in Settings" {
 			t.Fatalf("502 body %v", bad)
 		}
+		ws.waitFor(mark, 10*time.Second, "title_generating false", func(m map[string]any) bool {
+			return m["type"] == "title_generating" && dig(m, "data", "id") == tid && dig(m, "data", "isGeneratingTitle") == false
+		})
 		got = titleEvents(ws, mark, tid)
 		if strings.Join(got, "\n") != strings.Join(exp, "\n") {
 			t.Fatalf("502 broadcasts\n%s", strings.Join(got, "\n"))

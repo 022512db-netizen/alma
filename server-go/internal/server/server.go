@@ -216,6 +216,7 @@ type Server struct {
 	taskMirror *tasks.Mirror        // taskManager's records, pushed by Node (tasks.MirrorPath); read once Ready
 	analysis   *toolanalysis.Bridge // the turns' auto tool selection (toolanalysis.NodeBridgePath)
 	titles     *threadshttp.Service // go-bridge(title): threadshttp.TitleSchedulePath
+	slugs      *threadshttp.Service // turn begin S1: threadshttp.SlugPath
 	goals      *threadshttp.Service // go-bridge(goal): threadshttp.GoalNodePath
 	imageGen   *threadshttp.Service // go-bridge(imagegen): threadshttp.ImageGenPath
 	memories   *memories.Service    // the turns' memory retrieval too (memories.RetrievalPath)
@@ -267,6 +268,11 @@ func New(cfg Config) *Server {
 		cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, threadshttp.GroupTitle, threadshttp.TitleEnv, cfg.PublicPort)
 	} else {
 		cfg.Child.Env = urlChildEnv(cfg.Child.Env, router.New("off"), threadshttp.GroupTitle, threadshttp.TitleEnv, cfg.PublicPort)
+	}
+	if threadshttp.SlugEnabled() { // ALMA_NODE_GEN_SLUG=1 keeps the slug in Node
+		cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, threadshttp.GroupSlug, threadshttp.SlugEnv, cfg.PublicPort)
+	} else {
+		cfg.Child.Env = urlChildEnv(cfg.Child.Env, router.New("off"), threadshttp.GroupSlug, threadshttp.SlugEnv, cfg.PublicPort)
 	}
 	if threadshttp.GoalEnabled() { // ALMA_NODE_GOAL=1 keeps the goal evaluation in Node
 		cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, threadshttp.GroupGoal, threadshttp.GoalEnv, cfg.PublicPort)
@@ -579,6 +585,10 @@ func New(cfg Config) *Server {
 		if os.Getenv("ALMA_CT_SHADOW_READS") == "1" {
 			ths.ShadowGet = s.Bridge.Get
 		}
+	}
+	if threadshttp.SlugEnabled() && s.Registry.Enabled(threadshttp.GroupSlug) {
+		ths.Slugs = &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}
+		s.slugs = ths
 	}
 	if threadshttp.TitleEnabled() && s.Registry.Enabled(threadshttp.GroupTitle) {
 		ths.Titles = &threadshttp.Titles{Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}}
@@ -1244,6 +1254,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.titles != nil && r.Method == http.MethodPost && r.URL.Path == threadshttp.TitleSchedulePath && s.fromNode(r) {
 		s.openDB()
 		s.titles.ServeTitleSchedule(w, r)
+		return
+	}
+	if s.slugs != nil && r.Method == http.MethodPost && r.URL.Path == threadshttp.SlugPath && s.fromNode(r) {
+		s.openDB()
+		s.slugs.ServeSlug(w, r)
 		return
 	}
 	if s.goals != nil && r.Method == http.MethodPost && r.URL.Path == threadshttp.GoalNodePath && s.fromNode(r) {

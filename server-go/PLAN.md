@@ -14991,6 +14991,78 @@ any mirror insert must be synchronous in the handler anyway.
 
   Remaining calls in go mode after F8 (wide set + TestPlan): personal-host 66, turn/trace 62, turn/task-run 59, cron 51, turn/task 37, plugin-providers 33, turn/steering 27, turn/validate 20, crystal 17, providers-written 14, settings-written 11, turn/bash 9, skills-effect 4, ≤ 2 each for turn/compact, plugins, memory-status, skills-env, rearview/milestone, mcp-state.
 
+### Turn begin: what needs the plugin runtime (2026-11-21, Node 1e16e852b)
+
+A Go turn's begin is Node's `GoTurnBridge.begin` → `prepareTurn` +
+`prepareTurnRequest`. Phase by phase, with what each needs:
+
+| Phase | Plugin runtime? | Go today |
+| --- | --- | --- |
+| supersede gate, settings read | no | stop gate is Go's (slice C) |
+| bg-resume / ephemeral context (platformHint, group chat) | no | — |
+| save the user message + message_added | no | Go's row writes exist (B27/F5) |
+| history load + compaction view (`buildEffectiveMessages`) | no | C5 turn-start compaction |
+| QuickChat Hummingbird live context | no (Electron renderer IPC) | Electron-only, absent from the server |
+| controller + `thread_generating` | no | F1 (Go mints the gid) |
+| artifacts / auto worktree (`gitService.createWorktree`) | no | git exec, not ported |
+| session workspace + **slug** (tool model) | only for a `plugin:` tool model | **S1, below** |
+| workspace snapshot (`snapshotService`, 897 LOC) | no | not ported |
+| thinking binding | no | — |
+| provider config (`providerRegistry.isPluginProvider`) | yes for a `plugin:` chat model | Go builds non-plugin models |
+| MCP servers / skills resolution | no (MCP is Go's B7; skills Go's) | partial |
+| `chat.message.willSend` hook | **yes** — but a no-op without subscribers (`pluginHooks.getHooks(name).length`) | — |
+| tool / memory / skill analysis | no (tool model; plugin tool model → Node) | Go endpoints exist |
+| tool catalog (`getPluginToolsForAISDK`) | **yes** when a plugin registers tools | built-ins Go's |
+| system prompt | no | Go endpoints exist |
+| capabilities / provider options | plugin providers only | Go's for the rest |
+| AI model | plugin providers only | Go's (aiModel) |
+
+So a turn needs the plugin runtime at begin only when (a) the chat or tool
+model is a `plugin:` provider, (b) a plugin subscribes to
+`chat.message.willSend`, or (c) a plugin registers tools. Everything else
+is Node only because the code lives there. Order to port, smallest and
+most independent first: **S1** slug (the only LLM call at begin), **S2**
+snapshot, **S3** auto worktree, **S4** the message save + history view
+(needs the ledger's live-write rules, postmortem/011), then the rest of
+the request build behind one "no plugin touches this turn" check that Go
+asks Node once (hooks + tools + providers), so a plugin-free turn begins
+with no Node work.
+
+### S1: the session-workspace slug is Go's (2026-11-21, Node 1e16e852b)
+
+- **Shape.** prepareTurn's first-turn workspace provisioning asks Go
+  (`POST /__alma_go/turn/slug {text}`, `electron/go-slug.ts`, handed
+  `ALMA_GO_SLUG_URL`) before its own `generateSlugFromUserMessage`. Go
+  (`threadshttp/slug.go`) resolves the tool model (`toolmodel.Resolve`),
+  builds it with toolgen (usage 'tool', no thread), sends Node's
+  instructions with an 8 s deadline, and reads the answer as Node does
+  (trim, one quote off each end, `sanitizeBranchName`, ≥ 2 chars). It
+  answers `{slug}` (null = Node's null → `chat-<id>` folder) or
+  `{fallback}` when nothing was sent (a `plugin:` tool model, a provider
+  type toolgen does not build, a lone surrogate, unreadable settings) and
+  Node runs its own. Divergence: Node leaves a timed-out request running;
+  Go cancels it.
+- **Kill switch.** `ALMA_NODE_GEN_SLUG=1` (or `ALMA_NODE_GEN_OWNER=1`,
+  `ALMA_NODE_GEN_REGISTRY=1`): Go does not hand Node the URL. go-proxy
+  mode (route group `turn-slug` off) keeps it in Node too.
+- **Contract.** New golden `turn-slug.golden.txt` (TestCtTurnSlug,
+  recorded twice in node mode): five first turns — a quoted, non-ASCII
+  answer; a stray quote; a too-short answer; a 400; a title as the hint —
+  each with the tool-model request body, the folder and the workspace
+  name. Go unit tests `TestSlugSanitize`, `TestServeSlugFallback`,
+  `TestSlugEnabled`; vitest `go-slug`.
+- **Validated:** go 77/77 ×2 (one run had a TestCtTitle/regenerate race:
+  the test read the title broadcasts before they arrived on the socket;
+  the test now waits for them, and TestCtTitle+TestCtTurnSlug then went
+  green in node mode and 5/5 in go mode on mac2). DISAGREES 0 everywhere.
+  Go answered the slug in each case it could; `[GoSlug] fallback:
+  unported` once per go run (the provider type toolgen does not build).
+  proxy 76/76, kill switch 77/77, OWNER 77/77, all with no Go slug
+  answers. Bridge calls go 436–439. Sabotage (different instructions)
+  fails TestCtTurnSlug on the golden. vet and -race (threadshttp, server)
+  OK; vitest 180 (go-slug, go-turn-bridge, generation-registry,
+  threadStateLedger); tsc 148.
+
 ### What a Go turn still asks of Node (after F1, go mode, 2026-11-20)
 
 Counted with `ALMA_GO_BRIDGE_TRACE=1` (Node logs one `[GoBridge] call`

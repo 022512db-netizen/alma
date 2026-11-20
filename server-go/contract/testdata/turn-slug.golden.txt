@@ -1,0 +1,30 @@
+== answer
+slug requests: 1
+body: {"input":[{"content":"You name folders. Given a user's chat message, produce a short, descriptive folder name that captures its topic or task.\n\nRules:\n1. Use only lowercase letters (a-z), numbers (0-9), and hyphens (-)\n2. No spaces, underscores, or special characters\n3. 2-5 words, 3-40 characters, kebab-case\n4. If the message is not in English (Chinese, Japanese, etc.), translate the meaning to English first\n5. Capture the core topic/intent; ignore conversational filler and greetings\n6. It is a folder name, not a sentence — no trailing punctuation\n\nExamples:\n- \"你会思考吗？\" → \"can-you-think\"\n- \"帮我写一个 Python 爬虫抓取豆瓣电影\" → \"douban-movie-scraper\"\n- \"Can you fix the login bug?\" → \"fix-login-bug\"\n- \"解释一下量子纠缠\" → \"quantum-entanglement-explainer\"\n- \"写一封辞职信\" → \"resignation-letter\"\n\nOutput ONLY the folder name, nothing else.","role":"system"},{"content":[{"text":"帮我写一个爬虫 TAG","type":"input_text"}],"role":"user"}],"model":"mock-openai"}
+x-session-id: 
+folder: quantum-n-code-name-TAG
+name: 帮我写一个爬虫 TAG
+== quoted-once
+slug requests: 1
+body: {"input":[{"content":"You name folders. Given a user's chat message, produce a short, descriptive folder name that captures its topic or task.\n\nRules:\n1. Use only lowercase letters (a-z), numbers (0-9), and hyphens (-)\n2. No spaces, underscores, or special characters\n3. 2-5 words, 3-40 characters, kebab-case\n4. If the message is not in English (Chinese, Japanese, etc.), translate the meaning to English first\n5. Capture the core topic/intent; ignore conversational filler and greetings\n6. It is a folder name, not a sentence — no trailing punctuation\n\nExamples:\n- \"你会思考吗？\" → \"can-you-think\"\n- \"帮我写一个 Python 爬虫抓取豆瓣电影\" → \"douban-movie-scraper\"\n- \"Can you fix the login bug?\" → \"fix-login-bug\"\n- \"解释一下量子纠缠\" → \"quantum-entanglement-explainer\"\n- \"写一封辞职信\" → \"resignation-letter\"\n\nOutput ONLY the folder name, nothing else.","role":"system"},{"content":[{"text":"name me TAG","type":"input_text"}],"role":"user"}],"model":"mock-openai"}
+x-session-id: 
+folder: TAG
+name: name me TAG
+== too-short
+slug requests: 1
+body: {"input":[{"content":"You name folders. Given a user's chat message, produce a short, descriptive folder name that captures its topic or task.\n\nRules:\n1. Use only lowercase letters (a-z), numbers (0-9), and hyphens (-)\n2. No spaces, underscores, or special characters\n3. 2-5 words, 3-40 characters, kebab-case\n4. If the message is not in English (Chinese, Japanese, etc.), translate the meaning to English first\n5. Capture the core topic/intent; ignore conversational filler and greetings\n6. It is a folder name, not a sentence — no trailing punctuation\n\nExamples:\n- \"你会思考吗？\" → \"can-you-think\"\n- \"帮我写一个 Python 爬虫抓取豆瓣电影\" → \"douban-movie-scraper\"\n- \"Can you fix the login bug?\" → \"fix-login-bug\"\n- \"解释一下量子纠缠\" → \"quantum-entanglement-explainer\"\n- \"写一封辞职信\" → \"resignation-letter\"\n\nOutput ONLY the folder name, nothing else.","role":"system"},{"content":[{"text":"short TAG","type":"input_text"}],"role":"user"}],"model":"mock-openai"}
+x-session-id: 
+folder: chat-ID
+name: short TAG
+== error
+slug requests: 1
+body: {"input":[{"content":"You name folders. Given a user's chat message, produce a short, descriptive folder name that captures its topic or task.\n\nRules:\n1. Use only lowercase letters (a-z), numbers (0-9), and hyphens (-)\n2. No spaces, underscores, or special characters\n3. 2-5 words, 3-40 characters, kebab-case\n4. If the message is not in English (Chinese, Japanese, etc.), translate the meaning to English first\n5. Capture the core topic/intent; ignore conversational filler and greetings\n6. It is a folder name, not a sentence — no trailing punctuation\n\nExamples:\n- \"你会思考吗？\" → \"can-you-think\"\n- \"帮我写一个 Python 爬虫抓取豆瓣电影\" → \"douban-movie-scraper\"\n- \"Can you fix the login bug?\" → \"fix-login-bug\"\n- \"解释一下量子纠缠\" → \"quantum-entanglement-explainer\"\n- \"写一封辞职信\" → \"resignation-letter\"\n\nOutput ONLY the folder name, nothing else.","role":"system"},{"content":[{"text":"error TAG","type":"input_text"}],"role":"user"}],"model":"mock-openai"}
+x-session-id: 
+folder: chat-ID
+name: error TAG
+== title-hint
+slug requests: 1
+body: {"input":[{"content":"You name folders. Given a user's chat message, produce a short, descriptive folder name that captures its topic or task.\n\nRules:\n1. Use only lowercase letters (a-z), numbers (0-9), and hyphens (-)\n2. No spaces, underscores, or special characters\n3. 2-5 words, 3-40 characters, kebab-case\n4. If the message is not in English (Chinese, Japanese, etc.), translate the meaning to English first\n5. Capture the core topic/intent; ignore conversational filler and greetings\n6. It is a folder name, not a sentence — no trailing punctuation\n\nExamples:\n- \"你会思考吗？\" → \"can-you-think\"\n- \"帮我写一个 Python 爬虫抓取豆瓣电影\" → \"douban-movie-scraper\"\n- \"Can you fix the login bug?\" → \"fix-login-bug\"\n- \"解释一下量子纠缠\" → \"quantum-entanglement-explainer\"\n- \"写一封辞职信\" → \"resignation-letter\"\n\nOutput ONLY the folder name, nothing else.","role":"system"},{"content":[{"text":"Folder From Title TAG","type":"input_text"}],"role":"user"}],"model":"mock-openai"}
+x-session-id: 
+folder: from-title-TAG
+name: Folder From Title TAG

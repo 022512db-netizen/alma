@@ -387,6 +387,7 @@ import { shouldAttemptSteerFold } from './generation-routing';
 import { picksNewAutoSelection } from './autoSelectionOrder';
 import { useGoToolAnalysis } from './go-tool-analysis';
 import { goTitleOn, scheduleTitleInGo, useGoTitle } from './go-title';
+import { generateSlugInGo, useGoSlug } from './go-slug';
 import { generateImageInGo, useGoImageGen, type GoImageBranch } from './go-image-gen';
 import { gateSkillTool, searchableBuiltins, turnSkillAllow } from './turn-skill-gate';
 import { useGoSkillAnalysis } from './go-skill-analysis';
@@ -3357,6 +3358,10 @@ if (GO_TURN_PROJECT_URL) useGoTurnProject(GO_TURN_PROJECT_URL, GO_BRIDGE_SECRET)
 const GO_TITLE_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TITLE_URL) || '';
 delete process.env.ALMA_GO_TITLE_URL;
 if (GO_TITLE_URL) useGoTitle(GO_TITLE_URL, GO_BRIDGE_SECRET);
+// Turn begin S1: Go asks the tool model for a session-workspace slug.
+const GO_SLUG_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_SLUG_URL) || '';
+delete process.env.ALMA_GO_SLUG_URL;
+if (GO_SLUG_URL) useGoSlug(GO_SLUG_URL, GO_BRIDGE_SECRET);
 // go-bridge(imagegen): image generation's provider call runs in Go (ALMA_NODE_IMAGE_GEN=1 keeps it here).
 const GO_IMAGE_GEN_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_IMAGE_GEN_URL) || '';
 delete process.env.ALMA_GO_IMAGE_GEN_URL;
@@ -24268,7 +24273,8 @@ ${memoryList}`;
                 let slugOverride: string | undefined;
                 const slugSource = hint.trim();
                 if (slugSource) {
-                    const generated = await this.generateSlugFromUserMessage(slugSource);
+                    const inGo = await generateSlugInGo(slugSource);
+                    const generated = inGo !== undefined ? inGo : await this.generateSlugFromUserMessage(slugSource);
                     if (generated) slugOverride = generated;
                 }
                 provisioned = databaseService.createSessionWorkspace(hint, slugOverride);
