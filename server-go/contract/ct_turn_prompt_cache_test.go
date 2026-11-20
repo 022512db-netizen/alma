@@ -24,6 +24,12 @@ import (
 func TestTurnPromptCache(t *testing.T) {
 	c := newClient(t)
 	llm := ctLLM(t)
+	// Retrieved memories are a text part of their own in the user message, and
+	// the second turn drops them only when they match the first turn's. What
+	// earlier tests left in the memory store decided that, so in a full run
+	// the second message sometimes had a part more and its cache marker moved
+	// (content[1] -> content[2]). The legs read the markers, not memories.
+	ctPatchSettingsUndo(t, c, map[string]any{"memory": map[string]any{"autoRetrieve": false}})
 	var lines []string
 	for _, leg := range []struct {
 		label, typ string
