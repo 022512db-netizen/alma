@@ -213,6 +213,15 @@ export ALMA_TEST_COMPUTER_USE_HELPER=$sandbox/cu/fakecu
 # well-formed /api/herdr-remote/<token>/<host>/… path (no tunnel is ever
 # configured outside Electron: the answer is Node's unknown_host).
 export ALMA_TEST_HERDR_REMOTE_TOKEN=ct-herdr-remote-token_0123456789
+# herdr and herdr-core: the servers look for their sockets under
+# XDG_RUNTIME_DIR, XDG_STATE_HOME and XDG_CONFIG_HOME (core-client.ts,
+# client.ts), not only under HOME. A herdr-core the machine runs (WSL's
+# ubuntu-wsl: /run/user/1000/herdr-core) put the hub online, and the
+# herdr tests that expect herdr_unavailable got a real answer. The sandbox
+# has no herdr.
+mkdir -m 700 "$sandbox/run"
+export XDG_RUNTIME_DIR=$sandbox/run
+unset XDG_STATE_HOME XDG_CONFIG_HOME HERDR_SESSION HERDR_SOCKET_PATH HERDR_SOCKET HC_SOCKET HC_SESSION
 mkdir -p "$sandbox/ghbin"
 export PATH="$sandbox/ghbin:$PATH"
 if curl -fs "http://127.0.0.1:$port/api/health" >/dev/null 2>&1; then
