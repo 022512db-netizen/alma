@@ -12,7 +12,7 @@ struct PRBadge: View {
             .foregroundStyle(tint)
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
-            .background(tint.opacity(0.14), in: Capsule())
+            .background(tint.opacity(pr.state == .merged ? 0.1 : 0.14), in: Capsule())
             .accessibilityLabel(Text(label))
     }
 
@@ -20,7 +20,9 @@ struct PRBadge: View {
 
     static func tint(_ pr: HerdrPR) -> Color {
         switch pr.state {
-        case .merged: return .purple
+        // Merged is done with: a quiet lavender, not the system purple,
+        // which glared next to the titles in a list full of them.
+        case .merged: return merged
         case .closed: return .gray
         case .open:
             if pr.draft { return .gray }
@@ -31,6 +33,12 @@ struct PRBadge: View {
             }
         }
     }
+
+    private static let merged = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.62, green: 0.58, blue: 0.76, alpha: 1)
+            : UIColor(red: 0.47, green: 0.42, blue: 0.64, alpha: 1)
+    })
 
     private var label: String {
         switch pr.state {
