@@ -130,8 +130,8 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 		if pers {
 			a.sbPersonalCard(c, p) // sidebar_personal.go
 		}
-		if len(work) > 0 {
-			a.inboxHeader(c, p, len(work))
+		if len(work)+inbox.extra > 0 {
+			a.inboxHeader(c, p, len(work)+inbox.extra)
 			if inbox.open {
 				for _, ri := range work {
 					if t := a.sbThread(ri); t != nil {

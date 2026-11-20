@@ -68,3 +68,48 @@ func TestSidebarWorkingFold(t *testing.T) {
 		t.Fatal("the Working group outlived its last thread")
 	}
 }
+
+// The open thread's run still shows in Working: opening the running
+// thread kept its row but took the header and spinner away, and opening
+// any other thread brought them back (tangcuyu, Linux, compact sidebar).
+func TestSidebarWorkingCountsOpenThread(t *testing.T) {
+	defer func() { inbox = inboxState{} }()
+	inbox = inboxState{}
+	a, _ := liveApp()
+	now := time.Now().UTC().Format(time.RFC3339)
+	a.threads = append(a.threads, api.Thread{ID: "def", Title: "Default chat", UpdatedAt: now})
+	run := a.current
+	a.generating[run] = true
+	a.sidebarShown = true
+	a.sbTouch()
+	tt := ui.NewTester(a.View, 1200, 800)
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.Find("Working"); !ok {
+		t.Fatal("the open thread is running, but there is no Working header")
+	}
+	if !tt.HasText("Hello") {
+		t.Fatal("the open running thread folded out of sight")
+	}
+	a.current = "def"
+	a.sbTouch()
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.Find("Working"); !ok {
+		t.Fatal("no Working header with another thread open")
+	}
+	a.current = run
+	a.sbTouch()
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.Find("Working"); !ok {
+		t.Fatal("going back to the running thread took the Working header away")
+	}
+	hdr, _ := tt.Find("Working")
+	tt.ClickAt(hdr.X+hdr.W/2, hdr.Y+hdr.H/2)
+	tt.Frame()
+	tt.Frame()
+	if len(inbox.work) != 1 || !tt.HasText("Hello") {
+		t.Fatalf("expanded Working doesn't hold the open running thread (work %v)", inbox.work)
+	}
+}

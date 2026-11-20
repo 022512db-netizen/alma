@@ -1127,13 +1127,17 @@ func line(p Params, text []rune, sl shapedLine, offset int, rtl bool, m lineMetr
 	starts := *buf
 	above, below := m.above, m.below
 	for _, run := range sl.runs {
+		// A run's size is its span's, not its font's: a bitmap fallback
+		// font, as Noto Color Emoji under Pango, describes itself at its
+		// strike's size (109px) whatever size draws it, and a line of
+		// text with an emoji took a line height of 1.5 × 109.
 		runSize := size
+		if k := spanIndex(spans, run.start); k < len(spans) && spans[k].Size > 0 {
+			runSize = spans[k].Size // a span of another size
+		}
 		if f := run.font; f != nil {
 			line.Ascent = max(line.Ascent, f.Ascent)
 			line.Descent = max(line.Descent, f.Descent)
-			if f.Size > 0 {
-				runSize = f.Size // a span of another size
-			}
 			// With a set line height only spans of another size grow
 			// the line, as their inline boxes do; with the font's own,
 			// every font's box counts, fallbacks too.

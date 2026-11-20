@@ -18,11 +18,18 @@ import (
 // The open thread never folds, and a thread that has just stopped stays
 // folded inboxHold longer, so one that goes straight into its next step
 // (a background wake, a queued message) doesn't flicker out and back.
+//
+// The open thread is never hidden by the fold, yet it still counts: while
+// it runs the Working header stays and counts it, and with the group
+// expanded it sits in the group. Without that, opening the running
+// thread took the header (and its spinner) away, and opening any other
+// thread brought it back.
 
 const inboxHold = 2 * time.Second
 
 type inboxState struct {
 	open   bool                 // the group shown expanded
+	extra  int                  // the open thread, working but shown in the list
 	held   map[string]time.Time // stopped working, folded until then
 	folded map[string]bool      // last frame's fold
 	timer  *time.Timer          // redraws when a hold runs out
@@ -34,7 +41,16 @@ var inbox inboxState
 
 // inboxFolds reports whether thread id folds into Working now.
 func (a *App) inboxFolds(id string, now time.Time) bool {
-	if id == "" || id == a.current {
+	if id == a.current {
+		return false
+	}
+	return a.inboxWorking(id, now)
+}
+
+// inboxWorking reports whether thread id belongs in Working, the open
+// thread included.
+func (a *App) inboxWorking(id string, now time.Time) bool {
+	if id == "" {
 		return false
 	}
 	if sbWaitingCounts != nil {
@@ -60,6 +76,7 @@ func (a *App) inboxSplit(rows []int) (work, rest []int) {
 	}
 	now := time.Now()
 	work, rest = st.work[:0], st.rest[:0]
+	st.extra = 0
 	next := map[string]bool{}
 	for _, ri := range rows {
 		if ri < 0 || ri >= len(a.threads) { // a ghost: a deleted row lifting away
@@ -78,6 +95,13 @@ func (a *App) inboxSplit(rows []int) (work, rest []int) {
 		if a.inboxFolds(id, now) {
 			work = append(work, ri)
 			next[id] = true
+		} else if id == a.current && a.inboxWorking(id, now) {
+			if st.open {
+				work = append(work, ri) // expanded: it stays where it was opened
+			} else {
+				rest = append(rest, ri)
+				st.extra++
+			}
 		} else {
 			rest = append(rest, ri)
 		}
