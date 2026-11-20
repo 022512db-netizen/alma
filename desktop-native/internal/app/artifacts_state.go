@@ -376,7 +376,9 @@ func (a *App) artBind(id string) {
 	s.binding = true
 	s.bindTried = time.Now()
 	go func() {
-		th, err := c.Thread(a.ctx, id)
+		// Only the thread's row is read: a window of one message, not
+		// the whole conversation over again on every switch.
+		th, err := c.ThreadWindow(a.ctx, id, 1, "", 0)
 		var wsID string
 		var hidden bool
 		if err == nil && th != nil {

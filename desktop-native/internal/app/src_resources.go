@@ -82,6 +82,86 @@ var (
 	srcWinAbs     = regexp.MustCompile(`^[A-Za-z]:[/\\]`)
 )
 
+// srcHosts are the hosts srcServerURL names; localhost in any case.
+var srcHosts = [...]string{"localhost", "127.0.0.1", "0.0.0.0"}
+
+// srcHostIndex is where in s, from at on, the first of srcHosts starts,
+// or -1.
+func srcHostIndex(s string, at int) int {
+	var next [len(srcHosts)]int
+	return srcNextHost(s, at, &next)
+}
+
+// srcNextHost is srcHostIndex keeping each host's next place in next
+// (0: not looked for yet), so a scan over many lines finds each host's
+// places in one pass instead of looking again past every line.
+func srcNextHost(s string, at int, next *[len(srcHosts)]int) int {
+	best := -1
+	for k, h := range srcHosts {
+		if n := next[k]; n == 0 || (n > 0 && n-1 < at) {
+			i := -1
+			if k == 0 {
+				i = srcFoldIndex(s[at:], h)
+			} else {
+				i = strings.Index(s[at:], h)
+			}
+			if i < 0 {
+				next[k] = -1
+			} else {
+				next[k] = at + i + 1
+			}
+		}
+		if n := next[k]; n > 0 && (best < 0 || n-1 < best) {
+			best = n - 1
+		}
+	}
+	return best
+}
+
+// srcFoldIndex is strings.Index for a lower-case ASCII word, in any case.
+func srcFoldIndex(s, word string) int {
+	first := word[0]
+	set := string([]byte{first, first - 'a' + 'A'})
+	for at := 0; ; {
+		i := strings.IndexAny(s[at:], set)
+		if i < 0 {
+			return -1
+		}
+		i += at
+		if len(s)-i < len(word) {
+			return -1
+		}
+		if strings.EqualFold(s[i:i+len(word)], word) {
+			return i
+		}
+		at = i + 1
+	}
+}
+
+// srcServerURLs is srcServerURL.FindAllString(text, -1), run only over the
+// lines that name a local host. A match holds no whitespace, so none spans
+// two lines; the regexp alone ran its machine over every byte of every
+// Bash output (nothing anchors it), and entering a chat of build logs and
+// test runs took 100 ms and more on that scan (alma-releases#340).
+func srcServerURLs(text string) []string {
+	var out []string
+	var next [len(srcHosts)]int
+	for at := 0; at < len(text); {
+		i := srcNextHost(text, at, &next)
+		if i < 0 {
+			break
+		}
+		ls := strings.LastIndexByte(text[:i], '\n') + 1
+		le := len(text)
+		if j := strings.IndexByte(text[i:], '\n'); j >= 0 {
+			le = i + j
+		}
+		out = append(out, srcServerURL.FindAllString(text[ls:le], -1)...)
+		at = le + 1
+	}
+	return out
+}
+
 // srcToolName is getToolName.
 func srcToolName(pt *api.Part) string {
 	if pt.Type == "dynamic-tool" {
@@ -278,11 +358,16 @@ func (a *App) srcCollectMessage(m *api.Message, ws string) *srcMsgRes {
 			if srcSSH.MatchString(ct) || srcNetDiag.MatchString(ct) {
 				continue
 			}
+			// An output naming no local host has no server URL: skip its
+			// decode and scan (JSON leaves these ASCII words unescaped).
+			if srcHostIndex(string(pt.Output), 0) < 0 {
+				continue
+			}
 			text := srcOutputText(pt.Output)
 			if text == "" {
 				continue
 			}
-			ms := srcServerURL.FindAllString(text, -1)
+			ms := srcServerURLs(text)
 			if len(ms) == 0 {
 				continue
 			}
