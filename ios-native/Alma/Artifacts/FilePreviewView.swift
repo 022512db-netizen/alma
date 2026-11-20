@@ -1,9 +1,11 @@
 // One file from the workspace. Text gets line numbers and highlighting,
 // Markdown renders like a message (source one tap away), images open into
 // the same lightbox as chat images, documents (PDF, Office, iWork) render
-// natively from their bytes. Reloads itself when the Mac reports the file
-// changed.
+// natively from their bytes, HTML and SVG render as pages (source one tap
+// away), audio and video play. Reloads itself when the Mac reports the
+// file changed.
 
+import AVKit
 import PDFKit
 import SwiftUI
 import UIKit
@@ -33,6 +35,10 @@ struct FilePreviewView: View {
     private var isImage: Bool { FileKind.isImage(name) }
     private var isMarkdown: Bool { FileKind.isMarkdown(name) }
     private var isDocument: Bool { FileKind.isDocument(name) }
+    private var isPage: Bool { FileKind.isPage(name) }
+    private var isMedia: Bool { FileKind.isMedia(name) }
+    /// Bumped per load so a rewritten page or clip loads again.
+    @State private var pageRevision = 0
 
     var body: some View {
         Group {
@@ -47,7 +53,11 @@ struct FilePreviewView: View {
             } else if let image {
                 imageBody(image)
             } else if let document {
-                if FileKind.isPDF(name) {
+                if isMedia {
+                    MediaPlayerView(url: document)
+                        .id(documentRevision)
+                        .ignoresSafeArea(edges: .bottom)
+                } else if FileKind.isPDF(name) {
                     PDFDocumentView(url: document)
                         .id(documentRevision)
                         .ignoresSafeArea(edges: .bottom)
@@ -57,7 +67,13 @@ struct FilePreviewView: View {
                         .ignoresSafeArea(edges: .bottom)
                 }
             } else if let content {
-                if content.tooLarge {
+                // The page reads its own bytes (whole, with its assets),
+                // so a file too large for the text preview still renders.
+                if isPage && !showSource {
+                    WorkspacePageView(source: ws, path: path)
+                        .id(pageRevision)
+                        .ignoresSafeArea(edges: .bottom)
+                } else if content.tooLarge {
                     ContentUnavailableView("Too large to preview", systemImage: "doc.zipper",
                                            description: Text(ByteCountFormatter.string(fromByteCount: Int64(content.size), countStyle: .file)))
                 } else if isMarkdown && !showSource {
@@ -76,14 +92,15 @@ struct FilePreviewView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                if isMarkdown, content != nil {
+                if isMarkdown || isPage, content != nil {
                     Button {
                         Haptics.selection()
                         withAnimation(Motion.snappy) { showSource.toggle() }
                     } label: {
-                        Image(systemName: showSource ? "doc.richtext" : "chevron.left.forwardslash.chevron.right")
+                        Image(systemName: !showSource ? "chevron.left.forwardslash.chevron.right"
+                              : FileKind.isHTML(name) ? "globe" : FileKind.isSVG(name) ? "photo" : "doc.richtext")
                     }
-                    .accessibilityLabel(showSource ? "Show rendered" : "Show source")
+                    .accessibilityLabel(showSource ? (isPage ? "Show page" : "Show rendered") : "Show source")
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -161,7 +178,7 @@ struct FilePreviewView: View {
                 let data = try await ws.fileBytes(path)
                 guard let img = UIImage(data: data) else { throw APIError(status: 0, message: String(localized: "Not a readable image.")) }
                 image = img
-            } else if isDocument {
+            } else if isDocument || isMedia {
                 let data = try await ws.fileBytes(path)
                 let url = try Self.documentCopy(data, name: name)
                 document = url
@@ -170,6 +187,7 @@ struct FilePreviewView: View {
             } else {
                 let c = try await ws.fileContent(path)
                 content = c
+                if isPage { pageRevision += 1 }
                 shareURL = c.tooLarge || c.truncated ? nil : Self.shareCopy(c.content, name: name)
             }
             error = nil
@@ -310,6 +328,19 @@ private struct PDFDocumentView: UIViewRepresentable {
 
     func updateUIView(_ view: PDFView, context: Context) {
         // The caller swaps identity (`.id`) when the Mac rewrites the file.
+    }
+}
+
+/// Audio or video from the workspace, played by AVKit from its temp copy.
+private struct MediaPlayerView: View {
+    let url: URL
+    @State private var player: AVPlayer?
+
+    var body: some View {
+        VideoPlayer(player: player)
+            .background(Color.black)
+            .onAppear { player = AVPlayer(url: url) }
+            .onDisappear { player?.pause() }
     }
 }
 

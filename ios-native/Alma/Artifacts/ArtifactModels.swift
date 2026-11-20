@@ -171,14 +171,14 @@ enum WorkspaceRoute: Hashable {
 enum FileKind {
     case folder, code, markdown, image, data, style, text, other
 
-    static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "bmp", "tiff", "tif"]
+    static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "bmp", "tiff", "tif", "avif"]
     static let codeExtensions: Set<String> = ["swift", "ts", "tsx", "js", "jsx", "mjs", "cjs", "py", "rb", "go", "rs", "java", "kt", "c", "cc", "cpp", "h", "hpp", "m", "mm", "cs", "php", "sh", "zsh", "bash", "fish", "lua", "sql", "html", "vue", "svelte", "dart", "scala", "ex", "exs", "zig"]
     static let dataExtensions: Set<String> = ["json", "yaml", "yml", "toml", "xml", "plist", "csv", "lock", "env", "ini", "cfg"]
 
     static func of(name: String, isDirectory: Bool) -> FileKind {
         if isDirectory { return .folder }
         let ext = (name as NSString).pathExtension.lowercased()
-        if imageExtensions.contains(ext) { return .image }
+        if imageExtensions.contains(ext) || ext == "svg" { return .image }
         if ext == "md" || ext == "markdown" || ext == "mdx" { return .markdown }
         if codeExtensions.contains(ext) { return .code }
         if dataExtensions.contains(ext) { return .data }
@@ -207,6 +207,15 @@ enum FileKind {
     static let documentExtensions: Set<String> = ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "key", "pages", "numbers", "rtf"]
     static func isDocument(_ name: String) -> Bool { documentExtensions.contains((name as NSString).pathExtension.lowercased()) }
     static func isPDF(_ name: String) -> Bool { (name as NSString).pathExtension.lowercased() == "pdf" }
+
+    static func isHTML(_ name: String) -> Bool { ["html", "htm"].contains((name as NSString).pathExtension.lowercased()) }
+    static func isSVG(_ name: String) -> Bool { (name as NSString).pathExtension.lowercased() == "svg" }
+    /// Files shown as a page (WebKit), with their source one tap away.
+    static func isPage(_ name: String) -> Bool { isHTML(name) || isSVG(name) }
+
+    /// Audio and video the phone plays itself (AVKit).
+    static let mediaExtensions: Set<String> = ["mp4", "m4v", "mov", "mp3", "m4a", "wav", "aac", "aif", "aiff", "caf"]
+    static func isMedia(_ name: String) -> Bool { mediaExtensions.contains((name as NSString).pathExtension.lowercased()) }
 }
 
 extension ChatThread {

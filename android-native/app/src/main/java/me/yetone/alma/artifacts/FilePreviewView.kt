@@ -131,8 +131,9 @@ fun FilePreviewView(ws: WorkspaceModel, path: String) {
     val name = path.substringAfterLast('/')
     val isImage = FileKind.isImage(name)
     val isMarkdown = FileKind.isMarkdown(name)
-    /** A page the agent generated: shown rendered, like the desktop preview. */
+    /** A page or SVG the agent generated: shown rendered, like the desktop preview. */
     val isHTML = FileKind.isHTML(name)
+    val isPage = FileKind.isPage(name)
     val isDocument = FileKind.isDocument(name)
 
     suspend fun load(quiet: Boolean = false) {
@@ -193,7 +194,7 @@ fun FilePreviewView(ws: WorkspaceModel, path: String) {
         trailing = {
             val c = content
             val img = image
-            val showsMarkdownToggle = (isMarkdown || isHTML) && c != null
+            val showsMarkdownToggle = (isMarkdown || isPage) && c != null
             val showsShare = shareFile != null && (c?.tooLarge == false || document != null)
             val showsCopy = c != null && !c.tooLarge
             val showsImageShare = !showsCopy && img != null && imageFile != null
@@ -201,8 +202,8 @@ fun FilePreviewView(ws: WorkspaceModel, path: String) {
                 NavButtonGroup {
                     if (showsMarkdownToggle) {
                         NavGroupIcon(
-                            if (!showSource) "chevron.left.forwardslash.chevron.right" else if (isHTML) "globe" else "doc.richtext",
-                            contentDescription = if (showSource) (if (isHTML) "Show page" else "Show rendered") else "Show source",
+                            if (!showSource) "chevron.left.forwardslash.chevron.right" else if (isHTML) "globe" else if (isPage) "photo" else "doc.richtext",
+                            contentDescription = if (showSource) (if (isPage) "Show page" else "Show rendered") else "Show source",
                         ) {
                             Haptics.selection()
                             showSource = !showSource
@@ -261,7 +262,7 @@ fun FilePreviewView(ws: WorkspaceModel, path: String) {
                 c != null -> when {
                     // The page reads its own bytes (whole, with its assets),
                     // so a file too large for the text preview still renders.
-                    isHTML && !showSource -> HtmlDocumentView(ws, path, version ?: 0)
+                    isPage && !showSource -> HtmlDocumentView(ws, path, version ?: 0)
                     c.tooLarge -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         ContentUnavailable("Too large to preview", "doc.zipper", me.yetone.alma.support.ByteCount.file(c.size.toLong()))
                     }

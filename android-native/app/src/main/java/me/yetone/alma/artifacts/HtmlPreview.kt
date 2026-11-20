@@ -80,6 +80,21 @@ object HtmlPreview {
             ?: "application/octet-stream"
     }
 
+    /**
+     * An SVG on its own lays out at its intrinsic size from the top-left
+     * corner, often far wider than the phone; framed in a page it fits the
+     * screen, centred, and still zooms.
+     */
+    fun svgFrame(name: String): String {
+        val src = Uri.encode(name)
+        return "<!doctype html><html><head><meta charset=\"utf-8\">" +
+            "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
+            "<style>html,body{margin:0;height:100%;background:#fff}" +
+            "body{display:flex;align-items:center;justify-content:center}" +
+            "img{max-width:100%;max-height:100%;object-fit:contain}</style></head>" +
+            "<body><img src=\"$src\"></body></html>"
+    }
+
     fun isTextual(mime: String): Boolean =
         mime.startsWith("text/") || mime == "application/json" || mime == "application/xml" || mime == "image/svg+xml"
 }
@@ -172,13 +187,23 @@ fun HtmlDocumentView(ws: WorkspaceModel, path: String, revision: Int, modifier: 
             }
         },
         update = { web ->
+            fun open() {
+                if (FileKind.isSVG(path)) {
+                    // Framed in a page from the file's own folder, so the image resolves on the private origin.
+                    val dir = path.trimStart('/').substringBeforeLast('/', "")
+                    val base = HtmlPreview.url(if (dir.isEmpty()) "" else "$dir/")
+                    web.loadDataWithBaseURL(base, HtmlPreview.svgFrame(path.substringAfterLast('/')), "text/html", "utf-8", null)
+                } else {
+                    web.loadUrl(url)
+                }
+            }
             if (loaded[0] != url) {
                 loaded[0] = url
                 loaded[1] = revision
-                web.loadUrl(url)
+                open()
             } else if (loaded[1] != revision) {
                 loaded[1] = revision
-                web.reload()
+                open()
             }
         },
         onRelease = { it.destroy() },

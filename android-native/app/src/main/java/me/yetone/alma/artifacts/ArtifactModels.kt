@@ -251,7 +251,7 @@ enum class FileKind {
         fun of(name: String, isDirectory: Boolean): FileKind {
             if (isDirectory) return Folder
             val ext = pathExtension(name).lowercase()
-            if (ext in imageExtensions) return Image
+            if (ext in imageExtensions || ext == "svg") return Image
             if (ext == "md" || ext == "markdown" || ext == "mdx") return Markdown
             if (ext in codeExtensions) return Code
             if (ext in dataExtensions) return Data
@@ -263,6 +263,9 @@ enum class FileKind {
         fun isImage(name: String): Boolean = pathExtension(name).lowercase() in imageExtensions
         fun isMarkdown(name: String): Boolean = of(name, false) == Markdown
         fun isHTML(name: String): Boolean = pathExtension(name).lowercase().let { it == "html" || it == "htm" }
+        fun isSVG(name: String): Boolean = pathExtension(name).lowercase() == "svg"
+        /** Files shown as a page (WebView), with their source one tap away. */
+        fun isPage(name: String): Boolean = isHTML(name) || isSVG(name)
 
         /** Binary documents the phone renders natively (PdfRenderer / a viewer app). */
         val documentExtensions = setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "key", "pages", "numbers", "rtf")
