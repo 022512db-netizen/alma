@@ -113,3 +113,104 @@ func TestSidebarWorkingCountsOpenThread(t *testing.T) {
 		t.Fatalf("expanded Working doesn't hold the open running thread (work %v)", inbox.work)
 	}
 }
+
+// The running thread's row keeps its spinner while it is open and under
+// the pointer: clicking the running chat open leaves the pointer on its
+// row, and the hover buttons (Snooze, Delete) took the spinner's place, so
+// the indicator went away on opening it and came back once another chat
+// was clicked (tangcuyu, Linux, Simple sidebar; still so in 0.4.902 after
+// the Working header was fixed). Sidebar.tsx shows WorkingIndicator in
+// place of the end buttons for a generating thread.
+func TestSidebarOpenRunningRowKeepsSpinner(t *testing.T) {
+	defer func() { inbox = inboxState{} }()
+	inbox = inboxState{}
+	a, _ := liveApp()
+	now := time.Now().UTC().Format(time.RFC3339)
+	a.threads = append(a.threads, api.Thread{ID: "def", Title: "Default chat", UpdatedAt: now})
+	run := a.current
+	a.generating[run] = true
+	a.sidebarShown = true
+	a.sbTouch()
+	tt := ui.NewTester(a.View, 1200, 800)
+	frames := func() {
+		for i := 0; i < 3; i++ {
+			tt.Frame()
+		}
+	}
+	frames()
+	// rowState reports whether a Working-labeled spinner sits at the end
+	// of the row titled title, and whether its Delete button shows.
+	rowState := func(title string) (spinner, del bool) {
+		r, ok := tt.Find(title)
+		if !ok {
+			t.Fatalf("no %q row (texts %v)", title, tt.Texts())
+		}
+		on := func(b ui.Rect) bool {
+			cy := b.Y + b.H/2
+			return b.X > r.X && cy >= r.Y-4 && cy <= r.Y+r.H+4
+		}
+		for _, b := range tt.FindAll("Working") {
+			if on(b) {
+				spinner = true
+			}
+		}
+		for _, b := range tt.FindAll("Delete") {
+			if on(b) {
+				del = true
+			}
+		}
+		return spinner, del
+	}
+
+	if err := tt.Click("Default chat"); err != nil {
+		t.Fatal(err)
+	}
+	frames()
+	if a.current != "def" {
+		t.Fatalf("clicking Default chat opened %q", a.current)
+	}
+	if err := tt.Click("Working"); err != nil { // expand the group to reach the running chat
+		t.Fatal(err)
+	}
+	frames()
+	if spin, _ := rowState("Hello"); !spin {
+		t.Fatal("the running row shows no spinner in the Working group")
+	}
+	if err := tt.Click("Hello"); err != nil { // the pointer stays on the row
+		t.Fatal(err)
+	}
+	frames()
+	if a.current != run {
+		t.Fatalf("clicking the running row opened %q", a.current)
+	}
+	if _, ok := tt.Find("Working"); !ok {
+		t.Fatal("opening the running thread took the Working header away")
+	}
+	spin, del := rowState("Hello")
+	if !spin {
+		t.Fatal("opening the running thread took its row's spinner away (the hover buttons took its place)")
+	}
+	if del {
+		t.Fatal("the running row offers Delete on hover; Sidebar.tsx shows only the working indicator")
+	}
+
+	// Collapsed again: the open running row is in the list, still spinning
+	// under the pointer.
+	inbox.open = false
+	frames()
+	r, _ := tt.Find("Hello")
+	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	frames()
+	if spin, _ := rowState("Hello"); !spin {
+		t.Fatal("the open running row in the list lost its spinner under the pointer")
+	}
+
+	// Back to Default chat: the run folds under Working, as before.
+	if err := tt.Click("Default chat"); err != nil {
+		t.Fatal(err)
+	}
+	frames()
+	if _, ok := tt.Find("Working"); !ok {
+		t.Fatal("no Working header with another thread open")
+	}
+}

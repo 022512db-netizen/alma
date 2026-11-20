@@ -176,8 +176,9 @@ func sbTitle(t *api.Thread) string {
 
 // threadRow is ThreadItem: a 29.3px rounded-xl ghost row, 33 apart; the
 // active one on bg-secondary with shadow-xs, hover bg-muted/50; the star
-// of a favorite, the title, and at the end the delete button on hover,
-// the sky unread dot or the working indicator.
+// of a favorite, the title, and at the end the working indicator while it
+// runs (hovered or not), else the delete button on hover or the sky
+// unread dot.
 func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapsed bool) {
 	id := t.ID
 	title := sbTitle(t)
@@ -279,11 +280,16 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 		switch {
 		case jump > 0:
 			ux3Badge(c, p, jump)
+		case a.generating[id]:
+			// A running thread keeps its spinner under the pointer, as
+			// Sidebar.tsx renders WorkingIndicator in place of the end
+			// button: the row just clicked open sits under the pointer, so
+			// the hover buttons hid the open thread's spinner until another
+			// row was clicked (tangcuyu, Linux, Simple sidebar).
+			p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs).MarginEnd(4.95)
 		case show && !split:
 			a.ux28RowButton(c, p, t) // ux28_snooze.go: the hover Snooze clock
 			delClicked = a.deleteButton(c, p, id)
-		case a.generating[id]:
-			p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs).MarginEnd(4.95)
 		case a.unread[id] && !(split && hovered):
 			ui.Box(c).Size(6, 6).Radius(3).Background(a.ux26DotColor(p, id)).MarginEnd(4.95).Tooltip(a.ux26DotTip(id))
 		}

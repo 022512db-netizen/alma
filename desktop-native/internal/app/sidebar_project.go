@@ -1112,13 +1112,13 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 				})
 			}
 			_, delClicked = a.sbUngroupButton(c, p, id, hovered, 13)
+		case a.generating[id]: // ProjectSidebar.tsx: WorkingIndicator, hovered or not
+			ui.Row(c).Absolute().Right(8.125).Top(0).Bottom(0).AlignItems(ui.Center).Children(func() {
+				p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs)
+			})
 		case show:
 			ui.Row(c).Absolute().Right(4.875).Top(0).Bottom(0).AlignItems(ui.Center).Children(func() {
 				delClicked = a.deleteButton(c, p, id)
-			})
-		case a.generating[id]:
-			ui.Row(c).Absolute().Right(8.125).Top(0).Bottom(0).AlignItems(ui.Center).Children(func() {
-				p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs)
 			})
 		case a.unread[id]:
 			ui.Row(c).Absolute().Right(8.125).Top(0).Bottom(0).AlignItems(ui.Center).Children(func() {
