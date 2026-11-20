@@ -1,0 +1,10 @@
+user stop mid-stream
+  ws message_added user <id3> parent=-
+  ws thread_generating true
+  ws message_added assistant <id5> parent=<id3>
+  ws thread_generating false
+  ws generation_stopped threadId
+  ws message_updated <id5> stopped
+  row user <id3> stopped=- parts=[text] text=ct-lcd-abort
+  row assistant <id5> stopped=true parts=[text:done] text=streamed before the stop
+  provider requests 1

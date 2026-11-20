@@ -1,0 +1,10 @@
+error finish after output
+  ws message_added user <id3> parent=-
+  ws thread_generating true
+  ws message_added assistant <id5> parent=<id3>
+  ws generation_error {"error":"{\n  \"message\": \"ct-lcd invalid tail\",\n  \"type\": \"invalid_request_error\",\n  \"code\": \"mock_stream_error\"\n}","model":"<provider>:mock-custom","threadId":"<thread>"}
+  ws thread_generating false
+  usage totalTokens=<estimate> contextWindow=128000
+  row user <id3> stopped=- parts=[text] text=ct-lcd-errout
+  row assistant <id5> stopped=- parts=[text:done] text=some words first
+  provider requests 1

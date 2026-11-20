@@ -14378,3 +14378,94 @@ Tests (differential corpus in internal/jieba/testdata):
   (TestTurnReindex, TestStopGate, TestFinalize*, TestRun*) green. No
   TypeScript change.
 
+
+
+## Lifecycle slice D: the finish (plan, 2026-11-20, Node 3c069df7f)
+
+Today a Go turn's finish is one call: `/__alma_go/turn/finish` runs
+Node's `finishTurn` — finalizeTurn (outcome) or finalizeTurnError
+(error), and when finalizeTurnError rethrows a retryable kind, `adopt()`
+hands the turn to Node's `generateChatResponse` retry shell, whose next
+attempts run in Node (prepareTurnRequest + Node's streamTurn); then
+settleTurnEnd. Slice D moves it to Go in sub-slices, each landing on its
+own with its own kill switch; `ALMA_NODE_TURN_FINISH=1` (Go's env) turns
+every one of them off at once. What needs plugins, notifications or
+`/ws/threads` stays in Node behind one narrow call each and is not ported
+here.
+
+- **D0. Goldens and the captured-value fix** (done, below).
+- **D1. The retry shell in Go** (`ALMA_NODE_TURN_RETRY=1`). Node's
+  finalizeTurnError runs up to its classification (stuck-tool repair,
+  the empty-stream rollback/discard and their `message_deleted` /
+  `thread_updated`) and, where it would rethrow, answers
+  `{retry: kind, retryAfterMs, message}` instead of adopting. Go keeps
+  the counts (empty stream: 3 attempts, 500 ms; retryable:
+  GenerationRetryBudget 6 in a row / 24 total, 1 s exponential,
+  Retry-After capped at 60 s) and sleeps the backoff under the turn's
+  stop gate (a stop during the backoff ends the turn without another
+  attempt, `lifecycle-stop-retry`). The next attempt is a narrow Node
+  call, `/turn/retry-attempt`: the new controller (gen-set `retry`),
+  the `genHolds` check, `refreshMessagesForRetry`, prepareTurnRequest,
+  and `begin`'s tail factored into `beginAttempt` — it answers a new go
+  body, or `node` and Node adopts as today. The give-up is one Node call
+  for its cleanup and `generation_error` (thread_generating false first,
+  as Node's order). Token-limit compaction and image / thinking rejection
+  stay adopt (fallback) in D1. A finish Node adopts has broadcast no
+  completion, so nothing changes for the client.
+- **D2. The end state** (`ALMA_NODE_TURN_END_STATE=1`). Go clears the
+  registry entry and writes `isGenerating:false` and a bare
+  `thread_generating:false` (no `reason`: only resets carry
+  `reason:'reset'`, postmortem 012) when the turn was not taken over;
+  Node's finally block skips it when Go says it did.
+- **D3. Completion** (`ALMA_NODE_TURN_COMPLETED=1`). Go broadcasts
+  `generation_completed` (usage, toolCallsCount, durationMs,
+  turnEndReason, quiet/channelMapped/notificationOverview) and the
+  turn-end `context_usage_update`; one fire-and-forget Node push carries
+  what needs Node (reply notification, `chat.message.didReceive`, memory
+  summarization, suggestions, endResources, skill extraction, title)
+  and returns nothing Go reads.
+- **D4. The terminal error** (`ALMA_NODE_TURN_ERROR_END=1`).
+  finalizeTurnError's non-retryable end: `toPublicGenerationError`'s
+  details, `generation_error`, and the automated-turn failure notice.
+- **D5. settleTurnEnd** (`ALMA_NODE_TURN_SETTLE=1`): the late-steer
+  follow-up turn and the isGenerating safety net.
+
+Every sub-slice keeps the postmortem 011/012 rules above: completion and
+reset are separate events; the final row's `message_updated` is a live
+write; a rollback broadcasts `message_deleted` so the client tombstones;
+path replacement stays one transaction.
+
+### D0: finish goldens, and a captured stream error chunk stays a plain value
+
+- **Contract.** `ct_lifecycle_d_test.go`, six goldens recorded in node mode
+  twice (identical): `lifecycle-finish-normal` (generation_completed's
+  keys and usage, the turn-end context usage), `lifecycle-finish-error`
+  (a 400 before output: generation_error's details),
+  `lifecycle-finish-error-output` (text, then a non-retryable in-stream
+  error: finalizeTurn's captured error), `lifecycle-retry-success`
+  (three 503s, one backoff, then the answer), `lifecycle-retry-giveup`
+  (three empty streams) and `lifecycle-finish-abort` (a user stop
+  mid-stream). The mock's usage is fixed (`Reply.Usage`); a
+  `context_usage_update` without the API's usage is an estimate and
+  projected as `<estimate>`. mockllm gained `Reply.StreamErrorType` (the
+  in-stream error's type/code; default `server_error`, which the retry
+  shell retries).
+- **What changed.** `lifecycle-finish-error-output` was red in go mode:
+  Node's onError keeps an openai-compatible stream's error chunk as the
+  plain object, and finalizeTurn reports it as
+  `JSON.stringify(value, null, 2)`; a Go turn's captured error arrived as
+  an Error, reported as `Error: <json>` plus a Node stack. Go now sends
+  the plain value (`TurnError.value`, runner.go `capturedTurnError`) and
+  Node's finishTurn keeps it as the captured error
+  (`capturedPlainValue`). Kill switch `ALMA_NODE_TURN_CAPTURED_VALUE=1`
+  (Go's env). Broadcasts: generation_error's text only.
+- **Results (2026-11-20).** node: the six goldens recorded twice,
+  identical. WSL: the new tests green in go ×3 and go-proxy; the wide set
+  (Gen, Turn, Steer, Goal, Cron, Retry, Stop, Supersede, Delete,
+  BgResume, ToolContext, Lifecycle, Search) green in node, go and
+  go-proxy, no DISAGREES. Under the kill switch the wide set is green
+  except `TestCtLifecycleFinishErrorAfterOutput`, red for exactly the old
+  `Error: <json>` text (the sabotage check). vet (turns, nodebridge,
+  mockllm, contract) green; unit + `-race` nodebridge, mockllm and
+  turns' `TestCapturedTurnError` green. vitest go-turn-bridge,
+  generation-registry, threadStateLedger green (149); tsc 147.

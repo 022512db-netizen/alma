@@ -304,3 +304,19 @@ func TestToTurnErrorRequestBody(t *testing.T) {
 		t.Fatalf("kill switch: %s", got)
 	}
 }
+
+// A captured stream error that is not an Error (an error chunk's object)
+// carries its plain value, so Node formats it as it does its own capture.
+func TestCapturedTurnErrorKeepsPlainValue(t *testing.T) {
+	te := capturedTurnError(map[string]any{"message": "bad tail"})
+	if string(te.Value) != `{"message":"bad tail"}` {
+		t.Fatalf("value = %s", te.Value)
+	}
+	if te := capturedTurnError(fmt.Errorf("boom")); te.Value != nil || te.Message != "boom" {
+		t.Fatalf("error: %+v", te)
+	}
+	t.Setenv("ALMA_NODE_TURN_CAPTURED_VALUE", "1")
+	if te := capturedTurnError(map[string]any{"message": "bad tail"}); te.Value != nil {
+		t.Fatalf("kill switch: value = %s", te.Value)
+	}
+}

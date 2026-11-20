@@ -1,0 +1,7 @@
+error finish (400 before output)
+  ws message_added user <id3> parent=-
+  ws thread_generating true
+  ws thread_generating false
+  ws generation_error {"details":{"message":"ct-lcd refused","responseBody":"{\"error\":{\"code\":null,\"message\":\"ct-lcd refused\",\"type\":\"invalid_request_error\"}}","retryable":false,"statusCode":400,"type":"invalid_request_error"},"error":"ct-lcd refused","model":"<provider>:mock-custom","providerId":"<provider>","threadId":"<thread>"}
+  row user <id3> stopped=- parts=[text] text=ct-lcd-error
+  provider requests 1

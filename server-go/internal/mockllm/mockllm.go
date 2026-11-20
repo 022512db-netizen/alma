@@ -84,6 +84,9 @@ type Reply struct {
 	// report a failure once the 200 is out; a responses stream ends with
 	// response.failed carrying it.
 	StreamError string
+	// StreamErrorType is the in-stream error's type (chat) or code
+	// (responses); default "server_error", which Node's retry shell retries.
+	StreamErrorType string
 	// Truncate ends a chat/completions (or responses) stream after the
 	// content with a clean end of body: no finish chunk, no usage, no [DONE]
 	// (no response.completed).
@@ -102,6 +105,13 @@ type Reply struct {
 	// Malformed sends a 200 whose body is not valid for the protocol: a
 	// stream that breaks off with a garbage event, or a non-JSON body.
 	Malformed bool
+}
+
+func (r Reply) streamErrorType() string {
+	if r.StreamErrorType != "" {
+		return r.StreamErrorType
+	}
+	return "server_error"
 }
 
 // ToolCall is a function call the model makes.

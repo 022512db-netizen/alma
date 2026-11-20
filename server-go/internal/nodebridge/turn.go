@@ -596,6 +596,11 @@ type TurnError struct {
 	ThresholdMs *float64 `json:"thresholdMs,omitempty"`
 	Reason      string   `json:"reason,omitempty"`
 	DuringTool  *bool    `json:"duringTool,omitempty"`
+	// Value is a captured stream error that was not an Error (an
+	// openai-compatible stream's `{"error":{...}}` chunk): Node keeps the
+	// plain value, which formatGenerationError reports as
+	// JSON.stringify(value, null, 2).
+	Value json.RawMessage `json:"value,omitempty"`
 }
 
 // TurnFinishRequest ends a Go-owned turn: exactly one of Outcome or Error.

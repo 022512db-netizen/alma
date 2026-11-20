@@ -1,0 +1,10 @@
+retry then success
+  ws message_added user <id3> parent=-
+  ws thread_generating true
+  ws message_added assistant <id5> parent=<id3>
+  ws generation_completed assistant=<id5> turnEndReason=stop toolCalls=0 keys=assistantMessageId,durationMs,model,providerId,threadId,toolCallsCount,turnEndReason,usage usage={"cachedInputTokens":1000,"inputTokens":9000,"outputTokens":7,"reasoningTokens":0,"totalTokens":9007}
+  ws thread_generating false
+  usage totalTokens=9007 contextWindow=128000
+  row user <id3> stopped=- parts=[text] text=ct-lcd-retryok
+  row assistant <id5> stopped=- parts=[text:done] text=the retried reply
+  provider requests 4

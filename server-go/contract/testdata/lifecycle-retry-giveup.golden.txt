@@ -1,0 +1,7 @@
+retry then give up (empty stream)
+  ws message_added user <id3> parent=-
+  ws thread_generating true
+  ws thread_generating false
+  ws generation_error {"error":"LLM returned empty response after multiple retries. Please try again.","model":"<provider>:mock-custom","threadId":"<thread>"}
+  row user <id3> stopped=- parts=[text] text=ct-lcd-giveup
+  provider requests 3

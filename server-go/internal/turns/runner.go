@@ -760,7 +760,7 @@ func (t *turn) run() {
 	t.mu.Unlock()
 	var capturedErr *nodebridge.TurnError
 	if captured != nil {
-		capturedErr = toTurnError(captured)
+		capturedErr = capturedTurnError(captured)
 	}
 	ctFinishHold(p)
 	t.r.fence()
@@ -2004,6 +2004,22 @@ func toTurnError(err any) *nodebridge.TurnError {
 		return te
 	}
 	return toTurnErrorAsIs(err)
+}
+
+// capturedTurnError is toTurnError for the turn's captured stream error,
+// with Value set when it is not an Error: Node's onError keeps a stream
+// error chunk's plain object, and a node-mode finish reports it as
+// JSON.stringify(value, null, 2), not as an Error's message and stack.
+func capturedTurnError(v any) *nodebridge.TurnError {
+	te := toTurnError(v)
+	switch v.(type) {
+	case nil, error, string:
+		return te
+	}
+	if b, err := jsjson.Marshal(v); err == nil && (len(b) > 0 && b[0] == '{') && os.Getenv("ALMA_NODE_TURN_CAPTURED_VALUE") != "1" {
+		te.Value = b
+	}
+	return te
 }
 
 // toTurnErrorAsIs is toTurnError without the cut mapping, for an API call

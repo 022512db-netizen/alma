@@ -7,6 +7,7 @@ import { estimateTokensFromText } from './token-counter';
 import {
     GoTurnBridge,
     type GoTurnHost,
+    capturedPlainValue,
     compactOverheadForWire,
     deserializeError,
     deserializeOutcome,
@@ -1339,6 +1340,13 @@ describe('wire helpers', () => {
         expect(err.statusCode).toBe(429);
         expect(err.originalError.message).toBe('inner');
         expect(deserializeError('plain').message).toBe('plain');
+    });
+
+    it("a captured stream error chunk stays the plain object Node's onError keeps", () => {
+        const chunk = { message: 'bad tail', type: 'invalid_request_error', code: 'x' };
+        expect(capturedPlainValue({ message: JSON.stringify(chunk), name: 'Error', value: chunk })).toEqual(chunk);
+        expect(capturedPlainValue({ message: 'boom', name: 'Error' })).toBeUndefined();
+        expect(capturedPlainValue('boom')).toBeUndefined();
     });
 
     it("a Go RetryError's lastError is an Error, so its request body stays out of the token-limit check", () => {

@@ -662,6 +662,13 @@ export function deserializeError(raw: unknown): Error {
     return err;
 }
 
+/** The plain value Go marks on a captured stream error that was not an Error. */
+export function capturedPlainValue(raw: unknown): Record<string, unknown> | undefined {
+    if (!raw || typeof raw !== 'object') return undefined;
+    const value = (raw as Record<string, unknown>).value;
+    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+}
+
 function plainNumberMap(raw: unknown): Map<string, number> {
     const out = new Map<string, number>();
     if (!raw || typeof raw !== 'object') return out;
@@ -1789,7 +1796,9 @@ export class GoTurnBridge {
         }
         // The turn's last stream error (B3): finalize reads it (an error that
         // ended a turn with output still ends as generation_error).
-        if (body.capturedError != null) turn.capturedStreamError = deserializeError(body.capturedError);
+        // A captured value that was not an Error (a stream's error chunk) stays
+        // the plain value, as Node's onError keeps it.
+        if (body.capturedError != null) turn.capturedStreamError = capturedPlainValue(body.capturedError) ?? deserializeError(body.capturedError);
         // B4: a Go step sent an image (prepareStep's attempt.sentImages update) —
         // the retry shell's image-rejection retry reads it.
         if (body.sentImages === true) attempt.sentImages = true;

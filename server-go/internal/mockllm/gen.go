@@ -230,7 +230,7 @@ func (g *gen) chat() {
 func (g *gen) endEarly() bool {
 	switch {
 	case g.reply.StreamError != "":
-		g.data("", map[string]any{"error": map[string]any{"message": g.reply.StreamError, "type": "server_error", "code": "mock_stream_error"}})
+		g.data("", map[string]any{"error": map[string]any{"message": g.reply.StreamError, "type": g.reply.streamErrorType(), "code": "mock_stream_error"}})
 		return true
 	case g.reply.Truncate:
 		return true
@@ -407,7 +407,7 @@ func (g *gen) responses() {
 	switch {
 	case g.reply.StreamError != "":
 		r := response("failed", final, false)
-		r["error"] = map[string]any{"code": "server_error", "message": g.reply.StreamError}
+		r["error"] = map[string]any{"code": g.reply.streamErrorType(), "message": g.reply.StreamError}
 		ev("response.failed", map[string]any{"response": r})
 		return
 	case g.reply.Truncate:

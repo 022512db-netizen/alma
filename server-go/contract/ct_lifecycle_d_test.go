@@ -1,0 +1,227 @@
+//go:build contract
+
+package contract
+
+import (
+	"encoding/json"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/mockllm"
+)
+
+// Lifecycle slice D (PLAN.md "Lifecycle slice D: the finish"): a Go turn's
+// finish moves to Go piece by piece. Before any piece changes behaviour,
+// these goldens pin the finish paths, recorded in node mode twice
+// (identical): a normal finish, an error before any output, an error after
+// output (the captured stream error finalizeTurn reports), retry then
+// success (the retry shell's backoff), retry then give up (the empty-stream
+// give-up) and a user stop mid-stream.
+//
+// Projection: b23Rec's control sequence, plus the end-state fields slice D
+// moves: generation_completed's keys and usage, generation_error's payload
+// (stack, thread, provider and tag normalized), and the context usage the
+// finish broadcasts (distinct totalTokens/contextWindow pairs).
+
+// lcdUsage fixes the mock's token counts (by default derived from the
+// prompt's length, which moves by a token between runs).
+var lcdUsage = &mockllm.Usage{Input: 9000, Output: 7, CachedInput: 1000}
+
+// lcdRec records one scenario.
+type lcdRec struct {
+	*b23Rec
+	tid, provider, tag string
+}
+
+func lcdSetup(t *testing.T, tag string) (*lcdRec, *mockllm.Server, string, *ctWS) {
+	t.Helper()
+	c, llm, model, ws, r := b28Setup(t)
+	tid := str(ctThread(t, c, map[string]any{"model": model})["id"])
+	r.n.add(tid)
+	provider, _, _ := strings.Cut(model, ":")
+	return &lcdRec{b23Rec: r, tid: tid, provider: provider, tag: tag}, llm, model, ws
+}
+
+func (r *lcdRec) norm(s string) string {
+	s = turnCutStack.ReplaceAllString(s, "")
+	s = strings.ReplaceAll(s, r.tid, "<thread>")
+	s = strings.ReplaceAll(s, r.provider, "<provider>")
+	return strings.ReplaceAll(s, r.tag, "TAG")
+}
+
+// project is b23Rec.project with the end-state fields kept.
+func (r *lcdRec) project(mark int) {
+	var prev string
+	var usage []string
+	seen := map[string]bool{}
+	apiTotal := ""
+	for _, m := range r.ws.since(mark) {
+		if dig(m, "data", "id") != r.tid && dig(m, "data", "threadId") != r.tid {
+			continue
+		}
+		d, _ := m["data"].(map[string]any)
+		s := r.proj(m)
+		switch str(m["type"]) {
+		case "generation_completed":
+			u, _ := json.Marshal(d["usage"])
+			apiTotal = b23v(dig(d, "usage", "totalTokens"))
+			s += " keys=" + strings.Join(sortedKeys(d), ",") + " usage=" + string(u)
+		case "generation_error":
+			v := map[string]any{}
+			for k, x := range d {
+				v[k] = x
+			}
+			b, _ := json.Marshal(v)
+			s = "generation_error " + r.norm(string(b))
+		case "context_usage_update":
+			// Without the API's usage it is an estimate of the history,
+			// which moves with the prompt's length.
+			total := "<estimate>"
+			if v := b23v(d["totalTokens"]); v == apiTotal {
+				total = v
+			}
+			k := "totalTokens=" + total + " contextWindow=" + b23v(d["contextWindow"])
+			if !seen[k] {
+				seen[k] = true
+				usage = append(usage, k)
+			}
+		}
+		if s == "" || s == prev {
+			continue
+		}
+		prev = s
+		r.line("  ws " + s)
+	}
+	sort.Strings(usage)
+	for _, u := range usage {
+		r.line("  usage " + u)
+	}
+}
+
+func (r *lcdRec) requests(llm *mockllm.Server) int {
+	n := 0
+	for _, q := range llm.Requests() {
+		if q.IsGeneration() && strings.Contains(q.LastUserText(), r.tag) {
+			n++
+		}
+	}
+	return n
+}
+
+// finish waits for the turn's end, the server idle and the finish's
+// deferred broadcasts (context usage, title), then records it.
+func (r *lcdRec) finish(t *testing.T, llm *mockllm.Server, mark int, label string) {
+	t.Helper()
+	turnEvents(t, r.ws, mark, r.tid)
+	tfIdle(t, r.c, r.tid)
+	time.Sleep(1500 * time.Millisecond)
+	r.line(label)
+	r.project(mark)
+	r.rows(r.tid)
+	r.line("  provider requests " + itoa(r.requests(llm)))
+}
+
+// TestCtLifecycleFinishNormal (golden lifecycle-finish-normal): a plain
+// reply; finalizeTurn's message_updated, generation_completed with usage,
+// thread_generating false and the context usage.
+func TestCtLifecycleFinishNormal(t *testing.T) {
+	r, llm, model, ws := lcdSetup(t, "ct-lcd-normal")
+	llm.On(tfStream(r.tag), mockllm.Reply{Text: "a normal finish reply", Usage: lcdUsage})
+	from := b25LogLen(t)
+	// route: WS /ws/threads
+	mark := generate(t, ws, r.tid, model, r.tag)
+	r.finish(t, llm, mark, "normal finish")
+	b31NoWarn(t, from, r.tid)
+	goldenCompare(t, "lifecycle-finish-normal.golden.txt", r.lines)
+	b28Clean(t)
+}
+
+// TestCtLifecycleFinishError (golden lifecycle-finish-error): a 400 before
+// any output; finalizeTurnError ends the turn with generation_error.
+func TestCtLifecycleFinishError(t *testing.T) {
+	r, llm, model, ws := lcdSetup(t, "ct-lcd-error")
+	llm.On(tfStream(r.tag), mockllm.Reply{Status: 400, ErrorMessage: "ct-lcd refused"})
+	from := b25LogLen(t)
+	// route: WS /ws/threads
+	mark := generate(t, ws, r.tid, model, r.tag)
+	r.finish(t, llm, mark, "error finish (400 before output)")
+	b31NoWarn(t, from, r.tid)
+	goldenCompare(t, "lifecycle-finish-error.golden.txt", r.lines)
+	b28Clean(t)
+}
+
+// TestCtLifecycleFinishErrorAfterOutput (golden
+// lifecycle-finish-error-output): text, then an in-stream error that is not
+// retryable; finalizeTurn reports the captured error after the row.
+func TestCtLifecycleFinishErrorAfterOutput(t *testing.T) {
+	r, llm, model, ws := lcdSetup(t, "ct-lcd-errout")
+	llm.On(tfStream(r.tag), mockllm.Reply{Text: "some words first", StreamError: "ct-lcd invalid tail", StreamErrorType: "invalid_request_error"})
+	from := b25LogLen(t)
+	// route: WS /ws/threads
+	mark := generate(t, ws, r.tid, model, r.tag)
+	r.finish(t, llm, mark, "error finish after output")
+	b31NoWarn(t, from, r.tid)
+	goldenCompare(t, "lifecycle-finish-error-output.golden.txt", r.lines)
+	b28Clean(t)
+}
+
+// TestCtLifecycleRetrySuccess (golden lifecycle-retry-success): three 503s
+// (the provider client's own two retries give up), the retry shell backs
+// off once, and the next attempt answers.
+func TestCtLifecycleRetrySuccess(t *testing.T) {
+	r, llm, model, ws := lcdSetup(t, "ct-lcd-retryok")
+	for i := 0; i < 3; i++ {
+		llm.Once(tfStream(r.tag), mockllm.Reply{Status: 503, ErrorMessage: "ct-lcd overloaded"})
+	}
+	llm.On(tfStream(r.tag), mockllm.Reply{Text: "the retried reply", Usage: lcdUsage})
+	from := b25LogLen(t)
+	// route: WS /ws/threads
+	mark := generate(t, ws, r.tid, model, r.tag)
+	r.finish(t, llm, mark, "retry then success")
+	if b24HasLog(t) {
+		if k := b27Count(t, from, "[RETRY] Waiting "); k != 1 {
+			t.Errorf("thread %s: %d retry backoffs, want 1", r.tid, k)
+		}
+	}
+	b31NoWarn(t, from, r.tid)
+	goldenCompare(t, "lifecycle-retry-success.golden.txt", r.lines)
+	b28Clean(t)
+}
+
+// TestCtLifecycleRetryGiveUp (golden lifecycle-retry-giveup): every attempt
+// streams nothing visible; the retry shell's empty-stream count (3) gives
+// up with generation_error.
+func TestCtLifecycleRetryGiveUp(t *testing.T) {
+	r, llm, model, ws := lcdSetup(t, "ct-lcd-giveup")
+	llm.On(tfStream(r.tag), mockllm.Reply{Text: ""})
+	from := b25LogLen(t)
+	// route: WS /ws/threads
+	mark := generate(t, ws, r.tid, model, r.tag)
+	r.finish(t, llm, mark, "retry then give up (empty stream)")
+	b31NoWarn(t, from, r.tid)
+	goldenCompare(t, "lifecycle-retry-giveup.golden.txt", r.lines)
+	b28Clean(t)
+}
+
+// TestCtLifecycleFinishAbort (golden lifecycle-finish-abort): a user stop
+// while the reply streams; the stopped row and generation_stopped.
+func TestCtLifecycleFinishAbort(t *testing.T) {
+	r, llm, model, ws := lcdSetup(t, "ct-lcd-abort")
+	llm.On(tfStream(r.tag), mockllm.Reply{Text: "streamed before the stop", Hold: true})
+	from := b25LogLen(t)
+	// route: WS /ws/threads
+	mark := generate(t, ws, r.tid, model, r.tag)
+	r.waitAssistant(mark, r.tid)
+	r.waitAppend(mark, r.tid, "stop")
+	tfSend(ws, "stop_generation", map[string]any{"threadId": r.tid})
+	r.settleStopped(mark, r.tid)
+	r.line("user stop mid-stream")
+	r.project(mark)
+	r.rows(r.tid)
+	r.line("  provider requests " + itoa(r.requests(llm)))
+	b31NoWarn(t, from, r.tid)
+	goldenCompare(t, "lifecycle-finish-abort.golden.txt", r.lines)
+	b28Clean(t)
+}
