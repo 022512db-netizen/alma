@@ -278,7 +278,7 @@ func (a *App) w5ReviewInSidebar(path, rel string, inWs, isDir bool) {
 	if inWs && rel != "" {
 		target = rel
 	}
-	a.artOpenFile(target)
+	a.artOpenChatFile(target)
 	a.w5().res.foldOnOpen = s.files.pending
 }
 

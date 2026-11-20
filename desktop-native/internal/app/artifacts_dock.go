@@ -608,6 +608,19 @@ func (a *App) artMoreTabs(c *ui.Context, p *theme.Palette, s *artState, folded [
 	})
 }
 
+// artOpenChatFile is a chat's file link: an HTML page of the workspace
+// opens in the built-in browser, as its preview (Discord, Lifesign), and
+// any other file on Files, as artOpenFile.
+func (a *App) artOpenChatFile(path string) {
+	rel := a.c1ArtFilePath(strings.TrimPrefix(path, "./"))
+	if s := a.artS(); artIsHTML(rel) && !c1ArtIsAbs(rel) && s.wsID != "" && a.client != nil {
+		a.artOpen(artTabPreview)
+		a.artBrowserStartEntry(s, rel)
+		return
+	}
+	a.artOpenFile(path)
+}
+
 // artOpenFile opens the dock on Files with path selected (the palette's
 // and the chat's file links).
 func (a *App) artOpenFile(path string) {

@@ -247,7 +247,7 @@ func (a *App) e1MentionSurface(s *artState, act api.ArtRefSurfaceAction, r *api.
 		}
 		if fp, _ := act.Params["filePath"].(string); fp != "" {
 			if ws, _ := act.Params["workspaceId"].(string); ws == "" || ws == s.wsID {
-				a.artOpenFile(fp)
+				a.artOpenChatFile(fp)
 				return
 			}
 		}

@@ -771,7 +771,7 @@ func (a *App) srcOpenInSidebar(path string) {
 	if target == "" {
 		target = path
 	}
-	a.artOpenFile(target)
+	a.artOpenChatFile(target)
 	a.artSetExplorerCollapsed(s, true)
 }
 

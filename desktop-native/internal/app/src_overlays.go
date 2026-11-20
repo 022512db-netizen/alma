@@ -92,7 +92,7 @@ func (a *App) srcOpenFile(payload json.RawMessage) bool {
 	}
 	switch {
 	case path != "" && !pl.IsDirectory:
-		a.artOpenFile(path)
+		a.artOpenChatFile(path)
 		return true
 	case pl.IsDirectory:
 		a.artOpen(artTabFiles)
