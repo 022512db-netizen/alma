@@ -4,20 +4,23 @@
 // reference-link write (indexReferenceLinksForMessage). Nothing calls them
 // yet; the lifecycle port wires them in once Go owns message inserts.
 //
-// Two pieces stay in Node: jieba segmentation for CJK text (jieba-wasm's
-// dictionary and HMM are not carried here, so Tokenize reports !ok and
-// the caller hands the message to Node), and the gallery and time-clue
-// indexing, which decode images or call a model.
+// CJK text is segmented by internal/jieba, a pure-Go port of the
+// jieba-wasm cut that tokenizer.ts calls (kill switch ALMA_NODE_JIEBA=1
+// hands CJK text back to Node). The gallery and time-clue indexing stay in
+// Node: they decode images or call a model.
 package msgindex
 
 import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
+	"github.com/yetone/alma/server-go/internal/jieba"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/refs"
 )
@@ -79,20 +82,46 @@ func hasSurrogateEscape(s string) bool {
 	return false
 }
 
-// cjk is tokenizer.ts CJK_REGEX.
-var cjk = regexp.MustCompile(`[\x{4e00}-\x{9fff}\x{3400}-\x{4dbf}\x{3040}-\x{309f}\x{30a0}-\x{30ff}\x{ac00}-\x{d7af}]`)
+// cjk is tokenizer.ts CJK_REGEX (one character) and CJK_SEQUENCE_REGEX
+// (a run).
+var (
+	cjk    = regexp.MustCompile(`[\x{4e00}-\x{9fff}\x{3400}-\x{4dbf}\x{3040}-\x{309f}\x{30a0}-\x{30ff}\x{ac00}-\x{d7af}]`)
+	cjkRun = regexp.MustCompile(`[\x{4e00}-\x{9fff}\x{3400}-\x{4dbf}\x{3040}-\x{309f}\x{30a0}-\x{30ff}\x{ac00}-\x{d7af}]+`)
+)
 
-// Tokenize is tokenizeForIndex: text without CJK is indexed as it is.
-// ok=false for CJK text, which Node segments with jieba.
+// JiebaEnv is the kill switch: set to 1, CJK text goes back to Node.
+const JiebaEnv = "ALMA_NODE_JIEBA"
+
+// Tokenize is tokenizeForIndex: text without CJK is indexed as it is; in
+// text with CJK each CJK run is replaced by its jieba words joined by
+// spaces, and the pieces (runs and the text between them) are joined by
+// spaces. ok=false, for Node, when the kill switch is on or CJK text is
+// not valid UTF-8 (the CJK ranges are all in the BMP, so on valid text
+// UTF-8 runes and JS's UTF-16 units find the same runs).
 func Tokenize(text string) (string, bool) {
 	if text == "" || !cjk.MatchString(text) {
 		return text, true
 	}
-	return "", false
+	if os.Getenv(JiebaEnv) == "1" || !utf8.ValidString(text) {
+		return "", false
+	}
+	var parts []string
+	last := 0
+	for _, m := range cjkRun.FindAllStringIndex(text, -1) {
+		if m[0] > last {
+			parts = append(parts, text[last:m[0]])
+		}
+		parts = append(parts, strings.Join(jieba.Cut(text[m[0]:m[1]]), " "))
+		last = m[1]
+	}
+	if last < len(text) {
+		parts = append(parts, text[last:])
+	}
+	return strings.Join(parts, " "), true
 }
 
-// ErrNode means the write needs Node (CJK text, or a value Go cannot bind
-// as Node does); nothing has been written.
+// ErrNode means the write needs Node (CJK text with the kill switch on,
+// or a value Go cannot bind as Node does); nothing has been written.
 var ErrNode = errors.New("msgindex: needs Node")
 
 // WriteFTS is updateFtsForMessage's FTS half for the message's text (Text

@@ -1,9 +1,13 @@
 package msgindex
 
 import (
+	"bufio"
+	"compress/gzip"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -38,15 +42,69 @@ func TestText(t *testing.T) {
 }
 
 func TestTokenize(t *testing.T) {
-	for _, s := range []string{"", "hello world", "émoji 😀"} {
-		if got, ok := Tokenize(s); !ok || got != s {
-			t.Errorf("%q: %q %v", s, got, ok)
+	for in, want := range map[string]string{
+		"":            "",
+		"hello world": "hello world",
+		"émoji 😀":     "émoji 😀",
+		"中文":          "中文",
+		"mixed 日本語":   "mixed  日本 語",
+		"南京市长江大桥, ok": "南京市 长江大桥 , ok",
+		"カタカナ":        "カ タ カ ナ",
+		"a\xff中":      "",
+		"\xff no cjk": "\xff no cjk",
+	} {
+		ok := want != "" || in == ""
+		if got, gotOK := Tokenize(in); got != want || gotOK != ok {
+			t.Errorf("%q: %q %v, want %q %v", in, got, gotOK, want, ok)
 		}
 	}
+	t.Setenv(JiebaEnv, "1")
 	for _, s := range []string{"中文", "mixed 日本語", "カタカナ", "한국어", "㐀"} {
 		if _, ok := Tokenize(s); ok {
-			t.Errorf("%q not handed to Node", s)
+			t.Errorf("%q not handed to Node with %s=1", s, JiebaEnv)
 		}
+	}
+	if got, ok := Tokenize("hello"); !ok || got != "hello" {
+		t.Errorf("kill switch: %q %v", got, ok)
+	}
+}
+
+// TestTokenizeCorpus holds Tokenize to tokenizeForIndex's output on the
+// jieba differential corpus.
+func TestTokenizeCorpus(t *testing.T) {
+	in, err := os.Open("../jieba/testdata/inputs.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	gz, err := os.Open("../jieba/testdata/expected.jsonl.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gz.Close()
+	zr, err := gzip.NewReader(gz)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := bufio.NewScanner(in), bufio.NewScanner(zr)
+	a.Buffer(nil, 1<<22)
+	b.Buffer(nil, 1<<22)
+	n, bad := 0, 0
+	for a.Scan() && b.Scan() {
+		n++
+		var s string
+		var want struct{ Tok string }
+		if json.Unmarshal(a.Bytes(), &s) != nil || json.Unmarshal(b.Bytes(), &want) != nil {
+			t.Fatalf("line %d does not parse", n)
+		}
+		if got, ok := Tokenize(s); !ok || got != want.Tok {
+			if bad++; bad <= 10 {
+				t.Errorf("line %d %q:\n got %q %v\nwant %q", n, s, got, ok, want.Tok)
+			}
+		}
+	}
+	if n < 4000 || bad > 0 {
+		t.Errorf("%d lines, %d differ", n, bad)
 	}
 }
 
@@ -81,12 +139,19 @@ func TestWriteFTS(t *testing.T) {
 	if err := WriteFTS(ctx, db, "m2", "t", ""); err != nil {
 		t.Fatal(err)
 	}
+	if err := WriteFTS(ctx, db, "m3", "t", "南京市长江大桥"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(JiebaEnv, "1")
 	if err := WriteFTS(ctx, db, "m9", "t", "中文"); !errors.Is(err, ErrNode) {
-		t.Fatalf("CJK: %v", err)
+		t.Fatalf("CJK with the kill switch: %v", err)
 	}
 	got := dump(t, db, `SELECT message_id || ':' || content FROM messages_fts ORDER BY message_id`)
-	if got != "m1:new text|m9:keep" {
+	if got != "m1:new text|m3:南京市 长江大桥|m9:keep" {
 		t.Fatal(got)
+	}
+	if got := dump(t, db, `SELECT message_id FROM messages_fts WHERE messages_fts MATCH '长江大桥'`); got != "m3" {
+		t.Fatalf("MATCH: %q", got)
 	}
 }
 

@@ -14198,12 +14198,75 @@ internal/msgindex: the pieces of indexInsertedMessage that do not depend
 on the lifecycle. They are standalone and not wired in yet:
 
 - Text and TextFromJSON are extractTextFromMessage{Object,Json}.
-- Tokenize is tokenizeForIndex for text without CJK. CJK text returns
-  !ok, because jieba-wasm's dictionary and HMM are not carried in Go.
-- WriteFTS is updateFtsForMessage's FTS delete and insert. It returns
-  ErrNode for CJK text, before it writes anything.
+- Tokenize is tokenizeForIndex. CJK text is segmented by
+  internal/jieba (next section).
+- WriteFTS is updateFtsForMessage's FTS delete and insert.
 - ReferenceLinks is indexReferenceLinksForMessage: the slot lookup, the
   self-link skip, first-URI-wins dedupe, and the same-source replace in
   one transaction.
 
 Gallery sync and time clues stay where they are.
+
+## jieba in Go (2026-11-20, Node db746778c)
+
+internal/jieba is a pure-Go port (no cgo, no wasm) of the one jieba call
+Alma makes: `cut(text, true)` from jieba-wasm 2.4.0 in
+electron/tokenizer.ts. jieba-wasm 2.4.0 is built from the jieba-rs
+submodule at 7f3b27375b63 (jieba-rs 0.7.0, fengkx fork), with the default
+dictionary. The port covers:
+
+- RE_HAN_DEFAULT / RE_SKIP_DEFAULT block splitting, with Rust's Unicode
+  `\s` spelled out;
+- the prefix-dictionary DAG, using a sorted word blob with a narrowing
+  binary search in place of cedarwood;
+- the max-probability route;
+- HMM Viterbi on single-character runs the dictionary lacks, with hmm.rs's
+  RE_HAN / RE_SKIP.
+
+Two details had to match exactly:
+
+- Ties. Rust's max_by compares `(prob, state)` and `(prob, end)` tuples,
+  so a tie goes to the higher state index or the longer word, not to the
+  last candidate. Runs of characters missing from the HMM tables all tie
+  at -3.14e100 sums, and there this decides the split.
+- ln. wasm32 has no log instruction, so f64::ln is compiler-builtins'
+  libm log, musl's simplified e_log.c. Go's math.Log and V8's Math.log
+  differ from it in the last bit for 13 of the dictionary's 5,087
+  frequencies, including 14, 176 and 185. log.go ports musl's version,
+  with every product wrapped in float64() so arm64 does not fuse it into
+  an FMA.
+
+Data: jieba-rs's src/data/dict.txt (349,045 lines, sha1 2c7b138f) and
+hmm.model (sha1 a0208d32) are embedded `gzip -9n`: 1,904,854 + 200,934
+bytes. They are parsed on the first Cut, which takes about 95 ms on mac1
+and keeps about 8 MB of heap (sorted word blob, offsets, frequencies and
+the HMM tables). With msgindex reachable, cmd/alma-server grows by
+2,119,329 bytes (52,292,049 to 54,411,378 bytes, linux/amd64,
+-trimpath). Today nothing in the server calls msgindex, so the shipped
+binary does not change yet.
+
+Wiring: msgindex.Tokenize (and so WriteFTS) segments CJK in Go. The kill
+switch `ALMA_NODE_JIEBA=1` restores the old behaviour: !ok, then ErrNode.
+CJK text that is not valid UTF-8 also returns !ok.
+threadshttp/search.go still defers CJK queries to Node: tokenizeForSearch
+is the same function, so it can switch to msgindex.Tokenize next.
+
+Tests (differential corpus in internal/jieba/testdata):
+
+- inputs.jsonl has 4,021 lines from gen-inputs.py, seeded:
+  - 1,373 locale strings (src/ and desktop-native zh/ja, mygo zh-Hant);
+  - 740 lines and paragraphs from postmortem/ and docs/;
+  - 1,908 synthetic lines: dictionary-word runs, random Han, invented names,
+    Latin, digits, decimals and percents, emoji (ZWJ, flags), full-width
+    characters, kana, hangul, CJK Ext A/B and compatibility characters,
+    and assorted whitespace (\t, \r\n, U+3000, NBSP, ZWSP).
+- expected.jsonl.gz holds jieba-wasm's `cut(s, true)` and
+  tokenizeForIndex(s) for each line, written by gen.mjs on WSL.
+- log.json holds the wasm's own log, found by its fdlibm coefficients,
+  exported and called, for every frequency and the total.
+- TestCutCorpus, TestTokenizeCorpus and TestLn require exact equality.
+  They pass with -race on linux/amd64 and on darwin/arm64.
+- Sabotage checks:
+  - a plain `>` HMM tie rule: 3 lines differ;
+  - Viterbi replaced by single characters: 1,028 lines differ.
+
