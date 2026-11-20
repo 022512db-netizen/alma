@@ -147,7 +147,7 @@ func (t *turn) streamRowGo(msgID string, body []byte) bool {
 		}
 	} else {
 		t.touching()
-		resp, err := t.r.Bridge.TurnRow(ctx, nodebridge.TurnRowRequest{TurnID: t.p.TurnID, Op: RowTouch})
+		resp, err := t.turnRow(ctx, nodebridge.TurnRowRequest{TurnID: t.p.TurnID, Op: RowTouch})
 		if err != nil {
 			t.mu.Lock()
 			t.lastTouch = time.Time{}

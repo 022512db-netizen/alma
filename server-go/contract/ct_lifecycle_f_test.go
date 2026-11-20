@@ -130,3 +130,27 @@ func lifecycleF4Check(t *testing.T, from int, endInGo bool) {
 		t.Errorf("%d pushed finish / end state line(s) with F4 off", k)
 	}
 }
+
+func lifecycleF5InGo() bool {
+	return b24Turns() && os.Getenv("ALMA_NODE_GEN_ROW_PUSH") != "1" && os.Getenv("ALMA_NODE_GEN_OWNER") != "1" &&
+		os.Getenv("ALMA_NODE_GEN_REGISTRY") != "1"
+}
+
+// lifecycleF5Check: the one Go turn since from wrote its rows by push — one
+// pushed first row, and no /turn/row request at all — in go mode; none
+// pushed with F5 off.
+func lifecycleF5Check(t *testing.T, from int) {
+	t.Helper()
+	if !b24HasLog(t) {
+		return
+	}
+	first, http := "row first pushed by Go", "POST /__alma_go/turn/row"
+	if lifecycleF5InGo() {
+		eventually(t, 10*time.Second, "row first pushed by Go", func() bool { return b27Count(t, from, first) == 1 })
+		if k := b27Count(t, from, http); k != 0 {
+			t.Errorf("%d /turn/row request(s) with F5 on", k)
+		}
+	} else if k := b27Count(t, from, "pushed by Go", "] turn ", ": row "); k != 0 {
+		t.Errorf("%d pushed row line(s) with F5 off", k)
+	}
+}

@@ -340,6 +340,12 @@ export interface GoTurnHost {
      * `finishPush`).
      */
     finishPush?: boolean;
+    /**
+     * Lifecycle endgame F5: the bridge socket takes Go's row ops as pushes
+     * (pushedCall 'row', answered by a turn_reply frame), so a Go turn's rows
+     * need no /turn/row call (begin's `rowPush`).
+     */
+    rowPush?: boolean;
     /** B24: stopGeneration's row phase (markPartsStopped + message_updated), after Go's stop broadcasts. */
     settleStoppedRows?(threadId: string): void;
     /** B27: inflightAssistantMessages' row for the thread (regenerateRetryTarget's target), for a Go-executed supersede. */
@@ -1330,6 +1336,8 @@ export class GoTurnBridge {
                 ...(this.host.genDelete && this.host.endGeneration ? { genDelete: true } : {}),
                 // Lifecycle endgame F4: Go pushes this turn's finish and end state.
                 ...(this.host.finishPush ? { finishPush: true } : {}),
+                // Lifecycle endgame F5: Go pushes this turn's row ops.
+                ...(this.host.rowPush && this.host.writeRow ? { rowPush: true } : {}),
                 // Lifecycle slice C: the finalize window is Go's; finalizeTurn's
                 // ingredients as of now (Go asks /turn/finalize only for a
                 // side-channel result or selections a tool changed).
@@ -2589,6 +2597,13 @@ export class GoTurnBridge {
      */
     async pushedCall(call: unknown, body: unknown): Promise<BridgeResponse> {
         const turnId = isRecord(body) && typeof body.turnId === 'string' ? body.turnId : '';
+        // Lifecycle endgame F5: a row op (/turn/row's body and answer).
+        if (call === 'row') {
+            const op = isRecord(body) && typeof body.op === 'string' ? body.op : '?';
+            // touch and stream run about once a second: only the others are logged.
+            if (op !== 'touch' && op !== 'stream') console.log(`[GoTurn] turn ${turnId}: row ${op} pushed by Go`);
+            return this.row(body);
+        }
         if (call === 'finish') {
             console.log(`[GoTurn] turn ${turnId}: finish pushed by Go`);
             return this.finish(body);

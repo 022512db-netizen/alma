@@ -14913,6 +14913,27 @@ any mirror insert must be synchronous in the handler anyway.
   genreg/threads/nodebridge/server/turns (turns once red under load in the
   first run, which did not show the test name; then green 4 times in a row), vitest 175, tsc 148.
 
+### F5: a Go turn's row ops are pushes on the bridge socket (2026-11-21, Node 9dd5b691c)
+
+- **Shape.** When Node's begin says `rowPush`, the runner's row ops
+  (first, stream, stopped, read, reindex, touch — `t.row()` and the
+  streaming row's touch) go to Node as `turn_call` frames with call `row`
+  on the bridge socket (`turns/rowpush.go` → `PushTurnCall`) instead of
+  POST `/__alma_go/turn/row`. Body and answer are the HTTP call's:
+  `GoTurnBridge.pushedCall('row')` runs `row()` and logs "[GoTurn] turn
+  X: row <op> pushed by Go" (not for touch / stream). The row writes, their
+  broadcasts (message_added / message_updated through
+  enrichMessageForBroadcast) and their order are Node's as before; the
+  calls now land in socket order with Go's other frames, and each still
+  waits for its answer, so no live write or tombstone moves. A subagent
+  Runner has no PushCall and keeps HTTP.
+- **Kill switch.** `ALMA_NODE_GEN_ROW_PUSH=1` (or `ALMA_NODE_GEN_OWNER=1`,
+  `ALMA_NODE_GEN_REGISTRY=1`).
+- **Contract.** Goldens unchanged. `lifecycleF5Check` in FinishNormal: one
+  pushed first row and no `/turn/row` request in go mode; none pushed
+  under the kill switch. vitest `lifecycle endgame F5`.
+- **Validated:** go mode on mac1: 72 pass, 0 DISAGREES; 259 first and 35 stopped rows pushed, 0 `/turn/row` requests for them (545 with the kill switch). go2/go3 on WSL 72/72, go-proxy 71/71, 0 DISAGREES; sabotage (`!t.p.RowPush`) fails FinishNormal on "row first pushed by Go". vet, -race turns/threads/nodebridge, vitest 176, tsc 148.
+
 ### What a Go turn still asks of Node (after F1, go mode, 2026-11-20)
 
 Counted with `ALMA_GO_BRIDGE_TRACE=1` (Node logs one `[GoBridge] call`

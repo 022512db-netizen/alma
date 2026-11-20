@@ -1686,7 +1686,7 @@ func (t *turn) steeringPending() bool {
 func (t *turn) row(op string, body json.RawMessage, reasoningEnded bool) (*nodebridge.TurnRowResponse, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
 	defer cancel()
-	resp, err := t.r.Bridge.TurnRow(ctx, nodebridge.TurnRowRequest{TurnID: t.p.TurnID, Op: op, Message: body, ReasoningEnded: reasoningEnded})
+	resp, err := t.turnRow(ctx, nodebridge.TurnRowRequest{TurnID: t.p.TurnID, Op: op, Message: body, ReasoningEnded: reasoningEnded})
 	if err != nil {
 		return nil, err
 	}

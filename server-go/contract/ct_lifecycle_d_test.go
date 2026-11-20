@@ -177,6 +177,8 @@ func TestCtLifecycleFinishNormal(t *testing.T) {
 	lifecycleF3Check(t, from, r.tid, lifecycleD2InGo())
 	// Lifecycle endgame F4: its finish and end state came as pushes.
 	lifecycleF4Check(t, from, lifecycleD2InGo())
+	// Lifecycle endgame F5: and its rows came as pushes.
+	lifecycleF5Check(t, from)
 	b31NoWarn(t, from, r.tid)
 	goldenCompare(t, "lifecycle-finish-normal.golden.txt", r.lines)
 	b28Clean(t)

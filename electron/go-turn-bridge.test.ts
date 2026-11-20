@@ -2168,6 +2168,27 @@ describe('GoTurnBridge: lifecycle slice D2 (Go writes the end state)', () => {
         expect(((await h2.bridge.begin('t1', 'p1:gpt-x', userMessage as any, undefined)).body as any).finishPush).toBeUndefined();
     });
 
+    it('lifecycle endgame F5: a row op pushed on the socket answers as /turn/row does', async () => {
+        const writes: any[] = [];
+        const writeRow = async (_t: any, _a: any, req: any) => (writes.push(req.op), { parts: [] });
+        const h = makeHarness({ rowPush: true, writeRow });
+        expect(((await h.bridge.begin('t1', 'p1:gpt-x', userMessage as any, undefined)).body as any).rowPush).toBe(true);
+        const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        const message = { id: prep.uiMessageId, role: 'assistant', parts: [] };
+        const pushed = await h.bridge.pushedCall('row', { turnId: prep.turnId, op: 'first', message });
+        const viaHttp = await h.bridge.row({ turnId: prep.turnId, op: 'stream', message });
+        expect(pushed.status).toBe(200);
+        expect(pushed.status).toBe(viaHttp.status);
+        expect(writes).toEqual(['first', 'stream']);
+        expect(log.mock.calls.filter(c => /row first pushed by Go/.test(String(c[0])))).toHaveLength(1);
+        expect((await h.bridge.pushedCall('row', { turnId: 'nope', op: 'first', message })).status).toBe(404);
+        log.mockRestore();
+        // No rowPush on the host, or no writeRow: begin says nothing.
+        expect(((await makeHarness({ writeRow }).bridge.begin('t1', 'p1:gpt-x', userMessage as any, undefined)).body as any).rowPush).toBeUndefined();
+        expect(((await makeHarness({ rowPush: true }).bridge.begin('t1', 'p1:gpt-x', userMessage as any, undefined)).body as any).rowPush).toBeUndefined();
+    });
+
     it('lifecycle D5: settleTurnEnd as Go decided it — Node agrees and answers the follow-up, or settles it itself', async () => {
         const seen: unknown[] = [];
         let verdict: { followUpModel?: string } | null = { followUpModel: 'p1:gpt-x' };

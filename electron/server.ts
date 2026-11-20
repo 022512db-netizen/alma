@@ -5020,8 +5020,16 @@ export class APIServer {
         // Lifecycle endgame (server-go/PLAN.md): one line per Go bridge call, to
         // count what a Go turn still asks of Node (ALMA_GO_BRIDGE_TRACE=1 only).
         if (process.env.ALMA_GO_BRIDGE_TRACE === '1') {
-            this.app.use((req, _res, next) => {
-                if (req.path.startsWith('/__alma_go/')) console.log(`[GoBridge] call ${req.method} ${req.path}`);
+            this.app.use((req, res, next) => {
+                if (req.path.startsWith('/__alma_go/')) {
+                    // The op (or broadcast type) is read once the body is parsed.
+                    res.on('finish', () => {
+                        const b = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+                        const bc = b.broadcast && typeof b.broadcast === 'object' ? (b.broadcast as Record<string, unknown>).type : undefined;
+                        const op = typeof b.op === 'string' ? b.op : typeof bc === 'string' ? `broadcast:${bc}` : typeof b.invalidate === 'string' ? 'invalidate' : '';
+                        console.log(`[GoBridge] call ${req.method} ${req.path}${op ? ` op=${op}` : ''}`);
+                    });
+                }
                 next();
             });
         }
@@ -17184,6 +17192,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             genDelete: true,
             // Lifecycle endgame F4: Go pushes a Go turn's finish and end state (turn_call).
             finishPush: true,
+            // Lifecycle endgame F5: Go pushes a Go turn's row ops (turn_call 'row').
+            rowPush: true,
             endGeneration: turn => {
                 if (this.activeGenerations.get(turn.threadId) !== turn.abortController) return false;
                 this.activeGenerations.delete(turn.threadId);
