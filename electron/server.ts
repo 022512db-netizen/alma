@@ -387,7 +387,7 @@ import { picksNewAutoSelection } from './autoSelectionOrder';
 import { useGoToolAnalysis } from './go-tool-analysis';
 import { goTitleOn, scheduleTitleInGo, useGoTitle } from './go-title';
 import { generateImageInGo, useGoImageGen, type GoImageBranch } from './go-image-gen';
-import { gateSkillTool, searchableBuiltins } from './turn-skill-gate';
+import { gateSkillTool, searchableBuiltins, turnSkillAllow } from './turn-skill-gate';
 import { useGoSkillAnalysis } from './go-skill-analysis';
 import { goMemoryRetrievalOn, retrieveMemoriesInGo, useGoMemoryRetrieval } from './go-memory-retrieval';
 import { analyzeToolsForMessage, toolPicksOrFallback, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey } from './tool-analysis';
@@ -3449,13 +3449,21 @@ function azureTestFetch(fetchImpl: typeof fetch): typeof fetch {
  * SKILL.md when the Skill tool runs. Skill stays in Node for a remote
  * workspace, whose project skills live on the host.
  */
-function goNativeSkillsConfig(threadId: string): { skills?: Record<string, unknown> } {
+function goNativeSkillsConfig(threadId: string, skillAllow?: readonly string[] | null): { skills?: Record<string, unknown> } {
     const boundary = getProjectBoundary(threadId);
     const allow = boundary?.restricted.skills;
+    // A chat that chose its skills: Go's Skill sees only the turn's own (turnSkillAllow).
+    const inTurn = (id: string) => !skillAllow || skillAllow.includes(id);
     return {
         skills: {
-            list: skillsManager.getAllSkills().map(s => ({ id: s.id, name: s.name, path: s.path, enabled: s.enabled })),
-            available: skillsManager.getEnabledSkills().map(s => s.name),
+            list: skillsManager
+                .getAllSkills()
+                .filter(s => inTurn(s.id))
+                .map(s => ({ id: s.id, name: s.name, path: s.path, enabled: s.enabled })),
+            available: skillsManager
+                .getEnabledSkills()
+                .filter(s => inTurn(s.id))
+                .map(s => s.name),
             ...(allow?.length ? { boundary: { workspaceName: boundary!.workspaceName, skills: allow } } : {}),
         },
     };
@@ -17178,6 +17186,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                             userMessageId: turn.savedUserMessageId,
                             visionInput: prepared?.turnVisionInput,
                             toolCatalog: prepared?.selectedTools ? Object.keys(prepared.selectedTools) : undefined,
+                            skillAllow: prepared?.skillAllow ?? undefined,
                         },
                         () => {
                             if (prepared) setCurrentThreadId(turn.threadId);
@@ -17229,7 +17238,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         overflow: OVERFLOW_ENABLED,
                         ...web,
                         ...ask,
-                        ...(root ? {} : goNativeSkillsConfig(turn.threadId)),
+                        ...(root ? {} : goNativeSkillsConfig(turn.threadId, prepared?.skillAllow)),
                         ...goNativeToolSearchConfig(prepared?.selectedTools),
                         ...goNativeRemoteConfig(root, hostId),
                         // A remote Bash's gate runs in Go as a local one's does (bash_gate.go).
@@ -17247,7 +17256,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         ? { bashGate: typeof turn.opts?.source === 'string' ? { source: turn.opts.source } : {} }
                         : {}),
                     ...web,
-                    ...goNativeSkillsConfig(turn.threadId),
+                    ...goNativeSkillsConfig(turn.threadId, prepared?.skillAllow),
                     ...goNativeToolSearchConfig(prepared?.selectedTools),
                     ...ask,
                     // SlashCommand's /pwd is relative to the default workspace root (slashCommand.ts).
@@ -24752,6 +24761,8 @@ ${memoryList}`;
         // Skills turned off (cleared, or default "none"): no Skill tool either,
         // or ToolSearch / a by-name call still loads any skill (turn-skill-gate.ts).
         selectedTools = gateSkillTool(selectedTools, { threadSkillIds, defaultSkillSelection, effectiveSkillIds });
+        // ...and a chat that chose its skills loads only the turn's own through Skill (turn-skill-gate.ts).
+        const skillAllow = turnSkillAllow({ threadSkillIds, defaultSkillSelection, effectiveSkillIds });
 
         if (!isAcpTurn) {
             // The skills' tools join the turn's (skill-first: Bash + Skill, plus
@@ -25696,6 +25707,7 @@ ${memoryList}`;
             usedMemories,
             systemPrompt,
             effectiveSkillIds,
+            skillAllow,
             turnStartedAtMs,
             autoCompactSettings,
             contextWindow,
@@ -27400,6 +27412,7 @@ ${memoryList}`;
                 userMessageId: turn.savedUserMessageId,
                 visionInput: turnVisionInput,
                 toolCatalog: selectedTools ? Object.keys(selectedTools) : undefined,
+                skillAllow: prepared.skillAllow ?? undefined,
             });
 
             // Pin the workspace onto this async resource via enterWith for the

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gateSkillTool, searchableBuiltins, skillsChosenOff } from './turn-skill-gate';
+import { gateSkillTool, searchableBuiltins, skillsChosenOff, turnSkillAllow } from './turn-skill-gate';
 
 const catalog = { Skill: 's', ToolSearch: 't', Bash: 'b', AskUserQuestion: 'a' };
 
@@ -47,5 +47,22 @@ describe('searchableBuiltins', () => {
         const names = ['Bash', 'Skill', 'ToolSearch', 'Read'];
         expect(searchableBuiltins(names, null)).toEqual(['Bash', 'Skill', 'Read']);
         expect(searchableBuiltins(names, ['Bash', 'ToolSearch', 'Read'])).toEqual(['Bash', 'Read']);
+    });
+});
+
+describe('turnSkillAllow', () => {
+    it('limits a chat with its skills off to the always-inject ones the turn carries', () => {
+        // Every skill cleared, but an always-inject skill keeps Skill in the catalog:
+        // Skill must not load image-gen by name (Discord: Lifesign).
+        expect(turnSkillAllow({ threadSkillIds: [], defaultSkillSelection: 'auto', effectiveSkillIds: ['ai-1'] })).toEqual(['ai-1']);
+        expect(turnSkillAllow({ threadSkillIds: null, defaultSkillSelection: 'none', effectiveSkillIds: ['ai-1'] })).toEqual(['ai-1']);
+        expect(turnSkillAllow({ threadSkillIds: [], defaultSkillSelection: 'auto', effectiveSkillIds: [] })).toEqual([]);
+    });
+    it("limits a picked list to the turn's skills", () => {
+        expect(turnSkillAllow({ threadSkillIds: ['pdf'], defaultSkillSelection: 'auto', effectiveSkillIds: ['pdf', 'ai-1'] })).toEqual(['pdf', 'ai-1']);
+    });
+    it('leaves auto selection free to load any enabled skill', () => {
+        expect(turnSkillAllow({ threadSkillIds: '__auto_skill__', defaultSkillSelection: 'none', effectiveSkillIds: ['pdf'] })).toBeNull();
+        expect(turnSkillAllow({ threadSkillIds: null, defaultSkillSelection: 'auto', effectiveSkillIds: [] })).toBeNull();
     });
 });

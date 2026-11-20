@@ -59,6 +59,14 @@ Important:
             return `Skill "${skill}" not found. Available skills: ${availableSkills}`;
         }
 
+        // A chat that chose its skills (a list, cleared, or the "none" default)
+        // loads only the turn's own — never another enabled skill by name.
+        const skillAllow = toolHooksContext.getContext()?.skillAllow;
+        if (skillAllow && !skillAllow.includes(skillData.id)) {
+            const inTurn = skillAllow.map(id => skillsManager.getSkillById(id)?.name ?? id).join(', ') || 'none';
+            return `Skill "${skillData.name}" is not available in this chat: the user turned it off. Available skills: ${inTurn}`;
+        }
+
         if (!skillData.enabled) {
             return `Skill "${skillData.name}" exists but is currently disabled.`;
         }

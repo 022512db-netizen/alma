@@ -208,6 +208,8 @@ export interface PreparedTurnRequest {
     usedMemories: Array<{ id: string; content: string }>;
     systemPrompt: string;
     effectiveSkillIds: string[];
+    /** The skills Skill may load this turn (ids), or null for any enabled one (turnSkillAllow). */
+    skillAllow?: string[] | null;
     turnStartedAtMs: number;
     autoCompactSettings: ReturnType<typeof resolveAutoCompactSettings>;
     contextWindow: number | undefined;

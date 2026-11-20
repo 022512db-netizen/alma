@@ -24,6 +24,8 @@ export interface ToolExecutionContext {
     userMessageId?: string;
     /** The turn's tool catalog (Object.keys(selectedTools)): ToolSearch offers no built-in outside it. */
     toolCatalog?: readonly string[];
+    /** The skill ids Skill may load this turn; absent for any enabled skill (turnSkillAllow). */
+    skillAllow?: readonly string[];
     /**
      * Programmatic invocation (run_script sandbox / CLI /api/tools/invoke):
      * deliver the FULL tool result — compaction exists to protect model

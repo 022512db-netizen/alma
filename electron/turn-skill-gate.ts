@@ -37,3 +37,17 @@ export function searchableBuiltins(builtinNames: readonly string[], catalog: rea
     const has = new Set(catalog);
     return names.filter(name => has.has(name));
 }
+
+/**
+ * The skills the Skill tool may load this turn, by id, or null for any
+ * enabled skill. A chat that chose its skills — a picked list, cleared, or
+ * the "none" default — runs only the turn's own (that list plus the
+ * always-inject skills). Gating the tool alone was not enough: an
+ * always-inject skill keeps Skill in the catalog, and Skill loaded any
+ * enabled skill by name, so image-gen still ran with every skill and tool
+ * turned off (Discord: Lifesign). Auto selection keeps every enabled skill.
+ */
+export function turnSkillAllow(req: { threadSkillIds: unknown; defaultSkillSelection: unknown; effectiveSkillIds: readonly string[] }): string[] | null {
+    const chose = (Array.isArray(req.threadSkillIds) && req.threadSkillIds.length > 0) || skillsChosenOff(req.threadSkillIds, req.defaultSkillSelection);
+    return chose ? [...req.effectiveSkillIds] : null;
+}
