@@ -15063,6 +15063,37 @@ with no Node work.
   OK; vitest 180 (go-slug, go-turn-bridge, generation-registry,
   threadStateLedger); tsc 148.
 
+### S2: the workspace snapshot is Go's (2026-11-21, Node 1e16e852b)
+
+- **Shape.** prepareTurn's pre-generation snapshot asks Go
+  (`POST /__alma_go/turn/snapshot {workspacePath, message}`,
+  `electron/go-snapshot.ts`, handed `ALMA_GO_SNAPSHOT_URL`) before its own
+  `snapshotService.createSnapshot`. Go (`internal/snapshots`, a mirror of
+  snapshotService + snapshotIgnore: config.json, the ignore globs and
+  .gitignore, the sha256 object store, index.json, history.json, the
+  100000-file cap) answers `{snapshot}`, `{error}` (Node's catch logs it as
+  its own failure) or `{fallback}` (unreadable body; Node snapshots
+  itself). Node still writes the id into the user message and broadcasts
+  message_updated, and still owns rollback/restore; Go re-reads index.json
+  by its stamp because a Node rollback rewrites it.
+- **Kill switch.** `ALMA_NODE_GEN_SNAPSHOT=1` (or `ALMA_NODE_GEN_OWNER=1`,
+  `ALMA_NODE_GEN_REGISTRY=1`): Go does not hand Node the URL. go-proxy
+  mode (route group `turn-snapshot` off) keeps it in Node too.
+- **Contract.** New golden `turn-snapshot.golden.txt` (TestCtTurnSnapshot,
+  recorded twice in node mode): four turns in one workspace — the first
+  snapshot, a change set, a files-only rollback by Node, a turn after the
+  rollback — with config.json, history.json, the snapshot's keys, stats,
+  parent and index, the .gitignore, and the files after the rollback. Go
+  unit tests `TestCompileIgnoreGlob`, `TestCreate`,
+  `TestCreateTooLargeAndShared`; vitest `go-snapshot`.
+- **Validated** (WSL; mac1 and mac2 were over their caps): wide set +
+  TestPlan go 78/78 ×3, 161 snapshots made in Go per run, bridge calls
+  448–458; proxy 77/77, kill switch 78/78, OWNER 78/78, none made in Go.
+  DISAGREES 0 everywhere. Sabotage (no index reload) fails
+  TestCtTurnSnapshot on the after-rollback stats. vet (+ -tags contract)
+  and -race (snapshots, threadshttp) OK; vitest 181 (go-snapshot,
+  go-turn-bridge, generation-registry, threadStateLedger); tsc 148.
+
 ### What a Go turn still asks of Node (after F1, go mode, 2026-11-20)
 
 Counted with `ALMA_GO_BRIDGE_TRACE=1` (Node logs one `[GoBridge] call`

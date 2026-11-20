@@ -1,0 +1,54 @@
+== first
+message snapshotId: <s1>
+config.json: {⏎  "version": 1,⏎  "ignorePatterns": [⏎    "node_modules/**",⏎    ".git/**",⏎    "dist/**",⏎    "build/**",⏎    ".next/**",⏎    "*.log"⏎  ]⏎}
+history.json: [⏎  {⏎    "id": "<s1>",⏎    "timestamp": "<ts>",⏎    "message": "before response to user message: <row>",⏎    "parentId": null,⏎    "stats": {⏎      "added": 4,⏎      "modified": 0,⏎      "deleted": 0⏎    }⏎  }⏎]
+snapshot keys: id,timestamp,message,parentId,stats,index
+parentId: null
+stats: {"added":4,"deleted":0,"modified":0}
+  1 07284034d574697e04ac297ea7e79f389314e3f1d2327d1dbbbe481dc6d00176 an array-index key
+  a.txt 2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824 hello
+  data/raw.csv 17f8af97ad4a7f7639a4c9171d5185cbafb85462877a4746c21bdb0a4f940ca0 1,2
+  src/main.go f29a61410674e7e3184fb918a75bd5db888db98e3646d8852cc47162be9146a8 package x
+.gitignore: foo⏎.alma-snapshots⏎
+== second
+message snapshotId: <s2>
+config.json: {⏎  "version": 1,⏎  "ignorePatterns": [⏎    "node_modules/**",⏎    ".git/**",⏎    "dist/**",⏎    "build/**",⏎    ".next/**",⏎    "*.log"⏎  ]⏎}
+history.json: [⏎  {⏎    "id": "<s1>",⏎    "timestamp": "<ts>",⏎    "message": "before response to user message: <row>",⏎    "parentId": null,⏎    "stats": {⏎      "added": 4,⏎      "modified": 0,⏎      "deleted": 0⏎    }⏎  },⏎  {⏎    "id": "<s2>",⏎    "timestamp": "<ts>",⏎    "message": "before response to user message: <row>",⏎    "parentId": "<s1>",⏎    "stats": {⏎      "added": 1,⏎      "modified": 1,⏎      "deleted": 1⏎    }⏎  }⏎]
+snapshot keys: id,timestamp,message,parentId,stats,index
+parentId: "<s1>"
+stats: {"added":1,"deleted":1,"modified":1}
+  1 07284034d574697e04ac297ea7e79f389314e3f1d2327d1dbbbe481dc6d00176 an array-index key
+  a.txt d67e2e944994496c8d8ec76eed0cf9f09679448d584b532bebf941852a37f5ed changed
+  b.txt 11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437 new
+  data/raw.csv 17f8af97ad4a7f7639a4c9171d5185cbafb85462877a4746c21bdb0a4f940ca0 1,2
+.gitignore: foo⏎.alma-snapshots⏎
+== config-globs
+message snapshotId: <s3>
+config.json: {"version":1,"ignorePatterns":["data/**","[!a]"]}
+history.json: [⏎  {⏎    "id": "<s1>",⏎    "timestamp": "<ts>",⏎    "message": "before response to user message: <row>",⏎    "parentId": null,⏎    "stats": {⏎      "added": 4,⏎      "modified": 0,⏎      "deleted": 0⏎    }⏎  },⏎  {⏎    "id": "<s2>",⏎    "timestamp": "<ts>",⏎    "message": "before response to user message: <row>",⏎    "parentId": "<s1>",⏎    "stats": {⏎      "added": 1,⏎      "modified": 1,⏎      "deleted": 1⏎    }⏎  },⏎  {⏎    "id": "<s3>",⏎    "timestamp": "<ts>",⏎    "message": "before response to user message: <row>",⏎    "parentId": "<s2>",⏎    "stats": {⏎      "added": 1,⏎      "modified": 0,⏎      "deleted": 2⏎    }⏎  }⏎]
+snapshot keys: id,timestamp,message,parentId,stats,index
+parentId: "<s2>"
+stats: {"added":1,"deleted":2,"modified":0}
+  a.txt d67e2e944994496c8d8ec76eed0cf9f09679448d584b532bebf941852a37f5ed changed
+  app.log e44c9cc5403ddcbfb5a16f2d8793c5b96a3879cd827aaabe63d60d2216b34f8b kept out by config
+  b.txt 11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437 new
+.gitignore: foo⏎.alma-snapshots⏎
+== rollback to first
+status: 200
+  .gitignore foo⏎.alma-snapshots⏎
+  1 an array-index key
+  a.txt hello
+  data/raw.csv 1,2
+  layout.tsx kept out by /out/
+  node_modules/x/y.js kept out
+  src/main.go package x
+== after-rollback
+message snapshotId: <s4>
+config.json: {"version":1,"ignorePatterns":["data/**","[!a]"]}
+history.json: [⏎  {⏎    "id": "<s1>",⏎    "timestamp": "<ts>",⏎    "message": "before response to user message: <row>",⏎    "parentId": null,⏎    "stats": {⏎      "added": 4,⏎      "modified": 0,⏎      "deleted": 0⏎    }⏎  },⏎  {⏎    "id": "<s2>",⏎    "timestamp": "<ts>",⏎    "message": "before response to user message: <row>",⏎    "parentId": "<s1>",⏎    "stats": {⏎      "added": 1,⏎      "modified": 1,⏎      "deleted": 1⏎    }⏎  },⏎  {⏎    "id": "<s3>",⏎    "timestamp": "<ts>",⏎    "message": "before response to user message: <row>",⏎    "parentId": "<s2>",⏎    "stats": {⏎      "added": 1,⏎      "modified": 0,⏎      "deleted": 2⏎    }⏎  },⏎  {⏎    "id": "<s4>",⏎    "timestamp": "<ts>",⏎    "message": "before response to user message: <row>",⏎    "parentId": "<s3>",⏎    "stats": {⏎      "added": 0,⏎      "modified": 0,⏎      "deleted": 2⏎    }⏎  }⏎]
+snapshot keys: id,timestamp,message,parentId,stats,index
+parentId: "<s3>"
+stats: {"added":0,"deleted":2,"modified":0}
+  a.txt 2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824 hello
+  src/main.go f29a61410674e7e3184fb918a75bd5db888db98e3646d8852cc47162be9146a8 package x
+.gitignore: foo⏎.alma-snapshots⏎

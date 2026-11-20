@@ -217,6 +217,7 @@ type Server struct {
 	analysis   *toolanalysis.Bridge // the turns' auto tool selection (toolanalysis.NodeBridgePath)
 	titles     *threadshttp.Service // go-bridge(title): threadshttp.TitleSchedulePath
 	slugs      *threadshttp.Service // turn begin S1: threadshttp.SlugPath
+	snapshots  bool                 // turn begin S2: threadshttp.SnapshotPath
 	goals      *threadshttp.Service // go-bridge(goal): threadshttp.GoalNodePath
 	imageGen   *threadshttp.Service // go-bridge(imagegen): threadshttp.ImageGenPath
 	memories   *memories.Service    // the turns' memory retrieval too (memories.RetrievalPath)
@@ -273,6 +274,11 @@ func New(cfg Config) *Server {
 		cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, threadshttp.GroupSlug, threadshttp.SlugEnv, cfg.PublicPort)
 	} else {
 		cfg.Child.Env = urlChildEnv(cfg.Child.Env, router.New("off"), threadshttp.GroupSlug, threadshttp.SlugEnv, cfg.PublicPort)
+	}
+	if threadshttp.SnapshotEnabled() { // ALMA_NODE_GEN_SNAPSHOT=1 keeps the snapshot in Node
+		cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, threadshttp.GroupSnapshot, threadshttp.SnapshotEnv, cfg.PublicPort)
+	} else {
+		cfg.Child.Env = urlChildEnv(cfg.Child.Env, router.New("off"), threadshttp.GroupSnapshot, threadshttp.SnapshotEnv, cfg.PublicPort)
 	}
 	if threadshttp.GoalEnabled() { // ALMA_NODE_GOAL=1 keeps the goal evaluation in Node
 		cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, threadshttp.GroupGoal, threadshttp.GoalEnv, cfg.PublicPort)
@@ -590,6 +596,7 @@ func New(cfg Config) *Server {
 		ths.Slugs = &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}
 		s.slugs = ths
 	}
+	s.snapshots = threadshttp.SnapshotEnabled() && s.Registry.Enabled(threadshttp.GroupSnapshot)
 	if threadshttp.TitleEnabled() && s.Registry.Enabled(threadshttp.GroupTitle) {
 		ths.Titles = &threadshttp.Titles{Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}}
 		s.titles = ths
@@ -1259,6 +1266,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.slugs != nil && r.Method == http.MethodPost && r.URL.Path == threadshttp.SlugPath && s.fromNode(r) {
 		s.openDB()
 		s.slugs.ServeSlug(w, r)
+		return
+	}
+	if s.snapshots && r.Method == http.MethodPost && r.URL.Path == threadshttp.SnapshotPath && s.fromNode(r) {
+		threadshttp.ServeSnapshot(w, r)
 		return
 	}
 	if s.goals != nil && r.Method == http.MethodPost && r.URL.Path == threadshttp.GoalNodePath && s.fromNode(r) {

@@ -388,6 +388,7 @@ import { picksNewAutoSelection } from './autoSelectionOrder';
 import { useGoToolAnalysis } from './go-tool-analysis';
 import { goTitleOn, scheduleTitleInGo, useGoTitle } from './go-title';
 import { generateSlugInGo, useGoSlug } from './go-slug';
+import { createSnapshotInGo, useGoSnapshot } from './go-snapshot';
 import { generateImageInGo, useGoImageGen, type GoImageBranch } from './go-image-gen';
 import { gateSkillTool, searchableBuiltins, turnSkillAllow } from './turn-skill-gate';
 import { useGoSkillAnalysis } from './go-skill-analysis';
@@ -3362,6 +3363,10 @@ if (GO_TITLE_URL) useGoTitle(GO_TITLE_URL, GO_BRIDGE_SECRET);
 const GO_SLUG_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_SLUG_URL) || '';
 delete process.env.ALMA_GO_SLUG_URL;
 if (GO_SLUG_URL) useGoSlug(GO_SLUG_URL, GO_BRIDGE_SECRET);
+// Turn begin S2: Go makes a turn's pre-generation workspace snapshot.
+const GO_SNAPSHOT_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_SNAPSHOT_URL) || '';
+delete process.env.ALMA_GO_SNAPSHOT_URL;
+if (GO_SNAPSHOT_URL) useGoSnapshot(GO_SNAPSHOT_URL, GO_BRIDGE_SECRET);
 // go-bridge(imagegen): image generation's provider call runs in Go (ALMA_NODE_IMAGE_GEN=1 keeps it here).
 const GO_IMAGE_GEN_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_IMAGE_GEN_URL) || '';
 delete process.env.ALMA_GO_IMAGE_GEN_URL;
@@ -24313,8 +24318,10 @@ ${memoryList}`;
             const capturedSavedUserMessageId = savedUserMessageId;
             snapshotPromise = (async () => {
                 try {
-                    const snapshotService = getSnapshotService(capturedWorkspacePath);
-                    const snapshot = await snapshotService.createSnapshot(`before response to user message: ${capturedSavedUserMessageId}`);
+                    const snapshotMessage = `before response to user message: ${capturedSavedUserMessageId}`;
+                    const snapshot =
+                        (await createSnapshotInGo(capturedWorkspacePath, snapshotMessage)) ??
+                        (await getSnapshotService(capturedWorkspacePath).createSnapshot(snapshotMessage));
                     console.log(`[Snapshot] Created pre-generation snapshot ${snapshot.id} for user message ${capturedSavedUserMessageId}`);
 
                     // Update the user message with the snapshot ID
