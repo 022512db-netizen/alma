@@ -295,7 +295,7 @@ func (a *App) cronRunsView(c *ui.Context, p *theme.Palette, runs []api.CronRunRe
 			return
 		}
 		for _, r := range runs {
-			row := ui.Row(c.Key("run-" + r.ID)).Gap(8.125).AlignItems(ui.Center).Padding(3.25, 6.5).Radius(radiusSm)
+			row := ui.Row(c.Key("run-"+r.ID)).Gap(8.125).AlignItems(ui.Center).Padding(3.25, 6.5).Radius(radiusSm)
 			if r.ThreadID != "" {
 				row.Cursor(ui.CursorPointer).Tooltip(g4T("settings.cron.openThread", "Open conversation"))
 				if row.Hovered() {
