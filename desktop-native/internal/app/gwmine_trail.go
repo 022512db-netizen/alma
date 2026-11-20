@@ -107,6 +107,10 @@ func (t *gwmTrail) ensureOverlay() *mygo.Window {
 }
 
 func (t *gwmTrail) draw(c *ui.Context) {
+	// The root paints the theme's background unless told otherwise: the
+	// display-sized overlay then covered the screen in white (dark grey in
+	// dark mode) behind the dragged window.
+	c.Root().Background(ui.Transparent)
 	if t.img == nil {
 		return
 	}

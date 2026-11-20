@@ -236,6 +236,7 @@ func gwmPermPal(dark bool) gwmPermPalette {
 
 // gwmPermView is PermissionOverlay for w (nil in tests).
 func gwmPermView(c *ui.Context, w *mygo.Window) {
+	c.Root().Background(ui.Transparent) // around the rounded shell, the desktop
 	s := gwmPerm
 	dark := c.Theme().Dark
 	if gwmPermDarkOverride != nil {

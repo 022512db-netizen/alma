@@ -215,6 +215,7 @@ func gwmFlyEnd(f *gwmFly) {
 }
 
 func gwmFlyView(c *ui.Context) {
+	c.Root().Background(ui.Transparent) // the window is see-through, not the theme's
 	f := gwmFlyState
 	if f == nil || f.img == nil {
 		return
