@@ -517,3 +517,19 @@ export async function analyzeToolsForMessage(
         return { tools: [], mcpTools: [], reasoning: 'Analysis failed', error: `Tool model request failed: ${message}` };
     }
 }
+
+/** What a turn gets when auto-selection could not ask the tool model. */
+export const AUTO_TOOL_FALLBACK: AnalyzableToolKey[] = ['Read', 'Edit', 'Write', 'Bash', 'BashOutput', 'KillShell', 'Task', 'TaskOutput', 'Skill'];
+
+const ANALYSIS_NEVER_ASKED = new Set(['No tool model configured', 'Invalid tool model format', 'Tool model provider not available', 'Analysis failed', 'Failed to parse response']);
+
+/**
+ * The picks a turn uses. When the analysis never got an answer (no tool
+ * model, a failed or timed-out request, an unparsable reply) the turn
+ * would otherwise run with no tools and tell the user it lacks permission;
+ * it gets the everyday tools instead. "The model picked nothing" stays empty.
+ */
+export function toolPicksOrFallback(result: ToolAnalysisResult | null): ToolAnalysisResult {
+    if (result && !result.error && !(result.reasoning && ANALYSIS_NEVER_ASKED.has(result.reasoning))) return result;
+    return { tools: [...AUTO_TOOL_FALLBACK], mcpTools: result?.mcpTools ?? [], reasoning: result?.reasoning ?? 'Analysis unavailable', error: result?.error };
+}

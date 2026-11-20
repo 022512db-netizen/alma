@@ -389,7 +389,7 @@ import { goTitleOn, scheduleTitleInGo, useGoTitle } from './go-title';
 import { generateImageInGo, useGoImageGen, type GoImageBranch } from './go-image-gen';
 import { useGoSkillAnalysis } from './go-skill-analysis';
 import { goMemoryRetrievalOn, retrieveMemoriesInGo, useGoMemoryRetrieval } from './go-memory-retrieval';
-import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey } from './tool-analysis';
+import { analyzeToolsForMessage, toolPicksOrFallback, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey } from './tool-analysis';
 import { analyzeSkillsForMessage, type SkillAnalysisProgress, skillsToSkillInfo } from './skill-analysis';
 import { shouldEnablePresentationSkill } from './presentation-routing';
 import {
@@ -24373,8 +24373,8 @@ ${memoryList}`;
 
         _perfPhase('tool model pre-resolution');
 
-        const toolAnalysisPromise =
-            analyzesNewPicks && useAutoToolSelection && userTextForAnalysis.trim()
+        const analyzesTools = !!(analyzesNewPicks && useAutoToolSelection && userTextForAnalysis.trim());
+        const toolAnalysisPromise = analyzesTools
                 ? analyzeToolsForMessage(
                       userTextForAnalysis,
                       (progress: ToolAnalysisProgress) => {
@@ -24454,7 +24454,7 @@ ${memoryList}`;
         // "Analyzing your request for relevant skills..." forever.
         const PRE_TURN_ANALYSIS_TIMEOUT_MS = 30_000;
         const noMemories = { context: '', usedMemories: [] as Array<{ id: string; content: string }> };
-        const [toolAnalysisResult, memoryResult, skillAnalysisResult] = await Promise.all([
+        const [rawToolAnalysisResult, memoryResult, skillAnalysisResult] = await Promise.all([
             withTimeout(
                 toolAnalysisPromise.catch(error => {
                     console.error('Auto tool selection failed:', error);
@@ -24502,6 +24502,10 @@ ${memoryList}`;
                 return null;
             }),
         ]);
+
+        // A tool analysis that never got an answer leaves the turn the everyday tools, not none.
+        const toolAnalysisResult = analyzesTools ? toolPicksOrFallback(rawToolAnalysisResult) : rawToolAnalysisResult;
+        if (toolAnalysisResult !== rawToolAnalysisResult) console.warn('[Tools] Auto tool selection got no answer, using the everyday tools');
 
         console.log(`[PERF] generateChatResponse: parallel analysis completed at ${Date.now() - _genStart}ms`);
         console.log('[ParallelAnalysis] All analyses completed');
