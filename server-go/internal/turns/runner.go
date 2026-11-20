@@ -120,6 +120,9 @@ type Runner struct {
 	// Starter (lifecycle slice D5) claims an idle thread and sends the
 	// turn Go starts on it (threads.Service): the late-steer follow-up.
 	Starter TurnStarter
+	// EndGen (lifecycle endgame F3, gendelete.go): deletes the Go turn's
+	// generation in Go's registry and Node's mirror at its end.
+	EndGen func(threadID, turnID string) bool
 	// ClaudeSub, when it returns non-nil, is the Go owner of the Claude
 	// subscription tokens: claude-subscription turns run in Go.
 	ClaudeSub func() ClaudeSubAuth
@@ -828,6 +831,8 @@ func (t *turn) run() {
 		// Lifecycle slice D4 (endstate.go).
 		req.ErrorEndByGo = errorEndInGo() && t.endStateByGo()
 	}
+	// Lifecycle endgame F3 (endstate.go): Go deletes the generation.
+	req.GenDeleteByGo = ((outcome != nil && outcome.EndStateByGo) || req.ErrorEndByGo) && t.genDeleteByGo()
 	// Only an error path reads turn.lastSentModelMessages
 	// (thinkingBindingRejectionError).
 	if (terr != nil || req.CapturedError != nil) && lastSent != nil {
@@ -851,6 +856,7 @@ func (t *turn) run() {
 	resp, err := t.r.Bridge.TurnFinish(ctx, req)
 	t.closeFinalizeWindow()
 	if err == nil && resp.EndState != "" {
+		t.endGeneration(req.GenDeleteByGo)
 		t.writeEndState(resp)
 	}
 	t.finishUsageRecord(outcome, resp, err)

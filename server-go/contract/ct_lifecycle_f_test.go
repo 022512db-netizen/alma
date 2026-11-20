@@ -70,3 +70,35 @@ func lifecycleF2Check(t *testing.T, from int, tid, kind, goTurn string) {
 		t.Errorf("thread %s: %d %s line(s) aborted by Go's frame with F2 off", tid, k, kind)
 	}
 }
+
+// lifecycleF3InGo: Go deletes a Go turn's generation at the end state Go
+// writes (F3; endInGo: D2, or D4 for an error end).
+func lifecycleF3InGo(endInGo bool) bool {
+	return endInGo && lifecycleF1InGo() && os.Getenv("ALMA_NODE_GEN_DELETE") != "1"
+}
+
+// lifecycleF3Check: thread tid's generation ended in Go — Go's registry
+// deleted it and Node's mirror its controller on Go's frame, once — with F3
+// on; neither, and Node's own delete, with it off. Node never had to delete
+// at the end state for want of Go's frame.
+func lifecycleF3Check(t *testing.T, from int, tid string, endInGo bool) {
+	t.Helper()
+	if !b24HasLog(t) {
+		return
+	}
+	goNeedles := []string{"[genreg] thread " + tid + ": go turn ", " ended in Go (generation "}
+	nodeNeedles := []string{"[GoTurn] thread " + tid + ": generation ", " deleted from Go's frame"}
+	if lifecycleF3InGo(endInGo) {
+		eventually(t, 10*time.Second, "generation deleted by Go", func() bool {
+			return b27Count(t, from, goNeedles...) == 1 && b27Count(t, from, nodeNeedles...) == 1
+		})
+	} else if k := b27Count(t, from, goNeedles...) + b27Count(t, from, nodeNeedles...); k != 0 {
+		t.Errorf("thread %s: %d generation delete line(s) by Go with F3 off", tid, k)
+	}
+	if k := b27Count(t, from, "(thread "+tid+"): Go's delete frame did not come"); k != 0 {
+		t.Errorf("thread %s: Node deleted %d generation(s) for want of Go's frame", tid, k)
+	}
+	if k := b27Count(t, from, "[GoTurn] thread "+tid+": Go's delete of generation "); k != 0 {
+		t.Errorf("thread %s: %d delete frame(s) from Go found another generation", tid, k)
+	}
+}

@@ -17180,6 +17180,13 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             openToolContext: (turn, attempt, hooks) => openToolContext(turn, attempt, hooks),
             closeToolContext: threadId => this.closeGenerationContext(threadId),
             genFrames: true,
+            // Lifecycle endgame F3: Go deletes a Go turn's generation at its end.
+            genDelete: true,
+            endGeneration: turn => {
+                if (this.activeGenerations.get(turn.threadId) !== turn.abortController) return false;
+                this.activeGenerations.delete(turn.threadId);
+                return true;
+            },
             settleStoppedRows: threadId => this.settleStoppedRows(threadId),
             inflightMessageStorageId: threadId => this.inflightAssistantMessages.get(threadId)?.messageStorageId ?? null,
             steerAdd: (turn, type, userMessage, metadata) => this.goTurnSteerAdd(turn.threadId, type, userMessage, metadata),
@@ -19898,6 +19905,25 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         for (const ws of only ? [only] : this.goBridgeSockets) this.sendGoRegFrame(ws, { op: 'gen', ...change, action, ...(ctHold ? { ctHold: true } : {}) });
     }
 
+    /**
+     * Lifecycle endgame F3: Go's delete of a Go turn's generation at its end
+     * ({op:'gen', action:'delete', threadId, turnId, gid}) — the controller
+     * of generation `gid` leaves activeGenerations (no abort: the turn
+     * finished; finalizeTurn left it for this frame). Its delete frame goes
+     * back to Go as any delete. Another controller (a newer generation) stays.
+     */
+    private deleteGenerationFromGo(frame: Record<string, unknown>): void {
+        const threadId = typeof frame.threadId === 'string' ? frame.threadId : '';
+        const gid = typeof frame.gid === 'number' ? frame.gid : 0;
+        const controller = threadId ? this.activeGenerations.get(threadId) : undefined;
+        if (!controller || gid <= 0 || generationId(controller) !== gid) {
+            console.log(`[GoTurn] thread ${threadId}: Go's delete of generation ${gid} finds ${controller ? `generation ${generationId(controller)}` : 'none'} — kept`);
+            return;
+        }
+        this.activeGenerations.delete(threadId);
+        console.log(`[GoTurn] thread ${threadId}: generation ${gid} deleted from Go's frame (turn ${String(frame.turnId ?? '')})`);
+    }
+
     /** B31 (contract tests only): threads whose next gen set Go holds (ALMA_CT_ROW_HOLD_MS, "ct-hold-gen-set"). */
     private ctHoldGenSet = new Set<string>();
     /** B31: the generation id Go acked for each thread's prepared Go turn, checked at turn_run. */
@@ -20414,6 +20440,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             // Lifecycle endgame F2: Go stops / supersedes a Go generation by frame.
             if (env.op === 'gen') {
                 const g = env as Record<string, unknown>;
+                // Lifecycle endgame F3: in socket order, before Go's end-state broadcasts.
+                if (g.action === 'delete') {
+                    this.deleteGenerationFromGo(g);
+                    return;
+                }
                 const reqId = typeof g.reqId === 'string' ? g.reqId : undefined;
                 const answer = this.goTurnBridge ? this.goTurnBridge.genFrame(g) : Promise.resolve({ stopped: false });
                 void answer.then(
@@ -26470,7 +26501,9 @@ ${memoryList}`;
         // Clean up and set thread as not generating — unless a newer generation
         // took the thread over while this (aborted) run was winding down.
         if (!this.threadTakenOverByAnotherGeneration(threadId, turn.abortController, 'finalize')) {
-            this.activeGenerations.delete(threadId);
+            // Lifecycle endgame F3: Go deletes a generation it minted, by frame, before its end state.
+            if (outcome.endStateByGo?.genDelete && isGoGid(generationId(turn.abortController))) outcome.endStateByGo.genLeft = true;
+            else this.activeGenerations.delete(threadId);
             this.generationTimerResetRefs.delete(threadId);
             this.acpPermissionDeniedThreads.delete(threadId);
             this.deniedAcpToolCallIds.delete(threadId);
@@ -26568,7 +26601,9 @@ ${memoryList}`;
         const targetedElsewhere = Boolean(opts?.sourceClient && !this.goBridgeSockets.has(opts.sourceClient));
         const errorEndByGo = errorEnd && !targetedElsewhere && !isAutomatedFailureNoticeSource(opts?.source) ? errorEnd : undefined;
         if (!takenOver) {
-            this.activeGenerations.delete(threadId);
+            // Lifecycle endgame F3: Go deletes a generation it minted, by frame, before its end state.
+            if (errorEndByGo?.genDelete && isGoGid(generationId(turn.abortController))) errorEndByGo.genLeft = true;
+            else this.activeGenerations.delete(threadId);
             this.generationTimerResetRefs.delete(threadId);
             this.acpPermissionDeniedThreads.delete(threadId);
             this.deniedAcpToolCallIds.delete(threadId);

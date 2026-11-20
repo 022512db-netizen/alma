@@ -333,7 +333,16 @@ export interface StreamTurnOutcome {
      * `deferred` instead of writing; the finish holds the thread's stops and
      * new turns until Go's /turn/end-state.
      */
-    endStateByGo?: { deferred: boolean };
+    endStateByGo?: {
+        deferred: boolean;
+        /**
+         * Lifecycle endgame F3: Go deletes the generation at its end state
+         * (its gen delete frame); finalizeTurn leaves a Go-minted controller
+         * in activeGenerations for it and sets `genLeft`.
+         */
+        genDelete?: boolean;
+        genLeft?: boolean;
+    };
     /**
      * Lifecycle slice D3 (with endStateByGo only): the Go turn broadcasts the
      * completion — generation_completed before its end state, the turn-end
@@ -375,6 +384,9 @@ export interface TurnCompletionByGo {
  */
 export interface TurnErrorEndByGo {
     deferred: boolean;
+    /** Lifecycle endgame F3: as endStateByGo's genDelete / genLeft. */
+    genDelete?: boolean;
+    genLeft?: boolean;
     /** generation_error's payload (unset: an abort, which broadcasts none). */
     generationError?: Record<string, unknown>;
     /** Node's broadcast of generationError, for what Go did not send. */

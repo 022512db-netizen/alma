@@ -2102,6 +2102,55 @@ describe('GoTurnBridge: lifecycle slice D2 (Go writes the end state)', () => {
         expect((await h.bridge.endState({ id: fin.endState, written: true })).status).toBe(404);
     });
 
+    it('lifecycle endgame F3: finalize leaves the generation to Go; Node deletes it at the end state only when Go\'s frame did not come', async () => {
+        const ended: string[] = [];
+        let left = true;
+        const host = (over: Partial<GoTurnHost> = {}) =>
+            endHarness({
+                finalizeTurn: (...args) => {
+                    const o = args[3] as StreamTurnOutcome;
+                    if (o.endStateByGo) {
+                        o.endStateByGo.deferred = true;
+                        if (o.endStateByGo.genDelete) o.endStateByGo.genLeft = true;
+                    }
+                },
+                genDelete: true,
+                endGeneration: turn => {
+                    ended.push(turn.threadId);
+                    return left;
+                },
+                ...over,
+            });
+        const { h } = host();
+        expect(((await h.bridge.begin('t1', 'p1:gpt-x', userMessage as any, undefined)).body as any).genDelete).toBe(true);
+        let prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        let fin = (await h.bridge.finish({ turnId: prep.turnId, outcome, genDeleteByGo: true })).body as any;
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+        // Go's frame came first: nothing left to delete.
+        left = false;
+        await h.bridge.endState({ id: fin.endState, written: true });
+        expect(ended).toEqual(['t1']);
+        expect(warn).not.toHaveBeenCalled();
+        // It did not: Node deletes it.
+        left = true;
+        prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        fin = (await h.bridge.finish({ turnId: prep.turnId, outcome, genDeleteByGo: true })).body as any;
+        await h.bridge.endState({ id: fin.endState, written: true });
+        expect(ended).toEqual(['t1', 't1']);
+        expect(warn.mock.calls.some(c => String(c[0]).includes("Go's delete frame did not come"))).toBe(true);
+        // Without Go's say-so, finalize deletes (nothing is left).
+        prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        fin = (await h.bridge.finish({ turnId: prep.turnId, outcome })).body as any;
+        await h.bridge.endState({ id: fin.endState, written: true });
+        expect(ended).toEqual(['t1', 't1']);
+        warn.mockRestore();
+        log.mockRestore();
+        // A host without the hook does not offer it.
+        const { h: h2 } = host({ endGeneration: undefined });
+        expect(((await h2.bridge.begin('t1', 'p1:gpt-x', userMessage as any, undefined)).body as any).genDelete).toBeUndefined();
+    });
+
     it('lifecycle D5: settleTurnEnd as Go decided it — Node agrees and answers the follow-up, or settles it itself', async () => {
         const seen: unknown[] = [];
         let verdict: { followUpModel?: string } | null = { followUpModel: 'p1:gpt-x' };

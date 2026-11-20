@@ -343,6 +343,9 @@ type TurnPrepareResponse struct {
 	// supersede as Go's gen abort frame on the bridge socket instead of
 	// /turn/tool-context/close (internal/threads/genabort.go).
 	GenFrames bool `json:"genFrames,omitempty"`
+	// GenDelete (lifecycle endgame F3): Node deletes this turn's controller
+	// on Go's gen delete frame (internal/threads/genend.go).
+	GenDelete bool `json:"genDelete,omitempty"`
 	// FinalizeWindow (lifecycle slice C): Node asks Go before every stop of
 	// this turn (/__alma_go/turn/stop-gate), so the finalize window is Go's;
 	// these are finalizeTurn's ingredients as of the begin (perfOffsetMs,
@@ -663,6 +666,10 @@ type TurnFinishRequest struct {
 	// generation_error the finish answers (TurnFinishResponse.EndState,
 	// GenerationError).
 	ErrorEndByGo bool `json:"errorEndByGo,omitempty"`
+	// GenDeleteByGo (lifecycle endgame F3, with an end state Go writes):
+	// Go deletes the turn's generation (threads/genend.go); finalizeTurn
+	// leaves a Go-minted controller in activeGenerations for Go's frame.
+	GenDeleteByGo bool `json:"genDeleteByGo,omitempty"`
 	// RetryState is the turn's retry counts so far (an adopted turn's shell
 	// goes on from them).
 	RetryState *TurnRetryState `json:"retryState,omitempty"`

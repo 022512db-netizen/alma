@@ -173,6 +173,8 @@ func TestCtLifecycleFinishNormal(t *testing.T) {
 	}
 	// Lifecycle endgame F1: the turn's generation is the one Go minted.
 	lifecycleF1Check(t, from, r.tid, 1)
+	// Lifecycle endgame F3: and Go deleted it at the end.
+	lifecycleF3Check(t, from, r.tid, lifecycleD2InGo())
 	b31NoWarn(t, from, r.tid)
 	goldenCompare(t, "lifecycle-finish-normal.golden.txt", r.lines)
 	b28Clean(t)
@@ -221,6 +223,8 @@ func TestCtLifecycleFinishError(t *testing.T) {
 			t.Errorf("thread %s: %d %q line(s) with the error end left to Node", r.tid, k, needle)
 		}
 	}
+	// Lifecycle endgame F3: Go deleted the generation at the error end.
+	lifecycleF3Check(t, from, r.tid, lifecycleD4InGo())
 	b31NoWarn(t, from, r.tid)
 	goldenCompare(t, "lifecycle-finish-error.golden.txt", r.lines)
 	b28Clean(t)

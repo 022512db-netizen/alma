@@ -325,6 +325,14 @@ export interface GoTurnHost {
      * /turn/tool-context/close call (begin's `genFrames`).
      */
     genFrames?: boolean;
+    /**
+     * Lifecycle endgame F3: Go deletes a Go turn's generation at its end
+     * (the bridge socket's gen delete frame → deleteGenerationFromGo);
+     * finalizeTurn leaves a Go-minted controller for it.
+     */
+    genDelete?: boolean;
+    /** Lifecycle endgame F3: the turn's controller, still registered at its end state (Go's frame did not come), deleted by Node. */
+    endGeneration?(turn: TurnContext): boolean;
     /** B24: stopGeneration's row phase (markPartsStopped + message_updated), after Go's stop broadcasts. */
     settleStoppedRows?(threadId: string): void;
     /** B27: inflightAssistantMessages' row for the thread (regenerateRetryTarget's target), for a Go-executed supersede. */
@@ -454,6 +462,8 @@ interface PendingEnd {
     usageToNode?: boolean;
     /** Lifecycle slice D4: the terminal generation_error finalizeTurnError left to Go. */
     errorEnd?: TurnErrorEndByGo;
+    /** Lifecycle endgame F3: finalize left the controller registered for Go's delete frame. */
+    genLeft?: boolean;
 }
 
 /** What Go reports it broadcast for a pending end (/turn/end-state). */
@@ -1309,6 +1319,8 @@ export class GoTurnBridge {
                 ...(this.host.openToolContext ? { lazyContexts: true } : {}),
                 // Lifecycle endgame F2: Go stops / supersedes this turn by frame (genFrame).
                 ...(this.host.genFrames && this.host.closeToolContext ? { genFrames: true } : {}),
+                // Lifecycle endgame F3: Go deletes this turn's generation at its end.
+                ...(this.host.genDelete && this.host.endGeneration ? { genDelete: true } : {}),
                 // Lifecycle slice C: the finalize window is Go's; finalizeTurn's
                 // ingredients as of now (Go asks /turn/finalize only for a
                 // side-channel result or selections a tool changed).
@@ -2030,6 +2042,9 @@ export class GoTurnBridge {
         if (Array.isArray(body.lastSentModelMessages)) turn.lastSentModelMessages = body.lastSentModelMessages as ModelMessage[];
         let endDeferred = false;
         let completion: TurnCompletionByGo | undefined;
+        // Lifecycle endgame F3: Go deletes the generation (its frame, before its end state).
+        const genDelete = body.genDeleteByGo === true && this.host.genDelete === true && Boolean(this.host.endGeneration);
+        let genLeft = false;
         if (isRecord(body.outcome)) {
             const outcome = deserializeOutcome(body.outcome, bt.perfOffsetMs);
             if (outcome.messageStorageId) attempt.messageStorageId = outcome.messageStorageId;
@@ -2040,9 +2055,11 @@ export class GoTurnBridge {
             // With the end state alone, the turn-end context usage still waits for it (Node's order).
             if (!outcome.endStateByGo) delete outcome.completedByGo;
             else if (!outcome.completedByGo) outcome.completedByGo = { usageOnly: true };
+            if (outcome.endStateByGo && genDelete) outcome.endStateByGo.genDelete = true;
             try {
                 await this.host.runInTurnContext(turn, attempt, prepared, async () => this.host.finalizeTurn(turn, attempt, prepared, outcome));
                 endDeferred = outcome.endStateByGo?.deferred === true;
+                if (endDeferred && outcome.endStateByGo?.genLeft) genLeft = true;
             } catch (error) {
                 // executeGeneration: a throw from finalize goes to the error path.
                 failure = error;
@@ -2059,10 +2076,13 @@ export class GoTurnBridge {
         let errorEnd: TurnErrorEndByGo | undefined;
         if (failed) {
             // Lifecycle slice D4: only with Node's own end-state write to fall back on.
-            errorEnd = body.errorEndByGo === true && this.host.writeEndState ? { deferred: false } : undefined;
+            errorEnd = body.errorEndByGo === true && this.host.writeEndState ? { deferred: false, ...(genDelete ? { genDelete: true } : {}) } : undefined;
             try {
                 await this.host.runInTurnContext(turn, attempt, prepared, async () => this.host.finalizeTurnError(turn, attempt, failure, errorEnd));
-                if (errorEnd?.deferred) endDeferred = true;
+                if (errorEnd?.deferred) {
+                    endDeferred = true;
+                    if (errorEnd.genLeft) genLeft = true;
+                }
                 else errorEnd = undefined;
             } catch (rethrown) {
                 const state = retryStateFromWire(body.retryState);
@@ -2079,7 +2099,7 @@ export class GoTurnBridge {
             }
         }
         const steerQueue = Array.isArray(body.steerQueue) ? body.steerQueue.filter((x): x is string => typeof x === 'string') : undefined;
-        if (endDeferred) return this.deferEndState(bt, steerQueue, completion, errorEnd);
+        if (endDeferred) return this.deferEndState(bt, steerQueue, completion, errorEnd, genLeft);
         this.host.settleTurnEnd(turn, steerQueue ? { steerQueue } : undefined);
         return { status: 200, body: { ok: true } };
     }
@@ -2097,11 +2117,12 @@ export class GoTurnBridge {
         bt: BridgedTurn,
         steerQueue: string[] | undefined,
         completion?: TurnCompletionByGo,
-        errorEnd?: TurnErrorEndByGo
+        errorEnd?: TurnErrorEndByGo,
+        genLeft = false
     ): Promise<BridgeResponse> {
         if (!bt.endFinalizing) this.openFinishTail(bt);
         bt.endHeld = true;
-        const rec: PendingEnd = { id: crypto.randomUUID(), bt, steerQueue, timer: null, completion, errorEnd };
+        const rec: PendingEnd = { id: crypto.randomUUID(), bt, steerQueue, timer: null, completion, errorEnd, ...(genLeft ? { genLeft } : {}) };
         rec.timer = setTimeout(() => {
             if (this.ends.get(rec.id) !== rec) return;
             console.warn(`[GoTurn] turn ${bt.id} (thread ${bt.turn.threadId}): no end state from Go in ${END_STATE_HOLD_MS}ms — Node writes it`);
@@ -2184,6 +2205,13 @@ export class GoTurnBridge {
         this.ends.delete(rec.id);
         const { bt } = rec;
         const { threadId } = bt.turn;
+        // Lifecycle endgame F3: Go's delete frame came before its end state (in
+        // socket order, then its fence). A controller still registered is
+        // Node's to delete: Go's frame did not come (no end state from Go, a
+        // send that failed), as finalizeTurn would have.
+        if (rec.genLeft && this.host.endGeneration?.(bt.turn)) {
+            console.warn(`[GoTurn] turn ${bt.id} (thread ${threadId}): Go's delete frame did not come — Node deletes the generation`);
+        }
         // Lifecycle slice D3: the completion Go did not broadcast, before the end state.
         if (rec.completion?.completed) {
             if (by.completed) console.log(`[turn-finish] thread ${threadId}: completion broadcast by Go (turn ${bt.id})`);

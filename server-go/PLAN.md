@@ -14848,6 +14848,40 @@ any mirror insert must be synchronous in the handler anyway.
   ("timed out … aborted by Go's frame"). `-race`
   genreg/threads/turns/nodebridge green; vitest 173; tsc 148 (= origin/main).
 
+### F3: Go deletes a Go generation at its end (2026-11-20, Node 4baf50f89)
+
+- **Shape.** When Go writes a Go turn's end state (D2, or D4's error end)
+  and Node's begin said `genDelete`, the runner deletes the registry entry
+  first (`turns/gendelete.go` → `threads.Service.EndGeneration`): the
+  frame `{op:'gen', action:'delete', threadId, turnId, gid}` goes to Node
+  on the bridge socket, then `genreg.EndGoTurn` drops the entry — only the
+  turn's own Go-owned one — ("[genreg] … go turn X ended in Go
+  (generation G)"), all before generation_completed and
+  `thread_generating:false`. `TurnFinishRequest.GenDeleteByGo` tells
+  Node's finish: finalizeTurn / finalizeTurnError leave a Go-minted
+  controller registered (`endStateByGo.genLeft`), and Node's mirror
+  deletes it silently, keyed on the gid, when Go's frame comes
+  (`deleteGenerationFromGo`, "[GoTurn] … generation G deleted from Go's
+  frame"); a controller another generation replaced is kept. Node's
+  delete echo reaches Go as its usual numbered frame and finds nothing.
+  If Go's frame never came (no end state from Go, a failed send), the
+  end-state settle deletes it ("Go's delete frame did not come").
+- **Kill switch.** `ALMA_NODE_GEN_DELETE=1` (or `ALMA_NODE_GEN_OWNER=1`,
+  `ALMA_NODE_GEN_REGISTRY=1`): finalizeTurn deletes, as before.
+- **Contract.** Goldens unchanged. `lifecycleF3Check`, hooked into
+  FinishNormal and FinishError: one Go and one Node delete line in go
+  mode, none under the kill switch, never Node's fallback. Unit
+  `TestEndGoTurn`; vitest `lifecycle endgame F3`.
+- **Validated** (WSL, wide set Gen…Subagent): go ×3 — 72 pass each,
+  113 Go deletes and 113 Node mirror deletes per run, 0 kept, 0 fallback,
+  0 DISAGREES; one go run had a single `TestCtGenB28LateSteer` red ("turn-end
+  compares with the late steer: 0 of 1") that did not come back in 9 reruns
+  (6 go, 3 with the kill switch) — its log shows the late steer compared and
+  followed up as it should; go-proxy and `ALMA_NODE_GEN_DELETE=1` green with
+  no F3 lines. Sabotage (endGeneration never sends the frame): FinishNormal
+  and FinishError red, "waiting for generation deleted by Go". vet, `-race`
+  on genreg/threads/nodebridge/server/turns, vitest 174, tsc 148.
+
 ### What a Go turn still asks of Node (after F1, go mode, 2026-11-20)
 
 Counted with `ALMA_GO_BRIDGE_TRACE=1` (Node logs one `[GoBridge] call`
