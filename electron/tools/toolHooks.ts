@@ -22,6 +22,8 @@ export interface ToolExecutionContext {
     source?: string;
     /** The user message this turn answers, when the turn saved a new one. */
     userMessageId?: string;
+    /** The turn's tool catalog (Object.keys(selectedTools)): ToolSearch offers no built-in outside it. */
+    toolCatalog?: readonly string[];
     /**
      * Programmatic invocation (run_script sandbox / CLI /api/tools/invoke):
      * deliver the FULL tool result — compaction exists to protect model

@@ -387,6 +387,7 @@ import { picksNewAutoSelection } from './autoSelectionOrder';
 import { useGoToolAnalysis } from './go-tool-analysis';
 import { goTitleOn, scheduleTitleInGo, useGoTitle } from './go-title';
 import { generateImageInGo, useGoImageGen, type GoImageBranch } from './go-image-gen';
+import { gateSkillTool, searchableBuiltins } from './turn-skill-gate';
 import { useGoSkillAnalysis } from './go-skill-analysis';
 import { goMemoryRetrievalOn, retrieveMemoriesInGo, useGoMemoryRetrieval } from './go-memory-retrieval';
 import { analyzeToolsForMessage, toolPicksOrFallback, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey } from './tool-analysis';
@@ -3459,11 +3460,12 @@ function goNativeSkillsConfig(threadId: string): { skills?: Record<string, unkno
  * MCP tools from its own connections, so this is sent only while the Go
  * server owns them.
  */
-function goNativeToolSearchConfig(): { toolSearch?: Record<string, unknown> } {
+function goNativeToolSearchConfig(catalog: Record<string, unknown> | undefined): { toolSearch?: Record<string, unknown> } {
     if (!mcpClientManager.usesGoServer()) return {};
     return {
         toolSearch: {
-            builtin: Object.keys(builtInTools).filter(name => name !== 'ToolSearch'),
+            // Only what the turn can call: a tool left out of its catalog (Skill with skills off) is never offered.
+            builtin: searchableBuiltins(Object.keys(builtInTools), catalog ? Object.keys(catalog) : null),
             plugin: getPluginToolsInfo().map(t => ({ id: t.id, apiName: pluginToolIdToApiName(t.id), name: t.name, pluginId: t.pluginId, description: t.description })),
         },
     };
@@ -17152,6 +17154,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                             source: typeof turn.opts?.source === 'string' ? turn.opts.source : undefined,
                             userMessageId: turn.savedUserMessageId,
                             visionInput: prepared?.turnVisionInput,
+                            toolCatalog: prepared?.selectedTools ? Object.keys(prepared.selectedTools) : undefined,
                         },
                         () => {
                             if (prepared) setCurrentThreadId(turn.threadId);
@@ -17167,7 +17170,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 return { ...toolTimeoutSettings(), overflow: OVERFLOW_ENABLED };
             },
             // go-bridge(turns): Go runs Read/Write/Edit/Grep itself in a local workspace (on Windows: nativeKindOnPlatform).
-            nativeTools: turn => {
+            nativeTools: (turn, prepared) => {
                 if (nativeToolsOff()) return null;
                 if (!mcpDirectAllowed({ threadId: turn.threadId, source: typeof turn.opts?.source === 'string' ? turn.opts.source : undefined })) return null;
                 // WebFetch/WebSearch fetch over HTTP only headless (webFetch.ts, webSearch.ts searchesOverHttp); they need no workspace.
@@ -17204,7 +17207,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         ...web,
                         ...ask,
                         ...(root ? {} : goNativeSkillsConfig(turn.threadId)),
-                        ...goNativeToolSearchConfig(),
+                        ...goNativeToolSearchConfig(prepared?.selectedTools),
                         ...goNativeRemoteConfig(root, hostId),
                         // A remote Bash's gate runs in Go as a local one's does (bash_gate.go).
                         ...(GO_TOOL_APPROVAL_URL && process.env.ALMA_NODE_BASH_GATE !== '1'
@@ -17222,7 +17225,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         : {}),
                     ...web,
                     ...goNativeSkillsConfig(turn.threadId),
-                    ...goNativeToolSearchConfig(),
+                    ...goNativeToolSearchConfig(prepared?.selectedTools),
                     ...ask,
                     // SlashCommand's /pwd is relative to the default workspace root (slashCommand.ts).
                     slashCommand: { defaultRoot: DEFAULT_WORKSPACE_ROOT },
@@ -24699,6 +24702,9 @@ ${memoryList}`;
         if (effectiveSkillIds.length > 0) {
             systemPrompt += turnSkillsResult.prompt;
         }
+        // Skills turned off (cleared, or default "none"): no Skill tool either,
+        // or ToolSearch / a by-name call still loads any skill (turn-skill-gate.ts).
+        selectedTools = gateSkillTool(selectedTools, { threadSkillIds, defaultSkillSelection, effectiveSkillIds });
 
         if (!isAcpTurn) {
             // The skills' tools join the turn's (skill-first: Bash + Skill, plus
@@ -27298,6 +27304,7 @@ ${memoryList}`;
                 source: typeof opts?.source === 'string' ? opts.source : undefined,
                 userMessageId: turn.savedUserMessageId,
                 visionInput: turnVisionInput,
+                toolCatalog: selectedTools ? Object.keys(selectedTools) : undefined,
             });
 
             // Pin the workspace onto this async resource via enterWith for the

@@ -9,6 +9,8 @@ import { builtInTools } from './builtInTools';
 import crypto from 'node:crypto';
 import { getPluginToolsInfo, pluginToolIdToApiName } from './pluginTools';
 import { tagNativeTool } from './nativeTool';
+import { toolHooksContext } from './toolHooks';
+import { searchableBuiltins } from '../turn-skill-gate';
 
 const TOOLSEARCH_CACHE_TTL_MS = 30 * 60 * 1000;
 
@@ -19,13 +21,11 @@ type CachedToolSearch = {
 
 const toolSearchCache = new Map<string, CachedToolSearch>();
 
-function stableToolsSnapshotHash(mcpTools: MCPToolInfo[], pluginTools: PluginToolInfo[]): string {
+function stableToolsSnapshotHash(mcpTools: MCPToolInfo[], pluginTools: PluginToolInfo[], builtinNames: string[]): string {
     const payload = {
         mcp: mcpTools.map(t => ({ id: t.id, name: t.name, serverName: t.serverName })).sort((a, b) => a.id.localeCompare(b.id)),
         plugin: pluginTools.map(t => ({ id: t.id, pluginId: t.pluginId })).sort((a, b) => a.id.localeCompare(b.id)),
-        builtin: Object.keys(builtInTools)
-            .filter(name => name !== 'ToolSearch')
-            .sort(),
+        builtin: [...builtinNames].sort(),
     };
 
     return crypto.createHash('sha1').update(JSON.stringify(payload)).digest('hex');
@@ -128,13 +128,17 @@ interface PluginToolInfo {
 /**
  * Build the tool search prompt
  */
-function buildToolSearchPrompt(mcpTools: MCPToolInfo[], pluginTools: PluginToolInfo[], searchType: 'builtin' | 'mcp' | 'plugin' | 'all'): string {
+function buildToolSearchPrompt(
+    mcpTools: MCPToolInfo[],
+    pluginTools: PluginToolInfo[],
+    searchType: 'builtin' | 'mcp' | 'plugin' | 'all',
+    builtinNames: string[]
+): string {
     let toolDescriptions = '';
 
     // Add built-in tools
     if (searchType === 'builtin' || searchType === 'all') {
-        const builtinDescriptions = Object.keys(builtInTools)
-            .filter(name => name !== 'ToolSearch') // Exclude ToolSearch itself
+        const builtinDescriptions = builtinNames
             .map(name => `- ${name}: [builtin] ${BUILTIN_TOOL_DESCRIPTIONS[name] || `Built-in tool: ${name}`}`)
             .join('\n');
         toolDescriptions += `Built-in tools:\n${builtinDescriptions}`;
@@ -204,7 +208,10 @@ This tool uses AI to understand your query and find matching tools semantically.
             // Get plugin tools
             const pluginTools = getPluginToolsInfo();
 
-            const toolsHash = stableToolsSnapshotHash(mcpTools, pluginTools);
+            // The built-ins the turn can call (ToolSearch itself excluded): a tool left
+            // out of the turn's catalog (Skill with skills off) is never offered.
+            const builtinNames = searchableBuiltins(Object.keys(builtInTools), toolHooksContext.getContext()?.toolCatalog);
+            const toolsHash = stableToolsSnapshotHash(mcpTools, pluginTools, builtinNames);
             const cacheKey = `${type}|${limit}|${query.trim()}|${toolsHash}`;
             const cached = getCachedResult(cacheKey);
             if (cached) {
@@ -247,7 +254,7 @@ This tool uses AI to understand your query and find matching tools semantically.
             }
 
             // Build search prompt
-            const systemPrompt = buildToolSearchPrompt(mcpTools, pluginTools, type);
+            const systemPrompt = buildToolSearchPrompt(mcpTools, pluginTools, type, builtinNames);
             const result = await generateText({
                 model: aiModel,
                 instructions: systemPrompt,
@@ -288,7 +295,7 @@ This tool uses AI to understand your query and find matching tools semantically.
                 if (results.length >= limit) break;
 
                 // Check if it's a built-in tool
-                if (toolId in builtInTools && toolId !== 'ToolSearch') {
+                if (builtinNames.includes(toolId)) {
                     if (type === 'builtin' || type === 'all') {
                         results.push({
                             id: toolId,

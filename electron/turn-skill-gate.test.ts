@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest';
+import { gateSkillTool, searchableBuiltins, skillsChosenOff } from './turn-skill-gate';
+
+const catalog = { Skill: 's', ToolSearch: 't', Bash: 'b', AskUserQuestion: 'a' };
+
+describe('skillsChosenOff', () => {
+    it('reads a cleared selection and the "none" default as off', () => {
+        expect(skillsChosenOff([], 'auto')).toBe(true); // composer "清除全部"
+        expect(skillsChosenOff(null, 'none')).toBe(true); // never chose, default "none"
+        expect(skillsChosenOff(undefined, 'none')).toBe(true);
+    });
+    it('keeps auto, a picked list and a never-chosen chat on', () => {
+        expect(skillsChosenOff('__auto_skill__', 'none')).toBe(false);
+        expect(skillsChosenOff(['pdf'], 'none')).toBe(false);
+        expect(skillsChosenOff(null, 'auto')).toBe(false);
+        expect(skillsChosenOff(null, 'all')).toBe(false);
+    });
+});
+
+describe('gateSkillTool (Discord: Lifesign — image-gen loaded with every skill cleared)', () => {
+    it('drops Skill from the catalog when the skills are off and the turn has none', () => {
+        const out = gateSkillTool(catalog, { threadSkillIds: [], defaultSkillSelection: 'auto', effectiveSkillIds: [] });
+        expect(out && 'Skill' in out).toBe(false);
+        expect(Object.keys(out!)).toEqual(['ToolSearch', 'Bash', 'AskUserQuestion']);
+        // The shared catalog object is never mutated.
+        expect('Skill' in catalog).toBe(true);
+        expect(gateSkillTool(catalog, { threadSkillIds: null, defaultSkillSelection: 'none', effectiveSkillIds: [] })).not.toHaveProperty('Skill');
+    });
+    it('keeps Skill for an auto chat, a picked list, always-inject skills and a cron thread', () => {
+        for (const req of [
+            { threadSkillIds: '__auto_skill__', defaultSkillSelection: 'none', effectiveSkillIds: [] },
+            { threadSkillIds: ['pdf'], defaultSkillSelection: 'auto', effectiveSkillIds: ['pdf'] },
+            { threadSkillIds: [], defaultSkillSelection: 'auto', effectiveSkillIds: ['always'] },
+            // Cron: auto selection switched off server-side, the chat never chose.
+            { threadSkillIds: null, defaultSkillSelection: 'auto', effectiveSkillIds: [] },
+        ]) {
+            expect(gateSkillTool(catalog, req)).toBe(catalog);
+        }
+    });
+    it('leaves a turn without tools alone', () => {
+        expect(gateSkillTool(undefined, { threadSkillIds: [], defaultSkillSelection: 'none', effectiveSkillIds: [] })).toBeUndefined();
+    });
+});
+
+describe('searchableBuiltins', () => {
+    it('offers only the built-ins of the turn catalog, never ToolSearch', () => {
+        const names = ['Bash', 'Skill', 'ToolSearch', 'Read'];
+        expect(searchableBuiltins(names, null)).toEqual(['Bash', 'Skill', 'Read']);
+        expect(searchableBuiltins(names, ['Bash', 'ToolSearch', 'Read'])).toEqual(['Bash', 'Read']);
+    });
+});
