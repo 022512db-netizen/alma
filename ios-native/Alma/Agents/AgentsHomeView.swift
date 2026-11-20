@@ -1239,7 +1239,7 @@ struct AgentTabView: View {
                         .foregroundStyle(Theme.Text.secondary)
                     }
                     Spacer(minLength: 0)
-                    if pane.agent != nil { StatusAccessory(status: pane.agentStatus) }
+                    if pane.agent != nil { StatusAccessory(status: app.agents?.shownStatus(pane) ?? pane.agentStatus) }
                 }
             }
         }

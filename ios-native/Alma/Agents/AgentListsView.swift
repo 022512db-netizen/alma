@@ -53,6 +53,7 @@ struct SpacesView: View {
 }
 
 private struct SpaceRow: View {
+    @AppEnvironment private var app
     let snapshot: HerdrSnapshot
     let workspace: HerdrWorkspace
 
@@ -60,7 +61,7 @@ private struct SpaceRow: View {
         let panes = snapshot.panes.filter { $0.workspaceID == workspace.id }
         let agents = panes.filter { $0.agent != nil }
         // The state that most needs a look: an agent waiting beats one at work.
-        let top = agents.map(\.agentStatus).min()
+        let top = agents.map { app.agents?.shownStatus($0) ?? $0.agentStatus }.min()
         HStack(spacing: 12) {
             ListLinkTile(systemImage: "folder")
             VStack(alignment: .leading, spacing: 2) {
@@ -133,8 +134,11 @@ struct AllAgentsView: View {
 }
 
 private struct AgentRow: View {
+    @AppEnvironment private var app
     let snapshot: HerdrSnapshot
     let pane: HerdrPane
+
+    private var status: AgentStatus { app.agents?.shownStatus(pane) ?? pane.agentStatus }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -151,8 +155,8 @@ private struct AgentRow: View {
                 .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            StatusAccessory(status: pane.agentStatus)
-                .id(pane.agentStatus)
+            StatusAccessory(status: status)
+                .id(status)
                 .transition(.blurReplace)
         }
     }

@@ -116,6 +116,12 @@ final class AgentsModel {
         return !done.isEmpty && done.allSatisfy { readDone.contains($0.id) }
     }
 
+    /// A pane's state as its row shows it: finished and opened since reads
+    /// as idle, so its dot goes, as a tab's does.
+    func shownStatus(_ pane: HerdrPane) -> AgentStatus {
+        pane.agentStatus == .done && readDone.contains(pane.id) ? .idle : pane.agentStatus
+    }
+
     /// The user is looking at this pane: if its agent is done, that is
     /// read; if it quit, that is seen.
     func markRead(_ paneID: String) {
