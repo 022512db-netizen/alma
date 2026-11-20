@@ -1,0 +1,7 @@
+retry budget spent (503 with Retry-After: 0)
+  ws message_added user <id3> parent=-
+  ws thread_generating true
+  ws thread_generating false
+  ws generation_error {"details":{"message":"ct-lcd budget overloaded","resetAt":"<time>","responseBody":"{\"error\":{\"code\":null,\"message\":\"ct-lcd budget overloaded\",\"type\":\"server_error\"}}","retryable":true,"statusCode":503,"type":"server_error"},"error":"Generation failed after 6 retries: Failed after 3 attempts. Last error: AI_APICallError: ct-lcd budget overloaded","model":"<provider>:mock-custom","threadId":"<thread>"}
+  row user <id3> stopped=- parts=[text] text=ct-lcd-budget
+  provider requests 18

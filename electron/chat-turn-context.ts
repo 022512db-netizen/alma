@@ -382,4 +382,19 @@ export interface AdoptedTurn {
     turn: TurnContext;
     attempt: TurnAttempt;
     first: { prepared: PreparedTurnRequest | null } | { error: unknown } | { thrown: unknown };
+    /**
+     * Lifecycle slice D1: the retry shell's counts so far, when Go ran the
+     * turn's earlier retries (the empty-stream count and the retry budget's
+     * streak and total): the shell goes on from them.
+     */
+    retry?: AdoptedRetryState;
+}
+
+/** Lifecycle slice D1: the retry shell's counts a Go-retried turn carries. */
+export interface AdoptedRetryState {
+    emptyStreamRetryCount: number;
+    /** GenerationRetryBudget's consecutive failures. */
+    consecutive: number;
+    /** GenerationRetryBudget's failures this turn. */
+    total: number;
 }

@@ -317,8 +317,11 @@ type TurnPrepareResponse struct {
 	MessageStorageID          string  `json:"messageStorageId,omitempty"`
 	UIMessageID               string  `json:"uiMessageId,omitempty"`
 	RetryReplacementStorageID *string `json:"retryReplacementStorageId,omitempty"`
-	WorkspacePath             *string `json:"workspacePath,omitempty"`
-	WorkspaceHostID           *string `json:"workspaceHostId,omitempty"`
+	// Retry (lifecycle slice D1) is set on a retry attempt Go runs: the
+	// retry shell's counts it goes on from.
+	Retry           *TurnRetryState `json:"retry,omitempty"`
+	WorkspacePath   *string         `json:"workspacePath,omitempty"`
+	WorkspaceHostID *string         `json:"workspaceHostId,omitempty"`
 
 	// TraceByGo (turn-trace): Node did not start the trace op; the Go turn
 	// starts, steps and finalizes it (ALMA_NODE_TURN_TRACE=1 keeps it in Node).
@@ -634,6 +637,53 @@ type TurnFinishRequest struct {
 	LastSentModelMessages json.RawMessage `json:"lastSentModelMessages,omitempty"`
 	// Rearview (B7): the direct MCP calls' visits not yet sent.
 	Rearview []RearviewVisit `json:"rearview,omitempty"`
+	// RetryByGo (lifecycle slice D1): Go runs the retry shell's empty-stream
+	// and retryable retries; Node answers Retry for them instead of adopting.
+	RetryByGo bool `json:"retryByGo,omitempty"`
+	// RetryState is the turn's retry counts so far (an adopted turn's shell
+	// goes on from them).
+	RetryState *TurnRetryState `json:"retryState,omitempty"`
+}
+
+// TurnRetryState (lifecycle slice D1) is generateChatResponse's retry
+// counts: emptyStreamRetryCount and GenerationRetryBudget's streak
+// (attempt) and total (failures). Progressed (on a retry attempt's body
+// only): the failed attempt persisted work, so the streak starts over.
+type TurnRetryState struct {
+	Empty      int  `json:"empty"`
+	Attempt    int  `json:"attempt"`
+	Failures   int  `json:"failures"`
+	Progressed bool `json:"progressed,omitempty"`
+}
+
+// Retry branches (TurnFinishResponse.Retry).
+const (
+	RetryEmpty     = "empty"     // LLM_EMPTY_STREAM
+	RetryRetryable = "retryable" // isRetryableError (not an image / thinking rejection)
+)
+
+// Retry ops (/turn/retry).
+const (
+	RetryOpGiveUp  = "giveup"
+	RetryOpReset   = "reset"
+	RetryOpAttempt = "attempt"
+)
+
+// TurnRetryRequest is Go's next step of a retry (/turn/retry).
+type TurnRetryRequest struct {
+	RetryID    string          `json:"retryId"`
+	Op         string          `json:"op"`
+	RetryState *TurnRetryState `json:"retryState,omitempty"`
+}
+
+// TurnRetryResponse: Stopped = the turn was stopped or superseded, the
+// retry ended in Node; TurnID = the next attempt's Go turn (turn_run);
+// Node = the next attempt stays in Node.
+type TurnRetryResponse struct {
+	OK      bool   `json:"ok"`
+	Stopped bool   `json:"stopped,omitempty"`
+	TurnID  string `json:"turnId,omitempty"`
+	Node    bool   `json:"node,omitempty"`
 }
 
 // Row ops (B3, /turn/row).
@@ -691,6 +741,17 @@ type TurnFinishResponse struct {
 	OK      bool `json:"ok"`
 	Adopted bool `json:"adopted,omitempty"`
 	Aborted bool `json:"aborted,omitempty"`
+	// Lifecycle slice D1 (RetryByGo): Retry is the retry shell's branch Go
+	// runs (RetryEmpty / RetryRetryable) under RetryID; RetryAfterMs is the
+	// provider's Retry-After (null = none), ErrorType the [RETRY] log's
+	// name of the error. Stopped = the turn was stopped or superseded: the
+	// shell ended it.
+	Retry        string   `json:"retry,omitempty"`
+	RetryID      string   `json:"retryId,omitempty"`
+	RetryAfterMs *float64 `json:"retryAfterMs,omitempty"`
+	ErrorType    string   `json:"errorType,omitempty"`
+	IsTimeout    bool     `json:"isTimeout,omitempty"`
+	Stopped      bool     `json:"stopped,omitempty"`
 }
 
 // TurnBroadcast is one thread-sync broadcast ({type, data}).
@@ -1044,6 +1105,16 @@ func (c *Client) TurnFinish(ctx context.Context, req TurnFinishRequest) (*TurnFi
 	}
 	var out TurnFinishResponse
 	if err := c.callJSON(ctx, "/__alma_go/turn/finish", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// TurnRetry is Go's next step of a retry the finish handed it (lifecycle
+// slice D1).
+func (c *Client) TurnRetry(ctx context.Context, req TurnRetryRequest) (*TurnRetryResponse, error) {
+	var out TurnRetryResponse
+	if err := c.callJSON(ctx, "/__alma_go/turn/retry", req, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

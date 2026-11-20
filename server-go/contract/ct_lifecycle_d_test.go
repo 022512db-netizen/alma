@@ -4,6 +4,8 @@ package contract
 
 import (
 	"encoding/json"
+	"net/http"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -44,8 +46,13 @@ func lcdSetup(t *testing.T, tag string) (*lcdRec, *mockllm.Server, string, *ctWS
 	return &lcdRec{b23Rec: r, tid: tid, provider: provider, tag: tag}, llm, model, ws
 }
 
+// lcdResetAt: a rate-limit error's details carry when it resets (now plus
+// the provider's Retry-After).
+var lcdResetAt = regexp.MustCompile(`"resetAt":"[^"]*"`)
+
 func (r *lcdRec) norm(s string) string {
 	s = turnCutStack.ReplaceAllString(s, "")
+	s = lcdResetAt.ReplaceAllString(s, `"resetAt":"<time>"`)
 	s = strings.ReplaceAll(s, r.tid, "<thread>")
 	s = strings.ReplaceAll(s, r.provider, "<provider>")
 	return strings.ReplaceAll(s, r.tag, "TAG")
@@ -202,6 +209,39 @@ func TestCtLifecycleRetryGiveUp(t *testing.T) {
 	r.finish(t, llm, mark, "retry then give up (empty stream)")
 	b31NoWarn(t, from, r.tid)
 	goldenCompare(t, "lifecycle-retry-giveup.golden.txt", r.lines)
+	b28Clean(t)
+}
+
+// TestCtLifecycleRetryBudget (golden lifecycle-retry-budget): every
+// attempt answers 503 with Retry-After: 0 (the provider client's own
+// retries go at once; the shell reads no Retry-After from the RetryError
+// they end in); the retry shell's budget (6 in a row) backs off five times
+// (1, 2, 4, 8, 16 s) and gives up with "Generation failed after 6
+// retries" and the error's details.
+func TestCtLifecycleRetryBudget(t *testing.T) {
+	r, llm, model, ws := lcdSetup(t, "ct-lcd-budget")
+	llm.On(tfStream(r.tag), mockllm.Reply{Status: 503, ErrorMessage: "ct-lcd budget overloaded", Header: http.Header{"Retry-After": {"0"}}})
+	from := b25LogLen(t)
+	// route: WS /ws/threads
+	mark := generate(t, ws, r.tid, model, r.tag)
+	r.finish(t, llm, mark, "retry budget spent (503 with Retry-After: 0)")
+	if b24HasLog(t) {
+		for _, w := range []struct {
+			needle string
+			n      int
+		}{
+			{"[RETRY] Waiting ", 5},
+			{"[RETRY] Waiting 16000ms before retry...", 1},
+			{"(Retry-After: ", 0},
+			{"[RETRY] Retries exhausted (6 in a row, 6 this turn)", 1},
+		} {
+			if k := b27Count(t, from, w.needle); k != w.n {
+				t.Errorf("thread %s: %d %q line(s), want %d", r.tid, k, w.needle, w.n)
+			}
+		}
+	}
+	b31NoWarn(t, from, r.tid)
+	goldenCompare(t, "lifecycle-retry-budget.golden.txt", r.lines)
 	b28Clean(t)
 }
 

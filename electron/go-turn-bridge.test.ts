@@ -6,6 +6,7 @@ import { isTokenLimitError, toPublicGenerationError } from './generation-error';
 import { estimateTokensFromText } from './token-counter';
 import {
     GoTurnBridge,
+    type GoRetryHost,
     type GoTurnHost,
     capturedPlainValue,
     compactOverheadForWire,
@@ -780,6 +781,7 @@ describe('GoTurnBridge', () => {
             '/__alma_go/turn/task-run',
             '/__alma_go/turn/ptc',
             '/__alma_go/turn/finish',
+            '/__alma_go/turn/retry',
             '/__alma_go/turn/finalize',
             '/__alma_go/turn/broadcast-side-effects',
             '/__alma_go/turn/row',
@@ -2004,5 +2006,131 @@ describe('goTurnCustomHeadersBlocks (#7)', () => {
                 expect([raw, custom]).toEqual([raw, want]);
             }
         }
+    });
+});
+
+describe('GoTurnBridge: lifecycle slice D1 (Go runs the retry shell)', () => {
+    function retryHarness(opts: { thrown: Error; holds?: () => boolean; afterBackoff?: () => boolean; added?: number }) {
+        const steps: any[] = [];
+        const retry: GoRetryHost = {
+            classify: e => {
+                const msg = (e as Error).message;
+                if (msg === 'LLM_EMPTY_STREAM') return { kind: 'empty' };
+                if (msg.startsWith('503')) return { kind: 'retryable', retryAfterMs: 0, errorType: `retryable error (${msg})`, isTimeout: false };
+                return null;
+            },
+            holds: t => {
+                steps.push(['holds', t.threadId]);
+                return opts.holds ? opts.holds() : true;
+            },
+            finalizeOpenOps: (_t, e) => steps.push(['finalizeOpenOps', (e as Error).message]),
+            giveUp: (_t, e, kind, streak) => steps.push(['giveUp', (e as Error).message, kind, streak]),
+            resetController: async () => {
+                steps.push(['reset']);
+                return true;
+            },
+            holdsAfterBackoff: () => (opts.afterBackoff ? opts.afterBackoff() : true),
+        };
+        const h = makeHarness({
+            tools: echoTools(),
+            finalizeTurnError: () => {
+                throw opts.thrown;
+            },
+            retry,
+        });
+        (h.turn as { refreshMessagesForRetry: TurnContext['refreshMessagesForRetry'] }).refreshMessagesForRetry = () => ({ added: opts.added ?? 0, rebased: false });
+        const runs: any[] = [];
+        const begin = async () =>
+            (await h.bridge.begin('t1', 'p1:gpt-x', userMessage as any, undefined, { runTurn: (body, acked) => runs.push([body, acked]) })).body as any;
+        return { h, steps, runs, begin };
+    }
+
+    it('hands an empty stream to Go, then starts the next attempt as a new Go turn with the counts', async () => {
+        const { h, steps, runs, begin } = retryHarness({ thrown: new Error('LLM_EMPTY_STREAM') });
+        const a = await begin();
+        expect(a.kind).toBe('go');
+        const fin = (await h.bridge.finish({ turnId: a.turnId, error: { message: 'LLM_EMPTY_STREAM' }, retryByGo: true, retryState: { empty: 0, attempt: 0, failures: 0 } }))
+            .body as any;
+        expect(fin).toMatchObject({ ok: true, retry: 'empty', retryId: expect.any(String) });
+        expect(h.calls.adoptTurn).toHaveLength(0);
+        expect(h.calls.settleTurnEnd).toHaveLength(0);
+        expect(steps).toEqual([
+            ['holds', 't1'],
+            ['finalizeOpenOps', 'LLM_EMPTY_STREAM'],
+        ]);
+        const next = (await h.bridge.retry({ retryId: fin.retryId, op: 'attempt', retryState: { empty: 1, attempt: 0, failures: 0 } })).body as any;
+        expect(next.ok).toBe(true);
+        expect(next.turnId).toEqual(expect.any(String));
+        expect(next.turnId).not.toBe(a.turnId);
+        expect(runs).toHaveLength(1);
+        expect(runs[0][1]).toBe(true);
+        expect(runs[0][0]).toMatchObject({ kind: 'go', turnId: next.turnId, retry: { empty: 1, attempt: 0, failures: 0 } });
+        expect(runs[0][0].retry.progressed).toBeUndefined();
+        // The retry is spent: a second call finds nothing.
+        expect((await h.bridge.retry({ retryId: fin.retryId, op: 'attempt' })).status).toBe(404);
+    });
+
+    it('a retryable error: reset, then the attempt resumes (progressed) — or gives up', async () => {
+        const { h, steps, runs, begin } = retryHarness({ thrown: new Error('503 overloaded'), added: 2 });
+        const a = await begin();
+        const fin = (await h.bridge.finish({ turnId: a.turnId, error: { message: '503 overloaded' }, retryByGo: true })).body as any;
+        expect(fin).toMatchObject({ ok: true, retry: 'retryable', retryAfterMs: 0, errorType: 'retryable error (503 overloaded)' });
+        expect((await h.bridge.retry({ retryId: fin.retryId, op: 'attempt' })).status).toBe(400); // attempt before reset
+        expect((await h.bridge.retry({ retryId: fin.retryId, op: 'reset' })).body).toEqual({ ok: true });
+        expect((await h.bridge.retry({ retryId: fin.retryId, op: 'reset' })).status).toBe(400);
+        const st = { empty: 0, attempt: 1, failures: 1 };
+        await h.bridge.retry({ retryId: fin.retryId, op: 'attempt', retryState: st });
+        expect(runs[0][0].retry).toEqual({ ...st, progressed: true });
+        expect(steps.filter(s => s[0] === 'reset')).toHaveLength(1);
+
+        // The next attempt fails too; Go's budget is spent: the give-up.
+        const fin2 = (await h.bridge.finish({ turnId: runs[0][0].turnId, error: { message: '503 overloaded' }, retryByGo: true })).body as any;
+        expect(fin2.retry).toBe('retryable');
+        expect((await h.bridge.retry({ retryId: fin2.retryId, op: 'giveup', retryState: { empty: 0, attempt: 6, failures: 6 } })).body).toEqual({ ok: true });
+        expect(steps.at(-1)).toEqual(['giveUp', '503 overloaded', 'retryable', 6]);
+        expect(h.calls.settleTurnEnd).toHaveLength(1);
+    });
+
+    it('a stop during the backoff ends the retry in Node; a stopped turn never reaches Go', async () => {
+        let after = true;
+        const r1 = retryHarness({ thrown: new Error('503 x'), afterBackoff: () => after });
+        const a = await r1.begin();
+        const fin = (await r1.h.bridge.finish({ turnId: a.turnId, error: { message: '503 x' }, retryByGo: true })).body as any;
+        await r1.h.bridge.retry({ retryId: fin.retryId, op: 'reset' });
+        after = false;
+        expect((await r1.h.bridge.retry({ retryId: fin.retryId, op: 'attempt' })).body).toEqual({ ok: true, stopped: true });
+        expect(r1.runs).toHaveLength(0);
+        expect(r1.h.calls.settleTurnEnd).toHaveLength(1);
+
+        const r2 = retryHarness({ thrown: new Error('LLM_EMPTY_STREAM'), holds: () => false });
+        const b = await r2.begin();
+        expect((await r2.h.bridge.finish({ turnId: b.turnId, error: { message: 'LLM_EMPTY_STREAM' }, retryByGo: true })).body).toEqual({ ok: true, stopped: true });
+        expect(r2.h.calls.settleTurnEnd).toHaveLength(1);
+        expect(r2.steps.some(s => s[0] === 'finalizeOpenOps')).toBe(false);
+    });
+
+    it('adopts what Go does not retry, with its counts; without retryByGo the shell adopts as before', async () => {
+        const r1 = retryHarness({ thrown: new Error('token limit') });
+        const a = await r1.begin();
+        expect(
+            (await r1.h.bridge.finish({ turnId: a.turnId, error: { message: 'token limit' }, retryByGo: true, retryState: { empty: 1, attempt: 2, failures: 3 } })).body
+        ).toEqual({ ok: true, adopted: true });
+        expect(r1.h.calls.adoptTurn[0].retry).toEqual({ emptyStreamRetryCount: 1, consecutive: 2, total: 3 });
+
+        const r2 = retryHarness({ thrown: new Error('LLM_EMPTY_STREAM') });
+        const b = await r2.begin();
+        expect((await r2.h.bridge.finish({ turnId: b.turnId, error: { message: 'LLM_EMPTY_STREAM' } })).body).toEqual({ ok: true, adopted: true });
+        expect(r2.h.calls.adoptTurn[0].retry).toBeUndefined();
+    });
+
+    it('a retry Go never comes back for is stopped after the hold', async () => {
+        vi.useFakeTimers();
+        const r = retryHarness({ thrown: new Error('LLM_EMPTY_STREAM') });
+        r.h.active.controller = null;
+        const a = await r.begin();
+        await r.h.bridge.finish({ turnId: a.turnId, error: { message: 'LLM_EMPTY_STREAM' }, retryByGo: true });
+        vi.advanceTimersByTime(120_001);
+        expect(r.h.calls.stopGeneration).toEqual(['t1']);
+        expect(r.h.calls.settleTurnEnd).toHaveLength(1);
     });
 });

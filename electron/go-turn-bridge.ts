@@ -59,6 +59,7 @@ import { getErrorMessage } from '@ai-sdk/provider';
 import { asSchema, safeValidateTypes } from '@ai-sdk/provider-utils';
 import type { ModelMessage, UIMessage } from 'ai';
 import type {
+    AdoptedRetryState,
     AdoptedTurn,
     GenerateChatResponseOptions,
     PreparedTurnRequest,
@@ -120,6 +121,12 @@ export interface GoTurnHost {
     injectedParts?(attempt: TurnAttempt): unknown[];
     /** Hands a started turn to Node's own retry shell (generateChatResponse with `adopted`). */
     adoptTurn(adopted: AdoptedTurn): Promise<void>;
+    /**
+     * Lifecycle slice D1: the retry shell's Node half for a Go turn whose
+     * finalizeTurnError rethrew (Go keeps the counts, the budget and the
+     * wait). Without it every such turn goes to adoptTurn.
+     */
+    retry?: GoRetryHost;
     /**
      * What streamTurn does before its first request: the assistant row id, the
      * in-flight registration, tracing start, and the per-thread subagent / bash
@@ -401,6 +408,8 @@ interface BridgedTurn {
     stopClaimed?: boolean;
     /** Lifecycle slice C: the stop gate in flight; later stops wait on the same answer, in order. */
     stopGateP?: Promise<void>;
+    /** Lifecycle slice D1: begin's hooks (a retry's next attempt starts with them). */
+    hooks: GoTurnBeginHooks;
 }
 
 /** C3: a compaction parked on the summary call Go makes. */
@@ -432,6 +441,65 @@ const FINALIZE_HOLD_MS = 15_000;
 const ABORT_REASONS: ReadonlySet<string> = new Set(['inactivity_timeout', 'tool_execution_timeout', 'max_generation_time']);
 
 /** In-process callers of begin() (B3). */
+/**
+ * Lifecycle slice D1: what generateChatResponse's retry shell (executeWithRetry)
+ * does in Node for a retry Go runs. Go keeps the empty-stream count, the
+ * GenerationRetryBudget and the backoff; each of these is one of the shell's
+ * steps, as it runs them.
+ */
+export interface GoRetryHost {
+    /**
+     * The shell's branch for this rethrow: Go's empty-stream or retryable
+     * retry, or null = Node's shell takes it (token-limit compaction, the
+     * image / thinking-binding rejection retries, anything rethrown as is).
+     * `retryAfterMs` is getRetryAfterMs's; `errorType` the [RETRY] log's.
+     */
+    classify(error: unknown): { kind: 'empty' } | { kind: 'retryable'; retryAfterMs: number | null; errorType: string; isTimeout: boolean } | null;
+    /** The shell's head: false = stopped or superseded (logged, and the stop's cleanup done). */
+    holds(turn: TurnContext): boolean;
+    /** finalizeOpenOpsForThread for the attempt that threw. */
+    finalizeOpenOps(turn: TurnContext, error: unknown): void;
+    /** The give-up: the cleanup, thread_generating false, generation_error, the automated turn's notice. */
+    giveUp(turn: TurnContext, error: unknown, kind: 'empty' | 'retryable', streak: number): void;
+    /** The controller reset before a backoff; resolves with Go's ack of its set (genSetAcked 'retry'). */
+    resetController(turn: TurnContext): Promise<boolean>;
+    /** After the backoff: false = stopped or superseded during it (logged). */
+    holdsAfterBackoff(turn: TurnContext): boolean;
+}
+
+/** Lifecycle slice D1: the retry counts Go sends (Go's names). */
+export interface GoRetryState {
+    empty: number;
+    attempt: number;
+    failures: number;
+}
+
+/** Lifecycle slice D1: a Go retry waiting for Go's next call (/turn/retry). */
+interface PendingRetry {
+    id: string;
+    turn: TurnContext;
+    attempt: TurnAttempt;
+    error: unknown;
+    kind: 'empty' | 'retryable';
+    hooks: GoTurnBeginHooks;
+    /** The controller reset's ack (retryable, once reset). */
+    setAcked?: Promise<boolean>;
+    timer: ReturnType<typeof setTimeout> | null;
+}
+
+/** Lifecycle slice D1: how long a Go retry may wait for Go's next call (the longest backoff is 60 s). */
+const RETRY_HOLD_MS = 120_000;
+
+function retryStateFromWire(v: unknown): GoRetryState {
+    const n = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) && x >= 0 ? Math.floor(x) : 0);
+    return isRecord(v) ? { empty: n(v.empty), attempt: n(v.attempt), failures: n(v.failures) } : { empty: 0, attempt: 0, failures: 0 };
+}
+
+function adoptedRetry(state: GoRetryState): AdoptedRetryState | undefined {
+    if (state.empty === 0 && state.attempt === 0 && state.failures === 0) return undefined;
+    return { emptyStreamRetryCount: state.empty, consecutive: state.attempt, total: state.failures };
+}
+
 export interface GoTurnBeginHooks {
     notifyAborted?: (turnId: string) => void;
     /** Throttled to one call a second per turn. */
@@ -441,6 +509,11 @@ export interface GoTurnBeginHooks {
      * notifyAborted, Go skips the per-row touch (touchPush in the answer).
      */
     notifyInjected?: (turnId: string) => void;
+    /**
+     * Lifecycle slice D1: starts a retry attempt's Go turn (turn_run).
+     * `acked` = Go has applied the set of the generation it runs on.
+     */
+    runTurn?: (body: Record<string, unknown>, acked: boolean) => void;
 }
 
 /** Bash / subagent activity reaches Go at most this often per turn. */
@@ -951,6 +1024,8 @@ export class GoTurnBridge {
     private readonly held = new Map<string, BridgedTurn>();
     /** go-bridge(turn-finalize): threads whose Go turn is in its finalize window. */
     private readonly finalizingThreads = new Map<string, Promise<void>>();
+    /** Lifecycle slice D1: Go retries between a failed attempt's finish and the next attempt. */
+    private readonly retries = new Map<string, PendingRetry>();
     private readonly idleTimeoutMs: number;
     private readonly abortedGraceMs: number;
 
@@ -1016,6 +1091,23 @@ export class GoTurnBridge {
         const turn = await this.host.prepareTurn(threadId, model, userMessage, opts);
         // B31: Go's ack of prepareTurn's set, in parallel with the request prep.
         const setAcked = (this.host.genSetAcked?.(turn) ?? Promise.resolve()).catch(err => console.warn('[GoTurn] gen set ack failed:', err));
+        return this.beginAttempt(turn, hooks, setAcked);
+    }
+
+    /**
+     * begin's second half: one attempt of a prepared turn (the first, or
+     * Lifecycle slice D1: a retry Go runs). `retry` = the retry counts the
+     * attempt goes on from: an adopted turn's shell starts from them, and the
+     * go body carries them back to Go.
+     */
+    private async beginAttempt(
+        turn: TurnContext,
+        hooks: GoTurnBeginHooks,
+        setAcked: Promise<unknown>,
+        retry?: { state: GoRetryState; progressed: boolean }
+    ): Promise<BridgeResponse> {
+        const { threadId } = turn;
+        const adoptRetry = retry ? adoptedRetry({ ...retry.state, attempt: retry.progressed ? 0 : retry.state.attempt }) : undefined;
         // executeGeneration's per-attempt resets.
         turn.capturedStreamError = null;
         turn.perf.phaseMark = Date.now();
@@ -1032,12 +1124,14 @@ export class GoTurnBridge {
             prepared = await this.host.runInTurnContext(turn, attempt, null, () => this.host.prepareTurnRequest(turn, attempt));
         } catch (error) {
             // Node's error path (finalizeTurnError + the retry shell) owns it from here.
-            this.adopt({ turn, attempt, first: { error } });
+            this.adopt({ turn, attempt, first: { error }, retry: adoptRetry });
             return { status: 200, body: { kind: 'node', reason: 'prepare-error', adopted: true } };
         }
         if (prepared === null) {
             // The image shortcut ran the attempt; the shell's `finally` still has to run.
-            await this.host.adoptTurn({ turn, attempt, first: { prepared: null } }).catch(err => console.error('[GoTurn] image turn settle failed:', err));
+            await this.host
+                .adoptTurn({ turn, attempt, first: { prepared: null }, retry: adoptRetry })
+                .catch(err => console.error('[GoTurn] image turn settle failed:', err));
             return { status: 200, body: { kind: 'done', threadId, savedUserMessageId: turn.savedUserMessageId ?? null } };
         }
         let lateReason: string | null;
@@ -1048,7 +1142,7 @@ export class GoTurnBridge {
             lateReason = 'classify-error';
         }
         if (lateReason) {
-            this.adopt({ turn, attempt, first: { prepared } });
+            this.adopt({ turn, attempt, first: { prepared }, retry: adoptRetry });
             return { status: 200, body: { kind: 'node', reason: lateReason, adopted: true } };
         }
 
@@ -1073,6 +1167,7 @@ export class GoTurnBridge {
             notifyActivity: hooks.notifyActivity,
             notifyInjected: hooks.notifyInjected,
             lastActivityAt: 0,
+            hooks,
         };
         bt.contextHooks = {
             // As JSON keeps it: toWire would send reason: undefined as null, and
@@ -1112,6 +1207,8 @@ export class GoTurnBridge {
                 // side-channel result or selections a tool changed).
                 ...(this.host.stopGate && this.host.finalizeIngredients ? { finalizeWindow: this.beginIngredients(bt) } : {}),
                 retryReplacementStorageId: attempt.retryReplacementStorageId,
+                // Lifecycle slice D1: the counts this retry attempt goes on from.
+                ...(retry ? { retry: { ...retry.state, ...(retry.progressed ? { progressed: true } : {}) } } : {}),
                 workspacePath: turn.workspacePath,
                 workspaceHostId: turn.workspaceHostId,
                 ...preparedForWire(prepared, bt.perfOffsetMs, !!this.host.applyStepCompaction),
@@ -1824,9 +1921,16 @@ export class GoTurnBridge {
             try {
                 await this.host.runInTurnContext(turn, attempt, prepared, async () => this.host.finalizeTurnError(turn, attempt, failure));
             } catch (rethrown) {
+                const state = retryStateFromWire(body.retryState);
+                // Lifecycle slice D1: an empty stream or a retryable error Go retries
+                // (its counts, budget and backoff); Node runs the shell's steps.
+                if (body.retryByGo === true) {
+                    const answer = this.startRetry(bt, rethrown);
+                    if (answer) return answer;
+                }
                 // A retryable / recoverable error: Node's retry shell takes the turn over
                 // (empty-stream, backoff, token-limit compaction), as it would for its own attempt.
-                this.adopt({ turn, attempt, first: { thrown: rethrown } });
+                this.adopt({ turn, attempt, first: { thrown: rethrown }, retry: adoptedRetry(state) });
                 return { status: 200, body: { ok: true, adopted: true } };
             }
         }
@@ -1835,6 +1939,160 @@ export class GoTurnBridge {
             Array.isArray(body.steerQueue) ? { steerQueue: body.steerQueue.filter((x): x is string => typeof x === 'string') } : undefined
         );
         return { status: 200, body: { ok: true } };
+    }
+
+    /**
+     * Lifecycle slice D1: the head of the retry shell for a Go turn's rethrow
+     * Go retries itself. Null = Node's shell takes it (adopt): a kind Go does
+     * not retry, or no way to start the next attempt in Go. Otherwise, as the
+     * shell: a stopped or superseded turn ends here (its cleanup, then the
+     * shell's `finally`); else the failed attempt's ops are finalized and Go
+     * gets the branch ({retry, retryId}); Node keeps the turn until Go's
+     * /turn/retry.
+     */
+    private startRetry(bt: BridgedTurn, error: unknown): BridgeResponse | null {
+        const host = this.host.retry;
+        if (!host || !bt.hooks.runTurn) return null;
+        const branch = host.classify(error);
+        if (!branch) return null;
+        const { turn, attempt } = bt;
+        if (!host.holds(turn)) {
+            this.host.settleTurnEnd(turn);
+            return { status: 200, body: { ok: true, stopped: true } };
+        }
+        host.finalizeOpenOps(turn, error);
+        const rec: PendingRetry = { id: crypto.randomUUID(), turn, attempt, error, kind: branch.kind, hooks: bt.hooks, timer: null };
+        this.retries.set(rec.id, rec);
+        this.touchRetry(rec);
+        return {
+            status: 200,
+            body: {
+                ok: true,
+                retry: branch.kind,
+                retryId: rec.id,
+                ...(branch.kind === 'retryable'
+                    ? { retryAfterMs: branch.retryAfterMs, errorType: branch.errorType, ...(branch.isTimeout ? { isTimeout: true } : {}) }
+                    : {}),
+            },
+        };
+    }
+
+    /**
+     * Lifecycle slice D1: /turn/retry {retryId, op, retryState} — Go's next
+     * step of a retry startRetry handed it:
+     * - `giveup`: the budget (or the empty-stream count) is spent: the give-up;
+     * - `reset`: a backoff starts: the controller reset (Go's wait follows);
+     * - `attempt`: the wait is over: the shell's checks, the retry's history
+     *   refresh and the next attempt — a new Go turn (turn_run), or Node's
+     *   shell when the attempt stays in Node.
+     * A turn stopped or superseded since the finish ends here at any step
+     * (`stopped`), as the shell's head would end it.
+     */
+    async retry(body: unknown): Promise<BridgeResponse> {
+        if (!isRecord(body) || typeof body.retryId !== 'string' || typeof body.op !== 'string') {
+            return { status: 400, body: { error: 'retryId and op are required' } };
+        }
+        const rec = this.retries.get(body.retryId);
+        const host = this.host.retry;
+        if (!rec || !host) return { status: 404, body: { error: 'unknown retry' } };
+        const state = retryStateFromWire(body.retryState);
+        const { turn } = rec;
+        switch (body.op) {
+            case 'giveup':
+                this.endRetry(rec);
+                if (host.holds(turn)) host.giveUp(turn, rec.error, rec.kind, state.attempt);
+                this.host.settleTurnEnd(turn);
+                return { status: 200, body: { ok: true } };
+            case 'reset':
+                if (rec.kind !== 'retryable' || rec.setAcked) return { status: 400, body: { error: 'reset is for a retryable error, once' } };
+                if (!host.holds(turn)) {
+                    this.endRetry(rec);
+                    this.host.settleTurnEnd(turn);
+                    return { status: 200, body: { ok: true, stopped: true } };
+                }
+                rec.setAcked = host.resetController(turn).catch(err => {
+                    console.warn('[GoTurn] retry gen set ack failed:', err);
+                    return false;
+                });
+                this.touchRetry(rec);
+                return { status: 200, body: { ok: true } };
+            case 'attempt':
+                if (rec.kind === 'retryable' && !rec.setAcked) return { status: 400, body: { error: 'attempt before reset' } };
+                this.endRetry(rec);
+                return this.retryAttempt(rec, state);
+            default:
+                return { status: 400, body: { error: `unknown op ${body.op}` } };
+        }
+    }
+
+    private async retryAttempt(rec: PendingRetry, state: GoRetryState): Promise<BridgeResponse> {
+        const host = this.host.retry!;
+        const { turn } = rec;
+        let acked = true;
+        let progressed = false;
+        if (rec.kind === 'retryable') {
+            acked = await rec.setAcked!;
+            // Stopped or superseded (an edit resent) while waiting out the backoff.
+            if (!host.holdsAfterBackoff(turn)) {
+                this.host.settleTurnEnd(turn);
+                return { status: 200, body: { ok: true, stopped: true } };
+            }
+            // Resume from the partial turn instead of replaying the prompt.
+            const resumed = turn.refreshMessagesForRetry({ onlyIfCompacted: false });
+            if (resumed.rebased) console.log(`[RETRY] Rebased the retry prompt on the compaction the interrupted attempt persisted`);
+            if (resumed.added > 0) {
+                console.log(`[RETRY] Resuming from ${resumed.added} message(s) persisted by the interrupted attempt`);
+                // The provider answered before it failed: a new streak (Go's budget).
+                progressed = true;
+            }
+        } else {
+            // The shell has no check here; a stop during the wait ends the next
+            // attempt at its head. Go's next attempt never starts on one.
+            if (!host.holds(turn)) {
+                this.host.settleTurnEnd(turn);
+                return { status: 200, body: { ok: true, stopped: true } };
+            }
+            // The empty attempt's bubble is discarded, but a compaction it ran
+            // before sending is persisted: retry on the compacted view.
+            if (turn.refreshMessagesForRetry({ onlyIfCompacted: true }).rebased) {
+                console.log(`[RETRY] Rebased the retry prompt on the compaction the empty attempt persisted`);
+            }
+        }
+        const begun = await this.beginAttempt(turn, rec.hooks, Promise.resolve(), { state, progressed });
+        const out = begun.body as { kind?: string; turnId?: string; reason?: string; adopted?: boolean };
+        if (out.kind === 'go') {
+            try {
+                rec.hooks.runTurn!(begun.body as Record<string, unknown>, acked);
+            } catch (err) {
+                console.error(`[GoTurn] thread ${turn.threadId}: starting the retry's turn failed:`, err);
+            }
+            return { status: 200, body: { ok: true, turnId: out.turnId } };
+        }
+        if (out.kind !== 'done') console.log(`[GoTurn] thread ${turn.threadId}: retry stays in Node (${out.reason}${out.adopted ? ', adopted' : ''})`);
+        return { status: 200, body: { ok: true, node: true } };
+    }
+
+    /** Lifecycle slice D1: a retry Go never came back for (Go gone or stuck) ends as a stop would. */
+    private touchRetry(rec: PendingRetry): void {
+        if (rec.timer) clearTimeout(rec.timer);
+        rec.timer = setTimeout(() => {
+            if (this.retries.get(rec.id) !== rec) return;
+            console.warn(`[GoTurn] thread ${rec.turn.threadId}: retry ${rec.id} had no call from Go in ${RETRY_HOLD_MS}ms — stopping it`);
+            this.abandonRetry(rec);
+        }, RETRY_HOLD_MS);
+        rec.timer.unref?.();
+    }
+
+    private endRetry(rec: PendingRetry): void {
+        if (rec.timer) clearTimeout(rec.timer);
+        rec.timer = null;
+        if (this.retries.get(rec.id) === rec) this.retries.delete(rec.id);
+    }
+
+    private abandonRetry(rec: PendingRetry): void {
+        this.endRetry(rec);
+        if (this.host.ownsThread(rec.turn)) this.host.stopGeneration(rec.turn.threadId);
+        this.host.settleTurnEnd(rec.turn);
     }
 
     /**
@@ -2144,6 +2402,11 @@ export class GoTurnBridge {
     /** Stops every bridged turn (server shutdown, Go bridge gone). */
     dispose(reason?: string): void {
         for (const bt of [...this.held.values()]) this.settleHeld(bt);
+        // Lifecycle slice D1: a retry waiting on Go has no Go to come back.
+        for (const rec of [...this.retries.values()]) {
+            if (reason) console.log(`[GoTurn] thread ${rec.turn.threadId}: retry ${rec.id} stopped (${reason})`);
+            this.abandonRetry(rec);
+        }
         for (const bt of [...this.turns.values()]) {
             if (!bt.aborted && this.host.ownsThread(bt.turn)) {
                 if (reason) console.log(`[GoTurn] thread ${bt.turn.threadId}: turn ${bt.id} stopped (${reason})`);
@@ -2252,6 +2515,7 @@ export function registerGoTurnBridgeRoutes(app: RouteApp, bridge: GoTurnBridge, 
     route('/__alma_go/turn/task-run', body => bridge.taskRun(body));
     route('/__alma_go/turn/ptc', body => bridge.ptc(body));
     route('/__alma_go/turn/finish', body => bridge.finish(body));
+    route('/__alma_go/turn/retry', body => bridge.retry(body));
     route('/__alma_go/turn/finalize', body => bridge.finalize(body));
     route('/__alma_go/turn/broadcast-side-effects', body => bridge.sideEffects(body));
     route('/__alma_go/turn/row', body => bridge.row(body));

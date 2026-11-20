@@ -14469,3 +14469,46 @@ path replacement stays one transaction.
   mockllm, contract) green; unit + `-race` nodebridge, mockllm and
   turns' `TestCapturedTurnError` green. vitest go-turn-bridge,
   generation-registry, threadStateLedger green (149); tsc 147.
+
+### D1: the retry shell in Go (2026-11-20, Node 84be06355)
+
+- **Shape.** Go's finish sends `retryByGo` (unless `ALMA_NODE_TURN_RETRY=1`
+  or `ALMA_NODE_TURN_FINISH=1`) and the turn's counts (`retryState`:
+  empty-stream count, the budget's streak and total). When
+  finalizeTurnError rethrows an empty stream or a retryable error (not an
+  image / thinking-binding rejection, not token limit), Node's finishTurn
+  runs the shell's head (`genHolds('retry error')`, else the
+  stopped/superseded cleanup; `finalizeOpenOpsForThread`) and answers
+  `{retry, retryId, retryAfterMs, errorType}` instead of adopting.
+  Anything else adopts as before, now seeded with Go's counts
+  (`AdoptedTurn.retry`, `GenerationRetryBudget.from`).
+- **Go (turns/retry.go).** After the failed turn ends (EndGo: the registry
+  is Node's for the backoff, as on adopt), Go logs the shell's `[RETRY]`
+  lines, keeps the counts (3 empty streams, 500 ms; budget 6 in a row / 24
+  a turn, 1 s·2^n capped at 30 s, Retry-After at most 60 s) and calls
+  `/__alma_go/turn/retry`: `giveup` (the shell's give-up broadcasts),
+  `reset` before a backoff (new controller, gen-set `retry`; the Waiting
+  line comes after it), then `attempt` after the wait (genSetAcked, the
+  `holds` check after the backoff, `refreshMessagesForRetry`, and
+  `beginAttempt` — `begin`'s tail). A go body carries `retry` (counts,
+  `progressed` = a new streak) and Node sends it as a new `turn_run`
+  (`runTurn` hook, on the acked gid); a `node` answer adopted as today.
+  Every op re-checks `holds`, so a stop between calls ends the turn in
+  Node (`stopped`). A retry Go never calls back for is stopped after
+  120 s; dispose stops pending retries.
+- **Contract.** New golden `lifecycle-retry-budget` (503 with
+  Retry-After: 0 every attempt: five backoffs 1–16 s, then "Generation
+  failed after 6 retries" with details; `resetAt` normalized), recorded in
+  node mode twice, identical.
+- **Results (2026-11-20, WSL).** node: the new golden recorded twice,
+  identical. The wide set (Gen, Turn, Steer, Goal, Cron, Retry, Stop,
+  Supersede, Delete, BgResume, ToolContext, Lifecycle, Search) green in
+  go ×3, go-proxy and node, no DISAGREES; the go logs show the empty,
+  retryable, stop-during-backoff and give-up paths running in Go. Under
+  `ALMA_NODE_TURN_RETRY=1` the wide set is green with every retry adopted
+  (0 Go retries). Sabotage (Go's budget at 5 in a row):
+  `TestCtLifecycleRetryBudget` red (4 backoffs, no exhaustion line at 6),
+  the other retry goldens green. vet (turns, nodebridge, contract) green;
+  `-race` turns (Retry|Runner) and nodebridge green; vitest
+  go-turn-bridge (5 new D1 cases), generation-registry, threadStateLedger
+  green (154); tsc 147.

@@ -453,7 +453,7 @@ import {
 import { builtinToolKey, HASHLINE_EDIT_KEY } from './turn-tools';
 import { buildTurnToolKeys, goTurnCatalog, turnToolKeys, useGoTurnToolKeys, type TurnToolKeysRequest } from './turn-tool-keys';
 import { normalizeToolSchemas } from './turn-tools-schema';
-import { GoTurnBridge, goClaimAgrees, goTurnHermesBlocker, goTurnCustomHeadersBlocks, goTurnCustomHeadersPortable, goTurnNoBaseURLBlocks, goTurnProxyPortBlocks, publicProviderConfig, goTurnToolBlocker, registerGoTurnBridgeRoutes, toolSchemas, type GoRowRequest, type GoSteeringTake, type GoStreamSettings, type GoTurnHost } from './go-turn-bridge';
+import { GoTurnBridge, goClaimAgrees, goTurnHermesBlocker, goTurnCustomHeadersBlocks, goTurnCustomHeadersPortable, goTurnNoBaseURLBlocks, goTurnProxyPortBlocks, publicProviderConfig, goTurnToolBlocker, registerGoTurnBridgeRoutes, toolSchemas, type GoRetryHost, type GoRowRequest, type GoSteeringTake, type GoStreamSettings, type GoTurnHost } from './go-turn-bridge';
 import { compactionArchiveEnabled, compactionArchiveRoot } from './compaction-archive';
 import type {
     AdoptedTurn,
@@ -17113,6 +17113,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             steerMirrorCompare: (site, threadId, goIds) => this.steerMirrorCompare(site, threadId, goIds),
             injectedParts: attempt => (attempt.messageStorageId ? (this.pendingMessagePartInjections.get(attempt.messageStorageId) ?? []) : []),
             adoptTurn: adopted => this.generateChatResponse(adopted.turn.threadId, adopted.turn.model, null, adopted.turn.opts, adopted),
+            // Lifecycle slice D1: Go retries an empty stream / a retryable error itself
+            // (ALMA_NODE_TURN_RETRY=1 / ALMA_NODE_TURN_FINISH=1 keep it the shell's).
+            retry: this.goRetryHost(),
             beginStream: (turn, attempt, prepared, hooks) => {
                 // streamTurn's start (see there): the row id, in-flight registration, trace.
                 // go-bridge(turns) B6: and its PM-011 active-tools guard (before preparedForWire).
@@ -19487,6 +19490,14 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         notifyAborted: turnId => sendToGo({ op: 'turn_aborted', turnId }),
                         notifyActivity: turnId => sendToGo({ op: 'turn_activity', turnId }),
                         notifyInjected: turnId => sendToGo({ op: 'turn_injected', turnId }),
+                        // Lifecycle slice D1: a retry Go runs starts its next attempt here.
+                        runTurn: (turn, acked) => {
+                            // B31: on the generation whose set Go applied (the retry's reset, or the turn's own).
+                            const gid = generationId(this.activeGenerations.get(threadId));
+                            if (acked && gid > 0) this.genSetAckedGid.set(threadId, gid);
+                            console.log(`[GoTurn] thread ${threadId}: retry turn ${String(turn.turnId)} streams in Go`);
+                            sendToGo({ op: 'turn_run', turn });
+                        },
                     });
                     this.ctHoldGenSet.delete(threadId);
                     const body = begun.body as { kind?: string; reason?: string; adopted?: boolean; turnId?: string };
@@ -28412,6 +28423,112 @@ ${memoryList}`;
         return null;
     }
 
+    /**
+     * Lifecycle slice D1: the retry shell's steps (executeWithRetry, below) for
+     * a retry Go runs — Go keeps the empty-stream count, the retry budget and
+     * the backoff, and calls these in the shell's order (go-turn-bridge.ts
+     * startRetry / retry). Each step is the shell's code for it, unchanged.
+     */
+    private goRetryHost(): GoRetryHost {
+        const releaseThreadContexts = (threadId: string) => {
+            this.generationTimerResetRefs.delete(threadId);
+            this.acpPermissionDeniedThreads.delete(threadId);
+            this.deniedAcpToolCallIds.delete(threadId);
+            toolHooksContext.clearContext();
+            clearCurrentModelContext(threadId);
+            clearSubagentContextForThread(threadId);
+            clearBashStreamingContextForThread(threadId);
+        };
+        return {
+            classify: error => {
+                if (!(error instanceof Error)) return null;
+                if (error.message === 'LLM_EMPTY_STREAM') return { kind: 'empty' };
+                // The image / thinking-binding rejection retries change the turn's next request: Node's shell.
+                if (error.message === IMAGE_INPUT_REJECTED || error.message === THINKING_BINDING_REJECTED) return null;
+                if (!isRetryableError(error)) return null;
+                const isTimeout = error.message === 'STREAM_INACTIVITY_TIMEOUT';
+                return {
+                    kind: 'retryable',
+                    retryAfterMs: getRetryAfterMs((error as any).originalError ?? error),
+                    errorType: isTimeout ? 'stream inactivity timeout' : `retryable error (${error.message.slice(0, 80)})`,
+                    isTimeout,
+                };
+            },
+            holds: turn => {
+                const { threadId } = turn;
+                if (this.genHolds('retry error', threadId, turn.abortController)) return true;
+                const takenOverByNewer = this.genHas('retry error', threadId);
+                console.log(
+                    `[RETRY] Generation ${takenOverByNewer ? 'superseded by a newer generation' : 'stopped by user'} — not retrying (thread: ${threadId})`
+                );
+                if (!takenOverByNewer) releaseThreadContexts(threadId);
+                return false;
+            },
+            finalizeOpenOps: (turn, error) => {
+                agentTracingService.finalizeOpenOpsForThread(turn.threadId, {
+                    status: 'error',
+                    fallbackSource: 'error',
+                    errorName: error instanceof Error ? error.name : 'Error',
+                    errorMessage: this.formatGenerationError(error).slice(0, 2000),
+                });
+            },
+            giveUp: (turn, error, kind, streak) => {
+                const { threadId, model, opts } = turn;
+                const message = error instanceof Error ? error.message : String(error);
+                const isTimeout = message === 'STREAM_INACTIVITY_TIMEOUT';
+                this.activeGenerations.delete(threadId);
+                releaseThreadContexts(threadId);
+                databaseService.updateThread(threadId, { isGenerating: false });
+                this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+                if (kind === 'empty') {
+                    this.broadcastThreadSync('generation_error', {
+                        threadId,
+                        model,
+                        error: 'LLM returned empty response after multiple retries. Please try again.',
+                        source: opts?.source,
+                        cronRunId: opts?.userMessageMetadata?.cronRunId,
+                        cronAttemptId: opts?.userMessageMetadata?.cronAttemptId,
+                    });
+                    this.persistGenerationFailureNoticeForAutomatedTurn(threadId, opts?.source, 'The model returned an empty response after multiple retries.');
+                    return;
+                }
+                this.broadcastThreadSync('generation_error', {
+                    threadId,
+                    model,
+                    error: isTimeout
+                        ? `Stream timed out after ${streak} attempts: ${describeStreamTimeout(error)}. The AI provider may be slow or experiencing issues; the idle timeout is adjustable in Settings → Network.`
+                        : `Generation failed after ${streak} retries: ${message}`,
+                    ...(isTimeout ? {} : { details: toPublicGenerationError((error as any).originalError ?? error) }),
+                    source: opts?.source,
+                    cronRunId: opts?.userMessageMetadata?.cronRunId,
+                    cronAttemptId: opts?.userMessageMetadata?.cronAttemptId,
+                });
+                this.persistGenerationFailureNoticeForAutomatedTurn(threadId, opts?.source, message);
+            },
+            resetController: turn => {
+                const { threadId, opts } = turn;
+                this.activeGenerations.delete(threadId);
+                this.generationTimerResetRefs.delete(threadId);
+                this.acpPermissionDeniedThreads.delete(threadId);
+                this.deniedAcpToolCallIds.delete(threadId);
+                turn.abortController = new AbortController();
+                this.activeGenerations.set(threadId, turn.abortController);
+                if (opts?.source === 'cron')
+                    this.cronGenerationOwners.set(turn.abortController, {
+                        cronRunId: opts.userMessageMetadata?.cronRunId,
+                        cronAttemptId: opts.userMessageMetadata?.cronAttemptId,
+                    });
+                if (opts?.source === 'background-resume') this.bgResumeControllers.add(turn.abortController);
+                return this.genSetAcked('retry', threadId, turn.abortController);
+            },
+            holdsAfterBackoff: turn => {
+                if (this.genHolds('retry', turn.threadId, turn.abortController)) return true;
+                console.log(`[RETRY] Generation stopped or superseded during backoff — not retrying (thread: ${turn.threadId})`);
+                return false;
+            },
+        };
+    }
+
     async generateChatResponse(
         threadId: string,
         model: string,
@@ -28466,10 +28583,11 @@ ${memoryList}`;
         // Execute within workspace context if workspace is set
         // Add retry logic for LLM_EMPTY_STREAM errors
         const MAX_EMPTY_STREAM_RETRIES = 3;
-        let emptyStreamRetryCount = 0;
+        // Lifecycle slice D1: a turn Go retried before goes on from Go's counts.
+        let emptyStreamRetryCount = adopted?.retry?.emptyStreamRetryCount ?? 0;
         // Transient provider failures (dropped stream, 5xx/429, timeouts): counted
         // per streak, reset by an attempt that persisted work (see the module).
-        const retryBudget = new GenerationRetryBudget();
+        const retryBudget = adopted?.retry ? GenerationRetryBudget.from(adopted.retry.consecutive, adopted.retry.total) : new GenerationRetryBudget();
 
         const executeWithRetry = async () => {
             for (;;) {

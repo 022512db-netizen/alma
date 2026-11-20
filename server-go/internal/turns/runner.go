@@ -490,6 +490,11 @@ func (r *Runner) Run(raw json.RawMessage) {
 			if r.OnEnd != nil {
 				r.OnEnd(p.ThreadID, p.TurnID)
 			}
+			// Lifecycle slice D1: the retry the finish handed Go, after the
+			// turn ended (its registry entry is Node's for the backoff).
+			if t.retryNext != nil {
+				r.runRetry(p.ThreadID, t.retryState, t.retryNext)
+			}
 		}()
 		t.run()
 	}()
@@ -639,6 +644,10 @@ type turn struct {
 	// thinkingDisabled is turn.thinkingDisabledForGeneration (it outlives
 	// one attempt: Node seeds it and keeps what Go reports).
 	thinkingDisabled bool
+	// Lifecycle slice D1 (retry.go): retryState is the retry shell's counts
+	// this attempt started with; retryNext the retry the finish handed Go.
+	retryState nodebridge.TurnRetryState
+	retryNext  *nodebridge.TurnFinishResponse
 	// lastSent is turn.lastSentModelMessages (the thinking-binding
 	// rejection retry reads it).
 	lastSent     []ai.ModelMessage
@@ -767,6 +776,14 @@ func (t *turn) run() {
 	ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
 	defer cancel()
 	req := nodebridge.TurnFinishRequest{TurnID: p.TurnID, Outcome: outcome, Error: terr}
+	// Lifecycle slice D1: the counts (an adopted shell goes on from them), and
+	// whether Go runs the retry when the finish rethrows.
+	t.retryState = retryStateFrom(p)
+	rs := t.retryState
+	req.RetryState = &rs
+	if _, ok := t.r.Bridge.(retrier); ok && retryInGo() {
+		req.RetryByGo = true
+	}
 	if q := t.r.SteerQueue; q != nil {
 		// After the fence: every steer Node queued before it is here.
 		sq := q(p.ThreadID)
@@ -816,6 +833,9 @@ func (t *turn) run() {
 		log.Printf("[turns] go turn %s: finish failed: %v", p.TurnID, err)
 	case resp.Adopted:
 		log.Printf("[turns] go turn %s finished: Node's retry shell adopted it", p.TurnID)
+	case resp.Retry != "" && resp.RetryID != "":
+		log.Printf("[turns] go turn %s finished: Go retries it (%s)", p.TurnID, resp.Retry)
+		t.retryNext = resp
 	case terr != nil:
 		log.Printf("[turns] go turn %s finished with error: %s", p.TurnID, terr.Message)
 	default:

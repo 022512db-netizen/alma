@@ -25,6 +25,14 @@ export class GenerationRetryBudget {
         return this.consecutive < GENERATION_RETRY_MAX && this.total < GENERATION_RETRY_TOTAL_MAX;
     }
 
+    /** Lifecycle slice D1: goes on from the counts Go's retries reached. */
+    static from(consecutive: number, total: number): GenerationRetryBudget {
+        const b = new GenerationRetryBudget();
+        b.consecutive = Math.max(0, Math.floor(consecutive) || 0);
+        b.total = Math.max(0, Math.floor(total) || 0);
+        return b;
+    }
+
     /** The failed attempt persisted new messages: the next failure starts a new streak. */
     progressed(): void {
         this.consecutive = 0;
