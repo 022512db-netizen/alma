@@ -2151,6 +2151,23 @@ describe('GoTurnBridge: lifecycle slice D2 (Go writes the end state)', () => {
         expect(((await h2.bridge.begin('t1', 'p1:gpt-x', userMessage as any, undefined)).body as any).genDelete).toBeUndefined();
     });
 
+    it('lifecycle endgame F4: the finish and end state pushed on the socket answer as their routes do', async () => {
+        const { h } = endHarness({ finishPush: true });
+        expect(((await h.bridge.begin('t1', 'p1:gpt-x', userMessage as any, undefined)).body as any).finishPush).toBe(true);
+        const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        const fin = await h.bridge.pushedCall('finish', { turnId: prep.turnId, outcome });
+        expect(fin).toEqual({ status: 200, body: { ok: true, endState: expect.any(String) } });
+        expect((await h.bridge.pushedCall('end-state', { id: (fin.body as any).endState, written: true })).body).toEqual({ ok: true });
+        expect(h.calls.settleTurnEnd).toHaveLength(1);
+        expect(log.mock.calls.filter(c => /finish pushed by Go|end state pushed by Go/.test(String(c[0])))).toHaveLength(2);
+        log.mockRestore();
+        expect((await h.bridge.pushedCall('end-state', { id: (fin.body as any).endState, written: true })).status).toBe(404);
+        expect((await h.bridge.pushedCall('other', {})).status).toBe(400);
+        const { h: h2 } = endHarness();
+        expect(((await h2.bridge.begin('t1', 'p1:gpt-x', userMessage as any, undefined)).body as any).finishPush).toBeUndefined();
+    });
+
     it('lifecycle D5: settleTurnEnd as Go decided it — Node agrees and answers the follow-up, or settles it itself', async () => {
         const seen: unknown[] = [];
         let verdict: { followUpModel?: string } | null = { followUpModel: 'p1:gpt-x' };

@@ -175,6 +175,8 @@ func TestCtLifecycleFinishNormal(t *testing.T) {
 	lifecycleF1Check(t, from, r.tid, 1)
 	// Lifecycle endgame F3: and Go deleted it at the end.
 	lifecycleF3Check(t, from, r.tid, lifecycleD2InGo())
+	// Lifecycle endgame F4: its finish and end state came as pushes.
+	lifecycleF4Check(t, from, lifecycleD2InGo())
 	b31NoWarn(t, from, r.tid)
 	goldenCompare(t, "lifecycle-finish-normal.golden.txt", r.lines)
 	b28Clean(t)
@@ -225,6 +227,7 @@ func TestCtLifecycleFinishError(t *testing.T) {
 	}
 	// Lifecycle endgame F3: Go deleted the generation at the error end.
 	lifecycleF3Check(t, from, r.tid, lifecycleD4InGo())
+	lifecycleF4Check(t, from, lifecycleD4InGo())
 	b31NoWarn(t, from, r.tid)
 	goldenCompare(t, "lifecycle-finish-error.golden.txt", r.lines)
 	b28Clean(t)

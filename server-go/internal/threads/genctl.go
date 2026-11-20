@@ -524,6 +524,7 @@ func (s *Service) onBridgeDown() {
 		return
 	}
 	s.failAborts() // lifecycle endgame F2: no answer will come
+	s.failCalls()  // lifecycle endgame F4
 	for _, turnID := range s.ctl.Gen.Reset() {
 		log.Printf("[genctl] bridge down: go turn %s stopped", turnID)
 		s.ctl.Runner.Abort(turnID)

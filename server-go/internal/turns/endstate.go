@@ -125,7 +125,7 @@ func (t *turn) writeEndState(resp *nodebridge.TurnFinishResponse) {
 	if req.Completed || req.Written {
 		t.r.fence()
 	}
-	out, err := t.r.Bridge.(endStater).TurnEndState(ctx, req)
+	out, err := t.turnEndState(ctx, req)
 	if err != nil {
 		// Node writes it itself when no call comes (END_STATE_HOLD_MS).
 		log.Printf("[turns] go turn %s: end-state: %v", t.p.TurnID, err)

@@ -333,6 +333,13 @@ export interface GoTurnHost {
     genDelete?: boolean;
     /** Lifecycle endgame F3: the turn's controller, still registered at its end state (Go's frame did not come), deleted by Node. */
     endGeneration?(turn: TurnContext): boolean;
+    /**
+     * Lifecycle endgame F4: the bridge socket takes Go's finish and end
+     * state as pushes (pushedCall, answered by a turn_reply frame), so a Go
+     * turn's end needs no /turn/finish or /turn/end-state call (begin's
+     * `finishPush`).
+     */
+    finishPush?: boolean;
     /** B24: stopGeneration's row phase (markPartsStopped + message_updated), after Go's stop broadcasts. */
     settleStoppedRows?(threadId: string): void;
     /** B27: inflightAssistantMessages' row for the thread (regenerateRetryTarget's target), for a Go-executed supersede. */
@@ -1321,6 +1328,8 @@ export class GoTurnBridge {
                 ...(this.host.genFrames && this.host.closeToolContext ? { genFrames: true } : {}),
                 // Lifecycle endgame F3: Go deletes this turn's generation at its end.
                 ...(this.host.genDelete && this.host.endGeneration ? { genDelete: true } : {}),
+                // Lifecycle endgame F4: Go pushes this turn's finish and end state.
+                ...(this.host.finishPush ? { finishPush: true } : {}),
                 // Lifecycle slice C: the finalize window is Go's; finalizeTurn's
                 // ingredients as of now (Go asks /turn/finalize only for a
                 // side-channel result or selections a tool changed).
@@ -2570,6 +2579,26 @@ export class GoTurnBridge {
         const finalizing = bt?.finalizing;
         if (finalizing) await finalizing;
         return this.toolContextClose(body);
+    }
+
+    /**
+     * Lifecycle endgame F4: Go's finish or end state, pushed on the bridge
+     * socket (`{op:'turn_call', reqId, call:'finish'|'end-state', body}`) in
+     * order with Go's other frames; the answer goes back as turn_reply. The
+     * same handlers as /turn/finish and /turn/end-state.
+     */
+    async pushedCall(call: unknown, body: unknown): Promise<BridgeResponse> {
+        const turnId = isRecord(body) && typeof body.turnId === 'string' ? body.turnId : '';
+        if (call === 'finish') {
+            console.log(`[GoTurn] turn ${turnId}: finish pushed by Go`);
+            return this.finish(body);
+        }
+        if (call === 'end-state') {
+            const rec = isRecord(body) && typeof body.id === 'string' ? this.ends.get(body.id) : undefined;
+            console.log(`[GoTurn] turn ${rec?.bt.id ?? '?'}: end state pushed by Go`);
+            return this.endState(body);
+        }
+        return { status: 400, body: { error: `unknown call ${String(call)}` } };
     }
 
     /**

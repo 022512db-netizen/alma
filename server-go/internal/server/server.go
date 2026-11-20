@@ -543,6 +543,7 @@ func New(cfg Config) *Server {
 		tr.Starter = s.Threads
 		// Lifecycle endgame F3: Go deletes a Go turn's generation at its end.
 		tr.EndGen = s.Threads.EndGeneration
+		tr.PushCall = s.Threads.PushTurnCall
 		s.Threads.EnableControls(&threads.Controls{Gen: gen, Bridge: s.Bridge, Runner: tr, DB: s.DB})
 	}
 	// B23: /api/chat/completions (text-only requests on custom / openai /

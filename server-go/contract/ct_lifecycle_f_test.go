@@ -102,3 +102,31 @@ func lifecycleF3Check(t *testing.T, from int, tid string, endInGo bool) {
 		t.Errorf("thread %s: %d delete frame(s) from Go found another generation", tid, k)
 	}
 }
+
+// lifecycleF4InGo: Go pushes a Go turn's finish and end state (F4).
+func lifecycleF4InGo() bool {
+	return b24Turns() && os.Getenv("ALMA_NODE_GEN_FINISH_PUSH") != "1" && os.Getenv("ALMA_NODE_GEN_OWNER") != "1" &&
+		os.Getenv("ALMA_NODE_GEN_REGISTRY") != "1"
+}
+
+// lifecycleF4Check: the one Go turn since from finished by push — one
+// finish, and one end state when Go wrote it — with F4 on; neither with it
+// off.
+func lifecycleF4Check(t *testing.T, from int, endInGo bool) {
+	t.Helper()
+	if !b24HasLog(t) {
+		return
+	}
+	fin, end := "finish pushed by Go", "end state pushed by Go"
+	if lifecycleF4InGo() {
+		wantEnd := 0
+		if endInGo {
+			wantEnd = 1
+		}
+		eventually(t, 10*time.Second, "finish pushed by Go", func() bool {
+			return b27Count(t, from, fin) == 1 && b27Count(t, from, end) == wantEnd
+		})
+	} else if k := b27Count(t, from, fin) + b27Count(t, from, end); k != 0 {
+		t.Errorf("%d pushed finish / end state line(s) with F4 off", k)
+	}
+}

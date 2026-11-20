@@ -123,6 +123,9 @@ type Runner struct {
 	// EndGen (lifecycle endgame F3, gendelete.go): deletes the Go turn's
 	// generation in Go's registry and Node's mirror at its end.
 	EndGen func(threadID, turnID string) bool
+	// PushCall (lifecycle endgame F4, finishpush.go): a turn's finish or end
+	// state as a push on the bridge socket (threads.Service.PushTurnCall).
+	PushCall func(ctx context.Context, call string, body, out any) error
 	// ClaudeSub, when it returns non-nil, is the Go owner of the Claude
 	// subscription tokens: claude-subscription turns run in Go.
 	ClaudeSub func() ClaudeSubAuth
@@ -853,7 +856,7 @@ func (t *turn) run() {
 	if maxTimer.Stop() {
 		t.finalizeGo(outcome, req.AbortReason)
 	}
-	resp, err := t.r.Bridge.TurnFinish(ctx, req)
+	resp, err := t.turnFinish(ctx, req)
 	t.closeFinalizeWindow()
 	if err == nil && resp.EndState != "" {
 		t.endGeneration(req.GenDeleteByGo)

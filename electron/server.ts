@@ -17182,6 +17182,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             genFrames: true,
             // Lifecycle endgame F3: Go deletes a Go turn's generation at its end.
             genDelete: true,
+            // Lifecycle endgame F4: Go pushes a Go turn's finish and end state (turn_call).
+            finishPush: true,
             endGeneration: turn => {
                 if (this.activeGenerations.get(turn.threadId) !== turn.abortController) return false;
                 this.activeGenerations.delete(turn.threadId);
@@ -20435,6 +20437,20 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     if (env.op === 'compact_turnstart_ack') pending.ack(r.accepted === true);
                     else pending.done(r.result === undefined ? null : r.result);
                 }
+                return;
+            }
+            // Lifecycle endgame F4: a Go turn's finish / end state, pushed in socket order.
+            if (env.op === 'turn_call') {
+                const c = env as Record<string, unknown>;
+                const reqId = typeof c.reqId === 'string' ? c.reqId : '';
+                const run = this.goTurnBridge ? this.goTurnBridge.pushedCall(c.call, c.body) : Promise.resolve({ status: 503, body: { error: 'no Go turn bridge' } });
+                void run.then(
+                    r => toGo({ op: 'turn_reply', reqId, status: r.status, body: r.body }),
+                    err => {
+                        console.error('[GoTurn] pushed call failed:', err);
+                        toGo({ op: 'turn_reply', reqId, status: 500, body: { error: err instanceof Error ? err.message : String(err) } });
+                    }
+                );
                 return;
             }
             // Lifecycle endgame F2: Go stops / supersedes a Go generation by frame.

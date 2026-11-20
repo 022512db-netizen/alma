@@ -14882,6 +14882,37 @@ any mirror insert must be synchronous in the handler anyway.
   and FinishError red, "waiting for generation deleted by Go". vet, `-race`
   on genreg/threads/nodebridge/server/turns, vitest 174, tsc 148.
 
+### F4: a Go turn's finish and end state are pushes on the bridge socket (2026-11-21, Node 4baf50f89)
+
+- **Shape.** When Node's begin says `finishPush`, the runner sends the
+  turn's finish and its end state as frames on the `/ws/threads` bridge
+  socket instead of POST `/__alma_go/turn/finish` and
+  `/__alma_go/turn/end-state` (`turns/finishpush.go` →
+  `threads.Service.PushTurnCall`):
+  `{op:'turn_call', reqId, call:'finish'|'end-state', body}` goes out in
+  order with Go's other frames, and Node answers `{op:'turn_reply', reqId,
+  status, body}`. The bodies and answers are the HTTP calls' own:
+  `GoTurnBridge.pushedCall` runs `finish` / `endState` and logs "[GoTurn]
+  turn X: finish pushed by Go" / "end state pushed by Go". A non-200
+  answer is a `TurnHTTPError`, as over HTTP. When the bridge drops, the
+  pending calls fail (`failCalls`), and Node's END_STATE_HOLD_MS fallback
+  writes the end state. The fences stay where they were. A subagent
+  Runner has no PushCall and keeps HTTP.
+- **Kill switch.** `ALMA_NODE_GEN_FINISH_PUSH=1` (or `ALMA_NODE_GEN_OWNER=1`,
+  `ALMA_NODE_GEN_REGISTRY=1`): the HTTP calls.
+- **Contract.** Goldens unchanged. `lifecycleF4Check`, hooked into
+  FinishNormal and FinishError: in go mode one pushed finish, plus one
+  pushed end state when Go writes the end state; none under the kill
+  switch. vitest `lifecycle endgame F4`.
+- **Validated** (WSL, wide set Gen…Subagent): go ×3 — 72 pass each, ~265
+  pushed finishes and ~119 pushed end states per run, 0 POSTs to
+  /turn/finish or /turn/end-state, 0 failed pushes, 0 DISAGREES; go-proxy
+  green with no pushes; `ALMA_NODE_GEN_FINISH_PUSH=1` green, all over HTTP
+  (265 / 119). Sabotage (finishPush on the wrong begin flag): FinishNormal
+  and FinishError red, "waiting for finish pushed by Go". vet, `-race` on
+  genreg/threads/nodebridge/server/turns (turns once red under load in the
+  first run, which did not show the test name; then green 4 times in a row), vitest 175, tsc 148.
+
 ### What a Go turn still asks of Node (after F1, go mode, 2026-11-20)
 
 Counted with `ALMA_GO_BRIDGE_TRACE=1` (Node logs one `[GoBridge] call`

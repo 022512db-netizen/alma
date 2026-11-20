@@ -1,0 +1,51 @@
+package turns
+
+// Lifecycle endgame F4 (PLAN.md "Lifecycle endgame"): a Go turn's finish and
+// end state go to Node as pushes on the bridge socket (the runner's
+// PushCall, threads.Service.PushTurnCall), in order with Go's other frames,
+// when Node's begin said `finishPush`. Same bodies, same answers as
+// /turn/finish and /turn/end-state. Kill switch ALMA_NODE_GEN_FINISH_PUSH=1
+// (or the endgame's ALMA_NODE_GEN_OWNER=1, slice B's
+// ALMA_NODE_GEN_REGISTRY=1): the HTTP calls.
+
+import (
+	"context"
+	"os"
+
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+)
+
+// finishPushInGo: lifecycle endgame F4 is on.
+func finishPushInGo() bool {
+	return os.Getenv("ALMA_NODE_GEN_FINISH_PUSH") != "1" && os.Getenv("ALMA_NODE_GEN_OWNER") != "1" &&
+		os.Getenv("ALMA_NODE_GEN_REGISTRY") != "1"
+}
+
+// finishPush: this turn's finish and end state are pushes.
+func (t *turn) finishPush() bool {
+	return finishPushInGo() && t.r.PushCall != nil && t.p.FinishPush
+}
+
+// turnFinish is the turn's /turn/finish, or its push.
+func (t *turn) turnFinish(ctx context.Context, req nodebridge.TurnFinishRequest) (*nodebridge.TurnFinishResponse, error) {
+	if !t.finishPush() {
+		return t.r.Bridge.TurnFinish(ctx, req)
+	}
+	var out nodebridge.TurnFinishResponse
+	if err := t.r.PushCall(ctx, "finish", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// turnEndState is the turn's /turn/end-state, or its push.
+func (t *turn) turnEndState(ctx context.Context, req nodebridge.TurnEndStateRequest) (*nodebridge.TurnEndStateResponse, error) {
+	if !t.finishPush() {
+		return t.r.Bridge.(endStater).TurnEndState(ctx, req)
+	}
+	var out nodebridge.TurnEndStateResponse
+	if err := t.r.PushCall(ctx, "end-state", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}

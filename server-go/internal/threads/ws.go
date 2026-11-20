@@ -109,6 +109,7 @@ type Service struct {
 	abortID atomic.Uint64
 	abortMu sync.Mutex
 	aborts  map[string]chan genAborted
+	calls   map[string]chan turnReply // lifecycle endgame F4 (turncall.go)
 }
 
 // TurnRunner runs Go-driven turns. Both methods are called on the upstream
@@ -357,6 +358,9 @@ func (s *Service) onUpstream(msg []byte) bool {
 		return true
 	case "gen_aborted":
 		s.onGenAborted(msg) // lifecycle endgame F2 (genabort.go)
+		return true
+	case "turn_reply":
+		s.onTurnReply(msg) // lifecycle endgame F4 (turncall.go)
 		return true
 	case "fence":
 		s.fenceMu.Lock()

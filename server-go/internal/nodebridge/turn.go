@@ -346,6 +346,9 @@ type TurnPrepareResponse struct {
 	// GenDelete (lifecycle endgame F3): Node deletes this turn's controller
 	// on Go's gen delete frame (internal/threads/genend.go).
 	GenDelete bool `json:"genDelete,omitempty"`
+	// FinishPush (lifecycle endgame F4): Node takes this turn's finish and
+	// end state as pushes on the bridge socket (internal/threads/turncall.go).
+	FinishPush bool `json:"finishPush,omitempty"`
 	// FinalizeWindow (lifecycle slice C): Node asks Go before every stop of
 	// this turn (/__alma_go/turn/stop-gate), so the finalize window is Go's;
 	// these are finalizeTurn's ingredients as of the begin (perfOffsetMs,
