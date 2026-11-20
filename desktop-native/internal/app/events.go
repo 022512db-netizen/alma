@@ -25,6 +25,9 @@ func (a *App) handleEvent(ev api.Event) {
 	a.w6OnEvent(ev) // w6_imagegen.go: imageGeneratingThreadId
 	a.w4OnEvent(ev) // w4_tts.go: auto-read replies, remote_host_status
 	a.y2OnEvent(ev) // y2_origin.go: generating_snapshot compacting, typing-indicator state
+	if sbWorkspaceEvent(ev.Type) {
+		a.sbFetchWorkspaces() // a project made, changed or removed elsewhere (alma project create)
+	}
 	switch ev.Type {
 	case "thread_focus":
 		a.sbFocusThread(ev.ThreadID()) // sidebar_motion.go: reveal + highlight the row

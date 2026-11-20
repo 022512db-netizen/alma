@@ -406,6 +406,17 @@ func (a *App) sbFetchThreads() {
 	}()
 }
 
+// sbWorkspaceEvent reports a socket event after which the sidebar's
+// projects are read again: a project created by `alma project create`
+// showed only after a restart (Discord: Lifesign).
+func sbWorkspaceEvent(t string) bool {
+	switch t {
+	case "workspace_created", "workspace_updated", "workspace_deleted":
+		return true
+	}
+	return false
+}
+
 func (a *App) sbFetchWorkspaces() {
 	c := a.client
 	if c == nil {
