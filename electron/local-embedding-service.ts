@@ -226,6 +226,23 @@ class InProcessBackend implements EmbeddingBackend {
     idle(): void {}
 }
 
+/** Memory (RAM available, MB) a model load needs: fp32 weights plus the ONNX session came to ~1 GiB. */
+export const LOCAL_EMBEDDING_MIN_FREE_MB = 1200;
+
+/**
+ * Why a local model must not load now, or null. On Linux a load with too
+ * little memory left is killed by the kernel's OOM killer, which takes the
+ * whole server (and every thread it was running) with it: an alma-server on
+ * a 1.7 GiB ECS without swap was killed three times in a row (Discord:
+ * Lifesign). There the load fails with this instead, and the caller degrades.
+ */
+export function localEmbeddingMemoryShortfall(freeBytes: number = os.freemem(), platform: string = process.platform): string | null {
+    if (platform !== 'linux') return null;
+    const freeMb = Math.floor(freeBytes / (1024 * 1024));
+    if (freeMb >= LOCAL_EMBEDDING_MIN_FREE_MB) return null;
+    return `Not enough memory to load a local embedding model (${freeMb} MB available, ${LOCAL_EMBEDDING_MIN_FREE_MB} MB needed). Use a remote embedding provider instead.`;
+}
+
 /**
  * Service for managing and running local embedding models.
  * Uses @huggingface/transformers for downloading, caching, and inference,
@@ -368,6 +385,8 @@ export class LocalEmbeddingService {
     }
 
     private async loadWithFallback(hfId: string, onProgress: (info: ProgressInfo) => void): Promise<void> {
+        const shortfall = localEmbeddingMemoryShortfall();
+        if (shortfall) throw new Error(shortfall);
         try {
             await this.backend.load(hfId, this.cacheDir, onProgress);
         } catch (err) {

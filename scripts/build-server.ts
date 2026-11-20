@@ -160,4 +160,21 @@ if (worker.errors.length > 0) {
     process.exit(1);
 }
 
-console.log('✅ Server bundled → bin/server.mjs, bin/messageScan.worker.js');
+// Local embedding models load and run here (local-embedding-service.ts);
+// without it they fell back to the server's main thread, where a model load
+// blocked every request and fp32 weights sat beside everything else.
+const embedWorker = await esbuild.build({
+    entryPoints: [path.join(root, 'electron/workers/embedding.worker.ts')],
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    target: 'node18',
+    outfile: path.join(root, 'bin/embedding.worker.js'),
+    external: ['@huggingface/transformers', 'onnxruntime-node', 'onnxruntime-common', 'sharp'],
+});
+if (embedWorker.errors.length > 0) {
+    console.error('Embedding worker build failed');
+    process.exit(1);
+}
+
+console.log('✅ Server bundled → bin/server.mjs, bin/messageScan.worker.js, bin/embedding.worker.js');

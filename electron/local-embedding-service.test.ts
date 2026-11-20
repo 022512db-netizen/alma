@@ -21,6 +21,7 @@ import {
     EMBEDDING_UNSUPPORTED_OS,
     isEmbeddingRuntimeError,
     localEmbeddingUnsupportedReason,
+    localEmbeddingMemoryShortfall,
 } from './local-embedding-service';
 
 function makeExtractor(hfId: string) {
@@ -178,6 +179,30 @@ describe('LocalEmbeddingService.deleteModel', () => {
             expect(svc.deleteModel(AVAILABLE_LOCAL_MODELS[0].id)).toBe(true);
         } finally {
             fs.rmSync(sentinel, { recursive: true, force: true });
+        }
+    });
+});
+
+// An alma-server on a 1.7 GiB ECS without swap was OOM-killed loading
+// multilingual-e5-small (Discord: Lifesign).
+describe('localEmbeddingMemoryShortfall', () => {
+    const MB = 1024 * 1024;
+    it('refuses a load on Linux with too little memory left', () => {
+        expect(localEmbeddingMemoryShortfall(600 * MB, 'linux')).toMatch(/600 MB available/);
+        expect(localEmbeddingMemoryShortfall(4096 * MB, 'linux')).toBeNull();
+        expect(localEmbeddingMemoryShortfall(600 * MB, 'darwin')).toBeNull();
+    });
+
+    it('stops the load before the runtime is imported', async () => {
+        const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+        Object.defineProperty(process, 'platform', { value: 'linux' });
+        const free = vi.spyOn(os, 'freemem').mockReturnValue(500 * MB);
+        try {
+            const svc = new LocalEmbeddingService({ inProcess: true });
+            await expect(svc.loadModel(AVAILABLE_LOCAL_MODELS[0].id)).rejects.toThrow(/Not enough memory/);
+        } finally {
+            free.mockRestore();
+            Object.defineProperty(process, 'platform', platform);
         }
     });
 });
