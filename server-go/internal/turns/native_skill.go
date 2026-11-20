@@ -6,6 +6,7 @@ package turns
 // it by position) and a SKILL.md the scan would no longer accept go to Node.
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
@@ -66,6 +67,25 @@ func skillRunWith(sk *nodebridge.TurnNativeSkills, in *jsjson.Object, body func(
 			avail = "none"
 		}
 		return `Skill "` + skill + `" not found. Available skills: ` + avail, nil
+	}
+	// A chat that chose its skills (a list, cleared, or the "none" default)
+	// loads only the turn's own — never another enabled skill by name.
+	if sk.Allow != nil && !slices.Contains(*sk.Allow, found.ID) {
+		names := make([]string, len(*sk.Allow))
+		for i, id := range *sk.Allow {
+			names[i] = id
+			for _, s := range sk.List {
+				if s.ID == id {
+					names[i] = s.Name
+					break
+				}
+			}
+		}
+		inTurn := strings.Join(names, ", ")
+		if inTurn == "" {
+			inTurn = "none"
+		}
+		return `Skill "` + found.Name + `" is not available in this chat: the user turned it off. Available skills: ` + inTurn, nil
 	}
 	if !found.Enabled {
 		return `Skill "` + found.Name + `" exists but is currently disabled.`, nil

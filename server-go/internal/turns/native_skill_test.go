@@ -59,4 +59,26 @@ func TestSkillRun(t *testing.T) {
 	if out, _ := run(&b, " Old"); out != `Project "Proj" only allows these skills: Docx, pdf. "old" is outside the project boundary — ask the user to adjust the project settings if it is needed.` {
 		t.Errorf("boundary: %q", out)
 	}
+
+	// A chat that chose its skills loads only the turn's own (turnSkillAllow);
+	// an id no skill has is named by its id, and an empty list allows none.
+	a := *sk
+	a.Allow = &[]string{"bbbb", "gone"}
+	if out, _ := run(&a, "pdf"); out != `Skill "PDF" is not available in this chat: the user turned it off. Available skills: old, gone` {
+		t.Errorf("outside the turn: %q", out)
+	}
+	if out, _ := run(&a, "old"); out != `Skill "old" exists but is currently disabled.` {
+		t.Errorf("in the turn, disabled: %q", out)
+	}
+	if out, _ := run(&a, "Nope"); out != `Skill "Nope" not found. Available skills: PDF, broken` {
+		t.Errorf("missing, chosen: %q", out)
+	}
+	a.Allow = &[]string{}
+	if out, _ := run(&a, "aaaa"); out != `Skill "PDF" is not available in this chat: the user turned it off. Available skills: none` {
+		t.Errorf("none chosen: %q", out)
+	}
+	a.Allow = &[]string{"aaaa"}
+	if out, _ := run(&a, "PDF"); !strings.HasPrefix(out.(string), "# Skill: PDF") {
+		t.Errorf("in the turn: %q", out)
+	}
 }

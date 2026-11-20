@@ -3454,19 +3454,14 @@ function azureTestFetch(fetchImpl: typeof fetch): typeof fetch {
 function goNativeSkillsConfig(threadId: string, skillAllow?: readonly string[] | null): { skills?: Record<string, unknown> } {
     const boundary = getProjectBoundary(threadId);
     const allow = boundary?.restricted.skills;
-    // A chat that chose its skills: Go's Skill sees only the turn's own (turnSkillAllow).
-    const inTurn = (id: string) => !skillAllow || skillAllow.includes(id);
     return {
         skills: {
-            list: skillsManager
-                .getAllSkills()
-                .filter(s => inTurn(s.id))
-                .map(s => ({ id: s.id, name: s.name, path: s.path, enabled: s.enabled })),
-            available: skillsManager
-                .getEnabledSkills()
-                .filter(s => inTurn(s.id))
-                .map(s => s.name),
+            list: skillsManager.getAllSkills().map(s => ({ id: s.id, name: s.name, path: s.path, enabled: s.enabled })),
+            available: skillsManager.getEnabledSkills().map(s => s.name),
             ...(allow?.length ? { boundary: { workspaceName: boundary!.workspaceName, skills: allow } } : {}),
+            // A chat that chose its skills: Go's Skill loads only the turn's own, and
+            // answers for another as skill.ts does (turnSkillAllow; native_skill.go).
+            ...(skillAllow ? { allow: [...skillAllow] } : {}),
         },
     };
 }

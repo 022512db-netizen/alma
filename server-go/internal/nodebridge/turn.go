@@ -225,12 +225,17 @@ type TurnNativePluginToolInfo struct {
 }
 
 // TurnNativeSkills is skillsManager's cache at prepare: every loaded skill,
-// the names getEnabledSkills offers (the not-found message lists them), and
-// the project boundary's skill allow-list (checkSkillAgainstBoundary).
+// the names getEnabledSkills offers (the not-found message lists them), the
+// project boundary's skill allow-list (checkSkillAgainstBoundary), and the
+// turn's own skills when the chat chose them (turnSkillAllow).
 type TurnNativeSkills struct {
 	List      []TurnNativeSkill  `json:"list"`
 	Available []string           `json:"available"`
 	Boundary  *TurnSkillBoundary `json:"boundary,omitempty"`
+	// Allow is turnSkillAllow: the ids of the skills Skill may load this
+	// turn (a chat that chose its skills), or nil for any enabled one. An
+	// empty list allows none.
+	Allow *[]string `json:"allow,omitempty"`
 }
 
 // TurnNativeSkill is one loaded skill.

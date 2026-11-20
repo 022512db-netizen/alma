@@ -1,0 +1,53 @@
+picked:
+  {"skill":"OTHER"} => Skill "OTHER" is not available in this chat: the user turned it off. Available skills: PICK, ALWAYS, image-gen, programmatic-tools, references
+  {"skill":"PICK"} => # Skill: PICK
+
+**Skill Directory:** `ROOT/PICK`
+
+> **IMPORTANT:** When this skill references any files (templates, scripts, resources, etc.), you MUST use absolute paths based on the skill directory above. For example, if the skill mentions "templates/viewer.html", read it as "ROOT/PICK/templates/viewer.html".
+
+---
+
+# Pick body
+
+---
+Follow the instructions above for your response. Remember to use absolute paths when accessing files in the skill directory.
+  {"skill":"ALWAYS"} => # Skill: ALWAYS
+
+**Skill Directory:** `ROOT/ALWAYS`
+
+> **IMPORTANT:** When this skill references any files (templates, scripts, resources, etc.), you MUST use absolute paths based on the skill directory above. For example, if the skill mentions "templates/viewer.html", read it as "ROOT/ALWAYS/templates/viewer.html".
+
+---
+
+# Always body
+
+---
+Follow the instructions above for your response. Remember to use absolute paths when accessing files in the skill directory.
+cleared:
+  {"skill":"OTHER"} => Skill "OTHER" is not available in this chat: the user turned it off. Available skills: ALWAYS, image-gen, programmatic-tools, references
+  {"skill":"ALWAYS"} => # Skill: ALWAYS
+
+**Skill Directory:** `ROOT/ALWAYS`
+
+> **IMPORTANT:** When this skill references any files (templates, scripts, resources, etc.), you MUST use absolute paths based on the skill directory above. For example, if the skill mentions "templates/viewer.html", read it as "ROOT/ALWAYS/templates/viewer.html".
+
+---
+
+# Always body
+
+---
+Follow the instructions above for your response. Remember to use absolute paths when accessing files in the skill directory.
+auto:
+  {"skill":"OTHER"} => # Skill: OTHER
+
+**Skill Directory:** `ROOT/OTHER`
+
+> **IMPORTANT:** When this skill references any files (templates, scripts, resources, etc.), you MUST use absolute paths based on the skill directory above. For example, if the skill mentions "templates/viewer.html", read it as "ROOT/OTHER/templates/viewer.html".
+
+---
+
+# Other body
+
+---
+Follow the instructions above for your response. Remember to use absolute paths when accessing files in the skill directory.
