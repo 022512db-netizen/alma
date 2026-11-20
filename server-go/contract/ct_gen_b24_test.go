@@ -70,6 +70,12 @@ func b24Served(t *testing.T, from int, tid, kind string, goTurn bool) {
 			l := b24Log(t)
 			return from <= len(l) && strings.Contains(l[from:], needle) && strings.Contains(l[from:], " served in Go")
 		})
+		if kind == "stop" {
+			// Lifecycle endgame F2: the stop reached Node as Go's abort frame.
+			if m := regexp.MustCompile(regexp.QuoteMeta(needle) + `([0-9a-f-]+) served in Go`).FindStringSubmatch(b24Log(t)[from:]); m != nil {
+				lifecycleF2Check(t, from, tid, "stop", m[1])
+			}
+		}
 		return
 	}
 	if l := b24Log(t); strings.Contains(l, "[genctl] thread "+tid+":") {

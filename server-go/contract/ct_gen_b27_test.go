@@ -187,6 +187,7 @@ func TestCtGenB27(t *testing.T) {
 		r.b25Meta(tid)
 		b26Claims(t, from, tid, "supersede>supersede")
 		b27Lines(t, from, 1, "[genctl] thread "+tid+": supersede of go turn "+goTurn, "executed by Go")
+		lifecycleF2Check(t, from, tid, "supersede", goTurn)
 		b27Lines(t, from, 1, "[Generation] edit/retry arrived while thread "+tid+" is generating; superseded turn", "already stopped by Go")
 		b27Lines(t, from, 1, "[GoTurn] thread "+tid+": superseded turn ", " released (")
 		if b24HasLog(t) && b24Turns() {

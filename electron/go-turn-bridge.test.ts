@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { AdoptedTurn, PreparedTurnRequest, StreamTurnOutcome, TurnAttempt, TurnContext, TurnErrorEndByGo } from './chat-turn-context';
 import { isTokenLimitError, toPublicGenerationError } from './generation-error';
+import { generationId } from './generation-registry';
 import { estimateTokensFromText } from './token-counter';
 import {
     GoTurnBridge,
@@ -1485,6 +1486,34 @@ describe('GoTurnBridge B24 (Go-served stop/steer)', () => {
         expect(log).toEqual([]);
         expect(h.bridge.toolContextClose({ turnId: 'nope', reason: 'stop' }).body).toEqual({ stopped: false });
         expect(h.bridge.toolContextOpen({ turnId: 'nope' }).status).toBe(404);
+    });
+
+    it('lifecycle endgame F2: Go aborts by frame — only the generation it names, settle as a push', async () => {
+        const log: string[] = [];
+        let h!: ReturnType<typeof makeHarness>;
+        h = makeHarness({ tools: echoTools(), ...stopHost(log, () => h.active) });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        const gid = generationId(h.active.controller);
+        // Another generation's frame aborts nothing.
+        expect(await h.bridge.genFrame({ action: 'abort', turnId: prep.turnId, gid: gid + 1, reason: 'stop' })).toEqual({ stopped: false });
+        expect(log).toEqual([]);
+        expect(await h.bridge.genFrame({ action: 'abort', turnId: prep.turnId, gid, reason: 'stop' })).toEqual({ stopped: true, threadId: 't1' });
+        expect(log).toEqual(['close:t1']);
+        await flush();
+        expect(h.calls.releaseStoppedTurn).toHaveLength(0);
+        expect(await h.bridge.genFrame({ action: 'settle', turnId: prep.turnId })).toBeNull();
+        expect(log).toEqual(['close:t1', 'settle:t1']);
+        await flush();
+        expect(h.calls.releaseStoppedTurn).toHaveLength(1);
+        expect(await h.bridge.genFrame({ action: 'abort', turnId: 'nope', gid, reason: 'stop' })).toEqual({ stopped: false });
+        expect(await h.bridge.genFrame({ action: 'other', turnId: prep.turnId })).toBeNull();
+
+        let h2!: ReturnType<typeof makeHarness>;
+        h2 = makeHarness({ tools: echoTools(), ...stopHost([], () => h2.active), genFrames: true });
+        expect(((await h2.bridge.begin('t1', 'p1:gpt-x', userMessage as any, undefined)).body as any).genFrames).toBe(true);
+        let h3!: ReturnType<typeof makeHarness>;
+        h3 = makeHarness({ tools: echoTools(), ...stopHost([], () => h3.active) });
+        expect(((await h3.bridge.begin('t1', 'p1:gpt-x', userMessage as any, undefined)).body as any).genFrames).toBeUndefined();
     });
 
     it('an unsettled hold settles itself, and dispose settles held turns', async () => {

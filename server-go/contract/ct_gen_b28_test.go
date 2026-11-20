@@ -444,6 +444,7 @@ func TestCtGenB28Edit(t *testing.T) {
 	r.b25Meta(tid)
 	b26Claims(t, from, tid, "supersede>supersede")
 	b27Lines(t, from, 1, "[genctl] thread "+tid+": supersede of go turn "+goTurn, "executed by Go")
+	lifecycleF2Check(t, from, tid, "supersede", goTurn)
 	if b24HasLog(t) && b24Turns() {
 		b24TurnEnded(t, goTurn)
 		// The superseded turn's safety net: Go's registry holds the

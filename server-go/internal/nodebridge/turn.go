@@ -334,6 +334,10 @@ type TurnPrepareResponse struct {
 	// tool contexts at the first tool that reaches it, so the runner skips
 	// /turn/tool-context/open (internal/turns/runner.go openToolContext).
 	LazyContexts bool `json:"lazyContexts,omitempty"`
+	// GenFrames (lifecycle endgame F2): Node takes this turn's stop or
+	// supersede as Go's gen abort frame on the bridge socket instead of
+	// /turn/tool-context/close (internal/threads/genabort.go).
+	GenFrames bool `json:"genFrames,omitempty"`
 	// FinalizeWindow (lifecycle slice C): Node asks Go before every stop of
 	// this turn (/__alma_go/turn/stop-gate), so the finalize window is Go's;
 	// these are finalizeTurn's ingredients as of the begin (perfOffsetMs,

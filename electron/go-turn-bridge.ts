@@ -76,7 +76,7 @@ import type {
 import { countCjkChars, estimateTokensFromText } from './token-counter';
 import { compactionArchiveEnabled, compactionArchiveRoot } from './compaction-archive';
 import { sendsNativeToolResultImages } from './context-compactor';
-import { isGoGid } from './generation-registry';
+import { generationId, isGoGid } from './generation-registry';
 
 /** What the bridge needs from APIServer (server.ts implements it with closures over its private methods). */
 export interface GoTurnHost {
@@ -319,6 +319,12 @@ export interface GoTurnHost {
      * /turn/tool-context/close. False when nothing was registered.
      */
     closeToolContext?(threadId: string): boolean;
+    /**
+     * Lifecycle endgame F2: the bridge socket handles Go's gen abort / settle
+     * frames (genFrame), so a Go turn's stop or supersede needs no
+     * /turn/tool-context/close call (begin's `genFrames`).
+     */
+    genFrames?: boolean;
     /** B24: stopGeneration's row phase (markPartsStopped + message_updated), after Go's stop broadcasts. */
     settleStoppedRows?(threadId: string): void;
     /** B27: inflightAssistantMessages' row for the thread (regenerateRetryTarget's target), for a Go-executed supersede. */
@@ -1301,6 +1307,8 @@ export class GoTurnBridge {
                 // go-bridge(tool-context-lazy): every Node tool entry opens the
                 // contexts at its first call (openContexts), so Go need not open them.
                 ...(this.host.openToolContext ? { lazyContexts: true } : {}),
+                // Lifecycle endgame F2: Go stops / supersedes this turn by frame (genFrame).
+                ...(this.host.genFrames && this.host.closeToolContext ? { genFrames: true } : {}),
                 // Lifecycle slice C: the finalize window is Go's; finalizeTurn's
                 // ingredients as of now (Go asks /turn/finalize only for a
                 // side-channel result or selections a tool changed).
@@ -2534,6 +2542,35 @@ export class GoTurnBridge {
         const finalizing = bt?.finalizing;
         if (finalizing) await finalizing;
         return this.toolContextClose(body);
+    }
+
+    /**
+     * Lifecycle endgame F2: Go's gen frame on the bridge socket —
+     * `{action:'abort', turnId, gid, reason:'stop'|'supersede'}` is
+     * /turn/tool-context/close's first call (its answer goes back as
+     * gen_aborted), `{action:'settle', turnId}` a stop's row phase (no
+     * answer). Only the controller of generation `gid` (the one Go's
+     * registry names) is aborted; another one answers stopped:false and Go
+     * hands the client's frame to Node. null: nothing to answer.
+     */
+    async genFrame(body: Record<string, unknown>): Promise<Record<string, unknown> | null> {
+        const turnId = typeof body.turnId === 'string' ? body.turnId : '';
+        if (body.action === 'settle') {
+            const r = this.toolContextClose({ turnId, reason: 'stop', settle: true });
+            console.log(`[GoTurn] turn ${turnId}: stop settled from Go's frame (${(r.body as { settled?: boolean }).settled ? 'settled' : 'not held'})`);
+            return null;
+        }
+        if (body.action !== 'abort') return null;
+        const reason = body.reason === 'supersede' ? 'supersede' : 'stop';
+        const bt = this.turns.get(turnId);
+        if (bt && typeof body.gid === 'number' && body.gid > 0 && generationId(bt.turn.abortController) !== body.gid) {
+            console.warn(`[GoTurn] turn ${turnId}: Go's ${reason} names generation ${body.gid}, the turn runs ${generationId(bt.turn.abortController)} — not aborted`);
+            return { stopped: false };
+        }
+        const res = await this.toolContextCloseRoute({ turnId, reason });
+        const answer = isRecord(res.body) ? res.body : { stopped: false };
+        if (answer.stopped === true) console.log(`[GoTurn] turn ${turnId}: generation ${String(body.gid ?? '?')} aborted from Go's frame (${reason})`);
+        return answer;
     }
 
     toolContextClose(body: unknown): BridgeResponse {

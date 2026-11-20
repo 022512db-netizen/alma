@@ -104,6 +104,11 @@ type Service struct {
 	// built and written one at a time, in ver order (genmirror.go).
 	genMu  sync.Mutex
 	genVer uint64
+	// abortID/aborts (lifecycle endgame F2, genabort.go): abort frames
+	// waiting for Node's gen_aborted.
+	abortID atomic.Uint64
+	abortMu sync.Mutex
+	aborts  map[string]chan genAborted
 }
 
 // TurnRunner runs Go-driven turns. Both methods are called on the upstream
@@ -349,6 +354,9 @@ func (s *Service) onUpstream(msg []byte) bool {
 		return true
 	case "compact_turnstart":
 		s.onCompactTurnStart(msg) // C5 (compactturnstart.go)
+		return true
+	case "gen_aborted":
+		s.onGenAborted(msg) // lifecycle endgame F2 (genabort.go)
 		return true
 	case "fence":
 		s.fenceMu.Lock()

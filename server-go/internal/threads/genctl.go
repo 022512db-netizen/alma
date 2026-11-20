@@ -280,7 +280,7 @@ func (s *Service) serveSupersede(st *clientState, id string, q queued, threadID,
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), controlTimeout)
 	defer cancel()
-	res, err := s.ctl.Bridge.TurnToolContextClose(ctx, nodebridge.TurnToolContextCloseRequest{TurnID: turnID, Reason: "supersede"})
+	res, err := s.closeTurn(ctx, threadID, nodebridge.TurnToolContextCloseRequest{TurnID: turnID, Reason: "supersede"})
 	if err != nil || !res.Stopped {
 		release()
 		if err != nil {
@@ -312,7 +312,7 @@ func (s *Service) serveStop(st *clientState, threadID, turnID string) bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), controlTimeout)
 	defer cancel()
-	res, err := s.ctl.Bridge.TurnToolContextClose(ctx, nodebridge.TurnToolContextCloseRequest{TurnID: turnID, Reason: "stop"})
+	res, err := s.closeTurn(ctx, threadID, nodebridge.TurnToolContextCloseRequest{TurnID: turnID, Reason: "stop"})
 	if err != nil || !res.Stopped {
 		release()
 		if err != nil {
@@ -344,7 +344,7 @@ func (s *Service) serveStop(st *clientState, threadID, turnID string) bool {
 	if err := s.Fence(ctx); err != nil {
 		log.Printf("[genctl] thread %s: fence: %v", threadID, err)
 	}
-	if _, err := s.ctl.Bridge.TurnToolContextClose(ctx, nodebridge.TurnToolContextCloseRequest{TurnID: turnID, Reason: "stop", Settle: true}); err != nil {
+	if _, err := s.closeTurn(ctx, threadID, nodebridge.TurnToolContextCloseRequest{TurnID: turnID, Reason: "stop", Settle: true}); err != nil {
 		log.Printf("[genctl] thread %s: settle of go turn %s: %v", threadID, turnID, err)
 	}
 	log.Printf("[genctl] thread %s: stop of go turn %s served in Go", threadID, turnID)
@@ -523,6 +523,7 @@ func (s *Service) onBridgeDown() {
 	if s.ctl == nil {
 		return
 	}
+	s.failAborts() // lifecycle endgame F2: no answer will come
 	for _, turnID := range s.ctl.Gen.Reset() {
 		log.Printf("[genctl] bridge down: go turn %s stopped", turnID)
 		s.ctl.Runner.Abort(turnID)

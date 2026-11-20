@@ -14815,6 +14815,39 @@ any mirror insert must be synchronous in the handler anyway.
   `-race` genreg/threads/turns/nodebridge green; vitest 172; tsc 148
   (= origin/main's 148, per-file identical).
 
+### F2: Go aborts a Go generation by frame (2026-11-20, Node 87c464c0a)
+
+- **Shape.** A stop or supersede Go serves (`threads/genctl.go`) runs its
+  Node phases through `closeTurn` (`threads/genabort.go`): the context
+  phase as `{op:'gen', action:'abort', reqId, turnId, gid, reason}` on the
+  bridge socket, answered by `{op:'gen_aborted', reqId, stopped,
+  threadId, inflight}`; a stop's row phase as `{op:'gen',
+  action:'settle', turnId}` (no answer), in order after Go's stop
+  broadcasts. Node (`handleGoThreadsBridge` → `GoTurnBridge.genFrame`)
+  aborts only the controller of generation `gid` — the one Go's registry
+  names —, otherwise answers `stopped:false` and Go hands the client's
+  frame to Node as before. The abort's registry delete reaches Go as
+  Node's numbered gen frame before the answer. A bridge that goes down
+  fails the pending aborts (`failAborts`). Only a turn whose begin said
+  `genFrames` (`TurnPrepareResponse.GenFrames`, `Runner.GenFrames`) is
+  aborted this way: an older Node gets the HTTP call.
+- **Kill switch.** `ALMA_NODE_GEN_ABORT=1` (or `ALMA_NODE_GEN_OWNER=1`,
+  `ALMA_NODE_GEN_REGISTRY=1`): `/turn/tool-context/close` as before.
+- **Contract.** Goldens unchanged. `lifecycleF2Check`
+  (`ct_lifecycle_f_test.go`), hooked into B24's served-in-Go stop and
+  B27/B28's supersedes: exactly one "[genctl] … aborted by Go's frame"
+  and one "[GoTurn] … aborted from Go's frame" line per stop/supersede in
+  go mode, none under the kill switch. Vitest `lifecycle endgame F2`.
+- **Validated** (WSL ubuntu-wsl; mac1 and mac2 were over their caps).
+  Wide set (Gen|Turn|Steer|Goal|Cron|Retry|Stop|Supersede|Delete|BgResume|
+  ToolContext|Lifecycle|Search|Task|Subagent): go ×3 all green, each with
+  35 aborts by Go's frame (35 taken by Node, 0 naming another
+  generation) and 29 stop settles from Go's frame, 0 DISAGREES;
+  go-proxy and `ALMA_NODE_GEN_ABORT=1` green with 0 frames, 0 DISAGREES.
+  Sabotage (`abortByFrame` always false): B24ServedBy and B27 red
+  ("timed out … aborted by Go's frame"). `-race`
+  genreg/threads/turns/nodebridge green; vitest 173; tsc 148 (= origin/main).
+
 ### What a Go turn still asks of Node (after F1, go mode, 2026-11-20)
 
 Counted with `ALMA_GO_BRIDGE_TRACE=1` (Node logs one `[GoBridge] call`

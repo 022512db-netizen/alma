@@ -517,6 +517,16 @@ func (r *Runner) Abort(turnID string) {
 	}
 }
 
+// GenFrames (lifecycle endgame F2, threads/genabort.go) reports whether
+// Node takes a stop or supersede of the running turn as Go's gen abort frame
+// (its begin said genFrames).
+func (r *Runner) GenFrames(turnID string) bool {
+	r.mu.Lock()
+	t := r.turns[turnID]
+	r.mu.Unlock()
+	return t != nil && t.p.GenFrames
+}
+
 // stopGateTimeout bounds how long a stopped turn waits for the Go-served
 // stop that holds it (a var so tests can shorten it).
 var stopGateTimeout = 20 * time.Second

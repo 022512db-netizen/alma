@@ -17183,6 +17183,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             },
             openToolContext: (turn, attempt, hooks) => openToolContext(turn, attempt, hooks),
             closeToolContext: threadId => this.closeGenerationContext(threadId),
+            genFrames: true,
             settleStoppedRows: threadId => this.settleStoppedRows(threadId),
             inflightMessageStorageId: threadId => this.inflightAssistantMessages.get(threadId)?.messageStorageId ?? null,
             steerAdd: (turn, type, userMessage, metadata) => this.goTurnSteerAdd(turn.threadId, type, userMessage, metadata),
@@ -20412,6 +20413,22 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     if (env.op === 'compact_turnstart_ack') pending.ack(r.accepted === true);
                     else pending.done(r.result === undefined ? null : r.result);
                 }
+                return;
+            }
+            // Lifecycle endgame F2: Go stops / supersedes a Go generation by frame.
+            if (env.op === 'gen') {
+                const g = env as Record<string, unknown>;
+                const reqId = typeof g.reqId === 'string' ? g.reqId : undefined;
+                const answer = this.goTurnBridge ? this.goTurnBridge.genFrame(g) : Promise.resolve({ stopped: false });
+                void answer.then(
+                    a => {
+                        if (a && reqId) toGo({ op: 'gen_aborted', reqId, ...a });
+                    },
+                    err => {
+                        console.error('[GoTurn] gen frame failed:', err);
+                        if (reqId) toGo({ op: 'gen_aborted', reqId, stopped: false });
+                    }
+                );
                 return;
             }
             // go-bridge(task-event): a Go-run subagent's progress event, in socket order.

@@ -43,3 +43,30 @@ func lifecycleF1Check(t *testing.T, from int, tid string, want int) {
 		t.Errorf("thread %s: %d generation(s) created from Go's reservation with F1 off", tid, k)
 	}
 }
+
+// lifecycleF2InGo: Go aborts a Go generation by frame (F2).
+func lifecycleF2InGo() bool {
+	return b24Turns() && os.Getenv("ALMA_NODE_GEN_ABORT") != "1" && os.Getenv("ALMA_NODE_GEN_OWNER") != "1" &&
+		os.Getenv("ALMA_NODE_GEN_REGISTRY") != "1"
+}
+
+// lifecycleF2Check: the Go-served kind ("stop", "supersede") of thread tid's
+// go turn went to Node as Go's abort frame (F2 on), or over
+// /turn/tool-context/close (F2 off: no frame line, Go or Node).
+func lifecycleF2Check(t *testing.T, from int, tid, kind, goTurn string) {
+	t.Helper()
+	if !b24HasLog(t) {
+		return
+	}
+	goNeedles := []string{"[genctl] thread " + tid + ": " + kind + " of go turn " + goTurn + ": generation ", " aborted by Go's frame"}
+	nodeNeedles := []string{"[GoTurn] turn " + goTurn + ": generation ", " aborted from Go's frame (" + kind + ")"}
+	if lifecycleF2InGo() {
+		eventually(t, 10*time.Second, kind+" aborted by Go's frame", func() bool {
+			return b27Count(t, from, goNeedles...) == 1 && b27Count(t, from, nodeNeedles...) == 1
+		})
+		return
+	}
+	if k := b27Count(t, from, goNeedles...) + b27Count(t, from, nodeNeedles...); k != 0 {
+		t.Errorf("thread %s: %d %s line(s) aborted by Go's frame with F2 off", tid, k, kind)
+	}
+}
