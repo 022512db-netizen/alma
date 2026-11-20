@@ -112,15 +112,74 @@ func TestMidTurnCompactionTwoPhase(t *testing.T) {
 	}
 	// The next streamText call resets the spacing and the extra step, and
 	// counts the previous call's steps.
-	c.endCall(5)
+	c.endCall(make([]*ai.StepResult, 5))
 	c.startCall()
 	if c.extraStep() != 0 || !c.due(1) || c.state.TurnStepsBeforeThisCall != 5 || c.state.StreamCallIndex != 1 || !c.state.RewroteModelList {
 		t.Fatalf("per-call reset: %+v", c.state)
 	}
-	c.endCall(0) // no steps: stepsInPreviousCall stays 0
+	c.endCall(nil) // no steps: stepsInPreviousCall stays 0
 	c.startCall()
 	if c.state.TurnStepsBeforeThisCall != 5 {
 		t.Fatalf("empty call counted: %+v", c.state)
+	}
+}
+
+// Step 0 of a continuation call (auto-continue, steering, the Gemini retry)
+// re-sends the previous call's last step plus its tool results: it is
+// checked, anchored on that step's usage. A 353k request on a 272k window
+// went out unchecked this way.
+func TestMidTurnCompactionContinuationStepZero(t *testing.T) {
+	f := &fakeCompactBridge{}
+	f.answers = []func(nodebridge.TurnCompactRequest) *nodebridge.TurnCompactResponse{
+		func(r nodebridge.TurnCompactRequest) *nodebridge.TurnCompactResponse {
+			return &nodebridge.TurnCompactResponse{Kind: "need-messages", State: r.State}
+		},
+		func(r nodebridge.TurnCompactRequest) *nodebridge.TurnCompactResponse {
+			st := r.State
+			zero := 0.0
+			st.LastCompactionStep = &zero
+			return &nodebridge.TurnCompactResponse{Kind: "compacted", Messages: json.RawMessage(`[{"role":"user","content":"summary"}]`), State: st}
+		},
+	}
+	c := newMidTurnCompaction(f, compactPrepared(nil))
+	c.startCall()
+	if c.due(0) {
+		t.Fatal("the first call's step 0 is the turn-start decision's")
+	}
+	// A call that ran no step leaves nothing to anchor on.
+	c.endCall(nil)
+	c.startCall()
+	if c.due(0) {
+		t.Fatal("no previous step: step 0 has no anchor")
+	}
+	in := 900
+	last := &ai.StepResult{Usage: ai.Usage{InputTokens: &in}}
+	last.Response.Messages = []ai.ModelMessage{
+		{Role: "assistant", Parts: []ai.ModelPart{{Type: "tool-call", ToolCallID: "c1", ToolName: "Read"}}},
+		{Role: "tool", Parts: []ai.ModelPart{{Type: "tool-result", ToolCallID: "c1", ToolName: "Read"}}},
+	}
+	c.endCall([]*ai.StepResult{{}, {}, last})
+	c.startCall()
+	if !c.due(0) {
+		t.Fatal("a continuation call's step 0 is due")
+	}
+	msgs := []ai.ModelMessage{{Role: "user", Parts: []ai.ModelPart{{Type: "text", Text: "continue"}}}}
+	out, _ := c.step(context.Background(), ai.PrepareStepOptions{StepNumber: 0}, msgs, []string{"Read"}, func() {})
+	if len(f.reqs) != 2 {
+		t.Fatalf("%d asks", len(f.reqs))
+	}
+	first, _ := json.Marshal(f.reqs[0])
+	if !strings.Contains(string(first), `"inputTokens":900`) || !strings.Contains(string(first), `"lastStepToolMessages":[{"role":"tool"`) {
+		t.Fatalf("step 0 is anchored on the previous call's last step: %s", first)
+	}
+	if r := f.reqs[0]; r.Input.StepNumber != 0 || r.Input.StepCount != 0 || r.State.StreamCallIndex != 2 || r.State.TurnStepsBeforeThisCall != 3 {
+		t.Fatalf("input %+v state %+v", r.Input, r.State)
+	}
+	if len(out) != 1 || out[0].Role != "user" {
+		t.Fatalf("compacted %v", out)
+	}
+	if c.due(1) || !c.due(2) {
+		t.Fatal("a step-0 compaction spaces the next one")
 	}
 }
 

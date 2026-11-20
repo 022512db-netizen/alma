@@ -100,6 +100,7 @@ import { buildTurnAttemptCompletion, useGoTurnAttemptCompletion } from './turn-a
 import { buildTurnHistory, useGoTurnHistory } from './turn-history';
 import { hummingbirdGuidance, renderTurnHummingbirdContext, useGoTurnHummingbird } from './turn-hummingbird';
 import { decideTurnStartCompaction, useGoTurnCompactDecide } from './turn-compact-decide';
+import { stepCompactionAnchor } from './stepCompactionAnchor';
 import { goCompactPersist, useGoCompactPersist } from './compact-persist';
 import { buildTurnActivity, useGoTurnActivity } from './turn-activity';
 import { externalizeToolImageBase64, rehydrateCachedToolImages, slimMessageImagesForRenderer } from './rendererMessagePayload';
@@ -27060,6 +27061,11 @@ ${memoryList}`;
         // bubble); prepareStep adds its own `steps.length` to locate a step.
         let turnStepsBeforeThisCall = 0;
         let stepsInPreviousCall = 0;
+        // The last step of the latest streamText call that ran one. A
+        // continuation call re-sends that step's request plus its output and
+        // tool results as its own step 0, which the turn-start check never
+        // saw: that step's usage anchors step 0's compaction check.
+        let previousCallLastStep: StepResult<ToolSet> | undefined;
         let compactionRewroteModelList = false;
         let liveCompaction: LiveTurnCompaction | null = null;
 
@@ -27220,14 +27226,17 @@ ${memoryList}`;
                     }
                 }
 
-                // Skip auto-compact for step 0 (already checked before streamText call)
-                if (stepNumber === 0) {
+                // Step 0 of the turn's first call was checked before streamText
+                // (the turn-start decision); step 0 of a continuation call is
+                // checked against the previous call's last step.
+                const stepAnchor = stepCompactionAnchor(stepNumber, streamCallIndex, steps, previousCallLastStep);
+                if (stepAnchor === 'skip') {
                     return result;
                 }
 
                 // === ATTEMPT COMPLETION REMINDER FOR GEMINI ===
                 // Only inject reminder if: 1) called other tools (in this or previous iterations), 2) didn't call AttemptCompletion
-                if (isGeminiTextModel && selectedTools && 'AttemptCompletion' in selectedTools) {
+                if (stepNumber > 0 && isGeminiTextModel && selectedTools && 'AttemptCompletion' in selectedTools) {
                     // Update session-level tracking if other tools were called in current steps
                     const calledOtherToolsInCurrentSteps = steps.some((step: any) => step.toolCalls?.some((tc: any) => tc.toolName !== 'AttemptCompletion'));
                     if (calledOtherToolsInCurrentSteps) {
@@ -27270,7 +27279,7 @@ ${memoryList}`;
                     turnStepsBeforeThisCall,
                     streamCallIndex,
                 };
-                const lastStepForCompaction = steps[steps.length - 1];
+                const lastStepForCompaction = stepAnchor;
                 const compaction = await this.prepareStepCompaction(
                     { prepared, threadId, turnHistoryModelCount, heartbeat: () => inactivityTimerResetRef.current?.() },
                     compactionState,
@@ -28207,6 +28216,7 @@ ${memoryList}`;
                 if (steps && steps.length > 0) {
                     allSteps = steps;
                     stepsInPreviousCall = steps.length;
+                    previousCallLastStep = steps[steps.length - 1];
                     // Use the last step's usage for context calculation
                     // The last step's inputTokens already includes all previous content (messages, tool calls, tool results)
                     // So it represents the actual context size, not the cumulative API cost

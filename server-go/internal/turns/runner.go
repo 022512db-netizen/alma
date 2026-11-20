@@ -1345,7 +1345,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		}
 
 		steps := awaitSteps(result)
-		compaction.endCall(len(steps))
+		compaction.endCall(steps)
 
 		// Steering: fold the user's mid-turn messages in, continue in a new bubble.
 		if t.steeringPending() {

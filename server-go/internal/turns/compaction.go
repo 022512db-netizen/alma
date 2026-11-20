@@ -43,6 +43,12 @@ type midTurnCompaction struct {
 	mu                  sync.Mutex
 	state               nodebridge.TurnCompactState
 	stepsInPreviousCall int
+	// previousCallLast is the last step of the turn's latest streamText call
+	// that ran one. A continuation call (auto-continue, steering, the
+	// Gemini completion retry) re-sends that step's request plus its
+	// output and tool results as its own step 0, so its usage anchors
+	// step 0's check the way the previous step's usage anchors any other.
+	previousCallLast *ai.StepResult
 	// rememberedTools: the active tool set of the last non-quiet Node call,
 	// whose fixed overhead Node has remembered (nil until one is made).
 	rememberedTools *[]string
@@ -109,13 +115,15 @@ func (c *midTurnCompaction) startCall() {
 	c.stepsInPreviousCall = 0
 }
 
-// endCall records the finished call's step count (stepsInPreviousCall).
-func (c *midTurnCompaction) endCall(steps int) {
-	if steps <= 0 {
+// endCall records the finished call's step count (stepsInPreviousCall) and
+// its last step, the anchor of the next call's step 0.
+func (c *midTurnCompaction) endCall(steps []*ai.StepResult) {
+	if len(steps) == 0 {
 		return
 	}
 	c.mu.Lock()
-	c.stepsInPreviousCall = steps
+	c.stepsInPreviousCall = len(steps)
+	c.previousCallLast = steps[len(steps)-1]
 	c.mu.Unlock()
 }
 
@@ -139,13 +147,20 @@ func (c *midTurnCompaction) liveCompaction() json.RawMessage {
 	return c.state.LiveCompaction
 }
 
-// due is the spacing gate prepareStepCompaction applies first.
+// due is the spacing gate prepareStepCompaction applies first. Step 0 of
+// the turn's first call was checked before streamText (the turn-start
+// decision); step 0 of a continuation call was not — it carries the
+// previous call's last tool results, which no check has priced, so it is
+// checked against that call's last step.
 func (c *midTurnCompaction) due(stepNumber int) bool {
-	if c == nil || !c.enabled || stepNumber == 0 {
+	if c == nil || !c.enabled {
 		return false
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if stepNumber == 0 && (c.state.StreamCallIndex <= 0 || c.previousCallLast == nil) {
+		return false
+	}
 	return c.state.LastCompactionStep == nil || float64(stepNumber)-*c.state.LastCompactionStep >= minStepsBetweenCompactions
 }
 
@@ -161,8 +176,15 @@ func (c *midTurnCompaction) step(ctx context.Context, o ai.PrepareStepOptions, m
 	tools := []ai.ModelMessage{}
 	var usageKnown bool
 	var usage ai.Usage
+	var last *ai.StepResult
 	if n := len(o.Steps); n > 0 {
-		last := o.Steps[n-1]
+		last = o.Steps[n-1]
+	} else if o.StepNumber == 0 {
+		c.mu.Lock()
+		last = c.previousCallLast
+		c.mu.Unlock()
+	}
+	if last != nil {
 		in.Usage = last.Usage
 		usage = last.Usage
 		usageKnown = last.Usage.InputTokens != nil && *last.Usage.InputTokens != 0
