@@ -1,0 +1,11 @@
+overflow finish
+  ws message_added user <id3> parent=-
+  ws thread_generating true
+  ws message_added assistant <id5> parent=<id3>
+  ws generation_completed assistant=<id5> turnEndReason=stop toolCalls=0 keys=assistantMessageId,durationMs,model,providerId,threadId,toolCallsCount,turnEndReason,usage usage={"cachedInputTokens":1000,"inputTokens":120000,"outputTokens":7,"reasoningTokens":0,"totalTokens":120007}
+  ws thread_generating false
+  ws context_overflow_detected totalTokens=120007 contextWindow=128000 willCompactOnNextRequest=true
+  usage totalTokens=120007 contextWindow=128000
+  row user <id3> stopped=- parts=[text] text=ct-lcd-overflow
+  row assistant <id5> stopped=- parts=[text:done] text=an overflowing reply
+  provider requests 1

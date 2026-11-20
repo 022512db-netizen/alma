@@ -325,6 +325,49 @@ export interface StreamTurnOutcome {
      * new turns until Go's /turn/end-state.
      */
     endStateByGo?: { deferred: boolean };
+    /**
+     * Lifecycle slice D3 (with endStateByGo only): the Go turn broadcasts the
+     * completion — generation_completed before its end state, the turn-end
+     * context usage after it. finalizeTurn builds the payloads (they read
+     * Node-only state) and leaves them here instead of broadcasting.
+     */
+    completedByGo?: TurnCompletionByGo;
+}
+
+/** Lifecycle slice D3: the turn-end context usage (context_usage_update, and context_overflow_detected when the answer overflowed). */
+export interface TurnContextUsage {
+    update: Record<string, unknown>;
+    overflow?: Record<string, unknown>;
+}
+
+/** Lifecycle slice D3: what finalizeTurn left for the Go turn to broadcast, and Node's own broadcasts of it. */
+export interface TurnCompletionByGo {
+    /**
+     * Go writes only the end state (D3 off): Node broadcasts the completion
+     * in finalizeTurn as before, and only the context usage waits — for
+     * after Go's end state, where Node's async lookup put it.
+     */
+    usageOnly?: boolean;
+    /** generation_completed's payload (unset: none is owed — a captured error or an abort). */
+    completed?: Record<string, unknown>;
+    /** The turn-end context usage, once the model's capabilities resolve (null: none). */
+    contextUsage?: Promise<TurnContextUsage | null>;
+    /** Node's broadcast of `completed`, when Go did not make it. */
+    emitCompleted?: () => void;
+    /** Node's broadcast of the context usage, when Go did not make it. */
+    emitContextUsage?: (usage: TurnContextUsage) => void;
+}
+
+/**
+ * Lifecycle slice D4: finalizeTurnError's terminal end for a Go turn. Where
+ * the turn still owns its thread, finalizeTurnError makes Node's in-memory
+ * cleanup and leaves the end state and generation_error (built here) to Go,
+ * which broadcasts them in that order.
+ */
+export interface TurnErrorEndByGo {
+    deferred: boolean;
+    /** generation_error's payload (unset: an abort, which broadcasts none). */
+    generationError?: Record<string, unknown>;
 }
 
 /**

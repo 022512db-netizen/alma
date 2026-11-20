@@ -578,6 +578,11 @@ type TurnOutcome struct {
 	// (isGenerating false, the bare thread_generating false) when the finish
 	// answers EndState; finalizeTurn leaves it to Go.
 	EndStateByGo bool `json:"endStateByGo,omitempty"`
+	// CompletedByGo (lifecycle slice D3, with EndStateByGo): Go broadcasts
+	// generation_completed before the end state and the turn-end context
+	// usage after it; the finish answers them (TurnFinishResponse.Completed,
+	// ContextUsage).
+	CompletedByGo bool `json:"completedByGo,omitempty"`
 }
 
 // TurnError is a failed attempt as Node's error path classifies it.
@@ -760,14 +765,30 @@ type TurnFinishResponse struct {
 	// Go under this id; Node holds the thread's stops and new turns until
 	// /turn/end-state.
 	EndState string `json:"endState,omitempty"`
+	// Lifecycle slice D3 (CompletedByGo, with EndState): finalizeTurn's
+	// generation_completed payload (none: the turn did not complete) and the
+	// turn-end context usage (none: not resolved in time, Node's).
+	Completed    json.RawMessage   `json:"completed,omitempty"`
+	ContextUsage *TurnContextUsage `json:"contextUsage,omitempty"`
+}
+
+// TurnContextUsage is finalizeTurn's context_usage_update payload and, when
+// the turn overflowed its window, its context_overflow_detected one.
+type TurnContextUsage struct {
+	Update   json.RawMessage `json:"update"`
+	Overflow json.RawMessage `json:"overflow,omitempty"`
 }
 
 // TurnEndStateRequest (lifecycle slice D2) reports the end state Go wrote:
 // Written = isGenerating false and thread_generating false are out (false:
-// Node writes them).
+// Node writes them). Lifecycle slice D3: Completed / ContextUsage = Go
+// broadcast the finish's generation_completed / context usage (false: Node
+// broadcasts them, in Node's order).
 type TurnEndStateRequest struct {
-	ID      string `json:"id"`
-	Written bool   `json:"written"`
+	ID           string `json:"id"`
+	Written      bool   `json:"written"`
+	Completed    bool   `json:"completed"`
+	ContextUsage bool   `json:"contextUsage"`
 }
 
 // TurnBroadcast is one thread-sync broadcast ({type, data}).

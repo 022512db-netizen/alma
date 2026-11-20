@@ -461,6 +461,7 @@ import type {
     PreparedTurnRequest,
     StreamTurnOutcome,
     StepCompactionInput,
+    TurnContextUsage,
     StepCompactionResult,
     StepCompactionState,
     ToolCallTimingTracker,
@@ -26004,36 +26005,47 @@ ${memoryList}`;
         const quietCompletion =
             (Boolean(messageStorageId) && isQuietHeartbeatCompletion(opts?.source, databaseService.getMessageById(messageStorageId)?.message)) ||
             (opts?.source === 'cron' && Boolean((databaseService.getThreadById(threadId)?.metadata as { cronFor?: string } | undefined)?.cronFor));
-        if (!turn.capturedStreamError && !turn.abortController.signal.aborted)
-            this.broadcastThreadSync('generation_completed', {
-                threadId,
-                assistantMessageId: messageStorageId,
-                source: opts?.source,
-                // desktop-native: the native app raises the background-reply
-                // notification itself (headless has no notifications manager),
-                // so it needs the hidden overview and the channel-thread skip.
-                notificationOverview: almaNotificationOverview || undefined,
-                channelMapped:
-                    channelMappingService.getMappingByThreadId(threadId) || channelMappingService.getAnyMappingByThreadId(threadId) ? true : undefined,
-                quiet: quietCompletion || undefined,
-                cronRunId: opts?.userMessageMetadata?.cronRunId,
-                cronAttemptId: opts?.userMessageMetadata?.cronAttemptId,
-                model: modelId,
-                providerId,
-                usage: totalUsage
-                    ? {
-                          inputTokens: totalUsage.inputTokens,
-                          outputTokens: totalUsage.outputTokens,
-                          totalTokens: totalUsage.totalTokens,
-                          reasoningTokens: totalUsage.outputTokenDetails.reasoningTokens,
-                          cachedInputTokens: totalUsage.inputTokenDetails.cacheReadTokens,
-                          cacheWriteInputTokens,
-                      }
-                    : undefined,
-                toolCallsCount: toolTimingTracker.durations.size,
-                durationMs: overallDurationMs != null ? Math.round(overallDurationMs) : 0,
-                turnEndReason,
-            });
+        // Lifecycle slice D3: a Go turn whose end state is Go's broadcasts the
+        // completion itself (before that end state); the payload reads Node-only
+        // state, so it is built here either way.
+        const completedByGo = outcome.endStateByGo ? outcome.completedByGo : undefined;
+        if (completedByGo) completedByGo.emitCompleted = () => completedByGo.completed && this.broadcastThreadSync('generation_completed', completedByGo.completed);
+        const completedPayload =
+            !turn.capturedStreamError && !turn.abortController.signal.aborted
+                ? {
+                      threadId,
+                      assistantMessageId: messageStorageId,
+                      source: opts?.source,
+                      // desktop-native: the native app raises the background-reply
+                      // notification itself (headless has no notifications manager),
+                      // so it needs the hidden overview and the channel-thread skip.
+                      notificationOverview: almaNotificationOverview || undefined,
+                      channelMapped:
+                          channelMappingService.getMappingByThreadId(threadId) || channelMappingService.getAnyMappingByThreadId(threadId) ? true : undefined,
+                      quiet: quietCompletion || undefined,
+                      cronRunId: opts?.userMessageMetadata?.cronRunId,
+                      cronAttemptId: opts?.userMessageMetadata?.cronAttemptId,
+                      model: modelId,
+                      providerId,
+                      usage: totalUsage
+                          ? {
+                                inputTokens: totalUsage.inputTokens,
+                                outputTokens: totalUsage.outputTokens,
+                                totalTokens: totalUsage.totalTokens,
+                                reasoningTokens: totalUsage.outputTokenDetails.reasoningTokens,
+                                cachedInputTokens: totalUsage.inputTokenDetails.cacheReadTokens,
+                                cacheWriteInputTokens,
+                            }
+                          : undefined,
+                      toolCallsCount: toolTimingTracker.durations.size,
+                      durationMs: overallDurationMs != null ? Math.round(overallDurationMs) : 0,
+                      turnEndReason,
+                  }
+                : undefined;
+        if (completedPayload) {
+            if (completedByGo && !completedByGo.usageOnly) completedByGo.completed = completedPayload;
+            else this.broadcastThreadSync('generation_completed', completedPayload);
+        }
 
         // Defer non-user-visible side effects to the next tick so the
         // generation_completed/message_updated broadcasts flush first and
@@ -26145,8 +26157,15 @@ ${memoryList}`;
         // Tokens from Model Options) and handles db-vs-plugin providers. The raw
         // getModelCapabilities would drop a user-set Context Window (e.g. 1M) and revert
         // the indicator to the auto-detected window after every answer.
-        resolveModelCapabilities(providerId, modelId)
-            .then(caps => {
+        // Lifecycle slice D3: a Go turn broadcasts the context usage after its end
+        // state (completedByGo.contextUsage); emitContextUsage is Node's broadcast.
+        const emitContextUsage = (cu: TurnContextUsage) => {
+            this.broadcastThreadSync('context_usage_update', cu.update);
+            if (cu.overflow) this.broadcastThreadSync('context_overflow_detected', cu.overflow);
+        };
+        if (completedByGo) completedByGo.emitContextUsage = emitContextUsage;
+        const contextUsage = resolveModelCapabilities(providerId, modelId)
+            .then((caps): TurnContextUsage => {
                 // Clamp by observed provider rejections — the user-facing gauge must
                 // measure against the window the provider actually accepts.
                 const contextWindow = effectiveContextWindow(modelId, caps.contextWindow);
@@ -26175,12 +26194,14 @@ ${memoryList}`;
 
                 const usagePercent = contextWindow > 0 ? (contextTokens / contextWindow) * 100 : 0;
 
-                this.broadcastThreadSync('context_usage_update', {
-                    threadId,
-                    usagePercent: Math.round(usagePercent * 10) / 10, // Round to 1 decimal
-                    totalTokens: contextTokens,
-                    contextWindow,
-                });
+                const cu: TurnContextUsage = {
+                    update: {
+                        threadId,
+                        usagePercent: Math.round(usagePercent * 10) / 10, // Round to 1 decimal
+                        totalTokens: contextTokens,
+                        contextWindow,
+                    },
+                };
 
                 // === POST-RESPONSE OVERFLOW CHECK (opencode-style) ===
                 // Check if context has overflowed using actual API token usage
@@ -26200,18 +26221,22 @@ ${memoryList}`;
                                 `contextWindow=${contextWindow}, outputReserve=${Math.min(outputLimit ?? OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MAX)}`
                         );
                         // Notify frontend that compaction will be triggered on next request
-                        this.broadcastThreadSync('context_overflow_detected', {
+                        cu.overflow = {
                             threadId,
                             totalTokens: contextTokens,
                             contextWindow,
                             willCompactOnNextRequest: true,
-                        });
+                        };
                     }
                 }
+                return cu;
             })
             .catch(err => {
                 console.error('[ContextUsage] Failed to calculate context usage:', err);
+                return null;
             });
+        if (completedByGo) completedByGo.contextUsage = contextUsage;
+        else void contextUsage.then(cu => cu && emitContextUsage(cu)).catch(err => console.error('[ContextUsage] Failed to broadcast context usage:', err));
 
         this.summarizeAndStoreMemories(threadId, buildEffectiveMessages(dbMessages), model, provider, postGenerationMessageId)
             .then(result => {

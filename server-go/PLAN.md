@@ -14548,3 +14548,46 @@ path replacement stays one transaction.
   vet (turns, nodebridge, threads, contract) and turns/nodebridge tests
   green; vitest go-turn-bridge (4 new D2 cases), generation-registry,
   threadStateLedger green (158); tsc 147.
+
+### D3: the completion in Go (2026-11-20, Node c2920a8e5)
+
+- **Shape.** With `endStateByGo`, Go's finish also sends `completedByGo`
+  (unless `ALMA_NODE_TURN_COMPLETED=1` or `ALMA_NODE_TURN_FINISH=1`; the
+  bridge drops it without the end state). finalizeTurn still builds the
+  `generation_completed` payload (it reads Node-only state: the
+  notification overview, channel mappings, the quiet-heartbeat check,
+  cron ids, the tool timing tracker) and the turn-end context usage (the
+  capabilities lookup, the effective window, the post-response overflow
+  check), but stashes them in `outcome.completedByGo` instead of
+  broadcasting; the usage becomes a promise of `{update, overflow?}`.
+  Where the end state is deferred, the finish waits for that promise (up
+  to 1 s) and answers `{ok, endState, completed?, contextUsage?}`. A turn
+  another generation took over, or a finalize that threw (the
+  persisted-message check), broadcasts in Node at once, as before.
+- **Go (turns/endstate.go).** Broadcast `generation_completed` (Node's
+  payload, raw), then the end state (D2), then `context_usage_update` and
+  `context_overflow_detected` — Node's order: the usage came from an
+  async lookup after the end state's tick. Then fence and
+  `/turn/end-state {id, written, completed, contextUsage}`. What Go did
+  not send, Node sends at end-state in the same order (completion, end
+  state, usage); a completion Go could not send leaves the rest to Node
+  too. A usage resolving past 1 s is Node's, after the end state.
+- **A D2 order fix.** With the end state Go's and the completion Node's
+  (`ALMA_NODE_TURN_COMPLETED=1`), the context usage's async broadcast
+  could beat Go's end state (`context_overflow_detected` before
+  `thread_generating false`: the overflow golden caught it). The bridge
+  now gives such a finish `completedByGo: {usageOnly}`: finalizeTurn
+  broadcasts the completion as before and the usage waits for the end
+  state, then goes out from Node.
+- **Side effects stay in finalizeTurn's tick.** The plan's
+  fire-and-forget push is not needed: the reply notification,
+  `chat.message.didReceive`, memory, suggestions, endResources, skill
+  extraction and the title read nothing the broadcast writes, so they
+  keep running from finalizeTurn (setImmediate / their own promises), and
+  Go's broadcasts still go through Node's `broadcastThreadSync`
+  (`applyThreadSyncSideEffects` sees the same events).
+- **Contract.** New golden `lifecycle-finish-overflow` (usage 120000 of a
+  128000 window: `context_overflow_detected` in the ws order, after
+  `thread_generating false`), recorded in node mode twice (identical).
+  `TestCtLifecycleFinishOverflow` checks the "completion broadcast by Go"
+  line once in go mode and never under the kill switches.

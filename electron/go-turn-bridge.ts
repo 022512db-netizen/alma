@@ -68,7 +68,9 @@ import type {
     StepCompactionState,
     StreamTurnOutcome,
     TurnAttempt,
+    TurnCompletionByGo,
     TurnContext,
+    TurnContextUsage,
 } from './chat-turn-context';
 import { countCjkChars, estimateTokensFromText } from './token-counter';
 import { compactionArchiveEnabled, compactionArchiveRoot } from './compaction-archive';
@@ -426,6 +428,39 @@ interface PendingEnd {
     bt: BridgedTurn;
     steerQueue: string[] | undefined;
     timer: ReturnType<typeof setTimeout> | null;
+    /** Lifecycle slice D3: the completion finalizeTurn left to Go. */
+    completion?: TurnCompletionByGo;
+    /** Lifecycle slice D3: the context usage the finish handed Go (Node broadcasts it when Go did not). */
+    contextUsage?: TurnContextUsage;
+    /** Lifecycle slice D3: the context usage resolved too late for the finish — Node's, after the end state. */
+    usageToNode?: boolean;
+}
+
+/** What Go reports it broadcast for a pending end (/turn/end-state). */
+interface EndReport {
+    written: boolean;
+    completed: boolean;
+    contextUsage: boolean;
+}
+
+const NOTHING_BY_GO: EndReport = { written: false, completed: false, contextUsage: false };
+
+/**
+ * Lifecycle slice D3: how long a finish whose completion Go broadcasts waits
+ * for the turn-end context usage (the model's capabilities); past it, Node
+ * broadcasts the usage itself once it resolves, as before.
+ */
+const CONTEXT_USAGE_WAIT_MS = 1_000;
+
+/** Lifecycle slice D3: Node broadcasts the completion finalizeTurn left to a Go turn that will not make it. */
+function releaseCompletion(c: TurnCompletionByGo | undefined): void {
+    if (!c) return;
+    c.emitCompleted?.();
+    void c.contextUsage
+        ?.then(cu => {
+            if (cu) c.emitContextUsage?.(cu);
+        })
+        .catch(err => console.error('[ContextUsage] Failed to broadcast context usage:', err));
 }
 
 /** Lifecycle slice D2: how long a finish waits for Go's end state before Node writes it (under FINALIZE_HOLD_MS). */
@@ -797,6 +832,7 @@ export function deserializeOutcome(raw: Record<string, unknown>, perfOffsetMs: n
             ? { finalizeByGo: { written: (raw.finalizeByGo as Record<string, unknown>).written === true } }
             : {}),
         ...(raw.endStateByGo === true ? { endStateByGo: { deferred: false } } : {}),
+        ...(raw.completedByGo === true ? { completedByGo: {} } : {}),
         ...(raw.traceByGo === true
             ? {
                   traceByGo: true,
@@ -1926,12 +1962,17 @@ export class GoTurnBridge {
         if (body.thinkingDisabled === true) turn.thinkingDisabledForGeneration = true;
         if (Array.isArray(body.lastSentModelMessages)) turn.lastSentModelMessages = body.lastSentModelMessages as ModelMessage[];
         let endDeferred = false;
+        let completion: TurnCompletionByGo | undefined;
         if (isRecord(body.outcome)) {
             const outcome = deserializeOutcome(body.outcome, bt.perfOffsetMs);
             if (outcome.messageStorageId) attempt.messageStorageId = outcome.messageStorageId;
             else outcome.messageStorageId = attempt.messageStorageId ?? '';
             // Lifecycle slice D2: only with Node's own write to fall back on.
             if (!this.host.writeEndState) delete outcome.endStateByGo;
+            // Lifecycle slice D3: the completion comes before the end state, so it is Go's only with it.
+            // With the end state alone, the turn-end context usage still waits for it (Node's order).
+            if (!outcome.endStateByGo) delete outcome.completedByGo;
+            else if (!outcome.completedByGo) outcome.completedByGo = { usageOnly: true };
             try {
                 await this.host.runInTurnContext(turn, attempt, prepared, async () => this.host.finalizeTurn(turn, attempt, prepared, outcome));
                 endDeferred = outcome.endStateByGo?.deferred === true;
@@ -1940,6 +1981,10 @@ export class GoTurnBridge {
                 failure = error;
                 failed = true;
             }
+            // A turn another generation took over, or a finalize that threw: Node
+            // broadcasts what it built, where finalizeTurn would have.
+            if (endDeferred) completion = outcome.completedByGo;
+            else releaseCompletion(outcome.completedByGo);
         } else {
             failure = deserializeError(body.error);
             failed = true;
@@ -1962,7 +2007,7 @@ export class GoTurnBridge {
             }
         }
         const steerQueue = Array.isArray(body.steerQueue) ? body.steerQueue.filter((x): x is string => typeof x === 'string') : undefined;
-        if (endDeferred) return this.deferEndState(bt, steerQueue);
+        if (endDeferred) return this.deferEndState(bt, steerQueue, completion);
         this.host.settleTurnEnd(turn, steerQueue ? { steerQueue } : undefined);
         return { status: 200, body: { ok: true } };
     }
@@ -1976,37 +2021,84 @@ export class GoTurnBridge {
      * Node's one tick. settleTurnEnd runs then (its safety net reads the
      * thread's isGenerating). Go not calling in END_STATE_HOLD_MS: Node writes it.
      */
-    private deferEndState(bt: BridgedTurn, steerQueue: string[] | undefined): BridgeResponse {
+    private async deferEndState(bt: BridgedTurn, steerQueue: string[] | undefined, completion?: TurnCompletionByGo): Promise<BridgeResponse> {
         if (!bt.endFinalizing) this.openFinishTail(bt);
         bt.endHeld = true;
-        const rec: PendingEnd = { id: crypto.randomUUID(), bt, steerQueue, timer: null };
+        const rec: PendingEnd = { id: crypto.randomUUID(), bt, steerQueue, timer: null, completion };
         rec.timer = setTimeout(() => {
             if (this.ends.get(rec.id) !== rec) return;
             console.warn(`[GoTurn] turn ${bt.id} (thread ${bt.turn.threadId}): no end state from Go in ${END_STATE_HOLD_MS}ms — Node writes it`);
-            this.settleEnd(rec, false);
+            this.settleEnd(rec, NOTHING_BY_GO);
         }, END_STATE_HOLD_MS);
         rec.timer.unref?.();
         this.ends.set(rec.id, rec);
-        return { status: 200, body: { ok: true, endState: rec.id } };
+        const body: Record<string, unknown> = { ok: true, endState: rec.id };
+        if (!completion) return { status: 200, body };
+        // Lifecycle slice D3: generation_completed goes before the end state, the
+        // context usage after it (as Node's async one did) — when the model's
+        // capabilities resolve in time; else Node broadcasts it once they do.
+        if (completion.completed) body.completed = completion.completed;
+        const usage = completion.contextUsage;
+        if (completion.usageOnly) {
+            // D3 off: Node broadcasts the usage once it resolves, after Go's end state.
+            rec.usageToNode = Boolean(usage);
+        } else if (usage) {
+            let late = false;
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            const cu = await Promise.race([
+                usage,
+                new Promise<null>(resolve => {
+                    timer = setTimeout(() => {
+                        late = true;
+                        resolve(null);
+                    }, CONTEXT_USAGE_WAIT_MS);
+                }),
+            ]);
+            clearTimeout(timer);
+            if (this.ends.get(rec.id) !== rec) {
+                // Node settled this end meanwhile (dispose): the usage is Node's.
+                releaseCompletion({ contextUsage: usage, emitContextUsage: completion.emitContextUsage });
+            } else if (late) {
+                // Too slow: Node broadcasts it once it resolves, after the end state.
+                rec.usageToNode = true;
+            } else if (cu) {
+                rec.contextUsage = cu;
+                body.contextUsage = cu;
+            }
+        }
+        // Settled while the usage resolved (dispose): Node broadcast and wrote it all.
+        if (this.ends.get(rec.id) !== rec) return { status: 200, body: { ok: true } };
+        return { status: 200, body };
     }
 
-    /** Lifecycle slice D2: /turn/end-state {id, written} — Go wrote (or could not write) the end state. */
+    /**
+     * Lifecycle slice D2/D3: /turn/end-state {id, written, completed,
+     * contextUsage} — what Go broadcast and wrote; Node makes the rest, in
+     * Node's order.
+     */
     endState(body: unknown): BridgeResponse {
         if (!isRecord(body) || typeof body.id !== 'string') return { status: 400, body: { error: 'id is required' } };
         const rec = this.ends.get(body.id);
         if (!rec) return { status: 404, body: { error: 'unknown end state' } };
-        this.settleEnd(rec, body.written === true);
+        this.settleEnd(rec, { written: body.written === true, completed: body.completed === true, contextUsage: body.contextUsage === true });
         return { status: 200, body: { ok: true } };
     }
 
-    private settleEnd(rec: PendingEnd, written: boolean): void {
+    private settleEnd(rec: PendingEnd, by: EndReport): void {
         if (rec.timer) clearTimeout(rec.timer);
         rec.timer = null;
         this.ends.delete(rec.id);
         const { bt } = rec;
         const { threadId } = bt.turn;
-        if (written) console.log(`[turn-finish] thread ${threadId}: end state written by Go (turn ${bt.id})`);
+        // Lifecycle slice D3: the completion Go did not broadcast, before the end state.
+        if (rec.completion?.completed) {
+            if (by.completed) console.log(`[turn-finish] thread ${threadId}: completion broadcast by Go (turn ${bt.id})`);
+            else rec.completion.emitCompleted?.();
+        }
+        if (by.written) console.log(`[turn-finish] thread ${threadId}: end state written by Go (turn ${bt.id})`);
         else this.host.writeEndState?.(threadId);
+        if (rec.contextUsage && !by.contextUsage) rec.completion?.emitContextUsage?.(rec.contextUsage);
+        if (rec.usageToNode) releaseCompletion({ contextUsage: rec.completion?.contextUsage, emitContextUsage: rec.completion?.emitContextUsage });
         bt.endHeld = false;
         bt.endFinalizing?.();
         this.host.settleTurnEnd(bt.turn, rec.steerQueue ? { steerQueue: rec.steerQueue } : undefined);
@@ -2479,7 +2571,7 @@ export class GoTurnBridge {
             this.abandonRetry(rec);
         }
         // Lifecycle slice D2: an end state Go was to write is Node's now.
-        for (const rec of [...this.ends.values()]) this.settleEnd(rec, false);
+        for (const rec of [...this.ends.values()]) this.settleEnd(rec, NOTHING_BY_GO);
         for (const bt of [...this.turns.values()]) {
             if (!bt.aborted && this.host.ownsThread(bt.turn)) {
                 if (reason) console.log(`[GoTurn] thread ${bt.turn.threadId}: turn ${bt.id} stopped (${reason})`);

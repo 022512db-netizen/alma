@@ -33,6 +33,12 @@ func lifecycleD2InGo() bool {
 	return b24Turns() && os.Getenv("ALMA_NODE_TURN_END_STATE") != "1" && os.Getenv("ALMA_NODE_TURN_FINISH") != "1"
 }
 
+// lifecycleD3InGo: with its end state, a Go turn's finish leaves the
+// completion and the context usage to Go.
+func lifecycleD3InGo() bool {
+	return lifecycleD2InGo() && os.Getenv("ALMA_NODE_TURN_COMPLETED") != "1"
+}
+
 // lcdUsage fixes the mock's token counts (by default derived from the
 // prompt's length, which moves by a token between runs).
 var lcdUsage = &mockllm.Usage{Input: 9000, Output: 7, CachedInput: 1000}
@@ -88,6 +94,10 @@ func (r *lcdRec) project(mark int) {
 			}
 			b, _ := json.Marshal(v)
 			s = "generation_error " + r.norm(string(b))
+		case "context_overflow_detected":
+			// In the ws order: it follows the end state (slice D3 keeps that).
+			s = "context_overflow_detected totalTokens=" + b23v(d["totalTokens"]) + " contextWindow=" + b23v(d["contextWindow"]) +
+				" willCompactOnNextRequest=" + b23v(d["willCompactOnNextRequest"])
 		case "context_usage_update":
 			// Without the API's usage it is an estimate of the history,
 			// which moves with the prompt's length.
@@ -157,6 +167,31 @@ func TestCtLifecycleFinishNormal(t *testing.T) {
 	}
 	b31NoWarn(t, from, r.tid)
 	goldenCompare(t, "lifecycle-finish-normal.golden.txt", r.lines)
+	b28Clean(t)
+}
+
+// TestCtLifecycleFinishOverflow (golden lifecycle-finish-overflow): a reply
+// whose usage overflows the window's usable part; finalizeTurn's
+// generation_completed, the end state, then the context usage and
+// context_overflow_detected. Lifecycle slice D3: Go broadcasts the
+// completion and the usage around its end state, in that order.
+func TestCtLifecycleFinishOverflow(t *testing.T) {
+	r, llm, model, ws := lcdSetup(t, "ct-lcd-overflow")
+	llm.On(tfStream(r.tag), mockllm.Reply{Text: "an overflowing reply", Usage: &mockllm.Usage{Input: 120000, Output: 7, CachedInput: 1000}})
+	from := b25LogLen(t)
+	// route: WS /ws/threads
+	mark := generate(t, ws, r.tid, model, r.tag)
+	r.finish(t, llm, mark, "overflow finish")
+	if b24HasLog(t) {
+		needle := "[turn-finish] thread " + r.tid + ": completion broadcast by Go"
+		if lifecycleD3InGo() {
+			eventually(t, 10*time.Second, "completion broadcast by Go", func() bool { return b27Count(t, from, needle) == 1 })
+		} else if k := b27Count(t, from, needle); k != 0 {
+			t.Errorf("thread %s: %d %q line(s) with the completion left to Node", r.tid, k, needle)
+		}
+	}
+	b31NoWarn(t, from, r.tid)
+	goldenCompare(t, "lifecycle-finish-overflow.golden.txt", r.lines)
 	b28Clean(t)
 }
 

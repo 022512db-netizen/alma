@@ -2101,6 +2101,129 @@ describe('GoTurnBridge: lifecycle slice D2 (Go writes the end state)', () => {
     });
 });
 
+describe('GoTurnBridge: lifecycle slice D3 (Go broadcasts the completion)', () => {
+    const outcome = { messageStorageId: 't1--m1', uiMessageId: 'm1', allSteps: [], endStateByGo: true, completedByGo: true };
+    const completed = { threadId: 't1', assistantMessageId: 't1--m1', turnEndReason: 'stop' };
+    const usage = { update: { threadId: 't1', usagePercent: 7.8, totalTokens: 10000, contextWindow: 128000 } };
+    function d3Harness(opts: { deferred?: boolean; contextUsage?: Promise<any>; throws?: boolean } = {}) {
+        const sent: string[] = [];
+        const h = makeHarness({
+            tools: echoTools(),
+            // finalizeTurn as server.ts runs it for a Go turn with completedByGo.
+            finalizeTurn: (...args) => {
+                h.calls.finalizeTurn.push(args);
+                const o = args[3] as StreamTurnOutcome;
+                const c = o.completedByGo;
+                if (!c) return;
+                if (c.usageOnly) sent.push('completed');
+                else {
+                    c.emitCompleted = () => c.completed && sent.push('completed');
+                    c.completed = completed;
+                }
+                if (opts.throws) throw new Error('Generation completed without a persisted assistant message');
+                c.emitContextUsage = cu => sent.push(cu.overflow ? 'usage+overflow' : 'usage');
+                c.contextUsage = opts.contextUsage ?? Promise.resolve(usage);
+                if (opts.deferred !== false && o.endStateByGo) o.endStateByGo.deferred = true;
+            },
+            writeEndState: () => sent.push('end'),
+        });
+        return { h, sent };
+    }
+    const quiet = () => {
+        const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+        const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+        return () => (log.mockRestore(), err.mockRestore());
+    };
+
+    it('answers the completion and the context usage; Go sent them, Node sends nothing', async () => {
+        const { h, sent } = d3Harness();
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        const fin = (await h.bridge.finish({ turnId: prep.turnId, outcome })).body as any;
+        expect(fin).toEqual({ ok: true, endState: expect.any(String), completed, contextUsage: usage });
+        expect(sent).toEqual([]);
+        const restore = quiet();
+        await h.bridge.endState({ id: fin.endState, written: true, completed: true, contextUsage: true });
+        restore();
+        expect(sent).toEqual([]);
+        expect(h.calls.settleTurnEnd).toHaveLength(1);
+    });
+
+    it('Node sends what Go did not, in order: completion, end state, usage', async () => {
+        const { h, sent } = d3Harness();
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        const fin = (await h.bridge.finish({ turnId: prep.turnId, outcome })).body as any;
+        await h.bridge.endState({ id: fin.endState, written: false });
+        expect(sent).toEqual(['completed', 'end', 'usage']);
+    });
+
+    it('a usage that is late is Node\'s, after the end state', async () => {
+        let resolve!: (v: any) => void;
+        const { h, sent } = d3Harness({ contextUsage: new Promise(r => (resolve = r)) });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        vi.useFakeTimers();
+        let fin: any;
+        try {
+            const p = h.bridge.finish({ turnId: prep.turnId, outcome });
+            await vi.advanceTimersByTimeAsync(1_001);
+            fin = (await p).body;
+        } finally {
+            vi.useRealTimers();
+        }
+        expect(fin).toEqual({ ok: true, endState: expect.any(String), completed });
+        const restore = quiet();
+        await h.bridge.endState({ id: fin.endState, written: true, completed: true });
+        restore();
+        expect(sent).toEqual([]);
+        resolve({ ...usage, overflow: { threadId: 't1' } });
+        await flush();
+        expect(sent).toEqual(['usage+overflow']);
+    });
+
+    it('a turn taken over, or a finalize that threw, broadcasts in Node at once', async () => {
+        const a = d3Harness({ deferred: false });
+        const p1 = (await a.h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        expect((await a.h.bridge.finish({ turnId: p1.turnId, outcome })).body).toEqual({ ok: true });
+        await flush();
+        expect(a.sent).toEqual(['completed', 'usage']);
+
+        const b = d3Harness({ throws: true });
+        const p2 = (await b.h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        const restore = quiet();
+        await b.h.bridge.finish({ turnId: p2.turnId, outcome });
+        restore();
+        expect(b.sent[0]).toBe('completed');
+    });
+
+    it('without the end state the completion stays in finalizeTurn', async () => {
+        const { h } = d3Harness();
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        expect((await h.bridge.finish({ turnId: prep.turnId, outcome: { ...outcome, endStateByGo: false } })).body).toEqual({ ok: true });
+        expect((h.calls.finalizeTurn[0][3] as StreamTurnOutcome).completedByGo).toBeUndefined();
+    });
+
+    it('with the end state alone (D3 off) the completion is Node\'s, and the usage waits for the end state', async () => {
+        const { h, sent } = d3Harness();
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        const fin = (await h.bridge.finish({ turnId: prep.turnId, outcome: { ...outcome, completedByGo: false } })).body as any;
+        expect(fin).toEqual({ ok: true, endState: expect.any(String) });
+        await flush();
+        expect(sent).toEqual(['completed']);
+        const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+        await h.bridge.endState({ id: fin.endState, written: true });
+        log.mockRestore();
+        await flush();
+        expect(sent).toEqual(['completed', 'usage']);
+    });
+
+    it('dispose sends a pending completion and usage in Node', async () => {
+        const { h, sent } = d3Harness();
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        await h.bridge.finish({ turnId: prep.turnId, outcome });
+        h.bridge.dispose();
+        expect(sent).toEqual(['completed', 'end', 'usage']);
+    });
+});
+
 describe('GoTurnBridge: lifecycle slice D1 (Go runs the retry shell)', () => {
     function retryHarness(opts: { thrown: Error; holds?: () => boolean; afterBackoff?: () => boolean; added?: number }) {
         const steps: any[] = [];
