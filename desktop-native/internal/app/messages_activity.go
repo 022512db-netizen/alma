@@ -916,6 +916,9 @@ func (a *App) msgPhaseBody(c *ui.Context, p *theme.Palette, m *api.Message, segK
 		if wrap.Hovered() {
 			st.hoverPhase = phaseIdx
 		}
+		if open && !forced && a.msgToolCulled(c, wrap, rowKey, pt) {
+			continue
+		}
 		wrap.Children(func() {
 			if a.msgToolRow(c, p, msgRowHeld(pt, a.msgHeld(pt)), open).Clicked() && !forced {
 				s.rows[rowKey] = !open

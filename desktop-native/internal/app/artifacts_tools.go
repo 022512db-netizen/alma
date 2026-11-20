@@ -21,6 +21,8 @@ import (
 // artToolsState is the tab's own state.
 type artToolsState struct {
 	parsed artToolParseCache
+	list   ui.ListState
+	runs   []artToolRun // what the list's rows show this frame
 }
 
 // artToolPartKey names a tool part's JSON: a part that changes is decoded
@@ -348,17 +350,40 @@ func (a *App) artToolsTab(c *ui.Context, p *theme.Palette, s *artState) {
 			ui.Text(c, i18n.T("toolRuns.title", "Tool Runs")).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground)
 			ui.Text(c, "Per-call status from message parts (state/error/duration).").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 		})
-		ui.Scroll(c.Key("art-tools-scroll")).Grow(1).FillWidth().MinHeight(0).Padding(9.75).Children(func() {
-			if len(runs) == 0 {
+		if len(runs) == 0 {
+			ui.Column(c).Grow(1).FillWidth().MinHeight(0).Padding(9.75).Children(func() {
 				ui.Text(c, "No tool calls in this thread yet.").FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+			})
+			return
+		}
+		// Discord (Sloan, 2026-11-20): a chat of ~2000 tool calls lagged
+		// with this tab open: every card was built and laid out every
+		// frame (~100 ms a scroll frame). Only the rows in view are built.
+		st := &s.tools
+		st.runs = runs
+		st.list.Key = func(i int) any {
+			if i < len(st.runs) {
+				return st.runs[i].callID
+			}
+			return i
+		}
+		ui.List(c.Key("art-tools-list"), &st.list, len(runs), func(i int) {
+			if i >= len(st.runs) {
 				return
 			}
-			ui.Column(c).FillWidth().Gap(6.5).Children(func() {
-				for _, r := range runs {
-					a.artToolRunCard(c.Key("run-"+r.callID), p, r)
-				}
+			r := st.runs[i]
+			top, bottom := float32(3.25), float32(3.25)
+			if i == 0 {
+				top = 9.75
+			}
+			if i == len(st.runs)-1 {
+				bottom = 9.75
+			}
+			rc := c.Key("run-" + r.callID)
+			ui.Column(rc).FillWidth().Padding(top, 9.75, bottom, 9.75).Children(func() {
+				a.artToolRunCard(rc, p, r)
 			})
-		})
+		}).Grow(1).FillWidth().MinHeight(0)
 	})
 }
 

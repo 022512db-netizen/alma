@@ -86,7 +86,13 @@ func tlApp(nThreads, turns int) (*App, map[string]*api.ThreadWithMessages) {
 		a.threads = append(a.threads, th)
 		s := &api.ThreadWithMessages{Thread: th}
 		for k := 0; k < turns; k++ {
-			s.Messages = append(s.Messages, tlTurn(id, k)...)
+			for _, m := range tlTurn(id, k) {
+				// As a fetch brings it: each part keeps its raw JSON.
+				b, _ := json.Marshal(m)
+				var d api.Message
+				_ = json.Unmarshal(b, &d)
+				s.Messages = append(s.Messages, d)
+			}
 		}
 		snaps[id] = s
 	}
@@ -118,7 +124,13 @@ func tlMeasure(t *testing.T, nThreads, turns, switches int) tlResult {
 	builds := 0
 	tt := ui.NewTester(func(c *ui.Context) { builds++; a.View(c) }, 1440, 900)
 	tt.SetRefreshRate(120)
+	if m := os.Getenv("TL_EXPAND"); m != "" {
+		a.settingsTree = map[string]any{"ui": map[string]any{"toolCardDefaultExpand": m}}
+	}
 	tlOpen(a, snaps, "t0")
+	if os.Getenv("TL_DOCK") != "" {
+		a.artOpen(os.Getenv("TL_DOCK"))
+	}
 	tt.Frame()
 	tt.Advance(time.Second)
 	var firsts, settles, idles []time.Duration
@@ -164,6 +176,8 @@ func TestTabSwitchCost(t *testing.T) {
 	for _, c := range []struct{ n, turns, tools, bash int }{
 		{12, 5, 0, 30}, {42, 5, 0, 30}, {200, 5, 0, 30},
 		{42, 5, 20, 30}, {42, 5, 80, 30}, {42, 20, 80, 30}, {42, 5, 20, 2000},
+		// Discord (Sloan): 75 messages holding 1974 tool calls, mostly 4 KB Reads.
+		{4, 38, 52, 30},
 	} {
 		if k := os.Getenv("TL_CASE"); k != "" && k != fmt.Sprintf("%d/%d/%d/%d", c.n, c.turns, c.tools, c.bash) {
 			continue
@@ -171,5 +185,79 @@ func TestTabSwitchCost(t *testing.T) {
 		tlTools, tlBashLines = c.tools, c.bash
 		r := tlMeasure(t, c.n, c.turns, 8)
 		t.Logf("threads=%3d msgs/thread=%4d tools/reply=%3d bash=%4d lines  first=%8v  next500ms=%8v (%d frames)  idle=%8v", c.n, 2*c.turns, c.tools, c.bash, r.first.Round(10*time.Microsecond), r.settle.Round(10*time.Microsecond), r.frames, r.idle.Round(10*time.Microsecond))
+	}
+}
+
+// TestBigThreadFrames answers Discord (Sloan, 2026-11-20): one chat of 75
+// messages and ~2000 tool calls lags while it is open. It stays on that
+// chat and times idle frames and wheel scrolling, plain, with the dock on
+// its Tools tab, and with every message's activity rail open.
+// MYGO_PERF=1 runs it (timing-sensitive; run it on mac1).
+func TestBigThreadFrames(t *testing.T) {
+	if os.Getenv("MYGO_PERF") == "" {
+		t.Skip("MYGO_PERF not set")
+	}
+	if p := os.Getenv("TL_PROF"); p != "" {
+		f, _ := os.Create(p)
+		pprof.StartCPUProfile(f)
+		defer pprof.StopCPUProfile()
+	}
+	tlTools, tlBashLines = 52, 30
+	defer func() { tlTools, tlBashLines = 0, 30 }()
+	for _, mode := range []string{"plain", "tools", "rails"} {
+		if k := os.Getenv("TL_MODE"); k != "" && k != mode {
+			continue
+		}
+		artStatesMu.Lock()
+		artStates = map[*App]*artState{}
+		artStatesMu.Unlock()
+		a, snaps := tlApp(1, 38)
+		tt := ui.NewTester(func(c *ui.Context) { a.View(c) }, 1440, 900)
+		tt.SetRefreshRate(120)
+		tlOpen(a, snaps, "t0")
+		tt.Frame()
+		tt.Advance(time.Second)
+		switch mode {
+		case "tools":
+			a.artOpen(artTabTools)
+			s := a.artS()
+			s.threadID, s.wsID = "t0", "w0" // what artBind's fetch brings
+		case "rails":
+			for _, st := range a.msgState().segs {
+				st.timeline = true
+			}
+		}
+		tt.Frame()
+		tt.Advance(time.Second)
+		if mode == "tools" && !tt.HasText("Tool Runs") {
+			s := a.artS()
+			t.Fatalf("the Tools tab is not showing: open=%v tab=%q visible=%v ws=%q th=%q cur=%q texts=%q", s.open, s.tab, s.contentVisible, s.wsID, s.threadID, a.current, tt.Texts()[:min(40, len(tt.Texts()))])
+		}
+		var idles, scrolls []time.Duration
+		for i := 0; i < 20; i++ {
+			start := time.Now()
+			tt.Frame()
+			idles = append(idles, time.Since(start))
+		}
+		for i := 0; i < 60; i++ {
+			dy := float32(-120)
+			if i >= 30 {
+				dy = 120
+			}
+			tt.Wheel(500, 450, 0, dy)
+			if mode == "tools" {
+				tt.Wheel(1300, 450, 0, dy)
+			}
+			start := time.Now()
+			tt.Frame()
+			scrolls = append(scrolls, time.Since(start))
+		}
+		med := func(d []time.Duration) (time.Duration, time.Duration) {
+			sort.Slice(d, func(i, j int) bool { return d[i] < d[j] })
+			return d[len(d)/2], d[len(d)*9/10]
+		}
+		im, ip := med(idles)
+		sm, sp := med(scrolls)
+		t.Logf("%-6s idle med=%8v p90=%8v  scroll med=%8v p90=%8v", mode, im.Round(10*time.Microsecond), ip.Round(10*time.Microsecond), sm.Round(10*time.Microsecond), sp.Round(10*time.Microsecond))
 	}
 }
