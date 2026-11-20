@@ -688,6 +688,9 @@ type TurnRetryRequest struct {
 	RetryID    string          `json:"retryId"`
 	Op         string          `json:"op"`
 	RetryState *TurnRetryState `json:"retryState,omitempty"`
+	// Gid (lifecycle endgame F1) is the generation Go reserved for the
+	// reset's new controller (op reset only; 0 = Node mints it).
+	Gid uint64 `json:"gid,omitempty"`
 }
 
 // TurnRetryResponse: Stopped = the turn was stopped or superseded, the

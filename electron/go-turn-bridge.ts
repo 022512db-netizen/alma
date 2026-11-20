@@ -76,6 +76,7 @@ import type {
 import { countCjkChars, estimateTokensFromText } from './token-counter';
 import { compactionArchiveEnabled, compactionArchiveRoot } from './compaction-archive';
 import { sendsNativeToolResultImages } from './context-compactor';
+import { isGoGid } from './generation-registry';
 
 /** What the bridge needs from APIServer (server.ts implements it with closures over its private methods). */
 export interface GoTurnHost {
@@ -551,8 +552,12 @@ export interface GoRetryHost {
     finalizeOpenOps(turn: TurnContext, error: unknown): void;
     /** The give-up: the cleanup, thread_generating false, generation_error, the automated turn's notice. */
     giveUp(turn: TurnContext, error: unknown, kind: 'empty' | 'retryable', streak: number): void;
-    /** The controller reset before a backoff; resolves with Go's ack of its set (genSetAcked 'retry'). */
-    resetController(turn: TurnContext): Promise<boolean>;
+    /**
+     * The controller reset before a backoff; resolves with Go's ack of its set
+     * (genSetAcked 'retry'). gid (lifecycle endgame F1): the generation Go
+     * reserved for the new controller.
+     */
+    resetController(turn: TurnContext, gid?: number): Promise<boolean>;
     /** After the backoff: false = stopped or superseded during it (logged). */
     holdsAfterBackoff(turn: TurnContext): boolean;
 }
@@ -2268,7 +2273,7 @@ export class GoTurnBridge {
                     this.host.settleTurnEnd(turn);
                     return { status: 200, body: { ok: true, stopped: true } };
                 }
-                rec.setAcked = host.resetController(turn).catch(err => {
+                rec.setAcked = host.resetController(turn, isGoGid(body.gid) ? body.gid : undefined).catch(err => {
                     console.warn('[GoTurn] retry gen set ack failed:', err);
                     return false;
                 });

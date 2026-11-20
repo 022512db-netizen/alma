@@ -437,8 +437,10 @@ import {
     compareSteerQueues,
     foldSteerBodies,
     GenerationRegistry,
+    assignGenerationId,
     generationId,
     GoFrameLedger,
+    isGoGid,
     GoRegistryMirror,
     MirrorSampler,
     PendingGenSets,
@@ -716,7 +718,7 @@ const GEN_MIRROR_DEBUG = process.env.ALMA_GEN_MIRROR_DEBUG === '1';
  * prove Go answered while the sampler runs as in production.
  */
 const GEN_MIRROR_TRACE = GEN_MIRROR_DEBUG || process.env.ALMA_GEN_MIRROR_TRACE === '1';
-type GoClaim = { id: string; decision: string; superseded?: { turnId: string; inflight: string | null } };
+type GoClaim = { id: string; decision: string; superseded?: { turnId: string; inflight: string | null }; gid?: number };
 /**
  * go-bridge(turns) B28: one bridge socket's mirror of Go's registry: Node's
  * numbered frames (B29: GoFrameLedger, what each read waits for) and the
@@ -19494,6 +19496,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     fromQuickChat,
                     hummingbirdContext,
                     ...(goClaim?.superseded && !source ? { goSuperseded: goClaim.superseded } : {}),
+                    ...(goClaim?.gid ? { goGid: goClaim.gid } : {}),
                 };
                 // prepareTurn stops a live generation for a retry / edit / regenerate
                 // (B27: or Go already did, tool-context/close supersede).
@@ -19615,7 +19618,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             const tid = threadId ?? (typeof msg.threadId === 'string' ? msg.threadId : undefined);
             const seq = link?.ledger.record(String(msg.op), tid, typeof msg.claimId === 'string' ? msg.claimId : undefined);
             // B31: a set Go has not acked yet is prepareTurn's placeholder window.
-            if (link && seq && tid && msg.op === 'gen' && msg.action === 'set' && typeof msg.gid === 'number') link.pendingSets.record(tid, msg.gid, seq);
+            if (link && seq && tid && msg.op === 'gen' && (msg.action === 'set' || msg.action === 'create') && typeof msg.gid === 'number') link.pendingSets.record(tid, msg.gid, seq);
             ws.send(JSON.stringify({ type: '__alma_go', ...msg, ...(seq ? { seq } : {}) }));
         } catch (err) {
             console.error(`[GoBridge] ${String(msg.op)} send failed:`, err);
@@ -19885,7 +19888,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         if (process.env.ALMA_GO_TURNS !== '1') return;
         // B31 (contract tests only): Go holds this set before applying it.
         const ctHold = change.action === 'set' && this.ctHoldGenSet.delete(change.threadId);
-        for (const ws of only ? [only] : this.goBridgeSockets) this.sendGoRegFrame(ws, { op: 'gen', ...change, ...(ctHold ? { ctHold: true } : {}) });
+        // Lifecycle endgame F1: the set of a generation Go minted is its create.
+        const action = change.action === 'set' && isGoGid(change.gid) ? 'create' : change.action;
+        for (const ws of only ? [only] : this.goBridgeSockets) this.sendGoRegFrame(ws, { op: 'gen', ...change, action, ...(ctHold ? { ctHold: true } : {}) });
     }
 
     /** B31 (contract tests only): threads whose next gen set Go holds (ALMA_CT_ROW_HOLD_MS, "ct-hold-gen-set"). */
@@ -20426,13 +20431,15 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 clients.set(clientId, c);
                 toGo({ op: 'send', clientId, payload: this.generatingSnapshotMessage() });
             } else if (env.op === 'message' && typeof env.payload === 'string') {
-                const c = env as { claimId?: unknown; decision?: unknown; superseded?: { turnId?: unknown; inflight?: unknown } };
+                const c = env as { claimId?: unknown; decision?: unknown; superseded?: { turnId?: unknown; inflight?: unknown }; gid?: unknown };
                 const goClaim: GoClaim | undefined =
                     typeof c.claimId === 'string' && c.claimId ? { id: c.claimId, decision: typeof c.decision === 'string' ? c.decision : '' } : undefined;
                 // B27: Go already stopped the live turn this send supersedes (tool-context/close supersede).
                 if (goClaim && c.superseded && typeof c.superseded.turnId === 'string') {
                     goClaim.superseded = { turnId: c.superseded.turnId, inflight: typeof c.superseded.inflight === 'string' ? c.superseded.inflight : null };
                 }
+                // Lifecycle endgame F1: the generation Go reserved for the send's turn.
+                if (goClaim && isGoGid(c.gid)) goClaim.gid = c.gid;
                 void this.handleThreadSyncClientMessage(env.payload, ws, msg => toGo({ op: 'send', clientId, payload: msg }), goClaim);
             } else if (env.op === 'close') {
                 release(clientId);
@@ -23920,6 +23927,8 @@ ${memoryList}`;
         // executeGeneration() — which reads turn.abortController.signal — is bound to the
         // controller stopGeneration() will abort. (A separate local would leave Stop unable to interrupt.)
         const abortController = new AbortController();
+        // Lifecycle endgame F1: a Go send's controller takes the id Go reserved.
+        if (opts?.goGid !== undefined) assignGenerationId(abortController, opts.goGid);
         this.activeGenerations.set(threadId, abortController);
         if (opts?.source === 'cron')
             this.cronGenerationOwners.set(abortController, {
@@ -28602,13 +28611,15 @@ ${memoryList}`;
                 });
                 this.persistGenerationFailureNoticeForAutomatedTurn(threadId, opts?.source, message);
             },
-            resetController: turn => {
+            resetController: (turn, gid) => {
                 const { threadId, opts } = turn;
                 this.activeGenerations.delete(threadId);
                 this.generationTimerResetRefs.delete(threadId);
                 this.acpPermissionDeniedThreads.delete(threadId);
                 this.deniedAcpToolCallIds.delete(threadId);
                 turn.abortController = new AbortController();
+                // Lifecycle endgame F1: a Go retry's reset names the new generation.
+                if (gid !== undefined) assignGenerationId(turn.abortController, gid);
                 this.activeGenerations.set(threadId, turn.abortController);
                 if (opts?.source === 'cron')
                     this.cronGenerationOwners.set(turn.abortController, {

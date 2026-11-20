@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+    assignGenerationId,
     compareSteerQueues,
     foldSteerBodies,
     type GenerationChange,
     GenerationRegistry,
     generationId,
     GoFrameLedger,
+    GO_GID_BASE,
     GoRegistryMirror,
+    isGoGid,
     MirrorSampler,
     PendingGenSets,
     steerBodiesJSON,
@@ -65,6 +68,30 @@ describe('B28 generation ids', () => {
         expect(generationId(a)).toBe(gids[0]);
         expect(generationId(undefined)).toBe(0);
         expect(generationId(3)).toBe(0);
+    });
+});
+
+describe('lifecycle endgame F1: generation ids Go minted', () => {
+    it("a new controller takes Go's id once; its set carries it", () => {
+        const changes: GenerationChange[] = [];
+        const reg = new GenerationRegistry<AbortController>();
+        reg.onChange(c => changes.push(c));
+        const gid = GO_GID_BASE + 101;
+        const a = new AbortController();
+        expect(assignGenerationId(a, gid)).toBe(true);
+        reg.set('t', a);
+        expect(changes).toEqual([{ action: 'set', threadId: 't', gid }]);
+        expect(generationId(a)).toBe(gid);
+        expect(isGoGid(gid)).toBe(true);
+        // The id is never given twice; a controller keeps the id it has.
+        const b = new AbortController();
+        expect(assignGenerationId(b, gid)).toBe(false);
+        expect(generationId(b)).toBeLessThan(GO_GID_BASE);
+        expect(assignGenerationId(a, gid + 1)).toBe(false);
+        // Not Go's id: Node's counter names the controller.
+        const c = new AbortController();
+        for (const bad of [0, 7, GO_GID_BASE, 1.5, '1099511627877', 2 ** 60]) expect(assignGenerationId(c, bad)).toBe(false);
+        expect(isGoGid(generationId(c))).toBe(false);
     });
 });
 

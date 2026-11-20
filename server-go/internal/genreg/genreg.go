@@ -62,6 +62,10 @@ type Registry struct {
 	writes map[string]*writeGate
 	// ack (B28): the last Node frame seq applied (Ack).
 	ack uint64
+	// minted / reserved (lifecycle endgame F1, create.go): the generation
+	// ids Go minted, and the ones whose create has not come yet.
+	minted   uint64
+	reserved map[uint64]reservation
 
 	// OnChange (B28), when set, runs after every change Go makes on its own
 	// (a claim, a release, a Go turn's end) and after Ack — outside the lock.
@@ -413,6 +417,7 @@ func (r *Registry) Reset() []string {
 	r.m, r.seq = nil, nil
 	r.claims, r.claimOf = nil, nil
 	r.steers, r.bodies, r.ack = nil, nil, 0
+	r.reserved = nil
 	r.mu.Unlock()
 	sort.Strings(turns)
 	if len(turns) > 0 {

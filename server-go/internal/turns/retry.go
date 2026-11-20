@@ -87,6 +87,11 @@ func retryDelayMs(st nodebridge.TurnRetryState, retryAfter *float64) float64 {
 // jsMs prints a millisecond count as a JS template literal does.
 func jsMs(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
 
+// genReserver is threads.Service's ReserveGeneration (lifecycle endgame F1).
+type genReserver interface {
+	ReserveGeneration(threadID string) uint64
+}
+
 // runRetry runs the retry the finish handed Go (fr.Retry), after the failed
 // turn ended (its registry entry is Node's again, as when Node's shell runs
 // the backoff). st is the turn's counts before this failure.
@@ -100,7 +105,12 @@ func (r *Runner) runRetry(threadID string, st nodebridge.TurnRetryState, fr *nod
 		ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
 		defer cancel()
 		s := st
-		resp, err := rt.TurnRetry(ctx, nodebridge.TurnRetryRequest{RetryID: fr.RetryID, Op: op, RetryState: &s})
+		req := nodebridge.TurnRetryRequest{RetryID: fr.RetryID, Op: op, RetryState: &s}
+		// Lifecycle endgame F1: the reset's controller is for a generation Go minted.
+		if g, ok := r.Starter.(genReserver); ok && op == nodebridge.RetryOpReset {
+			req.Gid = g.ReserveGeneration(threadID)
+		}
+		resp, err := rt.TurnRetry(ctx, req)
 		if err != nil {
 			// Node stops the turn when no call comes (its retry hold).
 			log.Printf("[turns] thread %s: retry %s %s failed: %v", threadID, fr.RetryID, op, err)

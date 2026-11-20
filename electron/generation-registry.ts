@@ -31,6 +31,38 @@ export function generationId(value: unknown): number {
     return gid;
 }
 
+/**
+ * Lifecycle endgame F1: the ids the Go server mints for a Go turn's generation
+ * (server-go/internal/genreg/create.go GoGidBase) start above 2^40 — far
+ * above this file's own counter, and below 2^53.
+ */
+export const GO_GID_BASE = 2 ** 40;
+
+/** F1: whether gid is one the Go server minted. */
+export function isGoGid(gid: unknown): gid is number {
+    return typeof gid === 'number' && Number.isSafeInteger(gid) && gid > GO_GID_BASE;
+}
+
+const assignedGoGids = new Set<number>();
+const MAX_ASSIGNED_GO_GIDS = 4096;
+
+/**
+ * F1: give a new controller the generation id Go reserved for it, before it
+ * is set in activeGenerations (whose change then carries Go's id). false — and
+ * the controller keeps a Node id — when the id is not Go's, the controller
+ * already has an id, or the id was given to another controller already.
+ */
+export function assignGenerationId(value: object, gid: unknown): boolean {
+    if (!isGoGid(gid) || gids.has(value) || assignedGoGids.has(gid)) return false;
+    gids.set(value, gid);
+    assignedGoGids.add(gid);
+    if (assignedGoGids.size > MAX_ASSIGNED_GO_GIDS) {
+        const oldest = assignedGoGids.values().next().value;
+        if (oldest !== undefined) assignedGoGids.delete(oldest);
+    }
+    return true;
+}
+
 export class GenerationRegistry<V> extends Map<string, V> {
     private listener: ((change: GenerationChange) => void) | null = null;
 

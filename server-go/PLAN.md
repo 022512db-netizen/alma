@@ -14730,3 +14730,76 @@ path replacement stays one transaction.
   0 failed pushes. Task-run POSTs over the set: 214 → 59. Sabotage (Go
   sends the push under a wrong op): TestCtTaskEventPush and TestCtTaskRun
   go red. `-race` turns/threads/nodebridge green; vitest 170; tsc 147.
+
+## Lifecycle endgame: a Go turn's generation is Go's (plan, 2026-11-20)
+
+Goal: for a Go turn, Go creates and owns the generation-registry entry;
+Node's `activeGenerations` is a mirror written from Go's frames (its
+AbortController included, which stop and supersede abort), and a Go turn
+needs no Node call to start or end besides the Node-only pieces (plugin
+hooks, notifications, memory) behind one-way pushes. Each sub-slice has
+its own kill switch; `ALMA_NODE_GEN_OWNER=1` turns the whole endgame off,
+and slice B's `ALMA_NODE_GEN_REGISTRY=1` implies it. Node inherits Go's
+env, so every switch is read in Go (Go simply does not send the new
+field / frame) and Node follows what arrives.
+
+Rules every sub-slice keeps (postmortems 011/012): no overloaded
+broadcast (a reset carries `reason:'reset'`); every live write marked,
+every deletion tombstoned; path replacement atomic; `currentThread` never
+set from a snapshot. None of the sub-slices changes a broadcast: the
+goldens of every turn path stay as recorded, and the checks are log lines.
+
+Rejected: an await-based create (Node asks, Go mints, Node inserts on the
+reply). A stop inside that window (B31's held set is one) would find no
+Node entry and be lost, and ws can deliver several frames in a tick, so
+any mirror insert must be synchronous in the handler anyway.
+
+- **F1 — Go mints the generation.** Go reserves an id (above 2^40, a
+  Go-only namespace far above Node's counter) when it claims a send
+  (`claim`, `SendClaimed`) and when its retry resets the controller
+  (`/turn/retry {op:'reset', gid}`), and hands it to Node with the
+  envelope. Node's prepareTurn / resetController give the new controller
+  that id (`assignGenerationId`, never twice) before the set, and the set
+  goes out as `{op:'gen', action:'create', gid}`; Go applies it against
+  its reservation (`genreg.Create`, "generation G created from Go's
+  reservation"; one it did not reserve is applied and warned). The entry
+  is the same one the set made, so B28–B31 (acks, held sets, placeholder
+  reads) hold as they are. Kill switch `ALMA_NODE_GEN_CREATE=1`.
+- **F2 — Go aborts.** A stop or supersede of a Go generation aborts
+  Node's mirror controller from Go's frame (`{op:'gen', action:'abort',
+  gid}`), not through `/turn/tool-context/close`'s abort. Kill switch
+  `ALMA_NODE_GEN_ABORT=1`.
+- **F3 — Go deletes at the end.** Go deletes the entry in writeEndState,
+  before `thread_generating:false`; Node's mirror deletes the controller
+  silently (no abort) on Go's frame, and finalizeTurn skips its delete
+  for a Go-minted controller. Kill switch `ALMA_NODE_GEN_DELETE=1`.
+- **F4 — the finish as a push.** `/turn/finish` + `/turn/end-state` become
+  one push with a reply frame for the Node-only effects (hooks,
+  notifications, memory). Kill switch `ALMA_NODE_GEN_FINISH_PUSH=1`.
+
+### F1: Go mints a Go turn's generation (2026-11-20, Node 7417c1055)
+
+- **Shape.** `genreg.Reserve(thread, claim)` / `Create(thread, gid)`
+  (`internal/genreg/create.go`). `threads.Service.claim` and
+  `SendClaimed` put the reserved id on the forward envelope (`gid`);
+  `ReserveGeneration` gives `turns.Runner`'s retry its reset's id
+  (`TurnRetryRequest.Gid`). A reservation outlives its claim (a turn Node
+  queues may make its controller after claim_end); unconsumed ones are
+  bounded (4096, swept at twice that). Node: `GoClaim.gid` →
+  `turnOpts.goGid` → prepareTurn's `assignGenerationId`; the bridge's
+  reset passes `gid` to `host.retry.resetController(turn, gid)`;
+  `sendGenerationChangeToGo` sends a Go id's set as `create`, which
+  `PendingGenSets` records as it does a set (B31). A Node fallback that
+  runs prepareTurn twice gets a Node id the second time (an id is never
+  given to two controllers).
+- **Kill switch.** `ALMA_NODE_GEN_CREATE=1` (or `ALMA_NODE_GEN_OWNER=1`,
+  `ALMA_NODE_GEN_REGISTRY=1`): Go reserves nothing, Node's counter names
+  every controller, every frame is a set.
+- **Contract.** Goldens unchanged (every Go turn's start and the retry
+  goldens run through F1). `ct_lifecycle_f_test.go`:
+  FinishNormal must log one create from Go's reservation in go mode,
+  RetrySuccess two (the send's and the reset's) when Go runs the retry,
+  none under the kill switch; `b31NoWarn` rejects a create Go did not
+  reserve. Unit: `TestReserveCreate`, `TestReserveOutlivesClaim`,
+  `TestReserveBounded`; vitest `lifecycle endgame F1` (registry,
+  bridge reset).

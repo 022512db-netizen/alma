@@ -171,6 +171,8 @@ func TestCtLifecycleFinishNormal(t *testing.T) {
 			t.Errorf("thread %s: %d %q line(s) with the end state left to Node", r.tid, k, needle)
 		}
 	}
+	// Lifecycle endgame F1: the turn's generation is the one Go minted.
+	lifecycleF1Check(t, from, r.tid, 1)
 	b31NoWarn(t, from, r.tid)
 	goldenCompare(t, "lifecycle-finish-normal.golden.txt", r.lines)
 	b28Clean(t)
@@ -257,6 +259,13 @@ func TestCtLifecycleRetrySuccess(t *testing.T) {
 			t.Errorf("thread %s: %d retry backoffs, want 1", r.tid, k)
 		}
 	}
+	// Lifecycle endgame F1: the send's generation, and the reset's when Go
+	// runs the retry (Node's own retry shell mints its reset's in Node).
+	creates := 1
+	if lifecycleD1InGo() {
+		creates = 2
+	}
+	lifecycleF1Check(t, from, r.tid, creates)
 	b31NoWarn(t, from, r.tid)
 	goldenCompare(t, "lifecycle-retry-success.golden.txt", r.lines)
 	b28Clean(t)

@@ -37,6 +37,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"log"
+	"os"
 	"strconv"
 	"time"
 
@@ -397,7 +398,12 @@ func (s *Service) claimOf(msg []byte) (threadID, decision string) {
 
 // claimRef is a send's claim (B26); the zero value is none. ThreadID (B30)
 // is the thread it holds, for the forward's wait on a Go write.
-type claimRef struct{ ID, Decision, ThreadID string }
+// Gid (lifecycle endgame F1) is the generation Go reserved for the turn
+// the send may start (0: none, the kill switch).
+type claimRef struct {
+	ID, Decision, ThreadID string
+	Gid                    uint64
+}
 
 // queued is a client frame waiting behind a control served in Go.
 type queued struct {
@@ -421,7 +427,30 @@ func (s *Service) claim(msg []byte) claimRef {
 	}
 	cl := claimRef{ID: "c" + strconv.FormatUint(s.claimID.Add(1), 10), Decision: decision, ThreadID: threadID}
 	s.ctl.Gen.Claim(threadID, cl.ID, cl.Decision)
+	cl.Gid = s.reserveGen(threadID, cl.ID)
 	return cl
+}
+
+// genCreateInGo: lifecycle endgame F1 is on — Go mints a Go turn's
+// generation (kill switches: ALMA_NODE_GEN_CREATE=1, the endgame's
+// ALMA_NODE_GEN_OWNER=1, and slice B's ALMA_NODE_GEN_REGISTRY=1).
+func genCreateInGo() bool {
+	return os.Getenv("ALMA_NODE_GEN_CREATE") != "1" && os.Getenv("ALMA_NODE_GEN_OWNER") != "1" && os.Getenv("ALMA_NODE_GEN_REGISTRY") != "1"
+}
+
+// reserveGen mints the generation a claimed send's turn will run on (F1);
+// 0 with the controls or F1 off.
+func (s *Service) reserveGen(threadID, claimID string) uint64 {
+	if s.ctl == nil || threadID == "" || !genCreateInGo() {
+		return 0
+	}
+	return s.ctl.Gen.Reserve(threadID, claimID)
+}
+
+// ReserveGeneration mints the generation of a Go retry's next controller
+// (lifecycle endgame F1, turns.Runner's reset); 0 = Node mints it.
+func (s *Service) ReserveGeneration(threadID string) uint64 {
+	return s.reserveGen(threadID, "")
 }
 
 // writeWait bounds how long a claimed send waits for a Go write (B30).
@@ -438,7 +467,7 @@ func (s *Service) forward(c *wshub.Client, id string, msg []byte, cl claimRef) {
 			log.Printf("[genctl] send %s on thread %s: waited %v for a Go write", cl.ID, cl.ThreadID, waited.Round(time.Millisecond))
 		}
 	}
-	env := envelope{Op: "message", ClientID: id, Payload: string(msg), ClaimID: cl.ID, Decision: cl.Decision}
+	env := envelope{Op: "message", ClientID: id, Payload: string(msg), ClaimID: cl.ID, Decision: cl.Decision, Gid: cl.Gid}
 	if err := s.toNode(c, env); err != nil && cl.ID != "" {
 		s.ctl.Gen.Release(cl.ID, "not sent")
 	}
@@ -460,6 +489,9 @@ func (s *Service) onGen(env envelope) {
 	switch env.Action {
 	case "set":
 		s.ctl.Gen.NodeSetGen(env.ThreadID, env.Gid)
+	case "create":
+		// Lifecycle endgame F1: the controller of a generation Go reserved.
+		s.ctl.Gen.Create(env.ThreadID, env.Gid)
 	case "delete":
 		s.ctl.Gen.NodeDelete(env.ThreadID)
 	case "clear":
@@ -543,7 +575,7 @@ func (s *Service) SendClaimed(threadID, claimID, clientID string, frame []byte) 
 			log.Printf("[genctl] send %s on thread %s: waited %v for a Go write", claimID, threadID, waited.Round(time.Millisecond))
 		}
 	}
-	env := envelope{Type: "__alma_go", Op: "message", ClientID: clientID, Payload: string(frame), ClaimID: claimID, Decision: genreg.DecisionTurn}
+	env := envelope{Type: "__alma_go", Op: "message", ClientID: clientID, Payload: string(frame), ClaimID: claimID, Decision: genreg.DecisionTurn, Gid: s.reserveGen(threadID, claimID)}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := s.Channel.SendUpstream(ctx, jsonx.Marshal(env)); err != nil {

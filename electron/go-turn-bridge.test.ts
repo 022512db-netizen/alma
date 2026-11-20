@@ -2360,8 +2360,8 @@ describe('GoTurnBridge: lifecycle slice D1 (Go runs the retry shell)', () => {
             },
             finalizeOpenOps: (_t, e) => steps.push(['finalizeOpenOps', (e as Error).message]),
             giveUp: (_t, e, kind, streak) => steps.push(['giveUp', (e as Error).message, kind, streak]),
-            resetController: async () => {
-                steps.push(['reset']);
+            resetController: async (_t, gid) => {
+                steps.push(gid === undefined ? ['reset'] : ['reset', gid]);
                 return true;
             },
             holdsAfterBackoff: () => (opts.afterBackoff ? opts.afterBackoff() : true),
@@ -2424,6 +2424,21 @@ describe('GoTurnBridge: lifecycle slice D1 (Go runs the retry shell)', () => {
         expect((await h.bridge.retry({ retryId: fin2.retryId, op: 'giveup', retryState: { empty: 0, attempt: 6, failures: 6 } })).body).toEqual({ ok: true });
         expect(steps.at(-1)).toEqual(['giveUp', '503 overloaded', 'retryable', 6]);
         expect(h.calls.settleTurnEnd).toHaveLength(1);
+    });
+
+    it('lifecycle endgame F1: a reset hands the new controller the generation Go reserved (a non-Go id is dropped)', async () => {
+        const goGid = 2 ** 40 + 7;
+        for (const [gid, want] of [
+            [goGid, ['reset', goGid]],
+            [5, ['reset']],
+            ['x', ['reset']],
+        ] as const) {
+            const { h, steps, begin } = retryHarness({ thrown: new Error('503 overloaded') });
+            const a = await begin();
+            const fin = (await h.bridge.finish({ turnId: a.turnId, error: { message: '503 overloaded' }, retryByGo: true })).body as any;
+            expect((await h.bridge.retry({ retryId: fin.retryId, op: 'reset', gid })).body).toEqual({ ok: true });
+            expect(steps.filter(s => s[0] === 'reset')).toEqual([want]);
+        }
     });
 
     it('a stop during the backoff ends the retry in Node; a stopped turn never reaches Go', async () => {

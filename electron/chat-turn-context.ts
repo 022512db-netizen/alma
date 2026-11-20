@@ -63,6 +63,13 @@ export interface GenerateChatResponseOptions {
      * `inflight` is that turn's in-flight assistant row (regenerateRetryTarget).
      */
     goSuperseded?: { turnId: string; inflight: string | null };
+    /**
+     * Lifecycle endgame F1: the generation id the Go server reserved for this
+     * send's turn (server-go/internal/genreg/create.go). prepareTurn gives its
+     * new controller this id (assignGenerationId), so the set reaches Go as
+     * gen create.
+     */
+    goGid?: number;
     source?: string;
     noTools?: boolean;
     ephemeralModel?: boolean;
