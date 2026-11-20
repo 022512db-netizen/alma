@@ -1376,6 +1376,7 @@
             "showMinimapDesc": "長いコードブロックの右側に縮略図ナビゲーションを表示",
             "useSystemCaret": "システムカーソルを使用",
             "useSystemCaretDesc": "入力エリアでカスタムアニメーションカーソルの代わりにネイティブのシステムカーソルを使用",
+            "sidebarSwitcherTrack": "サイドバー切り替えの背景",
             "showEditDiffPreview": "編集Diffプレビューを表示",
             "showEditDiffPreviewDesc": "Edit/Writeツール呼び出しを構文ハイライト付きの完全なdiffとして表示します。低スペック環境ではオフにすると軽量なサマリー表示になります。",
             "toolCardDefaultExpand": "ツールカードのデフォルト展開",

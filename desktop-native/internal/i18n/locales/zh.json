@@ -1477,6 +1477,7 @@
             "showMinimapDesc": "在长代码块右侧显示缩略图导航",
             "useSystemCaret": "使用系统光标",
             "useSystemCaretDesc": "在输入区域使用系统原生光标，而非自定义动画光标",
+            "sidebarSwitcherTrack": "侧边栏切换胶囊背景",
             "showEditDiffPreview": "显示编辑 Diff 预览",
             "showEditDiffPreviewDesc": "将 Edit/Write 工具调用渲染为完整语法高亮 diff。低配设备可关闭以减少卡顿，将改为显示轻量摘要。",
             "toolCardDefaultExpand": "工具卡片默认展开",

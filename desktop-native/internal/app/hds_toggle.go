@@ -4,6 +4,7 @@ package app
 // agents in herdr. The side follows the route (/agents… is herdr).
 
 import (
+	"runtime"
 	"strconv"
 	"time"
 
@@ -61,6 +62,20 @@ func (a *App) hdsThumbAt(c *ui.Context, agents bool) float32 {
 	return v
 }
 
+// hdsTrackDefault: the capsule's track sits on macOS's translucent
+// sidebar; on the flat Windows and Linux sidebars it reads as a slab, so
+// there only the thumb shows unless the user turns it on.
+var hdsTrackDefault = runtime.GOOS == "darwin"
+
+// hdsTrackOn is ui.sidebarSwitcherTrack (Settings > User Interface >
+// Advanced), whether the toggle draws its capsule background.
+func (a *App) hdsTrackOn() bool {
+	if v := a.settingAt("ui.sidebarSwitcherTrack"); v != nil {
+		return truthy(v)
+	}
+	return hdsTrackDefault
+}
+
 // hdsToggle is the toggle under the drag strip; top is the extra top
 // padding (the project sidebar's shorter strip).
 func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
@@ -83,9 +98,10 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 	}
 	thumbAt := r.hdsThumbAt(c, agents)
 	ui.Column(c.Key("hds-toggle")).Shrink(0).Padding(top, 8.125, 4.875, 8.125).Children(func() {
-		group := ui.Row(c.Key("group")).Padding(2).Radius(10).Background(p.Foreground.Alpha(0.045)).
-			InsetShadow(0, 0, 0, 1, p.Foreground.Alpha(0.04)).
-			Label(i18n.T("herdr.toggle.label", "Sidebar"))
+		group := ui.Row(c.Key("group")).Padding(2).Radius(10).Label(i18n.T("herdr.toggle.label", "Sidebar"))
+		if a.hdsTrackOn() {
+			group.Background(p.Foreground.Alpha(0.045)).InsetShadow(0, 0, 0, 1, p.Foreground.Alpha(0.04))
+		}
 		szTitleTip(c, p, group, i18n.T("herdr.toggle.shortcut", "Switch sidebar (⌘⇧A)")) // z6: title=, the system tooltip
 		gw := group.LayoutBounds().W
 		group.Children(func() {

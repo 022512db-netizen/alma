@@ -50,6 +50,7 @@ func init() {
 	} {
 		settingsDefaults[k] = v
 	}
+	settingsDefaults["ui.sidebarSwitcherTrack"] = hdsTrackDefault
 }
 
 // uiSPage is the section's own state: the system font list, the two font
@@ -97,6 +98,7 @@ var uiAdvancedAnchors = map[string]bool{
 	"settings-ui-cursor-blink":     true,
 	"settings-ui-confirm-close":    true,
 	"settings-ui-terminal-shell":   true,
+	"settings-ui-switcher-track":   true,
 }
 
 func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
@@ -253,6 +255,7 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 						s.set("ui.artifactPanelWidth", float64(uiSArtifactWDefault))
 					}
 				}}))
+			switchRow("settings-ui-switcher-track", "ui.sidebarSwitcherTrack", T("settings.ui.sidebarSwitcherTrack", "Sidebar Switcher Background"), "")
 			switchRow("settings-ui-minimap", "ui.showMinimap", T("settings.ui.showMinimap", "Show Minimap"), T("settings.ui.showMinimapDesc", ""))
 			switchRow("settings-ui-system-caret", "ui.useSystemCaret", T("settings.ui.useSystemCaret", "Use System Caret"),
 				T("settings.ui.useSystemCaretDesc", ""))

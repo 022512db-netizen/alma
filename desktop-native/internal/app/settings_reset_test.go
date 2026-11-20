@@ -221,6 +221,7 @@ var movedSearchCases = []searchCase{
 	{"sidebar width", "ui", "settings-ui-sidebar-width", ""},
 	{"reset layout", "ui", "settings-ui-reset-layout", ""},
 	{"minimap", "ui", "settings-ui-minimap", ""},
+	{"switcher background", "ui", "settings-ui-switcher-track", ""},
 	{"system caret", "ui", "settings-ui-system-caret", ""},
 	{"persist terminals", "ui", "settings-ui-persist-terminal", ""},
 	{"cursor blink", "ui", "settings-ui-cursor-blink", ""},
