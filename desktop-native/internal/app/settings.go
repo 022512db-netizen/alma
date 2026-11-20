@@ -637,7 +637,10 @@ func (a *App) settingsMain(c *ui.Context, p *theme.Palette) {
 	}
 	ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 		// Header: the section's icon and name.
-		ui.Row(c).Shrink(0).Padding(13, 19.5).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).
+		// The system's window buttons sit over the header's right end on
+		// Windows and Linux (Restore defaults ran under them — Discord:
+		// Malpl3naInk): keep clear of them.
+		ui.Row(c).Shrink(0).Padding(13, 19.5+c.TitleBar().Right, 13, 19.5).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).
 			AlignItems(ui.Center).Justify(ui.SpaceBetween).DragWindow().Hidden(w3On()).Children(func() {
 			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Height(swTitleLH).Children(func() {
 				if cur.icon != nil {

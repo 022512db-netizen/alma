@@ -859,7 +859,8 @@
             "ai": "AI",
             "computer": "コンピューター",
             "connect": "接続",
-            "code": "コード"
+            "code": "コード",
+            "system": "システム"
         },
         "generalGroups": {
             "models": "モデル",

@@ -883,7 +883,8 @@
             "ai": "AI",
             "computer": "电脑",
             "connect": "连接",
-            "code": "代码"
+            "code": "代码",
+            "system": "系统"
         },
         "generalGroups": {
             "models": "模型",

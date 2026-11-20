@@ -885,7 +885,8 @@
             "ai": "AI",
             "computer": "Computer",
             "connect": "Connect",
-            "code": "Code"
+            "code": "Code",
+            "system": "System"
         },
         "generalGroups": {
             "models": "Models",

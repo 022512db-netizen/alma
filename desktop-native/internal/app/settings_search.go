@@ -33,7 +33,7 @@ var settingsNavGroups = []settingsNavGroup{
 	{"settings.navGroups.computer", "Computer", []string{"computer-use", "activity", "appshots", "chromeRelay"}},
 	{"settings.navGroups.connect", "Connect", []string{"channels", "mobileRelay", "people", "team", "personal"}},
 	{"settings.navGroups.code", "Code", []string{"workspace", "git"}},
-	{"", "", []string{"network", "secrets", "permissions", "data", "usage", "about"}},
+	{"settings.navGroups.system", "System", []string{"network", "secrets", "permissions", "data", "usage", "about"}},
 }
 
 // settingsTabByID finds a section by id.

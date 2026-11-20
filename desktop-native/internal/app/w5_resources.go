@@ -133,7 +133,7 @@ func (a *App) w5CardShell(c *ui.Context, p *theme.Palette, icon func(), title, t
 		ui.Row(c).Size(26, 26).Shrink(0).Radius(radiusMd).Background(p.Muted).Justify(ui.Center).AlignItems(ui.Center).Children(icon)
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 			ui.Row(c).Gap(4.875).AlignItems(ui.Center).MinWidth(0).Children(func() {
-				ui.Text(c, title).FontSize(13).LineHeight(1.25).FontWeight(500).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1).Tooltip(titleAttr)
+				ui.Text(c, title).FontSize(13).LineHeight(1.25).FontWeight(500).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0).Tooltip(titleAttr)
 				if badge != nil {
 					badge()
 				}
