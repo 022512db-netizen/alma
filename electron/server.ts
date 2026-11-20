@@ -725,6 +725,18 @@ type GenMirrorLink = {
 const GEN_MIRROR_SAMPLE_EVERY = 32;
 /** B28: genMirrorRead's answer. B29: Go's whenever Go is caught up (agrees or disagrees), Node's when lagging. B30: `unchecked` = Go's, not compared (sampled out). */
 type GenMirrorRead = { running: boolean; gid: number; claimed: boolean; verdict: 'agrees' | 'disagrees' | 'lagging' | 'unchecked' };
+/**
+ * go-bridge(gen-registry), lifecycle slice B: Go's registry owns every
+ * generation entry, not only the threads Go streams or claims. Every Node
+ * reader of activeGenerations that decides something (busy, owns, holds)
+ * asks genMirrorRead, and Go's answer stands whenever Go has applied Node's
+ * frames for the thread; Node's map answers only while its own write is in
+ * flight (Go has not acked it: the newest state is Node's). Node keeps the
+ * AbortControllers themselves (tools, bash and subagents listen on them), so
+ * an abort still acts on Node's object. Kill switch: ALMA_NODE_GEN_REGISTRY=1
+ * (B31's gate: Go answers only for threads it is in).
+ */
+const GEN_REGISTRY_IN_NODE = process.env.ALMA_NODE_GEN_REGISTRY === '1';
 
 const MAX_AUTONOMOUS_TOOL_STEPS = 100;
 
@@ -3919,7 +3931,7 @@ export class APIServer {
     ): Promise<boolean> {
         const inflight = this.inflightAssistantMessages.get(threadId);
         if (!inflight || inflight.messageStorageId !== messageStorageId) return false;
-        if (!this.activeGenerations.has(threadId)) return false;
+        if (!this.genHas('file attach', threadId)) return false;
 
         const resolvedPath = path.resolve(filePath);
         const stat = await fs.promises.stat(resolvedPath).catch(() => null);
@@ -7063,7 +7075,7 @@ export class APIServer {
                 // Re-read ownership AFTER asynchronous filesystem validation.
                 const thread = databaseService.getThreadById(threadId);
                 if (!thread) throw new ThreadFileDeliveryError(404, 'Thread not found');
-                const generating = this.activeGenerations.has(threadId);
+                const generating = this.genHas('file delivery', threadId);
                 const liveId = generating ? (this.inflightAssistantMessages.get(threadId)?.messageStorageId ?? null) : null;
                 const messageId = resolveThreadFileMessage(input.messageId, liveId, generating);
                 if (messageId) {
@@ -17360,11 +17372,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     }
                 }
                 // The retry shell's user-stop cleanup — skipped when a newer turn owns the thread.
-                if (this.activeGenerations.has(threadId)) return;
+                if (this.genHas('stop cleanup', threadId)) return;
                 this.purgeSubagentAccumulators(threadId);
                 releaseContexts(threadId);
             },
-            ownsThread: turn => this.activeGenerations.get(turn.threadId) === turn.abortController,
+            ownsThread: turn => this.genHolds('owns', turn.threadId, turn.abortController),
             stopGeneration: threadId => this.stopGeneration(threadId),
             threadSyncSideEffects: (type, data) => this.applyThreadSyncSideEffects(type, data),
         };
@@ -18429,7 +18441,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     case 'goal-busy':
                         return res.json({
                             busy: this.threadBusy(threadId, typeof b.site === 'string' ? b.site : 'goal check'),
-                            active: this.activeGenerations.has(threadId),
+                            active: this.genHas('goal active', threadId),
                         });
                     case 'goal-eval':
                         await this.evaluateGoalAfterTurn(threadId).catch(err => console.error('[Goal] evaluation failed:', err));
@@ -19344,7 +19356,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 // registered before Go saw it keeps the thread, and the goal turn
                 // is dropped as continueGoal's threadBusy check drops it.
                 // go-bridge(goal-start): a new goal's opening turn sent from Go, likewise.
-                if (goClaim && source === 'goal' && (payload.data.goalContinue === true || payload.data.goalStart === true) && this.activeGenerations.has(threadId)) {
+                if (goClaim && source === 'goal' && (payload.data.goalContinue === true || payload.data.goalStart === true) && this.genHas('goal claim', threadId)) {
                     claimOutcome = 'busy';
                     return;
                 }
@@ -19358,7 +19370,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     // A generate_response landing on a background-resume turn must fall
                     // through instead of folding, so generateChatResponse can stop the
                     // automated turn and give the user a clean fresh turn (b143ea3e).
-                    const activeCtrl = this.activeGenerations.get(threadId);
+                    const activeCtrl = this.genController('fold', threadId);
                     const isBgResumeActive = !!activeCtrl && this.bgResumeControllers.has(activeCtrl);
                     const mayFold = payload.type === 'steer_generation' || !isBgResumeActive;
                     if (mayFold) {
@@ -19417,7 +19429,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 claimOutcome =
                     (replaceMessageId || retryOfMessageId || regenerate === true) &&
                     source !== 'background-resume' &&
-                    (this.activeGenerations.has(threadId) || !!turnOpts.goSuperseded)
+                    (this.genHas('claim', threadId) || !!turnOpts.goSuperseded)
                         ? 'supersede'
                         : 'turn';
                 // go-bridge(turns): B3 — a turn that arrived through the Go server's
@@ -19603,9 +19615,14 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         // B29: a generation-only read (a turn's takeover check) asks which
         // generation holds the thread; a claim does not answer that, and a
         // turn Node streams itself has Node as its only writer.
-        if (!bridged && st?.owner !== 'go' && (opts?.generationOnly || claims === 0)) return null;
+        // Lifecycle slice B: Go owns every entry, so a thread Go is not in
+        // is answered by Go too (logged [GenRegistry]); the kill switch keeps
+        // B31's gate.
+        const entryOnly = !bridged && st?.owner !== 'go' && (opts?.generationOnly || claims === 0);
+        if (entryOnly && GEN_REGISTRY_IN_NODE) return null;
         // B29: only the frames that move a generation (gen, turn_run, a sync).
         const upTo = link.ledger.genUpTo(threadId);
+        if (entryOnly) return this.genRegistryRead(site, threadId, link, upTo, ctrl);
         // B30: caught up, Go decides; Node's state is compared on a sample
         // (every read with GEN_MIRROR_DEBUG). Lagging is checked every time.
         if (link.mirror.caughtUp(upTo) && !this.genMirrorSampler.sample(site)) {
@@ -19640,6 +19657,60 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             console.warn(`[GenMirror] ${site} thread ${threadId}: DISAGREES, Go decides (${detail})`);
         }
         return { running: cmp.goRunning, gid: cmp.goGid, claimed: claims > 0, verdict: cmp.verdict };
+    }
+
+    /**
+     * go-bridge(gen-registry), lifecycle slice B: genMirrorRead for a thread
+     * Go is not in (no Go turn, no claim): Go's registry answers once it has
+     * applied Node's frames for the thread; while Node's own write is in
+     * flight, Node's map is the newer state and answers. A compared read
+     * that disagrees is Go's (as B29), logged.
+     */
+    private genRegistryRead(site: string, threadId: string, link: GenMirrorLink, upTo: number, ctrl: AbortController | undefined): GenMirrorRead {
+        const nodeGid = generationId(ctrl);
+        if (!link.mirror.caughtUp(upTo)) {
+            if (GEN_MIRROR_TRACE) console.log(`[GenRegistry] ${site} thread ${threadId}: Node's write in flight (frame ${upTo}, ack ${link.mirror.acked}), node ${nodeGid > 0 ? `gid ${nodeGid}` : 'idle'} answers`);
+            return { running: nodeGid > 0, gid: nodeGid, claimed: false, verdict: 'lagging' };
+        }
+        const running = link.mirror.running(threadId);
+        const gid = link.mirror.gid(threadId);
+        const go = running ? `running gid ${gid}` : 'idle';
+        if (!this.genMirrorSampler.sample(site)) {
+            if (GEN_MIRROR_TRACE) console.log(`[GenRegistry] ${site} thread ${threadId}: Go's entry, unchecked (go ${go})`);
+            return { running, gid, claimed: false, verdict: 'unchecked' };
+        }
+        const cmp = link.mirror.compareGeneration(upTo, threadId, nodeGid);
+        if (cmp.verdict === 'disagrees') {
+            this.genMirrorSampler.disagreed();
+            console.warn(`[GenRegistry] ${site} thread ${threadId}: DISAGREES, Go decides (go ${go}, node ${nodeGid > 0 ? `gid ${nodeGid}` : 'idle'})`);
+        } else if (GEN_MIRROR_TRACE) console.log(`[GenRegistry] ${site} thread ${threadId}: Go's entry, agrees (go ${go})`);
+        // Caught up above: Go's compare agrees or disagrees, never lags.
+        return { running: cmp.goRunning, gid: cmp.goGid, claimed: false, verdict: cmp.verdict === 'disagrees' ? 'disagrees' : 'agrees' };
+    }
+
+    /** Lifecycle slice B: whether a generation holds the thread (Go's registry; Node's map without a link). */
+    private genHas(site: string, threadId: string): boolean {
+        const go = this.genMirrorRead(site, threadId);
+        return go ? go.running : this.activeGenerations.has(threadId);
+    }
+
+    /** Lifecycle slice B: whether `controller`'s generation holds the thread (Go's registry names the generation). */
+    private genHolds(site: string, threadId: string, controller: AbortController): boolean {
+        const go = this.genMirrorRead(site, threadId, controller, { generationOnly: true });
+        if (!go) return this.activeGenerations.get(threadId) === controller;
+        return go.running && go.gid === generationId(controller);
+    }
+
+    /**
+     * Lifecycle slice B: the controller of the generation that holds the
+     * thread — Node's object (it keeps the AbortControllers), returned only
+     * when Go's registry names its generation.
+     */
+    private genController(site: string, threadId: string): AbortController | undefined {
+        const ctrl = this.activeGenerations.get(threadId);
+        const go = this.genMirrorRead(site, threadId, ctrl, { generationOnly: true });
+        if (!go) return ctrl;
+        return go.running && go.gid === generationId(ctrl) ? ctrl : undefined;
     }
 
     /**
@@ -21103,7 +21174,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
     ): Promise<{ queued: boolean; reason?: string }> {
         if (getPersonalAgent()?.mainThreadId() === threadId) return { queued: false, reason: 'personal-main' };
         if (type !== 'steer_generation') {
-            const active = this.activeGenerations.get(threadId);
+            const active = this.genController('steer', threadId);
             if (active && this.bgResumeControllers.has(active)) return { queued: false, reason: 'bg-resume' };
         }
         // B27: the steering row goes in through Go's transaction (parent from the path's end).
@@ -21145,7 +21216,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 console.log(
                     `[Steering] queued user message for in-flight generation on thread ${threadId} (${queued.length} pending)${byGo ? ', row written by Go' : ''}`
                 );
-                if (!this.activeGenerations.has(threadId)) {
+                if (!this.genHas('steer queued', threadId)) {
                     this.pendingSteeringMessages.delete(threadId);
                     const model = databaseService.getThreadById(threadId)?.model;
                     console.log(`[Steering] thread ${threadId}: the turn ended while the steer was written; starting follow-up turn`);
@@ -21502,7 +21573,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         // noise on every turn — and when a goal fails to advance, this line is
         // the first thing that tells you whether the hook ran at all.
         console.log(
-            `[Goal] post-turn check on ${threadId}: active=${isGoalActive(goal)} busy=${this.activeGenerations.has(threadId)} turns=${goal.turnsEvaluated}`
+            `[Goal] post-turn check on ${threadId}: active=${isGoalActive(goal)} busy=${this.genHas('goal post-turn', threadId)} turns=${goal.turnsEvaluated}`
         );
         if (!isGoalActive(goal)) return;
         this.goalEvaluationsInFlight.add(threadId);
@@ -23252,7 +23323,7 @@ ${memoryList}`;
 
         // Defer while a turn is active — the running turn owns these results (it can poll
         // BashOutput/TaskOutput); we only resume once it ends.
-        if (this.activeGenerations.has(threadId)) {
+        if (this.genHas('bg resume', threadId)) {
             const deferrals = (this.bgResumeDeferrals.get(threadId) ?? 0) + 1;
             if (deferrals <= BG_RESUME_MAX_DEFERRALS) {
                 this.bgResumeDeferrals.set(threadId, deferrals);
@@ -23367,16 +23438,16 @@ ${memoryList}`;
             regenerate: opts?.regenerate,
             retryOfMessageId: opts?.retryOfMessageId,
             replaceMessageId: opts?.replaceMessageId,
-            generating: this.activeGenerations.has(threadId) || !!goSuperseded,
+            generating: this.genHas('prepare', threadId) || !!goSuperseded,
             inflightMessageStorageId: this.inflightAssistantMessages.get(threadId)?.messageStorageId ?? goSuperseded?.inflight ?? undefined,
         });
         if (regenerateTarget) opts = { ...opts, retryOfMessageId: regenerateTarget };
-        if (goSuperseded && !this.activeGenerations.has(threadId)) {
+        if (goSuperseded && !this.genHas('prepare superseded', threadId)) {
             console.log(`[Generation] edit/retry arrived while thread ${threadId} is generating; superseded turn ${goSuperseded.turnId} already stopped by Go`);
         } else if (
             (opts?.replaceMessageId || opts?.retryOfMessageId || opts?.regenerate) &&
             opts?.source !== 'background-resume' &&
-            this.activeGenerations.has(threadId)
+            this.genHas('prepare stop', threadId)
         ) {
             console.log(`[Generation] edit/retry arrived while thread ${threadId} is generating; stopping the superseded turn`);
             this.stopGeneration(threadId, { superseded: true });
@@ -23389,7 +23460,7 @@ ${memoryList}`;
         //     ephemeral context, so the background result and the user's message get one
         //     combined reply instead of a separate automated follow-up racing the thread.
         if (opts?.source !== 'background-resume' && userMessage) {
-            const active = this.activeGenerations.get(threadId);
+            const active = this.genController('bg resume stop', threadId);
             if (active && this.bgResumeControllers.has(active)) {
                 console.log(`[BGResume] user message arrived during a background-resume turn; stopping the automated turn for thread ${threadId}`);
                 this.stopGeneration(threadId);
@@ -28371,8 +28442,8 @@ ${memoryList}`;
                     // "re-understands the prompt", "keeps outputting, can't stop"). A missing controller
                     // is the precise user-stop signal (the inactivity watchdog aborts but does NOT
                     // delete it), so exit the retry loop without retrying.
-                    if (this.activeGenerations.get(threadId) !== turn.abortController) {
-                        const takenOverByNewer = this.activeGenerations.has(threadId);
+                    if (!this.genHolds('retry error', threadId, turn.abortController)) {
+                        const takenOverByNewer = this.genHas('retry error', threadId);
                         console.log(
                             `[RETRY] Generation ${takenOverByNewer ? 'superseded by a newer generation' : 'stopped by user'} — not retrying (thread: ${threadId})`
                         );
@@ -28509,7 +28580,7 @@ ${memoryList}`;
                         await Promise.all([new Promise(resolve => setTimeout(resolve, delay)), this.genSetAcked('retry', threadId, turn.abortController)]);
                         // Stopped or superseded (an edit resent) while waiting out the
                         // backoff: don't come back as a second turn.
-                        if (this.activeGenerations.get(threadId) !== turn.abortController) {
+                        if (!this.genHolds('retry', threadId, turn.abortController)) {
                             console.log(`[RETRY] Generation stopped or superseded during backoff — not retrying (thread: ${threadId})`);
                             return;
                         }
@@ -31516,7 +31587,7 @@ ${memoryList}`;
                 return { ok: false, status: 409, error: 'Resume context is missing for this task' };
             }
 
-            if (this.activeGenerations.has(threadId)) {
+            if (this.genHas('subagent resume', threadId)) {
                 return { ok: false, status: 409, error: 'Thread is currently generating. Stop it before resuming a subagent.' };
             }
 
@@ -31764,7 +31835,7 @@ ${memoryList}`;
             );
             for (const task of candidates) {
                 // Never fight a live generation on this thread.
-                if (this.activeGenerations.has(threadId)) break;
+                if (this.genHas('startup recovery', threadId)) break;
                 console.log(`[StartupRecovery] Auto-resuming interrupted subagent ${task.id} ("${task.description}") in thread ${threadId}`);
                 const outcome = await this.resumeSubagentTaskById(task.id);
                 if (outcome.ok) {
@@ -37331,7 +37402,7 @@ ${result.logs}
             },
             startTurn: async (threadId, model, text, source, metadata) => {
                 // A run that is still going takes the message as a steer.
-                if (this.activeGenerations.has(threadId) && this.steerActiveGeneration(threadId, userTurn(text), metadata)) return;
+                if (this.genHas('personal turn', threadId) && this.steerActiveGeneration(threadId, userTurn(text), metadata)) return;
                 // The main conversation's model can outlive its provider (removed,
                 // disabled, set from another device): go out with the next usable
                 // one rather than fail every turn with "Provider not found or disabled".
@@ -38312,7 +38383,7 @@ Return a JSON array of 4-5 suggestion strings.`;
             }
             const thread = databaseService.getThreadById(threadId);
             if (!thread) return res.status(404).json({ error: 'Thread not found' });
-            const generating = this.activeGenerations.has(threadId);
+            const generating = this.genHas('voice note', threadId);
             const liveId = generating ? (this.inflightAssistantMessages.get(threadId)?.messageStorageId ?? null) : null;
             const messageId = resolveThreadFileMessage(requestedId, liveId, generating);
             if (messageId) {

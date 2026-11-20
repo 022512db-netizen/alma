@@ -86,6 +86,7 @@ func (t *turn) finalizeGo(o *nodebridge.TurnOutcome, abortReason string) {
 	if resp.Aborted {
 		return // stopped: Node's finish answers aborted and finalizes nothing
 	}
+	ctFinalizeHold(t.p)
 	// Re-read inside the window: nothing writes the row now but this.
 	if row, err = readFinalizeRow(ctx, db, id); err != nil {
 		return

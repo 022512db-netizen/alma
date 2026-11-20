@@ -13402,6 +13402,64 @@ origin/main d01485bd9 for these paths).
   and node (WSL); TestTurnPromptCache failed once on mac1 at load ~20 and
   passed alone in go and under the kill switch, and in the WSL run.
 
+### Go's registry answers every entry (go-bridge(gen-registry)), lifecycle slice B
+
+Ported from Node 9ddee2c1d (server.ts, generation-registry.ts and
+go-turn-bridge.ts unchanged on origin/main 7c3560ead).
+
+- **What moved.** B28–B31 let Go's genreg answer `genMirrorRead` only for
+  a thread Go is in (a bridged controller, a Go-owned entry, a claim);
+  every other thread, and every reader that went straight to
+  `activeGenerations`, was Node's. Now, with the bridge link up, every
+  reader that decides something asks Go: the B28 sites (close, stop,
+  busy, live check, cron stop, takeover) answer for every thread
+  (`genRegistryRead`, logged `[GenRegistry] <site> thread T: Go's entry,
+  unchecked|agrees`), and the direct reads go through `genHas` /
+  `genHolds` / `genController` (file attach and delivery, voice note,
+  goal busy/claim/post-turn, fold and steer's bg-resume checks, the
+  steer-queued follow-up, prepareTurn's generating/supersede/stop checks,
+  bg-resume deferral, subagent resume, startup recovery, the personal
+  agent's steer, go-turn-bridge's `ownsThread`, and the retry shell's
+  after-error and after-backoff checks). Go's answer stands whenever Go
+  has applied the thread's frames; while Node's own write is in flight
+  (not acked) Node's map is the newer state and answers (logged as
+  in flight, not a warning). A sampled compare that disagrees is Go's and
+  warned `[GenRegistry] … DISAGREES`.
+- **What stays in Node, honestly.** The entries are still created in
+  Node: prepareTurn and the retry shell set the AbortController (tools,
+  bash and subagents listen on its signal) and each set/delete goes to Go
+  as a numbered frame (B31's "a pure mirror is not literal"). Node keeps
+  the controller objects for abort, `.signal`, the shutdown clear, the
+  sync frames' source, the full-state compare, turn_run's gid and
+  genSetAcked's own-write check, and B31's `deleted` guard. Moving the
+  writes themselves into Go is what slices C and D do with the stop and
+  finish.
+- **Kill switch.** `ALMA_NODE_GEN_REGISTRY=1` (Node's env, inherited from
+  Go): B31's gate comes back and no `[GenRegistry]` line is logged.
+- **Broadcasts.** None added or changed; the retry shell's stop keeps
+  its `generation_stopped` and bare `thread_generating:false` (a user
+  stop, not a reset).
+- **Contract.** `ct_lifecycle_b_test.go`, recorded in node mode before
+  the slice (twice, identical): `lifecycle-stop-retry.golden.txt` (503s
+  until the retry shell backs off with a new controller; a stop there
+  ends the turn: three provider requests, no retry, the user row on the
+  path) and `lifecycle-supersede-finalize.golden.txt` (an edit of the
+  second user message while its Go turn is held in the finalize window,
+  `ct-hold-finalize`; the held turn completes, the edit replaces the
+  exchange). In go mode the log proves the stop and the retry's give-up
+  were Go's answers; under the kill switch, that none was.
+- **Results (2026-11-20).** node: recorded, then compared green (both
+  goldens). WSL: go ×3 and a wide run (`TestCtGen|TestCtLifecycle|
+  TestCtTurn|Steer|Goal|Cron|Retry|Stop|Supersede|Delete|BgResume|
+  ToolContext`) green in go, go-proxy, node and go under the kill switch;
+  the wide go log has 509 `[GenRegistry]` lines, none DISAGREES, five
+  in-flight answers (Node's own delete not yet acked). Sabotage: Go's
+  genreg skipping Node's delete of a Node-owned entry turns
+  `TestCtLifecycleStopDuringRetry` red (the retry shell does not give up:
+  Go still names its generation). mac1: vet green; `-race` genreg, turns,
+  nodebridge green; vitest go-turn-bridge + generation-registry +
+  threadStateLedger 142 passed; tsc 147.
+
 ### goModelAdmission widened (deepseek, azure, openrouter, moonshot, volcengine, zai-coding-plan, kimi-coding-plan, ollama)
 
 - **What moved.** server.ts `goModelAdmission` admitted only the completions bridge's types (custom, openai, anthropic). It now also admits `GO_ADMISSION_TYPED_PROVIDER_TYPES` (electron/go-subagent-bridge.ts, `goModelAdmissionType`). For these types ai-model.ts's getRawAIModel (a Task's named model) and server.ts's getAIModel (the inherited parent model) build the same object, and Go's `typedModel` (internal/turns/providertypes.go) already builds it for turns. So a Task subagent on one of them runs its model loop in Go (`[Subagent …] runs in Go`), and compaction summarizes with Go's model instead of lending Node's (C9). No Go change.

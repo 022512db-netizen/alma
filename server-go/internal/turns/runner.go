@@ -2430,6 +2430,22 @@ func ctFinishHold(p *nodebridge.TurnPrepareResponse) {
 
 const ctFinishMarker = "ct-hold-finish"
 
+// ctFinalizeHold (contract tests only, lifecycle slice B): with
+// ALMA_CT_FINISH_HOLD_MS set, a turn whose model messages carry
+// ctFinalizeMarker is held inside its finalize window (after
+// /turn/finalize, before /turn/finish), so a test's stop or supersede lands
+// in the window.
+func ctFinalizeHold(p *nodebridge.TurnPrepareResponse) {
+	ms, err := strconv.Atoi(os.Getenv("ALMA_CT_FINISH_HOLD_MS"))
+	if err != nil || ms <= 0 || !bytes.Contains(p.ModelMessages, []byte(ctFinalizeMarker)) {
+		return
+	}
+	log.Printf("[turns] go turn %s: finalize window held %d ms (contract)", p.TurnID, ms)
+	time.Sleep(time.Duration(ms) * time.Millisecond)
+}
+
+const ctFinalizeMarker = "ct-hold-finalize"
+
 // turnHeaders is the turn's streamText headers past the x-alma hints
 // (those steer Node's fetch wrapper): 'x-session-id': threadId, which names
 // the conversation for gateways that group calls by session (Magpie), then

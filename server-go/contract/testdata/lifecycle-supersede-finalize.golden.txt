@@ -1,0 +1,15 @@
+edit of the second message during its turn's finalize window
+  ws message_added user <id3> parent=<id5>
+  ws thread_generating true
+  ws message_added assistant <id7> parent=<id3>
+  ws generation_completed assistant=<id7> turnEndReason=stop toolCalls=0
+  ws thread_generating false
+  ws message_added user <id9> parent=<id5>
+  ws thread_generating true
+  ws message_added assistant <id11> parent=<id9>
+  ws generation_completed assistant=<id11> turnEndReason=stop toolCalls=0
+  ws thread_generating false
+  row user <id13> stopped=- parts=[text] text=ct-lcb-fin-first
+  row assistant <id5> stopped=- parts=[text:done] text=first reply
+  row user <id9> stopped=- parts=[text] text=ct-lcb-fin-new
+  row assistant <id11> stopped=- parts=[text:done] text=edited reply

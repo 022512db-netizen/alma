@@ -1,0 +1,7 @@
+stop during the retry backoff
+  ws message_added user <id3> parent=-
+  ws thread_generating true
+  ws thread_generating false
+  ws generation_stopped threadId
+  row user <id3> stopped=- parts=[text] text=ct-lcb-retrystop
+  provider requests 3
