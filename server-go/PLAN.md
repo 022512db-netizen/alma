@@ -2141,7 +2141,7 @@ All 9 "port now" routes are in Go, one group per commit. No
 | group | routes now in Go | commit |
 |---|---|---|
 | email | 5: GET /api/email/accounts, GET /api/email/inbox, GET /api/email/inbox/:id, PUT /api/email/inbox/:id/status, PUT /api/email/inbox/:id/draft | 958dcbdb |
-| search | 1: GET /api/search/threads (CJK queries and İ/Σ lowercasing defer to Node) | 35636781 |
+| search | 1: GET /api/search/threads (İ/Σ lowercasing defers to Node; CJK queries are segmented in Go since the jieba port, see "jieba in Go") | 35636781 |
 | channels | 1: GET /api/channels/:platform | 6f15f97f |
 | ptc | 1: GET /api/ptc/stats (Node's load-time fallbacks defer) | 46a0289e |
 | test-workspace-route | 1: GET /api/test-workspace-route | 5a917e9e |
@@ -14297,8 +14297,26 @@ binary does not change yet.
 Wiring: msgindex.Tokenize (and so WriteFTS) segments CJK in Go. The kill
 switch `ALMA_NODE_JIEBA=1` restores the old behaviour: !ok, then ErrNode.
 CJK text that is not valid UTF-8 also returns !ok.
-threadshttp/search.go still defers CJK queries to Node: tokenizeForSearch
-is the same function, so it can switch to msgindex.Tokenize next.
+tokenizeForIndex/tokenizeForSearch (one function) is internal/tokenizer
+(ForIndex); msgindex.Tokenize wraps it. msgindex could not be imported by
+threadshttp (msgindex → refs → threadshttp is a cycle), hence the package.
+
+Search: GET /api/search/threads segments a CJK query with
+tokenizer.ForIndex and builds the FTS MATCH from its words, as
+searchThreads does; the title LIKE and the excerpts keep the raw query.
+Kill switch `ALMA_NODE_SEARCH_CJK=1` (or `ALMA_NODE_JIEBA=1`) defers the
+query to Node and logs `[search] CJK query deferred to Node`. Contract
+test TestSearchCJK (golden search_cjk.golden, recorded from Node): rows
+seeded in tokenizeForIndex form, ten queries (自然语言处理, 分词问题,
+迁移失败, a CJK run glued to Latin text, 한국어, 东京都天气, 今天天气 as one
+word that finds nothing, a title-only match, an AND that spans two rows).
+In go mode it also reads the server log: no deferral line, or one per
+query with a kill switch on.
+
+Still in Node only for the tokenizer: the Go turn's settle-time reindex
+(nodebridge.RowReindex, called from turns/runner.go and
+turns/finalize.go) runs reindexMessageSearchIndex = updateFtsForMessage,
+which msgindex.WriteFTS + ReferenceLinks now cover.
 
 Tests (differential corpus in internal/jieba/testdata):
 

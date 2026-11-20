@@ -609,7 +609,7 @@ Covered-by lists the contract tests (server-go/contract) that declare the route 
 | GET | `/api/remote-hosts/ssh-config` | remote-hosts | electron/server.ts:8147 | TestCtRemoteHosts |
 | POST | `/api/remote-launch` | remote-launch | electron/server.ts:5238 | TestCtRemoteLaunch |
 | GET | `/api/rtk/stats` | rtk | electron/server.ts:6418 | TestCtRTKStats, TestCtRTKStatsSeeded |
-| GET | `/api/search/threads` | search | electron/server.ts:5139 | TestSearchThreads |
+| GET | `/api/search/threads` | search | electron/server.ts:5139 | TestSearchCJK, TestSearchThreads |
 | GET | `/api/secrets` | secrets | electron/server.ts:5192 | TestCtSecretsCRUD |
 | POST | `/api/secrets` | secrets | electron/server.ts:5199 | TestCtSecretsCRUD |
 | DELETE | `/api/secrets/:name` | secrets | electron/server.ts:5223 | TestCtSecretsCRUD |

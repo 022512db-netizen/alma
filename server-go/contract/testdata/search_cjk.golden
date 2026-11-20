@@ -1,0 +1,26 @@
+q <tok> 自然语言处理
+  <a> CJK <tok> 会议纪要 matchCount=1 messages=<a>m00,<a>m01,<a>m02,<a>m03
+  hits [{"messageId":"<a>m00","role":"user","snippet":"<tok> 我们今天讨论了自然语言处理的分词问题"}]
+q <tok> 分词问题
+  <a> CJK <tok> 会议纪要 matchCount=1 messages=<a>m00,<a>m01,<a>m02,<a>m03
+  hits [{"messageId":"<a>m00","role":"user","snippet":"<tok> 我们今天讨论了自然语言处理的分词问题"}]
+q <tok> 迁移失败
+  <a> CJK <tok> 会议纪要 matchCount=1 messages=<a>m00,<a>m01,<a>m02,<a>m03
+  hits [{"messageId":"<a>m01","role":"assistant","snippet":"<tok> 数据库迁移失败了 see the log"}]
+q <tok>数据库
+  <a> CJK <tok> 会议纪要 matchCount=1 messages=<a>m00,<a>m01,<a>m02,<a>m03
+  hits [{"messageId":"<a>m01","role":"assistant","snippet":"<tok> 数据库迁移失败了 see the log"}]
+q <tok> 搜索结果
+  <a> CJK <tok> 会议纪要 matchCount=1 messages=<a>m00,<a>m01,<a>m02,<a>m03
+  hits [{"messageId":"<a>m02","role":"user","snippet":"<tok> 搜索结果不准确"}]
+q <tok> 한국어
+  <a> CJK <tok> 会议纪要 matchCount=1 messages=<a>m00,<a>m01,<a>m02,<a>m03
+  hits [{"messageId":"<a>m03","role":"assistant","snippet":"<tok> 한국어 검색"}]
+q <tok> 东京都天气
+  <b> CJK B matchCount=1 messages=<b>m00
+  hits [{"messageId":"<b>m00","role":"user","snippet":"<tok> 东京都的天气很好"}]
+q <tok> 今天天气
+q CJK <tok> 会议纪要
+  <a> CJK <tok> 会议纪要 matchCount=1 messages=<a>m00,<a>m01,<a>m02
+  hits []
+q <tok> 自然语言处理 log

@@ -7,6 +7,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/routetest"
+	"github.com/yetone/alma/server-go/internal/tokenizer"
 )
 
 func TestJSParseInt(t *testing.T) {
@@ -119,7 +120,35 @@ func TestSearchThreads(t *testing.T) {
 	if r := routetest.Want(t, reg, "GET", "/api/search/threads?q=needle", "", 200); r.([]any)[0].(*jsonx.Object).Has("hits") {
 		t.Fatal("hits without hits=")
 	}
-	isDefer(t, reg, "GET", "/api/search/threads?q=%E4%BB%8A%E5%A4%A9", "")
 	isDefer(t, reg, "GET", "/api/search/threads?q=a&q=b", "")
 	isDefer(t, reg, "GET", "/api/search/threads?q=%C4%B0", "")
+}
+
+// TestSearchCJK: a CJK query is segmented as tokenizeForSearch does (jieba
+// words joined by spaces, each a quoted FTS term), so 自然语言处理 finds a row
+// indexed as 自然语言 处理; the kill switches send it to Node.
+func TestSearchCJK(t *testing.T) {
+	db, reg, _ := setup(t)
+	exec(t, db, `CREATE VIRTUAL TABLE messages_fts USING fts5(message_id UNINDEXED, thread_id UNINDEXED, content)`)
+	thread(t, db, "t1", "Notes", "{}")
+	exec(t, db, `INSERT INTO chat_messages (id, thread_id, message, timestamp, created_at, updated_at) VALUES ('t1--m1', 't1', ?, ?, ?, ?)`,
+		`{"id":"m1","role":"user","parts":[{"type":"text","text":"我们讨论了自然语言处理的分词问题"}]}`, ts, ts, ts)
+	exec(t, db, `INSERT INTO messages_fts (message_id, thread_id, content) VALUES ('t1--m1', 't1', '我们 讨论 了 自然语言 处理 的 分词 问题')`)
+	got := routetest.Want(t, reg, "GET", "/api/search/threads?q=%E8%87%AA%E7%84%B6%E8%AF%AD%E8%A8%80%E5%A4%84%E7%90%86&hits=1", "", 200).([]any)
+	if len(got) != 1 {
+		t.Fatalf("自然语言处理: %d results", len(got))
+	}
+	o := got[0].(*jsonx.Object)
+	if o.Val("id") != "t1" || o.Val("matchCount") != float64(1) {
+		t.Fatalf("自然语言处理: %s", jsonx.Marshal(o))
+	}
+	// 今天天气 is one jieba word, absent from the index.
+	if r := routetest.Want(t, reg, "GET", "/api/search/threads?q=%E4%BB%8A%E5%A4%A9%E5%A4%A9%E6%B0%94", "", 200).([]any); len(r) != 0 {
+		t.Fatalf("今天天气: %d results", len(r))
+	}
+	t.Setenv(SearchCJKEnv, "1")
+	isDefer(t, reg, "GET", "/api/search/threads?q=%E4%BB%8A%E5%A4%A9", "")
+	t.Setenv(SearchCJKEnv, "")
+	t.Setenv(tokenizer.JiebaEnv, "1")
+	isDefer(t, reg, "GET", "/api/search/threads?q=%E4%BB%8A%E5%A4%A9", "")
 }

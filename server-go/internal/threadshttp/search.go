@@ -5,14 +5,17 @@ package threadshttp
 //
 // The query's tokens go to the same FTS5 MATCH and the title LIKE that Node
 // runs, in one read transaction, and the result is built from the rows as
-// Node builds it. A query with CJK text defers: Node segments it with
-// jieba-wasm, which this port does not carry. So does a query or excerpt
-// whose JS toLowerCase differs from a per-rune lowercase (İ, Σ).
+// Node builds it. A query with CJK text is segmented as tokenizeForSearch
+// (= tokenizeForIndex) does, by internal/tokenizer's jieba port; it defers
+// with ALMA_NODE_SEARCH_CJK=1 (or ALMA_NODE_JIEBA=1). A query or excerpt
+// whose JS toLowerCase differs from a per-rune lowercase (İ, Σ) defers.
 
 import (
 	"database/sql"
+	"log"
 	"math"
 	"net/http"
+	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -23,10 +26,15 @@ import (
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/tokenizer"
 )
 
 // SearchGroup is the kill-switch name of GET /api/search/threads.
 const SearchGroup = "search"
+
+// SearchCJKEnv is the kill switch for CJK queries: set to 1, they go to
+// Node's jieba-wasm again.
+const SearchCJKEnv = "ALMA_NODE_SEARCH_CJK"
 
 func registerSearch(r *router.Registry, s *Service) {
 	r.Handle(http.MethodGet, "/api/search/threads", SearchGroup, false, s.search)
@@ -231,15 +239,23 @@ func (s *Service) search(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 	}
 	const contextSize, maxPerThread = 3, 50
 
+	tokenized := keyword // tokenizeForSearch(query)
 	if cjk.MatchString(keyword) {
-		return errDefer // tokenizeForSearch segments CJK with jieba
+		if os.Getenv(SearchCJKEnv) == "1" {
+			log.Printf("[search] CJK query deferred to Node (%s)", SearchCJKEnv)
+			return errDefer
+		}
+		if tokenized, ok = tokenizer.ForIndex(keyword); !ok {
+			log.Printf("[search] CJK query deferred to Node (tokenizer)")
+			return errDefer
+		}
 	}
 	lowerQuery, ok := jsLower(keyword)
 	if !ok {
 		return errDefer
 	}
 	var quoted []string
-	for _, t := range splitJSSpace(keyword) {
+	for _, t := range splitJSSpace(tokenized) {
 		quoted = append(quoted, `"`+strings.ReplaceAll(t, `"`, `""`)+`"`)
 	}
 	ftsQuery := strings.Join(quoted, " ")
