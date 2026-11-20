@@ -96,7 +96,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -237,6 +240,19 @@ fun ComposerView(model: ThreadModel) {
     // field is the button; what is said goes as a voice message.
     val dictation = remember { me.yetone.alma.artifacts.Dictation() }
     var hold by remember { mutableStateOf<HoldPhase?>(null) }
+    // A hold is a long press on the field, so the field's own long press
+    // (Android's text toolbar: Paste, Autofill…) fires under it unless the
+    // hold takes its toolbar away (Discord: tangcuyu, "自动填充" popping up
+    // while talking). Kept off a moment after letting go, for the toolbar
+    // the selection re-shows.
+    val lastHeldAt = remember { longArrayOf(0L) }
+    if (hold != null) SideEffect { lastHeldAt[0] = android.os.SystemClock.uptimeMillis() }
+    val systemToolbar = LocalTextToolbar.current
+    val holdToolbar = remember(systemToolbar) {
+        HoldAwareTextToolbar(systemToolbar) {
+            hold != null || android.os.SystemClock.uptimeMillis() - lastHeldAt[0] < 800
+        }
+    }
     var holdStartedAt by remember { mutableStateOf(0L) }
     var holdAim by remember { mutableStateOf(HoldToTalk.Aim.None) }
     var holdButtons by remember { mutableStateOf<Pair<androidx.compose.ui.geometry.Rect, androidx.compose.ui.geometry.Rect>?>(null) }
@@ -989,8 +1005,11 @@ fun ComposerView(model: ThreadModel) {
                     .focusedFieldHold(
                         enabled = { hold == null && holdAvailable && focused },
                         onBegin = { beginHold(byZone = false) },
-                        onMove = ::aimHold,
-                        onRelease = ::endHold,
+                        // The press stays the hold's until the finger lifts, even
+                        // when the hold itself ended early (a dictation error):
+                        // the field's toolbar waits out the grace from the lift.
+                        onMove = { f, dy -> lastHeldAt[0] = android.os.SystemClock.uptimeMillis(); aimHold(f, dy) },
+                        onRelease = { lastHeldAt[0] = android.os.SystemClock.uptimeMillis(); endHold() },
                         onInterrupted = ::interruptHold,
                     )
                     .historySwipe { up ->
@@ -1010,6 +1029,7 @@ fun ComposerView(model: ThreadModel) {
                 if (hold != null) {
                     HoldToTalkStrip(dictation, holdStartedAt, holdAim.cancels, Modifier.fillMaxWidth())
                 }
+                CompositionLocalProvider(LocalTextToolbar provides holdToolbar) {
                 BasicTextField(
                     value = if (field.text == text) field else TextFieldValue(text, TextRange(text.length)),
                     onValueChange = { v ->
@@ -1049,6 +1069,7 @@ fun ComposerView(model: ThreadModel) {
                     minLines = 1,
                     maxLines = 6,
                 )
+                }
                 // The resting field is the hold-to-talk button; with the
                 // keyboard up, the text owns its touches (cursor, selection).
                 if ((hold != null && holdByZone) || (hold == null && holdAvailable && !focused)) {

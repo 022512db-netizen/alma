@@ -360,3 +360,39 @@ private fun HoldButton(title: String, armed: Boolean, color: Color, modifier: Mo
 fun HoldToTalkNote(text: String) {
     T(text, IosFont.footnote, Theme.Personal.muted, Modifier.fillMaxWidth().padding(horizontal = 24.dp), maxLines = 2)
 }
+
+/**
+ * The field's text toolbar while a hold is on: [held] true, nothing shows
+ * and what was showing goes away; otherwise it is the system's.
+ */
+class HoldAwareTextToolbar(
+    private val system: androidx.compose.ui.platform.TextToolbar,
+    private val held: () -> Boolean,
+) : androidx.compose.ui.platform.TextToolbar {
+    override val status get() = system.status
+
+    override fun showMenu(
+        rect: androidx.compose.ui.geometry.Rect,
+        onCopyRequested: (() -> Unit)?,
+        onPasteRequested: (() -> Unit)?,
+        onCutRequested: (() -> Unit)?,
+        onSelectAllRequested: (() -> Unit)?,
+    ) {
+        if (held()) { system.hide(); return }
+        system.showMenu(rect, onCopyRequested, onPasteRequested, onCutRequested, onSelectAllRequested)
+    }
+
+    override fun showMenu(
+        rect: androidx.compose.ui.geometry.Rect,
+        onCopyRequested: (() -> Unit)?,
+        onPasteRequested: (() -> Unit)?,
+        onCutRequested: (() -> Unit)?,
+        onSelectAllRequested: (() -> Unit)?,
+        onAutofillRequested: (() -> Unit)?,
+    ) {
+        if (held()) { system.hide(); return }
+        system.showMenu(rect, onCopyRequested, onPasteRequested, onCutRequested, onSelectAllRequested, onAutofillRequested)
+    }
+
+    override fun hide() = system.hide()
+}
