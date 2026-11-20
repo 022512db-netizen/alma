@@ -468,12 +468,8 @@ func msgPhaseSettled(m *api.Message, ph *msgPhase) bool {
 func msgThinkSeconds(m *api.Message, ph *msgPhase) int {
 	ms, found := 0.0, false
 	for _, i := range ph.items {
-		var raw map[string]json.RawMessage
-		if json.Unmarshal(m.Message.Parts[i].Raw, &raw) != nil {
-			continue
-		}
 		var d float64
-		if json.Unmarshal(raw["reasoningDurationMs"], &d) == nil && d >= 0 {
+		if msgRawField(&m.Message.Parts[i], "reasoningDurationMs", &d) && d >= 0 {
 			ms += d
 			found = true
 		}

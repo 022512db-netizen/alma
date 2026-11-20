@@ -161,16 +161,3 @@ func (a *App) msgToolOnEvent(ev api.Event) {
 		a.msgSkillOnEvent(ev.Data)
 	}
 }
-
-// msgRawField reads one field of a part's raw JSON.
-func msgRawField(pt *api.Part, key string, v any) bool {
-	if len(pt.Raw) == 0 {
-		return false
-	}
-	var mm map[string]json.RawMessage
-	if json.Unmarshal(pt.Raw, &mm) != nil {
-		return false
-	}
-	raw, ok := mm[key]
-	return ok && json.Unmarshal(raw, v) == nil
-}
