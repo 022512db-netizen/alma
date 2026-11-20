@@ -643,7 +643,7 @@ Usage:
   alma project card set <id> ...       Confirmed card write (user only; refused from model shells)
   alma project config <id|current>     Show project run configuration (defaults & boundary)
   alma project config set <id> --json '{...}'  Set run configuration (user only)
-  alma project switch <id> [title]     Create a new thread in <id> and switch the current chat to it
+  alma project switch <id> [title]     Telegram/Discord: new thread in <id>, the chat moves to it; desktop/mobile: moves this conversation into <id> (renamed to [title])
   alma project assign <threadId> <id>  Move a thread into a project (no new thread created)
                                        Tip: in an uncategorized thread, run
                                          alma project create <name>
@@ -3324,14 +3324,46 @@ Environment:
                 console.error('Usage: alma project switch <projectId> [title]');
                 process.exit(1);
             }
-            const title = args.slice(3).join(' ') || 'New Thread';
+            const given = args.slice(3).join(' ').trim();
+            const title = given || 'New Thread';
             const sourceThreadId = process.env.ALMA_THREAD_ID;
             if (!sourceThreadId) {
                 console.error('Error: ALMA_THREAD_ID not set. Cannot determine current thread to switch from.');
                 process.exit(1);
             }
             const newThread = await api('POST', '/api/threads', { title, workspaceId: projectId });
-            const result = await api('POST', `/api/threads/${newThread.id}/switch`, { sourceThreadId });
+            // Only a Telegram/Discord chat has a channel to point at the new
+            // thread. A desktop or mobile conversation has none: the switch
+            // used to fail there and leave the empty thread behind, with the
+            // conversation itself still outside the project. Move the
+            // conversation into the project instead (renamed when a title is
+            // given), and drop the empty thread.
+            let switchResp;
+            try {
+                switchResp = await fetch(`${BASE_URL}/api/threads/${newThread.id}/switch`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ sourceThreadId }),
+                });
+            } catch (err) {
+                console.error(describeConnectError(err));
+                process.exit(1);
+            }
+            if (switchResp.status === 404) {
+                await api('DELETE', `/api/threads/${newThread.id}`);
+                const patch = { workspaceId: projectId };
+                if (given) patch.title = given;
+                const moved = await api('PUT', `/api/threads/${sourceThreadId}`, patch);
+                console.log(`✅ Moved this conversation into project ${projectId}${given ? ` and renamed it "${moved?.title || given}"` : ''}`);
+                console.log('   (it has no Telegram/Discord channel to switch, so no new thread was created)');
+                return;
+            }
+            if (!switchResp.ok) {
+                const text = await switchResp.text().catch(() => '');
+                console.error(`Error: HTTP ${switchResp.status} ${switchResp.statusText}${text ? ' — ' + text : ''}`);
+                process.exit(1);
+            }
+            const result = await switchResp.json();
             if (result.success) {
                 console.log(`✅ Created and switched to thread: "${newThread.title || title}"  [${newThread.id}]`);
                 console.log(`   In project: ${projectId}`);
