@@ -444,7 +444,7 @@ func (a *App) cvUpdaterDialog(c *ui.Context, p *theme.Palette) {
 						ui.Column(c).Padding(0, 16.25, 13, 16.25).Shrink(1).MinHeight(0).Children(func() {
 							ui.Text(c, strings.ToUpper(i18n.T("updater.changelog", "What's New"))).FontSize(textXs).FontWeight(500).LineHeight(lhXs).
 								LetterSpacing(0.025*textXs).TextColor(p.MutedForeground).Margin(0, 0, 6.5, 0)
-							ui.Scroll(c.Key("cv-upd-notes")).MaxHeight(130).Children(func() {
+							ui.Scroll(c.Key("cv-upd-notes")).MaxHeight(220).Children(func() {
 								cvUpdNotes(c, p, notes)
 							})
 						})
@@ -607,8 +607,18 @@ func cvUpdNotes(c *ui.Context, p *theme.Palette, notes string) {
 			}
 		})
 	}
+	// Notes that span several versions (nupdate's notesSince) keep their
+	// "## <version>" headings; a single version's is the dialog's title.
+	lines := strings.Split(notes, "\n")
+	versions := 0
+	for _, line := range lines {
+		if cvUpdVersionHeading(line) != "" {
+			versions++
+		}
+	}
 	ui.Column(c).Children(func() {
-		for _, line := range strings.Split(notes, "\n") {
+		first := true
+		for _, line := range lines {
 			t := strings.TrimSpace(line)
 			switch {
 			case t == "":
@@ -617,6 +627,13 @@ func cvUpdNotes(c *ui.Context, p *theme.Palette, notes string) {
 			case strings.HasPrefix(t, "#"):
 				flush()
 				flushList()
+				if v := cvUpdVersionHeading(t); v != "" && versions > 1 {
+					top := float32(9.75)
+					if first {
+						top = 0
+					}
+					ui.Text(c, v).Font(theme.FontMono).FontSize(textSm).FontWeight(600).LineHeight(lh).TextColor(p.Foreground).Margin(top, 0, 1.625, 0)
+				}
 			case strings.HasPrefix(t, "- ") || strings.HasPrefix(t, "* ") || strings.HasPrefix(t, "+ "):
 				flush()
 				items = append(items, strings.TrimSpace(t[2:]))
@@ -627,10 +644,23 @@ func cvUpdNotes(c *ui.Context, p *theme.Palette, notes string) {
 					buf = append(buf, t)
 				}
 			}
+			if t != "" {
+				first = false
+			}
 		}
 		flush()
 		flushList()
 	})
+}
+
+var cvUpdVersionRe = regexp.MustCompile(`^##\s+v?(\d+\.\d+\.\d+\S*)\s*$`)
+
+// cvUpdVersionHeading is the version a "## 0.4.880" line names, else "".
+func cvUpdVersionHeading(line string) string {
+	if m := cvUpdVersionRe.FindStringSubmatch(strings.TrimSpace(line)); m != nil {
+		return m[1]
+	}
+	return ""
 }
 
 // cvUpdSpans splits **strong** runs out of a line, dropping the inline

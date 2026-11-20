@@ -35,6 +35,11 @@ type Updater struct {
 	// (c3_differential.go); empty turns them off.
 	CacheDir string
 
+	// NotesURL lists the releases' notes (ReleasesURL), so an update
+	// several versions ahead shows every version's changes; empty keeps
+	// the feed's own notes.
+	NotesURL string
+
 	mu         sync.Mutex
 	staged     string       // work dir of the update the helper will swap in
 	c3InFlight atomic.Int32 // downloads in flight (the pre-warm waits)
@@ -133,7 +138,18 @@ func (u *Updater) Check(ctx context.Context) (*Update, error) {
 	if _, err := checkURL(abs.String()); err != nil {
 		return nil, err
 	}
-	return &Update{Version: feed.Version, Notes: feed.ReleaseNotes, File: file, URL: abs.String(), u: u, k2Kind: kind}, nil
+	notes := feed.ReleaseNotes
+	if all, err := u.notesSince(ctx, c.Version, feed.Version); err != nil {
+		log.Printf("nupdate: release notes since %s: %v", c.Version, err)
+	} else if all != "" {
+		// The releases list can lag the feed by a moment: keep the
+		// offered version's own notes on top.
+		if first, _, _ := strings.Cut(all, "\n"); strings.TrimSpace(first) != "## "+feed.Version && strings.TrimSpace(notes) != "" {
+			all = strings.TrimSpace(notes) + "\n\n" + all
+		}
+		notes = all
+	}
+	return &Update{Version: feed.Version, Notes: notes, File: file, URL: abs.String(), u: u, k2Kind: kind}, nil
 }
 
 // PickFile chooses the feed's zip for a platform: one named

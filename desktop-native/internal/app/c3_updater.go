@@ -29,7 +29,7 @@ const c3UpdPrewarmDelay = 60 * time.Second
 
 // c3NewUpdater is the packaged build's updater.
 func c3NewUpdater(c *nupdate.Config) *nupdate.Updater {
-	return &nupdate.Updater{Config: c, Client: c3UpdClient(), CacheDir: c3UpdCacheDir()}
+	return &nupdate.Updater{Config: c, Client: c3UpdClient(), CacheDir: c3UpdCacheDir(), NotesURL: nupdate.ReleasesURL}
 }
 
 // c3UpdCacheDir is {cache}/alma-native-updater (Electron: {cache}/alma-updater).

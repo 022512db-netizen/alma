@@ -140,6 +140,18 @@ func (a *App) settingsAbout(c *ui.Context, p *theme.Palette) {
 							ui.Text(c, u.downloadErr).FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive).Margin(6.5, 0, 0, 0)
 						}
 					})
+					// A manual check shows what the new version brings, every
+					// version since this one (Discord: tangcuyu).
+					if u.pending != nil && u.status != "update-not-available" && u.status != "idle" {
+						if notes := cvReleaseNotes(u.pending.Notes); notes != "" {
+							ui.Column(c).Children(func() {
+								aboutMuted(c, p, T("updater.changelog", "What's New")).Margin(0, 0, 3.25, 0)
+								ui.Scroll(c.Key("about-notes")).MaxHeight(260).Children(func() {
+									cvUpdNotes(c, p, notes)
+								})
+							})
+						}
+					}
 					ui.Column(c).Children(func() {
 						aboutMuted(c, p, T("settings.about.lastChecked", "Last checked"))
 						last := T("settings.about.never", "Never")
