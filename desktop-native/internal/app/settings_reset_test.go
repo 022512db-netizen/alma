@@ -84,6 +84,9 @@ func TestSettingsRestoreDefaults(t *testing.T) {
 	if !sh.a.pageAtDefaults("chat") {
 		t.Fatal("a fresh chat page is not at its defaults")
 	}
+	if _, ok := sh.tt.Find("Restore defaults"); ok {
+		t.Fatal("Restore defaults shows on a page already at its defaults")
+	}
 	acts := []any{map[string]any{"label": "Explain", "prompt": "Explain this"}}
 	s.set("chat.selectionActions", acts)
 	s.set("chat.temperature", 1.5)
@@ -98,8 +101,16 @@ func TestSettingsRestoreDefaults(t *testing.T) {
 	settingsConfirmHook = func(string) bool { asked++; return answer }
 	t.Cleanup(func() { settingsConfirmHook = nil })
 
+	// It is the active nav row's ↺, inside the sidebar, clear of the
+	// window buttons over the header's right end.
+	if r, ok := sh.tt.Find("Restore defaults"); !ok || r.X > swSidebarW+swGutter {
+		t.Fatalf("Restore defaults not in the nav: %v %v", r, ok)
+	}
 	sh.click(t, "Restore defaults")
 	sh.frames(5)
+	if s.tab != "chat" {
+		t.Fatalf("the ↺ switched the page to %q", s.tab)
+	}
 	if asked != 1 || s.num("chat.temperature") != 1.5 {
 		t.Fatalf("a declined restore changed the page (asked %d, temperature %v)", asked, s.num("chat.temperature"))
 	}

@@ -620,6 +620,9 @@ func (a *App) settingsNavRow(c *ui.Context, p *theme.Palette, t settingsTab) {
 		ui.Text(c, name).Grow(1).TextAlign(ui.Start).FontSize(textSm).FontWeight(500).LineHeight(1.25).
 			LetterSpacing(-0.025 * textSm).TextColor(fg).MaxLines(1).Ellipsis("…")
 		a.a2NavBadge(c, p, t.id) // a2_settings.go
+		if active {
+			a.settingsRestoreDefaults(c, p, t.id) // settings_reset.go
+		}
 	})
 	if b.Clicked() {
 		s.tab = t.id
@@ -636,10 +639,10 @@ func (a *App) settingsMain(c *ui.Context, p *theme.Palette) {
 		}
 	}
 	ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-		// Header: the section's icon and name.
-		// The system's window buttons sit over the header's right end on
-		// Windows and Linux (Restore defaults ran under them — Discord:
-		// Malpl3naInk): keep clear of them.
+		// Header: the section's icon and name. The system's window
+		// buttons sit over its right end on Windows and Linux, so it keeps
+		// clear of them and holds nothing there: Restore defaults is the
+		// active nav row's ↺ (Discord: Malpl3naInk, Been).
 		ui.Row(c).Shrink(0).Padding(13, 19.5+c.TitleBar().Right, 13, 19.5).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).
 			AlignItems(ui.Center).Justify(ui.SpaceBetween).DragWindow().Hidden(w3On()).Children(func() {
 			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Height(swTitleLH).Children(func() {
@@ -650,7 +653,6 @@ func (a *App) settingsMain(c *ui.Context, p *theme.Palette) {
 				}
 				ui.Text(c, cur.name()).FontSize(swTitleSize).FontWeight(600).LineHeight(swTitleLH / swTitleSize).TextColor(p.Foreground)
 			})
-			a.settingsRestoreDefaults(c, p, s.tab) // settings_reset.go
 		})
 		a.w3SettingsStrip(c, p) // w3_settings.go
 		ui.Scroll(c.Key("settings-content-" + s.tab)).Grow(1).Children(func() {

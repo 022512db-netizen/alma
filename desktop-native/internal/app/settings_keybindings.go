@@ -104,7 +104,7 @@ func (a *App) settingsKeybindings(c *ui.Context, p *theme.Palette) {
 	T := i18n.T
 	conflicts := kbSConflicts(s)
 	sStack(c, swCardGap, func() {
-		// Restore defaults (every binding) is in the page header.
+		// Restore defaults (every binding) is the nav row's ↺.
 		sGroup(c.Key("kbS-shortcuts"), p, T("settings.keybindings.shortcuts", "Shortcuts"), func() {
 			for _, k := range kbSConfigs {
 				a.kbSRow(c.Key("kbS-"+k.id), p, st, k, conflicts[k.id])

@@ -226,35 +226,29 @@ func (a *App) restoreDefaults(tab string) {
 	}
 }
 
-// hasRestoreDefaults is whether tab's header offers Restore defaults.
+// hasRestoreDefaults is whether tab offers Restore defaults.
 func hasRestoreDefaults(tab string) bool {
 	return tab == "keybindings" || len(settingsResetPaths[tab]) > 0
 }
 
-// settingsRestoreDefaults is the header's Restore defaults: a ghost text
-// button, dimmed and inert while the page already holds its defaults,
-// that asks before it restores.
+// settingsRestoreDefaults is Restore defaults: a square ghost ↺ at the end
+// of the active page's nav row, there only while the page has something
+// to put back, that asks before it restores.
 func (a *App) settingsRestoreDefaults(c *ui.Context, p *theme.Palette, tab string) {
-	if !hasRestoreDefaults(tab) {
+	if !hasRestoreDefaults(tab) || a.pageAtDefaults(tab) {
 		return
 	}
 	label := i18n.T("settings.reset.restoreDefaults", "Restore defaults")
-	at := a.pageAtDefaults(tab)
-	b := ui.ButtonBase(c.Key("restore-defaults")).Height(swTitleLH).Padding(0, 6.5).Gap(4.875).Radius(radiusMd).
-		AlignItems(ui.Center).Label(label).Shrink(0)
-	fg := p.MutedForeground
-	if at {
-		b.Opacity(0.5).IgnoreInput(true)
-	} else if b.Hovered() {
-		fg = p.Foreground
-		b.Background(p.Muted.Alpha(0.6))
+	b := ui.ButtonBase(c.Key("restore-defaults")).Size(22.75, 22.75).Shrink(0).Radius(radiusMd).
+		Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label)
+	fg := p.Primary
+	if b.Hovered() {
+		b.Background(p.Primary.Alpha(0.15))
 	}
-	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 	b.Transition(colorFade(hoverDuration)).Children(func() {
-		ui.Icon(c, siKbRotateCcw).Size(11.375, 11.375).TextColor(fg)
-		ui.Text(c, label).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(fg).MaxLines(1)
+		ui.Icon(c, siKbRotateCcw).Size(13, 13).TextColor(fg)
 	})
-	if b.Clicked() && !at {
+	if b.Clicked() {
 		a.settingsConfirmRestore(tab)
 	}
 }
