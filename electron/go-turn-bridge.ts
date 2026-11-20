@@ -1522,6 +1522,24 @@ export class GoTurnBridge {
         return { status: 200, body: toWire(answer) ?? {} };
     }
 
+    /**
+     * go-bridge(task-event): one progress event of a Task subagent run Go
+     * drives, pushed on the bridge socket in place of a task-run "event"
+     * call (unanswered; handled in socket order). It keeps the turn alive as
+     * the call did.
+     */
+    taskEventPushed(body: Record<string, unknown>): void {
+        if (typeof body.taskId !== 'string' || !this.host.taskRunOp) return;
+        const bt = typeof body.turnId === 'string' ? this.turns.get(body.turnId) : undefined;
+        if (bt && !bt.aborted) this.touch(bt);
+        this.host.taskRunOp({ taskId: body.taskId, turnId: body.turnId, op: 'event', event: body.event }).then(
+            answer => {
+                if (typeof answer?.error === 'string') console.warn('[GoTaskRun] pushed event:', answer.error);
+            },
+            err => console.warn('[GoTaskRun] pushed event failed:', err)
+        );
+    }
+
     /** B7: the rearview visits Go queued for its direct MCP calls, before anything else of this call. */
     private async visitRearview(bt: BridgedTurn, visits: unknown): Promise<void> {
         if (!Array.isArray(visits) || visits.length === 0 || !this.host.visitRearview) return;

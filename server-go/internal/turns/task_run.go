@@ -24,6 +24,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
@@ -78,7 +79,7 @@ func (t *turn) runTask(ctx context.Context, tb TaskBridge, rb TaskRunBridge, tas
 		return nil, false, nil
 	}
 	base := context.WithoutCancel(ctx)
-	run := &taskRun{r: t.r, rb: rb, base: base, taskID: taskID, turnID: t.p.TurnID, background: background}
+	run := &taskRun{r: t.r, rb: rb, base: base, taskID: taskID, turnID: t.p.TurnID, background: background, push: t.taskEventPusher(setup.EventPush)}
 	if setup.NoModel {
 		// executeAgentWithCurrentModel's check: the result, no run.
 		rec, err := run.result(jsjson.Obj("success", false, "result", "", "error", taskNoModelError, "completedAt", taskNow()))
@@ -156,6 +157,11 @@ type taskRun struct {
 	taskID     string
 	turnID     string
 	background bool
+	// go-bridge(task-event): the progress events' push (task_event.go).
+	push       TaskEventPusher
+	unfenced   atomic.Bool
+	pushOff    atomic.Bool
+	pushLogged sync.Once
 	progress   bool
 
 	mu        sync.Mutex
@@ -174,6 +180,9 @@ type taskRecordState struct {
 
 func (r *taskRun) op(ctx context.Context, req nodebridge.TurnTaskRunRequest) (json.RawMessage, error) {
 	req.TaskID, req.TurnID = r.taskID, r.turnID
+	if req.Op != "event" {
+		r.fenceEvents()
+	}
 	return r.rb.TurnTaskRun(ctx, req)
 }
 
@@ -276,6 +285,9 @@ func (r *taskRun) emit(o *jsjson.Object) {
 	}
 	raw, err := jsjson.Marshal(o)
 	if err != nil {
+		return
+	}
+	if r.pushEvent(raw) {
 		return
 	}
 	if _, err := r.op(r.base, nodebridge.TurnTaskRunRequest{Op: "event", Event: raw}); err != nil {

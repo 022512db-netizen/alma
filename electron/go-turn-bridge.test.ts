@@ -653,6 +653,25 @@ describe('GoTurnBridge', () => {
         expect(h.bridge.size).toBe(0);
     });
 
+    it('task-event: a pushed subagent progress event goes to the run as the event op and keeps the turn alive', async () => {
+        vi.useFakeTimers();
+        const ops: Record<string, unknown>[] = [];
+        const h = makeHarness({ tools: echoTools(), taskRunOp: async body => (ops.push(body), {}) }, { idleTimeoutMs: 1_000 });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        vi.advanceTimersByTime(600);
+        h.bridge.taskEventPushed({ type: '__alma_go', op: 'task_event', taskId: 'task1', turnId: prep.turnId, event: { type: 'delta', deltas: [] } });
+        // Handed over at once, before anything later on the socket.
+        expect(ops).toEqual([{ taskId: 'task1', turnId: prep.turnId, op: 'event', event: { type: 'delta', deltas: [] } }]);
+        vi.advanceTimersByTime(600);
+        expect(h.calls.stopGeneration).toHaveLength(0);
+        // No taskId: dropped; a background run after its turn: still handed over.
+        h.bridge.taskEventPushed({ turnId: prep.turnId, event: {} });
+        h.bridge.taskEventPushed({ taskId: 'task1', turnId: 'gone', event: { type: 'tool', text: 'x' } });
+        expect(ops).toHaveLength(2);
+        vi.advanceTimersByTime(500);
+        expect(h.calls.stopGeneration).toEqual(['t1']);
+    });
+
     it('an idle turn that lost its thread to a newer one is aborted without stopping the newer turn', async () => {
         vi.useFakeTimers();
         const h = makeHarness({ tools: echoTools() }, { idleTimeoutMs: 1_000 });

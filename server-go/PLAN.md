@@ -14693,3 +14693,40 @@ path replacement stays one transaction.
   folded mid-stream); with that, LateSteer + B28 3× green in all three
   modes. Sabotage (Go never sends the follow-up): LateSteer and B28
   LateSteer go red in go mode.
+
+### E1: a Go-run subagent's progress events pushed (2026-11-20, Node f1959ca22)
+
+- **Before.** Every progress event of a Task subagent run Go drives
+  (added, delta, step, stream_error, the tool log lines) was one
+  `/turn/task-run {op:'event'}` POST — 514 of the run family's 722 calls —
+  whose answer is never read. Its one side effect besides the event: the
+  bridged turn's idle timer (`touch`).
+- **Shape.** Node's run-setup answer says `eventPush: true`. Go then sends
+  each event on the bridge socket, `{type:'__alma_go', op:'task_event',
+  taskId, turnId, event}` (`threads.Service.PushTaskEvent`); Node's socket
+  handler hands it to `GoTurnBridge.taskEventPushed`, which touches the
+  turn (not aborted) and runs `goTaskRunOp({op:'event'})` at once, so
+  events are handled in socket order with Go's broadcasts. The answered
+  ops (record, call, finish) need every earlier event handled — the
+  finish completes the last added message — so the first one after a push
+  fences the socket (`fenceEvents`): one round trip per answered op at
+  most, instead of one per event. A push that fails sends that event and
+  the run's later ones as calls (logged once).
+- **Kill switch.** `ALMA_NODE_TASK_EVENT=1` (Go's env): every event a
+  call, as before. An older Node without `eventPush` gets calls too.
+  `ALMA_NODE_TASK_RUN=1` leaves the whole run Node's.
+- **Contract.** `ct_task_event_go_test.go`, `task-event-push.golden.txt`
+  (node mode, recorded twice, identical): a Task whose subagent runs Bash;
+  the client's event order (subagent added > delta > completed between the
+  parent's rows and generation_completed, completed carrying the final
+  text), the task log's roles and its tool line. In TURNS mode a Go-run
+  task must log "progress events pushed to Node", never under the kill
+  switch, and Node must log no failed pushed event. Unit:
+  `TestTaskEventPush` (pushed, older Node, kill switch, push fails; no
+  answered op right after a push without a fence), vitest
+  `task-event: a pushed subagent progress event…`.
+- **Validated.** Wide set + Task/Subagent on mac1: go ×3 (72 green, 17
+  runs push), go-proxy (71), `ALMA_NODE_TASK_EVENT=1` (72); 0 DISAGREES,
+  0 failed pushes. Task-run POSTs over the set: 214 → 59. Sabotage (Go
+  sends the push under a wrong op): TestCtTaskEventPush and TestCtTaskRun
+  go red. `-race` turns/threads/nodebridge green; vitest 170; tsc 147.

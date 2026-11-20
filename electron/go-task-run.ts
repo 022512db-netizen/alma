@@ -298,7 +298,8 @@ export async function goTaskRunSetup(body: Body): Promise<Body> {
         },
     };
     runs.set(task.id, state);
-    return { request: toWire(request) };
+    // go-bridge(task-event): the run's progress events may come pushed on the bridge socket.
+    return { request: toWire(request), eventPush: true };
 }
 
 const recordAnswer = (taskId: string): Body => {

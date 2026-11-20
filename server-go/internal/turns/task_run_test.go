@@ -23,6 +23,12 @@ type fakeTaskRun struct {
 	mu     sync.Mutex
 	ops    []nodebridge.TurnTaskRunRequest
 	status string
+	notes  []noteAt // task_event_test.go: pushes and fences, by the call they precede
+}
+
+type noteAt struct {
+	at int
+	s  string
 }
 
 func (f *fakeTaskRun) TurnTaskRun(_ context.Context, req nodebridge.TurnTaskRunRequest) (json.RawMessage, error) {

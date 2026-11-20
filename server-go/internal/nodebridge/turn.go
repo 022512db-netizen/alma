@@ -1051,6 +1051,9 @@ type TurnTaskResponse struct {
 	// or the run's SubagentRequest.
 	NoModel bool            `json:"noModel,omitempty"`
 	Request json.RawMessage `json:"request,omitempty"`
+	// EventPush (go-bridge(task-event)): Node takes the run's progress
+	// events pushed on the bridge socket (op task_event).
+	EventPush bool `json:"eventPush,omitempty"`
 }
 
 // TurnTaskRunRequest is one op of a subagent run Go drives

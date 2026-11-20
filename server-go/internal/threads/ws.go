@@ -410,6 +410,23 @@ func (s *Service) Broadcast(ctx context.Context, typ string, data any, partTypes
 	}))
 }
 
+// taskEventEnvelope is one progress event of a Task subagent run Go drives
+// (go-bridge(task-event)), pushed on the bridge socket instead of a
+// /turn/task-run "event" call.
+type taskEventEnvelope struct {
+	Type   string          `json:"type"`
+	Op     string          `json:"op"`
+	TaskID string          `json:"taskId"`
+	TurnID string          `json:"turnId,omitempty"`
+	Event  json.RawMessage `json:"event"`
+}
+
+// PushTaskEvent sends a Go-run subagent's progress event to Node in order
+// with everything else on the socket; it is not answered.
+func (s *Service) PushTaskEvent(ctx context.Context, taskID, turnID string, event json.RawMessage) error {
+	return s.Channel.SendUpstream(ctx, jsonx.Marshal(taskEventEnvelope{Type: "__alma_go", Op: "task_event", TaskID: taskID, TurnID: turnID, Event: event}))
+}
+
 // SSEDebugActive reports whether Node's SSE debug stream has a listener.
 func (s *Service) SSEDebugActive() bool { return s.sseDebug.Load() }
 

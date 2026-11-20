@@ -20392,6 +20392,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 }
                 return;
             }
+            // go-bridge(task-event): a Go-run subagent's progress event, in socket order.
+            if (env.op === 'task_event') {
+                this.goTurnBridge?.taskEventPushed(env as Record<string, unknown>);
+                return;
+            }
             // go-bridge(turns): B4 — a Go turn's raw provider SSE lines, for the debug stream.
             if (env.op === 'sse_debug') {
                 const lines = (env as { lines?: unknown }).lines;

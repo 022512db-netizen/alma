@@ -1,0 +1,4 @@
+events message_added user > message_added assistant > subagent_message_added > subagent_message_delta > subagent_message_completed > generation_completed
+completed carries final true
+task log system,tool
+tool line ✅ #1 Bash {"command":"echo tev-sub-ok","description":"contract test","run_in_background":false}
