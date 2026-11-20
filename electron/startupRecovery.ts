@@ -93,3 +93,44 @@ export async function startRecoveryTurn(
     });
     return 'started';
 }
+
+export interface SubagentRecoveryDeps {
+    /** The thread has subagents the restart cut off that can be resumed from their transcripts. */
+    hasInterruptedSubagents(threadId: string): boolean;
+    /**
+     * Shows the thread as working — isGenerating plus a thread_generating
+     * broadcast, so the sidebar and the composer's Stop see it. The caller
+     * settles it again when no recovery turn takes over (a reset sync, never a
+     * "turn finished").
+     */
+    markWorking(threadId: string): void;
+    /** Resumes the interrupted subagents one by one; returns the ids that finished. */
+    resume(threadId: string, signal: AbortSignal): Promise<string[]>;
+}
+
+/**
+ * Resumes a thread's interrupted subagents before its recovery turn. They run
+ * outside any generation, so without this the thread looked idle for as long
+ * as they took — no status in the sidebar, no Stop — while the reply said an
+ * agent was "still running · continues automatically", and a resumed agent
+ * that hung kept the thread (and the turn waiting on it) stuck for good
+ * (Discord: Lifesign). The thread shows as working for that phase, and Stop
+ * reaches it through `controllers`: the running agent is aborted, the rest are
+ * left for the card's Resume, and no recovery turn follows (`stopped`).
+ */
+export async function resumeSubagentsVisibly(
+    threadId: string,
+    controllers: Map<string, AbortController>,
+    deps: SubagentRecoveryDeps
+): Promise<{ resumed: string[]; stopped: boolean }> {
+    if (!deps.hasInterruptedSubagents(threadId)) return { resumed: [], stopped: false };
+    const controller = new AbortController();
+    controllers.set(threadId, controller);
+    deps.markWorking(threadId);
+    try {
+        const resumed = await deps.resume(threadId, controller.signal);
+        return { resumed, stopped: controller.signal.aborted };
+    } finally {
+        if (controllers.get(threadId) === controller) controllers.delete(threadId);
+    }
+}

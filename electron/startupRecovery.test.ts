@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { keepGeneratingAcrossShutdown, shouldResumeAfterRestart, startRecoveryTurn } from './startupRecovery';
+import { keepGeneratingAcrossShutdown, resumeSubagentsVisibly, shouldResumeAfterRestart, startRecoveryTurn } from './startupRecovery';
 
 const now = Date.UTC(2026, 9, 27, 12);
 const min = 60 * 1000;
@@ -127,5 +127,69 @@ describe('startRecoveryTurn', () => {
         await new Promise(r => setTimeout(r, 0));
         expect(err).toHaveBeenCalled();
         err.mockRestore();
+    });
+});
+
+describe('resumeSubagentsVisibly (Discord: Lifesign — "an agent still running" with no status and no way to stop it)', () => {
+    it('shows the thread as working while its interrupted subagents resume, and lets go of it after', async () => {
+        const controllers = new Map<string, AbortController>();
+        const markWorking = vi.fn();
+        let seenWhileRunning: AbortController | undefined;
+        const out = await resumeSubagentsVisibly('t1', controllers, {
+            hasInterruptedSubagents: () => true,
+            markWorking,
+            resume: async (id, signal) => {
+                seenWhileRunning = controllers.get(id);
+                expect(signal.aborted).toBe(false);
+                return ['task-a', 'task-b'];
+            },
+        });
+        expect(out).toEqual({ resumed: ['task-a', 'task-b'], stopped: false });
+        expect(markWorking).toHaveBeenCalledWith('t1');
+        expect(seenWhileRunning).toBeInstanceOf(AbortController);
+        expect(controllers.has('t1')).toBe(false);
+    });
+
+    it('does nothing for a thread with no interrupted subagents', async () => {
+        const controllers = new Map<string, AbortController>();
+        const markWorking = vi.fn();
+        const resume = vi.fn(async () => []);
+        expect(await resumeSubagentsVisibly('t1', controllers, { hasInterruptedSubagents: () => false, markWorking, resume })).toEqual({
+            resumed: [],
+            stopped: false,
+        });
+        expect(markWorking).not.toHaveBeenCalled();
+        expect(resume).not.toHaveBeenCalled();
+    });
+
+    it('reports a Stop: the controller Stop aborts is the one the running agent was given', async () => {
+        const controllers = new Map<string, AbortController>();
+        const out = await resumeSubagentsVisibly('t1', controllers, {
+            hasInterruptedSubagents: () => true,
+            markWorking: () => {},
+            resume: (id, signal) =>
+                new Promise(resolve => {
+                    signal.addEventListener('abort', () => resolve([]));
+                    // What stopGeneration does for a thread no generation holds.
+                    const c = controllers.get(id)!;
+                    controllers.delete(id);
+                    c.abort();
+                }),
+        });
+        expect(out).toEqual({ resumed: [], stopped: true });
+    });
+
+    it('lets go of the controller when the resume throws', async () => {
+        const controllers = new Map<string, AbortController>();
+        await expect(
+            resumeSubagentsVisibly('t1', controllers, {
+                hasInterruptedSubagents: () => true,
+                markWorking: () => {},
+                resume: async () => {
+                    throw new Error('boom');
+                },
+            })
+        ).rejects.toThrow('boom');
+        expect(controllers.size).toBe(0);
     });
 });

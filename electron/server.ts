@@ -591,6 +591,7 @@ import {
     STUCK_GENERATION_WINDOW_MS,
     keepGeneratingAcrossShutdown,
     shouldResumeAfterRestart,
+    resumeSubagentsVisibly,
     startRecoveryTurn,
 } from './startupRecovery';
 import { captureInteractiveTurnSettings, inheritTurnSettings, type InheritableTurnSettings } from './turnSettingsInheritance';
@@ -601,7 +602,7 @@ import {
     notifyBackgroundTaskConsumed,
     type BackgroundCompletion,
 } from './services/backgroundTaskResume';
-import { onTaskCompletion, getTask as getTaskRecord } from './tools/taskManager';
+import { onTaskCompletion, getTask as getTaskRecord, listTasks as listTaskRecords } from './tools/taskManager';
 import { getManagedAgentCatalogPrompt, subagentsEnabled, withoutSubagents } from './tools/managedAgents';
 import { normalizeManagedAgentsSettings, type AgentOrchestrationSettings } from '../src/lib/managedAgents';
 import { workspaceFileWatcher, buildFileTreeShared, getFileContent, touchFile, writeTextFile, type FileChangeEvent } from './fileWatcher';
@@ -3629,6 +3630,10 @@ export class APIServer {
     // WS connect-time generating_snapshot so a client that missed the one-shot
     // context_compacted event (phone in Doze, dropped socket) can clear its bar.
     private compactingThreads = new Map<string, number>();
+    // Threads whose interrupted subagents startup recovery is resuming (before
+    // the recovery turn starts): no generation holds them, so Stop aborts this
+    // controller and the generating_snapshot lists them (resumeSubagentsVisibly).
+    private startupSubagentResumes = new Map<string, AbortController>();
     private cronGenerationOwners = new WeakMap<AbortController, CronGenerationIdentity>();
     // Title generation is tied to a completed turn, never to rendering/opening
     // history. Dedupe concurrent completion paths and cap retries per process.
@@ -20237,7 +20242,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
     private generatingSnapshotMessage(): string {
         return JSON.stringify({
             type: 'generating_snapshot',
-            data: { ids: Array.from(this.activeGenerations.keys()), compacting: this.liveCompactingThreadIds() },
+            data: {
+                ids: Array.from(new Set([...this.activeGenerations.keys(), ...this.startupSubagentResumes.keys()])),
+                compacting: this.liveCompactingThreadIds(),
+            },
         });
     }
 
@@ -21711,6 +21719,16 @@ Write it in the same language as the user's message. No quotes, no trailing punc
     }
 
     stopGeneration(threadId: string, opts?: { superseded?: boolean }) {
+        // Startup recovery resuming this thread's interrupted subagents: Stop
+        // ends that too (no generation holds the thread while it runs).
+        if (!opts?.superseded) {
+            const resuming = this.startupSubagentResumes.get(threadId);
+            if (resuming) {
+                this.startupSubagentResumes.delete(threadId);
+                resuming.abort();
+                console.log(`[StartupRecovery] Stop: aborting the subagent resume of thread ${threadId}`);
+            }
+        }
         // go-bridge(turn-finalize): the thread's Go turn is writing its finalize;
         // the stop lands after the finish, where one a moment later would.
         // Lifecycle slice C: a live Go turn's stop asks Go first (goTurnBridge.stopGate).
@@ -31008,58 +31026,88 @@ ${memoryList}`;
     }
 
     private async resumeInterruptedTasks(threads: Array<{ id: string; title: string; model?: string }>): Promise<void> {
-        for (const thread of threads) {
-            try {
-                // First, transparently resume any subagents that were mid-run when the
-                // app died: replay their saved transcript and write the real result back
-                // into the parent Task tool-call slot, so the continuation below sees
-                // completed subagent output instead of a dead "interrupted" error.
-                const resumedSubagents = await this.autoResumeInterruptedSubagents(thread.id);
+        // Threads recover side by side: one thread's subagents (minutes of work,
+        // or a hang) must not hold every other thread's recovery behind them.
+        await Promise.all(threads.map(thread => this.resumeInterruptedTask(thread)));
+    }
 
-                // Only the newest message describes what was in flight (it may also be
-                // the user's own message when the first step never answered), so a
-                // single-row fetch suffices — no need to load the whole thread.
-                const newest = databaseService.getLastMessageByThreadId(thread.id);
-                const newestRole = newest ? (typeof newest.message === 'string' ? JSON.parse(newest.message) : newest.message).role : undefined;
-                const lastAssistant = newestRole === 'assistant' ? newest : undefined;
+    private async resumeInterruptedTask(thread: { id: string; title: string; model?: string }): Promise<void> {
+        // Set while the subagent phase shows the thread as working and no turn has taken it over.
+        const state = { working: false };
+        try {
+            // First, transparently resume any subagents that were mid-run when the
+            // app died: replay their saved transcript and write the real result back
+            // into the parent Task tool-call slot, so the continuation below sees
+            // completed subagent output instead of a dead "interrupted" error. The
+            // thread shows as working meanwhile, and Stop ends it.
+            const { resumed: resumedSubagents, stopped } = await resumeSubagentsVisibly(thread.id, this.startupSubagentResumes, {
+                hasInterruptedSubagents: id => this.interruptedSubagentCandidates(id).length > 0,
+                markWorking: id => {
+                    state.working = true;
+                    databaseService.updateThread(id, { isGenerating: true });
+                    this.broadcastThreadSync('thread_generating', { id, isGenerating: true });
+                },
+                resume: (id, signal) => this.autoResumeInterruptedSubagents(id, signal),
+            });
+            if (stopped) {
+                // stopGeneration already settled the thread.
+                state.working = false;
+                console.log(`[StartupRecovery] Subagent resume of thread ${thread.id} stopped by the user; no recovery turn`);
+                return;
+            }
 
-                // Extract what the AI was doing
-                let taskContext = '';
-                if (lastAssistant) {
-                    const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
-                    const textParts = (msg.parts || [])
-                        .filter((p: Record<string, unknown>) => p.type === 'text')
-                        .map((p: Record<string, unknown>) => p.text)
-                        .join('\n');
-                    const toolParts = (msg.parts || [])
-                        .filter((p: Record<string, unknown>) => typeof p.type === 'string' && (p.type as string).startsWith('tool-'))
-                        .map((p: Record<string, unknown>) => {
-                            const name = (p.type as string).replace('tool-', '');
-                            const input = p.input ? JSON.stringify(p.input).substring(0, 200) : '';
-                            return `${name}: ${input}`;
-                        });
-                    if (textParts) taskContext += `Last message: ${textParts.substring(0, 300)}\n`;
-                    if (toolParts.length > 0) taskContext += `Last tools: ${toolParts.join('; ').substring(0, 300)}\n`;
-                }
+            // Only the newest message describes what was in flight (it may also be
+            // the user's own message when the first step never answered), so a
+            // single-row fetch suffices — no need to load the whole thread.
+            const newest = databaseService.getLastMessageByThreadId(thread.id);
+            const newestRole = newest ? (typeof newest.message === 'string' ? JSON.parse(newest.message) : newest.message).role : undefined;
+            const lastAssistant = newestRole === 'assistant' ? newest : undefined;
 
-                const recoveryMessage =
-                    resumedSubagents.length > 0
-                        ? `[System: The app was restarted mid-task. ${resumedSubagents.length} interrupted subagent(s) were automatically resumed from their saved transcripts and have finished — their results are now filled into the corresponding Task tool call(s) above. Continue the overall task using those results, and only redo the minimum still required.]`
-                        : `[System: The app was restarted while you were in the middle of a task. Your previous generation was interrupted.\n${taskContext}\nPlease review what you were doing and continue where you left off. Check the results of any interrupted tool calls — they may have partially completed. If the task is no longer relevant, just acknowledge the interruption.]`;
+            // Extract what the AI was doing
+            let taskContext = '';
+            if (lastAssistant) {
+                const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
+                const textParts = (msg.parts || [])
+                    .filter((p: Record<string, unknown>) => p.type === 'text')
+                    .map((p: Record<string, unknown>) => p.text)
+                    .join('\n');
+                const toolParts = (msg.parts || [])
+                    .filter((p: Record<string, unknown>) => typeof p.type === 'string' && (p.type as string).startsWith('tool-'))
+                    .map((p: Record<string, unknown>) => {
+                        const name = (p.type as string).replace('tool-', '');
+                        const input = p.input ? JSON.stringify(p.input).substring(0, 200) : '';
+                        return `${name}: ${input}`;
+                    });
+                if (textParts) taskContext += `Last message: ${textParts.substring(0, 300)}\n`;
+                if (toolParts.length > 0) taskContext += `Last tools: ${toolParts.join('; ').substring(0, 300)}\n`;
+            }
 
-                const outcome = await startRecoveryTurn(thread, recoveryMessage, {
-                    isBusy: id => this.threadBusy(id, 'recovery'),
-                    resolveModel: (id, preferred) => this.resolveAutomatedTurnModel(id, 'StartupRecovery', preferred),
-                    startTurn: (id, model, message) =>
-                        this.generateChatResponse(id, model, message, {
-                            source: 'recovery',
-                            userMessageMetadata: { source: 'recovery', automated: true },
-                        }),
-                });
-                if (outcome === 'started') console.log(`[StartupRecovery] Resuming interrupted task in thread: ${thread.id} ("${thread.title}")`);
-                else console.warn(`[StartupRecovery] Not resuming thread ${thread.id} ("${thread.title}"): ${outcome}`);
-            } catch (err) {
-                console.error(`[StartupRecovery] Failed to resume thread ${thread.id}:`, err);
+            const recoveryMessage =
+                resumedSubagents.length > 0
+                    ? `[System: The app was restarted mid-task. ${resumedSubagents.length} interrupted subagent(s) were automatically resumed from their saved transcripts and have finished — their results are now filled into the corresponding Task tool call(s) above. Continue the overall task using those results, and only redo the minimum still required.]`
+                    : `[System: The app was restarted while you were in the middle of a task. Your previous generation was interrupted.\n${taskContext}\nPlease review what you were doing and continue where you left off. Check the results of any interrupted tool calls — they may have partially completed. If the task is no longer relevant, just acknowledge the interruption.]`;
+
+            const outcome = await startRecoveryTurn(thread, recoveryMessage, {
+                isBusy: id => this.threadBusy(id, 'recovery'),
+                resolveModel: (id, preferred) => this.resolveAutomatedTurnModel(id, 'StartupRecovery', preferred),
+                startTurn: (id, model, message) =>
+                    this.generateChatResponse(id, model, message, {
+                        source: 'recovery',
+                        userMessageMetadata: { source: 'recovery', automated: true },
+                    }),
+            });
+            if (outcome === 'started') {
+                state.working = false; // the turn holds the thread now
+                console.log(`[StartupRecovery] Resuming interrupted task in thread: ${thread.id} ("${thread.title}")`);
+            } else console.warn(`[StartupRecovery] Not resuming thread ${thread.id} ("${thread.title}"): ${outcome}`);
+        } catch (err) {
+            console.error(`[StartupRecovery] Failed to resume thread ${thread.id}:`, err);
+        } finally {
+            // The subagent phase marked the thread working and no turn took it
+            // over: settle it (unless a turn the user started holds it now).
+            if (state.working && !this.threadBusy(thread.id, 'recovery settle')) {
+                databaseService.updateThread(thread.id, { isGenerating: false });
+                this.broadcastThreadSync('thread_generating', { id: thread.id, isGenerating: false, reason: 'reset' });
             }
         }
     }
@@ -31585,7 +31633,7 @@ ${memoryList}`;
      * original parent tool-call slot. Returns a plain outcome instead of writing
      * to an HTTP response so it can be invoked headlessly (e.g. on app restart).
      */
-    private async resumeSubagentTaskById(taskId: string): Promise<{ ok: true; task: Record<string, unknown> } | { ok: false; status: number; error: string }> {
+    private async resumeSubagentTaskById(taskId: string, abortSignal?: AbortSignal): Promise<{ ok: true; task: Record<string, unknown> } | { ok: false; status: number; error: string }> {
         let threadId: string | undefined;
         let parentMessageId: string | undefined;
         let parentToolCallId: string | undefined;
@@ -31755,6 +31803,7 @@ ${memoryList}`;
             const subagentRuntimeContext: SubagentRuntimeContext = {
                 threadId: resumeThreadId,
                 currentMessageId: resumeParentMessageId,
+                abortSignal,
                 broadcastSubagentEvent: (eventType: SubagentStreamEventType, payload: SubagentStreamPayload | SubagentMessageAddedPayload) => {
                     this.handleSubagentStreamEvent(resumeThreadId, eventType, payload);
                 },
@@ -31767,6 +31816,7 @@ ${memoryList}`;
                     threadId: resumeThreadId,
                     parentMessageId: resumeParentMessageId,
                     parentToolCallId: resumeParentToolCallId,
+                    abortSignal,
                     onStreamProgress: (eventType: SubagentStreamEventType, payload: SubagentStreamPayload | SubagentMessageAddedPayload) => {
                         this.handleSubagentStreamEvent(resumeThreadId, eventType, payload);
                     },
@@ -31839,6 +31889,21 @@ ${memoryList}`;
         return res.status(outcome.status).json({ error: outcome.error });
     }
 
+    /** The thread's subagents the restart cut off (stamped with taskManager's restart marker), not yet continued. */
+    private interruptedSubagentCandidates(threadId: string) {
+        const all = listTaskRecords();
+        // A task already continued by a resumed child must not be resumed again
+        // (its child carries the live transcript and is the real candidate).
+        const alreadyContinued = new Set(all.map(t => t.resumeFrom).filter(Boolean) as string[]);
+        return all.filter(
+            t =>
+                t.parentThreadId === threadId &&
+                !!t.parentToolCallId &&
+                t.result?.error === 'Process terminated on app restart' &&
+                !alreadyContinued.has(t.id)
+        );
+    }
+
     /**
      * Auto-resume subagents that were still running when the app was killed.
      * taskManager's startup cleanup stamps such tasks with the restart marker;
@@ -31847,23 +31912,15 @@ ${memoryList}`;
      * real subagent result instead of a dead "interrupted" error. Returns the ids
      * of the tasks that were successfully resumed.
      */
-    private async autoResumeInterruptedSubagents(threadId: string): Promise<string[]> {
-        const RESTART_MARKER = 'Process terminated on app restart';
+    private async autoResumeInterruptedSubagents(threadId: string, signal?: AbortSignal): Promise<string[]> {
         const resumed: string[] = [];
         try {
-            const { listTasks } = await import('./tools/taskManager');
-            const all = listTasks();
-            // A task already continued by a resumed child must not be resumed again
-            // (its child carries the live transcript and is the real candidate).
-            const alreadyContinued = new Set(all.map(t => t.resumeFrom).filter(Boolean) as string[]);
-            const candidates = all.filter(
-                t => t.parentThreadId === threadId && !!t.parentToolCallId && t.result?.error === RESTART_MARKER && !alreadyContinued.has(t.id)
-            );
+            const candidates = this.interruptedSubagentCandidates(threadId);
             for (const task of candidates) {
-                // Never fight a live generation on this thread.
-                if (this.genHas('startup recovery', threadId)) break;
+                // Stopped by the user, or never fight a live generation on this thread.
+                if (signal?.aborted || this.genHas('startup recovery', threadId)) break;
                 console.log(`[StartupRecovery] Auto-resuming interrupted subagent ${task.id} ("${task.description}") in thread ${threadId}`);
-                const outcome = await this.resumeSubagentTaskById(task.id);
+                const outcome = await this.resumeSubagentTaskById(task.id, signal);
                 if (outcome.ok) {
                     resumed.push(task.id);
                 } else {
