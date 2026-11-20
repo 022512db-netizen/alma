@@ -389,6 +389,7 @@ import { useGoToolAnalysis } from './go-tool-analysis';
 import { goTitleOn, scheduleTitleInGo, useGoTitle } from './go-title';
 import { generateSlugInGo, useGoSlug } from './go-slug';
 import { createSnapshotInGo, useGoSnapshot } from './go-snapshot';
+import { createAutoWorktreeInGo, useGoWorktree } from './go-worktree';
 import { generateImageInGo, useGoImageGen, type GoImageBranch } from './go-image-gen';
 import { gateSkillTool, searchableBuiltins, turnSkillAllow } from './turn-skill-gate';
 import { useGoSkillAnalysis } from './go-skill-analysis';
@@ -3367,6 +3368,10 @@ if (GO_SLUG_URL) useGoSlug(GO_SLUG_URL, GO_BRIDGE_SECRET);
 const GO_SNAPSHOT_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_SNAPSHOT_URL) || '';
 delete process.env.ALMA_GO_SNAPSHOT_URL;
 if (GO_SNAPSHOT_URL) useGoSnapshot(GO_SNAPSHOT_URL, GO_BRIDGE_SECRET);
+// Turn begin S3: Go makes a first turn's auto worktree.
+const GO_WORKTREE_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_WORKTREE_URL) || '';
+delete process.env.ALMA_GO_WORKTREE_URL;
+if (GO_WORKTREE_URL) useGoWorktree(GO_WORKTREE_URL, GO_BRIDGE_SECRET);
 // go-bridge(imagegen): image generation's provider call runs in Go (ALMA_NODE_IMAGE_GEN=1 keeps it here).
 const GO_IMAGE_GEN_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_IMAGE_GEN_URL) || '';
 delete process.env.ALMA_GO_IMAGE_GEN_URL;
@@ -24132,7 +24137,19 @@ ${memoryList}`;
             // Auto-worktrees are local-only for now: creating them would need
             // remote mkdir + dependency setup on the host. Remote threads work
             // directly in the project directory.
-            if (workspace && shouldCreateWorktree && isFirstMessage && !workspace.isWorktree && !workspace.remoteHostId) {
+            const autoWorktree = !!workspace && !!shouldCreateWorktree && isFirstMessage && !workspace.isWorktree && !workspace.remoteHostId;
+            // Turn begin S3: Go makes it when it can (go-worktree.ts).
+            const goWorktree =
+                autoWorktree && workspace
+                    ? await createAutoWorktreeInGo(
+                          threadId,
+                          workspace.id,
+                          userMessage ? this.extractTextFromUIMessage({ id: 'temp', role: userMessage.role, parts: userMessage.parts }) : ''
+                      )
+                    : undefined;
+            if (goWorktree) {
+                workspacePath = goWorktree.workspacePath;
+            } else if (workspace && shouldCreateWorktree && isFirstMessage && !workspace.isWorktree && !workspace.remoteHostId) {
                 // Auto-create a worktree for this thread
                 try {
                     const isGitRepo = await gitService.isGitRepo(workspace.path);

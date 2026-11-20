@@ -1,0 +1,120 @@
+== rename
+workspace_created keys: archivedAt,autoWorktree,autoWorktreeBaseBranch,createdAt,icon,id,isSession,isTemporary,isWorktree,name,parentWorkspaceId,path,pinnedReferences,prBaseBranch,prNumber,prState,prUrl,projectCard,projectConfig,remoteHostId,showInList,updatedAt,worktreeBranch
+path: ~/alma/worktrees/<project>/<wt>
+name: <project> (<wt>)
+worktreeBranch: <wt>
+isWorktree: true
+isTemporary: false
+showInList: true
+autoWorktree: false
+autoWorktreeBaseBranch: null
+remoteHostId: null
+worktree files: README.md fetched.txt
+worktree history: fetched < initial
+thread workspace: worktree
+branch requests: 1
+body: {"input":[{"content":"You are a helpful assistant that generates valid git branch names from user requests.\n\nAnalyze the user's message to understand what they want to do, then create a concise, descriptive branch name.\n\nRules for the branch name:\n1. Use only lowercase letters (a-z), numbers (0-9), and hyphens (-)\n2. No spaces, underscores, or special characters\n3. Must be 3-50 characters long\n4. Should be descriptive and capture the main task or topic from the user's request\n5. Use hyphens to separate words (kebab-case)\n6. If the message is in a non-English language (Chinese, Japanese, etc.), translate the meaning to English first, then create the branch name\n7. Focus on the core intent/task, ignore conversational fluff\n\nExamples:\n- \"帮我添加一个深色模式的切换按钮\" → \"add-dark-mode-toggle\"\n- \"Can you fix the authentication bug where users can't login?\" → \"fix-auth-login-bug\"\n- \"我想实现用户注册功能，包括邮箱验证\" → \"implement-user-registration\"\n- \"データベースのクエリを最適化してください\" → \"optimize-database-queries\"\n- \"Please refactor the payment module to use Stripe API\" → \"refactor-payment-stripe-api\"\n\nOutput ONLY the branch name, nothing else.","role":"system"},{"content":[{"text":"帮我添加深色模式 TAG","type":"input_text"}],"role":"user"}],"model":"mock-openai"}
+workspace_updated: name=<project> (add-dark-mode-TAG-toggle) worktreeBranch=add-dark-mode-TAG-toggle
+branch now: add-dark-mode-TAG-toggle
+== second-turn
+workspace_created: none
+thread workspace: the first case's worktree
+branch requests: 0
+== too-short
+workspace_created keys: archivedAt,autoWorktree,autoWorktreeBaseBranch,createdAt,icon,id,isSession,isTemporary,isWorktree,name,parentWorkspaceId,path,pinnedReferences,prBaseBranch,prNumber,prState,prUrl,projectCard,projectConfig,remoteHostId,showInList,updatedAt,worktreeBranch
+path: ~/alma/worktrees/<project>/<wt>
+name: <project> (<wt>)
+worktreeBranch: <wt>
+isWorktree: true
+isTemporary: false
+showInList: true
+autoWorktree: false
+autoWorktreeBaseBranch: null
+remoteHostId: null
+worktree files: README.md fetched.txt
+worktree history: fetched < initial
+thread workspace: worktree
+branch requests: 1
+body: {"input":[{"content":"You are a helpful assistant that generates valid git branch names from user requests.\n\nAnalyze the user's message to understand what they want to do, then create a concise, descriptive branch name.\n\nRules for the branch name:\n1. Use only lowercase letters (a-z), numbers (0-9), and hyphens (-)\n2. No spaces, underscores, or special characters\n3. Must be 3-50 characters long\n4. Should be descriptive and capture the main task or topic from the user's request\n5. Use hyphens to separate words (kebab-case)\n6. If the message is in a non-English language (Chinese, Japanese, etc.), translate the meaning to English first, then create the branch name\n7. Focus on the core intent/task, ignore conversational fluff\n\nExamples:\n- \"帮我添加一个深色模式的切换按钮\" → \"add-dark-mode-toggle\"\n- \"Can you fix the authentication bug where users can't login?\" → \"fix-auth-login-bug\"\n- \"我想实现用户注册功能，包括邮箱验证\" → \"implement-user-registration\"\n- \"データベースのクエリを最適化してください\" → \"optimize-database-queries\"\n- \"Please refactor the payment module to use Stripe API\" → \"refactor-payment-stripe-api\"\n\nOutput ONLY the branch name, nothing else.","role":"system"},{"content":[{"text":"short TAG","type":"input_text"}],"role":"user"}],"model":"mock-openai"}
+workspace_updated: none
+branch now: <wt>
+== error
+workspace_created keys: archivedAt,autoWorktree,autoWorktreeBaseBranch,createdAt,icon,id,isSession,isTemporary,isWorktree,name,parentWorkspaceId,path,pinnedReferences,prBaseBranch,prNumber,prState,prUrl,projectCard,projectConfig,remoteHostId,showInList,updatedAt,worktreeBranch
+path: ~/alma/worktrees/<project>/<wt>
+name: <project> (<wt>)
+worktreeBranch: <wt>
+isWorktree: true
+isTemporary: false
+showInList: true
+autoWorktree: false
+autoWorktreeBaseBranch: null
+remoteHostId: null
+worktree files: README.md fetched.txt
+worktree history: fetched < initial
+thread workspace: worktree
+branch requests: 1
+body: {"input":[{"content":"You are a helpful assistant that generates valid git branch names from user requests.\n\nAnalyze the user's message to understand what they want to do, then create a concise, descriptive branch name.\n\nRules for the branch name:\n1. Use only lowercase letters (a-z), numbers (0-9), and hyphens (-)\n2. No spaces, underscores, or special characters\n3. Must be 3-50 characters long\n4. Should be descriptive and capture the main task or topic from the user's request\n5. Use hyphens to separate words (kebab-case)\n6. If the message is in a non-English language (Chinese, Japanese, etc.), translate the meaning to English first, then create the branch name\n7. Focus on the core intent/task, ignore conversational fluff\n\nExamples:\n- \"帮我添加一个深色模式的切换按钮\" → \"add-dark-mode-toggle\"\n- \"Can you fix the authentication bug where users can't login?\" → \"fix-auth-login-bug\"\n- \"我想实现用户注册功能，包括邮箱验证\" → \"implement-user-registration\"\n- \"データベースのクエリを最適化してください\" → \"optimize-database-queries\"\n- \"Please refactor the payment module to use Stripe API\" → \"refactor-payment-stripe-api\"\n\nOutput ONLY the branch name, nothing else.","role":"system"},{"content":[{"text":"error TAG","type":"input_text"}],"role":"user"}],"model":"mock-openai"}
+workspace_updated: none
+branch now: <wt>
+== base-branch
+workspace_created keys: archivedAt,autoWorktree,autoWorktreeBaseBranch,createdAt,icon,id,isSession,isTemporary,isWorktree,name,parentWorkspaceId,path,pinnedReferences,prBaseBranch,prNumber,prState,prUrl,projectCard,projectConfig,remoteHostId,showInList,updatedAt,worktreeBranch
+path: ~/alma/worktrees/<project>/<wt>
+name: <project> (<wt>)
+worktreeBranch: <wt>
+isWorktree: true
+isTemporary: false
+showInList: true
+autoWorktree: false
+autoWorktreeBaseBranch: null
+remoteHostId: null
+worktree files: README.md dev.txt
+worktree history: dev < initial
+thread workspace: worktree
+branch requests: 1
+body: {"input":[{"content":"You are a helpful assistant that generates valid git branch names from user requests.\n\nAnalyze the user's message to understand what they want to do, then create a concise, descriptive branch name.\n\nRules for the branch name:\n1. Use only lowercase letters (a-z), numbers (0-9), and hyphens (-)\n2. No spaces, underscores, or special characters\n3. Must be 3-50 characters long\n4. Should be descriptive and capture the main task or topic from the user's request\n5. Use hyphens to separate words (kebab-case)\n6. If the message is in a non-English language (Chinese, Japanese, etc.), translate the meaning to English first, then create the branch name\n7. Focus on the core intent/task, ignore conversational fluff\n\nExamples:\n- \"帮我添加一个深色模式的切换按钮\" → \"add-dark-mode-toggle\"\n- \"Can you fix the authentication bug where users can't login?\" → \"fix-auth-login-bug\"\n- \"我想实现用户注册功能，包括邮箱验证\" → \"implement-user-registration\"\n- \"データベースのクエリを最適化してください\" → \"optimize-database-queries\"\n- \"Please refactor the payment module to use Stripe API\" → \"refactor-payment-stripe-api\"\n\nOutput ONLY the branch name, nothing else.","role":"system"},{"content":[{"text":"on dev TAG","type":"input_text"}],"role":"user"}],"model":"mock-openai"}
+workspace_updated: name=<project> (dev-work-TAG) worktreeBranch=dev-work-TAG
+branch now: dev-work-TAG
+== no-remote
+workspace_created keys: archivedAt,autoWorktree,autoWorktreeBaseBranch,createdAt,icon,id,isSession,isTemporary,isWorktree,name,parentWorkspaceId,path,pinnedReferences,prBaseBranch,prNumber,prState,prUrl,projectCard,projectConfig,remoteHostId,showInList,updatedAt,worktreeBranch
+path: ~/alma/worktrees/<project>/<wt>
+name: <project> (<wt>)
+worktreeBranch: <wt>
+isWorktree: true
+isTemporary: false
+showInList: true
+autoWorktree: false
+autoWorktreeBaseBranch: null
+remoteHostId: null
+worktree files: solo.txt
+worktree history: solo
+thread workspace: worktree
+branch requests: 1
+body: {"input":[{"content":"You are a helpful assistant that generates valid git branch names from user requests.\n\nAnalyze the user's message to understand what they want to do, then create a concise, descriptive branch name.\n\nRules for the branch name:\n1. Use only lowercase letters (a-z), numbers (0-9), and hyphens (-)\n2. No spaces, underscores, or special characters\n3. Must be 3-50 characters long\n4. Should be descriptive and capture the main task or topic from the user's request\n5. Use hyphens to separate words (kebab-case)\n6. If the message is in a non-English language (Chinese, Japanese, etc.), translate the meaning to English first, then create the branch name\n7. Focus on the core intent/task, ignore conversational fluff\n\nExamples:\n- \"帮我添加一个深色模式的切换按钮\" → \"add-dark-mode-toggle\"\n- \"Can you fix the authentication bug where users can't login?\" → \"fix-auth-login-bug\"\n- \"我想实现用户注册功能，包括邮箱验证\" → \"implement-user-registration\"\n- \"データベースのクエリを最適化してください\" → \"optimize-database-queries\"\n- \"Please refactor the payment module to use Stripe API\" → \"refactor-payment-stripe-api\"\n\nOutput ONLY the branch name, nothing else.","role":"system"},{"content":[{"text":"solo TAG","type":"input_text"}],"role":"user"}],"model":"mock-openai"}
+workspace_updated: name=<project> (solo-TAG) worktreeBranch=solo-TAG
+branch now: solo-TAG
+== not-git
+workspace_created: none
+thread workspace: parent
+branch requests: 0
+== thread-off
+workspace_created: none
+thread workspace: parent
+branch requests: 0
+== all-projects
+workspace_created keys: archivedAt,autoWorktree,autoWorktreeBaseBranch,createdAt,icon,id,isSession,isTemporary,isWorktree,name,parentWorkspaceId,path,pinnedReferences,prBaseBranch,prNumber,prState,prUrl,projectCard,projectConfig,remoteHostId,showInList,updatedAt,worktreeBranch
+path: ~/alma/worktrees/<project>/<wt>
+name: <project> (<wt>)
+worktreeBranch: <wt>
+isWorktree: true
+isTemporary: false
+showInList: true
+autoWorktree: false
+autoWorktreeBaseBranch: null
+remoteHostId: null
+worktree files: README.md fetched.txt
+worktree history: fetched < initial
+thread workspace: worktree
+branch requests: 1
+body: {"input":[{"content":"You are a helpful assistant that generates valid git branch names from user requests.\n\nAnalyze the user's message to understand what they want to do, then create a concise, descriptive branch name.\n\nRules for the branch name:\n1. Use only lowercase letters (a-z), numbers (0-9), and hyphens (-)\n2. No spaces, underscores, or special characters\n3. Must be 3-50 characters long\n4. Should be descriptive and capture the main task or topic from the user's request\n5. Use hyphens to separate words (kebab-case)\n6. If the message is in a non-English language (Chinese, Japanese, etc.), translate the meaning to English first, then create the branch name\n7. Focus on the core intent/task, ignore conversational fluff\n\nExamples:\n- \"帮我添加一个深色模式的切换按钮\" → \"add-dark-mode-toggle\"\n- \"Can you fix the authentication bug where users can't login?\" → \"fix-auth-login-bug\"\n- \"我想实现用户注册功能，包括邮箱验证\" → \"implement-user-registration\"\n- \"データベースのクエリを最適化してください\" → \"optimize-database-queries\"\n- \"Please refactor the payment module to use Stripe API\" → \"refactor-payment-stripe-api\"\n\nOutput ONLY the branch name, nothing else.","role":"system"},{"content":[{"text":"all TAG","type":"input_text"}],"role":"user"}],"model":"mock-openai"}
+workspace_updated: name=<project> (all-projects-TAG) worktreeBranch=all-projects-TAG
+branch now: all-projects-TAG

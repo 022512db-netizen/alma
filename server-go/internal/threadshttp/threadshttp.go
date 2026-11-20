@@ -107,6 +107,9 @@ type Service struct {
 	// Slugs (turn begin S1) generates a first turn's session-workspace
 	// slug; nil = Node does.
 	Slugs *toolgen.Service
+	// Worktrees (turn begin S3) makes a first turn's auto worktree; nil =
+	// Node does.
+	Worktrees *Worktrees
 	// Goals (go-bridge(goal)) runs a goal's end-of-turn evaluation; nil =
 	// it stays in Node.
 	Goals *Goals

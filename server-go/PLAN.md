@@ -15094,6 +15094,53 @@ with no Node work.
   and -race (snapshots, threadshttp) OK; vitest 181 (go-snapshot,
   go-turn-bridge, generation-registry, threadStateLedger); tsc 148.
 
+### S3: the auto worktree is Go's (2026-11-21, Node 1e16e852b)
+
+- **Shape.** Node's prepareTurn still decides that a turn gets an auto
+  worktree (thread `useWorktree` ?? project `autoWorktree` || Settings →
+  `general.autoWorktreeAll`; first message; not a worktree; not remote),
+  then asks Go (`POST /__alma_go/turn/worktree {threadId, workspaceId,
+  userText}`, `electron/go-worktree.ts`, handed `ALMA_GO_WORKTREE_URL`).
+  Go (`workspaces/autoworktree.go`, `depsetup.go`,
+  `threadshttp/turn_worktree.go`) does what Node's block did: isGitRepo, an
+  adjective-animal name, `~/alma/worktrees/<sanitized project>/<name>`,
+  fetchAndGetLatestRef (remote default branch, the project's base branch,
+  or HEAD without a remote), `git worktree add -b`, the dependency install
+  in the background, the workspaces row, the thread's workspaceId,
+  `workspace_created` + `thread_updated`, and in the background the tool
+  model's branch name (Node's instructions, ≥ 3 chars) → `git branch -m`,
+  the row's worktreeBranch/name, `workspace_updated`. It answers
+  `{workspacePath}` (the worktree, or the project's own path when it is not
+  a repository or a step failed — logged as Node's catch does) or
+  `{fallback}` before doing anything (bad body, no workspace, or a tool
+  model toolgen does not build while there is text to name the branch
+  from — a `plugin:` tool model stays Node's). threadshttp cannot import
+  workspaces (cycle through refs), so server.go injects Create/Rename
+  (`threadshttp.Worktrees`). Divergence: Go's exec finds `npm.cmd` on
+  Windows where Node's shell-less spawn fails.
+- **Kill switch.** `ALMA_NODE_GEN_WORKTREE=1` (or `ALMA_NODE_GEN_OWNER=1`,
+  `ALMA_NODE_GEN_REGISTRY=1`): Go does not hand Node the URL. go-proxy
+  mode (route group `turn-worktree` off) keeps it in Node too.
+- **Contract.** New golden `turn-worktree.golden.txt` (TestCtTurnWorktree,
+  recorded twice in node mode), against a local bare origin: a rename from
+  a quoted non-ASCII request; a second turn (no new worktree); a too-short
+  answer and a 400 (no rename); the project's base branch; no remote; not a
+  git repository; the thread's `useWorktree: false`; Settings →
+  autoWorktreeAll. Each case keeps the new row, the thread's workspace, the
+  worktree's files and history, the branch-name request body and the
+  rename. In go mode each worktree is made in Go (`[AutoWorktree] in Go`),
+  in every other mode none. Go unit tests `TestSanitizeWorkspaceName`,
+  `TestWorktreeName`, `TestDepProjectType`, `TestBranchFromAnswer`,
+  `TestServeWorktreeFallbacks`; vitest `go-worktree`.
+- **Validated:** (WSL; mac1 and mac2 were over their caps): wide set +
+  TestPlan go 79/79 ×3, 7 worktrees made in Go per run (the seven cases
+  that reach git), bridge calls 453–456; proxy 78/78, kill switch 79/79,
+  OWNER 79/79, none made in Go. DISAGREES 0 everywhere. Sabotage (the
+  row's name as `<project> [<name>]`) fails TestCtTurnWorktree on the
+  golden. vet (+ -tags contract) and -race (workspaces, threadshttp) OK;
+  vitest 184 (go-worktree, go-snapshot, go-turn-bridge,
+  generation-registry, threadStateLedger); tsc 148.
+
 ### What a Go turn still asks of Node (after F1, go mode, 2026-11-20)
 
 Counted with `ALMA_GO_BRIDGE_TRACE=1` (Node logs one `[GoBridge] call`

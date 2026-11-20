@@ -218,6 +218,7 @@ type Server struct {
 	titles     *threadshttp.Service // go-bridge(title): threadshttp.TitleSchedulePath
 	slugs      *threadshttp.Service // turn begin S1: threadshttp.SlugPath
 	snapshots  bool                 // turn begin S2: threadshttp.SnapshotPath
+	worktrees  *threadshttp.Service // turn begin S3: threadshttp.WorktreePath
 	goals      *threadshttp.Service // go-bridge(goal): threadshttp.GoalNodePath
 	imageGen   *threadshttp.Service // go-bridge(imagegen): threadshttp.ImageGenPath
 	memories   *memories.Service    // the turns' memory retrieval too (memories.RetrievalPath)
@@ -279,6 +280,11 @@ func New(cfg Config) *Server {
 		cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, threadshttp.GroupSnapshot, threadshttp.SnapshotEnv, cfg.PublicPort)
 	} else {
 		cfg.Child.Env = urlChildEnv(cfg.Child.Env, router.New("off"), threadshttp.GroupSnapshot, threadshttp.SnapshotEnv, cfg.PublicPort)
+	}
+	if threadshttp.WorktreeEnabled() { // ALMA_NODE_GEN_WORKTREE=1 keeps the auto worktree in Node
+		cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, threadshttp.GroupWorktree, threadshttp.WorktreeEnv, cfg.PublicPort)
+	} else {
+		cfg.Child.Env = urlChildEnv(cfg.Child.Env, router.New("off"), threadshttp.GroupWorktree, threadshttp.WorktreeEnv, cfg.PublicPort)
 	}
 	if threadshttp.GoalEnabled() { // ALMA_NODE_GOAL=1 keeps the goal evaluation in Node
 		cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, threadshttp.GroupGoal, threadshttp.GoalEnv, cfg.PublicPort)
@@ -597,6 +603,14 @@ func New(cfg Config) *Server {
 		s.slugs = ths
 	}
 	s.snapshots = threadshttp.SnapshotEnabled() && s.Registry.Enabled(threadshttp.GroupSnapshot)
+	if threadshttp.WorktreeEnabled() && s.Registry.Enabled(threadshttp.GroupWorktree) {
+		ths.Worktrees = &threadshttp.Worktrees{
+			Gen:    &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}},
+			Create: autoWorktree,
+			Rename: workspaces.RenameAutoWorktree,
+		}
+		s.worktrees = ths
+	}
 	if threadshttp.TitleEnabled() && s.Registry.Enabled(threadshttp.GroupTitle) {
 		ths.Titles = &threadshttp.Titles{Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}}
 		s.titles = ths
@@ -1272,6 +1286,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		threadshttp.ServeSnapshot(w, r)
 		return
 	}
+	if s.worktrees != nil && r.Method == http.MethodPost && r.URL.Path == threadshttp.WorktreePath && s.fromNode(r) {
+		s.openDB()
+		s.worktrees.ServeWorktree(w, r)
+		return
+	}
 	if s.goals != nil && r.Method == http.MethodPost && r.URL.Path == threadshttp.GoalNodePath && s.fromNode(r) {
 		s.openDB()
 		s.goals.ServeGoalNode(w, r)
@@ -1721,4 +1740,17 @@ func (s *Server) resolveTurnTask(ctx context.Context, in turns.TaskResolveInput)
 		out.Agent = &turns.TaskResolveAgent{ID: a.ID, Name: a.Name, ExecutionMode: a.ExecutionMode, ReasoningEffort: a.ReasoningEffort}
 	}
 	return out, "", nil
+}
+
+// autoWorktree adapts workspaces.CreateAutoWorktree to threadshttp's type
+// (turn begin S3).
+func autoWorktree(ctx context.Context, db *sql.DB, workspaceID string) (*threadshttp.AutoWorktree, error) {
+	aw, err := workspaces.CreateAutoWorktree(ctx, db, workspaceID)
+	if errors.Is(err, workspaces.ErrNoWorkspace) {
+		return nil, threadshttp.ErrNoWorkspace
+	}
+	if err != nil || aw == nil {
+		return nil, err
+	}
+	return &threadshttp.AutoWorktree{Workspace: aw.Workspace, ID: aw.ID, Path: aw.Path, Branch: aw.Branch, ParentName: aw.ParentName}, nil
 }
