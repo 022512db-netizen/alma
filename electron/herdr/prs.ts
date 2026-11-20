@@ -46,7 +46,7 @@ const defaultRun: Run = (cmd, args, cwd) =>
         );
     });
 
-const FIELDS = 'number,url,title,state,isDraft,headRefName,baseRefName,isCrossRepository,mergeable,reviewDecision,statusCheckRollup';
+const FIELDS = 'number,url,title,state,isDraft,headRefName,headRefOid,baseRefName,isCrossRepository,mergeable,reviewDecision,statusCheckRollup';
 
 /** A check run's or status context's state, folded to three. */
 function checkState(c: Record<string, unknown>): HerdrPRChecks {
@@ -76,6 +76,9 @@ export function rollUpChecks(rollup: unknown): HerdrPRChecks | null {
     return 'success';
 }
 
+/** The commit a PR's branch stood at on GitHub, kept off the object the clients get. */
+const heads = new WeakMap<HerdrPR, string>();
+
 /** `gh pr view --json` for branch, or null when it isn't this repo's PR for branch. */
 export function parsePR(json: string, branch: string): HerdrPR | null {
     let d: Record<string, unknown>;
@@ -88,7 +91,7 @@ export function parsePR(json: string, branch: string): HerdrPR | null {
     // gh matches a branch name against forks' heads too; only ours count.
     if (d.isCrossRepository === true || d.headRefName !== branch) return null;
     const state = d.state === 'MERGED' || d.state === 'CLOSED' ? d.state : 'OPEN';
-    return {
+    const pr: HerdrPR = {
         number: d.number,
         url: d.url,
         title: typeof d.title === 'string' ? d.title : '',
@@ -100,6 +103,8 @@ export function parsePR(json: string, branch: string): HerdrPR | null {
         mergeable: typeof d.mergeable === 'string' ? d.mergeable : 'UNKNOWN',
         review: typeof d.reviewDecision === 'string' && d.reviewDecision ? d.reviewDecision : null,
     };
+    if (typeof d.headRefOid === 'string' && d.headRefOid) heads.set(pr, d.headRefOid);
+    return pr;
 }
 
 interface Entry {
@@ -153,6 +158,27 @@ export class HerdrPRs {
     }
 
     async forFolder(cwd: string): Promise<HerdrPR | null> {
+        const pr = await this.lookupFolder(cwd);
+        return pr && (await this.stillOn(cwd, pr)) ? pr : null;
+    }
+
+    /**
+     * A merged or closed PR belongs to the folder only while it still stands
+     * at the PR's last commit. A long-lived branch goes on after its PR is
+     * merged (a main checkout kept on it): every agent in that folder wore
+     * the old PR's number for weeks.
+     */
+    private async stillOn(cwd: string, pr: HerdrPR): Promise<boolean> {
+        const head = heads.get(pr);
+        if (pr.state === 'OPEN' || !head) return true;
+        const at = await this.run('git', ['rev-parse', 'HEAD'], cwd).then(
+            s => s.trim(),
+            () => ''
+        );
+        return !at || at === head;
+    }
+
+    private async lookupFolder(cwd: string): Promise<HerdrPR | null> {
         const branch = await this.branchOf(cwd);
         if (!branch) return null;
         const key = cwd + '\0' + branch;

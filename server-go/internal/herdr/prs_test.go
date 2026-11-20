@@ -43,7 +43,8 @@ type fakeGit struct {
 	repo     string
 	merge    error
 	calls    []string
-	gate     chan struct{} // when set, gh pr view waits on it
+	gate     chan struct{}     // when set, gh pr view waits on it
+	commits  map[string]string // git rev-parse HEAD by folder; "c0" when unset
 }
 
 func (f *fakeGit) run(_ context.Context, cmd string, args []string, cwd string) (string, error) {
@@ -52,6 +53,14 @@ func (f *fakeGit) run(_ context.Context, cmd string, args []string, cwd string) 
 	gate := f.gate
 	f.mu.Unlock()
 	switch {
+	case cmd == "git" && args[0] == "rev-parse" && args[1] == "HEAD":
+		f.mu.Lock()
+		at, ok := f.commits[cwd]
+		f.mu.Unlock()
+		if !ok {
+			at = "c0"
+		}
+		return at + "\n", nil
 	case cmd == "git" && args[0] == "rev-parse":
 		f.mu.Lock()
 		b, ok := f.branches[cwd]
@@ -115,6 +124,30 @@ func TestPRsForPanes(t *testing.T) {
 	}
 	if c := f.ghCalls()[0]; !strings.Contains(c, "pr view ") || !strings.Contains(c, "--json "+prFields) {
 		t.Fatalf("gh call %q", c)
+	}
+}
+
+// A merged PR goes once the folder has moved past its last commit (a
+// long-lived branch kept on after its PR merged); an open one stays.
+func TestPRsStaleMerged(t *testing.T) {
+	f := &fakeGit{
+		branches: map[string]string{"/a": "fix-it", "/b": "fix-it", "/c": "fix-it"},
+		gh: map[string]any{
+			"/a": prJSON(map[string]any{"state": "MERGED", "headRefOid": "tip"}),
+			"/b": prJSON(map[string]any{"state": "MERGED", "headRefOid": "tip"}),
+			"/c": prJSON(map[string]any{"state": "OPEN", "headRefOid": "tip"}),
+		},
+		commits: map[string]string{"/a": "tip", "/b": "later"},
+	}
+	c := &prCache{run: f.run}
+	out := c.forPanes(context.Background(), []paneCwd{{"p1", "/a"}, {"p2", "/b"}, {"p3", "/c"}})
+	wantJSON(t, out.Keys(), `["p1","p3"]`)
+	wantJSON(t, out.Val("p1"), `{"number":12,"url":"https://github.com/o/r/pull/12","title":"Fix it","state":"MERGED","draft":false,"branch":"fix-it","base":"main","checks":"success","mergeable":"MERGEABLE","review":null}`)
+	f.mu.Lock()
+	f.commits["/a"] = "next"
+	f.mu.Unlock()
+	if pr := c.forFolder(context.Background(), "/a"); pr != nil {
+		t.Fatalf("still on #%v after a new commit", pr.number)
 	}
 }
 

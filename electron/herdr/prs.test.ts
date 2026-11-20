@@ -18,9 +18,10 @@ const prJSON = (o: Record<string, unknown> = {}) =>
     });
 
 /** A fake git + gh: branches by folder, gh answers by folder. */
-function fake(branches: Record<string, string>, gh: Record<string, string | Error>, calls: string[] = []): Run {
+function fake(branches: Record<string, string>, gh: Record<string, string | Error>, calls: string[] = [], commits: Record<string, string> = {}): Run {
     return async (cmd, args, cwd) => {
         calls.push(`${cmd} ${args.join(' ')} @${cwd}`);
+        if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === 'HEAD') return (commits[cwd] ?? 'c0') + '\n';
         if (cmd === 'git' && args[0] === 'rev-parse') {
             if (!(cwd in branches)) throw new Error('fatal: not a git repository');
             return branches[cwd] + '\n';
@@ -149,5 +150,26 @@ describe('HerdrPRs', () => {
         expect(calls).toContain('gh pr merge 12 --squash @/a');
         gh['/a'] = prJSON({ state: 'MERGED' });
         expect(await prs.merge('/a', 12)).toEqual({ ok: false, error: 'PR #12 is already merged.' });
+    });
+    it('drops a merged PR once the folder has gone past it, keeps one it still stands on', async () => {
+        const commits: Record<string, string> = { '/a': 'tip', '/b': 'later' };
+        const gh = {
+            '/a': prJSON({ state: 'MERGED', headRefOid: 'tip' }),
+            '/b': prJSON({ state: 'MERGED', headRefOid: 'tip' }),
+            '/c': prJSON({ state: 'OPEN', headRefOid: 'tip' }),
+        };
+        const prs = new HerdrPRs(fake({ '/a': 'fix-it', '/b': 'fix-it', '/c': 'fix-it' }, gh, [], commits));
+        const out = await prs.forPanes([
+            { pane: 'p1', cwd: '/a' },
+            { pane: 'p2', cwd: '/b' },
+            { pane: 'p3', cwd: '/c' },
+        ]);
+        // /b is a long-lived branch that went on after its PR merged; an
+        // open PR shows whatever the local commit is (unpushed work).
+        expect(Object.keys(out).sort()).toEqual(['p1', 'p3']);
+        expect(out.p1).not.toHaveProperty('head');
+        // A new commit on /a: the merged PR goes from the cached answer too.
+        commits['/a'] = 'next';
+        expect(await prs.forFolder('/a')).toBeNull();
     });
 });

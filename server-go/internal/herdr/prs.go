@@ -56,6 +56,7 @@ type herdrPR struct {
 	checks    string // "" for null
 	mergeable string
 	review    string // "" for null
+	head      string // headRefOid: the commit the branch stood at on GitHub; not sent
 }
 
 func (p *herdrPR) object() *jsonx.Object {
@@ -73,7 +74,7 @@ func (p *herdrPR) object() *jsonx.Object {
 	return o
 }
 
-const prFields = "number,url,title,state,isDraft,headRefName,baseRefName,isCrossRepository,mergeable,reviewDecision,statusCheckRollup"
+const prFields = "number,url,title,state,isDraft,headRefName,headRefOid,baseRefName,isCrossRepository,mergeable,reviewDecision,statusCheckRollup"
 
 // checkState is checkState: a check run's or status context's state.
 func checkState(c *jsonx.Object) string {
@@ -167,6 +168,7 @@ func parsePR(text, branch string) *herdrPR {
 		p.mergeable = m
 	}
 	p.review, _ = d.Val("reviewDecision").(string)
+	p.head, _ = d.Val("headRefOid").(string)
 	return p
 }
 
@@ -342,6 +344,30 @@ func (c *prCache) forget(cwd string) {
 }
 
 func (c *prCache) forFolder(ctx context.Context, cwd string) *herdrPR {
+	pr := c.lookupFolder(ctx, cwd)
+	if pr == nil || !c.stillOn(ctx, cwd, pr) {
+		return nil
+	}
+	return pr
+}
+
+// stillOn is stillOn: a merged or closed PR belongs to the folder only while
+// it still stands at the PR's last commit. A long-lived branch goes on after
+// its PR is merged (a main checkout kept on it): every agent in that folder
+// wore the old PR's number for weeks.
+func (c *prCache) stillOn(ctx context.Context, cwd string, pr *herdrPR) bool {
+	if pr.state == "OPEN" || pr.head == "" {
+		return true
+	}
+	out, err := c.run(ctx, "git", []string{"rev-parse", "HEAD"}, cwd)
+	if err != nil {
+		return true
+	}
+	at := jsonx.TrimJS(out)
+	return at == "" || at == pr.head
+}
+
+func (c *prCache) lookupFolder(ctx context.Context, cwd string) *herdrPR {
 	c.init()
 	branch := c.branchOf(ctx, cwd)
 	if branch == "" {
