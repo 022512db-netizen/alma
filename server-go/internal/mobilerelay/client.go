@@ -199,6 +199,7 @@ type Client struct {
 	localSockets map[string]*localSocket
 	responders   map[string]*Responder
 	bodies       map[string]*streamedBody
+	traffic      *trafficMeter
 }
 
 // NewClient returns a stopped client.
@@ -207,12 +208,14 @@ func NewClient(cfg ClientConfig) *Client {
 }
 
 func newClient(cfg ClientConfig, t timing) *Client {
-	return &Client{
+	c := &Client{
 		cfg: cfg, t: t, state: "stopped", stopped: true, reconnectDelay: t.reconnectMin, proto: 1,
 		streamWindow: math.Inf(1), unacked: map[string]float64{}, creditWake: map[string]chan struct{}{},
 		httpAborts: map[string]*inflight{}, localSockets: map[string]*localSocket{},
 		responders: map[string]*Responder{}, bodies: map[string]*streamedBody{},
 	}
+	c.traffic = newTrafficMeter(c.log)
+	return c
 }
 
 func nowMs() int64 { return time.Now().UnixMilli() }
@@ -968,6 +971,7 @@ func (c *Client) openE2EResponderLocked(id string) {
 		// A tunneled socket is not read while the tunnel's stream is out of credit.
 		Hold:    func(ctx context.Context) { c.waitForCredit(ctx, id) },
 		OnError: func(msg string) { c.log("error", "E2E tunnel error:", msg) },
+		Traffic: c.traffic,
 	})
 	c.responders[id] = r
 	// The tunnel is ready at once: the relay then flushes the phone's
@@ -1058,6 +1062,7 @@ func (c *Client) openHTTPRequestLocked(req *jsonx.Object) func() {
 				if live {
 					c.sendHTTPChunkLocked(rawID, append([]byte(nil), buf[:n]...))
 				}
+				c.traffic.http(method, path, n)
 				c.mu.Unlock()
 				if !live {
 					return
@@ -1135,6 +1140,7 @@ func (c *Client) openSocketLocked(id, path string) {
 				return
 			}
 			c.sendSocketMessage(id, data, typ == websocket.MessageText)
+			c.traffic.socket(path, data, typ == websocket.MessageText)
 			// Not read again while this stream is out of credit (protocol 3).
 			c.waitForCredit(s.ctx, id)
 		}

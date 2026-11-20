@@ -46,6 +46,8 @@ type ResponderConfig struct {
 	// stream has credit); called after each of its messages went out.
 	Hold    func(ctx context.Context)
 	OnError func(message string)
+	// Traffic sums what goes to the phone per stream (nil: not counted).
+	Traffic *trafficMeter
 }
 
 // Responder is RelayE2EResponder.
@@ -366,6 +368,7 @@ func (r *Responder) openHTTPRequestLocked(req *jsonx.Object) func() {
 				}
 				r.mu.Unlock()
 				r.session.SendFrame(frameOf("t", "hchunk", "id", rawID, "b", append([]byte(nil), buf[:n]...)))
+				r.cfg.Traffic.http(method, path, n)
 			}
 			if rerr == io.EOF {
 				break
@@ -470,6 +473,7 @@ func (r *Responder) openSocket(id, path string) {
 			} else {
 				r.send(frameOf("t", "wmsg", "id", id, "b", data))
 			}
+			r.cfg.Traffic.socket(path, data, typ == websocket.MessageText)
 			if r.cfg.Hold != nil {
 				r.cfg.Hold(s.ctx)
 			}
