@@ -803,6 +803,8 @@ func (t *turn) run() {
 		req.CapturedError = capturedErr
 		outcome.UsageRecordByGo = usageRecordInGo() && t.r.DB != nil && t.r.DB() != nil
 		outcome.ArchiveByGo = t.r.archiver() != nil
+		// Lifecycle slice D2 (endstate.go).
+		outcome.EndStateByGo = t.endStateByGo()
 	}
 	// Only an error path reads turn.lastSentModelMessages
 	// (thinkingBindingRejectionError).
@@ -826,6 +828,9 @@ func (t *turn) run() {
 	}
 	resp, err := t.r.Bridge.TurnFinish(ctx, req)
 	t.closeFinalizeWindow()
+	if err == nil && resp.EndState != "" {
+		t.writeEndState(resp.EndState)
+	}
 	t.finishUsageRecord(outcome, resp, err)
 	t.finishArchive(outcome, resp, err)
 	switch {

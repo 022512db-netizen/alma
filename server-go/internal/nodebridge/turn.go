@@ -574,6 +574,10 @@ type TurnOutcome struct {
 	TurnEndReasonTraced bool    `json:"turnEndReasonTraced,omitempty"`
 	// FinalizeByGo (turn-finalize): Go wrote finalizeTurn's row update.
 	FinalizeByGo *TurnFinalizeByGo `json:"finalizeByGo,omitempty"`
+	// EndStateByGo (lifecycle slice D2): Go writes the end state
+	// (isGenerating false, the bare thread_generating false) when the finish
+	// answers EndState; finalizeTurn leaves it to Go.
+	EndStateByGo bool `json:"endStateByGo,omitempty"`
 }
 
 // TurnError is a failed attempt as Node's error path classifies it.
@@ -752,6 +756,18 @@ type TurnFinishResponse struct {
 	ErrorType    string   `json:"errorType,omitempty"`
 	IsTimeout    bool     `json:"isTimeout,omitempty"`
 	Stopped      bool     `json:"stopped,omitempty"`
+	// Lifecycle slice D2 (EndStateByGo): finalizeTurn left the end state to
+	// Go under this id; Node holds the thread's stops and new turns until
+	// /turn/end-state.
+	EndState string `json:"endState,omitempty"`
+}
+
+// TurnEndStateRequest (lifecycle slice D2) reports the end state Go wrote:
+// Written = isGenerating false and thread_generating false are out (false:
+// Node writes them).
+type TurnEndStateRequest struct {
+	ID      string `json:"id"`
+	Written bool   `json:"written"`
 }
 
 // TurnBroadcast is one thread-sync broadcast ({type, data}).
@@ -1118,6 +1134,14 @@ func (c *Client) TurnRetry(ctx context.Context, req TurnRetryRequest) (*TurnRetr
 		return nil, err
 	}
 	return &out, nil
+}
+
+// TurnEndState ends the finish Go wrote the end state of (lifecycle slice D2).
+func (c *Client) TurnEndState(ctx context.Context, req TurnEndStateRequest) error {
+	var out struct {
+		OK bool `json:"ok"`
+	}
+	return c.callJSON(ctx, "/__alma_go/turn/end-state", req, &out)
 }
 
 // TurnRow runs one assistant-row operation in Node.

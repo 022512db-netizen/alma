@@ -5,6 +5,7 @@ package contract
 import (
 	"encoding/json"
 	"net/http"
+	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -26,6 +27,11 @@ import (
 // moves: generation_completed's keys and usage, generation_error's payload
 // (stack, thread, provider and tag normalized), and the context usage the
 // finish broadcasts (distinct totalTokens/contextWindow pairs).
+
+// lifecycleD2InGo: a Go turn's finish leaves its end state to Go.
+func lifecycleD2InGo() bool {
+	return b24Turns() && os.Getenv("ALMA_NODE_TURN_END_STATE") != "1" && os.Getenv("ALMA_NODE_TURN_FINISH") != "1"
+}
 
 // lcdUsage fixes the mock's token counts (by default derived from the
 // prompt's length, which moves by a token between runs).
@@ -140,6 +146,15 @@ func TestCtLifecycleFinishNormal(t *testing.T) {
 	// route: WS /ws/threads
 	mark := generate(t, ws, r.tid, model, r.tag)
 	r.finish(t, llm, mark, "normal finish")
+	// Lifecycle slice D2: the end state is Go's (same broadcasts, same order).
+	if b24HasLog(t) {
+		needle := "[turn-finish] thread " + r.tid + ": end state written by Go"
+		if lifecycleD2InGo() {
+			eventually(t, 10*time.Second, "end state written by Go", func() bool { return b27Count(t, from, needle) == 1 })
+		} else if k := b27Count(t, from, needle); k != 0 {
+			t.Errorf("thread %s: %d %q line(s) with the end state left to Node", r.tid, k, needle)
+		}
+	}
 	b31NoWarn(t, from, r.tid)
 	goldenCompare(t, "lifecycle-finish-normal.golden.txt", r.lines)
 	b28Clean(t)

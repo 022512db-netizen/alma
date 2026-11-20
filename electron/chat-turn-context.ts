@@ -317,6 +317,14 @@ export interface StreamTurnOutcome {
      * wrote the row, which finalizeTurn reads back for message_updated.
      */
     finalizeByGo?: { written: boolean };
+    /**
+     * Lifecycle slice D2: the Go turn writes the end state (isGenerating:false
+     * and the bare `thread_generating:false`) itself. finalizeTurn still makes
+     * the takeover check and Node's in-memory cleanup in its tick, and sets
+     * `deferred` instead of writing; the finish holds the thread's stops and
+     * new turns until Go's /turn/end-state.
+     */
+    endStateByGo?: { deferred: boolean };
 }
 
 /**

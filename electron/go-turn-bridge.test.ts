@@ -782,6 +782,7 @@ describe('GoTurnBridge', () => {
             '/__alma_go/turn/ptc',
             '/__alma_go/turn/finish',
             '/__alma_go/turn/retry',
+            '/__alma_go/turn/end-state',
             '/__alma_go/turn/finalize',
             '/__alma_go/turn/broadcast-side-effects',
             '/__alma_go/turn/row',
@@ -2006,6 +2007,97 @@ describe('goTurnCustomHeadersBlocks (#7)', () => {
                 expect([raw, custom]).toEqual([raw, want]);
             }
         }
+    });
+});
+
+describe('GoTurnBridge: lifecycle slice D2 (Go writes the end state)', () => {
+    const outcome = { messageStorageId: 't1--m1', uiMessageId: 'm1', allSteps: [], endStateByGo: true };
+    function endHarness(over: Partial<GoTurnHost> = {}) {
+        const written: string[] = [];
+        const h = makeHarness({
+            tools: echoTools(),
+            // finalizeTurn found the turn still owning its thread.
+            finalizeTurn: (...args) => {
+                h.calls.finalizeTurn.push(args);
+                const o = args[3] as StreamTurnOutcome;
+                if (o.endStateByGo) o.endStateByGo.deferred = true;
+            },
+            writeEndState: threadId => written.push(threadId),
+            ...over,
+        });
+        return { h, written };
+    }
+
+    it("holds the thread's stops and new turns until Go's end state, then settles", async () => {
+        const { h, written } = endHarness();
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        const fin = (await h.bridge.finish({ turnId: prep.turnId, outcome })).body as any;
+        expect(fin).toEqual({ ok: true, endState: expect.any(String) });
+        expect((h.calls.finalizeTurn[0][3] as StreamTurnOutcome).endStateByGo).toEqual({ deferred: true });
+        expect(h.calls.settleTurnEnd).toHaveLength(0);
+        const tail = h.bridge.stopGate('t1');
+        expect(tail).toBeInstanceOf(Promise);
+        let done = false;
+        void tail!.then(() => (done = true));
+        await flush();
+        await new Promise(r => setImmediate(r));
+        expect(done).toBe(false);
+        const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+        expect((await h.bridge.endState({ id: fin.endState, written: true })).body).toEqual({ ok: true });
+        log.mockRestore();
+        expect(written).toEqual([]);
+        expect(h.calls.settleTurnEnd).toHaveLength(1);
+        await new Promise(r => setImmediate(r));
+        await flush();
+        expect(done).toBe(true);
+        expect(h.bridge.stopGate('t1')).toBeUndefined();
+        expect((await h.bridge.endState({ id: fin.endState, written: true })).status).toBe(404);
+    });
+
+    it('Node writes what Go could not; a call that never comes is written after the hold', async () => {
+        const a = endHarness();
+        const p1 = (await a.h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        const f1 = (await a.h.bridge.finish({ turnId: p1.turnId, outcome })).body as any;
+        await a.h.bridge.endState({ id: f1.endState, written: false });
+        expect(a.written).toEqual(['t1']);
+        expect(a.h.calls.settleTurnEnd).toHaveLength(1);
+
+        vi.useFakeTimers();
+        try {
+            const b = endHarness();
+            const p2 = (await b.h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+            await b.h.bridge.finish({ turnId: p2.turnId, outcome });
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+            vi.advanceTimersByTime(10_001);
+            warn.mockRestore();
+            expect(b.written).toEqual(['t1']);
+            expect(b.h.calls.settleTurnEnd).toHaveLength(1);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('a turn another generation took over, or a host without writeEndState, settles at once', async () => {
+        const a0: any[] = [];
+        const a = endHarness({ finalizeTurn: (...args) => void a0.push(args) });
+        const p1 = (await a.h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        expect((await a.h.bridge.finish({ turnId: p1.turnId, outcome })).body).toEqual({ ok: true });
+        expect(a.h.calls.settleTurnEnd).toHaveLength(1);
+
+        const b = endHarness({ writeEndState: undefined });
+        const p2 = (await b.h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        expect((await b.h.bridge.finish({ turnId: p2.turnId, outcome })).body).toEqual({ ok: true });
+        expect((b.h.calls.finalizeTurn[0][3] as StreamTurnOutcome).endStateByGo).toBeUndefined();
+        expect(b.h.calls.settleTurnEnd).toHaveLength(1);
+    });
+
+    it('dispose writes a pending end state in Node', async () => {
+        const { h, written } = endHarness();
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        await h.bridge.finish({ turnId: prep.turnId, outcome });
+        h.bridge.dispose();
+        expect(written).toEqual(['t1']);
+        expect(h.calls.settleTurnEnd).toHaveLength(1);
     });
 });
 

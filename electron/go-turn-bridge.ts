@@ -279,6 +279,12 @@ export interface GoTurnHost {
      * at the finish (after a fence), for the mirror compare.
      */
     settleTurnEnd(turn: TurnContext, go?: { steerQueue?: string[] }): void;
+    /**
+     * Lifecycle slice D2: finalizeTurn's end-state writes (isGenerating:false,
+     * the bare thread_generating:false) for a finish Go was to write and did
+     * not. Without it a Go turn's end state stays Node's.
+     */
+    writeEndState?(threadId: string): void;
     /** The per-thread contexts a stopped turn leaves behind (only when no newer turn owns the thread). `reason` names a watchdog abort (B4). */
     releaseStoppedTurn(turn: TurnContext, attempt: TurnAttempt, reason?: string): void;
     /** Whether this turn still owns its thread (activeGenerations points at its controller). */
@@ -410,7 +416,20 @@ interface BridgedTurn {
     stopGateP?: Promise<void>;
     /** Lifecycle slice D1: begin's hooks (a retry's next attempt starts with them). */
     hooks: GoTurnBeginHooks;
+    /** Lifecycle slice D2: the finish's tail stays open until Go's /turn/end-state. */
+    endHeld?: boolean;
 }
+
+/** Lifecycle slice D2: a finish whose end state Go writes (/turn/end-state). */
+interface PendingEnd {
+    id: string;
+    bt: BridgedTurn;
+    steerQueue: string[] | undefined;
+    timer: ReturnType<typeof setTimeout> | null;
+}
+
+/** Lifecycle slice D2: how long a finish waits for Go's end state before Node writes it (under FINALIZE_HOLD_MS). */
+const END_STATE_HOLD_MS = 10_000;
 
 /** C3: a compaction parked on the summary call Go makes. */
 interface PendingSummary {
@@ -777,6 +796,7 @@ export function deserializeOutcome(raw: Record<string, unknown>, perfOffsetMs: n
         ...(raw.finalizeByGo && typeof raw.finalizeByGo === 'object'
             ? { finalizeByGo: { written: (raw.finalizeByGo as Record<string, unknown>).written === true } }
             : {}),
+        ...(raw.endStateByGo === true ? { endStateByGo: { deferred: false } } : {}),
         ...(raw.traceByGo === true
             ? {
                   traceByGo: true,
@@ -1026,6 +1046,8 @@ export class GoTurnBridge {
     private readonly finalizingThreads = new Map<string, Promise<void>>();
     /** Lifecycle slice D1: Go retries between a failed attempt's finish and the next attempt. */
     private readonly retries = new Map<string, PendingRetry>();
+    /** Lifecycle slice D2: finishes waiting for Go's end state. */
+    private readonly ends = new Map<string, PendingEnd>();
     private readonly idleTimeoutMs: number;
     private readonly abortedGraceMs: number;
 
@@ -1736,8 +1758,9 @@ export class GoTurnBridge {
         try {
             return await this.finishTurn(bt, body);
         } finally {
-            // A stop the finalize window deferred lands now, as one just after the finish.
-            bt.endFinalizing?.();
+            // A stop the finalize window deferred lands now, as one just after the finish
+            // (lifecycle slice D2: after Go's end state, when Go writes it).
+            if (!bt.endHeld) bt.endFinalizing?.();
         }
     }
 
@@ -1902,12 +1925,16 @@ export class GoTurnBridge {
         // B4: prepareStep's thinking-binding state (thinkingBindingRejectionError reads both).
         if (body.thinkingDisabled === true) turn.thinkingDisabledForGeneration = true;
         if (Array.isArray(body.lastSentModelMessages)) turn.lastSentModelMessages = body.lastSentModelMessages as ModelMessage[];
+        let endDeferred = false;
         if (isRecord(body.outcome)) {
             const outcome = deserializeOutcome(body.outcome, bt.perfOffsetMs);
             if (outcome.messageStorageId) attempt.messageStorageId = outcome.messageStorageId;
             else outcome.messageStorageId = attempt.messageStorageId ?? '';
+            // Lifecycle slice D2: only with Node's own write to fall back on.
+            if (!this.host.writeEndState) delete outcome.endStateByGo;
             try {
                 await this.host.runInTurnContext(turn, attempt, prepared, async () => this.host.finalizeTurn(turn, attempt, prepared, outcome));
+                endDeferred = outcome.endStateByGo?.deferred === true;
             } catch (error) {
                 // executeGeneration: a throw from finalize goes to the error path.
                 failure = error;
@@ -1934,11 +1961,55 @@ export class GoTurnBridge {
                 return { status: 200, body: { ok: true, adopted: true } };
             }
         }
-        this.host.settleTurnEnd(
-            turn,
-            Array.isArray(body.steerQueue) ? { steerQueue: body.steerQueue.filter((x): x is string => typeof x === 'string') } : undefined
-        );
+        const steerQueue = Array.isArray(body.steerQueue) ? body.steerQueue.filter((x): x is string => typeof x === 'string') : undefined;
+        if (endDeferred) return this.deferEndState(bt, steerQueue);
+        this.host.settleTurnEnd(turn, steerQueue ? { steerQueue } : undefined);
         return { status: 200, body: { ok: true } };
+    }
+
+    /**
+     * Lifecycle slice D2: finalizeTurn found the turn still owning its thread
+     * and made Node's in-memory cleanup; the end state's writes are Go's. Until
+     * Go's /turn/end-state the finish's tail stays open: every stop of the
+     * thread, and every new turn or steer on it (prepareTurn and
+     * generate_response wait on stopGate), lands after the end state, as after
+     * Node's one tick. settleTurnEnd runs then (its safety net reads the
+     * thread's isGenerating). Go not calling in END_STATE_HOLD_MS: Node writes it.
+     */
+    private deferEndState(bt: BridgedTurn, steerQueue: string[] | undefined): BridgeResponse {
+        if (!bt.endFinalizing) this.openFinishTail(bt);
+        bt.endHeld = true;
+        const rec: PendingEnd = { id: crypto.randomUUID(), bt, steerQueue, timer: null };
+        rec.timer = setTimeout(() => {
+            if (this.ends.get(rec.id) !== rec) return;
+            console.warn(`[GoTurn] turn ${bt.id} (thread ${bt.turn.threadId}): no end state from Go in ${END_STATE_HOLD_MS}ms — Node writes it`);
+            this.settleEnd(rec, false);
+        }, END_STATE_HOLD_MS);
+        rec.timer.unref?.();
+        this.ends.set(rec.id, rec);
+        return { status: 200, body: { ok: true, endState: rec.id } };
+    }
+
+    /** Lifecycle slice D2: /turn/end-state {id, written} — Go wrote (or could not write) the end state. */
+    endState(body: unknown): BridgeResponse {
+        if (!isRecord(body) || typeof body.id !== 'string') return { status: 400, body: { error: 'id is required' } };
+        const rec = this.ends.get(body.id);
+        if (!rec) return { status: 404, body: { error: 'unknown end state' } };
+        this.settleEnd(rec, body.written === true);
+        return { status: 200, body: { ok: true } };
+    }
+
+    private settleEnd(rec: PendingEnd, written: boolean): void {
+        if (rec.timer) clearTimeout(rec.timer);
+        rec.timer = null;
+        this.ends.delete(rec.id);
+        const { bt } = rec;
+        const { threadId } = bt.turn;
+        if (written) console.log(`[turn-finish] thread ${threadId}: end state written by Go (turn ${bt.id})`);
+        else this.host.writeEndState?.(threadId);
+        bt.endHeld = false;
+        bt.endFinalizing?.();
+        this.host.settleTurnEnd(bt.turn, rec.steerQueue ? { steerQueue: rec.steerQueue } : undefined);
     }
 
     /**
@@ -2407,6 +2478,8 @@ export class GoTurnBridge {
             if (reason) console.log(`[GoTurn] thread ${rec.turn.threadId}: retry ${rec.id} stopped (${reason})`);
             this.abandonRetry(rec);
         }
+        // Lifecycle slice D2: an end state Go was to write is Node's now.
+        for (const rec of [...this.ends.values()]) this.settleEnd(rec, false);
         for (const bt of [...this.turns.values()]) {
             if (!bt.aborted && this.host.ownsThread(bt.turn)) {
                 if (reason) console.log(`[GoTurn] thread ${bt.turn.threadId}: turn ${bt.id} stopped (${reason})`);
@@ -2516,6 +2589,7 @@ export function registerGoTurnBridgeRoutes(app: RouteApp, bridge: GoTurnBridge, 
     route('/__alma_go/turn/ptc', body => bridge.ptc(body));
     route('/__alma_go/turn/finish', body => bridge.finish(body));
     route('/__alma_go/turn/retry', body => bridge.retry(body));
+    route('/__alma_go/turn/end-state', body => bridge.endState(body));
     route('/__alma_go/turn/finalize', body => bridge.finalize(body));
     route('/__alma_go/turn/broadcast-side-effects', body => bridge.sideEffects(body));
     route('/__alma_go/turn/row', body => bridge.row(body));

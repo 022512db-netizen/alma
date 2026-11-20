@@ -14512,3 +14512,39 @@ path replacement stays one transaction.
   `-race` turns (Retry|Runner) and nodebridge green; vitest
   go-turn-bridge (5 new D1 cases), generation-registry, threadStateLedger
   green (154); tsc 147.
+
+### D2: the end state in Go (2026-11-20, Node c0382c23a)
+
+- **Shape.** Go's finish with an outcome sends `endStateByGo` (unless
+  `ALMA_NODE_TURN_END_STATE=1` or `ALMA_NODE_TURN_FINISH=1`, and only when
+  the runner has the DB, the broadcaster and the bridge's /turn/end-state;
+  Node drops it without `host.writeEndState`). finalizeTurn keeps its
+  takeover check and Node's in-memory cleanup (registry delete, timer
+  refs, ACP denials, tool hooks, model/subagent/bash contexts) in its one
+  tick, and where it would write `isGenerating:false` and the bare
+  `thread_generating:false` it sets `endStateByGo.deferred`. The finish
+  then answers `{ok, endState: id}` without settling: the finish's tail
+  (slice C's `finalizingThreads`) stays open, so every stop of the thread
+  and every new turn or steer (`stopGate` in prepareTurn,
+  generate_response, stopGeneration) lands after the end state, as after
+  Node's tick.
+- **Go (turns/endstate.go).** On `endState`: `UPDATE chat_threads SET
+  is_generating = 0, updated_at` (Node's updateThread), Broadcast
+  `thread_generating {id, isGenerating:false}` (no `reason`), fence, then
+  `/__alma_go/turn/end-state {id, written}`. Node closes the tail and runs
+  `settleTurnEnd` (its safety net reads the row Go wrote). `written:false`,
+  no call in 10 s, or dispose: Node writes the end state itself. The error
+  path's end state (before generation_error) stays Node's until D4.
+- **Contract.** The goldens are unchanged (same broadcasts, same order);
+  `TestCtLifecycleFinishNormal` checks the "end state written by Go" line
+  once in go mode and never under the kill switches.
+- **Results (2026-11-20, WSL).** The wide set (Gen, Turn, Steer, Goal,
+  Cron, Retry, Stop, Supersede, Delete, BgResume, ToolContext, Lifecycle,
+  Search) green in go ×3 (89 end states written by Go each), go-proxy,
+  node, and go under `ALMA_NODE_TURN_END_STATE=1` and
+  `ALMA_NODE_TURN_FINISH=1` (0 by Go); no DISAGREES, no "no end state from
+  Go" warning. Sabotage (Go reports written without broadcasting): the
+  finish/finalize goldens red, each waiting for `thread_generating false`.
+  vet (turns, nodebridge, threads, contract) and turns/nodebridge tests
+  green; vitest go-turn-bridge (4 new D2 cases), generation-registry,
+  threadStateLedger green (158); tsc 147.

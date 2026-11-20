@@ -17391,6 +17391,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 agentTracingService.finalize(messageStorageId, { status: 'aborted', fallbackSource: 'abort', fallbackReason: reason });
             },
             settleTurnEnd: (turn, go) => this.settleTurnEnd(turn, go),
+            // Lifecycle slice D2: finalizeTurn's end-state writes, when Go did not make them.
+            writeEndState: threadId => {
+                databaseService.updateThread(threadId, { isGenerating: false });
+                this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+            },
             releaseStoppedTurn: (turn, attempt, reason) => {
                 const { threadId } = turn;
                 // streamTurn's abort exit: the trace and the stream-local bookkeeping.
@@ -26369,8 +26374,15 @@ ${memoryList}`;
             clearCurrentModelContext(threadId);
             clearSubagentContextForThread(threadId);
             clearBashStreamingContextForThread(threadId);
-            databaseService.updateThread(threadId, { isGenerating: false });
-            this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+            // Lifecycle slice D2: a Go turn writes isGenerating:false and the bare
+            // thread_generating:false itself, once the finish answers (its stops
+            // and new turns wait for it: go-turn-bridge deferEndState).
+            if (outcome.endStateByGo) {
+                outcome.endStateByGo.deferred = true;
+            } else {
+                databaseService.updateThread(threadId, { isGenerating: false });
+                this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+            }
         }
     }
 
