@@ -5021,6 +5021,14 @@ export class APIServer {
     }
 
     private setupMiddleware() {
+        // Lifecycle endgame (server-go/PLAN.md): one line per Go bridge call, to
+        // count what a Go turn still asks of Node (ALMA_GO_BRIDGE_TRACE=1 only).
+        if (process.env.ALMA_GO_BRIDGE_TRACE === '1') {
+            this.app.use((req, _res, next) => {
+                if (req.path.startsWith('/__alma_go/')) console.log(`[GoBridge] call ${req.method} ${req.path}`);
+                next();
+            });
+        }
         this.app.use(cors());
         // Every JSON answer is well-formed UTF-16: one emoji cut in half
         // anywhere in a thread made the whole thread unreadable on the phone.

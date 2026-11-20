@@ -14803,3 +14803,48 @@ any mirror insert must be synchronous in the handler anyway.
   reserve. Unit: `TestReserveCreate`, `TestReserveOutlivesClaim`,
   `TestReserveBounded`; vitest `lifecycle endgame F1` (registry,
   bridge reset).
+- **Validated** (WSL ubuntu-wsl; mac1 and mac2 were over their caps).
+  Wide set (Gen|Turn|Steer|Goal|Cron|Retry|Stop|Supersede|Delete|BgResume|
+  ToolContext|Lifecycle|Search|Task|Subagent): go ×3, 531/532/531
+  generations created from Go's reservation, 0 unreserved, 0 DISAGREES;
+  `ALMA_NODE_GEN_CREATE=1` and go-proxy: 0 creates, 0 DISAGREES. The same
+  tests are red in every mode there, kill switch and go-proxy included
+  (WSL's herdr and the C4/C5/tools-keys/prompt-cache goldens), so they
+  are not F1's. Sabotage (Go sends no gid on the forward): FinishNormal
+  and RetrySuccess red ("timed out … created from Go's reservation").
+  `-race` genreg/threads/turns/nodebridge green; vitest 172; tsc 148
+  (= origin/main's 148, per-file identical).
+
+### What a Go turn still asks of Node (after F1, go mode, 2026-11-20)
+
+Counted with `ALMA_GO_BRIDGE_TRACE=1` (Node logs one `[GoBridge] call`
+line per `/__alma_go/` request; Node inherits Go's env).
+
+- **A plain Go turn** (TestCtLifecycleFinishNormal, the turn alone):
+  4 calls — `/turn/row` ×2, `/turn/finish`, `/turn/end-state`. Its start
+  is no HTTP call but still Node's work: the forwarded ws envelope runs
+  Node's `handleThreadSyncClientMessage` → `GoTurnBridge.begin`
+  (classifyTurn, prepareTurn's controller — now on Go's gid —, the prompt
+  build), then `turn_run` and `claim_end` frames. A retry adds
+  `/turn/retry` ×2 and a second `/turn/finish`; an error end
+  `/turn/trace`.
+- **Still Node-side for a Go turn:** the begin (prompt build, plugin
+  `beforeTurn` hooks, the controller object stop/supersede abort), the
+  finish's Node-only effects behind `/turn/finish` (finalizeTurn: plugin
+  hooks, notifications, memory, the registry delete), and stop/supersede
+  through `/turn/tool-context/close`. F2 (abort from Go's frame), F3 (Go
+  deletes at the end) and F4 (finish as a push) take these in turn.
+- **Wide set, go mode, per endpoint** (514 Go turns, 4184 calls):
+  turn/row 1011, turn/finish 512, refs-effect 473, threads-rt 406,
+  turn/end-state 362, turn/retry 210, turn/task-run 153,
+  providers-written 150, turn/validate 86, turn/trace 79, turn/task 76,
+  turn/tool-context/close 69, settings-written 68, turn/bash 66,
+  personal-host 66, cron 51, plugin-providers 49, turn/compact 43,
+  plugins 41, mcp-state 37, turn/steering 32, crystal 26,
+  activity/state 20, team-read 17, team-write 13, skills-effect 11,
+  mobile-push 10, terminal 9, refs-search-runtime 9, turn/tool 8,
+  memory-sleep-node 4, activity/control 4, and ≤ 2 each for
+  turn/tool-result, team-host-rt, memory-status, herdr/b88, skills-env,
+  rearview/milestone, plugin-fetch, mobile-relay, image/generate.
+  The per-turn ones (turn/row ≈ 2, turn/finish ≈ 1, turn/end-state < 1
+  per Go turn) are the endgame's F3/F4 targets.
