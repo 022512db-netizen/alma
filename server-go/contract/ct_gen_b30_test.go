@@ -176,6 +176,8 @@ func TestCtGenB30Notice(t *testing.T) {
 	first := b30Notice(t, r, db, "notice on an empty thread", tid, "ct-b30 first notice")
 	b27Lines(t, from, 1, "[gen-b30] notify thread "+tid+": Go wrote row "+first)
 	b27Lines(t, from, 1, "[GoNotice] thread "+tid+": row "+first+" indexed and broadcast")
+	// Lifecycle endgame F7: the notice-added call came on the bridge socket.
+	lifecycleF7Check(t, from, "notice-added")
 
 	llm.On(tfStream("ct-b30-notice-turn"), mockllm.Reply{Text: "turn reply"})
 	// route: WS /ws/threads

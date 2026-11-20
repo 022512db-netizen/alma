@@ -16899,6 +16899,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
 
     /** The Go-bridged turns (go-turn-bridge.ts); null unless the Go server launched us. */
     private goTurnBridge: GoTurnBridge | null = null;
+    /** Lifecycle endgame F7: POST /__alma_go/threads-rt's handler, for a call pushed on the bridge socket. */
+    private goThreadsRt: ((body: unknown) => Promise<{ status: number; body: unknown }>) | null = null;
     /** go-bridge(turns): the Go server's /ws/threads bridge sockets (B3 hands real turns to Go over them). */
     private goBridgeSockets = new Set<WebSocket>();
 
@@ -18451,8 +18453,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             }
         });
 
-        this.app.post('/__alma_go/threads-rt', async (req, res) => {
-            if (!authorized(req)) return res.status(403).end();
+        // Lifecycle endgame F7: the same handler answers a threads-rt call Go
+        // pushes on the bridge socket (turn_call 'threads-rt', goThreadsRt).
+        const threadsRt = async (req: { body: unknown }, res: express.Response) => {
             try {
                 const b = asRecord(req.body);
                 const threadId = typeof b.threadId === 'string' ? b.threadId : '';
@@ -18648,7 +18651,26 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             } catch (error) {
                 res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
             }
+        };
+        this.app.post('/__alma_go/threads-rt', (req, res) => {
+            if (!authorized(req)) return res.status(403).end();
+            void threadsRt(req, res);
         });
+        this.goThreadsRt = body =>
+            new Promise(resolve => {
+                let status = 200;
+                const res = {
+                    status(n: number) {
+                        status = n;
+                        return res;
+                    },
+                    json(out: unknown) {
+                        resolve({ status, body: out });
+                        return res;
+                    },
+                };
+                void threadsRt({ body }, res as unknown as express.Response);
+            });
         // end go-bridge(threads)
     }
 
@@ -20449,11 +20471,36 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 }
                 return;
             }
+            // Lifecycle endgame F6: a refs effect (POST /__alma_go/refs-effect's body),
+            // pushed in socket order; Go fences after it.
+            if (env.op === 'refs_effect') {
+                const e = env as { invalidate?: unknown; broadcast?: { type?: unknown; data?: unknown } };
+                try {
+                    if (typeof e.invalidate === 'string') invalidateReferenceResolveCache(e.invalidate || undefined);
+                    if (e.broadcast && typeof e.broadcast.type === 'string') {
+                        console.log(`[GoBridge] refs effect pushed by Go: ${e.broadcast.type}`);
+                        this.broadcastThreadSync(e.broadcast.type, e.broadcast.data);
+                    }
+                } catch (error) {
+                    console.error('[GoBridge] pushed refs effect failed:', error);
+                }
+                return;
+            }
             // Lifecycle endgame F4: a Go turn's finish / end state, pushed in socket order.
             if (env.op === 'turn_call') {
                 const c = env as Record<string, unknown>;
                 const reqId = typeof c.reqId === 'string' ? c.reqId : '';
-                const run = this.goTurnBridge ? this.goTurnBridge.pushedCall(c.call, c.body) : Promise.resolve({ status: 503, body: { error: 'no Go turn bridge' } });
+                // Lifecycle endgame F7: a threads-rt call, answered as POST /__alma_go/threads-rt.
+                if (c.call === 'threads-rt') {
+                    const rtOp = c.body && typeof c.body === 'object' ? (c.body as Record<string, unknown>).op : undefined;
+                    console.log(`[GoBridge] threads-rt ${String(rtOp)} pushed by Go`);
+                }
+                const run =
+                    c.call === 'threads-rt' && this.goThreadsRt
+                        ? this.goThreadsRt(c.body)
+                        : this.goTurnBridge
+                          ? this.goTurnBridge.pushedCall(c.call, c.body)
+                          : Promise.resolve({ status: 503, body: { error: 'no Go turn bridge' } });
                 void run.then(
                     r => toGo({ op: 'turn_reply', reqId, status: r.status, body: r.body }),
                     err => {

@@ -556,6 +556,12 @@ func New(cfg Config) *Server {
 		ResolveSystemProxy: s.Bridge.ResolveProxy})
 	completions.Register(r, &completions.Service{Bridge: s.Bridge, Model: cr.CompletionModel})
 	threads.Register(r, s.Threads)
+	// Lifecycle endgame F6: refs effects ride the bridge socket while it is up.
+	if r.Enabled(threads.Group) {
+		s.Bridge.EffectPush = s.Threads.PushRefsEffect
+		// Lifecycle endgame F7: and threads-rt calls.
+		s.Bridge.RTPush = s.Threads.PushThreadsRT
+	}
 	themes.Register(r)
 	secrets.Register(r, s.DB)
 	secrets.RegisterWrites(r, s.DB, s.Bridge.SecretsWritten) // B52

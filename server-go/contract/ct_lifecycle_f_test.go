@@ -154,3 +154,41 @@ func lifecycleF5Check(t *testing.T, from int) {
 		t.Errorf("%d pushed row line(s) with F5 off", k)
 	}
 }
+
+func lifecycleF6InGo() bool {
+	return ctServer() == "go" && os.Getenv("ALMA_NODE_GEN_REFS_PUSH") != "1" && os.Getenv("ALMA_NODE_GEN_OWNER") != "1"
+}
+
+// lifecycleF6Check: the Go write since from broadcast typ by a pushed refs
+// effect in go mode; none pushed with F6 off.
+func lifecycleF6Check(t *testing.T, from int, typ string) {
+	t.Helper()
+	if !b24HasLog(t) {
+		return
+	}
+	needle := "refs effect pushed by Go: " + typ
+	if lifecycleF6InGo() {
+		eventually(t, 10*time.Second, needle, func() bool { return b27Count(t, from, needle) >= 1 })
+	} else if k := b27Count(t, from, "refs effect pushed by Go"); k != 0 {
+		t.Errorf("%d pushed refs effect line(s) with F6 off", k)
+	}
+}
+
+func lifecycleF7InGo() bool {
+	return b24Turns() && os.Getenv("ALMA_NODE_GEN_RT_PUSH") != "1" && os.Getenv("ALMA_NODE_GEN_OWNER") != "1"
+}
+
+// lifecycleF7Check: Go's threads-rt op since from came as a push in TURNS
+// mode; none pushed with F7 off.
+func lifecycleF7Check(t *testing.T, from int, op string) {
+	t.Helper()
+	if !b24HasLog(t) {
+		return
+	}
+	needle := "[GoBridge] threads-rt " + op + " pushed by Go"
+	if lifecycleF7InGo() {
+		eventually(t, 10*time.Second, needle, func() bool { return b27Count(t, from, needle) >= 1 })
+	} else if k := b27Count(t, from, "threads-rt", "pushed by Go"); k != 0 {
+		t.Errorf("%d pushed threads-rt line(s) with F7 off", k)
+	}
+}

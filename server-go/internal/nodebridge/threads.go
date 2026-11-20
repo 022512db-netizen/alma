@@ -2,9 +2,12 @@ package nodebridge
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -16,7 +19,18 @@ import (
 // index-messages (addMessage's post-commit indexers), brief-enabled
 // (the thread-brief clock) and recipes-eval (a turn-end recipe evaluation Go
 // cannot do exactly).
+//
+// Lifecycle endgame F7: with RTPush set (the threads bridge socket is Go's),
+// the call goes on that socket (turn_call "threads-rt"); ErrNotPushed from it
+// (the socket is down) falls back to HTTP. Kill switch
+// ALMA_NODE_GEN_RT_PUSH=1 (or ALMA_NODE_GEN_OWNER=1).
 func (c *Client) ThreadsRT(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error) {
+	// The HTTP call's client deadline (New: 10s), on the pushed call too.
+	pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if o, ok, err := c.rtPush(pctx, body); ok {
+		return o, err
+	}
 	v, err := c.call(ctx, "/__alma_go/threads-rt", body)
 	if err != nil {
 		return nil, err
@@ -31,6 +45,9 @@ func (c *Client) ThreadsRT(ctx context.Context, body *jsonx.Object) (*jsonx.Obje
 // ThreadsRTLong is ThreadsRT with no deadline of its own, for an op that
 // runs a model call in Node (go-bridge(goal): "goal-eval", "goal-decide").
 func (c *Client) ThreadsRTLong(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error) {
+	if o, ok, err := c.rtPush(ctx, body); ok {
+		return o, err
+	}
 	v, err := c.callWith(ctx, turnHTTP, "/__alma_go/threads-rt", body)
 	if err != nil {
 		return nil, err
@@ -61,4 +78,21 @@ func (c *Client) Get(ctx context.Context, path string) (int, []byte, error) {
 	defer resp.Body.Close()
 	b, err := io.ReadAll(resp.Body)
 	return resp.StatusCode, b, err
+}
+
+// RTPushInGo: lifecycle endgame F7 is on.
+func RTPushInGo() bool {
+	return os.Getenv("ALMA_NODE_GEN_RT_PUSH") != "1" && os.Getenv("ALMA_NODE_GEN_OWNER") != "1"
+}
+
+// rtPush is a threads-rt call pushed on the bridge socket; ok false: take HTTP.
+func (c *Client) rtPush(ctx context.Context, body *jsonx.Object) (*jsonx.Object, bool, error) {
+	if c.RTPush == nil || !RTPushInGo() {
+		return nil, false, nil
+	}
+	o, err := c.RTPush(ctx, body)
+	if errors.Is(err, ErrNotPushed) {
+		return nil, false, nil
+	}
+	return o, true, err
 }

@@ -2,6 +2,8 @@ package nodebridge
 
 import (
 	"context"
+	"errors"
+	"os"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -11,7 +13,19 @@ import (
 // electron/server.ts): invalidate, when non-nil, drops resolve-cache
 // entries starting with it ("" drops them all); typ, when set, is
 // broadcast to /ws/threads through broadcastThreadSync with data.
+//
+// Lifecycle endgame F6: with EffectPush set (the threads bridge socket is
+// Go's), the same effect is a frame on that socket, fenced, so it lands in
+// order with Go's other frames and is done when RefsEffect returns, as over
+// HTTP. ErrNotPushed from the push (the socket is down) falls back to HTTP.
+// Kill switch ALMA_NODE_GEN_REFS_PUSH=1 (or ALMA_NODE_GEN_OWNER=1).
 func (c *Client) RefsEffect(ctx context.Context, invalidate *string, typ string, data any) error {
+	if c.EffectPush != nil && RefsPushInGo() {
+		err := c.EffectPush(ctx, invalidate, typ, data)
+		if !errors.Is(err, ErrNotPushed) {
+			return err
+		}
+	}
 	b := jsonx.NewObject()
 	if invalidate != nil {
 		b.Set("invalidate", *invalidate)
@@ -23,4 +37,13 @@ func (c *Client) RefsEffect(ctx context.Context, invalidate *string, typ string,
 		b.Set("broadcast", ev)
 	}
 	return c.post(ctx, "/__alma_go/refs-effect", b)
+}
+
+// ErrNotPushed is EffectPush's answer when it could not send the frame; the
+// effect then goes over HTTP.
+var ErrNotPushed = errors.New("nodebridge: effect not pushed")
+
+// RefsPushInGo: lifecycle endgame F6 is on.
+func RefsPushInGo() bool {
+	return os.Getenv("ALMA_NODE_GEN_REFS_PUSH") != "1" && os.Getenv("ALMA_NODE_GEN_OWNER") != "1"
 }

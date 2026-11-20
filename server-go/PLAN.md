@@ -14932,7 +14932,41 @@ any mirror insert must be synchronous in the handler anyway.
 - **Contract.** Goldens unchanged. `lifecycleF5Check` in FinishNormal: one
   pushed first row and no `/turn/row` request in go mode; none pushed
   under the kill switch. vitest `lifecycle endgame F5`.
-- **Validated:** go mode on mac1: 72 pass, 0 DISAGREES; 259 first and 35 stopped rows pushed, 0 `/turn/row` requests for them (545 with the kill switch). go2/go3 on WSL 72/72, go-proxy 71/71, 0 DISAGREES; sabotage (`!t.p.RowPush`) fails FinishNormal on "row first pushed by Go". vet, -race turns/threads/nodebridge, vitest 176, tsc 148.
+- **Validated:** go mode on mac1: 72 pass, 0 DISAGREES; 259 first and 35 stopped rows pushed, 0 `/turn/row` requests for them (545 with the kill switch). go2/go3 on WSL 72/72, go-proxy 71/71, 0 DISAGREES; sabotage (`!t.p.RowPush`) fails FinishNormal on "row first pushed by Go". vet, -race turns/threads/nodebridge (turns once red on TestTaskEventPush, whose call:* fence check raced the stream's events; narrowed, then -count=400 green), vitest 176, tsc 148.
+
+### F6: refs effects are pushes on the bridge socket (2026-11-21, Node 9dd5b691c)
+
+- **Shape.** `nodebridge.Client.RefsEffect` (and `ThreadSync`, its
+  broadcast-only form; plan, cron, crystal, workspaces, remote hosts,
+  refs, thread routes, briefs, email, usage migration) sends
+  `{op:'refs_effect', invalidate?, broadcast?}` on the bridge socket and
+  then a fence (`threads.Service.PushRefsEffect`), so the effect is done
+  when the call returns, as it was when POST `/__alma_go/refs-effect`
+  answered. Node runs the HTTP handler's code (resolve-cache invalidate,
+  broadcastThreadSync) and logs "[GoBridge] refs effect pushed by Go:
+  <type>". The fence wait is capped at 10s (the HTTP client's timeout;
+  some callers' contexts have none). A frame that could not be sent (the
+  socket is down, go-proxy mode, startup) goes over HTTP.
+- **Kill switch.** `ALMA_NODE_GEN_REFS_PUSH=1` (or `ALMA_NODE_GEN_OWNER=1`).
+- **Contract.** Goldens unchanged. `lifecycleF6Check` in TestPlanLifecycle
+  (plan_update pushed in go mode, none under the kill switch). Go unit
+  test `TestRefsEffectPush` (push, fallback, push error, kill switch).
+- **Validated:** with F7, below.
+
+### F7: threads-rt calls are pushes on the bridge socket (2026-11-21, Node 9dd5b691c)
+
+- **Shape.** `nodebridge.Client.ThreadsRT` / `ThreadsRTLong` send the op
+  as `turn_call` call `threads-rt` (`threads.Service.PushThreadsRT`) and
+  wait for its `turn_reply`, instead of POST `/__alma_go/threads-rt`.
+  Node's handler is the route's own (`threadsRt`, now shared by the route
+  and `goThreadsRt`), so every op answers as before, status included; it
+  logs "[GoBridge] threads-rt <op> pushed by Go". ThreadsRT keeps its 10s
+  deadline on the push; ThreadsRTLong none. Not sent: HTTP.
+- **Kill switch.** `ALMA_NODE_GEN_RT_PUSH=1` (or `ALMA_NODE_GEN_OWNER=1`).
+- **Contract.** Goldens unchanged. `lifecycleF7Check` in TestCtGenB30Notice
+  (notice-added pushed in TURNS mode, none under the kill switch). Go unit
+  test `TestThreadsRTPush`.
+- **Validated:** first wide run red: the frames went through encoding/json, which writes a `*jsonx.Object` body or broadcast data as {} (threads-rt "unknown op", empty plan_update) — frames are now built with jsonx (`refsEffectFrame`, `pushBody`; unit test `TestPushFramesEncodeJSONXObjects`). Then on mac2, wide set + TestPlan: go ×3 75/75, 0 DISAGREES, refs effects pushed 235, threads-rt pushed ~175, HTTP refs-effect and threads-rt 0; bridge calls 1005 → 638. go-proxy 74/74 (nothing pushed); both kill switches 75/75 (235 refs-effect + 175 threads-rt over HTTP, 1047 calls); ALMA_NODE_GEN_OWNER=1 75/75 (2037 calls). Each kill switch alone (mac1) 75/75, 0 DISAGREES (REFS_PUSH=1: 0 refs pushed, 173 threads-rt pushed, 859 calls; RT_PUSH=1: 235 refs pushed, 0 threads-rt pushed, 797 calls). Sabotage (each push condition inverted, go mode): TestPlanLifecycle fails on "refs effect pushed by Go: plan_update", TestCtGenB30Notice on "threads-rt notice-added pushed by Go". vet, -race turns/threads/nodebridge (turns once red on TestTaskEventPush, whose call:* fence check raced the stream's events; narrowed, then -count=400 green), vitest 176, tsc 148.
 
 ### What a Go turn still asks of Node (after F1, go mode, 2026-11-20)
 

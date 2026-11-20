@@ -15,6 +15,7 @@ package threads
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strconv"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -52,8 +53,9 @@ func (s *Service) PushTurnCall(ctx context.Context, call string, body, out any) 
 		delete(s.calls, id)
 		s.abortMu.Unlock()
 	}()
-	if err := s.Channel.SendUpstream(ctx, jsonx.Marshal(turnCallFrame{Type: "__alma_go", Op: "turn_call", ReqID: id, Call: call, Body: body})); err != nil {
-		return err
+	if err := s.Channel.SendUpstream(ctx, jsonx.Marshal(turnCallFrame{Type: "__alma_go", Op: "turn_call", ReqID: id, Call: call, Body: pushBody(body)})); err != nil {
+		// Not sent: the caller may take HTTP instead (PushThreadsRT).
+		return fmt.Errorf("%w: %w", nodebridge.ErrNotPushed, err)
 	}
 	select {
 	case r, ok := <-ch:
@@ -89,6 +91,13 @@ func (s *Service) onTurnReply(msg []byte) {
 	}
 }
 
+// pushBody encodes a turn_call body with jsonx: the frame struct goes
+// through encoding/json, which writes a *jsonx.Object (a threads-rt body)
+// as {}.
+func pushBody(body any) json.RawMessage {
+	return json.RawMessage(jsonx.Marshal(body))
+}
+
 // failCalls: the bridge went down; no answer will come.
 func (s *Service) failCalls() {
 	s.abortMu.Lock()
@@ -98,4 +107,25 @@ func (s *Service) failCalls() {
 	for _, ch := range pending {
 		close(ch)
 	}
+}
+
+// PushThreadsRT (lifecycle endgame F7) is a threads-rt call
+// (nodebridge.Client.ThreadsRT's body and answer) pushed as turn_call
+// "threads-rt": in order with Go's other frames, no HTTP request. A frame
+// that could not be sent is nodebridge.ErrNotPushed (the client then takes
+// HTTP).
+func (s *Service) PushThreadsRT(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error) {
+	var out json.RawMessage
+	if err := s.PushTurnCall(ctx, "threads-rt", body, &out); err != nil {
+		return nil, err
+	}
+	v, err := jsonx.Parse(out)
+	if err != nil {
+		return nil, err
+	}
+	o, ok := jsonx.AsObject(v)
+	if !ok {
+		return nil, fmt.Errorf("threads: pushed threads-rt: not an object")
+	}
+	return o, nil
 }

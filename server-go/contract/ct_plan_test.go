@@ -129,6 +129,7 @@ func TestPlanLifecycle(t *testing.T) {
 	// route: POST /api/plan
 	// route: WS /ws/threads
 	mark := ws.mark()
+	from := b25LogLen(t)
 	snap := c.post("/api/plan", map[string]any{"dir": dir, "threadId": owner, "plan": pbPlanManifest("CT Plan")}).Want(200).Obj()
 	assertShape(t, "set plan", snap, pbPlanSnapshotShape)
 	assertShape(t, "set plan", snap, obj{
@@ -149,6 +150,8 @@ func TestPlanLifecycle(t *testing.T) {
 	if dig(ev, "data", "snapshot", "exists") != true {
 		t.Fatalf("plan_update snapshot: %v", ev)
 	}
+	// Lifecycle endgame F6: the broadcast came as a pushed refs effect.
+	lifecycleF6Check(t, from, "plan_update")
 	if _, err := os.Stat(filepath.Join(dir, ".alma", "plan", "plan.json")); err != nil {
 		t.Fatalf("plan.json not written: %v", err)
 	}

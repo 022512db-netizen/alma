@@ -27,6 +27,13 @@ type Client struct {
 	Secret string
 	HTTP   *http.Client
 
+	// EffectPush (lifecycle endgame F6, refs.go): sends RefsEffect's effect
+	// on the threads bridge socket; nil keeps HTTP. Set before serving.
+	EffectPush func(ctx context.Context, invalidate *string, typ string, data any) error
+	// RTPush (lifecycle endgame F7, threads.go): sends a threads-rt call on
+	// the threads bridge socket; nil keeps HTTP. Set before serving.
+	RTPush func(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error)
+
 	mu        sync.Mutex
 	lastPhone time.Time
 
