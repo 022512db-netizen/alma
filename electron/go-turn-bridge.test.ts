@@ -1,7 +1,7 @@
 import { jsonSchema, tool } from 'ai';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import type { AdoptedTurn, PreparedTurnRequest, StreamTurnOutcome, TurnAttempt, TurnContext } from './chat-turn-context';
+import type { AdoptedTurn, PreparedTurnRequest, StreamTurnOutcome, TurnAttempt, TurnContext, TurnErrorEndByGo } from './chat-turn-context';
 import { isTokenLimitError, toPublicGenerationError } from './generation-error';
 import { estimateTokensFromText } from './token-counter';
 import {
@@ -2221,6 +2221,73 @@ describe('GoTurnBridge: lifecycle slice D3 (Go broadcasts the completion)', () =
         await h.bridge.finish({ turnId: prep.turnId, outcome });
         h.bridge.dispose();
         expect(sent).toEqual(['completed', 'end', 'usage']);
+    });
+});
+
+describe('GoTurnBridge: lifecycle slice D4 (Go ends a failed turn)', () => {
+    const error = { message: 'bad request', statusCode: 400 };
+    const payload = { threadId: 't1', error: 'bad request' };
+    function d4Harness(opts: { abort?: boolean; keep?: boolean } = {}) {
+        const sent: string[] = [];
+        const h = makeHarness({
+            tools: echoTools(),
+            // finalizeTurnError as server.ts runs it for a Go turn's terminal error.
+            finalizeTurnError: (...args) => {
+                h.calls.finalizeTurnError.push(args);
+                const e = args[3] as TurnErrorEndByGo | undefined;
+                if (!e || opts.keep) {
+                    sent.push('end', 'error');
+                    return;
+                }
+                e.deferred = true;
+                if (opts.abort) return;
+                e.generationError = payload;
+                e.emitGenerationError = () => sent.push('error');
+            },
+            writeEndState: () => sent.push('end'),
+        });
+        return { h, sent };
+    }
+
+    it('answers the end state and generation_error; Go sent them', async () => {
+        const { h, sent } = d4Harness();
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        const fin = (await h.bridge.finish({ turnId: prep.turnId, error, errorEndByGo: true })).body as any;
+        expect(fin).toEqual({ ok: true, endState: expect.any(String), generationError: payload });
+        expect(h.calls.settleTurnEnd).toHaveLength(0);
+        const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+        await h.bridge.endState({ id: fin.endState, written: true, errorSent: true });
+        log.mockRestore();
+        expect(sent).toEqual([]);
+        expect(h.calls.settleTurnEnd).toHaveLength(1);
+    });
+
+    it('Node sends what Go did not, end state first; an abort has no error', async () => {
+        const a = d4Harness();
+        const p1 = (await a.h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        const f1 = (await a.h.bridge.finish({ turnId: p1.turnId, error, errorEndByGo: true })).body as any;
+        await a.h.bridge.endState({ id: f1.endState, written: false });
+        expect(a.sent).toEqual(['end', 'error']);
+
+        const b = d4Harness({ abort: true });
+        const p2 = (await b.h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        const f2 = (await b.h.bridge.finish({ turnId: p2.turnId, error, errorEndByGo: true })).body as any;
+        expect(f2).toEqual({ ok: true, endState: expect.any(String) });
+        b.h.bridge.dispose();
+        expect(b.sent).toEqual(['end']);
+    });
+
+    it('without errorEndByGo, or a turn Node keeps, settles at once', async () => {
+        const a = d4Harness();
+        const p1 = (await a.h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        expect((await a.h.bridge.finish({ turnId: p1.turnId, error })).body).toEqual({ ok: true });
+        expect(a.h.calls.finalizeTurnError[0][3]).toBeUndefined();
+        expect(a.h.calls.settleTurnEnd).toHaveLength(1);
+
+        const b = d4Harness({ keep: true });
+        const p2 = (await b.h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        expect((await b.h.bridge.finish({ turnId: p2.turnId, error, errorEndByGo: true })).body).toEqual({ ok: true });
+        expect(b.h.calls.settleTurnEnd).toHaveLength(1);
     });
 });
 

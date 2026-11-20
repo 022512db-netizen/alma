@@ -649,6 +649,11 @@ type TurnFinishRequest struct {
 	// RetryByGo (lifecycle slice D1): Go runs the retry shell's empty-stream
 	// and retryable retries; Node answers Retry for them instead of adopting.
 	RetryByGo bool `json:"retryByGo,omitempty"`
+	// ErrorEndByGo (lifecycle slice D4): a turn that ended with an error
+	// whose terminal end (not retried) Go writes: the end state, then the
+	// generation_error the finish answers (TurnFinishResponse.EndState,
+	// GenerationError).
+	ErrorEndByGo bool `json:"errorEndByGo,omitempty"`
 	// RetryState is the turn's retry counts so far (an adopted turn's shell
 	// goes on from them).
 	RetryState *TurnRetryState `json:"retryState,omitempty"`
@@ -770,6 +775,9 @@ type TurnFinishResponse struct {
 	// turn-end context usage (none: not resolved in time, Node's).
 	Completed    json.RawMessage   `json:"completed,omitempty"`
 	ContextUsage *TurnContextUsage `json:"contextUsage,omitempty"`
+	// Lifecycle slice D4 (ErrorEndByGo, with EndState): finalizeTurnError's
+	// generation_error payload (none: an abort).
+	GenerationError json.RawMessage `json:"generationError,omitempty"`
 }
 
 // TurnContextUsage is finalizeTurn's context_usage_update payload and, when
@@ -783,12 +791,14 @@ type TurnContextUsage struct {
 // Written = isGenerating false and thread_generating false are out (false:
 // Node writes them). Lifecycle slice D3: Completed / ContextUsage = Go
 // broadcast the finish's generation_completed / context usage (false: Node
-// broadcasts them, in Node's order).
+// broadcasts them, in Node's order). Lifecycle slice D4: ErrorSent = Go
+// broadcast the finish's generation_error.
 type TurnEndStateRequest struct {
 	ID           string `json:"id"`
 	Written      bool   `json:"written"`
 	Completed    bool   `json:"completed"`
 	ContextUsage bool   `json:"contextUsage"`
+	ErrorSent    bool   `json:"errorSent"`
 }
 
 // TurnBroadcast is one thread-sync broadcast ({type, data}).

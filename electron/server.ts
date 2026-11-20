@@ -462,6 +462,7 @@ import type {
     StreamTurnOutcome,
     StepCompactionInput,
     TurnContextUsage,
+    TurnErrorEndByGo,
     StepCompactionResult,
     StepCompactionState,
     ToolCallTimingTracker,
@@ -672,6 +673,11 @@ import { getSideChannelToolResult, recordSideChannelToolResult, settleUnfinished
 import { uniqueNamesGenerator, adjectives, animals } from 'unique-names-generator';
 
 /** An agent-supplied environment name that does not exist, as a message for a 400; null when fine. */
+/** Sources whose terminal generation failure leaves a notice message in the thread. */
+function isAutomatedFailureNoticeSource(source: string | undefined): boolean {
+    return source === 'cron' || source === 'background-resume' || source === 'steering-followup' || source === 'team';
+}
+
 function unknownBrowserEnvError(env: string | undefined): string | null {
     if (!env) return null;
     try {
@@ -4434,7 +4440,7 @@ export class APIServer {
      * no trace of why nothing ever answered (the weekly-cron field report).
      */
     private persistGenerationFailureNoticeForAutomatedTurn(threadId: string, source: string | undefined, errorText: string): void {
-        if (source !== 'cron' && source !== 'background-resume' && source !== 'steering-followup' && source !== 'team') return;
+        if (!isAutomatedFailureNoticeSource(source)) return;
         try {
             const brief = toPublicGenerationError(errorText).message.slice(0, 500);
             const notice: UIMessage = {
@@ -17335,9 +17341,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 clearGoPluginFetch(turn.threadId);
                 return this.finalizeTurn(turn, attempt, prepared, outcome);
             },
-            finalizeTurnError: (turn, attempt, error) => {
+            finalizeTurnError: (turn, attempt, error, errorEnd) => {
                 clearGoPluginFetch(turn.threadId);
-                return this.finalizeTurnError(turn, attempt, error);
+                return this.finalizeTurnError(turn, attempt, error, errorEnd);
             },
             // go-bridge(turn-finalize): what Go's write of finalizeTurn's row update needs from Node.
             finalizeIngredients: (turn, prepared, toolCallIds) => {
@@ -26418,7 +26424,7 @@ ${memoryList}`;
      * token limit) or ends the turn: abort / takeover bookkeeping, `generation_error`,
      * unregister + `thread_generating: false`.
      */
-    private finalizeTurnError(turn: TurnContext, attempt: TurnAttempt, error: unknown): void {
+    private finalizeTurnError(turn: TurnContext, attempt: TurnAttempt, error: unknown, errorEnd?: TurnErrorEndByGo): void {
         const { threadId, model, opts, thinkingBindingRejectionError } = turn;
 
         console.error('Chat generation error:', error);
@@ -26482,6 +26488,12 @@ ${memoryList}`;
         // (user message ousted this automated turn) must not clear the live
         // generation's controller/contexts or flip isGenerating under it.
         const takenOver = this.threadTakenOverByAnotherGeneration(threadId, turn.abortController, 'finalize error');
+        // Lifecycle slice D4: a Go turn's terminal end — the end state, then
+        // generation_error — is Go's (go-turn-bridge deferEndState). An error
+        // targeted at a socket other than Go's bridge, or an automated turn's
+        // failure notice (its message_added goes between the two), keeps it Node's.
+        const targetedElsewhere = Boolean(opts?.sourceClient && !this.goBridgeSockets.has(opts.sourceClient));
+        const errorEndByGo = errorEnd && !targetedElsewhere && !isAutomatedFailureNoticeSource(opts?.source) ? errorEnd : undefined;
         if (!takenOver) {
             this.activeGenerations.delete(threadId);
             this.generationTimerResetRefs.delete(threadId);
@@ -26493,8 +26505,12 @@ ${memoryList}`;
             clearBashStreamingContextForThread(threadId);
 
             // Set thread as not generating
-            databaseService.updateThread(threadId, { isGenerating: false });
-            this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+            if (errorEndByGo) {
+                errorEndByGo.deferred = true;
+            } else {
+                databaseService.updateThread(threadId, { isGenerating: false });
+                this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+            }
         }
 
         if (error instanceof Error && error.name === 'AbortError') {
@@ -26531,18 +26547,25 @@ ${memoryList}`;
             snippet: errorText.slice(0, 200),
         });
         this.persistGenerationFailureNoticeForAutomatedTurn(threadId, opts?.source, publicError.message);
+        const generationError = {
+            threadId,
+            source: opts?.source,
+            cronRunId: opts?.userMessageMetadata?.cronRunId,
+            cronAttemptId: opts?.userMessageMetadata?.cronAttemptId,
+            model,
+            providerId: attempt.activeProviderId,
+            error: publicError.message,
+            details: publicError,
+        };
+        if (errorEndByGo?.deferred) {
+            // Lifecycle slice D4: Go broadcasts it after its end state.
+            errorEndByGo.generationError = generationError;
+            errorEndByGo.emitGenerationError = () => this.broadcastThreadSync('generation_error', generationError);
+            return;
+        }
         this.broadcastThreadSync(
             'generation_error',
-            {
-                threadId,
-                source: opts?.source,
-                cronRunId: opts?.userMessageMetadata?.cronRunId,
-                cronAttemptId: opts?.userMessageMetadata?.cronAttemptId,
-                model,
-                providerId: attempt.activeProviderId,
-                error: publicError.message,
-                details: publicError,
-            },
+            generationError,
             opts?.sourceClient
                 ? {
                       target: opts.sourceClient,

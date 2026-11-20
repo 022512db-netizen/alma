@@ -368,6 +368,8 @@ export interface TurnErrorEndByGo {
     deferred: boolean;
     /** generation_error's payload (unset: an abort, which broadcasts none). */
     generationError?: Record<string, unknown>;
+    /** Node's broadcast of generationError, for what Go did not send. */
+    emitGenerationError?: () => void;
 }
 
 /**

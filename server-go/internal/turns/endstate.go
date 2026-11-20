@@ -22,6 +22,14 @@ package turns
 // broadcast leaves the end state and the usage to Node too, so the order
 // holds. ALMA_NODE_TURN_COMPLETED=1, or ALMA_NODE_TURN_FINISH=1, leaves them
 // to Node.
+//
+// Lifecycle slice D4: a turn that ended with an error finalizeTurnError does
+// not retry ends the same way — Node's in-memory cleanup and the error's
+// payload in Node, then the end state and generation_error in Go, in that
+// order (a stop's AbortError sends no error). An automated turn's failure
+// notice, which goes between the two, keeps it Node's.
+// ALMA_NODE_TURN_ERROR_END=1, ALMA_NODE_TURN_END_STATE=1 or
+// ALMA_NODE_TURN_FINISH=1 leaves it to Node.
 
 import (
 	"context"
@@ -38,6 +46,10 @@ func endStateInGo() bool {
 
 func completedInGo() bool {
 	return os.Getenv("ALMA_NODE_TURN_COMPLETED") != "1" && os.Getenv("ALMA_NODE_TURN_FINISH") != "1"
+}
+
+func errorEndInGo() bool {
+	return os.Getenv("ALMA_NODE_TURN_ERROR_END") != "1" && os.Getenv("ALMA_NODE_TURN_FINISH") != "1"
 }
 
 // endStater is the bridge's /turn/end-state (nodebridge.Client).
@@ -85,6 +97,13 @@ func (t *turn) writeEndState(resp *nodebridge.TurnFinishResponse) {
 			req.Written = true
 		}
 	}
+	if ok && len(resp.GenerationError) > 0 {
+		if err := t.r.Threads.Broadcast(ctx, "generation_error", resp.GenerationError, nil); err != nil {
+			log.Printf("[turns] go turn %s: generation_error: %v (Node sends it)", t.p.TurnID, err)
+		} else {
+			req.ErrorSent = true
+		}
+	}
 	if cu := resp.ContextUsage; ok && cu != nil && len(cu.Update) > 0 {
 		if err := t.r.Threads.Broadcast(ctx, "context_usage_update", cu.Update, nil); err != nil {
 			log.Printf("[turns] go turn %s: context_usage_update: %v (Node sends it)", t.p.TurnID, err)
@@ -109,6 +128,9 @@ func (t *turn) writeEndState(resp *nodebridge.TurnFinishResponse) {
 	}
 	if req.Completed {
 		log.Printf("[turns] go turn %s: completion broadcast in Go", t.p.TurnID)
+	}
+	if req.ErrorSent {
+		log.Printf("[turns] go turn %s: generation_error broadcast in Go", t.p.TurnID)
 	}
 	if req.Written {
 		log.Printf("[turns] go turn %s: end state written in Go", t.p.TurnID)

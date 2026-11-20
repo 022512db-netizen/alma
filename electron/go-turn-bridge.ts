@@ -71,6 +71,7 @@ import type {
     TurnCompletionByGo,
     TurnContext,
     TurnContextUsage,
+    TurnErrorEndByGo,
 } from './chat-turn-context';
 import { countCjkChars, estimateTokensFromText } from './token-counter';
 import { compactionArchiveEnabled, compactionArchiveRoot } from './compaction-archive';
@@ -149,7 +150,8 @@ export interface GoTurnHost {
     /** Runs fn with the turn's tool context (tool hooks context, workspace, todo thread). */
     runInTurnContext<T>(turn: TurnContext, attempt: TurnAttempt, prepared: PreparedTurnRequest | null, fn: () => Promise<T>): Promise<T>;
     finalizeTurn(turn: TurnContext, attempt: TurnAttempt, prepared: PreparedTurnRequest, outcome: StreamTurnOutcome): void;
-    finalizeTurnError(turn: TurnContext, attempt: TurnAttempt, error: unknown): void;
+    /** Lifecycle slice D4: errorEnd — the terminal end (end state, generation_error) may be Go's. */
+    finalizeTurnError(turn: TurnContext, attempt: TurnAttempt, error: unknown, errorEnd?: TurnErrorEndByGo): void;
     /** B3: streamTurn's onStepEnd trace capture (agentTracingService.recordStep), for a Go turn's steps. */
     recordTraceSteps?(messageStorageId: string, steps: unknown[]): void;
     /**
@@ -434,6 +436,8 @@ interface PendingEnd {
     contextUsage?: TurnContextUsage;
     /** Lifecycle slice D3: the context usage resolved too late for the finish — Node's, after the end state. */
     usageToNode?: boolean;
+    /** Lifecycle slice D4: the terminal generation_error finalizeTurnError left to Go. */
+    errorEnd?: TurnErrorEndByGo;
 }
 
 /** What Go reports it broadcast for a pending end (/turn/end-state). */
@@ -441,9 +445,10 @@ interface EndReport {
     written: boolean;
     completed: boolean;
     contextUsage: boolean;
+    errorSent: boolean;
 }
 
-const NOTHING_BY_GO: EndReport = { written: false, completed: false, contextUsage: false };
+const NOTHING_BY_GO: EndReport = { written: false, completed: false, contextUsage: false, errorSent: false };
 
 /**
  * Lifecycle slice D3: how long a finish whose completion Go broadcasts waits
@@ -1989,9 +1994,14 @@ export class GoTurnBridge {
             failure = deserializeError(body.error);
             failed = true;
         }
+        let errorEnd: TurnErrorEndByGo | undefined;
         if (failed) {
+            // Lifecycle slice D4: only with Node's own end-state write to fall back on.
+            errorEnd = body.errorEndByGo === true && this.host.writeEndState ? { deferred: false } : undefined;
             try {
-                await this.host.runInTurnContext(turn, attempt, prepared, async () => this.host.finalizeTurnError(turn, attempt, failure));
+                await this.host.runInTurnContext(turn, attempt, prepared, async () => this.host.finalizeTurnError(turn, attempt, failure, errorEnd));
+                if (errorEnd?.deferred) endDeferred = true;
+                else errorEnd = undefined;
             } catch (rethrown) {
                 const state = retryStateFromWire(body.retryState);
                 // Lifecycle slice D1: an empty stream or a retryable error Go retries
@@ -2007,7 +2017,7 @@ export class GoTurnBridge {
             }
         }
         const steerQueue = Array.isArray(body.steerQueue) ? body.steerQueue.filter((x): x is string => typeof x === 'string') : undefined;
-        if (endDeferred) return this.deferEndState(bt, steerQueue, completion);
+        if (endDeferred) return this.deferEndState(bt, steerQueue, completion, errorEnd);
         this.host.settleTurnEnd(turn, steerQueue ? { steerQueue } : undefined);
         return { status: 200, body: { ok: true } };
     }
@@ -2021,10 +2031,15 @@ export class GoTurnBridge {
      * Node's one tick. settleTurnEnd runs then (its safety net reads the
      * thread's isGenerating). Go not calling in END_STATE_HOLD_MS: Node writes it.
      */
-    private async deferEndState(bt: BridgedTurn, steerQueue: string[] | undefined, completion?: TurnCompletionByGo): Promise<BridgeResponse> {
+    private async deferEndState(
+        bt: BridgedTurn,
+        steerQueue: string[] | undefined,
+        completion?: TurnCompletionByGo,
+        errorEnd?: TurnErrorEndByGo
+    ): Promise<BridgeResponse> {
         if (!bt.endFinalizing) this.openFinishTail(bt);
         bt.endHeld = true;
-        const rec: PendingEnd = { id: crypto.randomUUID(), bt, steerQueue, timer: null, completion };
+        const rec: PendingEnd = { id: crypto.randomUUID(), bt, steerQueue, timer: null, completion, errorEnd };
         rec.timer = setTimeout(() => {
             if (this.ends.get(rec.id) !== rec) return;
             console.warn(`[GoTurn] turn ${bt.id} (thread ${bt.turn.threadId}): no end state from Go in ${END_STATE_HOLD_MS}ms — Node writes it`);
@@ -2033,6 +2048,8 @@ export class GoTurnBridge {
         rec.timer.unref?.();
         this.ends.set(rec.id, rec);
         const body: Record<string, unknown> = { ok: true, endState: rec.id };
+        // Lifecycle slice D4: generation_error goes after the end state.
+        if (errorEnd?.generationError) body.generationError = errorEnd.generationError;
         if (!completion) return { status: 200, body };
         // Lifecycle slice D3: generation_completed goes before the end state, the
         // context usage after it (as Node's async one did) — when the model's
@@ -2072,15 +2089,20 @@ export class GoTurnBridge {
     }
 
     /**
-     * Lifecycle slice D2/D3: /turn/end-state {id, written, completed,
-     * contextUsage} — what Go broadcast and wrote; Node makes the rest, in
-     * Node's order.
+     * Lifecycle slice D2–D4: /turn/end-state {id, written, completed,
+     * contextUsage, errorSent} — what Go broadcast and wrote; Node makes the
+     * rest, in Node's order.
      */
     endState(body: unknown): BridgeResponse {
         if (!isRecord(body) || typeof body.id !== 'string') return { status: 400, body: { error: 'id is required' } };
         const rec = this.ends.get(body.id);
         if (!rec) return { status: 404, body: { error: 'unknown end state' } };
-        this.settleEnd(rec, { written: body.written === true, completed: body.completed === true, contextUsage: body.contextUsage === true });
+        this.settleEnd(rec, {
+            written: body.written === true,
+            completed: body.completed === true,
+            contextUsage: body.contextUsage === true,
+            errorSent: body.errorSent === true,
+        });
         return { status: 200, body: { ok: true } };
     }
 
@@ -2097,6 +2119,11 @@ export class GoTurnBridge {
         }
         if (by.written) console.log(`[turn-finish] thread ${threadId}: end state written by Go (turn ${bt.id})`);
         else this.host.writeEndState?.(threadId);
+        // Lifecycle slice D4: the generation_error Go did not broadcast, after the end state.
+        if (rec.errorEnd?.generationError) {
+            if (by.errorSent) console.log(`[turn-finish] thread ${threadId}: generation_error broadcast by Go (turn ${bt.id})`);
+            else rec.errorEnd.emitGenerationError?.();
+        }
         if (rec.contextUsage && !by.contextUsage) rec.completion?.emitContextUsage?.(rec.contextUsage);
         if (rec.usageToNode) releaseCompletion({ contextUsage: rec.completion?.contextUsage, emitContextUsage: rec.completion?.emitContextUsage });
         bt.endHeld = false;

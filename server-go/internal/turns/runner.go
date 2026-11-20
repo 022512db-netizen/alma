@@ -807,6 +807,9 @@ func (t *turn) run() {
 		outcome.EndStateByGo = t.endStateByGo()
 		// Lifecycle slice D3 (endstate.go).
 		outcome.CompletedByGo = outcome.EndStateByGo && completedInGo()
+	} else if terr != nil {
+		// Lifecycle slice D4 (endstate.go).
+		req.ErrorEndByGo = errorEndInGo() && t.endStateByGo()
 	}
 	// Only an error path reads turn.lastSentModelMessages
 	// (thinkingBindingRejectionError).

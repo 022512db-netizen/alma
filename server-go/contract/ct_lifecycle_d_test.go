@@ -39,6 +39,12 @@ func lifecycleD3InGo() bool {
 	return lifecycleD2InGo() && os.Getenv("ALMA_NODE_TURN_COMPLETED") != "1"
 }
 
+// lifecycleD4InGo: a Go turn's terminal error end (the end state, then
+// generation_error) is Go's.
+func lifecycleD4InGo() bool {
+	return lifecycleD2InGo() && os.Getenv("ALMA_NODE_TURN_ERROR_END") != "1"
+}
+
 // lcdUsage fixes the mock's token counts (by default derived from the
 // prompt's length, which moves by a token between runs).
 var lcdUsage = &mockllm.Usage{Input: 9000, Output: 7, CachedInput: 1000}
@@ -204,6 +210,15 @@ func TestCtLifecycleFinishError(t *testing.T) {
 	// route: WS /ws/threads
 	mark := generate(t, ws, r.tid, model, r.tag)
 	r.finish(t, llm, mark, "error finish (400 before output)")
+	// Lifecycle slice D4: the end state and generation_error are Go's.
+	if b24HasLog(t) {
+		needle := "[turn-finish] thread " + r.tid + ": generation_error broadcast by Go"
+		if lifecycleD4InGo() {
+			eventually(t, 10*time.Second, "generation_error broadcast by Go", func() bool { return b27Count(t, from, needle) == 1 })
+		} else if k := b27Count(t, from, needle); k != 0 {
+			t.Errorf("thread %s: %d %q line(s) with the error end left to Node", r.tid, k, needle)
+		}
+	}
 	b31NoWarn(t, from, r.tid)
 	goldenCompare(t, "lifecycle-finish-error.golden.txt", r.lines)
 	b28Clean(t)

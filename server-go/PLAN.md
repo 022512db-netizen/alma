@@ -14591,3 +14591,51 @@ path replacement stays one transaction.
   `thread_generating false`), recorded in node mode twice (identical).
   `TestCtLifecycleFinishOverflow` checks the "completion broadcast by Go"
   line once in go mode and never under the kill switches.
+- **Results (2026-11-20, mac1 + WSL).** The wide set green in go ×3 (89
+  completions broadcast by Go each), go-proxy, and go under
+  `ALMA_NODE_TURN_FINISH=1`; Lifecycle green under
+  `ALMA_NODE_TURN_COMPLETED=1` (after the order fix above) and
+  `ALMA_NODE_TURN_END_STATE=1`; no DISAGREES. Sabotage (Go reports the
+  completion sent without broadcasting): FinishNormal, FinishOverflow,
+  RetrySuccess, StopInFinalize and SupersedeInFinalize red, each waiting
+  for `generation_completed`. vitest go-turn-bridge (8 new D3 cases),
+  generation-registry and threadStateLedger green; tsc 147; vet green;
+  turns -race only the two known stream_long failures (WSL).
+
+### D4: the terminal error end in Go (2026-11-20, Node c2920a8e5)
+
+- **Shape.** A Go turn's finish with an error (no outcome) sends
+  `errorEndByGo` (unless `ALMA_NODE_TURN_ERROR_END=1`,
+  `ALMA_NODE_TURN_END_STATE=1` or `ALMA_NODE_TURN_FINISH=1`, and only with
+  the D2 prerequisites). The bridge passes `errorEnd` to
+  finalizeTurnError, which runs as before up to its end: the stuck-tool
+  repair, the empty-stream rollback, every rethrow (retry, token limit,
+  image / thinking rejection), the takeover check and Node's in-memory
+  cleanup, the trace's finalize. Where it would write the end state it
+  sets `errorEnd.deferred`, and it builds `generation_error`'s payload into
+  `errorEnd.generationError` instead of broadcasting it (an AbortError
+  sends none). The finish answers `{ok, endState, generationError?}` and
+  holds the tail as in D2.
+- **Go.** `writeEndState` writes the end state, then broadcasts
+  `generation_error` (Node's payload, raw) — Node's order — then fences
+  and calls `/turn/end-state {…, errorSent}`; what Go did not send, Node
+  sends there, after the end state.
+- **Stays Node's.** An automated turn (cron, background-resume,
+  steering-followup, team): its failure notice's `message_added` goes
+  between the end state and the error. A targeted error (a sourceClient
+  that is not a Go bridge socket). The
+  D1 retry give-up (`giveUp`, its own Node call).
+- **Contract.** The goldens are unchanged; `TestCtLifecycleFinishError`
+  checks the "generation_error broadcast by Go" line once in go mode and
+  never under the kill switches.
+- **Results (2026-11-20, mac1 + WSL).** The first go run left every WS
+  turn's error Node's: a WS turn's sourceClient is Go's bridge socket, and
+  Node's targeted send there (target + exclude of the same socket) is a
+  plain broadcast, so only a socket other than the bridge keeps it Node's.
+  After that: the wide set green in go ×3 (4 generation_errors and 94 end
+  states by Go each), go-proxy and go under `ALMA_NODE_TURN_FINISH=1`;
+  Lifecycle green under `ALMA_NODE_TURN_ERROR_END=1` and
+  `ALMA_NODE_TURN_COMPLETED=1`; no DISAGREES, no "no end state from Go".
+  Sabotage (Go reports errorSent without broadcasting):
+  TestCtLifecycleFinishError red, waiting for `generation_error`. vitest
+  (3 new D4 cases), tsc 147, vet green.
