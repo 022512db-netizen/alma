@@ -134,6 +134,8 @@ import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -326,7 +328,8 @@ private fun UserRow(message: ChatMessage, generating: Boolean) {
     val anchor = rememberContextMenuAnchor()
     val scope = rememberCoroutineScope()
     val files = message.parts.filter { it.kind == PartKind.File }
-    val parsed = remember(message.plainText) { MessageText.cached(message.plainText) }
+    val skills = message.metadata.slashSelectedSkills
+    val parsed = remember(message.plainText, skills) { MessageText.cached(message.plainText, skills) }
 
     val menuItems = buildList {
         if (thread != null && !message.isOptimistic) {
@@ -401,7 +404,7 @@ private fun UserRow(message: ChatMessage, generating: Boolean) {
                 ) {
                     VoiceCapsule(voice, Theme.Personal.ink, Theme.Personal.onPrimary)
                     if (parsed.plain.isNotEmpty()) {
-                        T(mentionText(parsed.segments), IosFont.footnote, Theme.Personal.muted, Modifier.padding(start = 4.dp))
+                        T(mentionText(parsed.segments), IosFont.footnote, Theme.Personal.muted, Modifier.padding(start = 4.dp), skillIcon(Theme.Personal.muted))
                     }
                 }
             } else if (parsed.plain.isNotEmpty() && parsed.imageEdit == null) {
@@ -412,6 +415,7 @@ private fun UserRow(message: ChatMessage, generating: Boolean) {
                     Modifier
                         .personalGlass(RoundedCornerShape(20.dp), GlassWeight.Light, shadow = false)
                         .padding(horizontal = 15.dp, vertical = 10.dp),
+                    skillIcon(Theme.Personal.ink),
                 )
             }
             ReactionChips(message)
@@ -438,11 +442,33 @@ private fun UserRow(message: ChatMessage, generating: Boolean) {
 }
 
 @Composable
-private fun T(text: AnnotatedString, style: androidx.compose.ui.text.TextStyle, color: Color, modifier: Modifier = Modifier) {
-    androidx.compose.material3.Text(text, modifier, color = color, style = style)
+private fun T(
+    text: AnnotatedString,
+    style: androidx.compose.ui.text.TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    inlineContent: Map<String, androidx.compose.foundation.text.InlineTextContent> = emptyMap(),
+) {
+    androidx.compose.material3.Text(text, modifier, color = color, style = style, inlineContent = inlineContent)
 }
 
-/** The typed text with `@[label](alma://…)` mentions set as `@label`, and
+private const val SKILL_ICON = "skill-icon"
+
+/** The wand set before a skill's name, as desktop's skill badge (Wand2). */
+private fun skillIcon(tint: Color): Map<String, androidx.compose.foundation.text.InlineTextContent> = mapOf(
+    SKILL_ICON to androidx.compose.foundation.text.InlineTextContent(
+        androidx.compose.ui.text.Placeholder(1.05.em, 1.em, androidx.compose.ui.text.PlaceholderVerticalAlign.TextCenter),
+    ) {
+        androidx.compose.material3.Icon(
+            me.yetone.alma.design.symbol("wand.and.rays"),
+            null,
+            Modifier.fillMaxSize(),
+            tint = tint,
+        )
+    },
+)
+
+/** The typed text with `@[label](alma://…)` mentions set as `@label`, `<skill>` tokens as a wand + name, and
  *  its web links tappable (after T3Code #36966), as WebLinks finds them. */
 private fun mentionText(segments: List<MessageText.Segment>): AnnotatedString = buildAnnotatedString {
     for (seg in segments) {
@@ -459,6 +485,11 @@ private fun mentionText(segments: List<MessageText.Segment>): AnnotatedString = 
                 append(seg.text.substring(at))
             }
             is MessageText.Segment.Ref -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append("@" + seg.label) }
+            // A `/` skill pick (`<name>` in the text): the wand and the name, not the raw tag.
+            is MessageText.Segment.Skill -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
+                appendInlineContent(SKILL_ICON, "/")
+                append("\u2009" + seg.name)
+            }
         }
     }
 }

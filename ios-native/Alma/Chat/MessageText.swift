@@ -62,10 +62,12 @@ enum MessageText {
         let thumbnail: String?
     }
 
-    /// A run of the visible text: plain, or an inline object mention.
+    /// A run of the visible text: plain, an inline object mention, or a
+    /// skill picked with `/`.
     enum Segment: Equatable {
         case text(String)
         case ref(label: String, uri: String)
+        case skill(String)
     }
 
     struct Parsed: Equatable {
@@ -76,12 +78,14 @@ enum MessageText {
         /// text then only restates the card and stays hidden.
         var imageEdit: ImageEdit?
         var pickedElements: [PickedElement] = []
-        /// The visible text with mentions flattened to `@label`.
+        /// The visible text with mentions flattened to `@label` and skills
+        /// to their names.
         var plain: String {
             segments.map {
                 switch $0 {
                 case .text(let s): s
                 case .ref(let label, _): "@" + label
+                case .skill(let name): name
                 }
             }.joined()
         }
@@ -96,15 +100,17 @@ enum MessageText {
     /// `parse`, remembered by text: a user row runs it on every render and
     /// it compiles half a dozen regexes, which on a long thread added up to
     /// a visible stall each time rows scrolled back in.
-    static func parse(_ raw: String) -> Parsed {
-        let key = raw as NSString
+    /// `skills`: the message's `metadata.slashSelectedSkills` names, whose
+    /// `<name>` tokens become `.skill` segments.
+    static func parse(_ raw: String, skills: Set<String> = []) -> Parsed {
+        let key = (skills.isEmpty ? raw : skills.sorted().joined(separator: "\u{0}") + "\u{1}" + raw) as NSString
         if let hit = cache.object(forKey: key) { return hit.parsed }
-        let parsed = parseUncached(raw)
+        let parsed = parseUncached(raw, skills: skills)
         cache.setObject(Box(parsed), forKey: key)
         return parsed
     }
 
-    private static func parseUncached(_ raw: String) -> Parsed {
+    private static func parseUncached(_ raw: String, skills: Set<String>) -> Parsed {
         var out = Parsed()
         var text = raw
         if let (q, rest) = takeQuote(text) { out.quote = q; text = rest }
@@ -119,7 +125,7 @@ enum MessageText {
             return false
         }
         text = collapseBlankLines(text).trimmingCharacters(in: .whitespacesAndNewlines)
-        out.segments = segments(of: text)
+        out.segments = segments(of: text, skills: skills)
         return out
     }
 
@@ -205,16 +211,39 @@ enum MessageText {
         s.replacing(try! Regex(#"\n{3,}"#), with: "\n\n")
     }
 
-    /// `@[label](alma://kind/id)` mentions become chips; everything else is text.
-    static func segments(of text: String) -> [Segment] {
-        guard text.contains("](alma://") else { return text.isEmpty ? [] : [.text(text)] }
-        let re = try! Regex(#"@\[([^\]\n]{1,200})\]\((alma://[^\s()]+)\)"#)
+    /// `@[label](alma://kind/id)` mentions and `<skill>` tokens become
+    /// chips; everything else is text. A skill token is one the desktop
+    /// composer inserted for a `/` pick: only names in `skills` (the
+    /// message's `metadata.slashSelectedSkills`) count, so other `<…>`
+    /// stays text. Mirrors segmentUserText (src/lib/references/userText.ts).
+    static func segments(of text: String, skills: Set<String> = []) -> [Segment] {
+        let hasRefs = text.contains("](alma://")
+        let hasSkills = !skills.isEmpty && text.contains("<")
+        guard hasRefs || hasSkills else { return text.isEmpty ? [] : [.text(text)] }
+        var markers: [(range: Range<String.Index>, seg: Segment)] = []
+        if hasRefs {
+            let re = try! Regex(#"@\[([^\]\n]{1,200})\]\((alma://[^\s()]+)\)"#)
+            for m in text.matches(of: re) {
+                markers.append((m.range, .ref(label: String(text[m[1].range!]), uri: String(text[m[2].range!]))))
+            }
+        }
+        if hasSkills {
+            let refs = markers.map(\.range)
+            for m in text.matches(of: try! Regex(#"<([^>\n]+)>"#)) {
+                let name = String(text[m[1].range!])
+                guard skills.contains(name) else { continue }
+                // A `<…>` inside a mention's uri is part of the mention.
+                if refs.contains(where: { m.range.lowerBound >= $0.lowerBound && m.range.upperBound <= $0.upperBound }) { continue }
+                markers.append((m.range, .skill(name)))
+            }
+            markers.sort { $0.range.lowerBound < $1.range.lowerBound }
+        }
         var out: [Segment] = []
         var cursor = text.startIndex
-        for m in text.matches(of: re) {
-            if m.range.lowerBound > cursor { out.append(.text(String(text[cursor..<m.range.lowerBound]))) }
-            out.append(.ref(label: String(text[m[1].range!]), uri: String(text[m[2].range!])))
-            cursor = m.range.upperBound
+        for (range, seg) in markers {
+            if range.lowerBound > cursor { out.append(.text(String(text[cursor..<range.lowerBound]))) }
+            out.append(seg)
+            cursor = range.upperBound
         }
         if cursor < text.endIndex { out.append(.text(String(text[cursor...]))) }
         return out

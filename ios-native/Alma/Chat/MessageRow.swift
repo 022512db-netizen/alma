@@ -203,7 +203,7 @@ private struct UserRow: View {
     private var files: [Part] { message.parts.filter { $0.kind == .file } }
 
     var body: some View {
-        let parsed = MessageText.parse(message.plainText)
+        let parsed = MessageText.parse(message.plainText, skills: message.metadata.slashSelectedSkills)
         let cite = message.metadata.voice == nil && parsed.imageEdit == nil ? message.metadata.userCite : nil
         HStack(alignment: .bottom) {
             Spacer(minLength: 48)
@@ -321,10 +321,37 @@ private struct MentionText: View {
                 var mention = AttributedString("@" + label)
                 mention.inlinePresentationIntent = .stronglyEmphasized
                 acc += mention
+            case .skill(let name):
+                // The wand (U+FFFC) and name, so cite marks line up with skillText.
+                var chip = AttributedString("\u{FFFC}\u{2009}" + name)
+                chip.inlinePresentationIntent = .stronglyEmphasized
+                acc += chip
             }
         }
-        Text(attributed)
-            .citeMarkable { String(attributed.characters) }
+        if segments.contains(where: { if case .skill = $0 { true } else { false } }) {
+            skillText
+                .citeMarkable { String(attributed.characters) }
+        } else {
+            Text(attributed)
+                .citeMarkable { String(attributed.characters) }
+        }
+    }
+
+    /// A `/` skill pick (`<name>` in the text) reads as the wand and its
+    /// name, as desktop's skill badge. An AttributedString can't carry an
+    /// image, so the runs are interpolated into one flat Text.
+    private var skillText: Text {
+        var runs = LocalizedStringKey.StringInterpolation(literalCapacity: 0, interpolationCount: segments.count * 2)
+        for seg in segments {
+            switch seg {
+            case .text(let s): runs.appendInterpolation(Text(MentionTextLinks.linked(s)))
+            case .ref(let label, _): runs.appendInterpolation(Text(verbatim: "@" + label).bold())
+            case .skill(let name):
+                runs.appendInterpolation(Text(Image(systemName: "wand.and.rays")).fontWeight(.semibold))
+                runs.appendInterpolation(Text(verbatim: "\u{2009}" + name).fontWeight(.semibold))
+            }
+        }
+        return Text(LocalizedStringKey(stringInterpolation: runs))
     }
 }
 

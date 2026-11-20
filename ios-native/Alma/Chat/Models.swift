@@ -287,6 +287,13 @@ struct MessageMetadata: Sendable, Equatable {
     var reactions: [MessageReaction]
     var raw: JSONValue
 
+    /// The skills picked with `/` in the desktop composer
+    /// (`metadata.slashSelectedSkills`): their `<name>` tokens in the text
+    /// show as skill chips, as desktop's segmentUserText does.
+    var slashSelectedSkills: Set<String> {
+        Set(raw["slashSelectedSkills"]?.array?.compactMap { $0["name"]?.string }.filter { !$0.isEmpty } ?? [])
+    }
+
     init(_ json: JSONValue?) {
         let j = json ?? .object([:])
         raw = j

@@ -59,10 +59,11 @@ object MessageText {
         val thumbnail: String?,
     )
 
-    /** A run of the visible text: plain, or an inline object mention. */
+    /** A run of the visible text: plain, an inline object mention, or a skill picked with `/`. */
     sealed class Segment {
         data class Text(val text: String) : Segment()
         data class Ref(val label: String, val uri: String) : Segment()
+        data class Skill(val name: String) : Segment()
     }
 
     data class Parsed(
@@ -73,12 +74,13 @@ object MessageText {
         var imageEdit: ImageEdit? = null,
         var pickedElements: List<PickedElement> = emptyList(),
     ) {
-        /** The visible text with mentions flattened to `@label`. */
+        /** The visible text with mentions flattened to `@label` and skills to their names. */
         val plain: String
             get() = segments.joinToString("") {
                 when (it) {
                     is Segment.Text -> it.text
                     is Segment.Ref -> "@" + it.label
+                    is Segment.Skill -> it.name
                 }
             }
         val isEmpty: Boolean get() = quote == null && notes.isEmpty() && plain.trim().isEmpty()
@@ -87,9 +89,13 @@ object MessageText {
     private val cache = me.yetone.alma.support.Lru<String, Parsed>(400)
 
     /** [parse], kept across a row leaving the composition and coming back. */
-    fun cached(raw: String): Parsed = cache.getOrPut(raw) { parse(raw) }
+    fun cached(raw: String, skills: Set<String> = emptySet()): Parsed {
+        val key = if (skills.isEmpty()) raw else skills.sorted().joinToString("\u0000", postfix = "\u0001") + raw
+        return cache.getOrPut(key) { parse(raw, skills) }
+    }
 
-    fun parse(raw: String): Parsed {
+    /** [skills]: the message's `metadata.slashSelectedSkills` names, whose `<name>` tokens become [Segment.Skill]. */
+    fun parse(raw: String, skills: Set<String> = emptySet()): Parsed {
         val out = Parsed()
         var text = raw
         takeQuote(text)?.let { (q, rest) -> out.quote = q; text = rest }
@@ -106,7 +112,7 @@ object MessageText {
             false
         }
         text = collapseBlankLines(text).trim()
-        out.segments = segments(text)
+        out.segments = segments(text, skills)
         return out
     }
 
@@ -196,15 +202,38 @@ object MessageText {
 
     private val mention = Regex("""@\[([^\]\n]{1,200})\]\((alma://[^\s()]+)\)""")
 
-    /** `@[label](alma://kind/id)` mentions become chips; everything else is text. */
-    fun segments(text: String): List<Segment> {
-        if (!text.contains("](alma://")) return if (text.isEmpty()) emptyList() else listOf(Segment.Text(text))
+    private val skillToken = Regex("""<([^>\n]+)>""")
+
+    /**
+     * `@[label](alma://kind/id)` mentions and `<skill>` tokens become chips;
+     * everything else is text. A skill token is one the desktop composer
+     * inserted for a `/` pick: only names in [skills] (the message's
+     * `metadata.slashSelectedSkills`) count, so other `<…>` stays text.
+     * Mirrors segmentUserText (src/lib/references/userText.ts).
+     */
+    fun segments(text: String, skills: Set<String> = emptySet()): List<Segment> {
+        val hasRefs = text.contains("](alma://")
+        val hasSkills = skills.isNotEmpty() && text.contains('<')
+        if (!hasRefs && !hasSkills) return if (text.isEmpty()) emptyList() else listOf(Segment.Text(text))
+        val markers = mutableListOf<Pair<IntRange, Segment>>()
+        if (hasRefs) for (m in mention.findAll(text)) markers.add(m.range to Segment.Ref(m.groupValues[1], m.groupValues[2]))
+        if (hasSkills) {
+            val refs = markers.map { it.first }
+            for (m in skillToken.findAll(text)) {
+                val name = m.groupValues[1]
+                if (name !in skills) continue
+                // A `<…>` inside a mention's uri is part of the mention.
+                if (refs.any { m.range.first >= it.first && m.range.last <= it.last }) continue
+                markers.add(m.range to Segment.Skill(name))
+            }
+            markers.sortBy { it.first.first }
+        }
         val out = mutableListOf<Segment>()
         var cursor = 0
-        for (m in mention.findAll(text)) {
-            if (m.range.first > cursor) out.add(Segment.Text(text.substring(cursor, m.range.first)))
-            out.add(Segment.Ref(m.groupValues[1], m.groupValues[2]))
-            cursor = m.range.last + 1
+        for ((range, seg) in markers) {
+            if (range.first > cursor) out.add(Segment.Text(text.substring(cursor, range.first)))
+            out.add(seg)
+            cursor = range.last + 1
         }
         if (cursor < text.length) out.add(Segment.Text(text.substring(cursor)))
         return out

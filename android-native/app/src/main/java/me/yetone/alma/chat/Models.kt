@@ -229,6 +229,11 @@ data class MessageMetadata(val raw: JsonValue = JsonValue.Obj(emptyMap())) {
     val compactedTokens: Int? get() = raw["compactedTokens"]?.int
     val compactionSummary: String? get() = raw["compactionSummary"]?.string
     val replyTo: ReplyTo? get() = ReplyTo.from(raw["replyTo"])
+    /** The skills picked with `/` in the desktop composer
+     *  (`metadata.slashSelectedSkills`): their `<name>` tokens in the text
+     *  show as skill chips, as desktop's segmentUserText does. */
+    val slashSelectedSkills: Set<String>
+        get() = raw["slashSelectedSkills"]?.array?.mapNotNull { it["name"]?.string?.ifEmpty { null } }?.toSet() ?: emptySet()
     /** Emoji the user put on this message, in the order first added. */
     val reactions: List<MessageReaction> get() = MessageReaction.list(raw["reactions"])
 

@@ -1351,7 +1351,7 @@ extension ChatView {
     /// text renderer draws the mark): else the row lights up.
     static func marksPassage(_ cite: Cite, in m: ChatMessage?) -> Bool {
         guard let m else { return false }
-        return CiteMark.marks(cite, inMarkdown: m.role == .user ? MessageText.parse(m.plainText).plain : m.plainText)
+        return CiteMark.marks(cite, inMarkdown: m.role == .user ? MessageText.parse(m.plainText, skills: m.metadata.slashSelectedSkills).plain : m.plainText)
     }
 }
 

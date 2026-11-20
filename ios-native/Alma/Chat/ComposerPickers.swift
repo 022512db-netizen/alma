@@ -126,6 +126,7 @@ enum ComposerReferences {
                     tokens.append(ComposerReferenceToken(label: label, uri: uri, kind: kind))
                 }
                 return "@" + label
+            case .skill(let name): return "<" + name + ">"
             }
         }.joined()
         return (plain, tokens)

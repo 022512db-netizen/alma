@@ -69,6 +69,7 @@ object ComposerReferences {
                     }
                     "@" + seg.label
                 }
+                is MessageText.Segment.Skill -> "<" + seg.name + ">"
             }
         }
         return plain to tokens
