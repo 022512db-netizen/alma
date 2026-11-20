@@ -39,6 +39,8 @@ type Updater struct {
 	// several versions ahead shows every version's changes; empty keeps
 	// the feed's own notes.
 	NotesURL string
+	// NotesFeedURL (ReleasesAtomURL) stands in when NotesURL fails.
+	NotesFeedURL string
 
 	mu         sync.Mutex
 	staged     string       // work dir of the update the helper will swap in
