@@ -16028,10 +16028,16 @@ mode on mac1 and on WSL.
   vet, -race on turns/nodebridge/threads/server/turnkeys, vitest and tsc
   (148) are green.
 
-  Known: `r7b-analyses.golden.txt` depends on test order. Its analysis
-  body digests match only when TestMemoryRetrievalTurn
-  (`ct_memory_retrieval_go_test.go`) runs before it, as in R7b1's run and
-  the wide set; it differs alone, in node mode as well as go mode.
+  Fixed (2026-11-21): `r7b-analyses.golden.txt` no longer depends on the
+  run. Its analysis body digests hashed the whole selection prompt, whose
+  catalog is the machine's (the bundled skills of the commit, macOS-only
+  descriptions, guideline 8 and the macOS examples), so the golden held
+  only where and when it was recorded. The digest now keeps, of each
+  selection prompt, the lines that hold the test's own names and the
+  Chrome Relay status (`r7bAnalysisBody`), plus the rest of the request;
+  the prompt text itself is pinned by toolanalysis' goldens. Re-recorded
+  twice in node mode alone (identical); passes alone and after
+  TestMemoryRetrievalTurn in go mode, and after it in node mode (WSL).
 
   Next: R7b3 (the prompt body: `turn/skills`, `turn/refs`, `turn/prompt`,
   `turn/project`, `turn/guide`).

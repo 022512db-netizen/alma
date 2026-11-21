@@ -112,7 +112,11 @@ func TestCtTurnAnalyses(t *testing.T) {
 				if isSkills(r) {
 					kind = "skills"
 				}
-				sum := sha256.Sum256([]byte(norm(string(mustJSON(r.JSON)))))
+				// The selection prompt's catalog and its macOS-only text are
+				// the machine's (bundled skills, platform) and pinned by
+				// toolanalysis' own goldens: the digest keeps the lines this
+				// test owns and the rest of the request.
+				sum := sha256.Sum256([]byte(norm(string(mustJSON(r7bAnalysisBody(r.JSON, n))))))
 				analyses = append(analyses, string(k)+" analysis "+kind+" body "+hex.EncodeToString(sum[:8])+" prompt "+string(mustJSON(r.LastUserText())))
 			case isTurn(r):
 				turns = append(turns, *r)
@@ -163,6 +167,39 @@ func TestCtTurnAnalyses(t *testing.T) {
 		}
 	}
 	goldenCompare(t, "r7b-analyses.golden.txt", lines)
+}
+
+// r7bAnalysisBody is v with each selection prompt (a string holding
+// "selection assistant") cut to its lines that hold one of the test's own
+// names (after n's normalization) or the Chrome Relay status.
+func r7bAnalysisBody(v any, n *b22Norm) any {
+	switch x := v.(type) {
+	case string:
+		if !strings.Contains(x, "selection assistant") {
+			return x
+		}
+		var keep []string
+		for _, l := range strings.Split(n.str(x), "\n") {
+			if strings.Contains(l, "<skill>") || strings.Contains(l, "<SKILL>") || strings.Contains(l, "<skillId>") ||
+				strings.Contains(l, "<tag>") || strings.Contains(l, "Chrome Relay Status") {
+				keep = append(keep, l)
+			}
+		}
+		return strings.Join(keep, "\n")
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = r7bAnalysisBody(e, n)
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, e := range x {
+			out[k] = r7bAnalysisBody(e, n)
+		}
+		return out
+	}
+	return v
 }
 
 // r7bStrings is every string in v, depth first.
