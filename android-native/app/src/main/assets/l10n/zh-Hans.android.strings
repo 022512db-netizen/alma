@@ -57,3 +57,13 @@
 "No app on this phone opens this kind of document. Share it to one that can." = "这台手机上没有能打开这类文件的应用，请分享给能打开的应用。";
 "Show page" = "显示页面";
 "Untitled" = "无标题";
+"Reading" = "正在读取";
+"Globbing" = "正在匹配";
+"Searching" = "正在搜索";
+"Searching web" = "正在搜索网页";
+"Fetching" = "正在抓取";
+"Writing" = "正在写入";
+"Checking" = "正在查看";
+"Killing" = "正在终止";
+"Using skill" = "正在使用技能";
+"Updating" = "正在更新";

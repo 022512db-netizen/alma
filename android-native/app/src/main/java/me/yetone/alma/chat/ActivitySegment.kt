@@ -338,7 +338,7 @@ fun ActivityToolRow(part: Part) {
                 Box(Modifier.size(6.dp).alpha(pulse).background(Sys.orange.copy(alpha = 0.8f), CircleShape))
             }
         }
-        T(label.verb, IosFont.subheadline.medium, if (failed) Theme.Text.destructive else Theme.Text.primary.copy(alpha = 0.85f), maxLines = 1)
+        T(if (running) liveVerb(label.verb) else label.verb, IosFont.subheadline.medium, if (failed) Theme.Text.destructive else Theme.Text.primary.copy(alpha = 0.85f), maxLines = 1)
         if (label.`object`.isNotEmpty()) {
             T(
                 label.`object`, IosFont.subheadline, Theme.Text.secondary, Modifier.weight(1f, fill = false), maxLines = 1,
@@ -374,4 +374,21 @@ fun ActivityLiveStep(part: Part, modifier: Modifier = Modifier) {
     } else {
         Box(modifier) { ActivityToolRow(part) }
     }
+}
+
+/** A call still under way reads in the present: "Running", not "Ran". */
+internal fun liveVerb(verb: String): String = when (verb) {
+    "Read" -> "Reading"
+    "Globbed" -> "Globbing"
+    "Searched" -> "Searching"
+    "Searched web" -> "Searching web"
+    "Fetched" -> "Fetching"
+    "Edited" -> "Editing"
+    "Wrote" -> "Writing"
+    "Ran" -> "Running"
+    "Checked" -> "Checking"
+    "Killed" -> "Killing"
+    "Used skill" -> "Using skill"
+    "Updated" -> "Updating"
+    else -> verb
 }
