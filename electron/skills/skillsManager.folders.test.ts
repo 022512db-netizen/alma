@@ -31,6 +31,22 @@ describe('external skill folders', () => {
         expect(await sources()).toMatchObject({ 'from-claude': 'claude-code', 'from-codex': 'codex', 'from-agents': 'agents' });
     });
 
+    it('reads skills grouped in a subfolder, as Codex does (~/.agents/skills/pstack/<skill>)', async () => {
+        writeSkill('.agents/skills/pstack', 'grouped-one');
+        writeSkill('.agents/skills/pstack/deeper', 'grouped-two');
+        writeSkill('.agents/skills/.hidden', 'hidden-one');
+        // A skill's own subfolders are not more skills.
+        writeSkill('.agents/skills/from-agents/examples', 'inside-a-skill');
+        skillsManager.invalidateCache();
+        const loaded = await sources();
+        expect(loaded).toMatchObject({ 'grouped-one': 'agents', 'grouped-two': 'agents', 'from-agents': 'agents' });
+        expect(loaded).not.toHaveProperty('hidden-one');
+        expect(loaded).not.toHaveProperty('inside-a-skill');
+        fs.rmSync(path.join(home, '.agents/skills/pstack'), { recursive: true });
+        fs.rmSync(path.join(home, '.agents/skills/.hidden'), { recursive: true });
+        fs.rmSync(path.join(home, '.agents/skills/from-agents/examples'), { recursive: true });
+    });
+
     it("keeps Alma's herdr skill over herdr's own, installed into ~/.codex", async () => {
         writeSkill('.codex/skills', 'herdr');
         const herdr = (await skillsManager.loadSkills()).find(s => s.name === 'herdr');

@@ -3313,6 +3313,7 @@
         "showExternalChats": "外部チャットを表示",
         "archive": {
             "done": "アーカイブしました",
+            "doneCount": "{{count}} 件の会話をアーカイブしました",
             "banner": "アーカイブ済み",
             "unarchive": "アーカイブを解除",
             "shelf": "アーカイブ済み"
@@ -3322,6 +3323,8 @@
             "regenerateTitle": "タイトルを再生成",
             "copyId": "スレッド ID をコピー",
             "archive": "アーカイブ",
+            "archiveSelected": "選択をアーカイブ",
+            "archiveProject": "すべてアーカイブ",
             "filterByProject": "{{name}} で絞り込む",
             "showAllProjects": "すべてのプロジェクトを表示",
             "newThreadInProject": "{{name}} で新しいスレッド",

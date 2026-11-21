@@ -612,6 +612,9 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	ws := a.sbWorkspace(s.wsMenuLast.wsID)
+	if ws == nil && s.wsMenuLast.wsID == sbUncat { // Uncategorized: only its workspace
+		ws = &api.Workspace{ID: sbUncat, IsDefault: true, RemoteHostID: new(string)}
+	}
 	if ws == nil {
 		s.wsMenu, s.wsMenuPres = nil, presence{}
 		return
@@ -622,7 +625,7 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 		panel.Absolute().Left(x).Top(y)
 		s.wsMenuPres.radix(panel, open, dx, 0, .5, .5)
 		panel.Children(func() {
-			if a.sidebarMode == "project" && !a.ux25ProjectFirst(ws.ID) { // ux25_projtop.go
+			if a.sidebarMode == "project" && ws.ID != sbUncat && !a.ux25ProjectFirst(ws.ID) { // ux25_projtop.go
 				if sbMenuItem(c, p, "top", sbIPin, p.Foreground, i18n.T("workspace.moveToTop", "Move to top"), p.Foreground, nil).Clicked() && open {
 					a.ux25MoveProjectTop(ws.ID)
 					s.wsMenu = nil
@@ -661,6 +664,16 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 					}
 				}
 				canOpen = true // the delete below goes under a separator
+			}
+			if ids := a.ux38ProjectThreads(ws.ID); len(ids) > 0 && ws.ID != sbUncat { // ux38_archive.go
+				if canOpen {
+					menuSeparator(c, p)
+				}
+				if sbMenuItem(c, p, "archive", sbIArchive, p.Foreground, i18n.T("sidebar.contextMenu.archiveProject", "Archive All"), p.Foreground, nil).Clicked() && open {
+					a.ux38ArchiveMany(ids)
+					s.wsMenu = nil
+				}
+				canOpen = true
 			}
 			if !ws.IsDefault {
 				if canOpen {

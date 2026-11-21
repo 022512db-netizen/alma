@@ -3420,6 +3420,7 @@
         "soundEffects": "声音效果",
         "archive": {
             "done": "已归档",
+            "doneCount": "已归档 {{count}} 个会话",
             "banner": "已归档",
             "unarchive": "取消归档",
             "shelf": "已归档"
@@ -3429,6 +3430,8 @@
             "regenerateTitle": "重新生成标题",
             "copyId": "复制会话 ID",
             "archive": "归档",
+            "archiveSelected": "归档所选",
+            "archiveProject": "全部归档",
             "filterByProject": "只看 {{name}}",
             "showAllProjects": "显示所有项目",
             "newThreadInProject": "在 {{name}} 中新建对话",

@@ -163,3 +163,117 @@ func TestUx72SwitchDropsOpenProject(t *testing.T) {
 		t.Fatalf("one-off filter lists %v, want the open chat too", got)
 	}
 }
+
+// Uncategorized files into a workspace like a project (Discord: Lifesign,
+// 工作区无法绑定未分类): its chats show there, and a new chat in it takes
+// no project.
+func TestUx72Uncategorized(t *testing.T) {
+	old := cvLocalPath
+	dir := t.TempDir()
+	cvLocalPath = func() string { return filepath.Join(dir, "ls.json") }
+	t.Cleanup(func() {
+		cvLocalPath = old
+		ux39Scope, ux39Loaded = "", false
+		ux72Active, ux72Loaded = "", false
+		ux42 = ux42State{}
+	})
+	ux39Scope, ux39Loaded = "", true
+	ux72Active, ux72Loaded = "", true
+
+	sp := func(s string) *string { return &s }
+	a := &App{unread: map[string]bool{}, states: map[string]*threadState{}, generating: map[string]bool{}, settingsTree: map[string]any{}}
+	a.sb.workspaces = []api.Workspace{{ID: "p", Name: "Proj"}}
+	a.threads = []api.Thread{
+		{ID: "a", Title: "A", WorkspaceID: sp("p")},
+		{ID: "e", Title: "E"},
+		{ID: "g", Title: "G", WorkspaceID: sp("gone")},
+	}
+	ids := func() (out []string) {
+		for _, i := range a.sbVisible() {
+			out = append(out, a.threads[i].ID)
+		}
+		return
+	}
+	work := a.ux72Create("Work")
+	items := a.ux42Items("")
+	if items[len(items)-1] != sbUncat {
+		t.Fatalf("picker items %v lack Uncategorized", items)
+	}
+	ux42.open = true
+	a.ux42Pick(sbUncat, false)
+	if a.ux72SpaceOf(sbUncat) != work {
+		t.Fatalf("Uncategorized not in the workspace")
+	}
+	if got := ids(); len(got) != 2 || got[0] != "e" || got[1] != "g" {
+		t.Fatalf("workspace lists %v, want [e g]", got)
+	}
+	if a.ux39Active() != "" || a.ux72Count(*a.ux72Cur()) != "1" {
+		t.Fatalf("active %q count %s", a.ux39Active(), a.ux72Count(*a.ux72Cur()))
+	}
+	a.sbProjBuild()
+	if gs := a.sb.proj.groups; len(gs) != 1 || gs[0].id != sbUncat {
+		t.Fatalf("groups %+v, want Uncategorized alone", gs)
+	}
+	a.ux42Pick("p", false)
+	if got := ids(); len(got) != 3 {
+		t.Fatalf("workspace lists %v, want all three", got)
+	}
+	if len(a.ux42Items("zzz")) != 0 {
+		t.Fatalf("a search matching nothing lists %v", a.ux42Items("zzz"))
+	}
+}
+
+// Switching workspaces replaces the list at once: the old workspace's rows
+// leave no ghosts fading and folding over the new ones (Discord: Sloan,
+// 切换工作区延迟显示项目).
+func TestUx72SwitchNoGhosts(t *testing.T) {
+	old := cvLocalPath
+	dir := t.TempDir()
+	cvLocalPath = func() string { return filepath.Join(dir, "ls.json") }
+	t.Cleanup(func() {
+		cvLocalPath = old
+		ux39Scope, ux39Loaded = "", false
+		ux72Active, ux72Loaded = "", false
+	})
+	ux39Scope, ux39Loaded = "", true
+	ux72Active, ux72Loaded = "", true
+
+	sp := func(s string) *string { return &s }
+	a := &App{unread: map[string]bool{}, states: map[string]*threadState{}, generating: map[string]bool{}, settingsTree: map[string]any{}, threadsReady: true}
+	a.sb.workspaces = []api.Workspace{{ID: "p", Name: "Proj"}, {ID: "q", Name: "Other"}}
+	a.threads = []api.Thread{
+		{ID: "a", Title: "A", WorkspaceID: sp("p")},
+		{ID: "c", Title: "C", WorkspaceID: sp("q")},
+	}
+	a.sbVisible()
+	wa := a.ux72Create("A")
+	a.ux72Move("p", wa)
+	wb := a.ux72Create("B")
+	a.ux72Move("q", wb)
+	a.ux72Select(wa)
+	a.sbVisible()
+	a.ux72Select(wb)
+	if v := a.sbVisible(); len(v) != 1 || a.threads[v[0]].ID != "c" {
+		t.Fatalf("workspace B lists %v", v)
+	}
+	if n := len(a.sb.mo.ghosts); n != 0 {
+		t.Fatalf("switching left %d ghosts: %+v", n, a.sb.mo.ghosts)
+	}
+	if rows := a.sbRows(); len(rows) != 1 {
+		t.Fatalf("rows %v, want only workspace B's", rows)
+	}
+	// A chat archived in place still fades out.
+	a.threads = a.threads[:1]
+	a.sbTouch()
+	a.ux72Select("")
+	a.sbVisible()
+	a.threads = append(a.threads, api.Thread{ID: "z", Title: "Z", WorkspaceID: sp("p")})
+	a.sbTouch()
+	a.sbVisible()
+	a.threads = a.threads[:1]
+	a.sbTouch()
+	a.sbVisible()
+	if !a.sb.mo.hasGhost("z") {
+		t.Fatalf("a row that left in place has no ghost")
+	}
+}

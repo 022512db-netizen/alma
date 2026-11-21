@@ -294,6 +294,12 @@ func (a *App) mvBatchItems(c *ui.Context, p *theme.Palette, item func(key string
 		a.sbFavoriteSelected(ids)
 		close()
 	}
+	if item("barchive", sbIArchive, p.Foreground, i18n.T("sidebar.contextMenu.archiveSelected", "Archive Selected", "count", len(ids)), p.Foreground) { // ux38_archive.go
+		if a.ux38ArchiveMany(ids) > 0 {
+			a.selectMode, a.selected = false, map[string]bool{}
+		}
+		close()
+	}
 	menuSeparator(c, p)
 	label := i18n.T("sidebar.gtd.deleteSelected", "Delete Selected", "count", len(ids))
 	if sbMenuItem(c, p, "bdel", luTrash2, p.Destructive, label, p.Destructive, nil).Margin(0).Clicked() && a.sb.menu != nil {

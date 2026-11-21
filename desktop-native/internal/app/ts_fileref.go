@@ -185,6 +185,9 @@ func (a *App) tsFileRefElement(p *theme.Palette, raw string, l ui.Element) {
 // workspace.
 func (a *App) tsOpenFileRef(raw string) {
 	s := a.artS()
+	if p := strings.TrimSpace(raw); artIsHTML(p) && c1ArtIsAbs(p) && a.c1ArtFilePath(p) == p && a.artOpenAbsHTML(p) {
+		return // a page outside the workspace renders, as its file card does
+	}
 	if s.wsID == "" {
 		return
 	}
@@ -224,6 +227,11 @@ func (a *App) tsOpenFileRef(raw string) {
 // on Files with the explorer folded away, the file's folders expanded in
 // the tree, the file in the preview.
 func (a *App) tsOpenFile(s *artState, p string) {
+	if artIsHTML(p) && a.client != nil && s.wsID != "" { // a page renders, as its file card does (Discord: Lifesign)
+		a.artOpen(artTabPreview)
+		a.artBrowserOpenHTML(s, p)
+		return
+	}
 	a.artOpen(artTabFiles)
 	st := &s.files
 	if st.expanded == nil {

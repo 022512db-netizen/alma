@@ -58,6 +58,48 @@ func (a *App) ux38Archive(id string) {
 	it.onAction = func() { a.ux38Unarchive(id) }
 }
 
+// ux38ArchiveMany archives several threads at once (Select Mode's Archive
+// Selected, a project's Archive All Conversations): one toast, whose Undo
+// brings them all back. A thread still generating, a scheduled one, or one
+// already archived is left as it is.
+func (a *App) ux38ArchiveMany(ids []string) int {
+	var done []string
+	for _, id := range ids {
+		t := a.threadByID(id)
+		if t == nil || ux38Archived(t) || a.generating[id] || sbIsCron(t) {
+			continue
+		}
+		a.sbPatchMeta(id, map[string]any{"gtdStatus": "archived", "archivedFrom": sbThreadMeta(t).GtdStatus})
+		done = append(done, id)
+	}
+	if len(done) == 0 {
+		return 0
+	}
+	it := a.pushToast(toastSuccess, i18n.T("sidebar.archive.doneCount", "Archived {{count}} conversations", "count", len(done)), "")
+	it.action = i18n.T("common.undo", "Undo")
+	it.onAction = func() {
+		for _, id := range done {
+			a.ux38Unarchive(id)
+		}
+	}
+	return len(done)
+}
+
+// ux38ProjectThreads is what a project's Archive All Conversations takes:
+// the project's listed threads that can be archived now.
+func (a *App) ux38ProjectThreads(wsID string) []string {
+	var out []string
+	for i := range a.threads {
+		t := &a.threads[i]
+		if t.WorkspaceID == nil || *t.WorkspaceID != wsID || hiddenFromThreadList(*t) ||
+			ux38Archived(t) || a.generating[t.ID] || sbIsCron(t) {
+			continue
+		}
+		out = append(out, t.ID)
+	}
+	return out
+}
+
 // ux38Unarchive puts id back under the status it had.
 func (a *App) ux38Unarchive(id string) {
 	t := a.threadByID(id)

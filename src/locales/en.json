@@ -3422,6 +3422,7 @@
         "soundEffects": "Sound Effects",
         "archive": {
             "done": "Archived",
+            "doneCount": "Archived {{count}} conversations",
             "banner": "Archived",
             "unarchive": "Unarchive",
             "shelf": "Archived"
@@ -3431,6 +3432,8 @@
             "regenerateTitle": "Regenerate title",
             "copyId": "Copy thread ID",
             "archive": "Archive",
+            "archiveSelected": "Archive Selected",
+            "archiveProject": "Archive All",
             "filterByProject": "Filter by {{name}}",
             "showAllProjects": "Show all projects",
             "newThreadInProject": "New thread in {{name}}",

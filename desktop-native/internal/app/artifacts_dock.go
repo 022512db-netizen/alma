@@ -656,7 +656,7 @@ func (a *App) artOpenChatFile(path string) {
 	}
 	if s := a.artS(); artIsHTML(rel) && !c1ArtIsAbs(rel) && s.wsID != "" && a.client != nil {
 		a.artOpen(artTabPreview)
-		a.artBrowserStartEntry(s, rel)
+		a.artBrowserOpenHTML(s, rel)
 		return
 	}
 	a.artOpenFile(path)

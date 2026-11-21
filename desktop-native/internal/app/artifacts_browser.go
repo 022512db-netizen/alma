@@ -22,6 +22,7 @@ type artBrowserState struct {
 	address   string   // the address bar's text
 	url       string   // the page the tab shows ("" = no page)
 	entry     string   // the HTML entry the server was started with
+	static    bool     // entry is served as a file, not through the project's dev server
 	files     []string // HTML entries offered by the picker
 	picking   bool     // the entry picker is open
 	requested bool     // a start is in flight (before the status says so)
@@ -61,7 +62,7 @@ func (a *App) artBrowserStart(s *artState) {
 		return
 	}
 	if st.entry != "" {
-		a.artBrowserStartEntry(s, st.entry)
+		a.artBrowserStartWith(s, st.entry, st.static)
 		return
 	}
 	ws, seq := s.wsID, st.seq
@@ -92,15 +93,24 @@ func (a *App) artBrowserStart(s *artState) {
 }
 
 // artBrowserStartEntry is startPreview(entry).
-func (a *App) artBrowserStartEntry(s *artState, entry string) {
+func (a *App) artBrowserStartEntry(s *artState, entry string) { a.artBrowserStartWith(s, entry, false) }
+
+// artBrowserOpenHTML is FilePreview's startPreview(path, {staticOnly:
+// true}): an HTML file opened from a chat link, a reply's file card or the
+// preview's globe shows that file, served as it is. Without staticOnly a
+// Vite project started its dev server and showed the app instead — a Tauri
+// app's page failing on invoke, red (Discord: Lifesign).
+func (a *App) artBrowserOpenHTML(s *artState, entry string) { a.artBrowserStartWith(s, entry, true) }
+
+func (a *App) artBrowserStartWith(s *artState, entry string, static bool) {
 	st := &s.brw
-	st.picking, st.entry, st.requested = false, entry, true
-	ws, seq := s.wsID, st.seq
+	st.picking, st.entry, st.static, st.requested = false, entry, static && entry != "", true
+	ws, seq, static := s.wsID, st.seq, st.static
 	tsPreviewStarting(s)
 	ready := a.tsPreviewWatch(s)
 	go func() {
 		tsPreviewWait(ready)
-		info, err := a.client.ArtPreviewStart(a.ctx, ws, entry, false)
+		info, err := a.client.ArtPreviewStart(a.ctx, ws, entry, static)
 		a.update(func() {
 			if st.seq != seq {
 				return

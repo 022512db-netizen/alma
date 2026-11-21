@@ -29,6 +29,7 @@ const (
 // mounted.
 type artTermSession struct {
 	id, name string
+	project  bool // a Run action's terminal: the project's, seen from each of its threads (ux35_actions.go)
 	vt       *vtTerm
 	conn     *api.ArtTermConn
 	status   string
@@ -124,13 +125,31 @@ func (st *artTermState) load(a *App, s *artState) {
 	st.loadSeq++
 	st.loading = false
 	c := a.client
-	if c == nil || s.threadID == "" || !a.artTermSettingBool("persistTerminals", true) {
+	if c == nil || s.threadID == "" {
 		return
 	}
-	seq, th := st.loadSeq, s.threadID
+	persist := a.artTermSettingBool("persistTerminals", true)
+	seq, th, ws := st.loadSeq, s.threadID, s.wsID
 	st.loading = true
 	go func() {
-		rows, err := c.ArtTerminalSessions(a.ctx, "", th)
+		var rows []api.ArtTerminalSession
+		var err error
+		if persist {
+			rows, err = c.ArtTerminalSessions(a.ctx, "", th)
+		}
+		// The project's Run terminals (no thread of their own) follow
+		// every thread of the project (ux35_actions.go).
+		var proj []api.ArtTerminalSession
+		if ws != "" && err == nil {
+			all, perr := c.ArtTerminalSessions(a.ctx, ws, "")
+			if perr == nil {
+				for _, r := range all {
+					if (r.ThreadID == nil || *r.ThreadID == "") && r.Name != "" {
+						proj = append(proj, r)
+					}
+				}
+			}
+		}
 		a.update(func() {
 			if st.loadSeq != seq {
 				return
@@ -146,6 +165,11 @@ func (st *artTermState) load(a *App, s *artState) {
 				}
 				if st.find(r.ID) == nil {
 					st.add(a, r.ID, name)
+				}
+			}
+			for _, r := range proj {
+				if st.find(r.ID) == nil {
+					st.add(a, r.ID, r.Name).project = true
 				}
 			}
 			if len(st.sessions) > 0 && st.activeSession() == nil {
@@ -529,6 +553,9 @@ func (a *App) artTermTabButton(c *ui.Context, p *theme.Palette, ss *artTermSessi
 	hover := b.Hovered()
 	killed := false
 	b.Children(func() {
+		if ss.project {
+			ui.Icon(c, piPlay).Size(8, 8).TextColor(fg).Shrink(0)
+		}
 		ui.Text(c, artTermName(ss.name)).FontSize(textXs).LineHeight(lhXs).TextColor(fg).SingleLine().Shrink(1).MinWidth(0).
 			Margin(artTermTextNudge, 0, 0, 0)
 		x := ui.ButtonBase(c.Key("x")).Size(13, 13).Shrink(0).Radius(3.25).Justify(ui.Center).AlignItems(ui.Center).

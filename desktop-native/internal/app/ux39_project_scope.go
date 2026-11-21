@@ -50,7 +50,7 @@ func (a *App) ux39Scopes() []string {
 	}
 	var out []string
 	for _, id := range strings.Split(ux39Scope, ",") {
-		if id != "" && a.sbWorkspace(id) != nil {
+		if id != "" && (id == sbUncat || a.sbWorkspace(id) != nil) {
 			out = append(out, id)
 		}
 	}
@@ -63,7 +63,7 @@ func (a *App) ux39ScopeKey() string { return strings.Join(a.ux39Scopes(), ",") }
 // ux39Active is the one project the list keeps to, "" for all or for
 // several (a new chat then picks no project for itself).
 func (a *App) ux39Active() string {
-	if sc := a.ux39Scopes(); len(sc) == 1 && sc[0] != ux72None {
+	if sc := a.ux39Scopes(); len(sc) == 1 && sc[0] != ux72None && sc[0] != sbUncat {
 		return sc[0]
 	}
 	return ""
@@ -87,7 +87,11 @@ func (a *App) ux39Out(t *api.Thread, scope string) bool {
 	if scope == "" || t.ID == a.current && a.ux72Cur() == nil {
 		return false
 	}
-	return t.WorkspaceID == nil || !strings.Contains(","+scope+",", ","+a.ux39Root(*t.WorkspaceID)+",")
+	id := sbUncat // no project, or one that is gone: Uncategorized (sbProjBuild)
+	if t.WorkspaceID != nil && *t.WorkspaceID != "" && a.sbWorkspace(*t.WorkspaceID) != nil {
+		id = a.ux39Root(*t.WorkspaceID)
+	}
+	return !strings.Contains(","+scope+",", ","+id+",")
 }
 
 // ux39Set scopes the list to a project, "" for all.

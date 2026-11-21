@@ -295,6 +295,11 @@ func sbE2ERun(x *sbE2E, scheme string) {
 		x.tt.Move(700, 400)
 		x.wait(300 * time.Millisecond)
 		sh("sb-simple-select")
+		x.rclick("Grocery list")
+		x.wait(400 * time.Millisecond)
+		sh("sb-simple-batch-menu") // Archive Selected
+		x.tt.Key(0, ui.KeyEscape)
+		x.wait(300 * time.Millisecond)
 		x.clickText("Delete")
 		x.wait(500 * time.Millisecond)
 		sh("sb-simple-batch-confirm")
@@ -333,6 +338,12 @@ func sbE2ERun(x *sbE2E, scheme string) {
 	if light {
 		x.hover("alma-app")
 		sh("sb-project-header-hover")
+		x.rclick("alma-app")
+		x.wait(400 * time.Millisecond)
+		sh("sb-project-header-menu") // Archive All
+		x.tt.Key(0, ui.KeyEscape)
+		x.wait(300 * time.Millisecond)
+		x.reset()
 		x.hover("Refactor sidebar")
 		sh("sb-project-row-hover")
 		p1RclickAt(x, "Refactor sidebar", 94.1, 336.8) // p1: Playwright's title-centre point

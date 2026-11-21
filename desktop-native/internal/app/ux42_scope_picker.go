@@ -116,7 +116,7 @@ func (a *App) ux42Label() string {
 	case 0:
 		return ""
 	case 1:
-		name, _ := clipChars(sbWsName(a.sbWorkspace(sc[0])), 18)
+		name, _ := clipChars(a.ux42Name(sc[0]), 18)
 		return name
 	}
 	return i18n.T("sidebar.contextMenu.projectsCount", "{{count}} projects", "count", fmt.Sprint(len(sc)))
@@ -173,7 +173,20 @@ func (a *App) ux42Items(q string) []string {
 	for _, ws := range a.ux42Projects(q) {
 		ids = append(ids, ws.ID)
 	}
+	// Uncategorized, the chats of no project, files into a workspace like a
+	// project (Discord: Lifesign, 工作区无法绑定未分类).
+	if t := strings.ToLower(strings.TrimSpace(q)); t == "" || strings.Contains(strings.ToLower(mvUncatLabel()), t) {
+		ids = append(ids, sbUncat)
+	}
 	return ids
+}
+
+// ux42Name is a scope member's name: a project's, or Uncategorized.
+func (a *App) ux42Name(id string) string {
+	if id == sbUncat {
+		return mvUncatLabel()
+	}
+	return sbWsName(a.sbWorkspace(id))
 }
 
 func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
@@ -255,7 +268,7 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 								ui.Box(c).Height(1).Background(p.Border).Margin(3.25, -3.25)
 							}
 						}
-						name, icon = sbWsName(a.sbWorkspace(id)), luFolder
+						name, icon = a.ux42Name(id), luFolder
 						if cur != nil {
 							on = a.ux72SpaceOf(id) == cur.ID
 						} else {

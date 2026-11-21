@@ -206,7 +206,7 @@ func (a *App) ux35RunBound(act ux35Action) {
 	st := &s.term
 	a.artOpen(artTabTerminal)
 	for _, ss := range st.sessions {
-		if ss.name == act.Name {
+		if ss.project && ss.name == act.Name {
 			st.active, st.focusReq = ss.id, true
 			id := ss.id
 			go func() {
@@ -217,9 +217,12 @@ func (a *App) ux35RunBound(act ux35Action) {
 			return
 		}
 	}
-	ws, th, seq := s.wsID, s.threadID, st.loadSeq
+	// The project's terminal, not the thread's: every thread of the
+	// project finds it under the same tab, so parallel threads share one
+	// dev server rather than each hiding its own.
+	ws, seq := s.wsID, st.loadSeq
 	go func() {
-		id, err := c.ArtTerminalCreate(a.ctx, ws, th, act.Name)
+		id, err := c.ArtTerminalCreate(a.ctx, ws, "", act.Name)
 		a.update(func() {
 			if err != nil {
 				a.showError(err.Error())
@@ -229,7 +232,7 @@ func (a *App) ux35RunBound(act ux35Action) {
 				return
 			}
 			if st.find(id) == nil {
-				st.add(a, id, act.Name)
+				st.add(a, id, act.Name).project = true
 			}
 			st.active, st.focusReq = id, true
 		})
@@ -291,6 +294,18 @@ func (a *App) ux35RunLast() {
 	}
 }
 
+// ux35Running is the actions with a terminal open in the project: the
+// menu's checks (the last command run is ⌘⇧R's, not a state to show).
+func (a *App) ux35Running() map[string]bool {
+	out := map[string]bool{}
+	for _, ss := range a.artS().term.sessions {
+		if ss.project {
+			out[ss.name] = true
+		}
+	}
+	return out
+}
+
 // ux35Dir is path when it is a folder on this computer (a remote
 // server's projects declare nothing here).
 func ux35Dir(path string) string {
@@ -326,10 +341,11 @@ func (a *App) ux35Crumb(c *ui.Context, p *theme.Palette, path string) {
 
 func (a *App) ux35Menu(m *ui.Menu, path string) {
 	pr := ux35Get(path)
+	running := a.ux35Running()
 	saved := map[string]bool{}
 	for _, act := range pr.Actions {
 		saved[act.Command] = true
-		if m.Item(act.Name).Checked(act.Command == pr.Last).Chosen() {
+		if m.Item(act.Name).Checked(running[act.Name]).Chosen() {
 			a.ux35Run(path, act)
 		}
 	}
@@ -344,7 +360,7 @@ func (a *App) ux35Menu(m *ui.Menu, path string) {
 			m.Separator()
 		}
 		for _, act := range found {
-			if m.Item(act.Name).Checked(act.Command == pr.Last).Chosen() {
+			if m.Item(act.Name).Checked(running[act.Name]).Chosen() {
 				a.ux35Run(path, act)
 			}
 		}

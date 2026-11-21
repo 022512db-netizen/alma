@@ -110,7 +110,7 @@ func (a *App) ux72Scopes() ([]string, bool) {
 	}
 	var out []string
 	for _, id := range sp.Projects {
-		if a.sbWorkspace(id) != nil {
+		if id == sbUncat || a.sbWorkspace(id) != nil {
 			out = append(out, id)
 		}
 	}
@@ -225,7 +225,7 @@ func (a *App) ux72Joined(project string) {
 func (a *App) ux72Count(sp ux72Space) string {
 	n := 0
 	for _, id := range sp.Projects {
-		if a.sbWorkspace(id) != nil {
+		if id == sbUncat || a.sbWorkspace(id) != nil {
 			n++
 		}
 	}

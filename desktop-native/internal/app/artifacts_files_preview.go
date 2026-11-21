@@ -195,7 +195,7 @@ func (a *App) artPreviewHeader(c *ui.Context, p *theme.Palette, s *artState) {
 					a.artOpenAbsHTML(v.path)
 				} else {
 					a.artSetTab(artTabPreview)
-					a.artBrowserStartEntry(s, v.path)
+					a.artBrowserOpenHTML(s, v.path)
 				}
 			}
 		}

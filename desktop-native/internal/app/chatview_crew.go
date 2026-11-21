@@ -263,6 +263,19 @@ func cvCrewCap(s string) string {
 	return string(b)
 }
 
+// cvCrewMode is a run's agent type as a reader would write it: "coder" →
+// "Coder", "general-purpose" → "General purpose". Spaced-out capitals at 11px
+// were hard to read (Discord: Lifesign).
+func cvCrewMode(s string) string {
+	s = strings.TrimSpace(strings.NewReplacer("-", " ", "_", " ").Replace(s))
+	if s == "" {
+		return ""
+	}
+	b := []rune(strings.ToLower(s))
+	b[0] = unicode.ToUpper(b[0])
+	return string(b)
+}
+
 // cvCrewTime is formatTimeLabel: Intl's short month, day, 2-digit time.
 func cvCrewTime(ts string) string {
 	t, err := time.Parse(time.RFC3339Nano, ts)
@@ -309,7 +322,7 @@ func cvCrewPrepare(tl *api.CVCrewTimeline) *cvCrewData {
 			r := &m.Runs[j]
 			mv.items = append(mv.items, cvCrewItem{
 				key: "r" + r.ID, kicker: strings.ToUpper(i18n.T("chat.crew.run", "Run")), run: r, jump: r, time: cvCrewTime(r.CreatedAt),
-				status: cvCrewCap(r.Status), mode: strings.ToUpper(r.ExecutionMode),
+				status: cvCrewCap(r.Status), mode: cvCrewMode(r.ExecutionMode),
 				input: cvCrewPreview(r.InputSummary), output: cvCrewPreview(r.OutputSummary),
 			})
 		}
@@ -785,7 +798,7 @@ func (a *App) cvCrewCard(c *ui.Context, p *theme.Palette, mv *cvCrewMV, it *cvCr
 		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(9.75).Margin(4.875, 0, 0, 0).Children(func() {
 			ui.Column(c).Shrink(1).MinWidth(0).Children(func() {
 				ui.Text(c, it.run.AgentName).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
-				ui.Text(c, it.mode).FontSize(cvCrewText11).LineHeight(cvCrewLh11).LetterSpacing(cvCrewTrack).TextColor(muted7)
+				ui.Text(c, it.mode).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Margin(1.625, 0, 0, 0)
 			})
 			ui.Text(c, it.status).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(cvCrewTone(p, it.run.Status)).Shrink(0)
 		})

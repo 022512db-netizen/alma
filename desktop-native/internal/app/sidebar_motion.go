@@ -59,6 +59,7 @@ type sbMotion struct {
 
 	built  bool
 	prev   []api.Thread // the visible threads, as the last rebuild saw them
+	scope  string       // the project scope prev was listed under (ux39ScopeKey)
 	ghosts []sbGhost
 	smoked map[string]bool // deleted here: out of the list at once
 	defer_ []string        // active threads deleted here, removed when their smoke ends
@@ -207,7 +208,25 @@ func (a *App) sbMotionDiff(vis []int) {
 		}
 	}
 	if !mo.built {
-		mo.built = true
+		mo.built, mo.scope = true, a.ux39ScopeKey()
+		snap()
+		return
+	}
+	if k := a.ux39ScopeKey(); k != mo.scope {
+		// Another workspace or project filter is a new list, not the old
+		// one's rows leaving: they went at once instead of fading and
+		// folding for 320ms over the new rows (Discord: Sloan, 切换工作区
+		// 延迟显示项目).
+		mo.scope = k
+		kept := mo.ghosts[:0]
+		for _, g := range mo.ghosts {
+			if g.smoke {
+				kept = append(kept, g)
+			}
+		}
+		clear(mo.ghosts[len(kept):])
+		mo.ghosts = kept
+		mo.gver++
 		snap()
 		return
 	}

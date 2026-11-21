@@ -351,7 +351,16 @@ class SkillsManager {
         return skills;
     }
 
-    private async scanSkillsDirectory(dirPath: string, source: SkillSource): Promise<FileSystemSkill[]> {
+    /**
+     * A folder under a skills root that has no SKILL.md of its own is a group
+     * (e.g. ~/.agents/skills/pstack/<skill>/SKILL.md, as Codex reads them): its
+     * subfolders are scanned too, down to this many levels below the root.
+     * Hidden folders and node_modules are never groups, and a skill's own
+     * subfolders are never scanned.
+     */
+    private static readonly SKILL_GROUP_DEPTH = 3;
+
+    private async scanSkillsDirectory(dirPath: string, source: SkillSource, depth = 0): Promise<FileSystemSkill[]> {
         const skills: FileSystemSkill[] = [];
 
         try {
@@ -383,6 +392,13 @@ class SkillsManager {
                 try {
                     await fsp.access(skillMdPath);
                 } catch {
+                    if (
+                        depth < SkillsManager.SKILL_GROUP_DEPTH &&
+                        !entry.name.startsWith('.') &&
+                        entry.name !== 'node_modules'
+                    ) {
+                        skills.push(...(await this.scanSkillsDirectory(skillDir, source, depth + 1)));
+                    }
                     continue;
                 }
 

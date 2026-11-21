@@ -1039,10 +1039,10 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 		case h.Clicked():
 			a.sbProjToggle(g.id)
 		}
-		if h.RightClicked() && g.ws != nil {
+		if h.RightClicked() && (g.ws != nil || g.id == sbUncat && len(a.ux72Spaces()) > 0 && !a.rcRemote()) {
 			b := h.Bounds()
 			x, y, _ := h.PointerPosition()
-			s.wsMenu = &sbWsMenuState{wsID: g.ws.ID, x: b.X + x, y: b.Y + y}
+			s.wsMenu = &sbWsMenuState{wsID: g.id, x: b.X + x, y: b.Y + y}
 		}
 	})
 }

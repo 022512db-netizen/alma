@@ -440,3 +440,31 @@ func TestDeleteGoBroadcast(t *testing.T) {
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
+
+func TestScanDirGroups(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, name string) {
+		d := filepath.Join(root, rel, name)
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		body := "---\nname: " + name + "\ndescription: " + name + " skill\n---\nbody\n"
+		if err := os.WriteFile(filepath.Join(d, "SKILL.md"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("", "top")
+	write("pstack", "grouped-one")
+	write("pstack/deeper", "grouped-two")
+	write(".hidden", "hidden-one")
+	write("top/examples", "inside-a-skill")
+	write("a/b/c/d", "too-deep")
+	var got []string
+	for _, o := range scanDir(root, "agents") {
+		got = append(got, o.Val("name").(string))
+	}
+	want := []string{"grouped-two", "grouped-one", "top"} // pstack/deeper sorts before pstack/grouped-one
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("scanDir = %v, want %v", got, want)
+	}
+}

@@ -64,9 +64,19 @@ func fsSkill(dir, source, fullContent string, meta *jsonx.Object, body string) *
 	return o
 }
 
+// skillGroupDepth is SKILL_GROUP_DEPTH: a folder without a SKILL.md is a
+// group whose subfolders are scanned too, down to this many levels below the
+// root (hidden folders and node_modules excepted).
+const skillGroupDepth = 3
+
 // scanDir is scanSkillsDirectory: every subdirectory (or symlink to one)
-// with a SKILL.md that parses, in name order (libuv sorts scandir).
+// with a SKILL.md that parses, in name order (libuv sorts scandir); a
+// subdirectory with no SKILL.md is scanned the same way, depth first.
 func scanDir(dir, source string) []*jsonx.Object {
+	return scanDirDepth(dir, source, 0)
+}
+
+func scanDirDepth(dir, source string, depth int) []*jsonx.Object {
 	if _, err := os.Stat(dir); err != nil {
 		return nil
 	}
@@ -90,6 +100,9 @@ func scanDir(dir, source string) []*jsonx.Object {
 		}
 		raw, err := os.ReadFile(filepath.Join(skillDir, "SKILL.md"))
 		if err != nil {
+			if depth < skillGroupDepth && !strings.HasPrefix(e.Name(), ".") && e.Name() != "node_modules" {
+				out = append(out, scanDirDepth(skillDir, source, depth+1)...)
+			}
 			continue
 		}
 		full := decodeUTF8(raw)
