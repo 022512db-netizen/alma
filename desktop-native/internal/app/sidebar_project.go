@@ -922,7 +922,9 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 		w3TreeHeader(h) // w3_tree.go
 		newClicked, cardClicked := false, false
 		h.Children(func() {
-			ui.Row(c).Grow(1).Gap(6.5).AlignItems(ui.Center).Children(func() {
+			// MinWidth 0: a long name ellipsizes instead of pushing the
+			// count and New chat past the sidebar's edge (Discord: Sloan).
+			ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(6.5).AlignItems(ui.Center).Children(func() {
 				ch := ui.Icon(c.Key("chev"), sbIChevronRight).Size(11, 11).TextColor(p.MutedForeground.Alpha(0.5)).Shrink(0)
 				rot := float32(90)
 				if closed {
@@ -952,7 +954,7 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 						ui.Text(c, g.glyph).FontSize(9).FontWeight(600).LineHeight(1).TextColor(tfg)
 					}
 				})
-				ui.Text(c, g.name).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjHeaderFs).LineHeight(1.4).
+				ui.Text(c, g.name).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjHeaderFs).LineHeight(1.4).
 					FontWeight(500).LetterSpacing(0.125).TextColor(p.Foreground.Alpha(0.85))
 				if g.remote {
 					ui.Icon(c, sbIServer).Size(10, 10).TextColor(p.MutedForeground.Alpha(0.6)).Shrink(0)
