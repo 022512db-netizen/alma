@@ -90,8 +90,20 @@ func ctInstallPlugin(t *testing.T, c *ctClient, id string, extra map[string]any,
 }
 
 // ctPluginID returns a unique plugin id (lowercase, manifest-valid).
+//
+// The random suffix is letters only. A plugin provider's id lands in error
+// text ("Provider 'plugin:<id>:mock' not found"), and the turn's retry check
+// reads digits in a message as an HTTP status: a hex suffix holding "500",
+// "502", "503", "504", "529" or "429" (about 1 run in 80) made that error
+// retryable, so TestCtTurnPluginSet's disabled-plugin turn ended
+// "Generation failed after 6 retries: …" instead of the bare error.
 func ctPluginID(prefix string) string {
-	return strings.ToLower(strings.ReplaceAll(uniq(prefix), "_", "-"))
+	return strings.ToLower(strings.ReplaceAll(prefix, "_", "-")) + "-" + strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' {
+			return 'g' + (r - '0')
+		}
+		return r
+	}, strings.TrimPrefix(uniq("x"), "x-"))
 }
 
 // ctStatusText returns the text of the fixture's status bar item, "" when
