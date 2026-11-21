@@ -756,7 +756,7 @@ func New(cfg Config) *Server {
 	// runtime's ops in Node.
 	(&tts.Service{Settings: s.Settings.Stored, Node: s.Bridge.Speech,
 		HTTP: func() *http.Client { return providers.GlobalClient(s.DB) }}).Register(r)
-	wss := &workspaces.Service{DB: s.DB, Bridge: s.Bridge, DataDir: s.cfg.DataDir, AdmitWS: s.admitWS,
+	wss := &workspaces.Service{DB: s.DB, Bridge: s.Bridge, DataDir: s.cfg.DataDir, AdmitWS: s.admitWS, Proxy: s.Proxy,
 		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}}
 	wss.Register(r)
 	s.Workspaces = wss

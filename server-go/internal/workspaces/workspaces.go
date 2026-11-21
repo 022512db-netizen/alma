@@ -65,6 +65,9 @@ type Service struct {
 	// AdmitWS runs Node's connection checks for /ws/preview (B73); nil
 	// leaves that socket to Node.
 	AdmitWS func(*wshub.Client) bool
+	// Proxy is Node, for the /ws/workspace/:id connections Go leaves to it
+	// (G9b); nil leaves the whole socket to Node.
+	Proxy http.Handler
 }
 
 var errDefer = httpx.ErrDefer
@@ -96,6 +99,9 @@ func (s *Service) Register(r *router.Registry) {
 	h(get, ws+"/preview/status", false, s.previewStatus)
 	if s.AdmitWS != nil {
 		r.HandleWSPrefix("/ws/preview/", Group, PreviewSocket(s.AdmitWS))
+	}
+	if s.AdmitWS != nil && s.Proxy != nil && WorkspaceWSEnabled() {
+		r.HandleWSPrefix(WorkspaceWSPrefix, Group, s.WorkspaceSocket(s.Proxy))
 	}
 
 	h(get, ws+"/git/status", false, s.gitStatus)

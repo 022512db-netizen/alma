@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"golang.org/x/text/collate"
@@ -48,7 +49,10 @@ func (s *Service) localWorkspace(w http.ResponseWriter, r *http.Request, db *sql
 
 // ---- tree -----------------------------------------------------------------
 
-var treeCollator = collate.New(language.Und)
+// treeCollators: a Collator keeps state between calls, so each tree
+// build (HTTP requests and /ws/workspace connections run at once) takes
+// its own.
+var treeCollators = sync.Pool{New: func() any { return collate.New(language.Und) }}
 
 var shadowRootNames = map[string]bool{"Users": true, "home": true, "private": true, "var": true, "tmp": true, "opt": true, "etc": true, "System": true, "Volumes": true, "usr": true}
 
@@ -131,12 +135,14 @@ func buildTree(root string, showHidden bool, maxEntries int) ([]any, bool) {
 				}
 			}
 			ns := *dir.nodes
+			coll := treeCollators.Get().(*collate.Collator)
 			sort.SliceStable(ns, func(i, j int) bool {
 				if ns[i].isDir != ns[j].isDir {
 					return ns[i].isDir
 				}
-				return treeCollator.CompareString(ns[i].name, ns[j].name) < 0
+				return coll.CompareString(ns[i].name, ns[j].name) < 0
 			})
+			treeCollators.Put(coll)
 		}
 		cur = next
 	}

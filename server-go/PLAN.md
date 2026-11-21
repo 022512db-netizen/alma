@@ -16139,19 +16139,48 @@ mode on mac1 and on WSL.
 - **Kill switch**: `ALMA_NODE_GEN_SMALL_WS=1` (or `ALMA_NODE_GEN_OWNER=1`,
   or the group off in `ALMA_GO_ROUTES`) leaves the four endpoints to Node
   through the proxy, and the producers call Node as before.
-- **Not moved: `/ws/workspace/:id`.** Bigger than it looked: the tree is
-  already Go's (`workspaces.Tree`), but the watcher is not. Node's
-  `WorkspaceFileWatcher` watches recursively (FSEvents on macOS, Windows'
-  recursive fs.watch, one watch per directory on Linux), debounces per path
-  (100ms), switches to flood mode at 500 pending events (1s quiet / 5s
-  cap, then one `path:""` change), stats each path to name the event
-  (add/addDir/change/unlink), and pushes `file_change` then a 1s-debounced
-  `file_tree_sync`. server-go is CGO_ENABLED=0 with no fsnotify: a pure-Go
-  recursive watcher needs kqueue with a descriptor per file on macOS (or a
-  polling fallback), ReadDirectoryChangesW on Windows and inotify per
-  directory on Linux, each with the flood behaviour pinned by a test. It
-  stays proxied to Node; its slice is that watcher plus a parity golden of
-  `buildFileTreeShared` against `workspaces.Tree`.
+- **`/ws/workspace/:id` moved in G9b** (2026-11-22, Node c39135344). Go
+  serves it (`workspaces.WorkspaceSocket`, group `workspaces`): on connect
+  the tree (`buildTree`, Node's `buildFileTree`), then per watcher event a
+  `file_change` frame and, 1s after the last, the tree again;
+  `set_show_hidden_files` (`=== true`) rebuilds at once; an unknown id gets
+  `{type:'error'}` and a close without a status (1005). Remote-host
+  workspaces, and anything Go cannot look up, stay on Node's handler
+  through the proxy.
+  - The watcher is `internal/fswatch`, pure Go: Node's
+    `WorkspaceFileWatcher` (ignore rules, 100ms per-path debounce with the
+    last type winning, flood at 500 pending → one `path:""` change after
+    1s quiet / 5s cap, stat to name add/addDir/change/unlink, EMFILE
+    closes and does not retry, torn down with the last connection) over a
+    backend per OS: inotify per folder on Linux (as `LinuxTreeWatcher`,
+    8192 folders), ReadDirectoryChangesW over the subtree on Windows
+    (libuv's filter), kqueue on macOS (a descriptor per folder and file,
+    4096 each; a folder write rescans it and new/removed names are
+    renames).
+  - Differs from Node on macOS: FSEvents calls a write to a file made
+    shortly before "created", so Node sends `add` where Go sends
+    `change` (the golden folds the two for those writes); FSEvents also
+    replays events from just before the watch started. Past kqueue's file
+    cap, writes to the rest are not seen until a rename touches them.
+    Node's watcher marks `buildFileTreeShared`'s cache dirty; Go builds
+    each tree fresh, so Node's HTTP tree callers do not get those marks
+    from Go-watched workspaces (they still have their own TTL).
+  - Found on the way: `buildTree` shared one `collate.Collator`, which
+    keeps state between calls; two trees built at once panicked. Each
+    build now takes its own (`treeCollators` pool,
+    `TestBuildTreeConcurrent`).
+  - Kill switch: `ALMA_NODE_GEN_WORKSPACE_WS=1` (or `ALMA_NODE_GEN_OWNER=1`)
+    leaves the socket to Node.
+  - Tests: `internal/fswatch` (manager with a fake backend: debounce,
+    order, flood and its cap under constant events, teardown, failed start
+    and EMFILE not retried; the real backend: add/change/addDir/unlink,
+    ignored paths, a file moved into a new folder, a 1200-file flood) on
+    macOS, Linux and Windows. Contract `ct_workspace_ws_g9b_test.go` →
+    `workspace_ws_g9b.golden` (unknown id, hidden files on/off and junk
+    messages, add, modify, nested modify, mkdir, delete, two clients, a
+    client leaving, a 1200-file flood), recorded twice in node mode
+    (identical), byte-identical in go mode. Sabotage (a folder classified
+    `add`) fails it at the mkdir step.
 - **Tests.** Unit: `internal/smallws` (the frame bytes, the switches, Node's
   and Go's events on each channel, the debug upstream held only while
   there are clients), `skills.TestDeleteGoBroadcast`. Contract:

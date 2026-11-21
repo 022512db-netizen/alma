@@ -1,0 +1,321 @@
+//go:build darwin
+
+package fswatch
+
+import (
+	"errors"
+	"io"
+	"log"
+	"os"
+	"path/filepath"
+	"sync"
+	"syscall"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+// macOS: Node's fs.watch(recursive) is FSEvents, which Go cannot reach
+// without cgo. kqueue stands in for it:
+//   - every folder (not ignored, up to darwinDirCap) is watched for writes;
+//     a write rescans it, and a name that appeared, went or now names
+//     another file is a "rename" (a new folder's contents are reported
+//     too, as FSEvents reports what was created in it);
+//   - files (up to darwinFileCap in all) are watched for writes and
+//     attribute changes, a "change";
+//   - events are gathered for darwinBatch per path and a rename stays a
+//     rename, as FSEvents' coalesced flags keep "created".
+//
+// Not the same: FSEvents also flags a write to a file made shortly before
+// as created (Node then sends "add"), where this sends "change"; and past
+// the file cap, writes to the rest are not seen until a rename touches
+// them.
+const (
+	darwinDirCap  = 4096
+	darwinFileCap = 4096
+	darwinBatch   = 50 * time.Millisecond
+	vnodeFlags    = unix.NOTE_WRITE | unix.NOTE_EXTEND | unix.NOTE_ATTRIB | unix.NOTE_DELETE | unix.NOTE_RENAME
+)
+
+type kqEntry struct {
+	ino uint64
+	dir bool
+}
+
+type kqNode struct {
+	rel     string
+	fd      int
+	dir     bool
+	entries map[string]kqEntry // folders: what the last scan saw
+}
+
+type darwinTree struct {
+	root      string
+	kq        int
+	wakeR     int
+	wakeW     int
+	l         Listener
+	onErr     func(error)
+	byFD      map[int]*kqNode
+	byRel     map[string]*kqNode
+	dirs      int
+	files     int
+	capWarned bool
+	lastErr   error
+	pend      map[string]string
+	order     []string
+	flushAt   time.Time
+	done      chan struct{}
+	closeOnce sync.Once
+}
+
+// WatchTree watches root and everything under it that is not ignored.
+func WatchTree(root string, l Listener, onErr func(error)) (io.Closer, error) {
+	st, err := os.Stat(root)
+	if err != nil {
+		return nil, err
+	}
+	kq, err := unix.Kqueue()
+	if err != nil {
+		return nil, err
+	}
+	unix.CloseOnExec(kq)
+	var p [2]int
+	if err := unix.Pipe(p[:]); err != nil {
+		unix.Close(kq)
+		return nil, err
+	}
+	unix.CloseOnExec(p[0])
+	unix.CloseOnExec(p[1])
+	t := &darwinTree{root: root, kq: kq, wakeR: p[0], wakeW: p[1], l: l, onErr: onErr,
+		byFD: map[int]*kqNode{}, byRel: map[string]*kqNode{}, pend: map[string]string{}, done: make(chan struct{})}
+	var ev unix.Kevent_t
+	unix.SetKevent(&ev, t.wakeR, unix.EVFILT_READ, unix.EV_ADD)
+	if _, err := unix.Kevent(kq, []unix.Kevent_t{ev}, nil, nil); err != nil {
+		t.closeFDs()
+		return nil, err
+	}
+	if ok := st.IsDir() && t.watchDir("", false) || !st.IsDir() && t.watch("", false); !ok {
+		t.closeFDs()
+		return nil, &os.PathError{Op: "watch", Path: root, Err: t.lastErr}
+	}
+	go t.run()
+	return t, nil
+}
+
+func (t *darwinTree) abs(rel string) string {
+	if rel == "" {
+		return t.root
+	}
+	return filepath.Join(t.root, filepath.FromSlash(rel))
+}
+
+func join(rel, name string) string {
+	if rel == "" {
+		return name
+	}
+	return rel + "/" + name
+}
+
+// watch opens rel for events; false when it cannot be.
+func (t *darwinTree) watch(rel string, dir bool) bool {
+	if dir && t.dirs >= darwinDirCap || !dir && t.files >= darwinFileCap {
+		if !t.capWarned {
+			log.Printf("[FileWatcher] %s: over %d folders or %d files, the rest are not watched", t.root, darwinDirCap, darwinFileCap)
+		}
+		t.capWarned = true
+		t.lastErr = syscall.EMFILE
+		return false
+	}
+	fd, err := unix.Open(t.abs(rel), unix.O_EVTONLY|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
+	if err != nil {
+		t.lastErr = err
+		return false
+	}
+	var ev unix.Kevent_t
+	unix.SetKevent(&ev, fd, unix.EVFILT_VNODE, unix.EV_ADD|unix.EV_CLEAR)
+	ev.Fflags = vnodeFlags
+	if _, err := unix.Kevent(t.kq, []unix.Kevent_t{ev}, nil, nil); err != nil {
+		unix.Close(fd)
+		t.lastErr = err
+		return false
+	}
+	n := &kqNode{rel: rel, fd: fd, dir: dir}
+	t.byFD[fd] = n
+	t.byRel[rel] = n
+	if dir {
+		t.dirs++
+	} else {
+		t.files++
+	}
+	return true
+}
+
+// watchDir watches the folder rel and what is in it; with emit, what is
+// in it is reported as renames.
+func (t *darwinTree) watchDir(rel string, emit bool) bool {
+	if !t.watch(rel, true) {
+		return false
+	}
+	n := t.byRel[rel]
+	n.entries = t.scan(rel)
+	for name, e := range n.entries {
+		t.added(join(rel, name), e, emit)
+	}
+	return true
+}
+
+func (t *darwinTree) added(rel string, e kqEntry, emit bool) {
+	if emit {
+		t.queue(EventRename, rel)
+	}
+	if ShouldIgnore(rel) {
+		return
+	}
+	if e.dir {
+		t.watchDir(rel, emit)
+	} else {
+		t.watch(rel, false)
+	}
+}
+
+func (t *darwinTree) scan(rel string) map[string]kqEntry {
+	out := map[string]kqEntry{}
+	ents, err := os.ReadDir(t.abs(rel))
+	if err != nil {
+		return out
+	}
+	for _, de := range ents {
+		var ino uint64
+		if info, err := de.Info(); err == nil {
+			if st, ok := info.Sys().(*syscall.Stat_t); ok {
+				ino = st.Ino
+			}
+		}
+		out[de.Name()] = kqEntry{ino: ino, dir: de.IsDir()}
+	}
+	return out
+}
+
+func (t *darwinTree) unwatch(rel string) {
+	for r, n := range t.byRel {
+		if r == rel || len(r) > len(rel) && r[:len(rel)] == rel && r[len(rel)] == '/' {
+			unix.Close(n.fd)
+			delete(t.byFD, n.fd)
+			delete(t.byRel, r)
+			if n.dir {
+				t.dirs--
+			} else {
+				t.files--
+			}
+		}
+	}
+}
+
+func (t *darwinTree) rescan(n *kqNode) {
+	now := t.scan(n.rel)
+	old := n.entries
+	n.entries = now
+	for name, o := range old {
+		e, ok := now[name]
+		if ok && e.ino == o.ino && e.dir == o.dir {
+			continue
+		}
+		rel := join(n.rel, name)
+		t.unwatch(rel)
+		if !ok {
+			t.queue(EventRename, rel)
+		}
+	}
+	for name, e := range now {
+		if o, ok := old[name]; ok && o.ino == e.ino && o.dir == e.dir {
+			continue
+		}
+		t.added(join(n.rel, name), e, true)
+	}
+}
+
+func (t *darwinTree) queue(eventType, rel string) {
+	if rel == "" {
+		return
+	}
+	prev, ok := t.pend[rel]
+	if !ok {
+		t.order = append(t.order, rel)
+		if len(t.order) == 1 {
+			t.flushAt = time.Now().Add(darwinBatch)
+		}
+	}
+	if prev != EventRename {
+		t.pend[rel] = eventType
+	}
+}
+
+func (t *darwinTree) flush() {
+	order, pend := t.order, t.pend
+	t.order, t.pend = nil, map[string]string{}
+	for _, rel := range order {
+		t.l(pend[rel], rel)
+	}
+}
+
+func (t *darwinTree) run() {
+	defer close(t.done)
+	events := make([]unix.Kevent_t, 256)
+	for {
+		var timeout *unix.Timespec
+		if len(t.order) > 0 {
+			d := max(time.Until(t.flushAt), 0)
+			ts := unix.NsecToTimespec(int64(d))
+			timeout = &ts
+		}
+		n, err := unix.Kevent(t.kq, nil, events, timeout)
+		if err != nil {
+			if errors.Is(err, unix.EINTR) {
+				continue
+			}
+			t.onErr(err)
+			return
+		}
+		for _, ev := range events[:n] {
+			fd := int(ev.Ident)
+			if ev.Filter == unix.EVFILT_READ && fd == t.wakeR {
+				return
+			}
+			node := t.byFD[fd]
+			if node == nil {
+				continue
+			}
+			switch {
+			case node.dir && ev.Fflags&unix.NOTE_WRITE != 0:
+				t.rescan(node)
+			case !node.dir && ev.Fflags&(unix.NOTE_WRITE|unix.NOTE_EXTEND|unix.NOTE_ATTRIB) != 0:
+				t.queue(EventChange, node.rel)
+			case node.dir && ev.Fflags&unix.NOTE_ATTRIB != 0:
+				t.queue(EventChange, node.rel)
+			}
+		}
+		if len(t.order) > 0 && !time.Now().Before(t.flushAt) {
+			t.flush()
+		}
+	}
+}
+
+func (t *darwinTree) closeFDs() {
+	for fd := range t.byFD {
+		unix.Close(fd)
+	}
+	t.byFD, t.byRel = map[int]*kqNode{}, map[string]*kqNode{}
+	unix.Close(t.wakeW)
+	unix.Close(t.wakeR)
+	unix.Close(t.kq)
+}
+
+func (t *darwinTree) Close() error {
+	t.closeOnce.Do(func() {
+		_, _ = unix.Write(t.wakeW, []byte{0})
+		<-t.done
+		t.closeFDs()
+	})
+	return nil
+}
