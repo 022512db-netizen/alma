@@ -1,0 +1,114 @@
+//go:build e2e
+
+package app
+
+// The Outputs and Subtasks panel beside a herdr chat: the files the
+// conversation wrote, newest first, a preview of the one picked, attaching
+// it to the composer; and the subagents it started.
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+)
+
+func outPanelFixture(fx *hdcFixture) {
+	now := time.Now().UTC()
+	ts := func(min int) string { return now.Add(time.Duration(min-30) * time.Minute).Format(time.RFC3339) }
+	write := func(id, path, content string, min int) map[string]any {
+		return map[string]any{"id": id, "kind": "tool", "time": ts(min), "tool": map[string]any{
+			"id": id, "name": "Write", "summary": path, "done": true, "result": "ok",
+			"input": map[string]any{"file_path": path, "content": content}}}
+	}
+	agent := func(id, desc, kind string, min int, done bool) map[string]any {
+		return map[string]any{"id": id, "kind": "tool", "time": ts(min), "tool": map[string]any{
+			"id": id, "name": "Agent", "summary": desc, "done": done,
+			"input": map[string]any{"description": desc, "subagent_type": kind, "prompt": "…"}}}
+	}
+	items := []any{
+		map[string]any{"id": "u1", "kind": "user", "text": "Research the launch and write it up.", "time": ts(0)},
+		agent("g1", "Survey competitor pricing", "general-purpose", 1, true),
+		agent("g2", "Collect launch metrics", "Explore", 2, false),
+		write("w1", "/Users/me/alma/docs/launch-notes.md", "# Launch notes\n\n- Pricing: three tiers\n- Metrics: weekly actives up 18%\n- Risks: onboarding drop-off\n", 3),
+		write("w2", "/Users/me/alma/docs/report/index.html", "<!doctype html>\n<title>Launch report</title>\n<h1>Launch report</h1>\n", 5),
+		map[string]any{"id": "t3", "kind": "tool", "time": ts(8), "tool": map[string]any{
+			"id": "t3", "name": "Edit", "summary": "launch-notes.md", "done": true, "result": "ok",
+			"input": map[string]any{"file_path": "/Users/me/alma/docs/launch-notes.md", "old_string": "- Risks: onboarding drop-off", "new_string": "- Risks: onboarding drop-off\n- Next: a follow-up survey"}}},
+		map[string]any{"id": "a1", "kind": "assistant", "text": "Wrote the notes and a one-page report.", "time": ts(9)},
+	}
+	var chat map[string]any
+	json.Unmarshal(fx.Chats["p2"], &chat)
+	chat["page"] = map[string]any{"start": 0, "end": len(items), "items": items}
+	fx.Chats["p2"], _ = json.Marshal(chat)
+}
+
+func TestE2EOutPanel(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		scheme := "light"
+		if dark {
+			scheme = "dark"
+		}
+		t.Run(scheme, func(t *testing.T) {
+			old, oldOpen := hdcIsFile, edOpenAt
+			hdcIsFile = func(p string) bool { return strings.HasPrefix(p, "/Users/me/alma/docs/") }
+			var opened []string
+			edOpenAt = func(id, path string, line, col int) error {
+				opened = append(opened, path)
+				return nil
+			}
+			hdcE2EFixture = outPanelFixture
+			t.Cleanup(func() { hdcIsFile, edOpenAt, hdcE2EFixture = old, oldOpen, nil })
+			e := hdcE2ESetup(t, dark)
+			tt := e.tt
+			artPrefSet(hdcOutPref, true)
+			e.cur = "p2"
+			tt.Frame()
+			e.until(t, "outputs panel", func() bool { return tt.HasText("Outputs 2") && tt.HasText("index.html") })
+			// Newest first: the Edit moved launch-notes.md up; it is the preview.
+			for _, s := range []string{"launch-notes.md", "docs/report", "Today", "Attach", "MD", "HTML", "+6"} {
+				if !tt.HasText(s) {
+					t.Errorf("no %q in the panel: %s", s, strings.Join(tt.Texts(), " | "))
+				}
+			}
+			e.idle(300 * time.Millisecond)
+			shot(t, tt, "out-files-"+scheme)
+			// Picking the other file previews it.
+			// The chat's own Changed files card lists it too: the panel's row is the last.
+			all := tt.FindAll("index.html")
+			if len(all) == 0 {
+				t.Fatal("no index.html")
+			}
+			r := all[len(all)-1]
+			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+			e.idle(300 * time.Millisecond)
+			if !tt.HasText("<title>Launch report</title>") {
+				t.Errorf("the preview did not follow the pick: %s", strings.Join(tt.Texts(), " | "))
+			}
+			r = e.find(t, "Attach")
+
+			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+			e.idle(300 * time.Millisecond)
+			hs := e.a.hdcSt()
+			if d := hs.draft(hs.key); d.text != "@docs/report/index.html " {
+				t.Errorf("draft %q focus %v; want the file attached", d.text, d.focus)
+			}
+			r = e.find(t, "Open in editor")
+			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+			e.idle(200 * time.Millisecond)
+			if len(opened) != 1 || opened[0] != "/Users/me/alma/docs/report/index.html" {
+				t.Errorf("opened %v", opened)
+			}
+			shot(t, tt, "out-picked-"+scheme)
+			r = e.find(t, "Subtasks 2")
+			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+			e.idle(300 * time.Millisecond)
+			for _, s := range []string{"Survey competitor pricing", "Collect launch metrics", "Explore", "general-purpose"} {
+				if !tt.HasText(s) {
+					t.Errorf("no %q in subtasks: %s", s, strings.Join(tt.Texts(), " | "))
+				}
+			}
+			shot(t, tt, "out-subtasks-"+scheme)
+		})
+	}
+}

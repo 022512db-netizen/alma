@@ -5717,5 +5717,15 @@
         "loadFailed": "このページを開けません",
         "loadFailedUnknown": "ページを読み込めませんでした。",
         "tryAgain": "再試行"
+    },
+    "outputs": {
+        "files": "成果物",
+        "subtasks": "サブタスク",
+        "title": "成果物",
+        "noFiles": "まだファイルはありません",
+        "noSubtasks": "まだサブタスクはありません",
+        "earlier": "以前",
+        "attach": "入力欄に添付",
+        "toggle": "成果物とサブタスク"
     }
 }

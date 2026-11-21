@@ -5859,5 +5859,15 @@
         "loadFailed": "Can't open this page",
         "loadFailedUnknown": "The page didn't load.",
         "tryAgain": "Try Again"
+    },
+    "outputs": {
+        "files": "Outputs",
+        "subtasks": "Subtasks",
+        "title": "Outputs",
+        "noFiles": "No files yet",
+        "noSubtasks": "No subtasks yet",
+        "earlier": "Earlier",
+        "attach": "Attach",
+        "toggle": "Outputs and subtasks"
     }
 }

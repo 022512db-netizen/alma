@@ -34,6 +34,7 @@ var artAllTabs = []artTab{
 	{artTabTerminal, "artifactsUi.tabTerminal", "Terminal", artITerminal},
 	{artTabPreview, "artifactsUi.tabBrowser", "Browser", artIGlobe},
 	{artTabTools, "artifactsUi.tabTools", "Tools", artIWrench},
+	{artTabOutputs, "outputs.files", "Outputs", outIPanel},
 	{artTabMentions, "mentions.tab", "Mentions", artIAtSign},
 }
 
@@ -251,6 +252,8 @@ func (a *App) artContent(c *ui.Context, p *theme.Palette, s *artState) {
 			a.artToolsTab(c, p, s)
 		case artTabMentions:
 			a.artMentionsTab(c, p, s)
+		case artTabOutputs:
+			a.artOutputsTab(c, p, s)
 		}
 		ui.Column(c.Key("art-term-host")).Grow(1).FillWidth().MinHeight(0).Hidden(s.tab != artTabTerminal).Children(func() {
 			a.artTerminalTab(c, p, s, s.tab == artTabTerminal)

@@ -24,6 +24,7 @@ const (
 	artTabPreview  = "preview"
 	artTabTools    = "tools"
 	artTabMentions = "mentions"
+	artTabOutputs  = "outputs" // out_panel.go
 )
 
 // Dock geometry and timing (ArtifactSidebar.tsx, types/artifact.ts,
@@ -48,11 +49,11 @@ const (
 // artStates rather than a field so the shared App struct stays untouched.
 type artState struct {
 	// dock
-	open           bool
-	hovered        bool // the pointer is over the open panel (last frame)
+	open    bool
+	hovered bool // the pointer is over the open panel (last frame)
 	// what the Changes and Files tabs showed, by thread and by workspace
-	diffMem  map[string]artDiffMem
-	filesMem map[string]map[string]bool
+	diffMem        map[string]artDiffMem
+	filesMem       map[string]map[string]bool
 	tab            string
 	branchReq      bool    // ⌘⇧G: open the Commit tab's branch picker
 	width          float32 // requested width (settings.ui.artifactPanelWidth)
@@ -117,12 +118,13 @@ type artState struct {
 	files             artFilesState
 
 	// the other tabs' own state lives in their files
-	gitp  artGitState
-	diff  artDiffState
-	term  artTermState
-	tools artToolsState
-	brw   artBrowserState
-	ment  artMentionsState
+	gitp    artGitState
+	diff    artDiffState
+	term    artTermState
+	tools   artToolsState
+	outputs outPanelSt // out_panel.go
+	brw     artBrowserState
+	ment    artMentionsState
 
 	watch *artWatcher // /ws/workspace/:id
 }

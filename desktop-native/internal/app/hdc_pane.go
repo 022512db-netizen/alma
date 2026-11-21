@@ -89,6 +89,9 @@ func (a *App) hdcPane(c *ui.Context, p *theme.Palette) {
 				}
 			})
 		})
+		if current == "chat" && hdcOutOpen() {
+			a.hdcOutputsPanel(c, p, s, ps) // out_panel.go: outputs and subtasks
+		}
 		// The docked simulator sits right of the pane column (PaneView).
 		a.hdtSimulatorDock(c.Key("hdc-dock"), p, tp)
 	})
@@ -180,6 +183,16 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 			labels := []string{i18n.T("herdr.pane.chat", "Chat"), i18n.T("herdr.pane.screen", "Terminal")}
 			if i := hdcSegments(c, p, "hdc-mode", i18n.T("herdr.pane.view", "View"), labels, nil, on, false); i >= 0 {
 				ps.mode = []string{"chat", "screen"}[i]
+			}
+		}
+		if current == "chat" {
+			open := hdcOutOpen()
+			g := ghostIcon{w: 26, radius: radiusMd, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground}
+			if open {
+				g.fg = p.Foreground
+			}
+			if g.build(c.Key("hdc-out-toggle"), p, outIPanel, i18n.T("outputs.toggle", "Outputs and subtasks")).Clicked() {
+				artPrefSet(hdcOutPref, !open)
 			}
 		}
 		a.hdtSimulatorButton(c.Key("hdc-sim"), p, a.hdtPaneOf(sel))

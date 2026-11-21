@@ -5833,5 +5833,15 @@
         "loadFailed": "无法打开此页面",
         "loadFailedUnknown": "页面没有加载出来。",
         "tryAgain": "重试"
+    },
+    "outputs": {
+        "files": "产物",
+        "subtasks": "子任务",
+        "title": "产物",
+        "noFiles": "还没有文件",
+        "noSubtasks": "还没有子任务",
+        "earlier": "更早",
+        "attach": "附加到输入框",
+        "toggle": "产物与子任务"
     }
 }
