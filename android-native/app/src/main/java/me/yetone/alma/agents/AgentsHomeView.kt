@@ -153,6 +153,31 @@ fun AgentsHomeView(workspaceID: String? = null) {
         return if (only != null) AgentRoute.pane(only.id) else AgentRoute.tab(tab.id)
     }
 
+    // Search: one flat list of the chats that match, in the list's own
+    // order, in the space shown; clearing it brings the sections back.
+    var query by remember { mutableStateOf("") }
+    val searching = query.isNotBlank() && !editing
+    /** Every chat the list shows, in its order, with the route its row opens. */
+    fun listed(): List<Pair<HerdrTab, String>> {
+        val pins = agents?.pinned.orEmpty()
+        val spaces = shown(snapshot).map { it.id }.toSet()
+        val out = mutableListOf<Pair<HerdrTab, String>>()
+        pins.mapNotNull { snapshot.tab(it) }.filter { it.workspaceID in spaces }.forEach { out += it to route(it) }
+        if (byWorkspace) {
+            for (ws in shown(snapshot)) snapshot.tabs(ws, chatSort).filter { it.id !in pins }.forEach { out += it to route(it) }
+        } else {
+            AgentAttention.needsYou(snapshot, urgent).forEach { (tab, pane) -> out += tab to AgentRoute.pane(pane.id) }
+            val (working, settled) = AgentAttention.split(snapshot, shown(snapshot), chatSort, urgent, pin, pins.toSet())
+            (working + settled).forEach { out += it to route(it) }
+        }
+        return out
+    }
+    val results: List<Pair<HerdrTab, String>> = if (!searching) emptyList() else {
+        val terms = AgentSearch.terms(query)
+        val seen = HashSet<String>()
+        listed().filter { (tab, _) -> seen.add(tab.id) && AgentSearch.matches(terms, AgentSearch.fields(snapshot, tab)) }
+    }
+
     val titleText = current(snapshot)?.label ?: "Agents"
     val menuShown = workspaceID == null && snapshot.workspaces.size > 1
 
@@ -307,8 +332,18 @@ fun AgentsHomeView(workspaceID: String? = null) {
                         T("New Workspace", IosFont.body.semibold, Theme.Palette.primaryForeground, Modifier.padding(horizontal = 20.dp))
                     }
                 }
+            } else if (searching && results.isEmpty()) {
+                ContentUnavailable("No matching chats", "magnifyingglass", "Try another search.")
             }
         },
+        bottomBar = if (editing || snapshot.workspaces.isEmpty()) null else ({
+            SearchField(
+                query, { query = it }, hidesKeyboard = true,
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.ime.union(iosBottomInsets))
+                    .padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 8.dp),
+            )
+        }),
     ) {
         val setup = agents?.herdrSetup
         if (agents?.herdrOnline == false && setup != null && setup.phase != HerdrSetup.Phase.Unsupported) {
@@ -343,6 +378,15 @@ fun AgentsHomeView(workspaceID: String? = null) {
                 mute = muteItem(agents, tab, scope),
                 pin = pinItem(agents, tab),
             )
+        }
+
+        if (searching) {
+            item("search") {
+                Column {
+                    results.forEachIndexed { i, (tab, r) -> key(tab.id) { tabRow(tab, separator = i < results.lastIndex, route = r) } }
+                }
+            }
+            return@AgentListPage
         }
 
         // The chats pinned to the top, in the order they were pinned, from

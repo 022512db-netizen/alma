@@ -249,6 +249,8 @@ internal fun AgentListPage(
     /** False for a plain `.grouped` list whose rows sit on the page (the
      *  agents home on a phone, deb79d54). */
     sectionFill: Boolean = true,
+    /** Floats along the bottom over the list (the agents home's search). */
+    bottomBar: (@Composable BoxScope.() -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val nav = LocalNav.current
@@ -277,13 +279,14 @@ internal fun AgentListPage(
                 state = rememberLazyListState(),
                 contentPadding = PaddingValues(
                     top = top + 8.dp,
-                    bottom = 24.dp + iosBottomInset,
+                    bottom = 24.dp + iosBottomInset + (if (bottomBar != null) 60.dp else 0.dp),
                 ),
                 content = content,
             )
             }
         }
         Box(Modifier.fillMaxSize().padding(top = top), contentAlignment = Alignment.Center, content = overlay)
+        bottomBar?.invoke(this)
         NavBar(
             title = titleContent ?: { NavTitle(title) },
             leading = {
