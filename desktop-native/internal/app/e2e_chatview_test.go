@@ -195,6 +195,13 @@ func TestE2EChatview(t *testing.T) {
 		tt.Move(10, 400)
 		settle(400 * time.Millisecond)
 		shot(t, tt, name("cv-3-meta"))
+		// The meta row is level with the back button and the window's
+		// buttons: its middle on theirs, not 6pt above in the 39pt strip.
+		if r, ok := tt.Find("2 messages"); !ok {
+			t.Error("no \"2 messages\" in the title strip")
+		} else if mid := r.Y + r.H/2; mid < cvNavMid-1 || mid > cvNavMid+1 {
+			t.Errorf("the meta row's middle is at y=%.1f, the back button's at %.1f", mid, cvNavMid)
+		}
 
 		// The back button (Electron: 269, 12.1, 22.75 square).
 		tt.Move(280.4, 23.5)

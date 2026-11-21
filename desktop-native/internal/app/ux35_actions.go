@@ -320,7 +320,7 @@ func (a *App) ux35Crumb(c *ui.Context, p *theme.Palette, path string) {
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 	b.Menu(func(m *ui.Menu) { a.ux35Menu(m, path) })
 	b.Children(func() {
-		ui.Icon(c, piPlay).Size(10, 10).TextColor(fg).Margin(1, 0, 0, 0)
+		ui.Icon(c, piPlay).Size(10, 10).TextColor(fg).Margin(1.5, 0, 0, 0) // as the folder and package icons
 	})
 }
 

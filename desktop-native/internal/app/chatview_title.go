@@ -18,10 +18,11 @@ import (
 // ThreadMetaSummary.
 
 const (
-	cvTitleH      = 39  // TitleBar's h-12
-	cvMetaW       = 240 // ThreadMetaSummary's w-[240px]
-	cvMetaH       = 18  // h-[18px]
-	cvTitleMaxW   = 200 // the collapsed title's max-w-[200px]
+	cvTitleH      = 39               // TitleBar's h-12
+	cvMetaW       = 240              // ThreadMetaSummary's w-[240px]
+	cvMetaH       = 18               // h-[18px]
+	cvTitleMaxW   = 200              // the collapsed title's max-w-[200px]
+	cvNavMid      = 12.1 + iconBtn/2 // the middle of topBar's buttons, from its top
 	cvTitleSlide  = 3.25
 	cvTitleDur    = 500 * time.Millisecond // transition-all duration-500 ease-out
 	cvShadowDur   = 200 * time.Millisecond // transition-shadow duration-200
@@ -146,8 +147,10 @@ func (a *App) cvNavLabel(back bool) string {
 // Both fade and rise in over 500ms ease-out while the sidebar is hidden.
 func (a *App) cvTitleCenter(c *ui.Context, p *theme.Palette) {
 	collapsed := !a.sidebarShown
-	// p1: border-b shrinks the centring box (p1_titlebar.go)
-	col := ui.Column(c.Key("cv-title-center")).Absolute().Left(0).Right(0).Top(0).Height(cvTitleH - a.p1TitleBorderInset()).
+	// Centred on the line through the back/forward buttons, the window
+	// buttons and the strip's right-hand icons, so the meta row sits level
+	// with them (centred in the 39pt strip it rode 6pt above them).
+	col := ui.Column(c.Key("cv-title-center")).Absolute().Left(0).Right(0).Top(0).Height(2 * cvNavMid).
 		AlignItems(ui.Center).Justify(ui.Center).PassThrough()
 	w3TitleCenter(col) // w3_retro.go: centred on the window, in the band
 	if a.current == "" {
@@ -203,7 +206,7 @@ func (a *App) cvMeta(c *ui.Context, p *theme.Palette, incognito bool, ts *thread
 		n = len(ts.data.Messages) + ts.lt.earlier // lt_window.go: the whole path
 	}
 	ws := a.cvThreadWorkspace()
-	row := ui.Row(c.Key("cv-meta")).Width(cvMetaW).Height(cvMetaH).Clip().Justify(ui.Center).AlignItems(ui.Start).Gap(4.875)
+	row := ui.Row(c.Key("cv-meta")).Width(cvMetaW).Height(cvMetaH).Clip().Justify(ui.Center).AlignItems(ui.Center).Gap(4.875)
 	n, incognito, ws = a.mrMetaDip(c, row, n, incognito, ws) // mr_title.go: the identity settle, with its blur
 	row.Children(func() {
 		if incognito {
