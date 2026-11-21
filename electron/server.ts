@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Patch ws.WebSocket for proxy support BEFORE discord.js loads (it captures ws.WebSocket at import time)
+import { dropToolSearch, gateChosenTools, toolsChosen } from './turn-tool-gate';
 import { parseThreadWindow } from './threadWindow';
 import { cronNextRunAt } from './services/cronNextRun';
 import { GENERATION_RETRY_MAX, GenerationRetryBudget } from './services/generationRetryBudget';
@@ -25500,6 +25501,9 @@ ${memoryList}`;
             // activation; the initial activeTools come with the tool keys, after skills.
             selectedTools = await this.resolveTurnCatalog(threadId);
         }
+        // Tools picked by hand: no ToolSearch to reach the rest (turn-tool-gate.ts).
+        const chosenToolKeys = toolsChosen(opts?.toolKeys) && !isAcpTurn ? opts!.toolKeys! : null;
+        if (chosenToolKeys) selectedTools = dropToolSearch(selectedTools);
 
         // === PROCESS MEMORY RETRIEVAL RESULT (from parallel analysis) ===
         const memoryContext = memoryResult.context;
@@ -25630,6 +25634,7 @@ ${memoryList}`;
                 console.warn('[GoTurnTools] catalog fallback:', goTools.catalog?.fallback);
             }
             selectedTools = go ? await this.resolveTurnCatalog(threadId, { mcpSeq, pluginToolSet, go }) : await this.resolveTurnCatalog(threadId);
+            if (chosenToolKeys) selectedTools = dropToolSearch(selectedTools);
             // R7b3: Go's guide when it read the catalog's ToolSearch as this process did.
             const framedGuide = goTools?.guide;
             const guideAgrees = !!framedGuide && framedGuide.toolSearch === (!!selectedTools && 'ToolSearch' in selectedTools);
@@ -25650,6 +25655,16 @@ ${memoryList}`;
             ({ effectiveToolKeys, initialActiveTools } = toolsInGoFrame
                 ? await turnToolKeysFromFrame(keysRequest, goTools?.keys, goToolNames)
                 : await buildTurnToolKeys(keysRequest));
+            // ...and nothing but them: not the tools an earlier ToolSearch found, nor any
+            // other the model names (deferredToolsCalled loads from this catalog).
+            if (chosenToolKeys && selectedTools && initialActiveTools) {
+                ({ catalog: selectedTools, activeTools: initialActiveTools } = gateChosenTools(selectedTools, initialActiveTools, {
+                    toolKeys: chosenToolKeys,
+                    skillRequiredTools,
+                    artifacts: !!threadForAnalysis?.enableArtifacts,
+                }));
+                effectiveToolKeys = effectiveToolKeys.filter(name => name in selectedTools!);
+            }
         }
 
         // TodoWrite guidance is now part of the todo skill
