@@ -16415,3 +16415,76 @@ mode on mac1 and on WSL.
   - `turn/task-run record/finish`: taskManager's map, rearview, tracing,
     usage, the subagent-complete plugin hook, completion listeners.
   - `turn/task-run call`: the subagent's Node tools.
+
+## G8: /ws/settings and /ws/providers without a Node upstream (2026-11-22, Node a6c9e3e91)
+
+- **Before**: both were wshub channels whose upstream was Node's endpoint of
+  the same name. Go already broadcast what it wrote (PUT /api/settings,
+  the provider routes, labels, model fetches); the upstream carried what
+  Node still broadcast.
+- **Now Go's hubs stand alone.** Node is told where Go is
+  (`ALMA_GO_SETTINGS_WS_URL`, `ALMA_GO_PROVIDERS_WS_URL`, set when the
+  group is on and the kill switch off), and `broadcastSettingsSync`,
+  `broadcastProviderSync` and `broadcastPluginsSync` (the plugin lifecycle
+  frames, `{type, data}` with no timestamp, go on /ws/settings too) POST
+  the frame they built to `/__alma_go/sync-broadcast` as
+  `{channel, message}`; Go sends `message` as is
+  (`nodebridge.ServeSyncBroadcast`, `Server.syncBroadcast`), so the bytes
+  are Node's. The posts are queued one at a time, in order (5s timeout,
+  a failure is logged), and an Express answer waits for the frames
+  broadcast before it to be in Go's hands (`res.end` held while the queue
+  is not empty), as they were on the socket before the answer. That keeps
+  the frame-before-answer order for Node's own routes and for the bridge
+  ops Go calls (b94's plugin and provider broadcasts).
+- **What still comes from Node** this way: the plugin lifecycle
+  (`plugin_installed`, `plugin_enabled`, `plugin_uninstalled`,
+  `plugin_updates_available`, …, through b94), a plugin provider
+  registering or leaving (`providerRegistry.onProvidersChanged` →
+  `provider_updated {}`), the plugin provider routes (enabled models,
+  icon, authenticate), and Node-internal settings writes
+  (mobile-relay settings, team-host settings, the activity recorder
+  config, `labels_updated` from Node's label routes when Go's are off).
+- **Unchanged**: the `settings-written`, `settings-reset`,
+  `providers-written` and `secrets-written` notifications (Node keeps
+  caches built from those tables); they go once Node is gone. The
+  theme_preview relay was Go's already. A secrets change broadcasts
+  nothing on either channel, as in Node.
+- **Differences**: with no upstream a client is let in at once instead of
+  after Node is ready, and `Resync` (a `settings_updated` /
+  `provider_updated {}` after the upstream came back) runs only under the
+  kill switch. Node broadcasts made before Go had a client are not
+  replayed, as before. A revoked device that connects before the DB is
+  open is let in (the revocation check needs the DB); Node waited.
+- **Kill switch**: `ALMA_NODE_GEN_SETTINGS_WS=1` (or
+  `ALMA_NODE_GEN_OWNER=1`) restores the upstream; Node is then not given
+  the URLs and broadcasts to its own sockets.
+- **Tests**: `TestCtSettingsWsG8` (golden `settings_ws_g8.golden`,
+  recorded twice in node mode, identical; go mode byte-identical): a
+  settings PUT (the frame held by the answer, both clients alike, its data
+  the answer's bytes), the theme_preview relay, a provider create / update
+  / delete (full frames, nothing on /ws/settings), a secret set / note /
+  delete (no frame on either channel), and a provider plugin's install and
+  uninstall (`plugin_installed`, `plugin_uninstalled`,
+  `plugin_updates_available` on /ws/settings, `provider_updated {}` /
+  `provider_deleted` on /ws/providers, all from Node through the bridge).
+  Unit: `nodebridge.TestServeSyncBroadcast`, `TestSyncHubsOwned`,
+  `server.TestSyncChildEnv`. Sabotage (Go dropping the "settings"
+  channel) fails the test on the missing `plugin_installed`, with Node
+  logging the 404.
+  The uninstall's /ws/providers frames are compared sorted: Node sends
+  `provider_updated {}` only after its plugin-set-node post to Go returns,
+  so the route's `provider_deleted` may pass it (it does in go-proxy,
+  where Node runs the route; the order was never fixed with Go there).
+- **Results** (mac2, on 7667a8f2c+): the wide set + the settings,
+  providers and plugins tests, 124 tests, in go ×3, go-proxy, kill switch
+  and owner: all green, DISAGREES 0, no "not handed to Go" warning. go vet
+  (with the contract tag) and -race on nodebridge, server, providers,
+  settings and wshub green; tsc 146 errors (≤148); threadStateLedger
+  42/42.
+  After rebasing onto G1 (5ac85305d): the settings, providers, plugins,
+  G9/G9b WS and TestCtTurnPluginSet tests (24) green in all six modes but
+  one owner run, where TestCtTurnPluginSet's plugin-model turn came back
+  "Generation failed after 6 retries: Provider … not found" instead of the
+  bare error. G8 is off under OWNER; 9 owner runs of that test (alone,
+  after TestCtSettingsWsG8, after TestCtPlugins; base and G8 alike) and
+  two more of the full set were green: a G1 flake, not chased here.

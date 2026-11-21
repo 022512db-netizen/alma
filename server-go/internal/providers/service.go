@@ -74,7 +74,7 @@ type Capabilities interface {
 func (s *Service) Register(r *router.Registry) {
 	if s.Channel == nil {
 		s.Channel = &wshub.Channel{Name: "providers", WaitReady: s.WaitReady, Admit: s.Admit}
-		if s.NodeAddr != nil {
+		if s.NodeAddr != nil && !nodebridge.SyncHubsOwned() { // G8: Node's frames come over the bridge
 			s.Channel.Upstream = func() string { return "ws://" + s.NodeAddr() + "/ws/providers" }
 		}
 	}

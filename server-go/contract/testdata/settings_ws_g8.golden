@@ -1,0 +1,32 @@
+settings put: frames by the answer 1/1
+settings put: 1 frames, both clients alike: true
+  prefix ok: true, data is the answer without needsEmbeddingRebuild: true, has the key: true, suffix: ,"timestamp":"<TS>"}
+settings put: /ws/providers frames: 0
+theme_preview: {"data":{"themeId":"<KEY>"},"type":"theme_preview","z":1,"timestamp":"<TS>"}
+theme_preview: back to the sender: 0
+provider create -> 201, frames by the answer 1/1
+provider create: 1 frames, both clients alike: true
+   {"type":"provider_created","data":{"id":"<PID>","name":"CT G8","type":"custom","models":["mock-g8"],"apiKey":"ct-key","baseURL":"<LLM>/v1","apiVersion":null,"isResponseAPI":false,"useMaxCompletionTokens":false,"customHeaders":null,"imageGenerationMode":"sync","apiFormat":"openai-chat","acpCommand":null,"acpArgs":null,"acpMcpServerIds":null,"acpAuthMethodId":null,"acpApiProviderId":null,"acpModelMapping":null,"copilotAccountId":null,"icon":null,"enabled":true,"createdAt":"<ISO>","updatedAt":"<ISO>"},"timestamp":"<TS>"}
+provider create: /ws/settings frames: 0
+provider update -> 200, frames by the answer 1/1
+provider update: 1 frames, both clients alike: true
+   {"type":"provider_updated","data":{"id":"<PID>","name":"CT G8 renamed","type":"custom","models":["mock-g8"],"apiKey":"ct-key","baseURL":"<LLM>/v1","apiVersion":null,"isResponseAPI":false,"useMaxCompletionTokens":false,"customHeaders":null,"imageGenerationMode":"sync","apiFormat":"openai-chat","acpCommand":null,"acpArgs":null,"acpMcpServerIds":null,"acpAuthMethodId":null,"acpApiProviderId":null,"acpModelMapping":null,"copilotAccountId":null,"icon":null,"enabled":false,"createdAt":"<ISO>","updatedAt":"<ISO>"},"timestamp":"<TS>"}
+provider update: /ws/settings frames: 0
+provider delete -> 204, frames by the answer 1/1
+provider delete: 1 frames, both clients alike: true
+   {"type":"provider_deleted","data":{"id":"<PID>"},"timestamp":"<TS>"}
+provider delete: /ws/settings frames: 0
+secret set -> 200, /ws/settings frames: 0, /ws/providers frames: 0
+secret note -> 200, /ws/settings frames: 0, /ws/providers frames: 0
+secret delete -> 200, /ws/settings frames: 0, /ws/providers frames: 0
+plugin install -> 201, /ws/settings frames by the answer: 1
+plugin install: both /ws/settings clients alike: true
+  settings: {"type":"plugin_installed","data":{"id":"<PLUGIN>","name":"CT <PLUGIN>","version":"1.0.0","description":"contract fixture","author":"ct","type":"provider","source":"global","sourcePath":"<PLUGINS>/<PLUGIN>","manifest":{"id":"<PLUGIN>","name":"CT <PLUGIN>","version":"1.0.0","description":"contract fixture","author":"ct","main":"main.js","engines":{"alma":">=0.0.1"},"type":"provider","permissions":["providers:manage"]},"status":"enabled","enabled":true,"permissions":[{"pluginId":"<PLUGIN>","permission":"providers:manage","status":"granted","grantedAt":"<ISO>"}],"settings":{},"installedAt":"<ISO>","updatedAt":"<ISO>"}}
+plugin install: /ws/providers frames: 2, both clients alike: true
+  providers: {"type":"provider_updated","data":{},"timestamp":"<TS>"}
+  providers: {"type":"provider_updated","data":{},"timestamp":"<TS>"}
+plugin uninstall -> 204, /ws/settings frames by the answer: 2
+  settings: {"type":"plugin_uninstalled","data":{"id":"<PLUGIN>"}}
+  settings: {"type":"plugin_updates_available","data":[]}
+  providers: {"type":"provider_deleted","data":{"id":"<PLUGIN>"},"timestamp":"<TS>"}
+  providers: {"type":"provider_updated","data":{},"timestamp":"<TS>"}

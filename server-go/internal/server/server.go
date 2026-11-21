@@ -251,6 +251,7 @@ func New(cfg Config) *Server {
 	s.Registry = router.New(cfg.Routes)
 	cfg.Child.Env = mcpChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
 	cfg.Child.Env = cronChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
+	cfg.Child.Env = syncChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort) // G8
 	cfg.Child.Env = authChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
 	cfg.Child.Env = relayChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
 	cfg.Child.Env = teamChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
@@ -395,9 +396,11 @@ func New(cfg Config) *Server {
 	s.Health = &health.Service{DB: s.DB, Ready: s.Child.Ready}
 	s.SettingsW = &wshub.Channel{
 		Name:      "settings",
-		Upstream:  func() string { return "ws://" + s.Child.Addr() + "/ws/settings" },
 		WaitReady: s.waitReady,
 		Admit:     s.admitWS,
+	}
+	if !nodebridge.SyncHubsOwned() { // G8 kill switch: Node's frames come through the upstream
+		s.SettingsW.Upstream = func() string { return "ws://" + s.Child.Addr() + "/ws/settings" }
 	}
 	s.Settings = &settings.Service{DB: s.DB, Bridge: s.Bridge, Channel: s.SettingsW, OnWrite: s.Health.Invalidate}
 	s.SettingsW.OnClientMessage = s.Settings.OnClientMessage
@@ -1202,6 +1205,37 @@ func (s *Server) settingsChannel() *wshub.Channel {
 	return nil
 }
 
+// syncBroadcast sends a frame Node broadcast on /ws/settings or
+// /ws/providers to Go's clients of that channel (G8).
+func (s *Server) syncBroadcast(channel string, msg []byte) bool {
+	var ch *wshub.Channel
+	switch channel {
+	case "settings":
+		ch = s.settingsChannel()
+	case "providers":
+		if s.Registry.Enabled(providers.Group) && s.Providers != nil {
+			ch = s.Providers.Channel
+		}
+	}
+	if ch == nil {
+		return false
+	}
+	ch.Broadcast(msg, nil)
+	return true
+}
+
+// syncChildEnv tells Node where to hand its /ws/settings and /ws/providers
+// frames (ALMA_GO_SETTINGS_WS_URL, ALMA_GO_PROVIDERS_WS_URL) when Go serves
+// the channel with no upstream (G8).
+func syncChildEnv(env []string, r *router.Registry, port int) []string {
+	owned := r
+	if !nodebridge.SyncHubsOwned() {
+		owned = router.New("off")
+	}
+	env = urlChildEnv(env, owned, settings.Group, "ALMA_GO_SETTINGS_WS_URL", port)
+	return urlChildEnv(env, owned, providers.Group, "ALMA_GO_PROVIDERS_WS_URL", port)
+}
+
 // DB is the shared database (nil until Node is first up).
 func (s *Server) DB() *sql.DB {
 	s.dbMu.Lock()
@@ -1360,6 +1394,10 @@ var internalPrefix = regexp.MustCompile(`(?i)^/+__alma_go(/|$)`)
 
 // ServeHTTP routes one request.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost && r.URL.Path == nodebridge.SyncBroadcastPath && s.fromNode(r) {
+		nodebridge.ServeSyncBroadcast(w, r, s.syncBroadcast)
+		return
+	}
 	if s.Bridge != nil && r.Method == http.MethodPost && r.URL.Path == nodebridge.PluginSetPath && s.fromNode(r) {
 		s.Bridge.ServePluginSet(w, r)
 		return

@@ -3239,6 +3239,35 @@ delete process.env.ALMA_GO_EMAIL_URL;
 const GO_PLUGIN_SET_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_PLUGIN_SET_URL) || '';
 delete process.env.ALMA_GO_PLUGIN_SET_URL;
 const PLUGIN_SET_EPOCH = `${process.pid}-${Date.now()}`;
+// go-bridge(sync-broadcast) G8: the Go server serves /ws/settings and
+// /ws/providers itself, with no upstream to this process, when it says so;
+// every frame this process broadcasts on them goes to Go, which sends the
+// same bytes to its clients. Frames go one at a time, in order, and an
+// HTTP answer this process gives waits until the frames broadcast before it
+// are in Go's hands, as they were on the socket before the answer.
+const GO_SETTINGS_WS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_SETTINGS_WS_URL) || '';
+const GO_PROVIDERS_WS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_PROVIDERS_WS_URL) || '';
+delete process.env.ALMA_GO_SETTINGS_WS_URL;
+delete process.env.ALMA_GO_PROVIDERS_WS_URL;
+let goSyncQueue: Promise<void> = Promise.resolve();
+let goSyncPending = 0;
+function goSyncBroadcast(base: string, channel: 'settings' | 'providers', message: string): void {
+    goSyncPending++;
+    goSyncQueue = goSyncQueue
+        .then(async () => {
+            const res = await fetch(base + '/__alma_go/sync-broadcast', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': GO_BRIDGE_SECRET },
+                body: JSON.stringify({ channel, message }),
+                signal: AbortSignal.timeout(5000),
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        })
+        .catch(error => console.warn(`[GoBridge] /ws/${channel} broadcast not handed to Go:`, error))
+        .finally(() => {
+            goSyncPending--;
+        });
+}
 // go-bridge(claude-subscription, copilot): the Go server owns the
 // subscription token stores when it says so (server-go/PLAN.md "B16"); the
 // services then read, refresh and save through it and touch no file here.
@@ -5288,6 +5317,19 @@ export class APIServer {
                 }
                 return nodeFetch(input, init);
             }) as typeof fetch;
+        }
+        // G8: an answer waits for the /ws/settings and /ws/providers frames
+        // broadcast before it to reach the Go server (goSyncBroadcast).
+        if (GO_SETTINGS_WS_URL || GO_PROVIDERS_WS_URL) {
+            this.app.use((_req, res, next) => {
+                const end = res.end;
+                res.end = function (this: express.Response, ...args: unknown[]) {
+                    if (goSyncPending === 0) return (end as (...a: unknown[]) => express.Response).apply(this, args);
+                    void goSyncQueue.then(() => (end as (...a: unknown[]) => express.Response).apply(this, args));
+                    return this;
+                } as unknown as typeof res.end;
+                next();
+            });
         }
         this.app.use(cors());
         // Every JSON answer is well-formed UTF-16: one emoji cut in half
@@ -19569,6 +19611,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
 
     private broadcastSettingsSync(type: string, data: any) {
         const message = JSON.stringify({ type, data, timestamp: new Date().toISOString() });
+        if (GO_SETTINGS_WS_URL) goSyncBroadcast(GO_SETTINGS_WS_URL, 'settings', message);
         this.settingsSyncClients.forEach(client => {
             if (client.readyState === WebSocket.OPEN) {
                 client.send(message);
@@ -19595,6 +19638,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             broadcastData = rest;
         }
         const message = JSON.stringify({ type, data: broadcastData, timestamp: new Date().toISOString() });
+        if (GO_PROVIDERS_WS_URL) goSyncBroadcast(GO_PROVIDERS_WS_URL, 'providers', message);
         this.providerSyncClients.forEach(client => {
             if (client.readyState === WebSocket.OPEN) {
                 client.send(message);
@@ -37943,6 +37987,7 @@ ${result.logs}
 
     private broadcastPluginsSync(type: string, data: unknown) {
         const message = JSON.stringify({ type, data });
+        if (GO_SETTINGS_WS_URL) goSyncBroadcast(GO_SETTINGS_WS_URL, 'settings', message);
         // Broadcast to all plugin sync clients (if we add a /ws/plugins endpoint)
         // For now, broadcast on settings channel as plugins are settings-related
         for (const client of this.settingsSyncClients) {
