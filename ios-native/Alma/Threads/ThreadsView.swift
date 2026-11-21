@@ -1624,7 +1624,7 @@ private struct ColumnResizeHandle: View {
 /// thumb and out of the way of the list's buttons up top. The system's
 /// search won't go there in a sidebar (an iPad, an open Duo): it pins it
 /// under the bar, so the list keeps a field of its own.
-private struct ListSearch: ViewModifier {
+struct ListSearch: ViewModifier {
     @Binding var query: String
     /// The page on top of the stack: a new one means a chat was picked.
     var openPage: String?

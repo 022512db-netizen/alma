@@ -6,6 +6,7 @@ import SwiftUI
 /// ALMA_DEV_HERDR_LINK=reconnecting: the Mac doesn't answer, the list is
 /// last time's. ALMA_DEV_HERDR_OPEN=<pane>: opens that agent's page.
 /// ALMA_DEV_HERDR_LATER=<tab>: that chat is put off until tomorrow 9:00.
+/// ALMA_DEV_HERDR_SEARCH=<query>: the list opens with that search typed.
 struct DevHerdrSurface: View {
     @AppEnvironment private var app
     @State private var path: [String] = []

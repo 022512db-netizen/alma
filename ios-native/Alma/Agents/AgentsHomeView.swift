@@ -114,6 +114,9 @@ struct AgentsHomeView: View {
     /// title goes back up there instead of heading the list.
     @State private var rail = false
     private var heading: Bool { sidebarSelection != nil && !rail }
+    /// What the search field holds: while it holds words, the list is the
+    /// chats they find (AgentSearch.swift), in one section.
+    @State private var query = ""
 
     var body: some View {
         let agents = app.agents
@@ -125,9 +128,10 @@ struct AgentsHomeView: View {
         // until later waits in Later.
         let later = later
         let urgent = mine.filter { later[$0.tabID] == nil }
+        let hits = AgentSearch.terms(query).isEmpty ? nil : searchHits(snapshot, urgent: urgent)
         Group {
             if sidebarSelection != nil {
-                List { rows(online: agents?.herdrOnline ?? true, offlineReason: agents?.herdrOfflineReason, snapshot: snapshot, urgent: urgent) }
+                List { rows(online: agents?.herdrOnline ?? true, offlineReason: agents?.herdrOfflineReason, snapshot: snapshot, urgent: urgent, hits: hits) }
                     .listStyle(.sidebar)
                     // The sidebar's own margins are for a narrow column with
                     // a window edge beside it; a whole phone screen with the
@@ -141,7 +145,7 @@ struct AgentsHomeView: View {
                 // Rows straight on the page, no card behind them.
                 // Grouped, not plain: a plain list pins its headers, and
                 // the workspace bar would stick to the top.
-                List { rows(online: agents?.herdrOnline ?? true, offlineReason: agents?.herdrOfflineReason, snapshot: snapshot, urgent: urgent) }
+                List { rows(online: agents?.herdrOnline ?? true, offlineReason: agents?.herdrOfflineReason, snapshot: snapshot, urgent: urgent, hits: hits) }
                     .listStyle(.grouped)
             }
         }
@@ -240,6 +244,8 @@ struct AgentsHomeView: View {
         .simulatorLauncher(pickerShown: $simulatorsShown, device: $simulator)
         .background(RailProbe(rail: $rail))
         #if DEBUG
+        // A search already typed, for a simulator run: ALMA_DEV_HERDR_SEARCH=<query>.
+        .onAppear { if let q = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_SEARCH"], query.isEmpty { query = q } }
         .task {
             guard !DevFlags.simulator.isEmpty else { return }
             try? await Task.sleep(for: .seconds(2))
@@ -259,8 +265,11 @@ struct AgentsHomeView: View {
             }
         }
         .refreshable { agents?.kick() }
+        .modifier(AgentListSearch(query: $query, sidebar: sidebarSelection != nil, openPage: sidebarSelection?.wrappedValue))
         .overlay {
-            if agents?.connected != true, snapshot.workspaces.isEmpty {
+            if let hits, hits.isEmpty, !snapshot.workspaces.isEmpty {
+                ContentUnavailableView.search(text: query.trimmingCharacters(in: .whitespaces))
+            } else if agents?.connected != true, snapshot.workspaces.isEmpty {
                 ProgressView()
             } else if snapshot.workspaces.isEmpty, agents?.herdrOnline == true {
                 ContentUnavailableView {
@@ -309,7 +318,7 @@ struct AgentsHomeView: View {
     }
 
     @ViewBuilder
-    private func rows(online: Bool, offlineReason: String?, snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> some View {
+    private func rows(online: Bool, offlineReason: String?, snapshot: HerdrSnapshot, urgent: [HerdrPane], hits: [SearchHit]?) -> some View {
         if !online, let setup = app.agents?.herdrSetup, setup.phase != .unsupported {
             CoreSetupRow(setup: setup)
                 .listRowBackground(Color.clear)
@@ -361,16 +370,59 @@ struct AgentsHomeView: View {
                 .padding(.bottom, 4)
             }
         }
-        pinnedSection(snapshot)
-        // By workspace too, as on the desktop: what waits on you comes
-        // first, whichever workspace or pin it is under.
-        needsYouSection(snapshot, urgent: urgent)
-        if byWorkspace {
-            workspaceSections(snapshot)
+        if let hits {
+            // A search finds chats wherever they are: pinned, waiting on
+            // you, put off until later. One section, no folds.
+            Section {
+                ForEach(hits) { hit in tabRow(hit.tab, snapshot: snapshot, route: hit.route) }
+            }
+            .listSectionSeparator(.hidden)
         } else {
-            attentionSections(snapshot, urgent: urgent)
+            pinnedSection(snapshot)
+            // By workspace too, as on the desktop: what waits on you comes
+            // first, whichever workspace or pin it is under.
+            needsYouSection(snapshot, urgent: urgent)
+            if byWorkspace {
+                workspaceSections(snapshot)
+            } else {
+                attentionSections(snapshot, urgent: urgent)
+            }
+            laterSection(snapshot)
         }
-        laterSection(snapshot)
+    }
+
+    // MARK: Search
+
+    struct SearchHit: Identifiable {
+        let tab: HerdrTab
+        /// A chat waiting on you opens the pane that asked, as under Needs You.
+        let route: String?
+        var id: String { tab.id }
+    }
+
+    /// The chats the query finds in the spaces shown, in the list's own
+    /// order: Pinned, Needs You, then Working and Settled (or each space's
+    /// chats), then Later.
+    private func searchHits(_ snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> [SearchHit] {
+        let later = later
+        let spaces = shown(snapshot)
+        let ids = Set(spaces.map(\.id))
+        let needs = AgentAttention.needsYou(snapshot, urgent: urgent)
+        var routes: [String: String] = [:]
+        for row in needs { routes[row.tab.id] = AgentRoute.pane(row.pane.id) }
+        var order = pinnedTabs(snapshot).filter { later[$0.id] == nil } + needs.map(\.tab)
+        if byWorkspace {
+            order += spaces.flatMap { snapshot.tabs(in: $0, sortedBy: chatSort) }
+        } else {
+            let split = AgentAttention.split(snapshot, workspaces: spaces, sort: chatSort, urgent: urgent, pin: pin, pinned: Set(pinnedIDs).union(later.keys))
+            order += split.working + split.settled
+        }
+        order += later.sorted { $0.value < $1.value }.compactMap { snapshot.tab($0.key) }
+        // Anything the sections above leave out is still found, last.
+        order += spaces.flatMap { snapshot.tabs(in: $0, sortedBy: chatSort) }
+        let agents = app.agents
+        return AgentSearch.filter(order.filter { ids.contains($0.workspaceID) }, query: query, in: snapshot) { agents?.pr(for: $0)?.pr }
+            .map { SearchHit(tab: $0, route: routes[$0.id]) }
     }
 
     // MARK: Later
@@ -1509,5 +1561,25 @@ struct UndoToast: View {
         .frame(height: 44)
         .floatingChrome(Capsule())
         .transition(.floatUp)
+    }
+}
+
+/// The Agents list's search field, where the chats list has its own: on a
+/// phone the system's, along the bottom; in a sidebar (an iPad, a Duo), or
+/// before iOS 26, the field that floats at the foot of the list
+/// (ThreadsView.swift's ListSearch).
+private struct AgentListSearch: ViewModifier {
+    @Binding var query: String
+    var sidebar: Bool
+    var openPage: String?
+
+    func body(content: Content) -> some View {
+        if !sidebar, #available(iOS 26.0, *) {
+            content
+                .searchable(text: $query, prompt: Text("Search"))
+                .toolbar { DefaultToolbarItem(kind: .search, placement: .bottomBar) }
+        } else {
+            content.modifier(ListSearch(query: $query, openPage: openPage))
+        }
     }
 }
