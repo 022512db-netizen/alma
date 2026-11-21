@@ -15559,3 +15559,30 @@ mode on mac1 and on WSL.
   177/177; tsc 148. Sabotage (Go's providerOptions replaced by `{}`)
   fails `TestCtTurnProviderOptions` on the golden (mac1); reverted. R3
   moves work, not traced bridge calls: go mode stays ≈ 490.
+
+### R4: where it stands (2026-11-21, Node 1988448bc)
+
+Not started; R4 does not fit the deferred-flag shape as R1–R3 did. Go
+already converts the history (`/turn/history`, `turns/history.go`), so a
+deferral saves one bridge call. The cost is that prepare's `modelMessages`
+has readers in Node after the conversion, and each would have to move
+with it or be gated off:
+
+- in prepare: `processFilePartsToText` (PDF/text files), the vision
+  relay (`preprocessImagesWithVisionModel`), `stripImagesForNonVisionModel`
+  and `attempt.sentImages` / `imagesUnconfirmed`, `recordTurnAttachments`,
+  and the activity recorder's `buildTurnActivity(modelMessages)` (which
+  feeds `dynamicContext`, so it is tied to R5);
+- after prepare, for a Go turn: `staleThinkingSignatures`
+  (`signaturesInModelMessages(prepared.modelMessages)` against the
+  thinking ledger, sent in `turn_run`), `turnHistoryModelCount` for Node's
+  step compaction (`go-turn-bridge.ts`), and `prepared.modelMessages` itself
+  in `turn_run` (`toWire`).
+
+A workable cut: defer only when the history has no file or image part and
+no tool with image output (`wireBody` already does most of this test),
+the activity recorder is off or the model has no history (until R5), and
+Go returns the stale signatures and model count itself (Go has the
+ledger's hash input only after R5). In practice R4 lands with R5 (the
+system prompt and dynamic context) rather than before it; S4d (history
+read + view + `thread_updated`) goes with it, as noted above.
