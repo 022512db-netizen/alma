@@ -1,5 +1,8 @@
-// Searchable, provider-grouped model sheet plus a thinking-effort row when
-// the chosen model supports it.
+// The model sheet: a plain, searchable list (favorites, then providers).
+// The model in use sits in a soft highlight with its thinking level beside
+// it — a dot meter and the level's name — and the level opens its own page
+// with a dot slider, the way Claude's app keeps effort next to the model
+// instead of a segmented row above the whole list.
 
 import SwiftUI
 
@@ -13,6 +16,10 @@ struct ModelPickerView: View {
     /// The open chat's own thinking level; picking one switches that chat.
     var threadEffort: String? = nil
     @State private var query = ""
+    @State private var effortOverride: String?
+    @State private var path: [EffortRoute] = []
+
+    struct EffortRoute: Hashable {}
 
     /// Favorites first (as starred on the Mac), then providers A→Z. A starred
     /// model also stays in its provider's section, like the Mac picker.
@@ -28,70 +35,246 @@ struct ModelPickerView: View {
 
     private var currentId: String? { threadModel ?? app.selectedModel }
     private var selected: ModelInfo? { app.models.first { $0.id == currentId } }
+    private var effort: String { effortOverride ?? threadEffort ?? app.reasoningEffort ?? "medium" }
+
+    private func setEffort(_ level: String) {
+        guard level != effort else { return }
+        Haptics.selection()
+        effortOverride = level
+        app.reasoningEffort = level
+        if let threadId { Task { await app.setThreadEffort(threadId, to: level) } }
+    }
 
     var body: some View {
-        @Bindable var app = app
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
-                if let s = selected, s.reasoning {
-                    Section("Thinking") {
-                        Picker("Effort", selection: Binding(get: { threadEffort ?? app.reasoningEffort ?? "medium" }, set: { effort in
-                            app.reasoningEffort = effort
-                            if let threadId { Task { await app.setThreadEffort(threadId, to: effort) } }
-                        })) {
-                            ForEach(s.reasoningLevels.isEmpty ? ["low", "medium", "high"] : s.reasoningLevels, id: \.self) { level in
-                                Text(level.capitalized).tag(level)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                    }
-                }
                 ForEach(grouped, id: \.key) { group in
-                    Section(group.title) {
+                    Section {
                         ForEach(group.models) { m in
-                            Button {
-                                app.selectedModel = m.id
-                                if let threadId { Task { await app.setThreadModel(threadId, to: m.id) } }
-                                Haptics.selection()
-                                dismiss()
-                            } label: {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(m.name).foregroundStyle(.primary)
-                                        HStack(spacing: 6) {
-                                            if m.reasoning { Tag("thinking") }
-                                            if m.vision { Tag("vision") }
-                                        }
-                                    }
-                                    Spacer()
-                                    if m.id == currentId {
-                                        Image(systemName: "checkmark").foregroundStyle(Theme.accent).fontWeight(.semibold)
-                                    }
-                                }
-                            }
+                            row(m, inGroup: group.key)
                         }
+                    } header: {
+                        Text(group.title)
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(Theme.Text.secondary)
+                            .textCase(nil)
                     }
                 }
             }
+            .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(Theme.Surface.grouped)
-            .listRowBackground(Theme.Surface.cell)
+            .background(Theme.Surface.background)
+            .contentMargins(.top, 4, for: .scrollContent)
             .searchable(text: $query, prompt: "Search models")
             .navigationTitle("Model")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { dismiss() } label: { Image(systemName: "xmark") }
+                        .accessibilityLabel("Close")
+                }
+            }
+            .navigationDestination(for: EffortRoute.self) { _ in
+                if let s = selected {
+                    EffortPage(levels: Self.levels(s), selection: effort, onSelect: setEffort)
+                }
+            }
         }
         .task {
             await app.refreshModels()
             await app.refreshSettings()
         }
-        .presentationDetents([.large])
+        .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        #if DEBUG
+        .onAppear {
+            if ProcessInfo.processInfo.environment["ALMA_DEV_MODELS_EFFORT"] != nil { path = [EffortRoute()] }
+        }
+        #endif
     }
 
-    private func Tag(_ t: String) -> some View {
-        Text(t).font(.caption2).foregroundStyle(.secondary)
-            .padding(.horizontal, 6).padding(.vertical, 2)
-            .background(Theme.Surface.code, in: Capsule())
+    /// The model in use: highlighted, with its level beside it. A favorite is
+    /// listed twice (Favorites and its provider); only the first one is
+    /// highlighted, so the eye lands once.
+    @ViewBuilder
+    private func row(_ m: ModelInfo, inGroup key: String) -> some View {
+        let isCurrent = m.id == currentId && (key == grouped.first(where: { $0.models.contains(m) })?.key)
+        HStack(spacing: 10) {
+            Button {
+                guard m.id != currentId else { return }
+                app.selectedModel = m.id
+                if let threadId { Task { await app.setThreadModel(threadId, to: m.id) } }
+                Haptics.selection()
+                dismiss()
+            } label: {
+                Text(m.name)
+                    .font(.body.weight(isCurrent ? .semibold : .regular))
+                    .foregroundStyle(Theme.Text.primary)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(m.id == currentId ? .isSelected : [])
+            if isCurrent, m.reasoning {
+                Button { path = [EffortRoute()] } label: {
+                    HStack(spacing: 8) {
+                        EffortMeter(levels: Self.levels(m), selection: effort)
+                        Text(Self.label(effort))
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.Text.secondary)
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Theme.Text.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Thinking"))
+                .accessibilityValue(Text(Self.label(effort)))
+                .accessibilityIdentifier("modelEffort")
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 48)
+        .background {
+            if isCurrent {
+                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.Surface.inlineCode)
+            }
+        }
+        .listRowInsets(EdgeInsets(top: 1, leading: 8, bottom: 1, trailing: 8))
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+    }
+
+    static func levels(_ m: ModelInfo) -> [String] {
+        m.reasoningLevels.isEmpty ? ["low", "medium", "high"] : m.reasoningLevels
+    }
+
+    static func label(_ level: String) -> String {
+        switch level {
+        case "none", "off": String(localized: "Off")
+        case "minimal": String(localized: "Minimal")
+        case "low": String(localized: "Low")
+        case "medium": String(localized: "Medium")
+        case "high": String(localized: "High")
+        case "xhigh": String(localized: "Extra high")
+        case "max": String(localized: "Max")
+        default: level.capitalized
+        }
+    }
+}
+
+/// A row of dots, lit up to the level in use: how hard the model thinks,
+/// read at a glance.
+private struct EffortMeter: View {
+    let levels: [String]
+    let selection: String
+
+    var body: some View {
+        let at = levels.firstIndex(of: selection) ?? 0
+        HStack(spacing: 3) {
+            ForEach(levels.indices, id: \.self) { i in
+                Capsule()
+                    .fill(i <= at ? Theme.Text.primary : Theme.Text.tertiary.opacity(0.45))
+                    .frame(width: i == at ? 12 : 5, height: 5)
+            }
+        }
+        .animation(Motion.snappy, value: at)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The thinking level, on its own page: the level's name over a dot slider
+/// (tap a dot or slide along it), and one line on what it costs.
+private struct EffortPage: View {
+    let levels: [String]
+    let onSelect: (String) -> Void
+    @State private var current: String
+
+    init(levels: [String], selection: String, onSelect: @escaping (String) -> Void) {
+        self.levels = levels
+        self.onSelect = onSelect
+        _current = State(initialValue: levels.contains(selection) ? selection : (levels.first ?? selection))
+    }
+
+    var body: some View {
+        VStack(spacing: 20) {
+            VStack(spacing: 2) {
+                Text("Recommended")
+                    .font(.caption)
+                    .foregroundStyle(Theme.Text.secondary)
+                    .opacity(current == "medium" ? 1 : 0)
+                Text(ModelPickerView.label(current))
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(Theme.Text.primary)
+                    .contentTransition(.numericText())
+            }
+            EffortSlider(levels: levels, selection: Binding(get: { current }, set: { l in
+                withAnimation(Motion.snappy) { current = l }
+                onSelect(l)
+            }))
+            Text("Higher levels think longer before answering: better on hard problems, slower, and they use more of your usage.")
+                .font(.footnote)
+                .foregroundStyle(Theme.Text.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 12)
+            Spacer()
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 28)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.Surface.background)
+        .navigationTitle("Thinking")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// A track of evenly spaced stops with a dark pill from the start to the
+/// one chosen. A tap lands on the nearest stop; a drag walks across them.
+private struct EffortSlider: View {
+    let levels: [String]
+    @Binding var selection: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let height: CGFloat = 44
+
+    var body: some View {
+        GeometryReader { geo in
+            let n = max(levels.count, 1)
+            let slot = geo.size.width / CGFloat(n)
+            let at = levels.firstIndex(of: selection) ?? 0
+            ZStack(alignment: .leading) {
+                Capsule().fill(Theme.Surface.inlineCode)
+                Capsule().fill(Theme.Personal.primary)
+                    .frame(width: slot * CGFloat(at + 1))
+                ForEach(levels.indices, id: \.self) { i in
+                    Circle()
+                        .fill(i <= at ? Theme.Personal.onPrimary : Theme.Text.secondary)
+                        .frame(width: i == at ? 7 : 5, height: i == at ? 7 : 5)
+                        .position(x: slot * (CGFloat(i) + 0.5), y: height / 2)
+                }
+            }
+            .frame(height: height)
+            .contentShape(Capsule())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+                let i = min(max(Int(v.location.x / slot), 0), n - 1)
+                if levels.indices.contains(i), levels[i] != selection { selection = levels[i] }
+            })
+            .animation(reduceMotion ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.2), value: at)
+        }
+        .frame(height: height)
+        .accessibilityElement()
+        .accessibilityLabel(Text("Thinking"))
+        .accessibilityValue(Text(ModelPickerView.label(selection)))
+        .accessibilityAdjustableAction { dir in
+            guard let i = levels.firstIndex(of: selection) else { return }
+            switch dir {
+            case .increment: if i + 1 < levels.count { selection = levels[i + 1] }
+            case .decrement: if i > 0 { selection = levels[i - 1] }
+            @unknown default: break
+            }
+        }
+        .accessibilityIdentifier("effortSlider")
     }
 }

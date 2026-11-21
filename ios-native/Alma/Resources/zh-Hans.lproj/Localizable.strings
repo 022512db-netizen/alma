@@ -1087,3 +1087,6 @@
 "Natural scrolling" = "自然滚动";
 "Remote screen in mouse mode" = "远程屏幕的鼠标模式";
 "%lld more lines" = "还有 %lld 行";
+"Minimal" = "极低";
+"Recommended" = "推荐";
+"Higher levels think longer before answering: better on hard problems, slower, and they use more of your usage." = "级别越高，回答前想得越久：难题答得更好，但更慢，也更耗用量。";

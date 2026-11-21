@@ -1047,6 +1047,13 @@ extension AppModel {
         status = .online
     }
 
+    /// The model sheet with no Mac behind it (ALMA_DEV_SCREEN=models).
+    func devSeedModels(_ models: [ModelInfo], selected: String, effort: String) {
+        self.models = models
+        selectedModel = selected
+        reasoningEffort = effort
+    }
+
     func devUseAgents(_ model: AgentsModel, snapshot: JSONValue?) {
         if let snapshot { model.devShow(snapshot) }
         agents?.stop()

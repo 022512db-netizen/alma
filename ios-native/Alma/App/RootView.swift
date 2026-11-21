@@ -27,6 +27,8 @@ struct RootView: View {
                 DevHerdrSurface()
             } else if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "folds" {
                 DevFoldSurface()
+            } else if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "models" {
+                DevModelsSurface()
             } else if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "historyswipe" {
                 DevHistorySwipeSurface()
             } else if app.pairing != nil, let link = ProcessInfo.processInfo.environment["ALMA_DEV_OPEN_LINK"].flatMap(URL.init(string:)) {
