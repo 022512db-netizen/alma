@@ -77,13 +77,7 @@ func setupSavePanel(panel id, title, message, button, defaultPath string, filter
 		return
 	}
 	if hasClass("UTType") {
-		var types []id
-		for _, e := range exts {
-			if t := send(class("UTType"), "typeWithFilenameExtension:", uintptr(nsString(e))); t != 0 {
-				types = append(types, t)
-			}
-		}
-		send(panel, "setAllowedContentTypes:", uintptr(nsArray(types...)))
+		send(panel, "setAllowedContentTypes:", uintptr(nsArray(contentTypes(exts)...)))
 		return
 	}
 	var names []id
@@ -91,6 +85,22 @@ func setupSavePanel(panel id, title, message, button, defaultPath string, filter
 		names = append(names, nsString(e))
 	}
 	send(panel, "setAllowedFileTypes:", uintptr(nsArray(names...)))
+}
+
+// contentTypes maps file name extensions to UTTypes. They are looked up as
+// conforming to public.item, not with typeWithFilenameExtension:, which
+// conforms to public.data: a package such as an .app is a directory, so
+// "app" came back as a dynamic data type no bundle matches, and every
+// application in an open panel was greyed out.
+func contentTypes(exts []string) []id {
+	item := send(class("UTType"), "typeWithIdentifier:", uintptr(nsString("public.item")))
+	var types []id
+	for _, e := range exts {
+		if t := send(class("UTType"), "typeWithFilenameExtension:conformingToType:", uintptr(nsString(e)), uintptr(item)); t != 0 {
+			types = append(types, t)
+		}
+	}
+	return types
 }
 
 func (d dialogs) ShowOpenDialog(parent platform.Window, o *platform.OpenDialogOptions, cb func([]string, error)) {
