@@ -31,6 +31,7 @@ type artDiffState struct {
 	rawLen  int
 	raw0    string
 	changes []artDiffChange
+	files   []artDiffFile // changes by file, in the order first touched
 	diffs   map[string]*artDiffResult
 	nextAt  time.Time // the 5s refreshInterval (artifacts_a3.go)
 }
@@ -49,6 +50,67 @@ type artDiffChange struct {
 }
 
 func (ch *artDiffChange) key() string { return ch.Type + "-" + ch.FilePath + "-" + ch.ToolCallID }
+
+// artDiffFile is one file's row: every write and edit of it, oldest
+// first. A file the agent wrote and then edited three times is one row
+// with the four changes' counts summed (Lifesign, 2026-11-21: "6 changes"
+// for two files read as six).
+type artDiffFile struct {
+	path    string
+	changes []*artDiffChange
+}
+
+func (f *artDiffFile) key() string { return "file-" + f.path }
+
+// artDiffGroup groups changes by path, keeping the order each path first
+// shows up in.
+func artDiffGroup(changes []artDiffChange) []artDiffFile {
+	var files []artDiffFile
+	at := map[string]int{}
+	for i := range changes {
+		ch := &changes[i]
+		j, ok := at[ch.FilePath]
+		if !ok {
+			j = len(files)
+			at[ch.FilePath] = j
+			files = append(files, artDiffFile{path: ch.FilePath})
+		}
+		files[j].changes = append(files[j].changes, ch)
+	}
+	return files
+}
+
+// artDiffKinds is a file's tag: its changes' kinds, each with its count
+// when there are more than one ("write + edit ×3").
+func artDiffKinds(f *artDiffFile) string {
+	var order []string
+	n := map[string]int{}
+	for _, ch := range f.changes {
+		k := artDiffKind(ch)
+		if n[k] == 0 {
+			order = append(order, k)
+		}
+		n[k]++
+	}
+	parts := make([]string, len(order))
+	for i, k := range order {
+		parts[i] = k
+		if n[k] > 1 {
+			parts[i] += " ×" + itoa(n[k])
+		}
+	}
+	return strings.Join(parts, " + ")
+}
+
+func artDiffKind(ch *artDiffChange) string {
+	switch {
+	case ch.Type == "edit":
+		return "edit"
+	case ch.PreviousContent != nil:
+		return "rewrite"
+	}
+	return "write"
+}
 
 func (st *artDiffState) bind(a *App, s *artState) {
 	st.remember(s)
@@ -151,6 +213,7 @@ func (st *artDiffState) parse(raw []json.RawMessage) []artDiffChange {
 			st.changes = append(st.changes, ch)
 		}
 	}
+	st.files = artDiffGroup(st.changes)
 	return st.changes
 }
 
@@ -245,7 +308,7 @@ func (a *App) artChangesTab(c *ui.Context, p *theme.Palette, s *artState) {
 	ui.Row(c.Key("art-diff-hdr")).FillWidth().Padding(9.75).Gap(6.5).AlignItems(ui.Center).Justify(ui.SpaceBetween).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.5)).Shrink(0).Children(func() {
 		ui.Row(c).Gap(9.75).AlignItems(ui.Center).MinWidth(0).Shrink(1).Wrap().Children(func() {
-			ui.Text(c, i18n.T("artifactsUi.changesCount", "{{n}} changes", "n", len(changes))).FontSize(textSm).FontWeight(500).LineHeight(lhSm).
+			ui.Text(c, i18n.T("artifactsUi.changesCount", "{{n}} changes", "n", len(st.files))).FontSize(textSm).FontWeight(500).LineHeight(lhSm).
 				TextColor(p.Foreground.Alpha(0.8))
 			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
 				if writes > 0 {
@@ -283,34 +346,52 @@ func (a *App) artChangesTab(c *ui.Context, p *theme.Palette, s *artState) {
 	}
 	ui.Scroll(c.Key("art-diff-scroll")).TrackScroll(&st.sc).Grow(1).Shrink(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Column(c).FillWidth().MinWidth(0).Children(func() {
-			for i := range changes {
-				ch := &changes[i]
-				a.artDiffItem(c.Key(ch.key()), p, s, ch, i == len(changes)-1)
+			for i := range st.files {
+				f := &st.files[i]
+				a.artDiffItem(c.Key(f.key()), p, s, f, i == len(st.files)-1)
 			}
 		})
 	})
 }
 
-// artDiffItem is FileWriteItem / FileEditItem.
-func (a *App) artDiffItem(c *ui.Context, p *theme.Palette, s *artState, ch *artDiffChange, last bool) {
+// artDiffItem is FileWriteItem / FileEditItem, for all of a file's
+// changes: one row with their counts summed, and when open each change's
+// diff in turn.
+func (a *App) artDiffItem(c *ui.Context, p *theme.Palette, s *artState, f *artDiffFile, last bool) {
 	st := &s.diff
-	k := ch.key()
+	k := f.key()
 	open := st.expanded[k]
-	isEdit := ch.Type == "edit"
-	rewrite := !isEdit && ch.PreviousContent != nil
 	muted70 := p.MutedForeground.Alpha(0.7)
 	emer := tone2(p, artGEmerald600, artGEmerald400)
 	rose := tone2(p, artGRose600, artGRose400)
-	var d *artDiffResult
-	if isEdit || rewrite {
-		d = st.diff(ch)
+	// The counts: a diff's lines, or a new file's lines as added.
+	added, removed, bytes, diffs := 0, 0, 0, 0
+	allEdits, replaceAll := true, false
+	for _, ch := range f.changes {
+		if ch.Type != "edit" {
+			allEdits = false
+		} else if ch.ReplaceAll {
+			replaceAll = true
+		}
+		if d := st.changeDiff(ch); d != nil {
+			added += d.added
+			removed += d.removed
+			diffs++
+			continue
+		}
+		added += strings.Count(ch.Content, "\n") + 1
+		bytes += ch.BytesWritten
+	}
+	only := (*artDiffChange)(nil)
+	if len(f.changes) == 1 {
+		only = f.changes[0]
 	}
 	col := ui.Column(c).FillWidth().MinWidth(0)
 	if !last {
 		col.BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.5))
 	}
 	col.Children(func() {
-		b := ui.ButtonBase(c.Key("row")).Justify(ui.Start).FillWidth().Padding(6.5, 9.75).Gap(6.5).AlignItems(ui.Center).Label(ch.FilePath).MinWidth(0)
+		b := ui.ButtonBase(c.Key("row")).Justify(ui.Start).FillWidth().Padding(6.5, 9.75).Gap(6.5).AlignItems(ui.Center).Label(f.path).MinWidth(0)
 		switch {
 		case b.Hovered():
 			b.Background(p.Muted.Alpha(0.5))
@@ -324,43 +405,39 @@ func (a *App) artDiffItem(c *ui.Context, p *theme.Palette, s *artState, ch *artD
 				chev = artGIChevronDown
 			}
 			ui.Icon(c, chev).Size(13, 13).TextColor(muted70).Shrink(0)
-			if isEdit {
+			if allEdits {
 				ui.Icon(c, artGIFilePen).Size(13, 13).TextColor(tone2(p, artGSky600, artGSky400).Alpha(0.7)).Shrink(0)
 			} else {
 				ui.Icon(c, artGIFileCode).Size(13, 13).TextColor(emer.Alpha(0.7)).Shrink(0)
 			}
-			name, _ := artGSplitPath(ch.FilePath)
+			name, _ := artGSplitPath(f.path)
 			ui.Text(c, name).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground.Alpha(0.8)).
 				MaxLines(1).Grow(1).Shrink(1).MinWidth(0)
-			tag := "write"
-			switch {
-			case isEdit:
-				tag = "edit"
-			case rewrite:
-				tag = "rewrite"
-			}
-			artDiffTag(c, p, tag, p.MutedForeground, 30.875)
-			if isEdit && ch.ReplaceAll {
+			artDiffTag(c, p, artDiffKinds(f), p.MutedForeground, 30.875)
+			if replaceAll {
 				artDiffTag(c, p, "all", muted70, 0)
 			}
-			if d != nil {
-				ui.Row(c).Shrink(0).Children(func() {
-					ui.Text(c, "-"+itoa(d.removed)).FontSize(textXs).LineHeight(lhXs).TextColor(rose.Alpha(0.7))
-					ui.Text(c, "/").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(0.5)).Margin(0, 1.625)
-					ui.Text(c, "+"+itoa(d.added)).FontSize(textXs).LineHeight(lhXs).TextColor(emer.Alpha(0.7))
-					if n := d.added - d.removed; isEdit && n != 0 {
-						sign := ""
-						if n > 0 {
-							sign = "+"
-						}
-						ui.Text(c, "("+sign+itoa(n)+")").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(0.5)).Margin(0, 0, 0, 3.25)
-					}
-				})
-			} else {
-				ui.Text(c, artGFormatBytes(ch.BytesWritten)).FontSize(textXs).LineHeight(lhXs).TextColor(muted70).Shrink(0)
+			if only != nil && diffs == 0 {
+				// A single new file: its size and lines, as before.
+				ui.Text(c, artGFormatBytes(only.BytesWritten)).FontSize(textXs).LineHeight(lhXs).TextColor(muted70).Shrink(0)
+				ui.Text(c, i18n.T("artifactsUi.linesCount", "{{n}} lines", "n", strings.Count(only.Content, "\n")+1)).
+					FontSize(textXs).LineHeight(lhXs).TextColor(muted70).Shrink(0)
+				return
 			}
-			if !isEdit {
-				ui.Text(c, i18n.T("artifactsUi.linesCount", "{{n}} lines", "n", strings.Count(ch.Content, "\n")+1)).
+			ui.Row(c).Shrink(0).Children(func() {
+				ui.Text(c, "-"+itoa(removed)).FontSize(textXs).LineHeight(lhXs).TextColor(rose.Alpha(0.7))
+				ui.Text(c, "/").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(0.5)).Margin(0, 1.625)
+				ui.Text(c, "+"+itoa(added)).FontSize(textXs).LineHeight(lhXs).TextColor(emer.Alpha(0.7))
+				if n := added - removed; allEdits && n != 0 {
+					sign := ""
+					if n > 0 {
+						sign = "+"
+					}
+					ui.Text(c, "("+sign+itoa(n)+")").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(0.5)).Margin(0, 0, 0, 3.25)
+				}
+			})
+			if only != nil && only.Type != "edit" {
+				ui.Text(c, i18n.T("artifactsUi.linesCount", "{{n}} lines", "n", strings.Count(only.Content, "\n")+1)).
 					FontSize(textXs).LineHeight(lhXs).TextColor(muted70).Shrink(0)
 			}
 		})
@@ -374,27 +451,60 @@ func (a *App) artDiffItem(c *ui.Context, p *theme.Palette, s *artState, ch *artD
 		if !open {
 			return
 		}
-		ui.Text(c, ch.FilePath).FontSize(textXs).LineHeight(lhXs).TextColor(muted70).MaxLines(1).FillWidth().
+		ui.Text(c, f.path).FontSize(textXs).LineHeight(lhXs).TextColor(muted70).MaxLines(1).FillWidth().
 			Padding(0, 9.75, 3.25, 9.75)
-		ui.Column(c).FillWidth().BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(0.5)).Background(p.Background).MinWidth(0).Children(func() {
-			if d == nil {
-				if a.c1ArtDiffWriteHL(c, p, ch) { // c1_art_view.go: a written file, highlighted
-					return
+		for i, ch := range f.changes {
+			cc := c.Key("ch-" + itoa(i))
+			ui.Column(cc).FillWidth().BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(0.5)).Background(p.Background).MinWidth(0).Children(func() {
+				if only == nil {
+					// Which change this is, oldest first.
+					ui.Row(cc).FillWidth().Padding(3.25, 9.75).Gap(6.5).AlignItems(ui.Center).Background(p.Muted.Alpha(0.3)).Children(func() {
+						ui.Text(cc, itoa(i+1)+".").FontSize(textXs).LineHeight(lhXs).TextColor(muted70).Shrink(0)
+						artDiffTag(cc, p, artDiffKind(ch), p.MutedForeground, 30.875)
+						if ch.Type == "edit" && ch.ReplaceAll {
+							artDiffTag(cc, p, "all", muted70, 0)
+						}
+						if d := st.changeDiff(ch); d != nil {
+							ui.Text(cc, "-"+itoa(d.removed)+" / +"+itoa(d.added)).FontSize(textXs).LineHeight(lhXs).TextColor(muted70)
+						} else {
+							ui.Text(cc, artGFormatBytes(ch.BytesWritten)).FontSize(textXs).LineHeight(lhXs).TextColor(muted70)
+						}
+					})
 				}
-				ui.Text(c, ch.Content).Font(theme.FontMono).FontSize(textXs).LineHeight(1.625).TextColor(p.MutedForeground).
-					Wrap().FillWidth().Padding(9.75)
-				return
-			}
-			ui.Column(c).FillWidth().Padding(3.25, 0).Children(func() {
-				if len(d.lines) == 0 {
-					ui.Text(c, "("+i18n.T("artifactsUi.noChanges", "No changes")+")").FontSize(textXs).LineHeight(lhXs).
-						TextColor(p.MutedForeground).Padding(6.5, 9.75)
-					return
-				}
-				oldS, newS := w2DiffSides(ch)
-				artDiffLineRows(c, p, d.lines, w2DiffHighlight(d, ch.FilePath, oldS, newS, p.Dark))
+				a.artDiffBody(cc, p, st, ch)
 			})
-		})
+		}
+	})
+}
+
+// changeDiff is a change's line diff: an edit's, or a rewrite's against
+// what the file held; nil for a new file.
+func (st *artDiffState) changeDiff(ch *artDiffChange) *artDiffResult {
+	if ch.Type == "edit" || ch.PreviousContent != nil {
+		return st.diff(ch)
+	}
+	return nil
+}
+
+// artDiffBody is one change's content: a new file's text, or its diff.
+func (a *App) artDiffBody(c *ui.Context, p *theme.Palette, st *artDiffState, ch *artDiffChange) {
+	d := st.changeDiff(ch)
+	if d == nil {
+		if a.c1ArtDiffWriteHL(c, p, ch) { // c1_art_view.go: a written file, highlighted
+			return
+		}
+		ui.Text(c, ch.Content).Font(theme.FontMono).FontSize(textXs).LineHeight(1.625).TextColor(p.MutedForeground).
+			Wrap().FillWidth().Padding(9.75)
+		return
+	}
+	ui.Column(c).FillWidth().Padding(3.25, 0).Children(func() {
+		if len(d.lines) == 0 {
+			ui.Text(c, "("+i18n.T("artifactsUi.noChanges", "No changes")+")").FontSize(textXs).LineHeight(lhXs).
+				TextColor(p.MutedForeground).Padding(6.5, 9.75)
+			return
+		}
+		oldS, newS := w2DiffSides(ch)
+		artDiffLineRows(c, p, d.lines, w2DiffHighlight(d, ch.FilePath, oldS, newS, p.Dark))
 	})
 }
 

@@ -15,6 +15,7 @@ package app
 //     and files under it carry the blue "Project" badge.
 
 import (
+	"path"
 	"runtime"
 	"strings"
 
@@ -54,14 +55,18 @@ func w5ResAbs(p, ws string) string {
 	return ws + sep + rel
 }
 
-// w5Resources is EndResourceCards: the reply's cards, as many 16rem
-// columns as fit, filling the width.
-func (a *App) w5Resources(c *ui.Context, p *theme.Palette, rs []msgResource) {
-	ws := ""
-	if w := a.cvThreadWorkspace(); w != nil {
-		ws = w.Path
+// w5ResKey is what tells two paths of one file apart from two files:
+// the path cleaned of "./", "a/../" and doubled separators.
+func w5ResKey(p string) string {
+	if strings.Contains(p, `\`) && !strings.Contains(p, "/") {
+		return p
 	}
-	// Resolve the derived relative paths; drop what cannot show.
+	return path.Clean(p)
+}
+
+// w5ResList is the cards to show: relative paths resolved against the
+// workspace, what cannot show dropped, one card a file.
+func w5ResList(rs []msgResource, ws string) []msgResource {
 	list := make([]msgResource, 0, len(rs))
 	seen := map[string]bool{}
 	for _, r := range rs {
@@ -72,14 +77,35 @@ func (a *App) w5Resources(c *ui.Context, p *theme.Palette, rs []msgResource) {
 		if r.path == "" {
 			continue
 		}
-		if r.derived {
-			if r.path = w5ResAbs(r.path, ws); r.path == "" || seen[r.path] {
+		// One card a file: a reply that wrote a file and then edited it,
+		// or named it in endResources too, names it twice, as an absolute
+		// path one time and relative to the workspace the next.
+		abs := w5ResAbs(r.path, ws)
+		if abs == "" {
+			if r.derived {
 				continue
 			}
-			seen[r.path] = true
+			abs = r.path
+		}
+		r.path = abs
+		if k := w5ResKey(abs); seen[k] {
+			continue
+		} else {
+			seen[k] = true
 		}
 		list = append(list, r)
 	}
+	return list
+}
+
+// w5Resources is EndResourceCards: the reply's cards, as many 16rem
+// columns as fit, filling the width.
+func (a *App) w5Resources(c *ui.Context, p *theme.Palette, rs []msgResource) {
+	ws := ""
+	if w := a.cvThreadWorkspace(); w != nil {
+		ws = w.Path
+	}
+	list := w5ResList(rs, ws)
 	if len(list) == 0 {
 		return
 	}

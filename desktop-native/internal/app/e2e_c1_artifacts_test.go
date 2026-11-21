@@ -258,7 +258,7 @@ func TestE2EC1ArtStreaming(t *testing.T) {
 			e.wait(t, "changes", func() bool { return s.diff.loaded && !s.diff.busy })
 			s.fileWrites = []json.RawMessage{raw}
 			ch := artDiffChange{Type: "write", FilePath: "src/gen/new.ts", ToolCallID: "w1"}
-			s.diff.expanded[ch.key()] = true
+			s.diff.expanded[(&artDiffFile{path: ch.FilePath}).key()] = true
 			e.idle(300 * time.Millisecond)
 			if h := a.c1Art().diffHL[ch.key()]; h == nil || len(h.spans) < 4 {
 				t.Fatalf("no highlighted write: %+v", h)

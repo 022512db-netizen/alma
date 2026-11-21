@@ -180,7 +180,7 @@ func (a *App) artGGo(s *artState, work func(c *api.Client, ws string) func()) {
 		return
 	}
 	go func() {
-		apply := work(c, ws)
+		apply := artGWork(work, c, ws)
 		a.update(func() {
 			if s.wsID != ws || s.gitp.ws != ws || apply == nil {
 				return

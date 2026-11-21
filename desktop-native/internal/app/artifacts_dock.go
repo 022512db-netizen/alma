@@ -5,6 +5,7 @@ package app
 // "…" fold menu, pin and close) and the content area.
 
 import (
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -247,7 +248,7 @@ func (a *App) artContent(c *ui.Context, p *theme.Palette, s *artState) {
 		case artTabDiff:
 			a.artChangesTab(c, p, s)
 		case artTabCommit:
-			a.artCommitTab(c, p, s)
+			a.artCommitTabSafe(c, p, s)
 		case artTabTools:
 			a.artToolsTab(c, p, s)
 		case artTabMentions:
@@ -384,9 +385,43 @@ func artTabCount(s *artState, id string) int {
 	case artTabCommit:
 		return s.uncommitted()
 	case artTabDiff:
-		return len(s.fileWrites)
+		return artDiffFileCount(s.fileWrites)
 	}
 	return 0
+}
+
+// artDiffFileCount is the Changes badge: files changed, as the tab's rows
+// (one a file), not tool calls. Cached on the slice, which is replaced,
+// never appended to in place, when a fetch lands.
+var artDiffCountMemo struct {
+	first  *byte
+	n, out int
+}
+
+func artDiffFileCount(raw []json.RawMessage) int {
+	if len(raw) == 0 {
+		return 0
+	}
+	var first *byte
+	if len(raw[0]) > 0 {
+		first = &raw[0][0]
+	}
+	m := &artDiffCountMemo
+	if m.first == first && m.n == len(raw) && first != nil {
+		return m.out
+	}
+	seen := map[string]bool{}
+	for _, r := range raw {
+		var ch struct {
+			FilePath string `json:"filePath"`
+		}
+		if json.Unmarshal(r, &ch) != nil || ch.FilePath == "" {
+			continue
+		}
+		seen[ch.FilePath] = true
+	}
+	m.first, m.n, m.out = first, len(raw), len(seen)
+	return m.out
 }
 
 func (a *App) artTabBar(c *ui.Context, p *theme.Palette, s *artState, winW, effW float32) {
