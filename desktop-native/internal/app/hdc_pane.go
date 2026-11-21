@@ -89,9 +89,8 @@ func (a *App) hdcPane(c *ui.Context, p *theme.Palette) {
 				}
 			})
 		})
-		if current == "chat" && hdcOutOpen() {
-			a.hdcOutputsPanel(c, p, s, ps) // out_panel.go: outputs and subtasks
-		}
+		// out_panel.go: outputs and subtasks, sliding in and out.
+		a.hdcOutputsPanel(c, p, s, ps, current == "chat" && hdcOutOpen())
 		// The docked simulator sits right of the pane column (PaneView).
 		a.hdtSimulatorDock(c.Key("hdc-dock"), p, tp)
 	})

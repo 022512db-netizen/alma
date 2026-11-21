@@ -659,20 +659,47 @@ const hdcOutPref = "herdr.outputsPanel"
 // hdcOutOpen is whether herdr chats show the panel, kept across launches.
 func hdcOutOpen() bool { return artPrefBool(hdcOutPref, false) }
 
-// hdcOutputsPanel is the panel at the right of a herdr chat.
-func (a *App) hdcOutputsPanel(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcPaneSt) {
+// The panel's slide: in on a strong ease-out, out a little faster.
+const (
+	hdcOutInDur  = 240 * time.Millisecond
+	hdcOutOutDur = 180 * time.Millisecond
+)
+
+type hdcOutWKey struct{}
+type hdcOutOpKey struct{}
+
+// hdcOutputsPanel is the panel at the right of a herdr chat. Opening and
+// closing it slides its width in and out; its contents are laid out at
+// the full width all along and clipped, so nothing reflows on the way.
+func (a *App) hdcOutputsPanel(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcPaneSt, open bool) {
+	box := ui.Column(c.Key("hdc-out"))
+	target, op, d := float32(0), float32(0), hdcOutOutDur
+	if open {
+		target, op, d = outPanelW, 1, hdcOutInDur
+	}
+	w := box.AnimateWith(hdcOutWKey{}, target, d, hdcEaseOut)
+	o := box.AnimateWith(hdcOutOpKey{}, op, d, hdcEaseOut)
+	if w < 0.5 && !open {
+		return // closed and settled
+	}
 	st := s.store.State()
 	items := herdr.WithCommandEchoes(st.Items, st.Queued, ps.echoes)
 	files, tasks := a.hdcOutputs(ps, items)
-	ui.Column(c.Key("hdc-out")).Width(outPanelW).Shrink(0).FillHeight().MinHeight(0).
-		BorderWidth(0, 0, 0, 1).BorderColor(p.Border).Children(func() {
-		a.outPanel(c, p, &ps.out, files, tasks, outOps{
-			attach: func(f outFile) {
-				d := s.draft(ps.key)
-				d.text = outMention(d.text, f.rel)
-				d.caret, d.focus = len([]rune(d.text)), true
-			},
-			reveal: func(f outFile) { a.rcReveal(f.abs) },
+	box.Width(w).Shrink(0).FillHeight().MinHeight(0).Clip().
+		BorderWidth(0, 0, 0, 1).BorderColor(p.Border)
+	if o < 1 {
+		box.Opacity(o)
+	}
+	box.Children(func() {
+		ui.Column(c.Key("hdc-out-content")).Width(outPanelW - 1).Shrink(0).FillHeight().MinHeight(0).Children(func() {
+			a.outPanel(c, p, &ps.out, files, tasks, outOps{
+				attach: func(f outFile) {
+					d := s.draft(ps.key)
+					d.text = outMention(d.text, f.rel)
+					d.caret, d.focus = len([]rune(d.text)), true
+				},
+				reveal: func(f outFile) { a.rcReveal(f.abs) },
+			})
 		})
 	})
 }

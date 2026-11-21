@@ -146,3 +146,50 @@ func TestE2EOutPanel(t *testing.T) {
 		})
 	}
 }
+
+// The panel slides in and out: part way through, its contents sit right of
+// where they settle; settled closed, it is gone; settled open, back.
+func TestE2EOutPanelSlides(t *testing.T) {
+	old, oldIcon := hdcIsFile, outIconPNG
+	outIconPNG = func(string, bool, float64) []byte { return nil }
+	hdcIsFile = func(p string) bool { return strings.HasPrefix(p, "/Users/me/alma/docs/") }
+	hdcE2EFixture = outPanelFixture
+	t.Cleanup(func() { hdcIsFile, hdcE2EFixture, outIconPNG = old, nil, oldIcon })
+	e := hdcE2ESetup(t, false)
+	tt := e.tt
+	artPrefSet(hdcOutPref, true)
+	e.cur = "p2"
+	tt.Frame()
+	e.until(t, "outputs panel", func() bool { return tt.HasText("Outputs 4") })
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+	x0 := e.find(t, "Outputs 4").X
+	step := func(d time.Duration) {
+		for end := d; end > 0; end -= 16 * time.Millisecond {
+			tt.Advance(16 * time.Millisecond)
+		}
+		tt.Frame()
+	}
+
+	artPrefSet(hdcOutPref, false)
+	tt.Frame()
+	step(64 * time.Millisecond)
+	if r := tt.FindAll("Outputs 4"); len(r) == 0 || r[0].X <= x0+4 {
+		t.Fatalf("closing: not sliding (settled at %v, now %v)", x0, r)
+	}
+	step(400 * time.Millisecond)
+	if tt.HasText("Outputs 4") {
+		t.Fatal("closed: the panel is still there")
+	}
+
+	artPrefSet(hdcOutPref, true)
+	tt.Frame()
+	step(64 * time.Millisecond)
+	if r := tt.FindAll("Outputs 4"); len(r) == 0 || r[0].X <= x0+4 {
+		t.Fatalf("opening: not sliding (settles at %v, now %v)", x0, r)
+	}
+	step(400 * time.Millisecond)
+	if r := e.find(t, "Outputs 4"); r.X != x0 {
+		t.Fatalf("opened: at %v, not %v", r.X, x0)
+	}
+}
