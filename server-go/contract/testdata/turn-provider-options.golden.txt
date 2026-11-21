@@ -1,0 +1,15 @@
+anthropic 1: {"max_tokens":20480,"messages":<messages>,"model":"mock-anthropic","stream":true,"system":<system>,"thinking":{"budget_tokens":16384,"type":"enabled"},"tool_choice":{"type":"auto"},"tools":<tools>}
+anthropic 2: {"max_tokens":20480,"messages":<messages>,"model":"mock-anthropic","stream":true,"system":<system>,"thinking":{"budget_tokens":16384,"type":"enabled"},"tool_choice":{"type":"auto"},"tools":<tools>}
+anthropic 2 replay: [{"content":"\u003ctext\u003e","role":"assistant"}]
+openai 1: {"include":["reasoning.encrypted_content"],"input":<input>,"model":"mock-openai","prompt_cache_key":"<thread>","reasoning":{"effort":"medium","summary":"auto"},"store":false,"stream":true,"tool_choice":"auto","tools":<tools>}
+openai 2: {"include":["reasoning.encrypted_content"],"input":<input>,"model":"mock-openai","prompt_cache_key":"<thread>","reasoning":{"effort":"medium","summary":"auto"},"store":false,"stream":true,"tool_choice":"auto","tools":<tools>}
+openai 2 replay: [{"content":"\u003ctext\u003e","role":"assistant"}]
+custom chat 1: {"messages":<messages>,"model":"mock-custom","reasoning_effort":"medium","stream":true,"tool_choice":"auto","tools":<tools>}
+custom chat 2: {"messages":<messages>,"model":"mock-custom","reasoning_effort":"medium","stream":true,"tool_choice":"auto","tools":<tools>}
+custom chat 2 replay: [{"content":"\u003ctext\u003e","role":"assistant"}]
+custom responses 1: {"include":["reasoning.encrypted_content"],"input":<input>,"model":"mock-custom","prompt_cache_key":"<thread>","reasoning":{"effort":"medium","summary":"detailed"},"store":false,"stream":true,"tool_choice":"auto","tools":<tools>}
+custom responses 2: {"include":["reasoning.encrypted_content"],"input":<input>,"model":"mock-custom","prompt_cache_key":"<thread>","reasoning":{"effort":"medium","summary":"detailed"},"store":false,"stream":true,"tool_choice":"auto","tools":<tools>}
+custom responses 2 replay: [{"content":"\u003ctext\u003e","role":"assistant"}]
+google 1: {"contents":<contents>,"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingBudget":16384}},"safetySettings":[{"category":"HARM_CATEGORY_HATE_SPEECH","threshold":"OFF"},{"category":"HARM_CATEGORY_DANGEROUS_CONTENT","threshold":"OFF"},{"category":"HARM_CATEGORY_HARASSMENT","threshold":"OFF"},{"category":"HARM_CATEGORY_SEXUALLY_EXPLICIT","threshold":"OFF"}],"systemInstruction":<systemInstruction>,"toolConfig":{"functionCallingConfig":{"mode":"AUTO"}},"tools":<tools>}
+google 2: {"contents":<contents>,"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingBudget":16384}},"safetySettings":[{"category":"HARM_CATEGORY_HATE_SPEECH","threshold":"OFF"},{"category":"HARM_CATEGORY_DANGEROUS_CONTENT","threshold":"OFF"},{"category":"HARM_CATEGORY_HARASSMENT","threshold":"OFF"},{"category":"HARM_CATEGORY_SEXUALLY_EXPLICIT","threshold":"OFF"}],"systemInstruction":<systemInstruction>,"toolConfig":{"functionCallingConfig":{"mode":"AUTO"}},"tools":<tools>}
+google 2 replay: [{"parts":"\u003ctext\u003e","role":"model"}]

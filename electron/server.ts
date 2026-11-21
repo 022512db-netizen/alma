@@ -94,7 +94,13 @@ import { buildBasePrompt, useGoTurnPrompt } from './turn-prompt';
 import { buildTurnChannel, useGoTurnChannel } from './turn-channel';
 import { buildTurnSkills, useGoTurnSkills } from './turn-skills';
 import { buildTurnGuide, useGoTurnGuide } from './turn-guide';
-import { buildTurnProviderOptions, useGoTurnProviderOptions } from './turn-provider-options';
+import {
+    buildTurnProviderOptions,
+    computeTurnProviderOptions,
+    turnProviderOptionsGoExact,
+    useGoTurnProviderOptions,
+    type TurnProviderOptionsRequest,
+} from './turn-provider-options';
 import { buildTurnMaxOutputTokens, turnMaxOutputTokensWireExact, useGoTurnMaxOutputTokens, type TurnMaxOutputTokensRequest } from './turn-max-output-tokens';
 import { buildTurnAttemptCompletion, useGoTurnAttemptCompletion } from './turn-attempt-completion';
 import { buildTurnHistory, useGoTurnHistory } from './turn-history';
@@ -2079,6 +2085,25 @@ const applyDeferredMaxOutputTokens = async (prepared: PreparedTurnRequest): Prom
 });
 
 /**
+ * go-bridge(turnprovideropts), request build R3: Node runs a prepare that left
+ * its provider options to Go — worked out (and logged) now from the same
+ * inputs, and the prepared messages stripped as prepare strips them.
+ */
+const applyDeferredProviderOptions = async (prepared: PreparedTurnRequest): Promise<PreparedTurnRequest> => {
+    const out = await buildTurnProviderOptions(prepared.providerOptionsInGo!);
+    const keys = getStatelessResponseProviderKeys(out.providerOptions);
+    const sanitizeStatelessResponseMessages = (messages: ModelMessage[]) => (keys.length > 0 ? stripUnpersistedResponseItemIds(messages, keys) : messages);
+    return {
+        ...prepared,
+        providerOptions: out.providerOptions,
+        usesNativeContextManagement: out.usesNativeContextManagement,
+        modelMessages: sanitizeStatelessResponseMessages(prepared.modelMessages),
+        sanitizeStatelessResponseMessages,
+        providerOptionsInGo: undefined,
+    };
+};
+
+/**
  * go-bridge(turnpromptcache): Node runs a prepare that left its cache markers
  * to Go (a goDriven attempt adopted back after prepare) — the markers prepare
  * would have placed, placed now.
@@ -3392,6 +3417,10 @@ delete process.env.ALMA_GO_TURN_CONTEXTS;
 // is worked out by Go's runner from prepare's inputs (turns/maxout.go).
 const GO_TURN_MAX_OUTPUT_IN_RUNNER = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_MAX_OUTPUT_IN_RUNNER === '1';
 delete process.env.ALMA_GO_TURN_MAX_OUTPUT_IN_RUNNER;
+// go-bridge(turnprovideropts), request build R3: a Go-driven turn's provider
+// options and effort are worked out by Go's runner from prepare's inputs.
+const GO_TURN_PROVIDER_OPTIONS_IN_RUNNER = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_PROVIDER_OPTIONS_IN_RUNNER === '1';
+delete process.env.ALMA_GO_TURN_PROVIDER_OPTIONS_IN_RUNNER;
 // go-bridge(turnaimodel): a Go-driven turn's AI model instance is built by Go alone (turns/aimodel.go).
 const GO_TURN_AI_MODEL = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_AI_MODEL === '1';
 delete process.env.ALMA_GO_TURN_AI_MODEL;
@@ -25704,7 +25733,7 @@ ${memoryList}`;
         }
         const pluginUsesResponsesAPI =
             isPluginProvider && pluginSdkType === 'openai' ? Boolean((await providerRegistry.getSDKConfig(providerId))?.useResponsesAPI) : false;
-        const turnProviderOptions = await buildTurnProviderOptions({
+        const turnProviderOptionsRequest: TurnProviderOptionsRequest = {
             threadId,
             providerId,
             modelId,
@@ -25737,11 +25766,24 @@ ${memoryList}`;
             },
             imageAspectRatio,
             userProviderOptions: enabledModel?.providerOptions ?? null,
-        });
-        const effectiveReasoningEffort = turnProviderOptions.effort as ReasoningEffort;
+        };
+        // Request build R3: a Go-driven attempt leaves the provider options and
+        // the effort to Go's runner, which works them out from these inputs
+        // (applyDeferredProviderOptions if Node ends up streaming the prepare
+        // itself). ACP and OpenRouter read the effort further down here (the
+        // agent's level, parallelToolCalls), so they keep it.
+        const providerOptionsInGo =
+            attempt.goDriven === true &&
+            GO_TURN_PROVIDER_OPTIONS_IN_RUNNER &&
+            provider?.type !== 'acp' &&
+            provider?.type !== 'openrouter' &&
+            turnProviderOptionsGoExact(turnProviderOptionsRequest);
+        const turnProviderOptions = providerOptionsInGo ? null : await buildTurnProviderOptions(turnProviderOptionsRequest);
+        // Deferred: read only by ACP's level and OpenRouter's rule, neither of which defers.
+        const effectiveReasoningEffort = (turnProviderOptions?.effort ?? 'off') as ReasoningEffort;
         const reasoningEnabled = effectiveReasoningEffort !== 'off';
-        const providerOptions: Record<string, any> = turnProviderOptions.providerOptions;
-        const usesNativeContextManagement = turnProviderOptions.usesNativeContextManagement;
+        const providerOptions: Record<string, any> = turnProviderOptions?.providerOptions ?? {};
+        const usesNativeContextManagement = turnProviderOptions?.usesNativeContextManagement ?? false;
         // Client-managed compaction is the compatibility path for every
         // provider without a verified native API. Inline binary is priced
         // at its worst-case wire size (one token per base64 char) unless
@@ -25757,10 +25799,14 @@ ${memoryList}`;
         // 404 because Alma deliberately did not persist it upstream.
         // Strip only the unpersisted IDs at the final request boundary;
         // the complete local text/tool call remains in the replay.
-        const statelessResponseProviderKeys = getStatelessResponseProviderKeys(providerOptions);
-        const sanitizeStatelessResponseMessages = (messagesToSanitize: ModelMessage[]) =>
-            statelessResponseProviderKeys.length > 0 ? stripUnpersistedResponseItemIds(messagesToSanitize, statelessResponseProviderKeys) : messagesToSanitize;
-        modelMessages = sanitizeStatelessResponseMessages(modelMessages);
+        // Deferred (R3): Go strips the prepared messages; Node works the keys out
+        // (locally, from the same inputs) only if it compacts one of the turn's steps.
+        let statelessResponseProviderKeys: string[] | undefined = providerOptionsInGo ? undefined : getStatelessResponseProviderKeys(providerOptions);
+        const sanitizeStatelessResponseMessages = (messagesToSanitize: ModelMessage[]) => {
+            const keys = (statelessResponseProviderKeys ??= getStatelessResponseProviderKeys(computeTurnProviderOptions(turnProviderOptionsRequest).providerOptions));
+            return keys.length > 0 ? stripUnpersistedResponseItemIds(messagesToSanitize, keys) : messagesToSanitize;
+        };
+        if (!providerOptionsInGo) modelMessages = sanitizeStatelessResponseMessages(modelMessages);
 
         // Apply prompt caching markers for supported providers
         // This enables ephemeral caching on the first 2 system messages and the last 2 non-system messages
@@ -26088,6 +26134,7 @@ ${memoryList}`;
             thoughtSignaturesInGo,
             ...(deferredTurnContexts ? { turnContextsInGo: deferredTurnContexts } : {}),
             ...(maxOutputTokensInGo ? { maxOutputTokensInGo: maxOutputTokensRequest } : {}),
+            ...(providerOptionsInGo ? { providerOptionsInGo: turnProviderOptionsRequest } : {}),
             isGeminiTextModel,
             completionRecovery,
             hasCalledOtherToolsInSession,
@@ -27315,6 +27362,7 @@ ${memoryList}`;
      * ended without a final response. Throws what finalizeTurnError handles.
      */
     private async streamTurn(turn: TurnContext, attempt: TurnAttempt, prepared: PreparedTurnRequest): Promise<StreamTurnOutcome | null> {
+        if (prepared.providerOptionsInGo) prepared = await applyDeferredProviderOptions(prepared);
         if (prepared.turnContextsInGo) prepared = applyDeferredTurnContexts(turn.threadId, prepared);
         if (prepared.maxOutputTokensInGo) prepared = await applyDeferredMaxOutputTokens(prepared);
         if (prepared.promptCacheInGo) prepared = applyDeferredPromptCache(prepared);

@@ -412,6 +412,15 @@ type TurnPrepareResponse struct {
 	// left maxOutputTokens to Go; these are turn-max-output-tokens.ts's
 	// inputs (turns.TurnMaxOutputTokensRequest), MaxOutputTokens is unset.
 	MaxOutputTokensInGo json.RawMessage `json:"maxOutputTokensInGo,omitempty"`
+	// ProviderOptionsInGo (go-bridge(turnprovideropts), request build R3):
+	// prepare left the provider options, the effort and the stateless strip
+	// of ModelMessages to Go; these are turn-provider-options.ts's inputs
+	// (turns.TurnProviderOptionsRequest), ProviderOptions is {}.
+	ProviderOptionsInGo json.RawMessage `json:"providerOptionsInGo,omitempty"`
+	// StripStatelessInGo: the runner strips ModelMessages' unpersisted
+	// Responses item ids as prepare does after the provider options (set by
+	// the runner when it worked them out, never on the wire).
+	StripStatelessInGo bool `json:"-"`
 	// DisableParallelToolCalls is prepare's openrouter rule (B6): getAIModel
 	// passes parallelToolCalls:false to the openrouter model when set.
 	DisableParallelToolCalls bool `json:"disableParallelToolCalls,omitempty"`

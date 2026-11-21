@@ -469,12 +469,27 @@ func (r *Runner) hostedImagePersist(turnID string) hostedImagePersist {
 }
 
 // Run starts a turn (turn_run). It must not block.
+// runnerProviderOptions is the turn's providerOptions as the runner reads them.
+func runnerProviderOptions(p *nodebridge.TurnPrepareResponse) provider.ProviderOptions {
+	var providerOptions provider.ProviderOptions
+	if len(p.ProviderOptions) > 0 && string(p.ProviderOptions) != "null" {
+		if err := json.Unmarshal(p.ProviderOptions, &providerOptions); err != nil {
+			providerOptions = nil
+		}
+	}
+	return providerOptions
+}
+
 func (r *Runner) Run(raw json.RawMessage) {
 	var p nodebridge.TurnPrepareResponse
 	err := json.Unmarshal(raw, &p)
 	if err == nil {
 		// go-bridge(turntools): built-ins Node sent by catalog key.
 		err = nodebridge.FillBuiltinTools(p.Tools)
+	}
+	if err == nil && len(p.ProviderOptionsInGo) > 0 {
+		// go-bridge(turnprovideropts), request build R3: prepare's provider-options block.
+		err = applyProviderOptionsInGo(&p)
 	}
 	if err == nil && len(p.MaxOutputTokensInGo) > 0 {
 		// go-bridge(turnmaxout), request build R2: prepare's maxOutputTokens block.
@@ -936,6 +951,11 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			instructions = ai.InstructionsMessages(sys...)
 		}
 	}
+	if p.StripStatelessInGo {
+		// go-bridge(turnprovideropts), request build R3: prepare's
+		// sanitizeStatelessResponseMessages on the prepared messages.
+		current = stripUnpersistedResponseItemIDs(current, statelessResponseProviderKeys(runnerProviderOptions(p)))
+	}
 	if p.TurnContexts != nil {
 		// go-bridge(turncontexts): prepare's placeTurnContexts + save, before the markers.
 		current = t.placeTurnContextsInGo(current, p.TurnContexts)
@@ -952,12 +972,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		current = injectThoughtSignaturesForGemini(current)
 		log.Printf("[ThoughtSignature] Injected dummy thought signatures for Gemini image generation model: %s (Go)", p.ModelID)
 	}
-	var providerOptions provider.ProviderOptions
-	if len(p.ProviderOptions) > 0 && string(p.ProviderOptions) != "null" {
-		if err := json.Unmarshal(p.ProviderOptions, &providerOptions); err != nil {
-			providerOptions = nil
-		}
-	}
+	providerOptions := runnerProviderOptions(p)
 	var activeTools []string
 	if p.InitialActiveTools != nil {
 		activeTools = append([]string{}, (*p.InitialActiveTools)...)

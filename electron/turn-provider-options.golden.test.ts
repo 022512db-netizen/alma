@@ -9,7 +9,7 @@ import fs from 'fs';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
 
-import { computeTurnProviderOptions, type TurnProviderOptionsRequest } from './turn-provider-options';
+import { computeTurnProviderOptions, turnProviderOptionsGoExact, type TurnProviderOptionsRequest } from './turn-provider-options';
 
 const GOLDEN = path.join(__dirname, '..', 'server-go', 'internal', 'turns', 'testdata', 'provider_options_golden.json');
 
@@ -270,5 +270,27 @@ describe('computeTurnProviderOptions golden', () => {
         const got = '[\n' + rows.join(',\n') + '\n]\n';
         if (process.env.TURN_PROMPT_GOLDEN_UPDATE === '1') fs.writeFileSync(GOLDEN, got);
         expect(got).toBe(fs.readFileSync(GOLDEN, 'utf8'));
+    });
+});
+
+describe('turnProviderOptionsGoExact (request build R3)', () => {
+    // A request Node leaves to Go's runner has no fallback: Go's runner
+    // cannot hand it back, so every case Go hands back must stay Node's.
+    it('keeps every Go fallback in Node', () => {
+        const leaked = cases()
+            .filter(c => c.fallback && turnProviderOptionsGoExact(c.req))
+            .map(c => c.name);
+        expect(leaked).toEqual([]);
+    });
+    it('defers the plain requests', () => {
+        const all = cases().filter(c => !c.fallback);
+        const deferred = all.filter(c => turnProviderOptionsGoExact(c.req));
+        expect(deferred.length).toBeGreaterThan(all.length / 2);
+    });
+    it('keeps a lone surrogate and the user options in Node', () => {
+        const base = cases().find(c => !c.fallback && turnProviderOptionsGoExact(c.req))!.req;
+        expect(turnProviderOptionsGoExact({ ...base, threadId: 't-\uD800' })).toBe(false);
+        expect(turnProviderOptionsGoExact({ ...base, userProviderOptions: { openai: { store: true } } })).toBe(false);
+        expect(turnProviderOptionsGoExact({ ...base, userProviderOptions: {} })).toBe(true);
     });
 });

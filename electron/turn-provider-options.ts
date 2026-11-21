@@ -101,6 +101,25 @@ function wireExact(req: TurnProviderOptionsRequest): boolean {
     );
 }
 
+/**
+ * Request build R3: a request Go's runner works out without a fallback — the
+ * bridge's wire-exact inputs, minus every case Go hands back to Node (a
+ * non-ASCII model id, a lone surrogate, the user's own providerOptions, an
+ * opencode-go catalog Go does not read, a `__proto__` provider key).
+ */
+export function turnProviderOptionsGoExact(req: TurnProviderOptionsRequest): boolean {
+    const user = req.userProviderOptions;
+    const available = req.provider?.availableModels;
+    return (
+        wireExact(req) &&
+        /^[\x00-\x7f]*$/.test(req.modelId) &&
+        !/\\u[dD][89a-fA-F][0-9a-fA-F]{2}/.test(JSON.stringify(req)) &&
+        (user === null || user === undefined || (typeof user === 'object' && !Array.isArray(user) && Object.keys(user).length === 0)) &&
+        (req.provider?.type !== 'opencode-go' || available === null || available === undefined || (Array.isArray(available) && available.every(m => m !== null))) &&
+        (req.provider?.name ?? '').split('.')[0].trim() !== '__proto__'
+    );
+}
+
 export async function buildTurnProviderOptions(req: TurnProviderOptionsRequest): Promise<TurnProviderOptions> {
     let out: TurnProviderOptions | null = null;
     const server = goServer;

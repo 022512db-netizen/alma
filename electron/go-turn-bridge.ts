@@ -1069,6 +1069,7 @@ function preparedForWire(prepared: PreparedTurnRequest, perfOffsetMs: number, ap
         maxOutputTokens: prepared.maxOutputTokens ?? null,
         // go-bridge(turnmaxout), request build R2: Go works maxOutputTokens out from these.
         ...(prepared.maxOutputTokensInGo ? { maxOutputTokensInGo: prepared.maxOutputTokensInGo } : {}),
+        ...(prepared.providerOptionsInGo ? { providerOptionsInGo: prepared.providerOptionsInGo } : {}),
         // go-bridge(turns) B6: the openrouter model setting and whether mid-turn compaction can run.
         disableParallelToolCalls: prepared.disableParallelToolCalls === true,
         hasSummaryModel: !!prepared.summaryAiModel,

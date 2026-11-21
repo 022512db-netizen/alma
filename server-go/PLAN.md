@@ -15511,3 +15511,51 @@ mode on mac1 and on WSL.
   83/83 (0, 490), OWNER 83/83 (0, 2351). `-race` on turns, nodebridge and
   server; vitest 177/177; tsc 148. Sabotage (`p.MaxOutputTokens = nil` in
   the apply) fails `TestCtTurnMaxOutput`.
+
+### R3: a Go turn's provider options and effort are worked out by Go (2026-11-21, Node 1988448bc)
+
+- **Shape.** Go sets `ALMA_GO_TURN_PROVIDER_OPTIONS_IN_RUNNER=1` in Node's
+  env (`turns.ProviderOptionsInRunnerChildEnv`). A goDriven prepare whose
+  request Go answers without a fallback (`turnProviderOptionsGoExact`: the
+  bridge's wire-exact inputs, an ASCII model id, no lone surrogate, no
+  user providerOptions, no opencode-go catalog Go hands back, no
+  `__proto__` provider key) skips `buildTurnProviderOptions` (and its
+  `/turn/provider-options` bridge call) and the stateless strip of the
+  prepared messages, and sends the request as `providerOptionsInGo`. Go's
+  runner (`applyProviderOptionsInGo`) runs `ComputeProviderOptions`
+  before anything reads them, logs Node's `[ProviderOptions] …` lines,
+  sets `providerOptions` and `usesNativeContextManagement`, and strips the
+  messages' unpersisted Responses item ids before the turn contexts and
+  cache markers (prepare's order). A prepare Node streams itself works them
+  out at `streamTurn`'s start (`applyDeferredProviderOptions`). A step
+  Node compacts for a Go turn works the strip keys out locally
+  (`computeTurnProviderOptions`, no bridge call), once.
+- **Kept in Node:** ACP (the agent's level reads the effort in prepare)
+  and OpenRouter (`parallelToolCalls: false` with reasoning and tools is
+  read by getAIModel in prepare). They move with the model boundary.
+- **Kill switch** `ALMA_NODE_GEN_PROVIDER_OPTIONS=1` (or OWNER /
+  REGISTRY): no env, Node works them out.
+- **Unit.** `TestApplyProviderOptionsInGo` runs every row of
+  `provider_options_golden.json` through the runner's apply (Node's
+  providerOptions and native flag, byte for byte; a fallback row is a bad
+  `turn_run`); the Node golden test checks that `turnProviderOptionsGoExact`
+  keeps every fallback row in Node and defers most of the rest.
+- **Contract.** `TestCtTurnProviderOptions`
+  (`turn-provider-options.golden.txt`, recorded twice in node mode on
+  mac1, identical): two turns each, with reasoning on, for Anthropic
+  (thinking budget), OpenAI Responses (effort, summary, encrypted
+  reasoning, `store: false`), a custom chat-completions model
+  (`reasoning_effort`), a custom Responses model and Google
+  (thinkingConfig, safety settings). Each request body is kept verbatim
+  but for its system prompt, messages and tools; turn 2 also prints its
+  replayed assistant turn without the text, which shows the stateless
+  strip. In go mode it asserts Go worked out every turn's options;
+  elsewhere, none.
+- **Validation** (WSL, the wide set + TestPlan + the two R2/R3 contract
+  tests, 0 DISAGREES in every mode): go 84/84 (318 turns' options worked
+  out in Go, 491 bridge calls), go2 84/84 (318, 492), go3 84/84 (317,
+  494), go-proxy 83/83 (0, 1), the kill switch 84/84 (0, 494), OWNER
+  84/84 (0, 2403). `-race` on turns, nodebridge and server; vitest
+  177/177; tsc 148. Sabotage (Go's providerOptions replaced by `{}`)
+  fails `TestCtTurnProviderOptions` on the golden (mac1); reverted. R3
+  moves work, not traced bridge calls: go mode stays ≈ 490.

@@ -37,6 +37,7 @@ import type { LiveTurnCompaction } from './context-compactor';
 import type { Provider } from './database-sqlite';
 import type { FrontAppContext, TraversalResult } from './services/focusedWindowProbe';
 import type { TurnMaxOutputTokensRequest } from './turn-max-output-tokens';
+import type { TurnProviderOptionsRequest } from './turn-provider-options';
 
 /** The options of one `generateChatResponse` call. */
 export interface GenerateChatResponseOptions {
@@ -260,6 +261,12 @@ export interface PreparedTurnRequest {
      * undefined until then.
      */
     maxOutputTokensInGo?: TurnMaxOutputTokensRequest;
+    /**
+     * go-bridge(turnprovideropts), request build R3: prepare left the provider
+     * options, the effort and the stateless strip of modelMessages to Go's
+     * runner (turn-provider-options.ts's inputs); providerOptions is `{}`.
+     */
+    providerOptionsInGo?: TurnProviderOptionsRequest;
     isGeminiTextModel: boolean;
     completionRecovery: CompletionRecovery;
     hasCalledOtherToolsInSession: boolean;
