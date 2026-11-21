@@ -19,6 +19,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HELP_TEXT, parseArgs, runPair, runStatus, runUnpair, type CliOptions } from './cli';
+import { hardExit } from './hard-exit';
 
 // Mark as headless BEFORE any other imports
 process.env.ALMA_HEADLESS = '1';
@@ -30,8 +31,8 @@ process.env.ALMA_HEADLESS = '1';
 // once, so our own children, whose stdin is not that pipe, don't inherit it.
 if (process.env.ALMA_STDIN_WATCHDOG === '1') {
     delete process.env.ALMA_STDIN_WATCHDOG;
-    process.stdin.on('end', () => process.exit(0));
-    process.stdin.on('error', () => process.exit(0));
+    process.stdin.on('end', () => hardExit(0));
+    process.stdin.on('error', () => hardExit(0));
     process.stdin.resume();
 }
 
@@ -119,7 +120,7 @@ async function serve(options: CliOptions) {
         } catch (err) {
             console.error('[alma-server] Could not stop the computer-use helper:', err);
         }
-        process.exit(0);
+        hardExit(0);
     };
     process.on('SIGINT', shutdown);
     process.on('SIGTERM', shutdown);

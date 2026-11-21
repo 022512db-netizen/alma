@@ -13,6 +13,7 @@ import path from 'node:path';
 import { listNativeCaptureSources, setNativeKeepAwake } from '../window-capture-native-host';
 import { nativeImage } from './native-image';
 import { createSafeStorage } from './safe-storage';
+import { hardExit } from './hard-exit';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -73,7 +74,7 @@ export const app = {
         return Promise.resolve();
     },
     quit(): void {
-        process.exit(0);
+        hardExit(0);
     },
     on(_event: string, _handler: (...args: any[]) => void) {
         return app;
