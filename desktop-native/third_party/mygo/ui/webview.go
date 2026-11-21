@@ -123,7 +123,10 @@ func (rt *engine) webViewPlacements() []placedWebView {
 }
 
 // covers returns the boxes, within the web view's clip, of the hits after
-// its own: those inside a box already found add nothing.
+// its own: those inside a box already found add nothing. A hit's box is
+// where it shows, through its transform (alma patch): a floating bar slid
+// out with Translate took no clicks where it showed over the page, which
+// had them, and kept them where it no longer was.
 func (wp *webPlace) covers(hits []hit) []platform.RectF {
 	if wp.inert {
 		return []platform.RectF{rectF(wp.clip)}
@@ -135,7 +138,11 @@ func (wp *webPlace) covers(hits []hit) []platform.RectF {
 	}
 next:
 	for _, h := range hits[start:] {
-		r := intersect(h.r, wp.clip)
+		hr := h.r
+		if h.st != nil {
+			hr = transformRect(h.st.world, hr)
+		}
+		r := intersect(hr, wp.clip)
 		if r.W <= 0 || r.H <= 0 {
 			continue
 		}

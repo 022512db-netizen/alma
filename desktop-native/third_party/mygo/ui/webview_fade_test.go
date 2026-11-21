@@ -58,3 +58,29 @@ func TestFadedOutWebViewTakesNoPointer(t *testing.T) {
 		t.Fatalf("WebViewAt(100, 100) at opacity 1 = %v, want the web view", v)
 	}
 }
+
+// A bar slid over a web view with Translate covers the page where it
+// shows, not where its layout box is: Alma's tucked composer tab, slid
+// down to the window's edge over the page, took no clicks.
+func TestTranslatedBoxCoversWebViewWhereItShows(t *testing.T) {
+	page := &fakeWebView{}
+	clicks := 0
+	tt := NewTester(func(c *Context) {
+		Box(c.Key("panel")).Absolute().Left(0).Top(0).Size(800, 600).Children(func() {
+			WebView(c.Key("wv"), page).Fill()
+		})
+		Box(c.Key("tab")).Absolute().Left(350).Top(400).Size(100, 40).Translate(0, 180).OnClick(func() { clicks++ })
+	}, 800, 600)
+	tt.Frame()
+
+	if v := tt.WebViewAt(400, 590); v != nil {
+		t.Fatalf("WebViewAt(400, 590) = %v, want none: the tab shows there", v)
+	}
+	tt.ClickAt(400, 590)
+	if clicks != 1 {
+		t.Fatalf("clicks on the translated tab = %d, want 1", clicks)
+	}
+	if v := tt.WebViewAt(400, 420); v != NativeWebView(page) {
+		t.Fatalf("WebViewAt(400, 420) = %v, want the page: the tab no longer shows there", v)
+	}
+}
