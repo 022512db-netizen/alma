@@ -78,6 +78,7 @@ import me.yetone.alma.app.AppModel
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.artifacts.Dictation
 import me.yetone.alma.artifacts.DictationPill
+import me.yetone.alma.artifacts.DictateButton
 import me.yetone.alma.artifacts.ScreenLiveModel
 import me.yetone.alma.artifacts.rememberDictationStarter
 import me.yetone.alma.artifacts.ScreenLiveView
@@ -1416,7 +1417,6 @@ private fun AgentComposer(
     }
     val dictation = remember { Dictation() }
     val startDictation = rememberDictationStarter(dictation)
-    val focusManager = LocalFocusManager.current
     DisposableEffect(dictation) { onDispose { dictation.cancel() } }
     val dictationIdle = dictation.state == Dictation.State.Idle
     // An empty composer offers the microphone where Send would be.
@@ -1802,17 +1802,11 @@ private fun AgentComposer(
                 enter = fadeIn(Motion.snappy()) + scaleIn(Motion.snappy(), initialScale = 0.6f),
                 exit = fadeOut(Motion.snappy()) + scaleOut(Motion.snappy(), targetScale = 0.6f),
             ) {
-                Box(
-                    Modifier.size(40.dp)
-                        .floatingChrome(CircleShape, tint = Theme.accent)
-                        .pressable {
-                            Haptics.impact(Haptics.Impact.Light)
-                            focusManager.clearFocus()
-                            startDictation()
-                        }
-                        .semantics { contentDescription = "Dictate" },
-                    contentAlignment = Alignment.Center,
-                ) { Sym("mic.fill", IosFont.body.semibold, Theme.Palette.primaryForeground) }
+                DictateButton(
+                    startDictation,
+                    Modifier.size(40.dp).floatingChrome(CircleShape, tint = Theme.accent),
+                    Theme.Palette.primaryForeground,
+                )
             }
             if (dictationIdle && !showsMic) {
             val sendPulse = rememberInfiniteTransition(label = "sending")

@@ -557,6 +557,8 @@ fun DictationPill(
     modifier: Modifier = Modifier,
     sendSymbol: String = "arrow.up",
     sendLabel: String = "Type on the computer",
+    /** Inside a composer's own glass: no capsule of its own. */
+    plain: Boolean = false,
 ) {
     val reduceMotion = LocalReduceMotion.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -568,7 +570,7 @@ fun DictationPill(
 
     Row(
         modifier
-            .then(if (prominent) Modifier else Modifier.clip(CircleShape).background(composer))
+            .then(if (prominent || plain) Modifier else Modifier.clip(CircleShape).background(composer))
             .padding(vertical = 2.dp)
             .heightIn(min = 36.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -687,6 +689,26 @@ private fun LevelMeter(level: Double, active: Boolean, tint: Color, modifier: Mo
             Box(Modifier.width(3.dp).height(height).clip(CircleShape).background(tint))
         }
     }
+}
+
+/** The microphone an empty composer offers where Send would be: a tap
+ *  puts the keyboard away and starts `start` (see `rememberDictationStarter`),
+ *  and a `DictationPill` takes the field's place. One for every composer —
+ *  the Agents pane's and the conversation's — so voice input works the same
+ *  way in both. `chrome` is the composer's own round button look. */
+@Composable
+fun DictateButton(start: () -> Unit, chrome: Modifier, symbolColor: Color) {
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    Box(
+        chrome
+            .pressable {
+                Haptics.impact(Haptics.Impact.Light)
+                focusManager.clearFocus()
+                start()
+            }
+            .semantics { contentDescription = "Dictate" },
+        contentAlignment = Alignment.Center,
+    ) { Sym("mic.fill", IosFont.body.semibold, symbolColor) }
 }
 
 /** Asks for the microphone when needed, then starts `dictation`

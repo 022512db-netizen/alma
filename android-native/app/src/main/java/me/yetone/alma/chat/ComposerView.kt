@@ -266,12 +266,20 @@ fun ComposerView(model: ThreadModel) {
     // Listening for a launcher shortcut (Shortcuts.kt): no finger is on the
     // field, so the pill's ↑ sends what was said, as letting go would.
     var handsFree by remember { mutableStateOf(false) }
+    // The microphone button (DictateButton, as in the Agents pane): the pill
+    // takes the field's place, and its ✓ puts the words in the field.
+    var tapped by remember { mutableStateOf(false) }
+    val tapDictating = tapped && hold == null && dictation.state != me.yetone.alma.artifacts.Dictation.State.Idle
+    // The field is back once the pill's words are in it: focus it then.
+    var refocus by remember { mutableStateOf(0) }
+    LaunchedEffect(refocus) { if (refocus > 0) runCatching { focusRequester.requestFocus() } }
     val density = androidx.compose.ui.platform.LocalDensity.current
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted) {
             holdNote = "Allow Alma to use the microphone in Settings."
             handsFree = false
-        } else if (handsFree && hold == null && !dictation.isActive) {
+            tapped = false
+        } else if ((handsFree || tapped) && hold == null && !dictation.isActive) {
             dictation.start()
         }
     }
@@ -300,6 +308,27 @@ fun ComposerView(model: ThreadModel) {
             me.yetone.alma.artifacts.Dictation.State.Idle -> handsFree = false
             else -> {}
         }
+    }
+    // A tapped dictation ends the same way: its words used, dropped, or failed.
+    LaunchedEffect(dictation.state) {
+        if (!tapped || hold != null) return@LaunchedEffect
+        when (val st = dictation.state) {
+            is me.yetone.alma.artifacts.Dictation.State.Failed -> {
+                tapped = false
+                holdNote = st.message
+                dictation.dismissFailure()
+            }
+            me.yetone.alma.artifacts.Dictation.State.Idle -> tapped = false
+            else -> {}
+        }
+    }
+    fun startTapDictation() {
+        if (hold != null || handsFree || dictation.isActive) return
+        holdNote = null
+        tapped = true
+        if (me.yetone.alma.support.DevFlags.dictationSample) { dictation.startSample("明天早上九点提醒我给妈妈打电话"); return }
+        if (me.yetone.alma.artifacts.Dictation.authorized()) dictation.start()
+        else micPermission.launch(Manifest.permission.RECORD_AUDIO)
     }
 
     // MARK: attachments
@@ -991,12 +1020,30 @@ fun ComposerView(model: ThreadModel) {
                 .heightIn(min = 52.dp)
                 .personalGlass(capsule)
                 .border(1.5.dp, Theme.accent.copy(alpha = strokeAlpha), capsule)
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { focusRequester.requestFocus() }
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                    if (!tapDictating) runCatching { focusRequester.requestFocus() }
+                }
                 .padding(8.dp)
                 .animateContentSize(Motion.snappy()),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
+            if (tapDictating) {
+                // Tapped: the words gather here, then go into the field to
+                // read over and send (iOS's DictationPill in the composer).
+                me.yetone.alma.artifacts.DictationPill(
+                    dictation,
+                    onSend = { words ->
+                        val typed = text.trim()
+                        text = if (typed.isEmpty()) words else "$typed $words"
+                        refocus += 1
+                    },
+                    modifier = Modifier.weight(1f).height(36.dp),
+                    sendSymbol = "checkmark",
+                    sendLabel = "Use these words",
+                    plain = true,
+                )
+            } else
             // The model lives in the title; the field is just a field.
             Box(
                 Modifier.weight(1f).heightIn(min = 36.dp).padding(start = 12.dp, top = 7.dp, bottom = 7.dp)
@@ -1085,7 +1132,7 @@ fun ComposerView(model: ThreadModel) {
                 }
             }
 
-            if (hold == null) Box {
+            if (hold == null && !tapDictating) Box {
                 Box(
                     Modifier.size(36.dp).pressable { showMenu = true }.semantics { contentDescription = "Attach" },
                     contentAlignment = Alignment.Center,
@@ -1123,8 +1170,23 @@ fun ComposerView(model: ThreadModel) {
                 }
             }
 
+            // An empty field offers the microphone where Send would be, as
+            // the Agents pane's composer does; Stop keeps the slot while a
+            // reply runs.
             AnimatedVisibility(
-                hold == null && (canSend || (model.isGenerating && !personalChat)),
+                hold == null && !tapDictating && !handsFree && dictation.state == me.yetone.alma.artifacts.Dictation.State.Idle &&
+                    !canSend && !(model.isGenerating && !personalChat),
+                enter = scaleIn(Motion.snappy(), 0.6f) + fadeIn(Motion.snappy()),
+                exit = scaleOut(Motion.snappy(), 0.6f) + fadeOut(Motion.snappy()),
+            ) {
+                me.yetone.alma.artifacts.DictateButton(
+                    ::startTapDictation,
+                    Modifier.size(36.dp).clip(CircleShape).background(Theme.Personal.primary),
+                    Theme.Personal.onPrimary,
+                )
+            }
+            AnimatedVisibility(
+                hold == null && !tapDictating && (canSend || (model.isGenerating && !personalChat)),
                 enter = scaleIn(Motion.snappy(), 0.6f) + fadeIn(Motion.snappy()),
                 exit = scaleOut(Motion.snappy(), 0.6f) + fadeOut(Motion.snappy()),
             ) {
