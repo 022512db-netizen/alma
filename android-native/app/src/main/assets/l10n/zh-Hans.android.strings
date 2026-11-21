@@ -67,3 +67,14 @@
 "Killing" = "正在终止";
 "Using skill" = "正在使用技能";
 "Updating" = "正在更新";
+
+/* Connection log export */
+"Export log" = "导出日志";
+"Export" = "导出";
+"Last hour" = "最近 1 小时";
+"Last 6 hours" = "最近 6 小时";
+"Last 24 hours" = "最近 24 小时";
+"Everything" = "全部";
+"Custom Range…" = "自定义时间段…";
+"From" = "开始时间";
+"To" = "结束时间";

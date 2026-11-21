@@ -37,6 +37,16 @@ import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.Log
 import me.yetone.alma.support.LogEntry
 import me.yetone.alma.support.LogStore
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import android.content.Intent
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -46,6 +56,7 @@ import java.time.format.FormatStyle
 fun ConnectionLogView(app: AppModel) {
     var entries by remember { mutableStateOf(LogStore.snapshot()) }
     var copied by remember { mutableStateOf(false) }
+    var exportMenu by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val nav = LocalNav.current
@@ -97,6 +108,20 @@ fun ConnectionLogView(app: AppModel) {
             title = { NavTitle("Connection log") },
             leading = { NavCircleButton("chevron.left", "Back") { nav?.pop() } },
             trailing = {
+                Box {
+                    NavCircleButton("square.and.arrow.up", "Export log") { exportMenu = true }
+                    IosMenu(exportMenu, { exportMenu = false }, listOf(
+                        MenuItem.Header("Export"),
+                        MenuItem("Last hour", "clock") { scope.launch { exportLog(context, header(), Duration.ofHours(1)) } },
+                        MenuItem("Last 6 hours", "clock") { scope.launch { exportLog(context, header(), Duration.ofHours(6)) } },
+                        MenuItem("Last 24 hours", "clock") { scope.launch { exportLog(context, header(), Duration.ofHours(24)) } },
+                        MenuItem("Everything", "doc.on.doc") { scope.launch { exportLog(context, header(), null) } },
+                        MenuItem.Divider,
+                        MenuItem("Custom Range…", "calendar") {
+                            pickRange(context) { from, to -> scope.launch { exportLog(context, header(), from, to) } }
+                        },
+                    ), alignment = Alignment.TopEnd)
+                }
                 Box(
                     Modifier.size(44.dp).floatingChrome(CircleShape)
                         .pressable(entries.isNotEmpty()) {
@@ -136,6 +161,58 @@ private fun Row(entry: LogEntry, modifier: Modifier = Modifier) {
         }
         SelectionContainer {
             T(entry.message, IosFont.caption.monospaced, if (entry.level == LogEntry.Level.Error) Theme.Text.destructive else Theme.Text.primary)
+        }
+    }
+}
+
+/** The log from [from] to [to] (now when null) as a .txt in the share sheet. */
+private suspend fun exportLog(context: Context, header: String, ago: Duration?) =
+    exportLog(context, header, ago?.let { Instant.now().minus(it) }, null)
+
+private suspend fun exportLog(context: Context, header: String, from: Instant?, to: Instant?) {
+    val file = withContext(Dispatchers.IO) {
+        val lines = LogStore.range(from, to)
+        val range = "${from?.let { LogStore.fullStamp.format(it) } ?: "…"} – ${LogStore.fullStamp.format(to ?: Instant.now())}"
+        val dir = File(context.cacheDir, "share").apply { mkdirs() }
+        val name = "alma-connection-log-${DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneId.systemDefault()).format(Instant.now())}.txt"
+        File(dir, name).also { f ->
+            f.writeText(buildString {
+                append(header).append('\n')
+                append(range).append(" · ").append(lines.size).append(" lines\n\n")
+                for (e in lines) append(LogStore.format(e, full = true)).append('\n')
+            })
+        }
+    }
+    Log.app.info("connection log exported: ${file.length()} B")
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        putExtra(Intent.EXTRA_SUBJECT, file.name)
+        clipData = ClipData.newRawUri(file.name, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
+/** Start, then end: a date and a time each, as the platform pickers ask. */
+private fun pickRange(context: Context, done: (Instant, Instant) -> Unit) {
+    val now = LocalDateTime.now()
+    fun pick(title: String, initial: LocalDateTime, then: (LocalDateTime) -> Unit) {
+        DatePickerDialog(context, { _, y, m, d ->
+            TimePickerDialog(context, { _, h, min -> then(LocalDateTime.of(y, m + 1, d, h, min)) }, initial.hour, initial.minute, true)
+                .apply { setTitle(title) }.show()
+        }, initial.year, initial.monthValue - 1, initial.dayOfMonth).apply {
+            setTitle(title)
+            datePicker.maxDate = System.currentTimeMillis()
+        }.show()
+    }
+    val zone = ZoneId.systemDefault()
+    pick(me.yetone.alma.support.L10n.tr("From"), now.minusHours(1)) { start ->
+        pick(me.yetone.alma.support.L10n.tr("To"), now) { end ->
+            val a = start.atZone(zone).toInstant()
+            val b = end.atZone(zone).toInstant().plusSeconds(59)
+            if (b.isAfter(a)) done(a, b) else done(b, a)
         }
     }
 }

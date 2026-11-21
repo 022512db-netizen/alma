@@ -1,6 +1,7 @@
 // Unified logging, the port of Support/Log.swift. Every line goes to
 // logcat, an in-app ring buffer that Settings → Connection log shows, and a
-// small file that survives a relaunch.
+// file that survives a relaunch: the last week, up to a few MB, which
+// Settings → Connection log → Export hands out by time range.
 
 package me.yetone.alma.support
 
@@ -80,8 +81,14 @@ object LogStore {
             if (entries.size > CAPACITY) entries.subList(0, entries.size - CAPACITY).clear()
         }
         val line = serialize(e)
-        io.execute { runCatching { file.appendText(line + "\n") } }
+        io.execute {
+            runCatching {
+                file.appendText(line + "\n")
+                if (++appended % 500 == 0) trimIfLarge()
+            }
+        }
     }
+    private var appended = 0
 
     fun snapshot(): List<LogEntry> {
         ensureRestored()
@@ -93,9 +100,7 @@ object LogStore {
         io.execute { runCatching { file.writeText("") } }
     }
 
-    fun text(): String = snapshot().joinToString("\n") {
-        "${stamp.format(it.at)} [${it.category}] ${if (it.level == LogEntry.Level.Error) "ERROR " else ""}${it.message}"
-    }
+    fun text(): String = snapshot().joinToString("\n") { format(it) }
 
     private fun serialize(e: LogEntry): String {
         val msg = e.message.replace("\n", "⏎")
@@ -109,10 +114,18 @@ object LogStore {
         return LogEntry(if (f[1] == "E") LogEntry.Level.Error else LogEntry.Level.Info, f[2], f[3], at)
     }
 
+    /** The file keeps a week, and never much more than [FILE_MAX] bytes. */
+    private const val FILE_MAX = 4L * 1024 * 1024
+    private const val FILE_KEEP = 2L * 1024 * 1024
+    private val KEEP_FOR: java.time.Duration = java.time.Duration.ofDays(7)
+
     private fun restore() {
-        val previous = runCatching { file.readLines().takeLast(CARRIED).mapNotNull { parse(it) } }.getOrDefault(emptyList())
+        val lines = runCatching { file.readLines() }.getOrDefault(emptyList())
+        val since = Instant.now().minus(KEEP_FOR)
+        val kept = keepTail(lines.mapNotNull { parse(it) }.filter { it.at.isAfter(since) })
+        val previous = kept.takeLast(CARRIED)
         entries.addAll(previous)
-        runCatching { file.writeText(previous.joinToString("") { serialize(it) + "\n" }) }
+        runCatching { file.writeText(kept.joinToString("") { serialize(it) + "\n" }) }
         if (previous.isNotEmpty()) {
             val gap = java.time.Duration.between(previous.last().at, Instant.now()).seconds
             val e = LogEntry(LogEntry.Level.Info, "app", "— relaunch (${gap}s after the last line above) —")
@@ -120,4 +133,45 @@ object LogStore {
             io.execute { runCatching { file.appendText(serialize(e) + "\n") } }
         }
     }
+
+    /** The newest entries that fit in [FILE_KEEP] bytes. */
+    private fun keepTail(all: List<LogEntry>): List<LogEntry> {
+        var bytes = 0L
+        var i = all.size
+        while (i > 0) {
+            val n = serialize(all[i - 1]).length + 1L
+            if (bytes + n > FILE_KEEP) break
+            bytes += n
+            i--
+        }
+        return all.subList(i, all.size)
+    }
+
+    private fun trimIfLarge() {
+        if (file.length() <= FILE_MAX) return
+        val kept = keepTail(file.readLines().mapNotNull { parse(it) })
+        file.writeText(kept.joinToString("") { serialize(it) + "\n" })
+    }
+
+    /** Every line on disk from [from] to [to] (either open), oldest first. */
+    fun range(from: Instant?, to: Instant?): List<LogEntry> {
+        ensureRestored()
+        val done = java.util.concurrent.CompletableFuture<List<LogEntry>>()
+        // Behind the appends already queued, so the file holds them.
+        io.execute {
+            done.complete(runCatching {
+                file.readLines().mapNotNull { parse(it) }.filter { e ->
+                    (from == null || !e.at.isBefore(from)) && (to == null || !e.at.isAfter(to))
+                }
+            }.getOrDefault(emptyList()))
+        }
+        return done.get()
+    }
+
+    fun format(e: LogEntry, full: Boolean = false): String {
+        val at = if (full) fullStamp.format(e.at) else stamp.format(e.at)
+        return "$at [${e.category}] ${if (e.level == LogEntry.Level.Error) "ERROR " else ""}${e.message}"
+    }
+
+    val fullStamp: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS").withZone(ZoneId.systemDefault())
 }

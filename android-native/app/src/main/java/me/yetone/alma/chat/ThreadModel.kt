@@ -91,7 +91,10 @@ class ThreadModel private constructor(
     private val ledger = ThreadLedger()
     private val accumulators = HashMap<String, DeltaAccumulator>()
     private val earlyDeltas = HashMap<String, MutableList<MessageDelta>>()
-    private var lastGapResync = 0L
+    private val gapResync = GapResync()
+    /** Streamed messages stuck behind a lost delta when the running fetch
+     *  was asked for: its snapshot is their new base. */
+    private var gapIds: Set<String> = emptySet()
     private var activePath: List<String> = emptyList()
     /** The server has sent an active path (an old one sends none). Only
      *  then may the path order the list: a path of just the live ids would
@@ -122,6 +125,8 @@ class ThreadModel private constructor(
         const val EARLIER_PAGE = 200
         /** A refetch of a loaded chat: the rows before it are held. */
         const val RESYNC_TAIL = 40
+        /** A refetch for a delta gap: only the streamed reply is needed. */
+        const val GAP_TAIL = 4
 
         /** A new chat opens instantly; the server row is created behind it,
          *  or, `lazy`, only when something needs it there (the first send). */
@@ -284,10 +289,31 @@ class ThreadModel private constructor(
 
     fun load() {
         loadJob?.cancel()
+        gapIds = emptySet()
         loadJob = app.scope.launch { fetch() }
     }
 
-    fun resync() = load()
+    /** A loaded chat catching up. One already on its way is not thrown
+     *  away and started over (a flapping link did that for every open chat
+     *  on every reconnect, each time paying for a half-read page): one more
+     *  follows it instead. */
+    fun resync() {
+        if (!loaded || loadJob?.isActive != true) return load()
+        if (resyncQueued) return
+        resyncQueued = true
+        val running = loadJob
+        app.scope.launch {
+            running?.join()
+            resyncQueued = false
+            if (loadJob === running || loadJob?.isActive != true) load()
+        }
+    }
+    private var resyncQueued = false
+
+    private fun gapResyncNow(ids: Set<String>) {
+        gapIds = ids
+        loadJob = app.scope.launch { fetch(tail = GAP_TAIL) }
+    }
 
     /** No page holds this model any more: a first load still in flight is
      *  for nobody (the next visit builds a fresh model), so stop paying for
@@ -319,7 +345,7 @@ class ThreadModel private constructor(
      *  socket missed is fetched when a page holds it again. */
     var stale = false
 
-    private suspend fun fetch() {
+    private suspend fun fetch(tail: Int? = null) {
         val api = liveApi
         if (api == null) {
             Log.chat.error("fetch $threadId skipped: no api")
@@ -331,7 +357,7 @@ class ThreadModel private constructor(
             // Held rows stay (see withHeldPrefix): a refetch needs only the
             // end of the path, not the whole first page again.
             val held = loaded && messages.isNotEmpty()
-            val page = api.threadPage(threadId, tail = if (held) RESYNC_TAIL else TAIL_PAGE)
+            val page = api.threadPage(threadId, tail = if (!held) TAIL_PAGE else tail ?: RESYNC_TAIL)
             val t = page.thread
             val w = ledger.withHeldPrefix(if (loaded) messages else emptyList(), page.messages, page.offset, t.activePath, requestedAt)
             val snapshot = w.snapshot
@@ -349,7 +375,22 @@ class ThreadModel private constructor(
             earlierCount = earlier
             takeServerPath(t.activePath, r.activePath)
             // A stream written after the request is ahead of this snapshot.
-            for (m in r.messages) accumulators[m.id]?.reconcile(m, authoritative = ledger.snapshotIsCurrent(m.id, requestedAt))
+            val gap = gapIds
+            gapIds = emptySet()
+            for (m in r.messages) {
+                val acc = accumulators[m.id] ?: continue
+                // The ledger keeps the live row for a message still streaming,
+                // so reconciling with it could never fill the gap: the loop
+                // refetched every 3s for the rest of the turn. The gap's
+                // fix is the server's copy.
+                val fromServer = if (m.id in gap) snapshot.firstOrNull { it.id == m.id } else null
+                if (fromServer != null) {
+                    acc.reconcile(fromServer, authoritative = true)
+                    replace(acc.message)
+                } else {
+                    acc.reconcile(m, authoritative = ledger.snapshotIsCurrent(m.id, requestedAt))
+                }
+            }
             healCompaction()
             Log.chat.info("fetch $threadId ok: snapshot=${snapshot.size} merged=${r.messages.size} wasLoaded=$loaded title=${t.title} ${secs(requestedAt)}")
             val firstLoad = !loaded
@@ -873,10 +914,9 @@ class ThreadModel private constructor(
                 }
                 // Not while a fetch is in flight: restarting it every 3s
                 // starves a slow (long-thread) fetch so none ever lands.
-                if (acc.isStalled && loadJob?.isActive != true && System.currentTimeMillis() - lastGapResync > 3_000) {
-                    lastGapResync = System.currentTimeMillis()
-                    Log.chat.info("delta gap for …${id.takeLast(6)}: resync")
-                    resync()
+                if (acc.isStalled && loadJob?.isActive != true && gapResync.due(id)) {
+                    Log.chat.info("delta gap for …${id.takeLast(6)}: resync (#${gapResync.count(id)})")
+                    gapResyncNow(accumulators.filterValues { it.isStalled }.keys)
                 }
             }
             "message_updated", "message_sync", "message_streaming" -> {
