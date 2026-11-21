@@ -277,3 +277,29 @@ func TestRTCIceServers(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// The mouse here is the pointer: the screen is told so once a connection
+// is bound, and its answer (pointer) says whether it left its own cursor
+// out of the picture; until then this computer's is hidden over it.
+func TestScreenLiveMouseMode(t *testing.T) {
+	prev := rtcSupportedF
+	rtcSupportedF = func() bool { return false }
+	t.Cleanup(func() { rtcSupportedF = prev })
+	h := newRTCFakeHost(t, "/ws/screen", map[string]any{"type": "status", "bound": true})
+	l := NewScreenLive(h.backend(), nil, nil)
+	defer l.Close()
+	rtcWaitFor(t, "mouse_mode", 5*time.Second, func() bool { return h.count("mouse_mode") == 1 })
+	if l.State().LocalPointer {
+		t.Fatal("local pointer before the screen said so")
+	}
+	h.send(context.Background(), map[string]any{"type": "pointer", "phone": true})
+	rtcWaitFor(t, "pointer", 3*time.Second, func() bool { return l.State().LocalPointer })
+	// Another status on the same connection doesn't ask again.
+	h.send(context.Background(), map[string]any{"type": "status", "bound": true})
+	time.Sleep(100 * time.Millisecond)
+	if n := h.count("mouse_mode"); n != 1 {
+		t.Fatalf("mouse_mode sent %d times", n)
+	}
+	h.send(context.Background(), map[string]any{"type": "pointer", "phone": false})
+	rtcWaitFor(t, "remote pointer", 3*time.Second, func() bool { return !l.State().LocalPointer })
+}

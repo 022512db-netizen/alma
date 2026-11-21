@@ -254,6 +254,13 @@ type ScreenLiveState struct {
 	// whole screen shows again.
 	Window       *ScreenWindow
 	WindowClosed bool
+	// LocalPointer: the picture leaves that computer's cursor out, so this
+	// computer's own pointer over it is the one. Until it says (an older
+	// one, or a capture that can't leave it out) its cursor in the picture
+	// is the pointer, and this computer's is hidden over it: two pointers,
+	// one trailing the other by the video's delay, is what it would be
+	// otherwise.
+	LocalPointer bool
 }
 
 // ScreenWindow is a window shown alone: a browser a link was opened in.
@@ -272,6 +279,8 @@ type ScreenLive struct {
 	onClipboard func(string)
 	sock        *liveSocket
 	rtc         *rtcLink
+	// moused: this connection was told the pointer is drawn here.
+	moused bool
 }
 
 // NewScreenLive connects to b's /ws/screen.
@@ -312,7 +321,11 @@ func (l *ScreenLive) set(fn func(st *ScreenLiveState)) {
 
 func (l *ScreenLive) dropped() bool {
 	l.rtc.dropped()
+	l.mu.Lock()
+	l.moused = false
+	l.mu.Unlock()
 	l.set(func(st *ScreenLiveState) {
+		st.LocalPointer = false
 		if st.Phase != ScreenError {
 			st.Phase = ScreenConnecting
 		}
@@ -353,8 +366,23 @@ func (l *ScreenLive) receive(msg map[string]any) {
 			}
 		})
 		if bound {
+			// The mouse here is the pointer (the phone's mouse mode): that
+			// computer leaves its own cursor out of the picture where it
+			// can, and says so (pointer).
+			l.mu.Lock()
+			tell := !l.moused
+			l.moused = true
+			l.mu.Unlock()
+			if tell && l.sock != nil {
+				l.sock.send(map[string]any{"type": "mouse_mode", "on": true})
+			}
 			l.rtc.started()
 		}
+	case "pointer":
+		local := msg["phone"] == true
+		l.set(func(st *ScreenLiveState) { st.LocalPointer = local })
+	case "cursor", "scroll_info", "focus":
+		// The mouse mode's cursor shape and scrollbar: the phone's.
 	case "frame":
 		if s, ok := msg["data"].(string); ok && !l.rtc.Video() {
 			if img, err := base64.StdEncoding.DecodeString(s); err == nil {

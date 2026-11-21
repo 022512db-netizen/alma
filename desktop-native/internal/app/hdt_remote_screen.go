@@ -288,6 +288,11 @@ func (a *App) hdtRemoteScreen(c *ui.Context, p *theme.Palette, pane *hdtPane, on
 func (a *App) hdtRemoteSurface(c *ui.Context, p *theme.Palette, st *hdtRemoteState, fw, fh, x, y float32) {
 	sf := ui.Box(c).Absolute().Left(x).Top(y).Size(fw, fh).Radius(6).Clip().Background(ui.RGB(0, 0, 0)).
 		Focusable().FocusRing(false).InputMethod(true).Label(i18n.T("herdr.remoteScreen.title", "Remote Screen"))
+	if !st.live.State().LocalPointer {
+		// That computer's cursor is in the picture and is the pointer:
+		// this one's, over it too, would make two.
+		sf.Cursor(ui.CursorNone)
+	}
 	ring := p.Border
 	if st.focused {
 		ring = p.Foreground.Alpha(0.35)
