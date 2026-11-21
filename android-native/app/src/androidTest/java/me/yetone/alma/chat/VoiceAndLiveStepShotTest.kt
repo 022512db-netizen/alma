@@ -96,6 +96,7 @@ class VoiceAndLiveStepShotTest {
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     MessageRow(which, isLast = true, generating = true)
+                    PersonalLiveStepRow(listOf(which), generating = true, Modifier.padding(horizontal = Theme.Spacing.gutter))
                 }
             }
         }

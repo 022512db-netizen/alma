@@ -1053,15 +1053,43 @@ private fun PersonalBody(message: ChatMessage, groups: List<Group>, answer: Stri
             }
         }
     }
-    // Her work stays out of view, but a long turn still says what she is
-    // on right now (Discord: "派发任务的时候…疑惑当前是在做什么"): the live
-    // edge of the desktop's activity segment, one line under her bubbles.
-    val step = if (streaming) personalLiveStep(message.parts) else null
-    if (step != null) {
-        val appear = remember { Animatable(0f) }
-        LaunchedEffect(Unit) { appear.animateTo(1f, Motion.snappy()) }
-        ActivityLiveStep(step, Modifier.padding(start = 4.dp, end = 40.dp).graphicsLayer { alpha = appear.value })
+}
+
+/**
+ * Her work stays out of view, but a long turn still says what she is on
+ * right now (Discord: "派发任务的时候…疑惑当前是在做什么"): the live edge of
+ * the desktop's activity segment, one line at the foot of the conversation.
+ * It sits under the list, not inside her reply, so a message sent while she
+ * works (a second voice message, queued or steering) doesn't take it away
+ * (Discord: "如果有两条信息发送，就会没有状态提示").
+ */
+@Composable
+fun PersonalLiveStepRow(messages: List<ChatMessage>, generating: Boolean, modifier: Modifier = Modifier) {
+    val step = personalTailStep(messages, generating) ?: return
+    val appear = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { appear.animateTo(1f, Motion.snappy()) }
+    ActivityLiveStep(step, modifier.padding(start = 4.dp, end = 40.dp).graphicsLayer { alpha = appear.value })
+}
+
+/** "Thinking", for a turn with nothing of its own to show yet. */
+internal val personalThinkingStep = Part(index = -1, kind = PartKind.Reasoning, state = "streaming")
+
+/**
+ * The step at the foot of her conversation while it is generating,
+ * whichever message is last. With her reply last, its live step (none while
+ * she writes: the words come whole). With a message of the user's after it
+ * (queued, or sent into the running turn), or none of hers yet, the turn is
+ * still hers to answer: the step her reply is on, else "Thinking".
+ */
+internal fun personalTailStep(messages: List<ChatMessage>, generating: Boolean): Part? {
+    if (!generating) return null
+    val i = messages.indexOfLast {
+        it.role == MessageRole.Assistant && !it.isPostedWhole && !it.isNoOutputNotice &&
+            !it.metadata.isCompactionSummary && !it.metadata.isCompactionIndicator
     }
+    val step = messages.getOrNull(i)?.let { personalLiveStep(it.parts) }
+    val hersIsLast = i >= 0 && messages.drop(i + 1).none { it.role == MessageRole.User }
+    return if (hersIsLast) step else step ?: personalThinkingStep
 }
 
 /**

@@ -668,6 +668,9 @@ fun ChatView(
                                         }
                                     }
                                 }
+                                // Alma's conversation: the step her turn is on, under
+                                // whatever came last.
+                                if (personalChat) PersonalLiveStepRow(messages, model.isGenerating, Modifier.padding(horizontal = Theme.Spacing.gutter))
                                 // The personal chat murmurs by her badge instead.
                                 if (!personalChat && model.isGenerating && messages.lastOrNull().let { it == null || it.role != MessageRole.Assistant || it.isPostedWhole }) {
                                     ThinkingIndicator(Modifier.padding(horizontal = Theme.Spacing.gutter))
