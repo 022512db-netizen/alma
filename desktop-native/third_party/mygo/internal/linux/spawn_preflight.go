@@ -4,8 +4,10 @@ package linux
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -30,6 +32,12 @@ import (
 // TasksMax: an app scope gets 15% of the kernel's limit, a few thousand,
 // shared with every agent and terminal the app starts), when the user is
 // at RLIMIT_NPROC, or the machine at threads-max / pid_max.
+//
+// 0.4.925 still aborted there with every one of those far from its limit
+// (17 GB available, 9 of 32251 tasks): a spawn fails for reasons no
+// counter shows. So, last, a child is actually started — /bin/true, run
+// to its end — and a store whose network process could not start now is
+// refused with that error rather than left to GLib's abort.
 const (
 	// spawnFDHeadroom: descriptors a spawn and its pipes need, with margin.
 	spawnFDHeadroom = 64
@@ -52,6 +60,7 @@ func spawnPreflight() error {
 		tasks:     systemTasks,
 		taskLimit: systemTaskLimit,
 		nproc:     userProcs,
+		start:     startChild,
 	})
 }
 
@@ -65,6 +74,7 @@ type spawnProbes struct {
 	tasks     func() (uint64, bool)         // tasks on the machine
 	taskLimit func() (uint64, bool)         // min(threads-max, pid_max)
 	nproc     func() (uint64, uint64, bool) // the user's tasks, RLIMIT_NPROC
+	start     func() error                  // starts a child and waits for it
 }
 
 // pidsLevel is one cgroup's pids.current and a numeric pids.max.
@@ -105,7 +115,34 @@ func spawnCheck(p spawnProbes) error {
 			return fmt.Errorf("too many processes for this user to start a WebKit process (%d of RLIMIT_NPROC %d)", n, lim)
 		}
 	}
+	if p.start != nil {
+		if err := p.start(); err != nil {
+			return fmt.Errorf("cannot start a process now, so no WebKit process either: %w", err)
+		}
+	}
 	return nil
+}
+
+// startChild starts /bin/true and waits for it: an error is a child that
+// could not be started (fork, exec), which the network process's spawn
+// would meet too. A child that ran and failed, or no true to run, passes.
+func startChild() error {
+	path := ""
+	for _, p := range []string{"/bin/true", "/usr/bin/true"} {
+		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+			path = p
+			break
+		}
+	}
+	if path == "" {
+		return nil
+	}
+	err := exec.Command(path).Run()
+	var exit *exec.ExitError
+	if err == nil || errors.As(err, &exit) {
+		return nil
+	}
+	return err
 }
 
 // cgroupPids reads the cgroup v2 path of the process from cgroupFile

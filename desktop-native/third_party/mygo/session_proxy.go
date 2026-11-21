@@ -2,6 +2,7 @@ package mygo
 
 import (
 	"fmt"
+	"runtime"
 
 	"github.com/egoist/mygo/internal/platform"
 )
@@ -66,6 +67,13 @@ func (s *Session) SetProxy(p Proxy) error {
 	var err error
 	onMain(func() {
 		s.proxy = &cfg
+		if s.store == nil && runtime.GOOS == "linux" && !s.isDefault() {
+			// The store takes s.proxy when a page first needs it
+			// (dataStore). Making it here would start a WebKit network
+			// process for a session no page uses yet, and a spawn that
+			// fails then aborts the app (alma-releases#548).
+			return
+		}
 		store, e := s.dataStore()
 		if e != nil {
 			err = e

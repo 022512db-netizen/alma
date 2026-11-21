@@ -3,10 +3,12 @@
 package linux
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -41,6 +43,11 @@ func TestSpawnCheck(t *testing.T) {
 		{"user at RLIMIT_NPROC", "RLIMIT_NPROC", func(p *spawnProbes) {
 			p.nproc = func() (uint64, uint64, bool) { return 4090, 4096, true }
 		}},
+		// alma-releases#548: every counter far from its limit, and the
+		// spawn failed all the same.
+		{"no child starts", "cannot start a process", func(p *spawnProbes) {
+			p.start = func() error { return errors.New("fork/exec /bin/true: resource temporarily unavailable") }
+		}},
 	}
 	for _, c := range cases {
 		p := roomy()
@@ -60,6 +67,34 @@ func TestSpawnCheck(t *testing.T) {
 	}
 	if err := spawnCheck(spawnProbes{}); err != nil {
 		t.Errorf("no probes pass: %v", err)
+	}
+}
+
+// TestStartChild: a child starts here; with no descriptor left for its
+// pipes the start fails, and startChild says so instead of passing.
+func TestStartChild(t *testing.T) {
+	if err := startChild(); err != nil {
+		t.Fatalf("startChild: %v", err)
+	}
+	var old syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_NOFILE, &old); err != nil {
+		t.Skip(err)
+	}
+	n, ok := openFDs()
+	if !ok {
+		t.Skip("no /proc/self/fd")
+	}
+	tight := old
+	tight.Cur = uint64(n) // openFDs' own descriptor is closed again
+	if err := syscall.Setrlimit(syscall.RLIMIT_NOFILE, &tight); err != nil {
+		t.Skip(err)
+	}
+	err := startChild()
+	if e := syscall.Setrlimit(syscall.RLIMIT_NOFILE, &old); e != nil {
+		t.Fatal(e)
+	}
+	if err == nil {
+		t.Fatal("startChild passed with no descriptor to spare")
 	}
 }
 
