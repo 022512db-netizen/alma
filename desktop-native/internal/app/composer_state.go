@@ -151,9 +151,13 @@ type cmpAtt struct {
 	filePath  string // non-image files on disk
 	thumb     ui.ImageSource
 	uploading bool
-	failed    bool   // ux_attretry.go: its upload failed; the chip retries it
-	retry     func() // ux_attretry.go
+	failed    bool       // ux_attretry.go: its upload failed; the chip retries it
+	retry     func()     // ux_attretry.go
+	slices    []cmpSlice // a long image's parts, sent in its place (d1_image_slices.go)
 }
+
+// cmpSlice is one uploaded part of a long image: one chip, several images.
+type cmpSlice struct{ name, url string }
 
 func (a *App) cmpInit() {
 	s := &a.cmp
@@ -738,6 +742,12 @@ func cmpParts(text string, atts []*cmpAtt) []api.Part {
 			mt = "application/octet-stream"
 		}
 		img := strings.HasPrefix(mt, "image/")
+		if len(at.slices) > 0 {
+			for _, sl := range at.slices {
+				parts = append(parts, api.Part{Type: "file", MediaType: "image/jpeg", URL: sl.url, Filename: sl.name})
+			}
+			continue
+		}
 		switch {
 		case img && at.dataURL != "":
 			parts = append(parts, api.Part{Type: "file", MediaType: mt, URL: at.dataURL, Filename: at.name})

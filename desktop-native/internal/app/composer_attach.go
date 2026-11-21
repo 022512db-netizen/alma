@@ -160,7 +160,9 @@ func (a *App) cmpAddImage(key, name string, data []byte, mediaType string, size 
 // its chip *php is (read on the UI thread only); when one fails, the chip stays, marked, and a click on
 // it uploads again (ux_attretry.go).
 func (a *App) cmpUploadParts(cl *api.Client, key string, php **cmpAtt, name, mt string, size int64, parts []d1ImagePart) {
-	atts := make([]*cmpAtt, 0, len(parts))
+	// A long image cut in parts stays one chip (Lifesign took two chips for
+	// one paste attached twice): the parts go out in its place on send.
+	at := &cmpAtt{name: name, mediaType: mt, size: size}
 	for i, part := range parts {
 		up, err := cl.CmpUploadImage(a.ctx, part.JPEG, "image/jpeg")
 		if err != nil {
@@ -170,16 +172,18 @@ func (a *App) cmpUploadParts(cl *api.Client, key string, php **cmpAtt, name, mt 
 			})
 			return
 		}
-		var src ui.ImageSource
-		if part.Thumb != nil {
-			src = ui.NewBitmap(part.Thumb)
+		if i == 0 {
+			at.dataURL = up.URL
+			if part.Thumb != nil {
+				at.thumb = ui.NewBitmap(part.Thumb)
+			}
 		}
-		at := &cmpAtt{name: name, mediaType: mt, size: size, dataURL: up.URL, thumb: src}
 		if len(parts) > 1 {
-			at.name, at.mediaType, at.size = d1SliceName(name, i, len(parts)), "image/jpeg", int64(len(part.JPEG))
+			at.mediaType = "image/jpeg"
+			at.slices = append(at.slices, cmpSlice{name: d1SliceName(name, i, len(parts)), url: up.URL})
 		}
-		atts = append(atts, at)
 	}
+	atts := []*cmpAtt{at}
 	a.update(func() {
 		ph := *php
 		if ph == nil {

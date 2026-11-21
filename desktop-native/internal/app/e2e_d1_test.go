@@ -386,19 +386,16 @@ func TestE2ED1LongImage(t *testing.T) {
 	go a.cmpAddPath("", fp)
 	p.until(t, "slices uploaded", 20*time.Second, tt, func() bool {
 		at := a.cmp.atts[""]
-		if len(at) != want {
-			return false
-		}
-		for _, x := range at {
-			if x.uploading {
-				return false
-			}
-		}
-		return true
+		return len(at) == 1 && !at[0].uploading && len(at[0].slices) == want
 	})
-	for i, at := range a.cmp.atts[""] {
-		if name := d1SliceName("chat log.png", i, want); at.name != name || at.mediaType != "image/jpeg" || at.dataURL == "" {
-			t.Errorf("slice %d: %q %q %q, want %q image/jpeg", i, at.name, at.mediaType, at.dataURL, name)
+	// One chip for one image (Lifesign); its slices go out in its place.
+	parts := cmpParts("", a.cmp.atts[""])
+	if len(parts) != want {
+		t.Fatalf("sent %d parts, want %d", len(parts), want)
+	}
+	for i, pt := range parts {
+		if name := d1SliceName("chat log.png", i, want); pt.Filename != name || pt.MediaType != "image/jpeg" || pt.URL == "" {
+			t.Errorf("slice %d: %q %q %q, want %q image/jpeg", i, pt.Filename, pt.MediaType, pt.URL, name)
 		}
 	}
 	tt.Move(700, 60)
