@@ -1053,6 +1053,31 @@ private fun PersonalBody(message: ChatMessage, groups: List<Group>, answer: Stri
             }
         }
     }
+    // Her work stays out of view, but a long turn still says what she is
+    // on right now (Discord: "派发任务的时候…疑惑当前是在做什么"): the live
+    // edge of the desktop's activity segment, one line under her bubbles.
+    val step = if (streaming) personalLiveStep(message.parts) else null
+    if (step != null) {
+        val appear = remember { Animatable(0f) }
+        LaunchedEffect(Unit) { appear.animateTo(1f, Motion.snappy()) }
+        ActivityLiveStep(step, Modifier.padding(start = 4.dp, end = 40.dp).graphicsLayer { alpha = appear.value })
+    }
+}
+
+/**
+ * The step a running turn of hers is on: her thinking, or the tool call
+ * she is in. None while she writes (the words come whole), nor for what
+ * already shows as its own card (a question, a widget, a step awaiting OK).
+ */
+internal fun personalLiveStep(parts: List<Part>): Part? {
+    val p = parts.lastOrNull {
+        (it.kind == PartKind.Text && it.text.isNotEmpty()) || it.kind == PartKind.Reasoning || it.kind == PartKind.Tool
+    } ?: return null
+    return when {
+        p.kind == PartKind.Reasoning -> p
+        p.kind == PartKind.Tool && !p.isQuestion && !p.isCompletion && p.widgetHTML == null && p.state != "approval-requested" -> p
+        else -> null
+    }
 }
 
 @Composable

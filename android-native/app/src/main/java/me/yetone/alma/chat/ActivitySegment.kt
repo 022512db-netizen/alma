@@ -353,3 +353,25 @@ fun ActivityToolRow(part: Part) {
         }
     }
 }
+
+/**
+ * The one step a running turn is on, as its segment's live edge names it:
+ * "Thinking", or the rail row of the call under way. For a conversation
+ * that keeps its work out of view (Alma's own), so a long turn still says
+ * what it is doing.
+ */
+@Composable
+fun ActivityLiveStep(part: Part, modifier: Modifier = Modifier) {
+    if (part.kind == PartKind.Reasoning) {
+        Row(
+            modifier.fillMaxWidth().padding(vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Sym(ActivityPhase.Kind.Thinking.icon, 12.dp, Theme.Text.secondary)
+            ActivityLabel("Thinking", "", Modifier.shimmer(true))
+        }
+    } else {
+        Box(modifier) { ActivityToolRow(part) }
+    }
+}
