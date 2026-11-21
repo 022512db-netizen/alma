@@ -432,6 +432,12 @@ type TurnPrepareResponse struct {
 	// left the end of the system prompt (the activity capability hint, the
 	// QuickChat Hummingbird guidance) to Go; SystemPrompt stops before it.
 	SystemTailInGo *TurnSystemTail `json:"systemTailInGo,omitempty"`
+	// AttemptCompletionInGo (go-bridge(turntoolcatalog), request build R6):
+	// prepare left Gemini's AttemptCompletion decision to Go (the tool is
+	// already in the catalog); this is turn-attempt-completion.ts's bridge
+	// body (turns.TurnAttemptCompletionRequest), IsGeminiTextModel is false
+	// and InitialActiveTools lacks the tool's push until the runner decides.
+	AttemptCompletionInGo json.RawMessage `json:"attemptCompletionInGo,omitempty"`
 	// ThinkingLedger (R5): with the tail Go's, Node's thinkingBindingLedger
 	// entries for the history's signatures; the runner hashes the final
 	// prompt and works StaleThinkingSignatures out from them.

@@ -499,6 +499,10 @@ func (r *Runner) Run(raw json.RawMessage) {
 		// go-bridge(turnsystemtail), request build R5: the system prompt's tail.
 		applySystemTailInGo(&p)
 	}
+	if err == nil && len(p.AttemptCompletionInGo) > 0 {
+		// go-bridge(turntoolcatalog), request build R6: Gemini's AttemptCompletion.
+		err = applyAttemptCompletionInGo(&p)
+	}
 	if err != nil || p.TurnID == "" {
 		log.Printf("[turns] bad turn_run: %v", err)
 		if p.TurnID != "" {

@@ -15674,3 +15674,60 @@ mode on mac1 and on WSL.
   tail) fails TestCtTurnSystemTail on the golden. -race on
   turns/nodebridge/server, vitest (go-turn-bridge, generation-registry,
   threadStateLedger, 177) and tsc (148) green.
+
+### R6: a Go turn's Gemini AttemptCompletion is decided by Go's runner (2026-11-21, Node 99d003f64)
+
+- **What moves, what doesn't.** Step 5 of the request build is the tool
+  catalog. Its names (`goTurnCatalog`), `effectiveToolKeys` and
+  `initialActiveTools` (`buildTurnToolKeys`) are Go's answers already
+  (go-bridge(turntools) ops `catalog` / `keys`), but Node's prepare reads
+  them before the request is built, so they cannot be deferred to the
+  runner yet: the guide's ToolSearch flag (prompt body), `gateSkillTool` /
+  `skillAllow`, `toolDefinitionTokens` → `fixedOverheadTokens` (pre-send
+  compaction, R7), `compactOverheadForWire`, the tool context's
+  `toolCatalog`, the ToolSearch config, and Node's `/turn/tool` executes
+  (`bt.prepared.selectedTools[name]`). They move with R7 and the composed
+  Go prepare. R6 moves the part nothing in Node's prepare reads after it:
+  Gemini's AttemptCompletion decision and the tool's push onto
+  `initialActiveTools`.
+- **Shape.** Go sets `ALMA_GO_TURN_TOOL_CATALOG_IN_RUNNER=1` in Node's env
+  (`turns.AttemptCompletionInRunnerChildEnv`). A goDriven prepare defers
+  when the catalog already has `AttemptCompletion` (Go's catalog lists it
+  with the built-ins, so injecting it never changes `selectedTools`, its
+  readers, `hasTools` or `disableParallelToolCalls`), the model id is ASCII
+  (`turnAttemptCompletionWireExact`), and the active tools are set or the
+  catalog is at most 40 tools (unset active tools over a larger catalog get
+  the PM-011 guard's minimal set at handoff, after this decision, so that
+  case stays in Node). It sends `attemptCompletionInGo: {modelId,
+  providerType, imageOutput}` with `isGeminiTextModel: false`.
+- **Runner.** `applyAttemptCompletionInGo` (after R5's tail, before the
+  turn starts): `UsesAttemptCompletion`; when true, `IsGeminiTextModel`
+  and the push onto set `InitialActiveTools` (Node's log lines kept), and
+  `": attempt completion decided in Go"` for the contract test.
+- **Node streams the prepare.** `applyDeferredAttemptCompletion` in
+  `streamTurn` after `applyDeferredSystemTail` (before the PM-011 guard,
+  as in prepare).
+- **Kill switch** `ALMA_NODE_GEN_TOOL_CATALOG=1` (or
+  `ALMA_NODE_TURN_ATTEMPT_COMPLETION=1`, OWNER, REGISTRY).
+- **Unit.** `TestApplyAttemptCompletionInGo` (push, already active, all
+  tools, image output, claude, non-ASCII), `TestAttemptCompletionInRunnerChildEnv`.
+- **Contract.** `TestCtTurnToolCatalog` (`turn-tool-catalog.golden.txt`,
+  recorded twice in node mode on WSL, identical): google gemini, custom
+  gemini and custom claude turns; per request the offered tools in order
+  and the body without prompt and messages. The Gemini legs offer
+  `AttemptCompletion` only through the push (claude's active set lacks
+  it); go mode asserts the runner decided every turn.
+- **Validation** (WSL, the wide set + TestChatTurnAnthropicProvider,
+  TestTurnAttemptCompletion, TestB6Gemini*, 0 DISAGREES in every mode): go
+  89/90 (335 decided in Go, 529 bridge calls), go2 89/90 (336, 528), go3
+  89/90 (334, 529), go-proxy 88/89 (0, 1), the kill switch
+  ALMA_NODE_GEN_TOOL_CATALOG=1 89/90 (0, 532), OWNER 89/90 (0, 2538). The
+  one red in every mode, node included, was TestCtTurnContexts: the
+  fatigue section reads the local hour (+8 at 13–14h), so its golden only
+  held outside those hours. Its normaliser now folds the fatigue section to
+  `FATIGUE <hour>` (golden folded the same way); rerun at 14h green in
+  node, go, go-proxy, off and OWNER. R6 adds no bridge call (the decision
+  was a Node→Go call, now none). Sabotage (the runner skips the push onto
+  the active tools) fails TestCtTurnToolCatalog on the golden. -race on
+  turns/nodebridge/server, vitest (go-turn-bridge, generation-registry,
+  threadStateLedger, 177) and tsc (148) green.

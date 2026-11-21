@@ -27,8 +27,11 @@ export function useGoTurnAttemptCompletion(base: string, secret: string): void {
     goServer = base && secret ? { base, secret } : null;
 }
 
-/** Whether the request survives JSON as it is and Go would lower-case it the same way. */
-function wireExact(req: TurnAttemptCompletionRequest): boolean {
+/**
+ * Whether the request survives JSON as it is and Go would lower-case it the
+ * same way (request build R6: and so whether Go's runner may decide it).
+ */
+export function turnAttemptCompletionWireExact(req: TurnAttemptCompletionRequest): boolean {
     return (
         typeof req.modelId === 'string' &&
         /^[\x00-\x7f]*$/.test(req.modelId) &&
@@ -39,7 +42,7 @@ function wireExact(req: TurnAttemptCompletionRequest): boolean {
 
 export async function buildTurnAttemptCompletion(req: TurnAttemptCompletionRequest): Promise<boolean> {
     const server = goServer;
-    if (server && wireExact(req)) {
+    if (server && turnAttemptCompletionWireExact(req)) {
         try {
             const res = await fetch(server.base + '/__alma_go/turn/attempt-completion', {
                 method: 'POST',

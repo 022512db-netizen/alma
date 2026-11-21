@@ -1082,6 +1082,8 @@ function preparedForWire(prepared: PreparedTurnRequest, perfOffsetMs: number, ap
         ...(prepared.historyInGo ? { historyInGo: prepared.historyInGo } : {}),
         // go-bridge(turnsystemtail), request build R5: Go appends the system prompt's tail.
         ...(prepared.systemTailInGo ? { systemTailInGo: prepared.systemTailInGo } : {}),
+        // go-bridge(turntoolcatalog), request build R6: Go decides Gemini's AttemptCompletion.
+        ...(prepared.attemptCompletionInGo ? { attemptCompletionInGo: prepared.attemptCompletionInGo } : {}),
         // go-bridge(turns) B6: the openrouter model setting and whether mid-turn compaction can run.
         disableParallelToolCalls: prepared.disableParallelToolCalls === true,
         hasSummaryModel: !!prepared.summaryAiModel,

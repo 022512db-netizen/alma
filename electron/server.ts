@@ -102,7 +102,7 @@ import {
     type TurnProviderOptionsRequest,
 } from './turn-provider-options';
 import { buildTurnMaxOutputTokens, turnMaxOutputTokensWireExact, useGoTurnMaxOutputTokens, type TurnMaxOutputTokensRequest } from './turn-max-output-tokens';
-import { buildTurnAttemptCompletion, useGoTurnAttemptCompletion } from './turn-attempt-completion';
+import { buildTurnAttemptCompletion, turnAttemptCompletionWireExact, useGoTurnAttemptCompletion } from './turn-attempt-completion';
 import { buildTurnHistory, turnHistoryHasNoFilesOrImages, turnHistoryWire, useGoTurnHistory, type TurnHistoryWire } from './turn-history';
 import { hummingbirdGuidance, renderTurnHummingbirdContext, useGoTurnHummingbird } from './turn-hummingbird';
 import { decideTurnStartCompaction, useGoTurnCompactDecide } from './turn-compact-decide';
@@ -2108,6 +2108,21 @@ const applyDeferredSystemTail = async (prepared: PreparedTurnRequest): Promise<P
 };
 
 /**
+ * go-bridge(turntoolcatalog), request build R6: Node runs a prepare that left
+ * Gemini's AttemptCompletion to Go — decided now, and the tool (already in the
+ * catalog) added to the initial active tools, as prepare adds it.
+ */
+const applyDeferredAttemptCompletion = async (prepared: PreparedTurnRequest): Promise<PreparedTurnRequest> => {
+    const isGeminiTextModel = await buildTurnAttemptCompletion(prepared.attemptCompletionInGo!);
+    let initialActiveTools = prepared.initialActiveTools;
+    if (isGeminiTextModel && initialActiveTools && !initialActiveTools.includes('AttemptCompletion')) {
+        initialActiveTools = [...initialActiveTools, 'AttemptCompletion'];
+        console.log(`[AttemptCompletion] Added AttemptCompletion to initialActiveTools`);
+    }
+    return { ...prepared, isGeminiTextModel, initialActiveTools, attemptCompletionInGo: undefined };
+};
+
+/**
  * go-bridge(turnprovideropts), request build R3: Node runs a prepare that left
  * its provider options to Go — worked out (and logged) now from the same
  * inputs, and the prepared messages stripped as prepare strips them.
@@ -3454,6 +3469,11 @@ delete process.env.ALMA_GO_TURN_HISTORY_IN_RUNNER;
 // thinking-binding ledger (turns/systemtail.go).
 const GO_TURN_SYSTEM_PROMPT_IN_RUNNER = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_SYSTEM_PROMPT_IN_RUNNER === '1';
 delete process.env.ALMA_GO_TURN_SYSTEM_PROMPT_IN_RUNNER;
+// go-bridge(turntoolcatalog), request build R6: a Go-driven turn's Gemini
+// AttemptCompletion decision, and the tool's place in the initial active
+// tools, are Go's runner's (turns/attemptcompletion.go).
+const GO_TURN_TOOL_CATALOG_IN_RUNNER = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_TOOL_CATALOG_IN_RUNNER === '1';
+delete process.env.ALMA_GO_TURN_TOOL_CATALOG_IN_RUNNER;
 // go-bridge(turnaimodel): a Go-driven turn's AI model instance is built by Go alone (turns/aimodel.go).
 const GO_TURN_AI_MODEL = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_AI_MODEL === '1';
 delete process.env.ALMA_GO_TURN_AI_MODEL;
@@ -26045,7 +26065,23 @@ ${memoryList}`;
         // This tool provides a structured way for the model to signal task completion.
         // Reference: avante.nvim implementation of attempt_completion tool
         // Note: Only inject for Gemini text models (not image output models)
-        const isGeminiTextModel = await buildTurnAttemptCompletion({ modelId, providerType: provider?.type ?? null, imageOutput: modelSupportsImageOutput });
+        const attemptCompletionRequest = { modelId, providerType: provider?.type ?? null, imageOutput: modelSupportsImageOutput };
+        // go-bridge(turntoolcatalog), request build R6: a Go-driven turn whose
+        // catalog has the tool already leaves the decision, and the tool's place
+        // in initialActiveTools, to Go's runner (applyDeferredAttemptCompletion
+        // if Node ends up streaming the prepare). Injecting the tool into the
+        // catalog stays here: the catalog's readers below and in the bridge
+        // (tool definitions, compaction overhead, ToolSearch) are Node's.
+        const attemptCompletionInGo =
+            attempt.goDriven === true &&
+            GO_TURN_TOOL_CATALOG_IN_RUNNER &&
+            !!selectedTools &&
+            'AttemptCompletion' in selectedTools &&
+            // Unset active tools over a large catalog get the PM-011 guard's
+            // minimal set at handoff, after this decision: stay here.
+            (initialActiveTools !== undefined || Object.keys(selectedTools).length <= 40) &&
+            turnAttemptCompletionWireExact(attemptCompletionRequest);
+        const isGeminiTextModel = attemptCompletionInGo ? false : await buildTurnAttemptCompletion(attemptCompletionRequest);
         if (isGeminiTextModel) {
             if (!selectedTools) {
                 selectedTools = {};
@@ -26231,6 +26267,7 @@ ${memoryList}`;
             ...(providerOptionsInGo ? { providerOptionsInGo: turnProviderOptionsRequest } : {}),
             ...(historyInGo ? { historyInGo, convertHistoryInNode: convertTurnHistory } : {}),
             ...(systemTailInGo ? { systemTailInGo: systemTail } : {}),
+            ...(attemptCompletionInGo ? { attemptCompletionInGo: attemptCompletionRequest } : {}),
             isGeminiTextModel,
             completionRecovery,
             hasCalledOtherToolsInSession,
@@ -27460,6 +27497,7 @@ ${memoryList}`;
     private async streamTurn(turn: TurnContext, attempt: TurnAttempt, prepared: PreparedTurnRequest): Promise<StreamTurnOutcome | null> {
         if (prepared.historyInGo) prepared = await applyDeferredHistory(prepared);
         if (prepared.systemTailInGo) prepared = await applyDeferredSystemTail(prepared);
+        if (prepared.attemptCompletionInGo) prepared = await applyDeferredAttemptCompletion(prepared);
         if (prepared.providerOptionsInGo) prepared = await applyDeferredProviderOptions(prepared);
         if (prepared.turnContextsInGo) prepared = applyDeferredTurnContexts(turn.threadId, prepared);
         if (prepared.maxOutputTokensInGo) prepared = await applyDeferredMaxOutputTokens(prepared);

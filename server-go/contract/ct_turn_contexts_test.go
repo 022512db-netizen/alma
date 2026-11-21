@@ -17,6 +17,9 @@ import (
 var (
 	tcNow    = regexp.MustCompile(`Authoritative Local DateTime: [^)]*\)`)
 	tcSentAt = regexp.MustCompile(`\[Message sent-at: [^\]]*\]`)
+	// The fatigue section reads the local hour (fatigueService.ts timeFatigue:
+	// +8 after lunch, +15/+30 at night, which also changes its level).
+	tcFatigue = regexp.MustCompile(`\\n\\nFATIGUE .*?\\n\\nSELFIE ALBUM`)
 )
 
 // go-bridge(turncontexts), request build R1: the turn contexts a request
@@ -56,6 +59,7 @@ func TestCtTurnContexts(t *testing.T) {
 		s = strings.ReplaceAll(s, home, "<home>")
 		s = strings.ReplaceAll(s, today, "<today>")
 		s = tcNow.ReplaceAllString(s, "Authoritative Local DateTime: <now>)")
+		s = tcFatigue.ReplaceAllLiteralString(s, `\n\nFATIGUE <hour>\n\nSELFIE ALBUM`)
 		return tcSentAt.ReplaceAllString(s, "[Message sent-at: <t>]")
 	}
 	// userMsgs: the request's user messages, as sent and without cache markers.

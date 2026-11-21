@@ -1,9 +1,13 @@
 package turns
 
 import (
+	"encoding/json"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
 func TestUsesAttemptCompletion(t *testing.T) {
@@ -51,5 +55,58 @@ func TestAttemptCompletionChildEnv(t *testing.T) {
 	t.Setenv("ALMA_NODE_TURN_ATTEMPT_COMPLETION", "1")
 	if env := AttemptCompletionChildEnv([]string{"A=1", AttemptCompletionEnv + "=old"}, "http://x"); len(env) != 1 {
 		t.Fatalf("kill switch env %v", env)
+	}
+}
+
+// Request build R6: the runner's end of prepareTurnRequest's AttemptCompletion
+// block — the decision, and the tool's push onto set initial active tools.
+func TestApplyAttemptCompletionInGo(t *testing.T) {
+	list := func(s ...string) *[]string { return &s }
+	for _, c := range []struct {
+		name   string
+		body   string
+		active *[]string
+		gemini bool
+		want   *[]string
+		err    bool
+	}{
+		{"gemini pushes", `{"modelId":"gemini-2.5-pro","providerType":"google","imageOutput":false}`, list("Read", "Bash"), true, list("Read", "Bash", "AttemptCompletion"), false},
+		{"gemini already active", `{"modelId":"gemini-2.5-pro","providerType":"custom","imageOutput":false}`, list("AttemptCompletion", "Read"), true, list("AttemptCompletion", "Read"), false},
+		{"gemini all tools", `{"modelId":"GEMINI-3","providerType":null,"imageOutput":false}`, nil, true, nil, false},
+		{"image output", `{"modelId":"gemini-2.5-flash-image","providerType":"google","imageOutput":true}`, list("Read"), false, list("Read"), false},
+		{"claude", `{"modelId":"claude-sonnet","providerType":"anthropic","imageOutput":false}`, list("Read"), false, list("Read"), false},
+		{"non-ASCII", `{"modelId":"GEMİNI","providerType":"google","imageOutput":false}`, list("Read"), false, list("Read"), true},
+	} {
+		p := nodebridge.TurnPrepareResponse{TurnID: "t", AttemptCompletionInGo: json.RawMessage(c.body), InitialActiveTools: c.active}
+		err := applyAttemptCompletionInGo(&p)
+		if (err != nil) != c.err {
+			t.Fatalf("%s: err %v", c.name, err)
+		}
+		if p.IsGeminiTextModel != c.gemini || p.AttemptCompletionInGo != nil && !c.err {
+			t.Fatalf("%s: gemini %v, left %s", c.name, p.IsGeminiTextModel, p.AttemptCompletionInGo)
+		}
+		if (p.InitialActiveTools == nil) != (c.want == nil) || c.want != nil && !slices.Equal(*p.InitialActiveTools, *c.want) {
+			t.Fatalf("%s: active %v, want %v", c.name, p.InitialActiveTools, c.want)
+		}
+	}
+}
+
+func TestAttemptCompletionInRunnerChildEnv(t *testing.T) {
+	for _, k := range []string{"ALMA_NODE_GEN_TOOL_CATALOG", "ALMA_NODE_TURN_ATTEMPT_COMPLETION", "ALMA_NODE_GEN_OWNER", "ALMA_NODE_GEN_REGISTRY"} {
+		t.Setenv(k, "")
+	}
+	stale := []string{"A=1", AttemptCompletionInRunnerEnv + "=1"}
+	if got := AttemptCompletionInRunnerChildEnv(stale, true); !slices.Equal(got, []string{"A=1", AttemptCompletionInRunnerEnv + "=1"}) {
+		t.Fatalf("on: %v", got)
+	}
+	if got := AttemptCompletionInRunnerChildEnv(stale, false); !slices.Equal(got, []string{"A=1"}) {
+		t.Fatalf("node turns: %v", got)
+	}
+	for _, k := range []string{"ALMA_NODE_GEN_TOOL_CATALOG", "ALMA_NODE_TURN_ATTEMPT_COMPLETION", "ALMA_NODE_GEN_OWNER", "ALMA_NODE_GEN_REGISTRY"} {
+		t.Setenv(k, "1")
+		if got := AttemptCompletionInRunnerChildEnv(stale, true); !slices.Equal(got, []string{"A=1"}) {
+			t.Fatalf("%s=1: %v", k, got)
+		}
+		t.Setenv(k, "")
 	}
 }

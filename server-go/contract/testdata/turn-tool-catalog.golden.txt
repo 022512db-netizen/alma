@@ -1,0 +1,9 @@
+google gemini: 1 requests
+  #0 tools Bash,BashOutput,KillShell,Task,TaskOutput,Skill,ToolSearch,widgetReadme,widgetRenderer,pieChart,barChart,AttemptCompletion,AskUserQuestion,run_script
+  #0 {"contents":<contents>,"generationConfig":{},"safetySettings":[{"category":"HARM_CATEGORY_HATE_SPEECH","threshold":"OFF"},{"category":"HARM_CATEGORY_DANGEROUS_CONTENT","threshold":"OFF"},{"category":"HARM_CATEGORY_HARASSMENT","threshold":"OFF"},{"category":"HARM_CATEGORY_SEXUALLY_EXPLICIT","threshold":"OFF"}],"systemInstruction":<systemInstruction>,"toolConfig":{"functionCallingConfig":{"mode":"AUTO"}},"tools":<tools>}
+custom gemini: 1 requests
+  #0 tools Bash,BashOutput,KillShell,Task,TaskOutput,Skill,ToolSearch,widgetReadme,widgetRenderer,pieChart,barChart,AttemptCompletion,AskUserQuestion,run_script
+  #0 {"messages":<messages>,"model":"mock-gemini-cat","stream":true,"tool_choice":"auto","tools":<tools>}
+custom claude: 1 requests
+  #0 tools Bash,BashOutput,KillShell,Task,TaskOutput,Skill,ToolSearch,widgetReadme,widgetRenderer,pieChart,barChart,AskUserQuestion,run_script
+  #0 {"messages":<messages>,"model":"mock-claude-cat","stream":true,"tool_choice":"auto","tools":<tools>}

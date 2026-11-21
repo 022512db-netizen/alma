@@ -37,6 +37,7 @@ import type { LiveTurnCompaction } from './context-compactor';
 import type { Provider } from './database-sqlite';
 import type { FrontAppContext, TraversalResult } from './services/focusedWindowProbe';
 import type { TurnMaxOutputTokensRequest } from './turn-max-output-tokens';
+import type { TurnAttemptCompletionRequest } from './turn-attempt-completion';
 import type { TurnHistoryWire } from './turn-history';
 
 /** go-bridge(turnsystemtail), request build R5: the sections at the end of a turn's system prompt. */
@@ -289,6 +290,12 @@ export interface PreparedTurnRequest {
      * prompt's tail to Go's runner — `systemPrompt` stops before it.
      */
     systemTailInGo?: TurnSystemTail;
+    /**
+     * go-bridge(turntoolcatalog), request build R6: prepare left Gemini's
+     * AttemptCompletion decision (and the tool's place in initialActiveTools)
+     * to Go's runner; `isGeminiTextModel` is false until it is made.
+     */
+    attemptCompletionInGo?: TurnAttemptCompletionRequest;
     isGeminiTextModel: boolean;
     completionRecovery: CompletionRecovery;
     hasCalledOtherToolsInSession: boolean;
