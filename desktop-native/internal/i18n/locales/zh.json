@@ -1247,7 +1247,7 @@
             "description": "选择 `coder` 类型 subagent 执行代码任务时使用的后端。",
             "selectLabel": "默认 Coding Agent",
             "auto": "自动",
-            "autoDesc": "优先使用 Claude Code，不可用时回退到内置 agent。",
+            "autoDesc": "使用内置 agent，跑在当前对话的模型上。要交给 Claude Code 或 ACP agent，请直接选择它。",
             "claudeCode": "Claude Code",
             "claudeCodeDesc": "直接使用本地安装的 Claude Code CLI。",
             "builtin": "内置 Agent",

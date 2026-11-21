@@ -1249,7 +1249,7 @@
             "description": "Choose which backend `coder` subagents use for Task tool code work.",
             "selectLabel": "Default Coding Agent",
             "auto": "Auto",
-            "autoDesc": "Prefer Claude Code when available, otherwise fall back to the built-in agent.",
+            "autoDesc": "Use the built-in agent on the conversation's model. Pick Claude Code or an ACP agent to run coding tasks there instead.",
             "claudeCode": "Claude Code",
             "claudeCodeDesc": "Use the locally installed Claude Code CLI directly.",
             "builtin": "Built-in Agent",

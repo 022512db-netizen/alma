@@ -1218,7 +1218,7 @@
             "description": "Task ツールの `coder` サブエージェントがコード作業に使う実行バックエンドを選択します。",
             "selectLabel": "デフォルト Coding Agent",
             "auto": "自動",
-            "autoDesc": "Claude Code を優先し、使えない場合は内蔵エージェントにフォールバックします。",
+            "autoDesc": "会話のモデルで内蔵エージェントを使います。Claude Code や ACP エージェントで実行するには、それを直接選んでください。",
             "claudeCode": "Claude Code",
             "claudeCodeDesc": "ローカルにインストールされた Claude Code CLI を直接使います。",
             "builtin": "内蔵エージェント",

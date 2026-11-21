@@ -102,6 +102,7 @@ import {
     type GoSubagentEnd,
 } from '../go-subagent-bridge';
 import { toolSchemas } from '../go-turn-bridge';
+import { pickCoderStrategy } from './coderStrategy';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -118,9 +119,7 @@ function commandPaths(name: string): string[] {
     return matches;
 }
 
-export const CODER_AGENT_SELECTION_AUTO = '__auto__';
-export const CODER_AGENT_SELECTION_CLAUDE_CODE = '__claude_code__';
-export const CODER_AGENT_SELECTION_BUILTIN = '__builtin__';
+export { CODER_AGENT_SELECTION_AUTO, CODER_AGENT_SELECTION_BUILTIN, CODER_AGENT_SELECTION_CLAUDE_CODE } from './coderStrategy';
 
 type StoredSettingsShape = {
     chat?: {
@@ -161,8 +160,8 @@ function getStoredSettings(): StoredSettingsShape | null {
     }
 }
 
-function getConfiguredCoderAgentSelection(): string {
-    return getStoredSettings()?.chat?.coderAgentProviderId || CODER_AGENT_SELECTION_AUTO;
+function getConfiguredCoderAgentSelection(): string | undefined {
+    return getStoredSettings()?.chat?.coderAgentProviderId;
 }
 
 function extractPreferredModelId(task: TaskRecord): string | undefined {
@@ -363,70 +362,23 @@ async function buildACPConfigForProvider(provider: Provider, modelId: string, re
     };
 }
 
+function coderStrategyEnv() {
+    return {
+        claudeCodePath: getClaudeCodePath,
+        provider: (id: string) => databaseService.getProviderByIdFromDatabaseOnly(id),
+    };
+}
+
 export async function resolveCoderExecutionStrategy(task: TaskRecord): Promise<CoderExecutionStrategy> {
-    const configuredSelection = getConfiguredCoderAgentSelection();
-
-    if (configuredSelection === CODER_AGENT_SELECTION_BUILTIN) {
-        return { kind: 'builtin', displayName: 'Built-in agent' };
+    const picked = pickCoderStrategy(getConfiguredCoderAgentSelection(), coderStrategyEnv());
+    if (picked.kind === 'acp') {
+        return { ...picked, modelId: getPreferredACPModelId(picked.provider, task) };
     }
-
-    if (configuredSelection === CODER_AGENT_SELECTION_CLAUDE_CODE) {
-        if (getClaudeCodePath()) {
-            return { kind: 'claude-code', displayName: 'Claude Code' };
-        }
-
-        return {
-            kind: 'builtin',
-            displayName: 'Built-in agent',
-            warning: 'Configured Claude Code is unavailable. Falling back to the built-in agent.',
-        };
-    }
-
-    if (configuredSelection !== CODER_AGENT_SELECTION_AUTO) {
-        const provider = databaseService.getProviderByIdFromDatabaseOnly(configuredSelection);
-        if (provider?.type === 'acp') {
-            return {
-                kind: 'acp',
-                displayName: provider.name,
-                provider,
-                modelId: getPreferredACPModelId(provider, task),
-            };
-        }
-
-        return {
-            kind: 'builtin',
-            displayName: 'Built-in agent',
-            warning: 'Configured coding agent provider was not found. Falling back to the built-in agent.',
-        };
-    }
-
-    if (getClaudeCodePath()) {
-        return { kind: 'claude-code', displayName: 'Claude Code' };
-    }
-
-    return { kind: 'builtin', displayName: 'Built-in agent' };
+    return picked;
 }
 
 export function getConfiguredCodingAgentName(): string {
-    const configuredSelection = getConfiguredCoderAgentSelection();
-
-    if (configuredSelection === CODER_AGENT_SELECTION_BUILTIN) {
-        return 'Built-in agent';
-    }
-
-    if (configuredSelection === CODER_AGENT_SELECTION_CLAUDE_CODE) {
-        return 'Claude Code';
-    }
-
-    if (configuredSelection !== CODER_AGENT_SELECTION_AUTO) {
-        const provider = databaseService.getProviderByIdFromDatabaseOnly(configuredSelection);
-        if (provider?.type === 'acp') {
-            return provider.name;
-        }
-        return 'Built-in agent';
-    }
-
-    return getClaudeCodePath() ? 'Claude Code' : 'Built-in agent';
+    return pickCoderStrategy(getConfiguredCoderAgentSelection(), coderStrategyEnv()).displayName;
 }
 
 // Tool sets for different subagent types
