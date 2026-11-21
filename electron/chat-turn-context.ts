@@ -36,6 +36,7 @@ import type { CompletionRecovery } from './completionRecovery';
 import type { LiveTurnCompaction } from './context-compactor';
 import type { Provider } from './database-sqlite';
 import type { FrontAppContext, TraversalResult } from './services/focusedWindowProbe';
+import type { TurnMaxOutputTokensRequest } from './turn-max-output-tokens';
 
 /** The options of one `generateChatResponse` call. */
 export interface GenerateChatResponseOptions {
@@ -253,6 +254,12 @@ export interface PreparedTurnRequest {
      * and the fresh context it would have placed.
      */
     turnContextsInGo?: { userIds: string[]; memory: string; dynamic: string; fileMemory: string };
+    /**
+     * go-bridge(turnmaxout), request build R2: prepare left maxOutputTokens
+     * to Go's runner (turn-max-output-tokens.ts's inputs); maxOutputTokens is
+     * undefined until then.
+     */
+    maxOutputTokensInGo?: TurnMaxOutputTokensRequest;
     isGeminiTextModel: boolean;
     completionRecovery: CompletionRecovery;
     hasCalledOtherToolsInSession: boolean;

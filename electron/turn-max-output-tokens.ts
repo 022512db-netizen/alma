@@ -36,7 +36,7 @@ export function useGoTurnMaxOutputTokens(base: string, secret: string): void {
 }
 
 /** Whether the request survives JSON as it is (otherwise Go never sees it). */
-function wireExact(req: TurnMaxOutputTokensRequest): boolean {
+export function turnMaxOutputTokensWireExact(req: TurnMaxOutputTokensRequest): boolean {
     const caps = req.capsMaxOutputTokens;
     return (
         typeof req.modelId === 'string' &&
@@ -48,7 +48,7 @@ function wireExact(req: TurnMaxOutputTokensRequest): boolean {
 
 export async function buildTurnMaxOutputTokens(req: TurnMaxOutputTokensRequest): Promise<TurnMaxOutputTokens> {
     const server = goServer;
-    if (server && wireExact(req)) {
+    if (server && turnMaxOutputTokensWireExact(req)) {
         try {
             const res = await fetch(server.base + '/__alma_go/turn/max-output-tokens', {
                 method: 'POST',

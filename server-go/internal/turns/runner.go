@@ -476,6 +476,10 @@ func (r *Runner) Run(raw json.RawMessage) {
 		// go-bridge(turntools): built-ins Node sent by catalog key.
 		err = nodebridge.FillBuiltinTools(p.Tools)
 	}
+	if err == nil && len(p.MaxOutputTokensInGo) > 0 {
+		// go-bridge(turnmaxout), request build R2: prepare's maxOutputTokens block.
+		err = applyMaxOutputTokensInGo(&p)
+	}
 	if err != nil || p.TurnID == "" {
 		log.Printf("[turns] bad turn_run: %v", err)
 		if p.TurnID != "" {

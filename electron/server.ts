@@ -95,7 +95,7 @@ import { buildTurnChannel, useGoTurnChannel } from './turn-channel';
 import { buildTurnSkills, useGoTurnSkills } from './turn-skills';
 import { buildTurnGuide, useGoTurnGuide } from './turn-guide';
 import { buildTurnProviderOptions, useGoTurnProviderOptions } from './turn-provider-options';
-import { buildTurnMaxOutputTokens, useGoTurnMaxOutputTokens } from './turn-max-output-tokens';
+import { buildTurnMaxOutputTokens, turnMaxOutputTokensWireExact, useGoTurnMaxOutputTokens, type TurnMaxOutputTokensRequest } from './turn-max-output-tokens';
 import { buildTurnAttemptCompletion, useGoTurnAttemptCompletion } from './turn-attempt-completion';
 import { buildTurnHistory, useGoTurnHistory } from './turn-history';
 import { hummingbirdGuidance, renderTurnHummingbirdContext, useGoTurnHummingbird } from './turn-hummingbird';
@@ -2061,6 +2061,23 @@ const applyDeferredTurnContexts = (threadId: string, prepared: PreparedTurnReque
     return { ...prepared, turnContextsInGo: undefined };
 };
 
+/** prepareTurnRequest's maxOutputTokens block, logged as it logs it. */
+const turnMaxOutputTokens = async (req: TurnMaxOutputTokensRequest): Promise<number | undefined> => {
+    const { maxOutputTokens, explicit } = await buildTurnMaxOutputTokens(req);
+    if (req.hasProvider) console.log(`[Chat] maxOutputTokens=${maxOutputTokens} for model ${req.modelId} (explicit=${explicit})`);
+    return maxOutputTokens as number | undefined;
+};
+
+/**
+ * go-bridge(turnmaxout), request build R2: Node runs a prepare that left its
+ * maxOutputTokens to Go — worked out now from the same inputs.
+ */
+const applyDeferredMaxOutputTokens = async (prepared: PreparedTurnRequest): Promise<PreparedTurnRequest> => ({
+    ...prepared,
+    maxOutputTokens: await turnMaxOutputTokens(prepared.maxOutputTokensInGo!),
+    maxOutputTokensInGo: undefined,
+});
+
 /**
  * go-bridge(turnpromptcache): Node runs a prepare that left its cache markers
  * to Go (a goDriven attempt adopted back after prepare) — the markers prepare
@@ -3371,6 +3388,10 @@ delete process.env.ALMA_GO_TURN_THOUGHT_SIGNATURES;
 // turn contexts are placed (and the fresh one saved) by Go (turns/turncontexts.go).
 const GO_TURN_CONTEXTS = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_CONTEXTS === '1';
 delete process.env.ALMA_GO_TURN_CONTEXTS;
+// go-bridge(turnmaxout), request build R2: a Go-driven turn's maxOutputTokens
+// is worked out by Go's runner from prepare's inputs (turns/maxout.go).
+const GO_TURN_MAX_OUTPUT_IN_RUNNER = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_MAX_OUTPUT_IN_RUNNER === '1';
+delete process.env.ALMA_GO_TURN_MAX_OUTPUT_IN_RUNNER;
 // go-bridge(turnaimodel): a Go-driven turn's AI model instance is built by Go alone (turns/aimodel.go).
 const GO_TURN_AI_MODEL = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_AI_MODEL === '1';
 delete process.env.ALMA_GO_TURN_AI_MODEL;
@@ -26007,19 +26028,23 @@ ${memoryList}`;
 
         // The "Set maxOutputTokens from model capabilities" block lives in
         // turn-max-output-tokens.ts (go-bridge(turnmaxout): computed in Go).
-        const { maxOutputTokens: turnMaxOutputTokens, explicit: shouldSetMaxOutputTokens } = await buildTurnMaxOutputTokens({
+        // Request build R2: a Go-driven attempt leaves it to Go's runner, which
+        // works it out from these inputs (applyDeferredMaxOutputTokens if Node
+        // ends up streaming the prepare itself).
+        const maxOutputTokensRequest: TurnMaxOutputTokensRequest = {
             modelId,
             hasProvider: !!provider,
             providerType: provider?.type ?? null,
             effectiveProviderType,
             overrideSet: enabledModel?.capabilityOverrides?.maxOutputTokens !== undefined,
             capsMaxOutputTokens: mergedModelCapabilities?.maxOutputTokens,
-        });
-        const maxOutputTokens = turnMaxOutputTokens as number | undefined;
-
-        if (provider) {
-            console.log(`[Chat] maxOutputTokens=${maxOutputTokens} for model ${modelId} (explicit=${shouldSetMaxOutputTokens})`);
-        }
+        };
+        const maxOutputTokensInGo =
+            attempt.goDriven === true &&
+            GO_TURN_MAX_OUTPUT_IN_RUNNER &&
+            turnMaxOutputTokensWireExact(maxOutputTokensRequest) &&
+            !/[\uD800-\uDFFF]/.test(maxOutputTokensRequest.modelId);
+        const maxOutputTokens = maxOutputTokensInGo ? undefined : await turnMaxOutputTokens(maxOutputTokensRequest);
 
         // Stream the response with abort controller
         const generationRequestedAt = performance.now();
@@ -26062,6 +26087,7 @@ ${memoryList}`;
             promptCacheInGo,
             thoughtSignaturesInGo,
             ...(deferredTurnContexts ? { turnContextsInGo: deferredTurnContexts } : {}),
+            ...(maxOutputTokensInGo ? { maxOutputTokensInGo: maxOutputTokensRequest } : {}),
             isGeminiTextModel,
             completionRecovery,
             hasCalledOtherToolsInSession,
@@ -27290,6 +27316,7 @@ ${memoryList}`;
      */
     private async streamTurn(turn: TurnContext, attempt: TurnAttempt, prepared: PreparedTurnRequest): Promise<StreamTurnOutcome | null> {
         if (prepared.turnContextsInGo) prepared = applyDeferredTurnContexts(turn.threadId, prepared);
+        if (prepared.maxOutputTokensInGo) prepared = await applyDeferredMaxOutputTokens(prepared);
         if (prepared.promptCacheInGo) prepared = applyDeferredPromptCache(prepared);
         if (prepared.thoughtSignaturesInGo) {
             prepared = { ...prepared, modelMessages: this.injectThoughtSignaturesForGemini(prepared.modelMessages), thoughtSignaturesInGo: false };

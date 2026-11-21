@@ -312,6 +312,8 @@ func New(cfg Config) *Server {
 	cfg.Child.Env, s.goTurns = turnsChildEnv(cfg.Child.Env, s.Registry)
 	cfg.Child.Env = threadshttp.UserSaveChildEnv(cfg.Child.Env, s.goTurns) // S4a
 	cfg.Child.Env = turns.TurnContextsChildEnv(cfg.Child.Env, s.goTurns)   // request build R1
+	// request build R2: Go's runner works out a Go turn's maxOutputTokens.
+	cfg.Child.Env = turns.MaxOutputTokensInRunnerChildEnv(cfg.Child.Env, s.goTurns)
 	cfg.Child.Env = acpChildEnv(cfg.Child.Env, s.Registry, s.goTurns, cfg.PublicPort) // B102
 	cfg.Child.Env = subagentChildEnv(cfg.Child.Env, s.goTurns, cfg.PublicPort)
 	cfg.Child.Env = turns.CompactManualChildEnv(cfg.Child.Env, s.goTurns, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort)) // C6

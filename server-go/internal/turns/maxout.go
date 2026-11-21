@@ -10,13 +10,17 @@ package turns
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
+	"log"
 	"math"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
 const (
@@ -117,4 +121,57 @@ func ServeMaxOutputTokens(w http.ResponseWriter, r *http.Request) {
 		b, _ = jsjson.Marshal(jsjson.Obj("fallback", "turnmaxout: encode"))
 	}
 	_, _ = w.Write(b)
+}
+
+// MaxOutputTokensInRunnerEnv tells Node that Go's runner works out a
+// Go-driven turn's maxOutputTokens (request build R2).
+const MaxOutputTokensInRunnerEnv = "ALMA_GO_TURN_MAX_OUTPUT_IN_RUNNER"
+
+// MaxOutputTokensInRunnerEnabled: R2's kill switch is
+// ALMA_NODE_GEN_MAX_OUTPUT_TOKENS=1 (and ALMA_NODE_GEN_OWNER /
+// ALMA_NODE_GEN_REGISTRY, which keep the whole generation Node's).
+func MaxOutputTokensInRunnerEnabled() bool {
+	return os.Getenv("ALMA_NODE_GEN_MAX_OUTPUT_TOKENS") != "1" && os.Getenv("ALMA_NODE_GEN_OWNER") != "1" &&
+		os.Getenv("ALMA_NODE_GEN_REGISTRY") != "1"
+}
+
+// MaxOutputTokensInRunnerChildEnv sets MaxOutputTokensInRunnerEnv=1 when Go
+// streams turns and R2 is on.
+func MaxOutputTokensInRunnerChildEnv(env []string, goTurns bool) []string {
+	out := env[:0:0]
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, MaxOutputTokensInRunnerEnv+"=") {
+			out = append(out, kv)
+		}
+	}
+	if goTurns && MaxOutputTokensInRunnerEnabled() {
+		out = append(out, MaxOutputTokensInRunnerEnv+"=1")
+	}
+	return out
+}
+
+// applyMaxOutputTokensInGo is prepareTurnRequest's maxOutputTokens block for
+// a prepare that left it to Go: computeTurnMaxOutputTokens on its inputs,
+// logged as Node logs it. Node defers only inputs JSON carries as they are
+// (turnMaxOutputTokensWireExact), so an error here is a bad turn_run.
+func applyMaxOutputTokensInGo(p *nodebridge.TurnPrepareResponse) error {
+	var req TurnMaxOutputTokensRequest
+	if err := json.Unmarshal(p.MaxOutputTokensInGo, &req); err != nil {
+		return fmt.Errorf("maxOutputTokensInGo: %w", err)
+	}
+	n, explicit, err := ComputeMaxOutputTokens(&req)
+	if err != nil {
+		return err
+	}
+	p.MaxOutputTokens = n
+	p.MaxOutputTokensInGo = nil
+	if req.HasProvider {
+		v := "undefined"
+		if n != nil {
+			v = strconv.FormatFloat(*n, 'f', -1, 64)
+		}
+		log.Printf("[Chat] maxOutputTokens=%s for model %s (explicit=%t)", v, req.ModelID, explicit)
+	}
+	log.Printf("[turns] go turn %s: maxOutputTokens worked out in Go", p.TurnID)
+	return nil
 }

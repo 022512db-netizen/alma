@@ -1,0 +1,5 @@
+anthropic: {"max_tokens":4096,"messages":<messages>,"model":"mock-anthropic","stream":true,"system":<system>,"tool_choice":{"type":"auto"},"tools":<tools>}
+anthropic override: {"max_tokens":3333,"messages":<messages>,"model":"mock-anthropic","stream":true,"system":<system>,"tool_choice":{"type":"auto"},"tools":<tools>}
+custom: {"messages":<messages>,"model":"mock-custom","stream":true,"tool_choice":"auto","tools":<tools>}
+custom override: {"max_tokens":777,"messages":<messages>,"model":"mock-custom","stream":true,"tool_choice":"auto","tools":<tools>}
+custom gpt override: {"max_tokens":555,"messages":<messages>,"model":"mock-gpt-ct","stream":true,"tool_choice":"auto","tools":<tools>}

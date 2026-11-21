@@ -408,6 +408,10 @@ type TurnPrepareResponse struct {
 	HasCalledOtherToolsInSession bool     `json:"hasCalledOtherToolsInSession,omitempty"`
 	IsAcpProvider                bool     `json:"isAcpProvider,omitempty"`
 	MaxOutputTokens              *float64 `json:"maxOutputTokens,omitempty"`
+	// MaxOutputTokensInGo (go-bridge(turnmaxout), request build R2): prepare
+	// left maxOutputTokens to Go; these are turn-max-output-tokens.ts's
+	// inputs (turns.TurnMaxOutputTokensRequest), MaxOutputTokens is unset.
+	MaxOutputTokensInGo json.RawMessage `json:"maxOutputTokensInGo,omitempty"`
 	// DisableParallelToolCalls is prepare's openrouter rule (B6): getAIModel
 	// passes parallelToolCalls:false to the openrouter model when set.
 	DisableParallelToolCalls bool `json:"disableParallelToolCalls,omitempty"`

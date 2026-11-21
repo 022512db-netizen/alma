@@ -15468,3 +15468,46 @@ golden failed on WSL in every mode, node included. The test now writes it
 as `<n>` when it is a positive integer (a zero or missing value still fails
 the golden), as it already did for `wireTokenRatio`. Green in node and go
 mode on mac1 and on WSL.
+
+### R2: a Go turn's maxOutputTokens is worked out by Go (2026-11-21, Node 1988448bc)
+
+- **Shape.** Go sets `ALMA_GO_TURN_MAX_OUTPUT_IN_RUNNER=1` in Node's env
+  (`turns.MaxOutputTokensInRunnerChildEnv`). A goDriven prepare whose
+  inputs are wire-exact (`turnMaxOutputTokensWireExact`) and whose model id
+  is well-formed UTF-16 skips `buildTurnMaxOutputTokens` (and with it the
+  `/turn/max-output-tokens` bridge call) and sends its inputs as
+  `maxOutputTokensInGo` in `turn_run`. Go's runner works it out
+  (`applyMaxOutputTokensInGo`, `ComputeMaxOutputTokens`, the twin of
+  turn-max-output-tokens.ts) before anything reads it, and logs Node's
+  `[Chat] maxOutputTokens=… (explicit=…)` line. A prepare Node streams
+  itself works it out at `streamTurn`'s start
+  (`applyDeferredMaxOutputTokens`).
+- **Kill switch** `ALMA_NODE_GEN_MAX_OUTPUT_TOKENS=1` (or OWNER /
+  REGISTRY): no env, Node works it out.
+- **Divergence.** A value Go cannot work out (a null capability) ends the
+  turn as a bad `turn_run`; Node's falls back to its own. Unit-tested;
+  Node never sends such a value (its wire-exact check).
+- **Contract.** `TestCtTurnMaxOutput` (`turn-max-output.golden.txt`,
+  recorded twice in node mode on WSL, identical): Anthropic (4096 from the
+  model's capability), Anthropic with an override (3333), a custom
+  OpenAI-compatible model without one (no `max_tokens`), with one (777),
+  and a `gpt` id with one (555). Each request body is kept verbatim but
+  for its system prompt, messages and tools. In go mode it asserts Go
+  worked out every turn's value; elsewhere, none.
+- **The rest of R2 moves with R5 and R6, not here.** The activity hint,
+  hummingbird guidance and quick-chat note are text appended to
+  `prepared.systemPrompt`, which Node also reads after prepare: the
+  thinking-binding ledger hashes it (`hashSystemPrompt`, stale signatures
+  and step signatures) and `compactOverheadForWire` prices it. Building
+  that text in Go alone would desync both, so it moves with the system
+  prompt (R5). Gemini's AttemptCompletion tool is added to `selectedTools`,
+  which feeds Node's tool search list, `toolCatalog` and the active-tools
+  guard; it moves with the tool catalog (R6).
+- **Validation** (WSL, the wide set, 0 DISAGREES in every mode): go 83/83
+  (307 values worked out in Go, 488 bridge calls), go2 83/83 (306, 489),
+  go3 82/83 (308, 489; `TestCtTurnTimeClues` "prose" saw one model request
+  of two: its 10 s wait for the later reading, unrelated, then green 3/3
+  on a rerun at the same HEAD), go-proxy 82/82 (0, 1), the kill switch
+  83/83 (0, 490), OWNER 83/83 (0, 2351). `-race` on turns, nodebridge and
+  server; vitest 177/177; tsc 148. Sabotage (`p.MaxOutputTokens = nil` in
+  the apply) fails `TestCtTurnMaxOutput`.

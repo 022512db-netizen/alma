@@ -3,8 +3,11 @@ package turns
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
 func TestComputeMaxOutputTokens(t *testing.T) {
@@ -70,5 +73,50 @@ func TestMaxOutputTokensChildEnv(t *testing.T) {
 	t.Setenv("ALMA_NODE_TURN_MAX_OUTPUT_TOKENS", "1")
 	if env := MaxOutputTokensChildEnv([]string{"A=1", MaxOutputTokensEnv + "=old"}, "http://x"); len(env) != 1 {
 		t.Fatalf("kill switch env %v", env)
+	}
+}
+
+// Request build R2: the runner works out a deferred maxOutputTokens from
+// prepare's inputs, as computeTurnMaxOutputTokens does.
+func TestApplyMaxOutputTokensInGo(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		want string
+	}{
+		{`{"modelId":"claude-x","hasProvider":true,"providerType":"anthropic","effectiveProviderType":"anthropic","overrideSet":false,"capsMaxOutputTokens":64000}`, "64000"},
+		{`{"modelId":"m","hasProvider":true,"providerType":"openai","effectiveProviderType":"openai","overrideSet":false,"capsMaxOutputTokens":8192}`, "nil"},
+		{`{"modelId":"m","hasProvider":true,"providerType":"custom","effectiveProviderType":"openai","overrideSet":true,"capsMaxOutputTokens":777}`, "777"},
+		{`{"modelId":"gpt-5","hasProvider":true,"providerType":"copilot","effectiveProviderType":"openai","overrideSet":true,"capsMaxOutputTokens":777}`, "nil"},
+		{`{"modelId":"claude-x","hasProvider":true,"providerType":"anthropic","effectiveProviderType":"anthropic","overrideSet":false}`, "nil"},
+	} {
+		p := &nodebridge.TurnPrepareResponse{TurnID: "t", MaxOutputTokensInGo: json.RawMessage(tc.in)}
+		if err := applyMaxOutputTokensInGo(p); err != nil {
+			t.Fatalf("%s: %v", tc.in, err)
+		}
+		got := "nil"
+		if p.MaxOutputTokens != nil {
+			got = strconv.FormatFloat(*p.MaxOutputTokens, 'f', -1, 64)
+		}
+		if got != tc.want || p.MaxOutputTokensInGo != nil {
+			t.Fatalf("%s: got %s (input kept: %v), want %s", tc.in, got, p.MaxOutputTokensInGo != nil, tc.want)
+		}
+	}
+	p := &nodebridge.TurnPrepareResponse{TurnID: "t", MaxOutputTokensInGo: json.RawMessage(`{"modelId":"m","effectiveProviderType":"x","capsMaxOutputTokens":null}`)}
+	if err := applyMaxOutputTokensInGo(p); err == nil {
+		t.Fatal("a null capability must not be worked out in Go")
+	}
+}
+
+func TestMaxOutputTokensInRunnerChildEnv(t *testing.T) {
+	env := []string{"A=1", MaxOutputTokensInRunnerEnv + "=stale"}
+	if got := MaxOutputTokensInRunnerChildEnv(env, true); len(got) != 2 || got[1] != MaxOutputTokensInRunnerEnv+"=1" {
+		t.Fatalf("go turns: %v", got)
+	}
+	if got := MaxOutputTokensInRunnerChildEnv(env, false); len(got) != 1 {
+		t.Fatalf("no go turns: %v", got)
+	}
+	t.Setenv("ALMA_NODE_GEN_MAX_OUTPUT_TOKENS", "1")
+	if got := MaxOutputTokensInRunnerChildEnv(env, true); len(got) != 1 {
+		t.Fatalf("kill switch: %v", got)
 	}
 }
