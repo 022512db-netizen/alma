@@ -586,7 +586,7 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
                 Box(Modifier.fillMaxSize().padding(top = top, bottom = insetDp), contentAlignment = Alignment.Center) {
                     ContentUnavailable("Couldn't load the chat", "wifi.exclamationmark", phase.message)
                 }
-            else -> AgentTranscript(app, model, restart, sentCount, top, insetDp)
+            else -> AgentTranscript(app, model, restart, sentCount, top, insetDp, working = showsWorking || pane.agentStatus == AgentStatus.Blocked)
         }
 
         // Glass that floats over the transcript, as in Alma's own chats.
@@ -689,7 +689,7 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
 }
 
 @Composable
-private fun AgentTranscript(app: AppModel, model: AgentChatModel, restart: AgentRestart?, sentCount: Int, top: androidx.compose.ui.unit.Dp, inset: androidx.compose.ui.unit.Dp) {
+private fun AgentTranscript(app: AppModel, model: AgentChatModel, restart: AgentRestart?, sentCount: Int, top: androidx.compose.ui.unit.Dp, inset: androidx.compose.ui.unit.Dp, working: Boolean) {
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
@@ -708,6 +708,7 @@ private fun AgentTranscript(app: AppModel, model: AgentChatModel, restart: Agent
     val atBottom by remember { derivedStateOf { endGap() <= slackPx } }
 
     val groups = remember(model.items) { AgentChatGroup.grouping(model.items) }
+    val ends = remember(model.items, working) { AgentTurnEnd.ends(model.items, working) }
     val lastIndex = maxOf(0, groups.size + model.sending.size - 1 + (if (model.hasOlder) 1 else 0))
 
     /** Pins the end, then again without animation while rows that just
@@ -803,6 +804,7 @@ private fun AgentTranscript(app: AppModel, model: AgentChatModel, restart: Agent
             items(groups, key = { it.id }) { group ->
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     AgentChatGroupView(group)
+                    ends[group.id]?.let { AgentTurnFooter(it) }
                     RestartLine(restart, group)
                 }
             }

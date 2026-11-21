@@ -1032,6 +1032,8 @@ struct AgentTurnEnd: Equatable {
     var text: String
     var worked: TimeInterval
     var at: Date?
+    /// The turn's edit tool calls, which its changes are read from.
+    var edits: [HerdrToolCall] = []
 
     /// Each finished turn, keyed by its last reply. A turn starts at a
     /// message the user sent (not one queued mid-turn); while the agent
@@ -1042,12 +1044,13 @@ struct AgentTurnEnd: Equatable {
         var texts: [String] = []
         var lastID: String?
         var lastTime: Date?
+        var edits: [HerdrToolCall] = []
         func close() {
             if let id = lastID, !texts.isEmpty {
                 let worked = start.flatMap { s in lastTime.map { $0.timeIntervalSince(s) } } ?? 0
-                out[id] = AgentTurnEnd(text: texts.joined(separator: "\n\n"), worked: max(0, worked), at: lastTime)
+                out[id] = AgentTurnEnd(text: texts.joined(separator: "\n\n"), worked: max(0, worked), at: lastTime, edits: edits)
             }
-            texts = []; lastID = nil; lastTime = nil
+            texts = []; lastID = nil; lastTime = nil; edits = []
         }
         for item in items {
             if item.kind == .user, !item.queued {
@@ -1056,6 +1059,7 @@ struct AgentTurnEnd: Equatable {
                 continue
             }
             if let t = item.time { lastTime = t }
+            if let tool = item.tool, AgentTurnChanges.counts(tool) { edits.append(tool) }
             if item.kind == .assistant, let text = item.text, !text.isEmpty {
                 texts.append(text)
                 lastID = item.id
@@ -1099,6 +1103,13 @@ struct AgentTurnFooter: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(copied ? "Copied" : "Copy")
+            if !end.edits.isEmpty {
+                let changes = AgentTurnChanges.of(end.edits)
+                if !changes.isEmpty {
+                    Spacer(minLength: 8)
+                    AgentTurnChangesButton(changes: changes)
+                }
+            }
         }
         .font(.caption)
         .foregroundStyle(Theme.Text.tertiary)

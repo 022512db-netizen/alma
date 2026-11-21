@@ -140,6 +140,11 @@ enum DevHerdrFixture {
             "start": 0, "end": 4000,
             "items": [
                 ["id": "c0", "kind": "user", "time": iso(900), "text": "Raise the deployment target to iOS 17."],
+                ["id": "c0e1", "kind": "tool", "time": iso(860), "tool": ["id": "e1", "name": "Edit", "done": true, "input": ["file_path": "/Users/me/alma/ios-native/project.yml", "old_string": "  deploymentTarget:\n    iOS: \"16.0\"", "new_string": "  deploymentTarget:\n    iOS: \"17.0\""]]],
+                ["id": "c0e2", "kind": "tool", "time": iso(820), "tool": ["id": "e2", "name": "MultiEdit", "done": true, "input": ["file_path": "/Users/me/alma/ios-native/Alma/Chat/ChatView.swift", "edits": [
+                    ["old_string": "        if #available(iOS 17, *) {\n            content.scrollPosition(id: $anchor)\n        } else {\n            content\n        }", "new_string": "        content.scrollPosition(id: $anchor)"],
+                    ["old_string": "@available(iOS 16, *)\nstruct LegacyAnchor: View {\n    var body: some View { EmptyView() }\n}\n", "new_string": ""],
+                ]]]],
                 ["id": "c0r", "kind": "assistant", "time": iso(780), "text": "Raised the deployment target to 17 in `project.yml` and dropped the iOS 16 availability checks it made dead."],
                 ["id": "c1", "kind": "user", "time": iso(300), "text": "The archive fails on CI since the deployment target went to 17. Find out why and fix it."],
                 ["id": "c2", "kind": "tool", "time": iso(280), "tool": ["id": "k1", "name": "Bash", "done": true, "input": ["command": "gh run view --log-failed | tail -40", "description": "Read the failed run"], "result": "ld: framework 'SQLite' not found for architecture arm64"]],

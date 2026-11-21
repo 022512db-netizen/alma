@@ -1,6 +1,7 @@
 import XCTest
 
-/// An agent's chat with a finished turn's footer (Worked for, time, Copy),
+/// An agent's chat with a finished turn's footer (Worked for, time, Copy,
+/// +N −M) and the changes sheet it opens,
 /// against the stand-in Mac, written to DESIGN_SHOTS_DIR.
 final class HerdrFooterShotsUITests: XCTestCase {
     func testFooter() throws {
@@ -21,5 +22,11 @@ final class HerdrFooterShotsUITests: XCTestCase {
         copy.tap()
         usleep(400_000)
         save("footer-2-copied")
+        let changes = app.buttons.matching(NSPredicate(format: "label IN {'Changes', '改动'}")).firstMatch
+        XCTAssertTrue(changes.exists)
+        changes.tap()
+        XCTAssertTrue(app.staticTexts["ChatView.swift"].waitForExistence(timeout: 5))
+        sleep(1)
+        save("footer-3-changes")
     }
 }
