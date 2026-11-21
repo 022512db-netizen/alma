@@ -2971,5 +2971,510 @@
     "state": "SUCCESS"
    }
   ]
+ },
+ {
+  "name": "trust/claude21",
+  "op": "trustPrompt",
+  "screen": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n Accessing workspace:\n\n /Users/me\n\n Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source\n project, or work from your team). If not, take a moment to review what's in this folder first.\n\n Claude Code'll be able to read, edit, and execute files here.\n\n Security guide\n\n ❯ No, exit\n   Yes, I trust this folder\n\n Enter to confirm · Esc to cancel\n"
+ },
+ {
+  "name": "parse/claude21_trust",
+  "op": "parsePrompt",
+  "screen": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n Accessing workspace:\n\n /Users/me\n\n Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source\n project, or work from your team). If not, take a moment to review what's in this folder first.\n\n Claude Code'll be able to read, edit, and execute files here.\n\n Security guide\n\n ❯ No, exit\n   Yes, I trust this folder\n\n Enter to confirm · Esc to cancel\n"
+ },
+ {
+  "name": "parse/claude21_trust_moved",
+  "op": "parsePrompt",
+  "screen": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n Accessing workspace:\n\n /Users/me\n\n Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source\n project, or work from your team). If not, take a moment to review what's in this folder first.\n\n Claude Code'll be able to read, edit, and execute files here.\n\n Security guide\n\n   No, exit\n ❯ Yes, I trust this folder\n\n Enter to confirm · Esc to cancel\n"
+ },
+ {
+  "name": "parse/claude21_trust_blind",
+  "op": "parsePrompt",
+  "screen": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n Accessing workspace:\n\n /Users/me\n\n Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source\n project, or work from your team). If not, take a moment to review what's in this folder first.\n\n Claude Code'll be able to read, edit, and execute files here.\n\n Security guide\n\n   No, exit\n   Yes, I trust this folder\n\n Enter to confirm · Esc to cancel\n"
+ },
+ {
+  "name": "parse/yes_no_reply",
+  "op": "parsePrompt",
+  "screen": "⏺ Should I trust the files in this project?\n\n  Yes, it reads the config.\n  No, it never runs code.\n\n❯ \n"
+ },
+ {
+  "name": "trust/yes_no_reply",
+  "op": "trustPrompt",
+  "screen": "⏺ Should I trust the files in this project?\n\n  Yes, it reads the config.\n  No, it never runs code.\n\n❯ \n"
+ },
+ {
+  "name": "answer/claude21_trust/2",
+  "op": "answerSteps",
+  "screen": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n Accessing workspace:\n\n /Users/me\n\n Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source\n project, or work from your team). If not, take a moment to review what's in this folder first.\n\n Claude Code'll be able to read, edit, and execute files here.\n\n Security guide\n\n ❯ No, exit\n   Yes, I trust this folder\n\n Enter to confirm · Esc to cancel\n",
+  "choice": {
+   "option": 2
+  }
+ },
+ {
+  "name": "answer/claude21_trust/1",
+  "op": "answerSteps",
+  "screen": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n Accessing workspace:\n\n /Users/me\n\n Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source\n project, or work from your team). If not, take a moment to review what's in this folder first.\n\n Claude Code'll be able to read, edit, and execute files here.\n\n Security guide\n\n ❯ No, exit\n   Yes, I trust this folder\n\n Enter to confirm · Esc to cancel\n",
+  "choice": {
+   "option": 1
+  }
+ },
+ {
+  "name": "answer/claude21_trust_moved/1",
+  "op": "answerSteps",
+  "screen": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n Accessing workspace:\n\n /Users/me\n\n Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source\n project, or work from your team). If not, take a moment to review what's in this folder first.\n\n Claude Code'll be able to read, edit, and execute files here.\n\n Security guide\n\n   No, exit\n ❯ Yes, I trust this folder\n\n Enter to confirm · Esc to cancel\n",
+  "choice": {
+   "option": 1
+  }
+ },
+ {
+  "name": "find/home-only ~/Developer/alma",
+  "op": "findWorkspace",
+  "snapshot": {
+   "workspaces": [
+    {
+     "workspace_id": "wh",
+     "label": "~"
+    },
+    {
+     "workspace_id": "wr",
+     "label": "root"
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "t1"
+    },
+    {
+     "tab_id": "t2"
+    },
+    {
+     "tab_id": "t3"
+    },
+    {
+     "tab_id": "t4"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1",
+     "tab_id": "t1",
+     "workspace_id": "wh",
+     "agent": "claude",
+     "agent_status": "idle",
+     "cwd": "/Users/me"
+    },
+    {
+     "pane_id": "p4",
+     "tab_id": "t4",
+     "workspace_id": "wr",
+     "agent": null,
+     "cwd": "/"
+    }
+   ]
+  },
+  "query": "~/Developer/alma",
+  "home": "/Users/me"
+ },
+ {
+  "name": "find/home-only ~",
+  "op": "findWorkspace",
+  "snapshot": {
+   "workspaces": [
+    {
+     "workspace_id": "wh",
+     "label": "~"
+    },
+    {
+     "workspace_id": "wr",
+     "label": "root"
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "t1"
+    },
+    {
+     "tab_id": "t2"
+    },
+    {
+     "tab_id": "t3"
+    },
+    {
+     "tab_id": "t4"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1",
+     "tab_id": "t1",
+     "workspace_id": "wh",
+     "agent": "claude",
+     "agent_status": "idle",
+     "cwd": "/Users/me"
+    },
+    {
+     "pane_id": "p4",
+     "tab_id": "t4",
+     "workspace_id": "wr",
+     "agent": null,
+     "cwd": "/"
+    }
+   ]
+  },
+  "query": "~",
+  "home": "/Users/me"
+ },
+ {
+  "name": "find/home-only /etc/x",
+  "op": "findWorkspace",
+  "snapshot": {
+   "workspaces": [
+    {
+     "workspace_id": "wh",
+     "label": "~"
+    },
+    {
+     "workspace_id": "wr",
+     "label": "root"
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "t1"
+    },
+    {
+     "tab_id": "t2"
+    },
+    {
+     "tab_id": "t3"
+    },
+    {
+     "tab_id": "t4"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1",
+     "tab_id": "t1",
+     "workspace_id": "wh",
+     "agent": "claude",
+     "agent_status": "idle",
+     "cwd": "/Users/me"
+    },
+    {
+     "pane_id": "p4",
+     "tab_id": "t4",
+     "workspace_id": "wr",
+     "agent": null,
+     "cwd": "/"
+    }
+   ]
+  },
+  "query": "/etc/x",
+  "home": "/Users/me"
+ },
+ {
+  "name": "find/deepest ~/Developer/alma/src",
+  "op": "findWorkspace",
+  "snapshot": {
+   "workspaces": [
+    {
+     "workspace_id": "wh",
+     "label": "~"
+    },
+    {
+     "workspace_id": "wd",
+     "label": "Developer"
+    },
+    {
+     "workspace_id": "wa",
+     "label": "alma",
+     "worktree": {
+      "checkout_path": "/Users/me/Developer/alma"
+     }
+    },
+    {
+     "workspace_id": "wr",
+     "label": "root"
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "t1"
+    },
+    {
+     "tab_id": "t2"
+    },
+    {
+     "tab_id": "t3"
+    },
+    {
+     "tab_id": "t4"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1",
+     "tab_id": "t1",
+     "workspace_id": "wh",
+     "agent": "claude",
+     "agent_status": "idle",
+     "cwd": "/Users/me"
+    },
+    {
+     "pane_id": "p2",
+     "tab_id": "t2",
+     "workspace_id": "wd",
+     "agent": "claude",
+     "agent_status": "idle",
+     "cwd": "/Users/me/Developer"
+    },
+    {
+     "pane_id": "p3",
+     "tab_id": "t3",
+     "workspace_id": "wa",
+     "agent": "claude",
+     "agent_status": "idle",
+     "cwd": "/Users/me/Developer/alma"
+    },
+    {
+     "pane_id": "p4",
+     "tab_id": "t4",
+     "workspace_id": "wr",
+     "agent": null,
+     "cwd": "/"
+    }
+   ]
+  },
+  "query": "~/Developer/alma/src",
+  "home": "/Users/me"
+ },
+ {
+  "name": "find/deepest ~/Developer/blog",
+  "op": "findWorkspace",
+  "snapshot": {
+   "workspaces": [
+    {
+     "workspace_id": "wh",
+     "label": "~"
+    },
+    {
+     "workspace_id": "wd",
+     "label": "Developer"
+    },
+    {
+     "workspace_id": "wa",
+     "label": "alma",
+     "worktree": {
+      "checkout_path": "/Users/me/Developer/alma"
+     }
+    },
+    {
+     "workspace_id": "wr",
+     "label": "root"
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "t1"
+    },
+    {
+     "tab_id": "t2"
+    },
+    {
+     "tab_id": "t3"
+    },
+    {
+     "tab_id": "t4"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1",
+     "tab_id": "t1",
+     "workspace_id": "wh",
+     "agent": "claude",
+     "agent_status": "idle",
+     "cwd": "/Users/me"
+    },
+    {
+     "pane_id": "p2",
+     "tab_id": "t2",
+     "workspace_id": "wd",
+     "agent": "claude",
+     "agent_status": "idle",
+     "cwd": "/Users/me/Developer"
+    },
+    {
+     "pane_id": "p3",
+     "tab_id": "t3",
+     "workspace_id": "wa",
+     "agent": "claude",
+     "agent_status": "idle",
+     "cwd": "/Users/me/Developer/alma"
+    },
+    {
+     "pane_id": "p4",
+     "tab_id": "t4",
+     "workspace_id": "wr",
+     "agent": null,
+     "cwd": "/"
+    }
+   ]
+  },
+  "query": "~/Developer/blog",
+  "home": "/Users/me"
+ },
+ {
+  "name": "find/deepest ~/notes",
+  "op": "findWorkspace",
+  "snapshot": {
+   "workspaces": [
+    {
+     "workspace_id": "wh",
+     "label": "~"
+    },
+    {
+     "workspace_id": "wd",
+     "label": "Developer"
+    },
+    {
+     "workspace_id": "wa",
+     "label": "alma",
+     "worktree": {
+      "checkout_path": "/Users/me/Developer/alma"
+     }
+    },
+    {
+     "workspace_id": "wr",
+     "label": "root"
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "t1"
+    },
+    {
+     "tab_id": "t2"
+    },
+    {
+     "tab_id": "t3"
+    },
+    {
+     "tab_id": "t4"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1",
+     "tab_id": "t1",
+     "workspace_id": "wh",
+     "agent": "claude",
+     "agent_status": "idle",
+     "cwd": "/Users/me"
+    },
+    {
+     "pane_id": "p2",
+     "tab_id": "t2",
+     "workspace_id": "wd",
+     "agent": "claude",
+     "agent_status": "idle",
+     "cwd": "/Users/me/Developer"
+    },
+    {
+     "pane_id": "p3",
+     "tab_id": "t3",
+     "workspace_id": "wa",
+     "agent": "claude",
+     "agent_status": "idle",
+     "cwd": "/Users/me/Developer/alma"
+    },
+    {
+     "pane_id": "p4",
+     "tab_id": "t4",
+     "workspace_id": "wr",
+     "agent": null,
+     "cwd": "/"
+    }
+   ]
+  },
+  "query": "~/notes",
+  "home": "/Users/me"
+ },
+ {
+  "name": "find/deepest /Users/me/",
+  "op": "findWorkspace",
+  "snapshot": {
+   "workspaces": [
+    {
+     "workspace_id": "wh",
+     "label": "~"
+    },
+    {
+     "workspace_id": "wd",
+     "label": "Developer"
+    },
+    {
+     "workspace_id": "wa",
+     "label": "alma",
+     "worktree": {
+      "checkout_path": "/Users/me/Developer/alma"
+     }
+    },
+    {
+     "workspace_id": "wr",
+     "label": "root"
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "t1"
+    },
+    {
+     "tab_id": "t2"
+    },
+    {
+     "tab_id": "t3"
+    },
+    {
+     "tab_id": "t4"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1",
+     "tab_id": "t1",
+     "workspace_id": "wh",
+     "agent": "claude",
+     "agent_status": "idle",
+     "cwd": "/Users/me"
+    },
+    {
+     "pane_id": "p2",
+     "tab_id": "t2",
+     "workspace_id": "wd",
+     "agent": "claude",
+     "agent_status": "idle",
+     "cwd": "/Users/me/Developer"
+    },
+    {
+     "pane_id": "p3",
+     "tab_id": "t3",
+     "workspace_id": "wa",
+     "agent": "claude",
+     "agent_status": "idle",
+     "cwd": "/Users/me/Developer/alma"
+    },
+    {
+     "pane_id": "p4",
+     "tab_id": "t4",
+     "workspace_id": "wr",
+     "agent": null,
+     "cwd": "/"
+    }
+   ]
+  },
+  "query": "/Users/me/",
+  "home": "/Users/me"
  }
 ]

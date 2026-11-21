@@ -41,6 +41,7 @@ import { latestTurn, TurnTitles, type TurnSummarizer } from './turn-title';
 import { permissionPrompt } from './prompt';
 import { HerdrScreenStream } from './screen';
 import { launchUrl, openableUrl, openUrlHere } from './open-url';
+import { forgetOpened, markOpened, readOpened } from './opened';
 import { listWorkspaces, sendTask, taskLine, type TaskAgent } from './task';
 import {
     HerdrTaskWatches,
@@ -1228,6 +1229,8 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
     const svc = (service = new HerdrService(options));
     serviceOptions = options;
     const prs = new HerdrPRs();
+    // Workspaces `alma herdr new` opened itself (Go's task route adds to it too).
+    const openedFile = path.join(options.dataDir, 'opened-workspaces.json');
 
     app.get('/api/herdr/info', async (_req: Request, res: Response) => {
         const info: Record<string, unknown> = { online: svc.hub.isOnline(), host: macDisplayName() };
@@ -1394,6 +1397,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
                             svc.hub.kick();
                             setTimeout(r, ms);
                         }),
+                    opened: id => markOpened(openedFile, id),
                 },
                 {
                     text,
@@ -1421,6 +1425,39 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             // Not following a task it was handed: say why, so the caller can tell the user.
             const notFollowed = text.trim() && options.onTaskStopped ? followRefusal(thread, follower) : null;
             res.json({ result, line: taskLine(result), followed, ...(notFollowed ? { notFollowed } : {}) });
+        } catch (err) {
+            const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('herdr_unavailable', String(err));
+            res.status(e.code === 'herdr_unavailable' ? 502 : 200).json({ error: { code: e.code, message: e.message } });
+        }
+    });
+
+    // Closes a chat (`alma herdr close`): its tab, and the workspace too when
+    // `alma herdr new` opened that workspace and no other chat is left in it.
+    app.post('/api/herdr/close', async (req: Request, res: Response) => {
+        const b = (req.body ?? {}) as Record<string, unknown>;
+        const pane = typeof b.pane === 'string' ? b.pane.trim() : '';
+        if (!pane) return res.status(400).json({ error: { code: 'bad_request', message: 'expected {pane}' } });
+        if (!svc.hub.isOnline()) return res.status(502).json({ error: { code: 'herdr_unavailable', message: svc.hub.whyOffline() || 'herdr is not running' } });
+        try {
+            const ws = listWorkspaces(svc.hub.currentSnapshot()).find(w => w.chats.some(c => c.pane_id === pane));
+            const chat = ws?.chats.find(c => c.pane_id === pane);
+            if (!ws || !chat) return res.json({ error: { code: 'not_found', message: `no herdr chat ${pane}; run \`alma herdr chats\`` } });
+            const others = ws.chats.filter(c => c.tab_id !== chat.tab_id);
+            const ours = readOpened(openedFile).includes(ws.workspace_id);
+            if (ours && !others.length) {
+                await svc.call('workspace.close', { workspace_id: ws.workspace_id });
+                forgetOpened(openedFile, ws.workspace_id);
+            } else await svc.call('tab.close', { tab_id: chat.tab_id });
+            svc.hub.kick();
+            res.json({
+                ok: true,
+                pane_id: pane,
+                workspace_id: ws.workspace_id,
+                workspace: ws.label,
+                closed_workspace: ours && !others.length,
+                // Why the workspace stays, when it does.
+                kept: ours && !others.length ? null : ours ? 'other_chats' : 'not_opened_by_new',
+            });
         } catch (err) {
             const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('herdr_unavailable', String(err));
             res.status(e.code === 'herdr_unavailable' ? 502 : 200).json({ error: { code: e.code, message: e.message } });

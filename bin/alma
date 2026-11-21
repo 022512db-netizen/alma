@@ -748,6 +748,7 @@ Usage:
   alma herdr new --workspace W|--cwd D [--agent claude|codex|pi] [--title T] [<task>]   Open a new coding chat and send it the task (no task: just open it)
   alma herdr send --pane P <task>      Continue a free chat with the task
   alma herdr answer --pane P --option N [--text T] | --submit   Answer the choice waiting on a chat's screen
+  alma herdr close --pane P            Close a chat; and its workspace too when alma herdr new opened it and no other chat is left there
   alma herdr follow --pane P <task> | --stop   Follow a chat until its task is done (personal agent), or stop following it
   alma herdr run --pane P "<cmd>" [--wait S]   Type a command into a pane's terminal and press Enter (a shell with no agent too)
   alma herdr keys --pane P <key>...    Press keys in a pane (ctrl+c, enter, escape, up, tab)
@@ -5032,6 +5033,28 @@ Environment:
             }
             return;
         }
+        if (sub === 'close') {
+            const pane = flag('--pane') ?? flag('-p');
+            if (!pane) {
+                console.error('Usage: alma herdr close --pane <pane id>   (close the chat; and its workspace, when alma herdr new opened it and nothing else is left there)');
+                process.exit(1);
+            }
+            const o = await api('POST', `${hp}/close`, { pane });
+            if (o.error) {
+                console.error(`Error: ${o.error.message} (${o.error.code})`);
+                process.exit(1);
+            }
+            if (o.closed_workspace) console.log(`✅ Closed ${pane} and its workspace "${o.workspace}"`);
+            else {
+                console.log(`✅ Closed ${pane}`);
+                console.log(
+                    o.kept === 'other_chats'
+                        ? `The workspace "${o.workspace}" stays open: other chats are still in it.`
+                        : `The workspace "${o.workspace}" stays open: alma herdr new didn't open it.`
+                );
+            }
+            return;
+        }
         if (sub === 'follow') {
             const pane = flag('--pane') ?? flag('-p');
             const project = flag('--project');
@@ -5112,7 +5135,7 @@ Environment:
             } else console.log(`Its output: alma herdr read --pane ${pane}${computer ? ` --computer ${computer.id}` : ''}`);
             return;
         }
-        console.error(`Unknown: alma herdr ${sub}. Try: alma herdr computers | workspaces | chats [workspace] | new | send | answer | follow | run | keys | read  (--computer <name> runs it on another computer)`);
+        console.error(`Unknown: alma herdr ${sub}. Try: alma herdr computers | workspaces | chats [workspace] | new | send | answer | close | follow | run | keys | read  (--computer <name> runs it on another computer)`);
         process.exit(1);
     }
 

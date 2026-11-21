@@ -165,3 +165,19 @@
 {"name":"checks/state-number","out":"pending"}
 {"name":"checks/completed-bare","out":"failure"}
 {"name":"checks/mixed","out":"pending"}
+{"name":"trust/claude21","out":"Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source"}
+{"name":"parse/claude21_trust","out":{"question":"Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source","options":[{"number":"1","label":"No, exit","selected":true,"checked":null},{"number":"2","label":"Yes, I trust this folder","selected":false,"checked":null}],"context":null,"submit":null,"cursor":0}}
+{"name":"parse/claude21_trust_moved","out":{"question":"Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source","options":[{"number":"1","label":"No, exit","selected":false,"checked":null},{"number":"2","label":"Yes, I trust this folder","selected":true,"checked":null}],"context":null,"submit":null,"cursor":1}}
+{"name":"parse/claude21_trust_blind","out":null}
+{"name":"parse/yes_no_reply","out":null}
+{"name":"trust/yes_no_reply","out":null}
+{"name":"answer/claude21_trust/2","out":[{"keys":["down","enter"]}]}
+{"name":"answer/claude21_trust/1","out":[{"keys":["enter"]}]}
+{"name":"answer/claude21_trust_moved/1","out":[{"keys":["up","enter"]}]}
+{"name":"find/home-only ~/Developer/alma","out":null}
+{"name":"find/home-only ~","out":"wh"}
+{"name":"find/home-only /etc/x","out":null}
+{"name":"find/deepest ~/Developer/alma/src","out":"wa"}
+{"name":"find/deepest ~/Developer/blog","out":"wd"}
+{"name":"find/deepest ~/notes","out":null}
+{"name":"find/deepest /Users/me/","out":"wh"}

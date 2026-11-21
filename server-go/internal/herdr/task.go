@@ -298,7 +298,8 @@ var lookupHome = func() (string, bool) { return os.LookupEnv("HOME") }
 var tildeRe = regexp.MustCompile(`^~(/|$)`)
 
 // findWorkspace is a workspace by id, then label, then the folder its code
-// is in (or one inside it), then the only label containing the query.
+// is in (or the deepest one holding it, never home or /), then the only
+// label containing the query.
 // ok is false when the port can't tell what JavaScript would find.
 func findWorkspace(all []workspaceSummary, query string) (*workspaceSummary, bool) {
 	q := jsTrim(query)
@@ -342,10 +343,20 @@ func findWorkspace(all []workspaceSummary, query string) (*workspaceSummary, boo
 			return &all[i], true
 		}
 	}
+	// The deepest folder holding it; home and / hold everything, so they
+	// only match themselves.
+	holding := -1
 	for i := range all {
-		if all[i].folder != "" && strings.HasPrefix(dir, all[i].folder+"/") {
-			return &all[i], true
+		f := all[i].folder
+		if f == "" || f == "/" || f == trimSlash(home) || !strings.HasPrefix(dir, f+"/") {
+			continue
 		}
+		if holding < 0 || len(f) > len(all[holding].folder) {
+			holding = i
+		}
+	}
+	if holding >= 0 {
+		return &all[holding], true
 	}
 	var partial []int
 	for i := range all {
@@ -492,6 +503,21 @@ func (h *hubSession) screenText(pane string) (string, error) {
 	return t, nil
 }
 
+var trustYesLabelRe = regexp.MustCompile(`^Yes\b`)
+
+// trustYes is the number of a trust screen's Yes: 1, except where it comes
+// after No (Claude Code 2.1's "❯ No, exit / Yes, I trust this folder").
+func trustYes(screen string) int {
+	if p := parsePrompt(screen); p != nil {
+		for i, o := range p.options {
+			if trustYesLabelRe.MatchString(o.label) {
+				return i + 1
+			}
+		}
+	}
+	return 1
+}
+
 func (h *hubSession) failIfTrustPrompt(pane string) error {
 	screen, err := h.screenText(pane)
 	if err != nil {
@@ -502,7 +528,7 @@ func (h *hubSession) failIfTrustPrompt(pane string) error {
 		return nil
 	}
 	return rpcErr("agent_blocked", "the new chat "+pane+" is waiting on the user at \""+q+"\", so the task was not sent. "+
-		"Ask the user whether to trust that folder; then `alma herdr answer --pane "+pane+" --option 1` and `alma herdr send --pane "+pane+" \"<task>\"`")
+		"Ask the user whether to trust that folder; then `alma herdr answer --pane "+pane+" --option "+strconv.Itoa(trustYes(screen))+"` and `alma herdr send --pane "+pane+" \"<task>\"`")
 }
 
 func (h *hubSession) paste(pane, text string) error {
@@ -656,6 +682,22 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 		return res, nil
 	}
 
+	// `~/code` from a caller on another computer (alma herdr --computer)
+	// is this computer's home; herdr takes no ~.
+	if tildeRe.MatchString(req.cwd) {
+		home, _ := lookupHome()
+		if home == "" {
+			home = os.Getenv("USERPROFILE")
+		}
+		if home == "" {
+			home = "~"
+		}
+		if strings.Contains(home, "$") {
+			return nil, errHubDefer // a replacement pattern
+		}
+		req.cwd = home + req.cwd[1:]
+	}
+
 	var ws *workspaceSummary
 	switch {
 	case req.workspace != "":
@@ -723,6 +765,32 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 	if pane == "" {
 		return nil, rpcErr("open_failed", "herdr opened no pane for the new chat")
 	}
+	// Remembered before the agent starts: a trust screen ends the task with
+	// an error, and the workspace is still ours (task.ts's remember).
+	remembered := false
+	remember := func(id string) {
+		if ws != nil || remembered || id == "" {
+			return
+		}
+		remembered = true
+		h.s.markOpened(id)
+	}
+	if ws == nil {
+		id := workspaceID
+		if id == "" {
+			if raw, err := h.snapshot(); err == nil {
+				if s, ok := parseSnap(raw); ok {
+					for j := range s.panes {
+						if s.panes[j].id == pane {
+							id = s.panes[j].workspace
+							break
+						}
+					}
+				}
+			}
+		}
+		remember(id)
+	}
 
 	name, err := h.startAgent(pane, agent)
 	if err != nil {
@@ -763,6 +831,7 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 			h.taskSleep(100)
 		}
 	}
+	remember(workspaceID)
 	if tabID != nil && *tabID != "" && title != "" {
 		p := jsonx.NewObject()
 		p.Set("tab_id", *tabID)

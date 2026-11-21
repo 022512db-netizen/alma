@@ -119,7 +119,7 @@ export function parsePrompt(screen: string): PendingPrompt | null {
         if (current.length >= 2) best = { start, options: current, submit };
     });
     const found = best as { start: number; options: PromptOption[]; submit: Submit | null } | null;
-    if (!found) return null;
+    if (!found) return trustChoice(lines);
     const above = lines.slice(0, found.start);
     const question = [...above].reverse().find(l => l !== '' && ![...l].every(c => '─━═╭╮╰╯'.includes(c))) ?? null;
     const prompt: PendingPrompt = { question, options: found.options, context: null, submit: null, cursor: null };
@@ -132,6 +132,33 @@ export function parsePrompt(screen: string): PendingPrompt | null {
         if (i >= 0) prompt.cursor = rowOfOption(prompt, i);
     }
     return prompt;
+}
+
+const TRUST_OPTION = /^([❯›>]\s*)?((?:Yes|No)\b.*)$/u;
+
+/**
+ * Claude Code's "Do you trust this folder?" screen, whose two choices have
+ * no numbers ("❯ No, exit" above "Yes, I trust this folder"): numbered here
+ * in screen order, so `alma herdr answer --option` can pick one. Only with a
+ * question about trusting a folder above, a Yes and a No, and the cursor on one.
+ */
+function trustChoice(lines: string[]): PendingPrompt | null {
+    let end = lines.length - 1;
+    while (end >= 0 && !TRUST_OPTION.test(lines[end])) end--;
+    let start = end;
+    while (start > 0 && TRUST_OPTION.test(lines[start - 1])) start--;
+    if (end < 0 || end - start < 1) return null;
+    const options: PromptOption[] = lines.slice(start, end + 1).map((l, i) => {
+        const m = TRUST_OPTION.exec(l)!;
+        return { number: String(i + 1), label: m[2], selected: m[1] !== undefined, checked: null };
+    });
+    if (!options.some(o => o.label.startsWith('Yes')) || !options.some(o => o.label.startsWith('No'))) return null;
+    const cursor = options.findIndex(o => o.selected);
+    if (cursor < 0) return null;
+    const asks = lines.slice(0, start).filter(l => /\btrust\b/i.test(l) && /\b(folder|files|directory|contents|project|workspace)\b/i.test(l));
+    if (!asks.length) return null;
+    const question = [...asks].reverse().find(l => l.includes('?')) ?? asks[asks.length - 1];
+    return { question, options, context: null, submit: null, cursor };
 }
 
 /** The panel between the rule above the question and the question. */

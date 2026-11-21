@@ -5,6 +5,8 @@
  * whether the push gets Allow/Deny buttons and what screen it was made on,
  * so the phone can check the question is still there before it answers.
  */
+import { parsePrompt } from '../../src/lib/herdr/prompt';
+
 export interface HerdrPermissionPrompt {
     question: string;
     /** The bottom of the screen the question was read from. */
@@ -46,13 +48,18 @@ export function permissionPrompt(screen: string): HerdrPermissionPrompt | null {
  * A "do you trust this folder?" screen, which an agent shows the first time
  * it opens in a folder (Claude Code: "Is this a project you created or one
  * you trust? ❯ 1. Yes, I trust this folder  2. No, exit"; Codex: "Do you
- * trust the contents of this directory? › 1. Yes, continue  2. No, quit").
+ * trust the contents of this directory? › 1. Yes, continue  2. No, quit";
+ * Claude Code 2.1: "… one you trust? ❯ No, exit  Yes, I trust this folder",
+ * with no numbers and No first).
  * Until someone answers it the agent takes no task, and typing a task into
  * it (Esc, Enter) answers it: "No" exits the agent. Returns its question.
  */
 export function trustPrompt(screen: string): string | null {
     const rows = screen.split(/\r?\n/).map(l => inner(l.replace(/\s+$/, '')));
-    if (!rows.some(r => /^(?:[❯›>]\s*)?1\.\s+Yes\b/.test(r))) return null;
+    const numbered = rows.some(r => /^(?:[❯›>]\s*)?1\.\s+Yes\b/.test(r));
+    // Unnumbered rows count only as a choice with a cursor on it: a reply's
+    // "Yes, …" lines are not one.
+    if (!numbered && !parsePrompt(screen)?.options.some(o => /^Yes\b/.test(o.label))) return null;
     const asks = rows.filter(r => /\btrust\b/i.test(r) && /\b(folder|files|directory|contents|project|workspace)\b/i.test(r));
     if (!asks.length) return null;
     return asks.find(r => r.includes('?')) ?? asks[0];

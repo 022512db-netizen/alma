@@ -71,7 +71,7 @@ alma herdr new --computer "Home PC" --workspace game --title "Bake lightmaps" "�
 alma herdr new --computer "Home PC" --cwd '~/code/game' "…"
 ```
 
-- Add `--computer <name>` to every command for that chat (`chats`, `new`, `send`, `answer`); a name, a unique part of one, or the id. Without it you are on this computer, where pane ids mean other chats.
+- Add `--computer <name>` to every command for that chat (`chats`, `new`, `send`, `answer`, `close`); `~` in `--cwd` is that computer's home; a name, a unique part of one, or the id. Without it you are on this computer, where pane ids mean other chats.
 - Its folders are its own: find the workspace with `alma herdr workspaces --computer …` first, and quote a `~` path (`'~/code/game'`) so it is that computer's home.
 - The task goes alone: the agent there can't read this conversation's files or this computer's disk. Put what it needs in the task text, or point it at the repo it can pull.
 - A computer that isn't connected yet is dialled on the first call. If it can't be reached, say so in a line and offer to run it here; don't retry in a loop.
@@ -88,6 +88,16 @@ alma herdr answer --pane w2:p31 --submit                        # a multiple-cho
 ```
 
 It refuses when nothing waits on the screen, and prints what still waits after it answered. A chat that ended its turn on a question in its reply (`done` or `idle`) is answered with `alma herdr send --pane <pane> "<answer>"`.
+
+A new chat in a folder its agent hasn't opened before stops on a "Do you trust this folder?" screen, and `alma herdr new` says so with the `answer` command that picks Yes (the option number differs between agents: Claude Code lists "No, exit" first). Ask the user whether to trust that folder unless they already said to work there; then answer, and `send` the task.
+
+## Closing a chat
+
+```bash
+alma herdr close --pane w2:p31
+```
+
+Closes the chat's tab. When `alma herdr new` opened the workspace itself (`--cwd` had none) and no other chat is left in it, the workspace closes too; a workspace the user already had stays open. Close only chats you opened for a task that is over, or that the user asked to close.
 
 ## A pane's terminal itself
 

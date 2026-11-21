@@ -9,6 +9,7 @@
  * that chat.
  */
 import { HerdrRpcError } from './client';
+import { parsePrompt } from '../../src/lib/herdr/prompt';
 import { trustPrompt } from './prompt';
 
 export type TaskAgent = 'claude' | 'codex' | 'pi';
@@ -17,6 +18,8 @@ export interface TaskDeps {
     call(method: string, params: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
     snapshot(): unknown;
     sleep(ms: number): Promise<void>;
+    /** A workspace this task opened itself (none was open for the folder), for `alma herdr close`. */
+    opened?(workspaceId: string): void;
 }
 
 interface SnapWorkspace {
@@ -128,17 +131,27 @@ export function listWorkspaces(snapshot: unknown): WorkspaceSummary[] {
     }));
 }
 
-/** A workspace by id, then label, then the folder its code is in (or one inside it). */
+/**
+ * A workspace by id, then label, then the folder its code is in (or the
+ * deepest one holding it). A workspace opened at home or at `/` holds every
+ * folder, so it only matches itself: `--cwd ~/code/app` opens a workspace
+ * there rather than a chat in `~`.
+ */
 export function findWorkspace(all: WorkspaceSummary[], query: string): WorkspaceSummary | undefined {
     const q = query.trim();
     if (!q) return undefined;
     const lower = q.toLowerCase();
-    const dir = trimSlash(q.replace(/^~(?=\/|$)/, process.env.HOME ?? '~'));
+    const home = process.env.HOME ?? '~';
+    const dir = trimSlash(q.replace(/^~(?=\/|$)/, home));
+    const broad = (f: string) => f === '/' || f === trimSlash(home);
+    const holding = all
+        .filter(w => w.folder && !broad(w.folder) && dir.startsWith(`${w.folder}/`))
+        .reduce<WorkspaceSummary | undefined>((best, w) => (!best || w.folder!.length > best.folder!.length ? w : best), undefined);
     return (
         all.find(w => w.workspace_id === q) ??
         all.find(w => w.label.toLowerCase() === lower) ??
         all.find(w => w.folder === dir) ??
-        all.find(w => w.folder && dir.startsWith(`${w.folder}/`)) ??
+        holding ??
         (() => {
             const partial = all.filter(w => w.label.toLowerCase().includes(lower));
             return partial.length === 1 ? partial[0] : undefined;
@@ -174,6 +187,12 @@ async function paste(deps: TaskDeps, pane: string, text: string): Promise<void> 
 
 const PROMPT_SETTLE_MS = 60_000;
 
+/** The number of a trust screen's Yes: 1, except where it comes after No (Claude Code 2.1's "❯ No, exit / Yes, I trust this folder"). */
+export function trustYes(screen: string): number {
+    const i = parsePrompt(screen)?.options.findIndex(o => /^Yes\b/.test(o.label)) ?? -1;
+    return i >= 0 ? i + 1 : 1;
+}
+
 async function screenText(deps: TaskDeps, pane: string): Promise<string> {
     try {
         const r = (await deps.call('pane.read', { pane_id: pane, source: 'visible', format: 'text' }, 3_000)) as { read?: { text?: string } } | null;
@@ -189,12 +208,13 @@ async function screenText(deps: TaskDeps, pane: string): Promise<string> {
  * exits). Say so, naming the pane, instead of reporting a started chat.
  */
 async function failIfTrustPrompt(deps: TaskDeps, pane: string): Promise<void> {
-    const question = trustPrompt(await screenText(deps, pane));
+    const screen = await screenText(deps, pane);
+    const question = trustPrompt(screen);
     if (!question) return;
     throw new HerdrRpcError(
         'agent_blocked',
         `the new chat ${pane} is waiting on the user at "${question}", so the task was not sent. ` +
-            `Ask the user whether to trust that folder; then \`alma herdr answer --pane ${pane} --option 1\` and \`alma herdr send --pane ${pane} "<task>"\``
+            `Ask the user whether to trust that folder; then \`alma herdr answer --pane ${pane} --option ${trustYes(screen)}\` and \`alma herdr send --pane ${pane} "<task>"\``
     );
 }
 
@@ -302,6 +322,18 @@ export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskRe
         workspaceId = ((made as { workspace?: { workspace_id?: string } })?.workspace?.workspace_id as string) ?? '';
     }
     if (!pane) throw new HerdrRpcError('open_failed', 'herdr opened no pane for the new chat');
+    // Remembered before the agent starts: a trust screen ends the task with an error, and the workspace is still ours.
+    let remembered = false;
+    const remember = (id: string | undefined) => {
+        if (ws || remembered || !id) return;
+        remembered = true;
+        try {
+            deps.opened?.(id);
+        } catch (err) {
+            console.warn('[herdr] remember opened workspace:', err instanceof Error ? err.message : err);
+        }
+    };
+    remember(workspaceId || (snap(deps).panes ?? []).find(p => p.pane_id === pane)?.workspace_id);
 
     const name = await startAgent(deps, pane, agent);
     if (text) await prompt(deps, name ?? pane, pane, text, true);
@@ -315,6 +347,7 @@ export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskRe
             if (!workspaceId) workspaceId = found.workspace_id;
         } else await deps.sleep(100);
     }
+    remember(workspaceId);
     if (tabId && req.title?.trim()) {
         await deps.call('tab.rename', { tab_id: tabId, label: req.title.trim().slice(0, 60) }).catch(() => {});
     }

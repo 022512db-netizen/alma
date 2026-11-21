@@ -465,7 +465,7 @@ func parsePrompt(screen string) *pendingPrompt {
 		}
 	}
 	if best == nil {
-		return nil
+		return trustChoice(lines)
 	}
 	above := lines[:best.start]
 	p := &pendingPrompt{options: best.options}
@@ -660,6 +660,59 @@ func inner(line string) string {
 	return jsTrim(line)
 }
 
+var trustOptionRe = regexp.MustCompile(`^([❯›>]` + jsS + `*)?((?:Yes|No)\b` + jsDot + `*)$`)
+
+// trustChoice is Claude Code's "Do you trust this folder?" screen, whose
+// two choices have no numbers ("❯ No, exit" above "Yes, I trust this
+// folder"), numbered in screen order; nil unless a question about trusting
+// a folder is above, there is a Yes and a No, and the cursor is on one.
+func trustChoice(lines []string) *pendingPrompt {
+	end := len(lines) - 1
+	for end >= 0 && !trustOptionRe.MatchString(lines[end]) {
+		end--
+	}
+	start := end
+	for start > 0 && trustOptionRe.MatchString(lines[start-1]) {
+		start--
+	}
+	if end < 0 || end-start < 1 {
+		return nil
+	}
+	var options []promptOption
+	yes, no, cursor := false, false, -1
+	for i, l := range lines[start : end+1] {
+		m := trustOptionRe.FindStringSubmatchIndex(l)
+		label := l[m[4]:m[5]]
+		yes = yes || strings.HasPrefix(label, "Yes")
+		no = no || strings.HasPrefix(label, "No")
+		if m[2] >= 0 && cursor < 0 {
+			cursor = i
+		}
+		options = append(options, promptOption{number: strconv.Itoa(i + 1), label: label, selected: m[2] >= 0})
+	}
+	if !yes || !no || cursor < 0 {
+		return nil
+	}
+	var asks []string
+	for _, l := range lines[:start] {
+		lr := asciiLower(l)
+		if trustWordRe.MatchString(lr) && trustWhatRe.MatchString(lr) {
+			asks = append(asks, l)
+		}
+	}
+	if len(asks) == 0 {
+		return nil
+	}
+	q := asks[len(asks)-1]
+	for i := len(asks) - 1; i >= 0; i-- {
+		if strings.Contains(asks[i], "?") {
+			q = asks[i]
+			break
+		}
+	}
+	return &pendingPrompt{question: &q, options: options, cursor: &cursor}
+}
+
 var (
 	trustYesRe  = regexp.MustCompile(`^(?:[❯›>]` + jsS + `*)?1\.` + jsS + `+Yes\b`)
 	trustWordRe = regexp.MustCompile(`\btrust\b`)
@@ -679,6 +732,18 @@ func trustPrompt(screen string) string {
 		if trustYesRe.MatchString(r) {
 			yes = true
 			break
+		}
+	}
+	// Unnumbered rows count only as a choice with a cursor on it: a reply's
+	// "Yes, …" lines are not one.
+	if !yes {
+		if p := parsePrompt(screen); p != nil {
+			for _, o := range p.options {
+				if trustYesLabelRe.MatchString(o.label) {
+					yes = true
+					break
+				}
+			}
 		}
 	}
 	if !yes {

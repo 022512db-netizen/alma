@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HerdrRpcError } from './client';
-import { findWorkspace, listWorkspaces, sendTask, taskLine, type TaskDeps } from './task';
+import { findWorkspace, listWorkspaces, sendTask, taskLine, trustYes, type TaskDeps } from './task';
 
 function snapshot() {
     return {
@@ -182,6 +182,43 @@ describe('sendTask', () => {
         expect(methods).not.toContain('agent.prompt');
         expect(methods).not.toContain('pane.send_text');
         expect(methods).not.toContain('pane.send_keys');
+    });
+
+    it("names the Yes option of Claude Code 2.1's trust screen, which lists No first", async () => {
+        const screen = [
+            ' Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source',
+            " project, or work from your team). If not, take a moment to review what's in this folder first.",
+            '',
+            ' ❯ No, exit',
+            '   Yes, I trust this folder',
+            '',
+            ' Enter to confirm · Esc to cancel',
+        ].join('\n');
+        expect(trustYes(screen)).toBe(2);
+        expect(trustYes('Do you trust this folder?\n❯ 1. Yes, I trust this folder\n  2. No, exit')).toBe(1);
+        const { deps } = fakeDeps({ notReadyTimes: 1_000, screen });
+        await expect(sendTask(deps, { text: 'add rss', cwd: '/Users/me/code/blog' })).rejects.toMatchObject({
+            code: 'agent_blocked',
+            message: expect.stringContaining('--option 2'),
+        });
+    });
+
+    it('remembers a workspace it opened, and never one the user had', async () => {
+        const opened: string[] = [];
+        const a = fakeDeps();
+        await sendTask({ ...a.deps, opened: id => opened.push(id) }, { text: 'add rss', cwd: '/Users/me/code/blog' });
+        const b = fakeDeps();
+        await sendTask({ ...b.deps, opened: id => opened.push(id) }, { text: 'x', cwd: '/Users/me/code/alma' });
+        expect(opened).toEqual(['w7']);
+    });
+
+    it('a home-folder workspace does not take a folder under home', () => {
+        const snap = snapshot();
+        snap.workspaces.push({ workspace_id: 'w9', label: '~', worktree: null });
+        snap.panes.push({ pane_id: 'w9:p1', workspace_id: 'w9', tab_id: 'w9:t1', cwd: process.env.HOME ?? '~' });
+        const all = listWorkspaces(snap);
+        expect(findWorkspace(all, '~/Developer/alma')).toBeUndefined();
+        expect(findWorkspace(all, '~')?.workspace_id).toBe('w9');
     });
 
     it('says where the task should go when it was not told', async () => {
