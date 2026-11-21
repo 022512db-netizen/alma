@@ -1,0 +1,261 @@
+package threads
+
+// Request build R7b1 (PLAN.md "R7b"): a Go turn's three pre-turn analyses —
+// auto tool selection, the memory retrieval, auto skill selection — are
+// asked of Go in one frame on the bridge socket instead of one Node→Go HTTP
+// call each (/__alma_go/tool-analysis, /memory-retrieval, /skill-analysis).
+// Node's prepareTurnRequest sends
+//
+//	{"type":"__alma_go","op":"turn_analyses","reqId":"…","threadId":"…",
+//	 "tools"?:<tool-analysis body>,"memory"?:<memory-retrieval body>,
+//	 "skills"?:<skill-analysis body>}
+//
+// with a section for each analysis Go runs (Node keeps a plugin tool model,
+// and an analysis it does not run at all, to itself). Go runs them in
+// parallel, pushes each one's progress as Node's broadcast
+// (tool_analysis_progress {threadId, stage, message, selectedTools?},
+// memory_retrieval_progress {…, retrievedMemories?}, skill_analysis_progress
+// {…, selectedSkills?}), caps each at 30 s as prepareTurnRequest's
+// PRE_TURN_ANALYSIS_TIMEOUT_MS does (its "… timed out" broadcast), and
+// answers, after all of those broadcasts,
+//
+//	{"type":"__alma_go","op":"turn_analyses_done","reqId":"…",
+//	 "<section>":{"result":…}|{"fallback":"…"}|{"timeout":true}, …}
+//
+// A fallback: Go did not run it, Node does (as after the HTTP calls' fallback).
+
+import (
+	"context"
+	"encoding/json"
+	"log"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// TurnAnalysesEnv tells the Node child Go runs a Go turn's analyses (turn_analyses).
+const TurnAnalysesEnv = "ALMA_GO_TURN_ANALYSES"
+
+// TurnAnalysesEnabled: R7b1's kill switch is ALMA_NODE_GEN_ANALYSES=1 (and
+// ALMA_NODE_GEN_OWNER / ALMA_NODE_GEN_REGISTRY, which keep the whole
+// generation Node's).
+func TurnAnalysesEnabled() bool {
+	return os.Getenv("ALMA_NODE_GEN_ANALYSES") != "1" && os.Getenv("ALMA_NODE_GEN_OWNER") != "1" &&
+		os.Getenv("ALMA_NODE_GEN_REGISTRY") != "1"
+}
+
+// TurnAnalysesChildEnv sets TurnAnalysesEnv=1 when Go streams turns and R7b1 is on.
+func TurnAnalysesChildEnv(env []string, goTurns bool) []string {
+	out := env[:0:0]
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, TurnAnalysesEnv+"=") {
+			out = append(out, kv)
+		}
+	}
+	if goTurns && TurnAnalysesEnabled() {
+		out = append(out, TurnAnalysesEnv+"=1")
+	}
+	return out
+}
+
+// AnalysisRunner runs one analysis of a request body and emits its NDJSON
+// events (toolanalysis.Bridge.Run / RunSkills, memories.Service.RunRetrieval).
+type AnalysisRunner func(ctx context.Context, raw []byte, emit func(*jsonx.Object))
+
+// TurnAnalyses are the runners of turn_analyses' sections; a nil one is a fallback.
+type TurnAnalyses struct {
+	Tools, Memory, Skills AnalysisRunner
+}
+
+// analysisSection is one turn_analyses section: its broadcast, the progress
+// list it carries and the timeout message.
+type analysisSection struct {
+	key, broadcast, list, timedOut string
+}
+
+var analysisSections = []analysisSection{
+	{"tools", "tool_analysis_progress", "selectedTools", "Tool analysis timed out"},
+	{"memory", "memory_retrieval_progress", "retrievedMemories", "Memory retrieval timed out"},
+	{"skills", "skill_analysis_progress", "selectedSkills", "Skill analysis timed out"},
+}
+
+// preTurnAnalysisTimeout is PRE_TURN_ANALYSIS_TIMEOUT_MS; tests shorten it.
+var preTurnAnalysisTimeout = 30 * time.Second
+
+func (a *TurnAnalyses) runner(key string) AnalysisRunner {
+	switch key {
+	case "tools":
+		return a.Tools
+	case "memory":
+		return a.Memory
+	case "skills":
+		return a.Skills
+	}
+	return nil
+}
+
+// onTurnAnalyses runs one turn_analyses off the upstream read goroutine.
+func (s *Service) onTurnAnalyses(msg []byte) {
+	v, err := jsonx.Parse(msg)
+	in, ok := jsonx.AsObject(v)
+	reqID, _ := in.Val("reqId").(string)
+	threadID, _ := in.Val("threadId").(string)
+	if err != nil || !ok || reqID == "" || threadID == "" {
+		log.Printf("[turn-analyses] bad turn_analyses frame: %v", err)
+		return
+	}
+	go func() {
+		out := s.runTurnAnalyses(threadID, in, func(ctx context.Context, typ string, data *jsonx.Object) error {
+			// The envelope is a struct (encoding/json), which writes a
+			// *jsonx.Object as {}: hand it the jsonx text.
+			return s.Broadcast(ctx, typ, json.RawMessage(jsonx.Marshal(data)), nil)
+		})
+		frame := jsonx.NewObject()
+		frame.Set("type", "__alma_go")
+		frame.Set("op", "turn_analyses_done")
+		frame.Set("reqId", reqID)
+		for _, k := range out.Keys() {
+			frame.Set(k, out.Val(k))
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), rowInsertTimeout)
+		defer cancel()
+		if err := s.Channel.SendUpstream(ctx, jsonx.Marshal(frame)); err != nil {
+			log.Printf("[turn-analyses] turn_analyses_done %s: %v", reqID, err)
+		}
+	}()
+}
+
+// runTurnAnalyses runs in's sections in parallel, pushing their progress,
+// and returns each one's answer once all have one.
+func (s *Service) runTurnAnalyses(threadID string, in *jsonx.Object, push func(ctx context.Context, typ string, data *jsonx.Object) error) *jsonx.Object {
+	type answer struct {
+		key string
+		val *jsonx.Object
+	}
+	var (
+		wg      sync.WaitGroup
+		pushMu  sync.Mutex // one section's broadcasts stay in order
+		answers = make([]answer, 0, len(analysisSections))
+		ansMu   sync.Mutex
+		ran     []string
+	)
+	for _, sec := range analysisSections {
+		body := in.Val(sec.key)
+		if body == nil {
+			continue
+		}
+		ran = append(ran, sec.key)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			val := s.runAnalysisSection(threadID, sec, body, &pushMu, push)
+			ansMu.Lock()
+			answers = append(answers, answer{sec.key, val})
+			ansMu.Unlock()
+		}()
+	}
+	wg.Wait()
+	out := jsonx.NewObject()
+	for _, sec := range analysisSections { // a fixed key order
+		for _, a := range answers {
+			if a.key == sec.key {
+				out.Set(a.key, a.val)
+			}
+		}
+	}
+	log.Printf("[turn-analyses] %s analyzed in Go %v", threadID, ran)
+	return out
+}
+
+// runAnalysisSection runs one section under the pre-turn cap.
+func (s *Service) runAnalysisSection(threadID string, sec analysisSection, body any, pushMu *sync.Mutex, push func(ctx context.Context, typ string, data *jsonx.Object) error) *jsonx.Object {
+	answer := func(k string, v any) *jsonx.Object {
+		o := jsonx.NewObject()
+		o.Set(k, v)
+		return o
+	}
+	var run AnalysisRunner
+	if s.Analyses != nil {
+		run = s.Analyses.runner(sec.key)
+	}
+	if run == nil {
+		return answer("fallback", "off")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var (
+		mu       sync.Mutex
+		timedOut bool
+		final    *jsonx.Object
+	)
+	broadcast := func(data *jsonx.Object) {
+		pctx, pcancel := context.WithTimeout(context.Background(), rowInsertTimeout)
+		defer pcancel()
+		if err := push(pctx, sec.broadcast, data); err != nil {
+			log.Printf("[turn-analyses] %s %s: %v", threadID, sec.broadcast, err)
+		}
+	}
+	emit := func(ev *jsonx.Object) {
+		mu.Lock()
+		defer mu.Unlock()
+		if timedOut || final != nil {
+			return
+		}
+		switch ev.Val("type") {
+		case "progress":
+			data := jsonx.NewObject()
+			data.Set("threadId", threadID)
+			data.Set("stage", ev.Val("stage"))
+			data.Set("message", ev.Val("message"))
+			if l := ev.Val(sec.list); l != nil {
+				data.Set(sec.list, l)
+			}
+			pushMu.Lock()
+			broadcast(data)
+			pushMu.Unlock()
+		case "result":
+			final = answer("result", ev.Val("result"))
+		case "fallback":
+			reason, _ := ev.Val("reason").(string)
+			final = answer("fallback", reason)
+		}
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		run(ctx, jsonx.Marshal(body), emit)
+	}()
+	timer := time.NewTimer(preTurnAnalysisTimeout)
+	defer timer.Stop()
+	select {
+	case <-done:
+		mu.Lock()
+		defer mu.Unlock()
+		if final == nil { // ended with neither: Node's would have thrown (→ null)
+			return answer("fallback", "no result")
+		}
+		return final
+	case <-timer.C:
+		mu.Lock()
+		if final != nil { // it answered as the cap fired
+			f := final
+			mu.Unlock()
+			return f
+		}
+		timedOut = true
+		mu.Unlock()
+		log.Printf("[turn-analyses] %s: %s timed out after %s, continuing without it", threadID, sec.key, preTurnAnalysisTimeout)
+		data := jsonx.NewObject()
+		data.Set("threadId", threadID)
+		data.Set("stage", "ready")
+		data.Set("message", sec.timedOut)
+		data.Set(sec.list, []any{})
+		pushMu.Lock()
+		broadcast(data)
+		pushMu.Unlock()
+		return answer("timeout", true)
+	}
+}

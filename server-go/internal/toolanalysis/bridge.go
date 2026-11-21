@@ -15,6 +15,7 @@ package toolanalysis
 // one Go does not send); Node then reports its own stages again.
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -78,10 +79,9 @@ type bridgeRequest struct {
 
 // ServeHTTP runs one analysis.
 func (b *Bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	var req bridgeRequest
 	raw, err := io.ReadAll(io.LimitReader(r.Body, 64<<20))
 	if err == nil {
-		err = json.Unmarshal(raw, &req)
+		err = json.Unmarshal(raw, &bridgeRequest{})
 	}
 	if err != nil {
 		http.Error(w, `{"error":"bad tool analysis request"}`, http.StatusBadRequest)
@@ -90,12 +90,18 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.WriteHeader(http.StatusOK)
 	fl, _ := w.(http.Flusher)
-	emit := func(o *jsonx.Object) {
+	b.Run(r.Context(), raw, func(o *jsonx.Object) {
 		_, _ = w.Write(append(jsonx.Marshal(o), '\n'))
 		if fl != nil {
 			fl.Flush()
 		}
-	}
+	})
+}
+
+// Run runs one analysis of a request body (bridgeRequest) and emits its
+// events (progress…, then result or fallback); ctx's end ends it with no
+// result. A bad body is a fallback.
+func (b *Bridge) Run(ctx context.Context, raw []byte, emit func(*jsonx.Object)) {
 	fallback := func(reason string) {
 		o := jsonx.NewObject()
 		o.Set("type", "fallback")
@@ -103,6 +109,11 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		emit(o)
 	}
 
+	var req bridgeRequest
+	if err := json.Unmarshal(raw, &req); err != nil {
+		fallback("bad request")
+		return
+	}
 	gen := b.Generate
 	if gen == nil {
 		if b.Gen == nil {
@@ -147,12 +158,12 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	// Node's abort (the turn stopped, the 30s pre-turn budget) closes the
 	// request; the analysis ends with it.
-	res, err := Analyze(r.Context(), gen, in, isDefer)
+	res, err := Analyze(ctx, gen, in, isDefer)
 	if err != nil {
 		fallback(err.Error())
 		return
 	}
-	if r.Context().Err() != nil {
+	if ctx.Err() != nil {
 		return
 	}
 	o := jsonx.NewObject()

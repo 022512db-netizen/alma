@@ -321,6 +321,8 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = turns.SystemPromptInRunnerChildEnv(cfg.Child.Env, s.goTurns)
 	// request build R7a: Go's runner compacts a Go turn's history before the send.
 	cfg.Child.Env = turns.PresendCompactInRunnerChildEnv(cfg.Child.Env, s.goTurns)
+	// request build R7b1: a Go turn's pre-turn analyses are asked of Go in one frame.
+	cfg.Child.Env = threads.TurnAnalysesChildEnv(cfg.Child.Env, s.goTurns)
 	cfg.Child.Env = turns.AttemptCompletionInRunnerChildEnv(cfg.Child.Env, s.goTurns)
 	cfg.Child.Env = acpChildEnv(cfg.Child.Env, s.Registry, s.goTurns, cfg.PublicPort) // B102
 	cfg.Child.Env = subagentChildEnv(cfg.Child.Env, s.goTurns, cfg.PublicPort)
@@ -1111,6 +1113,25 @@ func New(cfg Config) *Server {
 		Rebuild: memRebuild,
 	}
 	s.memories.Register(r)
+	if s.Threads != nil && s.goTurns && threads.TurnAnalysesEnabled() { // request build R7b1
+		an := &threads.TurnAnalyses{
+			Memory: func(ctx context.Context, raw []byte, emit func(*jsonx.Object)) {
+				s.openDB()
+				s.memories.RunRetrieval(ctx, raw, emit)
+			},
+		}
+		if s.analysis != nil {
+			an.Tools = func(ctx context.Context, raw []byte, emit func(*jsonx.Object)) {
+				s.openDB()
+				s.analysis.Run(ctx, raw, emit)
+			}
+			an.Skills = func(ctx context.Context, raw []byte, emit func(*jsonx.Object)) {
+				s.openDB()
+				s.analysis.RunSkills(ctx, raw, emit)
+			}
+		}
+		s.Threads.Analyses = an
+	}
 	(&dataexport.Service{DB: s.DB, MemoryReady: memReady.Ready}).Register(r)
 	dataimport.Register(r, s.DB)
 	(&datastorage.Service{DataDir: s.cfg.DataDir, DB: s.DB}).Register(r) // ALMA_NODE_DATA_STORAGE=1 keeps it in Node

@@ -289,10 +289,9 @@ type skillRequest struct {
 
 // ServeSkills runs one skill analysis.
 func (b *Bridge) ServeSkills(w http.ResponseWriter, r *http.Request) {
-	var req skillRequest
 	raw, err := io.ReadAll(io.LimitReader(r.Body, 64<<20))
 	if err == nil {
-		err = json.Unmarshal(raw, &req)
+		err = json.Unmarshal(raw, &skillRequest{})
 	}
 	if err != nil {
 		http.Error(w, `{"error":"bad skill analysis request"}`, http.StatusBadRequest)
@@ -301,17 +300,27 @@ func (b *Bridge) ServeSkills(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.WriteHeader(http.StatusOK)
 	fl, _ := w.(http.Flusher)
-	emit := func(o *jsonx.Object) {
+	b.RunSkills(r.Context(), raw, func(o *jsonx.Object) {
 		_, _ = w.Write(append(jsonx.Marshal(o), '\n'))
 		if fl != nil {
 			fl.Flush()
 		}
-	}
+	})
+}
+
+// RunSkills runs one skill analysis of a request body (skillRequest) and
+// emits its events, as Run does.
+func (b *Bridge) RunSkills(ctx context.Context, raw []byte, emit func(*jsonx.Object)) {
 	fallback := func(reason string) {
 		o := jsonx.NewObject()
 		o.Set("type", "fallback")
 		o.Set("reason", reason)
 		emit(o)
+	}
+	var req skillRequest
+	if err := json.Unmarshal(raw, &req); err != nil {
+		fallback("bad request")
+		return
 	}
 	gen := b.Generate
 	if gen == nil {
@@ -347,12 +356,12 @@ func (b *Bridge) ServeSkills(w http.ResponseWriter, r *http.Request) {
 	for _, c := range req.Context {
 		in.Context = append(in.Context, ContextMessage{Role: c.Role, Text: c.Text})
 	}
-	res, err := AnalyzeSkills(r.Context(), gen, in, isDefer)
+	res, err := AnalyzeSkills(ctx, gen, in, isDefer)
 	if err != nil {
 		fallback(err.Error())
 		return
 	}
-	if r.Context().Err() != nil {
+	if ctx.Err() != nil {
 		return
 	}
 	o := jsonx.NewObject()

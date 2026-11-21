@@ -15927,7 +15927,7 @@ mode on mac1 and on WSL.
   (go-turn-bridge, generation-registry, threadStateLedger, 177) and tsc
   (148) green.
 
-### R7b: where it stands (2026-11-21, Node 387b96e13; no R7b code yet)
+### R7b: where it stands (2026-11-21, Node fea30e50e; R7b1 done)
 
 - **Baseline for R7b and the `plugins_touch_turn` gate** (WSL, the wide
   set + Compact* + R7a, go mode, after the R7a follow-up): Go→Node 528
@@ -15961,3 +15961,30 @@ mode on mac1 and on WSL.
   → R7b3 prompt body → R7b4 one Go prepare → R7b5 the gate. Goldens to
   record first (node mode, twice): the analyses' progress broadcasts and
   the request body with auto tool/skill selection on.
+- **R7b1 done (2026-11-21, Node fea30e50e): the three analyses in Go, one
+  frame per turn.** A Go-driven turn's prepare sends one `turn_analyses`
+  on the bridge socket (`threads/analyses.go`) with a section for each
+  analysis Go's HTTP route would have run (tool/skill analysis when the
+  tool model is not `plugin:`, the memory retrieval when
+  `goMemoryRetrievalOn()`), in place of up to three Node→Go HTTP calls.
+  Go runs them in parallel through the routes' own code
+  (`toolanalysis.Bridge.Run`/`RunSkills`, `memories.Service.RunRetrieval`,
+  split out of `ServeHTTP`), pushes each one's progress as Node's
+  broadcast, applies the 30 s cap with its "… timed out" broadcast, and
+  answers `turn_analyses_done` after all of them: per section a result,
+  `timeout`, or a fallback (Node then runs its own, as after the HTTP
+  route's fallback). No answer in 40 s: Node gives up as the cap does.
+  Node's env `ALMA_GO_TURN_ANALYSES` (read once); kill switch
+  `ALMA_NODE_GEN_ANALYSES=1` (also off under OWNER and REGISTRY). Golden
+  `contract/testdata/r7b-analyses.golden.txt` (`TestCtTurnAnalyses`: two
+  turns' progress broadcasts by type, the tool model's analysis requests,
+  the turn requests' tools, memory section and `<available_skills>`;
+  recorded twice in node mode, identical), byte-identical in go mode;
+  sabotage (a progress list dropped) fails it. Wide set (WSL): go ×3 92/92
+  with 352 turns analyzed in Go, go-proxy 91/91, the kill switch and OWNER
+  92/92 with none, DISAGREES 0 everywhere. Bridge calls: Go→Node 537–538
+  (TestCtTurnAnalyses adds its own; the kill switch 539); Node→Go 5865–5880
+  (from 6206: the memory retrieval and the skill analysis per Go turn), the
+  kill switch 6250, go-proxy 4337, OWNER 7574. vet, -race on
+  turns/nodebridge/threads/server/toolanalysis/memories, vitest (177) and
+  tsc (148) green. Next: R7b2 (tool keys + catalog: `turn/tools` ×2).

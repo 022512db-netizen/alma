@@ -391,17 +391,17 @@ import {
 import { isHarnessRunning } from './tools/missionHarness';
 import { shouldAttemptSteerFold } from './generation-routing';
 import { picksNewAutoSelection } from './autoSelectionOrder';
-import { useGoToolAnalysis } from './go-tool-analysis';
+import { goToolAnalysisOn, useGoToolAnalysis } from './go-tool-analysis';
 import { goTitleOn, scheduleTitleInGo, useGoTitle } from './go-title';
 import { generateSlugInGo, useGoSlug } from './go-slug';
 import { createSnapshotInGo, useGoSnapshot } from './go-snapshot';
 import { createAutoWorktreeInGo, useGoWorktree } from './go-worktree';
 import { generateImageInGo, useGoImageGen, type GoImageBranch } from './go-image-gen';
 import { gateSkillTool, searchableBuiltins, turnSkillAllow } from './turn-skill-gate';
-import { useGoSkillAnalysis } from './go-skill-analysis';
+import { goSkillAnalysisOn, useGoSkillAnalysis } from './go-skill-analysis';
 import { goMemoryRetrievalOn, retrieveMemoriesInGo, useGoMemoryRetrieval } from './go-memory-retrieval';
-import { analyzeToolsForMessage, toolPicksOrFallback, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey } from './tool-analysis';
-import { analyzeSkillsForMessage, type SkillAnalysisProgress, skillsToSkillInfo } from './skill-analysis';
+import { analyzeToolsForMessage, toolPicksOrFallback, type ToolAnalysisProgress, type ToolAnalysisResult, type ContextMessage, type AnalyzableToolKey } from './tool-analysis';
+import { analyzeSkillsForMessage, type SkillAnalysisProgress, type SkillAnalysisResult, skillsToSkillInfo } from './skill-analysis';
 import { shouldEnablePresentationSkill } from './presentation-routing';
 import {
     analyzeConversationForSkill,
@@ -730,6 +730,9 @@ const GEN_MIRROR_DEBUG = process.env.ALMA_GEN_MIRROR_DEBUG === '1';
  * prove Go answered while the sampler runs as in production.
  */
 const GEN_MIRROR_TRACE = GEN_MIRROR_DEBUG || process.env.ALMA_GEN_MIRROR_TRACE === '1';
+/** go-bridge(turnanalyses) R7b1: Go's answer to a turn_analyses, by section. */
+type GoTurnAnalysesSection = { result?: unknown; fallback?: string; timeout?: boolean };
+type GoTurnAnalysesAnswer = { tools?: GoTurnAnalysesSection; memory?: GoTurnAnalysesSection; skills?: GoTurnAnalysesSection };
 type GoClaim = { id: string; decision: string; superseded?: { turnId: string; inflight: string | null }; gid?: number };
 /**
  * go-bridge(turns) B28: one bridge socket's mirror of Go's registry: Node's
@@ -3476,6 +3479,13 @@ delete process.env.ALMA_GO_TURN_SYSTEM_PROMPT_IN_RUNNER;
 // the turn's trace. ALMA_NODE_GEN_PRESEND_COMPACT=1 on the Go side keeps it here.
 const GO_TURN_PRESEND_COMPACT_IN_RUNNER = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_PRESEND_COMPACT_IN_RUNNER === '1';
 delete process.env.ALMA_GO_TURN_PRESEND_COMPACT_IN_RUNNER;
+// go-bridge(turnanalyses), request build R7b1: a Go-driven turn's pre-turn
+// analyses (auto tools, memory retrieval, auto skills) are asked of Go in one
+// turn_analyses frame on the bridge socket (threads/analyses.go), which also
+// pushes their progress. ALMA_NODE_GEN_ANALYSES=1 on the Go side keeps the
+// three HTTP calls.
+const GO_TURN_ANALYSES = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_ANALYSES === '1';
+delete process.env.ALMA_GO_TURN_ANALYSES;
 // go-bridge(turntoolcatalog), request build R6: a Go-driven turn's Gemini
 // AttemptCompletion decision, and the tool's place in the initial active
 // tools, are Go's runner's (turns/attemptcompletion.go).
@@ -20386,6 +20396,50 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         });
     }
 
+    /** go-bridge(turnanalyses) R7b1: turn_analyses requests waiting for Go's answer, by reqId. */
+    private goTurnAnalysesPending = new Map<string, { ws: WebSocket; resolve: (answer: GoTurnAnalysesAnswer | null) => void }>();
+
+    /**
+     * go-bridge(turnanalyses) R7b1: asks Go to run a Go-driven turn's pre-turn
+     * analyses (the sections given: each is the body its HTTP route took) on
+     * the bridge socket. Go pushes their progress broadcasts and caps each at
+     * PRE_TURN_ANALYSIS_TIMEOUT_MS itself; its answer comes after them. null:
+     * not sent (nothing asked) or no answer in time (each section is then
+     * Node's to give up on).
+     */
+    private goTurnAnalyses(
+        opts: GenerateChatResponseOptions | undefined,
+        threadId: string,
+        sections: { tools?: unknown; memory?: unknown; skills?: unknown }
+    ): Promise<GoTurnAnalysesAnswer | null> | null {
+        const ws = opts?.goRowWrites ? opts.sourceClient : undefined;
+        if (!sections.tools && !sections.memory && !sections.skills) return null;
+        if (!ws || !GO_TURN_ANALYSES || !this.goBridgeSockets.has(ws) || ws.readyState !== WebSocket.OPEN) return null;
+        const reqId = `a${++this.goRowSeq}`;
+        return new Promise(resolve => {
+            const timer = setTimeout(() => {
+                this.goTurnAnalysesPending.delete(reqId);
+                console.warn(`[GoTurnAnalyses] thread ${threadId}: no answer from Go for the analyses`);
+                resolve(null);
+            }, 40_000);
+            this.goTurnAnalysesPending.set(reqId, {
+                ws,
+                resolve: answer => {
+                    clearTimeout(timer);
+                    this.goTurnAnalysesPending.delete(reqId);
+                    resolve(answer);
+                },
+            });
+            try {
+                ws.send(JSON.stringify({ type: '__alma_go', op: 'turn_analyses', reqId, threadId, ...sections }));
+            } catch (err) {
+                console.warn('[GoTurnAnalyses] turn_analyses send failed:', err);
+                // Nothing was asked: every section falls back to Node.
+                this.goTurnAnalysesPending.get(reqId)?.resolve({});
+            }
+        });
+    }
+
     /** go-bridge(turns) S4b: Go's time-clue readings of the user rows it saved, by message id. */
     private goTimeCluesPending = new Map<string, { ws: WebSocket; resolve: (result: TimeClueIndexResult | null) => void }>();
 
@@ -20811,6 +20865,13 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     const timeClues = r.ok === true && typeof r.id === 'string' && r.timeClues === true ? this.adoptGoTimeClues(ws, r.id) : undefined;
                     pending.resolve(r.ok === true && typeof r.id === 'string' ? { id: r.id, broadcast: r.broadcast === true, timeClues } : null);
                 }
+                return;
+            }
+            // go-bridge(turnanalyses): R7b1 — Go's answer to a turn_analyses (goTurnAnalyses).
+            if (env.op === 'turn_analyses_done') {
+                const r = env as { reqId?: unknown } & GoTurnAnalysesAnswer;
+                const pending = typeof r.reqId === 'string' ? this.goTurnAnalysesPending.get(r.reqId) : undefined;
+                if (pending && pending.ws === ws) pending.resolve({ tools: r.tools, memory: r.memory, skills: r.skills });
                 return;
             }
             // go-bridge(turns): S4b — Go's time-clue reading of a row it saved (adoptGoTimeClues).
@@ -25034,78 +25095,75 @@ ${memoryList}`;
         _perfPhase('tool model pre-resolution');
 
         const analyzesTools = !!(analyzesNewPicks && useAutoToolSelection && userTextForAnalysis.trim());
-        const toolAnalysisPromise = analyzesTools
-                ? analyzeToolsForMessage(
-                      userTextForAnalysis,
-                      (progress: ToolAnalysisProgress) => {
-                          this.broadcastThreadSync('tool_analysis_progress', {
-                              threadId,
-                              stage: progress.stage,
-                              message: progress.message,
-                              selectedTools: progress.selectedTools,
-                          });
-                      },
-                      contextMessagesForAnalysis.length > 0 ? contextMessagesForAnalysis : undefined,
-                      mcpToolsForAnalysis,
-                      preResolvedToolModel
-                  )
-                : Promise.resolve(null);
+        const analyzesSkills = !!(analyzesNewPicks && useAutoSkillSelection && userTextForAnalysis.trim() && skillsForAnalysis.length > 0);
+        const runToolAnalysis = () =>
+            analyzeToolsForMessage(
+                userTextForAnalysis,
+                (progress: ToolAnalysisProgress) => {
+                    this.broadcastThreadSync('tool_analysis_progress', {
+                        threadId,
+                        stage: progress.stage,
+                        message: progress.message,
+                        selectedTools: progress.selectedTools,
+                    });
+                },
+                contextMessagesForAnalysis.length > 0 ? contextMessagesForAnalysis : undefined,
+                mcpToolsForAnalysis,
+                preResolvedToolModel
+            );
 
-        const memoryRetrievalPromise = userTextForAnalysis.trim()
-            ? (() => {
-                  // Extract userId for memory namespace (platform:userId format)
-                  let memUserId: string | undefined;
-                  let memPlatform: string | undefined;
-                  try {
-                      const sq = databaseService.getSqlite();
-                      if (sq) {
-                          const r = sq
-                              .prepare('SELECT platform, external_user_id FROM channel_mappings WHERE thread_id = ? AND is_active = 1 LIMIT 1')
-                              .get(threadId) as { platform: string; external_user_id: string } | undefined;
-                          if (r) {
-                              memPlatform = r.platform;
-                              memUserId = `${r.platform}:${r.external_user_id}`;
-                          }
-                      }
-                  } catch {
-                      /* ignore */
-                  }
-                  const idMatch = rawUserTextForAnalysis.match(/\[id:(\d+)\]/);
-                  if (idMatch) memUserId = `${memPlatform || 'telegram'}:${idMatch[1]}`;
-                  return this.retrieveMemoriesForContext(
-                      userTextForAnalysis,
-                      threadId,
-                      progress => {
-                          this.broadcastThreadSync('memory_retrieval_progress', {
-                              threadId,
-                              stage: progress.stage,
-                              message: progress.message,
-                              retrievedMemories: progress.retrievedMemories,
-                          });
-                      },
-                      memUserId,
-                      preResolvedMemoryToolModel
-                  );
-              })()
-            : Promise.resolve({ context: '', usedMemories: [] as Array<{ id: string; content: string }> });
+        // Extract userId for memory namespace (platform:userId format)
+        let memUserId: string | undefined;
+        if (userTextForAnalysis.trim()) {
+            let memPlatform: string | undefined;
+            try {
+                const sq = databaseService.getSqlite();
+                if (sq) {
+                    const r = sq
+                        .prepare('SELECT platform, external_user_id FROM channel_mappings WHERE thread_id = ? AND is_active = 1 LIMIT 1')
+                        .get(threadId) as { platform: string; external_user_id: string } | undefined;
+                    if (r) {
+                        memPlatform = r.platform;
+                        memUserId = `${r.platform}:${r.external_user_id}`;
+                    }
+                }
+            } catch {
+                /* ignore */
+            }
+            const idMatch = rawUserTextForAnalysis.match(/\[id:(\d+)\]/);
+            if (idMatch) memUserId = `${memPlatform || 'telegram'}:${idMatch[1]}`;
+        }
+        const runMemoryRetrieval = () =>
+            this.retrieveMemoriesForContext(
+                userTextForAnalysis,
+                threadId,
+                progress => {
+                    this.broadcastThreadSync('memory_retrieval_progress', {
+                        threadId,
+                        stage: progress.stage,
+                        message: progress.message,
+                        retrievedMemories: progress.retrievedMemories,
+                    });
+                },
+                memUserId,
+                preResolvedMemoryToolModel
+            );
 
-        const skillAnalysisPromise =
-            analyzesNewPicks && useAutoSkillSelection && userTextForAnalysis.trim() && skillsForAnalysis.length > 0
-                ? analyzeSkillsForMessage(
-                      userTextForAnalysis,
-                      skillsForAnalysis,
-                      (progress: SkillAnalysisProgress) => {
-                          this.broadcastThreadSync('skill_analysis_progress', {
-                              threadId,
-                              stage: progress.stage,
-                              message: progress.message,
-                              selectedSkills: progress.selectedSkills,
-                          });
-                      },
-                      contextMessagesForAnalysis.length > 0 ? contextMessagesForAnalysis : undefined,
-                      preResolvedToolModel
-                  )
-                : Promise.resolve(null);
+        const runSkillAnalysis = () =>
+            analyzeSkillsForMessage(
+                userTextForAnalysis,
+                skillsForAnalysis,
+                (progress: SkillAnalysisProgress) => {
+                    this.broadcastThreadSync('skill_analysis_progress', {
+                        threadId,
+                        stage: progress.stage,
+                        message: progress.message,
+                        selectedSkills: progress.selectedSkills,
+                    });
+                },
+                contextMessagesForAnalysis.length > 0 ? contextMessagesForAnalysis : undefined,
+                preResolvedToolModel
+            );
 
         // Wait for all three analyses to complete in parallel.
         // Each one is a side request (tool model, embedding provider) that
@@ -25114,54 +25172,114 @@ ${memoryList}`;
         // "Analyzing your request for relevant skills..." forever.
         const PRE_TURN_ANALYSIS_TIMEOUT_MS = 30_000;
         const noMemories = { context: '', usedMemories: [] as Array<{ id: string; content: string }> };
-        const [rawToolAnalysisResult, memoryResult, skillAnalysisResult] = await Promise.all([
+        const toolAnalysisTimedOut = () => {
+            console.warn(`[ParallelAnalysis] Tool analysis timed out after ${PRE_TURN_ANALYSIS_TIMEOUT_MS}ms, continuing without it`);
+            this.broadcastThreadSync('tool_analysis_progress', { threadId, stage: 'ready', message: 'Tool analysis timed out', selectedTools: [] });
+            return null;
+        };
+        const memoryRetrievalTimedOut = () => {
+            console.warn(`[ParallelAnalysis] Memory retrieval timed out after ${PRE_TURN_ANALYSIS_TIMEOUT_MS}ms, continuing without it`);
+            this.broadcastThreadSync('memory_retrieval_progress', {
+                threadId,
+                stage: 'ready',
+                message: 'Memory retrieval timed out',
+                retrievedMemories: [],
+            });
+            return noMemories;
+        };
+        const skillAnalysisTimedOut = () => {
+            console.warn(`[ParallelAnalysis] Skill analysis timed out after ${PRE_TURN_ANALYSIS_TIMEOUT_MS}ms, continuing without it`);
+            this.broadcastThreadSync('skill_analysis_progress', {
+                threadId,
+                stage: 'ready',
+                message: 'Skill analysis timed out',
+                selectedSkills: [],
+            });
+            return null;
+        };
+        const cappedToolAnalysis = () =>
             withTimeout(
-                toolAnalysisPromise.catch(error => {
+                runToolAnalysis().catch(error => {
                     console.error('Auto tool selection failed:', error);
                     return null;
                 }),
                 PRE_TURN_ANALYSIS_TIMEOUT_MS
-            ).then(r => {
-                if (r !== undefined) return r;
-                console.warn(`[ParallelAnalysis] Tool analysis timed out after ${PRE_TURN_ANALYSIS_TIMEOUT_MS}ms, continuing without it`);
-                this.broadcastThreadSync('tool_analysis_progress', { threadId, stage: 'ready', message: 'Tool analysis timed out', selectedTools: [] });
-                return null;
-            }),
+            ).then(r => (r !== undefined ? r : toolAnalysisTimedOut()));
+        const cappedMemoryRetrieval = () =>
             withTimeout(
-                memoryRetrievalPromise.catch(error => {
+                runMemoryRetrieval().catch(error => {
                     console.error('Memory retrieval failed:', error);
                     return noMemories;
                 }),
                 PRE_TURN_ANALYSIS_TIMEOUT_MS
-            ).then(r => {
-                if (r !== undefined) return r;
-                console.warn(`[ParallelAnalysis] Memory retrieval timed out after ${PRE_TURN_ANALYSIS_TIMEOUT_MS}ms, continuing without it`);
-                this.broadcastThreadSync('memory_retrieval_progress', {
-                    threadId,
-                    stage: 'ready',
-                    message: 'Memory retrieval timed out',
-                    retrievedMemories: [],
-                });
-                return noMemories;
-            }),
+            ).then(r => (r !== undefined ? r : memoryRetrievalTimedOut()));
+        const cappedSkillAnalysis = () =>
             withTimeout(
-                skillAnalysisPromise.catch(error => {
+                runSkillAnalysis().catch(error => {
                     console.error('Auto skill selection failed:', error);
                     return null;
                 }),
                 PRE_TURN_ANALYSIS_TIMEOUT_MS
-            ).then(r => {
-                if (r !== undefined) return r;
-                console.warn(`[ParallelAnalysis] Skill analysis timed out after ${PRE_TURN_ANALYSIS_TIMEOUT_MS}ms, continuing without it`);
-                this.broadcastThreadSync('skill_analysis_progress', {
-                    threadId,
-                    stage: 'ready',
-                    message: 'Skill analysis timed out',
-                    selectedSkills: [],
-                });
-                return null;
-            }),
+            ).then(r => (r !== undefined ? r : skillAnalysisTimedOut()));
+
+        // go-bridge(turnanalyses) R7b1: a Go-driven turn asks Go for the
+        // analyses its HTTP routes would have run (not a plugin tool model)
+        // in one turn_analyses; Go pushes their progress and applies the cap.
+        const goRunsModel = (m: string | undefined, on: boolean): m is string => {
+            if (!on || !m) return false;
+            const parsed = parseModelString(m);
+            return !!parsed && !parsed.providerId.startsWith('plugin:');
+        };
+        const goSections: { tools?: object; memory?: object; skills?: object } =
+            attempt.goDriven === true && GO_TURN_ANALYSES
+                ? {
+                      tools:
+                          analyzesTools && goRunsModel(preResolvedToolModel, goToolAnalysisOn())
+                              ? {
+                                    message: userTextForAnalysis,
+                                    context: contextMessagesForAnalysis,
+                                    mcpTools: mcpToolsForAnalysis,
+                                    model: preResolvedToolModel,
+                                    relayConnected: chromeRelayManager.isConnected(),
+                                }
+                              : undefined,
+                      memory:
+                          userTextForAnalysis.trim() && goMemoryRetrievalOn()
+                              ? { message: userTextForAnalysis, threadId, userId: memUserId, toolModel: preResolvedMemoryToolModel }
+                              : undefined,
+                      skills:
+                          analyzesSkills && goRunsModel(preResolvedToolModel, goSkillAnalysisOn())
+                              ? { message: userTextForAnalysis, skills: skillsForAnalysis, context: contextMessagesForAnalysis, model: preResolvedToolModel }
+                              : undefined,
+                  }
+                : {};
+        const goAnalyses = this.goTurnAnalyses(opts, threadId, goSections);
+        // A section Go ran: its result, or (timeout) nothing, Go having said so;
+        // Go's fallback runs Node's own; no answer at all gives up as the cap does.
+        const viaGo = <T,>(key: 'tools' | 'memory' | 'skills', capped: () => Promise<T>, timedOut: T, lost: () => T): Promise<T> | null => {
+            if (!goAnalyses || !goSections[key]) return null;
+            return goAnalyses.then(answer => {
+                if (!answer) return lost();
+                const sec = answer[key];
+                if (sec && 'result' in sec) return sec.result as T;
+                if (sec?.timeout === true) return timedOut;
+                if (sec?.fallback) console.warn(`[GoTurnAnalyses] ${key} fallback:`, sec.fallback);
+                return capped();
+            });
+        };
+
+        const [rawToolAnalysisResult, memoryResult, skillAnalysisResult] = await Promise.all([
+            analyzesTools
+                ? (viaGo<ToolAnalysisResult | null>('tools', cappedToolAnalysis, null, toolAnalysisTimedOut) ?? cappedToolAnalysis())
+                : Promise.resolve(null),
+            userTextForAnalysis.trim()
+                ? (viaGo('memory', cappedMemoryRetrieval, noMemories, memoryRetrievalTimedOut) ?? cappedMemoryRetrieval())
+                : Promise.resolve({ context: '', usedMemories: [] as Array<{ id: string; content: string }> }),
+            analyzesSkills
+                ? (viaGo<SkillAnalysisResult | null>('skills', cappedSkillAnalysis, null, skillAnalysisTimedOut) ?? cappedSkillAnalysis())
+                : Promise.resolve(null),
         ]);
+        if (goAnalyses) console.log(`[GoTurnAnalyses] thread ${threadId}: analyses asked of Go (${(['tools', 'memory', 'skills'] as const).filter(k => goSections[k]).join(', ')})`);
 
         // A tool analysis that never got an answer leaves the turn the everyday tools, not none.
         const toolAnalysisResult = analyzesTools ? toolPicksOrFallback(rawToolAnalysisResult) : rawToolAnalysisResult;

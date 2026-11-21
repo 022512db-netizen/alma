@@ -89,6 +89,9 @@ type Service struct {
 	// ReadTimeClues reads the time clues of a user row UserSave saved (S4b,
 	// usersave.go); nil = Node does.
 	ReadTimeClues ReadTimeCluesFunc
+	// Analyses runs a Go turn's pre-turn analyses (R7b1, analyses.go);
+	// nil = each is a fallback, Node runs it.
+	Analyses *TurnAnalyses
 
 	nextID atomic.Uint64
 	mu     sync.Mutex
@@ -362,6 +365,9 @@ func (s *Service) onUpstream(msg []byte) bool {
 		return true
 	case "user_save":
 		s.onUserSave(msg) // S4a (usersave.go)
+		return true
+	case "turn_analyses":
+		s.onTurnAnalyses(msg) // R7b1 (analyses.go)
 		return true
 	case "compact_turnstart":
 		s.onCompactTurnStart(msg) // C5 (compactturnstart.go)

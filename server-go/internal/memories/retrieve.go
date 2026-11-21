@@ -288,10 +288,9 @@ func formatMemoriesForContext(results []any) (string, bool) {
 
 // ServeRetrieval answers one of Node's retrievals.
 func (s *Service) ServeRetrieval(w http.ResponseWriter, r *http.Request) {
-	var req retrieveRequest
 	raw, err := io.ReadAll(io.LimitReader(r.Body, 64<<20))
 	if err == nil {
-		err = json.Unmarshal(raw, &req)
+		err = json.Unmarshal(raw, &retrieveRequest{})
 	}
 	if err != nil {
 		http.Error(w, `{"error":"bad memory retrieval request"}`, http.StatusBadRequest)
@@ -300,7 +299,7 @@ func (s *Service) ServeRetrieval(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.WriteHeader(http.StatusOK)
 	fl, _ := w.(http.Flusher)
-	emit := func(o *jsonx.Object) {
+	s.RunRetrieval(r.Context(), raw, func(o *jsonx.Object) {
 		if r.Context().Err() != nil {
 			return
 		}
@@ -308,6 +307,17 @@ func (s *Service) ServeRetrieval(w http.ResponseWriter, r *http.Request) {
 		if fl != nil {
 			fl.Flush()
 		}
+	})
+}
+
+// RunRetrieval runs one retrieval of a request body (retrieveRequest) and
+// emits its events (progress…, then result or fallback). The retrieval's
+// writes finish even when ctx ends first.
+func (s *Service) RunRetrieval(ctx context.Context, raw []byte, emit func(*jsonx.Object)) {
+	var req retrieveRequest
+	if err := json.Unmarshal(raw, &req); err != nil {
+		emit(obj("type", "fallback", "reason", "bad request"))
+		return
 	}
 	progress := func(stage, message string, used []Memory) {
 		o := obj("type", "progress", "stage", stage, "message", message)
@@ -317,7 +327,7 @@ func (s *Service) ServeRetrieval(w http.ResponseWriter, r *http.Request) {
 		emit(o)
 	}
 	// The access-count writes finish even when Node stops waiting.
-	res, err := s.retrieve(context.WithoutCancel(r.Context()), req, progress)
+	res, err := s.retrieve(context.WithoutCancel(ctx), req, progress)
 	if err != nil {
 		emit(obj("type", "fallback", "reason", err.Error()))
 		return
