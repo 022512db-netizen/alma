@@ -168,10 +168,14 @@ func artGDiffChunks(c *ui.Context, p *theme.Palette, path string, minW float32, 
 	stick := len(sticky) > 0 && sticky[0]
 	ui.Column(c).FillWidth().MinWidth(minW).Children(func() {
 		for ci, ch := range chunks {
-			cc := c.Key("chunk-" + itoa(ci))
+			// Keys are per chunk: Key names only the next element, so
+			// a chunk's lines keyed "l-0".. under one parent (or its
+			// column keyed alike) gave every chunk's rows one shared
+			// state with the first's.
+			ck := "c" + itoa(ci) + "-"
 			hl := artGHighlight(path, p.Dark, ch.lines)
 			header := func() {
-				h := ui.Text(cc, ch.header).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(artGBlue400).
+				h := ui.Text(c.Key(ck+"h"), artGClipLine(ch.header)).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(artGBlue400).
 					FillWidth().Padding(3.25, 9.75).Background(artGBlue500.Alpha(0.1)).NoWrap()
 				if stick {
 					h.Sticky(0) // GitFileDiff's sticky top-0 hunk header (w2)
@@ -179,7 +183,7 @@ func artGDiffChunks(c *ui.Context, p *theme.Palette, path string, minW float32, 
 			}
 			line := func(li int) {
 				l := ch.lines[li]
-				lc := cc.Key("l-" + itoa(li))
+				lc := c.Key(ck + "l-" + itoa(li))
 				row := ui.Row(lc).FillWidth().Padding(1.625, 9.75).MinWidth(0)
 				sign, sfg := " ", p.MutedForeground.Alpha(0.5)
 				switch l.kind {
@@ -209,7 +213,7 @@ func artGDiffChunks(c *ui.Context, p *theme.Palette, path string, minW float32, 
 			// A sticky header paints in its place among its siblings, so
 			// the chunk is a column-reverse with the header emitted last:
 			// it sits on top and covers the lines scrolling under it.
-			ui.Column(cc.Key("w2-chunk")).FillWidth().Reverse().Children(func() {
+			ui.Column(c.Key(ck + "w2-chunk")).FillWidth().Reverse().Children(func() {
 				for li := len(ch.lines) - 1; li >= 0; li-- {
 					line(li)
 				}

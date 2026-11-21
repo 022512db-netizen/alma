@@ -68,9 +68,10 @@ func artGHighlight(path string, dark bool, lines []artGLine) [][]ui.Span {
 // one line runs to megabytes, and laying it out stalls every frame.
 const artGLineMax = 1000
 
-// artGClipLine is s cut to artGLineMax bytes on a rune boundary, with an
-// ellipsis when cut.
+// artGClipLine is s made safe to lay out on one line (artGSafeLine), cut
+// to artGLineMax bytes on a rune boundary, with an ellipsis when cut.
 func artGClipLine(s string) string {
+	s = artGSafeLine(s)
 	if len(s) <= artGLineMax {
 		return s
 	}
@@ -79,4 +80,58 @@ func artGClipLine(s string) string {
 		i--
 	}
 	return s[:i] + "…"
+}
+
+// artGSafeLine is a diff line as one line of text: a CRLF file's
+// trailing \r goes, and what a text layout takes as a line break or a
+// direction change (control characters, \r, form feed, NEL, U+2028/9,
+// bidi embeddings and overrides) or cannot draw (invalid UTF-8) shows as
+// a visible stand-in, as Control Pictures, instead.
+func artGSafeLine(s string) string {
+	s = strings.TrimSuffix(s, "\r")
+	clean := true
+	for i := 0; i < len(s); {
+		r, n := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && n <= 1 || artGUnsafeRune(r) {
+			clean = false
+			break
+		}
+		i += n
+	}
+	if clean {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s) + 8)
+	for i := 0; i < len(s); {
+		r, n := utf8.DecodeRuneInString(s[i:])
+		i += n
+		switch {
+		case r == utf8.RuneError && n <= 1:
+			b.WriteRune(utf8.RuneError)
+		case r < 0x20:
+			b.WriteRune(0x2400 + r) // ␀..␟
+		case r == 0x7f:
+			b.WriteRune('␡')
+		case artGUnsafeRune(r):
+			b.WriteRune(utf8.RuneError)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// artGUnsafeRune reports a rune artGSafeLine replaces; a tab stays, as
+// artDiffTabs expands it.
+func artGUnsafeRune(r rune) bool {
+	switch {
+	case r == '\t':
+		return false
+	case r < 0x20, r >= 0x7f && r <= 0x9f:
+		return true
+	case r == 0x2028, r == 0x2029, r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069:
+		return true
+	}
+	return false
 }
