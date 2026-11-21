@@ -39,8 +39,13 @@ func TestCtTurnUserSave(t *testing.T) {
 	port := regexp.MustCompile(`http://localhost:\d+/`)
 	// The wire/token calibration follows the measured usage, not the save.
 	ratio := regexp.MustCompile(`"wireTokenRatio":[0-9.e+-]+`)
+	// The fixed overhead is the size of this machine's system prompt and
+	// tool catalog (18507 on mac1, 18090 on WSL): only that it was measured
+	// (a positive integer) belongs in the golden.
+	overhead := regexp.MustCompile(`"fixedOverheadTokens":[1-9][0-9]*`)
 	norm := func(s string) string {
-		return ratio.ReplaceAllString(port.ReplaceAllString(r.n.str(s), "http://localhost:<port>/"), `"wireTokenRatio":<n>`)
+		s = ratio.ReplaceAllString(port.ReplaceAllString(r.n.str(s), "http://localhost:<port>/"), `"wireTokenRatio":<n>`)
+		return overhead.ReplaceAllString(s, `"fixedOverheadTokens":<n>`)
 	}
 	r.n.add(model, "<model>")
 	learn := func() {

@@ -15459,3 +15459,12 @@ willSend subscriber, plugin tools) that skips Node's begin.
   generation-registry, threadStateLedger, turnContext: 182) green; tsc 148.
   R1 moves work, not bridge calls: go mode stays ≈ 480 (personal-host 66,
   turn/trace 62, turn/task-run 60, plugin-providers 60, cron 51).
+
+### TestCtTurnUserSave: the golden no longer holds the machine's prompt size (2026-11-21)
+
+`fixedOverheadTokens` in the thread metadata is the size of the machine's
+system prompt and tool catalog (18507 on mac1, 18090 on WSL), so the
+golden failed on WSL in every mode, node included. The test now writes it
+as `<n>` when it is a positive integer (a zero or missing value still fails
+the golden), as it already did for `wireTokenRatio`. Green in node and go
+mode on mac1 and on WSL.
