@@ -640,6 +640,28 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 					s.wsMenu = nil
 				}
 			}
+			if sps := a.ux72Spaces(); len(sps) > 0 && !a.rcRemote() { // ux72_spaces.go: move to a workspace
+				if canOpen {
+					menuSeparator(c, p)
+				}
+				ui.Text(c, i18n.T("sidebar.contextMenu.spaceMove", "Workspace")).Padding(4.875, 6.5).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.MutedForeground)
+				in := a.ux72SpaceOf(ws.ID)
+				for _, sp := range sps {
+					var tr func()
+					if sp.ID == in {
+						tr = func() { ui.Icon(c, luCheck).Size(13, 13).TextColor(p.Foreground).Shrink(0).MarginStart(6.5) }
+					}
+					if sbMenuItem(c, p, "sp-"+sp.ID, luLayers, p.MutedForeground, sp.Name, p.Foreground, tr).Clicked() && open {
+						to := sp.ID
+						if sp.ID == in {
+							to = ""
+						}
+						a.ux72Move(ws.ID, to)
+						s.wsMenu = nil
+					}
+				}
+				canOpen = true // the delete below goes under a separator
+			}
 			if !ws.IsDefault {
 				if canOpen {
 					menuSeparator(c, p)

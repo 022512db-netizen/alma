@@ -319,6 +319,12 @@ func (a *App) sbSaveUI(kv map[string]any) {
 		a.rcSaveHostUI(kv)
 		return
 	}
+	a.sbSaveLocalUI(kv)
+}
+
+// sbSaveLocalUI is sbSaveUI on this computer's settings, whichever chat
+// is open.
+func (a *App) sbSaveLocalUI(kv map[string]any) {
 	u := map[string]any{}
 	if a.settingsTree != nil {
 		if cur, ok := a.settingsTree["ui"].(map[string]any); ok {

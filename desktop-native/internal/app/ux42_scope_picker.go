@@ -25,6 +25,11 @@ type ux42State struct {
 	pres          presence
 	q             string
 	hi            int
+	// ux72: the workspace row being named ("+new" for a new one), its
+	// text, and the workspace whose delete waits for a second click.
+	editing, edit string
+	editFocused   bool
+	armed         string
 }
 
 var ux42 ux42State
@@ -47,12 +52,22 @@ func (a *App) ux42Projects(q string) []*api.Workspace {
 	return out
 }
 
-// ux42Pick is a click on project id ("" for All projects): with Shift it
-// adds or drops the project and the list stays open.
+// ux42Pick is a click on an item: "" for All, "space:<id>" a workspace
+// (ux72), "+new" to name a new one, else a project. A project with Shift
+// adds or drops it and the list stays open; while a workspace is picked
+// a project checks in or out of it.
 func (a *App) ux42Pick(id string, shift bool) {
 	switch {
 	case id == "":
 		a.ux39SetAll(nil)
+	case id == "+new":
+		ux42.editing, ux42.edit, ux42.editFocused = "+new", "", false
+		return
+	case strings.HasPrefix(id, "space:"):
+		a.ux72Select(strings.TrimPrefix(id, "space:"))
+	case a.ux72Cur() != nil:
+		a.ux72Toggle(id)
+		return
 	case shift:
 		sc := a.ux39Scopes()
 		out := sc[:0:0]
@@ -72,9 +87,28 @@ func (a *App) ux42Pick(id string, shift bool) {
 	ux42.open = false
 }
 
-// ux42Label is the trigger's text: "" for all, else the project or how
-// many.
+// ux42Commit ends naming a workspace: a new one is made and picked, an
+// old one renamed.
+func (a *App) ux42Commit() {
+	st := &ux42
+	switch st.editing {
+	case "":
+		return
+	case "+new":
+		a.ux72Create(st.edit)
+	default:
+		a.ux72Rename(st.editing, st.edit)
+	}
+	st.editing, st.edit = "", ""
+}
+
+// ux42Label is the trigger's text: "" for all, else the workspace, the
+// project or how many.
 func (a *App) ux42Label() string {
+	if sp := a.ux72Cur(); sp != nil {
+		name, _ := clipChars(sp.Name, 18)
+		return name
+	}
 	sc := a.ux39Scopes()
 	switch len(sc) {
 	case 0:
@@ -89,14 +123,18 @@ func (a *App) ux42Label() string {
 // ux42Filter is the footer's trigger and its list.
 func (a *App) ux42Filter(c *ui.Context, p *theme.Palette) {
 	label := a.ux42Label()
-	if label == "" && len(a.ux42Projects("")) < 2 && !ux42.open {
+	if label == "" && len(a.ux42Projects("")) < 2 && len(a.ux72Spaces()) == 0 && !ux42.open {
 		return
 	}
-	title := i18n.T("sidebar.contextMenu.filterThreadsByProject", "Filter by project")
+	title := i18n.T("sidebar.contextMenu.spaceTitle", "Workspaces and projects")
 	ui.Box(c).Width(4.875).Shrink(0)
 	b := ui.ButtonBase(c.Key("ux42-trigger")).Shrink(0).Gap(4.875).AlignItems(ui.Center).Label(title).Tooltip(title)
 	if label != "" {
-		a.sbmoPillLook(c, p, b, luFolderTree, label)
+		icon := luFolderTree
+		if a.ux72Cur() != nil {
+			icon = luLayers
+		}
+		a.sbmoPillLook(c, p, b, icon, label)
 	} else {
 		fg := p.MutedForeground.Alpha(0.8)
 		if b.Hovered() || ux42.open {
@@ -104,16 +142,36 @@ func (a *App) ux42Filter(c *ui.Context, p *theme.Palette) {
 			b.Background(p.Foreground.Alpha(0.08))
 		}
 		b.Size(22.75, 22.75).Radius(999).Justify(ui.Center).Transition(colorFade(hoverDuration)).Children(func() {
-			ui.Icon(c, luListFilter).Size(12, 12).TextColor(fg)
+			ui.Icon(c, luLayers).Size(12, 12).TextColor(fg)
 		})
 	}
 	if b.Clicked() {
 		ux42.open = !ux42.open
 		if ux42.open {
 			ux42.q, ux42.hi, ux42.focused = "", 0, false
+			ux42.editing, ux42.edit, ux42.armed = "", "", ""
 		}
 	}
 	a.ux42Popover(c, p, b)
+}
+
+// ux42Items are the list's items in order: All, the workspaces and New
+// workspace (none while searching), then the projects.
+func (a *App) ux42Items(q string) []string {
+	var ids []string
+	if strings.TrimSpace(q) == "" {
+		ids = append(ids, "")
+		if !a.rcRemote() {
+			for _, sp := range a.ux72Spaces() {
+				ids = append(ids, "space:"+sp.ID)
+			}
+			ids = append(ids, "+new")
+		}
+	}
+	for _, ws := range a.ux42Projects(q) {
+		ids = append(ids, ws.ID)
+	}
+	return ids
 }
 
 func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
@@ -123,16 +181,14 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 	if !shown {
 		return
 	}
-	list := a.ux42Projects(st.q)
-	ids := make([]string, 0, len(list)+1)
-	if strings.TrimSpace(st.q) == "" {
-		ids = append(ids, "")
-	}
-	for _, ws := range list {
-		ids = append(ids, ws.ID)
-	}
+	ids := a.ux42Items(st.q)
 	st.hi = min(max(st.hi, 0), max(len(ids)-1, 0))
-	all := len(a.ux39Scopes()) == 0
+	cur := a.ux72Cur()
+	all := cur == nil && len(a.ux39Scopes()) == 0
+	names := map[string]ux72Space{}
+	for _, sp := range a.ux72Spaces() {
+		names[sp.ID] = sp
+	}
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
 		panel.Margin(0, 0, 4, 0)
 		panel.Width(234).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border).
@@ -175,29 +231,64 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 					FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 				return
 			}
-			ui.Scroll(c.Key("ux42-list")).MaxHeight(300).Padding(3.25).Children(func() {
+			ui.Scroll(c.Key("ux42-list")).MaxHeight(360).Padding(3.25).Children(func() {
+				projects := false
 				for i, id := range ids {
-					name, on, icon := i18n.T("sidebar.contextMenu.allProjects", "All projects"), all, luListFilter
-					if id != "" {
-						name, on, icon = sbWsName(a.sbWorkspace(id)), a.ux39In(id), luFolder
+					spID, isSpace := strings.CutPrefix(id, "space:")
+					if st.editing != "" && (id == "+new" && st.editing == "+new" || isSpace && st.editing == spID) {
+						a.ux42EditRow(c, p)
+						continue
+					}
+					name, on, icon, fg := i18n.T("sidebar.contextMenu.allProjects", "All projects"), all, luListFilter, p.Foreground
+					switch {
+					case isSpace:
+						name, on, icon = names[spID].Name, cur != nil && cur.ID == spID, luLayers
+					case id == "+new":
+						name, on, icon, fg = i18n.T("sidebar.contextMenu.spaceNew", "New workspace"), false, sbIPlus, p.MutedForeground
+					case id != "":
+						if !projects {
+							projects = true
+							if i > 0 {
+								ui.Box(c).Height(1).Background(p.Border).Margin(3.25, -3.25)
+							}
+						}
+						name, icon = sbWsName(a.sbWorkspace(id)), luFolder
+						if cur != nil {
+							on = a.ux72SpaceOf(id) == cur.ID
+						} else {
+							on = a.ux39In(id)
+						}
 					}
 					it := ui.ButtonBase(c.Key("ux42-"+id)).Padding(4.875, 6.5).Gap(6.5).Radius(radiusSm).AlignItems(ui.Center).Label(name)
 					if i == st.hi {
 						it.Background(p.Muted)
 					}
-					if it.Hovered() && st.hi != i {
+					hov := it.Hovered()
+					if hov && st.hi != i {
 						st.hi = i
 					}
+					acted := false
 					it.Children(func() {
 						ui.Icon(c, icon).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
-						ui.Text(c, name).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Grow(1).Shrink(1).TextAlign(ui.Start)
+						ui.Text(c, name).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1).Ellipsis("…").Grow(1).Shrink(1).TextAlign(ui.Start)
+						if isSpace && (hov || st.armed == spID) {
+							acted = a.ux42SpaceActions(c, p, names[spID])
+							return
+						}
+						if isSpace && !on {
+							ui.Text(c, a.ux72Count(names[spID])).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(0)
+							return
+						}
 						op := float32(0)
 						if on {
 							op = 1
 						}
 						ui.Icon(c, luCheck).Size(13, 13).Shrink(0).TextColor(p.Foreground).Opacity(op)
 					})
-					if it.Clicked() && open {
+					if isSpace && !hov && st.armed == spID && !acted {
+						st.armed = ""
+					}
+					if it.Clicked() && open && !acted {
 						a.ux42Pick(id, it.ClickModifiers()&ui.Shift != 0)
 					}
 				}
@@ -207,4 +298,67 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 	if open && !shown {
 		st.open = false
 	}
+}
+
+// ux42SpaceActions are a hovered workspace's rename and delete; delete
+// asks for a second click. It reports whether one was clicked.
+func (a *App) ux42SpaceActions(c *ui.Context, p *theme.Palette, sp ux72Space) bool {
+	st := &ux42
+	btn := func(key string, icon *ui.SVG, label string, fg, bg ui.Color) bool {
+		b := ui.ButtonBase(c.Key(key)).Size(19.5, 19.5).Radius(radiusSm).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Label(label).Tooltip(label)
+		if b.Hovered() && bg == (ui.Color{}) {
+			bg = p.Foreground.Alpha(0.08)
+		}
+		b.Background(bg).Transition(colorFade(hoverDuration)).Children(func() {
+			ui.Icon(c, icon).Size(12, 12).TextColor(fg)
+		})
+		return b.Clicked()
+	}
+	if btn("ren", luPencil, i18n.T("sidebar.contextMenu.spaceRename", "Rename"), p.MutedForeground, ui.Color{}) {
+		st.editing, st.edit, st.editFocused, st.armed = sp.ID, sp.Name, false, ""
+		return true
+	}
+	if st.armed == sp.ID {
+		if btn("del", luTrash2, i18n.T("common.confirmDelete", "Click again to confirm"), colorWhite, p.Destructive) {
+			st.armed = ""
+			a.ux72Delete(sp.ID)
+			return true
+		}
+		return false
+	}
+	if btn("del", luTrash2, i18n.T("common.delete", "Delete"), p.MutedForeground, ui.Color{}) {
+		st.armed = sp.ID
+		return true
+	}
+	return false
+}
+
+// ux42EditRow names a workspace in place: Enter keeps the name, Escape
+// drops it.
+func (a *App) ux42EditRow(c *ui.Context, p *theme.Palette) {
+	st := &ux42
+	ph := i18n.T("sidebar.contextMenu.spaceName", "Workspace name")
+	ui.Row(c.Key("ux42-edit-row")).Padding(1.625, 3.25).Gap(6.5).AlignItems(ui.Center).Children(func() {
+		in := ui.TextInputBase(c.Key("ux42-edit"), &st.edit).Placeholder(ph).Label(ph).
+			PlaceholderColor(p.MutedForeground).TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).
+			Grow(1).Height(26).Padding(0, 6.5).Radius(radiusSm).Background(p.Background).Border(1, p.Ring)
+		if !st.editFocused {
+			in.Focus()
+			st.editFocused = true
+		}
+		in.OnTextKey(func(k ui.TextKey) bool {
+			if k.Mods != 0 {
+				return false
+			}
+			switch k.Key {
+			case ui.KeyEnter:
+				a.ux42Commit()
+			case ui.KeyEscape:
+				st.editing, st.edit = "", ""
+			default:
+				return false
+			}
+			return true
+		})
+	})
 }

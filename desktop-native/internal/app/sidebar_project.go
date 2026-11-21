@@ -525,11 +525,17 @@ func (a *App) sbAddProject() {
 		if name == "" || name == "." {
 			name = path
 		}
-		if _, err := c.CreateWorkspace(a.ctx, path, name); err != nil && !strings.Contains(err.Error(), "already exists") {
+		ws, err := c.CreateWorkspace(a.ctx, path, name)
+		if err != nil && !strings.Contains(err.Error(), "already exists") {
 			a.update(func() { a.showError(err.Error()) })
 			return
 		}
-		a.update(a.sbFetchWorkspaces)
+		a.update(func() {
+			if err == nil && ws != nil {
+				a.ux72Joined(ws.ID) // ux72_spaces.go: into the workspace in view
+			}
+			a.sbFetchWorkspaces()
+		})
 	}, nil)
 }
 

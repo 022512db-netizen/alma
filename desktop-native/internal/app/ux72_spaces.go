@@ -1,0 +1,233 @@
+package app
+
+// ux72. With a dozen projects the sidebar is a long scroll to the one in
+// hand. Workspaces group projects under a name: the footer's filter
+// (ux42) lists All, then each workspace, then New workspace; picking one
+// keeps the list to its projects. While a workspace is picked, the
+// projects below it check in or out of it, and a project's own menu
+// moves it to a workspace. A project sits in one workspace at most.
+//
+// Workspaces live in settings.ui.sidebarSpaces as [{id, name, projects}]
+// (the servers keep ui's keys as given); which one is picked is this
+// window's, like the project scope. On a remote chat the list is the
+// host's projects, so workspaces (this computer's) step aside.
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	ux72Key   = "alma:sidebar-space"
+	ux72UIKey = "sidebarSpaces"
+	// ux72None is the scope of a workspace with no projects yet: it keeps
+	// the list to nothing rather than reading as All.
+	ux72None = "\x00none"
+)
+
+type ux72Space struct {
+	ID, Name string
+	Projects []string
+}
+
+var (
+	ux72Active string
+	ux72Loaded bool
+)
+
+// ux72Spaces are the saved workspaces, in order.
+func (a *App) ux72Spaces() []ux72Space {
+	if a.settingsTree == nil {
+		return nil
+	}
+	u, _ := a.settingsTree["ui"].(map[string]any)
+	raw, _ := u[ux72UIKey].([]any)
+	var out []ux72Space
+	for _, r := range raw {
+		m, _ := r.(map[string]any)
+		id, _ := m["id"].(string)
+		if id == "" {
+			continue
+		}
+		name, _ := m["name"].(string)
+		sp := ux72Space{ID: id, Name: name}
+		ps, _ := m["projects"].([]any)
+		for _, p := range ps {
+			if s, ok := p.(string); ok && s != "" {
+				sp.Projects = append(sp.Projects, s)
+			}
+		}
+		out = append(out, sp)
+	}
+	return out
+}
+
+func (a *App) ux72Save(sps []ux72Space) {
+	raw := make([]any, 0, len(sps))
+	for _, sp := range sps {
+		ps := make([]any, 0, len(sp.Projects))
+		for _, p := range sp.Projects {
+			ps = append(ps, p)
+		}
+		raw = append(raw, map[string]any{"id": sp.ID, "name": sp.Name, "projects": ps})
+	}
+	a.sbSaveLocalUI(map[string]any{ux72UIKey: raw})
+	a.ux72Changed()
+}
+
+func (a *App) ux72Changed() {
+	a.sbTouch()
+	if a.win != nil {
+		a.win.Invalidate()
+	}
+}
+
+// ux72Cur is the picked workspace, nil for none (or on a remote chat).
+func (a *App) ux72Cur() *ux72Space {
+	if !ux72Loaded {
+		ux72Loaded = true
+		ux72Active, _ = cvLocalGet(ux72Key)
+	}
+	if ux72Active == "" || a.rcRemote() {
+		return nil
+	}
+	for _, sp := range a.ux72Spaces() {
+		if sp.ID == ux72Active {
+			return &sp
+		}
+	}
+	return nil
+}
+
+// ux72Scopes are the picked workspace's projects that still exist, and
+// whether one is picked.
+func (a *App) ux72Scopes() ([]string, bool) {
+	sp := a.ux72Cur()
+	if sp == nil {
+		return nil, false
+	}
+	var out []string
+	for _, id := range sp.Projects {
+		if a.sbWorkspace(id) != nil {
+			out = append(out, id)
+		}
+	}
+	if len(out) == 0 {
+		return []string{ux72None}, true
+	}
+	return out, true
+}
+
+// ux72Select picks workspace id, "" for none; any one-off project filter
+// goes.
+func (a *App) ux72Select(id string) {
+	ux72Loaded, ux72Active = true, id
+	cvLocalSet(ux72Key, id)
+	ux39Loaded, ux39Scope = true, ""
+	cvLocalSet(ux39Key, "")
+	a.ux72Changed()
+}
+
+// ux72Create adds a workspace named name and picks it.
+func (a *App) ux72Create(name string) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return ""
+	}
+	id := "sp" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	a.ux72Save(append(a.ux72Spaces(), ux72Space{ID: id, Name: name}))
+	a.ux72Select(id)
+	return id
+}
+
+func (a *App) ux72Rename(id, name string) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return
+	}
+	sps := a.ux72Spaces()
+	for i := range sps {
+		if sps[i].ID == id {
+			sps[i].Name = name
+		}
+	}
+	a.ux72Save(sps)
+}
+
+// ux72Delete drops workspace id; its projects stay, under All.
+func (a *App) ux72Delete(id string) {
+	sps := a.ux72Spaces()
+	out := sps[:0]
+	for _, sp := range sps {
+		if sp.ID != id {
+			out = append(out, sp)
+		}
+	}
+	if ux72Active == id {
+		a.ux72Select("")
+	}
+	a.ux72Save(out)
+}
+
+// ux72SpaceOf is the workspace project id sits in, "" for none.
+func (a *App) ux72SpaceOf(project string) string {
+	for _, sp := range a.ux72Spaces() {
+		for _, p := range sp.Projects {
+			if p == project {
+				return sp.ID
+			}
+		}
+	}
+	return ""
+}
+
+// ux72Move puts project in workspace to ("" for none), out of any other.
+func (a *App) ux72Move(project, to string) {
+	sps := a.ux72Spaces()
+	for i := range sps {
+		ps := sps[i].Projects[:0:0]
+		for _, p := range sps[i].Projects {
+			if p != project {
+				ps = append(ps, p)
+			}
+		}
+		if sps[i].ID == to {
+			ps = append(ps, project)
+		}
+		sps[i].Projects = ps
+	}
+	a.ux72Save(sps)
+}
+
+// ux72Toggle checks project in or out of the picked workspace.
+func (a *App) ux72Toggle(project string) {
+	sp := a.ux72Cur()
+	if sp == nil {
+		return
+	}
+	if a.ux72SpaceOf(project) == sp.ID {
+		a.ux72Move(project, "")
+	} else {
+		a.ux72Move(project, sp.ID)
+	}
+}
+
+// ux72Joined files a project just added into the picked workspace.
+func (a *App) ux72Joined(project string) {
+	if sp := a.ux72Cur(); sp != nil && project != "" {
+		a.ux72Move(project, sp.ID)
+	}
+}
+
+// ux72Count is the label of how many projects sp holds.
+func (a *App) ux72Count(sp ux72Space) string {
+	n := 0
+	for _, id := range sp.Projects {
+		if a.sbWorkspace(id) != nil {
+			n++
+		}
+	}
+	return fmt.Sprint(n)
+}

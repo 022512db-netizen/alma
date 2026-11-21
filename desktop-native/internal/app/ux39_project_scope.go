@@ -41,6 +41,9 @@ func (a *App) ux39Root(id string) string {
 // ux39Scopes are the projects the list keeps to, none for all: stored
 // comma-joined, and a project that is gone drops out.
 func (a *App) ux39Scopes() []string {
+	if sc, ok := a.ux72Scopes(); ok { // ux72_spaces.go: a workspace's projects
+		return sc
+	}
 	if !ux39Loaded {
 		ux39Loaded = true
 		ux39Scope, _ = cvLocalGet(ux39Key)
@@ -60,7 +63,7 @@ func (a *App) ux39ScopeKey() string { return strings.Join(a.ux39Scopes(), ",") }
 // ux39Active is the one project the list keeps to, "" for all or for
 // several (a new chat then picks no project for itself).
 func (a *App) ux39Active() string {
-	if sc := a.ux39Scopes(); len(sc) == 1 {
+	if sc := a.ux39Scopes(); len(sc) == 1 && sc[0] != ux72None {
 		return sc[0]
 	}
 	return ""
@@ -95,6 +98,10 @@ func (a *App) ux39Set(id string) {
 
 // ux39SetAll scopes the list to projects, none for all.
 func (a *App) ux39SetAll(ids []string) {
+	if a.ux72Cur(); ux72Active != "" { // a one-off filter steps out of the workspace
+		ux72Loaded, ux72Active = true, ""
+		cvLocalSet(ux72Key, "")
+	}
 	ux39Loaded = true
 	ux39Scope = strings.Join(ids, ",")
 	cvLocalSet(ux39Key, ux39Scope)

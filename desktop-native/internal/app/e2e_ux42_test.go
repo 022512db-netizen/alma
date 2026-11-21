@@ -51,12 +51,12 @@ func TestE2EUx42ScopePicker(t *testing.T) {
 		return a.connected && a.threadsReady && a.threadByID(tc.ID) != nil && len(a.ux42Projects("")) >= 3
 	})
 	pjSettle(p, t, tt, 500*time.Millisecond)
-	if err := tt.Click("Filter by project"); err != nil {
+	if err := tt.Click("Workspaces and projects"); err != nil {
 		t.Fatal(err)
 	}
 	pjSettle(p, t, tt, 400*time.Millisecond)
 	shot(t, tt, "ux42-1-open")
-	if err := tt.Click("Atlas"); err != nil {
+	if err := ux72ClickLast(tt, "Atlas"); err != nil { // e2e_ux72_test.go: the list's, not a row's tag
 		t.Fatal(err)
 	}
 	tt.Advance(time.Second)
@@ -64,7 +64,7 @@ func TestE2EUx42ScopePicker(t *testing.T) {
 	if _, ok := tt.Find("Beacon notes"); ok {
 		t.Fatal("another project's thread still listed")
 	}
-	if err := tt.Click("Atlas"); err != nil { // the pill now
+	if err := ux72ClickLast(tt, "Atlas"); err != nil { // the pill now
 		t.Fatal(err)
 	}
 	pjSettle(p, t, tt, 400*time.Millisecond)
