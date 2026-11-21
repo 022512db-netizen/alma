@@ -463,10 +463,7 @@ fun ScreenKeyboardBar(live: ScreenLiveModel) {
             Box(Modifier.width(1.dp).height(20.dp).background(Theme.Surface.separator))
             for (k in screenKeys) {
                 Box(
-                    Modifier.pressable {
-                        Haptics.selection()
-                        live.key(k.key)
-                    }
+                    Modifier.screenKey(live, k.key)
                         .height(30.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(Theme.Surface.composer)
@@ -512,10 +509,7 @@ fun ScreenKeyboardBar(live: ScreenLiveModel) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                NavGlyph("delete.left") {
-                    Haptics.selection()
-                    live.key("Backspace")
-                }
+                ScreenKeyGlyph(live, "delete.left", "Backspace", "Delete")
                 Box(Modifier.weight(1f).height(36.dp), contentAlignment = Alignment.Center) {
                     // The keyboard's way onto the computer, unseen: it only
                     // has to hold the keyboard up.
@@ -532,10 +526,7 @@ fun ScreenKeyboardBar(live: ScreenLiveModel) {
                     ScreenKeyboardButton(live, typing, composing)
                 }
                 ScreenMicButton(live)
-                NavGlyph("return") {
-                    Haptics.selection()
-                    live.key("Enter")
-                }
+                ScreenKeyGlyph(live, "return", "Enter", "Return")
             }
             androidx.compose.animation.AnimatedVisibility(
                 visible = dictating,
@@ -814,6 +805,7 @@ fun ScreenStage(
                     onZoom = onZoom,
                     viewport = viewport,
                     longPress = true,
+                    tapDrag = true,
                     onEvent = { event ->
                         when (event) {
                             is PageTouchSurface.Event.Tap -> {
@@ -823,6 +815,9 @@ fun ScreenStage(
                             // The hold already buzzed as it armed.
                             is PageTouchSurface.Event.LongPress -> live.rightClick(event.at)
                             is PageTouchSurface.Event.Scroll -> live.scroll(event.at, event.by)
+                            is PageTouchSurface.Event.SelectStart -> live.selectStart(event.at)
+                            is PageTouchSurface.Event.SelectMove -> live.selectMove(event.at)
+                            is PageTouchSurface.Event.SelectEnd -> live.selectEnd(event.at)
                         }
                     },
                     // The touch view covers the box, not the magnified page:
@@ -944,4 +939,13 @@ private fun ScreenSoundButton(live: ScreenLiveModel) {
             .semanticsLabel(if (live.soundMuted) "Unmute" else "Mute"),
         contentAlignment = Alignment.Center,
     ) { Sym(if (live.soundMuted) "speaker.slash.fill" else "speaker.wave.2.fill", IosFont.footnote.medium, Theme.Text.primary) }
+}
+
+/** `NavGlyph` for a key on the bar: a tap sends it, held it repeats. */
+@Composable
+private fun ScreenKeyGlyph(live: ScreenLiveModel, symbol: String, key: String, label: String) {
+    Box(
+        Modifier.size(36.dp).screenKey(live, key, scale = 1f, dim = 0.5f).semanticsLabel(label),
+        contentAlignment = Alignment.Center,
+    ) { Sym(symbol, IosFont.body.medium, Theme.Text.primary) }
 }

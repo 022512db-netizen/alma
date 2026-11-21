@@ -47,7 +47,10 @@ enum RemoteControl {
         case move, down, up, click, double, right, middle
     }
 
-    static func pointer(_ action: PointerAction, at p: CGPoint, button: EventDispatch.MouseButton) throws {
+    /// `fresh`: a press that starts a new click sequence (a phone's
+    /// tap-and-drag right after its tap selects by character, where the
+    /// Mac would take it as the second click of a double and select words).
+    static func pointer(_ action: PointerAction, at p: CGPoint, button: EventDispatch.MouseButton, fresh: Bool = false) throws {
         lock.lock(); defer { lock.unlock() }
         guard let src = CGEventSource(stateID: .combinedSessionState) else {
             throw CUError.internalError("CGEventSource creation failed")
@@ -57,7 +60,16 @@ enum RemoteControl {
             try move(src, to: p)
         case .down:
             try move(src, to: p)
-            try press(src, button, at: p, clicks: nextClickState(at: p))
+            let n: Int
+            if fresh {
+                clickState = 1
+                lastClickAt = ProcessInfo.processInfo.systemUptime
+                lastClickPoint = p
+                n = 1
+            } else {
+                n = nextClickState(at: p)
+            }
+            try press(src, button, at: p, clicks: n)
             heldButton = button
         case .up:
             let b = heldButton ?? button

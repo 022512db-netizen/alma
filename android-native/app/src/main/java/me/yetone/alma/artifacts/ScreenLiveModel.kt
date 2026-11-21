@@ -359,15 +359,20 @@ class ScreenLiveModel(private val app: AppModel) {
         holders += 1
         pendingDisconnect?.cancel()
         pendingDisconnect = null
-        if (holders == 1) connect()
+        if (holders == 1) {
+            connect()
+            ScreenAwake.hold(true)
+        }
     }
 
     /** …and went away; the last one closes it — a moment later, so a view
      *  that steps aside for a sheet (the window picker) and comes straight
      *  back keeps the picture and the socket instead of reconnecting. */
     fun release() {
+        val had = holders
         holders = maxOf(0, holders - 1)
         if (holders != 0) return
+        if (had == 1) ScreenAwake.hold(false)
         pendingDisconnect?.cancel()
         pendingDisconnect = app.scope.launch {
             delay(1500)
@@ -1092,6 +1097,27 @@ class ScreenLiveModel(private val app: AppModel) {
         send(JsonValue.of("type" to "pointer", "action" to action, "x" to x, "y" to y))
     }
 
+    /** Touch: tap, then drag. The left button goes down at `at` as a fresh
+     *  single click (not the second of a double), so the drag selects by
+     *  character; [selectMove] follows the finger, [selectEnd] lets go. */
+    fun selectStart(at: Offset) {
+        moveJob?.cancel()
+        moveJob = null
+        cursorAt = at
+        val (x, y) = fraction(at) ?: return
+        send(JsonValue.of("type" to "pointer", "action" to "down", "x" to x, "y" to y, "fresh" to true))
+    }
+
+    fun selectMove(at: Offset) = moveCursor(at - cursor)
+
+    fun selectEnd(at: Offset) {
+        cursorAt = at
+        moveJob?.cancel()
+        moveJob = null
+        val (x, y) = fraction(cursor) ?: return
+        send(JsonValue.of("type" to "pointer", "action" to "up", "x" to x, "y" to y))
+    }
+
     /** ⌘ ⌃ ⌥ ⇧ held from the keyboard bar for the next key. */
     var modifiers by mutableStateOf(ScreenModifiers())
 
@@ -1290,4 +1316,16 @@ sealed interface ScreenUnlockState {
     data object Idle : ScreenUnlockState
     data object Unlocking : ScreenUnlockState
     data class Failed(val message: String) : ScreenUnlockState
+}
+
+/** Keeps the phone from dimming and locking while a computer's screen is in
+ *  view (MainActivity holds FLAG_KEEP_SCREEN_ON while `held`). Counted, so
+ *  two screens open at once don't undo each other. */
+object ScreenAwake {
+    private var count by androidx.compose.runtime.mutableIntStateOf(0)
+    val held: Boolean get() = count > 0
+
+    fun hold(on: Boolean) {
+        count = maxOf(0, count + if (on) 1 else -1)
+    }
 }

@@ -51,6 +51,16 @@ import me.yetone.alma.design.Motion
 import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
 import me.yetone.alma.design.pressable
+import me.yetone.alma.design.LocalReduceMotion
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.delay
 import me.yetone.alma.design.medium
 import me.yetone.alma.design.semibold
 import me.yetone.alma.support.Haptics
@@ -331,10 +341,7 @@ internal fun ScreenMoreKeys(live: ScreenLiveModel) {
             ) {
                 for (k in group) {
                     Box(
-                        Modifier.pressable {
-                            Haptics.selection()
-                            live.key(k.key)
-                        }
+                        Modifier.screenKey(live, k.key)
                             .width(58.dp)
                             .height(32.dp)
                             .clip(RoundedCornerShape(8.dp))
@@ -348,4 +355,56 @@ internal fun ScreenMoreKeys(live: ScreenLiveModel) {
             }
         }
     }
+}
+
+/** The keys that repeat on a Mac's keyboard and are worth holding on the bar. */
+internal fun screenKeyRepeats(key: String): Boolean = key in setOf(
+    "up", "down", "left", "right", "Tab", "Backspace", "forwarddelete", "Enter", "space", "pageup", "pagedown",
+)
+
+/**
+ * A bar key: a tap sends it once; held, a key that repeats on a Mac goes
+ * over after a pause and then streams with the modifiers it went down
+ * with, as the computer's own key would. A drag in the bar's scroll row
+ * cancels the press, so the row still scrolls. Looks like `pressable`.
+ */
+internal fun Modifier.screenKey(
+    live: ScreenLiveModel,
+    key: String,
+    scale: Float = 0.96f,
+    dim: Float = 0.85f,
+): Modifier = composed {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val reduce = LocalReduceMotion.current
+    val spec: AnimationSpec<Float> = if (reduce) tween(120) else Motion.snappy()
+    val s by animateFloatAsState(if (pressed && !reduce) scale else 1f, spec, label = "key-scale")
+    val a by animateFloatAsState(if (pressed) dim else 1f, spec, label = "key-dim")
+    // The press turned into a repeat: its release sends nothing more.
+    val fired = remember { booleanArrayOf(false) }
+    if (screenKeyRepeats(key)) {
+        LaunchedEffect(pressed) {
+            if (!pressed) return@LaunchedEffect
+            fired[0] = false
+            delay(450)
+            fired[0] = true
+            val combo = if (live.modifiers.isActive) RemoteKeyMap.join(key, live.modifiers.held) else key
+            live.key(key)
+            Haptics.selection()
+            while (true) {
+                delay(50)
+                live.rawKey(combo)
+            }
+        }
+    }
+    this
+        .graphicsLayer { scaleX = s; scaleY = s; alpha = a }
+        .clickable(source, null) {
+            if (fired[0]) {
+                fired[0] = false
+                return@clickable
+            }
+            Haptics.selection()
+            live.key(key)
+        }
 }

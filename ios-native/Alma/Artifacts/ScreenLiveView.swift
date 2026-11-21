@@ -583,10 +583,7 @@ struct ScreenKeyboardBar: View {
                             .frame(width: 1, height: 18)
                             .padding(.horizontal, 2)
                         ForEach(Self.keys, id: \.key) { k in
-                            Button {
-                                Haptics.selection()
-                                live.key(k.key)
-                            } label: {
+                            ScreenBarKey(live: live, key: k.key, style: PressableStyle()) {
                                 Group {
                                     if let s = k.symbol { Image(systemName: s) } else { Text(k.label) }
                                 }
@@ -597,7 +594,6 @@ struct ScreenKeyboardBar: View {
                                 .padding(.horizontal, 8)
                                 .background(Theme.Surface.composer, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                             }
-                            .buttonStyle(.pressable)
                         }
                     }
                     .padding(.leading, Theme.Spacing.gutter)
@@ -627,11 +623,10 @@ struct ScreenKeyboardBar: View {
             // While dictating, the words take the row the field had.
             ZStack {
                 HStack(spacing: 8) {
-                    Button {
-                        Haptics.selection()
-                        live.key("Backspace")
-                    } label: { Image(systemName: "delete.left") }
-                        .buttonStyle(.screenGlyph)
+                    ScreenBarKey(live: live, key: "Backspace", style: ScreenGlyphStyle()) {
+                        Image(systemName: "delete.left")
+                    }
+                    .accessibilityLabel("Delete")
 
                     keyboardButton
                         .background {
@@ -648,11 +643,10 @@ struct ScreenKeyboardBar: View {
 
                     ScreenMicButton(live: live)
 
-                    Button {
-                        Haptics.selection()
-                        live.key("Enter")
-                    } label: { Image(systemName: "return") }
-                        .buttonStyle(.screenGlyph)
+                    ScreenBarKey(live: live, key: "Enter", style: ScreenGlyphStyle()) {
+                        Image(systemName: "return")
+                    }
+                    .accessibilityLabel("Return")
                 }
                 .opacity(dictating ? 0 : 1)
                 .allowsHitTesting(!dictating)
@@ -939,7 +933,7 @@ struct ScreenStage: View {
                         .frame(width: fit.width * zoom.scale, height: fit.height * zoom.scale)
                         .offset(x: zoom.offset.width, y: zoom.offset.height)
                     PageTouchSurface(size: fit, pageSize: live.displaySize, zoom: $zoom, viewport: viewport, covered: g.covered, longPress: true,
-                                     pointer: live.mouseMode ? { live.cursor } : nil) { event in
+                                     pointer: live.mouseMode ? { live.cursor } : nil, tapDrag: true) { event in
                         switch event {
                         case .tap(let p):
                             Haptics.impact(.light)
@@ -960,6 +954,8 @@ struct ScreenStage: View {
                             live.pointerDown(at: p)
                         case .release(let p):
                             live.pointerUp(at: p)
+                        case .selectStart(let p):
+                            live.pointerDown(at: p, fresh: true)
                         }
                     }
                     // The touch view covers the box, not the magnified page:
@@ -1121,7 +1117,31 @@ struct ScreenMicButton: View {
     }
 }
 
-private struct ScreenGlyphStyle: ButtonStyle {
+/// A key on the bar: a tap sends it; held, a key that repeats on a Mac
+/// (arrows, Tab, Delete, Return) streams until let go.
+struct ScreenBarKey<Label: View, Style: ButtonStyle>: View {
+    let live: ScreenLiveModel
+    let key: String
+    let style: Style
+    @ViewBuilder let label: () -> Label
+
+    @State private var repeater = ScreenKeyRepeater()
+
+    var body: some View {
+        Button {
+            guard repeater.takeTap() else { return }
+            Haptics.selection()
+            live.key(key)
+        } label: { label() }
+        .buttonStyle(ScreenRepeatStyle(base: style) { on in
+            guard ScreenKeyRepeater.repeats(key) else { return }
+            repeater.pressed(on, live: live, key: key)
+        })
+        .onDisappear { repeater.stop() }
+    }
+}
+
+struct ScreenGlyphStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {

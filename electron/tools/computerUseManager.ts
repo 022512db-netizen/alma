@@ -159,6 +159,8 @@ export type RemoteInputArgs =
           x: number;
           y: number;
           button?: 'left' | 'right' | 'middle';
+          /** A press that starts a new click sequence (tap-and-drag selects by character). */
+          fresh?: boolean;
           display_id?: number;
           window_id?: number;
       }

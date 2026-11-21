@@ -87,6 +87,14 @@ class MainActivity : ComponentActivity() {
                 window.decorView.setBackgroundColor(Theme.P.background.resolve(dark).toArgb())
                 onDispose {}
             }
+            // A computer's screen in view: the phone doesn't dim and lock
+            // under it while a build or a log runs with no hand on it.
+            val awake = me.yetone.alma.artifacts.ScreenAwake.held
+            DisposableEffect(awake) {
+                if (awake) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                onDispose {}
+            }
             val base = if (dark) darkColorScheme() else lightColorScheme()
             val scheme = base.copy(
                 primary = Theme.P.primary.resolve(dark),

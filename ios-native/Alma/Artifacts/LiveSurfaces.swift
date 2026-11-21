@@ -102,6 +102,11 @@ struct PageTouchSurface: UIViewRepresentable {
         case press(CGPoint)
         /// …and comes up here as it lifts.
         case release(CGPoint)
+        /// Touch: a tap, then the same finger back down and dragging — the
+        /// button goes down here as a fresh single click (not the second
+        /// of a double), so the drag selects by character…
+        case selectStart(CGPoint)
+        /// …follows the finger (a `.move`), and lets go with `.release`.
     }
 
     static let maxScale: CGFloat = 4
@@ -122,6 +127,9 @@ struct PageTouchSurface: UIViewRepresentable {
     /// The pointer (page points) when the surface is a trackpad; nil is
     /// touch, fingers acting where they land. Read as gestures need it.
     var pointer: (() -> CGPoint)? = nil
+    /// Touch: tap, then drag, holds the left button (the Mac screen's
+    /// text selection); off, that drag scrolls like any other.
+    var tapDrag = false
     let onEvent: (Event) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -163,6 +171,7 @@ struct PageTouchSurface: UIViewRepresentable {
         c.zoom = _zoom
         c.onEvent = onEvent
         c.pointer = pointer
+        c.tapDrag = tapDrag
         c.configure(longPress: longPress)
     }
 
@@ -174,6 +183,7 @@ struct PageTouchSurface: UIViewRepresentable {
         var zoom: Binding<PageZoom> = .constant(PageZoom())
         var onEvent: (Event) -> Void = { _ in }
         var pointer: (() -> CGPoint)?
+        var tapDrag = false
         private var trackpad: Bool { pointer != nil }
 
         weak var tapRecognizer: UITapGestureRecognizer?
@@ -209,6 +219,18 @@ struct PageTouchSurface: UIViewRepresentable {
         /// Touch: when the last hold ended, so the tap recognizer seeing
         /// the same lift does not click as well.
         private var holdEndedAt: CFTimeInterval = 0
+        /// Touch: the last tap — when, where in the box, and the page point
+        /// it clicked. A tap close behind it clicks the same point (a
+        /// finger lands a few points off each time, and the Mac only
+        /// counts a double-click within a few of its own), and a drag
+        /// starting there selects.
+        private var lastTapAt: CFTimeInterval = 0
+        private var lastTapBox: CGPoint = .zero
+        private var lastTapPage: CGPoint = .zero
+        /// Touch: this finger came down right after a tap, where it landed.
+        private var selectArmed = false
+        /// Touch: the tap-and-drag is down on the Mac.
+        private var selecting = false
         private var pinchStartScale: CGFloat = 1
         /// The page-fraction point (0…1 of the box at 1×) under the pinch
         /// midpoint when it began: it stays under the fingers.
@@ -266,11 +288,24 @@ struct PageTouchSurface: UIViewRepresentable {
                 dragging = false
                 holding = false
             }
+            if trackpad {
+                selectArmed = false
+                lastTapAt = 0
+            }
         }
+
+        /// Taps this close in time and place are one place to the Mac.
+        static let tapAgainTime: CFTimeInterval = 0.45
+        static let tapAgainDistance: CGFloat = 28
 
         /// Any finger down stops the glide, as on a trackpad.
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             if glideLink != nil { stopGlide() }
+            if !trackpad, tapDrag, touch.phase == .began, !selecting {
+                let at = touch.location(in: g.view)
+                selectArmed = CACurrentMediaTime() - lastTapAt < Self.tapAgainTime
+                    && hypot(at.x - lastTapBox.x, at.y - lastTapBox.y) < Self.tapAgainDistance
+            }
             return true
         }
 
@@ -282,7 +317,16 @@ struct PageTouchSurface: UIViewRepresentable {
                 onEvent(.tap(pointer()))
                 return
             }
-            onEvent(.tap(pagePoint(g.location(in: g.view))))
+            let box = g.location(in: g.view)
+            let now = CACurrentMediaTime()
+            let again = now - lastTapAt < Self.tapAgainTime
+                && hypot(box.x - lastTapBox.x, box.y - lastTapBox.y) < Self.tapAgainDistance
+            let p = again ? lastTapPage : pagePoint(box)
+            lastTapAt = now
+            lastTapBox = again ? lastTapBox : box
+            lastTapPage = p
+            selectArmed = false
+            onEvent(.tap(p))
         }
 
         @objc func twoTap(_ g: UITapGestureRecognizer) {
@@ -299,7 +343,8 @@ struct PageTouchSurface: UIViewRepresentable {
             // scrolls as any drag does.
             switch g.state {
             case .began:
-                guard !pinching else { return }
+                // Tapped, then back down to drag: a hold is not a right-click.
+                guard !pinching, !selectArmed, !selecting else { return }
                 holding = true
                 holdScrolled = false
                 holdAt = pagePoint(g.location(in: g.view))
@@ -318,6 +363,9 @@ struct PageTouchSurface: UIViewRepresentable {
         @objc func pan(_ g: UIPanGestureRecognizer) {
             if let pointer { return trackpadPan(g, pointer: pointer) }
             let t = g.translation(in: g.view)
+            if selecting || (g.state == .began && selectArmed && !pinching && !holding) {
+                return touchSelect(g)
+            }
             switch g.state {
             case .began:
                 lastPan = t
@@ -331,6 +379,45 @@ struct PageTouchSurface: UIViewRepresentable {
             default:
                 lastPan = .zero
             }
+        }
+
+        /// Tap, then drag: the left button held from the tapped point to the
+        /// finger, as a mouse selects text or drags a file. Zoomed in, the
+        /// view follows the finger near its edges.
+        private func touchSelect(_ g: UIPanGestureRecognizer) {
+            let box = g.location(in: g.view)
+            switch g.state {
+            case .began:
+                selecting = true
+                selectArmed = false
+                lastTapAt = 0
+                Haptics.selection()
+                onEvent(.selectStart(lastTapPage))
+                onEvent(.move(pagePoint(box)))
+            case .changed:
+                guard !pinching else { return }
+                edgeFollow(box)
+                onEvent(.move(pagePoint(box)))
+            default:
+                selecting = false
+                onEvent(.release(pagePoint(box)))
+            }
+        }
+
+        /// Zoomed in, a finger within a margin of the box's edge slides
+        /// the view that way, a little each step.
+        private func edgeFollow(_ box: CGPoint) {
+            var z = zoom.wrappedValue
+            guard z.scale > 1 else { return }
+            let seen = max(viewport.height - covered, 1)
+            let m: CGFloat = 36, step: CGFloat = 8
+            var o = z.offset
+            if box.x < m { o.width += step } else if box.x > viewport.width - m { o.width -= step }
+            if box.y < m { o.height += step } else if box.y > seen - m { o.height -= step }
+            o = clamp(o, scale: z.scale)
+            guard o != z.offset else { return }
+            z.offset = o
+            zoom.wrappedValue = z
         }
 
         @objc func pinch(_ g: UIPinchGestureRecognizer) {

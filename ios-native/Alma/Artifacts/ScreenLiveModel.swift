@@ -388,7 +388,10 @@ final class ScreenLiveModel: Identifiable {
         holders += 1
         pendingDisconnect?.cancel()
         pendingDisconnect = nil
-        if holders == 1 { connect() }
+        if holders == 1 {
+            connect()
+            ScreenAwake.hold(true)
+        }
     }
 
     /// …and went away; the last one closes it — a moment later, so a view
@@ -396,8 +399,12 @@ final class ScreenLiveModel: Identifiable {
     /// straight back keeps the picture and the socket instead of
     /// reconnecting under the sheet.
     func release() {
+        let had = holders
         holders = max(0, holders - 1)
         guard holders == 0 else { return }
+        // Watching a build or a log with no hand on the phone: it must not
+        // dim and lock under the computer's screen.
+        if had == 1 { ScreenAwake.hold(false) }
         pendingDisconnect?.cancel()
         pendingDisconnect = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(1.5))
@@ -1280,11 +1287,15 @@ final class ScreenLiveModel: Identifiable {
     }
 
     /// The button goes down at `p` (a drag starting).
-    func pointerDown(at p: CGPoint) {
+    /// `fresh`: a single click's press, never the next of a double — a
+    /// tap-and-drag selects by character, not by word.
+    func pointerDown(at p: CGPoint, fresh: Bool = false) {
         flushScroll()
         dropPendingMove()
         guard let (x, y) = fraction(p) else { return }
-        send(["type": "pointer", "action": "down", "x": x, "y": y])
+        var msg: [String: JSONValue] = ["type": "pointer", "action": "down", "x": x, "y": y]
+        if fresh { msg["fresh"] = .bool(true) }
+        send(.object(msg))
     }
 
     /// …and up: the last stretch of the drag goes first, so the Mac sees
@@ -1475,4 +1486,16 @@ enum ScreenUnlockState: Equatable {
     case idle
     case unlocking
     case failed(String)
+}
+
+/// Keeps the phone from dimming and locking while a computer's screen is
+/// in view. Counted, so two screens open at once don't undo each other.
+@MainActor
+enum ScreenAwake {
+    private static var count = 0
+
+    static func hold(_ on: Bool) {
+        count = max(0, count + (on ? 1 : -1))
+        UIApplication.shared.isIdleTimerDisabled = count > 0
+    }
 }

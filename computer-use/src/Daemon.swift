@@ -1216,7 +1216,7 @@ final class Daemon {
                 let button = EventDispatch.MouseButton(rawValue: req.args.str("button") ?? "left") ?? .left
                 let at = RemoteControl.point(fx: fx, fy: fy, on: d)
                 if let target, action != .move, action != .up { RemoteWindows.ensureFront(target, at: at) }
-                try RemoteControl.pointer(action, at: at, button: button)
+                try RemoteControl.pointer(action, at: at, button: button, fresh: req.args.bool("fresh") ?? false)
             case "scroll":
                 guard let fx = req.args.double("x"), let fy = req.args.double("y") else {
                     throw CUError.invalidArg("remote_input scroll requires x and y (0…1 fractions)")

@@ -497,10 +497,7 @@ struct ScreenMoreKeys: View {
     private func grid(_ keys: [Key]) -> some View {
         LazyVGrid(columns: columns, spacing: 6) {
             ForEach(keys) { k in
-                Button {
-                    Haptics.selection()
-                    live.key(k.key)
-                } label: {
+                ScreenBarKey(live: live, key: k.key, style: PressableStyle()) {
                     Text(k.label)
                         .font(.footnote.weight(.medium))
                         .foregroundStyle(Theme.Text.primary)
@@ -510,7 +507,6 @@ struct ScreenMoreKeys: View {
                         .frame(height: 32)
                         .background(Theme.Surface.composer, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
-                .buttonStyle(.pressable)
                 .accessibilityLabel(k.help ?? k.label)
             }
         }
@@ -548,5 +544,67 @@ struct ScreenModifierKey: View {
         .buttonStyle(.pressable)
         .accessibilityLabel(modifier.name)
         .accessibilityValue(hold == .locked ? "Locked" : hold == .once ? "Held for the next key" : "Off")
+    }
+}
+
+// MARK: - Held keys repeat
+
+/// A bar key held down repeats the way the computer's own key does: a
+/// tap sends it once; held, it goes over after a pause and then streams,
+/// with the modifiers it went down with. Keys that act once (Esc, ⌘
+/// shortcuts) don't take this.
+@MainActor
+final class ScreenKeyRepeater {
+    private var task: Task<Void, Never>?
+    /// The press turned into a repeat: its release sends nothing more.
+    private(set) var fired = false
+
+    func pressed(_ on: Bool, live: ScreenLiveModel, key: String) {
+        task?.cancel()
+        task = nil
+        guard on else { return }
+        fired = false
+        task = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(450))
+            guard let self, !Task.isCancelled else { return }
+            self.fired = true
+            let combo = live.modifiers.isActive ? RemoteKeyMap.join(key, adding: live.modifiers.held) : key
+            live.key(key)
+            Haptics.selection()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(50))
+                if Task.isCancelled { break }
+                live.rawKey(combo)
+            }
+        }
+    }
+
+    /// The button's tap: true when it should send (no repeat happened).
+    func takeTap() -> Bool {
+        defer { fired = false }
+        return !fired
+    }
+
+    func stop() {
+        task?.cancel()
+        task = nil
+    }
+
+    /// The keys that repeat on a Mac's keyboard and are worth holding here.
+    static func repeats(_ key: String) -> Bool {
+        ["up", "down", "left", "right", "Tab", "Backspace", "forwarddelete", "Enter", "space", "pageup", "pagedown"]
+            .contains(key)
+    }
+}
+
+/// Wraps a button style so the press drives a `ScreenKeyRepeater`. A drag
+/// in the bar's scroll view cancels the press, so scrolling still works.
+struct ScreenRepeatStyle<Base: ButtonStyle>: ButtonStyle {
+    let base: Base
+    let onPress: (Bool) -> Void
+
+    func makeBody(configuration: Configuration) -> some View {
+        base.makeBody(configuration: configuration)
+            .onChange(of: configuration.isPressed) { _, on in onPress(on) }
     }
 }

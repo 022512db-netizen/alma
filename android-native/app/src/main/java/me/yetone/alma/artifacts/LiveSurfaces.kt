@@ -157,7 +157,19 @@ object PageTouchSurface {
          *  screen's right-click). Held and then moved, it scrolls. */
         data class LongPress(val at: Offset) : Event()
         data class Scroll(val at: Offset, val by: Offset) : Event()
+        /** Tap, then the same finger back down and dragging (`tapDrag`):
+         *  the left button goes down here as a fresh single click, so the
+         *  drag selects by character… */
+        data class SelectStart(val at: Offset) : Event()
+        /** …follows the finger… */
+        data class SelectMove(val at: Offset) : Event()
+        /** …and lets go where it lifts. */
+        data class SelectEnd(val at: Offset) : Event()
     }
+
+    /** Taps this close in time and place are one place to the Mac. */
+    const val tapAgainMillis = 450L
+    const val tapAgainDistance = 28f
 
     const val maxScale = 4f
 }
@@ -185,9 +197,17 @@ fun PageTouchSurface(
     /** Report a held finger as `LongPress` (off for the browser, whose
      *  pages have no right-click to speak of). */
     longPress: Boolean = false,
+    /** Tap, then drag, holds the left button (the Mac screen's text
+     *  selection); off, that drag scrolls like any other. */
+    tapDrag: Boolean = false,
     onEvent: (PageTouchSurface.Event) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // The last tap: when (uptime ms), where in the box, and the page point
+    // it clicked. A tap close behind it clicks the same point (a finger
+    // lands a few points off each time, and the Mac only counts a double
+    // click within a few of its own); a drag starting there selects.
+    val lastTap = remember { LastTap() }
     val sizeS = rememberUpdatedState(size)
     val pageS = rememberUpdatedState(pageSize)
     val viewportS = rememberUpdatedState(viewport ?: size)
@@ -197,7 +217,7 @@ fun PageTouchSurface(
     val slop = LocalViewConfiguration.current.touchSlop
 
     Box(
-        modifier.pointerInput(longPress) {
+        modifier.pointerInput(longPress, tapDrag) {
             val density = this.density
             awaitEachGesture {
                 // The zoom as this gesture last set it: the parent's state
@@ -237,6 +257,10 @@ fun PageTouchSurface(
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 down.consume()
                 val start = down.position / density
+                val tapAgain = down.uptimeMillis - lastTap.at < PageTouchSurface.tapAgainMillis &&
+                    (start - lastTap.box).getDistance() < PageTouchSurface.tapAgainDistance
+                val selectArmed = tapDrag && tapAgain
+                var selecting = false
                 var last = start
                 var moved = false
                 var pinching = false
@@ -249,7 +273,7 @@ fun PageTouchSurface(
                 var pinchLeftover = Offset.Zero
 
                 while (true) {
-                    val waitHold = longPress && !moved && !pinched && !holding
+                    val waitHold = longPress && !selectArmed && !moved && !pinched && !holding
                     val event = if (waitHold) {
                         val elapsed = (currentEvent.changes.firstOrNull()?.uptimeMillis ?: down.uptimeMillis) - down.uptimeMillis
                         withTimeoutOrNull(max(1L, 450L - elapsed)) { awaitPointerEvent(PointerEventPass.Initial) }
@@ -299,6 +323,19 @@ fun PageTouchSurface(
                         continue
                     }
 
+                    if (selecting) {
+                        if (pressed.isEmpty()) {
+                            val up = event.changes.firstOrNull()?.position?.div(density) ?: last
+                            selecting = false
+                            onEventS.value(PageTouchSurface.Event.SelectEnd(pagePoint(up)))
+                            break
+                        }
+                        val p = pressed[0].position / density
+                        last = p
+                        onEventS.value(PageTouchSurface.Event.SelectMove(pagePoint(p)))
+                        continue
+                    }
+
                     if (pinching) {
                         // The pinch ended (a finger lifted).
                         pinching = false
@@ -309,7 +346,16 @@ fun PageTouchSurface(
                     if (pressed.isEmpty()) {
                         val up = event.changes.firstOrNull()?.position?.div(density) ?: last
                         if (!moved && !pinched) {
-                            onEventS.value(if (holding) PageTouchSurface.Event.LongPress(holdAt) else PageTouchSurface.Event.Tap(pagePoint(up)))
+                            if (holding) {
+                                onEventS.value(PageTouchSurface.Event.LongPress(holdAt))
+                            } else {
+                                val upAt = event.changes.firstOrNull()?.uptimeMillis ?: down.uptimeMillis
+                                val at = if (tapAgain) lastTap.page else pagePoint(up)
+                                if (!tapAgain) lastTap.box = start
+                                lastTap.at = upAt
+                                lastTap.page = at
+                                onEventS.value(PageTouchSurface.Event.Tap(at))
+                            }
                         }
                         break
                     }
@@ -321,6 +367,13 @@ fun PageTouchSurface(
                         if ((p - start).getDistance() * density < slop) continue
                         moved = true
                         last = p
+                        if (selectArmed) {
+                            selecting = true
+                            lastTap.at = 0L
+                            Haptics.selection()
+                            onEventS.value(PageTouchSurface.Event.SelectStart(lastTap.page))
+                            onEventS.value(PageTouchSurface.Event.SelectMove(pagePoint(p)))
+                        }
                         continue
                     }
                     val d = p - last
@@ -330,4 +383,11 @@ fun PageTouchSurface(
             }
         },
     )
+}
+
+/** PageTouchSurface's memory of the last tap, across gestures. */
+private class LastTap {
+    var at = 0L
+    var box = Offset.Zero
+    var page = Offset.Zero
 }

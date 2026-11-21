@@ -906,7 +906,16 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 if (!['move', 'down', 'up', 'click', 'double', 'right', 'middle'].includes(action)) return;
                 const button = msg.button === 'right' || msg.button === 'middle' ? msg.button : 'left';
                 pointerAt = { x: frac(msg.x), y: frac(msg.y) };
-                remote({ kind: 'pointer', action: action as 'click', x: frac(msg.x), y: frac(msg.y), button, display_id, window_id });
+                remote({
+                    kind: 'pointer',
+                    action: action as 'click',
+                    x: frac(msg.x),
+                    y: frac(msg.y),
+                    button,
+                    ...(msg.fresh === true && action === 'down' ? { fresh: true } : {}),
+                    display_id,
+                    window_id,
+                });
                 scrollWatch.moved();
                 if (action === 'click' || action === 'double' || action === 'up') followFocus('click');
                 break;

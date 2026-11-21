@@ -334,7 +334,10 @@ private fun BrowserPage(live: BrowserLiveModel, zoom: PageZoom, onZoom: (PageZoo
                         live.tap(event.at)
                     }
                     is PageTouchSurface.Event.Scroll -> live.scroll(event.at, event.by)
-                    is PageTouchSurface.Event.LongPress -> {}
+                    is PageTouchSurface.Event.LongPress,
+                    is PageTouchSurface.Event.SelectStart,
+                    is PageTouchSurface.Event.SelectMove,
+                    is PageTouchSurface.Event.SelectEnd -> {}
                 }
             },
             modifier = Modifier.fillMaxSize(),

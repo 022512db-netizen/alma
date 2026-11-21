@@ -610,6 +610,8 @@ struct ScreenLaptopTrackpad: View {
             live.pointerDown(at: p)
         case .release(let p):
             live.pointerUp(at: p)
+        case .selectStart(let p):
+            live.pointerDown(at: p, fresh: true)
         }
     }
 }
