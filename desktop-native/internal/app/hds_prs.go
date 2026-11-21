@@ -181,17 +181,14 @@ func (a *App) hdsPRFor(sel hdsSel, tabID string) (hdsPR, herdr.Pane, bool) {
 	return hdsPR{}, herdr.Pane{}, false
 }
 
-var (
-	hdsRed500    = ui.Hex("#ef4444")
-	hdsViolet500 = ui.Hex("#8b5cf6")
-)
+var hdsRed500 = ui.Hex("#ef4444")
 
 // hdsPRTint: green when the checks passed, red when they failed, orange
 // while they run, violet once merged, grey for a draft or a closed one.
 func hdsPRTint(p *theme.Palette, pr hdsPR) ui.Color {
 	switch {
 	case pr.State == "MERGED":
-		return hdsViolet500
+		return hdsPRMerged(p)
 	case !pr.open() || pr.Draft:
 		return p.Foreground.Alpha(0.45)
 	case pr.Checks == "failure":
@@ -202,10 +199,24 @@ func hdsPRTint(p *theme.Palette, pr hdsPR) ui.Color {
 	return hdsEmerald500
 }
 
+// hdsPRMerged is a merged PR's quiet lavender, the phone's: merged is done,
+// so it steps back from the states that want a look (the system violet
+// glared on every row).
+func hdsPRMerged(p *theme.Palette) ui.Color {
+	if p.Dark {
+		return ui.Hex("#9E94C2")
+	}
+	return ui.Hex("#786BA3")
+}
+
 // hdsPRBadge is `#N` on a row.
 func hdsPRBadge(c *ui.Context, p *theme.Palette, pr hdsPR) ui.Element {
 	tint := hdsPRTint(p, pr)
-	return ui.Row(c.Key("pr")).Shrink(0).AlignItems(ui.Center).Height(16).Padding(0, 5).Radius(8).Background(tint.Alpha(0.14)).Children(func() {
+	bg := tint.Alpha(0.14)
+	if pr.State == "MERGED" {
+		bg = tint.Alpha(0.1)
+	}
+	return ui.Row(c.Key("pr")).Shrink(0).AlignItems(ui.Center).Height(16).Padding(0, 5).Radius(8).Background(bg).Children(func() {
 		ui.Text(c, "#"+strconv.Itoa(pr.Number)).FontSize(10.5).FontWeight(600).LineHeight(16.0 / 10.5).FontFeatures("tnum").TextColor(tint).NoWrap()
 	})
 }

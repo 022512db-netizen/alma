@@ -27,7 +27,7 @@ var hdcFakeSubagent any
 
 // hdcFakePRs is what /api/herdr/prs answers: a failing PR on p1, a green
 // one on p2.
-const hdcFakePRs = `{"prs":{` +
+var hdcFakePRs = `{"prs":{` +
 	`"p1":{"number":812,"url":"https://github.com/me/alma/pull/812","title":"Keep the ledger merge-only","state":"OPEN","draft":false,"branch":"ledger","base":"main","checks":"failure","mergeable":"MERGEABLE"},` +
 	`"p2":{"number":808,"url":"https://github.com/me/alma/pull/808","title":"Group the settings by use","state":"OPEN","draft":false,"branch":"settings","base":"main","checks":"success","mergeable":"MERGEABLE"}}}`
 

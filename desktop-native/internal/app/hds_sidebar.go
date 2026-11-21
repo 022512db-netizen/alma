@@ -1293,17 +1293,24 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 				ui.Text(c, task).FontSize(11.5).LineHeight(15.0 / 11.5).TextColor(p.Foreground.Alpha(0.45)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
 			}
 		})
-		if pr, _, ok := a.hdsPRFor(sel, cv.Tab.ID); ok {
-			pb := hdsPRBadge(c, p, pr)
+		// On a two-line row the trailing marks sit on the title's line: a
+		// box its height, each mark centred in it (fixed top margins left
+		// the badge and the time ~2pt under the title).
+		line := func(el ui.Element) ui.Element {
 			if task != "" {
-				pb.Margin(2, 0, 0, 0)
+				el.Height(textSm * lhSm)
 			}
+			return el
+		}
+		if pr, _, ok := a.hdsPRFor(sel, cv.Tab.ID); ok {
+			line(ui.Row(c.Key("pr-line")).Shrink(0).AlignItems(ui.Center)).Children(func() {
+				hdsPRBadge(c, p, pr)
+			})
 		}
 		if muted {
-			bo := ui.Icon(c, hdsIBellOff).Size(12, 12).Shrink(0).TextColor(p.Foreground.Alpha(0.3))
-			if task != "" {
-				bo.Margin(4, 0, 0, 0)
-			}
+			line(ui.Row(c.Key("mute-line")).Shrink(0).AlignItems(ui.Center)).Children(func() {
+				ui.Icon(c, hdsIBellOff).Size(12, 12).Shrink(0).TextColor(p.Foreground.Alpha(0.3))
+			})
 		}
 		acc := "time"
 		switch status {
@@ -1311,9 +1318,7 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 			acc = string(status)
 		}
 		box := ui.Row(c.Key("acc-" + acc)).Shrink(0).AlignItems(ui.Center).Transition(hdsPop(.8))
-		if task != "" {
-			box.Height(20)
-		}
+		line(box)
 		box.Children(func() {
 			switch acc {
 			case string(herdr.StatusBlocked):
