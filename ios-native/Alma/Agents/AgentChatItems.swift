@@ -786,6 +786,7 @@ private struct TeammateView: View {
 struct AgentToolCard: View {
     let tool: HerdrToolCall
     @Environment(\.herdrPaneID) private var paneID
+    @Environment(\.openHerdrSubagent) private var openSubagent
     @State private var open = false
     @State private var showSubagent = false
 
@@ -796,7 +797,7 @@ struct AgentToolCard: View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 if subagentPane != nil {
-                    showSubagent = true
+                    if let openSubagent { openSubagent(tool) } else { showSubagent = true }
                 } else {
                     withAnimation(Motion.snappy) { open.toggle() }
                 }

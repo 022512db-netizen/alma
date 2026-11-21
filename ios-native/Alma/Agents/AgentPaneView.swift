@@ -991,6 +991,7 @@ private struct AgentChatView: View {
             .chatScrollEdges(bottom: false)
             .onRestPastEnd { proxy.scrollTo("bottom", anchor: .bottom) }
             .environment(\.herdrPaneID, model.paneID)
+            .environment(\.openHerdrSubagent) { openSubagent = $0 }
             #if DEBUG
             .task {
                 // A row at the top, the rest running under the composer:

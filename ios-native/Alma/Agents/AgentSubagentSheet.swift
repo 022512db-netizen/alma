@@ -7,6 +7,10 @@ import SwiftUI
 extension EnvironmentValues {
     /// The herdr pane whose chat is on screen, so a subagent's card can ask for its transcript.
     @Entry var herdrPaneID: String? = nil
+    /// Opens a subagent's transcript from the pane itself. A sheet hung on
+    /// the card came and went with the card: the transcript rebuilds it as
+    /// the turn streams, so a tap there often opened nothing.
+    @Entry var openHerdrSubagent: ((HerdrToolCall) -> Void)? = nil
 }
 
 @MainActor
@@ -309,39 +313,50 @@ private struct SubagentRow: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                SubagentFace(side: 34, phase: Double(index) * 0.9)
-                    .frame(width: 38, height: 38)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(tool.string("description") ?? tool.summary ?? String(localized: "Subagent"))
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(Theme.Text.primary)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(tool.string("subagent_type") ?? "general-purpose")
-                        .font(.caption)
-                        .foregroundStyle(Theme.Text.secondary)
-                        .lineLimit(1)
-                        .shimmer(active: true)
-                }
-                if let started, started < .now + 60 {
-                    Text(timerInterval: started...Date.distantFuture, countsDown: false)
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(Theme.Text.tertiary)
-                        .fixedSize()
-                }
-                Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(Theme.Text.tertiary)
+        // The face bobs, the kind shimmers and the clock ticks, every frame.
+        // Inside a Button's label that churn cancelled the press, so a tap
+        // often did nothing and people tapped again and again. The button
+        // is a still shape behind the row; the live content is drawn on
+        // top and lets touches through to it.
+        HStack(spacing: 10) {
+            SubagentFace(side: 34, phase: Double(index) * 0.9)
+                .frame(width: 38, height: 38)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(tool.string("description") ?? tool.summary ?? String(localized: "Subagent"))
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Theme.Text.primary)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(tool.string("subagent_type") ?? "general-purpose")
+                    .font(.caption)
+                    .foregroundStyle(Theme.Text.secondary)
+                    .lineLimit(1)
+                    .shimmer(active: true)
             }
+            if let started, started < .now + 60 {
+                Text(timerInterval: started...Date.distantFuture, countsDown: false)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(Theme.Text.tertiary)
+                    .fixedSize()
+            }
+            Image(systemName: "chevron.right")
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(Theme.Text.tertiary)
+        }
             .padding(.horizontal, 8)
             .padding(.vertical, 7)
             .frame(minHeight: 52)
-            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        }
-        .buttonStyle(SubagentRowStyle())
-        .accessibilityHint("Opens the subagent's log")
+            .allowsHitTesting(false)
+            .background {
+                Button(action: action) {
+                    Color.clear.contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                }
+                .buttonStyle(SubagentRowStyle())
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { action() }
+            .accessibilityHint("Opens the subagent's log")
     }
 }
 

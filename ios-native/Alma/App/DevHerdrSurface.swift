@@ -173,6 +173,9 @@ enum DevHerdrFixture {
         ]
     }
 
+    /// When the app started, for fixtures that change as time passes.
+    static let launched = Date.now
+
     /// The chat of the agent at work (p4): a finished turn, then one under
     /// way with a plan and a test run going.
     static var workingChat: JSONValue {
@@ -195,6 +198,16 @@ enum DevHerdrFixture {
                 ["id": "w9", "kind": "tool", "time": iso(90), "tool": ["id": "a6", "name": "Grep", "done": true, "input": ["pattern": "waitForExistence"], "result": "…"]],
                 ["id": "w10", "kind": "tool", "time": iso(40), "tool": ["id": "a7", "name": "Edit", "done": false, "input": ["file_path": "/Users/me/alma/ios-native/AlmaUITests/MenuUITests.swift", "old_string": "app.buttons[\"Settings\"].tap()", "new_string": "XCTAssertTrue(app.buttons[\"Settings\"].waitForExistence(timeout: 2))\napp.buttons[\"Settings\"].tap()"]]],
         ]
+        // A finished subagent among the live steps: ALMA_DEV_HERDR_SUBAGENT_CARD=1.
+        // 20 s in, four more steps push it out of the live tail.
+        if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_SUBAGENT_CARD"] == "1" {
+            items.append(["id": "w12", "kind": "tool", "time": iso(35), "tool": ["id": "a8", "name": "Agent", "done": true, "input": ["subagent_type": "Explore", "description": "Find every menu test"], "result": "Four menu tests, all in MenuUITests."]])
+            if Date.now.timeIntervalSince(launched) > 20 {
+                for i in 0..<4 {
+                    items.append(["id": .string("w2\(i)"), "kind": "tool", "time": iso(Double(30 - i)), "tool": ["id": .string("b\(i)"), "name": "Bash", "done": .bool(i < 3), "input": ["command": .string("xcodebuild test -only-testing:AlmaUITests/MenuUITests # \(i)")], "result": "ok"]])
+                }
+            }
+        }
         if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_LONG"] == "1" {
             // Enough text to run under the composer's glass.
             items.append(
@@ -309,6 +322,11 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
                 out["queued"] = [["id": "q1", "text": "Then run the whole UI suite once."]]
             }
             json = .object(out)
+        } else if path.hasPrefix("/api/herdr/subagent") {
+            json = ["page": ["start": 0, "end": 2, "items": [
+                ["id": "s1", "kind": "user", "time": .string(Date.now.addingTimeInterval(-60).ISO8601Format()), "text": "Find every menu test"],
+                ["id": "s2", "kind": "assistant", "time": .string(Date.now.addingTimeInterval(-30).ISO8601Format()), "text": "Four menu tests, all in MenuUITests."],
+            ]], "agent": ["type": "Explore", "finished": true]]
         } else if path.hasPrefix("/api/herdr/commands") {
             json = ["commands": [
                 ["name": "ship", "description": "Bump the version, tag and release", "source": "command"],
