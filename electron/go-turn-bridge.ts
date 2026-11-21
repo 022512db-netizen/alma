@@ -1080,6 +1080,8 @@ function preparedForWire(prepared: PreparedTurnRequest, perfOffsetMs: number, ap
         // go-bridge(turnhistory), request build R4: Go converts the history from
         // turn-history.ts's bridge body (modelMessages is [] until then).
         ...(prepared.historyInGo ? { historyInGo: prepared.historyInGo } : {}),
+        // go-bridge(turnpresend), request build R7a: Go compacts before the send (turns/presend.go).
+        ...(prepared.presendInGo ? { presendInGo: prepared.presendInGo } : {}),
         // go-bridge(turnsystemtail), request build R5: Go appends the system prompt's tail.
         ...(prepared.systemTailInGo ? { systemTailInGo: prepared.systemTailInGo } : {}),
         // go-bridge(turntoolcatalog), request build R6: Go decides Gemini's AttemptCompletion.
@@ -1375,6 +1377,10 @@ export class GoTurnBridge {
                 workspacePath: turn.workspacePath,
                 workspaceHostId: turn.workspaceHostId,
                 ...preparedForWire(prepared, bt.perfOffsetMs, !!this.host.applyStepCompaction),
+                // R7a: a turn stopped during prepare sends nothing, so it
+                // compacts nothing; and the stop already wrote the thread idle,
+                // which the runner's isGenerating write must not undo.
+                ...(prepared.presendInGo && controller.signal.aborted ? { presendInGo: undefined } : {}),
                 ...(this.host.streamSettings?.(turn, prepared) ?? {}),
                 ...(mcpDirect ? { mcpDirect } : {}),
                 ...(nativeTools ? { nativeTools } : {}),
@@ -1887,6 +1893,16 @@ export class GoTurnBridge {
         if (!isRecord(body) || typeof body.turnId !== 'string') return { status: 400, body: { error: 'turnId is required' } };
         const bt = this.turns.get(body.turnId);
         if (!bt) return { status: 404, body: { error: 'unknown turn' } };
+        // go-bridge(turnpresend), request build R7a: what Go's pre-send
+        // compaction left — Node's tables (the wire ratio, the thrash phase,
+        // the unbound thinking) and the prepared request — before anything
+        // else of the turn (no row exists yet).
+        if (isRecord(body.presend)) {
+            if (!bt.prepared.applyPresendFromGo) return { status: 409, body: { error: 'the turn has no pre-send compaction in Go' } };
+            bt.prepared.applyPresendFromGo(bt.prepared, body.presend);
+            bt.insertOptions = bt.prepared.insertOptions as Record<string, unknown> | undefined;
+            return { status: 200, body: { ok: true } };
+        }
         const storageId = (typeof body.messageStorageId === 'string' && body.messageStorageId) || bt.attempt.messageStorageId;
         if (!storageId) return { status: 200, body: { ok: false } };
         if (isRecord(body.step)) {
@@ -2661,6 +2677,30 @@ export class GoTurnBridge {
             const op = isRecord(body) && typeof body.op === 'string' ? body.op : '?';
             console.log(`[GoTurn] thread ${rec?.turn.threadId ?? '?'}: retry ${op} pushed by Go`);
             return this.retry(body);
+        }
+        // go-bridge(turnpresend), request build R7a: the pre-send compaction's
+        // persist (op persisted / persist), or the whole of it handed back (op node).
+        if (call === 'presend') {
+            const bt = this.turns.get(turnId);
+            if (!bt || !isRecord(body)) return { status: 404, body: { error: 'unknown turn' } };
+            const op = typeof body.op === 'string' ? body.op : '?';
+            console.log(`[GoTurn] turn ${turnId}: pre-send compaction ${op} pushed by Go`);
+            try {
+                if (op === 'node') {
+                    if (!bt.prepared.runPresendInNode) return { status: 200, body: { signatures: [] } };
+                    const out = await bt.prepared.runPresendInNode(bt.prepared);
+                    bt.insertOptions = bt.prepared.insertOptions as Record<string, unknown> | undefined;
+                    return { status: 200, body: { ...(out.messages ? { messages: toWire(out.messages) } : {}), signatures: out.signatures } };
+                }
+                if ((op === 'persisted' || op === 'persist') && bt.prepared.presendPersistCall) {
+                    await bt.prepared.presendPersistCall(body);
+                    return { status: 200, body: { ok: true } };
+                }
+            } catch (error) {
+                console.error(`[GoTurn] turn ${turnId}: pre-send compaction ${op} failed:`, error);
+                return { status: 500, body: { error: error instanceof Error ? error.message : String(error) } };
+            }
+            return { status: 400, body: { error: `unknown presend op ${op}` } };
         }
         if (call === 'finish') {
             console.log(`[GoTurn] turn ${turnId}: finish pushed by Go`);

@@ -15798,3 +15798,68 @@ mode on mac1 and on WSL.
     before/after for the gate must also count Node→Go calls
     (`/__alma_go/` requests Go serves), which is where the prepare's
     calls are.
+
+### R7a: a Go turn's pre-send compaction runs in Go's runner (2026-11-21, Node 243049592)
+
+- **Gate** (Node's prepare, `presendInGo`): Go sets
+  `ALMA_GO_TURN_PRESEND_COMPACT_IN_RUNNER=1` in Node's env
+  (`turns.PresendCompactInRunnerChildEnv`). A goDriven prepare defers the
+  block only when R4's history and R5's tail are deferred too, the read
+  tools are empty, the turn has no ephemeral model, `goPresendSpec` finds a
+  summary model Go builds (the C5 conditions: ws bridge socket,
+  ALMA_GO_TURNS, no NODE_COMPACT kill switch) and the messages carry no
+  lone surrogate. The image-output branch and a prepare that ends up
+  without R4/R5 in Go run Node's own block first (`runPresendInNode`), as
+  does `ensureTurnHistory`. Prepare's `markGenerating` is skipped then;
+  the runner writes it after the compaction, in Node's order.
+- **Runner** (`turns/presend.go`, first thing in `stream()`): the decision
+  (`DecideTurnStartCompaction` on Node's rows-free input + the history's
+  messages), the plan (`planPresend`: keep turns, target, UI plan and the
+  fallback) before any side effect; then `context_compaction_started`,
+  the compaction (C5 code, no socket hop), the persist in one transaction
+  (`threadshttp.PersistCompactionBody`: marks + the indicator appended to
+  the active path, CLAUDE.md rule 9) and a pushed call `presend
+  {op:"persisted"}` so Node indexes and broadcasts the rows as its own
+  `persistCompactionResult` did (op `persist` hands Node the writes when Go
+  can't), `context_compacted`, the is_generating/model update and its
+  `thread_generating`. A plan Go cannot make before a side effect hands
+  the whole block to Node (pushed call `presend {op:"node"}`).
+- **State back to Node** on the turn's trace (`presend`): `wireRatio`,
+  `rememberWireRatio`, the thrash outcome, the compacted messages'
+  thinking signatures (`thinkingBindingLedger.invalidate`) and the
+  messages. `applyPresendFromGo` writes Node's tables (still their only
+  reader), refreshes the prepared request and recomputes the insert
+  options (the indicator is the new parent).
+- **Kill switch** `ALMA_NODE_GEN_PRESEND_COMPACT=1` (or OWNER, REGISTRY).
+  `ALMA_GO_BRIDGE_TRACE=1` now also logs every Node→Go call
+  (`[GoBridge] node→go #n`).
+- **Found on the way.** `threads.Service.Broadcast` wraps data in a
+  struct marshalled by encoding/json, which writes a `*jsonx.Object` as
+  `{}`: presend passes `json.RawMessage(jsonx.Marshal(o))`.
+- **Unit.** `TestPresend*` (locale numbers, keep turns, marks, the rebuild
+  with a split message, the usage-anchored original tokens, the child env).
+- **Contract.** `TestCtTurnPresendCompaction` (`r7a-presend.golden.txt`,
+  recorded twice in node mode, identical): thread A compacts at turn start
+  then sends under the threshold (the wire ratio and thrash state the
+  first turn left decide the second), thread U never reaches it. Go mode
+  is byte-identical (WSL); the kill switch too. Sabotage (presendPersist
+  returns before writing) fails it on the golden.
+- **A stop during prepare.** A turn stopped while Node prepared it reaches
+  Go with the thread already written idle by the stop. The bridge drops
+  `presendInGo` then (and the runner skips the block when it is already
+  aborted), so the runner's isGenerating write can't leave the thread
+  generating (TestCtGenB31GenSet caught it).
+- **Validation** (WSL, the wide set + Compact* + TestChatTurnAnthropicProvider,
+  TestTurnAttemptCompletion, TestB6Gemini*, 0 DISAGREES in every mode): go
+  91/91 (342 pre-send compactions in Go), go2 91/91 (343), go3 91/91 (341),
+  go-proxy 90/90, the kill switch 91/91, OWNER 91/91. Go→Node bridge calls:
+  go 870–871, kill switch 531 (each Go turn's trace now carries the
+  presend state: one call per turn); Node→Go calls (`node→go`): go
+  6206–6238, kill switch 6587, OWNER 7544, go-proxy 4321. -race on
+  turns/nodebridge/threadshttp/threads/server, vitest (go-turn-bridge,
+  generation-registry, threadStateLedger, 177) and tsc (148) green. A
+  first mac1 run had one kill-switch red, TestCtTaskEventPush (the order of
+  the assistant's message_added against a subagent's, with R7a off);
+  green on the rerun.
+- **Next.** The presend state could ride on the turn's first existing
+  trace instead of its own (−1 call per turn). Then R7b.

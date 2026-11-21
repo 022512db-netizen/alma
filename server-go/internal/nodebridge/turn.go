@@ -432,6 +432,11 @@ type TurnPrepareResponse struct {
 	// left the end of the system prompt (the activity capability hint, the
 	// QuickChat Hummingbird guidance) to Go; SystemPrompt stops before it.
 	SystemTailInGo *TurnSystemTail `json:"systemTailInGo,omitempty"`
+	// PresendInGo (go-bridge(turnpresend), request build R7a): prepare left
+	// its pre-send compaction (decideTurnStartCompaction, the compaction,
+	// its persist and broadcasts, and the thread_generating that follows)
+	// to Go; the messages are HistoryInGo's. turns.presendWire.
+	PresendInGo json.RawMessage `json:"presendInGo,omitempty"`
 	// AttemptCompletionInGo (go-bridge(turntoolcatalog), request build R6):
 	// prepare left Gemini's AttemptCompletion decision to Go (the tool is
 	// already in the catalog); this is turn-attempt-completion.ts's bridge
@@ -572,6 +577,10 @@ type TurnTraceRequest struct {
 	// object, which streamTurn's onError saw as a plain object (Error
 	// carries it as an Error for the classification).
 	RawError json.RawMessage `json:"rawError,omitempty"`
+	// Presend (request build R7a): the runner's pre-send compaction state
+	// for Node's tables (the wire ratio, the thrash phase, the signatures it
+	// invalidated) and the compacted messages, posted before the first step.
+	Presend json.RawMessage `json:"presend,omitempty"`
 	// Step is omitted for an error-only post.
 }
 

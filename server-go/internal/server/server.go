@@ -319,6 +319,8 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = turns.HistoryInRunnerChildEnv(cfg.Child.Env, s.goTurns)
 	// request build R5: Go's runner completes a Go turn's system prompt (its tail).
 	cfg.Child.Env = turns.SystemPromptInRunnerChildEnv(cfg.Child.Env, s.goTurns)
+	// request build R7a: Go's runner compacts a Go turn's history before the send.
+	cfg.Child.Env = turns.PresendCompactInRunnerChildEnv(cfg.Child.Env, s.goTurns)
 	cfg.Child.Env = turns.AttemptCompletionInRunnerChildEnv(cfg.Child.Env, s.goTurns)
 	cfg.Child.Env = acpChildEnv(cfg.Child.Env, s.Registry, s.goTurns, cfg.PublicPort) // B102
 	cfg.Child.Env = subagentChildEnv(cfg.Child.Env, s.goTurns, cfg.PublicPort)
@@ -572,6 +574,7 @@ func New(cfg Config) *Server {
 		// Lifecycle endgame F3: Go deletes a Go turn's generation at its end.
 		tr.EndGen = s.Threads.EndGeneration
 		tr.PushCall = s.Threads.PushTurnCall
+		tr.PersistCompaction = threadshttp.PersistCompactionBody
 		s.Threads.EnableControls(&threads.Controls{Gen: gen, Bridge: s.Bridge, Runner: tr, DB: s.DB})
 	}
 	// B23: /api/chat/completions (text-only requests on custom / openai /

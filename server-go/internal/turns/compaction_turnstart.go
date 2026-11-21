@@ -89,14 +89,7 @@ func (r *Runner) CompactTurnStart(threadID string, raw json.RawMessage) (run fun
 // summary model; ok false hands it to Node.
 func (r *Runner) planCompactInput(threadID string, raw json.RawMessage, logPrefix string) (*UICompactInput, uiSummarizer, bool) {
 	var in TurnStartInput
-	if err := json.Unmarshal(raw, &in); err != nil || in.Summary.ProviderID == "" || in.Summary.ModelID == "" {
-		return nil, nil, false
-	}
-	viaNode := in.Summary.Provider == nil && in.Summary.Node != ""
-	if viaNode && (r.NodeSummary == nil || !NodeSummaryEnabled()) || !viaNode && (in.Summary.Provider == nil || r.UsageTracking == nil || r.Fetch == nil) {
-		return nil, nil, false
-	}
-	if in.Archive.Enabled && in.Archive.Root == "" {
+	if err := json.Unmarshal(raw, &in); err != nil {
 		return nil, nil, false
 	}
 	mv, err := jsonx.Parse(in.Messages)
@@ -105,6 +98,22 @@ func (r *Runner) planCompactInput(threadID string, raw json.RawMessage, logPrefi
 	}
 	msgs, isArr := mv.([]any)
 	if !isArr {
+		return nil, nil, false
+	}
+	return r.planCompactFrom(threadID, &in, msgs, logPrefix)
+}
+
+// planCompactFrom is planCompactInput on a read input whose messages are
+// msgs (in.Messages is not read).
+func (r *Runner) planCompactFrom(threadID string, in *TurnStartInput, msgs []any, logPrefix string) (*UICompactInput, uiSummarizer, bool) {
+	if in.Summary.ProviderID == "" || in.Summary.ModelID == "" {
+		return nil, nil, false
+	}
+	viaNode := in.Summary.Provider == nil && in.Summary.Node != ""
+	if viaNode && (r.NodeSummary == nil || !NodeSummaryEnabled()) || !viaNode && (in.Summary.Provider == nil || r.UsageTracking == nil || r.Fetch == nil) {
+		return nil, nil, false
+	}
+	if in.Archive.Enabled && in.Archive.Root == "" {
 		return nil, nil, false
 	}
 	ui := &UICompactInput{

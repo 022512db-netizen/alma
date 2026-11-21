@@ -126,6 +126,10 @@ type Runner struct {
 	// PushCall (lifecycle endgame F4, finishpush.go): a turn's finish or end
 	// state as a push on the bridge socket (threads.Service.PushTurnCall).
 	PushCall func(ctx context.Context, call string, body, out any) error
+	// PersistCompaction (request build R7a, presend.go) writes a pre-send
+	// compaction's marks and indicator in one transaction
+	// (threadshttp.PersistCompactionBody); it answers the time clues Node indexes.
+	PersistCompaction func(ctx context.Context, db *sql.DB, body []byte) ([]string, error)
 	// ClaudeSub, when it returns non-nil, is the Go owner of the Claude
 	// subscription tokens: claude-subscription turns run in Go.
 	ClaudeSub func() ClaudeSubAuth
@@ -909,6 +913,12 @@ func (t *turn) run() {
 // stream is streamTurn's loop: it returns the outcome or the attempt's error.
 func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 	p := t.p
+	if len(p.PresendInGo) > 0 && string(p.PresendInGo) != "null" {
+		// go-bridge(turnpresend), request build R7a: prepare's pre-send compaction.
+		if err := t.presend(); err != nil {
+			return nil, &nodebridge.TurnError{Message: err.Error(), Name: "Error"}
+		}
+	}
 	if len(p.HistoryInGo) > 0 {
 		// go-bridge(turnhistory), request build R4: prepare's history conversion.
 		if err := applyHistoryInGo(t.ctx, t.r.Bridge, p); err != nil {

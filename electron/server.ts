@@ -105,7 +105,7 @@ import { buildTurnMaxOutputTokens, turnMaxOutputTokensWireExact, useGoTurnMaxOut
 import { buildTurnAttemptCompletion, turnAttemptCompletionWireExact, useGoTurnAttemptCompletion } from './turn-attempt-completion';
 import { buildTurnHistory, turnHistoryHasNoFilesOrImages, turnHistoryWire, useGoTurnHistory, type TurnHistoryWire } from './turn-history';
 import { hummingbirdGuidance, renderTurnHummingbirdContext, useGoTurnHummingbird } from './turn-hummingbird';
-import { decideTurnStartCompaction, useGoTurnCompactDecide } from './turn-compact-decide';
+import { decideTurnStartCompaction, useGoTurnCompactDecide, type TurnCompactDecideInput } from './turn-compact-decide';
 import { stepCompactionAnchor } from './stepCompactionAnchor';
 import { goCompactPersist, useGoCompactPersist } from './compact-persist';
 import { buildTurnActivity, useGoTurnActivity } from './turn-activity';
@@ -482,6 +482,7 @@ import type {
     TurnContext,
     TurnInsertOptions,
     TurnPerf,
+    TurnPresendWire,
     TurnSystemTail,
 } from './chat-turn-context';
 import {
@@ -3469,6 +3470,12 @@ delete process.env.ALMA_GO_TURN_HISTORY_IN_RUNNER;
 // thinking-binding ledger (turns/systemtail.go).
 const GO_TURN_SYSTEM_PROMPT_IN_RUNNER = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_SYSTEM_PROMPT_IN_RUNNER === '1';
 delete process.env.ALMA_GO_TURN_SYSTEM_PROMPT_IN_RUNNER;
+// go-bridge(turnpresend), request build R7a: a Go-driven turn's pre-send
+// compaction (the decision, the compaction, its persist and broadcasts) is
+// run by Go's runner (turns/presend.go); the state it leaves comes back on
+// the turn's trace. ALMA_NODE_GEN_PRESEND_COMPACT=1 on the Go side keeps it here.
+const GO_TURN_PRESEND_COMPACT_IN_RUNNER = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_PRESEND_COMPACT_IN_RUNNER === '1';
+delete process.env.ALMA_GO_TURN_PRESEND_COMPACT_IN_RUNNER;
 // go-bridge(turntoolcatalog), request build R6: a Go-driven turn's Gemini
 // AttemptCompletion decision, and the tool's place in the initial active
 // tools, are Go's runner's (turns/attemptcompletion.go).
@@ -5181,6 +5188,28 @@ export class APIServer {
                 }
                 next();
             });
+            // And the other way: each Node→Go HTTP call (one carrying the bridge
+            // secret), numbered, so a run's log gives the count it still makes.
+            const nodeFetch = globalThis.fetch;
+            let nodeToGo = 0;
+            globalThis.fetch = ((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+                const headers = init?.headers;
+                let toGo = false;
+                if (headers instanceof Headers) toGo = headers.has('x-alma-go-secret');
+                else if (Array.isArray(headers)) toGo = headers.some(([k]) => k.toLowerCase() === 'x-alma-go-secret');
+                else if (headers) toGo = Object.keys(headers).some(k => k.toLowerCase() === 'x-alma-go-secret');
+                if (toGo) {
+                    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+                    let path = url;
+                    try {
+                        path = new URL(url).pathname;
+                    } catch {
+                        // keep the raw string
+                    }
+                    console.log(`[GoBridge] node→go #${++nodeToGo} ${init?.method ?? 'GET'} ${path}`);
+                }
+                return nodeFetch(input, init);
+            }) as typeof fetch;
         }
         this.app.use(cors());
         // Every JSON answer is well-formed UTF-16: one emoji cut in half
@@ -15257,6 +15286,15 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             }
         );
 
+        this.broadcastCompactionPersisted(compactedDbIds, indicatorDbMsg, compactionResult);
+    }
+
+    /** persistCompactionResult's broadcasts (and its log), once the rows are written. */
+    private broadcastCompactionPersisted(
+        compactedDbIds: string[],
+        indicatorDbMsg: ChatMessage,
+        counts: { compactedMessageCount: number; originalTokenCount: number; compactedTokenCount: number }
+    ): void {
         // Broadcast metadata updates so frontend knows these messages are compacted
         for (const dbId of compactedDbIds) {
             const updatedMsg = databaseService.getMessageById(dbId);
@@ -15268,9 +15306,42 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(indicatorDbMsg));
 
         console.log(
-            `[Compaction] Persisted: ${compactionResult.compactedMessageCount} messages marked, indicator added. ` +
-                `Tokens: ${compactionResult.originalTokenCount} -> ${compactionResult.compactedTokenCount}`
+            `[Compaction] Persisted: ${counts.compactedMessageCount} messages marked, indicator added. ` +
+                `Tokens: ${counts.originalTokenCount} -> ${counts.compactedTokenCount}`
         );
+    }
+
+    /**
+     * go-bridge(turnpresend), request build R7a: Go's runner persisted a
+     * pre-send compaction (op persisted: one transaction, Go's
+     * threadshttp.PersistCompactionBody — the post-commit indexing runs here,
+     * as persistCompactionWrites runs it) or asks Node to (op persist: the
+     * marks and the indicator as persistCompactionResult builds them); the
+     * broadcasts follow either way.
+     */
+    private async presendPersistCall(threadId: string, body: Record<string, unknown>): Promise<void> {
+        const compactedDbIds = Array.isArray(body.compactedDbIds) ? body.compactedDbIds.filter((id): id is string => typeof id === 'string') : [];
+        const counts = {
+            compactedMessageCount: Number(body.compactedMessageCount) || 0,
+            originalTokenCount: Number(body.originalTokens) || 0,
+            compactedTokenCount: Number(body.compactedTokens) || 0,
+        };
+        let indicatorDbMsg: ChatMessage | undefined;
+        if (body.op === 'persisted' && typeof body.indicatorId === 'string') {
+            const clues = Array.isArray(body.clues) ? body.clues.filter((id): id is string => typeof id === 'string') : [];
+            for (const id of clues) void indexMessageTimeClues(databaseService, id).catch(() => {});
+            databaseService.indexInsertedMessage(body.indicatorId);
+            indicatorDbMsg = databaseService.getMessageById(body.indicatorId);
+        } else if (body.op === 'persist') {
+            indicatorDbMsg = await this.persistCompactionWrites(
+                threadId,
+                body.marks as Array<{ id: string; patch: Record<string, unknown> }>,
+                body.indicator as UIMessage,
+                body.indicatorMetadata as Record<string, unknown>
+            );
+        }
+        if (!indicatorDbMsg) throw new Error(`presend ${String(body.op)}: no indicator row`);
+        this.broadcastCompactionPersisted(compactedDbIds, indicatorDbMsg, counts);
     }
 
     /**
@@ -20377,6 +20448,31 @@ Write it in the same language as the user's message. No quotes, no trailing punc
     }
 
     /**
+     * go-bridge(turnpresend), request build R7a: the summary model and the
+     * archive as Go's runner reads them for a turn's pre-send compaction, when
+     * Go would run the whole block as prepare runs it: a live bridge socket
+     * (Go's compact_turnstart conditions), a summary model Go builds itself
+     * (a DB provider goModelAdmission admits: no model lent by id), and the
+     * decision and the persist both Go's. undefined: prepare runs it.
+     */
+    private async goPresendSpec(
+        opts: GenerateChatResponseOptions | undefined,
+        summary: { providerId: string; modelId: string } | undefined
+    ): Promise<Pick<TurnPresendWire, 'summary' | 'archive'> | undefined> {
+        const ws = opts?.goRowWrites ? opts.sourceClient : undefined;
+        if (!summary || !ws || process.env.ALMA_GO_TURNS !== '1' || !this.goBridgeSockets.has(ws) || ws.readyState !== WebSocket.OPEN) return undefined;
+        if (process.env.ALMA_NODE_COMPACT_TURNSTART === '1' || process.env.ALMA_NODE_COMPACT === '1') return undefined;
+        if (!GO_TURN_COMPACT_DECIDE_URL || !GO_COMPACT_PERSIST_URL) return undefined;
+        const admission = goModelAdmission(summary.providerId);
+        if (admission.blocker !== undefined) return undefined;
+        const flags = await goSubagentModelFlags(admission.providerType, summary.modelId, false);
+        return {
+            summary: { providerId: summary.providerId, modelId: summary.modelId, provider: admission.provider, ...flags },
+            archive: { root: compactionArchiveRoot(), enabled: compactionArchiveEnabled() },
+        };
+    }
+
+    /**
      * go-bridge(compaction) C5: the turn-start compactContext (and, when its
      * summary saved nothing, the emergency fallbackCompaction) run by the Go
      * server for a Go-bridged turn whose summary model Go builds as getAIModel
@@ -25333,7 +25429,9 @@ ${memoryList}`;
         const settingsResult = databaseService.getSettings();
         const parsedSettings = settingsResult ? JSON.parse(settingsResult.settingsData) : null;
         const autoCompactSettings = resolveAutoCompactSettings(parsedSettings);
-        let compactionResult: CompactionResult | null = null;
+        // request build R7a: the pre-send compaction (set below when it can run).
+        let presendCompaction: (() => Promise<void>) | undefined;
+        let presendDecideInput: (() => Omit<TurnCompactDecideInput, 'messages'>) | undefined;
 
         // Hoist these for prepareStep access
         let contextWindow: number | undefined;
@@ -25402,19 +25500,16 @@ ${memoryList}`;
             if (contextWindow && contextWindow > 0) {
                 const configuredKeepRecentMessages = autoCompactSettings.keepRecentMessages || 4;
 
-                // Use opencode's isOverflow approach: check actual token usage from the last assistant message
-                // Key differences from old approach:
-                // 1. Uses isOverflow which reserves space for output (context - output_reserve)
-                // 2. Checks for summary flag to avoid re-compacting already compacted context
-                const dbMessages = databaseService.getActivePathMessages(threadId);
-
-                // The usage-anchored estimate against the threshold, the wire ratio,
-                // the anti-thrash state and the churn guard (turn-compact-decide.ts;
-                // go-bridge(compactdecide): decided in Go when Go decides the same).
-                const thrashPhase = this.compactionThrashState.get(threadId)?.phase ?? null;
-                const decision = await decideTurnStartCompaction({
+                // request build R7a: the decision, the compaction, its persist and
+                // their broadcasts, as one step — Go's runner runs it instead
+                // (presendInGo) when it would run it the same; prepare runs it
+                // here otherwise, or later (runPresendInNode) if a step that
+                // reads the messages stays Node's after all.
+                const presendContextWindow = contextWindow;
+                const presendSystemPrompt = systemPrompt;
+                presendDecideInput = () => ({
                     threadId,
-                    rows: dbMessages.map(row => ({
+                    rows: databaseService.getActivePathMessages(threadId).map(row => ({
                         id: row.id,
                         uiId: row.message.id,
                         role: row.message.role,
@@ -25425,164 +25520,174 @@ ${memoryList}`;
                             usage: row.metadata?.usage,
                         },
                     })),
-                    messages: messagesWithMemory,
-                    systemPrompt,
+                    systemPrompt: presendSystemPrompt,
                     toolDefinitionTokens,
                     fixedOverheadTokens,
-                    contextWindow,
+                    contextWindow: presendContextWindow,
                     threshold: autoCompactSettings.threshold || 80,
                     configuredKeepRecentMessages,
                     wireRatio: this.wireRatioFor(threadId),
-                    thrash: thrashPhase,
+                    thrash: this.compactionThrashState.get(threadId)?.phase ?? null,
                 });
-                const wireRatio = decision.wireRatio;
-                if (decision.rememberWireRatio) this.rememberWireRatio(threadId, wireRatio);
-                if (decision.thrash === 'suspended') this.compactionThrashState.set(threadId, { phase: 'suspended' });
-                else if (decision.thrash === 'delete') this.compactionThrashState.delete(threadId);
-                const shouldDoCompact = decision.shouldCompact;
+                presendCompaction = async () => {
+                    const contextWindow = presendContextWindow;
+                    const systemPrompt = presendSystemPrompt;
+                    let compactionResult: CompactionResult | null = null;
+                    // The usage-anchored estimate against the threshold, the wire ratio,
+                    // the anti-thrash state and the churn guard (turn-compact-decide.ts;
+                    // go-bridge(compactdecide): decided in Go when Go decides the same).
+                    // opencode's isOverflow approach: the last assistant message's
+                    // actual usage, output reserved, never re-compacting a summary.
+                    const decision = await decideTurnStartCompaction({ ...presendDecideInput!(), messages: messagesWithMemory });
+                    const wireRatio = decision.wireRatio;
+                    if (decision.rememberWireRatio) this.rememberWireRatio(threadId, wireRatio);
+                    if (decision.thrash === 'suspended') this.compactionThrashState.set(threadId, { phase: 'suspended' });
+                    else if (decision.thrash === 'delete') this.compactionThrashState.delete(threadId);
+                    const shouldDoCompact = decision.shouldCompact;
 
-                // Check if we should compact
-                if (shouldDoCompact) {
-                    console.log('[AutoCompact] Context overflow detected, initiating compaction...');
+                    // Check if we should compact
+                    if (shouldDoCompact) {
+                        console.log('[AutoCompact] Context overflow detected, initiating compaction...');
 
-                    // Check if summary model is available before broadcasting start
-                    if (!summaryAiModel) {
-                        console.warn('[AutoCompact] Summary model not available, skipping compaction');
-                    } else {
-                        // Broadcast compaction start only when we have a summary model
-                        this.broadcastThreadSync('context_compaction_started', {
-                            threadId,
-                            messageCount: messagesWithMemory.length,
-                        });
-
-                        const targetTokenLimit = compactionTargetTokenLimit(contextWindow, fixedOverheadTokens, wireRatio);
-                        const keepRecentMessages = compactableKeepTurns(messagesWithMemory, configuredKeepRecentMessages);
-
-                        try {
-                            // go-bridge(compaction) C5: a Go-bridged turn's compaction runs in Go.
-                            const goResult = await this.goCompactTurnStart(
-                                opts,
+                        // Check if summary model is available before broadcasting start
+                        if (!summaryAiModel) {
+                            console.warn('[AutoCompact] Summary model not available, skipping compaction');
+                        } else {
+                            // Broadcast compaction start only when we have a summary model
+                            this.broadcastThreadSync('context_compaction_started', {
                                 threadId,
-                                messagesWithMemory,
-                                systemPrompt,
-                                targetTokenLimit,
-                                keepRecentMessages,
-                                summaryGoModel,
-                                summaryAiModel
-                            );
-                            if (goResult !== undefined) {
-                                compactionResult = goResult;
-                                if (compactionResult && compactionResult.success && compactionResult.compactedMessageCount > 0) {
-                                    messagesWithMemory = compactionResult.compactedMessages;
-                                    // The kept messages now sit behind a summary: their thinking is bound to the old prefix.
-                                    thinkingBindingLedger.invalidate(signaturesInUIMessages(compactionResult.compactedMessages));
-                                } else if (compactionResult && !compactionResult.success) {
-                                    console.warn(`[AutoCompact] Compaction returned unsuccessful: ${compactionResult.error || 'unknown error'}`);
-                                }
-                            } else {
-                                compactionResult = await compactContext(messagesWithMemory, systemPrompt, {
+                                messageCount: messagesWithMemory.length,
+                            });
+
+                            const targetTokenLimit = compactionTargetTokenLimit(contextWindow, fixedOverheadTokens, wireRatio);
+                            const keepRecentMessages = compactableKeepTurns(messagesWithMemory, configuredKeepRecentMessages);
+
+                            try {
+                                // go-bridge(compaction) C5: a Go-bridged turn's compaction runs in Go.
+                                const goResult = await this.goCompactTurnStart(
+                                    opts,
+                                    threadId,
+                                    messagesWithMemory,
+                                    systemPrompt,
                                     targetTokenLimit,
                                     keepRecentMessages,
-                                    model: summaryAiModel,
-                                    onProgress: (stage, message) => {
-                                        console.log(`[AutoCompact] ${stage}: ${message}`);
-                                    },
-                                    archiveThreadId: threadId,
-                                });
-
-                                if (compactionResult.success && compactionResult.compactedMessageCount > 0) {
-                                    const savedTokens = compactionResult.originalTokenCount - compactionResult.compactedTokenCount;
-                                    if (savedTokens > 0) {
+                                    summaryGoModel,
+                                    summaryAiModel
+                                );
+                                if (goResult !== undefined) {
+                                    compactionResult = goResult;
+                                    if (compactionResult && compactionResult.success && compactionResult.compactedMessageCount > 0) {
                                         messagesWithMemory = compactionResult.compactedMessages;
                                         // The kept messages now sit behind a summary: their thinking is bound to the old prefix.
                                         thinkingBindingLedger.invalidate(signaturesInUIMessages(compactionResult.compactedMessages));
-                                        console.log(
-                                            `[AutoCompact] Successfully compacted ${compactionResult.compactedMessageCount} messages. ` +
-                                                `Tokens: ${compactionResult.originalTokenCount} -> ${compactionResult.compactedTokenCount}`
-                                        );
-                                    } else {
-                                        console.warn(
-                                            `[AutoCompact] Ignoring ineffective compaction (saved=${savedTokens}, ` +
-                                                `tokens=${compactionResult.originalTokenCount} -> ${compactionResult.compactedTokenCount})`
-                                        );
+                                    } else if (compactionResult && !compactionResult.success) {
+                                        console.warn(`[AutoCompact] Compaction returned unsuccessful: ${compactionResult.error || 'unknown error'}`);
+                                    }
+                                } else {
+                                    compactionResult = await compactContext(messagesWithMemory, systemPrompt, {
+                                        targetTokenLimit,
+                                        keepRecentMessages,
+                                        model: summaryAiModel,
+                                        onProgress: (stage, message) => {
+                                            console.log(`[AutoCompact] ${stage}: ${message}`);
+                                        },
+                                        archiveThreadId: threadId,
+                                    });
 
-                                        // Emergency fallback: force truncation to break compaction loops.
-                                        const emergencyResult = fallbackCompaction(messagesWithMemory, systemPrompt, 1, threadId);
-                                        const emergencySaved = emergencyResult.originalTokenCount - emergencyResult.compactedTokenCount;
-                                        if (emergencyResult.compactedMessageCount > 0 && emergencySaved > 0) {
-                                            compactionResult = emergencyResult;
-                                            messagesWithMemory = emergencyResult.compactedMessages;
-                                            thinkingBindingLedger.invalidate(signaturesInUIMessages(emergencyResult.compactedMessages));
+                                    if (compactionResult.success && compactionResult.compactedMessageCount > 0) {
+                                        const savedTokens = compactionResult.originalTokenCount - compactionResult.compactedTokenCount;
+                                        if (savedTokens > 0) {
+                                            messagesWithMemory = compactionResult.compactedMessages;
+                                            // The kept messages now sit behind a summary: their thinking is bound to the old prefix.
+                                            thinkingBindingLedger.invalidate(signaturesInUIMessages(compactionResult.compactedMessages));
                                             console.log(
-                                                `[AutoCompact] Emergency truncation compacted ${emergencyResult.compactedMessageCount} messages ` +
-                                                    `(saved=${emergencySaved})`
+                                                `[AutoCompact] Successfully compacted ${compactionResult.compactedMessageCount} messages. ` +
+                                                    `Tokens: ${compactionResult.originalTokenCount} -> ${compactionResult.compactedTokenCount}`
                                             );
                                         } else {
-                                            compactionResult = null;
-                                            console.warn('[AutoCompact] Compaction skipped: no token reduction possible');
+                                            console.warn(
+                                                `[AutoCompact] Ignoring ineffective compaction (saved=${savedTokens}, ` +
+                                                    `tokens=${compactionResult.originalTokenCount} -> ${compactionResult.compactedTokenCount})`
+                                            );
+
+                                            // Emergency fallback: force truncation to break compaction loops.
+                                            const emergencyResult = fallbackCompaction(messagesWithMemory, systemPrompt, 1, threadId);
+                                            const emergencySaved = emergencyResult.originalTokenCount - emergencyResult.compactedTokenCount;
+                                            if (emergencyResult.compactedMessageCount > 0 && emergencySaved > 0) {
+                                                compactionResult = emergencyResult;
+                                                messagesWithMemory = emergencyResult.compactedMessages;
+                                                thinkingBindingLedger.invalidate(signaturesInUIMessages(emergencyResult.compactedMessages));
+                                                console.log(
+                                                    `[AutoCompact] Emergency truncation compacted ${emergencyResult.compactedMessageCount} messages ` +
+                                                        `(saved=${emergencySaved})`
+                                                );
+                                            } else {
+                                                compactionResult = null;
+                                                console.warn('[AutoCompact] Compaction skipped: no token reduction possible');
+                                            }
                                         }
+                                    } else if (!compactionResult.success) {
+                                        console.warn(`[AutoCompact] Compaction returned unsuccessful: ${compactionResult.error || 'unknown error'}`);
+                                    } else {
+                                        console.log('[AutoCompact] No messages needed compaction (count was 0)');
                                     }
-                                } else if (!compactionResult.success) {
-                                    console.warn(`[AutoCompact] Compaction returned unsuccessful: ${compactionResult.error || 'unknown error'}`);
+                                }
+                            } catch (compactError) {
+                                console.error('[AutoCompact] Compaction failed, using fallback:', compactError);
+                                // Use fallback: simple message truncation (aggressive to avoid repeated compaction loops)
+                                compactionResult = fallbackCompaction(messagesWithMemory, systemPrompt, 1, threadId);
+                                const savedTokens = compactionResult.originalTokenCount - compactionResult.compactedTokenCount;
+                                if (compactionResult.compactedMessageCount > 0 && savedTokens > 0) {
+                                    messagesWithMemory = compactionResult.compactedMessages;
+                                    thinkingBindingLedger.invalidate(signaturesInUIMessages(compactionResult.compactedMessages));
+                                    console.log(`[AutoCompact] Fallback truncated ${compactionResult.compactedMessageCount} messages (saved=${savedTokens})`);
                                 } else {
-                                    console.log('[AutoCompact] No messages needed compaction (count was 0)');
+                                    compactionResult = null;
+                                    console.warn('[AutoCompact] Fallback compaction skipped: no token reduction');
                                 }
                             }
-                        } catch (compactError) {
-                            console.error('[AutoCompact] Compaction failed, using fallback:', compactError);
-                            // Use fallback: simple message truncation (aggressive to avoid repeated compaction loops)
-                            compactionResult = fallbackCompaction(messagesWithMemory, systemPrompt, 1, threadId);
+                        }
+
+                        // Persist compaction to database and broadcast result
+                        if (compactionResult && compactionResult.compactedMessageCount > 0 && compactionResult.success) {
+                            const dbMessages = databaseService.getActivePathMessages(threadId);
+
+                            // Try to get accurate originalTokenCount from last assistant message's usage
+                            for (let i = dbMessages.length - 1; i >= 0; i--) {
+                                const usage = dbMessages[i].metadata?.usage;
+                                if (dbMessages[i].message.role === 'assistant' && usage?.inputTokens) {
+                                    // Use accurate API value instead of estimate
+                                    // Must include cached tokens to get the true total context size
+                                    const accuratePreviousTokenCount = computeTotalContextTokens(
+                                        usage.inputTokens,
+                                        usage.outputTokens ?? 0,
+                                        usage.cachedInputTokens ?? 0
+                                    );
+                                    compactionResult.originalTokenCount = Math.max(compactionResult.originalTokenCount, accuratePreviousTokenCount);
+                                    break;
+                                }
+                            }
+
                             const savedTokens = compactionResult.originalTokenCount - compactionResult.compactedTokenCount;
-                            if (compactionResult.compactedMessageCount > 0 && savedTokens > 0) {
-                                messagesWithMemory = compactionResult.compactedMessages;
-                                thinkingBindingLedger.invalidate(signaturesInUIMessages(compactionResult.compactedMessages));
-                                console.log(`[AutoCompact] Fallback truncated ${compactionResult.compactedMessageCount} messages (saved=${savedTokens})`);
+                            if (savedTokens > 0) {
+                                await this.persistCompactionResult(threadId, compactionResult, dbMessages);
                             } else {
                                 compactionResult = null;
-                                console.warn('[AutoCompact] Fallback compaction skipped: no token reduction');
-                            }
-                        }
-                    }
-
-                    // Persist compaction to database and broadcast result
-                    if (compactionResult && compactionResult.compactedMessageCount > 0 && compactionResult.success) {
-                        const dbMessages = databaseService.getActivePathMessages(threadId);
-
-                        // Try to get accurate originalTokenCount from last assistant message's usage
-                        for (let i = dbMessages.length - 1; i >= 0; i--) {
-                            const usage = dbMessages[i].metadata?.usage;
-                            if (dbMessages[i].message.role === 'assistant' && usage?.inputTokens) {
-                                // Use accurate API value instead of estimate
-                                // Must include cached tokens to get the true total context size
-                                const accuratePreviousTokenCount = computeTotalContextTokens(
-                                    usage.inputTokens,
-                                    usage.outputTokens ?? 0,
-                                    usage.cachedInputTokens ?? 0
-                                );
-                                compactionResult.originalTokenCount = Math.max(compactionResult.originalTokenCount, accuratePreviousTokenCount);
-                                break;
+                                console.warn('[AutoCompact] Skipping persistence for ineffective compaction');
                             }
                         }
 
-                        const savedTokens = compactionResult.originalTokenCount - compactionResult.compactedTokenCount;
-                        if (savedTokens > 0) {
-                            await this.persistCompactionResult(threadId, compactionResult, dbMessages);
-                        } else {
-                            compactionResult = null;
-                            console.warn('[AutoCompact] Skipping persistence for ineffective compaction');
-                        }
+                        // Always broadcast compaction completion after context_compaction_started was sent
+                        // This ensures the frontend doesn't get stuck in "compacting" state
+                        this.broadcastThreadSync('context_compacted', {
+                            threadId,
+                            originalTokens: compactionResult?.originalTokenCount ?? 0,
+                            compactedTokens: compactionResult?.compactedTokenCount ?? 0,
+                            compactedMessageCount: compactionResult?.compactedMessageCount ?? 0,
+                            success: compactionResult?.success ?? false,
+                        });
                     }
-
-                    // Always broadcast compaction completion after context_compaction_started was sent
-                    // This ensures the frontend doesn't get stuck in "compacting" state
-                    this.broadcastThreadSync('context_compacted', {
-                        threadId,
-                        originalTokens: compactionResult?.originalTokenCount ?? 0,
-                        compactedTokens: compactionResult?.compactedTokenCount ?? 0,
-                        compactedMessageCount: compactionResult?.compactedMessageCount ?? 0,
-                        success: compactionResult?.success ?? false,
-                    });
-                }
+                };
             }
         }
 
@@ -25590,7 +25695,8 @@ ${memoryList}`;
         // applying it here clobbered the compacted history.)
 
         // Save UIMessages for prepareStep compaction persistence (before model conversion)
-        const uiMessagesForCompaction = messagesWithMemory;
+        // (request build R7a: refreshed when a deferred pre-send compaction runs.)
+        let uiMessagesForCompaction = messagesWithMemory;
 
         // Resolve the turn model's capabilities BEFORE converting history:
         // a replayed Read/screenshot result decides in toModelOutput whether it
@@ -25622,7 +25728,7 @@ ${memoryList}`;
 
         // normalizeMessagesForConversion drops only role- or parts-less
         // messages and hollow assistants, so these are its user messages' ids.
-        const normalizedUserIds = messagesWithMemory.filter(m => m.role === 'user' && m.parts).map(m => m.id);
+        let normalizedUserIds = messagesWithMemory.filter(m => m.role === 'user' && m.parts).map(m => m.id);
         const turnHistoryRequest = { messages: messagesWithMemory, tools: selectedTools, visionInput: turnVisionInput, galleryCacheDir: this.galleryCacheDir };
         // The history conversion and what follows it (the user's files, the
         // vision relay, the image strip), as one step.
@@ -25697,56 +25803,120 @@ ${memoryList}`;
             const historyWire = activityOn ? null : turnHistoryWire(turnHistoryRequest);
             if (historyWire && turnHistoryHasNoFilesOrImages(turnHistoryRequest, historyWire.wire)) historyInGo = historyWire.wire;
         }
+        // Request build R7a: a turn whose history is Go's (no file, no Read
+        // tool to replay) leaves its pre-send compaction to Go's runner too
+        // when Go builds the summary model itself and decides and persists as
+        // Node does (presendInGo); the system prompt's tail must be Go's as
+        // well (the stale-thinking ledger entries ship before Go compacts —
+        // Go adds the signatures it unbinds). Otherwise it runs now, before
+        // the conversion, as it always ran: whichever step stays Node's after
+        // all runs it first (runPresendInNode), and it leaves the
+        // isGenerating write and the assistant row's place after its own.
+        let presendTurnContexts: { userIds: string[] } | undefined;
+        const presendRefresh = () => {
+            uiMessagesForCompaction = messagesWithMemory;
+            normalizedUserIds = messagesWithMemory.filter(m => m.role === 'user' && m.parts).map(m => m.id);
+            if (presendTurnContexts) presendTurnContexts.userIds = normalizedUserIds;
+            turnHistoryRequest.messages = messagesWithMemory;
+            if (historyInGo) {
+                const historyWire = turnHistoryWire(turnHistoryRequest);
+                historyInGo = historyWire && turnHistoryHasNoFilesOrImages(turnHistoryRequest, historyWire.wire) ? historyWire.wire : undefined;
+            }
+        };
+        let presendInGo: TurnPresendWire | undefined;
+        if (
+            presendCompaction &&
+            presendDecideInput &&
+            historyInGo &&
+            historyInGo.readTools.length === 0 &&
+            GO_TURN_PRESEND_COMPACT_IN_RUNNER &&
+            GO_TURN_SYSTEM_PROMPT_IN_RUNNER &&
+            !opts?.ephemeralModel
+        ) {
+            const spec = await this.goPresendSpec(opts, summaryGoModel);
+            if (spec) {
+                const wire: TurnPresendWire = { decide: presendDecideInput(), ...spec, model };
+                // JSON.stringify escapes a lone surrogate; Go's decoding would replace it.
+                if (!/\\ud[89a-f][0-9a-f]{2}/i.test(JSON.stringify(wire))) presendInGo = wire;
+            }
+        }
+        if (!presendInGo && presendCompaction) {
+            const runPresend = presendCompaction;
+            presendCompaction = undefined;
+            await runPresend();
+            presendRefresh();
+        }
         let modelMessages: ModelMessage[] = [];
         if (historyInGo) attempt.sentImages = false;
         else modelMessages = await convertTurnHistory();
         attempt.imagesUnconfirmed = turnVisionInput === undefined;
         const ensureTurnHistory = async () => {
             if (!historyInGo) return;
+            await runPresendInNode();
             historyInGo = undefined;
             modelMessages = await convertTurnHistory();
         };
 
         // Set thread as generating and update the model (skip model persist for ephemeral switches like image gen)
-        databaseService.updateThread(threadId, { isGenerating: true, ...(opts?.ephemeralModel ? {} : { model }) });
-        this.broadcastThreadSync('thread_generating', {
-            id: threadId,
-            isGenerating: true,
-            model,
-            ...(opts?.ephemeralModel ? { ephemeralModel: true } : {}),
-        });
+        // (request build R7a: after the pre-send compaction's broadcasts — Go's
+        // runner writes it when the compaction is Go's.)
+        const markGenerating = () => {
+            databaseService.updateThread(threadId, { isGenerating: true, ...(opts?.ephemeralModel ? {} : { model }) });
+            this.broadcastThreadSync('thread_generating', {
+                id: threadId,
+                isGenerating: true,
+                model,
+                ...(opts?.ephemeralModel ? { ephemeralModel: true } : {}),
+            });
+        };
+        if (!presendInGo) markGenerating();
 
         // Compute insertion options for the assistant message (parent/slot/depth)
-        let insertOptions: {
+        // (request build R7a: again once a deferred compaction appended its indicator.)
+        const computeInsertOptions = (): {
             parentId?: string | null;
             slotId?: string | null;
             depth?: number | null;
             appendToActivePath?: boolean;
             replaceAtMessageId?: string;
-        } = {
-            appendToActivePath: true,
-        };
-        if (opts?.retryOfMessageId) {
-            const target = databaseService.getMessageById(opts.retryOfMessageId);
-            if (!target) throw new Error('Target message for retry not found');
-            insertOptions = {
-                parentId: target.parentId ?? null,
-                slotId: target.slotId ?? target.id,
-                depth: typeof target.depth === 'number' ? target.depth : null,
-                appendToActivePath: true,
-                replaceAtMessageId: target.id,
-            };
-        } else {
+        } => {
+            if (opts?.retryOfMessageId) {
+                const target = databaseService.getMessageById(opts.retryOfMessageId);
+                if (!target) throw new Error('Target message for retry not found');
+                return {
+                    parentId: target.parentId ?? null,
+                    slotId: target.slotId ?? target.id,
+                    depth: typeof target.depth === 'number' ? target.depth : null,
+                    appendToActivePath: true,
+                    replaceAtMessageId: target.id,
+                };
+            }
             const thread = databaseService.getThreadById(threadId);
             const meta = (thread?.metadata || {}) as any;
             const activePath: string[] = Array.isArray(meta.activePath) ? meta.activePath : [];
-            insertOptions = {
+            return {
                 parentId: activePath.length > 0 ? activePath[activePath.length - 1] : null,
                 slotId: null,
                 depth: activePath.length,
                 appendToActivePath: true,
             };
-        }
+        };
+        let insertOptions = computeInsertOptions();
+        // Request build R7a: prepare's own pre-send compaction, when one left
+        // to Go comes back to Node — what it changed, for the steps already
+        // past (the prepared request, Go's runner).
+        const runPresendInNode = async (): Promise<{ messages?: UIMessage[]; signatures: string[] }> => {
+            const runPresend = presendInGo && presendCompaction;
+            presendInGo = undefined;
+            presendCompaction = undefined;
+            if (!runPresend) return { signatures: [] };
+            const before = messagesWithMemory;
+            await runPresend();
+            presendRefresh();
+            markGenerating();
+            insertOptions = computeInsertOptions();
+            return messagesWithMemory === before ? { signatures: [] } : { messages: messagesWithMemory, signatures: signaturesInUIMessages(messagesWithMemory) };
+        };
 
         // Determine if model supports image output for responseModalities
         // For plugin providers, check model capabilities from the plugin provider first
@@ -25812,6 +25982,8 @@ ${memoryList}`;
         // gpt-image-*/chatgpt-image-*, AiHubMix proxied OpenAI image models, etc.) that
         // require /v1/images/generations instead of /v1/chat/completions.
         const imageGenProviderTypes = new Set(['custom', 'volcengine', 'openai', 'aihubmix', 'openrouter']);
+        // Request build R7a: an image generation is never Go's runner's.
+        if (modelSupportsImageOutput) await runPresendInNode();
         if (modelSupportsImageOutput && provider?.type && imageGenProviderTypes.has(provider.type) && (provider.baseURL || provider.type === 'openrouter')) {
             await this.handleImageGenerationRequest(threadId, modelId, provider, messagesWithMemory, insertOptions, opts);
             return null;
@@ -26000,6 +26172,7 @@ ${memoryList}`;
                 s => typeof s === 'string' && !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s)
             );
         const deferredTurnContexts = turnContextsInGo ? { userIds: normalizedUserIds, ...freshTurnContext } : undefined;
+        presendTurnContexts = deferredTurnContexts;
         if (!turnContextsInGo) {
             await ensureTurnHistory();
             placeAndSaveTurnContexts(threadId, modelMessages, normalizedUserIds, freshTurnContext);
@@ -26250,7 +26423,44 @@ ${memoryList}`;
         // Plugin providers are not ACP providers
         const isAcpProvider = provider?.type === 'acp';
 
+        // Request build R7a: Go compacts only a turn whose history and system prompt tail stay Go's.
+        if (presendInGo && (!historyInGo || !systemTailInGo)) await runPresendInNode();
+        // What a deferred pre-send compaction changed, into the prepared request.
+        const presendInto = (into: PreparedTurnRequest) => {
+            into.presendInGo = undefined;
+            into.uiMessagesForCompaction = uiMessagesForCompaction;
+            into.insertOptions = insertOptions;
+            if (into.turnContextsInGo) into.turnContextsInGo = { ...into.turnContextsInGo, userIds: normalizedUserIds };
+        };
+
         return {
+            ...(presendInGo
+                ? {
+                      presendInGo,
+                      runPresendInNode: async (into: PreparedTurnRequest) => {
+                          const out = await runPresendInNode();
+                          presendInto(into);
+                          return out;
+                      },
+                      applyPresendFromGo: (into: PreparedTurnRequest, state: Record<string, unknown>) => {
+                          presendInGo = undefined;
+                          presendCompaction = undefined;
+                          if (state.rememberWireRatio === true && typeof state.wireRatio === 'number') this.rememberWireRatio(threadId, state.wireRatio);
+                          if (state.thrash === 'suspended') this.compactionThrashState.set(threadId, { phase: 'suspended' });
+                          else if (state.thrash === 'delete') this.compactionThrashState.delete(threadId);
+                          const signatures = Array.isArray(state.signatures) ? state.signatures.filter((x): x is string => typeof x === 'string' && x !== '') : [];
+                          // The kept messages now sit behind a summary: their thinking is bound to the old prefix.
+                          if (signatures.length > 0) thinkingBindingLedger.invalidate(signatures);
+                          if (Array.isArray(state.messages)) {
+                              messagesWithMemory = state.messages as UIMessage[];
+                              presendRefresh();
+                          }
+                          insertOptions = computeInsertOptions();
+                          presendInto(into);
+                      },
+                      presendPersistCall: (body: Record<string, unknown>) => this.presendPersistCall(threadId, body),
+                  }
+                : {}),
             providerId,
             modelId,
             provider,
@@ -27515,6 +27725,11 @@ ${memoryList}`;
      * ended without a final response. Throws what finalizeTurnError handles.
      */
     private async streamTurn(turn: TurnContext, attempt: TurnAttempt, prepared: PreparedTurnRequest): Promise<StreamTurnOutcome | null> {
+        // go-bridge(turnpresend), request build R7a: the pre-send compaction first (it changes the history).
+        if (prepared.presendInGo) {
+            prepared = { ...prepared };
+            await prepared.runPresendInNode!(prepared);
+        }
         if (prepared.historyInGo) prepared = await applyDeferredHistory(prepared);
         if (prepared.systemTailInGo) prepared = await applyDeferredSystemTail(prepared);
         if (prepared.attemptCompletionInGo) prepared = await applyDeferredAttemptCompletion(prepared);

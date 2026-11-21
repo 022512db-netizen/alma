@@ -175,3 +175,25 @@ func persistCompaction(ctx context.Context, db *sql.DB, body *compactPersistBody
 	}
 	return clues, nil
 }
+
+// PersistCompactionBody (request build R7a) is ServeCompactPersist for the
+// Go runner's own pre-send compaction: raw is compact-persist.ts's body; the
+// answer is the time-clue ids once the transaction committed, else an error
+// with nothing written (the runner hands the writes to Node).
+func PersistCompactionBody(ctx context.Context, db *sql.DB, raw []byte) ([]string, error) {
+	if !CompactPersistEnabled() {
+		return nil, errDefer
+	}
+	if loneEscape.Match(raw) {
+		return nil, errDefer
+	}
+	var body compactPersistBody
+	if err := json.Unmarshal(raw, &body); err != nil || body.ThreadID == "" || body.Indicator.ThreadID != body.ThreadID {
+		return nil, errDefer
+	}
+	clues, err := persistCompaction(ctx, db, &body)
+	if err == nil {
+		log.Printf("[compactpersist] thread %s: %d row(s) marked and indicator %s inserted in Go, one transaction", body.ThreadID, len(body.Marks), body.Indicator.Row.ID)
+	}
+	return clues, err
+}

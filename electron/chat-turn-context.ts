@@ -48,6 +48,21 @@ export interface TurnSystemTail {
     quickChat: boolean;
 }
 import type { TurnProviderOptionsRequest } from './turn-provider-options';
+import type { TurnCompactDecideInput } from './turn-compact-decide';
+
+/**
+ * go-bridge(turnpresend), request build R7a: what Go's runner needs for a
+ * turn's pre-send compaction (turns/presend.go's presendWire): the decision's
+ * input but its messages (historyInGo's), the summary model as
+ * goCompactTurnStart hands it to Go, the archive, and the model string the
+ * isGenerating write records.
+ */
+export interface TurnPresendWire {
+    decide: Omit<TurnCompactDecideInput, 'messages'>;
+    summary: Record<string, unknown>;
+    archive: { root: string; enabled: boolean };
+    model: string;
+}
 
 /** The options of one `generateChatResponse` call. */
 export interface GenerateChatResponseOptions {
@@ -285,6 +300,21 @@ export interface PreparedTurnRequest {
      */
     historyInGo?: TurnHistoryWire;
     convertHistoryInNode?: () => Promise<ModelMessage[]>;
+    /**
+     * go-bridge(turnpresend), request build R7a: prepare left its pre-send
+     * compaction (the decision, the compaction, its persist and their
+     * broadcasts, then the thread's isGenerating/model write) to Go's runner;
+     * the messages are historyInGo's. runPresendInNode runs prepare's own
+     * (Node streaming the prepare, or Go handing it back) and answers what
+     * changed; applyPresendFromGo takes the state Go's run left (its trace).
+     * Both clear presendInGo and refresh uiMessagesForCompaction,
+     * insertOptions and the deferred turn contexts' user ids in place.
+     */
+    presendInGo?: TurnPresendWire;
+    runPresendInNode?: (into: PreparedTurnRequest) => Promise<{ messages?: UIMessage[]; signatures: string[] }>;
+    applyPresendFromGo?: (into: PreparedTurnRequest, state: Record<string, unknown>) => void;
+    /** go-bridge(turnpresend): Go's persist of the compaction, pushed (its post-commit work and broadcasts). */
+    presendPersistCall?: (body: Record<string, unknown>) => Promise<void>;
     /**
      * go-bridge(turnsystemtail), request build R5: prepare left the system
      * prompt's tail to Go's runner — `systemPrompt` stops before it.
