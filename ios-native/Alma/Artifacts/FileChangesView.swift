@@ -114,14 +114,18 @@ struct DiffView: View {
             Text(l.op == .insert ? "+" : l.op == .delete ? "−" : " ")
                 .frame(width: 18)
                 .foregroundStyle(l.op == .insert ? Diff.addedText : l.op == .delete ? Diff.removedText : Color.clear)
+            // A colour, not .primary: under the row's .tertiary a
+            // hierarchical .primary resolved to tertiary grey.
             Text(l.text.isEmpty ? " " : l.text)
-                .foregroundStyle(.primary)
+                .foregroundStyle(Theme.Text.primary)
                 .padding(.trailing, 12)
         }
         .font(Self.font)
         .foregroundStyle(.tertiary)
         .padding(.vertical, 1.5)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // Every row as wide as the box at least: a short diff's fills
+        // stopped at its longest line.
+        .frame(minWidth: width, maxWidth: .infinity, alignment: .leading)
         .background(l.op == .insert ? Diff.addedFill : l.op == .delete ? Diff.removedFill : Color.clear)
     }
 
@@ -133,7 +137,7 @@ struct DiffView: View {
         .foregroundStyle(.tertiary)
         .padding(.vertical, 5)
         .padding(.leading, gutterWidth * 2 + 18)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(minWidth: width, maxWidth: .infinity, alignment: .leading)
         .background(Theme.Surface.separator.opacity(0.25))
     }
 }

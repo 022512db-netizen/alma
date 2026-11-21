@@ -115,9 +115,11 @@ struct AgentTurnChanges: Equatable {
 }
 
 /// "+N −M ›" at the end of a turn's footer, opening the turn's changes.
+/// The footer presents the sheet, outside its caption font and tertiary
+/// colour, which a sheet would otherwise inherit.
 struct AgentTurnChangesButton: View {
     let changes: AgentTurnChanges
-    @State private var showing = false
+    @Binding var showing: Bool
 
     var body: some View {
         Button {
@@ -133,7 +135,6 @@ struct AgentTurnChangesButton: View {
         .buttonStyle(.plain)
         .accessibilityLabel(Text("Changes"))
         .accessibilityValue(Text(verbatim: "+\(changes.added) −\(changes.removed)"))
-        .sheet(isPresented: $showing) { AgentTurnChangesSheet(changes: changes) }
     }
 }
 

@@ -1071,10 +1071,11 @@ struct AgentTurnEnd: Equatable {
 }
 
 /// The quiet line under a finished turn: how long it worked, when it
-/// ended, and Copy for the whole reply.
+/// ended, Copy for the whole reply, and at the end what it changed.
 struct AgentTurnFooter: View {
     let end: AgentTurnEnd
     @State private var copied = false
+    @State private var showingChanges = false
 
     var body: some View {
         HStack(spacing: 10) {
@@ -1107,13 +1108,14 @@ struct AgentTurnFooter: View {
                 let changes = AgentTurnChanges.of(end.edits)
                 if !changes.isEmpty {
                     Spacer(minLength: 8)
-                    AgentTurnChangesButton(changes: changes)
+                    AgentTurnChangesButton(changes: changes, showing: $showingChanges)
                 }
             }
         }
         .font(.caption)
         .foregroundStyle(Theme.Text.tertiary)
         .padding(.top, -6)
+        .sheet(isPresented: $showingChanges) { AgentTurnChangesSheet(changes: AgentTurnChanges.of(end.edits)) }
     }
 
     static func duration(_ t: TimeInterval) -> String {
