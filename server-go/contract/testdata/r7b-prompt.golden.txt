@@ -1,10 +1,10 @@
 turn1 telegram groups in the request no
-turn1 segment 8a23882da21278e1 length 10095
+turn1 segment 3fa2cb84ec224402 length 10224
   <available_skills> +396
-  </available_skills> +1622
-  <project_card +1643
-  </project_card> +2476
-  <referenced_objects> +2493
+  </available_skills> +1751
+  <project_card +1772
+  </project_card> +2605
+  <referenced_objects> +2622
   | 
   | TOOL DISCOVERY - You have access to a ToolSearch tool that can discover available tools (built-in, MCP, and plugin-registered tools) using semantic search. Use ToolSearch when the user asks about tools, available actions, plugin tools, tool IDs, or when you need to discover what tools exist. Use Skill when the user asks to search/install/use a skill or when a skill directly covers the task.
   | 
@@ -56,12 +56,12 @@ turn1 segment 8a23882da21278e1 length 10095
   |   Seed reply
   | </referenced_objects>
 turn2 telegram groups in the request yes
-turn2 segment b20ec18bc1d134e2 length 22155
+turn2 segment fd459bfe3fd16ac0 length 22284
   <available_skills> +396
-  </available_skills> +1622
-  <project_card +13658
-  </project_card> +14491
-  <referenced_objects> +14508
+  </available_skills> +1751
+  <project_card +13787
+  </project_card> +14620
+  <referenced_objects> +14637
   | 
   | TOOL DISCOVERY - You have access to a ToolSearch tool that can discover available tools (built-in, MCP, and plugin-registered tools) using semantic search. Use ToolSearch when the user asks about tools, available actions, plugin tools, tool IDs, or when you need to discover what tools exist. Use Skill when the user asks to search/install/use a skill or when a skill directly covers the task.
   | 
@@ -159,12 +159,12 @@ turn2 segment b20ec18bc1d134e2 length 22155
   |   from "<title>"
   | </referenced_objects>
 turn3 telegram groups in the request yes
-turn3 segment a2f2e2479c138854 length 10007
+turn3 segment a8c588598d3d3d8f length 10136
   <available_skills> +396
-  </available_skills> +1622
-  <project_card +1643
-  </project_card> +2476
-  <referenced_objects> +2493
+  </available_skills> +1751
+  <project_card +1772
+  </project_card> +2605
+  <referenced_objects> +2622
   | 
   | TOOL DISCOVERY - You have access to a ToolSearch tool that can discover available tools (built-in, MCP, and plugin-registered tools) using semantic search. Use ToolSearch when the user asks about tools, available actions, plugin tools, tool IDs, or when you need to discover what tools exist. Use Skill when the user asks to search/install/use a skill or when a skill directly covers the task.
   | 

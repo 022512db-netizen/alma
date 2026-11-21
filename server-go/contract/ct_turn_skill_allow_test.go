@@ -13,9 +13,9 @@ import (
 )
 
 // TestTurnSkillAllow: a chat that chose its skills loads only the turn's own
-// through Skill (turnSkillAllow, Node c537ba699) — a picked list, or cleared
-// with an always-inject skill keeping Skill in the turn; auto selection
-// loads any enabled skill. Node's skill.ts answers in node mode, the Go
+// through Skill (turnSkillAllow, Node c537ba699) — a picked list; cleared,
+// the turn has no skill at all, always-inject ones included (e1f71c3ee), so
+// no Skill tool either; auto selection loads any enabled skill. Node's skill.ts answers in node mode, the Go
 // turn's native Skill (native_skill.go) in go mode. The golden is recorded
 // in node mode:
 //
@@ -84,7 +84,7 @@ func TestTurnSkillAllow(t *testing.T) {
 	// A picked list: the pick and the always-inject skill load, another
 	// enabled skill does not.
 	leg("picked", []any{pickID}, other, pick, always)
-	// Cleared: the always-inject skill keeps Skill in the turn, and only it loads.
+	// Cleared: no skill, not even the always-inject one, so no Skill tool.
 	leg("cleared", []any{}, other, always)
 	// Auto selection: any enabled skill.
 	leg("auto", "__auto_skill__", other)

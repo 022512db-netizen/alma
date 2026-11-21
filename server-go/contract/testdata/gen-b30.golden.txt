@@ -1,11 +1,11 @@
 notice on an empty thread: {"ok":true,"messageId":"<id3>"}
-  row thread=<id1> message="{\"id\":\"<id2>\",\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"text\":\"ct-b30 first notice\"}]}" metadata="{}" parent=null slot=<id3> depth=0 parentToolCallId=null times=<ts> <ts> <ts>
+  row thread=<id1> message="{\"id\":\"<id2>\",\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"text\":\"ct-b30 first notice\"}],\"metadata\":{\"threadNotice\":true}}" metadata="{}" parent=null slot=<id3> depth=0 parentToolCallId=null times=<ts> <ts> <ts>
   activePath=[<id3>]
-  ws message_added {"createdAt":"<ts>","depth":0,"id":"<id3>","message":{"id":"<id2>","parts":[{"text":"ct-b30 first notice","type":"text"}],"role":"assistant"},"metadata":{"depth":0,"slotId":"<id3>","versionCount":1,"versionIndex":0},"parentId":null,"parentToolCallId":null,"slotId":"<id3>","threadId":"<id1>","timestamp":"<ts>","updatedAt":"<ts>"}
+  ws message_added {"createdAt":"<ts>","depth":0,"id":"<id3>","message":{"id":"<id2>","metadata":{"threadNotice":true},"parts":[{"text":"ct-b30 first notice","type":"text"}],"role":"assistant"},"metadata":{"depth":0,"slotId":"<id3>","versionCount":1,"versionIndex":0},"parentId":null,"parentToolCallId":null,"slotId":"<id3>","threadId":"<id1>","timestamp":"<ts>","updatedAt":"<ts>"}
 notice after a turn: {"ok":true,"messageId":"<id5>"}
-  row thread=<id1> message="{\"id\":\"<id4>\",\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"text\":\"ct-b30 «notice» <b>&amp;</b> a\u2028b \\\"q\\\" \\\\ ✓ 😀\"}]}" metadata="{}" parent=<id7> slot=<id5> depth=0 parentToolCallId=null times=<ts> <ts> <ts>
+  row thread=<id1> message="{\"id\":\"<id4>\",\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"text\":\"ct-b30 «notice» <b>&amp;</b> a\u2028b \\\"q\\\" \\\\ ✓ 😀\"}],\"metadata\":{\"threadNotice\":true}}" metadata="{}" parent=<id7> slot=<id5> depth=0 parentToolCallId=null times=<ts> <ts> <ts>
   activePath=[<id3> <id9> <id7> <id5>]
-  ws message_added {"createdAt":"<ts>","depth":0,"id":"<id5>","message":{"id":"<id4>","parts":[{"text":"ct-b30 «notice» \u003cb\u003e\u0026amp;\u003c/b\u003e a\u2028b \"q\" \\ ✓ 😀","type":"text"}],"role":"assistant"},"metadata":{"depth":0,"slotId":"<id5>","versionCount":1,"versionIndex":0},"parentId":"<id7>","parentToolCallId":null,"slotId":"<id5>","threadId":"<id1>","timestamp":"<ts>","updatedAt":"<ts>"}
+  ws message_added {"createdAt":"<ts>","depth":0,"id":"<id5>","message":{"id":"<id4>","metadata":{"threadNotice":true},"parts":[{"text":"ct-b30 «notice» \u003cb\u003e\u0026amp;\u003c/b\u003e a\u2028b \"q\" \\ ✓ 😀","type":"text"}],"role":"assistant"},"metadata":{"depth":0,"slotId":"<id5>","versionCount":1,"versionIndex":0},"parentId":"<id7>","parentToolCallId":null,"slotId":"<id5>","threadId":"<id1>","timestamp":"<ts>","updatedAt":"<ts>"}
   row assistant <id3> stopped=- parts=[text] text=ct-b30 first notice
   row user <id9> stopped=- parts=[text] text=ct-b30-notice-turn
   row assistant <id7> stopped=- parts=[text:done] text=turn reply
