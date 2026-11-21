@@ -50,6 +50,12 @@ export interface CodexProcess {
     resumed?: boolean;
     /** The CODEX_HOME its environment points at, when it sets one. */
     home?: string;
+    /**
+     * Codex 0.165+'s app-server daemon, which runs every TUI's threads and
+     * their hooks with the environment of the pane whose TUI started it. It
+     * is no pane's Codex; paneId is the pane its hooks speak for.
+     */
+    daemon?: boolean;
 }
 
 export interface Rollout {
@@ -134,6 +140,8 @@ export class CodexSessionFinder {
     private procs: { at: number; list: CodexProcess[] } | null = null;
     private writtenCache: { at: number; since: number; list: Rollout[] } | null = null;
     private registry: { at: number; list: CodexThread[] | null } | null = null;
+    /** The thread each hook-named pane was last named for by Alma, or judged its own. */
+    private named = new Map<string, string>();
 
     constructor(
         home = os.homedir(),
@@ -145,9 +153,24 @@ export class CodexSessionFinder {
         private readonly homes: () => string[] = files === localRolloutFiles ? () => codexHomes(home) : () => [files.join(home, '.codex')]
     ) {}
 
-    /** The sessions to report for this snapshot's panes, as pane → thread ID. */
-    find(panes: Pane[], mayRename: (paneId: string) => boolean = () => true): { paneId: string; sessionId: string }[] {
+    /**
+     * The sessions to report for this snapshot's panes, as pane → thread ID.
+     * `hooked` says which panes' names may have come from herdr's own hook
+     * (the old herdr's), which Codex 0.165+ runs from its daemon.
+     */
+    find(
+        panes: Pane[],
+        mayRename: (paneId: string) => boolean = () => true,
+        hooked: (paneId: string) => boolean = () => false
+    ): { paneId: string; sessionId: string }[] {
         const t = this.now();
+        const fixed = this.unhook(panes, hooked, t);
+        const found = this.match(fixed.panes, mayRename, t);
+        for (const f of found) if (hooked(f.paneId)) this.named.set(f.paneId, f.sessionId);
+        return [...fixed.out, ...found];
+    }
+
+    private match(panes: Pane[], mayRename: (paneId: string) => boolean, t: number): { paneId: string; sessionId: string }[] {
         const switched = this.switched(panes, mayRename, t);
         const waiting = panes.filter(p => p.agent === 'codex' && !p.agent_session?.value && p.cwd);
         const ids = new Set(waiting.map(p => p.pane_id));
@@ -293,6 +316,77 @@ export class CodexSessionFinder {
     }
 
     /**
+     * Codex 0.165+ runs every TUI's threads in one app-server daemon, which
+     * the first TUI starts and which keeps that pane's environment for life,
+     * and it runs the SessionStart hook from there. So herdr's hook names
+     * the daemon's pane for every thread any Codex begins: a second Codex
+     * tab's chat showed on the first one, and since that thread was taken
+     * the second tab's chat stayed empty. A hook name on the daemon's pane
+     * that another pane's Codex could have begun (one waiting for its thread
+     * in the thread's folder, running when it began), or that another pane
+     * has, is not that pane's: the pane goes back to the thread it had, or
+     * waits for one, and the thread is left to the pane that began it. One
+     * the pane may have begun itself, with `/new`, stays when it is the one
+     * at work and the others are not.
+     */
+    private unhook(panes: Pane[], hooked: (paneId: string) => boolean, t: number): { panes: Pane[]; out: { paneId: string; sessionId: string }[] } {
+        const out: { paneId: string; sessionId: string }[] = [];
+        const ids = new Set(panes.map(p => p.pane_id));
+        for (const id of this.named.keys()) if (!ids.has(id)) this.named.delete(id);
+        const daemons = new Set(
+            this.processList(t)
+                .filter(p => p.daemon)
+                .map(p => p.paneId)
+        );
+        if (daemons.size === 0) return { panes, out };
+        const fixed = panes.map(p => {
+            const v = p.agent_session?.value;
+            if (!v || !daemons.has(p.pane_id) || !hooked(p.pane_id)) return p;
+            // The daemon outlives its pane's Codex: the hook goes on naming a shell.
+            if (p.agent !== 'codex') return p.agent_session?.agent === 'codex' ? { ...p, agent_session: null } : p;
+            const mine = this.named.get(p.pane_id);
+            if (v === mine) return p;
+            const r = this.thread(v, t);
+            // Not readable yet: looked at again next time.
+            if (!r) return p;
+            if (!this.foreign(p, r, panes, t)) {
+                this.named.set(p.pane_id, v);
+                return p;
+            }
+            if (!mine) return { ...p, agent_session: null };
+            out.push({ paneId: p.pane_id, sessionId: mine });
+            return { ...p, agent_session: { ...p.agent_session, value: mine } };
+        });
+        return { panes: fixed, out };
+    }
+
+    /** Whether a thread the hook named this pane for is another pane's (see unhook). */
+    private foreign(p: Pane, r: Rollout, panes: Pane[], t: number): boolean {
+        const others = panes.filter(q => q.pane_id !== p.pane_id && q.agent === 'codex');
+        if (others.some(q => q.agent_session?.value === r.id)) return true;
+        const own = this.processesOf(new Set(others.map(q => q.pane_id)), t);
+        return others.some(q => {
+            if (q.cwd !== r.cwd || q.agent_session?.value) return false;
+            const proc = own.get(q.pane_id);
+            if (proc) {
+                if (proc.resume || proc.resumed) return false;
+                const open = proc.rollout ? this.meta(proc.rollout) : null;
+                if (open && !open.side) return open.id === r.id;
+                if (r.started < proc.started - PROCESS_SLACK_MS) return false;
+            } else if (r.started < (this.firstSeen.get(q.pane_id) ?? t) - LEAD_MS) return false;
+            // The daemon's own pane at work while this one is not: its `/new`.
+            return !(p.cwd === r.cwd && p.agent_status === 'working' && q.agent_status !== 'working');
+        });
+    }
+
+    /** A thread by its ID, from Codex's registry or the rollouts of the last two days. */
+    private thread(id: string, t: number): Rollout | null {
+        const known = this.threadsAt(t)?.find(r => r.id === id);
+        if (known) return { id, cwd: known.cwd, started: known.created, tui: true, ...(known.side ? { side: true } : {}) };
+        return this.recentAll(t - 2 * 86_400_000).find(r => r.id === id) ?? null;
+    }
+
+    /**
      * Named panes whose Codex moved to another thread: `/new` (or `/resume`)
      * starts one in the same process, and herdr's hook keeps the old name,
      * so the phone went on showing the old chat (Discord: kano458). The
@@ -406,8 +500,8 @@ export class CodexSessionFinder {
         return list.filter(r => r.id !== current && r.started > began && !claimed.has(r.id)).sort((a, b) => b.started - a.started)[0] ?? null;
     }
 
-    /** The Codex process of each of these panes, the newest when there are several. */
-    private processesOf(ids: Set<string>, t: number): Map<string, CodexProcess> {
+    /** The Codex processes running now, looked at no more often than PROCESS_TTL_MS. */
+    private processList(t: number): CodexProcess[] {
         if (!this.procs || t - this.procs.at > PROCESS_TTL_MS) {
             let list: CodexProcess[] = [];
             try {
@@ -417,9 +511,14 @@ export class CodexSessionFinder {
             }
             this.procs = { at: t, list };
         }
+        return this.procs.list;
+    }
+
+    /** The Codex process of each of these panes, the newest when there are several. */
+    private processesOf(ids: Set<string>, t: number): Map<string, CodexProcess> {
         const out = new Map<string, CodexProcess>();
-        for (const p of this.procs.list) {
-            if (!ids.has(p.paneId)) continue;
+        for (const p of this.processList(t)) {
+            if (p.daemon || !ids.has(p.paneId)) continue;
             // npm's codex is a node wrapper around the binary: the one with the rollout open wins.
             const had = out.get(p.paneId);
             if (!had || (!!p.rollout === !!had.rollout ? p.started > had.started : !!p.rollout)) out.set(p.paneId, p);
@@ -730,7 +829,8 @@ export function codexProcesses(): CodexProcess[] {
             const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
             const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
             const started = boot + (Number(fields[19]) / tick) * 1000;
-            const parsed = parseCodexCommand([...argv, ...env].join(' '));
+            const command = [...argv, ...env].join(' ');
+            const parsed = parseCodexCommand(command) ?? parseCodexDaemon(command);
             if (Number.isFinite(started) && parsed) out.push(withRollout({ ...parsed, started }, rollouts.get(pid)));
         } catch {
             /* gone, or not ours */
@@ -749,7 +849,7 @@ export function parseCodexPs(text: string, rollouts: Map<string, string>): Codex
         const m = /^\s*(\d+) (.{24})\s+(.*)$/.exec(line);
         if (!m) continue;
         const started = Date.parse(m[2]);
-        const parsed = parseCodexCommand(m[3]);
+        const parsed = parseCodexCommand(m[3]) ?? parseCodexDaemon(m[3]);
         if (Number.isFinite(started) && parsed) out.push(withRollout({ ...parsed, started }, rollouts.get(m[1])));
     }
     return out;
@@ -832,6 +932,17 @@ export function parseCodexCommand(command: string): Omit<CodexProcess, 'started'
     const resume = /(?:^|\s)resume\s+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\s|$)/i.exec(command)?.[1];
     if (resume) return withHome({ paneId: pane, resume });
     return withHome(/(?:^|\s)resume(?:\s|$)/.test(command) ? { paneId: pane, resumed: true } : { paneId: pane });
+}
+
+/**
+ * Codex 0.165+'s app-server daemon (`codex app-server --managed-daemon`),
+ * with the pane whose environment it kept: the pane herdr's hook names for
+ * every thread it runs. Its `pid-update-loop` helper is left out.
+ */
+export function parseCodexDaemon(command: string): { paneId: string; daemon: true } | null {
+    if (!/^\s*\S*codex\s+app-server\s(?:.*\s)?--managed-daemon(?:\s|$)/.test(command)) return null;
+    const pane = /(?:^|\s)(?:HERDR_PANE_ID|HC_TERMINAL_ID)=(\S+)/.exec(command)?.[1];
+    return pane ? { paneId: pane, daemon: true } : null;
 }
 
 function linuxBootTime(): number {

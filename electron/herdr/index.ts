@@ -487,7 +487,9 @@ class HerdrService {
     private nameCodexSessions(snapshot: unknown): void {
         // Herdr.app's panes find their own; only their claims count here.
         const panes = ((snapshot as { panes?: PaneSession[] } | null)?.panes ?? []).filter(p => !isCoreId(p.pane_id) || p.agent_session?.value);
-        for (const { paneId, sessionId } of this.codexSessions.find(panes, id => !isCoreId(id))) {
+        // The old herdr's panes are named by its hook, which Codex 0.165+ runs from its daemon.
+        const old = (id: string) => !isCoreId(id);
+        for (const { paneId, sessionId } of this.codexSessions.find(panes, old, old)) {
             const params = { pane_id: paneId, source: 'herdr:codex', agent: 'codex', seq: Date.now() * 1_000_000, agent_session_id: sessionId };
             this.client.call('pane.report_agent_session', params, 2_000).catch(err => console.warn(`[herdr] naming ${paneId}'s Codex session failed: ${err}`));
         }

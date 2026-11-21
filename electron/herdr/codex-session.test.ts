@@ -8,6 +8,7 @@ import {
     isSideThread,
     noteCodexHomes,
     parseCodexCommand,
+    parseCodexDaemon,
     parseCodexPs,
     parseLsofRollouts,
     parseRolloutMeta,
@@ -501,8 +502,8 @@ describe('CodexSessionFinder', () => {
             '',
         ].join('\n');
         const procs = parseCodexPs(ps, parseLsofRollouts(['p97849', `n${aFile}`, `n${bFile}`, ''].join('\n')));
-        expect(procs.map(p => p.paneId)).toEqual(['t1', 't2']);
-        expect(procs.some(p => p.rollout)).toBe(false);
+        expect(procs.filter(p => !p.daemon).map(p => p.paneId)).toEqual(['t1', 't2']);
+        expect(procs.some(p => p.rollout && !p.daemon)).toBe(false);
         const finder = new CodexSessionFinder(
             dir,
             () => NOW,
@@ -511,6 +512,148 @@ describe('CodexSessionFinder', () => {
         const found = finder.find([codex('t1', '/t', 'a-thread'), codex('t2', '/t')]);
         expect(found).toEqual([{ paneId: 't2', sessionId: 'b-thread' }]);
         expect(parseCodexCommand(`     ${daemon} app-server --managed-daemon HC_TERMINAL_ID=t1`)).toBeNull();
+    });
+});
+
+describe("herdr's hook run from Codex's app-server daemon (Codex 0.165+)", () => {
+    // Codex 0.171's daemon, begun by the first pane's TUI, runs every TUI's
+    // SessionStart hook with that pane's environment: herdr's hook named the
+    // first pane for each thread a later pane began (seen on a real 0.171).
+    const daemon = '/Users/u/.codex/packages/app-server-daemon/releases/0.171.0-aarch64-apple-darwin/bin/codex';
+    const ps = (panes: [string, number][]) =>
+        [
+            `  100 ${lstart(NOW - 120_000)}     /opt/homebrew/bin/codex TERM=xterm HERDR_PANE_ID=w1:a HOME=/u`,
+            `  200 ${lstart(NOW - 119_000)}     ${daemon} app-server --listen unix:// --analytics-default-enabled --managed-daemon HERDR_PANE_ID=w1:a HOME=/u`,
+            `  201 ${lstart(NOW - 119_000)}     ${daemon} app-server daemon pid-update-loop HERDR_PANE_ID=w1:a HOME=/u`,
+            ...panes.map(([pane, started], i) => `  ${300 + i} ${lstart(started)}     /opt/homebrew/bin/codex TERM=xterm HERDR_PANE_ID=${pane} HOME=/u`),
+            '',
+        ].join('\n');
+    /** A 0.171 rollout's first line. */
+    const meta171 = { cli_version: '0.171.0', source: 'vscode', thread_source: 'user', history_mode: 'paginated', account_scoped: true };
+    const old = () => true;
+    const pane = (id: string, cwd: string, session?: string, status?: string) => ({ ...codex(id, cwd, session), agent_status: status ?? 'idle' });
+
+    it('reads the daemon and the pane it speaks for', () => {
+        expect(parseCodexDaemon(`     ${daemon} app-server --listen unix:// --analytics-default-enabled --managed-daemon HERDR_PANE_ID=w1:a HOME=/u`)).toEqual({
+            paneId: 'w1:a',
+            daemon: true,
+        });
+        expect(parseCodexDaemon(`${daemon} app-server daemon pid-update-loop HERDR_PANE_ID=w1:a`)).toBeNull();
+        expect(parseCodexDaemon('/opt/homebrew/bin/codex HERDR_PANE_ID=w1:a')).toBeNull();
+        expect(parseCodexDaemon(`${daemon} app-server --managed-daemon HOME=/u`)).toBeNull();
+        const procs = parseCodexPs(ps([['w1:b', NOW - 60_000]]), new Map());
+        expect(procs.filter(p => !p.daemon).map(p => p.paneId)).toEqual(['w1:a', 'w1:b']);
+        expect(procs.filter(p => p.daemon).map(p => p.paneId)).toEqual(['w1:a']);
+    });
+
+    it('gives a later pane its thread back from the first pane, which goes back to its own', () => {
+        const dir = home();
+        rollout(dir, 'a-thread', '/p', NOW - 100_000, 'codex-tui', meta171);
+        const procs = parseCodexPs(ps([['w1:b', NOW - 60_000]]), new Map());
+        const finder = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            () => procs,
+            () => null
+        );
+        // The hook named the first pane for its own thread: it stays.
+        expect(finder.find([pane('w1:a', '/p', 'a-thread'), pane('w1:b', '/p')], old, old)).toEqual([]);
+        // Then for the thread the second pane began.
+        rollout(dir, 'b-thread', '/p', NOW - 5_000, 'codex-tui', meta171);
+        const found = finder.find([pane('w1:a', '/p', 'b-thread'), pane('w1:b', '/p', undefined, 'working')], old, old);
+        expect(new Map(found.map(f => [f.paneId, f.sessionId]))).toEqual(
+            new Map([
+                ['w1:a', 'a-thread'],
+                ['w1:b', 'b-thread'],
+            ])
+        );
+        // Once herdr has them, nothing more.
+        expect(finder.find([pane('w1:a', '/p', 'a-thread'), pane('w1:b', '/p', 'b-thread')], old, old)).toEqual([]);
+    });
+
+    it('sorts the threads out when Alma first sees the first pane named for the second’s', () => {
+        const dir = home();
+        rollout(dir, 'a-thread', '/p', NOW - 100_000, 'codex-tui', meta171);
+        rollout(dir, 'b-thread', '/p', NOW - 5_000, 'codex-tui', meta171);
+        const procs = parseCodexPs(ps([['w1:b', NOW - 60_000]]), new Map());
+        const finder = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            () => procs,
+            () => null
+        );
+        const found = finder.find([pane('w1:a', '/p', 'b-thread'), pane('w1:b', '/p')], old, old);
+        expect(new Map(found.map(f => [f.paneId, f.sessionId]))).toEqual(
+            new Map([
+                ['w1:a', 'a-thread'],
+                ['w1:b', 'b-thread'],
+            ])
+        );
+    });
+
+    it('gives back a thread begun in another folder', () => {
+        const dir = home();
+        rollout(dir, 'a-thread', '/p', NOW - 100_000, 'codex-tui', meta171);
+        const procs = parseCodexPs(ps([['w1:b', NOW - 60_000]]), new Map());
+        const finder = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            () => procs,
+            () => null
+        );
+        expect(finder.find([pane('w1:a', '/p', 'a-thread'), pane('w1:b', '/q')], old, old)).toEqual([]);
+        rollout(dir, 'b-thread', '/q', NOW - 5_000, 'codex-tui', meta171);
+        const found = finder.find([pane('w1:a', '/p', 'b-thread'), pane('w1:b', '/q')], old, old);
+        expect(new Map(found.map(f => [f.paneId, f.sessionId]))).toEqual(
+            new Map([
+                ['w1:a', 'a-thread'],
+                ['w1:b', 'b-thread'],
+            ])
+        );
+    });
+
+    it('keeps a new thread the first pane began with /new while it is the one at work', () => {
+        const dir = home();
+        rollout(dir, 'a-thread', '/p', NOW - 100_000, 'codex-tui', meta171);
+        const procs = parseCodexPs(ps([['w1:b', NOW - 60_000]]), new Map());
+        const finder = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            () => procs,
+            () => null
+        );
+        expect(finder.find([pane('w1:a', '/p', 'a-thread'), pane('w1:b', '/p')], old, old)).toEqual([]);
+        rollout(dir, 'a-new', '/p', NOW - 5_000, 'codex-tui', meta171);
+        expect(finder.find([pane('w1:a', '/p', 'a-new', 'working'), pane('w1:b', '/p')], old, old)).toEqual([]);
+        expect(finder.find([pane('w1:a', '/p', 'a-new'), pane('w1:b', '/p')], old, old)).toEqual([]);
+    });
+
+    it('leaves names alone where no hook gives them (herdr-core)', () => {
+        const dir = home();
+        rollout(dir, 'a-thread', '/p', NOW - 100_000, 'codex-tui', meta171);
+        rollout(dir, 'b-thread', '/p', NOW - 5_000, 'codex-tui', meta171);
+        const procs = parseCodexPs(ps([['w1:b', NOW - 60_000]]), new Map());
+        const finder = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            () => procs,
+            () => null
+        );
+        expect(finder.find([pane('w1:a', '/p', 'b-thread'), pane('w1:b', '/p')])).toEqual([]);
+    });
+
+    it("drops the hook's name from a pane whose Codex has quit while the daemon runs on", () => {
+        const dir = home();
+        rollout(dir, 'b-thread', '/p', NOW - 5_000, 'codex-tui', meta171);
+        const procs = parseCodexPs(ps([['w1:b', NOW - 60_000]]), new Map()).filter(p => p.paneId !== 'w1:a' || p.daemon);
+        const finder = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            () => procs,
+            () => null
+        );
+        const shell = { pane_id: 'w1:a', cwd: '/p', agent: null, agent_session: { agent: 'codex', value: 'b-thread' } };
+        expect(finder.find([shell, pane('w1:b', '/p')], old, old)).toEqual([{ paneId: 'w1:b', sessionId: 'b-thread' }]);
     });
 });
 
