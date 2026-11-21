@@ -41,7 +41,7 @@ func (a *App) rcPickDir(done func(dir string), cancel func()) {
 			return
 		}
 		go func() {
-			paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Directory: true})
+			paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Directory: true, CreateDirectories: true})
 			if err != nil || len(paths) == 0 || paths[0] == "" {
 				if cancel != nil {
 					a.update(cancel)

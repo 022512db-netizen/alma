@@ -51,7 +51,7 @@ func (a *App) d1HdsPickFolder() {
 		return
 	}
 	go func() {
-		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Directory: true})
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Directory: true, CreateDirectories: true})
 		if err != nil || len(paths) == 0 || paths[0] == "" {
 			return
 		}
