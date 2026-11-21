@@ -461,7 +461,15 @@
             "title": "执行 Trace",
             "loading": "正在加载 Trace…",
             "none": "这条消息没有记录 Trace。",
-            "steps": "步"
+            "steps": "步",
+            "reply": "回复",
+            "toolCall": "工具调用",
+            "tokens": "tokens",
+            "context": "上下文",
+            "failed": "失败",
+            "stopped": "已停止",
+            "cutShort": "达到长度上限",
+            "filtered": "已过滤"
         },
         "rollback": {
             "title": "回滚到此消息",

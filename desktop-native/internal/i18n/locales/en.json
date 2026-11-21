@@ -463,7 +463,15 @@
             "title": "Execution Trace",
             "loading": "Loading trace…",
             "none": "No trace recorded for this message.",
-            "steps": "steps"
+            "steps": "steps",
+            "reply": "Reply",
+            "toolCall": "Tool call",
+            "tokens": "tokens",
+            "context": "context",
+            "failed": "Failed",
+            "stopped": "Stopped",
+            "cutShort": "Hit the length limit",
+            "filtered": "Filtered"
         },
         "rollback": {
             "title": "Rollback to this message",

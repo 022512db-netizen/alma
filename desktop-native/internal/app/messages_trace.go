@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -91,31 +92,15 @@ func (a *App) msgLoadTrace(id string) {
 }
 
 var (
-	msgReasonStop   = regexp.MustCompile(`^(stop|end_turn|STOP|stop_sequence)$`)
 	msgReasonLength = regexp.MustCompile(`^(length|max_tokens|MAX_TOKENS)$`)
-	msgReasonTool   = regexp.MustCompile(`^(tool_calls|tool_use|function_call)$`)
 	msgReasonFilter = regexp.MustCompile(`^(content_filter|SAFETY|RECITATION)$`)
 )
 
-// msgTraceDot is traceReasonDotClass.
-func msgTraceDot(p *theme.Palette, reason string) ui.Color {
-	switch {
-	case msgReasonStop.MatchString(reason):
-		return ui.Hex("#10b981")
-	case msgReasonLength.MatchString(reason):
-		return ui.Hex("#f59e0b")
-	case msgReasonTool.MatchString(reason):
-		return ui.Hex("#0ea5e9")
-	case msgReasonFilter.MatchString(reason):
-		return ui.Hex("#f97316")
-	case reason == "error":
-		return p.Destructive
-	}
-	return p.MutedForeground.Alpha(.5)
-}
-
 // msgFmtTok is fmtTok: 1480 → "1.5k".
 func msgFmtTok(n int) string {
+	if n >= 1_000_000 {
+		return strconv.FormatFloat(float64(n)/1_000_000, 'f', 1, 64) + "M"
+	}
 	if n >= 1000 {
 		return strconv.FormatFloat(float64(n)/1000, 'f', 1, 64) + "k"
 	}
@@ -139,19 +124,38 @@ func (a *App) msgDialogs(c *ui.Context, p *theme.Palette) {
 	a.ux35Dialog(c, p) // ux35_actions.go
 }
 
+// msgTraceDialog is the turn's Execution Trace: a heading with the turn in
+// one line (model, steps, time, tokens), then each step as a row of a
+// plain list — what it did (its tools, or the reply), what it said, and
+// how long and how many tokens it took. Colour is kept for what needs a
+// look: a failed or cut-short turn, an error.
 func (a *App) msgTraceDialog(c *ui.Context, p *theme.Palette) {
 	tr := &a.msgState().trace
 	T := i18n.T
 	muted := p.MutedForeground
 	_, wh := c.Size()
 	msgDialog(c, p, "msg-trace-dlg", &tr.pres, tr.open, func() { tr.open = false }, msgTraceDlgW, func() {
-		ui.Row(c).Padding(16.25, 16.25, 9.75, 16.25).Gap(6.5).AlignItems(ui.Center).Children(func() {
-			tc := msgPick(p, "#364153", "#e5e7eb")
-			ui.Icon(c, luActivity).Size(13, 13).TextColor(tc)
-			ui.Text(c, T("chat.trace.title", "Execution Trace")).FontSize(13).FontWeight(500).LineHeight(1).LetterSpacing(-0.325).TextColor(tc)
+		d := tr.data
+		ui.Column(c).Padding(19.5, 22.75, 13, 22.75).Gap(4.875).Children(func() {
+			ui.Row(c).Gap(8.125).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, T("chat.trace.title", "Execution Trace")).FontSize(14.625).FontWeight(600).LineHeight(1.25).LetterSpacing(-0.2).
+					TextColor(p.Foreground).Grow(1).TextAlign(ui.Start)
+				if d != nil {
+					if label, col, ok := msgTraceOutcome(p, d); ok {
+						ui.Text(c, label).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(col).Shrink(0)
+					}
+				}
+			})
+			if d != nil {
+				ui.Text(c, msgTraceSummary(d)).FontSize(textXs).LineHeight(lhXs).TextColor(muted).MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
+				if d.Op.ErrorMessage != "" {
+					ui.Text(c, d.Op.ErrorMessage).Font(theme.FontMono).FontSize(textXs).LineHeight(1.5).TextColor(p.Destructive).Selectable().
+						Padding(6.5, 9.75).Radius(radiusMd).Background(p.Destructive.Alpha(.08)).Margin(6.5, 0, 0, 0).TextAlign(ui.Start)
+				}
+			}
 		})
-		ui.Scroll(c.Key("trace-body")).MaxHeight(wh*.7).Padding(0, 19.5, 6.5, 19.5).Children(func() {
-			if tr.loading || tr.data == nil {
+		ui.Scroll(c.Key("trace-body")).MaxHeight(wh*.7).Padding(0, 22.75, 13, 22.75).Children(func() {
+			if tr.loading || d == nil {
 				msg := T("chat.trace.loading", "Loading trace…")
 				if !tr.loading {
 					msg = tr.err
@@ -159,80 +163,155 @@ func (a *App) msgTraceDialog(c *ui.Context, p *theme.Palette) {
 				ui.Text(c, msg).FontSize(textSm).LineHeight(lhSm).TextColor(muted).Padding(32.5, 0).TextAlign(ui.Center).AlignSelf(ui.Stretch)
 				return
 			}
-			d := tr.data
-			ui.Column(c).Gap(9.75).Children(func() {
-				// Summary header.
-				ui.Column(c).Padding(9.75).Gap(6.5).Radius(radiusXl).Border(1, p.Border).Background(p.Muted.Alpha(.3)).Children(func() {
-					ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
-						model := d.Op.Model
-						if model == "" {
-							model = "—"
-						}
-						ui.Text(c, model).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).Grow(1).TextAlign(ui.Start)
-						bg, fg := p.Muted, muted
-						switch d.Op.Status {
-						case "completed":
-							bg, fg = ui.Hex("#10b981").Alpha(.15), msgPick(p, "#059669", "#34d399")
-						case "error":
-							bg, fg = p.Destructive.Alpha(.15), p.Destructive
-						case "aborted":
-							bg, fg = ui.Hex("#f59e0b").Alpha(.15), msgPick(p, "#d97706", "#fbbf24")
-						}
-						ui.Text(c, d.Op.Status).FontSize(textXs).LineHeight(lhXs).TextColor(fg).Padding(1.625, 6.5).Radius(999).Background(bg)
-					})
-					ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
-						ui.Box(c).Size(6.5, 6.5).Radius(3.25).Background(msgTraceDot(p, d.Op.TurnEndReason)).Shrink(0)
-						ui.Text(c, d.Op.TurnEndReason).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground)
-						ui.Text(c, "("+d.Op.TurnEndReasonSource+")").FontSize(textXs).LineHeight(lhXs).TextColor(muted.Alpha(.6))
-						ui.Text(c, fmt.Sprintf("%d %s · %s · %s tok · ctx %s", d.Op.StepCount, T("chat.trace.steps", "steps"),
-							msgSecs(d.Op.DurationMs), msgFmtTok(d.Op.TotalTokens), msgFmtTok(d.Op.ContextTokens))).
-							FontSize(textXs).LineHeight(lhXs).TextColor(muted).Grow(1).TextAlign(ui.End).MaxLines(1)
-					})
-					if d.Op.ErrorMessage != "" {
-						ui.Text(c, d.Op.ErrorMessage).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).Selectable()
-					}
-				})
-				// Per-step list.
-				ui.Column(c).Gap(6.5).Children(func() {
-					for i := range d.Steps {
-						s := &d.Steps[i]
-						ui.Column(c.Key(s.ID+":"+strconv.Itoa(i))).Padding(8.125).Radius(radiusXl).Border(1, p.Border).Children(func() {
-							ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
-								ui.Text(c, "#"+strconv.Itoa(s.Seq)).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(muted)
-								bg, fg, ic := p.Muted, muted, msgIcBrain
-								if s.StepType == "call_tool" {
-									bg, fg, ic = ui.Hex("#0ea5e9").Alpha(.15), msgPick(p, "#0284c7", "#38bdf8"), luWrench
-								}
-								ui.Row(c).Gap(3.25).AlignItems(ui.Center).Padding(1.625, 4.875).Radius(radiusSm).Background(bg).Children(func() {
-									ui.Icon(c, ic).Size(9.75, 9.75).TextColor(fg)
-									ui.Text(c, s.StepType).FontSize(textXs).LineHeight(lhXs).TextColor(fg)
-								})
-								if s.RawFinishReason != "" {
-									ui.Row(c).Gap(3.25).AlignItems(ui.Center).Children(func() {
-										ui.Box(c).Size(4.875, 4.875).Radius(2.4375).Background(msgTraceDot(p, s.RawFinishReason))
-										ui.Text(c, s.RawFinishReason).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(muted)
-									})
-								}
-								ui.Text(c, fmt.Sprintf("in %s · out %s · %s", msgFmtTok(s.InputTokens), msgFmtTok(s.OutputTokens), msgSecs(s.DurationMs))).
-									FontSize(textXs).LineHeight(lhXs).TextColor(muted.Alpha(.7)).Grow(1).TextAlign(ui.End).MaxLines(1)
-							})
-							if len(s.ToolNames) > 0 {
-								ui.Row(c).Wrap().Gap(3.25).Margin(4.875, 0, 0, 0).Children(func() {
-									for _, n := range s.ToolNames {
-										ui.Text(c, n).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(msgPick(p, "#0284c7", "#38bdf8")).
-											Padding(1.625, 4.875).Radius(radiusSm).Background(ui.Hex("#0ea5e9").Alpha(.1))
-									}
-								})
-							}
-							if s.TextPreview != "" {
-								ui.Text(c, s.TextPreview).FontSize(textXs).LineHeight(lhXs).TextColor(muted).MaxLines(2).Margin(4.875, 0, 0, 0).TextAlign(ui.Start)
-							}
-						})
-					}
-				})
-			})
+			for i := range d.Steps {
+				a.msgTraceStep(c, p, &d.Steps[i], i)
+			}
 		})
 	})
+}
+
+// msgTraceStep is one row of the trace: its number, what it did and said,
+// and on the right its time over its tokens. Rows part by a hairline.
+func (a *App) msgTraceStep(c *ui.Context, p *theme.Palette, s *api.MsgTraceStep, i int) {
+	muted := p.MutedForeground
+	row := ui.Row(c.Key(s.ID+":"+strconv.Itoa(i))).Gap(9.75).AlignItems(ui.Start).Padding(11.375, 0)
+	if i > 0 {
+		row.BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(.6))
+	}
+	row.Children(func() {
+		ui.Text(c, strconv.Itoa(s.Seq)).Font(theme.FontMono).FontSize(textXs).LineHeight(lhSm * textSm / textXs).
+			TextColor(muted.Alpha(.6)).Width(13).Shrink(0).TextAlign(ui.End)
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3.25).Children(func() {
+			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+				icon, label := msgIcBrain, i18n.T("chat.trace.reply", "Reply")
+				if len(s.ToolNames) > 0 {
+					icon, label = hdcToolIcon(s.ToolNames[0]), strings.Join(s.ToolNames, ", ")
+				} else if s.StepType == "call_tool" {
+					icon, label = luWrench, i18n.T("chat.trace.toolCall", "Tool call")
+				}
+				ui.Icon(c, icon).Size(12, 12).TextColor(muted).Shrink(0)
+				ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+				if label, col, ok := msgTraceReason(p, s.RawFinishReason); ok {
+					ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(col).Shrink(0)
+				}
+			})
+			if t := msgTracePreview(s.TextPreview); t != "" {
+				ui.Text(c, t).FontSize(textXs).LineHeight(1.55).TextColor(muted).MaxLines(2).Ellipsis("…").TextAlign(ui.Start)
+			}
+		})
+		ui.Column(c).AlignItems(ui.End).Gap(1.625).Shrink(0).Children(func() {
+			ui.Text(c, msgTraceDur(s.DurationMs)).FontSize(textXs).LineHeight(lhSm * textSm / textXs).TextColor(p.Foreground.Alpha(.75)).FontFeatures("tnum")
+			ui.Text(c, msgFmtTok(s.InputTokens)+" → "+msgFmtTok(s.OutputTokens)).FontSize(textXs).LineHeight(lhXs).TextColor(muted.Alpha(.7)).FontFeatures("tnum")
+		})
+	})
+}
+
+// msgTraceSummary is the turn in one line: "claude-opus-5 · 4 steps ·
+// 3m 33s · 1.6M tokens · 401.7k context". The model is shown without its
+// provider.
+func msgTraceSummary(d *api.MsgTrace) string {
+	T := i18n.T
+	model := d.Op.Model
+	if i := strings.LastIndex(model, ":"); i >= 0 {
+		model = model[i+1:]
+	}
+	parts := []string{}
+	if model != "" {
+		parts = append(parts, model)
+	}
+	parts = append(parts,
+		fmt.Sprintf("%d %s", d.Op.StepCount, T("chat.trace.steps", "steps")),
+		msgTraceDur(d.Op.DurationMs),
+		msgFmtTok(d.Op.TotalTokens)+" "+T("chat.trace.tokens", "tokens"))
+	if d.Op.ContextTokens > 0 {
+		parts = append(parts, msgFmtTok(d.Op.ContextTokens)+" "+T("chat.trace.context", "context"))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// msgTraceOutcome is the heading's word for a turn that did not simply
+// finish: failed, stopped, cut short. A completed turn shows none.
+func msgTraceOutcome(p *theme.Palette, d *api.MsgTrace) (string, ui.Color, bool) {
+	switch d.Op.Status {
+	case "error":
+		return i18n.T("chat.trace.failed", "Failed"), p.Destructive, true
+	case "aborted":
+		return i18n.T("chat.trace.stopped", "Stopped"), msgPick(p, "#b45309", "#fbbf24"), true
+	}
+	return msgTraceReason(p, d.Op.TurnEndReason)
+}
+
+// msgTraceReason is a step's or turn's finish reason when it is worth a
+// look: out of tokens, filtered, an error. A normal end or a tool call
+// shows nothing.
+func msgTraceReason(p *theme.Palette, reason string) (string, ui.Color, bool) {
+	switch {
+	case msgReasonLength.MatchString(reason):
+		return i18n.T("chat.trace.cutShort", "Hit the length limit"), msgPick(p, "#b45309", "#fbbf24"), true
+	case msgReasonFilter.MatchString(reason):
+		return i18n.T("chat.trace.filtered", "Filtered"), msgPick(p, "#c2410c", "#fb923c"), true
+	case reason == "error":
+		return i18n.T("chat.trace.failed", "Failed"), p.Destructive, true
+	}
+	return "", ui.Color{}, false
+}
+
+var (
+	msgMdMarks = regexp.MustCompile("\\*\\*|__|`+")
+	msgMdLead  = regexp.MustCompile(`(?m)^\s*(#{1,6}\s+|>\s*|[-*+]\s+)`)
+	msgSpaces  = regexp.MustCompile(`\s+`)
+)
+
+// msgTracePreview is a step's text as a line of prose: the markdown marks
+// taken out, list items and headings parted by " · ", a cut end as "…"
+// (none after a finished sentence).
+func msgTracePreview(s string) string {
+	var out strings.Builder
+	cut := false
+	for _, ln := range strings.Split(s, "\n") {
+		ln = msgMdLead.ReplaceAllString(ln, "")
+		ln = strings.TrimSpace(msgSpaces.ReplaceAllString(msgMdMarks.ReplaceAllString(ln, ""), " "))
+		cut = false
+		for _, e := range []string{"...", "…"} {
+			if strings.HasSuffix(ln, e) {
+				ln, cut = strings.TrimSpace(strings.TrimSuffix(ln, e)), true
+				break
+			}
+		}
+		if ln == "" {
+			continue
+		}
+		if out.Len() > 0 {
+			if strings.ContainsAny(msgLastRune(out.String()), ".!?:;。！？：；") {
+				out.WriteString(" ")
+			} else {
+				out.WriteString(" · ")
+			}
+		}
+		out.WriteString(ln)
+	}
+	t := out.String()
+	if cut && t != "" && !strings.ContainsAny(msgLastRune(t), ".!?。！？") {
+		t += "…"
+	}
+	return t
+}
+
+func msgLastRune(s string) string {
+	r := []rune(s)
+	if len(r) == 0 {
+		return ""
+	}
+	return string(r[len(r)-1])
+}
+
+// msgTraceDur is a span as people say it: "33.9s", "3m 33s".
+func msgTraceDur(ms float64) string {
+	if ms < 60000 {
+		return msgSecs(ms)
+	}
+	sec := int(ms/1000 + .5)
+	return fmt.Sprintf("%dm %ds", sec/60, sec%60)
 }
 
 // msgRollbackDialog is the AlertDialog: two radio choices, Cancel and
