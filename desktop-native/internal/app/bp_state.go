@@ -113,6 +113,7 @@ type bpState struct {
 	cookieOpen   bool
 	cookiePres   presence
 	profiles     []api.BpProfile
+	profMissing  []bpMissing // browsers here with nothing to import, and why
 	profLoading  bool
 	profLoaded   bool
 	profScanning bool

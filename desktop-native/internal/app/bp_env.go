@@ -333,7 +333,7 @@ func (a *App) bpCookieButton(c *ui.Context, p *theme.Palette, w *bpWs, t *bpTab)
 						ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", time.Second))
 						ui.Text(c, i18n.T("artifactsUi.findingProfiles", "Finding browser profiles…")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 					})
-				case len(b.profiles) == 0:
+				case len(b.profiles) == 0 && len(b.profMissing) == 0:
 					ui.Text(c, i18n.T("artifactsUi.noProfilesFound", "No Chromium-based browser profiles found.")).
 						FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Padding(9.75)
 				}
@@ -372,6 +372,9 @@ func (a *App) bpCookieButton(c *ui.Context, p *theme.Palette, w *bpWs, t *bpTab)
 							ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", time.Second))
 						}
 					})
+				}
+				for _, m := range b.profMissing {
+					bpMissingRow(c, p, m)
 				}
 			})
 		})
@@ -441,10 +444,10 @@ func (a *App) bpLoadProfiles() {
 	b.profLoading = !b.profLoaded
 	home, _ := os.UserHomeDir()
 	go func() {
-		list := bpListProfiles(home)
+		list, missing := bpScanProfiles(home, func(app string) bool { return bpInstalled(home, app) })
 		a.update(func() {
 			b.profScanning, b.profLoading, b.profLoaded = false, false, true
-			b.profiles = list
+			b.profiles, b.profMissing = list, missing
 		})
 	}()
 }
@@ -481,4 +484,27 @@ func (a *App) bpImportProfile(w *bpWs, t *bpTab, pr api.BpProfile) {
 			}
 		})
 	}()
+}
+
+// bpMissingRow is a browser on this Mac with nothing to import, dimmed,
+// saying why, where its profiles would be.
+func bpMissingRow(c *ui.Context, p *theme.Palette, m bpMissing) {
+	var why string
+	switch m.Why {
+	case bpNeverOpened:
+		why = i18n.T("artifactsUi.profileNeverOpened", "Not opened on this Mac yet")
+	case bpUnreadable:
+		why = i18n.T("artifactsUi.profileUnreadable", "Alma can't read its profiles")
+	default:
+		why = i18n.T("artifactsUi.profileNoCookies", "No sign-ins to import yet")
+	}
+	ui.Row(c.Key("bp-pr-missing-"+m.AppName)).FillWidth().Padding(6.5, 9.75).Gap(8.125).AlignItems(ui.Center).Opacity(0.6).Children(func() {
+		ui.Row(c).Size(22.75, 22.75).Shrink(0).Radius(11.375).Background(p.Muted).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, bpIUserRound).Size(11.375, 11.375).TextColor(p.MutedForeground)
+		})
+		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+			ui.Text(c, m.AppName).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Foreground).SingleLine()
+			ui.Text(c, why).FontSize(8.9375).TextColor(p.MutedForeground).SingleLine()
+		})
+	})
 }

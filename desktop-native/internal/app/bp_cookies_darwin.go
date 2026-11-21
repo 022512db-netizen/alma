@@ -33,6 +33,7 @@ import (
 var bpKeychain = map[string][2]string{
 	"chrome":        {"Chrome Safe Storage", "Chrome"},
 	"chrome-beta":   {"Chrome Safe Storage", "Chrome"},
+	"chrome-dev":    {"Chrome Safe Storage", "Chrome"},
 	"chrome-canary": {"Chromium Safe Storage", "Chromium"},
 	"chromium":      {"Chromium Safe Storage", "Chromium"},
 	"edge":          {"Microsoft Edge Safe Storage", "Microsoft Edge"},
