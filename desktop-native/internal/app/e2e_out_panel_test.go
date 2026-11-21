@@ -8,8 +8,6 @@ package app
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -56,18 +54,7 @@ func TestE2EOutPanel(t *testing.T) {
 			scheme = "dark"
 		}
 		t.Run(scheme, func(t *testing.T) {
-			old, oldOpen, oldIcon := hdcIsFile, edOpenAt, outIconPNG
-			outIconPNG = func(string, bool, float64) []byte { return nil } // the badges, as off macOS
-			if os.Getenv("ALMA_E2E_REAL_ICONS") != "" {
-				// For a look at the system's icons: the fixture's files are
-				// not on disk, so each kind's.
-				outIconPNG = func(k string, byType bool, px float64) []byte {
-					if !byType {
-						k = strings.TrimPrefix(filepath.Ext(k), ".")
-					}
-					return nsIconPNG(k, true, px)
-				}
-			}
+			old, oldOpen := hdcIsFile, edOpenAt
 			hdcIsFile = func(p string) bool { return strings.HasPrefix(p, "/Users/me/alma/docs/") }
 			var opened []string
 			edOpenAt = func(id, path string, line, col int) error {
@@ -75,7 +62,7 @@ func TestE2EOutPanel(t *testing.T) {
 				return nil
 			}
 			hdcE2EFixture = outPanelFixture
-			t.Cleanup(func() { hdcIsFile, edOpenAt, hdcE2EFixture, outIconPNG = old, oldOpen, nil, oldIcon })
+			t.Cleanup(func() { hdcIsFile, edOpenAt, hdcE2EFixture = old, oldOpen, nil })
 			e := hdcE2ESetup(t, dark)
 			tt := e.tt
 			artPrefSet(hdcOutPref, true)
@@ -83,12 +70,16 @@ func TestE2EOutPanel(t *testing.T) {
 			tt.Frame()
 			e.until(t, "outputs panel", func() bool { return tt.HasText("Outputs 4") && tt.HasText("index.html") })
 			// Newest first: the Edit moved launch-notes.md up; it is the preview.
-			for _, s := range []string{"launch-notes.md", "docs/report", "Today", "Attach", "MD", "HTML", "+6", "app-1.0.zip", "ZIP", "listing.md", "docs/store"} {
-				if (s == "MD" || s == "HTML" || s == "ZIP") && os.Getenv("ALMA_E2E_REAL_ICONS") != "" {
-					continue // the system's icons stand in for the badges
-				}
+			for _, s := range []string{"launch-notes.md", "docs/report", "Today", "Attach", "+6", "app-1.0.zip", "listing.md", "docs/store"} {
 				if !tt.HasText(s) {
 					t.Errorf("no %q in the panel: %s", s, strings.Join(tt.Texts(), " | "))
+				}
+			}
+			// Each file's type is its icon (fileicon), not its extension
+			// spelled out on a tinted square.
+			for _, s := range []string{"MD", "HTML", "ZIP"} {
+				if tt.HasText(s) {
+					t.Errorf("a %q badge where the file type's icon goes", s)
 				}
 			}
 			// The panel is the right column: the chat's own text (the code
@@ -150,11 +141,10 @@ func TestE2EOutPanel(t *testing.T) {
 // The panel slides in and out: part way through, its contents sit right of
 // where they settle; settled closed, it is gone; settled open, back.
 func TestE2EOutPanelSlides(t *testing.T) {
-	old, oldIcon := hdcIsFile, outIconPNG
-	outIconPNG = func(string, bool, float64) []byte { return nil }
+	old := hdcIsFile
 	hdcIsFile = func(p string) bool { return strings.HasPrefix(p, "/Users/me/alma/docs/") }
 	hdcE2EFixture = outPanelFixture
-	t.Cleanup(func() { hdcIsFile, hdcE2EFixture, outIconPNG = old, nil, oldIcon })
+	t.Cleanup(func() { hdcIsFile, hdcE2EFixture = old, nil })
 	e := hdcE2ESetup(t, false)
 	tt := e.tt
 	artPrefSet(hdcOutPref, true)

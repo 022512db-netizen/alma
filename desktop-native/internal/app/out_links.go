@@ -3,16 +3,16 @@ package app
 // What the Outputs panel adds to the files the tools wrote: the files a
 // reply hands over by linking them (a path in code, a Markdown link),
 // made by a command or anything else the tool calls don't show, and each
-// file's own icon, as Finder shows it.
+// file's type as an icon.
 
 import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/fileicon"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -125,73 +125,29 @@ func (o *outLinkMemo) sweep() {
 
 // ---- icons ----
 
-// outIconPNG is nsIconPNG; tests stand in for it.
-var outIconPNG = nsIconPNG
-
-type outIco struct {
-	img  ui.ImageSource
-	done bool
-}
-
-var (
-	outIcosMu sync.Mutex
-	outIcos   = map[string]*outIco{}
-)
-
-// outOSIcon is the icon Finder shows for f: the file's own when it is on
-// this computer, else that of its kind of file; nil where the system has
-// none to give (off macOS), or until it is read in the background.
-func (a *App) outOSIcon(f outFile) ui.ImageSource {
-	key, byType := f.abs, false
-	if key == "" {
-		ext := strings.TrimPrefix(filepath.Ext(f.path), ".")
-		if ext == "" {
-			ext = "txt"
-		}
-		key, byType = ext, true
-	}
-	outIcosMu.Lock()
-	e := outIcos[key]
-	if e == nil {
-		e = &outIco{}
-		if len(outIcos) > 512 {
-			outIcos = map[string]*outIco{}
-		}
-		outIcos[key] = e
-		go func() {
-			var img ui.ImageSource
-			if b := outIconPNG(key, byType, 128); len(b) > 0 {
-				img, _ = ui.DecodeImage(b)
-			}
-			outIcosMu.Lock()
-			e.img, e.done = img, true
-			outIcosMu.Unlock()
-			if img != nil {
-				a.update(func() {})
-			}
-		}()
-	}
-	img := e.img
-	outIcosMu.Unlock()
-	return img
-}
-
-// outIcon is f's icon at size: a picture's own thumbnail, the system's
-// icon for the file, or its tinted extension where there is neither.
+// outIcon is f's icon at size: a picture's own thumbnail, else its file
+// type's icon from the Material Icon Theme set (fileicon), the one VS Code
+// shows. Not the system's: it knows only the types some app here claimed,
+// and draws every other file as the same blank page.
 func (a *App) outIcon(c *ui.Context, p *theme.Palette, f outFile, size float32) {
 	name := filepath.Base(f.path)
-	var img ui.ImageSource
 	if _, kind := outKind(name); kind == 1 && f.abs != "" && !strings.HasSuffix(strings.ToLower(name), ".svg") {
-		if img = a.outImage(f.abs); img != nil {
+		if img := a.outImage(f.abs); img != nil {
 			ui.Box(c.Key("thumb")).Size(size, size).Shrink(0).Radius(6).Clip().Background(p.Muted.Alpha(.5)).Children(func() {
 				ui.Image(c.Key(f.abs), img).Size(size, size).Fit(ui.Cover)
 			})
 			return
 		}
 	}
-	if img = a.outOSIcon(f); img != nil {
-		ui.Image(c.Key("icon"), img).Size(size, size).Shrink(0).Fit(ui.Contain)
+	svg := fileicon.For(name)
+	if svg == nil {
+		outBadge(c, p, name, size)
 		return
 	}
-	outBadge(c, p, name, size)
+	// The set's glyphs leave a margin of their own; drawn at the whole
+	// size they read a touch large beside the row's text.
+	g := size * .86
+	ui.Box(c.Key("icon")).Size(size, size).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+		ui.Image(c.Key("glyph"), svg).Size(g, g).Fit(ui.Contain)
+	})
 }
