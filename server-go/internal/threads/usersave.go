@@ -15,6 +15,16 @@ package threads
 // With broadcast, Go indexed the row and pushed its message_added on this
 // socket before the answer, so Node's handler sends it to the clients
 // first. ok:false: nothing was written, Node saves the row as before.
+//
+// S4b: with "timeClues":true in the answer, Go reads the saved row's time
+// clues (indexMessageTimeClues) after it and reports
+//
+//	{"type":"__alma_go","op":"time_clues_read","messageId":"…","count":n,"hasMore":bool,"parser":"model"|"grammar"|null}
+//	{"type":"__alma_go","op":"time_clues_read","messageId":"…","node":true}
+//
+// Node adopts the reading as its indexMessageTimeClues' in-flight one, so
+// its own callers (indexInsertedMessage, prepareTurn's time_clues_changed)
+// share it; node:true — nothing was written — Node reads the row itself.
 
 import (
 	"context"
@@ -30,6 +40,14 @@ import (
 // push sends a thread-sync broadcast on the bridge socket; committed runs
 // after the row's commit, before anything is broadcast.
 type UserSaveFunc func(ctx context.Context, in *jsonx.Object, push func(ctx context.Context, typ string, data any) error, committed func(threadID, rowID, message string)) *jsonx.Object
+
+// ReadTimeCluesFunc reads a saved row's time clues (refs.IndexMessageTimeClues);
+// node=true: nothing was written, Node reads them.
+type ReadTimeCluesFunc func(ctx context.Context, messageID string) (result *jsonx.Object, node bool)
+
+// timeCluesTimeout bounds a Go reading (the model call has 30 s of its own,
+// behind at most two others); Node waits longer before reading it itself.
+const timeCluesTimeout = 90 * time.Second
 
 // onUserSave runs one user_save off the upstream read goroutine.
 func (s *Service) onUserSave(msg []byte) {
@@ -56,6 +74,12 @@ func (s *Service) onUserSave(msg []byte) {
 			out.Set("ok", false)
 			out.Set("fallback", "off")
 		}
+		clueID, _ := out.Val("id").(string)
+		participation, _ := in.Val("userParticipation").(bool)
+		readClues := s.ReadTimeClues != nil && out.Val("ok") == true && clueID != "" && participation
+		if readClues {
+			out.Set("timeClues", true)
+		}
 		frame := jsonx.NewObject()
 		frame.Set("type", "__alma_go")
 		frame.Set("op", "user_saved")
@@ -67,8 +91,35 @@ func (s *Service) onUserSave(msg []byte) {
 		defer cancel()
 		if err := s.Channel.SendUpstream(ctx, jsonx.Marshal(frame)); err != nil {
 			log.Printf("[turns-s4] user_saved %s: %v", reqID, err)
+			return
+		}
+		if readClues {
+			s.readTimeClues(clueID)
 		}
 	}()
+}
+
+// readTimeClues runs S4b's reading and reports it (time_clues_read).
+func (s *Service) readTimeClues(messageID string) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeCluesTimeout)
+	res, node := s.ReadTimeClues(ctx, messageID)
+	cancel()
+	frame := jsonx.NewObject()
+	frame.Set("type", "__alma_go")
+	frame.Set("op", "time_clues_read")
+	frame.Set("messageId", messageID)
+	if node || res == nil {
+		frame.Set("node", true)
+	} else {
+		for _, k := range res.Keys() {
+			frame.Set(k, res.Val(k))
+		}
+	}
+	sctx, scancel := context.WithTimeout(context.Background(), rowInsertTimeout)
+	defer scancel()
+	if err := s.Channel.SendUpstream(sctx, jsonx.Marshal(frame)); err != nil {
+		log.Printf("[turns-s4] time_clues_read %s: %v", messageID, err)
+	}
 }
 
 // ctHoldUserText is ctHoldUserRow for a row Go saved itself (S4a).

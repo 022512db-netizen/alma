@@ -109,6 +109,41 @@ export function indexMessageTimeClues(db: DatabaseService, messageId: string): P
     return task;
 }
 
+/**
+ * go-bridge(turns) S4b: the Go server reads a user row it saved (its
+ * user_saved said timeClues) and reports the result. The reading becomes
+ * this message's in-flight one, so every indexMessageTimeClues caller in the
+ * meantime shares it, as they share Node's own; null (Go deferred, nothing
+ * written) and a lost answer fall back to Node's reading.
+ */
+export function adoptTimeClueReading(db: DatabaseService, messageId: string, reading: Promise<TimeClueIndexResult | null>): Promise<TimeClueIndexResult> {
+    const pending = inFlight.get(messageId);
+    if (pending) return pending;
+    const settle = (result: TimeClueIndexResult | null): Promise<TimeClueIndexResult> | TimeClueIndexResult => {
+        if (inFlight.get(messageId) === task) inFlight.delete(messageId);
+        return result ?? indexMessageTimeClues(db, messageId);
+    };
+    const task: Promise<TimeClueIndexResult> = reading.then(settle, () => settle(null));
+    inFlight.set(messageId, task);
+    return task;
+}
+
+/**
+ * go-bridge(turns) S4b: run fn with `task` as the message's in-flight
+ * reading, so the indexMessageTimeClues calls it makes synchronously share
+ * it even when it has already settled. The entry goes again afterwards
+ * unless it was there before.
+ */
+export function shareTimeClueReading<T>(messageId: string, task: Promise<TimeClueIndexResult>, fn: () => T): T {
+    if (inFlight.has(messageId)) return fn();
+    inFlight.set(messageId, task);
+    try {
+        return fn();
+    } finally {
+        if (inFlight.get(messageId) === task) inFlight.delete(messageId);
+    }
+}
+
 async function readWithModel(db: DatabaseService, row: ChatMessage, text: string, hash: string): Promise<TimeClueIndexResult> {
     const modelResult = await parseTimeCluesWithModel(text, row.createdAt, row.metadata?.sentAtTimeZone);
     const parser: TimeClueParser = modelResult ? 'model' : 'grammar';

@@ -15192,6 +15192,144 @@ with no Node work.
   vitest 177 (go-turn-bridge, generation-registry, threadStateLedger);
   tsc 148.
 
+### S4b: a Go-saved user row's time clues are read by Go (2026-11-21, Node cf1b82a2b)
+
+- **Shape.** Node's order after the user row is saved stays: message_added,
+  then `void indexMessageTimeClues(id).then(count → time_clues_changed)`,
+  then the title scheduling and the history read. When Go saved the row
+  (S4a) and it is a user participation, Go's `user_saved` says
+  `timeClues:true` and Go reads the clues after answering
+  (`refs.IndexMessageTimeClues`, `refs/timeclue_read.go`): the incognito
+  and source-hash state checks, the tool model's reading
+  (timeClueModel.ts: the cheap gate, the anchor, the SYSTEM prompt
+  verbatim, the zod schema, the trim/verify against the text, two readings
+  at a time), the offline grammar when the model has no usable answer
+  (src/lib/references/timeClues.ts: dates, spans, relative words, clocks,
+  Chinese numerals, date chips; offsets in UTF-16 units), the hash
+  re-check, and the clue rows + `time_clue_index_state` in one transaction.
+  Go then sends `time_clues_read {messageId, count, hasMore, parser}`.
+  Node's user_saved handler, before the save resolves, registers that
+  answer as the message's in-flight reading (`adoptTimeClueReading`), and
+  prepareTurn runs its `indexInsertedMessage` and its own
+  indexMessageTimeClues call with that reading as the in-flight one
+  (`shareTimeClueReading`) even when Go's answer has already landed, so
+  they share it as they share Node's own reading of a row Node saved; the
+  broadcast stays Node's, from the same `.then`. Without that, a grammar
+  reading Go had settled (parser grammar, model available: Node's reuse
+  rule says re-read) cost a third model request.
+- **The later reading stays Node's, in both modes.** The pre-generation
+  snapshot's `updateMessageMetadata({snapshotId})` fires
+  `invalidate_time_clue_state_update` (any metadata write drops the index
+  state) and re-indexes the row: Node reads it again with the tool model
+  after the turn's reading settled, with no broadcast. Go owns the turn's
+  reading only; that one is what the dialog sees first.
+- **Go defers** (`ErrTimeCluesNode`, nothing written, `node:true`, Node
+  reads it as before) on anything whose JS behaviour Go does not copy
+  byte for byte: invalid UTF-8/U+FFFD, a cut through a surrogate pair,
+  U+212A/U+017F (`/iu` folding), a lower-casing that changes length, a
+  zone Go rejects or an `Etc/` zone (Intl renames them), a non-ISO
+  createdAt, a deferred range in a chip, a non-string source or odd parts,
+  a plugin tool model (smallText not in Go), more than 4 hash re-reads.
+  Node gives up on Go after 120 s (Go's own limit is 90 s) and on a
+  closed bridge, and reads the row itself.
+- **Kill switch.** `ALMA_NODE_GEN_TIME_CLUES=1`; also off with S4a's
+  switches (USER_SAVE / OWNER / REGISTRY). go-proxy mode has no Go turns.
+- **Contract.** New golden `turn-time-clues.golden.txt`
+  (TestCtTurnTimeClues, recorded twice in node mode, identical): eight
+  turns — plain text (no model call), a fenced model answer (trim,
+  case-insensitive verify, endDate ≤ date nulled, an expression the text
+  lacks dropped, a null date with a known zone dropped, a chip), garbage
+  (grammar: relative words checked against today in the zone, spans,
+  本周期, clocks, 12月1号上午十二点), a 400 with no zone, an unknown-zone
+  model answer, a zod reject (2031-02-30), prose-wrapped JSON in
+  Asia/Tokyo, and `[]` with a chip. The first clue request gets the
+  answer at once, a later one waits 3 s (mockllm `Reply.Wait`, new), so
+  per case the golden keeps the clues the turn's reading wrote, read at
+  its time_clues_changed, then time_clues_changed's count, the clues after
+  Node's later reading when they differ, the model request count (0 for
+  plain text, 2 for every other case, in node and go mode alike) and the
+  first request (anchor normalised). In go mode each
+  case logs `[TimeClues] message M: read in Go` once, in every other mode
+  never. Go unit tests `TestExtractTimeCluesGrammar`,
+  `TestClueNumberQuirks`, `TestParseModelAnswer`,
+  `TestParseWithModelDefersPluginModel`.
+- **Validated:** go vet (and `-tags contract`); `-race` on refs, threads,
+  threadshttp, server; mockllm Wait/Stall tests. The golden was recorded
+  twice in node mode and the copies are identical; go mode matches it.
+  Sabotage: flipping `endDate <= date` to `>=` in `verifyAgainstText`
+  fails the go run on the model case. The turn's reading keeps Meeting's
+  backwards endDate and drops the span's, and Node's later reading puts
+  them back. Wide set (+TestPlan, RefsTimeClues, TimeCluesB42):
+
+  | Mode | Passed | Readings in Go | Read by Node |
+  | --- | --- | --- | --- |
+  | go | 83/83 | 175 | 0 |
+  | go2 | 83/83 | 175 | 0 |
+  | go3 | 83/83 | 175 | 0 |
+  | go-proxy | 82/82 | 0 | 0 |
+  | kill switch (`off`) | 83/83 | 0 | 0 |
+  | OWNER | 83/83 | 0 | 0 |
+
+  DISAGREES 0 in every mode. vitest (go-turn-bridge, generation-registry,
+  threadStateLedger) passes; tsc 148.
+
+### S4c: title scheduling stays Node's (2026-11-21, Node cf1b82a2b)
+
+Not ported, on purpose. prepareTurn's `scheduleThreadTitleGeneration(...,
+{applyFallback:false})` enqueues on Node's per-thread title chain, which
+orders the user-message pass before the completion pass and before the
+session workspace's slug reads the title (S1). Go cannot own that queue
+without owning both passes and the slug's read in one place: the
+completion pass is scheduled from Node's onFinish/settle path, and S4a
+measured that a Go-scheduled pass outside the chain raced the slug's
+title read (TestCtTurnSlug). With the Go title path on, the work itself
+is already Go's (`/turn/title`, one bridge call per pass); only the
+enqueue is Node's, and it costs no LLM call or database write in Node.
+It moves when the completion pass and the slug move with it.
+
+### S4d and the no-plugin gate: where the begin stops (2026-11-21, Node cf1b82a2b)
+
+- **S4d (history read, compaction view, thread_updated) is not moved
+  alone.** prepareTurn's `getThreadWithMessages` + `buildEffectiveMessages`
+  produce `turn.messages`, the input of Node's `prepareTurnRequest`
+  (~1500 lines: model boundary, provider config, thinking, MCP/skills,
+  the willSend hook, tool/memory/skill analysis, the tool catalog, the
+  system prompt, provider options) and of every retry rebase
+  (`refreshMessagesForRetry`). A Go read would ship the same rows back to
+  Node and remove no Node work; the `thread_updated` push alone saves one
+  `getThreadById`. Go already has the view (`threadshttp/b49.go`
+  `buildEffective`, C5's turn-start compaction), so S4d lands with the
+  request build, not before it.
+- **The no-plugin gate needs that request build in Go.** A turn needs
+  the plugin runtime only for (a) a `plugin:` chat or tool model, (b) a
+  `chat.message.willSend` subscriber, (c) plugin-registered tools. Today
+  the check would have nothing to switch to: the begin after the user
+  row (S4a) and its time clues (S4b) is still Node's code path end to
+  end. Measured with `ALMA_GO_BRIDGE_TRACE=1` (wide set + TestPlan +
+  time-clue tests): go mode 470 / 468 / 469 Go→Node bridge calls over
+  three runs, S4b off (`ALMA_NODE_GEN_TIME_CLUES=1`) 471, OWNER 2302,
+  go-proxy 1. S4b moves the reading, not a bridge call (time_clues_read
+  rides the turn socket), so before and after are the same within run
+  noise. Go mode by group: personal-host 66, turn/trace 62,
+  turn/task-run 59, plugin-providers 59, cron 53, turn/task 37,
+  turn/steering 28, settings-written 26, turn/validate 20,
+  providers-written 20, crystal 14, turn/bash 9, skills-effect 4,
+  memory-sleep-node 4, turn/compact 2, plugins 2, memory-status 2, and one
+  each of skills-env, rearview/milestone, mcp-state. plugin-providers (59)
+  is the one a no-plugin gate would drop first; personal-host, cron and
+  the turn/* groups are Node owning the turn's begin and tools.
+- **What still keeps Node in a plugin-free Go turn's begin:**
+  `GoTurnBridge.begin` → classifyTurn, prepareTurn (supersede gate,
+  ephemeral context, title enqueue (S4c), history read + view +
+  `thread_updated` (S4d), controller, artifacts, session workspace call-
+  outs into Go (S1–S3)), and prepareTurnRequest whole. Port order when
+  this resumes: the history view + `thread_updated` together with the
+  request build's plugin-free core (model boundary, provider config,
+  thinking, system prompt, tool catalog of built-ins + MCP), behind one
+  `plugins_touch_turn` frame Node answers from `providerRegistry`,
+  `pluginHooks.getHooks('chat.message.willSend').length` and
+  `getPluginToolsInfo()`.
+
 ### What a Go turn still asks of Node (after F1, go mode, 2026-11-20)
 
 Counted with `ALMA_GO_BRIDGE_TRACE=1` (Node logs one `[GoBridge] call`

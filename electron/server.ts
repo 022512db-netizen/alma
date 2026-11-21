@@ -140,7 +140,7 @@ import { builtInEditTools, builtInTools, type BuiltInToolSet } from './tools/bui
 import { usesNativeIabBrowser } from './tools/nativeIabBrowser'; // go-bridge(turns): native_browser.go
 import { getSearchEngineFromSettings } from './tools/webSearch'; // go-bridge(turns): TurnNativeWeb.Engine
 import { focusedWindowShowsThread } from './notificationVisibility';
-import { indexMessageTimeClues } from './references/timeClues';
+import { adoptTimeClueReading, indexMessageTimeClues, shareTimeClueReading, type TimeClueIndexResult } from './references/timeClues';
 import { setTimeClueTextGenerator } from './references/timeClueModel';
 import { getPluginToolsForAISDK, isPluginToolId, getPluginToolForAISDK, pluginToolIdToApiName, getPluginToolsInfo } from './tools/pluginTools';
 import { runWithVisionInput, toolHooksContext, wrapToolsWithHooks, mcpDirectAllowed, toolTimeoutSettings, visitRearviewForTools } from './tools/toolHooks'; // go-bridge(turns) B7: the last three
@@ -20109,7 +20109,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
     }
 
     /** go-bridge(turns) S4a: user_save requests waiting for Go's answer, by reqId. */
-    private goUserSavePending = new Map<string, { ws: WebSocket; resolve: (saved: { id: string; broadcast: boolean } | null) => void }>();
+    private goUserSavePending = new Map<
+        string,
+        { ws: WebSocket; resolve: (saved: { id: string; broadcast: boolean; timeClues?: Promise<TimeClueIndexResult> } | null) => void }
+    >();
 
     /**
      * go-bridge(turns) S4a: prepareTurn's user-row save for a Go-bridged turn
@@ -20125,7 +20128,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         threadId: string,
         message: UIMessage,
         metadata: Record<string, unknown>
-    ): Promise<{ id: string; broadcast: boolean } | null> {
+    ): Promise<{ id: string; broadcast: boolean; timeClues?: Promise<TimeClueIndexResult> } | null> {
         const ws = opts?.goRowWrites ? opts.sourceClient : undefined;
         if (!ws || process.env.ALMA_GO_TURNS !== '1' || process.env.ALMA_GO_USER_SAVE !== '1' || !this.goBridgeSockets.has(ws) || ws.readyState !== WebSocket.OPEN) {
             return null;
@@ -20163,6 +20166,26 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 this.goUserSavePending.get(reqId)?.resolve(null);
             }
         });
+    }
+
+    /** go-bridge(turns) S4b: Go's time-clue readings of the user rows it saved, by message id. */
+    private goTimeCluesPending = new Map<string, { ws: WebSocket; resolve: (result: TimeClueIndexResult | null) => void }>();
+
+    /** go-bridge(turns) S4b: Go reads the row's time clues (its user_saved said timeClues); adopt that reading. */
+    private adoptGoTimeClues(ws: WebSocket, messageId: string): Promise<TimeClueIndexResult> {
+        const reading = new Promise<TimeClueIndexResult | null>(resolve => {
+            const timer = setTimeout(() => {
+                console.warn(`[TimeClues] message ${messageId}: no reading from Go; Node reads it`);
+                done(null);
+            }, 120_000);
+            const done = (result: TimeClueIndexResult | null) => {
+                clearTimeout(timer);
+                if (this.goTimeCluesPending.get(messageId)?.resolve === done) this.goTimeCluesPending.delete(messageId);
+                resolve(result);
+            };
+            this.goTimeCluesPending.set(messageId, { ws, resolve: done });
+        });
+        return adoptTimeClueReading(databaseService, messageId, reading);
     }
 
     /** go-bridge(compaction) C5: compact_turnstart requests waiting for Go, by reqId. */
@@ -20537,10 +20560,25 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             }
             // go-bridge(turns): S4a — Go's answer to a user_save (goUserSave).
             if (env.op === 'user_saved') {
-                const r = env as { reqId?: unknown; ok?: unknown; id?: unknown; broadcast?: unknown };
+                const r = env as { reqId?: unknown; ok?: unknown; id?: unknown; broadcast?: unknown; timeClues?: unknown };
                 const pending = typeof r.reqId === 'string' ? this.goUserSavePending.get(r.reqId) : undefined;
                 if (pending && pending.ws === ws) {
-                    pending.resolve(r.ok === true && typeof r.id === 'string' ? { id: r.id, broadcast: r.broadcast === true } : null);
+                    // S4b: before the save resolves, so any caller in between
+                    // shares Go's reading; prepareTurn takes it as its own.
+                    const timeClues = r.ok === true && typeof r.id === 'string' && r.timeClues === true ? this.adoptGoTimeClues(ws, r.id) : undefined;
+                    pending.resolve(r.ok === true && typeof r.id === 'string' ? { id: r.id, broadcast: r.broadcast === true, timeClues } : null);
+                }
+                return;
+            }
+            // go-bridge(turns): S4b — Go's time-clue reading of a row it saved (adoptGoTimeClues).
+            if (env.op === 'time_clues_read') {
+                const r = env as { messageId?: unknown; node?: unknown; count?: unknown; hasMore?: unknown; parser?: unknown };
+                const pending = typeof r.messageId === 'string' ? this.goTimeCluesPending.get(r.messageId) : undefined;
+                if (pending && pending.ws === ws) {
+                    const parser = r.parser === 'model' || r.parser === 'grammar' ? r.parser : null;
+                    pending.resolve(
+                        r.node !== true && typeof r.count === 'number' ? { count: r.count, hasMore: r.hasMore === true, parser } : null
+                    );
                 }
                 return;
             }
@@ -20662,6 +20700,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             for (const p of Array.from(this.goRowPending.values())) if (p.ws === ws) p.resolve(false);
             // go-bridge(compaction) C5: no answer will come; Node compacts.
             for (const p of Array.from(this.goCompactPending.values())) if (p.ws === ws) p.done(undefined);
+            // go-bridge(turns) S4b: no reading will come; Node reads those rows.
+            for (const p of Array.from(this.goTimeCluesPending.values())) if (p.ws === ws) p.resolve(null);
             this.threadSyncClients.delete(ws);
             this.goBridgeSockets.delete(ws);
             const link = this.goRegLinks.get(ws);
@@ -23872,11 +23912,16 @@ ${memoryList}`;
                 };
             }
 
+            // S4b: Go's reading of a row it saved is this turn's reading, as
+            // Node's own is when it saves the row — even when Go's answer
+            // landed before this point (it can arrive with user_saved).
+            const goClues = goRow ? goSaved?.timeClues : undefined;
+            const withGoClues = <T,>(fn: () => T): T => (goRow && goClues ? shareTimeClueReading(goRow.id, goClues, fn) : fn());
             let savedUserMessage: ChatMessage;
             if (goRow) {
                 savedUserMessage = goRow;
                 if (!goSaved?.broadcast) {
-                    databaseService.indexInsertedMessage(goRow.id);
+                    withGoClues(() => databaseService.indexInsertedMessage(goRow.id));
                     this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(savedUserMessage));
                 }
             } else {
@@ -23889,7 +23934,7 @@ ${memoryList}`;
 
             // One bounded tool-model reading of this message, off the turn's
             // critical path; the dialog learns of its clues when they land.
-            void indexMessageTimeClues(databaseService, savedUserMessage.id)
+            void withGoClues(() => indexMessageTimeClues(databaseService, savedUserMessage.id))
                 .then(indexed => {
                     if (indexed.count) this.broadcastThreadSync('time_clues_changed', { threadId });
                 })

@@ -900,6 +900,21 @@ func New(cfg Config) *Server {
 	// B21: the crystal lifecycle and its extractor run here; Node answers
 	// the extractor's thread, model and embedding questions.
 	s.Crystal = &crystal.Service{DB: s.DB, Settings: s.Settings, Bridge: crReads, Logf: log.Printf}
+	if s.Threads != nil && s.Threads.UserSave != nil && threadshttp.TimeCluesEnabled() { // S4b: its time clues
+		s.Threads.ReadTimeClues = func(ctx context.Context, id string) (*jsonx.Object, bool) {
+			db := s.DB()
+			if db == nil {
+				return nil, true
+			}
+			res, err := refs.IndexMessageTimeClues(ctx, db, crReads.smallText, id)
+			if err != nil {
+				log.Printf("[TimeClues] message %s: read by Node (%v)", id, err)
+				return nil, true
+			}
+			log.Printf("[TimeClues] message %s: read in Go (%s, %d)", id, res.Parser, res.Count)
+			return res.Object(), false
+		}
+	}
 	s.Crystal.Register(r)
 	emailSvc := &email.Service{DB: s.DB, SyncRunners: s.Bridge.EmailSyncRunners, ThreadSync: s.Bridge.ThreadSync}
 	if r.Enabled(email.Group) {

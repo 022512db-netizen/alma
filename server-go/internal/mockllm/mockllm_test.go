@@ -605,3 +605,15 @@ func TestChunkSize(t *testing.T) {
 		t.Fatalf("%v", parts)
 	}
 }
+
+func TestWaitHoldsNonStreamedAnswer(t *testing.T) {
+	s := New()
+	defer s.Close()
+	s.Enqueue(Reply{Text: "late", Wait: 300 * time.Millisecond})
+	start := time.Now()
+	resp := post(t, s.URL+"/v1/chat/completions", nil, map[string]any{"model": "m"})
+	resp.Body.Close()
+	if d := time.Since(start); d < 300*time.Millisecond {
+		t.Fatalf("answered after %v", d)
+	}
+}

@@ -86,6 +86,9 @@ type Service struct {
 	// UserSave saves the user row a Go turn begins with (S4a, usersave.go);
 	// nil = Node does.
 	UserSave UserSaveFunc
+	// ReadTimeClues reads the time clues of a user row UserSave saved (S4b,
+	// usersave.go); nil = Node does.
+	ReadTimeClues ReadTimeCluesFunc
 
 	nextID atomic.Uint64
 	mu     sync.Mutex

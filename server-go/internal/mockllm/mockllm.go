@@ -78,6 +78,9 @@ type Reply struct {
 	// Stall holds the request before any response byte (no status, no
 	// headers) until the client goes away.
 	Stall bool
+	// Wait is slept before any response byte, streamed or not (a client
+	// that goes away meanwhile counts as an abort).
+	Wait time.Duration
 	// StreamError ends a chat/completions stream after the content with an
 	// in-stream error chunk (`data: {"error":{"message":StreamError,...}}`)
 	// and no finish chunk or [DONE], the way OpenAI-compatible servers
@@ -472,6 +475,14 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		<-r.Context().Done()
 		s.noteAbort()
 		return
+	}
+	if reply.Wait > 0 {
+		select {
+		case <-time.After(reply.Wait):
+		case <-r.Context().Done():
+			s.noteAbort()
+			return
+		}
 	}
 	if reply.Status != 0 {
 		writeError(w, req.Kind, reply)

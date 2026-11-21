@@ -12,7 +12,8 @@ package threadshttp
 //   - the message_added of enrichMessageForBroadcast, pushed on the bridge
 //     socket ahead of the answer, so Node sends it where its own was.
 //
-// Node keeps the time clues (indexMessageTimeClues), the title scheduling
+// The time clues are read by Go after the answer (S4b, threads.ReadTimeClues);
+// Node keeps the title scheduling
 // (its title chain orders the user-message pass before the completion
 // pass; with the Go title path on it is Go's /turn/title anyway) and
 // everything after the history read. Whatever Go cannot reproduce falls back before a write
@@ -34,6 +35,12 @@ import (
 func UserSaveEnabled() bool {
 	return os.Getenv("ALMA_NODE_GEN_USER_SAVE") != "1" && os.Getenv("ALMA_NODE_GEN_OWNER") != "1" &&
 		os.Getenv("ALMA_NODE_GEN_REGISTRY") != "1"
+}
+
+// TimeCluesEnabled: turn begin S4b is on — the user row Go saved has its
+// time clues read in Go (refs.IndexMessageTimeClues).
+func TimeCluesEnabled() bool {
+	return UserSaveEnabled() && os.Getenv("ALMA_NODE_GEN_TIME_CLUES") != "1"
 }
 
 // UserSaveEnv tells Node to send a Go turn's user row to Go.
