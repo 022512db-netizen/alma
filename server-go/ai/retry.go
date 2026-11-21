@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"net/http"
+	"regexp"
 	"strconv"
+	"syscall"
 	"time"
 
 	"github.com/yetone/alma/server-go/ai/provider"
@@ -14,9 +17,9 @@ import (
 
 // RetrySettings configures retryWithExponentialBackoffRespectingRetryHeaders.
 type RetrySettings struct {
-	MaxRetries       int
-	InitialDelay     time.Duration // default 2s
-	BackoffFactor    float64       // default 2
+	MaxRetries    int
+	InitialDelay  time.Duration // default 2s
+	BackoffFactor float64       // default 2
 	// Sleep is the delay function (tests); it returns ctx.Err() on abort.
 	Sleep func(ctx context.Context, d time.Duration) error
 }
@@ -48,14 +51,29 @@ func isAbortError(err error) bool {
 }
 
 func isRetryable(err error) bool {
-	var ae *provider.APICallError
-	if errors.As(err, &ae) && ae == err {
-		return ae.IsRetryable
+	a, ok := err.(*provider.APICallError)
+	if !ok || !a.IsRetryable {
+		return false
 	}
-	if a, ok := err.(*provider.APICallError); ok {
-		return a.IsRetryable
+	return !cannotPass(a)
+}
+
+var usageLimitRe = regexp.MustCompile(`(?i)usage limit|usage_limit|insufficient_quota|exceeded your current quota|quota (?:has been )?exceeded|out of credits|credit balance is too low|insufficient (?:balance|credits?)|billing hard limit|余额不足|额度已用完|用量已达上限`)
+
+// cannotPass: a retryable-looking error that the seconds of a backoff do not
+// change (Discord, Sloan: 26 of 30 retried turns). A refused connection or an
+// unknown host (a local proxy that is not running), or a 429 that is a spent
+// usage limit ("not asked again before 03:50 UTC-5") — three attempts each,
+// up to 374s of waiting, for an answer already certain on the first.
+func cannotPass(a *provider.APICallError) bool {
+	if errors.Is(a.Cause, syscall.ECONNREFUSED) {
+		return true
 	}
-	return false
+	var dns *net.DNSError
+	if errors.As(a.Cause, &dns) && dns.IsNotFound {
+		return true
+	}
+	return a.StatusCode == 429 && (usageLimitRe.MatchString(a.Message) || usageLimitRe.MatchString(a.ResponseBody))
 }
 
 func retryDelay(err error, backoff time.Duration) time.Duration {

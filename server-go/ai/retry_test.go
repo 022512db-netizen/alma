@@ -3,6 +3,9 @@ package ai
 import (
 	"context"
 	"errors"
+	"net"
+	"os"
+	"syscall"
 	"testing"
 	"time"
 
@@ -66,5 +69,30 @@ func TestRetry(t *testing.T) {
 	_, err = Retry(context.Background(), s, func() (int, error) { return 0, context.Canceled })
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("abort %v", err)
+	}
+}
+
+func TestRetryStopsOnWhatCannotPass(t *testing.T) {
+	s := RetrySettings{MaxRetries: 2, Sleep: func(context.Context, time.Duration) error { return nil }}
+	for name, e := range map[string]*provider.APICallError{
+		"refused": {Message: "Cannot connect to API: connection refused", IsRetryable: true,
+			Cause: &net.OpError{Op: "dial", Net: "tcp", Err: &os.SyscallError{Syscall: "connect", Err: syscall.ECONNREFUSED}}},
+		"no such host": {Message: "Cannot connect to API: no such host", IsRetryable: true, Cause: &net.DNSError{Err: "no such host", Name: "x.invalid", IsNotFound: true}},
+		"usage limit":  {Message: "The usage limit has been reached (not asked again before 03:50 UTC-5)", StatusCode: 429, IsRetryable: true},
+		"quota body":   {Message: "Too Many Requests", StatusCode: 429, IsRetryable: true, ResponseBody: `{"error":{"code":"insufficient_quota"}}`},
+	} {
+		n := 0
+		_, err := Retry(context.Background(), s, func() (int, error) { n++; return 0, e })
+		if n != 1 || err != error(e) {
+			t.Fatalf("%s: %d attempts, err %v", name, n, err)
+		}
+	}
+	n := 0
+	_, _ = Retry(context.Background(), s, func() (int, error) {
+		n++
+		return 0, &provider.APICallError{Message: "Too Many Requests", StatusCode: 429, IsRetryable: true}
+	})
+	if n != 3 {
+		t.Fatalf("a plain 429 is retried: %d attempts", n)
 	}
 }

@@ -4,6 +4,7 @@ import { dropToolSearch, gateChosenTools, toolsChosen } from './turn-tool-gate';
 import { parseThreadWindow } from './threadWindow';
 import { cronNextRunAt } from './services/cronNextRun';
 import { GENERATION_RETRY_MAX, GenerationRetryBudget } from './services/generationRetryBudget';
+import { fatalProviderError } from './retry-classify';
 import './ws-proxy-patch';
 import { titleLanguageHint } from './title-language';
 import { unquoteTitle } from './title-quotes';
@@ -1367,6 +1368,8 @@ function isRetryableError(error: unknown): boolean {
     if (msg === IMAGE_INPUT_REJECTED) return true;
     // A replayed thinking block was bound to an older prefix; the retry drops it (thinkingBinding.ts).
     if (msg === THINKING_BINDING_REJECTED) return true;
+    // Unreachable endpoint, a refused caller, a spent usage limit: fail now (retry-classify.ts).
+    if (fatalProviderError(error)) return false;
     const lower = msg.toLowerCase();
     // Rate limit
     if (msg.includes('429') || lower.includes('rate limit')) return true;

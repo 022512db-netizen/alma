@@ -1,3 +1,4 @@
+import { fatalProviderError, usageLimitResetFromText } from './retry-classify';
 export interface PublicGenerationError {
     message: string;
     statusCode?: number;
@@ -124,6 +125,9 @@ export function limitResetAt(headers: unknown, body: string | undefined, now = D
         const m = /"retryDelay"\s*:\s*"([^"]+)"/.exec(body);
         const d = m ? parseDurationMs(m[1]) : undefined;
         if (d !== undefined) at.push(now + d);
+        // A usage limit that says when it lifts in words: "try again before 18:00 UTC+8".
+        const written = usageLimitResetFromText(body, now);
+        if (written) at.push(Date.parse(written));
     }
     if (at.length === 0) return undefined;
     return new Date(Math.max(...at)).toISOString();
@@ -197,6 +201,9 @@ export function toPublicGenerationError(error: unknown, fallback = 'Generation f
         if (record.cause) queue.push(record.cause);
         if (Array.isArray(record.errors)) queue.push(...record.errors);
     }
+
+    // A usage limit whose message alone says when it lifts (no headers, no body).
+    if (!resetAt && fatalProviderError(error) === 'usage-limit') resetAt = usageLimitResetFromText(`${providerMessage ?? ''}\n${message ?? ''}`);
 
     return {
         message: providerMessage ?? message ?? fallback,
