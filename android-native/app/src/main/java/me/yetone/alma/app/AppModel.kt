@@ -235,6 +235,9 @@ class AppModel {
     fun openThreadModel(id: String): ThreadModel? = threadModels[id]
 
     private val threadModels = HashMap<String, ThreadModel>()
+    /** Closed pages' models still attached (and so still fed by the
+     *  socket), for going back to them without a fetch. */
+    private val warm = WarmModels<ThreadModel>(2)
     private var eventJob: Job? = null
     private var questionJob: Job? = null
 
@@ -394,6 +397,7 @@ class AppModel {
         for (m in threadModels.values.distinct()) m.detach()
         threadModels.clear()
         modelHolds.clear()
+        warm.clear()
     }
 
     /** Foreground / network change: the tunnel is usually dead by now. */
@@ -636,6 +640,7 @@ class AppModel {
     fun holdThreadModel(m: ThreadModel) {
         modelHolds[m] = (modelHolds[m] ?: 0) + 1
         attach(m)
+        if (warm.remove(m) && m.stale) m.load()
     }
 
     /** The page holding [m] is gone. The last one out releases it. */
@@ -651,6 +656,16 @@ class AppModel {
         // Still replying or sending: it goes once that is over (releaseSettled).
         if (m.hasPendingWork) { settling.add(m); return }
         settling.remove(m)
+        // A loaded chat stays warm; the oldest warm one goes instead.
+        if (m.loaded && m.loadError == null && (m.draftId == null || m.thread != null)) {
+            for (old in warm.add(m)) forgetThreadModel(old)
+            return
+        }
+        forgetThreadModel(m)
+    }
+
+    private fun forgetThreadModel(m: ThreadModel) {
+        if (threadModels[m.threadId] !== m) return
         threadModels.remove(m.threadId)
         m.abandon()
         val d = m.draftId
@@ -692,6 +707,7 @@ class AppModel {
         val api = api ?: return
         threads = threads.filter { it.id != id }
         threadModels.remove(id)
+        warm.removeIf { it.threadId == id }
         runCatching { api.deleteThread(id) }
     }
 
@@ -871,7 +887,7 @@ class AppModel {
                 val ws = e.data["workspaceId"]?.string
                 if (id != null && !ws.isNullOrEmpty()) patchThread(id) { it.copy(workspaceId = ws) }
             }
-            "thread_deleted" -> e.data["id"]?.string?.let { id -> threads = threads.filter { it.id != id }; threadModels.remove(id) }
+            "thread_deleted" -> e.data["id"]?.string?.let { id -> threads = threads.filter { it.id != id }; threadModels.remove(id); warm.removeIf { it.threadId == id } }
             "title_generated" -> {
                 val id = e.data["id"]?.string
                 val title = e.data["title"]?.string
@@ -883,7 +899,8 @@ class AppModel {
         }
         e.threadId?.let { threadModels[it]?.handle(e) }
         releaseSettled()
-        if (e.type == "sync_connected") for (m in openThreadModels()) m.resync()
+        // A warm model nobody is looking at fetches when it is opened again.
+        if (e.type == "sync_connected") for (m in openThreadModels()) if (m in warm) m.stale = true else m.resync()
     }
 }
 

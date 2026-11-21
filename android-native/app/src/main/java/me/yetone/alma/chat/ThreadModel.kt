@@ -116,8 +116,12 @@ class ThreadModel private constructor(
     }
 
     companion object {
-        const val TAIL_PAGE = 300
+        /** A phone screen shows a handful of rows: the first page need not
+         *  be megabytes of tool output (300 was ~2 MB on a busy chat). */
+        const val TAIL_PAGE = 100
         const val EARLIER_PAGE = 200
+        /** A refetch of a loaded chat: the rows before it are held. */
+        const val RESYNC_TAIL = 40
 
         /** A new chat opens instantly; the server row is created behind it,
          *  or, `lazy`, only when something needs it there (the first send). */
@@ -311,6 +315,10 @@ class ThreadModel private constructor(
 
     val needsLoad: Boolean get() = draftId == null && (!loaded || loadError != null)
 
+    /** Kept warm with no page on it when the link came back: what the
+     *  socket missed is fetched when a page holds it again. */
+    var stale = false
+
     private suspend fun fetch() {
         val api = liveApi
         if (api == null) {
@@ -320,24 +328,14 @@ class ThreadModel private constructor(
         val ticket = ledger.beginFetch()
         val requestedAt = ticket.requestedAt
         try {
-            val page = api.threadPage(threadId, tail = TAIL_PAGE)
+            // Held rows stay (see withHeldPrefix): a refetch needs only the
+            // end of the path, not the whole first page again.
+            val held = loaded && messages.isNotEmpty()
+            val page = api.threadPage(threadId, tail = if (held) RESYNC_TAIL else TAIL_PAGE)
             val t = page.thread
-            // A window covers the end of the path only: the held rows before
-            // it come along in front of it, so it never reads as the Mac
-            // removing them (the ledger is merge-only for what it does not cover).
-            var snapshot = page.messages
-            var earlier = 0
-            val offset = page.offset
-            if (offset != null) {
-                var prefix: List<ChatMessage> = emptyList()
-                if (offset > 0 && loaded) {
-                    val inWindow = snapshot.mapTo(HashSet()) { it.id }
-                    val k = messages.indexOfFirst { it.id in inWindow }
-                    if (k > 0) prefix = messages.subList(0, k).filter { !ledger.isTombstoned(it.id) }
-                }
-                earlier = maxOf(0, offset - prefix.size)
-                snapshot = prefix + snapshot
-            }
+            val w = ledger.withHeldPrefix(if (loaded) messages else emptyList(), page.messages, page.offset, t.activePath, requestedAt)
+            val snapshot = w.snapshot
+            val earlier = w.earlier
             // Reconciled against the live list even on the first load: rows
             // the socket wrote while this was in flight are newer than it.
             val r = ledger.applyFetch(ticket, messages, snapshot, t.activePath, activePath)
@@ -357,6 +355,7 @@ class ThreadModel private constructor(
             val firstLoad = !loaded
             loaded = true
             loadError = null
+            stale = false
             if (firstLoad) restoreOutbox(snapshot)
             settleUnacked(snapshot)
         } catch (e: CancellationException) {

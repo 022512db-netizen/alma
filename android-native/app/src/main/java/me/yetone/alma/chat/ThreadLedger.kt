@@ -105,6 +105,48 @@ class ThreadLedger {
         return Applied(orderedByPath(r.messages, path), path, r.dropped)
     }
 
+    /** A tail window as a snapshot: the window, plus the [held] rows before it. */
+    data class Windowed(val snapshot: List<ChatMessage>, val earlier: Int)
+
+    /**
+     * A refetch asks only for the end of the path; the rows held before
+     * that window come along in front of it, so the window never reads as
+     * the computer removing them (merge-only for what it does not cover).
+     * They are kept only as far back as they run along the server's
+     * [serverPath] up to the window: a retry, an edit or a version switch
+     * while the phone was not listening changed the path there, and the
+     * held rows past that point would leave a hole. The fetch is the proof
+     * for dropping them, unless a row was written live after it was
+     * requested. Whatever is dropped is paged back in ([Windowed.earlier]).
+     * No overlap with the window: the window alone.
+     */
+    fun withHeldPrefix(held: List<ChatMessage>, window: List<ChatMessage>, offset: Int?, serverPath: List<String>, requestedAt: Instant): Windowed {
+        if (offset == null) return Windowed(window, 0)
+        if (offset <= 0 || held.isEmpty()) return Windowed(window, maxOf(0, offset))
+        val inWindow = window.mapTo(HashSet()) { it.id }
+        val k = held.indexOfFirst { it.id in inWindow }
+        if (k <= 0) return Windowed(window, offset)
+        // A path that does not line up with the window (an older server,
+        // rows missing from the table) cannot vouch for anything: keep all.
+        if (serverPath.getOrNull(offset) != window.firstOrNull()?.id) {
+            val prefix = held.subList(0, k).filter { !isTombstoned(it.id) }
+            return Windowed(prefix + window, maxOf(0, offset - prefix.size))
+        }
+        val prefix = ArrayList<ChatMessage>()
+        var i = offset - 1
+        for (j in k - 1 downTo 0) {
+            val m = held[j]
+            if (isTombstoned(m.id)) continue
+            when {
+                i >= 0 && serverPath[i] == m.id -> { prefix.add(m); i-- }
+                !snapshotIsCurrent(m.id, requestedAt) -> prefix.add(m)
+                else -> break
+            }
+        }
+        prefix.reverse()
+        return Windowed(prefix + window, i + 1)
+    }
+
     /** Whether a fetch requested at [requestedAt] may stand in for [id]'s content. */
     fun snapshotIsCurrent(id: String, requestedAt: Instant) = liveWrites[id]?.isAfter(requestedAt) != true
 
