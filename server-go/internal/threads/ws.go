@@ -98,6 +98,9 @@ type Service struct {
 	// Prompt answers a Go turn's turn_prompt (R7b3, turnprompt.go); nil =
 	// each section is a fallback, Node builds it.
 	Prompt TurnToolsFunc
+	// Calls serves a go_call's path (R7b4, gocall.go); nil = every path is
+	// a 404, Node posts it over HTTP.
+	Calls GoCallFunc
 
 	nextID atomic.Uint64
 	mu     sync.Mutex
@@ -380,6 +383,9 @@ func (s *Service) onUpstream(msg []byte) bool {
 		return true
 	case "turn_prompt":
 		s.onTurnPrompt(msg) // R7b3 (turnprompt.go)
+		return true
+	case "go_call":
+		s.onGoCall(msg) // R7b4 (gocall.go)
 		return true
 	case "compact_turnstart":
 		s.onCompactTurnStart(msg) // C5 (compactturnstart.go)

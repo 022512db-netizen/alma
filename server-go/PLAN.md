@@ -16259,3 +16259,60 @@ mode on mac1 and on WSL.
   before G2 (536 without the G2 test). Go ×3, go-proxy, kill switch and
   OWNER: no DISAGREES; the only red is TestCtGenB30Notice, which go-proxy
   fails the same way.
+
+- **R7b4 (2026-11-21, Node ffc5027cf): the prepare's last Node→Go HTTP
+  calls go as frames.** `turn/snapshot`, `title/schedule` and
+  `rearview-node` are now `go_call` frames on the bridge socket
+  (`threads/gocall.go`, `electron/go-call-frame.ts`):
+  `{op:'go_call', reqId, path, body:<JSON text>}` answered by
+  `{op:'go_call_done', reqId, status, body:<response text>}`. Go runs the
+  route's own handler (`Server.goCall`), so rows, broadcasts and answers
+  are the route's. Each caller awaits the answer where it awaited the
+  fetch, so the order stays: the rearview queue posts one mark at a time,
+  and the title hand-over still runs inside `threadTitleGoChain` (the
+  ordering TestCtTurnSlug checks, S4c). A 404 (no handler there) posts
+  over HTTP; no answer (bridge closed, 120 s) fails as a failed fetch
+  did (Node snapshots / titles itself, a rearview mark is dropped with a
+  warning). Kill switch `ALMA_NODE_GEN_PREPARE=1` (off too under
+  `ALMA_NODE_GEN_OWNER` / `_REGISTRY`): Go leaves `ALMA_GO_PREPARE_FRAMES`
+  out of Node's env.
+  - Stays in Node, on purpose: `toolDefinitionTokens` is
+    `estimateTokensFromText(JSON.stringify(activeSubset))` over the AI SDK
+    tool objects (zod schemas, execute closures, provider-defined tools),
+    whose JSON form Go cannot reproduce byte for byte; a different count
+    moves `fixedOverheadTokens` and so R7a's pre-send decision. The tool
+    objects stay too (`/turn/tool` resolves by name).
+  - Bridge calls (`ALMA_GO_BRIDGE_TRACE=1`, the wide set + TestRearview*,
+    WSL): Node→Go in go mode 3815 before → 2307–2326 after (×3), of which
+    the three prepare paths 0 (kill switch: 1576, Node→Go 3888); Go→Node
+    unchanged at 615–620. DISAGREES 0 in go ×3, proxy, kill and owner.
+    Sabotage (a go_call body loses `op`): go mode fails TestRearviewLedger,
+    the kill switch passes.
+
+- **R7b5 (the `plugins_touch_turn` gate): not started, where it stands
+  (2026-11-21, Node ffc5027cf).** After R7b4, a Go turn's prepare makes no
+  Node→Go HTTP call. What is left of Node in a plugin-free Go turn is the
+  begin itself (`GoTurnBridge.begin` → `prepareTurn` →
+  `prepareTurnRequest` → `adoptTurn`), and it cannot be skipped by a gate
+  alone, because the gate needs every one of these first:
+  - the live turn: `prepareTurn` registers the generation (controller,
+    `activeGenerations`, steering queue, B28 mirror), the ephemeral
+    context and the artifacts; Go's registry would have to be the only
+    owner (the `ALMA_NODE_GEN_REGISTRY` path inverted);
+  - the tool objects: `/turn/tool` runs a built-in or MCP tool off the
+    prepared turn's `selectedTools`; without a Node prepare it must build
+    the one tool it is asked for by name (built-ins + MCP), with the same
+    context a prepared turn gives it;
+  - the attempt loop: retries, the thinking-binding retry, the token-limit
+    recovery and `classifyPrepared` read the prepared turn
+    (`turn.lastSentModelMessages`, `systemPromptForRecovery`);
+  - `toolDefinitionTokens` (see R7b4: stays a Node number, so a Node-free
+    prepare needs an agreed Go estimate and re-recorded compaction goldens).
+  The gate itself is small once those exist: one `plugins_touch_turn`
+  answer (or a pushed snapshot) of `providerRegistry` for `plugin:` chat /
+  tool models, `pluginHooks.getHooks('chat.message.willSend').length` and
+  `getPluginToolsInfo().length`. Bridge calls per no-plugin turn today
+  (the wide set, go mode, ≈350 turns): Go→Node ≈600 in all (≈1.7 per
+  turn, mostly `/turn/tool` and `turn/row`), Node→Go after R7b4 in the
+  numbers above; the begin's own work (classify, prepare, adopt) is not a
+  bridge call but a Node round trip of the turn's whole state.

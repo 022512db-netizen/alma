@@ -8,6 +8,7 @@
  * failed: the caller logs it as its own failure) or {fallback: reason}
  * (nothing was done; the caller snapshots itself).
  */
+import { goBridgeFetch } from './go-call-frame';
 
 let goServer: { base: string; secret: string } | null = null;
 
@@ -21,11 +22,14 @@ export async function createSnapshotInGo(workspacePath: string, message: string)
     if (!server) return undefined;
     let out: { snapshot?: { id?: unknown }; error?: unknown; fallback?: unknown };
     try {
-        const res = await fetch(server.base + '/__alma_go/turn/snapshot', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': server.secret },
-            body: JSON.stringify({ workspacePath, message }),
-        });
+        const body = JSON.stringify({ workspacePath, message });
+        const res = await goBridgeFetch('/__alma_go/turn/snapshot', body, () =>
+            fetch(server.base + '/__alma_go/turn/snapshot', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': server.secret },
+                body,
+            })
+        );
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         out = await res.json();
     } catch (error) {

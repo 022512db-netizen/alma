@@ -398,6 +398,7 @@ import { goToolAnalysisOn, useGoToolAnalysis } from './go-tool-analysis';
 import { goTitleOn, scheduleTitleInGo, useGoTitle } from './go-title';
 import { generateSlugInGo, useGoSlug } from './go-slug';
 import { createSnapshotInGo, useGoSnapshot } from './go-snapshot';
+import { goBridgeFetch, useGoCallFrame } from './go-call-frame';
 import { createAutoWorktreeInGo, useGoWorktree } from './go-worktree';
 import { generateImageInGo, useGoImageGen, type GoImageBranch } from './go-image-gen';
 import { gateSkillTool, searchableBuiltins, turnSkillAllow } from './turn-skill-gate';
@@ -3332,7 +3333,8 @@ const GO_REFS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_REFS_URL) || '';
 delete process.env.ALMA_GO_REFS_URL;
 if (GO_CLAUDE_SUB_URL) claudeSubscriptionService.useGoServer(body => goBridgePost(GO_CLAUDE_SUB_URL, '/__alma_go/claude-subscription-node', body));
 if (GO_COPILOT_URL) copilotService.useGoServer(body => goBridgePost(GO_COPILOT_URL, '/__alma_go/copilot-node', body));
-if (GO_REARVIEW_URL) rearview.useGoServer(body => goBridgePost(GO_REARVIEW_URL, '/__alma_go/rearview-node', body));
+// request build R7b4: the marks go as go_call frames on the bridge socket when one is open.
+if (GO_REARVIEW_URL) rearview.useGoServer(body => goBridgePostFramed(GO_REARVIEW_URL, '/__alma_go/rearview-node', body));
 // go-bridge(turns) B102: the Go server runs the chat turns' ACP agents when it
 // says so; a thread's cleanup and the slash-commands endpoint reach them there.
 // go-bridge(user-questions): the AskUserQuestion dispatcher runs in Go.
@@ -3524,6 +3526,11 @@ delete process.env.ALMA_GO_TURN_TOOLS;
 // frame. ALMA_NODE_GEN_PROMPT_BODY=1 on the Go side keeps the calls.
 const GO_TURN_PROMPT_BODY = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_PROMPT_BODY === '1';
 delete process.env.ALMA_GO_TURN_PROMPT_BODY;
+// go-bridge(prepare frames), request build R7b4: the snapshot, title and
+// rearview posts go as go_call frames on the bridge socket (go-call-frame.ts).
+// ALMA_NODE_GEN_PREPARE=1 on the Go side keeps them HTTP.
+const GO_PREPARE_FRAMES = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_PREPARE_FRAMES === '1';
+delete process.env.ALMA_GO_PREPARE_FRAMES;
 // go-bridge(turntoolcatalog), request build R6: a Go-driven turn's Gemini
 // AttemptCompletion decision, and the tool's place in the initial active
 // tools, are Go's runner's (turns/attemptcompletion.go).
@@ -3610,6 +3617,20 @@ async function goBridgePost(base: string, path: string, body: unknown): Promise<
         headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': GO_BRIDGE_SECRET },
         body: JSON.stringify(body),
     });
+    if (!res.ok) throw new Error(`Go bridge ${path}: HTTP ${res.status}`);
+    return res.json();
+}
+
+/** goBridgePost, sent as a go_call frame when one can go (request build R7b4, go-call-frame.ts). */
+async function goBridgePostFramed(base: string, path: string, body: unknown): Promise<any> {
+    const text = JSON.stringify(body);
+    const res = await goBridgeFetch(path, text, () =>
+        fetch(base + path, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': GO_BRIDGE_SECRET },
+            body: text,
+        })
+    );
     if (!res.ok) throw new Error(`Go bridge ${path}: HTTP ${res.status}`);
     return res.json();
 }
@@ -20566,6 +20587,48 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         });
     }
 
+    /** go-bridge(prepare frames) R7b4: go_call frames waiting for Go's go_call_done, by reqId. */
+    private goCallPending = new Map<string, { ws: WebSocket; done: (answer: { status: number; body: string } | null) => void }>();
+
+    /**
+     * go-bridge(prepare frames) R7b4: one bridge post as a go_call frame on
+     * an open bridge socket (go-call-frame.ts); null when none can go. The
+     * promise rejects when no answer comes, as a failed fetch would.
+     */
+    private goCallFrame(path: string, body: string): Promise<{ status: number; body: string }> | null {
+        if (!GO_PREPARE_FRAMES) return null;
+        let ws: WebSocket | undefined;
+        for (const s of this.goBridgeSockets) {
+            if (s.readyState === WebSocket.OPEN) {
+                ws = s;
+                break;
+            }
+        }
+        if (!ws) return null;
+        const reqId = `c${++this.goRowSeq}`;
+        const socket = ws;
+        return new Promise((resolve, reject) => {
+            const timer = setTimeout(() => {
+                this.goCallPending.delete(reqId);
+                reject(new Error(`go_call ${path}: no answer from Go`));
+            }, 120_000);
+            this.goCallPending.set(reqId, {
+                ws: socket,
+                done: answer => {
+                    clearTimeout(timer);
+                    this.goCallPending.delete(reqId);
+                    if (answer) resolve(answer);
+                    else reject(new Error(`go_call ${path}: the bridge closed`));
+                },
+            });
+            try {
+                socket.send(JSON.stringify({ type: '__alma_go', op: 'go_call', reqId, path, body }));
+            } catch (err) {
+                this.goCallPending.get(reqId)?.done(null);
+            }
+        });
+    }
+
     /** go-bridge(turns) S4b: Go's time-clue readings of the user rows it saved, by message id. */
     private goTimeCluesPending = new Map<string, { ws: WebSocket; resolve: (result: TimeClueIndexResult | null) => void }>();
 
@@ -20912,6 +20975,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         this.threadSyncClients.add(ws);
         this.goBridgeSockets.add(ws);
         console.log('Thread sync: Go server bridge connected');
+        // go-bridge(prepare frames) R7b4: bridge posts may go on this socket now.
+        useGoCallFrame((path, body) => this.goCallFrame(path, body));
         // go-bridge(turns) B28: this socket's frame counter and mirror of Go's registry.
         if (process.env.ALMA_GO_TURNS === '1') this.goRegLinks.set(ws, { ledger: new GoFrameLedger(), mirror: new GoRegistryMirror(), waiters: [], pendingSets: new PendingGenSets() });
         // go-bridge(turns) B24: seed Go's registry with what runs here now
@@ -21013,6 +21078,15 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 const pending = typeof r.reqId === 'string' ? this.goTurnPromptPending.get(r.reqId) : undefined;
                 if (pending && pending.ws === ws) {
                     pending.resolve({ prompt: r.prompt, skills: r.skills, guide: r.guide, channel: r.channel, project: r.project, refs: r.refs });
+                }
+                return;
+            }
+            // go-bridge(prepare frames): R7b4 — Go's answer to a go_call (goCallFrame).
+            if (env.op === 'go_call_done') {
+                const r = env as { reqId?: unknown; status?: unknown; body?: unknown };
+                const pending = typeof r.reqId === 'string' ? this.goCallPending.get(r.reqId) : undefined;
+                if (pending && pending.ws === ws) {
+                    pending.done({ status: typeof r.status === 'number' ? r.status : 500, body: typeof r.body === 'string' ? r.body : '' });
                 }
                 return;
             }
@@ -21152,6 +21226,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             for (const p of Array.from(this.goTurnToolsPending.values())) if (p.ws === ws) p.resolve(null);
             // go-bridge(turnpromptbody) R7b3: no answer will come; Node builds the prompt body.
             for (const p of Array.from(this.goTurnPromptPending.values())) if (p.ws === ws) p.resolve(null);
+            // go-bridge(prepare frames) R7b4: no answer will come; each call fails as a fetch would.
+            for (const p of Array.from(this.goCallPending.values())) if (p.ws === ws) p.done(null);
             this.threadSyncClients.delete(ws);
             this.goBridgeSockets.delete(ws);
             const link = this.goRegLinks.get(ws);

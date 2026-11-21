@@ -329,6 +329,8 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = turnkeys.FrameChildEnv(cfg.Child.Env, s.goTurns)
 	// request build R7b3: a Go turn's prompt body is asked of Go in one frame.
 	cfg.Child.Env = threads.TurnPromptChildEnv(cfg.Child.Env, s.goTurns)
+	// request build R7b4: a Go turn's snapshot, title and rearview calls go as frames.
+	cfg.Child.Env = threads.GoCallChildEnv(cfg.Child.Env, s.goTurns)
 	cfg.Child.Env = turns.AttemptCompletionInRunnerChildEnv(cfg.Child.Env, s.goTurns)
 	cfg.Child.Env = acpChildEnv(cfg.Child.Env, s.Registry, s.goTurns, cfg.PublicPort) // B102
 	cfg.Child.Env = subagentChildEnv(cfg.Child.Env, s.goTurns, cfg.PublicPort)
@@ -1156,10 +1158,31 @@ func New(cfg Config) *Server {
 	if s.Threads != nil && s.goTurns && threads.TurnPromptEnabled() { // request build R7b3
 		s.Threads.Prompt = s.turnPrompt
 	}
+	if s.Threads != nil && s.goTurns && threads.GoCallEnabled() { // request build R7b4
+		s.Threads.Calls = s.goCall
+	}
 	(&dataexport.Service{DB: s.DB, MemoryReady: memReady.Ready}).Register(r)
 	dataimport.Register(r, s.DB)
 	(&datastorage.Service{DataDir: s.cfg.DataDir, DB: s.DB}).Register(r) // ALMA_NODE_DATA_STORAGE=1 keeps it in Node
 	return s
+}
+
+// goCall is the handler a go_call frame (R7b4, threads/gocall.go) runs
+// for path: the route's own, under the conditions the route has; nil when
+// Go does not serve it.
+func (s *Server) goCall(path string) http.HandlerFunc {
+	switch {
+	case path == rearview.NodeBridgePath && s.RearviewLedger != nil:
+		return s.RearviewLedger.ServeNode
+	case path == threadshttp.TitleSchedulePath && s.titles != nil:
+		return func(w http.ResponseWriter, r *http.Request) {
+			s.openDB()
+			s.titles.ServeTitleSchedule(w, r)
+		}
+	case path == threadshttp.SnapshotPath && s.snapshots:
+		return threadshttp.ServeSnapshot
+	}
+	return nil
 }
 
 // settingsChannel is /ws/settings when the Go server serves it, else nil.

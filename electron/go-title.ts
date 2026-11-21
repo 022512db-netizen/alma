@@ -11,6 +11,7 @@
  * {fallback: reason} (nothing changed; the caller runs its own scheduler).
  */
 import type { UIMessage } from 'ai';
+import { goBridgeFetch } from './go-call-frame';
 
 let goServer: { base: string; secret: string } | null = null;
 
@@ -27,11 +28,14 @@ export async function scheduleTitleInGo(threadId: string, messages: UIMessage[],
     const server = goServer;
     if (!server) return false;
     try {
-        const res = await fetch(server.base + '/__alma_go/title/schedule', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': server.secret },
-            body: JSON.stringify({ threadId, messages, noFallback }),
-        });
+        const body = JSON.stringify({ threadId, messages, noFallback });
+        const res = await goBridgeFetch('/__alma_go/title/schedule', body, () =>
+            fetch(server.base + '/__alma_go/title/schedule', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': server.secret },
+                body,
+            })
+        );
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const out = (await res.json()) as { done?: boolean; fallback?: string };
         if (out.done === true) return true;
