@@ -846,7 +846,7 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 							})
 							continue
 						}
-						a.msgPhaseBody(c, p, m, key, st, ph, i)
+						a.msgPhaseTimeline(c, p, m, key, st, ph, i)
 					}
 				})
 				return
@@ -883,6 +883,31 @@ func (a *App) msgLabel(c *ui.Context, p *theme.Palette, verb, rest string, fg ui
 	}
 }
 
+// msgPhaseTimeline is a tool phase in the timeline: its rows, in a
+// column of the rail's gap, kept unbuilt as one while the phase is
+// settled and far from the window (msg_toolcull.go), so a turn of 155
+// calls scrolled past costs a few elements, not one per call.
+func (a *App) msgPhaseTimeline(c *ui.Context, p *theme.Palette, m *api.Message, segKey string, st *msgSegState, ph *msgPhase, phaseIdx int) {
+	tools, settled := 0, true
+	for _, i := range ph.items {
+		pt := &m.Message.Parts[i]
+		if !pt.IsTool() {
+			continue
+		}
+		tools++
+		settled = settled && (pt.State == "output-available" || pt.State == "output-error") && a.msgApprovalFor(pt.ToolCallID) == nil
+	}
+	if ph.kind == "thinking" || tools == 0 {
+		a.msgPhaseBody(c, p, m, segKey, st, ph, phaseIdx)
+		return
+	}
+	w := ui.Column(c.Key(fmt.Sprint("ph", phaseIdx))).Gap(6.5)
+	if a.msgRowCulled(c, w, fmt.Sprintf("%s-ph-%d", segKey, phaseIdx), settled) {
+		return
+	}
+	w.Children(func() { a.msgPhaseBody(c, p, m, segKey, st, ph, phaseIdx) })
+}
+
 // msgPhaseBody is renderPhaseBody: the thinking text, or a row per tool.
 func (a *App) msgPhaseBody(c *ui.Context, p *theme.Palette, m *api.Message, segKey string, st *msgSegState, ph *msgPhase, phaseIdx int) {
 	s := a.msgMarkdown(p)
@@ -896,6 +921,13 @@ func (a *App) msgPhaseBody(c *ui.Context, p *theme.Palette, m *api.Message, segK
 		body := ui.Column(c.Key(fmt.Sprint("think", phaseIdx)))
 		if body.Hovered() {
 			st.hoverPhase = phaseIdx
+		}
+		done := len(ph.items) > 0
+		for _, i := range ph.items {
+			done = done && m.Message.Parts[i].State == "done"
+		}
+		if a.msgRowCulled(c, body, fmt.Sprintf("%s-think-%d", segKey, phaseIdx), done) { // msg_toolcull.go
+			return
 		}
 		body.Children(func() { markdown.View(c, a.mzThinkText(m, phaseIdx, strings.Join(parts, "\n\n")), &s.think) }) // mz_src.go
 		return
@@ -912,7 +944,11 @@ func (a *App) msgPhaseBody(c *ui.Context, p *theme.Palette, m *api.Message, segK
 		if wrap.Hovered() {
 			st.hoverPhase = phaseIdx
 		}
-		if open && !forced && a.msgToolCulled(c, wrap, rowKey, pt) {
+		cullKey := rowKey
+		if !open {
+			cullKey += "/closed"
+		}
+		if !forced && a.msgToolCulled(c, wrap, cullKey, pt) { // msg_toolcull.go
 			continue
 		}
 		wrap.Children(func() {

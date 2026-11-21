@@ -2,8 +2,10 @@ package app
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
@@ -62,4 +64,36 @@ func TestICAcpChildrenRepeatIsCheap(t *testing.T) {
 	if again > 2*time.Millisecond && again*5 > first {
 		t.Errorf("a repeat scan took %v (first %v): the parts are decoded again", again, first)
 	}
+}
+
+// Threads fetched again and again bring new Raws each time: the index
+// keeps at most two generations of them, and a chat's parts asked every
+// frame stay indexed through the turnover.
+func TestICRawIndexBounded(t *testing.T) {
+	big := `{"type":"tool-Read","parentToolCallId":"p","output":"` + strings.Repeat("x", 30000) + `"}`
+	live := make([]json.RawMessage, 50)
+	for i := range live {
+		live[i] = json.RawMessage(big)
+	}
+	for round := 0; round < 40; round++ {
+		for i := 0; i < 1000; i++ { // a refetch: all new slices
+			icRawFields(json.RawMessage(big))
+		}
+		for _, r := range live {
+			icRawFields(r)
+		}
+	}
+	n, b := icRawHeld()
+	if n > 2*icRawCap || b > 2*icRawBytes+len(big) {
+		t.Fatalf("index holds %d entries, %d MB of Raw", n, b>>20)
+	}
+	icRawMu.Lock()
+	for _, r := range live {
+		k := icRawKey{unsafe.SliceData(r), len(r)}
+		if icRawCache[k] == nil && icRawOld[k] == nil {
+			icRawMu.Unlock()
+			t.Fatalf("a part read every round fell out of the index")
+		}
+	}
+	icRawMu.Unlock()
 }

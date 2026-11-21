@@ -13,6 +13,12 @@ import (
 // ~50 ms a frame. A settled tool whose open row lay well outside the
 // window last frame keeps its height and builds nothing, until it nears
 // the window again.
+//
+// 0.4.929 (Sloan again): open rows were all it kept. With the timeline
+// open, a turn of 155 Reads (closed rows) and their thinking built every
+// row and every thought's Markdown on each frame the turn was in view:
+// scrolling such a turn cost 8-17 ms a frame. Every settled row is kept
+// now, closed or open, and so is a finished thought.
 
 // msgCullMargin is how far outside the window, in DIPs, a row must be.
 const msgCullMargin = 400
@@ -23,9 +29,21 @@ const msgCullMargin = 400
 // one for another width. 0 means "built this frame: read it next frame".
 var msgCullW = map[*App]map[string]float32{}
 
-// msgToolCulled sizes wrap as it was and reports true when pt's open row
+// msgCullOff builds every row, for tests that compare against it.
+var msgCullOff bool
+
+// msgToolCulled sizes wrap as it was and reports true when pt's row
 // (key) can go unbuilt this frame.
 func (a *App) msgToolCulled(c *ui.Context, wrap ui.Element, key string, pt *api.Part) bool {
+	// still changing: its height would go stale
+	return a.msgRowCulled(c, wrap, key, pt.State == "output-available" || pt.State == "output-error")
+}
+
+// msgRowCulled sizes wrap as it was and reports true when the row (key)
+// is settled and lay well outside the window last frame, so it can go
+// unbuilt this frame. A key names one look of a row: a row that opens or
+// closes takes another key and is built, and measured, again.
+func (a *App) msgRowCulled(c *ui.Context, wrap ui.Element, key string, settled bool) bool {
 	ws := msgCullW[a]
 	if ws == nil || len(ws) > 20000 {
 		ws = map[string]float32{}
@@ -38,8 +56,8 @@ func (a *App) msgToolCulled(c *ui.Context, wrap ui.Element, key string, pt *api.
 		ws[key] = w
 	}
 	build := func() bool { ws[key] = 0; return false }
-	if pt.State != "output-available" && pt.State != "output-error" {
-		return build() // still changing: its height would go stale
+	if !settled || msgCullOff {
+		return build()
 	}
 	if a.find.open {
 		return build() // find marks matches in the text it builds (ux12_find.go)

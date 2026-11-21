@@ -25,9 +25,18 @@ type icRawIndex struct {
 	fields map[string]json.RawMessage // subslices of raw
 }
 
+// The index is two generations: lookups that hit the old one move the
+// entry to the new one, and once the new one holds icRawCap entries or
+// icRawBytes of Raw, the old one is dropped and the new one becomes old.
+// What a chat reads every frame stays indexed; the Raws of threads
+// refetched or left behind are let go after two turns, rather than
+// pinned until 16384 parts piled up (Sloan, 2026-11-21: RSS climbing past
+// 2.5 GB while scrolling a 2000-tool chat).
 var (
 	icRawMu    sync.Mutex
-	icRawCache = map[icRawKey]*icRawIndex{}
+	icRawCache = map[icRawKey]*icRawIndex{} // the new generation
+	icRawOld   = map[icRawKey]*icRawIndex{}
+	icRawSize  int // bytes of Raw in icRawCache
 )
 
 type icRawKey struct {
@@ -35,8 +44,11 @@ type icRawKey struct {
 	n int
 }
 
-// icRawCap bounds the index; past it, it starts over.
-const icRawCap = 16384
+// A generation's bounds: one big chat's parts fit in one.
+const (
+	icRawCap   = 8192
+	icRawBytes = 24 << 20
+)
 
 // icRawFields returns raw's top-level fields (nil when raw is not an
 // object). The values alias raw: callers must not modify them.
@@ -50,12 +62,28 @@ func icRawFields(raw json.RawMessage) map[string]json.RawMessage {
 	if e := icRawCache[k]; e != nil {
 		return e.fields
 	}
-	fields := icScanFields(raw)
-	if len(icRawCache) >= icRawCap {
-		clear(icRawCache)
+	e := icRawOld[k]
+	if e != nil {
+		delete(icRawOld, k)
+	} else {
+		e = &icRawIndex{raw: raw, fields: icScanFields(raw)}
 	}
-	icRawCache[k] = &icRawIndex{raw: raw, fields: fields}
-	return fields
+	if len(icRawCache) >= icRawCap || icRawSize+len(raw) > icRawBytes {
+		icRawOld, icRawCache, icRawSize = icRawCache, map[icRawKey]*icRawIndex{}, 0
+	}
+	icRawCache[k] = e
+	icRawSize += len(raw)
+	return e.fields
+}
+
+// icRawHeld is how many entries and bytes of Raw the index keeps.
+func icRawHeld() (n, bytes int) {
+	icRawMu.Lock()
+	defer icRawMu.Unlock()
+	for _, e := range icRawOld {
+		bytes += len(e.raw)
+	}
+	return len(icRawCache) + len(icRawOld), bytes + icRawSize
 }
 
 // icScanFields walks raw's top level once, recording each value's bytes.
