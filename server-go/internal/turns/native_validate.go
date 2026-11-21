@@ -14,6 +14,7 @@ package turns
 
 import (
 	"math"
+	"regexp"
 	"slices"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
@@ -32,6 +33,7 @@ const (
 	nvStrArray  // z.array(z.string())
 	nvObjArray  // z.array(z.object(item)).max(maxItems)
 	nvNumber    // z.number()
+	nvUUID      // z.string().uuid()
 )
 
 type nvField struct {
@@ -93,6 +95,9 @@ var nativeSchemas = map[string][]nvField{
 	"PresentationListIcons": {
 		nvDef(nvStr("query"), ""),
 		nvDef(nvField{name: "limit", kind: nvInt, positive: true, max: 50}, float64(24)),
+	},
+	"PresentationValidate": {
+		{name: "presentation_id", kind: nvUUID},
 	},
 	"EditHashline": {
 		nvStr("path"),
@@ -299,6 +304,12 @@ func (f nvField) check(x any) (any, bool) {
 			return nil, false
 		}
 		return s, true
+	case nvUUID:
+		s, ok := x.(string)
+		if !ok || !presUUID.MatchString(s) {
+			return nil, false
+		}
+		return s, true
 	case nvNumber:
 		n, ok := x.(float64)
 		if !ok || math.IsNaN(n) || math.IsInf(n, 0) || f.nonneg && n < 0 || f.max != 0 && n > f.max {
@@ -339,3 +350,6 @@ func (f nvField) check(x any) (any, bool) {
 	}
 	return nil, false
 }
+
+// presUUID is zod 4's z.string().uuid() pattern (core/regexes.js uuid()).
+var presUUID = regexp.MustCompile(`^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$`)

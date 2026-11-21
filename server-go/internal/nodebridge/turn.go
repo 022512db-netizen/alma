@@ -184,6 +184,10 @@ type TurnNativeTools struct {
 	// locale orders the icon names unlike code units): Go answers
 	// PresentationListDesigns/Layouts/Icons (native_presentation.go).
 	Presentation *struct{} `json:"presentation,omitempty"`
+	// PresentationValidate is set unless ALMA_NODE_GEN_NATIVE_TOOLS2 (or
+	// ALMA_NODE_GEN_OWNER) is 1: Go runs PresentationValidate in a local
+	// workspace (internal/presentations/validate.go).
+	PresentationValidate *struct{} `json:"presentationValidate,omitempty"`
 	// RunScript is set when Go may run run_script (native_runscript.go):
 	// Go holds the tool approvals and ALMA_NODE_RUN_SCRIPT is not 1. Source
 	// is the tool context's source.

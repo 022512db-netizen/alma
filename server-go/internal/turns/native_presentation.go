@@ -5,7 +5,8 @@ package turns
 // effects. designCatalog.ts, layoutCatalog.ts and the sorted Lucide icon
 // names are copied into presentation_catalog.json, pinned by
 // electron/tools/presentationCatalog.go.test.ts with cases this file must
-// answer alike. The other seven Presentation* tools stay in Node (pptx
+// answer alike. PresentationValidate reads the deck's state
+// (internal/presentations/validate.go). The other six Presentation* tools stay in Node (pptx
 // compile, LibreOffice, the vision model, JSZip, document extraction).
 
 import (
@@ -17,6 +18,7 @@ import (
 	"sync"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/internal/presentations"
 )
 
 //go:embed presentation_catalog.json
@@ -357,4 +359,33 @@ func presentationRun(kind string, in *jsjson.Object) (any, bool) {
 		return presListIcons(in)
 	}
 	return nil, false
+}
+
+// presLayoutRoles is getPresentationLayout(key)?.roles.
+func presLayoutRoles(key string) ([]string, bool) {
+	for _, l := range presentationCatalog().layouts {
+		if l.id == key {
+			return l.roles, true
+		}
+	}
+	return nil, false
+}
+
+// presentationValidateRun is PresentationValidate in the workspace root;
+// ok is false for Node.
+func presentationValidateRun(root string, in *jsjson.Object) (any, bool) {
+	id, _ := in.Get("presentation_id")
+	s, isStr := id.(string)
+	if !isStr || !presUUID.MatchString(s) {
+		return nil, false
+	}
+	txt, ok := presentations.Validate(root, s, presLayoutRoles)
+	if !ok {
+		return nil, false
+	}
+	v, err := jsjson.DecodeString(txt)
+	if err != nil {
+		return nil, false
+	}
+	return v, true
 }

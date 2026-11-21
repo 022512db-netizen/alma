@@ -32,6 +32,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/presentations"
 )
 
 // browserKind: the Browser* tools native_browser.go runs.
@@ -87,6 +88,7 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		chromeRelayKind(kind) && (nt.ChromeRelay == nil || t.chromeRelayHost() == nil) ||
 		kind == "EditHashline" && nt.Hashline == nil ||
 		strings.HasPrefix(kind, "PresentationList") && nt.Presentation == nil ||
+		kind == "PresentationValidate" && (nt.PresentationValidate == nil || !presentations.ValidateEnabled()) ||
 		kind == "Task" && (nt.Task == nil || !t.r.Tasks.Ready() || t.r.DB == nil) ||
 		kind == "run_script" && !t.runScriptReady() ||
 		kind == "ToolSearch" && (nt.ToolSearch == nil || t.r.ToolText == nil || t.r.MCP == nil || t.r.DB == nil) {
@@ -188,6 +190,15 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		run = func(c context.Context) (any, error) { return genUIRun(kind, in) }
 	case "PresentationListDesigns", "PresentationListLayouts", "PresentationListIcons":
 		out, ok := presentationRun(kind, in)
+		if !ok {
+			return nil, false, nil
+		}
+		run = func(context.Context) (any, error) { return out, nil }
+	case "PresentationValidate":
+		if remote != nil {
+			return nil, false, nil
+		}
+		out, ok := presentationValidateRun(nt.Root, in)
 		if !ok {
 			return nil, false, nil
 		}

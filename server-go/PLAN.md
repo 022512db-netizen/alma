@@ -16162,3 +16162,71 @@ mode on mac1 and on WSL.
   (`Frame` without milliseconds) fails the skills, memory and MCP goldens
   on Go's frames while inject's (Node's, through the upstream) still
   matches.
+
+## G2: the built-in tool tail (2026-11-22, Node a5074fa52)
+
+- **What was left on `/turn/tool`.** The tools the slice listed are mostly
+  not there any more: NotebookEdit, operateMemory/Recall, readThread/
+  searchThread, readSettings/updateSettings, createThread/deleteThread and
+  enterPlanMode/exitPlanMode have not been registered since a57f1bd4e
+  (Skills First: bundled skills that call `alma …` through Bash), so a
+  turn never calls them and they make no bridge calls. Porting them would
+  add tools, which the architecture forbids. BashOutput and KillShell were
+  native already (`native_bash.go`). The one portable built-in that still
+  went to Node was **PresentationValidate**.
+- **PresentationValidate in Go** (`internal/presentations/validate.go`,
+  `turns/native_presentation.go`): reads `.alma/presentations/<id>/
+  presentation.json` in a local workspace and runs `validatePresentation`
+  (validation.ts) issue for issue: same codes, messages, order and number
+  forms (`jsonx.FormatNumber`, `TrimJS`, UTF-16 lengths, `/\r?\n/`, the
+  unsafe_svg regexes with JS `\s`), keys in Node's order, `output_path`
+  as `path.relative(root, out) || '.'`. Input validation (`z.string().uuid()`,
+  zod 4.3.5's regex) is Go's too (`nvUUID`, pinned by
+  `testdata/native_validate.json`); a rejected id goes to `/turn/validate`
+  for zod's error text.
+  Go hands the call back to Node (same result, Node's error text) on:
+  Windows, a remote workspace, a relative root, an unreadable/missing
+  file, a BOM, invalid UTF-8 or a lone surrogate escape, a parse error, a
+  state the schema rejects (presentationSchema is not ported), a relative
+  outputPath, an SVG with U+017F/U+212A (JS /i without u does not fold
+  them, Go does) and an id with U+0130 (toLowerCase differs).
+- **Bridge parity fix found on the way.** A tool error crossing the bridge
+  lost its JS toString: Node sent `error.message`, and Go's
+  `getErrorMessage` made `Error: <message>` of it, but a thrown ZodError's
+  toString is its bare message. `/turn/tool` now also sends
+  `errorString: getErrorMessage(error)` and Go uses it as is
+  (`provider.RenderedError`); `/turn/validate`'s `cause` (already
+  getErrorMessage) is no longer rendered twice. This changed what the
+  model read in go mode for any Node tool that throws a ZodError or a
+  non-Error, and for every schema rejection Node validated. Not done:
+  the subagent bridge (`go-subagent-bridge.ts` answerGoSubagentCall,
+  `errorKind: 'execution'`) still sends only the message; same fix when a
+  subagent tool's ZodError shows up there.
+- **Kill switch**: `ALMA_NODE_GEN_NATIVE_TOOLS2=1` (or
+  `ALMA_NODE_GEN_OWNER=1`) leaves PresentationValidate to Node (Node does
+  not offer `presentationValidate` in nativeTools, and Go's
+  `presentations.ValidateEnabled` is off). Not on Windows
+  (WINDOWS_NATIVE_KINDS).
+- **Node-bound, not moved**: PresentationCreate/Upsert/Render/Review/
+  Compile/InspectTemplate (pptxgenjs, LibreOffice, vision review), the
+  computer-use and screenshot tools, sendVoice, setReaction and the
+  managedAgents/agentCrew tools: each needs a Node-only library or Node's
+  live state.
+- **Tests.** Unit: `presentations.TestValidate` (the result bytes and each
+  deferral), `provider.TestGetErrorMessageRendered`, the native_validate
+  fixture. Contract: `ct_g2_presentation_validate_test.go` → 
+  `g2-presentation-validate.golden.txt` (every issue code, an extra input
+  key, an upper-case id, an outputPath outside the root, a bad state, a
+  Kelvin-sign SVG, a missing deck, a non-uuid), recorded twice in node
+  mode (identical), byte-identical in go, go-proxy, kill switch and OWNER.
+- **Bridge calls** (`ALMA_GO_BRIDGE_TRACE=1`, mac1). For the G2 test's eight
+  calls, the kill switch gives 7 `turn/tool` + 8 `turn/validate`
+  (`op=tool:PresentationValidate`), and go mode gives 3 + 1: only the
+  deferred cases (bad state, Kelvin SVG, missing deck; the non-uuid goes to
+  `/turn/validate` for zod's text). The wide set (Gen…Native|G2) in go
+  mode: 538 calls, of which 6 `turn/tool` and 24 `turn/validate`, all of
+  them from the G2 test or tools outside this slice (Task's 20 validates,
+  Bash/BashOutput/KillShell/Read fallbacks), the same as the baseline
+  before G2 (536 without the G2 test). Go ×3, go-proxy, kill switch and
+  OWNER: no DISAGREES; the only red is TestCtGenB30Notice, which go-proxy
+  fails the same way.

@@ -14,7 +14,7 @@ import { barChartTool, pieChartTool, widgetReadmeTool, widgetRendererTool } from
 import { globTool } from './glob';
 import { grepTool } from './grep';
 import { killShellTool } from './killShell';
-import { presentationListDesignsTool, presentationListIconsTool, presentationListLayoutsTool } from './presentation';
+import { presentationListDesignsTool, presentationListIconsTool, presentationListLayoutsTool, presentationValidateTool } from './presentation';
 import { readTool } from './read';
 import { skillTool } from './skill';
 import { slashCommandTool } from './slashCommand';
@@ -40,6 +40,7 @@ const tools = {
     PresentationListDesigns: presentationListDesignsTool,
     PresentationListLayouts: presentationListLayoutsTool,
     PresentationListIcons: presentationListIconsTool,
+    PresentationValidate: presentationValidateTool,
     Grep: grepTool,
     Glob: globTool,
     Bash: bashTool,

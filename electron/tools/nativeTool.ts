@@ -16,6 +16,7 @@ export function tagNativeTool<T extends object>(
         | 'PresentationListDesigns'
         | 'PresentationListLayouts'
         | 'PresentationListIcons'
+        | 'PresentationValidate'
         | 'Grep'
         | 'Glob'
         | 'Bash'

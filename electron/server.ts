@@ -5230,7 +5230,16 @@ export class APIServer {
                     res.on('finish', () => {
                         const b = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
                         const bc = b.broadcast && typeof b.broadcast === 'object' ? (b.broadcast as Record<string, unknown>).type : undefined;
-                        const op = typeof b.op === 'string' ? b.op : typeof bc === 'string' ? `broadcast:${bc}` : typeof b.invalidate === 'string' ? 'invalidate' : '';
+                        const op =
+                            typeof b.op === 'string'
+                                ? b.op
+                                : typeof bc === 'string'
+                                  ? `broadcast:${bc}`
+                                  : typeof b.invalidate === 'string'
+                                    ? 'invalidate'
+                                    : typeof b.toolName === 'string'
+                                      ? `tool:${b.toolName}`
+                                      : '';
                         console.log(`[GoBridge] call ${req.method} ${req.path}${op ? ` op=${op}` : ''}`);
                     });
                 }
@@ -17524,6 +17533,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 if (isHashlineEnabled() && process.env.ALMA_NODE_HASHLINE_TOOLS !== '1') Object.assign(ask, { hashline: {} });
                 // PresentationList*: catalog searches (native_presentation.go); icon ties sort by this locale's localeCompare.
                 if (process.env.ALMA_NODE_PRESENTATION_TOOLS !== '1' && presentationIconOrderIsCodeUnitOrder()) Object.assign(ask, { presentation: {} });
+                // PresentationValidate: Go reads the deck's state in a local workspace (internal/presentations/validate.go).
+                if (process.env.ALMA_NODE_GEN_NATIVE_TOOLS2 !== '1' && process.env.ALMA_NODE_GEN_OWNER !== '1') Object.assign(ask, { presentationValidate: {} });
                 // Browser*: in the native app's server they go to the in-app browser host, which Go holds (native_browser.go).
                 if (usesNativeIabBrowser() && process.env.ALMA_NODE_BROWSER_TOOLS !== '1') Object.assign(ask, { browser: {} });
                 // ChromeRelay*: Go owns the extension's socket, so Go runs them on its hub (native_chromerelay.go).
@@ -17594,6 +17605,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         ? cfg.browser !== undefined
                       : kind.startsWith('PresentationList')
                         ? cfg.presentation !== undefined
+                      : kind === 'PresentationValidate'
+                        ? cfg.root !== undefined && cfg.presentationValidate !== undefined
                       : cfg.root === undefined
                         ? goNativeRemoteAllows(kind, cfg) &&
                           (kind === 'EditHashline' ? cfg.hashline !== undefined : kind !== 'Read' || !isHashlineEnabled() || cfg.hashline !== undefined)

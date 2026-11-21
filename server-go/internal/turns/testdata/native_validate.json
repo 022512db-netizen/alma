@@ -30,6 +30,9 @@
       "query",
       "limit"
     ],
+    "PresentationValidate": [
+      "presentation_id"
+    ],
     "EditHashline": [
       "path",
       "edits"
@@ -1769,6 +1772,83 @@
       "input": {
         "query": 5
       },
+      "output": null
+    },
+    {
+      "tool": "PresentationValidate",
+      "input": {
+        "presentation_id": "0b5f8a3c-2d4e-4f60-9a7b-1c2d3e4f5a6b"
+      },
+      "output": {
+        "presentation_id": "0b5f8a3c-2d4e-4f60-9a7b-1c2d3e4f5a6b"
+      }
+    },
+    {
+      "tool": "PresentationValidate",
+      "input": {
+        "presentation_id": "0b5f8a3c-2d4e-4f60-9a7b-1c2d3e4f5a6b",
+        "extra": 1
+      },
+      "output": {
+        "presentation_id": "0b5f8a3c-2d4e-4f60-9a7b-1c2d3e4f5a6b"
+      }
+    },
+    {
+      "tool": "PresentationValidate",
+      "input": {
+        "presentation_id": "0B5F8A3C-2D4E-4F60-9A7B-1C2D3E4F5A6B"
+      },
+      "output": {
+        "presentation_id": "0B5F8A3C-2D4E-4F60-9A7B-1C2D3E4F5A6B"
+      }
+    },
+    {
+      "tool": "PresentationValidate",
+      "input": {
+        "presentation_id": "00000000-0000-0000-0000-000000000000"
+      },
+      "output": {
+        "presentation_id": "00000000-0000-0000-0000-000000000000"
+      }
+    },
+    {
+      "tool": "PresentationValidate",
+      "input": {
+        "presentation_id": "0b5f8a3c-2d4e-9f60-9a7b-1c2d3e4f5a6b"
+      },
+      "output": null
+    },
+    {
+      "tool": "PresentationValidate",
+      "input": {
+        "presentation_id": "0b5f8a3c-2d4e-4f60-7a7b-1c2d3e4f5a6b"
+      },
+      "output": null
+    },
+    {
+      "tool": "PresentationValidate",
+      "input": {
+        "presentation_id": "0b5f8a3c-2d4e-4f60-9a7b-1c2d3e4f5a6b\n"
+      },
+      "output": null
+    },
+    {
+      "tool": "PresentationValidate",
+      "input": {
+        "presentation_id": "deck-1"
+      },
+      "output": null
+    },
+    {
+      "tool": "PresentationValidate",
+      "input": {
+        "presentation_id": 1
+      },
+      "output": null
+    },
+    {
+      "tool": "PresentationValidate",
+      "input": {},
       "output": null
     }
   ]

@@ -443,3 +443,5 @@ export const presentationListIconsTool = tool({
 tagNativeTool(presentationListDesignsTool, 'PresentationListDesigns');
 tagNativeTool(presentationListLayoutsTool, 'PresentationListLayouts');
 tagNativeTool(presentationListIconsTool, 'PresentationListIcons');
+// server-go/internal/presentations/validate.go
+tagNativeTool(presentationValidateTool, 'PresentationValidate');
