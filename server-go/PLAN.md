@@ -16367,3 +16367,51 @@ mode on mac1 and on WSL.
   "provider plugin enabled" steps; 0 anywhere else), kill 72/2, owner
   44/2. With a provider plugin enabled Go still asks Node for the list
   (models and auth are dynamic), which needs Node up for plugins only.
+
+## G3: the task runtime (2026-11-22, Node 1bfa31b02)
+
+- **G3a done: go-task-bridge's `begin` in Go.** A Go turn's Task call no
+  longer asks Node for `/__alma_go/turn/task op=begin`. Node's nativeTools
+  `task` carries `begin: {workspacePath}` (`turn.workspacePath ||
+  DEFAULT_WORKSPACE_ROOT`, what getWorkspaceRoot() reads in the turn's
+  context), and `turns.taskBegin` answers begin off the turn: thread and
+  boundary = the turn's thread, parentMessageId = the turn's message
+  storage id (what openToolContext puts in the subagent context), no
+  parent task (a main turn has no sessionId). Subagents off is
+  TaskResolve's first check, with begin's text. Node still answers it
+  when Go resolves nothing (`resolve`), when the turn has no storage id
+  yet, or with the kill switch `ALMA_NODE_GEN_TASK_RUNTIME=1` (also
+  `ALMA_NODE_GEN_OWNER` / `_REGISTRY`). run-setup and run open the turn's
+  contexts themselves, as begin did.
+- **Subagent bridge errorString (the R7b5 blocker).** answerGoSubagentCall
+  `tool` now also sends `errorString: getErrorMessage(error)` like
+  `/turn/tool`, so a subagent's Node tool that throws a ZodError reads the
+  same in go mode (Go's TurnToolResponse already used it).
+- **Golden** `contract/testdata/g3_task_runtime.txt`
+  (`TestCtG3TaskRuntime`): a foreground run with no workspace and in a
+  workspace, a resume of it, a background run read with TaskOutput, and a
+  run stopped while its subagent streams: the answers, the records'
+  keys, parent thread/message/tool call and workspace. Recorded twice in
+  node mode (identical), byte-identical in go, the kill switch, OWNER and
+  REGISTRY. Sabotage (parentMessageId = the thread id) fails it on every
+  record line.
+- **Node/Go difference found, not ported**: a foreground Task stopped with
+  its turn. Node does not cancel the subagent's model request (it streams
+  on until the provider closes it) and the record stays `running` in
+  tasks.json; a Go-driven run ends `failed` with its messages and result.
+  The golden leaves the stopped record's status out; Go's is kept (Node's
+  is an orphaned run).
+- **Bridge calls**: the wide set (go ×3, go-proxy, kill switch, OWNER;
+  DISAGREES 0) has `turn/task` 53 → 25 in go mode (53 with the kill
+  switch or OWNER). Task/ptc family + G3 alone: `turn/task op=begin`
+  27 → 0; still there: `turn/task op=run-setup` 24, `turn/task-run`
+  record 48 / finish 24 / call 10, `turn/ptc` open 4 / close 4.
+- **Left for G3b+** (each needs Node-only state moved first):
+  - `turn/ptc`: the session (`ptcOpenSession`) is read by Node's
+    `/api/tools/invoke` and `/api/tools/list`, which run Node tool
+    objects; Go needs those routes and the tool set first.
+  - `turn/task op=run-setup`: getSubagentTools/the system prompt/the
+    model (SubagentRequest) are Node's.
+  - `turn/task-run record/finish`: taskManager's map, rearview, tracing,
+    usage, the subagent-complete plugin hook, completion listeners.
+  - `turn/task-run call`: the subagent's Node tools.

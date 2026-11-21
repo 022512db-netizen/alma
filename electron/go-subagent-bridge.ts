@@ -8,6 +8,7 @@
  * Wire: POST /__alma_go/subagent/run answers NDJSON events (blank lines are
  * keepalives); a `call` event is answered with POST /__alma_go/subagent/reply.
  */
+import { getErrorMessage } from '@ai-sdk/provider';
 import { safeValidateTypes } from '@ai-sdk/provider-utils';
 import type { ModelMessage, ToolSet } from 'ai';
 import { toWire } from './go-turn-bridge';
@@ -370,7 +371,8 @@ export async function answerGoSubagentCall(op: string, req: any, handlers: GoSub
             return answer;
         } catch (error) {
             if (abortSignal?.aborted) return { aborted: true, error: 'Generation stopped' };
-            return { error: error instanceof Error ? error.message : String(error), errorKind: 'execution' };
+            // errorString: the model's text in node mode (a ZodError's toString is its bare message), as /turn/tool sends it.
+            return { error: error instanceof Error ? error.message : String(error), errorString: getErrorMessage(error), errorKind: 'execution' };
         }
     }
     if (op === 'bash') {

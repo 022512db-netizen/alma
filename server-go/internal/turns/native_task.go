@@ -176,7 +176,10 @@ func (t *turn) nativeTask(ctx context.Context, tb TaskBridge, m *tasks.Mirror, i
 	resolveInput := TaskResolveInput{AgentID: in.GetString("agent_id"), SubagentType: in.GetString("subagent_type"), Model: in.GetString("model")}
 	rawInput, _ := json.Marshal(map[string]string{"agent_id": resolveInput.AgentID, "subagent_type": resolveInput.SubagentType, "model": resolveInput.Model})
 	goResolve := t.r.TaskResolve != nil && taskResolvableInGo(in)
-	begin, err := tb.TurnTask(ctx, nodebridge.TurnTaskRequest{Op: "begin", TurnID: t.p.TurnID, ToolCallID: toolCallID, Resolve: !goResolve, Input: rawInput})
+	begin, err := t.taskBegin(ctx, goResolve)
+	if begin == nil && err == nil {
+		begin, err = tb.TurnTask(ctx, nodebridge.TurnTaskRequest{Op: "begin", TurnID: t.p.TurnID, ToolCallID: toolCallID, Resolve: !goResolve, Input: rawInput})
+	}
 	if err != nil {
 		log.Printf("[turns] task begin: %v (Node runs the call)", err)
 		return nil, errNativeFallback
@@ -420,4 +423,32 @@ func taskAnswer(taskID string, background bool, ran *nodebridge.TurnTaskResponse
 		out.Set("message", "Agent failed: "+text)
 	}
 	return out
+}
+
+// taskBegin is go-task-bridge's `begin` read off the turn (G3a,
+// go-bridge(task-runtime)), nil when Node answers it. In the turn's tool
+// context getSubagentExecutionInfo() is the turn's thread and its
+// assistant row (openToolContext sets it once the row has an id), the
+// boundary is the turn's thread, a main turn has no parent task, and
+// getWorkspaceRoot() is the root Node sent. Subagents being off is
+// TaskResolve's first check, with begin's text.
+func (t *turn) taskBegin(ctx context.Context, goResolve bool) (*nodebridge.TurnTaskResponse, error) {
+	nt := t.p.NativeTools
+	if !goResolve || nt == nil || nt.Task == nil || nt.Task.Begin == nil || t.p.ThreadID == "" {
+		return nil, nil
+	}
+	storageID := t.messageStorageID()
+	if storageID == "" {
+		return nil, nil
+	}
+	if ctx.Err() != nil {
+		return &nodebridge.TurnTaskResponse{Aborted: true, Error: "Generation stopped"}, nil
+	}
+	threadID := t.p.ThreadID
+	return &nodebridge.TurnTaskResponse{
+		ThreadID:         &threadID,
+		ParentMessageID:  &storageID,
+		BoundaryThreadID: threadID,
+		WorkspacePath:    nt.Task.Begin.WorkspacePath,
+	}, nil
 }

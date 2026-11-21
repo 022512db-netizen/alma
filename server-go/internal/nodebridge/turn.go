@@ -198,6 +198,17 @@ type TurnNativeTools struct {
 // (task_run.go; ALMA_NODE_TASK_RUN=1 leaves it to executeAgent).
 type TurnNativeTask struct {
 	Run bool `json:"run,omitempty"`
+	// Begin (G3a, go-bridge(task-runtime)): Go answers go-task-bridge's
+	// `begin` off the turn itself; nil when ALMA_NODE_GEN_TASK_RUNTIME=1
+	// (or ALMA_NODE_GEN_OWNER / _REGISTRY) leaves it to Node.
+	Begin *TurnNativeTaskBegin `json:"begin,omitempty"`
+}
+
+// TurnNativeTaskBegin is what begin reads that Go's turn does not hold:
+// getWorkspaceRoot() in the turn's context (turn.workspacePath, or
+// DEFAULT_WORKSPACE_ROOT).
+type TurnNativeTaskBegin struct {
+	WorkspacePath string `json:"workspacePath"`
 }
 
 // TurnNativeAskUser is the turn's tool context for askUserQuestion.ts:

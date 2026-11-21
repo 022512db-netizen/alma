@@ -17548,8 +17548,20 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 if (goTasksMirrorOn()) Object.assign(ask, { taskOutput: {} });
                 // Task: Go builds the record and its crew rows (go-task-bridge.ts) and runs the
                 // subagent itself (go-task-run.ts; ALMA_NODE_TASK_RUN=1: executeAgent runs it).
+                // G3a: Go reads go-task-bridge's `begin` off the turn itself (the subagent
+                // context's thread and message, the workspace root); ALMA_NODE_GEN_TASK_RUNTIME=1
+                // (or ALMA_NODE_GEN_OWNER / _REGISTRY) leaves it to Node.
                 if (goTasksMirrorOn() && GO_TASKS_STORE && process.env.ALMA_NODE_TASK !== '1')
-                    Object.assign(ask, { task: process.env.ALMA_NODE_TASK_RUN === '1' ? {} : { run: true } });
+                    Object.assign(ask, {
+                        task: {
+                            ...(process.env.ALMA_NODE_TASK_RUN === '1' ? {} : { run: true }),
+                            ...(process.env.ALMA_NODE_GEN_TASK_RUNTIME !== '1' &&
+                            process.env.ALMA_NODE_GEN_OWNER !== '1' &&
+                            process.env.ALMA_NODE_GEN_REGISTRY !== '1'
+                                ? { begin: { workspacePath: turn.workspacePath || DEFAULT_WORKSPACE_ROOT } }
+                                : {}),
+                        },
+                    });
                 // Hashline mode: Go's Read prefixes LINE#HASH and Go runs the hashline Edit (native_hashline.go).
                 if (isHashlineEnabled() && process.env.ALMA_NODE_HASHLINE_TOOLS !== '1') Object.assign(ask, { hashline: {} });
                 // PresentationList*: catalog searches (native_presentation.go); icon ties sort by this locale's localeCompare.
