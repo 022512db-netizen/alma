@@ -2079,6 +2079,10 @@ func (t *turn) execInNode(name string, input any, opts ai.ToolExecutionOptions) 
 	}
 	t.mu.Unlock()
 	if resp.Error != "" {
+		if resp.ErrorString != "" {
+			// What node mode's model reads (getErrorMessage), e.g. a thrown ZodError.
+			return nil, &provider.RenderedError{Message: resp.Error, Rendered: resp.ErrorString}
+		}
 		return nil, errors.New(resp.Error)
 	}
 	return decodeOrNil(resp.Output), nil
@@ -2097,7 +2101,8 @@ func (t *turn) validate(toolName string, v any) (any, error) {
 		return nil, err
 	}
 	if !resp.Success {
-		return nil, errors.New(resp.Cause)
+		// Cause is getErrorMessage(cause) already: Go must not render it again.
+		return nil, &provider.RenderedError{Message: resp.Cause, Rendered: resp.Cause}
 	}
 	if len(resp.Value) == 0 {
 		return jsjson.NewObject(), nil

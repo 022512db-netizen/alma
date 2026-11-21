@@ -1466,7 +1466,8 @@ export class GoTurnBridge {
         } catch (error) {
             if (bt.aborted || abortSignal.aborted) return { status: 200, body: { aborted: true, error: 'Generation stopped' } };
             this.touch(bt);
-            return { status: 200, body: { error: error instanceof Error ? error.message : String(error), errorKind: 'execution' } };
+            // errorString: the model's text in node mode (a ZodError's toString is its bare message).
+            return { status: 200, body: { error: error instanceof Error ? error.message : String(error), errorString: getErrorMessage(error), errorKind: 'execution' } };
         }
     }
 

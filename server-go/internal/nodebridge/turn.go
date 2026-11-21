@@ -608,8 +608,11 @@ type TurnToolResponse struct {
 	ModelOutput      json.RawMessage `json:"modelOutput,omitempty"`
 	ApprovalDecision json.RawMessage `json:"approvalDecision,omitempty"`
 	Error            string          `json:"error,omitempty"`
-	ErrorKind        string          `json:"errorKind,omitempty"`
-	Aborted          bool            `json:"aborted,omitempty"`
+	// ErrorString is getErrorMessage(error), the tool error's model text in
+	// node mode (an execution error).
+	ErrorString string `json:"errorString,omitempty"`
+	ErrorKind   string `json:"errorKind,omitempty"`
+	Aborted     bool   `json:"aborted,omitempty"`
 	// InjectedParts (B3) is the out-of-band parts queued for the assistant
 	// row ([{afterToolCallId?, part}]).
 	InjectedParts json.RawMessage `json:"injectedParts,omitempty"`

@@ -29,8 +29,19 @@ func GetErrorMessage(err any) string {
 	return jsjson.MarshalString(err)
 }
 
+// RenderedError is a JS error that crossed the Node bridge: Error() is its
+// message and Rendered is what Node's getErrorMessage made of it. Error#toString
+// cannot be rebuilt from the message alone (a zod ZodError's toString is its
+// bare message, not "ZodError: ...").
+type RenderedError struct{ Message, Rendered string }
+
+func (e *RenderedError) Error() string { return e.Message }
+
 // ErrorToString is JS Error#toString.
 func ErrorToString(err error) string {
+	if r, ok := err.(*RenderedError); ok {
+		return r.Rendered
+	}
 	name := "Error"
 	var ne NamedError
 	if errors.As(err, &ne) && ne == err {
@@ -85,7 +96,9 @@ func (e *simpleError) Name() string  { return e.name }
 func (e *simpleError) Unwrap() error { return e.cause }
 
 // NewError creates a named SDK error.
-func NewError(name, msg string, cause error) error { return &simpleError{name: name, msg: msg, cause: cause} }
+func NewError(name, msg string, cause error) error {
+	return &simpleError{name: name, msg: msg, cause: cause}
+}
 
 // IsErrorNamed reports whether err (or a wrapped error) has the given name.
 func IsErrorNamed(err error, name string) bool {
