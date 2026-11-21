@@ -463,7 +463,17 @@ import {
     type SteeringChange,
 } from './generation-registry';
 import { builtinToolKey, HASHLINE_EDIT_KEY } from './turn-tools';
-import { buildTurnToolKeys, goTurnCatalog, turnToolKeys, useGoTurnToolKeys, type TurnToolKeysRequest } from './turn-tool-keys';
+import {
+    buildTurnToolKeys,
+    goTurnCatalog,
+    goTurnToolsFrame,
+    goTurnToolsFrameOn,
+    turnToolKeys,
+    turnToolKeysFromFrame,
+    useGoTurnToolKeys,
+    type TurnCatalogEntry,
+    type TurnToolKeysRequest,
+} from './turn-tool-keys';
 import { normalizeToolSchemas } from './turn-tools-schema';
 import { GoTurnBridge, goClaimAgrees, goTurnHermesBlocker, goTurnCustomHeadersBlocks, goTurnCustomHeadersPortable, goTurnNoBaseURLBlocks, goTurnProxyPortBlocks, publicProviderConfig, goTurnToolBlocker, registerGoTurnBridgeRoutes, toolSchemas, type GoRetryHost, type GoRowRequest, type GoSteeringTake, type GoStreamSettings, type GoTurnHost, type GoTurnSettle } from './go-turn-bridge';
 import { compactionArchiveEnabled, compactionArchiveRoot } from './compaction-archive';
@@ -733,6 +743,11 @@ const GEN_MIRROR_TRACE = GEN_MIRROR_DEBUG || process.env.ALMA_GEN_MIRROR_TRACE =
 /** go-bridge(turnanalyses) R7b1: Go's answer to a turn_analyses, by section. */
 type GoTurnAnalysesSection = { result?: unknown; fallback?: string; timeout?: boolean };
 type GoTurnAnalysesAnswer = { tools?: GoTurnAnalysesSection; memory?: GoTurnAnalysesSection; skills?: GoTurnAnalysesSection };
+/** go-bridge(turntools) R7b2: Go's answer to a turn_tools: the catalog, and the keys when asked. */
+type GoTurnToolsAnswer = {
+    catalog?: { result?: { all?: unknown; tools?: unknown }; fallback?: string };
+    keys?: { result?: unknown; fallback?: string };
+};
 type GoClaim = { id: string; decision: string; superseded?: { turnId: string; inflight: string | null }; gid?: number };
 /**
  * go-bridge(turns) B28: one bridge socket's mirror of Go's registry: Node's
@@ -3486,6 +3501,12 @@ delete process.env.ALMA_GO_TURN_PRESEND_COMPACT_IN_RUNNER;
 // three HTTP calls.
 const GO_TURN_ANALYSES = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_ANALYSES === '1';
 delete process.env.ALMA_GO_TURN_ANALYSES;
+// go-bridge(turntools), request build R7b2: a Go-driven turn's tool catalog and
+// tool keys are asked of Go in one turn_tools frame on the bridge socket
+// (turnkeys/frame.go) instead of two /turn/tools calls. ALMA_NODE_GEN_TOOLS=1
+// on the Go side keeps the two calls.
+const GO_TURN_TOOLS = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_TOOLS === '1';
+delete process.env.ALMA_GO_TURN_TOOLS;
 // go-bridge(turntoolcatalog), request build R6: a Go-driven turn's Gemini
 // AttemptCompletion decision, and the tool's place in the initial active
 // tools, are Go's runner's (turns/attemptcompletion.go).
@@ -13866,10 +13887,14 @@ Write it in the same language as the user's message. No quotes, no trailing punc
      * through jsonSchemaToZod, plugin tools, the hook wrappers, run_script's
      * closure). Any disagreement on what exists resolves here instead.
      */
-    private async resolveTurnCatalog(threadId: string): Promise<Record<string, any>> {
-        const mcpSeq = mcpClientManager.goStateSeq();
-        const pluginToolSet = getPluginToolsForAISDK();
-        const go = await goTurnCatalog(threadId, Object.keys(pluginToolSet), mcpSeq);
+    private async resolveTurnCatalog(
+        threadId: string,
+        // request build R7b2: the catalog Go answered in turn_tools, for the state it was asked with.
+        framed?: { mcpSeq: number; pluginToolSet: Record<string, any>; go: { all: TurnCatalogEntry[]; tools: string[] } | null }
+    ): Promise<Record<string, any>> {
+        const mcpSeq = framed ? framed.mcpSeq : mcpClientManager.goStateSeq();
+        const pluginToolSet = framed ? framed.pluginToolSet : getPluginToolsForAISDK();
+        const go = framed ? framed.go : await goTurnCatalog(threadId, Object.keys(pluginToolSet), mcpSeq);
         if (!go || mcpClientManager.goStateSeq() !== mcpSeq) return this.resolveAllAvailableTools(threadId);
         const combinedMcpToolSet = { ...mcpClientManager.getMCPToolSet(), ...mcpClientManager.getMCPResourceToolSet() };
         const sources: Record<string, Record<string, any>> = {
@@ -20440,6 +20465,41 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         });
     }
 
+    /** go-bridge(turntools) R7b2: turn_tools requests waiting for Go's answer, by reqId. */
+    private goTurnToolsPending = new Map<string, { ws: WebSocket; resolve: (answer: GoTurnToolsAnswer | null) => void }>();
+
+    /**
+     * go-bridge(turntools) R7b2: asks Go for a Go-driven turn's tool catalog
+     * (and its tool keys, when Go reads them) on the bridge socket. null: not
+     * sent, or no answer in time (Node then resolves them as without Go).
+     */
+    private goTurnTools(opts: GenerateChatResponseOptions | undefined, threadId: string, sections: Record<string, unknown>): Promise<GoTurnToolsAnswer | null> {
+        const ws = opts?.goRowWrites ? opts.sourceClient : undefined;
+        if (!ws || !GO_TURN_TOOLS || !this.goBridgeSockets.has(ws) || ws.readyState !== WebSocket.OPEN) return Promise.resolve(null);
+        const reqId = `t${++this.goRowSeq}`;
+        return new Promise(resolve => {
+            const timer = setTimeout(() => {
+                this.goTurnToolsPending.delete(reqId);
+                console.warn(`[GoTurnTools] thread ${threadId}: no answer from Go for the tools`);
+                resolve(null);
+            }, 10_000);
+            this.goTurnToolsPending.set(reqId, {
+                ws,
+                resolve: answer => {
+                    clearTimeout(timer);
+                    this.goTurnToolsPending.delete(reqId);
+                    resolve(answer);
+                },
+            });
+            try {
+                ws.send(JSON.stringify({ type: '__alma_go', op: 'turn_tools', reqId, threadId, ...sections }));
+            } catch (err) {
+                console.warn('[GoTurnTools] turn_tools send failed:', err);
+                this.goTurnToolsPending.get(reqId)?.resolve(null);
+            }
+        });
+    }
+
     /** go-bridge(turns) S4b: Go's time-clue readings of the user rows it saved, by message id. */
     private goTimeCluesPending = new Map<string, { ws: WebSocket; resolve: (result: TimeClueIndexResult | null) => void }>();
 
@@ -20874,6 +20934,13 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 if (pending && pending.ws === ws) pending.resolve({ tools: r.tools, memory: r.memory, skills: r.skills });
                 return;
             }
+            // go-bridge(turntools): R7b2 — Go's answer to a turn_tools (goTurnTools).
+            if (env.op === 'turn_tools_done') {
+                const r = env as { reqId?: unknown } & GoTurnToolsAnswer;
+                const pending = typeof r.reqId === 'string' ? this.goTurnToolsPending.get(r.reqId) : undefined;
+                if (pending && pending.ws === ws) pending.resolve({ catalog: r.catalog, keys: r.keys });
+                return;
+            }
             // go-bridge(turns): S4b — Go's time-clue reading of a row it saved (adoptGoTimeClues).
             if (env.op === 'time_clues_read') {
                 const r = env as { messageId?: unknown; node?: unknown; count?: unknown; hasMore?: unknown; parser?: unknown };
@@ -21006,6 +21073,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             for (const p of Array.from(this.goCompactPending.values())) if (p.ws === ws) p.done(undefined);
             // go-bridge(turns) S4b: no reading will come; Node reads those rows.
             for (const p of Array.from(this.goTimeCluesPending.values())) if (p.ws === ws) p.resolve(null);
+            // go-bridge(turntools) R7b2: no answer will come; Node resolves the tools.
+            for (const p of Array.from(this.goTurnToolsPending.values())) if (p.ws === ws) p.resolve(null);
             this.threadSyncClients.delete(ws);
             this.goBridgeSockets.delete(ws);
             const link = this.goRegLinks.get(ws);
@@ -25320,6 +25389,11 @@ ${memoryList}`;
             ptc: () => this.isPtcEnabled(),
         };
         let effectiveToolKeys: string[] = isAcpTurn ? turnToolKeys(toolKeysRequest).effectiveToolKeys : [];
+        // go-bridge(turntools), request build R7b2: a Go-driven turn asks Go for
+        // its catalog and keys in one turn_tools frame once its skills are known
+        // (below); the guide, which reads the catalog's ToolSearch, waits for it.
+        const toolsInGoFrame =
+            attempt.goDriven === true && GO_TURN_TOOLS && goTurnToolsFrameOn() && !isAcpTurn && !(opts?.noTools || forceNoTools);
 
         // For ACP providers, use acpTools() for MCP tools (it handles merging internally)
         // For other providers (including plugin providers), load ALL tools and use activeTools for filtering
@@ -25361,7 +25435,7 @@ ${memoryList}`;
                 // No MCP tools selected, use ACP provider's built-in tools
                 selectedTools = acpSession?.provider.tools;
             }
-        } else {
+        } else if (!toolsInGoFrame) {
             // Load ALL available tools (built-in + MCP) to enable ToolSearch dynamic
             // activation; the initial activeTools come with the tool keys, after skills.
             selectedTools = await this.resolveTurnCatalog(threadId);
@@ -25388,14 +25462,18 @@ ${memoryList}`;
         let dynamicContext = basePrompt.dynamicContext;
         const fileMemoryContext = basePrompt.fileMemoryContext;
         const sentAtTimeZone = opts?.userMessageMetadata?.sentAtTimeZone;
-        systemPrompt += await buildTurnGuide({
-            now,
-            sourceZone: typeof sentAtTimeZone === 'string' ? sentAtTimeZone : undefined,
-            toolSearch: !!selectedTools && 'ToolSearch' in selectedTools,
-            acp: provider?.type === 'acp',
-            artifacts: !!threadForAnalysis?.enableArtifacts,
-            workspacePath: turn.workspacePath,
-        });
+        const turnGuide = () =>
+            buildTurnGuide({
+                now,
+                sourceZone: typeof sentAtTimeZone === 'string' ? sentAtTimeZone : undefined,
+                toolSearch: !!selectedTools && 'ToolSearch' in selectedTools,
+                acp: provider?.type === 'acp',
+                artifacts: !!threadForAnalysis?.enableArtifacts,
+                workspacePath: turn.workspacePath,
+            });
+        // R7b2: the guide goes here once the catalog is in (toolsInGoFrame).
+        const guideAt = systemPrompt.length;
+        if (!toolsInGoFrame) systemPrompt += await turnGuide();
 
         // === PROCESS SKILL ANALYSIS RESULT (from parallel analysis) ===
         let effectiveSkillIds: string[] = [];
@@ -25437,21 +25515,47 @@ ${memoryList}`;
         if (effectiveSkillIds.length > 0) {
             systemPrompt += turnSkillsResult.prompt;
         }
+        const skillGate = { threadSkillIds, defaultSkillSelection, effectiveSkillIds };
+        const skillRequiredTools = effectiveSkillIds.length > 0 && !(opts?.noTools || forceNoTools) ? turnSkillsResult.requiredTools : [];
+        // go-bridge(turntools) R7b2: the catalog and keys from Go in one frame;
+        // the tool objects are still this process's, looked up by name.
+        let goTools: GoTurnToolsAnswer | null = null;
+        let goToolNames: string[] | null = null;
+        if (toolsInGoFrame) {
+            const mcpSeq = mcpClientManager.goStateSeq();
+            const pluginToolSet = getPluginToolsForAISDK();
+            const dropSkill = !gateSkillTool({ Skill: true }, skillGate)?.Skill;
+            goTools = await this.goTurnTools(
+                opts,
+                threadId,
+                goTurnToolsFrame({ ...toolKeysRequest, skillRequiredTools }, Object.keys(pluginToolSet), mcpSeq, dropSkill)
+            );
+            const r = goTools?.catalog?.result;
+            const go =
+                r && Array.isArray(r.all) && Array.isArray(r.tools) ? { all: r.all as TurnCatalogEntry[], tools: r.tools as string[] } : null;
+            if (go) {
+                console.log(`[GoTurnTools] thread ${threadId}: tools asked of Go in one frame`);
+                goToolNames = go.tools.filter(name => !(dropSkill && name === 'Skill'));
+            } else if (goTools) {
+                console.warn('[GoTurnTools] catalog fallback:', goTools.catalog?.fallback);
+            }
+            selectedTools = go ? await this.resolveTurnCatalog(threadId, { mcpSeq, pluginToolSet, go }) : await this.resolveTurnCatalog(threadId);
+            systemPrompt = systemPrompt.slice(0, guideAt) + (await turnGuide()) + systemPrompt.slice(guideAt);
+        }
         // Skills turned off (cleared, or default "none"): no Skill tool either,
         // or ToolSearch / a by-name call still loads any skill (turn-skill-gate.ts).
-        selectedTools = gateSkillTool(selectedTools, { threadSkillIds, defaultSkillSelection, effectiveSkillIds });
+        selectedTools = gateSkillTool(selectedTools, skillGate);
         // ...and a chat that chose its skills loads only the turn's own through Skill (turn-skill-gate.ts).
-        const skillAllow = turnSkillAllow({ threadSkillIds, defaultSkillSelection, effectiveSkillIds });
+        const skillAllow = turnSkillAllow(skillGate);
 
         if (!isAcpTurn) {
             // The skills' tools join the turn's (skill-first: Bash + Skill, plus
             // each skill's allowedTools), unless the turn has no tools. selectedTools
             // stays the whole catalog: ToolSearch activates from it in prepareStep.
-            ({ effectiveToolKeys, initialActiveTools } = await buildTurnToolKeys({
-                ...toolKeysRequest,
-                skillRequiredTools: effectiveSkillIds.length > 0 && !(opts?.noTools || forceNoTools) ? turnSkillsResult.requiredTools : [],
-                catalog: selectedTools ? Object.keys(selectedTools) : null,
-            }));
+            const keysRequest = { ...toolKeysRequest, skillRequiredTools, catalog: selectedTools ? Object.keys(selectedTools) : null };
+            ({ effectiveToolKeys, initialActiveTools } = toolsInGoFrame
+                ? await turnToolKeysFromFrame(keysRequest, goTools?.keys, goToolNames)
+                : await buildTurnToolKeys(keysRequest));
         }
 
         // TodoWrite guidance is now part of the todo skill

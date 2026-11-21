@@ -15927,7 +15927,7 @@ mode on mac1 and on WSL.
   (go-turn-bridge, generation-registry, threadStateLedger, 177) and tsc
   (148) green.
 
-### R7b: where it stands (2026-11-21, Node fea30e50e; R7b1 done)
+### R7b: where it stands (2026-11-21, Node 9dd63a620; R7b1–R7b2 done)
 
 - **Baseline for R7b and the `plugins_touch_turn` gate** (WSL, the wide
   set + Compact* + R7a, go mode, after the R7a follow-up): Go→Node 528
@@ -15988,3 +15988,50 @@ mode on mac1 and on WSL.
   kill switch 6250, go-proxy 4337, OWNER 7574. vet, -race on
   turns/nodebridge/threads/server/toolanalysis/memories, vitest (177) and
   tsc (148) green. Next: R7b2 (tool keys + catalog: `turn/tools` ×2).
+- **R7b2 done (2026-11-21, Node 9dd63a620): the tool catalog and keys in
+  one frame.** A Go-driven, non-ACP turn with tools asks Go for its catalog
+  and keys in one `turn_tools` frame on the bridge socket
+  (`turnkeys/frame.go`, `threads/turntools.go`), sent once the turn's
+  skills are known: the catalog's body (plugin tool names, MCP seq), the
+  keys' body (when `toolSearchParts` is non-null), and `dropSkill` when
+  `gateSkillTool` would drop Skill. Go works out the catalog, takes its
+  names (less Skill when `dropSkill`) as the keys' catalog, and answers
+  `turn_tools_done` with a result or a fallback for each. The two
+  `/turn/tools` calls are gone in go mode. Node still builds the tool
+  objects by name (`resolveTurnCatalog` with the framed answer), so the
+  `/turn/tool` lookup, `toolSchemas` and the token estimate are unchanged.
+  Node uses Go's keys only when its gated catalog equals Go's names;
+  otherwise it falls back to `buildTurnToolKeys`. The guide, which reads
+  the catalog's ToolSearch, is spliced in at its old place once the
+  catalog is in. Node env `ALMA_GO_TURN_TOOLS` (read once); kill switch
+  `ALMA_NODE_GEN_TOOLS=1` (also off under OWNER and REGISTRY). Golden
+  `contract/testdata/r7b-tools.golden.txt` (`TestCtTurnToolsFrame`: auto
+  tools and skills with an MCP server ×2, skills off with no always-inject
+  skill (no Skill) ×2, artifacts; tools offered, a digest of the tools
+  array, where the guide, the artifacts text and `<available_skills>` sit,
+  and a digest of that span). Recorded twice in node mode with identical
+  results; byte-identical in go mode. Sabotage (Go's catalog `tools`
+  losing its first name) fails it. Wide set (WSL; R7b1's set plus
+  TestTurnToolsKeys/Catalog, TestTurnSkillAllow, TestTurnSkills):
+  - go ×3: 97/97, with 370–372 turns' tools in Go and 0 fallbacks;
+  - go-proxy: 96/96;
+  - the kill switch: 97/97, none in Go, `turn/tools` 740;
+  - OWNER: 97/97;
+  - DISAGREES: 0 everywhere.
+
+  Bridge calls in go mode:
+  - Node→Go: 5530–5543, against 5865–5880 after R7b1. The set is larger,
+    and `turn/tools` is 0 where it was 740 under the kill switch, which
+    totals 6257.
+  - Go→Node: 596–599, the same as the kill switch (599) on this set.
+
+  vet, -race on turns/nodebridge/threads/server/turnkeys, vitest and tsc
+  (148) are green.
+
+  Known: `r7b-analyses.golden.txt` depends on test order. Its analysis
+  body digests match only when TestMemoryRetrievalTurn
+  (`ct_memory_retrieval_go_test.go`) runs before it, as in R7b1's run and
+  the wide set; it differs alone, in node mode as well as go mode.
+
+  Next: R7b3 (the prompt body: `turn/skills`, `turn/refs`, `turn/prompt`,
+  `turn/project`, `turn/guide`).

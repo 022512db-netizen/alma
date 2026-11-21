@@ -323,6 +323,8 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = turns.PresendCompactInRunnerChildEnv(cfg.Child.Env, s.goTurns)
 	// request build R7b1: a Go turn's pre-turn analyses are asked of Go in one frame.
 	cfg.Child.Env = threads.TurnAnalysesChildEnv(cfg.Child.Env, s.goTurns)
+	// request build R7b2: a Go turn's tool catalog and keys are asked of Go in one frame.
+	cfg.Child.Env = turnkeys.FrameChildEnv(cfg.Child.Env, s.goTurns)
 	cfg.Child.Env = turns.AttemptCompletionInRunnerChildEnv(cfg.Child.Env, s.goTurns)
 	cfg.Child.Env = acpChildEnv(cfg.Child.Env, s.Registry, s.goTurns, cfg.PublicPort) // B102
 	cfg.Child.Env = subagentChildEnv(cfg.Child.Env, s.goTurns, cfg.PublicPort)
@@ -1131,6 +1133,12 @@ func New(cfg Config) *Server {
 			}
 		}
 		s.Threads.Analyses = an
+	}
+	if s.Threads != nil && s.goTurns && s.turnTools != nil && turnkeys.FrameEnabled() { // request build R7b2
+		s.Threads.Tools = func(ctx context.Context, threadID string, in *jsonx.Object) *jsonx.Object {
+			s.openDB()
+			return s.turnTools.Frame(ctx, threadID, in)
+		}
 	}
 	(&dataexport.Service{DB: s.DB, MemoryReady: memReady.Ready}).Register(r)
 	dataimport.Register(r, s.DB)

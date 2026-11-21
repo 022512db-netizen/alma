@@ -89,29 +89,86 @@ function toolSearchParts(messages: Array<{ parts?: unknown }>): unknown[] | null
     return out;
 }
 
-export async function buildTurnToolKeys(req: TurnToolKeysRequest): Promise<TurnToolKeys> {
+/** Op "keys"' body less op and catalog, or null when this process reads the keys itself. */
+function keysBody(req: Omit<TurnToolKeysRequest, 'catalog'>): Record<string, unknown> | null {
     const parts = keysURL && !req.acp ? toolSearchParts(req.messages) : null;
-    if (parts) {
-        const r = await post<{ effectiveToolKeys: string[]; initialActiveTools: string[] | null }>(keysURL, {
-            op: 'keys',
-            threadId: req.threadId,
-            toolKeys: req.toolKeys,
-            auto: req.auto,
-            analysisTools: req.analysisTools ?? null,
-            analysisMcpTools: req.analysisMcpTools ?? null,
-            enabledMCPServerIds: req.enabledMCPServerIds,
-            mcpSeq: req.mcpSeq,
-            toolSearchParts: parts,
-            noTools: req.noTools,
-            skillRequiredTools: req.skillRequiredTools,
-            catalog: req.catalog,
-        });
-        if (r && Array.isArray(r.effectiveToolKeys)) {
-            console.log('[GoTurnTools] effectiveToolKeys:', r.effectiveToolKeys);
-            return { effectiveToolKeys: r.effectiveToolKeys, initialActiveTools: r.initialActiveTools ?? undefined };
-        }
+    if (!parts) return null;
+    return {
+        threadId: req.threadId,
+        toolKeys: req.toolKeys,
+        auto: req.auto,
+        analysisTools: req.analysisTools ?? null,
+        analysisMcpTools: req.analysisMcpTools ?? null,
+        enabledMCPServerIds: req.enabledMCPServerIds,
+        mcpSeq: req.mcpSeq,
+        toolSearchParts: parts,
+        noTools: req.noTools,
+        skillRequiredTools: req.skillRequiredTools,
+    };
+}
+
+/** Go's keys answer as Node applies it, or null when it is not one. */
+function goKeys(r: { effectiveToolKeys?: unknown; initialActiveTools?: unknown } | null | undefined): TurnToolKeys | null {
+    if (!r || !Array.isArray(r.effectiveToolKeys)) return null;
+    console.log('[GoTurnTools] effectiveToolKeys:', r.effectiveToolKeys);
+    return {
+        effectiveToolKeys: r.effectiveToolKeys as string[],
+        initialActiveTools: Array.isArray(r.initialActiveTools) ? (r.initialActiveTools as string[]) : undefined,
+    };
+}
+
+export async function buildTurnToolKeys(req: TurnToolKeysRequest): Promise<TurnToolKeys> {
+    const body = keysBody(req);
+    if (body) {
+        const r = goKeys(await post<{ effectiveToolKeys: string[]; initialActiveTools: string[] | null }>(keysURL, { op: 'keys', ...body, catalog: req.catalog }));
+        if (r) return r;
     }
     return turnToolKeys(req);
+}
+
+/**
+ * request build R7b2: whether a Go-driven turn can ask Go for its catalog
+ * and keys in one turn_tools frame (both ops are Go's).
+ */
+export function goTurnToolsFrameOn(): boolean {
+    return !!keysURL && !!catalogURL;
+}
+
+/** request build R7b2: the turn_tools frame's sections (the catalog's body, and the keys' when Go reads them). */
+export function goTurnToolsFrame(
+    req: Omit<TurnToolKeysRequest, 'catalog'>,
+    pluginTools: string[],
+    catalogMcpSeq: number,
+    dropSkill: boolean
+): { catalog: Record<string, unknown>; keys?: Record<string, unknown>; dropSkill?: true } {
+    const keys = keysBody(req);
+    return {
+        catalog: { threadId: req.threadId, pluginTools, mcpSeq: catalogMcpSeq },
+        ...(keys ? { keys } : {}),
+        ...(dropSkill ? { dropSkill: true as const } : {}),
+    };
+}
+
+/**
+ * request build R7b2: the keys Go answered in turn_tools, when they were
+ * worked out from this catalog (the names Go's catalog left, less a gated
+ * Skill); otherwise the usual reading (op "keys", or this process's own).
+ */
+export async function turnToolKeysFromFrame(
+    req: TurnToolKeysRequest,
+    answer: { result?: unknown } | undefined,
+    goNames: string[] | null
+): Promise<TurnToolKeys> {
+    const catalog = req.catalog ?? [];
+    const same = !!goNames && !!req.catalog && goNames.length === catalog.length && goNames.every((n, i) => n === catalog[i]);
+    if (same && answer) {
+        const r = 'result' in answer ? goKeys(answer.result as { effectiveToolKeys?: unknown; initialActiveTools?: unknown }) : null;
+        if (r) return r;
+        // Go answered for this very catalog and could not: as after op "keys"' fallback.
+        console.warn('[GoTurnTools] keys fallback:', (answer as { fallback?: unknown }).fallback);
+        return turnToolKeys(req);
+    }
+    return buildTurnToolKeys(req);
 }
 
 /** This process's own reading (the fallback, and ACP turns). */
