@@ -113,11 +113,37 @@ class WorkspaceModel(threadId: String, private val app: AppModel, private val pa
     }
 
     /**
-     * The workspace file a link in a reply points at (`index.html`,
-     * `./site/index.html`, `file:///…/index.html`, or an absolute path under
-     * the workspace), or null for a web link or anything outside it.
+     * The file a link in a reply points at (`index.html`, `./site/index.html`,
+     * `src/app.ts:12`, `file:///…/index.html`, an absolute path), matched
+     * against the workspace's tree when it is loaded; an absolute path
+     * outside the workspace comes back as is. Null for a web link.
      */
-    fun linkedFile(link: String): String? = WorkspaceLinks.relativePath(link, workspace?.path)
+    fun linkedFile(link: String): String? =
+        WorkspaceLinks.resolve(link, workspace?.path, if (filesLoaded && files.isNotEmpty()) WorkspaceLinks.paths(files) else null)
+
+    /**
+     * Opens the file [link] names in the panel; false for a web link. A
+     * relative name the loaded tree doesn't hold is looked up in the whole
+     * tree (hidden folders too) first, as the desktop does on a miss.
+     */
+    fun openLink(link: String): Boolean {
+        val target = linkedFile(link) ?: return false
+        val loaded = if (filesLoaded) WorkspaceLinks.paths(files) else emptyList()
+        if (WorkspaceLinks.isAbsolute(target) || target in loaded) {
+            openRequest = WorkspaceRoute.File(target)
+            return true
+        }
+        val api = this.api
+        val id = workspaceId
+        app.scope.launch {
+            val tree = if (api == null || id == null) null else try {
+                WorkspaceLinks.paths(api.workspaceFiles(id, true))
+            } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+            if (id != workspaceId) return@launch
+            openRequest = WorkspaceRoute.File(tree?.let { WorkspaceLinks.match(target, it) } ?: target)
+        }
+        return true
+    }
 
     /** Point the panel at a workspace; a null id means "no project". */
     fun bind(workspaceId: String?) {

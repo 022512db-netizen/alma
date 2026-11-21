@@ -17,17 +17,23 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import me.yetone.alma.design.ContentUnavailable
+import me.yetone.alma.design.UnavailableActionButton
 import me.yetone.alma.networking.AlmaApi
 import me.yetone.alma.networking.ApiError
 
@@ -38,6 +44,16 @@ object HtmlPreview {
     /** The page's URL: the workspace-relative path under the private origin. */
     fun url(path: String): String =
         Uri.Builder().scheme("https").authority(HOST).path("/" + path.trimStart('/')).build().toString()
+
+    /**
+     * The file a request asks for when the page is the computer's own file
+     * outside any workspace (a reply's link to `/Users/me/out/report.html`):
+     * the absolute path the URL spells, its assets beside it.
+     */
+    fun absolutePath(url: Uri): String? {
+        val rel = workspacePath(url) ?: return null
+        return if (Regex("^[A-Za-z]:/").containsMatchIn(rel)) rel else "/$rel"
+    }
 
     /**
      * The workspace-relative path a request on the private origin asks for,
@@ -114,9 +130,14 @@ object HtmlPreview {
 }
 
 /** Where the client reads from; swapped in place when the binding changes. */
-private class WorkspaceTarget(@Volatile var api: AlmaApi?, @Volatile var workspaceId: String?)
+private class WorkspaceTarget(@Volatile var api: AlmaApi?, @Volatile var workspaceId: String?, @Volatile var absolute: Boolean = false)
 
-private class HtmlPreviewClient(private val target: WorkspaceTarget, private val onGone: () -> Unit) : WebViewClient() {
+private class HtmlPreviewClient(
+    private val target: WorkspaceTarget,
+    private val onGone: () -> Unit,
+    /** The page itself could not be read: shown as an error, not a blank page. */
+    private val onPageFailed: (String) -> Unit,
+) : WebViewClient() {
     /**
      * The renderer died (memory pressure, or the page crashed it). Unless
      * every WebView it served answers true, Android kills the app with it;
@@ -130,13 +151,17 @@ private class HtmlPreviewClient(private val target: WorkspaceTarget, private val
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
         val url = request.url
         if (url.host != HtmlPreview.HOST) return null // CDN scripts and the like go to the network.
-        val path = HtmlPreview.workspacePath(url) ?: return status(403, "Forbidden")
+        val absolute = target.absolute
+        val path = (if (absolute) HtmlPreview.absolutePath(url) else HtmlPreview.workspacePath(url)) ?: return status(403, "Forbidden")
         val api = target.api
         val wid = target.workspaceId
-        if (api == null || wid == null) return status(503, "Service Unavailable")
+        if (api == null || (wid == null && !absolute)) return status(503, "Service Unavailable")
         // Called on a WebView worker thread, never the main one.
         return try {
-            val bytes = runBlocking(Dispatchers.IO) { api.fileBytes(wid, path) }
+            // Bounded: a request the link never answers left the page blank for good.
+            val bytes = runBlocking(Dispatchers.IO) {
+                withTimeout(60_000) { if (absolute) api.absoluteFileBytes(path) else api.fileBytes(wid!!, path) }
+            }
             val mime = HtmlPreview.mimeType(path)
             WebResourceResponse(
                 mime, if (HtmlPreview.isTextual(mime)) "utf-8" else null, 200, "OK",
@@ -144,10 +169,16 @@ private class HtmlPreviewClient(private val target: WorkspaceTarget, private val
                 bytes.inputStream(),
             )
         } catch (e: ApiError) {
+            if (request.isForMainFrame) view.post { onPageFailed(e.message ?: "HTTP ${e.status}") }
             if (e.status == 404) status(404, "Not Found") else status(502, "Bad Gateway")
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+            if (request.isForMainFrame) view.post { onPageFailed(me.yetone.alma.support.ErrorText.of(e, e.toString())) }
             status(502, "Bad Gateway")
         }
+    }
+
+    override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
+        if (request.isForMainFrame && request.url.host == HtmlPreview.HOST) onPageFailed(error.description?.toString() ?: "The page didn't load.")
     }
 
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -176,10 +207,22 @@ fun HtmlDocumentView(ws: WorkspaceModel, path: String, revision: Int, modifier: 
     val target = remember { WorkspaceTarget(ws.api, ws.workspaceId) }
     target.api = ws.api
     target.workspaceId = ws.workspaceId
+    target.absolute = WorkspaceLinks.isAbsolute(path)
     val url = HtmlPreview.url(path)
     // What the view last loaded, so recompositions only reload on a change.
     // Bumped when the renderer dies: a fresh WebView replaces the dead one.
     var generation by remember { mutableIntStateOf(0) }
+    /** Renderer deaths in a row: a page that kills it every time gets an error, not an endless blank reload. */
+    var crashes by remember(path) { mutableIntStateOf(0) }
+    var pageError by remember(path, revision) { mutableStateOf<String?>(null) }
+    pageError?.let { err ->
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            ContentUnavailable("Couldn't open", "doc.questionmark", err) {
+                UnavailableActionButton("Try Again") { pageError = null; crashes = 0; generation++ }
+            }
+        }
+        return
+    }
     key(generation) {
     val loaded = remember { arrayOfNulls<Any>(2) }
     AndroidView(
@@ -197,7 +240,11 @@ fun HtmlDocumentView(ws: WorkspaceModel, path: String, revision: Int, modifier: 
                 settings.loadWithOverviewMode = true
                 settings.builtInZoomControls = true
                 settings.displayZoomControls = false
-                webViewClient = HtmlPreviewClient(target) { generation++ }
+                webViewClient = HtmlPreviewClient(
+                    target,
+                    onGone = { if (++crashes >= 2) pageError = "The page stopped the viewer." else generation++ },
+                    onPageFailed = { pageError = it },
+                )
                 HtmlPreview.keepDrags(this)
             }
         },

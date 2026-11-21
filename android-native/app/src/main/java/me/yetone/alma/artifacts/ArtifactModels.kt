@@ -282,26 +282,115 @@ val ChatThread.artifactWorkspace: String?
         return workspaceId
     }
 
-/** Links in a reply that name a file of the workspace rather than a web page. */
+/**
+ * Links in a reply that name a file on the computer rather than a web page,
+ * resolved the way the desktop's chat resolves them (ts_fileref.go):
+ * a workspace-relative path as written, else the one file in the tree it
+ * is the tail of (an agent linking `report.html` for `out/report.html`),
+ * else the same ignoring case; a `:12` / `:12:3` line suffix and a `#L12`
+ * fragment dropped; an absolute path outside the workspace opened as the
+ * computer's own file. A link resolved only by its spelling answered "File
+ * not found" on the phone while the desktop opened it (Discord: Lifesign).
+ */
 object WorkspaceLinks {
     private val scheme = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
+    private val lineSuffix = Regex(":(\\d+)(?::\\d+)?$")
+    private val drive = Regex("^[A-Za-z]:/")
+    private val ext = Regex("\\.[A-Za-z][A-Za-z0-9]{0,7}$")
+    private val nonFilename = Regex("[<>\"|?*`]")
 
-    fun relativePath(link: String, workspacePath: String?): String? {
+    /** True for a path the computer reads as is (`/…`, `C:/…`), not one under the workspace. */
+    fun isAbsolute(path: String): Boolean = path.startsWith("/") || drive.containsMatchIn(path)
+
+    /** The link's path: decoded, its scheme, query, fragment and line suffix gone; null for a web link. */
+    private fun cleaned(link: String): String? {
         var p = link.trim()
-        if (p.isEmpty() || p.startsWith("#")) return null
-        if (p.startsWith("file://", ignoreCase = true)) p = p.substring(7).let { if (it.startsWith("localhost/")) it.substring(9) else it }
-        else if (scheme.containsMatchIn(p)) return null
+        if (p.isEmpty() || p.startsWith("#") || p.length > 2048) return null
+        if (p.startsWith("file://", ignoreCase = true)) {
+            p = p.substring(7)
+            val slash = p.indexOf('/')
+            if (slash > 0) p = p.substring(slash) // file://host/path
+            if (p.length > 3 && p[0] == '/' && p[2] == ':') p = p.substring(1) // file:///C:/x
+        } else if (scheme.containsMatchIn(p) && !drive.containsMatchIn(p.replace('\\', '/'))) {
+            // A drive letter is a path; `src/a.ts:12` has no scheme either.
+            // `notes.md:12` looks like a scheme; `tel:123` does too, and has no extension.
+            val m = lineSuffix.find(p) ?: return null
+            if (p.contains("://") || !ext.containsMatchIn(p.substring(0, m.range.first))) return null
+        }
         p = p.substringBefore('#').substringBefore('?')
         p = runCatching { java.net.URLDecoder.decode(p.replace("+", "%2B"), "UTF-8") }.getOrDefault(p)
-        if (p.isEmpty()) return null
-        if (p.startsWith("/")) {
-            val root = workspacePath?.trimEnd('/')?.takeIf { it.isNotEmpty() } ?: return null
-            if (!p.startsWith("$root/")) return null
-            p = p.substring(root.length + 1)
-        }
+        p = p.replace('\\', '/')
+        lineSuffix.find(p)?.let { p = p.substring(0, it.range.first) }
+        return p.ifEmpty { null }
+    }
+
+    /** A workspace-relative path with no `.`/`..` steps, or null. */
+    private fun relative(p0: String): String? {
+        var p = p0
         while (p.startsWith("./")) p = p.substring(2)
         p = p.trimEnd('/')
         if (p.isEmpty() || p.split('/').any { it == ".." || it == "." || it.isEmpty() }) return null
         return p
+    }
+
+    /** The workspace-relative path a link names as written, or null for a web link or anything outside it. */
+    fun relativePath(link: String, workspacePath: String?): String? {
+        var p = cleaned(link) ?: return null
+        if (isAbsolute(p)) {
+            val root = workspacePath?.replace('\\', '/')?.trimEnd('/')?.takeIf { it.isNotEmpty() } ?: return null
+            if (!p.startsWith("$root/")) return null
+            p = p.substring(root.length + 1)
+        }
+        return relative(p)
+    }
+
+    /**
+     * What a tap on [link] opens: a workspace-relative path (matched against
+     * [tree], the workspace's file paths, when it is known) or an absolute
+     * path for a file outside the workspace; null for a web link.
+     */
+    fun resolve(link: String, workspacePath: String?, tree: List<String>?): String? {
+        val p = cleaned(link) ?: return null
+        if (isAbsolute(p)) {
+            relativePath(link, workspacePath)?.let { return it }
+            // Outside the workspace (or its root not known yet): the computer's own file.
+            if (p.length > 512 || nonFilename.containsMatchIn(p) || !ext.containsMatchIn(p.substringAfterLast('/').trim())) return null
+            if (p.split('/').any { it == ".." }) return null
+            return p
+        }
+        val rel = relative(p) ?: return null
+        return tree?.let { match(rel, it) } ?: rel
+    }
+
+    /** [rel] in [tree]: exact, else the one path it is the tail of, else the same ignoring case and normalisation. */
+    fun match(rel: String, tree: List<String>): String? {
+        if (rel in tree) return rel
+        fun fold(s: String) = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFC).lowercase()
+        fun unique(folded: Boolean): String? {
+            val suffix = "/" + if (folded) fold(rel) else rel
+            var found: String? = null
+            for (p in tree) {
+                val q = if (folded) "/" + fold(p) else "/$p"
+                if (q.endsWith(suffix)) {
+                    if (found != null) return null // ambiguous
+                    found = p
+                }
+            }
+            return found
+        }
+        return unique(false) ?: unique(true)
+    }
+
+    /** Every file's workspace-relative path, depth-first. */
+    fun paths(nodes: List<FileNode>): List<String> {
+        val out = ArrayList<String>()
+        fun walk(ns: List<FileNode>) {
+            for (n in ns) {
+                if (!n.isDirectory) out.add(n.path.replace('\\', '/'))
+                walk(n.children)
+            }
+        }
+        walk(nodes)
+        return out
     }
 }

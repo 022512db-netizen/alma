@@ -1074,10 +1074,8 @@ private class WorkspaceUriHandler(
     private val system: androidx.compose.ui.platform.UriHandler,
 ) : androidx.compose.ui.platform.UriHandler {
     override fun openUri(uri: String) {
-        val file = if (ws.workspaceId != null) ws.linkedFile(uri) else null
-        if (file != null) {
+        if (ws.workspaceId != null && ws.openLink(uri)) {
             Haptics.selection()
-            ws.openRequest = WorkspaceRoute.File(file)
         } else {
             runCatching { system.openUri(uri) }
         }

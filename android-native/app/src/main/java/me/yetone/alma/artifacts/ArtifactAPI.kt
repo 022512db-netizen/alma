@@ -46,6 +46,23 @@ suspend fun AlmaApi.fileContent(workspaceId: String, path: String, maxBytes: Int
 suspend fun AlmaApi.fileBytes(workspaceId: String, path: String, version: String? = null): ByteArray =
     cachedBody("/api/workspaces/$workspaceId/files-binary/${AlmaApi.encodePath(path)}", version)
 
+/** A file outside any workspace, by its absolute path on the computer (a reply's link to an agent's output). */
+suspend fun AlmaApi.absoluteFileContent(path: String, maxBytes: Int = 400_000): FileContent {
+    val r = check(backend.get("/api/files-abs" + AlmaApi.query("path" to path, "maxBytes" to maxBytes.toString())))
+    val j = r.json ?: throw ApiError(r.status, "Bad file payload")
+    return FileContent.from(j)
+}
+
+suspend fun AlmaApi.absoluteFileBytes(path: String): ByteArray =
+    check(backend.get("/api/files-abs-binary" + AlmaApi.query("path" to path))).body
+
+/** [path] of workspace [workspaceId], or the computer's own file when [path] is absolute. */
+suspend fun AlmaApi.anyFileBytes(workspaceId: String?, path: String, version: String? = null): ByteArray =
+    if (WorkspaceLinks.isAbsolute(path) || workspaceId == null) absoluteFileBytes(path) else fileBytes(workspaceId, path, version)
+
+suspend fun AlmaApi.anyFileContent(workspaceId: String?, path: String): FileContent =
+    if (WorkspaceLinks.isAbsolute(path) || workspaceId == null) absoluteFileContent(path) else fileContent(workspaceId, path)
+
 suspend fun AlmaApi.threadFileWrites(threadId: String): List<FileWrite> {
     val r = check(backend.get("/api/threads/$threadId/file-writes"))
     return (r.json?.get("fileWrites")?.array ?: emptyList()).withIndex().mapNotNull { (i, j) -> FileWrite.from(j, i) }

@@ -139,28 +139,29 @@ fun FilePreviewView(ws: WorkspaceModel, path: String) {
     suspend fun load(quiet: Boolean = false) {
         val api = ws.api
         val wid = ws.workspaceId
-        if (api == null || wid == null) {
+        val absolute = WorkspaceLinks.isAbsolute(path)
+        if (api == null || (wid == null && !absolute)) {
             error = "No workspace."; loading = false; return
         }
         if (!quiet) loading = true
         try {
             when {
                 isImage -> {
-                    val data = api.fileBytes(wid, path, ws.cacheVersion(path))
+                    val data = api.anyFileBytes(wid, path, ws.cacheVersion(path))
                     val img = withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(data, 0, data.size) }
                         ?: throw ApiError(0, "Not a readable image.")
                     image = img
                     imageFile = withContext(Dispatchers.IO) { runCatching { tempCopy(context, "share", name, data) }.getOrNull() }
                 }
                 isDocument -> {
-                    val data = api.fileBytes(wid, path, ws.cacheVersion(path))
+                    val data = api.anyFileBytes(wid, path, ws.cacheVersion(path))
                     val file = withContext(Dispatchers.IO) { tempCopy(context, "documents", name, data) }
                     document = file
                     documentRevision += 1
                     shareFile = file
                 }
                 else -> {
-                    val c = api.fileContent(wid, path)
+                    val c = api.anyFileContent(wid, path)
                     content = c
                     shareFile = if (c.tooLarge || c.truncated) null else withContext(Dispatchers.IO) {
                         // No share button rather than a broken one; copy still works.
