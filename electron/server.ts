@@ -2035,6 +2035,33 @@ const buildSystemWithCacheControl = (systemPrompt: string, providerType: string)
 };
 
 /**
+ * prepareTurnRequest's turn contexts: the saved ones replayed into the earlier
+ * user messages, the current one placed, and saved when it is new (turnContext.ts).
+ */
+const placeAndSaveTurnContexts = (
+    threadId: string,
+    modelMessages: ModelMessage[],
+    userIds: string[],
+    fresh: { memory: string; dynamic: string; fileMemory: string }
+): void => {
+    const placed = placeTurnContexts(modelMessages, userIds, databaseService.getTurnContexts(threadId), fresh);
+    if (placed?.isNew) {
+        const currentUserId = userIds.at(-1);
+        if (currentUserId) databaseService.saveTurnContext(threadId, currentUserId, placed.context);
+    }
+};
+
+/**
+ * go-bridge(turncontexts), request build R1: Node runs a prepare that left its
+ * turn contexts to Go — placed (and saved) now, before the deferred markers.
+ */
+const applyDeferredTurnContexts = (threadId: string, prepared: PreparedTurnRequest): PreparedTurnRequest => {
+    const { userIds, ...fresh } = prepared.turnContextsInGo!;
+    placeAndSaveTurnContexts(threadId, prepared.modelMessages, userIds, fresh);
+    return { ...prepared, turnContextsInGo: undefined };
+};
+
+/**
  * go-bridge(turnpromptcache): Node runs a prepare that left its cache markers
  * to Go (a goDriven attempt adopted back after prepare) — the markers prepare
  * would have placed, placed now.
@@ -3340,6 +3367,10 @@ delete process.env.ALMA_GO_TURN_PROMPT_CACHE;
 // go-bridge(turnthoughtsig): a Go-driven Gemini image turn's thought signatures are Go's (turns/thoughtsig.go).
 const GO_TURN_THOUGHT_SIGNATURES = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_THOUGHT_SIGNATURES === '1';
 delete process.env.ALMA_GO_TURN_THOUGHT_SIGNATURES;
+// go-bridge(turncontexts), request build R1: a Go-driven turn's saved and fresh
+// turn contexts are placed (and the fresh one saved) by Go (turns/turncontexts.go).
+const GO_TURN_CONTEXTS = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_CONTEXTS === '1';
+delete process.env.ALMA_GO_TURN_CONTEXTS;
 // go-bridge(turnaimodel): a Go-driven turn's AI model instance is built by Go alone (turns/aimodel.go).
 const GO_TURN_AI_MODEL = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_AI_MODEL === '1';
 delete process.env.ALMA_GO_TURN_AI_MODEL;
@@ -25767,18 +25798,21 @@ ${memoryList}`;
         // it was sent with, so the history is byte-identical across turns and
         // the prompt cache holds. AI SDK v7 rejects system-role entries inside
         // `messages`, so the user message is the only place for it.
-        {
-            const placed = placeTurnContexts(
-                modelMessages,
-                normalizedUserIds,
-                databaseService.getTurnContexts(threadId),
-                { memory: memoryContext || '', dynamic: dynamicContext || '', fileMemory: fileMemoryContext }
+        // go-bridge(turncontexts), request build R1: a Go-driven turn whose cache
+        // markers are Go's leaves the placement and the save to Go (it places
+        // them before its markers, as here); applyDeferredTurnContexts runs
+        // this block's work if Node ends up streaming the prepare itself.
+        const freshTurnContext = { memory: memoryContext || '', dynamic: dynamicContext || '', fileMemory: fileMemoryContext };
+        const turnContextsInGo =
+            attempt.goDriven === true &&
+            GO_TURN_CONTEXTS &&
+            GO_TURN_PROMPT_CACHE &&
+            !((provider?.type === 'google' || pluginSdkType === 'google') && modelSupportsImageOutput) &&
+            [freshTurnContext.memory, freshTurnContext.dynamic, freshTurnContext.fileMemory, ...normalizedUserIds].every(
+                s => typeof s === 'string' && !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s)
             );
-            if (placed?.isNew) {
-                const currentUserId = normalizedUserIds.at(-1);
-                if (currentUserId) databaseService.saveTurnContext(threadId, currentUserId, placed.context);
-            }
-        }
+        const deferredTurnContexts = turnContextsInGo ? { userIds: normalizedUserIds, ...freshTurnContext } : undefined;
+        if (!turnContextsInGo) placeAndSaveTurnContexts(threadId, modelMessages, normalizedUserIds, freshTurnContext);
 
         // Activity Recorder: skill-first integration.
         // When the recorder is enabled we ALWAYS append the same static
@@ -26027,6 +26061,7 @@ ${memoryList}`;
             systemWithCache,
             promptCacheInGo,
             thoughtSignaturesInGo,
+            ...(deferredTurnContexts ? { turnContextsInGo: deferredTurnContexts } : {}),
             isGeminiTextModel,
             completionRecovery,
             hasCalledOtherToolsInSession,
@@ -27254,6 +27289,7 @@ ${memoryList}`;
      * ended without a final response. Throws what finalizeTurnError handles.
      */
     private async streamTurn(turn: TurnContext, attempt: TurnAttempt, prepared: PreparedTurnRequest): Promise<StreamTurnOutcome | null> {
+        if (prepared.turnContextsInGo) prepared = applyDeferredTurnContexts(turn.threadId, prepared);
         if (prepared.promptCacheInGo) prepared = applyDeferredPromptCache(prepared);
         if (prepared.thoughtSignaturesInGo) {
             prepared = { ...prepared, modelMessages: this.injectThoughtSignaturesForGemini(prepared.modelMessages), thoughtSignaturesInGo: false };

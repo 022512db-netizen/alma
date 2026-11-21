@@ -932,6 +932,10 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			instructions = ai.InstructionsMessages(sys...)
 		}
 	}
+	if p.TurnContexts != nil {
+		// go-bridge(turncontexts): prepare's placeTurnContexts + save, before the markers.
+		current = t.placeTurnContextsInGo(current, p.TurnContexts)
+	}
 	if p.PromptCacheInGo {
 		// go-bridge(turnpromptcache): prepare's applyCaching + buildSystemWithCacheControl.
 		current = applyCaching(current, p.EffectiveProviderType)

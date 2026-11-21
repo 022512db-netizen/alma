@@ -15363,3 +15363,99 @@ line per `/__alma_go/` request; Node inherits Go's env).
   rearview/milestone, plugin-fetch, mobile-relay, image/generate.
   The per-turn ones (turn/row ≈ 2, turn/finish ≈ 1, turn/end-state < 1
   per Go turn) are the endgame's F3/F4 targets.
+
+## Request build: prepareTurnRequest to Go (plan + R1, 2026-11-21, Node b0f72dc87)
+
+### Map: prepareTurnRequest (server.ts 24575–26080) by part
+
+Already Go's for a Go-driven attempt (Node leaves it, `…InGo` flags):
+
+- prompt-cache markers + system blocks (`promptCacheInGo`, turnpromptcache);
+- a Gemini image model's thought signatures (`thoughtSignaturesInGo`);
+- the model object (`aiModelInGo`, getAIModel / ACP session config);
+- the stream, steps, retries, compaction at steps, the finish (F1–F8);
+- the turn contexts (R1 below, `turnContextsInGo`).
+
+Node-only (in order of the function):
+
+1. model boundary (parseModelString, project allow-list, image-only →
+   no tools), provider row / plugin provider SDK type;
+2. analysis input (last user text, 2-message context), MCP tools for
+   analysis, thread/skill settings, cron gate, skill load + allow-list;
+3. the plugin `chat.message.willSend` hook (started early, awaited later);
+4. the three side requests: tool analysis, memory retrieval, skill
+   analysis (tool models, embeddings; 30 s cap);
+5. snapshot wait, tool keys (`turnToolKeys`), the tool catalog
+   (built-ins + MCP + plugin tools, activeTools);
+6. system prompt: `buildBasePrompt` (identity, dynamic context, file
+   memory), skills (`buildTurnSkills`), channel text, references and
+   project cards;
+7. willSend result applied, tool-definition tokens, pre-send
+   auto-compaction (25211–25456, the largest single block);
+8. capabilities, `buildTurnHistory` (UI → model messages), user-file
+   saving, vision fallback, relay-filtered tools;
+9. thread generating + model persist, insert options (retry slot);
+10. image-output/reasoning/tier capabilities, provider options + effort
+    (`buildTurnProviderOptions`), stateless Responses sanitizer;
+11. activity recorder context, **turn contexts (R1: Go)**, hummingbird
+    guidance, quick-chat note;
+12. Gemini AttemptCompletion tool, maxOutputTokens, the return.
+
+Port order (each its own `ALMA_NODE_GEN_*` slice, deferred-flag shape):
+R1 turn contexts (done) → R2 the late, pure-data steps of 11/12 (activity
+hint, hummingbird, quick-chat, AttemptCompletion, maxOutputTokens) →
+R3 provider options + effort (10) → R4 history conversion (8, with S4d's
+history read + view + `thread_updated`) → R5 system prompt (6) → R6 tool
+catalog without plugins (5) → R7 analyses (4) and pre-send compaction
+(7) → one Go prepare, then the `plugins_touch_turn` gate (plugin model,
+willSend subscriber, plugin tools) that skips Node's begin.
+
+### R1: a Go turn's turn contexts are placed by Go (2026-11-21, Node b0f72dc87)
+
+- **Shape.** Go sets `ALMA_GO_TURN_CONTEXTS=1` in Node's env
+  (`turns.TurnContextsChildEnv`). A goDriven prepare whose markers are
+  Go's (`GO_TURN_PROMPT_CACHE`), whose model is not a Gemini image model,
+  and whose fresh context and user ids are well-formed UTF-16 skips
+  `placeTurnContexts` + save and sends `turnContexts: {userIds, memory,
+  dynamic, fileMemory}` in `turn_run`. Go's runner
+  (`turns/turncontexts.go`, the twin of `turnContext.ts`) reads
+  `turn_contexts`, places the saved ones and the current one, saves a new
+  one (`INSERT OR IGNORE`, first wins), all before its cache markers — the
+  order Node keeps. A prepare Node streams itself (adopt, node fallback)
+  places them at `streamTurn`'s start (`applyDeferredTurnContexts`); a
+  context Go saved first is then the kept one, so the request is the same.
+- **Kill switch** `ALMA_NODE_GEN_TURN_CONTEXTS=1` (or OWNER / REGISTRY):
+  no env, Node places them.
+- **Divergences.** Go logs a failed read/save and goes on; Node's throws
+  into prepare. The save lands at Go's turn start, a moment after prepare.
+- **Not covered by the golden:** the retrieved-memory dedupe (needs a
+  memory hit) and the user/model count mismatch (unit-tested:
+  `TestPlaceTurnContexts`).
+- **Contract.** `TestCtTurnContexts` (`turn-contexts.golden.txt`, recorded
+  twice in node mode on mac1 and twice on WSL, all four identical): turn 1
+  (file memory v1), turn 2 (turn 1's context replayed, file memory not
+  repeated), MEMORY.md → v2 + retry of turn 2 (its kept context, not v2),
+  turn 3 (v2 in the fresh one); each earlier user message is compared,
+  cache markers aside, to the request that first sent it. In go mode it
+  asserts Go placed every turn's contexts; elsewhere, that Go placed none.
+  Unit: `TestApplyTurnContext`, `TestPlaceTurnContexts` (the
+  turnContext.test.ts cases), `TestTurnContextsChildEnv`.
+- **Validation (WSL ubuntu-wsl; mac1 and mac2 were over their caps).**
+  Wide set + TestPlan + TestCtTurnContexts:
+
+  | mode | pass | placed in Go | bridge calls | DISAGREES |
+  | --- | --- | --- | --- | --- |
+  | go ×3 | 81/82 each | 303 / 302 / 303 | 479 / 481 / 483 | 0 |
+  | go-proxy | 80/81 | 0 | 1 | 0 |
+  | off (`ALMA_NODE_GEN_TURN_CONTEXTS=1`) | 81/82 | 0 | 481 | 0 |
+  | OWNER | 81/82 | 0 | 2312 | 0 |
+
+  The one failure in every mode is `TestCtTurnUserSave`, and it fails in
+  node mode on WSL as well: the golden's `fixedOverheadTokens` (18507 on
+  mac1, 18090 there) is the machine's system prompt size; not R1.
+  Sabotage (Go's file-memory dedupe removed): the go run fails on the
+  golden, turn 2's context repeating `FILE-BASED MEMORY`; reverted. vet
+  (+contract), `-race` turns/nodebridge/server, vitest (go-turn-bridge,
+  generation-registry, threadStateLedger, turnContext: 182) green; tsc 148.
+  R1 moves work, not bridge calls: go mode stays ≈ 480 (personal-host 66,
+  turn/trace 62, turn/task-run 60, plugin-providers 60, cron 51).

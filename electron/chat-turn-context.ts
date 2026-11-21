@@ -247,6 +247,12 @@ export interface PreparedTurnRequest {
     promptCacheInGo?: boolean;
     /** go-bridge(turnthoughtsig): prepare left a Gemini image model's thought signatures to Go. */
     thoughtSignaturesInGo?: boolean;
+    /**
+     * go-bridge(turncontexts), request build R1: prepare left the turn contexts
+     * (turnContext.ts placeTurnContexts + the save) to Go: the user message ids
+     * and the fresh context it would have placed.
+     */
+    turnContextsInGo?: { userIds: string[]; memory: string; dynamic: string; fileMemory: string };
     isGeminiTextModel: boolean;
     completionRecovery: CompletionRecovery;
     hasCalledOtherToolsInSession: boolean;

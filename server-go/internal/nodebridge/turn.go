@@ -399,6 +399,9 @@ type TurnPrepareResponse struct {
 	IsGeminiTextModel     bool             `json:"isGeminiTextModel,omitempty"`
 	PromptCacheInGo       bool             `json:"promptCacheInGo,omitempty"`
 	ThoughtSignaturesInGo bool             `json:"thoughtSignaturesInGo,omitempty"`
+	// TurnContexts (go-bridge(turncontexts), request build R1): prepare left
+	// the turn contexts to Go; nil: they are in ModelMessages already.
+	TurnContexts *TurnContextsWire `json:"turnContexts,omitempty"`
 	// AIModelInGo (go-bridge(turnaimodel)): prepare left getAIModel to Go,
 	// so UseWireSafeBinaryCompactionEstimate is the runner's to work out.
 	AIModelInGo                  bool     `json:"aiModelInGo,omitempty"`
@@ -1567,4 +1570,13 @@ func (c *Client) TurnFinalize(ctx context.Context, req TurnFinalizeRequest) (*Tu
 // Node reads back for message_updated.
 type TurnFinalizeByGo struct {
 	Written bool `json:"written"`
+}
+
+// TurnContextsWire is what prepareTurnRequest's turn-context block works
+// from: the user message ids (normalizedUserIds) and the fresh context.
+type TurnContextsWire struct {
+	UserIDs    []string `json:"userIds"`
+	Memory     string   `json:"memory"`
+	Dynamic    string   `json:"dynamic"`
+	FileMemory string   `json:"fileMemory"`
 }

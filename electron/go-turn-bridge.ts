@@ -1061,6 +1061,8 @@ function preparedForWire(prepared: PreparedTurnRequest, perfOffsetMs: number, ap
         isGeminiTextModel: prepared.isGeminiTextModel,
         promptCacheInGo: prepared.promptCacheInGo === true,
         thoughtSignaturesInGo: prepared.thoughtSignaturesInGo === true,
+        // go-bridge(turncontexts), request build R1: Go places (and saves) the turn contexts.
+        ...(prepared.turnContextsInGo ? { turnContexts: toWire(prepared.turnContextsInGo) } : {}),
         aiModelInGo: prepared.aiModelInGo === true,
         hasCalledOtherToolsInSession: prepared.hasCalledOtherToolsInSession,
         isAcpProvider: prepared.isAcpProvider,
