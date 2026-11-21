@@ -9,6 +9,7 @@ import (
 	"context"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -56,6 +57,11 @@ type hdcEffect struct {
 type hdcPaneSt struct {
 	key string
 	sel *hdcSel
+	// pendingCalls: the chat's tool calls still waiting (herdr.PendingCalls),
+	// set by the chat view while a question is up; the prompt banner's
+	// reads, off the UI thread, put the question in their words.
+	pendingCalls atomic.Pointer[[]herdr.ToolCall]
+	pendingKey   string
 
 	mode          string // "" (the default for the pane), "chat" or "screen"
 	menuOpen      bool

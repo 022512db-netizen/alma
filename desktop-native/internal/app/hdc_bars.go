@@ -240,6 +240,35 @@ func (ps *hdcPaneSt) stopEffect(name string) {
 	}
 }
 
+// readPrompt is the question on screen, in the words of the transcript's
+// call waiting for its answer (herdr.AlignPrompt).
+func (ps *hdcPaneSt) readPrompt(screen string) *herdr.PendingPrompt {
+	var calls []herdr.ToolCall
+	if c := ps.pendingCalls.Load(); c != nil {
+		calls = *c
+	}
+	return herdr.AlignPrompt(herdr.ParsePrompt(herdr.PromptStripAnsi(screen)), calls)
+}
+
+// hdcPendingCalls keeps the chat's waiting calls for the banner's reads;
+// when they change (the transcript caught up after the screen was read),
+// the question on screen is put in their words again.
+func hdcPendingCalls(ps *hdcPaneSt, calls []herdr.ToolCall) {
+	var b strings.Builder
+	for _, c := range calls {
+		b.WriteString(c.ID + "\x00" + c.Name + "\x01")
+	}
+	if key := b.String(); key != ps.pendingKey || ps.pendingCalls.Load() == nil {
+		ps.pendingKey = key
+		ps.pendingCalls.Store(&calls)
+		if pr := &ps.prompt; pr.screen != "" && !pr.ghost {
+			if next := ps.readPrompt(pr.screen); !herdr.SamePrompt(pr.prompt, next) {
+				pr.prompt = next
+			}
+		}
+	}
+}
+
 // hdcPromptReread reads the screen and takes the question on it.
 func (a *App) hdcPromptReread(ctx context.Context, ps *hdcPaneSt, gen int) {
 	sel := ps.sel
@@ -247,7 +276,7 @@ func (a *App) hdcPromptReread(ctx context.Context, ps *hdcPaneSt, gen int) {
 	if err != nil {
 		return
 	}
-	next := herdr.ParsePrompt(herdr.PromptStripAnsi(text))
+	next := ps.readPrompt(text)
 	a.update(func() {
 		pr := &ps.prompt
 		if pr.gen != gen {
@@ -268,7 +297,7 @@ func (a *App) hdcPromptConfirm(ctx context.Context, ps *hdcPaneSt, gen int, seen
 	if err != nil {
 		return nil
 	}
-	now := herdr.ParsePrompt(herdr.PromptStripAnsi(text))
+	now := ps.readPrompt(text)
 	same := now != nil && herdr.IsSameQuestion(now, seen)
 	a.update(func() {
 		pr := &ps.prompt
@@ -456,7 +485,14 @@ func (a *App) hdcPromptBanner(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, on
 			if prompt != nil && prompt.Question != nil {
 				q = *prompt.Question
 			}
-			ui.Text(c, q).FontSize(13.5).LineHeight(1.4).TextColor(p.Foreground).Grow(1).MinWidth(0).TextAlign(ui.Start)
+			// The header (an AskUserQuestion's) over the question it tags.
+			ui.Column(c.Key("q")).Grow(1).MinWidth(0).Gap(1.625).Children(func() {
+				if prompt != nil && prompt.Header != nil {
+					ui.Text(c.Key("header"), *prompt.Header).FontSize(12).FontWeight(600).LineHeight(1.4).
+						TextColor(p.MutedForeground).SingleLine().Ellipsis("…").TextAlign(ui.Start)
+				}
+				ui.Text(c.Key("text"), q).FontSize(13.5).LineHeight(1.4).TextColor(p.Foreground).FillWidth().TextAlign(ui.Start)
+			})
 			if prompt != nil && prompt.Cancel {
 				if (ghostIcon{w: 19.5, radius: radiusMd, icon: 11.375, fg: p.MutedForeground.Alpha(.7), hoverFg: p.Foreground}).
 					build(c.Key("cancel"), p, hdciX, i18n.T("herdr.prompt.cancel", "Cancel (Esc)")).Clicked() {
@@ -547,7 +583,14 @@ func (a *App) hdcPromptOption(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, pr
 			}
 			pr.editFocus = focused
 		} else {
-			ui.Text(c, o.Label).FontSize(13.5).TextColor(fg).Grow(1).MinWidth(0).TextAlign(ui.Start)
+			// What the choice means, under it, from the transcript.
+			ui.Column(c.Key("label")).Grow(1).MinWidth(0).Gap(1.625).Children(func() {
+				ui.Text(c.Key("l"), o.Label).FontSize(13.5).TextColor(fg).FillWidth().TextAlign(ui.Start)
+				if o.Detail != "" {
+					ui.Text(c.Key("d"), o.Detail).FontSize(12).LineHeight(1.4).MaxLines(4).Ellipsis("…").
+						TextColor(p.MutedForeground).FillWidth().TextAlign(ui.Start)
+				}
+			})
 		}
 
 		if pr.chosen == o.Number {

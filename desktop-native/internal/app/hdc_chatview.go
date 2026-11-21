@@ -236,6 +236,10 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		bar = "working"
 	}
 
+	if bar == "prompt" {
+		hdcPendingCalls(ps, herdr.PendingCalls(all))
+	}
+
 	anchored := restart
 	if anchored != nil && (!anchored.Anchored || anchored.Finished.IsZero()) {
 		anchored = nil

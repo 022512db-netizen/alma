@@ -22,6 +22,9 @@ type PromptOption struct {
 	// drawn as ‹ Mixed ›). Only in a list without numbers.
 	Value  string `json:"value,omitempty"`
 	Cycles bool   `json:"cycles,omitempty"`
+	// Detail: what the choice means, from the agent's transcript (an
+	// AskUserQuestion option's description; AlignPrompt).
+	Detail string `json:"detail,omitempty"`
 }
 
 // PromptContext is what the question is about.
@@ -43,7 +46,9 @@ type PendingPrompt struct {
 	Question *string
 	Options  []PromptOption
 	Context  *PromptContext
-	Submit   *PromptSubmit
+	// Header: the short tag over the question (an AskUserQuestion's header).
+	Header *string
+	Submit *PromptSubmit
 	// Cursor: the row the cursor is on, -1 when unknown.
 	Cursor int
 	// Bare: the choices carry no numbers on screen (theirs are made up), so
@@ -130,7 +135,7 @@ func SamePrompt(a, b *PendingPrompt) bool {
 	jb, _ := json.Marshal(b.Context)
 	oa, _ := json.Marshal(a.Options)
 	ob, _ := json.Marshal(b.Options)
-	return IsSameQuestion(a, b) && a.Cursor == b.Cursor && string(ja) == string(jb) && string(oa) == string(ob)
+	return IsSameQuestion(a, b) && a.Cursor == b.Cursor && strPtrEq(a.Header, b.Header) && string(ja) == string(jb) && string(oa) == string(ob)
 }
 
 // MoveKeys is moveKeys.

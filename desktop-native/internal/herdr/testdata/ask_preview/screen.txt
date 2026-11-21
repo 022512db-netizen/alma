@@ -1,0 +1,38 @@
+⏺ Read(internal/skills/router.go)
+  ⎿  Read 212 lines
+
+⏺ The skill router serves one SKILL.md. Before I build code mode for it,
+  one choice is yours.
+
+⏺ Bash(git log --oneline -3)
+  ⎿  b855cfee9 redact: a file named like an address is not masked
+     88119d4f6 redact: Codex's tool server names go as written
+     ba319a758 gateway: the lone tool_choice none goes to Grok
+
+⏺ Update(docs/subsystems/skills.md)
+  ⎿  Added 4 lines
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☐ Skill code
+
+The skill router has no tools: it is one magpie-
+skills SKILL.md that lists each skill's path, and
+the agent reads the file it needs. So there are no
+tool calls to merge, as there were for the MCP
+router's run_code. What should "code mode"
+for the skill router do?
+
+❯ 1. Skills as functions (Recommended)         ┌──────────────────────────────────────────────────────┐
+  2. Read skills in run_code                   │ // skills/weekly-report/code.js                      │
+  3. One-step skill load                       │ export default async ({ repo }) => {                 │
+  4. Type something.                           │   const prs = await tools.github__list_prs({ repo }) │
+                                               │   return prs.filter(p => p.merged).map(p => p.title) │
+  5. Chat about this                           │ }                                                    │
+                                               │                                                      │
+                                               │ // in run_code:                                      │
+                                               │ return await skills.weekly_report({ repo: "x/y" })   │
+                                               └──────────────────────────────────────────────────────┘
+
+Notes: press n to add notes
+
+Enter to select · ↑/↓ to navigate · n to add notes · Esc to cancel
