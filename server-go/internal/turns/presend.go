@@ -13,8 +13,9 @@ package turns
 // order: context_compaction_started, the rows' broadcasts (Node's, pushed:
 // they are enriched there), context_compacted, then the isGenerating/model
 // write and its thread_generating. The state Node keeps in memory rides
-// back on the turn's trace (Presend), as R5's systemHash does: Node's
-// tables stay the only place it is read.
+// back on the turn's first frame to Node (Presend: a row op, a trace, the
+// history conversion or the finish), as R5's systemHash rides on the step
+// trace: Node's tables stay the only place it is read, and it costs no call.
 //
 // Anything the runner would not do the same before a side effect (a value
 // the decision reads differently, a summary model it cannot build) hands
@@ -203,13 +204,10 @@ func (t *turn) presendInGo(raw json.RawMessage) error {
 			return err
 		}
 	}
-	// Node's tables, before the history is converted (a conversion Node
-	// makes reads the compacted messages).
-	tctx, cancel := context.WithTimeout(ctx, bridgeCallTimeout)
-	defer cancel()
-	if err := t.r.Bridge.TurnTrace(tctx, nodebridge.TurnTraceRequest{TurnID: p.TurnID, Presend: json.RawMessage(jsonx.Marshal(state))}); err != nil {
-		return errors.New("presend trace: " + err.Error())
-	}
+	// Node's tables ride on the turn's first frame to Node (a row op, a
+	// trace, the history conversion Node makes — which reads the compacted
+	// messages — or the finish): nothing in Node reads them before.
+	t.setPresendState(json.RawMessage(jsonx.Marshal(state)))
 	log.Printf("[turns] go turn %s: pre-send compaction in Go (compact=%v)", p.TurnID, d.ShouldCompact)
 	return nil
 }
@@ -651,6 +649,54 @@ func (t *turn) presendInNode() error {
 		}
 	}
 	return t.presendMessages(hist, msgs, sigs)
+}
+
+// setPresendState keeps the state for the turn's next frame to Node.
+func (t *turn) setPresendState(state json.RawMessage) {
+	t.presendMu.Lock()
+	t.presendState = state
+	t.presendMu.Unlock()
+}
+
+// takePresendState is the state, once: the frame that takes it carries it.
+func (t *turn) takePresendState() json.RawMessage {
+	t.presendMu.Lock()
+	defer t.presendMu.Unlock()
+	s := t.presendState
+	t.presendState = nil
+	return s
+}
+
+// restorePresendState puts back the state of a frame that did not reach Node.
+func (t *turn) restorePresendState(state json.RawMessage) {
+	if len(state) == 0 {
+		return
+	}
+	t.presendMu.Lock()
+	if t.presendState == nil {
+		t.presendState = state
+	}
+	t.presendMu.Unlock()
+}
+
+// presendCarrier hands Node the pre-send state with the history
+// conversion it makes (applyHistoryInGo's fallback).
+type presendCarrier struct {
+	Bridge
+	t *turn
+}
+
+func (c presendCarrier) TurnHistoryNode(ctx context.Context, req nodebridge.TurnHistoryNodeRequest) (*nodebridge.TurnHistoryNodeResponse, error) {
+	hb, ok := c.Bridge.(historyNodeBridge)
+	if !ok {
+		return nil, errors.New("no Node conversion")
+	}
+	req.Presend = c.t.takePresendState()
+	resp, err := hb.TurnHistoryNode(ctx, req)
+	if err != nil {
+		c.t.restorePresendState(req.Presend)
+	}
+	return resp, err
 }
 
 func orUnknown(s string) string {

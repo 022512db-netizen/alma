@@ -28,6 +28,9 @@ func (t *turn) finishPush() bool {
 
 // turnFinish is the turn's /turn/finish, or its push.
 func (t *turn) turnFinish(ctx context.Context, req nodebridge.TurnFinishRequest) (*nodebridge.TurnFinishResponse, error) {
+	// A turn that sent Node nothing since its pre-send compaction (no row,
+	// no trace) hands the state over here.
+	req.Presend = t.takePresendState()
 	if !t.finishPush() {
 		return t.r.Bridge.TurnFinish(ctx, req)
 	}

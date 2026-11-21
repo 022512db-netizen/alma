@@ -1755,6 +1755,8 @@ export class GoTurnBridge {
         if (!isRecord(body) || typeof body.turnId !== 'string') return { status: 400, body: { error: 'turnId is required' } };
         const bt = this.turns.get(body.turnId);
         if (!bt) return { status: 404, body: { error: 'unknown turn' } };
+        const presendRefused = this.applyPresend(bt, body);
+        if (presendRefused) return presendRefused;
         const convert = bt.prepared.convertHistoryInNode;
         if (!convert) return { status: 409, body: { error: 'no deferred history' } };
         this.touch(bt);
@@ -1884,6 +1886,21 @@ export class GoTurnBridge {
     }
 
     /**
+     * go-bridge(turnpresend), request build R7a: what Go's pre-send
+     * compaction left — Node's tables (the wire ratio, the thrash phase, the
+     * unbound thinking) and the prepared request — on the turn's first frame
+     * after it (a row op, a trace, the history conversion, the finish),
+     * before that frame is handled: nothing of the turn reads them earlier.
+     */
+    private applyPresend(bt: BridgedTurn, body: Record<string, unknown>): BridgeResponse | undefined {
+        if (!isRecord(body.presend)) return undefined;
+        if (!bt.prepared.applyPresendFromGo) return { status: 409, body: { error: 'the turn has no pre-send compaction in Go' } };
+        bt.prepared.applyPresendFromGo(bt.prepared, body.presend);
+        bt.insertOptions = bt.prepared.insertOptions as Record<string, unknown> | undefined;
+        return undefined;
+    }
+
+    /**
      * B4: streamTurn's onStepEnd / onError for one Go step or stream error, as it
      * happens, so a stopped or timed-out turn keeps its steps. Accepted after an
      * abort while the turn is still known (Node's own steps also land before
@@ -1893,16 +1910,8 @@ export class GoTurnBridge {
         if (!isRecord(body) || typeof body.turnId !== 'string') return { status: 400, body: { error: 'turnId is required' } };
         const bt = this.turns.get(body.turnId);
         if (!bt) return { status: 404, body: { error: 'unknown turn' } };
-        // go-bridge(turnpresend), request build R7a: what Go's pre-send
-        // compaction left — Node's tables (the wire ratio, the thrash phase,
-        // the unbound thinking) and the prepared request — before anything
-        // else of the turn (no row exists yet).
-        if (isRecord(body.presend)) {
-            if (!bt.prepared.applyPresendFromGo) return { status: 409, body: { error: 'the turn has no pre-send compaction in Go' } };
-            bt.prepared.applyPresendFromGo(bt.prepared, body.presend);
-            bt.insertOptions = bt.prepared.insertOptions as Record<string, unknown> | undefined;
-            return { status: 200, body: { ok: true } };
-        }
+        const presendRefused = this.applyPresend(bt, body);
+        if (presendRefused) return presendRefused;
         const storageId = (typeof body.messageStorageId === 'string' && body.messageStorageId) || bt.attempt.messageStorageId;
         if (!storageId) return { status: 200, body: { ok: false } };
         if (isRecord(body.step)) {
@@ -1950,6 +1959,8 @@ export class GoTurnBridge {
         if (!isRecord(body.outcome) && body.error === undefined) return { status: 400, body: { error: 'outcome or error is required' } };
         const bt = this.turns.get(body.turnId);
         if (!bt) return { status: 404, body: { error: 'unknown turn' } };
+        const presendRefused = this.applyPresend(bt, body);
+        if (presendRefused) return presendRefused;
         // Lifecycle slice C: Go wrote the finalize and held its window until
         // now; from here to the end of finalizeTurn's broadcasts the window's
         // tail is Node's (finishTurn drops the turn, so no stop gate would ask).
@@ -2503,6 +2514,8 @@ export class GoTurnBridge {
         }
         const bt = this.turns.get(body.turnId);
         if (!bt) return { status: 404, body: { error: 'unknown turn' } };
+        const presendRefused = this.applyPresend(bt, body);
+        if (presendRefused) return presendRefused;
         const op = body.op as GoRowWireOp;
         if (bt.aborted && !ROW_OPS_AFTER_ABORT.has(op)) return { status: 200, body: { aborted: true } };
         if (op === 'touch') {

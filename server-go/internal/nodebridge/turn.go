@@ -579,7 +579,9 @@ type TurnTraceRequest struct {
 	RawError json.RawMessage `json:"rawError,omitempty"`
 	// Presend (request build R7a): the runner's pre-send compaction state
 	// for Node's tables (the wire ratio, the thrash phase, the signatures it
-	// invalidated) and the compacted messages, posted before the first step.
+	// invalidated) and the compacted messages. It rides on the turn's first
+	// frame to Node after the compaction — a row op, a trace, the history
+	// conversion or the finish — never a call of its own.
 	Presend json.RawMessage `json:"presend,omitempty"`
 	// Step is omitted for an error-only post.
 }
@@ -692,9 +694,12 @@ type TurnError struct {
 
 // TurnFinishRequest ends a Go-owned turn: exactly one of Outcome or Error.
 type TurnFinishRequest struct {
-	TurnID  string       `json:"turnId"`
-	Outcome *TurnOutcome `json:"outcome,omitempty"`
-	Error   *TurnError   `json:"error,omitempty"`
+	TurnID string `json:"turnId"`
+	// Presend (request build R7a): the pre-send compaction's state, when no
+	// earlier frame of the turn carried it (TurnTraceRequest.Presend).
+	Presend json.RawMessage `json:"presend,omitempty"`
+	Outcome *TurnOutcome    `json:"outcome,omitempty"`
+	Error   *TurnError      `json:"error,omitempty"`
 	// CapturedError (B3) is the turn's last stream error even when the turn
 	// produced output (finalize ends such a turn as generation_error).
 	CapturedError *TurnError `json:"capturedError,omitempty"`
@@ -793,8 +798,11 @@ const (
 
 // TurnRowRequest is one assistant-row operation of a Go-driven turn.
 type TurnRowRequest struct {
-	TurnID         string          `json:"turnId"`
-	Op             string          `json:"op"`
+	TurnID string `json:"turnId"`
+	Op     string `json:"op"`
+	// Presend (request build R7a): the pre-send compaction's state, on the
+	// turn's first frame to Node (TurnTraceRequest.Presend).
+	Presend        json.RawMessage `json:"presend,omitempty"`
 	Message        json.RawMessage `json:"message,omitempty"` // UIMessage
 	ReasoningEnded bool            `json:"reasoningEnded,omitempty"`
 }
@@ -1451,6 +1459,9 @@ type ThinkingLedgerEntries struct {
 // conversion of a history it left to Go (request build R4).
 type TurnHistoryNodeRequest struct {
 	TurnID string `json:"turnId"`
+	// Presend (request build R7a): the pre-send compaction's state, which
+	// Node applies before it converts (TurnTraceRequest.Presend).
+	Presend json.RawMessage `json:"presend,omitempty"`
 }
 
 // TurnHistoryNodeResponse carries the converted messages as prepare would

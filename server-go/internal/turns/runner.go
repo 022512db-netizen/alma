@@ -743,6 +743,10 @@ type turn struct {
 	// trace (turn-trace): the op Go starts, steps and finalizes when the
 	// begin answer said traceByGo (trace.go); nil: Node's.
 	trace *opTrace
+	// presendState (request build R7a): the pre-send compaction's state for
+	// Node's tables, carried by the turn's first frame to Node (presend.go).
+	presendMu    sync.Mutex
+	presendState json.RawMessage
 }
 
 func (t *turn) abort() {
@@ -921,7 +925,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 	}
 	if len(p.HistoryInGo) > 0 {
 		// go-bridge(turnhistory), request build R4: prepare's history conversion.
-		if err := applyHistoryInGo(t.ctx, t.r.Bridge, p); err != nil {
+		if err := applyHistoryInGo(t.ctx, presendCarrier{t.r.Bridge, t}, p); err != nil {
 			return nil, &nodebridge.TurnError{Message: err.Error(), Name: "Error"}
 		}
 	}
@@ -2493,7 +2497,9 @@ func (t *turn) recordTraceStep(s *ai.StepResult) {
 	if len(sigs) > 0 {
 		req.SystemHash = t.p.SystemHashInGo
 	}
+	req.Presend = t.takePresendState()
 	if err := t.r.Bridge.TurnTrace(ctx, req); err != nil {
+		t.restorePresendState(req.Presend)
 		log.Printf("[turns] turn %s: trace step: %v", t.p.TurnID, err)
 	}
 }
@@ -2527,7 +2533,9 @@ func (t *turn) onStreamError(err any) {
 			req.RawError = b
 		}
 	}
+	req.Presend = t.takePresendState()
 	if e := t.r.Bridge.TurnTrace(ctx, req); e != nil {
+		t.restorePresendState(req.Presend)
 		log.Printf("[turns] turn %s: trace error: %v", t.p.TurnID, e)
 	}
 }

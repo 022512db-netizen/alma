@@ -140,3 +140,28 @@ func TestPresendChildEnv(t *testing.T) {
 		t.Fatalf("no Go turns: env %v", env)
 	}
 }
+
+// TestPresendStateRidesOnce: the pre-send state goes on one frame only, and
+// a frame that did not reach Node hands it to the next.
+func TestPresendStateRidesOnce(t *testing.T) {
+	tn := &turn{}
+	if s := tn.takePresendState(); s != nil {
+		t.Fatalf("empty turn: %s", s)
+	}
+	tn.setPresendState([]byte(`{"thrash":"delete"}`))
+	first := tn.takePresendState()
+	if string(first) != `{"thrash":"delete"}` {
+		t.Fatalf("first take: %s", first)
+	}
+	if s := tn.takePresendState(); s != nil {
+		t.Fatalf("second take: %s", s)
+	}
+	tn.restorePresendState(first)
+	if s := tn.takePresendState(); string(s) != `{"thrash":"delete"}` {
+		t.Fatalf("after a failed frame: %s", s)
+	}
+	tn.restorePresendState(nil)
+	if s := tn.takePresendState(); s != nil {
+		t.Fatalf("restoring nothing: %s", s)
+	}
+}

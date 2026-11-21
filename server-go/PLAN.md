@@ -15891,3 +15891,38 @@ mode on mac1 and on WSL.
   unwritable folder with Node down, not registered without the push);
   `electron/herdr/pins.test.ts`, `electron/go-pins-bridge.test.ts`;
   contract `TestCtHerdrPins` (the routes and the socket message).
+
+### R7a follow-up: the pre-send state rides on the turn's first frame (2026-11-21, Node d905fd8a0)
+
+- **Shape.** The runner no longer posts its own `/turn/trace` with
+  `presend`. It keeps the state on the turn (`setPresendState`) and the
+  turn's first frame to Node after the compaction carries it, once
+  (`takePresendState`; a frame that fails puts it back): the row op (push
+  or `/turn/row` — the first row needs the recomputed insert options, the
+  indicator being the new parent), a step/error trace, the R4 fallback
+  `/turn/history-node` (Node converts the compacted messages; the
+  `presendCarrier` wrapper adds it), or the finish (a turn that wrote no
+  row). Node's `GoTurnBridge.applyPresend` applies it at the head of `row`,
+  `trace`, `historyNode` and `finish`, then handles the frame as before.
+  Nothing of the turn reads Node's tables between the compaction and that
+  frame: step compaction never runs at step 0 of a turn's first call
+  (`midTurnCompaction.due`), steering is read after a step, and tool calls
+  open a row first. The one wider window: a manual compaction or the
+  context gauge between the compaction and the first token reads the wire
+  ratio of before (it was already racy against the trace).
+- **Kill switch** unchanged (`ALMA_NODE_GEN_PRESEND_COMPACT=1`, OWNER,
+  REGISTRY): no pre-send state at all.
+- **Unit.** `TestPresendStateRidesOnce`.
+- **Contract.** `r7a-presend.golden.txt` byte-identical in go mode and with
+  the kill switch (WSL). Sabotage (`takePresendState` always empty: Node
+  never gets the state) fails TestCtTurnPresendCompaction on the golden.
+- **Validation** (WSL, the wide set + Compact* + R7a, 0 DISAGREES in every
+  mode): go 91/91 (341 pre-send compactions in Go), go2 91/91 (340), go3
+  91/91 (342), go-proxy 90/90, the kill switch 91/91, OWNER 91/91.
+  Go→Node calls: go 528 / 528 / 529 (R7a: 870–871; the kill switch 531;
+  no `/turn/trace` with `presend` left — the 64 traces are steps with
+  signatures), go-proxy 1, OWNER 2596. Node→Go calls: go 6206 / 6190 /
+  6222 (R7a 6206–6238), the kill switch 6570, go-proxy 4321, OWNER 7544.
+  vet, -race on turns/nodebridge/threadshttp/threads/server, vitest
+  (go-turn-bridge, generation-registry, threadStateLedger, 177) and tsc
+  (148) green.
