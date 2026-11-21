@@ -74,6 +74,7 @@ import type {
     TurnErrorEndByGo,
 } from './chat-turn-context';
 import { countCjkChars, estimateTokensFromText } from './token-counter';
+import type { ThinkingLedgerEntries } from './thinkingBinding';
 import { compactionArchiveEnabled, compactionArchiveRoot } from './compaction-archive';
 import { sendsNativeToolResultImages } from './context-compactor';
 import { generationId, isGoGid } from './generation-registry';
@@ -157,9 +158,10 @@ export interface GoTurnHost {
     recordTraceSteps?(messageStorageId: string, steps: unknown[]): void;
     /**
      * B4: the rest of streamTurn's onStepEnd for one live step: the thinking
-     * signatures it produced, bound to this turn's system prompt.
+     * signatures it produced, bound to this turn's system prompt (R5:
+     * `systemHash` is Go's hash of the prompt it sent, when Go appended its tail).
      */
-    recordStepSignatures?(prepared: PreparedTurnRequest, signatures: string[]): void;
+    recordStepSignatures?(prepared: PreparedTurnRequest, signatures: string[], systemHash?: string): void;
     /**
      * B4: streamTurn's onError bookkeeping (recordRejection, agentTracingService.recordError).
      * `error` is what streamTurn's onError saw: the rebuilt Error, or a provider's
@@ -390,6 +392,11 @@ export interface GoStreamSettings {
     overflowDir: string;
     /** B4: history signatures thinkingBindingLedger calls stale for this turn's system prompt. */
     staleThinkingSignatures?: string[];
+    /**
+     * R5: with the system prompt's tail Go's, the ledger's entries for the
+     * history's signatures; Go hashes the final prompt and picks the stale ones.
+     */
+    thinkingLedger?: ThinkingLedgerEntries;
     /** B4: turn.thinkingDisabledForGeneration at handoff. */
     thinkingDisabled?: boolean;
 }
@@ -1073,6 +1080,8 @@ function preparedForWire(prepared: PreparedTurnRequest, perfOffsetMs: number, ap
         // go-bridge(turnhistory), request build R4: Go converts the history from
         // turn-history.ts's bridge body (modelMessages is [] until then).
         ...(prepared.historyInGo ? { historyInGo: prepared.historyInGo } : {}),
+        // go-bridge(turnsystemtail), request build R5: Go appends the system prompt's tail.
+        ...(prepared.systemTailInGo ? { systemTailInGo: prepared.systemTailInGo } : {}),
         // go-bridge(turns) B6: the openrouter model setting and whether mid-turn compaction can run.
         disableParallelToolCalls: prepared.disableParallelToolCalls === true,
         hasSummaryModel: !!prepared.summaryAiModel,
@@ -1762,6 +1771,11 @@ export class GoTurnBridge {
             if (typeof body.wireSafe === 'boolean') bt.prepared.useWireSafeBinaryCompactionEstimate = body.wireSafe;
             else if (bt.prepared.resolveAiModel) bt.prepared.useWireSafeBinaryCompactionEstimate = !sendsNativeToolResultImages(await bt.prepared.resolveAiModel());
         }
+        // R5: the system prompt Go sends, the tail it appended included.
+        if (bt.prepared.systemTailInGo && typeof body.systemPrompt === 'string') {
+            bt.prepared.systemPrompt = body.systemPrompt;
+            bt.prepared.systemTailInGo = undefined;
+        }
         const w = body.state;
         const state: StepCompactionState = {
             lastCompactionStep: typeof w.lastCompactionStep === 'number' ? w.lastCompactionStep : -Infinity,
@@ -1882,7 +1896,8 @@ export class GoTurnBridge {
         }
         if (Array.isArray(body.signatures)) {
             const signatures = body.signatures.filter((s): s is string => typeof s === 'string' && s !== '');
-            if (signatures.length > 0) this.host.recordStepSignatures?.(bt.prepared, signatures);
+            const systemHash = typeof body.systemHash === 'string' && body.systemHash ? body.systemHash : undefined;
+            if (signatures.length > 0) this.host.recordStepSignatures?.(bt.prepared, signatures, systemHash);
         }
         if (body.error != null) {
             try {

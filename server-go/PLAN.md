@@ -15617,3 +15617,60 @@ mode on mac1 and on WSL.
 - **S4d** (history read + compaction view + `thread_updated`) stays with
   the composed Go prepare: `turn.messages` feeds the analyses, the
   willSend hook and pre-send compaction, all still in Node's prepare.
+
+### R5: a Go turn's system prompt tail is appended by Go's runner (2026-11-21, Node 99d003f64)
+
+- **Plan.** The system prompt has a head (the base prompt, skills, memory,
+  workspace sections) and a tail (the activity recorder's capability hint,
+  the QuickChat Hummingbird guidance). Node reads the head before the tail
+  is added: the pre-send compaction estimate and its `systemPromptTokens`,
+  the willSend hook. The head moves with R7 / the composed Go prepare; R5
+  moves the tail, and everything that reads the *final* prompt:
+  - the compaction overhead (`CompactOverhead.SystemPromptTokens`), and
+    the prompt Node's `prepareStepCompaction` prices for a step
+    (`/turn/compact` carries `systemPrompt`);
+  - the thinking-binding ledger (thinkingBinding.ts): a step's signatures
+    are bound to `hashSystemPrompt(final prompt)`, and the history's
+    signatures are stale when invalidated or bound to another hash.
+- **Shape.** Go sets `ALMA_GO_TURN_SYSTEM_PROMPT_IN_RUNNER=1` in Node's env
+  (`turns.SystemPromptInRunnerChildEnv`). A goDriven prepare whose cache
+  markers are Go's (`promptCacheInGo`) and whose prompt is well-formed
+  UTF-16 (so Go's UTF-8 copy hashes the same bytes) leaves the tail out and
+  sends `systemTailInGo: {activity, quickChat}`. `streamSettings` then
+  sends `thinkingLedger: {invalid, recorded}` (the ledger's entries for the
+  history's signatures, `ThinkingBindingLedger.entries`) instead of
+  `staleThinkingSignatures`.
+- **Runner.** `applySystemTailInGo` (after R2's max-output apply, before
+  anything reads the prompt): appends `"\n\n" + activityhint.Capability()`
+  and `HummingbirdGuidance`, recomputes the overhead estimate, hashes the
+  final prompt (`SystemHashInGo`), and works the stale set out from the
+  ledger entries. Each step trace with signatures carries `systemHash`
+  (Node's `recordStepSignatures` binds to it); each `/turn/compact`
+  carries the final `systemPrompt` (Node sets `bt.prepared.systemPrompt`).
+  The hint's text moved to the leaf package `internal/activity/activityhint`
+  (turns → activity → toolgen → turns was a cycle).
+- **Node streams the prepare.** `applyDeferredSystemTail` appends the tail
+  in `streamTurn` right after `applyDeferredHistory`.
+- **Kill switch** `ALMA_NODE_GEN_SYSTEM_PROMPT=1` (or OWNER / REGISTRY).
+- **Unit.** `TestHashSystemPrompt` (Node's sha256[:16]),
+  `TestApplySystemTailInGo` (each tail combination, hash, overhead),
+  `TestApplySystemTailInGoLedger`, `TestSystemPromptInRunnerChildEnv`.
+- **Contract.** `TestCtTurnSystemTail` (`turn-system-tail.golden.txt`,
+  recorded twice in node mode on WSL, identical): three anthropic turns on
+  one thread — the first thinks, the second replays its thinking block
+  (bound to the same prompt), the third comes from QuickChat (the
+  Hummingbird tail; another prompt, so the block is dropped as stale). The
+  golden holds each request's tail and history thinking blocks; go mode
+  asserts the runner appended the tail on every turn. The contract server
+  has no activity store, so the activity hint is not in the golden; its
+  text is Go's already (go-bridge(turnactivity) serves Node the same
+  `CapabilityHint`), and the unit test covers its placement.
+- **Validation** (WSL, the wide set + TestChatTurnAnthropicProvider, 0
+  DISAGREES in every mode): go 87/87 (328 tails appended in Go, 505 bridge
+  calls), go2 87/87 (327, 506), go3 87/87 (327, 503), go-proxy 86/86
+  (0, 1), the kill switch ALMA_NODE_GEN_SYSTEM_PROMPT=1 87/87 (0, 502),
+  OWNER 87/87 (0, 2457). The tail adds no bridge call (the ledger rides
+  on the prepare and the trace). Sabotage (the runner skips the QuickChat
+  tail) fails TestCtTurnSystemTail on the golden. -race on
+  turns/nodebridge/server, vitest (go-turn-bridge, generation-registry,
+  threadStateLedger, 177) and tsc (148) green.

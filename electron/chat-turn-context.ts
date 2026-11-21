@@ -38,6 +38,14 @@ import type { Provider } from './database-sqlite';
 import type { FrontAppContext, TraversalResult } from './services/focusedWindowProbe';
 import type { TurnMaxOutputTokensRequest } from './turn-max-output-tokens';
 import type { TurnHistoryWire } from './turn-history';
+
+/** go-bridge(turnsystemtail), request build R5: the sections at the end of a turn's system prompt. */
+export interface TurnSystemTail {
+    /** The activity recorder's capability hint (the store exists, the recorder is not switched off). */
+    activity: boolean;
+    /** The QuickChat Hummingbird guidance. */
+    quickChat: boolean;
+}
 import type { TurnProviderOptionsRequest } from './turn-provider-options';
 
 /** The options of one `generateChatResponse` call. */
@@ -276,6 +284,11 @@ export interface PreparedTurnRequest {
      */
     historyInGo?: TurnHistoryWire;
     convertHistoryInNode?: () => Promise<ModelMessage[]>;
+    /**
+     * go-bridge(turnsystemtail), request build R5: prepare left the system
+     * prompt's tail to Go's runner — `systemPrompt` stops before it.
+     */
+    systemTailInGo?: TurnSystemTail;
     isGeminiTextModel: boolean;
     completionRecovery: CompletionRecovery;
     hasCalledOtherToolsInSession: boolean;

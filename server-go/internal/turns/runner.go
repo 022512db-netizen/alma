@@ -495,6 +495,10 @@ func (r *Runner) Run(raw json.RawMessage) {
 		// go-bridge(turnmaxout), request build R2: prepare's maxOutputTokens block.
 		err = applyMaxOutputTokensInGo(&p)
 	}
+	if err == nil && p.SystemTailInGo != nil {
+		// go-bridge(turnsystemtail), request build R5: the system prompt's tail.
+		applySystemTailInGo(&p)
+	}
 	if err != nil || p.TurnID == "" {
 		log.Printf("[turns] bad turn_run: %v", err)
 		if p.TurnID != "" {
@@ -2471,7 +2475,11 @@ func (t *turn) recordTraceStep(s *ai.StepResult) {
 		}
 		step = nil
 	}
-	if err := t.r.Bridge.TurnTrace(ctx, nodebridge.TurnTraceRequest{TurnID: t.p.TurnID, Step: step, MessageStorageID: t.storageID, Signatures: sigs}); err != nil {
+	req := nodebridge.TurnTraceRequest{TurnID: t.p.TurnID, Step: step, MessageStorageID: t.storageID, Signatures: sigs}
+	if len(sigs) > 0 {
+		req.SystemHash = t.p.SystemHashInGo
+	}
+	if err := t.r.Bridge.TurnTrace(ctx, req); err != nil {
 		log.Printf("[turns] turn %s: trace step: %v", t.p.TurnID, err)
 	}
 }

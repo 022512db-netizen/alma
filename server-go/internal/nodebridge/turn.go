@@ -428,6 +428,18 @@ type TurnPrepareResponse struct {
 	// HistoryModelCount: the runner converted the history (or had Node
 	// convert it); mid-turn compaction counts the turn's history with it.
 	HistoryModelCount *int `json:"-"`
+	// SystemTailInGo (go-bridge(turnsystemtail), request build R5): prepare
+	// left the end of the system prompt (the activity capability hint, the
+	// QuickChat Hummingbird guidance) to Go; SystemPrompt stops before it.
+	SystemTailInGo *TurnSystemTail `json:"systemTailInGo,omitempty"`
+	// ThinkingLedger (R5): with the tail Go's, Node's thinkingBindingLedger
+	// entries for the history's signatures; the runner hashes the final
+	// prompt and works StaleThinkingSignatures out from them.
+	ThinkingLedger *ThinkingLedgerEntries `json:"thinkingLedger,omitempty"`
+	// SystemHashInGo: hashSystemPrompt of the prompt the runner completed
+	// (set by the runner, never on the wire); Node binds this turn's
+	// thinking signatures to it.
+	SystemHashInGo string `json:"-"`
 	// DisableParallelToolCalls is prepare's openrouter rule (B6): getAIModel
 	// passes parallelToolCalls:false to the openrouter model when set.
 	DisableParallelToolCalls bool `json:"disableParallelToolCalls,omitempty"`
@@ -542,6 +554,9 @@ type TurnTraceRequest struct {
 	MessageStorageID string `json:"messageStorageId,omitempty"`
 	// Signatures: the step's thinking signatures, for thinkingBindingLedger.
 	Signatures []string `json:"signatures,omitempty"`
+	// SystemHash (request build R5): the hash they are bound to, when the
+	// runner completed the system prompt.
+	SystemHash string `json:"systemHash,omitempty"`
 	// Error: streamTurn's onError (recordRejection + recordError).
 	Error *TurnError `json:"error,omitempty"`
 	// ErrorTraced: Go wrote recordError's row half (the op's error name and
@@ -1399,6 +1414,22 @@ type TurnCompactRequest struct {
 	// runner converted has this many model messages (Node's prepared
 	// modelMessages is []).
 	TurnHistoryModelCount *int `json:"turnHistoryModelCount,omitempty"`
+	// SystemPrompt (go-bridge(turnsystemtail), request build R5): the
+	// system prompt the runner completed, for Node's estimate.
+	SystemPrompt *string `json:"systemPrompt,omitempty"`
+}
+
+// TurnSystemTail is chat-turn-context.ts's TurnSystemTail (request build R5).
+type TurnSystemTail struct {
+	Activity  bool `json:"activity"`
+	QuickChat bool `json:"quickChat"`
+}
+
+// ThinkingLedgerEntries is thinkingBinding.ts's ThinkingLedgerEntries: a
+// signature is stale when it is Invalid, or Recorded under another hash.
+type ThinkingLedgerEntries struct {
+	Invalid  []string          `json:"invalid"`
+	Recorded map[string]string `json:"recorded"`
 }
 
 // TurnHistoryNodeRequest is POST /__alma_go/turn/history-node: prepare's own

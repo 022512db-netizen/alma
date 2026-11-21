@@ -48,6 +48,12 @@ export function parseRejectedBlockCoordinate(text: string): { messageIndex: numb
     return match ? { messageIndex: Number(match[1]), contentIndex: Number(match[2]) } : null;
 }
 
+/** ThinkingBindingLedger.entries: isStale's inputs for a set of signatures. */
+export interface ThinkingLedgerEntries {
+    invalid: string[];
+    recorded: Record<string, string>;
+}
+
 export function hashSystemPrompt(system: string): string {
     return createHash('sha256').update(system).digest('hex').slice(0, 16);
 }
@@ -142,6 +148,21 @@ export class ThinkingBindingLedger {
         if (this.invalid.has(signature)) return true;
         const recorded = this.systemBySignature.get(signature);
         return recorded !== undefined && recorded !== systemHash;
+    }
+
+    /**
+     * What isStale reads for these signatures, for a caller that hashes the
+     * system prompt elsewhere (go-bridge(turnsystemtail), request build R5):
+     * a signature is stale when it is `invalid`, or `recorded` under another hash.
+     */
+    entries(signatures: Iterable<string>): ThinkingLedgerEntries {
+        const out: ThinkingLedgerEntries = { invalid: [], recorded: Object.create(null) as Record<string, string> };
+        for (const signature of signatures) {
+            if (this.invalid.has(signature)) out.invalid.push(signature);
+            const recorded = this.systemBySignature.get(signature);
+            if (recorded !== undefined) out.recorded[signature] = recorded;
+        }
+        return out;
     }
 }
 

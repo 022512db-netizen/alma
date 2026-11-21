@@ -317,6 +317,8 @@ func New(cfg Config) *Server {
 	// request build R3: Go's runner works out a Go turn's provider options and effort.
 	cfg.Child.Env = turns.ProviderOptionsInRunnerChildEnv(cfg.Child.Env, s.goTurns)
 	cfg.Child.Env = turns.HistoryInRunnerChildEnv(cfg.Child.Env, s.goTurns)
+	// request build R5: Go's runner completes a Go turn's system prompt (its tail).
+	cfg.Child.Env = turns.SystemPromptInRunnerChildEnv(cfg.Child.Env, s.goTurns)
 	cfg.Child.Env = acpChildEnv(cfg.Child.Env, s.Registry, s.goTurns, cfg.PublicPort) // B102
 	cfg.Child.Env = subagentChildEnv(cfg.Child.Env, s.goTurns, cfg.PublicPort)
 	cfg.Child.Env = turns.CompactManualChildEnv(cfg.Child.Env, s.goTurns, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort)) // C6

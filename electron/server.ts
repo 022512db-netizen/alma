@@ -482,6 +482,7 @@ import type {
     TurnContext,
     TurnInsertOptions,
     TurnPerf,
+    TurnSystemTail,
 } from './chat-turn-context';
 import {
     THINKING_BINDING_REJECTED,
@@ -2095,6 +2096,18 @@ const applyDeferredHistory = async (prepared: PreparedTurnRequest): Promise<Prep
 };
 
 /**
+ * go-bridge(turnsystemtail), request build R5: Node runs a prepare that left
+ * its system prompt tail to Go — appended now, as prepare appends it.
+ */
+const applyDeferredSystemTail = async (prepared: PreparedTurnRequest): Promise<PreparedTurnRequest> => {
+    const tail = prepared.systemTailInGo!;
+    let systemPrompt = prepared.systemPrompt;
+    if (tail.activity) systemPrompt = `${systemPrompt}\n\n${renderCapabilityHint()}`;
+    if (tail.quickChat) systemPrompt += await hummingbirdGuidance();
+    return { ...prepared, systemPrompt, systemTailInGo: undefined };
+};
+
+/**
  * go-bridge(turnprovideropts), request build R3: Node runs a prepare that left
  * its provider options to Go — worked out (and logged) now from the same
  * inputs, and the prepared messages stripped as prepare strips them.
@@ -3435,6 +3448,12 @@ delete process.env.ALMA_GO_TURN_PROVIDER_OPTIONS_IN_RUNNER;
 // converted by Go's runner from the UI messages prepare would have converted.
 const GO_TURN_HISTORY_IN_RUNNER = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_HISTORY_IN_RUNNER === '1';
 delete process.env.ALMA_GO_TURN_HISTORY_IN_RUNNER;
+// go-bridge(turnsystemtail), request build R5: a Go-driven turn's system prompt
+// tail (the activity capability hint, the QuickChat Hummingbird guidance) is
+// appended by Go's runner, which also hashes the final prompt for the
+// thinking-binding ledger (turns/systemtail.go).
+const GO_TURN_SYSTEM_PROMPT_IN_RUNNER = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_SYSTEM_PROMPT_IN_RUNNER === '1';
+delete process.env.ALMA_GO_TURN_SYSTEM_PROMPT_IN_RUNNER;
 // go-bridge(turnaimodel): a Go-driven turn's AI model instance is built by Go alone (turns/aimodel.go).
 const GO_TURN_AI_MODEL = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_AI_MODEL === '1';
 delete process.env.ALMA_GO_TURN_AI_MODEL;
@@ -17536,8 +17555,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 for (const step of steps) agentTracingService.recordStep(messageStorageId, step);
             },
             // go-bridge(turns): B4 — the rest of streamTurn's onStepEnd / onError / onAbort for Go steps.
-            recordStepSignatures: (prepared, signatures) => {
-                const turnSystemHash = hashSystemPrompt(prepared.systemPrompt);
+            recordStepSignatures: (prepared, signatures, systemHash) => {
+                // R5: Go hashed the prompt it sent when it appended the tail.
+                const turnSystemHash = systemHash ?? hashSystemPrompt(prepared.systemPrompt);
                 for (const signature of signatures) thinkingBindingLedger.record(signature, turnSystemHash);
             },
             recordStreamError: (messageStorageId, prepared, error, errorTraced) => {
@@ -17710,15 +17730,20 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             // go-bridge(turns): B4 — prepareStep's dropUnboundThinking reads the
             // ledger; Go gets its verdict on the handed-off history (blocks the
             // turn itself produces are bound to this system prompt).
-            staleThinkingSignatures: (() => {
-                const turnSystemHash = hashSystemPrompt(prepared.systemPrompt);
+            ...(() => {
                 // R4: a history Go converts is not converted yet; the
                 // signatures of the UI messages it comes from are a superset
                 // (Go uses the list as a set of signatures to drop).
-                const sigs = prepared.historyInGo
-                    ? signaturesInUIMessages(prepared.uiMessagesForCompaction)
-                    : signaturesInModelMessages(prepared.modelMessages);
-                return [...new Set(sigs)].filter(sig => thinkingBindingLedger.isStale(sig, turnSystemHash));
+                const sigs = [
+                    ...new Set(
+                        prepared.historyInGo ? signaturesInUIMessages(prepared.uiMessagesForCompaction) : signaturesInModelMessages(prepared.modelMessages)
+                    ),
+                ];
+                // R5: Go appends the prompt's tail, so Go hashes the final
+                // prompt and decides from the ledger's entries for these.
+                if (prepared.systemTailInGo) return { thinkingLedger: thinkingBindingLedger.entries(sigs) };
+                const turnSystemHash = hashSystemPrompt(prepared.systemPrompt);
+                return { staleThinkingSignatures: sigs.filter(sig => thinkingBindingLedger.isStale(sig, turnSystemHash)) };
             })(),
             thinkingDisabled: turn.thinkingDisabledForGeneration,
         };
@@ -25947,6 +25972,24 @@ ${memoryList}`;
         // `alma activity …` through Bash. The hint is intentionally
         // static — dynamic digests would bust Anthropic/Gemini prompt
         // caches every turn and bloat context, so we don't support that.
+        // go-bridge(turnthoughtsig): a Go-driven Gemini image turn's thought
+        // signatures are injected by Go (turns/thoughtsig.go), after the markers;
+        // streamTurn injects them if Node ends up running it.
+        const isGeminiImageModel = (provider?.type === 'google' || pluginSdkType === 'google') && modelSupportsImageOutput;
+        const thoughtSignaturesInGo = attempt.goDriven === true && GO_TURN_THOUGHT_SIGNATURES && isGeminiImageModel;
+        // go-bridge(turnpromptcache): a Go-driven turn leaves the markers to Go
+        // (applyDeferredPromptCache places them if Node ends up running it). A
+        // Gemini image model's keep their place before the thought signatures below,
+        // so they go to Go only with the signatures.
+        const promptCacheInGo = attempt.goDriven === true && GO_TURN_PROMPT_CACHE && (!isGeminiImageModel || thoughtSignaturesInGo);
+        // go-bridge(turnsystemtail), request build R5: with the markers Go's, the
+        // two sections below are appended by Go's runner (applyDeferredSystemTail
+        // if Node ends up streaming the prepare). The prompt must be well-formed
+        // UTF-16, or Go's copy (and its ledger hash) would differ.
+        const systemTailInGo =
+            promptCacheInGo && GO_TURN_SYSTEM_PROMPT_IN_RUNNER && !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(systemPrompt);
+        const systemTail: TurnSystemTail = { activity: false, quickChat: opts?.fromQuickChat === true };
+
         if (this.activityStore) {
             try {
                 const settingsRow = databaseService.getSettings();
@@ -25954,7 +25997,8 @@ ${memoryList}`;
                 const ar = parsedSettings?.activityRecorder;
                 // Default on: only skip when the user has explicitly set enabled=false.
                 if (!(ar && ar.enabled === false)) {
-                    systemPrompt = `${systemPrompt}\n\n${activityCapabilityHint ?? renderCapabilityHint()}`;
+                    systemTail.activity = true;
+                    if (!systemTailInGo) systemPrompt = `${systemPrompt}\n\n${activityCapabilityHint ?? renderCapabilityHint()}`;
                 }
             } catch (err) {
                 console.error('[ActivityContext] injection failed:', err);
@@ -25967,20 +26011,9 @@ ${memoryList}`;
         // we don't waste tokens on other surfaces.
         // go-bridge(turnhummingbird): the section's text is Go's
         // (turns/hummingbird.go), turn-hummingbird.ts's HUMMINGBIRD_GUIDANCE otherwise.
-        if (opts?.fromQuickChat) {
+        if (opts?.fromQuickChat && !systemTailInGo) {
             systemPrompt += await hummingbirdGuidance();
         }
-
-        // go-bridge(turnthoughtsig): a Go-driven Gemini image turn's thought
-        // signatures are injected by Go (turns/thoughtsig.go), after the markers;
-        // streamTurn injects them if Node ends up running it.
-        const isGeminiImageModel = (provider?.type === 'google' || pluginSdkType === 'google') && modelSupportsImageOutput;
-        const thoughtSignaturesInGo = attempt.goDriven === true && GO_TURN_THOUGHT_SIGNATURES && isGeminiImageModel;
-        // go-bridge(turnpromptcache): a Go-driven turn leaves the markers to Go
-        // (applyDeferredPromptCache places them if Node ends up running it). A
-        // Gemini image model's keep their place before the thought signatures below,
-        // so they go to Go only with the signatures.
-        const promptCacheInGo = attempt.goDriven === true && GO_TURN_PROMPT_CACHE && (!isGeminiImageModel || thoughtSignaturesInGo);
         let systemWithCache: SystemModelMessage[] = [];
         if (!promptCacheInGo) {
             await ensureTurnHistory();
@@ -26197,6 +26230,7 @@ ${memoryList}`;
             ...(maxOutputTokensInGo ? { maxOutputTokensInGo: maxOutputTokensRequest } : {}),
             ...(providerOptionsInGo ? { providerOptionsInGo: turnProviderOptionsRequest } : {}),
             ...(historyInGo ? { historyInGo, convertHistoryInNode: convertTurnHistory } : {}),
+            ...(systemTailInGo ? { systemTailInGo: systemTail } : {}),
             isGeminiTextModel,
             completionRecovery,
             hasCalledOtherToolsInSession,
@@ -27425,6 +27459,7 @@ ${memoryList}`;
      */
     private async streamTurn(turn: TurnContext, attempt: TurnAttempt, prepared: PreparedTurnRequest): Promise<StreamTurnOutcome | null> {
         if (prepared.historyInGo) prepared = await applyDeferredHistory(prepared);
+        if (prepared.systemTailInGo) prepared = await applyDeferredSystemTail(prepared);
         if (prepared.providerOptionsInGo) prepared = await applyDeferredProviderOptions(prepared);
         if (prepared.turnContextsInGo) prepared = applyDeferredTurnContexts(turn.threadId, prepared);
         if (prepared.maxOutputTokensInGo) prepared = await applyDeferredMaxOutputTokens(prepared);

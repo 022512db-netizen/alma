@@ -39,6 +39,9 @@ type midTurnCompaction struct {
 	// historyCount (go-bridge(turnhistory)) is the model-message count of a
 	// history the runner converted; it goes with each step request.
 	historyCount *int
+	// systemPrompt (go-bridge(turnsystemtail)) is the prompt the runner
+	// completed, sent for Node's estimate.
+	systemPrompt *string
 
 	// gate answers `none` locally (compact_gate.go); nil = Node decides.
 	gate *compactGate
@@ -79,6 +82,11 @@ type midTurnCompaction struct {
 func newMidTurnCompaction(b Bridge, p *nodebridge.TurnPrepareResponse) *midTurnCompaction {
 	c := &midTurnCompaction{turnID: p.TurnID, state: nodebridge.TurnCompactState{StreamCallIndex: -1}}
 	c.historyCount = p.HistoryModelCount
+	if p.SystemHashInGo != "" {
+		// R5: Node's prepared prompt stops before the tail the runner appended.
+		sp := p.SystemPrompt
+		c.systemPrompt = &sp
+	}
 	if p.AIModelInGo {
 		// go-bridge(turnaimodel): Node's compaction prices binary with the flag the runner worked out.
 		ws := p.UseWireSafeBinaryCompactionEstimate
@@ -319,7 +327,7 @@ func (c *midTurnCompaction) call(ctx context.Context, in nodebridge.TurnCompactI
 	st := c.state
 	c.mu.Unlock()
 	resp, err := c.bridge.TurnCompact(ctx, nodebridge.TurnCompactRequest{TurnID: c.turnID, State: st, Input: in, GoSummary: c.summarize != nil, WireSafe: c.wireSafe,
-		TurnHistoryModelCount: c.historyCount})
+		TurnHistoryModelCount: c.historyCount, SystemPrompt: c.systemPrompt})
 	if err != nil || resp.Kind != "summarize" {
 		return resp, err
 	}
