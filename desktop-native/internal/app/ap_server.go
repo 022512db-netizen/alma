@@ -12,9 +12,11 @@ import (
 	"embed"
 	"encoding/hex"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +31,7 @@ type apServer struct {
 	base   string // http://127.0.0.1:port/<token>
 	mu     sync.Mutex
 	pages  map[string]string
+	dirs   map[string]string // /d/<id>/…: a folder outside the workspace (apServer.absPageURL)
 	client func() *api.Client
 }
 
@@ -56,7 +59,7 @@ func (a *App) apServe() *apServer {
 	}
 	var tok [16]byte
 	_, _ = rand.Read(tok[:])
-	s := &apServer{base: "http://" + ln.Addr().String() + "/" + hex.EncodeToString(tok[:]), pages: map[string]string{}}
+	s := &apServer{base: "http://" + ln.Addr().String() + "/" + hex.EncodeToString(tok[:]), pages: map[string]string{}, dirs: map[string]string{}}
 	s.client = func() *api.Client {
 		done := make(chan *api.Client, 1)
 		a.update(func() { done <- a.client })
@@ -72,6 +75,7 @@ func (a *App) apServe() *apServer {
 	mux.HandleFunc(prefix+"/a/", s.asset)
 	mux.HandleFunc(prefix+"/p/", s.page)
 	mux.HandleFunc(prefix+"/f", s.file)
+	mux.HandleFunc(prefix+"/d/", s.dir)
 	go func() { _ = http.Serve(ln, mux) }()
 	apSrv = s
 	return s
@@ -128,6 +132,63 @@ func (s *apServer) file(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
+	s.proxy(w, r, c, u, "")
+}
+
+// absPageURL is where an HTML file outside the workspace (abs, a path on
+// the Alma server's disk) renders, with the files beside and below it
+// served from the same folder so its relative CSS, scripts and images
+// load (Discord, Lifesign). Nothing above that folder is reachable.
+func (s *apServer) absPageURL(abs string) string {
+	norm := strings.ReplaceAll(abs, `\`, "/")
+	i := strings.LastIndex(norm, "/")
+	dir, name := abs[:i], norm[i+1:]
+	h := sha1.Sum([]byte(dir))
+	id := hex.EncodeToString(h[:8])
+	s.mu.Lock()
+	s.dirs[id] = dir
+	s.mu.Unlock()
+	return s.base + "/d/" + id + "/" + url.PathEscape(name)
+}
+
+// apDirTarget is the file a /d/<id>/<rest> request names inside dir, or
+// "" when rest would leave it.
+func apDirTarget(dir, rest string) string {
+	for _, seg := range strings.Split(rest, "/") {
+		if seg == ".." || strings.Contains(seg, `\`) {
+			return ""
+		}
+	}
+	rest = strings.TrimPrefix(path.Clean("/"+rest), "/")
+	if rest == "" || rest == "." {
+		rest = "index.html"
+	}
+	return strings.TrimRight(dir, `/\`) + "/" + rest
+}
+
+func (s *apServer) dir(w http.ResponseWriter, r *http.Request) {
+	rest := r.URL.Path[strings.LastIndex(r.URL.Path, "/d/")+3:]
+	id, rest, _ := strings.Cut(rest, "/")
+	s.mu.Lock()
+	dir, ok := s.dirs[id]
+	s.mu.Unlock()
+	target := ""
+	if ok {
+		target = apDirTarget(dir, rest)
+	}
+	c := s.client()
+	if target == "" || c == nil {
+		http.NotFound(w, r)
+		return
+	}
+	s.proxy(w, r, c, c.ArtExternalBinaryURL(target), mime.TypeByExtension(strings.ToLower(path.Ext(target))))
+}
+
+// proxy streams u from the Alma server, with the request's range; ct,
+// when set, replaces the server's content type (its absolute-file route
+// types only media and documents, so a page's HTML, CSS and scripts would
+// come as octet-stream and not render).
+func (s *apServer) proxy(w http.ResponseWriter, r *http.Request, c *api.Client, u, ct string) {
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, u, nil)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -149,6 +210,12 @@ func (s *apServer) file(w http.ResponseWriter, r *http.Request) {
 		if v := resp.Header.Get(k); v != "" {
 			w.Header().Set(k, v)
 		}
+	}
+	if ct != "" && resp.StatusCode < 300 {
+		w.Header().Set("Content-Type", ct)
+	}
+	if ct != "" {
+		w.Header().Set("Cache-Control", "no-store")
 	}
 	w.WriteHeader(resp.StatusCode)
 	_, _ = io.Copy(w, resp.Body)

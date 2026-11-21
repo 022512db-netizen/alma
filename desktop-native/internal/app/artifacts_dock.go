@@ -651,12 +651,31 @@ func (a *App) artMoreTabs(c *ui.Context, p *theme.Palette, s *artState, folded [
 // any other file on Files, as artOpenFile.
 func (a *App) artOpenChatFile(path string) {
 	rel := a.c1ArtFilePath(strings.TrimPrefix(path, "./"))
+	if artIsHTML(rel) && c1ArtIsAbs(rel) && a.artOpenAbsHTML(rel) {
+		return
+	}
 	if s := a.artS(); artIsHTML(rel) && !c1ArtIsAbs(rel) && s.wsID != "" && a.client != nil {
 		a.artOpen(artTabPreview)
 		a.artBrowserStartEntry(s, rel)
 		return
 	}
 	a.artOpenFile(path)
+}
+
+// artOpenAbsHTML opens an HTML page outside the workspace in the dock's
+// browser, served from its own folder by the panel's loopback server
+// (apServer.absPageURL); false when that cannot be done, and the file
+// shows as source instead.
+func (a *App) artOpenAbsHTML(abs string) bool {
+	if a.client == nil || a.win == nil {
+		return false
+	}
+	srv := a.apServe()
+	if srv == nil {
+		return false
+	}
+	a.brOpenInDock(srv.absPageURL(abs))
+	return true
 }
 
 // artOpenFile opens the dock on Files with path selected (the palette's

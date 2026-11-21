@@ -189,10 +189,14 @@ func (a *App) artPreviewHeader(c *ui.Context, p *theme.Palette, s *artState) {
 				artPrefSet("alma.filePreview.wordWrap", st.wrap)
 			}
 		}
-		if artIsHTML(v.path) && !st.editing && !v.missing && s.wsID != "" && a.c1ArtInWorkspace(v) && !a.c1ArtViewStreaming(v) {
+		if artIsHTML(v.path) && !st.editing && !v.missing && !a.c1ArtViewStreaming(v) && (!a.c1ArtInWorkspace(v) || s.wsID != "") {
 			if btn.build(c.Key("pv-globe"), p, artFIGlobe, i18n.T("artifactsUi.openInBuiltInBrowser", "Open in built-in browser")).Clicked() {
-				a.artSetTab(artTabPreview)
-				a.artBrowserStartEntry(s, v.path)
+				if !a.c1ArtInWorkspace(v) { // a page outside the workspace: its own folder served (Discord, Lifesign)
+					a.artOpenAbsHTML(v.path)
+				} else {
+					a.artSetTab(artTabPreview)
+					a.artBrowserStartEntry(s, v.path)
+				}
 			}
 		}
 		if w1ShowReveal(s, v, st.editing) { // FilePreview: revealTarget && !isEditing && !missing
