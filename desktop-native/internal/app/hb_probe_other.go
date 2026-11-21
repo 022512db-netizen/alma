@@ -16,4 +16,6 @@ func hbTraverseOS(int, string, string) *hbTraversal { return nil }
 
 func hbAppIconOS(string) ui.ImageSource { return nil }
 
+func nsIconPNG(string, bool, float64) []byte { return nil }
+
 func hbAXGrantedOS() bool { return true }

@@ -101,24 +101,44 @@ func (o *outMemo) sweep() {
 	clear(o.seen)
 }
 
-// outCollector gathers files from tool calls in conversation order.
+// outCollector gathers files from tool calls and replies in conversation
+// order; a file is one file however it was named (cwd, home).
 type outCollector struct {
-	files []outFile
-	at    map[string]int
+	cwd, home string
+	files     []outFile
+	at        map[string]int
+}
+
+// slot is path's entry, made when it is new.
+func (o *outCollector) slot(path string) (i int, isNew bool) {
+	if o.at == nil {
+		o.at = map[string]int{}
+	}
+	key := hdcResolvePath(path, o.cwd, o.home)
+	if key == "" {
+		key = path
+	}
+	i, ok := o.at[key]
+	if !ok {
+		i = len(o.files)
+		o.at[key] = i
+		o.files = append(o.files, outFile{path: path})
+	}
+	return i, !ok
+}
+
+// link records a file a reply linked, at t, unless a call or an earlier
+// reply already did.
+func (o *outCollector) link(abs string, t time.Time, msgID string) {
+	if i, isNew := o.slot(abs); isNew {
+		o.files[i].at, o.files[i].msgID = t, msgID
+	}
 }
 
 // add records what a call changed, at t; a later call moves the file up.
 func (o *outCollector) add(r outCallRes, t time.Time, msgID string) {
 	for _, f := range r.files {
-		if o.at == nil {
-			o.at = map[string]int{}
-		}
-		i, ok := o.at[f.path]
-		if !ok {
-			i = len(o.files)
-			o.at[f.path] = i
-			o.files = append(o.files, outFile{path: f.path})
-		}
+		i, _ := o.slot(f.path)
 		x := &o.files[i]
 		x.add += f.add
 		x.del += f.del
@@ -162,6 +182,7 @@ type outPanelSt struct {
 
 	// What was read last, and the signature of the calls it came from.
 	memo  outMemo
+	links outLinkMemo
 	built bool
 	sig   uint64
 	files []outFile
@@ -272,7 +293,7 @@ func (a *App) outFileRow(c *ui.Context, p *theme.Palette, st *outPanelSt, f outF
 		st.sel = f.path
 	}
 	b.Children(func() {
-		outBadge(c, p, name, 29.25)
+		a.outIcon(c, p, f, 29.25)
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 			ui.Text(c, name).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).SingleLine().Ellipsis("…").TextAlign(ui.Start)
 			if dir != "" {
@@ -399,6 +420,11 @@ func (a *App) outPreview(c *ui.Context, p *theme.Palette, f outFile, ops outOps)
 		case f.content != "":
 			ui.Box(c.Key("txt")).FillWidth().Height(112).Background(p.Muted.Alpha(.45)).Padding(8.125, 9.75).Clip().Children(func() {
 				ui.Text(c, outHead(f.content, 9)).Font(theme.FontMono).FontSize(9.75).LineHeight(1.45).TextColor(p.MutedForeground).TextAlign(ui.Start)
+			})
+		default:
+			// Nothing written to show (a file a reply linked): its icon.
+			ui.Box(c.Key("ico")).FillWidth().Height(112).Background(p.Muted.Alpha(.45)).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+				a.outIcon(c.Key(f.path), p, f, 64)
 			})
 		}
 		ui.Column(c.Key("meta")).FillWidth().Padding(9.75, 11.375, 11.375, 11.375).Gap(2).Children(func() {
@@ -568,7 +594,9 @@ func (a *App) hdcOutputs(ps *hdcPaneSt, items []herdr.ChatItem) ([]outFile, []ou
 	st := &ps.out
 	sig := outSig(0, cwd, len(items))
 	for i := range items {
-		if it := &items[i]; it.Kind == herdr.KindTool && it.Tool != nil {
+		if it := &items[i]; it.Kind == herdr.KindAssistant && local {
+			sig = outSig(sig, it.ID, len(it.Text))
+		} else if it.Kind == herdr.KindTool && it.Tool != nil {
 			n := len(it.Tool.Input) * 4
 			if it.Tool.Done {
 				n += 2
@@ -582,10 +610,18 @@ func (a *App) hdcOutputs(ps *hdcPaneSt, items []herdr.ChatItem) ([]outFile, []ou
 	if st.built && st.sig == sig {
 		return st.files, st.tasks
 	}
-	var col outCollector
+	home := hdcHome()
+	col := outCollector{cwd: cwd, home: home}
 	var tasks []outTask
 	for i := range items {
 		it := &items[i]
+		if it.Kind == herdr.KindAssistant && local && cwd != "" {
+			// The files the reply links are its outputs too.
+			for _, abs := range st.links.links(it.ID, it.Text, cwd, home) {
+				col.link(abs, it.Time, "")
+			}
+			continue
+		}
 		if it.Kind != herdr.KindTool || it.Tool == nil {
 			continue
 		}
@@ -610,6 +646,7 @@ func (a *App) hdcOutputs(ps *hdcPaneSt, items []herdr.ChatItem) ([]outFile, []ou
 		col.add(st.memo.eval(it.ID, n, func() *herdr.ToolCall { return t }), it.Time, "")
 	}
 	st.memo.sweep()
+	st.links.sweep()
 	for i, j := 0, len(tasks)-1; i < j; i, j = i+1, j-1 {
 		tasks[i], tasks[j] = tasks[j], tasks[i]
 	}
@@ -665,13 +702,16 @@ func (a *App) artOutputs(s *artState, msgs []api.Message) ([]outFile, []outTask)
 		for j := range m.Message.Parts {
 			if pt := &m.Message.Parts[j]; pt.IsTool() {
 				sig = outSig(sig, pt.State, len(pt.Input))
+			} else if pt.Type == "text" && m.Role() == "assistant" {
+				sig = outSig(sig, "t", len(pt.Text))
 			}
 		}
 	}
 	if st.built && st.sig == sig {
 		return st.files, st.tasks
 	}
-	var col outCollector
+	home := hdcHome()
+	col := outCollector{cwd: s.wsPath, home: home}
 	var tasks []outTask
 	threadID := s.threadID
 	for i := range msgs {
@@ -679,6 +719,13 @@ func (a *App) artOutputs(s *artState, msgs []api.Message) ([]outFile, []outTask)
 		at := outParseTime(m.CreatedAt)
 		for j := range m.Message.Parts {
 			pt := &m.Message.Parts[j]
+			if pt.Type == "text" && m.Role() == "assistant" && s.wsPath != "" {
+				// The files the reply links are its outputs too.
+				for _, abs := range st.links.links(m.ID+"#"+strconv.Itoa(j), pt.Text, s.wsPath, home) {
+					col.link(abs, at, m.ID)
+				}
+				continue
+			}
 			if !pt.IsTool() {
 				continue
 			}
@@ -717,6 +764,7 @@ func (a *App) artOutputs(s *artState, msgs []api.Message) ([]outFile, []outTask)
 		}
 	}
 	st.memo.sweep()
+	st.links.sweep()
 	for i, j := 0, len(tasks)-1; i < j; i, j = i+1, j-1 {
 		tasks[i], tasks[j] = tasks[j], tasks[i]
 	}

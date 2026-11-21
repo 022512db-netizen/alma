@@ -21,6 +21,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/egoist/mygo/ui"
 )
@@ -208,7 +209,18 @@ func hbAppIconOS(appPath string) ui.ImageSource {
 
 type hbNSRect struct{ X, Y, W, H float64 }
 
-func hbIconPNG(appPath string, px float64) []byte {
+func hbIconPNG(appPath string, px float64) []byte { return nsIconPNG(appPath, false, px) }
+
+var nsAppKitOnce sync.Once
+
+// nsIconPNG is the icon Finder shows for the file at path, or, with
+// byType, for a file of that extension, as a px-square PNG.
+func nsIconPNG(path string, byType bool, px float64) []byte {
+	nsAppKitOnce.Do(func() {
+		// The app has AppKit already; a process without a window (a test)
+		// would find no NSWorkspace.
+		_, _ = purego.Dlopen("/System/Library/Frameworks/AppKit.framework/AppKit", purego.RTLD_GLOBAL|purego.RTLD_LAZY)
+	})
 	sel := objc.RegisterName
 	// The pool belongs to this OS thread; keep the goroutine on it (see cvPool).
 	runtime.LockOSThread()
@@ -216,9 +228,14 @@ func hbIconPNG(appPath string, px float64) []byte {
 	pool := objc.ID(objc.GetClass("NSAutoreleasePool")).Send(sel("new"))
 	defer pool.Send(sel("drain"))
 	ws := objc.ID(objc.GetClass("NSWorkspace")).Send(sel("sharedWorkspace"))
-	b := append([]byte(appPath), 0)
-	path := objc.ID(objc.GetClass("NSString")).Send(sel("stringWithUTF8String:"), &b[0])
-	img := ws.Send(sel("iconForFile:"), path)
+	b := append([]byte(path), 0)
+	ns := objc.ID(objc.GetClass("NSString")).Send(sel("stringWithUTF8String:"), &b[0])
+	var img objc.ID
+	if byType {
+		img = ws.Send(sel("iconForFileType:"), ns)
+	} else {
+		img = ws.Send(sel("iconForFile:"), ns)
+	}
 	if img == 0 {
 		return nil
 	}
