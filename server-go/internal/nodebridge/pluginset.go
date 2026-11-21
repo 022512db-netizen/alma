@@ -1,7 +1,9 @@
 package nodebridge
 
 import (
+	"context"
 	"io"
+	"log"
 	"net/http"
 	"sync"
 	"time"
@@ -30,6 +32,7 @@ type pluginSet struct {
 	gen     float64
 	empty   bool // the registry had no provider at gen
 	emptyAt time.Time
+	full    bool // the registry had a provider at gen (G1's cross-check)
 }
 
 // note records one report of the registry: count providers at (epoch, gen).
@@ -37,17 +40,32 @@ func (p *pluginSet) note(epoch string, gen float64, count float64, now time.Time
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if epoch != p.epoch {
-		p.epoch, p.gen, p.empty = epoch, gen, false
+		p.epoch, p.gen, p.empty, p.full = epoch, gen, false, false
 	} else if gen < p.gen {
 		return
 	} else if gen > p.gen {
-		p.gen, p.empty = gen, false
+		p.gen, p.empty, p.full = gen, false, false
 	}
 	if count == 0 {
-		p.empty, p.emptyAt = true, now
+		p.empty, p.emptyAt, p.full = true, now, false
 	} else {
-		p.empty = false
+		p.empty, p.full = false, true
 	}
+}
+
+// nodeFull: Node's last word was a registry with a provider in it.
+func (p *pluginSet) nodeFull() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.full
+}
+
+// goEmpty (G1) is Go's own "no plugin provider", without asking Node: the
+// enabled-plugin set rules every provider out, and Node, if it said
+// anything, did not last say it holds one (a provider registered before
+// its plugin lost providers:manage stays registered).
+func (c *Client) goEmpty(ctx context.Context) bool {
+	return c.GoPluginSet != nil && c.GoPluginSet(ctx) && !c.plugins.nodeFull()
 }
 
 func (p *pluginSet) knownEmpty(now time.Time) bool {
@@ -88,6 +106,9 @@ func (c *Client) ServePluginSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.plugins.note(epoch, gen, count, time.Now())
+	if count > 0 && c.GoPluginSet != nil && c.GoPluginSet(r.Context()) {
+		log.Printf("[PluginSet] cross-check: Node holds %v plugin provider(s) at gen %v, but no enabled plugin may register one (a permission revoked after registration?)", count, gen)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write([]byte(`{"ok":true}`))
 }

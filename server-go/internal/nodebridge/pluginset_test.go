@@ -82,3 +82,50 @@ func TestPluginListSkipsKnownEmpty(t *testing.T) {
 		t.Fatal(asks.Load())
 	}
 }
+
+// G1: Go's own enabled-plugin set answers "empty" without asking Node,
+// unless Node last said it holds a provider.
+func TestGoPluginSetSkipsNode(t *testing.T) {
+	var asks atomic.Int32
+	ns := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asks.Add(1)
+		_, _ = w.Write([]byte(`{"data":[{"id":"p"}],"epoch":"e","gen":1,"count":1}`))
+	}))
+	defer ns.Close()
+	var noProviders atomic.Bool
+	noProviders.Store(true)
+	c := New(func() string { return strings.TrimPrefix(ns.URL, "http://") }, "s")
+	c.GoPluginSet = func(context.Context) bool { return noProviders.Load() }
+	ctx := context.Background()
+	if !c.PluginProvidersEmpty(ctx) {
+		t.Fatal("not empty")
+	}
+	for range 3 {
+		if l, err := c.PluginProviders(ctx); err != nil || len(l) != 0 {
+			t.Fatal(l, err)
+		}
+		if l, err := c.ImagePluginModels(ctx); err != nil || len(l) != 0 {
+			t.Fatal(l, err)
+		}
+	}
+	if asks.Load() != 0 {
+		t.Fatalf("asked Node %d times", asks.Load())
+	}
+	// A plugin that may register one: Node is asked.
+	noProviders.Store(false)
+	if l, _ := c.PluginProviders(ctx); len(l) != 1 || asks.Load() != 1 {
+		t.Fatal(l, asks.Load())
+	}
+	// Node holds a provider though Go's set rules it out: Node wins.
+	noProviders.Store(true)
+	if c.PluginProvidersEmpty(ctx) {
+		t.Fatal("Node said it holds a provider")
+	}
+	// Node unregistered it.
+	rec := httptest.NewRecorder()
+	c.ServePluginSet(rec, httptest.NewRequest("POST", PluginSetPath, strings.NewReader(`{"epoch":"e","gen":2,"count":0}`)))
+	n := asks.Load()
+	if !c.PluginProvidersEmpty(ctx) || asks.Load() != n {
+		t.Fatal("unregistered at gen 2")
+	}
+}

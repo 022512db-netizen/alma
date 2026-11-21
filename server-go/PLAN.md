@@ -16316,3 +16316,54 @@ mode on mac1 and on WSL.
   turn, mostly `/turn/tool` and `turn/row`), Node→Go after R7b4 in the
   numbers above; the begin's own work (classify, prepare, adopt) is not a
   bridge call but a Node round trip of the turn's whole state.
+
+## G1: the plugin set in Go (2026-11-22, Node 72194bf23)
+
+- **What Go reads itself** (`internal/plugins/pluginset.go`, `ReadSet`):
+  the plugin dirs on disk (the global dir, as `loadPlugins` scans it at
+  startup) and the `plugins` / `plugin_permissions` rows. It mirrors
+  only the enable logic of `loadPlugins` + `activateEnabledPlugins`:
+  `enabled = dbState?.enabled ?? true`; a permission is granted when its
+  stored status is `granted`, or, with no stored record, when the
+  manifest asks for it (loadPlugins auto-grants those). What an enabled
+  plugin may contribute: providers when `providers:manage` is granted
+  (`context.providers.register`), tools when `tools:register` is granted,
+  hooks always (`context.events.on` is not gated). No plugin code runs.
+  No plugin dir, or an empty one, is "known empty" without the DB, so Go
+  decides "empty" before Node is up; plugins on disk with no DB yet, a
+  scan error or a duplicate id is "unknown" (ask Node, as before).
+- **Who uses it.** `nodebridge.Client.GoPluginSet` (wired in
+  `server.go`): `PluginProvidersEmpty`, `PluginProviders`/`PluginModels`
+  and `ImagePluginModels` answer "none" without asking Node when Go's set
+  has no provider-capable plugin and Node's last report was not
+  non-empty (a registration that outlived a revoke still shows).
+  `toolmodel.SetPluginsEmpty` and the workspace consult path go through
+  these, so the plugin-set cache no longer re-asks Node every 3s.
+  `Set.TouchesTurn(model)` is the answer `plugins_touch_turn` (R7b5) will
+  use: unknown → true; a `plugin:` model with providers possible; any
+  plugin that may add tools or hooks.
+- **Node's push stays** (`/__alma_go/plugin-set-node` {epoch, gen,
+  count}): it still updates the cache, and is now a cross-check too: a
+  count > 0 when Go's set allows no provider logs `[PluginSet]
+  cross-check: Node holds …` (0 in every mode of the wide set).
+- **Kill switch**: `ALMA_NODE_GEN_PLUGIN_SET=1` (also `_OWNER=1`,
+  `_REGISTRY=1`) leaves the set to Node's word, as before G1.
+- **Tests**: `plugins.TestReadSet` (no dir, UI plugin without/with DB,
+  provider plugin, revoked `providers:manage`, disabled, duplicate id),
+  `nodebridge.TestGoPluginSetSkipsNode`, and the contract
+  `TestCtTurnPluginSet` (local fake plugins in a temp dir, mock LLM):
+  no plugins → UI plugin only → provider plugin enabled → disabled →
+  enabled again; each step records /api/providers, /api/models and how a
+  DB-model and a plugin-model turn end. Golden recorded twice in node mode
+  (identical), go and go-proxy byte-identical. In go mode it waits past
+  the 3s Node word and asserts 0 `plugin-providers`/`plugin-models` calls
+  in the no-provider steps.
+- **Sabotage check**: ignoring the DB's disabled flag in `ReadSet`
+  (compiles) fails go mode with "provider plugin disabled: Go asked Node
+  1 time(s) for /__alma_go/plugin-providers"; reverted.
+- **Numbers** (wide set, 88 tests, WSL, on 1bfa31b02): go ×3,
+  go-proxy, kill, owner all green, DISAGREES 0. `plugin-providers` /
+  `plugin-models` calls: go 4/2 (all six in TestCtTurnPluginSet's two
+  "provider plugin enabled" steps; 0 anywhere else), kill 72/2, owner
+  44/2. With a provider plugin enabled Go still asks Node for the list
+  (models and auth are dynamic), which needs Node up for plugins only.

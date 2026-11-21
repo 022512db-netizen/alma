@@ -54,10 +54,10 @@ func (c *Client) PluginProviders(ctx context.Context) ([]any, error) {
 
 // PluginProvidersEmpty reports that Node's plugin provider registry is
 // empty (its count, not getPluginProvidersForAPI's filtered list): from
-// the last word Node gave while still fresh, else by asking. An error is
-// false (not known empty).
+// Go's own enabled-plugin set (G1), else the last word Node gave while
+// still fresh, else by asking. An error is false (not known empty).
 func (c *Client) PluginProvidersEmpty(ctx context.Context) bool {
-	if c.plugins.knownEmpty(time.Now()) {
+	if c.goEmpty(ctx) || c.plugins.knownEmpty(time.Now()) {
 		return true
 	}
 	if _, err := c.list(ctx, "/__alma_go/plugin-providers"); err != nil {
@@ -71,10 +71,11 @@ func (c *Client) PluginModels(ctx context.Context) ([]any, error) {
 	return c.list(ctx, "/__alma_go/plugin-models")
 }
 
-// list is a plugin list from Node: none while Node last said its
-// registry was empty (pluginSet), without asking.
+// list is a plugin list from Node: none, without asking, while Go's
+// enabled-plugin set rules out every provider (G1) or Node last said its
+// registry was empty (pluginSet).
 func (c *Client) list(ctx context.Context, path string) ([]any, error) {
-	if c.plugins.knownEmpty(time.Now()) {
+	if c.goEmpty(ctx) || c.plugins.knownEmpty(time.Now()) {
 		return []any{}, nil
 	}
 	v, err := c.call(ctx, path, jsonx.NewObject())

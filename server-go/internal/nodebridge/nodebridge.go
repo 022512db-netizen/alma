@@ -34,6 +34,12 @@ type Client struct {
 	// the threads bridge socket; nil keeps HTTP. Set before serving.
 	RTPush func(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error)
 
+	// GoPluginSet (G1, PLAN.md): Go's own read of the enabled-plugin set
+	// — noProviders when it is known that no enabled plugin may register
+	// a provider. Nil (or the G1 kill switch, which leaves it unset) asks
+	// Node as before. Set before serving.
+	GoPluginSet func(ctx context.Context) (noProviders bool)
+
 	mu        sync.Mutex
 	lastPhone time.Time
 

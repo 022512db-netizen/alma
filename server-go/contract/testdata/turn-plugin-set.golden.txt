@@ -1,0 +1,19 @@
+== no plugins
+providers=[] models=[]
+turn db-model: generation_completed asked=1 rows=user:TAG hello | assistant:g1 reply db-model
+== ui plugin only
+providers=[] models=[]
+turn db-model: generation_completed asked=1 rows=user:TAG hello | assistant:g1 reply db-model
+providers=[] models=[]
+== provider plugin enabled
+providers=[plugin:PID:mock auth=true avail=mock-g1] models=[]
+turn plugin-model: generation_completed asked=1 rows=user:TAG hello | assistant:g1 reply plugin-model
+turn db-model: generation_completed asked=1 rows=user:TAG hello | assistant:g1 reply db-model
+== provider plugin disabled
+providers=[] models=[]
+turn db-model: generation_completed asked=1 rows=user:TAG hello | assistant:g1 reply db-model
+providers=[] models=[]
+turn plugin-model: generation_error Provider 'plugin:PID:mock' not found asked=0 rows=user:TAG hello
+== provider plugin enabled again
+providers=[plugin:PID:mock auth=true avail=mock-g1] models=[]
+turn plugin-model: generation_completed asked=1 rows=user:TAG hello | assistant:g1 reply plugin-model

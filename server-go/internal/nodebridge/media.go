@@ -15,8 +15,12 @@ import (
 
 // ImagePluginModels is getImageModels' plugin step: the
 // {value,label,provider} entries of authenticated plugin providers'
-// enabled imageOutput models.
+// enabled imageOutput models. None, without asking, while Go's
+// enabled-plugin set rules out every provider (G1).
 func (c *Client) ImagePluginModels(ctx context.Context) ([]any, error) {
+	if c.goEmpty(ctx) {
+		return []any{}, nil
+	}
 	v, err := c.callWith(ctx, turnHTTP, "/__alma_go/image/plugin-models", jsonx.NewObject())
 	if err != nil {
 		return nil, err

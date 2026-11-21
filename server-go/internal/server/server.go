@@ -375,6 +375,15 @@ func New(cfg Config) *Server {
 	s.Child = nodechild.New(cfg.Child)
 	s.Proxy = proxy.New(s.Child.Addr, s.waitReady)
 	s.Bridge = nodebridge.New(s.Child.Addr, s.Secret)
+	// G1: Go reads the enabled-plugin set itself (disk + database); with
+	// no enabled plugin that may register a provider, the plugin provider
+	// lists are empty without asking Node.
+	if !plugins.SetKill() {
+		s.Bridge.GoPluginSet = func(ctx context.Context) bool {
+			dir, ok := pluginspath.Dir()
+			return ok && plugins.ReadSet(ctx, s.DB(), dir).NoProviders()
+		}
+	}
 	// Tool-model auto-detection that no database provider decides is null
 	// while Node's plugin provider registry is empty (toolmodel).
 	toolmodel.SetPluginsEmpty(func() bool {
