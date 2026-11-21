@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -418,3 +419,24 @@ func TestBundledStateByDir(t *testing.T) {
 		t.Fatalf("newer own: %s", jsonx.Marshal(got))
 	}
 }
+
+// G9: with Broadcast set, the event leaves the Node effect and goes out
+// from Go, after Node applied the rest of the write.
+func TestDeleteGoBroadcast(t *testing.T) {
+	e := setup(t)
+	var got []string
+	e.svc.Broadcast = func(typ string, data any) {
+		got = append(got, typ+" "+string(jsonx.Marshal(data))+" after "+itoa(len(e.br.effects)))
+	}
+	dir := write(t, e.personal(), "a", md("a", "A", "", "x"))
+	id := skillID(dir)
+	routetest.Want(t, e.reg, "DELETE", "/api/skills/"+id, "", 204)
+	if s := e.br.last(t); s != `{"remove":"`+id+`","invalidate":true,"unindex":"a"}` {
+		t.Fatalf("effect %s", s)
+	}
+	if len(got) != 1 || got[0] != `skill_deleted {"id":"`+id+`"} after 1` {
+		t.Fatalf("broadcast %q", got)
+	}
+}
+
+func itoa(n int) string { return strconv.Itoa(n) }

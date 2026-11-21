@@ -127,8 +127,17 @@ func (c *Client) MemoryState(ctx context.Context) (*MemoryStatus, error) {
 // MemoryRebuildProgress hands one step of the Go server's embedding rebuild
 // to Node (B70): the memory service's state, and the /ws/memory broadcast.
 func (c *Client) MemoryRebuildProgress(ctx context.Context, progress *jsonx.Object) error {
+	return c.MemoryRebuildState(ctx, progress, true)
+}
+
+// MemoryRebuildState hands Node the rebuild progress for its state; with
+// broadcast false Node does not send it on /ws/memory (Go does, G9).
+func (c *Client) MemoryRebuildState(ctx context.Context, progress *jsonx.Object, broadcast bool) error {
 	body := jsonx.NewObject()
 	body.Set("progress", progress)
+	if !broadcast {
+		body.Set("broadcast", false)
+	}
 	_, err := c.call(ctx, "/__alma_go/memory-rebuild-progress", body)
 	return err
 }

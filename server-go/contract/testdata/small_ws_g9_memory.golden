@@ -1,0 +1,10 @@
+inject: both clients alike: true
+inject: {"type":"message_added","data":{"id":"<THREAD>--<MSGID>","threadId":"<THREAD>","parentId":null,"slotId":"<THREAD>--<MSGID>","depth":0,"parentToolCallId":null,"message":{"id":"<MSGID>","role":"assistant","content":"","parts":[{"text":"ct-g9-injected","type":"text"}],"createdAt":"<ISO>"},"timestamp":"<ISO>","metadata":{},"createdAt":"<ISO>","updatedAt":"<ISO>"},"timestamp":"<TS>"}
+rebuild: {"type":"memory-rebuild-progress","data":{"status":"rebuilding","total":1,"current":0},"timestamp":"<TS>"}
+rebuild: {"type":"memory-rebuild-progress","data":{"status":"rebuilding","total":1,"current":1},"timestamp":"<TS>"}
+rebuild: {"type":"memory-rebuild-progress","data":{"status":"completed","total":1,"current":1},"timestamp":"<TS>"}
+sleep: {"type":"memory-sleep-started","data":{"runId":"<RUN>","trigger":"manual"},"timestamp":"<TS>"}
+sleep: {"type":"memory-sleep-progress","data":{"runId":"<RUN>","stage":"exact","archived":0},"timestamp":"<TS>"}
+sleep: {"type":"memory-sleep-progress","data":{"runId":"<RUN>","stage":"expired","archived":0},"timestamp":"<TS>"}
+sleep: {"type":"memory-sleep-progress","data":{"runId":"<RUN>","stage":"similarity","namespace":null,"examined":1,"archivedSimilarity":0,"archivedLlm":0},"timestamp":"<TS>"}
+sleep: {"type":"memory-sleep-completed","data":{"runId":"<RUN>","status":"completed","archivedExact":0,"archivedExpired":0,"archivedSimilarity":0,"archivedLlm":0,"error":null},"timestamp":"<TS>"}

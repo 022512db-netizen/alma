@@ -16101,3 +16101,64 @@ mode on mac1 and on WSL.
   `rearview-node`, `title/schedule`, `goal-node`, `recipes-node`,
   `crystal-node`, `thread-briefs-node` and `personal-node` are effects,
   outside prepare. R7b5 (the `plugins_touch_turn` gate) follows R7b4.
+
+## G9: the small broadcast sockets in Go (2026-11-21, Node b10cb3028)
+
+- **What Go serves** (`internal/smallws`, group `small-ws`): `/ws/memory`,
+  `/ws/skills` and `/ws/mcp-resources` are wshub channels with an upstream
+  to Node's endpoint of the same name, and `/ws/debug-sse` is a channel
+  whose upstream is dialed only while it has a client. Frames are Node's
+  `JSON.stringify({type, data, timestamp: toISOString()})`, built with
+  jsonx (`smallws.Frame`).
+- **Go broadcasts what Go produces**, after Node applied its part:
+  - skills: `skills.Service.Broadcast` takes the event out of the
+    `/__alma_go/skills-effect` body; Go sends it once Node has patched its
+    cache (Node broadcast after the patch too).
+  - MCP resource events (`mcpclient.Manager.Emit`): Go sends
+    `resources_list_changed` / `resource_updated` itself and no longer
+    calls `/__alma_go/mcp-event`, whose only effect was that broadcast.
+  - memory sleep (B76) events: sent by Go; `/__alma_go/memory-sleep-node`
+    `op:"event"` is no longer called (it only broadcast).
+  - memory rebuild (B70) progress: Go still posts it to
+    `/__alma_go/memory-rebuild-progress` for Node's state (isReady), now
+    with `broadcast:false` (the one Node change: the route skips its
+    broadcast then), and broadcasts after Node answered.
+- **What still comes from Node, through the upstream**: a skill extracted
+  at the end of a Node turn (`skills_refreshed`), inject-test-message's
+  `message_added` (NODE-BUG kept: on /ws/memory), the local embedding
+  download progress (B81), Node's own memory/skills routes, and every
+  event of a producer whose Go group is off.
+- **/ws/debug-sse stays a relay.** Node starts `sse-debug.log` and the
+  per-delta lines when its first listener comes and stops them with the
+  last, so Go holds the upstream only while it has a client (a client is
+  let in once it is connected, as on the other channels). Go turns' raw SSE
+  lines keep going to Node (`sse_debug` op on /ws/threads) because the file
+  log is Node's; they come back through the upstream in order with the
+  delta lines. Moving the log to Go is left for when the delta lines are
+  Go's.
+- **Kill switch**: `ALMA_NODE_GEN_SMALL_WS=1` (or `ALMA_NODE_GEN_OWNER=1`,
+  or the group off in `ALMA_GO_ROUTES`) leaves the four endpoints to Node
+  through the proxy, and the producers call Node as before.
+- **Not moved: `/ws/workspace/:id`.** Bigger than it looked: the tree is
+  already Go's (`workspaces.Tree`), but the watcher is not. Node's
+  `WorkspaceFileWatcher` watches recursively (FSEvents on macOS, Windows'
+  recursive fs.watch, one watch per directory on Linux), debounces per path
+  (100ms), switches to flood mode at 500 pending events (1s quiet / 5s
+  cap, then one `path:""` change), stats each path to name the event
+  (add/addDir/change/unlink), and pushes `file_change` then a 1s-debounced
+  `file_tree_sync`. server-go is CGO_ENABLED=0 with no fsnotify: a pure-Go
+  recursive watcher needs kqueue with a descriptor per file on macOS (or a
+  polling fallback), ReadDirectoryChangesW on Windows and inotify per
+  directory on Linux, each with the flood behaviour pinned by a test. It
+  stays proxied to Node; its slice is that watcher plus a parity golden of
+  `buildFileTreeShared` against `workspaces.Tree`.
+- **Tests.** Unit: `internal/smallws` (the frame bytes, the switches, Node's
+  and Go's events on each channel, the debug upstream held only while
+  there are clients), `skills.TestDeleteGoBroadcast`. Contract:
+  `ct_small_ws_g9_test.go`, raw frames with only the timestamp (exact
+  `toISOString` form), ids and token counts replaced —
+  `small_ws_g9_{skills,memory,mcp_resources,debug_sse}.golden`, recorded
+  twice in node mode (identical), byte-identical in go mode. Sabotage
+  (`Frame` without milliseconds) fails the skills, memory and MCP goldens
+  on Go's frames while inject's (Node's, through the upstream) still
+  matches.

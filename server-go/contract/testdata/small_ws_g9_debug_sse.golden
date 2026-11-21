@@ -1,0 +1,10 @@
+api lines alike on both clients: true
+api: {"line":"data: {\"choices\":[{\"delta\":{\"content\":\"\",\"role\":\"assistant\"},\"finish_reason\":null,\"index\":0}],\"created\":1700000000,\"id\":\"chatcmpl-mock-1\",\"model\":\"mock-custom\",\"object\":\"chat.completion.chunk\"}","source":"api"}
+api: {"line":"data: {\"choices\":[{\"delta\":{\"content\":\"g9 d\"},\"finish_reason\":null,\"index\":0}],\"created\":1700000000,\"id\":\"chatcmpl-mock-1\",\"model\":\"mock-custom\",\"object\":\"chat.completion.chunk\"}","source":"api"}
+api: {"line":"data: {\"choices\":[{\"delta\":{\"content\":\"ebug\"},\"finish_reason\":null,\"index\":0}],\"created\":1700000000,\"id\":\"chatcmpl-mock-1\",\"model\":\"mock-custom\",\"object\":\"chat.completion.chunk\"}","source":"api"}
+api: {"line":"data: {\"choices\":[{\"delta\":{\"content\":\" rep\"},\"finish_reason\":null,\"index\":0}],\"created\":1700000000,\"id\":\"chatcmpl-mock-1\",\"model\":\"mock-custom\",\"object\":\"chat.completion.chunk\"}","source":"api"}
+api: {"line":"data: {\"choices\":[{\"delta\":{\"content\":\"ly\"},\"finish_reason\":null,\"index\":0}],\"created\":1700000000,\"id\":\"chatcmpl-mock-1\",\"model\":\"mock-custom\",\"object\":\"chat.completion.chunk\"}","source":"api"}
+api: {"line":"data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\",\"index\":0}],\"created\":1700000000,\"id\":\"chatcmpl-mock-1\",\"model\":\"mock-custom\",\"object\":\"chat.completion.chunk\"}","source":"api"}
+api: {"line":"data: {\"choices\":[],\"created\":1700000000,\"id\":\"chatcmpl-mock-1\",\"model\":\"mock-custom\",\"object\":\"chat.completion.chunk\",\"usage\":{\"completion_tokens\":4,\"completion_tokens_details\":{\"reasoning_tokens\":0},\"prompt_tokens\":<N>,\"prompt_tokens_details\":{\"cached_tokens\":0},\"total_tokens\":<N>}}","source":"api"}
+api: {"line":"data: [DONE]","source":"api"}
+frames are {line, source}: true; sources [api delta]

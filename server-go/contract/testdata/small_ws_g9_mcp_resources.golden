@@ -1,0 +1,3 @@
+subscribe: both clients alike: true
+subscribe: {"type":"resource_updated","data":{"serverName":"<SERVER>","uri":"ct://doc/hello"},"timestamp":"<TS>"}
+touch: {"type":"resources_list_changed","data":{"serverName":"<SERVER>"},"timestamp":"<TS>"}

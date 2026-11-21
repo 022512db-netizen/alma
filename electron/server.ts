@@ -18445,7 +18445,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             if (!p || typeof p !== 'object' || Array.isArray(p)) return res.status(400).end();
             const progress = p as { status: 'idle' | 'rebuilding' | 'completed' | 'error'; total: number; current: number; error?: string };
             memoryService.setRebuildProgress(progress);
-            this.broadcastToClients('memory-rebuild-progress', progress);
+            // G9: broadcast:false when Go serves /ws/memory and sends it itself.
+            if (req.body?.broadcast !== false) this.broadcastToClients('memory-rebuild-progress', progress);
             res.json({ ok: true });
         });
         // B76: the Go server runs the memory sleep cycle (go-b76-bridge.ts).

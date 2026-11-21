@@ -1,0 +1,6 @@
+refresh: 1 frames, both clients alike: true
+  prefix ok: true, suffix: ],"timestamp":"<TS>"}
+  skill: {"id":"<SKILL>","name":"<NAME>","description":"A G9 skill","path":"<DIR>","source":"personal","enabled":true,"sortOrder":0,"updatedAt":"<ISO>"}
+disable: {"type":"skill_updated","data":{"id":"<SKILL>","name":"<NAME>","description":"A G9 skill","content":"Body.","fullContent":"---\nname: <NAME>\ndescription: A G9 skill\n---\n\nBody.\n","path":"<DIR>","source":"personal","enabled":false,"sortOrder":0,"updatedAt":"<ISO>"},"timestamp":"<TS>"}
+sort: {"type":"skill_updated","data":{"id":"<SKILL>","name":"<NAME>","description":"A G9 skill","content":"Body.","fullContent":"---\nname: <NAME>\ndescription: A G9 skill\n---\n\nBody.\n","path":"<DIR>","source":"personal","enabled":false,"sortOrder":7,"updatedAt":"<ISO>"},"timestamp":"<TS>"}
+delete: {"type":"skill_deleted","data":{"id":"<SKILL>"},"timestamp":"<TS>"}

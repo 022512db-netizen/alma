@@ -62,6 +62,9 @@ type Service struct {
 	Bridge Bridge
 	// Home is the user's home directory (os.UserHomeDir when nil).
 	Home func() (string, error)
+	// Broadcast, when set, sends a /ws/skills event from Go (G9); nil:
+	// Node broadcasts it as part of the effect.
+	Broadcast func(typ string, data any)
 
 	mu         sync.Mutex
 	order      []string // ids in Map insertion order
@@ -328,10 +331,21 @@ func event(typ string, data any) *jsonx.Object {
 // effect tells Node; a failure is logged (the write is done, as in Node,
 // whose broadcast cannot fail the request).
 func (s *Service) effect(e *jsonx.Object) {
+	var ev *jsonx.Object
+	if s.Broadcast != nil {
+		ev, _ = e.Val("broadcast").(*jsonx.Object)
+		e.Delete("broadcast")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := s.Bridge.SkillsEffect(ctx, e); err != nil {
 		log.Printf("[skills] Node bridge: %v", err)
+	}
+	// After Node's cache patch, as Node broadcasts after applying it.
+	if ev != nil {
+		typ, _ := ev.Val("type").(string)
+		data, _ := ev.Get("data")
+		s.Broadcast(typ, data)
 	}
 }
 

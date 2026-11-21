@@ -107,6 +107,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/simulators"
 	"github.com/yetone/alma/server-go/internal/skills"
 	"github.com/yetone/alma/server-go/internal/skillspath"
+	"github.com/yetone/alma/server-go/internal/smallws"
 	"github.com/yetone/alma/server-go/internal/store"
 	"github.com/yetone/alma/server-go/internal/subagentprompt"
 	"github.com/yetone/alma/server-go/internal/support"
@@ -172,6 +173,7 @@ type Server struct {
 	Plugins    *plugins.Service // B94
 	Health     *health.Service
 	SettingsW  *wshub.Channel
+	SmallWS    *smallws.Hubs // G9: /ws/memory, /ws/skills, /ws/mcp-resources, /ws/debug-sse (nil: Node's)
 	Threads    *threads.Service
 	Providers  *providers.Service
 	Caps       *modelcaps.Catalog
@@ -397,6 +399,7 @@ func New(cfg Config) *Server {
 	r.Handle(http.MethodPost, "/api/settings/reset", settings.Group, false, s.Settings.Reset)
 	r.Handle(http.MethodPost, "/api/remote-launch", settings.RemoteLaunchGroup, true, s.Settings.RemoteLaunch)
 	r.HandleWS("/ws/settings", settings.Group, s.SettingsW)
+	s.SmallWS = smallws.Register(r, smallws.Config{Addr: s.Child.Addr, WaitReady: s.waitReady, Admit: s.admitWS})
 
 	s.Threads = threads.New(func() string { return "ws://" + s.Child.Addr() + "/ws/threads" }, s.Secret, s.waitReady, s.admitWS,
 		func(r *http.Request) bool { return isPhoneRequest(r.Header) })
@@ -890,6 +893,9 @@ func New(cfg Config) *Server {
 	(&capturehost.Service{Node: s.Bridge.CaptureHost}).Register(r) // B98
 	(&iabstate.Service{Settings: s.Settings.Stored}).Register(r)   // B98
 	s.Skills = &skills.Service{DB: s.DB, Bridge: s.Bridge}
+	if s.SmallWS.Owned() {
+		s.Skills.Broadcast = s.SmallWS.SkillsEvent
+	}
 	s.Skills.Register(r)
 	s.Bun = &bun.Sandbox{BunPath: s.Bridge.BunPath}
 	bun.Register(r, s.Bun)
@@ -1061,7 +1067,7 @@ func New(cfg Config) *Server {
 	}
 	testworkspaceroute.Register(r)
 	if r.Enabled(mcpclient.Group) {
-		s.MCP = &mcpclient.Manager{HTTP: providers.GlobalClient(s.DB), OAuth: nodebridge.MCPOAuth{C: s.Bridge}, Poppy: s.Poppy, Publish: s.Bridge.MCPState, Emit: s.Bridge.MCPEvent}
+		s.MCP = &mcpclient.Manager{HTTP: providers.GlobalClient(s.DB), OAuth: nodebridge.MCPOAuth{C: s.Bridge}, Poppy: s.Poppy, Publish: s.Bridge.MCPState, Emit: s.mcpEvent}
 		mcpclient.Register(r, s.MCP)
 		mcpservers.Register(r, &mcpservers.Service{Manager: s.MCP, MigrateOAuth: s.Bridge.MCPMigrateOAuth})
 		// B74: the reconnect after sign-in needs Go to own the connections.
@@ -1099,13 +1105,13 @@ func New(cfg Config) *Server {
 		}
 	}
 	memGen := &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}
-	s.MemSleep = &memories.Sleep{Gen: memGen, NodeMerge: s.Bridge.MemorySleepMerge, Event: s.Bridge.MemorySleepEvent} // B76
+	s.MemSleep = &memories.Sleep{Gen: memGen, NodeMerge: s.Bridge.MemorySleepMerge, Event: s.memorySleepEvent} // B76
 	// go-bridge(memory-status): readiness answered in Go once Node's memory
 	// service said it initialized (ALMA_NODE_MEMORY_STATUS=1: always Node).
 	memRebuild := &memories.Rebuild{
 		Provider: func(ctx context.Context) (*embeddings.Provider, error) { return embeddings.Resolve(ctx, s.DB()) },
 		Embed:    embeddings.EmbedVia(s.DB, s.Bridge.MemoryEmbed),
-		Progress: s.Bridge.MemoryRebuildProgress,
+		Progress: s.memoryRebuildProgress,
 	}
 	memReady := &memories.Readiness{Ask: s.Bridge.MemoryState, NodeReady: s.Bridge.MemoryReady, Epoch: s.Child.Starts, Rebuild: memRebuild}
 	memRebuild.State = memReady.State
@@ -1185,6 +1191,40 @@ func (s *Server) openDB() {
 	s.db = db
 }
 
+// mcpEvent is an MCP client resource event: broadcast on /ws/mcp-resources
+// by Go when it serves the channel (Node's mcp-event only broadcasts it),
+// else handed to Node.
+func (s *Server) mcpEvent(ctx context.Context, typ string, data *jsonx.Object) error {
+	if s.SmallWS.Owned() {
+		s.SmallWS.MCPEvent(typ, data)
+		return nil
+	}
+	return s.Bridge.MCPEvent(ctx, typ, data)
+}
+
+// memorySleepEvent is a sleep cycle event (B76) on /ws/memory; Node's
+// event op only broadcasts it.
+func (s *Server) memorySleepEvent(ctx context.Context, typ string, data *jsonx.Object) error {
+	if s.SmallWS.Owned() {
+		s.SmallWS.MemoryEvent(typ, data)
+		return nil
+	}
+	return s.Bridge.MemorySleepEvent(ctx, typ, data)
+}
+
+// memoryRebuildProgress hands Node the rebuild state (its isReady reads
+// it) and, when Go serves /ws/memory, broadcasts the step after Node took it.
+func (s *Server) memoryRebuildProgress(ctx context.Context, progress *jsonx.Object) error {
+	if !s.SmallWS.Owned() {
+		return s.Bridge.MemoryRebuildProgress(ctx, progress)
+	}
+	if err := s.Bridge.MemoryRebuildState(ctx, progress, false); err != nil {
+		return err
+	}
+	s.SmallWS.MemoryEvent("memory-rebuild-progress", progress)
+	return nil
+}
+
 // waitReady waits for the Node child and the database.
 func (s *Server) waitReady(ctx context.Context) error {
 	return s.Child.WaitReady(ctx)
@@ -1196,6 +1236,7 @@ func (s *Server) Run(ctx context.Context) error {
 	if s.Registry.Enabled(settings.Group) {
 		go s.SettingsW.RunUpstream(ctx)
 	}
+	s.SmallWS.Run(ctx)
 	threads.Run(ctx, s.Registry, s.Threads)
 	go s.Providers.Run(ctx)
 	go func() { // the models.dev (and AIHubMix) catalogs, as Node's startup prewarms them
