@@ -696,11 +696,11 @@ func (a *App) hdtScreenControls(c *ui.Context, p *theme.Palette, s *hdtState, sh
 					{"fit", hdtIconShrink, i18n.T("herdr.screen.fit", "Shrink to fit")},
 				} {
 					cur := s.mode == md.mode
-					row := hdtMenuRow(c, p, md.icon, md.label, func() {
+					row := hdtMenuRow(c.Key(md.mode), p, md.icon, md.label, func() {
 						if cur {
 							ui.Box(c).Size(4.875, 4.875).Radius(999).Background(p.Primary).Shrink(0)
 						}
-					}).Key(md.mode)
+					})
 					if row.Clicked() {
 						s.mode = md.mode
 						artPrefSet(hdtPrefMode, md.mode)

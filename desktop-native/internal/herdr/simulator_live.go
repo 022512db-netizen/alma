@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"image"
 	"math"
 	"net/http"
@@ -62,6 +63,23 @@ func (b *Backend) Simulators(ctx context.Context) ([]SimulatorDevice, error) {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].State == "Booted" && out[j].State != "Booted" })
 	return out, nil
+}
+
+// ShutdownSimulator shuts down the simulator or emulator udid on the
+// computer (POST /api/simulators/<udid>/shutdown), as the phone does.
+func (b *Backend) ShutdownSimulator(ctx context.Context, udid string) error {
+	status, v, err := b.callJSON(ctx, http.MethodPost, "/api/simulators/"+udid+"/shutdown", map[string]any{})
+	if err != nil {
+		return err
+	}
+	if status < 200 || status >= 300 {
+		m, _ := v.(map[string]any)
+		if s, ok := m["error"].(string); ok && s != "" {
+			return errors.New(s)
+		}
+		return fmt.Errorf("shutdown failed (%d)", status)
+	}
+	return nil
 }
 
 // MARK: - Redial

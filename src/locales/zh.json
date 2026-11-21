@@ -461,7 +461,15 @@
             "title": "执行 Trace",
             "loading": "正在加载 Trace…",
             "none": "这条消息没有记录 Trace。",
-            "steps": "步"
+            "steps": "步",
+            "reply": "回复",
+            "toolCall": "工具调用",
+            "tokens": "tokens",
+            "context": "上下文",
+            "failed": "失败",
+            "stopped": "已停止",
+            "cutShort": "达到长度上限",
+            "filtered": "已过滤"
         },
         "rollback": {
             "title": "回滚到此消息",
@@ -883,7 +891,8 @@
             "ai": "AI",
             "computer": "电脑",
             "connect": "连接",
-            "code": "代码"
+            "code": "代码",
+            "system": "系统"
         },
         "generalGroups": {
             "models": "模型",
@@ -1426,6 +1435,11 @@
                 "none": "禁用技能",
                 "noneDesc": "默认禁用技能（纯对话模式）"
             },
+            "followUpBehavior": {
+                "title": "跟进消息",
+                "queue": "排队",
+                "steer": "引导"
+            },
             "autoSuggestions": {
                 "enable": "启用快捷回复建议",
                 "enableDesc": "在 AI 回复后显示建议的快捷回复，帮助继续对话"
@@ -1471,6 +1485,7 @@
             "showMinimapDesc": "在长代码块右侧显示缩略图导航",
             "useSystemCaret": "使用系统光标",
             "useSystemCaretDesc": "在输入区域使用系统原生光标，而非自定义动画光标",
+            "sidebarSwitcherTrack": "侧边栏切换胶囊背景",
             "showEditDiffPreview": "显示编辑 Diff 预览",
             "showEditDiffPreviewDesc": "将 Edit/Write 工具调用渲染为完整语法高亮 diff。低配设备可关闭以减少卡顿，将改为显示轻量摘要。",
             "toolCardDefaultExpand": "工具卡片默认展开",
@@ -2520,6 +2535,9 @@
             "ocrEveryNHint": "1 = 每张都识别，5 = 每 5 张识别 1 张。长会话可降低数据库负载。",
             "sensitiveAppsSection": "敏感应用（永不采集）",
             "sensitiveAppsHint": "每行一个 bundle ID。这些应用在前台时不采集。",
+            "addApp": "添加应用…",
+            "ocrRedactLabel": "脱敏规则",
+            "ocrRedactHint": "每行一条正则表达式，匹配到的文字在保存前替换成 [REDACTED]。",
             "storageQuotaSection": "存储配额",
             "maxStorageLabel": "最大存储（MB）",
             "maxStorageHint": "超过上限时自动删除最旧快照。10240 = 10 GB。",
@@ -3415,11 +3433,19 @@
             "newThreadInProject": "在 {{name}} 中新建对话",
             "newThreadOnBranch": "在 {{branch}} 分支新建对话",
             "turnIntoProject": "转为项目",
+            "moveToProject": "移动到项目",
+            "movedToProject": "已移到 {{name}}",
+            "moveToNewProject": "新建项目…",
             "projectCreated": "已创建项目",
             "notTemporary": "这个对话已经属于一个项目。",
             "filterThreadsByProject": "按项目筛选",
             "allProjects": "所有项目",
             "projectsCount": "{{count}} 个项目",
+            "spaceTitle": "工作区与项目",
+            "spaceNew": "新建工作区",
+            "spaceName": "工作区名称",
+            "spaceRename": "重命名",
+            "spaceMove": "工作区",
             "autoSettleOn": "闲置时标为完成",
             "autoSettleOff": "闲置时不标为完成",
             "shareAsImage": "分享为图片…",
@@ -3456,6 +3482,8 @@
             "replaceTitle": "选择要替换的置顶对话"
         },
         "selectionMode": {
+            "favorite": "收藏",
+            "unfavorite": "取消收藏",
             "selected": "已选择 {{count}} 项"
         },
         "batchDeleteConfirm": {
@@ -3814,9 +3842,15 @@
             "revealInExplorer": "在资源管理器中显示",
             "copyRelativePath": "复制相对路径",
             "copyAbsolutePath": "复制绝对路径",
+            "newFile": "新建文件",
             "newFolder": "新建文件夹",
             "delete": "删除",
             "deleteConfirm": "确定要删除 \"{{name}}\" 吗？"
+        },
+        "newFileDialog": {
+            "title": "新建文件",
+            "placeholder": "输入文件名称",
+            "exists": "\"{{name}}\" 已存在。"
         },
         "newFolderDialog": {
             "title": "新建文件夹",
@@ -4013,6 +4047,8 @@
         "noDefault": "无（使用临时目录）",
         "autoWorktree": "自动工作树",
         "autoWorktreeDescription": "为每个新对话自动创建 git 工作树",
+        "autoWorktreeAll": "所有项目自动工作树",
+        "autoWorktreeAllDescription": "每个 Git 项目的新对话都在独立的工作树里开始",
         "outputs": {
             "label": "产物",
             "tooltip": "打开此会话的产物目录"
@@ -4172,7 +4208,8 @@
             "recentThreads": "最近对话",
             "projectFiles": "项目文件",
             "projectFilesIn": "{{name}} 中的文件",
-            "actions": "操作"
+            "actions": "操作",
+            "plugins": "插件命令"
         },
         "hint": {
             "openBeside": "侧边分屏打开",
@@ -4585,6 +4622,7 @@
         "tabChanges": "变更",
         "tabCommit": "提交",
         "tabTerminal": "终端",
+        "quoteInChat": "引用到对话",
         "tabBrowser": "浏览器",
         "tabTools": "工具",
         "moreTabs": "更多标签页",
@@ -4717,6 +4755,9 @@
         "envImportInto": "导入到 {{name}}",
         "findingProfiles": "正在查找浏览器配置文件…",
         "noProfilesFound": "未找到基于 Chromium 的浏览器配置文件。",
+        "profileNeverOpened": "还没在这台 Mac 上打开过",
+        "profileUnreadable": "Alma 读不到它的配置文件",
+        "profileNoCookies": "还没有可导入的登录",
         "closePip": "关闭悬浮画中画镜像",
         "openPip": "画中画——将此浏览器标签页悬浮置顶，随处可见",
         "addressPlaceholder": "搜索或输入 URL",
@@ -5504,7 +5545,9 @@
             "settled": "已处理",
             "groupByWorkspace": "按工作区分组",
             "groupByStatus": "按状态分组",
-            "pinned": "已置顶"
+            "pinned": "已置顶",
+            "searchChats": "搜索对话",
+            "noMatches": "没有匹配的对话"
         },
         "newTab": {
             "button": "新标签页",
@@ -5599,7 +5642,27 @@
             "typing": "键盘输入会发到那边",
             "unavailable": "看不到 {{name}} 的屏幕",
             "unavailableDetail": "请在那台 Mac 上打开 Alma，并允许屏幕录制和辅助功能权限。",
-            "thisComputer": "这就是你正在用的电脑"
+            "thisComputer": "这就是你正在用的电脑",
+            "more": "屏幕选项",
+            "quality": "画质",
+            "qSaver": "省流量",
+            "qBalanced": "均衡",
+            "qSmooth": "流畅",
+            "qHD": "高清",
+            "qNative": "原始",
+            "display": "显示器",
+            "sendKeys": "发送按键",
+            "appSwitcher": "切换应用 (⌘Tab)",
+            "spotlight": "聚焦搜索 (⌘空格)",
+            "missionControl": "调度中心 (⌃↑)",
+            "appWindows": "应用窗口 (⌃↓)",
+            "quitApp": "退出应用 (⌘Q)",
+            "closeWindow": "关闭窗口 (⌘W)",
+            "hideApp": "隐藏应用 (⌘H)",
+            "forceQuit": "强制退出 (⌥⌘Esc)",
+            "lockScreen": "锁定屏幕 (⌃⌘Q)",
+            "stats": "显示统计",
+            "substitutes": "⌥Tab 发送 ⌘Tab，⌃⌘空格发送 ⌘空格"
         },
         "simulator": {
             "title": "模拟器",
@@ -5621,6 +5684,7 @@
             "none": "这台电脑上没有模拟器。请在那台电脑上安装 Xcode 或 Android Studio，或更新它的 Alma。",
             "other": "其他",
             "running": "运行中",
+            "shutDown": "关机",
             "gone": "这个模拟器已经关闭。",
             "booting": "正在启动模拟器…",
             "failed": "无法显示 {{name}} 上的模拟器",
@@ -5809,5 +5873,15 @@
         "loadFailed": "无法打开此页面",
         "loadFailedUnknown": "页面没有加载出来。",
         "tryAgain": "重试"
+    },
+    "outputs": {
+        "files": "产物",
+        "subtasks": "子任务",
+        "title": "产物",
+        "noFiles": "还没有文件",
+        "noSubtasks": "还没有子任务",
+        "earlier": "更早",
+        "attach": "附加到输入框",
+        "toggle": "产物与子任务"
     }
 }

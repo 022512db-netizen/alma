@@ -83,6 +83,8 @@ type hdtPicker struct {
 	loading bool
 	err     string
 	devices []herdr.SimulatorDevice
+	// stopping is the devices being shut down from the list.
+	stopping map[string]bool
 }
 
 const (
@@ -253,3 +255,6 @@ func hdtKeyCode(k ui.Key) string {
 
 // hdtIconLayoutGrid is lucide layout-grid (Android's Recents).
 var hdtIconLayoutGrid = lucide(`<rect width="7" height="7" x="3" y="3" rx="1"></rect><rect width="7" height="7" x="14" y="3" rx="1"></rect><rect width="7" height="7" x="14" y="14" rx="1"></rect><rect width="7" height="7" x="3" y="14" rx="1"></rect>`)
+
+// hdtIconPower is lucide power (Shut Down).
+var hdtIconPower = lucide(`<path d="M12 2v10"></path><path d="M18.4 6.6a9 9 0 1 1-12.77.04"></path>`)

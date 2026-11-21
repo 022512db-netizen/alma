@@ -155,6 +155,32 @@ func (a *App) hdtSimAct(st *hdtSimState, what, name string) {
 	}
 }
 
+// hdtShutdown shuts the simulator udid down on b's computer and closes
+// it here, docked or in its window; then runs after (when given).
+func (a *App) hdtShutdown(b *herdr.Backend, udid string, after ...func()) {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		err := b.ShutdownSimulator(ctx, udid)
+		cancel()
+		a.update(func() {
+			for _, f := range after {
+				f()
+			}
+			if err != nil {
+				a.showToast(err.Error())
+				return
+			}
+			s := a.hdt()
+			if d := s.dock; d != nil && d.Host == b.HostID && d.UDID == udid {
+				a.hdtSetDock(nil)
+			}
+			if st := s.sims[hdtSimKey(b.HostID, udid, true)]; st != nil && st.win != nil {
+				a.hdtCloseSimWin(st.win)
+			}
+		})
+	}()
+}
+
 var hdtBadFileChars = regexp.MustCompile(`[/\\:*?"<>|]`)
 
 // hdtSaveScreenshot writes the picture as a PNG to Downloads and puts it on
@@ -543,15 +569,20 @@ func (a *App) hdtHardwareMenu(c *ui.Context, p *theme.Palette, st *hdtSimState, 
 	hdtPopover(c, p, trig, &st.hwOpen, &st.hwPres, 169, 3.25, true, func(panel ui.Element) {
 		ui.Column(c).FillWidth().Children(func() {
 			for _, it := range items {
-				row := hdtMenuRow(c, p, it.icon, it.label, func() {
+				row := hdtMenuRow(c.Key(it.what), p, it.icon, it.label, func() {
 					ui.Text(c, it.keys).FontSize(11).TextColor(p.MutedForeground).Shrink(0)
-				}).Key(it.what)
+				})
 				if row.Clicked() {
 					a.hdtSimAct(st, it.what, name)
 					if !it.stay {
 						st.hwOpen = false
 					}
 				}
+			}
+			ui.Box(c).FillWidth().Height(1).Margin(3.25, -3.25).Background(p.Border)
+			if hdtMenuRow(c.Key("shutdown"), p, hdtIconPower, i18n.T("herdr.simulator.shutDown", "Shut Down"), nil).Clicked() {
+				st.hwOpen = false
+				a.hdtShutdown(st.backend, st.udid)
 			}
 		})
 	})
@@ -591,6 +622,10 @@ func (a *App) hdtSimPicker(c *ui.Context, p *theme.Palette, b *herdr.Backend, tr
 					ui.Text(c, i18n.T("herdr.simulator.none", "No simulators or emulators on this computer. Install Xcode or Android Studio there, or update its Alma.")).
 						FontSize(12.5).TextColor(p.MutedForeground).Padding(9.75)
 				default:
+					anyBooted := false
+					for _, d := range pk.devices {
+						anyBooted = anyBooted || d.State == "Booted"
+					}
 					for _, fam := range [...]string{"iPhone", "iPad", "Android", "other"} {
 						var list []herdr.SimulatorDevice
 						for _, d := range pk.devices {
@@ -613,25 +648,53 @@ func (a *App) hdtSimPicker(c *ui.Context, p *theme.Palette, b *herdr.Backend, tr
 							ui.Text(c, title).FontSize(11).FontWeight(500).LineHeight(1.4).TextColor(p.MutedForeground).Padding(4.875, 6.5, 3.25, 6.5)
 							for _, d := range list {
 								rt := hdtRuntimePrefix.ReplaceAllString(d.Runtime, "")
-								row := hdtPickRow(c, p, d.Name, func() {
-									ui.Text(c, rt).FontSize(11).TextColor(p.MutedForeground).Shrink(0)
-									switch {
-									case d.UDID == current:
-										ui.Icon(c, hdtIconCheck).Size(11.375, 11.375).TextColor(p.Foreground).Shrink(0)
-									case d.State == "Booted":
-										// Circle size-2: a 6.5 DIP box, the dot 20/24 of it.
-										ui.Box(c).Size(6.5, 6.5).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).
-											Label(i18n.T("herdr.simulator.running", "Running")).Children(func() {
-											ui.Box(c).Size(5.4, 5.4).Radius(999).Background(ui.RGB(0x22, 0xc5, 0x5e))
-										})
-									default:
-										ui.Box(c).Size(11.375, 11.375).Shrink(0)
+								booted := d.State == "Booted"
+								ui.Row(c).Key(d.UDID).FillWidth().Gap(1.625).AlignItems(ui.Center).Children(func() {
+									row := hdtPickRow(c, p, d.Name, func() {
+										ui.Text(c, rt).FontSize(11).TextColor(p.MutedForeground).Shrink(0)
+										switch {
+										case d.UDID == current:
+											ui.Icon(c, hdtIconCheck).Size(11.375, 11.375).TextColor(p.Foreground).Shrink(0)
+										case d.State == "Booted":
+											// Circle size-2: a 6.5 DIP box, the dot 20/24 of it.
+											ui.Box(c).Size(6.5, 6.5).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).
+												Label(i18n.T("herdr.simulator.running", "Running")).Children(func() {
+												ui.Box(c).Size(5.4, 5.4).Radius(999).Background(ui.RGB(0x22, 0xc5, 0x5e))
+											})
+										default:
+											ui.Box(c).Size(11.375, 11.375).Shrink(0)
+										}
+									}).Grow(1).MinWidth(0)
+									if row.Clicked() {
+										*open = false
+										onPick(d)
 									}
-								}).Key(d.UDID)
-								if row.Clicked() {
-									*open = false
-									onPick(d)
-								}
+									if !booted {
+										if anyBooted { // the runtimes line up with the running ones'
+											ui.Box(c).Size(22.75, 22.75).Shrink(0)
+										}
+										return
+									}
+									// A running device shuts down from here, as on the phone.
+									if pk.stopping[d.UDID] {
+										ui.Box(c).Size(22.75, 22.75).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() { pjSpinner(c, 11.375, p.MutedForeground) })
+										return
+									}
+									label := i18n.T("herdr.simulator.shutDown", "Shut Down")
+									if z6Title(c, p, hdtGhost(c, hdtIconPower, 22.75, 11.375, radiusMd, p.MutedForeground, p.Foreground, p.Muted, label, false).Key("off"), label).Clicked() {
+										if pk.stopping == nil {
+											pk.stopping = map[string]bool{}
+										}
+										pk.stopping[d.UDID] = true
+										udid := d.UDID
+										a.hdtShutdown(b, udid, func() {
+											if pk.host == b.HostID {
+												delete(pk.stopping, udid)
+												pk.devices, pk.err = nil, "" // read the list again
+											}
+										})
+									}
+								})
 							}
 						})
 					}
@@ -650,7 +713,7 @@ var hdtRuntimePrefix = regexp.MustCompile(`^(iOS|Android)\s*`)
 // 13px text takes the body's 1.4 line height (27.9 DIPs a row), not a
 // menu item's 1.5.
 func hdtPickRow(c *ui.Context, p *theme.Palette, label string, trail func()) ui.Element {
-	b := ui.ButtonBase(c).FillWidth().Gap(6.5).Padding(4.875, 6.5).Radius(radiusMd).AlignItems(ui.Center).Label(label)
+	b := ui.ButtonBase(c).Gap(6.5).Padding(4.875, 6.5).Radius(radiusMd).AlignItems(ui.Center).Label(label)
 	if b.Hovered() {
 		b.Background(p.Muted)
 	}
@@ -737,30 +800,21 @@ func (a *App) hdtSimulatorDock(c *ui.Context, p *theme.Palette, pane *hdtPane) {
 		if edge.Hovered() || st.dragging {
 			edge.Background(p.Foreground.Alpha(0.1))
 		}
-		edge.HandleInput(func(ev ui.InputEvent) bool {
-			switch ev.Kind {
-			case ui.InputPointerDown:
-				x, _ := edge.LocalToWindow(ev.X, ev.Y)
-				st.dragging, st.dragFrom, st.dragW = true, x, s.dockW
-				return true
-			case ui.InputPointerMove:
-				if !st.dragging {
-					return false
-				}
-				x, _ := edge.LocalToWindow(ev.X, ev.Y)
-				st.dragW = hdtClamp(s.dockW+st.dragFrom-x, hdtDockMin, hdtDockMax)
-				return true
-			case ui.InputPointerUp:
-				if !st.dragging {
-					return false
-				}
-				st.dragging = false
-				s.dockW = st.dragW
-				artPrefSet(hdtPrefDockW, s.dockW)
-				return true
+		// Dragged, not HandleInput: a handler that reads the edge's place
+		// holds an element from a finished pass (nil in a release build, so
+		// the dock never moved).
+		if dx, _, ok := edge.Dragged(); ok {
+			if !st.dragging {
+				st.dragging, st.dragFrom, st.dragW = true, 0, s.dockW
 			}
-			return false
-		})
+			st.dragFrom += dx
+			st.dragW = hdtClamp(s.dockW-st.dragFrom, hdtDockMin, hdtDockMax)
+		}
+		if _, _, ended := edge.DragEnded(); ended && st.dragging {
+			st.dragging = false
+			s.dockW = st.dragW
+			artPrefSet(hdtPrefDockW, s.dockW)
+		}
 		// The header: its buttons never take the keyboard from the device.
 		ui.Row(c).Height(39).Shrink(0).AlignItems(ui.Center).Gap(3.25).Padding(0, 8.125, 0, 9.75).Children(func() {
 			tb := ui.ButtonBase(c).MinWidth(0).Shrink(1).Margin(0, 0, 0, -3.25).Padding(3.25, 4.875).Radius(radiusMd).Label(name)

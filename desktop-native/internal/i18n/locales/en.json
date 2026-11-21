@@ -5700,6 +5700,7 @@
             "none": "No simulators or emulators on this computer. Install Xcode or Android Studio there, or update its Alma.",
             "other": "Other",
             "running": "Running",
+            "shutDown": "Shut Down",
             "gone": "This simulator was shut down.",
             "booting": "Starting the simulator…",
             "failed": "Can't show the simulator on {{name}}",

@@ -430,7 +430,15 @@
             "title": "実行トレース",
             "loading": "トレースを読み込み中…",
             "none": "このメッセージにトレースは記録されていません。",
-            "steps": "ステップ"
+            "steps": "ステップ",
+            "reply": "返信",
+            "toolCall": "ツール呼び出し",
+            "tokens": "トークン",
+            "context": "コンテキスト",
+            "failed": "失敗",
+            "stopped": "停止",
+            "cutShort": "長さの上限に到達",
+            "filtered": "フィルター済み"
         },
         "rollback": {
             "title": "このメッセージにロールバック",
@@ -859,7 +867,8 @@
             "ai": "AI",
             "computer": "コンピューター",
             "connect": "接続",
-            "code": "コード"
+            "code": "コード",
+            "system": "システム"
         },
         "generalGroups": {
             "models": "モデル",
@@ -1325,6 +1334,11 @@
                 "none": "スキルなし",
                 "noneDesc": "デフォルトでスキルを無効化（純粋な会話モード）"
             },
+            "followUpBehavior": {
+                "title": "フォローアップメッセージ",
+                "queue": "キューに追加",
+                "steer": "割り込む"
+            },
             "autoSuggestions": {
                 "enable": "クイック返信候補を有効にする",
                 "enableDesc": "AI応答後に会話を続けるための候補を表示"
@@ -1370,6 +1384,7 @@
             "showMinimapDesc": "長いコードブロックの右側に縮略図ナビゲーションを表示",
             "useSystemCaret": "システムカーソルを使用",
             "useSystemCaretDesc": "入力エリアでカスタムアニメーションカーソルの代わりにネイティブのシステムカーソルを使用",
+            "sidebarSwitcherTrack": "サイドバー切り替えの背景",
             "showEditDiffPreview": "編集Diffプレビューを表示",
             "showEditDiffPreviewDesc": "Edit/Writeツール呼び出しを構文ハイライト付きの完全なdiffとして表示します。低スペック環境ではオフにすると軽量なサマリー表示になります。",
             "toolCardDefaultExpand": "ツールカードのデフォルト展開",
@@ -2411,6 +2426,9 @@
             "ocrEveryNHint": "1 = 毎回、5 = 5 枚に 1 回。長いセッションでの DB 負荷を軽減。",
             "sensitiveAppsSection": "機密アプリ（キャプチャしない）",
             "sensitiveAppsHint": "1 行につき 1 つの bundle ID。これらが最前面の間はキャプチャしません。",
+            "addApp": "アプリを追加…",
+            "ocrRedactLabel": "マスキングルール",
+            "ocrRedactHint": "1 行につき 1 つの正規表現。一致した文字列は保存前に [REDACTED] に置き換えます。",
             "storageQuotaSection": "ストレージ上限",
             "maxStorageLabel": "最大ストレージ（MB)",
             "maxStorageHint": "上限を超えると最古のスナップショットから削除。10240 = 10 GB。",
@@ -3308,11 +3326,19 @@
             "newThreadInProject": "{{name}} で新しいスレッド",
             "newThreadOnBranch": "{{branch}} で新しいスレッド",
             "turnIntoProject": "プロジェクトにする",
+            "moveToProject": "プロジェクトに移動",
+            "movedToProject": "{{name}} に移動しました",
+            "moveToNewProject": "新しいプロジェクト…",
             "projectCreated": "プロジェクトを作成しました",
             "notTemporary": "このチャットにはすでにプロジェクトがあります。",
             "filterThreadsByProject": "プロジェクトで絞り込む",
             "allProjects": "すべてのプロジェクト",
             "projectsCount": "{{count}} 件のプロジェクト",
+            "spaceTitle": "ワークスペースとプロジェクト",
+            "spaceNew": "新しいワークスペース",
+            "spaceName": "ワークスペース名",
+            "spaceRename": "名前を変更",
+            "spaceMove": "ワークスペース",
             "autoSettleOn": "放置で完了にする",
             "autoSettleOff": "放置で完了にしない",
             "shareAsImage": "画像として共有…",
@@ -3349,6 +3375,8 @@
             "replaceTitle": "置き換えるピン留めスレッドを選択"
         },
         "selectionMode": {
+            "favorite": "お気に入り",
+            "unfavorite": "お気に入り解除",
             "selected": "{{count}} 件選択中"
         },
         "batchDeleteConfirm": {
@@ -3705,9 +3733,15 @@
             "revealInExplorer": "エクスプローラーで表示",
             "copyRelativePath": "相対パスをコピー",
             "copyAbsolutePath": "絶対パスをコピー",
+            "newFile": "新しいファイル",
             "newFolder": "新しいフォルダ",
             "delete": "削除",
             "deleteConfirm": "\"{{name}}\" を削除してもよろしいですか？"
+        },
+        "newFileDialog": {
+            "title": "新しいファイル",
+            "placeholder": "ファイル名を入力",
+            "exists": "\"{{name}}\" は既に存在します。"
         },
         "newFolderDialog": {
             "title": "新しいフォルダ",
@@ -3904,6 +3938,8 @@
         "noDefault": "なし（一時を使用）",
         "autoWorktree": "自動ワークツリー",
         "autoWorktreeDescription": "新しい会話ごとにgitワークツリーを自動作成",
+        "autoWorktreeAll": "すべてのプロジェクトで自動ワークツリー",
+        "autoWorktreeAllDescription": "すべての Git プロジェクトで新しいチャットを専用のワークツリーで開始します",
         "outputs": {
             "label": "成果物",
             "tooltip": "このセッションの成果物フォルダを開く"
@@ -4014,7 +4050,8 @@
             "recentThreads": "最近のスレッド",
             "projectFiles": "プロジェクトファイル",
             "projectFilesIn": "{{name}} のファイル",
-            "actions": "アクション"
+            "actions": "アクション",
+            "plugins": "プラグインコマンド"
         },
         "hint": {
             "openBeside": "横に分割して開く",
@@ -4441,6 +4478,7 @@
         "tabChanges": "変更",
         "tabCommit": "コミット",
         "tabTerminal": "ターミナル",
+        "quoteInChat": "チャットに引用",
         "tabBrowser": "ブラウザ",
         "tabTools": "ツール",
         "moreTabs": "その他のタブ",
@@ -4573,6 +4611,9 @@
         "envImportInto": "{{name}} にインポート",
         "findingProfiles": "ブラウザプロファイルを検索中…",
         "noProfilesFound": "Chromium ベースのブラウザプロファイルが見つかりません。",
+        "profileNeverOpened": "このMacではまだ開かれていません",
+        "profileUnreadable": "Alma がプロファイルを読み取れません",
+        "profileNoCookies": "読み込めるログインがまだありません",
         "closePip": "フローティングのピクチャーインピクチャーを閉じる",
         "openPip": "ピクチャーインピクチャー——このタブを最前面にフロート表示",
         "addressPlaceholder": "検索または URL を入力",
@@ -5388,7 +5429,9 @@
             "settled": "完了",
             "groupByWorkspace": "ワークスペースでまとめる",
             "groupByStatus": "状態でまとめる",
-            "pinned": "ピン留め"
+            "pinned": "ピン留め",
+            "searchChats": "チャットを検索",
+            "noMatches": "一致するチャットはありません"
         },
         "newTab": {
             "button": "新規タブ",
@@ -5483,7 +5526,27 @@
             "typing": "キー入力は相手側へ",
             "unavailable": "{{name}} の画面を表示できません",
             "unavailableDetail": "その Mac で Alma を開き、画面収録とアクセシビリティを許可してください。",
-            "thisComputer": "いま使っているコンピュータです"
+            "thisComputer": "いま使っているコンピュータです",
+            "more": "画面のオプション",
+            "quality": "画質",
+            "qSaver": "データ節約",
+            "qBalanced": "バランス",
+            "qSmooth": "なめらか",
+            "qHD": "HD",
+            "qNative": "ネイティブ",
+            "display": "ディスプレイ",
+            "sendKeys": "キーを送信",
+            "appSwitcher": "アプリ切り替え (⌘Tab)",
+            "spotlight": "Spotlight (⌘Space)",
+            "missionControl": "Mission Control (⌃↑)",
+            "appWindows": "アプリケーションウインドウ (⌃↓)",
+            "quitApp": "アプリを終了 (⌘Q)",
+            "closeWindow": "ウインドウを閉じる (⌘W)",
+            "hideApp": "アプリを隠す (⌘H)",
+            "forceQuit": "強制終了 (⌥⌘Esc)",
+            "lockScreen": "画面をロック (⌃⌘Q)",
+            "stats": "統計を表示",
+            "substitutes": "⌥Tab で ⌘Tab、⌃⌘Space で ⌘Space を送信"
         },
         "simulator": {
             "title": "シミュレータ",
@@ -5505,6 +5568,7 @@
             "none": "このコンピュータにシミュレータがありません。Xcode か Android Studio をインストールするか、Alma を更新してください。",
             "other": "その他",
             "running": "実行中",
+            "shutDown": "シャットダウン",
             "gone": "このシミュレータは終了しました。",
             "booting": "シミュレータを起動しています…",
             "failed": "{{name}} のシミュレータを表示できません",
@@ -5693,5 +5757,15 @@
         "loadFailed": "このページを開けません",
         "loadFailedUnknown": "ページを読み込めませんでした。",
         "tryAgain": "再試行"
+    },
+    "outputs": {
+        "files": "成果物",
+        "subtasks": "サブタスク",
+        "title": "成果物",
+        "noFiles": "まだファイルはありません",
+        "noSubtasks": "まだサブタスクはありません",
+        "earlier": "以前",
+        "attach": "入力欄に添付",
+        "toggle": "成果物とサブタスク"
     }
 }

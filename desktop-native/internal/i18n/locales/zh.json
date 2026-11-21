@@ -5684,6 +5684,7 @@
             "none": "这台电脑上没有模拟器。请在那台电脑上安装 Xcode 或 Android Studio，或更新它的 Alma。",
             "other": "其他",
             "running": "运行中",
+            "shutDown": "关机",
             "gone": "这个模拟器已经关闭。",
             "booting": "正在启动模拟器…",
             "failed": "无法显示 {{name}} 上的模拟器",
