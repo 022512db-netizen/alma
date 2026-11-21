@@ -17,6 +17,7 @@ import {
     markFired,
     MAX_LOOP_ITERATIONS,
     MIN_INTERVAL_MS,
+    DEFAULT_INTERVAL_MS,
     normalizeInterval,
     parseInterval,
     stopLoop,
@@ -39,9 +40,33 @@ describe('parseInterval', () => {
         expect(parseInterval('check whether CI passed')).toEqual({ intervalMs: null, prompt: 'check whether CI passed' });
     });
 
+    it('reads spelled-out, abbreviated and Chinese intervals (Discord: Lifesign)', () => {
+        // Each of these used to read as "no interval", and a loop with none
+        // ran at the one-minute floor: a push every minute.
+        expect(parseInterval('10 minutes check')).toEqual({ intervalMs: 600_000, prompt: 'check' });
+        expect(parseInterval('10min check')).toEqual({ intervalMs: 600_000, prompt: 'check' });
+        expect(parseInterval('5mins check')).toEqual({ intervalMs: 300_000, prompt: 'check' });
+        expect(parseInterval('every 10m check')).toEqual({ intervalMs: 600_000, prompt: 'check' });
+        expect(parseInterval('check every 10 mins')).toEqual({ intervalMs: 600_000, prompt: 'check' });
+        expect(parseInterval('每10分钟检查一下邮件')).toEqual({ intervalMs: 600_000, prompt: '检查一下邮件' });
+        expect(parseInterval('每隔 2 小时 看下 CI')).toEqual({ intervalMs: 7_200_000, prompt: '看下 CI' });
+        expect(parseInterval('10分钟一次，检查部署')).toEqual({ intervalMs: 600_000, prompt: '检查部署' });
+        expect(parseInterval('每天整理收件箱')).toEqual({ intervalMs: 86_400_000, prompt: '整理收件箱' });
+        expect(parseInterval('检查部署，每10分钟')).toEqual({ intervalMs: 600_000, prompt: '检查部署' });
+        expect(parseInterval('检查部署 每2个小时一次。')).toEqual({ intervalMs: 7_200_000, prompt: '检查部署' });
+        expect(parseInterval('5mx check').intervalMs).toBeNull();
+        expect(parseInterval('check every 2 hourss').intervalMs).toBeNull();
+    });
+
     it('does not mistake a number inside the prompt for an interval', () => {
         expect(parseInterval('review PR 1234').intervalMs).toBeNull();
         expect(parseInterval('summarise the last 5 commits').intervalMs).toBeNull();
+    });
+});
+
+describe('DEFAULT_INTERVAL_MS', () => {
+    it('is ten minutes, not the floor', () => {
+        expect(DEFAULT_INTERVAL_MS).toBe(600_000);
     });
 });
 

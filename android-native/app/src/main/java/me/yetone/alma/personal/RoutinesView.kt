@@ -49,8 +49,11 @@ class RoutinesModel {
     suspend fun load(api: AlmaApi?) {
         api ?: return
         try {
+            val loops = try { api.threadLoops() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { emptyList() }
             val list = api.routines()
-            routines = list.sortedWith(compareBy<Routine> { !it.enabled }.thenBy { RoutineSchedule.sortKey(it) })
+            // Loops first: they fire most often, and are what someone is
+            // likely here to stop.
+            routines = loops.map { it.asRoutine() } + list.sortedWith(compareBy<Routine> { !it.enabled }.thenBy { RoutineSchedule.sortKey(it) })
             error = null
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -65,6 +68,11 @@ class RoutinesModel {
         if (routines.none { it.id == r.id }) return
         routines = routines.map { if (it.id == r.id) it.copy(enabled = enabled) else it }
         try {
+            val loop = r.loop
+            if (loop != null) {
+                if (enabled) api.startThreadLoop(loop) else api.stopThreadLoop(loop.threadId)
+                return
+            }
             val fresh = api.setRoutine(r.id, enabled)
             if (fresh != null) routines = routines.map { if (it.id == r.id) fresh else it }
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -80,7 +88,7 @@ class RoutinesModel {
         api ?: return
         val before = routines
         routines = routines.filter { it.id != r.id }
-        try { api.deleteRoutine(r.id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { routines = before }
+        try { r.loop?.let { api.stopThreadLoop(it.threadId) } ?: api.deleteRoutine(r.id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { routines = before }
     }
 }
 
@@ -144,7 +152,7 @@ fun RoutinesView(top: Dp, onNew: () -> Unit) {
                             RoutineCard(r, toggle = { on ->
                                 Haptics.selection()
                                 scope.launch { model.set(r, on, app.api) }
-                            }, open = { open = r })
+                            }, open = { if (r.loop == null) open = r })
                         }
                     }
                 }

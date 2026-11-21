@@ -16,15 +16,29 @@ func TestB45ParseInterval(t *testing.T) {
 		"90s poll":                       "90000 poll",
 		"2h":                             "7200000 ",
 		"3d x":                           "259200000 x",
-		"5mins check":                    "- 5mins check",
+		"5mins check":                    "300000 check",
+		"10 minutes check":               "600000 check",
+		"10min check":                    "600000 check",
+		"2 HRS check":                    "7200000 check",
+		"5mx check":                      "- 5mx check",
+		"every 2 hours":                  "7200000 ",
+		"every 10m check":                "600000 check",
+		"每10分钟检查一下邮件":                   "600000 检查一下邮件",
+		"每隔 2 小时 看下 CI":                 "7200000 看下 CI",
+		"10分钟一次，检查部署":                   "600000 检查部署",
+		"每天整理收件箱":                        "86400000 整理收件箱",
+		"检查部署，每10分钟":                     "600000 检查部署",
+		"检查部署 每2个小时一次。":                 "7200000 检查部署",
 		"check the deploy every 2 hours": "7200000 check the deploy",
 		"check EVERY Minute":             "60000 check",
 		"check every day":                "86400000 check",
+		"check every 10 mins":            "600000 check",
 		"a every 2 hours every 3 days":   "259200000 a every 2 hours",
 		"check every 2 hourss":           "- check every 2 hourss",
-		"every 2 hours":                  "- every 2 hours", // the clause needs leading space
 		"check every 2 ſeconds":          "- check every 2 ſeconds",
 		"  plain prompt  ":               "- plain prompt",
+		"review PR 1234":                 "- review PR 1234",
+		"summarise the last 5 commits":   "- summarise the last 5 commits",
 		"0m x":                           "0 x",
 		"x every 0 seconds":              "0 x",
 	} {
@@ -130,8 +144,13 @@ func TestB45LoopSet(t *testing.T) {
 		t.Fatalf("bare: %s", js(o))
 	}
 	o = routetest.Obj(t, reg, "PUT", "/api/threads/t/loop", `{"prompt":42}`, 200)
-	if l := o.Val("loop").(*jsonx.Object); l.Val("prompt") != "42" || o.Val("interval") != "1m" {
+	// No interval in the text: ten minutes, never the one-minute floor.
+	if l := o.Val("loop").(*jsonx.Object); l.Val("prompt") != "42" || o.Val("interval") != "10m" {
 		t.Fatalf("number: %s", js(o))
+	}
+	o = routetest.Obj(t, reg, "PUT", "/api/threads/t/loop", `{"prompt":"每10分钟检查一下部署"}`, 200)
+	if l := o.Val("loop").(*jsonx.Object); l.Val("prompt") != "检查一下部署" || o.Val("interval") != "10m" {
+		t.Fatalf("chinese: %s", js(o))
 	}
 	o = routetest.Obj(t, reg, "PUT", "/api/threads/t/loop", `{"prompt":"x `+strings.Repeat("é", 4100)+`"}`, 200)
 	if l := o.Val("loop").(*jsonx.Object); len([]rune(l.Val("prompt").(string))) != 4000 {

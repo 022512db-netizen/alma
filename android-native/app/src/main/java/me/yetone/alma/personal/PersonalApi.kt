@@ -24,6 +24,9 @@ data class Routine(
     val lastRunAt: Instant?,
     val lastRunResult: String?,
     val runCount: Int,
+    /** A conversation's loop (/loop) rather than a cron routine: stopped and
+     *  restarted through /api/threads/:id/loop. */
+    val loop: ThreadLoop? = null,
 ) {
     enum class Kind { At, Every, Cron }
 
@@ -332,6 +335,63 @@ suspend fun AlmaApi.routines(): List<Routine> =
 
 suspend fun AlmaApi.setRoutine(id: String, enabled: Boolean): Routine? =
     check(backend.post("/api/cron/jobs/$id/toggle", JsonValue.of("enabled" to enabled))).json?.let { Routine.from(it) }
+
+/**
+ * A loop set on a conversation (/loop on the computer). It fires on its own
+ * timer, not cron's, so switching off a routine it spawned does not stop it:
+ * it is listed with the routines to be stopped from here (Discord: Lifesign).
+ */
+data class ThreadLoop(val threadId: String, val title: String, val prompt: String, val intervalMs: Long, val lastFiredAt: Instant?) {
+    fun asRoutine(): Routine = Routine(
+        id = "loop:$threadId",
+        name = title.ifBlank { prompt },
+        kind = Routine.Kind.Every,
+        schedule = interval(intervalMs),
+        enabled = true,
+        prompt = prompt,
+        timezone = null,
+        lastRunAt = lastFiredAt,
+        lastRunResult = null,
+        runCount = 0,
+        loop = this,
+    )
+
+    companion object {
+        fun from(j: JsonValue): ThreadLoop? {
+            val id = j["threadId"]?.string ?: return null
+            val ms = j["intervalMs"]?.long ?: return null
+            return ThreadLoop(
+                threadId = id,
+                title = j["title"]?.string ?: "",
+                prompt = j["prompt"]?.string ?: "",
+                intervalMs = ms,
+                lastFiredAt = j["lastFiredAt"]?.long?.let { Instant.ofEpochMilli(it) },
+            )
+        }
+
+        /** "10m", "2h", "1d": what RoutineSchedule reads for an interval. */
+        fun interval(ms: Long): String = when {
+            ms > 0 && ms % 86_400_000L == 0L -> "${ms / 86_400_000L}d"
+            ms > 0 && ms % 3_600_000L == 0L -> "${ms / 3_600_000L}h"
+            else -> "${maxOf(1L, Math.round(ms / 60_000.0))}m"
+        }
+    }
+}
+
+/** Running loops; none from a computer too old to list them. */
+suspend fun AlmaApi.threadLoops(): List<ThreadLoop> {
+    val r = backend.get("/api/loops")
+    if (r.status == 404) return emptyList()
+    return check(r).json?.get("loops")?.array.orEmpty().mapNotNull { ThreadLoop.from(it) }
+}
+
+suspend fun AlmaApi.stopThreadLoop(threadId: String) {
+    check(backend.delete("/api/threads/${AlmaApi.encode(threadId)}/loop"))
+}
+
+suspend fun AlmaApi.startThreadLoop(loop: ThreadLoop) {
+    check(backend.put("/api/threads/${AlmaApi.encode(loop.threadId)}/loop", JsonValue.of("prompt" to loop.prompt, "intervalMs" to loop.intervalMs)))
+}
 
 suspend fun AlmaApi.runRoutineNow(id: String) {
     check(backend.post("/api/cron/jobs/$id/run", JsonValue.Obj(emptyMap())))

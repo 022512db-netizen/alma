@@ -64,29 +64,67 @@ func ci(word string) string {
 	return b.String()
 }
 
-// parseInterval's two patterns (electron/loop.ts).
+// parseInterval's patterns (electron/loop.ts LOOP_LEAD, LOOP_LEAD_TAIL,
+// LOOP_TRAIL). The lead's `(?![a-z])` after the unit is the consumed
+// `(?:[^A-Za-z]|$)` here, with the unit's end taken from its group.
+const loopUnitsSrc = `seconds|second|secs|sec|s|秒钟|秒|minutes|minute|mins|min|m|分钟|分|hours|hour|hrs|hr|h|个小时|小时|个钟头|钟头|days|day|d|天|日`
+
 var (
-	loopLeadRE  = regexp.MustCompile(`^([0-9]+)[` + jsWS + `]*([sSmMhHdD])\b[` + jsWS + `]*`)
-	loopTrailRE = regexp.MustCompile(`[` + jsWS + `]+` + ci("every") + `[` + jsWS + `]+([0-9]+)?[` + jsWS + `]*(` +
-		ci("second") + `|` + ci("minute") + `|` + ci("hour") + `|` + ci("day") + `)[sS]?[` + jsWS + `]*$`)
+	loopWS       = `[` + jsWS + `]`
+	loopUnitsCI  = ciAlts(loopUnitsSrc)
+	loopLeadRE   = regexp.MustCompile(`^(?:(?:` + ci("every") + `|每隔?)` + loopWS + `*([0-9]+)?|([0-9]+))` + loopWS + `*(` + loopUnitsCI + `)(?:[^A-Za-z]|$)`)
+	loopLeadTail = regexp.MustCompile(`^` + loopWS + `*(?:一次)?[` + jsWS + `,，:：]*`)
+	loopTrailRE  = regexp.MustCompile(`(?:` + loopWS + `+` + ci("every") + loopWS + `+|[` + jsWS + `,，]*每隔?` + loopWS + `*)([0-9]+)?` + loopWS + `*(` + loopUnitsCI + `)` + loopWS + `*(?:一次)?[` + jsWS + `。.!！]*$`)
 )
 
-var loopUnits = map[string]float64{"s": 1000, "m": 60_000, "h": 3_600_000, "d": 86_400_000,
-	"second": 1000, "minute": 60_000, "hour": 3_600_000, "day": 86_400_000}
+// ciAlts is ci over each ASCII alternative of an alternation.
+func ciAlts(src string) string {
+	parts := strings.Split(src, "|")
+	for i, p := range parts {
+		if p != "" && p[0] < 0x80 {
+			parts[i] = ci(p)
+		}
+	}
+	return strings.Join(parts, "|")
+}
+
+// loopUnitMs is loop.ts unitMs.
+func loopUnitMs(unit string) float64 {
+	switch strings.ToLower(unit) {
+	case "s", "sec", "secs", "second", "seconds", "秒", "秒钟":
+		return 1000
+	case "m", "min", "mins", "minute", "minutes", "分", "分钟":
+		return 60_000
+	case "h", "hr", "hrs", "hour", "hours", "小时", "个小时", "钟头", "个钟头":
+		return 3_600_000
+	}
+	return 86_400_000
+}
+
+// loopDefaultInterval is loop.ts DEFAULT_INTERVAL_MS: a text naming no
+// interval loops every ten minutes, never at the one-minute floor.
+const loopDefaultInterval = 10 * 60_000
 
 // parseInterval is loop.ts parseInterval; ms=0 with has=false is null.
 func parseInterval(input string) (ms float64, has bool, prompt string) {
 	text := jsonx.TrimJS(input)
 	if m := loopLeadRE.FindStringSubmatchIndex(text); m != nil {
-		n, _ := strconv.ParseFloat(text[m[2]:m[3]], 64)
-		return n * loopUnits[strings.ToLower(text[m[4]:m[5]])], true, jsonx.TrimJS(text[m[1]:])
+		n := 1.0
+		if m[2] >= 0 {
+			n, _ = strconv.ParseFloat(text[m[2]:m[3]], 64)
+		} else if m[4] >= 0 {
+			n, _ = strconv.ParseFloat(text[m[4]:m[5]], 64)
+		}
+		rest := text[m[7]:]
+		rest = rest[len(loopLeadTail.FindString(rest)):]
+		return n * loopUnitMs(text[m[6]:m[7]]), true, jsonx.TrimJS(rest)
 	}
 	if m := loopTrailRE.FindStringSubmatchIndex(text); m != nil {
 		n := 1.0
 		if m[2] >= 0 && m[3] > m[2] {
 			n, _ = strconv.ParseFloat(text[m[2]:m[3]], 64)
 		}
-		return n * loopUnits[strings.ToLower(text[m[4]:m[5]])], true, jsonx.TrimJS(text[:m[0]])
+		return n * loopUnitMs(text[m[4]:m[5]]), true, jsonx.TrimJS(text[:m[0]])
 	}
 	return 0, false, text
 }
@@ -224,7 +262,7 @@ func (s *Service) loopSet(w http.ResponseWriter, r *http.Request, body []byte, o
 	if !in.Has("intervalMs") {
 		given = math.NaN()
 	}
-	interval := 0.0
+	interval := float64(loopDefaultInterval)
 	switch {
 	case given != 0 && !math.IsNaN(given):
 		interval = given

@@ -50,32 +50,53 @@ export const MAX_LOOP_ITERATIONS = 200;
 export const MAX_PROMPT_LENGTH = 4000;
 
 /**
- * Read "5m", "every 2 hours", "90s" out of what the user typed.
+ * Read "5m", "every 2 hours", "90s", "10 minutes", "每10分钟" out of what the
+ * user typed.
  *
  * Returns the interval and the prompt with the interval removed, because
  * `alma loop 5m check the deploy` should not re-send the words "5m" to the
  * model every five minutes.
+ *
+ * Mirrored by server-go/internal/threadshttp/b45.go parseInterval: change
+ * both together.
  */
 export function parseInterval(input: string): { intervalMs: number | null; prompt: string } {
     const text = input.trim();
-    const units: Record<string, number> = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 };
 
-    // Leading bare token: "5m check the deploy"
-    const lead = text.match(/^(\d+)\s*([smhd])\b\s*/i);
+    // Leading: "5m check the deploy", "10 minutes check", "every 2h check", "每10分钟检查一下"
+    const lead = text.match(LOOP_LEAD);
     if (lead) {
-        return { intervalMs: Number(lead[1]) * units[lead[2].toLowerCase()], prompt: text.slice(lead[0].length).trim() };
+        const n = lead[1] ?? lead[2];
+        const rest = text.slice(lead[0].length).replace(LOOP_LEAD_TAIL, '');
+        return { intervalMs: (n === undefined ? 1 : Number(n)) * unitMs(lead[3]), prompt: rest.trim() };
     }
 
-    // Trailing clause: "check the deploy every 2 hours"
-    const trail = text.match(/\s+every\s+(\d+)?\s*(second|minute|hour|day)s?\s*$/i);
-    if (trail) {
+    // Trailing: "check the deploy every 2 hours", "检查一下，每10分钟"
+    const trail = text.match(LOOP_TRAIL);
+    if (trail && trail.index !== undefined) {
         const n = trail[1] ? Number(trail[1]) : 1;
-        const unit = { second: 1000, minute: 60_000, hour: 3_600_000, day: 86_400_000 }[trail[2].toLowerCase() as 'second'];
-        return { intervalMs: n * unit, prompt: text.slice(0, text.length - trail[0].length).trim() };
+        return { intervalMs: n * unitMs(trail[2]), prompt: text.slice(0, trail.index).trim() };
     }
 
     return { intervalMs: null, prompt: text };
 }
+
+/** Longest spelling first: an alternation takes the first that fits. */
+const LOOP_UNITS = 'seconds|second|secs|sec|s|秒钟|秒|minutes|minute|mins|min|m|分钟|分|hours|hour|hrs|hr|h|个小时|小时|个钟头|钟头|days|day|d|天|日';
+const LOOP_LEAD = new RegExp(`^(?:(?:every|每隔?)\\s*(\\d+)?|(\\d+))\\s*(${LOOP_UNITS})(?![a-z])`, 'i');
+const LOOP_LEAD_TAIL = /^\s*(?:一次)?[\s,，:：]*/;
+const LOOP_TRAIL = new RegExp(`(?:\\s+every\\s+|[\\s,，]*每隔?\\s*)(\\d+)?\\s*(${LOOP_UNITS})\\s*(?:一次)?[\\s。.!！]*$`, 'i');
+
+function unitMs(unit: string): number {
+    const u = unit.toLowerCase();
+    if (/^(s|secs?|seconds?|秒钟?)$/.test(u)) return 1000;
+    if (/^(m|mins?|minutes?|分钟?)$/.test(u)) return 60_000;
+    if (/^(h|hrs?|hours?|个?小时|个?钟头)$/.test(u)) return 3_600_000;
+    return 86_400_000;
+}
+
+/** A loop whose text names no interval runs every ten minutes, as Claude Code's /loop does. */
+export const DEFAULT_INTERVAL_MS = 10 * 60_000;
 
 /** Round an interval into range, the way cron's one-minute granularity forces. */
 export function normalizeInterval(intervalMs: number): number {

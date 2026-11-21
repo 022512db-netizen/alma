@@ -363,7 +363,7 @@ import {
     parseVerdict,
     type GoalState,
 } from './goal';
-import { createLoop, decideLoopTick, describeInterval, isLoopActive, markFired, normalizeInterval, parseInterval, stopLoop, type LoopState } from './loop';
+import { DEFAULT_INTERVAL_MS, createLoop, decideLoopTick, describeInterval, isLoopActive, markFired, normalizeInterval, parseInterval, stopLoop, type LoopState } from './loop';
 import { parseModelString, extractModelId } from './model-utils';
 import { deriveThreadTitleFallback } from './thread-title';
 import { sniffImageMediaType, sniffImageMediaTypeFromBase64 } from './image-utils';
@@ -5311,6 +5311,7 @@ export class APIServer {
         this.app.put('/api/threads/:id/goal', this.setGoalApi.bind(this));
         this.app.delete('/api/threads/:id/goal', this.clearGoalApi.bind(this));
         // Loops: re-run a prompt on this thread at an interval.
+        this.app.get('/api/loops', this.listLoopsApi.bind(this));
         this.app.get('/api/threads/:id/loop', this.getLoopApi.bind(this));
         this.app.put('/api/threads/:id/loop', this.setLoopApi.bind(this));
         this.app.delete('/api/threads/:id/loop', this.clearLoopApi.bind(this));
@@ -21830,6 +21831,23 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         res.json({ loop, active: isLoopActive(loop) });
     }
 
+    /**
+     * Every running loop, for the phone's Routines list: a loop set on the
+     * desktop has to be visible and stoppable from the phone, or the phone
+     * shows the routine it spawned as off while the loop keeps firing
+     * (Discord: Lifesign).
+     */
+    private listLoopsApi(_req: express.Request, res: express.Response) {
+        const loops: Array<Record<string, unknown>> = [];
+        for (const threadId of this.loopingThreadIds) {
+            const thread = databaseService.getThreadById(threadId);
+            const loop = thread ? this.getLoop(threadId) : null;
+            if (!thread || !loop || !isLoopActive(loop)) continue;
+            loops.push({ threadId, title: thread.title || '', ...loop, nextAt: (loop.lastFiredAt ?? loop.startedAt) + loop.intervalMs });
+        }
+        res.json({ loops });
+    }
+
     private setLoopApi(req: express.Request, res: express.Response) {
         const threadId = req.params.id;
         const raw = String(req.body?.prompt ?? '').trim();
@@ -21843,7 +21861,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             return;
         }
         const parsed = parseInterval(raw);
-        const intervalMs = normalizeInterval(Number(req.body?.intervalMs) || parsed.intervalMs || 0);
+        // No interval in the text is ten minutes, never the one-minute floor
+        // (Discord: Lifesign — "每10分钟…" read as no interval fired every minute).
+        const intervalMs = normalizeInterval(Number(req.body?.intervalMs) || parsed.intervalMs || DEFAULT_INTERVAL_MS);
         const loop = createLoop(parsed.prompt || raw, intervalMs);
         if (req.body?.model) databaseService.updateThread(threadId, { model: req.body.model });
         this.setLoop(threadId, loop);
