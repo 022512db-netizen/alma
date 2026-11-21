@@ -174,10 +174,11 @@ fun ActivitySegment(parts: List<Part>, live: Boolean, holdOpen: Boolean, message
     fun open(p: Part) {
         Haptics.selection()
         val path = p.input["file_path"]?.string ?: p.input["path"]?.string
-        if ((p.toolName ?: "") in listOf("Write", "Edit", "MultiEdit") && p.state == "output-available" &&
-            path != null && workspace != null && workspace.hasWrites(path)
-        ) {
-            workspace.openRequest = WorkspaceRoute.Changes(path)
+        val route = if ((p.toolName ?: "") in listOf("Write", "Edit", "MultiEdit") && p.state == "output-available" && path != null) {
+            workspace?.routeForWrite(path)
+        } else null
+        if (route != null && workspace != null) {
+            workspace.openRequest = route
         } else {
             selected = p
         }

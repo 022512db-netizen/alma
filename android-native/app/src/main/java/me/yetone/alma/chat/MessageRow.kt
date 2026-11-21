@@ -1626,8 +1626,7 @@ fun ToolGroupRow(parts: List<Part>) {
     fun changesRoute(p: Part): WorkspaceRoute? {
         if ((p.toolName ?: "") !in listOf("Write", "Edit", "MultiEdit") || p.state != "output-available") return null
         val path = p.input["file_path"]?.string ?: p.input["path"]?.string ?: return null
-        if (workspace == null || !workspace.hasWrites(path)) return null
-        return WorkspaceRoute.Changes(path)
+        return workspace?.routeForWrite(path)
     }
 
     fun open(p: Part) {

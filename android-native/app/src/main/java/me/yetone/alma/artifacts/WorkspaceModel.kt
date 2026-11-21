@@ -99,6 +99,26 @@ class WorkspaceModel(threadId: String, private val app: AppModel, private val pa
     /** Whether this thread wrote the file at an absolute path. */
     fun hasWrites(absolutePath: String): Boolean = writes.any { it.filePath == absolutePath }
 
+    /**
+     * Where a tap on a finished Write/Edit of [absolutePath] lands: a page
+     * (HTML, SVG) inside the workspace opens rendered, as the desktop
+     * preview shows it; anything else opens its diff. Null when the panel
+     * doesn't know the write.
+     */
+    fun routeForWrite(absolutePath: String): WorkspaceRoute? {
+        if (!hasWrites(absolutePath)) return null
+        val rel = groups.firstOrNull { it.filePath == absolutePath }?.relativePath
+        if (rel != null && workspaceId != null && FileKind.isPage(rel)) return WorkspaceRoute.File(rel)
+        return WorkspaceRoute.Changes(absolutePath)
+    }
+
+    /**
+     * The workspace file a link in a reply points at (`index.html`,
+     * `./site/index.html`, `file:///…/index.html`, or an absolute path under
+     * the workspace), or null for a web link or anything outside it.
+     */
+    fun linkedFile(link: String): String? = WorkspaceLinks.relativePath(link, workspace?.path)
+
     /** Point the panel at a workspace; a null id means "no project". */
     fun bind(workspaceId: String?) {
         if (workspaceId == this.workspaceId) return

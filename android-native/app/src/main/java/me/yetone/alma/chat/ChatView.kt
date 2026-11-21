@@ -48,6 +48,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalUriHandler
 import me.yetone.alma.support.DevFlags
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.app.ConnectionStatus
@@ -520,6 +521,8 @@ fun ChatView(
 
     LaunchedEffect(workspaceId) {
         ws.bind(workspaceId)
+        // Its root too, so a reply's absolute link to a file inside opens in the panel.
+        launch { ws.loadWorkspace() }
         ws.loadChanges()
     }
     // ALMA_DEV_OPEN_FILE=<path>: the file preview, as iOS's dev hook opens it.
@@ -601,11 +604,13 @@ fun ChatView(
 
     // MARK: layout
 
+    val systemUris = LocalUriHandler.current
     CompositionLocalProvider(
         LocalApp provides app,
         LocalThread provides model,
         LocalLightbox provides lightbox,
         LocalAnswerAnchors provides answerAnchors,
+        LocalUriHandler provides remember(ws, systemUris) { WorkspaceUriHandler(ws, systemUris) },
     ) {
         Box(
             Modifier.fillMaxSize().background(Theme.Personal.page)
@@ -1053,5 +1058,25 @@ private fun Modifier.replyFlash(token: Int?): Modifier {
             color.copy(alpha = 0.14f * a.value),
             cornerRadius = androidx.compose.ui.geometry.CornerRadius(16.dp.toPx()),
         )
+    }
+}
+
+/**
+ * A link in a reply to one of the workspace's files (the page the agent
+ * just generated) opens it in the panel, rendered; anything else goes to
+ * the system as before. A relative link handed to the system went nowhere.
+ */
+private class WorkspaceUriHandler(
+    private val ws: me.yetone.alma.artifacts.WorkspaceModel,
+    private val system: androidx.compose.ui.platform.UriHandler,
+) : androidx.compose.ui.platform.UriHandler {
+    override fun openUri(uri: String) {
+        val file = if (ws.workspaceId != null) ws.linkedFile(uri) else null
+        if (file != null) {
+            Haptics.selection()
+            ws.openRequest = WorkspaceRoute.File(file)
+        } else {
+            runCatching { system.openUri(uri) }
+        }
     }
 }

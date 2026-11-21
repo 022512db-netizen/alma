@@ -281,3 +281,27 @@ val ChatThread.artifactWorkspace: String?
         if (enableArtifacts && !a.isNullOrEmpty()) return a
         return workspaceId
     }
+
+/** Links in a reply that name a file of the workspace rather than a web page. */
+object WorkspaceLinks {
+    private val scheme = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
+
+    fun relativePath(link: String, workspacePath: String?): String? {
+        var p = link.trim()
+        if (p.isEmpty() || p.startsWith("#")) return null
+        if (p.startsWith("file://", ignoreCase = true)) p = p.substring(7).let { if (it.startsWith("localhost/")) it.substring(9) else it }
+        else if (scheme.containsMatchIn(p)) return null
+        p = p.substringBefore('#').substringBefore('?')
+        p = runCatching { java.net.URLDecoder.decode(p.replace("+", "%2B"), "UTF-8") }.getOrDefault(p)
+        if (p.isEmpty()) return null
+        if (p.startsWith("/")) {
+            val root = workspacePath?.trimEnd('/')?.takeIf { it.isNotEmpty() } ?: return null
+            if (!p.startsWith("$root/")) return null
+            p = p.substring(root.length + 1)
+        }
+        while (p.startsWith("./")) p = p.substring(2)
+        p = p.trimEnd('/')
+        if (p.isEmpty() || p.split('/').any { it == ".." || it == "." || it.isEmpty() }) return null
+        return p
+    }
+}

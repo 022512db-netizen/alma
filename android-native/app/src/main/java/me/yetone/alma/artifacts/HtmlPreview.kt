@@ -95,6 +95,20 @@ object HtmlPreview {
             "<body><img src=\"$src\"></body></html>"
     }
 
+    /**
+     * The page scrolls itself. In the workspace sheet, the sheet's own drag
+     * (and the swipe-back edge) took every vertical drag past the slop and
+     * cancelled it in the page, so a long page never moved (Discord: "无法
+     * 下拉滚动"). The sheet still drags by its bar.
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    fun keepDrags(web: WebView) {
+        web.setOnTouchListener { v, e ->
+            if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) v.parent?.requestDisallowInterceptTouchEvent(true)
+            false
+        }
+    }
+
     fun isTextual(mime: String): Boolean =
         mime.startsWith("text/") || mime == "application/json" || mime == "application/xml" || mime == "image/svg+xml"
 }
@@ -184,6 +198,7 @@ fun HtmlDocumentView(ws: WorkspaceModel, path: String, revision: Int, modifier: 
                 settings.builtInZoomControls = true
                 settings.displayZoomControls = false
                 webViewClient = HtmlPreviewClient(target) { generation++ }
+                HtmlPreview.keepDrags(this)
             }
         },
         update = { web ->
