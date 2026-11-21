@@ -30,6 +30,8 @@ type ux42State struct {
 	editing, edit string
 	editFocused   bool
 	armed         string
+	// ux73: the project whose right-click menu of workspaces is open.
+	menu string
 }
 
 var ux42 ux42State
@@ -149,7 +151,7 @@ func (a *App) ux42Filter(c *ui.Context, p *theme.Palette) {
 		ux42.open = !ux42.open
 		if ux42.open {
 			ux42.q, ux42.hi, ux42.focused = "", 0, false
-			ux42.editing, ux42.edit, ux42.armed = "", "", ""
+			ux42.editing, ux42.edit, ux42.armed, ux42.menu = "", "", "", ""
 		}
 	}
 	a.ux42Popover(c, p, b)
@@ -240,6 +242,7 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 						continue
 					}
 					name, on, icon, fg := i18n.T("sidebar.contextMenu.allProjects", "All projects"), all, luListFilter, p.Foreground
+					isProject := !isSpace && id != "" && id != "+new"
 					switch {
 					case isSpace:
 						name, on, icon = names[spID].Name, cur != nil && cur.ID == spID, luLayers
@@ -279,12 +282,25 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 							ui.Text(c, a.ux72Count(names[spID])).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(0)
 							return
 						}
+						// ux73: a project in another workspace says which.
+						if isProject && !a.rcRemote() {
+							if in := a.ux72SpaceOf(id); in != "" && (cur == nil || cur.ID != in) {
+								tag, _ := clipChars(names[in].Name, 10)
+								ui.Text(c, tag).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Shrink(0)
+							}
+						}
 						op := float32(0)
 						if on {
 							op = 1
 						}
 						ui.Icon(c, luCheck).Size(13, 13).Shrink(0).TextColor(p.Foreground).Opacity(op)
 					})
+					if isProject && it.RightClicked() && len(names) > 0 && !a.rcRemote() {
+						st.menu = id
+					}
+					if isProject && st.menu == id {
+						a.ux42SpaceMenu(c, p, it, id)
+					}
 					if isSpace && !hov && st.armed == spID && !acted {
 						st.armed = ""
 					}
@@ -297,6 +313,40 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 	})
 	if open && !shown {
 		st.open = false
+	}
+}
+
+// ux42SpaceMenu is a project's right-click menu in the list (ux73): the
+// workspaces to move it to beside the row, its own checked; a click there
+// takes it out of that workspace.
+func (a *App) ux42SpaceMenu(c *ui.Context, p *theme.Palette, row ui.Element, project string) {
+	st := &ux42
+	shown := true
+	in := a.ux72SpaceOf(project)
+	ui.PopoverBase(c, row, &shown, func(panel ui.Element) {
+		panel.AttachTo(row, ui.AnchorEnd, ui.AnchorStart).MarginStart(6)
+		panel.Width(176).Padding(3.25).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border).
+			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+		panel.Children(func() {
+			ui.Text(c, i18n.T("sidebar.contextMenu.spaceMove", "Workspace")).Padding(4.875, 6.5).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.MutedForeground)
+			for _, sp := range a.ux72Spaces() {
+				var tr func()
+				if sp.ID == in {
+					tr = func() { ui.Icon(c, luCheck).Size(13, 13).TextColor(p.Foreground).Shrink(0).MarginStart(6.5) }
+				}
+				if sbMenuItem(c, p, "ux73-"+sp.ID, luLayers, p.MutedForeground, sp.Name, p.Foreground, tr).Clicked() && st.menu == project {
+					to := sp.ID
+					if sp.ID == in {
+						to = ""
+					}
+					a.ux72Move(project, to)
+					st.menu = ""
+				}
+			}
+		})
+	})
+	if !shown {
+		st.menu = ""
 	}
 }
 

@@ -45,7 +45,7 @@ func TestE2EUx72Spaces(t *testing.T) {
 		}
 		return ws.ID
 	}
-	idA, _, idC := mk("Orchid", "Orchid notes"), mk("Pine", "Pine notes"), mk("Quartz", "Quartz notes")
+	idA, idB, idC := mk("Orchid", "Orchid notes"), mk("Pine", "Pine notes"), mk("Quartz", "Quartz notes")
 	p := &pump{ch: make(chan func(), 4096)}
 	a := New()
 	a.post = p.post
@@ -135,6 +135,42 @@ func TestE2EUx72Spaces(t *testing.T) {
 		ps, _ := m["projects"].([]any)
 		return m["name"] == "Client" && len(ps) == 2
 	})
+	// ux73: in the switcher's list a project tags its workspace, and a
+	// right-click moves it from there.
+	tt.Key(0, ui.KeyEscape)
+	pjSettle(p, t, tt, 300*time.Millisecond)
+	if err := tt.Click("Workspaces and projects"); err != nil {
+		t.Fatal(err)
+	}
+	pjSettle(p, t, tt, 400*time.Millisecond)
+	rs := tt.FindAll("Pine")
+	if len(rs) == 0 {
+		t.Fatal("Pine not in the list")
+	}
+	r := rs[len(rs)-1]
+	tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
+	pjSettle(p, t, tt, 400*time.Millisecond)
+	shot(t, tt, "ux73-1-list-menu")
+	// The menu sits right of the list, past the rows' tags.
+	cs := tt.FindAll("Client")
+	if len(cs) == 0 {
+		t.Fatal("no workspace in the menu")
+	}
+	m := cs[0]
+	for _, x := range cs {
+		if x.X > m.X {
+			m = x
+		}
+	}
+	tt.ClickAt(m.X+m.W/2, m.Y+m.H/2)
+	pjSettle(p, t, tt, 400*time.Millisecond)
+	if a.ux72SpaceOf(idB) == "" {
+		t.Fatal("Pine not moved in from the list's menu")
+	}
+	if ux42.menu != "" || !ux42.open {
+		t.Fatalf("after the move the menu should close and the list stay: menu=%q open=%v", ux42.menu, ux42.open)
+	}
+	shot(t, tt, "ux73-2-tagged")
 }
 
 // ux72ClickLast clicks the last element showing s: the popover's item,
