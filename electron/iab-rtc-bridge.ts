@@ -14,7 +14,7 @@
  * shortly after the last session ends.
  *
  * Bridge wire (JSON text frames over the loopback socket):
- *   main -> bridge : {t:'create', id, iceServers, relayOnly, source?, audio?, maxBitrate?, startBitrate?, minBitrate?, cursor?}
+ *   main -> bridge : {t:'create', id, iceServers, relayOnly, source?, audio?, maxBitrate?, startBitrate?, minBitrate?, cursor?, hevc444?}
  *                    cursor: false leaves the Mac's cursor out of a display capture (the phone draws its
  *                    own pointer); {t:'update', id, cursor} changes it while the session runs
  *                    source {kind:'display', id, maxWidth?, maxHeight?} captures that desktop
@@ -613,6 +613,8 @@ class IabRtcBridgeHost {
         fps?: number;
         /** false: the Mac's cursor is left out of a display capture from the start (the phone draws its own). */
         cursor?: boolean;
+        /** H.265 from 4:4:4 pictures, for a viewer that asked (the native bridge only). */
+        hevc444?: boolean;
         handlers: RtcSessionHandlers;
     }): Promise<RtcSession> {
         if (!this.available) throw new Error('WebRTC bridge is not available');
@@ -640,6 +642,7 @@ class IabRtcBridgeHost {
             minBitrate: opts.minBitrate,
             ...(opts.fps ? { fps: opts.fps } : {}),
             ...(opts.cursor === false ? { cursor: false } : {}),
+            ...(opts.hevc444 ? { hevc444: true } : {}),
         });
         return {
             id,

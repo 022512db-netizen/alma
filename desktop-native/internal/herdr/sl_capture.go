@@ -28,6 +28,9 @@ type SlCaptureOptions struct {
 	// into the video would be a second one, trailing it by the video's
 	// delay. Zero (the default, and every older server) keeps it in.
 	HideCursor bool
+	// Full captures BGRA instead of 4:2:0 for an encoder that keeps all
+	// the colour (HEVC 4:4:4).
+	Full bool
 	// Video gets each new picture (it retains what it keeps).
 	Video func(Z4NativeFrame)
 	// PCM gets the sound as interleaved 48 kHz stereo float32.

@@ -22,6 +22,8 @@ type z4AU struct {
 	hasEnd  bool
 	lastTS  uint32 // timestamp of the last frame handed over
 	hasTS   bool
+	// hevc: the payload is H.265 (RFC 7798), not H.264.
+	hevc bool
 }
 
 type z4AUFrame struct {
@@ -111,7 +113,10 @@ func (a *z4AU) complete() (int, []byte) {
 		if !last.Marker || last.SequenceNumber-first.SequenceNumber != uint16(len(f.pkts)-1) {
 			continue
 		}
-		dep := &codecs.H264Packet{}
+		var dep rtp.Depacketizer = &codecs.H264Packet{}
+		if a.hevc {
+			dep = &codecs.H265Packet{}
+		}
 		if i == 0 && a.hasEnd {
 			if first.SequenceNumber != a.lastEnd+1 {
 				continue

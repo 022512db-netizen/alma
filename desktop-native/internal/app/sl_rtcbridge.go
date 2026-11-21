@@ -81,6 +81,8 @@ type slCreate struct {
 	// Cursor false leaves the Mac's cursor out of a display capture: the
 	// phone draws its own pointer (mouse mode). Absent keeps it in.
 	Cursor *bool `json:"cursor"`
+	// HEVC444: the viewer (a Mac) decodes H.265 4:4:4 and asked for it.
+	HEVC444 bool `json:"hevc444"`
 }
 
 // slUpdate is an update message (RtcSession.update): a viewer's new
@@ -123,6 +125,9 @@ func newSlBridge(send func(m map[string]any)) *slBridge {
 func slRtcCodecs() []string {
 	if !herdr.Z4RTCAvailable() {
 		return nil
+	}
+	if herdr.Z4HEVC444Available() {
+		return []string{"video/H264", "video/H265"}
 	}
 	return []string{"video/H264"}
 }
@@ -259,6 +264,7 @@ func (b *slBridge) create(c slCreate) {
 	}
 	kind, w, h := "canvas", c.Width, c.Height
 	audio, hidesCursor := false, false
+	full := c.HEVC444 && herdr.Z4HEVC444Available()
 	if src := c.Source; src != nil && src.Kind == "display" && src.ID != "" {
 		if disp, win, ok := herdr.SlParseSource(src.ID); ok {
 			mw, mh := src.MaxWidth, src.MaxHeight
@@ -279,6 +285,7 @@ func (b *slBridge) create(c slCreate) {
 			cp, err := b.capture(herdr.SlCaptureOptions{
 				DisplayID: disp, WindowID: win, MaxW: mw, MaxH: mh, FPS: fps, Audio: enc != nil,
 				HideCursor: !herdr.SlShowsCursor(c.Cursor),
+				Full:       full,
 				Video:      s.video,
 				PCM:        s.pcm,
 				Stopped:    func(err error) { b.log(id, "display capture ended: "+err.Error()) },
@@ -318,6 +325,7 @@ func (b *slBridge) create(c slCreate) {
 	opts := herdr.Z4RTCOptions{MaxBitrate: c.MaxBitrate, StartBitrate: c.StartBitrate, MinBitrate: c.MinBitrate, Audio: audio, FPS: fps}
 	if kind == "display" {
 		opts.MaxW, opts.MaxH = max(w, 2), max(h, 2)
+		opts.HEVC444 = full
 	}
 	ice := c.IceServers
 	if ice == nil {

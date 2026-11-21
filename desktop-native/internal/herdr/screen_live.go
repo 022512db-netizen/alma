@@ -335,6 +335,7 @@ func NewScreenLiveOn(b *Backend, window, display int, quality *ScreenQuality, on
 	}
 	l.sock = newIdleSocket(b, path, l.receive, l.dropped)
 	l.rtc = newRTCLink(l.sock, false, func() bool { return l.State().Phase == ScreenLivePhase }, l.videoChanged, l.frameShown)
+	l.rtc.hevc = true
 	if quality != nil {
 		l.rtc.quality = quality.msg()
 	}

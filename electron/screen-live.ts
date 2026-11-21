@@ -42,7 +42,7 @@
  *                  {type:'text', text} | {type:'key', key}
  *                  {type:'unlock', password} | {type:'lock'}
  *                  {type:'windows'}                   // the window picker's list (icons + snapshots)
- *                  {type:'rtc_start', relayOnly?, audio?, view?, quality?} | {type:'rtc_answer', sdp} | {type:'rtc_ice', candidate} | {type:'rtc_stop'}
+ *                  {type:'rtc_start', relayOnly?, audio?, view?, quality?, codecs?} | {type:'rtc_answer', sdp} | {type:'rtc_ice', candidate} | {type:'rtc_stop'}
  *                  {type:'rtc_quality', view?, quality?, background?}   // while the video streams
  *                  view: {w, h} — device pixels the picture is shown in (zoom included): the
  *                  picture is no bigger than that (short edge at least 360), as Airhand's fit
@@ -968,7 +968,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 videoView = parseVideoView(msg.view);
                 videoQuality = parseVideoQuality(msg.quality);
                 videoBackground = false;
-                void startRtc(msg.relayOnly === true, msg.audio === true);
+                // codecs ['hevc444']: a Mac viewer decodes H.265 4:4:4.
+                void startRtc(msg.relayOnly === true, msg.audio === true, Array.isArray(msg.codecs) && msg.codecs.includes('hevc444'));
                 break;
             case 'rtc_quality': {
                 if ('view' in msg) videoView = parseVideoView(msg.view) ?? videoView;
@@ -1046,7 +1047,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
      * app would route an unexpected audio track to the earpiece and open its
      * microphone, so nobody gets sound unasked).
      */
-    const startRtc = async (relayOnly: boolean, audio = false) => {
+    const startRtc = async (relayOnly: boolean, audio = false, hevc444 = false) => {
         stopRtc('closed');
         if (!iabRtcBridge.available) {
             send({ type: 'rtc', state: 'unavailable' });
@@ -1092,6 +1093,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 minBitrate: limits.minBitrate,
                 fps: limits.fps,
                 cursor: createCursor,
+                // Only the native app's bridge encodes it (it says so in its codecs).
+                hevc444: hevc444 && iabRtcBridge.videoCodecs.includes('video/H265'),
                 handlers: {
                     onOffer: sdp => {
                         if (rtc !== session) return;

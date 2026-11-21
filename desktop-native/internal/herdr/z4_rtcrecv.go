@@ -15,11 +15,16 @@ type Z4RTCRecv struct {
 
 // Z4RTCReceive answers offer; send gets {type:'rtc_answer'|'rtc_ice', ...}.
 func Z4RTCReceive(offer string, iceServers any, send func(msg any)) (*Z4RTCRecv, error) {
+	return Z4RTCReceiveWith(offer, iceServers, false, send)
+}
+
+// Z4RTCReceiveWith is Z4RTCReceive that also answers H.265 4:4:4 when hevc.
+func Z4RTCReceiveWith(offer string, iceServers any, hevc bool, send func(msg any)) (*Z4RTCRecv, error) {
 	if rtcNewDecoder == nil {
 		return nil, errors.New("no H.264 decoder")
 	}
 	r := &Z4RTCRecv{frames: newRTCFrames()}
-	p, err := rtcAnswer(offer, rtcIceServers(iceServers), r.frames, send, func() {}, func() {}, func() {})
+	p, err := rtcAnswer(offer, rtcIceServers(iceServers), r.frames, send, func() {}, func() {}, func() {}, hevc)
 	if err != nil {
 		return nil, err
 	}

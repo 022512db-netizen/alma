@@ -8,7 +8,9 @@ package herdr
 // swizzled into the frames' RGBA buffers.
 
 import (
+	"bytes"
 	"fmt"
+	"runtime"
 	"sync"
 	"unsafe"
 
@@ -26,6 +28,8 @@ var rtcVT struct {
 	valueCallBacks     uintptr
 
 	formatFromH264    func(alloc uintptr, n uintptr, ptrs *uintptr, sizes *uintptr, nalLen int32, out *uintptr) int32
+	formatFromHEVC    func(alloc uintptr, n uintptr, ptrs *uintptr, sizes *uintptr, nalLen int32, ext uintptr, out *uintptr) int32
+	hwDecodes         func(codec uint32) bool
 	blockCreate       uintptr
 	blockReplace      uintptr
 	sampleCreateReady uintptr
@@ -49,7 +53,27 @@ var rtcVT struct {
 	next     uintptr
 }
 
-func init() { rtcNewDecoder = rtcNewVT }
+func init() {
+	rtcNewDecoder = rtcNewVT
+	rtcNewHEVCDecoder = func() (rtcDecoder, error) {
+		d, err := rtcNewVT()
+		if err != nil {
+			return nil, err
+		}
+		if rtcVT.formatFromHEVC == nil {
+			d.Close()
+			return nil, fmt.Errorf("VideoToolbox: no HEVC")
+		}
+		d.(*rtcVTDecoder).hevc = true
+		return d, nil
+	}
+	rtcHEVCDecodes = func() bool {
+		// Apple silicon decodes it in hardware; an Intel Mac would in
+		// software, too slowly for a live screen.
+		return runtime.GOARCH == "arm64" && rtcLoadVT() == nil && rtcVT.formatFromHEVC != nil &&
+			rtcVT.hwDecodes != nil && rtcVT.hwDecodes(0x68766331 /* 'hvc1' */)
+	}
+}
 
 func rtcLoadVT() error {
 	rtcVT.once.Do(func() {
@@ -81,6 +105,12 @@ func rtcLoadVT() error {
 		v.keyCallBacks = sym(cf, "kCFTypeDictionaryKeyCallBacks")
 		v.valueCallBacks = sym(cf, "kCFTypeDictionaryValueCallBacks")
 		purego.RegisterLibFunc(&v.formatFromH264, cm, "CMVideoFormatDescriptionCreateFromH264ParameterSets")
+		if p, err := purego.Dlsym(cm, "CMVideoFormatDescriptionCreateFromHEVCParameterSets"); err == nil && p != 0 {
+			purego.RegisterFunc(&v.formatFromHEVC, p)
+		}
+		if p, err := purego.Dlsym(vt, "VTIsHardwareDecodeSupported"); err == nil && p != 0 {
+			purego.RegisterFunc(&v.hwDecodes, p)
+		}
 		v.blockCreate = sym(cm, "CMBlockBufferCreateWithMemoryBlock")
 		v.blockReplace = sym(cm, "CMBlockBufferReplaceDataBytes")
 		v.sampleCreateReady = sym(cm, "CMSampleBufferCreateReady")
@@ -128,8 +158,10 @@ type rtcVTDecoder struct {
 	id       uintptr
 	format   uintptr
 	session  uintptr
+	vps      []byte
 	sps, pps []byte
 	au       rtcAU
+	hevc     bool
 	frames   *rtcFrames
 	decoded  bool
 	failed   int32
@@ -165,14 +197,23 @@ func (d *rtcVTDecoder) reset() {
 	}
 }
 
-func (d *rtcVTDecoder) open(sps, pps []byte) error {
+func (d *rtcVTDecoder) open(vps, sps, pps []byte) error {
 	v := &rtcVT
 	d.reset()
-	ptrs := [2]uintptr{uintptr(unsafe.Pointer(&sps[0])), uintptr(unsafe.Pointer(&pps[0]))}
-	sizes := [2]uintptr{uintptr(len(sps)), uintptr(len(pps))}
-	if st := v.formatFromH264(0, 2, &ptrs[0], &sizes[0], 4, &d.format); st != 0 {
-		d.format = 0
-		return fmt.Errorf("CMVideoFormatDescriptionCreateFromH264ParameterSets: %d", st)
+	if d.hevc {
+		ptrs := [3]uintptr{uintptr(unsafe.Pointer(&vps[0])), uintptr(unsafe.Pointer(&sps[0])), uintptr(unsafe.Pointer(&pps[0]))}
+		sizes := [3]uintptr{uintptr(len(vps)), uintptr(len(sps)), uintptr(len(pps))}
+		if st := v.formatFromHEVC(0, 3, &ptrs[0], &sizes[0], 4, 0, &d.format); st != 0 {
+			d.format = 0
+			return fmt.Errorf("CMVideoFormatDescriptionCreateFromHEVCParameterSets: %d", st)
+		}
+	} else {
+		ptrs := [2]uintptr{uintptr(unsafe.Pointer(&sps[0])), uintptr(unsafe.Pointer(&pps[0]))}
+		sizes := [2]uintptr{uintptr(len(sps)), uintptr(len(pps))}
+		if st := v.formatFromH264(0, 2, &ptrs[0], &sizes[0], 4, &d.format); st != 0 {
+			d.format = 0
+			return fmt.Errorf("CMVideoFormatDescriptionCreateFromH264ParameterSets: %d", st)
+		}
 	}
 	bgra := int32(0x42475241) // kCVPixelFormatType_32BGRA
 	num := v.cfNumberCreate(0, 3 /* kCFNumberSInt32Type */, unsafe.Pointer(&bgra))
@@ -186,6 +227,7 @@ func (d *rtcVTDecoder) open(sps, pps []byte) error {
 		d.session = 0
 		return fmt.Errorf("VTDecompressionSessionCreate: %d", st)
 	}
+	d.vps = append(d.vps[:0], vps...)
 	d.sps = append(d.sps[:0], sps...)
 	d.pps = append(d.pps[:0], pps...)
 	return nil
@@ -193,9 +235,14 @@ func (d *rtcVTDecoder) open(sps, pps []byte) error {
 
 func (d *rtcVTDecoder) Decode(au []byte, frames *rtcFrames) error {
 	v := &rtcVT
-	d.au.split(au)
-	if d.au.sps != nil && d.au.pps != nil && (d.session == 0 || !rtcSameParams(d.au.sps, d.au.pps, d.sps, d.pps)) {
-		if err := d.open(d.au.sps, d.au.pps); err != nil {
+	if d.hevc {
+		d.au.splitHEVC(au)
+	} else {
+		d.au.split(au)
+	}
+	params := d.au.sps != nil && d.au.pps != nil && (!d.hevc || d.au.vps != nil)
+	if params && (d.session == 0 || !rtcSameParams(d.au.sps, d.au.pps, d.sps, d.pps) || (d.hevc && !bytes.Equal(d.au.vps, d.vps))) {
+		if err := d.open(d.au.vps, d.au.sps, d.au.pps); err != nil {
 			return err
 		}
 	}

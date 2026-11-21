@@ -39,6 +39,7 @@ type slABL2 struct {
 
 const (
 	slPix420v        = 0x34323076 // kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+	slPixBGRA        = 0x42475241 // kCVPixelFormatType_32BGRA
 	slOutScreen      = 0          // SCStreamOutputTypeScreen
 	slOutAudio       = 1          // SCStreamOutputTypeAudio
 	slFrameComplete  = 0          // SCFrameStatusComplete
@@ -154,8 +155,9 @@ func init() {
 func slPool(fn func()) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	pool := objc.ID(objc.GetClass("NSAutoreleasePool")).Send(slSCK.sNew)
-	defer pool.Send(slSCK.sel("drain"))
+	// Its own selectors: the virtual display uses it without ScreenCaptureKit loaded.
+	pool := objc.ID(objc.GetClass("NSAutoreleasePool")).Send(objc.RegisterName("new"))
+	defer pool.Send(objc.RegisterName("drain"))
 	fn()
 }
 
@@ -195,7 +197,7 @@ func slArray(a objc.ID) []objc.ID {
 }
 
 func slResponds(id objc.ID, sel string) bool {
-	return objc.Send[bool](id, slSCK.sel("respondsToSelector:"), slSCK.sel(sel))
+	return objc.Send[bool](id, objc.RegisterName("respondsToSelector:"), objc.RegisterName(sel))
 }
 
 // slShareable is SCShareableContent's current content, retained (the
@@ -396,7 +398,11 @@ func (c *slSCKCapture) config(w, h, fps int) objc.ID {
 	cfg.Send(sel("setWidth:"), uintptr(w))
 	cfg.Send(sel("setHeight:"), uintptr(h))
 	cfg.Send(sel("setMinimumFrameInterval:"), z4CMTime{Value: 1, Timescale: int32(max(fps, 1)), Flags: 1})
-	cfg.Send(sel("setPixelFormat:"), uint32(slPix420v))
+	pix := uint32(slPix420v)
+	if c.o.Full {
+		pix = slPixBGRA
+	}
+	cfg.Send(sel("setPixelFormat:"), pix)
 	// The viewer that draws its own pointer gets the picture without the
 	// Mac's: one pointer, the one under its finger (SlCaptureOptions).
 	cfg.Send(sel("setShowsCursor:"), !c.o.HideCursor)

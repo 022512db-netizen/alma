@@ -44,6 +44,9 @@ type rtcLink struct {
 	// quality is the viewer's preset, sent with each rtc_start (nil: the
 	// host's default).
 	quality map[string]any
+	// hevc asks a host for HEVC 4:4:4 where this Mac plays it (a remote
+	// screen; a simulator's host has no such encoder).
+	hevc bool
 }
 
 func newRTCLink(sock *liveSocket, sim bool, live func() bool, changed, frame func()) *rtcLink {
@@ -76,6 +79,9 @@ func (k *rtcLink) startMsg() map[string]any {
 	m := map[string]any{"type": "rtc_start"}
 	if k.quality != nil {
 		m["quality"] = k.quality
+	}
+	if k.hevc && rtcHEVC444Supported() {
+		m["codecs"] = []string{"hevc444"}
 	}
 	return m
 }
@@ -153,7 +159,7 @@ func (k *rtcLink) answer(sdp string, servers any) {
 			k.frame()
 		}
 	}
-	p, err := rtcAnswer(sdp, rtcIceServers(servers), frames, k.sock.send, first, lost, shown)
+	p, err := rtcAnswer(sdp, rtcIceServers(servers), frames, k.sock.send, first, lost, shown, k.hevc && rtcHEVC444Supported())
 	k.mu.Lock()
 	if err != nil {
 		close(ready)
@@ -178,7 +184,15 @@ func (k *rtcLink) answer(sdp string, servers any) {
 	}
 	k.peer, k.frames = p, frames
 	// Video that never arrives is no better than none: keep the stills.
-	k.watchdog = time.AfterFunc(rtcWatchdog, func() { k.lost(p, false) })
+	k.watchdog = time.AfterFunc(rtcWatchdog, func() {
+		if p.isHEVC() {
+			// H.265 that never played: H.264 from now on, at once.
+			rtcHEVCBroken.Store(true)
+			k.lost(p, true)
+			return
+		}
+		k.lost(p, false)
+	})
 	k.mu.Unlock()
 	close(ready)
 }

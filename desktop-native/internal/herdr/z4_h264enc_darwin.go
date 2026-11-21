@@ -58,9 +58,11 @@ type z4VTLib struct {
 	blockLen     func(bb uintptr) uintptr
 	blockCopy    func(bb uintptr, offset, n uintptr, dst unsafe.Pointer) int32
 	paramSet     func(desc uintptr, i uintptr, ptr *uintptr, size *uintptr, count *uintptr, nalLen *int32) int32
+	paramSetHEVC func(desc uintptr, i uintptr, ptr *uintptr, size *uintptr, count *uintptr, nalLen *int32) int32
 
 	kRealTime, kProfile, kBitRate, kReorder, kMaxKeyInt, kFrameRate, kLowLatency, kForceKey uintptr
 	kPixFmt, kWidth, kHeight                                                                uintptr
+	kRequireHW                                                                              uintptr
 	profiles                                                                                map[string]uintptr
 
 	callback uintptr
@@ -79,6 +81,27 @@ func init() {
 		}
 		return []string{"high", "main", "baseline"}
 	}
+	z4HEVC444 = z4VTHEVC444
+}
+
+var (
+	z4HEVC444Once sync.Once
+	z4HEVC444OK   bool
+)
+
+// z4VTHEVC444 tells whether the hardware encodes HEVC from 4:4:4 pictures
+// (Apple silicon's media engine does; the stream is then RExt 4:4:4).
+func z4VTHEVC444() bool {
+	z4HEVC444Once.Do(func() {
+		if z4LoadVTE() != nil || z4VTE.paramSetHEVC == nil || z4VTE.kRequireHW == 0 {
+			return
+		}
+		if e, err := z4NewVTE(256, 256, z4ProfHEVC444, 1_000_000, func([]byte, bool) {}); err == nil {
+			z4HEVC444OK = true
+			e.Close()
+		}
+	})
+	return z4HEVC444OK
 }
 
 func z4LoadVTE() error {
@@ -142,6 +165,9 @@ func z4LoadVTE() error {
 		reg(&v.blockLen, cm, "CMBlockBufferGetDataLength")
 		reg(&v.blockCopy, cm, "CMBlockBufferCopyDataBytes")
 		reg(&v.paramSet, cm, "CMVideoFormatDescriptionGetH264ParameterSetAtIndex")
+		if p, err := purego.Dlsym(cm, "CMVideoFormatDescriptionGetHEVCParameterSetAtIndex"); err == nil && p != 0 {
+			purego.RegisterFunc(&v.paramSetHEVC, p)
+		}
 		if v.err != nil {
 			return
 		}
@@ -152,6 +178,7 @@ func z4LoadVTE() error {
 		v.kMaxKeyInt = konst(vt, "kVTCompressionPropertyKey_MaxKeyFrameInterval")
 		v.kFrameRate = konst(vt, "kVTCompressionPropertyKey_ExpectedFrameRate")
 		v.kLowLatency = konst(vt, "kVTVideoEncoderSpecification_EnableLowLatencyRateControl")
+		v.kRequireHW = konst(vt, "kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder")
 		v.kForceKey = konst(vt, "kVTEncodeFrameOptionKey_ForceKeyFrame")
 		v.kPixFmt = konst(cv, "kCVPixelBufferPixelFormatTypeKey")
 		v.kWidth = konst(cv, "kCVPixelBufferWidthKey")
@@ -202,6 +229,8 @@ type z4VTEncoder struct {
 	w, h    int
 	out     Z4H264Out
 	keyOpts uintptr
+	// hevc: H.265 from 4:4:4 pictures (z4ProfHEVC444)
+	hevc bool
 
 	pb    uintptr
 	flags uint32
@@ -227,27 +256,47 @@ func z4NewVTE(w, h int, profile string, bps int, out Z4H264Out) (Z4H264, error) 
 	if w <= 0 || h <= 0 || w%2 != 0 || h%2 != 0 {
 		return nil, fmt.Errorf("VideoToolbox: bad size %dx%d", w, h)
 	}
+	hevc := profile == z4ProfHEVC444
+	if hevc && (v.paramSetHEVC == nil || v.kRequireHW == 0) {
+		return nil, errors.New("VideoToolbox: no HEVC")
+	}
 	v.mu.Lock()
 	v.next++
-	e := &z4VTEncoder{id: v.next, w: w, h: h, out: out}
+	e := &z4VTEncoder{id: v.next, w: w, h: h, out: out, hevc: hevc}
 	v.live[e.id] = e
 	v.mu.Unlock()
 
-	nw, nh, nf := v.num(int32(w)), v.num(int32(h)), v.num(0x34323076 /* '420v' */)
+	// HEVC is made from 4:4:4 pictures, which keeps the stream 4:4:4
+	// (RExt): text's coloured edges stay sharp. A captured BGRA picture
+	// is converted by the encoder itself.
+	codec, pix := uint32(0x61766331 /* 'avc1' */), int32(0x34323076 /* '420v' */)
+	if hevc {
+		codec, pix = 0x68766331 /* 'hvc1' */, 0x34343476 /* '444v' */
+	}
+	nw, nh, nf := v.num(int32(w)), v.num(int32(h)), v.num(pix)
 	src := v.dict([]uintptr{v.kPixFmt, v.kWidth, v.kHeight}, []uintptr{nf, nw, nh})
 	z4VTCall(v.cfRelease, nw)
 	z4VTCall(v.cfRelease, nh)
 	z4VTCall(v.cfRelease, nf)
 	defer z4VTCall(v.cfRelease, src)
 	st := int32(-1)
-	if v.kLowLatency != 0 {
-		spec := v.dict([]uintptr{v.kLowLatency}, []uintptr{v.cfTrue})
-		st = v.create(0, int32(w), int32(h), 0x61766331 /* 'avc1' */, spec, src, 0, v.callback, e.id, &e.session)
+	if hevc {
+		// Software HEVC 4:4:4 is too slow to be live: hardware or nothing.
+		// No low-latency rate control: with it the encoder makes 4:2:0
+		// (Main) whatever it is fed; real-time mode keeps 4:4:4.
+		spec := v.dict([]uintptr{v.kRequireHW}, []uintptr{v.cfTrue})
+		st = v.create(0, int32(w), int32(h), codec, spec, src, 0, v.callback, e.id, &e.session)
 		z4VTCall(v.cfRelease, spec)
-	}
-	if st != 0 {
-		e.session = 0
-		st = v.create(0, int32(w), int32(h), 0x61766331, 0, src, 0, v.callback, e.id, &e.session)
+	} else {
+		if v.kLowLatency != 0 {
+			spec := v.dict([]uintptr{v.kLowLatency}, []uintptr{v.cfTrue})
+			st = v.create(0, int32(w), int32(h), codec, spec, src, 0, v.callback, e.id, &e.session)
+			z4VTCall(v.cfRelease, spec)
+		}
+		if st != 0 {
+			e.session = 0
+			st = v.create(0, int32(w), int32(h), codec, 0, src, 0, v.callback, e.id, &e.session)
+		}
 	}
 	if st != 0 {
 		e.session = 0
@@ -314,13 +363,22 @@ func (e *z4VTEncoder) Encode(img *image.RGBA, ts time.Duration, key bool) error 
 	}
 	yb, ys := v.pbPlaneBase(e.pb, 0), int(v.pbPlaneRow(e.pb, 0))
 	cb, cs := v.pbPlaneBase(e.pb, 1), int(v.pbPlaneRow(e.pb, 1))
-	if yb == 0 || cb == 0 || ys < e.w || cs < e.w {
+	cw := e.w
+	if e.hevc {
+		cw = 2 * e.w // 4:4:4: a Cb,Cr pair for every pixel
+	}
+	if yb == 0 || cb == 0 || ys < e.w || cs < cw {
 		v.pbUnlock(e.pb, 0)
 		return errors.New("VideoToolbox: pixel buffer has no planes")
 	}
 	y := unsafe.Slice((*byte)(rtcCPtr(yb)), ys*e.h)
-	uv := unsafe.Slice((*byte)(rtcCPtr(cb)), cs*(e.h/2))
-	z4ToYUV(img, e.w, e.h, y, ys, uv, uv[1:], cs, 2)
+	if e.hevc {
+		uv := unsafe.Slice((*byte)(rtcCPtr(cb)), cs*e.h)
+		z4ToYUV444(img, e.w, e.h, y, ys, uv, cs)
+	} else {
+		uv := unsafe.Slice((*byte)(rtcCPtr(cb)), cs*(e.h/2))
+		z4ToYUV(img, e.w, e.h, y, ys, uv, uv[1:], cs, 2)
+	}
 	v.pbUnlock(e.pb, 0)
 	props := uintptr(0)
 	if key {
@@ -386,12 +444,17 @@ func (e *z4VTEncoder) output(status int32, sbuf uintptr) {
 		return
 	}
 	au := z4AnnexB(nil, raw)
-	key := z4IsIDR(au)
-	if key && !z4HasSPS(au) {
+	key, hasPS := z4IsIDR(au), z4HasSPS(au)
+	get, sets := v.paramSet, uintptr(2) // SPS, PPS
+	if e.hevc {
+		key, hasPS = z4HEVCIsIRAP(au), z4HEVCHasSPS(au)
+		get, sets = v.paramSetHEVC, 3 // VPS, SPS, PPS
+	}
+	if key && !hasPS {
 		var params []byte
 		if desc := v.sampleFormat(sbuf); desc != 0 {
-			for i := uintptr(0); i < 2; i++ {
-				if v.paramSet(desc, i, &e.ptr, &e.size, &e.count, &e.nalLen) != 0 || e.ptr == 0 || e.size == 0 {
+			for i := uintptr(0); i < sets; i++ {
+				if get(desc, i, &e.ptr, &e.size, &e.count, &e.nalLen) != 0 || e.ptr == 0 || e.size == 0 {
 					params = nil
 					break
 				}

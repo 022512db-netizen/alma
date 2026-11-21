@@ -83,6 +83,10 @@ type Z4RTCOptions struct {
 	Audio bool
 	// FPS caps the frame rate (z4RTCFPS when 0).
 	FPS int
+	// HEVC444 offers H.265 from 4:4:4 pictures only (a Mac viewer asked
+	// for it, and Z4HEVC444Available): sharp coloured text at the
+	// bitrate H.264 4:2:0 needs for blurred one.
+	HEVC444 bool
 }
 
 // Z4RTCLimits are the limits a viewer may change while the session runs
@@ -205,9 +209,18 @@ var z4RTCCodecs = []struct {
 	{"baseline", "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f", 106},
 }
 
+// z4HEVC444Fmtp is the H.265 format offered for 4:4:4 (RExt, profile-id 4).
+const z4HEVC444Fmtp = "level-id=180;profile-id=4;tier-flag=0;tx-mode=SRST"
+
+// z4HEVC444PT is its payload type.
+const z4HEVC444PT webrtc.PayloadType = 116
+
 // z4ProfileOf is the encoder profile for a negotiated fmtp line.
 func z4ProfileOf(fmtp string) string {
 	f := strings.ToLower(fmtp)
+	if strings.Contains(f, "profile-id=4") && !strings.Contains(f, "profile-level-id") {
+		return z4ProfHEVC444
+	}
 	if i := strings.Index(f, "profile-level-id="); i >= 0 && len(f) >= i+19 {
 		switch f[i+17 : i+19] {
 		case "64":
@@ -260,7 +273,16 @@ func Z4NewRTCSendWith(iceServers any, relayOnly bool, o Z4RTCOptions, h Z4RTCHan
 	}
 	me := &webrtc.MediaEngine{}
 	fb := []webrtc.RTCPFeedback{{Type: "goog-remb"}, {Type: "transport-cc"}, {Type: "ccm", Parameter: "fir"}, {Type: "nack"}, {Type: "nack", Parameter: "pli"}}
-	best := ""
+	best, mime := "", webrtc.MimeTypeH264
+	if o.HEVC444 && Z4HEVC444Available() {
+		best, mime = z4HEVC444Fmtp, webrtc.MimeTypeH265
+		if err := me.RegisterCodec(webrtc.RTPCodecParameters{
+			RTPCodecCapability: webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH265, ClockRate: 90000, SDPFmtpLine: z4HEVC444Fmtp, RTCPFeedback: fb},
+			PayloadType:        z4HEVC444PT,
+		}, webrtc.RTPCodecTypeVideo); err != nil {
+			return nil, err
+		}
+	}
 	for _, c := range z4RTCCodecs {
 		if !have[c.profile] {
 			continue
@@ -323,7 +345,7 @@ func Z4NewRTCSendWith(iceServers any, relayOnly bool, o Z4RTCOptions, h Z4RTCHan
 		pc.Close()
 		return nil, err
 	}
-	inner, err := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: best}, "video", "iab")
+	inner, err := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: mime, ClockRate: 90000, SDPFmtpLine: best}, "video", "iab")
 	if err != nil {
 		return fail(err)
 	}
@@ -879,7 +901,7 @@ func (s *Z4RTCSend) sendStats() {
 		Width: s.encW, Height: s.encH,
 		FPS:       int(float64(s.frames-s.statFr)/dt + 0.5),
 		Kbps:      int(float64(s.bytes-s.statBy)*8/dt/1000 + 0.5),
-		Codec:     "H264",
+		Codec:     z4CodecName(s.encProf),
 		Profile:   z4ProfileHex(s.encProf),
 		Encoder:   z4EncoderName,
 		Refreshes: s.refreshes,
@@ -899,6 +921,14 @@ func (s *Z4RTCSend) sendStats() {
 }
 
 // z4ProfileHex is the profile-level-id the encoder's profile is sent as.
+// z4CodecName is the stats' codec for an encoder profile.
+func z4CodecName(prof string) string {
+	if prof == z4ProfHEVC444 {
+		return "H265"
+	}
+	return "H264"
+}
+
 func z4ProfileHex(prof string) string {
 	switch prof {
 	case "high":

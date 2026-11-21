@@ -56,6 +56,61 @@ func Z4NewH264(w, h int, profile string, bps int, out Z4H264Out) (Z4H264, error)
 	return z4NewH264(w, h, profile, bps, out)
 }
 
+// z4ProfHEVC444 is the "profile" of an H.265 encoder fed 4:4:4 pictures
+// (Mac to Mac: the viewer asks for it, the hardware makes it).
+const z4ProfHEVC444 = "hevc444"
+
+// z4HEVC444 tells whether this machine encodes HEVC 4:4:4 (nil: never).
+var z4HEVC444 func() bool
+
+// Z4HEVC444Available tells whether a viewer that asks for HEVC 4:4:4 can
+// have it from this machine.
+func Z4HEVC444Available() bool { return z4HEVC444 != nil && z4HEVC444() }
+
+// z4HEVCType is an H.265 NAL unit's type.
+func z4HEVCType(nal []byte) byte { return (nal[0] >> 1) & 0x3f }
+
+// z4HEVCIsIRAP reports whether the Annex B access unit au starts a stream
+// (an IDR, CRA or BLA picture).
+func z4HEVCIsIRAP(au []byte) bool {
+	irap := false
+	rtcNALs(au, func(nal []byte) {
+		if t := z4HEVCType(nal); t >= 16 && t <= 21 {
+			irap = true
+		}
+	})
+	return irap
+}
+
+// z4HEVCHasSPS reports whether au carries its parameter sets.
+func z4HEVCHasSPS(au []byte) bool {
+	sps := false
+	rtcNALs(au, func(nal []byte) {
+		if z4HEVCType(nal) == 33 {
+			sps = true
+		}
+	})
+	return sps
+}
+
+// z4ToYUV444 writes img's top-left w×h as 4:4:4 (Y plane, then a plane of
+// Cb,Cr pairs), BT.601 video range like z4ToYUV.
+func z4ToYUV444(img *image.RGBA, w, h int, y []byte, yStride int, uv []byte, uvStride int) {
+	pix, stride := img.Pix, img.Stride
+	for row := 0; row < h; row++ {
+		p := pix[row*stride:]
+		yo := y[row*yStride:]
+		co := uv[row*uvStride:]
+		for x := 0; x < w; x++ {
+			q := p[4*x:]
+			r, g, b := int32(q[0]), int32(q[1]), int32(q[2])
+			yo[x] = z4Luma(q)
+			co[2*x] = byte(((-38*r - 74*g + 112*b + 128) >> 8) + 128)
+			co[2*x+1] = byte(((112*r - 94*g - 18*b + 128) >> 8) + 128)
+		}
+	}
+}
+
 // z4IsIDR reports whether the Annex B access unit au holds an IDR slice.
 func z4IsIDR(au []byte) bool {
 	idr := false

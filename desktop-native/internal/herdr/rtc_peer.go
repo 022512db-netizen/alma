@@ -45,6 +45,8 @@ type rtcPeer struct {
 	mu      sync.Mutex
 	channel *webrtc.DataChannel
 	closed  bool
+	// hevc: the host sends H.265 (HEVC 4:4:4).
+	hevc bool
 }
 
 // rtcIceServers reads the offer's iceServers (RTCIceServer[]).
@@ -81,9 +83,18 @@ func rtcIceServers(v any) []webrtc.ICEServer {
 
 // rtcAnswer answers offer, sending the answer and the candidates with
 // send. It returns once the answer is sent.
-func rtcAnswer(offer string, iceServers []webrtc.ICEServer, frames *rtcFrames, send func(any), first, lost, shown func()) (*rtcPeer, error) {
+// hevc also answers H.265 4:4:4 (what this side asked the host for).
+func rtcAnswer(offer string, iceServers []webrtc.ICEServer, frames *rtcFrames, send func(any), first, lost, shown func(), hevc bool) (*rtcPeer, error) {
 	me := &webrtc.MediaEngine{}
 	fb := []webrtc.RTCPFeedback{{Type: "goog-remb"}, {Type: "ccm", Parameter: "fir"}, {Type: "nack"}, {Type: "nack", Parameter: "pli"}}
+	if hevc && rtcNewHEVCDecoder != nil {
+		if err := me.RegisterCodec(webrtc.RTPCodecParameters{
+			RTPCodecCapability: webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH265, ClockRate: 90000, SDPFmtpLine: z4HEVC444Fmtp, RTCPFeedback: fb},
+			PayloadType:        z4HEVC444PT,
+		}, webrtc.RTPCodecTypeVideo); err != nil {
+			return nil, err
+		}
+	}
 	for _, c := range rtcH264 {
 		if err := me.RegisterCodec(webrtc.RTPCodecParameters{
 			RTPCodecCapability: webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: c.fmtp, RTCPFeedback: fb},
@@ -119,10 +130,15 @@ func rtcAnswer(offer string, iceServers []webrtc.ICEServer, frames *rtcFrames, s
 		}
 	})
 	pc.OnTrack(func(tr *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
-		if !strings.EqualFold(tr.Codec().MimeType, webrtc.MimeTypeH264) {
-			return
+		switch mt := tr.Codec().MimeType; {
+		case strings.EqualFold(mt, webrtc.MimeTypeH264):
+			go p.play(tr, false)
+		case strings.EqualFold(mt, webrtc.MimeTypeH265) && hevc:
+			p.mu.Lock()
+			p.hevc = true
+			p.mu.Unlock()
+			go p.play(tr, true)
 		}
-		go p.play(tr)
 	})
 	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: offer}); err != nil {
 		pc.Close()
@@ -163,10 +179,29 @@ func (p *rtcPeer) addICE(v any) {
 	_ = p.pc.AddICECandidate(c)
 }
 
+// isHEVC tells whether the host sends H.265.
+func (p *rtcPeer) isHEVC() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.hevc
+}
+
+// rtcHEVCGiveUp is how many H.265 pictures may fail before the first
+// shows: then this process keeps to H.264, and the link starts over.
+const rtcHEVCGiveUp = 4
+
 // play reads the track until it ends, decoding each access unit.
-func (p *rtcPeer) play(tr *webrtc.TrackRemote) {
-	dec, err := rtcNewDecoder()
+func (p *rtcPeer) play(tr *webrtc.TrackRemote, hevc bool) {
+	newDec := rtcNewDecoder
+	if hevc {
+		newDec = rtcNewHEVCDecoder
+	}
+	dec, err := newDec()
 	if err != nil {
+		if hevc {
+			rtcHEVCBroken.Store(true)
+			go p.lost()
+		}
 		return
 	}
 	defer dec.Close()
@@ -176,8 +211,9 @@ func (p *rtcPeer) play(tr *webrtc.TrackRemote) {
 	}
 	pli()
 	lastPLI := time.Now()
-	var asm z4AU // a frame as soon as its last packet is in
+	asm := z4AU{hevc: hevc} // a frame as soon as its last packet is in
 	shown := false
+	failed := 0
 	for {
 		pkt, _, err := tr.ReadRTP()
 		if err != nil {
@@ -194,6 +230,13 @@ func (p *rtcPeer) play(tr *webrtc.TrackRemote) {
 			}
 			before := p.frames.count()
 			err := dec.Decode(au, p.frames)
+			if hevc && !shown && err != nil && err != errRTCNeedKey {
+				if failed++; failed >= rtcHEVCGiveUp {
+					rtcHEVCBroken.Store(true)
+					go p.lost()
+					return
+				}
+			}
 			if err != nil && time.Since(lastPLI) >= rtcPLIEvery {
 				pli()
 				lastPLI = time.Now()
