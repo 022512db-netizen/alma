@@ -5561,7 +5561,9 @@
             "settled": "Settled",
             "groupByWorkspace": "Group by workspace",
             "groupByStatus": "Group by status",
-            "pinned": "Pinned"
+            "pinned": "Pinned",
+            "searchChats": "Search chats",
+            "noMatches": "No matching chats"
         },
         "newTab": {
             "button": "New tab",

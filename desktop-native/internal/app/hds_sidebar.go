@@ -157,6 +157,7 @@ func (a *App) hdsSidebar(c *ui.Context, p *theme.Palette, op float32) {
 		}
 		if sel.Reg != nil {
 			a.hdsHeader(c, p, sel)
+			a.hdsSearchField(c, p) // hds_search.go
 			a.hdsNav(c, p, sel)
 		}
 		a.sbResizeHandle(c, p)
@@ -867,6 +868,15 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	}
 	a.hds.folding = false
 	now := c.Now()
+	if q := a.hdsSearching(); q != "" {
+		all := herdr.Conversations(snap, &act, pid)
+		var pins []herdr.Conversation
+		if sel.Host != nil {
+			pins, all = hdsSplitPinned(a.hdsPinnedTabs(sel.Host.ID), all)
+		}
+		a.hdsFound(c, p, sel, q, pins, all, project == nil, activeTab, now.UnixMilli()) // hds_search.go
+		return
+	}
 	if len(pinned) > 0 {
 		a.hdsPinnedSection(c, p, sel, pinned, project == nil, activeTab, now.UnixMilli())
 	}

@@ -5545,7 +5545,9 @@
             "settled": "已处理",
             "groupByWorkspace": "按工作区分组",
             "groupByStatus": "按状态分组",
-            "pinned": "已置顶"
+            "pinned": "已置顶",
+            "searchChats": "搜索对话",
+            "noMatches": "没有匹配的对话"
         },
         "newTab": {
             "button": "新标签页",

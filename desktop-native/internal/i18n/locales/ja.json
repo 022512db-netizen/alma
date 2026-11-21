@@ -5429,7 +5429,9 @@
             "settled": "完了",
             "groupByWorkspace": "ワークスペースでまとめる",
             "groupByStatus": "状態でまとめる",
-            "pinned": "ピン留め"
+            "pinned": "ピン留め",
+            "searchChats": "チャットを検索",
+            "noMatches": "一致するチャットはありません"
         },
         "newTab": {
             "button": "新規タブ",

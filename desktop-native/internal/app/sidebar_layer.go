@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -120,7 +121,11 @@ func (a *App) sbChrome(c *ui.Context, p *theme.Palette) {
 			a.sidebarShown = !a.sidebarShown
 		}
 		if a.sbIconButton(c, p, luSearch, "Search", 0).Clicked() {
-			a.openPalette()
+			if r := a.rcRoot(); r.hds.reg != nil && herdr.IsAgentsPath(r.cvRoute()) {
+				r.hdsOpenSearch() // the herdr chat list's own search (hds_search.go)
+			} else {
+				a.openPalette()
+			}
 		}
 		if a.sbIconButton(c, p, luSquarePen, "New Chat", 0).Clicked() {
 			a.newChat()

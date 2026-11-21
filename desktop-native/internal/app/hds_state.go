@@ -80,7 +80,10 @@ type hdsState struct {
 	hostAt, moreAt, newTabAt       ui.Rect
 	projects                       map[string]string // per host; "" = all
 	unreadOnly                     bool
-	folded, foldedRead             bool
+	// The chat list's search field (hds_search.go).
+	search                  string
+	searchOpen, searchFocus bool
+	folded, foldedRead      bool
 	// The attention layout (hds_attention.go): byWorkspace is the old
 	// grouping instead; the Working and Settled sections fold; pinTab is
 	// the open conversation, kept in pinSec while it stays open.
