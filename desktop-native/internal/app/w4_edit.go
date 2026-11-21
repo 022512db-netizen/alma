@@ -53,7 +53,56 @@ func (a *App) w4EditAtts(m *api.Message) []*cmpAtt {
 		}
 		out = append(out, at)
 	}
+	return w4GroupSlices(out)
+}
+
+// w4SliceRe reads d1SliceName's "<base> (i of n).jpg".
+var w4SliceRe = regexp.MustCompile(`^(.*) \((\d+) of (\d+)\)\.jpg$`)
+
+// w4GroupSlices folds a long image's parts back into the one chip the
+// composer showed when it was pasted (cmpUploadParts): editing the message
+// listed "image (1 of 2)" and "image (2 of 2)" as two images (Lifesign).
+// The parts go out again as they came, in its place.
+func w4GroupSlices(atts []*cmpAtt) []*cmpAtt {
+	var out []*cmpAtt
+	for i := 0; i < len(atts); {
+		m := w4SliceRe.FindStringSubmatch(atts[i].name)
+		n, _ := strconv.Atoi(safeIdx(m, 3))
+		if m == nil || m[2] != "1" || n < 2 || i+n > len(atts) {
+			out = append(out, atts[i])
+			i++
+			continue
+		}
+		whole := true
+		for k := 1; k < n; k++ {
+			if atts[i+k].name != d1SliceName(m[1]+".jpg", k, n) {
+				whole = false
+				break
+			}
+		}
+		if !whole {
+			out = append(out, atts[i])
+			i++
+			continue
+		}
+		at := *atts[i]
+		at.name = m[1]
+		at.mediaType = "image/jpeg"
+		at.slices = nil
+		for k := 0; k < n; k++ {
+			at.slices = append(at.slices, cmpSlice{name: atts[i+k].name, url: atts[i+k].dataURL})
+		}
+		out = append(out, &at)
+		i += n
+	}
 	return out
+}
+
+func safeIdx(m []string, i int) string {
+	if i < len(m) {
+		return m[i]
+	}
+	return ""
 }
 
 // w4EditStart puts m's attachments in the composer (none clears it).
