@@ -558,6 +558,8 @@ class ComputerUseManager {
             quality?: number;
             /** false leaves the Mac's cursor out of the picture (the phone draws its own pointer). */
             shows_cursor?: boolean;
+            /** One WindowServer copy of the display instead of a ScreenCaptureKit stream per picture (no cursor); for the Activity Recorder. */
+            one_shot?: boolean;
         },
         opts: { signal?: AbortSignal } = {}
     ): Promise<{ path: string; width: number; height: number; cursor?: { x: number; y: number }; shows_cursor?: boolean }> {

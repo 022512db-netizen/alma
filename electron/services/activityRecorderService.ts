@@ -1262,7 +1262,10 @@ export class ActivityRecorderService {
         // Compare frames are thrown away after dedup → encode them cheaply.
         const quality = opts.compareOnly ? 0.4 : Math.max(0.1, Math.min(1, this.config.jpegQuality / 100));
         const outPath = path.join(this.captureTmpDir(), `cap-${randomUUID().slice(0, 8)}.jpg`);
-        const res = await computerUseManager.shotDisplay({ out: outPath, max_width: maxWidth, quality });
+        // one_shot: a WindowServer copy, not a ScreenCaptureKit stream set up
+        // and torn down for every picture, which kept WindowServer at 60–300%
+        // CPU on an idle Mac (email report, 0.4.956 / macOS 27.2).
+        const res = await computerUseManager.shotDisplay({ out: outPath, max_width: maxWidth, quality, one_shot: true });
         const image = nativeImage.createFromPath(res.path);
         if (this.useNativeCapture !== true) {
             this.useNativeCapture = true;

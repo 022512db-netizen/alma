@@ -1174,8 +1174,10 @@ final class Daemon {
             let quality = req.args.double("quality") ?? 0.6
             // The phone's mouse mode draws its own pointer: the Mac's stays out.
             let showsCursor = req.args.bool("shows_cursor") ?? true
+            // The recorder's pictures: one WindowServer copy, no SCStream.
+            let oneShot = req.args.bool("one_shot") ?? false
             let result = try runAsync {
-                try await Capture.captureDisplay(displayID: displayId, outputPath: out, maxWidth: maxW, quality: quality, showsCursor: showsCursor)
+                try await Capture.captureDisplay(displayID: displayId, outputPath: out, maxWidth: maxW, quality: quality, showsCursor: showsCursor, oneShot: oneShot)
             }
             var reply: [String: Any] = ["path": result.path, "width": result.width, "height": result.height]
             // Said only when honoured, so the server knows this helper can

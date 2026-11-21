@@ -255,7 +255,22 @@ enum Capture {
     /// `showsCursor` false leaves the Mac's cursor out of the picture: the
     /// phone draws its own pointer (mouse mode), and the Mac's, baked in,
     /// would be a second one trailing it.
-    static func captureDisplay(displayID: CGDirectDisplayID?, outputPath: String, maxWidth: Int?, quality: Double, showsCursor: Bool = true) async throws -> Result {
+    ///
+    /// `oneShot` is for a caller that takes a picture every few seconds
+    /// for hours, the Activity Recorder: WindowServer copies the display
+    /// once, with no ScreenCaptureKit stream. `SCScreenshotManager` sets up
+    /// and tears down a whole SCStream per picture; measured on an M-series
+    /// Mac, that cost WindowServer ~100 ms of CPU a picture against ~28 ms
+    /// for the one-shot copy, and a user saw WindowServer at 60–300% with
+    /// the recorder's stream churn in its log. The copy has no cursor in it.
+    static func captureDisplay(displayID: CGDirectDisplayID?, outputPath: String, maxWidth: Int?, quality: Double, showsCursor: Bool = true, oneShot: Bool = false) async throws -> Result {
+        // Without Screen Recording the one-shot copy is the wallpaper alone,
+        // not an error; ScreenCaptureKit below says what is missing.
+        if oneShot, CGPreflightScreenCaptureAccess(),
+           let r = try? captureLegacy(displayID: displayID, outputPath: outputPath, maxWidth: maxWidth, quality: quality)
+        {
+            return Result(path: r.path, width: r.width, height: r.height, showsCursor: false)
+        }
         // A locked Mac lists no displays to ScreenCaptureKit; the legacy
         // display capture still sees the lock screen, so the phone keeps
         // a picture to unlock from.
