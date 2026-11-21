@@ -224,6 +224,13 @@ type viewState struct {
 	// linkCode tells the link being built is code (Options.CodeLink)
 	// other than its own address.
 	linkCode bool
+	// nest is set on a view inside an HTML block's (htmlblock.go).
+	nest *nestInfo
+	// align is how the blocks being built align, inside an HTML
+	// container's align: images by it, text by an inherited TextAlign.
+	align ui.Align
+	// html is the HTML block blockRange read for block to build.
+	html *htmlBlock
 }
 
 type paraCache struct {
@@ -245,12 +252,33 @@ type elemInfo struct {
 func newState() *viewState { return &viewState{scrollTo: -1} }
 
 func build(c *ui.Context, src string, o *Options, streaming bool) ui.Element {
+	return buildIn(c, src, o, streaming, nil)
+}
+
+// nestInfo is what a view inside another's HTML block takes from it
+// (htmlblock.go): its text's alignment and its images' widths.
+type nestInfo struct {
+	align  ui.Align
+	widths map[string]float32
+}
+
+// buildNested builds src, Markdown made of an HTML block, inside the view
+// whose block it is: its selection, copying and reveal are that view's.
+func buildNested(c *ui.Context, src string, o *Options, align ui.Align, widths map[string]float32) ui.Element {
+	return buildIn(c, src, o, false, &nestInfo{align: align, widths: widths})
+}
+
+func buildIn(c *ui.Context, src string, o *Options, streaming bool, nest *nestInfo) ui.Element {
 	if o == nil {
 		o = &defaultOptions
 	}
 	root := ui.Column(c)
 	st := *ui.Local(root, stateKey{}, newState)
 	st.o = o
+	st.nest, st.align = nest, ui.Start
+	if nest != nil {
+		st.align = nest.align
+	}
 	ext := o.Extensions
 	if ext == 0 {
 		ext = parser.Default
@@ -263,8 +291,11 @@ func build(c *ui.Context, src string, o *Options, streaming bool) ui.Element {
 	st.theme(c)
 	th := &st.th
 
-	shown, revealing := st.reveal.step(c, src, streaming, o.Reveal)
-	if r := o.Reveal; r != nil && r.Observe != nil && (streaming || revealing || st.reveal.observed) {
+	shown, revealing := len(src), false
+	if nest == nil {
+		shown, revealing = st.reveal.step(c, src, streaming, o.Reveal)
+	}
+	if r := o.Reveal; nest == nil && r != nil && r.Observe != nil && (streaming || revealing || st.reveal.observed) {
 		r.Observe(src, shown, streaming)
 		st.reveal.observed = streaming || revealing
 	}
@@ -276,7 +307,7 @@ func build(c *ui.Context, src string, o *Options, streaming bool) ui.Element {
 		documentChanged = true
 	}
 	st.doc.Set(src[:shown])
-	if o.Anchor != "" && (documentChanged || st.anchor != o.Anchor || st.anchorVersion != o.AnchorVersion) {
+	if nest == nil && o.Anchor != "" && (documentChanged || st.anchor != o.Anchor || st.anchorVersion != o.AnchorVersion) {
 		st.scrollTo = st.headingNamed(strings.TrimPrefix(o.Anchor, "#"))
 	}
 	st.anchor, st.anchorVersion = o.Anchor, o.AnchorVersion
@@ -287,7 +318,10 @@ func build(c *ui.Context, src string, o *Options, streaming bool) ui.Element {
 	if th.Font != "" {
 		root.Font(th.Font)
 	}
-	if !o.ShareSelection {
+	if nest != nil {
+		// The text of the view around it: its size, color and font.
+		root.AlignSelf(ui.Stretch)
+	} else if !o.ShareSelection {
 		root.Selectable()
 		root.CopyData(st.copyData)
 		root.ContextMenu(func(m *ui.Menu) {
@@ -357,6 +391,9 @@ func (st *viewState) blockRange(c *ui.Context, from, to int, top0 bool, tight bo
 	first := true
 	prevHeading := 0
 	prevRule := false
+	// The alignments of the HTML containers open, which blocks between
+	// an HTML block opening one and one closing it take (alma patch).
+	var aligns []ui.Align
 	for j := from; j < to; j = d.Block(j).Next {
 		b := d.Block(j)
 		if b.Kind == parser.FootnoteDefinition {
@@ -365,6 +402,20 @@ func (st *viewState) blockRange(c *ui.Context, from, to int, top0 bool, tight bo
 		last := -1
 		if b.Kind == parser.HTMLBlock && st.o.HTML == nil && detailsStart(d.Lines(j)) {
 			last = st.detailsEnd(j, to)
+		}
+		var hb *htmlBlock
+		if b.Kind == parser.HTMLBlock && st.o.HTML == nil && last < 0 && !svgStart(d.Lines(j)) {
+			h := parseHTMLBlock(d.Lines(j), aligns)
+			aligns = h.after
+			if len(h.segs) == 0 {
+				// Tags alone, as a container's own lines: nothing shows.
+				continue
+			}
+			hb = &h
+		}
+		align := htmlStackAlign(aligns)
+		if hb != nil {
+			align = ui.Start // its runs align themselves
 		}
 		top := float32(0)
 		if !first {
@@ -387,12 +438,21 @@ func (st *viewState) blockRange(c *ui.Context, from, to int, top0 bool, tight bo
 			if last >= 0 {
 				el = st.detailsBlock(c, j, last, to, base)
 			} else {
+				st.html = hb
 				el = st.block(c, j, tight, base)
+				st.html = nil
 				st.fadeIn(el, b)
 			}
 		}
-		// A list, quote or fold reads in its text's direction (direction.go).
-		if dir, ok := st.blockDir(c, j, max(j, last), last >= 0); ok {
+		if align != ui.Start {
+			outer := st.align
+			st.align = align
+			box := ui.Column(c).AlignSelf(ui.Stretch).TextAlign(align)
+			box.Children(build)
+			st.align = outer
+			el = box
+		} else if dir, ok := st.blockDir(c, j, max(j, last), last >= 0); ok {
+			// A list, quote or fold reads in its text's direction (direction.go).
 			box := ui.Column(c).Direction(dir).AlignSelf(ui.Stretch)
 			box.Children(build)
 			el = box
@@ -479,6 +539,16 @@ func (st *viewState) defaultBlock(c *ui.Context, i int, tight bool, base spanSty
 		}
 		if el, ok := st.inlineSVG(c, html); ok {
 			return el
+		}
+		// As a browser shows it (htmlblock.go): read by blockRange, or
+		// here for a block built alone.
+		hb := st.html
+		if hb == nil && !svgStart(html) {
+			h := parseHTMLBlock(html, nil)
+			hb = &h
+		}
+		if hb != nil {
+			return st.htmlView(c, hb)
 		}
 		el := ui.Text(c, html).Font(th.CodeFont).FontSize(th.em(th.CodeSize)).TextColor(th.Muted)
 		st.note(el.ID(), i, 0)

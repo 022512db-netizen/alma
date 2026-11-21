@@ -73,6 +73,10 @@ func (st *viewState) images(c *ui.Context, i int) ui.Element {
 	th := &st.th
 	in := st.doc.Inlines(i)
 	row := ui.Row(c).Wrap().Gap(th.em(0.5)).AlignSelf(ui.Stretch)
+	if st.align != ui.Start {
+		// Inside an HTML container's align (htmlblock.go).
+		row.Justify(st.align)
+	}
 	return row.Children(func() {
 		for k := 0; k < len(in); k = in[k].Next {
 			n := &in[k]
@@ -102,6 +106,12 @@ func (st *viewState) images(c *ui.Context, i int) ui.Element {
 			}
 			if w > 0 && h > 0 {
 				img.AspectRatio(w / h)
+			}
+			if st.nest != nil {
+				// An <img width>, at most as wide as the view.
+				if iw := st.nest.widths[n.Dest]; iw > 0 {
+					img.Width(iw)
+				}
 			}
 			if n.Title != "" {
 				img.Tooltip(n.Title)

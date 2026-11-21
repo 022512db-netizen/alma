@@ -627,8 +627,20 @@ func (sb *spanBuilder) inlineHTML(tag string) bool {
 		return true
 	case "b", "strong", "i", "em", "u", "ins", "s", "del", "strike", "code", "kbd", "samp", "mark", "sub", "sup", "small",
 		"cite", "dfn", "var", "abbr", "span", "q", "time", "font", "big", "center", "a", "data", "bdi", "bdo", "wbr", "nobr":
+	case "img":
+		// As a Markdown image within text: its description (alma patch).
+		if ht, _, ok := htmlParseTag(tag); ok {
+			if alt := ht.attrs["alt"]; alt != "" {
+				cs := sb.style
+				cs.color = sb.th.Muted
+				sb.add("["+alt+"]", 0, 0, false, cs, -1)
+			}
+		}
+		return true
 	default:
-		return false
+		// HTML's elements drop, their text kept, as a browser shows them
+		// (alma patch); other <words> show as written.
+		return htmlElements[t] || strings.Contains(t, "-")
 	}
 	if closing {
 		for i := len(sb.html) - 1; i >= 0; i-- {
