@@ -15560,29 +15560,60 @@ mode on mac1 and on WSL.
   fails `TestCtTurnProviderOptions` on the golden (mac1); reverted. R3
   moves work, not traced bridge calls: go mode stays ≈ 490.
 
-### R4: where it stands (2026-11-21, Node 1988448bc)
+### R4: a Go turn's history is converted by Go's runner (2026-11-21, Node 405a35894)
 
-Not started; R4 does not fit the deferred-flag shape as R1–R3 did. Go
-already converts the history (`/turn/history`, `turns/history.go`), so a
-deferral saves one bridge call. The cost is that prepare's `modelMessages`
-has readers in Node after the conversion, and each would have to move
-with it or be gated off:
-
-- in prepare: `processFilePartsToText` (PDF/text files), the vision
-  relay (`preprocessImagesWithVisionModel`), `stripImagesForNonVisionModel`
-  and `attempt.sentImages` / `imagesUnconfirmed`, `recordTurnAttachments`,
-  and the activity recorder's `buildTurnActivity(modelMessages)` (which
-  feeds `dynamicContext`, so it is tied to R5);
-- after prepare, for a Go turn: `staleThinkingSignatures`
-  (`signaturesInModelMessages(prepared.modelMessages)` against the
-  thinking ledger, sent in `turn_run`), `turnHistoryModelCount` for Node's
-  step compaction (`go-turn-bridge.ts`), and `prepared.modelMessages` itself
-  in `turn_run` (`toWire`).
-
-A workable cut: defer only when the history has no file or image part and
-no tool with image output (`wireBody` already does most of this test),
-the activity recorder is off or the model has no history (until R5), and
-Go returns the stale signatures and model count itself (Go has the
-ledger's hash input only after R5). In practice R4 lands with R5 (the
-system prompt and dynamic context) rather than before it; S4d (history
-read + view + `thread_updated`) goes with it, as noted above.
+- **Shape.** Go sets `ALMA_GO_TURN_HISTORY_IN_RUNNER=1` in Node's env
+  (`turns.HistoryInRunnerChildEnv`). prepare's conversion step (convert,
+  `recordTurnAttachments`, `processFilePartsToText`, the vision relay,
+  `stripImagesForNonVisionModel`, `attempt.sentImages`, the
+  `Model messages after conversion` log) is one closure,
+  `convertTurnHistory`. A goDriven prepare with R1–R3 on (provider
+  options, turn contexts, prompt cache all Go's) defers it when
+  `turnHistoryWire` gives the bridge body (the `/turn/history` test) and
+  `turnHistoryHasNoFilesOrImages` holds (no `file`/`reasoning-file` part;
+  no Read tool, or a model that does not see images, so Read inlines
+  none) and the activity recorder is off (`buildTurnActivity` reads the
+  converted messages; until R5). `modelMessages` is `[]`;
+  `ensureTurnHistory` converts in prepare after all if one of the
+  readers before the request stays Node's (the stateless strip, the turn
+  contexts, the cache markers, the Gemini thought signatures). The body
+  goes as `historyInGo` in `turn_run`.
+- **Runner.** `applyHistoryInGo`, first thing in `stream()`: `ConvertHistory`
+  (as `/turn/history`), serialized as `ServeHistory` serializes it, so the
+  rest of the runner (R3 strip, R1 contexts, cache markers, C4's
+  `turnHistoryModelCount`) reads what it read before. A history Go does not
+  convert exactly, or one that carries an image anyway, is converted by
+  prepare's own closure through `POST /__alma_go/turn/history-node` (one
+  bridge call, only then). The runner sends the count with each step
+  compaction request (`turnHistoryModelCount`); Node uses it for a Go
+  turn's `prepareStepCompaction`.
+- **Stale thinking signatures.** With the history deferred,
+  `buildRunParams` takes them from the UI messages
+  (`signaturesInUIMessages`): a superset of the model messages' ones, and
+  Go uses the list as a set of signatures to drop.
+- **Node streams the prepare.** `applyDeferredHistory` runs the closure at
+  `streamTurn`'s start, before the other deferred steps.
+- **Kill switch** `ALMA_NODE_GEN_TURN_HISTORY=1` (or OWNER / REGISTRY).
+- **Unit.** `TestApplyHistoryInGo` (a converted history byte for byte as
+  `ServeHistory`; a fallback and a user image go to Node; a bad body is an
+  error), `TestHistoryInRunnerChildEnv`.
+- **Contract.** `TestCtTurnHistoryInGo` (`turn-history-in-go.golden.txt`,
+  recorded twice in node mode on mac1, identical): `TestTurnHistory`'s
+  history without the user image, on its three legs, plus a fourth with a
+  string tool input (Go's fallback → Node's closure). In go mode it
+  asserts the runner converted the anthropic and no-vision legs, Node the
+  fallback leg, and nothing for the vision leg (Read's image goes
+  inline: prepare keeps it); elsewhere, nothing.
+- **Validation** (WSL, the wide set + TestTurnHistory + TestCtTurnHistoryInGo,
+  0 DISAGREES in every mode): go 86/86 (320 histories converted in Go, 1 by
+  Node, 503 bridge calls), go2 86/86 (318, 1, 502), go3 86/86 (317, 1, 502),
+  go-proxy 85/85 (0, 0, 1), the kill switch ALMA_NODE_GEN_TURN_HISTORY=1
+  86/86 (0, 0, 501), OWNER 86/86 (0, 0, 2445). The new golden was recorded
+  twice in node mode on mac1 (identical) and Go's output matches it byte for
+  byte. Sabotage (Go's converted messages emptied) fails
+  TestCtTurnHistoryInGo. -race on turns/nodebridge/server, vitest
+  (go-turn-bridge, generation-registry, threadStateLedger) and tsc (148)
+  green.
+- **S4d** (history read + compaction view + `thread_updated`) stays with
+  the composed Go prepare: `turn.messages` feeds the analyses, the
+  willSend hook and pre-send compaction, all still in Node's prepare.

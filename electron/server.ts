@@ -103,7 +103,7 @@ import {
 } from './turn-provider-options';
 import { buildTurnMaxOutputTokens, turnMaxOutputTokensWireExact, useGoTurnMaxOutputTokens, type TurnMaxOutputTokensRequest } from './turn-max-output-tokens';
 import { buildTurnAttemptCompletion, useGoTurnAttemptCompletion } from './turn-attempt-completion';
-import { buildTurnHistory, useGoTurnHistory } from './turn-history';
+import { buildTurnHistory, turnHistoryHasNoFilesOrImages, turnHistoryWire, useGoTurnHistory, type TurnHistoryWire } from './turn-history';
 import { hummingbirdGuidance, renderTurnHummingbirdContext, useGoTurnHummingbird } from './turn-hummingbird';
 import { decideTurnStartCompaction, useGoTurnCompactDecide } from './turn-compact-decide';
 import { stepCompactionAnchor } from './stepCompactionAnchor';
@@ -2085,6 +2085,16 @@ const applyDeferredMaxOutputTokens = async (prepared: PreparedTurnRequest): Prom
 });
 
 /**
+ * go-bridge(turnhistory), request build R4: Node runs a prepare that left its
+ * history conversion to Go — converted now, as prepare would have, before the
+ * other deferred steps read the messages.
+ */
+const applyDeferredHistory = async (prepared: PreparedTurnRequest): Promise<PreparedTurnRequest> => {
+    const modelMessages = await prepared.convertHistoryInNode!();
+    return { ...prepared, modelMessages, historyInGo: undefined, convertHistoryInNode: undefined };
+};
+
+/**
  * go-bridge(turnprovideropts), request build R3: Node runs a prepare that left
  * its provider options to Go — worked out (and logged) now from the same
  * inputs, and the prepared messages stripped as prepare strips them.
@@ -3421,6 +3431,10 @@ delete process.env.ALMA_GO_TURN_MAX_OUTPUT_IN_RUNNER;
 // options and effort are worked out by Go's runner from prepare's inputs.
 const GO_TURN_PROVIDER_OPTIONS_IN_RUNNER = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_PROVIDER_OPTIONS_IN_RUNNER === '1';
 delete process.env.ALMA_GO_TURN_PROVIDER_OPTIONS_IN_RUNNER;
+// go-bridge(turnhistory), request build R4: a Go-driven turn's history is
+// converted by Go's runner from the UI messages prepare would have converted.
+const GO_TURN_HISTORY_IN_RUNNER = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_HISTORY_IN_RUNNER === '1';
+delete process.env.ALMA_GO_TURN_HISTORY_IN_RUNNER;
 // go-bridge(turnaimodel): a Go-driven turn's AI model instance is built by Go alone (turns/aimodel.go).
 const GO_TURN_AI_MODEL = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_AI_MODEL === '1';
 delete process.env.ALMA_GO_TURN_AI_MODEL;
@@ -17698,7 +17712,13 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             // turn itself produces are bound to this system prompt).
             staleThinkingSignatures: (() => {
                 const turnSystemHash = hashSystemPrompt(prepared.systemPrompt);
-                return [...new Set(signaturesInModelMessages(prepared.modelMessages))].filter(sig => thinkingBindingLedger.isStale(sig, turnSystemHash));
+                // R4: a history Go converts is not converted yet; the
+                // signatures of the UI messages it comes from are a superset
+                // (Go uses the list as a set of signatures to drop).
+                const sigs = prepared.historyInGo
+                    ? signaturesInUIMessages(prepared.uiMessagesForCompaction)
+                    : signaturesInModelMessages(prepared.modelMessages);
+                return [...new Set(sigs)].filter(sig => thinkingBindingLedger.isStale(sig, turnSystemHash));
             })(),
             thinkingDisabled: turn.thinkingDisabledForGeneration,
         };
@@ -25538,10 +25558,12 @@ ${memoryList}`;
         // normalizeMessagesForConversion drops only role- or parts-less
         // messages and hollow assistants, so these are its user messages' ids.
         const normalizedUserIds = messagesWithMemory.filter(m => m.role === 'user' && m.parts).map(m => m.id);
-        // go-bridge(turnhistory): Go converts the history when it can (turn-history.ts).
-        let modelMessages = await buildTurnHistory(
-            { messages: messagesWithMemory, tools: selectedTools, visionInput: turnVisionInput, galleryCacheDir: this.galleryCacheDir },
-            async () => {
+        const turnHistoryRequest = { messages: messagesWithMemory, tools: selectedTools, visionInput: turnVisionInput, galleryCacheDir: this.galleryCacheDir };
+        // The history conversion and what follows it (the user's files, the
+        // vision relay, the image strip), as one step.
+        const convertTurnHistory = async (): Promise<ModelMessage[]> => {
+            // go-bridge(turnhistory): Go converts the history when it can (turn-history.ts).
+            let modelMessages = await buildTurnHistory(turnHistoryRequest, async () => {
                 const normalizedMessages = await this.rehydrateToolImagesForModel(normalizeMessagesForConversion(messagesWithMemory));
                 // A corrupted image payload anywhere in the replayed history wedges
                 // the thread on EVERY later turn — see modelMessageSanitizer.ts.
@@ -25550,44 +25572,75 @@ ${memoryList}`;
                         convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined)
                     )
                 );
-            }
-        );
-        // The user's files are saved and their paths recorded, whatever
-        // this model can read (turnAttachments.ts).
-        if (turnUserMessages(messagesWithMemory.map(m => ({ id: m.id, message: m }))).some(r => filePartsOf(r.message).length)) {
-            await this.recordTurnAttachments(threadId).catch(e => console.warn('[attachments] record failed:', e));
-        }
-        modelMessages = await this.processFilePartsToText(modelMessages, {
-            pdfCapable: APIServer.PDF_CAPABLE_PROVIDER_TYPES.has(effectiveProviderType || ''),
-        });
-
-        // Vision fallback: if the main model can't see images but the user
-        // configured a dedicated vision model, describe the images with it
-        // and pass the text to the main model. No-ops when not applicable.
-        {
-            const visionProviderType = effectiveProviderType || 'plugin';
-            modelMessages = await preprocessImagesWithVisionModel(modelMessages, {
-                mainModelId: modelId,
-                mainProviderType: visionProviderType,
-                mainModelString: model,
-                // A rejected endpoint routes its user images through the relay too.
-                mainCapabilityOverrides:
-                    turnVisionInput === false && mergedModelCapabilities?.vision !== false
-                        ? { ...(enabledModel?.capabilityOverrides ?? {}), vision: false }
-                        : enabledModel?.capabilityOverrides,
-                // Plugin models have no DB row; their effective caps (plugin catalog +
-                // settings-stored overrides) come from the canonical resolver.
-                mainAutoCapabilities: isPluginProvider ? await resolveModelCapabilities(providerId, modelId) : enabledModel?.capabilities,
             });
-        }
-        // Whatever survived the per-tool gates and the relay (MCP / ChromeRelay
-        // images, a relay whose model is unavailable) must not reach a model
-        // that is not confirmed to see it — see visionImagePolicy.ts.
-        modelMessages = stripImagesForNonVisionModel(modelMessages, turnVisionInput);
-        attempt.sentImages = messagesContainImages(modelMessages);
-        attempt.imagesUnconfirmed = turnVisionInput === undefined;
+            // The user's files are saved and their paths recorded, whatever
+            // this model can read (turnAttachments.ts).
+            if (turnUserMessages(messagesWithMemory.map(m => ({ id: m.id, message: m }))).some(r => filePartsOf(r.message).length)) {
+                await this.recordTurnAttachments(threadId).catch(e => console.warn('[attachments] record failed:', e));
+            }
+            modelMessages = await this.processFilePartsToText(modelMessages, {
+                pdfCapable: APIServer.PDF_CAPABLE_PROVIDER_TYPES.has(effectiveProviderType || ''),
+            });
 
-        console.log('Model messages after conversion:', modelMessages.length, 'messages');
+            // Vision fallback: if the main model can't see images but the user
+            // configured a dedicated vision model, describe the images with it
+            // and pass the text to the main model. No-ops when not applicable.
+            {
+                const visionProviderType = effectiveProviderType || 'plugin';
+                modelMessages = await preprocessImagesWithVisionModel(modelMessages, {
+                    mainModelId: modelId,
+                    mainProviderType: visionProviderType,
+                    mainModelString: model,
+                    // A rejected endpoint routes its user images through the relay too.
+                    mainCapabilityOverrides:
+                        turnVisionInput === false && mergedModelCapabilities?.vision !== false
+                            ? { ...(enabledModel?.capabilityOverrides ?? {}), vision: false }
+                            : enabledModel?.capabilityOverrides,
+                    // Plugin models have no DB row; their effective caps (plugin catalog +
+                    // settings-stored overrides) come from the canonical resolver.
+                    mainAutoCapabilities: isPluginProvider ? await resolveModelCapabilities(providerId, modelId) : enabledModel?.capabilities,
+                });
+            }
+            // Whatever survived the per-tool gates and the relay (MCP / ChromeRelay
+            // images, a relay whose model is unavailable) must not reach a model
+            // that is not confirmed to see it — see visionImagePolicy.ts.
+            modelMessages = stripImagesForNonVisionModel(modelMessages, turnVisionInput);
+            attempt.sentImages = messagesContainImages(modelMessages);
+
+            console.log('Model messages after conversion:', modelMessages.length, 'messages');
+            return modelMessages;
+        };
+        // Request build R4: a Go-driven attempt leaves the conversion to Go's
+        // runner when nothing after it here has work to do (no file, no image,
+        // activity recorder off) and the steps that read the converted
+        // messages before the request (the stateless strip, the turn contexts,
+        // the cache markers) are Go's too; ensureTurnHistory converts here
+        // after all if one of them stays Node's, and Node's streamTurn (or Go's
+        // fallback) runs convertTurnHistory if Node ends up needing them.
+        let historyInGo: TurnHistoryWire | undefined;
+        if (attempt.goDriven === true && GO_TURN_HISTORY_IN_RUNNER && GO_TURN_PROVIDER_OPTIONS_IN_RUNNER && GO_TURN_CONTEXTS && GO_TURN_PROMPT_CACHE) {
+            let activityOn = false;
+            if (this.activityStore) {
+                try {
+                    const settingsRow = databaseService.getSettings();
+                    const ar = (settingsRow ? JSON.parse(settingsRow.settingsData) : {})?.activityRecorder;
+                    activityOn = !(ar && ar.enabled === false);
+                } catch {
+                    // Both activity blocks below do nothing on a parse failure.
+                }
+            }
+            const historyWire = activityOn ? null : turnHistoryWire(turnHistoryRequest);
+            if (historyWire && turnHistoryHasNoFilesOrImages(turnHistoryRequest, historyWire.wire)) historyInGo = historyWire.wire;
+        }
+        let modelMessages: ModelMessage[] = [];
+        if (historyInGo) attempt.sentImages = false;
+        else modelMessages = await convertTurnHistory();
+        attempt.imagesUnconfirmed = turnVisionInput === undefined;
+        const ensureTurnHistory = async () => {
+            if (!historyInGo) return;
+            historyInGo = undefined;
+            modelMessages = await convertTurnHistory();
+        };
 
         // Set thread as generating and update the model (skip model persist for ephemeral switches like image gen)
         databaseService.updateThread(threadId, { isGenerating: true, ...(opts?.ephemeralModel ? {} : { model }) });
@@ -25806,7 +25859,10 @@ ${memoryList}`;
             const keys = (statelessResponseProviderKeys ??= getStatelessResponseProviderKeys(computeTurnProviderOptions(turnProviderOptionsRequest).providerOptions));
             return keys.length > 0 ? stripUnpersistedResponseItemIds(messagesToSanitize, keys) : messagesToSanitize;
         };
-        if (!providerOptionsInGo) modelMessages = sanitizeStatelessResponseMessages(modelMessages);
+        if (!providerOptionsInGo) {
+            await ensureTurnHistory();
+            modelMessages = sanitizeStatelessResponseMessages(modelMessages);
+        }
 
         // Apply prompt caching markers for supported providers
         // This enables ephemeral caching on the first 2 system messages and the last 2 non-system messages
@@ -25879,7 +25935,10 @@ ${memoryList}`;
                 s => typeof s === 'string' && !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s)
             );
         const deferredTurnContexts = turnContextsInGo ? { userIds: normalizedUserIds, ...freshTurnContext } : undefined;
-        if (!turnContextsInGo) placeAndSaveTurnContexts(threadId, modelMessages, normalizedUserIds, freshTurnContext);
+        if (!turnContextsInGo) {
+            await ensureTurnHistory();
+            placeAndSaveTurnContexts(threadId, modelMessages, normalizedUserIds, freshTurnContext);
+        }
 
         // Activity Recorder: skill-first integration.
         // When the recorder is enabled we ALWAYS append the same static
@@ -25924,6 +25983,7 @@ ${memoryList}`;
         const promptCacheInGo = attempt.goDriven === true && GO_TURN_PROMPT_CACHE && (!isGeminiImageModel || thoughtSignaturesInGo);
         let systemWithCache: SystemModelMessage[] = [];
         if (!promptCacheInGo) {
+            await ensureTurnHistory();
             modelMessages = applyCaching(modelMessages, effectiveProviderType);
 
             // Build system prompt with cache control providerOptions for supported providers.
@@ -25942,6 +26002,7 @@ ${memoryList}`;
         // See: https://ai.google.dev/gemini-api/docs/thought-signatures
         // Also apply to plugin providers with Google SDK type
         if (isGeminiImageModel && !thoughtSignaturesInGo) {
+            await ensureTurnHistory();
             modelMessages = this.injectThoughtSignaturesForGemini(modelMessages);
             console.log(`[ThoughtSignature] Injected dummy thought signatures for Gemini image generation model: ${modelId}`);
         }
@@ -26135,6 +26196,7 @@ ${memoryList}`;
             ...(deferredTurnContexts ? { turnContextsInGo: deferredTurnContexts } : {}),
             ...(maxOutputTokensInGo ? { maxOutputTokensInGo: maxOutputTokensRequest } : {}),
             ...(providerOptionsInGo ? { providerOptionsInGo: turnProviderOptionsRequest } : {}),
+            ...(historyInGo ? { historyInGo, convertHistoryInNode: convertTurnHistory } : {}),
             isGeminiTextModel,
             completionRecovery,
             hasCalledOtherToolsInSession,
@@ -27362,6 +27424,7 @@ ${memoryList}`;
      * ended without a final response. Throws what finalizeTurnError handles.
      */
     private async streamTurn(turn: TurnContext, attempt: TurnAttempt, prepared: PreparedTurnRequest): Promise<StreamTurnOutcome | null> {
+        if (prepared.historyInGo) prepared = await applyDeferredHistory(prepared);
         if (prepared.providerOptionsInGo) prepared = await applyDeferredProviderOptions(prepared);
         if (prepared.turnContextsInGo) prepared = applyDeferredTurnContexts(turn.threadId, prepared);
         if (prepared.maxOutputTokensInGo) prepared = await applyDeferredMaxOutputTokens(prepared);

@@ -33,8 +33,19 @@ export function useGoTurnHistory(base: string, secret: string): void {
     goServer = base && secret ? { base, secret } : null;
 }
 
-/** The bridge body, or null when Go would not convert this history exactly. */
-function wireBody(req: TurnHistoryRequest): string | null {
+/** What Go converts (the bridge body), as an object. */
+export interface TurnHistoryWire {
+    messages: UIMessage[];
+    readTools: string[];
+    visionInput: boolean | null;
+    galleryCacheDir: string;
+}
+
+/**
+ * The bridge body and its JSON, or null when Go would not convert this
+ * history exactly. JSON.stringify of `wire` is `body`.
+ */
+export function turnHistoryWire(req: TurnHistoryRequest): { wire: TurnHistoryWire; body: string } | null {
     const readTools: string[] = [];
     const seen = new Set<string>();
     for (const message of req.messages) {
@@ -68,15 +79,32 @@ function wireBody(req: TurnHistoryRequest): string | null {
             readTools.push(name);
         }
     }
-    const body = JSON.stringify({
+    const wire: TurnHistoryWire = {
         messages: req.messages,
         readTools,
         visionInput: req.visionInput ?? null,
         galleryCacheDir: req.galleryCacheDir,
-    });
+    };
+    const body = JSON.stringify(wire);
     // JSON.stringify escapes a lone surrogate; Go's decoding would replace it.
     if (/\\ud[89a-f][0-9a-f]{2}/i.test(body)) return null;
-    return body;
+    return { wire, body };
+}
+
+/**
+ * Request build R4: whether a history Go converts needs none of what
+ * prepare runs after the conversion — no file part (saving the user's
+ * files, processFilePartsToText, the vision relay) and no image it could
+ * carry (a Read result inlines one only for a model that sees images), so
+ * the strip and `sentImages` have nothing to do.
+ */
+export function turnHistoryHasNoFilesOrImages(req: TurnHistoryRequest, wire: TurnHistoryWire): boolean {
+    for (const message of req.messages) {
+        for (const part of (message?.parts ?? []) as any[]) {
+            if (part?.type === 'file' || part?.type === 'reasoning-file') return false;
+        }
+    }
+    return wire.readTools.length === 0 || req.visionInput !== true;
 }
 
 /** convertToModelMessages hands file parts a URL object. */
@@ -94,7 +122,7 @@ function reviveFileUrls(messages: ModelMessage[]): ModelMessage[] {
 
 export async function buildTurnHistory(req: TurnHistoryRequest, convertInNode: () => Promise<ModelMessage[]>): Promise<ModelMessage[]> {
     const server = goServer;
-    const body = server ? wireBody(req) : null;
+    const body = server ? (turnHistoryWire(req)?.body ?? null) : null;
     if (server && body) {
         try {
             const res = await fetch(server.base + '/__alma_go/turn/history', {

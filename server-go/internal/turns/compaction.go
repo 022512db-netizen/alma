@@ -36,6 +36,9 @@ type midTurnCompaction struct {
 	// wireSafe (go-bridge(turnaimodel)) goes with each step request when
 	// prepare left the model to Go.
 	wireSafe *bool
+	// historyCount (go-bridge(turnhistory)) is the model-message count of a
+	// history the runner converted; it goes with each step request.
+	historyCount *int
 
 	// gate answers `none` locally (compact_gate.go); nil = Node decides.
 	gate *compactGate
@@ -75,6 +78,7 @@ type midTurnCompaction struct {
 // summarizer for it), so those turns make no bridge calls.
 func newMidTurnCompaction(b Bridge, p *nodebridge.TurnPrepareResponse) *midTurnCompaction {
 	c := &midTurnCompaction{turnID: p.TurnID, state: nodebridge.TurnCompactState{StreamCallIndex: -1}}
+	c.historyCount = p.HistoryModelCount
 	if p.AIModelInGo {
 		// go-bridge(turnaimodel): Node's compaction prices binary with the flag the runner worked out.
 		ws := p.UseWireSafeBinaryCompactionEstimate
@@ -314,7 +318,8 @@ func (c *midTurnCompaction) call(ctx context.Context, in nodebridge.TurnCompactI
 	c.mu.Lock()
 	st := c.state
 	c.mu.Unlock()
-	resp, err := c.bridge.TurnCompact(ctx, nodebridge.TurnCompactRequest{TurnID: c.turnID, State: st, Input: in, GoSummary: c.summarize != nil, WireSafe: c.wireSafe})
+	resp, err := c.bridge.TurnCompact(ctx, nodebridge.TurnCompactRequest{TurnID: c.turnID, State: st, Input: in, GoSummary: c.summarize != nil, WireSafe: c.wireSafe,
+		TurnHistoryModelCount: c.historyCount})
 	if err != nil || resp.Kind != "summarize" {
 		return resp, err
 	}

@@ -812,6 +812,7 @@ describe('GoTurnBridge', () => {
             '/__alma_go/turn/abort',
             '/__alma_go/turn/persist-image',
             '/__alma_go/turn/compact',
+            '/__alma_go/turn/history-node',
             '/__alma_go/turn/tool-result',
             '/__alma_go/turn/resolve-proxy',
             '/__alma_go/turn/tool-context/open',

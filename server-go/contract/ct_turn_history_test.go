@@ -26,7 +26,23 @@ import (
 //	CT_UPDATE_GOLDEN=1 CT_RUN=TestTurnHistory sh server-go/scripts/contract.sh node
 //	CT_RUN=TestTurnHistory sh server-go/scripts/contract.sh go
 //	ALMA_NODE_TURN_HISTORY=1 CT_RUN=TestTurnHistory sh server-go/scripts/contract.sh go
-func TestTurnHistory(t *testing.T) {
+func TestTurnHistory(t *testing.T) { ctTurnHistory(t, "turn-history.golden.txt", true) }
+
+// go-bridge(turnhistory), request build R4: the same history without the
+// user's image, which prepare leaves to Go's runner for a Go turn (no file
+// part, no image a Read result could carry: the vision leg, whose Read
+// image goes inline, stays Node's prepare). A fourth leg adds a string tool input, a history Go does
+// not convert exactly: the runner has Node's prepare code convert it
+// (/__alma_go/turn/history-node). In go mode with R4 on, the runner
+// converts every other leg; with ALMA_NODE_GEN_TURN_HISTORY=1 (or OWNER), none.
+//
+//	CT_UPDATE_GOLDEN=1 CT_RUN='TestCtTurnHistoryInGo$' sh server-go/scripts/contract.sh node
+//	CT_RUN='TestCtTurnHistoryInGo$' sh server-go/scripts/contract.sh go
+func TestCtTurnHistoryInGo(t *testing.T) {
+	ctTurnHistory(t, "turn-history-in-go.golden.txt", false)
+}
+
+func ctTurnHistory(t *testing.T, golden string, userImage bool) {
 	data := os.Getenv("ALMA_CT_DATA")
 	if data == "" {
 		t.Skip("ALMA_CT_DATA unset: gallery_cache is unknown")
@@ -42,11 +58,14 @@ func TestTurnHistory(t *testing.T) {
 	}
 	goHistory := os.Getenv("ALMA_CT_SERVER") == "go" && os.Getenv("ALMA_NODE_TURN_HISTORY") != "1"
 	converted := func() int { return strings.Count(b24Log(t), "[turnhistory] converted ") }
+	inRunner := !userImage && b24Turns() && os.Getenv("ALMA_NODE_GEN_TURN_HISTORY") != "1" && os.Getenv("ALMA_NODE_GEN_OWNER") != "1" &&
+		os.Getenv("ALMA_NODE_GEN_REGISTRY") != "1"
+	runnerCount := func(what string) int { return strings.Count(b24Log(t), ": history converted "+what) }
 
 	c := newClient(t)
 	llm := ctLLM(t)
 	var lines []string
-	for _, leg := range []struct {
+	legs := []struct {
 		label, typ string
 		extra      map[string]any
 		vision     any
@@ -55,7 +74,12 @@ func TestTurnHistory(t *testing.T) {
 		{"anthropic", "anthropic", nil, nil, mockllm.KindAnthropic},
 		{"anthropic-vision", "anthropic", nil, true, mockllm.KindAnthropic},
 		{"custom-chat-novision", "custom", map[string]any{"apiFormat": "openai-chat"}, false, mockllm.KindChat},
-	} {
+	}
+	if !userImage {
+		legs = append(legs, legs[0])
+		legs[len(legs)-1].label = "anthropic-node-fallback"
+	}
+	for _, leg := range legs {
 		var modelExtra map[string]any
 		if leg.vision != nil {
 			modelExtra = map[string]any{"capabilityOverrides": map[string]any{"functionCalling": true, "vision": leg.vision}}
@@ -74,10 +98,17 @@ func TestTurnHistory(t *testing.T) {
 		readPart := func(id string, output any) map[string]any {
 			return map[string]any{"type": "tool-Read", "toolCallId": id, "state": "output-available", "input": map[string]any{"file_path": "/tmp/ct-th.txt"}, "output": output}
 		}
+		u1 := []any{mcText("first question")}
+		if userImage {
+			u1 = append(u1, map[string]any{"type": "file", "mediaType": "image/png", "filename": "dot.png", "url": "data:image/png;base64," + png})
+		}
+		a1Extra := []any{}
+		if leg.label == "anthropic-node-fallback" {
+			a1Extra = append(a1Extra, bash("call_th_bash_str", "output-available", "{}", "o"))
+		}
 		msgs := []any{
-			mcMsg(tid+"-u1", "", "user", mcText("first question"),
-				map[string]any{"type": "file", "mediaType": "image/png", "filename": "dot.png", "url": "data:image/png;base64," + png}),
-			mcMsg(tid+"-a1", tid+"-u1", "assistant",
+			mcMsg(tid+"-u1", "", "user", u1...),
+			mcMsg(tid+"-a1", tid+"-u1", "assistant", append([]any{
 				map[string]any{"type": "step-start"},
 				map[string]any{"type": "reasoning", "text": "thinking it over", "state": "done"},
 				mcText("   "),
@@ -94,7 +125,7 @@ func TestTurnHistory(t *testing.T) {
 				map[string]any{"type": "tool-run_script", "toolCallId": "call_th_ptc", "state": "output-available", "input": map[string]any{"code": "x"},
 					"output": map[string]any{"result": "r", "toolCalls": []any{map[string]any{"name": "Read", "ok": true, "durationMs": 3, "input": map[string]any{"a": 1}, "output": "big"}}}},
 				map[string]any{"type": "dynamic-tool", "toolName": "ct_dyn_tool", "toolCallId": "call_th_dyn", "state": "output-available", "input": map[string]any{}, "output": map[string]any{"ok": true}},
-				mcText("Done looking."),
+				mcText("Done looking.")}, a1Extra...)...,
 			),
 			mcMsg(tid+"-a2", tid+"-a1", "assistant", map[string]any{"type": "reasoning", "text": "only thoughts", "state": "done"}),
 			mcMsg(tid+"-u2", tid+"-a2", "user", mcText("second question")),
@@ -111,12 +142,24 @@ func TestTurnHistory(t *testing.T) {
 			t.Fatalf("%s: imported %d messages, thread has %d", leg.label, len(msgs), len(th["messages"].([]any)))
 		}
 		before := converted()
+		beforeGo, beforeNode := runnerCount("in Go"), runnerCount("by Node")
 		ws := wsDial(t, "/ws/threads")
 		evs := turnEvents(t, ws, generate(t, ws, tid, model, "third "+tag), tid)
 		if indexOf(evs, 0, isType("generation_completed")) < 0 {
 			t.Fatalf("%s: did not complete; types %v", leg.label, evTypes(evs))
 		}
-		if goHistory && converted() == before {
+		inGo, byNode := runnerCount("in Go")-beforeGo, runnerCount("by Node")-beforeNode
+		// A model that sees images gets Read's image inline: prepare keeps
+		// that history (the strip and sentImages are Node's).
+		legInRunner := inRunner && leg.vision != true
+		switch {
+		case legInRunner && b24HasLog(t) && leg.label == "anthropic-node-fallback" && byNode != 1:
+			t.Fatalf("%s: the runner did not have Node convert the history (in Go %d, by Node %d)", leg.label, inGo, byNode)
+		case legInRunner && b24HasLog(t) && leg.label != "anthropic-node-fallback" && inGo != 1:
+			t.Fatalf("%s: the runner did not convert the history (in Go %d, by Node %d)", leg.label, inGo, byNode)
+		case !legInRunner && inGo+byNode != 0:
+			t.Fatalf("%s: the runner converted the history (in Go %d, by Node %d)", leg.label, inGo, byNode)
+		case !legInRunner && goHistory && leg.label != "anthropic-node-fallback" && converted() == before:
 			t.Fatalf("%s: Go did not convert the history (server.log has no new [turnhistory] line)", leg.label)
 		}
 		// The turn's request is the one that carries the history (a title
@@ -151,5 +194,5 @@ func TestTurnHistory(t *testing.T) {
 		dump = strings.ReplaceAll(dump, tid, "<thread>")
 		lines = append(lines, fmt.Sprintf("%s messages=%d %s", leg.label, len(kept), dump))
 	}
-	goldenCompare(t, "turn-history.golden.txt", lines)
+	goldenCompare(t, golden, lines)
 }

@@ -1070,6 +1070,9 @@ function preparedForWire(prepared: PreparedTurnRequest, perfOffsetMs: number, ap
         // go-bridge(turnmaxout), request build R2: Go works maxOutputTokens out from these.
         ...(prepared.maxOutputTokensInGo ? { maxOutputTokensInGo: prepared.maxOutputTokensInGo } : {}),
         ...(prepared.providerOptionsInGo ? { providerOptionsInGo: prepared.providerOptionsInGo } : {}),
+        // go-bridge(turnhistory), request build R4: Go converts the history from
+        // turn-history.ts's bridge body (modelMessages is [] until then).
+        ...(prepared.historyInGo ? { historyInGo: prepared.historyInGo } : {}),
         // go-bridge(turns) B6: the openrouter model setting and whether mid-turn compaction can run.
         disableParallelToolCalls: prepared.disableParallelToolCalls === true,
         hasSummaryModel: !!prepared.summaryAiModel,
@@ -1726,6 +1729,23 @@ export class GoTurnBridge {
         return { status: 200, body: { kind: 'applied' } };
     }
 
+    /**
+     * go-bridge(turnhistory), request build R4: a history Go's runner could
+     * not convert exactly (turn-history.ts's fallbacks) — prepare's own
+     * conversion, run now.
+     */
+    async historyNode(body: unknown): Promise<BridgeResponse> {
+        if (!isRecord(body) || typeof body.turnId !== 'string') return { status: 400, body: { error: 'turnId is required' } };
+        const bt = this.turns.get(body.turnId);
+        if (!bt) return { status: 404, body: { error: 'unknown turn' } };
+        const convert = bt.prepared.convertHistoryInNode;
+        if (!convert) return { status: 409, body: { error: 'no deferred history' } };
+        this.touch(bt);
+        const modelMessages = await convert();
+        bt.prepared.modelMessages = modelMessages;
+        return { status: 200, body: { modelMessages: toWire(modelMessages, undefined, true) } };
+    }
+
     async compact(body: unknown): Promise<BridgeResponse> {
         if (isRecord(body) && typeof body.turnId === 'string' && isRecord(body.summary)) return this.compactSummary(body.turnId, body.summary);
         if (isRecord(body) && typeof body.turnId === 'string' && isRecord(body.apply)) return this.compactApply(body.turnId, body.apply);
@@ -1793,7 +1813,8 @@ export class GoTurnBridge {
             {
                 prepared: bt.prepared,
                 threadId: bt.turn.threadId,
-                turnHistoryModelCount: bt.prepared.modelMessages.length,
+                // R4: a history Go converted is counted by Go.
+                turnHistoryModelCount: typeof body.turnHistoryModelCount === 'number' ? body.turnHistoryModelCount : bt.prepared.modelMessages.length,
                 heartbeat: () => {
                     if (this.turns.get(bt.id) === bt && !bt.aborted) this.touch(bt);
                 },
@@ -2920,6 +2941,7 @@ export function registerGoTurnBridgeRoutes(app: RouteApp, bridge: GoTurnBridge, 
     route('/__alma_go/turn/abort', body => bridge.abort(body));
     route('/__alma_go/turn/persist-image', async body => bridge.persistImage(body));
     route('/__alma_go/turn/compact', body => bridge.compact(body));
+    route('/__alma_go/turn/history-node', body => bridge.historyNode(body));
     route('/__alma_go/turn/tool-result', body => bridge.toolResult(body));
     route('/__alma_go/turn/resolve-proxy', body => bridge.resolveProxy(body));
     route('/__alma_go/turn/tool-context/open', body => bridge.toolContextOpen(body));

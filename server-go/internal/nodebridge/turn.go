@@ -421,6 +421,13 @@ type TurnPrepareResponse struct {
 	// Responses item ids as prepare does after the provider options (set by
 	// the runner when it worked them out, never on the wire).
 	StripStatelessInGo bool `json:"-"`
+	// HistoryInGo (go-bridge(turnhistory), request build R4): prepare left
+	// the history conversion to Go; this is turn-history.ts's bridge body
+	// (turns.TurnHistoryRequest), ModelMessages is [].
+	HistoryInGo json.RawMessage `json:"historyInGo,omitempty"`
+	// HistoryModelCount: the runner converted the history (or had Node
+	// convert it); mid-turn compaction counts the turn's history with it.
+	HistoryModelCount *int `json:"-"`
 	// DisableParallelToolCalls is prepare's openrouter rule (B6): getAIModel
 	// passes parallelToolCalls:false to the openrouter model when set.
 	DisableParallelToolCalls bool `json:"disableParallelToolCalls,omitempty"`
@@ -1388,6 +1395,31 @@ type TurnCompactRequest struct {
 	// WireSafe (go-bridge(turnaimodel)) is the wire-safe binary estimate
 	// the runner worked out for a prepare that left the model to Go.
 	WireSafe *bool `json:"wireSafe,omitempty"`
+	// TurnHistoryModelCount (go-bridge(turnhistory)): the history the
+	// runner converted has this many model messages (Node's prepared
+	// modelMessages is []).
+	TurnHistoryModelCount *int `json:"turnHistoryModelCount,omitempty"`
+}
+
+// TurnHistoryNodeRequest is POST /__alma_go/turn/history-node: prepare's own
+// conversion of a history it left to Go (request build R4).
+type TurnHistoryNodeRequest struct {
+	TurnID string `json:"turnId"`
+}
+
+// TurnHistoryNodeResponse carries the converted messages as prepare would
+// have sent them.
+type TurnHistoryNodeResponse struct {
+	ModelMessages json.RawMessage `json:"modelMessages"`
+}
+
+// TurnHistoryNode runs prepare's conversion of a deferred history.
+func (c *Client) TurnHistoryNode(ctx context.Context, req TurnHistoryNodeRequest) (*TurnHistoryNodeResponse, error) {
+	var out TurnHistoryNodeResponse
+	if err := c.callJSON(ctx, "/__alma_go/turn/history-node", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // CompactionArchive is compaction-archive.ts's store: its root and whether

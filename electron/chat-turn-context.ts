@@ -37,6 +37,7 @@ import type { LiveTurnCompaction } from './context-compactor';
 import type { Provider } from './database-sqlite';
 import type { FrontAppContext, TraversalResult } from './services/focusedWindowProbe';
 import type { TurnMaxOutputTokensRequest } from './turn-max-output-tokens';
+import type { TurnHistoryWire } from './turn-history';
 import type { TurnProviderOptionsRequest } from './turn-provider-options';
 
 /** The options of one `generateChatResponse` call. */
@@ -267,6 +268,14 @@ export interface PreparedTurnRequest {
      * runner (turn-provider-options.ts's inputs); providerOptions is `{}`.
      */
     providerOptionsInGo?: TurnProviderOptionsRequest;
+    /**
+     * go-bridge(turnhistory), request build R4: prepare left the history
+     * conversion to Go's runner (turn-history.ts's bridge body);
+     * modelMessages is `[]` until then. convertHistoryInNode is prepare's own
+     * conversion (Node streaming the prepare, or Go's fallback).
+     */
+    historyInGo?: TurnHistoryWire;
+    convertHistoryInNode?: () => Promise<ModelMessage[]>;
     isGeminiTextModel: boolean;
     completionRecovery: CompletionRecovery;
     hasCalledOtherToolsInSession: boolean;

@@ -901,6 +901,12 @@ func (t *turn) run() {
 // stream is streamTurn's loop: it returns the outcome or the attempt's error.
 func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 	p := t.p
+	if len(p.HistoryInGo) > 0 {
+		// go-bridge(turnhistory), request build R4: prepare's history conversion.
+		if err := applyHistoryInGo(t.ctx, t.r.Bridge, p); err != nil {
+			return nil, &nodebridge.TurnError{Message: err.Error(), Name: "Error"}
+		}
+	}
 	sink, _ := t.r.Threads.(SSEDebugSink)
 	fetch := withSSE(t.r.pluginBaseFetch(p), t.onTransport, sink)
 	var acpHost ACPHost
