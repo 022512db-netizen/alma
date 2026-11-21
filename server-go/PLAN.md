@@ -15731,3 +15731,70 @@ mode on mac1 and on WSL.
   the active tools) fails TestCtTurnToolCatalog on the golden. -race on
   turns/nodebridge/server, vitest (go-turn-bridge, generation-registry,
   threadStateLedger, 177) and tsc (148) green.
+
+### R7: status and plan (2026-11-21, against Node at 243049592; no R7 code yet)
+
+- **What R7 is made of.** Steps 4 and 7 of the map, and step 6's body. Every
+  computation in them is Go's already, reached by Node→Go calls: memory
+  retrieval (`/memory-retrieval`), skill analysis (go-skill-analysis), tool
+  analysis (`internal/toolanalysis`), the base prompt (`/turn/prompt`),
+  skills (`/turn/skills`), tool keys and catalog (turntools ops), the
+  turn-start decision (`/turn/compact-decide`) and the compaction itself
+  (C5 `compact_turnstart` on the bridge socket), and its writes
+  (go-bridge(compactpersist), one transaction). What stays in Node is the
+  orchestration and the Node-memory state the orchestration reads and
+  writes. So R7 moves no computation; it moves the order of calls, and it
+  can only defer a step to the runner when every Node reader after it
+  moves first.
+- **The reader chain** (why the analyses cannot be deferred alone):
+  analyses → tool keys / `initialActiveTools` (tool analysis), base prompt
+  (memory context, `usedMemories`), `buildTurnSkills` / `skillAllow`
+  (skill analysis) → `toolDefinitionTokens` + `estimateTokens(systemPrompt
+  head)` = `fixedOverheadTokens` → the pre-send compaction (reads the head
+  prompt, the tool tokens and `turn.messages`) → `messagesWithMemory` →
+  history (R4, Go when deferred), `normalizedUserIds`, user-file saving
+  (`turnUserMessages … filePartsOf`), the image-generation branch
+  (`handleImageGenerationRequest`), `uiMessagesForCompaction` (returned
+  for step compaction) → insert options. And `selectedTools` objects are
+  what Node's `/turn/tool` executes look up.
+- **Node state the pre-send compaction touches** (each needs an owner
+  before the block can run in the runner):
+  - `threadWireRatio` (+ `metadata.wireTokenRatio`) and
+    `compactionThrashState`: also read by manual compaction (server.ts
+    ~15545/15562), the context gauge (~16573), mid-turn compaction for
+    Node turns (~18808, ~29550) and `~27326`. Plan: the decision's
+    `rememberWireRatio` / thrash outcome rides back to Node on the turn's
+    trace (as R5's `systemHash` does) so Node's maps stay the single read
+    point; Go reads them from `turn_run` (`wireRatio`, `thrash`).
+  - `thinkingBindingLedger.invalidate(compacted signatures)`: with R5 the
+    runner already works the stale set out from ledger entries; the
+    compacted messages' signatures join `invalid` in Go and go back on the
+    trace.
+  - `context_compaction_started/_completed` broadcasts and
+    `persistCompactionResult` (P0 area: the active path is rewritten;
+    CLAUDE.md rules 2, 3, 9 — Go's compactpersist transaction keeps 9;
+    the marks plan, `planCompactionMarks`, and the post-commit indexing
+    are Node's today and must move or be called once by Go).
+- **Sub-slices, in order.**
+  - **R7a: pre-send compaction in the runner.** Preconditions for a
+    goDriven prepare to skip the block: R4 history and R5 tail in Go, a
+    Go-capable summary model (`summaryGoModel`, the C5 conditions), no
+    image-output branch, and no user files on the compacted side (else
+    stay in Node). Node sends `compactInGo: {rows-free decision inputs,
+    keepRecent, threshold, contextWindow, wireRatio, thrash}`; the runner
+    decides, compacts (C5 code, no socket hop), persists (compactpersist +
+    the marks plan ported), broadcasts, and only then converts history.
+    Contract: a golden for a turn that compacts at start (request body
+    after the summary, the rows' compacted flags, the broadcast order),
+    and one under the threshold; sabotage = skip the persist.
+  - **R7b: analyses + prompt body + catalog in Go.** Only together with
+    the composed Go prepare: once R7a is in, the remaining readers of the
+    analyses' results are the prompt itself, `skillAllow`, the tool
+    tokens and Node's `/turn/tool` lookups (which can resolve a built-in /
+    MCP tool by name on demand instead of from `prepared.selectedTools`).
+  - Then the composed Go prepare and `plugins_touch_turn`. Bridge-call
+    baseline for that measurement (go mode, wide set, R6): 528–529
+    Go→Node calls; note the trace counts Go→Node only, so the
+    before/after for the gate must also count Node→Go calls
+    (`/__alma_go/` requests Go serves), which is where the prepare's
+    calls are.
