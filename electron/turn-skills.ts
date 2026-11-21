@@ -12,6 +12,7 @@ import { mergeAutoSelection } from './autoSelectionOrder';
 import { channelMappingService } from './channels/channel-mapping';
 import { databaseService } from './database-sqlite';
 import { skillsManager, type Skill } from './skills/skillsManager';
+import { skillsChosenOff } from './turn-skill-gate';
 
 export interface TurnSkillsRequest {
     threadId: string;
@@ -24,6 +25,8 @@ export interface TurnSkillsRequest {
     /** shouldEnablePresentationSkill (only read in auto mode) */
     presentation: boolean;
     threadSkillIds: unknown;
+    /** settings.chat.defaultSkillSelection, for a thread that never chose */
+    defaultSkillSelection?: unknown;
     /** getSkillAllowList */
     allow: Set<string> | null;
     forceNoTools: boolean;
@@ -58,6 +61,7 @@ export function turnSkillsGoBody(req: TurnSkillsRequest): Record<string, unknown
         analysisSkillIds: req.analysisSkillIds ?? null,
         presentation: req.presentation,
         threadSkillIds: req.threadSkillIds ?? null,
+        defaultSkillSelection: typeof req.defaultSkillSelection === 'string' ? req.defaultSkillSelection : '',
         allow: req.allow ? [...req.allow] : null,
         forceNoTools: req.forceNoTools,
         acp: req.acp,
@@ -162,7 +166,11 @@ export function turnSkills(req: TurnSkillsRequest): TurnSkills {
         });
     }
 
-    const alwaysInjectSkills = skillsManager.getAlwaysInjectSkills();
+    // A chat whose skills the user turned off gets none, the always-inject
+    // ones included: image-gen is always-inject, so "Generate an SVG of a
+    // pelican" with every skill cleared still listed it (Discord: Lifesign).
+    const off = !req.auto && skillsChosenOff(req.threadSkillIds, req.defaultSkillSelection);
+    const alwaysInjectSkills = off ? [] : skillsManager.getAlwaysInjectSkills();
     for (const skill of alwaysInjectSkills) {
         if (!ids.includes(skill.id)) ids.push(skill.id);
     }

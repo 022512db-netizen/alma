@@ -212,3 +212,35 @@ func TestSubagentSkillsContext(t *testing.T) {
 		t.Fatalf("rescan: %q %v", got, err)
 	}
 }
+
+// A chat whose skills were turned off lists none, the always-inject ones
+// included (Discord: Lifesign: image-gen, always-inject, still ran).
+func TestTurnSkillsChosenOff(t *testing.T) {
+	e, ids := turnSetup(t)
+	req := e.turnReq(ids)
+	for _, c := range []struct {
+		name string
+		sel  any
+		def  string
+		off  bool
+	}{
+		{"cleared", []any{}, "", true},
+		{"cleared, default auto", []any{}, "auto", true},
+		{"never chose, default none", nil, "none", true},
+		{"never chose, default auto", nil, "auto", false},
+		{"picked", []any{ids["alpha"]}, "none", false},
+	} {
+		req.ThreadSkillIDs, req.DefaultSkillSelection = c.sel, c.def
+		r, err := runTurn(t, e, req)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		has := strings.Contains(strings.Join(r.SkillIDs, ","), ids["always"])
+		if has == c.off {
+			t.Fatalf("%s: ids %v", c.name, r.SkillIDs)
+		}
+		if c.off && (r.Prompt != "" || len(r.SkillIDs) != 0 || r.RequiredTools != nil) {
+			t.Fatalf("%s: %+v", c.name, r)
+		}
+	}
+}

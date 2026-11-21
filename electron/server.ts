@@ -25538,6 +25538,7 @@ ${memoryList}`;
             analysisSkillIds: skillAnalysisResult?.skillIds,
             presentation: useAutoSkillSelection && shouldEnablePresentationSkill(rawUserTextForAnalysis, latestUserMessage?.parts),
             threadSkillIds,
+            defaultSkillSelection,
             allow: projectSkillAllow,
             forceNoTools,
             acp: provider?.type === 'acp',

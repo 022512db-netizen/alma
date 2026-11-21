@@ -55,6 +55,9 @@ type TurnRequest struct {
 	Presentation bool `json:"presentation"`
 	// ThreadSkillIDs is the thread's explicit selection, as stored.
 	ThreadSkillIDs any `json:"threadSkillIds"`
+	// DefaultSkillSelection is settings.chat.defaultSkillSelection ("auto",
+	// "none"), for a thread that never chose (skillsChosenOff).
+	DefaultSkillSelection string `json:"defaultSkillSelection"`
 	// Allow is getSkillAllowList (lowercased names; null: unrestricted).
 	Allow        []string `json:"allow"`
 	ForceNoTools bool     `json:"forceNoTools"`
@@ -332,8 +335,13 @@ func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnRe
 	}
 
 	res := TurnResult{}
+	// A chat whose skills the user turned off gets none, the always-inject
+	// ones included: image-gen is always-inject, so "Generate an SVG of a
+	// pelican" with every skill cleared still listed it and let Skill load
+	// it (Discord: Lifesign).
+	off := !req.Auto && skillsChosenOff(req.ThreadSkillIDs, req.DefaultSkillSelection)
 	for _, sk := range sorted {
-		if isOffered(sk) && jsonx.Truthy(sk.Val("alwaysInject")) {
+		if !off && isOffered(sk) && jsonx.Truthy(sk.Val("alwaysInject")) {
 			id, _ := sk.Val("id").(string)
 			ids = appendNew(ids, id)
 			n, _ := sk.Val("name").(string)
@@ -397,6 +405,15 @@ func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnRe
 		}
 	}
 	return res, nil
+}
+
+// skillsChosenOff is turn-skill-gate.ts's: the thread's own choice is "no
+// skills" — an empty selection, or none stored and the default "none".
+func skillsChosenOff(threadSkillIDs any, defaultSelection string) bool {
+	if l, ok := threadSkillIDs.([]any); ok {
+		return len(l) == 0
+	}
+	return threadSkillIDs == nil && defaultSelection == "none"
 }
 
 // ServeTurn is the bridge.
