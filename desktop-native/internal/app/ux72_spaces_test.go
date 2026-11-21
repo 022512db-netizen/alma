@@ -109,3 +109,57 @@ func TestUx72Spaces(t *testing.T) {
 		t.Fatal("commit new")
 	}
 }
+
+// TestUx72SwitchDropsOpenProject: the open chat's project stays in its own
+// workspace when another one is picked (Discord: Sloan, 0.4.956).
+func TestUx72SwitchDropsOpenProject(t *testing.T) {
+	old := cvLocalPath
+	dir := t.TempDir()
+	cvLocalPath = func() string { return filepath.Join(dir, "ls.json") }
+	t.Cleanup(func() {
+		cvLocalPath = old
+		ux39Scope, ux39Loaded = "", false
+		ux72Active, ux72Loaded = "", false
+		ux42 = ux42State{}
+	})
+	ux39Scope, ux39Loaded = "", true
+	ux72Active, ux72Loaded = "", true
+
+	sp := func(s string) *string { return &s }
+	a := &App{unread: map[string]bool{}, states: map[string]*threadState{}, generating: map[string]bool{}, settingsTree: map[string]any{}}
+	a.sb.workspaces = []api.Workspace{{ID: "p", Name: "Proj"}, {ID: "q", Name: "Other"}}
+	a.threads = []api.Thread{
+		{ID: "a", Title: "A", WorkspaceID: sp("p")},
+		{ID: "c", Title: "C", WorkspaceID: sp("q")},
+	}
+	wa := a.ux72Create("A")
+	a.ux72Move("p", wa)
+	wb := a.ux72Create("B")
+	a.ux72Move("q", wb)
+	a.ux72Select(wa)
+	a.current = "a" // a chat of Proj is open
+	a.sbProjBuild()
+	a.ux72Select(wb)
+	var got []string
+	for _, i := range a.sbVisible() {
+		got = append(got, a.threads[i].ID)
+	}
+	if len(got) != 1 || got[0] != "c" {
+		t.Fatalf("workspace B lists %v, want [c]", got)
+	}
+	a.sbProjBuild()
+	for _, g := range a.sb.proj.groups {
+		if g.id == "p" {
+			t.Fatalf("workspace B shows project p: %+v", a.sb.proj.groups)
+		}
+	}
+	// A one-off project filter still keeps the open chat in sight.
+	a.ux39Set("q")
+	got = got[:0]
+	for _, i := range a.sbVisible() {
+		got = append(got, a.threads[i].ID)
+	}
+	if len(got) != 2 {
+		t.Fatalf("one-off filter lists %v, want the open chat too", got)
+	}
+}

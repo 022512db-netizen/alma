@@ -80,8 +80,11 @@ func (a *App) ux39In(id string) bool {
 }
 
 // ux39Out reports whether the scope (ux39ScopeKey) leaves t out of the list.
+// A one-off project filter keeps the open thread in sight; a workspace
+// (ux72) does not: switching to workspace B left the open chat's project
+// from workspace A listed in B, as if it belonged there (Discord: Sloan).
 func (a *App) ux39Out(t *api.Thread, scope string) bool {
-	if scope == "" || t.ID == a.current {
+	if scope == "" || t.ID == a.current && a.ux72Cur() == nil {
 		return false
 	}
 	return t.WorkspaceID == nil || !strings.Contains(","+scope+",", ","+a.ux39Root(*t.WorkspaceID)+",")
