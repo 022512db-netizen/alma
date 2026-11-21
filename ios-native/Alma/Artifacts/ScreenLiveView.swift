@@ -1039,14 +1039,27 @@ struct ScreenStage: View {
         return CGSize(width: room.width, height: room.width / aspect)
     }
 
+    /// The video this stage's own surface has drawn a frame of. A stage
+    /// that comes up on a link already playing (the conversation picked in
+    /// the sidebar, the picture-in-picture opened full) gets a new surface,
+    /// which draws nothing until the computer sends a frame, and a still
+    /// screen sends none: the last still stays under it until then, never
+    /// a black box.
+    @State private var drewTrack: ObjectIdentifier?
+
     @ViewBuilder private var layers: some View {
+        let track = live.videoTrack
+        let drawn = live.rtcActive && track.map { ObjectIdentifier($0) == drewTrack } == true
         ZStack {
-            if let frame = live.frame, !live.rtcActive {
+            if let frame = live.frame, !drawn {
                 Image(uiImage: frame).resizable()
             }
-            if let track = live.videoTrack {
-                RTCVideoSurface(track: track) { live.videoReady = true }
-                    .opacity(live.rtcActive ? 1 : 0)
+            if let track {
+                RTCVideoSurface(track: track) {
+                    live.videoReady = true
+                    drewTrack = ObjectIdentifier(track)
+                }
+                .opacity(drawn ? 1 : 0)
             }
         }
     }

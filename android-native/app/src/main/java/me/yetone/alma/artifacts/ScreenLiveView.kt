@@ -856,13 +856,21 @@ private fun Modifier.placedLayer(width: Float, height: Float, offset: Offset): M
 
 @Composable
 private fun ScreenLayers(live: ScreenLiveModel) {
+    // The video this stage's own surface has drawn a frame of. A stage that
+    // comes up on a link already playing (the conversation picked in the
+    // sidebar, the picture-in-picture opened full) gets a new surface, which
+    // draws nothing until the computer sends a frame, and a still screen
+    // sends none: the last still stays under it until then, never black.
+    var drewTrack by remember { mutableStateOf<org.webrtc.VideoTrack?>(null) }
+    val track = live.videoTrack
+    val drawn = live.rtcActive && track != null && track === drewTrack
     Box(Modifier.fillMaxSize()) {
         val frame = live.frame
-        if (frame != null && !live.rtcActive) {
+        if (frame != null && !drawn) {
             Image(frame, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
         }
-        live.videoTrack?.let { track ->
-            RTCVideoSurface(track, { live.videoReady = true }, Modifier.fillMaxSize().alpha(if (live.rtcActive) 1f else 0f))
+        track?.let { t ->
+            RTCVideoSurface(t, { live.videoReady = true; drewTrack = t }, Modifier.fillMaxSize().alpha(if (drawn) 1f else 0f))
         }
     }
 }
