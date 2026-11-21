@@ -33,6 +33,11 @@ type hdtRemoteState struct {
 	backend   *herdr.Backend
 	// window is the window live shows alone, 0 for the whole screen.
 	window int
+	// display is the display asked for (0: the main one); quality the
+	// preset's id.
+	display int
+	quality string
+	stats   hdtRemoteStats
 
 	img    ui.ImageSource
 	imgSeq uint64
@@ -61,13 +66,19 @@ type hdtRemoteState struct {
 func (a *App) hdtRemoteFor(pane *hdtPane) *hdtRemoteState {
 	s := a.hdt()
 	st := s.remotes[pane.HostID]
-	want := s.remoteWin[pane.HostID]
-	if st == nil || st.backend != pane.Backend || st.window != want {
+	want, disp := s.remoteWin[pane.HostID], s.remoteDisplay[pane.HostID]
+	if st == nil || st.backend != pane.Backend || st.window != want || st.display != disp {
+		var stats bool
 		if st != nil {
+			stats = st.stats.on
 			st.live.Close()
+		} else {
+			stats = artPrefBool(hdtRemoteStatsPref, false)
 		}
-		st = &hdtRemoteState{backend: pane.Backend, window: want}
-		st.live = herdr.NewScreenLiveWindow(pane.Backend, want, a.hdtRedraw, func(text string) {
+		q := hdtRemoteQualityID()
+		st = &hdtRemoteState{backend: pane.Backend, window: want, display: disp, quality: q}
+		st.stats.on = stats
+		st.live = herdr.NewScreenLiveOn(pane.Backend, want, disp, hdtRemoteQuality(q), a.hdtRedraw, func(text string) {
 			a.update(func() { st.clip, st.clipNew = text, true })
 		})
 		s.remotes[pane.HostID] = st
@@ -175,6 +186,7 @@ func (a *App) hdtRemoteScreen(c *ui.Context, p *theme.Palette, pane *hdtPane, on
 	if ls.Video {
 		frame, seq := st.live.VideoFrame()
 		hdtVideoFrame(&st.vid, &st.img, &st.imgW, &st.imgH, frame, seq)
+		st.stats.frame(st.vid.seq, c.Now())
 	}
 	if st.clipNew {
 		st.clipNew = false
@@ -224,7 +236,9 @@ func (a *App) hdtRemoteScreen(c *ui.Context, p *theme.Palette, pane *hdtPane, on
 					delete(a.hdt().remoteWin, pane.HostID)
 				}
 			}
-			if ready {
+			if ready && st.stats.on && hasPicture {
+				ui.Text(c, hdtRemoteStatsText(st, ls)).FontSize(11.5).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+			} else if ready {
 				t := i18n.T("herdr.remoteScreen.clickToControl", "Click to control")
 				if st.focused {
 					t = i18n.T("herdr.remoteScreen.typing", "Typing goes there")
@@ -250,6 +264,9 @@ func (a *App) hdtRemoteScreen(c *ui.Context, p *theme.Palette, pane *hdtPane, on
 					ui.Box(c).Size(6, 6).Radius(999).Background(dot)
 					ui.Text(c, status).FontSize(12).TextColor(p.MutedForeground)
 				})
+			}
+			if ready {
+				a.hdtRemoteMenuButton(c, p, pane, st, ls)
 			}
 		})
 		// The screen.
@@ -383,7 +400,7 @@ func (a *App) hdtRemoteSurface(c *ui.Context, p *theme.Palette, st *hdtRemoteSta
 			if st.composing {
 				return false
 			}
-			name := hdtRemoteKeyName(hdtDOMKey(ev))
+			name := hdtRemoteSubstitute(hdtRemoteKeyName(hdtDOMKey(ev)))
 			if name == "" {
 				return false
 			}

@@ -41,6 +41,9 @@ type rtcLink struct {
 	watchdog *time.Timer
 	timers   map[*time.Timer]struct{}
 	closed   bool
+	// quality is the viewer's preset, sent with each rtc_start (nil: the
+	// host's default).
+	quality map[string]any
 }
 
 func newRTCLink(sock *liveSocket, sim bool, live func() bool, changed, frame func()) *rtcLink {
@@ -66,6 +69,29 @@ func (k *rtcLink) Frame() (*image.RGBA, uint64) {
 	return f.take()
 }
 
+// startMsg is an rtc_start carrying the quality asked for.
+func (k *rtcLink) startMsg() map[string]any {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	m := map[string]any{"type": "rtc_start"}
+	if k.quality != nil {
+		m["quality"] = k.quality
+	}
+	return m
+}
+
+// setQuality keeps q for the next rtc_start and tells a stream already
+// playing (rtc_quality).
+func (k *rtcLink) setQuality(q map[string]any) {
+	k.mu.Lock()
+	k.quality = q
+	playing := k.peer != nil
+	k.mu.Unlock()
+	if playing {
+		k.sock.send(map[string]any{"type": "rtc_quality", "quality": q})
+	}
+}
+
 // started: the screen went live; ask for video when there is none.
 func (k *rtcLink) started() {
 	k.mu.Lock()
@@ -75,7 +101,7 @@ func (k *rtcLink) started() {
 	}
 	k.mu.Unlock()
 	if ok {
-		k.sock.send(map[string]any{"type": "rtc_start"})
+		k.sock.send(k.startMsg())
 	}
 }
 
@@ -217,7 +243,7 @@ func (k *rtcLink) retry() {
 		k.mu.Lock()
 		k.attempts++
 		k.mu.Unlock()
-		k.sock.send(map[string]any{"type": "rtc_start"})
+		k.sock.send(k.startMsg())
 	})
 	k.timers[t] = struct{}{}
 }

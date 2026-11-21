@@ -12,6 +12,7 @@ import (
 	"image"
 	"math"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -261,6 +262,28 @@ type ScreenLiveState struct {
 	// one trailing the other by the video's delay, is what it would be
 	// otherwise.
 	LocalPointer bool
+	// Displays are that computer's screens to pick from (the main one
+	// first), empty where it can't choose; DisplayID is the one shown.
+	Displays  []ScreenDisplay
+	DisplayID int
+}
+
+// ScreenDisplay is one of the remote computer's screens.
+type ScreenDisplay struct {
+	ID            int
+	Name          string
+	Width, Height float64
+	Primary       bool
+}
+
+// ScreenQuality is a viewer's video preset: the short edge's ceiling in
+// pixels (0: the screen's own), frames a second and kilobits a second.
+type ScreenQuality struct {
+	MaxShort, FPS, Kbps int
+}
+
+func (q ScreenQuality) msg() map[string]any {
+	return map[string]any{"maxShort": q.MaxShort, "fps": q.FPS, "kbps": q.Kbps}
 }
 
 // ScreenWindow is a window shown alone: a browser a link was opened in.
@@ -292,15 +315,49 @@ func NewScreenLive(b *Backend, onChange func(), onClipboard func(string)) *Scree
 // the whole screen). A computer that can't show one window alone shows the
 // screen.
 func NewScreenLiveWindow(b *Backend, window int, onChange func(), onClipboard func(string)) *ScreenLive {
+	return NewScreenLiveOn(b, window, 0, nil, onChange, onClipboard)
+}
+
+// NewScreenLiveOn shows one window (0: the whole screen) of display (0:
+// the main one), its video held to quality (nil: the host's default).
+func NewScreenLiveOn(b *Backend, window, display int, quality *ScreenQuality, onChange func(), onClipboard func(string)) *ScreenLive {
 	l := &ScreenLive{st: ScreenLiveState{Phase: ScreenConnecting}, onChange: onChange, onClipboard: onClipboard}
-	path := "/ws/screen"
+	var q []string
 	if window > 0 {
-		path += "?window=" + strconv.Itoa(window)
+		q = append(q, "window="+strconv.Itoa(window))
+	}
+	if display > 0 {
+		q = append(q, "display="+strconv.Itoa(display))
+	}
+	path := "/ws/screen"
+	if len(q) > 0 {
+		path += "?" + strings.Join(q, "&")
 	}
 	l.sock = newIdleSocket(b, path, l.receive, l.dropped)
 	l.rtc = newRTCLink(l.sock, false, func() bool { return l.State().Phase == ScreenLivePhase }, l.videoChanged, l.frameShown)
+	if quality != nil {
+		l.rtc.quality = quality.msg()
+	}
 	l.sock.start()
 	return l
+}
+
+// SetQuality holds the video to q from now on.
+func (l *ScreenLive) SetQuality(q ScreenQuality) { l.rtc.setQuality(q.msg()) }
+
+func parseDisplays(v any) []ScreenDisplay {
+	arr, _ := v.([]any)
+	var out []ScreenDisplay
+	for _, x := range arr {
+		m, ok := x.(map[string]any)
+		if !ok {
+			continue
+		}
+		d := ScreenDisplay{ID: int(num(m["id"])), Width: num(m["width"]), Height: num(m["height"]), Primary: m["primary"] == true}
+		d.Name, _ = m["name"].(string)
+		out = append(out, d)
+	}
+	return out
 }
 
 // State is the current state.
@@ -363,6 +420,12 @@ func (l *ScreenLive) receive(msg map[string]any) {
 			}
 			if msg["windowClosed"] == true {
 				st.WindowClosed = true
+			}
+			if _, ok := msg["displays"]; ok {
+				st.Displays = parseDisplays(msg["displays"])
+			}
+			if id := num(msg["displayId"]); id != 0 {
+				st.DisplayID = int(id)
 			}
 		})
 		if bound {

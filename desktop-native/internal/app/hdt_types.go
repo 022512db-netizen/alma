@@ -38,7 +38,10 @@ type hdtState struct {
 	// remoteWin is the window each computer's Remote Screen shows alone (a
 	// browser a link was opened in there), 0 or absent for the whole
 	// screen; remoteOpening is the link being opened there meanwhile.
-	remoteWin     map[string]int
+	remoteWin map[string]int
+	// remoteDisplay is the display of each computer picked to show, 0 or
+	// absent for its main one.
+	remoteDisplay map[string]int
 	remoteOpening map[string]string
 	// remoteTab is the tab of each computer's Chrome a link opened in when
 	// its Chrome Relay is connected: the Remote Browser shows that tab
@@ -101,7 +104,7 @@ func (a *App) hdt() *hdtState {
 	s := hdtStates[a]
 	if s == nil {
 		s = &hdtState{screens: map[string]*hdtScreenState{}, remotes: map[string]*hdtRemoteState{}, sims: map[string]*hdtSimState{},
-			remoteWin: map[string]int{}, remoteOpening: map[string]string{}, linksHere: map[string]bool{},
+			remoteWin: map[string]int{}, remoteDisplay: map[string]int{}, remoteOpening: map[string]string{}, linksHere: map[string]bool{},
 			remoteTab: map[string]int{}, browsers: map[string]*hdtBrowserState{},
 			mode: "reflow", size: 0, dockW: 340}
 		hdtStates[a] = s

@@ -1,0 +1,169 @@
+package app
+
+// The remote screen's options (the phone's status-line menus, together):
+// the video's quality, which of that computer's displays shows, the keys
+// this computer keeps for itself (⌘Tab, ⌘Space, ⌘Q… never reach the
+// surface), and the stream's numbers.
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// hdtRemoteQualities are the phone's presets (ScreenQuality.swift).
+var hdtRemoteQualities = []struct {
+	id, key, title string
+	q              herdr.ScreenQuality
+}{
+	{"saver", "qSaver", "Data Saver", herdr.ScreenQuality{MaxShort: 720, FPS: 24, Kbps: 1200}},
+	{"balanced", "qBalanced", "Balanced", herdr.ScreenQuality{MaxShort: 1080, FPS: 30, Kbps: 4000}},
+	{"smooth", "qSmooth", "Smooth", herdr.ScreenQuality{MaxShort: 1080, FPS: 60, Kbps: 8000}},
+	{"hd", "qHD", "HD", herdr.ScreenQuality{MaxShort: 1440, FPS: 60, Kbps: 16000}},
+	{"native", "qNative", "Native", herdr.ScreenQuality{MaxShort: 0, FPS: 60, Kbps: 30000}},
+}
+
+const hdtRemoteQualityPref = "herdr-remote-screen-quality"
+
+// hdtRemoteQualityID is the preset chosen, the phone's default (smooth)
+// until one is.
+func hdtRemoteQualityID() string {
+	var id string
+	if artPrefGet(hdtRemoteQualityPref, &id) {
+		for _, q := range hdtRemoteQualities {
+			if q.id == id {
+				return id
+			}
+		}
+	}
+	return "smooth"
+}
+
+func hdtRemoteQuality(id string) *herdr.ScreenQuality {
+	for _, q := range hdtRemoteQualities {
+		if q.id == id {
+			v := q.q
+			return &v
+		}
+	}
+	return nil
+}
+
+func hdtQualityDetail(q herdr.ScreenQuality) string {
+	if q.MaxShort == 0 {
+		return fmt.Sprintf("Full · %d fps", q.FPS)
+	}
+	return fmt.Sprintf("%dp · %d fps", q.MaxShort, q.FPS)
+}
+
+// hdtRemoteSendKeys are the keys this computer keeps, to press there.
+var hdtRemoteSendKeys = []struct{ key, title, combo string }{
+	{"appSwitcher", "App Switcher (⌘Tab)", "cmd+tab"},
+	{"spotlight", "Spotlight (⌘Space)", "cmd+space"},
+	{"missionControl", "Mission Control (⌃↑)", "ctrl+up"},
+	{"appWindows", "App Windows (⌃↓)", "ctrl+down"},
+	{"closeWindow", "Close Window (⌘W)", "cmd+w"},
+	{"hideApp", "Hide App (⌘H)", "cmd+h"},
+	{"quitApp", "Quit App (⌘Q)", "cmd+q"},
+	{"forceQuit", "Force Quit (⌥⌘Esc)", "cmd+opt+escape"},
+	{"lockScreen", "Lock Screen (⌃⌘Q)", "cmd+ctrl+q"},
+}
+
+// hdtRemoteSubstitutes stand in for the keys this computer keeps, as on
+// the iPad: ⌥Tab is ⌘Tab there, ⌃⌘Space is ⌘Space.
+var hdtRemoteSubstitutes = map[string]string{
+	"opt+tab":        "cmd+tab",
+	"opt+shift+tab":  "cmd+shift+tab",
+	"cmd+ctrl+space": "cmd+space",
+}
+
+func hdtRemoteSubstitute(name string) string {
+	if s, ok := hdtRemoteSubstitutes[name]; ok {
+		return s
+	}
+	return name
+}
+
+// hdtRemoteStats counts the frames shown in the last second.
+type hdtRemoteStats struct {
+	on     bool
+	seq    uint64
+	frames int
+	since  time.Time
+	fps    int
+}
+
+func (s *hdtRemoteStats) frame(seq uint64, now time.Time) {
+	if seq != s.seq {
+		s.seq = seq
+		s.frames++
+	}
+	if s.since.IsZero() {
+		s.since = now
+	}
+	if d := now.Sub(s.since); d >= time.Second {
+		s.fps = int(float64(s.frames)/d.Seconds() + 0.5)
+		s.frames, s.since = 0, now
+	}
+}
+
+// hdtRemoteStatsText is the numbers: what shows, its size and rate.
+func hdtRemoteStatsText(st *hdtRemoteState, ls herdr.ScreenLiveState) string {
+	if !ls.Video {
+		return fmt.Sprintf("%s · %.0f×%.0f", i18n.T("herdr.remoteScreen.stills", "Snapshots"), st.imgW, st.imgH)
+	}
+	return fmt.Sprintf("%.0f×%.0f · %d fps · %s", st.imgW, st.imgH, st.stats.fps, hdtQualityDetail(*hdtRemoteQuality(st.quality)))
+}
+
+// hdtRemoteMenuButton is the header's "…": the options above.
+func (a *App) hdtRemoteMenuButton(c *ui.Context, p *theme.Palette, pane *hdtPane, st *hdtRemoteState, ls herdr.ScreenLiveState) {
+	tip := i18n.T("herdr.remoteScreen.more", "Screen options")
+	b := z6Title(c, p, hdtGhost(c, hdtIconEllipsis, 26, 13, radiusMd, p.MutedForeground, p.Foreground, p.Muted, tip, false), tip)
+	b.Menu(func(m *ui.Menu) {
+		m.Submenu(i18n.T("herdr.remoteScreen.quality", "Quality"), func(m *ui.Menu) {
+			for _, q := range hdtRemoteQualities {
+				label := i18n.T("herdr.remoteScreen."+q.key, q.title) + "  " + hdtQualityDetail(q.q)
+				if m.Item(label).Radio(q.id == st.quality).Chosen() {
+					artPrefSet(hdtRemoteQualityPref, q.id)
+					st.quality = q.id
+					st.live.SetQuality(q.q)
+				}
+			}
+		})
+		if len(ls.Displays) > 1 {
+			m.Submenu(i18n.T("herdr.remoteScreen.display", "Display"), func(m *ui.Menu) {
+				for _, d := range ls.Displays {
+					label := fmt.Sprintf("%s  %.0f×%.0f", d.Name, d.Width, d.Height)
+					if m.Item(label).Radio(d.ID == ls.DisplayID).Chosen() && d.ID != ls.DisplayID {
+						s := a.hdt()
+						s.remoteDisplay[pane.HostID] = d.ID
+						delete(s.remoteWin, pane.HostID)
+						a.hdtRedraw()
+					}
+				}
+			})
+		}
+		m.Submenu(i18n.T("herdr.remoteScreen.sendKeys", "Send Keys"), func(m *ui.Menu) {
+			for _, k := range hdtRemoteSendKeys {
+				if m.Item(i18n.T("herdr.remoteScreen."+k.key, k.title)).Chosen() {
+					st.live.Key(k.combo)
+					st.focusReq = true
+				}
+			}
+			m.Separator()
+			m.Item(i18n.T("herdr.remoteScreen.substitutes", "⌥Tab sends ⌘Tab, ⌃⌘Space sends ⌘Space")).Disabled(true)
+		})
+		m.Separator()
+		if m.Item(i18n.T("herdr.remoteScreen.stats", "Show Stats")).Checked(st.stats.on).Chosen() {
+			st.stats.on = !st.stats.on
+			artPrefSet(hdtRemoteStatsPref, st.stats.on)
+		}
+	})
+}
+
+const hdtRemoteStatsPref = "herdr-remote-screen-stats"
