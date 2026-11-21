@@ -630,6 +630,8 @@ Usage:
   alma thread search <query> [--project <id>] [--json]  Discover threads with project metadata
   alma thread compact <id>             Compact a thread's context
   alma thread messages <id> [limit] [--full] [--offset n] [--json]  Read message page (default: 80-char previews)
+  alma thread notify <id> [--no-context] <text>  Add a visible notice to a thread without running the model
+                                       (the model reads it next turn as a separate notice; --no-context: never)
   alma thread switch <id>              Switch current chat to a different thread
 
   alma project list                    List projects (workspaces) with thread counts
@@ -774,7 +776,7 @@ Usage:
   alma cron run <id>                    Run a cron job now
   alma cron enable <id>                 Enable a cron job
   alma cron disable <id>                Disable a cron job
-  alma cron history <id>                Show job run history (start, duration, result; ⏳ = still running)
+  alma cron history <id>                Show job run history (start, duration, result; ✅ done, ⏭️ nothing to report, ❌ failed, ⏳ running)
 
   alma secret list                      List stored secrets (names only — values are write-only)
   alma secret set <NAME> [--note ".."] [--no-env]  Store a secret (value from stdin); env:on injects $NAME into agent shells
@@ -1600,11 +1602,16 @@ Environment:
 
         if (subcmd === 'notify') {
             const threadId = args[2];
-            const notifyArgs = args.slice(3);
+            // --no-context: shown in the thread, never sent to the model.
+            const noContext = args.slice(3).includes('--no-context');
+            const notifyArgs = args.slice(3).filter(a => a !== '--no-context');
             const textIdx = notifyArgs.indexOf('--text');
             const text = (textIdx !== -1 ? notifyArgs[textIdx + 1] || '' : notifyArgs.join(' ')).trim();
             if (!threadId || !text) {
-                console.error('Usage: alma thread notify <thread-id> <text>   (adds a visible message to the thread without running the model)');
+                console.error(
+                    'Usage: alma thread notify <thread-id> [--no-context] <text>   (adds a visible message to the thread without running the model;\n' +
+                        '       the model reads it on its next turn as a separate notice, or never with --no-context)'
+                );
                 process.exit(1);
             }
             // While the thread is generating the server answers 409; wait for the turn to end.
@@ -1615,7 +1622,7 @@ Environment:
                     resp = await fetch(`${BASE_URL}/api/threads/${encodeURIComponent(threadId)}/notify`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ text }),
+                        body: JSON.stringify(noContext ? { text, noContext: true } : { text }),
                     });
                 } catch (err) {
                     console.error(describeConnectError(err));
@@ -5513,9 +5520,16 @@ Environment:
                         console.log(`⏳ ${formatDate(r.startedAt)}  running (${fmtDuration(elapsed)} so far)`);
                         continue;
                     }
-                    const status = r.error ? '❌' : '✅';
+                    // A delivered run records "[Delivery Success]" and a run with
+                    // nothing to send "[Delivery Skipped] Nothing to report" in
+                    // `error`: neither failed (Discord: pseudoyu).
+                    const err = typeof r.error === 'string' ? r.error : '';
+                    const delivered = err.startsWith('[Delivery Success]');
+                    const skipped = err.startsWith('[Delivery Skipped]');
+                    const status = !err || delivered ? '✅' : skipped ? '⏭️' : '❌';
+                    const note = delivered ? r.result || err : skipped ? err.replace('[Delivery Skipped]', 'Skipped:').trim() : err || r.result || '';
                     const dur = fmtDuration(new Date(r.completedAt).getTime() - new Date(r.startedAt).getTime());
-                    console.log(`${status} ${formatDate(r.startedAt)}  ${dur.padStart(6)}  ${truncate(r.error || r.result || '', 60)}`);
+                    console.log(`${status} ${formatDate(r.startedAt)}  ${dur.padStart(6)}  ${truncate(String(note).replace(/\s+/g, ' '), 60)}`);
                 }
             } else if (!jobs.some(j => j.id === jobId)) {
                 console.log(`No run history for ${id} (no such job; a removed job's history needs its full id).`);

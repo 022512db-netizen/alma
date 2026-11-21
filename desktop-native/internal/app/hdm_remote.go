@@ -26,8 +26,11 @@ var (
 // hdmRemote is the app's RemoteHosts, made on first use.
 func hdmRemote() *herdr.RemoteHosts {
 	hdmRemoteOnce.Do(func() {
-		dir, err := mygo.App.Path(mygo.PathUserData)
-		if err != nil {
+		// Its log goes beside native.log (fa6UserData), not in mygo's
+		// PathUserData: on Linux that is ~/.config/Alma, a second log
+		// folder next to ~/.config/alma (Discord: pseudoyu).
+		dir := fa6UserData()
+		if dir == "" {
 			dir = os.TempDir()
 		}
 		hdmRemoteInst = herdr.NewRemoteHosts(herdr.RemoteHostsConfig{

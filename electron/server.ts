@@ -11,7 +11,7 @@ import { stripAlmaNotificationFromParts } from './alma-notification-channel';
 import { isStreamTerminationError } from './stream-termination';
 import { CompletionRecovery } from './completionRecovery';
 import { mergeEndResources, parseThreadFileDelivery, prepareThreadFileResource, resolveThreadFileMessage, ThreadFileDeliveryError } from './threadFileDelivery';
-import { parseThreadNotice, ThreadNoticeError } from './threadNotice';
+import { noticesForModel, parseThreadNotice, threadNoticeMessage, threadNoticeNoContext, ThreadNoticeError } from './threadNotice';
 import { isUserParticipation, messageOriginMetadata } from '../src/lib/conversationTime';
 import { normalizeReplyTo, replyContextText, withNormalizedReplyTo } from '../src/lib/messageReply';
 import { normalizeVoiceNote, voiceOf, voiceReplyPolicy, withNormalizedVoice, type VoiceNote } from './personal/voiceNote';
@@ -18974,7 +18974,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             const activePath = Array.isArray(thread.metadata?.activePath) ? thread.metadata.activePath : [];
             const [saved] = databaseService.addMessage(
                 threadId,
-                { id: databaseService.generateId(), role: 'assistant', parts: [{ type: 'text', text }] },
+                threadNoticeMessage(databaseService.generateId(), text, threadNoticeNoContext(body)),
                 { parentId: activePath.at(-1) ?? null, appendToActivePath: true }
             );
             this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(saved));
@@ -25691,8 +25691,11 @@ ${memoryList}`;
             console.warn('[References] Failed to build referenced objects context:', refErr instanceof Error ? refErr.message : refErr);
         }
 
-        // Keep messages as-is (no longer injecting system messages into the array)
-        let messagesWithMemory = turn.messages;
+        // Keep messages as-is (no longer injecting system messages into the array),
+        // except `alma thread notify` notices: the model reads each as a
+        // user-role message of its own, never as more text of the reply
+        // before it (which broke the prompt cache — threadNotice.ts).
+        let messagesWithMemory = noticesForModel(turn.messages);
         // Rows created from here on (pre-send and mid-turn compaction
         // indicators) belong to this turn; persistLiveCompactionAtTurnEnd
         // folds them into the final summary.

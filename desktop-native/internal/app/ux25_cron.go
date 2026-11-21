@@ -307,9 +307,24 @@ func (a *App) cronRunsView(c *ui.Context, p *theme.Palette, runs []api.CronRunRe
 			}
 			row.Children(func() {
 				dot, text := ui.Hex("#22c55e"), ""
+				errText := ""
+				if r.Error != nil {
+					errText = *r.Error
+				}
 				switch {
-				case r.Error != nil && *r.Error != "":
-					dot, text = p.Destructive, *r.Error
+				// The run's delivery outcome is recorded in `error`:
+				// "[Delivery Success]" and "[Delivery Skipped] Nothing to
+				// report" are not failures (Discord: pseudoyu).
+				case strings.HasPrefix(errText, "[Delivery Success]"):
+					text = errText
+					if r.Result != nil && strings.TrimSpace(*r.Result) != "" {
+						text = *r.Result
+					}
+				case strings.HasPrefix(errText, "[Delivery Skipped]"):
+					dot = p.MutedForeground
+					text = g4T("settings.cron.nothingToReport", "Nothing to report")
+				case errText != "":
+					dot, text = p.Destructive, errText
 				case r.CompletedAt == nil:
 					dot = p.MutedForeground
 					text = g4T("settings.cron.running", "Running…")

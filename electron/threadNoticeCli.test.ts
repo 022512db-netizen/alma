@@ -37,6 +37,12 @@ describe('alma thread notify', () => {
         expect(stdout).toContain('m1');
     });
 
+    it('sends noContext with --no-context', async () => {
+        requests.length = 0;
+        await cli('t1', '--no-context', 'heartbeat', 'ok');
+        expect(requests).toEqual([{ url: '/api/threads/t1/notify', body: { text: 'heartbeat ok', noContext: true } }]);
+    });
+
     it('waits while the thread is generating, then posts', async () => {
         requests.length = 0;
         busyReplies = 1;

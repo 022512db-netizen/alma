@@ -2365,6 +2365,7 @@
             "openThread": "Open conversation",
             "history": "Recent runs",
             "running": "Running…",
+            "nothingToReport": "Nothing to report",
             "runNow": "Run now",
             "started": "Started",
             "empty": "No scheduled tasks",

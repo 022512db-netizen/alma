@@ -54,7 +54,7 @@ func TestB30Notify(t *testing.T) {
 		Scan(&message, &metadata, &parent, &slot, &depth, &ptc); err != nil {
 		t.Fatal(err)
 	}
-	want := `{"id":"` + ui + `","role":"assistant","parts":[{"type":"text","text":"hi <&> ` + "\u2028" + ` x"}]}`
+	want := `{"id":"` + ui + `","role":"assistant","parts":[{"type":"text","text":"hi <&> ` + "\u2028" + ` x"}],"metadata":{"threadNotice":true}}`
 	if message != want || metadata != "{}" || parent.String != "a" || slot != id || depth != 0 || ptc.Valid {
 		t.Fatalf("row: message=%s metadata=%s parent=%v slot=%s depth=%d ptc=%v", message, metadata, parent, slot, depth, ptc)
 	}

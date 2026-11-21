@@ -32,8 +32,11 @@ alma thread delete <thread-id>
 alma thread messages <thread-id> [--limit 20]
 
 # Add a visible plain-text message to a thread without running the model
-# (alerts from scripts/monitors; waits while the thread is generating)
-alma thread notify <thread-id> <text>
+# (alerts from scripts/monitors; waits while the thread is generating).
+# The model reads it on its next turn as a separate notice, not as part of its
+# own last reply, so the prompt cache stays warm. --no-context: shown in the
+# thread only, never sent to the model.
+alma thread notify <thread-id> [--no-context] <text>
 
 # Switch current chat to a different thread
 alma thread switch <thread-id>

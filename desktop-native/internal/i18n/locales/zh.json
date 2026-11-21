@@ -2363,6 +2363,7 @@
             "openThread": "打开对话",
             "history": "最近运行",
             "running": "运行中…",
+            "nothingToReport": "无需汇报",
             "runNow": "立即运行",
             "started": "已开始运行",
             "empty": "没有定时任务",

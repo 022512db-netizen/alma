@@ -118,6 +118,9 @@ func Fa6Logs() {
 	if os.MkdirAll(logs, 0o700) != nil {
 		return
 	}
+	if native, err := mygo.App.Path(mygo.PathUserData); err == nil {
+		fa6MoveStrayHerdrFiles(native, dir)
+	}
 	path := filepath.Join(logs, "native.log")
 	fa6Rotate(path)
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)

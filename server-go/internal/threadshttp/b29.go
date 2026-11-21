@@ -126,7 +126,7 @@ func (s *Service) notify(w http.ResponseWriter, r *http.Request, body []byte, ov
 			return nil
 		}
 		defer end()
-		done, err := s.writeNotice(r.Context(), w, r, threadID, in.Val("text").(string))
+		done, err := s.writeNotice(r.Context(), w, r, threadID, in.Val("text").(string), in.Val("noContext") == true)
 		if done {
 			return err
 		}
@@ -203,7 +203,7 @@ type noticeOK struct {
 // is_generating (a turn Node started is busy there before Go hears of it).
 // Node then indexes the row and broadcasts message_added (threads-rt
 // notice-added). done=false: nothing was written, Node must write it.
-func (s *Service) writeNotice(ctx context.Context, w http.ResponseWriter, r *http.Request, threadID, text string) (done bool, err error) {
+func (s *Service) writeNotice(ctx context.Context, w http.ResponseWriter, r *http.Request, threadID, text string, noContext bool) (done bool, err error) {
 	db, err := s.db()
 	if err != nil {
 		return false, err
@@ -218,6 +218,15 @@ func (s *Service) writeNotice(ctx context.Context, w http.ResponseWriter, r *htt
 	msg.Set("id", uiID)
 	msg.Set("role", "assistant")
 	msg.Set("parts", []any{part})
+	// threadNotice.ts threadNoticeMessage: the marker that makes the model
+	// read the notice as a user-role message of its own (noticesForModel),
+	// so the reply before it — the cached prefix — stays as it was sent.
+	meta := jsonx.NewObject()
+	meta.Set("threadNotice", true)
+	if noContext {
+		meta.Set("noContext", true)
+	}
+	msg.Set("metadata", meta)
 	err = msgtree.Insert(ctx, db, msgtree.Request{
 		ThreadID: threadID,
 		Row: msgtree.Row{
