@@ -16041,7 +16041,7 @@ mode on mac1 and on WSL.
 
   Next: R7b3 (the prompt body: `turn/skills`, `turn/refs`, `turn/prompt`,
   `turn/project`, `turn/guide`).
-- **R7b3 done (2026-11-21, Node 5f5174eeb): the prompt body in one frame.**
+- **R7b3 done (2026-11-21, Node e2aa893bc): the prompt body in one frame.**
   A Go-driven turn asks Go for its prompt body in one `turn_prompt` frame
   on the bridge socket (`threads/turnprompt.go`,
   `server/turnprompt_frame.go`), sent once the analyses are in: the
