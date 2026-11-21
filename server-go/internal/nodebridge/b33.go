@@ -126,6 +126,16 @@ func (c *Client) HerdrMutes(ctx context.Context, workspaces, tabs []string) erro
 	return err
 }
 
+// HerdrPins hands Node's herdr service the pin list Go just wrote, for the
+// clients on /ws/herdr. Before the herdr routes are registered Node has no
+// service; it reads the file when its service starts.
+func (c *Client) HerdrPins(ctx context.Context, tabs []string) error {
+	b := jsonx.NewObject()
+	b.Set("tabs", stringsToAny(tabs))
+	_, err := c.call(ctx, "/__alma_go/herdr/pins", b)
+	return err
+}
+
 func stringsToAny(ss []string) []any {
 	out := make([]any, len(ss))
 	for i, s := range ss {

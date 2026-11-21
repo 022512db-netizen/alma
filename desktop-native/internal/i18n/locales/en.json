@@ -5578,6 +5578,7 @@
             "unmuteTab": "Unmute notifications",
             "closeTab": "Close tab…",
             "muteFailed": "Couldn't change notifications: {{error}}",
+            "pinFailed": "Couldn't change pinned chats: {{error}}",
             "moveFailed": "Couldn't move it: {{error}}"
         },
         "close": {

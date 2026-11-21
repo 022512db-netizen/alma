@@ -15863,3 +15863,31 @@ mode on mac1 and on WSL.
   green on the rerun.
 - **Next.** The presend state could ride on the turn's first existing
   trace instead of its own (−1 call per turn). Then R7b.
+
+## herdr pins in Go (2026-11-21, Node 02cebe3b6)
+
+- `GET` and `PUT /api/herdr/pins` run in Go (`internal/herdr/pins.go`): the
+  chats pinned to the top of the agents list, in pin order, one list per
+  computer so the desktop, iOS and Android show the same pins (before this
+  each device kept its own). Kept in `<userData>/herdr/pinned-tabs.json`, a
+  bare array of tab ids, with HerdrPins' rules (`electron/herdr/pins.ts`):
+  `{tab}` pins it last (one already pinned keeps its place) or unpins it
+  with `pinned: false`; `{tabs}` replaces the whole list (prune, a client's
+  one-time move of its old local pins); strings only, each once, none
+  empty; anything but an array in the file is no pins; the answer is
+  `{tabs}`; 400 `tab or tabs is required`.
+- Go owns the list; Node only passes it on. After the file is written Go
+  pushes the list through `POST /__alma_go/herdr/pins`
+  (`electron/go-b33-bridge.ts` → `herdrPinsForGo` → `HerdrPins.replace`),
+  and Node sends `{"type":"pins","tabs":[…]}` to every client on
+  `/ws/herdr`; each socket also gets it right after it connects. Before the
+  herdr routes register Node answers `found:false` and reads the file when
+  its service starts. Node serves the same routes itself (node mode, or a
+  body Go defers), and broadcasts the same message.
+- Left to Node: a body express reads differently (not JSON, an array, lone
+  surrogates, compressed, oversized) and a pin file with lone surrogates.
+- Tests: `internal/herdr/pins_test.go` (round trip, the file, a fresh
+  service reading it, replace, bad bodies and defers, odd files, an
+  unwritable folder with Node down, not registered without the push);
+  `electron/herdr/pins.test.ts`, `electron/go-pins-bridge.test.ts`;
+  contract `TestCtHerdrPins` (the routes and the socket message).

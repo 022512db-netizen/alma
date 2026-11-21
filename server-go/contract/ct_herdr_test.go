@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 // herdr (the coding-agent multiplexer) is not running in the sandbox: no
@@ -122,6 +123,52 @@ func TestCtHerdrMutes(t *testing.T) {
 	got = c.put("/api/herdr/mutes", map[string]any{"tab": tab, "muted": false}).Want(200).Obj()
 	if has(got["tabs"], tab) {
 		t.Fatalf("unmuted tab still listed: %v", got)
+	}
+}
+
+func TestCtHerdrPins(t *testing.T) {
+	c := newClient(t)
+	// route: GET /api/herdr/pins
+	before := c.get("/api/herdr/pins").Want(200).Obj()
+	assertShape(t, "pins", before, obj{"tabs": arr{"string"}})
+	t.Cleanup(func() { c.put("/api/herdr/pins", map[string]any{"tabs": before["tabs"]}) })
+
+	// route: PUT /api/herdr/pins
+	for _, bad := range []any{map[string]any{}, map[string]any{"tab": ""}, map[string]any{"tab": 3}, map[string]any{"tabs": "t"}} {
+		r := c.put("/api/herdr/pins", bad).Want(400).Obj()
+		assertShape(t, "pins bad", r, obj{"error": obj{"code": "bad_request", "message": "tab or tabs is required"}})
+	}
+	list := func(o map[string]any) string {
+		b, _ := json.Marshal(o["tabs"])
+		return string(b)
+	}
+	a, b := uniq("tab"), uniq("tab")
+	if got := list(c.put("/api/herdr/pins", map[string]any{"tabs": []any{}}).Want(200).Obj()); got != `[]` {
+		t.Fatalf("cleared: %s", got)
+	}
+	// Each socket hears the list when it connects and whenever it changes.
+	w := wsDial(t, "/ws/herdr?client=desktop")
+	w.waitFor(0, 5*time.Second, "pins on connect", isType("pins"))
+	mark := w.mark()
+	c.put("/api/herdr/pins", map[string]any{"tab": b}).Want(200)
+	// Pinned last; pinned again keeps its place; only false unpins.
+	c.put("/api/herdr/pins", map[string]any{"tab": a, "pinned": true}).Want(200)
+	if got := list(c.put("/api/herdr/pins", map[string]any{"tab": b, "pinned": 0}).Want(200).Obj()); got != `["`+b+`","`+a+`"]` {
+		t.Fatalf("pinned: %s", got)
+	}
+	m := w.waitFor(mark, 5*time.Second, "pins broadcast", func(m map[string]any) bool {
+		return m["type"] == "pins" && list(m) == `["`+b+`","`+a+`"]`
+	})
+	assertShape(t, "pins message", m, obj{"type": "pins", "tabs": arr{"string"}})
+	if got := list(c.get("/api/herdr/pins").Want(200).Obj()); got != `["`+b+`","`+a+`"]` {
+		t.Fatalf("GET after PUT: %s", got)
+	}
+	if got := list(c.put("/api/herdr/pins", map[string]any{"tab": b, "pinned": false}).Want(200).Obj()); got != `["`+a+`"]` {
+		t.Fatalf("unpinned: %s", got)
+	}
+	// The whole list: strings only, each once.
+	if got := list(c.put("/api/herdr/pins", map[string]any{"tabs": []any{b, 1, a, b, ""}}).Want(200).Obj()); got != `["`+b+`","`+a+`"]` {
+		t.Fatalf("replaced: %s", got)
 	}
 }
 

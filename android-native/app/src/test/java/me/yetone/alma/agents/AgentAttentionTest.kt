@@ -50,6 +50,13 @@ class AgentAttentionTest {
         assertEquals(listOf("t2", "t3"), b.second.map { it.id })
     }
 
+    @Test fun pinnedChatsLeaveWorkingAndSettled() {
+        val snap = snapshot(listOf(S("t1", "w1", "codex", "working"), S("t2", "w1", "claude", "idle"), S("t3", "w2", "claude", "idle")))
+        val (working, settled) = AgentAttention.split(snap, snap.workspaces, AgentSort.Herdr, emptyList(), null, setOf("t1", "t3"))
+        assertEquals(emptyList<String>(), working.map { it.id })
+        assertEquals(listOf("t2"), settled.map { it.id })
+    }
+
     @Test fun needsYouIsOneRowPerTab() {
         val snap = HerdrSnapshot.from(
             JsonValue.of(

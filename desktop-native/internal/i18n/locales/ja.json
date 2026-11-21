@@ -5446,6 +5446,7 @@
             "unmuteTab": "ミュートを解除",
             "closeTab": "タブを閉じる…",
             "muteFailed": "通知を変更できませんでした：{{error}}",
+            "pinFailed": "ピン留めを変更できませんでした：{{error}}",
             "moveFailed": "移動できませんでした：{{error}}"
         },
         "close": {

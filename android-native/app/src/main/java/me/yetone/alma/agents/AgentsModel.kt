@@ -56,6 +56,10 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     var muted by mutableStateOf<Set<String>?>(null); private set
     /** Tabs muted on their own; null when the Mac's Alma mutes only spaces. */
     var mutedTabs by mutableStateOf<Set<String>?>(null); private set
+    /** The chats pinned to the top, in the order they were pinned. Kept on
+     *  the Mac, so every phone and computer on it shows the same; null when
+     *  its Alma can't keep them. */
+    var pinned by mutableStateOf<List<String>?>(null); private set
     /** The agent pane on screen now, so its notifications don't banner. */
     var visiblePane: String? = null
 
@@ -257,6 +261,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         }
         if (available != true) return
         loadMutes()
+        loadPins()
         var wait = 1.0
         // A socket that just closed redials once straight away before the
         // page says it lost the Mac: a tunnel moving between the relay and
@@ -341,6 +346,8 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
                     live = true
                 }
             }
+            // Another phone or computer pinned or unpinned a chat.
+            "pins" -> j["tabs"]?.array?.let { takePins(it) }
             // Status changes reach the phone as push notifications.
             else -> {}
         }
@@ -361,6 +368,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         clearSettledNotifications()
         AgentNotifications.sync(this)
         followRestarts()
+        prunePins()
     }
 
     // Herdr Core
@@ -553,6 +561,51 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         val r = backend.put("/api/herdr/mutes", JsonValue.of("tab" to tab.id, "muted" to on))
         if (!r.isOK || !takeMutes(r.json) || mutedTabs == null) throw AgentError("The computer answered with HTTP ${r.status}.")
         if (on) AgentNotifications.remove(snapshot.panes(tab).map { it.id }.toSet())
+    }
+
+    /** `prune` is false after a write that failed, so a Mac that keeps
+     *  refusing isn't asked again and again. */
+    private suspend fun loadPins(prune: Boolean = true) {
+        val r = try { backend.get("/api/herdr/pins") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+        // An older Mac answers 404, or its web app: no pins there.
+        r?.takeIf { it.isOK }?.json?.get("tabs")?.array?.let { takePins(it, prune) }
+    }
+
+    private fun takePins(list: List<JsonValue>, prune: Boolean = true) {
+        pinned = list.mapNotNull { it.string }.distinct()
+        if (prune) prunePins()
+    }
+
+    fun isPinned(tab: HerdrTab): Boolean = pinned?.contains(tab.id) == true
+
+    /** Pins the chat (last in Pinned) or unpins it. It shows at once; the
+     *  Mac's answer, or its list read again after a failure, settles it. */
+    fun setPinned(tab: HerdrTab, on: Boolean) {
+        val now = pinned ?: return
+        pinned = when {
+            on && tab.id in now -> now
+            on -> now + tab.id
+            else -> now - tab.id
+        }
+        putPins(JsonValue.of("tab" to tab.id, "pinned" to on))
+    }
+
+    /** A pin whose tab the Mac's herdr no longer has goes, for everyone. */
+    private fun prunePins() {
+        val now = pinned ?: return
+        if (!live || !herdrOnline || now.isEmpty()) return
+        val kept = now.filter { snapshot.tab(it) != null }
+        if (kept.size == now.size) return
+        pinned = kept
+        putPins(JsonValue.of("tabs" to kept))
+    }
+
+    private fun putPins(body: JsonValue) {
+        scope.launch {
+            val r = try { backend.put("/api/herdr/pins", body) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+            val list = r?.takeIf { it.isOK }?.json?.get("tabs")?.array
+            if (list != null) takePins(list) else loadPins(prune = false)
+        }
     }
 
     fun isMuted(workspace: HerdrWorkspace): Boolean = muted?.contains(workspace.id) == true

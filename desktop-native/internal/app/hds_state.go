@@ -87,8 +87,13 @@ type hdsState struct {
 	byWorkspace                  bool
 	workingFolded, settledFolded bool
 	pinTab, pinSec               string
-	// Pinned chats (hds_pinned.go): per host, the tab ids in pin order.
+	// Pinned chats (hds_pinned.go): per host, the tab ids in pin order,
+	// kept here only for a host whose Alma doesn't keep them; pinMoved is
+	// the hosts whose old pins went up to their Alma, pinPruned the last
+	// list sent to it without the pins of tabs that are gone.
 	pinned       map[string][]string
+	pinMoved     map[string]bool
+	pinPruned    map[string]string
 	pinnedFolded bool
 	// Once the space chips scroll away, the header names the space and
 	// switches it (origin's IntersectionObserver on the bar, rooted at the

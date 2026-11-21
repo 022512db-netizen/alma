@@ -837,7 +837,7 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	// Pinned chats (hds_pinned.go) sit in their own section, out of the lists below.
 	var pinned []herdr.Conversation
 	if sel.Host != nil {
-		if st.Live {
+		if st.Live && st.HerdrOnline {
 			a.hdsPrunePins(sel.Host.ID, snap)
 		}
 		pinned, list = hdsSplitPinned(a.hdsPinnedTabs(sel.Host.ID), list)

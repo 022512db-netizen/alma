@@ -20,7 +20,9 @@ export type HerdrHubMessage =
     | { type: 'snapshot'; snapshot: unknown }
     /** `reason` says why herdr is offline: where Alma looked, or what went wrong. */
     | { type: 'herdr'; online: boolean; reason?: string; setup?: HerdrSetupState }
-    | { type: 'status'; change: HerdrStatusChange };
+    | { type: 'status'; change: HerdrStatusChange }
+    /** The pinned chats, in pin order: on connect and whenever they change. */
+    | { type: 'pins'; tabs: string[] };
 
 interface SnapPane {
     pane_id: string;
@@ -303,6 +305,11 @@ export class HerdrHub {
     /** Sends the `herdr` message again: the setup changed. */
     announce(): void {
         this.broadcast(this.herdrMessage());
+    }
+
+    /** Sends a message of Alma's own to every listener. */
+    notify(message: HerdrHubMessage): void {
+        this.broadcast(message);
     }
 
     /** Reads herdr now; true when it answers. */

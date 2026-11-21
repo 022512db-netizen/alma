@@ -83,9 +83,12 @@ struct AgentsHomeView: View {
     @AppStorage("agents.workingFolded") private var workingFolded = false
     @AppStorage("agents.settledFolded") private var settledFolded = false
     /// The chats pinned to the top, per computer, in the order they were
-    /// pinned (tab ids, one per line).
+    /// pinned (tab ids, one per line): kept here only for a Mac whose Alma
+    /// doesn't keep them (AgentsModel.pinned); a newer one takes them once.
     @AppStorage(MacScope.active("agents.pinned")) private var pinnedRaw = ""
     @AppStorage("agents.pinnedFolded") private var pinnedFolded = false
+    /// The phone's own pins are on their way to the Mac.
+    @State private var pinsMoving = false
     /// Chats put off until later, per computer: tab id and when it comes
     /// back (seconds since 1970), one per line.
     @AppStorage(MacScope.active("agents.later")) private var laterRaw = ""
@@ -153,14 +156,30 @@ struct AgentsHomeView: View {
         .animation(Motion.snappy, value: chatSort)
         .animation(Motion.snappy, value: spaceSort)
         .animation(Motion.snappy, value: byWorkspace)
+        .animation(Motion.snappy, value: agents?.pinned)
         .onChange(of: sidebarSelection?.wrappedValue, initial: true) { _, route in
             pin = route.flatMap { pinned(route: $0, snapshot: snapshot, urgent: urgent) }
         }
         // A pin whose tab the Mac's herdr no longer has goes.
         .onChange(of: snapshot, initial: true) { _, snap in
-            guard agents?.live == true, agents?.herdrOnline == true, !pinnedIDs.isEmpty else { return }
+            guard let agents, agents.live, agents.herdrOnline, !pinnedIDs.isEmpty else { return }
             let kept = pinnedIDs.filter { snap.tab($0) != nil }
-            if kept != pinnedIDs { pinnedIDs = kept }
+            guard kept != pinnedIDs else { return }
+            if agents.pinned != nil {
+                Task { try? await agents.setPins(kept) }
+            } else {
+                pinnedIDs = kept
+            }
+        }
+        // The pins the phone kept itself go up to a Mac that keeps them,
+        // once, unless it has some already.
+        .onChange(of: agents?.pinned, initial: true) { _, pins in
+            guard let agents, let pins, !pinnedRaw.isEmpty, !pinsMoving else { return }
+            guard pins.isEmpty else { pinnedRaw = ""; return }
+            // Tried once while the list is up; kept here until the Mac has them.
+            pinsMoving = true
+            let old = pinnedRaw.split(separator: "\n").map(String.init)
+            Task { if (try? await agents.setPins(old)) != nil { pinnedRaw = "" } }
         }
         .onChange(of: snapshot, initial: true) { _, snap in
             guard agents?.live == true, agents?.herdrOnline == true, !laterRaw.isEmpty else { return }
@@ -457,13 +476,21 @@ struct AgentsHomeView: View {
         .listSectionSeparator(.hidden)
     }
 
+    /// The Mac's pins, or the phone's own for an older Alma. Setting it
+    /// changes the phone's own.
     private var pinnedIDs: [String] {
-        get { pinnedRaw.split(separator: "\n").map(String.init) }
+        get { app.agents?.pinned ?? pinnedRaw.split(separator: "\n").map(String.init) }
         nonmutating set { pinnedRaw = newValue.joined(separator: "\n") }
     }
 
     private func setPinned(_ tab: HerdrTab, _ on: Bool) {
         Haptics.selection()
+        if let agents = app.agents, agents.pinned != nil {
+            Task {
+                do { try await agents.setPinned(tab.id, on) } catch { Haptics.notify(.error) }
+            }
+            return
+        }
         withAnimation(Motion.snappy) {
             pinnedIDs = pinnedIDs.filter { $0 != tab.id } + (on ? [tab.id] : [])
         }

@@ -780,7 +780,7 @@ func New(cfg Config) *Server {
 	handoff.Register(r, s.Bridge.Handoff, s.Questions, s.Approvals) // B78
 	s.herdrRem = herdrremote.New()
 	s.herdrRem.Register(r) // ALMA_NODE_HERDR_REMOTE_HTTP=1 keeps the route in Node
-	(&herdr.Service{DataDir: s.cfg.DataDir, RPC: s.Bridge.HerdrRPC, PaneCwd: s.Bridge.HerdrPaneCwd, MutesChanged: s.Bridge.HerdrMutes, Transcript: s.Bridge.HerdrTranscript, Hub: s.Bridge.HerdrB88, DB: s.DB}).Register(r)
+	(&herdr.Service{DataDir: s.cfg.DataDir, RPC: s.Bridge.HerdrRPC, PaneCwd: s.Bridge.HerdrPaneCwd, MutesChanged: s.Bridge.HerdrMutes, PinsChanged: s.Bridge.HerdrPins, Transcript: s.Bridge.HerdrTranscript, Hub: s.Bridge.HerdrB88, DB: s.DB}).Register(r)
 	var teamSignIn team.SignInFunc
 	if r.Enabled(mobilerelay.Group) {
 		// B80: the relay sign-in begins and ends on this port.

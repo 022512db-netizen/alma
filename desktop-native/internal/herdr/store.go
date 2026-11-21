@@ -224,7 +224,11 @@ type State struct {
 	// Muted and MutedTabs are nil when the host's Alma can't mute.
 	Muted     map[string]bool
 	MutedTabs map[string]bool
-	Restarts  map[string]Restart
+	// Pins are the tabs pinned to the top of the agents list, in pin order,
+	// kept by the host's Alma for all its clients; nil when it doesn't keep
+	// them (an older one), and the app keeps its own.
+	Pins     []string
+	Restarts map[string]Restart
 }
 
 const (
@@ -371,6 +375,7 @@ func (s *Store) run(ctx context.Context) {
 		return
 	}
 	go s.loadMutes(ctx)
+	go s.loadPins(ctx)
 	delay := time.Second
 	// A socket that just closed redials once straight away before the page
 	// says it lost the host: a tunnel moving between the relay and the LAN
@@ -488,6 +493,8 @@ func (s *Store) apply(j map[string]any) {
 				st.Live = true
 			}
 		})
+	case "pins":
+		s.takePins(j)
 	default:
 		// Status changes reach the user through the snapshot.
 		if !s.State().Connected {
@@ -901,6 +908,69 @@ func (s *Store) setMuted(ctx context.Context, body map[string]any) error {
 		return &AgentError{fmt.Sprintf("The computer answered with HTTP %d.", r.Status)}
 	}
 	return nil
+}
+
+// ---- pins (pinned chats, the same on every client of the host) ----
+
+func (s *Store) loadPins(ctx context.Context) {
+	r, err := s.Backend.Get(ctx, "/api/herdr/pins")
+	if err == nil && r.OK {
+		s.takePins(r.JSON)
+	}
+}
+
+func (s *Store) takePins(v any) bool {
+	l, ok := jobj(v)["tabs"].([]any)
+	if !ok {
+		return false
+	}
+	pins := make([]string, 0, len(l))
+	for _, x := range l {
+		if id, ok := x.(string); ok {
+			pins = append(pins, id)
+		}
+	}
+	s.update(func(st *State) { st.Pins = pins })
+	return true
+}
+
+// SetPinned pins a tab last or unpins it. The list changes here at once;
+// if the host refuses, it is read again.
+func (s *Store) SetPinned(ctx context.Context, tabID string, on bool) error {
+	s.update(func(st *State) {
+		next := make([]string, 0, len(st.Pins)+1)
+		for _, id := range st.Pins {
+			if id != tabID {
+				next = append(next, id)
+			} else if on {
+				return // pinned already: it keeps its place
+			}
+		}
+		if on {
+			next = append(next, tabID)
+		}
+		st.Pins = next
+	})
+	return s.putPins(ctx, map[string]any{"tab": tabID, "pinned": on})
+}
+
+// SetPins replaces the whole list (pins of tabs that are gone left out,
+// or the pins this app kept itself before the host kept them).
+func (s *Store) SetPins(ctx context.Context, tabs []string) error {
+	s.update(func(st *State) { st.Pins = append([]string{}, tabs...) })
+	return s.putPins(ctx, map[string]any{"tabs": tabs})
+}
+
+func (s *Store) putPins(ctx context.Context, body map[string]any) error {
+	r, err := s.Backend.Put(ctx, "/api/herdr/pins", body)
+	if err == nil && r.OK && s.takePins(r.JSON) {
+		return nil
+	}
+	s.loadPins(ctx)
+	if err != nil {
+		return err
+	}
+	return &AgentError{fmt.Sprintf("The computer answered with HTTP %d.", r.Status)}
 }
 
 // ---- files ----

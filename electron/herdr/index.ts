@@ -33,6 +33,7 @@ import { listAgentCommands } from './commands';
 import { HerdrHub, type HerdrHubMessage, type HerdrStatusChange } from './hub';
 import { HerdrLiveActivity, type HerdrActivityPush } from './live-activity';
 import { HerdrMutes, type HerdrMuteList } from './mutes';
+import { HerdrPins } from './pins';
 import { HerdrPRs } from './prs';
 import { restartAgent, type RestartResult } from './restart';
 import { alertText, type AlertSnapshot } from './alert-text';
@@ -308,6 +309,7 @@ class HerdrService {
     readonly setup: HerdrCoreSetup | null;
     readonly images: HerdrImageStore;
     readonly mutes: HerdrMutes;
+    readonly pins: HerdrPins;
     readonly activity: HerdrLiveActivity;
     private codexSessions = new CodexSessionFinder();
     private claudeSessions = new ClaudeSessionFinder({
@@ -369,6 +371,7 @@ class HerdrService {
         this.images = new HerdrImageStore(path.join(options.dataDir, 'images'));
         this.turnTitles = options.summarizeTurn ? new TurnTitles(options.summarizeTurn, undefined, path.join(options.dataDir, 'turn-titles.json')) : null;
         this.mutes = new HerdrMutes(path.join(options.dataDir, 'muted-workspaces.json'));
+        this.pins = new HerdrPins(path.join(options.dataDir, 'pinned-tabs.json'));
         this.watches = new HerdrTaskWatches(options.onTaskStopped ? path.join(options.dataDir, 'task-watches.json') : null, Date.now, () =>
             this.followedChanged()
         );
@@ -1141,6 +1144,18 @@ export function herdrMutesForGo(list: HerdrMuteList): boolean {
 }
 
 /**
+ * go-bridge: the pin list the Go server wrote, sent on to every client on
+ * /ws/herdr; false before the herdr routes are registered (the service
+ * reads the file when it starts).
+ */
+export function herdrPinsForGo(tabs: string[]): boolean {
+    if (!service) return false;
+    service.pins.replace(tabs);
+    service.hub.notify({ type: 'pins', tabs: service.pins.list() });
+    return true;
+}
+
+/**
  * go-bridge(b88): the herdr service state the Go server's info, workspaces,
  * live-activity, task, follow, answer and restart-agent routes read and
  * change (server-go/PLAN.md "B88"): the hub (online, snapshot, call, kick),
@@ -1254,6 +1269,22 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         if (typeof tab === 'string' && tab) return res.json(svc.mutes.setTab(tab, muted));
         if (typeof workspace === 'string' && workspace) return res.json(svc.mutes.set(workspace, muted));
         res.status(400).json({ error: { code: 'bad_request', message: 'workspace or tab is required' } });
+    });
+
+    // The chats pinned to the top of the agents list, shared by every
+    // client of this computer; each change goes out on /ws/herdr.
+    app.get('/api/herdr/pins', (_req: Request, res: Response) => {
+        res.json({ tabs: svc.pins.list() });
+    });
+
+    app.put('/api/herdr/pins', (req: Request, res: Response) => {
+        const { tab, tabs } = req.body ?? {};
+        let list: string[];
+        if (typeof tab === 'string' && tab) list = svc.pins.set(tab, req.body?.pinned !== false);
+        else if (Array.isArray(tabs)) list = svc.pins.setAll(tabs);
+        else return res.status(400).json({ error: { code: 'bad_request', message: 'tab or tabs is required' } });
+        svc.hub.notify({ type: 'pins', tabs: list });
+        res.json({ tabs: list });
     });
 
     // The phone's Live Activity: its push token, while the activity lasts.
@@ -1814,6 +1845,7 @@ function serveEvents(svc: HerdrService, ws: WebSocket, phone: boolean, deltas: b
     const send: (message: HerdrHubMessage) => void = deltas ? snapshotSender(sendJson) : message => void sendJson(message);
     const { initial, leave } = svc.hub.join(send);
     initial.forEach(send);
+    send({ type: 'pins', tabs: svc.pins.list() });
     svc.hub.kick();
     const stopPing = keepAlive(ws);
     ws.on('close', () => {

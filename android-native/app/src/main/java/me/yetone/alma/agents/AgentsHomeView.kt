@@ -79,6 +79,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
     var needsYouFolded by remember { mutableStateOf(Defaults.bool("agents.needsYouFolded")) }
     var workingFolded by remember { mutableStateOf(Defaults.bool("agents.workingFolded")) }
     var settledFolded by remember { mutableStateOf(Defaults.bool("agents.settledFolded")) }
+    var pinnedFolded by remember { mutableStateOf(Defaults.bool("agents.pinnedFolded")) }
     fun groupByWorkspace(on: Boolean) {
         byWorkspace = on
         Defaults.set("agents.groupByWorkspace", on)
@@ -340,7 +341,30 @@ fun AgentsHomeView(workspaceID: String? = null) {
                 rename = { newLabel = tab.label; renaming = tab },
                 close = { closing = tab },
                 mute = muteItem(agents, tab, scope),
+                pin = pinItem(agents, tab),
             )
+        }
+
+        // The chats pinned to the top, in the order they were pinned, from
+        // the spaces shown. They leave their workspace and Working/Settled;
+        // one waiting on you is under Needs You as well. Reordering shows
+        // every chat in its workspace instead, so none is listed twice.
+        val pins = if (editing) emptyList() else agents?.pinned.orEmpty()
+        val spaces = shown(snapshot).map { it.id }.toSet()
+        val pinnedTabs = pins.mapNotNull { snapshot.tab(it) }.filter { it.workspaceID in spaces }
+        if (pinnedTabs.isNotEmpty()) {
+            item("pinned") {
+                Column(Modifier.animateItem()) {
+                    FoldHeader("Pinned", pinnedTabs.size, pinnedFolded) {
+                        pinnedFolded = !pinnedFolded
+                        Defaults.set("agents.pinnedFolded", pinnedFolded)
+                    }
+                    if (!pinnedFolded) {
+                        pinnedTabs.forEachIndexed { i, tab -> key(tab.id) { tabRow(tab, separator = i < pinnedTabs.lastIndex) } }
+                    }
+                    Spacer(Modifier.height(18.dp))
+                }
+            }
         }
 
         // The agents waiting on you, questions first, as rows like the
@@ -366,7 +390,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
         if (byWorkspace) {
             for (ws in shown(snapshot)) {
                 item("ws-" + ws.id) {
-                    val tabs = snapshot.tabs(ws, chatSort)
+                    val tabs = snapshot.tabs(ws, chatSort).filter { it.id !in pins }
                     // A lone workspace is already the title; its chats still get
                     // a label on a phone to part them from the list above.
                     val lone = current(snapshot) != null
@@ -393,7 +417,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
             }
         } else {
             // Working, dimmed: nothing to do there yet; then Settled.
-            val (working, settled) = AgentAttention.split(snapshot, shown(snapshot), chatSort, urgent, pin)
+            val (working, settled) = AgentAttention.split(snapshot, shown(snapshot), chatSort, urgent, pin, pins.toSet())
             item("working") {
                 Column(Modifier.animateItem()) {
                     if (working.isNotEmpty() || starting != null) {
@@ -466,6 +490,7 @@ private fun TabListRow(
     rename: () -> Unit,
     close: () -> Unit,
     mute: MenuItem?,
+    pin: MenuItem?,
 ) {
     var menu by remember { mutableStateOf(false) }
     val anchor = rememberContextMenuAnchor()
@@ -491,6 +516,7 @@ private fun TabListRow(
         IosContextMenu(
             menu, { menu = false },
             listOfNotNull(
+                pin,
                 MenuItem("Rename", "pencil", action = rename),
                 mute,
                 MenuItem("Close Tab", "xmark", destructive = true, action = close),
@@ -1119,6 +1145,16 @@ private fun muteItem(agents: AgentsModel?, ws: HerdrWorkspace, scope: kotlinx.co
     }
 }
 
+/** Pin or Unpin, on a computer whose Alma keeps the pins. */
+private fun pinItem(agents: AgentsModel?, tab: HerdrTab): MenuItem? {
+    if (agents?.pinned == null) return null
+    val on = agents.isPinned(tab)
+    return MenuItem(if (on) "Unpin" else "Pin", "pin") {
+        Haptics.selection()
+        agents.setPinned(tab, !on)
+    }
+}
+
 /** The same for one tab, on a computer whose Alma mutes tabs (4777e36a). */
 private fun muteItem(agents: AgentsModel?, tab: HerdrTab, scope: kotlinx.coroutines.CoroutineScope): MenuItem? {
     val muted = agents?.mutedTabs ?: return null
@@ -1234,8 +1270,8 @@ private fun FoldHeader(title: String, count: Int, folded: Boolean, toggle: () ->
 }
 
 /** The attention layout's sorting: the tabs not under Needs You, split
- *  into the agents at work and the rest, each in the workspaces' order. A
- *  pinned tab (the one open) stays in the section it was opened from. */
+ *  into the agents at work and the rest, each in the workspaces' order. The
+ *  tab open stays in the section it was opened from. */
 object AgentAttention {
     fun split(
         snapshot: HerdrSnapshot,
@@ -1244,8 +1280,10 @@ object AgentAttention {
         urgent: List<HerdrPane>,
         /** The tab open, and whether it was opened from Working. */
         pin: Pair<String, Boolean>?,
+        /** The chats pinned to the top, which are in Pinned instead. */
+        pinned: Set<String> = emptySet(),
     ): Pair<List<HerdrTab>, List<HerdrTab>> {
-        val listed = urgent.map { it.tabID }.toSet()
+        val listed = urgent.map { it.tabID }.toSet() + pinned
         val working = mutableListOf<HerdrTab>()
         val settled = mutableListOf<HerdrTab>()
         for (ws in workspaces) {

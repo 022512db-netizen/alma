@@ -8,7 +8,7 @@
 
 import type express from 'express';
 import { resolveBunPath } from './bunPath';
-import { herdrMutesForGo, herdrPaneCwdForGo, herdrPhoneRpcForGo } from './herdr';
+import { herdrMutesForGo, herdrPaneCwdForGo, herdrPhoneRpcForGo, herdrPinsForGo } from './herdr';
 import { hooksManager } from './hooks/hooksManager';
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -101,5 +101,13 @@ export function registerB33GoBridge(app: express.Express, authorized: (req: expr
         const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every(x => typeof x === 'string');
         if (!strings(workspaces) || !strings(tabs)) return res.status(400).json({ error: 'bad bridge request' });
         res.json({ found: herdrMutesForGo({ workspaces, tabs }) });
+    });
+
+    // The pin list Go just wrote, for the clients on /ws/herdr.
+    app.post('/__alma_go/herdr/pins', (req, res) => {
+        if (!authorized(req)) return res.status(403).end();
+        const { tabs } = asRecord(req.body);
+        if (!Array.isArray(tabs) || !tabs.every(x => typeof x === 'string')) return res.status(400).json({ error: 'bad bridge request' });
+        res.json({ found: herdrPinsForGo(tabs) });
     });
 }

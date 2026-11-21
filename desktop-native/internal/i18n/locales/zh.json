@@ -5562,6 +5562,7 @@
             "unmuteTab": "取消静音",
             "closeTab": "关闭标签页…",
             "muteFailed": "无法更改通知设置：{{error}}",
+            "pinFailed": "无法更改置顶：{{error}}",
             "moveFailed": "无法移动：{{error}}"
         },
         "close": {

@@ -290,6 +290,9 @@ enum DevHerdrFixture {
 final class FakeHerdrBackend: Backend, @unchecked Sendable {
     let reachable: Bool
     init(reachable: Bool) { self.reachable = reachable }
+    /// The Mac's pinned chats.
+    private var pins: [String] = []
+    private let lock = NSLock()
 
     var displayName: String { "Mac mini" }
     var isEncrypted: Bool { true }
@@ -307,6 +310,20 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             json = ["online": true]
         } else if path.hasPrefix("/api/herdr/mutes") {
             json = ["workspaces": [], "tabs": []]
+        } else if path.hasPrefix("/api/herdr/pins") {
+            let put = method == "PUT" ? body.flatMap { JSONValue.parse($0) } : nil
+            json = ["tabs": .array(lock.withLock {
+                if let tab = put?["tab"]?.string {
+                    if put?["pinned"]?.bool == false {
+                        pins.removeAll { $0 == tab }
+                    } else if !pins.contains(tab) {
+                        pins.append(tab)
+                    }
+                } else if let tabs = put?["tabs"]?.array {
+                    pins = tabs.compactMap(\.string)
+                }
+                return pins.map(JSONValue.string)
+            })]
         } else if path.hasPrefix("/api/herdr/prs") {
             json = ["prs": DevHerdrFixture.prs]
         } else if path.hasPrefix("/api/herdr/pr/merge") {

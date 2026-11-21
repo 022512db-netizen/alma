@@ -55,6 +55,10 @@ final class AgentsModel {
     private(set) var muted: Set<String>?
     /// Tabs muted on their own; nil when the Mac's Alma mutes only spaces.
     private(set) var mutedTabs: Set<String>?
+    /// The chats pinned to the top of the list, in pin order, kept by the
+    /// Mac for all its clients; nil when its Alma doesn't keep them (an
+    /// older one), and the phone keeps its own.
+    private(set) var pinned: [String]?
     /// The pull request each pane's folder is on, by pane id. Empty from an
     /// older Alma, or a computer without `gh`.
     private(set) var prs: [String: HerdrPR] = [:]
@@ -219,6 +223,7 @@ final class AgentsModel {
         }
         guard available == true else { return }
         await loadMutes()
+        await loadPins()
         var delay: Double = 1
         // A socket that just closed redials once straight away before the
         // page says it lost the Mac: a tunnel moving between the relay and
@@ -289,6 +294,8 @@ final class AgentsModel {
             herdrOfflineReason = herdrOnline ? nil : j["reason"]?.string
             herdrSetup = herdrOnline ? nil : HerdrSetup(j["setup"])
             if !herdrOnline { snapshot = .empty; live = true }
+        case "pins":
+            takePins(j)
         default:
             // Status changes reach the phone as push notifications.
             break
@@ -680,6 +687,48 @@ final class AgentsModel {
         let r = try await backend.put("/api/herdr/mutes", json: ["tab": .string(tab.id), "muted": .bool(on)])
         guard r.isOK, takeMutes(r.json), mutedTabs != nil else { throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status).")) }
         if on { AgentNotifications.remove(panes: Set(snapshot.panes(in: tab).map(\.id))) }
+    }
+
+    private func loadPins() async {
+        guard let r = try? await backend.get("/api/herdr/pins"), r.isOK else { return }
+        takePins(r.json)
+    }
+
+    /// False when the answer wasn't a list of pins.
+    @discardableResult
+    private func takePins(_ json: JSONValue?) -> Bool {
+        guard let list = json?["tabs"]?.array else { return false }
+        pinned = list.compactMap(\.string)
+        return true
+    }
+
+    /// Pins a tab last or unpins it. The list changes here at once; if the
+    /// Mac refuses, it is read again.
+    func setPinned(_ tabID: String, _ on: Bool) async throws {
+        var next = (pinned ?? []).filter { $0 != tabID }
+        if on {
+            if pinned?.contains(tabID) == true { return }
+            next.append(tabID)
+        }
+        pinned = next
+        try await putPins(["tab": .string(tabID), "pinned": .bool(on)])
+    }
+
+    /// Replaces the whole list: pins of tabs that are gone left out, or the
+    /// pins the phone kept itself before the Mac kept them.
+    func setPins(_ tabs: [String]) async throws {
+        pinned = tabs
+        try await putPins(["tabs": .array(tabs.map(JSONValue.string))])
+    }
+
+    private func putPins(_ body: JSONValue) async throws {
+        do {
+            let r = try await backend.put("/api/herdr/pins", json: body)
+            guard r.isOK, takePins(r.json) else { throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status).")) }
+        } catch {
+            await loadPins()
+            throw error
+        }
     }
 
     func rename(_ tab: HerdrTab, to label: String) async throws {

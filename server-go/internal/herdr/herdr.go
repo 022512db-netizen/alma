@@ -69,6 +69,9 @@ type Service struct {
 	// MutesChanged tells Node's herdr service the new mute list (B77); nil
 	// leaves the mutes routes to Node.
 	MutesChanged MutesChanged
+	// PinsChanged tells Node's herdr service the new pin list (pins.go);
+	// nil leaves the pins routes to Node.
+	PinsChanged PinsChanged
 	// Transcript is a pane's session file (B83); nil leaves chat and
 	// subagent to Node.
 	Transcript TranscriptFor
@@ -78,6 +81,7 @@ type Service struct {
 	Hub Hub
 
 	mutes muteState
+	pins  pinState
 	chat  chatState
 	b88State
 	prs prCache // GET /api/herdr/prs, POST /api/herdr/pr/merge (prs.go)
@@ -99,6 +103,10 @@ func (s *Service) Register(r *router.Registry) {
 	if s.MutesChanged != nil {
 		r.Handle(http.MethodGet, "/api/herdr/mutes", Group, false, s.getMutes)
 		r.Handle(http.MethodPut, "/api/herdr/mutes", Group, true, s.putMutes)
+	}
+	if s.PinsChanged != nil {
+		r.Handle(http.MethodGet, "/api/herdr/pins", Group, false, s.getPins)
+		r.Handle(http.MethodPut, "/api/herdr/pins", Group, true, s.putPins)
 	}
 	if s.PaneCwd != nil {
 		r.Handle(http.MethodGet, "/api/herdr/commands", Group, false, s.commands)

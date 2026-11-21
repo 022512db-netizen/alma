@@ -4,10 +4,17 @@ package app
 // a Pinned section at the top of the sidebar, in the order it was pinned,
 // whatever its agent is doing; it leaves Needs you, Working, Settled and
 // its workspace group while pinned (its row still shows what it is doing).
-// Pins are remembered per computer (alma.herdr.pinned.<host>) and a pin
-// whose tab herdr no longer has is dropped.
+// The computer's Alma keeps the pins (GET/PUT /api/herdr/pins), so the
+// desktop, the phone and every other client of it show the same ones; the
+// pins this app kept itself before (alma.herdr.pinned.<host>) go up once.
+// Against an older Alma they stay here. A pin whose tab herdr no longer
+// has is dropped.
 
 import (
+	"context"
+	"strings"
+	"time"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/herdr"
@@ -17,8 +24,24 @@ import (
 
 func hdsPinnedKey(host string) string { return "alma.herdr.pinned." + host }
 
-// hdsPinnedTabs is host's pinned tab ids, in the order they were pinned.
-func (a *App) hdsPinnedTabs(host string) []string {
+// hdsPinStore is host's store when its Alma keeps the pins, else nil.
+func (a *App) hdsPinStore(host string) (*herdr.Store, []string) {
+	if a.hds.reg == nil {
+		return nil, nil
+	}
+	st := a.hds.reg.Running(host)
+	if st == nil {
+		return nil, nil
+	}
+	pins := st.State().Pins
+	if pins == nil {
+		return nil, nil
+	}
+	return st, pins
+}
+
+// hdsLocalPins is the pins this app keeps itself for host.
+func (a *App) hdsLocalPins(host string) []string {
 	s := &a.hds
 	if s.pinned == nil {
 		s.pinned = map[string][]string{}
@@ -30,6 +53,45 @@ func (a *App) hdsPinnedTabs(host string) []string {
 	artPrefGet(hdsPinnedKey(host), &v)
 	s.pinned[host] = v
 	return v
+}
+
+func (a *App) hdsSaveLocalPins(host string, pins []string) {
+	a.hdsLocalPins(host)
+	a.hds.pinned[host] = pins
+	artPrefSet(hdsPinnedKey(host), pins)
+}
+
+func hdsPinCtx() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), 15*time.Second)
+}
+
+// hdsPinnedTabs is host's pinned tab ids, in the order they were pinned.
+func (a *App) hdsPinnedTabs(host string) []string {
+	st, pins := a.hdsPinStore(host)
+	if st == nil {
+		return a.hdsLocalPins(host)
+	}
+	if s := &a.hds; !s.pinMoved[host] {
+		// The pins kept here before go up once, unless the computer has
+		// some already; then they are left behind.
+		if s.pinMoved == nil {
+			s.pinMoved = map[string]bool{}
+		}
+		s.pinMoved[host] = true
+		if old := a.hdsLocalPins(host); len(old) > 0 && len(pins) > 0 {
+			a.hdsSaveLocalPins(host, nil)
+		} else if len(old) > 0 {
+			// Kept here until the computer has them; tried once a run.
+			go func() {
+				ctx, cancel := hdsPinCtx()
+				defer cancel()
+				if st.SetPins(ctx, old) == nil {
+					a.update(func() { a.hdsSaveLocalPins(host, nil) })
+				}
+			}()
+		}
+	}
+	return pins
 }
 
 func (a *App) hdsIsPinned(host, tab string) bool {
@@ -46,8 +108,18 @@ func (a *App) hdsSetPinned(host, tab string, on bool) {
 	if host == "" || tab == "" {
 		return
 	}
+	if st, _ := a.hdsPinStore(host); st != nil {
+		go func() {
+			ctx, cancel := hdsPinCtx()
+			defer cancel()
+			if err := st.SetPinned(ctx, tab, on); err != nil {
+				a.hdsFail("herdr.menu.pinFailed", "Couldn't change pinned chats: {{error}}", err)
+			}
+		}()
+		return
+	}
 	var next []string
-	for _, id := range a.hdsPinnedTabs(host) {
+	for _, id := range a.hdsLocalPins(host) {
 		if id != tab {
 			next = append(next, id)
 		}
@@ -55,8 +127,7 @@ func (a *App) hdsSetPinned(host, tab string, on bool) {
 	if on {
 		next = append(next, tab)
 	}
-	a.hds.pinned[host] = next
-	artPrefSet(hdsPinnedKey(host), next)
+	a.hdsSaveLocalPins(host, next)
 }
 
 // hdsPrunePins drops the pins of tabs a live snapshot no longer has.
@@ -68,10 +139,32 @@ func (a *App) hdsPrunePins(host string, snap herdr.Snapshot) {
 			keep = append(keep, id)
 		}
 	}
-	if len(keep) != len(pins) {
-		a.hds.pinned[host] = keep
-		artPrefSet(hdsPinnedKey(host), keep)
+	if len(keep) == len(pins) {
+		return
 	}
+	st, _ := a.hdsPinStore(host)
+	if st == nil {
+		a.hdsSaveLocalPins(host, keep)
+		return
+	}
+	// Once per list: a computer that refuses is not asked every frame.
+	s := &a.hds
+	sent := strings.Join(pins, "\n")
+	if s.pinPruned[host] == sent {
+		return
+	}
+	if s.pinPruned == nil {
+		s.pinPruned = map[string]string{}
+	}
+	s.pinPruned[host] = sent
+	if keep == nil {
+		keep = []string{}
+	}
+	go func() {
+		ctx, cancel := hdsPinCtx()
+		defer cancel()
+		_ = st.SetPins(ctx, keep)
+	}()
 }
 
 // hdsSplitPinned takes the pinned conversations out of rows, in pin order.

@@ -1,0 +1,47 @@
+import type { AddressInfo } from 'node:net';
+import express from 'express';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+const { herdrPinsForGo } = vi.hoisted(() => ({ herdrPinsForGo: vi.fn(() => true) }));
+vi.mock('./herdr', () => ({ herdrPinsForGo, herdrMutesForGo: vi.fn(), herdrPaneCwdForGo: vi.fn(), herdrPhoneRpcForGo: vi.fn() }));
+vi.mock('./hooks/hooksManager', () => ({ hooksManager: {} }));
+vi.mock('./bunPath', () => ({ resolveBunPath: vi.fn() }));
+
+import { registerB33GoBridge } from './go-b33-bridge';
+
+describe('herdr pins in go mode', () => {
+    let base = '';
+    let server: import('node:http').Server;
+
+    beforeAll(async () => {
+        const app = express();
+        app.use(express.json());
+        registerB33GoBridge(app, req => req.headers['x-alma-go-secret'] === 's3cret');
+        server = await new Promise(resolve => {
+            const s = app.listen(0, '127.0.0.1', () => resolve(s));
+        });
+        base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    });
+    afterAll(() => server.close());
+
+    const post = (body: unknown, secret = 's3cret') =>
+        fetch(`${base}/__alma_go/herdr/pins`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-alma-go-secret': secret },
+            body: JSON.stringify(body),
+        });
+
+    it('refuses a caller without the secret and a malformed list', async () => {
+        expect((await post({ tabs: [] }, 'nope')).status).toBe(403);
+        expect((await post({})).status).toBe(400);
+        expect((await post({ tabs: ['a', 1] })).status).toBe(400);
+        expect(herdrPinsForGo).not.toHaveBeenCalled();
+    });
+
+    it('hands the list to the herdr service', async () => {
+        expect(await (await post({ tabs: ['t2', 't1'] })).json()).toEqual({ found: true });
+        expect(herdrPinsForGo).toHaveBeenCalledWith(['t2', 't1']);
+        herdrPinsForGo.mockReturnValueOnce(false);
+        expect(await (await post({ tabs: [] })).json()).toEqual({ found: false });
+    });
+});
