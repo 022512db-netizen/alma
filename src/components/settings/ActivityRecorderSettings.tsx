@@ -247,7 +247,7 @@ export function ActivityRecorderSettings({ settings, onUpdate }: Props) {
                     <NumberField
                         label={i18n.t('settings.activityRecorder.snapshotDebounceLabel')}
                         hint={i18n.t('settings.activityRecorder.snapshotDebounceHint')}
-                        value={cfg?.snapshotDebounceMs ?? 4000}
+                        value={cfg?.snapshotDebounceMs ?? 8000}
                         onChange={n => updateActivity({ snapshotDebounceMs: n })}
                         min={3000}
                         max={30_000}
@@ -558,7 +558,7 @@ function PermissionRow({ label, granted, detail, onOpen }: { label: string; gran
 function defaultActivitySettings(): NonNullable<AppSettings['activityRecorder']> {
     return {
         enabled: true,
-        snapshotDebounceMs: 4000,
+        snapshotDebounceMs: 8000,
         heartbeatIntervalMs: 120_000,
         idleThresholdMs: 30_000,
         typingPauseMs: 1200,

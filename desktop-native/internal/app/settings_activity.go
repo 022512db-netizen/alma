@@ -60,7 +60,7 @@ type activityState struct {
 func activityDefaults() map[string]any {
 	return map[string]any{
 		"enabled":                  true,
-		"snapshotDebounceMs":       float64(4000),
+		"snapshotDebounceMs":       float64(8000),
 		"heartbeatIntervalMs":      float64(120_000),
 		"idleThresholdMs":          float64(30_000),
 		"typingPauseMs":            float64(1200),
@@ -503,7 +503,7 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 					def, lo, hi      float64
 				}
 				fields := []field{
-					{"snapshotDebounceMs", T("settings.activityRecorder.snapshotDebounceLabel", ""), T("settings.activityRecorder.snapshotDebounceHint", ""), 4000, 3000, 30_000},
+					{"snapshotDebounceMs", T("settings.activityRecorder.snapshotDebounceLabel", ""), T("settings.activityRecorder.snapshotDebounceHint", ""), 8000, 3000, 30_000},
 					{"heartbeatIntervalMs", T("settings.activityRecorder.heartbeatIntervalLabel", ""), T("settings.activityRecorder.heartbeatIntervalHint", ""), 120_000, 60_000, 300_000},
 					{"idleThresholdMs", T("settings.activityRecorder.idleThresholdLabel", ""), T("settings.activityRecorder.idleThresholdHint", ""), 30_000, 10_000, 600_000},
 					{"typingPauseMs", T("settings.activityRecorder.typingPauseLabel", ""), T("settings.activityRecorder.typingPauseHint", ""), 1200, 800, 5_000},

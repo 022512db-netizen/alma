@@ -123,7 +123,7 @@ export interface ActivityRecorderConfig {
 const DEFAULT_CONFIG: ActivityRecorderConfig = {
     enabled: true,
     outputDir: path.join(os.homedir(), '.alma', 'activity-records'),
-    snapshotDebounceMs: 4_000,
+    snapshotDebounceMs: 8_000,
     heartbeatIntervalMs: 120_000,
     idleThresholdMs: 30_000,
     typingPauseMs: 1_200,
@@ -960,9 +960,20 @@ export class ActivityRecorderService {
             // Capture the primary display. On macOS this prefers the
             // ScreenCaptureKit daemon (capture + encode off the main process),
             // otherwise Electron's cross-platform desktopCapturer.
+            //
+            // Look first, then take the picture: every trigger but the
+            // heartbeat grabs a small compare frame and takes the full-size
+            // one only when the screen changed. Each full display grab costs
+            // WindowServer a frame at full resolution, and clicks and typing
+            // pauses fired one every few seconds whether anything had moved
+            // or not, which showed as WindowServer CPU (X: lamjackziff). The
+            // desktopCapturer path grabs the whole screen even for a compare
+            // frame, so there a cheap look doesn't exist and input triggers
+            // keep going straight to the full grab.
+            const compareFirst = !!opts.dedupOnly || (trigger !== 'heartbeat' && this.shouldTryNativeCapture());
             let img: Electron.NativeImage;
             try {
-                const cap = await this.captureScreenImage({ compareOnly: !!opts.dedupOnly });
+                const cap = await this.captureScreenImage({ compareOnly: compareFirst });
                 img = cap.image;
                 pendingJpegPath = cap.jpegPath;
             } catch (err) {
@@ -988,9 +999,8 @@ export class ActivityRecorderService {
             const isDuplicate = this.isDuplicate(hashHex, histogram, thumbnail);
             if (isDuplicate !== null) diffPct = isDuplicate.diffPct;
 
-            // If this is a dedup-only path (visual change detector) and frame
-            // is duplicate, skip without touching anything.
-            if (opts.dedupOnly && isDuplicate && isDuplicate.isDup) {
+            // A compare frame of an unchanged screen: skip without touching anything.
+            if (compareFirst && isDuplicate && isDuplicate.isDup) {
                 dropPendingJpeg();
                 return;
             }
@@ -1002,7 +1012,7 @@ export class ActivityRecorderService {
                 return;
             }
 
-            if (opts.dedupOnly) {
+            if (compareFirst) {
                 const cap = await this.captureScreenImage();
                 img = cap.image;
                 pendingJpegPath = cap.jpegPath;
