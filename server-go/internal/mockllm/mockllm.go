@@ -81,6 +81,10 @@ type Reply struct {
 	// Wait is slept before any response byte, streamed or not (a client
 	// that goes away meanwhile counts as an abort).
 	Wait time.Duration
+	// Gate, when set, holds the request before any response byte (after
+	// Wait) until it is closed — for a test that orders the reply after an
+	// event it watches for.
+	Gate <-chan struct{}
 	// StreamError ends a chat/completions stream after the content with an
 	// in-stream error chunk (`data: {"error":{"message":StreamError,...}}`)
 	// and no finish chunk or [DONE], the way OpenAI-compatible servers
@@ -479,6 +483,14 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	if reply.Wait > 0 {
 		select {
 		case <-time.After(reply.Wait):
+		case <-r.Context().Done():
+			s.noteAbort()
+			return
+		}
+	}
+	if reply.Gate != nil {
+		select {
+		case <-reply.Gate:
 		case <-r.Context().Done():
 			s.noteAbort()
 			return

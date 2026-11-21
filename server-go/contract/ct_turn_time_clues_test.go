@@ -23,10 +23,11 @@ import (
 // answer (src/lib/references/timeClues.ts), date chips, and the
 // time_clues_changed broadcast. Per case the golden keeps the clues the
 // turn's reading wrote (by offset; a grammar day near today as "<as of
-// today>"), whether time_clues_changed came, the clues after Node's later
-// reading when they differ (the snapshot's metadata write drops the index
-// state), how many tool-model requests the row cost and the first one's
-// body (anchor normalised to its shape).
+// today>"), whether time_clues_changed came, the clues after a later
+// reading when they differ, how many tool-model requests the row cost and
+// the first one's body (anchor normalised to its shape). The turn's reading
+// is answered only after the turn's snapshot wrote the row (the write drops
+// the index state), so the count does not hang on which lands first.
 //
 // In go mode with S4a and S4b on, the server log carries "[TimeClues]
 // message M: read in Go" once per case that has a reading.
@@ -70,19 +71,28 @@ func TestCtTurnTimeClues(t *testing.T) {
 		tag := letterTag()
 		sub := func(s string) string { return strings.ReplaceAll(s, "TAG", tag) }
 		norm := func(s string) string { return ctClueNorm(strings.ReplaceAll(s, tag, "TAG")) }
+		tid := str(ctThread(t, c, map[string]any{"model": model})["id"])
+		wsMark := ws.mark()
 		if tc.reply != nil {
 			reply := *tc.reply
 			reply.Text = sub(reply.Text)
-			// The turn's reading gets the answer at once; a later one
-			// (the snapshot's metadata write drops the index state, so
-			// Node reads the row again) waits, so the clues the turn's
-			// reading wrote can be looked at before it lands.
+			// The turn's reading and the turn's workspace snapshot run side
+			// by side, and the snapshot's metadata write drops the index
+			// state: written before the reading's, Node's indexing joins the
+			// reading in flight (one request); after it, Node reads the row
+			// again (two). The turn's reading is held until the snapshot's
+			// message_updated, so it is always the first; a later reading
+			// (none expected) would wait, so the clues the turn's reading
+			// wrote can be looked at before it lands.
+			gate := make(chan struct{})
+			reply.Gate = gate
+			go clueGateOnSnapshot(ws, wsMark, tid, gate)
 			llm.Once(isClueReq(tag), reply)
-			later := reply
+			later := *tc.reply
+			later.Text = sub(later.Text)
 			later.Wait = clueLaterWait
 			llm.On(isClueReq(tag), later)
 		}
-		tid := str(ctThread(t, c, map[string]any{"model": model})["id"])
 		data := map[string]any{
 			"threadId": tid, "model": model, "enabledMCPServerIds": []any{}, "tools": []any{},
 			"userMessage": tfUser(sub(tc.text)),
@@ -123,12 +133,9 @@ func TestCtTurnTimeClues(t *testing.T) {
 			return reqs
 		}
 		if tc.reply != nil {
-			// Let a later reading land before the next case (the tool
-			// model's two slots stay free for the next turn's reading).
-			deadline := time.Now().Add(10 * time.Second)
-			for len(clueReqs()) < 2 && time.Now().Before(deadline) {
-				time.Sleep(50 * time.Millisecond)
-			}
+			// Let a later reading (none expected) show up and land before
+			// the next case (the tool model's two slots stay free for the
+			// next turn's reading); a request is counted when it arrives.
 			time.Sleep(clueLaterWait + 500*time.Millisecond)
 		}
 		changed := 0
@@ -174,6 +181,22 @@ func TestCtTurnTimeClues(t *testing.T) {
 
 // clueLaterWait holds a later reading's answer (see TestCtTurnTimeClues).
 const clueLaterWait = 3 * time.Second
+
+// clueGateOnSnapshot opens gate once the thread's user row has its
+// snapshotId (the snapshot's message_updated), or after 30 s without one.
+func clueGateOnSnapshot(ws *ctWS, mark int, tid string, gate chan struct{}) {
+	defer close(gate)
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		for _, m := range ws.since(mark) {
+			if m["type"] == "message_updated" && dig(m, "data", "threadId") == tid && dig(m, "data", "message", "role") == "user" &&
+				str(dig(m, "data", "metadata", "snapshotId")) != "" {
+				return
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
 
 // ctClueLines is the thread's clues, by offset (a grammar day near today
 // as "<as of today>").
