@@ -96,22 +96,38 @@ export function promptClock(now: Date): PromptClock {
     };
 }
 
-export async function buildBasePrompt(req: BasePromptRequest): Promise<BasePrompt> {
+/** request build R7b3: a section of Go's turn_prompt answer (absent: Go was not asked in a frame). */
+export type GoFramedSection<T> = { result?: T; fallback?: string };
+
+/** request build R7b3: what /turn/prompt takes, or null when Go does not build the base prompt. */
+export function basePromptGoBody(req: BasePromptRequest): Record<string, unknown> | null {
+    if (!goServer) return null;
+    return {
+        threadId: req.threadId,
+        workspacePath: req.workspacePath || '',
+        workspaceHostId: req.workspaceHostId || '',
+        nowMs: req.now.getTime(),
+        crewCatalog: req.crewCatalog,
+        shell: shellFact(),
+        headless: req.headless === true,
+    };
+}
+
+/** framed: Go's answer in a turn_prompt frame (R7b3), in place of the route. */
+export async function buildBasePrompt(req: BasePromptRequest, framed?: GoFramedSection<BasePrompt>): Promise<BasePrompt> {
+    if (framed) {
+        if (framed.result) return framed.result;
+        console.warn('[GoTurnPrompt] fallback:', framed.fallback);
+        return assembleBasePrompt(await gatherBasePromptFacts(req));
+    }
     const server = goServer;
     if (server) {
         try {
+            const body = basePromptGoBody(req);
             const res = await fetch(server.base + '/__alma_go/turn/prompt', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': server.secret },
-                body: JSON.stringify({
-                    threadId: req.threadId,
-                    workspacePath: req.workspacePath || '',
-                    workspaceHostId: req.workspaceHostId || '',
-                    nowMs: req.now.getTime(),
-                    crewCatalog: req.crewCatalog,
-                    shell: shellFact(),
-                    headless: req.headless === true,
-                }),
+                body: JSON.stringify(body),
             });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const out = (await res.json()) as { result?: BasePrompt; fallback?: string };

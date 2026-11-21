@@ -15,7 +15,7 @@ import { skillsManager, type Skill } from './skills/skillsManager';
 
 export interface TurnSkillsRequest {
     threadId: string;
-    workspacePath?: string;
+    workspacePath?: string | null;
     hasThread: boolean;
     /** useAutoSkillSelection */
     auto: boolean;
@@ -46,28 +46,46 @@ export function useGoTurnSkills(base: string, secret: string): void {
     goServer = base && secret ? { base, secret } : null;
 }
 
-export async function buildTurnSkills(req: TurnSkillsRequest): Promise<TurnSkills> {
+/** request build R7b3: what /turn/skills takes, or null when Go does not read the skills. */
+export function turnSkillsGoBody(req: TurnSkillsRequest): Record<string, unknown> | null {
+    if (!goServer) return null;
+    const split = skillsManager.offerSplit();
+    return {
+        threadId: req.threadId,
+        workspacePath: req.workspacePath || '',
+        hasThread: req.hasThread,
+        auto: req.auto,
+        analysisSkillIds: req.analysisSkillIds ?? null,
+        presentation: req.presentation,
+        threadSkillIds: req.threadSkillIds ?? null,
+        allow: req.allow ? [...req.allow] : null,
+        forceNoTools: req.forceNoTools,
+        acp: req.acp,
+        enabledIds: split.enabled,
+        unofferedIds: split.unoffered,
+    };
+}
+
+/** framed: Go's answer in a turn_prompt frame (R7b3), in place of the route. */
+export async function buildTurnSkills(req: TurnSkillsRequest, framed?: { result?: TurnSkills; fallback?: string }): Promise<TurnSkills> {
+    if (framed) {
+        if (framed.result) {
+            logTurnSkills(req, framed.result);
+            return framed.result;
+        }
+        console.warn('[GoTurnSkills] fallback:', framed.fallback);
+        const local = turnSkills(req);
+        logTurnSkills(req, local);
+        return local;
+    }
     const server = goServer;
     if (server) {
         try {
-            const split = skillsManager.offerSplit();
+            const body = turnSkillsGoBody(req);
             const res = await fetch(server.base + '/__alma_go/turn/skills', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': server.secret },
-                body: JSON.stringify({
-                    threadId: req.threadId,
-                    workspacePath: req.workspacePath || '',
-                    hasThread: req.hasThread,
-                    auto: req.auto,
-                    analysisSkillIds: req.analysisSkillIds ?? null,
-                    presentation: req.presentation,
-                    threadSkillIds: req.threadSkillIds ?? null,
-                    allow: req.allow ? [...req.allow] : null,
-                    forceNoTools: req.forceNoTools,
-                    acp: req.acp,
-                    enabledIds: split.enabled,
-                    unofferedIds: split.unoffered,
-                }),
+                body: JSON.stringify(body),
             });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const out = (await res.json()) as { result?: TurnSkills; fallback?: string };

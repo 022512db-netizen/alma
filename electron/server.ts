@@ -90,10 +90,10 @@ import { databaseService, type Provider, type ThreadSearchResult } from './datab
 import { placeTurnContexts } from './turnContext';
 import { useGoMood } from './mood-context';
 import { useGoPersona } from './persona-context';
-import { buildBasePrompt, useGoTurnPrompt } from './turn-prompt';
-import { buildTurnChannel, useGoTurnChannel } from './turn-channel';
-import { buildTurnSkills, useGoTurnSkills } from './turn-skills';
-import { buildTurnGuide, useGoTurnGuide } from './turn-guide';
+import { basePromptGoBody, buildBasePrompt, useGoTurnPrompt } from './turn-prompt';
+import { buildTurnChannel, turnChannelGoBody, useGoTurnChannel } from './turn-channel';
+import { buildTurnSkills, turnSkillsGoBody, useGoTurnSkills } from './turn-skills';
+import { buildTurnGuide, turnGuideGoBody, useGoTurnGuide } from './turn-guide';
 import {
     buildTurnProviderOptions,
     computeTurnProviderOptions,
@@ -175,6 +175,7 @@ import { getVitals } from './services/vitalsService';
 import {
     registerProjectCardRoutes,
     buildProjectContext,
+    projectContextGoBody,
     useGoTurnProject,
     filterToolsByProjectBoundary,
     checkModelAgainstBoundary,
@@ -190,7 +191,7 @@ import { registerSupportRoutes } from './support/support-api';
 import { rearview, registerRearviewGoBridge } from './rearview';
 import { emailChannelManager } from './channels/email-manager';
 import { bareAddress, inboundEmailText } from './channels/email-quote';
-import { buildTurnReferencedObjectsContext, useGoTurnRefs } from './references/context';
+import { buildTurnReferencedObjectsContext, turnRefsGoBody, useGoTurnRefs } from './references/context';
 import { useGoTaskResolve } from './tools/taskResolve';
 import { backfillReferenceLinks, reindexAgentBodies, reindexObjectBodies, reindexSkillBodies } from './references/links';
 import { formatReferenceUri } from '../src/lib/references/core';
@@ -747,7 +748,12 @@ type GoTurnAnalysesAnswer = { tools?: GoTurnAnalysesSection; memory?: GoTurnAnal
 type GoTurnToolsAnswer = {
     catalog?: { result?: { all?: unknown; tools?: unknown }; fallback?: string };
     keys?: { result?: unknown; fallback?: string };
+    /** R7b3: the guide, with the toolSearch Go read off its catalog. */
+    guide?: { result?: { prompt: string }; fallback?: string; toolSearch?: boolean };
 };
+/** go-bridge(turnpromptbody) R7b3: Go's answer to a turn_prompt, by section (each as its /turn/* route answers). */
+type GoTurnPromptSection = { result?: any; fallback?: string };
+type GoTurnPromptAnswer = Partial<Record<'prompt' | 'skills' | 'guide' | 'channel' | 'project' | 'refs', GoTurnPromptSection>>;
 type GoClaim = { id: string; decision: string; superseded?: { turnId: string; inflight: string | null }; gid?: number };
 /**
  * go-bridge(turns) B28: one bridge socket's mirror of Go's registry: Node's
@@ -3507,6 +3513,13 @@ delete process.env.ALMA_GO_TURN_ANALYSES;
 // on the Go side keeps the two calls.
 const GO_TURN_TOOLS = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_TOOLS === '1';
 delete process.env.ALMA_GO_TURN_TOOLS;
+// go-bridge(turnpromptbody), request build R7b3: a Go-driven turn's prompt body
+// (base prompt, skills, guide, channel, project card, references) is asked of
+// Go in one turn_prompt frame on the bridge socket (threads/turnprompt.go)
+// instead of one /turn/* call each; with turn_tools the guide rides in that
+// frame. ALMA_NODE_GEN_PROMPT_BODY=1 on the Go side keeps the calls.
+const GO_TURN_PROMPT_BODY = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_PROMPT_BODY === '1';
+delete process.env.ALMA_GO_TURN_PROMPT_BODY;
 // go-bridge(turntoolcatalog), request build R6: a Go-driven turn's Gemini
 // AttemptCompletion decision, and the tool's place in the initial active
 // tools, are Go's runner's (turns/attemptcompletion.go).
@@ -20500,6 +20513,41 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         });
     }
 
+    private goTurnPromptPending = new Map<string, { ws: WebSocket; resolve: (answer: GoTurnPromptAnswer | null) => void }>();
+
+    /**
+     * go-bridge(turnpromptbody) R7b3: asks Go for a Go-driven turn's prompt
+     * body sections on the bridge socket. null: not sent, or no answer in
+     * time (each part then goes as without the frame).
+     */
+    private goTurnPrompt(opts: GenerateChatResponseOptions | undefined, threadId: string, sections: Record<string, unknown>): Promise<GoTurnPromptAnswer | null> {
+        const ws = opts?.goRowWrites ? opts.sourceClient : undefined;
+        if (!ws || !GO_TURN_PROMPT_BODY || !this.goBridgeSockets.has(ws) || ws.readyState !== WebSocket.OPEN) return Promise.resolve(null);
+        if (Object.keys(sections).length === 0) return Promise.resolve(null);
+        const reqId = `p${++this.goRowSeq}`;
+        return new Promise(resolve => {
+            const timer = setTimeout(() => {
+                this.goTurnPromptPending.delete(reqId);
+                console.warn(`[GoTurnPromptBody] thread ${threadId}: no answer from Go for the prompt body`);
+                resolve(null);
+            }, 15_000);
+            this.goTurnPromptPending.set(reqId, {
+                ws,
+                resolve: answer => {
+                    clearTimeout(timer);
+                    this.goTurnPromptPending.delete(reqId);
+                    resolve(answer);
+                },
+            });
+            try {
+                ws.send(JSON.stringify({ type: '__alma_go', op: 'turn_prompt', reqId, threadId, ...sections }));
+            } catch (err) {
+                console.warn('[GoTurnPromptBody] turn_prompt send failed:', err);
+                this.goTurnPromptPending.get(reqId)?.resolve(null);
+            }
+        });
+    }
+
     /** go-bridge(turns) S4b: Go's time-clue readings of the user rows it saved, by message id. */
     private goTimeCluesPending = new Map<string, { ws: WebSocket; resolve: (result: TimeClueIndexResult | null) => void }>();
 
@@ -20938,7 +20986,16 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             if (env.op === 'turn_tools_done') {
                 const r = env as { reqId?: unknown } & GoTurnToolsAnswer;
                 const pending = typeof r.reqId === 'string' ? this.goTurnToolsPending.get(r.reqId) : undefined;
-                if (pending && pending.ws === ws) pending.resolve({ catalog: r.catalog, keys: r.keys });
+                if (pending && pending.ws === ws) pending.resolve({ catalog: r.catalog, keys: r.keys, guide: r.guide });
+                return;
+            }
+            // go-bridge(turnpromptbody): R7b3 — Go's answer to a turn_prompt (goTurnPrompt).
+            if (env.op === 'turn_prompt_done') {
+                const r = env as { reqId?: unknown } & GoTurnPromptAnswer;
+                const pending = typeof r.reqId === 'string' ? this.goTurnPromptPending.get(r.reqId) : undefined;
+                if (pending && pending.ws === ws) {
+                    pending.resolve({ prompt: r.prompt, skills: r.skills, guide: r.guide, channel: r.channel, project: r.project, refs: r.refs });
+                }
                 return;
             }
             // go-bridge(turns): S4b — Go's time-clue reading of a row it saved (adoptGoTimeClues).
@@ -21075,6 +21132,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             for (const p of Array.from(this.goTimeCluesPending.values())) if (p.ws === ws) p.resolve(null);
             // go-bridge(turntools) R7b2: no answer will come; Node resolves the tools.
             for (const p of Array.from(this.goTurnToolsPending.values())) if (p.ws === ws) p.resolve(null);
+            // go-bridge(turnpromptbody) R7b3: no answer will come; Node builds the prompt body.
+            for (const p of Array.from(this.goTurnPromptPending.values())) if (p.ws === ws) p.resolve(null);
             this.threadSyncClients.delete(ws);
             this.goBridgeSockets.delete(ws);
             const link = this.goRegLinks.get(ws);
@@ -25450,30 +25509,71 @@ ${memoryList}`;
         const currentThread = databaseService.getThreadById(threadId);
         // The head of the system prompt and the dynamic context: identity, system
         // info, persona files, parent thread, emotion, fatigue, … (Go in go mode).
-        const basePrompt = await buildBasePrompt({
+        const basePromptRequest = {
             threadId,
             workspacePath: turn.workspacePath,
             workspaceHostId: turn.workspaceHostId,
             now,
             crewCatalog: subagentsEnabled() ? getManagedAgentCatalogPrompt(undefined, { requireDelegationEnabled: false }) : null,
             headless: headlessRun,
+        };
+        const sentAtTimeZone = opts?.userMessageMetadata?.sentAtTimeZone;
+        const guideRequest = () => ({
+            now,
+            sourceZone: typeof sentAtTimeZone === 'string' ? sentAtTimeZone : undefined,
+            toolSearch: !!selectedTools && 'ToolSearch' in selectedTools,
+            acp: provider?.type === 'acp',
+            artifacts: !!threadForAnalysis?.enableArtifacts,
+            workspacePath: turn.workspacePath,
         });
+        // The thread's earlier picks, this turn's analysis, the group-chat and
+        // presentation skills, the project boundary and always-inject skills,
+        // and the <available_skills> text (see turn-skills.ts).
+        const latestUserMessage = [...turn.messages].reverse().find(message => message.role === 'user');
+        const turnSkillsRequest = {
+            threadId,
+            workspacePath: turn.workspacePath,
+            hasThread: !!currentThread,
+            auto: useAutoSkillSelection,
+            analysisSkillIds: skillAnalysisResult?.skillIds,
+            presentation: useAutoSkillSelection && shouldEnablePresentationSkill(rawUserTextForAnalysis, latestUserMessage?.parts),
+            threadSkillIds,
+            allow: projectSkillAllow,
+            forceNoTools,
+            acp: provider?.type === 'acp',
+            enabledSkills,
+        };
+        // go-bridge(turnpromptbody) R7b3: a Go-driven turn asks Go for its
+        // prompt body in one turn_prompt frame (each section as its /turn/*
+        // route takes it); the guide waits for turn_tools when that frame has it.
+        let goPrompt: GoTurnPromptAnswer | null = null;
+        const promptSection = (sections: Record<string, unknown>, key: string, body: () => Record<string, unknown> | null) => {
+            try {
+                const b = body();
+                if (b) sections[key] = b;
+            } catch (err) {
+                console.warn(`[GoTurnPromptBody] ${key} not framed:`, err instanceof Error ? err.message : err);
+            }
+        };
+        if (attempt.goDriven === true && GO_TURN_PROMPT_BODY) {
+            const sections: Record<string, unknown> = {};
+            promptSection(sections, 'prompt', () => basePromptGoBody(basePromptRequest));
+            promptSection(sections, 'skills', () => turnSkillsGoBody(turnSkillsRequest));
+            if (!toolsInGoFrame) promptSection(sections, 'guide', () => turnGuideGoBody(guideRequest()));
+            promptSection(sections, 'channel', () => turnChannelGoBody(opts?.source));
+            promptSection(sections, 'project', () => projectContextGoBody(threadId));
+            promptSection(sections, 'refs', () => turnRefsGoBody(threadId, turn.messages));
+            goPrompt = await this.goTurnPrompt(opts, threadId, sections);
+            if (goPrompt) console.log(`[GoTurnPromptBody] thread ${threadId}: prompt body asked of Go in one frame`);
+        }
+        const basePrompt = await buildBasePrompt(basePromptRequest, goPrompt?.prompt);
         let systemPrompt = basePrompt.systemPrompt;
         let dynamicContext = basePrompt.dynamicContext;
         const fileMemoryContext = basePrompt.fileMemoryContext;
-        const sentAtTimeZone = opts?.userMessageMetadata?.sentAtTimeZone;
-        const turnGuide = () =>
-            buildTurnGuide({
-                now,
-                sourceZone: typeof sentAtTimeZone === 'string' ? sentAtTimeZone : undefined,
-                toolSearch: !!selectedTools && 'ToolSearch' in selectedTools,
-                acp: provider?.type === 'acp',
-                artifacts: !!threadForAnalysis?.enableArtifacts,
-                workspacePath: turn.workspacePath,
-            });
+        const turnGuide = (framed?: { result?: { prompt: string }; fallback?: string }) => buildTurnGuide(guideRequest(), framed);
         // R7b2: the guide goes here once the catalog is in (toolsInGoFrame).
         const guideAt = systemPrompt.length;
-        if (!toolsInGoFrame) systemPrompt += await turnGuide();
+        if (!toolsInGoFrame) systemPrompt += await turnGuide(goPrompt?.guide);
 
         // === PROCESS SKILL ANALYSIS RESULT (from parallel analysis) ===
         let effectiveSkillIds: string[] = [];
@@ -25493,23 +25593,7 @@ ${memoryList}`;
             console.log('[AutoSkillSelection] Skills for analysis:', skillsForAnalysis.map(s => s.name).join(', '));
             console.log('[AutoSkillSelection] Auto skill selection result:', skillAnalysisResult);
         }
-        // The thread's earlier picks, this turn's analysis, the group-chat and
-        // presentation skills, the project boundary and always-inject skills,
-        // and the <available_skills> text (see turn-skills.ts).
-        const latestUserMessage = [...turn.messages].reverse().find(message => message.role === 'user');
-        const turnSkillsResult = await buildTurnSkills({
-            threadId,
-            workspacePath: turn.workspacePath,
-            hasThread: !!currentThread,
-            auto: useAutoSkillSelection,
-            analysisSkillIds: skillAnalysisResult?.skillIds,
-            presentation: useAutoSkillSelection && shouldEnablePresentationSkill(rawUserTextForAnalysis, latestUserMessage?.parts),
-            threadSkillIds,
-            allow: projectSkillAllow,
-            forceNoTools,
-            acp: provider?.type === 'acp',
-            enabledSkills,
-        });
+        const turnSkillsResult = await buildTurnSkills(turnSkillsRequest, goPrompt?.skills);
         effectiveSkillIds = turnSkillsResult.skillIds;
 
         if (effectiveSkillIds.length > 0) {
@@ -25525,11 +25609,15 @@ ${memoryList}`;
             const mcpSeq = mcpClientManager.goStateSeq();
             const pluginToolSet = getPluginToolsForAISDK();
             const dropSkill = !gateSkillTool({ Skill: true }, skillGate)?.Skill;
-            goTools = await this.goTurnTools(
-                opts,
-                threadId,
-                goTurnToolsFrame({ ...toolKeysRequest, skillRequiredTools }, Object.keys(pluginToolSet), mcpSeq, dropSkill)
+            const toolsSections: Record<string, unknown> = goTurnToolsFrame(
+                { ...toolKeysRequest, skillRequiredTools },
+                Object.keys(pluginToolSet),
+                mcpSeq,
+                dropSkill
             );
+            // R7b3: the guide, whose toolSearch Go reads off this catalog.
+            if (attempt.goDriven === true && GO_TURN_PROMPT_BODY) promptSection(toolsSections, 'guide', () => turnGuideGoBody(guideRequest()));
+            goTools = await this.goTurnTools(opts, threadId, toolsSections);
             const r = goTools?.catalog?.result;
             const go =
                 r && Array.isArray(r.all) && Array.isArray(r.tools) ? { all: r.all as TurnCatalogEntry[], tools: r.tools as string[] } : null;
@@ -25540,7 +25628,11 @@ ${memoryList}`;
                 console.warn('[GoTurnTools] catalog fallback:', goTools.catalog?.fallback);
             }
             selectedTools = go ? await this.resolveTurnCatalog(threadId, { mcpSeq, pluginToolSet, go }) : await this.resolveTurnCatalog(threadId);
-            systemPrompt = systemPrompt.slice(0, guideAt) + (await turnGuide()) + systemPrompt.slice(guideAt);
+            // R7b3: Go's guide when it read the catalog's ToolSearch as this process did.
+            const framedGuide = goTools?.guide;
+            const guideAgrees = !!framedGuide && framedGuide.toolSearch === (!!selectedTools && 'ToolSearch' in selectedTools);
+            if (framedGuide && !guideAgrees) console.warn('[GoTurnTools] guide disagrees with the catalog:', framedGuide.fallback ?? 'toolSearch');
+            systemPrompt = systemPrompt.slice(0, guideAt) + (await turnGuide(guideAgrees ? framedGuide : undefined)) + systemPrompt.slice(guideAt);
         }
         // Skills turned off (cleared, or default "none"): no Skill tool either,
         // or ToolSearch / a by-name call still loads any skill (turn-skill-gate.ts).
@@ -25562,7 +25654,7 @@ ${memoryList}`;
 
         // Telegram, Discord and WeChat turns: the channel's capability text, and
         // the on-demand group/channel directories in the dynamic context.
-        const channelParts = await buildTurnChannel(opts?.source);
+        const channelParts = await buildTurnChannel(opts?.source, goPrompt?.channel);
         systemPrompt += channelParts.system;
         dynamicContext += channelParts.dynamic;
 
@@ -25574,7 +25666,7 @@ ${memoryList}`;
         // collaborators (delegation preference), defaults and boundary — every
         // thread of the project carries it. Empty for cardless projects.
         try {
-            const projectContext = await buildProjectContext(threadId);
+            const projectContext = await buildProjectContext(threadId, goPrompt?.project);
             if (projectContext) systemPrompt = `${systemPrompt}\n\n${projectContext}`;
         } catch (cardErr) {
             console.warn('[ProjectCard] context render failed:', cardErr instanceof Error ? cardErr.message : cardErr);
@@ -25590,7 +25682,7 @@ ${memoryList}`;
                 }
                 return [];
             };
-            const referencedObjects = await buildTurnReferencedObjectsContext(threadId, turn.messages, pinnedRefs);
+            const referencedObjects = await buildTurnReferencedObjectsContext(threadId, turn.messages, pinnedRefs, goPrompt?.refs);
             if (referencedObjects) {
                 systemPrompt = `${systemPrompt}\n\n${referencedObjects}`;
                 rearview.visit(`turn:${threadId}`, 'reference');

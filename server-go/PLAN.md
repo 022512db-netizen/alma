@@ -16041,3 +16041,63 @@ mode on mac1 and on WSL.
 
   Next: R7b3 (the prompt body: `turn/skills`, `turn/refs`, `turn/prompt`,
   `turn/project`, `turn/guide`).
+- **R7b3 done (2026-11-21, Node 5f5174eeb): the prompt body in one frame.**
+  A Go-driven turn asks Go for its prompt body in one `turn_prompt` frame
+  on the bridge socket (`threads/turnprompt.go`,
+  `server/turnprompt_frame.go`), sent once the analyses are in: the
+  sections `prompt` (`turnprompt.Bridge`), `skills`, `guide` (only when
+  the tools are not framed), `channel` (only for a channel source),
+  `project` and `refs`, each with the body its old route took. Go runs
+  each section's old handler in process and answers `turn_prompt_done`
+  with a result or a fallback for each. When the tools are framed
+  (R7b2), the guide rides in `turn_tools` instead: Go reads ToolSearch off
+  its own catalog answer and answers `guide: {result, toolSearch}`; Node
+  takes it only when that toolSearch equals its catalog's, else it asks
+  the old route. A fallback runs Node's own reading, as before. The five
+  routes are 0 in go mode. Node env `ALMA_GO_TURN_PROMPT_BODY` (read
+  once); kill switch `ALMA_NODE_GEN_PROMPT_BODY=1` (also off under OWNER
+  and REGISTRY). Golden `contract/testdata/r7b-prompt.golden.txt`
+  (`TestCtTurnPromptBody`: a project thread with a card and config, a
+  pick skill and an always-inject one, a message reference and a snippet
+  pin; turns with no source, telegram-group and discord; each turn's
+  system text from TOOL DISCOVERY to `</referenced_objects>`, line by
+  line, plus digests and offsets). Recorded twice in node mode with
+  identical results; byte-identical in go mode. Sabotage (the guide's
+  `toolSearch` flipped in the body Go builds) fails it.
+
+  Found on the way: `/turn/skills` answered `null` for an empty list
+  (a Go nil slice), and Node read `.length` off it. The HTTP path hid it
+  (the throw was inside its try, so Node fell back); the frame did not.
+  `skills.ServeTurn` now answers `[]`.
+
+  Wide set (WSL; R7b2's set plus TestTurnProject, TestTurnRefs,
+  TestTurnBasePrompt, TestTurnGuide):
+  - go ×3: 102/102, 379 turns' prompt bodies in Go, 0 fallbacks;
+  - go-proxy: 101/101;
+  - the kill switch: 101/102, the known TestCtTurnTimeClues "prose" flake;
+    none in Go, the five routes 1895;
+  - OWNER: 102/102;
+  - DISAGREES: 0 everywhere.
+
+  Bridge calls:
+  - Node→Go in go mode: 3785–3801, against 5681 under the kill switch on the
+    same set (5530–5543 after R7b2 on its smaller set).
+  - Go→Node: 607–609, the same as the kill switch (608).
+
+  That run still showed one `turn/guide` call in go mode: a project whose
+  allow-list drops tools. Go read ToolSearch off the catalog's whole list,
+  but Node's tools are the catalog's `tools` (after the boundary), so Node
+  saw a disagreement and asked the route. Go now reads `tools`. After the
+  fix: go mode 102/102 (mac2; the five routes 0, Node→Go 3807, Go→Node
+  603) and the prompt goldens with 0 fallbacks and
+  no `turn/guide`; the sabotage still fails. vet, -race on
+  turns/nodebridge/threads/server/turnkeys/skills, vitest and tsc (146)
+  are green.
+
+  Left for R7b4 (one Go prepare): a go-mode turn still makes these
+  Node→Go calls while it prepares: `turn/snapshot`, `title/schedule`, and
+  `rearview-node` twice. The `toolDefinitionTokens` estimate and the tool
+  objects (`/turn/tool` by name) are still Node's. After the turn,
+  `rearview-node`, `title/schedule`, `goal-node`, `recipes-node`,
+  `crystal-node`, `thread-briefs-node` and `personal-node` are effects,
+  outside prepare. R7b5 (the `plugins_touch_turn` gate) follows R7b4.

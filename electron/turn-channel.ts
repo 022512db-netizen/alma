@@ -54,8 +54,23 @@ export function useGoTurnChannel(base: string, secret: string): void {
 
 const CHANNEL_SOURCES = new Set(['telegram', 'telegram-group', 'discord', 'weixin']);
 
-export async function buildTurnChannel(source: string | undefined): Promise<TurnChannelParts> {
+/** request build R7b3: what /turn/channel takes, or null when there is no channel or Go does not build it. */
+export function turnChannelGoBody(source: string | undefined): Record<string, unknown> | null {
+    if (!goServer || !source || !CHANNEL_SOURCES.has(source)) return null;
+    return { source };
+}
+
+/** framed: Go's answer in a turn_prompt frame (R7b3), in place of the route. */
+export async function buildTurnChannel(
+    source: string | undefined,
+    framed?: { result?: TurnChannelParts; fallback?: string }
+): Promise<TurnChannelParts> {
     if (!source || !CHANNEL_SOURCES.has(source)) return { system: '', dynamic: '' };
+    if (framed) {
+        if (framed.result) return framed.result;
+        console.warn('[GoTurnChannel] fallback:', framed.fallback);
+        return turnChannel(source, os.homedir());
+    }
     const server = goServer;
     if (server) {
         try {

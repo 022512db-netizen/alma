@@ -380,12 +380,22 @@ export function useGoTurnProject(base: string, secret: string): void {
     goTurnProject = base && secret ? { base, secret } : null;
 }
 
+/** request build R7b3: what /turn/project takes, or null when Go does not render the block. */
+export function projectContextGoBody(threadId: string): Record<string, unknown> | null {
+    return goTurnProject ? { threadId } : null;
+}
+
 /**
  * renderProjectContext through the Go server: POST /__alma_go/turn/project
  * answers {"result": text} or {"fallback": reason}; on a fallback (or a
  * failed request) this process renders it.
  */
-export async function buildProjectContext(threadId: string): Promise<string> {
+export async function buildProjectContext(threadId: string, framed?: { result?: string; fallback?: string }): Promise<string> {
+    if (framed) {
+        if (typeof framed.result === 'string') return framed.result;
+        console.warn('[GoTurnProject] fallback:', framed.fallback);
+        return renderProjectContext(threadId);
+    }
     const server = goTurnProject;
     if (server) {
         try {

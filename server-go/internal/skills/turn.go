@@ -424,6 +424,13 @@ func (s *Service) ServeTurn(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]string{"fallback": errTurnNode.Error()})
 		return
 	}
+	// Node's own reading always answers arrays; a nil slice would be null,
+	// and Node reads .length off each list.
+	for _, l := range []*[]string{&res.SkillIDs, &res.Names, &res.AlwaysInject, &res.RequiredTools} {
+		if *l == nil {
+			*l = []string{}
+		}
+	}
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
 	_ = enc.Encode(map[string]any{"result": res})

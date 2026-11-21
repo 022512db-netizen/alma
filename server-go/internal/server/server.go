@@ -325,6 +325,8 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = threads.TurnAnalysesChildEnv(cfg.Child.Env, s.goTurns)
 	// request build R7b2: a Go turn's tool catalog and keys are asked of Go in one frame.
 	cfg.Child.Env = turnkeys.FrameChildEnv(cfg.Child.Env, s.goTurns)
+	// request build R7b3: a Go turn's prompt body is asked of Go in one frame.
+	cfg.Child.Env = threads.TurnPromptChildEnv(cfg.Child.Env, s.goTurns)
 	cfg.Child.Env = turns.AttemptCompletionInRunnerChildEnv(cfg.Child.Env, s.goTurns)
 	cfg.Child.Env = acpChildEnv(cfg.Child.Env, s.Registry, s.goTurns, cfg.PublicPort) // B102
 	cfg.Child.Env = subagentChildEnv(cfg.Child.Env, s.goTurns, cfg.PublicPort)
@@ -1135,10 +1137,18 @@ func New(cfg Config) *Server {
 		s.Threads.Analyses = an
 	}
 	if s.Threads != nil && s.goTurns && s.turnTools != nil && turnkeys.FrameEnabled() { // request build R7b2
+		promptBody := threads.TurnPromptEnabled()
 		s.Threads.Tools = func(ctx context.Context, threadID string, in *jsonx.Object) *jsonx.Object {
 			s.openDB()
-			return s.turnTools.Frame(ctx, threadID, in)
+			out := s.turnTools.Frame(ctx, threadID, in)
+			if promptBody { // request build R7b3: the guide rides in turn_tools
+				s.turnToolsGuide(ctx, in, out)
+			}
+			return out
 		}
+	}
+	if s.Threads != nil && s.goTurns && threads.TurnPromptEnabled() { // request build R7b3
+		s.Threads.Prompt = s.turnPrompt
 	}
 	(&dataexport.Service{DB: s.DB, MemoryReady: memReady.Ready}).Register(r)
 	dataimport.Register(r, s.DB)

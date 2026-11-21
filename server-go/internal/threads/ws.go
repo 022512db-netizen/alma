@@ -95,6 +95,9 @@ type Service struct {
 	// Tools answers a Go turn's turn_tools (R7b2, turntools.go); nil =
 	// a fallback, Node resolves them.
 	Tools TurnToolsFunc
+	// Prompt answers a Go turn's turn_prompt (R7b3, turnprompt.go); nil =
+	// each section is a fallback, Node builds it.
+	Prompt TurnToolsFunc
 
 	nextID atomic.Uint64
 	mu     sync.Mutex
@@ -374,6 +377,9 @@ func (s *Service) onUpstream(msg []byte) bool {
 		return true
 	case "turn_tools":
 		s.onTurnTools(msg) // R7b2 (turntools.go)
+		return true
+	case "turn_prompt":
+		s.onTurnPrompt(msg) // R7b3 (turnprompt.go)
 		return true
 	case "compact_turnstart":
 		s.onCompactTurnStart(msg) // C5 (compactturnstart.go)

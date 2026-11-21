@@ -166,24 +166,38 @@ export function useGoTurnRefs(base: string, secret: string): void {
  * {"result": text} or {"fallback": reason}; on a fallback (or a failed
  * request) this process builds it.
  */
+/** request build R7b3: what /turn/refs takes, or null when Go does not build the block. */
+export function turnRefsGoBody(threadId: string, messages: UIMessage[]): Record<string, unknown> | null {
+    if (!goTurnRefs) return null;
+    const slim = messages.map(m => ({
+        role: m.role,
+        parts: Array.isArray(m.parts)
+            ? m.parts.filter(p => p && typeof p === 'object' && p.type === 'text').map(p => ({ type: 'text', text: (p as { text?: unknown }).text }))
+            : null,
+    }));
+    return { threadId, messages: slim };
+}
+
+/** framed: Go's answer in a turn_prompt frame (R7b3), in place of the route. */
 export async function buildTurnReferencedObjectsContext(
     threadId: string,
     messages: UIMessage[],
-    pins: () => Array<{ uri: string; label: string }>
+    pins: () => Array<{ uri: string; label: string }>,
+    framed?: { result?: string; fallback?: string }
 ): Promise<string> {
+    if (framed) {
+        if (typeof framed.result === 'string') return framed.result;
+        console.warn('[GoTurnRefs] fallback:', framed.fallback);
+        return buildReferencedObjectsContext(messages, { threadId }, pins());
+    }
     const server = goTurnRefs;
     if (server) {
         try {
-            const slim = messages.map(m => ({
-                role: m.role,
-                parts: Array.isArray(m.parts)
-                    ? m.parts.filter(p => p && typeof p === 'object' && p.type === 'text').map(p => ({ type: 'text', text: (p as { text?: unknown }).text }))
-                    : null,
-            }));
+            const body = turnRefsGoBody(threadId, messages);
             const res = await fetch(server.base + '/__alma_go/turn/refs', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': server.secret },
-                body: JSON.stringify({ threadId, messages: slim }),
+                body: JSON.stringify(body),
             });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const out = (await res.json()) as { result?: string; fallback?: string };

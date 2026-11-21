@@ -21,7 +21,7 @@ export interface TurnGuideRequest {
     toolSearch: boolean;
     acp: boolean;
     artifacts: boolean;
-    workspacePath?: string;
+    workspacePath?: string | null;
 }
 
 let goServer: { base: string; secret: string } | null = null;
@@ -30,24 +30,37 @@ export function useGoTurnGuide(base: string, secret: string): void {
     goServer = base && secret ? { base, secret } : null;
 }
 
-export async function buildTurnGuide(req: TurnGuideRequest): Promise<string> {
+/** request build R7b3: what /turn/guide takes, or null when Go does not build the guide. */
+export function turnGuideGoBody(req: TurnGuideRequest): Record<string, unknown> | null {
+    if (!goServer) return null;
+    return {
+        nowMs: req.now.getTime(),
+        // naturalDateRange's default zone, which only Intl knows.
+        timeZone: req.sourceZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+        toolSearch: req.toolSearch,
+        acp: req.acp,
+        artifacts: req.artifacts,
+        workspacePath: req.workspacePath || '',
+    };
+}
+
+/** framed: Go's answer in a turn_prompt or turn_tools frame (R7b3), in place of the route. */
+export async function buildTurnGuide(req: TurnGuideRequest, framed?: { result?: { prompt: string }; fallback?: string }): Promise<string> {
     if (req.acp) console.log('Injected ACP workspace/preview guidance into system prompt');
     else if (req.artifacts) console.log('Injected artifacts mode guidance into system prompt');
+    if (framed) {
+        if (framed.result) return framed.result.prompt;
+        console.warn('[GoTurnGuide] fallback:', framed.fallback);
+        return timeCluePrompt(req.now, req.sourceZone) + turnGuidance(req);
+    }
     const server = goServer;
     if (server) {
         try {
+            const body = turnGuideGoBody(req);
             const res = await fetch(server.base + '/__alma_go/turn/guide', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': server.secret },
-                body: JSON.stringify({
-                    nowMs: req.now.getTime(),
-                    // naturalDateRange's default zone, which only Intl knows.
-                    timeZone: req.sourceZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
-                    toolSearch: req.toolSearch,
-                    acp: req.acp,
-                    artifacts: req.artifacts,
-                    workspacePath: req.workspacePath || '',
-                }),
+                body: JSON.stringify(body),
             });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const out = (await res.json()) as { result?: { prompt: string }; fallback?: string };
