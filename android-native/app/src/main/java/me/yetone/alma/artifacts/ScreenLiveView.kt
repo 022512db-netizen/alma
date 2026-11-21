@@ -806,6 +806,7 @@ fun ScreenStage(
                     viewport = viewport,
                     longPress = true,
                     tapDrag = true,
+                    mouse = true,
                     onEvent = { event ->
                         when (event) {
                             is PageTouchSurface.Event.Tap -> {
@@ -818,6 +819,10 @@ fun ScreenStage(
                             is PageTouchSurface.Event.SelectStart -> live.selectStart(event.at)
                             is PageTouchSurface.Event.SelectMove -> live.selectMove(event.at)
                             is PageTouchSurface.Event.SelectEnd -> live.selectEnd(event.at)
+                            is PageTouchSurface.Event.MouseMove -> live.selectMove(event.at)
+                            is PageTouchSurface.Event.MouseDown -> live.mouseDown(event.at)
+                            is PageTouchSurface.Event.MouseUp -> live.selectEnd(event.at)
+                            is PageTouchSurface.Event.MouseRight -> live.rightClick(event.at)
                         }
                     },
                     // The touch view covers the box, not the magnified page:

@@ -1110,6 +1110,15 @@ class ScreenLiveModel(private val app: AppModel) {
 
     fun selectMove(at: Offset) = moveCursor(at - cursor)
 
+    /** A mouse's left button down at `at`; the Mac counts double clicks. */
+    fun mouseDown(at: Offset) {
+        moveJob?.cancel()
+        moveJob = null
+        cursorAt = at
+        val (x, y) = fraction(at) ?: return
+        send(JsonValue.of("type" to "pointer", "action" to "down", "x" to x, "y" to y))
+    }
+
     fun selectEnd(at: Offset) {
         cursorAt = at
         moveJob?.cancel()

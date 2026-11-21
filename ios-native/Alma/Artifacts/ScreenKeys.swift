@@ -135,7 +135,7 @@ enum RemoteKeyMap {
         if f.contains(.shift) { mods.insert(.shift) }
         // Caps Lock on the iPad's keyboard: letters come out capital.
         if f.contains(.alphaShift), name.count == 1, name.first?.isLetter == true { mods.insert(.shift) }
-        return join(name, adding: mods)
+        return substitute(join(name, adding: mods))
     }
 
     static func name(for code: UIKeyboardHIDUsage) -> String? {
@@ -223,6 +223,14 @@ extension RemoteKeyMap {
                 out.append(command)
             }
         }
+        // The stand-ins, titled so the iPad's hold-⌘ sheet shows them.
+        let titled: [(String, UIKeyModifierFlags)] = [("\t", .alternate), ("\t", [.alternate, .shift]), (" ", [.command, .control])]
+        for ((input, flags), sub) in zip(titled, substitutes) {
+            if let i = out.firstIndex(where: { $0.input == input && $0.modifierFlags == flags }) { out.remove(at: i) }
+            let command = UIKeyCommand(title: sub.title, action: action, input: input, modifierFlags: flags)
+            command.wantsPriorityOverSystemBehavior = true
+            out.append(command)
+        }
         return out
     }
 
@@ -253,7 +261,20 @@ extension RemoteKeyMap {
         if f.contains(.control) { mods.insert(.ctrl) }
         if f.contains(.alternate) { mods.insert(.opt) }
         if f.contains(.shift) { mods.insert(.shift) }
-        return join(name, adding: mods)
+        return substitute(join(name, adding: mods))
+    }
+
+    /// Shortcuts iPadOS keeps for itself whatever an app asks (⌘Tab is its
+    /// app switcher, ⌘Space its search), sent from a neighbour the Mac
+    /// rarely needs. Holding ⌘ on the iPad lists them.
+    static let substitutes: [(from: String, to: String, title: String)] = [
+        ("opt+Tab", "cmd+Tab", "Mac ⌘Tab (switch apps)"),
+        ("opt+shift+Tab", "cmd+shift+Tab", "Mac ⌘⇧Tab"),
+        ("cmd+ctrl+space", "cmd+space", "Mac ⌘Space (Spotlight)"),
+    ]
+
+    static func substitute(_ combo: String) -> String {
+        substitutes.first { $0.from == combo }?.to ?? combo
     }
 }
 

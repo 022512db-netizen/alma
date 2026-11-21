@@ -153,8 +153,19 @@ object RemoteKeyMap {
         if (e.isAltPressed) mods += ScreenModifier.Opt
         if (e.isShiftPressed) mods += ScreenModifier.Shift
         if (e.isCapsLockOn && name.length == 1 && name[0].isLetter()) mods += ScreenModifier.Shift
-        return join(name, mods)
+        return substitute(join(name, mods))
     }
+
+    /** Shortcuts the tablet keeps for itself (app switching, search, the
+     *  input language), sent from a neighbour the Mac rarely needs — the
+     *  same stand-ins as on the iPad. */
+    private val substitutes = mapOf(
+        "opt+Tab" to "cmd+Tab",
+        "opt+shift+Tab" to "cmd+shift+Tab",
+        "cmd+ctrl+space" to "cmd+space",
+    )
+
+    fun substitute(combo: String): String = substitutes[combo] ?: combo
 
     fun name(code: Int): String? = when (code) {
         in AKeyEvent.KEYCODE_A..AKeyEvent.KEYCODE_Z -> ('a' + (code - AKeyEvent.KEYCODE_A)).toString()

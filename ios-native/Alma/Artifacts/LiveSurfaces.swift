@@ -130,6 +130,10 @@ struct PageTouchSurface: UIViewRepresentable {
     /// Touch: tap, then drag, holds the left button (the Mac screen's
     /// text selection); off, that drag scrolls like any other.
     var tapDrag = false
+    /// A mouse or trackpad on the iPad is the computer's: its pointer
+    /// moves the Mac's as it hovers, its buttons press and drag, its wheel
+    /// scrolls. Off, a click is a tap and a click-drag a finger's drag.
+    var mouse = false
     let onEvent: (Event) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -159,6 +163,22 @@ struct PageTouchSurface: UIViewRepresentable {
         c.holdRecognizer = hold
         c.twoTapRecognizer = twoTap
         c.twoPanRecognizer = twoPan
+        c.fingerRecognizers = [tap, pan, hold, twoTap, twoPan]
+        // Mouse (enabled in `configure`):
+        let button = MouseButtonRecognizer(target: c, action: #selector(Coordinator.mouseButton(_:)))
+        let rightButton = MouseButtonRecognizer(target: c, action: #selector(Coordinator.mouseButton(_:)))
+        rightButton.secondary = true
+        let hover = UIHoverGestureRecognizer(target: c, action: #selector(Coordinator.hover(_:)))
+        let wheel = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.wheel(_:)))
+        wheel.allowedScrollTypesMask = .all
+        wheel.allowedTouchTypes = []
+        for g in [button, rightButton, hover, wheel] {
+            g.delegate = c
+            g.cancelsTouchesInView = false
+            v.addGestureRecognizer(g)
+        }
+        c.mouseRecognizers = [button, rightButton, hover, wheel]
+        v.addInteraction(UIPointerInteraction(delegate: c))
         return v
     }
 
@@ -172,6 +192,7 @@ struct PageTouchSurface: UIViewRepresentable {
         c.onEvent = onEvent
         c.pointer = pointer
         c.tapDrag = tapDrag
+        c.mouse = mouse
         c.configure(longPress: longPress)
     }
 
@@ -184,6 +205,11 @@ struct PageTouchSurface: UIViewRepresentable {
         var onEvent: (Event) -> Void = { _ in }
         var pointer: (() -> CGPoint)?
         var tapDrag = false
+        var mouse = false
+        var fingerRecognizers: [UIGestureRecognizer] = []
+        var mouseRecognizers: [UIGestureRecognizer] = []
+        /// Where the iPad's own pointer last was over the page.
+        private var mouseAt: CGPoint?
         private var trackpad: Bool { pointer != nil }
 
         weak var tapRecognizer: UITapGestureRecognizer?
@@ -291,6 +317,55 @@ struct PageTouchSurface: UIViewRepresentable {
             if trackpad {
                 selectArmed = false
                 lastTapAt = 0
+            }
+            // With a mouse of its own, fingers get the fingers' gestures
+            // and the pointer gets the mouse's.
+            let fingers: [NSNumber] = mouse
+                ? [UITouch.TouchType.direct, .pencil].map { NSNumber(value: $0.rawValue) }
+                : [UITouch.TouchType.direct, .pencil, .indirectPointer].map { NSNumber(value: $0.rawValue) }
+            for g in fingerRecognizers where g.allowedTouchTypes != fingers { g.allowedTouchTypes = fingers }
+            for g in mouseRecognizers { g.isEnabled = mouse }
+        }
+
+        // MARK: Mouse
+
+        @objc func mouseButton(_ g: MouseButtonRecognizer) {
+            let p = pagePoint(g.location(in: g.view))
+            switch g.state {
+            case .began:
+                mouseAt = p
+                if g.secondary { onEvent(.secondaryTap(p)) } else { onEvent(.press(p)) }
+            case .changed:
+                guard !g.secondary else { return }
+                edgeFollow(g.location(in: g.view))
+                onEvent(.move(p))
+            case .ended, .cancelled, .failed:
+                if !g.secondary { onEvent(.release(p)) }
+            default: break
+            }
+        }
+
+        @objc func hover(_ g: UIHoverGestureRecognizer) {
+            guard g.state == .began || g.state == .changed else { return }
+            let p = pagePoint(g.location(in: g.view))
+            mouseAt = p
+            onEvent(.move(p))
+        }
+
+        private var lastWheel: CGPoint = .zero
+        @objc func wheel(_ g: UIPanGestureRecognizer) {
+            let t = g.translation(in: g.view)
+            switch g.state {
+            case .began:
+                lastWheel = t
+            case .changed:
+                let d = CGSize(width: t.x - lastWheel.x, height: t.y - lastWheel.y)
+                lastWheel = t
+                let s = zoom.wrappedValue.scale
+                let at = mouseAt ?? pagePoint(g.location(in: g.view))
+                onEvent(.scroll(at: at, by: CGVector(dx: -d.width / s * pageScale, dy: -d.height / s * pageScale)))
+            default:
+                lastWheel = .zero
             }
         }
 
@@ -626,5 +701,57 @@ struct PageTouchSurface: UIViewRepresentable {
         /// page dragged the whole sheet up and down along with it.
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { other.view === g.view }
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool { other.view !== g.view }
+    }
+}
+
+extension PageTouchSurface.Coordinator: UIPointerInteractionDelegate {
+    /// Over the computer's screen the Mac's own pointer is the one in the
+    /// picture; the iPad's is hidden so there is one, not two.
+    func pointerInteraction(_ interaction: UIPointerInteraction, styleFor region: UIPointerRegion) -> UIPointerStyle? {
+        mouse ? .hidden() : nil
+    }
+}
+
+/// A mouse button held on the page (the primary one, or `secondary`):
+/// began on the press, changed as the pointer drags, ended on the
+/// release. Only a pointer's touches; fingers go to the finger gestures.
+final class MouseButtonRecognizer: UIGestureRecognizer {
+    var secondary = false
+    private var touch: UITouch?
+
+    override init(target: Any?, action: Selector?) {
+        super.init(target: target, action: action)
+        allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirectPointer.rawValue)]
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        let mask = event.buttonMask
+        let mine = secondary ? mask.contains(.secondary) : (mask.isEmpty || mask.contains(.primary))
+        guard touch == nil, mine, let t = touches.first else {
+            touches.forEach { ignore($0, for: event) }
+            return
+        }
+        touch = t
+        state = .began
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let touch, touches.contains(touch) else { return }
+        state = .changed
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let touch, touches.contains(touch) else { return }
+        state = .ended
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let touch, touches.contains(touch) else { return }
+        state = .cancelled
+    }
+
+    override func reset() {
+        super.reset()
+        touch = nil
     }
 }

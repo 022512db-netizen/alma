@@ -25,6 +25,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.IntSize
@@ -165,6 +171,15 @@ object PageTouchSurface {
         data class SelectMove(val at: Offset) : Event()
         /** …and lets go where it lifts. */
         data class SelectEnd(val at: Offset) : Event()
+        /** A mouse (`mouse`): the pointer over the page, button up or
+         *  dragging… */
+        data class MouseMove(val at: Offset) : Event()
+        /** …its left button down… */
+        data class MouseDown(val at: Offset) : Event()
+        /** …and up… */
+        data class MouseUp(val at: Offset) : Event()
+        /** …its right button. */
+        data class MouseRight(val at: Offset) : Event()
     }
 
     /** Taps this close in time and place are one place to the Mac. */
@@ -200,6 +215,10 @@ fun PageTouchSurface(
     /** Tap, then drag, holds the left button (the Mac screen's text
      *  selection); off, that drag scrolls like any other. */
     tapDrag: Boolean = false,
+    /** A mouse is the computer's: its pointer moves the Mac's as it
+     *  hovers, its buttons press and drag, its wheel scrolls. Off, a click
+     *  is a tap and a click-drag a finger's drag. */
+    mouse: Boolean = false,
     onEvent: (PageTouchSurface.Event) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -217,7 +236,7 @@ fun PageTouchSurface(
     val slop = LocalViewConfiguration.current.touchSlop
 
     Box(
-        modifier.pointerInput(longPress, tapDrag) {
+        modifier.then(if (mouse) Modifier.mouseInput(sizeS, pageS, viewportS, zoomS, onEventS) else Modifier).pointerInput(longPress, tapDrag, mouse) {
             val density = this.density
             awaitEachGesture {
                 // The zoom as this gesture last set it: the parent's state
@@ -256,6 +275,11 @@ fun PageTouchSurface(
 
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 down.consume()
+                if (mouse && down.type == PointerType.Mouse) {
+                    // The mouse's own handler has it; wait for the buttons to lift.
+                    while (awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }) Unit
+                    return@awaitEachGesture
+                }
                 val start = down.position / density
                 val tapAgain = down.uptimeMillis - lastTap.at < PageTouchSurface.tapAgainMillis &&
                     (start - lastTap.box).getDistance() < PageTouchSurface.tapAgainDistance
@@ -390,4 +414,56 @@ private class LastTap {
     var at = 0L
     var box = Offset.Zero
     var page = Offset.Zero
+}
+
+/** A mouse over the page (PageTouchSurface's `mouse`): hover, buttons and
+ *  wheel as the Mac's mouse, in page points. The iPad hides its own
+ *  pointer here the same way: the Mac's is in the picture. */
+private fun Modifier.mouseInput(
+    sizeS: androidx.compose.runtime.State<Size>,
+    pageS: androidx.compose.runtime.State<Size>,
+    viewportS: androidx.compose.runtime.State<Size>,
+    zoomS: androidx.compose.runtime.State<PageZoom>,
+    onEventS: androidx.compose.runtime.State<(PageTouchSurface.Event) -> Unit>,
+): Modifier = this.pointerHoverIcon(PointerIcon(android.view.PointerIcon.TYPE_NULL)).pointerInput(Unit) {
+    var left = false
+    awaitPointerEventScope {
+        while (true) {
+            val e = awaitPointerEvent(PointerEventPass.Initial)
+            val ch = e.changes.firstOrNull() ?: continue
+            if (ch.type != PointerType.Mouse) continue
+            val size = sizeS.value
+            val viewport = viewportS.value
+            val z = zoomS.value
+            val pageScale = if (size.width > 0 && pageS.value.width > 0) pageS.value.width / size.width else 1f
+            val p = ch.position / density
+            val at = Offset(
+                ((p.x.coerceIn(0f, viewport.width) - z.offset.x) / z.scale).coerceIn(0f, max(0f, size.width)) * pageScale,
+                ((p.y.coerceIn(0f, viewport.height) - z.offset.y) / z.scale).coerceIn(0f, max(0f, size.height)) * pageScale,
+            )
+            val send = onEventS.value
+            when (e.type) {
+                PointerEventType.Press -> {
+                    if (e.buttons.isSecondaryPressed) {
+                        send(PageTouchSurface.Event.MouseRight(at))
+                    } else if (e.buttons.isPrimaryPressed && !left) {
+                        left = true
+                        send(PageTouchSurface.Event.MouseDown(at))
+                    }
+                }
+                PointerEventType.Release -> if (left && !e.buttons.isPrimaryPressed) {
+                    left = false
+                    send(PageTouchSurface.Event.MouseUp(at))
+                }
+                PointerEventType.Move, PointerEventType.Enter -> send(PageTouchSurface.Event.MouseMove(at))
+                PointerEventType.Scroll -> {
+                    // A wheel notch is one unit; about three lines of text.
+                    val d = ch.scrollDelta * 48f
+                    send(PageTouchSurface.Event.Scroll(at, Offset(d.x / z.scale * pageScale, d.y / z.scale * pageScale)))
+                }
+                else -> {}
+            }
+            e.changes.forEach { it.consume() }
+        }
+    }
 }

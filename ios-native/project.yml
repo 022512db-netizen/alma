@@ -111,6 +111,10 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         UIUserInterfaceStyle: Automatic
+        # A mouse or trackpad on the iPad reports as one (pointer touches,
+        # buttons, wheel), not as a finger: the Mac screen uses it as the
+        # Mac's mouse.
+        UIApplicationSupportsIndirectInputEvents: true
         # Terminal faces (Nerd Font Mono builds, regular + bold).
         UIAppFonts:
           - JetBrainsMonoNerdFontMono-Regular.ttf

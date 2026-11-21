@@ -933,7 +933,7 @@ struct ScreenStage: View {
                         .frame(width: fit.width * zoom.scale, height: fit.height * zoom.scale)
                         .offset(x: zoom.offset.width, y: zoom.offset.height)
                     PageTouchSurface(size: fit, pageSize: live.displaySize, zoom: $zoom, viewport: viewport, covered: g.covered, longPress: true,
-                                     pointer: live.mouseMode ? { live.cursor } : nil, tapDrag: true) { event in
+                                     pointer: live.mouseMode ? { live.cursor } : nil, tapDrag: true, mouse: true) { event in
                         switch event {
                         case .tap(let p):
                             Haptics.impact(.light)
