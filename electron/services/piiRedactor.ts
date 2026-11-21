@@ -12,7 +12,7 @@
 // Bump this when patterns are added / changed so we can re-redact on upgrade.
 export const PII_PATTERN_VERSION = 1;
 
-export type PiiKind = 'API_KEY' | 'JWT' | 'BEARER_TOKEN' | 'CREDIT_CARD' | 'SSN' | 'PRIVATE_KEY' | 'PASSWORD';
+export type PiiKind = 'API_KEY' | 'JWT' | 'BEARER_TOKEN' | 'CREDIT_CARD' | 'SSN' | 'PRIVATE_KEY' | 'PASSWORD' | 'CUSTOM';
 
 interface PiiPattern {
     kind: PiiKind;
@@ -84,10 +84,55 @@ export interface RedactResult {
     hits: Record<string, number>;
 }
 
-export function redactPII(text: string, opts?: { aggressive?: boolean }): RedactResult {
+/**
+ * compileCustomRules turns the user's own rules (Settings → Activity
+ * Recorder → OCR redaction, one per line) into global regexes. A line that
+ * is not a valid regex is matched as literal text, so a typo never turns a
+ * rule off. Blank lines are skipped.
+ */
+export function compileCustomRules(rules: readonly string[] | undefined): RegExp[] {
+    const out: RegExp[] = [];
+    for (const raw of rules ?? []) {
+        if (typeof raw !== 'string') continue;
+        const rule = raw.trim();
+        if (!rule) continue;
+        try {
+            out.push(new RegExp(rule, 'gu'));
+        } catch {
+            out.push(new RegExp(rule.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gu'));
+        }
+    }
+    return out;
+}
+
+export function redactPII(text: string, opts?: { aggressive?: boolean; customRules?: readonly string[] }): RedactResult {
     const aggressive = opts?.aggressive ?? false;
     const hits: Record<string, number> = {};
     let result = text;
+
+    // The user's own rules first, all matched against the original text: a
+    // phone-number rule must not eat the middle of an ID number another rule
+    // covers. Where matches overlap the one starting first wins, and of
+    // those the longest.
+    const spans: Array<[number, number]> = [];
+    for (const re of compileCustomRules(opts?.customRules)) {
+        for (const m of result.matchAll(re)) {
+            // A rule that matches nothing (e.g. `x*`) must not splice markers between every char.
+            if (m[0] && m.index !== undefined) spans.push([m.index, m.index + m[0].length]);
+        }
+    }
+    if (spans.length) {
+        spans.sort((x, y) => x[0] - y[0] || y[1] - x[1]);
+        let out = '';
+        let at = 0;
+        for (const [start, end] of spans) {
+            if (start < at) continue;
+            out += result.slice(at, start) + '[REDACTED:CUSTOM]';
+            at = end;
+            hits.CUSTOM = (hits.CUSTOM ?? 0) + 1;
+        }
+        result = out + result.slice(at);
+    }
 
     for (const pattern of PATTERNS) {
         if (pattern.aggressive && !aggressive) continue;

@@ -498,6 +498,8 @@ export interface AppSettings {
 
         /** Run OCR on 1 in every N snapshots (1 = every, 5 = every 5th). */
         ocrEveryN?: number;
+        /** The user's own OCR redaction rules, one regex per entry. */
+        ocrRedactRules?: string[];
     };
 }
 

@@ -52,6 +52,8 @@ type activityState struct {
 	langs, apps string
 	langsFocus  bool
 	appsFocus   bool
+	rules       string
+	rulesFocus  bool
 }
 
 // activityDefaults is defaultActivitySettings(), JSON-shaped.
@@ -558,6 +560,22 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 					}
 				})
 			})
+			// The user's own redaction rules, on top of the built-in keys /
+			// tokens / cards (piiRedactor.ts): one regex per line.
+			ui.Column(c.Key("redact")).Margin(13, 0, 0, 0).Children(func() {
+				activityFieldLabel(c, p, T("settings.activityRecorder.ocrRedactLabel", "Redaction rules"))
+				rules := strings.Join(activityList(cfg, "ocrRedactRules"), "\n")
+				if !st.rulesFocus {
+					st.rules = rules
+				}
+				ta := x2TaGrip(c.Key("rules"), p, 52, func() ui.Element { return ui.TextAreaBase(c, &st.rules).Lines(1, 1000).MinHeight(52).Padding(6.5, 9.75) }) // x2_textarea.go
+				g3Field(ta, p, "1[3-9]\\d{9}\n\\d{17}[\\dXx]").Radius(swCardRadius).Font(theme.FontMono).Disabled(!enabled)
+				st.rulesFocus = ta.Focused()
+				if ta.Changed() {
+					a.activityUpdate(map[string]any{"ocrRedactRules": activitySplit(st.rules, activityNewline)})
+				}
+				sDesc(c, p, T("settings.activityRecorder.ocrRedactHint", "One regular expression per line. Matching text is replaced with [REDACTED] before it is saved."), 0).Margin(3.25, 0, 0, 0)
+			})
 		})
 
 		// Privacy: sensitive apps.
@@ -571,10 +589,24 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 			ta := x2TaGrip(c.Key("apps"), p, 52, func() ui.Element { return ui.TextAreaBase(c, &st.apps).Lines(1, 1000).MinHeight(52).Padding(6.5, 9.75) }) // x2_textarea.go
 			g3Field(ta, p, "com.apple.keychainaccess\ncom.apple.Passwords\ncom.bitwarden.desktop").Radius(swCardRadius).
 				Font(theme.FontMono).Margin(6.5, 0, 0, 0).Disabled(!enabled)
+			// Apps dragged from Finder land here as their bundle IDs.
+			if enabled {
+				if files := ta.DroppedFiles(); len(files) > 0 {
+					a.activityAddApps(st, files)
+				}
+				if ta.FileDragOver() {
+					ta.Border(1, p.Ring)
+				}
+			}
 			st.appsFocus = ta.Focused()
 			if ta.Changed() {
 				a.activityUpdate(map[string]any{"sensitiveApps": activitySplit(st.apps, activityNewline)})
 			}
+			ui.Row(c.Key("apps-add")).Margin(6.5, 0, 0, 0).Children(func() {
+				if g3SmallIconButton(c, p, false, siPromptsPlus, 13, T("settings.activityRecorder.addApp", "Add App…"), !enabled).Clicked() {
+					a.activityPickApps(st)
+				}
+			})
 		})
 
 		// Storage quota.

@@ -92,6 +92,12 @@ export interface ActivityRecorderConfig {
     ocrLanguages: string[];
     /** Run OCR on 1 in every N snapshots (1 = every; 5 = 1 in 5). */
     ocrEveryN: number;
+    /**
+     * The user's own redaction rules for OCR text, one regex per entry (a line
+     * that isn't a valid regex is literal text). Applied with the built-in
+     * PII patterns before the text is stored.
+     */
+    ocrRedactRules: string[];
     /** Enable global keyboard/mouse monitor (requires Accessibility permission) */
     enableInputMonitor: boolean;
     /** List of app bundle identifiers that suppress captures while frontmost */
@@ -128,6 +134,7 @@ const DEFAULT_CONFIG: ActivityRecorderConfig = {
     enableOcr: true,
     ocrLanguages: ['en-US', 'zh-Hans', 'zh-Hant', 'ja'],
     ocrEveryN: 3,
+    ocrRedactRules: [],
     enableInputMonitor: true,
     sensitiveApps: [...DEFAULT_SENSITIVE_APPS],
     maxStorageBytes: DEFAULT_ROTATOR_CONFIG.maxTotalBytes,
@@ -1047,7 +1054,7 @@ export class ActivityRecorderService {
                     if (ocrText && ocrText.trim()) {
                         // Strip API keys / JWTs / cards / etc. BEFORE persistence
                         // so secrets never touch disk, embeddings, or analyzer prompts.
-                        const { redacted } = redactPII(ocrText.trim());
+                        const { redacted } = redactPII(ocrText.trim(), { customRules: this.config.ocrRedactRules });
                         this.store.insertOcrFrame({
                             snapshotId: snap.id,
                             sessionId: session.id,
@@ -1597,6 +1604,7 @@ function normalizeConfig(config: ActivityRecorderConfig): ActivityRecorderConfig
         ocrEveryN: Math.max(1, Math.round(config.ocrEveryN || DEFAULT_CONFIG.ocrEveryN)),
         jpegQuality: Math.max(30, Math.min(95, Math.round(config.jpegQuality || DEFAULT_CONFIG.jpegQuality))),
         sensitiveApps: Array.isArray(config.sensitiveApps) ? [...upgradeSensitiveApps(config.sensitiveApps)] : [...DEFAULT_SENSITIVE_APPS],
+        ocrRedactRules: Array.isArray(config.ocrRedactRules) ? config.ocrRedactRules.filter((x): x is string => typeof x === 'string') : [],
     };
 }
 
