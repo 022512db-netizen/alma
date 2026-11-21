@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strconv"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
 )
@@ -98,9 +100,11 @@ func fa6OpenLogs() {
 func Fa6Logs() {
 	dir := fa6UserData()
 	if dir == "" || os.Getenv("ALMA_FA6_NO_LOGFILE") == "1" {
+		mygo.SetNativeLog(fa6NativeLog(""))
 		return
 	}
 	crash := filepath.Join(dir, "main-crash.log")
+	mygo.SetNativeLog(fa6NativeLog(crash))
 	if os.MkdirAll(dir, 0o700) == nil {
 		fa6Rotate(crash)
 		if f, err := os.OpenFile(crash, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
@@ -126,6 +130,27 @@ func Fa6Logs() {
 	}
 	fa6Log = w
 	log.SetOutput(w)
+}
+
+// fa6NativeLog takes what GLib and WebKit log (mygo.SetNativeLog) to the
+// log, and a fatal message to crash as well: GLib aborts right after it,
+// and Go's SIGABRT trace that follows says only where, not why — a failed
+// WebKit spawn's errno (alma-releases#548). The line carries the time,
+// pid and version, which the trace has not.
+func fa6NativeLog(crash string) func(fatal bool, msg string) {
+	version := gb1AppVersion() // now: the call may come with the main thread stuck in a native call
+	return func(fatal bool, msg string) {
+		log.Printf("[native] %s", msg)
+		if !fatal || crash == "" {
+			return
+		}
+		line := time.Now().UTC().Format("2006-01-02T15:04:05.000Z") + " pid=" + strconv.Itoa(os.Getpid()) +
+			" v=" + version + " native fatal: " + msg + "\n"
+		if f, err := os.OpenFile(crash, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
+			_, _ = f.WriteString(line)
+			_ = f.Close()
+		}
+	}
 }
 
 // Fa6LogOutput is where the server's stdout and stderr go: the console of a

@@ -110,6 +110,7 @@ func (b *Backend) Init(h platform.AppHandler, opts platform.AppOptions) error {
 	if err := load(); err != nil {
 		return err
 	}
+	initGLibLog() // glib_log.go: g_error text reaches the app's log before an abort
 	if os.Getenv("WEBKIT_DISABLE_DMABUF_RENDERER") == "" {
 		// Avoid blank windows on setups where WebKitGTK's DMA-BUF renderer
 		// fails (NVIDIA, VMs, containers).
