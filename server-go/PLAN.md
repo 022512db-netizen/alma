@@ -15926,3 +15926,38 @@ mode on mac1 and on WSL.
   vet, -race on turns/nodebridge/threadshttp/threads/server, vitest
   (go-turn-bridge, generation-registry, threadStateLedger, 177) and tsc
   (148) green.
+
+### R7b: where it stands (2026-11-21, Node 387b96e13; no R7b code yet)
+
+- **Baseline for R7b and the `plugins_touch_turn` gate** (WSL, the wide
+  set + Compact* + R7a, go mode, after the R7a follow-up): Go→Node 528
+  calls; Node→Go 6206. By path, the prepare's own Node→Go calls per Go
+  turn (≈349 prepares in the run): `turn/tools` ×2 (catalog, keys),
+  `turn/skills`, `turn/refs`, `turn/prompt`, `turn/project`, `turn/guide`,
+  `memory-retrieval` (8 per turn, ≈2800 of the 6206), plus
+  `skill-analysis` (32, only with auto skill selection), `turn/snapshot`
+  (231), `turn/slug` (159, first turns), `title/schedule` (427). The rest
+  (`rearview-node`, `*-node` hooks, ≈3000) are not the prepare's.
+- **What R7b moves** (map steps 2, 4, 5, 6): the analysis input (last user
+  text, 2-message context, MCP tools for analysis, thread/skill settings,
+  cron gate, skill load + allow-list), the three analyses with their
+  progress broadcasts and 30 s caps, the tool keys/catalog
+  (`selectedTools` → Node's `/turn/tool` must resolve a built-in or MCP
+  tool by name), the prompt body (`buildBasePrompt`, skills, channel text,
+  references, project cards, guide), `toolDefinitionTokens` and the head
+  prompt that R7a's decide input reads. Every computation already has a Go
+  endpoint; what moves is the orchestration (server.ts ≈24900–25460) and
+  its readers. A composed Go prepare removes the 8 calls per turn above;
+  the gate then skips Node's begin + prepare for a turn that no plugin
+  touches (a `plugin:` chat or tool model, a `chat.message.willSend`
+  subscriber, a plugin's tools), which Node answers once per turn or Go
+  reads from a pushed plugin-state snapshot.
+- **Not started in this session**: no sub-slice reached green, so nothing
+  of R7b is pushed. Order to take it in, each behind its own
+  `ALMA_NODE_GEN_*` switch (all off under `ALMA_NODE_GEN_OWNER=1`):
+  R7b1 the analysis input + three analyses in Go (Go runs them before
+  turn_run and hands the results in; Node's prepare reads them instead of
+  calling) → R7b2 tool keys + catalog (by-name tool lookup in `/turn/tool`)
+  → R7b3 prompt body → R7b4 one Go prepare → R7b5 the gate. Goldens to
+  record first (node mode, twice): the analyses' progress broadcasts and
+  the request body with auto tool/skill selection on.
