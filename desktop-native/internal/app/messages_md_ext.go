@@ -33,6 +33,9 @@ func (a *App) msgMdExtras(p *theme.Palette, s *msgUIState) {
 	code["infographic"] = a.msgInfographicBlock(p.Dark)
 	code["strudel"] = a.msgStrudelBlock(p.Dark)
 	code["tidal"] = code["strudel"]
+	for _, l := range []string{"svg", "xml", "html"} { // ms_svgblock.go: an SVG shows as its image
+		code[l] = a.msSvgBlock(p.Dark, code[l])
+	}
 	icon := a.msgLinkIcon(p.MutedForeground, p.Dark) // n1: p.Dark for the favicon plate
 	for _, o := range []struct {
 		o    *markdown.Options
