@@ -324,15 +324,46 @@ export function claudeJobs(configDir: string): ClaudeJob[] {
     return out;
 }
 
-/** The name on the composer's top border (`──── Greeting ⑂ ─`), the last such line on screen; null when none. */
+/**
+ * The name on the composer's top border (`──── Greeting ⑂ ─`), the last such
+ * line on screen; null when none. A long name is cut with "…" and loses the
+ * border's leading rule, or wraps onto a second line (X: liukaybee); both are
+ * read off the border right above the prompt (`❯`).
+ */
 export function claudeBorderTitle(screen: string): string | null {
     let title: string | null = null;
-    for (const line of screen.split('\n')) {
+    const lines = screen.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
         const m = line.match(/^\s*─{3,} (.+?) ─{1,3}\s*$/);
         const name = m?.[1].trim();
-        if (name && !name.includes('─')) title = name;
+        if (name && !name.includes('─')) {
+            title = name;
+            continue;
+        }
+        // The rule's end, with the prompt under it: the name began here, or
+        // on the line before when it wrapped.
+        const end = line.match(/^(.*?) ─{1,3}\s*$/);
+        if (!end || !/^\s*❯/.test(lines[i + 1] ?? '')) continue;
+        let body = end[1];
+        const prev = (lines[i - 1] ?? '').match(/^\s*─{3,} (.+?)\s*$/);
+        if (prev && !/─\s*$/.test(prev[1])) body = prev[1] + ' ' + body;
+        body = body.replace(/^\s*─{3,} /, '').trim();
+        if (body && !body.includes('─')) title = body;
     }
     return title;
+}
+
+/** A name to compare: what a terminal pads between wide characters or wraps over is not part of it. */
+const nameKey = (s: string) => s.replace(/\s+/g, '');
+
+/** Whether a job named `name` is the one the border shows as `title` (cut with "…" when long). */
+function namesJob(name: string | null, title: string): boolean {
+    if (!name) return false;
+    const n = nameKey(name);
+    const t = nameKey(title);
+    if (n === t) return true;
+    return t.endsWith('…') && t.length > 1 && n.startsWith(t.slice(0, -1));
 }
 
 /**
@@ -351,7 +382,9 @@ export function claudeShownSession(
     const parked = jobs.find(j => j.short === file.parkedJobId) ?? null;
     if (title) {
         const here = file.cwd ? samePath(file.cwd) : null;
-        const named = jobs.filter(j => j.name === title && (!here || !j.cwd || samePath(j.cwd) === here));
+        const near = jobs.filter(j => !here || !j.cwd || samePath(j.cwd) === here);
+        const exact = near.filter(j => !!j.name && nameKey(j.name) === nameKey(title));
+        const named = exact.length ? exact : near.filter(j => namesJob(j.name, title));
         const pick = parked && named.includes(parked) ? parked : named.sort((a, b) => b.updatedAt - a.updatedAt)[0];
         if (pick) return pick.sessionId;
     }

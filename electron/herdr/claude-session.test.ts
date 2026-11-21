@@ -107,6 +107,18 @@ describe('the session on screen after /fork (Discord: oreoft)', () => {
         expect(claudeBorderTitle('──────────────\n❯ hi\n──────────────\n')).toBeNull();
     });
 
+    it('reads a long name, cut short or wrapped onto two lines (X: liukaybee)', () => {
+        const name = 'douyin-plan ⑂ ⑂ msg: "抖音退款失败（错误码 22001, logid 20261120171513EDFF01';
+        const cut = ' douyin-plan ⑂ ⑂ msg: "抖音退款失败（错误码 22001, logid… ─\n❯ \n──────────\n';
+        const wrapped = '⏺ done\n────── douyin-plan ⑂ ⑂ msg: "抖 音 退 款 失 败（错 误 码 22001, logid\n20261120171513EDFF01 ─\n❯ \n──────────\n';
+        expect(claudeBorderTitle(cut)).toBe('douyin-plan ⑂ ⑂ msg: "抖音退款失败（错误码 22001, logid…');
+        expect(claudeBorderTitle(wrapped)).toBe('douyin-plan ⑂ ⑂ msg: "抖 音 退 款 失 败（错 误 码 22001, logid 20261120171513EDFF01');
+        expect(claudeBorderTitle('see a ─\nnot the prompt\n')).toBeNull();
+        const long = [job('park1234', 'clear-conversation'), job('fork1234', name), job('else1234', name + ' more', 9, '/work/b')];
+        expect(claudeShownSession(file, long, claudeBorderTitle(cut), has)).toBe('fork1234-0000');
+        expect(claudeShownSession(file, long, claudeBorderTitle(wrapped), has)).toBe('fork1234-0000');
+    });
+
     it('takes the session file as it is until Claude parks its talk', () => {
         expect(claudeShownSession({ ...file, parkedJobId: null }, jobs, 'Greeting ⑂', has)).toBe('orig1234-0000');
     });
