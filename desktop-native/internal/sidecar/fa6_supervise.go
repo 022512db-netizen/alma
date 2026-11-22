@@ -17,6 +17,8 @@ import (
 //   - on Windows it runs in a job object that kills it when the app's last
 //     handle closes (quit, crash, Task Manager), and Stop ends it at once
 //     (os.Interrupt is not supported there: every quit waited 5 s);
+//   - on Linux the kernel sends it SIGTERM when the app dies
+//     (fa6_tie_linux.go);
 //   - on macOS and Linux its pid is kept in userData; a server left by a
 //     crashed app is stopped at the next launch instead of being attached to
 //     as someone else's (it would never be stopped, and can be a version
@@ -37,10 +39,11 @@ func (s *Server) fa6Spawn(l *Launch, opts Options) (<-chan struct{}, error) {
 		return nil, errors.New("alma-server: stopped")
 	}
 	cmd := command(l, s.Port, opts)
-	if err := cmd.Start(); err != nil {
+	done := make(chan struct{})
+	if err := fa6StartTied(cmd, done); err != nil {
+		close(done)
 		return nil, errors.New("start alma-server (" + l.Source + "): " + err.Error())
 	}
-	done := make(chan struct{})
 	s.cmd = cmd
 	s.fa6 = fa6Proc{done: done}
 	s.fa6.job = fa6Contain(cmd.Process.Pid)

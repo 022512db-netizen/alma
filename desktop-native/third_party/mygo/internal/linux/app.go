@@ -62,6 +62,7 @@ type Backend struct {
 	// compositorDecorates reports a Wayland compositor that decorates
 	// windows itself, whose title bar shows no buttons of GTK's (titlebar.go).
 	compositorDecorates bool
+	onWayland           bool // GDK talks to the compositor natively (stallwatch.go)
 	// announceCSD tells a Wayland compositor that a window decorates
 	// itself, so that it draws no title bar (gdk_wayland_window_announce_csd).
 	announceCSD func(window ptr)
@@ -133,6 +134,7 @@ func (b *Backend) Init(h platform.AppHandler, opts platform.AppOptions) error {
 		gTypeCheckInstanceIsA(gdkDisplayGetDefault(), waylandType())
 	b.compositorDecorates = onWayland &&
 		bind(libGDK, &prefersSSD, "gdk_wayland_display_prefers_ssd") && prefersSSD(gdkDisplayGetDefault())
+	b.onWayland = onWayland
 	if onWayland {
 		bind(libGDK, &b.announceCSD, "gdk_wayland_window_announce_csd")
 	}
@@ -143,6 +145,9 @@ func (b *Backend) Init(h platform.AppHandler, opts platform.AppOptions) error {
 func (b *Backend) Run() error {
 	b.running = true
 	gIdleAddFull(0, readyCallback, 0, 0)
+	if b.onWayland {
+		startStallWatch()
+	}
 	gtkMain()
 	b.running = false
 	return nil
