@@ -17608,8 +17608,29 @@ Steps:
         without parts): TestCtTurnPromptBody fails with `mismatch turn
         contexts … at 12`.
         Wide set (mac1): go ×3, go-proxy, kill (ALMA_NODE_GEN_PREPARE=1) and OWNER all 98/98 (go-proxy 97 + 1 skip); DISAGREES 0, VanishGuard 0, mismatch 0. turn contexts 274 agree / 100 not built (92 retry fold, 4 head refs, 2 quick chat); attempt completion 334–336 agree per go run. Bridge, kill vs go: calls 319 / 319–320, go_call 0 / 1282–1286, turn_run 272 / 270–272, generate_response frames 0 / 0.
-      - Not started: presendInGo, the Task template, beginStream,
-        the Node /turn/tool shell, finish/finalize on Go's state, 4.3.
+      - 4.2h, the pre-send wire (done, adopted). `presend`
+        (turnprep/presend.go): presendInGo's decide block (thread, the
+        active path's rows from threadshttp.PresendRows with Node's
+        metadata keys, systemPrompt = the composed head,
+        fixedOverheadTokens = estimateTokensFromText(head) + the tool
+        estimate, the window, `threshold || 80`, `keepRecentMessages ||
+        4`), the archive (~/.config/alma/compaction-archive under the
+        child's HOME, ALMA_COMPACTION_ARCHIVE != '0') and the model
+        string (now sent in the history section as `model`). Borrowed
+        from Node's wire: toolDefinitionTokens (an estimate over the AI
+        SDK tool objects), wireRatio, thrash and the summary block. Not
+        built without a composed head. TestCtTurnPresendCompaction asserts
+        each thread's agreement in go mode. The r7b-prompt golden was
+        re-recorded in node mode for 27a9a3119 (<other_skills>); go and
+        go-proxy match it. Sabotage (overhead one token high):
+        TestCtTurnPresendCompaction fails with `mismatch presend … at 50467`. vitest (bridge + ledger) 156/156, tsc 146.
+        Wide set (mac2): go ×3, kill and OWNER 98/98, go-proxy 97 + 1
+        skip; DISAGREES 0, VanishGuard 0, mismatch 0. presend 360–361
+        agree / 5 not built (head not composed) per go run. Bridge, kill
+        vs go: calls 322 / 319, go_call 0 / 1282–1286, turn_run 270 /
+        271–272, generate_response frames 0 / 0.
+      - Not started: the Task template, beginStream, the Node /turn/tool
+        shell, finish/finalize on Go's state, 4.3.
       What a Go-entered turn still needs from Node, from the code:
       - `begin` composes ~60 turn_run fields beyond the request G7
         built: ~~`nativeTools` (with `nativeToolAllowed`)~~ (4.2b; the

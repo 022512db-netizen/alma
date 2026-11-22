@@ -26099,6 +26099,8 @@ ${memoryList}`;
                     providerId,
                     // G7 step 4.2: Go builds the stream settings (goTurnStreamSettings) from the model.
                     modelId,
+                    // G7 step 4.2h: the turn's model string, as the pre-send wire carries it.
+                    model,
                 };
             }
             goPrompt = await this.goTurnPrompt(opts, threadId, sections);

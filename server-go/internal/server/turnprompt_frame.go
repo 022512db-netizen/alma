@@ -285,6 +285,7 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 	compact := s.turnCompactInputs(ctx, db, str("providerId"), str("modelId"))             // G7 step 4.2d
 	maxOut, maxOutWhy := s.turnMaxOutInputs(ctx, db, str("providerId"), str("modelId"))    // G7 step 4.2f
 	attempt, attemptWhy := s.turnAttemptInputs(ctx, db, str("providerId"), str("modelId")) // G7 step 4.2g
+	presend, presendWhy := s.turnPresendInputs(ctx, db, threadID, str("model"))            // G7 step 4.2h
 	s.prepReqs.Update(id, func(q *turnprep.Request) {
 		q.ThreadID = threadID
 		if err != nil {
@@ -301,6 +302,7 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 		q.RetryOf = str("retryOfMessageId")
 		q.MaxOut, q.MaxOutWhy = maxOut, maxOutWhy
 		q.Attempt, q.AttemptWhy = attempt, attemptWhy
+		q.Presend, q.PresendWhy = presend, presendWhy
 	})
 }
 
@@ -454,6 +456,26 @@ func (s *Server) modelCap(ctx context.Context, row *jsonx.Object, modelID, key s
 		return false, "capabilities: " + err.Error()
 	}
 	return got, ""
+}
+
+// turnPresendInputs (G7 step 4.2h) reads the pre-send wire's inputs: the
+// active path's rows, the turn's model string, and the archive as Node's
+// compactionArchiveRoot() / compactionArchiveEnabled() read them (the
+// child's HOME and ALMA_COMPACTION_ARCHIVE).
+func (s *Server) turnPresendInputs(ctx context.Context, db *sql.DB, threadID, model string) (*turnprep.PresendInputs, string) {
+	if model == "" {
+		return nil, "no model in the history section"
+	}
+	home := s.nodeGetenv("HOME")
+	if home == "" {
+		return nil, "no HOME for the archive root"
+	}
+	rows, err := threadshttp.PresendRows(ctx, db, threadID)
+	if err != nil {
+		return nil, "rows: " + err.Error()
+	}
+	return &turnprep.PresendInputs{Rows: rows, Model: model,
+		ArchiveRoot: turnprep.ArchiveRoot(home), ArchiveEnabled: s.nodeGetenv("ALMA_COMPACTION_ARCHIVE") != "0"}, ""
 }
 
 // turnAttemptInputs (G7 step 4.2g) is prepareTurnRequest's AttemptCompletion

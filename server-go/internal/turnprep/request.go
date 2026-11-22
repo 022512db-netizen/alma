@@ -88,6 +88,9 @@ type Request struct {
 	MemoryContextOK bool
 	Attempt         *jsonx.Object
 	AttemptWhy      string
+	// Presend is the pre-send wire's inputs (presend.go, 4.2h).
+	Presend    *PresendInputs
+	PresendWhy string
 
 	at time.Time
 }
@@ -189,6 +192,9 @@ func Check(q *Request, p *nodebridge.TurnPrepareResponse) []Outcome {
 	}
 	if len(p.AttemptCompletionInGo) > 0 {
 		outs = append(outs, checkAttempt(q, p))
+	}
+	if len(p.PresendInGo) > 0 {
+		outs = append(outs, checkPresend(q, p))
 	}
 	if o, ok := checkSystemCache(p); ok {
 		outs = append(outs, o)

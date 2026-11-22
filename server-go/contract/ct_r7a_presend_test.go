@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 	"testing"
@@ -202,4 +203,13 @@ func TestCtTurnPresendCompaction(t *testing.T) {
 		out[i] = strings.NewReplacer(tidA, "<threadA>", tidU, "<threadU>").Replace(l)
 	}
 	goldenCompare(t, "r7a-presend.golden.txt", out)
+	// G7 step 4.2h: Go builds the pre-send wire and agrees with Node's.
+	if g7PrepareInGo() && os.Getenv("ALMA_NODE_GEN_PRESEND_COMPACT") != "1" {
+		for _, tid := range []string{tidA, tidU} {
+			b27Lines(t, 0, 1, "[GoPrepare] thread "+tid+": presend agrees with Go")
+		}
+		if got := b27Count(t, 0, "[GoPrepare] mismatch presend"); got != 0 {
+			t.Errorf("%d presend mismatch(es)", got)
+		}
+	}
 }
