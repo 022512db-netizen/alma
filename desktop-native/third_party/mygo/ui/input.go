@@ -1675,8 +1675,8 @@ func (e *node) Submitted() bool {
 func (e *node) Dismissed() bool { return e.dismissed }
 
 // scrollbarPress starts dragging the thumb of the scroll container under
-// the pointer when the press is on its scroll bar, or pages toward the
-// press on the bar's track. Hidden bars take no press, as AppKit's
+// the pointer when the press is on its scroll bar's thumb; a classic
+// bar's arrows and track scroll too (classicPress). Hidden bars take no press, as AppKit's
 // overlay scrollers: it goes through to the content under them, as a
 // click on a table's last row under its horizontal bar. The hover this
 // press set does not show them yet, so they are those the last frame
@@ -1692,7 +1692,6 @@ func (rt *engine) scrollbarPress(chain []uint64, x, y float32) bool {
 		ly += s.y
 		g := scrollBars(Rect{s.x, s.y, s.w, s.h}, s.barInset, float32(s.contentW), float32(s.contentH), float32(s.scrollX), float32(s.scrollY), s.flags, s.barWidth, s.rtl, s.barGutter)
 		d := &rt.scrollDrag
-		w, h := float64(s.w), float64(s.h)
 		s.wheel = nil
 		if s.barGutter > 0 && rt.classicPress(s, g, lx, ly) {
 			// alma patch: a classic bar's arrow or track.
@@ -1708,10 +1707,13 @@ func (rt *engine) scrollbarPress(chain []uint64, x, y float32) bool {
 					s.track.glide = nil
 				}
 				d.contentW, d.contentH = s.contentW, s.contentH
-			case ly < g.v.Y:
-				s.scrollTo(s.scrollX, max(0, s.scrollY-h*0.9))
 			default:
-				s.scrollTo(s.scrollX, min(s.contentH-h, s.scrollY+h*0.9))
+				// alma patch: an overlay bar's track off its thumb takes no
+				// press, as AppKit's overlay scrollers: the content runs
+				// under the bar, and a row's trailing button half under it
+				// (the sidebar's ×) paged the list away instead of
+				// pressing (Discord: Been).
+				continue
 			}
 		case g.horizontal && g.hTrack.Contains(lx, ly):
 			switch {
@@ -1721,11 +1723,8 @@ func (rt *engine) scrollbarPress(chain []uint64, x, y float32) bool {
 					s.track.glide = nil
 				}
 				d.contentW, d.contentH = s.contentW, s.contentH
-			case (lx < g.h.X) != s.rtl:
-				// Toward the start.
-				s.scrollTo(max(0, s.scrollX-w*0.9), s.scrollY)
 			default:
-				s.scrollTo(min(s.contentW-w, s.scrollX+w*0.9), s.scrollY)
+				continue // as the vertical track (alma patch)
 			}
 		default:
 			continue
