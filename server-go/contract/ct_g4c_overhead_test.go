@@ -53,6 +53,7 @@ func g4cCompactInGo() bool {
 func TestCtTurnOverheadG4c(t *testing.T) {
 	db := ctDB(t)
 	c := newClient(t)
+	ctActivityOff(t, c)
 	llm := ctLLM(t)
 	_, model := ctProvider(t, c, llm, "custom")
 	ws := wsDial(t, "/ws/threads")

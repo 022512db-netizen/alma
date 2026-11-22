@@ -29,6 +29,7 @@ import (
 //	CT_RUN='TestCtTurnSystemTail$' sh server-go/scripts/contract.sh go
 func TestCtTurnSystemTail(t *testing.T) {
 	c := newClient(t)
+	ctActivityOff(t, c)
 	llm := ctLLM(t)
 	model := b5Provider(t, c, llm, "anthropic", nil, nil)
 	tid := str(ctThread(t, c, map[string]any{"model": model})["id"])
@@ -110,4 +111,13 @@ func TestCtTurnSystemTail(t *testing.T) {
 		lines[i] = strings.ReplaceAll(lines[i], tag, "<tag>")
 	}
 	goldenCompare(t, "turn-system-tail.golden.txt", lines)
+}
+
+// ctActivityOff turns the activity recorder off for one test. Once a test
+// built the recorder's store (TestCtActivityRecorder*, TestCtMiscB34, earlier
+// in a full run), every later turn carries the activity hint and keeps its
+// history in Node; a golden recorded alone has neither.
+func ctActivityOff(t *testing.T, c *ctClient) {
+	t.Helper()
+	ctPatchSettingsUndo(t, c, map[string]any{"activityRecorder": map[string]any{"enabled": false}})
 }

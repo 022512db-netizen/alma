@@ -27,6 +27,7 @@ import (
 func TestCtTurnPromptBody(t *testing.T) {
 	c := newClient(t)
 	ctSkillsCleanup(t, c)
+	ctActivityOff(t, c)
 	llm := ctLLM(t)
 	model := b5Provider(t, c, llm, "openai", nil, nil)
 	mcToolModel(t, c, model)

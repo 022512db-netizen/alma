@@ -63,6 +63,7 @@ func ctTurnHistory(t *testing.T, golden string, userImage bool) {
 	runnerCount := func(what string) int { return strings.Count(b24Log(t), ": history converted "+what) }
 
 	c := newClient(t)
+	ctActivityOff(t, c)
 	llm := ctLLM(t)
 	var lines []string
 	legs := []struct {

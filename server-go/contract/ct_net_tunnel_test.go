@@ -26,6 +26,9 @@ import (
 // the responder as they run for a real pairing (the Go initiator plays the
 // connected desktop).
 func TestCtNetTunnelThroughRelay(t *testing.T) {
+	if ctServer() == "node" {
+		t.Skip("Go only: /ws/net-tunnel is the Go server's (internal/nettunnel); Node has none")
+	}
 	c := newClient(t)
 	st := c.get("/api/mobile-relay/status").Want(200).Obj()
 	if st["hasToken"] == true || st["enabled"] == true {
