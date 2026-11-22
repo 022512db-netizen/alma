@@ -400,6 +400,7 @@ import { generateSlugInGo, useGoSlug } from './go-slug';
 import { createSnapshotInGo, useGoSnapshot } from './go-snapshot';
 import { goBridgeFetch, useGoCallFrame } from './go-call-frame';
 import { NotifyingMap, logPluginGate } from './go-turn-entry';
+import { compareGoHead, type GoPrepareHead, type GoPreparePiece } from './go-prepare';
 import { createAutoWorktreeInGo, useGoWorktree } from './go-worktree';
 import { generateImageInGo, useGoImageGen, type GoImageBranch } from './go-image-gen';
 import { gateSkillTool, searchableBuiltins, turnSkillAllow } from './turn-skill-gate';
@@ -757,10 +758,15 @@ type GoTurnToolsAnswer = {
     keys?: { result?: unknown; fallback?: string };
     /** R7b3: the guide, with the toolSearch Go read off its catalog. */
     guide?: { result?: { prompt: string }; fallback?: string; toolSearch?: boolean };
+    /** G7a: the system prompt's head and dynamic context, composed by Go (shadowed). */
+    head?: GoPreparePiece<GoPrepareHead>;
 };
 /** go-bridge(turnpromptbody) R7b3: Go's answer to a turn_prompt, by section (each as its /turn/* route answers). */
 type GoTurnPromptSection = { result?: any; fallback?: string };
-type GoTurnPromptAnswer = Partial<Record<'prompt' | 'skills' | 'guide' | 'channel' | 'project' | 'refs', GoTurnPromptSection>>;
+type GoTurnPromptAnswer = Partial<Record<'prompt' | 'skills' | 'guide' | 'channel' | 'project' | 'refs', GoTurnPromptSection>> & {
+    /** G7a: the system prompt's head and dynamic context, composed by Go (shadowed). */
+    head?: GoPreparePiece<GoPrepareHead>;
+};
 type GoClaim = { id: string; decision: string; superseded?: { turnId: string; inflight: string | null }; gid?: number; plugins?: boolean };
 /**
  * go-bridge(turns) B28: one bridge socket's mirror of Go's registry: Node's
@@ -21306,7 +21312,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             if (env.op === 'turn_tools_done') {
                 const r = env as { reqId?: unknown } & GoTurnToolsAnswer;
                 const pending = typeof r.reqId === 'string' ? this.goTurnToolsPending.get(r.reqId) : undefined;
-                if (pending && pending.ws === ws) pending.resolve({ catalog: r.catalog, keys: r.keys, guide: r.guide });
+                if (pending && pending.ws === ws) pending.resolve({ catalog: r.catalog, keys: r.keys, guide: r.guide, head: r.head });
                 return;
             }
             // go-bridge(turnpromptbody): R7b3 — Go's answer to a turn_prompt (goTurnPrompt).
@@ -21314,7 +21320,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 const r = env as { reqId?: unknown } & GoTurnPromptAnswer;
                 const pending = typeof r.reqId === 'string' ? this.goTurnPromptPending.get(r.reqId) : undefined;
                 if (pending && pending.ws === ws) {
-                    pending.resolve({ prompt: r.prompt, skills: r.skills, guide: r.guide, channel: r.channel, project: r.project, refs: r.refs });
+                    pending.resolve({ prompt: r.prompt, skills: r.skills, guide: r.guide, channel: r.channel, project: r.project, refs: r.refs, head: r.head });
                 }
                 return;
             }
@@ -25951,6 +25957,7 @@ ${memoryList}`;
         // prompt body in one turn_prompt frame (each section as its /turn/*
         // route takes it); the guide waits for turn_tools when that frame has it.
         let goPrompt: GoTurnPromptAnswer | null = null;
+        const goPrepareId = `${threadId}:gp${++this.goRowSeq}`;
         const promptSection = (sections: Record<string, unknown>, key: string, body: () => Record<string, unknown> | null) => {
             try {
                 const b = body();
@@ -25967,6 +25974,8 @@ ${memoryList}`;
             promptSection(sections, 'channel', () => turnChannelGoBody(opts?.source));
             promptSection(sections, 'project', () => projectContextGoBody(threadId));
             promptSection(sections, 'refs', () => turnRefsGoBody(threadId, turn.messages));
+            // G7a: Go composes the head from these answers (and turn_tools' guide).
+            if (Object.keys(sections).length > 0) sections.prepareId = goPrepareId;
             goPrompt = await this.goTurnPrompt(opts, threadId, sections);
             if (goPrompt) console.log(`[GoTurnPromptBody] thread ${threadId}: prompt body asked of Go in one frame`);
         }
@@ -26021,6 +26030,9 @@ ${memoryList}`;
             );
             // R7b3: the guide, whose toolSearch Go reads off this catalog.
             if (attempt.goDriven === true && GO_TURN_PROMPT_BODY) promptSection(toolsSections, 'guide', () => turnGuideGoBody(guideRequest()));
+            if (goPrompt) toolsSections.prepareId = goPrepareId; // G7a
+            // G7a: tools picked by hand have no ToolSearch (dropToolSearch); Go's guide reads them too.
+            if (Array.isArray(opts?.toolKeys)) toolsSections.toolKeys = opts?.toolKeys;
             goTools = await this.goTurnTools(opts, threadId, toolsSections);
             const r = goTools?.catalog?.result;
             const go =
@@ -26105,6 +26117,9 @@ ${memoryList}`;
         } catch (refErr) {
             console.warn('[References] Failed to build referenced objects context:', refErr instanceof Error ? refErr.message : refErr);
         }
+
+        // G7a (shadow): Go's head of the system prompt against this one.
+        compareGoHead(threadId, goPrompt?.head ?? goTools?.head, { systemPrompt, dynamicContext });
 
         // Keep messages as-is (no longer injecting system messages into the array),
         // except `alma thread notify` notices: the model reads each as a

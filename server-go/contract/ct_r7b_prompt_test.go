@@ -172,4 +172,32 @@ func TestCtTurnPromptBody(t *testing.T) {
 		}
 	}
 	goldenCompare(t, "r7b-prompt.golden.txt", lines)
+
+	// G7a: Go composed each turn's head of the system prompt and Node found
+	// it the same as its own (go mode); no head anywhere else.
+	if !b24HasLog(t) {
+		return
+	}
+	if g7PrepareInGo() {
+		b27Lines(t, 0, 3, "[GoPrepare] thread "+tid+": head agrees with Go")
+	} else if got := b27Count(t, 0, "[GoPrepare] thread "+tid+": head agrees"); got != 0 {
+		t.Errorf("mode %s: %d head(s) composed in Go", ctServer(), got)
+	}
+	if got := b27Count(t, 0, "[GoTurnTools] guide disagrees"); got != 0 && g7PrepareInGo() {
+		t.Errorf("mode %s: %d guide(s) disagreed with the catalog", ctServer(), got)
+	}
+	if got := b27Count(t, 0, "[GoPrepare] mismatch"); got != 0 {
+		t.Errorf("mode %s: %d [GoPrepare] mismatch line(s)", ctServer(), got)
+	}
+}
+
+// g7PrepareInGo: Go works out prepare pieces (G7) and Node asks for the
+// prompt body in a frame (R7b3).
+func g7PrepareInGo() bool {
+	for _, k := range []string{"ALMA_NODE_GEN_PREPARE", "ALMA_NODE_GEN_PROMPT_BODY", "ALMA_NODE_GEN_OWNER", "ALMA_NODE_GEN_REGISTRY"} {
+		if os.Getenv(k) == "1" {
+			return false
+		}
+	}
+	return b24Turns()
 }

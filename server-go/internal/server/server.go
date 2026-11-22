@@ -136,6 +136,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/toolgroupsummary"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
 	"github.com/yetone/alma/server-go/internal/turnkeys"
+	"github.com/yetone/alma/server-go/internal/turnprep"
 	"github.com/yetone/alma/server-go/internal/turnprompt"
 	"github.com/yetone/alma/server-go/internal/turnrefs"
 	"github.com/yetone/alma/server-go/internal/turns"
@@ -206,6 +207,7 @@ type Server struct {
 	Refs       *refs.Service            // references; the scratch tray's clock runs here (B21)
 	Workspaces *workspaces.Service      // the turn's project card (go-bridge turnproject)
 	turnTools  *turnkeys.Service       // the turn's tool keys and catalog (go-bridge turntools)
+	prepHeads  turnprep.Heads          // G7a: turn_prompt answers waiting for their turn_tools guide
 	Bun        *bun.Sandbox             // the bun executions started through /api/bun/execute (B33)
 	Chrome     *chromerelay.Hub         // the Chrome extension's socket and token (B37); nil while Node owns them
 	Questions  *userquestion.Dispatcher // the AskUserQuestion cards; nil while Node holds them
@@ -1260,6 +1262,7 @@ func New(cfg Config) *Server {
 			if promptBody { // request build R7b3: the guide rides in turn_tools
 				s.turnToolsGuide(ctx, in, out)
 			}
+			s.turnToolsHead(in, out) // G7a
 			return out
 		}
 	}

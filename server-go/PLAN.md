@@ -17207,3 +17207,68 @@ as before. Split in three pushes: G10a (the read/answer ops), G10b
   Telegram sends) still go to Node; in go mode they are the only cron
   bridge calls left.
 - G10c: the heartbeat executor is still Node's.
+
+## G7: turn preparation in Go (2026-11-22, Node 1da8175ac)
+
+Goal: Go runs `prepareTurn` / `prepareTurnRequest` for a main turn, so
+that with no plugin (G6b's `plugins:false`) Go can claim
+`generate_response` and run the turn with no Node prepare. Each piece is
+shadowed first: Go computes it and hands it to Node in a frame answer Node
+already waits for; Node compares (`electron/go-prepare.ts`) and logs
+`[GoPrepare] mismatch …` when they differ. Node's own piece is used until
+the wide set shows no mismatch. Kill switch: `ALMA_NODE_GEN_PREPARE=1`
+(the R7b4 one); `ALMA_NODE_GEN_OWNER=1` and `ALMA_NODE_GEN_REGISTRY=1`
+imply it. Package `internal/turnprep`.
+
+Steps:
+
+1. **G7a, the head of the system prompt and the dynamic context (done,
+   shadowed).** Every section was Go's already (R7b3); Node only glued
+   them. Node tags the turn_prompt and turn_tools frames with one
+   `prepareId`; Go composes `prompt.systemPrompt + guide + skills
+   (when picked) + channel.system + "\n\n"+project + "\n\n"+refs` and
+   `prompt.dynamicContext + channel.dynamic` (`turnprep.ComposeHead`),
+   keeping the turn_prompt answer until turn_tools brings the guide
+   (`turnprep.Heads`, 2-minute TTL, taken once). The answer carries
+   `head: {result: {systemPrompt, dynamicContext}}` or `{fallback: why}`
+   (a section that fell back in Go: Node read it its own way). Node
+   compares right after the references, before the tail (activity,
+   hummingbird: R5/R2, Go's already). TestCtTurnPromptBody asserts three
+   agreements and no mismatch in go mode; sabotage (drop the channel's
+   dynamic part) fails it.
+2. **Tool definitions and `toolDefinitionTokens`** (next). Node prices
+   `JSON.stringify` of AI SDK tool objects (zod v4); Go cannot rebuild
+   those bytes. Plan: a vitest golden of each built-in tool's
+   `[units, cjk]` (the `turn-tools.golden.test.ts` /
+   `turntools/builtin_tools.json` pattern), embedded in Go; MCP tools from
+   their JSON schema; Go's `overheadModel.tokens` sums; Node compares with
+   its `compactOverheadForWire` entries.
+3. **The full request** (messages, provider options) against what Node
+   sends to the model.
+4. **Go claims `generate_response`** with no plugins and runs prepare
+   itself (blocked on the live BridgedTurn objects, G6's list).
+
+Found on the way (fixed in G7a): with tools picked by hand Node drops
+ToolSearch from the catalog after Go answered it (`dropToolSearch`), so
+R7b3's framed guide read `toolSearch: true`, disagreed, and Node built its
+own (38 "guide disagrees" lines a run). turn_tools now carries the turn's
+`toolKeys` and Go's guide applies the same rule (`__auto__` absent: no
+ToolSearch); 0 disagreements since.
+
+### G7 numbers
+
+Wide set on WSL (go ×3, go-proxy, kill = `ALMA_NODE_GEN_PREPARE=1`,
+owner), all green, DISAGREES 0, no `[GoPrepare] mismatch`:
+
+| mode | pass | head agrees / mismatch / not composed | guide disagrees | turn_run | claims (in-process begin) |
+| --- | --- | --- | --- | --- | --- |
+| go1 / go2 / go3 | 92 | 357–359 / 0 / 5 | 0 | 259–261 | 545–549 |
+| go-proxy | 91 (+1 skip) | 0 / 0 / 0 | 0 | 0 | 0 |
+| kill | 92 | 0 / 0 / 0 | 0 | 259 | 545 |
+| owner | 92 | 0 / 0 / 0 | 0 | 260 | 547 |
+
+Before the toolKeys fix, go1 had 326 / 34 / 5 and 38 guide disagreements.
+"Not composed" is a section that fell back in Go (refs ×4, guide ×1); Node
+then read it its own way. go_call routes unchanged in go mode
+(rearview-node ~747, title/schedule ~247, turn/snapshot 246); kill has
+go_call 0 (the same switch turns off R7b4's frames).

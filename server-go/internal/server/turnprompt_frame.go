@@ -10,11 +10,13 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/threads"
+	"github.com/yetone/alma/server-go/internal/turnprep"
 	"github.com/yetone/alma/server-go/internal/turnprompt"
 	"github.com/yetone/alma/server-go/internal/turnrefs"
 )
@@ -107,7 +109,54 @@ func (s *Server) turnPrompt(ctx context.Context, threadID string, in *jsonx.Obje
 		}
 	}
 	log.Printf("[turn-prompt] %s prompt body in Go: %s", threadID, strings.Join(done, " "))
+	s.turnPromptHead(threadID, in, out)
 	return out
+}
+
+// turnPromptHead (G7a) composes the head of the system prompt from a
+// turn_prompt answer Node tagged with a prepareId: at once when the guide
+// rode in it, else once turn_tools brings the guide (turnToolsHead).
+func (s *Server) turnPromptHead(threadID string, in, out *jsonx.Object) {
+	id, _ := in.Val("prepareId").(string)
+	if id == "" || !turnprep.Enabled() {
+		return
+	}
+	if !in.Has("guide") {
+		s.prepHeads.Put(id, out.Clone())
+		return
+	}
+	g, _ := jsonx.AsObject(out.Val("guide"))
+	h, why := turnprep.ComposeHead(out, g)
+	out.Set("head", h.Answer(why))
+	logHead(threadID, h, why)
+}
+
+// turnToolsHead (G7a) composes the head once turn_tools has answered the
+// guide, from the turn_prompt answer kept under the same prepareId.
+func (s *Server) turnToolsHead(in, out *jsonx.Object) {
+	id, _ := in.Val("prepareId").(string)
+	if id == "" || !turnprep.Enabled() {
+		return
+	}
+	threadID, _ := in.Val("threadId").(string)
+	prompt := s.prepHeads.Take(id)
+	if prompt == nil {
+		out.Set("head", (*turnprep.Head)(nil).Answer("no turn_prompt"))
+		logHead(threadID, nil, "no turn_prompt")
+		return
+	}
+	g, _ := jsonx.AsObject(out.Val("guide"))
+	h, why := turnprep.ComposeHead(prompt, g)
+	out.Set("head", h.Answer(why))
+	logHead(threadID, h, why)
+}
+
+func logHead(threadID string, h *turnprep.Head, why string) {
+	if h == nil {
+		log.Printf("[turn-prep] %s head not composed in Go: %s", threadID, why)
+		return
+	}
+	log.Printf("[turn-prep] %s head composed in Go (%d bytes)", threadID, len(h.SystemPrompt))
 }
 
 // turnToolsGuide answers the guide that rides in a turn_tools frame (R7b3
@@ -135,6 +184,11 @@ func (s *Server) turnToolsGuide(ctx context.Context, in, out *jsonx.Object) {
 		if n == "ToolSearch" {
 			toolSearch = true
 		}
+	}
+	// Tools picked by hand (toolKeys without "__auto__"): Node drops
+	// ToolSearch from them (dropToolSearch, turn-tool-gate.ts).
+	if keys, ok := in.Val("toolKeys").([]any); ok && !slices.Contains(keys, any("__auto__")) {
+		toolSearch = false
 	}
 	body := g.Clone()
 	body.Set("toolSearch", toolSearch)
