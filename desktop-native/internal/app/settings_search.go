@@ -99,6 +99,7 @@ var settingsExtra = []struct {
 	{"general", "settings-general-window", "settings.window.minimizeToTray", "Minimize to tray", "window tray minimize", ""},
 	{"general", "settings-general-close-to-tray", "settings.window.closeToTray", "Close to tray", "window tray close", ""},
 	{"general", "settings-general-hide-dock-icon", "settings.window.hideDockIcon", "Hide Dock icon", "dock icon hide", "darwin"},
+	{"general", "settings-general-dock-icon-with-windows", "settings.window.dockIconWithWindows", "Show in Dock while a window is open", "dock icon window open", "darwin"},
 	{"general", "settings-general-hide-tray-icon", "settings.window.hideTrayIcon", "Hide tray icon", "tray menu bar icon hide", ""},
 	{"general", "settings-general-confirm-quit", "settings.window.confirmQuit", "Hold ⌘Q or press it twice to quit", "quit cmd q confirm", "darwin"},
 	{"general", "settings-general-windows-shell", "settings.windowsShell.title", "Windows Shell", "shell bash powershell git", "windows"},

@@ -121,6 +121,7 @@ func (a *App) menusSync() {
 			mygo.App.Dock.Hide()
 			a2DockHidden = true // a2_shortcuts.go
 		}
+		a.dockWindowsSetup() // dock_follow.go: dockIconWithWindows
 		a.menusTray(!a.menusTrayHidden())
 		a.pmLoadApps(true)
 	}

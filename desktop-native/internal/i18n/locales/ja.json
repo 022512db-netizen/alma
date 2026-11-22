@@ -908,6 +908,7 @@
             "quitHoldHint": "⌘Q を長押しするか 2 回押して終了",
             "hideDockIcon": "Dockアイコンを非表示（メニューバーのみモード）",
             "hideDockIconDesc": "有効にすると、アプリアイコンがDockから非表示になり、メニューバーにのみ表示されます（macOSのみ）",
+            "dockIconWithWindows": "ウィンドウを開いている間は Dock に表示",
             "hideMenuBarIcon": "メニューバーアイコンを非表示",
             "hideMenuBarIconDesc": "メニューバーから Alma を取り除きます。Dock アイコンとクイックチャットのショートカットからは引き続き開けるため、Dock アイコンの非表示とは併用できません",
             "hideTrayIcon": "システムトレイアイコンを非表示",

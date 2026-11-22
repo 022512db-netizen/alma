@@ -295,8 +295,11 @@ type Window struct {
 	// native is only accessed on the main thread; nil once destroyed.
 	native    platform.Window
 	destroyed atomic.Bool
-	shown     bool
-	readyShow bool
+	// skipTaskbar is WindowOptions.SkipTaskbar, or what SetSkipTaskbar set
+	// last.
+	skipTaskbar atomic.Bool
+	shown       bool
+	readyShow   bool
 	// background is the BackgroundColor, if any. Main thread only.
 	background *background
 	// hiddenTitleBar is a TitleBarStyle that hides the title bar: the pages
@@ -550,6 +553,7 @@ func newWindow(opts WindowOptions, bg *background, native uintptr, flyout *flyou
 		restoreWindowState(w.stateKey, popts)
 	}
 	w.title = popts.Title
+	w.skipTaskbar.Store(popts.SkipTaskbar)
 	if s := opts.Page.Session; s != nil && opts.Content == nil {
 		store, err := s.attach()
 		if err != nil {
@@ -846,6 +850,11 @@ func (w *Window) Hide() {
 // IsPanel reports whether the window was created with
 // WindowOptions.Panel.
 func (w *Window) IsPanel() bool { return w.panel }
+
+// SkipsTaskbar reports whether the window stays out of the taskbar
+// (WindowOptions.SkipTaskbar, SetSkipTaskbar): an overlay, a flyout, a
+// floating panel, not a window people open and close.
+func (w *Window) SkipsTaskbar() bool { return w.skipTaskbar.Load() }
 
 // IsVisible reports whether the window is shown.
 func (w *Window) IsVisible() bool { return get(w, platform.Window.IsVisible) }
@@ -1299,6 +1308,7 @@ func (w *Window) FlashFrame(flash bool) {
 // SetSkipTaskbar hides the window from the taskbar, or shows it there again
 // (Linux, Windows). See WindowOptions.SkipTaskbar.
 func (w *Window) SetSkipTaskbar(v bool) {
+	w.skipTaskbar.Store(v)
 	w.do(func(n platform.Window) { n.SetSkipTaskbar(v) })
 }
 

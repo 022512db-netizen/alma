@@ -150,6 +150,10 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 			if mac {
 				s.toggleRow(c, p, "settings-general-hide-dock-icon", "general.hideDockIcon",
 					T("settings.window.hideDockIcon", "Hide Dock icon"), "", hideTray)
+				if s.on("general.hideDockIcon") {
+					s.toggleRow(c, p, "settings-general-dock-icon-with-windows", "general.dockIconWithWindows",
+						T("settings.window.dockIconWithWindows", "Show in Dock while a window is open"), "", false)
+				}
 			}
 			key := "settings.window.hideTrayIcon"
 			if mac {
@@ -278,6 +282,9 @@ func (s *settingsWindow) flip(path string) {
 		setAutoStart(v)
 	case "general.hideDockIcon":
 		setDockVisible(!v)
+		dockWindowsChanged() // dock_follow.go
+	case "general.dockIconWithWindows":
+		dockWindowsChanged()
 	case "general.hideTrayIcon":
 		setTrayVisible(!v)
 	}

@@ -25,6 +25,7 @@ func init() {
 		"general.closeToTray":                  false,
 		"general.startMinimized":               false,
 		"general.hideDockIcon":                 false,
+		"general.dockIconWithWindows":          false,
 		"general.hideTrayIcon":                 false,
 		"general.quickChatHideOnBlur":          false,
 		"general.quickChatClickThroughDefault": false,
@@ -49,7 +50,7 @@ var settingsResetPaths = map[string][]string{
 	"general": {
 		"security.autoApproveToolRequests", "general.quickChatHideOnBlur", "general.autoStart",
 		"general.minimizeToTray", "general.closeToTray", "general.analyticsEnabled", "general.startMinimized",
-		"general.hideDockIcon", "general.hideTrayIcon", "general.quickChatInjectScreenContext",
+		"general.hideDockIcon", "general.dockIconWithWindows", "general.hideTrayIcon", "general.quickChatInjectScreenContext",
 		"general.quickChatClickThroughDefault", "general.herdrNotifications", "general.notificationSound",
 		"general.translateTo", "general.keepAwakeWhileAgentsWork",
 	},
@@ -190,6 +191,9 @@ func (s *settingsWindow) resetPath(path string) {
 			setAutoStart(truthy(d))
 		case "general.hideDockIcon":
 			setDockVisible(!truthy(d))
+			dockWindowsChanged() // dock_follow.go
+		case "general.dockIconWithWindows":
+			dockWindowsChanged()
 		case "general.hideTrayIcon":
 			setTrayVisible(!truthy(d))
 		}
@@ -217,7 +221,7 @@ func (a *App) restoreDefaults(tab string) {
 		return
 	}
 	for _, path := range settingsResetPaths[tab] {
-		if path == "general.hideDockIcon" && runtime.GOOS != "darwin" {
+		if (path == "general.hideDockIcon" || path == "general.dockIconWithWindows") && runtime.GOOS != "darwin" {
 			continue
 		}
 		if !a.isDefault(path) {

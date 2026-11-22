@@ -932,6 +932,7 @@
             "quitHoldHint": "按住 ⌘Q 或连按两次退出",
             "hideDockIcon": "隐藏 Dock 图标（仅菜单栏模式）",
             "hideDockIconDesc": "启用后，应用图标将从 Dock 中隐藏，仅显示在菜单栏中（仅限 macOS）",
+            "dockIconWithWindows": "窗口打开时在 Dock 中显示",
             "hideMenuBarIcon": "隐藏菜单栏图标",
             "hideMenuBarIconDesc": "从菜单栏移除 Alma。仍可通过 Dock 图标和快速对话快捷键打开应用，因此不能与隐藏 Dock 图标同时启用",
             "hideTrayIcon": "隐藏系统托盘图标",
