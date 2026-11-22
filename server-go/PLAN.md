@@ -16864,17 +16864,54 @@ Kill switch `ALMA_NODE_GEN_STEERING=1` (also `_OWNER`, `_REGISTRY`).
   steer served in Go") while `TestCtTurnSteeringG4b` passed (it had no
   assertion on the add yet; it has one now). Reverted.
 
-### G4c: status (2026-11-22; no code yet)
+### G4c: status (2026-11-22; remembered overhead moved)
 
-- **G4c compact** (`/turn/compact`, `prepareStepCompaction`). Go already
-  decides (`compact-decide`) and applies (`compaction_apply.go`). To move
-  the rest, Go needs:
-  - the summary call;
-  - invalidating the thinking ledger (now that Go has one, this can be Go's
-    alone);
-  - the wire ratio, thrash guard and remembered fixed overhead;
-  - the manual compact route.
+- **Already Go's before G4c.** Go decides (`compact-decide`), makes the
+  summary call (C3, `compactSummary`) and applies it
+  (`compaction_apply.go`).
+- **Remembered fixed overhead (done).** This was the last source of
+  `/turn/compact` calls in the wide set: 2 quiet `RememberOverhead` calls
+  each time a ToolSearch turn widened its tools.
+  - In Go: `threadshttp.RememberFixedOverhead` (`overhead.go`) mirrors
+    Node's `rememberFixedOverhead`. It writes `metadata.fixedOverheadTokens`
+    with `skipUpdatedAt` when the stored value is not a number or has moved
+    by more than `max(200, 5%)`.
+  - The turn (`compact_overhead.go`, the `remember` hook in
+    `compaction.go`) then pushes a one-way
+    `{op:"overhead_remembered", threadId, tokens}` frame and fences it.
+    Node's handler next to `steer_queued` in `electron/server.ts` sets
+    `threadFixedOverheadTokens`, which the gauge, the manual compact and
+    recovery read.
+  - If the write fails, the step falls back to the Node call.
+  - Kill switch: `ALMA_NODE_GEN_COMPACT=1`. OWNER and REGISTRY imply it.
+  - Contract: `TestCtTurnOverheadG4c` uses a Write turn loaded through
+    ToolSearch. It records the stored type and the context-usage gauge
+    against `turn-overhead-g4c.golden.txt`; node×2 gave identical output.
+    In Go mode it also checks for the "remembered in Go" log line and that
+    no `/turn/compact` call was made.
+  - Unit test: `TestMidTurnCompactionRemembersInGo` and `TestOverheadMoved`.
+- **Numbers** (wide set, 91 tests, WSL, on 0e8be5cf3):
+  - go ×3: steering 0, compact 0, trace 0, remembered 3.
+  - go-proxy: 90 pass, 1 skip.
+  - steering kill: steering 34, compact 0.
+  - `ALMA_NODE_GEN_COMPACT=1`: compact 3, all through Node, remembered 0.
+  - owner: steering 35, compact 3, trace 65.
 
-  Contract cover would be an auto-compact and a manual compact.
-  Kill switch: `ALMA_NODE_GEN_COMPACT=1`.
+  All green, with DISAGREES 0 in every mode. tsc reports 146 errors, and
+  vitest on go-turn-bridge plus threadStateLedger passes. Unit tests and
+  `-race` on turns, threads, threadshttp, teamhost, nodebridge, genreg,
+  personal and server are green, and vet is clean.
+- **Sabotage check.** Inverting the kill-switch test in
+  `overheadRememberer` still compiles. It made go mode fail
+  `TestCtTurnOverheadG4c` ("timed out … waiting for … remembered in Go")
+  with 1 `/turn/compact` call. The change was reverted.
+- **Still Node's:**
+  - the wire ratio and thrash guard: `threadWireRatio` and
+    `compactionThrashState` stay in Node, Go reads them through prepare and
+    writes them back through presend;
+  - the manual compact route;
+  - invalidating the thinking ledger after a compact.
+
+  Those three need no `/turn/compact` call from a Go turn, so the wide-set
+  count stays at 0.
 

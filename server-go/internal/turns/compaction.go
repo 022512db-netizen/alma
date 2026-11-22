@@ -70,6 +70,10 @@ type midTurnCompaction struct {
 	// "summarize" (compaction_summary.go); nil: Node makes it.
 	summarize compactSummarizer
 
+	// remember (G4c) remembers the fixed overhead in Go
+	// (compact_overhead.go); nil: a quiet Node call remembers it.
+	remember func(ctx context.Context, tokens float64) bool
+
 	// apply (C4) lets Go apply the step's compaction (compaction_apply.go);
 	// nil: Node applies it.
 	apply *compactApply
@@ -224,6 +228,13 @@ func (c *midTurnCompaction) step(ctx context.Context, o ai.PrepareStepOptions, m
 			c.mu.Lock()
 			remember := c.rememberedOverhead == nil || *c.rememberedOverhead != overhead
 			c.mu.Unlock()
+			if remember && c.remember != nil && c.remember(ctx, overhead) {
+				c.mu.Lock()
+				r := overhead
+				c.rememberedOverhead = &r
+				c.mu.Unlock()
+				remember = false
+			}
 			if !v.compact && !remember {
 				return nil, nil
 			}

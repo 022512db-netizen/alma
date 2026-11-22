@@ -727,6 +727,11 @@ func New(cfg Config) *Server {
 		s.Threads.UserSave = ths.SaveTurnUser
 		s.Threads.SteerSave = ths.SaveSteerUser // G4b: a steer's row
 	}
+	if s.Threads != nil {
+		if tr, ok := s.Threads.Turns.(*turns.Runner); ok && tr != nil {
+			tr.RememberOverhead = ths.RememberFixedOverhead // G4c: a step's remembered overhead
+		}
+	}
 	threadshttp.Register(r, ths)
 	threadshttp.RegisterPromptAppExecute(r, ths) // B96
 	people.Register(r, s.Bridge.TeamRead, func(ctx context.Context, u string) ([]byte, bool) {

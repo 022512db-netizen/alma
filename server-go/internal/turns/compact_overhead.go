@@ -1,0 +1,59 @@
+package turns
+
+// G4c: the fixed overhead a Go turn's step remembers (prepareStepCompaction's
+// rememberFixedOverhead: ToolSearch widened the active tools) is Go's. Go
+// writes thread.metadata.fixedOverheadTokens (Runner.RememberOverhead) and
+// pushes one overhead_remembered frame so Node's in-memory table — read by
+// the gauge, the manual compact and the token-limit recovery — follows,
+// instead of a quiet POST /turn/compact. ALMA_NODE_GEN_COMPACT=1 (or
+// _OWNER, _REGISTRY) leaves it to Node.
+
+import (
+	"context"
+	"log"
+	"os"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// CompactInGoEnabled is the G4c kill switch.
+func CompactInGoEnabled() bool {
+	return os.Getenv("ALMA_NODE_GEN_COMPACT") != "1" && os.Getenv("ALMA_NODE_GEN_OWNER") != "1" &&
+		os.Getenv("ALMA_NODE_GEN_REGISTRY") != "1"
+}
+
+// FramePusher sends a one-way frame to Node on the bridge socket and fences
+// (*threads.Service).
+type FramePusher interface {
+	PushFrame(ctx context.Context, frame []byte) error
+}
+
+// overheadRememberer is the step's remember, or nil when Node's quiet call
+// must make it. false: nothing changed in Go or Node; the step asks Node.
+func (t *turn) overheadRememberer() func(ctx context.Context, tokens float64) bool {
+	if !CompactInGoEnabled() || t.r.RememberOverhead == nil {
+		return nil
+	}
+	pusher, ok := t.r.Threads.(FramePusher)
+	if !ok {
+		return nil
+	}
+	threadID := t.p.ThreadID
+	return func(ctx context.Context, tokens float64) bool {
+		if err := t.r.RememberOverhead(context.WithoutCancel(ctx), threadID, tokens); err != nil {
+			log.Printf("[AutoCompact:prepareStep] go turn %s: remembering the fixed overhead in Go: %v — Node remembers it", t.p.TurnID, err)
+			return false
+		}
+		env := jsonx.NewObject()
+		env.Set("type", "__alma_go")
+		env.Set("op", "overhead_remembered")
+		env.Set("threadId", threadID)
+		env.Set("tokens", tokens)
+		if err := pusher.PushFrame(context.WithoutCancel(ctx), jsonx.Marshal(env)); err != nil {
+			log.Printf("[AutoCompact:prepareStep] go turn %s: overhead_remembered: %v — Node remembers it", t.p.TurnID, err)
+			return false
+		}
+		log.Printf("[AutoCompact:prepareStep] thread %s: fixed overhead %s remembered in Go", threadID, jsonx.FormatNumber(tokens))
+		return true
+	}
+}

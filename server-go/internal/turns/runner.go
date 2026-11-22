@@ -121,6 +121,10 @@ type Runner struct {
 	// from one read (genreg.SteerSnapshot): the take carries both, and Node
 	// folds Go's bodies.
 	SteerBodies func(threadID string) ([]string, []json.RawMessage)
+	// RememberOverhead (G4c), when set, writes the thread's remembered
+	// fixed overhead (threadshttp.RememberFixedOverhead): with the Threads
+	// socket, a step's remember is Go's (compact_overhead.go).
+	RememberOverhead func(ctx context.Context, threadID string, tokens float64) error
 	// GenEntry (lifecycle slice D5) reads the registry's entry for a
 	// thread (genreg.Get): settleTurnEnd's takeover read. nil, or no
 	// Starter: settleTurnEnd stays Node's.
@@ -1088,6 +1092,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 	// B6: prepareStep's mid-turn compaction (compaction.go).
 	compaction := newMidTurnCompaction(t.r.Bridge, p)
 	compaction.summarize = t.compactionSummarizer(sink)
+	compaction.remember = t.overheadRememberer()
 	if compaction.gate != nil && compaction.overhead != nil && compaction.summarize != nil {
 		compaction.apply = newCompactApply(p, t.r.Threads, func(m []ai.ModelMessage) []ai.ModelMessage {
 			return stripUnpersistedResponseItemIDs(m, statelessKeys)

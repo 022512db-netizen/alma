@@ -490,6 +490,19 @@ func (s *Service) PushSteerFolded(ctx context.Context, frame []byte) error {
 	return nil
 }
 
+// PushFrame sends a one-way frame to Node on the bridge socket and fences,
+// so Node has applied it when it returns (G4c overhead_remembered). An
+// error: the frame was not sent.
+func (s *Service) PushFrame(ctx context.Context, frame []byte) error {
+	if err := s.Channel.SendUpstream(ctx, frame); err != nil {
+		return err
+	}
+	if err := s.Fence(ctx); err != nil {
+		log.Printf("[threads] frame fence: %v", err)
+	}
+	return nil
+}
+
 // SSEDebugActive reports whether Node's SSE debug stream has a listener.
 func (s *Service) SSEDebugActive() bool { return s.sseDebug.Load() }
 

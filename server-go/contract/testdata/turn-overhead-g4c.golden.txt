@@ -1,0 +1,2 @@
+stored fixedOverheadTokens integer
+gauge {"threadId":"<tid>","usagePercent":14.4,"totalTokens":18484,"contextWindow":128000}

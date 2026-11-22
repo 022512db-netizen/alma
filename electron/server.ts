@@ -21381,6 +21381,13 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 this.goSteerQueued(ws, env as Record<string, unknown>);
                 return;
             }
+            // G4c: the fixed overhead a Go turn remembered for its thread
+            // (rememberFixedOverhead; Go wrote the thread's metadata).
+            if (env.op === 'overhead_remembered') {
+                const e = env as Record<string, unknown>;
+                if (typeof e.threadId === 'string' && typeof e.tokens === 'number') this.threadFixedOverheadTokens.set(e.threadId, e.tokens);
+                return;
+            }
             // go-bridge(task-event): a Go-run subagent's progress event, in socket order.
             if (env.op === 'task_event') {
                 this.goTurnBridge?.taskEventPushed(env as Record<string, unknown>);
