@@ -1,0 +1,6 @@
+proactive off: 0 routine(s)
+proactive on: 1 routine(s)
+  {"enabled":true,"executionMode":"main","name":"Check in","payloadKeys":["personalCheckIn","systemEvent","threadId","timezone"],"schedule":"30 9,13,17,21 * * *","scheduleType":"cron","systemEvent":true,"threadId":"\u003cmain\u003e"}
+new main: 1 routine(s)
+  {"enabled":true,"executionMode":"main","name":"Check in","payloadKeys":["personalCheckIn","systemEvent","threadId","timezone"],"schedule":"30 9,13,17,21 * * *","scheduleType":"cron","systemEvent":true,"threadId":"\u003cnext\u003e"}
+proactive off again: 0 routine(s)

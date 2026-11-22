@@ -25,10 +25,28 @@ const Group = "health"
 
 const maxDeviceNameLength = 60
 
+// GoReady reports whether readiness is Go's (G18): /api/health answers ok
+// once the Node server has been up or Go has the database open, and stays
+// ok while the Node child restarts. ALMA_NODE_GEN_HEALTH=1 (or OWNER /
+// REGISTRY) keeps it tied to the Node child being up right now.
+func GoReady() bool {
+	return os.Getenv("ALMA_NODE_GEN_HEALTH") != "1" && os.Getenv("ALMA_NODE_GEN_OWNER") != "1" &&
+		os.Getenv("ALMA_NODE_GEN_REGISTRY") != "1"
+}
+
+// Ready is the readiness /api/health reports: nodeUp alone with the kill
+// switch, else nodeUp or dbOpen.
+func Ready(nodeUp, dbOpen func() bool) func() bool {
+	if !GoReady() {
+		return nodeUp
+	}
+	return func() bool { return nodeUp() || dbOpen() }
+}
+
 // Service answers /api/health.
 type Service struct {
 	DB    func() *sql.DB // nil until the database is open
-	Ready func() bool    // the Node server is up
+	Ready func() bool    // the server is ready (Ready)
 
 	mu        sync.Mutex
 	auto      string

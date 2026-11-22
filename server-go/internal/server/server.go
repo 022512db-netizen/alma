@@ -408,7 +408,7 @@ func New(cfg Config) *Server {
 		return s.Bridge.PluginProvidersEmpty(ctx)
 	})
 
-	s.Health = &health.Service{DB: s.DB, Ready: s.Child.Ready}
+	s.Health = &health.Service{DB: s.DB, Ready: health.Ready(s.Child.Ready, func() bool { return s.DB() != nil })}
 	s.SettingsW = &wshub.Channel{
 		Name:      "settings",
 		WaitReady: s.waitReady,
@@ -1138,7 +1138,11 @@ func New(cfg Config) *Server {
 		}}
 	s.Activity.Register(r)
 	// B86b: the personal agent; Node's GoPersonalAgent starts it (op start).
-	s.Personal = &personal.Service{Node: &personal.NodeHost{Call: s.Bridge.Personal, DB: s.DB}}
+	personalHost := &personal.NodeHost{Call: s.Bridge.Personal, DB: s.DB,
+		GenSmallText: func(ctx context.Context, system, prompt, model string) (string, bool, bool) {
+			return genSmallText(ctx, crReads.Gen, s.DB, system, prompt, model, "[Personal] triage model failed")
+		}}
+	s.Personal = &personal.Service{Node: personalHost}
 	s.Personal.Register(r)
 	(&vitals.Service{}).Register(r)
 	if r.Enabled(iabhost.Group) {
@@ -1235,6 +1239,9 @@ func New(cfg Config) *Server {
 			s.Cron.GoOps = ops.Handle
 		}
 		cron.Register(r, s.Cron)
+		// G11: Node's cron facade for the personal agent only called Go's
+		// cron back; the steps go there directly.
+		personalHost.CronStep = s.Cron.PersonalStep
 	}
 	if r.Enabled(heartbeat.Group) {
 		s.Heartbeat = &heartbeat.Service{Settings: s.Settings, Node: s.Bridge.Heartbeat, BodyFunc: cron.ReqBody}
@@ -1951,11 +1958,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.Handler.ServeHTTP(w, r)
 			return
 		}
+		proxy.Trace("ws", r)
 		s.Proxy.ServeHTTP(w, r)
 		return
 	}
 	rt := s.Registry.Lookup(r)
 	if rt == nil {
+		proxy.Trace("unmatched", r)
 		s.Proxy.ServeHTTP(w, r)
 		return
 	}
@@ -1992,6 +2001,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	err := rt.Handler(w, r, body, over)
 	if errors.Is(err, httpx.ErrDefer) {
+		proxy.Trace("defer", r)
 		s.Proxy.ServeHTTP(w, r)
 		return
 	}

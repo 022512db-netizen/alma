@@ -328,6 +328,14 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	op, _ := get(v, "op").(string)
+	out := s.nodeOp(op, v)
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(jsonx.Marshal(out))
+}
+
+// nodeOp is one of Node's ops (ServeNode's body, parsed): its answer as
+// ServeNode writes it.
+func (s *Service) nodeOp(op string, v any) any {
 	var out any = jsonx.NewObject()
 	fail := func(err error) {
 		o := jsonx.NewObject()
@@ -342,7 +350,7 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 	default:
 		s.run(func(t *task) {
 			if !s.started {
-				fail(errors.New("Cron service not started"))
+				fail(errors.New(errNotStarted))
 				return
 			}
 			switch op {
@@ -385,9 +393,69 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 	if o, ok := out.(*jsonx.Object); ok && o.Has("error") {
 		log.Printf("[CronService] bridge %s: %s", op, toStr(o.Val("error")))
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(jsonx.Marshal(out))
+	return out
 }
+
+// PersonalStep answers the personal agent's cron step (G11) the way Node's
+// cronStep did over its async facade, which only called back here:
+// listJobs → list, addJob → add, updateJob → update, removeJob → remove's
+// `removed === true`; an {error} answer is the error. The answer goes
+// through JSON as it did over the bridge.
+func (s *Service) PersonalStep(step *jsonx.Object) (any, error) {
+	q := jsonx.NewObject()
+	sid := func() string { x, _ := step.Val("id").(string); return x }
+	var op string
+	switch stepOp, _ := step.Val("op").(string); stepOp {
+	case "listJobs":
+		op = "list"
+	case "addJob":
+		op = "add"
+		q.Set("opts", step.Val("opts"))
+	case "updateJob":
+		op = "update"
+		q.Set("id", sid())
+		q.Set("patch", step.Val("patch"))
+	case "removeJob":
+		op = "remove"
+		q.Set("id", sid())
+	default:
+		name := "undefined"
+		if x, ok := step.Val("op").(string); ok {
+			name = x
+		} else if step.Has("op") {
+			return nil, ErrPersonalNode
+		}
+		return nil, errors.New("unknown cron step " + name)
+	}
+	q.Set("op", op)
+	out, err := jsonx.Parse(jsonx.Marshal(s.nodeOp(op, q)))
+	if err != nil {
+		return nil, err
+	}
+	if o, ok := out.(*jsonx.Object); ok {
+		if e, ok := o.Val("error").(string); ok {
+			if e == errNotStarted {
+				// Node's facade is attached only after start: its
+				// answer is its own ("no cron service").
+				return nil, ErrPersonalNode
+			}
+			return nil, errors.New(e)
+		}
+		if op == "remove" {
+			return o.Val("removed") == true, nil
+		}
+	}
+	if op == "remove" {
+		return false, nil
+	}
+	return out, nil
+}
+
+const errNotStarted = "Cron service not started"
+
+// ErrPersonalNode: a step Go does not answer the way Node would (a
+// non-string op); the caller asks Node.
+var ErrPersonalNode = errors.New("cron: personal step for Node")
 
 func str0(v any) string {
 	if s, ok := v.(string); ok {

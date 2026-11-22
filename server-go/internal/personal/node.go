@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 
+	"github.com/yetone/alma/server-go/internal/cron"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
@@ -27,6 +28,12 @@ type NodeHost struct {
 	// lambdas are plain chat_threads reads); ThreadReadsEnv=1 keeps them
 	// in Node.
 	DB func() *sql.DB
+	// CronStep, when set (Go runs the cron scheduler), answers the cron
+	// op here (G11); ErrPersonalNode from it, or the kill switch, asks Node.
+	CronStep func(step *jsonx.Object) (any, error)
+	// GenSmallText, when set, is the smallText lambda's model call in Go
+	// (G11); inGo false (a model Go does not build, no database) asks Node.
+	GenSmallText func(ctx context.Context, system, prompt, model string) (text string, ok, inGo bool)
 }
 
 // ThreadReadsEnv is the kill switch for the Go thread reads.
@@ -125,10 +132,18 @@ func (h *NodeHost) IsGenerating(ctx context.Context, id string) bool {
 }
 
 func (h *NodeHost) ThreadModel(ctx context.Context, id string) string {
+	if m, ok := h.threadModelGo(ctx, id); ok {
+		return m
+	}
 	return h.str(ctx, "threadModel", "threadId", id)
 }
 
-func (h *NodeHost) DefaultModel(ctx context.Context) string { return h.str(ctx, "defaultModel") }
+func (h *NodeHost) DefaultModel(ctx context.Context) string {
+	if m, ok := h.defaultModelGo(ctx); ok {
+		return m
+	}
+	return h.str(ctx, "defaultModel")
+}
 
 func (h *NodeHost) StartTurn(ctx context.Context, threadID, model, text, source string, meta *jsonx.Object) error {
 	_, err := h.op(ctx, "startTurn", true, "threadId", threadID, "model", model, "text", text, "source", source, "metadata", meta)
@@ -157,6 +172,9 @@ func (h *NodeHost) CreateThread(ctx context.Context, title, model string, meta *
 }
 
 func (h *NodeHost) MessageText(ctx context.Context, messageID string) string {
+	if t, ok := h.messageTextGo(ctx, messageID); ok {
+		return t
+	}
 	return h.str(ctx, "messageText", "messageId", messageID)
 }
 
@@ -172,6 +190,11 @@ func (h *NodeHost) CostOf(ctx context.Context, model string, usage any) float64 
 // SmallText holds the call open as long as the model takes; ctx carries
 // the caller's deadline.
 func (h *NodeHost) SmallText(ctx context.Context, system, prompt, model string) string {
+	if h.GenSmallText != nil && HostReadsInGo() {
+		if text, _, inGo := h.GenSmallText(ctx, system, prompt, model); inGo {
+			return text
+		}
+	}
 	v, _ := h.op(ctx, "smallText", true, "system", system, "prompt", prompt, "model?", model)
 	s, _ := v.(string)
 	return s
@@ -243,6 +266,12 @@ func (h *NodeHost) HerdrChats(ctx context.Context) ([]any, error) {
 }
 
 func (h *NodeHost) Cron(ctx context.Context, step *jsonx.Object) (any, error) {
+	if h.CronStep != nil && HostReadsInGo() {
+		v, err := h.CronStep(step)
+		if !errors.Is(err, cron.ErrPersonalNode) {
+			return v, err
+		}
+	}
 	return h.op(ctx, "cron", true, "step", step)
 }
 

@@ -17918,3 +17918,73 @@ brief-material 6, small-text 1). Each one is an existing defer: the thread
 read defers wherever Node's getThreadWithMessages would write (repair,
 migration, a generating Node thread), and small-text defers where Go cannot
 build the tool model. In kill mode (after the time-clues fix): crystal 550, memory-sleep-node 17.
+
+## G18: health and the proxy fallback (2026-11-22, Node 6038704b6)
+
+- **Readiness (done).** `/api/health` reports ready once the Node child has
+  come up *or* Go has the database open (`health.Ready`), so a Node restart
+  no longer turns it into 503 `{"status":"starting"}`.
+  `ALMA_NODE_GEN_HEALTH=1` (or `_OWNER` / `_REGISTRY`) keeps the old rule,
+  ready only while the Node child is up. Unit test: `internal/health/ready_test.go`.
+- **Fallback tally (done).** With `ALMA_GO_BRIDGE_TRACE=1`, every request Go
+  hands to Node logs `[GoProxy] <why> METHOD path` (`internal/proxy/trace.go`;
+  ids become `:id`). `why` is `unmatched` (no Go route), `defer` (a Go route
+  returned ErrDefer) or `ws` (WebSocket fallback). Full go-mode run
+  (3664 bridge calls): `defer GET /api/threads/:id` 148, `unmatched GET /api/pip/state` 30,
+  `unmatched POST /api/plugins/execute-command` 19, `defer GET /api/plugins/ui-host` 17,
+  `defer GET /api/refs/time-clues` 16, `defer POST /api/threads/:id/compact` 15,
+  then a long tail: pip/*, plugin-sign-in, plugin-themes, iab/*, refs/*,
+  update/*, providers/*, /ws/team, /ws/plugins, /ws/herdr*. The rest of
+  plugins/pip/iab is plugin-host work (Node on demand, by design).
+- **Not done: Go-only readiness.** Every Go route still waits for the Node
+  child (`waitReady`), and Go opens the database only in Node's OnReady,
+  because the schema and migrations (electron/database-sqlite.ts: 67 CREATE
+  TABLE, 90 ALTER TABLE) are Node's. Go-only boot needs that ported first
+  (its own slice). Node's startup steps (runStartupSteps: references
+  backfill, cleanupStaleToolStates, resetStuckGenerations, nullMessageFields,
+  legacy image migration) still run in Node in Go mode. They go with the
+  schema slice, and so does "Ensure, then forward" for the fallback.
+
+## G11: personal-host ops in Go (2026-11-22, Node 6038704b6)
+
+Kill switch: `ALMA_NODE_GEN_PERSONAL_HOST=1` (or `_OWNER` / `_REGISTRY`)
+sends every op below back to Node's personalHostOp
+(electron/personal/goBridge.ts).
+
+- **Done:**
+  - `threadModel` (`chat_threads.model`), `defaultModel` (settings
+    `chat.defaultModel`) and `messageText` (finalReplyText of the row's
+    parts) are DB reads (`internal/personal/hostreads.go`). A read error,
+    or a row JSON can't parse, still asks Node.
+  - `cron` (the check-in routine's listJobs/addJob/updateJob/removeJob)
+    goes straight to Go's scheduler (`cron.Service.PersonalStep`) when Go
+    runs cron. The old round trip was Go → Node personal-host → Node's
+    async facade → Go `/__alma_go/cron-node`. "Cron service not started"
+    still asks Node.
+  - `smallText` (triage) runs on Go's toolgen (`genSmallText`, shared with
+    crystal's small-text). A model Go does not build (a plugin provider)
+    still asks Node.
+- **Tests:**
+  - Unit: `TestNodeHostReadsG11`, `TestFinalReplyText`, `TestPersonalStepG11`.
+  - Contract: `TestCtPersonalCheckInG11`, golden
+    `testdata/personal-checkin-g11.golden.txt`. Node recorded it twice,
+    identically; go, go-proxy, kill and OWNER all match. Personal-host
+    `cron` calls in this test: go 0, kill 12.
+- **Counts** (personal-host ops in the personal + cron + health set; go vs kill):
+  - `cron`: 0 vs 29.
+  - `messageText`: 0 vs 3.
+  - `threadModel` and `defaultModel`: 0 in both runs.
+  - Full go-mode baseline before this slice: 302 personal-host calls in
+    total (stateChanged 202, cron 45, costOf 16, smallText 9, messageText 4,
+    threadModel 2, …).
+- **Left in Node:**
+  - **Wait for the /ws/threads hub in Go:** stateChanged (the bulk:
+    broadcast plus Node's snapshot copy), broadcast, postNotice,
+    updateNoticeMeta, createThread, setReplyTo, hideRepeat, ackMessage,
+    startTurn and stopGeneration.
+  - **Needs the capabilities price cache in Go:** costOf, which today is
+    also the usage-pricing bridge.
+  - **Small reads, ported when counts warrant:** recentThreads,
+    replyTarget, repeatOf, recentUserText and conversationFile.
+  - **Herdr, phone push, voice and notifications:** follow their own
+    slices.

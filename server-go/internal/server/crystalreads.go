@@ -236,24 +236,37 @@ func (c *crystalReads) CrystalSmallText(ctx context.Context, system, prompt stri
 }
 
 func (c *crystalReads) smallText(ctx context.Context, system, prompt string) (text string, ok, inGo bool) {
-	if c.Gen == nil || c.DB == nil || os.Getenv(CrystalSmallTextEnv) == "1" {
+	if os.Getenv(CrystalSmallTextEnv) == "1" {
 		return "", false, false
 	}
-	db := c.DB()
+	return genSmallText(ctx, c.Gen, c.DB, system, prompt, "", "[Crystal] small-model call failed")
+}
+
+// genSmallText is the small-model call crystalSmallText and personal's
+// smallText lambda share: model (else getEffectiveToolModel's) →
+// parseModelString → getAIModelByProviderId → generateText with a 30 s
+// timeout, trimmed. inGo false is a case Go does not answer (no database, a
+// tool-model shape JS would treat differently, a model Go does not build).
+func genSmallText(ctx context.Context, gen *toolgen.Service, dbf func() *sql.DB, system, prompt, model, failLog string) (text string, ok, inGo bool) {
+	if gen == nil || dbf == nil {
+		return "", false, false
+	}
+	db := dbf()
 	if db == nil {
 		return "", false, false
 	}
-	res, err := toolmodel.Resolve(db, false)
-	if err != nil {
-		return "", false, false
-	}
-	var model string
-	switch m := res.Val("model").(type) {
-	case string:
-		model = m
-	case nil:
-	default:
-		return "", false, false
+	if model == "" {
+		res, err := toolmodel.Resolve(db, false)
+		if err != nil {
+			return "", false, false
+		}
+		switch m := res.Val("model").(type) {
+		case string:
+			model = m
+		case nil:
+		default:
+			return "", false, false
+		}
 	}
 	if model == "" {
 		return "", false, true
@@ -262,7 +275,7 @@ func (c *crystalReads) smallText(ctx context.Context, system, prompt string) (te
 	if !ok {
 		return "", false, true
 	}
-	lm, err := c.Gen.Model(ctx, pid, mid, toolgen.Usage{})
+	lm, err := gen.Model(ctx, pid, mid, toolgen.Usage{})
 	if err != nil {
 		return "", false, false
 	}
@@ -271,12 +284,12 @@ func (c *crystalReads) smallText(ctx context.Context, system, prompt string) (te
 	}
 	tctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	raw, ok, err := c.Gen.Text(tctx, pid, mid, system, prompt, toolgen.Usage{})
+	raw, ok, err := gen.Text(tctx, pid, mid, system, prompt, toolgen.Usage{})
 	if errors.Is(err, toolgen.ErrNode) {
 		return "", false, false
 	}
 	if err != nil {
-		log.Printf("[Crystal] small-model call failed: %v", err)
+		log.Printf("%s: %v", failLog, err)
 		return "", false, true
 	}
 	if !ok {
