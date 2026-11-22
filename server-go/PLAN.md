@@ -17628,7 +17628,7 @@ B91 bridge or cronSendToDiscord change in between).
 
 | Transport | Send | Receive | Brain (turns) | Still Node's |
 | --- | --- | --- | --- | --- |
-| Telegram | Go wire (B19); cron delivery Go's (G10b) | Go long poll (B19), handleUpdate partly Go's | Go (telegrambridge) | TelegramBot send methods (groupHistory, chat logs), offset/seen set |
+| Telegram | Go wire (B19); cron delivery Go's (G10b) | Go long poll (B19), handleUpdate partly Go's | Go (telegrambridge); **private turn input, deliver-media/images and log-sent Go's (G13c)** | TelegramBot send methods and group metadata (titles, members, rules), fatigue, the brain's workspace/thread calls, offset/seen set |
 | Discord | Go REST (B20); routes Go's (B91); **cron delivery Go's (G13a)** | Go gateway (B20) | Go (discordbridge) | discord.js Client caches (channels, messages, dedup), read and written through `discord-route` |
 | Feishu/Lark | lark-cli child | lark-cli child | Go (feishubridge) | the whole transport (B20: stays in Node) |
 | Weixin | **Go WeixinBot (G13b)**; cron delivery and chat-send Go's | **Go iLink getupdates poll (G13b)** | Go (weixinbridge) | the bridge object's lifecycle (`start`/`stop` from initializeWeixinBot) and the brain's thread/settings calls; QR login is Go's (B95) |
@@ -17724,12 +17724,67 @@ markdownToPlainText, weixinSendError).
   difference is Weixin's; the rest are the other channels').
   TestCtAfterTurnMemoryG5 is green again (see the G5 section's note).
 
+### G13c: Telegram turn input, media scan, sent log (done)
+
+Attribution first (go mode, wide set, `ALMA_GO_BRIDGE_TRACE=1`): the 17
+`bridge:deliver` were all `telegram-rt bridge:deliver-media` (the grep is a
+substring; Telegram has no plain `deliver`), and the 25 `bridge:turn-input`
+were telegram-rt 17, feishu-rt 5, discord-rt 3. Telegram is the biggest,
+so this slice moves its per-turn calls (`internal/telegrambridge/turninput.go`,
+template text verbatim in `turninput_text.go`, generated from
+message-bridge.ts):
+
+- `turn-input` (buildTurnInput) for a **private chat**: platform hint
+  (osName from GOOS; gossip id = telegram ownerId || allowedUserIds[0] ||
+  'OWNER_ID', allowedUserIds JSON.parse'd as initializeTelegramBot does),
+  the owner hint from USER.md front matter, the sender profile
+  (`~/.config/alma/people/*.md`: telegram_id by content, then by name; under
+  500 UTF-16 units), the user text with the image-path note and the image
+  data-URL parts. Node still builds it for a group (title, members, rules,
+  group history), a text with a link (networkFetch), a voice message with a
+  language, a private chat with a cross-group context (group titles), or
+  values Node would throw on.
+- `deliver-media` / `images`: answered `{sentImages|sent:false}` when the
+  last assistant message has nothing to send (no base64 image part, no
+  existing tool-result file path); anything to send goes to Node.
+- `log-sent` (logSentMessageId): Go writes the "[sent text]" chat-log line.
+  In Node it lands after sendMessage's own reply line (both through the
+  ledger's promise chain); here it waits for that line (same chat and
+  message id, at most 3s, `sentOrder`). A group's goes straight in.
+- Kill switch: `ALMA_NODE_CHANNEL_TELEGRAM=1`, also `ALMA_NODE_GEN_OWNER` /
+  `_REGISTRY` (`nodeChannel()`, cronops' rule without the import); with
+  `ALMA_NODE_TG_LEDGER=1` turn input, with `ALMA_NODE_TG_CHATLOG=1` the sent
+  line, stay Node's.
+- Tests: unit `turninput_test.go` (owner info, hint text, both profile
+  phases and the cutoff, mime, media scans, sent-line order, kill switch,
+  defers). Contract `ct_telegram_g13c_test.go`, golden
+  `telegram-g13c.golden.txt`: fake Bot API + mockllm, made-up token; a
+  plain private turn, one with USER.md + a people profile, one with a link
+  to a local page (Node's path); records the sends and the model's last user
+  message from the platform hint on (date, sent-at, OS, ports normalized).
+- Results (mac1; WSL hung): node recorded twice, identical; go, go-proxy,
+  kill, owner pass on the focused Telegram set (11 tests). Sabotage
+  (profile cutoff `<` → `>`) failed the go run on the golden, reverted.
+  The first go run caught the sent-line order (chatlog and media goldens);
+  fixed with `sentOrder`.
+- Bridge (focused Telegram set): go = `turn-input` 15, `deliver-media` 0,
+  `log-sent` 0; kill/owner = 20, 20, 22.
+- Wide set (136 tests, on origin/main 34fc91dda): DISAGREES 0 and no
+  failures in go ×3, go-proxy (135), kill and owner. `deliver-media` go 0 /
+  kill 20 / owner 20; `log-sent` 0 / 22 / 22; all channels' `turn-input`
+  go 23 (Telegram 15: groups, links, cross-group; Feishu 5, Discord 3) /
+  kill 28 / owner 34.
+- Also: TestWeixinChildEnv (internal/server) expects G13b's
+  `ALMA_GO_WEIXIN_BOT=1` (7a6abb36f; red on main since 728a49ef3).
+
 ### Next
 
 1. **Discord object model.** The discord.js caches are the last Node state
    behind B91; moving them lets `discord-route` go.
-2. **Telegram send methods** (groupHistory, chat logs) into Go, then the
-   offset/seen set; `ALMA_NODE_CHANNEL_TELEGRAM`.
+2. **Telegram, rest**: group metadata (titles, members, rules) so a group's
+   turn input and the cross-group context are Go's; then the send methods,
+   fatigue, the brain's workspace/create-thread/update-thread, callbacks,
+   and the offset/seen set.
 3. **Feishu**: lark-cli stays a child; its supervisor can move to Go
    (spawn, NDJSON events) once the others are done.
 

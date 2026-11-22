@@ -1,0 +1,511 @@
+package telegrambridge
+
+import (
+	"encoding/base64"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf16"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// G13c: the Telegram turn's calls a Go bot answers itself (server-go/PLAN.md
+// "G13"). MessageBridge's buildTurnInput for a private chat, the
+// deliver-media / images scans when the turn left nothing to send, and
+// logSentMessageId when Go writes the chat logs. Whatever needs Node's
+// TelegramBot state (a group's title, members and rules; a link fetch; a
+// voice language name; a file to upload) still goes to Node, unchanged.
+//
+// ALMA_NODE_CHANNEL_TELEGRAM=1 (also ALMA_NODE_GEN_OWNER and
+// ALMA_NODE_GEN_REGISTRY) sends every one of these calls to Node again.
+
+// nodeChannel is cronops.NodeChannel("TELEGRAM") (no import: cronops is
+// above this package).
+func nodeChannel() bool {
+	return os.Getenv("ALMA_NODE_CHANNEL_TELEGRAM") == "1" || os.Getenv("ALMA_NODE_GEN_OWNER") == "1" || os.Getenv("ALMA_NODE_GEN_REGISTRY") == "1"
+}
+
+// ownerInfo is MessageBridge.getOwnerInfo: USER.md's front matter.
+type ownerInfo struct{ name, telegramID, discordID string }
+
+var (
+	fmRe        = regexp.MustCompile(`^---\n((?s:.)*?)\n---`)
+	fmNameRe    = regexp.MustCompile("name:[" + jsSpace + "]*([^\n\r\u2028\u2029]+)")
+	fmTgRe      = regexp.MustCompile("telegram_id:[" + jsSpace + `]*"?(\d+)"?`)
+	fmDcRe      = regexp.MustCompile("discord_id:[" + jsSpace + `]*"?(\d+)"?`)
+	fmQuoteRe   = regexp.MustCompile(`^["']|["']$`)
+	fromRe      = regexp.MustCompile(`\[From:[` + jsSpace + `]*([^(@\]]+)`)
+	urlSchemeRe = regexp.MustCompile(`(?i)https?://`)
+)
+
+func readOwnerInfo(home string) ownerInfo {
+	var info ownerInfo
+	b, err := os.ReadFile(filepath.Join(home, ".config", "alma", "USER.md"))
+	if err != nil {
+		return info
+	}
+	m := fmRe.FindStringSubmatch(string(b))
+	if m == nil {
+		return info
+	}
+	fm := m[1]
+	if n := fmNameRe.FindStringSubmatch(fm); n != nil {
+		info.name = fmQuoteRe.ReplaceAllString(jsonx.TrimJS(n[1]), "")
+	}
+	if t := fmTgRe.FindStringSubmatch(fm); t != nil {
+		info.telegramID = t[1]
+	}
+	if d := fmDcRe.FindStringSubmatch(fm); d != nil {
+		info.discordID = d[1]
+	}
+	return info
+}
+
+// utf16Len is a JS string's length.
+func utf16Len(s string) int { return len(utf16.Encode([]rune(s))) }
+
+// senderProfile is buildTurnInput's [SENDER PROFILE] block: a people file
+// whose content names the sender's telegram_id, else one named after the
+// sender; only a profile under 500 UTF-16 units is injected.
+func senderProfile(home string, userID int64, text, username string) string {
+	dir := filepath.Join(home, ".config", "alma", "people")
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return ""
+	}
+	var files []string
+	for _, e := range ents {
+		if strings.HasSuffix(e.Name(), ".md") {
+			files = append(files, e.Name())
+		}
+	}
+	senderName := username
+	if m := fromRe.FindStringSubmatch(text); m != nil {
+		senderName = jsonx.TrimJS(m[1])
+	}
+	block := func(name, content string) string {
+		return "\n\n[SENDER PROFILE — " + name + "]:\n" + content + "\n[/SENDER PROFILE]"
+	}
+	if userID != 0 {
+		id := jsonx.ToString(float64(userID))
+		for _, f := range files {
+			b, err := os.ReadFile(filepath.Join(dir, f))
+			if err != nil {
+				return "" // readFileSync throws: the catch injects nothing
+			}
+			content := jsonx.TrimJS(string(b))
+			if strings.Contains(content, "telegram_id: "+id) || strings.Contains(content, `telegram_id: "`+id+`"`) {
+				if utf16Len(content) < 500 {
+					return block(strings.Replace(f, ".md", "", 1), content)
+				}
+				return ""
+			}
+		}
+	}
+	if senderName == "" {
+		return ""
+	}
+	for _, f := range files {
+		name := strings.Replace(f, ".md", "", 1)
+		if strings.ToLower(name) == strings.ToLower(senderName) || (username != "" && strings.ToLower(name) == strings.ToLower(username)) {
+			b, err := os.ReadFile(filepath.Join(dir, f))
+			if err != nil {
+				return ""
+			}
+			content := jsonx.TrimJS(string(b))
+			if content != "" && utf16Len(content) < 500 {
+				return block(name, content)
+			}
+			return ""
+		}
+	}
+	return ""
+}
+
+// imageMime is buildTurnInput's mime type by the path's last '.' part.
+func imageMime(p string) string {
+	ext := "jpg"
+	if i := strings.LastIndex(p, "."); i >= 0 {
+		ext = strings.ToLower(p[i+1:])
+	} else {
+		ext = strings.ToLower(p)
+	}
+	if ext == "" {
+		ext = "jpg"
+	}
+	switch ext {
+	case "png":
+		return "image/png"
+	case "gif":
+		return "image/gif"
+	case "webp":
+		return "image/webp"
+	}
+	return "image/jpeg"
+}
+
+// crossGroupNeedsNode reports whether a private chat's cross-group context
+// would not be empty (Node then builds it: it needs the groups' titles).
+// ok is false when Node would throw on the ledger's values.
+func (s *Service) crossGroupNeedsNode(l *ledger, username string) bool {
+	cutoff := float64(nowMS() - 30*60*1000)
+	lu := strings.ToLower(username)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, id := range l.histOrder {
+		for _, m := range l.history[id] {
+			from, ok := m.Val("from").(string)
+			var ts float64
+			switch x := m.Val("timestamp").(type) {
+			case float64:
+				ts = x
+			case int64: // added here (ledger.add)
+				ts = float64(x)
+			default:
+				return true
+			}
+			if !ok {
+				return true
+			}
+			if ts > cutoff && (strings.Contains(strings.ToLower(from), lu) || jsonx.Truthy(m.Val("isBot"))) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// turnInputLocal is buildTurnInput for a private chat; nil when Node is to
+// build it.
+func (b *Bot) turnInputLocal(chatID, userID int64, text, username string, imagePaths []string, isVoice bool, voiceLang any) *jsonx.Object {
+	if nodeChannel() || chatID < 0 {
+		return nil
+	}
+	l := b.s.ledger()
+	if l == nil {
+		return nil // Node's TelegramBot keeps the group history
+	}
+	if isVoice && jsonx.Truthy(voiceLang) {
+		return nil // the language name table is Node's
+	}
+	if text != "" && urlSchemeRe.MatchString(text) {
+		return nil // a link may be fetched (networkFetch, the proxy)
+	}
+	if username != "" && b.s.crossGroupNeedsNode(l, username) {
+		return nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+	tg, _ := jsonx.AsObject(b.settings().Val("telegram"))
+	var ownerID, allowed any
+	if tg != nil {
+		ownerID = tg.Val("ownerId")
+		// initializeTelegramBot: a string is JSON.parse'd, a falsy value is [].
+		v := tg.Val("allowedUserIds")
+		if s, isStr := v.(string); isStr && s != "" {
+			pv, err := jsonx.Parse([]byte(s))
+			if err != nil {
+				return nil
+			}
+			v = pv
+		}
+		if a, ok := v.([]any); ok {
+			if len(a) > 0 {
+				allowed = a[0]
+			}
+		} else if jsonx.Truthy(v) {
+			return nil // allowedUserIds?.[0] of something else
+		}
+	}
+	gossip := or(ownerID, allowed, "OWNER_ID")
+	switch gossip.(type) {
+	case string, float64, bool:
+	default:
+		return nil
+	}
+
+	osName := "Linux"
+	switch runtime.GOOS {
+	case "darwin":
+		osName = "macOS"
+	case "windows":
+		osName = "Windows"
+	}
+	info := readOwnerInfo(home)
+	ownerHint := ""
+	if info.telegramID != "" {
+		nameTag := ""
+		if info.name != "" {
+			nameTag = ` (name: "` + info.name + `")`
+		}
+		ownerHint = ownerHintText(info.telegramID, nameTag)
+	}
+	user := username
+	if user == "" {
+		user = "unknown"
+	}
+	ephemeral := privatePlatformHint(user, osName, ownerHint, jsonx.ToString(gossip))
+	ephemeral += senderProfile(home, userID, text, username)
+
+	userText := text
+	if len(imagePaths) > 0 {
+		q := make([]string, len(imagePaths))
+		for i, p := range imagePaths {
+			q[i] = "`" + p + "`"
+		}
+		userText += "\n\n[Attached image files saved at: " + strings.Join(q, ", ") + ". You can use these paths for image editing/processing.]"
+	}
+	partsOut := []any{obj("type", "text", "text", userText)}
+	for _, p := range imagePaths {
+		buf, err := os.ReadFile(p)
+		if err != nil {
+			b.logf("Failed to read image %s: %v", p, err)
+			continue
+		}
+		mime := imageMime(p)
+		partsOut = append(partsOut, obj("type", "file", "url", "data:"+mime+";base64,"+base64.StdEncoding.EncodeToString(buf), "mediaType", mime))
+	}
+	return obj("ephemeralContext", ephemeral, "parts", partsOut)
+}
+
+// ── deliver-media / images ──
+
+// jsSpace is JS's \s.
+const jsSpace = `\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}`
+
+var (
+	toolPathRe  = regexp.MustCompile("([/~](?:[^" + jsSpace + "`\"'<>()\\[\\]{}])+\\.\\w+)")
+	pathTrailRe = regexp.MustCompile(`[.,;:!?)]+$`)
+	dataURLRe   = regexp.MustCompile(`(?s)^data:[^;]+;base64,(.+)$`)
+)
+
+// imageToSend is sendGeneratedImages' pick: the last image file part, when
+// its url is a base64 data URL. ok is false when Node would throw.
+func imageToSend(ps []any) (send, ok bool) {
+	var last *jsonx.Object
+	for _, p := range ps {
+		o, isObj := jsonx.AsObject(p)
+		if !isObj {
+			if p == nil {
+				return false, false // p.type of null throws
+			}
+			continue
+		}
+		if o.Val("type") != "file" {
+			continue
+		}
+		mt := o.Val("mediaType")
+		if mt == nil {
+			continue
+		}
+		s, isStr := mt.(string)
+		if !isStr {
+			return false, false
+		}
+		if strings.HasPrefix(s, "image/") && jsonx.Truthy(o.Val("url")) {
+			last = o
+		}
+	}
+	if last == nil {
+		return false, true
+	}
+	u, isStr := last.Val("url").(string)
+	if !isStr {
+		return false, false
+	}
+	return dataURLRe.MatchString(u), true
+}
+
+// toolFileToSend is sendFilesFromToolResults' scan: whether any tool
+// result names an existing file it would send. ok is false when Node would
+// throw part-way.
+func toolFileToSend(ps []any, home string) (send, ok bool) {
+	for _, p := range ps {
+		o, isObj := jsonx.AsObject(p)
+		if !isObj {
+			return false, false
+		}
+		ty := o.Val("type")
+		if !jsonx.Truthy(ty) {
+			continue
+		}
+		t, isStr := ty.(string)
+		if !isStr {
+			return false, false
+		}
+		if !strings.HasPrefix(t, "tool-") {
+			continue
+		}
+		var text string
+		if r, isStr := o.Val("result").(string); isStr {
+			text = r
+		} else if v := o.Val("text"); jsonx.Truthy(v) {
+			s, isStr := v.(string)
+			if !isStr {
+				return false, false
+			}
+			text = s
+		}
+		if text == "" {
+			continue
+		}
+		for _, m := range toolPathRe.FindAllStringSubmatch(text, -1) {
+			fp := pathTrailRe.ReplaceAllString(m[1], "")
+			if strings.HasPrefix(fp, "~") {
+				fp = strings.Replace(fp, "~", home, 1)
+			}
+			if strings.Contains(fp, "/selfies/") || strings.Contains(fp, "/alma/selfies") {
+				continue
+			}
+			if st, err := os.Stat(fp); err == nil && st.Mode().IsRegular() {
+				return true, true
+			}
+		}
+	}
+	return false, true
+}
+
+// mediaLocal answers 'deliver-media' (images false: also the tool results)
+// or 'images' when the turn's last assistant message has nothing to send;
+// nil when Node is to answer (it sends, or would throw).
+func (b *Bot) mediaLocal(threadID string, withFiles bool) (result *jsonx.Object) {
+	if nodeChannel() {
+		return nil
+	}
+	_, msg, err := b.lastAssistant(threadID)
+	if err != nil {
+		return nil
+	}
+	key := "sent"
+	if withFiles {
+		key = "sentImages"
+	}
+	if msg == nil {
+		return obj(key, false)
+	}
+	pv := msg.Val("parts")
+	if pv == nil {
+		return obj(key, false)
+	}
+	ps, isArr := pv.([]any)
+	if !isArr {
+		return nil
+	}
+	if send, ok := imageToSend(ps); !ok || send {
+		return nil
+	}
+	if withFiles {
+		home := os.Getenv("HOME")
+		if home == "" {
+			if h, err := os.UserHomeDir(); err == nil {
+				home = h
+			}
+		}
+		if send, ok := toolFileToSend(ps, home); !ok || send {
+			return nil
+		}
+	}
+	return obj(key, false)
+}
+
+// logSentLocal is logSentMessageId's chat-log line written here; false
+// when Node is to write it.
+func (b *Bot) logSentLocal(chatID, msgID int64) bool {
+	if nodeChannel() || !chatLogInGo() {
+		return false
+	}
+	if msgID == 0 {
+		return true // if (msgId): nothing logged
+	}
+	b.logf("Sent text to %d, messageId: %d", chatID, msgID)
+	body := obj("chatId", float64(chatID), "from", "Alma", "text", "[sent text]", "isBot", true,
+		"timestamp", float64(nowMS()), "messageId", float64(msgID))
+	if chatID < 0 {
+		return b.s.chatLog(body) // a group's reply line is the ledger's, not this file's
+	}
+	b.s.sentAfterReply(sentKey{chatID, msgID}, body)
+	return true
+}
+
+// In Node a private reply's own line (sendMessage's appendToChatLog, posted
+// here as 'chat-log') reaches the file before logSentMessageId's
+// "[sent text]": both go through the ledger's promise chain, in call order.
+// Written here the "[sent text]" line would race that post, so it waits
+// for the reply line with the same chat and message id (sentLineWritten),
+// at most sentWait.
+
+const sentWait = 3 * time.Second
+
+type sentKey struct{ chat, msg int64 }
+
+type sentOrder struct {
+	mu      sync.Mutex
+	logged  map[sentKey]int64 // reply lines written, when
+	pending map[sentKey]*jsonx.Object
+}
+
+// sentAfterReply writes body once the reply line for k is in the file.
+func (s *Service) sentAfterReply(k sentKey, body *jsonx.Object) {
+	o := &s.sent
+	o.mu.Lock()
+	if _, done := o.logged[k]; done {
+		delete(o.logged, k)
+		o.mu.Unlock()
+		s.chatLog(body)
+		return
+	}
+	if o.pending == nil {
+		o.pending = map[sentKey]*jsonx.Object{}
+	}
+	o.pending[k] = body
+	o.mu.Unlock()
+	time.AfterFunc(sentWait, func() {
+		if s.takePendingSent(k) != nil {
+			s.chatLog(body)
+		}
+	})
+}
+
+func (s *Service) takePendingSent(k sentKey) *jsonx.Object {
+	o := &s.sent
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	body := o.pending[k]
+	delete(o.pending, k)
+	return body
+}
+
+// sentLineWritten notes a bot line Go wrote (chatLog), and writes a
+// "[sent text]" line that waited for it.
+func (s *Service) sentLineWritten(body *jsonx.Object) {
+	chat, ok1 := body.Val("chatId").(float64)
+	msg, ok2 := body.Val("messageId").(float64)
+	if !ok1 || !ok2 || !jsTruthy(body.Val("isBot")) || body.Val("text") == "[sent text]" {
+		return
+	}
+	k := sentKey{int64(chat), int64(msg)}
+	if p := s.takePendingSent(k); p != nil {
+		s.chatLog(p)
+		return
+	}
+	o := &s.sent
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	now := nowMS()
+	for key, at := range o.logged {
+		if now-at > 60_000 {
+			delete(o.logged, key)
+		}
+	}
+	if o.logged == nil {
+		o.logged = map[sentKey]int64{}
+	}
+	o.logged[k] = now
+}

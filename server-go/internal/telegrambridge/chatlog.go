@@ -111,6 +111,7 @@ func (s *Service) chatLog(body *jsonx.Object) bool {
 	}
 	_, _ = f.WriteString(line)
 	_ = f.Close()
+	s.sentLineWritten(body)
 	s.logs.mu.Lock()
 	first := !s.logs.seen[file]
 	if s.logs.seen == nil {

@@ -77,6 +77,7 @@ type Service struct {
 	led   *ledger // state.json, from the first start (ledger.go)
 
 	logs chatLogs // the private chat logs Go has written (chatlog.go)
+	sent sentOrder // "[sent text]" after its reply line (turninput.go)
 }
 
 // reloadLedger reads state.json again, as each new TelegramBot's

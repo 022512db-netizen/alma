@@ -402,7 +402,13 @@ var toolSendCommands = []string{"alma group send", "alma discord send", "alma fe
 
 // deliverResponse is MessageBridge.deliverResponse.
 func (b *Bot) deliverResponse(g *gen, threadID string) error {
-	v, err := b.call("deliver-media", obj("chatId", g.chatID, "userId", opt(g.userID), "threadId", threadID, "topicId", opt(g.topicID)))
+	var v any
+	var err error
+	if loc := b.mediaLocal(threadID, true); loc != nil {
+		v = loc // G13c: nothing to send (turninput.go)
+	} else {
+		v, err = b.call("deliver-media", obj("chatId", g.chatID, "userId", opt(g.userID), "threadId", threadID, "topicId", opt(g.topicID)))
+	}
 	if err != nil {
 		return err
 	}
@@ -596,6 +602,9 @@ func (b *Bot) sendReply(g *gen, text string) error {
 }
 
 func (b *Bot) logSent(chatID, msgID int64) {
+	if b.logSentLocal(chatID, msgID) {
+		return
+	}
 	_, _ = b.call("log-sent", obj("chatId", chatID, "msgId", msgID, "type", "text"))
 }
 
@@ -756,6 +765,9 @@ func (b *Bot) toolWaitRecovery(threadID string, g *gen) {
 		}
 		if recovered != "" {
 			_, _ = b.sendMessage(g.chatID, truncate(recovered), 0, g.topicID)
+			return nil
+		}
+		if b.mediaLocal(threadID, false) != nil {
 			return nil
 		}
 		_, err = b.call("images", obj("chatId", g.chatID, "userId", opt(g.userID), "threadId", threadID, "topicId", opt(g.topicID)))

@@ -279,8 +279,14 @@ func (b *Bot) handleMessage(m inboundMessage) {
 	if m.imagePaths != nil {
 		imagePaths = m.imagePaths
 	}
-	in, err := b.call("turn-input", obj("chatId", chatID, "userId", m.userID, "text", text, "username", username,
-		"imagePaths", imagePaths, "isVoiceInput", isVoiceInput, "voiceSpokenLanguage", voiceLang))
+	var in any
+	err = nil
+	if loc := b.turnInputLocal(chatID, m.userID, text, m.username, m.imagePaths, isVoiceInput, voiceLang); loc != nil {
+		in = loc // G13c: built here (turninput.go)
+	} else {
+		in, err = b.call("turn-input", obj("chatId", chatID, "userId", m.userID, "text", text, "username", username,
+			"imagePaths", imagePaths, "isVoiceInput", isVoiceInput, "voiceSpokenLanguage", voiceLang))
+	}
 	if err != nil {
 		fail(err)
 		return
