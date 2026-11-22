@@ -17465,8 +17465,48 @@ Steps:
       from Go's provider block and thread effort (written into
       `providerOptionsInGo` in place). Kill switch as G7's
       (`ALMA_NODE_GEN_PREPARE=1`, OWNER, REGISTRY).
-   2. **The live turn without `BridgedTurn` (not started).** What a
-      Go-entered turn still needs from Node, from the code:
+   2. **The live turn without `BridgedTurn` (started).**
+      - **4.2a, begin's stream settings, direct MCP limits and safety
+        modes (done, adopted).** turn_prompt's history section carries
+        `modelId`; Go builds (`turnprep/stream.go`, `safety.go`):
+        - `stream settings`: goTurnStreamSettings' `streamTimeoutMs` /
+          `toolTimeoutMs` / `chattyTimeoutMs` (cron ×5, image model ×3,
+          reasoning ×4; the settings row's `network.streamIdleTimeout`
+          normalized as normalizeLlmTimer), `requestHeaders` (`{}`: no
+          service tiers without a plugin provider), `overflowDir`, and
+          prepareTurnRequest's `modelSupportsReasoning` (the provider
+          row's capabilityOverrides / capabilities, then
+          `modelcaps.Catalog.Is`) and `modelServiceTiers` (null). Not
+          built: no modelId, no provider row (plugin / built-in), a
+          non-boolean override, a thread title that is not a string.
+        - `mcp direct`: toolTimeoutSettings() (`parseInt` of the
+          ALMA_TOOL_TIMEOUT_* env, Node inherits Go's) and
+          OVERFLOW_ENABLED, compared only when Node sent `mcpDirect`
+          (whether to is still Node's: mcpDirectAllowed reads plugin
+          hooks and the personal agent).
+        - `safety modes`: toolResultCleaner.ts's override table in Go
+          (`turnprep.MCPSafety`: getMCPToolSet's `_meta
+          ["alma/outputSafetyMode"]`, else the description directive,
+          for each initialized server's tools Go holds, refreshed at
+          turn_tools; like Node's it only sets or deletes the names it
+          meets). The default table moved from `turns` to
+          `turnprep.DefaultSafetyMode`. An MCP-looking name with the MCP
+          servers in Node is not compared.
+        Each part logs `agrees with Go` / `mismatch` / `not built in Go`
+        and is adopted when it agrees. Wide set (mac2, 2026-11-22): go ×3
+        98/98, stream settings 369 agree, mcp direct 357, safety modes
+        357, 0 mismatch, DISAGREES 0, VanishGuard 0; go-proxy 97+1 skip;
+        kill 98/98 and owner (no G7 frames: 0 `[GoPrepare]`) unchanged.
+        Owner's one red, TestCtTurnTimeClues (`time_clues_changed` never
+        came: Node's clue index hit `database is locked`), is a load
+        flake: 5/5 for both this tree and origin/main run alternately.
+        Sabotage (`IdleTimeout <= 0` → `< 0`): TestCtTurnPromptBody times
+        out on `stream settings agrees`, 4 mismatches logged.
+        Still Node's in this group: the
+        thinking-ledger verdict (`thinkingLedger` /
+        `staleThinkingSignatures`, Node runtime state) and
+        `thinkingDisabled`. Kill switch as G7's.
+      What a Go-entered turn still needs from Node, from the code:
       - `begin` composes ~60 turn_run fields beyond the request G7
         built: `nativeTools` (with `nativeToolAllowed`: platform,
         hashline, remote, each sub-config), `mcpDirect`, the per-tool

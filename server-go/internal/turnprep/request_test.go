@@ -40,11 +40,13 @@ func TestG7cCheck(t *testing.T) {
 	prov.Set("provider", pb)
 	prov.Set("threadEffort", nil)
 	q := &Request{ThreadID: "t", Messages: parseArr(t, msgs), Tail: &nodebridge.TurnSystemTail{QuickChat: true},
-		Tools: []string{"Bash", "Read"}, Provider: prov}
+		Tools: []string{"Bash", "Read"}, Provider: prov, Stream: BuildStream(StreamInputs{ModelID: "m", OverflowDir: "/o"})}
+	chatty := 60000.0
 	p := &nodebridge.TurnPrepareResponse{ThreadID: "t", GoPrepare: &nodebridge.TurnGoPrepare{ID: "t:gp1"},
+		StreamTimeoutMs: 60000, ToolTimeoutMs: 600000, ChattyTimeoutMs: &chatty, OverflowDir: "/o",
 		HistoryInGo:         json.RawMessage(`{"messages":` + msgs + `,"readTools":[],"visionInput":null,"galleryCacheDir":"/g"}`),
 		SystemTailInGo:      &nodebridge.TurnSystemTail{QuickChat: true},
-		Tools: []nodebridge.TurnTool{{Name: "Bash", Builtin: "Bash", Native: &nodebridge.TurnNativeTool{Kind: "Bash", SafetyMode: "exact"}},
+		Tools: []nodebridge.TurnTool{{Name: "Bash", Builtin: "Bash", Native: &nodebridge.TurnNativeTool{Kind: "Bash", SafetyMode: "compact"}},
 			{Name: "Read", Builtin: "Read"}},
 		ProviderOptionsInGo: json.RawMessage(`{"modelId":"m","provider":{"type":"openai"},"reasoning":{"modelEffort":"low","threadEffort":null},"z":1}`)}
 	outs := Check(q, p)
@@ -58,13 +60,13 @@ func TestG7cCheck(t *testing.T) {
 	}
 	// G7 step 4.1: Go's tool list and provider inputs are the ones sent;
 	// the entries keep Node's tags, the request its other keys in place.
-	if got, _ := json.Marshal(p.Tools); string(got) != `[{"name":"Bash","type":"","inputSchema":null,"native":{"kind":"Bash","safetyMode":"exact"},"builtin":"Bash"},{"name":"Read","type":"","inputSchema":null,"builtin":"Read"}]` {
+	if got, _ := json.Marshal(p.Tools); string(got) != `[{"name":"Bash","type":"","inputSchema":null,"native":{"kind":"Bash","safetyMode":"compact"},"builtin":"Bash"},{"name":"Read","type":"","inputSchema":null,"builtin":"Read"}]` {
 		t.Fatalf("adopted tools: %s", got)
 	}
 	if string(p.ProviderOptionsInGo) != `{"modelId":"m","provider":{"type":"openai"},"reasoning":{"modelEffort":"low","threadEffort":null},"z":1}` {
 		t.Fatalf("adopted provider options: %s", p.ProviderOptionsInGo)
 	}
-	for _, part := range []string{"messages", "system tail", "tools", "provider options"} {
+	for _, part := range []string{"messages", "system tail", "tools", "provider options", "stream settings", "safety modes"} {
 		if !strings.Contains(buf.String(), "[GoPrepare] thread t: "+part+" agrees with Go") {
 			t.Fatalf("log for %s:\n%s", part, buf)
 		}
@@ -75,6 +77,8 @@ func TestG7cCheck(t *testing.T) {
 	q.Tail = &nodebridge.TurnSystemTail{Activity: true}
 	q.Tools = []string{"Bash"}
 	pb.Set("type", "anthropic")
+	q.Stream = BuildStream(StreamInputs{ModelID: "m", Cron: true, OverflowDir: "/o"})
+	p.Tools[0].Native.SafetyMode = "exact"
 	before := string(p.HistoryInGo)
 	outs = Check(q, p)
 	for _, o := range outs {
@@ -85,13 +89,15 @@ func TestG7cCheck(t *testing.T) {
 	if string(p.HistoryInGo) != before {
 		t.Fatal("a mismatch adopted Go's messages")
 	}
-	if n := strings.Count(buf.String(), "[GoPrepare] mismatch "); n != 4 {
+	if n := strings.Count(buf.String(), "[GoPrepare] mismatch "); n != 6 {
 		t.Fatalf("%d mismatch lines:\n%s", n, buf)
 	}
 
 	buf.Reset()
 	p.GoPrepare.Edited = "plugin message hook"
 	q.ToolsWhy = "tools chosen by hand"
+	q.StreamWhy = "no modelId"
+	p.Tools = nil
 	p.SystemTailInGo, p.ProviderOptionsInGo = nil, nil
 	outs = Check(q, p)
 	for _, o := range outs {

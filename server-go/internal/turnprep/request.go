@@ -45,6 +45,11 @@ type Request struct {
 	// threadEffort}), or ProviderWhy.
 	Provider    *jsonx.Object
 	ProviderWhy string
+	// Stream is the stream settings part (BuildStream), or StreamWhy.
+	Stream    *jsonx.Object
+	StreamWhy string
+	// MCPDirect is the direct MCP limits (MCPDirectLimits).
+	MCPDirect *nodebridge.TurnMCPDirect
 
 	at time.Time
 }
@@ -126,7 +131,13 @@ func Check(q *Request, p *nodebridge.TurnPrepareResponse) []Outcome {
 		o.log(p.ThreadID)
 		return []Outcome{o}
 	}
-	outs := []Outcome{checkMessages(q, p), checkTail(q, p), checkTools(q, p), checkProvider(q, p)}
+	outs := []Outcome{checkMessages(q, p), checkTail(q, p), checkTools(q, p), checkProvider(q, p), checkStream(q, p)}
+	if p.MCPDirect != nil {
+		outs = append(outs, checkMCPDirect(q, p))
+	}
+	if o, ok := checkSafety(p); ok {
+		outs = append(outs, o)
+	}
 	for _, o := range outs {
 		o.log(p.ThreadID)
 	}

@@ -1357,3 +1357,6 @@ func selectVersion(tx dbtx, threadID, curID, newID string) ([]any, error) {
 	}
 	return newActive, nil
 }
+
+// IsCronThread is server.ts isCronThread (an error where Node would throw).
+func IsCronThread(t *jsonx.Object) (bool, error) { return isCronThread(t) }

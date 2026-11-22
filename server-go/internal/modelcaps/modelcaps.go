@@ -1036,3 +1036,18 @@ func (c *Catalog) Pricing(ctx context.Context, modelID, providerType string) (an
 	}
 	return strip(o.Val("pricing")), nil
 }
+
+// Is is supportsReasoning / supportsImageOutput (key "reasoning" /
+// "imageOutput"): getModelCapabilities(modelID, providerType)[key] === true.
+func (c *Catalog) Is(ctx context.Context, modelID, providerType, key string) (bool, error) {
+	v, err := c.lookup(ctx, false, modelID, providerType)
+	if err != nil {
+		return false, err
+	}
+	o, ok := v.(*object)
+	if !ok {
+		return false, nil
+	}
+	got, ok := get(o, key)
+	return ok && got == true, nil
+}

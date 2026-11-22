@@ -81,3 +81,13 @@ func toolDescription(tool *jsonx.Object, server string) string {
 	}
 	return "Tool from MCP server: " + server
 }
+
+// SafetyDirective is the mode the description's [alma-output-safety: …]
+// directive names, as written ("" for none); extractToolResultSafetyDirective
+// keeps it only when parseToolResultSafetyMode accepts it.
+func SafetyDirective(desc string) string {
+	if m := safetyDirective.FindStringSubmatch(desc); m != nil {
+		return m[1]
+	}
+	return ""
+}

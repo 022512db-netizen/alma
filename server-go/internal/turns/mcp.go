@@ -30,6 +30,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/mcpclient"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/turnprep"
 )
 
 // MCPHost is the Go server's MCP manager as a turn uses it.
@@ -641,26 +642,9 @@ var bashCleanProfile = func() cleanProfile {
 	return p
 }()
 
-var (
-	exactTools   = map[string]bool{"AttemptCompletion": true, "CreateThread": true, "DeleteThread": true, "EnterPlanMode": true, "ExitPlanMode": true, "Read": true, "ReadSettings": true, "ReadThread": true, "Recall": true, "Skill": true, "SlashCommand": true, "Task": true, "TaskOutput": true, "TodoWrite": true, "ToolSearch": true, "UpdateSettings": true}
-	compactTools = map[string]bool{"Bash": true, "BashOutput": true, "BrowserEval": true, "BrowserRead": true, "BrowserReadDom": true, "ChromeRelayEval": true, "ChromeRelayRead": true, "ChromeRelayReadDom": true, "Glob": true, "Grep": true, "WebFetch": true, "WebSearch": true, "run_script": true}
-)
-
 // toolResultSafetyMode is getToolResultSafetyMode without the overrides (Node
 // sends the mode it resolved at prepare).
-func toolResultSafetyMode(name string) string {
-	switch {
-	case name == "Screenshot" || name == "BrowserScreenshot" || name == "ChromeRelayScreenshot" || strings.HasSuffix(name, "Screenshot"):
-		return "passthrough"
-	case exactTools[name]:
-		return "exact"
-	case compactTools[name]:
-		return "compact"
-	case strings.Contains(name, "__"):
-		return "compact"
-	}
-	return "exact"
-}
+func toolResultSafetyMode(name string) string { return turnprep.DefaultSafetyMode(name) }
 
 type resultCleaner struct {
 	tool  string
@@ -694,7 +678,7 @@ func (c *resultCleaner) clean(result any, mode string) any {
 		profile = webSearchCleanProfile
 	} else if c.tool == "run_script" {
 		profile = runScriptCleanProfile
-	} else if compactTools[c.tool] || c.tool == "Read" {
+	} else if turnprep.CompactTool(c.tool) || c.tool == "Read" {
 		// Read's compaction marker carries a hint Go doesn't write.
 		// Not an MCP tool's profile; Node owns those.
 		c.fallback = true

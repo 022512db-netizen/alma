@@ -12,6 +12,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -245,6 +246,14 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 	} else if provider, providerWhy = turnProviderInputs(ctx, db, str("providerId"), res.Thread); provider == nil && providerWhy == "" {
 		providerWhy = "no provider"
 	}
+	var stream *jsonx.Object
+	streamWhy := ""
+	if res == nil {
+		streamWhy = "no thread row"
+	} else {
+		stream, streamWhy = s.turnStreamInputs(ctx, db, str("providerId"), str("modelId"), res.Thread)
+	}
+	mcp := turnprep.MCPDirectLimits(os.Getenv)
 	s.prepReqs.Update(id, func(q *turnprep.Request) {
 		q.ThreadID = threadID
 		if err != nil {
@@ -254,7 +263,84 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 		}
 		q.Tail = tail
 		q.Provider, q.ProviderWhy = provider, providerWhy
+		q.Stream, q.StreamWhy = stream, streamWhy
+		q.MCPDirect = &mcp
 	})
+}
+
+// turnStreamInputs (G7 step 4.2) builds goTurnStreamSettings' part for a
+// turn on a provider row: the thread's cron flag, the network settings'
+// streamIdleTimeout and prepareTurnRequest's modelSupportsReasoning (the
+// row's capabilityOverrides / capabilities, then the capability table).
+func (s *Server) turnStreamInputs(ctx context.Context, db *sql.DB, providerID, modelID string, thread *jsonx.Object) (*jsonx.Object, string) {
+	if modelID == "" {
+		return nil, "no modelId"
+	}
+	if providerID == "" {
+		return nil, "no providerId"
+	}
+	row, err := providers.ByID(ctx, db, providerID)
+	if err != nil {
+		return nil, "provider row: " + err.Error()
+	}
+	if row == nil {
+		return nil, "no provider row (a plugin or built-in provider)"
+	}
+	cron, err := threadshttp.IsCronThread(thread)
+	if err != nil {
+		return nil, "thread title"
+	}
+	in := turnprep.StreamInputs{ModelID: modelID, Cron: cron, OverflowDir: turnprep.OverflowDir()}
+	var raw string
+	switch err := db.QueryRowContext(ctx, `SELECT settings_data FROM app_settings WHERE id = 'default'`).Scan(&raw); {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return nil, "settings row: " + err.Error()
+	default:
+		v, err := jsonx.Parse([]byte(raw))
+		if err != nil {
+			return nil, "settings row: bad JSON"
+		}
+		o, _ := jsonx.AsObject(v)
+		in.IdleTimeout = turnprep.StreamIdleTimeout(o)
+	}
+	reasoning := any(nil)
+	if models, ok := row.Val("availableModels").([]any); ok {
+		for _, m := range models {
+			mo, ok := jsonx.AsObject(m)
+			if !ok || mo.Val("id") != modelID {
+				continue
+			}
+			ov, _ := jsonx.AsObject(mo.Val("capabilityOverrides"))
+			caps, _ := jsonx.AsObject(mo.Val("capabilities"))
+			if ov != nil && ov.Has("reasoning") {
+				reasoning = ov.Val("reasoning")
+			} else if caps != nil && caps.Has("reasoning") {
+				reasoning = caps.Val("reasoning")
+			}
+			break
+		}
+	}
+	if reasoning != nil {
+		b, ok := reasoning.(bool)
+		if !ok {
+			return nil, "a capability override that is not a boolean"
+		}
+		in.Reasoning = b
+	}
+	if !in.Reasoning {
+		if s.Caps == nil {
+			return nil, "no capability table"
+		}
+		pt, _ := row.Val("type").(string)
+		if pt == "" {
+			pt = "openai"
+		}
+		if in.Reasoning, err = s.Caps.Is(ctx, modelID, pt, "reasoning"); err != nil {
+			return nil, "capabilities: " + err.Error()
+		}
+	}
+	return turnprep.BuildStream(in), ""
 }
 
 // activityRecorderOn is prepareTurnRequest's settings check of the
@@ -330,6 +416,10 @@ func (s *Server) turnToolsRequest(id string, in, out *jsonx.Object) {
 			}
 			names = append(names, n)
 		}
+	}
+	// G7 step 4.2: getMCPToolSet's safety overrides, from the servers Go holds.
+	if s.MCP != nil {
+		turnprep.MCPSafety.Update(s.MCP.View())
 	}
 	s.prepReqs.Update(id, func(q *turnprep.Request) {
 		q.Tools, q.ToolsWhy = names, why

@@ -26094,6 +26094,8 @@ ${memoryList}`;
                     quickChat: opts?.fromQuickChat === true,
                     activityRecorder: !!this.activityStore,
                     providerId,
+                    // G7 step 4.2: Go builds the stream settings (goTurnStreamSettings) from the model.
+                    modelId,
                 };
             }
             goPrompt = await this.goTurnPrompt(opts, threadId, sections);
