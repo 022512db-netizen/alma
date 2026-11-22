@@ -116,6 +116,7 @@ const PACKAGES: Record<string, string> = {
     '@earendil-works/pi-coding-agent': 'pi',
     '@google/gemini-cli': 'gemini',
     'opencode-ai': 'opencode',
+    '@sourcegraph/amp': 'amp',
     'happy-coder': 'happy',
     '@musistudio/claude-code-router': 'ccr',
 };

@@ -538,7 +538,7 @@ type AgentKindInfo struct {
 
 // AgentKinds is the agents a new tab can start, in menu order. omp
 // (oh-my-pi) keeps pi's session files, so its chat is read as pi's.
-var AgentKinds = []AgentKindInfo{{"claude", "Claude Code"}, {"codex", "Codex"}, {"pi", "pi"}, {"omp", "omp"}, {"agy", "Antigravity"}}
+var AgentKinds = []AgentKindInfo{{"claude", "Claude Code"}, {"codex", "Codex"}, {"pi", "pi"}, {"omp", "omp"}, {"amp", "Amp"}, {"agy", "Antigravity"}}
 
 // RestartErrorMessage words a restart-agent error.
 func RestartErrorMessage(code, detail, name string) string {

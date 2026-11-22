@@ -146,6 +146,9 @@ describe('coreSnapshot', () => {
     it('knows an agent a package runner or a native install started', () => {
         const fg = (argv: string[]) => term('t1', { foreground: { pid: 1, name: path.basename(argv[0]), argv } });
         expect(coreAgentOf(fg(['npx', '-y', '@anthropic-ai/claude-code@latest']))).toBe('claude');
+        // Amp from npm: node runs its package's script; its own installer leaves an `amp` binary.
+        expect(coreAgentOf(fg(['node', '/opt/homebrew/lib/node_modules/@sourcegraph/amp/dist/main.js']))).toBe('amp');
+        expect(coreAgentOf(fg(['/Users/u/.amp/bin/amp']))).toBe('amp');
         expect(coreAgentOf(fg(['pnpm', 'dlx', '@openai/codex']))).toBe('codex');
         expect(coreAgentOf(fg(['bunx', '@mariozechner/pi-coding-agent']))).toBe('pi');
         expect(coreAgentOf(fg(['npx', '@earendil-works/pi-coding-agent@latest']))).toBe('pi');
