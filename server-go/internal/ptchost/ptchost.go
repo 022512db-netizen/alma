@@ -3,6 +3,11 @@
 // tools/ptcExecutorTool.ts (ptcOpenSession, ptcCloseSession), and the
 // session half of POST /api/tools/invoke and GET /api/tools/list.
 //
+// An invoke whose tool the session's turn runs natively (Read, Glob, Grep)
+// is answered in Go (Context.Native, turns/ptc_invoke.go): the healed
+// input, the ptc_inner_call broadcasts and the call's record as Node makes
+// them.
+//
 // A native run_script (turns/native_runscript.go) opens its session here.
 // The sandbox's almaTool() and listTools() calls that carry the session's id
 // and token are answered by forwarding each request to Node as it came, with
@@ -62,6 +67,10 @@ const sessionTTL = 10 * time.Minute
 // Context is PtcSessionContext plus the Go turn the session belongs to.
 type Context struct {
 	ThreadID, MessageID, Source, ParentToolCallID, TurnID string
+	// Native (G3c step 4b), set by the turn, answers an invoke whose tool
+	// the turn runs natively: the response body and the call's record (the
+	// toolCalls element). ok false forwards the call to Node.
+	Native func(ctx context.Context, body []byte) (answer, record []byte, ok bool)
 }
 
 type session struct {
@@ -238,6 +247,13 @@ func (h *Host) invoke(w http.ResponseWriter, r *http.Request, body []byte, _ boo
 	c, ok := h.verify(id, token)
 	if !ok {
 		return httpx.ErrDefer
+	}
+	if c.Native != nil {
+		if answer, rec, ok := c.Native(r.Context(), body); ok {
+			h.record(id, rec)
+			httpx.Send(w, r, http.StatusOK, "application/json; charset=utf-8", answer)
+			return nil
+		}
 	}
 	h.forward(w, r, &fwd{session: id, ctx: c, body: body, isPost: true})
 	return nil

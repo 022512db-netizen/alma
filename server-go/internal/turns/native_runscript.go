@@ -284,6 +284,7 @@ func (t *turn) runScriptOpen(ctx context.Context, b PTCBridge, toolCallID string
 		if c.MessageID == "" {
 			c.MessageID = "ptc"
 		}
+		c.Native = t.ptcNative(c)
 		id, token := t.r.PTC.Open(c)
 		return &nodebridge.TurnPTCResponse{Preamble: tpl.Preamble, APIBaseURL: tpl.APIBaseURL, AlmaBin: tpl.AlmaBin,
 			WorkingDirectory: tpl.WorkingDirectory, Session: id, Token: token}, t.r.PTC, nil
