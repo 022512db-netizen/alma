@@ -80,6 +80,7 @@ func (t *turn) runTask(ctx context.Context, tb TaskBridge, rb TaskRunBridge, tas
 	}
 	base := context.WithoutCancel(ctx)
 	run := &taskRun{r: t.r, rb: rb, base: base, taskID: taskID, turnID: t.p.TurnID, background: background, push: t.taskEventPusher(setup.EventPush)}
+	run.bashPush = run.push != nil && setup.BashStreamPush
 	if setup.NoModel {
 		// executeAgentWithCurrentModel's check: the result, no run.
 		rec, err := run.result(jsjson.Obj("success", false, "result", "", "error", taskNoModelError, "completedAt", taskNow()))
@@ -161,6 +162,7 @@ type taskRun struct {
 	background bool
 	// go-bridge(task-event): the progress events' push (task_event.go).
 	push       TaskEventPusher
+	bashPush   bool // G3c: Bash's output stream is pushed too (bashStreamPush)
 	unfenced   atomic.Bool
 	pushOff    atomic.Bool
 	pushLogged sync.Once

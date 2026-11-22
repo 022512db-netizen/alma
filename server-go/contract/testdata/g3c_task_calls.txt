@@ -1,0 +1,11 @@
+bash stream frames>0: true on the subagent's message: true partIndex=-1
+bash stream stdout="g3c-out-1\ng3c-out-2\ng3c-out-3\n" stderr="g3c-err-1\n"
+bash record status=completed result={"success":true,"result":"G3CBASHRESULT","completedAt":"<at>"}
+compact record status=completed result={"success":true,"result":"G3CCOMPACTRESULT","completedAt":"<at>"}
+compact summary requests=0
+compact last request messages=10 summary: false read a: true read c: true
+compact log [Agent:AutoCompact <task>] Step 1: previous request measured 120 tokens (in=100, cacheRead=0, out=20) of 40000
+compact log [Agent:AutoCompact <task>] Step 2: previous request measured 130 tokens (in=110, cacheRead=0, out=20) of 40000
+compact log [Agent:AutoCompact <task>] Step 3: previous request measured 34030 tokens (in=34000, cacheRead=0, out=30) of 40000
+compact log [Agent:AutoCompact <task>] Step 3: current=<n> (heuristic <n>), previous=<n>, trigger=<n>, contextWindow=<n>; compacting 7 messages...
+compact log [Agent:AutoCompact <task>] Step 3: nothing to compact

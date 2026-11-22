@@ -107,7 +107,7 @@ type RunState = {
     settle?: (result: { success: boolean; result: string; error?: string }) => void;
 };
 
-/** go-bridge(task-finish) (G3b); ALMA_NODE_GEN_TASK_RUNTIME=1 (or _OWNER / _REGISTRY) keeps it in Node. */
+/** go-bridge(task-finish) (G3b) and G3c's pushes and compact gate; ALMA_NODE_GEN_TASK_RUNTIME=1 (or _OWNER / _REGISTRY) keeps them in Node. */
 const goTaskFinishOn = (): boolean =>
     process.env.ALMA_NODE_GEN_TASK_RUNTIME !== '1' && process.env.ALMA_NODE_GEN_OWNER !== '1' && process.env.ALMA_NODE_GEN_REGISTRY !== '1';
 
@@ -216,6 +216,8 @@ export async function goTaskRunSetup(body: Body): Promise<Body> {
     const execModelId = typeof executionModel === 'string' ? executionModel : executionModel.modelId;
     const execProvider = typeof executionModel === 'string' ? null : executionModel.provider;
 
+    // G3c: the step's trigger config, which Go checks before it asks the step.
+    let compactGate = null as { contextWindow: number; outputLimit?: number; threshold: number; overhead: number } | null;
     const compactionStep = await (async () => {
         try {
             const settingsResult = databaseService.getSettings();
@@ -225,6 +227,13 @@ export async function goTaskRunSetup(body: Body): Promise<Body> {
             const contextWindow = effectiveContextWindow(execModelId ?? '', capabilities.contextWindow);
             const summaryParsed = autoCompactSettings.summaryModel ? parseModelString(autoCompactSettings.summaryModel) : null;
             const summaryModel = (summaryParsed && (await getAIModelByProviderId(summaryParsed.providerId, summaryParsed.modelId))) || executionModel;
+            const toolDefinitionTokens = estimateTokensFromText(JSON.stringify(tools));
+            compactGate = {
+                contextWindow,
+                ...(typeof capabilities.maxOutputTokens === 'number' ? { outputLimit: capabilities.maxOutputTokens } : {}),
+                threshold: autoCompactSettings.threshold,
+                overhead: estimateTokensFromText(systemPrompt) + toolDefinitionTokens,
+            };
             return createSubagentCompactionStep({
                 label: task.id,
                 contextWindow,
@@ -232,7 +241,7 @@ export async function goTaskRunSetup(body: Body): Promise<Body> {
                 thresholdPercent: autoCompactSettings.threshold,
                 keepRecentMessages: autoCompactSettings.keepRecentMessages,
                 systemPrompt,
-                toolDefinitionTokens: estimateTokensFromText(JSON.stringify(tools)),
+                toolDefinitionTokens,
                 summaryModel,
             });
         } catch (error) {
@@ -279,6 +288,7 @@ export async function goTaskRunSetup(body: Body): Promise<Body> {
         visionInput: subagentVisionInput,
         maxSteps: MAX_AUTONOMOUS_TOOL_STEPS,
         compaction: !!compactionStep,
+        ...(compactionStep && compactGate && goTaskFinishOn() ? { compactGate } : {}),
         progress: !!progress,
         ...(progress ? { deltaThreadId: progress.context.threadId, deltaMessageId: progress.context.subagentMessageId } : {}),
     };
@@ -312,6 +322,8 @@ export async function goTaskRunSetup(body: Body): Promise<Body> {
     return {
         request: toWire(request),
         eventPush: true,
+        // G3c: a native Bash's output chunks come pushed as bash_stream events.
+        ...(goTaskFinishOn() ? { bashStreamPush: true } : {}),
         ...(goTaskFinishOn()
             ? {
                   goFinish: {
@@ -398,6 +410,19 @@ function handleEvent(state: RunState, ev: Body): void {
             state.streamErrored = true;
             console.error('[Subagent] Stream error:', error);
             agentTracingService.recordError(state.traceMsgId, error);
+            return;
+        }
+        // G3c: a native Bash's output chunk, pushed in place of call:bash op=stream.
+        case 'bash_stream': {
+            const chunk = {
+                ...(typeof ev.stdout === 'string' && ev.stdout ? { stdout: ev.stdout } : {}),
+                ...(typeof ev.stderr === 'string' && ev.stderr ? { stderr: ev.stderr } : {}),
+            };
+            try {
+                state.handlers.bashStream?.(String(ev.toolCallId ?? ''), chunk);
+            } catch (err) {
+                console.warn('[GoSubagent] bash stream failed:', err);
+            }
             return;
         }
         // go-bridge(task-finish): the run's end, pushed in place of the finish op.

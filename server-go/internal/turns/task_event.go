@@ -23,6 +23,9 @@ import (
 	"log"
 	"os"
 	"time"
+
+	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
 // TaskEventPusher sends a run's progress events on the bridge socket
@@ -75,4 +78,29 @@ func (r *taskRun) fenceEvents() {
 	if err := r.push.Fence(ctx); err != nil {
 		log.Printf("[task-event] subagent %s: fence: %v", r.taskID, err)
 	}
+}
+
+// pushBashStream (G3c): one chunk of a native Bash's output stream, pushed
+// as a "bash_stream" event in place of the call:bash op=stream (whose
+// answer is empty); Node feeds it to the run's bash streaming context.
+// false sends the call (the push is off, or Node did not ask for it).
+func (r *taskRun) pushBashStream(req nodebridge.TurnBashRequest) bool {
+	if !r.bashPush {
+		return false
+	}
+	ev := jsjson.Obj("type", "bash_stream", "toolCallId", req.ToolCallID)
+	if req.Stdout != "" {
+		ev.Set("stdout", req.Stdout)
+	}
+	if req.Stderr != "" {
+		ev.Set("stderr", req.Stderr)
+	}
+	raw, err := jsjson.Marshal(ev)
+	if err != nil {
+		return false
+	}
+	// In order with the run's other events.
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.pushEvent(raw)
 }

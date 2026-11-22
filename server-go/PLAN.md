@@ -16435,6 +16435,33 @@ mode on mac1 and on WSL.
   (all run-setup), `turn/task-run` 71 (record 58, call 13: compact 7,
   bash:stream 5, tool:Read 1; finish 29 → 0), `turn/ptc` 8. Kill switch:
   task 61, task-run 100 (finish 29).
+- **G3c step 1 done: Bash's stream pushed, the compaction trigger checked
+  in Go.** run-setup answers `bashStreamPush: true` and Go pushes each
+  chunk of a subagent's native Bash as a `bash_stream` task event (the
+  `call:bash:stream` op stays as the fallback when the push is off); Node's
+  handleEvent hands it to the run's bashStream handler, so the
+  `subagent_message_delta tool_output_streaming` frames are Node's as
+  before. The request carries `compactGate {contextWindow, outputLimit?,
+  threshold, overhead}` (overhead = the system prompt's and the tool
+  definitions' estimate) and Go's PrepareStep runs createSubagentCompaction
+  Step's checks up to its first `return undefined` with compact_gate.go's
+  decideFull (subagent_compact_gate.go): under the trigger by
+  localGateMargin it logs Node's `previous request measured` line and
+  `[task-run] subagent <id> step N: ... decided in Go`, else it asks Node's
+  step (`call:compact`), which compacts or not as before. Kill switch:
+  `ALMA_NODE_GEN_TASK_RUNTIME=1` (and OWNER/REGISTRY) sends neither field.
+- **Golden** `contract/testdata/g3c_task_calls.txt` (`TestCtG3cTaskCalls`):
+  a Bash printing stdout/stderr in three chunks (the joined stream, on the
+  subagent's message, partIndex -1) and three Reads on a 40000-token model
+  whose third step's usage crosses the trigger (the AutoCompact log lines;
+  2 Go decisions asserted in go mode). Node ×2 identical; byte-identical in
+  go, go-proxy, the kill switch and OWNER. Sabotage (the margin comparison
+  inverted) fails on `decided in Go 0 times, want 2`.
+- **Bridge calls after G3c step 1** (wide set + G3/PTC/RunScript, 96 tests,
+  go ×3 / go-proxy / kill / OWNER, DISAGREES 0): go mode `turn/task` 31
+  (all run-setup), `turn/task-run` 65 (record 62, call 3: bash:gate 1,
+  compact 1, tool:Read 1; bash:stream 0). Kill switch: task 65, task-run
+  114 (bash:stream 8, compact 11, finish 31).
 - **Left for G3b+** (each needs Node-only state moved first):
   - `turn/ptc`: the session (`ptcOpenSession`) is read by Node's
     `/api/tools/invoke` and `/api/tools/list`, which run Node tool

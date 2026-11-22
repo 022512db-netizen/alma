@@ -72,6 +72,9 @@ type SubagentRequest struct {
 	SessionThreadID string `json:"sessionThreadId"`
 	// Compaction: Node built a compaction step for this run.
 	Compaction bool `json:"compaction"`
+	// CompactGate (G3c): the step's trigger config; Go asks the step only
+	// when a compact is due (subagent_compact_gate.go).
+	CompactGate *subagentCompactGate `json:"compactGate"`
 	// Progress: Node streams the subagent's message (a subagent context and
 	// onStreamProgress exist); the snapshot events are sent only then.
 	Progress       bool   `json:"progress"`
@@ -211,6 +214,12 @@ func (b *subagentBridge) TurnBash(ctx context.Context, req nodebridge.TurnBashRe
 	case "end":
 		return &nodebridge.TurnBashResponse{}, nil
 	case "gate", "stream":
+		// G3c: a Go-driven Task run pushes the output stream.
+		if p, ok := b.run.(interface {
+			pushBashStream(nodebridge.TurnBashRequest) bool
+		}); ok && req.Op == "stream" && p.pushBashStream(req) {
+			return &nodebridge.TurnBashResponse{}, nil
+		}
 		raw, err := b.run.call(ctx, "bash", req)
 		if err != nil {
 			return nil, err
@@ -472,7 +481,8 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 		PrepareStep: func(o ai.PrepareStepOptions) (*ai.PrepareStepResult, error) {
 			base := o.Messages
 			compacted := false
-			if in.Compaction && o.StepNumber > 0 && o.StepNumber-lastCompaction >= minStepsBetweenCompactions {
+			if in.Compaction && o.StepNumber > 0 && o.StepNumber-lastCompaction >= minStepsBetweenCompactions &&
+				subagentCompactDue(in.RunID, in.CompactGate, o) {
 				if msgs, ok := subagentCompact(ctx, run, o); ok {
 					base, compacted = msgs, true
 					lastCompaction = o.StepNumber

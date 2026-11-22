@@ -1187,6 +1187,9 @@ type TurnTaskResponse struct {
 	// EventPush (go-bridge(task-event)): Node takes the run's progress
 	// events pushed on the bridge socket (op task_event).
 	EventPush bool `json:"eventPush,omitempty"`
+	// BashStreamPush (G3c): a native Bash's output chunks are pushed as
+	// "bash_stream" events too, not call:bash op=stream.
+	BashStreamPush bool `json:"bashStreamPush,omitempty"`
 	// GoFinish (G3b): Go traces the run (the subagent op of
 	// agent_op_traces), writes its usage row and sends the rest of its end
 	// as a "finish" event instead of the finish op; Model and ProviderID are
