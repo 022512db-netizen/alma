@@ -55,6 +55,7 @@
  */
 /* eslint-disable @typescript-eslint/no-explicit-any -- tool sets, model messages and provider options are `any`-typed upstream */
 import crypto from 'node:crypto';
+import { compareGoFinishState, goFinishStateFromWire } from './go-prepare';
 import { NotifyingMap } from './go-turn-entry';
 import { getErrorMessage } from '@ai-sdk/provider';
 import { asSchema, safeValidateTypes } from '@ai-sdk/provider-utils';
@@ -152,6 +153,12 @@ export interface GoTurnHost {
             onActivity?: () => void;
         }
     ): { uiMessageId: string; messageStorageId: string; traceByGo?: boolean };
+    /**
+     * G7 step 4: the /turn/tool shell of a turn Go entered (no BridgedTurn):
+     * prepareTurnRequest's tool half alone (turn-tool-set.ts), with no user
+     * row, no supersede and no activeGenerations entry. Null: no such thread.
+     */
+    toolShell?(req: GoToolShellRequest): Promise<{ turn: TurnContext; attempt: TurnAttempt; prepared: PreparedTurnRequest } | null>;
     /** Runs fn with the turn's tool context (tool hooks context, workspace, todo thread). */
     runInTurnContext<T>(turn: TurnContext, attempt: TurnAttempt, prepared: PreparedTurnRequest | null, fn: () => Promise<T>): Promise<T>;
     finalizeTurn(turn: TurnContext, attempt: TurnAttempt, prepared: PreparedTurnRequest, outcome: StreamTurnOutcome): void;
@@ -452,6 +459,71 @@ export interface GoTurnBridgeOptions {
     /** How long an aborted turn stays known (so Go gets `aborted`, not `unknown turn`). */
     abortedGraceMs?: number;
 }
+
+/**
+ * G7 step 4: what Go sends with a /turn/tool call of a turn it entered: the
+ * turn's keys, from which Node builds the tool set and the turn context.
+ */
+export interface GoToolShellRequest {
+    threadId: string;
+    model: string;
+    /** The turn's tool keys as the request had them (absent / Auto / picked by hand). */
+    toolKeys?: string[];
+    effectiveSkillIds: string[];
+    skillRequiredTools: string[];
+    effectiveToolKeys: string[];
+    activeTools?: string[];
+    workspacePath: string | null;
+    workspaceHostId: string | null;
+    source?: string;
+    messageStorageId: string;
+    userMessageId?: string;
+    visionInput?: boolean;
+    /** Go's tool names for the turn, compared with the shell's catalog (logged when they differ). */
+    tools?: string[];
+}
+
+export function goToolShellRequestFromWire(v: unknown): GoToolShellRequest | null {
+    if (!isRecord(v) || typeof v.threadId !== 'string' || typeof v.model !== 'string' || typeof v.messageStorageId !== 'string') return null;
+    const strings = (x: unknown): string[] | undefined => (Array.isArray(x) && x.every(e => typeof e === 'string') ? (x as string[]) : undefined);
+    const toolKeys = strings(v.toolKeys);
+    const activeTools = strings(v.activeTools);
+    const tools = strings(v.tools);
+    return {
+        threadId: v.threadId,
+        model: v.model,
+        ...(toolKeys ? { toolKeys } : {}),
+        effectiveSkillIds: strings(v.effectiveSkillIds) ?? [],
+        skillRequiredTools: strings(v.skillRequiredTools) ?? [],
+        effectiveToolKeys: strings(v.effectiveToolKeys) ?? [],
+        ...(activeTools ? { activeTools } : {}),
+        workspacePath: typeof v.workspacePath === 'string' ? v.workspacePath : null,
+        workspaceHostId: typeof v.workspaceHostId === 'string' ? v.workspaceHostId : null,
+        ...(typeof v.source === 'string' ? { source: v.source } : {}),
+        messageStorageId: v.messageStorageId,
+        ...(typeof v.userMessageId === 'string' ? { userMessageId: v.userMessageId } : {}),
+        ...(typeof v.visionInput === 'boolean' ? { visionInput: v.visionInput } : {}),
+        ...(tools ? { tools } : {}),
+    };
+}
+
+/** G7 step 4: a Go-entered turn's /turn/tool shell (kept until /turn/shell/close or idle). */
+interface ToolShell {
+    id: string;
+    turn: TurnContext;
+    attempt: TurnAttempt;
+    prepared: PreparedTurnRequest;
+    controller: AbortController;
+    aborted: boolean;
+    approvalDecisions: Map<string, Record<string, unknown>>;
+    timer: ReturnType<typeof setTimeout> | null;
+}
+
+/** What /turn/tool runs a tool against: a bridged turn or a shell. */
+type ToolTarget = Pick<BridgedTurn, 'turn' | 'attempt' | 'prepared' | 'controller' | 'aborted' | 'approvalDecisions'>;
+
+/** An idle shell is dropped after this long (Go closes it at the turn's end). */
+const TOOL_SHELL_IDLE_MS = 30 * 60_000;
 
 interface BridgedTurn {
     id: string;
@@ -1203,6 +1275,8 @@ function isAsyncIterable(v: unknown): v is AsyncIterable<unknown> {
 
 export class GoTurnBridge {
     private readonly turns = new Map<string, BridgedTurn>();
+    /** G7 step 4: Go-entered turns' tool shells, by Go's turn id (the build in flight shared). */
+    private readonly shells = new Map<string, Promise<ToolShell | null>>();
     /** B28: every controller a bridged turn ran on (the mirror readers' "is this a Go turn"). */
     private readonly bridgedControllers = new WeakSet<object>();
 
@@ -1455,11 +1529,104 @@ export class GoTurnBridge {
         if (!isRecord(body) || typeof body.turnId !== 'string' || typeof body.toolCallId !== 'string' || typeof body.toolName !== 'string') {
             return { status: 400, body: { error: 'turnId, toolCallId and toolName are required' } };
         }
-        const bt = this.turns.get(body.turnId);
-        if (!bt) return { status: 404, body: { error: 'unknown turn' } };
-        await this.visitRearview(bt, body.rearview);
+        const call = body as Record<string, unknown> & { turnId: string; toolCallId: string; toolName: string };
+        const bt = this.turns.get(call.turnId);
+        if (!bt) {
+            if (call.shell !== undefined) return this.shellTool(call);
+            return { status: 404, body: { error: 'unknown turn' } };
+        }
+        await this.visitRearview(bt, call.rearview);
         if (bt.aborted) return { status: 200, body: { aborted: true, error: 'Generation stopped' } };
         this.touch(bt);
+        return this.execTool(
+            bt,
+            call,
+            () => this.touch(bt),
+            () => {
+                this.openContexts(bt, 'at first tool');
+            }
+        );
+    }
+
+    /**
+     * G7 step 4: /turn/tool for a turn Go entered: the first call builds the
+     * shell from the keys Go sent (host.toolShell); later calls reuse it.
+     */
+    private async shellTool(call: Record<string, unknown> & { turnId: string; toolCallId: string; toolName: string }): Promise<BridgeResponse> {
+        let shellP = this.shells.get(call.turnId);
+        if (!shellP) {
+            const req = goToolShellRequestFromWire(call.shell);
+            if (!req) return { status: 400, body: { error: 'shell needs threadId, model and messageStorageId' } };
+            if (!this.host.toolShell) return { status: 404, body: { error: 'unknown turn' } };
+            shellP = this.buildShell(call.turnId, req);
+            this.shells.set(call.turnId, shellP);
+        }
+        const shell = await shellP;
+        if (!shell) {
+            if (this.shells.get(call.turnId) === shellP) this.shells.delete(call.turnId);
+            return { status: 404, body: { error: 'unknown turn' } };
+        }
+        if (shell.aborted) return { status: 200, body: { aborted: true, error: 'Generation stopped' } };
+        const touch = () => this.touchShell(shell);
+        touch();
+        return this.execTool(shell, call, touch, () => {});
+    }
+
+    private async buildShell(id: string, req: GoToolShellRequest): Promise<ToolShell | null> {
+        const built = await this.host.toolShell!(req);
+        if (!built) return null;
+        const shell: ToolShell = {
+            id,
+            ...built,
+            controller: built.turn.abortController,
+            aborted: false,
+            approvalDecisions: new Map(),
+            timer: null,
+        };
+        const names = Object.keys(built.prepared.selectedTools ?? {});
+        if (req.tools) {
+            if (names.join('\n') === req.tools.join('\n')) console.log(`[GoPrepare] thread ${req.threadId}: tool shell agrees with Go`);
+            else console.warn(`[GoPrepare] mismatch tool shell, thread ${req.threadId}: go ${JSON.stringify(req.tools)}, node ${JSON.stringify(names)}`);
+        }
+        console.log(`[GoTurn] turn ${id} (thread ${req.threadId}): tool shell built (${names.length} tools)`);
+        return shell;
+    }
+
+    private touchShell(shell: ToolShell): void {
+        if (shell.timer) clearTimeout(shell.timer);
+        shell.timer = setTimeout(() => void this.dropShell(shell.id, 'idle'), TOOL_SHELL_IDLE_MS);
+        shell.timer.unref?.();
+    }
+
+    /** G7 step 4: /turn/shell/close {turnId, aborted?} — the Go-entered turn ended (an abort stops its running tools). */
+    async shellClose(body: unknown): Promise<BridgeResponse> {
+        if (!isRecord(body) || typeof body.turnId !== 'string') return { status: 400, body: { error: 'turnId is required' } };
+        const closed = await this.dropShell(body.turnId, body.aborted === true ? 'aborted' : 'closed');
+        return { status: 200, body: { closed } };
+    }
+
+    private async dropShell(id: string, why: string): Promise<boolean> {
+        const shellP = this.shells.get(id);
+        if (!shellP) return false;
+        this.shells.delete(id);
+        const shell = await shellP;
+        if (!shell) return false;
+        if (shell.timer) clearTimeout(shell.timer);
+        if (why !== 'closed') {
+            shell.aborted = true;
+            shell.controller.abort();
+        }
+        console.log(`[GoTurn] turn ${id}: tool shell dropped (${why})`);
+        return true;
+    }
+
+    /** /turn/tool's run of one tool against a bridged turn or a shell. */
+    private async execTool(
+        bt: ToolTarget,
+        body: Record<string, unknown> & { toolCallId: string; toolName: string },
+        touch: () => void,
+        open: () => void
+    ): Promise<BridgeResponse> {
         const { toolCallId, toolName } = body;
         const tool = bt.prepared.selectedTools?.[toolName];
         if (!tool || typeof tool.execute !== 'function') {
@@ -1477,7 +1644,7 @@ export class GoTurnBridge {
         }
         const messages = (Array.isArray(body.messages) ? body.messages : []) as ModelMessage[];
         const abortSignal = bt.controller.signal;
-        this.openContexts(bt, 'at first tool');
+        open();
         try {
             const output = await this.host.runInTurnContext(bt.turn, bt.attempt, bt.prepared, async () => {
                 const result = tool.execute(input, { toolCallId, messages, abortSignal, context: undefined });
@@ -1490,7 +1657,7 @@ export class GoTurnBridge {
                 return await result;
             });
             if (bt.aborted) return { status: 200, body: { aborted: true, error: 'Generation stopped' } };
-            this.touch(bt);
+            touch();
             const answer: Record<string, unknown> = { output: toWire(output, undefined, true) ?? null };
             const toModelOutput = tool.toModelOutput;
             if (typeof toModelOutput === 'function') {
@@ -1517,7 +1684,7 @@ export class GoTurnBridge {
             return { status: 200, body: answer };
         } catch (error) {
             if (bt.aborted || abortSignal.aborted) return { status: 200, body: { aborted: true, error: 'Generation stopped' } };
-            this.touch(bt);
+            touch();
             // errorString: the model's text in node mode (a ZodError's toString is its bare message).
             return { status: 200, body: { error: error instanceof Error ? error.message : String(error), errorString: getErrorMessage(error), errorKind: 'execution' } };
         }
@@ -2063,6 +2230,10 @@ export class GoTurnBridge {
         if (!bt) return { status: 404, body: { error: 'unknown turn' } };
         const presendRefused = this.applyPresend(bt, body);
         if (presendRefused) return presendRefused;
+        // G7 step 5: finish and finalize read the prepared request's fields
+        // from Go's turn state where they agree (ALMA_NODE_GEN_FINISH_STATE=1:
+        // compared only).
+        this.adoptFinishState(bt, body.state);
         // G4a: a context-window rejection Go read off the turn's stream errors.
         if (typeof body.contextRejection === 'number' && body.contextRejection > 0) this.host.recordContextRejection?.(bt.prepared, body.contextRejection);
         // Lifecycle slice C: Go wrote the finalize and held its window until
@@ -2201,6 +2372,18 @@ export class GoTurnBridge {
         }
         if (pending.length === 0) return undefined;
         return pending.length === 1 ? pending[0] : Promise.all(pending).then(() => undefined);
+    }
+
+    private adoptFinishState(bt: BridgedTurn, wire: unknown): void {
+        if (wire === undefined) return;
+        const go = goFinishStateFromWire(wire);
+        if (!go) {
+            console.warn(`[GoPrepare] mismatch finish state wire, thread ${bt.turn.threadId}: unreadable`);
+            return;
+        }
+        const { agree } = compareGoFinishState(bt.turn.threadId, go, bt.prepared, bt.perfOffsetMs);
+        if (process.env.ALMA_NODE_GEN_FINISH_STATE === '1') return;
+        Object.assign(bt.prepared, agree);
     }
 
     private async finishTurn(bt: BridgedTurn, body: Record<string, unknown>): Promise<BridgeResponse> {
@@ -3125,6 +3308,7 @@ export function registerGoTurnBridgeRoutes(app: RouteApp, bridge: GoTurnBridge, 
     };
     route('/__alma_go/turn/prepare', body => bridge.prepare(body));
     route('/__alma_go/turn/tool', body => bridge.tool(body));
+    route('/__alma_go/turn/shell/close', body => bridge.shellClose(body));
     route('/__alma_go/turn/bash', body => bridge.bash(body));
     route('/__alma_go/turn/task', body => bridge.task(body));
     route('/__alma_go/turn/task-run', body => bridge.taskRun(body));

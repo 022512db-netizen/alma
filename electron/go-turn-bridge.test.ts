@@ -796,6 +796,7 @@ describe('GoTurnBridge', () => {
         expect([...routes.keys()]).toEqual([
             '/__alma_go/turn/prepare',
             '/__alma_go/turn/tool',
+            '/__alma_go/turn/shell/close',
             '/__alma_go/turn/bash',
             '/__alma_go/turn/task',
             '/__alma_go/turn/task-run',
@@ -2618,5 +2619,55 @@ describe('GoTurnBridge: lifecycle slice D1 (Go runs the retry shell)', () => {
         vi.advanceTimersByTime(120_001);
         expect(r.h.calls.stopGeneration).toEqual(['t1']);
         expect(r.h.calls.settleTurnEnd).toHaveLength(1);
+    });
+});
+
+describe('GoTurnBridge tool shell (G7 step 4)', () => {
+    const shellReq = { threadId: 't1', model: 'p1:m1', messageStorageId: 't1--g1', effectiveSkillIds: [], skillRequiredTools: [], effectiveToolKeys: ['Echo'], workspacePath: null, workspaceHostId: null };
+
+    it('runs a Go-entered turn tool in a shell built once, with no prepare and no registration', async () => {
+        const built: any[] = [];
+        const ran: any[] = [];
+        const h = makeHarness({
+            tools: echoTools(),
+            toolShell: async req => {
+                built.push(req);
+                const turn = makeTurn(req.threadId);
+                const prepared = makePrepared(echoTools());
+                return { turn, attempt: { sentImages: false, messageStorageId: req.messageStorageId, retryReplacementStorageId: null, activeProviderId: 'p1', goDriven: true }, prepared };
+            },
+            runInTurnContext: async (turn, attempt, _prepared, fn) => {
+                ran.push([turn.threadId, attempt.messageStorageId]);
+                return fn();
+            },
+        });
+        const a = await h.bridge.tool({ turnId: 'g1', toolCallId: 'c1', toolName: 'Echo', input: { text: 'ab' }, shell: { ...shellReq, tools: ['Echo'] } });
+        expect(a).toEqual({ status: 200, body: { output: { echoed: 'abab' }, modelOutput: { type: 'text', value: 'echo:abab' } } });
+        const b = await h.bridge.tool({ turnId: 'g1', toolCallId: 'c2', toolName: 'Echo', input: { text: 'c' }, shell: shellReq });
+        expect((b.body as any).output).toEqual({ echoed: 'cc' });
+        expect(built).toHaveLength(1);
+        expect(built[0]).toMatchObject({ threadId: 't1', model: 'p1:m1', tools: ['Echo'] });
+        expect(ran[0]).toEqual(['t1', 't1--g1']);
+        expect(h.calls.prepareTurn).toHaveLength(0);
+        expect(h.bridge.size).toBe(0);
+        expect((await h.bridge.tool({ turnId: 'g1', toolCallId: 'c3', toolName: 'Nope', input: {}, shell: shellReq })).body).toMatchObject({ errorKind: 'no-such-tool' });
+        expect(await h.bridge.shellClose({ turnId: 'g1' })).toEqual({ status: 200, body: { closed: true } });
+        expect(await h.bridge.shellClose({ turnId: 'g1' })).toEqual({ status: 200, body: { closed: false } });
+    });
+
+    it('stops a running shell tool on an aborting close; no shell without its keys or a thread', async () => {
+        let release!: () => void;
+        const h = makeHarness({
+            toolShell: async req => (req.threadId === 'gone' ? null : { turn: makeTurn(), attempt: { sentImages: false, messageStorageId: req.messageStorageId, retryReplacementStorageId: null, activeProviderId: 'p1' }, prepared: makePrepared(echoTools((_i, { abortSignal }) => new Promise((_r, rej) => { release = () => rej(new Error('x')); abortSignal.addEventListener('abort', () => rej(new Error('aborted'))); }))) }),
+        });
+        expect((await h.bridge.tool({ turnId: 'g2', toolCallId: 'c1', toolName: 'Echo', input: { text: 'a' } })).status).toBe(404);
+        expect((await h.bridge.tool({ turnId: 'g2', toolCallId: 'c1', toolName: 'Echo', input: { text: 'a' }, shell: { threadId: 't1' } })).status).toBe(400);
+        expect((await h.bridge.tool({ turnId: 'g3', toolCallId: 'c1', toolName: 'Echo', input: { text: 'a' }, shell: { ...shellReq, threadId: 'gone' } })).status).toBe(404);
+        const pending = h.bridge.tool({ turnId: 'g2', toolCallId: 'c1', toolName: 'Echo', input: { text: 'a' }, shell: shellReq });
+        await new Promise(r => setTimeout(r, 0));
+        await new Promise(r => setTimeout(r, 0));
+        expect(release).toBeTypeOf('function');
+        await h.bridge.shellClose({ turnId: 'g2', aborted: true });
+        expect((await pending).body).toEqual({ aborted: true, error: 'Generation stopped' });
     });
 });

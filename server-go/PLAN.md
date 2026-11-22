@@ -17727,6 +17727,94 @@ Steps:
       hand, a thread whose provider has no row, a Node-held thread
       (G6a's stop holds).
 
+   4. **G7 step 4, the tool shell (done, unused until 4.3).** The tool
+      half of `prepareTurnRequest` is its own function: `turn-tool-set.ts`
+      (`gateTurnToolSet`, `turnChosenToolKeys`, `turnCatalogForChosen`)
+      is the gate block prepareTurn ran inline, and server.ts'
+      `prepareTurnToolShell(req)` builds a TurnContext and the gated tool
+      set with no user row, no supersede and no `activeGenerations` entry
+      (host entry `toolShell`). `/turn/tool` with no BridgedTurn for the
+      turn reads `shell` (TurnToolRequest.Shell, nodebridge
+      `TurnToolShell`: threadId, model, toolKeys, workspace, source…),
+      builds the shell once per turn (lazy, kept in the bridge's `shells`
+      map, touched per call) and runs the tool in `runInTurnContext` on
+      it; `/__alma_go/turn/shell/close` drops it. With a BridgedTurn
+      (every turn today) nothing changes: shell=0 in every mode, and
+      prepareTurn's own tool set is byte-equal (TestCtTurnToolCatalog's
+      golden unchanged). The server path is tested through vitest's
+      mocked host (go-turn-bridge.test.ts "tool shell"), turn-tool-set
+      .test.ts, and nodebridge's toolshell_test (exact bytes).
+   5. **G7 step 5, finish's `bt.prepared` from Go's turn state.** Group 1
+      (done, adopted): TurnFinishRequest carries `state`
+      (`FinishStateFrom(turn_run)`, sent only while `turnprep.Enabled()`):
+      providerId, modelId, systemPrompt (turn_run's, before
+      applySystemTailInGo: Node's prepared prompt has no tail),
+      turnStartedAtMs, generationRequestedAt (compared on the epoch scale,
+      Node keeps its perf value), autoCompactSettings, uiMessageIds (the
+      pre-send compaction's list when it ran; null after a steering fold,
+      since Node's takeSteering pushes the steers onto turn.messages,
+      which is uiMessagesForCompaction when prepare kept the array),
+      effectiveToolKeys, effectiveSkillIds, usedMemories (id, content).
+      Node's `adoptFinishState` compares each with bt.prepared
+      (`compareGoFinishState`, go-prepare.ts), logs `finish state agrees
+      with Go` or one `mismatch finish state <field>` per field, and
+      assigns the agreeing ones (Node keeps its own objects for
+      uiMessagesForCompaction and usedMemories). Kill switch
+      `ALMA_NODE_GEN_FINISH_STATE=1` compares only; the G7 switches send
+      no state. TestCtTurnPromptBody asserts the agree line in go mode
+      and none elsewhere. Found on the way: the two mismatches above
+      (steering fold, QuickChat tail) — both were Go-side reads of a
+      value Node changes or never had.
+      Left for later groups (each shadowed the same way): selectedTools
+      for Recall, insertOptions, presend's fields, the plugin and ACP
+      fields, modelMessages, aiModel, takeSteering's inputs and
+      finalizeIngredients' selections.
+   4.3 plan (2026-11-23, after steps 4 and 5): the order, each its own
+   push, each behind `ALMA_NODE_GEN_TURN_ENTRY=1` (OWNER and REGISTRY
+   imply it; the G7 kill switches too, since the entry needs Go's build):
+   1. **Claim.** genctl's `generate_response` handler asks the G6b gate
+      first; `plugins:false` and none of the fallbacks below → Go
+      answers the frame itself instead of forwarding it. Fallbacks to
+      Node (logged `[GoTurn] entry stays in Node (<why>)`, counted in
+      the wide set): a retry fold (`retryOfMessageId` / edit), any
+      turnprep piece not built (the `not built in Go` reasons: QuickChat,
+      no provider row, no thread row, tools picked by hand, history with
+      the activity recorder, compaction past the token limit / pre-send
+      compaction in Node), a Node-held thread (G6a stop holds), an ACP
+      or plugin provider, the Task template (not ported, above).
+   2. **The user row and the registry**, Go's code already: user_save
+      (S4a) writes the row; supersede (B27/F2) and the gen frames
+      (lifecycle slice B) run from Go's entry, not from prepareTurn.
+      Ledger rules: the row's `message_added` / `thread_generating`
+      broadcasts carry what Node's do (rule 7: no bare
+      `thread_generating:false`; a reset carries `reason:'reset'`);
+      a path replacement is one transaction (rule 9; retry/edit stay
+      in Node until then anyway); every live write is a markLiveWrite on
+      the client (the frames Node sends today, byte for byte).
+   3. **turn_run from Go's build.** The runner starts from Go's own
+      TurnPrepareResponse (turnprep.Request adopted, every piece
+      agreeing in the wide set) instead of Node's begin; begin's ~60
+      fields not yet Go's (the list above) block this, so step 3 starts
+      with whatever turnprep does not build: each becomes a fallback
+      reason until built.
+   4. **Node's side without a BridgedTurn.** /turn/tool runs on the step 4
+      shell (Go sends `shell` on every call of an entered turn and
+      /turn/shell/close at its end, `aborted` on a stop); finish /
+      finalize take the step 5 state as the whole prepared request (no
+      bt.prepared); the rest of `bt.prepared`'s readers (Recall's
+      usedMemories, insertOptions, presend, the plugin and ACP fields)
+      move first, each shadowed as in step 5.
+   5. **Steer.** `steer` frames go to Go's registry queue (B28/B30 hold
+      it already); Node's mirror only for a Node turn.
+   Contract tests, go mode with the entry on and with the kill switch:
+   thread switch mid-stream (the switched-away thread's messages stay,
+   VanishGuard 0, rule 8's route-entry fence), steer during a tool call,
+   abort before the first token and mid-tool (the shell's tools stop),
+   retry / edit (fallback to Node: 0 Go entries), a new chat's first
+   turn (the new-chat handshake), plus postmortem 012's reset broadcast
+   (no completion side effect on `reason:'reset'`). Numbers to show:
+   entries in Go vs fallbacks per reason, DISAGREES 0, mismatch 0.
+
 Found on the way (fixed in G7a): with tools picked by hand Node drops
 ToolSearch from the catalog after Go answered it (`dropToolSearch`), so
 R7b3's framed guide read `toolSearch: true`, disagreed, and Node built its
@@ -17798,6 +17886,27 @@ No golden changed (the adopted values are byte-equal to Node's). Sabotage
 in go mode; reverted. A plain go-mode turn still takes Node's prepare: the
 forwarded generate_response, Node's in-process `begin` (0 HTTP calls) and
 its turn_prompt / turn_tools frames remain until steps 4.2 and 4.3.
+
+G7 steps 4 and 5 (group 1) wide set on mac1 (Node 94b5227df = origin/main,
+whose only server.ts change since d7f843eaf is the hashline settings fix,
+outside the mirrored turn code), all green, DISAGREES 0, no `[GoPrepare]
+mismatch`, VanishGuard 0, no golden changed:
+
+| mode | pass | finish state agrees / mismatch | shell | calls / go_call | turn_run |
+| --- | --- | --- | --- | --- | --- |
+| go1 / go2 / go3 | 98 | 372–373 / 0 | 0 | 319–321 / 1282–1286 | 271–272 |
+| go-proxy | 97 (+1 skip) | 0 / 0 | 0 | 1 / 0 | 0 |
+| kill | 98 | 0 / 0 | 0 | 319 / 0 | 271 |
+| owner | 98 | 0 / 0 | 0 | 3439 / 0 | 271 |
+
+The first runs had 12–14 uiMessagesForCompaction mismatches (steering
+folds: Node's array had grown by the steers, `go 1 ids, node 2–4`) and
+then 2 systemPrompt ones (QuickChat turns: Go's prompt carried the
+Hummingbird tail); both fixed on the Go side as described in step 5.
+Sabotage, reverted: the shell's tool half passing no keys (`req.keys(null)`)
+fails turn-tool-set.test.ts, TestCtTurnToolCatalog and TestCtTurnPromptBody;
+FinishStateFrom sending the provider as the model fails TestFinishStateBytes
+and TestCtTurnPromptBody (4 `mismatch finish state modelId`, no agree line).
 
 ## G13: channel transports in Go (2026-11-22, Node 3afa4c380)
 

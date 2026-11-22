@@ -576,6 +576,17 @@ func (t *turn) presendGenerating(ctx context.Context, model string) error {
 // the compaction unbound.
 func (t *turn) presendMessages(hist *jsonx.Object, msgs []any, sigs []string) error {
 	p := t.p
+	// G7 step 5: Node's uiMessagesForCompaction is now these (presendRefresh).
+	t.presendUIIDs = []string{}
+	for _, m := range msgs {
+		id, _ := jsonx.AsObject(m)
+		if id == nil {
+			continue
+		}
+		if s, ok := id.Val("id").(string); ok {
+			t.presendUIIDs = append(t.presendUIIDs, s)
+		}
+	}
 	hist.Set("messages", msgs)
 	p.HistoryInGo = json.RawMessage(jsonx.Marshal(hist))
 	p.UIMessagesForCompaction = json.RawMessage(jsonx.Marshal(msgs))

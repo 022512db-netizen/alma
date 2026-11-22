@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Patch ws.WebSocket for proxy support BEFORE discord.js loads (it captures ws.WebSocket at import time)
-import { dropToolSearch, gateChosenTools, toolsChosen } from './turn-tool-gate';
+import { gateTurnToolSet, turnCatalogForChosen, turnChosenToolKeys } from './turn-tool-set';
 import { parseThreadWindow } from './threadWindow';
 import { cronNextRunAt } from './services/cronNextRun';
 import { GENERATION_RETRY_MAX, GenerationRetryBudget } from './services/generationRetryBudget';
@@ -407,7 +407,7 @@ import { NotifyingMap, logPluginGate } from './go-turn-entry';
 import { compareGoHead, type GoPrepareHead, type GoPreparePiece } from './go-prepare';
 import { createAutoWorktreeInGo, useGoWorktree } from './go-worktree';
 import { generateImageInGo, useGoImageGen, type GoImageBranch } from './go-image-gen';
-import { gateSkillTool, searchableBuiltins, turnSkillAllow } from './turn-skill-gate';
+import { gateSkillTool, searchableBuiltins } from './turn-skill-gate';
 import { goSkillAnalysisOn, useGoSkillAnalysis } from './go-skill-analysis';
 import { goMemoryRetrievalOn, retrieveMemoriesInGo, useGoMemoryRetrieval } from './go-memory-retrieval';
 import { analyzeToolsForMessage, toolPicksOrFallback, type ToolAnalysisProgress, type ToolAnalysisResult, type ContextMessage, type AnalyzableToolKey } from './tool-analysis';
@@ -486,7 +486,7 @@ import {
     type TurnToolKeysRequest,
 } from './turn-tool-keys';
 import { normalizeToolSchemas } from './turn-tools-schema';
-import { GoTurnBridge, goClaimAgrees, goTurnHermesBlocker, goTurnCustomHeadersBlocks, goTurnCustomHeadersPortable, goTurnNoBaseURLBlocks, goTurnProxyPortBlocks, publicProviderConfig, goTurnToolBlocker, registerGoTurnBridgeRoutes, toolSchemas, type GoRetryHost, type GoRowRequest, type GoSteerFold, type GoSteeringTake, type GoStreamSettings, type GoTurnHost, type GoTurnSettle } from './go-turn-bridge';
+import { GoTurnBridge, goClaimAgrees, goTurnHermesBlocker, goTurnCustomHeadersBlocks, goTurnCustomHeadersPortable, goTurnNoBaseURLBlocks, goTurnProxyPortBlocks, publicProviderConfig, goTurnToolBlocker, registerGoTurnBridgeRoutes, toolSchemas, type GoRetryHost, type GoRowRequest, type GoSteerFold, type GoSteeringTake, type GoStreamSettings, type GoToolShellRequest, type GoTurnHost, type GoTurnSettle } from './go-turn-bridge';
 import { compactionArchiveEnabled, compactionArchiveRoot } from './compaction-archive';
 import type {
     AdoptedTurn,
@@ -14065,6 +14065,89 @@ Write it in the same language as the user's message. No quotes, no trailing punc
     }
 
     /**
+     * G7 step 4: prepareTurnRequest's tool half for a turn Go entered — the
+     * catalog and its gates (turn-tool-set.ts) over the keys Go sent, and a
+     * turn context the tools run in (runInTurnContext reads the thread, the
+     * row, the source, the workspace, the vision and the catalog's names).
+     * No user row, no supersede, no activeGenerations entry.
+     */
+    private async prepareTurnToolShell(req: GoToolShellRequest): Promise<{ turn: TurnContext; attempt: TurnAttempt; prepared: PreparedTurnRequest } | null> {
+        const thread = databaseService.getThreadById(req.threadId);
+        if (!thread) return null;
+        // The skill gate's inputs, read as prepareTurnRequest reads them.
+        let defaultSkillSelection = 'auto';
+        const settingsRow = databaseService.getSettings();
+        if (settingsRow?.settingsData) {
+            try {
+                defaultSkillSelection = JSON.parse(settingsRow.settingsData)?.chat?.defaultSkillSelection ?? 'auto';
+            } catch {
+                // Use default if parsing fails
+            }
+        }
+        const chosenToolKeys = turnChosenToolKeys(req.toolKeys, false);
+        const toolSet = await gateTurnToolSet(await this.turnToolCatalog(req.threadId, chosenToolKeys), {
+            skillGate: { threadSkillIds: thread.skillIds, defaultSkillSelection, effectiveSkillIds: req.effectiveSkillIds },
+            chosenToolKeys,
+            skillRequiredTools: req.skillRequiredTools,
+            artifacts: !!thread.enableArtifacts,
+            acp: false,
+            keys: () => ({ effectiveToolKeys: [...req.effectiveToolKeys], initialActiveTools: req.activeTools ? [...req.activeTools] : undefined }),
+        });
+        const parsed = parseModelString(req.model);
+        const opts: Record<string, unknown> = {};
+        if (req.source !== undefined) opts.source = req.source;
+        if (req.toolKeys !== undefined) opts.toolKeys = req.toolKeys;
+        const turn = {
+            threadId: req.threadId,
+            model: req.model,
+            opts,
+            perf: {},
+            perfPhase: () => {},
+            refreshMessagesForRetry: () => ({ added: 0, rebased: false }),
+            thinkingBindingRejectionError: () => null,
+            savedUserMessageId: req.userMessageId,
+            messages: [],
+            abortController: new AbortController(),
+            workspacePath: req.workspacePath,
+            workspaceHostId: req.workspaceHostId,
+            snapshotPromise: null,
+            capturedStreamError: undefined,
+            hasAttemptedTokenLimitCompaction: false,
+            systemPromptForRecovery: '',
+            thinkingDisabledForGeneration: false,
+            lastSentModelMessages: undefined,
+        } as unknown as TurnContext;
+        const attempt: TurnAttempt = {
+            sentImages: false,
+            messageStorageId: req.messageStorageId,
+            retryReplacementStorageId: null,
+            activeProviderId: parsed?.providerId,
+            goDriven: true,
+        };
+        const prepared = {
+            providerId: parsed?.providerId ?? '',
+            modelId: parsed?.modelId ?? '',
+            selectedTools: toolSet.selectedTools,
+            initialActiveTools: toolSet.keys?.initialActiveTools,
+            effectiveToolKeys: toolSet.keys?.effectiveToolKeys ?? [],
+            effectiveSkillIds: [...req.effectiveSkillIds],
+            skillAllow: toolSet.skillAllow,
+            usedMemories: [],
+            turnVisionInput: req.visionInput,
+        } as unknown as PreparedTurnRequest;
+        return { turn, attempt, prepared };
+    }
+
+    /** G7 step 4: the turn's catalog (resolveTurnCatalog), less ToolSearch when the tools were picked by hand. */
+    private async turnToolCatalog(
+        threadId: string,
+        chosenToolKeys: readonly string[] | null,
+        framed?: { mcpSeq: number; pluginToolSet: Record<string, any>; go: { all: TurnCatalogEntry[]; tools: string[] } | null }
+    ): Promise<Record<string, any> | undefined> {
+        return turnCatalogForChosen(framed ? await this.resolveTurnCatalog(threadId, framed) : await this.resolveTurnCatalog(threadId), chosenToolKeys);
+    }
+
+    /**
      * resolveAllAvailableTools(threadId) for a turn, with the Go server
      * deciding the names and their order (go-bridge(turntools) part 3,
      * turn-tool-keys.ts): built-ins, the MCP tools Go is connected to, the
@@ -17656,6 +17739,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             settleStoppedRows: threadId => this.settleStoppedRows(threadId),
             inflightMessageStorageId: threadId => this.inflightAssistantMessages.get(threadId)?.messageStorageId ?? null,
             steerAdd: (turn, type, userMessage, metadata) => this.goTurnSteerAdd(turn.threadId, type, userMessage, metadata),
+            // G7 step 4: a Go-entered turn's /turn/tool shell (prepareTurnRequest's tool half alone).
+            toolShell: req => this.prepareTurnToolShell(req),
             runInTurnContext: (turn, attempt, prepared, fn) => {
                 const run = () =>
                     toolHooksContext.runWithContext(
@@ -26023,11 +26108,10 @@ ${memoryList}`;
         } else if (!toolsInGoFrame) {
             // Load ALL available tools (built-in + MCP) to enable ToolSearch dynamic
             // activation; the initial activeTools come with the tool keys, after skills.
-            selectedTools = await this.resolveTurnCatalog(threadId);
+            // Tools picked by hand: no ToolSearch to reach the rest (turn-tool-gate.ts).
+            selectedTools = await this.turnToolCatalog(threadId, turnChosenToolKeys(opts?.toolKeys, isAcpTurn));
         }
-        // Tools picked by hand: no ToolSearch to reach the rest (turn-tool-gate.ts).
-        const chosenToolKeys = toolsChosen(opts?.toolKeys) && !isAcpTurn ? opts!.toolKeys! : null;
-        if (chosenToolKeys) selectedTools = dropToolSearch(selectedTools);
+        const chosenToolKeys = turnChosenToolKeys(opts?.toolKeys, isAcpTurn);
 
         // === PROCESS MEMORY RETRIEVAL RESULT (from parallel analysis) ===
         const memoryContext = memoryResult.context;
@@ -26179,39 +26263,29 @@ ${memoryList}`;
             } else if (goTools) {
                 console.warn('[GoTurnTools] catalog fallback:', goTools.catalog?.fallback);
             }
-            selectedTools = go ? await this.resolveTurnCatalog(threadId, { mcpSeq, pluginToolSet, go }) : await this.resolveTurnCatalog(threadId);
-            if (chosenToolKeys) selectedTools = dropToolSearch(selectedTools);
+            selectedTools = await this.turnToolCatalog(threadId, chosenToolKeys, go ? { mcpSeq, pluginToolSet, go } : undefined);
             // R7b3: Go's guide when it read the catalog's ToolSearch as this process did.
             const framedGuide = goTools?.guide;
             const guideAgrees = !!framedGuide && framedGuide.toolSearch === (!!selectedTools && 'ToolSearch' in selectedTools);
             if (framedGuide && !guideAgrees) console.warn('[GoTurnTools] guide disagrees with the catalog:', framedGuide.fallback ?? 'toolSearch');
             systemPrompt = systemPrompt.slice(0, guideAt) + (await turnGuide(guideAgrees ? framedGuide : undefined)) + systemPrompt.slice(guideAt);
         }
-        // Skills turned off (cleared, or default "none"): no Skill tool either,
-        // or ToolSearch / a by-name call still loads any skill (turn-skill-gate.ts).
-        selectedTools = gateSkillTool(selectedTools, skillGate);
-        // ...and a chat that chose its skills loads only the turn's own through Skill (turn-skill-gate.ts).
-        const skillAllow = turnSkillAllow(skillGate);
-
-        if (!isAcpTurn) {
-            // The skills' tools join the turn's (skill-first: Bash + Skill, plus
-            // each skill's allowedTools), unless the turn has no tools. selectedTools
-            // stays the whole catalog: ToolSearch activates from it in prepareStep.
-            const keysRequest = { ...toolKeysRequest, skillRequiredTools, catalog: selectedTools ? Object.keys(selectedTools) : null };
-            ({ effectiveToolKeys, initialActiveTools } = toolsInGoFrame
-                ? await turnToolKeysFromFrame(keysRequest, goTools?.keys, goToolNames)
-                : await buildTurnToolKeys(keysRequest));
-            // ...and nothing but them: not the tools an earlier ToolSearch found, nor any
-            // other the model names (deferredToolsCalled loads from this catalog).
-            if (chosenToolKeys && selectedTools && initialActiveTools) {
-                ({ catalog: selectedTools, activeTools: initialActiveTools } = gateChosenTools(selectedTools, initialActiveTools, {
-                    toolKeys: chosenToolKeys,
-                    skillRequiredTools,
-                    artifacts: !!threadForAnalysis?.enableArtifacts,
-                }));
-                effectiveToolKeys = effectiveToolKeys.filter(name => name in selectedTools!);
-            }
-        }
+        // The skill gate, the tool keys and the picked-tools gate (turn-tool-set.ts;
+        // the /turn/tool shell of a Go-entered turn runs the same steps).
+        const toolSet = await gateTurnToolSet(selectedTools, {
+            skillGate,
+            chosenToolKeys,
+            skillRequiredTools,
+            artifacts: !!threadForAnalysis?.enableArtifacts,
+            acp: isAcpTurn,
+            keys: catalog => {
+                const keysRequest = { ...toolKeysRequest, skillRequiredTools, catalog };
+                return toolsInGoFrame ? turnToolKeysFromFrame(keysRequest, goTools?.keys, goToolNames) : buildTurnToolKeys(keysRequest);
+            },
+        });
+        selectedTools = toolSet.selectedTools;
+        const skillAllow = toolSet.skillAllow;
+        if (toolSet.keys) ({ effectiveToolKeys, initialActiveTools } = toolSet.keys);
 
         // TodoWrite guidance is now part of the todo skill
 

@@ -43,6 +43,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/tasks"
 	"github.com/yetone/alma/server-go/internal/toolapproval"
+	"github.com/yetone/alma/server-go/internal/turnprep"
 	"github.com/yetone/alma/server-go/internal/userquestion"
 )
 
@@ -529,6 +530,9 @@ func (r *Runner) Run(raw json.RawMessage) {
 		// go-bridge(turnmaxout), request build R2: prepare's maxOutputTokens block.
 		err = applyMaxOutputTokensInGo(&p)
 	}
+	// G7 step 5: Node's prepared.systemPrompt is the prompt before the
+	// tail (Node appends it when it builds the stream, not in prepare).
+	preTailSystemPrompt := p.SystemPrompt
 	if err == nil && p.SystemTailInGo != nil {
 		// go-bridge(turnsystemtail), request build R5: the system prompt's tail.
 		applySystemTailInGo(&p)
@@ -548,7 +552,7 @@ func (r *Runner) Run(raw json.RawMessage) {
 	t := &turn{r: r, p: &p, ctx: ctx, cancel: cancel, storageID: p.MessageStorageID, uiMessageID: p.UIMessageID, thinkingDisabled: p.ThinkingDisabled,
 		modelOutputs: map[string]*provider.ToolResultOutput{}, approvals: map[string]*jsjson.Object{},
 		toolStartTS: map[string]float64{}, toolStart: map[string]time.Time{}, toolDur: map[string]float64{},
-		reasonStart: map[int]float64{}, reasonDur: map[int]float64{}}
+		reasonStart: map[int]float64{}, reasonDur: map[int]float64{}, preTailSystemPrompt: preTailSystemPrompt}
 	r.mu.Lock()
 	if r.turns == nil {
 		r.turns = map[string]*turn{}
@@ -741,6 +745,17 @@ type turn struct {
 	// thinkingDisabled is turn.thinkingDisabledForGeneration (it outlives
 	// one attempt: Node seeds it and keeps what Go reports).
 	thinkingDisabled bool
+	// presendUIIDs (G7 step 5): the ids of the messages a pre-send
+	// compaction left (nil: none ran), the finish state's uiMessageIds.
+	presendUIIDs []string
+	// steerFolded (G7 step 5): a steering fold ran. Node's takeSteering
+	// pushes the steers onto turn.messages, which is uiMessagesForCompaction
+	// too when prepare kept the array (no notice, plugin hook or
+	// compaction); Go cannot tell, so the finish state sends no ids then.
+	steerFolded bool
+	// preTailSystemPrompt (G7 step 5): turn_run's systemPrompt before
+	// applySystemTailInGo, which is what bt.prepared holds.
+	preTailSystemPrompt string
 	// Lifecycle slice D1 (retry.go): retryState is the retry shell's counts
 	// this attempt started with; retryNext the retry the finish handed Go.
 	retryState nodebridge.TurnRetryState
@@ -880,6 +895,18 @@ func (t *turn) run() {
 	ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
 	defer cancel()
 	req := nodebridge.TurnFinishRequest{TurnID: p.TurnID, Outcome: outcome, Error: terr}
+	// G7 step 5: finish and finalize read the prepared request from Go's
+	// state (off with G7's kill switches).
+	if turnprep.Enabled() {
+		req.State = nodebridge.FinishStateFrom(p)
+		if t.presendUIIDs != nil {
+			req.State.UIMessageIDs = t.presendUIIDs
+		}
+		req.State.SystemPrompt = t.preTailSystemPrompt
+		if t.steerFolded {
+			req.State.UIMessageIDs = nil
+		}
+	}
 	// Lifecycle slice D1: the counts (an adopted shell goes on from them), and
 	// whether Go runs the retry when the finish rethrows.
 	t.retryState = retryStateFrom(p)
@@ -1491,6 +1518,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				t.captured = nil
 				t.mu.Unlock()
 				t.resetTimings()
+				t.steerFolded = true
 				log.Printf("[turns] turn %s: folded %d steering message(s); continuing", p.TurnID, len(steers))
 				iterCancel()
 				continue
@@ -1537,6 +1565,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				t.captured = nil
 				t.mu.Unlock()
 				t.resetTimings()
+				t.steerFolded = true
 				log.Printf("[turns] turn %s: folded %d steering message(s); continuing", p.TurnID, len(steers))
 				iterCancel()
 				continue

@@ -573,6 +573,31 @@ type TurnToolRequest struct {
 	Validated bool `json:"validated,omitempty"`
 	// Rearview (B7): the direct MCP calls' visits since the last Node call.
 	Rearview []RearviewVisit `json:"rearview,omitempty"`
+	// Shell (G7 step 4): for a turn Go entered (no bridged turn in Node), the
+	// turn's keys; Node builds the tool set and turn context from them on the
+	// first call (prepareTurnRequest's tool half alone) and reuses it after.
+	Shell *TurnToolShell `json:"shell,omitempty"`
+}
+
+// TurnToolShell is go-turn-bridge.ts's GoToolShellRequest.
+type TurnToolShell struct {
+	ThreadID string `json:"threadId"`
+	Model    string `json:"model"`
+	// ToolKeys is the request's tool keys as sent (nil: absent).
+	ToolKeys           []string `json:"toolKeys,omitempty"`
+	EffectiveSkillIDs  []string `json:"effectiveSkillIds"`
+	SkillRequiredTools []string `json:"skillRequiredTools"`
+	EffectiveToolKeys  []string `json:"effectiveToolKeys"`
+	// ActiveTools is the turn's initial active list (nil, sent as null: unset).
+	ActiveTools      []string `json:"activeTools"`
+	WorkspacePath    *string  `json:"workspacePath"`
+	WorkspaceHostID  *string  `json:"workspaceHostId"`
+	Source           string   `json:"source,omitempty"`
+	MessageStorageID string   `json:"messageStorageId"`
+	UserMessageID    string   `json:"userMessageId,omitempty"`
+	VisionInput      *bool    `json:"visionInput,omitempty"`
+	// Tools is Go's tool names for the turn; Node logs when its catalog differs.
+	Tools []string `json:"tools,omitempty"`
 }
 
 // TurnToolResultRequest (B7) hands Node a direct MCP call's raw result to
@@ -804,6 +829,62 @@ type TurnFinishRequest struct {
 	// RetryState is the turn's retry counts so far (an adopted turn's shell
 	// goes on from them).
 	RetryState *TurnRetryState `json:"retryState,omitempty"`
+	// State (G7 step 5): what finish and finalize read of the prepared
+	// request, from Go's turn state; Node compares it with its own and
+	// adopts the fields that agree.
+	State *TurnFinishState `json:"state,omitempty"`
+}
+
+// TurnFinishState (G7 step 5) is the prepared request's fields finalizeTurn,
+// postGenSelections and recordContextRejection read, as Go's turn holds them
+// (turn_run, after Go's system tail). GenerationRequestedAt is epoch ms.
+// Empty lists go as [] and an absent autoCompactSettings as null;
+// UIMessageIDs nil (null) is not known (Node keeps its own).
+type TurnFinishState struct {
+	ProviderID            string          `json:"providerId"`
+	ModelID               string          `json:"modelId"`
+	SystemPrompt          string          `json:"systemPrompt"`
+	TurnStartedAtMs       float64         `json:"turnStartedAtMs"`
+	GenerationRequestedAt float64         `json:"generationRequestedAt"`
+	AutoCompactSettings   json.RawMessage `json:"autoCompactSettings"`
+	UIMessageIDs          []string        `json:"uiMessageIds"`
+	EffectiveToolKeys     []string        `json:"effectiveToolKeys"`
+	EffectiveSkillIDs     []string        `json:"effectiveSkillIds"`
+	UsedMemories          json.RawMessage `json:"usedMemories"`
+}
+
+// FinishStateFrom (G7 step 5) is p's TurnFinishState.
+func FinishStateFrom(p *TurnPrepareResponse) *TurnFinishState {
+	st := &TurnFinishState{
+		ProviderID: p.ProviderID, ModelID: p.ModelID, SystemPrompt: p.SystemPrompt,
+		TurnStartedAtMs: p.TurnStartedAtMs, GenerationRequestedAt: p.GenerationRequestedAtMs,
+		AutoCompactSettings: rawOrNull(p.AutoCompactSettings), UIMessageIDs: []string{},
+		EffectiveToolKeys: nonNilStrings(p.EffectiveToolKeys), EffectiveSkillIDs: nonNilStrings(p.EffectiveSkillIDs),
+		UsedMemories: rawOrEmptyList(p.UsedMemories),
+	}
+	var ms []struct {
+		ID string `json:"id"`
+	}
+	if len(p.UIMessagesForCompaction) > 0 && json.Unmarshal(p.UIMessagesForCompaction, &ms) == nil {
+		for _, m := range ms {
+			st.UIMessageIDs = append(st.UIMessageIDs, m.ID)
+		}
+	}
+	return st
+}
+
+func rawOrNull(r json.RawMessage) json.RawMessage {
+	if len(r) == 0 {
+		return json.RawMessage("null")
+	}
+	return r
+}
+
+func rawOrEmptyList(r json.RawMessage) json.RawMessage {
+	if len(r) == 0 || string(r) == "null" {
+		return json.RawMessage("[]")
+	}
+	return r
 }
 
 // TurnRetryState (lifecycle slice D1) is generateChatResponse's retry
@@ -1101,11 +1182,42 @@ func (c *Client) TurnTool(ctx context.Context, req TurnToolRequest) (*TurnToolRe
 	if len(req.Input) == 0 {
 		req.Input = json.RawMessage("{}")
 	}
+	if sh := req.Shell; sh != nil {
+		cp := *sh
+		cp.EffectiveSkillIDs = nonNilStrings(cp.EffectiveSkillIDs)
+		cp.SkillRequiredTools = nonNilStrings(cp.SkillRequiredTools)
+		cp.EffectiveToolKeys = nonNilStrings(cp.EffectiveToolKeys)
+		req.Shell = &cp
+	}
 	var out TurnToolResponse
 	if err := c.callJSON(ctx, "/__alma_go/turn/tool", req, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
+}
+
+// TurnShellClose (G7 step 4) drops a Go-entered turn's tool shell at the
+// turn's end; aborted stops its tools still running. It reports whether a
+// shell was open.
+func (c *Client) TurnShellClose(ctx context.Context, turnID string, aborted bool) (bool, error) {
+	var out struct {
+		Closed bool `json:"closed"`
+	}
+	req := struct {
+		TurnID  string `json:"turnId"`
+		Aborted bool   `json:"aborted,omitempty"`
+	}{turnID, aborted}
+	if err := c.callJSON(ctx, "/__alma_go/turn/shell/close", req, &out); err != nil {
+		return false, err
+	}
+	return out.Closed, nil
+}
+
+func nonNilStrings(v []string) []string {
+	if v == nil {
+		return []string{}
+	}
+	return v
 }
 
 // TurnToolResult (B7) cleans a direct MCP call's result in Node.

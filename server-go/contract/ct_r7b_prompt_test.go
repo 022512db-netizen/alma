@@ -211,6 +211,12 @@ func TestCtTurnPromptBody(t *testing.T) {
 			t.Errorf("mode %s: %d %s line(s) from Go", ctServer(), got, part)
 		}
 	}
+	// G7 step 5: the finish read the prepared request from Go's turn state.
+	if g7PrepareInGo() {
+		b27Lines(t, 0, 1, "[GoPrepare] thread "+tid+": finish state agrees with Go")
+	} else if got := b27Count(t, 0, "finish state agrees"); got != 0 {
+		t.Errorf("mode %s: %d finish state line(s) from Go", ctServer(), got)
+	}
 	if got := b27Count(t, 0, "[GoPrepare] mismatch"); got != 0 {
 		t.Errorf("mode %s: %d [GoPrepare] mismatch line(s)", ctServer(), got)
 	}
