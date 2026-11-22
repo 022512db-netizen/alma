@@ -2,8 +2,13 @@
 // Node's goCronOp (electron/server.ts) did for it over /__alma_go/cron —
 // the personal agent's run hooks, the run's hidden thread, the finished
 // reply's text, a routine's quote and V8's date parse (the live interval
-// phases are read from the scheduler: cron-node 'phases'). An op whose input Go cannot answer as Node would is still sent
-// to Node (handled=false), with a log line naming why.
+// phases are read from the scheduler: cron-node 'phases'); since G10b also
+// a main-session run's prompt (main-prepare), its reply posted into the
+// conversation (post; the notification stays Electron's, a reply_notify
+// frame) and a Telegram delivery. Discord and WeChat deliveries are still
+// Node's (their bots live there until G13). An op whose input Go cannot
+// answer as Node would is still sent to Node (handled=false), with a log
+// line naming why.
 //
 // Kill switch: ALMA_NODE_GEN_CRON=1 (or ALMA_NODE_GEN_OWNER=1 /
 // ALMA_NODE_GEN_REGISTRY=1) sends every op to Node, as before G10.
@@ -13,6 +18,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -39,12 +45,22 @@ type Ops struct {
 	Personal func(ctx context.Context, in *jsonx.Object) (any, error)
 	// MainThread is getPersonalAgent()?.mainThreadId() ("" when none).
 	MainThread func(ctx context.Context) string
+	// Telegram sends a cron delivery's Bot API requests (nil while the
+	// telegram group is Node's: then deliver goes to Node).
+	Telegram TelegramFetch
+	// Post is cronPostToThread (threadshttp.Service.CronPost): the new
+	// row's id, nil while the conversation is busy or gone; errDefer-like
+	// threadshttp.ErrCronPostDefer leaves it to Node. nil: Node posts.
+	Post func(ctx context.Context, threadID, text string, meta *jsonx.Object, replyTo any) (any, error)
 
 	once  sync.Once
 	queue chan func()
 }
 
 var errDefer = errors.New("defer")
+
+// deferWhy is errDefer with the reason the log names.
+func deferWhy(why string) error { return fmt.Errorf("%w (%s)", errDefer, why) }
 
 // Handle answers op; handled=false sends it to Node.
 func (o *Ops) Handle(op string, b *jsonx.Object) (out *jsonx.Object, handled bool, err error) {
@@ -66,17 +82,51 @@ func (o *Ops) Handle(op string, b *jsonx.Object) (out *jsonx.Object, handled boo
 		}
 	case "reply-to":
 		out, err = o.replyTo(ctx, b)
+	case "main-prepare":
+		out, err = o.mainPrepare(ctx, b)
+	case "post":
+		out, err = o.post(ctx, b)
+	case "deliver":
+		out, err = o.deliver(b)
 	default:
 		return nil, false, nil
 	}
 	if errors.Is(err, errDefer) {
-		log.Printf("[cron-go] op %s: Node answers it", op)
+		log.Printf("[cron-go] op %s: Node answers it: %v", op, err)
 		return nil, false, nil
 	}
 	if err != nil {
 		return nil, true, err
 	}
 	return out, true, nil
+}
+
+// ── post: cronPostToThread ──
+
+func (o *Ops) post(ctx context.Context, b *jsonx.Object) (*jsonx.Object, error) {
+	if o.Post == nil {
+		return nil, errDefer
+	}
+	threadID, ok := b.Val("threadId").(string)
+	if !ok {
+		return nil, errDefer
+	}
+	text, ok := b.Val("text").(string)
+	if !ok {
+		return nil, errDefer
+	}
+	meta, ok := jsonx.AsObject(b.Val("meta"))
+	if !ok {
+		return nil, errDefer
+	}
+	id, err := o.Post(ctx, threadID, text, meta, b.Val("replyTo"))
+	if errors.Is(err, threadshttp.ErrCronPostDefer) {
+		return nil, errDefer
+	}
+	if err != nil {
+		return nil, err
+	}
+	return obj("id", id), nil
 }
 
 func obj(kv ...any) *jsonx.Object {

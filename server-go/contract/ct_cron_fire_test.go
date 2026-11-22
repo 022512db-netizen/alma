@@ -107,6 +107,9 @@ func TestCtCronScheduledFireMain(t *testing.T) {
 	llm.On(mockllm.MatchUserText(marker), mockllm.Reply{Text: "routine says " + marker})
 	th := ctThread(t, c, map[string]any{"model": model})
 	conv := str(th["id"])
+	// route: GET /api/threads/:id
+	// Opened once, as the app does: the conversation's path is marked repaired.
+	c.get("/api/threads/" + esc(conv)).Want(200)
 	ws := wsDial(t, "/ws/threads")
 	mark := ws.mark()
 	name := uniq("ct routine")

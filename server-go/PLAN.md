@@ -17233,13 +17233,96 @@ as before. Split in three pushes: G10a (the read/answer ops), G10b
   after the rebase onto d77b2ecda, the same as that base. Rechecked after
   the rebase: build/vet, focused tests in node, go and the kill switch.
 
-### G10b / G10c: not ported yet (status 2026-11-22)
+### G10b: main-prepare, post and Telegram delivery (Node 33aa2aa2f..af7ca458f)
 
-- G10b: `main-prepare` (prepareMainSession), `post` (cronPostToThread +
-  fireBackgroundReplyNotification) and `deliver` (Discord / Weixin /
-  Telegram sends) still go to Node; in go mode they are the only cron
-  bridge calls left.
-- G10c: the heartbeat executor is still Node's.
+- **main-prepare** (cronops/mainprep.go): prepareMainSession, meaning the
+  routine text, the instructions, and the conversation written to
+  `<dataDir>/conversation-snapshots/<id>-<ms>.md` (conversationFile.ts:
+  the 400-block transcript, the week-old sweep, one `_` per UTF-16 unit in
+  the name), plus the model (`payload.model || thread.model ||
+  chat.defaultModel`). It defers to Node when:
+  - a transcript text may hold something redactSecrets would mask
+    (MayHoldSecret, a superset: Go does not issue Node's secret refs);
+  - reading the thread would write in Node (the lazy activePath repair of
+    a conversation never opened);
+  - the inputs are of any other shape.
+  The defer reason is in the log: `[cron-go] op X: Node answers it: defer (why)`.
+- **post** (threadshttp/cronpost.go `CronPost`): cronPostToThread. The
+  assistant row, the activePath append and the parent are written by one
+  msgtree.Insert. Then come the gallery/FTS reindex and the message_added
+  broadcast. If the thread is gone, generating or busy, the result is nil
+  (the scheduler's 2s retry). A check-in gets `{type:"message", jobId}`
+  metadata and no replyTo.
+  - The notification (focus, OS banner, phone push) stays Electron's. Go
+    sends a one-way bridge frame `{type:"__alma_go", op:"reply_notify",
+    threadId, messageId}` after the broadcast, and server.ts runs
+    `setImmediate(fireBackgroundReplyNotification)`.
+- **deliver** (cronops/deliver.go): Telegram is sent from Go
+  (deliverTelegramCronResult: 4000-unit UTF-16 chunks that never split a
+  pair; the receipt check `ok && result.message_id` a safe positive int;
+  Node's error texts), through providers.BareFetch, the same B19 wire and
+  test endpoint override as Node's telegramBareFetch.
+  - If a chunk's fetch is unported, `text` becomes the remaining chunks
+    and Node sends them.
+  - **Discord and Weixin deliveries remain narrow forwards to Node**: their
+    bots (the gateway client, the iLink login) live there until G13.
+  - When the telegram route group is Node's, deliver defers too.
+- Tests:
+  - cronops g10b_test.go: transcript, MayHoldSecret, snapshot name/file,
+    chunks, Telegram exact body bytes, errors and the deferred rest;
+  - threadshttp cronpost_test.go: exact row/metadata bytes, path, reindex,
+    notify order, busy/gone/generating = nil;
+  - contract ct_cron_g10b_test.go with golden
+    `testdata/cron-g10b.golden.txt`: a main-session run against an
+    injected conversation, replyTo, the snapshot, then Telegram against the
+    mock (2 chunks, HTTP 400, no receipt, no token).
+  - ct_cron_fire_test opens the conversation once, as the app does, so the
+    repaired-path read is Go's.
+- Verified (WSL; mac1 and mac2 were over their caps; TZ=Asia/Shanghai,
+  ALMA_GO_BRIDGE_TRACE=1):
+  - golden recorded in node, a second node run matches it, and go,
+    go-proxy and the kill switch are byte-identical;
+  - sabotage: the check-in condition in CronPost inverted makes
+    TestCtCronG10b fail in go mode ("posted reply ..."), then restored;
+  - wide set (G10a's plus Title|Telegram): go x3, go-proxy, kill and OWNER
+    pass=124 (proxy 123), fail=0, DISAGREES=0, no `[cron-go]` defers.
+- /__alma_go/cron calls on the wide set:
+
+  | mode | calls |
+  | --- | --- |
+  | go | 0 |
+  | go-proxy | 0 |
+  | ALMA_NODE_GEN_CRON=1 / OWNER | 125 |
+
+  The 125 are 51 phase, 31 observe, 10 date, 9 thread, 9 response,
+  5 reply-to, 4 main-prepare, 4 deliver and 2 post. All bridge calls: go
+  ~870, kill 993, OWNER 3703.
+- Also run: go vet, `-race` on cronops/cron/threadshttp/threads; vitest
+  threadStateLedger 42 passed; tsc 146 (the base).
+
+### G10c: the heartbeat executor (not ported, status 2026-11-22)
+
+Go owns the timer, the config and the 3 routes (internal/heartbeat), but a
+tick is still Node's (`/__alma_go/heartbeat` op tick, HeartbeatService.tick,
+820 lines). It was not ported in this pass because a faithful tick needs
+pieces that are still Node's:
+- group patrol: getGroupStatus/clearGroupSkipped from the Telegram,
+  Discord and Feishu bots (G13);
+- the turn itself: generate_response over a WS client, waiting for
+  generation_completed, plus the retry of a failed tool model with the main
+  model;
+- the task review (taskManager.listTasks).
+Plan:
+1. Port the pure parts with goldens: the HEARTBEAT.md read, the active
+   hours and night checks, the emotion, diary-reflection (hour 23,
+   catch-up from 10:00, REFLECTION_RETRY_MS) and travel hints, the
+   empty-skip, the model choice, isHeartbeatOkText, the 3x alert dedup, and
+   the `💓 Heartbeat Alert:` Telegram send (deliver.go's sendTelegram, cut
+   at 4000).
+2. Start the turn through Go's generation entry once G7 (prepareTurn in
+   Go) lands.
+3. Keep group patrol a narrow Node op until G13. Kill switch:
+   ALMA_NODE_GEN_CRON.
 
 ## G7: turn preparation in Go (2026-11-22, Node 1da8175ac)
 

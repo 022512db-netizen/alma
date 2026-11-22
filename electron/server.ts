@@ -21491,6 +21491,17 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 if (typeof e.threadId === 'string' && typeof e.tokens === 'number') this.threadFixedOverheadTokens.set(e.threadId, e.tokens);
                 return;
             }
+            // go-bridge(cron) G10b: Go posted a routine's reply (cronPostToThread) and
+            // broadcast it; the notification (focus, OS banner, phone push) is ours.
+            if (env.op === 'reply_notify') {
+                const e = env as Record<string, unknown>;
+                const threadId = e.threadId;
+                const messageId = e.messageId;
+                if (typeof threadId === 'string' && typeof messageId === 'string') {
+                    setImmediate(() => fireBackgroundReplyNotification(threadId, messageId));
+                }
+                return;
+            }
             // go-bridge(task-event): a Go-run subagent's progress event, in socket order.
             if (env.op === 'task_event') {
                 this.goTurnBridge?.taskEventPushed(env as Record<string, unknown>);

@@ -31,6 +31,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/afterturn"
 	"github.com/yetone/alma/server-go/internal/agents"
 	"github.com/yetone/alma/server-go/internal/attachments"
+	"github.com/yetone/alma/server-go/internal/authbase"
 	"github.com/yetone/alma/server-go/internal/browserrelay"
 	"github.com/yetone/alma/server-go/internal/bun"
 	"github.com/yetone/alma/server-go/internal/capturehost"
@@ -1182,6 +1183,21 @@ func New(cfg Config) *Server {
 			ops := &cronops.Ops{DB: s.DB, DataDir: cfg.DataDir, Settings: s.Settings.Stored}
 			if s.Personal != nil && r.Enabled(personal.Group) {
 				ops.Personal, ops.MainThread = s.Personal.Op, s.Personal.MainThreadID
+			}
+			if r.Enabled(telegram.Group) {
+				// G10b: a delivery's sendMessage, as the B19 wire makes it.
+				ops.Telegram = func(ctx context.Context, method, u string, headers []providers.Header, body []byte) (*providers.FetchResult, error) {
+					return providers.BareFetch(ctx, s.DB, method, authbase.URL(u), headers, body)
+				}
+			}
+			if ths.Reindex != nil && s.Threads != nil {
+				// G10b: a routine's reply is written, indexed and broadcast here.
+				ops.Post = func(ctx context.Context, threadID, text string, meta *jsonx.Object, replyTo any) (any, error) {
+					push := func(ctx context.Context, typ string, data any) error {
+						return s.Threads.Broadcast(ctx, typ, json.RawMessage(jsonx.Marshal(data)), nil)
+					}
+					return ths.CronPost(ctx, threadID, text, meta, replyTo, push, s.Threads.PushReplyNotify)
+				}
 			}
 			s.Cron.GoOps = ops.Handle
 		}

@@ -489,6 +489,21 @@ func (s *Service) PushTaskEvent(ctx context.Context, taskID, turnID string, even
 	return s.Channel.SendUpstream(ctx, jsonx.Marshal(taskEventEnvelope{Type: "__alma_go", Op: "task_event", TaskID: taskID, TurnID: turnID, Event: event}))
 }
 
+// replyNotifyEnvelope is a routine's reply Go posted (G10b, cronPostToThread):
+// Node fires its background-reply notification (Electron's).
+type replyNotifyEnvelope struct {
+	Type      string `json:"type"`
+	Op        string `json:"op"`
+	ThreadID  string `json:"threadId"`
+	MessageID string `json:"messageId"`
+}
+
+// PushReplyNotify asks Node for fireBackgroundReplyNotification(threadId,
+// messageId), in socket order after the row's message_added; not answered.
+func (s *Service) PushReplyNotify(ctx context.Context, threadID, messageID string) error {
+	return s.Channel.SendUpstream(ctx, jsonx.Marshal(replyNotifyEnvelope{Type: "__alma_go", Op: "reply_notify", ThreadID: threadID, MessageID: messageID}))
+}
+
 // PushSteerFolded sends a steering fold Go ran (G4b, turns/steerfold.go) to
 // Node in order with everything else on the socket, then fences: Node has
 // applied it to its memory (queue, in-flight row, insert options) before

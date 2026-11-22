@@ -1,0 +1,31 @@
+main run {"error":"[Delivery Success]","result":"routine says <marker>"}
+posted message {"id":"<posted-ui>","parts":[{"text":"routine says <marker>","type":"text"}],"role":"assistant"}
+posted metadata {"personal":{"jobId":"<job>","runId":"<run>","threadId":"<side>","title":"<name>","type":"routine"}}
+posted parent <a>
+active path ["<q>","<a>","<conv>--<posted-ui>"]
+message_added {"message":{"id":"<posted-ui>","parts":[{"text":"routine says <marker>","type":"text"}],"role":"assistant"},"metadata":{"depth":0,"personal":{"jobId":"<job>","runId":"<run>","threadId":"<side>","title":"<name>","type":"routine"},"slotId":"<conv>--<posted-ui>","versionCount":1,"versionIndex":0},"parentId":"<a>"}
+side prompt check <marker>
+
+[System: This is your scheduled routine "<name>", running quietly in the background; the user never sees this thread. Do what it asks, silently. Your final reply is posted into your conversation with the user as a message from you, so write exactly that message, in the conversation's language and voice — no meta-commentary, no mention of routines, cron or this thread. If there is nothing worth telling the user right now, reply EXACTLY "(no output)" and nothing else.]
+
+The conversation so far is saved at <snapshot> (Markdown, oldest first, latest at the end). It is context only: when the request refers back to something, read what you need of it yourself, e.g. `tail -n 80 '<snapshot>'` or grep it. Other work and topics in it are not part of this task.
+snapshot name true
+snapshot # Conversation <conv>
+
+Oldest first; the latest message is at the end.
+
+## user · <ts>
+
+earlier question <marker>
+
+## assistant · <ts>
+
+earlier answer
+
+telegram run [Delivery Success]
+telegram > POST /api.telegram.org/bot321:ct-g10b/sendMessage [content-type=application/json user-agent=node] {"chat_id":"-100777","text":"a×3999"}
+telegram > POST /api.telegram.org/bot321:ct-g10b/sendMessage [content-type=application/json user-agent=node] {"chat_id":"-100777","text":"😀 tail <tg>"}
+chat not found run [Delivery Failed] Telegram delivery HTTP 400
+chat not found > POST /api.telegram.org/bot321:ct-g10b/sendMessage [content-type=application/json user-agent=node] {"chat_id":"404","text":"a×3999"}
+no receipt run [Delivery Failed] Telegram delivery has no valid message receipt
+no token run [Delivery Failed] Telegram bot token not configured (Settings → Telegram)
