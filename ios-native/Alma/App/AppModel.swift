@@ -142,6 +142,9 @@ final class AppModel {
     /// A thread a tapped notification opened, whose page should land on the
     /// start of the last reply rather than its end; the chat consumes it.
     var landOnAnswerThreadId: String?
+    /// When that was asked: the landing waits for a fetch requested since,
+    /// not the rows an open page already held.
+    private(set) var landOnAnswerAskedAt: Date?
     private var pushRegistrationTask: Task<Void, Never>?
 
     /// Model the composer uses for new threads, kept per paired computer:
@@ -290,6 +293,7 @@ final class AppModel {
         personalRuns.reset()
         requestedThreadId = nil
         landOnAnswerThreadId = nil
+        landOnAnswerAskedAt = nil
         composerIntent = nil
         status = .unpaired
     }
@@ -847,7 +851,14 @@ final class AppModel {
         if let mac, pairing?.pushKey != mac, let other = pairings.first(where: { $0.pushKey == mac }) {
             switchTo(other.id)
         }
+        let asked = Date()
+        landOnAnswerAskedAt = asked
         if let replyFinishedAt { replyFinished(threadId: threadId, mac: mac, at: replyFinishedAt) }
+        // The page shows what the Mac has now, whatever the notification
+        // said: one already open (it waited on the chat with the phone
+        // locked) holds what it had then, over a link that may have missed
+        // the rest, so it fetches again (X: "点开却加载不出来新消息").
+        if let m = threadModels[threadId], !m.loadAsked(since: asked) { m.resync() }
         requestedPush = push
         requestedThreadId = threadId
         landOnAnswerThreadId = threadId

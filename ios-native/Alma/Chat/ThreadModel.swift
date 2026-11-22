@@ -330,15 +330,50 @@ final class ThreadModel {
     }
 
     func load() {
+        loadAskedAt = Date()
         loadTask?.cancel()
         loadTask = Task { await fetch() }
     }
 
     func resync() { load() }
 
-    /// A page that never got its history, or got an error instead: the
-    /// next connection change loads it again without the reader's help.
-    var needsLoad: Bool { draftId == nil && (!loaded || loadError != nil) }
+    /// When the latest load was asked for.
+    private(set) var loadAskedAt: Date?
+    /// When the fetch whose answer the page now holds was requested.
+    private(set) var freshAt: Date?
+    func loadAsked(since: Date) -> Bool { (loadAskedAt ?? .distantPast) >= since }
+    /// The page holds the Mac's answer to a fetch requested at or after `since`.
+    func isFresh(since: Date?) -> Bool {
+        guard let since else { return true }
+        return (freshAt ?? .distantPast) >= since
+    }
+
+    /// A loaded page whose latest fetch failed: it still shows its rows,
+    /// but not what the Mac has now. It used to stay that way until the
+    /// socket redialled, so a fetch lost while the link came back (a tap on
+    /// a notification) left the reply missing for good.
+    private var refreshFailed = false
+    private var refreshRetries = 0
+    private var refreshRetry: Task<Void, Never>?
+    static let refreshRetryLimit = 3
+
+    /// A page that never got its history, got an error instead, or failed
+    /// to refresh: the next connection change loads it again without the
+    /// reader's help.
+    var needsLoad: Bool { draftId == nil && (!loaded || loadError != nil || refreshFailed) }
+
+    private func retryRefresh() {
+        guard refreshRetries < Self.refreshRetryLimit else { return }
+        refreshRetries += 1
+        let delay = Double(1 << refreshRetries)
+        refreshRetry?.cancel()
+        refreshRetry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled, let self, self.refreshFailed else { return }
+            Log.chat.info("fetch \(self.threadId) retry \(self.refreshRetries)")
+            self.load()
+        }
+    }
 
     private func fetch() async {
         guard let api = self.api else {
@@ -397,6 +432,10 @@ final class ThreadModel {
             loaded = true
             fromCache = false
             loadError = nil
+            freshAt = requestedAt
+            refreshFailed = false
+            refreshRetries = 0
+            refreshRetry?.cancel()
             saveCache()
             if firstLoad { restoreOutbox(snapshot: snapshot) }
             await settleUnacked(snapshot: snapshot)
@@ -415,7 +454,12 @@ final class ThreadModel {
                     messages = []
                 }
             }
-            if !loaded { loadError = error.localizedDescription }
+            if !loaded {
+                loadError = error.localizedDescription
+            } else if (error as? APIError)?.status != 404 {
+                refreshFailed = true
+                retryRefresh()
+            }
         }
     }
 

@@ -353,7 +353,11 @@ struct ChatView: View {
     static func answerAnchor(_ messageId: String) -> String { "answer-\(messageId)" }
 
     /// Re-runs the landing once the page has a loaded conversation.
-    private var landingKey: String { "\(app.landOnAnswerThreadId == model.threadId)-\(model.loaded)-\(model.messages.isEmpty)" }
+    /// And once each fetch lands: a notification's landing waits for one
+    /// requested after the tap.
+    private var landingKey: String {
+        "\(app.landOnAnswerThreadId == model.threadId)-\(model.loaded)-\(model.messages.isEmpty)-\(model.freshAt?.timeIntervalSince1970 ?? 0)"
+    }
 
     /// A tapped notification, or a reply this phone has not shown yet: the
     /// reader came for the reply, so the page opens at the start of its
@@ -818,6 +822,13 @@ struct ChatView: View {
                     if heldTail == nil { setTail(Self.tailStart(model.messages)) }
                     if historyFloor == nil { setFloor(Self.historyStart(split: Self.tailStart(model.messages), floor: nil)) }
                     let fromNotification = app.landOnAnswerThreadId == model.threadId
+                    // A page already open when the notification was tapped
+                    // holds what it had before (the reply cut off at the
+                    // lock, or not there at all). Landing on that turned
+                    // follow off, so the reply the fetch then brought grew
+                    // below the screen: the reader saw no new message. Wait
+                    // for a fetch asked for since the tap.
+                    if fromNotification, !model.isFresh(since: app.landOnAnswerAskedAt) { return }
                     // An unread reply decides once per visit, on the first
                     // loaded list; a notification tap always does.
                     guard fromNotification || !landingChecked else { return }
