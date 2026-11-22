@@ -1,3 +1,4 @@
+import AppKit
 import Darwin
 import Foundation
 import ScreenCaptureKit
@@ -51,6 +52,9 @@ final class Daemon {
     private var visualRefs: [pid_t: [String: CGRect]] = [:]
     private let visualLock = NSLock()
 
+    /// NSApplication holds its delegate weakly.
+    private var appDelegate: DaemonAppDelegate?
+
     init(socketPath: String, idleTimeoutSec: TimeInterval = 600) {
         self.socketPath = socketPath
         self.idleTimeoutSec = idleTimeoutSec
@@ -63,7 +67,21 @@ final class Daemon {
         acceptQueue.async { [weak self] in self?.acceptLoop() }
         setupSignalHandlers()
         log("computer-use daemon listening on \(socketPath)")
-        RunLoop.main.run()
+        // NSApp.run(), not RunLoop.main.run(): the daemon is an
+        // NSApplication with a WindowServer connection, and WindowServer
+        // queues events for it — pings among them — that only AppKit's
+        // event loop takes off the queue. RunLoop.main.run() serviced the
+        // main queue and timers but never dequeued an event, so every ping
+        // timed out ("pid N failed to act on a ping it dequeued before
+        // timing out"), the PIP panel's events (its background drag) went
+        // nowhere, and the queue grew. main.swift already set the
+        // activation policy to .prohibited, so running the app neither
+        // shows a Dock icon nor activates it.
+        let app = NSApplication.shared
+        let delegate = DaemonAppDelegate { [weak self] in self?.shutdown() }
+        appDelegate = delegate
+        app.delegate = delegate
+        app.run()
     }
 
     // MARK: - Socket
@@ -1971,4 +1989,18 @@ enum SCPermissionProbe {
         return ok
     }
     private static var lastAnswer = false
+}
+
+/// Routes AppKit's quit (a Quit Apple event, logout) through the daemon's own
+/// shutdown, which restores the AX state it changed and removes the socket.
+private final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
+    private let onQuit: () -> Void
+    init(onQuit: @escaping () -> Void) { self.onQuit = onQuit }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        onQuit()
+        return .terminateNow
+    }
+
+    func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 }

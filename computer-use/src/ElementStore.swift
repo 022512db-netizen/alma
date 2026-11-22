@@ -155,7 +155,7 @@ final class ElementStore {
         let err = AXObserverCreate(pid, cb, &observer)
         guard err == .success, let obs = observer else { return nil }
         // Attach to main run loop so callbacks fire in the daemon's
-        // RunLoop.main.run() loop. Same run loop where snapshots and
+        // NSApp.run() loop. Same run loop where snapshots and
         // actions are dispatched — no cross-thread concerns.
         CFRunLoopAddSource(
             CFRunLoopGetMain(),
