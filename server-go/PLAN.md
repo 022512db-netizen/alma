@@ -16526,9 +16526,9 @@ mode on mac1 and on WSL.
   `turn/task` 34 → 1 (run-setup 1: a coder Task with a configured
   provider), `turn/task-run` 3 (bash:gate 1, compact 1, tool:Read 1),
   `turn/ptc` 8 (open 4, close 4). Kill switch: task 83 (begin 43,
-  run-setup 40), task-run 141. TestCtTurnOverheadG4c fails in every mode on
-  mac1, kill switch included (its gauge's token count is machine-specific),
-  so it is not this step's.
+  run-setup 40), task-run 141. TestCtTurnOverheadG4c failed in every mode
+  on mac1, kill switch included: its gauge's token count was
+  machine-specific (fixed since, see G4c).
 - **Next (G3c step 4, not started): PTC.** `/api/tools/invoke` and
   `/api/tools/list` execute and describe Node tool objects: the session
   snapshot plus resolveAllAvailableTools (built-ins, MCP, plugin tools)
@@ -16974,6 +16974,20 @@ Kill switch `ALMA_NODE_GEN_STEERING=1` (also `_OWNER`, `_REGISTRY`).
     In Go mode it also checks for the "remembered in Go" log line and that
     no `/turn/compact` call was made.
   - Unit test: `TestMidTurnCompactionRemembersInGo` and `TestOverheadMoved`.
+  - Machine-independent golden. The fixed overhead and the estimate-only
+    gauge both include the system prompt's estimate, and that prompt
+    differs by OS (macOS adds the osascript date and `alma calendar`
+    sections) and by workspace/thread-id length: 18901 on mac2 vs 18484 on
+    WSL. The test reads the system prompt off the first mockllm request,
+    estimates it with a copy of `estimateTokensFromText`, and records
+    stored overhead − prompt and gauge total − prompt (both pure
+    tool-definition and history counts), the stored type, whether a wire
+    ratio was stored, and the context window; it also asserts
+    `usagePercent` against the total. Re-recorded in node ×2 on mac2
+    (identical); go, go-proxy, kill, OWNER and node pass on mac2 and WSL.
+    Sabotage: counting every tool in the overhead's tool set (inverted
+    filter in compact_gate.go) made go mode fail on the stored line; it
+    was reverted.
 - **Numbers** (wide set, 91 tests, WSL, on 0e8be5cf3):
   - go ×3: steering 0, compact 0, trace 0, remembered 3.
   - go-proxy: 90 pass, 1 skip.

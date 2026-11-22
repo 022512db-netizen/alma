@@ -1,2 +1,4 @@
 stored fixedOverheadTokens integer
-gauge {"threadId":"<tid>","usagePercent":14.4,"totalTokens":18484,"contextWindow":128000}
+stored fixedOverheadTokens - system prompt 9161
+stored wireTokenRatio false
+gauge totalTokens - system prompt 9524 contextWindow 128000
