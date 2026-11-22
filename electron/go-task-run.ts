@@ -760,7 +760,11 @@ function finishRun(state: RunState, body: Body): Body {
         });
     }
     const lastMessage = state.lastMessage;
-    if (progress && lastMessage) {
+    if (progress && !lastMessage) {
+        // A run stopped before its first message still ends its stream:
+        // without the completed frame the card stays "Streaming".
+        progress.onStreamProgress('subagent_message_completed', { context: progress.context, deltas: [] });
+    } else if (progress && lastMessage) {
         const fixedParts = (lastMessage.parts || []).map(part => {
             const p = part as { type?: string; state?: string };
             if (p.type?.startsWith('tool-') && (p.state === 'input-available' || p.state === 'input-streaming')) {

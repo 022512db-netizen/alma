@@ -4,11 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/ai/openaicompat"
@@ -271,5 +273,78 @@ func TestDescribeEmptySubagentResult(t *testing.T) {
 	want := "The subagent finished without writing a final answer. It ran 3 tool call(s) over 3 step(s): Read×2, Grep. Finish reason: length. That means it hit the output limit mid-thought — re-run with a narrower task. Treat this as an INCOMPLETE result: inspect what it changed, or re-run with a more specific instruction."
 	if got != want {
 		t.Errorf("got %s", got)
+	}
+}
+
+// TestTaskRunStoppedMidStream: a subagent stopped mid-stream (Discord:
+// iuengei) ends its run — the finish, the failed record — and the parent's
+// answer carries the task id and how to resume it.
+func TestTaskRunStoppedMidStream(t *testing.T) {
+	streaming, release := make(chan struct{}), make(chan struct{})
+	tr, rb, crew := taskRunTurn(t, func(w http.ResponseWriter, f http.Flusher) {
+		io.WriteString(w, chunk(`{"role":"assistant","content":"working on"}`, ""))
+		f.Flush()
+		close(streaming)
+		<-release // the stop cuts the stream first
+	})
+	t.Cleanup(func() { close(release) }) // before the server closes
+	go func() {
+		<-streaming
+		for {
+			if c, ok := tr.r.taskRuns.Load("task1"); ok {
+				c.(context.CancelFunc)() // ServeSubagentReply's cancel
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}()
+	done := make(chan struct{})
+	var out *nodebridge.TurnTaskResponse
+	var handled bool
+	var err error
+	go func() {
+		defer close(done)
+		out, handled, err = tr.runTask(context.Background(), taskRunSetup(t), rb, "task1", nil, false, "call1")
+	}()
+	select {
+	case <-done:
+	case <-time.After(8 * time.Second):
+		t.Fatal("the stopped run never ended")
+	}
+	if err != nil || !handled || out.Aborted {
+		t.Fatalf("handled %v err %v out %+v", handled, err, out)
+	}
+	if out.Success || string(out.ErrorText) != `"Generation stopped"` || string(out.Status) != `"failed"` {
+		t.Fatalf("out = %+v", out)
+	}
+	// The run finished (Node ends the stream: subagent_message_completed)
+	// and its record is failed, not running: resumable.
+	ops := strings.Join(taskOps(rb), " | ")
+	if !strings.HasSuffix(ops, "finish | record") {
+		t.Fatalf("ops = %s", ops)
+	}
+	rb.mu.Lock()
+	var fin nodebridge.TurnTaskRunRequest
+	for _, o := range rb.ops {
+		if o.Op == "finish" {
+			fin = o
+		}
+	}
+	status := rb.status
+	rb.mu.Unlock()
+	var failure struct{ IsAbort bool }
+	_ = json.Unmarshal(fin.Failure, &failure)
+	if !failure.IsAbort || status != "failed" {
+		t.Errorf("failure %s status %q", fin.Failure, status)
+	}
+	if run, _, _, _ := crew(); run != "failed" {
+		t.Errorf("crew run = %s", run)
+	}
+	if _, ok := tr.r.taskRuns.Load("task1"); ok {
+		t.Error("the run's cancel is still registered")
+	}
+	ans := jsjson.MarshalString(taskAnswer("task1", false, out))
+	if !strings.Contains(ans, `"taskId":"task1"`) || !strings.Contains(ans, `"status":"failed"`) || !strings.Contains(ans, `resume: \"task1\"`) {
+		t.Errorf("answer = %s", ans)
 	}
 }

@@ -420,9 +420,23 @@ func taskAnswer(taskID string, background bool, ran *nodebridge.TurnTaskResponse
 		if jsTruthy(errv) {
 			text = jsToString(errv)
 		}
-		out.Set("message", "Agent failed: "+text)
+		out.Set("message", taskFailedMessage(taskID, text))
 	}
 	return out
+}
+
+// taskStoppedError is the error of a run stopped before it finished.
+const taskStoppedError = "Generation stopped"
+
+// taskFailedMessage is task.ts's failure message. A run that was stopped
+// keeps its record and transcript, and the message says how to continue
+// it: a bare "Generation stopped" left the model nothing to retry with
+// (Discord: iuengei).
+func taskFailedMessage(taskID, errText string) string {
+	if errText == taskStoppedError {
+		return "Agent failed: " + errText + ". The subagent was interrupted before it finished; its work so far is saved. Continue it with the Task tool and resume: \"" + taskID + "\"."
+	}
+	return "Agent failed: " + errText
 }
 
 // taskBegin is go-task-bridge's `begin` read off the turn (G3a,

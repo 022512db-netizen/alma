@@ -157,6 +157,14 @@ func (a *App) msgToolOnEvent(ev api.Event) {
 		a.msgPtcOnEvent(ev.Data)
 	case "subagent_message_added", "subagent_message_delta", "subagent_message_completed":
 		a.msgSubOnEvent(ev.Type, ev.Data)
+	case "thread_generating":
+		var d struct {
+			ID           string `json:"id"`
+			IsGenerating bool   `json:"isGenerating"`
+		}
+		if json.Unmarshal(ev.Data, &d) == nil && !d.IsGenerating {
+			a.msgSubSettle(d.ID)
+		}
 	case "skill_extraction_progress":
 		a.msgSkillOnEvent(ev.Data)
 	}

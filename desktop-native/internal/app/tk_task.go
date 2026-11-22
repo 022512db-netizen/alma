@@ -25,6 +25,9 @@ const (
 	tkStaleRunning        = "Task is still running..."
 	tkInterruptedText     = "Interrupted (app restarted)"
 	tkInterruptedTaskText = "Process terminated on app restart"
+	// tkStoppedText: a run stopped before it finished, its record and
+	// transcript kept, so it resumes as well (Discord: iuengei).
+	tkStoppedText = "Generation stopped"
 )
 
 // NON_TERMINAL_TASK_STATUSES
@@ -204,8 +207,10 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 		}
 		return label
 	}
+	stopped := !isStreaming && !messageStreaming &&
+		(pt.State == "output-error" && pt.ErrorText == tkStoppedText || taskErr == tkStoppedText)
 	canResume := !isOutput && resumeTaskID != "" &&
-		(pt.State == "output-error" && pt.ErrorText == tkInterruptedText || taskErr == tkInterruptedTaskText)
+		(pt.State == "output-error" && pt.ErrorText == tkInterruptedText || taskErr == tkInterruptedTaskText || stopped)
 
 	key := "task:" + pt.ToolCallID
 	if isOutput {
@@ -339,7 +344,12 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 							section(i18n.T("taskTool.result", "Result"), func() { markdown.View(c, displayResult, a.mzResultMD(md)) })
 						}
 						if displayError != "" && pt.State == "output-available" {
-							section(i18n.T("taskTool.errorLabel", "Error"), func() { tkTaskErrorBox(c, p, displayError) })
+							section(i18n.T("taskTool.errorLabel", "Error"), func() {
+								tkTaskErrorBox(c, p, displayError)
+								if canResume {
+									a.tkResumeRow(c, p, resumeTaskID)
+								}
+							})
 						}
 						if pt.State == "output-available" && displayResult == "" && displayError == "" && !hideResult &&
 							!hasContent && !isStreaming && !asyncRunning {

@@ -176,6 +176,50 @@ func (a *App) msgSubFetchLive(threadID string, throttled bool) {
 	}()
 }
 
+// msgSubSettle runs when a thread's reply ends: a run still marked
+// streaming that the server no longer holds live was stopped or crashed
+// without its completed frame, and stops streaming (Discord: iuengei: a
+// stopped subagent kept showing Streaming). Background runs stay live on
+// the server and keep streaming.
+func (a *App) msgSubSettle(threadID string) {
+	s := a.msgTools()
+	if threadID == "" || a.client == nil {
+		return
+	}
+	stale := false
+	for _, r := range s.subs {
+		if r.streaming && r.threadID == threadID {
+			stale = true
+			break
+		}
+	}
+	if !stale {
+		return
+	}
+	cl := a.client
+	go func() {
+		live, err := cl.MsgLiveSubagents(a.ctx, threadID)
+		if err != nil {
+			return
+		}
+		a.update(func() { msgSubSettleLive(s, threadID, live) })
+	}()
+}
+
+// msgSubSettleLive ends the thread's streaming runs absent from live.
+func msgSubSettleLive(s *msgToolStore, threadID string, live []api.MsgLiveSubagent) {
+	held := map[string]bool{}
+	for _, l := range live {
+		held[l.Context.SubagentMessageID] = true
+	}
+	for _, r := range s.subs {
+		if r.streaming && r.threadID == threadID && !held[r.key] {
+			r.acc.Finalize()
+			r.streaming = false
+		}
+	}
+}
+
 // msgTaskRuns is collectTaskSubagentMessages: the runs whose parent call
 // is this card, else the latest run of its task, oldest first.
 func (a *App) msgTaskRuns(toolCallID, taskID string) []*msgSubRun {

@@ -415,10 +415,21 @@ export const taskTool = tool({
             error: result.error || undefined,
             createdAt: updatedTask.createdAt,
             updatedAt: updatedTask.updatedAt,
-            message: result.success ? 'Agent completed successfully.' : `Agent failed: ${result.error || 'Unknown error'}`,
+            message: result.success ? 'Agent completed successfully.' : taskFailedMessage(updatedTask.id, result.error || 'Unknown error'),
         };
     },
 });
+
+/**
+ * The failure message. A stopped run keeps its record and transcript, and
+ * the message says how to continue it (native_task.go taskFailedMessage).
+ */
+export function taskFailedMessage(taskId: string, error: string): string {
+    if (error === 'Generation stopped') {
+        return `Agent failed: ${error}. The subagent was interrupted before it finished; its work so far is saved. Continue it with the Task tool and resume: "${taskId}".`;
+    }
+    return `Agent failed: ${error}`;
+}
 
 // go-bridge(task): a Go turn runs it (native_task.go) where host.nativeTools allows it.
 tagNativeTool(taskTool, 'Task');
