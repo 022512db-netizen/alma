@@ -17448,12 +17448,57 @@ Steps:
    asserts three agreements per part in go mode; sabotage (no sentAt on
    assistant rows) fails it with `mismatch messages … at 736`.
 4. **Go claims `generate_response`** with no plugins and runs prepare
-   itself. Not started: the user-row write, supersede and
-   `activeGenerations` are still Node's, and `/turn/tool` and
-   `finalizeTurn` key on Node's `BridgedTurn` (`prepared.selectedTools`,
-   `bt.prepared`; G6's list). With the request now Go's, what is left is
-   the live-turn objects; `ALMA_NODE_GEN_TURN_ENTRY` stays reserved for
-   it.
+   itself. Split into pushes:
+   1. **G7 step 4.1, Go's tools and provider inputs adopted (done).**
+      Where `turnprep.Check` finds them equal, the turn sends Go's tool
+      list (Go's names in Go's order, `adoptTools`; each entry is Node's
+      wire entry of that name, so the catalog key FillBuiltinTools fills
+      in and the native / MCP tags still follow the `nativeTools` and
+      `mcpDirect` configs Node composes) and builds its provider options
+      from Go's provider block and thread effort (written into
+      `providerOptionsInGo` in place). Kill switch as G7's
+      (`ALMA_NODE_GEN_PREPARE=1`, OWNER, REGISTRY).
+   2. **The live turn without `BridgedTurn` (not started).** What a
+      Go-entered turn still needs from Node, from the code:
+      - `begin` composes ~60 turn_run fields beyond the request G7
+        built: `nativeTools` (with `nativeToolAllowed`: platform,
+        hashline, remote, each sub-config), `mcpDirect`, the per-tool
+        native tags and safety modes (`toolSafetyModeOverrides` is a
+        Node runtime map; Go's `toolResultSafetyMode` has no overrides),
+        `streamSettings`, `finalizeWindow` (finalizeIngredients),
+        `systemWithCache`, `usedMemories` / `effectiveSkillIds`,
+        `autoCompactSettings`, `contextWindow`, `insertOptions`,
+        `modelSupportsReasoning` / service tiers, `turnContexts`,
+        `maxOutputTokensInGo`, `presendInGo`, `attemptCompletionInGo`,
+        the Task setup template, and the start of the stream
+        (`beginStream`: messageStorageId, uiMessageId, the trace op).
+      - `/turn/tool` runs `bt.prepared.selectedTools[name].execute`
+        inside `runInTurnContext(bt.turn, bt.attempt, bt.prepared)`
+        (the AsyncLocalStorage turn context: thread, workspace, source
+        client, abort signal, vision). A Go-entered turn needs a lazy
+        Node shell: on the first Node-only tool Go sends the turn's keys
+        (threadId, model, toolKeys, workspace, source) and Node builds the
+        TurnContext and the tool set (the tool half of
+        `prepareTurnRequest`), with no user row, no supersede and no
+        `activeGenerations` entry.
+      - `finish` / `finalize` read `bt.prepared` (usedMemories,
+        selectedTools for Recall, insertOptions, presend, the plugin and
+        ACP fields) and `bt.attempt.messageStorageId`; finalizeTurn's side
+        effects run off them. Go holds the begin's ingredients already
+        (`finalizeWindow`); the shell above must carry the rest.
+      - The user-row write (S4a `user_save`), supersede (B27/F2) and the
+        registry (lifecycle slice B, `gen` frames) are Go's code already
+        but Node starts each from `prepareTurn`; a Go entry calls them
+        directly, under the ledger rules (one transaction for a path
+        replacement, `markLiveWrite` on every live write, tombstones on a
+        rollback).
+   3. **The entry (not started).** Then Go claims `generate_response`
+      and steer when the G6b gate says `plugins:false`, kill switch
+      `ALMA_NODE_GEN_TURN_ENTRY=1` (OWNER and REGISTRY imply it). First
+      fallbacks to Node, each to be listed here when it lands: a retry
+      fold, compaction past the token limit, QuickChat, tools picked by
+      hand, a thread whose provider has no row, a Node-held thread
+      (G6a's stop holds).
 
 Found on the way (fixed in G7a): with tools picked by hand Node drops
 ToolSearch from the catalog after Go answered it (`dropToolSearch`), so
@@ -17509,6 +17554,23 @@ Not built: messages 92 retry folds, 2 QuickChat, 2 with Node's history
 provider row, 2 with no thread row. begin 0 in every mode (in-process
 claims 561–563); go_call in go mode: rearview-node 764–766,
 title/schedule 254–255, turn/snapshot 253.
+
+G7 step 4.1 wide set on WSL (Node d5b6ae6d1, no drift to origin/main),
+all green, DISAGREES 0, no `[GoPrepare] mismatch`, VanishGuard 0:
+
+| mode | pass | tools agree (adopted) / not built | provider agree (adopted) / not built | calls / go_call | turn_run | begin |
+| --- | --- | --- | --- | --- | --- | --- |
+| go1 / go2 / go3 | 98 | 335–336 / 38 | 369–370 / 4 | 339–340 / 1280–1282 | 271–272 | 0 |
+| go-proxy | 97 (+1 skip) | 0 / 0 | 0 / 0 | 1 / 0 | 0 | 0 |
+| kill | 98 | 0 / 0 | 0 / 0 | 342 / 0 | 270 | 0 |
+| owner | 98 | 0 / 0 | 0 / 0 | 3020 / 0 | 271 | 0 |
+
+No golden changed (the adopted values are byte-equal to Node's). Sabotage
+(adoptTools drops the first tool) fails TestG7cCheck, TestCtTurnToolCatalog
+(golden differs) and TestCtTurnPromptBody (tool overhead no longer agrees)
+in go mode; reverted. A plain go-mode turn still takes Node's prepare: the
+forwarded generate_response, Node's in-process `begin` (0 HTTP calls) and
+its turn_prompt / turn_tools frames remain until steps 4.2 and 4.3.
 
 ## G13: channel transports in Go (2026-11-22, Node 3afa4c380)
 

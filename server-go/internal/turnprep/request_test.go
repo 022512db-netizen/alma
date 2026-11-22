@@ -44,8 +44,9 @@ func TestG7cCheck(t *testing.T) {
 	p := &nodebridge.TurnPrepareResponse{ThreadID: "t", GoPrepare: &nodebridge.TurnGoPrepare{ID: "t:gp1"},
 		HistoryInGo:         json.RawMessage(`{"messages":` + msgs + `,"readTools":[],"visionInput":null,"galleryCacheDir":"/g"}`),
 		SystemTailInGo:      &nodebridge.TurnSystemTail{QuickChat: true},
-		Tools:               []nodebridge.TurnTool{{Name: "Bash"}, {Name: "Read"}},
-		ProviderOptionsInGo: json.RawMessage(`{"provider":{"type":"openai"},"reasoning":{"threadEffort":null}}`)}
+		Tools: []nodebridge.TurnTool{{Name: "Bash", Builtin: "Bash", Native: &nodebridge.TurnNativeTool{Kind: "Bash", SafetyMode: "exact"}},
+			{Name: "Read", Builtin: "Read"}},
+		ProviderOptionsInGo: json.RawMessage(`{"modelId":"m","provider":{"type":"openai"},"reasoning":{"modelEffort":"low","threadEffort":null},"z":1}`)}
 	outs := Check(q, p)
 	for _, o := range outs {
 		if !o.Agrees {
@@ -54,6 +55,14 @@ func TestG7cCheck(t *testing.T) {
 	}
 	if string(p.HistoryInGo) != `{"messages":[{"id":"u","role":"user","parts":[{"type":"text","text":"hi"}]}],"readTools":[],"visionInput":null,"galleryCacheDir":"/g"}` {
 		t.Fatalf("adopted history: %s", p.HistoryInGo)
+	}
+	// G7 step 4.1: Go's tool list and provider inputs are the ones sent;
+	// the entries keep Node's tags, the request its other keys in place.
+	if got, _ := json.Marshal(p.Tools); string(got) != `[{"name":"Bash","type":"","inputSchema":null,"native":{"kind":"Bash","safetyMode":"exact"},"builtin":"Bash"},{"name":"Read","type":"","inputSchema":null,"builtin":"Read"}]` {
+		t.Fatalf("adopted tools: %s", got)
+	}
+	if string(p.ProviderOptionsInGo) != `{"modelId":"m","provider":{"type":"openai"},"reasoning":{"modelEffort":"low","threadEffort":null},"z":1}` {
+		t.Fatalf("adopted provider options: %s", p.ProviderOptionsInGo)
 	}
 	for _, part := range []string{"messages", "system tail", "tools", "provider options"} {
 		if !strings.Contains(buf.String(), "[GoPrepare] thread t: "+part+" agrees with Go") {

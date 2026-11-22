@@ -11,8 +11,9 @@ package turnprep
 //	[GoPrepare] mismatch <part>, thread …: <first difference>
 //	[GoPrepare] thread …: <part> not built in Go (<why>)
 //
-// A part that agrees is adopted: the runner converts Go's messages and
-// appends Go's tail. Node's own edits after the build (a plugin's message
+// A part that agrees is adopted: the runner converts Go's messages,
+// appends Go's tail, sends Go's tool list and builds the provider options
+// from Go's inputs (G7 step 4.1). Node's own edits after the build (a plugin's message
 // hook, a pre-send compaction Node ran, a retry's fold) name themselves in
 // goPrepare.edited and leave the messages Node's.
 
@@ -206,7 +207,24 @@ func checkTools(q *Request, p *nodebridge.TurnPrepareResponse) Outcome {
 		return o
 	}
 	o.Agrees = true
+	p.Tools = adoptTools(q.Tools, p.Tools)
 	return o
+}
+
+// adoptTools (G7 step 4.1) is the turn's tool list as Go built it: Go's
+// names, in Go's order, each with Node's wire entry of that name (the
+// catalog key FillBuiltinTools fills in, and the native and MCP tags,
+// which follow the nativeTools and mcpDirect configs Node still composes).
+func adoptTools(names []string, node []nodebridge.TurnTool) []nodebridge.TurnTool {
+	byName := make(map[string]nodebridge.TurnTool, len(node))
+	for _, t := range node {
+		byName[t.Name] = t
+	}
+	out := make([]nodebridge.TurnTool, 0, len(names))
+	for _, n := range names {
+		out = append(out, byName[n])
+	}
+	return out
 }
 
 func stringsAny(s []string) []any {
@@ -249,5 +267,12 @@ func checkProvider(q *Request, p *nodebridge.TurnPrepareResponse) Outcome {
 		return o
 	}
 	o.Agrees = true
+	// Adopted (G7 step 4.1): the provider options are built from Go's
+	// provider block and thread effort.
+	req.Set("provider", q.Provider.Val("provider"))
+	if r, ok := jsonx.AsObject(req.Val("reasoning")); ok {
+		r.Set("threadEffort", q.Provider.Val("threadEffort"))
+	}
+	p.ProviderOptionsInGo = json.RawMessage(jsonx.Marshal(req))
 	return o
 }
