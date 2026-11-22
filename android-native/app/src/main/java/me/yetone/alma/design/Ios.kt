@@ -727,11 +727,13 @@ fun IosMenu(
         Alignment.TopStart, Alignment.BottomStart, Alignment.CenterStart -> -bleed
         else -> 0.dp
     }
+    // A menu anchored by its bottom (one opening upward) grows the window
+    // downward by `bleed`, so the bleed pushes the other way.
+    val placed = with(density) { androidx.compose.ui.unit.IntOffset((offset.x + dx).roundToPx(), (offset.y + if (upward) bleed else -bleed).roundToPx()) }
+    val bleedPx = with(density) { bleed.roundToPx() }
+    val gapPx = with(density) { 8.dp.roundToPx() }
     Popup(
-        alignment = alignment,
-        // A menu anchored by its bottom (one opening upward) grows the window
-        // downward by `bleed`, so the bleed pushes the other way.
-        offset = with(density) { androidx.compose.ui.unit.IntOffset((offset.x + dx).roundToPx(), (offset.y + if (upward) bleed else -bleed).roundToPx()) },
+        popupPositionProvider = remember(alignment, placed, bleedPx, gapPx, upward) { MenuPosition(alignment, placed, bleedPx, gapPx, upward) },
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = true, clippingEnabled = false),
     ) {
@@ -747,6 +749,50 @@ fun IosMenu(
             CompositionLocalProvider(LocalMenuTint provides tint) { MenuPanel(ordered, width, onDismiss) }
         }
         }
+    }
+}
+
+/**
+ * Where `Popup(alignment, offset)` would put the menu, kept on screen: a menu
+ * that would run off the bottom (a picker low in a sheet, on a short window)
+ * opens upward from its source instead, one off the top opens downward, and
+ * either is then held inside the window, as iOS keeps its menus on screen.
+ */
+internal class MenuPosition(
+    val alignment: Alignment,
+    val offset: androidx.compose.ui.unit.IntOffset,
+    /** The shadow margin around the panel, inside the popup window. */
+    val bleed: Int,
+    val gap: Int,
+    val upward: Boolean,
+) : androidx.compose.ui.window.PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: androidx.compose.ui.unit.IntRect,
+        windowSize: androidx.compose.ui.unit.IntSize,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        popupContentSize: androidx.compose.ui.unit.IntSize,
+    ): androidx.compose.ui.unit.IntOffset {
+        val ltr = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr
+        val a = alignment.align(androidx.compose.ui.unit.IntSize.Zero, anchorBounds.size, layoutDirection)
+        val p = alignment.align(androidx.compose.ui.unit.IntSize.Zero, popupContentSize, layoutDirection)
+        var x = anchorBounds.left + a.x - p.x + offset.x * (if (ltr) 1 else -1)
+        var y = anchorBounds.top + a.y - p.y + offset.y
+        val h = popupContentSize.height
+        // The panel itself, without its shadow margin.
+        val top = y + bleed
+        val bottom = y + h - bleed
+        if (!upward && bottom > windowSize.height - gap) {
+            // Up from the source: the panel's bottom just above the anchor.
+            val flipped = anchorBounds.top - gap - (h - bleed)
+            if (flipped + bleed >= gap) y = flipped
+        } else if (upward && top < gap) {
+            val flipped = anchorBounds.bottom + gap - bleed
+            if (flipped + h - bleed <= windowSize.height - gap) y = flipped
+        }
+        // Whatever room is left, the panel stays inside the window.
+        y = y.coerceIn(gap - bleed, maxOf(gap - bleed, windowSize.height - gap - (h - bleed)))
+        x = x.coerceIn(gap - bleed, maxOf(gap - bleed, windowSize.width - gap - (popupContentSize.width - bleed)))
+        return androidx.compose.ui.unit.IntOffset(x, y)
     }
 }
 

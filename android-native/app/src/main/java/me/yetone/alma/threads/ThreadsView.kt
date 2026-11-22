@@ -505,6 +505,11 @@ fun ThreadsView(app: AppModel) {
                         }
                     }))
                 // The navigation bar: settings, the title with its route glyph, agents and new chat.
+                // A sidebar narrower than its two glass groups side by side (a
+                // foldable's inner screen: the list is 40% of ~650dp) packs the
+                // groups' glyphs tighter, or the two groups overlap.
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val tight = sidebar && maxWidth < 312.dp
                 NavBar(
                     // A sidebar's bar has no room for the title beside its buttons.
                     title = if (sidebar) null else ({ ComputerTitle(app, if (personalHome) "Chats" else "Alma") }),
@@ -529,9 +534,9 @@ fun ThreadsView(app: AppModel) {
                         }
                         if (sidebar) {
                             // iOS: a 110pt capsule, the gear's centre 24.5pt in and the screen's 26.3pt from the end.
-                            NavButtonGroup(spacing = 8.4.dp) {
-                                NavGroupIcon("gearshape", contentDescription = "Settings", width = 49.dp) { showSettings = true }
-                                ToolbarButton(width = 52.6.dp, enabled = app.status.isOnline, contentDescription = "Control Computer", onClick = {
+                            NavButtonGroup(spacing = if (tight) 0.dp else 8.4.dp) {
+                                NavGroupIcon("gearshape", contentDescription = "Settings", width = if (tight) 40.dp else 49.dp) { showSettings = true }
+                                ToolbarButton(width = if (tight) 40.dp else 52.6.dp, enabled = app.status.isOnline, contentDescription = "Control Computer", onClick = {
                                     Haptics.selection()
                                     desktop = ScreenLiveModel(app)
                                 }) { tint ->
@@ -572,12 +577,12 @@ fun ThreadsView(app: AppModel) {
                             }
                         } else {
                             // iOS: 104pt with both buttons, glyphs 56pt apart (equal-size shots).
-                            NavButtonGroup(spacing = 8.dp) {
+                            NavButtonGroup(spacing = if (tight) 0.dp else 8.dp) {
                                 if (app.agents?.available == true) {
-                                    ToolbarButton(width = 48.dp, contentDescription = "Agents", onClick = openAgents) { tint -> agentsMark(tint) }
+                                    ToolbarButton(width = if (tight) 40.dp else 48.dp, contentDescription = "Agents", onClick = openAgents) { tint -> agentsMark(tint) }
                                 }
                                 Box {
-                                    NavGroupIcon("square.and.pencil", enabled = app.status.isOnline, contentDescription = "New Chat", width = 48.dp,
+                                    NavGroupIcon("square.and.pencil", enabled = app.status.isOnline, contentDescription = "New Chat", width = if (tight) 40.dp else 48.dp,
                                         onLongClick = { Haptics.impact(Haptics.Impact.Medium); newMenu = true }) { newChat(null) }
                                     // iOS 26 opens a bar button's menu over the button, tops level.
                                     newChatMenu(false)
@@ -586,6 +591,7 @@ fun ThreadsView(app: AppModel) {
                         }
                     },
                 )
+                }
             }
     }
     val page: @Composable (String) -> Unit = { id ->
