@@ -17,8 +17,9 @@ import (
 
 // G5c-4: finalizeTurn's analyzeAndExtractSkill. Its gate runs in Go for a
 // Go turn (internal/afterturn/skill.go): a turn below minToolCalls only
-// logs; a turn that passes goes to Node's own analyzeAndExtractSkill over
-// after-turn-node 'skill'. Each turn calls Bash the given number of times
+// logs; a turn that passes is analyzed in Go too since G12 (it goes to
+// Node's own analyzeAndExtractSkill over after-turn-node 'skill' under
+// ALMA_NODE_GEN_SKILLS=1). Each turn calls Bash the given number of times
 // in one step, so the gate counts real AI SDK 5 tool-Bash parts: below the
 // minimum, then the first analysis, then a turn the re-analysis backoff
 // skips (fewer new calls than the last analysis' count), then a second
@@ -129,7 +130,7 @@ func TestCtAfterTurnSkillG5(t *testing.T) {
 		lines = append(lines, name+" stored: "+norm(stored.String))
 		if b24HasLog(t) {
 			want := 0
-			if skip == "" && g5cAfterTurnInGo() {
+			if skip == "" && g5cAfterTurnInGo() && !g12SkillsInGo() { // G12: the analysis is Go's
 				want = 1
 			}
 			if k := b27Count(t, from, "skill to Node (analysis)"); k != want {

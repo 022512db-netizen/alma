@@ -16,8 +16,8 @@
 // always-written memoryExtracted metadata), suggestions
 // (generateSuggestionsWithToolModel, suggestions.go), endResources
 // (extractEndResources + mergeEndResources, endresources.go), skill
-// (analyzeAndExtractSkill's gate, skill.go; a turn that passes it goes to
-// Node's own analysis), didReceive (the chat.message.didReceive plugin hook: offered only while
+// (analyzeAndExtractSkill: its gate, skill.go, and since G12 the analysis
+// and save, skillextract.go), didReceive (the chat.message.didReceive plugin hook: offered only while
 // the enabled-plugin set is known to be empty, when no listener can exist
 // and Go has nothing to run; with any plugin enabled Node triggers it).
 //
@@ -73,6 +73,26 @@ type Service struct {
 	// returns its metadata patch; memories.ErrToNode (or any error) before
 	// anything was sent hands the step to Node. nil never offers memory.
 	Memory func(ctx context.Context, threadID string, at *nodebridge.TurnAfterTurn) (*jsonx.Object, error)
+	// G12: skill extraction's analysis. Skills is skillsManager
+	// (internal/skills); WriteQuiet is updateMessageMetadata without the
+	// broadcast (threadshttp.UpdateMessageMetadataQuiet); Broadcast is
+	// broadcastThreadSync. Any of them nil: a passing turn goes to Node.
+	Skills     SkillRegistry
+	WriteQuiet func(ctx context.Context, messageID string, patch *jsonx.Object) (bool, error)
+	Broadcast  func(ctx context.Context, typ string, data any) error
+}
+
+// SkillRegistry is what skill extraction reads from and writes to
+// skillsManager (skills.Service).
+type SkillRegistry interface {
+	// Cache is the skills map in insertion order and by sortOrder.
+	Cache(ctx context.Context) (inOrder, sorted []*jsonx.Object, err error)
+	// PersonalDir is ensurePersonalSkillsDir + getPersonalSkillsPath.
+	PersonalDir() (string, error)
+	// Reload is skillsManager.refresh().
+	Reload(ctx context.Context) error
+	// BroadcastRefreshed is broadcastSkillsSync('skills_refreshed', ...).
+	BroadcastRefreshed()
 }
 
 // Steps is what a Go turn offers (afterTurnByGo).
@@ -217,12 +237,12 @@ func (s *Service) toolModel(ctx context.Context, db *sql.DB, skip toolModelSkips
 		return "", "", false, errNode
 	}
 	if model == "" {
-		log.Print(skip.none)
+		logSkip(skip.none)
 		return "", "", false, nil
 	}
 	pid, mid, parsed := embeddings.ParseModelString(model)
 	if !parsed {
-		log.Print(skip.invalid)
+		logSkip(skip.invalid)
 		return "", "", false, nil
 	}
 	lm, err := s.Gen.Model(ctx, pid, mid, toolgen.Usage{})
@@ -230,10 +250,17 @@ func (s *Service) toolModel(ctx context.Context, db *sql.DB, skip toolModelSkips
 		return "", "", false, errNode
 	}
 	if lm == nil {
-		log.Print(skip.unavailable)
+		logSkip(skip.unavailable)
 		return "", "", false, nil
 	}
 	return pid, mid, true, nil
+}
+
+// logSkip logs a skip line; "" is a silent skip.
+func logSkip(line string) {
+	if line != "" {
+		log.Print(line)
+	}
 }
 
 // memory is runTurnMemory for a Go turn: the extraction, then its

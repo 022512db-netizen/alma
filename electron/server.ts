@@ -19068,7 +19068,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                             case 'memory':
                                 this.runTurnMemory(threadId, messageId, buildEffectiveMessages(databaseService.getMessagesByThreadId(threadId)), '', null);
                                 return res.json({ ok: true });
-                            // G5c-4: a Go turn that passed Go's gate; Node checks it again.
+                            // G5c-4: a Go turn that passed Go's gate while the analysis is
+                            // Node's (G12 kill switch ALMA_NODE_GEN_SKILLS=1, or a row Go
+                            // cannot read as Node does); Node checks the gate again.
                             case 'skill':
                                 this.analyzeAndExtractSkill(threadId, messageId).catch(err => {
                                     console.error('[SkillExtraction] Background skill extraction failed:', err);
@@ -19096,7 +19098,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                             }
                         }
                         const updatedMsg = messageId ? databaseService.updateMessageMetadata(messageId, patch as Parameters<typeof databaseService.updateMessageMetadata>[1]) : undefined;
-                        if (updatedMsg) {
+                        // G12: skill extraction's analyzed stamp is written without a broadcast.
+                        if (updatedMsg && b.quiet !== true) {
                             const updatedMsgForBroadcast = this.extractAndPersistImages(updatedMsg);
                             this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMsgForBroadcast));
                         }

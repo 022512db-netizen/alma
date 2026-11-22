@@ -1,22 +1,25 @@
 package afterturn
 
-// G5c-4: finalizeTurn's analyzeAndExtractSkill for a Go turn, up to its
+// G5c-4 / G12: finalizeTurn's analyzeAndExtractSkill for a Go turn. The
 // gate: the skillExtraction settings, the incognito check, the thread's
 // cumulative tool-call parts (isToolCallPart: 'tool-<name>' and
 // 'dynamic-tool', and the legacy 'tool-invocation') and the last analysis'
 // count, which a re-analysis must at least double. A turn the gate skips
-// only logs, as in Node.
-// A turn that passes it is handed to Node's own analyzeAndExtractSkill
-// (threads-rt after-turn-node 'skill'), which checks the gate again and
-// reads skillsManager's cache — the existing-skills list of the analysis
-// prompt and the refresh after a save are that cache's, which Go's skills
-// routes keep apart from it.
+// only logs, as in Node. A turn that passes it is analyzed here
+// (skillextract.go: the analysis and generation requests, the save into the
+// personal skills directory, skillsManager's refresh through
+// internal/skills, the progress frames and the metadata writes).
+// Kill switch ALMA_NODE_GEN_SKILLS=1 (or ALMA_NODE_GEN_OWNER=1 /
+// ALMA_NODE_GEN_REGISTRY=1): a passing turn goes to Node's own
+// analyzeAndExtractSkill (threads-rt after-turn-node 'skill'), as do a row
+// or setting Go cannot read as Node does.
 
 import (
 	"context"
 	"database/sql"
 	"log"
 	"math"
+	"os"
 	"strconv"
 	"strings"
 
@@ -24,55 +27,87 @@ import (
 	"github.com/yetone/alma/server-go/internal/toolmodel"
 )
 
-// skill runs the gate for a Go turn and hands a passing turn to Node.
+// SkillsInGo: G12's skill analysis runs in Go (kill switch
+// ALMA_NODE_GEN_SKILLS=1, implied by ALMA_NODE_GEN_OWNER=1 and
+// ALMA_NODE_GEN_REGISTRY=1).
+func SkillsInGo() bool {
+	return os.Getenv("ALMA_NODE_GEN_SKILLS") != "1" && os.Getenv("ALMA_NODE_GEN_OWNER") != "1" &&
+		os.Getenv("ALMA_NODE_GEN_REGISTRY") != "1"
+}
+
+// skill runs the gate for a Go turn and the analysis of a passing one.
 func (s *Service) skill(threadID, messageID string) {
 	ctx, cancel := background()
 	defer cancel()
-	pass, why := skillGate(ctx, s.DB(), threadID)
-	if pass {
-		s.toNode(ctx, StepSkill, threadID, messageID, why)
+	g := checkSkillGate(ctx, s.DB(), threadID)
+	switch {
+	case !g.pass:
+	case g.why != "analysis" || s.Skills == nil || s.WriteQuiet == nil || s.Broadcast == nil || !SkillsInGo():
+		s.toNode(ctx, StepSkill, threadID, messageID, g.why)
+	default:
+		if err := s.extractSkill(ctx, threadID, messageID, g); err != nil {
+			s.toNode(ctx, StepSkill, threadID, messageID, "skills: "+err.Error())
+		}
 	}
+}
+
+// gate is the gate's outcome and the counts the analysis goes on with.
+type gate struct {
+	pass  bool
+	why   string
+	total int
+	last  float64
 }
 
 // skillGate is analyzeAndExtractSkill before its analysis: pass true when
 // Node runs it (why says so), false when it skipped with Node's log line.
 func skillGate(ctx context.Context, db *sql.DB, threadID string) (pass bool, why string) {
+	g := checkSkillGate(ctx, db, threadID)
+	return g.pass, g.why
+}
+
+func checkSkillGate(ctx context.Context, db *sql.DB, threadID string) gate {
+	pass, why, total, last := skillGateCounts(ctx, db, threadID)
+	return gate{pass, why, total, last}
+}
+
+func skillGateCounts(ctx context.Context, db *sql.DB, threadID string) (pass bool, why string, total int, last float64) {
 	if db == nil {
-		return true, "no database"
+		return true, "no database", 0, 0
 	}
 	enabled, min, ok := skillSettings(db)
 	if !ok {
-		return true, "settings"
+		return true, "settings", 0, 0
 	}
 	if !enabled {
 		log.Print("[SkillExtraction] Disabled in settings")
-		return false, ""
+		return false, "", 0, 0
 	}
 	var incognito sql.NullInt64
 	switch err := db.QueryRowContext(ctx, `SELECT "is_incognito" FROM "chat_threads" WHERE "id" = ? LIMIT 1`, threadID).Scan(&incognito); {
 	case err == sql.ErrNoRows:
 	case err != nil:
-		return true, "thread"
+		return true, "thread", 0, 0
 	}
 	if incognito.Valid && incognito.Int64 != 0 {
 		log.Print("[SkillExtraction] Skipping - incognito thread")
-		return false, ""
+		return false, "", 0, 0
 	}
-	total, last, ok := skillToolCalls(ctx, db, threadID)
+	total, last, ok = skillToolCalls(ctx, db, threadID)
 	if !ok {
-		return true, "messages"
+		return true, "messages", 0, 0
 	}
 	if float64(total) < min {
 		log.Printf("[SkillExtraction] Skipping - only %d cumulative tool calls (min: %s)", total, jsNum(min))
-		return false, ""
+		return false, "", 0, 0
 	}
 	// A re-analysis waits until the thread has at least doubled its tool
 	// calls since the last one (and gained min or more).
 	if fresh, need := float64(total)-last, math.Max(min, last); last > 0 && fresh < need {
 		log.Printf("[SkillExtraction] Skipping - only %s new tool calls since last analysis at %s (need %s)", jsNum(fresh), jsNum(last), jsNum(need))
-		return false, ""
+		return false, "", 0, 0
 	}
-	return true, "analysis"
+	return true, "analysis", total, last
 }
 
 // skillSettings is getSkillExtractionSettings: enabled ?? true (as a

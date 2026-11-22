@@ -17634,3 +17634,50 @@ B91 bridge or cronSendToDiscord change in between).
    offset/seen set; `ALMA_NODE_CHANNEL_TELEGRAM`.
 4. **Feishu**: lark-cli stays a child; its supervisor can move to Go
    (spawn, NDJSON events) once the others are done.
+
+## G12: memory, crystal and skills in Go (2026-11-22, Node 638418c43)
+
+### G12a: skill extraction runs in Go (done)
+
+A Go turn whose after-turn `skill` step passes the gate (G5c-4) is now
+analyzed in Go instead of going to Node over `after-turn-node 'skill'`
+(`internal/afterturn/skillextract.go`, prompts verbatim in
+`skillprompts.go`): buildConversationSummary (UTF-16 cuts), the analysis
+request (existing skills from Go's skills cache), the greedy `{…}` parse,
+getSkillByName, generateSkillContent (fence strip, `---` check),
+saveExtractedSkill (personal dir, path.join's trailing slash, created vs
+updated), the `skill_extraction_progress` frames, the analyzed stamp
+written without a broadcast (`threadshttp.UpdateMessageMetadataQuiet`; its
+Node fallback is `after-turn-write` with `quiet: true`, which skips the
+broadcast), the extractedSkill write with message_updated, and
+`skills_refreshed`.
+
+- Skills cache: `internal/skills/extract.go` — `Cache` (insertion order
+  and sortOrder), `PersonalDir` (ensurePersonalSkillsDir), `Reload`
+  (Go's cache now, Node's through one `skills-effect {refresh:{}}` per
+  save; Node's refresh also reindexes skill bodies), `BroadcastRefreshed`.
+- Handed to Node before anything is logged or sent: a row with a lone
+  surrogate, a part Node would throw on or stringify, a summary cut through
+  a surrogate pair, a tool-model provider Go cannot build (ErrNode on the
+  analysis request: Node redoes the step, the `analyzing` frame goes out
+  twice).
+- Divergence: the analysis' existing-skills list is Go's cache (its last
+  load), standing in for Node's.
+- Kill switch `ALMA_NODE_GEN_SKILLS=1` (OWNER / REGISTRY imply it).
+- Tests: `skillextract_test.go` (summary, cuts, helpers, frame bytes);
+  `TestCtAfterTurnSkillSaveG12` (create then update, golden
+  `afterturn-skill-save-g12.golden.txt`: prompts, frames, stored
+  extractedSkill, SKILL.md; ids and paths normalized), Node recorded twice
+  identical, go / go-proxy / kill byte-identical. TestCtAfterTurnSkillG5
+  now wants 0 hand-offs in go mode. Sabotage (role `==` → `!=` in the
+  summary) failed both goldens, reverted.
+- Bridge (the two skill tests): `skill to Node` go 0, go-proxy 0,
+  kill 4; `skills-effect` go 3 (2 saves + cleanup refresh), kill 1.
+
+### G12b: memory sleep and crystal (not ported, status 2026-11-22)
+
+Still Node's: `memory-sleep-node` (MemorySleepMerge, MemorySleepEvent) and
+`crystal` (CrystalTurns, CrystalSmallText, BriefMaterial; CrystalEmbedLocal
+stays in Node with the local embedder). Next: port the merge/event writes
+behind `ALMA_NODE_GEN_MEMORY`, then the crystal turn reads and small-text
+calls through toolgen.

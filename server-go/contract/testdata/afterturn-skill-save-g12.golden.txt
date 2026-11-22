@@ -1,0 +1,18 @@
+create analysis: The following conversation involved 3 tool calls. Analyze whether it contains a reusable workflow worth extracting as a skill.\n\n## Conversation:\n\n## Recent Conversation (2 messages)\n\n**User:** run the steps for TAG0\n\n**Tool:** Bash\n\n**Tool:** Bash\n\n**Tool:** Bash\n\n**Assistant:** Done TAG0\n\nRespond with JSON only.
+create analysis lists the skill: no
+create generation: Based on this conversation, create a new skill.\n\n## Conversation:\n## Recent Conversation (2 messages)\n\n**User:** run the steps for TAG0\n\n**Tool:** Bash\n\n**Tool:** Bash\n\n**Tool:** Bash\n\n**Assistant:** Done TAG0\n\n## Skill Details:\n- Name: SKILL\n- Description: Runs the contract steps\n\nGenerate the complete SKILL.md content.
+create progress: {"message":"Analyzing conversation for reusable patterns...","messageId":"MID","stage":"analyzing","threadId":"TID"}
+create progress: {"message":"Crafting skill: SKILL...","messageId":"MID","stage":"extracting","threadId":"TID"}
+create progress: {"message":"Saving skill: SKILL...","messageId":"MID","stage":"saving","threadId":"TID"}
+create progress: {"extractedSkill":{"action":"created","description":"Runs the contract steps","id":"SKILLID","name":"SKILL","path":"<personal>/SKILL"},"message":"New skill created: SKILL","messageId":"MID","stage":"done","threadId":"TID"}
+create stored: 1|<ts>|3|{"id":"SKILLID","name":"SKILL","description":"Runs the contract steps","path":"<personal>/SKILL","action":"created"}
+create SKILL.md: ---\nname: SKILL\ndescription: Runs the contract steps\n---\n\n# Steps\n\n1. Run Bash.
+update analysis: The following conversation involved 6 tool calls. Analyze whether it contains a reusable workflow worth extracting as a skill.\n\n## Conversation:\n\n## Recent Conversation (4 messages)\n\n**User:** run the steps for TAG0\n\n**Tool:** Bash\n\n**Tool:** Bash\n\n**Tool:** Bash\n\n**Assistant:** Done TAG0\n\n**User:** run the steps for TAG1\n\n**Tool:** Bash\n\n**Tool:** Bash\n\n**Tool:** Bash\n\n**Assistant:** Done TAG1\n\nRespond with JSON only.
+update analysis lists the skill: yes
+update generation: Based on this conversation, UPDATE the existing skill \"SKILLUPPER \".\n\n## Existing Skill Content:\n---\nname: SKILL\ndescription: Runs the contract steps\n---\n\n# Steps\n\n1. Run Bash.\n\n## New Conversation (contains improvements/additions):\n## Recent Conversation (4 messages)\n\n**User:** run the steps for TAG0\n\n**Tool:** Bash\n\n**Tool:** Bash\n\n**Tool:** Bash\n\n**Assistant:** Done TAG0\n\n**User:** run the steps for TAG1\n\n**Tool:** Bash\n\n**Tool:** Bash\n\n**Tool:** Bash\n\n**Assistant:** Done TAG1\n\n## Skill Details:\n- Name: SKILL\n- Description: Runs the contract steps\n\nGenerate the complete updated SKILL.md content. Merge the new knowledge with the existing skill, keeping what's still valid and adding what's new.
+update progress: {"message":"Analyzing conversation for reusable patterns...","messageId":"MID","stage":"analyzing","threadId":"TID"}
+update progress: {"message":"Crafting skill: SKILL...","messageId":"MID","stage":"extracting","threadId":"TID"}
+update progress: {"message":"Saving skill: SKILL...","messageId":"MID","stage":"saving","threadId":"TID"}
+update progress: {"extractedSkill":{"action":"updated","description":"Runs the contract steps","id":"SKILLID","name":"SKILL","path":"<personal>/SKILL"},"message":"Skill updated: SKILL","messageId":"MID","stage":"done","threadId":"TID"}
+update stored: 1|<ts>|6|{"id":"SKILLID","name":"SKILL","description":"Runs the contract steps","path":"<personal>/SKILL","action":"updated"}
+update SKILL.md: ---\nname: SKILL\ndescription: Runs the contract steps\n---\n\n# Steps\n\n1. Run Bash.\n2. Check it.

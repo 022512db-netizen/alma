@@ -33,6 +33,16 @@ func (s *Service) UpdateMessageMetadata(ctx context.Context, id string, patch *j
 // transaction, as Node's synchronous read-then-write is: build's error
 // writes nothing and is returned.
 func (s *Service) UpdateMessageMetadataWith(ctx context.Context, id string, build func(current any) (*jsonx.Object, error)) (written bool, err error) {
+	return s.updateMessageMetadata(ctx, id, build, true)
+}
+
+// UpdateMessageMetadataQuiet is updateMessageMetadata alone, without the
+// message_updated broadcast: skill extraction's analyzed stamp (G12).
+func (s *Service) UpdateMessageMetadataQuiet(ctx context.Context, id string, patch *jsonx.Object) (written bool, err error) {
+	return s.updateMessageMetadata(ctx, id, func(any) (*jsonx.Object, error) { return patch, nil }, false)
+}
+
+func (s *Service) updateMessageMetadata(ctx context.Context, id string, build func(current any) (*jsonx.Object, error), broadcast bool) (written bool, err error) {
 	db, err := s.db()
 	if err != nil || s.ThreadSync == nil {
 		return false, errDefer
@@ -52,7 +62,8 @@ func (s *Service) UpdateMessageMetadataWith(ctx context.Context, id string, buil
 			missing = true
 			return nil
 		}
-		if img, err := imageLike(row.Val("message")); err != nil || img {
+		// extractAndPersistImages runs for the broadcast only.
+		if img, err := imageLike(row.Val("message")); broadcast && (err != nil || img) {
 			return errDefer
 		}
 		meta, ok := spreadBase(row.Val("metadata"))
@@ -98,6 +109,8 @@ func (s *Service) UpdateMessageMetadataWith(ctx context.Context, id string, buil
 			log.Printf("[after-turn] time clues for %s: Node did not answer: %v", id, err)
 		}
 	}
-	s.broadcast(ctx, "message_updated", out)
+	if broadcast {
+		s.broadcast(ctx, "message_updated", out)
+	}
 	return true, nil
 }

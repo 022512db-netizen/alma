@@ -711,6 +711,9 @@ func New(cfg Config) *Server {
 		Write:     ths.UpdateMessageMetadata,
 		WriteWith: ths.UpdateMessageMetadataWith,
 		Node:      s.Bridge.ThreadsRT,
+		// G12: skill extraction (Skills is set with s.Skills below).
+		WriteQuiet: ths.UpdateMessageMetadataQuiet,
+		Broadcast:  s.Bridge.ThreadSync,
 	}
 	// G5c: didReceive is Go's (nothing to run) only while Go reads the
 	// enabled-plugin set as empty (G1).
@@ -991,6 +994,9 @@ func New(cfg Config) *Server {
 		s.Skills.Broadcast = s.SmallWS.SkillsEvent
 	}
 	s.Skills.Register(r)
+	if s.afterTurn != nil { // G12: skill extraction reads and refreshes Go's skills cache
+		s.afterTurn.Skills = s.Skills
+	}
 	s.Bun = &bun.Sandbox{BunPath: s.Bridge.BunPath}
 	bun.Register(r, s.Bun)
 	gallery.Register(r, s.DB)
