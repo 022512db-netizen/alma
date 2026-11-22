@@ -169,6 +169,12 @@ export interface GoTurnHost {
      * its error name/message.
      */
     recordStreamError?(messageStorageId: string, prepared: PreparedTurnRequest, error: unknown, errorTraced?: boolean): void;
+    /**
+     * G4a: the rejection half of recordStreamError for a stream error Go
+     * traced itself: the smallest context-window size the turn's errors named,
+     * on its finish frame.
+     */
+    recordContextRejection?(prepared: PreparedTurnRequest, rejected: number): void;
     /** B4: streamText's onAbort for a watchdog abort: the trace ends aborted, naming the cause. */
     finalizeTraceAborted?(messageStorageId: string, reason: string): void;
     /**
@@ -1965,6 +1971,8 @@ export class GoTurnBridge {
         if (!bt) return { status: 404, body: { error: 'unknown turn' } };
         const presendRefused = this.applyPresend(bt, body);
         if (presendRefused) return presendRefused;
+        // G4a: a context-window rejection Go read off the turn's stream errors.
+        if (typeof body.contextRejection === 'number' && body.contextRejection > 0) this.host.recordContextRejection?.(bt.prepared, body.contextRejection);
         // Lifecycle slice C: Go wrote the finalize and held its window until
         // now; from here to the end of finalizeTurn's broadcasts the window's
         // tail is Node's (finishTurn drops the turn, so no stop gate would ask).

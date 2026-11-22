@@ -1,0 +1,15 @@
+before contextWindow=128000
+turn one: generation_completed thinking=[]
+after one contextWindow=128000
+turn two: generation_completed thinking=["pondering <tag>/sig_mock_N"]
+after two contextWindow=128000
+turn quick: generation_completed thinking=[]
+after quick contextWindow=128000
+turn three: generation_error Your message is too large for MODEL's context window (about 50,000 tokens). Automatic compaction could not shrink it enough. Shorten or split the pasted content, start a new thread, or switch to a model with a larger context window. thinking=["pondering <tag>/sig_mock_N"]
+after three contextWindow=42500
+rows: user:one <tag> | assistant:first <tag> | user:two <tag> | assistant:second <tag> | user:quick <tag> | assistant:quick reply <tag> | user:three <tag>
+op ID1 status=completed error=null message=null steps=1
+op ID2 status=completed error=null message=null steps=1
+op ID3 status=completed error=null message=null steps=1
+op ID4 status=error error=Error message=Error: TOKEN_LIMIT_ERROR steps=0
+step rows=3

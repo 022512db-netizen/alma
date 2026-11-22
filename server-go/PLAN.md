@@ -16594,3 +16594,92 @@ row Go could not index). Split as asked: G5a (title, index), G5b
   analyzeAndExtractSkill with the skill writer) or a plugin hook, with no Go
   counterpart; each needs its own port and mockllm goldens. They stay in
   Node's finalizeTurn under `ALMA_NODE_GEN_FINALIZE`'s scope until then.
+
+## G4: trace, steering and compact (2026-11-22, Node 193c8577f)
+
+Goal: with `ALMA_GO_BRIDGE_TRACE=1`, go mode makes 0 `turn/trace`,
+`turn/steering` and `turn/compact` calls. Split into G4a trace (done),
+G4b steering and G4c compact (not started), each with its own kill switch;
+`ALMA_NODE_GEN_OWNER=1` and `ALMA_NODE_GEN_REGISTRY=1` imply all three.
+
+### G4a: a Go turn's trace work is Go's own (2026-11-22, Node 193c8577f)
+
+- **What was left on `/turn/trace`** after the op rows moved to Go was
+  Node-memory bookkeeping: a step's thinking signatures
+  (`thinkingBindingLedger.record` under the turn's system hash) and a
+  stream error (`contextLimits.recordRejection`, plus `recordError` when
+  Go could not write the op's error row).
+- **Thinking ledger** (`internal/turns/thinkledger.go`): Go keeps its own
+  `goThinkingLedger` (Node's LRU, limit 20000, `invalid` only grows). A
+  step's signatures are recorded there under `systemHash()`
+  (`SystemHashInGo`, else `hashSystemPrompt`). A Go turn's stale check is
+  `StaleThinkingSignatures` from `turn_run` (Node's ledger, its
+  invalidations) ∪ `goThinkingLedger.isStale`. A Node-streamed turn pulls
+  Go's entries for the signatures in its history before step 0
+  (`POST /__alma_go/thinking-ledger`, `pullGoThinkingLedger` in
+  `thinkingBinding.ts`; base URL in `ALMA_GO_THINKING_LEDGER_URL`) and
+  merges them. A signature comes from exactly one step, so the two
+  `recorded` maps never share a key.
+- **Context-window rejection**: Go parses the rejected size as
+  `parseRejectedTokens` does (the four patterns, JS whitespace and
+  lowercasing, > 1000 and finite) and carries the smallest on the finish
+  frame (`TurnFinishRequest.contextRejection`). Node's `finish()` records
+  it through the new host hook `recordContextRejection` (same warn line).
+  A file write from Go was the first idea and was dropped: in go mode Node
+  never inits the context-limits file store, so the ledger is Node memory.
+- **Error row**: Go writes the op's error row itself, also for a steered
+  bubble (`traceOpID(storageID)`). Left on `/turn/trace`: an error Go
+  cannot write the row for (no message, or neither an Error nor an
+  object), and the older `ALMA_NODE_TURN_TRACE` /
+  `ALMA_NODE_TURN_ERROR_TRACE` switches.
+- **Kill switch**: `ALMA_NODE_GEN_TRACE=1` (also `_OWNER`, `_REGISTRY`).
+- **Tests**: unit `TestThinkingLedger`, `TestServeThinkingLedger`,
+  `TestStreamRejection`, `TestThinkingLedgerChildEnv`. Contract
+  `TestCtTurnTraceG4a`, with its own model id because the rejection ledger
+  is keyed by model id and process-wide. Four turns: "one" thinks; "two"
+  replays it; "quick" (QuickChat, another prompt) drops it as stale; "three"
+  is refused with "prompt is too long: 50000 tokens > 40000 maximum", and
+  the context gauge reads 42500 after it. The golden holds each error's
+  headline only, because the detail carries stack frames and the mock's
+  port. Recorded twice in node mode (identical); go and go-proxy are
+  byte-identical. In go mode it asserts 0 `turn/trace` calls.
+- **Sabotage check**: not recording into `goThinkingLedger` (compiles)
+  fails go mode at "turn quick" (the stale thinking is replayed); reverted.
+- **Numbers** (wide set, 89 tests, mac1, on 193c8577f): go ×3,
+  go-proxy (88: TestCtGenB29ClaimNotify skips there), kill, owner all
+  green, DISAGREES 0. `turn/trace` calls: go 0/0/0, kill 65, owner 65.
+  Still left for G4b/G4c in go mode: `turn/steering` 27–28 and
+  `turn/compact` 2. Unit tests `-race` (turns, nodebridge, server) and
+  vet are green; vitest on thinkingBinding, go-turn-bridge and
+  contextLimits plus threadStateLedger is 181/181; tsc reports 146
+  errors (the cap is 148).
+
+### G4b and G4c: status (2026-11-22, Node 193c8577f; no code yet)
+
+- **G4b steering** (`/turn/steering` take, `steering()` in
+  go-turn-bridge.ts, `server.ts` around the `steeringModelMessages` fold).
+  To move it, Go needs:
+  - `steeringModelMessages` (vision input and inlined images, as the
+    history conversion does);
+  - `settleSteeredBubble` (a DB write and its broadcast);
+  - the steers appended to `turn.messages`;
+  - deleting `pendingMessagePartInjections` and updating
+    `inflightAssistantMessages`;
+  - resetting `capturedStreamError`;
+  - insert options from the active path;
+  - the add side, `TurnSteeringAdd`.
+
+  Several of these are Node memory read by other Node code, so the slice
+  has to say which memory moves, the way G4a did.
+  Kill switch: `ALMA_NODE_GEN_STEERING=1`.
+- **G4c compact** (`/turn/compact`, `prepareStepCompaction`). Go already
+  decides (`compact-decide`) and applies (`compaction_apply.go`). To move
+  the rest, Go needs:
+  - the summary call;
+  - invalidating the thinking ledger (now that Go has one, this can be Go's
+    alone);
+  - the wire ratio, thrash guard and remembered fixed overhead;
+  - the manual compact route.
+
+  Contract cover would be an auto-compact and a manual compact.
+  Kill switch: `ALMA_NODE_GEN_COMPACT=1`.

@@ -506,6 +506,8 @@ import {
     hashSystemPrompt,
     isThinkingBindingRejection,
     signaturesInModelMessages,
+    pullGoThinkingLedger,
+    useGoThinkingLedger,
     signaturesInUIMessages,
     signaturesRejectedBy,
     thinkingBindingLedger,
@@ -3487,6 +3489,12 @@ if (GO_TURN_HUMMINGBIRD_URL) useGoTurnHummingbird(GO_TURN_HUMMINGBIRD_URL, GO_BR
 const GO_TURN_COMPACT_DECIDE_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_COMPACT_DECIDE_URL) || '';
 delete process.env.ALMA_GO_TURN_COMPACT_DECIDE_URL;
 if (GO_TURN_COMPACT_DECIDE_URL) useGoTurnCompactDecide(GO_TURN_COMPACT_DECIDE_URL, GO_BRIDGE_SECRET);
+// G4a: Go's turns bind their thinking blocks in Go's ledger
+// (server-go turns/thinkledger.go); a turn streamed here reads it too.
+// ALMA_NODE_GEN_TRACE=1 on the Go side keeps the binding here.
+const GO_THINKING_LEDGER_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_THINKING_LEDGER_URL) || '';
+delete process.env.ALMA_GO_THINKING_LEDGER_URL;
+if (GO_THINKING_LEDGER_URL) useGoThinkingLedger(GO_THINKING_LEDGER_URL, GO_BRIDGE_SECRET);
 // go-bridge(compactpersist): a compaction's marks and indicator are written by
 // the Go server in one transaction (server-go/PLAN.md "Compaction in Go");
 // ALMA_NODE_COMPACT_PERSIST=1 on the Go side keeps the writes here.
@@ -17812,6 +17820,14 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 // Go owns the op and wrote its error row (ALMA_NODE_TURN_ERROR_TRACE=1 leaves it here).
                 if (!errorTraced) agentTracingService.recordError(messageStorageId, error);
             },
+            recordContextRejection: (prepared, rejected) => {
+                try {
+                    recordRejection(prepared.modelId, rejected);
+                    console.warn(`[AutoCompact] ${prepared.modelId} rejected ${rejected} tokens — clamping its context window below that from now on`);
+                } catch {
+                    // Never let bookkeeping break error handling.
+                }
+            },
             finalizeTraceAborted: (messageStorageId, reason) => {
                 agentTracingService.finalize(messageStorageId, { status: 'aborted', fallbackSource: 'abort', fallbackReason: reason });
             },
@@ -28670,6 +28686,8 @@ ${memoryList}`;
                         stepResult.messages = refreshCacheMarkers(stepResult.messages ?? stepArgs.messages, effectiveProviderType);
                     }
                     // Replayed thinking whose prefix changed would 400 the whole request.
+                    // G4a: blocks a Go turn produced are bound in Go's ledger.
+                    if (stepArgs.stepNumber === 0) await pullGoThinkingLedger(signaturesInModelMessages(stepResult.messages ?? stepArgs.messages));
                     const bound = dropUnboundThinking(stepResult.messages ?? stepArgs.messages, signature =>
                         thinkingBindingLedger.isStale(signature, turnSystemHash)
                     );

@@ -211,3 +211,37 @@ export function dropUnboundThinking(messages: ModelMessage[], isStale: (signatur
 export const THINKING_DISABLED_PROVIDER_OPTIONS: { anthropic: { thinking: { type: 'disabled' } } } = { anthropic: { thinking: { type: 'disabled' } } };
 
 export const thinkingBindingLedger = new ThinkingBindingLedger();
+
+/**
+ * G4a: Go's turns bind their blocks in Go's ledger (server-go
+ * turns/thinkledger.go). A turn streamed here merges Go's entries for its
+ * history into this ledger before it checks them; a signature is produced by
+ * one side only, so the merge never overrides a binding made here.
+ */
+let goLedger: { base: string; secret: string } | null = null;
+
+export function useGoThinkingLedger(base: string, secret: string): void {
+    goLedger = base && secret ? { base, secret } : null;
+}
+
+export async function pullGoThinkingLedger(signatures: string[]): Promise<void> {
+    const server = goLedger;
+    if (!server || signatures.length === 0) return;
+    try {
+        const res = await fetch(server.base + '/__alma_go/thinking-ledger', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': server.secret },
+            body: JSON.stringify({ signatures }),
+        });
+        if (!res.ok) return;
+        const body = (await res.json()) as Partial<ThinkingLedgerEntries> | null;
+        if (Array.isArray(body?.invalid)) thinkingBindingLedger.invalidate(body.invalid.filter((s): s is string => typeof s === 'string'));
+        if (body?.recorded && typeof body.recorded === 'object') {
+            for (const [signature, hash] of Object.entries(body.recorded)) {
+                if (typeof hash === 'string') thinkingBindingLedger.record(signature, hash);
+            }
+        }
+    } catch {
+        // Go's ledger unreachable: the turn checks what this side knows.
+    }
+}

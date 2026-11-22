@@ -719,8 +719,12 @@ type TurnFinishRequest struct {
 	// Presend (request build R7a): the pre-send compaction's state, when no
 	// earlier frame of the turn carried it (TurnTraceRequest.Presend).
 	Presend json.RawMessage `json:"presend,omitempty"`
-	Outcome *TurnOutcome    `json:"outcome,omitempty"`
-	Error   *TurnError      `json:"error,omitempty"`
+	// ContextRejection (G4a): the smallest context-window size a stream
+	// error of the turn named; Node records it (recordRejection under the
+	// prepared modelId) before it handles the finish.
+	ContextRejection float64      `json:"contextRejection,omitempty"`
+	Outcome          *TurnOutcome `json:"outcome,omitempty"`
+	Error            *TurnError   `json:"error,omitempty"`
 	// CapturedError (B3) is the turn's last stream error even when the turn
 	// produced output (finalize ends such a turn as generation_error).
 	CapturedError *TurnError `json:"capturedError,omitempty"`

@@ -751,6 +751,9 @@ type turn struct {
 	// Node's tables, carried by the turn's first frame to Node (presend.go).
 	presendMu    sync.Mutex
 	presendState json.RawMessage
+	// contextRejection (G4a): the smallest context-window rejection a stream
+	// error named, for the finish frame (under presendMu).
+	contextRejection float64
 }
 
 func (t *turn) abort() {
@@ -1045,7 +1048,12 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 	for _, sig := range p.StaleThinkingSignatures {
 		staleThinking[sig] = true
 	}
-	isStaleThinking := func(sig string) bool { return staleThinking[sig] }
+	// G4a: what Go's own turns recorded is in Go's ledger, not Node's.
+	traceInGo := TraceInGoEnabled()
+	turnHash := t.systemHash()
+	isStaleThinking := func(sig string) bool {
+		return staleThinking[sig] || (traceInGo && goThinkingLedger.isStale(sig, turnHash))
+	}
 	// B6: streamTurn's Gemini AttemptCompletion handling (gemini.go).
 	geminiCompletion := false
 	if p.IsGeminiTextModel {
@@ -2495,6 +2503,14 @@ func (t *turn) recordTraceStep(s *ai.StepResult) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), traceTimeout)
 	defer cancel()
+	if TraceInGoEnabled() {
+		// G4a: the thinking blocks are bound in Go's ledger.
+		hash := t.systemHash()
+		for _, sig := range sigs {
+			goThinkingLedger.record(sig, hash)
+		}
+		sigs = nil
+	}
 	if t.trace != nil {
 		// turn-trace: the step is Go's; Node binds the thinking blocks only.
 		if t.trace.messageID == t.storageID {
@@ -2540,10 +2556,28 @@ func (t *turn) onStreamError(err any) {
 		traced = t.trace.recordError(ctx, err, te)
 	}
 	req := nodebridge.TurnTraceRequest{TurnID: t.p.TurnID, MessageStorageID: t.storageID, Error: te, ErrorTraced: traced}
-	if o, ok := err.(*jsjson.Object); ok && o != nil {
+	o, isObj := err.(*jsjson.Object)
+	if isObj && o != nil {
 		if b, e := jsjson.Marshal(o); e == nil {
 			req.RawError = b
 		}
+	}
+	if TraceInGoEnabled() && t.trace != nil && te != nil {
+		// G4a: recordStreamError in Go. Node read String(error): a provider's
+		// plain error object is "[object Object]", never a context-window one.
+		if !traced && t.trace.messageID != t.storageID {
+			// A steered bubble has no op of its own: Node's recordError
+			// updated a row by that id, which is what this does.
+			traced = (&opTrace{db: t.trace.db, id: traceOpID(t.storageID)}).recordError(ctx, err, te)
+		}
+		if traced {
+			if !isObj || o == nil {
+				t.noteContextRejection(streamRejection(te.Message))
+			}
+			return
+		}
+		// Go could not write the op's error row the way Node does: the
+		// whole of recordStreamError stays Node's.
 	}
 	req.Presend = t.takePresendState()
 	if e := t.r.Bridge.TurnTrace(ctx, req); e != nil {
