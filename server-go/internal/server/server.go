@@ -107,6 +107,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/remotehosts"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/rtkstats"
+	"github.com/yetone/alma/server-go/internal/schema"
 	"github.com/yetone/alma/server-go/internal/secrets"
 	"github.com/yetone/alma/server-go/internal/settings"
 	"github.com/yetone/alma/server-go/internal/simulators"
@@ -1461,6 +1462,29 @@ func (s *Server) memoryRebuildProgress(ctx context.Context, progress *jsonx.Obje
 	return nil
 }
 
+// migrateSchema is G18b: Go creates and migrates the database before the
+// Node child starts (internal/schema, the mirror of Node's createTables),
+// so the Go routes that read it need not wait for Node to come up. Node's
+// own createTables() still runs and finds nothing to do. When a data step
+// is left to Node (schema.Result.Pending), or with ALMA_NODE_GEN_SCHEMA=1
+// (or _OWNER / _REGISTRY), the database is opened after Node, as before.
+func (s *Server) migrateSchema(ctx context.Context) {
+	if !schema.InGo() || s.cfg.DataDir == "" {
+		return
+	}
+	res, err := schema.Migrate(ctx, filepath.Join(s.cfg.DataDir, store.DBFile))
+	if err != nil {
+		log.Printf("[alma-server] migrate database: %v (Node migrates it)", err)
+		return
+	}
+	if len(res.Pending) > 0 {
+		log.Printf("[alma-server] database: %s left to Node; opened after Node", strings.Join(res.Pending, ", "))
+		return
+	}
+	log.Printf("[alma-server] database migrated in Go (new=%v); opened before Node", res.New)
+	s.openDB()
+}
+
 // waitReady waits for the Node child and the database.
 func (s *Server) waitReady(ctx context.Context) error {
 	return s.Child.WaitReady(ctx)
@@ -1469,6 +1493,7 @@ func (s *Server) waitReady(ctx context.Context) error {
 // Run starts the child and the WebSocket upstreams; it returns when ctx
 // ends, after the child has stopped.
 func (s *Server) Run(ctx context.Context) error {
+	s.migrateSchema(ctx)
 	if s.Registry.Enabled(settings.Group) {
 		go s.SettingsW.RunUpstream(ctx)
 	}

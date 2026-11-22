@@ -61,6 +61,26 @@ func Open(path string) (*sql.DB, error) {
 	return db, nil
 }
 
+// CreateIncremental starts a new database file the way Node's initialize()
+// does: auto_vacuum = INCREMENTAL before anything else, then WAL (which
+// writes page 1). Open's DSN sets WAL first, after which auto_vacuum can no
+// longer change, so a new file goes through this first (internal/schema).
+func CreateIncremental(path string) error {
+	c, err := newConnector(uriPath(path))
+	if err != nil {
+		return err
+	}
+	db := sql.OpenDB(c)
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	for _, q := range []string{"PRAGMA auto_vacuum = INCREMENTAL", "PRAGMA journal_mode = WAL"} {
+		if _, err := db.Exec(q); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // OpenReadOnly opens another SQLite file read-only (better-sqlite3's
 // {readonly: true}) through the same driver and scan rules as Open. The
 // file is opened on first use, like sql.Open.

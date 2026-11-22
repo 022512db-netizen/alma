@@ -1,0 +1,1041 @@
+index|idx_activity_events_kind|activity_events|CREATE INDEX idx_activity_events_kind ON activity_events(kind)
+index|idx_activity_events_session|activity_events|CREATE INDEX idx_activity_events_session ON activity_events(session_id, timestamp)
+index|idx_activity_ocr_frames_embedding_null|activity_ocr_frames|CREATE INDEX idx_activity_ocr_frames_embedding_null ON activity_ocr_frames(session_id) WHERE embedding IS NULL
+index|idx_activity_ocr_frames_session|activity_ocr_frames|CREATE INDEX idx_activity_ocr_frames_session ON activity_ocr_frames(session_id)
+index|idx_activity_ocr_frames_snapshot|activity_ocr_frames|CREATE INDEX idx_activity_ocr_frames_snapshot ON activity_ocr_frames(snapshot_id)
+index|idx_activity_sessions_analysis_status|activity_sessions|CREATE INDEX idx_activity_sessions_analysis_status ON activity_sessions(analysis_status)
+index|idx_activity_sessions_ended_at|activity_sessions|CREATE INDEX idx_activity_sessions_ended_at ON activity_sessions(ended_at DESC)
+index|idx_activity_sessions_project|activity_sessions|CREATE INDEX idx_activity_sessions_project ON activity_sessions(project)
+index|idx_activity_sessions_started_at|activity_sessions|CREATE INDEX idx_activity_sessions_started_at ON activity_sessions(started_at DESC)
+index|idx_activity_sessions_storage_tier|activity_sessions|CREATE INDEX idx_activity_sessions_storage_tier ON activity_sessions(storage_tier)
+index|idx_activity_snapshots_session|activity_snapshots|CREATE INDEX idx_activity_snapshots_session ON activity_snapshots(session_id, timestamp)
+index|idx_activity_snapshots_storage_tier|activity_snapshots|CREATE INDEX idx_activity_snapshots_storage_tier ON activity_snapshots(storage_tier)
+index|idx_activity_summaries_date|activity_summaries|CREATE INDEX idx_activity_summaries_date ON activity_summaries(kind, date_key)
+index|idx_agent_handoffs_from_run_id|agent_handoffs|CREATE INDEX idx_agent_handoffs_from_run_id ON agent_handoffs(from_run_id)
+index|idx_agent_handoffs_mission_id|agent_handoffs|CREATE INDEX idx_agent_handoffs_mission_id ON agent_handoffs(mission_id)
+index|idx_agent_handoffs_to_run_id|agent_handoffs|CREATE INDEX idx_agent_handoffs_to_run_id ON agent_handoffs(to_run_id)
+index|idx_agent_missions_thread_id|agent_missions|CREATE INDEX idx_agent_missions_thread_id ON agent_missions(thread_id)
+index|idx_agent_missions_thread_root|agent_missions|CREATE UNIQUE INDEX idx_agent_missions_thread_root ON agent_missions(thread_id, root_message_id)
+index|idx_agent_missions_updated_at|agent_missions|CREATE INDEX idx_agent_missions_updated_at ON agent_missions(updated_at)
+index|idx_agent_op_trace_steps_op|agent_op_trace_steps|CREATE INDEX idx_agent_op_trace_steps_op ON agent_op_trace_steps(op_id, seq)
+index|idx_agent_op_trace_steps_thread|agent_op_trace_steps|CREATE INDEX idx_agent_op_trace_steps_thread ON agent_op_trace_steps(thread_id)
+index|idx_agent_op_traces_message|agent_op_traces|CREATE INDEX idx_agent_op_traces_message ON agent_op_traces(message_id)
+index|idx_agent_op_traces_status|agent_op_traces|CREATE INDEX idx_agent_op_traces_status ON agent_op_traces(status)
+index|idx_agent_op_traces_thread|agent_op_traces|CREATE INDEX idx_agent_op_traces_thread ON agent_op_traces(thread_id, started_at DESC)
+index|idx_agent_runs_mission_id|agent_runs|CREATE INDEX idx_agent_runs_mission_id ON agent_runs(mission_id)
+index|idx_agent_runs_parent_run_id|agent_runs|CREATE INDEX idx_agent_runs_parent_run_id ON agent_runs(parent_run_id)
+index|idx_agent_runs_status|agent_runs|CREATE INDEX idx_agent_runs_status ON agent_runs(status)
+index|idx_aux_usage_records_date|aux_usage_records|CREATE INDEX idx_aux_usage_records_date ON aux_usage_records(date)
+index|idx_aux_usage_records_model_date|aux_usage_records|CREATE INDEX idx_aux_usage_records_model_date ON aux_usage_records(model, date)
+index|idx_aux_usage_records_provider_date|aux_usage_records|CREATE INDEX idx_aux_usage_records_provider_date ON aux_usage_records(provider_id, date)
+index|idx_chat_messages_id|chat_messages|CREATE UNIQUE INDEX idx_chat_messages_id ON chat_messages(id)
+index|idx_crystal_materials_crystal|crystal_materials|CREATE INDEX idx_crystal_materials_crystal ON crystal_materials (crystal_id, created_at)
+index|idx_crystal_materials_unique|crystal_materials|CREATE UNIQUE INDEX idx_crystal_materials_unique ON crystal_materials (crystal_id, kind, ref)
+index|idx_crystal_terms_status|crystal_terms|CREATE INDEX idx_crystal_terms_status ON crystal_terms (status, updated_at)
+index|idx_crystals_stage|crystals|CREATE INDEX idx_crystals_stage ON crystals (stage, dormant, updated_at)
+index|idx_cu_action_log_bundle_time|computer_use_action_log|CREATE INDEX idx_cu_action_log_bundle_time ON computer_use_action_log (bundle_id, logged_at)
+index|idx_custom_themes_name|custom_themes|CREATE INDEX idx_custom_themes_name ON custom_themes(name)
+index|idx_custom_themes_type|custom_themes|CREATE INDEX idx_custom_themes_type ON custom_themes(type)
+index|idx_gallery_created_at|gallery_images|CREATE INDEX idx_gallery_created_at ON gallery_images(created_at DESC)
+index|idx_gallery_message_id|gallery_images|CREATE INDEX idx_gallery_message_id ON gallery_images(message_id)
+index|idx_inbox_items_account_status|inbox_items|CREATE INDEX idx_inbox_items_account_status ON inbox_items(account_id, status)
+index|idx_inbox_items_message|inbox_items|CREATE UNIQUE INDEX idx_inbox_items_message ON inbox_items(account_id, message_id)
+index|idx_mcp_oauth_tokens_server_id|mcp_oauth_tokens|CREATE INDEX idx_mcp_oauth_tokens_server_id ON mcp_oauth_tokens(server_id)
+index|idx_mcp_servers_enabled|mcp_servers|CREATE INDEX idx_mcp_servers_enabled ON mcp_servers(enabled)
+index|idx_mcp_servers_registry_id|mcp_servers|CREATE INDEX idx_mcp_servers_registry_id ON mcp_servers(registry_id)
+index|idx_messages_depth|chat_messages|CREATE INDEX idx_messages_depth ON chat_messages(depth)
+index|idx_messages_parent_id|chat_messages|CREATE INDEX idx_messages_parent_id ON chat_messages(parent_id)
+index|idx_messages_sent_time_sources|chat_messages|CREATE INDEX idx_messages_sent_time_sources ON chat_messages(created_at, thread_id, id, parent_tool_call_id)
+index|idx_messages_slot_id|chat_messages|CREATE INDEX idx_messages_slot_id ON chat_messages(slot_id)
+index|idx_messages_thread_id|chat_messages|CREATE INDEX idx_messages_thread_id ON chat_messages(thread_id)
+index|idx_messages_timestamp|chat_messages|CREATE INDEX idx_messages_timestamp ON chat_messages(timestamp)
+index|idx_messages_version_info|chat_messages|CREATE INDEX idx_messages_version_info ON chat_messages(thread_id, timestamp, id, slot_id, created_at)
+index|idx_plugin_permissions_plugin_id|plugin_permissions|CREATE INDEX idx_plugin_permissions_plugin_id ON plugin_permissions(plugin_id)
+index|idx_plugins_enabled|plugins|CREATE INDEX idx_plugins_enabled ON plugins(enabled)
+index|idx_plugins_source|plugins|CREATE INDEX idx_plugins_source ON plugins(source)
+index|idx_preview_servers_workspace_id|preview_servers|CREATE INDEX idx_preview_servers_workspace_id ON preview_servers(workspace_id)
+index|idx_project_suggestions_status|project_suggestions|CREATE INDEX idx_project_suggestions_status ON project_suggestions (status, updated_at)
+index|idx_prompt_app_executions_created_at|prompt_app_executions|CREATE INDEX idx_prompt_app_executions_created_at ON prompt_app_executions(created_at)
+index|idx_prompt_app_executions_prompt_app_id|prompt_app_executions|CREATE INDEX idx_prompt_app_executions_prompt_app_id ON prompt_app_executions(prompt_app_id)
+index|idx_prompt_app_executions_thread_id|prompt_app_executions|CREATE INDEX idx_prompt_app_executions_thread_id ON prompt_app_executions(thread_id)
+index|idx_prompt_apps_enabled|prompt_apps|CREATE INDEX idx_prompt_apps_enabled ON prompt_apps(enabled)
+index|idx_prompt_apps_sort_order|prompt_apps|CREATE INDEX idx_prompt_apps_sort_order ON prompt_apps(sort_order)
+index|idx_prompts_name|prompts|CREATE INDEX idx_prompts_name ON prompts(name)
+index|idx_prompts_sort_order|prompts|CREATE INDEX idx_prompts_sort_order ON prompts(sort_order)
+index|idx_provider_models_cache_provider_id|provider_models_cache|CREATE INDEX idx_provider_models_cache_provider_id ON provider_models_cache(provider_id)
+index|idx_providers_enabled|providers|CREATE INDEX idx_providers_enabled ON providers(enabled)
+index|idx_providers_type|providers|CREATE INDEX idx_providers_type ON providers(type)
+index|idx_reference_links_from|reference_links|CREATE INDEX idx_reference_links_from ON reference_links (from_uri)
+index|idx_reference_links_message|reference_links|CREATE INDEX idx_reference_links_message ON reference_links (message_id)
+index|idx_reference_links_thread|reference_links|CREATE INDEX idx_reference_links_thread ON reference_links (thread_id)
+index|idx_reference_links_to|reference_links|CREATE INDEX idx_reference_links_to ON reference_links (to_uri, created_at)
+index|idx_reference_links_unique|reference_links|CREATE UNIQUE INDEX idx_reference_links_unique ON reference_links (from_uri, to_uri, source)
+index|idx_reference_snippets_thread|reference_snippets|CREATE INDEX idx_reference_snippets_thread ON reference_snippets (thread_id, created_at)
+index|idx_scratch_references_expires|scratch_references|CREATE INDEX idx_scratch_references_expires ON scratch_references (expired_at, expires_at)
+index|idx_skills_enabled|skills|CREATE INDEX idx_skills_enabled ON skills(enabled)
+index|idx_skills_path|skills|CREATE INDEX idx_skills_path ON skills(path)
+index|idx_team_time_clues_date|team_time_clues|CREATE INDEX idx_team_time_clues_date ON team_time_clues(date)
+index|idx_team_time_clues_message|team_time_clues|CREATE INDEX idx_team_time_clues_message ON team_time_clues(message_id)
+index|idx_temporal_chunks_thread|temporal_message_chunks|CREATE INDEX idx_temporal_chunks_thread ON temporal_message_chunks(thread_id)
+index|idx_temporal_completed|temporal_fact_rows|CREATE INDEX idx_temporal_completed ON temporal_fact_rows(completed_date)
+index|idx_temporal_due|temporal_fact_rows|CREATE INDEX idx_temporal_due ON temporal_fact_rows(due_date)
+index|idx_temporal_event|temporal_fact_rows|CREATE INDEX idx_temporal_event ON temporal_fact_rows(event_date)
+index|idx_temporal_message|temporal_fact_rows|CREATE INDEX idx_temporal_message ON temporal_fact_rows(message_id, chunk_offset)
+index|idx_thread_briefs_updated|thread_briefs|CREATE INDEX idx_thread_briefs_updated ON thread_briefs (updated_at)
+index|idx_threads_artifact_workspace_id|chat_threads|CREATE INDEX idx_threads_artifact_workspace_id ON chat_threads(artifact_workspace_id)
+index|idx_threads_prompt_app_id|chat_threads|CREATE INDEX idx_threads_prompt_app_id ON chat_threads(prompt_app_id)
+index|idx_threads_updated_at|chat_threads|CREATE INDEX idx_threads_updated_at ON chat_threads(updated_at)
+index|idx_threads_workspace_id|chat_threads|CREATE INDEX idx_threads_workspace_id ON chat_threads(workspace_id)
+index|idx_time_clues_date|message_time_clues|CREATE INDEX idx_time_clues_date ON message_time_clues(date)
+index|idx_time_clues_message|message_time_clues|CREATE INDEX idx_time_clues_message ON message_time_clues(message_id)
+index|idx_time_clues_thread|message_time_clues|CREATE INDEX idx_time_clues_thread ON message_time_clues(thread_id)
+index|idx_turn_contexts_thread|turn_contexts|CREATE INDEX idx_turn_contexts_thread ON turn_contexts (thread_id)
+index|idx_usage_records_date|usage_records|CREATE INDEX idx_usage_records_date ON usage_records(date)
+index|idx_usage_records_message_id|usage_records|CREATE INDEX idx_usage_records_message_id ON usage_records(message_id)
+index|idx_usage_records_model_date|usage_records|CREATE INDEX idx_usage_records_model_date ON usage_records(model, date)
+index|idx_usage_records_provider_date|usage_records|CREATE INDEX idx_usage_records_provider_date ON usage_records(provider_id, date)
+index|idx_usage_records_thread_id|usage_records|CREATE INDEX idx_usage_records_thread_id ON usage_records(thread_id)
+index|idx_workspaces_is_temporary|workspaces|CREATE INDEX idx_workspaces_is_temporary ON workspaces(is_temporary)
+index|idx_workspaces_show_in_list|workspaces|CREATE INDEX idx_workspaces_show_in_list ON workspaces(show_in_list)
+index|sqlite_autoindex_activity_events_1|activity_events|
+index|sqlite_autoindex_activity_ocr_frames_1|activity_ocr_frames|
+index|sqlite_autoindex_activity_sessions_1|activity_sessions|
+index|sqlite_autoindex_activity_snapshots_1|activity_snapshots|
+index|sqlite_autoindex_activity_summaries_1|activity_summaries|
+index|sqlite_autoindex_activity_summaries_2|activity_summaries|
+index|sqlite_autoindex_agent_handoffs_1|agent_handoffs|
+index|sqlite_autoindex_agent_missions_1|agent_missions|
+index|sqlite_autoindex_agent_op_trace_steps_1|agent_op_trace_steps|
+index|sqlite_autoindex_agent_op_traces_1|agent_op_traces|
+index|sqlite_autoindex_agent_runs_1|agent_runs|
+index|sqlite_autoindex_agent_runs_2|agent_runs|
+index|sqlite_autoindex_app_settings_1|app_settings|
+index|sqlite_autoindex_aux_usage_records_1|aux_usage_records|
+index|sqlite_autoindex_channel_mappings_1|channel_mappings|
+index|sqlite_autoindex_chat_messages_1|chat_messages|
+index|sqlite_autoindex_chat_threads_1|chat_threads|
+index|sqlite_autoindex_computer_use_app_approvals_1|computer_use_app_approvals|
+index|sqlite_autoindex_crystal_bundles_1|crystal_bundles|
+index|sqlite_autoindex_crystal_processed_anchors_1|crystal_processed_anchors|
+index|sqlite_autoindex_crystal_terms_1|crystal_terms|
+index|sqlite_autoindex_crystals_1|crystals|
+index|sqlite_autoindex_custom_themes_1|custom_themes|
+index|sqlite_autoindex_custom_themes_2|custom_themes|
+index|sqlite_autoindex_email_accounts_1|email_accounts|
+index|sqlite_autoindex_fts_metadata_1|fts_metadata|
+index|sqlite_autoindex_gallery_cache_meta_1|gallery_cache_meta|
+index|sqlite_autoindex_gallery_hidden_1|gallery_hidden|
+index|sqlite_autoindex_gallery_images_1|gallery_images|
+index|sqlite_autoindex_inbox_items_1|inbox_items|
+index|sqlite_autoindex_mcp_oauth_tokens_1|mcp_oauth_tokens|
+index|sqlite_autoindex_mcp_servers_1|mcp_servers|
+index|sqlite_autoindex_message_time_clues_1|message_time_clues|
+index|sqlite_autoindex_migrations_1|migrations|
+index|sqlite_autoindex_mission_sprints_1|mission_sprints|
+index|sqlite_autoindex_mobile_push_devices_1|mobile_push_devices|
+index|sqlite_autoindex_mobile_revoked_devices_1|mobile_revoked_devices|
+index|sqlite_autoindex_model_capabilities_cache_1|model_capabilities_cache|
+index|sqlite_autoindex_plugin_permissions_1|plugin_permissions|
+index|sqlite_autoindex_plugin_permissions_2|plugin_permissions|
+index|sqlite_autoindex_plugins_1|plugins|
+index|sqlite_autoindex_preview_servers_1|preview_servers|
+index|sqlite_autoindex_project_suggestions_1|project_suggestions|
+index|sqlite_autoindex_prompt_app_executions_1|prompt_app_executions|
+index|sqlite_autoindex_prompt_apps_1|prompt_apps|
+index|sqlite_autoindex_prompts_1|prompts|
+index|sqlite_autoindex_prompts_2|prompts|
+index|sqlite_autoindex_provider_models_cache_1|provider_models_cache|
+index|sqlite_autoindex_providers_1|providers|
+index|sqlite_autoindex_reference_snippets_1|reference_snippets|
+index|sqlite_autoindex_remote_hosts_1|remote_hosts|
+index|sqlite_autoindex_scratch_references_1|scratch_references|
+index|sqlite_autoindex_secrets_1|secrets|
+index|sqlite_autoindex_skills_1|skills|
+index|sqlite_autoindex_sprint_contracts_1|sprint_contracts|
+index|sqlite_autoindex_sprint_evaluations_1|sprint_evaluations|
+index|sqlite_autoindex_team_time_clues_1|team_time_clues|
+index|sqlite_autoindex_temporal_fact_rows_1|temporal_fact_rows|
+index|sqlite_autoindex_temporal_message_chunks_1|temporal_message_chunks|
+index|sqlite_autoindex_thread_brief_meta_1|thread_brief_meta|
+index|sqlite_autoindex_thread_briefs_1|thread_briefs|
+index|sqlite_autoindex_thread_diff_stats_cache_1|thread_diff_stats_cache|
+index|sqlite_autoindex_thread_labels_1|thread_labels|
+index|sqlite_autoindex_time_clue_index_state_1|time_clue_index_state|
+index|sqlite_autoindex_time_clue_repairs_1|time_clue_repairs|
+index|sqlite_autoindex_time_clue_seen_1|time_clue_seen|
+index|sqlite_autoindex_tool_group_summaries_1|tool_group_summaries|
+index|sqlite_autoindex_turn_contexts_1|turn_contexts|
+index|sqlite_autoindex_usage_records_1|usage_records|
+index|sqlite_autoindex_workspaces_1|workspaces|
+table|activity_events|activity_events|CREATE TABLE activity_events ( id TEXT PRIMARY KEY, session_id TEXT NOT NULL, timestamp INTEGER NOT NULL, kind TEXT NOT NULL, app_name TEXT, data TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL, FOREIGN KEY (session_id) REFERENCES activity_sessions(id) ON DELETE CASCADE )
+table|activity_ocr_frames|activity_ocr_frames|CREATE TABLE activity_ocr_frames ( id TEXT PRIMARY KEY, snapshot_id TEXT NOT NULL, session_id TEXT NOT NULL, text TEXT NOT NULL, char_count INTEGER NOT NULL DEFAULT 0, token_count INTEGER NOT NULL DEFAULT 0, embedding BLOB, embedding_model TEXT, embedding_dim INTEGER, created_at INTEGER NOT NULL, FOREIGN KEY (snapshot_id) REFERENCES activity_snapshots(id) ON DELETE CASCADE, FOREIGN KEY (session_id) REFERENCES activity_sessions(id) ON DELETE CASCADE )
+table|activity_sessions|activity_sessions|CREATE TABLE activity_sessions ( id TEXT PRIMARY KEY, started_at INTEGER NOT NULL, ended_at INTEGER, duration_ms INTEGER, trigger_kind TEXT NOT NULL DEFAULT 'idle', app_names TEXT NOT NULL DEFAULT '[]', event_count INTEGER NOT NULL DEFAULT 0, snapshot_count INTEGER NOT NULL DEFAULT 0, total_bytes INTEGER NOT NULL DEFAULT 0, analysis_status TEXT NOT NULL DEFAULT 'pending', analysis_title TEXT, analysis_description TEXT, analysis_model TEXT, analysis_error TEXT, analyzed_at INTEGER, worth_memory INTEGER NOT NULL DEFAULT 0, worth_knowledge INTEGER NOT NULL DEFAULT 0, is_meeting INTEGER NOT NULL DEFAULT 0, storage_tier TEXT NOT NULL DEFAULT 'hot', entities TEXT NOT NULL DEFAULT '{}', topics TEXT NOT NULL DEFAULT '[]', project TEXT, highlights TEXT NOT NULL DEFAULT '[]', analysis_attempts INTEGER NOT NULL DEFAULT 0, analysis_retry_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL )
+table|activity_snapshots|activity_snapshots|CREATE TABLE activity_snapshots ( id TEXT PRIMARY KEY, session_id TEXT NOT NULL, timestamp INTEGER NOT NULL, file_path TEXT NOT NULL, width INTEGER NOT NULL DEFAULT 0, height INTEGER NOT NULL DEFAULT 0, size_bytes INTEGER NOT NULL DEFAULT 0, trigger TEXT NOT NULL DEFAULT 'heartbeat', app_name TEXT, window_title TEXT, hash_hex TEXT, histogram TEXT, diff_pct REAL, storage_tier TEXT NOT NULL DEFAULT 'hot', created_at INTEGER NOT NULL, FOREIGN KEY (session_id) REFERENCES activity_sessions(id) ON DELETE CASCADE )
+table|activity_summaries|activity_summaries|CREATE TABLE activity_summaries ( id TEXT PRIMARY KEY, kind TEXT NOT NULL, date_key TEXT NOT NULL, summary TEXT, stats TEXT NOT NULL DEFAULT '{}', model TEXT, is_partial INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE(kind, date_key) )
+table|agent_handoffs|agent_handoffs|CREATE TABLE agent_handoffs ( id TEXT PRIMARY KEY, mission_id TEXT NOT NULL REFERENCES agent_missions(id) ON DELETE CASCADE, from_run_id TEXT, to_agent_id TEXT NOT NULL, to_agent_name TEXT NOT NULL, to_run_id TEXT, status TEXT NOT NULL DEFAULT 'created', packet TEXT NOT NULL, result_summary TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
+table|agent_missions|agent_missions|CREATE TABLE agent_missions ( id TEXT PRIMARY KEY, thread_id TEXT NOT NULL REFERENCES chat_threads(id) ON DELETE CASCADE, root_message_id TEXT NOT NULL, title TEXT NOT NULL, objective TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'running', shared_summary TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL , harness_mode TEXT, spec_artifact_path TEXT, max_iterations INTEGER, current_phase TEXT, current_sprint_id TEXT)
+table|agent_op_trace_steps|agent_op_trace_steps|CREATE TABLE agent_op_trace_steps ( id TEXT PRIMARY KEY, op_id TEXT NOT NULL, message_id TEXT NOT NULL, thread_id TEXT NOT NULL, seq INTEGER NOT NULL, step_number INTEGER NOT NULL, step_type TEXT NOT NULL, raw_finish_reason TEXT, finish_reason TEXT, input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, cached_input_tokens INTEGER NOT NULL DEFAULT 0, cache_write_input_tokens INTEGER NOT NULL DEFAULT 0, reasoning_tokens INTEGER NOT NULL DEFAULT 0, total_tokens INTEGER NOT NULL DEFAULT 0, tool_call_count INTEGER NOT NULL DEFAULT 0, tool_names TEXT, text_preview TEXT, warnings TEXT, provider_response_id TEXT, duration_ms INTEGER NOT NULL DEFAULT 0, metadata TEXT, created_at TEXT NOT NULL )
+table|agent_op_traces|agent_op_traces|CREATE TABLE agent_op_traces ( id TEXT PRIMARY KEY, message_id TEXT NOT NULL, thread_id TEXT NOT NULL, surface TEXT NOT NULL DEFAULT 'chat', model TEXT, provider_id TEXT, status TEXT NOT NULL DEFAULT 'running', turn_end_reason TEXT NOT NULL DEFAULT 'unrecorded', turn_end_reason_normalized TEXT, turn_end_reason_source TEXT NOT NULL DEFAULT 'pending', step_count INTEGER NOT NULL DEFAULT 0, input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, cached_input_tokens INTEGER NOT NULL DEFAULT 0, cache_write_input_tokens INTEGER NOT NULL DEFAULT 0, reasoning_tokens INTEGER NOT NULL DEFAULT 0, total_tokens INTEGER NOT NULL DEFAULT 0, context_tokens INTEGER NOT NULL DEFAULT 0, duration_ms INTEGER NOT NULL DEFAULT 0, error_name TEXT, error_message TEXT, provider_response_id TEXT, metadata TEXT, started_at TEXT NOT NULL, ended_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
+table|agent_runs|agent_runs|CREATE TABLE agent_runs ( id TEXT PRIMARY KEY, mission_id TEXT NOT NULL REFERENCES agent_missions(id) ON DELETE CASCADE, task_id TEXT NOT NULL UNIQUE, agent_id TEXT NOT NULL, agent_name TEXT NOT NULL, parent_run_id TEXT, spawned_by_handoff_id TEXT, execution_mode TEXT NOT NULL, model TEXT, status TEXT NOT NULL DEFAULT 'queued', input_summary TEXT NOT NULL, output_summary TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL , harness_role TEXT, sprint_id TEXT, attempt_number INTEGER)
+table|app_settings|app_settings|CREATE TABLE app_settings ( id TEXT PRIMARY KEY DEFAULT 'default', settings_data TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
+table|aux_usage_records|aux_usage_records|CREATE TABLE aux_usage_records ( id TEXT PRIMARY KEY, purpose TEXT NOT NULL, model TEXT, provider_id TEXT, thread_id TEXT, date TEXT NOT NULL, input_tokens INTEGER DEFAULT 0, output_tokens INTEGER DEFAULT 0, cached_input_tokens INTEGER DEFAULT 0, cache_write_input_tokens INTEGER DEFAULT 0, reasoning_tokens INTEGER DEFAULT 0, total_tokens INTEGER DEFAULT 0, timestamp TEXT NOT NULL, created_at TEXT NOT NULL )
+table|channel_mappings|channel_mappings|CREATE TABLE channel_mappings ( id TEXT PRIMARY KEY, platform TEXT NOT NULL, external_chat_id TEXT NOT NULL, external_user_id TEXT NOT NULL, thread_id TEXT NOT NULL REFERENCES chat_threads(id) ON DELETE CASCADE, is_active INTEGER DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
+table|chat_messages|chat_messages|CREATE TABLE chat_messages ( id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, parent_id TEXT, slot_id TEXT, depth INTEGER NOT NULL DEFAULT 0, message TEXT NOT NULL, timestamp TEXT NOT NULL, metadata TEXT DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, parent_tool_call_id TEXT, FOREIGN KEY (thread_id) REFERENCES chat_threads(id) ON DELETE CASCADE )
+table|chat_threads|chat_threads|CREATE TABLE chat_threads ( id TEXT PRIMARY KEY, title TEXT NOT NULL, model TEXT, is_generating BOOLEAN DEFAULT FALSE, reasoning_effort TEXT DEFAULT 'medium', metadata TEXT DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL , prompt_app_id TEXT REFERENCES prompt_apps(id) ON DELETE SET NULL, tools TEXT, is_favorited INTEGER DEFAULT 0, is_incognito INTEGER DEFAULT 0, is_favorite_pinned INTEGER DEFAULT 0, favorite_pinned_order INTEGER, sidebar_pin_slot INTEGER, enable_artifacts INTEGER DEFAULT 0, workspace_id TEXT REFERENCES workspaces(id) ON DELETE SET NULL, artifact_workspace_id TEXT REFERENCES workspaces(id) ON DELETE SET NULL, skill_ids TEXT, tools_compact_view INTEGER, parent_thread_id TEXT, fast_mode INTEGER)
+table|computer_use_action_log|computer_use_action_log|CREATE TABLE computer_use_action_log ( id INTEGER PRIMARY KEY AUTOINCREMENT, logged_at TEXT NOT NULL, tool_name TEXT NOT NULL, bundle_id TEXT, pid INTEGER, args_json TEXT NOT NULL, duration_ms INTEGER NOT NULL, screenshot_sha TEXT, error_code TEXT )
+table|computer_use_app_approvals|computer_use_app_approvals|CREATE TABLE computer_use_app_approvals ( bundle_id TEXT PRIMARY KEY, app_name TEXT, approved_at TEXT, revoked_at TEXT, use_count INTEGER NOT NULL DEFAULT 0, last_used_at TEXT )
+table|crystal_bundles|crystal_bundles|CREATE TABLE crystal_bundles ( id TEXT PRIMARY KEY, name TEXT, thread_id TEXT NOT NULL, anchor_ids TEXT NOT NULL, created_at TEXT NOT NULL )
+table|crystal_materials|crystal_materials|CREATE TABLE crystal_materials ( id INTEGER PRIMARY KEY AUTOINCREMENT, crystal_id TEXT NOT NULL, kind TEXT NOT NULL, ref TEXT NOT NULL, source TEXT NOT NULL, created_at TEXT NOT NULL )
+table|crystal_processed_anchors|crystal_processed_anchors|CREATE TABLE crystal_processed_anchors ( anchor_id TEXT PRIMARY KEY, processed_at TEXT NOT NULL )
+table|crystal_terms|crystal_terms|CREATE TABLE crystal_terms ( id TEXT PRIMARY KEY, term TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'latent', count INTEGER NOT NULL DEFAULT 0, turn_ids TEXT NOT NULL DEFAULT '[]', thread_ids TEXT NOT NULL DEFAULT '[]', days TEXT NOT NULL DEFAULT '[]', occurrences TEXT NOT NULL DEFAULT '[]', crystal_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
+table|crystals|crystals|CREATE TABLE crystals ( id TEXT PRIMARY KEY, origin TEXT NOT NULL, stage TEXT NOT NULL DEFAULT 'candidate', name TEXT NOT NULL, type TEXT, dormant INTEGER NOT NULL DEFAULT 0, slot INTEGER, term_id TEXT, checklist TEXT NOT NULL DEFAULT '{}', notified INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, formal_at TEXT )
+table|custom_themes|custom_themes|CREATE TABLE custom_themes ( id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, display_name TEXT NOT NULL, type TEXT NOT NULL CHECK(type IN ('dark', 'light')), base_30 TEXT NOT NULL, base_16 TEXT NOT NULL, based_on TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
+table|email_accounts|email_accounts|CREATE TABLE email_accounts ( id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL, imap_host TEXT NOT NULL, imap_port INTEGER NOT NULL DEFAULT 993, imap_secure INTEGER NOT NULL DEFAULT 1, smtp_host TEXT NOT NULL, smtp_port INTEGER NOT NULL DEFAULT 465, smtp_secure INTEGER NOT NULL DEFAULT 1, username TEXT NOT NULL, password TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, last_uid INTEGER NOT NULL DEFAULT 0, uid_validity TEXT, last_checked_at TEXT, status TEXT NOT NULL DEFAULT 'unknown', status_error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL , notify INTEGER NOT NULL DEFAULT 1)
+table|fts_metadata|fts_metadata|CREATE TABLE fts_metadata ( key TEXT PRIMARY KEY, value TEXT NOT NULL )
+table|gallery_cache_meta|gallery_cache_meta|CREATE TABLE gallery_cache_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)
+table|gallery_hidden|gallery_hidden|CREATE TABLE gallery_hidden (id TEXT PRIMARY KEY, hidden_at TEXT NOT NULL)
+table|gallery_images|gallery_images|CREATE TABLE gallery_images ( id TEXT PRIMARY KEY, message_id TEXT NOT NULL, thread_id TEXT NOT NULL, thread_title TEXT NOT NULL, part_index INTEGER NOT NULL, media_type TEXT NOT NULL, filename TEXT, width INTEGER, height INTEGER, aspect_ratio REAL, created_at TEXT NOT NULL, file_path TEXT, FOREIGN KEY (message_id) REFERENCES chat_messages(id) ON DELETE CASCADE )
+table|inbox_items|inbox_items|CREATE TABLE inbox_items ( id TEXT PRIMARY KEY, account_id TEXT NOT NULL, uid INTEGER, message_id TEXT, subject TEXT, from_addr TEXT, to_addrs TEXT, cc_addrs TEXT, date TEXT, snippet TEXT, body_text TEXT, body_html TEXT, attachments TEXT, status TEXT NOT NULL DEFAULT 'pending', draft TEXT, sent_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
+table|mcp_oauth_tokens|mcp_oauth_tokens|CREATE TABLE mcp_oauth_tokens ( id TEXT PRIMARY KEY, server_id TEXT NOT NULL, authorization_server_url TEXT, resource_url TEXT, client_id TEXT, client_secret TEXT, client_id_issued_at INTEGER, client_secret_expires_at INTEGER, access_token TEXT, refresh_token TEXT, token_type TEXT, expires_at INTEGER, scope TEXT, code_verifier TEXT, last_refresh_at TEXT, last_error_at TEXT, last_error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
+table|mcp_servers|mcp_servers|CREATE TABLE mcp_servers ( id TEXT PRIMARY KEY, registry_id TEXT, name TEXT NOT NULL, description TEXT, config TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'disconnected', last_error TEXT, installed_at TEXT NOT NULL, updated_at TEXT NOT NULL )
+table|message_time_clues|message_time_clues|CREATE TABLE message_time_clues ( id TEXT PRIMARY KEY, message_id TEXT NOT NULL, thread_id TEXT NOT NULL, date TEXT, clue TEXT NOT NULL, end_date TEXT, ignored INTEGER NOT NULL DEFAULT 0 )
+table|messages_fts|messages_fts|CREATE VIRTUAL TABLE messages_fts USING fts5( message_id UNINDEXED, thread_id UNINDEXED, content )
+table|messages_fts_config|messages_fts_config|CREATE TABLE 'messages_fts_config'(k PRIMARY KEY, v) WITHOUT ROWID
+table|messages_fts_content|messages_fts_content|CREATE TABLE 'messages_fts_content'(id INTEGER PRIMARY KEY, c0, c1, c2)
+table|messages_fts_data|messages_fts_data|CREATE TABLE 'messages_fts_data'(id INTEGER PRIMARY KEY, block BLOB)
+table|messages_fts_docsize|messages_fts_docsize|CREATE TABLE 'messages_fts_docsize'(id INTEGER PRIMARY KEY, sz BLOB)
+table|messages_fts_idx|messages_fts_idx|CREATE TABLE 'messages_fts_idx'(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID
+table|migrations|migrations|CREATE TABLE migrations ( name TEXT PRIMARY KEY, executed_at TEXT NOT NULL )
+table|mission_sprints|mission_sprints|CREATE TABLE mission_sprints ( id TEXT PRIMARY KEY, mission_id TEXT NOT NULL REFERENCES agent_missions(id) ON DELETE CASCADE, sprint_number INTEGER NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL, agent_id TEXT, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
+table|mobile_push_devices|mobile_push_devices|CREATE TABLE mobile_push_devices ( token TEXT PRIMARY KEY, platform TEXT NOT NULL DEFAULT 'ios', environment TEXT NOT NULL DEFAULT 'production', device_name TEXT, app_version TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL , device_id TEXT)
+table|mobile_revoked_devices|mobile_revoked_devices|CREATE TABLE mobile_revoked_devices ( key TEXT PRIMARY KEY, device_name TEXT, revoked_at TEXT NOT NULL )
+table|model_capabilities_cache|model_capabilities_cache|CREATE TABLE model_capabilities_cache ( id TEXT PRIMARY KEY, capabilities TEXT NOT NULL, fetched_at TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
+table|plugin_permissions|plugin_permissions|CREATE TABLE plugin_permissions ( id TEXT PRIMARY KEY, plugin_id TEXT NOT NULL REFERENCES plugins(id) ON DELETE CASCADE, permission TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', granted_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(plugin_id, permission) )
+table|plugins|plugins|CREATE TABLE plugins ( id TEXT PRIMARY KEY, name TEXT NOT NULL, version TEXT NOT NULL, description TEXT NOT NULL, author TEXT NOT NULL, icon TEXT, source TEXT NOT NULL, source_path TEXT NOT NULL, install_url TEXT, manifest TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, settings TEXT NOT NULL DEFAULT '{}', installed_at TEXT NOT NULL, updated_at TEXT NOT NULL )
+table|preview_servers|preview_servers|CREATE TABLE preview_servers ( id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, port INTEGER NOT NULL, project_type TEXT NOT NULL, command TEXT NOT NULL, pid INTEGER, status TEXT NOT NULL DEFAULT 'stopped', last_error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
+table|project_suggestions|project_suggestions|CREATE TABLE project_suggestions ( id TEXT PRIMARY KEY, kind TEXT NOT NULL, workspace_id TEXT, thread_ids TEXT NOT NULL DEFAULT '[]', draft TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'open', signature TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
+table|prompt_app_executions|prompt_app_executions|CREATE TABLE prompt_app_executions ( id TEXT PRIMARY KEY, prompt_app_id TEXT NOT NULL, thread_id TEXT, input_values TEXT NOT NULL, generated_prompt TEXT NOT NULL, attachment_count INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, FOREIGN KEY (prompt_app_id) REFERENCES prompt_apps(id) ON DELETE CASCADE, FOREIGN KEY (thread_id) REFERENCES chat_threads(id) ON DELETE SET NULL )
+table|prompt_apps|prompt_apps|CREATE TABLE prompt_apps ( id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT, icon TEXT, prompt_template TEXT NOT NULL, placeholders TEXT NOT NULL DEFAULT '[]', model TEXT, enabled INTEGER NOT NULL DEFAULT 1, shortcut TEXT, sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL , tools TEXT, reasoning_effort TEXT, expects_image_result INTEGER NOT NULL DEFAULT 0, is_incognito INTEGER NOT NULL DEFAULT 0, window_width INTEGER, window_height INTEGER, font_size INTEGER)
+table|prompts|prompts|CREATE TABLE prompts ( id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, content TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
+table|provider_models_cache|provider_models_cache|CREATE TABLE provider_models_cache ( id TEXT PRIMARY KEY, provider_id TEXT NOT NULL, models TEXT NOT NULL, fetched_at TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
+table|providers|providers|CREATE TABLE providers ( id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, api_key TEXT NOT NULL, models TEXT NOT NULL, base_url TEXT, api_version TEXT, enabled BOOLEAN NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL , is_response_api INTEGER DEFAULT 0, acp_command TEXT, acp_args TEXT, acp_mcp_server_ids TEXT, acp_auth_method_id TEXT, acp_api_provider_id TEXT, acp_model_mapping TEXT, use_max_completion_tokens INTEGER DEFAULT 0, copilot_account_id TEXT, icon TEXT, image_generation_mode TEXT DEFAULT 'sync', available_models TEXT NOT NULL DEFAULT '[]', api_format TEXT, custom_headers TEXT)
+table|reference_links|reference_links|CREATE TABLE reference_links ( id INTEGER PRIMARY KEY AUTOINCREMENT, from_uri TEXT NOT NULL, to_uri TEXT NOT NULL, to_kind TEXT NOT NULL, label TEXT, thread_id TEXT, message_id TEXT, slot_id TEXT, role TEXT, source TEXT NOT NULL DEFAULT 'message', created_at TEXT NOT NULL )
+table|reference_snippets|reference_snippets|CREATE TABLE reference_snippets ( id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, message_id TEXT, slot_id TEXT, text TEXT NOT NULL, text_hash TEXT NOT NULL, title TEXT, created_at TEXT NOT NULL )
+table|remote_hosts|remote_hosts|CREATE TABLE remote_hosts ( id TEXT PRIMARY KEY, name TEXT NOT NULL, ssh_target TEXT NOT NULL, port INTEGER, identity_file TEXT, source TEXT NOT NULL DEFAULT 'manual', created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
+table|scratch_references|scratch_references|CREATE TABLE scratch_references ( id TEXT PRIMARY KEY, kind TEXT NOT NULL, label TEXT NOT NULL, payload TEXT NOT NULL DEFAULT '{}', thread_id TEXT, workspace_id TEXT, created_at TEXT NOT NULL, expires_at TEXT, expired_at TEXT, reminded_at TEXT, promoted_uri TEXT, cited_at TEXT )
+table|secrets|secrets|CREATE TABLE secrets ( name TEXT PRIMARY KEY, encrypted_value TEXT NOT NULL, note TEXT, env INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
+table|skills|skills|CREATE TABLE skills ( id TEXT PRIMARY KEY, path TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL )
+table|sprint_contracts|sprint_contracts|CREATE TABLE sprint_contracts ( id TEXT PRIMARY KEY, sprint_id TEXT NOT NULL REFERENCES mission_sprints(id) ON DELETE CASCADE, version INTEGER NOT NULL DEFAULT 1, criteria TEXT NOT NULL, negotiation_log TEXT, status TEXT NOT NULL DEFAULT 'draft', created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
+table|sprint_evaluations|sprint_evaluations|CREATE TABLE sprint_evaluations ( id TEXT PRIMARY KEY, sprint_id TEXT NOT NULL REFERENCES mission_sprints(id) ON DELETE CASCADE, contract_id TEXT NOT NULL REFERENCES sprint_contracts(id) ON DELETE CASCADE, attempt_number INTEGER NOT NULL DEFAULT 1, generator_run_id TEXT, evaluator_run_id TEXT, grades TEXT NOT NULL, overall_passed INTEGER NOT NULL DEFAULT 0, feedback_summary TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
+table|sqlite_sequence|sqlite_sequence|CREATE TABLE sqlite_sequence(name,seq)
+table|team_time_clues|team_time_clues|CREATE TABLE team_time_clues ( id TEXT PRIMARY KEY, message_id TEXT NOT NULL, thread_id TEXT NOT NULL, slot_id TEXT, channel_title TEXT NOT NULL, author TEXT NOT NULL, sent_at TEXT NOT NULL, time_zone TEXT, date TEXT, clue TEXT NOT NULL, end_date TEXT, ignored INTEGER NOT NULL DEFAULT 0 )
+table|temporal_fact_rows|temporal_fact_rows|CREATE TABLE temporal_fact_rows ( id TEXT PRIMARY KEY, message_id TEXT NOT NULL, chunk_offset INTEGER NOT NULL, event_date TEXT, due_date TEXT, completed_date TEXT, fact TEXT NOT NULL )
+table|temporal_message_chunks|temporal_message_chunks|CREATE TABLE temporal_message_chunks ( message_id TEXT NOT NULL, source_hash TEXT NOT NULL, chunk_offset INTEGER NOT NULL, text_length INTEGER NOT NULL, thread_id TEXT NOT NULL, facts TEXT NOT NULL, PRIMARY KEY(message_id, chunk_offset) )
+table|thread_brief_meta|thread_brief_meta|CREATE TABLE thread_brief_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)
+table|thread_briefs|thread_briefs|CREATE TABLE thread_briefs ( thread_id TEXT PRIMARY KEY, brief TEXT NOT NULL, content_hash TEXT NOT NULL, material_len INTEGER NOT NULL DEFAULT 0, user_turns INTEGER NOT NULL DEFAULT 0, model TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
+table|thread_diff_stats_cache|thread_diff_stats_cache|CREATE TABLE thread_diff_stats_cache ( id TEXT PRIMARY KEY, thread_updated_at TEXT NOT NULL, additions INTEGER NOT NULL DEFAULT 0, deletions INTEGER NOT NULL DEFAULT 0, files_changed INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
+table|thread_labels|thread_labels|CREATE TABLE thread_labels ( id TEXT PRIMARY KEY, name TEXT NOT NULL, color TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
+table|time_clue_index_state|time_clue_index_state|CREATE TABLE time_clue_index_state (message_id TEXT PRIMARY KEY, source_hash TEXT NOT NULL, parser TEXT NOT NULL)
+table|time_clue_repairs|time_clue_repairs|CREATE TABLE time_clue_repairs (name TEXT PRIMARY KEY)
+table|time_clue_seen|time_clue_seen|CREATE TABLE time_clue_seen (day TEXT NOT NULL, clue_id TEXT NOT NULL, PRIMARY KEY(day, clue_id))
+table|tool_group_summaries|tool_group_summaries|CREATE TABLE tool_group_summaries ( segment_key TEXT PRIMARY KEY, thread_id TEXT NOT NULL, message_id TEXT NOT NULL, tool_signature TEXT, summaries TEXT NOT NULL, model TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
+table|turn_contexts|turn_contexts|CREATE TABLE turn_contexts ( message_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, memory TEXT NOT NULL, dynamic TEXT NOT NULL, created_at TEXT NOT NULL )
+table|usage_migration_status|usage_migration_status|CREATE TABLE usage_migration_status ( id INTEGER PRIMARY KEY CHECK (id = 1), status TEXT NOT NULL DEFAULT 'pending', total_count INTEGER DEFAULT 0, migrated_count INTEGER DEFAULT 0, last_migrated_id TEXT, started_at TEXT, completed_at TEXT, error_message TEXT )
+table|usage_records|usage_records|CREATE TABLE usage_records ( id TEXT PRIMARY KEY, message_id TEXT NOT NULL, thread_id TEXT NOT NULL, model TEXT, provider_id TEXT, date TEXT NOT NULL, input_tokens INTEGER DEFAULT 0, output_tokens INTEGER DEFAULT 0, cached_input_tokens INTEGER DEFAULT 0, cache_write_input_tokens INTEGER DEFAULT 0, reasoning_tokens INTEGER DEFAULT 0, total_tokens INTEGER DEFAULT 0, timestamp TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY (message_id) REFERENCES chat_messages(id) ON DELETE CASCADE, FOREIGN KEY (thread_id) REFERENCES chat_threads(id) ON DELETE CASCADE )
+table|workspaces|workspaces|CREATE TABLE workspaces ( id TEXT PRIMARY KEY, path TEXT NOT NULL, name TEXT NOT NULL, is_temporary INTEGER NOT NULL DEFAULT 0, show_in_list INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL , is_worktree INTEGER NOT NULL DEFAULT 0, parent_workspace_id TEXT, worktree_branch TEXT, auto_worktree INTEGER NOT NULL DEFAULT 0, auto_worktree_base_branch TEXT, pr_number INTEGER, pr_url TEXT, pr_state TEXT, pr_base_branch TEXT, is_session INTEGER NOT NULL DEFAULT 0, remote_host_id TEXT, pinned_references TEXT, project_card TEXT, project_config TEXT, archived_at TEXT, icon TEXT)
+trigger|invalidate_temporal_message_delete|chat_messages|CREATE TRIGGER invalidate_temporal_message_delete AFTER DELETE ON chat_messages BEGIN DELETE FROM temporal_message_chunks WHERE message_id = OLD.id; DELETE FROM temporal_fact_rows WHERE message_id = OLD.id; END
+trigger|invalidate_temporal_message_update|chat_messages|CREATE TRIGGER invalidate_temporal_message_update AFTER UPDATE OF message, created_at, metadata ON chat_messages BEGIN DELETE FROM temporal_message_chunks WHERE message_id = NEW.id; DELETE FROM temporal_fact_rows WHERE message_id = NEW.id; END
+trigger|invalidate_time_clue_state_delete|chat_messages|CREATE TRIGGER invalidate_time_clue_state_delete AFTER DELETE ON chat_messages BEGIN DELETE FROM time_clue_index_state WHERE message_id=OLD.id; END
+trigger|invalidate_time_clue_state_thread_delete|chat_threads|CREATE TRIGGER invalidate_time_clue_state_thread_delete AFTER DELETE ON chat_threads BEGIN DELETE FROM time_clue_index_state WHERE message_id IN (SELECT id FROM chat_messages WHERE thread_id=OLD.id); END
+trigger|invalidate_time_clue_state_update|chat_messages|CREATE TRIGGER invalidate_time_clue_state_update AFTER UPDATE OF message, created_at, metadata ON chat_messages BEGIN DELETE FROM time_clue_index_state WHERE message_id=NEW.id; END
+trigger|invalidate_time_clues_delete|chat_messages|CREATE TRIGGER invalidate_time_clues_delete AFTER DELETE ON chat_messages BEGIN DELETE FROM time_clue_seen WHERE clue_id IN (SELECT id FROM message_time_clues WHERE message_id=OLD.id); DELETE FROM message_time_clues WHERE message_id=OLD.id; END
+trigger|invalidate_time_clues_thread_delete|chat_threads|CREATE TRIGGER invalidate_time_clues_thread_delete AFTER DELETE ON chat_threads BEGIN DELETE FROM time_clue_seen WHERE clue_id IN (SELECT id FROM message_time_clues WHERE thread_id=OLD.id); DELETE FROM message_time_clues WHERE thread_id=OLD.id; END
+trigger|invalidate_time_clues_update|chat_messages|CREATE TRIGGER invalidate_time_clues_update AFTER UPDATE OF message, created_at, metadata ON chat_messages WHEN OLD.message IS NOT NEW.message OR OLD.created_at IS NOT NEW.created_at OR json_extract(OLD.metadata,'$.sentAtTimeZone') IS NOT json_extract(NEW.metadata,'$.sentAtTimeZone') OR json_extract(OLD.metadata,'$.source') IS NOT json_extract(NEW.metadata,'$.source') OR json_extract(OLD.metadata,'$.automated') IS NOT json_extract(NEW.metadata,'$.automated') BEGIN DELETE FROM time_clue_seen WHERE clue_id IN (SELECT id FROM message_time_clues WHERE message_id=NEW.id); DELETE FROM message_time_clues WHERE message_id=NEW.id; END
+table_info activity_events
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 session_id TEXT notnull=1 dflt=NULL pk=0
+  2 timestamp INTEGER notnull=1 dflt=NULL pk=0
+  3 kind TEXT notnull=1 dflt=NULL pk=0
+  4 app_name TEXT notnull=0 dflt=NULL pk=0
+  5 data TEXT notnull=1 dflt='{}' pk=0
+  6 created_at INTEGER notnull=1 dflt=NULL pk=0
+table_info activity_ocr_frames
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 snapshot_id TEXT notnull=1 dflt=NULL pk=0
+  2 session_id TEXT notnull=1 dflt=NULL pk=0
+  3 text TEXT notnull=1 dflt=NULL pk=0
+  4 char_count INTEGER notnull=1 dflt=0 pk=0
+  5 token_count INTEGER notnull=1 dflt=0 pk=0
+  6 embedding BLOB notnull=0 dflt=NULL pk=0
+  7 embedding_model TEXT notnull=0 dflt=NULL pk=0
+  8 embedding_dim INTEGER notnull=0 dflt=NULL pk=0
+  9 created_at INTEGER notnull=1 dflt=NULL pk=0
+table_info activity_sessions
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 started_at INTEGER notnull=1 dflt=NULL pk=0
+  2 ended_at INTEGER notnull=0 dflt=NULL pk=0
+  3 duration_ms INTEGER notnull=0 dflt=NULL pk=0
+  4 trigger_kind TEXT notnull=1 dflt='idle' pk=0
+  5 app_names TEXT notnull=1 dflt='[]' pk=0
+  6 event_count INTEGER notnull=1 dflt=0 pk=0
+  7 snapshot_count INTEGER notnull=1 dflt=0 pk=0
+  8 total_bytes INTEGER notnull=1 dflt=0 pk=0
+  9 analysis_status TEXT notnull=1 dflt='pending' pk=0
+  10 analysis_title TEXT notnull=0 dflt=NULL pk=0
+  11 analysis_description TEXT notnull=0 dflt=NULL pk=0
+  12 analysis_model TEXT notnull=0 dflt=NULL pk=0
+  13 analysis_error TEXT notnull=0 dflt=NULL pk=0
+  14 analyzed_at INTEGER notnull=0 dflt=NULL pk=0
+  15 worth_memory INTEGER notnull=1 dflt=0 pk=0
+  16 worth_knowledge INTEGER notnull=1 dflt=0 pk=0
+  17 is_meeting INTEGER notnull=1 dflt=0 pk=0
+  18 storage_tier TEXT notnull=1 dflt='hot' pk=0
+  19 entities TEXT notnull=1 dflt='{}' pk=0
+  20 topics TEXT notnull=1 dflt='[]' pk=0
+  21 project TEXT notnull=0 dflt=NULL pk=0
+  22 highlights TEXT notnull=1 dflt='[]' pk=0
+  23 analysis_attempts INTEGER notnull=1 dflt=0 pk=0
+  24 analysis_retry_at INTEGER notnull=0 dflt=NULL pk=0
+  25 created_at INTEGER notnull=1 dflt=NULL pk=0
+  26 updated_at INTEGER notnull=1 dflt=NULL pk=0
+table_info activity_snapshots
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 session_id TEXT notnull=1 dflt=NULL pk=0
+  2 timestamp INTEGER notnull=1 dflt=NULL pk=0
+  3 file_path TEXT notnull=1 dflt=NULL pk=0
+  4 width INTEGER notnull=1 dflt=0 pk=0
+  5 height INTEGER notnull=1 dflt=0 pk=0
+  6 size_bytes INTEGER notnull=1 dflt=0 pk=0
+  7 trigger TEXT notnull=1 dflt='heartbeat' pk=0
+  8 app_name TEXT notnull=0 dflt=NULL pk=0
+  9 window_title TEXT notnull=0 dflt=NULL pk=0
+  10 hash_hex TEXT notnull=0 dflt=NULL pk=0
+  11 histogram TEXT notnull=0 dflt=NULL pk=0
+  12 diff_pct REAL notnull=0 dflt=NULL pk=0
+  13 storage_tier TEXT notnull=1 dflt='hot' pk=0
+  14 created_at INTEGER notnull=1 dflt=NULL pk=0
+table_info activity_summaries
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 kind TEXT notnull=1 dflt=NULL pk=0
+  2 date_key TEXT notnull=1 dflt=NULL pk=0
+  3 summary TEXT notnull=0 dflt=NULL pk=0
+  4 stats TEXT notnull=1 dflt='{}' pk=0
+  5 model TEXT notnull=0 dflt=NULL pk=0
+  6 is_partial INTEGER notnull=1 dflt=1 pk=0
+  7 created_at INTEGER notnull=1 dflt=NULL pk=0
+  8 updated_at INTEGER notnull=1 dflt=NULL pk=0
+table_info agent_handoffs
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 mission_id TEXT notnull=1 dflt=NULL pk=0
+  2 from_run_id TEXT notnull=0 dflt=NULL pk=0
+  3 to_agent_id TEXT notnull=1 dflt=NULL pk=0
+  4 to_agent_name TEXT notnull=1 dflt=NULL pk=0
+  5 to_run_id TEXT notnull=0 dflt=NULL pk=0
+  6 status TEXT notnull=1 dflt='created' pk=0
+  7 packet TEXT notnull=1 dflt=NULL pk=0
+  8 result_summary TEXT notnull=0 dflt=NULL pk=0
+  9 created_at TEXT notnull=1 dflt=NULL pk=0
+  10 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info agent_missions
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 thread_id TEXT notnull=1 dflt=NULL pk=0
+  2 root_message_id TEXT notnull=1 dflt=NULL pk=0
+  3 title TEXT notnull=1 dflt=NULL pk=0
+  4 objective TEXT notnull=1 dflt=NULL pk=0
+  5 status TEXT notnull=1 dflt='running' pk=0
+  6 shared_summary TEXT notnull=0 dflt=NULL pk=0
+  7 created_at TEXT notnull=1 dflt=NULL pk=0
+  8 updated_at TEXT notnull=1 dflt=NULL pk=0
+  9 harness_mode TEXT notnull=0 dflt=NULL pk=0
+  10 spec_artifact_path TEXT notnull=0 dflt=NULL pk=0
+  11 max_iterations INTEGER notnull=0 dflt=NULL pk=0
+  12 current_phase TEXT notnull=0 dflt=NULL pk=0
+  13 current_sprint_id TEXT notnull=0 dflt=NULL pk=0
+table_info agent_op_trace_steps
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 op_id TEXT notnull=1 dflt=NULL pk=0
+  2 message_id TEXT notnull=1 dflt=NULL pk=0
+  3 thread_id TEXT notnull=1 dflt=NULL pk=0
+  4 seq INTEGER notnull=1 dflt=NULL pk=0
+  5 step_number INTEGER notnull=1 dflt=NULL pk=0
+  6 step_type TEXT notnull=1 dflt=NULL pk=0
+  7 raw_finish_reason TEXT notnull=0 dflt=NULL pk=0
+  8 finish_reason TEXT notnull=0 dflt=NULL pk=0
+  9 input_tokens INTEGER notnull=1 dflt=0 pk=0
+  10 output_tokens INTEGER notnull=1 dflt=0 pk=0
+  11 cached_input_tokens INTEGER notnull=1 dflt=0 pk=0
+  12 cache_write_input_tokens INTEGER notnull=1 dflt=0 pk=0
+  13 reasoning_tokens INTEGER notnull=1 dflt=0 pk=0
+  14 total_tokens INTEGER notnull=1 dflt=0 pk=0
+  15 tool_call_count INTEGER notnull=1 dflt=0 pk=0
+  16 tool_names TEXT notnull=0 dflt=NULL pk=0
+  17 text_preview TEXT notnull=0 dflt=NULL pk=0
+  18 warnings TEXT notnull=0 dflt=NULL pk=0
+  19 provider_response_id TEXT notnull=0 dflt=NULL pk=0
+  20 duration_ms INTEGER notnull=1 dflt=0 pk=0
+  21 metadata TEXT notnull=0 dflt=NULL pk=0
+  22 created_at TEXT notnull=1 dflt=NULL pk=0
+table_info agent_op_traces
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 message_id TEXT notnull=1 dflt=NULL pk=0
+  2 thread_id TEXT notnull=1 dflt=NULL pk=0
+  3 surface TEXT notnull=1 dflt='chat' pk=0
+  4 model TEXT notnull=0 dflt=NULL pk=0
+  5 provider_id TEXT notnull=0 dflt=NULL pk=0
+  6 status TEXT notnull=1 dflt='running' pk=0
+  7 turn_end_reason TEXT notnull=1 dflt='unrecorded' pk=0
+  8 turn_end_reason_normalized TEXT notnull=0 dflt=NULL pk=0
+  9 turn_end_reason_source TEXT notnull=1 dflt='pending' pk=0
+  10 step_count INTEGER notnull=1 dflt=0 pk=0
+  11 input_tokens INTEGER notnull=1 dflt=0 pk=0
+  12 output_tokens INTEGER notnull=1 dflt=0 pk=0
+  13 cached_input_tokens INTEGER notnull=1 dflt=0 pk=0
+  14 cache_write_input_tokens INTEGER notnull=1 dflt=0 pk=0
+  15 reasoning_tokens INTEGER notnull=1 dflt=0 pk=0
+  16 total_tokens INTEGER notnull=1 dflt=0 pk=0
+  17 context_tokens INTEGER notnull=1 dflt=0 pk=0
+  18 duration_ms INTEGER notnull=1 dflt=0 pk=0
+  19 error_name TEXT notnull=0 dflt=NULL pk=0
+  20 error_message TEXT notnull=0 dflt=NULL pk=0
+  21 provider_response_id TEXT notnull=0 dflt=NULL pk=0
+  22 metadata TEXT notnull=0 dflt=NULL pk=0
+  23 started_at TEXT notnull=1 dflt=NULL pk=0
+  24 ended_at TEXT notnull=0 dflt=NULL pk=0
+  25 created_at TEXT notnull=1 dflt=NULL pk=0
+  26 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info agent_runs
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 mission_id TEXT notnull=1 dflt=NULL pk=0
+  2 task_id TEXT notnull=1 dflt=NULL pk=0
+  3 agent_id TEXT notnull=1 dflt=NULL pk=0
+  4 agent_name TEXT notnull=1 dflt=NULL pk=0
+  5 parent_run_id TEXT notnull=0 dflt=NULL pk=0
+  6 spawned_by_handoff_id TEXT notnull=0 dflt=NULL pk=0
+  7 execution_mode TEXT notnull=1 dflt=NULL pk=0
+  8 model TEXT notnull=0 dflt=NULL pk=0
+  9 status TEXT notnull=1 dflt='queued' pk=0
+  10 input_summary TEXT notnull=1 dflt=NULL pk=0
+  11 output_summary TEXT notnull=0 dflt=NULL pk=0
+  12 created_at TEXT notnull=1 dflt=NULL pk=0
+  13 updated_at TEXT notnull=1 dflt=NULL pk=0
+  14 harness_role TEXT notnull=0 dflt=NULL pk=0
+  15 sprint_id TEXT notnull=0 dflt=NULL pk=0
+  16 attempt_number INTEGER notnull=0 dflt=NULL pk=0
+table_info app_settings
+  0 id TEXT notnull=0 dflt='default' pk=1
+  1 settings_data TEXT notnull=1 dflt=NULL pk=0
+  2 created_at TEXT notnull=1 dflt=NULL pk=0
+  3 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info aux_usage_records
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 purpose TEXT notnull=1 dflt=NULL pk=0
+  2 model TEXT notnull=0 dflt=NULL pk=0
+  3 provider_id TEXT notnull=0 dflt=NULL pk=0
+  4 thread_id TEXT notnull=0 dflt=NULL pk=0
+  5 date TEXT notnull=1 dflt=NULL pk=0
+  6 input_tokens INTEGER notnull=0 dflt=0 pk=0
+  7 output_tokens INTEGER notnull=0 dflt=0 pk=0
+  8 cached_input_tokens INTEGER notnull=0 dflt=0 pk=0
+  9 cache_write_input_tokens INTEGER notnull=0 dflt=0 pk=0
+  10 reasoning_tokens INTEGER notnull=0 dflt=0 pk=0
+  11 total_tokens INTEGER notnull=0 dflt=0 pk=0
+  12 timestamp TEXT notnull=1 dflt=NULL pk=0
+  13 created_at TEXT notnull=1 dflt=NULL pk=0
+table_info channel_mappings
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 platform TEXT notnull=1 dflt=NULL pk=0
+  2 external_chat_id TEXT notnull=1 dflt=NULL pk=0
+  3 external_user_id TEXT notnull=1 dflt=NULL pk=0
+  4 thread_id TEXT notnull=1 dflt=NULL pk=0
+  5 is_active INTEGER notnull=0 dflt=1 pk=0
+  6 created_at TEXT notnull=1 dflt=NULL pk=0
+  7 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info chat_messages
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 thread_id TEXT notnull=1 dflt=NULL pk=0
+  2 parent_id TEXT notnull=0 dflt=NULL pk=0
+  3 slot_id TEXT notnull=0 dflt=NULL pk=0
+  4 depth INTEGER notnull=1 dflt=0 pk=0
+  5 message TEXT notnull=1 dflt=NULL pk=0
+  6 timestamp TEXT notnull=1 dflt=NULL pk=0
+  7 metadata TEXT notnull=0 dflt='{}' pk=0
+  8 created_at TEXT notnull=1 dflt=NULL pk=0
+  9 updated_at TEXT notnull=1 dflt=NULL pk=0
+  10 parent_tool_call_id TEXT notnull=0 dflt=NULL pk=0
+table_info chat_threads
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 title TEXT notnull=1 dflt=NULL pk=0
+  2 model TEXT notnull=0 dflt=NULL pk=0
+  3 is_generating BOOLEAN notnull=0 dflt=FALSE pk=0
+  4 reasoning_effort TEXT notnull=0 dflt='medium' pk=0
+  5 metadata TEXT notnull=0 dflt='{}' pk=0
+  6 created_at TEXT notnull=1 dflt=NULL pk=0
+  7 updated_at TEXT notnull=1 dflt=NULL pk=0
+  8 prompt_app_id TEXT notnull=0 dflt=NULL pk=0
+  9 tools TEXT notnull=0 dflt=NULL pk=0
+  10 is_favorited INTEGER notnull=0 dflt=0 pk=0
+  11 is_incognito INTEGER notnull=0 dflt=0 pk=0
+  12 is_favorite_pinned INTEGER notnull=0 dflt=0 pk=0
+  13 favorite_pinned_order INTEGER notnull=0 dflt=NULL pk=0
+  14 sidebar_pin_slot INTEGER notnull=0 dflt=NULL pk=0
+  15 enable_artifacts INTEGER notnull=0 dflt=0 pk=0
+  16 workspace_id TEXT notnull=0 dflt=NULL pk=0
+  17 artifact_workspace_id TEXT notnull=0 dflt=NULL pk=0
+  18 skill_ids TEXT notnull=0 dflt=NULL pk=0
+  19 tools_compact_view INTEGER notnull=0 dflt=NULL pk=0
+  20 parent_thread_id TEXT notnull=0 dflt=NULL pk=0
+  21 fast_mode INTEGER notnull=0 dflt=NULL pk=0
+table_info computer_use_action_log
+  0 id INTEGER notnull=0 dflt=NULL pk=1
+  1 logged_at TEXT notnull=1 dflt=NULL pk=0
+  2 tool_name TEXT notnull=1 dflt=NULL pk=0
+  3 bundle_id TEXT notnull=0 dflt=NULL pk=0
+  4 pid INTEGER notnull=0 dflt=NULL pk=0
+  5 args_json TEXT notnull=1 dflt=NULL pk=0
+  6 duration_ms INTEGER notnull=1 dflt=NULL pk=0
+  7 screenshot_sha TEXT notnull=0 dflt=NULL pk=0
+  8 error_code TEXT notnull=0 dflt=NULL pk=0
+table_info computer_use_app_approvals
+  0 bundle_id TEXT notnull=0 dflt=NULL pk=1
+  1 app_name TEXT notnull=0 dflt=NULL pk=0
+  2 approved_at TEXT notnull=0 dflt=NULL pk=0
+  3 revoked_at TEXT notnull=0 dflt=NULL pk=0
+  4 use_count INTEGER notnull=1 dflt=0 pk=0
+  5 last_used_at TEXT notnull=0 dflt=NULL pk=0
+table_info crystal_bundles
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 name TEXT notnull=0 dflt=NULL pk=0
+  2 thread_id TEXT notnull=1 dflt=NULL pk=0
+  3 anchor_ids TEXT notnull=1 dflt=NULL pk=0
+  4 created_at TEXT notnull=1 dflt=NULL pk=0
+table_info crystal_materials
+  0 id INTEGER notnull=0 dflt=NULL pk=1
+  1 crystal_id TEXT notnull=1 dflt=NULL pk=0
+  2 kind TEXT notnull=1 dflt=NULL pk=0
+  3 ref TEXT notnull=1 dflt=NULL pk=0
+  4 source TEXT notnull=1 dflt=NULL pk=0
+  5 created_at TEXT notnull=1 dflt=NULL pk=0
+table_info crystal_processed_anchors
+  0 anchor_id TEXT notnull=0 dflt=NULL pk=1
+  1 processed_at TEXT notnull=1 dflt=NULL pk=0
+table_info crystal_terms
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 term TEXT notnull=1 dflt=NULL pk=0
+  2 status TEXT notnull=1 dflt='latent' pk=0
+  3 count INTEGER notnull=1 dflt=0 pk=0
+  4 turn_ids TEXT notnull=1 dflt='[]' pk=0
+  5 thread_ids TEXT notnull=1 dflt='[]' pk=0
+  6 days TEXT notnull=1 dflt='[]' pk=0
+  7 occurrences TEXT notnull=1 dflt='[]' pk=0
+  8 crystal_id TEXT notnull=0 dflt=NULL pk=0
+  9 created_at TEXT notnull=1 dflt=NULL pk=0
+  10 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info crystals
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 origin TEXT notnull=1 dflt=NULL pk=0
+  2 stage TEXT notnull=1 dflt='candidate' pk=0
+  3 name TEXT notnull=1 dflt=NULL pk=0
+  4 type TEXT notnull=0 dflt=NULL pk=0
+  5 dormant INTEGER notnull=1 dflt=0 pk=0
+  6 slot INTEGER notnull=0 dflt=NULL pk=0
+  7 term_id TEXT notnull=0 dflt=NULL pk=0
+  8 checklist TEXT notnull=1 dflt='{}' pk=0
+  9 notified INTEGER notnull=1 dflt=0 pk=0
+  10 created_at TEXT notnull=1 dflt=NULL pk=0
+  11 updated_at TEXT notnull=1 dflt=NULL pk=0
+  12 formal_at TEXT notnull=0 dflt=NULL pk=0
+table_info custom_themes
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 name TEXT notnull=1 dflt=NULL pk=0
+  2 display_name TEXT notnull=1 dflt=NULL pk=0
+  3 type TEXT notnull=1 dflt=NULL pk=0
+  4 base_30 TEXT notnull=1 dflt=NULL pk=0
+  5 base_16 TEXT notnull=1 dflt=NULL pk=0
+  6 based_on TEXT notnull=0 dflt=NULL pk=0
+  7 created_at TEXT notnull=1 dflt=NULL pk=0
+  8 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info email_accounts
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 name TEXT notnull=1 dflt=NULL pk=0
+  2 email TEXT notnull=1 dflt=NULL pk=0
+  3 imap_host TEXT notnull=1 dflt=NULL pk=0
+  4 imap_port INTEGER notnull=1 dflt=993 pk=0
+  5 imap_secure INTEGER notnull=1 dflt=1 pk=0
+  6 smtp_host TEXT notnull=1 dflt=NULL pk=0
+  7 smtp_port INTEGER notnull=1 dflt=465 pk=0
+  8 smtp_secure INTEGER notnull=1 dflt=1 pk=0
+  9 username TEXT notnull=1 dflt=NULL pk=0
+  10 password TEXT notnull=1 dflt=NULL pk=0
+  11 enabled INTEGER notnull=1 dflt=1 pk=0
+  12 last_uid INTEGER notnull=1 dflt=0 pk=0
+  13 uid_validity TEXT notnull=0 dflt=NULL pk=0
+  14 last_checked_at TEXT notnull=0 dflt=NULL pk=0
+  15 status TEXT notnull=1 dflt='unknown' pk=0
+  16 status_error TEXT notnull=0 dflt=NULL pk=0
+  17 created_at TEXT notnull=1 dflt=NULL pk=0
+  18 updated_at TEXT notnull=1 dflt=NULL pk=0
+  19 notify INTEGER notnull=1 dflt=1 pk=0
+table_info fts_metadata
+  0 key TEXT notnull=0 dflt=NULL pk=1
+  1 value TEXT notnull=1 dflt=NULL pk=0
+table_info gallery_cache_meta
+  0 key TEXT notnull=0 dflt=NULL pk=1
+  1 value TEXT notnull=1 dflt=NULL pk=0
+table_info gallery_hidden
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 hidden_at TEXT notnull=1 dflt=NULL pk=0
+table_info gallery_images
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 message_id TEXT notnull=1 dflt=NULL pk=0
+  2 thread_id TEXT notnull=1 dflt=NULL pk=0
+  3 thread_title TEXT notnull=1 dflt=NULL pk=0
+  4 part_index INTEGER notnull=1 dflt=NULL pk=0
+  5 media_type TEXT notnull=1 dflt=NULL pk=0
+  6 filename TEXT notnull=0 dflt=NULL pk=0
+  7 width INTEGER notnull=0 dflt=NULL pk=0
+  8 height INTEGER notnull=0 dflt=NULL pk=0
+  9 aspect_ratio REAL notnull=0 dflt=NULL pk=0
+  10 created_at TEXT notnull=1 dflt=NULL pk=0
+  11 file_path TEXT notnull=0 dflt=NULL pk=0
+table_info inbox_items
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 account_id TEXT notnull=1 dflt=NULL pk=0
+  2 uid INTEGER notnull=0 dflt=NULL pk=0
+  3 message_id TEXT notnull=0 dflt=NULL pk=0
+  4 subject TEXT notnull=0 dflt=NULL pk=0
+  5 from_addr TEXT notnull=0 dflt=NULL pk=0
+  6 to_addrs TEXT notnull=0 dflt=NULL pk=0
+  7 cc_addrs TEXT notnull=0 dflt=NULL pk=0
+  8 date TEXT notnull=0 dflt=NULL pk=0
+  9 snippet TEXT notnull=0 dflt=NULL pk=0
+  10 body_text TEXT notnull=0 dflt=NULL pk=0
+  11 body_html TEXT notnull=0 dflt=NULL pk=0
+  12 attachments TEXT notnull=0 dflt=NULL pk=0
+  13 status TEXT notnull=1 dflt='pending' pk=0
+  14 draft TEXT notnull=0 dflt=NULL pk=0
+  15 sent_at TEXT notnull=0 dflt=NULL pk=0
+  16 created_at TEXT notnull=1 dflt=NULL pk=0
+  17 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info mcp_oauth_tokens
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 server_id TEXT notnull=1 dflt=NULL pk=0
+  2 authorization_server_url TEXT notnull=0 dflt=NULL pk=0
+  3 resource_url TEXT notnull=0 dflt=NULL pk=0
+  4 client_id TEXT notnull=0 dflt=NULL pk=0
+  5 client_secret TEXT notnull=0 dflt=NULL pk=0
+  6 client_id_issued_at INTEGER notnull=0 dflt=NULL pk=0
+  7 client_secret_expires_at INTEGER notnull=0 dflt=NULL pk=0
+  8 access_token TEXT notnull=0 dflt=NULL pk=0
+  9 refresh_token TEXT notnull=0 dflt=NULL pk=0
+  10 token_type TEXT notnull=0 dflt=NULL pk=0
+  11 expires_at INTEGER notnull=0 dflt=NULL pk=0
+  12 scope TEXT notnull=0 dflt=NULL pk=0
+  13 code_verifier TEXT notnull=0 dflt=NULL pk=0
+  14 last_refresh_at TEXT notnull=0 dflt=NULL pk=0
+  15 last_error_at TEXT notnull=0 dflt=NULL pk=0
+  16 last_error TEXT notnull=0 dflt=NULL pk=0
+  17 created_at TEXT notnull=1 dflt=NULL pk=0
+  18 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info mcp_servers
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 registry_id TEXT notnull=0 dflt=NULL pk=0
+  2 name TEXT notnull=1 dflt=NULL pk=0
+  3 description TEXT notnull=0 dflt=NULL pk=0
+  4 config TEXT notnull=1 dflt=NULL pk=0
+  5 enabled INTEGER notnull=1 dflt=1 pk=0
+  6 status TEXT notnull=1 dflt='disconnected' pk=0
+  7 last_error TEXT notnull=0 dflt=NULL pk=0
+  8 installed_at TEXT notnull=1 dflt=NULL pk=0
+  9 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info message_time_clues
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 message_id TEXT notnull=1 dflt=NULL pk=0
+  2 thread_id TEXT notnull=1 dflt=NULL pk=0
+  3 date TEXT notnull=0 dflt=NULL pk=0
+  4 clue TEXT notnull=1 dflt=NULL pk=0
+  5 end_date TEXT notnull=0 dflt=NULL pk=0
+  6 ignored INTEGER notnull=1 dflt=0 pk=0
+table_info messages_fts
+  0 message_id  notnull=0 dflt=NULL pk=0
+  1 thread_id  notnull=0 dflt=NULL pk=0
+  2 content  notnull=0 dflt=NULL pk=0
+table_info messages_fts_config
+  0 k  notnull=1 dflt=NULL pk=1
+  1 v  notnull=0 dflt=NULL pk=0
+table_info messages_fts_content
+  0 id INTEGER notnull=0 dflt=NULL pk=1
+  1 c0  notnull=0 dflt=NULL pk=0
+  2 c1  notnull=0 dflt=NULL pk=0
+  3 c2  notnull=0 dflt=NULL pk=0
+table_info messages_fts_data
+  0 id INTEGER notnull=0 dflt=NULL pk=1
+  1 block BLOB notnull=0 dflt=NULL pk=0
+table_info messages_fts_docsize
+  0 id INTEGER notnull=0 dflt=NULL pk=1
+  1 sz BLOB notnull=0 dflt=NULL pk=0
+table_info messages_fts_idx
+  0 segid  notnull=1 dflt=NULL pk=1
+  1 term  notnull=1 dflt=NULL pk=2
+  2 pgno  notnull=0 dflt=NULL pk=0
+table_info migrations
+  0 name TEXT notnull=0 dflt=NULL pk=1
+  1 executed_at TEXT notnull=1 dflt=NULL pk=0
+table_info mission_sprints
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 mission_id TEXT notnull=1 dflt=NULL pk=0
+  2 sprint_number INTEGER notnull=1 dflt=NULL pk=0
+  3 title TEXT notnull=1 dflt=NULL pk=0
+  4 description TEXT notnull=1 dflt=NULL pk=0
+  5 agent_id TEXT notnull=0 dflt=NULL pk=0
+  6 status TEXT notnull=1 dflt='pending' pk=0
+  7 created_at TEXT notnull=1 dflt=NULL pk=0
+  8 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info mobile_push_devices
+  0 token TEXT notnull=0 dflt=NULL pk=1
+  1 platform TEXT notnull=1 dflt='ios' pk=0
+  2 environment TEXT notnull=1 dflt='production' pk=0
+  3 device_name TEXT notnull=0 dflt=NULL pk=0
+  4 app_version TEXT notnull=0 dflt=NULL pk=0
+  5 created_at TEXT notnull=1 dflt=NULL pk=0
+  6 updated_at TEXT notnull=1 dflt=NULL pk=0
+  7 device_id TEXT notnull=0 dflt=NULL pk=0
+table_info mobile_revoked_devices
+  0 key TEXT notnull=0 dflt=NULL pk=1
+  1 device_name TEXT notnull=0 dflt=NULL pk=0
+  2 revoked_at TEXT notnull=1 dflt=NULL pk=0
+table_info model_capabilities_cache
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 capabilities TEXT notnull=1 dflt=NULL pk=0
+  2 fetched_at TEXT notnull=1 dflt=NULL pk=0
+  3 created_at TEXT notnull=1 dflt=NULL pk=0
+  4 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info plugin_permissions
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 plugin_id TEXT notnull=1 dflt=NULL pk=0
+  2 permission TEXT notnull=1 dflt=NULL pk=0
+  3 status TEXT notnull=1 dflt='pending' pk=0
+  4 granted_at TEXT notnull=0 dflt=NULL pk=0
+  5 created_at TEXT notnull=1 dflt=NULL pk=0
+  6 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info plugins
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 name TEXT notnull=1 dflt=NULL pk=0
+  2 version TEXT notnull=1 dflt=NULL pk=0
+  3 description TEXT notnull=1 dflt=NULL pk=0
+  4 author TEXT notnull=1 dflt=NULL pk=0
+  5 icon TEXT notnull=0 dflt=NULL pk=0
+  6 source TEXT notnull=1 dflt=NULL pk=0
+  7 source_path TEXT notnull=1 dflt=NULL pk=0
+  8 install_url TEXT notnull=0 dflt=NULL pk=0
+  9 manifest TEXT notnull=1 dflt=NULL pk=0
+  10 enabled INTEGER notnull=1 dflt=1 pk=0
+  11 settings TEXT notnull=1 dflt='{}' pk=0
+  12 installed_at TEXT notnull=1 dflt=NULL pk=0
+  13 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info preview_servers
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 workspace_id TEXT notnull=1 dflt=NULL pk=0
+  2 port INTEGER notnull=1 dflt=NULL pk=0
+  3 project_type TEXT notnull=1 dflt=NULL pk=0
+  4 command TEXT notnull=1 dflt=NULL pk=0
+  5 pid INTEGER notnull=0 dflt=NULL pk=0
+  6 status TEXT notnull=1 dflt='stopped' pk=0
+  7 last_error TEXT notnull=0 dflt=NULL pk=0
+  8 created_at TEXT notnull=1 dflt=NULL pk=0
+  9 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info project_suggestions
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 kind TEXT notnull=1 dflt=NULL pk=0
+  2 workspace_id TEXT notnull=0 dflt=NULL pk=0
+  3 thread_ids TEXT notnull=1 dflt='[]' pk=0
+  4 draft TEXT notnull=1 dflt=NULL pk=0
+  5 reason TEXT notnull=1 dflt='' pk=0
+  6 status TEXT notnull=1 dflt='open' pk=0
+  7 signature TEXT notnull=1 dflt=NULL pk=0
+  8 created_at TEXT notnull=1 dflt=NULL pk=0
+  9 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info prompt_app_executions
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 prompt_app_id TEXT notnull=1 dflt=NULL pk=0
+  2 thread_id TEXT notnull=0 dflt=NULL pk=0
+  3 input_values TEXT notnull=1 dflt=NULL pk=0
+  4 generated_prompt TEXT notnull=1 dflt=NULL pk=0
+  5 attachment_count INTEGER notnull=1 dflt=0 pk=0
+  6 created_at TEXT notnull=1 dflt=NULL pk=0
+table_info prompt_apps
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 name TEXT notnull=1 dflt=NULL pk=0
+  2 description TEXT notnull=0 dflt=NULL pk=0
+  3 icon TEXT notnull=0 dflt=NULL pk=0
+  4 prompt_template TEXT notnull=1 dflt=NULL pk=0
+  5 placeholders TEXT notnull=1 dflt='[]' pk=0
+  6 model TEXT notnull=0 dflt=NULL pk=0
+  7 enabled INTEGER notnull=1 dflt=1 pk=0
+  8 shortcut TEXT notnull=0 dflt=NULL pk=0
+  9 sort_order INTEGER notnull=1 dflt=0 pk=0
+  10 created_at TEXT notnull=1 dflt=NULL pk=0
+  11 updated_at TEXT notnull=1 dflt=NULL pk=0
+  12 tools TEXT notnull=0 dflt=NULL pk=0
+  13 reasoning_effort TEXT notnull=0 dflt=NULL pk=0
+  14 expects_image_result INTEGER notnull=1 dflt=0 pk=0
+  15 is_incognito INTEGER notnull=1 dflt=0 pk=0
+  16 window_width INTEGER notnull=0 dflt=NULL pk=0
+  17 window_height INTEGER notnull=0 dflt=NULL pk=0
+  18 font_size INTEGER notnull=0 dflt=NULL pk=0
+table_info prompts
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 name TEXT notnull=1 dflt=NULL pk=0
+  2 content TEXT notnull=1 dflt=NULL pk=0
+  3 sort_order INTEGER notnull=1 dflt=0 pk=0
+  4 created_at TEXT notnull=1 dflt=NULL pk=0
+  5 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info provider_models_cache
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 provider_id TEXT notnull=1 dflt=NULL pk=0
+  2 models TEXT notnull=1 dflt=NULL pk=0
+  3 fetched_at TEXT notnull=1 dflt=NULL pk=0
+  4 created_at TEXT notnull=1 dflt=NULL pk=0
+  5 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info providers
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 name TEXT notnull=1 dflt=NULL pk=0
+  2 type TEXT notnull=1 dflt=NULL pk=0
+  3 api_key TEXT notnull=1 dflt=NULL pk=0
+  4 models TEXT notnull=1 dflt=NULL pk=0
+  5 base_url TEXT notnull=0 dflt=NULL pk=0
+  6 api_version TEXT notnull=0 dflt=NULL pk=0
+  7 enabled BOOLEAN notnull=1 dflt=1 pk=0
+  8 created_at TEXT notnull=1 dflt=NULL pk=0
+  9 updated_at TEXT notnull=1 dflt=NULL pk=0
+  10 is_response_api INTEGER notnull=0 dflt=0 pk=0
+  11 acp_command TEXT notnull=0 dflt=NULL pk=0
+  12 acp_args TEXT notnull=0 dflt=NULL pk=0
+  13 acp_mcp_server_ids TEXT notnull=0 dflt=NULL pk=0
+  14 acp_auth_method_id TEXT notnull=0 dflt=NULL pk=0
+  15 acp_api_provider_id TEXT notnull=0 dflt=NULL pk=0
+  16 acp_model_mapping TEXT notnull=0 dflt=NULL pk=0
+  17 use_max_completion_tokens INTEGER notnull=0 dflt=0 pk=0
+  18 copilot_account_id TEXT notnull=0 dflt=NULL pk=0
+  19 icon TEXT notnull=0 dflt=NULL pk=0
+  20 image_generation_mode TEXT notnull=0 dflt='sync' pk=0
+  21 available_models TEXT notnull=1 dflt='[]' pk=0
+  22 api_format TEXT notnull=0 dflt=NULL pk=0
+  23 custom_headers TEXT notnull=0 dflt=NULL pk=0
+table_info reference_links
+  0 id INTEGER notnull=0 dflt=NULL pk=1
+  1 from_uri TEXT notnull=1 dflt=NULL pk=0
+  2 to_uri TEXT notnull=1 dflt=NULL pk=0
+  3 to_kind TEXT notnull=1 dflt=NULL pk=0
+  4 label TEXT notnull=0 dflt=NULL pk=0
+  5 thread_id TEXT notnull=0 dflt=NULL pk=0
+  6 message_id TEXT notnull=0 dflt=NULL pk=0
+  7 slot_id TEXT notnull=0 dflt=NULL pk=0
+  8 role TEXT notnull=0 dflt=NULL pk=0
+  9 source TEXT notnull=1 dflt='message' pk=0
+  10 created_at TEXT notnull=1 dflt=NULL pk=0
+table_info reference_snippets
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 thread_id TEXT notnull=1 dflt=NULL pk=0
+  2 message_id TEXT notnull=0 dflt=NULL pk=0
+  3 slot_id TEXT notnull=0 dflt=NULL pk=0
+  4 text TEXT notnull=1 dflt=NULL pk=0
+  5 text_hash TEXT notnull=1 dflt=NULL pk=0
+  6 title TEXT notnull=0 dflt=NULL pk=0
+  7 created_at TEXT notnull=1 dflt=NULL pk=0
+table_info remote_hosts
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 name TEXT notnull=1 dflt=NULL pk=0
+  2 ssh_target TEXT notnull=1 dflt=NULL pk=0
+  3 port INTEGER notnull=0 dflt=NULL pk=0
+  4 identity_file TEXT notnull=0 dflt=NULL pk=0
+  5 source TEXT notnull=1 dflt='manual' pk=0
+  6 created_at TEXT notnull=1 dflt=NULL pk=0
+  7 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info scratch_references
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 kind TEXT notnull=1 dflt=NULL pk=0
+  2 label TEXT notnull=1 dflt=NULL pk=0
+  3 payload TEXT notnull=1 dflt='{}' pk=0
+  4 thread_id TEXT notnull=0 dflt=NULL pk=0
+  5 workspace_id TEXT notnull=0 dflt=NULL pk=0
+  6 created_at TEXT notnull=1 dflt=NULL pk=0
+  7 expires_at TEXT notnull=0 dflt=NULL pk=0
+  8 expired_at TEXT notnull=0 dflt=NULL pk=0
+  9 reminded_at TEXT notnull=0 dflt=NULL pk=0
+  10 promoted_uri TEXT notnull=0 dflt=NULL pk=0
+  11 cited_at TEXT notnull=0 dflt=NULL pk=0
+table_info secrets
+  0 name TEXT notnull=0 dflt=NULL pk=1
+  1 encrypted_value TEXT notnull=1 dflt=NULL pk=0
+  2 note TEXT notnull=0 dflt=NULL pk=0
+  3 env INTEGER notnull=1 dflt=1 pk=0
+  4 created_at TEXT notnull=1 dflt=NULL pk=0
+  5 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info skills
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 path TEXT notnull=1 dflt=NULL pk=0
+  2 enabled INTEGER notnull=1 dflt=1 pk=0
+  3 sort_order INTEGER notnull=1 dflt=0 pk=0
+  4 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info sprint_contracts
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 sprint_id TEXT notnull=1 dflt=NULL pk=0
+  2 version INTEGER notnull=1 dflt=1 pk=0
+  3 criteria TEXT notnull=1 dflt=NULL pk=0
+  4 negotiation_log TEXT notnull=0 dflt=NULL pk=0
+  5 status TEXT notnull=1 dflt='draft' pk=0
+  6 created_at TEXT notnull=1 dflt=NULL pk=0
+  7 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info sprint_evaluations
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 sprint_id TEXT notnull=1 dflt=NULL pk=0
+  2 contract_id TEXT notnull=1 dflt=NULL pk=0
+  3 attempt_number INTEGER notnull=1 dflt=1 pk=0
+  4 generator_run_id TEXT notnull=0 dflt=NULL pk=0
+  5 evaluator_run_id TEXT notnull=0 dflt=NULL pk=0
+  6 grades TEXT notnull=1 dflt=NULL pk=0
+  7 overall_passed INTEGER notnull=1 dflt=0 pk=0
+  8 feedback_summary TEXT notnull=0 dflt=NULL pk=0
+  9 created_at TEXT notnull=1 dflt=NULL pk=0
+  10 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info sqlite_sequence
+  0 name  notnull=0 dflt=NULL pk=0
+  1 seq  notnull=0 dflt=NULL pk=0
+table_info team_time_clues
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 message_id TEXT notnull=1 dflt=NULL pk=0
+  2 thread_id TEXT notnull=1 dflt=NULL pk=0
+  3 slot_id TEXT notnull=0 dflt=NULL pk=0
+  4 channel_title TEXT notnull=1 dflt=NULL pk=0
+  5 author TEXT notnull=1 dflt=NULL pk=0
+  6 sent_at TEXT notnull=1 dflt=NULL pk=0
+  7 time_zone TEXT notnull=0 dflt=NULL pk=0
+  8 date TEXT notnull=0 dflt=NULL pk=0
+  9 clue TEXT notnull=1 dflt=NULL pk=0
+  10 end_date TEXT notnull=0 dflt=NULL pk=0
+  11 ignored INTEGER notnull=1 dflt=0 pk=0
+table_info temporal_fact_rows
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 message_id TEXT notnull=1 dflt=NULL pk=0
+  2 chunk_offset INTEGER notnull=1 dflt=NULL pk=0
+  3 event_date TEXT notnull=0 dflt=NULL pk=0
+  4 due_date TEXT notnull=0 dflt=NULL pk=0
+  5 completed_date TEXT notnull=0 dflt=NULL pk=0
+  6 fact TEXT notnull=1 dflt=NULL pk=0
+table_info temporal_message_chunks
+  0 message_id TEXT notnull=1 dflt=NULL pk=1
+  1 source_hash TEXT notnull=1 dflt=NULL pk=0
+  2 chunk_offset INTEGER notnull=1 dflt=NULL pk=2
+  3 text_length INTEGER notnull=1 dflt=NULL pk=0
+  4 thread_id TEXT notnull=1 dflt=NULL pk=0
+  5 facts TEXT notnull=1 dflt=NULL pk=0
+table_info thread_brief_meta
+  0 key TEXT notnull=0 dflt=NULL pk=1
+  1 value TEXT notnull=1 dflt=NULL pk=0
+table_info thread_briefs
+  0 thread_id TEXT notnull=0 dflt=NULL pk=1
+  1 brief TEXT notnull=1 dflt=NULL pk=0
+  2 content_hash TEXT notnull=1 dflt=NULL pk=0
+  3 material_len INTEGER notnull=1 dflt=0 pk=0
+  4 user_turns INTEGER notnull=1 dflt=0 pk=0
+  5 model TEXT notnull=0 dflt=NULL pk=0
+  6 created_at TEXT notnull=1 dflt=NULL pk=0
+  7 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info thread_diff_stats_cache
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 thread_updated_at TEXT notnull=1 dflt=NULL pk=0
+  2 additions INTEGER notnull=1 dflt=0 pk=0
+  3 deletions INTEGER notnull=1 dflt=0 pk=0
+  4 files_changed INTEGER notnull=1 dflt=0 pk=0
+  5 created_at TEXT notnull=1 dflt=NULL pk=0
+  6 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info thread_labels
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 name TEXT notnull=1 dflt=NULL pk=0
+  2 color TEXT notnull=1 dflt=NULL pk=0
+  3 sort_order INTEGER notnull=1 dflt=0 pk=0
+  4 created_at TEXT notnull=1 dflt=NULL pk=0
+  5 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info time_clue_index_state
+  0 message_id TEXT notnull=0 dflt=NULL pk=1
+  1 source_hash TEXT notnull=1 dflt=NULL pk=0
+  2 parser TEXT notnull=1 dflt=NULL pk=0
+table_info time_clue_repairs
+  0 name TEXT notnull=0 dflt=NULL pk=1
+table_info time_clue_seen
+  0 day TEXT notnull=1 dflt=NULL pk=1
+  1 clue_id TEXT notnull=1 dflt=NULL pk=2
+table_info tool_group_summaries
+  0 segment_key TEXT notnull=0 dflt=NULL pk=1
+  1 thread_id TEXT notnull=1 dflt=NULL pk=0
+  2 message_id TEXT notnull=1 dflt=NULL pk=0
+  3 tool_signature TEXT notnull=0 dflt=NULL pk=0
+  4 summaries TEXT notnull=1 dflt=NULL pk=0
+  5 model TEXT notnull=0 dflt=NULL pk=0
+  6 created_at TEXT notnull=1 dflt=NULL pk=0
+  7 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info turn_contexts
+  0 message_id TEXT notnull=0 dflt=NULL pk=1
+  1 thread_id TEXT notnull=1 dflt=NULL pk=0
+  2 memory TEXT notnull=1 dflt=NULL pk=0
+  3 dynamic TEXT notnull=1 dflt=NULL pk=0
+  4 created_at TEXT notnull=1 dflt=NULL pk=0
+table_info usage_migration_status
+  0 id INTEGER notnull=0 dflt=NULL pk=1
+  1 status TEXT notnull=1 dflt='pending' pk=0
+  2 total_count INTEGER notnull=0 dflt=0 pk=0
+  3 migrated_count INTEGER notnull=0 dflt=0 pk=0
+  4 last_migrated_id TEXT notnull=0 dflt=NULL pk=0
+  5 started_at TEXT notnull=0 dflt=NULL pk=0
+  6 completed_at TEXT notnull=0 dflt=NULL pk=0
+  7 error_message TEXT notnull=0 dflt=NULL pk=0
+table_info usage_records
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 message_id TEXT notnull=1 dflt=NULL pk=0
+  2 thread_id TEXT notnull=1 dflt=NULL pk=0
+  3 model TEXT notnull=0 dflt=NULL pk=0
+  4 provider_id TEXT notnull=0 dflt=NULL pk=0
+  5 date TEXT notnull=1 dflt=NULL pk=0
+  6 input_tokens INTEGER notnull=0 dflt=0 pk=0
+  7 output_tokens INTEGER notnull=0 dflt=0 pk=0
+  8 cached_input_tokens INTEGER notnull=0 dflt=0 pk=0
+  9 cache_write_input_tokens INTEGER notnull=0 dflt=0 pk=0
+  10 reasoning_tokens INTEGER notnull=0 dflt=0 pk=0
+  11 total_tokens INTEGER notnull=0 dflt=0 pk=0
+  12 timestamp TEXT notnull=1 dflt=NULL pk=0
+  13 created_at TEXT notnull=1 dflt=NULL pk=0
+table_info workspaces
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 path TEXT notnull=1 dflt=NULL pk=0
+  2 name TEXT notnull=1 dflt=NULL pk=0
+  3 is_temporary INTEGER notnull=1 dflt=0 pk=0
+  4 show_in_list INTEGER notnull=1 dflt=1 pk=0
+  5 created_at TEXT notnull=1 dflt=NULL pk=0
+  6 updated_at TEXT notnull=1 dflt=NULL pk=0
+  7 is_worktree INTEGER notnull=1 dflt=0 pk=0
+  8 parent_workspace_id TEXT notnull=0 dflt=NULL pk=0
+  9 worktree_branch TEXT notnull=0 dflt=NULL pk=0
+  10 auto_worktree INTEGER notnull=1 dflt=0 pk=0
+  11 auto_worktree_base_branch TEXT notnull=0 dflt=NULL pk=0
+  12 pr_number INTEGER notnull=0 dflt=NULL pk=0
+  13 pr_url TEXT notnull=0 dflt=NULL pk=0
+  14 pr_state TEXT notnull=0 dflt=NULL pk=0
+  15 pr_base_branch TEXT notnull=0 dflt=NULL pk=0
+  16 is_session INTEGER notnull=1 dflt=0 pk=0
+  17 remote_host_id TEXT notnull=0 dflt=NULL pk=0
+  18 pinned_references TEXT notnull=0 dflt=NULL pk=0
+  19 project_card TEXT notnull=0 dflt=NULL pk=0
+  20 project_config TEXT notnull=0 dflt=NULL pk=0
+  21 archived_at TEXT notnull=0 dflt=NULL pk=0
+  22 icon TEXT notnull=0 dflt=NULL pk=0
+auto_vacuum 0
+migration aihubmix_backup_domain_v1
+migration capabilities_to_capability_overrides_v1
+migration duplicate_predefined_providers_v1
+migration mcp_oauth_tokens_remove_fk_v1
+migration provider_models_to_ids_v2
+migration remove_no_output_notices_v2
+migration unbounded_imagen_image_output_v1
+fts_metadata version=6
+provider aihubmix|https://api.inferera.com/v1
+gallery_cache_meta schema_version=2

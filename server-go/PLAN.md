@@ -18073,14 +18073,47 @@ build the tool model. In kill mode (after the time-clues fix): crystal 550, memo
   then a long tail: pip/*, plugin-sign-in, plugin-themes, iab/*, refs/*,
   update/*, providers/*, /ws/team, /ws/plugins, /ws/herdr*. The rest of
   plugins/pip/iab is plugin-host work (Node on demand, by design).
-- **Not done: Go-only readiness.** Every Go route still waits for the Node
-  child (`waitReady`), and Go opens the database only in Node's OnReady,
-  because the schema and migrations (electron/database-sqlite.ts: 67 CREATE
-  TABLE, 90 ALTER TABLE) are Node's. Go-only boot needs that ported first
-  (its own slice). Node's startup steps (runStartupSteps: references
-  backfill, cleanupStaleToolStates, resetStuckGenerations, nullMessageFields,
-  legacy image migration) still run in Node in Go mode. They go with the
-  schema slice, and so does "Ensure, then forward" for the fallback.
+- **Schema in Go (G18b, done; Node 9c7632411).** `internal/schema` mirrors
+  `createTables()` + `ensureGalleryCacheReady()` statement for statement
+  (tables.go, generated from the TS and hand-finished; migrations.go for the
+  called migrations). `Server.Run` migrates `chat_threads.db` on its own
+  connection before the Node child starts and opens the pool right away, so
+  the Go routes that read `s.DB()` no longer wait for Node's OnReady. Node's
+  own createTables() still runs and is a no-op on a Go-migrated database
+  (IF NOT EXISTS, caught ALTERs, recorded migrations); its type-CHECK probe
+  row now sits in a rolled-back/committed transaction so a Go reader never
+  sees it. New files go through `store.CreateIncremental` (auto_vacuum
+  before WAL, as Node). Kill switch `ALMA_NODE_GEN_SCHEMA=1` (or `_OWNER` /
+  `_REGISTRY`): the old order, Go opens the database in OnReady.
+  Node's reclaimSpace refreshes its connection's header before reading
+  `PRAGMA auto_vacuum` (as datastorage.Reclaim does): with Node no longer
+  having set auto_vacuum on a file it created, a stale 2 skipped the switch
+  to INCREMENTAL after another connection's VACUUM (TestCtDataStorage,
+  go-proxy).
+  - JavaScript data steps Go does exactly only where the input makes them
+    SQL: provider JSON migrations with no providers (Node only records them),
+    no-output cleanup with no messages, FTS rebuild with no messages, gallery
+    rebuild with no candidate messages, the AiHubMix base URL (ported), and
+    the every-launch available_models normalisation when every row is already
+    settled. Anything else is `Result.Pending`: not recorded, left to Node's
+    run, and Go falls back to the old order for that launch.
+  - Golden: `server-go/scripts/schema-golden.sh` (CT_CACHE tree; bundles
+    `node-schema.mts` like bin/server.mjs) dumps sqlite_master + table_info
+    + auto_vacuum + markers for a fresh db by Node only / Go only / Go then
+    Node / Go twice, and an old-shape fixture (`schema.OldFixture`: dropped
+    columns, auto_vacuum NONE, legacy AiHubMix row) by Node / Go / Go then
+    Node: all byte-identical, and equal to `internal/schema/testdata/*.golden`
+    (also checked by `go test ./internal/schema`). Sabotage (one ALTER dropped)
+    fails both.
+- **Still blocking pure-Go startup.** Channels and services that wait for the
+  Node child (`waitReady`): the proxy, the WS upstreams (threads, providers,
+  settings, smallws), archiver, usage migration, memory sleep, plugins, refs
+  scratch clock, caps prewarm. Node's memoryService creates the sqlite-vec
+  memory tables (not in createTables). Node's startup steps (runStartupSteps:
+  references backfill, cleanupStaleToolStates, resetStuckGenerations,
+  nullMessageFields, legacy image migration) still run in Node. The pending
+  data steps above need their JS ported (provider JSON normalisation, FTS
+  and gallery rebuilds over existing rows).
 
 ## G11: personal-host ops in Go (2026-11-22, Node 6038704b6)
 

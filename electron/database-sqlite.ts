@@ -456,6 +456,10 @@ export class DatabaseService {
         return this.sqlite;
     }
 
+    // Mirrored in Go: server-go/internal/schema (tables.go, migrations.go)
+    // creates and migrates this database before Node starts (G18b). Any new
+    // table, column, index or migration here must be added there too, in
+    // the same place; server-go/scripts/schema-golden.sh checks they match.
     private createTables(): void {
         if (!this.sqlite) {
             throw new Error('Database not initialized');
@@ -2147,12 +2151,17 @@ export class DatabaseService {
                 VALUES ('__type_constraint_test__', 'test', '__test_type__', '', '[]', 0, '', '')
             `);
 
+            // The probe row never commits: the Go server may already be
+            // reading providers (it migrates the database before Node, G18b).
+            this.sqlite.exec('BEGIN');
             try {
                 testStmt.run();
                 // If successful, delete the test row and return - no CHECK constraint exists
                 this.sqlite.prepare(`DELETE FROM providers WHERE id = '__type_constraint_test__'`).run();
+                this.sqlite.exec('COMMIT');
                 return;
             } catch (e: unknown) {
+                this.sqlite.exec('ROLLBACK');
                 // Check constraint failed - need to migrate to remove it
                 if (e instanceof Error && e.message.includes('CHECK constraint failed')) {
                     console.log('Migrating providers table to remove type CHECK constraint...');
@@ -6352,6 +6361,11 @@ export class DatabaseService {
         if (!db) throw new Error('Database not initialized');
         db.pragma('wal_checkpoint(TRUNCATE)');
         const before = this.storageBytes();
+        // PRAGMA auto_vacuum answers this connection's copy of the header, read
+        // when its last read transaction began; another connection (the Go
+        // server's, a tool's) may have VACUUMed since. A read refreshes it
+        // first, as server-go/internal/datastorage Reclaim does.
+        db.prepare('SELECT count(*) FROM sqlite_master').get();
         if (Number(db.pragma('auto_vacuum', { simple: true })) !== 2) {
             db.pragma('auto_vacuum = INCREMENTAL');
         }
