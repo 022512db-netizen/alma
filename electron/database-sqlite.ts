@@ -1076,6 +1076,8 @@ export class DatabaseService {
                 topics TEXT NOT NULL DEFAULT '[]',
                 project TEXT,
                 highlights TEXT NOT NULL DEFAULT '[]',
+                analysis_attempts INTEGER NOT NULL DEFAULT 0,
+                analysis_retry_at INTEGER,
                 created_at INTEGER NOT NULL,
                 updated_at INTEGER NOT NULL
             )
@@ -1650,6 +1652,14 @@ export class DatabaseService {
         } catch {}
         try {
             this.sqlite.exec("ALTER TABLE activity_sessions ADD COLUMN highlights TEXT NOT NULL DEFAULT '[]'");
+        } catch {}
+        // A failed analysis is retried with a bounded backoff (alma-releases#620):
+        // how many retries it has had, and when the next one is due.
+        try {
+            this.sqlite.exec('ALTER TABLE activity_sessions ADD COLUMN analysis_attempts INTEGER NOT NULL DEFAULT 0');
+        } catch {}
+        try {
+            this.sqlite.exec('ALTER TABLE activity_sessions ADD COLUMN analysis_retry_at INTEGER');
         } catch {}
 
         createBaseIndexes.forEach(index => this.sqlite!.exec(index));

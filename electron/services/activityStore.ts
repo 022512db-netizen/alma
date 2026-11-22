@@ -832,6 +832,110 @@ export class ActivityStore {
 
     // ── Maintenance ───────────────────────────────────────────
 
+    /**
+     * Failed sessions whose next retry is due: fewer than `maxAttempts`
+     * retries so far and a retry time that has passed (or was never set — a
+     * session that failed before retries existed gets one).
+     */
+    listRetryableFailedSessions(at: number, maxAttempts: number, limit: number): ActivitySessionRow[] {
+        const rows = this.db
+            .prepare(
+                `SELECT * FROM activity_sessions
+                  WHERE analysis_status = 'failed'
+                    AND analysis_attempts < ?
+                    AND (analysis_retry_at IS NULL OR analysis_retry_at <= ?)
+                  ORDER BY COALESCE(analysis_retry_at, 0) ASC, started_at DESC
+                  LIMIT ?`
+            )
+            .all(maxAttempts, at, limit);
+        return (rows as any[]).map(rowToSession);
+    }
+
+    /** Counts one more failed attempt and sets when the next is due; returns the attempts so far. */
+    recordAnalysisFailure(id: string, backoff: (attempts: number) => number, at = now()): number {
+        const row = this.db.prepare('SELECT analysis_attempts FROM activity_sessions WHERE id = ?').get(id) as { analysis_attempts: number } | undefined;
+        if (!row) return 0;
+        const attempts = (row.analysis_attempts ?? 0) + 1;
+        this.db
+            .prepare('UPDATE activity_sessions SET analysis_attempts = ?, analysis_retry_at = ? WHERE id = ?')
+            .run(attempts, at + backoff(attempts), id);
+        return attempts;
+    }
+
+    /** A session analyzed (or skipped) starts its retry budget over. */
+    clearAnalysisRetry(id: string): void {
+        this.db.prepare('UPDATE activity_sessions SET analysis_attempts = 0, analysis_retry_at = NULL WHERE id = ?').run(id);
+    }
+
+    /** Re-analyze asked for by hand: every failed session goes back to pending with a fresh retry budget. */
+    resetFailedSessions(): number {
+        return this.db
+            .prepare(
+                `UPDATE activity_sessions
+                    SET analysis_status = 'pending', analysis_error = NULL,
+                        analysis_attempts = 0, analysis_retry_at = NULL, updated_at = ?
+                  WHERE analysis_status = 'failed'`
+            )
+            .run(now()).changes;
+    }
+
+    countFailedSessions(): number {
+        const row = this.db.prepare("SELECT COUNT(*) AS n FROM activity_sessions WHERE analysis_status = 'failed'").get() as { n: number };
+        return row.n ?? 0;
+    }
+
+    /**
+     * Deletes up to `limit` raw input events (click / keypress) older than
+     * `before`, oldest first. The session keeps its event_count and its
+     * analysis; only the per-keystroke rows go (alma-releases#620: nothing
+     * ever deleted them, and they were most of the database).
+     */
+    pruneInputEvents(before: number, limit: number): number {
+        return this.db
+            .prepare(
+                `DELETE FROM activity_events WHERE rowid IN (
+                    SELECT rowid FROM activity_events
+                     WHERE kind IN ('click', 'keypress') AND timestamp < ?
+                     LIMIT ?)`
+            )
+            .run(before, limit).changes;
+    }
+
+    /** The index pruning walks; built on first use, in an idle rotator pass, not at launch. */
+    ensureEventPruneIndex(): void {
+        this.db.exec('CREATE INDEX IF NOT EXISTS idx_activity_events_kind_timestamp ON activity_events(kind, timestamp)');
+    }
+
+    /** The database file; empty for an in-memory database. */
+    databasePath(): string {
+        const name = (this.db as { name?: string }).name ?? '';
+        return name && name !== ':memory:' ? name : '';
+    }
+
+    pageStats(): { autoVacuum: number; freelistPages: number; pageSize: number; pageCount: number } {
+        // prepare/exec, not better-sqlite3's pragma(), so node:sqlite runs it in tests.
+        const n = (p: string) => Number(Object.values((this.db.prepare(`PRAGMA ${p}`).get() as object) ?? {})[0]) || 0;
+        return { autoVacuum: n('auto_vacuum'), freelistPages: n('freelist_count'), pageSize: n('page_size'), pageCount: n('page_count') };
+    }
+
+    /** Hands up to `pages` free pages back to the file system (auto_vacuum = INCREMENTAL only). */
+    incrementalVacuum(pages: number): void {
+        this.db.exec(`PRAGMA incremental_vacuum(${Math.max(1, Math.floor(pages))})`);
+    }
+
+    /**
+     * A database made before incremental auto-vacuum was the default
+     * (auto_vacuum = NONE) never shrinks: free pages stay in the file, and
+     * incremental_vacuum does nothing. Switching it takes one full VACUUM —
+     * the caller runs this only while the user is idle, never at launch.
+     */
+    enableIncrementalAutoVacuum(): void {
+        this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+        this.db.exec('PRAGMA auto_vacuum = INCREMENTAL');
+        this.db.exec('VACUUM');
+        this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    }
+
     vacuum(): void {
         try {
             this.db.exec('VACUUM');

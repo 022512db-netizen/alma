@@ -52,6 +52,7 @@ type ActivitySession struct {
 	AnalysisStatus      string   `json:"analysisStatus"`
 	AnalysisTitle       *string  `json:"analysisTitle"`
 	AnalysisDescription *string  `json:"analysisDescription"`
+	AnalysisError       *string  `json:"analysisError"`
 }
 
 // ActivityRecorderStatus is GET /api/activity-recorder/status.
@@ -101,6 +102,32 @@ func (c *Client) ActivityRecorderSessions(ctx context.Context, limit int) ([]Act
 	}
 	err := c.do(ctx, "GET", "/api/activity-recorder/sessions?limit="+strconv.Itoa(limit), nil, &out)
 	return out.Sessions, err
+}
+
+// ActivityRecorderFailedSessions is GET /api/activity-recorder/sessions?analysisStatus=failed&limit=N.
+func (c *Client) ActivityRecorderFailedSessions(ctx context.Context, limit int) ([]ActivitySession, error) {
+	var out struct {
+		Sessions []ActivitySession `json:"sessions"`
+	}
+	err := c.do(ctx, "GET", "/api/activity-recorder/sessions?analysisStatus=failed&limit="+strconv.Itoa(limit), nil, &out)
+	return out.Sessions, err
+}
+
+// ActivityRecorderAnalyzeSession is POST /api/activity-recorder/sessions/:id/analyze.
+func (c *Client) ActivityRecorderAnalyzeSession(ctx context.Context, id string) (*ActivitySession, error) {
+	var out *ActivitySession
+	err := c.do(ctx, "POST", "/api/activity-recorder/sessions/"+url.PathEscape(id)+"/analyze", nil, &out)
+	return out, err
+}
+
+// ActivityRecorderRetryFailed is POST /api/activity-recorder/sessions/retry-failed:
+// every failed session back to pending, analyzed in the background.
+func (c *Client) ActivityRecorderRetryFailed(ctx context.Context) (int, error) {
+	var out struct {
+		Queued int `json:"queued"`
+	}
+	err := c.do(ctx, "POST", "/api/activity-recorder/sessions/retry-failed", nil, &out)
+	return out.Queued, err
 }
 
 // ActivityRecorderDeleteSession is DELETE /api/activity-recorder/sessions/:id.

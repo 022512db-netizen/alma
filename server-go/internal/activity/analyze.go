@@ -110,6 +110,23 @@ func setSessionAnalysis(db *sql.DB, id any, a *analysis, nowMs float64) error {
 	return nil
 }
 
+// retryBaseDelayMs is DEFAULT_ANALYZER_CONFIG.retryBaseDelayMs: the wait
+// before a failed session's first retry, which Node's analyzer loop runs.
+const retryBaseDelayMs = 30 * 60 * 1000
+
+// clearAnalysisRetry is ActivityStore.clearAnalysisRetry. Best effort: a
+// database the retry columns have not reached yet has nothing to clear.
+func clearAnalysisRetry(db *sql.DB, id string) {
+	_, _ = db.Exec(`UPDATE activity_sessions SET analysis_attempts = 0, analysis_retry_at = NULL WHERE id = ?`, id)
+}
+
+// recordAnalysisFailure is ActivityStore.recordAnalysisFailure right after
+// clearAnalysisRetry: the first attempt, its retry one base delay away.
+func recordAnalysisFailure(db *sql.DB, id string, nowMs int64) {
+	_, _ = db.Exec(`UPDATE activity_sessions SET analysis_attempts = analysis_attempts + 1, analysis_retry_at = ? WHERE id = ?`,
+		nowMs+retryBaseDelayMs, id)
+}
+
 func u16p(s string) *u16 { u := toU16(s); return &u }
 
 // asession is the part of a session row processSession reads.
@@ -749,9 +766,15 @@ func (s *Service) analyze(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 	}
 	var done *processed
 	if rw != nil {
+		// A re-analyze asked for by hand starts the retry budget over
+		// (ActivityAnalyzer.analyzeSession, alma-releases#620).
+		clearAnalysisRetry(db, id)
 		p, err := s.processSession(r.Context(), db, rw)
 		if err != nil {
 			return err
+		}
+		if p.outcome == outcomeFailed {
+			recordAnalysisFailure(db, id, s.now().UnixMilli())
 		}
 		done = &p
 	}

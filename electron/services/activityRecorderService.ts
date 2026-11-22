@@ -435,10 +435,16 @@ export class ActivityRecorderService {
         this.store = store;
         this.config = normalizeConfig({ ...DEFAULT_CONFIG, ...config });
         this.cacheDir = path.join(os.homedir(), '.alma', 'cache', 'activity-recorder');
-        this.rotator = new ActivityRotator(this.store, {
-            ...DEFAULT_ROTATOR_CONFIG,
-            maxTotalBytes: this.config.maxStorageBytes,
-        });
+        this.rotator = new ActivityRotator(
+            this.store,
+            {
+                ...DEFAULT_ROTATOR_CONFIG,
+                maxTotalBytes: this.config.maxStorageBytes,
+            },
+            undefined,
+            // Event pruning and vacuum wait until no input for 5 minutes.
+            () => !this.isUserActive(5 * 60_000)
+        );
     }
 
     // ── Public API ─────────────────────────────────────────────────────

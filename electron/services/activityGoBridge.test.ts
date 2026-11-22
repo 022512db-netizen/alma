@@ -33,7 +33,12 @@ describe('goAnalyzeSession', () => {
 
 describe('ActivityAnalyzer delegate', () => {
     const session = { id: 's1', durationMs: 0, eventCount: 0, snapshotCount: 0, appNames: [] };
-    const fakeStore = () => ({ getSession: vi.fn(() => session), setSessionAnalysis: vi.fn() });
+    const fakeStore = () => ({
+        getSession: vi.fn(() => session),
+        setSessionAnalysis: vi.fn(),
+        clearAnalysisRetry: vi.fn(),
+        recordAnalysisFailure: vi.fn(),
+    });
 
     it('takes Go’s outcome without touching the store', async () => {
         const store = fakeStore();

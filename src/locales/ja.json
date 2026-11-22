@@ -2437,6 +2437,9 @@
             "tieringHint": "古いスナップショットは階層移動時に再エンコード（warm ≈1280×720 q40、cold ≈640×360 q30）され、10 GB で数日ではなく数週間分を保持できます。",
             "recentSessions": "最近のセッション",
             "sessionFallback": "セッション",
+            "reanalyze": "再分析",
+            "retryFailed": "失敗分を再試行 ({{count}})",
+            "analysisFailed": "分析に失敗しました",
             "sessionMeta": "{{when}} · {{duration}} · スナップショット {{snapshots}} · イベント {{events}}",
             "dangerZone": "危険な操作",
             "dangerZoneHint": "記録された全アクティビティ（セッション、スクリーンショット、OCR テキスト、埋め込み）を削除します。元に戻せません。",
@@ -3143,6 +3146,7 @@
         "processing": "音声を処理中...",
         "modelNotDownloaded": "音声モデルがダウンロードされていません。設定 > 音声 でダウンロードしてください。",
         "noAudioData": "音声データがキャプチャされませんでした",
+        "transcribeTimeout": "文字起こしに時間がかかりすぎたため停止しました",
         "microphoneDenied": "マイクへのアクセスが拒否されました。システム設定 > プライバシーとセキュリティ > マイク で有効にしてください。",
         "microphonePermissionRequired": "音声入力にはマイクの許可が必要です。"
     },

@@ -2548,6 +2548,9 @@
             "tieringHint": "Aged snapshots are re-encoded as they move tiers (warm ≈1280×720 q40, cold ≈640×360 q30) so 10 GB holds weeks of history rather than days.",
             "recentSessions": "Recent sessions",
             "sessionFallback": "Session",
+            "reanalyze": "Re-analyze",
+            "retryFailed": "Retry failed ({{count}})",
+            "analysisFailed": "Analysis failed",
             "sessionMeta": "{{when}} · {{duration}} · {{snapshots}} snapshots · {{events}} events",
             "dangerZone": "Danger zone",
             "dangerZoneHint": "Delete all recorded activity (sessions, screenshots on disk, OCR text, embeddings). Cannot be undone.",
@@ -3254,6 +3257,7 @@
         "processing": "Processing speech...",
         "modelNotDownloaded": "Speech model not downloaded. Go to Settings > Speech to download.",
         "noAudioData": "No audio data captured",
+        "transcribeTimeout": "Transcription took too long and was stopped",
         "microphoneDenied": "Microphone access denied. Please enable in System Settings > Privacy & Security > Microphone.",
         "microphonePermissionRequired": "Microphone permission is required for voice input."
     },

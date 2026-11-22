@@ -9275,6 +9275,17 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             res.json({ ok: true });
         });
 
+        // Re-analyze every failed session (alma-releases#620): back to pending
+        // with a fresh retry budget, analyzed in the background.
+        this.app.post('/api/activity-recorder/sessions/retry-failed', (_req, res) => {
+            try {
+                this.ensureActivityServices();
+                res.json({ queued: this.activityAnalyzer!.retryFailed() });
+            } catch (err: unknown) {
+                res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+            }
+        });
+
         this.app.post('/api/activity-recorder/sessions/:id/analyze', async (req, res) => {
             this.ensureActivityServices();
             try {

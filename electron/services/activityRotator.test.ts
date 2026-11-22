@@ -20,6 +20,11 @@ function fakeStore(snaps: Snap[]) {
         updateSnapshotAfterRecompress: (id: string, p: Partial<Snap>) => Object.assign(snaps.find(s => s.id === id)!, p),
         deleteSnapshot: () => {},
         totalStorageBytes: () => 0,
+        ensureEventPruneIndex: () => {},
+        pruneInputEvents: () => 0,
+        pageStats: () => ({ autoVacuum: 2, freelistPages: 0, pageSize: 4096, pageCount: 1 }),
+        incrementalVacuum: () => {},
+        databasePath: () => '',
     };
 }
 

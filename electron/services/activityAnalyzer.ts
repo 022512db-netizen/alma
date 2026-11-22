@@ -26,6 +26,13 @@ export interface AnalyzerConfig {
     maxEventsInPrompt: number;
     /** Merge adjacent sessions whose gap is under this many ms */
     mergeGapMs: number;
+    /** Failed attempts after which a session stays failed (until re-analyzed by hand). */
+    maxRetries: number;
+    /** Wait before the first retry; it doubles each time, up to `retryMaxDelayMs`. */
+    retryBaseDelayMs: number;
+    retryMaxDelayMs: number;
+    /** Failed sessions one pass retries at most. */
+    retriesPerPass: number;
 }
 
 export const DEFAULT_ANALYZER_CONFIG: AnalyzerConfig = {
@@ -39,7 +46,19 @@ export const DEFAULT_ANALYZER_CONFIG: AnalyzerConfig = {
     maxOcrChars: 18000,
     maxEventsInPrompt: 80,
     mergeGapMs: 5 * 60 * 1000,
+    maxRetries: 5,
+    retryBaseDelayMs: 30 * 60 * 1000,
+    retryMaxDelayMs: 24 * 60 * 60 * 1000,
+    retriesPerPass: 3,
 };
+
+/** Wait before retry number `attempts` (1-based): base · 2^(attempts−1), capped. */
+export function retryDelayMs(attempts: number, config: Pick<AnalyzerConfig, 'retryBaseDelayMs' | 'retryMaxDelayMs'> = DEFAULT_ANALYZER_CONFIG): number {
+    const n = Math.max(1, Math.min(attempts, 30));
+    return Math.min(config.retryMaxDelayMs, config.retryBaseDelayMs * 2 ** (n - 1));
+}
+
+export type AnalyzeOutcome = 'skipped' | 'analyzed' | 'failed';
 
 export type MemoryCandidateType = 'project' | 'feedback' | 'reference' | 'user';
 
@@ -98,43 +117,103 @@ export class ActivityAnalyzer {
         }
     }
 
-    /** Trigger immediate evaluation of one specific session. */
-    async analyzeSession(sessionId: string): Promise<void> {
+    /**
+     * Trigger immediate evaluation of one specific session — the per-session
+     * re-analyze. Asked for by hand, so it starts the retry budget over.
+     */
+    async analyzeSession(sessionId: string): Promise<AnalyzeOutcome | null> {
         const session = this.store.getSession(sessionId);
-        if (!session) return;
-        await this.processSession(session);
+        if (!session) return null;
+        this.store.clearAnalysisRetry(session.id);
+        return await this.attempt(session);
     }
 
-    async runOnce(): Promise<{ processed: number; skipped: number; analyzed: number; failed: number; merged: number }> {
-        if (this.running) return { processed: 0, skipped: 0, analyzed: 0, failed: 0, merged: 0 };
+    /**
+     * Re-analyze every failed session: they go back to pending with a fresh
+     * retry budget, and a pass starts now (in the background) unless one is
+     * already running. Returns how many were queued.
+     */
+    retryFailed(): number {
+        const n = this.store.resetFailedSessions();
+        if (n > 0) this.runOnce().catch(err => console.error('[ActivityAnalyzer] retry-failed pass error:', err));
+        return n;
+    }
+
+    async runOnce(): Promise<{ processed: number; skipped: number; analyzed: number; failed: number; merged: number; retried: number }> {
+        if (this.running) return { processed: 0, skipped: 0, analyzed: 0, failed: 0, merged: 0, retried: 0 };
         this.running = true;
         let processed = 0,
             skipped = 0,
             analyzed = 0,
-            failed = 0;
+            failed = 0,
+            retried = 0;
         let merged = 0;
+        const count = (result: AnalyzeOutcome) => {
+            if (result === 'skipped') skipped++;
+            else if (result === 'analyzed') analyzed++;
+            else failed++;
+        };
         try {
             merged = this.mergePendingAdjacent();
             const pending = this.store.listSessions({ analysisStatus: 'pending', limit: 10 });
             for (const session of pending) {
                 if (!session.endedAt) continue; // still open
                 processed++;
-                const result = await this.processSession(session).catch(err => {
-                    console.error('[ActivityAnalyzer] session failed:', session.id, err);
-                    failed++;
-                    return 'failed' as const;
-                });
-                if (result === 'skipped') skipped++;
-                else if (result === 'analyzed') analyzed++;
-                await new Promise(r => setTimeout(r, 3000));
+                count(await this.attempt(session));
+                await this.pause();
+            }
+            // Failed sessions whose backoff has run out get another try, a
+            // few per pass; after maxRetries they stay failed until the user
+            // re-analyzes them (alma-releases#620).
+            const due = this.store.listRetryableFailedSessions(Date.now(), this.config.maxRetries, this.config.retriesPerPass);
+            for (const session of due) {
+                if (this.isUserActive?.()) break;
+                processed++;
+                retried++;
+                count(await this.attempt(session));
+                await this.pause();
             }
             if (processed || merged) {
-                console.log(`[ActivityAnalyzer] processed=${processed} analyzed=${analyzed} skipped=${skipped} failed=${failed} merged=${merged}`);
+                console.log(
+                    `[ActivityAnalyzer] processed=${processed} analyzed=${analyzed} skipped=${skipped} failed=${failed} retried=${retried} merged=${merged}`
+                );
             }
         } finally {
             this.running = false;
         }
-        return { processed, skipped, analyzed, failed, merged };
+        return { processed, skipped, analyzed, failed, merged, retried };
+    }
+
+    /** Between sessions, so a pass never hammers the model. */
+    protected pause(): Promise<void> {
+        return new Promise(r => setTimeout(r, 3000));
+    }
+
+    /**
+     * processSession plus the retry bookkeeping: a failure counts an attempt
+     * and schedules the next (also when Go analyzed it, or when it threw
+     * before writing anything, which would otherwise leave it pending and
+     * retried every pass without bound); a success clears it.
+     */
+    private async attempt(session: ActivitySessionRow): Promise<AnalyzeOutcome> {
+        let result: AnalyzeOutcome;
+        try {
+            result = await this.processSession(session);
+        } catch (err) {
+            console.error('[ActivityAnalyzer] session failed:', session.id, err);
+            const now = this.store.getSession(session.id);
+            if (now && (now.analysisStatus === 'pending' || now.analysisStatus === 'failed')) {
+                this.store.setSessionAnalysis(session.id, { status: 'failed', error: err instanceof Error ? err.message : String(err) });
+            }
+            result = 'failed';
+        }
+        try {
+            if (result === 'failed') this.store.recordAnalysisFailure(session.id, n => retryDelayMs(n, this.config));
+            else this.store.clearAnalysisRetry(session.id);
+        } catch (err) {
+            console.warn('[ActivityAnalyzer] retry bookkeeping failed:', session.id, err);
+        }
+        return result;
     }
 
     private async pushToMemory(session: ActivitySessionRow, candidates: MemoryCandidate[], llmModel: LanguageModel): Promise<void> {
@@ -168,7 +247,7 @@ export class ActivityAnalyzer {
         return merges;
     }
 
-    private async processSession(session: ActivitySessionRow): Promise<'skipped' | 'analyzed' | 'failed'> {
+    private async processSession(session: ActivitySessionRow): Promise<AnalyzeOutcome> {
         if (this.delegate) {
             const outcome = await this.delegate(session.id);
             if (outcome) return outcome;

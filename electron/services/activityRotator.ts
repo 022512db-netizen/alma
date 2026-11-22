@@ -8,6 +8,10 @@
  *     regardless of age until we drop under `targetTotalBytes`.
  *   - Sessions with zero remaining snapshots AND analysis_status in
  *     ('analyzed','not_worth','skipped') older than cold threshold are purged entirely.
+ *   - Raw input events (click / keypress) older than `inputEventRetentionMs`
+ *     are deleted in batches, and the pages they held go back to the file
+ *     system (alma-releases#620). This and the one-time switch of an old
+ *     database to incremental auto-vacuum run only while the user is idle.
  */
 
 import { execFile } from 'child_process';
@@ -94,6 +98,19 @@ export interface RotatorConfig {
     warmRecompress: { enabled: boolean; maxWidth: number; maxHeight: number; jpegQuality: number };
     /** On demotion warm → cold, recompress further. */
     coldRecompress: { enabled: boolean; maxWidth: number; maxHeight: number; jpegQuality: number };
+
+    /** Click / keypress rows older than this are deleted; the session keeps its summary. */
+    inputEventRetentionMs: number;
+    /** Rows one DELETE removes; the event loop runs between batches. */
+    eventPruneBatch: number;
+    /** Rows one pass removes at most; the rest wait for the next pass. */
+    maxEventPrunePerPass: number;
+    /** Free pages one incremental_vacuum slice returns. */
+    vacuumPagesPerSlice: number;
+    /** Slices one pass runs at most. */
+    maxVacuumSlicesPerPass: number;
+    /** An auto_vacuum = NONE database is switched (one full VACUUM) once this much of it is free pages. */
+    autoVacuumMigrateMinFreeBytes: number;
 }
 
 export const DEFAULT_ROTATOR_CONFIG: RotatorConfig = {
@@ -108,16 +125,34 @@ export const DEFAULT_ROTATOR_CONFIG: RotatorConfig = {
     warmRecompress: { enabled: true, maxWidth: 1280, maxHeight: 720, jpegQuality: 40 },
     // Cold: ~640x360 @ q30 — ~90% smaller than original, still readable for OCR context
     coldRecompress: { enabled: true, maxWidth: 640, maxHeight: 360, jpegQuality: 30 },
+
+    inputEventRetentionMs: 14 * 24 * 60 * 60 * 1000, // 14d
+    eventPruneBatch: 5000,
+    maxEventPrunePerPass: 200_000,
+    vacuumPagesPerSlice: 1024, // 4 MB at the default page size
+    maxVacuumSlicesPerPass: 256,
+    autoVacuumMigrateMinFreeBytes: 64 * 1024 * 1024,
 };
+
+export interface EventMaintenance {
+    eventsPruned: number;
+    pagesReclaimed: number;
+    /** The database was switched from auto_vacuum = NONE this pass. */
+    migratedAutoVacuum: boolean;
+}
 
 export class ActivityRotator {
     private timer: NodeJS.Timeout | null = null;
     private running = false;
+    /** The auto-vacuum switch is tried once per launch; a failure (busy, no disk) waits for the next one. */
+    private autoVacuumTried = false;
 
     constructor(
         private readonly store: ActivityStore,
         private readonly config: RotatorConfig = DEFAULT_ROTATOR_CONFIG,
-        private readonly recompressor: Recompressor = defaultRecompressor
+        private readonly recompressor: Recompressor = defaultRecompressor,
+        /** True while the user has been away long enough for database maintenance. */
+        private readonly isIdle: () => boolean = () => true
     ) {}
 
     start(): void {
@@ -223,9 +258,83 @@ export class ActivityRotator {
             if (demoted || deleted || recompressed) {
                 console.log(`[ActivityRotator] demoted=${demoted} recompressed=${recompressed} deleted=${deleted} bytesFreed=${bytesFreed}`);
             }
+            if (this.isIdle()) {
+                try {
+                    await this.maintainEvents(t);
+                } catch (err) {
+                    console.warn('[ActivityRotator] event maintenance failed:', err);
+                }
+            }
             return { demoted, deleted, bytesFreed, recompressed };
         } finally {
             this.running = false;
+        }
+    }
+
+    /**
+     * Deletes old click / keypress rows in batches, then gives the freed pages
+     * back: incremental_vacuum slices on an INCREMENTAL database, or — once,
+     * when an old NONE database has enough free pages to be worth it and the
+     * disk has room for the copy — the full VACUUM that switches it.
+     */
+    async maintainEvents(at = Date.now()): Promise<EventMaintenance> {
+        const c = this.config;
+        const out: EventMaintenance = { eventsPruned: 0, pagesReclaimed: 0, migratedAutoVacuum: false };
+        this.store.ensureEventPruneIndex();
+        const cutoff = at - c.inputEventRetentionMs;
+        while (out.eventsPruned < c.maxEventPrunePerPass) {
+            const n = this.store.pruneInputEvents(cutoff, Math.min(c.eventPruneBatch, c.maxEventPrunePerPass - out.eventsPruned));
+            out.eventsPruned += n;
+            if (n < c.eventPruneBatch) break;
+            await breathe();
+            if (!this.isIdle()) break;
+        }
+
+        let stats = this.store.pageStats();
+        if (stats.autoVacuum === 0 && !this.autoVacuumTried && this.isIdle()) {
+            const freeBytes = stats.freelistPages * stats.pageSize;
+            if (freeBytes >= c.autoVacuumMigrateMinFreeBytes && this.hasRoomForVacuum((stats.pageCount - stats.freelistPages) * stats.pageSize)) {
+                this.autoVacuumTried = true;
+                const started = Date.now();
+                try {
+                    this.store.enableIncrementalAutoVacuum();
+                    out.migratedAutoVacuum = true;
+                    out.pagesReclaimed += stats.freelistPages;
+                    console.log(`[ActivityRotator] switched the database to incremental auto-vacuum, ${freeBytes} bytes back, in ${Date.now() - started}ms`);
+                } catch (err) {
+                    console.warn('[ActivityRotator] auto-vacuum switch failed:', err);
+                }
+                stats = this.store.pageStats();
+            }
+        }
+        if (stats.autoVacuum === 2) {
+            for (let i = 0; i < c.maxVacuumSlicesPerPass && stats.freelistPages > 0; i++) {
+                if (i > 0) {
+                    await breathe();
+                    if (!this.isIdle()) break;
+                }
+                this.store.incrementalVacuum(c.vacuumPagesPerSlice);
+                const next = this.store.pageStats();
+                out.pagesReclaimed += Math.max(0, stats.freelistPages - next.freelistPages);
+                if (next.freelistPages >= stats.freelistPages) break;
+                stats = next;
+            }
+        }
+        if (out.eventsPruned || out.pagesReclaimed) {
+            console.log(`[ActivityRotator] eventsPruned=${out.eventsPruned} pagesReclaimed=${out.pagesReclaimed}`);
+        }
+        return out;
+    }
+
+    /** VACUUM writes a full copy (into the WAL); it runs only with that much free disk and a margin. */
+    private hasRoomForVacuum(liveBytes: number): boolean {
+        const file = this.store.databasePath();
+        if (!file) return false;
+        try {
+            const st = fs.statfsSync(path.dirname(file));
+            return st.bavail * st.bsize > liveBytes * 1.2 + 512 * 1024 * 1024;
+        } catch {
+            return false;
         }
     }
 

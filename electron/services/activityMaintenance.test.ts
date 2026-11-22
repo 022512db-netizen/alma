@@ -1,0 +1,253 @@
+import * as fs from 'fs';
+import { createRequire } from 'module';
+import * as os from 'os';
+import * as path from 'path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('electron', async () => await import('../headless/electron-shim'));
+vi.mock('../memory-service', () => ({ memoryService: { isReady: () => false } }));
+vi.mock('../local-embedding-service', () => ({ localEmbeddingService: {} }));
+vi.mock('../tool-model', () => ({ getEffectiveToolModel: vi.fn(async () => ({ model: '' })) }));
+vi.mock('../ai-model', () => ({ getAIModelByProviderId: vi.fn(async () => null) }));
+
+const { ActivityStore } = await import('./activityStore');
+const { ActivityRotator, DEFAULT_ROTATOR_CONFIG } = await import('./activityRotator');
+const { ActivityAnalyzer, DEFAULT_ANALYZER_CONFIG, retryDelayMs } = await import('./activityAnalyzer');
+
+// node:sqlite (Node 22+) stands in for better-sqlite3, which is built for Electron.
+const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as { DatabaseSync: new (path: string) => any };
+
+const SCHEMA = `
+CREATE TABLE activity_sessions (
+    id TEXT PRIMARY KEY, started_at INTEGER NOT NULL, ended_at INTEGER, duration_ms INTEGER,
+    trigger_kind TEXT NOT NULL DEFAULT 'idle', app_names TEXT NOT NULL DEFAULT '[]',
+    event_count INTEGER NOT NULL DEFAULT 0, snapshot_count INTEGER NOT NULL DEFAULT 0, total_bytes INTEGER NOT NULL DEFAULT 0,
+    analysis_status TEXT NOT NULL DEFAULT 'pending', analysis_title TEXT, analysis_description TEXT, analysis_model TEXT,
+    analysis_error TEXT, analyzed_at INTEGER, worth_memory INTEGER NOT NULL DEFAULT 0, worth_knowledge INTEGER NOT NULL DEFAULT 0,
+    is_meeting INTEGER NOT NULL DEFAULT 0, storage_tier TEXT NOT NULL DEFAULT 'hot', entities TEXT NOT NULL DEFAULT '{}',
+    topics TEXT NOT NULL DEFAULT '[]', project TEXT, highlights TEXT NOT NULL DEFAULT '[]',
+    analysis_attempts INTEGER NOT NULL DEFAULT 0, analysis_retry_at INTEGER,
+    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE activity_events (
+    id TEXT PRIMARY KEY, session_id TEXT NOT NULL, timestamp INTEGER NOT NULL, kind TEXT NOT NULL,
+    app_name TEXT, data TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL);
+CREATE INDEX idx_activity_events_kind ON activity_events(kind);
+CREATE TABLE activity_snapshots (
+    id TEXT PRIMARY KEY, session_id TEXT NOT NULL, timestamp INTEGER NOT NULL, file_path TEXT NOT NULL,
+    width INTEGER NOT NULL DEFAULT 0, height INTEGER NOT NULL DEFAULT 0, size_bytes INTEGER NOT NULL DEFAULT 0,
+    trigger TEXT NOT NULL DEFAULT 'heartbeat', app_name TEXT, window_title TEXT, hash_hex TEXT, histogram TEXT, diff_pct REAL,
+    storage_tier TEXT NOT NULL DEFAULT 'hot', created_at INTEGER NOT NULL);`;
+
+const DAY = 24 * 60 * 60 * 1000;
+const dirs: string[] = [];
+afterEach(() => {
+    vi.useRealTimers();
+    for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+});
+
+/** A database file, made with auto_vacuum NONE (as before it was the default) or INCREMENTAL. */
+function openDb(autoVacuum: 'NONE' | 'INCREMENTAL') {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'activity-maint-'));
+    dirs.push(dir);
+    const file = path.join(dir, 'chat_threads.db');
+    const db = new DatabaseSync(file);
+    db.exec(`PRAGMA auto_vacuum = ${autoVacuum}`);
+    db.exec(SCHEMA);
+    const store = new (class extends ActivityStore {
+        databasePath() {
+            return file;
+        }
+    })(db);
+    return { db, file, store };
+}
+
+function addEvents(db: any, from: number, n: number, kind: string, ts: number) {
+    const ins = db.prepare('INSERT INTO activity_events (id, session_id, timestamp, kind, app_name, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    const pad = 'x'.repeat(400);
+    db.exec('BEGIN');
+    for (let i = from; i < from + n; i++) ins.run(`e${i}`, 's1', ts + i, kind, 'Code', JSON.stringify({ key: 'a', pad }), ts + i);
+    db.exec('COMMIT');
+}
+
+const kinds = (db: any) =>
+    Object.fromEntries((db.prepare('SELECT kind, COUNT(*) AS n FROM activity_events GROUP BY kind').all() as any[]).map(r => [r.kind, r.n]));
+
+const cfg = { ...DEFAULT_ROTATOR_CONFIG, eventPruneBatch: 1000, autoVacuumMigrateMinFreeBytes: 1024 * 1024 };
+
+describe('ActivityRotator event retention (#620)', () => {
+    it('deletes old clicks and keypresses in batches and keeps everything else', async () => {
+        const { db, store } = openDb('INCREMENTAL');
+        const now = Date.now();
+        addEvents(db, 0, 2500, 'keypress', now - 30 * DAY);
+        addEvents(db, 10_000, 1500, 'click', now - 20 * DAY);
+        addEvents(db, 20_000, 300, 'keypress', now - DAY);
+        addEvents(db, 30_000, 200, 'app_focus', now - 60 * DAY);
+        const prune = vi.spyOn(store, 'pruneInputEvents');
+
+        const r = await new ActivityRotator(store, cfg).maintainEvents(now);
+
+        expect(r.eventsPruned).toBe(4000);
+        expect(prune.mock.calls.every(([, limit]) => limit <= 1000)).toBe(true);
+        expect(prune.mock.calls.length).toBeGreaterThanOrEqual(4);
+        expect(kinds(db)).toEqual({ keypress: 300, app_focus: 200 });
+        // INCREMENTAL: the freed pages go back to the file system.
+        expect(r.migratedAutoVacuum).toBe(false);
+        expect(r.pagesReclaimed).toBeGreaterThan(0);
+        expect(store.pageStats().freelistPages).toBe(0);
+    });
+
+    it('stops at the per-pass cap and finishes on the next pass', async () => {
+        const { db, store } = openDb('INCREMENTAL');
+        const now = Date.now();
+        addEvents(db, 0, 3000, 'click', now - 30 * DAY);
+        const rotator = new ActivityRotator(store, { ...cfg, maxEventPrunePerPass: 2000 });
+        expect((await rotator.maintainEvents(now)).eventsPruned).toBe(2000);
+        expect((await rotator.maintainEvents(now)).eventsPruned).toBe(1000);
+        expect(kinds(db)).toEqual({});
+    });
+
+    it('switches an old auto_vacuum=NONE database once, while idle, and the file shrinks', async () => {
+        const { db, file, store } = openDb('NONE');
+        const now = Date.now();
+        addEvents(db, 0, 6000, 'keypress', now - 30 * DAY);
+        addEvents(db, 10_000, 100, 'keypress', now);
+        expect(store.pageStats().autoVacuum).toBe(0);
+        const before = fs.statSync(file).size;
+
+        const rotator = new ActivityRotator(store, cfg);
+        const r = await rotator.maintainEvents(now);
+
+        expect(r.eventsPruned).toBe(6000);
+        expect(r.migratedAutoVacuum).toBe(true);
+        const after = store.pageStats();
+        expect(after.autoVacuum).toBe(2);
+        expect(after.freelistPages).toBe(0);
+        expect(fs.statSync(file).size).toBeLessThan(before / 4);
+        expect(kinds(db)).toEqual({ keypress: 100 });
+        // Once: the next pass finds it INCREMENTAL and runs no VACUUM.
+        const vacuum = vi.spyOn(store, 'enableIncrementalAutoVacuum');
+        expect((await rotator.maintainEvents(now)).migratedAutoVacuum).toBe(false);
+        expect(vacuum).not.toHaveBeenCalled();
+    });
+
+    it('leaves a NONE database alone when little is free, or when the user is active', async () => {
+        const { db, store } = openDb('NONE');
+        const now = Date.now();
+        addEvents(db, 0, 50, 'click', now - 30 * DAY);
+        const vacuum = vi.spyOn(store, 'enableIncrementalAutoVacuum');
+        const r = await new ActivityRotator(store, cfg).maintainEvents(now);
+        expect(r.eventsPruned).toBe(50);
+        expect(vacuum).not.toHaveBeenCalled();
+        expect(store.pageStats().autoVacuum).toBe(0);
+
+        addEvents(db, 100, 6000, 'click', now - 30 * DAY);
+        const prune = vi.spyOn(store, 'pruneInputEvents');
+        const busy = new ActivityRotator(store, cfg, undefined, () => false);
+        expect(await busy.runOnce()).toEqual({ demoted: 0, deleted: 0, bytesFreed: 0, recompressed: 0 });
+        expect(prune).not.toHaveBeenCalled();
+        expect(vacuum).not.toHaveBeenCalled();
+    });
+});
+
+describe('ActivityAnalyzer failed-session retry (#620)', () => {
+    class Quick extends ActivityAnalyzer {
+        protected pause() {
+            return Promise.resolve();
+        }
+    }
+
+    function setup(outcomes: Array<'failed' | 'analyzed' | 'throw'>) {
+        const db = new DatabaseSync(':memory:');
+        db.exec(SCHEMA);
+        const store = new ActivityStore(db);
+        const delegate = vi.fn(async (id: string) => {
+            const o = outcomes.shift() ?? 'failed';
+            if (o === 'throw') throw new Error('socket hang up');
+            // As Go's processSession: it writes the status itself.
+            store.setSessionAnalysis(id, o === 'failed' ? { status: 'failed', error: 'model 500' } : { status: 'analyzed', title: 't' });
+            return o;
+        });
+        const analyzer = new Quick(store, DEFAULT_ANALYZER_CONFIG, () => false, delegate);
+        const add = (id: string, status = 'pending', attempts = 0, retryAt: number | null = null) =>
+            db
+                .prepare(
+                    `INSERT INTO activity_sessions (id, started_at, ended_at, duration_ms, event_count, snapshot_count, analysis_status,
+                                                    analysis_attempts, analysis_retry_at, created_at, updated_at)
+                     VALUES (?, ?, ?, 600000, 100, 10, ?, ?, ?, 1, 1)`
+                )
+                .run(id, Date.now() - 3600_000, Date.now() - 60_000, status, attempts, retryAt);
+        const row = (id: string) => db.prepare('SELECT analysis_status AS status, analysis_attempts AS attempts, analysis_retry_at AS retryAt FROM activity_sessions WHERE id = ?').get(id);
+        return { db, store, analyzer, delegate, add, row };
+    }
+
+    it('backs off exponentially, capped', () => {
+        expect(retryDelayMs(1)).toBe(30 * 60_000);
+        expect(retryDelayMs(2)).toBe(60 * 60_000);
+        expect(retryDelayMs(3)).toBe(120 * 60_000);
+        expect(retryDelayMs(10)).toBe(DAY);
+    });
+
+    it('retries a failed session when its backoff runs out, and gives up after maxRetries', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        const t0 = new Date('2026-11-01T00:00:00Z').getTime();
+        vi.setSystemTime(t0);
+        const { analyzer, delegate, add, row } = setup([]);
+        add('s1');
+
+        await analyzer.runOnce();
+        expect(delegate).toHaveBeenCalledTimes(1);
+        expect(row('s1')).toEqual({ status: 'failed', attempts: 1, retryAt: t0 + 30 * 60_000 });
+
+        // Not yet due.
+        vi.setSystemTime(t0 + 29 * 60_000);
+        await analyzer.runOnce();
+        expect(delegate).toHaveBeenCalledTimes(1);
+
+        let t = t0;
+        for (let attempt = 2; attempt <= DEFAULT_ANALYZER_CONFIG.maxRetries; attempt++) {
+            t = (row('s1') as any).retryAt;
+            vi.setSystemTime(t);
+            const r = await analyzer.runOnce();
+            expect(r.retried).toBe(1);
+            expect(row('s1')).toEqual({ status: 'failed', attempts: attempt, retryAt: t + retryDelayMs(attempt) });
+        }
+        // Out of retries: it stays failed, however long we wait.
+        vi.setSystemTime(t + 10 * DAY);
+        expect((await analyzer.runOnce()).retried).toBe(0);
+        expect(delegate).toHaveBeenCalledTimes(DEFAULT_ANALYZER_CONFIG.maxRetries);
+    });
+
+    it('a session that failed before retries existed gets one now; success clears the budget', async () => {
+        const { analyzer, add, row } = setup(['analyzed']);
+        add('old', 'failed');
+        const r = await analyzer.runOnce();
+        expect(r.retried).toBe(1);
+        expect(row('old')).toEqual({ status: 'analyzed', attempts: 0, retryAt: null });
+    });
+
+    it('a throw before any write still ends as failed and counted, not pending forever', async () => {
+        const { analyzer, add, row } = setup(['throw']);
+        add('s1');
+        const r = await analyzer.runOnce();
+        expect(r.failed).toBe(1);
+        expect(row('s1')).toMatchObject({ status: 'failed', attempts: 1 });
+    });
+
+    it('re-analyze by hand starts the budget over, one session or every failed one', async () => {
+        const { analyzer, delegate, add, row } = setup(['failed']);
+        add('spent', 'failed', 5, Date.now() - 1000);
+        add('also', 'failed', 3, Date.now() + DAY);
+        add('fine', 'analyzed');
+
+        expect(await analyzer.analyzeSession('spent')).toBe('failed');
+        expect(row('spent')).toMatchObject({ status: 'failed', attempts: 1 });
+
+        const runOnce = vi.spyOn(analyzer, 'runOnce').mockResolvedValue({} as any);
+        expect(analyzer.retryFailed()).toBe(2);
+        expect(runOnce).toHaveBeenCalledTimes(1);
+        expect(row('spent')).toEqual({ status: 'pending', attempts: 0, retryAt: null });
+        expect(row('also')).toEqual({ status: 'pending', attempts: 0, retryAt: null });
+        expect(row('fine')).toMatchObject({ status: 'analyzed' });
+        expect(delegate).toHaveBeenCalledTimes(1);
+    });
+});

@@ -27,7 +27,11 @@ const (
 	activityStatusEvery   = 5 * time.Second  // useSWR refreshInterval 5000
 	activitySessionsEvery = 10 * time.Second // useSWR refreshInterval 10_000
 	activitySessionsLimit = 8
+	activityFailedLimit   = 100
 )
+
+// siActivityRotateCcw is lucide rotate-ccw: re-analyze one session.
+var siActivityRotateCcw = lucideStroke(`<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path>`, "2")
 
 type activityState struct {
 	status   *api.ActivityStatus
@@ -40,6 +44,12 @@ type activityState struct {
 	sessions   []api.ActivitySession
 	sessionsAt time.Time
 	sessionsIn bool
+	// failed counts the sessions whose analysis failed (up to
+	// activityFailedLimit); analyzing holds the ids being re-analyzed, and
+	// retrying is a batch retry on its way (alma-releases#620).
+	failed    int
+	analyzing map[string]bool
+	retrying  bool
 
 	toggling  bool
 	toggleErr string
@@ -202,12 +212,62 @@ func (a *App) activityFetchSessions(st *activityState) {
 	client := a.client
 	go func() {
 		list, err := client.ActivityRecorderSessions(a.ctx, activitySessionsLimit)
+		failed, ferr := client.ActivityRecorderFailedSessions(a.ctx, activityFailedLimit)
 		a.update(func() {
 			st.sessionsIn = false
 			st.sessionsAt = time.Now()
 			if err == nil {
 				st.sessions = list
 			}
+			if ferr == nil {
+				st.failed = len(failed)
+			}
+		})
+	}()
+}
+
+// activityReanalyze runs one session's analysis again and puts the result
+// in its row.
+func (a *App) activityReanalyze(st *activityState, id string) {
+	client := a.client
+	if client == nil || st.analyzing[id] {
+		return
+	}
+	if st.analyzing == nil {
+		st.analyzing = map[string]bool{}
+	}
+	st.analyzing[id] = true
+	go func() {
+		s, err := client.ActivityRecorderAnalyzeSession(a.ctx, id)
+		a.update(func() {
+			delete(st.analyzing, id)
+			if err == nil && s != nil {
+				for i := range st.sessions {
+					if st.sessions[i].ID == id {
+						st.sessions[i] = *s
+					}
+				}
+			}
+			a.activityFetchSessions(st)
+		})
+	}()
+}
+
+// activityRetryFailed sends every failed session back to the analyzer.
+func (a *App) activityRetryFailed(st *activityState) {
+	client := a.client
+	if client == nil || st.retrying {
+		return
+	}
+	st.retrying = true
+	go func() {
+		_, err := client.ActivityRecorderRetryFailed(a.ctx)
+		a.update(func() {
+			st.retrying = false
+			if err == nil {
+				st.failed = 0
+			}
+			a.activityFetchSessions(st)
 		})
 	}()
 }
@@ -568,7 +628,9 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 				if !st.rulesFocus {
 					st.rules = rules
 				}
-				ta := x2TaGrip(c.Key("rules"), p, 52, func() ui.Element { return ui.TextAreaBase(c, &st.rules).Lines(1, 1000).MinHeight(52).Padding(6.5, 9.75) }) // x2_textarea.go
+				ta := x2TaGrip(c.Key("rules"), p, 52, func() ui.Element {
+					return ui.TextAreaBase(c, &st.rules).Lines(1, 1000).MinHeight(52).Padding(6.5, 9.75)
+				}) // x2_textarea.go
 				g3Field(ta, p, "1[3-9]\\d{9}\n\\d{17}[\\dXx]").Radius(swCardRadius).Font(theme.FontMono).Disabled(!enabled)
 				st.rulesFocus = ta.Focused()
 				if ta.Changed() {
@@ -636,13 +698,27 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 			sCard(c, p, func() {
 				ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
 					activityH4(c, fg, siActivity17Clock, T("settings.activityRecorder.recentSessions", "Recent sessions"))
-					if activityGhostIcon(c.Key("sess-refresh"), p, siActivityRefreshCw).Clicked() {
-						a.activityFetchSessions(st)
-					}
+					ui.Row(c).Gap(3.25).AlignItems(ui.Center).Children(func() {
+						if st.failed > 0 || st.retrying {
+							n := fmt.Sprint(st.failed)
+							if st.failed >= activityFailedLimit {
+								n = fmt.Sprintf("%d+", activityFailedLimit-1)
+							}
+							if activityGhostText(c.Key("retry-failed"), p, siActivityRotateCcw,
+								T("settings.activityRecorder.retryFailed", "Retry failed ({{count}})", "count", n), st.retrying).Clicked() {
+								a.activityRetryFailed(st)
+							}
+						}
+						if activityGhostIcon(c.Key("sess-refresh"), p, siActivityRefreshCw).Clicked() {
+							a.activityFetchSessions(st)
+						}
+					})
 				})
 				ui.Column(c).Gap(6.5).Margin(9.75, 0, 0, 0).Children(func() {
 					for _, ss := range st.sessions {
-						activitySessionRow(c.Key(ss.ID), p, ss, now)
+						if activitySessionRow(c.Key(ss.ID), p, ss, now, st.analyzing[ss.ID]) {
+							a.activityReanalyze(st, ss.ID)
+						}
 					}
 				})
 			})
@@ -824,6 +900,25 @@ func activityGhostIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG) ui.Element
 	return b.Children(func() { ui.Icon(c, icon).Size(14, 14).TextColor(p.Foreground) })
 }
 
+// activityGhostText is a ghost sm button with an icon and a label; busy
+// spins the icon and disables it.
+func activityGhostText(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, busy bool) ui.Element {
+	b := ui.ButtonBase(c).Height(26).Padding(0, 8.125).Radius(swCardRadius).Gap(4.875).AlignItems(ui.Center).Shrink(0).Label(label).Disabled(busy)
+	polDenBtn(b, 26, false) // ui.density, size sm (cz)
+	if b.Hovered() && !busy {
+		b.Background(p.Muted.Alpha(0.5))
+	}
+	b.Transition(colorFade(hoverDuration))
+	return b.Children(func() {
+		if busy {
+			ui.Icon(c, siActivityLoader2).Size(13, 13).TextColor(p.MutedForeground).Rotate(spinDeg(b, "spin", 800*time.Millisecond))
+		} else {
+			ui.Icon(c, icon).Size(13, 13).TextColor(p.Foreground)
+		}
+		ui.Text(c, label).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Foreground)
+	})
+}
+
 // activityPermRow is PermissionRow; it reports a click on its "Open
 // System Settings" button.
 func activityPermRow(c *ui.Context, p *theme.Palette, label string, granted bool, detail string) bool {
@@ -856,30 +951,63 @@ func activityPermRow(c *ui.Context, p *theme.Palette, label string, granted bool
 }
 
 // activitySessionRow is one recent session: title, meta line and the
-// analysis description (line-clamp-2).
-func activitySessionRow(c *ui.Context, p *theme.Palette, s api.ActivitySession, now time.Time) {
+// analysis description (line-clamp-2), with its re-analyze button — shown
+// on a failed session, while it runs, and on hover. It reports a click on
+// that button.
+func activitySessionRow(c *ui.Context, p *theme.Palette, s api.ActivitySession, now time.Time, analyzing bool) bool {
 	T := i18n.T
-	ui.Column(c).Padding(6.5).Radius(swCardRadius).Border(1, p.Border.Alpha(0.6)).Children(func() {
-		title := ""
-		if s.AnalysisTitle != nil {
-			title = *s.AnalysisTitle
-		}
-		if title == "" {
-			title = strings.Join(s.AppNames, ", ")
-		}
-		if title == "" {
-			title = T("settings.activityRecorder.sessionFallback", "Session")
-		}
-		ui.Text(c, title).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Foreground).MaxLines(1)
-		dur := T("settings.activityRecorder.active", "active")
-		if s.DurationMs != nil && *s.DurationMs != 0 {
-			dur = activityDurationMin(*s.DurationMs)
-		}
-		meta := T("settings.activityRecorder.sessionMeta", "{{when}} · {{duration}} · {{snapshots}} snapshots · {{events}} events",
-			"when", activityRelative(s.StartedAt, now), "duration", dur, "snapshots", s.SnapshotCount, "events", s.EventCount)
-		ui.Text(c, meta).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Margin(1.625, 0, 0, 0)
-		if s.AnalysisDescription != nil && *s.AnalysisDescription != "" {
-			ui.Text(c, *s.AnalysisDescription).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(0.8)).MaxLines(2).Margin(1.625, 0, 0, 0)
+	clicked := false
+	row := ui.Row(c).Padding(6.5).Gap(6.5).AlignItems(ui.Start).Radius(swCardRadius).Border(1, p.Border.Alpha(0.6))
+	failed := s.AnalysisStatus == "failed"
+	row.Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Children(func() { activitySessionText(c, p, s, now, failed) })
+		if failed || analyzing || row.Hovered() {
+			label := T("settings.activityRecorder.reanalyze", "Re-analyze")
+			b := ui.ButtonBase(c.Key("reanalyze")).Size(22, 22).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
+				Label(label).Disabled(analyzing)
+			if b.Hovered() && !analyzing {
+				b.Background(p.Muted.Alpha(0.5))
+			}
+			b.Transition(colorFade(hoverDuration)).Children(func() {
+				if analyzing {
+					ui.Icon(c, siActivityLoader2).Size(13, 13).TextColor(p.MutedForeground).Rotate(spinDeg(b, "spin", 800*time.Millisecond))
+				} else {
+					ui.Icon(c, siActivityRotateCcw).Size(13, 13).TextColor(p.Foreground)
+				}
+			})
+			clicked = b.Clicked() && !analyzing
 		}
 	})
+	return clicked
+}
+
+func activitySessionText(c *ui.Context, p *theme.Palette, s api.ActivitySession, now time.Time, failed bool) {
+	T := i18n.T
+	title := ""
+	if s.AnalysisTitle != nil {
+		title = *s.AnalysisTitle
+	}
+	if title == "" {
+		title = strings.Join(s.AppNames, ", ")
+	}
+	if title == "" {
+		title = T("settings.activityRecorder.sessionFallback", "Session")
+	}
+	ui.Text(c, title).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Foreground).MaxLines(1)
+	dur := T("settings.activityRecorder.active", "active")
+	if s.DurationMs != nil && *s.DurationMs != 0 {
+		dur = activityDurationMin(*s.DurationMs)
+	}
+	meta := T("settings.activityRecorder.sessionMeta", "{{when}} · {{duration}} · {{snapshots}} snapshots · {{events}} events",
+		"when", activityRelative(s.StartedAt, now), "duration", dur, "snapshots", s.SnapshotCount, "events", s.EventCount)
+	ui.Text(c, meta).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Margin(1.625, 0, 0, 0)
+	if failed {
+		msg := T("settings.activityRecorder.analysisFailed", "Analysis failed")
+		if s.AnalysisError != nil && *s.AnalysisError != "" {
+			msg += ": " + *s.AnalysisError
+		}
+		ui.Text(c, msg).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).MaxLines(2).Margin(1.625, 0, 0, 0)
+	} else if s.AnalysisDescription != nil && *s.AnalysisDescription != "" {
+		ui.Text(c, *s.AnalysisDescription).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(0.8)).MaxLines(2).Margin(1.625, 0, 0, 0)
+	}
 }
