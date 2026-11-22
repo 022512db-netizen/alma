@@ -1,0 +1,9 @@
+stuck ws1 {"type":"thread_generating","data":{"id":"<stuck>","isGenerating":false,"reason":"reset"},"timestamp":"<ts>"}
+stuck ws2 {"type":"thread_generating","data":{"id":"<stuck>","isGenerating":false,"reason":"reset"},"timestamp":"<ts>"}
+stuck is_generating 0, updated_at written
+again ws1 {"type":"thread_generating","data":{"id":"<stuck>","isGenerating":false,"reason":"reset"},"timestamp":"<ts>"}
+again ws2 {"type":"thread_generating","data":{"id":"<stuck>","isGenerating":false,"reason":"reset"},"timestamp":"<ts>"}
+again is_generating 0, updated_at untouched
+done ws1 {"type":"thread_generating","data":{"id":"<done>","isGenerating":false,"reason":"reset"},"timestamp":"<ts>"}
+done ws2 {"type":"thread_generating","data":{"id":"<done>","isGenerating":false,"reason":"reset"},"timestamp":"<ts>"}
+done is_generating 0, updated_at untouched

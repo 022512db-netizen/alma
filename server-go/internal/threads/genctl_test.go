@@ -59,6 +59,7 @@ type ctlNode struct {
 	// B28: the registry state frames Go sent (genmirror.go).
 	stMu   sync.Mutex
 	states []genregFrame
+	bcasts []string // each broadcast's payload as Node received it
 }
 
 func (n *ctlNode) lastState() (genregFrame, int) {
@@ -104,6 +105,13 @@ func (n *ctlNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				Payload broadcastPayload `json:"payload"`
 			}
 			_ = json.Unmarshal(data, &raw)
+			var full struct {
+				Payload json.RawMessage `json:"payload"`
+			}
+			_ = json.Unmarshal(data, &full)
+			n.stMu.Lock()
+			n.bcasts = append(n.bcasts, string(full.Payload))
+			n.stMu.Unlock()
 			n.log.add("node:broadcast " + raw.Payload.Type)
 		case "message":
 			var f clientFrame

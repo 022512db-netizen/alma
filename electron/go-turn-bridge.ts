@@ -55,6 +55,7 @@
  */
 /* eslint-disable @typescript-eslint/no-explicit-any -- tool sets, model messages and provider options are `any`-typed upstream */
 import crypto from 'node:crypto';
+import { NotifyingMap } from './go-turn-entry';
 import { getErrorMessage } from '@ai-sdk/provider';
 import { asSchema, safeValidateTypes } from '@ai-sdk/provider-utils';
 import type { ModelMessage, UIMessage } from 'ai';
@@ -198,6 +199,8 @@ export interface GoTurnHost {
      * (ALMA_NODE_TURN_FINALIZE_WINDOW=1 on the Go side).
      */
     stopGate?(turnIds: string[]): Promise<Record<string, string>>;
+    /** G6a: the thread's finish tail opened or closed (go-turn-entry.ts). */
+    stopHoldChanged?(threadId: string): void;
     /**
      * B10: the system proxy (network.proxy type 'system') Node's dispatcher
      * would use for this URL — a proxy URL, or null to go direct.
@@ -1208,7 +1211,8 @@ export class GoTurnBridge {
     /** B24: turns whose stop the Go server serves, held until its tool-context/close settle. */
     private readonly held = new Map<string, BridgedTurn>();
     /** go-bridge(turn-finalize): threads whose Go turn is in its finalize window. */
-    private readonly finalizingThreads = new Map<string, Promise<void>>();
+    // G6a: each open / close reaches Go (stop_hold), which leaves the thread's stops to Node meanwhile.
+    private readonly finalizingThreads = new NotifyingMap<string, Promise<void>>(threadId => this.host.stopHoldChanged?.(threadId));
     /** Lifecycle slice D1: Go retries between a failed attempt's finish and the next attempt. */
     private readonly retries = new Map<string, PendingRetry>();
     /** Lifecycle slice D2: finishes waiting for Go's end state. */
@@ -2112,6 +2116,11 @@ export class GoTurnBridge {
         bt.finalizing = finalizing;
         bt.endFinalizing = end;
         this.finalizingThreads.set(threadId, finalizing);
+    }
+
+    /** G6a: the threads whose Go turn's finish tail is open (the stop_hold sync at connect). */
+    finalizingThreadIds(): string[] {
+        return Array.from(this.finalizingThreads.keys());
     }
 
     /** go-bridge(turn-finalize): the finalize window of the thread's Go turn, if one is open. */

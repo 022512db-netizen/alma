@@ -632,6 +632,11 @@ func New(cfg Config) *Server {
 					return "", false
 				}
 				return s.Personal.MainThreadID(ctx), true
+			},
+			// G6b: whether a plugin may take part in a send's turn (G1's set).
+			PluginGate: func(ctx context.Context, model string) bool {
+				dir, ok := pluginspath.Dir()
+				return !ok || plugins.ReadSet(ctx, s.DB(), dir).TouchesTurn(model)
 			}})
 	}
 	// B23: /api/chat/completions (text-only requests on custom / openai /

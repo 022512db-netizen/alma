@@ -399,6 +399,7 @@ import { goTitleOn, scheduleTitleInGo, useGoTitle } from './go-title';
 import { generateSlugInGo, useGoSlug } from './go-slug';
 import { createSnapshotInGo, useGoSnapshot } from './go-snapshot';
 import { goBridgeFetch, useGoCallFrame } from './go-call-frame';
+import { NotifyingMap, logPluginGate } from './go-turn-entry';
 import { createAutoWorktreeInGo, useGoWorktree } from './go-worktree';
 import { generateImageInGo, useGoImageGen, type GoImageBranch } from './go-image-gen';
 import { gateSkillTool, searchableBuiltins, turnSkillAllow } from './turn-skill-gate';
@@ -760,7 +761,7 @@ type GoTurnToolsAnswer = {
 /** go-bridge(turnpromptbody) R7b3: Go's answer to a turn_prompt, by section (each as its /turn/* route answers). */
 type GoTurnPromptSection = { result?: any; fallback?: string };
 type GoTurnPromptAnswer = Partial<Record<'prompt' | 'skills' | 'guide' | 'channel' | 'project' | 'refs', GoTurnPromptSection>>;
-type GoClaim = { id: string; decision: string; superseded?: { turnId: string; inflight: string | null }; gid?: number };
+type GoClaim = { id: string; decision: string; superseded?: { turnId: string; inflight: string | null }; gid?: number; plugins?: boolean };
 /**
  * go-bridge(turns) B28: one bridge socket's mirror of Go's registry: Node's
  * numbered frames (B29: GoFrameLedger, what each read waits for) and the
@@ -3924,7 +3925,8 @@ export class APIServer {
     // Threads whose interrupted subagents startup recovery is resuming (before
     // the recovery turn starts): no generation holds them, so Stop aborts this
     // controller and the generating_snapshot lists them (resumeSubagentsVisibly).
-    private startupSubagentResumes = new Map<string, AbortController>();
+    // G6a: each change reaches Go's /ws/threads (stop_hold), which leaves the thread's stops to Node meanwhile.
+    private startupSubagentResumes: Map<string, AbortController> = new NotifyingMap<string, AbortController>(threadId => this.sendStopHoldToGo(threadId));
     private cronGenerationOwners = new WeakMap<AbortController, CronGenerationIdentity>();
     // Title generation is tied to a completed turn, never to rendering/opening
     // history. Dedupe concurrent completion paths and cap retries per process.
@@ -17783,6 +17785,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 }
                 return { generationRequestedAt: prepared.generationRequestedAt, selections: this.postGenSelections(turn, prepared), sideChannel };
             },
+            stopHoldChanged: threadId => this.sendStopHoldToGo(threadId),
             ...(GO_TURN_STOP_GATE_URL
                 ? {
                       stopGate: async (turnIds: string[]) => {
@@ -20074,6 +20077,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     ...(goClaim?.superseded && !source ? { goSuperseded: goClaim.superseded } : {}),
                     ...(goClaim?.gid ? { goGid: goClaim.gid } : {}),
                 };
+                // G6b: Go's plugin gate, checked against Node's plugin registry.
+                if (goClaim?.plugins !== undefined) logPluginGate(threadId, model, goClaim.plugins, pluginManager.getEnabledPlugins().map(p => p.id));
                 // prepareTurn stops a live generation for a retry / edit / regenerate
                 // (B27: or Go already did, tool-context/close supersede).
                 claimOutcome =
@@ -20198,6 +20203,29 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             ws.send(JSON.stringify({ type: '__alma_go', ...msg, ...(seq ? { seq } : {}) }));
         } catch (err) {
             console.error(`[GoBridge] ${String(msg.op)} send failed:`, err);
+        }
+    }
+
+    /**
+     * G6a (go-turn-entry.ts): whether a stop of the thread does Node-only work
+     * now (startup recovery resuming its subagents, a Go turn's finish tail),
+     * to Go's /ws/threads, which serves the other stops of an idle thread.
+     * Plain frames (no seq): Go fences before it reads them.
+     */
+    private sendStopHoldToGo(threadId: string | null, only?: WebSocket): void {
+        if (process.env.ALMA_GO_TURNS !== '1') return;
+        const held = (id: string) => this.startupSubagentResumes.has(id) || !!this.goTurnBridge?.finalizingFor(id);
+        const frame =
+            threadId === null
+                ? { type: '__alma_go', op: 'stop_hold', action: 'sync', ids: Array.from(new Set([...this.startupSubagentResumes.keys(), ...(this.goTurnBridge?.finalizingThreadIds() ?? [])])) }
+                : { type: '__alma_go', op: 'stop_hold', threadId, held: held(threadId) };
+        for (const ws of only ? [only] : this.goBridgeSockets) {
+            if (ws.readyState !== WebSocket.OPEN) continue;
+            try {
+                ws.send(JSON.stringify(frame));
+            } catch (err) {
+                console.error('[GoBridge] stop_hold send failed:', err);
+            }
         }
     }
 
@@ -21194,6 +21222,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             ws
         );
         this.sendSteerChangeToGo({ action: 'sync', queues: this.pendingSteeringMessages.snapshot(), bodies: this.pendingSteeringMessages.snapshotBodies() }, ws);
+        this.sendStopHoldToGo(null, ws);
         type GoClient = { releasePresence?: () => void; phoneShim?: WebSocket };
         const clients = new Map<string, GoClient>();
         const toGo = (msg: Record<string, unknown>) => {
@@ -21431,6 +21460,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 }
                 // Lifecycle endgame F1: the generation Go reserved for the send's turn.
                 if (goClaim && isGoGid(c.gid)) goClaim.gid = c.gid;
+                // G6b: Go's plugin gate for the send's turn (go-turn-entry.ts).
+                const plugins = (env as { plugins?: unknown }).plugins;
+                if (goClaim && typeof plugins === 'boolean') goClaim.plugins = plugins;
                 void this.handleThreadSyncClientMessage(env.payload, ws, msg => toGo({ op: 'send', clientId, payload: msg }), goClaim);
             } else if (env.op === 'close') {
                 release(clientId);

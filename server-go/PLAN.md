@@ -17013,3 +17013,128 @@ Kill switch `ALMA_NODE_GEN_STEERING=1` (also `_OWNER`, `_REGISTRY`).
   Those three need no `/turn/compact` call from a Go turn, so the wide-set
   count stays at 0.
 
+
+## G6: turn entry (2026-11-22, Node 1537057b7)
+
+Goal: Go's `/ws/threads` serves `generate_response`, `steer_generation`
+and `stop_generation` itself when no plugin takes part, with no trip
+through Node's handler, `GoTurnBridge.begin` or `turn_run`. Kill switch:
+`ALMA_NODE_GEN_TURN_ENTRY=1`. `ALMA_NODE_GEN_OWNER=1` and
+`ALMA_NODE_GEN_REGISTRY=1` imply it.
+
+### Where each frame stands
+
+- **stop_generation.** A stop of a Go turn was already Go's (B24,
+  `serveStop`). A stop with no generation is Go's now (G6a).
+  Still Node's:
+  - a cron stop (`expectedCronGeneration`);
+  - a stop while a Node generation runs, or while a send is claimed;
+  - a stop of a thread Node holds (see G6a).
+- **steer_generation.** A steer into a Go turn was already Go's (G4b).
+  A steer while no turn runs is a new turn, so it waits on
+  generate_response.
+- **generate_response.** Still Node's: Node runs `prepareTurn`, then
+  `begin`, then `turn_run`. G6b puts Go's plugin gate on the frame and
+  Node cross-checks it. Moving the entry itself is blocked on the
+  following (R7b5's list, which overlaps G7):
+  - **prepare in Go.** `prepareTurn` (server.ts ~24546) and
+    `prepareTurnRequest` (~25350) still run in Node. That covers the
+    user-row write, supersede, `activeGenerations.set`, the tool set and
+    `toolDefinitionTokens`. R7b4 moved their reads to Go, but not the
+    composed prepare.
+  - **The live turn.** The `BridgedTurn`, its AbortController and
+    `activeGenerations` are Node objects. `/turn/tool` executes off
+    `prepared.selectedTools`, the attempt loop reads `prepared`, and
+    `finalizeTurn` reads `bt.prepared`.
+  - **The hub.** Node holds the clients' presence, the
+    `generating_snapshot` and the broadcast fan-out (G7).
+
+### G6a: a stop with no generation is served in Go
+
+- **What it does** (`internal/threads/idlestop.go`). Node's
+  `stopGeneration` on a thread with no live generation is its reset path:
+  1. It writes `is_generating = 0`, only where it is set (with
+     `updated_at`).
+  2. It broadcasts `thread_generating {id, isGenerating: false, reason:
+     'reset'}`. Under postmortem/012 this is a state sync, not a turn end.
+
+  Go now serves exactly that when its registry holds nothing for the
+  thread (`genreg.Busy`: no generation of either owner and no claimed
+  send) and Node holds nothing that Go cannot see.
+- **Node-only state** goes to Go as plain frames on the bridge socket:
+  `{op:"stop_hold", threadId, held}`, plus a sync of every held thread at
+  connect. A thread is held in two cases:
+  - startup recovery is resuming its subagents (`startupSubagentResumes`,
+    which a stop aborts);
+  - a Go turn's finish tail is open (`GoTurnBridge.finalizingThreads`; the
+    stop lands after the finish's broadcasts).
+
+  Both maps are now a `NotifyingMap` (`electron/go-turn-entry.ts`). Go
+  forgets the holds when the bridge drops, and serves no idle stop until
+  Node's next sync.
+- **Ordering.** Before it decides, Go fences. Node has then handled
+  every frame Go sent before the stop, and any stop_hold Node sent in
+  answer is applied. Node's own generations (cron, channels, a background
+  resume) reach Go's registry through their `gen` frame, which Node sends
+  before its `thread_generating:true` broadcast on the same socket. The
+  broadcast itself goes through Node's `broadcastThreadSync`, as before,
+  so clients see the same frames in the same order.
+- **Tests:**
+  - `threads.TestIdleStopServedInGo` checks:
+    - unknown holds → Node;
+    - the write only where the flag is set;
+    - a fence before the broadcast;
+    - held, or a Node generation → Node;
+    - the kill switch.
+  - `threads.TestStopHoldsForgottenWhenBridgeDown`.
+  - Contract `TestCtG6IdleStop`:
+    - three cases: a stuck thread, the same thread again (now idle, no
+      write), and a thread whose turn just finished;
+    - two sockets record the raw frames (timestamps and ids normalized)
+      plus the row state;
+    - golden `idle-stop-g6.golden.txt`, recorded twice in node mode with
+      identical results;
+    - the log shows who served each stop.
+  - vitest `electron/go-turn-entry.test.ts`.
+- **Pitfall** (caught by the wide set, not the unit test). `Broadcast`'s
+  data must not be a `*jsonx.Object`. The envelope is a struct, which jsonx
+  hands to encoding/json, and that writes the Object as `{}`. Clients then
+  got `thread_generating` with empty data. The unit test now checks the
+  payload Node receives byte for byte.
+- **Sabotage.** Dropping `AND is_generating = 1` → go mode FAILs on the
+  golden (`again … updated_at written`).
+
+### G6b: the plugin gate, decided in Go and checked by Node
+
+- **Go.** For a claimed `generate_response`, Go reads G1's set
+  (`plugins.Set.TouchesTurn(model)`, wired as `Controls.PluginGate` in
+  `server.go`). The forwarded frame then carries `plugins: bool`.
+- **Node.** Node logs `[PluginGate] thread … : Go says no plugin takes
+  part | plugins may take part`. If Go says "no plugin" while Node's
+  `pluginManager` has an enabled plugin, Node adds `DISAGREES`.
+- **Status.** Nothing acts on the gate yet. This is the condition a
+  Node-free generate_response will check first. Unit test:
+  `threads.TestPluginGate`; vitest: `logPluginGate`.
+
+### G6 numbers
+
+Wide set on WSL (go ×3, go-proxy, kill = `ALMA_NODE_GEN_TURN_ENTRY=1`,
+owner), all green, DISAGREES 0:
+
+| mode | pass | idle stop Node / Go | gate none / some | turn_run | claims |
+| --- | --- | --- | --- | --- | --- |
+| base (go, before G6, mac2) | 90 + 1 env-red (G4c) | 5 / 0 | — | 259 | 545 |
+| go1 / go2 / go3 | 92 | 2–3 / 5–6 | 242 / 6 | 261 | 549 |
+| go-proxy | 91 (+1 skip) | 15 / 0 | — | 0 | 0 |
+| kill | 92 | 8 / 0 | 0 / 0 | 261 | 549 |
+| owner | 92 | 8 / 0 | 0 / 0 | 260 | 547 |
+
+Stops of a Go turn (`stop_go_turn`): 29 in every mode. The go_call routes
+are unchanged (rearview-node ~747, title/schedule ~246, turn/snapshot ~246).
+
+Why the split of idle stops varies (go 2–3 in Node): B23's second stop
+sometimes lands while the first stop's finish tail is open
+(finalizingThreads), which is held, so Node serves it.
+
+Node commit 8feb2902f (Bash shell selection) needs no Go port. The Bash
+tool runs in Node; Go's sandbox only passes SHELL through.

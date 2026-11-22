@@ -75,6 +75,10 @@ type Controls struct {
 	// PersonalMain (G4b) is the personal agent's main thread ("" for none);
 	// known=false when Go does not hold the agent Node runs.
 	PersonalMain func(ctx context.Context) (id string, known bool)
+	// PluginGate (G6b, idlestop.go's pluginGate) reports whether a plugin
+	// may take part in a turn on model (plugins.Set.TouchesTurn); nil = no
+	// answer.
+	PluginGate func(ctx context.Context, model string) bool
 }
 
 const controlTimeout = 15 * time.Second
@@ -183,7 +187,8 @@ func (s *Service) intercept(st *clientState, id string, msg []byte, cl claimRef)
 		return true
 	}
 	kind, f := controlOf(msg, cl.Decision)
-	if kind == "" || !s.ctl.Gen.GoOwned(f.Data.ThreadID) {
+	// G6a: a stop with no generation is served in Go too (idlestop.go).
+	if kind == "" || !(s.ctl.Gen.GoOwned(f.Data.ThreadID) || kind == "stop" && s.idleStop(f.Data.ThreadID)) {
 		st.qmu.Unlock()
 		return false
 	}
@@ -251,6 +256,9 @@ func (s *Service) serve(st *clientState, id string, q queued) serveResult {
 	}
 	turnID, ok := s.ctl.Gen.GoTurn(f.Data.ThreadID)
 	if !ok {
+		if kind == "stop" && s.idleStop(f.Data.ThreadID) && s.serveIdleStop(f.Data.ThreadID) {
+			return served
+		}
 		return notServed
 	}
 	var done bool
@@ -484,7 +492,7 @@ func (s *Service) forward(c *wshub.Client, id string, msg []byte, cl claimRef) {
 			log.Printf("[genctl] send %s on thread %s: waited %v for a Go write", cl.ID, cl.ThreadID, waited.Round(time.Millisecond))
 		}
 	}
-	env := envelope{Op: "message", ClientID: id, Payload: string(msg), ClaimID: cl.ID, Decision: cl.Decision, Gid: cl.Gid}
+	env := envelope{Op: "message", ClientID: id, Payload: string(msg), ClaimID: cl.ID, Decision: cl.Decision, Gid: cl.Gid, Plugins: s.pluginGate(msg, cl)}
 	if err := s.toNode(c, env); err != nil && cl.ID != "" {
 		s.ctl.Gen.Release(cl.ID, "not sent")
 	}

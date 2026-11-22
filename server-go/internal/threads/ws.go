@@ -131,6 +131,12 @@ type Service struct {
 	abortMu sync.Mutex
 	aborts  map[string]chan genAborted
 	calls   map[string]chan turnReply // lifecycle endgame F4 (turncall.go)
+
+	// G6a (idlestop.go): threads whose stop Node must run (stop_hold), known
+	// once Node's sync arrived.
+	holdMu     sync.Mutex
+	holds      map[string]bool
+	holdsKnown bool
 }
 
 // TurnRunner runs Go-driven turns. Both methods are called on the upstream
@@ -187,6 +193,7 @@ func New(upstream func() string, secret string, waitReady func(context.Context) 
 		// client reconnects and gets a fresh snapshot, as when Node
 		// itself restarts.
 		OnUpstreamDown: func() {
+			s.forgetStopHolds()
 			s.onBridgeDown()
 			s.Channel.CloseAll(websocket.StatusGoingAway, "")
 		},
@@ -230,6 +237,10 @@ type envelope struct {
 	Bodies map[string][]json.RawMessage `json:"bodies,omitempty"`
 	// B31 (contract tests only): a gen set Go holds before applying it.
 	CtHold bool `json:"ctHold,omitempty"`
+	// G6a: a stop_hold's state (idlestop.go).
+	Held *bool `json:"held,omitempty"`
+	// G6b: a claimed send's plugin gate (idlestop.go's pluginGate).
+	Plugins *bool `json:"plugins,omitempty"`
 }
 
 // supersededRef is the live Go turn a forwarded send superseded (B27).
@@ -339,6 +350,9 @@ func (s *Service) onUpstream(msg []byte) bool {
 	case "steer":
 		s.onSteer(env) // B28 (genmirror.go)
 		s.ack(env)
+		return true
+	case "stop_hold":
+		s.onStopHold(env) // G6a (idlestop.go)
 		return true
 	case "claim_end":
 		s.onClaimEnd(env) // B26 (genctl.go)
