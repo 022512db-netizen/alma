@@ -440,11 +440,61 @@ func (s *Service) ServeTitleSchedule(w http.ResponseWriter, r *http.Request) {
 	}
 	threadID, _ := in.Val("threadId").(string)
 	msgs, isList := in.Val("messages").([]any)
-	noFallback := in.Val("noFallback") == true
-	db, derr := s.db()
-	if s.Titles == nil || derr != nil || s.ThreadSync == nil || threadID == "" || !isList {
+	if !isList {
 		answer("fallback", "off")
 		return
+	}
+	if reason := s.scheduleTitle(r.Context(), threadID, msgs, raw, in.Val("noFallback") == true); reason != "" {
+		answer("fallback", reason)
+		return
+	}
+	answer("done", true)
+}
+
+// ScheduleCompletionTitle (G5a) is finalizeTurn's completion-pass
+// scheduleThreadTitleGeneration(threadId, freshMessages) for a Go turn:
+// the thread's rows as getMessagesByThreadId reads them. It answers ""
+// when the title is taken care of, else the reason Node's own scheduler
+// should run it (nothing changed).
+func (s *Service) ScheduleCompletionTitle(ctx context.Context, threadID string) string {
+	db, err := s.db()
+	if err != nil || threadID == "" {
+		return "off"
+	}
+	rows, err := db.QueryContext(ctx, `SELECT "message" FROM "chat_messages" WHERE "chat_messages"."thread_id" = ? ORDER BY "chat_messages"."timestamp" ASC`, threadID)
+	if err != nil {
+		return "read"
+	}
+	defer rows.Close()
+	msgs := []any{}
+	var raw []byte
+	for rows.Next() {
+		var text sql.NullString
+		if err := rows.Scan(&text); err != nil {
+			return "read"
+		}
+		// The stored text is JSON.stringify's: a lone surrogate is escaped
+		// there as it would be in Node's request body.
+		raw = append(raw, text.String...)
+		v, err := jsonx.Parse([]byte(text.String))
+		if err != nil {
+			return "body"
+		}
+		msgs = append(msgs, v)
+	}
+	if rows.Err() != nil {
+		return "read"
+	}
+	rows.Close()
+	return s.scheduleTitle(ctx, threadID, msgs, raw, false)
+}
+
+// scheduleTitle is scheduleThreadTitleGeneration's checks and hand-off:
+// "" = Go took it (or the checks stopped there), else the fallback reason.
+func (s *Service) scheduleTitle(ctx context.Context, threadID string, msgs []any, raw []byte, noFallback bool) string {
+	db, derr := s.db()
+	if s.Titles == nil || derr != nil || s.ThreadSync == nil || threadID == "" {
+		return "off"
 	}
 	t := s.Titles
 	t.mu.Lock()
@@ -452,41 +502,34 @@ func (s *Service) ServeTitleSchedule(w http.ResponseWriter, r *http.Request) {
 	t.init()
 
 	var cur *jsonx.Object
-	if err := readTx(r.Context(), db, func(tx dbtx) error {
+	if err := readTx(ctx, db, func(tx dbtx) error {
 		var err error
 		cur, err = threadsTable.One(tx, `WHERE "id" = ?`, threadID)
 		return err
 	}); err != nil {
-		answer("fallback", "thread")
-		return
+		return "thread"
 	}
 	if cur == nil || cur.Val("title") != "New Chat" {
-		answer("done", true)
-		return
+		return ""
 	}
 	if t.inFlight[threadID] {
 		if !noFallback {
 			t.fallbackRequested[threadID] = true
 		}
-		answer("done", true)
-		return
+		return ""
 	}
 	if t.attempts[threadID] >= 2 {
-		answer("done", true)
-		return
+		return ""
 	}
 	if loneSurrogate.Match(raw) {
-		answer("fallback", "surrogate")
-		return
+		return "surrogate"
 	}
-	job, err := t.prepareTitle(r.Context(), db, threadID, msgs, false)
+	job, err := t.prepareTitle(ctx, db, threadID, msgs, false)
 	if err != nil {
-		answer("fallback", "unported")
-		return
+		return "unported"
 	}
 	t.attempts[threadID]++
 	t.inFlight[threadID] = true
-	answer("done", true)
 
 	go func() {
 		ctx := context.Background()
@@ -529,6 +572,7 @@ func (s *Service) ServeTitleSchedule(w http.ResponseWriter, r *http.Request) {
 			delete(t.attempts, threadID)
 		}
 	}()
+	return ""
 }
 
 // regenerateTitle is POST /api/threads/:id/regenerate-title.

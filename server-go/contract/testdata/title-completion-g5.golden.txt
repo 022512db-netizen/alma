@@ -1,0 +1,10 @@
+event: title_generating {"id":"TID","isGeneratingTitle":true}
+event: title_generating {"id":"TID","isGeneratingTitle":false}
+event: title_generating {"id":"TID","isGeneratingTitle":true}
+event: title_generated {"id":"TID","isGeneratingTitle":false,"title":"Done TAG"}
+title: Done TAG
+title requests: 2
+prompt: Generate a concise title for this conversation:\n\nuser: plan the trip for TAG
+x-session-id: TID
+prompt: Generate a concise title for this conversation:\n\nuser: plan the trip for TAG\n\nassistant: Reply TAG
+x-session-id: TID

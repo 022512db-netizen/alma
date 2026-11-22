@@ -28,6 +28,9 @@ export function useGoCallFrame(send: GoCallFrameSender | null): void {
 export async function goBridgeFetch(path: string, body: string, http: () => Promise<Response>): Promise<Response> {
     const framed = sender?.(path, body) ?? null;
     if (!framed) return http();
+    // Lifecycle endgame: a framed call is no HTTP request, so the node→go trace
+    // (server.ts setupMiddleware) does not see it (ALMA_GO_BRIDGE_TRACE=1 only).
+    if (process.env.ALMA_GO_BRIDGE_TRACE === '1') console.log(`[GoBridge] go_call ${path}`);
     const answer = await framed;
     if (answer.status === 404) return http();
     return new Response(answer.body, { status: answer.status, headers: { 'Content-Type': 'application/json' } });

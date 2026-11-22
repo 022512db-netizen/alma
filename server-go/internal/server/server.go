@@ -570,6 +570,27 @@ func New(cfg Config) *Server {
 			}
 			return s.Archive.ArchiveThread
 		}
+		// G5a: a Go turn's completion-pass title goes to the Go title
+		// service; what it cannot run, Node's own scheduler runs.
+		tr.Title = func() func(context.Context, string) {
+			if s.titles == nil {
+				return nil
+			}
+			return func(ctx context.Context, threadID string) {
+				s.openDB()
+				reason := s.titles.ScheduleCompletionTitle(ctx, threadID)
+				if reason == "" {
+					return
+				}
+				log.Printf("[TitleGen] thread %s: completion pass to Node (%s)", threadID, reason)
+				body := jsonx.NewObject()
+				body.Set("op", "title-node")
+				body.Set("threadId", threadID)
+				if _, err := s.Bridge.ThreadsRT(ctx, body); err != nil {
+					log.Printf("[TitleGen] thread %s: Node's completion pass failed: %v", threadID, err)
+				}
+			}
+		}
 		s.Threads.Turns = tr
 		if s.goTurns && hasEnv(cfg.Child.Env, subagentEnv) {
 			s.subagents = tr

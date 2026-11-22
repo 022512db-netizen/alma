@@ -678,6 +678,9 @@ type TurnOutcome struct {
 	// usage after it; the finish answers them (TurnFinishResponse.Completed,
 	// ContextUsage).
 	CompletedByGo bool `json:"completedByGo,omitempty"`
+	// TitleByGo (G5a): the Go turn runs finalizeTurn's completion-pass title
+	// schedule itself when the finish answers TitleDue.
+	TitleByGo bool `json:"titleByGo,omitempty"`
 }
 
 // TurnError is a failed attempt as Node's error path classifies it.
@@ -886,6 +889,10 @@ type TurnFinishResponse struct {
 	// Lifecycle slice D4 (ErrorEndByGo, with EndState): finalizeTurnError's
 	// generation_error payload (none: an abort).
 	GenerationError json.RawMessage `json:"generationError,omitempty"`
+	// G5a (TitleByGo): finalizeTurn reached its completion-pass title
+	// schedule and left it to Go (Node had no title hand-off of the thread
+	// in flight).
+	TitleDue bool `json:"titleDue,omitempty"`
 }
 
 // TurnContextUsage is finalizeTurn's context_usage_update payload and, when

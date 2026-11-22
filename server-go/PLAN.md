@@ -16488,3 +16488,80 @@ mode on mac1 and on WSL.
   bare error. G8 is off under OWNER; 9 owner runs of that test (alone,
   after TestCtSettingsWsG8, after TestCtPlugins; base and G8 alike) and
   two more of the full set were green: a G1 flake, not chased here.
+
+## G5: finalizeTurn's side effects for a Go turn (2026-11-22, Node 52b67d3d2)
+
+What finalizeTurn (server.ts ~27053) still did in Node at the end of a Go
+turn, after F4 (the finish push), D2/D3 (end state, completion) and B54
+(archive): the completion-pass title, `fireBackgroundReplyNotification`
+(desktop toast + phone push), the memory summary, the suggestions, the end
+resources, the skill extraction and the `chat.message.didReceive` hook.
+`indexInsertedMessage` for a Go turn's rows was Go's already (finalizeByGo +
+row-reindex, S4a's user save, the threads-rt `index-messages` op only for a
+row Go could not index). Split as asked: G5a (title, index), G5b
+(notifications, push), G5c (memory, suggestions, skills).
+
+### G5a: the completion-pass title is scheduled by Go (2026-11-22, Node 52b67d3d2)
+
+- **Before**: finalizeTurn called `scheduleThreadTitleGeneration(threadId,
+  freshMessages)`; with Go titles on (S4c) that was Node's per-thread chain
+  and a go_call frame to `/__alma_go/title/schedule` carrying every row of
+  the thread.
+- **Now**: a Go turn's outcome says `titleByGo` (the Go title service is on,
+  G5 not switched off). finalizeTurn, where it made the call, sets
+  `outcome.titleByGo.due` instead — unless a title hand-off of the thread is
+  still in flight in Node (`threadTitleGoChain` has it: the user-message
+  pass, which the completion pass must follow; or Node's own generation),
+  where it keeps the old call. The finish answers `titleDue` (every answer
+  after finalize ran: adopted and retried turns too, as Node's call came
+  before a rethrow). Go (`turns/title.go` `finishTitle`, after the end state
+  and the archive report) runs `threadshttp.ScheduleCompletionTitle`: the
+  thread's rows read as `getMessagesByThreadId` does (`ORDER BY timestamp
+  ASC`), the surrogate check on the stored JSON text, then the same core as
+  the go_call (`scheduleTitle`: New Chat, in-flight / fallback request,
+  attempts, prepareTitle). A fallback reason (a title Go's code cannot run)
+  goes to Node's `scheduleThreadTitleGenerationInNode` over threads-rt op
+  `title-node`, as Node's own fallback did.
+- **Trace**: `goBridgeFetch` logs `[GoBridge] go_call <path>` under
+  `ALMA_GO_BRIDGE_TRACE=1` (framed calls were not counted before).
+- **Index**: nothing to move — see the counts below.
+- **Kill switch**: `ALMA_NODE_GEN_FINALIZE=1` (implied by
+  `ALMA_NODE_GEN_OWNER=1` and `ALMA_NODE_GEN_REGISTRY=1`); also off with
+  `ALMA_NODE_TITLE=1` (no Go title service).
+- **Tests**: `TestCtTitleCompletionG5` (golden
+  `title-completion-g5.golden.txt`, recorded twice in node mode, identical;
+  go byte-identical): the user-message pass fails (400, no fallback), the
+  reply is gated on its `title_generating false`, the completion pass names
+  the thread from the whole turn; the golden keeps the four title
+  broadcasts, the stored title and both prompts. In go mode the log must
+  show `title scheduled in Go` once for the thread, and no fallback to Node.
+  Sabotage (finishTitle acting only when the finish did *not* say
+  titleDue): the go run fails waiting 30 s for `title_generated`.
+- **Wide set** (mac2, `ALMA_GO_BRIDGE_TRACE=1`, Gen/Turn/Steer/Goal/Cron/
+  Retry/Stop/Supersede/Delete/BgResume/ToolContext/Lifecycle/Search/Task/
+  Subagent/Title): go ×3 90/90, go-proxy 89/89, kill switch 90/90, OWNER
+  90/90, DISAGREES 0 everywhere. Bridge counts (before = kill switch, after
+  = go): go_call `title/schedule` 451 → 242 (the 209 completion passes now
+  `title scheduled in Go`, none falling back to Node), go_call total 1437 →
+  1226; `[GoBridge] call` (Go→Node) 474 → 474-476, unchanged: the title
+  needs no new call. Index: no `index-messages` op in either run — Go's
+  rows are indexed by Go already.
+
+### G5b / G5c: not ported yet (status 2026-11-22)
+
+- **G5b notifications + mobile push**: `fireBackgroundReplyNotification`
+  needs Electron's focused window (`focusedWindowShowsThread`), the
+  Notification API and `powerMonitor` idle time (`userIsAtDesk`), the
+  channel mappings and the personal agent (`repeatOf`, `ownsNotification`);
+  the phone push goes through `MobilePushService`, which sends frames on
+  Node's relay connection (no Go sender). Plan: Go computes the preview
+  (overview / first paragraph, 110 chars) and the title, asks Node one
+  threads-rt `notify` op with them (desktop toast and at-desk check stay in
+  Electron), and a later step moves `mobilePush.notify` once Go holds the
+  relay socket; the contract test sends to a fake relay endpoint only.
+- **G5c memory / suggestions / end resources / skills / didReceive hook**:
+  each is an LLM pipeline (summarizeAndStoreMemories with embeddings and
+  the memory store, generateSuggestionsWithToolModel, extractEndResources,
+  analyzeAndExtractSkill with the skill writer) or a plugin hook, with no Go
+  counterpart; each needs its own port and mockllm goldens. They stay in
+  Node's finalizeTurn under `ALMA_NODE_GEN_FINALIZE`'s scope until then.

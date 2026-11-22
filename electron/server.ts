@@ -18863,6 +18863,14 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         ensureThreadBriefEnabledAt();
                         return res.json({ ok: true });
                     }
+                    // G5a: a Go turn's completion-pass title Go's title code
+                    // cannot run (its fallback): Node's own scheduler, on the
+                    // rows finalizeTurn would have read.
+                    case 'title-node': {
+                        const messages = databaseService.getMessagesByThreadId(threadId).map(m => m.message);
+                        this.scheduleThreadTitleGenerationInNode(threadId, messages);
+                        return res.json({ ok: true });
+                    }
                     // go-bridge(recipes): a turn end's recipe evaluation the Go
                     // server cannot reproduce exactly (a read that repairs, a
                     // value Node would coerce): the timer's body, run here.
@@ -27442,7 +27450,15 @@ ${memoryList}`;
         const postGenerationMessageId = messageStorageId;
 
         if (!turn.capturedStreamError) {
-            this.scheduleThreadTitleGeneration(threadId, freshMessages);
+            // G5a: a Go turn schedules it from the stored rows once the finish
+            // answers — unless a hand-off of this thread is still in flight here
+            // (the user-message pass's chain, or Node's own generation), which
+            // the completion pass must follow.
+            if (outcome.titleByGo && goTitleOn() && !this.threadTitleGoChain.has(threadId) && !this.threadTitleGenerationInFlight.has(threadId)) {
+                outcome.titleByGo.due = true;
+            } else {
+                this.scheduleThreadTitleGeneration(threadId, freshMessages);
+            }
         }
 
         // === CONTEXT USAGE: Broadcast current context usage and check for overflow ===

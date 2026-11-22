@@ -391,6 +391,12 @@ export interface StreamTurnOutcome {
     /** go-bridge(turn-finish): the Go turn reports its end to the Go thread archiver itself. */
     archiveByGo?: boolean;
     /**
+     * G5a: the Go turn schedules finalizeTurn's completion-pass title itself
+     * (server-go/internal/turns/title.go). finalizeTurn sets `due` instead of
+     * scheduling it when Node has no title hand-off of the thread in flight.
+     */
+    titleByGo?: { due: boolean };
+    /**
      * go-bridge(turn-trace): the Go turn finalized its own trace op
      * (server-go/internal/turns/trace.go) and computed turnEndReason (the last
      * step's rawFinishReason, else the trace's live reason; turnEndReasonTraced

@@ -103,6 +103,10 @@ type Runner struct {
 	// ArchiveThread (the archiver group on): a finished turn reports to it
 	// instead of finalizeTurn's POST to /__alma_go/archive-node.
 	Archive func() func(threadID string)
+	// Title (G5a, title.go), when it returns non-nil, schedules a thread's
+	// completion-pass title in Go (the Go title service's
+	// ScheduleCompletionTitle, its fallback asked of Node).
+	Title func() func(ctx context.Context, threadID string)
 	// OnEnd (B24) runs when a turn's runner returns, after TurnFinish.
 	OnEnd func(threadID, turnID string)
 	// SteerQueue (B28), when set, is the registry's steering queue for a
@@ -861,6 +865,8 @@ func (t *turn) run() {
 		req.CapturedError = capturedErr
 		outcome.UsageRecordByGo = usageRecordInGo() && t.r.DB != nil && t.r.DB() != nil
 		outcome.ArchiveByGo = t.r.archiver() != nil
+		// G5a (title.go).
+		outcome.TitleByGo = t.r.titler() != nil
 		// Lifecycle slice D2 (endstate.go).
 		outcome.EndStateByGo = t.endStateByGo()
 		// Lifecycle slice D3 (endstate.go).
@@ -899,6 +905,7 @@ func (t *turn) run() {
 	}
 	t.finishUsageRecord(outcome, resp, err)
 	t.finishArchive(outcome, resp, err)
+	t.finishTitle(outcome, resp, err)
 	switch {
 	case err != nil:
 		log.Printf("[turns] go turn %s: finish failed: %v", p.TurnID, err)

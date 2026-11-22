@@ -433,6 +433,8 @@ interface BridgedTurn {
     prepared: PreparedTurnRequest;
     /** The controller registered for this turn (turn.abortController may be replaced later only by Node's retry shell). */
     controller: AbortController;
+    /** G5a: finalizeTurn left the completion-pass title to Go (the finish answers titleDue). */
+    titleDue?: boolean;
     aborted: boolean;
     approvalDecisions: Map<string, Record<string, unknown>>;
     /** Date.now() - performance.now() at prepare: converts Go's epoch timestamps into finalizeTurn's performance.now() base. */
@@ -911,6 +913,7 @@ export function deserializeOutcome(raw: Record<string, unknown>, perfOffsetMs: n
         cacheWriteInputTokens: typeof raw.cacheWriteInputTokens === 'number' ? raw.cacheWriteInputTokens : undefined,
         ...(raw.usageRecordByGo === true ? { usageRecordByGo: true } : {}),
         ...(raw.archiveByGo === true ? { archiveByGo: true } : {}),
+        ...(raw.titleByGo === true ? { titleByGo: { due: false } } : {}),
         ...(raw.finalizeByGo && typeof raw.finalizeByGo === 'object'
             ? { finalizeByGo: { written: (raw.finalizeByGo as Record<string, unknown>).written === true } }
             : {}),
@@ -1967,7 +1970,11 @@ export class GoTurnBridge {
         // tail is Node's (finishTurn drops the turn, so no stop gate would ask).
         if (this.host.stopGate && isRecord(body.outcome) && isRecord(body.outcome.finalizeByGo) && !bt.endFinalizing) this.openFinishTail(bt);
         try {
-            return await this.finishTurn(bt, body);
+            const answer = await this.finishTurn(bt, body);
+            // G5a: every answer after finalizeTurn ran (an adopted or retried turn's too).
+            if (bt.titleDue && isRecord(answer.body)) answer.body.titleDue = true;
+            bt.titleDue = false;
+            return answer;
         } finally {
             // A stop the finalize window deferred lands now, as one just after the finish
             // (lifecycle slice D2: after Go's end state, when Go writes it).
@@ -2161,6 +2168,8 @@ export class GoTurnBridge {
                 failure = error;
                 failed = true;
             }
+            // G5a: scheduled before anything finalize threw after it, as Node's call was.
+            if (outcome.titleByGo?.due) bt.titleDue = true;
             // A turn another generation took over, or a finalize that threw: Node
             // broadcasts what it built, where finalizeTurn would have.
             if (endDeferred) completion = outcome.completedByGo;
