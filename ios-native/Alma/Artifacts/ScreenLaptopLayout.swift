@@ -436,6 +436,9 @@ struct ScreenLaptopLayout<Screen: View>: View {
     /// The room the stage lays its picture out in, kept as ScreenStage
     /// keeps it: a keyboard bar taking the bottom doesn't move the picture.
     @State private var steady: CGSize = .zero
+    /// The bottom of the page's safe area (global): above the keyboard
+    /// bar, and above the keyboard when it is up.
+    @State private var visibleBottom: CGFloat?
 
     var body: some View {
         GeometryReader { g in
@@ -443,7 +446,8 @@ struct ScreenLaptopLayout<Screen: View>: View {
             let split = ScreenLaptopSplit.make(height: g.size.height,
                                                divisions: ScreenLaptopPosture.divisions(in: g),
                                                middle: global.maxY / 2 - global.minY)
-            let fullRoom = CGSize(width: g.size.width, height: max(0, g.size.height - g.safeAreaInsets.bottom))
+            let fullRoom = CGSize(width: g.size.width, height: Self.fullRoomHeight(
+                size: g.size.height, bottomInset: g.safeAreaInsets.bottom, top: global.minY, visibleBottom: visibleBottom))
             let lidRoom = CGSize(width: g.size.width, height: split.top)
             let room = folded ? lidRoom : fullRoom
             let follows = folded || deckShown
@@ -476,6 +480,7 @@ struct ScreenLaptopLayout<Screen: View>: View {
             .frame(width: g.size.width, height: g.size.height, alignment: .top)
             .onChange(of: room, initial: true) { _, now in
                 if follows || steady.width != now.width || now.height > steady.height { steady = now }
+                Log.view.info("screen full room: \(StillVideoView.text(now)) in \(StillVideoView.text(g.size)) at y \(String(format: "%.1f", global.minY)) visible to \(visibleBottom.map { String(format: "%.1f", $0) } ?? "-") insets top \(String(format: "%.1f", g.safeAreaInsets.top)) bottom \(String(format: "%.1f", g.safeAreaInsets.bottom))\(folded ? " folded" : "")")
             }
             .onChange(of: rooms, initial: true) { _, now in onRooms(now) }
             .onChange(of: g.safeAreaInsets.bottom, initial: true) { _, inset in if folded { deckInset = inset } }
@@ -484,6 +489,12 @@ struct ScreenLaptopLayout<Screen: View>: View {
         // The deck reaches the bottom edge and keeps its keys clear of the
         // home indicator itself; the screen's middle is the window's.
         .ignoresSafeArea(.container, edges: .bottom)
+        // Where the page's safe area ends: above the keyboard bar and the
+        // keyboard, whatever the reader above makes of them.
+        .background {
+            Color.clear
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { visibleBottom = $0 }
+        }
         .onChange(of: folded, initial: true) { _, now in
             if now {
                 live.claimKeyboard(owner)
@@ -496,6 +507,21 @@ struct ScreenLaptopLayout<Screen: View>: View {
     }
 
     private var aspect: CGFloat { ScreenStage.aspect(of: live) }
+
+    /// How tall the picture's room is, unfolded: the reader's height less
+    /// its bottom inset, and never less than the page's safe area reaches.
+    /// With the keyboard up, the reader (out of the keyboard's way) already
+    /// stops at the keyboard, yet its bottom inset still counts the
+    /// keyboard, so it came off twice: an iPad keyboard 518 tall over a
+    /// reader 432 tall left the picture a room 0 tall, and the page went
+    /// black above the keys until the keyboard went down (Discord: Crispin,
+    /// iPad, full screen).
+    nonisolated static func fullRoomHeight(size: CGFloat, bottomInset: CGFloat, top: CGFloat,
+                                           visibleBottom: CGFloat?) -> CGFloat {
+        let own = max(0, size - bottomInset)
+        guard let visibleBottom else { return own }
+        return min(size, max(own, visibleBottom - top))
+    }
 
     /// The picture in a room the stage fills, as the stage lays it out
     /// (`steady` its kept room): in the room's space.

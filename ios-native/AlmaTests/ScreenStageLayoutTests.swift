@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 @testable import Alma
 import WebRTC
 
@@ -21,6 +22,34 @@ final class ScreenStageLayoutTests: XCTestCase {
         XCTAssertLessThan(l.covered, l.viewport.height, "some of the picture stays above the keyboard")
         XCTAssertEqual(l.top, 0, accuracy: 0.01)
         XCTAssertEqual(l.covered, 37.5, accuracy: 0.01)
+    }
+
+    /// The full page on Crispin's 12.9" iPad in landscape: the page's
+    /// reader starts 74 down and stops at the keyboard's top (506), 432
+    /// tall, yet its bottom inset still says 518, the keyboard. Taken off
+    /// again, that left the picture a room 0 tall: black above the keys
+    /// until the keyboard went down. The room is what the page's safe area
+    /// leaves above the keyboard bar.
+    func testFullPageRoomIsWhatTheKeyboardLeavesNotZero() {
+        let h = ScreenLaptopLayout<EmptyView>.fullRoomHeight(size: 432, bottomInset: 518, top: 74, visibleBottom: 506 - 92)
+        XCTAssertEqual(h, 506 - 92 - 74, accuracy: 0.01)
+        // The stage lays the picture out in the room it had (950) and lifts
+        // it into this one: its top shows, the keyboard covers the rest.
+        let steady = CGSize(width: 1366, height: 950)
+        let l = ScreenStage.layout(1512 / 982, room: CGSize(width: 1366, height: h), steady: steady, scale: 1)
+        XCTAssertEqual(l.top, 0, accuracy: 0.01)
+        XCTAssertEqual(l.viewport.height - l.covered, h, accuracy: 0.01, "the room above the keyboard shows picture")
+        // The iPad in portrait in the simulator: 889 tall, inset 403.
+        XCTAssertEqual(ScreenLaptopLayout<EmptyView>.fullRoomHeight(size: 889, bottomInset: 403, top: 74, visibleBottom: 871), 797, accuracy: 0.01)
+    }
+
+    /// Without the keyboard the room keeps the whole page: the keyboard
+    /// bar sits over the black band below the picture and doesn't move it.
+    func testFullPageRoomWithoutTheKeyboardIsTheWholePage() {
+        XCTAssertEqual(ScreenLaptopLayout<EmptyView>.fullRoomHeight(size: 1292, bottomInset: 0, top: 74, visibleBottom: 1254), 1292)
+        XCTAssertEqual(ScreenLaptopLayout<EmptyView>.fullRoomHeight(size: 1292, bottomInset: 20, top: 74, visibleBottom: nil), 1272)
+        // A reader whose inset is honest is never cut further.
+        XCTAssertEqual(ScreenLaptopLayout<EmptyView>.fullRoomHeight(size: 889, bottomInset: 0, top: 74, visibleBottom: 871), 889)
     }
 
     func testPictureMovesOnlyAsFarAsTheKeyboardReaches() {
