@@ -12,3 +12,13 @@ export function webviewHost(w: unknown = typeof window !== 'undefined' ? window 
     if (win.__almaIOSShimInstalled) return 'remote-window';
     return 'electron';
 }
+
+// In the remote-computer window, a page opens through the remote computer:
+// the native window opens this link (ho_remote_net.go, hoNetTarget) in a
+// window whose connections go out from the host, so the host's LAN and
+// intranet pages load too. .invalid never resolves anywhere else.
+export const REMOTE_NETWORK_OPEN_HOST = 'remote-network.alma.invalid';
+
+export function remoteNetworkLink(url: string): string {
+    return `https://${REMOTE_NETWORK_OPEN_HOST}/?u=${encodeURIComponent(url)}`;
+}

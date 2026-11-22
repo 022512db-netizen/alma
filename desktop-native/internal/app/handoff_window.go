@@ -210,6 +210,12 @@ func (a *App) hoCreate(p hoPairing, rules *mygo.ContentRules, done func(err erro
 		// computer's browser, as a link in this computer's chat does (the
 		// page's in-app browser has no <webview> to show it: Discord:
 		// _hyvex_a).
+		// Its link to browse through the host opens a window whose
+		// pages go out from the host (ho_remote_net.go).
+		if page, ok := hoNetTarget(r); ok {
+			a.hoOpenThroughHost(p, page)
+			return nil
+		}
 		if hoOpensOutside(r) {
 			go func() { _ = mygo.Shell.OpenExternal(r.URL) }()
 		}

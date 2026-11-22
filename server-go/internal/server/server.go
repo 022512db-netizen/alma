@@ -83,6 +83,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/modelcaps"
 	"github.com/yetone/alma/server-go/internal/mood"
 	"github.com/yetone/alma/server-go/internal/msgindex"
+	"github.com/yetone/alma/server-go/internal/nettunnel"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/nodechild"
 	"github.com/yetone/alma/server-go/internal/people"
@@ -1872,6 +1873,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				s.herdrRem.ServeWS(w, r, p, s.revoked(r.Context(), r.Header))
 				return
 			}
+		}
+		// A desktop connected from elsewhere browses through this
+		// computer's network (nettunnel).
+		if terminal.Pathname(r.RequestURI) == nettunnel.Path {
+			nettunnel.Serve(w, r, s.revoked(r.Context(), r.Header))
+			return
 		}
 		if rt := s.Registry.LookupWS(r); rt != nil {
 			if isPhoneRequest(r.Header) {
