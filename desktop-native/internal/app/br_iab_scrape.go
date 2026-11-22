@@ -71,12 +71,10 @@ func (a *App) brIabScrape(body map[string]any) (int, any) {
 	}
 
 	var sess *mygo.Session
-	if !a.brIabUI(func() { sess = a.brScrapeSession(runtime.GOOS) }) || sess == nil {
+	if !a.brIabUI(func() { sess = a.bpSession("") }) || sess == nil {
 		return brIabFail(errors.New("The app did not answer in time."))
 	}
-	if sess != mygo.DefaultSession() {
-		x3SessionProxy(sess) // x3_webproxy.go: Settings → Network's proxy
-	}
+	x3SessionProxy(sess) // x3_webproxy.go: Settings → Network's proxy
 	v, err := a.win.NewWebView(mygo.WebViewOptions{
 		BackgroundColor: "#ffffff",
 		Page: mygo.PageOptions{
@@ -140,18 +138,4 @@ func brScrapeEval(ctx context.Context, pg *mygo.Page, js string) (any, error) {
 		return nil, errors.New(ee.Message)
 	}
 	return v, err
-}
-
-// brScrapeSession is the session the scrape's view is made in: the in-app
-// browser's. On Linux, only when a tab of the browser opened that session
-// this run; else the default one. Opening a persistent session there makes
-// WebKit reach for a network process of its own, and when that fails WebKit
-// aborts the app (alma-releases#548: Ubuntu 26.04, WebKitGTK 2.52, every
-// relaunch dead half a minute in, when the first web search opened it). A
-// search the app runs by itself must not be what opens it. UI thread.
-func (a *App) brScrapeSession(goos string) *mygo.Session {
-	if goos == "linux" && !a.bpS().opened[""] {
-		return mygo.DefaultSession()
-	}
-	return a.bpSession("")
 }

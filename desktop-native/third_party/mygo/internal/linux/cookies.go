@@ -81,6 +81,9 @@ func bindCookies() {
 
 var cookiesOnce sync.Once
 
+// persistDefaultCookies is persistCookies, which a test replaces.
+var persistDefaultCookies = persistCookies
+
 // persistCookies keeps the cookies of the default web context in
 // cookies.sqlite of the app's user data directory, as macOS and Windows
 // keep theirs: WebKitGTK keeps them in memory unless told where to store

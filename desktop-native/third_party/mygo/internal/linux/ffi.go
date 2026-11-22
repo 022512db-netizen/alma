@@ -870,10 +870,17 @@ var (
 // did not load. Windows that show Content need GTK alone: an app whose
 // windows all do never loads them, which saves it some 75 libraries, 7 MB
 // and 20 ms of startup.
+//
+// Any goroutine may ask (WebViewAvailable), but only the main thread makes
+// WebKit objects: loading binds symbols, and the default context's cookie
+// store (persistCookies) waits for the first call there. WebKit made on
+// another thread takes that thread for its main one, and the next call
+// from the real one fails a RELEASE_ASSERT, which release builds turn into
+// a bare abort() with nothing printed (alma-releases#548).
 func webKit() error {
 	webKitOnce.Do(func() { errWebKit = loadWebKit() })
-	if errWebKit == nil && theBackend != nil {
-		cookiesOnce.Do(persistCookies)
+	if errWebKit == nil && theBackend != nil && theBackend.IsMainThread() {
+		cookiesOnce.Do(persistDefaultCookies)
 	}
 	return errWebKit
 }

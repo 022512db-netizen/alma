@@ -107,9 +107,6 @@ type bpState struct {
 	fcNear        bool
 
 	sessions map[string]*mygo.Session
-	// opened are the environments whose session a tab's view was made
-	// with this run: their store is open (br_iab_scrape.go).
-	opened map[string]bool
 
 	menu     *bpMenu
 	menuLast bpMenu
@@ -547,11 +544,6 @@ func (a *App) bpEnsureView(w *bpWs, t *bpTab) {
 				return
 			}
 			t.view, t.viewEnv = v, env
-			if s := a.bpS(); s.opened == nil {
-				s.opened = map[string]bool{env: true}
-			} else {
-				s.opened[env] = true
-			}
 			x3ProxyAuth(v.Page()) // x3_webproxy.go: setupProxyAuth
 			a.bpWire(w, t)
 			a.bpLoad(t, u)
