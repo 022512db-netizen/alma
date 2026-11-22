@@ -130,7 +130,7 @@ func TestNativeWorkspaceFiles(t *testing.T) {
 	if s := jsjson.MarshalString(ed); s != osPaths(`{"file_path":"sub/f.txt","replacements":1,"changed":true,"preview":"héllo\nthere","start_line":2}`, "sub/f.txt") {
 		t.Errorf("edit: %s", s)
 	}
-	if _, err := w.read(jsjson.Obj("file_path", "missing.txt")); err != errNativeFallback {
+	if _, err := w.read(jsjson.Obj("file_path", "missing.txt")); err == nil || err.Error() != "File does not exist." {
 		t.Errorf("missing file: %v", err)
 	}
 	os.WriteFile(filepath.Join(root, "bin.txt"), []byte{0xff, 0xfe}, 0o644)

@@ -17,6 +17,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
+	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
@@ -511,6 +513,19 @@ func (w *nativeWorkspace) read(in *jsjson.Object) (any, error) {
 	resolved, err := w.resolve(fp)
 	if err != nil {
 		return nil, err
+	}
+	if w.remote == nil {
+		// assertFileExists (and the archive branch's stat) runs before the
+		// extension routing: a missing path is the tool's own error, and a
+		// directory outside the archives is "Target path is not a file.".
+		// Any other stat error stays with Node, which rethrows it.
+		st, err := os.Stat(resolved)
+		switch {
+		case err != nil && errors.Is(err, fs.ErrNotExist):
+			return nil, &nativeToolError{Msg: "File does not exist."}
+		case err == nil && st.IsDir() && !remoteReadsLocalArchive(fp):
+			return nil, &nativeToolError{Msg: "Target path is not a file."}
+		}
 	}
 	if readImageExts[strings.ToLower(nodeExtname(resolved))] {
 		return nil, errNativeFallback
