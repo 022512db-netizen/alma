@@ -1,0 +1,72 @@
+// The skill that tells an agent running in a herdr pane how to hand the
+// user a file: `alma send file`, which the herdr chat in Alma (desktop and
+// phone) shows as a file card. Without it agents print a path, or mail
+// the file. Alma writes it into each agent's skills folder on this
+// computer and keeps it up to date; a copy the user changed (the marker
+// line gone) is left alone.
+
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
+export const SEND_SKILL_NAME = 'alma-send-file';
+const MARKER = '<!-- alma-managed-skill: Alma keeps this file up to date. Edit a copy under another name to keep your changes. -->';
+
+export const SEND_SKILL = `---
+name: ${SEND_SKILL_NAME}
+description: "Send a file to the user in the Alma chat when you run inside a Herdr pane (HERDR_ENV, HERDR_PANE_ID or HC_TERMINAL_ID is set). Use it whenever the user asks you to send, share, give or show them a file, or when you made something for them to have: a PDF, document, spreadsheet, slide deck, image, archive, audio or video. The file shows in their chat as a card they can open, on their computer or their phone. Never email the file, upload it somewhere, or only print its path instead."
+allowed-tools:
+  - Bash
+---
+${MARKER}
+
+# Send a file to the user
+
+You run in a Herdr pane, and the user follows your conversation in Alma's
+chat, on this computer or on their phone. To hand them a file, run:
+
+\`\`\`bash
+alma send file "/absolute/path/to/report.pdf" "optional caption"
+\`\`\`
+
+- Use the file's absolute path, quoted. Any file type works; pictures can
+  go with \`alma send photo\`, which shows the picture itself.
+- Send each file with its own command. Afterwards, tell the user in a line
+  what you sent; there is no need to repeat the path.
+- If \`alma\` is not found, run \`~/.local/bin/alma\` instead.
+- Do not mail the file, upload it to a file host, or open it in Finder to
+  deliver it: \`alma send file\` is how the user receives files here.
+`;
+
+/** The skills folders of the agents installed here (only those whose own folder exists). */
+export function agentSkillDirs(home = os.homedir(), env: NodeJS.ProcessEnv = process.env): string[] {
+    const dirs: string[] = [];
+    const add = (agentDir: string, ...sub: string[]) => {
+        if (fs.existsSync(agentDir)) dirs.push(path.join(agentDir, ...sub));
+    };
+    add(env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), 'skills');
+    add(env.CODEX_HOME || path.join(home, '.codex'), 'skills');
+    add(path.join(home, '.agents'), 'skills');
+    add(path.join(home, '.pi', 'agent'), 'skills');
+    add(path.join(home, '.omp', 'agent'), 'skills');
+    return dirs;
+}
+
+/** Writes the skill into each folder where it is missing or out of date; returns the files written. */
+export function installSendSkill(dirs = agentSkillDirs()): string[] {
+    const written: string[] = [];
+    for (const dir of dirs) {
+        const file = path.join(dir, SEND_SKILL_NAME, 'SKILL.md');
+        try {
+            const cur = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+            if (cur === SEND_SKILL) continue;
+            if (cur !== null && !cur.includes(MARKER)) continue; // the user's own now
+            fs.mkdirSync(path.dirname(file), { recursive: true });
+            fs.writeFileSync(file, SEND_SKILL);
+            written.push(file);
+        } catch {
+            // a folder we may not write: the agent goes without
+        }
+    }
+    return written;
+}

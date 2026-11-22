@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
 
 // TestHdcReplyFiles: the files a reply hands over are the deliverables it
@@ -53,5 +55,34 @@ func TestHdcReplyFiles(t *testing.T) {
 	linked, _ := hdcLinkFilePaths("`"+pdf+"`", cwd, "")
 	if linked == "`"+pdf+"`" {
 		t.Errorf("a path with spaces in code is not linked: %q", linked)
+	}
+}
+
+// TestHdcSentFiles: the files `alma send` gave the user, read from the
+// shell call as the agent wrote it.
+func TestHdcSentFiles(t *testing.T) {
+	call := func(cmd string) *herdr.ToolCall {
+		return &herdr.ToolCall{Name: "Bash", Done: true, Input: map[string]any{"command": cmd}}
+	}
+	cases := []struct {
+		cmd  string
+		want []string
+	}{
+		{`alma send file "/Users/me/out/Magpie 赞助合作方案 2026（11 月版）.pdf" "更新后的版本"`, []string{"/Users/me/out/Magpie 赞助合作方案 2026（11 月版）.pdf"}},
+		{`cd /tmp && ~/.local/bin/alma send photo '/tmp/a b.png'; alma send file /tmp/x\ y.zip`, []string{"/tmp/a b.png", "/tmp/x y.zip"}},
+		{`alma send file --thread t1 /tmp/r.pdf`, []string{"/tmp/r.pdf"}},
+		{`alma send file report.pdf`, nil},
+		{`echo alma send file /tmp/r.pdf`, nil},
+		{`alma mail send /tmp/r.pdf`, nil},
+	}
+	for _, tc := range cases {
+		if got := hdcSentFiles(call(tc.cmd)); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: got %q, want %q", tc.cmd, got, tc.want)
+		}
+	}
+	failed := call(`alma send file /tmp/r.pdf`)
+	failed.IsError = true
+	if got := hdcSentFiles(failed); got != nil {
+		t.Errorf("a failed send: got %q", got)
 	}
 }

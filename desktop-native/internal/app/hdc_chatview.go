@@ -268,6 +268,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			col.Children(func() {
 				if isStep(g[0]) {
 					a.hdcStepsGroup(c.Key("steps"), p, ps, g)
+					a.hdcSentCards(c, p, ps, g) // hdc_filecards.go
 				} else {
 					a.hdcItemView(c.Key("item"), p, ps, &g[0], showScreen)
 				}

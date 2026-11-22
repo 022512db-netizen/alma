@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -119,6 +120,9 @@ func (a *App) hdcFileCards(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, text 
 	}
 	ui.Column(c.Key("hdc-files")).Gap(6.5).FillWidth().MaxWidth(440).Margin(3.25, 0, 0, 0).Children(func() {
 		for _, abs := range files {
+			if ps.sentFiles[abs] {
+				continue // its card is with the call that sent it
+			}
 			ui.Column(c.Key(abs)).FillWidth().Children(func() { a.hdcFileCard(c, p, abs) })
 		}
 	})
@@ -172,4 +176,147 @@ func (a *App) hdcFileCard(c *ui.Context, p *theme.Palette, abs string) {
 				c.WriteClipboard(abs)
 			}
 		})
+}
+
+// ---- alma send ----
+
+// hdcSentFiles is the files a finished shell call sent the user with
+// `alma send file|photo …` (electron/herdr/send-skill.ts teaches agents
+// in herdr panes to): absolute paths, in order.
+func hdcSentFiles(t *herdr.ToolCall) []string {
+	if t == nil || !t.Done || t.IsError || t.Name != "Bash" {
+		return nil
+	}
+	cmd, _ := t.Input["command"].(string)
+	if !strings.Contains(cmd, "send") {
+		return nil
+	}
+	words := hdcShellWords(cmd)
+	var out []string
+	for i := 0; i+2 < len(words); i++ {
+		w := words[i]
+		if (w != "alma" && !strings.HasSuffix(w, "/alma")) || words[i+1] != "send" {
+			continue
+		}
+		if i > 0 { // a command, not a word of another's
+			switch words[i-1] {
+			case "&&", "||", ";", "|":
+			default:
+				continue
+			}
+		}
+		switch words[i+2] {
+		case "file", "document", "doc", "photo", "image", "audio", "music", "video":
+		default:
+			continue
+		}
+		for j := i + 3; j < len(words); j++ {
+			a := words[j]
+			if a == "&&" || a == "||" || a == ";" || a == "|" {
+				break
+			}
+			if a == "--chat" || a == "--thread" || a == "--text" {
+				j++
+				continue
+			}
+			if strings.HasPrefix(a, "~/") {
+				if h := hdcHome(); h != "" {
+					a = filepath.Join(h, a[2:])
+				}
+			}
+			if filepath.IsAbs(a) {
+				out = append(out, filepath.Clean(a))
+			}
+			break
+		}
+	}
+	return out
+}
+
+// hdcShellWords splits a command line as a shell would its words: quotes
+// and backslashes, with && || ; | and newlines words of their own.
+func hdcShellWords(s string) []string {
+	var words []string
+	var b strings.Builder
+	in := false
+	flush := func() {
+		if in {
+			words = append(words, b.String())
+			b.Reset()
+			in = false
+		}
+	}
+	rs := []rune(s)
+	for i := 0; i < len(rs); i++ {
+		r := rs[i]
+		switch {
+		case r == '\'':
+			in = true
+			for i++; i < len(rs) && rs[i] != '\''; i++ {
+				b.WriteRune(rs[i])
+			}
+		case r == '"':
+			in = true
+			for i++; i < len(rs) && rs[i] != '"'; i++ {
+				if rs[i] == '\\' && i+1 < len(rs) && strings.ContainsRune("\"\\$`", rs[i+1]) {
+					i++
+				}
+				b.WriteRune(rs[i])
+			}
+		case r == '\\' && i+1 < len(rs):
+			i++
+			if rs[i] != '\n' {
+				in = true
+				b.WriteRune(rs[i])
+			}
+		case r == ' ' || r == '\t':
+			flush()
+		case r == '\n' || r == ';':
+			flush()
+			words = append(words, ";")
+		case r == '&' || r == '|':
+			flush()
+			op := string(r)
+			if i+1 < len(rs) && rs[i+1] == r {
+				op += string(r)
+				i++
+			}
+			words = append(words, op)
+		default:
+			in = true
+			b.WriteRune(r)
+		}
+	}
+	flush()
+	return words
+}
+
+// hdcSentCards shows, under a group of steps, the files its calls sent:
+// pictures as pictures, other files as cards.
+func (a *App) hdcSentCards(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, g []herdr.ChatItem) {
+	var files []string
+	for i := range g {
+		if g[i].Kind == herdr.KindTool {
+			files = append(files, hdcSentFiles(g[i].Tool)...)
+		}
+	}
+	if len(files) == 0 || ps.sel == nil {
+		return
+	}
+	if ps.sentFiles == nil {
+		ps.sentFiles = map[string]bool{}
+	}
+	ui.Column(c.Key("hdc-sent")).Gap(6.5).FillWidth().Children(func() {
+		for _, abs := range files {
+			ps.sentFiles[abs] = true
+			if msgFileKind(abs) == "image" {
+				a.hdcImage(c, p, ps, abs, 260)
+				continue
+			}
+			if ps.sel.Remote {
+				continue // on the other computer: not here to open
+			}
+			ui.Column(c.Key(abs)).FillWidth().MaxWidth(440).Children(func() { a.hdcFileCard(c, p, abs) })
+		}
+	})
 }

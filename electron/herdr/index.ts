@@ -43,6 +43,7 @@ import { HerdrScreenStream } from './screen';
 import { launchUrl, openableUrl, openUrlHere } from './open-url';
 import { forgetOpened, markOpened, readOpened } from './opened';
 import { listWorkspaces, sendTask, taskLine, type TaskAgent } from './task';
+import { installSendSkill } from './send-skill';
 import {
     HerdrTaskWatches,
     SETTLE_MS,
@@ -1228,6 +1229,8 @@ export function defaultAgentOf(options: Pick<HerdrOptions, 'defaultAgent'>): Tas
 export function registerHerdrRoutes(app: Application, options: HerdrOptions): void {
     const svc = (service = new HerdrService(options));
     serviceOptions = options;
+    // send-skill.ts: agents in herdr panes learn `alma send file`.
+    setTimeout(() => installSendSkill(), 0);
     const prs = new HerdrPRs();
     // Workspaces `alma herdr new` opened itself (Go's task route adds to it too).
     const openedFile = path.join(options.dataDir, 'opened-workspaces.json');

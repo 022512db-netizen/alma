@@ -98,6 +98,11 @@ func scanDirDepth(dir, source string, depth int) []*jsonx.Object {
 		if !isDir {
 			continue
 		}
+		// electron/herdr/send-skill.ts writes it for the agents in herdr
+		// panes; Alma's own is send-file.
+		if e.Name() == "alma-send-file" {
+			continue
+		}
 		raw, err := os.ReadFile(filepath.Join(skillDir, "SKILL.md"))
 		if err != nil {
 			if depth < skillGroupDepth && !strings.HasPrefix(e.Name(), ".") && e.Name() != "node_modules" {

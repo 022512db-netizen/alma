@@ -626,6 +626,11 @@ func (a *App) hdcOutputs(ps *hdcPaneSt, items []herdr.ChatItem) ([]outFile, []ou
 			continue
 		}
 		t := it.Tool
+		if local {
+			for _, abs := range hdcSentFiles(t) { // hdc_filecards.go: `alma send file`
+				col.link(abs, it.Time, "")
+			}
+		}
 		if hdcIsSubagent(t) {
 			title, ok := hdcStr(t.Input["description"])
 			if !ok {

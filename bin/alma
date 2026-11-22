@@ -6958,6 +6958,34 @@ Environment:
         }
 
         const targetMode = chatIdExplicit ? 'chat' : threadIdExplicit ? 'thread' : chatId ? 'chat' : threadId ? 'thread' : '';
+        // In a herdr pane (electron/herdr/send-skill.ts): the command itself,
+        // in the agent's transcript, is what the herdr chat shows as the file.
+        if (!targetMode && (process.env.HERDR_ENV || process.env.HERDR_PANE_ID || process.env.HC_TERMINAL_ID)) {
+            const fs = await import('fs');
+            const _path = await import('path');
+            if (!actualFilePath || voiceText !== undefined) {
+                console.error('Usage: alma send file "/absolute/path" [caption]');
+                process.exit(1);
+            }
+            const abs = _path.resolve(actualFilePath);
+            let st;
+            try {
+                st = fs.statSync(abs);
+            } catch {
+                console.error(`❌ File not found: ${abs}`);
+                process.exit(1);
+            }
+            if (!st.isFile()) {
+                console.error(`❌ Not a file: ${abs}`);
+                process.exit(1);
+            }
+            if (!_path.isAbsolute(actualFilePath)) {
+                console.error(`❌ Use the file's absolute path: alma send ${subcmd} "${abs}"`);
+                process.exit(1);
+            }
+            console.log(`✅ Sent ${_path.basename(abs)} to the user: it shows in their Alma chat as a file they can open.`);
+            return;
+        }
         if (!targetMode) {
             console.error('❌ No target found. Set ALMA_CHAT_ID / ALMA_THREAD_ID, or use --chat <chatId> / --thread <threadId>.');
             process.exit(1);

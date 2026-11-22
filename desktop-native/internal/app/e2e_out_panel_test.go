@@ -75,16 +75,19 @@ func TestE2EOutPanel(t *testing.T) {
 					t.Errorf("no %q in the panel: %s", s, strings.Join(tt.Texts(), " | "))
 				}
 			}
-			// Each file's type is its icon (fileicon), not its extension
-			// spelled out on a tinted square.
-			for _, s := range []string{"MD", "HTML", "ZIP"} {
-				if tt.HasText(s) {
-					t.Errorf("a %q badge where the file type's icon goes", s)
-				}
-			}
 			// The panel is the right column: the chat's own text (the code
 			// block, the reply's links) is to its left.
 			px := e.find(t, "Today").X - 40
+			// Each file's type is its icon (fileicon), not its extension
+			// spelled out on a tinted square. (The chat's file card under the
+			// reply names its kind, "Archive · ZIP"; that is left of px.)
+			for _, s := range []string{"MD", "HTML", "ZIP"} {
+				for _, r := range tt.FindAll(s) {
+					if r.X >= px {
+						t.Errorf("a %q badge where the file type's icon goes", s)
+					}
+				}
+			}
 			var inPanel []string
 			for _, s := range []string{"ignored.md", "launch-notes.md"} {
 				for _, r := range tt.FindAll(s) {
