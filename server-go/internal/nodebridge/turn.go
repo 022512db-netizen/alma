@@ -202,6 +202,11 @@ type TurnNativeTask struct {
 	// `begin` off the turn itself; nil when ALMA_NODE_GEN_TASK_RUNTIME=1
 	// (or ALMA_NODE_GEN_OWNER / _REGISTRY) leaves it to Node.
 	Begin *TurnNativeTaskBegin `json:"begin,omitempty"`
+	// Setup (G3c step 3, go-bridge(task-setup)): run-setup's per-turn half
+	// (go-task-run.ts goTaskSetupTemplate), from which Go builds an
+	// inherited-model run's SubagentRequest itself (turns/task_setup.go);
+	// absent when every run asks run-setup.
+	Setup json.RawMessage `json:"setup,omitempty"`
 }
 
 // TurnNativeTaskBegin is what begin reads that Go's turn does not hold:
@@ -499,6 +504,10 @@ type TurnPrepareResponse struct {
 	// model built as getRawAIModel builds it (a subagent's preferred model):
 	// no Claude 3.7 128K-output beta header, which only getAIModel adds.
 	AihubmixNoOutput128K bool `json:"aihubmixNoOutput128k,omitempty"`
+	// CustomRaw (go-bridge(task setup)): a custom provider's model built as
+	// getRawAIModel builds it (a subagent's preferred model): always
+	// OpenAI-compatible chat, includeUsage, the model's headers and extraBody.
+	CustomRaw bool `json:"customRaw,omitempty"`
 	// ACP (B102) is set for an ACP provider's turn: Go runs the agent.
 	ACP *TurnACP `json:"acp,omitempty"`
 	// Plugin (B103) is set for a plugin provider's turn: Go builds the

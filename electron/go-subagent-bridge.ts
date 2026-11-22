@@ -108,14 +108,20 @@ export function goSubagentSession(preferred: boolean, parentThreadId: string | u
  * cached); only getAIModel adds the Claude 3.7 128K-output beta header.
  * `preferred`: the model is getRawAIModel's (a Task's or agent profile's
  * model), not getAIModel's (an inherited parent model, a turn's summary model).
+ *
+ * go-bridge(task setup): a preferred custom model is getRawAIModel's
+ * createOpenAICompatible whatever the apiFormat, with includeUsage, the
+ * model's own customHeaders and extraBody, a forced User-Agent and the
+ * stream-usage fallback; getAIModel's follows apiFormat with none of those.
  */
 export async function goSubagentModelFlags(
     providerType: string,
     modelId: string,
     preferred: boolean,
     lookup: (modelId: string) => Promise<AihubmixModelMetadata | undefined> = getAihubmixModelMetadata
-): Promise<{ googleThinkingLevelFallback?: true; aihubmixResponses?: true; aihubmixNoOutput128k?: true }> {
+): Promise<{ googleThinkingLevelFallback?: true; aihubmixResponses?: true; aihubmixNoOutput128k?: true; customRaw?: true }> {
     if (providerType === 'google') return preferred ? { googleThinkingLevelFallback: true } : {};
+    if (providerType === 'custom') return preferred ? { customRaw: true } : {};
     if (providerType !== 'aihubmix') return {};
     const responses = (await lookup(modelId))?.endpoints.includes('responses') === true;
     return { ...(responses ? { aihubmixResponses: true as const } : {}), ...(preferred ? { aihubmixNoOutput128k: true as const } : {}) };
@@ -156,6 +162,8 @@ export interface GoSubagentRequest {
     /** aihubmix: the catalog lists a responses endpoint; the builder sends no 128K beta (goSubagentModelFlags). */
     aihubmixResponses?: boolean;
     aihubmixNoOutput128k?: boolean;
+    /** custom: the model is getRawAIModel's (goSubagentModelFlags). */
+    customRaw?: boolean;
     /** The thread the inherited parent model was built for (goSubagentSession). */
     sessionThreadId?: string;
     systemPrompt: string;

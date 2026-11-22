@@ -56,6 +56,12 @@ var table = func() struct {
 }()
 
 // TypePrompt is SUBAGENT_SYSTEM_PROMPTS[subagentType] for a known type.
+// ToolSet is SUBAGENT_TOOL_SETS[subagentType] (agentExecutor.ts).
+func ToolSet(subagentType string) ([]string, bool) {
+	t, ok := table.ToolSets[subagentType]
+	return t, ok
+}
+
 func TypePrompt(subagentType string) (string, bool) {
 	p, ok := table.Prompts[subagentType]
 	return p, ok

@@ -65,10 +65,33 @@ func (t *turn) taskRunsInGo(rec *jsjson.Object) (TaskRunBridge, bool) {
 // runTask runs the task's subagent: handled false hands it to Node's "run"
 // (nothing was written).
 func (t *turn) runTask(ctx context.Context, tb TaskBridge, rb TaskRunBridge, taskID string, fields []nodebridge.TurnTaskField, background bool, toolCallID string) (*nodebridge.TurnTaskResponse, bool, error) {
-	setup, err := tb.TurnTask(ctx, nodebridge.TurnTaskRequest{Op: "run-setup", TurnID: t.p.TurnID, ToolCallID: toolCallID, TaskID: taskID, Fields: fields, Background: background})
-	if err != nil {
-		log.Printf("[turns] task run-setup: %v (Node runs the subagent)", err)
-		return nil, false, nil
+	return t.runTaskRec(ctx, tb, rb, taskID, fields, background, toolCallID, nil)
+}
+
+// runTaskRec is runTask with the task record, from which Go builds the
+// run's request itself when the turn carries run-setup's per-turn half
+// (task_setup.go); without it, or when Go cannot, run-setup answers.
+func (t *turn) runTaskRec(ctx context.Context, tb TaskBridge, rb TaskRunBridge, taskID string, fields []nodebridge.TurnTaskField, background bool, toolCallID string, rec *jsjson.Object) (*nodebridge.TurnTaskResponse, bool, error) {
+	if ctx.Err() != nil && rec != nil {
+		return &nodebridge.TurnTaskResponse{Aborted: true, Error: "Generation stopped"}, true, nil
+	}
+	setup, setupEv := t.localTaskSetup(ctx, rec, taskID, toolCallID, fields)
+	var run *taskRun
+	base := context.WithoutCancel(ctx)
+	if setup != nil {
+		run = &taskRun{r: t.r, rb: rb, base: base, taskID: taskID, turnID: t.p.TurnID, background: background, push: t.taskEventPusher(true)}
+		raw, err := jsjson.Marshal(setupEv)
+		if err != nil || !run.pushEvent(raw) {
+			setup, run = nil, nil // the push is off: run-setup answers
+		}
+	}
+	if setup == nil {
+		var err error
+		setup, err = tb.TurnTask(ctx, nodebridge.TurnTaskRequest{Op: "run-setup", TurnID: t.p.TurnID, ToolCallID: toolCallID, TaskID: taskID, Fields: fields, Background: background})
+		if err != nil {
+			log.Printf("[turns] task run-setup: %v (Node runs the subagent)", err)
+			return nil, false, nil
+		}
 	}
 	if setup.Aborted {
 		return setup, true, nil
@@ -79,8 +102,9 @@ func (t *turn) runTask(ctx context.Context, tb TaskBridge, rb TaskRunBridge, tas
 		}
 		return nil, false, nil
 	}
-	base := context.WithoutCancel(ctx)
-	run := &taskRun{r: t.r, rb: rb, base: base, taskID: taskID, turnID: t.p.TurnID, background: background, push: t.taskEventPusher(setup.EventPush)}
+	if run == nil {
+		run = &taskRun{r: t.r, rb: rb, base: base, taskID: taskID, turnID: t.p.TurnID, background: background, push: t.taskEventPusher(setup.EventPush)}
+	}
 	run.bashPush = run.push != nil && setup.BashStreamPush
 	if run.push != nil && setup.RecordPush && t.r.Tasks != nil {
 		run.tasks = t.r.Tasks

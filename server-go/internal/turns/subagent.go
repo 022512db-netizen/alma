@@ -65,6 +65,9 @@ type SubagentRequest struct {
 	// 128K-output beta header.
 	AihubmixResponses    bool `json:"aihubmixResponses"`
 	AihubmixNoOutput128K bool `json:"aihubmixNoOutput128k"`
+	// CustomRaw (go-bridge(task setup)): a custom provider's preferred model,
+	// built as getRawAIModel builds it (rawCustomModel).
+	CustomRaw bool `json:"customRaw"`
 	// SessionThreadID (go-bridge(session admission)): the thread server.ts's
 	// getAIModel built the inherited parent model for, which names
 	// opencode-go's and claude-subscription's session; empty for a preferred
@@ -419,7 +422,8 @@ func (r *Runner) subagentModel(in *SubagentRequest) (provider.LanguageModel, err
 	}
 	p := &nodebridge.TurnPrepareResponse{ThreadID: in.SessionThreadID, ProviderID: in.ProviderID, ModelID: in.ModelID, Provider: in.Provider,
 		GoogleThinkingLevelFallback: in.GoogleThinkingLevelFallback,
-		AihubmixResponses:           in.AihubmixResponses, AihubmixNoOutput128K: in.AihubmixNoOutput128K}
+		AihubmixResponses:           in.AihubmixResponses, AihubmixNoOutput128K: in.AihubmixNoOutput128K,
+		CustomRaw: in.CustomRaw}
 	return r.dbModelWith(p, r.Fetch, func(string, string) string { return "" })
 }
 

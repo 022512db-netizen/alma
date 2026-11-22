@@ -254,6 +254,8 @@ describe('go-subagent-bridge', () => {
         await expect(goSubagentModelFlags('google', 'gemini-x', true, none)).resolves.toEqual({ googleThinkingLevelFallback: true });
         await expect(goSubagentModelFlags('google', 'gemini-x', false, none)).resolves.toEqual({});
         await expect(goSubagentModelFlags('deepseek', 'd', true, none)).resolves.toEqual({});
+        await expect(goSubagentModelFlags('custom', 'c', true, none)).resolves.toEqual({ customRaw: true });
+        await expect(goSubagentModelFlags('custom', 'c', false, none)).resolves.toEqual({});
     });
 
     it('admits aihubmix under its own kill switch with the catalog answer and the builder', async () => {

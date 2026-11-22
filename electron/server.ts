@@ -424,7 +424,7 @@ import { GO_COMPLETION_PROVIDER_TYPES, registerGoCompletionsBridge } from './go-
 import { goModelAdmissionType, goSubagentModelFlags, useGoSubagents, useGoSubagentNativeTools } from './go-subagent-bridge';
 import { goTasksMirrorOn, startGoTasksMirror } from './go-tasks-mirror';
 import { goTaskOp } from './go-task-bridge';
-import { goTaskRunOp } from './go-task-run';
+import { goTaskRunOp, goTaskSetupPushed, goTaskSetupTemplate } from './go-task-run';
 import { registerGoProxyBridge, type ProxyRouteResolution } from './go-proxy-bridge';
 import { registerB33GoBridge } from './go-b33-bridge';
 import { registerB35GoBridge } from './go-b35-bridge';
@@ -17714,6 +17714,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             // go-bridge(task): native_task.go
             taskOp: (op, body) => goTaskOp(op, body),
             taskRunOp: body => goTaskRunOp(body),
+            taskSetup: threadId => goTaskSetupTemplate(threadId),
+            taskSetupPushed: (taskId, event, inTurn) => goTaskSetupPushed(taskId, event, inTurn),
             // go-bridge(turns): native_runscript.go
             ptcOp: (op, state, body) => {
                 if (op === 'close') return ptcCloseSession(String(body.session ?? ''), typeof body.stdoutTokens === 'number' ? body.stdoutTokens : 0);

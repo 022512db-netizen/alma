@@ -347,7 +347,7 @@ func (t *turn) nativeTask(ctx context.Context, tb TaskBridge, m *tasks.Mirror, i
 	var ran *nodebridge.TurnTaskResponse
 	handled := false
 	if rb, ok := t.taskRunsInGo(rec); ok {
-		ran, handled, err = t.runTask(ctx, tb, rb, taskID, fields, background, toolCallID)
+		ran, handled, err = t.runTaskRec(ctx, tb, rb, taskID, fields, background, toolCallID, rec)
 	}
 	if !handled {
 		ran, err = tb.TurnTask(ctx, nodebridge.TurnTaskRequest{Op: "run", TurnID: t.p.TurnID, ToolCallID: toolCallID, TaskID: taskID, Fields: fields, Background: background})

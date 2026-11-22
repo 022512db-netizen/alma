@@ -275,6 +275,14 @@ export interface GoTurnHost {
     taskOp?(op: string, body: Record<string, unknown>): Promise<Record<string, unknown>>;
     /** A Task subagent run Go drives (task_run.go, go-task-run.ts): its ops, in the run's own context. */
     taskRunOp?(body: Record<string, unknown>): Promise<Record<string, unknown>>;
+    /** G3c step 3: run-setup's per-turn half (go-task-run.ts goTaskSetupTemplate), in the turn's tool context; null: none. */
+    taskSetup?(threadId: string): Promise<Record<string, unknown> | null>;
+    /** G3c step 3: a pushed `setup` event (goTaskSetupPushed); inTurn runs in the turn's tool context, null when the turn is gone. */
+    taskSetupPushed?(
+        taskId: string,
+        event: Record<string, unknown>,
+        inTurn: ((fn: () => Promise<Record<string, unknown>>) => Promise<Record<string, unknown>>) | null
+    ): void;
     /**
      * Native run_script (native_runscript.go): `open` reads the
      * turn's run_script closure (`state`, ptcExecutorTool.ts PTC_EXECUTOR) in
@@ -1364,6 +1372,18 @@ export class GoTurnBridge {
         if (controller.signal.aborted) this.onTurnAborted(bt);
         const mcpDirect = this.host.mcpDirect?.(turn, prepared) ?? null;
         const nativeTools = this.host.nativeTools?.(turn, prepared) ?? null;
+        // G3c step 3: with Go answering the Task's begin, run-setup's per-turn half goes along.
+        const nativeTask = nativeTools && isRecord(nativeTools.task) ? nativeTools.task : null;
+        if (nativeTask && isRecord(nativeTask.begin) && nativeTask.run === true && this.host.taskSetup && prepared.selectedTools?.Task) {
+            try {
+                const setup = await this.host.runInTurnContext(turn, attempt, prepared, () => this.host.taskSetup!(threadId));
+                if (setup) nativeTask.setup = toWire(setup);
+            } catch (err) {
+                console.warn('[GoTurn] task setup template failed; run-setup answers each run:', err);
+            }
+        } else if (process.env.ALMA_GO_BRIDGE_TRACE === '1' && prepared.selectedTools?.Task) {
+            console.log(`[GoTaskRun] no task setup: begin=${isRecord(nativeTask?.begin)} run=${nativeTask?.run === true} host=${!!this.host.taskSetup}`);
+        }
 
         return {
             status: 200,
@@ -1656,6 +1676,16 @@ export class GoTurnBridge {
         if (typeof body.taskId !== 'string' || !this.host.taskRunOp) return;
         const bt = typeof body.turnId === 'string' ? this.turns.get(body.turnId) : undefined;
         if (bt && !bt.aborted) this.touch(bt);
+        if (isRecord(body.event) && body.event.type === 'setup' && this.host.taskSetupPushed) {
+            const live = bt && !bt.aborted ? bt : null;
+            if (live) this.openContexts(live, 'at first tool');
+            this.host.taskSetupPushed(
+                body.taskId,
+                body.event,
+                live ? fn => this.host.runInTurnContext(live.turn, live.attempt, live.prepared, fn) as Promise<Record<string, unknown>> : null
+            );
+            return;
+        }
         this.host.taskRunOp({ taskId: body.taskId, turnId: body.turnId, op: 'event', event: body.event }).then(
             answer => {
                 if (typeof answer?.error === 'string') console.warn('[GoTaskRun] pushed event:', answer.error);

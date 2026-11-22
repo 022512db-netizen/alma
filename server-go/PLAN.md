@@ -16491,14 +16491,52 @@ mode on mac1 and on WSL.
   (all run-setup), `turn/task-run` 3 (record 68 → 0; call: bash:gate 1,
   compact 1, tool:Read 1), `turn/ptc` 8 (open 4, close 4). Kill switch:
   task 71, task-run 123 (record 68, finish 34, call 21).
-- **Next (G3c steps 3–4, not started)**: run-setup in Go needs
-  getToolsForSubagent/SUBAGENT_TOOL_SETS, getSystemPromptForSubagent +
-  buildSubagentEnvironmentNote + the managed-agent profile/catalog prompts
-  + the skills context, and the model resolution (resolveCurrentModel,
-  resolvePreferredBuiltinModel, resolveGoSubagentProvider, capabilities,
-  provider options, service tier) ported to Go, with run-setup's answer
-  fields (goFinish, compactGate, eventPush, ...) produced in Go; then PTC:
-  `/api/tools/invoke` and `/api/tools/list` in Go, then open/close.
+- **G3c step 3 done: run-setup in Go (go-bridge(task setup)).** Node's
+  prepare gives a Task turn a per-turn template (`nativeTools.task.setup`,
+  go-task-run.ts goTaskSetupTemplate: the request base, every subagent
+  tool's definition, run_script's entry, prompt token counts, skills,
+  compaction, goFinish, the coder strategy, and a `preferred` variant for a
+  Task naming the parent's own model, built as getRawAIModel builds it).
+  Go builds each run's SubagentRequest from it (task_setup.go: the tool set
+  by subagentprompt.ToolSet, run_script's buildDescription, the system
+  prompt by SubagentPrompt, ids, bashContext, maxSteps, compactGate,
+  goFinish) and pushes a `setup` task event; Node's goTaskSetupPushed
+  rebuilds the run state with run-setup's own code and logs `[GoTaskRun]
+  setup mismatch` on any difference. run-setup is left to Node (traced:
+  `task setup left to run-setup (<why>)`) for a model other than the
+  parent's, a reasoning effort, a coder Task with no model whose strategy
+  is a configured provider, provider tools, or a failed push.
+  `ALMA_NODE_TASK_SETUP=1`, and the kill switch `ALMA_NODE_GEN_TASK_RUNTIME=1`
+  (OWNER/REGISTRY), keep run-setup.
+- **Node/Go difference found and fixed**: a Task's preferred custom model is
+  getRawAIModel's (OpenAI-compatible chat whatever the apiFormat, with
+  includeUsage, the model's customHeaders/extraBody, a forced User-Agent,
+  the stream-usage fallback), but Go built getAIModel's (no
+  stream_options). goSubagentModelFlags now sends `customRaw` and Go
+  builds it with rawCustomModel (turns/rawcustom.go), for the kill switch too.
+- **Golden** `contract/testdata/g3c_task_setup.txt` (`TestCtG3cTaskSetup`):
+  general/Explore/coder/background Tasks, named and inherited: each first
+  subagent request's fields, system prompt (digest, the first in full,
+  platform normalized), each tool definition's digest, run_script's tool
+  list, the task log and the record. Node ×2 identical; byte-identical in
+  go and go-proxy, 0 setup mismatches. Sabotage (run_script's denylist
+  condition inverted) fails with 6 setup mismatches and the golden diff.
+- **Bridge calls after G3c step 3** (wide set + G3/PTC/RunScript, 101
+  tests, go ×3 / go-proxy / kill / OWNER, DISAGREES 0): go mode
+  `turn/task` 34 → 1 (run-setup 1: a coder Task with a configured
+  provider), `turn/task-run` 3 (bash:gate 1, compact 1, tool:Read 1),
+  `turn/ptc` 8 (open 4, close 4). Kill switch: task 83 (begin 43,
+  run-setup 40), task-run 141. TestCtTurnOverheadG4c fails in every mode on
+  mac1, kill switch included (its gauge's token count is machine-specific),
+  so it is not this step's.
+- **Next (G3c step 4, not started): PTC.** `/api/tools/invoke` and
+  `/api/tools/list` execute and describe Node tool objects: the session
+  snapshot plus resolveAllAvailableTools (built-ins, MCP, plugin tools)
+  with healToolInput, toolHooksContext rawToolResults, the thread's
+  workspace, the `ptc_inner_call` broadcasts and ptcSessionManager's call
+  log. Go needs a tool registry first: route the calls Go can run
+  (native kinds) in Go and proxy the rest to Node per call, then move
+  ptcOpenSession/ptcCloseSession. Then bash:gate, compact and tool:Read.
 - **Left for G3b+** (each needs Node-only state moved first):
   - `turn/ptc`: the session (`ptcOpenSession`) is read by Node's
     `/api/tools/invoke` and `/api/tools/list`, which run Node tool

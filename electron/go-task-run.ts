@@ -77,6 +77,8 @@ import {
     type GoSubagentRequest,
 } from './go-subagent-bridge';
 import { toolSchemas, toWire } from './go-turn-bridge';
+import { builtinToolKey, builtInToolsInGo } from './turn-tools';
+import { providerRegistry } from './plugins/providerRegistry';
 import type { UIPart } from './streaming-delta-types';
 
 type Body = Record<string, unknown>;
@@ -146,6 +148,9 @@ export async function goTaskRunSetup(body: Body): Promise<Body> {
 
     const savedContext = toolHooksContext.getContext();
     const context = threadId && parentMessageId && onStreamProgress ? createSubagentContext(task.id, threadId, parentMessageId, parentToolCallId) : null;
+    // G3c step 3: a pushed setup carries the subagent message id Go put in its request.
+    const goMessageId = str(body.subagentMessageId);
+    if (context && goMessageId) context.subagentMessageId = goMessageId;
 
     const tools = getToolsForSubagent(task.subagentType);
     let systemPrompt = getSystemPromptForSubagent(task.subagentType) + buildSubagentEnvironmentNote(task);
@@ -335,6 +340,220 @@ export async function goTaskRunSetup(body: Body): Promise<Body> {
               }
             : {}),
     };
+}
+
+/**
+ * G3c step 3 (go-bridge(task-setup)): run-setup's per-turn half, sent with
+ * prepare (nativeTools.task.setup) so Go builds an inherited-model run's
+ * SubagentRequest itself (server-go/internal/turns/task_setup.go) — the
+ * toolset, the system prompt and the request around them — and pushes a
+ * `setup` event in place of the run-setup call. What only Node reads is
+ * here: the parent model and its provider, capabilities, vision, provider
+ * options, the native tools config, the compaction trigger, the built-in
+ * tools' catalog keys and native tags, run_script's definition, the tool
+ * objects' token estimate per subagent type, the skills split. null: every
+ * run asks run-setup (ALMA_NODE_TASK_SETUP=1, the kill switch, a preferred
+ * or plugin model, anything not exactly reproducible).
+ */
+// A turn whose Task setup stays with run-setup says why, when bridge tracing is on.
+function skipSetup(why: string): null {
+    if (process.env.ALMA_GO_BRIDGE_TRACE === '1') console.log(`[GoTaskRun] task setup left to run-setup (${why})`);
+    return null;
+}
+
+export async function goTaskSetupTemplate(threadId: string): Promise<Body | null> {
+    if (!goTaskFinishOn() || process.env.ALMA_NODE_TASK_SETUP === '1' || process.env.ALMA_NODE_SUBAGENT_PROMPT === '1') return skipSetup('kill switch');
+    if (!goSubagentsEnabled() || !builtInToolsInGo() || !threadId) return skipSetup('go subagents or built-ins off');
+    const model = await resolveCurrentModel(threadId);
+    if (!model || typeof model === 'string') return skipSetup('no model');
+    const parentModelContext = getCurrentModelContext(threadId);
+    if (!parentModelContext || parentModelContext.model !== model) return skipSetup('parent model context');
+    const executionModelString = `${parentModelContext.providerId}:${parentModelContext.modelId}`;
+    const parsedExec = parseModelString(executionModelString);
+    if (!parsedExec || providerRegistry.isPluginProvider(parsedExec.providerId)) return skipSetup('plugin provider');
+    const resolved = resolveGoSubagentProvider(parsedExec.providerId);
+    if ('blocker' in resolved) return skipSetup('provider blocker');
+    if ((await resolveModelCapabilities(parsedExec.providerId, parsedExec.modelId)).functionCalling !== true) return skipSetup('no function calling');
+    const savedContext = toolHooksContext.getContext();
+    const native = goSubagentNativeTools({ threadId, source: savedContext?.source });
+    const nativeOpts = native ? { safetyMode: native.safetyMode, allowed: native.allowed } : undefined;
+
+    // The tools of every subagent type: built-ins by catalog key, run_script's definition but its description.
+    const tools: Record<string, Body> = {};
+    let runScript: Body | undefined;
+    const tokens: Record<string, number> = {};
+    for (const type of Object.keys(SUBAGENT_TOOL_SETS)) {
+        const set = getToolsForSubagent(type as TaskRecord['subagentType']);
+        if (Object.values(set).some(t => (t as { type?: string } | undefined)?.type === 'provider')) return skipSetup('provider tool');
+        for (const [name, t] of Object.entries(set)) {
+            if (name === 'run_script') {
+                if (!runScript) {
+                    const [entry] = await toolSchemas({ run_script: t }, undefined, nativeOpts);
+                    if (!entry) return skipSetup('run_script schema');
+                    const { description: _d, ...rest } = entry;
+                    runScript = rest;
+                }
+                continue;
+            }
+            if (tools[name]) continue;
+            const [entry] = await toolSchemas({ [name]: t }, undefined, nativeOpts, builtinToolKey);
+            if (!entry || typeof entry.builtin !== 'string') return skipSetup('tool not in the catalog');
+            tools[name] = entry.native ? { builtin: entry.builtin, native: entry.native } : { builtin: entry.builtin };
+        }
+        tokens[type] = toolDefinitionTokens(type, set);
+    }
+
+    const visionInput = await resolveSubagentVisionInput(executionModelString, savedContext?.visionInput);
+    const providerOptions = mergeProviderOptions((await getStatelessResponsesProviderOptions(executionModelString)) as Record<string, JSONObject> | undefined, undefined);
+    const headers = await resolveSubagentServiceTierHeader(executionModelString, threadId, undefined);
+    // The compaction trigger for a model id (run-setup's execModelId).
+    let autoCompact: ReturnType<typeof resolveAutoCompactSettings>;
+    let capabilities: Awaited<ReturnType<typeof resolveModelCapabilitiesFromString>> | null = null;
+    try {
+        const settingsResult = databaseService.getSettings();
+        autoCompact = resolveAutoCompactSettings(settingsResult ? JSON.parse(settingsResult.settingsData) : null);
+        if (autoCompact.enabled) {
+            capabilities = await resolveModelCapabilitiesFromString(executionModelString);
+            const summaryParsed = autoCompact.summaryModel ? parseModelString(autoCompact.summaryModel) : null;
+            if (summaryParsed) await getAIModelByProviderId(summaryParsed.providerId, summaryParsed.modelId);
+        }
+    } catch {
+        return skipSetup('compaction settings'); // run-setup's catch turns compaction off and logs it: left to run-setup
+    }
+    const compactFor = (modelId: string): Body | undefined =>
+        capabilities
+            ? {
+                  contextWindow: effectiveContextWindow(modelId, capabilities.contextWindow),
+                  ...(typeof capabilities.maxOutputTokens === 'number' ? { outputLimit: capabilities.maxOutputTokens } : {}),
+                  threshold: autoCompact.threshold,
+              }
+            : undefined;
+    const common = {
+        threadId,
+        providerId: parsedExec.providerId,
+        modelId: parsedExec.modelId,
+        provider: resolved.provider,
+    };
+    const extra = {
+        ...(native ? { nativeTools: native.config, overflowDir: native.overflowDir } : {}),
+        ...(providerOptions ? { providerOptions } : {}),
+        ...(headers ? { headers } : {}),
+        visionInput,
+    };
+    const compact = compactFor(model.modelId ?? '');
+
+    // The Task naming the parent's own model (resolvePreferredBuiltinModel's lane); a reasoning effort is run-setup's.
+    let preferred: Body | undefined;
+    if (!goSubagentPreferredBlocker(resolved.providerType, true)) {
+        const pm = (await getAIModelByProviderId(parsedExec.providerId, parsedExec.modelId, { usage: false })) as { modelId?: string; provider?: string } | string | null;
+        if (pm && typeof pm !== 'string') {
+            const pc = compactFor(pm.modelId ?? '');
+            preferred = {
+                model: executionModelString,
+                base: {
+                    ...common,
+                    ...(await goSubagentModelFlags(resolved.providerType, parsedExec.modelId, true)),
+                    ...goSubagentSession(true, parentModelContext.threadId),
+                    ...extra,
+                },
+                ...(pc ? { compact: pc } : {}),
+                goFinish: { model: pm.modelId ?? null, providerId: pm.provider ?? null, usageModel: executionModelString },
+            };
+        }
+    }
+    const coder = await resolveCoderExecutionStrategy({ subagentType: 'coder' } as TaskRecord);
+    return {
+        base: {
+            ...common,
+            ...(await goSubagentModelFlags(resolved.providerType, parsedExec.modelId, false)),
+            ...goSubagentSession(false, parentModelContext.threadId),
+            ...extra,
+        },
+        tools,
+        ...(runScript ? { runScript } : {}),
+        tokens,
+        skills: skillsManager.offerSplit(),
+        ...(compact ? { compact } : {}),
+        goFinish: { model: model.modelId ?? null, providerId: model.provider ?? null, usageModel: executionModelString },
+        ...(preferred ? { preferred } : {}),
+        coder: coder.kind === 'builtin' && !coder.warning,
+    };
+}
+
+// estimateTokensFromText(JSON.stringify(tools)) per subagent type, while its tool objects stay the same.
+const toolTokenCache = new Map<string, { refs: unknown[]; runScript: string; tokens: number }>();
+function toolDefinitionTokens(type: string, set: Record<string, unknown>): number {
+    const refs = Object.entries(set)
+        .filter(([k]) => k !== 'run_script')
+        .map(([, v]) => v);
+    const rs = (set.run_script as { description?: unknown } | undefined)?.description;
+    const runScript = typeof rs === 'string' ? rs : String(!!set.run_script);
+    const hit = toolTokenCache.get(type);
+    if (hit && hit.runScript === runScript && hit.refs.length === refs.length && hit.refs.every((r, i) => r === refs[i])) return hit.tokens;
+    const tokens = estimateTokensFromText(JSON.stringify(set));
+    toolTokenCache.set(type, { refs, runScript, tokens });
+    return tokens;
+}
+
+// A pushed setup's Node state is made asynchronously; the run's later ops wait for it.
+const pendingSetups = new Map<string, Promise<unknown>>();
+
+/** JSON's view with null fields left out, keys sorted: what a request means to Go. */
+function canonical(v: unknown): unknown {
+    if (Array.isArray(v)) return v.map(canonical);
+    if (v && typeof v === 'object') {
+        const out: Record<string, unknown> = {};
+        for (const k of Object.keys(v).sort()) {
+            const x = (v as Body)[k];
+            if (x !== null && x !== undefined) out[k] = canonical(x);
+        }
+        return out;
+    }
+    return v;
+}
+
+function setupDiff(node: unknown, go: unknown, path = ''): string[] {
+    if (JSON.stringify(node) === JSON.stringify(go)) return [];
+    if (node && go && typeof node === 'object' && typeof go === 'object' && !Array.isArray(node) && !Array.isArray(go)) {
+        const keys = new Set([...Object.keys(node), ...Object.keys(go)]);
+        return [...keys].flatMap(k => setupDiff((node as Body)[k], (go as Body)[k], `${path}.${k}`));
+    }
+    if (Array.isArray(node) && Array.isArray(go) && node.length === go.length) return node.flatMap((n, i) => setupDiff(n, go[i], `${path}[${i}]`));
+    return [path || '.'];
+}
+
+/**
+ * G3c step 3: a `setup` event Go pushed in place of run-setup — the run's
+ * Node state (its handlers and contexts) made as run-setup makes it, in the
+ * turn's tool context; Node's request is checked against the one Go built.
+ */
+export function goTaskSetupPushed(taskId: string, ev: Body, inTurn: ((fn: () => Promise<Body>) => Promise<Body>) | null): void {
+    const made = (async () => {
+        if (!inTurn) {
+            console.error(`[GoTaskRun] setup mismatch ${taskId}: the turn is gone`);
+            return;
+        }
+        const answer = await inTurn(() =>
+            goTaskRunSetup({ taskId, fields: ev.fields, toolCallId: ev.toolCallId, subagentMessageId: ev.subagentMessageId }).catch(
+                (err): Body => ({ error: err instanceof Error ? err.message : String(err) })
+            )
+        );
+        if (!answer.request) {
+            console.error(`[GoTaskRun] setup mismatch ${taskId}: run-setup answers ${JSON.stringify(answer)}`);
+            return;
+        }
+        const node = JSON.parse(JSON.stringify(answer.request)) as Body;
+        delete node.systemPromptInput;
+        const diff = [
+            ...setupDiff(canonical(node), canonical(ev.request), 'request'),
+            ...setupDiff(canonical(answer.goFinish ?? null), canonical(ev.goFinish ?? null), 'goFinish'),
+        ];
+        if (diff.length > 0) console.error(`[GoTaskRun] setup mismatch ${taskId}: ${diff.slice(0, 8).join(', ')}`);
+    })().catch(err => console.error(`[GoTaskRun] setup mismatch ${taskId}:`, err));
+    pendingSetups.set(taskId, made);
+    void made.finally(() => {
+        if (pendingSetups.get(taskId) === made) pendingSetups.delete(taskId);
+    });
 }
 
 const recordAnswer = (taskId: string): Body => {
@@ -589,6 +808,8 @@ export async function goTaskRunOp(body: Body): Promise<Body> {
     const taskId = str(body.taskId);
     const op = str(body.op);
     if (!taskId || !op) return { error: 'taskId and op are required' };
+    const pending = pendingSetups.get(taskId);
+    if (pending) await pending;
     const state = runs.get(taskId);
     if (op === 'record') return applyRecord(taskId, state, body);
     // G3c: Go wrote the record on its copy and pushed the write.

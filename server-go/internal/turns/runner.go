@@ -305,6 +305,14 @@ func (r *Runner) dbModelWith(p *nodebridge.TurnPrepareResponse, fetch providerut
 	var m provider.LanguageModel
 	switch typ {
 	case "custom":
+		if p.CustomRaw {
+			// go-bridge(task setup): a subagent's preferred model is getRawAIModel's.
+			m, err = rawCustomModel(db, p.ProviderID, p.ModelID, name.String, key.String, base, customHeaders.String, useMaxCompletion.Bool, fetch)
+			if err != nil {
+				return nil, err
+			}
+			break
+		}
 		headers := parseCustomHeaders(customHeaders.String)
 		sdkH, hErr := sdkHeaders(headers)
 		fetch := fetch
