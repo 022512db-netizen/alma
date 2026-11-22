@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"reflect"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -99,6 +100,11 @@ func TestHbPickParser(t *testing.T) {
 	}{
 		{"com.mitchellh.ghostty", "", hbParseTerminal},
 		{"com.openai.chat", "", hbParseWebChat},
+		{"com.openai.codex", "", hbParseWebChat},
+		{"com.tencent.xinWeChat", "", hbParseChatApp},
+		{"com.bytedance.lark", "", hbParseChatApp},
+		{"org.alacritty", "", hbParseTerminal},
+		{"com.raycast.macos.terminal", "", nil},
 		{"com.tinyspeck.slackmacgap", "", hbParseChatApp},
 		{"com.google.Chrome", "https://chatgpt.com/c/1", hbParseWebChat},
 		{"com.apple.Safari", "https://claude.ai/new", hbParseWebChat},
@@ -115,9 +121,21 @@ func TestHbPickParser(t *testing.T) {
 }
 
 func TestHbBrowserURL(t *testing.T) {
-	if hbBrowserURLScript("com.example") != "" || !strings.Contains(hbBrowserURLScript("com.brave.Browser"), `tell application "Brave Browser"`) ||
+	if hbBrowserURLScript("com.example") != "" || !strings.Contains(hbBrowserURLScript("com.brave.Browser"), `tell application id "com.brave.Browser"`) ||
 		!strings.Contains(hbBrowserURLScript("com.apple.Safari"), "current tab") {
 		t.Error("scripts")
+	}
+	// Inside a tell block `tab` is the browser's tab class: the script must
+	// join URL and title with a real tab character (#475).
+	tabWord := regexp.MustCompile(`&\s*tab\s*&`)
+	for id := range hbBrowsers {
+		s := hbBrowserURLScript(id)
+		if tabWord.MatchString(s) || !strings.Contains(s, "(character id 9)") || !strings.Contains(s, `tell application id "`+id+`"`) {
+			t.Errorf("%s script:\n%s", id, s)
+		}
+	}
+	if hbBrowserURLScript("company.thebrowser.dia") == "" || hbBrowserURLScript("com.thebrowser.dia") != "" {
+		t.Error("Dia's bundle id is company.thebrowser.dia")
 	}
 	if u := hbParseBrowserURL("https://a.com/x\tTitle\nmore"); hbDeref(u) != "https://a.com/x" {
 		t.Errorf("url: %v", u)

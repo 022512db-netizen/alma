@@ -13,7 +13,7 @@ tell application id "${bundleId}"
             set activeTab to active tab of front window
             set tabUrl to URL of activeTab
             set tabTitle to title of activeTab
-            return tabUrl & tab & tabTitle
+            return tabUrl & (character id 9) & tabTitle
         on error
             return ""
         end try
@@ -29,7 +29,7 @@ tell application id "${bundleId}"
             set currentTab to current tab of front window
             set tabUrl to URL of currentTab
             set tabTitle to name of currentTab
-            return tabUrl & tab & tabTitle
+            return tabUrl & (character id 9) & tabTitle
         on error
             return ""
         end try
@@ -42,16 +42,29 @@ const CHROMIUM_BUNDLE_IDS = new Set([
     'com.google.Chrome',
     'com.google.Chrome.canary',
     'com.google.Chrome.beta',
+    'com.google.Chrome.dev',
+    'org.chromium.Chromium',
     'com.microsoft.edgemac',
+    'com.microsoft.edgemac.Beta',
+    'com.microsoft.edgemac.Dev',
+    'com.microsoft.edgemac.Canary',
     'com.brave.Browser',
     'com.brave.Browser.beta',
+    'com.brave.Browser.nightly',
     'company.thebrowser.Browser',
-    'com.thebrowser.dia',
+    'company.thebrowser.dia',
     'com.vivaldi.Vivaldi',
+    'com.vivaldi.Vivaldi.snapshot',
     'com.operasoftware.Opera',
+    'com.operasoftware.OperaGX',
+    'com.openai.atlas',
+    'ai.perplexity.comet',
 ]);
 
 const SAFARI_BUNDLE_IDS = new Set(['com.apple.Safari', 'com.apple.SafariTechnologyPreview']);
+
+/** Browsers whose current tab URL + title AppleScript can read. */
+export const SCRIPTABLE_BROWSER_BUNDLE_IDS: ReadonlySet<string> = new Set([...CHROMIUM_BUNDLE_IDS, ...SAFARI_BUNDLE_IDS]);
 
 /**
  * Map a frontmost bundle id to the AppleScript that reads its current tab

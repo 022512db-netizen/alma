@@ -287,18 +287,24 @@ func hbParseChatApp(nodes []hbNode) string {
 }
 
 var hbTerminalBundles = map[string]bool{
-	"com.googlecode.iterm2":      true,
-	"com.mitchellh.ghostty":      true,
-	"com.apple.Terminal":         true,
-	"com.github.wez.wezterm":     true,
-	"dev.warp.Warp-Stable":       true,
-	"net.kovidgoyal.kitty":       true,
-	"com.raycast.macos.terminal": true,
+	"com.googlecode.iterm2":    true,
+	"com.mitchellh.ghostty":    true,
+	"com.apple.Terminal":       true,
+	"com.github.wez.wezterm":   true,
+	"dev.warp.Warp-Stable":     true,
+	"net.kovidgoyal.kitty":     true,
+	"org.alacritty":            true,
+	"co.zeit.hyper":            true,
+	"org.tabby":                true,
+	"com.raphaelamorim.rio":    true,
+	"dev.commandline.waveterm": true,
 }
 
 var hbWebChatBundles = map[string]bool{
 	"com.openai.chat":                true,
 	"com.anthropic.claudefordesktop": true,
+	"com.openai.codex":               true, // ChatGPT / Codex unified app
+	"com.google.GeminiMacOS":         true,
 }
 
 var hbChatAppBundles = map[string]bool{
@@ -308,22 +314,39 @@ var hbChatAppBundles = map[string]bool{
 	"ru.keepcoder.Telegram":     true,
 	"org.telegram.desktop":      true,
 	"com.apple.iChat":           true,
+	"com.tencent.xinWeChat":     true, // WeChat
+	"com.electron.lark":         true, // Lark
+	"com.bytedance.lark":        true, // Feishu
+	"net.whatsapp.WhatsApp":     true,
+	"com.microsoft.teams2":      true,
 }
 
-// hbBrowsers maps a browser's bundle id to the application name its URL
-// AppleScript addresses ("" for Safari, which has its own script).
+// hbBrowsers maps a browser's bundle id to its script family. Browsers are
+// addressed by bundle id, never by name: a name that does not resolve opens a
+// "Where is …?" chooser under Alma's identity.
 var hbBrowsers = map[string]string{
-	"com.google.Chrome":          "Google Chrome",
-	"com.google.Chrome.canary":   "Google Chrome Canary",
-	"com.google.Chrome.beta":     "Google Chrome Beta",
-	"com.microsoft.edgemac":      "Microsoft Edge",
-	"com.brave.Browser":          "Brave Browser",
-	"com.brave.Browser.beta":     "Brave Browser Beta",
-	"company.thebrowser.Browser": "Arc",
-	"com.thebrowser.dia":         "Dia",
-	"com.vivaldi.Vivaldi":        "Vivaldi",
-	"com.operasoftware.Opera":    "Opera",
-	"com.apple.Safari":           "",
+	"com.google.Chrome":                 "chromium",
+	"com.google.Chrome.canary":          "chromium",
+	"com.google.Chrome.beta":            "chromium",
+	"com.google.Chrome.dev":             "chromium",
+	"org.chromium.Chromium":             "chromium",
+	"com.microsoft.edgemac":             "chromium",
+	"com.microsoft.edgemac.Beta":        "chromium",
+	"com.microsoft.edgemac.Dev":         "chromium",
+	"com.microsoft.edgemac.Canary":      "chromium",
+	"com.brave.Browser":                 "chromium",
+	"com.brave.Browser.beta":            "chromium",
+	"com.brave.Browser.nightly":         "chromium",
+	"company.thebrowser.Browser":        "chromium",
+	"company.thebrowser.dia":            "chromium",
+	"com.vivaldi.Vivaldi":               "chromium",
+	"com.vivaldi.Vivaldi.snapshot":      "chromium",
+	"com.operasoftware.Opera":           "chromium",
+	"com.operasoftware.OperaGX":         "chromium",
+	"com.openai.atlas":                  "chromium",
+	"ai.perplexity.comet":               "chromium",
+	"com.apple.Safari":                  "safari",
+	"com.apple.SafariTechnologyPreview": "safari",
 }
 
 var hbWebChatURLs = []*regexp.Regexp{
@@ -357,23 +380,24 @@ func hbPickParser(bundleID, pageURL string) func([]hbNode) string {
 }
 
 // hbBrowserURLScript is the osascript getFrontAppContext runs for a known
-// browser ("" when bundleID is not one).
+// browser ("" when bundleID is not one). Inside `tell application …` a bare
+// `tab` is the browser's tab class, so URL and title are joined with
+// `character id 9`: `& tab &` put the word "tab" between them (#475).
 func hbBrowserURLScript(bundleID string) string {
-	name, ok := hbBrowsers[bundleID]
+	family, ok := hbBrowsers[bundleID]
 	if !ok {
 		return ""
 	}
-	if bundleID == "com.apple.Safari" {
-		return hbSafariTabScript
+	tabOf, titleOf := "active tab of front window", "title"
+	if family == "safari" {
+		tabOf, titleOf = "current tab of front window", "name"
 	}
 	return `
-tell application "` + name + `"
+tell application id "` + bundleID + `"
     if it is running then
         try
-            set activeTab to active tab of front window
-            set tabUrl to URL of activeTab
-            set tabTitle to title of activeTab
-            return tabUrl & tab & tabTitle
+            set theTab to ` + tabOf + `
+            return (URL of theTab) & (character id 9) & (` + titleOf + ` of theTab)
         on error
             return ""
         end try
@@ -382,20 +406,6 @@ end tell
 return ""
 `
 }
-
-const hbSafariTabScript = `
-tell application "Safari"
-    if it is running then
-        try
-            set currentTab to current tab of front window
-            return (URL of currentTab) & tab & (name of currentTab)
-        on error
-            return ""
-        end try
-    end if
-end tell
-return ""
-`
 
 var hbHTTPURL = regexp.MustCompile(`^https?://`)
 

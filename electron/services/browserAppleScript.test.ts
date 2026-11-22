@@ -11,7 +11,7 @@ const BROWSERS = [
     'com.google.Chrome',
     'com.microsoft.edgemac',
     'company.thebrowser.Browser',
-    'com.thebrowser.dia',
+    'company.thebrowser.dia',
     'com.apple.Safari',
     'com.apple.SafariTechnologyPreview',
 ];
@@ -23,6 +23,23 @@ describe('getBrowserAppleScript', () => {
             expect(script).toContain(`tell application id "${id}"`);
             expect(script).not.toMatch(/tell application "/);
         }
+    });
+
+    // Inside `tell application …` a bare `tab` is the browser's tab class
+    // (every Chromium sdef and Safari define one), so `url & tab & title`
+    // joins them with the word "tab" instead of a tab character: every
+    // recorded URL ended in "tab<title>" and the title was empty (#475).
+    it('joins URL and title with a real tab character, not the tab class', () => {
+        for (const id of BROWSERS) {
+            const script = getBrowserAppleScript(id)!;
+            expect(script).not.toMatch(/&\s*tab\s*&/);
+            expect(script).toContain('& (character id 9) &');
+        }
+    });
+
+    it('scripts Dia by its real bundle id', () => {
+        expect(getBrowserAppleScript('company.thebrowser.dia')).not.toBeNull();
+        expect(getBrowserAppleScript('com.thebrowser.dia')).toBeNull();
     });
 
     it('returns null for apps it does not script', () => {

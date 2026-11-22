@@ -16,6 +16,8 @@
  * and register it in `PARSERS` by bundle ID. Keep output < 5000 chars.
  */
 
+import { SCRIPTABLE_BROWSER_BUNDLE_IDS } from './browserAppleScript';
+
 export interface AXNode {
     role: string;
     depth: number;
@@ -124,10 +126,16 @@ const PARSERS: Record<string, Parser> = {
     'com.github.wez.wezterm': parseTerminal,
     'dev.warp.Warp-Stable': parseTerminal,
     'net.kovidgoyal.kitty': parseTerminal,
-    'com.raycast.macos.terminal': parseTerminal,
+    'org.alacritty': parseTerminal,
+    'co.zeit.hyper': parseTerminal,
+    'org.tabby': parseTerminal,
+    'com.raphaelamorim.rio': parseTerminal,
+    'dev.commandline.waveterm': parseTerminal,
 
     // Web chat UIs (native wrappers)
     'com.openai.chat': parseWebChat, // ChatGPT Mac app
+    'com.openai.codex': parseWebChat, // ChatGPT / Codex unified app
+    'com.google.GeminiMacOS': parseWebChat,
     'com.anthropic.claudefordesktop': parseWebChat, // Claude Desktop
 
     // Messaging
@@ -137,6 +145,11 @@ const PARSERS: Record<string, Parser> = {
     'ru.keepcoder.Telegram': parseChatApp, // Telegram
     'org.telegram.desktop': parseChatApp,
     'com.apple.iChat': parseChatApp, // legacy iMessage
+    'com.tencent.xinWeChat': parseChatApp, // WeChat
+    'com.electron.lark': parseChatApp, // Lark
+    'com.bytedance.lark': parseChatApp, // Feishu
+    'net.whatsapp.WhatsApp': parseChatApp,
+    'com.microsoft.teams2': parseChatApp,
 };
 
 /**
@@ -145,19 +158,7 @@ const PARSERS: Record<string, Parser> = {
  * (since the app itself is "Chrome" not "ChatGPT"). Handled at the
  * call site with `pickParserForBrowserUrl`.
  */
-const BROWSER_BUNDLES = new Set([
-    'com.google.Chrome',
-    'com.google.Chrome.canary',
-    'com.google.Chrome.beta',
-    'com.microsoft.edgemac',
-    'com.brave.Browser',
-    'com.brave.Browser.beta',
-    'company.thebrowser.Browser',
-    'com.thebrowser.dia',
-    'com.vivaldi.Vivaldi',
-    'com.operasoftware.Opera',
-    'com.apple.Safari',
-]);
+const BROWSER_BUNDLES = SCRIPTABLE_BROWSER_BUNDLE_IDS;
 
 const WEB_CHAT_URL_PATTERNS = [
     /^https?:\/\/(www\.)?chatgpt\.com\//i,

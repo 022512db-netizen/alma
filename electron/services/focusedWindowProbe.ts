@@ -29,7 +29,7 @@ import * as path from 'path';
 import { systemPreferences } from 'electron';
 import { pickParser, type AXTree } from './focusedWindowParsers';
 import { initFocusedWindowDaemon, getFocusedWindowDaemon } from './focusedWindowDaemon';
-import { helperEnv } from './browserAppleScript';
+import { getBrowserAppleScript, helperEnv } from './browserAppleScript';
 
 // ── Embedded Swift source ────────────────────────────────────
 //
@@ -376,63 +376,10 @@ if args.count >= 2 && args[1] == "front" {
 
 // ── Browser AppleScript helpers (used by getFrontAppContext) ────────────
 
-const CHROMIUM_TAB_SCRIPT = (appName: string): string => `
-tell application "${appName}"
-    if it is running then
-        try
-            set activeTab to active tab of front window
-            set tabUrl to URL of activeTab
-            set tabTitle to title of activeTab
-            return tabUrl & tab & tabTitle
-        on error
-            return ""
-        end try
-    end if
-end tell
-return ""
-`;
-
-const SAFARI_TAB_SCRIPT = `
-tell application "Safari"
-    if it is running then
-        try
-            set currentTab to current tab of front window
-            return (URL of currentTab) & tab & (name of currentTab)
-        on error
-            return ""
-        end try
-    end if
-end tell
-return ""
-`;
-
+// One script set for every caller: browserAppleScript addresses browsers by
+// bundle id and joins URL and title with a real tab character.
 function browserScriptFor(bundleId: string): string | null {
-    switch (bundleId) {
-        case 'com.google.Chrome':
-            return CHROMIUM_TAB_SCRIPT('Google Chrome');
-        case 'com.google.Chrome.canary':
-            return CHROMIUM_TAB_SCRIPT('Google Chrome Canary');
-        case 'com.google.Chrome.beta':
-            return CHROMIUM_TAB_SCRIPT('Google Chrome Beta');
-        case 'com.microsoft.edgemac':
-            return CHROMIUM_TAB_SCRIPT('Microsoft Edge');
-        case 'com.brave.Browser':
-            return CHROMIUM_TAB_SCRIPT('Brave Browser');
-        case 'com.brave.Browser.beta':
-            return CHROMIUM_TAB_SCRIPT('Brave Browser Beta');
-        case 'company.thebrowser.Browser':
-            return CHROMIUM_TAB_SCRIPT('Arc');
-        case 'com.thebrowser.dia':
-            return CHROMIUM_TAB_SCRIPT('Dia');
-        case 'com.vivaldi.Vivaldi':
-            return CHROMIUM_TAB_SCRIPT('Vivaldi');
-        case 'com.operasoftware.Opera':
-            return CHROMIUM_TAB_SCRIPT('Opera');
-        case 'com.apple.Safari':
-            return SAFARI_TAB_SCRIPT;
-        default:
-            return null;
-    }
+    return getBrowserAppleScript(bundleId);
 }
 
 // ── spawn helper ──────────────────────────────────────────────
