@@ -2,8 +2,11 @@ package turns
 
 import (
 	"encoding/json"
+	"math"
+	"sort"
 	"strings"
 	"unicode/utf16"
+	"unsafe"
 
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/ai/jsjson"
@@ -21,26 +24,157 @@ type tracker struct {
 }
 
 type partSnap struct {
-	typ        string
-	text       string // the text textLen was counted over
-	textLen    int
-	state      string
-	inputLens  map[string]int
-	outputID   int
+	typ       string
+	text      string // the text textLen was counted over
+	textLen   int
+	state     string
+	inputLens map[string]int
+	outputID  uint64
+	// output keeps the snapshot's output alive while its outputID stands:
+	// the ID holds string addresses, which must not be reused meanwhile.
+	output     any
 	toolCallID string
 }
 
 const maxNonStringInputBroadcast = 64 * 1024
 
-// outputID mirrors getOutputId: 0 for no output; every snapshot is a deep
-// copy, so any other output is a fresh identity (Node's WeakMap sees a new
-// object each time too).
-func (t *tracker) outputID(v any) int {
+// outputID mirrors getOutputId: 0 for no output, and the same ID while the
+// output is the same value. Node's readUIMessageStream is de-cloned
+// (scripts/patch-ai-clone.mjs): it yields the live message, so an output
+// that has not changed is the same object chunk after chunk and getOutputId
+// sees it once. Go's ReadUIMessageStream deep-copies every snapshot, so the
+// identity is taken from the copy itself: its shape, its scalars, and the
+// backing arrays of its strings and raw JSON, which every copy shares
+// (cloneJS copies containers, never string data). Walking it is cheap — a
+// multi-MB base64 image is one string, hashed by address and length.
+//
+// A fresh ID per snapshot made every streamed chunk re-send every tool
+// output of the bubble (tool_output_set): a turn holding an image read back
+// or a long Bash result broadcast it tens of times a second, through Node
+// and back to every client — ~60 MB/s each way, a frozen UI (Discord:
+// tangcuyu, xuetom).
+func (t *tracker) outputID(v any) uint64 {
 	if v == nil || ai.IsJSNull(v) {
 		return 0
 	}
-	t.nextOut++
-	return t.nextOut
+	h, ok := valueIdentity(v, fnvOffset)
+	if !ok {
+		// A value whose identity cannot be read: changed every time, as before.
+		t.nextOut++
+		return mixID(fnvOffset^0x9e3779b97f4a7c15, uint64(t.nextOut))
+	}
+	if h == 0 {
+		h = 1
+	}
+	return h
+}
+
+const (
+	fnvOffset = 14695981039346656037
+	fnvPrime  = 1099511628211
+)
+
+func mixID(h, x uint64) uint64 {
+	for i := 0; i < 8; i++ {
+		h ^= x & 0xff
+		h *= fnvPrime
+		x >>= 8
+	}
+	return h
+}
+
+func mixString(h uint64, s string) uint64 {
+	h = mixID(h, uint64(len(s)))
+	for i := 0; i < len(s); i++ {
+		h ^= uint64(s[i])
+		h *= fnvPrime
+	}
+	return h
+}
+
+// valueIdentity folds v into h: containers by their contents, keys by
+// value, strings and raw JSON by address and length (a new string of equal
+// content reads as changed — an extra delta, never a missed one). false: a
+// type it does not know.
+func valueIdentity(v any, h uint64) (uint64, bool) {
+	switch x := v.(type) {
+	case nil:
+		return mixID(h, 1), true
+	case string:
+		h = mixID(h, 2)
+		h = mixID(h, uint64(len(x)))
+		return mixID(h, uint64(uintptr(unsafe.Pointer(unsafe.StringData(x))))), true
+	case json.RawMessage:
+		return bytesIdentity(mixID(h, 3), x), true
+	case []byte:
+		return bytesIdentity(mixID(h, 4), x), true
+	case bool:
+		if x {
+			return mixID(h, 5), true
+		}
+		return mixID(h, 6), true
+	case float64:
+		return mixID(mixID(h, 7), math.Float64bits(x)), true
+	case int:
+		return mixID(mixID(h, 8), uint64(x)), true
+	case int64:
+		return mixID(mixID(h, 8), uint64(x)), true
+	case json.Number:
+		return mixString(mixID(h, 9), string(x)), true
+	case *jsjson.Object:
+		if x == nil {
+			return mixID(h, 10), true
+		}
+		h = mixID(h, 11)
+		for _, k := range x.Keys() {
+			h = mixString(h, k)
+			e, _ := x.Get(k)
+			var ok bool
+			if h, ok = valueIdentity(e, h); !ok {
+				return 0, false
+			}
+		}
+		return mixID(h, uint64(x.Len())), true
+	case []any:
+		h = mixID(mixID(h, 12), uint64(len(x)))
+		for _, e := range x {
+			var ok bool
+			if h, ok = valueIdentity(e, h); !ok {
+				return 0, false
+			}
+		}
+		return h, true
+	case map[string]any:
+		keys := make([]string, 0, len(x))
+		for k := range x {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		h = mixID(mixID(h, 13), uint64(len(x)))
+		for _, k := range keys {
+			h = mixString(h, k)
+			var ok bool
+			if h, ok = valueIdentity(x[k], h); !ok {
+				return 0, false
+			}
+		}
+		return h, true
+	}
+	if jsjson.IsUndefined(v) {
+		return mixID(h, 14), true
+	}
+	if ai.IsJSNull(v) {
+		return mixID(h, 15), true
+	}
+	return 0, false
+}
+
+func bytesIdentity(h uint64, b []byte) uint64 {
+	h = mixID(h, uint64(len(b)))
+	if len(b) == 0 {
+		return h
+	}
+	return mixID(h, uint64(uintptr(unsafe.Pointer(unsafe.SliceData(b)))))
 }
 
 func djb2(s []byte) int {
@@ -96,7 +230,7 @@ func captureInputLens(input any) map[string]int {
 
 func (t *tracker) snap(p *ai.UIMessagePart) partSnap {
 	return partSnap{typ: p.Type, text: p.Text, textLen: utf16Len(p.Text), state: p.State, inputLens: captureInputLens(p.Input),
-		outputID: t.outputID(p.Output), toolCallID: p.ToolCallID}
+		outputID: t.outputID(p.Output), output: p.Output, toolCallID: p.ToolCallID}
 }
 
 // init sets the baseline (the stored row's parts after the first insert):
@@ -257,7 +391,7 @@ func (t *tracker) deltas(messageID, threadID string, parts []ai.UIMessagePart) [
 	if hasToolMismatch {
 		type prevTool struct {
 			state    string
-			outputID int
+			outputID uint64
 		}
 		prevTools := map[string]prevTool{}
 		for _, p := range prev {
@@ -306,6 +440,7 @@ func (t *tracker) update(parts []ai.UIMessagePart) {
 		s.textLen, _ = s.grownText(c.Text)
 		s.typ, s.text, s.state, s.toolCallID = c.Type, c.Text, c.State, c.ToolCallID
 		s.outputID = t.outputID(c.Output)
+		s.output = c.Output
 		s.inputLens = captureInputLens(c.Input)
 	}
 	for i := len(t.parts); i < n; i++ {
