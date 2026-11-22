@@ -5,8 +5,9 @@
 // phases are read from the scheduler: cron-node 'phases'); since G10b also
 // a main-session run's prompt (main-prepare), its reply posted into the
 // conversation (post; the notification stays Electron's, a reply_notify
-// frame) and a Telegram delivery. Discord and WeChat deliveries are still
-// Node's (their bots live there until G13). An op whose input Go cannot
+// frame) and a Telegram delivery; since G13a a Discord delivery too (its
+// REST is Go's, Node keeps discord.js's caches). WeChat deliveries are
+// still Node's (the iLink bot lives there). An op whose input Go cannot
 // answer as Node would is still sent to Node (handled=false), with a log
 // line naming why.
 //
@@ -35,6 +36,13 @@ func Enabled() bool {
 	return os.Getenv("ALMA_NODE_GEN_CRON") != "1" && os.Getenv("ALMA_NODE_GEN_OWNER") != "1" && os.Getenv("ALMA_NODE_GEN_REGISTRY") != "1"
 }
 
+// NodeChannel reports whether a channel's transport stays Node's (G13):
+// ALMA_NODE_CHANNEL_<NAME>=1, or ALMA_NODE_GEN_OWNER=1 /
+// ALMA_NODE_GEN_REGISTRY=1.
+func NodeChannel(name string) bool {
+	return os.Getenv("ALMA_NODE_CHANNEL_"+name) == "1" || os.Getenv("ALMA_NODE_GEN_OWNER") == "1" || os.Getenv("ALMA_NODE_GEN_REGISTRY") == "1"
+}
+
 // Ops is the Go side of goCronOp.
 type Ops struct {
 	DB       func() *sql.DB
@@ -52,6 +60,11 @@ type Ops struct {
 	// row's id, nil while the conversation is busy or gone; errDefer-like
 	// threadshttp.ErrCronPostDefer leaves it to Node. nil: Node posts.
 	Post func(ctx context.Context, threadID, text string, meta *jsonx.Object, replyTo any) (any, error)
+	// Discord is cronSendToDiscord (discord.Runtime.CronSend, G13a); nil
+	// while the discord group is Node's or ALMA_NODE_CHANNEL_DISCORD=1.
+	// An error wrapping DiscordDefer leaves the send to Node.
+	Discord      func(ctx context.Context, channelID, text string) error
+	DiscordDefer error
 
 	once  sync.Once
 	queue chan func()

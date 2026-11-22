@@ -170,30 +170,43 @@ type routeCall struct {
 // begin runs op 'state'. done false: the route already answered (or
 // defers, with err).
 func (rt *Runtime) begin(w http.ResponseWriter, r *http.Request, route string, fields map[string]any) (c *routeCall, done bool, err error) {
-	if providers.SystemProxy(r.Context(), rt.cfg.DB, "discord.com") {
-		return nil, true, errDefer // Chromium's proxy: Node's client sends
+	c, inactive, err := rt.state(r.Context(), route, fields)
+	if err != nil {
+		return nil, true, err
+	}
+	if inactive {
+		httpx.JSON(w, r, http.StatusBadRequest, errObj("Discord bot not active"))
+		return nil, true, nil
+	}
+	return c, false, nil
+}
+
+// state is begin without the HTTP answer: inactive when Node has no
+// DiscordBridge (this.discordBridge is null).
+func (rt *Runtime) state(ctx context.Context, route string, fields map[string]any) (c *routeCall, inactive bool, err error) {
+	if providers.SystemProxy(ctx, rt.cfg.DB, "discord.com") {
+		return nil, false, errDefer // Chromium's proxy: Node's client sends
 	}
 	op := map[string]any{"op": "state", "route": route}
 	for k, v := range fields {
 		op[k] = v
 	}
 	// The requests outlive a caller that hangs up, as Node's would.
-	ctx := context.WithoutCancel(r.Context())
+	ctx = context.WithoutCancel(ctx)
 	raw, err := rt.nodeOp(ctx, op)
 	if err != nil {
-		return nil, true, errDefer
+		return nil, false, errDefer
 	}
 	var st nodeState
 	if json.Unmarshal(raw, &st) != nil {
-		return nil, true, errDefer
+		return nil, false, errDefer
 	}
 	if st.Defer {
-		return nil, true, errDefer
+		return nil, false, errDefer
 	}
 	if st.Inactive && route == "servers" {
 		st.NoBot = true // this.discordBridge?.listServers() → []
 	} else if st.Inactive {
-		httpx.JSON(w, r, http.StatusBadRequest, errObj("Discord bot not active"))
 		return nil, true, nil
 	}
 	c = &routeCall{rt: rt, ctx: ctx, st: &st, route: route}
@@ -201,7 +214,7 @@ func (rt *Runtime) begin(w http.ResponseWriter, r *http.Request, route string, f
 		return c, false, nil
 	}
 	if st.RestID == "" || strings.TrimRight(st.API, "/") != APIBase || st.Version == "" || len(st.Headers) == 0 {
-		return nil, true, errDefer
+		return nil, false, errDefer
 	}
 	return c, false, nil
 }

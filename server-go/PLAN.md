@@ -17419,3 +17419,65 @@ G7 step 2 wide set on WSL (Node 8f7ff21bc), all green, DISAGREES 0, no
 
 The 3 not priced are the MCP echo tool's turns (TestCtB7*); Node's entries
 are used there.
+## G13: channel transports in Go (2026-11-22, Node 3afa4c380)
+
+Ported from Node 3afa4c380 (origin/main 1845125e8 when pushed; no channel,
+B91 bridge or cronSendToDiscord change in between).
+
+### Transport map (what Node still holds)
+
+| Transport | Send | Receive | Brain (turns) | Still Node's |
+| --- | --- | --- | --- | --- |
+| Telegram | Go wire (B19); cron delivery Go's (G10b) | Go long poll (B19), handleUpdate partly Go's | Go (telegrambridge) | TelegramBot send methods (groupHistory, chat logs), offset/seen set |
+| Discord | Go REST (B20); routes Go's (B91); **cron delivery Go's (G13a)** | Go gateway (B20) | Go (discordbridge) | discord.js Client caches (channels, messages, dedup), read and written through `discord-route` |
+| Feishu/Lark | lark-cli child | lark-cli child | Go (feishubridge) | the whole transport (B20: stays in Node) |
+| Weixin | Node WeixinBot `sendmessage` | Node iLink getupdates poll | Go (weixinbridge) | WeixinBot: credentials, contextTokens (`context-tokens.json`), recentTexts, CDN AES media, typing; QR login is Go's (B95) |
+
+### G13a: Discord cron delivery (done)
+
+- `cronops` deliver with `platform: discord` calls `Ops.Discord` =
+  `discord.Runtime.CronSend`, which is the B91 `/send` route run for
+  `sendMessageParts(channelId, text)`: `discord-route` op `state` (the
+  10 s dedup claim, the bot), `channels.fetch`, the parts of
+  `splitDiscordMessage` with no reply reference, then `done` (cache adds,
+  history line). Node's errors kept: "Discord bot not active",
+  "sendMessage returned null for channel X". `routes.go`'s `begin` was
+  split into `state` (no 400 written) + `begin`.
+- Defers to Node's `goCronOp` (errDefer): no Go sender, a target or text
+  that is not a string, an id outside `reID`, an empty text, the system
+  proxy, Node's client not on Go's REST.
+- Kill switch: `ALMA_NODE_CHANNEL_DISCORD=1` (also `ALMA_NODE_GEN_OWNER`,
+  `ALMA_NODE_GEN_REGISTRY`, via `cronops.NodeChannel`), or the discord
+  route group being Node's.
+- Tests: cronops g13_test.go (deliver mapping, defers, errors);
+  contract ct_cron_g13_test.go, golden `cron-g13-discord.golden.txt`
+  (two-part send to 700, unknown 799, bot off; mock REST + local gateway,
+  made-up token). Node recorded twice, identical; go, go-proxy, kill and
+  owner byte-identical. Sabotage (`!textCh` → `textCh`) failed the go run
+  on the golden, reverted.
+- Bridge (focused test): go = `cron op=deliver` 0, `discord-route` 4;
+  kill = `cron op=deliver` 3 (Node answers), `discord-route` 0.
+- Wide set on WSL (gen/turn/cron/…/Telegram/Discord, 128 tests), DISAGREES 0
+  everywhere; `cron op=deliver` forwards: go ×3 0, go-proxy 0, kill 3,
+  owner 7; `discord-route` go 41, kill/owner 37. The one red in every mode,
+  node included, is TestCtAfterTurnMemoryG5: its golden carries
+  `autoSelectedSkills` ids hashed from the recording machine's skill paths
+  (fails the same on base; not G13's).
+
+### Next
+
+1. **Weixin send (G13b).** Go must own the WeixinBot to send: the
+   contextTokens and recentTexts files have one writer. Plan: move the bot
+   state (credentials, tokens, recent texts) into a Go store with Node
+   reading it through `weixin-rt` while the poll stays Node's; then
+   `sendmessage` (`{msg:{to_user_id, from_user_id:'', client_id,
+   message_type:2, message_state:2, context_token, item_list}, base_info:
+   {channel_version:'0.1.0'}}`, markdownToPlainText, weixinSendError) and
+   the cron deliver; kill switch `ALMA_NODE_CHANNEL_WEIXIN`. Then the
+   getupdates poll, media (CDN AES) and typing.
+2. **Discord object model.** The discord.js caches are the last Node state
+   behind B91; moving them lets `discord-route` go.
+3. **Telegram send methods** (groupHistory, chat logs) into Go, then the
+   offset/seen set; `ALMA_NODE_CHANNEL_TELEGRAM`.
+4. **Feishu**: lark-cli stays a child; its supervisor can move to Go
+   (spawn, NDJSON events) once the others are done.

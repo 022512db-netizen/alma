@@ -1190,6 +1190,11 @@ func New(cfg Config) *Server {
 					return providers.BareFetch(ctx, s.DB, method, authbase.URL(u), headers, body)
 				}
 			}
+			if s.Discord != nil && r.Enabled(discord.Group) && !cronops.NodeChannel("DISCORD") {
+				// G13a: a delivery to Discord is sent here (Node keeps
+				// discord.js's caches, read through /__alma_go/discord-route).
+				ops.Discord, ops.DiscordDefer = s.Discord.CronSend, discord.ErrDefer
+			}
 			if ths.Reindex != nil && s.Threads != nil {
 				// G10b: a routine's reply is written, indexed and broadcast here.
 				ops.Post = func(ctx context.Context, threadID, text string, meta *jsonx.Object, replyTo any) (any, error) {
