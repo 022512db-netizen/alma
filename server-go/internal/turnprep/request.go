@@ -77,6 +77,17 @@ type Request struct {
 	// MaxOut is maxOutputTokensInGo (maxout.go, 4.2f).
 	MaxOut    *jsonx.Object
 	MaxOutWhy string
+	// G7 step 4.2g (contexts.go): the composed head (or HeadWhy), the
+	// prompt answer's fileMemoryContext, the memory answer's context, and
+	// the AttemptCompletion request (or AttemptWhy).
+	Head            *Head
+	HeadWhy         string
+	FileMemory      string
+	FileMemoryOK    bool
+	MemoryContext   string
+	MemoryContextOK bool
+	Attempt         *jsonx.Object
+	AttemptWhy      string
 
 	at time.Time
 }
@@ -173,6 +184,12 @@ func Check(q *Request, p *nodebridge.TurnPrepareResponse) []Outcome {
 	}
 	outs = append(outs, checkAutoCompact(q, p)...)
 	outs = append(outs, checkInsert(q, p), checkMaxOut(q, p))
+	if p.TurnContexts != nil {
+		outs = append(outs, checkContexts(q, p))
+	}
+	if len(p.AttemptCompletionInGo) > 0 {
+		outs = append(outs, checkAttempt(q, p))
+	}
 	if o, ok := checkSystemCache(p); ok {
 		outs = append(outs, o)
 	}

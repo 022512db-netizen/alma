@@ -17585,8 +17585,30 @@ Steps:
         (no Go subagent tools, the activity tail) and in the loop
         default: Node's is 10m since 179338172, Go's still 1m
         (threads_b45, TestThreads2Loop fails in node mode) — not ported.
-      - Not started: turnContexts, modelSupportsReasoning / service tiers,
-        the three InGo flags, the Task template, beginStream,
+      - **4.2g, turnContexts and the AttemptCompletion request (done,
+        adopted).** `turnprep/contexts.go`: the turn contexts Go places
+        (turnContexts, sent when Node leaves the placement to Go) from
+        Go's own answers: `memory` the turn_analyses memory answer's
+        `context` (`''` after a timeout), `dynamic` the composed head's
+        dynamicContext (the channel's part included), `fileMemory` the
+        turn_prompt prompt answer's fileMemoryContext, `userIds` the user
+        messages with parts among Go's messages (normalizedUserIds). Not
+        built: the head not composed, Node's memory read, the activity
+        recorder on (its digest / relevant frames are Node runtime
+        state), Node's edits to the messages. `attempt completion`:
+        turn-attempt-completion.ts's body `{modelId, providerType,
+        imageOutput}` for a database provider, imageOutput read as
+        prepareTurnRequest reads it (capabilityOverrides, capabilities,
+        then supportsImageOutput under the provider type: `modelCap`,
+        shared with the stream settings' reasoning). Both compared as
+        bytes and adopted when equal. modelSupportsReasoning and the
+        service tiers were already Go's in 4.2a (stream settings, adopted
+        with them; tiers are null without a plugin provider), and
+        maxOutputTokensInGo in 4.2f. Sabotage (user ids of the users
+        without parts): TestCtTurnPromptBody fails with `mismatch turn
+        contexts … at 12`.
+        Wide set (mac1): go ×3, go-proxy, kill (ALMA_NODE_GEN_PREPARE=1) and OWNER all 98/98 (go-proxy 97 + 1 skip); DISAGREES 0, VanishGuard 0, mismatch 0. turn contexts 274 agree / 100 not built (92 retry fold, 4 head refs, 2 quick chat); attempt completion 334–336 agree per go run. Bridge, kill vs go: calls 319 / 319–320, go_call 0 / 1282–1286, turn_run 272 / 270–272, generate_response frames 0 / 0.
+      - Not started: presendInGo, the Task template, beginStream,
         the Node /turn/tool shell, finish/finalize on Go's state, 4.3.
       What a Go-entered turn still needs from Node, from the code:
       - `begin` composes ~60 turn_run fields beyond the request G7

@@ -152,6 +152,7 @@ func (s *Server) turnPromptHead(threadID string, in, out *jsonx.Object) {
 	h, why := turnprep.ComposeHead(out, g)
 	out.Set("head", h.Answer(why))
 	logHead(threadID, h, why)
+	s.keepHead(id, out, h, why)
 }
 
 // turnToolsHead (G7a) composes the head once turn_tools has answered the
@@ -173,6 +174,17 @@ func (s *Server) turnToolsHead(in, out *jsonx.Object) {
 	h, why := turnprep.ComposeHead(prompt, g)
 	out.Set("head", h.Answer(why))
 	logHead(threadID, h, why)
+	s.keepHead(id, prompt, h, why)
+}
+
+// keepHead (G7 step 4.2g) keeps the composed head and the prompt answer's
+// file memory for the turn contexts.
+func (s *Server) keepHead(id string, prompt *jsonx.Object, h *turnprep.Head, why string) {
+	fm, ok := turnprep.FileMemoryAnswer(prompt)
+	s.prepReqs.Update(id, func(q *turnprep.Request) {
+		q.Head, q.HeadWhy = h, why
+		q.FileMemory, q.FileMemoryOK = fm, ok
+	})
 }
 
 func logHead(threadID string, h *turnprep.Head, why string) {
@@ -270,8 +282,9 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 	}
 	mcp := turnprep.MCPDirectLimits(os.Getenv)
 	native, nativeWhy := s.turnNativeInputs(ctx, db, threadID, str("modelId"), h)
-	compact := s.turnCompactInputs(ctx, db, str("providerId"), str("modelId"))          // G7 step 4.2d
-	maxOut, maxOutWhy := s.turnMaxOutInputs(ctx, db, str("providerId"), str("modelId")) // G7 step 4.2f
+	compact := s.turnCompactInputs(ctx, db, str("providerId"), str("modelId"))             // G7 step 4.2d
+	maxOut, maxOutWhy := s.turnMaxOutInputs(ctx, db, str("providerId"), str("modelId"))    // G7 step 4.2f
+	attempt, attemptWhy := s.turnAttemptInputs(ctx, db, str("providerId"), str("modelId")) // G7 step 4.2g
 	s.prepReqs.Update(id, func(q *turnprep.Request) {
 		q.ThreadID = threadID
 		if err != nil {
@@ -287,6 +300,7 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 		q.Compact = compact
 		q.RetryOf = str("retryOfMessageId")
 		q.MaxOut, q.MaxOutWhy = maxOut, maxOutWhy
+		q.Attempt, q.AttemptWhy = attempt, attemptWhy
 	})
 }
 
@@ -388,7 +402,19 @@ func (s *Server) turnStreamInputs(ctx context.Context, db *sql.DB, providerID, m
 		o, _ := jsonx.AsObject(v)
 		in.IdleTimeout = turnprep.StreamIdleTimeout(o)
 	}
-	reasoning := any(nil)
+	var why string
+	if in.Reasoning, why = s.modelCap(ctx, row, modelID, "reasoning"); why != "" {
+		return nil, why
+	}
+	return turnprep.BuildStream(in), ""
+}
+
+// modelCap is prepareTurnRequest's capability read for a database provider
+// (key "reasoning" / "imageOutput"): the stored model's capabilityOverrides,
+// then its capabilities, then supportsReasoning / supportsImageOutput under
+// the provider's type (openai when unset).
+func (s *Server) modelCap(ctx context.Context, row *jsonx.Object, modelID, key string) (bool, string) {
+	v := any(nil)
 	if models, ok := row.Val("availableModels").([]any); ok {
 		for _, m := range models {
 			mo, ok := jsonx.AsObject(m)
@@ -397,34 +423,61 @@ func (s *Server) turnStreamInputs(ctx context.Context, db *sql.DB, providerID, m
 			}
 			ov, _ := jsonx.AsObject(mo.Val("capabilityOverrides"))
 			caps, _ := jsonx.AsObject(mo.Val("capabilities"))
-			if ov != nil && ov.Has("reasoning") {
-				reasoning = ov.Val("reasoning")
-			} else if caps != nil && caps.Has("reasoning") {
-				reasoning = caps.Val("reasoning")
+			if ov != nil && ov.Has(key) {
+				v = ov.Val(key)
+			} else if caps != nil && caps.Has(key) {
+				v = caps.Val(key)
 			}
 			break
 		}
 	}
-	if reasoning != nil {
-		b, ok := reasoning.(bool)
+	got := false
+	if v != nil {
+		b, ok := v.(bool)
 		if !ok {
-			return nil, "a capability override that is not a boolean"
+			return false, "a capability override that is not a boolean"
 		}
-		in.Reasoning = b
+		got = b
 	}
-	if !in.Reasoning {
-		if s.Caps == nil {
-			return nil, "no capability table"
-		}
-		pt, _ := row.Val("type").(string)
-		if pt == "" {
-			pt = "openai"
-		}
-		if in.Reasoning, err = s.Caps.Is(ctx, modelID, pt, "reasoning"); err != nil {
-			return nil, "capabilities: " + err.Error()
-		}
+	if got {
+		return true, ""
 	}
-	return turnprep.BuildStream(in), ""
+	if s.Caps == nil {
+		return false, "no capability table"
+	}
+	pt, _ := row.Val("type").(string)
+	if pt == "" {
+		pt = "openai"
+	}
+	got, err := s.Caps.Is(ctx, modelID, pt, key)
+	if err != nil {
+		return false, "capabilities: " + err.Error()
+	}
+	return got, ""
+}
+
+// turnAttemptInputs (G7 step 4.2g) is prepareTurnRequest's AttemptCompletion
+// request ({modelId, providerType, imageOutput}) for a database provider.
+func (s *Server) turnAttemptInputs(ctx context.Context, db *sql.DB, providerID, modelID string) (*jsonx.Object, string) {
+	if modelID == "" || providerID == "" {
+		return nil, "no modelId or providerId"
+	}
+	row, err := providers.ByID(ctx, db, providerID)
+	if err != nil {
+		return nil, "provider row: " + err.Error()
+	}
+	if row == nil {
+		return nil, "no provider row (a plugin or built-in provider)"
+	}
+	pt, ok := row.Val("type").(string)
+	if !ok {
+		return nil, "a provider type that is not a string"
+	}
+	img, why := s.modelCap(ctx, row, modelID, "imageOutput")
+	if why != "" {
+		return nil, why
+	}
+	return turnprep.AttemptRequest(modelID, pt, img), ""
 }
 
 // activityRecorderOn is prepareTurnRequest's settings check of the
@@ -519,9 +572,11 @@ func (s *Server) turnAnalysesDone(id, threadID string, out *jsonx.Object) {
 		return
 	}
 	mem, why := turnprep.MemoryAnswer(out.Val("memory"))
+	mc, mcOK := turnprep.MemoryContextAnswer(out.Val("memory"))
 	s.prepReqs.Update(id, func(q *turnprep.Request) {
 		q.ThreadID = threadID
 		q.Memories, q.MemoriesWhy = mem, why
+		q.MemoryContext, q.MemoryContextOK = mc, mcOK // G7 step 4.2g
 	})
 }
 

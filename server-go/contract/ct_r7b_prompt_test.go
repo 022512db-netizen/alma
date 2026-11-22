@@ -200,9 +200,11 @@ func TestCtTurnPromptBody(t *testing.T) {
 	// G7 step 4.2: and begin's stream settings and safety modes.
 	// 4.2c-f: the used memories, skill ids, tool keys and the finalize
 	// window's selections; autoCompactSettings, contextWindow, insertOptions
-	// and maxOutputTokensInGo.
+	// and maxOutputTokensInGo. 4.2g: the turn contexts and the
+	// AttemptCompletion request.
 	for _, part := range []string{"messages", "system tail", "tools", "provider options", "stream settings", "safety modes",
-		"used memories", "skill ids", "tool keys", "selections", "auto compact", "context window", "insert options", "max output request"} {
+		"used memories", "skill ids", "tool keys", "selections", "auto compact", "context window", "insert options", "max output request",
+		"turn contexts", "attempt completion"} {
 		if g7PrepareInGo() {
 			b27Lines(t, 0, 3, "[GoPrepare] thread "+tid+": "+part+" agrees with Go")
 		} else if got := b27Count(t, 0, "[GoPrepare] thread "+tid+": "+part+" "); got != 0 {
