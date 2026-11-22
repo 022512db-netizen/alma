@@ -468,7 +468,9 @@ extension AgentStatus {
         switch self {
         case .blocked: .orange
         case .working: Theme.Text.secondary
-        case .done: Theme.accent
+        // Emerald, as on desktop: the light theme's grey-teal accent sat too
+        // close to the grey of an agent at work to tell the two apart.
+        case .done: Color(red: 0x10 / 255, green: 0xb9 / 255, blue: 0x81 / 255)
         case .idle, .unknown: .clear
         }
     }

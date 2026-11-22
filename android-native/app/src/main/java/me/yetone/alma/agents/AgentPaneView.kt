@@ -392,7 +392,9 @@ val AgentStatus.color: Color
     @Composable get() = when (this) {
         AgentStatus.Blocked -> Sys.orange
         AgentStatus.Working -> Theme.Text.secondary
-        AgentStatus.Done -> Theme.accent
+        // Emerald, as on desktop: the light theme's grey-teal accent sat too
+        // close to the grey of an agent at work to tell the two apart.
+        AgentStatus.Done -> Color(0xFF10B981)
         AgentStatus.Idle, AgentStatus.Unknown -> Color.Transparent
     }
 
