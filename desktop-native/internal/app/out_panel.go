@@ -665,33 +665,37 @@ const (
 	hdcOutOutDur = 180 * time.Millisecond
 )
 
-type hdcOutWKey struct{}
-type hdcOutOpKey struct{}
+type hdcOutVKey struct{}
 
-// hdcOutputsPanel is the panel at the right of a herdr chat. Opening and
-// closing it slides its width in and out; its contents are laid out at
-// the full width all along and clipped, so nothing reflows on the way.
-func (a *App) hdcOutputsPanel(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcPaneSt, open bool) {
-	box := ui.Column(c.Key("hdc-out"))
-	target, op, d := float32(0), float32(0), hdcOutOutDur
+// hdcOutSlide is how far the panel is in, 0 to 1, kept on the pane's row.
+func hdcOutSlide(root ui.Element, open bool) float32 {
 	if open {
-		target, op, d = outPanelW, 1, hdcOutInDur
+		return root.AnimateWith(hdcOutVKey{}, 1, hdcOutInDur, hdcEaseOut)
 	}
-	w := box.AnimateWith(hdcOutWKey{}, target, d, hdcEaseOut)
-	o := box.AnimateWith(hdcOutOpKey{}, op, d, hdcEaseOut)
-	if w < 0.5 && !open {
-		return // closed and settled
-	}
+	return root.AnimateWith(hdcOutVKey{}, 0, hdcOutOutDur, hdcEaseOut)
+}
+
+// hdcOutputsPanel is the panel at the right of a herdr chat, v of the way
+// in. The chat takes its new width once, as the panel is opened or
+// closed, and the panel only moves: laying a long chat out again at each
+// width of a slide took longer than a frame (TestE2EOutPanelSlideCost).
+// Opening, the panel's slot is there at once and the panel slides into
+// it; closing (over), the slot is gone and the panel slides off over the
+// chat's right edge, clipped there.
+func (a *App) hdcOutputsPanel(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcPaneSt, v float32, over bool) {
 	st := s.store.State()
 	items := herdr.WithCommandEchoes(st.Items, st.Queued, ps.echoes)
 	files, tasks := a.hdcOutputs(ps, items)
-	box.Width(w).Shrink(0).FillHeight().MinHeight(0).Clip().
-		BorderWidth(0, 0, 0, 1).BorderColor(p.Border)
-	if o < 1 {
-		box.Opacity(o)
-	}
-	box.Children(func() {
-		ui.Column(c.Key("hdc-out-content")).Width(outPanelW - 1).Shrink(0).FillHeight().MinHeight(0).Children(func() {
+	panel := func() {
+		e := ui.Column(c.Key("hdc-out-content")).Width(outPanelW).Shrink(0).FillHeight().MinHeight(0).
+			Background(p.Background).BorderWidth(0, 0, 0, 1).BorderColor(p.Border)
+		if over {
+			e.Absolute().Top(0).Bottom(0).Right(0)
+		}
+		if v < 1 {
+			e.Translate(outPanelW*(1-v), 0).Opacity(v)
+		}
+		e.Children(func() {
 			a.outPanel(c, p, &ps.out, files, tasks, outOps{
 				attach: func(f outFile) {
 					d := s.draft(ps.key)
@@ -701,7 +705,12 @@ func (a *App) hdcOutputsPanel(c *ui.Context, p *theme.Palette, s *hdcState, ps *
 				reveal: func(f outFile) { a.rcReveal(f.abs) },
 			})
 		})
-	})
+	}
+	if over {
+		ui.Box(c.Key("hdc-out-over")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Clip().IgnoreInput(true).Children(panel)
+		return
+	}
+	ui.Column(c.Key("hdc-out")).Width(outPanelW).Shrink(0).FillHeight().MinHeight(0).Clip().Children(panel)
 }
 
 // outMention puts @path at the end of text, a space apart.

@@ -56,7 +56,10 @@ func (a *App) hdcPane(c *ui.Context, p *theme.Palette) {
 	}
 
 	tp := a.hdtPaneOf(sel)
-	ui.Row(c.Key("hdc-root")).Grow(1).FillWidth().FillHeight().MinHeight(0).Children(func() {
+	root := ui.Row(c.Key("hdc-root")).Grow(1).FillWidth().FillHeight().MinHeight(0)
+	outOpen := current == "chat" && hdcOutOpen()
+	outV := hdcOutSlide(root, outOpen)
+	root.Children(func() {
 		ui.Column(c.Key("hdc-main")).Grow(1).FillHeight().MinHeight(0).MinWidth(0).Children(func() {
 			a.hdcHeader(c, p, sel, ps, restart, chatCapable, current)
 			// Chat and screen hand over with a quick crossfade (AnimatePresence
@@ -88,9 +91,16 @@ func (a *App) hdcPane(c *ui.Context, p *theme.Palette) {
 					a.hdtScreen(c.Key("hdc-screen-"+pane.ID), p, tp)
 				}
 			})
+			// Closing, the panel slides off over the chat, which already
+			// has its width back.
+			if !outOpen && outV > 0.002 {
+				a.hdcOutputsPanel(c, p, s, ps, outV, true)
+			}
 		})
 		// out_panel.go: outputs and subtasks, sliding in and out.
-		a.hdcOutputsPanel(c, p, s, ps, current == "chat" && hdcOutOpen())
+		if outOpen {
+			a.hdcOutputsPanel(c, p, s, ps, outV, false)
+		}
 		// The docked simulator sits right of the pane column (PaneView).
 		a.hdtSimulatorDock(c.Key("hdc-dock"), p, tp)
 	})

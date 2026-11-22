@@ -167,6 +167,7 @@ func TestE2EOutPanelSlides(t *testing.T) {
 	if r := tt.FindAll("Outputs 4"); len(r) == 0 || r[0].X <= x0+4 {
 		t.Fatalf("closing: not sliding (settled at %v, now %v)", x0, r)
 	}
+	shot(t, tt, "out-slide-closing")
 	step(400 * time.Millisecond)
 	if tt.HasText("Outputs 4") {
 		t.Fatal("closed: the panel is still there")
@@ -178,6 +179,7 @@ func TestE2EOutPanelSlides(t *testing.T) {
 	if r := tt.FindAll("Outputs 4"); len(r) == 0 || r[0].X <= x0+4 {
 		t.Fatalf("opening: not sliding (settles at %v, now %v)", x0, r)
 	}
+	shot(t, tt, "out-slide-opening")
 	step(400 * time.Millisecond)
 	if r := e.find(t, "Outputs 4"); r.X != x0 {
 		t.Fatalf("opened: at %v, not %v", r.X, x0)
