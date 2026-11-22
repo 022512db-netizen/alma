@@ -6,8 +6,10 @@ package app
 
 import (
 	"fmt"
+	"log"
 	"net/netip"
 	"net/url"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -105,6 +107,9 @@ type bpState struct {
 	fcNear        bool
 
 	sessions map[string]*mygo.Session
+	// opened are the environments whose session a tab's view was made
+	// with this run: their store is open (br_iab_scrape.go).
+	opened map[string]bool
 
 	menu     *bpMenu
 	menuLast bpMenu
@@ -508,7 +513,7 @@ func (a *App) bpEnsureView(w *bpWs, t *bpTab) {
 	sess := a.bpSession(env)
 	go func() {
 		x3SessionProxy(sess) // x3_webproxy.go: Settings → Network's proxy
-		v, err := win.NewWebView(mygo.WebViewOptions{
+		opts := mygo.WebViewOptions{
 			BackgroundColor: "#ffffff",
 			Page: mygo.PageOptions{
 				Session:              sess,
@@ -521,7 +526,16 @@ func (a *App) bpEnsureView(w *bpWs, t *bpTab) {
 				// misbehaves can be looked into (Discord: soulz).
 				DevTools: mygo.DevToolsEnabled,
 			},
-		})
+		}
+		v, err := win.NewWebView(opts)
+		if err != nil && runtime.GOOS == "linux" {
+			// The session's store was refused (mygo's store_guard.go: an
+			// earlier open aborted the app, alma-releases#548): the tab
+			// browses in the default session rather than not at all.
+			log.Printf("[browser] session %q: %v; using the default session", sess.Name(), err)
+			opts.Page.Session = mygo.DefaultSession()
+			v, err = win.NewWebView(opts)
+		}
 		a.update(func() {
 			t.creating = false
 			if err != nil || v == nil {
@@ -533,6 +547,11 @@ func (a *App) bpEnsureView(w *bpWs, t *bpTab) {
 				return
 			}
 			t.view, t.viewEnv = v, env
+			if s := a.bpS(); s.opened == nil {
+				s.opened = map[string]bool{env: true}
+			} else {
+				s.opened[env] = true
+			}
 			x3ProxyAuth(v.Page()) // x3_webproxy.go: setupProxyAuth
 			a.bpWire(w, t)
 			a.bpLoad(t, u)

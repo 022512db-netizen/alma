@@ -64,6 +64,11 @@ func (a appController) NewDataStore(opts platform.DataStoreOptions) (platform.Da
 		if err := os.MkdirAll(opts.DataDir, 0o700); err != nil {
 			return nil, err
 		}
+		guard := newStoreGuard(filepath.Dir(opts.DataDir))
+		if err := guard.enter(); err != nil { // store_guard.go: alma-releases#548
+			return nil, err
+		}
+		defer guard.leave()
 		if err := spawnPreflight(); err != nil {
 			return nil, err
 		}
