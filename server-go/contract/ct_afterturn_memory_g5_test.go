@@ -132,6 +132,9 @@ func TestCtAfterTurnMemoryG5(t *testing.T) {
 		// A memory's accessCount moves with retrievals that race the step
 		// (the next turn's search), in Node as in Go.
 		s = memAccess.ReplaceAllString(s, `"accessCount":<n>`)
+		// The auto-selected skills' ids hash the bundled skills' paths on
+		// the machine that ran the turn (c8Skills).
+		s = c8Skills.ReplaceAllString(s, `"autoSelectedSkills":<ids>`)
 		return g5cSlot.ReplaceAllString(s, `"slotId":"<slot>"`)
 	}
 	relabel := func() {
