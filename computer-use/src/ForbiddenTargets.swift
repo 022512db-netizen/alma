@@ -29,10 +29,12 @@ import Foundation
 /// accidentally left on.
 enum ForbiddenTargets {
 
-    /// Exact bundle-id match. Prefer exact strings over prefixes —
+    /// Exact (case-insensitive) bundle-id match. Prefer exact strings over prefixes —
     /// suffix-matching sensitive bundles produces false positives on
     /// third-party apps that happen to contain "settings" in their id.
-    static let bundles: Set<String> = [
+    static let bundles: Set<String> = Set(bundleList.map { $0.lowercased() })
+
+    static let bundleList: [String] = [
         // Privacy / permissions / settings — the worst blast radius.
         "com.apple.systempreferences",           // System Settings.app on macOS 13+ (and legacy System Preferences)
         "com.apple.security.pluginkit",          // Security plugin kit host
@@ -47,7 +49,24 @@ enum ForbiddenTargets {
 
         // TCC — the permission-granting daemon itself.
         "com.apple.tccd",
-        "com.apple.universalaccessAuthWarn",     // AX permission prompt UI
+        "com.apple.tcc.AuthorizationPromptService",          // the TCC consent dialog itself
+        "com.apple.accessibility.universalAccessAuthWarn",   // AX permission prompt UI
+        "com.apple.universalaccessAuthWarn",                 // older id of the same prompt
+        "com.apple.security.Keychain-Circle-Notification",   // keychain prompts
+
+        // Password managers — the agent never reads or drives a vault.
+        "com.apple.Passwords",
+        "com.apple.keychainaccess",
+        "com.1password.1password",
+        "com.agilebits.onepassword7",
+        "com.agilebits.onepassword-osx",
+        "com.bitwarden.desktop",
+        "com.lastpass.LastPass",
+        "com.dashlane.dashlanephonefinal",
+        "com.dashlane.Dashlane",
+        "org.keepassxc.keepassxc",
+        "me.proton.pass.electron",
+        "in.sinew.Enpass-Desktop",
 
         // OS chrome / compositor — not an app in the usual sense.
         "com.apple.WindowServer",
@@ -55,7 +74,7 @@ enum ForbiddenTargets {
         "com.apple.launchpad",
         "com.apple.notificationcenterui",
         "com.apple.controlcenter",
-        "com.apple.spotlight",
+        "com.apple.Spotlight",
 
         // Screensaver — can't be meaningfully driven.
         "com.apple.ScreenSaver.Engine",
@@ -66,7 +85,9 @@ enum ForbiddenTargets {
     /// forbidden (unknown apps fall through to normal dispatch).
     static func isForbidden(bundleId: String?) -> Bool {
         guard let b = bundleId else { return false }
-        return bundles.contains(b)
+        // Case-insensitive: bundle ids are case-insensitive to LaunchServices,
+        // and a wrong case here ("com.apple.spotlight") let Spotlight through.
+        return bundles.contains(b.lowercased())
     }
 
     /// Resolve the bundle id for a pid and check it. `nil` pid is
