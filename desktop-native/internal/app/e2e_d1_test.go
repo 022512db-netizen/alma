@@ -60,8 +60,11 @@ func TestE2ED1Ambient(t *testing.T) {
 	shot(t, tt, "d1-ambient-0")
 	// The ping's 4 pulses are over by 4s; the shimmer goes on.
 	tt.Advance(4200 * time.Millisecond)
-	if n := d1Count(tt, &builds, time.Second); n < 30 {
-		t.Errorf("focused: %d builds in 1s, want one a display frame (~60)", n)
+	// The endless animations' rate (ui's LoopFrame), not one a refresh:
+	// each frame builds the whole window again (X: susie3306).
+	tt.SetRefreshRate(120)
+	if n := d1Count(tt, &builds, time.Second); n < 25 || n > 35 {
+		t.Errorf("focused: %d builds in 1s at 120 Hz, want the endless animations' ~30", n)
 	}
 	shot(t, tt, "d1-ambient-focused")
 
@@ -76,7 +79,7 @@ func TestE2ED1Ambient(t *testing.T) {
 	}
 
 	tt.SetFocused(true)
-	if n := d1Count(tt, &builds, 500*time.Millisecond); n < 15 {
+	if n := d1Count(tt, &builds, 500*time.Millisecond); n < 12 {
 		t.Errorf("refocused: %d builds in 0.5s, the shimmer did not come back", n)
 	}
 }

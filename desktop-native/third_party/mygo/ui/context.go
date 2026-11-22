@@ -475,6 +475,13 @@ const (
 	loopFPSBackground = 10
 )
 
+// LoopFrame asks for the next frame of an endless animation a view draws
+// itself, a shimmer or a sprite stepping for as long as something works,
+// as Loop and Spin do for theirs: at 30 frames a second (10 behind another
+// app), on the grid every window's loops share, rather than one a refresh
+// as AnimationFrame. Call it in every frame while it plays.
+func (c *context) LoopFrame() { c.loopFrame() }
+
 // loopFrame asks for the next frame of an endless animation, on a grid of
 // loopFPS shared by every window, so the loops that show together draw
 // in the same frames.

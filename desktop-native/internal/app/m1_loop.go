@@ -25,13 +25,15 @@ type m1PausedClock struct {
 type m1PausedClockKey struct{ k any }
 
 // m1PausedProgress is the linear progress (0-1) of the paused-capable
-// loop through its period, asking for the next frame while it runs.
+// loop through its period, asking for the next frame of the endless
+// animations (ui's LoopFrame, 30 a second) while it runs, as Element.Loop
+// does: not one a refresh, each of which builds the whole window again.
 func m1PausedProgress(c *ui.Context, e ui.Element, key any, period time.Duration) float32 {
 	now := c.Now()
 	st := ui.Local(e, m1PausedClockKey{key}, func() m1PausedClock { return m1PausedClock{at: now} })
 	ran := m1PausedRan(st, now, d1Active(c))
 	if d1Active(c) {
-		c.AnimationFrame()
+		c.LoopFrame()
 	}
 	p := max(period, time.Millisecond)
 	return float32(ran%p) / float32(p)

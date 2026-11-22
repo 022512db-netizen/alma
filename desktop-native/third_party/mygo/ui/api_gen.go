@@ -348,6 +348,19 @@ func (_handle *Context) Locale() string {
 	return _ctx.Locale()
 }
 
+// LoopFrame asks for the next frame of an endless animation a view draws
+// itself, a shimmer or a sprite stepping for as long as something works,
+// as Loop and Spin do for theirs: at 30 frames a second (10 behind another
+// app), on the grid every window's loops share, rather than one a refresh
+// as AnimationFrame. Call it in every frame while it plays.
+func (_handle *Context) LoopFrame() {
+	_ctx := _handle.build()
+	if _ctx == nil {
+		return
+	}
+	_ctx.LoopFrame()
+}
+
 // MeasureText returns the size spans of text take as Painter.RichText draws
 // them, wrapping lines at width DIPs (none for 0), to lay out what depends
 // on it while building.

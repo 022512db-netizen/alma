@@ -46,15 +46,17 @@ func d1ClockNextAt(now time.Time, tick time.Duration) time.Duration {
 const d1ShimmerPeriod = 2 * time.Second
 
 // d1ShimmerPhase is a .shimmer-text-active label's sweep (0–1, linear,
-// continuous) on the shared phase, asking for the next display frame; ok
-// is false where the label is plain: the window in the background or the
-// desktop asking for less motion. Reading it builds the label every frame,
-// as the CSS animation paints one, but only while a label shows it.
+// continuous) on the shared phase, asking for the next frame of the
+// endless animations (ui's LoopFrame, 30 a second); ok is false where the
+// label is plain: the window in the background or the desktop asking for
+// less motion. Each frame builds the whole window again: one a refresh
+// kept a working herdr agent's window rebuilding 120 times a second on
+// ProMotion for as long as it worked (X: susie3306).
 func d1ShimmerPhase(c *ui.Context) (ph float32, ok bool) {
 	if !d1Active(c) || c.Preferences().ReduceMotion {
 		return 0, false
 	}
-	c.AnimationFrame()
+	c.LoopFrame()
 	n := p3ClockSince(c.Now())
 	return float32(n%int64(d1ShimmerPeriod)) / float32(d1ShimmerPeriod), true
 }
