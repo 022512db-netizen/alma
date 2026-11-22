@@ -50,6 +50,7 @@ export { uiMessageText } from './messageText';
 import { uiMessageText } from './messageText';
 import { naturalDateRange, dateRangeId, parseDateRangeId } from '../../src/lib/references/dateRange';
 import { scheduledDateSources } from './scheduledDateSources';
+import { intervalPhaseReader } from '../services/liveIntervalPhases';
 import { temporalDateSources } from './temporalIndex';
 import { readTimeClues } from './timeClues';
 import { cronDateHistory } from './cronDateHistory';
@@ -142,7 +143,7 @@ const dateProvider: ReferenceProvider = {
             projectUri: thread.workspaceId ? formatReferenceUri('project', thread.workspaceId) : null,
         }));
         const jobs = readCronJobs();
-        const schedules = scheduledDateSources(jobs, range);
+        const schedules = scheduledDateSources(jobs, range, undefined, await intervalPhaseReader());
         const runHistory = cronDateHistory(readCronRunHistory(), jobs, range);
         const workRecords = temporalDateSources(databaseService, range);
         const timeClues = readTimeClues(databaseService, range);

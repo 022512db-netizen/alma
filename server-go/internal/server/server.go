@@ -42,6 +42,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/completions"
 	"github.com/yetone/alma/server-go/internal/copilot"
 	"github.com/yetone/alma/server-go/internal/cron"
+	"github.com/yetone/alma/server-go/internal/cronops"
 	"github.com/yetone/alma/server-go/internal/crystal"
 	"github.com/yetone/alma/server-go/internal/customthemes"
 	"github.com/yetone/alma/server-go/internal/dataexport"
@@ -1163,6 +1164,15 @@ func New(cfg Config) *Server {
 				}
 			},
 			WSURL: func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
+		}
+		if cronops.Enabled() {
+			// G10: the scheduler's ops are answered here; the personal
+			// agent's hooks and main thread are Go's while its group is.
+			ops := &cronops.Ops{DB: s.DB, DataDir: cfg.DataDir, Settings: s.Settings.Stored}
+			if s.Personal != nil && r.Enabled(personal.Group) {
+				ops.Personal, ops.MainThread = s.Personal.Op, s.Personal.MainThreadID
+			}
+			s.Cron.GoOps = ops.Handle
 		}
 		cron.Register(r, s.Cron)
 	}

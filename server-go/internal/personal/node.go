@@ -335,6 +335,12 @@ func (s *Service) start(ctx context.Context, dir string) *Agent {
 	return a
 }
 
+// Op runs one personal-node op in process: the Go cron's run hooks
+// (cronBefore, cronStart, cronEnd) without Node in between (G10).
+func (s *Service) Op(ctx context.Context, in *jsonx.Object) (any, error) {
+	return s.nodeOp(ctx, in)
+}
+
 func (s *Service) nodeOp(ctx context.Context, in *jsonx.Object) (any, error) {
 	op := sv(in, "op")
 	if op == "start" {

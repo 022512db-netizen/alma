@@ -572,7 +572,7 @@ import {
     type CronRunObserver,
     type RoutineReplyMeta,
 } from './services/cronService';
-import { forgetIntervalPhase, observeIntervalPhase } from './services/liveIntervalPhases';
+import { forgetIntervalPhase, observeIntervalPhase, setIntervalPhaseSource } from './services/liveIntervalPhases';
 import { writeConversationFile } from './conversationFile';
 import { PersonalAgent, getPersonalAgent, personalStateDir, setPersonalAgent, type PersonalHost } from './personal/personalAgent';
 import { GoPersonalAgent, personalHostOp, type PersonalAgentApi } from './personal/goBridge';
@@ -39571,6 +39571,13 @@ ${result.logs}
             if (r && typeof r === 'object' && !Array.isArray(r) && typeof r.error === 'string') throw new Error(r.error);
             return r;
         };
+        // G10: a Go scheduler that keeps its own interval phases (no 'phase'
+        // op) answers them here; {node: true} means it still sends them.
+        setIntervalPhaseSource(async () => {
+            const r = await post({ op: 'phases' });
+            if (!r || typeof r !== 'object' || r.node || r.error || !r.phases || typeof r.phases !== 'object') return null;
+            return new Map(Object.entries(r.phases as Record<string, { schedule: string; intervalMs: number; nextTickAt: number }>));
+        });
         const agent = this.personalAgent;
         void post({ op: 'start', dir: CRON_DIR, timezone: getLocalTimezone() ?? '' })
             .then(() =>

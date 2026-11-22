@@ -346,6 +346,8 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			switch op {
+			case "phases":
+				out = s.livePhases()
 			case "list":
 				out = s.listJobs()
 			case "add":

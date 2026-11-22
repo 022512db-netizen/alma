@@ -41,6 +41,9 @@ type Service struct {
 	// Node calls POST /__alma_go/cron with body; long lifts the bridge's
 	// 10 s timeout (deliveries).
 	Node func(ctx context.Context, body any, long bool) (any, error)
+	// GoOps answers an op in Go before Node is asked (G10, internal/cronops);
+	// handled=false, or a nil GoOps (the kill switch), asks Node.
+	GoOps func(op string, body *jsonx.Object) (out *jsonx.Object, handled bool, err error)
 	// Notify is onStateChanged: broadcastThreadSync('cron_state_changed', {}).
 	Notify func()
 	// WSURL is ws://127.0.0.1:<public port>/ws/threads.
@@ -128,11 +131,18 @@ func (s *Service) node(long bool, op string, kv ...any) (*jsonx.Object, error) {
 	if long {
 		timeout = 15 * time.Minute
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	v, err := s.Node(ctx, b, long)
-	if err != nil {
-		return nil, err
+	var v any
+	if out, ok, err := s.goOp(op, b); ok {
+		if err != nil {
+			return nil, err
+		}
+		v = out
+	} else {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		if v, err = s.Node(ctx, b, long); err != nil {
+			return nil, err
+		}
 	}
 	o, _ := jsonx.AsObject(v)
 	if o == nil {
@@ -142,6 +152,13 @@ func (s *Service) node(long bool, op string, kv ...any) (*jsonx.Object, error) {
 		return o, errors.New(toStr(e))
 	}
 	return o, nil
+}
+
+func (s *Service) goOp(op string, b *jsonx.Object) (*jsonx.Object, bool, error) {
+	if s.GoOps == nil {
+		return nil, false, nil
+	}
+	return s.GoOps(op, b)
 }
 
 // readSettings is the stored settings object (nil when unreadable).

@@ -31,3 +31,26 @@ export function readLiveIntervalPhase(id: string, now = Date.now()): LiveInterva
     // the future and pretend it ran; the actual callback supplies the next phase.
     return { schedule: phase.schedule, intervalMs: phase.intervalMs, nextTickAt: phase.nextTickAt, observedAt: now };
 }
+
+/** The phases another scheduler keeps (the Go server's, G10), by job id; null to read this process's. */
+export type IntervalPhaseSource = () => Promise<Map<string, { schedule: string; intervalMs: number; nextTickAt: number }> | null>;
+
+let phaseSource: IntervalPhaseSource | null = null;
+
+export function setIntervalPhaseSource(source: IntervalPhaseSource | null) {
+    phaseSource = source;
+}
+
+/**
+ * readLiveIntervalPhase for one read of many jobs: while the Go server runs
+ * the scheduler, its phases (fetched once); else, or when it cannot say,
+ * this process's.
+ */
+export async function intervalPhaseReader(now = Date.now()): Promise<(id: string) => LiveIntervalPhase | null> {
+    const remote = phaseSource ? await phaseSource().catch(() => null) : null;
+    if (!remote) return id => readLiveIntervalPhase(id, now);
+    return id => {
+        const phase = remote.get(id);
+        return phase ? { schedule: phase.schedule, intervalMs: phase.intervalMs, nextTickAt: phase.nextTickAt, observedAt: now } : null;
+    };
+}

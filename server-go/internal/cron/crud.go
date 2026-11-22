@@ -3,6 +3,7 @@ package cron
 import (
 	"errors"
 	"log"
+	"sort"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -298,8 +299,8 @@ func (s *Service) forgetPhase(k string) {
 }
 
 func (s *Service) queuePhase(o *jsonx.Object) {
-	if s.phases == nil {
-		return
+	if s.phases == nil || s.GoOps != nil {
+		return // G10: Node reads s.live (cron-node 'phases')
 	}
 	select {
 	case s.phases <- o:
@@ -326,4 +327,35 @@ func (s *Service) phaseWorker() {
 			log.Printf("[CronService] interval phase: %v", err)
 		}
 	}
+}
+
+// livePhases answers cron-node 'phases' (G10): the interval phases this
+// loop observed, by job id, which Node's references read in place of the
+// ones Go used to push over the 'phase' op. {node: true} when that op still
+// goes to Node (the kill switch): Node reads its own.
+func (s *Service) livePhases() *jsonx.Object {
+	out := jsonx.NewObject()
+	if s.GoOps == nil {
+		out.Set("node", true)
+		return out
+	}
+	ph := jsonx.NewObject()
+	keys := make([]string, 0, len(s.live))
+	for k := range s.live {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if len(k) == 0 || k[0] != 's' {
+			continue
+		}
+		p := s.live[k]
+		o := jsonx.NewObject()
+		o.Set("schedule", p.schedule)
+		o.Set("intervalMs", p.intervalMs)
+		o.Set("nextTickAt", p.nextTickAt)
+		ph.Set(k[1:], o)
+	}
+	out.Set("phases", ph)
+	return out
 }

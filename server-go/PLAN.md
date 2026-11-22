@@ -17138,3 +17138,72 @@ sometimes lands while the first stop's finish tail is open
 
 Node commit 8feb2902f (Bash shell selection) needs no Go port. The Bash
 tool runs in Node; Go's sandbox only passes SHELL through.
+
+## G10: the cron scheduler's ops in Go (2026-11-22, Node 48c2fddaa)
+
+Goal: the Go cron scheduler (internal/cron) stops asking Node's
+`goCronOp` (POST /__alma_go/cron) for anything but starting a turn, and the
+heartbeat executor moves too. Kill switch `ALMA_NODE_GEN_CRON=1` (also
+`ALMA_NODE_GEN_OWNER=1` / `ALMA_NODE_GEN_REGISTRY=1`) sends every op to Node
+as before. Split in three pushes: G10a (the read/answer ops), G10b
+(main-prepare, post + fireBackgroundReplyNotification, deliver), G10c
+(heartbeat).
+
+### G10a: observe, thread, response, date, reply-to and the interval phases
+
+- `internal/cronops`: `Ops.Handle(op, body)` answers in Go, wired as
+  `cron.Service.GoOps` (server.go); `Service.node()` asks it first, and an
+  op it cannot answer as Node would goes on to Node (`[cron-go] op X: Node
+  answers it`).
+  - **observe**: the personal agent's cronObserver, run on the Go agent
+    (`personal.Service.Op`: cronBefore / cronStart / cronEnd) through one
+    serial queue, as GoPersonalAgent queues its ops; `before` waits for the
+    answer, start/end do not. Deferred when the personal group is Node's.
+  - **thread**: createThread + updateThread(metadata) in one transaction
+    (threadshttp.UpdateThread: Node's metadata merge and path check); the
+    workspace is defaultCronWorkspaceId (the settings' default project if
+    its row exists, else the Default workspace's row; deferred when that
+    row would have to be created).
+  - **response**: the finished reply's row read back: responseText /
+    finalText (assistantOutput.ts ported), partCount, quiet / quietFinal.
+  - **date**: `new Date(v).getTime()` for the forms Go can match exactly
+    (date-only = UTC; `YYYY-MM-DD[T ]hh:mm[:ss[.mmm]]` = local time).
+    Anything else, an invalid day, a DST gap or overlap, defers.
+  - **reply-to**: pickReplyTarget on the personal main conversation's
+    live path (replyTarget.ts ported: isUserRequest, handled-apart rows,
+    the excerpt regex chain; an excerpt with characters whose JS `\s` /
+    clip differ defers).
+  - **phase**: no longer pushed. Node's date reference asks the scheduler
+    (`cron-node` op `phases`, `liveIntervalPhases.setIntervalPhaseSource`
+    / `intervalPhaseReader`); `{node: true}` under the kill switch, where
+    Node keeps its own as before.
+- Behaviour notes: the budget skip text is now the agent's full reason
+  ("Daily background budget ($X) reached") where Node's goBridge observer
+  returned only the number; the run hooks run whenever the Go personal
+  agent exists, even if Node's `personalAgent` was null at init.
+- Tests: cronops unit tests (Date in +8 and America/New_York, excerpt,
+  pickReplyTarget, response text); contract ct_cron_ops_g10_test.go (at
+  dates through nextRunAt, an interval's projected due times through
+  `alma://date/…`, replyTo from the main conversation, the hidden thread's
+  default project and the run's result), run with TZ=Asia/Shanghai.
+- Verified (WSL, TZ=Asia/Shanghai, ALMA_GO_BRIDGE_TRACE=1): focused
+  G10 + CronRun tests green in node, go, go-proxy and
+  ALMA_NODE_GEN_CRON=1; sabotage (reply-to's `always` → false) fails
+  TestCtCronOpsG10ReplyTo in go mode (`replyTo <nil>, want …`). Wide set
+  (…|Cron|…|AfterTurn|Memor|Personal): go x3, go-proxy, kill, OWNER all
+  fail=0, no DISAGREES, no `[cron-go]` defers. /__alma_go/cron calls:
+  go 4 (3 main-prepare, 1 post: G10b), kill and OWNER 90 (47 phase, 16
+  observe, 10 date, 5 reply-to, 4 thread, 4 response, 3 main-prepare, 1
+  post), go-proxy 0. go vet, `-race` on cronops/cron/threadshttp/personal
+  green; vitest (liveIntervalPhases, references, threadStateLedger)
+  green; tsc 153 errors on base a12022cd7 (already over 148 there), 146
+  after the rebase onto d77b2ecda, the same as that base. Rechecked after
+  the rebase: build/vet, focused tests in node, go and the kill switch.
+
+### G10b / G10c: not ported yet (status 2026-11-22)
+
+- G10b: `main-prepare` (prepareMainSession), `post` (cronPostToThread +
+  fireBackgroundReplyNotification) and `deliver` (Discord / Weixin /
+  Telegram sends) still go to Node; in go mode they are the only cron
+  bridge calls left.
+- G10c: the heartbeat executor is still Node's.

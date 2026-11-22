@@ -20,6 +20,20 @@ func ReadThread(tx *sql.Tx, id string) (*jsonx.Object, error) {
 	return readThread(tx, id)
 }
 
+// ReadThreadLive is ReadThread that also reads a thread whose turn is
+// running (its stored rows, as getThreadWithMessages does then).
+func ReadThreadLive(tx *sql.Tx, id string) (*jsonx.Object, error) {
+	return readThread(tx, id, true)
+}
+
+// UpdateThread is databaseService.updateThread(id, updates) inside tx
+// (metadata merged, the path check, updatedAt unless skipUpdatedAt): the
+// row after, nil when the thread is gone; httpx.ErrDefer where Node's
+// update would differ.
+func UpdateThread(tx *sql.Tx, id string, updates *jsonx.Object, skipUpdatedAt bool) (*jsonx.Object, error) {
+	return updateRow(tx, id, updates, skipUpdatedAt)
+}
+
 // MessageBySlot is databaseService.resolveMessageBySlot(threadID, slotID):
 // the newest row of the slot (or with that id), preferring one on the
 // thread's active path; nil when there is none.
