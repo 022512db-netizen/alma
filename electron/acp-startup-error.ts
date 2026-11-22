@@ -23,6 +23,27 @@ export class AcpAgentExitedError extends Error {
     }
 }
 
+/**
+ * The agent could not be spawned at all (spawn's 'error' event: ENOENT,
+ * EACCES). Node emits no 'exit' for it, so without this the start waited out
+ * its timeout and read as "did not respond". Its message is the answer:
+ * nothing to probe and nothing a retry would change.
+ */
+export class AcpAgentSpawnError extends Error {
+    readonly acpAgentSaid = true;
+    readonly code: string | undefined;
+    constructor(
+        readonly command: string,
+        cause: NodeJS.ErrnoException
+    ) {
+        const file = cause.path ?? '';
+        const why = cause.code === 'ENOENT' ? `${file ? `"${file}"` : 'the program'} was not found` : cause.message;
+        super(`"${command}" could not be started: ${why} (${cause.message})`);
+        this.name = 'AcpAgentSpawnError';
+        this.code = cause.code;
+    }
+}
+
 /** The agent process the SDK spawned (it lives on the provider's model). */
 function agentProcessOf(provider: unknown): ChildProcess | undefined {
     const p = provider as { model?: { agentProcess?: ChildProcess | null } | null } | null;
@@ -37,6 +58,7 @@ function agentProcessOf(provider: unknown): ChildProcess | undefined {
 export function watchAcpAgentExit(provider: unknown, command: string): { promise: Promise<never>; dispose(): void } {
     const child = agentProcessOf(provider);
     let onExit: ((code: number | null, signal: NodeJS.Signals | null) => void) | undefined;
+    let onError: ((error: NodeJS.ErrnoException) => void) | undefined;
     const promise = new Promise<never>((_, reject) => {
         if (!child) return;
         if (child.exitCode !== null || child.signalCode !== null) {
@@ -44,7 +66,10 @@ export function watchAcpAgentExit(provider: unknown, command: string): { promise
             return;
         }
         onExit = (code, signal) => reject(new AcpAgentExitedError(command, code, signal));
+        // A failed spawn emits 'error' (on the next tick, after initSession returned), never 'exit'.
+        onError = error => reject(new AcpAgentSpawnError(command, error));
         child.once('exit', onExit);
+        child.once('error', onError);
     });
     // Raced, then possibly dropped: never an unhandled rejection.
     promise.catch(() => {});
@@ -52,6 +77,7 @@ export function watchAcpAgentExit(provider: unknown, command: string): { promise
         promise,
         dispose: () => {
             if (child && onExit) child.off('exit', onExit);
+            if (child && onError) child.off('error', onError);
         },
     };
 }

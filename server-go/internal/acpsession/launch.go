@@ -6,6 +6,9 @@ package acpsession
 // under (PATH augmentation, isolated npm cache, auth-env scrubbing).
 
 import (
+	"bytes"
+	"encoding/binary"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -75,8 +78,12 @@ func (h Host) pathExts(command string) []string {
 
 // commandCandidatesOnPath is commandCandidatesOnPath.
 func (h Host) commandCandidatesOnPath(command string) []string {
+	return h.commandCandidatesIn(command, h.getenv("PATH"))
+}
+
+func (h Host) commandCandidatesIn(command, pathValue string) []string {
 	var out []string
-	for _, dir := range splitNonEmpty(h.getenv("PATH"), h.delim()) {
+	for _, dir := range splitNonEmpty(pathValue, h.delim()) {
 		for _, ext := range h.pathExts(command) {
 			if c := filepath.Join(dir, command+ext); fileExists(c) {
 				out = append(out, c)
@@ -220,19 +227,79 @@ func (h Host) DefaultAgyBinaryPath() string {
 	return filepath.Join(h.Home, ".local", "bin", "agy")
 }
 
-func isShebangScript(file string) bool {
+func readHead(file string, size int) []byte {
 	f, err := os.Open(file)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	b := make([]byte, size)
+	n, _ := io.ReadFull(f, b)
+	return b[:n]
+}
+
+func isShebangScript(file string) bool {
+	return bytes.HasPrefix(readHead(file, 2), []byte("#!"))
+}
+
+// isNativeExecutable: Mach-O (thin or fat), ELF or PE — what the agy CLI is.
+func isNativeExecutable(file string) bool {
+	b := readHead(file, 4)
+	if len(b) >= 2 && b[0] == 'M' && b[1] == 'Z' {
+		return true
+	}
+	if len(b) < 4 {
+		return false
+	}
+	switch binary.BigEndian.Uint32(b) {
+	case 0xcffaedfe, 0xcefaedfe, 0xfeedfacf, 0xfeedface, 0xcafebabe, 0x7f454c46:
+		return true
+	}
+	return false
+}
+
+var (
+	agyIDEMarkerRE = regexp.MustCompile(`ELECTRON_RUN_AS_NODE|\bcli\.js\b`)
+	agyExecRE      = regexp.MustCompile(`(?m)^\s*exec\s+(?:"([^"]+)"|'([^']+)'|([^\s"';&|]+))`)
+)
+
+// AgyWrapperTarget is agyWrapperTarget: the native CLI a `#!` script named
+// agy execs (Homebrew's antigravity-cli cask), or "" — the IDE's VS Code
+// launcher never execs a native agy.
+func AgyWrapperTarget(file string) string {
+	head := readHead(file, 64*1024)
+	if !bytes.HasPrefix(head, []byte("#!")) || agyIDEMarkerRE.Match(head) {
+		return ""
+	}
+	for _, m := range agyExecRE.FindAllSubmatch(head, -1) {
+		t := string(m[1]) + string(m[2]) + string(m[3])
+		if filepath.IsAbs(t) && isNativeExecutable(t) {
+			return t
+		}
+	}
+	return ""
+}
+
+// isAgyOnlyDir: a PATH dir holding nothing but agy / Antigravity launchers.
+func isAgyOnlyDir(dir string) bool {
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return false
 	}
-	defer f.Close()
-	b := make([]byte, 2)
-	n, _ := f.Read(b)
-	return n == 2 && string(b) == "#!"
+	for _, e := range entries {
+		n := strings.ToLower(e.Name())
+		if !strings.HasPrefix(n, ".") && !strings.HasPrefix(n, "agy") && !strings.HasPrefix(n, "antigravity") {
+			return false
+		}
+	}
+	return true
 }
 
 // AgyLaunchOverrides is agyLaunchOverrides: env so agy-acp finds the CLI
-// agy, never the Antigravity IDE's bash shim of the same name.
+// agy, never the Antigravity IDE's bash shim of the same name. A CLI agy on
+// PATH (native, or a wrapper that execs it) behind a shim is pinned via
+// AGY_BIN; a shim dir is dropped only when it holds nothing else — dropping
+// /opt/homebrew/bin took node and npx with it.
 func (h Host) AgyLaunchOverrides(pathValue string, env map[string]string) map[string]string {
 	out := map[string]string{}
 	if b := env["AGY_BIN"]; b != "" && fileExists(b) {
@@ -247,10 +314,9 @@ func (h Host) AgyLaunchOverrides(pathValue string, env map[string]string) map[st
 		names = []string{"agy.exe", "agy"}
 	}
 	parts := strings.Split(pathValue, h.delim())
-	var kept []string
+	shims := map[string]bool{}
 	for _, dir := range parts {
 		if dir == "" {
-			kept = append(kept, dir)
 			continue
 		}
 		found := ""
@@ -260,7 +326,20 @@ func (h Host) AgyLaunchOverrides(pathValue string, env map[string]string) map[st
 				break
 			}
 		}
-		if found == "" || !isShebangScript(found) {
+		if found == "" {
+			continue
+		}
+		if !isShebangScript(found) || AgyWrapperTarget(found) != "" {
+			if len(shims) > 0 {
+				out["AGY_BIN"] = found
+			}
+			return out
+		}
+		shims[dir] = true
+	}
+	var kept []string
+	for _, dir := range parts {
+		if !shims[dir] || !isAgyOnlyDir(dir) {
 			kept = append(kept, dir)
 		}
 	}
@@ -443,9 +522,22 @@ func (h Host) ResolveAcpLaunch(command string, args []string) ResolvedAcpLaunch 
 		if agent.NpxVersion != "" {
 			spec += "@" + agent.NpxVersion
 		}
-		return ResolvedAcpLaunch{h.ResolveSpawnable("npx", append([]string{"-y", spec}, final...)), "npx", "npx:" + agent.PackageName}
+		return ResolvedAcpLaunch{h.ResolveSpawnable(h.npxExecutable(), append([]string{"-y", spec}, final...)), "npx", "npx:" + agent.PackageName}
 	}
 	return ResolvedAcpLaunch{h.ResolveSpawnable(command, final), "local", "unresolved"}
+}
+
+// npxExecutable is npxExecutable: npx by absolute path off Windows, found on
+// the PATH the agent runs under, so a PATH override can't make it ENOENT.
+func (h Host) npxExecutable() string {
+	if h.win() {
+		return "npx"
+	}
+	_, p := h.AugmentedAcpPath()
+	if c := h.commandCandidatesIn("npx", p); len(c) > 0 {
+		return c[0]
+	}
+	return "npx"
 }
 
 // AugmentedAcpPath is augmentedAcpPath: the inherited PATH with the extra

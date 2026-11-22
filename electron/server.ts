@@ -264,7 +264,7 @@ import {
 import { acpMappedModelIds, resolveAcpProxyModel } from './acp-proxy-model';
 import { acpReplayBudgetTokens, boundAcpReplayMessages } from './acp-replay-budget';
 import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache, codexAcpAuthMethodId } from './acp-launch';
-import { acpErrorMessage, acpStartupFailureText, watchAcpAgentExit } from './acp-startup-error';
+import { AcpAgentSpawnError, acpErrorMessage, acpStartupFailureText, watchAcpAgentExit } from './acp-startup-error';
 import { claudeCodeExecutableOverrides } from './acp-claude-executable';
 import { disposeAcpProvider } from './acp-dispose';
 import { resolvePresentationRenderer } from './presentations/rendererInstall';
@@ -11899,7 +11899,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                                 } catch {
                                     /* ignore cleanup errors */
                                 }
-                                if (attempt >= maxAttempts) {
+                                // A spawn that failed outright (ENOENT) names its cause; a retry can't change it.
+                                if (attempt >= maxAttempts || attemptError instanceof AcpAgentSpawnError) {
                                     // Read what the agent says (its stderr), which the SDK doesn't pass on.
                                     const agentSaid = await acpStartupFailureText(attemptError, {
                                         command: resolvedSpawn.command,

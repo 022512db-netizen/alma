@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it } from 'vitest';
-import { AcpAgentExitedError, acpErrorMessage, acpStartupErrorText, acpStartupFailureText, probeAcpAgentStderr, watchAcpAgentExit } from './acp-startup-error';
+import { AcpAgentExitedError, AcpAgentSpawnError, acpErrorMessage, acpStartupErrorText, acpStartupFailureText, probeAcpAgentStderr, watchAcpAgentExit } from './acp-startup-error';
 
 // codex-acp 0.16.0 with `model_reasoning_effort = "max"` in ~/.codex/config.toml
 // (reproduced against the real package): it prints this and exits 1 before
@@ -48,8 +48,29 @@ describe('watchAcpAgentExit', () => {
         const child = fakeChild();
         const watch = watchAcpAgentExit({ model: { agentProcess: child } }, 'x');
         expect(child.listenerCount('exit')).toBe(1);
+        expect(child.listenerCount('error')).toBe(1);
         watch.dispose();
         expect(child.listenerCount('exit')).toBe(0);
+        expect(child.listenerCount('error')).toBe(0);
+    });
+
+    // A spawn that fails (npx missing from the agent's PATH) emits 'error' and no
+    // 'exit': the model list waited 2×90s and said the agent "did not respond".
+    it('rejects at once, naming the missing program, when the spawn fails', async () => {
+        const child = fakeChild();
+        const watch = watchAcpAgentExit({ model: { agentProcess: child } }, 'agy-acp');
+        child.emit('error', Object.assign(new Error('spawn npx ENOENT'), { code: 'ENOENT', path: 'npx', syscall: 'spawn npx' }));
+        await expect(watch.promise).rejects.toBeInstanceOf(AcpAgentSpawnError);
+        await expect(watch.promise).rejects.toThrow('"agy-acp" could not be started: "npx" was not found (spawn npx ENOENT)');
+        await expect(watch.promise).rejects.toMatchObject({ code: 'ENOENT', acpAgentSaid: true });
+    });
+
+    it('a real spawn of a missing program rejects instead of hanging', async () => {
+        const { spawn } = await import('node:child_process');
+        const child = spawn('/nonexistent/alma-acp-test-bin', [], { stdio: 'ignore' });
+        const watch = watchAcpAgentExit({ model: { agentProcess: child } }, 'x');
+        await expect(watch.promise).rejects.toThrow('"/nonexistent/alma-acp-test-bin" was not found');
+        watch.dispose();
     });
 });
 

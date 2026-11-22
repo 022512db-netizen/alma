@@ -24,16 +24,16 @@
  *     corrupt user npm cache can't wedge ACP, and can be purged and retried.
  */
 
-import { closeSync, existsSync, openSync, readSync, realpathSync, rmSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readdirSync, readSync, realpathSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { resolveSpawnableCommand, type SpawnableCommand } from './windows-spawn-utils';
 
-function commandCandidatesOnPath(command: string): string[] {
+function commandCandidatesOnPath(command: string, pathValue: string = process.env.PATH || ''): string[] {
     const hasExtension = /\.[a-z0-9]+$/i.test(command);
     const extensions = process.platform === 'win32' && !hasExtension ? (process.env.PATHEXT || '.EXE;.CMD;.BAT;.COM').split(';') : [''];
     const candidates: string[] = [];
-    for (const directory of (process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
+    for (const directory of pathValue.split(path.delimiter).filter(Boolean)) {
         for (const extension of extensions) {
             const candidate = path.join(directory, `${command}${extension}`);
             if (existsSync(candidate)) candidates.push(candidate);
@@ -232,18 +232,60 @@ export function defaultAgyBinaryPath(): string {
     return path.join(os.homedir(), '.local', 'bin', 'agy');
 }
 
-/** The real agy CLI is a Go binary; a `#!` file named agy is a shell shim (the IDE's). */
-function isShebangScript(file: string): boolean {
+function readHead(file: string, size: number): Buffer | null {
     let fd: number | undefined;
     try {
         fd = openSync(file, 'r');
-        const head = Buffer.alloc(2);
-        const n = readSync(fd, head, 0, 2, 0);
-        return n === 2 && head.toString('latin1') === '#!';
+        const head = Buffer.alloc(size);
+        const n = readSync(fd, head, 0, size, 0);
+        return head.subarray(0, n);
     } catch {
-        return false;
+        return null;
     } finally {
         if (fd !== undefined) closeSync(fd);
+    }
+}
+
+/** A Mach-O (thin or fat), ELF or PE executable — what the real agy CLI is. */
+function isNativeExecutable(file: string): boolean {
+    const head = readHead(file, 4);
+    if (!head || head.length < 2) return false;
+    if (head[0] === 0x4d && head[1] === 0x5a) return true; // MZ (PE)
+    if (head.length < 4) return false;
+    const magic = head.readUInt32BE(0);
+    return [0xcffaedfe, 0xcefaedfe, 0xfeedfacf, 0xfeedface, 0xcafebabe, 0x7f454c46].includes(magic);
+}
+
+/**
+ * The CLI a `#!` wrapper named agy hands off to, when it is one: Homebrew's
+ * `antigravity-cli` cask installs /opt/homebrew/bin/agy as a bash script that
+ * exports AGY_CLI_DISABLE_AUTO_UPDATE and `exec`s the native binary in the
+ * Caskroom. The IDE's shim is a VS Code launcher (ELECTRON_RUN_AS_NODE, cli.js)
+ * and never execs a native agy, so it yields null.
+ */
+export function agyWrapperTarget(file: string): string | null {
+    const head = readHead(file, 64 * 1024);
+    if (!head || head.length < 2 || head.toString('latin1', 0, 2) !== '#!') return null;
+    const text = head.toString('utf8');
+    if (/ELECTRON_RUN_AS_NODE|\bcli\.js\b/.test(text)) return null;
+    for (const m of text.matchAll(/^\s*exec\s+(?:"([^"]+)"|'([^']+)'|([^\s"';&|]+))/gm)) {
+        const target = m[1] ?? m[2] ?? m[3];
+        if (target && path.isAbsolute(target) && isNativeExecutable(target)) return target;
+    }
+    return null;
+}
+
+/** An agy that is the CLI: the native binary itself, or a wrapper that execs it. */
+function isAgyCli(file: string): boolean {
+    return isNativeExecutable(file) || agyWrapperTarget(file) !== null;
+}
+
+/** A PATH dir that holds nothing but agy / Antigravity launchers (safe to drop). */
+function isAgyOnlyDir(dir: string): boolean {
+    try {
+        return readdirSync(dir).every(name => name.startsWith('.') || /^(agy|antigravity)/i.test(name));
+    } catch {
+        return false;
     }
 }
 
@@ -257,8 +299,11 @@ function isShebangScript(file: string): boolean {
  * hang the session. Precedence here:
  *  1. a user-set AGY_BIN that exists is left alone;
  *  2. else the official install location, when present, is pinned via AGY_BIN;
- *  3. else PATH dirs whose `agy` is a `#!` script are dropped so the adapter falls
- *     through to its own download of the real CLI.
+ *  3. else the first CLI agy on PATH — a native binary or a wrapper script that execs
+ *     one, like Homebrew's cask — is pinned via AGY_BIN when an IDE shim comes before it;
+ *  4. else PATH dirs whose agy is the IDE shim are dropped, but only when they hold
+ *     nothing else: /opt/homebrew/bin also holds node and npx, and dropping it left
+ *     `npx` unspawnable (ENOENT) for the adapter itself.
  */
 export function agyLaunchOverrides(pathValue: string, env: Record<string, string | undefined> = process.env): Record<string, string> {
     const overrides: Record<string, string> = {};
@@ -272,11 +317,18 @@ export function agyLaunchOverrides(pathValue: string, env: Record<string, string
     }
     const candidates = process.platform === 'win32' ? ['agy.exe', 'agy'] : ['agy'];
     const parts = pathValue.split(path.delimiter);
-    const kept = parts.filter(dir => {
-        if (!dir) return true;
+    const shimDirs = new Set<string>();
+    for (const dir of parts) {
+        if (!dir) continue;
         const found = candidates.map(name => path.join(dir, name)).find(file => existsSync(file));
-        return !(found && isShebangScript(found));
-    });
+        if (!found) continue;
+        if (isAgyCli(found) || !readHead(found, 2)?.equals(Buffer.from('#!'))) {
+            if (shimDirs.size > 0) overrides.AGY_BIN = found;
+            return overrides;
+        }
+        shimDirs.add(dir);
+    }
+    const kept = parts.filter(dir => !shimDirs.has(dir) || !isAgyOnlyDir(dir));
     if (kept.length !== parts.length) {
         overrides[pathEnvKey()] = kept.join(path.delimiter);
     }
@@ -382,12 +434,23 @@ export function resolveAcpLaunch(command: string, args: string[] = []): Resolved
     if (agent) {
         const spec = agent.npxVersion ? `${agent.packageName}@${agent.npxVersion}` : agent.packageName;
         const npxArgs = ['-y', spec, ...finalArgs];
-        return { ...resolveSpawnableCommand('npx', npxArgs), launcher: 'npx', source: `npx:${agent.packageName}` };
+        return { ...resolveSpawnableCommand(npxExecutable(), npxArgs), launcher: 'npx', source: `npx:${agent.packageName}` };
     }
 
     // 4. Unknown command that isn't installed — pass through; the spawn will
     //    fail with a clear ENOENT the caller can surface.
     return { ...resolveSpawnableCommand(command, finalArgs), launcher: 'local', source: 'unresolved' };
+}
+
+/**
+ * npx as an absolute path off Windows, looked up on the PATH the agent will run
+ * under: a bare `npx` is resolved by spawn against the *child's* env PATH, so any
+ * PATH override (agy's shim filtering) could make it ENOENT. Windows keeps the
+ * bare name for resolveSpawnableCommand's `.cmd` routing.
+ */
+function npxExecutable(): string {
+    if (process.platform === 'win32') return 'npx';
+    return commandCandidatesOnPath('npx', augmentedAcpPath().value)[0] ?? 'npx';
 }
 
 /** The PATH an ACP agent runs under: the inherited PATH with the extra login-shell dirs that exist prepended. */

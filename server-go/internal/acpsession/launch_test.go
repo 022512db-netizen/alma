@@ -54,14 +54,46 @@ func TestAgyLaunch(t *testing.T) {
 	writeExe(t, filepath.Join(real, "agy"), []byte{0xcf, 0xfa, 0xed, 0xfe, 0, 0})
 	d := h.delim()
 	got := h.AgyLaunchOverrides(strings.Join([]string{shim, real, "/usr/bin"}, d), map[string]string{})
-	if strings.Join([]string{real, "/usr/bin"}, d) != got[h.pathEnvKey()] || got["AGY_BIN"] != "" {
-		t.Fatal(got)
+	if !reflect.DeepEqual(got, map[string]string{"AGY_BIN": filepath.Join(real, "agy")}) {
+		t.Fatal("CLI behind the shim is pinned, PATH whole:", got)
+	}
+	if got := h.AgyLaunchOverrides(shim+d+"/usr/bin", map[string]string{}); !reflect.DeepEqual(got, map[string]string{h.pathEnvKey(): "/usr/bin"}) {
+		t.Fatal("agy-only shim dir dropped when no CLI is on PATH:", got)
 	}
 	if got := h.AgyLaunchOverrides(real+d+"/usr/bin", map[string]string{}); len(got) != 0 {
 		t.Fatal(got)
 	}
 	if got := h.AgyLaunchOverrides(shim, map[string]string{"AGY_BIN": filepath.Join(real, "agy")}); len(got) != 0 {
 		t.Fatal(got)
+	}
+	if runtime.GOOS != "windows" {
+		// Homebrew's antigravity-cli cask (Discord: SleepyJoe): a bash wrapper
+		// in /opt/homebrew/bin execs the Caskroom binary, next to node and npx.
+		brew, cask := filepath.Join(tmp, "homebrew", "bin"), filepath.Join(tmp, "Caskroom", "antigravity-cli", "1.5.14")
+		writeExe(t, filepath.Join(cask, "antigravity"), []byte{0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0})
+		writeExe(t, filepath.Join(brew, "agy"), []byte("#!/bin/bash\nexport AGY_CLI_DISABLE_AUTO_UPDATE=\"true\"\nexec \""+filepath.Join(cask, "antigravity")+"\" \"$@\"\n"))
+		writeExe(t, filepath.Join(brew, "npx"), []byte("#!/usr/bin/env node\n"))
+		if AgyWrapperTarget(filepath.Join(brew, "agy")) != filepath.Join(cask, "antigravity") || AgyWrapperTarget(filepath.Join(shim, "agy")) != "" {
+			t.Fatal("wrapper target")
+		}
+		if got := h.AgyLaunchOverrides(brew+d+"/usr/bin", map[string]string{}); len(got) != 0 {
+			t.Fatal("cask wrapper alone: PATH untouched:", got)
+		}
+		if got := h.AgyLaunchOverrides(strings.Join([]string{shim, brew, "/usr/bin"}, d), map[string]string{}); !reflect.DeepEqual(got, map[string]string{"AGY_BIN": filepath.Join(brew, "agy")}) {
+			t.Fatal("cask wrapper behind the shim is pinned:", got)
+		}
+		ide := filepath.Join(tmp, "ide2")
+		writeExe(t, filepath.Join(ide, "Electron"), []byte{0xcf, 0xfa, 0xed, 0xfe})
+		writeExe(t, filepath.Join(ide, "agy"), []byte("#!/usr/bin/env bash\nELECTRON_RUN_AS_NODE=1 exec \""+filepath.Join(ide, "Electron")+"\" \"$CLI\"\n"))
+		if AgyWrapperTarget(filepath.Join(ide, "agy")) != "" {
+			t.Fatal("VS Code launcher taken for the CLI")
+		}
+		shared := filepath.Join(tmp, "shared")
+		writeExe(t, filepath.Join(shared, "agy"), []byte("#!/usr/bin/env bash\nexec open -a Antigravity\n"))
+		writeExe(t, filepath.Join(shared, "npx"), []byte("#!/usr/bin/env node\n"))
+		if got := h.AgyLaunchOverrides(shared+d+"/usr/bin", map[string]string{}); len(got) != 0 {
+			t.Fatal("a shim dir with other tools is never dropped:", got)
+		}
 	}
 	writeExe(t, h.DefaultAgyBinaryPath(), []byte{0})
 	if got := h.AgyLaunchOverrides(shim, map[string]string{}); !reflect.DeepEqual(got, map[string]string{"AGY_BIN": h.DefaultAgyBinaryPath()}) {
@@ -94,7 +126,7 @@ func TestResolveAcpLaunch(t *testing.T) {
 	if got := h.ResolveAcpLaunch("codex-acp", nil); got.Command != filepath.Join(npmBin, "codex-acp") || got.Source != "path" {
 		t.Fatal("npm-managed path preferred:", got)
 	}
-	if got := h.ResolveAcpLaunch("claude-code-acp", nil); !reflect.DeepEqual(got, ResolvedAcpLaunch{SpawnableCommand{"npx", []string{"-y", "acp-extension-claude"}}, "npx", "npx:acp-extension-claude"}) {
+	if got := h.ResolveAcpLaunch("claude-code-acp", nil); !IsNpxCommand(got.Command) || !reflect.DeepEqual(got.Args, []string{"-y", "acp-extension-claude"}) || got.Launcher != "npx" || got.Source != "npx:acp-extension-claude" {
 		t.Fatal(got)
 	}
 	if got := h.ResolveAcpLaunch("gemini", nil); !reflect.DeepEqual(got.Args, []string{"-y", "@google/gemini-cli", "--experimental-acp"}) {
@@ -191,11 +223,30 @@ func TestResolveAcpLaunchCodexNpxLatest(t *testing.T) {
 	h := fakeHost(t, map[string]string{"PATH": t.TempDir()})
 	ClearAcpProbeCaches()
 	t.Cleanup(ClearAcpProbeCaches)
-	want := ResolvedAcpLaunch{SpawnableCommand{"npx", []string{"-y", "@agentclientprotocol/codex-acp@latest"}}, "npx", "npx:@agentclientprotocol/codex-acp"}
-	if got := h.ResolveAcpLaunch("codex-acp", nil); !reflect.DeepEqual(got, want) {
+	if got := h.ResolveAcpLaunch("codex-acp", nil); !IsNpxCommand(got.Command) || !reflect.DeepEqual(got.Args, []string{"-y", "@agentclientprotocol/codex-acp@latest"}) || got.Launcher != "npx" || got.Source != "npx:@agentclientprotocol/codex-acp" {
 		t.Fatal(got)
 	}
 	if hint := BuiltinAcpAgents["codex-acp"].InstallHint; hint != "npm install -g @agentclientprotocol/codex-acp" {
 		t.Fatal(hint)
+	}
+}
+
+// The npx fallback is spawned by absolute path: a bare "npx" resolves against
+// the agent's own env PATH, which agy's shim filtering once emptied of npx.
+func TestResolveAcpLaunchNpxAbsolute(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows keeps the bare name for .cmd routing")
+	}
+	bin := t.TempDir()
+	writeExe(t, filepath.Join(bin, "npx"), []byte("#!/usr/bin/env node\n"))
+	h := fakeHost(t, map[string]string{"PATH": bin})
+	ClearAcpProbeCaches()
+	t.Cleanup(ClearAcpProbeCaches)
+	got := h.ResolveAcpLaunch("agy-acp", nil)
+	if !filepath.IsAbs(got.Command) || filepath.Base(got.Command) != "npx" || got.Launcher != "npx" || !reflect.DeepEqual(got.Args, []string{"-y", "agy-acp"}) {
+		t.Fatal(got)
+	}
+	if !IsAgyAcpLaunch(got.Command, got.Args) {
+		t.Fatal("absolute npx still reads as the agy adapter")
 	}
 }

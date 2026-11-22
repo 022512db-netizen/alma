@@ -42,15 +42,63 @@ describe('agy-acp launch env', () => {
         expect(isAgyAcpLaunch('/usr/local/bin/codex-acp')).toBe(false);
     });
 
-    it('drops PATH dirs whose `agy` is a shell shim, keeps the real binary', async () => {
+    it('pins the real binary when the IDE shim comes first on PATH', async () => {
         const { agyLaunchOverrides } = await import('./acp-launch');
         const pathValue = [shimDir, realDir, '/usr/bin'].join(path.delimiter);
-        const overrides = agyLaunchOverrides(pathValue, {});
+        expect(agyLaunchOverrides(pathValue, {})).toEqual({ AGY_BIN: path.join(realDir, 'agy') });
+    });
+
+    it('drops an agy-only shim dir when no CLI agy is anywhere on PATH', async () => {
+        const { agyLaunchOverrides } = await import('./acp-launch');
+        const overrides = agyLaunchOverrides([shimDir, '/usr/bin'].join(path.delimiter), {});
         const key = process.platform === 'win32' ? 'Path' : 'PATH';
-        const newPath = overrides[key] ?? overrides.PATH;
-        expect(newPath).toBeDefined();
-        expect(newPath.split(path.delimiter)).toEqual([realDir, '/usr/bin']);
+        expect((overrides[key] ?? overrides.PATH).split(path.delimiter)).toEqual(['/usr/bin']);
         expect(overrides.AGY_BIN).toBeUndefined();
+    });
+
+    // Homebrew's antigravity-cli cask: /opt/homebrew/bin/agy is a bash wrapper that execs
+    // the Caskroom binary, and /opt/homebrew/bin also holds node and npx. Filtering it as a
+    // "shim" took npx off the adapter's PATH: `spawn npx ENOENT` (Discord: SleepyJoe).
+    it.skipIf(process.platform === 'win32')('treats a cask wrapper that execs the CLI as the CLI, and never drops its dir', async () => {
+        const { agyLaunchOverrides, agyWrapperTarget } = await import('./acp-launch');
+        const brewBin = path.join(tmp, 'homebrew', 'bin');
+        const cask = path.join(tmp, 'Caskroom', 'antigravity-cli', '1.5.14');
+        mkdirSync(brewBin, { recursive: true });
+        mkdirSync(cask, { recursive: true });
+        writeFileSync(path.join(cask, 'antigravity'), Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0x00]), { mode: 0o755 });
+        writeFileSync(
+            path.join(brewBin, 'agy'),
+            `#!/bin/bash\nexport AGY_CLI_DISABLE_AUTO_UPDATE="true"\nexec "${path.join(cask, 'antigravity')}" "$@"\n`,
+            { mode: 0o755 }
+        );
+        writeFileSync(path.join(brewBin, 'npx'), '#!/usr/bin/env node\n', { mode: 0o755 });
+        writeFileSync(path.join(brewBin, 'node'), Buffer.from([0xcf, 0xfa, 0xed, 0xfe]), { mode: 0o755 });
+
+        expect(agyWrapperTarget(path.join(brewBin, 'agy'))).toBe(path.join(cask, 'antigravity'));
+        expect(agyWrapperTarget(path.join(shimDir, 'agy'))).toBeNull();
+        // Alone on PATH: nothing to change.
+        expect(agyLaunchOverrides([brewBin, '/usr/bin'].join(path.delimiter), {})).toEqual({});
+        // Behind the IDE shim: the wrapper is pinned (keeping its env), PATH is left whole.
+        expect(agyLaunchOverrides([shimDir, brewBin, '/usr/bin'].join(path.delimiter), {})).toEqual({ AGY_BIN: path.join(brewBin, 'agy') });
+    });
+
+    it.skipIf(process.platform === 'win32')('never drops a shim dir that holds other tools', async () => {
+        const { agyLaunchOverrides } = await import('./acp-launch');
+        writeFileSync(path.join(shimDir, 'npx'), '#!/usr/bin/env node\n', { mode: 0o755 });
+        expect(agyLaunchOverrides([shimDir, '/usr/bin'].join(path.delimiter), {})).toEqual({});
+    });
+
+    it('does not take a VS Code-style launcher for the CLI', async () => {
+        const { agyWrapperTarget } = await import('./acp-launch');
+        const ide = path.join(tmp, 'ide2');
+        mkdirSync(ide, { recursive: true });
+        writeFileSync(path.join(ide, 'Electron'), Buffer.from([0xcf, 0xfa, 0xed, 0xfe]), { mode: 0o755 });
+        writeFileSync(
+            path.join(ide, 'agy'),
+            `#!/usr/bin/env bash\nELECTRON_RUN_AS_NODE=1 exec "${path.join(ide, 'Electron')}" "$CLI" "$@"\n`,
+            { mode: 0o755 }
+        );
+        expect(agyWrapperTarget(path.join(ide, 'agy'))).toBeNull();
     });
 
     it('leaves PATH untouched when no shim is present', async () => {
@@ -64,6 +112,27 @@ describe('agy-acp launch env', () => {
         const pinned = path.join(realDir, 'agy');
         const overrides = agyLaunchOverrides(shimDir, { AGY_BIN: pinned });
         expect(overrides).toEqual({});
+    });
+
+    it.skipIf(process.platform === 'win32')('launches the npx fallback by absolute path', async () => {
+        const mod = await import('./acp-launch');
+        const savedPath = process.env.PATH;
+        const nodeBin = path.join(tmp, 'nodebin');
+        mkdirSync(nodeBin, { recursive: true });
+        writeFileSync(path.join(nodeBin, 'npx'), '#!/usr/bin/env node\n', { mode: 0o755 });
+        try {
+            process.env.PATH = nodeBin;
+            mod.clearAcpProbeCaches();
+            const launch = mod.resolveAcpLaunch('agy-acp');
+            expect(launch.launcher).toBe('npx');
+            expect(path.isAbsolute(launch.command)).toBe(true);
+            expect(path.basename(launch.command)).toBe('npx');
+            expect(launch.args).toEqual(['-y', 'agy-acp']);
+            expect(mod.isAgyAcpLaunch(launch.command, launch.args)).toBe(true);
+        } finally {
+            process.env.PATH = savedPath;
+            mod.clearAcpProbeCaches();
+        }
     });
 
     it('is a built-in agent with an npx fallback', async () => {
