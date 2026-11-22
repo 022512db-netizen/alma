@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 import { describe, expect, it, vi } from 'vitest';
 import type { HerdrChatItem } from './transcript';
-import { cleanTitle, grounded, latestTurn, TurnTitles } from './turn-title';
+import { cleanTitle, grounded, latestTurn, PaneTurnTitles, TurnTitles } from './turn-title';
 
 const user = (id: string, text: string): HerdrChatItem => ({ id, kind: 'user', text });
 const said = (id: string, text: string): HerdrChatItem => ({ id, kind: 'assistant', text });
@@ -179,5 +179,44 @@ describe('TurnTitles queue and file', () => {
         const titles = new TurnTitles(async () => 'Notification titles', 1_000, file);
         expect(await titles.titleOf('s', { id: 'u1', text: 'User: notification titles' })).toBe('Notification titles');
         fs.rmSync(dir, { recursive: true, force: true });
+    });
+});
+
+describe('PaneTurnTitles', () => {
+    const pi = (session: string | null) => ({ pane_id: 'p1', agent: 'pi', agent_session: session ? { agent: 'pi', kind: 'id', value: session } : null });
+
+    it("drops a pi's title when its pane moves to another session, and names the pane again (X: funnymudpee_1)", () => {
+        const t = new PaneTurnTitles();
+        expect(t.seen([pi('s1'), { pane_id: 'shell', agent: null, agent_session: null }])).toEqual(['p1']);
+        expect(t.set('p1', 's1', 'Fix the login page')).toBe(true);
+        expect(t.get('p1', 's1')).toBe('Fix the login page');
+        // The same session: nothing to name again.
+        expect(t.seen([pi('s1')])).toEqual([]);
+
+        // `/new`: the label goes while pi has written nothing; the old title
+        // is not the new session's, and nothing replaces it until it has a turn.
+        expect(t.seen([pi(null)])).toEqual(['p1']);
+        expect(t.get('p1', undefined)).toBeUndefined();
+
+        // `/resume` of another session (or Alma's guess corrected).
+        expect(t.seen([pi('s2')])).toEqual(['p1']);
+        expect(t.get('p1', 's2')).toBeUndefined();
+
+        // A naming of s1 still running when the pane moved lands late: s2 doesn't show it.
+        t.set('p1', 's1', 'Fix the login page');
+        expect(t.get('p1', 's2')).toBeUndefined();
+        expect(t.set('p1', 's2', 'Add dark mode')).toBe(true);
+        expect(t.get('p1', 's2')).toBe('Add dark mode');
+    });
+
+    it('forgets closed panes and keeps no title for a pane it has not seen', () => {
+        const t = new PaneTurnTitles();
+        expect(t.set('p1', 's1', 'x')).toBe(false);
+        t.seen([pi('s1')]);
+        t.set('p1', 's1', 'x');
+        t.seen([]);
+        expect(t.has('p1')).toBe(false);
+        expect(t.get('p1', 's1')).toBeUndefined();
+        expect(t.seen([pi('s1')])).toEqual(['p1']);
     });
 });

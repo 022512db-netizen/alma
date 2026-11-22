@@ -242,3 +242,56 @@ interface Job {
 function clip(s: string, n: number): string {
     return s.length > n ? `${s.slice(0, n)}…` : s;
 }
+
+/**
+ * Each agent pane's latest turn title, kept with the session it names. A
+ * pane's session changes under it: a pi's `/new` or `/resume`, a new pi run
+ * in the same pane, or Alma's guess at an unnamed pi's session corrected.
+ * Kept by pane alone, the title of the session before stayed on the tab
+ * (and a session with no turn yet never replaced it), so the list named
+ * one pi chat after another's talk (X: funnymudpee_1).
+ */
+export class PaneTurnTitles {
+    private readonly titles = new Map<string, { session: string; title: string }>();
+    /** The session each agent pane was last seen in, '' for none. */
+    private readonly sessions = new Map<string, string>();
+
+    /**
+     * Notes the snapshot's agent panes and forgets the rest; returns the
+     * panes to name: those seen for the first time or now in another session.
+     */
+    seen(panes: { pane_id: string; agent?: string | null; agent_session?: { value?: string | null } | null }[]): string[] {
+        const agents = panes.filter(p => p.agent);
+        const ids = new Set(agents.map(p => p.pane_id));
+        for (const id of this.sessions.keys()) if (!ids.has(id)) this.sessions.delete(id);
+        for (const id of this.titles.keys()) if (!ids.has(id)) this.titles.delete(id);
+        const out: string[] = [];
+        for (const p of agents) {
+            const session = p.agent_session?.value ?? '';
+            if (this.sessions.get(p.pane_id) === session) continue;
+            this.sessions.set(p.pane_id, session);
+            out.push(p.pane_id);
+        }
+        return out;
+    }
+
+    /** Whether a pane is still among the agent panes last seen. */
+    has(paneId: string): boolean {
+        return this.sessions.has(paneId);
+    }
+
+    /** Keeps `title` as the pane's, for `session`; true when that changed what it shows. */
+    set(paneId: string, session: string, title: string): boolean {
+        if (!this.sessions.has(paneId)) return false;
+        const had = this.titles.get(paneId);
+        if (had?.session === session && had.title === title) return false;
+        this.titles.set(paneId, { session, title });
+        return true;
+    }
+
+    /** The pane's title while it is still in the session the title names. */
+    get(paneId: string, session: string | null | undefined): string | undefined {
+        const t = this.titles.get(paneId);
+        return t && session && t.session === session ? t.title : undefined;
+    }
+}

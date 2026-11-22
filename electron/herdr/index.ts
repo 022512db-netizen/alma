@@ -37,7 +37,7 @@ import { HerdrPins } from './pins';
 import { HerdrPRs } from './prs';
 import { restartAgent, type RestartResult } from './restart';
 import { alertText, type AlertSnapshot } from './alert-text';
-import { latestTurn, TurnTitles, type TurnSummarizer } from './turn-title';
+import { latestTurn, PaneTurnTitles, TurnTitles, type TurnSummarizer } from './turn-title';
 import { permissionPrompt } from './prompt';
 import { HerdrScreenStream } from './screen';
 import { launchUrl, openableUrl, openUrlHere } from './open-url';
@@ -345,10 +345,10 @@ class HerdrService {
     /**
      * Each agent pane's latest turn, named, sent as the pane's `turn_title`:
      * the phone's agent list shows it under the tab, where the terminal title
-     * still says what the session's first message asked.
+     * still says what the session's first message asked. Kept with the
+     * session it names, so a pane whose session changed doesn't keep it.
      */
-    private readonly paneTurns = new Map<string, string>();
-    private readonly panesNamed = new Set<string>();
+    private readonly paneTurns = new PaneTurnTitles();
     /** Tasks the personal agent handed over, followed until they are over (watch.ts). */
     readonly watches: HerdrTaskWatches;
     private readonly stopTimers = new Map<string, NodeJS.Timeout>();
@@ -384,7 +384,6 @@ class HerdrService {
         this.phoneSeen = fs.existsSync(this.phoneSeenFile);
         this.activity = new HerdrLiveActivity(path.join(options.dataDir, 'live-activity.json'), push => options.onLiveActivity?.(push));
         this.hub.setPaneExtras((id, pane) => {
-            const title = this.paneTurns.get(id);
             const p = pane as unknown as PaneSession & { agent_status?: string | null };
             const claudeAsks = this.asksPerson(p);
             // pi says it is working while its approval ("→ Yes / No") is up.
@@ -401,6 +400,7 @@ class HerdrService {
             const agy = found && (found.sure || !(pane as unknown as PaneSession).agent_session?.value) ? found.id : undefined;
             // omp's chat opens as pi's (see ompSessionAsPi).
             const omp = agy ? null : ompSessionAsPi((pane as unknown as PaneSession).agent_session);
+            const title = this.paneTurns.get(id, agy ?? (pane as unknown as PaneSession).agent_session?.value);
             if (!title && !asks && !kind && !agy && !omp) return undefined;
             return {
                 ...(title ? { turn_title: title } : {}),
@@ -757,22 +757,18 @@ class HerdrService {
     /** Names the latest turn of agent panes seen for the first time; forgets panes that closed. */
     private nameNewPanes(snapshot: unknown): void {
         if (!this.turnTitles) return;
-        const panes = (snapshot as { panes?: { pane_id: string; agent?: string | null }[] } | null)?.panes ?? [];
-        const ids = new Set(panes.map(p => p.pane_id));
-        for (const id of this.panesNamed) if (!ids.has(id)) this.panesNamed.delete(id);
-        for (const id of this.paneTurns.keys()) if (!ids.has(id)) this.paneTurns.delete(id);
-        for (const p of panes) if (p.agent && !this.panesNamed.has(p.pane_id)) this.namePaneTurn(p.pane_id, 0);
+        // A pane in another session than before is named again: its title
+        // was the other session's.
+        const panes = (snapshot as { panes?: PaneSession[] } | null)?.panes ?? [];
+        for (const id of this.paneTurns.seen(panes)) this.namePaneTurn(id, 0);
     }
 
     private namePaneTurn(paneId: string, delayMs: number): void {
         if (!this.turnTitles) return;
-        this.panesNamed.add(paneId);
         setTimeout(() => {
             // Background: waits behind notifications for as long as the queue takes.
-            void this.turnTitle(paneId, Infinity).then(title => {
-                if (!title || this.paneTurns.get(paneId) === title || !this.panesNamed.has(paneId)) return;
-                this.paneTurns.set(paneId, title);
-                this.hub.redecorate();
+            void this.namedTurn(paneId, Infinity).then(named => {
+                if (named && this.paneTurns.set(paneId, named.session, named.title)) this.hub.redecorate();
             });
         }, delayMs);
     }
@@ -795,13 +791,19 @@ class HerdrService {
 
     /** The name of the latest turn in a pane's session (see turn-title.ts), or null to keep the terminal title. */
     private async turnTitle(paneId: string, timeoutMs?: number): Promise<string | null> {
+        return (await this.namedTurn(paneId, timeoutMs))?.title ?? null;
+    }
+
+    /** The name of the latest turn in a pane's session, with that session's ID. */
+    private async namedTurn(paneId: string, timeoutMs?: number): Promise<{ title: string; session: string } | null> {
         if (!this.turnTitles) return null;
         try {
             await this.prepareTranscript(paneId);
             const found = this.transcriptFor(paneId);
             if ('error' in found) return null;
             const turn = latestTurn(found.transcript.readBefore(-1, 60).items);
-            return turn ? await this.turnTitles.titleOf(found.sessionId, turn, timeoutMs) : null;
+            const title = turn ? await this.turnTitles.titleOf(found.sessionId, turn, timeoutMs) : null;
+            return title ? { title, session: found.sessionId } : null;
         } catch (err) {
             console.warn(`[herdr] naming ${paneId}'s turn failed: ${err}`);
             return null;
