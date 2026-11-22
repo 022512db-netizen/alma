@@ -348,3 +348,127 @@ func TestTaskRunStoppedMidStream(t *testing.T) {
 		t.Errorf("answer = %s", ans)
 	}
 }
+
+// A steer while the turn waits on a foreground run moves the run to the
+// background (Discord, 2026-11-22: a message sent while `developer` worked
+// sat on "thinking" until the developer was done): the Task call answers
+// at once, the run goes on, and its result goes out as a background one.
+func TestTaskRunPromotedBySteer(t *testing.T) {
+	defer func(d time.Duration) { taskSteerPoll = d }(taskSteerPoll)
+	taskSteerPoll = 5 * time.Millisecond
+	streaming, release := make(chan struct{}), make(chan struct{})
+	tr, rb, crew := taskRunTurn(t, func(w http.ResponseWriter, f http.Flusher) {
+		io.WriteString(w, chunk(`{"role":"assistant","content":"working on"}`, ""))
+		f.Flush()
+		close(streaming)
+		<-release
+		io.WriteString(w, chunk(`{"content":" it, done"}`, ""))
+		io.WriteString(w, chunk(`{}`, "stop"))
+		io.WriteString(w, usageChunk)
+		io.WriteString(w, "data: [DONE]\n\n")
+	})
+	var steered sync.Mutex
+	queue := map[string][]string{}
+	tr.p.ThreadID = "th1"
+	tr.r.SteerQueue = func(threadID string) []string {
+		steered.Lock()
+		defer steered.Unlock()
+		return queue[threadID]
+	}
+	go func() {
+		<-streaming
+		steered.Lock()
+		queue["th2"] = []string{"other thread"}
+		steered.Unlock()
+		time.Sleep(30 * time.Millisecond) // another thread's steer: not this run's
+		steered.Lock()
+		queue["th1"] = []string{"m-steer"}
+		steered.Unlock()
+	}()
+	done := make(chan struct{})
+	var out *nodebridge.TurnTaskResponse
+	var handled bool
+	var err error
+	go func() {
+		defer close(done)
+		out, handled, err = tr.runTask(context.Background(), taskRunSetup(t), rb, "task1", nil, false, "call1")
+	}()
+	select {
+	case <-done:
+	case <-time.After(8 * time.Second):
+		close(release)
+		t.Fatal("the steer never freed the turn")
+	}
+	if err != nil || !handled || !out.Promoted || string(out.Status) != `"running"` {
+		close(release)
+		t.Fatalf("handled %v err %v out %+v", handled, err, out)
+	}
+	if _, ok := tr.r.taskRuns.Load("task1"); !ok {
+		t.Error("the promoted run's cancel is gone: TaskStop cannot reach it")
+	}
+	rb.mu.Lock()
+	var promote *nodebridge.TurnTaskRunRequest
+	for i, o := range rb.ops {
+		for _, f := range o.Fields {
+			if f.K == "runInBackground" && string(f.V) == "true" {
+				promote = &rb.ops[i]
+			}
+		}
+	}
+	rb.mu.Unlock()
+	if promote == nil || !promote.Background {
+		close(release)
+		t.Fatalf("no runInBackground record: %s", strings.Join(taskOps(rb), " | "))
+	}
+	ans := jsjson.MarshalString(taskAnswer("task1", false, out))
+	if !strings.Contains(ans, `"status":"running"`) || !strings.Contains(ans, "moved to the background") || strings.Contains(ans, `"result"`) {
+		t.Errorf("answer = %s", ans)
+	}
+
+	// The run goes on to its result, written as a background run's.
+	close(release)
+	deadline := time.Now().Add(8 * time.Second)
+	for {
+		if _, ok := tr.r.taskRuns.Load("task1"); !ok {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the promoted run never ended")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	rb.mu.Lock()
+	last := rb.ops[len(rb.ops)-1]
+	status := rb.status
+	rb.mu.Unlock()
+	var res map[string]any
+	_ = json.Unmarshal(last.Result, &res)
+	if res["success"] != true || res["result"] != "working on it, done" || !last.Background || status != "completed" {
+		t.Errorf("last = %+v result %s status %q", last, last.Result, status)
+	}
+	if run, o, _, _ := crew(); run != "completed" || o != "working on it, done" {
+		t.Errorf("crew = %s %q", run, o)
+	}
+}
+
+// A run that finished before the steer is answered with its result.
+func TestTaskRunSteerAfterResult(t *testing.T) {
+	run := &taskRun{taskID: "task1"}
+	run.finished = true
+	if _, ok := run.promote(); ok {
+		t.Fatal("a finished run was promoted")
+	}
+}
+
+// Without a steer queue (or a thread), the run is waited on as before.
+func TestTaskRunNoSteerQueue(t *testing.T) {
+	tr := &turn{r: &Runner{}, p: &nodebridge.TurnPrepareResponse{ThreadID: "th1"}}
+	if tr.steerPending() != nil {
+		t.Error("no queue, yet a probe")
+	}
+	tr.r.SteerQueue = func(string) []string { return []string{"x"} }
+	tr.p.ThreadID = ""
+	if tr.steerPending() != nil {
+		t.Error("no thread, yet a probe")
+	}
+}

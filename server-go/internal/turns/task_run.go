@@ -25,6 +25,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
@@ -153,17 +154,81 @@ func (t *turn) runTaskRec(ctx context.Context, tb TaskBridge, rb TaskRunBridge, 
 		return &nodebridge.TurnTaskResponse{Started: true, CreatedAt: started.CreatedAt, UpdatedAt: started.UpdatedAt}, true, nil
 	}
 	stop := context.AfterFunc(ctx, cancel)
-	defer stop()
-	defer cancel()
-	defer t.r.taskRuns.Delete(taskID)
-	out, err := run.run(runCtx, cancel, &in)
-	if err != nil {
-		return nil, true, err
+	type ranResult struct {
+		out *nodebridge.TurnTaskResponse
+		err error
 	}
-	if ctx.Err() != nil {
-		return &nodebridge.TurnTaskResponse{Aborted: true}, true, nil
+	done := make(chan ranResult, 1)
+	go func() {
+		out, err := run.run(runCtx, cancel, &in)
+		done <- ranResult{out, err}
+	}()
+	finish := func(res ranResult) (*nodebridge.TurnTaskResponse, bool, error) {
+		stop()
+		cancel()
+		t.r.taskRuns.Delete(taskID)
+		if res.err != nil {
+			return nil, true, res.err
+		}
+		if ctx.Err() != nil {
+			return &nodebridge.TurnTaskResponse{Aborted: true}, true, nil
+		}
+		return res.out, true, nil
 	}
-	return out, true, nil
+	// A steer waits for the turn's next step, and a foreground run holds the
+	// step until it ends: the user's message would sit unanswered for the
+	// whole run. So a steer moves the run to the background (task.ts's
+	// promotion, foregroundTaskPromotion.ts) and the turn answers the user.
+	steered := t.steerPending()
+	if steered == nil {
+		return finish(<-done)
+	}
+	tick := time.NewTicker(taskSteerPoll)
+	defer tick.Stop()
+	for {
+		select {
+		case res := <-done:
+			return finish(res)
+		case <-tick.C:
+			if !steered() {
+				continue
+			}
+			if !stop() {
+				// The turn was stopped: the run is being cancelled with it.
+				continue
+			}
+			st, ok := run.promote()
+			if !ok {
+				// It wrote its result already: the answer is moments away.
+				stop = context.AfterFunc(ctx, cancel)
+				continue
+			}
+			log.Printf("[subagent %s] a steer arrived: the foreground run moves to the background", taskID)
+			go func() {
+				res := <-done
+				cancel()
+				t.r.taskRuns.Delete(taskID)
+				if res.err != nil {
+					log.Printf("[subagent %s] promoted run: %v", taskID, res.err)
+				}
+			}()
+			return &nodebridge.TurnTaskResponse{Promoted: true, Status: st.Status, CreatedAt: st.CreatedAt, UpdatedAt: st.UpdatedAt}, true, nil
+		}
+	}
+}
+
+// taskSteerPoll is how often a foreground run looks for a steer.
+var taskSteerPoll = 250 * time.Millisecond
+
+// steerPending reads whether the turn's thread has a steer queued (the
+// registry's queue, SteerQueue); nil when the turn cannot tell.
+func (t *turn) steerPending() func() bool {
+	q := t.r.SteerQueue
+	if q == nil || t.p == nil || t.p.ThreadID == "" {
+		return nil
+	}
+	threadID := t.p.ThreadID
+	return func() bool { return len(q(threadID)) > 0 }
 }
 
 func taskJSON(v any) json.RawMessage {
@@ -207,6 +272,30 @@ type taskRun struct {
 	// fin: go-bridge(task-finish)'s trace and usage (task_finish.go); nil
 	// leaves them to Node.
 	fin *taskFinish
+
+	// promoteMu orders a promotion (promote) against the run's result: a
+	// run that has written its result is not promoted, and a promoted
+	// run's result goes out after its runInBackground, so the completion
+	// listeners see a background task and resume the thread.
+	promoteMu sync.Mutex
+	finished  bool
+}
+
+// promote moves a foreground run to the background: its record says
+// runInBackground. false when the run has already finished.
+func (r *taskRun) promote() (*taskRecordState, bool) {
+	r.promoteMu.Lock()
+	defer r.promoteMu.Unlock()
+	if r.finished {
+		return nil, false
+	}
+	st, err := r.record(nodebridge.TurnTaskRunRequest{Fields: taskFields("runInBackground", true, "updatedAt", taskNow()), Background: true})
+	if err != nil {
+		log.Printf("[subagent %s] promote: %v", r.taskID, err)
+		return nil, false
+	}
+	r.background = true
+	return st, true
 }
 
 type taskRecordState struct {
@@ -248,6 +337,10 @@ func (r *taskRun) record(req nodebridge.TurnTaskRunRequest) (*taskRecordState, e
 // result is updateTaskResult: the record, the crew run, then the
 // completion listeners (Node's, with the record in its map).
 func (r *taskRun) result(res *jsjson.Object) (*taskRecordState, error) {
+	r.promoteMu.Lock()
+	r.finished = true
+	background := r.background
+	r.promoteMu.Unlock()
 	success, _ := res.Get("success")
 	status := "failed"
 	if success == true {
@@ -268,7 +361,7 @@ func (r *taskRun) result(res *jsjson.Object) (*taskRecordState, error) {
 	if err != nil {
 		return nil, err
 	}
-	return r.record(nodebridge.TurnTaskRunRequest{Fields: taskFields("result", res, "status", status, "updatedAt", taskNow()), Result: raw, CrewResult: crewInNode, Background: r.background})
+	return r.record(nodebridge.TurnTaskRunRequest{Fields: taskFields("result", res, "status", status, "updatedAt", taskNow()), Result: raw, CrewResult: crewInNode, Background: background})
 }
 
 // emit takes runSubagent's events: the end and the tool lines are Go's, the

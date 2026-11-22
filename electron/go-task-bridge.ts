@@ -19,13 +19,14 @@ import { toolHooksContext } from './tools/toolHooks';
 import { adoptTaskFields, getTask, type SubagentType } from './tools/taskManager';
 import { parseModelString } from './model-utils';
 import { getAIModelByProviderId } from './ai-model';
-import { executeAgentWithCurrentModel, executeAgentInBackgroundWithCurrentModel } from './tools/agentExecutor';
+import { executeAgentWithCurrentModel, executeAgentInBackgroundWithCurrentModel, promoteForegroundRun } from './tools/agentExecutor';
 import { getSubagentExecutionInfo } from './tools/subagentContext';
 import { resolveManagedAgentProfile, subagentsEnabled } from './tools/managedAgents';
 import { resolveTaskModel } from '../src/lib/managedAgents';
 import { getParentAgentTaskIdFromContext } from './tools/agentCrewService';
 import { getWorkspaceRoot } from './tools/utils';
 import { goTaskRunSetup } from './go-task-run';
+import { runPromotable } from './tools/foregroundTaskPromotion';
 import { builtinTypeAsAgentId } from './tools/taskResolve';
 
 type Body = Record<string, unknown>;
@@ -132,7 +133,16 @@ export async function goTaskOp(op: string, body: Body): Promise<Body> {
                 const started = await executeAgentInBackgroundWithCurrentModel(task, options);
                 return { started, createdAt: task.createdAt, updatedAt: task.updatedAt };
             }
-            const result = await executeAgentWithCurrentModel(task, options);
+            // As task.ts: a steer moves the run to the background
+            // (foregroundTaskPromotion.ts); native_task.go answers it.
+            const run = executeAgentWithCurrentModel(task, options);
+            const nested = toolHooksContext.getContext()?.sessionId?.startsWith('subagent:') === true;
+            const outcome = await runPromotable(nested ? undefined : info?.threadId, taskId, run, () => promoteForegroundRun(taskId, run));
+            if (outcome.promoted) {
+                const promoted = getTask(taskId) || task;
+                return { promoted: true, status: 'running', createdAt: promoted.createdAt, updatedAt: promoted.updatedAt };
+            }
+            const result = outcome.value;
             const updated = getTask(taskId) || task;
             return {
                 success: result.success,

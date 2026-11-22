@@ -27,6 +27,8 @@ import {
     flushLastTaskMessage,
     describeFailure,
     noteTaskAgentRunning,
+    markTaskRunInBackground,
+    getTask,
 } from './taskManager';
 import { builtInTools } from './builtInTools';
 import { getCurrentModelContext, resolveCurrentModel } from './modelRegistry';
@@ -2331,6 +2333,26 @@ export function executeAgentInBackground(task: TaskRecord, model: LanguageModel,
         runningAgents.delete(task.id);
         noteTaskAgentRunning(task.id, false);
     });
+}
+
+/**
+ * A steer moves a foreground run to the background (foregroundTaskPromotion):
+ * its record says runInBackground, so its completion resumes the thread, and
+ * the run is tracked as executeAgentInBackground tracks its own, so TaskOutput
+ * and TaskStop find it. false once it has finished.
+ */
+export function promoteForegroundRun(taskId: string, run: Promise<{ success: boolean; result: string; error?: string }>): boolean {
+    const status = getTask(taskId)?.status;
+    if (!status || status === 'completed' || status === 'failed') return false;
+    markTaskRunInBackground(taskId);
+    if (runningAgents.has(taskId)) return true;
+    runningAgents.set(taskId, run);
+    noteTaskAgentRunning(taskId, true);
+    run.finally(() => {
+        if (runningAgents.get(taskId) === run) runningAgents.delete(taskId);
+        noteTaskAgentRunning(taskId, false);
+    });
+    return true;
 }
 
 /**

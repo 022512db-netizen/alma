@@ -1212,8 +1212,12 @@ type TurnTaskResponse struct {
 	WorkspacePath    string            `json:"workspacePath,omitempty"`
 	Resolved         *TurnTaskResolved `json:"resolved,omitempty"`
 	// run: the executor's answer and the record after it.
-	Success   bool            `json:"success,omitempty"`
-	Started   bool            `json:"started,omitempty"`
+	Success bool `json:"success,omitempty"`
+	Started bool `json:"started,omitempty"`
+	// Promoted: a steer moved the foreground run to the background
+	// (foregroundTaskPromotion.ts); it goes on, and its result resumes the
+	// thread.
+	Promoted  bool            `json:"promoted,omitempty"`
 	Result    json.RawMessage `json:"result,omitempty"`
 	ErrorText json.RawMessage `json:"errorText,omitempty"`
 	Status    json.RawMessage `json:"status,omitempty"`

@@ -387,6 +387,13 @@ func taskAnswer(taskID string, background bool, ran *nodebridge.TurnTaskResponse
 			out.Set(k, v)
 		}
 	}
+	if ran.Promoted {
+		out.Set("status", "running")
+		set("createdAt", rawValue(ran.CreatedAt))
+		set("updatedAt", rawValue(ran.UpdatedAt))
+		out.Set("message", taskPromotedMessage)
+		return out
+	}
 	if background {
 		if ran.Started {
 			out.Set("status", "running")
@@ -424,6 +431,10 @@ func taskAnswer(taskID string, background bool, ran *nodebridge.TurnTaskResponse
 	}
 	return out
 }
+
+// taskPromotedMessage is task.ts's PROMOTED_TASK_MESSAGE: the answer of a
+// foreground run a steer moved to the background.
+const taskPromotedMessage = "The user sent a new message while this agent was working, so the agent was moved to the background to let you answer it. It is still running, the user can still see its progress, and the conversation resumes automatically with its result when it finishes. Read the user's new message and respond to it now. If it changes what the agent should do, say so (you can stop waiting for it, or start a new Task with the corrected instructions); if you need the agent's result to answer, wait for it with TaskOutput (block: true)."
 
 // taskStoppedError is the error of a run stopped before it finished.
 const taskStoppedError = "Generation stopped"

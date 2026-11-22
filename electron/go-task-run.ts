@@ -794,6 +794,9 @@ function applyRecord(taskId: string, state: RunState | undefined, body: Body): B
             answer = startRun(state, body);
         } else {
             adoptTaskFields(taskId, fieldPairs(body));
+            // A steer moved the foreground run to the background
+            // (task_run.go promote): tracked as a background start is.
+            if (body.background === true && state?.started && !state.settle) state.settle = trackGoAgentRun(taskId);
         }
         if (body.result && typeof body.result === 'object') {
             const result = body.result as TaskResult;

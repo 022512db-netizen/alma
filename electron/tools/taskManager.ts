@@ -376,6 +376,21 @@ export function updateTaskStatus(taskId: string, status: TaskStatus): TaskRecord
     return existing;
 }
 
+/**
+ * A foreground run a steer moved to the background (foregroundTaskPromotion):
+ * from now on it is a background task — its completion resumes the thread
+ * (setupBackgroundTaskResume) and its live transcript is kept.
+ */
+export function markTaskRunInBackground(taskId: string): TaskRecord | undefined {
+    const existing = tasks.get(taskId);
+    if (!existing) return undefined;
+    existing.runInBackground = true;
+    existing.updatedAt = new Date().toISOString();
+    persistTasks();
+    changed(taskId);
+    return existing;
+}
+
 const TASK_LOGS_DIR = join(TASKS_DIR, 'logs');
 
 /** Append a message to a task's execution log — written immediately to per-task JSONL file. */

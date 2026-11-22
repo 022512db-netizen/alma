@@ -643,6 +643,7 @@ import {
     type BackgroundCompletion,
 } from './services/backgroundTaskResume';
 import { onTaskCompletion, getTask as getTaskRecord, listTasks as listTaskRecords } from './tools/taskManager';
+import { promoteForegroundTasks, setPendingSteerProbe } from './tools/foregroundTaskPromotion';
 import { getManagedAgentCatalogPrompt, subagentsEnabled, withoutSubagents } from './tools/managedAgents';
 import { normalizeManagedAgentsSettings, type AgentOrchestrationSettings } from '../src/lib/managedAgents';
 import { workspaceFileWatcher, buildFileTreeShared, getFileContent, touchFile, writeTextFile, type FileChangeEvent } from './fileWatcher';
@@ -4478,6 +4479,11 @@ export class APIServer {
         this.setupACPToolCallUpdateHandler();
         this.setupThreadToolBroadcasts();
         this.setupBackgroundTaskResume();
+        // A steer moves a foreground Task the turn is waiting on to the
+        // background, so the turn reaches the steer now and not when the
+        // subagent ends (foregroundTaskPromotion.ts).
+        this.pendingSteeringMessages.onQueued(threadId => promoteForegroundTasks(threadId));
+        setPendingSteerProbe(threadId => (this.pendingSteeringMessages.get(threadId)?.length ?? 0) > 0);
         // Bridge sleep cycle progress to memory WS clients so the Settings UI
         // can render live status. Reuses the existing memorySyncClients pool.
         memorySleepService.setProgressCallback(({ type, data }) => {

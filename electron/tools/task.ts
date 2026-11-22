@@ -2,7 +2,8 @@ import { tool, zodSchema } from 'ai';
 import { toolHooksContext } from './toolHooks';
 import { taskInputSchema, taskOutputSchema } from './taskSchema';
 import { createTask, resumeTask, getTask, updateTaskMetadata, updateTaskStatus, updateTaskResult, type SubagentType } from './taskManager';
-import { executeAgentWithCurrentModel, executeAgentInBackgroundWithCurrentModel } from './agentExecutor';
+import { executeAgentWithCurrentModel, executeAgentInBackgroundWithCurrentModel, promoteForegroundRun } from './agentExecutor';
+import { runPromotable, PROMOTED_TASK_MESSAGE } from './foregroundTaskPromotion';
 import { getSubagentExecutionInfo } from './subagentContext';
 import { resolveTaskInputs } from './taskResolve';
 import { DEFAULT_MANAGED_AGENT_PROFILES } from '../../src/lib/managedAgents';
@@ -396,14 +397,31 @@ export const taskTool = tool({
             };
         }
 
-        // Execute the agent synchronously and wait for result
-        const result = await executeAgentWithCurrentModel(task, {
+        // Execute the agent and wait for its result — unless the user steers
+        // the turn meanwhile: then the run moves to the background and the
+        // turn answers the user (foregroundTaskPromotion.ts). A subagent's
+        // own Task calls are not the turn's: they stay foreground.
+        const run = executeAgentWithCurrentModel(task, {
             threadId: subagentInfo?.threadId,
             parentMessageId: subagentInfo?.parentMessageId,
             parentToolCallId,
             abortSignal: subagentInfo?.abortSignal,
             onStreamProgress: subagentInfo?.onStreamProgress,
         });
+        const nested = toolHooksContext.getContext()?.sessionId?.startsWith('subagent:') === true;
+        const taskId = task.id;
+        const outcome = await runPromotable(nested ? undefined : subagentInfo?.threadId, taskId, run, () => promoteForegroundRun(taskId, run));
+        if (outcome.promoted) {
+            const promotedTask = getTask(taskId) || task;
+            return {
+                taskId: promotedTask.id,
+                status: 'running',
+                createdAt: promotedTask.createdAt,
+                updatedAt: promotedTask.updatedAt,
+                message: PROMOTED_TASK_MESSAGE,
+            };
+        }
+        const result = outcome.value;
 
         // Refresh task to get updated status
         const updatedTask = getTask(task.id) || task;

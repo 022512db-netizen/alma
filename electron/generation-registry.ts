@@ -123,10 +123,27 @@ export class SteeringQueues<M extends { id?: string }> extends Map<string, M[]> 
         this.listener = listener;
     }
 
+    private queuedListener: ((threadId: string) => void) | null = null;
+
+    /**
+     * Called when a thread's queue is set non-empty: a steer waits for the
+     * turn (foregroundTaskPromotion moves a foreground Task out of its way).
+     */
+    onQueued(listener: ((threadId: string) => void) | null): void {
+        this.queuedListener = listener;
+    }
+
     override set(key: string, value: M[]): this {
         super.set(key, value);
         // B30: the bodies too (only TURNS sends them on, under a size cap).
         this.emit({ action: 'set', threadId: key, ids: steerIds(value), msgs: value });
+        if (value.length > 0 && this.queuedListener) {
+            try {
+                this.queuedListener(key);
+            } catch (err) {
+                console.warn('[SteeringQueues] queued listener failed:', err);
+            }
+        }
         return this;
     }
 
