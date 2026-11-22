@@ -10,6 +10,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/memories"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/refs"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
@@ -18,8 +19,15 @@ import (
 )
 
 // CrystalReadsEnv keeps crystal's 'turns' and 'brief-material' questions
-// in Node (go-bridge(crystal) in electron/crystal/goBridge.ts).
+// in Node (go-bridge(crystal) in electron/crystal/goBridge.ts), as does
+// G12b's ALMA_NODE_GEN_MEMORY=1 (memories.InGo).
 const CrystalReadsEnv = "ALMA_NODE_CRYSTAL_READS"
+
+func crystalReadsInGo() bool { return os.Getenv(CrystalReadsEnv) != "1" && memories.InGo() }
+
+// crystalSmallTextInGo gates crystal's op only: S4b's time clues share
+// smallText and keep their own kill switch (ALMA_NODE_GEN_TIME_CLUES).
+func crystalSmallTextInGo() bool { return os.Getenv(CrystalSmallTextEnv) != "1" && memories.InGo() }
 
 // crystalMaxTurnsPerRun is MAX_TURNS_PER_RUN in electron/crystal/goBridge.ts.
 const crystalMaxTurnsPerRun = 3
@@ -37,7 +45,7 @@ type crystalReads struct {
 
 // readThread is getThreadWithMessages(id): ok false sends the op to Node.
 func (c *crystalReads) readThread(ctx context.Context, id string) (t *jsonx.Object, ok bool) {
-	if c.DB == nil || os.Getenv(CrystalReadsEnv) == "1" {
+	if c.DB == nil || !crystalReadsInGo() {
 		return nil, false
 	}
 	db := c.DB()
@@ -71,7 +79,7 @@ func (c *crystalReads) CrystalTurns(ctx context.Context, threadID string) (*node
 	if out, ok := c.crystalTurns(ctx, threadID); ok {
 		return out, nil
 	}
-	if os.Getenv(CrystalReadsEnv) != "1" {
+	if crystalReadsInGo() {
 		log.Printf("[GoCrystalReads] turns %s: node", threadID)
 	}
 	return c.Client.CrystalTurns(ctx, threadID)
@@ -168,7 +176,7 @@ func (c *crystalReads) BriefMaterial(ctx context.Context, threadID string) ([]no
 	if rows, found, ok := c.briefMaterial(ctx, threadID); ok {
 		return rows, found, nil
 	}
-	if os.Getenv(CrystalReadsEnv) != "1" {
+	if crystalReadsInGo() {
 		log.Printf("[GoCrystalReads] brief-material %s: node", threadID)
 	}
 	return c.Client.BriefMaterial(ctx, threadID)
@@ -216,10 +224,12 @@ const CrystalSmallTextEnv = "ALMA_NODE_CRYSTAL_SMALLTEXT"
 // answer, or a failed call). A model Go does not build (a plugin provider,
 // toolgen.ErrNode) is Node's call.
 func (c *crystalReads) CrystalSmallText(ctx context.Context, system, prompt string) (string, bool, error) {
-	if text, ok, inGo := c.smallText(ctx, system, prompt); inGo {
-		return text, ok, nil
+	if crystalSmallTextInGo() {
+		if text, ok, inGo := c.smallText(ctx, system, prompt); inGo {
+			return text, ok, nil
+		}
 	}
-	if os.Getenv(CrystalSmallTextEnv) != "1" {
+	if crystalSmallTextInGo() {
 		log.Printf("[GoCrystalReads] small-text: node")
 	}
 	return c.Client.CrystalSmallText(ctx, system, prompt)

@@ -1423,7 +1423,7 @@ func (s *Server) mcpEvent(ctx context.Context, typ string, data *jsonx.Object) e
 // memorySleepEvent is a sleep cycle event (B76) on /ws/memory; Node's
 // event op only broadcasts it.
 func (s *Server) memorySleepEvent(ctx context.Context, typ string, data *jsonx.Object) error {
-	if s.SmallWS.Owned() {
+	if s.SmallWS.Owned() && memories.InGo() {
 		s.SmallWS.MemoryEvent(typ, data)
 		return nil
 	}

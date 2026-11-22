@@ -17732,10 +17732,51 @@ broadcast), the extractedSkill write with message_updated, and
 - Bridge (the two skill tests): `skill to Node` go 0, go-proxy 0,
   kill 4; `skills-effect` go 3 (2 saves + cleanup refresh), kill 1.
 
-### G12b: memory sleep and crystal (not ported, status 2026-11-22)
+### G12b: memory sleep and crystal behind ALMA_NODE_GEN_MEMORY (done)
 
-Still Node's: `memory-sleep-node` (MemorySleepMerge, MemorySleepEvent) and
-`crystal` (CrystalTurns, CrystalSmallText, BriefMaterial; CrystalEmbedLocal
-stays in Node with the local embedder). Next: port the merge/event writes
-behind `ALMA_NODE_GEN_MEMORY`, then the crystal turn reads and small-text
-calls through toolgen.
+Node base 6331e54d1 (the mirrored files, electron/go-b76-bridge.ts,
+electron/crystal/goBridge.ts and memory-sleep-service.ts, last changed in
+0169d24c1). The work was already in Go, so G12b puts it behind one kill
+switch, `memories.InGo()`. `ALMA_NODE_GEN_MEMORY=1` (OWNER / REGISTRY
+imply it) sends these back to Node:
+
+- memory sleep: Layer 3's merge (`Sleep.merge` skips toolgen and calls
+  `memory-sleep-node {op:'merge'}` with the tool model Go resolved), and the
+  /ws/memory progress events (`memorySleepEvent` uses `memory-sleep-node
+  {op:'event'}` even when Go serves /ws/memory; the frames come through
+  the upstream).
+- crystal: the `turns` / `brief-material` reads and `small-text`
+  (`crystalReadsInGo` / `crystalSmallTextInGo` in
+  `internal/server/crystalreads.go`). `ALMA_NODE_CRYSTAL_READS` and
+  `ALMA_NODE_CRYSTAL_SMALLTEXT` still work alone. S4b's time clues share
+  `smallText` but not this gate (their switch is ALMA_NODE_GEN_TIME_CLUES):
+  a first cut gated smallText itself and TestCtTurnTimeClues caught it in
+  the kill run.
+- These stay Node's either way: a plugin provider's merge or small text
+  (toolgen.ErrNode / toolmodel ErrDefer), and `embed-local` (the local
+  embedder; `memory-embed` likewise).
+
+Bridge counts (TestCtMemoriesSleepB76 + TestCtCrystalPassivePipeline,
+ALMA_GO_BRIDGE_TRACE=1): go and go-proxy make 0 crystal or
+memory-sleep-node calls. kill, OWNER and REGISTRY each make crystal turns 2,
+small-text 2, memory-sleep-node event 10 and merge 3. embed-local and
+memory-embed are 0 in every mode: the tests embed with the mock provider.
+The local model is asked only when it is already loaded, once per crystal
+extraction, with the texts batched.
+
+Goldens `memories_sleep_b76.golden.txt` and `crystal-b21.golden.txt`,
+recorded twice in node mode, are stable and the same as the committed ones;
+go, go-proxy, kill, OWNER and REGISTRY pass against them. Sabotage (the
+crystal turns read `role != "assistant"`) failed the go run (no
+crystal_material_added), reverted. `go vet` and `-race` on
+internal/memories and internal/server: clean.
+
+Wide set (Gen|Turn|…|Memor|Crystal|Brief, `scripts/.g12bwide.sh`): go ×3,
+go-proxy, kill, OWNER. DISAGREES 0 in each. TestCtAfterTurnMemoryG5 was red
+in every mode on the old base (masked ids, fixed by 40eba755b; green after
+the rebase, go and kill); TestCtTurnTraceGo went red once in go-proxy and passed on the
+rerun. Crystal ops still asked of Node in go mode: 14 per wide run (turns 7,
+brief-material 6, small-text 1). Each one is an existing defer: the thread
+read defers wherever Node's getThreadWithMessages would write (repair,
+migration, a generating Node thread), and small-text defers where Go cannot
+build the tool model. In kill mode (after the time-clues fix): crystal 550, memory-sleep-node 17.

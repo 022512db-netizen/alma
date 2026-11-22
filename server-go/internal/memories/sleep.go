@@ -26,6 +26,7 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -40,6 +41,16 @@ import (
 	"github.com/yetone/alma/server-go/internal/toolgen"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
 )
+
+// InGo: G12b — the sleep cycle's Layer 3 merges and its /ws/memory events,
+// and crystal's thread reads and small-text requests, are Go's (kill switch
+// ALMA_NODE_GEN_MEMORY=1, implied by ALMA_NODE_GEN_OWNER=1 and
+// ALMA_NODE_GEN_REGISTRY=1). A plugin provider's merge or small text, and
+// the local embedding model, stay Node's either way.
+func InGo() bool {
+	return os.Getenv("ALMA_NODE_GEN_MEMORY") != "1" && os.Getenv("ALMA_NODE_GEN_OWNER") != "1" &&
+		os.Getenv("ALMA_NODE_GEN_REGISTRY") != "1"
+}
 
 // Sleep is memorySleepService.
 type Sleep struct {
@@ -1098,7 +1109,7 @@ func (s *Sleep) merge(ctx context.Context, prompt string) (text string, in, out 
 			return "", nil, nil, false, nil
 		}
 	}
-	if !viaNode && s.Gen != nil {
+	if !viaNode && s.Gen != nil && InGo() {
 		text, in, out, ok, err = s.Gen.TextUsage(ctx, providerID, modelID, instructions, prompt, toolgen.Usage{})
 		if !errors.Is(err, toolgen.ErrNode) {
 			return text, in, out, ok, err
