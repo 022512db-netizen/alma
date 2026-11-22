@@ -4722,6 +4722,8 @@
         "importProfileFailed": "无法导入浏览器配置文件",
         "browserDesktopOnly": "内置浏览器只能在 Alma 桌面版里使用。",
         "openInNewTab": "在新标签页打开 {{url}}",
+        "openInLocalBrowser": "在本机浏览器打开 {{url}}",
+        "browserRemoteWindow": "远程电脑的窗口里无法用内置浏览器显示网页。",
         "openedByAgent": "由 agent 打开",
         "closeTab": "关闭标签页",
         "pinTab": "固定标签页",

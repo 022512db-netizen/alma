@@ -2,11 +2,14 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useSta
 import type { BrowserTab } from '@/atoms/browserTabs';
 import { createLoadingWatchdog } from '@/lib/loadingWatchdog';
 import i18n from '@/lib/i18n';
+import { webviewHost, type WebviewHost } from '@/lib/webviewSupport';
 
-// <webview> exists only in Electron. The web UI served by alma-server runs this
-// renderer in a plain browser, where the element is an unknown tag that paints
-// nothing, so a tab there says so and offers the page in a real browser tab.
-const hasWebview = typeof window !== 'undefined' && !!window.ipcRenderer;
+// <webview> exists only in Electron. The web UI served by alma-server and the
+// remote-computer window (connected.html) run this renderer as a plain page,
+// where the element is an unknown tag that paints nothing, so a tab there says
+// so and offers the page in a real browser.
+const host = (): WebviewHost => webviewHost();
+const hasWebview = (): boolean => host() === 'electron';
 
 // Main asks a tab to draw its <webview> larger than its box (scaled back down
 // with a transform) while a phone watches it on video, so the guest holds 2x
@@ -148,7 +151,7 @@ export const BrowserTabView = forwardRef<BrowserTabHandle, BrowserTabViewProps>(
                 if (webviewRef.current?.canGoForward()) webviewRef.current.goForward();
             },
             loadURL: (url: string) => {
-                if (!hasWebview) {
+                if (!hasWebview()) {
                     cbRef.current.onNavState({ url, title: url, loading: false });
                     return;
                 }
@@ -314,13 +317,13 @@ export const BrowserTabView = forwardRef<BrowserTabHandle, BrowserTabViewProps>(
     // A blank "new tab" has never navigated — render nothing; the parent shows the idle state.
     if (!initialSrcRef.current) return null;
 
-    if (!hasWebview) {
+    if (!hasWebview()) {
         if (!active) return null;
         return (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center text-sm text-muted-foreground">
-                <p>{i18n.t('artifactsUi.browserDesktopOnly')}</p>
+                <p>{i18n.t(host() === 'remote-window' ? 'artifactsUi.browserRemoteWindow' : 'artifactsUi.browserDesktopOnly')}</p>
                 <a href={tab.url} target="_blank" rel="noopener noreferrer" className="max-w-full truncate text-foreground underline underline-offset-4">
-                    {i18n.t('artifactsUi.openInNewTab', { url: tab.url })}
+                    {i18n.t(host() === 'remote-window' ? 'artifactsUi.openInLocalBrowser' : 'artifactsUi.openInNewTab', { url: tab.url })}
                 </a>
             </div>
         );

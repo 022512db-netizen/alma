@@ -19,7 +19,9 @@ package app
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -203,7 +205,16 @@ func (a *App) hoCreate(p hoPairing, rules *mygo.ContentRules, done func(err erro
 	var once sync.Once
 	finish := func(err error) { once.Do(func() { a.update(func() { done(err) }) }) }
 	pg := w.Page()
-	pg.SetWindowOpenHandler(func(mygo.WindowOpenRequest) *mygo.WindowOptions { return nil })
+	pg.SetWindowOpenHandler(func(r mygo.WindowOpenRequest) *mygo.WindowOptions {
+		// No window opens here; a web link the user clicked opens in this
+		// computer's browser, as a link in this computer's chat does (the
+		// page's in-app browser has no <webview> to show it: Discord:
+		// _hyvex_a).
+		if hoOpensOutside(r) {
+			go func() { _ = mygo.Shell.OpenExternal(r.URL) }()
+		}
+		return nil
+	})
 	pg.OnWillNavigate(func(e *mygo.NavigateEvent) {
 		// will-navigate is always prevented; a fragment change of the page
 		// itself is not a navigation there.
@@ -345,3 +356,25 @@ const hoIMEPreload = `
     if (e.keyCode === 229 && !e.isComposing && (ENDS.has(e.code) || ENDS.has(e.key))) e.stopImmediatePropagation();
   }, true);
 })();`
+
+// hoOpensOutside reports whether a window the handoff page asked for is a
+// web link the user clicked, to open in this computer's browser: http(s)
+// only, never a script's own pop-up, another scheme, or this computer's
+// loopback services (the host's localhost is not this one's).
+func hoOpensOutside(r mygo.WindowOpenRequest) bool {
+	if !r.UserInitiated {
+		return false
+	}
+	u, err := url.Parse(r.URL)
+	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return false
+	}
+	h := strings.ToLower(u.Hostname())
+	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
+		return false
+	}
+	if ip := net.ParseIP(h); ip != nil && (ip.IsLoopback() || ip.IsUnspecified()) {
+		return false
+	}
+	return true
+}
