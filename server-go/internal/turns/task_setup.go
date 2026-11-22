@@ -280,6 +280,11 @@ func (t *turn) localTaskSetup(ctx context.Context, rec *jsjson.Object, taskID, t
 	if compact != nil {
 		gate := compact.Clone()
 		gate.Set("overhead", float64(estimateTextTokens(systemPrompt))+toolTokens)
+		if k, ok := gate.Get("keepRecent"); ok {
+			// run-setup's key order: keepRecent after overhead.
+			gate.Delete("keepRecent")
+			gate.Set("keepRecent", k)
+		}
 		req.Set("compactGate", gate)
 	}
 	req.Set("progress", true)

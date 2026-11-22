@@ -16,11 +16,13 @@ package turns
 // step asks Node, as before.
 
 import (
+	"encoding/json"
 	"log"
 	"math"
 	"strconv"
 
 	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
 // subagentCompactGate is run-setup's compactGate: the compaction step's
@@ -31,6 +33,9 @@ type subagentCompactGate struct {
 	Threshold     float64  `json:"threshold"`
 	// Overhead is estimateTokensFromText(systemPrompt) + toolDefinitionTokens.
 	Overhead float64 `json:"overhead"`
+	// KeepRecent is the settings' keepRecentMessages (absent: Node decides
+	// whether a due compact has anything to compact).
+	KeepRecent *float64 `json:"keepRecent"`
 }
 
 // gateNum is a JS number's String() for the integers these logs print.
@@ -69,4 +74,78 @@ func subagentCompactDue(label string, g *subagentCompactGate, o ai.PrepareStepOp
 	}
 	log.Printf("[task-run] subagent %s step %d: under the compaction trigger, decided in Go", label, o.StepNumber)
 	return false
+}
+
+// subagentNothingToCompact is the compaction step past its trigger, up to
+// compactModelMessages' null: when a compact is due and the split keeps
+// every message (keepStart <= 0, typically a run still inside its first
+// turn), Node's step only logs "nothing to compact" and sends the messages
+// as they are. Go logs the same lines and skips the call; true means the
+// step goes out uncompacted. Anything else (a real compact, an estimate Go
+// cannot make) asks Node, whose step writes the summary.
+func subagentNothingToCompact(label string, g *subagentCompactGate, o ai.PrepareStepOptions) bool {
+	if g == nil || g.KeepRecent == nil || g.ContextWindow <= 0 || math.IsNaN(g.ContextWindow) || math.IsNaN(*g.KeepRecent) {
+		return false
+	}
+	th := g.Threshold
+	if th == 0 || math.IsNaN(th) {
+		th = 80
+	}
+	gate := &compactGate{contextWindow: g.ContextWindow, threshold: th, outputLimit: g.OutputLimit, wireSafe: true}
+	var usage ai.Usage
+	tools := []ai.ModelMessage{}
+	if n := len(o.Steps); n > 0 {
+		ls := o.Steps[n-1]
+		usage = ls.Usage
+		for _, m := range ls.Response.Messages {
+			if m.Role == "tool" {
+				tools = append(tools, m)
+			}
+		}
+	}
+	v, ok := gate.decideFull(usage, tools, o.Messages, g.Overhead)
+	if !ok || !v.compact {
+		return false
+	}
+	raw, err := json.Marshal(o.Messages)
+	if err != nil {
+		return false
+	}
+	parsed, err := jsonx.Parse(raw)
+	if err != nil {
+		return false
+	}
+	all, ok := parsed.([]any)
+	if !ok {
+		return false
+	}
+	tokens := make([]int, len(all))
+	sum := 0
+	for i, m := range all {
+		t, err := estimateModelMessageTokens(m, true)
+		if err != nil {
+			return false
+		}
+		tokens[i], sum = t, sum+t
+	}
+	keep := *g.KeepRecent // Math.max(config.keepRecentMessages || 4, 2)
+	if keep == 0 {
+		keep = 4
+	}
+	keep = math.Max(keep, 2)
+	keepStart, _, err := compactSplit(all, tokens, keep, compactionTargetTokenLimit(g.ContextWindow, g.Overhead, 1))
+	if err != nil || keepStart > 0 {
+		return false
+	}
+	heuristic := float64(sum) + g.Overhead + 50
+	previous := 0.0
+	if v.known {
+		previous = v.measured
+		log.Printf("[Agent:AutoCompact %s] Step %d: previous request measured %s tokens (in=%s, cacheRead=%s, out=%s) of %s",
+			label, o.StepNumber, gateNum(v.measured), gateNum(v.in), gateNum(v.cacheRead), gateNum(v.out), gateNum(g.ContextWindow))
+	}
+	log.Printf("[Agent:AutoCompact %s] Step %d: current=%s (heuristic %s), previous=%s, trigger=%s, contextWindow=%s; compacting %d messages...",
+		label, o.StepNumber, gateNum(v.current), gateNum(heuristic), gateNum(previous), gateNum(v.trigger), gateNum(g.ContextWindow), len(all))
+	log.Printf("[Agent:AutoCompact %s] Step %d: nothing to compact", label, o.StepNumber)
+	return true
 }

@@ -106,6 +106,43 @@ type compactPlan struct {
 	persistIDs             []string
 }
 
+// compactSplit is compactModelMessages' split: the index the kept tail
+// starts at (0 or less: nothing to compact, the function returns null) and
+// whether it cut inside the active turn. tokens are the messages' estimates.
+func compactSplit(all []any, tokens []int, keepRecent, target float64) (int, bool, error) {
+	keptBudget := keptBudgetOf(target)
+	keepStart, err := budgetAwareKeepIndex(all, math.Max(keepRecent, 1), target, tokens)
+	if err != nil {
+		return 0, false, err
+	}
+	tail := make([]int, len(all)+1) // tail[i] = Σ tokens[i:]
+	for i := len(all) - 1; i >= 0; i-- {
+		tail[i] = tail[i+1] + tokens[i]
+	}
+	within := false
+	if keepStart < len(all) && float64(tail[keepStart]) > keptBudget {
+		lastTurn, err := keepIndexByTurns(all, 1)
+		if err != nil {
+			return 0, false, err
+		}
+		best := -1
+		for i := max(keepStart, lastTurn) + 1; i < len(all); i++ {
+			if o, _ := jsonx.AsObject(all[i]); o == nil || o.Val("role") != "assistant" {
+				continue
+			}
+			best = i
+			if float64(tail[i]) <= keptBudget {
+				break
+			}
+		}
+		if best > keepStart {
+			keepStart = best
+			within = true
+		}
+	}
+	return keepStart, within, nil
+}
+
 // plan prices and splits the step's messages as prepareStepCompaction and
 // compactModelMessages would; ok false leaves the step to Node.
 func (c *midTurnCompaction) plan(messages, tools []ai.ModelMessage, v gateVerdict, overhead float64) (*compactPlan, bool) {
@@ -143,36 +180,11 @@ func (c *midTurnCompaction) plan(messages, tools []ai.ModelMessage, v gateVerdic
 	pl.totalTokens = math.Max(v.measured, v.current)
 	pl.target = compactionTargetTokenLimit(c.gate.contextWindow, overhead, pl.ratio)
 
-	// compactModelMessages' split.
-	keptBudget := keptBudgetOf(pl.target)
-	keepStart, err := budgetAwareKeepIndex(all, math.Max(a.keepRecent, 1), pl.target, pl.tokens)
+	keepStart, within, err := compactSplit(all, pl.tokens, a.keepRecent, pl.target)
 	if err != nil {
 		return nil, false
 	}
-	tail := make([]int, len(all)+1) // tail[i] = Σ tokens[i:]
-	for i := len(all) - 1; i >= 0; i-- {
-		tail[i] = tail[i+1] + pl.tokens[i]
-	}
-	if keepStart < len(all) && float64(tail[keepStart]) > keptBudget {
-		lastTurn, err := keepIndexByTurns(all, 1)
-		if err != nil {
-			return nil, false
-		}
-		best := -1
-		for i := max(keepStart, lastTurn) + 1; i < len(all); i++ {
-			if o, _ := jsonx.AsObject(all[i]); o == nil || o.Val("role") != "assistant" {
-				continue
-			}
-			best = i
-			if float64(tail[i]) <= keptBudget {
-				break
-			}
-		}
-		if best > keepStart {
-			keepStart = best
-			pl.splitWithinTurn = true
-		}
-	}
+	pl.splitWithinTurn = within
 	if keepStart <= 0 {
 		return nil, false // Node broadcasts the start, then answers none
 	}

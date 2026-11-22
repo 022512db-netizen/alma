@@ -222,7 +222,7 @@ export async function goTaskRunSetup(body: Body): Promise<Body> {
     const execProvider = typeof executionModel === 'string' ? null : executionModel.provider;
 
     // G3c: the step's trigger config, which Go checks before it asks the step.
-    let compactGate = null as { contextWindow: number; outputLimit?: number; threshold: number; overhead: number } | null;
+    let compactGate = null as { contextWindow: number; outputLimit?: number; threshold: number; overhead: number; keepRecent?: number } | null;
     const compactionStep = await (async () => {
         try {
             const settingsResult = databaseService.getSettings();
@@ -238,6 +238,8 @@ export async function goTaskRunSetup(body: Body): Promise<Body> {
                 ...(typeof capabilities.maxOutputTokens === 'number' ? { outputLimit: capabilities.maxOutputTokens } : {}),
                 threshold: autoCompactSettings.threshold,
                 overhead: estimateTokensFromText(systemPrompt) + toolDefinitionTokens,
+                // G3c: Go answers a due compact with nothing to compact itself (subagentNothingToCompact).
+                ...(typeof autoCompactSettings.keepRecentMessages === 'number' ? { keepRecent: autoCompactSettings.keepRecentMessages } : {}),
             };
             return createSubagentCompactionStep({
                 label: task.id,
@@ -426,6 +428,7 @@ export async function goTaskSetupTemplate(threadId: string): Promise<Body | null
                   contextWindow: effectiveContextWindow(modelId, capabilities.contextWindow),
                   ...(typeof capabilities.maxOutputTokens === 'number' ? { outputLimit: capabilities.maxOutputTokens } : {}),
                   threshold: autoCompact.threshold,
+                  ...(typeof autoCompact.keepRecentMessages === 'number' ? { keepRecent: autoCompact.keepRecentMessages } : {}),
               }
             : undefined;
     const common = {

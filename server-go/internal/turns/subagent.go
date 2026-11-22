@@ -486,7 +486,7 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 			base := o.Messages
 			compacted := false
 			if in.Compaction && o.StepNumber > 0 && o.StepNumber-lastCompaction >= minStepsBetweenCompactions &&
-				subagentCompactDue(in.RunID, in.CompactGate, o) {
+				subagentCompactDue(in.RunID, in.CompactGate, o) && !subagentNothingToCompact(in.RunID, in.CompactGate, o) {
 				if msgs, ok := subagentCompact(ctx, run, o); ok {
 					base, compacted = msgs, true
 					lastCompaction = o.StepNumber

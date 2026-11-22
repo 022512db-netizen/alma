@@ -34,3 +34,34 @@ func TestSubagentCompactDue(t *testing.T) {
 		}
 	}
 }
+
+func TestSubagentNothingToCompact(t *testing.T) {
+	n := func(v int) *int { return &v }
+	f := func(v float64) *float64 { return &v }
+	over := []*ai.StepResult{{Usage: ai.Usage{InputTokens: n(9000), OutputTokens: n(30)}}}
+	under := []*ai.StepResult{{Usage: ai.Usage{InputTokens: n(100), OutputTokens: n(30)}}}
+	gate := &subagentCompactGate{ContextWindow: 40000, Threshold: 80, Overhead: 500, KeepRecent: f(4)}
+	oneTurn := []ai.ModelMessage{ai.UserMessage("task"), ai.AssistantMessage("working"), ai.UserMessage("more")}
+	var many []ai.ModelMessage
+	for i := 0; i < 8; i++ {
+		many = append(many, ai.UserMessage("turn"), ai.AssistantMessage("reply"))
+	}
+	cases := []struct {
+		name string
+		g    *subagentCompactGate
+		o    ai.PrepareStepOptions
+		want bool
+	}{
+		{"within the kept turns", gate, ai.PrepareStepOptions{StepNumber: 3, Steps: over, Messages: oneTurn}, true},
+		{"zero keepRecent is 4", &subagentCompactGate{ContextWindow: 40000, Threshold: 80, Overhead: 500, KeepRecent: f(0)}, ai.PrepareStepOptions{StepNumber: 3, Steps: over, Messages: oneTurn}, true},
+		{"older turns to compact ask Node", gate, ai.PrepareStepOptions{StepNumber: 3, Steps: over, Messages: many}, false},
+		{"under the trigger", gate, ai.PrepareStepOptions{StepNumber: 3, Steps: under, Messages: oneTurn}, false},
+		{"no keepRecent asks Node", &subagentCompactGate{ContextWindow: 40000, Threshold: 80, Overhead: 500}, ai.PrepareStepOptions{StepNumber: 3, Steps: over, Messages: oneTurn}, false},
+		{"no gate", nil, ai.PrepareStepOptions{StepNumber: 3, Steps: over, Messages: oneTurn}, false},
+	}
+	for _, c := range cases {
+		if got := subagentNothingToCompact("t", c.g, c.o); got != c.want {
+			t.Errorf("%s: nothing=%v, want %v", c.name, got, c.want)
+		}
+	}
+}
