@@ -1042,7 +1042,9 @@ export class ActivityRecorderService {
                 sizeBytes,
                 trigger,
                 appName: this.frontmost.appName,
-                windowTitle: null,
+                // The one title we have without an extra AX call: the
+                // frontmost browser's tab, from the last browser poll.
+                windowTitle: this.lastBrowserVisit?.app === this.frontmost.bundleId ? this.lastBrowserVisit.title || null : null,
                 hashHex,
                 histogram,
                 diffPct,

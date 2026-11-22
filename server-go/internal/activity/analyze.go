@@ -300,11 +300,21 @@ func analyzerPrompt(db *sql.DB, sess asession) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	visits, err := summarizeVisits(events)
+	// By kind, not out of the 80 above: a busy session's first events are
+	// app switches and input, which left visits and titles empty (#475).
+	visitEvents, err := listEventObjs(db, sess.id, 400, "browser_visit")
 	if err != nil {
 		return "", err
 	}
-	titles, err := summarizeTitles(events)
+	visits, err := summarizeVisits(visitEvents)
+	if err != nil {
+		return "", err
+	}
+	titleEvents, err := listEventObjs(db, sess.id, 400, "window_title")
+	if err != nil {
+		return "", err
+	}
+	titles, err := summarizeTitles(titleEvents)
 	if err != nil {
 		return "", err
 	}

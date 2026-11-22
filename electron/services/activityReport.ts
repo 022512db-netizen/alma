@@ -16,7 +16,7 @@
  *   5. Render markdown with sections, bullets, inline PR links, @mentions,
  *      versions and decisions — the shape the user called out as missing.
  *
- * The whole pipeline is cached in `activity_summaries` under kind='daily'
+ * The whole pipeline is cached in `activity_summaries` under kind='daily_report'
  * with an extended `stats` blob so the next call for the same date returns
  * instantly until new sessions for that date show up.
  */
@@ -106,10 +106,14 @@ interface CachedReport {
 }
 
 function readCache(store: ActivityStore, dateKey: string): CachedReport | null {
-    const row = store.getSummary('daily', dateKey);
+    // Its own kind since #475; a report written before that sits in the
+    // 'daily' row, as long as the stats summary hasn't overwritten it.
+    const hasReport = (r: ReturnType<ActivityStore['getSummary']>) => !!r && typeof (r.stats as Record<string, unknown> | undefined)?.report === 'string';
+    const own = store.getSummary('daily_report', dateKey);
+    const legacy = hasReport(own) ? null : store.getSummary('daily', dateKey);
+    const row = hasReport(own) ? own : hasReport(legacy) ? legacy : null;
     if (!row) return null;
-    const s = row.stats as Record<string, unknown> | undefined;
-    if (!s || typeof s.report !== 'string') return null;
+    const s = row.stats as Record<string, unknown>;
     return {
         markdown: s.report as string,
         generatedAt: typeof s.reportGeneratedAt === 'number' ? (s.reportGeneratedAt as number) : row.updatedAt,
@@ -130,7 +134,7 @@ function writeCache(store: ActivityStore, dateKey: string, markdown: string, sta
         .map(l => l.trim())
         .find(l => l && !l.startsWith('#'));
     store.upsertSummary({
-        kind: 'daily',
+        kind: 'daily_report',
         dateKey,
         summary: preview ?? null,
         stats: {
@@ -158,7 +162,8 @@ function enrichSession(store: ActivityStore, row: ActivitySessionRow): EnrichedS
         if (ocrSnippets.length >= 6) break;
     }
 
-    const events = store.listEvents(row.id, 200);
+    // By kind: out of the first 200 events of any kind, a busy session had none (#475).
+    const events = store.listEventsByKind(row.id, ['browser_visit', 'window_title'], 1000);
     const visits: Array<{ url: string; title: string }> = [];
     const seenUrls = new Set<string>();
     for (const e of events) {

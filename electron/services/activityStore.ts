@@ -138,9 +138,15 @@ export interface ActivityOcrFrameRow {
     createdAt: number;
 }
 
+/**
+ * 'daily_report' is the journal report (activityReport.ts). It shared 'daily'
+ * with the stats summary once, and each overwrote the other's row (#475).
+ */
+export type ActivitySummaryKind = 'daily' | 'weekly' | 'daily_report';
+
 export interface ActivitySummaryRow {
     id: string;
-    kind: 'daily' | 'weekly';
+    kind: ActivitySummaryKind;
     dateKey: string;
     summary: string | null;
     stats: Record<string, unknown>;
@@ -245,7 +251,7 @@ function rowToOcrFrame(row: any): ActivityOcrFrameRow {
 function rowToSummary(row: any): ActivitySummaryRow {
     return {
         id: row.id,
-        kind: (row.kind ?? 'daily') as 'daily' | 'weekly',
+        kind: (row.kind ?? 'daily') as ActivitySummaryKind,
         dateKey: row.date_key,
         summary: row.summary ?? null,
         stats: safeJsonParse<Record<string, unknown>>(row.stats, {}),
@@ -517,6 +523,20 @@ export class ActivityStore {
     }
 
     /**
+     * A session's events of the given kinds, oldest first. Browser visits and
+     * window titles are read this way rather than picked out of listEvents():
+     * a busy session's first few hundred events are app switches and input
+     * bursts, and a LIMIT over all kinds left none of them (#475).
+     */
+    listEventsByKind(sessionId: string, kinds: readonly string[], limit = 500): ActivityEventRow[] {
+        if (!kinds.length) return [];
+        const rows = this.db
+            .prepare(`SELECT * FROM activity_events WHERE session_id = ? AND kind IN (${kinds.map(() => '?').join(', ')}) ORDER BY timestamp ASC LIMIT ?`)
+            .all(sessionId, ...kinds, Math.min(Math.max(limit, 1), 5000));
+        return (rows as any[]).map(rowToEvent);
+    }
+
+    /**
      * Compute per-app focus duration for a session by scanning app_focus events.
      * Falls back to even distribution when no focus events are available
      * (e.g. on platforms without focus tracking).
@@ -757,7 +777,7 @@ export class ActivityStore {
     // ── Summaries ─────────────────────────────────────────────
 
     upsertSummary(params: {
-        kind: 'daily' | 'weekly';
+        kind: ActivitySummaryKind;
         dateKey: string;
         summary?: string | null;
         stats: Record<string, unknown>;
@@ -805,7 +825,7 @@ export class ActivityStore {
         return this.getSummary(params.kind, params.dateKey)!;
     }
 
-    getSummary(kind: 'daily' | 'weekly', dateKey: string): ActivitySummaryRow | null {
+    getSummary(kind: ActivitySummaryKind, dateKey: string): ActivitySummaryRow | null {
         const row = this.db.prepare('SELECT * FROM activity_summaries WHERE kind = ? AND date_key = ?').get(kind, dateKey);
         return row ? rowToSummary(row) : null;
     }

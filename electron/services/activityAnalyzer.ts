@@ -212,8 +212,10 @@ export class ActivityAnalyzer {
 
         const events = this.store.listEvents(session.id, this.config.maxEventsInPrompt);
         const eventSummary = summarizeEvents(events);
-        const browserVisits = summarizeBrowserVisits(events);
-        const windowTitles = summarizeWindowTitles(events);
+        // By kind, not out of the LIMITed list above: a busy session's first
+        // events are all app switches and input, which left these empty (#475).
+        const browserVisits = summarizeBrowserVisits(this.store.listEventsByKind(session.id, ['browser_visit'], 400));
+        const windowTitles = summarizeWindowTitles(this.store.listEventsByKind(session.id, ['window_title'], 400));
 
         const appList = session.appNames.length ? session.appNames.join(', ') : '(unknown)';
         const durationSec = Math.round((session.durationMs ?? 0) / 1000);

@@ -278,7 +278,7 @@ func enrich(db *sql.DB, s session) (rsession, error) {
 			return rs, errDefer // .replace of a non-string
 		}
 	}
-	evs, err := listEventObjs(db, s.id, 200)
+	evs, err := listEventObjs(db, s.id, 1000, "browser_visit", "window_title")
 	if err != nil {
 		return rs, err
 	}
@@ -317,9 +317,18 @@ func (e event) prop(k string) any {
 	return nil
 }
 
-// listEventObjs is ActivityStore.listEvents(id, limit).
-func listEventObjs(db *sql.DB, sid any, limit int) ([]event, error) {
-	rows, err := queryRows(db, `SELECT * FROM activity_events WHERE session_id = ? ORDER BY timestamp ASC LIMIT ?`, sid, limit)
+// listEventObjs is ActivityStore.listEvents(id, limit), or with kinds
+// listEventsByKind(id, kinds, limit): browser visits and window titles are
+// read by kind, as out of a LIMIT over all kinds a busy session had none (#475).
+func listEventObjs(db *sql.DB, sid any, limit int, kinds ...string) ([]event, error) {
+	q, args := `SELECT * FROM activity_events WHERE session_id = ?`, []any{sid}
+	if len(kinds) > 0 {
+		q += ` AND kind IN (?` + strings.Repeat(`, ?`, len(kinds)-1) + `)`
+		for _, k := range kinds {
+			args = append(args, k)
+		}
+	}
+	rows, err := queryRows(db, q+` ORDER BY timestamp ASC LIMIT ?`, append(args, limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -1172,8 +1181,22 @@ type cachedReport struct {
 	stats       any
 }
 
+// reportKind is the journal report's activity_summaries kind. It shared
+// "daily" with the stats summary once, and each overwrote the other (#475);
+// a report from then is still read from its "daily" row.
+const reportKind = "daily_report"
+
 func readReportCache(db *sql.DB, dateKey string) (*cachedReport, error) {
-	rows, err := queryRows(db, `SELECT * FROM activity_summaries WHERE kind = ? AND date_key = ?`, "daily", dateKey)
+	for _, kind := range []string{reportKind, "daily"} {
+		if c, err := readReportCacheKind(db, kind, dateKey); c != nil || err != nil {
+			return c, err
+		}
+	}
+	return nil, nil
+}
+
+func readReportCacheKind(db *sql.DB, kind, dateKey string) (*cachedReport, error) {
+	rows, err := queryRows(db, `SELECT * FROM activity_summaries WHERE kind = ? AND date_key = ?`, kind, dateKey)
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
@@ -1213,10 +1236,10 @@ func writeReportCache(db *sql.DB, dateKey, md string, st reportStats, model any,
 	stats.Set("report", md)
 	stats.Set("reportGeneratedAt", nowMs)
 	stats.Set("reportStats", st.object())
-	return upsertDailySummary(db, dateKey, preview, jsonx.MarshalString(stats), model, isPartial, nowMs)
+	return upsertReportSummary(db, dateKey, preview, jsonx.MarshalString(stats), model, isPartial, nowMs)
 }
 
-func upsertDailySummary(db *sql.DB, dateKey string, summary any, stats string, model any, isPartial bool, nowMs float64) error {
+func upsertReportSummary(db *sql.DB, dateKey string, summary any, stats string, model any, isPartial bool, nowMs float64) error {
 	partial := 0
 	if isPartial {
 		partial = 1
@@ -1228,15 +1251,15 @@ func upsertDailySummary(db *sql.DB, dateKey string, summary any, stats string, m
 	}
 	defer tx.Rollback()
 	var one int
-	err = tx.QueryRow(`SELECT 1 FROM activity_summaries WHERE kind = ? AND date_key = ?`, "daily", dateKey).Scan(&one)
+	err = tx.QueryRow(`SELECT 1 FROM activity_summaries WHERE kind = ? AND date_key = ?`, reportKind, dateKey).Scan(&one)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		_, err = tx.Exec(`INSERT INTO activity_summaries (id, kind, date_key, summary, stats, model, is_partial, created_at, updated_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, "daily:"+dateKey, "daily", dateKey, summary, stats, model, partial, t, t)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, reportKind+":"+dateKey, reportKind, dateKey, summary, stats, model, partial, t, t)
 	case err == nil:
 		_, err = tx.Exec(`UPDATE activity_summaries
                        SET summary = ?, stats = ?, model = ?, is_partial = ?, updated_at = ?
-                     WHERE kind = ? AND date_key = ?`, summary, stats, model, partial, t, "daily", dateKey)
+                     WHERE kind = ? AND date_key = ?`, summary, stats, model, partial, t, reportKind, dateKey)
 	}
 	if err != nil {
 		return fmt.Errorf("activity report cache: %w", err)
