@@ -123,6 +123,13 @@ struct ScreenLiveView: View {
                 live.debugSeedWindows(targeting: false)
                 if DevFlags.screenFull { fullScreen = true }
             }
+            if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_KEYBOARD"] == "1" {
+                // The phone's keyboard up over the picture, as a click into a field on the Mac raises it.
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(1500))
+                    live.keyboardShown = true
+                }
+            }
             if DevFlags.dictationSample, !DevFlags.screenFull {
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(2500))
@@ -919,9 +926,10 @@ struct ScreenStage: View {
             // desktop and sees as much of it as the screen can hold.
             //
             // The keyboard coming up takes the bottom of the room, nothing
-            // else: the picture keeps its size, its zoom and its place on
-            // the screen, laid out in the room as it was, and the keyboard
-            // covers what was under it. Dragging brings that part up.
+            // else: the picture keeps its size and its zoom, laid out in the
+            // room as it was, rising only into the band above it (see
+            // `layout`), and the keyboard covers what is still under it.
+            // Dragging brings that part up.
             // Laying it out in the shorter room shrank the 1× picture and
             // moved it, a zoom along with it.
             GeometryReader { room in
@@ -981,6 +989,7 @@ struct ScreenStage: View {
                 .accessibilityLabel("Computer screen")
                 .accessibilityIdentifier("screen.stage")
                 .frame(width: g.room.width, height: g.room.height)
+                .offset(y: -g.lift)
                 .frame(width: room.size.width, height: room.size.height, alignment: .top)
                 .clipped()
                 .onChange(of: room.size, initial: true) { _, size in
@@ -1020,14 +1029,28 @@ struct ScreenStage: View {
         var viewport: CGSize
         /// How much of the box's bottom the keyboard hides.
         var covered: CGFloat
+        /// How far the box rises from the middle of `room`: the keyboard
+        /// took the bottom, and the band above the picture gives way first.
+        var lift: CGFloat = 0
+        /// Where the box's top sits in `room`.
+        var top: CGFloat { (room.height - viewport.height) / 2 - lift }
     }
 
+    /// The picture keeps its size and zoom as the keyboard comes up, but
+    /// not a place under the keyboard: it rises into the band above it
+    /// until that is used up, and only then does the keyboard cover it. On
+    /// an iPad the screen's sheet loses most of its height to the keyboard,
+    /// and the picture, kept in the middle of the room it had, ended up
+    /// wholly under it: the sheet showed only the black band above (Discord:
+    /// Crispin).
     nonisolated static func layout(_ aspect: CGFloat, room: CGSize, steady: CGSize, scale: CGFloat) -> Layout {
         let laid = steady.width == room.width && steady.height > room.height ? steady : room
         let fit = fit(aspect, in: laid)
         let viewport = CGSize(width: min(laid.width, fit.width * scale), height: min(laid.height, fit.height * scale))
-        let top = (laid.height - viewport.height) / 2
-        return Layout(room: laid, fit: fit, viewport: viewport, covered: max(0, top + viewport.height - room.height))
+        let middle = (laid.height - viewport.height) / 2
+        let lift = min(middle, max(0, middle + viewport.height - room.height))
+        return Layout(room: laid, fit: fit, viewport: viewport,
+                      covered: max(0, middle - lift + viewport.height - room.height), lift: lift)
     }
 
     /// The picture at 1×: as wide as the room allows, or as tall.

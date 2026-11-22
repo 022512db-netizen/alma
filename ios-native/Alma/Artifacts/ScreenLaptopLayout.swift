@@ -502,7 +502,7 @@ struct ScreenLaptopLayout<Screen: View>: View {
     static func picture(_ aspect: CGFloat, room: CGSize, steady: CGSize, zoom: CGFloat) -> CGRect {
         let l = ScreenStage.layout(aspect, room: room, steady: steady, scale: zoom)
         let v = l.viewport
-        return CGRect(x: (room.width - v.width) / 2, y: (l.room.height - v.height) / 2, width: v.width, height: v.height)
+        return CGRect(x: (room.width - v.width) / 2, y: l.top, width: v.width, height: v.height)
     }
 }
 
