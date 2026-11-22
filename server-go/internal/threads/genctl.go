@@ -493,6 +493,7 @@ func (s *Service) forward(c *wshub.Client, id string, msg []byte, cl claimRef) {
 		}
 	}
 	env := envelope{Op: "message", ClientID: id, Payload: string(msg), ClaimID: cl.ID, Decision: cl.Decision, Gid: cl.Gid, Plugins: s.pluginGate(msg, cl)}
+	s.logEntryClaim(msg, cl, env.Plugins)
 	if err := s.toNode(c, env); err != nil && cl.ID != "" {
 		s.ctl.Gen.Release(cl.ID, "not sent")
 	}

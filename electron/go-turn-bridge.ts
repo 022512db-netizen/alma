@@ -55,7 +55,8 @@
  */
 /* eslint-disable @typescript-eslint/no-explicit-any -- tool sets, model messages and provider options are `any`-typed upstream */
 import crypto from 'node:crypto';
-import { compareGoFinishState, goFinishStateFromWire } from './go-prepare';
+import { compareGoFinishState, compareGoStepState, goFinishStateFromWire } from './go-prepare';
+import { hashSystemPrompt } from './thinkingBinding';
 import { NotifyingMap } from './go-turn-entry';
 import { getErrorMessage } from '@ai-sdk/provider';
 import { asSchema, safeValidateTypes } from '@ai-sdk/provider-utils';
@@ -2183,6 +2184,13 @@ export class GoTurnBridge {
         if (presendRefused) return presendRefused;
         const storageId = (typeof body.messageStorageId === 'string' && body.messageStorageId) || bt.attempt.messageStorageId;
         if (!storageId) return { status: 200, body: { ok: false } };
+        // G7 step 5, group 3: the model and binding hash this step's
+        // bookkeeping reads, from Go's turn state (compared; both are the
+        // prepared request's values when they agree).
+        if (body.state !== undefined) {
+            const { modelId, systemPrompt } = bt.prepared;
+            compareGoStepState(bt.turn.threadId, body.state, { modelId, systemHash: () => hashSystemPrompt(systemPrompt) });
+        }
         if (isRecord(body.step)) {
             try {
                 this.host.recordTraceSteps?.(storageId, [body.step]);
@@ -2272,6 +2280,8 @@ export class GoTurnBridge {
         if (!this.host.finalizeIngredients) return { status: 404, body: { error: 'finalize is not supported' } };
         if (bt.aborted || bt.controller.signal.aborted || bt.finalizing) return { status: 200, body: { aborted: true } };
         const toolCallIds = Array.isArray(body.toolCallIds) ? body.toolCallIds.filter((x): x is string => typeof x === 'string') : [];
+        // G7 step 5, group 3: the ingredients read Go's state where it agrees.
+        this.adoptFinishState(bt, body.state, 'finalize state');
         const ingredients = this.host.finalizeIngredients(bt.turn, bt.prepared, toolCallIds);
         this.touch(bt);
         // Lifecycle slice C: Go holds the window; only the ingredients.
@@ -2374,14 +2384,14 @@ export class GoTurnBridge {
         return pending.length === 1 ? pending[0] : Promise.all(pending).then(() => undefined);
     }
 
-    private adoptFinishState(bt: BridgedTurn, wire: unknown): void {
+    private adoptFinishState(bt: BridgedTurn, wire: unknown, what = 'finish state'): void {
         if (wire === undefined) return;
         const go = goFinishStateFromWire(wire);
         if (!go) {
-            console.warn(`[GoPrepare] mismatch finish state wire, thread ${bt.turn.threadId}: unreadable`);
+            console.warn(`[GoPrepare] mismatch ${what} wire, thread ${bt.turn.threadId}: unreadable`);
             return;
         }
-        const { agree } = compareGoFinishState(bt.turn.threadId, go, bt.prepared, bt.perfOffsetMs);
+        const { agree } = compareGoFinishState(bt.turn.threadId, go, bt.prepared, bt.perfOffsetMs, what);
         if (process.env.ALMA_NODE_GEN_FINISH_STATE === '1') return;
         Object.assign(bt.prepared, agree);
     }

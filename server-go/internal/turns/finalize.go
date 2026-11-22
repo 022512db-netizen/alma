@@ -95,7 +95,7 @@ func (t *turn) finalizeGo(o *nodebridge.TurnOutcome, abortReason string) {
 		if row, err = readFinalizeRow(ctx, db, id); err != nil {
 			return
 		}
-		resp, err = fb.TurnFinalize(ctx, nodebridge.TurnFinalizeRequest{TurnID: t.p.TurnID, ToolCallIDs: row.toolCallIDs})
+		resp, err = fb.TurnFinalize(ctx, nodebridge.TurnFinalizeRequest{TurnID: t.p.TurnID, ToolCallIDs: row.toolCallIDs, State: t.finishState()})
 		if err != nil {
 			log.Printf("[turns] turn %s: finalize window: %v (Node finalizes)", t.p.TurnID, err)
 			return
@@ -134,7 +134,7 @@ func (t *turn) finalizeIngredients(ctx context.Context, fb finalizeBridge, row *
 		return &r, nil
 	}
 	log.Printf("[turns] turn %s: finalize ingredients from Node (tool parts %d, selections changed %v)", t.p.TurnID, len(row.toolCallIDs), stale)
-	resp, err := fb.TurnFinalize(ctx, nodebridge.TurnFinalizeRequest{TurnID: t.p.TurnID, ToolCallIDs: row.toolCallIDs, IngredientsOnly: true})
+	resp, err := fb.TurnFinalize(ctx, nodebridge.TurnFinalizeRequest{TurnID: t.p.TurnID, ToolCallIDs: row.toolCallIDs, IngredientsOnly: true, State: t.finishState()})
 	if err != nil {
 		log.Printf("[turns] turn %s: finalize ingredients: %v (Node finalizes)", t.p.TurnID, err)
 		return nil, err

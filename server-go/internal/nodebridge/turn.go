@@ -647,6 +647,9 @@ type TurnTraceRequest struct {
 	// ErrorTraced: Go wrote recordError's row half (the op's error name and
 	// message) itself; Node keeps the rejection ledger only.
 	ErrorTraced bool `json:"errorTraced,omitempty"`
+	// State (G7 step 5, group 3): the prepared request's fields this
+	// step's bookkeeping reads, from Go's turn state (Node compares).
+	State *TurnStepState `json:"state,omitempty"`
 	// RawError: the stream error itself when it is a provider's error
 	// object, which streamTurn's onError saw as a plain object (Error
 	// carries it as an Error for the classification).
@@ -851,6 +854,26 @@ type TurnFinishState struct {
 	EffectiveToolKeys     []string        `json:"effectiveToolKeys"`
 	EffectiveSkillIDs     []string        `json:"effectiveSkillIds"`
 	UsedMemories          json.RawMessage `json:"usedMemories"`
+	// Group 2 (the context finish and finalize run in, and finalizeTurn's
+	// memory pass): Provider without credentials (null: none; Node keeps
+	// its own object, which has the key), TurnVisionInput (null: Node's
+	// undefined), ToolCatalog (the turn's tool names in turn_run's order,
+	// runInTurnContext's toolCatalog) and SkillAllow (turnSkillAllow:
+	// absent when Go does not hold it, i.e. no native Skill config; null
+	// for any enabled skill).
+	Provider        *TurnProvider   `json:"provider"`
+	TurnVisionInput *bool           `json:"turnVisionInput"`
+	ToolCatalog     []string        `json:"toolCatalog"`
+	SkillAllow      json.RawMessage `json:"skillAllow,omitempty"`
+}
+
+// TurnStepState (G7 step 5, group 3) is what a step's bookkeeping reads of
+// the prepared request: the model (recordStreamError's rejection ledger)
+// and, for thinking signatures Go sent no SystemHash for, the hash of the
+// system prompt Node would bind them to.
+type TurnStepState struct {
+	ModelID    string `json:"modelId"`
+	SystemHash string `json:"systemHash,omitempty"`
 }
 
 // FinishStateFrom (G7 step 5) is p's TurnFinishState.
@@ -861,6 +884,22 @@ func FinishStateFrom(p *TurnPrepareResponse) *TurnFinishState {
 		AutoCompactSettings: rawOrNull(p.AutoCompactSettings), UIMessageIDs: []string{},
 		EffectiveToolKeys: nonNilStrings(p.EffectiveToolKeys), EffectiveSkillIDs: nonNilStrings(p.EffectiveSkillIDs),
 		UsedMemories: rawOrEmptyList(p.UsedMemories),
+		Provider:     p.Provider, TurnVisionInput: p.TurnVisionInput, ToolCatalog: []string{},
+	}
+	for _, tl := range p.Tools {
+		st.ToolCatalog = append(st.ToolCatalog, tl.Name)
+	}
+	if p.NativeTools != nil && p.NativeTools.Skills != nil {
+		st.SkillAllow = json.RawMessage("null")
+		if a := p.NativeTools.Skills.Allow; a != nil {
+			list := *a
+			if list == nil {
+				list = []string{}
+			}
+			if b, err := json.Marshal(list); err == nil {
+				st.SkillAllow = b
+			}
+		}
 	}
 	var ms []struct {
 		ID string `json:"id"`
@@ -1870,6 +1909,9 @@ type TurnFinalizeRequest struct {
 	// IngredientsOnly (lifecycle slice C): the window is Go's; Node only
 	// answers the ingredients (or aborted) and opens no window.
 	IngredientsOnly bool `json:"ingredientsOnly,omitempty"`
+	// State (G7 step 5, group 3): finish's state, read here by
+	// finalizeIngredients (generationRequestedAt and the selections).
+	State *TurnFinishState `json:"state,omitempty"`
 }
 
 // TurnFinalizeResponse: Aborted = the turn was stopped (Go writes nothing,

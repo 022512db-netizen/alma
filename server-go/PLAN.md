@@ -17765,14 +17765,52 @@ Steps:
       and none elsewhere. Found on the way: the two mismatches above
       (steering fold, QuickChat tail) — both were Go-side reads of a
       value Node changes or never had.
-      Left for later groups (each shadowed the same way): selectedTools
-      for Recall, insertOptions, presend's fields, the plugin and ACP
-      fields, modelMessages, aiModel, takeSteering's inputs and
-      finalizeIngredients' selections.
+      Group 2 (2026-11-23, done, adopted): the rest of what the finish
+      path reads off `bt.prepared` — finalizeTurn's `provider` (the
+      memory pass's model; Go sends TurnProvider, no key, compared as
+      `goProviderShape` reads the row; Node keeps its object) and
+      runInTurnContext's `turnVisionInput`, `selectedTools` (Go's
+      `toolCatalog`, turn_run's tool names in order; Node keeps the
+      executes) and `skillAllow` (from nativeTools.skills.allow; absent
+      when Go has no native Skill config). Group 3 (done): the other
+      finish-side routes — /turn/finalize carries the same state
+      (`finalize state agrees with Go`, adopted before
+      finalizeIngredients reads generationRequestedAt and the
+      selections), and a /turn/trace step or error post carries
+      `state: {modelId, systemHash}` (TurnStepState; systemHash only for
+      signatures Go sent no R5 hash for), compared by
+      `compareGoStepState` (mismatch lines only). With groups 1–3 every
+      `bt.prepared` field finish, finalize and the step bookkeeping read
+      comes from Go, compared; step 4 of 4.3 can build them from the
+      state alone (provider from its row by id, the context from
+      toolCatalog). Still `bt.prepared`'s, outside finish: the tool
+      routes (selectedTools' executes, Recall's usedMemories push,
+      run_script's PTC state), step compaction (modelMessages,
+      aiModel, the summary flags, the plugin and ACP fields), presend
+      (runPresendInNode / applyPresendFromGo, insertOptions) and
+      takeSteering — those move with the shell (step 4) and the entry.
    4.3 plan (2026-11-23, after steps 4 and 5): the order, each its own
    push, each behind `ALMA_NODE_GEN_TURN_ENTRY=1` (OWNER and REGISTRY
    imply it; the G7 kill switches too, since the entry needs Go's build):
-   1. **Claim.** genctl's `generate_response` handler asks the G6b gate
+   1. **Claim (decision only, 2026-11-23, off by default).**
+      `threads/entry.go`: `ALMA_GO_TURN_ENTRY_CLAIM=1` (and the G6 kill
+      switches not set) logs, for every claimed forwarded send,
+      `[GoTurn] send … entry stays in Node (<why>)` or `entry would be
+      Go's (forwarded: steps 2-4 not built)`; the frame is forwarded
+      either way. Fallbacks read off the frame (`entryFallback`, in
+      order): not a generate_response, retry fold (retry / edit /
+      regenerate), steer (a fold: step 5), decision other than turn, no
+      user message (a resume), source (channels, the personal agent,
+      cron), QuickChat (fromQuickChat / hummingbirdContext), tools picked
+      by hand (toolKeys without `__auto__`), ephemeral turn (noTools /
+      ephemeralModel / ephemeralContext), no model, no plugin gate,
+      plugins may take part (G6b), Node-held thread (G6a holds, or holds
+      not yet synced), no provider in model, no provider row / row
+      unread, ACP provider. The build-time reasons (turnprep's `not built
+      in Go`: compaction past the limit, the activity recorder's
+      history, turn contexts, presend) are step 3's. Once steps 2–4
+      exist, "would be Go's" is where Go answers the frame itself:
+      genctl's `generate_response` handler asks the G6b gate
       first; `plugins:false` and none of the fallbacks below → Go
       answers the frame itself instead of forwarding it. Fallbacks to
       Node (logged `[GoTurn] entry stays in Node (<why>)`, counted in
@@ -17907,6 +17945,29 @@ Sabotage, reverted: the shell's tool half passing no keys (`req.keys(null)`)
 fails turn-tool-set.test.ts, TestCtTurnToolCatalog and TestCtTurnPromptBody;
 FinishStateFrom sending the provider as the model fails TestFinishStateBytes
 and TestCtTurnPromptBody (4 `mismatch finish state modelId`, no agree line).
+
+G7 step 5 groups 2 and 3, 4.3 step 1 (decision only) — wide set on mac2
+(Node 36a7f1ce8 = origin/main; server.ts' turn/finish code and
+turn-tool-set.ts unchanged since 6c5ce3fa0), all green, DISAGREES 0, no
+`[GoPrepare] mismatch` of any kind (head, finish, finalize, step),
+VanishGuard 0, no golden changed:
+
+| mode | pass | finish state agrees / mismatch | step mismatch | turn_run | entry claim |
+| --- | --- | --- | --- | --- | --- |
+| go1 / go2 / go3 | 98 | 370–374 / 0 | 0 | 269–273 | off |
+| go-proxy | 97 (+1 skip) | 0 / 0 | 0 | 0 | off |
+| kill (`ALMA_NODE_GEN_FINISH_STATE=1`) | 98 | 373 / 0 (compared only) | 0 | 272 | off |
+| owner | 98 | 0 / 0 | 0 | 273 | off |
+| claim (`ALMA_GO_TURN_ENTRY_CLAIM=1`) | 98 | 372 / 0 | 0 | 271 | 211 would be Go's; Node: 14 source, 13 retry fold, 12 Node-held, 6 plugins, 2 steer, 2 QuickChat |
+
+`finalize state` lines: 0 in every mode — with Go's finalize window
+(lifecycle slice C) the ingredients come from the begin, and no contract
+turn left tool parts or changed selections, so /turn/finalize was never
+called; the path is covered by go-prepare.test.ts and nodebridge's
+TestStepStateBytes. Sabotage, reverted: FinishStateFrom sending each
+tool's type for its name fails TestFinishStateBytes and
+TestCtTurnPromptBody (4 `mismatch finish state selectedTools`, no agree
+line).
 
 ## G13: channel transports in Go (2026-11-22, Node 3afa4c380)
 

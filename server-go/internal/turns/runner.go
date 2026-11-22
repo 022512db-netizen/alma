@@ -897,16 +897,7 @@ func (t *turn) run() {
 	req := nodebridge.TurnFinishRequest{TurnID: p.TurnID, Outcome: outcome, Error: terr}
 	// G7 step 5: finish and finalize read the prepared request from Go's
 	// state (off with G7's kill switches).
-	if turnprep.Enabled() {
-		req.State = nodebridge.FinishStateFrom(p)
-		if t.presendUIIDs != nil {
-			req.State.UIMessageIDs = t.presendUIIDs
-		}
-		req.State.SystemPrompt = t.preTailSystemPrompt
-		if t.steerFolded {
-			req.State.UIMessageIDs = nil
-		}
-	}
+	req.State = t.finishState()
 	// Lifecycle slice D1: the counts (an adopted shell goes on from them), and
 	// whether Go runs the retry when the finish rethrows.
 	t.retryState = retryStateFrom(p)
@@ -2625,12 +2616,44 @@ func (t *turn) recordTraceStep(s *ai.StepResult) {
 	req := nodebridge.TurnTraceRequest{TurnID: t.p.TurnID, Step: step, MessageStorageID: t.storageID, Signatures: sigs}
 	if len(sigs) > 0 {
 		req.SystemHash = t.p.SystemHashInGo
+		req.State = t.stepState(sigs, req.SystemHash)
 	}
 	req.Presend = t.takePresendState()
 	if err := t.r.Bridge.TurnTrace(ctx, req); err != nil {
 		t.restorePresendState(req.Presend)
 		log.Printf("[turns] turn %s: trace step: %v", t.p.TurnID, err)
 	}
+}
+
+// finishState (G7 step 5) is what finish and finalize read of the prepared
+// request, from Go's turn state; nil with G7's kill switches.
+func (t *turn) finishState() *nodebridge.TurnFinishState {
+	if !turnprep.Enabled() {
+		return nil
+	}
+	st := nodebridge.FinishStateFrom(t.p)
+	if t.presendUIIDs != nil {
+		st.UIMessageIDs = t.presendUIIDs
+	}
+	st.SystemPrompt = t.preTailSystemPrompt
+	if t.steerFolded {
+		st.UIMessageIDs = nil
+	}
+	return st
+}
+
+// stepState (G7 step 5, group 3) is a step post's state: the model, and
+// the hash Node binds sigs to when Go sent none; nil with G7's kill
+// switches.
+func (t *turn) stepState(sigs []string, systemHash string) *nodebridge.TurnStepState {
+	if !turnprep.Enabled() {
+		return nil
+	}
+	st := &nodebridge.TurnStepState{ModelID: t.p.ModelID}
+	if len(sigs) > 0 && systemHash == "" {
+		st.SystemHash = t.systemHash()
+	}
+	return st
 }
 
 // onStreamError is streamTurn's onError: the captured error, the trace's
@@ -2656,7 +2679,7 @@ func (t *turn) onStreamError(err any) {
 		t.trace.noteError()
 		traced = t.trace.recordError(ctx, err, te)
 	}
-	req := nodebridge.TurnTraceRequest{TurnID: t.p.TurnID, MessageStorageID: t.storageID, Error: te, ErrorTraced: traced}
+	req := nodebridge.TurnTraceRequest{TurnID: t.p.TurnID, MessageStorageID: t.storageID, Error: te, ErrorTraced: traced, State: t.stepState(nil, "")}
 	o, isObj := err.(*jsjson.Object)
 	if isObj && o != nil {
 		if b, e := jsjson.Marshal(o); e == nil {

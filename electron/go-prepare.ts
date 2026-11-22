@@ -64,6 +64,16 @@ export interface GoFinishState {
     effectiveToolKeys: string[];
     effectiveSkillIds: string[];
     usedMemories: Array<{ id: string; content: string }>;
+    /**
+     * Group 2 (undefined: Go sent none, Node keeps its own): the provider
+     * without credentials (null: none), turnVisionInput (null: undefined),
+     * the tool names runInTurnContext's toolCatalog lists, and
+     * turnSkillAllow (null: any enabled skill).
+     */
+    provider?: Record<string, unknown> | null;
+    turnVisionInput?: boolean | null;
+    toolCatalog?: string[];
+    skillAllow?: string[] | null;
 }
 
 /** The prepared request's side of GoFinishState (the fields finish reads). */
@@ -78,7 +88,35 @@ export interface FinishStateNode {
     effectiveToolKeys?: string[];
     effectiveSkillIds?: string[];
     usedMemories: ReadonlyArray<{ id: string; content: string }>;
+    provider?: unknown;
+    turnVisionInput?: boolean;
+    selectedTools?: Record<string, unknown>;
+    skillAllow?: string[] | null;
 }
+
+const PROVIDER_STRINGS = ['name', 'baseURL', 'apiVersion', 'apiFormat'] as const;
+
+/**
+ * A provider row as Go's TurnProvider reads it off the turn_run frame (its
+ * fields, empty strings and absent flags left out), so the two compare by
+ * value: publicProviderConfig's fields, minus what a Go struct cannot hold.
+ */
+export function goProviderShape(provider: unknown): Record<string, unknown> | null {
+    if (!provider || typeof provider !== 'object') return null;
+    const p = provider as Record<string, unknown>;
+    const out: Record<string, unknown> = { id: typeof p.id === 'string' ? p.id : '', type: typeof p.type === 'string' ? p.type : '' };
+    for (const k of PROVIDER_STRINGS) if (typeof p[k] === 'string' && p[k] !== '') out[k] = p[k];
+    if (typeof p.isResponseAPI === 'boolean') out.isResponseAPI = p.isResponseAPI;
+    if (typeof p.useMaxCompletionTokens === 'boolean') out.useMaxCompletionTokens = p.useMaxCompletionTokens;
+    out.enabled = p.enabled === true;
+    out.hasCustomHeaders = typeof p.customHeaders === 'string' && p.customHeaders.trim() !== '';
+    return out;
+}
+
+const sortedJSON = (v: unknown): string =>
+    JSON.stringify(v ?? null, (_k, x) =>
+        x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(k => [k, (x as Record<string, unknown>)[k]])) : x
+    );
 
 export function goFinishStateFromWire(v: unknown): GoFinishState | null {
     if (typeof v !== 'object' || v === null || Array.isArray(v)) return null;
@@ -88,6 +126,9 @@ export function goFinishStateFromWire(v: unknown): GoFinishState | null {
     const effectiveToolKeys = strings(r.effectiveToolKeys);
     const effectiveSkillIds = strings(r.effectiveSkillIds);
     const mem = r.usedMemories == null ? [] : r.usedMemories;
+    const toolCatalog = r.toolCatalog === undefined ? undefined : strings(r.toolCatalog);
+    const skillAllow = r.skillAllow === undefined || r.skillAllow === null ? r.skillAllow : strings(r.skillAllow);
+    const provider = r.provider;
     if (
         typeof r.providerId !== 'string' ||
         typeof r.modelId !== 'string' ||
@@ -98,7 +139,11 @@ export function goFinishStateFromWire(v: unknown): GoFinishState | null {
         !effectiveToolKeys ||
         !effectiveSkillIds ||
         !Array.isArray(mem) ||
-        !mem.every(m => typeof m === 'object' && m !== null && typeof m.id === 'string' && typeof m.content === 'string')
+        !mem.every(m => typeof m === 'object' && m !== null && typeof m.id === 'string' && typeof m.content === 'string') ||
+        toolCatalog === null ||
+        (r.skillAllow != null && !skillAllow) ||
+        (provider !== undefined && provider !== null && (typeof provider !== 'object' || Array.isArray(provider))) ||
+        (r.turnVisionInput !== undefined && r.turnVisionInput !== null && typeof r.turnVisionInput !== 'boolean')
     ) {
         return null;
     }
@@ -113,6 +158,10 @@ export function goFinishStateFromWire(v: unknown): GoFinishState | null {
         effectiveToolKeys,
         effectiveSkillIds,
         usedMemories: (mem as Array<{ id: string; content: string }>).map(m => ({ id: m.id, content: m.content })),
+        ...(provider !== undefined ? { provider: provider as Record<string, unknown> | null } : {}),
+        ...(r.turnVisionInput !== undefined ? { turnVisionInput: r.turnVisionInput as boolean | null } : {}),
+        ...(toolCatalog ? { toolCatalog } : {}),
+        ...(skillAllow !== undefined ? { skillAllow: skillAllow as string[] | null } : {}),
     };
 }
 
@@ -129,7 +178,8 @@ export function compareGoFinishState(
     threadId: string,
     go: GoFinishState,
     node: FinishStateNode,
-    perfOffsetMs: number
+    perfOffsetMs: number,
+    what = 'finish state'
 ): { agree: Partial<FinishStateNode>; mismatch: string[] } {
     const agree: Partial<FinishStateNode> = {};
     const mismatch: string[] = [];
@@ -148,7 +198,14 @@ export function compareGoFinishState(
     check('effectiveToolKeys', sameJSON(go.effectiveToolKeys, node.effectiveToolKeys ?? []), () => (go.effectiveToolKeys.length > 0 ? go.effectiveToolKeys : node.effectiveToolKeys));
     check('effectiveSkillIds', sameJSON(go.effectiveSkillIds, node.effectiveSkillIds ?? []), () => (go.effectiveSkillIds.length > 0 ? go.effectiveSkillIds : node.effectiveSkillIds));
     check('usedMemories', sameJSON(go.usedMemories, node.usedMemories.map(m => ({ id: m.id, content: m.content }))), () => node.usedMemories);
-    if (mismatch.length === 0) console.log(`[GoPrepare] thread ${threadId}: finish state agrees with Go`);
+    // Group 2. The provider and the tool set stay Node's objects (the key, the
+    // executes); the context's scalars are Go's.
+    const nodeCatalog = Object.keys(node.selectedTools ?? {});
+    if (go.provider !== undefined) check('provider', sortedJSON(go.provider) === sortedJSON(goProviderShape(node.provider)), () => node.provider);
+    if (go.turnVisionInput !== undefined) check('turnVisionInput', (go.turnVisionInput ?? undefined) === node.turnVisionInput, () => go.turnVisionInput ?? undefined);
+    if (go.toolCatalog) check('selectedTools', sameJSON(go.toolCatalog, nodeCatalog), () => node.selectedTools);
+    if (go.skillAllow !== undefined) check('skillAllow', sameJSON(go.skillAllow, node.skillAllow ?? null), () => go.skillAllow ?? node.skillAllow);
+    if (mismatch.length === 0) console.log(`[GoPrepare] thread ${threadId}: ${what} agrees with Go`);
     else {
         for (const name of mismatch) {
             const detail =
@@ -158,9 +215,39 @@ export function compareGoFinishState(
                       ? `go ${go.generationRequestedAt}, node ${node.generationRequestedAt + perfOffsetMs}`
                       : name === 'uiMessagesForCompaction'
                         ? `go ${go.uiMessageIds?.length} ids, node ${node.uiMessagesForCompaction.length}`
-                        : '';
-            console.warn(`[GoPrepare] mismatch finish state ${name}, thread ${threadId}${detail ? `: ${detail}` : ''}`);
+                        : name === 'selectedTools'
+                          ? firstDifference((go.toolCatalog ?? []).join(','), nodeCatalog.join(','))
+                          : name === 'provider'
+                            ? firstDifference(sortedJSON(go.provider), sortedJSON(goProviderShape(node.provider)))
+                            : name === 'turnVisionInput' || name === 'skillAllow'
+                              ? `go ${JSON.stringify((go as unknown as Record<string, unknown>)[name])}, node ${JSON.stringify((node as unknown as Record<string, unknown>)[name])}`
+                              : '';
+            console.warn(`[GoPrepare] mismatch ${what} ${name}, thread ${threadId}${detail ? `: ${detail}` : ''}`);
         }
     }
     return { agree, mismatch };
+}
+
+/**
+ * G7 step 5, group 3: a step post's state (the model recordStreamError's
+ * rejection ledger reads, and the hash Node binds thinking signatures to when
+ * Go sent no systemHash) against the prepared request's. Logs a mismatch per
+ * field; returns whether every field Go sent agrees.
+ */
+export function compareGoStepState(threadId: string, v: unknown, node: { modelId: string; systemHash: () => string }): boolean {
+    if (typeof v !== 'object' || v === null || Array.isArray(v)) {
+        console.warn(`[GoPrepare] mismatch step state wire, thread ${threadId}: unreadable`);
+        return false;
+    }
+    const r = v as Record<string, unknown>;
+    let agrees = true;
+    if (r.modelId !== node.modelId) {
+        agrees = false;
+        console.warn(`[GoPrepare] mismatch step state modelId, thread ${threadId}: go ${JSON.stringify(r.modelId)}, node ${JSON.stringify(node.modelId)}`);
+    }
+    if (r.systemHash !== undefined && r.systemHash !== node.systemHash()) {
+        agrees = false;
+        console.warn(`[GoPrepare] mismatch step state systemHash, thread ${threadId}`);
+    }
+    return agrees;
 }
