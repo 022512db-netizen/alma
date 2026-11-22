@@ -31,6 +31,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/agentcrew"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/tasks"
 )
 
 // TaskRunBridge is the Node side of a run Go drives (*nodebridge.Client).
@@ -81,6 +82,9 @@ func (t *turn) runTask(ctx context.Context, tb TaskBridge, rb TaskRunBridge, tas
 	base := context.WithoutCancel(ctx)
 	run := &taskRun{r: t.r, rb: rb, base: base, taskID: taskID, turnID: t.p.TurnID, background: background, push: t.taskEventPusher(setup.EventPush)}
 	run.bashPush = run.push != nil && setup.BashStreamPush
+	if run.push != nil && setup.RecordPush && t.r.Tasks != nil {
+		run.tasks = t.r.Tasks
+	}
 	if setup.NoModel {
 		// executeAgentWithCurrentModel's check: the result, no run.
 		rec, err := run.result(jsjson.Obj("success", false, "result", "", "error", taskNoModelError, "completedAt", taskNow()))
@@ -162,10 +166,12 @@ type taskRun struct {
 	background bool
 	// go-bridge(task-event): the progress events' push (task_event.go).
 	push       TaskEventPusher
-	bashPush   bool // G3c: Bash's output stream is pushed too (bashStreamPush)
+	bashPush   bool          // G3c: Bash's output stream is pushed too (bashStreamPush)
+	tasks      *tasks.Mirror // G3c: the record is written on Go's copy (recordPush)
 	unfenced   atomic.Bool
 	pushOff    atomic.Bool
 	pushLogged sync.Once
+	recLogged  sync.Once
 	progress   bool
 
 	mu        sync.Mutex
@@ -195,6 +201,9 @@ func (r *taskRun) op(ctx context.Context, req nodebridge.TurnTaskRunRequest) (js
 
 func (r *taskRun) record(req nodebridge.TurnTaskRunRequest) (*taskRecordState, error) {
 	req.Op = "record"
+	if st, ok := r.recordInGo(req); ok {
+		return st, nil
+	}
 	raw, err := r.op(r.base, req)
 	if err != nil {
 		return nil, err

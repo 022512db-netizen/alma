@@ -1,0 +1,25 @@
+fg route keys=task,messages
+fg route keys=id,description,prompt,type,model,status,result,createdAt,updatedAt
+fg route status="completed"
+fg route prompt="G3CREC A <tag>"
+fg route result={"success":true,"result":"G3CREC RESULT A","completedAt":"<ts>"}
+fg tasks.json keys=id,description,prompt,subagentType,missionId,runId,handoffId,model,parentThreadId,parentMessageId,parentToolCallId,workspacePath,status,createdAt,updatedAt,messages,result
+fg tasks.json status="completed"
+fg tasks.json prompt="G3CREC A <tag>"
+fg tasks.json result={"success":true,"result":"G3CREC RESULT A","completedAt":"<ts>"}
+fg TaskOutput {"task_id":"<taskA>","status":"completed","output":"G3CREC RESULT A","error":null,"createdAt":"<ts>","updatedAt":"<ts>"}
+resume route keys=task,messages
+resume route keys=id,description,prompt,type,model,status,result,createdAt,updatedAt
+resume route status="completed"
+resume route prompt="G3CREC B <tag>"
+resume route result={"success":true,"result":"G3CREC RESULT B","completedAt":"<ts>"}
+resume tasks.json keys=id,description,prompt,subagentType,missionId,runId,handoffId,model,parentThreadId,parentMessageId,parentToolCallId,workspacePath,status,createdAt,updatedAt,messages,result
+resume tasks.json status="completed"
+resume tasks.json prompt="G3CREC B <tag>"
+resume tasks.json result={"success":true,"result":"G3CREC RESULT B","completedAt":"<ts>"}
+bg TaskOutput {"task_id":"<taskC>","status":"completed","output":"G3CREC RESULT C","error":null,"createdAt":"<ts>","updatedAt":"<ts>"}
+bg tasks.json keys=id,description,prompt,subagentType,missionId,runId,handoffId,model,runInBackground,parentThreadId,parentMessageId,parentToolCallId,workspacePath,status,createdAt,updatedAt,messages,result
+bg tasks.json status="completed"
+bg tasks.json prompt="G3CREC C <tag>"
+bg tasks.json runInBackground=true
+bg tasks.json result={"success":true,"result":"G3CREC RESULT C","completedAt":"<ts>"}

@@ -1190,6 +1190,9 @@ type TurnTaskResponse struct {
 	// BashStreamPush (G3c): a native Bash's output chunks are pushed as
 	// "bash_stream" events too, not call:bash op=stream.
 	BashStreamPush bool `json:"bashStreamPush,omitempty"`
+	// RecordPush (G3c): Go writes the run's record on its copy of the
+	// task map and pushes the write as a "record" task event.
+	RecordPush bool `json:"recordPush,omitempty"`
 	// GoFinish (G3b): Go traces the run (the subagent op of
 	// agent_op_traces), writes its usage row and sends the rest of its end
 	// as a "finish" event instead of the finish op; Model and ProviderID are

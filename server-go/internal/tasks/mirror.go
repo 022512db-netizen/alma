@@ -34,6 +34,8 @@ type rec struct {
 	text     string // JSON.stringify(task)
 	listText string // JSON.stringify(task without messages)
 	running  bool   // isAgentRunning(id)
+	// pinned: keys Go set (Adopt) that Node's pushes do not show yet.
+	pinned map[string]any
 }
 
 // Mirror is the copy. The zero value is ready to receive.
@@ -111,7 +113,7 @@ func (m *Mirror) apply(p *push) {
 			m.recs[pr.ID] = cur
 			m.order = append(m.order, pr.ID)
 		}
-		cur.text, cur.listText = pr.Text, pr.ListText
+		cur.text, cur.listText = cur.keepPinned(pr.Text, pr.ListText)
 		if pr.Running != nil {
 			cur.running = *pr.Running
 		}

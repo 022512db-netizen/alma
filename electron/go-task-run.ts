@@ -322,8 +322,8 @@ export async function goTaskRunSetup(body: Body): Promise<Body> {
     return {
         request: toWire(request),
         eventPush: true,
-        // G3c: a native Bash's output chunks come pushed as bash_stream events.
-        ...(goTaskFinishOn() ? { bashStreamPush: true } : {}),
+        // G3c: a native Bash's output chunks come pushed as bash_stream events, and Go writes the run's record on its copy and pushes it.
+        ...(goTaskFinishOn() ? { bashStreamPush: true, recordPush: true } : {}),
         ...(goTaskFinishOn()
             ? {
                   goFinish: {
@@ -559,34 +559,43 @@ function finishRun(state: RunState, body: Body): Body {
     return stack ? { stack } : {};
 }
 
+/** The record op (and, G3c, the pushed record event): Node's map takes Go's write. */
+function applyRecord(taskId: string, state: RunState | undefined, body: Body): Body {
+    const run = () => {
+        let answer: Body | undefined;
+        if (body.start === true) {
+            if (!state) throw new Error(`no run for task ${taskId}`);
+            answer = startRun(state, body);
+        } else {
+            adoptTaskFields(taskId, fieldPairs(body));
+        }
+        if (body.result && typeof body.result === 'object') {
+            const result = body.result as TaskResult;
+            if (body.crewResult === true) syncTaskResultToCrew(taskId, result);
+            notifyTaskCompletion(taskId, result);
+            endRun(state, taskId, result);
+        }
+        return answer ?? recordAnswer(taskId);
+    };
+    try {
+        return state ? state.inContext(run) : run();
+    } catch (error) {
+        return { error: error instanceof Error ? error.message : String(error) };
+    }
+}
+
 /** /__alma_go/turn/task-run: one op of a run Go drives. */
 export async function goTaskRunOp(body: Body): Promise<Body> {
     const taskId = str(body.taskId);
     const op = str(body.op);
     if (!taskId || !op) return { error: 'taskId and op are required' };
     const state = runs.get(taskId);
-    if (op === 'record') {
-        const run = () => {
-            let answer: Body | undefined;
-            if (body.start === true) {
-                if (!state) throw new Error(`no run for task ${taskId}`);
-                answer = startRun(state, body);
-            } else {
-                adoptTaskFields(taskId, fieldPairs(body));
-            }
-            if (body.result && typeof body.result === 'object') {
-                const result = body.result as TaskResult;
-                if (body.crewResult === true) syncTaskResultToCrew(taskId, result);
-                notifyTaskCompletion(taskId, result);
-                endRun(state, taskId, result);
-            }
-            return answer ?? recordAnswer(taskId);
-        };
-        try {
-            return state ? state.inContext(run) : run();
-        } catch (error) {
-            return { error: error instanceof Error ? error.message : String(error) };
-        }
+    if (op === 'record') return applyRecord(taskId, state, body);
+    // G3c: Go wrote the record on its copy and pushed the write.
+    if (op === 'event' && (body.event as Body | undefined)?.type === 'record') {
+        const res = applyRecord(taskId, state, body.event as Body);
+        if (res.error) console.warn(`[GoTaskRun] record ${taskId}: ${String(res.error)}`);
+        return {};
     }
     if (!state) return { error: `no run for task ${taskId}` };
     if (op === 'call') {

@@ -16462,14 +16462,49 @@ mode on mac1 and on WSL.
   (all run-setup), `turn/task-run` 65 (record 62, call 3: bash:gate 1,
   compact 1, tool:Read 1; bash:stream 0). Kill switch: task 65, task-run
   114 (bash:stream 8, compact 11, finish 31).
+- **G3c step 2 done: the record in Go.** run-setup answers `recordPush:
+  true`; Go's record op (start, status updates, the result) is written on
+  Go's copy of the task map (`tasks.Mirror.Adopt`, internal/tasks/adopt.go:
+  base then fields, a new key last, a start making the record last in the
+  map, tasks.json written from the copy when Go stores the records) and
+  answered from it; the same write goes to Node as a pushed `record` task
+  event (applyRecord: startRun / adoptTaskFields, the crew sync, the
+  completion listeners, endRun), fenced on the result so the listeners ran
+  before the Task call answers. A Node push built before Node took the
+  write cannot take it back: the keys Go set stay pinned until a push shows
+  them or a later updatedAt (Node owns `messages`). A record not in the copy
+  (waited for 2s), a lone surrogate or a failed push leaves the write to the
+  record op. TaskOutput and the task routes read Go's copy, so Go owns the
+  list. Kill switch: `ALMA_NODE_GEN_TASK_RUNTIME=1` (and OWNER/REGISTRY)
+  sends no recordPush.
+- **Golden** `contract/testdata/g3c_task_record.txt` (`TestCtG3cTaskRecord`):
+  a foreground run read at once through GET /api/agents/tasks/:id and
+  tasks.json, then a later turn's TaskOutput; the task resumed with a new
+  prompt; a background run read by a blocking TaskOutput (record keys,
+  status, prompt, runInBackground, result). Node ×2 identical;
+  byte-identical in go, go-proxy, the kill switch and OWNER; go mode
+  asserts the `record written in Go` line once a run (0 record ops).
+  Sabotage (recordInGo's copy check inverted) fails on `record written in
+  Go 0 times, want 2`.
+- **Bridge calls after G3c step 2** (wide set + G3/PTC/RunScript, 98 tests,
+  go ×3 / go-proxy / kill / OWNER, DISAGREES 0): go mode `turn/task` 34
+  (all run-setup), `turn/task-run` 3 (record 68 → 0; call: bash:gate 1,
+  compact 1, tool:Read 1), `turn/ptc` 8 (open 4, close 4). Kill switch:
+  task 71, task-run 123 (record 68, finish 34, call 21).
+- **Next (G3c steps 3–4, not started)**: run-setup in Go needs
+  getToolsForSubagent/SUBAGENT_TOOL_SETS, getSystemPromptForSubagent +
+  buildSubagentEnvironmentNote + the managed-agent profile/catalog prompts
+  + the skills context, and the model resolution (resolveCurrentModel,
+  resolvePreferredBuiltinModel, resolveGoSubagentProvider, capabilities,
+  provider options, service tier) ported to Go, with run-setup's answer
+  fields (goFinish, compactGate, eventPush, ...) produced in Go; then PTC:
+  `/api/tools/invoke` and `/api/tools/list` in Go, then open/close.
 - **Left for G3b+** (each needs Node-only state moved first):
   - `turn/ptc`: the session (`ptcOpenSession`) is read by Node's
     `/api/tools/invoke` and `/api/tools/list`, which run Node tool
     objects; Go needs those routes and the tool set first.
   - `turn/task op=run-setup`: getSubagentTools/the system prompt/the
     model (SubagentRequest) are Node's.
-  - `turn/task-run record`: taskManager's map and tasks.json (the start
-    and the final record write).
   - `turn/task-run call`: the subagent's Node tools.
 
 ## G8: /ws/settings and /ws/providers without a Node upstream (2026-11-22, Node a6c9e3e91)
