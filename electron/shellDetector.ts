@@ -190,7 +190,7 @@ const POSIX_SHELLS = new Set(['bash', 'zsh', 'sh', 'dash', 'ksh', 'mksh', 'oksh'
  * terminal.shell still picks what their own terminal tabs run.
  */
 export function getPosixShell(
-    env: NodeJS.ProcessEnv = process.env,
+    env: Record<string, string | undefined> = process.env,
     exists: (file: string) => boolean = fs.existsSync
 ): string {
     const sh = (env.SHELL || '').trim();
