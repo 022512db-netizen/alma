@@ -105,10 +105,12 @@ func (t *turn) runTask(ctx context.Context, tb TaskBridge, rb TaskRunBridge, tas
 	if err := agentcrew.UpdateRunByTask(base, t.r.DB(), taskID, "running", nil); err != nil {
 		log.Printf("[AgentCrew] Failed to sync task status: %v", err)
 	}
-	started, err := run.record(nodebridge.TurnTaskRunRequest{Base: fields, Fields: taskFields("status", "running", "updatedAt", taskNow()), Start: true, Background: background})
+	goFinish := run.takeFinish(setup.GoFinish)
+	started, err := run.record(nodebridge.TurnTaskRunRequest{Base: fields, Fields: taskFields("status", "running", "updatedAt", taskNow()), Start: true, Background: background, GoFinish: goFinish})
 	if err != nil {
 		return nil, true, err
 	}
+	run.startTrace(&in)
 	runCtx, cancel := context.WithCancel(base)
 	t.r.taskRuns.Store(taskID, cancel)
 	if background {
@@ -170,6 +172,9 @@ type taskRun struct {
 	streamErr *nodebridge.TurnError
 	toolCount int
 	lastTool  *jsjson.Object
+	// fin: go-bridge(task-finish)'s trace and usage (task_finish.go); nil
+	// leaves them to Node.
+	fin *taskFinish
 }
 
 type taskRecordState struct {
@@ -265,7 +270,28 @@ func (r *taskRun) emit(o *jsjson.Object) {
 			line += "\n→ " + out
 		}
 		o = jsjson.Obj("type", "tool", "text", line)
+	case "step":
+		if r.fin != nil {
+			// The AI SDK ends a step its stream errored without onStepFinish
+			// (Go's step comes before the stream_error): the trace has no row
+			// for it.
+			step, _ := o.Get("step")
+			var head struct {
+				FinishReason string `json:"finishReason"`
+			}
+			if raw, err := jsjson.Marshal(step); err == nil {
+				_ = json.Unmarshal(raw, &head)
+			}
+			if head.FinishReason != "error" {
+				r.fin.recordStep(r.base, step)
+			}
+			return
+		}
 	case "stream_error":
+		if r.fin != nil {
+			v, _ := o.Get("error")
+			defer r.fin.recordStreamError(r.base, v)
+		}
 		if r.streamErr == nil {
 			if v, ok := o.Get("error"); ok {
 				if b, err := jsjson.Marshal(v); err == nil {
@@ -282,6 +308,9 @@ func (r *taskRun) emit(o *jsjson.Object) {
 				}
 			}
 		}
+	}
+	if r.fin != nil && o.GetString("type") == "stream_error" {
+		return
 	}
 	raw, err := jsjson.Marshal(o)
 	if err != nil {
@@ -352,7 +381,11 @@ func (r *taskRun) run(ctx context.Context, cancel context.CancelFunc, in *Subage
 			text = describeEmptySubagentResult(steps.ToolNames, steps.FinishReason, steps.Count)
 			log.Printf("[Subagent] produced no final text; returning an explanatory result instead (%d tool calls, reason=%s)", len(steps.ToolNames), steps.FinishReason)
 		}
-		if _, err := r.op(r.base, nodebridge.TurnTaskRunRequest{Op: "finish", End: rawEnd, Success: true, FinalText: text}); err != nil {
+		if r.fin != nil {
+			r.fin.finalize(r.base, traceFinal{status: "completed"})
+			r.fin.recordUsage(r.base, rawEnd)
+		}
+		if _, err := r.finishOp(nodebridge.TurnTaskRunRequest{End: rawEnd, Success: true, FinalText: text}); err != nil {
 			log.Printf("[subagent %s] finish: %v", r.taskID, err)
 		}
 		res = jsjson.Obj("success", true, "result", text, "completedAt", taskNow())
@@ -372,9 +405,24 @@ func (r *taskRun) run(ctx context.Context, cancel context.CancelFunc, in *Subage
 			failure.Set("lastToolCall", lastTool)
 		}
 		var stack string
-		if raw, err := r.op(r.base, nodebridge.TurnTaskRunRequest{Op: "finish", End: rawEnd, Failure: taskJSON(failure)}); err != nil {
+		req := nodebridge.TurnTaskRunRequest{End: rawEnd, Failure: taskJSON(failure)}
+		if r.fin != nil {
+			tf := traceFinal{status: "aborted", fallbackSource: "abort"}
+			if !isAbort {
+				tf = traceFinal{status: "error", fallbackSource: "error", errorName: thrown.Name, errorMessage: message}
+				// What executeAgent catches after a stream error with progress
+				// is readUIMessageStream's rethrow of its text: a plain Error.
+				if tf.errorName == "" || (r.progress && streamErr != nil) {
+					tf.errorName = "Error"
+				}
+			}
+			r.fin.finalize(r.base, tf)
+			stack = taskFailureStack(cause)
+			req.Stack = stack
+		}
+		if raw, err := r.finishOp(req); err != nil {
 			log.Printf("[subagent %s] finish: %v", r.taskID, err)
-		} else {
+		} else if r.fin == nil {
 			var out struct {
 				Stack string `json:"stack"`
 			}

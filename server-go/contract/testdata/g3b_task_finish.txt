@@ -1,0 +1,50 @@
+tool op message=sub_<task tool> thread=<thread tool> surface=subagent model=mock-openai provider=openai
+tool op status=completed reason=stop normalized=stop source=step error=null message=null
+tool op steps=2 in=250 out=60 cached=40 cacheWrite=0 reasoning=8 total=310 context=150 responseId=true
+tool op times ISO: true, ended: true, ended after start: true, duration>=0: true
+tool step 1 id=op+seq: true ids: true number=0 type=call_tool raw=null finish=tool-calls
+tool step 1 in=100 out=20 cached=10 cacheWrite=0 reasoning=3 total=120 calls=1 names=["Read"] preview=null warnings=["{\"type\":\"unsupported\",\"feature\":\"reasoningSummary\",\"details\":\"reasoningSummary is not supported for non-reasoning models\"}"] responseId=true duration>=0: true created ISO: true
+tool step 2 id=op+seq: true ids: true number=1 type=call_llm raw=null finish=stop
+tool step 2 in=150 out=40 cached=30 cacheWrite=0 reasoning=5 total=190 calls=0 names=null preview=G3BRESULT <tag> warnings=["{\"type\":\"unsupported\",\"feature\":\"reasoningSummary\",\"details\":\"reasoningSummary is not supported for non-reasoning models\"}"] responseId=true duration>=0: true created ISO: true
+tool usage purpose=subagent model=<model> provider=<provider> thread=<thread tool> in=250 out=60 cached=40 cacheWrite=0 reasoning=8 total=310
+tool usage id=true ISO: true date=ts: true
+tool usage rows=1
+tool record status=completed result keys=success,result,completedAt error=
+tool log system: Using preferred agent model: <model>
+tool log tool: ✅ #1 Read {"file_path":"<home>/ct-g3b-<tag>.txt","offset":1}
+→ {"content":"g3b file\n"}
+fail op message=sub_<task fail> thread=<thread fail> surface=subagent model=mock-openai provider=openai
+fail op status=error reason=unrecorded normalized=null source=error error=Error message=g3b refused <tag>
+fail op steps=0 in=0 out=0 cached=0 cacheWrite=0 reasoning=0 total=0 context=0 responseId=false
+fail op times ISO: true, ended: true, ended after start: true, duration>=0: true
+fail usage rows=0
+fail record status=failed result keys=success,result,error,completedAt,failure error=g3b refused <tag>
+fail failure {"name":"Error","stack":"Error: g3b refused <tag>\n    at <frames>","toolCallCount":0}
+fail log system: Using preferred agent model: <model>
+fail log system: ❌ Error: g3b refused <tag>
+abort signal: aborted=false
+Error: g3b refused <tag>
+    at <frames>
+stream op message=sub_<task stream> thread=<thread stream> surface=subagent model=mock-openai provider=openai
+stream op status=error reason=unrecorded normalized=null source=error error=Error message={"type":"response.failed","sequence_number":9,"response":{"error":{"code":"invalid_request_error","message":"g3b stream broke <tag>"},"incomplete_details":null}}
+stream op steps=0 in=0 out=0 cached=0 cacheWrite=0 reasoning=0 total=0 context=0 responseId=false
+stream op times ISO: true, ended: true, ended after start: true, duration>=0: true
+stream usage rows=0
+stream record status=failed result keys=success,result,error,completedAt,failure error={"type":"response.failed","sequence_number":9,"response":{"error":{"code":"invalid_request_error","message":"g3b stream broke <tag>"},"incomplete_details":null}}
+stream failure {"name":"Error","stack":"Error: {\"type\":\"response.failed\",\"sequence_number\":9,\"response\":{\"error\":{\"code\":\"invalid_request_error\",\"message\":\"g3b stream broke <tag>\"},\"incomplete_details\":null}}\n    at <frames>","toolCallCount":0}
+stream log system: Using preferred agent model: <model>
+stream log system: ❌ Error: {"type":"response.failed","sequence_number":9,"response":{"error":{"code":"invalid_request_error","message":"g3b stream broke <tag>"},"incomplete_details":null}}
+abort signal: aborted=false
+Error: {"type":"response.failed","sequence_number":9,"response":{"error":{"code":"invalid_request_error","message":"g3b stream broke <tag>"},"incomplete_details":null}}
+    at <frames>
+bg op message=sub_<task bg> thread=<thread bg> surface=subagent model=mock-openai provider=openai
+bg op status=completed reason=stop normalized=stop source=step error=null message=null
+bg op steps=1 in=70 out=15 cached=0 cacheWrite=0 reasoning=0 total=85 context=70 responseId=true
+bg op times ISO: true, ended: true, ended after start: true, duration>=0: true
+bg step 1 id=op+seq: true ids: true number=0 type=call_llm raw=null finish=stop
+bg step 1 in=70 out=15 cached=0 cacheWrite=0 reasoning=0 total=85 calls=0 names=null preview=G3BBGRESULT <tag> warnings=["{\"type\":\"unsupported\",\"feature\":\"reasoningSummary\",\"details\":\"reasoningSummary is not supported for non-reasoning models\"}"] responseId=true duration>=0: true created ISO: true
+bg usage purpose=subagent model=<model> provider=<provider> thread=<thread bg> in=70 out=15 cached=0 cacheWrite=0 reasoning=0 total=85
+bg usage id=true ISO: true date=ts: true
+bg usage rows=1
+bg record status=completed result keys=success,result,completedAt error=
+bg log system: Using preferred agent model: <model>

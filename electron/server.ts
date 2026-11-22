@@ -5280,9 +5280,13 @@ export class APIServer {
                     res.on('finish', () => {
                         const b = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
                         const bc = b.broadcast && typeof b.broadcast === 'object' ? (b.broadcast as Record<string, unknown>).type : undefined;
+                        // A task-run call names its call op and tool (call:validate:WebFetch).
+                        const callReq = b.req && typeof b.req === 'object' ? (b.req as Record<string, unknown>) : {};
                         const op =
                             typeof b.op === 'string'
-                                ? b.op
+                                ? b.op === 'call' && typeof b.callOp === 'string'
+                                    ? `call:${b.callOp}${typeof callReq.toolName === 'string' ? `:${callReq.toolName}` : typeof callReq.op === 'string' ? `:${callReq.op}` : ''}`
+                                    : b.op
                                 : typeof bc === 'string'
                                   ? `broadcast:${bc}`
                                   : typeof b.invalidate === 'string'

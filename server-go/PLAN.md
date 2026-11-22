@@ -16406,14 +16406,43 @@ mode on mac1 and on WSL.
   switch or OWNER). Task/ptc family + G3 alone: `turn/task op=begin`
   27 → 0; still there: `turn/task op=run-setup` 24, `turn/task-run`
   record 48 / finish 24 / call 10, `turn/ptc` open 4 / close 4.
+- **G3b done: the run's end in Go (go-bridge(task-finish)).** run-setup
+  answers `goFinish {model, providerId, usageModel, usageThreadId}`; Go
+  takes it at the record's start (`goFinish: true`, so Node never skips a
+  trace Go did not take) and then owns executeAgent's tracing (the
+  `op_sub_<taskId>` row of agent_op_traces, surface subagent: start,
+  recordStep, recordError, finalize), the run's aux_usage_records row
+  (purpose subagent) and the failure's stack (`Error: <msg>` + Go's frame,
+  12 lines). The rest of finishRun (rearview, the completed progress event,
+  the failure log line, the subagent-complete hook, settle) runs from a
+  pushed `finish` event on the bridge socket; the finish op stays as the
+  fallback when the push is off. Two Node/Go-loop differences fixed on
+  both sides (go-task-run.ts too, so the kill switch matches): a step the
+  stream errored (finishReason `error`) gets no step row (the AI SDK never
+  calls onStepFinish for it), and with progress a failure after a
+  stream_error is finalized with errorName `Error` (readUIMessageStream's
+  rethrow), not the provider error's name. Kill switch:
+  `ALMA_NODE_GEN_TASK_RUNTIME=1` (and OWNER/REGISTRY).
+- **Golden** `contract/testdata/g3b_task_finish.txt`
+  (`TestCtG3bTaskFinish`): a run with a Read call and usage on both steps,
+  a 400, an in-stream error after text, a background run: the trace op,
+  its step rows, the usage row, record keys, the failure and its log
+  (frames folded). Node ×2 identical; byte-identical in go, go-proxy, the
+  kill switch and OWNER. Sabotage (errorName condition inverted) fails on
+  the `fail op ... error=AI_APICallError` line.
+- **Bridge calls after G3b** (wide set + G3/PTC/RunScript, go ×3 /
+  go-proxy / kill / OWNER, 95 tests, DISAGREES 0): go mode `turn/task` 29
+  (all run-setup), `turn/task-run` 71 (record 58, call 13: compact 7,
+  bash:stream 5, tool:Read 1; finish 29 → 0), `turn/ptc` 8. Kill switch:
+  task 61, task-run 100 (finish 29).
 - **Left for G3b+** (each needs Node-only state moved first):
   - `turn/ptc`: the session (`ptcOpenSession`) is read by Node's
     `/api/tools/invoke` and `/api/tools/list`, which run Node tool
     objects; Go needs those routes and the tool set first.
   - `turn/task op=run-setup`: getSubagentTools/the system prompt/the
     model (SubagentRequest) are Node's.
-  - `turn/task-run record/finish`: taskManager's map, rearview, tracing,
-    usage, the subagent-complete plugin hook, completion listeners.
+  - `turn/task-run record`: taskManager's map and tasks.json (the start
+    and the final record write).
   - `turn/task-run call`: the subagent's Node tools.
 
 ## G8: /ws/settings and /ws/providers without a Node upstream (2026-11-22, Node a6c9e3e91)

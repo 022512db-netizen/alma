@@ -1169,6 +1169,22 @@ type TurnTaskResponse struct {
 	// EventPush (go-bridge(task-event)): Node takes the run's progress
 	// events pushed on the bridge socket (op task_event).
 	EventPush bool `json:"eventPush,omitempty"`
+	// GoFinish (G3b): Go traces the run (the subagent op of
+	// agent_op_traces), writes its usage row and sends the rest of its end
+	// as a "finish" event instead of the finish op; Model and ProviderID are
+	// what agentTracingService.start got (the execution model's modelId and
+	// its AI SDK provider label).
+	GoFinish *TurnTaskGoFinish `json:"goFinish,omitempty"`
+}
+
+// TurnTaskGoFinish is run-setup's goFinish.
+type TurnTaskGoFinish struct {
+	Model      *string `json:"model"`
+	ProviderID *string `json:"providerId"`
+	// UsageModel and UsageThreadID are recordAuxUsage's modelString and
+	// threadId (the execution model string; the parent thread).
+	UsageModel    string  `json:"usageModel"`
+	UsageThreadID *string `json:"usageThreadId"`
 }
 
 // TurnTaskRunRequest is one op of a subagent run Go drives
@@ -1208,6 +1224,10 @@ type TurnTaskRunRequest struct {
 	Success    bool            `json:"success,omitempty"`
 	FinalText  string          `json:"finalText,omitempty"`
 	Failure    json.RawMessage `json:"failure,omitempty"`
+	// GoFinish (record start): Go took run-setup's goFinish.
+	GoFinish bool `json:"goFinish,omitempty"`
+	// Stack is the failure's stack Go made (goFinish).
+	Stack string `json:"stack,omitempty"`
 }
 
 // TurnTaskRun runs one op of a Go-driven subagent run in Node; the answer

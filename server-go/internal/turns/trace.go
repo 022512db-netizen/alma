@@ -76,6 +76,16 @@ func traceISO(ms int64) string { return jsISO(time.UnixMilli(ms)) }
 
 // startTrace is agentTracingService.start for a chat op.
 func startTrace(ctx context.Context, db *sql.DB, messageID, threadID, providerID, modelID string) *opTrace {
+	var model any
+	if modelID != "" {
+		model = providerID + ":" + modelID
+	}
+	return startTraceOp(ctx, db, messageID, threadID, "chat", model, providerID)
+}
+
+// startTraceOp is agentTracingService.start: model is the row's model (nil
+// for null), providerID is normalized.
+func startTraceOp(ctx context.Context, db *sql.DB, messageID, threadID, surface string, model any, providerID string) *opTrace {
 	id := traceOpID(messageID)
 	now := traceNow().UnixMilli()
 	op := &opTrace{db: db, id: id, messageID: messageID, threadID: threadID, startedAtMs: now, lastTickMs: now}
@@ -87,18 +97,15 @@ func startTrace(ctx context.Context, db *sql.DB, messageID, threadID, providerID
 		op.seq, op.in, op.out, op.cached = seq.Float64, in.Float64, out.Float64, cached.Float64
 		op.cacheWrite, op.reason, op.total, op.context = cw.Float64, rs.Float64, total.Float64, cx.Float64
 	}
-	var model, provider any
-	if modelID != "" {
-		model = providerID + ":" + modelID
-	}
+	var provider any
 	if p := normalizeTraceProviderID(providerID); p != "" {
 		provider = p
 	}
 	iso := traceISO(traceNow().UnixMilli())
 	if _, err := db.ExecContext(ctx, `INSERT INTO agent_op_traces (id, message_id, thread_id, surface, model, provider_id,
 		status, turn_end_reason, turn_end_reason_source, started_at, created_at, updated_at)
-		VALUES (?, ?, ?, 'chat', ?, ?, 'running', ?, 'pending', ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
-		id, messageID, threadID, model, provider, traceUnrecorded, iso, iso, iso); err != nil {
+		VALUES (?, ?, ?, ?, ?, ?, 'running', ?, 'pending', ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+		id, messageID, threadID, surface, model, provider, traceUnrecorded, iso, iso, iso); err != nil {
 		log.Printf("[Trace] createAgentOpTrace failed: %v", err)
 	}
 	return op
@@ -339,13 +346,18 @@ func (op *opTrace) recordError(ctx context.Context, raw any, te *nodebridge.Turn
 	default:
 		return false
 	}
+	op.writeError(ctx, name, msg)
+	return true
+}
+
+// writeError is recordError's row write.
+func (op *opTrace) writeError(ctx context.Context, name, msg string) {
 	if _, err := op.db.ExecContext(ctx, `UPDATE agent_op_traces SET error_name = ?, error_message = ?, updated_at = ? WHERE id = ?`,
 		name, jsSlice16(msg, 2000), traceISO(traceNow().UnixMilli()), op.id); err != nil {
 		log.Printf("[Trace] recordError failed: %v", err)
 	} else {
 		log.Printf("[Trace] op %s: error recorded in Go", op.id)
 	}
-	return true
 }
 
 // liveTurnEndReason is getLiveTurnEndReason: the step reason in memory,
@@ -379,6 +391,9 @@ type traceFinal struct {
 	fallbackReason string
 	fallbackNorm   *string
 	fallbackSource string
+	// errorName and errorMessage are stamped when non-empty.
+	errorName    string
+	errorMessage string
 }
 
 // finalizeTrace is agentTracingService.finalize for an op id. op is the
@@ -441,6 +456,14 @@ func finalizeTrace(ctx context.Context, db *sql.DB, op *opTrace, messageID strin
 		}
 		q += `, turn_end_reason = ?, turn_end_reason_source = ?`
 		args = append(args, traceUnrecorded, src)
+	}
+	if f.errorName != "" {
+		q += `, error_name = ?`
+		args = append(args, f.errorName)
+	}
+	if f.errorMessage != "" {
+		q += `, error_message = ?`
+		args = append(args, jsSlice16(f.errorMessage, 2000))
 	}
 	q += `, updated_at = ? WHERE id = ?`
 	args = append(args, traceISO(traceNow().UnixMilli()), id)

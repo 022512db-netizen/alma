@@ -100,8 +100,16 @@ type RunState = {
     notes: string[];
     lastMessage: UIMessage | null;
     started: boolean;
+    /** go-bridge(task-finish): Go traces the run, writes its usage row and makes the failure's stack (its record start says so). */
+    goFinish: boolean;
+    /** A stream_error came: with progress, what executeAgent catches is readUIMessageStream's plain Error. */
+    streamErrored: boolean;
     settle?: (result: { success: boolean; result: string; error?: string }) => void;
 };
+
+/** go-bridge(task-finish) (G3b); ALMA_NODE_GEN_TASK_RUNTIME=1 (or _OWNER / _REGISTRY) keeps it in Node. */
+const goTaskFinishOn = (): boolean =>
+    process.env.ALMA_NODE_GEN_TASK_RUNTIME !== '1' && process.env.ALMA_NODE_GEN_OWNER !== '1' && process.env.ALMA_NODE_GEN_REGISTRY !== '1';
 
 const runs = new Map<string, RunState>();
 
@@ -288,6 +296,8 @@ export async function goTaskRunSetup(body: Body): Promise<Body> {
         notes,
         lastMessage: null,
         started: false,
+        goFinish: false,
+        streamErrored: false,
         handlers: {
             tools,
             visitRearview: visitRearviewForTools,
@@ -299,7 +309,20 @@ export async function goTaskRunSetup(body: Body): Promise<Body> {
     };
     runs.set(task.id, state);
     // go-bridge(task-event): the run's progress events may come pushed on the bridge socket.
-    return { request: toWire(request), eventPush: true };
+    return {
+        request: toWire(request),
+        eventPush: true,
+        ...(goTaskFinishOn()
+            ? {
+                  goFinish: {
+                      model: state.execModelId,
+                      providerId: state.execProvider,
+                      usageModel: executionModelString,
+                      usageThreadId: task.parentThreadId ?? threadId ?? null,
+                  },
+              }
+            : {}),
+    };
 }
 
 const recordAnswer = (taskId: string): Body => {
@@ -321,13 +344,16 @@ function startRun(state: RunState, body: Body): Body {
     const answer = recordAnswer(id);
     for (const note of state.notes) appendTaskMessage(task.id, 'system', note);
     state.notes = [];
-    agentTracingService.start({
-        messageId: state.traceMsgId,
-        threadId: state.traceThreadId,
-        surface: 'subagent',
-        model: state.execModelId,
-        providerId: state.execProvider,
-    });
+    state.goFinish = body.goFinish === true;
+    if (!state.goFinish) {
+        agentTracingService.start({
+            messageId: state.traceMsgId,
+            threadId: state.traceThreadId,
+            surface: 'subagent',
+            model: state.execModelId,
+            providerId: state.execProvider,
+        });
+    }
     if (body.background === true) state.settle = trackGoAgentRun(task.id);
     console.info(`[Subagent ${task.id}] runs in Go (Go drives the task)`);
     // The parent's abort stops the run in Go, as runSubagentInGo's does.
@@ -362,14 +388,44 @@ function handleEvent(state: RunState, ev: Body): void {
             appendTaskMessage(task.id, 'tool', String(ev.text ?? ''));
             return;
         case 'step':
-            agentTracingService.recordStep(state.traceMsgId, ev.step as any);
+            // The AI SDK ends a step its stream errored without onStepFinish.
+            if ((ev.step as { finishReason?: string } | undefined)?.finishReason !== 'error') {
+                agentTracingService.recordStep(state.traceMsgId, ev.step as any);
+            }
             return;
         case 'stream_error': {
             const error = goSubagentError(ev.error as GoSubagentEnd['error']);
+            state.streamErrored = true;
             console.error('[Subagent] Stream error:', error);
             agentTracingService.recordError(state.traceMsgId, error);
             return;
         }
+        // go-bridge(task-finish): the run's end, pushed in place of the finish op.
+        case 'finish':
+            finishRun(state, ev);
+            return;
+    }
+}
+
+/** executeAgent's recordAuxUsage of the run (purpose 'subagent'). */
+function recordRunUsage(state: RunState, end: GoSubagentEnd): void {
+    try {
+        const total = end.totalUsage;
+        recordAuxUsage(
+            { purpose: 'subagent', modelString: state.executionModelString ?? 'unknown', threadId: state.task.parentThreadId ?? state.threadId ?? null },
+            total && (total.inputTokens || total.outputTokens)
+                ? {
+                      inputTokens: total.inputTokens ?? 0,
+                      outputTokens: total.outputTokens ?? 0,
+                      cachedInputTokens: total.inputTokenDetails?.cacheReadTokens ?? 0,
+                      cacheWriteInputTokens: total.inputTokenDetails?.cacheWriteTokens ?? 0,
+                      reasoningTokens: total.outputTokenDetails?.reasoningTokens ?? 0,
+                      totalTokens: (total.inputTokens ?? 0) + (total.outputTokens ?? 0),
+                  }
+                : null
+        );
+    } catch (err) {
+        console.warn('[Subagent] Failed to record run usage:', err);
     }
 }
 
@@ -385,8 +441,10 @@ function finishRun(state: RunState, body: Body): Body {
         }
     }
     if (end.finalMessage) state.lastMessage = end.finalMessage as UIMessage;
+    // go-bridge(task-finish): Go finalized the trace and wrote the usage row.
+    const traced = !state.goFinish;
     if (body.success === true) {
-        agentTracingService.finalize(state.traceMsgId, { status: 'completed' });
+        if (traced) agentTracingService.finalize(state.traceMsgId, { status: 'completed' });
         progress?.onStreamProgress('subagent_message_completed', { context: progress.context, deltas: [], finalMessage: state.lastMessage ?? undefined });
         const finalText = String(body.finalText ?? '');
         const steps = (end.steps ?? { count: 0, toolNames: [] }) as NonNullable<GoSubagentEnd['steps']>;
@@ -402,28 +460,13 @@ function finishRun(state: RunState, body: Body): Body {
                   cachedInputTokens: lastUsage.inputTokenDetails?.cacheReadTokens,
               }
             : undefined;
-        try {
-            const total = end.totalUsage;
-            recordAuxUsage(
-                { purpose: 'subagent', modelString: state.executionModelString ?? 'unknown', threadId: task.parentThreadId ?? state.threadId ?? null },
-                total && (total.inputTokens || total.outputTokens)
-                    ? {
-                          inputTokens: total.inputTokens ?? 0,
-                          outputTokens: total.outputTokens ?? 0,
-                          cachedInputTokens: total.inputTokenDetails?.cacheReadTokens ?? 0,
-                          cacheWriteInputTokens: total.inputTokenDetails?.cacheWriteTokens ?? 0,
-                          reasoningTokens: total.outputTokenDetails?.reasoningTokens ?? 0,
-                          totalTokens: (total.inputTokens ?? 0) + (total.outputTokens ?? 0),
-                      }
-                    : null
-            );
-        } catch (err) {
-            console.warn('[Subagent] Failed to record run usage:', err);
+        if (traced) recordRunUsage(state, end);
+        if (traced) {
+            agentTracingService.finalize(state.traceMsgId, {
+                status: 'completed',
+                ...(subFinishReason ? { fallbackReason: subFinishReason, fallbackReasonNormalized: subFinishReasonNormalized, fallbackSource: 'finish' } : {}),
+            });
         }
-        agentTracingService.finalize(state.traceMsgId, {
-            status: 'completed',
-            ...(subFinishReason ? { fallbackReason: subFinishReason, fallbackReasonNormalized: subFinishReasonNormalized, fallbackSource: 'finish' } : {}),
-        });
         fireSubagentDidCompleteHook(task, state.threadId, {
             success: true,
             message: state.lastMessage ?? undefined,
@@ -448,7 +491,8 @@ function finishRun(state: RunState, body: Body): Body {
     };
     const cause = goSubagentError(failure.cause);
     const thrown = goSubagentError(failure.thrown);
-    const stack = cause.stack ? cause.stack.split('\n').slice(0, 12).join('\n') : undefined;
+    // go-bridge(task-finish): Go made the stack.
+    const stack = traced ? (cause.stack ? cause.stack.split('\n').slice(0, 12).join('\n') : undefined) : str(body.stack);
     const errorMessage = String(failure.message ?? '');
     const isAbortError = failure.isAbort === true;
     const abortSignal = state.abortSignal;
@@ -464,11 +508,13 @@ function finishRun(state: RunState, body: Body): Body {
             (lastToolCall ? `\nlast tool call: #${failure.toolCallCount} ${lastToolCall.name} (${lastToolCall.state}) ${lastToolCall.input ?? ''}` : '') +
             (stack ? `\n${stack}` : '')
     );
-    agentTracingService.finalize(state.traceMsgId, {
-        status: isAbortError ? 'aborted' : 'error',
-        fallbackSource: isAbortError ? 'abort' : 'error',
-        ...(isAbortError ? {} : { errorName: thrown.name, errorMessage }),
-    });
+    if (traced) {
+        agentTracingService.finalize(state.traceMsgId, {
+            status: isAbortError ? 'aborted' : 'error',
+            fallbackSource: isAbortError ? 'abort' : 'error',
+            ...(isAbortError ? {} : { errorName: progress && state.streamErrored ? 'Error' : thrown.name, errorMessage }),
+        });
+    }
     const lastMessage = state.lastMessage;
     if (progress && lastMessage) {
         const fixedParts = (lastMessage.parts || []).map(part => {
