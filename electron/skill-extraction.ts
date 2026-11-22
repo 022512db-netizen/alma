@@ -360,6 +360,23 @@ export async function saveExtractedSkill(
 }
 
 /**
+ * A UI message part for one tool call. AI SDK 5 types tool parts
+ * 'tool-<name>' (and 'dynamic-tool' for tools without a static schema);
+ * 'tool-invocation' is the AI SDK 4 form older threads may still hold.
+ * Server-go's internal/afterturn/skill.go counts the same parts.
+ */
+export function isToolCallPart(part: unknown): boolean {
+    const type = (part as { type?: unknown } | null | undefined)?.type;
+    return typeof type === 'string' && (type.startsWith('tool-') || type === 'dynamic-tool');
+}
+
+function toolCallPartName(part: any): string {
+    if (part.type === 'tool-invocation') return part.toolInvocation?.toolName || part.toolName || '';
+    if (part.type === 'dynamic-tool') return part.toolName || '';
+    return part.type.slice('tool-'.length);
+}
+
+/**
  * Build a conversation summary from messages for analysis.
  * Uses recency weighting: recent messages get full detail, older ones are condensed.
  */
@@ -384,8 +401,8 @@ export function buildConversationSummary(
                     const role = msg.role === 'user' ? 'User' : 'Assistant';
                     const text = part.text.length > 300 ? part.text.substring(0, 300) + '...' : part.text;
                     earlyLines.push(`${role}: ${text}`);
-                } else if (part.type === 'tool-invocation' && part.toolName) {
-                    earlyLines.push(`[Tool: ${part.toolName}]`);
+                } else if (isToolCallPart(part) && toolCallPartName(part)) {
+                    earlyLines.push(`[Tool: ${toolCallPartName(part)}]`);
                 }
             }
         }
@@ -406,8 +423,8 @@ export function buildConversationSummary(
                     const role = msg.role === 'user' ? 'User' : 'Assistant';
                     const text = part.text.length > 3000 ? part.text.substring(0, 3000) + '...' : part.text;
                     recentLines.push(`**${role}:** ${text}`);
-                } else if (part.type === 'tool-invocation' && part.toolName) {
-                    recentLines.push(`**Tool:** ${part.toolName}`);
+                } else if (isToolCallPart(part) && toolCallPartName(part)) {
+                    recentLines.push(`**Tool:** ${toolCallPartName(part)}`);
                 }
             }
         }

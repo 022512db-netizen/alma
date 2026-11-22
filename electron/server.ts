@@ -412,6 +412,7 @@ import {
     generateSkillContent,
     saveExtractedSkill,
     buildConversationSummary,
+    isToolCallPart,
     type SkillExtractionProgress,
 } from './skill-extraction';
 import { generateSuggestionsWithToolModel } from './suggestion-generator';
@@ -23711,7 +23712,7 @@ Do NOT include any explanation, just output the title directly.${custom ? `\n\nT
         for (const msg of dbMessages) {
             if (!msg.message.parts) continue;
             for (const part of msg.message.parts) {
-                if (part.type === 'tool-invocation') totalToolCalls++;
+                if (isToolCallPart(part)) totalToolCalls++;
             }
         }
 
@@ -23720,7 +23721,10 @@ Do NOT include any explanation, just output the title directly.${custom ? `\n\nT
             return;
         }
 
-        // Thread-level dedup: find the most recent analysis and check if enough new tool calls have accumulated
+        // Thread-level dedup: find the most recent analysis and check if enough new tool calls have accumulated.
+        // A re-analysis waits until the thread has at least doubled its tool calls since the last one (and gained
+        // minToolCalls or more), so a long agentic thread is analyzed a logarithmic number of times rather than on
+        // every tool-heavy turn. Server-go's internal/afterturn/skill.go keeps the same gate.
         let lastAnalyzedToolCallCount = 0;
         for (const msg of dbMessages) {
             if (msg.metadata?.skillExtractionAnalyzed && msg.metadata.skillExtractionToolCallCount) {
@@ -23729,9 +23733,10 @@ Do NOT include any explanation, just output the title directly.${custom ? `\n\nT
         }
 
         const newToolCalls = totalToolCalls - lastAnalyzedToolCallCount;
-        if (lastAnalyzedToolCallCount > 0 && newToolCalls < settings.minToolCalls) {
+        const neededToolCalls = Math.max(settings.minToolCalls, lastAnalyzedToolCallCount);
+        if (lastAnalyzedToolCallCount > 0 && newToolCalls < neededToolCalls) {
             console.log(
-                `[SkillExtraction] Skipping - only ${newToolCalls} new tool calls since last analysis at ${lastAnalyzedToolCallCount} (need ${settings.minToolCalls})`
+                `[SkillExtraction] Skipping - only ${newToolCalls} new tool calls since last analysis at ${lastAnalyzedToolCallCount} (need ${neededToolCalls})`
             );
             return;
         }

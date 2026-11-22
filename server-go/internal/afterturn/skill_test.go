@@ -35,16 +35,29 @@ func TestSkillGate(t *testing.T) {
 	msg := func(id, thread, message string, meta any) {
 		exec(`INSERT INTO chat_messages VALUES (?, ?, ?, ?)`, id, thread, message, meta)
 	}
-	tool := `{"type":"tool-invocation"}`
-	five := `{"role":"assistant","parts":[` + tool + `,` + tool + `,` + tool + `,` + tool + `,` + tool + `,{"type":"text","text":"x"},3]}`
+	// Five tool calls as AI SDK 5 stores them, one of them the legacy form,
+	// between parts that are not tool calls.
+	five := `{"role":"assistant","parts":[{"type":"step-start"},` +
+		`{"type":"tool-Bash","toolCallId":"c1","state":"output-available","input":{},"output":"a"},` +
+		`{"type":"tool-Read","toolCallId":"c2","state":"output-error","input":{},"errorText":"e"},` +
+		`{"type":"dynamic-tool","toolName":"mcp_x","toolCallId":"c3","state":"output-available","input":{},"output":"b"},` +
+		`{"type":"tool-invocation","toolInvocation":{"toolName":"Grep"}},` +
+		`{"type":"tool-Bash","toolCallId":"c4","state":"input-available","input":{}},` +
+		`{"type":"text","text":"x"},{"type":"reasoning","text":"r"},{"type":7},"tool-y",3,null]}`
+	two := `{"role":"assistant","parts":[{"type":"tool-Bash","toolCallId":"c5","state":"output-available","input":{},"output":"a"},{"type":"tool-Write","toolCallId":"c6","state":"output-available","input":{},"output":"b"}]}`
 
-	exec(`INSERT INTO chat_threads VALUES ('t0', 0), ('t5', 0), ('inc', 1), ('dedup', 0), ('odd', 0)`)
-	msg("a", "t0", `{"role":"user","parts":[{"type":"text","text":"hi"},{"type":"tool-bash"}]}`, nil)
+	exec(`INSERT INTO chat_threads VALUES ('t0', 0), ('t5', 0), ('inc', 1), ('dedup', 0), ('back', 0), ('odd', 0)`)
+	msg("a", "t0", `{"role":"user","parts":[{"type":"text","text":"hi"},{"type":"source-url"}]}`, nil)
 	msg("b", "t5", five, `{"skillExtractionAnalyzed":false,"skillExtractionToolCallCount":9}`)
 	msg("c", "inc", five, nil)
 	msg("d", "dedup", five, `{"skillExtractionAnalyzed":true,"skillExtractionToolCallCount":3}`)
 	msg("e", "dedup", five, nil)
-	msg("f", "odd", `{"role":"user","parts":[null]}`, nil)
+	// 12 calls, 7 at the last analysis: 5 new, and a re-analysis needs
+	// max(min, 7) — the thread doubling its calls, not min more.
+	msg("g", "back", five, `{"skillExtractionAnalyzed":true,"skillExtractionToolCallCount":7}`)
+	msg("h", "back", five, nil)
+	msg("i", "back", two, nil)
+	msg("f", "odd", `{"role":"user","parts":{"0":{"type":"tool-Bash"}}}`, nil)
 
 	cases := []struct {
 		settings, thread string
@@ -60,10 +73,13 @@ func TestSkillGate(t *testing.T) {
 		{"", "inc", false, ""},
 		{"", "missing", false, ""},
 		{`{"skillExtraction":{"minToolCalls":0}}`, "missing", true, "analysis"},
-		// 10 calls, 3 at the last analysis: 7 new >= 5.
+		// 10 calls, 3 at the last analysis: 7 new >= max(5, 3).
 		{"", "dedup", true, "analysis"},
 		// 7 new < 8.
 		{`{"skillExtraction":{"minToolCalls":8}}`, "dedup", false, ""},
+		// 5 new < max(5, 7).
+		{"", "back", false, ""},
+		{`{"skillExtraction":{"minToolCalls":2}}`, "back", false, ""},
 		{"", "odd", true, "messages"},
 	}
 	for _, c := range cases {

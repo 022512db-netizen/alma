@@ -16800,6 +16800,27 @@ messages, odd metadata/usage shapes.
   `go_call`s, 314-315 turns `... skill run in Go`, 313-314 gate skips, 1
   `skill to Node` each; kill switch 1486 `go_call`s, owner and go-proxy 0;
   no DISAGREES, no `written by Node`.
+- **G5c-4 fix: the gate counts AI SDK 5 tool parts** (Node and Go together,
+  2026-11-22): the cumulative count looked for `'tool-invocation'` parts,
+  but AI SDK 5 writes `tool-<name>` and `dynamic-tool`, so it was always 0
+  and no thread was ever analyzed. Both sides now count `isToolCallPart`
+  (`type` starts with `tool-` or is `dynamic-tool`; the legacy
+  `tool-invocation` still counts), and buildConversationSummary names the
+  tool of each (`tool-Bash` → Bash, `dynamic-tool` → its `toolName`). With
+  a real count the old re-analysis rule (`minToolCalls` new calls since the
+  last analysis) would analyze a busy thread every 5 calls, an LLM call
+  each time; a thread is now re-analyzed only once it has at least
+  `max(minToolCalls, last)` new calls, i.e. its count has doubled, so a
+  thread gets a logarithmic number of analyses. The default threshold (5)
+  is unchanged. Golden rerecorded with real `tool-Bash` turns (mockllm
+  tool calls run by `echo`): a 3-call thread skipped at the default min,
+  then with `minToolCalls: 2` a pass (analyzed at 3), a backoff skip
+  (`only 2 new ... since last analysis at 3 (need 3)`) and a second pass
+  (analyzed at 6). tsc: 153 errors, the same as base a12022cd7.
+  Sabotage (backoff back to `min`) fails the go run (`backoff: 1 skill
+  hand-off(s) to Node, want 0`). Wide set (WSL): go x3, go-proxy,
+  ALMA_NODE_GEN_FINALIZE=1, OWNER all fail=0, no DISAGREES; go mode
+  318-320 `skill run in Go`, 7 `skill to Node`, 312-313 gate skips.
 - Known Node bug (recorded, not fixed): the retry check treats any
   HTTP-status-like number in an error message as retryable.
 - Bridge trace (`ALMA_GO_BRIDGE_TRACE=1`, the three G5c tests
