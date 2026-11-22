@@ -572,6 +572,19 @@ func (r *Runner) GenFrames(turnID string) bool {
 	return t != nil && t.p.GenFrames
 }
 
+// SteerTurn (G4b, threads/steeradd.go) is what a steer for the turn reads:
+// live — it runs and was not aborted (isGenerationActuallyLive) — and
+// whether it is a background-resume turn.
+func (r *Runner) SteerTurn(turnID string) (live, bgResume bool) {
+	r.mu.Lock()
+	t := r.turns[turnID]
+	r.mu.Unlock()
+	if t == nil {
+		return false, false
+	}
+	return !t.isAborted(), t.p.BgResume
+}
+
 // stopGateTimeout bounds how long a stopped turn waits for the Go-served
 // stop that holds it (a var so tests can shorten it).
 var stopGateTimeout = 20 * time.Second
@@ -1432,6 +1445,35 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		// Steering: fold the user's mid-turn messages in, continue in a new bubble.
 		if t.steeringPending() {
 			t.r.fence()
+			// G4b: the fold in Go (steerfold.go); Node's take where Go would not
+			// reproduce it.
+			if SteeringInGoEnabled() && t.isAborted() {
+				iterCancel()
+				return nil, &nodebridge.TurnError{Message: "Generation stopped", Name: "AbortError"}
+			}
+			if f, why := t.foldSteersInGo(); f != nil {
+				steers := f.steers
+				if acpHost != nil {
+					current = append(append([]ai.ModelMessage{}, current...), steers...)
+				} else {
+					end := result.End()
+					next := append(append([]ai.ModelMessage{}, current...), end.ResponseMessages...)
+					current = append(next, steers...)
+				}
+				t.storageID, t.uiMessageID = f.storageID, f.uiMessageID
+				tr, seed, latest = nil, nil, nil
+				prevReasoning = false
+				t.mu.Lock()
+				t.injected = nil
+				t.captured = nil
+				t.mu.Unlock()
+				t.resetTimings()
+				log.Printf("[turns] turn %s: folded %d steering message(s); continuing", p.TurnID, len(steers))
+				iterCancel()
+				continue
+			} else if why != "kill switch" {
+				log.Printf("[turns] turn %s: steering fold left to Node (%s)", p.TurnID, why)
+			}
 			sctx, scancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
 			take := nodebridge.TurnSteeringRequest{TurnID: p.TurnID, Take: true}
 			if sb := t.r.SteerBodies; sb != nil {

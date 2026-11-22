@@ -114,6 +114,8 @@ export interface GoTurnHost {
         prepared: PreparedTurnRequest,
         go?: { queue: string[]; bodies: unknown[] }
     ): Promise<GoSteeringTake | null>;
+    /** G4b: a steering fold Go ran (steer_folded): Node's memory of it. */
+    steerFolded?(turn: TurnContext, attempt: TurnAttempt, fold: GoSteerFold): void;
     /**
      * B31: the async half of prepareTurn's registry set — resolves once Go
      * has acked it (bounded; never rejects). Started when prepareTurn
@@ -416,6 +418,14 @@ export interface GoRowRequest {
     message?: UIMessage;
     insertOptions: Record<string, unknown> | undefined;
     reasoningEnded?: boolean;
+}
+
+/** G4b: the steer_folded frame's fold (server-go turns/steerfold.go). */
+export interface GoSteerFold {
+    ids: string[];
+    settle: boolean;
+    messageStorageId: string;
+    uiMessageId: string;
 }
 
 export interface GoSteeringTake {
@@ -1364,6 +1374,8 @@ export class GoTurnBridge {
                 savedUserMessageId: turn.savedUserMessageId ?? null,
                 messageStorageId: started.messageStorageId,
                 uiMessageId: started.uiMessageId,
+                // G4b: a plain generate_response does not fold into a background-resume turn.
+                ...(turn.opts?.source === 'background-resume' ? { bgResume: true } : {}),
                 // go-bridge(turn-trace): Go starts, steps and finalizes the op itself.
                 ...(started.traceByGo ? { traceByGo: true } : {}),
                 // go-bridge(turn-touch): aborts and injected parts reach Go by push.
@@ -1610,6 +1622,28 @@ export class GoTurnBridge {
         const answer = await this.host.taskRunOp(body);
         if (bt && this.turns.get(bt.id) === bt && !bt.aborted) this.touch(bt);
         return { status: 200, body: toWire(answer) ?? {} };
+    }
+
+    /**
+     * G4b: a steering fold Go ran for its turn, pushed in socket order before
+     * the new row's first write: Node's memory of it, and the new row's
+     * insert options (Go read them from the active path).
+     */
+    steerFoldedPushed(body: Record<string, unknown>): void {
+        const bt = typeof body.turnId === 'string' ? this.turns.get(body.turnId) : undefined;
+        if (!bt || !this.host.steerFolded || typeof body.messageStorageId !== 'string' || typeof body.uiMessageId !== 'string') {
+            console.warn(`[GoTurn] turn ${String(body.turnId)}: steer_folded for no live turn`);
+            return;
+        }
+        this.touch(bt);
+        const ids = Array.isArray(body.ids) ? body.ids.filter((x): x is string => typeof x === 'string') : [];
+        this.host.steerFolded(bt.turn, bt.attempt, {
+            ids,
+            settle: body.settle === true,
+            messageStorageId: body.messageStorageId,
+            uiMessageId: body.uiMessageId,
+        });
+        bt.insertOptions = isRecord(body.insertOptions) ? body.insertOptions : bt.insertOptions;
     }
 
     /**

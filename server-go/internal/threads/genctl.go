@@ -72,6 +72,9 @@ type Controls struct {
 	Bridge ControlBridge
 	Runner StopHolder
 	DB     func() *sql.DB
+	// PersonalMain (G4b) is the personal agent's main thread ("" for none);
+	// known=false when Go does not hold the agent Node runs.
+	PersonalMain func(ctx context.Context) (id string, known bool)
 }
 
 const controlTimeout = 15 * time.Second
@@ -352,6 +355,20 @@ func (s *Service) serveStop(st *clientState, threadID, turnID string) bool {
 }
 
 func (s *Service) serveSteer(f *clientFrame, turnID string) bool {
+	// G4b: the steer is Go's (steeradd.go) unless Node must run it.
+	served, why := s.serveSteerInGo(f, turnID)
+	switch {
+	case served:
+		log.Printf("[genctl] thread %s: steer of go turn %s served in Go (row and queue)", f.Data.ThreadID, turnID)
+		return true
+	case why == "not-live":
+		return false
+	case why == "personal-main" || why == "bg-resume":
+		log.Printf("[genctl] thread %s: steer of go turn %s handed to Node (%s)", f.Data.ThreadID, turnID, why)
+		return false
+	case why != "kill switch":
+		log.Printf("[genctl] thread %s: steer of go turn %s left to Node's add (%s)", f.Data.ThreadID, turnID, why)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), controlTimeout)
 	defer cancel()
 	res, err := s.ctl.Bridge.TurnSteeringAdd(ctx, turnID, nodebridge.TurnSteeringAdd{

@@ -476,6 +476,26 @@ func (r *Registry) setBodiesLocked(threadID string, n int, bodies []json.RawMess
 	r.bodies[threadID] = cp
 }
 
+// SteerAdoptBody (G4b) keeps the body of a steer Go wrote itself
+// (threads/steeradd.go) for a queue whose last set came without bodies —
+// Node's mirror leaves out a queue above the cap (B30), but this body never
+// crossed a frame. Kept only where it completes the queue: the queue is this
+// steer alone. Reports whether it was kept.
+func (r *Registry) SteerAdoptBody(threadID, id string, body json.RawMessage) bool {
+	r.mu.Lock()
+	q := r.steers[threadID]
+	_, has := r.bodies[threadID]
+	ok := !has && len(q) == 1 && q[0] == id && len(body) > 0
+	if ok {
+		r.setBodiesLocked(threadID, 1, []json.RawMessage{body})
+	}
+	r.mu.Unlock()
+	if ok {
+		log.Printf("[genreg] steer thread %s: body of %s adopted from Go's add", threadID, id)
+	}
+	return ok
+}
+
 // SteerDelete empties the thread's steering queue.
 func (r *Registry) SteerDelete(threadID string) {
 	r.mu.Lock()

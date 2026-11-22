@@ -16811,24 +16811,61 @@ G4b steering and G4c compact (not started), each with its own kill switch;
   contextLimits plus threadStateLedger is 181/181; tsc reports 146
   errors (the cap is 148).
 
-### G4b and G4c: status (2026-11-22, Node 193c8577f; no code yet)
+### G4b: steering is Go's (2026-11-22, Node 6e1d3d319)
 
-- **G4b steering** (`/turn/steering` take, `steering()` in
-  go-turn-bridge.ts, `server.ts` around the `steeringModelMessages` fold).
-  To move it, Go needs:
-  - `steeringModelMessages` (vision input and inlined images, as the
-    history conversion does);
-  - `settleSteeredBubble` (a DB write and its broadcast);
-  - the steers appended to `turn.messages`;
-  - deleting `pendingMessagePartInjections` and updating
-    `inflightAssistantMessages`;
-  - resetting `capturedStreamError`;
-  - insert options from the active path;
-  - the add side, `TurnSteeringAdd`.
+Go owns the steering state; Node receives what its own code still reads.
+Kill switch `ALMA_NODE_GEN_STEERING=1` (also `_OWNER`, `_REGISTRY`).
 
-  Several of these are Node memory read by other Node code, so the slice
-  has to say which memory moves, the way G4a did.
-  Kill switch: `ALMA_NODE_GEN_STEERING=1`.
+- **Take (fold)** (`internal/turns/steerfold.go`): at a step boundary Go
+  takes the queued steers from its registry mirror (B28/B30 bodies), builds
+  their model messages, settles the steered bubble and moves the turn's
+  insert options itself. It then pushes one `steer_folded` frame on the
+  bridge socket and fences. Node's `goTurnSteerFolded` applies its memory
+  from it: the queue (the taken ids only), `turn.messages`, the settle when
+  asked, `pendingMessagePartInjections`, `inflightAssistantMessages`,
+  `attempt.messageStorageId`, `capturedStreamError = null` and
+  `bt.insertOptions`. Log line: `[Steering] folded N steering message(s)
+  into Go turn … (fold run by Go)`.
+- **Add** (`threads/steeradd.go`, `threadshttp/steer_user.go`): genctl
+  `serveSteer` serves a steer for a live Go turn without
+  `/turn/steering`. Go makes goTurnSteerAdd's checks (the personal
+  agent's main thread through `Controls.PersonalMain`, a
+  background-resume turn through the prepare's new `bgResume`, the turn
+  still live through `Runner.SteerTurn`). It writes the
+  `user-steer-<ms>` row with `{...messageOriginMetadata(
+  withNormalizedReplyTo(meta)), steering: true}` through `SaveTurnUser`
+  (images, activePath insert, gallery, index, `message_added`), then
+  pushes `steer_queued {threadId, rowId, userMessage, broadcast,
+  timeClues}`, fences, and reads the row's time clues. Node's
+  `goSteerQueued` queues the message, or starts the follow-up turn when
+  the turn ended meanwhile, as steerGoTurn did. Node keeps a role other
+  than user, metadata that is not an object, a zone Intl would rename
+  (`internal/tzcanon`, moved out of teamhost), and a reply excerpt that
+  replyExcerpt would change.
+- **Tests**: unit `TestSteerFoldReads`, `TestSteeringInGoSwitch`,
+  `TestSteerMetadata`, `TestSteerParticipation`. Contract
+  `TestCtTurnSteeringG4b` (golden `turn-steering-g4b.golden.txt`; the
+  turn context's date line and the `[Message sent-at: …]` suffix are
+  normalized to `<context>` and `<sent-at>`; it also asserts Go's add
+  and Node's "row written by Go" lines). B28 LiveCheck asserts Go's add
+  line in G4b mode (Node's live check no longer runs); B28 and B30 assert
+  the Go fold line.
+- **Steers sent together (B27)**: the steer's row reads its parent and
+  depth inside the insert's transaction (`msgtree` `ParentFromPath`,
+  `SaveTurnUser`'s `parentFromPath`), as steerActiveGeneration's write
+  does, so three steers chain in send order.
+- **Over-cap bodies (B30)**: Node's mirror carries no body over 1 MB, so
+  the fold fell back to Node. Go's add now hands its own row to
+  `genreg.SteerAdoptBody`, which keeps it when the queue is exactly that
+  id with no body.
+- **Numbers**: `turn/steering` calls in go mode 0 (from about 27). The
+  sabotage (`Runner.SteerTurn` returned `isAborted()` instead of
+  `!isAborted()`) failed `TestCtGenB28LiveCheck` ("timed out … waiting for
+  steer served in Go") while `TestCtTurnSteeringG4b` passed (it had no
+  assertion on the add yet; it has one now). Reverted.
+
+### G4c: status (2026-11-22; no code yet)
+
 - **G4c compact** (`/turn/compact`, `prepareStepCompaction`). Go already
   decides (`compact-decide`) and applies (`compaction_apply.go`). To move
   the rest, Go needs:
@@ -16840,3 +16877,4 @@ G4b steering and G4c compact (not started), each with its own kill switch;
 
   Contract cover would be an auto-compact and a manual compact.
   Kill switch: `ALMA_NODE_GEN_COMPACT=1`.
+

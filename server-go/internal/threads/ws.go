@@ -89,6 +89,8 @@ type Service struct {
 	// ReadTimeClues reads the time clues of a user row UserSave saved (S4b,
 	// usersave.go); nil = Node does.
 	ReadTimeClues ReadTimeCluesFunc
+	// SteerSave writes a steer's row for a live Go turn (G4b, steeradd.go).
+	SteerSave SteerSaveFunc
 	// Analyses runs a Go turn's pre-turn analyses (R7b1, analyses.go);
 	// nil = each is a fallback, Node runs it.
 	Analyses *TurnAnalyses
@@ -471,6 +473,21 @@ type taskEventEnvelope struct {
 // with everything else on the socket; it is not answered.
 func (s *Service) PushTaskEvent(ctx context.Context, taskID, turnID string, event json.RawMessage) error {
 	return s.Channel.SendUpstream(ctx, jsonx.Marshal(taskEventEnvelope{Type: "__alma_go", Op: "task_event", TaskID: taskID, TurnID: turnID, Event: event}))
+}
+
+// PushSteerFolded sends a steering fold Go ran (G4b, turns/steerfold.go) to
+// Node in order with everything else on the socket, then fences: Node has
+// applied it to its memory (queue, in-flight row, insert options) before
+// the turn's next bridge call.
+func (s *Service) PushSteerFolded(ctx context.Context, frame []byte) error {
+	if err := s.Channel.SendUpstream(ctx, frame); err != nil {
+		return err
+	}
+	// Sent: Node applies it whatever the fence says, so the fold stands.
+	if err := s.Fence(ctx); err != nil {
+		log.Printf("[threads] steer_folded fence: %v", err)
+	}
+	return nil
 }
 
 // SSEDebugActive reports whether Node's SSE debug stream has a listener.

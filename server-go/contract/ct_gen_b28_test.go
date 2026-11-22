@@ -196,8 +196,16 @@ func TestCtGenB28LiveCheck(t *testing.T) {
 	turnEvents(t, ws, mark, tid)
 	tfIdle(t, c, tid)
 	b24Served(t, from, tid, "steer", true)
-	b28Read(t, from, "live check", tid, "go running gid ")
-	b27Lines(t, from, 1, "[SteerMirror] take thread "+tid+": agrees")
+	if g4bSteeringInGo() {
+		// G4b: Go serves the add itself (its runner says the turn is live),
+		// and the fold runs in Go; Node's live check, take and mirror
+		// compare do not run.
+		b27Lines(t, from, 1, "[genctl] thread "+tid+": steer of go turn ", "served in Go (row and queue)")
+		b27Lines(t, from, 1, "[Steering] folded 1 steering message(s) into Go turn on thread "+tid, "(fold run by Go)")
+	} else {
+		b28Read(t, from, "live check", tid, "go running gid ")
+		b27Lines(t, from, 1, "[SteerMirror] take thread "+tid+": agrees")
+	}
 	if turn != "" {
 		b24TurnEnded(t, turn)
 	}

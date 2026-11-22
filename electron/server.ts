@@ -479,7 +479,7 @@ import {
     type TurnToolKeysRequest,
 } from './turn-tool-keys';
 import { normalizeToolSchemas } from './turn-tools-schema';
-import { GoTurnBridge, goClaimAgrees, goTurnHermesBlocker, goTurnCustomHeadersBlocks, goTurnCustomHeadersPortable, goTurnNoBaseURLBlocks, goTurnProxyPortBlocks, publicProviderConfig, goTurnToolBlocker, registerGoTurnBridgeRoutes, toolSchemas, type GoRetryHost, type GoRowRequest, type GoSteeringTake, type GoStreamSettings, type GoTurnHost, type GoTurnSettle } from './go-turn-bridge';
+import { GoTurnBridge, goClaimAgrees, goTurnHermesBlocker, goTurnCustomHeadersBlocks, goTurnCustomHeadersPortable, goTurnNoBaseURLBlocks, goTurnProxyPortBlocks, publicProviderConfig, goTurnToolBlocker, registerGoTurnBridgeRoutes, toolSchemas, type GoRetryHost, type GoRowRequest, type GoSteerFold, type GoSteeringTake, type GoStreamSettings, type GoTurnHost, type GoTurnSettle } from './go-turn-bridge';
 import { compactionArchiveEnabled, compactionArchiveRoot } from './compaction-archive';
 import type {
     AdoptedTurn,
@@ -17507,6 +17507,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             applyStepCompaction: (ctx, apply) => this.applyStepCompaction(ctx.threadId, apply),
             pendingSteering: threadId => this.pendingSteeringMessages.get(threadId)?.length ?? 0,
             takeSteering: (turn, attempt, prepared, go) => this.goTurnTakeSteering(turn, attempt, prepared, go),
+            steerFolded: (turn, attempt, fold) => this.goTurnSteerFolded(turn, attempt, fold),
             acpContinue: (turn, attempt) => this.goTurnAcpContinue(turn, attempt),
             acpHook: (op, body) => this.goAcpHook(op, body),
             // B31: the async half of prepareTurn's set (Go's ack).
@@ -18125,6 +18126,72 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         turn.capturedStreamError = null;
         console.log(`[Steering] folded ${steers.length} steering message(s) into Go turn on thread ${threadId}; continuing turn`);
         return { steers: steerModelMessages, uiMessageId, messageStorageId: attempt.messageStorageId, insertOptions };
+    }
+
+    /**
+     * G4b: the Node memory of a steering fold Go ran (server-go turns/steerfold.go):
+     * the taken steers leave the queue and join turn.messages, the old bubble's
+     * injections go (and its settle write, when Go found a part to settle), and
+     * the in-flight registration moves to the row Go named.
+     */
+    /**
+     * G4b: steerGoTurn's queue half for a steer Go served — Go wrote the row
+     * (indexed and broadcast it unless `broadcast` is false), and pushed this
+     * after its message_added. Queue the message, or, should the turn have
+     * ended meanwhile, start the follow-up turn as steerGoTurn did.
+     */
+    private goSteerQueued(ws: WebSocket, env: Record<string, unknown>): void {
+        const threadId = typeof env.threadId === 'string' ? env.threadId : '';
+        const rowId = typeof env.rowId === 'string' ? env.rowId : '';
+        const msg = env.userMessage as { id?: unknown; role?: UIMessage['role']; parts?: UIMessage['parts'] } | undefined;
+        if (!threadId || !rowId || !msg || typeof msg.id !== 'string' || !Array.isArray(msg.parts)) return;
+        // S4b: Go reads the row's time clues (timeClues); its reading is the row's.
+        const clues = env.timeClues === true ? this.adoptGoTimeClues(ws, rowId) : undefined;
+        void clues?.catch(() => {});
+        const saved = databaseService.getMessageById(rowId);
+        if (saved && env.broadcast !== true) {
+            const index = () => databaseService.indexInsertedMessage(rowId);
+            if (clues) shareTimeClueReading(rowId, clues, index);
+            else index();
+            this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(saved));
+        } else if (saved && !clues && isUserParticipation(saved as Parameters<typeof isUserParticipation>[0])) {
+            void indexMessageTimeClues(databaseService, rowId).catch(() => {});
+        }
+        const queued = this.pendingSteeringMessages.get(threadId) ?? [];
+        queued.push({ id: msg.id, role: msg.role ?? 'user', parts: msg.parts });
+        this.pendingSteeringMessages.set(threadId, queued);
+        console.log(`[Steering] queued user message for in-flight generation on thread ${threadId} (${queued.length} pending), row written by Go`);
+        if (!this.genHas('steer queued', threadId)) {
+            this.pendingSteeringMessages.delete(threadId);
+            const model = databaseService.getThreadById(threadId)?.model;
+            console.log(`[Steering] thread ${threadId}: the turn ended while the steer was written; starting follow-up turn`);
+            if (model) {
+                setImmediate(() => {
+                    this.generateChatResponse(threadId, model, null, { source: 'steering-followup' }).catch(err => {
+                        console.error('[Steering] follow-up generation failed:', err);
+                    });
+                });
+            }
+        }
+    }
+
+    private goTurnSteerFolded(turn: TurnContext, attempt: TurnAttempt, fold: GoSteerFold): void {
+        const { threadId } = turn;
+        const taken = new Set(fold.ids);
+        const queued = this.pendingSteeringMessages.get(threadId) ?? [];
+        const steers = queued.filter(m => taken.has(m.id));
+        const rest = queued.filter(m => !taken.has(m.id));
+        if (rest.length > 0) this.pendingSteeringMessages.set(threadId, rest);
+        else this.pendingSteeringMessages.delete(threadId);
+        turn.messages.push(...steers);
+        if (attempt.messageStorageId) {
+            if (fold.settle) this.settleSteeredBubble(attempt.messageStorageId);
+            this.pendingMessagePartInjections.delete(attempt.messageStorageId);
+        }
+        attempt.messageStorageId = fold.messageStorageId;
+        this.inflightAssistantMessages.set(threadId, { messageStorageId: fold.messageStorageId, uiMessageId: fold.uiMessageId });
+        turn.capturedStreamError = null;
+        console.log(`[Steering] folded ${steers.length} steering message(s) into Go turn on thread ${threadId}; continuing turn (fold run by Go)`);
     }
 
     /**
@@ -21302,6 +21369,16 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         if (reqId) toGo({ op: 'gen_aborted', reqId, stopped: false });
                     }
                 );
+                return;
+            }
+            // G4b: a steering fold Go ran for its turn, in socket order (Go fences after it).
+            if (env.op === 'steer_folded') {
+                this.goTurnBridge?.steerFoldedPushed(env as Record<string, unknown>);
+                return;
+            }
+            // G4b: a steer for a Go turn Go served (row written and broadcast by Go).
+            if (env.op === 'steer_queued') {
+                this.goSteerQueued(ws, env as Record<string, unknown>);
                 return;
             }
             // go-bridge(task-event): a Go-run subagent's progress event, in socket order.

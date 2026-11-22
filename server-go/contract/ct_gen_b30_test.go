@@ -46,14 +46,20 @@ func TestCtGenB30SteerBodies(t *testing.T) {
 	turnEvents(t, ws, mark, tid)
 	tfIdle(t, c, tid)
 	b27Lines(t, from, 1, "[genreg] steer thread "+tid+": 1 queued, bodies in Go")
-	b27Lines(t, from, 1, "[SteerMirror] take thread "+tid+": 1 bodies from Go, 0 from Node")
-	b27Lines(t, from, 1, "[SteerMirror] take thread "+tid+": agrees")
+	if g4bSteeringInGo() {
+		// G4b: Go folds with the bodies it holds; Node's take does not run.
+		b27Lines(t, from, 1, "[Steering] folded 1 steering message(s) into Go turn on thread "+tid, "(fold run by Go)")
+	} else {
+		b27Lines(t, from, 1, "[SteerMirror] take thread "+tid+": 1 bodies from Go, 0 from Node")
+		b27Lines(t, from, 1, "[SteerMirror] take thread "+tid+": agrees")
+	}
 	b30SteerText(t, c, tid, "ct-b30-steer-in now")
 	b28Clean(t)
 }
 
 // TestCtGenB30SteerOverCap: a steer whose body is above the cap reaches Go
-// as an id only; the take uses Node's body.
+// as an id only; the take uses Node's body (G4b: Go wrote the steer and
+// keeps its own body).
 func TestCtGenB30SteerOverCap(t *testing.T) {
 	c, llm, model, ws, r := b28Setup(t)
 	tid := str(ctThread(t, c, map[string]any{"model": model})["id"])
@@ -77,7 +83,14 @@ func TestCtGenB30SteerOverCap(t *testing.T) {
 			t.Errorf("thread %s: Go kept a body above the cap", tid)
 		}
 	}
-	b27Lines(t, from, 1, "[SteerMirror] take thread "+tid+": 0 bodies from Go, 1 from Node")
+	if g4bSteeringInGo() {
+		// G4b: Go wrote the steer, so its body never crossed the mirror's
+		// frame; Go keeps its own and folds it.
+		b27Lines(t, from, 1, "[genreg] steer thread "+tid+": body of ", "adopted from Go's add")
+		b27Lines(t, from, 1, "[Steering] folded 1 steering message(s) into Go turn on thread "+tid, "(fold run by Go)")
+	} else {
+		b27Lines(t, from, 1, "[SteerMirror] take thread "+tid+": 0 bodies from Go, 1 from Node")
+	}
 	b30SteerText(t, c, tid, big)
 	b28Clean(t)
 }

@@ -1,0 +1,10 @@
+steer_generation: request user:[{"text":"\u003ccontext\u003e","type":"text"},{"cache_control":{"type":"ephemeral"},"text":"base1 <tag>","type":"text"}] | assistant:"a slow answer that streams for a while" | user:"steer1 <tag>"
+generate_response: request user:[{"text":"\u003ccontext\u003e","type":"text"},{"text":"base1 <tag>","type":"text"}] | assistant:"a slow answer that streams for a while" | user:[{"text":"\u003csent-at\u003e","type":"text"},{"text":"steer1 <tag>","type":"text"}] | assistant:"steered1 <tag>" | user:[{"text":"\u003ccontext\u003e","type":"text"},{"cache_control":{"type":"ephemeral"},"text":"base2 <tag>","type":"text"}] | assistant:"a slow answer that streams for a while" | user:"steer2 <tag>"
+R1 user parent=null depth=0 steering=false text="base1 <tag>" parts=[text/]
+R2 assistant parent=R1 depth=1 steering=false text="a slow answer that streams for a while" parts=[text/done]
+R3 user parent=R2 depth=2 steering=true text="steer1 <tag>" parts=[text/]
+R4 assistant parent=R3 depth=3 steering=false text="steered1 <tag>" parts=[text/done]
+R5 user parent=R4 depth=4 steering=false text="base2 <tag>" parts=[text/]
+R6 assistant parent=R5 depth=5 steering=false text="a slow answer that streams for a while" parts=[text/done]
+R7 user parent=R6 depth=6 steering=true text="steer2 <tag>" parts=[text/]
+R8 assistant parent=R7 depth=7 steering=false text="steered2 <tag>" parts=[text/done]

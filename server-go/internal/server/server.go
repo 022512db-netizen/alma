@@ -625,7 +625,14 @@ func New(cfg Config) *Server {
 		tr.EndGen = s.Threads.EndGeneration
 		tr.PushCall = s.Threads.PushTurnCall
 		tr.PersistCompaction = threadshttp.PersistCompactionBody
-		s.Threads.EnableControls(&threads.Controls{Gen: gen, Bridge: s.Bridge, Runner: tr, DB: s.DB})
+		s.Threads.EnableControls(&threads.Controls{Gen: gen, Bridge: s.Bridge, Runner: tr, DB: s.DB,
+			// G4b: Node's personal agent is Go's while the personal group is on.
+			PersonalMain: func(ctx context.Context) (string, bool) {
+				if s.Personal == nil || !s.Registry.Enabled(personal.Group) {
+					return "", false
+				}
+				return s.Personal.MainThreadID(ctx), true
+			}})
 	}
 	// B23: /api/chat/completions (text-only requests on custom / openai /
 	// anthropic providers; Node's prepare hands the rest back). Its model is
@@ -718,6 +725,7 @@ func New(cfg Config) *Server {
 			return !errors.Is(err, msgindex.ErrNode), err
 		}
 		s.Threads.UserSave = ths.SaveTurnUser
+		s.Threads.SteerSave = ths.SaveSteerUser // G4b: a steer's row
 	}
 	threadshttp.Register(r, ths)
 	threadshttp.RegisterPromptAppExecute(r, ths) // B96

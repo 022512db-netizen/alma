@@ -162,3 +162,34 @@ func TestBeginWriteRace(t *testing.T) {
 		}
 	}
 }
+
+// TestSteerAdoptBody (G4b): Go's own body of a steer it wrote completes a
+// queue whose set came without bodies; never a queue it does not complete.
+func TestSteerAdoptBody(t *testing.T) {
+	r := &Registry{}
+	body := json.RawMessage(`{"id":"s1","role":"user","parts":[]}`)
+	if r.SteerAdoptBody("t", "s1", body) {
+		t.Fatal("adopted with no queue")
+	}
+	r.SteerSet("t", []string{"s0", "s1"})
+	if r.SteerAdoptBody("t", "s1", body) {
+		t.Fatal("adopted into a two-steer queue")
+	}
+	r.SteerSet("t", []string{"s1"})
+	if r.SteerAdoptBody("t", "s2", body) {
+		t.Fatal("adopted under another id")
+	}
+	if !r.SteerAdoptBody("t", "s1", body) {
+		t.Fatal("not adopted")
+	}
+	if ids, bodies := r.SteerSnapshot("t"); len(ids) != 1 || len(bodies) != 1 || string(bodies[0]) != string(body) {
+		t.Fatalf("snapshot %v %s", ids, bodies)
+	}
+	if r.SteerAdoptBody("t", "s1", json.RawMessage(`{}`)) {
+		t.Fatal("replaced a body the queue had")
+	}
+	r.SteerSet("t", []string{"s1"})
+	if _, bodies := r.SteerSnapshot("t"); bodies != nil {
+		t.Fatal("a later set kept the adopted body")
+	}
+}

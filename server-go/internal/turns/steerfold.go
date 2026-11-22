@@ -1,0 +1,221 @@
+// G4b (PLAN.md "G4b: steering"): a Go turn's steering fold in Go.
+//
+// streamTurn's fold (goTurnTakeSteering, POST /__alma_go/turn/steering
+// take) did, in Node:
+//
+//   - take the thread's queue (pendingSteeringMessages) and convert the
+//     steers to model messages (steeringModelMessages);
+//   - push the steers onto turn.messages;
+//   - settle the bubble the fold leaves behind (settleSteeredBubble) and drop
+//     its queued part injections (pendingMessagePartInjections);
+//   - move the in-flight registration to a fresh assistant row
+//     (inflightAssistantMessages, attempt.messageStorageId) placed at the
+//     active path's end (insert options), and clear capturedStreamError.
+//
+// Go now owns the fold: the queue's bodies (genreg, B30), the conversion
+// (ConvertHistory, the history port), the new row's ids, its insert options
+// and the decision whether the old bubble needs settling. What other Node
+// code still reads stays Node memory — its queue (late steers, stop,
+// channels), turn.messages, the in-flight registration, the injections and
+// the attempt's row — and Node receives the fold as a one-way steer_folded
+// frame on the bridge socket, in order before the new row's first write,
+// and applies it to that memory. The old bubble's settle write (rare: a
+// provider that never ended a reasoning or text part) stays Node's
+// updateMessageContent, run when the frame says so.
+//
+// Node's take still runs where Go would not reproduce it: a steer with a file
+// part (the attachment pipeline) or one converting to images (the vision
+// strip), a queue Go holds no bodies for, a conversion fallback, no socket.
+//
+// Kill switch: ALMA_NODE_GEN_STEERING=1 (also ALMA_NODE_GEN_OWNER /
+// ALMA_NODE_GEN_REGISTRY).
+package turns
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"log"
+	"os"
+
+	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/internal/dbrow"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// SteeringInGoEnabled is G4b's switch.
+func SteeringInGoEnabled() bool {
+	return os.Getenv("ALMA_NODE_GEN_STEERING") != "1" && os.Getenv("ALMA_NODE_GEN_OWNER") != "1" &&
+		os.Getenv("ALMA_NODE_GEN_REGISTRY") != "1"
+}
+
+// SteerFoldPusher sends a steer_folded frame to Node on the bridge socket
+// and waits until Node has applied it (*threads.Service).
+type SteerFoldPusher interface {
+	PushSteerFolded(ctx context.Context, frame []byte) error
+}
+
+// steerFold is a fold Go ran.
+type steerFold struct {
+	steers                 []ai.ModelMessage
+	storageID, uiMessageID string
+}
+
+// foldSteersInGo runs the fold, or answers why Node's take must run it.
+// Nothing is changed (here or in Node) unless it returns a fold.
+func (t *turn) foldSteersInGo() (*steerFold, string) {
+	if !SteeringInGoEnabled() {
+		return nil, "kill switch"
+	}
+	pusher, ok := t.r.Threads.(SteerFoldPusher)
+	if !ok || t.r.SteerBodies == nil || t.r.DB == nil || t.r.DB() == nil {
+		return nil, "no socket"
+	}
+	threadID := t.p.ThreadID
+	ids, bodies := t.r.SteerBodies(threadID)
+	if len(ids) == 0 || len(bodies) != len(ids) {
+		return nil, "bodies not in Go"
+	}
+	for _, b := range bodies {
+		if steerHasFilePart(b) {
+			return nil, "file part"
+		}
+	}
+	steers, err := ConvertHistory(&TurnHistoryRequest{Messages: bodies})
+	switch {
+	case err != nil:
+		return nil, err.Error()
+	case messagesContainImages(steers):
+		return nil, "images"
+	}
+	db := t.r.DB()
+	ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
+	defer cancel()
+	prev := t.storageID
+	settle := false
+	if prev != "" {
+		if settle, err = bubbleNeedsSettle(ctx, db, prev); err != nil {
+			return nil, "bubble read: " + err.Error()
+		}
+	}
+	path, err := threadActivePath(ctx, db, threadID)
+	if err != nil {
+		return nil, "thread read: " + err.Error()
+	}
+	uiID := dbrow.NewID()
+	storageID := threadID + "--" + uiID
+
+	ins := jsonx.NewObject()
+	if len(path) > 0 {
+		ins.Set("parentId", path[len(path)-1])
+	} else {
+		ins.Set("parentId", nil)
+	}
+	ins.Set("slotId", nil)
+	ins.Set("depth", float64(len(path)))
+	ins.Set("appendToActivePath", true)
+	idList := make([]any, len(ids))
+	for i, id := range ids {
+		idList[i] = id
+	}
+	env := jsonx.NewObject()
+	env.Set("type", "__alma_go")
+	env.Set("op", "steer_folded")
+	env.Set("turnId", t.p.TurnID)
+	env.Set("threadId", threadID)
+	env.Set("ids", idList)
+	env.Set("prevStorageId", prev)
+	env.Set("settle", settle)
+	env.Set("messageStorageId", storageID)
+	env.Set("uiMessageId", uiID)
+	env.Set("insertOptions", ins)
+	if err := pusher.PushSteerFolded(ctx, jsonx.Marshal(env)); err != nil {
+		return nil, "push: " + err.Error()
+	}
+	log.Printf("[turns] turn %s: steering fold of %d message(s) run in Go", t.p.TurnID, len(ids))
+	return &steerFold{steers: steers, storageID: storageID, uiMessageID: uiID}, ""
+}
+
+// steerHasFilePart: steeringModelMessages' hasFileParts (a part of type
+// "file"), the attachment pipeline Go leaves to Node.
+func steerHasFilePart(body json.RawMessage) bool {
+	var m struct {
+		Parts []struct {
+			Type string `json:"type"`
+		} `json:"parts"`
+	}
+	if json.Unmarshal(body, &m) != nil {
+		return true
+	}
+	for _, p := range m.Parts {
+		if p.Type == "file" {
+			return true
+		}
+	}
+	return false
+}
+
+// bubbleNeedsSettle: settleFinishedStepParts of the row's parts is not null
+// (a reasoning or text part still `streaming`). No row: nothing to settle.
+func bubbleNeedsSettle(ctx context.Context, db *sql.DB, id string) (bool, error) {
+	var raw sql.NullString
+	err := db.QueryRowContext(ctx, `SELECT message FROM chat_messages WHERE id = ?`, id).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil || !raw.Valid {
+		return false, err
+	}
+	var m struct {
+		Parts []struct {
+			Type  string `json:"type"`
+			State any    `json:"state"`
+		} `json:"parts"`
+	}
+	if err := json.Unmarshal([]byte(raw.String), &m); err != nil {
+		return false, err
+	}
+	for _, p := range m.Parts {
+		if (p.Type == "reasoning" || p.Type == "text") && p.State == "streaming" {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// threadActivePath is the thread metadata's activePath (Array.isArray, else
+// empty), as the take read it.
+func threadActivePath(ctx context.Context, db *sql.DB, threadID string) ([]string, error) {
+	var raw sql.NullString
+	err := db.QueryRowContext(ctx, `SELECT metadata FROM chat_threads WHERE id = ?`, threadID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && !raw.Valid) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	v, err := jsonx.Parse([]byte(raw.String))
+	if err != nil {
+		return nil, nil
+	}
+	meta, ok := jsonx.AsObject(v)
+	if !ok {
+		return nil, nil
+	}
+	arr, ok := meta.Val("activePath").([]any)
+	if !ok {
+		return nil, nil
+	}
+	out := make([]string, 0, len(arr))
+	for _, x := range arr {
+		s, ok := x.(string)
+		if !ok {
+			// The take's insert options use the last entry as is; a
+			// non-string id is not a path Go writes.
+			return nil, errors.New("non-string activePath entry")
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}

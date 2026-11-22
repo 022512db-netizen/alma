@@ -1,6 +1,7 @@
 package personal
 
 import (
+	"context"
 	"errors"
 	"log"
 	"math"
@@ -33,6 +34,15 @@ func (s *Service) agent() *Agent {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.Agent
+}
+
+// MainThreadID (G4b) is getPersonalAgent()?.mainThreadId() of Node's
+// GoPersonalAgent, whose snapshot is this agent's: "" when none was started.
+func (s *Service) MainThreadID(ctx context.Context) string {
+	if a := s.agent(); a != nil {
+		return a.MainThreadID(ctx)
+	}
+	return ""
 }
 
 // Register adds every /api/personal route, in Node's order.

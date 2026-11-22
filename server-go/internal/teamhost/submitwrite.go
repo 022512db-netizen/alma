@@ -52,6 +52,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/msgtree"
 	"github.com/yetone/alma/server-go/internal/team"
+	"github.com/yetone/alma/server-go/internal/tzcanon"
 )
 
 // SubmitWritesEnv sends every accepted submission to Node's submit op.
@@ -266,7 +267,7 @@ func (l *listener) submitWrite(w http.ResponseWriter, r *http.Request, id, membe
 	// timeZone.slice(0, 100), 'unknown' without one.
 	zone := "unknown"
 	if tz, isStr := b.Val("timeZone").(string); isStr && tz != "" {
-		if !canonicalZones[tz] {
+		if !tzcanon.Canonical(tz) {
 			return false // Intl renames or rejects it: Node's
 		}
 		zone = tz

@@ -141,6 +141,10 @@ func (s *Service) SaveTurnUser(ctx context.Context, in *jsonx.Object, push func(
 			req.Row.ParentID = &last
 		}
 		req.Row.Depth = float64(len(path))
+		// A steer (steer_user.go) reads its parent inside the transaction,
+		// as steerActiveGeneration's write does (B27): steers sent together
+		// chain in send order.
+		req.ParentFromPath = in.Val("parentFromPath") == true
 	}
 	if err := msgtree.Insert(ctx, db, req); err != nil {
 		return fail("insert: " + err.Error())

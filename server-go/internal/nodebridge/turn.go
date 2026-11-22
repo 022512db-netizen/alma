@@ -337,6 +337,9 @@ type TurnPrepareResponse struct {
 	MessageStorageID          string  `json:"messageStorageId,omitempty"`
 	UIMessageID               string  `json:"uiMessageId,omitempty"`
 	RetryReplacementStorageID *string `json:"retryReplacementStorageId,omitempty"`
+	// BgResume (G4b) is set on a background-resume turn (opts.source):
+	// a plain generate_response does not fold into it.
+	BgResume bool `json:"bgResume,omitempty"`
 	// Retry (lifecycle slice D1) is set on a retry attempt Go runs: the
 	// retry shell's counts it goes on from.
 	Retry           *TurnRetryState `json:"retry,omitempty"`
