@@ -244,3 +244,50 @@ func TestTurnSkillsChosenOff(t *testing.T) {
 		}
 	}
 }
+
+// Auto selection that picks nothing still names the other enabled skills,
+// after <available_skills>, so Skill can load one the tool model missed
+// (Discord: Appl — only the always-inject skills were listed).
+func TestTurnSkillsAutoListsTheOthers(t *testing.T) {
+	e, ids := turnSetup(t)
+	req := e.turnReq(ids)
+	req.Auto = true
+	req.AnalysisSkillIDs = []any{ids["beta"]}
+	r, err := runTurn(t, e, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(r.SkillIDs, ",") != ids["beta"]+","+ids["always"] {
+		t.Fatalf("ids %v", r.SkillIDs)
+	}
+	head := "\n\n<available_skills>\n- \"beta\": Does beta\n- \"always\": Does always\n</available_skills>\n\n<other_skills>\n" + otherSkillsIntro + "\n"
+	if !strings.HasPrefix(r.Prompt, head) || !strings.HasSuffix(r.Prompt, "\n</other_skills>") {
+		t.Fatalf("%q", r.Prompt)
+	}
+	other := strings.TrimPrefix(r.Prompt, head)
+	for _, n := range []string{"alpha", "telegram", "Presentations", "off"} {
+		if !strings.Contains(other, `- "`+n+`": Does `+n) {
+			t.Fatalf("%s missing from %q", n, other)
+		}
+	}
+	for _, n := range []string{"beta", "always", "herdr"} {
+		if strings.Contains(other, `- "`+n+`"`) {
+			t.Fatalf("%s listed twice or held back skill shown: %q", n, other)
+		}
+	}
+
+	// A chat that chose its skills lists only those.
+	req.Auto = false
+	req.ThreadSkillIDs = []any{ids["alpha"]}
+	r, _ = runTurn(t, e, req)
+	if strings.Contains(r.Prompt, "<other_skills>") {
+		t.Fatalf("explicit selection: %q", r.Prompt)
+	}
+
+	// ACP has no Skill tool: it reads the listed path.
+	req.Auto, req.ThreadSkillIDs, req.ACP = true, nil, true
+	r, _ = runTurn(t, e, req)
+	if !strings.Contains(r.Prompt, otherSkillsIntroACP) || !strings.Contains(r.Prompt, `- "alpha": Does alpha (read: `) || !strings.HasSuffix(r.Prompt, acpSkillsText) {
+		t.Fatalf("acp: %q", r.Prompt)
+	}
+}

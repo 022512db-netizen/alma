@@ -248,8 +248,8 @@ func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnRe
 	}
 
 	var ids []string
+	var enabled []*jsonx.Object
 	if req.Auto {
-		var enabled []*jsonx.Object
 		for _, sk := range sorted {
 			if !isOffered(sk) {
 				continue
@@ -366,17 +366,12 @@ func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnRe
 			continue
 		}
 		n, _ := sk.Val("name").(string)
-		d, _ := sk.Val("description").(string)
-		line := `- "` + n + `": ` + d
-		if req.ACP {
-			p, _ := sk.Val("path").(string)
-			line += " (read: " + filepath.Join(p, "SKILL.md") + ")"
-		}
-		lines = append(lines, line)
+		lines = append(lines, skillLine(sk, req.ACP))
 		res.Names = append(res.Names, n)
 	}
 	if len(lines) > 0 {
 		res.Prompt = "\n\n<available_skills>\n" + strings.Join(lines, "\n") + "\n</available_skills>"
+		res.Prompt += otherSkillsText(req, enabled, ids, isOffered)
 		if req.ACP {
 			res.Prompt += acpSkillsText
 		}
@@ -405,6 +400,52 @@ func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnRe
 		}
 	}
 	return res, nil
+}
+
+// skillLine is buildSkillsContext's line for one skill.
+func skillLine(sk *jsonx.Object, acp bool) string {
+	n, _ := sk.Val("name").(string)
+	d, _ := sk.Val("description").(string)
+	line := `- "` + n + `": ` + d
+	if acp {
+		p, _ := sk.Val("path").(string)
+		line += " (read: " + filepath.Join(p, "SKILL.md") + ")"
+	}
+	return line
+}
+
+const (
+	otherSkillsIntro    = "Not picked for this message, but installed and enabled: if the request needs one of these, load it with the Skill tool (by name) the same way."
+	otherSkillsIntroACP = "Not picked for this message, but installed and enabled: if the request needs one of these, read the SKILL.md at the path listed for it the same way."
+)
+
+// otherSkillsText is turn-skills.ts's: under auto selection the enabled
+// skills the tool model did not pick follow <available_skills>, so one it
+// missed can still be loaded (Discord: Appl).
+func otherSkillsText(req TurnRequest, enabled []*jsonx.Object, ids []string, offered func(*jsonx.Object) bool) string {
+	if !req.Auto || req.ForceNoTools {
+		return ""
+	}
+	listed := map[string]bool{}
+	for _, id := range ids {
+		listed[id] = true
+	}
+	var lines []string
+	for _, sk := range enabled {
+		id, _ := sk.Val("id").(string)
+		if listed[id] || !offered(sk) {
+			continue
+		}
+		lines = append(lines, skillLine(sk, req.ACP))
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	intro := otherSkillsIntro
+	if req.ACP {
+		intro = otherSkillsIntroACP
+	}
+	return "\n\n<other_skills>\n" + intro + "\n" + strings.Join(lines, "\n") + "\n</other_skills>"
 }
 
 // skillsChosenOff is turn-skill-gate.ts's: the thread's own choice is "no

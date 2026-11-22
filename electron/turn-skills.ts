@@ -118,6 +118,28 @@ const GROUP_CHAT_SKILLS = ['telegram', 'send-file', 'web-search', 'web-fetch', '
 
 const ACP_SKILLS_TEXT = `\n\nThere is no Skill tool here. To use a skill from <available_skills>, read the SKILL.md file at the path listed for it and follow its instructions. Use exactly that file: do not search the disk for a skill by name, since other skills with the same name (e.g. under ~/.agents/skills) are different and do not apply.`;
 
+/**
+ * Auto selection lists the tool model's picks in <available_skills>; the
+ * other enabled skills follow, so a skill the tool model missed can still be
+ * loaded through Skill (which runs any enabled skill in auto mode). Without
+ * them a message that plainly called for a skill got only the three
+ * always-inject ones, and the model never knew the skill was there (Discord:
+ * Appl).
+ */
+export const OTHER_SKILLS_INTRO =
+    'Not picked for this message, but installed and enabled: if the request needs one of these, load it with the Skill tool (by name) the same way.';
+export const OTHER_SKILLS_INTRO_ACP =
+    'Not picked for this message, but installed and enabled: if the request needs one of these, read the SKILL.md at the path listed for it the same way.';
+
+function otherSkillsText(req: TurnSkillsRequest, ids: readonly string[]): string {
+    if (!req.auto || req.forceNoTools) return '';
+    const listed = new Set(ids);
+    const rest = req.enabledSkills.filter(s => !listed.has(s.id)).map(s => s.id);
+    if (rest.length === 0) return '';
+    const text = skillsManager.buildSkillsContext(rest, { withPaths: req.acp });
+    return text ? `\n\n<other_skills>\n${req.acp ? OTHER_SKILLS_INTRO_ACP : OTHER_SKILLS_INTRO}\n${text}\n</other_skills>` : '';
+}
+
 /** This process's own reading (the fallback). */
 export function turnSkills(req: TurnSkillsRequest): TurnSkills {
     const { enabledSkills } = req;
@@ -181,7 +203,7 @@ export function turnSkills(req: TurnSkillsRequest): TurnSkills {
 
     const skillsContext = skillsManager.buildSkillsContext(ids, { withPaths: req.acp });
     if (skillsContext) {
-        out.prompt = `\n\n<available_skills>\n${skillsContext}\n</available_skills>${req.acp ? ACP_SKILLS_TEXT : ''}`;
+        out.prompt = `\n\n<available_skills>\n${skillsContext}\n</available_skills>${otherSkillsText(req, ids)}${req.acp ? ACP_SKILLS_TEXT : ''}`;
         out.names = skillsManager.getSkillsForThread(ids).map(s => s.name);
     }
     const required = new Set(['Bash', 'Skill']);
