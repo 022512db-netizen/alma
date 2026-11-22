@@ -13,9 +13,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unsafe"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -76,9 +78,68 @@ type w6DiffState struct {
 	seenY    float32
 	seenN    int
 	scrolled bool // userHasScrolledRef: away from the end
+
+	// drawn is the frame (its time) that last drew the view, and bytes
+	// what its lines and highlight hold (w6DiffSize).
+	drawn time.Time
+	bytes int
 }
 
 var w6Diffs = map[string]*w6DiffState{}
+
+// Discord (Sloan, 2026-11-22): scrolling a chat of ~2000 tool calls with
+// its activity rails open grew Alma by 1-2 GB that stayed. Every Edit and
+// Write drawn kept its diff's lines and highlight here, a [][]ui.Span of
+// ~150 bytes a token: ~1 MB for a 300-line edit, and up to 512 of them.
+// Diffs no frame drew lately now give their lines and highlight back
+// beyond w6DiffBudget, the least recently drawn first, keeping where they
+// were scrolled; one drawn again rebuilds them.
+
+// w6DiffBudget is how much the diffs kept hold, those on screen aside.
+const w6DiffBudget = 24 << 20
+
+// w6DiffBytes is the sum of the diffs' bytes.
+var w6DiffBytes int
+
+// w6DiffSize is what st's lines and highlight hold. Line texts and spans'
+// texts are slices of st.code and the call's strings, counted once.
+func w6DiffSize(st *w6DiffState) int {
+	n := len(st.code) + cap(st.lines)*int(unsafe.Sizeof(w6DiffLine{})) + cap(st.hlText)*int(unsafe.Sizeof(""))
+	for _, l := range st.hl {
+		n += cap(l) * int(unsafe.Sizeof(ui.Span{}))
+	}
+	return n + cap(st.hl)*int(unsafe.Sizeof([]ui.Span(nil)))
+}
+
+// w6DiffResize records st's size anew after its lines or highlight changed.
+func w6DiffResize(st *w6DiffState) {
+	w6DiffBytes -= st.bytes
+	st.bytes = w6DiffSize(st)
+	w6DiffBytes += st.bytes
+}
+
+// w6DiffTrim drops the lines and highlight of the diffs not drawn at now,
+// the least recently drawn first, until those kept fit in budget.
+func w6DiffTrim(now time.Time, budget int) {
+	if w6DiffBytes <= budget {
+		return
+	}
+	idle := make([]*w6DiffState, 0, len(w6Diffs))
+	for _, st := range w6Diffs {
+		if st.bytes > 0 && !st.drawn.Equal(now) {
+			idle = append(idle, st)
+		}
+	}
+	slices.SortFunc(idle, func(x, y *w6DiffState) int { return x.drawn.Compare(y.drawn) })
+	for _, st := range idle {
+		if w6DiffBytes <= budget*3/4 {
+			return
+		}
+		st.old, st.new, st.code, st.lines, st.maxCols = "", "", "", nil, 0
+		st.hlCode, st.hlText, st.hl = "", nil, nil
+		w6DiffResize(st)
+	}
+}
 
 // w6DiffSetting is settings.ui.showEditDiffPreview (default on).
 func (a *App) w6DiffSetting() bool {
@@ -273,10 +334,13 @@ func (a *App) w6DiffView(c *ui.Context, p *theme.Palette, key, old, nw, path str
 	if st == nil {
 		if len(w6Diffs) > 512 {
 			clear(w6Diffs)
+			w6DiffBytes = 0
 		}
 		st = &w6DiffState{seenN: -1}
 		w6Diffs[key] = st
 	}
+	st.drawn = c.Now()
+	defer w6DiffTrim(st.drawn, w6DiffBudget)
 	if st.lines == nil || st.old != old || st.new != nw || st.start != start {
 		st.old, st.new, st.start = old, nw, start
 		st.lines, st.maxCols = w6DiffLines(old, nw, start)
@@ -288,6 +352,7 @@ func (a *App) w6DiffView(c *ui.Context, p *theme.Palette, key, old, nw, path str
 			b.WriteString(l.text)
 		}
 		st.code = b.String()
+		w6DiffResize(st)
 	}
 	langKey, lang, wrap := w6DiffLang(path)
 	a.w6DiffHighlight(c, p, st, langKey, lang)
@@ -422,4 +487,5 @@ func (a *App) w6DiffHighlight(c *ui.Context, p *theme.Palette, st *w6DiffState, 
 		}
 		st.hl[i] = spans
 	}
+	w6DiffResize(st)
 }

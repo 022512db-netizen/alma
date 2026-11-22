@@ -114,7 +114,12 @@ func (b *Builder) clipTexture(c *clip, shapes []scene.ClipShape) uintptr {
 }
 
 // dropIdleMasks drops the least recently used masks this frame didn't use
-// beyond idle bytes of them.
+// beyond idle bytes of them. A mask counts the memory it holds, its
+// pixels' capacity: Resize keeps a larger mask's pixels when it shrinks,
+// and a chat scrolled up and down left every slot holding a mask the
+// size of the largest clip it ever had while counting the size of its
+// last one, the 32 MB growing by hundreds of megabytes (Discord, Sloan,
+// 2026-11-22).
 func (b *Builder) dropIdleMasks(idle int) {
 	slices.SortFunc(b.maskSlots, func(x, y clipMaskSlot) int { return cmp.Compare(y.frame, x.frame) })
 	for i := range b.maskSlots {
@@ -122,7 +127,7 @@ func (b *Builder) dropIdleMasks(idle int) {
 		if m.frame == b.frame {
 			continue
 		}
-		if idle -= len(m.image.Pix); idle < 0 {
+		if idle -= cap(m.image.Pix); idle < 0 {
 			clear(b.maskSlots[i:])
 			b.maskSlots = b.maskSlots[:i]
 			return

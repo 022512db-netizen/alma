@@ -82,3 +82,34 @@ func (a *App) BenchScrollTo(row int) {
 		ts.list.ScrollTo(row, ui.Start)
 	}
 }
+
+// BenchOpen opens snap as the current chat, as a fetch brings it. Call on
+// the UI thread.
+func (a *App) BenchOpen(snap *api.ThreadWithMessages) {
+	a.threadsReady = true
+	a.connected = true
+	a.sb.wsAsked = true
+	a.threads = []api.Thread{snap.Thread}
+	a.openThread(snap.Thread.ID)
+	ts := a.state(snap.Thread.ID)
+	a.setMessages(ts, snap, "fetch")
+}
+
+// BenchRails opens every activity rail as the timeline, as BenchScrollBy
+// meets them.
+var BenchRails bool
+
+// BenchScrollBy scrolls the current chat by dy points and returns its
+// offset, content height and viewport height.
+func (a *App) BenchScrollBy(dy float64) (offset, content, viewport float64) {
+	if BenchRails {
+		for _, st := range a.msgState().segs {
+			st.timeline = true
+		}
+	}
+	if ts := a.states[a.current]; ts != nil {
+		ts.list.ScrollBy(dy)
+		return ts.list.Metrics()
+	}
+	return 0, 0, 0
+}
