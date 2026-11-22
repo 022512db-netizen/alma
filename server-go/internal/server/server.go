@@ -758,7 +758,13 @@ func New(cfg Config) *Server {
 		if tr, ok := s.Threads.Turns.(*turns.Runner); ok && tr != nil {
 			tr.RememberOverhead = ths.RememberFixedOverhead // G4c: a step's remembered overhead
 			if turnprep.Enabled() { // G7c
-				tr.Prepare = func(p *nodebridge.TurnPrepareResponse) { turnprep.Check(s.prepReqs.Take(p.GoPrepare.ID), p) }
+				tr.Prepare = func(p *nodebridge.TurnPrepareResponse) {
+					q := s.prepReqs.Take(p.GoPrepare.ID)
+					if q != nil && q.Compact != nil { // the history section was read
+						q.Insert, q.InsertWhy = s.turnInsertOptions(p.ThreadID, q.RetryOf) // G7 step 4.2e
+					}
+					turnprep.Check(q, p)
+				}
 			}
 		}
 	}
@@ -1316,6 +1322,7 @@ func New(cfg Config) *Server {
 				s.analysis.RunSkills(ctx, raw, emit)
 			}
 		}
+		an.OnDone = s.turnAnalysesDone // G7 step 4.2c
 		s.Threads.Analyses = an
 	}
 	if s.Threads != nil && s.goTurns && s.turnTools != nil && turnkeys.FrameEnabled() { // request build R7b2

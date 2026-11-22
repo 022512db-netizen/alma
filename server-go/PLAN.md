@@ -17544,7 +17544,49 @@ Steps:
         /turn/begin 0 (Node still enters); the turn_prompt / turn_tools
         round-trips are not logged, ~370 GoPrepare checks in go, 0 in
         kill.
-      - Not started: groups 2–11 below (finalizeWindow … beginStream),
+      - **4.2c–f, selections, system cache, auto compact, context window,
+        insert options, max output request (done, adopted).**
+        4.2c (`turnprep/selections.go`): `usedMemories` from Go's answer
+        to the turn_analyses memory retrieval (the frame now carries the
+        prepareId; `[]` after a timeout), `effectiveSkillIds` from the
+        turn_prompt skills section, `effectiveToolKeys` from the
+        turn_tools keys answer (absent toolKeys = undefined, not auto;
+        hand-picked keys → `not built (tools chosen by hand)`), and the
+        finalize window's `selections` (postGenSelections) from those
+        three once all agree; perfOffsetMs / generationRequestedAt stay
+        Node's clock. `system cache`: buildSystemWithCacheControl in Go
+        (turns/promptcache.go, TestSystemCacheBytes) compared when Node
+        placed the markers (ALMA_NODE_TURN_PROMPT_CACHE=1: 4 agree).
+        4.2d (`turnprep/compact.go`, `server/turnprep_compact.go`):
+        resolveAutoCompactSettings over the settings row, and with
+        compaction on the window: withOverrides for a database provider
+        (capabilityOverrides over stored caps; ACP not built) through
+        effectiveContextWindow (128k fallback, >4M a typo, observed
+        rejections ×0.85 floored, never below acceptedAt, ≥ 8000).
+        4.2e (`turnprep/insert.go`): computeInsertOptions read when
+        turn_run arrives (retry: the retried row's parent / slot / depth;
+        else after the thread's activePath). 4.2f (`turnprep/maxout.go`):
+        TurnMaxOutputTokensRequest (effective provider type: opencode-go
+        by model format, kimi-coding-plan → anthropic; caps under the
+        effective type); "maxOutputTokens are Node's" when Node sent none.
+        Sabotage (insert depth `len(path)+1`): TestCtTurnPromptBody fails
+        with `mismatch insert options … at 76`.
+        Wide set (mac1, Node f4ce4802a = origin/main's mirrored code):
+        go×3 98/98 (~372 agree each for used memories / skill ids / tool
+        keys / selections / auto compact / context window / insert
+        options / max output request; not built: 2–3, no provider row or
+        tools chosen by hand), go-proxy 97+1 skip, kill 98, OWNER 98;
+        DISAGREES 0, VanishGuard 0, mismatch 0. Bridge: calls 344 /
+        go_call 1282 (go) vs 335 / 0 (kill), 3434 / 0 (OWNER); turn_run
+        ~271 everywhere; generate_response frames and /turn/begin 0.
+        vitest (go-turn-bridge + threadStateLedger) 156/156, tsc 146.
+        Node-mode recording twice is identical run to run; it differs
+        from the committed goldens where node mode differs by design
+        (no Go subagent tools, the activity tail) and in the loop
+        default: Node's is 10m since 179338172, Go's still 1m
+        (threads_b45, TestThreads2Loop fails in node mode) — not ported.
+      - Not started: turnContexts, modelSupportsReasoning / service tiers,
+        the three InGo flags, the Task template, beginStream,
         the Node /turn/tool shell, finish/finalize on Go's state, 4.3.
       What a Go-entered turn still needs from Node, from the code:
       - `begin` composes ~60 turn_run fields beyond the request G7
@@ -17556,8 +17598,8 @@ Steps:
         `selections` come from postGenSelections, which needs
         usedMemories / auto-selected skills and tools, so it follows
         that group),
-        `systemWithCache`, `usedMemories` / `effectiveSkillIds`,
-        `autoCompactSettings`, `contextWindow`, `insertOptions`,
+        ~~`systemWithCache`, `usedMemories` / `effectiveSkillIds`,
+        `autoCompactSettings`, `contextWindow`, `insertOptions`~~ (4.2c–e),
         `modelSupportsReasoning` / service tiers, `turnContexts`,
         `maxOutputTokensInGo`, `presendInGo`, `attemptCompletionInGo`,
         the Task setup template, and the start of the stream

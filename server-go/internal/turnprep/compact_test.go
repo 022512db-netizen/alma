@@ -1,0 +1,106 @@
+package turnprep
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+)
+
+func TestAutoCompactBytes(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{``, `{"enabled":true,"threshold":80,"keepRecentMessages":4}`},
+		{`{"chat":{}}`, `{"enabled":true,"threshold":80,"keepRecentMessages":4}`},
+		{`{"chat":{"autoCompact":[]}}`, `{"enabled":true,"threshold":80,"keepRecentMessages":4}`},
+		{`{"chat":{"autoCompact":{"enabled":false,"threshold":"9","keepRecentMessages":2.5,"summaryModel":"p:m"}}}`,
+			`{"enabled":false,"threshold":80,"keepRecentMessages":2.5,"summaryModel":"p:m"}`},
+		{`{"chat":{"autoCompact":{"enabled":1,"threshold":70,"summaryModel":null}}}`, `{"enabled":true,"threshold":70,"keepRecentMessages":4}`},
+	} {
+		var o *jsonx.Object
+		if c.in != "" {
+			o = parseObj(t, c.in)
+		}
+		if got := string(jsonx.Marshal(AutoCompact(o))); got != c.want {
+			t.Errorf("%s: got %s want %s", c.in, got, c.want)
+		}
+	}
+}
+
+func TestEffectiveContextWindow(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "context-limits.json"),
+		[]byte(`{"m1":{"rejectedAt":100000,"updatedAt":1},"m2":{"rejectedAt":100000,"acceptedAt":90000,"updatedAt":1},"m3":{"updatedAt":1},"m4":{"rejectedAt":1000}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	obs := ObservedLimits(dir)
+	for _, c := range []struct {
+		key      string
+		declared float64
+		want     float64
+	}{
+		{"x", 0, 128000}, {"x", 5_000_000, 128000}, {"x", 200000, 200000}, {"x", 4000, 8000},
+		{"m1", 200000, 85000}, {"m2", 200000, 90000}, {"m3", 200000, 200000}, {"m4", 200000, 8000},
+	} {
+		if got, ok := EffectiveContextWindow(obs, c.key, c.declared); !ok || got != c.want {
+			t.Errorf("%s %v: got %v want %v", c.key, c.declared, got, c.want)
+		}
+	}
+	if n := len(ObservedLimits(t.TempDir())); n != 0 {
+		t.Fatalf("missing file: %d", n)
+	}
+}
+
+func TestCheckAutoCompactAdopts(t *testing.T) {
+	w := 128000.0
+	q := &Request{Compact: &Compact{Settings: AutoCompact(nil), Window: &w}}
+	node := 128000.0
+	p := &nodebridge.TurnPrepareResponse{AutoCompactSettings: json.RawMessage(`{"enabled":true,"threshold":80,"keepRecentMessages":4}`), ContextWindow: &node}
+	for _, o := range checkAutoCompact(q, p) {
+		if !o.Agrees {
+			t.Fatalf("%s: %+v", o.Part, o)
+		}
+	}
+	node = 64000
+	p.ContextWindow = &node
+	if o := checkAutoCompact(q, p)[1]; o.Agrees || o.Diff == "" {
+		t.Fatalf("a differing window agreed: %+v", o)
+	}
+	off := &Request{Compact: &Compact{Settings: parseObj(t, `{"enabled":false,"threshold":80,"keepRecentMessages":4}`)}}
+	p = &nodebridge.TurnPrepareResponse{AutoCompactSettings: json.RawMessage(`{"enabled":false,"threshold":80,"keepRecentMessages":4}`)}
+	for _, o := range checkAutoCompact(off, p) {
+		if !o.Agrees {
+			t.Fatalf("off %s: %+v", o.Part, o)
+		}
+	}
+}
+
+func TestInsertOptionsBytes(t *testing.T) {
+	p, slot := "u1", "s1"
+	for _, c := range []struct {
+		got  *jsonx.Object
+		want string
+	}{
+		{RetryInsert(&p, nil, 3, "a1"), `{"parentId":"u1","slotId":"a1","depth":3,"appendToActivePath":true,"replaceAtMessageId":"a1"}`},
+		{RetryInsert(nil, &slot, 0, "a1"), `{"parentId":null,"slotId":"s1","depth":0,"appendToActivePath":true,"replaceAtMessageId":"a1"}`},
+		{AppendInsert(nil), `{"parentId":null,"slotId":null,"depth":0,"appendToActivePath":true}`},
+		{AppendInsert(parseObj(t, `{"activePath":["u0","a0","u1"]}`)), `{"parentId":"u1","slotId":null,"depth":3,"appendToActivePath":true}`},
+		{AppendInsert(parseObj(t, `{"activePath":"x"}`)), `{"parentId":null,"slotId":null,"depth":0,"appendToActivePath":true}`},
+	} {
+		if s := string(jsonx.Marshal(c.got)); s != c.want {
+			t.Errorf("got %s want %s", s, c.want)
+		}
+	}
+}
+
+func TestMaxOutRequestBytes(t *testing.T) {
+	c := 64000.0
+	if got := string(jsonx.Marshal(MaxOutRequest("m", "opencode-go", "anthropic", true, &c))); got != `{"modelId":"m","hasProvider":true,"providerType":"opencode-go","effectiveProviderType":"anthropic","overrideSet":true,"capsMaxOutputTokens":64000}` {
+		t.Fatal(got)
+	}
+	if got := string(jsonx.Marshal(MaxOutRequest("m", "openai", "openai", false, nil))); got != `{"modelId":"m","hasProvider":true,"providerType":"openai","effectiveProviderType":"openai","overrideSet":false}` {
+		t.Fatal(got)
+	}
+}

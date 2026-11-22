@@ -44,14 +44,16 @@ func TestG7cCheck(t *testing.T) {
 	chatty := 60000.0
 	p := &nodebridge.TurnPrepareResponse{ThreadID: "t", GoPrepare: &nodebridge.TurnGoPrepare{ID: "t:gp1"},
 		StreamTimeoutMs: 60000, ToolTimeoutMs: 600000, ChattyTimeoutMs: &chatty, OverflowDir: "/o",
-		HistoryInGo:         json.RawMessage(`{"messages":` + msgs + `,"readTools":[],"visionInput":null,"galleryCacheDir":"/g"}`),
-		SystemTailInGo:      &nodebridge.TurnSystemTail{QuickChat: true},
+		HistoryInGo:    json.RawMessage(`{"messages":` + msgs + `,"readTools":[],"visionInput":null,"galleryCacheDir":"/g"}`),
+		SystemTailInGo: &nodebridge.TurnSystemTail{QuickChat: true},
 		Tools: []nodebridge.TurnTool{{Name: "Bash", Builtin: "Bash", Native: &nodebridge.TurnNativeTool{Kind: "Bash", SafetyMode: "compact"}},
 			{Name: "Read", Builtin: "Read"}},
 		ProviderOptionsInGo: json.RawMessage(`{"modelId":"m","provider":{"type":"openai"},"reasoning":{"modelEffort":"low","threadEffort":null},"z":1}`)}
 	outs := Check(q, p)
 	for _, o := range outs {
-		if !o.Agrees {
+		// 4.2c on: the parts this request leaves out are not built (the log
+		// check below names the ones that must agree).
+		if !o.Agrees && o.Why == "" {
 			t.Fatalf("%s: %+v", o.Part, o)
 		}
 	}
@@ -82,6 +84,9 @@ func TestG7cCheck(t *testing.T) {
 	before := string(p.HistoryInGo)
 	outs = Check(q, p)
 	for _, o := range outs {
+		if o.Why != "" && strings.Contains("used memories|skill ids|tool keys|selections|auto compact|context window|insert options|max output request", o.Part) {
+			continue // 4.2c on: not in this request
+		}
 		if o.Agrees || o.Why != "" || o.Diff == "" {
 			t.Fatalf("%s: %+v", o.Part, o)
 		}

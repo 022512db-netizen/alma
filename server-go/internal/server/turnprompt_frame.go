@@ -134,6 +134,16 @@ func (s *Server) turnPromptHead(threadID string, in, out *jsonx.Object) {
 		return
 	}
 	s.turnPromptRequest(threadID, id, in) // G7c
+	ids, skillsWhy := turnprep.SkillsAnswer(out.Val("skills"))
+	var name func(string) string
+	if skillsWhy == "" && len(ids) > 0 {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		name = s.turnSkillNames(ctx)
+		cancel()
+	}
+	s.prepReqs.Update(id, func(q *turnprep.Request) {
+		q.SkillIDs, q.SkillsWhy, q.SkillName = ids, skillsWhy, name // G7 step 4.2c
+	})
 	if !in.Has("guide") {
 		s.prepHeads.Put(id, out.Clone())
 		return
@@ -260,6 +270,8 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 	}
 	mcp := turnprep.MCPDirectLimits(os.Getenv)
 	native, nativeWhy := s.turnNativeInputs(ctx, db, threadID, str("modelId"), h)
+	compact := s.turnCompactInputs(ctx, db, str("providerId"), str("modelId"))          // G7 step 4.2d
+	maxOut, maxOutWhy := s.turnMaxOutInputs(ctx, db, str("providerId"), str("modelId")) // G7 step 4.2f
 	s.prepReqs.Update(id, func(q *turnprep.Request) {
 		q.ThreadID = threadID
 		if err != nil {
@@ -272,6 +284,9 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 		q.Stream, q.StreamWhy = stream, streamWhy
 		q.MCPDirect = &mcp
 		q.Native, q.NativeWhy = native, nativeWhy
+		q.Compact = compact
+		q.RetryOf = str("retryOfMessageId")
+		q.MaxOut, q.MaxOutWhy = maxOut, maxOutWhy
 	})
 }
 
@@ -490,7 +505,41 @@ func (s *Server) turnToolsRequest(id string, in, out *jsonx.Object) {
 	if s.MCP != nil {
 		turnprep.MCPSafety.Update(s.MCP.View())
 	}
+	keys, auto, keysWhy := turnprep.KeysAnswer(out.Val("keys"), in.Val("toolKeys"))
 	s.prepReqs.Update(id, func(q *turnprep.Request) {
 		q.Tools, q.ToolsWhy = names, why
+		q.Keys, q.Auto, q.KeysWhy = keys, auto, keysWhy // G7 step 4.2c
 	})
+}
+
+// turnAnalysesDone (G7 step 4.2c) keeps Go's memory answer to a tagged
+// turn_analyses for the turn_run (usedMemories, the selections).
+func (s *Server) turnAnalysesDone(id, threadID string, out *jsonx.Object) {
+	if !turnprep.Enabled() {
+		return
+	}
+	mem, why := turnprep.MemoryAnswer(out.Val("memory"))
+	s.prepReqs.Update(id, func(q *turnprep.Request) {
+		q.ThreadID = threadID
+		q.Memories, q.MemoriesWhy = mem, why
+	})
+}
+
+// turnSkillNames is skillsManager.getSkillById(id)?.name over Go's skills
+// cache ("" when not found or not loaded).
+func (s *Server) turnSkillNames(ctx context.Context) func(id string) string {
+	names := map[string]string{}
+	if s.Skills != nil {
+		if inOrder, _, err := s.Skills.Cache(ctx); err == nil {
+			for _, sk := range inOrder {
+				id, _ := sk.Val("id").(string)
+				if n, ok := sk.Val("name").(string); ok {
+					if _, dup := names[id]; !dup {
+						names[id] = n
+					}
+				}
+			}
+		}
+	}
+	return func(id string) string { return names[id] }
 }

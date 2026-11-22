@@ -228,3 +228,8 @@ func openCodeGoModel(pr typedProvider, modelID string, fetch providerutils.Fetch
 	}
 	return openaicompat.New(openaicompat.Settings{Name: "opencode-go", BaseURL: base, APIKey: key, Fetch: f}).ChatModel(modelID), nil
 }
+
+// OpenCodeGoFormat is openCodeGoFormat for the prepare's shadow (G7 step 4.2f).
+func OpenCodeGoFormat(modelID, availableModels string) string {
+	return openCodeGoFormat(modelID, availableModels)
+}

@@ -68,6 +68,9 @@ type AnalysisRunner func(ctx context.Context, raw []byte, emit func(*jsonx.Objec
 // TurnAnalyses are the runners of turn_analyses' sections; a nil one is a fallback.
 type TurnAnalyses struct {
 	Tools, Memory, Skills AnalysisRunner
+	// OnDone (G7 step 4.2c), when set, gets each answer of a frame that
+	// names a prepareId before Node does (turnprep keeps it for the turn_run).
+	OnDone func(prepareID, threadID string, answers *jsonx.Object)
 }
 
 // analysisSection is one turn_analyses section: its broadcast, the progress
@@ -113,6 +116,9 @@ func (s *Service) onTurnAnalyses(msg []byte) {
 			// *jsonx.Object as {}: hand it the jsonx text.
 			return s.Broadcast(ctx, typ, json.RawMessage(jsonx.Marshal(data)), nil)
 		})
+		if id, _ := in.Val("prepareId").(string); id != "" && s.Analyses != nil && s.Analyses.OnDone != nil {
+			s.Analyses.OnDone(id, threadID, out)
+		}
 		frame := jsonx.NewObject()
 		frame.Set("type", "__alma_go")
 		frame.Set("op", "turn_analyses_done")

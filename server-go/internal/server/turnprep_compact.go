@@ -1,0 +1,241 @@
+package server
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/modelcaps"
+	"github.com/yetone/alma/server-go/internal/providers"
+	"github.com/yetone/alma/server-go/internal/turnprep"
+	"github.com/yetone/alma/server-go/internal/turns"
+)
+
+// turnCompactInputs (G7 step 4.2d) builds prepareTurnRequest's
+// autoCompactSettings and, with compaction on, its contextWindow:
+// resolveModelCapabilities for a database provider (the row's
+// capabilityOverrides over its stored capabilities,
+// getModelCapabilitiesWithOverrides) through effectiveContextWindow.
+func (s *Server) turnCompactInputs(ctx context.Context, db *sql.DB, providerID, modelID string) *turnprep.Compact {
+	c := &turnprep.Compact{}
+	var settings *jsonx.Object
+	var raw string
+	switch err := db.QueryRowContext(ctx, `SELECT settings_data FROM app_settings WHERE id = 'default'`).Scan(&raw); {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		c.SettingsWhy, c.WindowWhy = "settings row: "+err.Error(), "settings row"
+		return c
+	default:
+		v, err := jsonx.Parse([]byte(raw))
+		if err != nil {
+			c.SettingsWhy, c.WindowWhy = "settings row: bad JSON", "settings row"
+			return c
+		}
+		settings, _ = jsonx.AsObject(v)
+		if settings == nil && v != nil {
+			c.SettingsWhy, c.WindowWhy = "settings that are not an object", "settings row"
+			return c
+		}
+	}
+	c.Settings = turnprep.AutoCompact(settings)
+	if c.Settings.Val("enabled") != true {
+		return c // no window
+	}
+	switch {
+	case modelID == "":
+		c.WindowWhy = "no modelId"
+	case providerID == "":
+		c.WindowWhy = "no providerId"
+	case s.Caps == nil:
+		c.WindowWhy = "no capability table"
+	}
+	if c.WindowWhy != "" {
+		return c
+	}
+	row, err := providers.ByID(ctx, db, providerID)
+	if err != nil {
+		c.WindowWhy = "provider row: " + err.Error()
+		return c
+	}
+	if row == nil {
+		c.WindowWhy = "no provider row (a plugin or built-in provider)"
+		return c
+	}
+	pt, _ := row.Val("type").(string)
+	if strings.ToLower(jsonx.TrimJS(pt)) == "acp" {
+		c.WindowWhy = "an ACP provider"
+		return c
+	}
+	opts := jsonx.NewObject()
+	if models, ok := row.Val("availableModels").([]any); ok {
+		for _, m := range models {
+			mo, ok := jsonx.AsObject(m)
+			if !ok || mo.Val("id") != modelID {
+				continue
+			}
+			if mo.Has("capabilityOverrides") {
+				opts.Set("userCapabilities", mo.Val("capabilityOverrides"))
+			}
+			if auto, ok := jsonx.AsObject(mo.Val("capabilities")); ok && len(auto.Keys()) > 0 {
+				opts.Set("autoCapabilities", auto)
+			}
+			break
+		}
+	}
+	opts.Set("forApiResponse", false)
+	res, err := s.Caps.Run(ctx, true, []modelcaps.Op{{Fn: "withOverrides", ModelID: modelID, ProviderType: pt, Options: opts}})
+	if err != nil || len(res) != 1 {
+		c.WindowWhy = "capabilities: " + errString(err)
+		return c
+	}
+	caps, _ := jsonx.AsObject(res[0])
+	declared := 0.0
+	if caps != nil {
+		switch v := caps.Val("contextWindow").(type) {
+		case nil:
+		case float64:
+			declared = v
+		default:
+			c.WindowWhy = "a context window that is not a number"
+			return c
+		}
+	}
+	w, ok := turnprep.EffectiveContextWindow(turnprep.ObservedLimits(s.cfg.DataDir), modelID, declared)
+	if !ok {
+		c.WindowWhy = "an observed limit JavaScript reads otherwise"
+		return c
+	}
+	c.Window = &w
+	return c
+}
+
+func errString(err error) string {
+	if err == nil {
+		return "no result"
+	}
+	return err.Error()
+}
+
+// turnInsertOptions (G7 step 4.2e) is computeInsertOptions read when
+// turn_run arrives: the retried row's place, else after the thread's
+// active path.
+func (s *Server) turnInsertOptions(threadID, retryOf string) (*jsonx.Object, string) {
+	db := s.DB()
+	if db == nil {
+		return nil, "no database"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if retryOf != "" {
+		var parent, slot sql.NullString
+		var depth sql.NullFloat64
+		err := db.QueryRowContext(ctx, `SELECT parent_id, slot_id, depth FROM chat_messages WHERE id = ?`, retryOf).Scan(&parent, &slot, &depth)
+		if err != nil {
+			return nil, "retried row: " + err.Error()
+		}
+		if !depth.Valid {
+			return nil, "a retried row without a depth"
+		}
+		ns := func(v sql.NullString) *string {
+			if !v.Valid {
+				return nil
+			}
+			return &v.String
+		}
+		return turnprep.RetryInsert(ns(parent), ns(slot), depth.Float64, retryOf), ""
+	}
+	var meta sql.NullString
+	switch err := db.QueryRowContext(ctx, `SELECT metadata FROM chat_threads WHERE id = ?`, threadID).Scan(&meta); {
+	case errors.Is(err, sql.ErrNoRows):
+		return turnprep.AppendInsert(nil), ""
+	case err != nil:
+		return nil, "thread row: " + err.Error()
+	}
+	if !meta.Valid {
+		return turnprep.AppendInsert(nil), ""
+	}
+	v, err := jsonx.Parse([]byte(meta.String))
+	if err != nil {
+		return nil, "thread metadata: bad JSON"
+	}
+	return turnprep.AppendInsert(v), ""
+}
+
+// turnMaxOutInputs (G7 step 4.2f) is prepareTurnRequest's
+// TurnMaxOutputTokensRequest for a database provider: the effective provider
+// type (opencode-go's model format, kimi-coding-plan's anthropic) and
+// mergedModelCapabilities' maxOutputTokens.
+func (s *Server) turnMaxOutInputs(ctx context.Context, db *sql.DB, providerID, modelID string) (*jsonx.Object, string) {
+	switch {
+	case modelID == "":
+		return nil, "no modelId"
+	case providerID == "":
+		return nil, "no providerId"
+	case s.Caps == nil:
+		return nil, "no capability table"
+	}
+	row, err := providers.ByID(ctx, db, providerID)
+	if err != nil {
+		return nil, "provider row: " + err.Error()
+	}
+	if row == nil {
+		return nil, "no provider row (a plugin or built-in provider)"
+	}
+	pt, ok := row.Val("type").(string)
+	if !ok {
+		return nil, "a provider type that is not a string"
+	}
+	effective := pt
+	switch pt {
+	case "opencode-go":
+		effective = "custom"
+		if turns.OpenCodeGoFormat(modelID, string(jsonx.Marshal(row.Val("availableModels")))) == "anthropic" {
+			effective = "anthropic"
+		}
+	case "kimi-coding-plan":
+		effective = "anthropic"
+	}
+	opts := jsonx.NewObject()
+	overrideSet := false
+	if models, ok := row.Val("availableModels").([]any); ok {
+		for _, m := range models {
+			mo, ok := jsonx.AsObject(m)
+			if !ok || mo.Val("id") != modelID {
+				continue
+			}
+			if ov, ok := jsonx.AsObject(mo.Val("capabilityOverrides")); ok {
+				overrideSet = ov.Has("maxOutputTokens")
+			}
+			if mo.Has("capabilityOverrides") {
+				opts.Set("userCapabilities", mo.Val("capabilityOverrides"))
+			}
+			if auto, ok := jsonx.AsObject(mo.Val("capabilities")); ok && len(auto.Keys()) > 0 {
+				opts.Set("autoCapabilities", auto)
+			}
+			break
+		}
+	}
+	opts.Set("forApiResponse", false)
+	capsType := effective
+	if capsType == "" {
+		capsType = pt
+	}
+	res, err := s.Caps.Run(ctx, true, []modelcaps.Op{{Fn: "withOverrides", ModelID: modelID, ProviderType: capsType, Options: opts}})
+	if err != nil || len(res) != 1 {
+		return nil, "capabilities: " + errString(err)
+	}
+	var caps *float64
+	if c, ok := jsonx.AsObject(res[0]); ok {
+		switch v := c.Val("maxOutputTokens").(type) {
+		case nil:
+		case float64:
+			caps = &v
+		default:
+			return nil, "a maxOutputTokens that is not a number"
+		}
+	}
+	return turnprep.MaxOutRequest(modelID, pt, effective, overrideSet, caps), ""
+}

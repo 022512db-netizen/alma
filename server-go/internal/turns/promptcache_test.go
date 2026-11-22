@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/internal/turnprep"
 )
 
 func TestPromptCacheApplyCaching(t *testing.T) {
@@ -65,3 +66,13 @@ func TestPromptCacheSystem(t *testing.T) {
 }
 
 func jsonStr(v any) string { b, _ := json.Marshal(v); return string(b) }
+
+// G7 step 4.2c: Node's systemWithCache bytes (JSON.stringify, its key order).
+func TestSystemCacheBytes(t *testing.T) {
+	t.Setenv("ALMA_NO_OPENAI_CACHE_CONTROL", "")
+	got := string(turnprep.SystemCache("a <b> & c", "openai"))
+	want := `[{"role":"system","content":"a <b> & c","providerOptions":{"anthropic":{"cacheControl":{"type":"ephemeral"}},"openrouter":{"cacheControl":{"type":"ephemeral"}},"bedrock":{"cachePoint":{"type":"default"}},"openaiCompatible":{"cache_control":{"type":"ephemeral"}},"copilot":{"copilot_cache_control":{"type":"ephemeral"}}}}]`
+	if got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+}

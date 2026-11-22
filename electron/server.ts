@@ -20823,7 +20823,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
     private goTurnAnalyses(
         opts: GenerateChatResponseOptions | undefined,
         threadId: string,
-        sections: { tools?: unknown; memory?: unknown; skills?: unknown }
+        sections: { tools?: unknown; memory?: unknown; skills?: unknown },
+        prepareId?: string
     ): Promise<GoTurnAnalysesAnswer | null> | null {
         const ws = opts?.goRowWrites ? opts.sourceClient : undefined;
         if (!sections.tools && !sections.memory && !sections.skills) return null;
@@ -20844,7 +20845,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 },
             });
             try {
-                ws.send(JSON.stringify({ type: '__alma_go', op: 'turn_analyses', reqId, threadId, ...sections }));
+                ws.send(JSON.stringify({ type: '__alma_go', op: 'turn_analyses', reqId, threadId, ...sections, ...(prepareId ? { prepareId } : {}) }));
             } catch (err) {
                 console.warn('[GoTurnAnalyses] turn_analyses send failed:', err);
                 // Nothing was asked: every section falls back to Node.
@@ -25894,7 +25895,10 @@ ${memoryList}`;
                               : undefined,
                   }
                 : {};
-        const goAnalyses = this.goTurnAnalyses(opts, threadId, goSections);
+        // G7 step 4.2c: Go keeps its analyses' answers under the prepareId of the
+        // turn_prompt / turn_tools frames below (usedMemories, the selections).
+        const goPrepareId = `${threadId}:gp${++this.goRowSeq}`;
+        const goAnalyses = this.goTurnAnalyses(opts, threadId, goSections, goPrepareId);
         // A section Go ran: its result, or (timeout) nothing, Go having said so;
         // Go's fallback runs Node's own; no answer at all gives up as the cap does.
         const viaGo = <T,>(key: 'tools' | 'memory' | 'skills', capped: () => Promise<T>, timedOut: T, lost: () => T): Promise<T> | null => {
@@ -26064,7 +26068,6 @@ ${memoryList}`;
         // prompt body in one turn_prompt frame (each section as its /turn/*
         // route takes it); the guide waits for turn_tools when that frame has it.
         let goPrompt: GoTurnPromptAnswer | null = null;
-        const goPrepareId = `${threadId}:gp${++this.goRowSeq}`;
         // G7c: what this process changes in the messages after Go built its own.
         let goPrepareEdited = turn.goPrepareEdited ?? '';
         const promptSection = (sections: Record<string, unknown>, key: string, body: () => Record<string, unknown> | null) => {

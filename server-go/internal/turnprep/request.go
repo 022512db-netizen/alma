@@ -56,6 +56,27 @@ type Request struct {
 	Native         *NativeInputs
 	NativeWhy      string
 	NativeBorrowed []string
+	// G7 step 4.2c (selections.go): Go's usedMemories (MemoryAnswer), skill
+	// ids (SkillsAnswer, SkillName their names) and tool keys (KeysAnswer,
+	// Auto: the turn's toolKeys had "__auto__"), each or its why.
+	Memories    []any
+	MemoriesWhy string
+	SkillIDs    []string
+	SkillsWhy   string
+	SkillName   func(id string) string
+	Keys        []string
+	Auto        bool
+	KeysWhy     string
+	// Compact is autoCompactSettings and contextWindow (compact.go, 4.2d).
+	Compact *Compact
+	// RetryOf is the turn's retryOfMessageId; Insert its insertOptions,
+	// read at turn_run (insert.go, 4.2e).
+	RetryOf   string
+	Insert    *jsonx.Object
+	InsertWhy string
+	// MaxOut is maxOutputTokensInGo (maxout.go, 4.2f).
+	MaxOut    *jsonx.Object
+	MaxOutWhy string
 
 	at time.Time
 }
@@ -145,6 +166,16 @@ func Check(q *Request, p *nodebridge.TurnPrepareResponse) []Outcome {
 		outs = append(outs, o)
 	}
 	outs = append(outs, checkNative(q, p)...)
+	sel := []Outcome{checkMemories(q, p), checkSkillIDs(q, p), checkToolKeys(q, p)}
+	outs = append(outs, sel...)
+	if p.FinalizeWindow != nil {
+		outs = append(outs, checkSelections(q, p, sel))
+	}
+	outs = append(outs, checkAutoCompact(q, p)...)
+	outs = append(outs, checkInsert(q, p), checkMaxOut(q, p))
+	if o, ok := checkSystemCache(p); ok {
+		outs = append(outs, o)
+	}
 	for _, o := range outs {
 		o.log(p.ThreadID)
 	}

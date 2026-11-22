@@ -9,11 +9,15 @@ package turns
 // applies them at streamTurn's start (applyDeferredPromptCache).
 
 import (
+	"bytes"
+	"encoding/json"
 	"os"
 	"strings"
 
 	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/turnprep"
 )
 
 const PromptCacheEnv = "ALMA_GO_TURN_PROMPT_CACHE"
@@ -31,6 +35,29 @@ func PromptCacheChildEnv(env []string) []string {
 		out = append(out, PromptCacheEnv+"=1")
 	}
 	return out
+}
+
+// G7 step 4.2c: turnprep compares Node's systemWithCache with this one, as
+// JSON.stringify writes it: PROMPT_CACHE_PROVIDER_OPTIONS in its own key
+// order (ProviderOptions marshals sorted).
+func init() {
+	turnprep.SystemCache = func(systemPrompt, providerType string) []byte {
+		out := []any{}
+		for _, m := range buildSystemWithCacheControl(systemPrompt, providerType) {
+			po := jsjson.NewObject()
+			for _, e := range promptCacheProviderOptions() {
+				po.Set(e.provider, e.opts())
+			}
+			out = append(out, jsjson.Obj("role", m.Role, "content", m.Content, "providerOptions", po))
+		}
+		var b bytes.Buffer
+		enc := json.NewEncoder(&b)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(out); err != nil {
+			return nil
+		}
+		return bytes.TrimSuffix(b.Bytes(), []byte("\n"))
+	}
 }
 
 // cacheMessageLevel is MESSAGE_LEVEL_CACHE_PROVIDERS / MULTI_SYSTEM_PROVIDERS
