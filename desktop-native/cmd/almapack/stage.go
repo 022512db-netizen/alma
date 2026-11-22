@@ -63,6 +63,62 @@ func pruneWhisperVariants(nm string) {
 	}
 }
 
+// whisperSelectJS is node-whisper-linux-x64's entry when almapack adds the
+// AVX2 build: that one on CPUs that have AVX2, FMA and F16C, the prebuilt one
+// (generic x86-64) elsewhere. ALMA_WHISPER_GENERIC=1 forces the prebuilt.
+const whisperSelectJS = `// Added by almapack (cmd/almapack/stage.go, whisperAddFast).
+let fast = false;
+try {
+	const info = require('fs').readFileSync('/proc/cpuinfo', 'utf8');
+	fast = ['avx2', 'fma', 'f16c'].every(f => new RegExp('\\b' + f + '\\b').test(info));
+} catch {}
+if (process.env.ALMA_WHISPER_GENERIC === '1') fast = false;
+module.exports = require(fast ? './index-avx2.node' : './index-generic.node');
+`
+
+// whisperAddFast puts a faster whisper.node build next to the prebuilt
+// linux/x64 one: ALMA_WHISPER_BINARY, from
+// scripts/build-whisper-node-linux.sh. The prebuilt runs whisper.cpp on one
+// thread, so a short dictation took half a minute and a long one minutes
+// (Discord: tangcuyu); the AVX2 build with ggml's thread pool is 5-7x
+// faster. The package's main becomes whisperSelectJS.
+func (p *packer) whisperAddFast(nm string) error {
+	bin := os.Getenv("ALMA_WHISPER_BINARY")
+	if bin == "" {
+		return nil
+	}
+	if p.goos != "linux" || p.goarch != "amd64" {
+		logf("ALMA_WHISPER_BINARY ignored: it is for linux/amd64, not %s/%s", p.goos, p.goarch)
+		return nil
+	}
+	dir := filepath.Join(nm, filepath.FromSlash(p.whisperPlatformPkg()))
+	pjPath := filepath.Join(dir, "package.json")
+	b, err := os.ReadFile(pjPath)
+	if err != nil {
+		return fmt.Errorf("whisper AVX2 build: %w", err)
+	}
+	var pj map[string]any
+	if err := json.Unmarshal(b, &pj); err != nil {
+		return fmt.Errorf("whisper AVX2 build: %s: %w", pjPath, err)
+	}
+	if pj["main"] != "index.node" {
+		return fmt.Errorf("whisper AVX2 build: %s's main is %v, not index.node", pjPath, pj["main"])
+	}
+	if err := os.Rename(filepath.Join(dir, "index.node"), filepath.Join(dir, "index-generic.node")); err != nil {
+		return err
+	}
+	if err := copyFile(bin, filepath.Join(dir, "index-avx2.node"), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "select.js"), []byte(whisperSelectJS), 0o644); err != nil {
+		return err
+	}
+	pj["main"] = "select.js"
+	out, _ := json.MarshalIndent(pj, "", "  ")
+	logf("whisper.node: added the AVX2 build %s", bin)
+	return os.WriteFile(pjPath, append(out, '\n'), 0o644)
+}
+
 // ensureServer makes sure the repo has its headless server bundle.
 func (p *packer) ensureServer() error {
 	if patched, err := p.x4PatchedServer(); patched || err != nil { // x4_serverpatch.go
@@ -294,6 +350,9 @@ func (p *packer) stage() error {
 	}
 	os.Remove(filepath.Join(lib, "package.json"))
 	pruneWhisperVariants(filepath.Join(lib, "node_modules"))
+	if err := p.whisperAddFast(filepath.Join(lib, "node_modules")); err != nil {
+		return err
+	}
 	if err := ptyHelpersExecutable(filepath.Join(lib, "node_modules")); err != nil {
 		return err
 	}
@@ -308,6 +367,12 @@ func (p *packer) stage() error {
 		}
 		if err := command(lib, nil, node, "-e", whisperCheck); err != nil {
 			return fmt.Errorf("%s does not load under the bundled Node: %w", whisperPkg, err)
+		}
+		if os.Getenv("ALMA_WHISPER_BINARY") != "" && p.goos == "linux" && p.goarch == "amd64" {
+			// whisperAddFast: the prebuilt build stays the one CPUs without AVX2 load.
+			if err := command(lib, []string{"ALMA_WHISPER_GENERIC=1"}, node, "-e", whisperCheck); err != nil {
+				return fmt.Errorf("%s's prebuilt build does not load: %w", whisperPkg, err)
+			}
 		}
 	} else {
 		logf("Not checking the natives load: %s/%s does not run here", p.goos, p.goarch)

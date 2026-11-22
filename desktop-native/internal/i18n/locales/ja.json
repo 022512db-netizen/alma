@@ -3143,6 +3143,7 @@
         "processing": "音声を処理中...",
         "modelNotDownloaded": "音声モデルがダウンロードされていません。設定 > 音声 でダウンロードしてください。",
         "noAudioData": "音声データがキャプチャされませんでした",
+        "transcribeTimeout": "文字起こしに時間がかかりすぎたため停止しました",
         "microphoneDenied": "マイクへのアクセスが拒否されました。システム設定 > プライバシーとセキュリティ > マイク で有効にしてください。",
         "microphonePermissionRequired": "音声入力にはマイクの許可が必要です。"
     },

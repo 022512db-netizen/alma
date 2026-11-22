@@ -2,18 +2,24 @@ package app
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
 // Transcription. Electron runs Whisper in its main process
@@ -66,7 +72,7 @@ async function handle(r) {
 		const wav = Buffer.from(r.wav, 'base64');
 		const pcm = wav.subarray(44);
 		const ab = pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength);
-		const { promise } = ctx.transcribeData(ab, { language: r.language === 'auto' ? undefined : r.language, maxThreads: 4 });
+		const { promise } = ctx.transcribeData(ab, { language: r.language === 'auto' ? undefined : r.language, maxThreads: r.threads || 4 });
 		const res = await promise;
 		return res.isAborted ? '' : ((res.result || '').trim());
 	}
@@ -96,6 +102,60 @@ type spNodeWhisper struct {
 	nextID int
 }
 
+// spThreads is whisper's thread count: whisper.cpp's encoder scales with
+// cores (a 7 s clip on base: 8.7 s at 4 threads, 3.8 s at 16 on Linux),
+// and a few are left for the app.
+func spThreads() int {
+	return max(1, min(runtime.NumCPU()-2, 8))
+}
+
+// spTranscribeTimeout bounds one transcription by the audio's length, so a
+// helper that is stuck or far too slow (Discord: tangcuyu, a Linux build
+// taking minutes) ends in an error instead of a spinner that never stops.
+func spTranscribeTimeout(wav []byte) time.Duration {
+	secs := time.Duration(max(0, len(wav)-44)/(spWhisperRate*2)) * time.Second
+	return 2*time.Minute + 6*secs
+}
+
+// spErrTimeout is the message when a transcription ran past its deadline.
+func spErrTimeout() error {
+	return errors.New(i18n.T("speech.transcribeTimeout", "Transcription took too long and was stopped"))
+}
+
+// spLogWriter sends the helper's stderr (whisper.cpp's and Node's own
+// messages) to native.log, a line at a time.
+type spLogWriter struct {
+	buf []byte
+	out func(string) // tests; log.Printf otherwise
+}
+
+func (l *spLogWriter) emit(s string) {
+	if l.out != nil {
+		l.out(s)
+		return
+	}
+	log.Printf("whisper: %s", s)
+}
+
+func (l *spLogWriter) Write(p []byte) (int, error) {
+	l.buf = append(l.buf, p...)
+	for {
+		i := bytes.IndexByte(l.buf, '\n')
+		if i < 0 {
+			break
+		}
+		if line := strings.TrimRight(string(l.buf[:i]), "\r"); line != "" {
+			l.emit(line)
+		}
+		l.buf = l.buf[i+1:]
+	}
+	if len(l.buf) > 4096 {
+		l.emit(string(l.buf))
+		l.buf = l.buf[:0]
+	}
+	return len(p), nil
+}
+
 func (w *spNodeWhisper) start() error {
 	if w.cmd != nil {
 		return nil
@@ -107,6 +167,7 @@ func (w *spNodeWhisper) start() error {
 	cmd := exec.CommandContext(w.ctx, node, "-e", spHelperJS)
 	cmd.Env = append(os.Environ(), "ALMA_WHISPER_MODULE="+module)
 	gd1HideConsole(cmd) // the bundled Node is a console program: no window for it
+	cmd.Stderr = &spLogWriter{}
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return err
@@ -135,11 +196,23 @@ func (w *spNodeWhisper) stop() {
 	w.cmd, w.stdin, w.stdout = nil, nil, nil
 }
 
-func (w *spNodeWhisper) call(req map[string]any) (json.RawMessage, error) {
+func (w *spNodeWhisper) call(req map[string]any, timeout time.Duration) (json.RawMessage, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if err := w.start(); err != nil {
 		return nil, err
+	}
+	var timedOut atomic.Bool
+	if timeout > 0 {
+		// Killing the helper ends the read below; the next request starts
+		// another.
+		proc, kind := w.cmd.Process, req["type"]
+		t := time.AfterFunc(timeout, func() {
+			log.Printf("whisper: %v request ran past %v; stopping the helper", kind, timeout)
+			timedOut.Store(true)
+			_ = proc.Kill()
+		})
+		defer t.Stop()
 	}
 	w.nextID++
 	req["id"] = w.nextID
@@ -152,6 +225,9 @@ func (w *spNodeWhisper) call(req map[string]any) (json.RawMessage, error) {
 		line, err := w.stdout.ReadString('\n')
 		if err != nil {
 			w.stop()
+			if timedOut.Load() {
+				return nil, spErrTimeout()
+			}
 			return nil, fmt.Errorf("whisper worker exited")
 		}
 		s, ok := strings.CutPrefix(line, spMarker)
@@ -178,12 +254,12 @@ func (w *spNodeWhisper) call(req map[string]any) (json.RawMessage, error) {
 }
 
 func (w *spNodeWhisper) Init(path string) error {
-	_, err := w.call(map[string]any{"type": "init", "filePath": path})
+	_, err := w.call(map[string]any{"type": "init", "filePath": path}, 0)
 	return err
 }
 
 func (w *spNodeWhisper) Transcribe(wav []byte, language string) (string, error) {
-	v, err := w.call(map[string]any{"type": "transcribe", "wav": base64.StdEncoding.EncodeToString(wav), "language": language})
+	v, err := w.call(map[string]any{"type": "transcribe", "wav": base64.StdEncoding.EncodeToString(wav), "language": language, "threads": spThreads()}, spTranscribeTimeout(wav))
 	if err != nil {
 		return "", err
 	}

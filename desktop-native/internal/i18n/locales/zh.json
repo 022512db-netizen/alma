@@ -3252,6 +3252,7 @@
         "processing": "正在处理语音...",
         "modelNotDownloaded": "语音模型未下载，请前往 设置 > 语音 下载。",
         "noAudioData": "未捕获到音频数据",
+        "transcribeTimeout": "转写耗时过长，已停止",
         "microphoneDenied": "麦克风访问被拒绝，请在 系统设置 > 隐私与安全性 > 麦克风 中启用。",
         "microphonePermissionRequired": "语音输入需要麦克风权限。"
     },

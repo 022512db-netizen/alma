@@ -3254,6 +3254,7 @@
         "processing": "Processing speech...",
         "modelNotDownloaded": "Speech model not downloaded. Go to Settings > Speech to download.",
         "noAudioData": "No audio data captured",
+        "transcribeTimeout": "Transcription took too long and was stopped",
         "microphoneDenied": "Microphone access denied. Please enable in System Settings > Privacy & Security > Microphone.",
         "microphonePermissionRequired": "Microphone permission is required for voice input."
     },
