@@ -16588,12 +16588,75 @@ row Go could not index). Split as asked: G5a (title, index), G5b
   threads-rt `notify` op with them (desktop toast and at-desk check stay in
   Electron), and a later step moves `mobilePush.notify` once Go holds the
   relay socket; the contract test sends to a fake relay endpoint only.
-- **G5c memory / suggestions / end resources / skills / didReceive hook**:
-  each is an LLM pipeline (summarizeAndStoreMemories with embeddings and
-  the memory store, generateSuggestionsWithToolModel, extractEndResources,
-  analyzeAndExtractSkill with the skill writer) or a plugin hook, with no Go
-  counterpart; each needs its own port and mockllm goldens. They stay in
-  Node's finalizeTurn under `ALMA_NODE_GEN_FINALIZE`'s scope until then.
+- **G5c**: suggestions, end resources and the didReceive hook are Go's
+  now (below); memory and skill extraction are still Node's.
+
+### G5c: after-turn pipelines run by Go (2026-11-22, Node 73e2da51f)
+
+Protocol (go-bridge(turn-finish)): a Go turn's outcome lists what Go
+offers (`afterTurnByGo`); finalizeTurn's `afterTurnInGo(step)` marks a
+step due where it would have started it, and `/turn/finish` answers
+`afterTurn {messageId, steps}`. Go (`internal/turns/afterturn.go` →
+`internal/afterturn`) starts the offered+due steps once the finish
+answers without `aborted`, and logs `[turn-finish] thread T: <steps> run
+in Go`. Kill switch: `ALMA_NODE_GEN_FINALIZE=1` (or OWNER / REGISTRY):
+nothing is offered and finalizeTurn runs every step itself.
+
+Fallbacks: a step Go's port cannot run goes to Node before anything is
+sent (threads-rt `after-turn-node` → `runTurnSuggestions` /
+`runTurnEndResources`; log `[after-turn] message M: <step> to Node
+(why)`); a result Go cannot write the way Node does goes over
+`after-turn-write` (`{patch}` or `{mergeEndResources}`; log `written by
+Node`). The write (`threadshttp.UpdateMessageMetadata[With]`) is
+updateMessageMetadata's spread merge + updated_at in one transaction,
+then the enriched re-read, time clues for a user participation, and
+`message_updated`; Node writes rows with lone surrogates, image-like
+messages, odd metadata/usage shapes.
+
+- **G5c-1 suggestions** (`afterturn/suggestions.go`):
+  `chat.autoSuggestions.enabled ?? true`, then
+  generateSuggestionsWithToolModel byte for byte (prompts, UTF-16 length
+  and tail, `{[\s\S]*}` match, sanitize: JS whitespace, toLowerCase with
+  final sigma, \p{P}\p{S} normalization, looksLikeCode). Node: a lone
+  surrogate in the message or the tail cut, odd part shapes. Known
+  divergence: a model answer escaping a lone surrogate parses to U+FFFD.
+  Golden `afterturn-suggestions-g5.golden.txt` (fenced JSON with mixed
+  items → 2 written; one grounded item → nothing written).
+- **G5c-2 end resources** (`afterturn/endresources.go`):
+  `chat.endResources.enabled ?? true`, the thread's (artifact) workspace
+  path, extractEndResources (tool hints, Bash 200-unit cut, prompts with
+  MAX 8 / 2000 / 30, path trim/expandHome/resolve/exists/dedupe) and
+  mergeEndResources against the stored list in the write's transaction.
+  Node: a relative workspace path, Windows, a stored endResources that is
+  null / not an array / has a non-resource entry. Golden
+  `afterturn-endresources-g5.golden.txt` (existing file kept once with
+  its trimmed description; missing path and duplicate dropped).
+- **G5c-5 didReceive**: offered only while G1's enabled-plugin set is
+  known and empty (`plugins.ReadSet(...).Empty()`, not under
+  `ALMA_NODE_GEN_PLUGIN_SET=1`): no listener can exist, so Node skips
+  resolveModelCapabilities + `pluginHooks.trigger` and Go has nothing to
+  run. With any plugin enabled the hook stays in Node's finalizeTurn.
+- **G5c-3 memory, G5c-4 skill extraction: not ported.**
+  summarizeAndStoreMemories needs the embedding provider, the memory
+  store's vector search, the LLM dedup/judgment passes, the `alma people
+  append` exec and cleanupTemporaryMemories, and always stamps
+  `memoryExtracted`; analyzeAndExtractSkill writes skills to disk. Each is
+  its own port with mockllm + fake-embedding goldens; both stay in Node's
+  finalizeTurn.
+- Known Node bug (recorded, not fixed): the retry check treats any
+  HTTP-status-like number in an error message as retryable.
+- Bridge trace (`ALMA_GO_BRIDGE_TRACE=1`, the three G5c tests
+  TestCtAfterTurnSuggestionsG5 / TestCtAfterTurnEndResourcesG5 /
+  TestCtTitleCompletionG5): kill switch 20 `go_call`s, go mode 16; go
+  mode logs `didReceive, suggestions, endResources run in Go` for every
+  turn, with 0 `after-turn-node` and 0 `after-turn-write` calls. Wide
+  set (Gen|Turn|Steer|Goal|Cron|Retry|Stop|Supersede|Delete|BgResume|
+  ToolContext|Lifecycle|Search|Task|Subagent|Title|AfterTurn, WSL): go
+  ×3 92/92 (1236 / 1236 / 1234 `go_call`s, ~307 turns ending `... run in
+  Go`), kill 1440, owner and go-proxy 0; no DISAGREES, no after-turn
+  fallbacks.
+- The two G5c tests turn memory off for their turns: a reply saved as a
+  memory there is retrieved by TestCtTurnAnalyses later in a wide run.
 
 ## G4: trace, steering and compact (2026-11-22, Node 193c8577f)
 

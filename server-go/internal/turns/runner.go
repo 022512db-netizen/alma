@@ -107,6 +107,10 @@ type Runner struct {
 	// completion-pass title in Go (the Go title service's
 	// ScheduleCompletionTitle, its fallback asked of Node).
 	Title func() func(ctx context.Context, threadID string)
+	// AfterTurn (G5c, afterturn.go), when set, is the after-turn steps Go
+	// offers a turn and how it runs the due ones for a stored message
+	// (internal/afterturn.Service).
+	AfterTurn AfterTurnHost
 	// OnEnd (B24) runs when a turn's runner returns, after TurnFinish.
 	OnEnd func(threadID, turnID string)
 	// SteerQueue (B28), when set, is the registry's steering queue for a
@@ -870,6 +874,8 @@ func (t *turn) run() {
 		outcome.ArchiveByGo = t.r.archiver() != nil
 		// G5a (title.go).
 		outcome.TitleByGo = t.r.titler() != nil
+		// G5c (afterturn.go).
+		outcome.AfterTurnByGo = t.r.afterTurnSteps()
 		// Lifecycle slice D2 (endstate.go).
 		outcome.EndStateByGo = t.endStateByGo()
 		// Lifecycle slice D3 (endstate.go).
@@ -909,6 +915,7 @@ func (t *turn) run() {
 	t.finishUsageRecord(outcome, resp, err)
 	t.finishArchive(outcome, resp, err)
 	t.finishTitle(outcome, resp, err)
+	t.finishAfterTurn(outcome, resp, err)
 	switch {
 	case err != nil:
 		log.Printf("[turns] go turn %s: finish failed: %v", p.TurnID, err)

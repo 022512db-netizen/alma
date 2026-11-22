@@ -441,6 +441,8 @@ interface BridgedTurn {
     controller: AbortController;
     /** G5a: finalizeTurn left the completion-pass title to Go (the finish answers titleDue). */
     titleDue?: boolean;
+    /** G5c: the after-turn steps finalizeTurn left to Go (the finish answers afterTurn). */
+    afterTurnDue?: { messageId: string; steps: string[] };
     aborted: boolean;
     approvalDecisions: Map<string, Record<string, unknown>>;
     /** Date.now() - performance.now() at prepare: converts Go's epoch timestamps into finalizeTurn's performance.now() base. */
@@ -920,6 +922,9 @@ export function deserializeOutcome(raw: Record<string, unknown>, perfOffsetMs: n
         ...(raw.usageRecordByGo === true ? { usageRecordByGo: true } : {}),
         ...(raw.archiveByGo === true ? { archiveByGo: true } : {}),
         ...(raw.titleByGo === true ? { titleByGo: { due: false } } : {}),
+        ...(Array.isArray(raw.afterTurnByGo)
+            ? { afterTurnByGo: { offered: raw.afterTurnByGo.filter((s): s is string => typeof s === 'string'), due: [] } }
+            : {}),
         ...(raw.finalizeByGo && typeof raw.finalizeByGo === 'object'
             ? { finalizeByGo: { written: (raw.finalizeByGo as Record<string, unknown>).written === true } }
             : {}),
@@ -1982,6 +1987,9 @@ export class GoTurnBridge {
             // G5a: every answer after finalizeTurn ran (an adopted or retried turn's too).
             if (bt.titleDue && isRecord(answer.body)) answer.body.titleDue = true;
             bt.titleDue = false;
+            // G5c: likewise.
+            if (bt.afterTurnDue && isRecord(answer.body)) answer.body.afterTurn = bt.afterTurnDue;
+            bt.afterTurnDue = undefined;
             return answer;
         } finally {
             // A stop the finalize window deferred lands now, as one just after the finish
@@ -2178,6 +2186,9 @@ export class GoTurnBridge {
             }
             // G5a: scheduled before anything finalize threw after it, as Node's call was.
             if (outcome.titleByGo?.due) bt.titleDue = true;
+            // G5c: likewise (the steps finalizeTurn reached before any throw).
+            const after = outcome.afterTurnByGo;
+            if (after?.messageId && after.due.length) bt.afterTurnDue = { messageId: after.messageId, steps: [...after.due] };
             // A turn another generation took over, or a finalize that threw: Node
             // broadcasts what it built, where finalizeTurn would have.
             if (endDeferred) completion = outcome.completedByGo;

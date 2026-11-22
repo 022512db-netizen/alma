@@ -28,6 +28,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/acphost"
 	"github.com/yetone/alma/server-go/internal/activity"
+	"github.com/yetone/alma/server-go/internal/afterturn"
 	"github.com/yetone/alma/server-go/internal/agents"
 	"github.com/yetone/alma/server-go/internal/attachments"
 	"github.com/yetone/alma/server-go/internal/browserrelay"
@@ -218,6 +219,7 @@ type Server struct {
 	taskMirror *tasks.Mirror        // taskManager's records, pushed by Node (tasks.MirrorPath); read once Ready
 	analysis   *toolanalysis.Bridge // the turns' auto tool selection (toolanalysis.NodeBridgePath)
 	titles     *threadshttp.Service // go-bridge(title): threadshttp.TitleSchedulePath
+	afterTurn  *afterturn.Service   // G5c: a Go turn's after-turn pipelines
 	slugs      *threadshttp.Service // turn begin S1: threadshttp.SlugPath
 	snapshots  bool                 // turn begin S2: threadshttp.SnapshotPath
 	worktrees  *threadshttp.Service // turn begin S3: threadshttp.WorktreePath
@@ -592,6 +594,9 @@ func New(cfg Config) *Server {
 				}
 			}
 		}
+		// G5c: a Go turn's after-turn pipelines (s.afterTurn, set with the
+		// threads service further down).
+		tr.AfterTurn = afterTurnHost{s}
 		s.Threads.Turns = tr
 		if s.goTurns && hasEnv(cfg.Child.Env, subagentEnv) {
 			s.subagents = tr
@@ -672,6 +677,23 @@ func New(cfg Config) *Server {
 	if threadshttp.TitleEnabled() && s.Registry.Enabled(threadshttp.GroupTitle) {
 		ths.Titles = &threadshttp.Titles{Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}}
 		s.titles = ths
+	}
+	s.afterTurn = &afterturn.Service{
+		DB:        s.DB,
+		Gen:       &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}},
+		Write:     ths.UpdateMessageMetadata,
+		WriteWith: ths.UpdateMessageMetadataWith,
+		Node:      s.Bridge.ThreadsRT,
+	}
+	// G5c: didReceive is Go's (nothing to run) only while Go reads the
+	// enabled-plugin set as empty (G1).
+	if !plugins.SetKill() {
+		s.afterTurn.NoPlugins = func() bool {
+			dir, ok := pluginspath.Dir()
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			return ok && plugins.ReadSet(ctx, s.DB(), dir).Empty()
+		}
 	}
 	if threadshttp.GoalEnabled() && s.Registry.Enabled(threadshttp.GroupGoal) {
 		ths.Goals = &threadshttp.Goals{Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}, NodeLong: s.Bridge.ThreadsRTLong}
@@ -1967,4 +1989,22 @@ func autoWorktree(ctx context.Context, db *sql.DB, workspaceID string) (*threads
 		return nil, err
 	}
 	return &threadshttp.AutoWorktree{Workspace: aw.Workspace, ID: aw.ID, Path: aw.Path, Branch: aw.Branch, ParentName: aw.ParentName}, nil
+}
+
+// afterTurnHost is turns.AfterTurnHost over s.afterTurn, which is built
+// after the turn runner.
+type afterTurnHost struct{ s *Server }
+
+func (h afterTurnHost) Steps() []string {
+	if h.s.afterTurn == nil {
+		return nil
+	}
+	return h.s.afterTurn.Steps()
+}
+
+func (h afterTurnHost) Run(threadID, messageID string, steps []string) {
+	if h.s.afterTurn != nil {
+		h.s.openDB()
+		h.s.afterTurn.Run(threadID, messageID, steps)
+	}
 }

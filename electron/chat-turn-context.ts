@@ -397,6 +397,13 @@ export interface StreamTurnOutcome {
      */
     titleByGo?: { due: boolean };
     /**
+     * G5c: finalizeTurn's after-turn pipelines the Go turn runs itself
+     * (server-go/internal/afterturn): `offered` is what Go said it runs;
+     * finalizeTurn pushes a step on `due` where it would have started it, and
+     * the finish answers `afterTurn` with them and the message they belong to.
+     */
+    afterTurnByGo?: { offered: string[]; due: string[]; messageId?: string };
+    /**
      * go-bridge(turn-trace): the Go turn finalized its own trace op
      * (server-go/internal/turns/trace.go) and computed turnEndReason (the last
      * step's rawFinishReason, else the trace's live reason; turnEndReasonTraced

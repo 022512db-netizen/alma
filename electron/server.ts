@@ -18886,6 +18886,49 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     // G5a: a Go turn's completion-pass title Go's title code
                     // cannot run (its fallback): Node's own scheduler, on the
                     // rows finalizeTurn would have read.
+                    // G5c: an after-turn step of a Go turn that Go's port
+                    // cannot run (nothing was sent): Node's own, as
+                    // finalizeTurn would have started it.
+                    case 'after-turn-node': {
+                        const messageId = typeof b.messageId === 'string' ? b.messageId : '';
+                        if (!messageId) return res.json({ ok: false });
+                        const settingsRow = databaseService.getSettings();
+                        const parsedSettings = settingsRow ? JSON.parse(settingsRow.settingsData) : null;
+                        switch (b.step) {
+                            case 'suggestions':
+                                this.runTurnSuggestions(messageId, parsedSettings);
+                                return res.json({ ok: true });
+                            case 'endResources':
+                                this.runTurnEndResources(threadId, messageId, parsedSettings);
+                                return res.json({ ok: true });
+                        }
+                        return res.json({ ok: false });
+                    }
+                    // G5c: an after-turn result Go computed but cannot write
+                    // the way Node does (a row extractAndPersistImages or the
+                    // renderer slim could rewrite): updateMessageMetadata and
+                    // message_updated here.
+                    case 'after-turn-write': {
+                        const messageId = typeof b.messageId === 'string' ? b.messageId : '';
+                        let patch = asRecord(b.patch);
+                        // endResources: merged with the stored list here, as
+                        // finalizeTurn's .then did.
+                        if (messageId && Array.isArray(b.mergeEndResources)) {
+                            try {
+                                const currentResources = databaseService.getMessageById(messageId)?.metadata?.endResources;
+                                patch = { endResources: mergeEndResources(currentResources, b.mergeEndResources as Parameters<typeof mergeEndResources>[1]) };
+                            } catch (err) {
+                                console.error('[EndResources] Background extraction failed:', err);
+                                return res.json({ ok: false, written: false });
+                            }
+                        }
+                        const updatedMsg = messageId ? databaseService.updateMessageMetadata(messageId, patch as Parameters<typeof databaseService.updateMessageMetadata>[1]) : undefined;
+                        if (updatedMsg) {
+                            const updatedMsgForBroadcast = this.extractAndPersistImages(updatedMsg);
+                            this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMsgForBroadcast));
+                        }
+                        return res.json({ ok: true, written: !!updatedMsg });
+                    }
                     case 'title-node': {
                         const messages = databaseService.getMessagesByThreadId(threadId).map(m => m.message);
                         this.scheduleThreadTitleGenerationInNode(threadId, messages);
@@ -27078,6 +27121,78 @@ ${memoryList}`;
         return selections;
     }
 
+    /**
+     * finalizeTurn's quick reply suggestions (the tool model reads the reply),
+     * written to metadata.suggestions and broadcast. G5c: a Go turn's run is
+     * Go's (server-go/internal/afterturn/suggestions.go); Go hands one back
+     * over threads-rt `after-turn-node` when its port cannot make the call.
+     */
+    private runTurnSuggestions(postGenerationMessageId: string, parsedSettings: any): void {
+        const autoSuggestionsEnabled = parsedSettings?.chat?.autoSuggestions?.enabled ?? true;
+
+        if (autoSuggestionsEnabled) {
+            const assistantMessage = databaseService.getMessageById(postGenerationMessageId);
+            if (assistantMessage) {
+                generateSuggestionsWithToolModel(assistantMessage.message)
+                    .then(suggestions => {
+                        if (suggestions.length > 0) {
+                            // Update message metadata with suggestions
+                            const updatedMsg = databaseService.updateMessageMetadata(postGenerationMessageId, { suggestions });
+                            if (updatedMsg) {
+                                const updatedMsgForBroadcast = this.extractAndPersistImages(updatedMsg);
+                                this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMsgForBroadcast));
+                                console.log(`[Suggestions] Generated ${suggestions.length} suggestions for message ${postGenerationMessageId}`);
+                            }
+                        }
+                    })
+                    .catch(err => {
+                        console.error('[Suggestions] Failed to generate suggestions:', err);
+                    });
+            }
+        }
+    }
+
+    /**
+     * finalizeTurn's end resources: the tool model picks the turn's
+     * deliverables, merged into metadata.endResources and broadcast. G5c: a Go
+     * turn's run is Go's (server-go/internal/afterturn/endresources.go); Go
+     * hands one back over threads-rt `after-turn-node` when its port cannot
+     * make the call.
+     */
+    private runTurnEndResources(threadId: string, postGenerationMessageId: string, parsedSettings: any): void {
+        const endResourcesEnabled = parsedSettings?.chat?.endResources?.enabled ?? true;
+        if (endResourcesEnabled) {
+            const assistantMessageForResources = databaseService.getMessageById(postGenerationMessageId);
+            if (assistantMessageForResources) {
+                // Resolve workspace path for this thread (matches the resolution used during tool execution)
+                const threadForWorkspace = databaseService.getThreadById(threadId);
+                let resourceWorkspacePath: string | null = null;
+                if (threadForWorkspace?.enableArtifacts && threadForWorkspace?.artifactWorkspaceId) {
+                    resourceWorkspacePath = databaseService.getWorkspaceById(threadForWorkspace.artifactWorkspaceId)?.path ?? null;
+                } else if (threadForWorkspace?.workspaceId) {
+                    resourceWorkspacePath = databaseService.getWorkspaceById(threadForWorkspace.workspaceId)?.path ?? null;
+                }
+    
+                extractEndResources(assistantMessageForResources.message, resourceWorkspacePath)
+                    .then(resources => {
+                        if (resources.length === 0) return;
+                        const currentResources = databaseService.getMessageById(postGenerationMessageId)?.metadata?.endResources;
+                        const updatedMsg = databaseService.updateMessageMetadata(postGenerationMessageId, {
+                            endResources: mergeEndResources(currentResources, resources),
+                        });
+                        if (updatedMsg) {
+                            const updatedMsgForBroadcast = this.extractAndPersistImages(updatedMsg);
+                            this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMsgForBroadcast));
+                            console.log(`[EndResources] Stored ${resources.length} resource(s) for message ${postGenerationMessageId}`);
+                        }
+                    })
+                    .catch(err => {
+                        console.error('[EndResources] Background extraction failed:', err);
+                    });
+            }
+        }
+    }
+
     private finalizeTurn(turn: TurnContext, attempt: TurnAttempt, prepared: PreparedTurnRequest, outcome: StreamTurnOutcome): void {
         const { threadId, model, opts, thinkingBindingRejectionError } = turn;
         const {
@@ -27403,8 +27518,19 @@ ${memoryList}`;
             }
         });
 
-        // Trigger plugin hook for chat message received
-        if (totalUsage) {
+        // G5c: an after-turn step a Go turn runs itself once the finish answers
+        // (server-go/internal/afterturn): finalizeTurn only marks it due here.
+        const afterTurnByGo = outcome.afterTurnByGo;
+        if (afterTurnByGo) afterTurnByGo.messageId = messageStorageId;
+        const afterTurnInGo = (step: string): boolean => {
+            if (!afterTurnByGo?.offered.includes(step)) return false;
+            afterTurnByGo.due.push(step);
+            return true;
+        };
+
+        // Trigger plugin hook for chat message received. G5c: Go offers
+        // didReceive only while no plugin is enabled (nothing could listen).
+        if (totalUsage && !afterTurnInGo('didReceive')) {
             const finalMessage = databaseService.getMessageById(messageStorageId);
             if (finalMessage) {
                 // Get pricing info for the model (honors user overrides; handles plugin providers)
@@ -27613,64 +27739,13 @@ ${memoryList}`;
         // Check if auto suggestions are enabled in settings
         const suggestionsSettingsResult = databaseService.getSettings();
         const suggestionsParsedSettings = suggestionsSettingsResult ? JSON.parse(suggestionsSettingsResult.settingsData) : null;
-        const autoSuggestionsEnabled = suggestionsParsedSettings?.chat?.autoSuggestions?.enabled ?? true;
-
-        if (autoSuggestionsEnabled) {
-            const assistantMessage = databaseService.getMessageById(postGenerationMessageId);
-            if (assistantMessage) {
-                generateSuggestionsWithToolModel(assistantMessage.message)
-                    .then(suggestions => {
-                        if (suggestions.length > 0) {
-                            // Update message metadata with suggestions
-                            const updatedMsg = databaseService.updateMessageMetadata(postGenerationMessageId, { suggestions });
-                            if (updatedMsg) {
-                                const updatedMsgForBroadcast = this.extractAndPersistImages(updatedMsg);
-                                this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMsgForBroadcast));
-                                console.log(`[Suggestions] Generated ${suggestions.length} suggestions for message ${postGenerationMessageId}`);
-                            }
-                        }
-                    })
-                    .catch(err => {
-                        console.error('[Suggestions] Failed to generate suggestions:', err);
-                    });
-            }
-        }
+        if (!afterTurnInGo('suggestions')) this.runTurnSuggestions(postGenerationMessageId, suggestionsParsedSettings);
 
         // === END RESOURCES: Tool-model semantic extraction of final artifacts ===
         // Reads the assistant text + tool calls to identify which file paths are the
         // user-facing deliverable this turn (vs intermediate scripts/temp files).
         // Results are written to metadata.endResources and broadcast for the cards.
-        const endResourcesEnabled = suggestionsParsedSettings?.chat?.endResources?.enabled ?? true;
-        if (endResourcesEnabled) {
-            const assistantMessageForResources = databaseService.getMessageById(postGenerationMessageId);
-            if (assistantMessageForResources) {
-                // Resolve workspace path for this thread (matches the resolution used during tool execution)
-                const threadForWorkspace = databaseService.getThreadById(threadId);
-                let resourceWorkspacePath: string | null = null;
-                if (threadForWorkspace?.enableArtifacts && threadForWorkspace?.artifactWorkspaceId) {
-                    resourceWorkspacePath = databaseService.getWorkspaceById(threadForWorkspace.artifactWorkspaceId)?.path ?? null;
-                } else if (threadForWorkspace?.workspaceId) {
-                    resourceWorkspacePath = databaseService.getWorkspaceById(threadForWorkspace.workspaceId)?.path ?? null;
-                }
-
-                extractEndResources(assistantMessageForResources.message, resourceWorkspacePath)
-                    .then(resources => {
-                        if (resources.length === 0) return;
-                        const currentResources = databaseService.getMessageById(postGenerationMessageId)?.metadata?.endResources;
-                        const updatedMsg = databaseService.updateMessageMetadata(postGenerationMessageId, {
-                            endResources: mergeEndResources(currentResources, resources),
-                        });
-                        if (updatedMsg) {
-                            const updatedMsgForBroadcast = this.extractAndPersistImages(updatedMsg);
-                            this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMsgForBroadcast));
-                            console.log(`[EndResources] Stored ${resources.length} resource(s) for message ${postGenerationMessageId}`);
-                        }
-                    })
-                    .catch(err => {
-                        console.error('[EndResources] Background extraction failed:', err);
-                    });
-            }
-        }
+        if (!afterTurnInGo('endResources')) this.runTurnEndResources(threadId, postGenerationMessageId, suggestionsParsedSettings);
 
         // === AUTO SKILL EXTRACTION: Analyze conversation for reusable patterns ===
         // Runs asynchronously after generation, similar to memory extraction

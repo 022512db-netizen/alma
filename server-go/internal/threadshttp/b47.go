@@ -202,31 +202,8 @@ func (s *Service) setReaction(w http.ResponseWriter, r *http.Request, body []byt
 			string(jsonx.Marshal(meta)), now, id); err != nil {
 			return err
 		}
-		if out, err = messagesTable.One(tx, `WHERE "id" = ?`, id); err != nil || out == nil {
-			return errDefer
-		}
-		if user, err = userParticipation(out); err != nil {
-			return err
-		}
-		thread, _ := out.Val("threadId").(string)
-		slot, _ := out.Val("slotId").(string)
-		if slot == "" {
-			slot = id
-		}
-		idx, count, err := versionPlace(tx, thread, id, slot)
-		if err != nil {
-			return err
-		}
-		em, ok := spreadBase(out.Val("metadata"))
-		if !ok {
-			return errDefer
-		}
-		em.Set("slotId", slot)
-		em.Set("depth", out.Val("depth"))
-		em.Set("versionIndex", float64(idx))
-		em.Set("versionCount", float64(count))
-		out.Set("metadata", em)
-		return nil
+		out, user, err = rereadForBroadcast(tx, id)
+		return err
 	})
 	switch {
 	case missing:
@@ -247,4 +224,37 @@ func (s *Service) setReaction(w http.ResponseWriter, r *http.Request, body []byt
 	s.broadcast(ctx, "message_updated", out)
 	httpx.JSON(w, r, http.StatusOK, out)
 	return nil
+}
+
+// rereadForBroadcast is updateMessageMetadata's .returning() row run through
+// enrichMessageForBroadcast (slot, depth, version index and count), and
+// whether it is a user participation (its time-clue indexing).
+func rereadForBroadcast(tx dbtx, id string) (*jsonx.Object, bool, error) {
+	out, err := messagesTable.One(tx, `WHERE "id" = ?`, id)
+	if err != nil || out == nil {
+		return nil, false, errDefer
+	}
+	user, err := userParticipation(out)
+	if err != nil {
+		return nil, false, err
+	}
+	thread, _ := out.Val("threadId").(string)
+	slot, _ := out.Val("slotId").(string)
+	if slot == "" {
+		slot = id
+	}
+	idx, count, err := versionPlace(tx, thread, id, slot)
+	if err != nil {
+		return nil, false, err
+	}
+	em, ok := spreadBase(out.Val("metadata"))
+	if !ok {
+		return nil, false, errDefer
+	}
+	em.Set("slotId", slot)
+	em.Set("depth", out.Val("depth"))
+	em.Set("versionIndex", float64(idx))
+	em.Set("versionCount", float64(count))
+	out.Set("metadata", em)
+	return out, user, nil
 }

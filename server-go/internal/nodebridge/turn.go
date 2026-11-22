@@ -681,6 +681,10 @@ type TurnOutcome struct {
 	// TitleByGo (G5a): the Go turn runs finalizeTurn's completion-pass title
 	// schedule itself when the finish answers TitleDue.
 	TitleByGo bool `json:"titleByGo,omitempty"`
+	// AfterTurnByGo (G5c): finalizeTurn's after-turn pipelines the Go turn
+	// runs itself (internal/afterturn): the ones finalizeTurn reaches come
+	// back in TurnFinishResponse.AfterTurn.
+	AfterTurnByGo []string `json:"afterTurnByGo,omitempty"`
 }
 
 // TurnError is a failed attempt as Node's error path classifies it.
@@ -897,6 +901,16 @@ type TurnFinishResponse struct {
 	// schedule and left it to Go (Node had no title hand-off of the thread
 	// in flight).
 	TitleDue bool `json:"titleDue,omitempty"`
+	// G5c (AfterTurnByGo): the after-turn steps finalizeTurn reached and
+	// left to Go, for the stored assistant message.
+	AfterTurn *TurnAfterTurn `json:"afterTurn,omitempty"`
+}
+
+// TurnAfterTurn is the finish's afterTurn: the steps due and the message
+// they run for.
+type TurnAfterTurn struct {
+	MessageID string   `json:"messageId"`
+	Steps     []string `json:"steps"`
 }
 
 // TurnContextUsage is finalizeTurn's context_usage_update payload and, when
