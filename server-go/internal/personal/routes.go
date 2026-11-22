@@ -442,3 +442,20 @@ func (s *Service) check(w http.ResponseWriter, r *http.Request, _ []byte, _ bool
 	httpx.JSON(w, r, 200, a.Overview(r.Context()))
 	return nil
 }
+
+// DirectBlocked (G7 step 4.2b) is mcpDirectAllowed's personal-agent half:
+// the agent's main thread, or a background turn (isBackgroundTurn), keeps a
+// turn's tools in Node. False when no agent was started (Node's
+// getPersonalAgent() is null).
+func (s *Service) DirectBlocked(ctx context.Context, threadID, source string) bool {
+	a := s.agent()
+	if a == nil {
+		return false
+	}
+	if threadID != "" && threadID == a.MainThreadID(ctx) {
+		return true
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.isBackgroundTurnLocked(ctx, threadID, source)
+}

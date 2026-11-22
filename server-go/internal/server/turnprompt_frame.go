@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +22,9 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/personal"
+	"github.com/yetone/alma/server-go/internal/plugins"
+	"github.com/yetone/alma/server-go/internal/pluginspath"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/threads"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
@@ -254,6 +259,7 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 		stream, streamWhy = s.turnStreamInputs(ctx, db, str("providerId"), str("modelId"), res.Thread)
 	}
 	mcp := turnprep.MCPDirectLimits(os.Getenv)
+	native, nativeWhy := s.turnNativeInputs(ctx, db, threadID, str("modelId"), h)
 	s.prepReqs.Update(id, func(q *turnprep.Request) {
 		q.ThreadID = threadID
 		if err != nil {
@@ -265,7 +271,70 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 		q.Provider, q.ProviderWhy = provider, providerWhy
 		q.Stream, q.StreamWhy = stream, streamWhy
 		q.MCPDirect = &mcp
+		q.Native, q.NativeWhy = native, nativeWhy
 	})
+}
+
+// nodeGetenv is process.env of the Node child (the last entry wins, as in
+// exec); its entry (electron/headless/server-entry.ts) sets ALMA_HEADLESS.
+func (s *Server) nodeGetenv(k string) string {
+	if k == "ALMA_HEADLESS" {
+		return "1"
+	}
+	for i := len(s.nodeEnv) - 1; i >= 0; i-- {
+		if v, ok := strings.CutPrefix(s.nodeEnv[i], k+"="); ok {
+			return v
+		}
+	}
+	return ""
+}
+
+// turnNativeInputs (G7 step 4.2b) is what the nativeTools host function
+// reads: mcpDirectAllowed (Go's plugin set for the hooks, the personal
+// agent), the turn's source, the settings' hashline mode and search engine,
+// DEFAULT_WORKSPACE_ROOT.
+func (s *Server) turnNativeInputs(ctx context.Context, db *sql.DB, threadID, modelID string, h *jsonx.Object) (*turnprep.NativeInputs, string) {
+	in := &turnprep.NativeInputs{Getenv: s.nodeGetenv, GOOS: runtime.GOOS, Allowed: true, Engine: "google"}
+	if dir, ok := pluginspath.Dir(); !ok || plugins.ReadSet(ctx, db, dir).TouchesTurn(modelID) {
+		return nil, "plugins may take part"
+	}
+	if s.Personal != nil && s.Registry.Enabled(personal.Group) {
+		src, _ := h.Val("source").(string)
+		in.Allowed = !s.Personal.DirectBlocked(ctx, threadID, src)
+	} else if s.Personal != nil {
+		return nil, "the personal agent is Node's"
+	}
+	if v, ok := h.Val("source").(string); ok {
+		in.Source = &v
+	}
+	var raw string
+	switch err := db.QueryRowContext(ctx, `SELECT settings_data FROM app_settings WHERE id = 'default'`).Scan(&raw); {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return nil, "settings row: " + err.Error()
+	default:
+		v, err := jsonx.Parse([]byte(raw))
+		if err != nil {
+			return nil, "settings row: bad JSON"
+		}
+		o, _ := jsonx.AsObject(v)
+		if t, ok := jsonx.AsObject(o.Val("tools")); ok {
+			in.Hashline = t.Val("hashlineEdit") == true
+		}
+		if w, ok := jsonx.AsObject(o.Val("webSearch")); ok && jsonx.Truthy(w.Val("engine")) {
+			e, ok := w.Val("engine").(string)
+			if !ok {
+				return nil, "a search engine that is not a string"
+			}
+			in.Engine = e
+		}
+	}
+	if r := in.Getenv("APP_ROOT"); r != "" {
+		in.DefaultRoot, _ = filepath.Abs(r)
+	} else {
+		in.DefaultRoot, _ = os.Getwd()
+	}
+	return in, ""
 }
 
 // turnStreamInputs (G7 step 4.2) builds goTurnStreamSettings' part for a

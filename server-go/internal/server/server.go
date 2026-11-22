@@ -243,6 +243,9 @@ type Server struct {
 	// RearviewLedger is the rearview ledger Go owns; nil while Node owns it
 	// (go-bridge(rearview ledger)).
 	RearviewLedger *rearview.Ledger
+
+	// nodeEnv is the environment Node was started with (G7 step 4.2b).
+	nodeEnv []string
 }
 
 // NewSecret returns a random per-launch bridge secret.
@@ -384,6 +387,7 @@ func New(cfg Config) *Server {
 			userReady(port)
 		}
 	}
+	s.nodeEnv = append([]string(nil), cfg.Child.Env...) // G7 step 4.2b: Node's process.env
 	s.Child = nodechild.New(cfg.Child)
 	s.Proxy = proxy.New(s.Child.Addr, s.waitReady)
 	s.Bridge = nodebridge.New(s.Child.Addr, s.Secret)

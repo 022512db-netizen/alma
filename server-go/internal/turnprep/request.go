@@ -50,6 +50,12 @@ type Request struct {
 	StreamWhy string
 	// MCPDirect is the direct MCP limits (MCPDirectLimits).
 	MCPDirect *nodebridge.TurnMCPDirect
+	// Native is nativeTools' inputs (BuildNative; the workspace is the
+	// turn_run's), or NativeWhy. NativeBorrowed lists the blocks an adopted
+	// config took from Node's.
+	Native         *NativeInputs
+	NativeWhy      string
+	NativeBorrowed []string
 
 	at time.Time
 }
@@ -138,6 +144,7 @@ func Check(q *Request, p *nodebridge.TurnPrepareResponse) []Outcome {
 	if o, ok := checkSafety(p); ok {
 		outs = append(outs, o)
 	}
+	outs = append(outs, checkNative(q, p)...)
 	for _, o := range outs {
 		o.log(p.ThreadID)
 	}

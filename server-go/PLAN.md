@@ -17506,13 +17506,56 @@ Steps:
         thinking-ledger verdict (`thinkingLedger` /
         `staleThinkingSignatures`, Node runtime state) and
         `thinkingDisabled`. Kill switch as G7's.
+      - **4.2b, nativeTools and nativeToolAllowed (done, adopted).**
+        `turnprep/native.go`: Go builds the host's `nativeTools` config
+        from Node's environment as Go started the child (`s.nodeEnv`;
+        server-entry.ts sets ALMA_HEADLESS, so web is always on), the
+        turn's source (history section) and workspace (turn_run), the
+        settings row (`tools.hashlineEdit`, `webSearch.engine`),
+        DEFAULT_WORKSPACE_ROOT (APP_ROOT, else Go's cwd, which Node
+        inherits) and mcpDirectAllowed (Go's plugin set: any plugin that
+        may touch the turn → `not built (plugins may take part)`; the
+        personal agent's main thread / background turn via
+        `personal.Service.DirectBlocked`, `not built` while the personal
+        group is Node's). Every decision is Go's (each env switch, the
+        local / remote split, askUserQuestion, taskOutput, task run/begin,
+        hashline, presentation, presentationValidate, browser,
+        chromeRelay, runScript, bashGate, slashCommand); the blocks that
+        are still Node runtime state are taken from Node's config into
+        Go's (`q.NativeBorrowed`): the native Bash block (getEnhancedEnv,
+        shell, RTK), the skills list, ToolSearch's catalog, the remote
+        block (and the root's host lookup by path: Go takes a turn with
+        no workspaceHostId as local), run_script's ptc session and the
+        Task setup template. `native tags` is nativeToolAllowed in Go
+        (`NativeAllowed`, the tagNativeTool kinds pinned to nativeTool.ts
+        by TestNativeKindsMatchNode, Edit → EditHashline in hashline
+        mode, Windows kinds) over Go's config, safety modes from
+        MCPSafety. Both compared as bytes and adopted when equal.
+        Assumed, and logged as a mismatch if not: Node's localeCompare
+        orders the icon names by code units (presentation). Sabotage
+        (`in.Hashline` → `!in.Hashline`): TestCtTurnPromptBody fails with
+        4 `mismatch native tools … go "hashline\":{}…"`.
+        Wide set (mac2, Node d5b6ae6d1 = origin/main's mirrored code):
+        go×3 98/98 (369 native tools + 369 native tags agree, 5 not
+        built: plugins), go-proxy 97+1 skip, kill 98, OWNER 98;
+        DISAGREES 0, VanishGuard 0, mismatch 0 in every mode. Bridge:
+        calls 335 / go_call 1281 (go) vs 335 / 0 (kill), 3438 / 0
+        (OWNER); turn_run 270 everywhere; generate_response frames and
+        /turn/begin 0 (Node still enters); the turn_prompt / turn_tools
+        round-trips are not logged, ~370 GoPrepare checks in go, 0 in
+        kill.
+      - Not started: groups 2–11 below (finalizeWindow … beginStream),
+        the Node /turn/tool shell, finish/finalize on Go's state, 4.3.
       What a Go-entered turn still needs from Node, from the code:
       - `begin` composes ~60 turn_run fields beyond the request G7
-        built: `nativeTools` (with `nativeToolAllowed`: platform,
-        hashline, remote, each sub-config), `mcpDirect`, the per-tool
-        native tags and safety modes (`toolSafetyModeOverrides` is a
+        built: ~~`nativeTools` (with `nativeToolAllowed`)~~ (4.2b; the
+        borrowed blocks above stay Node's), `mcpDirect`, the per-tool
+        ~~native tags~~ and safety modes (`toolSafetyModeOverrides` is a
         Node runtime map; Go's `toolResultSafetyMode` has no overrides),
-        `streamSettings`, `finalizeWindow` (finalizeIngredients),
+        `streamSettings`, `finalizeWindow` (finalizeIngredients; its
+        `selections` come from postGenSelections, which needs
+        usedMemories / auto-selected skills and tools, so it follows
+        that group),
         `systemWithCache`, `usedMemories` / `effectiveSkillIds`,
         `autoCompactSettings`, `contextWindow`, `insertOptions`,
         `modelSupportsReasoning` / service tiers, `turnContexts`,
