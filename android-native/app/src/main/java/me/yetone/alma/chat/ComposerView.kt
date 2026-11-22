@@ -257,8 +257,8 @@ fun ComposerView(model: ThreadModel) {
     var holdAim by remember { mutableStateOf(HoldToTalk.Aim.None) }
     var holdButtons by remember { mutableStateOf<Pair<androidx.compose.ui.geometry.Rect, androidx.compose.ui.geometry.Rect>?>(null) }
     var holdNote by remember { mutableStateOf<String?>(null) }
-    // Which press owns the hold: the zone over the resting field, or the
-    // long press on the focused one (focusedFieldHold).
+    // The hold is owned by the zone over the resting field (the focused
+    // field's long press selects text, never talks).
     var holdByZone by remember { mutableStateOf(true) }
     // The field holds words said by hold to talk (its Edit): when they are
     // sent, Alma's reply is read out, as it is when letting go sends them.
@@ -1047,18 +1047,6 @@ fun ComposerView(model: ThreadModel) {
             // The model lives in the title; the field is just a field.
             Box(
                 Modifier.weight(1f).heightIn(min = 36.dp).padding(start = 12.dp, top = 7.dp, bottom = 7.dp)
-                    // With the keyboard up or words typed, a long press talks
-                    // too (as in WeChat); taps and drags stay the text's.
-                    .focusedFieldHold(
-                        enabled = { hold == null && holdAvailable && focused },
-                        onBegin = { beginHold(byZone = false) },
-                        // The press stays the hold's until the finger lifts, even
-                        // when the hold itself ended early (a dictation error):
-                        // the field's toolbar waits out the grace from the lift.
-                        onMove = { f, dy -> lastHeldAt[0] = android.os.SystemClock.uptimeMillis(); aimHold(f, dy) },
-                        onRelease = { lastHeldAt[0] = android.os.SystemClock.uptimeMillis(); endHold() },
-                        onInterrupted = ::interruptHold,
-                    )
                     .historySwipe { up ->
                         if (hold != null || model.editing != null) return@historySwipe
                         val s = ComposerHistory.alma.step(model.threadId, older = up, text = text) ?: return@historySwipe
@@ -1117,9 +1105,11 @@ fun ComposerView(model: ThreadModel) {
                     maxLines = 6,
                 )
                 }
-                // The resting field is the hold-to-talk button; with the
-                // keyboard up, the text owns its touches (cursor, selection).
-                if ((hold != null && holdByZone) || (hold == null && holdAvailable && !focused)) {
+                // The resting, empty field is the hold-to-talk button; with
+                // the keyboard up or words in it, the text owns its touches —
+                // a long press selects, never talks (Discord: tangcuyu); the
+                // microphone button talks then.
+                if ((hold != null && holdByZone) || (hold == null && holdAvailable && !focused && text.isEmpty())) {
                     Box(
                         Modifier.matchParentSize().holdToTalkZone(
                             onTap = { runCatching { focusRequester.requestFocus() } },
