@@ -113,6 +113,9 @@ type Runner struct {
 	AfterTurn AfterTurnHost
 	// OnEnd (B24) runs when a turn's runner returns, after TurnFinish.
 	OnEnd func(threadID, turnID string)
+	// Prepare (G7c, turnprep.Check) compares Go's build of the request
+	// with turn_run's (one that names a prepareId) and adopts what agrees.
+	Prepare func(p *nodebridge.TurnPrepareResponse)
 	// SteerQueue (B28), when set, is the registry's steering queue for a
 	// thread (genreg.Steers): the step check reads it after a fence instead
 	// of asking Node, and the take and the finish carry it to Node's mirror.
@@ -510,6 +513,10 @@ func runnerProviderOptions(p *nodebridge.TurnPrepareResponse) provider.ProviderO
 func (r *Runner) Run(raw json.RawMessage) {
 	var p nodebridge.TurnPrepareResponse
 	err := json.Unmarshal(raw, &p)
+	if err == nil && r.Prepare != nil && p.GoPrepare != nil && p.GoPrepare.ID != "" {
+		// G7c: Go's own build of the request, compared and adopted.
+		r.Prepare(&p)
+	}
 	if err == nil {
 		// go-bridge(turntools): built-ins Node sent by catalog key.
 		err = nodebridge.FillBuiltinTools(p.Tools)

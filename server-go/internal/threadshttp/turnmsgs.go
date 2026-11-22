@@ -1,0 +1,359 @@
+package threadshttp
+
+// G7c (PLAN.md "G7"): the messages a main turn sends, built in Go — what
+// prepareTurn and prepareTurnRequest make of the thread before the history
+// conversion (electron/server.ts at 4c5050908):
+//
+//	getThreadWithMessages(threadId)          (the active path)
+//	sliceBeforeRetriedMessage(…, retryOf)    (retryResume.ts)
+//	buildEffectiveMessages(…)                (compaction-view.ts)
+//	the legacy channel-context strip         (telegram, discord, feishu)
+//	the ephemeral context on the last user message
+//	noticesForModel(…)                       (threadNotice.ts)
+//
+// as UIMessage objects in the key order Node's spreads leave, so a message
+// marshals to the bytes Node's JSON.stringify writes. QuickChat's screen
+// snippet is Node's (it reads the frontmost window): such a turn is not
+// built.
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"os"
+	"regexp"
+	"strings"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// TurnHistoryInput is what of the turn's options the messages read.
+type TurnHistoryInput struct {
+	RetryOf   string // opts.retryOfMessageId
+	Source    string // opts.source
+	Ephemeral string // opts.ephemeralContext
+	QuickChat bool   // opts.fromQuickChat
+	// HostZone is formatSentAtLocal's default zone ("" when unknown: a
+	// user row without its own zone is then not built).
+	HostZone string
+}
+
+// TurnMessagesResult is the built list and the thread row it was read with.
+type TurnMessagesResult struct {
+	Messages []any // *jsonx.Object UIMessages
+	Thread   *jsonx.Object
+}
+
+// ErrTurnMessagesNode wraps why a turn's messages stay Node's.
+var ErrTurnMessagesNode = errors.New("not built")
+
+func notBuilt(why string) error { return &notBuiltErr{why} }
+
+type notBuiltErr struct{ why string }
+
+func (e *notBuiltErr) Error() string        { return e.why }
+func (e *notBuiltErr) Is(target error) bool { return target == ErrTurnMessagesNode }
+
+// TurnMessages builds the turn's messages from the database.
+func TurnMessages(ctx context.Context, db *sql.DB, threadID string, in TurnHistoryInput) (*TurnMessagesResult, error) {
+	if in.QuickChat {
+		return nil, notBuilt("quick chat (the screen snippet is Node's)")
+	}
+	var t *jsonx.Object
+	err := readTx(ctx, db, func(tx dbtx) error {
+		var err error
+		t, err = readThread(tx, threadID, true)
+		return err
+	})
+	if err != nil {
+		return nil, notBuilt("read: " + err.Error())
+	}
+	if t == nil {
+		return nil, notBuilt("no thread")
+	}
+	rows, _ := t.Val("messages").([]any)
+	if in.RetryOf != "" {
+		for i, v := range rows {
+			if o, ok := v.(*jsonx.Object); ok && o.Val("id") == in.RetryOf {
+				if i > 0 {
+					rows = rows[:i]
+				}
+				break
+			}
+		}
+	}
+	eff, err := effRows(rows)
+	if err != nil {
+		return nil, notBuilt("rows: " + err.Error())
+	}
+	built, err := buildEffective(eff, in.HostZone)
+	if err != nil {
+		return nil, notBuilt("effective: " + err.Error())
+	}
+	msgs := make([]*jsonx.Object, len(built))
+	for i, m := range built {
+		if msgs[i], err = uiMessage(m); err != nil {
+			return nil, err
+		}
+	}
+	if channelSources[in.Source] {
+		if msgs, err = stripChannelContext(msgs); err != nil {
+			return nil, err
+		}
+	}
+	if in.Ephemeral != "" {
+		if msgs, err = prependEphemeral(msgs, in.Ephemeral); err != nil {
+			return nil, err
+		}
+	}
+	out, err := noticesForModel(msgs)
+	if err != nil {
+		return nil, err
+	}
+	return &TurnMessagesResult{Messages: out, Thread: t}, nil
+}
+
+// HostZone is the zone Node's Intl reads: TZ, else /etc/localtime's link
+// ("" when neither names one).
+func HostZone() string {
+	if tz := os.Getenv("TZ"); tz != "" {
+		return strings.TrimPrefix(tz, ":")
+	}
+	link, err := os.Readlink("/etc/localtime")
+	if err != nil {
+		return ""
+	}
+	if i := strings.Index(link, "zoneinfo/"); i >= 0 {
+		return link[i+len("zoneinfo/"):]
+	}
+	return ""
+}
+
+// spreadMeta is {...v} for a message's metadata (undefined/null → {}).
+func spreadMeta(v any, has bool) (*jsonx.Object, error) {
+	if !has || v == nil {
+		return jsonx.NewObject(), nil
+	}
+	switch x := v.(type) {
+	case *jsonx.Object:
+		return x.Clone(), nil
+	case bool, float64:
+		return jsonx.NewObject(), nil
+	}
+	return nil, notBuilt("metadata is not an object") // a string or array spreads its indexes
+}
+
+// uiMessage is the object buildEffectiveMessages pushes for m.
+func uiMessage(m *effMsg) (*jsonx.Object, error) {
+	if m.src == nil {
+		return nil, notBuilt("no message")
+	}
+	if m.summary {
+		o := jsonx.NewObject()
+		if id, ok := m.src.Get("id"); ok {
+			o.Set("id", id)
+		}
+		o.Set("role", "user")
+		o.Set("parts", m.parts)
+		meta := jsonx.NewObject()
+		meta.Set("isCompactionSummary", true)
+		o.Set("metadata", meta)
+		return o, nil
+	}
+	o := m.src.Clone()
+	srcMeta, hasMeta := m.src.Get("metadata")
+	if m.before > 0 { // {...row.message, parts: tail, metadata: {...metadata, compactedPartsBefore}}
+		meta, err := spreadMeta(srcMeta, hasMeta)
+		if err != nil {
+			return nil, err
+		}
+		meta.Set("compactedPartsBefore", m.before)
+		o.Set("parts", m.parts) // replaced below for a user row
+		o.Set("metadata", meta)
+		srcMeta, hasMeta = meta, true
+	}
+	meta, err := spreadMeta(srcMeta, hasMeta)
+	if err != nil {
+		return nil, err
+	}
+	meta.Set("sentAt", m.sentAt)
+	if m.zone != "" {
+		meta.Set("sentAtTimeZone", m.zone)
+	}
+	if m.role == "user" && m.notes {
+		// The notes' spread ({...rawMessage, parts}) comes first: a message
+		// without parts gets them before a metadata it also lacked.
+		o.Set("parts", m.parts)
+	}
+	o.Set("metadata", meta)
+	if m.role == "user" {
+		o.Set("parts", m.parts)
+	}
+	// Another row's parts: message.parts as it was (undefined stays out).
+	return o, nil
+}
+
+var channelSources = map[string]bool{"telegram": true, "telegram-group": true, "discord": true, "feishu": true}
+
+var (
+	fromLine      = regexp.MustCompile(`\n\n\[From:` + jsSpaceClass)
+	channelBlocks = []*regexp.Regexp{
+		regexp.MustCompile(`(?s)⚠️ RECENT GROUP CHAT HISTORY.*?---END HISTORY---` + jsSpaceClass + `*`),
+		regexp.MustCompile(`(?s)RECENT CHAT HISTORY.*?---END HISTORY---` + jsSpaceClass + `*`),
+		regexp.MustCompile(`(?s)📋 GROUP-SPECIFIC RULES.*?---END RULES---` + jsSpaceClass + `*`),
+		regexp.MustCompile(`(?s)⚠️ RECENT GROUP INTERACTIONS.*?---END CROSS-GROUP CONTEXT---` + jsSpaceClass + `*`),
+		regexp.MustCompile(`(?s)\[SENDER PROFILE —.*?\[/SENDER PROFILE\]` + jsSpaceClass + `*`),
+		regexp.MustCompile(`(?s)PEOPLE PROFILES —.*?to look up profiles on demand\.` + jsSpaceClass + `*`),
+	}
+)
+
+// firstTextPart is parts.findIndex(p => p.type === 'text') (a part that is
+// not an object would throw).
+func firstTextPart(parts []any) (int, error) {
+	for i, p := range parts {
+		o, ok := p.(*jsonx.Object)
+		if !ok {
+			return 0, notBuilt("a part is not an object")
+		}
+		if o.Val("type") == "text" {
+			return i, nil
+		}
+	}
+	return -1, nil
+}
+
+func withPart(m *jsonx.Object, parts []any, i int, text string) *jsonx.Object {
+	np := append([]any(nil), parts...)
+	np[i] = textPart(text)
+	o := m.Clone()
+	o.Set("parts", np)
+	return o
+}
+
+// stripChannelContext is prepareTurn's legacy embedded-context strip on
+// every user message but the last.
+func stripChannelContext(msgs []*jsonx.Object) ([]*jsonx.Object, error) {
+	last := -1
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Val("role") == "user" {
+			last = i
+			break
+		}
+	}
+	for i, m := range msgs {
+		if m.Val("role") != "user" || i == last {
+			continue
+		}
+		pv := m.Val("parts")
+		if !jsonx.Truthy(pv) {
+			continue
+		}
+		parts, ok := pv.([]any)
+		if !ok {
+			return nil, notBuilt("parts are not an array")
+		}
+		ti, err := firstTextPart(parts)
+		if err != nil {
+			return nil, err
+		}
+		if ti < 0 {
+			continue
+		}
+		text, ok := parts[ti].(*jsonx.Object).Val("text").(string)
+		if !ok {
+			return nil, notBuilt("a text part's text is not a string")
+		}
+		cleaned := text
+		if strings.HasPrefix(cleaned, "[System:") {
+			if loc := fromLine.FindStringIndex(cleaned); loc != nil {
+				cleaned = cleaned[loc[0]+2:]
+			} else if k := strings.LastIndex(cleaned, "\n\n"); k > 0 {
+				after := cleaned[k+2:]
+				if after != "" && !strings.HasPrefix(after, "[System:") && !strings.HasPrefix(after, "⚠️") &&
+					!strings.HasPrefix(after, "PEOPLE") && !strings.HasPrefix(after, "📋") {
+					cleaned = after
+				}
+			}
+		}
+		for _, re := range channelBlocks {
+			cleaned = re.ReplaceAllLiteralString(cleaned, "")
+		}
+		if cleaned != text {
+			msgs[i] = withPart(m, parts, ti, jsonx.TrimJS(cleaned))
+		}
+	}
+	return msgs, nil
+}
+
+// prependEphemeral puts the ephemeral context before the last user
+// message's first text part.
+func prependEphemeral(msgs []*jsonx.Object, ctx string) ([]*jsonx.Object, error) {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		m := msgs[i]
+		if m.Val("role") != "user" || !jsonx.Truthy(m.Val("parts")) {
+			continue
+		}
+		parts, ok := m.Val("parts").([]any)
+		if !ok {
+			return nil, notBuilt("parts are not an array")
+		}
+		ti, err := firstTextPart(parts)
+		if err != nil {
+			return nil, err
+		}
+		if ti >= 0 {
+			text, ok := parts[ti].(*jsonx.Object).Val("text").(string)
+			if !ok {
+				return nil, notBuilt("a text part's text is not a string")
+			}
+			msgs[i] = withPart(m, parts, ti, ctx+"\n\n"+text)
+		}
+		break
+	}
+	return msgs, nil
+}
+
+// ThreadNoticePrefix is THREAD_NOTICE_MODEL_PREFIX.
+const ThreadNoticePrefix = "[Thread notice — posted by an outside process with `alma thread notify`, not typed by the user]"
+
+// noticesForModel is threadNotice.ts noticesForModel.
+func noticesForModel(msgs []*jsonx.Object) ([]any, error) {
+	out := make([]any, 0, len(msgs))
+	for _, m := range msgs {
+		meta, ok := jsonx.AsObject(m.Val("metadata"))
+		if m.Val("role") != "assistant" || !ok || m.Val("metadata") == nil || meta.Val("threadNotice") != true {
+			out = append(out, m)
+			continue
+		}
+		if meta.Val("noContext") == true {
+			continue
+		}
+		var texts []string
+		if pv := m.Val("parts"); pv != nil {
+			parts, ok := pv.([]any)
+			if !ok {
+				return nil, notBuilt("notice parts are not an array")
+			}
+			for _, p := range parts {
+				po, _ := jsonx.AsObject(p)
+				if po == nil || po.Val("type") != "text" {
+					continue
+				}
+				if s, ok := po.Val("text").(string); ok && s != "" {
+					texts = append(texts, s)
+				}
+			}
+		}
+		if len(texts) == 0 {
+			continue
+		}
+		o := jsonx.NewObject()
+		if id, ok := m.Get("id"); ok {
+			o.Set("id", id)
+		}
+		o.Set("role", "user")
+		o.Set("parts", []any{textPart(ThreadNoticePrefix + "\n\n" + strings.Join(texts, "\n\n"))})
+		out = append(out, o)
+	}
+	return out, nil
+}

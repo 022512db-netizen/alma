@@ -1115,6 +1115,8 @@ function preparedForWire(prepared: PreparedTurnRequest, perfOffsetMs: number, ap
         // go-bridge(turnhistory), request build R4: Go converts the history from
         // turn-history.ts's bridge body (modelMessages is [] until then).
         ...(prepared.historyInGo ? { historyInGo: prepared.historyInGo } : {}),
+        // G7c: the prepareId Go built its own request under, and Node's edits since.
+        ...(prepared.goPrepare ? { goPrepare: prepared.goPrepare } : {}),
         // go-bridge(turnpresend), request build R7a: Go compacts before the send (turns/presend.go).
         ...(prepared.presendInGo ? { presendInGo: prepared.presendInGo } : {}),
         // go-bridge(turnsystemtail), request build R5: Go appends the system prompt's tail.

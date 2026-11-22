@@ -210,6 +210,7 @@ type Server struct {
 	Workspaces *workspaces.Service      // the turn's project card (go-bridge turnproject)
 	turnTools  *turnkeys.Service       // the turn's tool keys and catalog (go-bridge turntools)
 	prepHeads  turnprep.Heads          // G7a: turn_prompt answers waiting for their turn_tools guide
+	prepReqs   turnprep.Requests       // G7c: Go's builds of the request waiting for their turn_run
 	Bun        *bun.Sandbox             // the bun executions started through /api/bun/execute (B33)
 	Chrome     *chromerelay.Hub         // the Chrome extension's socket and token (B37); nil while Node owns them
 	Questions  *userquestion.Dispatcher // the AskUserQuestion cards; nil while Node holds them
@@ -749,6 +750,9 @@ func New(cfg Config) *Server {
 	if s.Threads != nil {
 		if tr, ok := s.Threads.Turns.(*turns.Runner); ok && tr != nil {
 			tr.RememberOverhead = ths.RememberFixedOverhead // G4c: a step's remembered overhead
+			if turnprep.Enabled() { // G7c
+				tr.Prepare = func(p *nodebridge.TurnPrepareResponse) { turnprep.Check(s.prepReqs.Take(p.GoPrepare.ID), p) }
+			}
 		}
 	}
 	threadshttp.Register(r, ths)

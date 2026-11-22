@@ -169,6 +169,8 @@ export interface TurnContext {
     systemPromptForRecovery: string;
     thinkingDisabledForGeneration: boolean;
     lastSentModelMessages: ModelMessage[] | undefined;
+    /** G7c: why `messages` is no longer what a database read builds (a retry's fold, a token-limit compaction). */
+    goPrepareEdited?: string;
 }
 
 /**
@@ -299,6 +301,8 @@ export interface PreparedTurnRequest {
      * conversion (Node streaming the prepare, or Go's fallback).
      */
     historyInGo?: TurnHistoryWire;
+    /** G7c: the prepareId of this prepare's turn_prompt frame, and what Node changed in the messages after Go built them ('' for nothing). */
+    goPrepare?: { id: string; edited: string };
     convertHistoryInNode?: () => Promise<ModelMessage[]>;
     /**
      * go-bridge(turnpresend), request build R7a: prepare left its pre-send

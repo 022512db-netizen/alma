@@ -7,15 +7,21 @@ package server
 import (
 	"bytes"
 	"context"
+	"database/sql"
+	"errors"
 	"log"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/threads"
+	"github.com/yetone/alma/server-go/internal/threadshttp"
 	"github.com/yetone/alma/server-go/internal/turnprep"
 	"github.com/yetone/alma/server-go/internal/turnprompt"
 	"github.com/yetone/alma/server-go/internal/turnrefs"
@@ -121,6 +127,7 @@ func (s *Server) turnPromptHead(threadID string, in, out *jsonx.Object) {
 	if id == "" || !turnprep.Enabled() {
 		return
 	}
+	s.turnPromptRequest(threadID, id, in) // G7c
 	if !in.Has("guide") {
 		s.prepHeads.Put(id, out.Clone())
 		return
@@ -139,6 +146,7 @@ func (s *Server) turnToolsHead(in, out *jsonx.Object) {
 		return
 	}
 	threadID, _ := in.Val("threadId").(string)
+	s.turnToolsRequest(id, in, out) // G7c
 	prompt := s.prepHeads.Take(id)
 	if prompt == nil {
 		out.Set("head", (*turnprep.Head)(nil).Answer("no turn_prompt"))
@@ -195,4 +203,135 @@ func (s *Server) turnToolsGuide(ctx context.Context, in, out *jsonx.Object) {
 	sec := s.turnPromptSection(ctx, "guide", body)
 	sec.Set("toolSearch", toolSearch)
 	out.Set("guide", sec)
+}
+
+// turnPromptRequest (G7c) builds the messages, the system tail and the
+// provider options' database inputs from a tagged turn_prompt's history
+// section, for the turn_run that follows (turnprep.Check).
+func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
+	h, ok := jsonx.AsObject(in.Val("history"))
+	if !ok {
+		s.prepReqs.Update(id, func(q *turnprep.Request) {
+			q.ThreadID = threadID
+			q.MessagesWhy, q.TailWhy, q.ProviderWhy = "no history section", "no history section", "no history section"
+		})
+		return
+	}
+	str := func(k string) string { v, _ := h.Val(k).(string); return v }
+	quick := h.Val("quickChat") == true
+	s.openDB()
+	db := s.DB()
+	if db == nil {
+		s.prepReqs.Update(id, func(q *turnprep.Request) {
+			q.ThreadID = threadID
+			q.MessagesWhy, q.TailWhy, q.ProviderWhy = "no database", "no database", "no database"
+		})
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	res, err := threadshttp.TurnMessages(ctx, db, threadID, threadshttp.TurnHistoryInput{
+		RetryOf: str("retryOfMessageId"), Source: str("source"), Ephemeral: str("ephemeralContext"),
+		QuickChat: quick, HostZone: threadshttp.HostZone(),
+	})
+	tail := &nodebridge.TurnSystemTail{QuickChat: quick}
+	if h.Val("activityRecorder") == true {
+		tail.Activity = activityRecorderOn(ctx, db)
+	}
+	var provider *jsonx.Object
+	providerWhy := ""
+	if res == nil {
+		providerWhy = "no thread row"
+	} else if provider, providerWhy = turnProviderInputs(ctx, db, str("providerId"), res.Thread); provider == nil && providerWhy == "" {
+		providerWhy = "no provider"
+	}
+	s.prepReqs.Update(id, func(q *turnprep.Request) {
+		q.ThreadID = threadID
+		if err != nil {
+			q.MessagesWhy = err.Error()
+		} else {
+			q.Messages = res.Messages
+		}
+		q.Tail = tail
+		q.Provider, q.ProviderWhy = provider, providerWhy
+	})
+}
+
+// activityRecorderOn is prepareTurnRequest's settings check of the
+// activity recorder (on unless enabled is false; a bad row reads off).
+func activityRecorderOn(ctx context.Context, db *sql.DB) bool {
+	var raw string
+	err := db.QueryRowContext(ctx, `SELECT settings_data FROM app_settings WHERE id = 'default'`).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return true
+	}
+	if err != nil {
+		return false
+	}
+	v, err := jsonx.Parse([]byte(raw))
+	if err != nil {
+		return false
+	}
+	o, _ := jsonx.AsObject(v)
+	ar, ok := jsonx.AsObject(o.Val("activityRecorder"))
+	return !(ok && jsonx.Truthy(ar) && ar.Val("enabled") == false)
+}
+
+// turnProviderInputs is the provider options request's database inputs:
+// the provider block (a provider row's) and the thread's reasoningEffort.
+func turnProviderInputs(ctx context.Context, db *sql.DB, providerID string, thread *jsonx.Object) (*jsonx.Object, string) {
+	if providerID == "" {
+		return nil, "no providerId"
+	}
+	row, err := providers.ByID(ctx, db, providerID)
+	if err != nil {
+		return nil, "provider row: " + err.Error()
+	}
+	if row == nil {
+		return nil, "no provider row (a plugin or built-in provider)"
+	}
+	orNull := func(k string) any { return row.Val(k) }
+	b := jsonx.NewObject()
+	b.Set("type", row.Val("type"))
+	b.Set("baseURL", orNull("baseURL"))
+	b.Set("apiFormat", orNull("apiFormat"))
+	b.Set("isResponseAPI", jsonx.Truthy(row.Val("isResponseAPI")))
+	b.Set("name", orNull("name"))
+	if row.Val("type") == "opencode-go" {
+		b.Set("availableModels", orNull("availableModels"))
+	} else {
+		b.Set("availableModels", nil)
+	}
+	out := jsonx.NewObject()
+	out.Set("provider", b)
+	out.Set("threadEffort", thread.Val("reasoningEffort"))
+	return out, ""
+}
+
+// turnToolsRequest (G7c) keeps the tool names a tagged turn_tools answer
+// leaves the turn: the catalog's, less Skill when Node gates it off.
+func (s *Server) turnToolsRequest(id string, in, out *jsonx.Object) {
+	var names []string
+	why := ""
+	var res *jsonx.Object
+	if cat, ok := jsonx.AsObject(out.Val("catalog")); ok {
+		res, _ = jsonx.AsObject(cat.Val("result"))
+	}
+	if res == nil {
+		why = "no catalog"
+	} else if keys, ok := in.Val("toolKeys").([]any); ok && !slices.Contains(keys, any("__auto__")) {
+		why = "tools chosen by hand"
+	} else {
+		all, _ := res.Val("tools").([]string)
+		names = []string{}
+		for _, n := range all {
+			if n == "Skill" && in.Val("dropSkill") == true {
+				continue
+			}
+			names = append(names, n)
+		}
+	}
+	s.prepReqs.Update(id, func(q *turnprep.Request) {
+		q.Tools, q.ToolsWhy = names, why
+	})
 }

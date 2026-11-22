@@ -193,6 +193,16 @@ func TestCtTurnPromptBody(t *testing.T) {
 	} else if got := b27Count(t, 0, "[GoPrepare] thread "+tid+": tool overhead"); got != 0 {
 		t.Errorf("mode %s: %d tool overhead(s) priced in Go", ctServer(), got)
 	}
+	// G7 step 3: Go built the rest of each turn's request (the messages,
+	// the system tail, the tool list, the provider options' inputs) and it
+	// was the same as Node's.
+	for _, part := range []string{"messages", "system tail", "tools", "provider options"} {
+		if g7PrepareInGo() {
+			b27Lines(t, 0, 3, "[GoPrepare] thread "+tid+": "+part+" agrees with Go")
+		} else if got := b27Count(t, 0, "[GoPrepare] thread "+tid+": "+part+" "); got != 0 {
+			t.Errorf("mode %s: %d %s line(s) from Go", ctServer(), got, part)
+		}
+	}
 	if got := b27Count(t, 0, "[GoPrepare] mismatch"); got != 0 {
 		t.Errorf("mode %s: %d [GoPrepare] mismatch line(s)", ctServer(), got)
 	}

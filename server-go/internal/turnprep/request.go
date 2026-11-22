@@ -1,0 +1,253 @@
+package turnprep
+
+// G7c, the rest of the request: the messages (after the context and
+// compaction transforms, threadshttp.TurnMessages), the system prompt's
+// tail, the tool list and the provider options' database inputs. Go builds
+// them when Node's turn_prompt and turn_tools frames come in (tagged with
+// the prepareId G7a added), and compares them with what the turn_run that
+// follows carries (its goPrepare names the same prepareId):
+//
+//	[GoPrepare] thread …: <part> agrees with Go
+//	[GoPrepare] mismatch <part>, thread …: <first difference>
+//	[GoPrepare] thread …: <part> not built in Go (<why>)
+//
+// A part that agrees is adopted: the runner converts Go's messages and
+// appends Go's tail. Node's own edits after the build (a plugin's message
+// hook, a pre-send compaction Node ran, a retry's fold) name themselves in
+// goPrepare.edited and leave the messages Node's.
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"log"
+	"sync"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+)
+
+// Request is what Go built for one prepareId.
+type Request struct {
+	ThreadID string
+	// Messages (*jsonx.Object UIMessages), or MessagesWhy.
+	Messages    []any
+	MessagesWhy string
+	// Tail, or TailWhy.
+	Tail    *nodebridge.TurnSystemTail
+	TailWhy string
+	// Tools are the catalog's names the turn sends, or ToolsWhy.
+	Tools    []string
+	ToolsWhy string
+	// Provider is the provider options' database inputs ({provider,
+	// threadEffort}), or ProviderWhy.
+	Provider    *jsonx.Object
+	ProviderWhy string
+
+	at time.Time
+}
+
+// Requests keeps Go's builds by prepareId until their turn_run.
+type Requests struct {
+	mu sync.Mutex
+	m  map[string]*Request
+}
+
+// Update runs fn on prepareID's build (made when new).
+func (r *Requests) Update(prepareID string, fn func(*Request)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := time.Now()
+	if r.m == nil {
+		r.m = map[string]*Request{}
+	}
+	for k, v := range r.m {
+		if now.Sub(v.at) > headsTTL {
+			delete(r.m, k)
+		}
+	}
+	q := r.m[prepareID]
+	if q == nil {
+		q = &Request{at: now}
+		r.m[prepareID] = q
+	}
+	fn(q)
+}
+
+// Take returns and forgets prepareID's build.
+func (r *Requests) Take(prepareID string) *Request {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	q := r.m[prepareID]
+	delete(r.m, prepareID)
+	return q
+}
+
+// Outcome is one part's comparison.
+type Outcome struct {
+	Part   string
+	Agrees bool
+	// Diff is the first difference of a mismatch; Why why a part was not
+	// compared ("" when it was).
+	Diff, Why string
+}
+
+func (o Outcome) log(threadID string) {
+	switch {
+	case o.Why != "":
+		log.Printf("[GoPrepare] thread %s: %s not built in Go (%s)", threadID, o.Part, o.Why)
+	case o.Agrees:
+		log.Printf("[GoPrepare] thread %s: %s agrees with Go", threadID, o.Part)
+	default:
+		log.Printf("[GoPrepare] mismatch %s, thread %s: %s", o.Part, threadID, o.Diff)
+	}
+}
+
+// firstDiff is where a and b part (as electron/go-prepare.ts reports it).
+func firstDiff(a, b []byte) string {
+	i := 0
+	for i < len(a) && i < len(b) && a[i] == b[i] {
+		i++
+	}
+	clip := func(s []byte) string {
+		end := min(len(s), i+60)
+		return string(s[i:end])
+	}
+	return fmt.Sprintf("at %d: go %q, node %q", i, clip(a), clip(b))
+}
+
+// Check compares q (nil: nothing was built) with p, logs each part and
+// adopts the parts that agree. It returns the outcomes.
+func Check(q *Request, p *nodebridge.TurnPrepareResponse) []Outcome {
+	if q == nil {
+		o := Outcome{Part: "request", Why: "no build for prepareId " + p.GoPrepare.ID}
+		o.log(p.ThreadID)
+		return []Outcome{o}
+	}
+	outs := []Outcome{checkMessages(q, p), checkTail(q, p), checkTools(q, p), checkProvider(q, p)}
+	for _, o := range outs {
+		o.log(p.ThreadID)
+	}
+	return outs
+}
+
+func checkMessages(q *Request, p *nodebridge.TurnPrepareResponse) Outcome {
+	o := Outcome{Part: "messages"}
+	switch {
+	case q.MessagesWhy != "":
+		o.Why = q.MessagesWhy
+		return o
+	case p.GoPrepare.Edited != "":
+		o.Why = "Node changed them after the build: " + p.GoPrepare.Edited
+		return o
+	case len(p.HistoryInGo) == 0:
+		o.Why = "the history is Node's"
+		return o
+	}
+	v, err := jsonx.Parse(p.HistoryInGo)
+	h, ok := jsonx.AsObject(v)
+	if err != nil || !ok {
+		o.Why = "bad historyInGo"
+		return o
+	}
+	node, _ := h.Val("messages").([]any)
+	goBytes, nodeBytes := jsonx.Marshal(q.Messages), jsonx.Marshal(node)
+	if !bytes.Equal(goBytes, nodeBytes) {
+		o.Diff = fmt.Sprintf("%d messages in Go, %d in Node; %s", len(q.Messages), len(node), firstDiff(goBytes, nodeBytes))
+		return o
+	}
+	o.Agrees = true
+	h.Set("messages", q.Messages) // adopted: the runner converts Go's
+	p.HistoryInGo = json.RawMessage(jsonx.Marshal(h))
+	return o
+}
+
+func checkTail(q *Request, p *nodebridge.TurnPrepareResponse) Outcome {
+	o := Outcome{Part: "system tail"}
+	switch {
+	case q.TailWhy != "":
+		o.Why = q.TailWhy
+		return o
+	case q.Tail == nil:
+		o.Why = "no history section"
+		return o
+	case p.SystemTailInGo == nil:
+		o.Why = "the tail is Node's"
+		return o
+	}
+	if *q.Tail != *p.SystemTailInGo {
+		o.Diff = fmt.Sprintf("go %+v, node %+v", *q.Tail, *p.SystemTailInGo)
+		return o
+	}
+	o.Agrees = true
+	t := *q.Tail
+	p.SystemTailInGo = &t // adopted
+	return o
+}
+
+func checkTools(q *Request, p *nodebridge.TurnPrepareResponse) Outcome {
+	o := Outcome{Part: "tools"}
+	if q.ToolsWhy != "" {
+		o.Why = q.ToolsWhy
+		return o
+	}
+	if q.Tools == nil {
+		o.Why = "no turn_tools"
+		return o
+	}
+	node := make([]string, len(p.Tools))
+	for i, t := range p.Tools {
+		node[i] = t.Name
+	}
+	a, b := jsonx.Marshal(stringsAny(q.Tools)), jsonx.Marshal(stringsAny(node))
+	if !bytes.Equal(a, b) {
+		o.Diff = firstDiff(a, b)
+		return o
+	}
+	o.Agrees = true
+	return o
+}
+
+func stringsAny(s []string) []any {
+	out := make([]any, len(s))
+	for i, v := range s {
+		out[i] = v
+	}
+	return out
+}
+
+func checkProvider(q *Request, p *nodebridge.TurnPrepareResponse) Outcome {
+	o := Outcome{Part: "provider options"}
+	switch {
+	case q.ProviderWhy != "":
+		o.Why = q.ProviderWhy
+		return o
+	case q.Provider == nil:
+		o.Why = "no history section"
+		return o
+	case len(p.ProviderOptionsInGo) == 0:
+		o.Why = "the provider options are Node's"
+		return o
+	}
+	v, err := jsonx.Parse(p.ProviderOptionsInGo)
+	req, ok := jsonx.AsObject(v)
+	if err != nil || !ok {
+		o.Why = "bad providerOptionsInGo"
+		return o
+	}
+	node := jsonx.NewObject()
+	node.Set("provider", req.Val("provider"))
+	effort := any(nil)
+	if r, ok := jsonx.AsObject(req.Val("reasoning")); ok {
+		effort = r.Val("threadEffort")
+	}
+	node.Set("threadEffort", effort)
+	a, b := jsonx.Marshal(q.Provider), jsonx.Marshal(node)
+	if !bytes.Equal(a, b) {
+		o.Diff = firstDiff(a, b)
+		return o
+	}
+	o.Agrees = true
+	return o
+}

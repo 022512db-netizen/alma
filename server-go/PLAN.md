@@ -17421,10 +17421,39 @@ Steps:
    switch (and OWNER / REGISTRY) turns it off. TestCtTurnPromptBody
    asserts agreement in go mode; sabotage (JSON string length off by one)
    fails it with `run_script go [3746 15] node [3747 15]`.
-3. **The full request** (messages, provider options) against what Node
-   sends to the model.
+3. **G7c, the rest of the request (done; Go's messages and tail used).**
+   turn_prompt carries a `history` section (retryOfMessageId, source,
+   ephemeralContext, quickChat, activityRecorder, providerId). From it Go
+   builds, keyed by the prepareId (`turnprep.Requests`, 2-minute TTL):
+   - the messages, `threadshttp.TurnMessages`: the thread read, the
+     retried row's slice (index > 0 only), buildEffectiveMessages as
+     UIMessages in pushRow's key order (notes first, split rows'
+     `compactedPartsBefore`, summaries), the channel-context strip
+     (telegram, telegram-group, discord, feishu; JS `\s`), the
+     ephemeral context on the last user message, noticesForModel;
+   - the system tail `{activity, quickChat}` (the activity recorder's
+     settings row);
+   - the tool names (the catalog's, less Skill when dropped; tools
+     picked by hand are not built);
+   - the provider options' database inputs (`{provider: {type, baseURL,
+     apiFormat, isResponseAPI, name, availableModels}, threadEffort}`).
+   The turn_run answer names the prepareId and what Node changed after
+   the build (`goPrepare: {id, edited}`: retry fold, token-limit
+   compaction, a plugin's message hook, Node's pre-send compaction);
+   `turns.Runner.Prepare` runs `turnprep.Check`, which logs each part
+   (`agrees with Go`, `mismatch <part>`, `not built in Go (why)`) and
+   adopts the messages (historyInGo) and tail that agree. The tool list
+   and provider inputs are compared only; Node's equal values stay in
+   use. QuickChat's screen snippet stays Node's. TestCtTurnPromptBody
+   asserts three agreements per part in go mode; sabotage (no sentAt on
+   assistant rows) fails it with `mismatch messages … at 736`.
 4. **Go claims `generate_response`** with no plugins and runs prepare
-   itself (blocked on the live BridgedTurn objects, G6's list).
+   itself. Not started: the user-row write, supersede and
+   `activeGenerations` are still Node's, and `/turn/tool` and
+   `finalizeTurn` key on Node's `BridgedTurn` (`prepared.selectedTools`,
+   `bt.prepared`; G6's list). With the request now Go's, what is left is
+   the live-turn objects; `ALMA_NODE_GEN_TURN_ENTRY` stays reserved for
+   it.
 
 Found on the way (fixed in G7a): with tools picked by hand Node drops
 ToolSearch from the catalog after Go answered it (`dropToolSearch`), so
@@ -17464,6 +17493,23 @@ G7 step 2 wide set on WSL (Node 8f7ff21bc), all green, DISAGREES 0, no
 
 The 3 not priced are the MCP echo tool's turns (TestCtB7*); Node's entries
 are used there.
+
+G7c wide set on WSL (Node 4c5050908), all green, DISAGREES 0, no
+`[GoPrepare] mismatch`:
+
+| mode | pass | messages agree / not built | tail agree | tools agree / not built | provider agree / not built | calls / go_call | turn_run |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| go1 / go2 / go3 | 97 | 274 / 96 | 370 | 332 / 38 | 366 / 4 | 312–315 / 1271–1274 | 268 |
+| go-proxy | 96 (+1 skip) | 0 / 0 | 0 | 0 / 0 | 0 / 0 | 1 / 0 | 0 |
+| kill | 97 | 0 / 0 | 0 | 0 / 0 | 0 / 0 | 312 / 0 | 268 |
+| owner | 97 | 0 / 0 | 0 | 0 / 0 | 0 / 0 | 2941 / 0 | 267 |
+
+Not built: messages 92 retry folds, 2 QuickChat, 2 with Node's history
+(activity recorder on); tools 38 picked by hand; provider 2 with no
+provider row, 2 with no thread row. begin 0 in every mode (in-process
+claims 561–563); go_call in go mode: rearview-node 764–766,
+title/schedule 254–255, turn/snapshot 253.
+
 ## G13: channel transports in Go (2026-11-22, Node 3afa4c380)
 
 Ported from Node 3afa4c380 (origin/main 1845125e8 when pushed; no channel,

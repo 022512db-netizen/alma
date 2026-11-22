@@ -44,6 +44,11 @@ type effMsg struct {
 	role, sentAt, zone string
 	id, meta           any
 	summary            bool
+	// G7c (turnmsgs.go): the stored UIMessage the row read, and a split
+	// row's compactedPartsBefore (0: not split).
+	src    *jsonx.Object
+	before float64
+	notes  bool // pushRow put a dispatch or reply note first
 }
 
 // effRow is the part of a stored row buildEffectiveMessages reads.
@@ -53,6 +58,7 @@ type effRow struct {
 	parts               []any
 	hasParts            bool // an array (falsy parts read as none)
 	msgID, msgMeta      any  // message.id, message.metadata
+	msg                 *jsonx.Object
 }
 
 func textPart(text string) *jsonx.Object {
@@ -134,6 +140,7 @@ func buildEffective(rows []effRow, hostZone string) ([]*effMsg, error) {
 		if err != nil {
 			return nil, err
 		}
+		m.before = before
 		messages = append(messages, m)
 	}
 	return messages, nil
@@ -145,7 +152,7 @@ func summaryOf(row effRow) *effMsg {
 		return nil
 	}
 	text := "<context_from_earlier_conversation>\n" + s + "\n</context_from_earlier_conversation>"
-	return &effMsg{parts: []any{textPart(text)}, hasParts: true, role: "user", id: row.msgID, summary: true}
+	return &effMsg{parts: []any{textPart(text)}, hasParts: true, role: "user", id: row.msgID, summary: true, src: row.msg}
 }
 
 // partialOffset is partialCompactionOffset: floor of a positive finite
@@ -272,14 +279,14 @@ func pushRow(row effRow, parts []any, hasParts bool, hostZone string) (*effMsg, 
 	}
 	zone, _ := row.meta.Val("sentAtTimeZone").(string)
 	if row.role != "user" {
-		return &effMsg{parts: parts, hasParts: hasParts, role: row.role, id: row.msgID, meta: row.msgMeta, sentAt: row.createdAt, zone: zone}, nil
+		return &effMsg{parts: parts, hasParts: hasParts, role: row.role, id: row.msgID, meta: row.msgMeta, sentAt: row.createdAt, zone: zone, src: row.msg}, nil
 	}
 	local, err := sentAtLocal(row.createdAt, zone, hostZone)
 	if err != nil {
 		return nil, err
 	}
 	line := "[Message sent-at: " + local + " (= " + row.createdAt + "); message time is not event/due/completion time.]"
-	return &effMsg{parts: append([]any{textPart(line)}, parts...), hasParts: true, role: row.role, id: row.msgID, meta: row.msgMeta, sentAt: row.createdAt, zone: zone}, nil
+	return &effMsg{parts: append([]any{textPart(line)}, parts...), hasParts: true, role: row.role, id: row.msgID, meta: row.msgMeta, sentAt: row.createdAt, zone: zone, src: row.msg, notes: len(notes) > 0}, nil
 }
 
 var zoneName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}$`)
@@ -590,7 +597,7 @@ func effRows(msgs []any) ([]effRow, error) {
 			return nil, errDefer
 		}
 		id, _ := o.Val("id").(string)
-		row := effRow{id: id, createdAt: at, meta: meta, msgID: msg.Val("id"), msgMeta: msg.Val("metadata")}
+		row := effRow{id: id, createdAt: at, meta: meta, msgID: msg.Val("id"), msgMeta: msg.Val("metadata"), msg: msg}
 		row.role, _ = msg.Val("role").(string)
 		if raw := msg.Val("role"); raw != nil {
 			if _, ok := raw.(string); !ok {

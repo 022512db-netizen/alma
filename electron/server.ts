@@ -24944,6 +24944,8 @@ ${memoryList}`;
             const result = retryPromptAfterFailedAttempt(turn.messages, freshRows, buildEffectiveMessages(freshRows));
             if (opts2.onlyIfCompacted && !result.rebased) return { added: 0, rebased: false };
             turn.messages = result.messages;
+            // G7c: Go's build of the messages (turnprep) reads the database, not this fold.
+            if (result.added || result.rebased) turn.goPrepareEdited = 'retry fold';
             return { added: result.added, rebased: result.rebased };
         };
 
@@ -26052,6 +26054,8 @@ ${memoryList}`;
         // route takes it); the guide waits for turn_tools when that frame has it.
         let goPrompt: GoTurnPromptAnswer | null = null;
         const goPrepareId = `${threadId}:gp${++this.goRowSeq}`;
+        // G7c: what this process changes in the messages after Go built its own.
+        let goPrepareEdited = turn.goPrepareEdited ?? '';
         const promptSection = (sections: Record<string, unknown>, key: string, body: () => Record<string, unknown> | null) => {
             try {
                 const b = body();
@@ -26069,7 +26073,18 @@ ${memoryList}`;
             promptSection(sections, 'project', () => projectContextGoBody(threadId));
             promptSection(sections, 'refs', () => turnRefsGoBody(threadId, turn.messages));
             // G7a: Go composes the head from these answers (and turn_tools' guide).
-            if (Object.keys(sections).length > 0) sections.prepareId = goPrepareId;
+            if (Object.keys(sections).length > 0) {
+                sections.prepareId = goPrepareId;
+                // G7c: what Go builds the messages, the system tail and the provider inputs from.
+                sections.history = {
+                    retryOfMessageId: opts?.retryOfMessageId ?? null,
+                    source: opts?.source ?? null,
+                    ephemeralContext: opts?.ephemeralContext ?? null,
+                    quickChat: opts?.fromQuickChat === true,
+                    activityRecorder: !!this.activityStore,
+                    providerId,
+                };
+            }
             goPrompt = await this.goTurnPrompt(opts, threadId, sections);
             if (goPrompt) console.log(`[GoTurnPromptBody] thread ${threadId}: prompt body asked of Go in one frame`);
         }
@@ -26242,6 +26257,7 @@ ${memoryList}`;
             const pluginHookResult = await pluginHookPromise;
             if (pluginHookResult) {
                 messagesWithMemory = pluginHookResult;
+                goPrepareEdited = 'plugin message hook'; // G7c
             }
         }
 
@@ -26684,8 +26700,10 @@ ${memoryList}`;
         if (!presendInGo && presendCompaction) {
             const runPresend = presendCompaction;
             presendCompaction = undefined;
+            const beforePresend = messagesWithMemory;
             await runPresend();
             presendRefresh();
+            if (messagesWithMemory !== beforePresend) goPrepareEdited = 'pre-send compaction in Node'; // G7c
         }
         let modelMessages: ModelMessage[] = [];
         if (historyInGo) attempt.sentImages = false;
@@ -27337,6 +27355,8 @@ ${memoryList}`;
             ...(maxOutputTokensInGo ? { maxOutputTokensInGo: maxOutputTokensRequest } : {}),
             ...(providerOptionsInGo ? { providerOptionsInGo: turnProviderOptionsRequest } : {}),
             ...(historyInGo ? { historyInGo, convertHistoryInNode: convertTurnHistory } : {}),
+            // G7c: Go compares (and adopts) its own build of this request.
+            ...(goPrompt ? { goPrepare: { id: goPrepareId, edited: goPrepareEdited } } : {}),
             ...(systemTailInGo ? { systemTailInGo: systemTail } : {}),
             ...(attemptCompletionInGo ? { attemptCompletionInGo: attemptCompletionRequest } : {}),
             isGeminiTextModel,
@@ -30693,6 +30713,7 @@ ${memoryList}`;
 
                                 // Use compacted messages for retry (don't reload from DB since we only marked messages, not deleted)
                                 turn.messages = compactionResult.compactedMessages;
+                                turn.goPrepareEdited = 'token-limit compaction'; // G7c
                                 turn.capturedStreamError = null;
                                 console.log(`[TokenLimit] Compaction successful, retrying with ${turn.messages.length} messages`);
 

@@ -466,6 +466,10 @@ type TurnPrepareResponse struct {
 	// the history conversion to Go; this is turn-history.ts's bridge body
 	// (turns.TurnHistoryRequest), ModelMessages is [].
 	HistoryInGo json.RawMessage `json:"historyInGo,omitempty"`
+	// GoPrepare (G7c, turnprep/request.go): the prepareId of the
+	// turn_prompt / turn_tools frames this prepare sent, and what Node
+	// changed in the messages after them ("" for nothing).
+	GoPrepare *TurnGoPrepare `json:"goPrepare,omitempty"`
 	// HistoryModelCount: the runner converted the history (or had Node
 	// convert it); mid-turn compaction counts the turn's history with it.
 	HistoryModelCount *int `json:"-"`
@@ -1547,6 +1551,12 @@ type TurnCompactRequest struct {
 }
 
 // TurnSystemTail is chat-turn-context.ts's TurnSystemTail (request build R5).
+// TurnGoPrepare is turn_run's goPrepare (G7c).
+type TurnGoPrepare struct {
+	ID     string `json:"id"`
+	Edited string `json:"edited"`
+}
+
 type TurnSystemTail struct {
 	Activity  bool `json:"activity"`
 	QuickChat bool `json:"quickChat"`
