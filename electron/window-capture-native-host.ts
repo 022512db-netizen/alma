@@ -139,3 +139,58 @@ export async function listNativeCaptureSources(types: string[]): Promise<NativeC
         return [];
     }
 }
+
+/** The native app has the phone's view of the screen (Windows: sl_winscreen.go). */
+export function hasNativeHost(): boolean {
+    return host !== null;
+}
+
+/** An error from the native app's screen routes; code 'locked' for the lock screen. */
+export class NativeScreenError extends Error {
+    constructor(
+        message: string,
+        readonly code?: string
+    ) {
+        super(message);
+    }
+}
+
+async function nativeScreenPost(path: string, body: unknown, timeoutMs: number): Promise<Response> {
+    const h = host;
+    if (!h) throw new NativeScreenError('Open the Alma app on this computer to stream and control its screen');
+    let res: Response;
+    try {
+        res = await fetch(`${h.url}${path}`, {
+            method: 'POST',
+            headers: { 'X-Alma-Capture-Token': h.token, 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(timeoutMs),
+        });
+    } catch (error) {
+        if ((error as Error | undefined)?.name === 'TimeoutError') throw new NativeScreenError('The Alma app did not answer in time');
+        throw new NativeScreenError('Open the Alma app on this computer to stream and control its screen');
+    }
+    if (res.status === 404) throw new NativeScreenError('Update the Alma app on this computer to stream and control its screen');
+    if (!res.ok) {
+        const b = (await res.json().catch(() => null)) as { error?: string; code?: string } | null;
+        throw new NativeScreenError(b?.error || `The Alma app failed (${res.status})`, b?.code);
+    }
+    return res;
+}
+
+/** A JPEG of one display (POST <url>/screen/shot). */
+export async function nativeScreenShot(args: {
+    displayId?: number;
+    maxWidth: number;
+    quality: number;
+    cursor: boolean;
+}): Promise<{ data: string; width: number; height: number }> {
+    const res = await nativeScreenPost('/screen/shot', args, 10_000);
+    const buf = Buffer.from(await res.arrayBuffer());
+    return { data: buf.toString('base64'), width: Number(res.headers.get('x-width')) || 0, height: Number(res.headers.get('x-height')) || 0 };
+}
+
+/** The phone's pointer, wheel and keys on the computer (POST <url>/screen/input). */
+export async function nativeScreenInput(args: unknown): Promise<void> {
+    await nativeScreenPost('/screen/input', args, 5_000);
+}

@@ -26,7 +26,8 @@ const WHEEL_STEP_PX = 40;
 const GRIM_TIMEOUT_MS = 3_000;
 
 export interface LinuxScreen {
-    shot(args: { maxWidth: number; quality: number; displayId?: number }): Promise<IabFrame>;
+    /** `cursor` false asks for the picture without the pointer (where `honorsCursor`). */
+    shot(args: { maxWidth: number; quality: number; displayId?: number; cursor?: boolean }): Promise<IabFrame>;
     input(args: RemoteInputArgs): Promise<void>;
     /**
      * The monitors the phone can choose between, the one to show first marked
@@ -35,6 +36,8 @@ export interface LinuxScreen {
      */
     displays?(): Promise<ScreenDisplay[]>;
     close(): void;
+    /** The shots leave the pointer out when asked (the phone then draws its own). */
+    honorsCursor?: boolean;
 }
 
 /** A monitor as the phone's display picker sees it. */

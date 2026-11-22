@@ -1,6 +1,7 @@
 /**
  * Live view + remote control of the Mac's screen for the phone: `/ws/screen`.
- * On Linux (X11, Wayland) screen-linux.ts stands in for the helper.
+ * On Linux (X11, Wayland) screen-linux.ts stands in for the helper, on
+ * Windows screen-windows.ts (the native app's grabs and SendInput).
  *
  * The phone can watch the whole desktop while the agent drives the computer
  * (Computer Use) and take over with its own finger: taps, drags, scrolls and
@@ -60,6 +61,7 @@ import type { WebSocket } from 'ws';
 import { iabRtcBridge, type RtcDisplaySource, type RtcIceServer, type RtcSession } from './iab-rtc-bridge';
 import { msSinceLastComputerUseAction } from './pip/computerUseActivityClock';
 import { openLinuxScreen, type LinuxScreen, type ScreenDisplay } from './screen-linux';
+import { openWindowsScreen } from './screen-windows';
 import { screenCursorPlan } from './screen-cursor';
 import { foldScroll, parseScrollInfo, ScrollInfoWatch, type PendingScroll } from './screen-scroll';
 import { readScreenLockSetting } from './screenLockSetting';
@@ -409,10 +411,11 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     let windowsListing = false;
     // Behind the lock screen there are no windows to show: the display is.
     const windowMode = () => windowId !== undefined && windowInfo !== null && !locked;
-    // Linux has no helper: the desktop's own grabs and input stand in for it (screen-linux.ts).
-    const linux = process.platform === 'linux';
-    let linuxScreen: LinuxScreen | null = null;
-    let helper = linux ? false : computerUseManager.isAvailable();
+    // Linux and Windows have no helper: the desktop's own grabs and input
+    // stand in for it (screen-linux.ts, screen-windows.ts).
+    const ownGrabs = process.platform === 'linux' || process.platform === 'win32';
+    let ownScreen: LinuxScreen | null = null;
+    let helper = ownGrabs ? false : computerUseManager.isAvailable();
     // The phone is the only one using the computer, so the OS sees it as idle and would
     // blank or sleep it mid-session (Discord report). Hold it awake while the phone watches.
     const sleepBlocker = powerSaveBlocker.start('prevent-display-sleep');
@@ -447,7 +450,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             mode: mode(),
             locked,
             ...(displays && displays.length > 0 ? { displays } : {}),
-            ...(!linux && process.platform === 'darwin' && helper ? { windows: true } : {}),
+            ...(!ownGrabs && process.platform === 'darwin' && helper ? { windows: true } : {}),
             ...(win && windowId !== undefined ? { window: { id: windowId, app: win.app, title: win.title, bundleId: win.bundleId } } : {}),
             ...extra,
         });
@@ -482,7 +485,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
 
     const listWindows = async () => {
         if (windowsListing) return;
-        if (linux || process.platform !== 'darwin' || !helper) {
+        if (ownGrabs || process.platform !== 'darwin' || !helper) {
             send({ type: 'windows', windows: [], error: 'Choosing a window is only available on macOS' });
             return;
         }
@@ -590,15 +593,16 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             const maxWidth = rtcConnected ? JPEG_RTC_MAX_WIDTH : JPEG_MAX_WIDTH;
             const quality = rtcConnected ? JPEG_RTC_QUALITY : JPEG_QUALITY;
             let frame: IabFrame;
-            if (windowId !== undefined && !locked && !linuxScreen) {
+            if (windowId !== undefined && !locked && !ownScreen) {
                 const r = await computerUseManager.shotWindow({ out: tmpPath, window_id: windowId, max_width: maxWidth, quality }, { signal: session.signal });
                 const buf = await fs.readFile(r.path);
                 frame = { data: buf.toString('base64'), width: r.width, height: r.height };
                 noteWindow(r.window);
                 // A window's shot never has the cursor in it.
                 noteShotCursor(true);
-            } else if (linuxScreen) {
-                frame = await linuxScreen.shot({ maxWidth, quality, displayId });
+            } else if (ownScreen) {
+                frame = await ownScreen.shot({ maxWidth, quality, displayId, cursor: cursorPlan().shotCursor });
+                if (ownScreen.honorsCursor) noteShotCursor(true);
             } else {
                 const r = await computerUseManager.shotDisplay(
                     { out: tmpPath, max_width: maxWidth, quality, display_id: displayId, shows_cursor: cursorPlan().shotCursor },
@@ -666,9 +670,9 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             .then(async () => {
                 const args = typeof input === 'function' ? input() : input;
                 if (!args) return;
-                if (linuxScreen) {
-                    if (args.kind !== 'scroll_to') await linuxScreen.input(args);
-                } else if (!linux) {
+                if (ownScreen) {
+                    if (args.kind !== 'scroll_to') await ownScreen.input(args);
+                } else if (!ownGrabs) {
                     const r = await computerUseManager.remoteInput(args);
                     if (args.kind === 'scroll_to') scrollWatch.note(r?.scroll);
                 }
@@ -710,7 +714,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     let pointerAt = { x: 0.5, y: 0.5 };
     const scrollWatch = new ScrollInfoWatch(
         async () => {
-            if (locked || !helper || linux || process.platform !== 'darwin') return null;
+            if (locked || !helper || ownGrabs || process.platform !== 'darwin') return null;
             const win = windowMode() ? windowId : undefined;
             const raw = await computerUseManager.remoteScrollInfo({
                 x: pointerAt.x,
@@ -722,7 +726,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         },
         send
     );
-    const scrollMirrorAvailable = () => !linux && process.platform === 'darwin' && helper && !INPUT_DRY_RUN;
+    const scrollMirrorAvailable = () => !ownGrabs && process.platform === 'darwin' && helper && !INPUT_DRY_RUN;
 
     // ---- clipboard ----
     // Text copied on the Mac while the phone watches goes to the phone;
@@ -769,7 +773,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     };
 
     // ---- keyboard focus (macOS) ----
-    const focusAvailable = () => !linux && process.platform === 'darwin' && helper && !INPUT_DRY_RUN;
+    const focusAvailable = () => !ownGrabs && process.platform === 'darwin' && helper && !INPUT_DRY_RUN;
     /**
      * Ask where the focus is and tell the phone. `after` names what the
      * phone just did (a click, a key): then the answer goes out even when
@@ -812,7 +816,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
 
     // ---- lock screen (macOS) ----
     const checkLock = async (wake = false) => {
-        if (closed || linux || !helper) return;
+        if (closed || ownGrabs || !helper) return;
         // One poll at a time: they share the helper's queue with the
         // captures, and a pile of them only makes each one later.
         if (lockChecking) return;
@@ -846,7 +850,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         schedule(0);
     };
     const watchLock = () => {
-        if (lockTimer || linux || process.platform !== 'darwin' || !helper) return;
+        if (lockTimer || ownGrabs || process.platform !== 'darwin' || !helper) return;
         void checkLock(true);
         lockTimer = setInterval(() => void checkLock(), LOCK_POLL_MS);
     };
@@ -859,7 +863,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             result({ ok: false, outcome: 'error', error: 'Input is in dry-run mode' });
             return;
         }
-        if (linux || process.platform !== 'darwin' || !helper) {
+        if (ownGrabs || process.platform !== 'darwin' || !helper) {
             result({ ok: false, outcome: 'error', error: 'Unlocking is only available on macOS' });
             return;
         }
@@ -956,7 +960,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 if (typeof msg.password === 'string' && msg.password) void unlock(msg.password);
                 break;
             case 'lock':
-                if (!linux && helper && !INPUT_DRY_RUN) {
+                if (!ownGrabs && helper && !INPUT_DRY_RUN) {
                     unlockedByPhone = false;
                     void computerUseManager
                         .lockScreen()
@@ -1165,12 +1169,13 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     };
 
     // ---- lifecycle ----
-    if (linux) {
+    if (ownGrabs) {
         const opening = new AbortController();
         ws.once('close', () => opening.abort());
         const onAsking = () =>
             sendStatus({ bound: false, error: 'Approve screen sharing on the computer itself, with Allow Remote Interaction on: it asks only once' });
-        void openLinuxScreen({ onAsking, signal: opening.signal }).then(async opened => {
+        const open = process.platform === 'win32' ? openWindowsScreen() : openLinuxScreen({ onAsking, signal: opening.signal });
+        void open.then(async opened => {
             if ('problem' in opened) {
                 sendStatus({ bound: false, error: opened.problem });
                 return;
@@ -1193,13 +1198,13 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 displayId = chosen.id;
                 display = displayInfo(displayId);
             }
-            linuxScreen = opened;
+            ownScreen = opened;
             helper = true;
             sendStatus();
             schedule(0);
         });
     } else if (process.platform !== 'darwin') {
-        sendStatus({ bound: false, error: 'Screen streaming is only available on macOS and Linux' });
+        sendStatus({ bound: false, error: 'Screen streaming is only available on macOS, Windows and Linux' });
     } else if (!helper) {
         sendStatus({ bound: false, error: 'The Alma Computer Use helper is not available' });
     } else {
@@ -1262,7 +1267,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         liveSockets = Math.max(0, liveSockets - 1);
         // Unlocked from the phone and the phone has gone: lock it again.
         if (unlockedByPhone) scheduleRelock();
-        linuxScreen?.close();
+        ownScreen?.close();
         if (powerSaveBlocker.isStarted(sleepBlocker)) powerSaveBlocker.stop(sleepBlocker);
         stopRtc('closed');
         void fs.unlink(tmpPath).catch(() => undefined);
