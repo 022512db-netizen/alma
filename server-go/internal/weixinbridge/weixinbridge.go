@@ -25,6 +25,7 @@ package weixinbridge
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"io"
 	"log"
 	"net/http"
@@ -33,6 +34,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/weixinbot"
 )
 
 // Path is where Node's WeixinBridge hands the brain its bot's input
@@ -63,6 +65,15 @@ type Config struct {
 	RT    func(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error)
 	WSURL func() string
 	Logf  func(format string, args ...any)
+
+	// BotInGo runs the WeixinBot transport here (G13b, transport.go):
+	// DataDir holds its weixin-state, HTTP reaches iLink and the CDN,
+	// BaseURL is this server (the voice reply's TTS), LocalHTTP calls it.
+	BotInGo   bool
+	DataDir   string
+	HTTP      *http.Client
+	BaseURL   func() string
+	LocalHTTP *http.Client
 }
 
 // Service holds the bots Node has handed over, by id.
@@ -70,13 +81,20 @@ type Service struct {
 	cfg  Config
 	mu   sync.Mutex
 	bots map[string]*Bot
+
+	// The transport (BotInGo): the bot, whether Node has its bridge, and
+	// the messages waiting for their reply.
+	transport  *weixinbot.Bot
+	nodeBridge bool
+	pending    map[string]*pendingReply
+	reqSeq     int
 }
 
 func New(cfg Config) *Service {
 	if cfg.Logf == nil {
 		cfg.Logf = log.Printf
 	}
-	return &Service{cfg: cfg, bots: map[string]*Bot{}}
+	return &Service{cfg: cfg, bots: map[string]*Bot{}, pending: map[string]*pendingReply{}}
 }
 
 func (s *Service) bot(id string) *Bot {
@@ -119,6 +137,12 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 			o.stop()
 		}
 		b.start()
+		if s.cfg.BotInGo {
+			// WeixinBridge.start: the bot, and its poll when logged in.
+			if t := s.ensureTransport(); t.UserLoggedIn() {
+				t.Start()
+			}
+		}
 	case "stop":
 		s.mu.Lock()
 		b := s.bots[id]
@@ -126,6 +150,9 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 		if b != nil {
 			b.stop()
+		}
+		if s.cfg.BotInGo {
+			s.dropTransport()
 		}
 	case "message":
 		b := s.bot(id)
@@ -173,6 +200,9 @@ func (s *Service) Close() {
 	for _, b := range bots {
 		b.stop()
 	}
+	if s.cfg.BotInGo {
+		s.dropTransport()
+	}
 }
 
 // --- small JSON helpers ---
@@ -200,5 +230,7 @@ func obj(kv ...any) *jsonx.Object {
 	}
 	return o
 }
+
+func b64(b []byte) string { return base64.StdEncoding.EncodeToString(b) }
 
 func nowMS() int64 { return time.Now().UnixMilli() }

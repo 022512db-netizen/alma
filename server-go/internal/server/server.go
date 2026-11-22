@@ -1059,7 +1059,7 @@ func New(cfg Config) *Server {
 	}
 	copilotSvc.Register(r)
 	channels.Register(r, s.DB)
-	(&chatsend.Service{DB: s.DB, Send: s.Bridge.ChatSend, NodeUp: func() bool { return s.Child.Addr() != "" }}).Register(r)             // B93
+	(&chatsend.Service{DB: s.DB, Send: s.Bridge.ChatSend, NodeUp: func() bool { return s.Child.Addr() != "" }, Weixin: s.chatSendWeixin}).Register(r) // B93
 	(&voicesend.Service{DB: s.DB, Pending: s.Bridge.PendingSendVoice, NodeUp: func() bool { return s.Child.Addr() != "" }}).Register(r) // B97
 	// B95: the /api/feishu/* (lark-cli) and /api/weixin/* (QR login) routes;
 	// Node keeps the live bots (feishu-bridge.ts, weixin-bridge.ts).
@@ -1077,19 +1077,28 @@ func New(cfg Config) *Server {
 			Logf:     log.Printf,
 		})
 	}
-	(&weixin.Service{DataDir: s.cfg.DataDir, Node: s.Bridge.Weixin, NodeUp: nodeUp}).Register(r)
 	// The WeChat bot's brain (WeixinBridge) runs here unless
-	// ALMA_NODE_WEIXIN=1; Node keeps the WeixinBot transport
-	// (internal/weixinbridge; ownership is fixed at startup by the child env).
+	// ALMA_NODE_WEIXIN=1, and its WeixinBot transport too (G13b) unless
+	// ALMA_NODE_CHANNEL_WEIXIN=1 (internal/weixinbridge; ownership is fixed
+	// at startup by the child env).
 	if weixinbridge.Enabled() {
 		s.WeixinBrain = weixinbridge.New(weixinbridge.Config{
-			DB:       s.DB,
-			Settings: s.Settings.Stored,
-			RT:       s.Bridge.WeixinBridge,
-			WSURL:    func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
-			Logf:     log.Printf,
+			DB:        s.DB,
+			Settings:  s.Settings.Stored,
+			RT:        s.Bridge.WeixinBridge,
+			WSURL:     func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
+			Logf:      log.Printf,
+			BotInGo:   weixinBotInGo(r),
+			DataDir:   s.cfg.DataDir,
+			BaseURL:   func() string { return "http://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) },
+			LocalHTTP: &http.Client{},
 		})
 	}
+	wx := &weixin.Service{DataDir: s.cfg.DataDir, Node: s.Bridge.Weixin, NodeUp: nodeUp}
+	if s.WeixinBrain != nil && s.WeixinBrain.BotInGo() {
+		wx.Bot = s.WeixinBrain
+	}
+	wx.Register(r)
 	ptcstats.Register(r)
 	cookieJar.Register(r)
 	pushSvc.Register(r)
@@ -1205,6 +1214,10 @@ func New(cfg Config) *Server {
 				// G13a: a delivery to Discord is sent here (Node keeps
 				// discord.js's caches, read through /__alma_go/discord-route).
 				ops.Discord, ops.DiscordDefer = s.Discord.CronSend, discord.ErrDefer
+			}
+			if s.WeixinBrain != nil && s.WeixinBrain.BotInGo() {
+				// G13b: a delivery to WeChat is sent by the Go WeixinBot.
+				ops.Weixin = s.WeixinBrain.CronSend
 			}
 			if ths.Reindex != nil && s.Threads != nil {
 				// G10b: a routine's reply is written, indexed and broadcast here.

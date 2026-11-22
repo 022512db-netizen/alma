@@ -5314,7 +5314,9 @@ export class APIServer {
                             typeof b.op === 'string'
                                 ? b.op === 'call' && typeof b.callOp === 'string'
                                     ? `call:${b.callOp}${typeof callReq.toolName === 'string' ? `:${callReq.toolName}` : typeof callReq.op === 'string' ? `:${callReq.op}` : ''}`
-                                    : b.op
+                                    : b.op === 'bridge' && typeof b.call === 'string'
+                                      ? `bridge:${b.call}`
+                                      : b.op
                                 : typeof bc === 'string'
                                   ? `broadcast:${bc}`
                                   : typeof b.invalidate === 'string'

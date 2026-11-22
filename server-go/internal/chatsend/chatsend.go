@@ -48,6 +48,9 @@ type Service struct {
 	// NodeUp reports whether Node is running; a send is never started
 	// without it (nothing reached a bot yet, so Node may answer instead).
 	NodeUp func() bool
+	// Weixin sends to WeChat when its bot runs in Go (G13b): Send's
+	// answer, or ok false to leave the send to Node. nil: Node's.
+	Weixin func(ctx context.Context, req *jsonx.Object) (out *jsonx.Object, ok bool)
 }
 
 // kinds are the routes.
@@ -206,10 +209,19 @@ func (s *Service) audio(w http.ResponseWriter, r *http.Request, raw []byte, over
 }
 
 func (s *Service) send(w http.ResponseWriter, r *http.Request, platform string, req *jsonx.Object) error {
-	if s.NodeUp != nil && !s.NodeUp() {
-		return httpx.ErrDefer // nothing sent: Node answers when it is back
+	var out *jsonx.Object
+	var err error
+	if platform == "weixin" && s.Weixin != nil {
+		if o, ok := s.Weixin(r.Context(), req); ok {
+			out = o
+		}
 	}
-	out, err := s.Send(r.Context(), req)
+	if out == nil {
+		if s.NodeUp != nil && !s.NodeUp() {
+			return httpx.ErrDefer // nothing sent: Node answers when it is back
+		}
+		out, err = s.Send(r.Context(), req)
+	}
 	if err != nil {
 		if r.Context().Err() != nil {
 			return nil

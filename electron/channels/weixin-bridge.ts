@@ -19,6 +19,21 @@ import { squashWhitespace, stripSentPrefix } from './sent-text';
 import { addBridgeDeltaText, addBridgeFrameText, toBridgeMessageDelta } from './bridgeEvents';
 import { goWeixinBrain } from './go-brain-wire';
 
+/**
+ * go-bridge(g13b): the WeixinBot itself runs in Go (server-go/internal/weixinbot):
+ * its getupdates loop, sends and state files. This bridge then makes no bot; it
+ * only registers with the Go brain and answers its thread/settings calls.
+ */
+const goWeixinBot = (): boolean => process.env.ALMA_GO_WEIXIN_BOT === '1' && goWeixinBrain.enabled();
+
+/** The bot the B95 login ops see when Go holds it: Go answers their login state. */
+const goBotStub = {
+    isUserLoggedIn: () => false,
+    isTokenStale: () => false,
+    adoptGoLogin: async () => {},
+    forgetLoginForGo: async () => {},
+} as unknown as WeixinBot;
+
 export { stripSentPrefix };
 
 /** Chat commands the bridge answers itself; anything else goes to the model. */
@@ -227,6 +242,12 @@ export class WeixinBridge {
             return;
         }
 
+        if (goWeixinBot()) {
+            this.connectWebSocket();
+            debugLog('[WeixinBridge] Started (bot in Go)');
+            return;
+        }
+
         this.bot = new WeixinBot((conversationId, text, contextToken, media) => this.handleMessage(conversationId, text, contextToken, media));
 
         this.connectWebSocket();
@@ -241,6 +262,10 @@ export class WeixinBridge {
     }
 
     async stop(): Promise<void> {
+        if (!this.goBrainId && goWeixinBot()) {
+            // The Go bot belongs to this bridge even when no brain was registered.
+            await goWeixinBrain.post({ op: 'stop', id: '' }).catch(err => debugLog('[WeixinBridge] Go brain stop failed:', err));
+        }
         if (this.goBrainId) {
             const id = this.goBrainId;
             this.goBrainId = null;
@@ -292,6 +317,7 @@ export class WeixinBridge {
 
     /** go-bridge(b95): the bot, created as startLogin creates it. */
     ensureBotForGo(): WeixinBot {
+        if (goWeixinBot()) return goBotStub;
         if (!this.bot) {
             this.bot = new WeixinBot((conversationId, text, contextToken, media) => this.handleMessage(conversationId, text, contextToken, media));
         }

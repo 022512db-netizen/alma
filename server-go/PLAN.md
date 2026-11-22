@@ -16914,6 +16914,13 @@ messages, odd metadata/usage shapes.
 - The two G5c tests turn memory off for their turns: a reply saved as a
   memory there is retrieved by TestCtTurnAnalyses later in a wide run.
 
+### G5 note: the memory golden is machine-independent (2026-11-22)
+
+TestCtAfterTurnMemoryG5's golden carried the `autoSelectedSkills` ids, which
+hash the bundled skills' paths on the recording machine, so it was red on
+every other machine (node included). The ids are masked now; re-recorded in
+node mode twice (identical), node and go green on WSL and mac1/mac2.
+
 ## G4: trace, steering and compact (2026-11-22, Node 193c8577f)
 
 Goal: with `ALMA_GO_BRIDGE_TRACE=1`, go mode makes 0 `turn/trace`,
@@ -17584,7 +17591,7 @@ B91 bridge or cronSendToDiscord change in between).
 | Telegram | Go wire (B19); cron delivery Go's (G10b) | Go long poll (B19), handleUpdate partly Go's | Go (telegrambridge) | TelegramBot send methods (groupHistory, chat logs), offset/seen set |
 | Discord | Go REST (B20); routes Go's (B91); **cron delivery Go's (G13a)** | Go gateway (B20) | Go (discordbridge) | discord.js Client caches (channels, messages, dedup), read and written through `discord-route` |
 | Feishu/Lark | lark-cli child | lark-cli child | Go (feishubridge) | the whole transport (B20: stays in Node) |
-| Weixin | Node WeixinBot `sendmessage` | Node iLink getupdates poll | Go (weixinbridge) | WeixinBot: credentials, contextTokens (`context-tokens.json`), recentTexts, CDN AES media, typing; QR login is Go's (B95) |
+| Weixin | **Go WeixinBot (G13b)**; cron delivery and chat-send Go's | **Go iLink getupdates poll (G13b)** | Go (weixinbridge) | the bridge object's lifecycle (`start`/`stop` from initializeWeixinBot) and the brain's thread/settings calls; QR login is Go's (B95) |
 
 ### G13a: Discord cron delivery (done)
 
@@ -17617,22 +17624,73 @@ B91 bridge or cronSendToDiscord change in between).
   `autoSelectedSkills` ids hashed from the recording machine's skill paths
   (fails the same on base; not G13's).
 
+### G13b: the Weixin bot (done)
+
+The whole WeixinBot transport is Go's, so its state files have one writer:
+`internal/weixinbot` (port of `electron/channels/weixin-bot.ts`) holds the
+credentials, the getupdates poll and its cursor, the dedupe and merge of
+inbound messages, `context-tokens.json`, `recent-texts.json` (2 s debounce),
+CDN AES-128-ECB download/upload (`getuploadurl`, `upload_full_url`), the
+typing loop and the sends (`sendmessage` text/image/file/video/voice,
+markdownToPlainText, weixinSendError).
+
+- `weixinbridge/transport.go` owns the bot: `ensureTransport` on Node's
+  `start` op (and the B95 `prepare`/`start` ops), dropped on `stop`.
+  Inbound messages go to the Go brain (`handleMessage`), which already runs
+  the turn; `deliver`, `send-text` and `turn-input` are answered locally
+  (voice: `voiceFile` bytes or `/api/tts/generate`, 4000 UTF-16 units).
+- Node's WeixinBridge, with `ALMA_GO_WEIXIN_BOT=1` in its env, makes no
+  WeixinBot: `start()` only connects the brain, `ensureBotForGo` returns a
+  stub, and `stop()` posts `{op:'stop'}` so Go drops the bot.
+- `GET /api/weixin/status`, the QR login's `prepare`/`start`/`logout`
+  (`internal/weixin` `Service.Bot`), chat-send for `platform: weixin`
+  (`chatsend.Service.Weixin`) and cron `deliver` to weixin
+  (`cronops.Ops.Weixin` = `CronSend`, "WeChat bot not active (Settings →
+  WeChat)") are Go's.
+- Defers to Node: a chat-send whose `filePath` is not a string (Node,
+  without a bot in go mode, answers it inactive); a cron target or text that
+  is not a string.
+- Kill switch: `ALMA_NODE_CHANNEL_WEIXIN=1` (also `ALMA_NODE_GEN_OWNER`,
+  `ALMA_NODE_GEN_REGISTRY`, via `cronops.NodeChannel`) or the weixin group
+  being Node's: no `ALMA_GO_WEIXIN_BOT`, Node's WeixinBot as before.
+- Known differences: an error reply carries `err.Error()` where Node sent
+  `err.stack || message`. After a logout, Node's in-flight getupdates (not
+  aborted) may write `cursor.json` again; Go cancels it. The contract test
+  leaves that file out of its after-logout check.
+- Tests: weixinbot unit tests (poll, dedupe, merge, context tokens, recent
+  texts, AES, upload/download, every send body byte for byte, typing);
+  weixinbridge transport_test.go (turn parts, status shapes, TTS body,
+  pending replies); contract ct_weixin_g13b_test.go, golden
+  `weixin-g13b.golden.txt`: a fake iLink + CDN server (base URL from
+  `credentials.json`, made-up token), an inbound text+image turn (the model
+  sees the image), send-photo/-document/-voice, a weixin cron delivery,
+  logout, logged-out cron and send, disable. Every request the fake server
+  receives (headers + masked body) is in the golden. TestCtWeixinBrain's
+  golden still matches with the Go transport.
+- Results (WSL, mac1 and mac2 over their load caps): node recorded twice,
+  identical; go, go-proxy, kill and owner byte-identical (both
+  TestCtWeixinG13b and TestCtWeixinBrain). Sabotage (`!t.IsLoggedIn()` →
+  `t.IsLoggedIn()` in CronSend) failed the go run on the golden (the routine's
+  delivery failed while logged in), reverted.
+- Bridge (focused tests): go = weixin `deliver` 0, `turn-input` 0,
+  `send-text` 0, `chat-send` 0, `cron op=deliver` 0 (left: the brain's
+  `workspace` 7, `create-thread` 3, `update-thread` 2, `model-choices` 2,
+  `set-model` 1, `weixin op=logout` 1); kill = `deliver` 15, `turn-input` 6,
+  `send-text` 1, `chat-send` 4, `cron op=deliver` 2.
+- Wide set (gen/turn/cron/…/Telegram/Discord/Weixin/Feishu/ChatSend, 134
+  tests): DISAGREES 0 and no failures in go ×3, go-proxy (133), kill and
+  owner; `cron op=deliver` forwards go ×3 0, go-proxy 0, kill 2, owner 9; all
+  `bridge:deliver` go 17 / kill 32, `bridge:turn-input` go 25 / kill 31 (the
+  difference is Weixin's; the rest are the other channels').
+  TestCtAfterTurnMemoryG5 is green again (see the G5 section's note).
+
 ### Next
 
-1. **Weixin send (G13b).** Go must own the WeixinBot to send: the
-   contextTokens and recentTexts files have one writer. Plan: move the bot
-   state (credentials, tokens, recent texts) into a Go store with Node
-   reading it through `weixin-rt` while the poll stays Node's; then
-   `sendmessage` (`{msg:{to_user_id, from_user_id:'', client_id,
-   message_type:2, message_state:2, context_token, item_list}, base_info:
-   {channel_version:'0.1.0'}}`, markdownToPlainText, weixinSendError) and
-   the cron deliver; kill switch `ALMA_NODE_CHANNEL_WEIXIN`. Then the
-   getupdates poll, media (CDN AES) and typing.
-2. **Discord object model.** The discord.js caches are the last Node state
+1. **Discord object model.** The discord.js caches are the last Node state
    behind B91; moving them lets `discord-route` go.
-3. **Telegram send methods** (groupHistory, chat logs) into Go, then the
+2. **Telegram send methods** (groupHistory, chat logs) into Go, then the
    offset/seen set; `ALMA_NODE_CHANNEL_TELEGRAM`.
-4. **Feishu**: lark-cli stays a child; its supervisor can move to Go
+3. **Feishu**: lark-cli stays a child; its supervisor can move to Go
    (spawn, NDJSON events) once the others are done.
 
 ## G12: memory, crystal and skills in Go (2026-11-22, Node 638418c43)

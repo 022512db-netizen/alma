@@ -47,6 +47,10 @@ type reply struct {
 // WeixinBot awaits for that message (which sends it, and stops typing);
 // without one it is WeixinBot.sendReply to the conversation.
 func (b *Bot) deliverTo(reqID, conversationID string, r reply) {
+	if b.s.cfg.BotInGo {
+		b.deliverLocal(reqID, conversationID, r)
+		return
+	}
 	args := obj("conversationId", conversationID)
 	if reqID != "" {
 		args.Set("reqId", reqID)
@@ -75,6 +79,14 @@ func (b *Bot) deliverTo(reqID, conversationID string, r reply) {
 // sendText is WeixinBot.sendTextMessage (the early send); its failure is
 // dropped, as Node's .catch(() => {}).
 func (b *Bot) sendText(conversationID, text string) {
+	if b.s.cfg.BotInGo {
+		if t := b.s.Transport(); t != nil {
+			if err := t.SendText(context.Background(), conversationID, text); err != nil {
+				b.logf("send-text: %v", err)
+			}
+		}
+		return
+	}
 	if _, err := b.call("send-text", obj("conversationId", conversationID, "text", text)); err != nil {
 		b.logf("send-text: %v", err)
 	}
@@ -83,6 +95,9 @@ func (b *Bot) sendText(conversationID, text string) {
 // turnParts is buildWeixinParts(text, media) for the message reqID: Node
 // holds the downloaded media.
 func (b *Bot) turnParts(reqID, text string) (any, error) {
+	if b.s.cfg.BotInGo {
+		return b.turnPartsLocal(reqID, text), nil
+	}
 	v, err := b.call("turn-input", obj("reqId", reqID, "text", text))
 	if err != nil {
 		return nil, err

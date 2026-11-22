@@ -65,6 +65,9 @@ type Ops struct {
 	// An error wrapping DiscordDefer leaves the send to Node.
 	Discord      func(ctx context.Context, channelID, text string) error
 	DiscordDefer error
+	// Weixin is cronSendToWeixin (weixinbridge.Service.CronSend, G13b);
+	// nil while the WeixinBot is Node's (ALMA_NODE_CHANNEL_WEIXIN=1).
+	Weixin func(ctx context.Context, userID, text string) error
 
 	once  sync.Once
 	queue chan func()

@@ -16,8 +16,8 @@ import (
 //
 // Telegram is sent here (cronSendToTelegram + cronDelivery.ts
 // deliverTelegramCronResult, with the bare fetch the B19 wire makes for
-// Node). Discord is sent through discord.Runtime (G13a); WeChat stays
-// Node's: its iLink bot (the context tokens, the poll) lives there.
+// Node). Discord is sent through discord.Runtime (G13a), WeChat through the
+// Go WeixinBot (G13b), unless their transports are Node's.
 
 // TelegramFetch sends one Bot API request as Node's telegramBareFetch does
 // through the B19 wire (providers.BareFetch, the test endpoint override
@@ -32,7 +32,7 @@ func (o *Ops) deliver(b *jsonx.Object) (*jsonx.Object, error) {
 	case "discord":
 		return o.deliverDiscord(b)
 	case "weixin":
-		return nil, errDefer // the iLink bot is Node's (G13)
+		return o.deliverWeixin(b)
 	}
 	if o.Telegram == nil {
 		return nil, errDefer // the telegram group is Node's
@@ -96,6 +96,25 @@ func (o *Ops) deliverDiscord(b *jsonx.Object) (*jsonx.Object, error) {
 		return nil, errDefer
 	}
 	if err != nil {
+		return nil, err
+	}
+	return jsonx.NewObject(), nil
+}
+
+// deliverWeixin is cronSendToWeixin (weixinbridge.Service.CronSend, G13b):
+// the target is the user id.
+func (o *Ops) deliverWeixin(b *jsonx.Object) (*jsonx.Object, error) {
+	if o.Weixin == nil {
+		return nil, errDefer // the WeixinBot is Node's
+	}
+	target, ok := b.Val("target").(string)
+	text, ok2 := b.Val("text").(string)
+	if !ok || !ok2 {
+		return nil, errDefer
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	if err := o.Weixin(ctx, target, text); err != nil {
 		return nil, err
 	}
 	return jsonx.NewObject(), nil

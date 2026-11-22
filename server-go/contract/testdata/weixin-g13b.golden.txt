@@ -1,0 +1,27 @@
+status before {"bridgeLogFile":"","lastEventTime":"\u003cnil\u003e","logFile":"","loggedIn":false,"running":false,"startedAt":"\u003cnil\u003e"}
+status running {"bridgeLogFile":"weixin-bridge-\u003cdate\u003e.log in tmp/alma-logs:true","lastEventTime":"\u003cnil\u003e","logFile":"weixin-bot-\u003cdate\u003e.log in tmp/alma-logs:true","loggedIn":true,"running":true,"startedAt":"number"}
+image turn > cdn download
+image turn > sendmessage auth="Bearer ct13b-bot-token" type="ilink_bot_token" ct="application/json" uin-digits=true {"msg":{"to_user_id":"wxid_ct13b@im.wechat","from_user_id":"","client_id":"<id>","message_type":2,"message_state":2,"context_token":"ctx13b-1","item_list":[{"type":1,"text_item":{"text":"A small picture, <marker>."}}]},"base_info":{"channel_version":"0.1.0"}}
+model saw the image true
+context-tokens.json {"wxid_ct13b@im.wechat":"ctx13b-1"}
+cursor.json has cursor true
+send-photo 200 {"ok":true}
+send-photo > getuploadurl auth="Bearer ct13b-bot-token" type="ilink_bot_token" ct="application/json" uin-digits=true {"filekey":"<hex>","media_type":1,"to_user_id":"wxid_ct13b@im.wechat","rawsize":656,"rawfilemd5":"<hex>","filesize":672,"no_need_thumb":true,"aeskey":"<hex>","base_info":{"channel_version":"0.1.0"}}
+send-photo > cdn upload ct="application/octet-stream" cipher=672 plain=656 sha-ish=bd6a3cee
+send-photo > sendmessage auth="Bearer ct13b-bot-token" type="ilink_bot_token" ct="application/json" uin-digits=true {"msg":{"to_user_id":"wxid_ct13b@im.wechat","from_user_id":"","client_id":"<id>","message_type":2,"message_state":2,"context_token":"ctx13b-1","item_list":[{"type":1,"text_item":{"text":"Look at this <marker>"}}]},"base_info":{"channel_version":"0.1.0"}}
+send-photo > sendmessage auth="Bearer ct13b-bot-token" type="ilink_bot_token" ct="application/json" uin-digits=true {"msg":{"to_user_id":"wxid_ct13b@im.wechat","from_user_id":"","client_id":"<id>","message_type":2,"message_state":2,"context_token":"ctx13b-1","item_list":[{"type":2,"image_item":{"media":{"encrypt_query_param":"ct13b-dl-1","aes_key":"<key>","encrypt_type":1},"mid_size":672}}]},"base_info":{"channel_version":"0.1.0"}}
+send-document 200 {"ok":true}
+send-document > getuploadurl auth="Bearer ct13b-bot-token" type="ilink_bot_token" ct="application/json" uin-digits=true {"filekey":"<hex>","media_type":3,"to_user_id":"wxid_ct13b@im.wechat","rawsize":27,"rawfilemd5":"<hex>","filesize":32,"no_need_thumb":true,"aeskey":"<hex>","base_info":{"channel_version":"0.1.0"}}
+send-document > cdn upload ct="application/octet-stream" cipher=32 plain=27 sha-ish=9c0262ff
+send-document > sendmessage auth="Bearer ct13b-bot-token" type="ilink_bot_token" ct="application/json" uin-digits=true {"msg":{"to_user_id":"wxid_ct13b@im.wechat","from_user_id":"","client_id":"<id>","message_type":2,"message_state":2,"context_token":"ctx13b-1","item_list":[{"type":4,"file_item":{"media":{"encrypt_query_param":"ct13b-dl-2","aes_key":"<key>","encrypt_type":1},"file_name":"ct13b-notes.txt","len":"27"}}]},"base_info":{"channel_version":"0.1.0"}}
+send-voice missing 500 {"error":"ENOENT: no such file or directory, open '<dir>/missing.mp3'"}
+weixin run {"error":"[Delivery Success]","result":true}
+weixin run > sendmessage auth="Bearer ct13b-bot-token" type="ilink_bot_token" ct="application/json" uin-digits=true {"msg":{"to_user_id":"wxid_ct13b@im.wechat","from_user_id":"","client_id":"<id>","message_type":2,"message_state":2,"context_token":"ctx13b-1","item_list":[{"type":1,"text_item":{"text":"Routine says hi, <marker>."}}]},"base_info":{"channel_version":"0.1.0"}}
+logout 200 {"ok":true}
+after logout credentials.json false
+after logout context-tokens.json false
+after logout recent-texts.json true
+status logged out {"bridgeLogFile":"weixin-bridge-\u003cdate\u003e.log in tmp/alma-logs:true","lastEventTime":"number","logFile":"weixin-bot-\u003cdate\u003e.log in tmp/alma-logs:true","loggedIn":false,"running":false,"startedAt":"\u003cnil\u003e"}
+logged-out run {"error":"[Delivery Failed] WeChat bot not active (Settings → WeChat)","result":true}
+logged-out send-document 400 {"error":"WeChat bot not active"}
+status off {"bridgeLogFile":"","lastEventTime":"\u003cnil\u003e","logFile":"","loggedIn":false,"running":false,"startedAt":"\u003cnil\u003e"}

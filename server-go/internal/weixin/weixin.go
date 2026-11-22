@@ -3,8 +3,8 @@
 // (electron/channels/weixin-bot.ts's login half). The bot itself — its
 // getupdates loop and the bridge's WebSocket — lives in Node and is reached
 // through the /__alma_go/weixin ops (electron/go-b95-bridge.ts).
-// GET /api/weixin/status is the live bridge's in-memory status and stays
-// in Node.
+// GET /api/weixin/status is the live bridge's in-memory status: Node's,
+// unless the WeixinBot runs in Go (G13b, Service.Bot).
 package weixin
 
 import (
@@ -55,6 +55,11 @@ type Service struct {
 	HTTP    *http.Client
 	// PollInterval is the wait between status polls (2s).
 	PollInterval time.Duration
+	// Bot is the WeixinBot when it runs in Go (G13b,
+	// weixinbridge.Service); nil while Node's WeixinBridge holds it. Node's
+	// ops still run (they make Node's bridge object), but the bot's login
+	// state is answered here.
+	Bot Bot
 
 	mu         sync.Mutex
 	inProgress bool
@@ -64,10 +69,32 @@ type Service struct {
 	gen        int
 }
 
+// Bot is the Go WeixinBot's side of the login ops.
+type Bot interface {
+	// Prepare is ensureBotForGo + isUserLoggedIn() && !isTokenStale().
+	Prepare() bool
+	// Adopt is adoptGoLogin.
+	Adopt()
+	// Logout is forgetLoginForGo; whether there was a bot.
+	Logout() bool
+	// Status is WeixinBridge.getStatus() (or the answer without a bridge).
+	Status() *jsonx.Object
+}
+
 // Register adds the routes.
 func (s *Service) Register(r *router.Registry) {
 	r.Handle(http.MethodGet, "/api/weixin/qrcode", Group, false, s.qrcode)
 	r.Handle(http.MethodPost, "/api/weixin/logout", Group, true, s.logout)
+	r.Handle(http.MethodGet, "/api/weixin/status", Group, false, s.status)
+}
+
+// GET /api/weixin/status: the bot's, when it is Go's.
+func (s *Service) status(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	if s.Bot == nil {
+		return httpx.ErrDefer
+	}
+	httpx.JSON(w, r, http.StatusOK, s.Bot.Status())
+	return nil
 }
 
 func (s *Service) stateDir() string { return filepath.Join(s.DataDir, "weixin-state") }
@@ -338,6 +365,8 @@ func (s *Service) wait(gen int) {
 			log.Printf("[WeixinBridge] Login confirmed, starting bot")
 			if _, err := s.op(context.Background(), "start"); err != nil {
 				log.Printf("[WeixinBot] waitForLoginAndStart error: %v", err)
+			} else if s.Bot != nil {
+				s.Bot.Adopt()
 			}
 			return
 		}
@@ -355,7 +384,11 @@ func (s *Service) qrcode(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 		return httpx.ErrDefer
 	}
 	o := jsonx.NewObject()
-	if prep.Val("loggedIn") == true {
+	loggedIn := prep.Val("loggedIn") == true
+	if s.Bot != nil {
+		loggedIn = s.Bot.Prepare()
+	}
+	if loggedIn {
 		o.Set("qrcode", nil)
 		o.Set("expired", false)
 		o.Set("loggedIn", true)
@@ -405,7 +438,11 @@ func (s *Service) logout(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 		httpx.Error(w, r, http.StatusInternalServerError, err.Error())
 		return nil
 	}
-	if ans.Val("bot") == true {
+	hadBot := ans.Val("bot") == true
+	if s.Bot != nil {
+		hadBot = s.Bot.Logout()
+	}
+	if hadBot {
 		_ = os.Remove(filepath.Join(s.stateDir(), "credentials.json"))
 		_ = os.Remove(filepath.Join(s.stateDir(), "cursor.json"))
 		// The last message's context_token per user (WeixinBot's sends need it).
