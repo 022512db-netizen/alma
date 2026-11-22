@@ -6,7 +6,8 @@ package turns
 // ToolText) and the approval card (Runner.Approvals). The part updates and
 // the denial's stderr line still go out through Node (the bash op "part"),
 // so they share the tool context's delta sequence with the command's output.
-// Anything Go cannot reproduce exactly (a subagent's gate, a plugin or
+// Anything Go cannot reproduce exactly (a subagent's gate past the
+// approve-without-asking peek, a plugin or
 // unusual tool model, odd settings) is left to Node's gate, which asks the
 // tool model itself. ALMA_NODE_BASH_GATE=1 keeps every gate in Node.
 
@@ -34,7 +35,7 @@ const bashAnalysisTimeout = 10 * time.Second
 
 // bashGateInGo reports whether this turn's gate may run in Go.
 func (t *turn) bashGateInGo() bool {
-	return t.bashCtx == nil && t.r != nil && t.r.Approvals != nil && t.p.NativeTools != nil && t.p.NativeTools.BashGate != nil &&
+	return t.r != nil && t.r.Approvals != nil && t.p.NativeTools != nil && t.p.NativeTools.BashGate != nil &&
 		os.Getenv("ALMA_NODE_BASH_GATE") != "1"
 }
 
@@ -322,11 +323,20 @@ func (t *turn) bashGateGo(ctx context.Context, b BashBridge, command, root, tool
 	if t.isAborted() {
 		return &nativeToolError{Msg: "Generation stopped", Aborted: true}
 	}
+	// A subagent's gate (bashCtx set) sees executeAgent's tool context: its
+	// thread, and isSubagent true, which decideWithoutAsking approves unless
+	// a headless policy denies; whatever it does not approve goes to Node's
+	// gate, which analyzes and asks inside the subagent's streaming context.
+	sub := t.bashCtx != nil
+	threadID := t.p.ThreadID
+	if sub {
+		threadID = t.bashCtx.ThreadID
+	}
 	meta := func() *jsonx.Object {
 		m := jsonx.NewObject()
 		m.Set("toolCallId", toolCallID)
 		m.Set("command", command)
-		m.Set("isSubagent", false)
+		m.Set("isSubagent", sub)
 		if src := t.p.NativeTools.BashGate.Source; src != nil {
 			m.Set("source", *src)
 		}
@@ -334,12 +344,15 @@ func (t *turn) bashGateGo(ctx context.Context, b BashBridge, command, root, tool
 	}
 	peek := jsonx.NewObject()
 	peek.Set("source", "bash")
-	peek.Set("threadId", t.p.ThreadID)
+	peek.Set("threadId", threadID)
 	peek.Set("metadata", meta())
 	peek.Set("title", "")
 	peek.Set("message", "")
 	if d, ok := t.r.Approvals.Decide(toolapproval.InputFrom(peek)); ok && d.Approved {
 		return nil
+	}
+	if sub {
+		return errBashGateNode
 	}
 	a, err := t.bashAnalyze(ctx, command, root)
 	if err != nil {

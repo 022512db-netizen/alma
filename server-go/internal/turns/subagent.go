@@ -443,7 +443,7 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 		defs[i] = d
 	}
 	parent, _ := r.Bridge.(BashBridge)
-	sub := &Runner{Bridge: &subagentBridge{run: run, parent: parent}, DB: r.DB, Fetch: r.Fetch}
+	sub := &Runner{Bridge: &subagentBridge{run: run, parent: parent}, DB: r.DB, Fetch: r.Fetch, Approvals: r.Approvals}
 	p := &nodebridge.TurnPrepareResponse{TurnID: "subagent:" + in.RunID, ThreadID: in.ThreadID, ProviderID: in.ProviderID, ModelID: in.ModelID,
 		Provider: in.Provider, EffectiveProviderType: in.EffectiveProviderType, Tools: defs, TurnVisionInput: in.VisionInput,
 		NativeTools: in.NativeTools, OverflowDir: in.OverflowDir}

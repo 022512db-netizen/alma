@@ -3435,6 +3435,10 @@ useGoSubagentNativeTools(ctx => {
     if (!local && !('web' in web)) return null;
     const config: Record<string, unknown> = {
         ...(local ? { root, ...goNativeBashConfig(ctx.threadId) } : {}),
+        // A subagent's Bash gate peeks decideWithoutAsking in Go (bash_gate.go); the rest stays in bashApprovalGate.
+        ...(local && GO_TOOL_APPROVAL_URL && process.env.ALMA_NODE_BASH_GATE !== '1'
+            ? { bashGate: typeof ctx.source === 'string' ? { source: ctx.source } : {} }
+            : {}),
         ...goNativeSkillsConfig(ctx.threadId),
         ...toolTimeoutSettings(),
         overflow: OVERFLOW_ENABLED,
