@@ -1,5 +1,6 @@
 import XCTest
 @testable import Alma
+import WebRTC
 
 /// The remote screen's picture as the keyboard comes up: it keeps its
 /// size, and rises into the band above it before the keyboard covers it.
@@ -47,5 +48,42 @@ final class ScreenStageLayoutTests: XCTestCase {
         let l = ScreenStage.layout(16 / 10, room: CGSize(width: 390, height: 450), steady: steady, scale: 4)
         XCTAssertEqual(l.lift, 0)
         XCTAssertEqual(l.covered, 763 - 450, accuracy: 0.01)
+    }
+}
+
+/// The keyboard coming up must not leave the still desktop black: the
+/// video view keeps its size, and draws its last frame again if resized.
+final class ScreenStageStillPictureTests: XCTestCase {
+    /// The iPad's 1512×982 desktop, 1024 wide: 665.06 tall. Laid at the
+    /// keyboard-lifted place it came out 665, in the middle 665.5.
+    func testPictureBoxIsWholePixels() {
+        let fit = ScreenStage.fit(1512 / 982, in: CGSize(width: 1024, height: 1200))
+        let h = ScreenStage.whole(fit.height, 2)
+        XCTAssertEqual(h * 2, (h * 2).rounded(), "a whole number of pixels rounds the same wherever it is placed")
+        XCTAssertEqual(h, 665, accuracy: 0.001)
+        // Wherever the box lands, its two edges round by the same amount.
+        for y in stride(from: 0.0, through: 1.0, by: 0.05) {
+            let top = (CGFloat(y) * 2).rounded(), bottom = ((CGFloat(y) + h) * 2).rounded()
+            XCTAssertEqual(bottom - top, h * 2)
+        }
+        XCTAssertEqual(ScreenStage.whole(10.3, 3), 31.0 / 3, accuracy: 0.0001)
+    }
+
+    func testResizedVideoViewDrawsTheLastFrameAgain() {
+        var pb: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 4, 4, kCVPixelFormatType_32BGRA, nil, &pb)
+        let frame = RTCVideoFrame(buffer: RTCCVPixelBuffer(pixelBuffer: pb!), rotation: ._90, timeStampNs: 1_000)
+        let again = StillVideoView.again(frame)
+        XCTAssert(again.buffer === frame.buffer, "the same picture")
+        XCTAssertEqual(again.rotation, ._90)
+        XCTAssertNotEqual(again.timeStampNs, frame.timeStampNs, "RTCMTLVideoView skips a timestamp it drew")
+        XCTAssertNotEqual(StillVideoView.again(again).timeStampNs, again.timeStampNs)
+        // Each resize draws a frame newer than the one before.
+        let keeper = LastFrameKeeper()
+        XCTAssertNil(keeper.again(), "nothing to draw before the first frame")
+        keeper.renderFrame(frame)
+        let one = keeper.again(), two = keeper.again()
+        XCTAssert(one?.buffer === frame.buffer)
+        XCTAssertGreaterThan(two!.timeStampNs, one!.timeStampNs)
     }
 }

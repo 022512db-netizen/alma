@@ -278,6 +278,8 @@ final class ScreenLiveModel: Identifiable {
     /// It came up on its own (a click into a field), so it goes away on its
     /// own too. Opened by hand, it stays until closed by hand.
     @ObservationIgnored private var keyboardAuto = false
+    /// The keyboard came up by itself (the Mac's focus moved to a field).
+    var keyboardIsAuto: Bool { keyboardAuto }
     /// The Mac's keyboard focus is in a password field.
     private(set) var focusSecure = false
     /// The keyboard bars on screen, newest last: only the frontmost one
@@ -312,6 +314,7 @@ final class ScreenLiveModel: Identifiable {
             else { return }
             keyboardShown = true
             keyboardAuto = true
+            Log.view.info("screen keyboard: up by itself, the computer's focus is in a field")
         } else if keyboardShown, keyboardAuto {
             keyboardShown = false
         }
@@ -1078,6 +1081,7 @@ final class ScreenLiveModel: Identifiable {
                 sendOnSocket(["type": "rtc_ice", "candidate": c])
             case .state(let state):
                 NSLog("[ScreenLive] rtc %@", state)
+                Log.view.info("screen video: rtc \(state)")
                 rtcState = state
                 if state == "connected" { watchForVideo() }
                 if state == "failed" || state == "closed" {
@@ -1109,6 +1113,7 @@ final class ScreenLiveModel: Identifiable {
             try? await Task.sleep(for: .seconds(5))
             guard let self, !Task.isCancelled, rtcState == "connected", !videoReady else { return }
             NSLog("[ScreenLive] no video frame 5s after connecting; staying on stills")
+            Log.view.info("screen video: no frame 5s after connecting; staying on stills")
             rtcAttempts = 3
             stopRTC(state: "failed")
         }
@@ -1135,6 +1140,7 @@ final class ScreenLiveModel: Identifiable {
         viewReport = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
             guard let self, !Task.isCancelled, let view = viewJSON else { return }
+            Log.view.info("screen video: asked the computer for \(Int(rounded.width))×\(Int(rounded.height)) px")
             sendQuality(["view": view])
         }
     }

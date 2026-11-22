@@ -938,7 +938,8 @@ struct ScreenStage: View {
                 let viewport = g.viewport
                 ZStack(alignment: .topLeading) {
                     layers
-                        .frame(width: fit.width * zoom.scale, height: fit.height * zoom.scale)
+                        .frame(width: Self.whole(fit.width * zoom.scale, displayScale),
+                               height: Self.whole(fit.height * zoom.scale, displayScale))
                         .offset(x: zoom.offset.width, y: zoom.offset.height)
                     PageTouchSurface(size: fit, pageSize: live.displaySize, zoom: $zoom, viewport: viewport, covered: g.covered, longPress: true,
                                      pointer: live.mouseMode ? { live.cursor } : nil, tapDrag: true, mouse: true) { event in
@@ -995,6 +996,8 @@ struct ScreenStage: View {
                 .onChange(of: room.size, initial: true) { _, size in
                     let turned = steady != .zero && size.width != steady.width
                     if followsRoom || steady.width != size.width || size.height > steady.height { steady = size }
+                    let l = Self.layout(aspect, room: size, steady: followsRoom ? size : steady, scale: zoom.scale)
+                    Log.view.info("screen stage: room \(StillVideoView.text(size)) steady \(StillVideoView.text(steady)) picture \(StillVideoView.text(CGSize(width: Self.whole(l.fit.width * zoom.scale, displayScale), height: Self.whole(l.fit.height * zoom.scale, displayScale)))) top \(String(format: "%.1f", l.top)) lift \(String(format: "%.1f", l.lift)) covered \(String(format: "%.1f", l.covered)) zoom \(String(format: "%.2f", zoom.scale))\(followsRoom ? " follows" : "")")
                     // The room changed shape (the phone turned): a zoom
                     // measured in the old one no longer lines up.
                     if turned, zoom.scale != 1 { zoom = PageZoom(); return }
@@ -1010,6 +1013,10 @@ struct ScreenStage: View {
                 }
             }
             .transaction { $0.animation = nil }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { Self.logKeyboard("shows", $0, live) }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { Self.logKeyboard("hides", $0, live) }
+            .onChange(of: live.rtcActive) { _, on in Log.view.info("screen video: link \(on ? "active" : "inactive")") }
+            .onChange(of: drewTrack) { _, now in Log.view.info("screen video: \(now == nil ? "still picture shown" : "video shown over the still")") }
         } else {
             Color.clear
                 .aspectRatio(aspect, contentMode: .fit)
@@ -1051,6 +1058,21 @@ struct ScreenStage: View {
         let lift = min(middle, max(0, middle + viewport.height - room.height))
         return Layout(room: laid, fit: fit, viewport: viewport,
                       covered: max(0, middle - lift + viewport.height - room.height), lift: lift)
+    }
+
+    private static func logKeyboard(_ what: String, _ note: Notification, _ live: ScreenLiveModel) {
+        let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue ?? .zero
+        Log.view.info("screen keyboard \(what): frame \(Int(end.minX)),\(Int(end.minY)) \(Int(end.width))×\(Int(end.height)) shown=\(live.keyboardShown) auto=\(live.keyboardIsAuto)")
+    }
+
+    /// A length in whole pixels. The picture's box is placed at a fraction
+    /// of a point as the keyboard lifts it, and a length in part pixels
+    /// rounds to a different size at each place: the video view was resized
+    /// by half a point, and a resized RTCMTLVideoView is blank until the
+    /// next frame, which a still desktop never sends (Discord: Crispin).
+    nonisolated static func whole(_ length: CGFloat, _ scale: CGFloat) -> CGFloat {
+        guard scale > 0 else { return length }
+        return (length * scale).rounded() / scale
     }
 
     /// The picture at 1×: as wide as the room allows, or as tall.

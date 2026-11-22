@@ -18,18 +18,25 @@ struct RTCVideoSurface: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(onFirstFrame: onFirstFrame) }
 
     func makeUIView(context: Context) -> RTCMTLVideoView {
-        let v = RTCMTLVideoView(frame: .zero)
+        let v = StillVideoView(frame: .zero)
         v.videoContentMode = .scaleAspectFit
         v.backgroundColor = .clear
         v.delegate = context.coordinator
         track.add(v)
+        track.add(v.keeper)
         context.coordinator.track = track
         return v
     }
 
     func updateUIView(_ v: RTCMTLVideoView, context: Context) {
         guard context.coordinator.track !== track else { return }
+        let keeper = (v as? StillVideoView)?.keeper
         context.coordinator.track?.remove(v)
+        if let keeper {
+            context.coordinator.track?.remove(keeper)
+            keeper.forget()
+            track.add(keeper)
+        }
         track.add(v)
         context.coordinator.track = track
         context.coordinator.reported = false
@@ -37,6 +44,7 @@ struct RTCVideoSurface: UIViewRepresentable {
 
     static func dismantleUIView(_ v: RTCMTLVideoView, coordinator: Coordinator) {
         coordinator.track?.remove(v)
+        if let keeper = (v as? StillVideoView)?.keeper { coordinator.track?.remove(keeper) }
         coordinator.track = nil
     }
 
@@ -53,9 +61,100 @@ struct RTCVideoSurface: UIViewRepresentable {
                 guard let self, !self.reported else { return }
                 self.reported = true
                 NSLog("[BrowserLive] video first frame %.0fx%.0f", size.width, size.height)
+                Log.view.info("screen video: first frame \(Int(size.width))×\(Int(size.height))")
                 self.onFirstFrame()
             }
         }
+    }
+}
+
+/// An RTCMTLVideoView that draws its last frame again when it is resized.
+/// RTCMTLVideoView draws a frame once (it skips one whose timestamp it has
+/// drawn), and a resize resets its drawable: a still desktop sends no new
+/// frame, so the picture stayed black until something on the computer
+/// changed. The keyboard coming up on an iPad moved the stage by a
+/// fraction of a point, which resized it by half a point (Discord: Crispin).
+final class StillVideoView: RTCMTLVideoView {
+    /// Added to the track beside the view: keeps the frame it last got.
+    let keeper = LastFrameKeeper()
+    private var drawnSize: CGSize = .zero
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.size != drawnSize else { return }
+        let first = drawnSize == .zero
+        let was = drawnSize
+        drawnSize = bounds.size
+        guard !first, bounds.width > 0, bounds.height > 0 else {
+            Log.view.info("screen video view: \(Self.text(bounds.size)) window=\(window != nil)")
+            return
+        }
+        let age = keeper.age.map { String(format: "%.1fs", $0) } ?? "none"
+        let again = keeper.again()
+        Log.view.info("screen video view: \(Self.text(was)) → \(Self.text(bounds.size)), last frame \(age) ago, \(again == nil ? "nothing to redraw" : "redrawn")")
+        if let again { renderFrame(again) }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        Log.view.info("screen video view: \(window == nil ? "left the window" : "in a window") \(Self.text(bounds.size)) hidden=\(isHidden) alpha=\(alpha)")
+    }
+
+    nonisolated static func text(_ s: CGSize) -> String {
+        String(format: "%.1f×%.1f", s.width, s.height)
+    }
+
+    /// The same picture as a frame not yet drawn.
+    nonisolated static func again(_ frame: RTCVideoFrame) -> RTCVideoFrame {
+        RTCVideoFrame(buffer: frame.buffer, rotation: frame.rotation, timeStampNs: frame.timeStampNs + 1)
+    }
+}
+
+/// The track's latest frame, for StillVideoView to draw again.
+nonisolated final class LastFrameKeeper: NSObject, RTCVideoRenderer, @unchecked Sendable {
+    private let lock = NSLock()
+    private var last: RTCVideoFrame?
+    private var lastAt: CFTimeInterval = 0
+    /// A gap this long between frames is worth a line when they resume
+    /// (a still desktop sends none: that alone is no fault).
+    static let stall: CFTimeInterval = 5
+
+    func setSize(_ size: CGSize) {}
+
+    func renderFrame(_ frame: RTCVideoFrame?) {
+        guard let frame else { return }
+        let now = CACurrentMediaTime()
+        lock.lock()
+        let gap = lastAt > 0 ? now - lastAt : 0
+        last = frame
+        lastAt = now
+        lock.unlock()
+        if gap >= Self.stall {
+            Log.view.info("screen video: frames again after \(String(format: "%.1f", gap))s still, \(frame.width)×\(frame.height)")
+        }
+    }
+
+    /// How long ago the last frame came (nil before the first).
+    var age: CFTimeInterval? {
+        lock.lock(); defer { lock.unlock() }
+        return lastAt > 0 ? CACurrentMediaTime() - lastAt : nil
+    }
+
+    func forget() {
+        lock.lock()
+        last = nil
+        lastAt = 0
+        lock.unlock()
+    }
+
+    /// The last frame, newer than any drawn (nil before the first).
+    func again() -> RTCVideoFrame? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let last else { return nil }
+        let again = StillVideoView.again(last)
+        self.last = again
+        return again
     }
 }
 
