@@ -20,16 +20,16 @@ loop set metadata.loop {"intervalMs":900000,"iterations":0,"prompt":"ct-b45 chec
 loop set metadata.ctKeep true
 loop trail 200 {"loop":{"prompt":"ct-b45 poll","intervalMs":10800000,"startedAt":<t>,"iterations":0},"interval":"3h"}
 loop given 200 {"loop":{"prompt":"ct-b45 poll","intervalMs":180000,"startedAt":<t>,"iterations":0},"interval":"3m"}
-loop number 200 {"loop":{"prompt":"7","intervalMs":60000,"startedAt":<t>,"iterations":0},"interval":"1m"}
+loop number 200 {"loop":{"prompt":"7","intervalMs":600000,"startedAt":<t>,"iterations":0},"interval":"10m"}
 loop bare 200 {"loop":{"prompt":"2d","intervalMs":86400000,"startedAt":<t>,"iterations":0},"interval":"1d"}
 loop huge 200 {"loop":{"prompt":"ct-b45 x","intervalMs":86400000,"startedAt":<t>,"iterations":0},"interval":"1d"}
-loop words 200 {"loop":{"prompt":"5mins ct-b45","intervalMs":60000,"startedAt":<t>,"iterations":0},"interval":"1m"}
-loop get 200 {"loop":{"prompt":"5mins ct-b45","intervalMs":60000,"startedAt":<t>,"iterations":0},"active":true}
-stop 200 {"stopped":"5mins ct-b45"}
-stop ws {"loop":{"intervalMs":60000,"iterations":0,"prompt":"5mins ct-b45","startedAt":<t>,"stoppedAt":<t>,"stoppedReason":"stopped by user"},"threadId":"<t>"}
+loop words 200 {"loop":{"prompt":"ct-b45 every second","intervalMs":300000,"startedAt":<t>,"iterations":0},"interval":"5m"}
+loop get 200 {"loop":{"prompt":"ct-b45 every second","intervalMs":300000,"startedAt":<t>,"iterations":0},"active":true}
+stop 200 {"stopped":"ct-b45 every second"}
+stop ws {"loop":{"intervalMs":300000,"iterations":0,"prompt":"ct-b45 every second","startedAt":<t>,"stoppedAt":<t>,"stoppedReason":"stopped by user"},"threadId":"<t>"}
 loop stopped metadata.goal null
-loop stopped metadata.loop {"intervalMs":60000,"iterations":0,"prompt":"5mins ct-b45","startedAt":<t>,"stoppedAt":<t>,"stoppedReason":"stopped by user"}
+loop stopped metadata.loop {"intervalMs":300000,"iterations":0,"prompt":"ct-b45 every second","startedAt":<t>,"stoppedAt":<t>,"stoppedReason":"stopped by user"}
 loop stopped metadata.ctKeep true
-stop again 200 {"stopped":"5mins ct-b45"}
+stop again 200 {"stopped":"ct-b45 every second"}
 stop missing 200 {"stopped":null}
-loop after 200 {"loop":{"prompt":"5mins ct-b45","intervalMs":60000,"startedAt":<t>,"iterations":0,"stoppedAt":<t>,"stoppedReason":"stopped by user"},"active":false}
+loop after 200 {"loop":{"prompt":"ct-b45 every second","intervalMs":300000,"startedAt":<t>,"iterations":0,"stoppedAt":<t>,"stoppedReason":"stopped by user"},"active":false}

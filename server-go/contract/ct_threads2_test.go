@@ -181,7 +181,7 @@ func TestThreads2Loop(t *testing.T) {
 	assertShape(t, "clamped high", v, obj{"interval": "1d", "loop": obj{"intervalMs": 86400000.0}})
 	// No interval at all: one minute.
 	v = c.put("/api/threads/"+esc(tid)+"/loop", map[string]any{"prompt": "ct plain"}).Want(200).Obj()
-	assertShape(t, "default interval", v, obj{"interval": "1m", "loop": obj{"prompt": "ct plain", "intervalMs": 60000.0}})
+	assertShape(t, "default interval", v, obj{"interval": "10m", "loop": obj{"prompt": "ct plain", "intervalMs": 600000.0}})
 
 	// route: DELETE /api/threads/:id/loop
 	mark = ws.mark()
