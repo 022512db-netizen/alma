@@ -99,6 +99,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/prompts"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/proxy"
+	"github.com/yetone/alma/server-go/internal/ptchost"
 	"github.com/yetone/alma/server-go/internal/ptcstats"
 	"github.com/yetone/alma/server-go/internal/rearview"
 	"github.com/yetone/alma/server-go/internal/refs"
@@ -534,6 +535,13 @@ func New(cfg Config) *Server {
 				return nil
 			}
 			return s.Bun
+		}
+		// G3c step 4: the native run_script's session, and the sandbox's
+		// invoke/list calls made with it (internal/ptchost).
+		if r.Enabled(ptchost.Group) {
+			ptc := ptchost.New(s.Child.Addr, s.Secret, proxy.NewTransport())
+			ptc.Register(r)
+			tr.PTC = ptc
 		}
 		tr.ChromeRelay = func() turns.ChromeRelayHost {
 			if s.Chrome == nil {

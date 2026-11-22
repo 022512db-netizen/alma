@@ -16529,18 +16529,51 @@ mode on mac1 and on WSL.
   run-setup 40), task-run 141. TestCtTurnOverheadG4c failed in every mode
   on mac1, kill switch included: its gauge's token count was
   machine-specific (fixed since, see G4c).
-- **Next (G3c step 4, not started): PTC.** `/api/tools/invoke` and
-  `/api/tools/list` execute and describe Node tool objects: the session
-  snapshot plus resolveAllAvailableTools (built-ins, MCP, plugin tools)
-  with healToolInput, toolHooksContext rawToolResults, the thread's
-  workspace, the `ptc_inner_call` broadcasts and ptcSessionManager's call
-  log. Go needs a tool registry first: route the calls Go can run
-  (native kinds) in Go and proxy the rest to Node per call, then move
-  ptcOpenSession/ptcCloseSession. Then bash:gate, compact and tool:Read.
+- **G3c step 4a done: the run_script session in Go (internal/ptchost).**
+  Node's prepare puts run_script's sandbox setup in the native tools
+  config (`runScript.ptc`: ptcPrepare's preamble, apiBaseUrl, almaBin,
+  workingDirectory, read in the turn's workspace) when the turn's
+  run_script carries its PTC_EXECUTOR closure. Go then opens the session
+  itself (ptchost.Open: Node's id/token format, 10-minute sweep; context
+  threadId/messageId or `ptc`, source `ptc-sandbox`, the parent tool call,
+  the turn) and closes it (toolCalls, savedTokens, note; the run recorded
+  in ptc-stats.json by ptcstats.RecordRun, written atomically). The
+  sandbox's `/api/tools/invoke` and `/api/tools/list` calls carrying a Go
+  session are forwarded to Node one by one with the bridge secret and the
+  context in `X-Alma-Go-Ptc`; Node (goPtcSession) runs them with that
+  context and the turn's run_script tools (goTurnBridge.ptcState, which
+  opens the turn's contexts as `open` did), keeping healToolInput, the
+  workspace, the live-registry fallback, the denylist and the
+  `ptc_inner_call` broadcasts, and hands the call's record back in
+  `X-Alma-Go-Ptc-Call` (ptcCallDetail, the toolCalls element). Any other
+  request (ad hoc, a bad token, a session Go does not hold) defers to Node.
+  ptcStats.ts reloads when the file's mtime changes and writes atomically.
+  Kill switch: `ALMA_NODE_GEN_TASK_RUNTIME=1` (and OWNER/REGISTRY) sends
+  no `ptc`, so the session is Node's (`turn/ptc` open/close); the route
+  group is `ptc-session`.
+- **Known differences**: concurrent inner calls are listed in the order
+  Node answered them (Node: the order they finished, the same in
+  practice); the turn's tool contexts open at the first inner call, not at
+  open; Node and Go writing ptc-stats.json at the same moment (a Node
+  run_script and a Go one) can lose one run's increment.
+- **Golden** `contract/testdata/run-script-session-g3c.golden.txt`
+  (`TestCtRunScriptSessionG3c`): a Read that works, one that fails, an
+  unknown tool (404), Task (denylisted), a bad token (401), listTools()
+  with the session (Read/Bash in, Task/run_script out) and with a bad
+  token (401), a run with no calls; the model's results, the
+  ptc_inner_call events and the /api/ptc/stats deltas. Node ×2 identical
+  (WSL, and macOS on mac1 the same); byte-identical in go, go-proxy, the
+  kill switch, OWNER and REGISTRY; `turn/ptc` 0 in go mode, 12 with the
+  kill switch. Sabotage (the context's empty-threadId fallback inverted)
+  fails go on the missing ptc_inner_call events.
+- **Bridge calls after G3c step 4a** (wide set + G3/PTC/RunScript, 102
+  tests, go ×3 / go-proxy / kill / OWNER on WSL, DISAGREES 0): go mode
+  `turn/ptc` 8 → 0, `turn/task` 1, `turn/task-run` 4 (bash:gate 1,
+  compact 1, tool:Read 1, tool:Grep 1: no rg on WSL). Kill switch: task
+  83, task-run 142, ptc 12.
+- **Next (G3c step 4b)**: run the inner calls Go has natively (Read, …) in
+  Go instead of forwarding them; then bash:gate, compact and tool:Read.
 - **Left for G3b+** (each needs Node-only state moved first):
-  - `turn/ptc`: the session (`ptcOpenSession`) is read by Node's
-    `/api/tools/invoke` and `/api/tools/list`, which run Node tool
-    objects; Go needs those routes and the tool set first.
   - `turn/task op=run-setup`: getSubagentTools/the system prompt/the
     model (SubagentRequest) are Node's.
   - `turn/task-run call`: the subagent's Node tools.

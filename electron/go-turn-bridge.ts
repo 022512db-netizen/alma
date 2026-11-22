@@ -1605,6 +1605,23 @@ export class GoTurnBridge {
     }
 
     /**
+     * G3c step 4: the run_script closure (ptcExecutorTool.ts PTC_EXECUTOR)
+     * of a turn whose session Go holds (server-go/internal/ptchost), for
+     * the sandbox's calls Go forwards (invokePtcTool's X-Alma-Go-Ptc).
+     * Opens the turn's tool contexts and keeps it alive, as `open` did;
+     * null when the turn is gone.
+     */
+    ptcState(turnId: string): unknown {
+        const bt = this.turns.get(turnId);
+        if (!bt) return null;
+        const state = (bt.prepared.selectedTools?.run_script as any)?.[PTC_EXECUTOR];
+        if (!state) return null;
+        this.openContexts(bt, 'at first tool');
+        this.touch(bt);
+        return state;
+    }
+
+    /**
      * go-bridge(turns): native_runscript.go — the run_script session Node
      * keeps for the sandbox's almaTool() calls. `close` also runs after the
      * turn ended or stopped: the sandbox it closes ran to its end.

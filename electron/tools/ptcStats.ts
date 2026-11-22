@@ -59,11 +59,25 @@ export interface PtcRunRecord {
     stdoutTokens: number;
 }
 
+/** The file's mtime, or null when it is missing. */
+function statsMtime(): number | null {
+    try {
+        return fs.statSync(STATS_PATH).mtimeMs;
+    } catch {
+        return null;
+    }
+}
+
 class PtcStatsStore {
     private data: PtcStatsData | null = null;
+    private mtime: number | null = null;
 
+    // The Go server records its runs in the same file (server-go/internal/ptcstats
+    // RecordRun, G3c step 4): the cache is good only while the file is the one read.
     private load(): PtcStatsData {
-        if (this.data) return this.data;
+        const mtime = statsMtime();
+        if (this.data && mtime === this.mtime) return this.data;
+        this.mtime = mtime;
         let data: PtcStatsData;
         try {
             if (fs.existsSync(STATS_PATH)) {
@@ -83,7 +97,11 @@ class PtcStatsStore {
         if (!this.data) return;
         try {
             fs.mkdirSync(path.dirname(STATS_PATH), { recursive: true });
-            fs.writeFileSync(STATS_PATH, JSON.stringify(this.data), 'utf8');
+            // Atomic, as the Go server writes it: a reader never sees half a file.
+            const tmp = `${STATS_PATH}.${process.pid}.tmp`;
+            fs.writeFileSync(tmp, JSON.stringify(this.data), 'utf8');
+            fs.renameSync(tmp, STATS_PATH);
+            this.mtime = statsMtime();
         } catch (err) {
             console.error('[PTC] Failed to persist stats:', err);
         }

@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { bunSandbox } from '../bunSandbox';
-import { ptcSessionManager } from './ptcSession';
+import { ptcSessionManager, type PtcToolCallRecord } from './ptcSession';
 import { ptcStats } from './ptcStats';
 import { getWorkspaceRoot, getWorkspaceHostId } from './utils';
 import { serializeForUiPreview } from './ptcResultShaping';
@@ -265,13 +265,19 @@ export function ptcPrepare(state: PtcExecutorState): { preamble: string; apiBase
     return { preamble: buildPreamble(), apiBaseUrl: state.apiBaseUrl, almaBin: state.almaBin, workingDirectory };
 }
 
-/** The session scoping which tools the sandbox may invoke (after approval). */
-export function ptcOpenSession(state: PtcExecutorState, toolCallId: string): { id: string; token: string } {
-    const ctx = toolHooksContext.getContext();
+/** The tools a run's sandbox may invoke: the siblings, less the denylist. */
+export function ptcSessionTools(state: PtcExecutorState): Record<string, unknown> {
     const exposedTools: Record<string, unknown> = {};
     for (const [name, t] of Object.entries(state.siblingTools)) {
         if (!PTC_TOOL_DENYLIST.has(name)) exposedTools[name] = t;
     }
+    return exposedTools;
+}
+
+/** The session scoping which tools the sandbox may invoke (after approval). */
+export function ptcOpenSession(state: PtcExecutorState, toolCallId: string): { id: string; token: string } {
+    const ctx = toolHooksContext.getContext();
+    const exposedTools = ptcSessionTools(state);
     const session = ptcSessionManager.create(exposedTools, {
         threadId: ctx?.threadId || 'ptc',
         messageId: ctx?.messageId || 'ptc',
@@ -284,6 +290,22 @@ export function ptcOpenSession(state: PtcExecutorState, toolCallId: string): { i
 /** Ends a session whose run failed, without a record (execute's catch). */
 export function ptcDiscardSession(sessionId: string): void {
     ptcSessionManager.destroy(sessionId);
+}
+
+/**
+ * One inner call as the run_script result's toolCalls lists it. G3c step 4:
+ * also what invokePtcTool hands a Go-held session (X-Alma-Go-Ptc-Call).
+ */
+export function ptcCallDetail(c: PtcToolCallRecord): Record<string, unknown> {
+    return {
+        name: c.name,
+        ok: c.ok,
+        durationMs: Math.round(c.durationMs),
+        error: c.error,
+        args: serializeForUiPreview(c.args, 600),
+        resultPreview: typeof c.resultPreview === 'string' ? c.resultPreview : undefined,
+        resultTokens: c.resultTokens,
+    };
 }
 
 /**
@@ -302,15 +324,7 @@ export function ptcCloseSession(sessionId: string, stdoutTokens: number): { tool
         // Rich per-call detail for UI observability. The args/resultPreview
         // are STRIPPED before the model sees this (normalizeMessagesForConversion),
         // so inner results never re-enter the model's context.
-        toolCalls: calls.map(c => ({
-            name: c.name,
-            ok: c.ok,
-            durationMs: Math.round(c.durationMs),
-            error: c.error,
-            args: serializeForUiPreview(c.args, 600),
-            resultPreview: typeof c.resultPreview === 'string' ? c.resultPreview : undefined,
-            resultTokens: c.resultTokens,
-        })),
+        toolCalls: calls.map(ptcCallDetail),
         savedTokens,
         note: `Only stdout is shown to you; ${calls.length} tool result(s) (~${resultTokens} tokens) stayed in the sandbox, saving ~${savedTokens} context tokens.`,
     };

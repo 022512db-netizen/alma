@@ -155,16 +155,19 @@ import { runWithVisionInput, toolHooksContext, wrapToolsWithHooks, mcpDirectAllo
 import { repairToolCall, healToolInput, getToolInputJsonSchema } from './tools/toolCallRepair';
 import { findCutOffToolInput } from './cut-off-tool-input';
 import { createHostedProviderToolMiddleware, withHostedProviderTools } from './tools/hostedProviderTools';
-import { ptcSessionManager } from './tools/ptcSession';
+import { ptcSessionManager, type PtcSessionContext, type PtcToolCallRecord } from './tools/ptcSession';
 import {
     injectPtcExecutor as injectPtcExecutorShared,
     isPtcDenylisted,
     isPtcEnabled as isPtcEnabledShared,
     ptcCloseSession,
     ptcDiscardSession,
+    ptcCallDetail,
     ptcOpenSession,
     ptcPrepare,
+    ptcSessionTools,
     setPtcApiBaseUrl,
+    PTC_EXECUTOR,
     type PtcExecutorState,
 } from './tools/ptcExecutorTool';
 import { serializeForUiPreview, stripPtcInnerCallDetailForModel } from './tools/ptcResultShaping';
@@ -13596,6 +13599,38 @@ Write it in the same language as the user's message. No quotes, no trailing punc
     }
 
     /**
+     * G3c step 4: a call of a run_script session the Go server holds
+     * (server-go/internal/ptchost). Go forwards the sandbox's request as it
+     * came, with the bridge secret and the session's context in X-Alma-Go-Ptc
+     * (base64 JSON: threadId, messageId, source, parentToolCallId, turnId);
+     * the session's tools are that turn's (none when the turn is gone: the
+     * live registry answers). Null for any other request.
+     */
+    private goPtcSession(req: express.Request): { context: PtcSessionContext; tools: Record<string, any> } | null {
+        const raw = req.headers['x-alma-go-ptc'];
+        if (typeof raw !== 'string' || !raw || !isGoBridgeRequest(req.headers)) return null;
+        let parsed: unknown;
+        try {
+            parsed = JSON.parse(Buffer.from(raw, 'base64').toString('utf8'));
+        } catch {
+            return null;
+        }
+        if (!parsed || typeof parsed !== 'object') return null;
+        const p = parsed as Record<string, unknown>;
+        const str = (v: unknown) => (typeof v === 'string' ? v : '');
+        const state = this.goTurnBridge?.ptcState(str(p.turnId));
+        return {
+            context: {
+                threadId: str(p.threadId),
+                messageId: str(p.messageId),
+                source: str(p.source) || undefined,
+                parentToolCallId: str(p.parentToolCallId) || undefined,
+            },
+            tools: state ? (ptcSessionTools(state as PtcExecutorState) as Record<string, any>) : {},
+        };
+    }
+
+    /**
      * POST /api/tools/invoke — execute a single tool by name.
      * Session mode (sandbox): body { name, args, session, token } scoped to the PTC session's tools.
      * Ad-hoc mode (CLI/skills): body { name, args } resolves against all available tools.
@@ -13610,8 +13645,18 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             let tools: Record<string, any>;
             let ctx = { threadId: 'cli', messageId: 'cli', source: 'ptc-cli' as string | undefined };
             let parentToolCallId: string | undefined;
+            const goPtc = this.goPtcSession(req);
+            // A Go-held session's record goes back to Go with the answer.
+            const recordCall = (record: PtcToolCallRecord) => {
+                if (goPtc) res.setHeader('X-Alma-Go-Ptc-Call', Buffer.from(JSON.stringify(ptcCallDetail(record))).toString('base64'));
+                else if (sessionId) ptcSessionManager.recordCall(sessionId, record);
+            };
 
-            if (sessionId || token) {
+            if (goPtc) {
+                tools = goPtc.tools;
+                ctx = { threadId: goPtc.context.threadId, messageId: goPtc.context.messageId, source: goPtc.context.source };
+                parentToolCallId = goPtc.context.parentToolCallId;
+            } else if (sessionId || token) {
                 const sess = ptcSessionManager.verify(sessionId, token);
                 if (!sess) return res.status(401).json({ error: 'Invalid PTC session or token' });
                 tools = sess.tools as Record<string, any>;
@@ -13744,7 +13789,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             } catch (execErr) {
                 const durationMs = performance.now() - started;
                 const message = execErr instanceof Error ? execErr.message : String(execErr);
-                if (sessionId) ptcSessionManager.recordCall(sessionId, { name, args: effectiveArgs, ok: false, durationMs, error: message });
+                recordCall({ name, args: effectiveArgs, ok: false, durationMs, error: message });
                 emitInnerCall({ id: innerCallId, name, status: 'error', durationMs: Math.round(durationMs), error: message });
                 return res.status(200).json({ error: message });
             }
@@ -13754,7 +13799,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             const resultText = typeof result === 'string' ? result : JSON.stringify(result ?? '');
             const resultTokens = estimateTokensFromText(resultText);
             const resultPreview = serializeForUiPreview(result, 1200);
-            if (sessionId) ptcSessionManager.recordCall(sessionId, { name, args: effectiveArgs, ok: true, durationMs, resultTokens, resultPreview });
+            recordCall({ name, args: effectiveArgs, ok: true, durationMs, resultTokens, resultPreview });
             emitInnerCall({ id: innerCallId, name, status: 'completed', durationMs: Math.round(durationMs), resultTokens, resultPreview });
             return res.status(200).json({ result });
         } catch (err) {
@@ -13772,8 +13817,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             const token = req.query.token as string | undefined;
 
             let tools: Record<string, any>;
-            if (sessionId || token) {
-                const sess = ptcSessionManager.verify(sessionId, token);
+            const goPtc = this.goPtcSession(req); // G3c step 4: a Go-held session
+            if (goPtc || sessionId || token) {
+                const sess = goPtc ?? ptcSessionManager.verify(sessionId, token);
                 if (!sess) return res.status(401).json({ error: 'Invalid PTC session or token' });
                 // The session set is a snapshot from when this turn's run_script
                 // started; invoke falls back to the live registry for anything not
@@ -17636,11 +17682,24 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 if (usesNativeIabBrowser() && process.env.ALMA_NODE_BROWSER_TOOLS !== '1') Object.assign(ask, { browser: {} });
                 // ChromeRelay*: Go owns the extension's socket, so Go runs them on its hub (native_chromerelay.go).
                 if (chromeRelayManager.goMode && process.env.ALMA_NODE_CHROME_RELAY_TOOLS !== '1') Object.assign(ask, { chromeRelay: {} });
-                // run_script: Go asks for approval and runs the Bun sandbox; the session its almaTool() calls use stays here (native_runscript.go).
-                if (GO_TOOL_APPROVAL_URL && process.env.ALMA_NODE_RUN_SCRIPT !== '1')
-                    Object.assign(ask, { runScript: typeof turn.opts?.source === 'string' ? { source: turn.opts.source } : {} });
                 // The host lookup can find a remote host for a path with no explicit workspaceHostId.
                 const hostId = root ? runWithWorkspace(root, () => getWorkspaceHostId(), turn.workspaceHostId) : null;
+                // run_script: Go asks for approval and runs the Bun sandbox (native_runscript.go). G3c step 4: Go
+                // also holds the session its almaTool() calls use (internal/ptchost), from the sandbox's setup
+                // read here in the turn's workspace (`open` read it in runInTurnContext); each call still runs
+                // here (invokePtcTool's X-Alma-Go-Ptc). ALMA_NODE_GEN_TASK_RUNTIME=1 (or _OWNER / _REGISTRY)
+                // keeps the session here (go-turn-bridge.ts ptc).
+                if (GO_TOOL_APPROVAL_URL && process.env.ALMA_NODE_RUN_SCRIPT !== '1') {
+                    const ptcState = (prepared?.selectedTools?.run_script as Record<symbol, unknown> | undefined)?.[PTC_EXECUTOR] as PtcExecutorState | undefined;
+                    const ptc =
+                        ptcState &&
+                        process.env.ALMA_NODE_GEN_TASK_RUNTIME !== '1' &&
+                        process.env.ALMA_NODE_GEN_OWNER !== '1' &&
+                        process.env.ALMA_NODE_GEN_REGISTRY !== '1'
+                            ? { ptc: root ? runWithWorkspace(root, () => ptcPrepare(ptcState), turn.workspaceHostId) : ptcPrepare(ptcState) }
+                            : {};
+                    Object.assign(ask, { runScript: { ...(typeof turn.opts?.source === 'string' ? { source: turn.opts.source } : {}), ...ptc } });
+                }
                 const local = !!root && path.isAbsolute(root) && !hostId;
                 // Skill needs no root either, but a remote workspace's project skills are on its host.
                 if (!local)

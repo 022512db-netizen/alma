@@ -3,10 +3,12 @@ package turns
 // native_runscript.go is the run_script tool (tools/ptcExecutorTool.ts) in
 // Go for a main turn: the approval card (Runner.Approvals), the Bun sandbox
 // (Runner.Bun) and the result's shape. The PTC session the sandbox's
-// almaTool() calls go through (/api/tools/invoke) stays in Node: Go opens it
-// after the approval and closes it once the sandbox is done (the bridge's
-// ptc ops), and Node keeps its records, the inner calls' UI events and the
-// savings stats. ALMA_NODE_RUN_SCRIPT=1 keeps run_script in Node.
+// almaTool() calls go through (/api/tools/invoke) is Go's (G3c step 4,
+// internal/ptchost): Go opens it after the approval and closes it once the
+// sandbox is done, recording the savings stats; each inner call still runs
+// in Node, forwarded with the session's context. With the G3 kill switch
+// (no NativeTools.RunScript.PTC) the session is Node's, through the
+// bridge's ptc ops. ALMA_NODE_RUN_SCRIPT=1 keeps run_script in Node.
 //
 // Unlike Node: a timeout or a stop kills the sandbox's whole process tree,
 // and a tool timeout (the wrapper's) kills the sandbox too; a spawn that
@@ -27,6 +29,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/htmlmd"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/ptchost"
 	"github.com/yetone/alma/server-go/internal/toolapproval"
 )
 
@@ -170,22 +173,9 @@ func (t *turn) nativeRunScript(ctx context.Context, b PTCBridge, in *jsjson.Obje
 	}
 
 	// --- session ---
-	open, err := b.TurnPTC(ctx, nodebridge.TurnPTCRequest{Op: "open", TurnID: t.p.TurnID, ToolCallID: toolCallID})
+	open, host, err := t.runScriptOpen(ctx, b, toolCallID)
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, &nativeToolError{Msg: "Generation stopped", Aborted: true}
-		}
-		return nil, &nativeToolError{Msg: err.Error()}
-	}
-	if open.Aborted {
-		return nil, &nativeToolError{Msg: "Generation stopped", Aborted: true}
-	}
-	if open.Error != "" || open.Session == "" {
-		msg := open.Error
-		if msg == "" {
-			msg = "run_script: no session"
-		}
-		return nil, &nativeToolError{Msg: msg}
+		return nil, err
 	}
 	// The session outlives a stop: closing it is what records the run.
 	bg := context.WithoutCancel(ctx)
@@ -203,7 +193,11 @@ func (t *turn) nativeRunScript(ctx context.Context, b PTCBridge, in *jsjson.Obje
 		},
 	})
 	if err != nil || res == nil {
-		_, _ = b.TurnPTC(bg, nodebridge.TurnPTCRequest{Op: "discard", Session: open.Session})
+		if host != nil {
+			host.Discard(open.Session)
+		} else {
+			_, _ = b.TurnPTC(bg, nodebridge.TurnPTCRequest{Op: "discard", Session: open.Session})
+		}
 		msg := "run_script: the sandbox did not start"
 		if errors.Is(err, bun.ErrNoBun) {
 			msg = err.Error()
@@ -212,12 +206,18 @@ func (t *turn) nativeRunScript(ctx context.Context, b PTCBridge, in *jsjson.Obje
 	}
 	stdout, _ := res.Val("stdout").(string)
 	stderr, _ := res.Val("stderr").(string)
-	closed, err := b.TurnPTC(bg, nodebridge.TurnPTCRequest{Op: "close", Session: open.Session, StdoutTokens: float64(estimateTextTokens(stdout))})
-	if err != nil {
-		return nil, &nativeToolError{Msg: err.Error()}
-	}
-	if closed.Error != "" {
-		return nil, &nativeToolError{Msg: closed.Error}
+	var closed *nodebridge.TurnPTCResponse
+	if host != nil {
+		c := host.Close(open.Session, estimateTextTokens(stdout))
+		closed = &nodebridge.TurnPTCResponse{ToolCalls: c.ToolCalls, SavedTokens: c.SavedTokens, Note: c.Note}
+	} else {
+		closed, err = b.TurnPTC(bg, nodebridge.TurnPTCRequest{Op: "close", Session: open.Session, StdoutTokens: float64(estimateTextTokens(stdout))})
+		if err != nil {
+			return nil, &nativeToolError{Msg: err.Error()}
+		}
+		if closed.Error != "" {
+			return nil, &nativeToolError{Msg: closed.Error}
+		}
 	}
 
 	c := &resultCleaner{tool: "run_script", dir: t.p.OverflowDir, spill: t.p.NativeTools.Overflow}
@@ -258,6 +258,54 @@ func (t *turn) nativeRunScript(ctx context.Context, b PTCBridge, in *jsjson.Obje
 		return nil, &nativeToolError{Msg: err.Error()}
 	}
 	return v, nil
+}
+
+// PTCHost is the run_script session in Go (*ptchost.Host).
+type PTCHost interface {
+	Open(c ptchost.Context) (id, token string)
+	Close(id string, stdoutTokens int) ptchost.Closed
+	Discard(id string)
+}
+
+// runScriptOpen opens the run's session: in Go (host non-nil) when the
+// Go server holds the sessions and Node sent the sandbox's setup
+// (NativeTools.RunScript.PTC), else Node's `open`.
+func (t *turn) runScriptOpen(ctx context.Context, b PTCBridge, toolCallID string) (*nodebridge.TurnPTCResponse, PTCHost, error) {
+	if tpl := t.p.NativeTools.RunScript.PTC; tpl != nil && t.r.PTC != nil {
+		if ctx.Err() != nil {
+			return nil, nil, &nativeToolError{Msg: "Generation stopped", Aborted: true}
+		}
+		// ptcOpenSession: toolHooksContext's threadId and messageId, 'ptc'
+		// when empty.
+		c := ptchost.Context{ThreadID: t.p.ThreadID, MessageID: t.messageStorageID(), Source: "ptc-sandbox", ParentToolCallID: toolCallID, TurnID: t.p.TurnID}
+		if c.ThreadID == "" {
+			c.ThreadID = "ptc"
+		}
+		if c.MessageID == "" {
+			c.MessageID = "ptc"
+		}
+		id, token := t.r.PTC.Open(c)
+		return &nodebridge.TurnPTCResponse{Preamble: tpl.Preamble, APIBaseURL: tpl.APIBaseURL, AlmaBin: tpl.AlmaBin,
+			WorkingDirectory: tpl.WorkingDirectory, Session: id, Token: token}, t.r.PTC, nil
+	}
+	open, err := b.TurnPTC(ctx, nodebridge.TurnPTCRequest{Op: "open", TurnID: t.p.TurnID, ToolCallID: toolCallID})
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, nil, &nativeToolError{Msg: "Generation stopped", Aborted: true}
+		}
+		return nil, nil, &nativeToolError{Msg: err.Error()}
+	}
+	if open.Aborted {
+		return nil, nil, &nativeToolError{Msg: "Generation stopped", Aborted: true}
+	}
+	if open.Error != "" || open.Session == "" {
+		msg := open.Error
+		if msg == "" {
+			msg = "run_script: no session"
+		}
+		return nil, nil, &nativeToolError{Msg: msg}
+	}
+	return open, nil, nil
 }
 
 // runScriptRaw is a result Go cannot hold as a value: Node cleans it.

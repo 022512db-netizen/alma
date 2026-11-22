@@ -1,0 +1,11 @@
+call_ptcs_calls model: {"success":true,"stdout":"read: {\"result\":{\"content\":\"one\\ntwo\\n\"}} 200\nmissing: {\"error\":\"File does not exist.\"} 200\nunknown: {\"error\":\"Tool not found or not invocable: CtNoSuchTool\"} 404\ndenied: {\"error\":\"'Task' cannot be called from run_script — call it directly as a normal tool so its output streams and stays observable in the UI.\"} 200\nbadtoken: {\"error\":\"Invalid PTC session or token\"} 401\nlist Read yes\nlist Bash yes\nlist Task no\nlist run_script no\nlist badtoken 401\n","exitCode":0,"toolCalls":[{"name":"Read","ok":true,"durationMs":<N>,"args":"{\"file_path\":\"<file>\"}","resultPreview":"{\"content\":\"one\\ntwo\\n\"}","resultTokens":6},{"name":"Read","ok":false,"durationMs":<N>,"error":"File does not exist.","args":"{\"file_path\":\"<missing>\"}"}],"savedTokens":0,"note":"Only stdout is shown to you; 2 tool result(s) (~6 tokens) stayed in the sandbox, saving ~0 context tokens."}
+call_ptcs_none model: {"success":true,"stdout":"quiet\n","exitCode":0,"toolCalls":[],"savedTokens":0,"note":"Only stdout is shown to you; 0 tool result(s) (~0 tokens) stayed in the sandbox, saving ~0 context tokens."}
+event: {"call":{"args":"{\"file_path\":\"<file>\"}","id":"ptc-Read-<id>","name":"Read","startedAt":"<t>","status":"running"},"parent":"call_ptcs_calls"}
+event: {"call":{"durationMs":<N>,"id":"ptc-Read-<id>","name":"Read","resultPreview":"{\"content\":\"one\\ntwo\\n\"}","resultTokens":6,"status":"completed"},"parent":"call_ptcs_calls"}
+event: {"call":{"args":"{\"file_path\":\"<missing>\"}","id":"ptc-Read-<id>","name":"Read","startedAt":"<t>","status":"running"},"parent":"call_ptcs_calls"}
+event: {"call":{"durationMs":<N>,"error":"File does not exist.","id":"ptc-Read-<id>","name":"Read","status":"error"},"parent":"call_ptcs_calls"}
+stats totalRuns +2
+stats totalToolCalls +2
+stats totalResultTokens +6
+stats totalStdoutTokens +115
+stats totalSavedTokens +0

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/router"
@@ -74,5 +75,44 @@ func TestStats(t *testing.T) {
 	want = `{"7":"i","available":"no","totalRuns":2,"totalToolCalls":0,"totalResultTokens":0,"totalStdoutTokens":0,"totalSavedTokens":0,"daily":[],"updatedAt":"u","x":1}`
 	if got := body(); got != want {
 		t.Fatalf("spreads\n got %s\nwant %s", got, want)
+	}
+}
+
+// RecordRun is recordRun over the file: Node's keys first, the file's
+// own kept, daily null reset, today's UTC row.
+func TestRecordRun(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("APPDATA", "")
+	t.Setenv("XDG_DATA_HOME", "")
+	defer func(n func() time.Time) { Now = n }(Now)
+	Now = func() time.Time { return time.Date(2026, 11, 22, 23, 30, 0, 5e6, time.FixedZone("x", -3600)) }
+	p, _ := statsPath()
+	if !RecordRun(2, 100, 30) {
+		t.Fatal("first run")
+	}
+	read := func() string {
+		t.Helper()
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	want := `{"totalRuns":1,"totalToolCalls":2,"totalResultTokens":100,"totalStdoutTokens":30,"totalSavedTokens":70,"daily":{"2026-11-23":{"date":"2026-11-23","runs":1,"toolCalls":2,"savedTokens":70}},"updatedAt":"2026-11-23T00:30:00.005Z"}`
+	if got := read(); got != want {
+		t.Fatalf("first\n got %s\nwant %s", got, want)
+	}
+	if err := os.WriteFile(p, []byte(`{"x":1,"totalRuns":4,"daily":null}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	RecordRun(0, 10, 40)
+	want = `{"totalRuns":5,"totalToolCalls":0,"totalResultTokens":10,"totalStdoutTokens":40,"totalSavedTokens":0,"daily":{"2026-11-23":{"date":"2026-11-23","runs":1,"toolCalls":0,"savedTokens":0}},"updatedAt":"2026-11-23T00:30:00.005Z","x":1}`
+	if got := read(); got != want {
+		t.Fatalf("spread\n got %s\nwant %s", got, want)
+	}
+	if m, _ := filepath.Glob(p + ".tmp-*"); len(m) != 0 {
+		t.Fatalf("tmp left: %v", m)
 	}
 }

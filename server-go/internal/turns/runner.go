@@ -173,6 +173,9 @@ type Runner struct {
 	// Approvals is the Go server's tool approval dispatcher, for native
 	// Bash's gate (bash_gate.go). nil: the gate stays in Node.
 	Approvals *toolapproval.Dispatcher
+	// PTC is the Go server's run_script session host (G3c step 4); nil
+	// leaves the session to Node (the bridge's ptc ops).
+	PTC PTCHost
 	// Tasks is the Go server's copy of taskManager's records for the native
 	// TaskOutput. nil, or not Ready: TaskOutput stays in Node.
 	Tasks *tasks.Mirror

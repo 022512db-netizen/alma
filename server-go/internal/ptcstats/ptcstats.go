@@ -1,6 +1,7 @@
 // Package ptcstats is the Go port of GET /api/ptc/stats (electron/server.ts
 // over tools/ptcStats.ts): the tokens run_script kept out of the model's
-// context, from the ptc-stats.json Node's run_script appends to.
+// context, from the ptc-stats.json Node's run_script appends to, and the
+// record of a run whose session the Go server held (RecordRun, G3c step 4).
 //
 // Node keeps the parsed file in memory and writes it back synchronously on
 // every run, so the file is what Node holds. Go reads the file and builds
@@ -15,12 +16,16 @@
 package ptcstats
 
 import (
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
+	"sync"
+	"time"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -149,4 +154,96 @@ func less16(a, b []uint16) bool {
 		}
 	}
 	return len(a) < len(b)
+}
+
+// G3c step 4: the run_script run Go closed (internal/ptchost) is recorded
+// here, as recordRun does: Node reloads the file when it changed
+// (ptcStats.ts), so both servers write it. The file is replaced whole
+// (temp file + rename), as Node's persist now does too, so neither reads
+// the other's half-written copy.
+
+var recordMu sync.Mutex
+
+// Now is the clock RecordRun stamps (tests replace it).
+var Now = time.Now
+
+// RecordRun is PtcStatsStore.recordRun: the run's totals and today's row
+// (UTC), and updatedAt. A file that is missing or is not a JSON object
+// starts from emptyData(), as load() does; a counter that is not a number
+// counts from 0 (Node would concatenate or yield NaN). It reports whether
+// the file was written.
+func RecordRun(toolCalls, resultTokens, stdoutTokens int) bool {
+	p, ok := statsPath()
+	if !ok {
+		return false
+	}
+	recordMu.Lock()
+	defer recordMu.Unlock()
+	now := Now().UTC()
+	stamp := now.Format("2006-01-02T15:04:05.000Z")
+	data := jsonx.NewObject()
+	for _, k := range []string{"totalRuns", "totalToolCalls", "totalResultTokens", "totalStdoutTokens", "totalSavedTokens"} {
+		data.Set(k, 0.0)
+	}
+	data.Set("daily", jsonx.NewObject())
+	data.Set("updatedAt", stamp)
+	if b, err := os.ReadFile(p); err == nil {
+		if v, err := jsonx.Parse(b); err == nil {
+			if parsed, ok := v.(*jsonx.Object); ok {
+				for _, k := range parsed.Keys() {
+					data.Set(k, parsed.Val(k))
+				}
+				if d := parsed.Val("daily"); d == nil {
+					data.Set("daily", jsonx.NewObject())
+				}
+			}
+		}
+	}
+	saved := resultTokens - stdoutTokens
+	if saved < 0 {
+		saved = 0
+	}
+	add := func(o *jsonx.Object, k string, n int) {
+		f, _ := o.Val(k).(float64)
+		o.Set(k, f+float64(n))
+	}
+	add(data, "totalRuns", 1)
+	add(data, "totalToolCalls", toolCalls)
+	add(data, "totalResultTokens", resultTokens)
+	add(data, "totalStdoutTokens", stdoutTokens)
+	add(data, "totalSavedTokens", saved)
+	daily, ok := data.Val("daily").(*jsonx.Object)
+	if !ok {
+		daily = jsonx.NewObject()
+		data.Set("daily", daily)
+	}
+	date := stamp[:10]
+	day, ok := daily.Val(date).(*jsonx.Object)
+	if !ok {
+		day = jsonx.NewObject()
+		day.Set("date", date)
+		day.Set("runs", 0.0)
+		day.Set("toolCalls", 0.0)
+		day.Set("savedTokens", 0.0)
+	}
+	add(day, "runs", 1)
+	add(day, "toolCalls", toolCalls)
+	add(day, "savedTokens", saved)
+	daily.Set(date, day)
+	data.Set("updatedAt", stamp)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		log.Printf("[PTC] Failed to persist stats: %v", err)
+		return false
+	}
+	tmp := p + ".tmp-" + strconv.Itoa(os.Getpid())
+	if err := os.WriteFile(tmp, jsonx.Marshal(data), 0o644); err != nil {
+		log.Printf("[PTC] Failed to persist stats: %v", err)
+		return false
+	}
+	if err := os.Rename(tmp, p); err != nil {
+		_ = os.Remove(tmp)
+		log.Printf("[PTC] Failed to persist stats: %v", err)
+		return false
+	}
+	return true
 }

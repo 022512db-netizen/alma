@@ -191,7 +191,25 @@ type TurnNativeTools struct {
 	// RunScript is set when Go may run run_script (native_runscript.go):
 	// Go holds the tool approvals and ALMA_NODE_RUN_SCRIPT is not 1. Source
 	// is the tool context's source.
-	RunScript *TurnNativeAskUser `json:"runScript,omitempty"`
+	RunScript *TurnNativeRunScript `json:"runScript,omitempty"`
+}
+
+// TurnNativeRunScript is RunScript's config. PTC is set when Go holds the
+// run's session itself (G3c step 4, internal/ptchost): the sandbox's setup
+// that `open` answered (ptcPrepare, read in the turn's workspace). Unset
+// (ALMA_NODE_GEN_TASK_RUNTIME / _OWNER / _REGISTRY, or a turn whose tool set
+// has no run_script closure) the session stays Node's (TurnPTC).
+type TurnNativeRunScript struct {
+	Source *string        `json:"source,omitempty"`
+	PTC    *TurnNativePTC `json:"ptc,omitempty"`
+}
+
+// TurnNativePTC is ptcPrepare's answer.
+type TurnNativePTC struct {
+	Preamble         string `json:"preamble"`
+	APIBaseURL       string `json:"apiBaseUrl"`
+	AlmaBin          string `json:"almaBin"`
+	WorkingDirectory string `json:"workingDirectory,omitempty"`
 }
 
 // TurnNativeTask: Run is set when Go may run the subagent itself too

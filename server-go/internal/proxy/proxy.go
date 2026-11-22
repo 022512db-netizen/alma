@@ -19,7 +19,7 @@ import (
 
 // InternalHeaders are the Go↔Node bridge headers; a client's copies are
 // dropped so they never reach Node from outside.
-var InternalHeaders = []string{"X-Alma-Go-Secret"}
+var InternalHeaders = []string{"X-Alma-Go-Secret", "X-Alma-Go-Ptc", "X-Alma-Go-Ptc-Call"}
 
 // Proxy is the reverse proxy to the Node child.
 type Proxy struct {
