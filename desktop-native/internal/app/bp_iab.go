@@ -51,6 +51,17 @@ func (a *App) bpParked() []*bpTab {
 	return out
 }
 
+// bpParkBox is where an agent's page parks off the panel, still
+// painting (bpOverlays, k3LiveOverlays): at left 60, top 60, faded to
+// nothing, and taking no input, what is in it included. PassThrough
+// alone lets only the box itself pass the pointer: the viewport host
+// around a page that emulates a phone's viewport (br_iab_viewport.go,
+// macOS) took every press over the sidebar and the conversation under
+// it, and no thread opened until the dock opened again (X: @AngkinLv).
+func bpParkBox(c *ui.Context, key string, size func() (float32, float32)) ui.Element {
+	return ui.Box(c.Key(key)).Absolute().Left(60).Top(60).Size(size()).PassThrough().IgnoreInput(true).Opacity(0)
+}
+
 // bpOverlays runs once per main-window frame: the PiP stack's server
 // mirror and the parked agent pages (left 60, top 60, 1024×768, never
 // taking a click).
@@ -62,7 +73,7 @@ func (a *App) bpOverlays(c *ui.Context, p *theme.Palette) {
 		if t.view == nil {
 			continue
 		}
-		ui.Box(c.Key("bp-park-" + t.id)).Absolute().Left(60).Top(60).Size(a.z4ParkSize()).PassThrough().Opacity(0).Children(func() {
+		bpParkBox(c, "bp-park-"+t.id, a.z4ParkSize).Children(func() {
 			a.brIabWebView(c, "bp-park-wv-"+t.id, t, true) // br_iab_viewport.go
 		})
 	}

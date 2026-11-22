@@ -622,7 +622,7 @@ func (a *App) k3LiveOverlays(c *ui.Context) {
 			continue
 		}
 		s.mounted[id] = true // two phones on one tab mount it once
-		ui.Box(c.Key("k3-live-" + id)).Absolute().Left(60).Top(60).Size(a.z4ParkSize()).PassThrough().Opacity(0).Children(func() {
+		bpParkBox(c, "k3-live-"+id, a.z4ParkSize).Children(func() {
 			a.brIabWebView(c, "k3-live-wv-"+id, t, true) // br_iab_viewport.go
 		})
 	}
