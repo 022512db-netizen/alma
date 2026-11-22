@@ -266,7 +266,7 @@ func parseHTMLBlock(src string, outer []ui.Align) htmlBlock {
 		for strings.HasSuffix(text, "\\\n") {
 			text = strings.TrimSpace(strings.TrimSuffix(text, "\\\n"))
 		}
-		if text != "" {
+		if text != "" && htmlHasText(text) {
 			lines = append(lines, prefix+text)
 		}
 		prefix = ""
@@ -447,6 +447,19 @@ func parseHTMLBlock(src string, outer []ui.Align) htmlBlock {
 	return hb
 }
 
+// htmlHasText reports whether md, a line parseHTMLBlock wrote, has more
+// than tags. A line of tags alone (a stray </summary> wrote "</b>") shows
+// nothing, and kept it would read back as an HTML block making itself
+// again, built inside itself until the stack ran out (Discord: nb5p).
+func htmlHasText(md string) bool {
+	for _, tok := range htmlTokens(md) {
+		if s, ok := tok.(string); ok && strings.TrimSpace(s) != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // htmlImagesOnly matches the Markdown of images alone, as parseHTMLBlock
 // writes them.
 var htmlImagesOnly = regexp.MustCompile(`^\s*(?:!\[(?:\\.|[^\]\\])*\]\(<[^>]*>\)\s*)+$`)
@@ -466,6 +479,9 @@ func svgStart(s string) bool {
 	return len(s) > 4 && strings.EqualFold(s[:4], "<svg") && (s[4] == ' ' || s[4] == '>' || s[4] == '\n' || s[4] == '\t' || s[4] == '\r')
 }
 
+// htmlMaxNest is how deep HTML blocks' runs build inside one another.
+const htmlMaxNest = 8
+
 // htmlView builds the runs of an HTML block, each its Markdown in a view
 // of its own inside the document, aligned.
 func (st *viewState) htmlView(c *ui.Context, hb *htmlBlock) ui.Element {
@@ -476,7 +492,13 @@ func (st *viewState) htmlView(c *ui.Context, hb *htmlBlock) ui.Element {
 			if s.align != ui.Start {
 				box.TextAlign(s.align)
 			}
-			box.Children(func() { buildNested(c, s.md, st.o, s.align, hb.widths) })
+			if depth := st.nestDepth(); depth >= htmlMaxNest {
+				// A run that keeps making HTML of its own: its text, not
+				// another view inside this one.
+				box.Children(func() { ui.Text(c, s.md).TextColor(st.th.Text) })
+				continue
+			}
+			box.Children(func() { buildNested(c, s.md, st.o, s.align, hb.widths, st.nestDepth()+1) })
 		}
 	})
 }

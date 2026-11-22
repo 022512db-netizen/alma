@@ -260,12 +260,21 @@ func build(c *ui.Context, src string, o *Options, streaming bool) ui.Element {
 type nestInfo struct {
 	align  ui.Align
 	widths map[string]float32
+	depth  int // HTML blocks' views this one is inside
+}
+
+// nestDepth is how many HTML blocks' views st's is inside.
+func (st *viewState) nestDepth() int {
+	if st.nest == nil {
+		return 0
+	}
+	return st.nest.depth
 }
 
 // buildNested builds src, Markdown made of an HTML block, inside the view
 // whose block it is: its selection, copying and reveal are that view's.
-func buildNested(c *ui.Context, src string, o *Options, align ui.Align, widths map[string]float32) ui.Element {
-	return buildIn(c, src, o, false, &nestInfo{align: align, widths: widths})
+func buildNested(c *ui.Context, src string, o *Options, align ui.Align, widths map[string]float32, depth int) ui.Element {
+	return buildIn(c, src, o, false, &nestInfo{align: align, widths: widths, depth: depth})
 }
 
 func buildIn(c *ui.Context, src string, o *Options, streaming bool, nest *nestInfo) ui.Element {
