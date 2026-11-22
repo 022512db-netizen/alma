@@ -1,0 +1,90 @@
+/**
+ * G7 step 2 (server-go/PLAN.md "G7"): what each built-in tool adds to
+ * toolDefinitionTokens, so the Go server prices a turn's tool definitions
+ * without Node. Node prices `JSON.stringify(selectedTools)`, i.e. the AI SDK
+ * tool objects (with their schema wrappers), whose bytes Go cannot rebuild;
+ * this records, per catalog key (builtin_tools.json, including EditHashline),
+ * the entry compactOverheadForWire computes for it — the UTF-16 length of
+ * `"name":<JSON>` and its CJK characters — with the catalog digest of the
+ * definition it was recorded against
+ * (server-go/internal/turntools/builtin_tool_tokens.json).
+ * `TOOL_TOKENS_GOLDEN_UPDATE=1` rewrites the file (server-go/scripts/gen-tool-tokens.sh);
+ * otherwise Node's live tools must price to it exactly.
+ */
+import fs from 'fs';
+import path from 'path';
+import os from 'os';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('electron', () => ({
+    app: { getPath: () => os.tmpdir(), getAppPath: () => process.cwd(), isPackaged: false, getVersion: () => '0.0.0', on: () => {} },
+    safeStorage: { isEncryptionAvailable: () => false },
+    shell: {},
+    BrowserWindow: class {},
+    ...Object.fromEntries(
+        ['keychainSafeStorage', 'ipcMain', 'nativeImage', 'Notification', 'net', 'session', 'dialog', 'clipboard', 'screen', 'systemPreferences', 'desktopCapturer', 'webContents', 'Menu', 'Tray', 'globalShortcut', 'powerMonitor', 'nativeTheme', 'protocol', 'utilityProcess', 'crashReporter', 'contextBridge', 'ipcRenderer'].map(k => [k, undefined])
+    ),
+}));
+
+import { builtInEditTools, builtInTools } from './tools/builtInTools';
+import { normalizeToolSchemas } from './turn-tools-schema';
+import { catalogDigest, HASHLINE_EDIT_KEY } from './turn-tools';
+import { toolSchemas, compactOverheadForWire } from './go-turn-bridge';
+import { createPtcExecutorTool } from './tools/ptcExecutorTool';
+import { countCjkChars } from './token-counter';
+
+const TABLE = path.join(__dirname, '..', 'server-go', 'internal', 'turntools', 'builtin_tool_tokens.json');
+
+/** The table: catalog key → {name, digest, units, cjk}, in catalog order. */
+async function liveTable(): Promise<Record<string, { name: string; digest: string; units: number; cjk: number }>> {
+    const tools: Record<string, any> = { ...builtInTools, Edit: builtInEditTools.strReplace };
+    normalizeToolSchemas(tools);
+    normalizeToolSchemas({ Edit: builtInEditTools.hashline });
+    const entries: Array<[string, string, any]> = Object.entries(tools).map(([name, t]) => [name, name, t]);
+    entries.push([HASHLINE_EDIT_KEY, 'Edit', builtInEditTools.hashline]);
+    const out: Record<string, { name: string; digest: string; units: number; cjk: number }> = {};
+    for (const [key, name, tool] of entries) {
+        const [entry] = await toolSchemas({ [name]: tool });
+        // The same pricing the wire carries (compactOverheadForWire).
+        const priced = compactOverheadForWire({ systemPrompt: '', selectedTools: { [name]: tool } } as any);
+        const [, units, cjk] = (priced?.tools as Array<[string, number, number]>)[0];
+        out[key] = { name, digest: entry ? catalogDigest(entry) : '', units, cjk };
+    }
+    return out;
+}
+
+/**
+ * run_script (tools/ptcExecutorTool.ts) describes the turn's other tools, so
+ * its entry is a frame plus its description: what compactOverheadForWire
+ * prices less the description's JSON string (its UTF-16 length, its CJK
+ * characters), with the digest of the input schema it was recorded against
+ * (the prepare wire's, as JSON.stringify writes it).
+ */
+async function runScriptFrame(siblings: Record<string, unknown>): Promise<{ digest: string; units: number; cjk: number }> {
+    const tool = createPtcExecutorTool(siblings) as any;
+    const [entry] = await toolSchemas({ run_script: tool });
+    const priced = compactOverheadForWire({ systemPrompt: '', selectedTools: { run_script: tool } } as any);
+    const [, units, cjk] = (priced?.tools as Array<[string, number, number]>)[0];
+    const desc = JSON.stringify(tool.description);
+    return { digest: catalogDigest(entry.inputSchema as Record<string, unknown>), units: units - desc.length, cjk: cjk - countCjkChars(desc) };
+}
+
+describe('built-in tool token table', () => {
+    it('prices run_script as a frame plus its description', async () => {
+        const a = await runScriptFrame({});
+        expect(await runScriptFrame({ Bash: builtInTools.Bash, 读取文件: builtInTools.Read, 'q"\\\n': {} })).toEqual(a);
+    });
+
+    it('matches builtin_tool_tokens.json', async () => {
+        const got = JSON.stringify({ tools: await liveTable(), runScript: await runScriptFrame({}) }, null, 2) + '\n';
+        if (process.env.TOOL_TOKENS_GOLDEN_UPDATE === '1') fs.writeFileSync(TABLE, got);
+        expect(got).toBe(fs.readFileSync(TABLE, 'utf8'));
+    });
+
+    it('records against the definitions builtin_tools.json holds', () => {
+        const catalog = JSON.parse(fs.readFileSync(path.join(path.dirname(TABLE), 'builtin_tools.json'), 'utf8'));
+        const table = JSON.parse(fs.readFileSync(TABLE, 'utf8')).tools;
+        const want = Object.fromEntries([...catalog.tools.map((e: any) => [e.name, catalogDigest(e)]), [HASHLINE_EDIT_KEY, catalogDigest(catalog.hashlineEdit)]]);
+        expect(Object.fromEntries(Object.entries(table).map(([k, v]: [string, any]) => [k, v.digest]))).toEqual(want);
+    });
+});

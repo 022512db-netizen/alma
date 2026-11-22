@@ -1,0 +1,339 @@
+{
+  "tools": {
+    "Bash": {
+      "name": "Bash",
+      "digest": "2c505b7bf118ce9a",
+      "units": 1907,
+      "cjk": 0
+    },
+    "BashOutput": {
+      "name": "BashOutput",
+      "digest": "fb1d7807f22902d5",
+      "units": 1743,
+      "cjk": 0
+    },
+    "KillShell": {
+      "name": "KillShell",
+      "digest": "eb16db5476d7c667",
+      "units": 566,
+      "cjk": 0
+    },
+    "Read": {
+      "name": "Read",
+      "digest": "ca77ceaf2271a8a3",
+      "units": 1780,
+      "cjk": 0
+    },
+    "Write": {
+      "name": "Write",
+      "digest": "bea438482cd65d83",
+      "units": 683,
+      "cjk": 0
+    },
+    "Edit": {
+      "name": "Edit",
+      "digest": "00907e11ecace4a3",
+      "units": 796,
+      "cjk": 0
+    },
+    "Glob": {
+      "name": "Glob",
+      "digest": "3d16aa2d14d892e6",
+      "units": 955,
+      "cjk": 0
+    },
+    "Grep": {
+      "name": "Grep",
+      "digest": "ab103b45adab7f0e",
+      "units": 1754,
+      "cjk": 0
+    },
+    "Task": {
+      "name": "Task",
+      "digest": "e4b4ae56aa213f51",
+      "units": 16777,
+      "cjk": 6
+    },
+    "TaskOutput": {
+      "name": "TaskOutput",
+      "digest": "71b330216fbc95a5",
+      "units": 1476,
+      "cjk": 0
+    },
+    "Skill": {
+      "name": "Skill",
+      "digest": "e0331e6ffbfa8c2b",
+      "units": 1567,
+      "cjk": 0
+    },
+    "ToolSearch": {
+      "name": "ToolSearch",
+      "digest": "4844963c2da402e3",
+      "units": 1761,
+      "cjk": 0
+    },
+    "WebSearch": {
+      "name": "WebSearch",
+      "digest": "13e252488527a3aa",
+      "units": 1502,
+      "cjk": 0
+    },
+    "WebFetch": {
+      "name": "WebFetch",
+      "digest": "cc7bb5651c130b72",
+      "units": 976,
+      "cjk": 0
+    },
+    "BrowserOpen": {
+      "name": "BrowserOpen",
+      "digest": "b3005d4a64d1cd73",
+      "units": 1029,
+      "cjk": 0
+    },
+    "BrowserClick": {
+      "name": "BrowserClick",
+      "digest": "bc1ed21415de6910",
+      "units": 680,
+      "cjk": 0
+    },
+    "BrowserType": {
+      "name": "BrowserType",
+      "digest": "c4e0f6427d775a8a",
+      "units": 867,
+      "cjk": 0
+    },
+    "BrowserScreenshot": {
+      "name": "BrowserScreenshot",
+      "digest": "66cb2806c61c9dfd",
+      "units": 686,
+      "cjk": 0
+    },
+    "BrowserRead": {
+      "name": "BrowserRead",
+      "digest": "b3463db0494f319c",
+      "units": 603,
+      "cjk": 0
+    },
+    "BrowserReadDom": {
+      "name": "BrowserReadDom",
+      "digest": "3c0a1d3b53cc59e0",
+      "units": 831,
+      "cjk": 0
+    },
+    "BrowserBack": {
+      "name": "BrowserBack",
+      "digest": "73f7f0800a0da677",
+      "units": 498,
+      "cjk": 0
+    },
+    "BrowserForward": {
+      "name": "BrowserForward",
+      "digest": "794ee2f7b1286d4a",
+      "units": 496,
+      "cjk": 0
+    },
+    "BrowserReload": {
+      "name": "BrowserReload",
+      "digest": "54ccf8b318808ab4",
+      "units": 448,
+      "cjk": 0
+    },
+    "BrowserEval": {
+      "name": "BrowserEval",
+      "digest": "4c23b0be894db773",
+      "units": 720,
+      "cjk": 0
+    },
+    "BrowserClose": {
+      "name": "BrowserClose",
+      "digest": "b892950ff1ebbe8e",
+      "units": 418,
+      "cjk": 0
+    },
+    "ChromeRelayListTabs": {
+      "name": "ChromeRelayListTabs",
+      "digest": "4f582aa9901ed92f",
+      "units": 724,
+      "cjk": 0
+    },
+    "ChromeRelayNavigate": {
+      "name": "ChromeRelayNavigate",
+      "digest": "9f7cb14163d4f0b5",
+      "units": 1053,
+      "cjk": 0
+    },
+    "ChromeRelayClick": {
+      "name": "ChromeRelayClick",
+      "digest": "663552b5ee558aa9",
+      "units": 2438,
+      "cjk": 0
+    },
+    "ChromeRelayType": {
+      "name": "ChromeRelayType",
+      "digest": "c3fa634356cbd661",
+      "units": 1661,
+      "cjk": 0
+    },
+    "ChromeRelayScreenshot": {
+      "name": "ChromeRelayScreenshot",
+      "digest": "5fcaab56f75a7bf4",
+      "units": 914,
+      "cjk": 0
+    },
+    "ChromeRelayRead": {
+      "name": "ChromeRelayRead",
+      "digest": "5d8f954bebe875bb",
+      "units": 869,
+      "cjk": 0
+    },
+    "ChromeRelayReadDom": {
+      "name": "ChromeRelayReadDom",
+      "digest": "d55dde9f4acd9788",
+      "units": 1069,
+      "cjk": 0
+    },
+    "ChromeRelayEval": {
+      "name": "ChromeRelayEval",
+      "digest": "2e5a04cfccdeb31f",
+      "units": 908,
+      "cjk": 0
+    },
+    "ChromeRelayScroll": {
+      "name": "ChromeRelayScroll",
+      "digest": "4b92fca379d01830",
+      "units": 691,
+      "cjk": 0
+    },
+    "ChromeRelayBack": {
+      "name": "ChromeRelayBack",
+      "digest": "f93b83dfc9900503",
+      "units": 493,
+      "cjk": 0
+    },
+    "ChromeRelayForward": {
+      "name": "ChromeRelayForward",
+      "digest": "7ae98954148a1f9e",
+      "units": 499,
+      "cjk": 0
+    },
+    "ChromeRelayUpload": {
+      "name": "ChromeRelayUpload",
+      "digest": "b9560f0ca2fa747b",
+      "units": 893,
+      "cjk": 0
+    },
+    "widgetReadme": {
+      "name": "widgetReadme",
+      "digest": "0c545058d9f0e8df",
+      "units": 660,
+      "cjk": 0
+    },
+    "widgetRenderer": {
+      "name": "widgetRenderer",
+      "digest": "0c1cffc271381cad",
+      "units": 2179,
+      "cjk": 0
+    },
+    "pieChart": {
+      "name": "pieChart",
+      "digest": "acc1ca275cb3cefe",
+      "units": 1079,
+      "cjk": 0
+    },
+    "barChart": {
+      "name": "barChart",
+      "digest": "350c3192492cb4de",
+      "units": 1107,
+      "cjk": 0
+    },
+    "AttemptCompletion": {
+      "name": "AttemptCompletion",
+      "digest": "8d20baa419496c83",
+      "units": 1848,
+      "cjk": 0
+    },
+    "SlashCommand": {
+      "name": "SlashCommand",
+      "digest": "abd5a89a4d236c1a",
+      "units": 577,
+      "cjk": 0
+    },
+    "AskUserQuestion": {
+      "name": "AskUserQuestion",
+      "digest": "d67fd36f0544bec5",
+      "units": 2036,
+      "cjk": 0
+    },
+    "PresentationCreate": {
+      "name": "PresentationCreate",
+      "digest": "58afa3452b40bc57",
+      "units": 2480,
+      "cjk": 0
+    },
+    "PresentationUpsertSlide": {
+      "name": "PresentationUpsertSlide",
+      "digest": "d2fef62733534649",
+      "units": 27361,
+      "cjk": 0
+    },
+    "PresentationValidate": {
+      "name": "PresentationValidate",
+      "digest": "53a664ccb98637a2",
+      "units": 1536,
+      "cjk": 0
+    },
+    "PresentationRender": {
+      "name": "PresentationRender",
+      "digest": "1af574bbe0b84a5c",
+      "units": 1274,
+      "cjk": 0
+    },
+    "PresentationReview": {
+      "name": "PresentationReview",
+      "digest": "14d36ed526b6c6cf",
+      "units": 3239,
+      "cjk": 0
+    },
+    "PresentationInspectTemplate": {
+      "name": "PresentationInspectTemplate",
+      "digest": "64045e8815ef2ad3",
+      "units": 1075,
+      "cjk": 0
+    },
+    "PresentationExtractMaterial": {
+      "name": "PresentationExtractMaterial",
+      "digest": "c536a0a48d86af88",
+      "units": 1789,
+      "cjk": 0
+    },
+    "PresentationListDesigns": {
+      "name": "PresentationListDesigns",
+      "digest": "1c73e804583c134c",
+      "units": 1981,
+      "cjk": 0
+    },
+    "PresentationListIcons": {
+      "name": "PresentationListIcons",
+      "digest": "c7f55a3dd25ae2d6",
+      "units": 935,
+      "cjk": 0
+    },
+    "PresentationListLayouts": {
+      "name": "PresentationListLayouts",
+      "digest": "4b34051743c91471",
+      "units": 2063,
+      "cjk": 0
+    },
+    "EditHashline": {
+      "name": "Edit",
+      "digest": "15d30cf7306ec604",
+      "units": 1691,
+      "cjk": 0
+    }
+  },
+  "runScript": {
+    "digest": "7d779db4375b344d",
+    "units": 1190,
+    "cjk": 15
+  }
+}

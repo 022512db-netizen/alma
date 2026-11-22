@@ -85,6 +85,8 @@ type midTurnCompaction struct {
 // summarizer for it), so those turns make no bridge calls.
 func newMidTurnCompaction(b Bridge, p *nodebridge.TurnPrepareResponse) *midTurnCompaction {
 	c := &midTurnCompaction{turnID: p.TurnID, state: nodebridge.TurnCompactState{StreamCallIndex: -1}}
+	// G7 step 2: the tool definitions priced in Go, when it can price them all.
+	goTools := goToolOverhead(p)
 	c.historyCount = p.HistoryModelCount
 	if p.SystemHashInGo != "" {
 		// R5: Node's prepared prompt stops before the tail the runner appended.
@@ -111,7 +113,10 @@ func newMidTurnCompaction(b Bridge, p *nodebridge.TurnPrepareResponse) *midTurnC
 	if c.enabled && os.Getenv("ALMA_NODE_STEP_COMPACT_GATE") != "1" && os.Getenv("ALMA_NODE_COMPACT") != "1" {
 		c.gate = newCompactGate(p.AutoCompactSettings, p.ContextWindow, p.CompactOutputLimit, p.UseWireSafeBinaryCompactionEstimate)
 		if c.gate != nil {
-			if c.overhead = newOverheadModel(p.CompactOverhead); c.overhead != nil && p.CompactOverhead.Remembered != nil {
+			if c.overhead = newOverheadModel(p.CompactOverhead); c.overhead != nil && c.overhead.hasTools && goTools != nil {
+				c.overhead.tools = goTools
+			}
+			if c.overhead != nil && p.CompactOverhead.Remembered != nil {
 				r := *p.CompactOverhead.Remembered
 				c.rememberedOverhead = &r
 			}

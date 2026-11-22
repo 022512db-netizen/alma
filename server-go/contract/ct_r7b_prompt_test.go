@@ -186,9 +186,26 @@ func TestCtTurnPromptBody(t *testing.T) {
 	if got := b27Count(t, 0, "[GoTurnTools] guide disagrees"); got != 0 && g7PrepareInGo() {
 		t.Errorf("mode %s: %d guide(s) disagreed with the catalog", ctServer(), got)
 	}
+	// G7 step 2: Go priced each turn's tool definitions (the built-in
+	// token table) as Node's compactOverheadForWire did.
+	if g7ToolsInGo() {
+		b27Lines(t, 0, 3, "[GoPrepare] thread "+tid+": tool overhead agrees with Go")
+	} else if got := b27Count(t, 0, "[GoPrepare] thread "+tid+": tool overhead"); got != 0 {
+		t.Errorf("mode %s: %d tool overhead(s) priced in Go", ctServer(), got)
+	}
 	if got := b27Count(t, 0, "[GoPrepare] mismatch"); got != 0 {
 		t.Errorf("mode %s: %d [GoPrepare] mismatch line(s)", ctServer(), got)
 	}
+}
+
+// g7ToolsInGo: Go prices a turn's tool definitions (G7 step 2).
+func g7ToolsInGo() bool {
+	for _, k := range []string{"ALMA_NODE_GEN_PREPARE", "ALMA_NODE_GEN_OWNER", "ALMA_NODE_GEN_REGISTRY"} {
+		if os.Getenv(k) == "1" {
+			return false
+		}
+	}
+	return b24Turns()
 }
 
 // g7PrepareInGo: Go works out prepare pieces (G7) and Node asks for the

@@ -17352,13 +17352,30 @@ Steps:
    hummingbird: R5/R2, Go's already). TestCtTurnPromptBody asserts three
    agreements and no mismatch in go mode; sabotage (drop the channel's
    dynamic part) fails it.
-2. **Tool definitions and `toolDefinitionTokens`** (next). Node prices
-   `JSON.stringify` of AI SDK tool objects (zod v4); Go cannot rebuild
-   those bytes. Plan: a vitest golden of each built-in tool's
-   `[units, cjk]` (the `turn-tools.golden.test.ts` /
-   `turntools/builtin_tools.json` pattern), embedded in Go; MCP tools from
-   their JSON schema; Go's `overheadModel.tokens` sums; Node compares with
-   its `compactOverheadForWire` entries.
+2. **G7 step 2, tool definitions and `toolDefinitionTokens` (done;
+   Go's prices used).** Node prices `JSON.stringify` of the AI SDK tool
+   objects (schema wrappers, zod output schemas), whose bytes Go cannot
+   rebuild. `electron/turn-tool-tokens.golden.test.ts` records each
+   catalog key's compactOverheadForWire entry (`[units, cjk]`, with the
+   catalog digest it was recorded against) in
+   `turntools/builtin_tool_tokens.json`, embedded in Go; it fails when
+   Node's tools price otherwise, and TestBuiltinTokensMatchCatalog when
+   builtin_tools.json moved on without it (regenerate:
+   `scripts/gen-tool-tokens.sh`). run_script's description lists the
+   turn's other tools, so it is recorded as a frame (its entry less the
+   description's JSON string, with the input schema's digest) and Go adds
+   the description's UTF-16 length and CJK count. Built-ins reach the
+   runner filled in, so Go recognizes them by their definition
+   (`turntools.MatchBuiltin`). `turnprep.PriceTools` prices a turn's
+   tools; any it cannot (MCP, a plugin's, a definition that differs)
+   leaves Node's entries in use. In a Go turn with compaction on,
+   `turns.goToolOverhead` compares with Node's entries and logs
+   `[GoPrepare] thread …: tool overhead agrees with Go`, `… not priced in
+   Go (why)` or `[GoPrepare] mismatch tool overhead, thread …: …`; when Go
+   priced the same tools its entries feed the overhead model. The kill
+   switch (and OWNER / REGISTRY) turns it off. TestCtTurnPromptBody
+   asserts agreement in go mode; sabotage (JSON string length off by one)
+   fails it with `run_script go [3746 15] node [3747 15]`.
 3. **The full request** (messages, provider options) against what Node
    sends to the model.
 4. **Go claims `generate_response`** with no plugins and runs prepare
@@ -17388,3 +17405,17 @@ Before the toolKeys fix, go1 had 326 / 34 / 5 and 38 guide disagreements.
 then read it its own way. go_call routes unchanged in go mode
 (rearview-node ~747, title/schedule ~247, turn/snapshot 246); kill has
 go_call 0 (the same switch turns off R7b4's frames).
+
+
+G7 step 2 wide set on WSL (Node 8f7ff21bc), all green, DISAGREES 0, no
+`[GoPrepare] mismatch`:
+
+| mode | pass | tool overhead agrees / mismatch / not priced | head agrees | calls / go_call | turn_run |
+| --- | --- | --- | --- | --- | --- |
+| go1 / go2 / go3 | 96 | 362–363 / 0 / 3 | 723–725 | 284–290 / 1250–1251 | 263–264 |
+| go-proxy | 95 (+1 skip) | 0 / 0 / 0 | 0 | 1 / 0 | 0 |
+| kill | 96 | 0 / 0 / 0 | 0 | 285 / 0 | 263 |
+| owner | 96 | 0 / 0 / 0 | 0 | 2803 / 0 | 263 |
+
+The 3 not priced are the MCP echo tool's turns (TestCtB7*); Node's entries
+are used there.
