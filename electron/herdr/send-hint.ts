@@ -17,7 +17,7 @@ export const SEND_HINT =
  * user's config has none. A command line that already sets the prompt
  * (a restart keeps its flags) is left as it is.
  */
-export function withSendHint(kind: string, args: string[], home = os.homedir(), env: NodeJS.ProcessEnv = process.env): string[] {
+export function withSendHint(kind: string, args: string[], home = os.homedir(), env: Partial<NodeJS.ProcessEnv> = process.env): string[] {
     const has = (...flags: string[]) => args.some(a => flags.some(f => a === f || a.startsWith(`${f}=`)));
     if (kind === 'claude') {
         if (has('--append-system-prompt', '--system-prompt', '-p', '--print')) return args;
@@ -44,7 +44,7 @@ export function withSendHint(kind: string, args: string[], home = os.homedir(), 
  * folders; this takes back the copies it wrote (those still carrying its
  * marker) and the folder, when nothing else is in it.
  */
-export function removeSendSkill(home = os.homedir(), env: NodeJS.ProcessEnv = process.env): string[] {
+export function removeSendSkill(home = os.homedir(), env: Partial<NodeJS.ProcessEnv> = process.env): string[] {
     const roots = [
         env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'),
         env.CODEX_HOME || path.join(home, '.codex'),
