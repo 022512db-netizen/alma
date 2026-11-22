@@ -352,6 +352,7 @@ func (a *App) hdcAssistant(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id, t
 		for _, src := range herdr.ImagePathsIn(text) {
 			a.hdcImage(c, p, ps, src, 260)
 		}
+		a.hdcFileCards(c, p, ps, text) // hdc_filecards.go
 	})
 }
 

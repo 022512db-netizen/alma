@@ -154,7 +154,7 @@ func hdcLinkFilePaths(text, cwd, home string) (out string, missed bool) {
 		}
 		lines[i] = hdcInlineCodeRe.ReplaceAllStringFunc(line, func(span string) string {
 			code := span[1 : len(span)-1]
-			if !hdcCodePathRe.MatchString(code) {
+			if !hdcCodePathRe.MatchString(code) && !hdcLoosePath(code) {
 				return span
 			}
 			p, _, _ := hdcSplitLoc(code)

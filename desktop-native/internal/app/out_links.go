@@ -23,7 +23,7 @@ var outMdLinkRe = regexp.MustCompile(`\]\(\s*(?:<([^<>\n]+)>|([^()<>\s]+))(?:\s+
 // they come; code blocks are left out, as in the reply's own file links
 // (hdcLinkFilePaths).
 func outReplyLinks(text, cwd, home string) []string {
-	if !strings.Contains(text, "`") && !strings.Contains(text, "](") {
+	if !strings.Contains(text, "`") && !strings.Contains(text, "](") && !strings.Contains(text, "/") {
 		return nil
 	}
 	var out []string
@@ -35,16 +35,28 @@ func outReplyLinks(text, cwd, home string) []string {
 		}
 	}
 	fence := ""
+	var block []string // the fenced block's lines
 	for _, line := range strings.Split(text, "\n") {
 		t := strings.TrimLeft(line, " ")
 		if fence != "" {
 			if strings.HasPrefix(t, fence) {
 				fence = ""
+				// A block that is one path hands that file over.
+				if len(block) == 1 && hdcLoosePath(block[0]) {
+					take(hdcResolvePath(block[0], cwd, home))
+				}
+			} else if b := strings.TrimSpace(line); b != "" {
+				block = append(block, b)
 			}
 			continue
 		}
 		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
-			fence = t[:3]
+			fence, block = t[:3], nil
+			continue
+		}
+		// So does a line that is one path.
+		if bare := hdcBarePath(t); bare != "" {
+			take(hdcResolvePath(bare, cwd, home))
 			continue
 		}
 		type hit struct {
@@ -55,7 +67,7 @@ func outReplyLinks(text, cwd, home string) []string {
 		if strings.Contains(line, "`") {
 			for _, m := range hdcInlineCodeRe.FindAllStringSubmatchIndex(line, -1) {
 				code := line[m[2]:m[3]]
-				if !hdcCodePathRe.MatchString(code) {
+				if !hdcCodePathRe.MatchString(code) && !hdcLoosePath(code) {
 					continue
 				}
 				p, _, _ := hdcSplitLoc(code)
