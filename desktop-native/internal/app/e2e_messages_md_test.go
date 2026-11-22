@@ -14,6 +14,9 @@ import (
 var msgMdCases = []struct{ name, ask, reply string }{
 	{"links", "Where can I read more?", "Sources:\n\n- [The Go blog](https://go.dev/blog) on generics\n- https://github.com/golang/go/issues/43651\n- https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/font-variant-numeric/very-long-page-name\n- [a relative link](docs/readme.md) and [mail](mailto:x@example.com)\n\nInline: see https://alma.now for details, or [Wikipedia](https://en.wikipedia.org/wiki/Markdown)."},
 	{"math", "Show me some math.", "Euler: $e^{i\\pi} + 1 = 0$, and a fraction $\\frac{a+b}{2}$ with $x_i^2$ and $\\sqrt{x^2+y^2}$ inline.\n\n$$\n\\int_0^\\infty e^{-x^2}\\,dx = \\frac{\\sqrt{\\pi}}{2}\n$$\n\n$$\n\\sum_{n=1}^{\\infty} \\frac{1}{n^2} = \\frac{\\pi^2}{6}, \\quad A = \\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}\n$$\n\n$$\nf(x) = \\begin{cases} x^2 & x \\ge 0 \\\\ -x & x < 0 \\end{cases}\n$$\n\nUnknown: $$\\foobarcmd{x}$$"},
+	// Discord: WSFcloud — \notin was unknown, and the whole block fell
+	// back to TeX source in mono.
+	{"mathwsf", "Count the characters.", "By orthogonality:\n\n$$\nN = \\frac{1}{f} \\sum_{g\\notin\\Phi} \\sum_{\\chi\\in\\hat G} \\chi(g)\\, w(g) \\overline{\\chi(h)}\n$$\n\n$$\n\\begin{aligned} \\left\\| \\hat{f} \\right\\|_2^2 &= \\sum_{\\xi \\in \\mathbb{Z}_p} \\bigl|\\hat f(\\xi)\\bigr|^2 \\\\ &= \\operatorname{Var}(X) + \\prod_{i=1}^{n} \\tilde{a}_i \\bar b_i \\end{aligned}\n$$\n\n$$\n\\mathfrak{g} \\cong \\mathfrak{sl}_2, \\quad \\varphi \\notin \\mathcal{O}_K^\\times, \\quad \\binom{n}{k} \\equiv \\prod_i \\binom{n_i}{k_i} \\pmod p\n$$"},
 	{"flow", "Draw the login flow.", "```mermaid\nflowchart TD\n    A[User opens app] --> B{Signed in?}\n    B -->|Yes| C[Show threads]\n    B -->|No| D(Sign-in page)\n    D --> E([OAuth provider])\n    E -.-> F[(Session store)]\n    F ==> C\n    C --> G((Done))\n```\n\nAnd left to right:\n\n```mermaid\ngraph LR\n  Draft --> Review --> Merge\n  Review -- changes --> Draft\n```"},
 	{"seq", "And the request sequence?", "```mermaid\nsequenceDiagram\n    actor U as User\n    participant A as App\n    participant S as Server\n    U->>A: Send message\n    A->>S: POST /api/chat\n    loop Streaming\n        S-->>A: chunk\n    end\n    Note right of S: tokens are counted\n    alt ok\n        A-->>U: Render reply\n    else failed\n        A--xU: Show error\n    end\n```"},
 	{"ig", "Make an infographic.", "```infographic\ninfographic list-row-simple-horizontal-arrow\ndata\n  title Release steps\n  items\n    - label Plan\n      desc Scope the work\n    - label Build\n      desc Write the code\n    - label Ship\n      desc Publish it\n```\n\n```infographic\ninfographic chart-pie-plain-text\ndata\n  title Traffic\n  items\n    - label Search\n      value 45\n    - label Direct\n      value 30\n    - label Social\n      value 25\n```"},
@@ -123,7 +126,7 @@ func TestE2EMsgMd(t *testing.T) {
 	if _, ok := mathLayout(`\foobarcmd{x}`, 13, true); ok {
 		t.Errorf("an unknown command laid out")
 	}
-	if _, ok := merParse(msgMdCases[3].reply[len("```mermaid\n"):len(msgMdCases[3].reply)-3], merPalette(paletteLight)); !ok {
+	if _, ok := merParse(msgMdCases[4].reply[len("```mermaid\n"):len(msgMdCases[4].reply)-3], merPalette(paletteLight)); !ok {
 		t.Errorf("the sequence diagram did not parse")
 	}
 }

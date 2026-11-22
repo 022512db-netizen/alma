@@ -10,6 +10,7 @@ package app
 
 import (
 	_ "embed"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -31,6 +32,8 @@ var (
 	katexAMS []byte
 	//go:embed messages_md_fonts/KaTeX_Caligraphic-Regular.ttf
 	katexCal []byte
+	//go:embed messages_md_fonts/KaTeX_Fraktur-Regular.ttf
+	katexFrak []byte
 	//go:embed messages_md_fonts/KaTeX_Size1-Regular.ttf
 	katexSize1 []byte
 	//go:embed messages_md_fonts/KaTeX_Size2-Regular.ttf
@@ -50,7 +53,7 @@ func mathRegisterFonts() {
 	mathFontsOnce.Do(func() {
 		for name, data := range map[string][]byte{
 			"Main-Regular": katexMainRegular, "Main-Bold": katexMainBold, "Main-Italic": katexMainItalic,
-			"Math-Italic": katexMathItalic, "AMS-Regular": katexAMS, "Caligraphic-Regular": katexCal,
+			"Math-Italic": katexMathItalic, "AMS-Regular": katexAMS, "Caligraphic-Regular": katexCal, "Fraktur-Regular": katexFrak,
 			"Size1-Regular": katexSize1, "Size2-Regular": katexSize2, "Size3-Regular": katexSize3, "Size4-Regular": katexSize4,
 		} {
 			_ = ui.RegisterFont(data, mathFamily(name))
@@ -115,29 +118,41 @@ const (
 	mkStyle
 	mkColor
 	mkBig
+	mkMiddle  // \middle's delimiter, as tall as its \left and \right
+	mkBoxed   // \boxed: base in a frame
+	mkPhantom // \phantom: base's room, nothing drawn; text "h" or "v" keeps one direction
+	mkStack   // \overset, \underset, \stackrel: a over base, b under it
+	mkBrace   // \overbrace, \underbrace (bar tells over); scripts go above or below
+	mkXArrow  // \xrightarrow and kin: text the arrow; a above, b below
+	mkCancel  // \cancel and kin (text): base struck through
 )
+
+func init() {
+	mathMetrics["Fraktur-Regular"] = mathFrakturMetrics
+}
 
 // mNode is a node of parsed math.
 type mNode struct {
-	kind   mKind
-	ch     rune
-	font   string // a sym's or a text's KaTeX font
-	class  string // ord, op, bin, rel, open, close, punct, inner
-	text   string // a named operator's or a text's characters; an accent's name
-	kids   []*mNode
-	a, b   *mNode // frac num, den; supsub sup, sub; sqrt index
-	base   *mNode
-	limits int // an op's: -1 \nolimits, 1 \limits, 0 its default
-	dlim   bool
-	bar    bool
-	l, r   rune
-	size   float32 // a space's, in em; a \big delimiter's height in em
-	style  int     // a \displaystyle switch's, or a fraction's forced style; -1 none
-	rows   [][][]*mNode
-	align  string
-	colsep float32
-	jot    float32
-	color  ui.Color
+	kind    mKind
+	ch      rune
+	font    string // a sym's or a text's KaTeX font
+	class   string // ord, op, bin, rel, open, close, punct, inner
+	text    string // a named operator's or a text's characters; an accent's name
+	kids    []*mNode
+	a, b    *mNode // frac num, den; supsub sup, sub; sqrt index
+	base    *mNode
+	limits  int // an op's: -1 \nolimits, 1 \limits, 0 its default
+	dlim    bool
+	bar     bool
+	l, r    rune
+	size    float32 // a space's, in em; a \big delimiter's height in em
+	style   int     // a \displaystyle switch's, or a fraction's forced style; -1 none
+	rows    [][][]*mNode
+	align   string
+	colsep  float32
+	jot     float32
+	stretch float32 // an array's \arraystretch; 0 is 1
+	color   ui.Color
 }
 
 type mParser struct {
@@ -327,6 +342,27 @@ func (p *mParser) list(stop func(string) bool) []*mNode {
 				out[n-1].limits = map[bool]int{true: 1, false: -1}[t == `\limits`]
 			}
 			continue
+		case `\hline`, `\hdashline`, `\nonumber`, `\notag`, `\allowbreak`, `\nobreak`, `\relax`:
+			// Rules between an array's rows are left out; the rest
+			// draw nothing.
+			p.i++
+			continue
+		case `\over`, `\choose`, `\atop`, `\brack`, `\brace`:
+			// Infix: what came before over what comes after, to the
+			// group's end.
+			p.i++
+			num := &mNode{kind: mkGroup, kids: out}
+			den := &mNode{kind: mkGroup, kids: p.list(stop)}
+			f := &mNode{kind: mkFrac, a: num, b: den, bar: t == `\over`, style: -1}
+			switch t {
+			case `\choose`:
+				f.l, f.r = '(', ')'
+			case `\brack`:
+				f.l, f.r = '[', ']'
+			case `\brace`:
+				f.l, f.r = '{', '}'
+			}
+			return []*mNode{f}
 		}
 		if n := p.atom(); n != nil {
 			out = append(out, n)
@@ -483,6 +519,10 @@ func (p *mParser) applyFont(n *mNode, letter bool) {
 		if upper {
 			n.font = "Caligraphic-Regular"
 		}
+	case "frak":
+		if letter || digit {
+			n.font = "Fraktur-Regular"
+		}
 	}
 }
 
@@ -500,7 +540,8 @@ func mathIntegral(r rune) bool {
 
 // mathAliases are KaTeX's macros of symbols, by what they expand to.
 var mathAliases = map[string]string{
-	`\dots`: `\ldots`, `\dotsc`: `\ldots`, `\dotso`: `\ldots`, `\dotsb`: `\cdots`, `\dotsm`: `\cdots`, `\dotsi`: `\cdots`,
+	`\dots`: `\ldots`, `\dotsc`: `\ldots`, `\dotso`: `\ldots`, `\dotsb`: `\@cdots`, `\dotsm`: `\@cdots`, `\dotsi`: `\@cdots`,
+	`\cdots`: `\@cdots`, `\vdots`: `\varvdots`, `\lang`: `\langle`, `\rang`: `\rangle`,
 	`\ne`: "≠", `\neq`: "≠", `\lt`: "<", `\gt`: ">", `\colon`: ":",
 	`\lbrace`: `\{`, `\rbrace`: `\}`, `\lparen`: "(", `\rparen`: ")",
 	`\varnothing`: `\emptyset`, `\iff`: `\Longleftrightarrow`, `\implies`: `\Longrightarrow`, `\impliedby`: `\Longleftarrow`,
@@ -559,6 +600,120 @@ func (p *mParser) command(t string) *mNode {
 		t = a
 	}
 	switch t {
+	case `\notin`: // KaTeX's macro: \in struck through, as \not\in
+		in := mathSymbols[`\in`]
+		return &mNode{kind: mkGroup, class: "rel", text: "not", kids: []*mNode{{kind: mkSpace, size: 0}, {kind: mkSym, ch: in.ch, font: "Main-Regular", class: "rel"}}}
+	case `\coloneqq`, `\coloneq`, `\eqqcolon`, `\eqcolon`, `\Coloneqq`:
+		colon := &mNode{kind: mkSym, ch: ':', font: "Main-Regular", class: "ord"}
+		eq := &mNode{kind: mkSym, ch: '=', font: "Main-Regular", class: "ord"}
+		kids := []*mNode{colon, {kind: mkSpace, size: -0.07}, eq}
+		if t == `\eqqcolon` || t == `\eqcolon` {
+			kids = []*mNode{eq, {kind: mkSpace, size: -0.07}, colon}
+		}
+		return &mNode{kind: mkGroup, class: "rel", kids: kids}
+	case `\label`:
+		p.rawArg()
+		return nil
+	case `\imath`, `\jmath`:
+		return &mNode{kind: mkSym, ch: map[string]rune{`\imath`: 0x131, `\jmath`: 0x237}[t], font: "Main-Italic", class: "ord"}
+	case `\Alpha`, `\Beta`, `\Epsilon`, `\Zeta`, `\Eta`, `\Iota`, `\Kappa`, `\Mu`, `\Nu`, `\Omicron`, `\Rho`, `\Tau`, `\Chi`:
+		// Capital Greek letters that look Latin, upright as \Gamma.
+		r := map[string]rune{`\Alpha`: 'A', `\Beta`: 'B', `\Epsilon`: 'E', `\Zeta`: 'Z', `\Eta`: 'H', `\Iota`: 'I', `\Kappa`: 'K',
+			`\Mu`: 'M', `\Nu`: 'N', `\Omicron`: 'O', `\Rho`: 'P', `\Tau`: 'T', `\Chi`: 'X'}[t]
+		n := &mNode{kind: mkSym, ch: r, font: "Main-Regular", class: "ord"}
+		p.applyFont(n, false)
+		return n
+	case `\Bbbk`:
+		return &mNode{kind: mkSym, ch: 'k', font: "AMS-Regular", class: "ord"}
+	case `\slash`:
+		return &mNode{kind: mkSym, ch: '/', font: "Main-Regular", class: "ord"}
+	case `\enspace`, `\enskip`:
+		return &mNode{kind: mkSpace, size: 0.5}
+	case `\negmedspace`:
+		return &mNode{kind: mkSpace, size: -4 * mMu}
+	case `\negthickspace`:
+		return &mNode{kind: mkSpace, size: -5 * mMu}
+	case `\mathstrut`, `\strut`:
+		return &mNode{kind: mkPhantom, text: "v", base: &mNode{kind: mkSym, ch: '(', font: "Main-Regular", class: "ord"}}
+	case `\cancel`, `\bcancel`, `\xcancel`, `\sout`:
+		return &mNode{kind: mkCancel, text: t, base: p.arg()}
+	case `\tag`, `\tag*`:
+		star := t == `\tag*`
+		if p.peek() == "*" {
+			p.i++
+			star = true
+		}
+		s := p.rawArg()
+		if !star {
+			s = "(" + s + ")"
+		}
+		return &mNode{kind: mkGroup, kids: []*mNode{{kind: mkSpace, size: 2}, {kind: mkText, text: s, font: "Main-Regular", class: "ord"}}}
+	case `\bmod`:
+		return &mNode{kind: mkText, text: "mod", font: "Main-Regular", class: "bin"}
+	case `\mod`, `\pmod`, `\pod`:
+		kids := []*mNode{{kind: mkSpace, size: 18 * mMu}}
+		if t == `\mod` {
+			return &mNode{kind: mkGroup, kids: append(kids, &mNode{kind: mkText, text: "mod", font: "Main-Regular", class: "ord"}, &mNode{kind: mkSpace, size: 6 * mMu})}
+		}
+		kids = append(kids, &mNode{kind: mkSym, ch: '(', font: "Main-Regular", class: "open"})
+		if t == `\pmod` {
+			kids = append(kids, &mNode{kind: mkText, text: "mod", font: "Main-Regular", class: "ord"}, &mNode{kind: mkSpace, size: 6 * mMu})
+		}
+		kids = append(kids, p.arg(), &mNode{kind: mkSym, ch: ')', font: "Main-Regular", class: "close"})
+		return &mNode{kind: mkGroup, kids: kids}
+	case `\boxed`, `\fbox`:
+		if t == `\fbox` {
+			return &mNode{kind: mkBoxed, base: &mNode{kind: mkText, text: p.rawArg(), font: "Main-Regular", class: "ord"}}
+		}
+		return &mNode{kind: mkBoxed, base: p.arg()}
+	case `\phantom`, `\hphantom`, `\vphantom`:
+		n := &mNode{kind: mkPhantom, base: p.arg()}
+		if t != `\phantom` {
+			n.text = t[1:2]
+		}
+		return n
+	case `\smash`, `\mathclap`, `\clap`, `\mathllap`, `\mathrlap`, `\llap`, `\rlap`:
+		if t == `\smash` {
+			p.optArg()
+		}
+		return p.arg()
+	case `\hspace`, `\hspace*`, `\kern`, `\mkern`, `\hskip`, `\mskip`, `\mspace`:
+		if p.peek() == "*" {
+			p.i++
+		}
+		em, ok := p.dimen()
+		if !ok {
+			p.err = true
+			return nil
+		}
+		return &mNode{kind: mkSpace, size: em}
+	case `\substack`:
+		p.expect("{")
+		rows := p.rows(func(s string) bool { return s == "}" })
+		p.expect("}")
+		return &mNode{kind: mkArray, rows: rows, align: "c", style: 1, stretch: 0.5}
+	case `\middle`:
+		return &mNode{kind: mkMiddle, l: p.delim(), class: "rel"}
+	case `\overset`, `\underset`, `\stackrel`:
+		over, base := p.arg(), p.arg()
+		n := &mNode{kind: mkStack, base: base, a: over}
+		if t == `\underset` {
+			n.a, n.b = nil, over
+		}
+		n.class = "ord"
+		if t == `\stackrel` {
+			n.class = "rel"
+		} else if base.kind == mkSym && (base.class == "rel" || base.class == "bin") {
+			n.class = base.class
+		} else if base.kind == mkGroup && base.class != "" {
+			n.class = base.class
+		}
+		return n
+	case `\overbrace`, `\underbrace`:
+		return &mNode{kind: mkBrace, base: p.arg(), bar: t == `\overbrace`}
+	case `\xrightarrow`, `\xleftarrow`, `\xRightarrow`, `\xLeftarrow`, `\xleftrightarrow`, `\xLeftrightarrow`, `\xmapsto`, `\xlongequal`, `\xhookrightarrow`, `\xhookleftarrow`:
+		below := p.optArg()
+		return &mNode{kind: mkXArrow, text: t, a: p.arg(), b: below, class: "rel"}
 	case `\R`, `\N`, `\Z`, `\Q`, `\C`:
 		return &mNode{kind: mkSym, ch: rune(t[1]), font: "AMS-Regular", class: "ord"}
 	case `\,`, `\thinspace`:
@@ -603,7 +758,7 @@ func (p *mParser) command(t string) *mNode {
 		p.i++
 		r := p.delim()
 		return &mNode{kind: mkLeftRight, kids: body, l: l, r: r}
-	case `\right`, `\middle`, `\end`:
+	case `\right`, `\end`:
 		p.err = true
 		return nil
 	case `\text`, `\textrm`, `\textnormal`, `\mbox`, `\textsf`, `\texttt`, `\textup`, `\hbox`:
@@ -612,12 +767,12 @@ func (p *mParser) command(t string) *mNode {
 		return &mNode{kind: mkText, text: p.rawArg(), font: "Main-Bold", class: "ord"}
 	case `\textit`, `\emph`:
 		return &mNode{kind: mkText, text: p.rawArg(), font: "Main-Italic", class: "ord"}
-	case `\mathrm`, `\mathbf`, `\mathit`, `\mathbb`, `\mathcal`, `\mathsf`, `\mathtt`, `\boldsymbol`, `\bm`, `\mathnormal`, `\rm`, `\bf`, `\it`, `\Bbb`, `\mathscr`:
+	case `\mathrm`, `\mathbf`, `\mathit`, `\mathbb`, `\mathcal`, `\mathsf`, `\mathtt`, `\boldsymbol`, `\bm`, `\mathnormal`, `\rm`, `\bf`, `\it`, `\Bbb`, `\mathscr`, `\mathfrak`, `\frak`:
 		save := p.font
 		p.font = map[string]string{`\mathrm`: "rm", `\rm`: "rm", `\mathbf`: "bf", `\bf`: "bf", `\boldsymbol`: "bf", `\bm`: "bf",
-			`\mathit`: "it", `\it`: "it", `\mathbb`: "bb", `\Bbb`: "bb", `\mathcal`: "cal", `\mathscr`: "cal", `\mathsf`: "sf", `\mathtt`: "tt"}[t]
+			`\mathit`: "it", `\it`: "it", `\mathbb`: "bb", `\Bbb`: "bb", `\mathcal`: "cal", `\mathscr`: "cal", `\mathsf`: "sf", `\mathtt`: "tt", `\mathfrak`: "frak", `\frak`: "frak"}[t]
 		var n *mNode
-		if t == `\rm` || t == `\bf` || t == `\it` { // to the end of the group
+		if t == `\rm` || t == `\bf` || t == `\it` || t == `\frak` { // to the end of the group
 			n = &mNode{kind: mkGroup, kids: p.list(func(string) bool { return false })}
 		} else {
 			n = p.arg()
@@ -631,6 +786,8 @@ func (p *mParser) command(t string) *mNode {
 			star = true
 		}
 		name := p.rawArg()
+		// Spaces within a name, as arg\,max, are a space of the text.
+		name = strings.NewReplacer(`\,`, " ", `\:`, " ", `\;`, " ", `\>`, " ", `\!`, "").Replace(name)
 		if strings.ContainsAny(name, `\{}`) {
 			p.err = true
 		}
@@ -653,7 +810,10 @@ func (p *mParser) command(t string) *mNode {
 			k = mkUnderline
 		}
 		return &mNode{kind: k, base: p.arg()}
-	case `\vec`, `\widehat`, `\widetilde`, `\overrightarrow`, `\overleftarrow`:
+	case `\underbar`:
+		return &mNode{kind: mkUnderline, base: p.arg()}
+	case `\vec`, `\widehat`, `\widetilde`, `\overrightarrow`, `\overleftarrow`, `\overleftrightarrow`, `\widecheck`,
+		`\underrightarrow`, `\underleftarrow`, `\underleftrightarrow`:
 		return &mNode{kind: mkAccent, text: t, base: p.arg()}
 	case `\begin`:
 		return p.env(p.rawArg())
@@ -679,6 +839,13 @@ func (p *mParser) command(t string) *mNode {
 		}
 		return &mNode{kind: mkBig, l: p.delim(), size: h, class: cls}
 	}
+	if strings.HasPrefix(t, `\var`) { // \varGamma: an upright capital Greek letter, slanted
+		if s, ok := mathSymbols[`\`+t[4:]]; ok && s.ch >= 0x391 && s.ch <= 0x3a9 {
+			n := &mNode{kind: mkSym, ch: s.ch, font: "Math-Italic", class: "ord"}
+			p.applyFont(n, false)
+			return n
+		}
+	}
 	if lim, ok := mathNamedOps[t[1:]]; ok {
 		return &mNode{kind: mkOp, text: t[1:], dlim: lim}
 	}
@@ -701,6 +868,44 @@ func (p *mParser) command(t string) *mNode {
 	}
 	p.err = true // unknown: the whole formula shows as TeX
 	return nil
+}
+
+// dimen reads a length, braced or not (1em, -3mu, 2pt), in em.
+func (p *mParser) dimen() (float32, bool) {
+	var s string
+	if p.peek() == "{" {
+		s = strings.ReplaceAll(p.rawArg(), " ", "")
+	} else {
+		var b strings.Builder
+		for p.peek() != "" {
+			t := p.toks[p.i]
+			if len(t) == 1 && (t[0] >= '0' && t[0] <= '9' || t[0] == '.' || t[0] == '-' || t[0] == '+') {
+				b.WriteString(t)
+				p.i++
+				continue
+			}
+			break
+		}
+		for k := 0; k < 2 && p.i < len(p.toks) && len(p.toks[p.i]) == 1 && mathIsLetter(p.toks[p.i][0]); k++ {
+			b.WriteString(p.toks[p.i])
+			p.i++
+		}
+		s = b.String()
+	}
+	if len(s) < 3 {
+		return 0, false
+	}
+	num, unit := s[:len(s)-2], s[len(s)-2:]
+	v, err := strconv.ParseFloat(num, 32)
+	if err != nil {
+		return 0, false
+	}
+	per, ok := map[string]float32{"em": 1, "ex": mxHeight, "mu": mMu, "pt": 0.1, "bp": 0.1004, "px": 0.1, "pc": 1.2,
+		"mm": 0.2845, "cm": 2.845, "in": 7.227, "dd": 0.107, "cc": 1.284, "sp": 0.1 / 65536}[unit]
+	if !ok {
+		return 0, false
+	}
+	return float32(v) * per, true
 }
 
 // delim reads a delimiter after \left, \right or \big: 0 for ".".
@@ -867,6 +1072,7 @@ func mFracStyle(s int) int { return [...]int{1, 2, 3, 3}[s] }
 
 type mLayout struct {
 	base float32 // the em of text style, in DIPs
+	midH float32 // the height of a \middle in the \left … \right being laid out
 }
 
 func (l *mLayout) em(st int) float32 { return l.base * mStyleScale(st) }
@@ -1030,7 +1236,11 @@ func (l *mLayout) node(n *mNode, st int) *mBox {
 		}
 		return b
 	case mkText:
-		return l.textBox(n.text, n.font, em)
+		b := l.textBox(n.text, n.font, em)
+		if n.class != "" {
+			b.class = n.class
+		}
+		return b
 	case mkSpace:
 		return &mBox{w: n.size * em}
 	case mkStyle:
@@ -1043,7 +1253,78 @@ func (l *mLayout) node(n *mNode, st int) *mBox {
 		return l.sqrt(n, st)
 	case mkLeftRight:
 		body := l.hlist(n.kids, st)
+		if mathHasMiddle(n.kids) { // a \middle is as tall as the pair
+			save := l.midH
+			l.midH = l.delimHeight(body, st)
+			body = l.hlist(n.kids, st)
+			l.midH = save
+		}
 		return l.wrapDelims(body, n.l, n.r, st)
+	case mkMiddle:
+		h := l.midH
+		if h == 0 {
+			h = em
+		}
+		b := l.delimOfHeight(n.l, h, em, st)
+		b.class = "rel"
+		return b
+	case mkBoxed:
+		body := l.node(n.base, st)
+		pad, th := 0.3*em, mRule*em
+		b := &mBox{class: "ord", w: body.w + 2*pad + 2*th, h: body.h + pad + th, d: body.d + pad + th}
+		b.add(body, pad+th, 0)
+		b.items = append(b.items, mItem{draw: func(p *ui.Painter, x, y float32, c ui.Color) {
+			top, bot := y-b.h, y+b.d
+			p.Fill(ui.Rect{X: x, Y: top, W: b.w, H: th}, c, 0)
+			p.Fill(ui.Rect{X: x, Y: bot - th, W: b.w, H: th}, c, 0)
+			p.Fill(ui.Rect{X: x, Y: top, W: th, H: bot - top}, c, 0)
+			p.Fill(ui.Rect{X: x + b.w - th, Y: top, W: th, H: bot - top}, c, 0)
+		}})
+		return b
+	case mkPhantom:
+		body := l.node(n.base, st)
+		b := &mBox{class: "ord", w: body.w, h: body.h, d: body.d}
+		switch n.text {
+		case "h":
+			b.h, b.d = 0, 0
+		case "v":
+			b.w = 0
+		}
+		return b
+	case mkStack:
+		base := l.node(n.base, st)
+		base.ic = 0
+		b := l.limits(base, n, st)
+		b.class = n.class
+		return b
+	case mkBrace:
+		return l.brace(n, st)
+	case mkXArrow:
+		return l.xarrow(n, st)
+	case mkCancel:
+		body := l.node(n.base, st)
+		b := &mBox{class: body.class, w: body.w, h: body.h, d: body.d}
+		b.add(body, 0, 0)
+		th := mRule * em
+		pad := 0.1 * em
+		kind := n.text
+		b.items = append(b.items, mItem{draw: func(p *ui.Painter, x, y float32, c ui.Color) {
+			top, bot := y-body.h-pad*0.5, y+body.d+pad*0.5
+			l, r := x-pad*0.5, x+body.w+pad*0.5
+			switch kind {
+			case `\sout`:
+				p.Line(x, y-mAxis*em, x+body.w, y-mAxis*em, th, c)
+				return
+			case `\cancel`:
+				p.Line(l, bot, r, top, th, c)
+			case `\bcancel`:
+				p.Line(l, top, r, bot, th, c)
+			default:
+				p.Line(l, bot, r, top, th, c)
+				p.Line(l, top, r, bot, th, c)
+			}
+		}})
+		return b
 	case mkBig:
 		b := l.delimOfHeight(n.l, n.size*em, em, st)
 		b.class = n.class
@@ -1171,6 +1452,11 @@ func (l *mLayout) supsub(n *mNode, st int) *mBox {
 	base := l.node(n.base, st)
 	if n.base.kind == mkOp && (n.base.limits == 1 || n.base.limits == 0 && n.base.dlim && st == 0) {
 		return l.limits(base, n, st)
+	}
+	if n.base.kind == mkBrace { // the brace's label, over or under it
+		b := l.limits(base, n, st)
+		b.class = "ord"
+		return b
 	}
 	ss := mSupStyle(st)
 	sem := l.em(ss)
@@ -1450,12 +1736,27 @@ func (l *mLayout) drawnDelim(r rune, h, em float32) *mBox {
 	return b
 }
 
-// wrapDelims wraps body in delimiters as \left and \right size them.
-func (l *mLayout) wrapDelims(body *mBox, lr, rr rune, st int) *mBox {
+// delimHeight is how tall \left and \right make delimiters around body.
+func (l *mLayout) delimHeight(body *mBox, st int) float32 {
 	em := l.em(st)
 	axis := mAxis * em
 	maxDist := max(body.h-axis, body.d+axis)
-	h := max(maxDist/500*901, 2*maxDist-0.5*em)
+	return max(maxDist/500*901, 2*maxDist-0.5*em)
+}
+
+func mathHasMiddle(kids []*mNode) bool {
+	for _, k := range kids {
+		if k.kind == mkMiddle {
+			return true
+		}
+	}
+	return false
+}
+
+// wrapDelims wraps body in delimiters as \left and \right size them.
+func (l *mLayout) wrapDelims(body *mBox, lr, rr rune, st int) *mBox {
+	em := l.em(st)
+	h := l.delimHeight(body, st)
 	lb, rb := l.delimOfHeight(lr, h, em, st), l.delimOfHeight(rr, h, em, st)
 	b := &mBox{class: "inner", w: lb.w + body.w + rb.w}
 	b.add(lb, 0, 0)
@@ -1483,8 +1784,20 @@ func (l *mLayout) accent(n *mNode, st int) *mBox {
 		b.h = max(b.h, -y+acc.h)
 		return b
 	}
-	// Drawn: \vec, \widehat, \widetilde, \overrightarrow, \overleftarrow.
+	// Drawn: \vec, \widehat, \widetilde, \widecheck and the arrows, the
+	// \under ones below.
 	th := mRule * em
+	if strings.HasPrefix(n.text, `\under`) {
+		hh := 0.18 * em
+		ay := body.d + 0.1*em + hh/2
+		w := body.w
+		kind := n.text
+		b.items = append(b.items, mItem{draw: func(p *ui.Painter, x, y float32, c ui.Color) {
+			mathDrawArrow(p, x, x+w, y+ay, hh, th, c, kind != `\underrightarrow`, kind != `\underleftarrow`)
+		}})
+		b.d = ay + hh/2 + th
+		return b
+	}
 	top := max(body.h, xh) + 0.1*em
 	w := body.w
 	x0 := float32(0)
@@ -1505,6 +1818,11 @@ func (l *mLayout) accent(n *mNode, st int) *mBox {
 			pa.MoveTo(x+x0, y-top-hh*0.2).CubeTo(x+x0+w*0.25, y-top-hh*1.2, x+x0+w*0.5, y-top+hh*0.2, x+x0+w*0.75, y-top-hh*0.6).
 				LineTo(x+x0+w, y-top-hh)
 			p.StrokePath(&pa, th*1.1, c)
+		case `\widecheck`:
+			pa.MoveTo(x+x0, y-top-hh).LineTo(x+x0+w/2, y-top).LineTo(x+x0+w, y-top-hh)
+			p.StrokePath(&pa, th*1.1, c)
+		case `\overleftrightarrow`:
+			mathDrawArrow(p, x+x0, x+x0+w, ay, hh, th, c, true, true)
 		case `\overleftarrow`:
 			p.Line(x+x0+th, ay, x+x0+w, ay, th, c)
 			pa.MoveTo(x+x0+hh, ay-hh*0.7).LineTo(x+x0, ay).LineTo(x+x0+hh, ay+hh*0.7)
@@ -1516,6 +1834,123 @@ func (l *mLayout) accent(n *mNode, st int) *mBox {
 		}
 	}})
 	b.h = max(b.h, top+hh+th)
+	return b
+}
+
+// brace is \overbrace or \underbrace: a horizontal brace over or under
+// base, drawn.
+func (l *mLayout) brace(n *mNode, st int) *mBox {
+	em := l.em(st)
+	body := l.node(n.base, st)
+	gap, bh, th := 0.1*em, 0.3*em, 0.07*em
+	b := &mBox{class: "ord", w: body.w, h: body.h, d: body.d}
+	b.add(body, 0, 0)
+	over := n.bar
+	var y0 float32 // the brace's flat edge, below the baseline positive
+	if over {
+		y0 = -(body.h + gap)
+		b.h = body.h + gap + bh
+	} else {
+		y0 = body.d + gap
+		b.d = body.d + gap + bh
+	}
+	w := body.w
+	b.items = append(b.items, mItem{draw: func(p *ui.Painter, x, y float32, c ui.Color) {
+		s := float32(1) // the tip's direction: up for over
+		if over {
+			s = -1
+		}
+		e := y + y0           // the ends
+		m := e + s*bh*0.5     // the long runs
+		tip := e + s*bh       // the middle tip
+		r := min(bh*0.5, w/4) // the curl's run
+		cx := x + w/2
+		var pa ui.Path
+		pa.MoveTo(x, e).QuadTo(x, m, x+r, m).LineTo(cx-r, m).QuadTo(cx, m, cx, tip).
+			QuadTo(cx, m, cx+r, m).LineTo(x+w-r, m).QuadTo(x+w, m, x+w, e)
+		p.StrokePath(&pa, th, c)
+	}})
+	return b
+}
+
+// mathDrawArrow draws a horizontal arrow from l to r at y, its heads hh
+// tall at the ends asked for.
+func mathDrawArrow(p *ui.Painter, l, r, y, hh, th float32, c ui.Color, left, right bool) {
+	p.Line(l, y, r, y, th, c)
+	var pa ui.Path
+	if left {
+		pa.MoveTo(l+hh, y-hh*0.7).LineTo(l, y).LineTo(l+hh, y+hh*0.7)
+	}
+	if right {
+		pa.MoveTo(r-hh, y-hh*0.7).LineTo(r, y).LineTo(r-hh, y+hh*0.7)
+	}
+	p.StrokePath(&pa, th, c)
+}
+
+// xarrow is \xrightarrow and kin: an arrow as long as its labels, text
+// over it and under it, on the axis.
+func (l *mLayout) xarrow(n *mNode, st int) *mBox {
+	em := l.em(st)
+	ss := mSupStyle(st)
+	var sup, sub *mBox
+	lw := float32(0)
+	if n.a != nil {
+		sup = l.node(n.a, ss)
+		lw = max(lw, sup.w)
+	}
+	if n.b != nil {
+		sub = l.node(n.b, ss)
+		lw = max(lw, sub.w)
+	}
+	w := max(lw+0.857*em, 1.5*em)
+	axis := mAxis * em
+	th := mRule * em
+	hh := 0.18 * em
+	b := &mBox{class: "rel", w: w + 0.556*em, h: axis + hh, d: max(0, hh-axis)}
+	x0 := 0.278 * em
+	if sup != nil && sup.w > 0 {
+		y := axis + hh + 0.1*em + sup.d
+		b.add(sup, x0+(w-sup.w)/2, -y)
+		b.h = max(b.h, y+sup.h)
+	}
+	if sub != nil && sub.w > 0 {
+		y := -axis + hh + 0.15*em + sub.h
+		b.add(sub, x0+(w-sub.w)/2, y)
+		b.d = max(b.d, y+sub.d)
+	}
+	kind := n.text
+	b.items = append(b.items, mItem{draw: func(p *ui.Painter, x, y float32, c ui.Color) {
+		ay := y - axis
+		l, r := x+x0, x+x0+w
+		double := kind == `\xRightarrow` || kind == `\xLeftarrow` || kind == `\xLeftrightarrow`
+		left := kind == `\xleftarrow` || kind == `\xLeftarrow` || kind == `\xleftrightarrow` || kind == `\xLeftrightarrow` || kind == `\xhookleftarrow`
+		right := !left || kind == `\xleftrightarrow` || kind == `\xLeftrightarrow`
+		if kind == `\xlongequal` {
+			left, right, double = false, false, true
+		}
+		if double {
+			p.Line(l, ay-1.5*th, r, ay-1.5*th, th, c)
+			p.Line(l, ay+1.5*th, r, ay+1.5*th, th, c)
+		} else {
+			p.Line(l, ay, r, ay, th, c)
+		}
+		var pa ui.Path
+		if right {
+			pa.MoveTo(r-hh, ay-hh*0.8).QuadTo(r-hh*0.4, ay-hh*0.15, r, ay).QuadTo(r-hh*0.4, ay+hh*0.15, r-hh, ay+hh*0.8)
+		}
+		if left {
+			pa.MoveTo(l+hh, ay-hh*0.8).QuadTo(l+hh*0.4, ay-hh*0.15, l, ay).QuadTo(l+hh*0.4, ay+hh*0.15, l+hh, ay+hh*0.8)
+		}
+		switch kind {
+		case `\xmapsto`:
+			p.Line(l, ay-hh*0.7, l, ay+hh*0.7, th, c)
+		case `\xhookrightarrow`:
+			pa.MoveTo(l, ay).QuadTo(l-hh, ay, l-hh, ay-hh*0.5).QuadTo(l-hh, ay-hh, l, ay-hh)
+		case `\xhookleftarrow`:
+			pa.MoveTo(r, ay).QuadTo(r+hh, ay, r+hh, ay-hh*0.5).QuadTo(r+hh, ay-hh, r, ay-hh)
+		}
+		p.StrokePath(&pa, th, c)
+	}})
 	return b
 }
 
@@ -1535,6 +1970,9 @@ func (l *mLayout) array(n *mNode, st int) *mBox {
 	rowH := make([]float32, len(n.rows))
 	rowD := make([]float32, len(n.rows))
 	skip := mArraySkip * cem
+	if n.stretch > 0 {
+		skip *= n.stretch
+	}
 	for i, r := range n.rows {
 		rowH[i], rowD[i] = 0.7*skip, 0.3*skip
 		for j, cell := range r {

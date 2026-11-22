@@ -878,24 +878,14 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                             // The watcher reports native separators; tree and selection use '/'.
                             const changedPath = typeof data.path === 'string' ? data.path.replace(/\\/g, '/') : '';
                             const selected = currentFileRequestRef.current;
-                            if (
-                                changedPath &&
-                                selected &&
-                                (data.eventType === 'unlink' || data.eventType === 'unlinkDir') &&
-                                (selected === changedPath || selected.startsWith(`${changedPath}/`))
-                            ) {
-                                setSelectedFileMissing(true);
-                                setSelectedFileContent(null);
-                                setIsLoadingFileContent(false);
-                            } else if (changedPath && selected === changedPath) {
-                                // Reload file content: the selected file changed (or came back)
-                                setSelectedFileMissing(false);
-                                setSelectedFileRevision(revision => revision + 1);
+                            // Fetch the selected file again: a 404 is the only proof it is gone.
+                            const reloadSelected = (filePath: string) => {
                                 workspaceApiClient
-                                    .getWorkspaceFileContent(newWorkspaceId, changedPath)
+                                    .getWorkspaceFileContent(newWorkspaceId, filePath)
                                     .then(fileData => {
                                         // Only update if still the same file is selected
-                                        if (currentFileRequestRef.current === changedPath) {
+                                        if (currentFileRequestRef.current === filePath) {
+                                            setSelectedFileMissing(false);
                                             setSelectedFileContent(fileData.content);
                                             setSelectedFileLanguage(fileData.language);
                                             setSelectedFileSize(fileData.size ?? null);
@@ -904,8 +894,35 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                                         }
                                     })
                                     .catch(error => {
+                                        if (currentFileRequestRef.current !== filePath) return;
+                                        if ((error as { status?: number } | null)?.status === 404) {
+                                            setSelectedFileMissing(true);
+                                            setSelectedFileContent(null);
+                                            setIsLoadingFileContent(false);
+                                            return;
+                                        }
                                         console.error('[ArtifactWorkspace] Failed to reload file content:', error);
                                     });
+                            };
+                            if (
+                                changedPath &&
+                                selected &&
+                                (data.eventType === 'unlink' || data.eventType === 'unlinkDir') &&
+                                (selected === changedPath || selected.startsWith(`${changedPath}/`))
+                            ) {
+                                // An unlink is not proof the file is gone: an atomic save (a temp
+                                // file renamed over it, or an editor's "safe write") can report one
+                                // for a path that is back a moment later (Discord: WSFcloud). Ask
+                                // again after the save has landed.
+                                setTimeout(() => {
+                                    if (globalInitializedWorkspaceId === newWorkspaceId && currentFileRequestRef.current === selected) {
+                                        reloadSelected(selected);
+                                    }
+                                }, 400);
+                            } else if (changedPath && selected === changedPath) {
+                                // Reload file content: the selected file changed (or came back)
+                                setSelectedFileRevision(revision => revision + 1);
+                                reloadSelected(changedPath);
                             }
                         } else if (data.type === 'error') {
                             console.error('[ArtifactWorkspace] WebSocket server error:', data.error);

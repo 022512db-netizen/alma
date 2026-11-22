@@ -361,12 +361,16 @@ func (w *watch) loop() {
 	}
 }
 
-// classify is handleFileChange's stat.
+// classify is handleFileChange's stat. Only "not there" is an unlink: a
+// stat that fails otherwise (Windows' access denied on a file an atomic
+// save is replacing) is a change.
 func classify(root, rel, eventType string) string {
 	st, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel)))
 	switch {
-	case err != nil:
+	case err != nil && (errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)):
 		return "unlink"
+	case err != nil:
+		return "change"
 	case eventType != EventRename:
 		return "change"
 	case st.IsDir():

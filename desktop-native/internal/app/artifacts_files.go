@@ -153,7 +153,13 @@ func (st *artFilesState) leave(a *App, s *artState) {
 }
 
 // fileChanged follows the workspace watcher: the open file reloads when it
-// changes, and shows as missing once it (or a folder holding it) goes.
+// changes, and shows as missing once it (or a folder holding it) is really
+// gone. An unlink is not proof: an atomic save (write a temp file, rename it
+// over the path; editors' "safe write" moves the old one aside first) can
+// report one for a path that is back a moment later, and the view said the
+// file was moved or deleted right after the AI or another editor saved it
+// (Discord: WSFcloud). So an unlink asks the server again after a beat, and
+// only a 404 shows the file as missing.
 func (st *artFilesState) fileChanged(a *App, s *artState, path, event string) {
 	path = strings.TrimPrefix(path, "./")
 	open := st.view.path
@@ -163,8 +169,7 @@ func (st *artFilesState) fileChanged(a *App, s *artState, path, event string) {
 	switch event {
 	case "unlink", "unlinkDir":
 		if path == open || strings.HasPrefix(open, path+"/") {
-			st.view.missing = true
-			st.view.loading = false
+			a.artRecheckFile(s, open, artRecheckDelay)
 		}
 	case "change", "add":
 		if path == open && !st.editing {
@@ -209,11 +214,61 @@ func (a *App) artSetTree(s *artState, files []*api.ArtFileNode) {
 	st.loaded = true
 	if st.view.path != "" && !st.view.missing && !c1ArtIsAbs(st.view.path) && !ga1HiddenUnshown(s, st.view.path) && artFindNode(files, st.view.path) == nil && st.view.content != nil {
 		// Gone from the tree: the watcher's unlink may not have come (a
-		// rename of a parent outside the watch).
-		st.view.missing = true
+		// rename of a parent outside the watch). Not proof either: the tree
+		// is capped and leaves out build folders, and one built mid-save
+		// misses the file. Ask the server.
+		a.artRecheckFile(s, st.view.path, 0)
 	} else if st.view.missing && artFindNode(files, st.view.path) != nil {
 		a.artLoadFile(s, st.view.path, false)
 	}
+}
+
+// artRecheckDelay is how long an unlink waits before asking whether the
+// file is there: past the watcher's own 100ms debounce, long enough for a
+// save's rename to land.
+const artRecheckDelay = 400 * time.Millisecond
+
+// artRecheckFile asks the server whether the open file at path still
+// exists, after delay: a 404 shows it as missing, anything else reloads it
+// (it may have been replaced) unless it is being edited.
+func (a *App) artRecheckFile(s *artState, path string, delay time.Duration) {
+	st := &s.files
+	v := &st.view
+	if a.client == nil || s.wsID == "" {
+		return
+	}
+	seq, c, id := v.seq, a.client, s.wsID
+	go func() {
+		if delay > 0 {
+			t := time.NewTimer(delay)
+			select {
+			case <-artCtx(a).Done():
+				t.Stop()
+				return
+			case <-t.C:
+			}
+		}
+		ctx, cancel := context.WithTimeout(artCtx(a), 15*time.Second)
+		defer cancel()
+		_, err := c.ArtFileContent(ctx, id, path, 1)
+		a.update(func() {
+			if v.seq != seq || v.path != path || s.wsID != id {
+				return // another load since: it has the answer
+			}
+			switch {
+			case err != nil && artNotFound(err):
+				v.missing = true
+				v.loading = false
+				v.content = nil
+			case err != nil:
+				// The server could not say: leave the view as it is.
+			case !st.editing:
+				a.artLoadFile(s, path, false)
+			default:
+				v.missing = false
+			}
+		})
+	}()
 }
 
 func artCtx(a *App) context.Context {

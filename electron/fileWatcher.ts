@@ -301,9 +301,13 @@ class WorkspaceFileWatcher {
             } else {
                 type = 'change';
             }
-        } catch {
-            // File doesn't exist - it was deleted
-            type = 'unlink'; // We can't distinguish file vs dir deletion
+        } catch (error) {
+            const code = (error as NodeJS.ErrnoException | null)?.code;
+            // Only "not there" is a deletion (file or folder: we can't tell). A stat
+            // that fails otherwise — Windows' EPERM/EBUSY on a file an atomic save is
+            // replacing — is a change, or the client says a file that was just saved
+            // was moved or deleted (Discord: WSFcloud).
+            type = code === 'ENOENT' || code === 'ENOTDIR' ? 'unlink' : 'change';
         }
 
         console.log(`[FileWatcher] ${workspaceId}: ${type} - ${relativePath}`);
