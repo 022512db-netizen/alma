@@ -412,6 +412,7 @@ export function createPtcExecutorTool(siblingTools: Record<string, unknown>, opt
                 }
 
                 const closed = ptcCloseSession(session.id, estimateTokensFromText(result.stdout || ''));
+                await ptcStats.flush(); // recorded (by the Go server when it runs) before the result
 
                 // Belt under the toolHooks cleaner: hard-cap the raw streams at
                 // the source so that even a future assembly path that forgets to

@@ -361,6 +361,7 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = turns.CompactDecideChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	cfg.Child.Env = turns.ThinkingLedgerChildEnv(cfg.Child.Env, s.goTurns, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort)) // G4a
 	cfg.Child.Env = threadshttp.CompactPersistChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
+	cfg.Child.Env = ptcstats.RecordChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort)) // G3c step 4b
 	cfg.Child.Env = turns.PromptCacheChildEnv(cfg.Child.Env)
 	cfg.Child.Env = turns.ThoughtSignaturesChildEnv(cfg.Child.Env)
 	cfg.Child.Env = turns.AIModelChildEnv(cfg.Child.Env)
@@ -1664,6 +1665,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodPost && r.URL.Path == turns.HummingbirdPath && s.fromNode(r) {
 		turns.ServeHummingbird(w, r)
+		return
+	}
+	if r.Method == http.MethodPost && r.URL.Path == ptcstats.RecordPath && s.fromNode(r) {
+		ptcstats.ServeRecord(w, r) // G3c step 4b: the file's one writer
 		return
 	}
 	if s.compactPersist != nil && r.Method == http.MethodPost && r.URL.Path == threadshttp.CompactPersistPath && s.fromNode(r) {

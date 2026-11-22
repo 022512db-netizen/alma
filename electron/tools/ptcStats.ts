@@ -23,6 +23,13 @@ function getDataDir(): string {
 }
 
 const STATS_PATH = path.join(getDataDir(), 'ptc-stats.json');
+// G3c step 4b: where the Go server records Node's runs (ptcStats.recordRun);
+// set by server.ts from ALMA_GO_PTC_STATS_URL and the bridge secret.
+let goStats: { url: string; secret: string } | null = null;
+
+export function useGoPtcStats(url: string, secret: string): void {
+    goStats = url && secret ? { url, secret } : null;
+}
 
 export interface PtcDayStats {
     date: string; // YYYY-MM-DD
@@ -107,7 +114,42 @@ class PtcStatsStore {
         }
     }
 
+    private pending: Promise<void> = Promise.resolve();
+
+    /**
+     * G3c step 4b: under the Go server (ALMA_GO_PTC_STATS_URL) the run is
+     * recorded there (server-go/internal/ptcstats ServeRecord), so one process
+     * writes the file; a failed post writes it here. flush() waits for the
+     * posts made so far.
+     */
     recordRun(rec: PtcRunRecord): void {
+        const go = goStats;
+        if (go) {
+            this.pending = this.pending.then(async () => {
+                try {
+                    const res = await fetch(go.url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': go.secret },
+                        body: JSON.stringify({ toolCalls: rec.toolCalls, resultTokens: rec.resultTokens, stdoutTokens: rec.stdoutTokens }),
+                        signal: AbortSignal.timeout(5000),
+                    });
+                    if (res.status === 204) return;
+                    console.warn(`[PTC] Go stats record answered ${res.status}; writing here`);
+                } catch (err) {
+                    console.warn('[PTC] Go stats record failed; writing here:', err);
+                }
+                this.recordLocal(rec);
+            });
+            return;
+        }
+        this.recordLocal(rec);
+    }
+
+    flush(): Promise<void> {
+        return this.pending;
+    }
+
+    private recordLocal(rec: PtcRunRecord): void {
         const data = this.load();
         const saved = Math.max(0, rec.resultTokens - rec.stdoutTokens);
         const date = new Date().toISOString().slice(0, 10);

@@ -292,7 +292,7 @@ export interface GoTurnHost {
      * the turn's tool context; `close` ends the sandbox's session and
      * `discard` one whose run failed.
      */
-    ptcOp?(op: string, state: unknown, body: Record<string, unknown>): Record<string, unknown>;
+    ptcOp?(op: string, state: unknown, body: Record<string, unknown>): Record<string, unknown> | Promise<Record<string, unknown>>;
     /** B7: getToolResultSafetyMode (the MCP `_meta` / description override included). */
     toolSafetyMode?(toolName: string): string;
     /** B7: cleanToolResult, for a direct MCP result Go cannot clean exactly (a possible secret). */
@@ -1633,7 +1633,7 @@ export class GoTurnBridge {
         // JSON's view (an undefined field is left out, not null): Go puts
         // the close answer's toolCalls in the tool result as they come.
         const json = (v: unknown) => (v === undefined ? {} : JSON.parse(JSON.stringify(v)));
-        if (op === 'close' || op === 'discard') return { status: 200, body: json(this.host.ptcOp(op, undefined, body)) };
+        if (op === 'close' || op === 'discard') return { status: 200, body: json(await this.host.ptcOp(op, undefined, body)) };
         if (typeof body.turnId !== 'string' || typeof body.toolCallId !== 'string') {
             return { status: 400, body: { error: 'turnId and toolCallId are required' } };
         }

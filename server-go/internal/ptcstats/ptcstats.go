@@ -247,3 +247,60 @@ func RecordRun(toolCalls, resultTokens, stdoutTokens int) bool {
 	}
 	return true
 }
+
+// Node's runs (a session Node holds: the kill switch, a Node-run turn) are
+// recorded here too, so this process is the file's only writer (G3c step
+// 4b): ptcStats.ts recordRun posts {toolCalls, resultTokens, stdoutTokens}
+// to RecordPath when RecordEnv is set, and writes the file itself only
+// when it is not (no Go server, ALMA_NODE_PTC_STATS=1) or the post failed.
+const (
+	RecordPath = "/__alma_go/ptc/record"
+	RecordEnv  = "ALMA_GO_PTC_STATS_URL"
+)
+
+// RecordChildEnv sets RecordEnv to base+RecordPath (drops it under
+// ALMA_NODE_PTC_STATS=1).
+func RecordChildEnv(env []string, base string) []string {
+	out := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		if len(kv) <= len(RecordEnv) || kv[:len(RecordEnv)+1] != RecordEnv+"=" {
+			out = append(out, kv)
+		}
+	}
+	if os.Getenv("ALMA_NODE_PTC_STATS") != "1" && base != "" {
+		for len(base) > 0 && base[len(base)-1] == '/' {
+			base = base[:len(base)-1]
+		}
+		out = append(out, RecordEnv+"="+base+RecordPath)
+	}
+	return out
+}
+
+// ServeRecord records one Node run. 204 when it was written; anything else
+// tells Node to write it itself.
+func ServeRecord(w http.ResponseWriter, r *http.Request) {
+	body, over, err := httpx.ReadBody(r, 1<<16)
+	if err != nil || over {
+		http.Error(w, "bad body", http.StatusBadRequest)
+		return
+	}
+	o, ok := httpx.JSONBody(r, body, false)
+	if !ok {
+		http.Error(w, "bad body", http.StatusBadRequest)
+		return
+	}
+	var n [3]int
+	for i, k := range []string{"toolCalls", "resultTokens", "stdoutTokens"} {
+		f, ok := o.Val(k).(float64)
+		if !ok || f < 0 || f != float64(int(f)) {
+			http.Error(w, "bad "+k, http.StatusBadRequest)
+			return
+		}
+		n[i] = int(f)
+	}
+	if !RecordRun(n[0], n[1], n[2]) {
+		http.Error(w, "not written", http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

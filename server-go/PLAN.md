@@ -16555,7 +16555,8 @@ mode on mac1 and on WSL.
   Node answered them (Node: the order they finished, the same in
   practice); the turn's tool contexts open at the first inner call, not at
   open; Node and Go writing ptc-stats.json at the same moment (a Node
-  run_script and a Go one) can lose one run's increment.
+  run_script and a Go one) can lose one run's increment (fixed in step
+  4b: Go is the only writer).
 - **Golden** `contract/testdata/run-script-session-g3c.golden.txt`
   (`TestCtRunScriptSessionG3c`): a Read that works, one that fails, an
   unknown tool (404), Task (denylisted), a bad token (401), listTools()
@@ -16571,8 +16572,52 @@ mode on mac1 and on WSL.
   `turn/ptc` 8 → 0, `turn/task` 1, `turn/task-run` 4 (bash:gate 1,
   compact 1, tool:Read 1, tool:Grep 1: no rg on WSL). Kill switch: task
   83, task-run 142, ptc 12.
-- **Next (G3c step 4b)**: run the inner calls Go has natively (Read, …) in
-  Go instead of forwarding them; then bash:gate, compact and tool:Read.
+- **G3c step 4b done (2026-11-22, Node 78b16c307).**
+  - **Inner calls in Go** (`turns/ptc_invoke.go`, `ptchost.Context.Native`):
+    a Go-held session's `/api/tools/invoke` for Read, Glob or Grep, when the
+    turn runs that tool natively and locally, is invokePtcTool in Go: `args
+    ?? {}`, healToolInput against the tool's schema (the same
+    `[ToolCallRepair] healed /api/tools/invoke` line), the tool under its
+    timeout (the timeout string is an ok result, as wrapToolExecute's),
+    rawToolResults (the secret check only), the rearview visit, the
+    `ptc_inner_call` running/completed/error broadcasts and the ptcCallDetail
+    record. Only read-only tools: anything Go cannot finish (a fallback, a
+    result with a secret, a cut through a surrogate pair) is forwarded to
+    Node after Go ran it, and running it twice changes nothing. Every other
+    tool is still forwarded one call at a time.
+  - **`/api/tools/list` stays forwarded**: it merges Node's live registry
+    (resolveAllAvailableTools: MCP and plugin tools), state only Node holds.
+  - **ptc-stats.json has one writer, Go.** Node's recordRun posts
+    `{toolCalls, resultTokens, stdoutTokens}` to `/__alma_go/ptc/record`
+    (`ALMA_GO_PTC_STATS_URL`, bridge secret; ptcstats.ServeRecord answers
+    204 once written) in order, and writes the file itself only when Go is
+    absent or the post fails. A run_script's close waits for its post
+    (`ptcStats.flush()`) before answering. `ALMA_NODE_PTC_STATS=1` keeps the
+    writes in Node.
+  - **task-run calls:** tool:Read 0 (a local Read of a missing path or a
+    directory is the tool's error in Go, native.go), bash:gate 0 (a
+    subagent's gate peeks decideWithoutAsking in Go, bash_gate.go; what it
+    does not approve still goes to Node's gate), compact 0 when there is
+    nothing to compact (`subagentNothingToCompact`; keepRecent rides in
+    the gate config, which run-setup and Go's setup event build alike). A
+    subagent compaction that has something to summarize (the LLM summary,
+    createSubagentCompactionStep's summarizer and its model) is still
+    `call:compact`: the summary request and its provider are Node's. The
+    wide set has none.
+  - **Known differences**: Go sends `running` after the tool ran (the same
+    startedAt), right before `completed`; a call cancelled with its sandbox
+    is not recorded.
+  - **Checks**: TestPtcInvokeNative/TestUIPreview/TestServeRecord (exact
+    bytes); golden `run-script-session-g3c` unchanged: node ×2, go,
+    go-proxy, kill, OWNER identical; sabotage (the `cli` thread check
+    inverted) fails go on the missing ptc_inner_call events.
+  - **Bridge calls after G3c step 4b** (wide set + G3/PTC/RunScript, 106
+    tests, go ×3 / go-proxy / kill / OWNER on WSL, DISAGREES 0; go ×3
+    caught Go's setup event missing keepRecent, TestCtG3cTaskSetup green
+    on the rerun): go mode `turn/task-run` 4 → 1 (tool:Grep: no rg on WSL; bash:gate, compact
+    and tool:Read 0), `turn/task` 1 (run-setup: a coder Task with a
+    configured provider), `turn/ptc` 0. Kill switch and OWNER: task 83,
+    task-run 140, ptc 12. go-proxy: 1 call in all.
 - **Left for G3b+** (each needs Node-only state moved first):
   - `turn/task op=run-setup`: getSubagentTools/the system prompt/the
     model (SubagentRequest) are Node's.

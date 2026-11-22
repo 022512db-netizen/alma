@@ -171,6 +171,7 @@ import {
     type PtcExecutorState,
 } from './tools/ptcExecutorTool';
 import { serializeForUiPreview, stripPtcInnerCallDetailForModel } from './tools/ptcResultShaping';
+import { ptcStats, useGoPtcStats } from './tools/ptcStats';
 import { setTodoChangeCallback, setCurrentThreadId, type TodoState, writeTodos, getTodos, getTodosForThread, mirrorTodoUpdate } from './tools/todoState';
 import * as planWeave from './plan-weave';
 import { registerReferenceRoutes } from './references/api';
@@ -3513,6 +3514,9 @@ if (GO_THINKING_LEDGER_URL) useGoThinkingLedger(GO_THINKING_LEDGER_URL, GO_BRIDG
 // go-bridge(compactpersist): a compaction's marks and indicator are written by
 // the Go server in one transaction (server-go/PLAN.md "Compaction in Go");
 // ALMA_NODE_COMPACT_PERSIST=1 on the Go side keeps the writes here.
+// G3c step 4b: the Go server writes ptc-stats.json for Node's runs too.
+useGoPtcStats((GO_BRIDGE_SECRET && process.env.ALMA_GO_PTC_STATS_URL) || '', GO_BRIDGE_SECRET);
+delete process.env.ALMA_GO_PTC_STATS_URL;
 const GO_COMPACT_PERSIST_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_COMPACT_PERSIST_URL) || '';
 delete process.env.ALMA_GO_COMPACT_PERSIST_URL;
 if (GO_COMPACT_PERSIST_URL) useGoCompactPersist(GO_COMPACT_PERSIST_URL, GO_BRIDGE_SECRET);
@@ -17802,7 +17806,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             taskSetupPushed: (taskId, event, inTurn) => goTaskSetupPushed(taskId, event, inTurn),
             // go-bridge(turns): native_runscript.go
             ptcOp: (op, state, body) => {
-                if (op === 'close') return ptcCloseSession(String(body.session ?? ''), typeof body.stdoutTokens === 'number' ? body.stdoutTokens : 0);
+                if (op === 'close') {
+                    const closed = ptcCloseSession(String(body.session ?? ''), typeof body.stdoutTokens === 'number' ? body.stdoutTokens : 0);
+                    // The run is in ptc-stats.json before Go answers the tool call.
+                    return ptcStats.flush().then(() => closed);
+                }
                 if (op === 'discard') {
                     ptcDiscardSession(String(body.session ?? ''));
                     return {};
