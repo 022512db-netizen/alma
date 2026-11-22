@@ -6,6 +6,7 @@
 // address, which the engines must not reach directly.
 //
 //	go run -tags honetprobe ./cmd/honetprobe
+//	HONET_SESSION=alma-browser-remote-x go run -tags honetprobe ./cmd/honetprobe
 package main
 
 import (
@@ -51,7 +52,13 @@ func main() {
 	mygo.App.WhenReady(func() {
 		go func() {
 			defer mygo.App.Quit()
+			// HONET_SESSION names a session, as a remote chat's browser
+			// panel has (rc_net.go); else an ephemeral one, the remote
+			// window's (ho_remote_net.go).
 			sess := mygo.NewEphemeralSession()
+			if name := os.Getenv("HONET_SESSION"); name != "" {
+				sess = mygo.NewSession(name)
+			}
 			if err := sess.SetProxy(mygo.Proxy{Mode: mygo.ProxyFixed, Scheme: "http", Host: "127.0.0.1", Port: pport}); err != nil {
 				fmt.Println("FAIL SetProxy:", err)
 				failed = true

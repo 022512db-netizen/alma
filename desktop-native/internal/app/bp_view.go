@@ -465,7 +465,16 @@ func (a *App) bpBar(c *ui.Context, p *theme.Palette, s *artState, w *bpWs, t *bp
 				if strings.HasPrefix(t.url, "https://") {
 					icon, ifg = bpILock, ui.Hex("#22c55e")
 				}
-				ui.Icon(c, icon).Size(9.75, 9.75).Absolute().Left(6.5).Top(4.875).IgnoreInput(true).TextColor(ifg)
+				if a.rcRemote() {
+					// rc_net.go: pages load through the chat's computer.
+					via := i18n.T("browser.throughRemote", "Through {{name}}'s network", "name", a.rcHostName())
+					ui.Box(c.Key("bp-addr-via")).Size(16.25, 16.25).Absolute().Left(3.25).Top(1.625).
+						Justify(ui.Center).AlignItems(ui.Center).Label(via).Tooltip(via).Children(func() {
+						ui.Icon(c, cmpServer).Size(9.75, 9.75).IgnoreInput(true).TextColor(p.Primary)
+					})
+				} else {
+					ui.Icon(c, icon).Size(9.75, 9.75).Absolute().Left(6.5).Top(4.875).IgnoreInput(true).TextColor(ifg)
+				}
 			})
 			fl, fi := i18n.T("artifactsUi.focusMode", "Focus mode (full-width preview)"), bpIMaximize2
 			if b.focusMode {
@@ -573,6 +582,17 @@ func (a *App) bpPage(c *ui.Context, p *theme.Palette, w *bpWs, t *bpTab) {
 			if a.bpPipHidesTab(t) {
 				wv.Invisible()
 			}
+			return
+		}
+		if t.netErr != "" { // rc_net.go: the computer's network is out of reach
+			ui.Column(c.Key("bp-neterr")).Grow(1).FillWidth().Justify(ui.Center).AlignItems(ui.Center).Gap(6.5).Padding(0, 19.5).Children(func() {
+				ui.Text(c, i18n.T("browser.remoteUnreachable", "Can't browse through {{name}}", "name", a.rcHostName())).
+					FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Center)
+				ui.Text(c, t.netErr).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Center).MaxLines(3)
+				if g4Btn(c.Key("bp-neterr-retry"), p, g4B{v: g4Outline, sm: true, label: i18n.T("browser.tryAgain", "Try Again")}).Clicked() {
+					a.bpEnsureView(w, t)
+				}
+			})
 			return
 		}
 		// No native web view (tests, or still being created).

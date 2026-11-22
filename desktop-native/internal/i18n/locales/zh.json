@@ -5883,7 +5883,9 @@
         "inspect": "检查",
         "loadFailed": "无法打开此页面",
         "loadFailedUnknown": "页面没有加载出来。",
-        "tryAgain": "重试"
+        "tryAgain": "重试",
+        "remoteUnreachable": "无法通过 {{name}} 浏览网页",
+        "throughRemote": "通过 {{name}} 的网络访问"
     },
     "outputs": {
         "files": "产物",

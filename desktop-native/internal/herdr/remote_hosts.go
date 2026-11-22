@@ -287,6 +287,36 @@ func (m *RemoteHosts) tunnelFor(id string) (*RemoteTunnel, error) {
 	return t, nil
 }
 
+// NetTunnelPath is server-go's nettunnel.Path: a TCP connection out of
+// the host, which the in-app browser of a remote chat browses through.
+const NetTunnelPath = "/ws/net-tunnel"
+
+// OpenNetSocket opens the host's /ws/net-tunnel?to=addr over the computer
+// id's tunnel, dialling it first when needed. The tunnel counts it as open
+// until it closes, so a page loading never finds the tunnel idled away.
+func (m *RemoteHosts) OpenNetSocket(id, addr string, h RemoteSocketHandlers) (*RemoteSocket, error) {
+	t, err := m.tunnelFor(id)
+	if err != nil {
+		return nil, err
+	}
+	t.touch(1)
+	var once sync.Once
+	done := func() { once.Do(func() { t.touch(-1) }) }
+	onClose := h.OnClose
+	h.OnClose = func(code int, reason string) {
+		done()
+		if onClose != nil {
+			onClose(code, reason)
+		}
+	}
+	s, err := t.OpenWebSocket(NetTunnelPath+"?to="+url.QueryEscape(addr), h)
+	if err != nil {
+		done()
+		return nil, err
+	}
+	return s, nil
+}
+
 func (m *RemoteHosts) makeTunnel(link, label string) (*RemoteTunnel, error) {
 	var origin, code string
 	ok := false

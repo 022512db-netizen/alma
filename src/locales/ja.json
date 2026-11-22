@@ -5767,7 +5767,9 @@
         "inspect": "検証",
         "loadFailed": "このページを開けません",
         "loadFailedUnknown": "ページを読み込めませんでした。",
-        "tryAgain": "再試行"
+        "tryAgain": "再試行",
+        "remoteUnreachable": "{{name}} 経由でページを開けません",
+        "throughRemote": "{{name}} のネットワーク経由"
     },
     "outputs": {
         "files": "成果物",

@@ -5909,7 +5909,9 @@
         "inspect": "Inspect",
         "loadFailed": "Can't open this page",
         "loadFailedUnknown": "The page didn't load.",
-        "tryAgain": "Try Again"
+        "tryAgain": "Try Again",
+        "remoteUnreachable": "Can't browse through {{name}}",
+        "throughRemote": "Through {{name}}'s network"
     },
     "outputs": {
         "files": "Outputs",

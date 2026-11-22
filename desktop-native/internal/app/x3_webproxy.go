@@ -60,6 +60,9 @@ var x3ProxyLast struct {
 // x3WebProxyChanged re-applies the proxy to every browser session after
 // settings load (app.go loadSettings, after fxNetSetProxy).
 func (a *App) x3WebProxyChanged() {
+	if a.rcRemote() {
+		return // rc_net.go: a remote chat's sessions browse through its computer
+	}
 	p := x3ProxyOf(fxNetProxyGet())
 	x3ProxyLast.Lock()
 	same := x3ProxyLast.set && x3ProxyLast.p == p

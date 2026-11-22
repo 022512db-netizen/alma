@@ -418,7 +418,8 @@ func (f *z4Forwarder) forward(w http.ResponseWriter, r *http.Request) {
 	}
 	resp, err := f.tr.RoundTrip(out)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		// Not a bare "EOF" for a page (Discord: _hyvex_a): what failed.
+		http.Error(w, z4ForwardErr(r.URL, f.settings(), err), http.StatusBadGateway)
 		return
 	}
 	defer resp.Body.Close()
@@ -666,4 +667,19 @@ func (c *z4ActiveConn) CloseWrite() error {
 		return cw.CloseWrite()
 	}
 	return nil
+}
+
+// z4ForwardErr is the text of a page the forwarder couldn't fetch: the
+// site, the way it went (the proxy of Settings → Network, when one is
+// set) and why.
+func z4ForwardErr(u *url.URL, set herdr.RemoteProxySettings, err error) string {
+	host := ""
+	if u != nil {
+		host = u.Host
+	}
+	msg := "Alma could not load " + host
+	if set.Enabled && set.Type != "system" && set.Host != "" {
+		msg += " through the proxy " + net.JoinHostPort(set.Host, strconv.Itoa(set.Port))
+	}
+	return msg + ": " + err.Error()
 }

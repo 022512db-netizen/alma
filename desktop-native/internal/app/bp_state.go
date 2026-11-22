@@ -46,6 +46,7 @@ type bpTab struct {
 	loadSeq  int
 	loaded   string // the URL last handed to LoadURL
 	failed   string // the URL whose load failed, while its error page shows (bp_loaderr.go)
+	netErr   string // a remote chat's tab couldn't reach its computer (rc_net.go)
 }
 
 // bpWs is a WorkspaceBrowserState.
@@ -482,6 +483,9 @@ func (a *App) bpSession(envID string) *mygo.Session {
 	if envID != "" {
 		name = "alma-browser-env-" + envID
 	}
+	if a.rcRemote() {
+		name = rcNetSessionName(a.rc.host, envID) // rc_net.go: through that computer
+	}
 	sess := mygo.NewSession(name)
 	s.sessions[envID] = sess
 	return sess
@@ -505,11 +509,28 @@ func (a *App) bpEnsureView(w *bpWs, t *bpTab) {
 	if t.creating {
 		return
 	}
-	t.creating = true
+	t.creating, t.netErr = true, ""
 	win, env, u := a.win, t.envID, t.url
 	sess := a.bpSession(env)
+	remote := ""
+	if a.rcRemote() {
+		remote = a.rc.host
+	}
 	go func() {
-		x3SessionProxy(sess) // x3_webproxy.go: Settings → Network's proxy
+		if remote != "" {
+			// rc_net.go: a remote chat's pages load through its computer,
+			// never from here; without that route the tab says why.
+			if err := rcNetApply(sess, remote); err != nil {
+				log.Printf("[browser] remote network proxy: %v", err)
+				a.update(func() {
+					t.creating, t.loading = false, false
+					t.netErr = err.Error()
+				})
+				return
+			}
+		} else {
+			x3SessionProxy(sess) // x3_webproxy.go: Settings → Network's proxy
+		}
 		opts := mygo.WebViewOptions{
 			BackgroundColor: "#ffffff",
 			Page: mygo.PageOptions{
