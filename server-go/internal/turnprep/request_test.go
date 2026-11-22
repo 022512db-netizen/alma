@@ -84,7 +84,7 @@ func TestG7cCheck(t *testing.T) {
 	before := string(p.HistoryInGo)
 	outs = Check(q, p)
 	for _, o := range outs {
-		if o.Why != "" && strings.Contains("used memories|skill ids|tool keys|selections|auto compact|context window|insert options|max output request", o.Part) {
+		if o.Why != "" && strings.Contains("used memories|skill ids|tool keys|selections|auto compact|context window|insert options|max output request|begin stream", o.Part) {
 			continue // 4.2c on: not in this request
 		}
 		if o.Agrees || o.Why != "" || o.Diff == "" {

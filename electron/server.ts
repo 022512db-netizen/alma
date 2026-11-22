@@ -771,6 +771,8 @@ type GoTurnPromptSection = { result?: any; fallback?: string };
 type GoTurnPromptAnswer = Partial<Record<'prompt' | 'skills' | 'guide' | 'channel' | 'project' | 'refs', GoTurnPromptSection>> & {
     /** G7a: the system prompt's head and dynamic context, composed by Go (shadowed). */
     head?: GoPreparePiece<GoPrepareHead>;
+    /** G7 step 4.2i: the stream's start Go minted (beginStream takes its uiMessageId). */
+    stream?: GoPreparePiece<{ uiMessageId: string; traceByGo: boolean }>;
 };
 type GoClaim = { id: string; decision: string; superseded?: { turnId: string; inflight: string | null }; gid?: number; plugins?: boolean };
 /**
@@ -17606,7 +17608,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 // go-bridge(turns) B6: and its PM-011 active-tools guard (before preparedForWire).
                 prepared.initialActiveTools = this.guardActiveToolsInvariant(prepared);
                 const { threadId } = turn;
-                const uiMessageId = databaseService.generateId();
+                // G7 step 4.2i: on the id Go minted in its turn_prompt answer (Go checks it at turn_run).
+                const uiMessageId = prepared.goStreamUiMessageId || databaseService.generateId();
                 attempt.messageStorageId = `${threadId}--${uiMessageId}`;
                 attempt.retryReplacementStorageId = turn.opts?.retryOfMessageId ? attempt.messageStorageId : null;
                 this.inflightAssistantMessages.set(threadId, { messageStorageId: attempt.messageStorageId, uiMessageId });
@@ -21415,7 +21418,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 const r = env as { reqId?: unknown } & GoTurnPromptAnswer;
                 const pending = typeof r.reqId === 'string' ? this.goTurnPromptPending.get(r.reqId) : undefined;
                 if (pending && pending.ws === ws) {
-                    pending.resolve({ prompt: r.prompt, skills: r.skills, guide: r.guide, channel: r.channel, project: r.project, refs: r.refs, head: r.head });
+                    pending.resolve({ prompt: r.prompt, skills: r.skills, guide: r.guide, channel: r.channel, project: r.project, refs: r.refs, head: r.head, stream: r.stream });
                 }
                 return;
             }
@@ -27375,6 +27378,8 @@ ${memoryList}`;
             ...(historyInGo ? { historyInGo, convertHistoryInNode: convertTurnHistory } : {}),
             // G7c: Go compares (and adopts) its own build of this request.
             ...(goPrompt ? { goPrepare: { id: goPrepareId, edited: goPrepareEdited } } : {}),
+            // G7 step 4.2i: beginStream starts the stream on Go's message id.
+            ...(typeof goPrompt?.stream?.result?.uiMessageId === 'string' ? { goStreamUiMessageId: goPrompt.stream.result.uiMessageId } : {}),
             ...(systemTailInGo ? { systemTailInGo: systemTail } : {}),
             ...(attemptCompletionInGo ? { attemptCompletionInGo: attemptCompletionRequest } : {}),
             isGeminiTextModel,

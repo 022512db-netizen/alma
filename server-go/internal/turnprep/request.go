@@ -91,6 +91,12 @@ type Request struct {
 	// Presend is the pre-send wire's inputs (presend.go, 4.2h).
 	Presend    *PresendInputs
 	PresendWhy string
+	// G7 step 4.2i (beginstream.go): the uiMessageId Go minted for the
+	// stream's start, whether Node's trace op is Go's (traceByGo), and
+	// whether RetryOf was read (the history section came).
+	UIMessageID string
+	TraceByGo   bool
+	RetryKnown  bool
 
 	at time.Time
 }
@@ -199,6 +205,7 @@ func Check(q *Request, p *nodebridge.TurnPrepareResponse) []Outcome {
 	if o, ok := checkSystemCache(p); ok {
 		outs = append(outs, o)
 	}
+	outs = append(outs, checkBeginStream(q, p))
 	for _, o := range outs {
 		o.log(p.ThreadID)
 	}

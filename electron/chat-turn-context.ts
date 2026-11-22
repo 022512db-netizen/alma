@@ -303,6 +303,8 @@ export interface PreparedTurnRequest {
     historyInGo?: TurnHistoryWire;
     /** G7c: the prepareId of this prepare's turn_prompt frame, and what Node changed in the messages after Go built them ('' for nothing). */
     goPrepare?: { id: string; edited: string };
+    /** G7 step 4.2i: the uiMessageId Go minted for beginStream. */
+    goStreamUiMessageId?: string;
     convertHistoryInNode?: () => Promise<ModelMessage[]>;
     /**
      * go-bridge(turnpresend), request build R7a: prepare left its pre-send

@@ -134,6 +134,13 @@ func (s *Server) turnPromptHead(threadID string, in, out *jsonx.Object) {
 		return
 	}
 	s.turnPromptRequest(threadID, id, in) // G7c
+	// G7 step 4.2i: the stream's start (beginStream) takes Go's message id.
+	st := turnprep.MintStream(s.nodeGetenv("ALMA_NODE_TURN_TRACE") != "1")
+	s.prepReqs.Update(id, func(q *turnprep.Request) {
+		q.ThreadID = threadID
+		q.UIMessageID, q.TraceByGo = st.UIMessageID, st.TraceByGo
+	})
+	out.Set("stream", st.Answer())
 	ids, skillsWhy := turnprep.SkillsAnswer(out.Val("skills"))
 	var name func(string) string
 	if skillsWhy == "" && len(ids) > 0 {
@@ -303,6 +310,7 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 		q.MaxOut, q.MaxOutWhy = maxOut, maxOutWhy
 		q.Attempt, q.AttemptWhy = attempt, attemptWhy
 		q.Presend, q.PresendWhy = presend, presendWhy
+		q.RetryKnown = true
 	})
 }
 

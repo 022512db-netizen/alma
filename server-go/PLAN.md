@@ -17629,8 +17629,60 @@ Steps:
         agree / 5 not built (head not composed) per go run. Bridge, kill
         vs go: calls 322 / 319, go_call 0 / 1282–1286, turn_run 270 /
         271–272, generate_response frames 0 / 0.
-      - Not started: the Task template, beginStream, the Node /turn/tool
-        shell, finish/finalize on Go's state, 4.3.
+      - 4.2i, beginStream's ids (done, adopted). Go mints the stream's
+        uiMessageId (dbrow.NewID, generateId's shape) when a tagged
+        turn_prompt comes in and answers it as `stream: {result:
+        {uiMessageId, traceByGo}}` (turnprep/beginstream.go); prepare
+        keeps it as `prepared.goStreamUiMessageId` and beginStream starts
+        on it (Node's own generateId only without one: the kill switch,
+        no prepareId). At turn_run `begin stream` checks that Node took
+        Go's id, messageStorageId is `<threadId>--<id>`, a retry's
+        retryReplacementStorageId is that row (null otherwise) and
+        traceByGo is Go's `ALMA_NODE_TURN_TRACE != '1'`. Still Node's in
+        beginStream: inflightAssistantMessages, the trace op's
+        markExternal and guardActiveToolsInvariant (Node runtime state; a
+        Go entry does them in Go: the inflight row is Go's registry, the
+        trace op Go's already). Sabotage (traceByGo minted as
+        `== "1"`): TestCtTurnPromptBody fails with 4 `mismatch begin
+        stream … traceByGo go false, node true`. vitest (bridge + ledger)
+        161/161, tsc 146, vet and -race (turnprep, server, nodebridge,
+        turns, threads) clean.
+        Wide set (mac1, Node 49dbe05ba; no mirrored drift to dc15f0400):
+        go ×3, kill and OWNER 98/98, go-proxy 97 + 1 skip; DISAGREES 0,
+        VanishGuard 0, mismatch 0; begin stream 373–374 agree per go run.
+        Bridge, kill vs go: calls 319 / 319, go_call 0 / 1282–1283,
+        turn_run 273 / 271–272 (OWNER: calls 3443, go_call 0),
+        generate_response frames 0 / 0 (Node still enters).
+      - Not done, with why (2026-11-23):
+        - The Task template (goTaskSetupTemplate): its inputs are Node
+          runtime state end to end (resolveCurrentModel /
+          parentModelContext, resolveGoSubagentProvider's provider object,
+          getToolsForSubagent's tool objects and their catalog keys,
+          toolDefinitionTokens = estimateTokensFromText(JSON.stringify(AI
+          SDK tools)) per subagent type, run_script's schema, the vision
+          and service-tier resolvers, the coder strategy, the skills
+          split). Not cheap: it needs Go's own subagent tool sets with
+          the AI SDK tool JSON reproduced byte for byte (the same blocker
+          as toolDefinitionTokens below). Plan: shadow `base`, `compact`,
+          `goFinish` and `coder` first, borrow `tools`, `runScript`,
+          `tokens`, `skills` (as q.NativeBorrowed).
+        - Step 3's borrowed presend fields: toolDefinitionTokens is the
+          AI SDK tool objects' JSON (blocker above); wireRatio is Node's
+          live threadWireRatio map (rememberWireRatio persists only a
+          ≥0.05 change, so the row can lag the map) and thrash Node's
+          compactionThrashState; both need Go to own the step-compaction
+          bookkeeping that writes them (the runner's state.rememberWireRatio
+          / state.thrash pushes) first. The summary block is
+          goModelAdmission + the subagent model flags (Node). None cheap.
+        - The /turn/tool shell, finish/finalize on Go's state and 4.3:
+          not started. The shell needs prepareTurnRequest's tool half split
+          out of server.ts (~1900 lines, tools built inline with the
+          prompt); finish/finalize read `bt.prepared` in ~40 places.
+          Order: split the tool half behind a host call
+          (`prepareTurnTools(turn, keys)`, used by prepareTurnRequest
+          itself so node mode tests it), then the shell route on it, then
+          finish/finalize off a `BridgedTurn` that carries only what Go
+          sent, then the entry.
       What a Go-entered turn still needs from Node, from the code:
       - `begin` composes ~60 turn_run fields beyond the request G7
         built: ~~`nativeTools` (with `nativeToolAllowed`)~~ (4.2b; the
