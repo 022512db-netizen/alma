@@ -183,8 +183,12 @@ func TestEmailB15MailFlow(t *testing.T) {
 	rec("check badpass", check(str(bad["id"])))
 	rec("badpass account", acctOf(str(bad["id"])))
 
-	// Send: headers, encoding, envelope, row and broadcast.
+	// Send: headers, encoding, envelope, row and broadcast. The draft's own
+	// inbox_item_updated is waited out first: in the go modes it can land
+	// after the PUT answers, among the send's events.
+	mk = ws.mark()
 	c.put("/api/email/inbox/"+esc(firstID)+"/draft", map[string]any{"to": "Bob B <bob@example.invalid>; carol@example.invalid", "cc": []any{"dan@example.invalid"}, "subject": "Re: Résumé — 你好", "body": "Merci beaucoup — 谢谢.\nLine two that is quite long and goes on and on and on and on and on and on and on and on and on and on past seventy-eight columns."}).Want(200)
+	waitEvents(mk, 1)
 	mk = ws.mark()
 	r2 := c.post("/api/email/inbox/"+esc(firstID)+"/send", map[string]any{})
 	rec("send", fmt.Sprintf("%d %s", r2.Status, r2.Body))

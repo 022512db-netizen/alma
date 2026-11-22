@@ -17267,6 +17267,12 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             const toolsSettings = mergedSettings.tools as Record<string, unknown>;
             setHashlineEnabled(toolsSettings.hashlineEdit === true);
             console.log(`[Tools] Hashline edit mode ${toolsSettings.hashlineEdit ? 'enabled' : 'disabled'}`);
+        } else if (isHashlineEnabled()) {
+            // A write that cleared tools (PUT { tools: null }) leaves hashline off, as a
+            // restart reading the row would; the Go catalog reads the row, so a stale
+            // flag here made every later Go turn's catalog disagree.
+            setHashlineEnabled(false);
+            console.log('[Tools] Hashline edit mode disabled');
         }
     }
 
