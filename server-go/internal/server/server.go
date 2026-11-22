@@ -1179,8 +1179,31 @@ func New(cfg Config) *Server {
 		Rewrite: memories.QueryRewriter(s.DB, memGen),
 		Sleep:   s.MemSleep,
 		Rebuild: memRebuild,
+		Gen:     memGen,
 	}
 	s.memories.Register(r)
+	if s.afterTurn != nil { // G5c-3: a Go turn's memory extraction
+		s.afterTurn.Memory = func(ctx context.Context, threadID string, at *nodebridge.TurnAfterTurn) (*jsonx.Object, error) {
+			return s.memories.AfterTurn(ctx, memories.TurnMemory{
+				ThreadID: threadID, MessageID: at.MessageID, HostZone: at.HostZone, TimeSamples: at.TimeSamples,
+				Messages: func(ctx context.Context, hostZone string) ([]memories.TurnMessage, error) {
+					db := s.DB()
+					if db == nil {
+						return nil, memories.ErrToNode
+					}
+					eff, err := threadshttp.EffectiveMessages(ctx, db, threadID, hostZone)
+					if err != nil {
+						return nil, err
+					}
+					out := make([]memories.TurnMessage, len(eff))
+					for i, m := range eff {
+						out[i] = memories.TurnMessage{Role: m.Role, ID: m.ID, Parts: m.Parts, Summary: m.Summary, SentAt: m.SentAt, Zone: m.Zone}
+					}
+					return out, nil
+				},
+			})
+		}
+	}
 	if s.Threads != nil && s.goTurns && threads.TurnAnalysesEnabled() { // request build R7b1
 		an := &threads.TurnAnalyses{
 			Memory: func(ctx context.Context, raw []byte, emit func(*jsonx.Object)) {
@@ -2002,9 +2025,9 @@ func (h afterTurnHost) Steps() []string {
 	return h.s.afterTurn.Steps()
 }
 
-func (h afterTurnHost) Run(threadID, messageID string, steps []string) {
+func (h afterTurnHost) Run(threadID string, at *nodebridge.TurnAfterTurn, steps []string) {
 	if h.s.afterTurn != nil {
 		h.s.openDB()
-		h.s.afterTurn.Run(threadID, messageID, steps)
+		h.s.afterTurn.Run(threadID, at, steps)
 	}
 }

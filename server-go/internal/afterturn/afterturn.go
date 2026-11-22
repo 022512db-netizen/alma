@@ -12,8 +12,10 @@
 // sent; a result Go cannot write the way Node does goes back over
 // `after-turn-write`.
 //
-// Steps: suggestions (generateSuggestionsWithToolModel, suggestions.go),
-// endResources (extractEndResources + mergeEndResources, endresources.go),
+// Steps: memory (summarizeAndStoreMemories, memories/extract.go, with its
+// always-written memoryExtracted metadata), suggestions
+// (generateSuggestionsWithToolModel, suggestions.go), endResources
+// (extractEndResources + mergeEndResources, endresources.go),
 // didReceive (the chat.message.didReceive plugin hook: offered only while
 // the enabled-plugin set is known to be empty, when no listener can exist
 // and Go has nothing to run; with any plugin enabled Node triggers it).
@@ -32,6 +34,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/toolgen"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
 )
@@ -41,6 +44,9 @@ const StepSuggestions = "suggestions"
 
 // StepDidReceive is finalizeTurn's chat.message.didReceive plugin hook.
 const StepDidReceive = "didReceive"
+
+// StepMemory is finalizeTurn's memory extraction (runTurnMemory).
+const StepMemory = "memory"
 
 // Service runs the steps.
 type Service struct {
@@ -59,6 +65,10 @@ type Service struct {
 	// NoPlugins: the enabled-plugin set is known and empty
 	// (plugins.ReadSet(...).Empty()); nil never offers didReceive.
 	NoPlugins func() bool
+	// Memory runs the memory extraction (memories.Service.AfterTurn) and
+	// returns its metadata patch; memories.ErrToNode (or any error) before
+	// anything was sent hands the step to Node. nil never offers memory.
+	Memory func(ctx context.Context, threadID string, at *nodebridge.TurnAfterTurn) (*jsonx.Object, error)
 }
 
 // Steps is what a Go turn offers (afterTurnByGo).
@@ -70,14 +80,20 @@ func (s *Service) Steps() []string {
 	if s.NoPlugins != nil && s.NoPlugins() {
 		steps = append(steps, StepDidReceive)
 	}
+	if s.Memory != nil {
+		steps = append(steps, StepMemory)
+	}
 	return steps
 }
 
 // Run starts the due steps of a finished turn in the background, as
 // finalizeTurn's promises ran.
-func (s *Service) Run(threadID, messageID string, steps []string) {
+func (s *Service) Run(threadID string, at *nodebridge.TurnAfterTurn, steps []string) {
+	messageID := at.MessageID
 	for _, step := range steps {
 		switch step {
+		case StepMemory:
+			go s.memory(threadID, at)
 		case StepSuggestions:
 			go s.suggestions(threadID, messageID)
 		case StepEndResources:
@@ -212,4 +228,17 @@ func (s *Service) toolModel(ctx context.Context, db *sql.DB, skip toolModelSkips
 		return "", "", false, nil
 	}
 	return pid, mid, true, nil
+}
+
+// memory is runTurnMemory for a Go turn: the extraction, then its
+// metadata write (made even when the extraction skipped).
+func (s *Service) memory(threadID string, at *nodebridge.TurnAfterTurn) {
+	ctx, cancel := background()
+	defer cancel()
+	patch, err := s.Memory(ctx, threadID, at)
+	if err != nil {
+		s.toNode(ctx, StepMemory, threadID, at.MessageID, err.Error())
+		return
+	}
+	s.write(ctx, threadID, at.MessageID, patch)
 }

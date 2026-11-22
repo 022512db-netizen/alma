@@ -18901,6 +18901,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                             case 'endResources':
                                 this.runTurnEndResources(threadId, messageId, parsedSettings);
                                 return res.json({ ok: true });
+                            // The tool model it reads is the memory one;
+                            // model/provider are unused (_model, _provider).
+                            case 'memory':
+                                this.runTurnMemory(threadId, messageId, buildEffectiveMessages(databaseService.getMessagesByThreadId(threadId)), '', null);
+                                return res.json({ ok: true });
                         }
                         return res.json({ ok: false });
                     }
@@ -23728,6 +23733,51 @@ Do NOT include any explanation, just output the title directly.${custom ? `\n\nT
         }
     }
 
+    // finalizeTurn's memory extraction and its always-written
+    // memoryExtracted metadata (G5c-3: also threads-rt after-turn-node
+    // 'memory', for a Go turn whose step Go hands back).
+    private runTurnMemory(threadId: string, messageId: string, messages: UIMessage[], model: string, provider: Provider | null): void {
+        this.summarizeAndStoreMemories(threadId, messages, model, provider, messageId)
+            .then(result => {
+                // Always mark message as having been processed for memory extraction (even if no memories were created/deleted)
+                // This prevents duplicate extraction attempts
+                const metadataUpdate: {
+                    memoryExtracted: boolean;
+                    memoryExtractedAt: string;
+                    createdMemories?: Array<{ id: string; content: string; type: 'created' }>;
+                    deletedMemories?: Array<{ id: string; content: string; type: 'created' }>;
+                } = {
+                    memoryExtracted: true,
+                    memoryExtractedAt: new Date().toISOString(),
+                };
+
+                if (result.created.length > 0) {
+                    metadataUpdate.createdMemories = result.created.map(m => ({
+                        id: m.id,
+                        content: m.content,
+                        type: 'created' as const,
+                    }));
+                }
+
+                if (result.deleted.length > 0) {
+                    metadataUpdate.deletedMemories = result.deleted.map(m => ({
+                        id: m.id,
+                        content: m.content,
+                        type: 'created' as const, // Using 'created' type for consistency with existing interface
+                    }));
+                }
+
+                const updatedAssistantMsg = databaseService.updateMessageMetadata(messageId, metadataUpdate);
+                if (updatedAssistantMsg) {
+                    const updatedAssistantMsgForBroadcast = this.extractAndPersistImages(updatedAssistantMsg);
+                    this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedAssistantMsgForBroadcast));
+                }
+            })
+            .catch(err => {
+                console.error('Background memory summarization failed:', err);
+            });
+    }
+
     // Summarize conversation, store new memories, and delete memories as requested
     // Returns both created and deleted memories for tracking in message metadata
     private async summarizeAndStoreMemories(
@@ -27694,45 +27744,8 @@ ${memoryList}`;
         if (completedByGo) completedByGo.contextUsage = contextUsage;
         else void contextUsage.then(cu => cu && emitContextUsage(cu)).catch(err => console.error('[ContextUsage] Failed to broadcast context usage:', err));
 
-        this.summarizeAndStoreMemories(threadId, buildEffectiveMessages(dbMessages), model, provider, postGenerationMessageId)
-            .then(result => {
-                // Always mark message as having been processed for memory extraction (even if no memories were created/deleted)
-                // This prevents duplicate extraction attempts
-                const metadataUpdate: {
-                    memoryExtracted: boolean;
-                    memoryExtractedAt: string;
-                    createdMemories?: Array<{ id: string; content: string; type: 'created' }>;
-                    deletedMemories?: Array<{ id: string; content: string; type: 'created' }>;
-                } = {
-                    memoryExtracted: true,
-                    memoryExtractedAt: new Date().toISOString(),
-                };
-
-                if (result.created.length > 0) {
-                    metadataUpdate.createdMemories = result.created.map(m => ({
-                        id: m.id,
-                        content: m.content,
-                        type: 'created' as const,
-                    }));
-                }
-
-                if (result.deleted.length > 0) {
-                    metadataUpdate.deletedMemories = result.deleted.map(m => ({
-                        id: m.id,
-                        content: m.content,
-                        type: 'created' as const, // Using 'created' type for consistency with existing interface
-                    }));
-                }
-
-                const updatedAssistantMsg = databaseService.updateMessageMetadata(postGenerationMessageId, metadataUpdate);
-                if (updatedAssistantMsg) {
-                    const updatedAssistantMsgForBroadcast = this.extractAndPersistImages(updatedAssistantMsg);
-                    this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedAssistantMsgForBroadcast));
-                }
-            })
-            .catch(err => {
-                console.error('Background memory summarization failed:', err);
-            });
+        // G5c-3: a Go turn runs it itself (server-go/internal/memories/extract.go).
+        if (!afterTurnInGo('memory')) this.runTurnMemory(threadId, postGenerationMessageId, buildEffectiveMessages(dbMessages), model, provider);
 
         // === QUICK REPLY SUGGESTIONS: Analyze AI response using tool model ===
         // Uses the tool model (fast LLM) to intelligently detect choices and generate suggestions

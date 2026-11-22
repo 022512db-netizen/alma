@@ -38,6 +38,12 @@ func registerB49(r *router.Registry, s *Service) {
 type effMsg struct {
 	parts    []any
 	hasParts bool
+	// For EffectiveMessages: the UIMessage's role and id, its metadata
+	// before pushRow's spread (nil: none), and what pushRow adds (sentAt,
+	// "" for a summary; the row's sentAtTimeZone, "" for none).
+	role, sentAt, zone string
+	id, meta           any
+	summary            bool
 }
 
 // effRow is the part of a stored row buildEffectiveMessages reads.
@@ -46,6 +52,7 @@ type effRow struct {
 	meta                *jsonx.Object
 	parts               []any
 	hasParts            bool // an array (falsy parts read as none)
+	msgID, msgMeta      any  // message.id, message.metadata
 }
 
 func textPart(text string) *jsonx.Object {
@@ -55,28 +62,29 @@ func textPart(text string) *jsonx.Object {
 	return p
 }
 
-// buildEffective is compaction-view.ts buildEffectiveMessages over rows,
-// reduced to what the estimator reads (the parts; order does not change a
-// sum). hostZone is formatSentAtLocal's default zone.
+// buildEffective is compaction-view.ts buildEffectiveMessages over rows.
+// hostZone is formatSentAtLocal's default zone.
 func buildEffective(rows []effRow, hostZone string) ([]*effMsg, error) {
 	var messages []*effMsg
-	slotOpen := false
+	slot := -1 // summarySlot (-1: null)
 	openCovered := map[string]bool{}
 	var lastSummary *effMsg
 	var lastCovered map[string]bool
 	for _, row := range rows {
 		meta := row.meta
 		if jsonx.Truthy(meta.Val("isCompacted")) {
-			slotOpen = true
+			if slot < 0 {
+				slot = len(messages)
+			}
 			openCovered[row.id] = true
 			continue
 		}
 		if jsonx.Truthy(meta.Val("isCompactionIndicator")) {
-			summary := summaryOf(meta)
+			summary := summaryOf(row)
 			covered := openCovered
 			openCovered = map[string]bool{}
 			isRerun := false
-			if ids, ok := meta.Val("compactedMessageIds").([]any); ok && !slotOpen && lastSummary != nil && len(ids) > 0 {
+			if ids, ok := meta.Val("compactedMessageIds").([]any); ok && slot < 0 && lastSummary != nil && len(ids) > 0 {
 				isRerun = true
 				for _, v := range ids {
 					if s, ok := v.(string); !ok || !lastCovered[s] {
@@ -92,10 +100,14 @@ func buildEffective(rows []effRow, hostZone string) ([]*effMsg, error) {
 				continue
 			}
 			if summary != nil {
-				messages = append(messages, summary)
+				at := len(messages)
+				if slot >= 0 {
+					at = slot
+				}
+				messages = append(messages[:at], append([]*effMsg{summary}, messages[at:]...)...)
 				lastSummary, lastCovered = summary, covered
 			}
-			slotOpen = false
+			slot = -1
 			continue
 		}
 		before, partial := partialOffset(meta)
@@ -107,7 +119,9 @@ func buildEffective(rows []effRow, hostZone string) ([]*effMsg, error) {
 			messages = append(messages, m)
 			continue
 		}
-		slotOpen = true
+		if slot < 0 {
+			slot = len(messages)
+		}
 		openCovered[row.id] = true
 		if before >= float64(len(row.parts)) {
 			continue
@@ -125,13 +139,13 @@ func buildEffective(rows []effRow, hostZone string) ([]*effMsg, error) {
 	return messages, nil
 }
 
-func summaryOf(meta *jsonx.Object) *effMsg {
-	s, ok := meta.Val("compactionSummary").(string)
+func summaryOf(row effRow) *effMsg {
+	s, ok := row.meta.Val("compactionSummary").(string)
 	if !ok || jsonx.TrimJS(s) == "" {
 		return nil
 	}
 	text := "<context_from_earlier_conversation>\n" + s + "\n</context_from_earlier_conversation>"
-	return &effMsg{parts: []any{textPart(text)}, hasParts: true}
+	return &effMsg{parts: []any{textPart(text)}, hasParts: true, role: "user", id: row.msgID, summary: true}
 }
 
 // partialOffset is partialCompactionOffset: floor of a positive finite
@@ -256,16 +270,16 @@ func pushRow(row effRow, parts []any, hasParts bool, hostZone string) (*effMsg, 
 		parts = append(notes, parts...)
 		hasParts = true
 	}
-	if row.role != "user" {
-		return &effMsg{parts: parts, hasParts: hasParts}, nil
-	}
 	zone, _ := row.meta.Val("sentAtTimeZone").(string)
+	if row.role != "user" {
+		return &effMsg{parts: parts, hasParts: hasParts, role: row.role, id: row.msgID, meta: row.msgMeta, sentAt: row.createdAt, zone: zone}, nil
+	}
 	local, err := sentAtLocal(row.createdAt, zone, hostZone)
 	if err != nil {
 		return nil, err
 	}
 	line := "[Message sent-at: " + local + " (= " + row.createdAt + "); message time is not event/due/completion time.]"
-	return &effMsg{parts: append([]any{textPart(line)}, parts...), hasParts: true}, nil
+	return &effMsg{parts: append([]any{textPart(line)}, parts...), hasParts: true, role: row.role, id: row.msgID, meta: row.msgMeta, sentAt: row.createdAt, zone: zone}, nil
 }
 
 var zoneName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}$`)
@@ -300,7 +314,9 @@ func sentAtLocal(iso, zone, hostZone string) (string, error) {
 	if err != nil {
 		return "", errDefer
 	}
-	if zone != "" {
+	// "unknown" (what a client that cannot tell its zone records) is no
+	// zone ICU knows in any case: tryFormat throws and the host zone is used.
+	if zone != "" && !strings.EqualFold(zone, "unknown") {
 		local, ok := localIn(at, zone)
 		if !ok {
 			return "", errDefer // ICU may still read it
@@ -574,7 +590,7 @@ func effRows(msgs []any) ([]effRow, error) {
 			return nil, errDefer
 		}
 		id, _ := o.Val("id").(string)
-		row := effRow{id: id, createdAt: at, meta: meta}
+		row := effRow{id: id, createdAt: at, meta: meta, msgID: msg.Val("id"), msgMeta: msg.Val("metadata")}
 		row.role, _ = msg.Val("role").(string)
 		if raw := msg.Val("role"); raw != nil {
 			if _, ok := raw.(string); !ok {

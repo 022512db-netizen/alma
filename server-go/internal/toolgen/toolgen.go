@@ -182,6 +182,28 @@ func (s *Service) TextHeaders(ctx context.Context, providerID, modelID, instruct
 	return res.Text(), true, nil
 }
 
+// Prompt is generateText({model, messages: [{role: 'user', content:
+// prompt}]}) with no instructions: no system message at all (Text's ""
+// still sends an empty one).
+func (s *Service) Prompt(ctx context.Context, providerID, modelID, prompt string, u Usage) (text string, ok bool, err error) {
+	m, err := s.Model(ctx, providerID, modelID, u)
+	if err != nil || m == nil {
+		return "", false, err
+	}
+	res, err := ai.GenerateText(ctx, ai.GenerateTextOptions{
+		Model:         m,
+		PromptOptions: ai.PromptOptions{Messages: []ai.ModelMessage{{Role: "user", Content: prompt}}},
+		Internal:      s.Internal,
+	})
+	if err != nil {
+		if errors.Is(err, ErrNode) {
+			return "", false, ErrNode
+		}
+		return "", true, err
+	}
+	return res.Text(), true, nil
+}
+
 func (s *Service) generate(ctx context.Context, providerID, modelID, instructions, prompt string, maxOutputTokens, maxRetries *int, u Usage, ready func()) (*ai.GenerateTextResult, bool, error) {
 	return s.generateWith(ctx, providerID, modelID, instructions, prompt, maxOutputTokens, maxRetries, nil, u, ready)
 }

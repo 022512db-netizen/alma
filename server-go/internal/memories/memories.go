@@ -47,6 +47,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/toolgen"
 )
 
 // Group is the route group's kill-switch name.
@@ -66,6 +67,9 @@ type Service struct {
 	Rebuild *Rebuild
 	// Sleep runs the sleep cycle (sleep.go); nil leaves it to Node.
 	Sleep *Sleep
+	// Gen makes the after-turn extraction's tool-model requests
+	// (extract.go); nil leaves that step to Node.
+	Gen *toolgen.Service
 }
 
 // memories table (database-schema.ts), Drizzle column order.

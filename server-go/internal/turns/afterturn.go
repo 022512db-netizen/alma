@@ -21,8 +21,9 @@ import (
 type AfterTurnHost interface {
 	// Steps is what a turn offers (nil: none).
 	Steps() []string
-	// Run starts the due steps for the stored assistant message.
-	Run(threadID, messageID string, steps []string)
+	// Run starts the due steps for the stored assistant message (the
+	// finish's afterTurn: messageId, and the memory step's clock).
+	Run(threadID string, at *nodebridge.TurnAfterTurn, steps []string)
 }
 
 func (r *Runner) afterTurnSteps() []string {
@@ -51,6 +52,6 @@ func (t *turn) finishAfterTurn(o *nodebridge.TurnOutcome, resp *nodebridge.TurnF
 	if len(due) == 0 {
 		return
 	}
-	t.r.AfterTurn.Run(t.p.ThreadID, resp.AfterTurn.MessageID, due)
+	t.r.AfterTurn.Run(t.p.ThreadID, resp.AfterTurn, due)
 	log.Printf("[turn-finish] thread %s: %s run in Go", t.p.ThreadID, strings.Join(due, ", "))
 }

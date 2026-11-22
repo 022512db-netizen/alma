@@ -16650,8 +16650,8 @@ row Go could not index). Split as asked: G5a (title, index), G5b
   threads-rt `notify` op with them (desktop toast and at-desk check stay in
   Electron), and a later step moves `mobilePush.notify` once Go holds the
   relay socket; the contract test sends to a fake relay endpoint only.
-- **G5c**: suggestions, end resources and the didReceive hook are Go's
-  now (below); memory and skill extraction are still Node's.
+- **G5c**: suggestions, end resources, the didReceive hook and memory
+  extraction are Go's now (below); skill extraction is still Node's.
 
 ### G5c: after-turn pipelines run by Go (2026-11-22, Node 73e2da51f)
 
@@ -16698,13 +16698,45 @@ messages, odd metadata/usage shapes.
   `ALMA_NODE_GEN_PLUGIN_SET=1`): no listener can exist, so Node skips
   resolveModelCapabilities + `pluginHooks.trigger` and Go has nothing to
   run. With any plugin enabled the hook stays in Node's finalizeTurn.
-- **G5c-3 memory, G5c-4 skill extraction: not ported.**
-  summarizeAndStoreMemories needs the embedding provider, the memory
-  store's vector search, the LLM dedup/judgment passes, the `alma people
-  append` exec and cleanupTemporaryMemories, and always stamps
-  `memoryExtracted`; analyzeAndExtractSkill writes skills to disk. Each is
-  its own port with mockllm + fake-embedding goldens; both stay in Node's
-  finalizeTurn.
+- **G5c-3 memory** (`memories/extract.go`, from Node c361b57ae;
+  `afterturn` calls `memories.AfterTurn`): summarizeAndStoreMemories and
+  cleanupTemporaryMemories byte for byte — incognito, `memory.enabled` /
+  `autoSummarize`, the already-extracted check, the embedding provider,
+  the tool model, buildEffectiveMessages over every thread row
+  (`threadshttp.EffectiveMessages`), the user namespace (channel mapping,
+  `[id:N]`), the last 4 messages, the extraction prompt (group-chat hint),
+  parse, PERSON entries (`alma people append`), delete by judgment, add
+  with vector + LLM dedup, the originAnchors, then the temporary-memory
+  cleanup (its local date/time: the finish carries Node's `hostZone` and
+  two `toLocaleTimeString()` samples, which Go reads as 12h/24h, padded or
+  not, with U+202F or a space). The step always writes `memoryExtracted`,
+  `memoryExtractedAt` and the created/deleted lists, as Node does. Every
+  check runs before the first request: anything Go cannot read as Node
+  does (an unknown clock format, a zone Go's tzdata lacks, an odd row or
+  mapping) sends the whole step to Node (`after-turn-node` `memory` →
+  `runTurnMemory`; log `memory to Node (memories: Node runs the memory
+  step: <check>)`). A sender zone of `unknown` is the host zone, as
+  ICU's throw makes it in formatSentAtLocal (`sentAtLocal`, also the
+  context gauge's). Golden `afterturn-memory-g5.golden.txt` (mockllm +
+  scripted embeddings `memVec`, dyadic so float32 keeps them: turn 1 adds
+  3 and keeps the temporary one; turn 2 deletes by judgment, skips a
+  duplicate, adds past a dedup "no", cleans the temporary one up; the
+  test deletes every memory before and after). Normalized: ids, times,
+  the weekday, `accessCount` (Node's own runs differ by one: a retrieval
+  races the step). Bridge trace (TestCtAfterTurn* / TitleCompletionG5 /
+  Memor* / TurnAnalyses, WSL): kill switch 45 `go_call`s, go mode 36; go
+  mode logs `memory, suggestions, endResources run in Go` for every turn,
+  0 `memory to Node`, 0 `after-turn-node` / `after-turn-write`. Wide set
+  (G5c's plus `Memor`, WSL): go ×3 1264 / 1264 / 1261 `go_call`s (312
+  turns ending `memory, suggestions, endResources run in Go`), kill 1476,
+  owner and go-proxy 0; no DISAGREES, no `written by Node`. One `memory to
+  Node (… generator)` per go run: a goal test's google tool model, which
+  toolgen does not build (the goal evaluation goes to Node there too).
+  TestCtTurnUserSave now skips a `message_updated` carrying
+  `memoryExtracted`: the earlier turn's memory stamp, which in Go lands
+  after the thread goes idle (as turnFinalizeMemory / c8Racy mask it).
+- **G5c-4 skill extraction: not ported.** analyzeAndExtractSkill stays in
+  Node's finalizeTurn.
 - Known Node bug (recorded, not fixed): the retry check treats any
   HTTP-status-like number in an error message as retryable.
 - Bridge trace (`ALMA_GO_BRIDGE_TRACE=1`, the three G5c tests

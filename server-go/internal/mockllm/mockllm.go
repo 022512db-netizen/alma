@@ -168,16 +168,17 @@ type Server struct {
 	srv *http.Server
 	ln  net.Listener
 
-	mu       sync.Mutex
-	cond     *sync.Cond
-	queue    []Reply
-	rules    []rule
-	fallback *Reply
-	models   []string
-	dims     int
-	reqs     []Request
-	seq      int
-	aborts   int
+	mu        sync.Mutex
+	cond      *sync.Cond
+	queue     []Reply
+	rules     []rule
+	fallback  *Reply
+	models    []string
+	dims      int
+	embedFunc func(text string, dims int) []float64
+	reqs      []Request
+	seq       int
+	aborts    int
 	// embedHold, while set, holds every embeddings request until it is
 	// closed or the client goes away (HoldEmbeddings).
 	embedHold chan struct{}
@@ -247,6 +248,14 @@ func (s *Server) SetEmbeddingDims(n int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.dims = n
+}
+
+// SetEmbeddingFunc scripts the embedding vectors (nil: Embedding). f gets
+// each input text and the configured dimensions.
+func (s *Server) SetEmbeddingFunc(f func(text string, dims int) []float64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.embedFunc = f
 }
 
 // HoldEmbeddings holds every embeddings request from now on, before any
@@ -613,6 +622,10 @@ func Embedding(text string, dims int) []float64 {
 func (s *Server) serveEmbeddings(w http.ResponseWriter, req *Request) {
 	s.mu.Lock()
 	dims := s.dims
+	Embedding := Embedding
+	if s.embedFunc != nil {
+		Embedding = s.embedFunc
+	}
 	s.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	if strings.HasSuffix(req.Path, ":embedContent") {

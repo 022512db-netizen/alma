@@ -24,6 +24,8 @@ func TestB49SentAtLocal(t *testing.T) {
 		{"Asia/Kolkata", "UTC", "2026-01-01 05:30:00 Thu (Asia/Kolkata, UTC+05:30) sender local time"},
 		{"", "America/New_York", "2025-12-31 19:00:00 Wed (America/New_York, UTC-05:00) host local time; sender timezone not recorded"},
 		{"", "UTC", "2026-01-01 00:00:00 Thu (UTC, UTC+00:00) host local time; sender timezone not recorded"},
+		{"unknown", "UTC", "2026-01-01 00:00:00 Thu (UTC, UTC+00:00) host local time; sender timezone not recorded"},
+		{"Unknown", "Asia/Shanghai", "2026-01-01 08:00:00 Thu (Asia/Shanghai, UTC+08:00) host local time; sender timezone not recorded"},
 	} {
 		got, err := sentAtLocal(at, c.zone, c.host)
 		if err != nil || got != c.want {

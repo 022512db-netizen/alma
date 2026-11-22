@@ -77,6 +77,9 @@ func TestCtTurnUserSave(t *testing.T) {
 			if strings.HasPrefix(typ, "title_") || typ == "time_clues_changed" {
 				continue // async: their place follows the title model / clue reader
 			}
+			if typ == "message_updated" && dig(m, "data", "metadata", "memoryExtracted") == true {
+				continue // async: an earlier turn's memory job (G5c-3), timed by the job
+			}
 			if typ == "thread_generating" && dig(m, "data", "isGenerating") == true {
 				types = append(types, typ+":true")
 				break

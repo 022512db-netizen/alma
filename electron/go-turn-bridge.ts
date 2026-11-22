@@ -442,7 +442,7 @@ interface BridgedTurn {
     /** G5a: finalizeTurn left the completion-pass title to Go (the finish answers titleDue). */
     titleDue?: boolean;
     /** G5c: the after-turn steps finalizeTurn left to Go (the finish answers afterTurn). */
-    afterTurnDue?: { messageId: string; steps: string[] };
+    afterTurnDue?: { messageId: string; steps: string[]; hostZone?: string; timeSamples?: string[] };
     aborted: boolean;
     approvalDecisions: Map<string, Record<string, unknown>>;
     /** Date.now() - performance.now() at prepare: converts Go's epoch timestamps into finalizeTurn's performance.now() base. */
@@ -2188,7 +2188,16 @@ export class GoTurnBridge {
             if (outcome.titleByGo?.due) bt.titleDue = true;
             // G5c: likewise (the steps finalizeTurn reached before any throw).
             const after = outcome.afterTurnByGo;
-            if (after?.messageId && after.due.length) bt.afterTurnDue = { messageId: after.messageId, steps: [...after.due] };
+            if (after?.messageId && after.due.length) {
+                bt.afterTurnDue = { messageId: after.messageId, steps: [...after.due] };
+                // G5c-3: the memory step's clock. Go formats the cleanup
+                // prompt's local times itself only where these tell it how
+                // this process's toLocaleTimeString() writes them.
+                if (after.due.includes('memory')) {
+                    bt.afterTurnDue.hostZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+                    bt.afterTurnDue.timeSamples = [new Date(2001, 0, 2, 4, 5, 6).toLocaleTimeString(), new Date(2001, 0, 2, 15, 4, 5).toLocaleTimeString()];
+                }
+            }
             // A turn another generation took over, or a finalize that threw: Node
             // broadcasts what it built, where finalizeTurn would have.
             if (endDeferred) completion = outcome.completedByGo;

@@ -911,6 +911,11 @@ type TurnFinishResponse struct {
 type TurnAfterTurn struct {
 	MessageID string   `json:"messageId"`
 	Steps     []string `json:"steps"`
+	// G5c-3, with the memory step due: Node's host time zone (Intl
+	// resolvedOptions) and toLocaleTimeString() of local 04:05:06 and
+	// 15:04:05.
+	HostZone    string   `json:"hostZone,omitempty"`
+	TimeSamples []string `json:"timeSamples,omitempty"`
 }
 
 // TurnContextUsage is finalizeTurn's context_usage_update payload and, when
