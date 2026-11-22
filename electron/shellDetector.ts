@@ -158,7 +158,7 @@ export function getShellInfo(): ShellInfo {
     } else {
         // macOS or Linux
         cachedShellInfo = {
-            path: process.env.SHELL || '/bin/bash',
+            path: getPosixShell(),
             args: ['-l', '-c'], // login shell, command
             type: 'bash',
         };
@@ -176,7 +176,29 @@ export function getInteractiveShell(): string {
     if (process.platform === 'win32') {
         return getShellInfo().path;
     }
-    return process.env.SHELL || '/bin/bash';
+    return getPosixShell();
+}
+
+/** Shells that take the sh/bash syntax the model writes (`a && b`, `$(…)`, `VAR=x cmd`, `2>&1`). */
+const POSIX_SHELLS = new Set(['bash', 'zsh', 'sh', 'dash', 'ksh', 'mksh', 'oksh', 'ash', 'yash', 'posh']);
+
+/**
+ * The shell tool commands and the agent's exec sessions run on macOS/Linux:
+ * $SHELL when it speaks sh syntax, else bash. A fish, nu, xonsh or elvish
+ * login shell (Discord: tangcuyu) parsed every command first and failed on
+ * valid bash; those users get bash (or sh where there is no bash), and
+ * terminal.shell still picks what their own terminal tabs run.
+ */
+export function getPosixShell(
+    env: NodeJS.ProcessEnv = process.env,
+    exists: (file: string) => boolean = fs.existsSync
+): string {
+    const sh = (env.SHELL || '').trim();
+    if (sh && POSIX_SHELLS.has(path.posix.basename(sh).replace(/^-/, ''))) return sh;
+    for (const p of ['/bin/bash', '/usr/bin/bash', '/usr/local/bin/bash', '/opt/homebrew/bin/bash']) {
+        if (exists(p)) return p;
+    }
+    return '/bin/sh';
 }
 
 /** settings terminal.shell: the program a new terminal tab runs, '' for the default. */

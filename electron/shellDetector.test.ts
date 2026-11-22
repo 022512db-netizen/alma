@@ -5,6 +5,7 @@ import {
     configureTerminalShell,
     configureWindowsShellPreference,
     getInteractiveShell,
+    getPosixShell,
     getShellInfo,
     getTerminalShell,
     getWindowsPowerShellPath,
@@ -130,5 +131,24 @@ describe('terminal.shell (getTerminalShell)', () => {
         expect(getTerminalShell()).toBe(process.execPath);
         configureTerminalShell('');
         expect(getTerminalShell()).toBe(getInteractiveShell());
+    });
+});
+
+describe('getPosixShell (tool commands on macOS/Linux)', () => {
+    const has = (files: string[]) => (f: string) => files.includes(f);
+    it('keeps a login shell that speaks sh syntax', () => {
+        expect(getPosixShell({ SHELL: '/bin/zsh' }, has([]))).toBe('/bin/zsh');
+        expect(getPosixShell({ SHELL: '/usr/bin/bash' }, has([]))).toBe('/usr/bin/bash');
+        expect(getPosixShell({ SHELL: '/bin/dash' }, has([]))).toBe('/bin/dash');
+    });
+    it('uses bash instead of fish, nu, xonsh or elvish (Discord: tangcuyu)', () => {
+        for (const sh of ['/usr/bin/fish', '/home/u/.cargo/bin/nu', '/usr/bin/xonsh', '/usr/bin/elvish', '/usr/bin/pwsh']) {
+            expect(getPosixShell({ SHELL: sh }, has(['/bin/bash']))).toBe('/bin/bash');
+        }
+        expect(getPosixShell({ SHELL: '/usr/bin/fish' }, has(['/usr/bin/bash']))).toBe('/usr/bin/bash');
+    });
+    it('falls back to sh when there is no bash, and to bash when SHELL is unset', () => {
+        expect(getPosixShell({ SHELL: '/usr/bin/fish' }, has([]))).toBe('/bin/sh');
+        expect(getPosixShell({}, has(['/bin/bash']))).toBe('/bin/bash');
     });
 });
