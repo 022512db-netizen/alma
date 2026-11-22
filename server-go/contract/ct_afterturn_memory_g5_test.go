@@ -215,7 +215,7 @@ func TestCtAfterTurnMemoryG5(t *testing.T) {
 			if g5cAfterTurnInGo() {
 				want = 1
 			}
-			if k := b27Count(t, from, "[turn-finish] thread "+tid+": ", "memory, suggestions, endResources run in Go"); k != want {
+			if k := b27Count(t, from, "[turn-finish] thread "+tid+": ", "memory, suggestions, endResources, skill run in Go"); k != want {
 				t.Errorf("turn %s: %d memory run(s) in Go, want %d", name, k, want)
 			}
 			if k := b27Count(t, from, "memory to Node ("); k != 0 {

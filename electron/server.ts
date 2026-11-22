@@ -18973,6 +18973,12 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                             case 'memory':
                                 this.runTurnMemory(threadId, messageId, buildEffectiveMessages(databaseService.getMessagesByThreadId(threadId)), '', null);
                                 return res.json({ ok: true });
+                            // G5c-4: a Go turn that passed Go's gate; Node checks it again.
+                            case 'skill':
+                                this.analyzeAndExtractSkill(threadId, messageId).catch(err => {
+                                    console.error('[SkillExtraction] Background skill extraction failed:', err);
+                                });
+                                return res.json({ ok: true });
                         }
                         return res.json({ ok: false });
                     }
@@ -27846,9 +27852,13 @@ ${memoryList}`;
 
         // === AUTO SKILL EXTRACTION: Analyze conversation for reusable patterns ===
         // Runs asynchronously after generation, similar to memory extraction
-        this.analyzeAndExtractSkill(threadId, postGenerationMessageId).catch(err => {
-            console.error('[SkillExtraction] Background skill extraction failed:', err);
-        });
+        // G5c-4: a Go turn runs its gate in Go (server-go/internal/afterturn/skill.go)
+        // and hands a passing turn back over after-turn-node 'skill'.
+        if (!afterTurnInGo('skill')) {
+            this.analyzeAndExtractSkill(threadId, postGenerationMessageId).catch(err => {
+                console.error('[SkillExtraction] Background skill extraction failed:', err);
+            });
+        }
 
         // Check if an error was captured during streaming but not thrown
         // This can happen when the stream ends normally but onError was called

@@ -104,7 +104,7 @@ func TestCtAfterTurnEndResourcesG5(t *testing.T) {
 	}
 	lines = append(lines, "stored: "+norm(stored.String))
 	if b24HasLog(t) {
-		needle := "suggestions, endResources run in Go"
+		needle := "suggestions, endResources, skill run in Go"
 		want := 0
 		if g5cAfterTurnInGo() {
 			want = 1

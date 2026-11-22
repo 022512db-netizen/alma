@@ -15,8 +15,9 @@
 // Steps: memory (summarizeAndStoreMemories, memories/extract.go, with its
 // always-written memoryExtracted metadata), suggestions
 // (generateSuggestionsWithToolModel, suggestions.go), endResources
-// (extractEndResources + mergeEndResources, endresources.go),
-// didReceive (the chat.message.didReceive plugin hook: offered only while
+// (extractEndResources + mergeEndResources, endresources.go), skill
+// (analyzeAndExtractSkill's gate, skill.go; a turn that passes it goes to
+// Node's own analysis), didReceive (the chat.message.didReceive plugin hook: offered only while
 // the enabled-plugin set is known to be empty, when no listener can exist
 // and Go has nothing to run; with any plugin enabled Node triggers it).
 //
@@ -47,6 +48,9 @@ const StepDidReceive = "didReceive"
 
 // StepMemory is finalizeTurn's memory extraction (runTurnMemory).
 const StepMemory = "memory"
+
+// StepSkill is finalizeTurn's analyzeAndExtractSkill (its gate in Go).
+const StepSkill = "skill"
 
 // Service runs the steps.
 type Service struct {
@@ -83,7 +87,7 @@ func (s *Service) Steps() []string {
 	if s.Memory != nil {
 		steps = append(steps, StepMemory)
 	}
-	return steps
+	return append(steps, StepSkill)
 }
 
 // Run starts the due steps of a finished turn in the background, as
@@ -98,6 +102,8 @@ func (s *Service) Run(threadID string, at *nodebridge.TurnAfterTurn, steps []str
 			go s.suggestions(threadID, messageID)
 		case StepEndResources:
 			go s.endResources(threadID, messageID)
+		case StepSkill:
+			go s.skill(threadID, messageID)
 		case StepDidReceive:
 			// No enabled plugin: pluginHooks.trigger had no handler to call.
 		default:

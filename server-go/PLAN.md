@@ -16651,7 +16651,8 @@ row Go could not index). Split as asked: G5a (title, index), G5b
   Electron), and a later step moves `mobilePush.notify` once Go holds the
   relay socket; the contract test sends to a fake relay endpoint only.
 - **G5c**: suggestions, end resources, the didReceive hook and memory
-  extraction are Go's now (below); skill extraction is still Node's.
+  extraction are Go's now, and skill extraction's gate (below); a turn
+  that passes the gate has its analysis run by Node.
 
 ### G5c: after-turn pipelines run by Go (2026-11-22, Node 73e2da51f)
 
@@ -16735,8 +16736,32 @@ messages, odd metadata/usage shapes.
   TestCtTurnUserSave now skips a `message_updated` carrying
   `memoryExtracted`: the earlier turn's memory stamp, which in Go lands
   after the thread goes idle (as turnFinalizeMemory / c8Racy mask it).
-- **G5c-4 skill extraction: not ported.** analyzeAndExtractSkill stays in
-  Node's finalizeTurn.
+- **G5c-4 skill extraction** (`afterturn/skill.go`, from Node's analyzeAndExtractSkill at f3f254471):
+  step `skill`, offered last, so a Go turn logs `memory, suggestions,
+  endResources, skill run in Go`. Go runs analyzeAndExtractSkill's gate as
+  Node does: getSkillExtractionSettings (`enabled ?? true`, `minToolCalls
+  ?? 5`, unparseable settings → defaults), the incognito check, the
+  thread's cumulative `'tool-invocation'` parts, and the dedup against the
+  largest `skillExtractionToolCallCount` of an analyzed row, with Node's
+  log lines and `String(n)` numbers. A skipped turn only logs, which is
+  nearly every turn: AI SDK 5 tool parts are `tool-<name>`, so the count
+  stays at 0. A turn that passes, or one with a row or setting Go cannot
+  read as Node does, goes to Node's own analyzeAndExtractSkill over
+  `after-turn-node` `skill` (log `skill to Node (analysis)`). Node checks
+  the gate again and runs the analysis, because its prompt lists
+  skillsManager's cached skills and a save refreshes that cache, which
+  Go's skills routes keep apart. Golden `afterturn-skill-g5.golden.txt`:
+  a gate run with default settings (skip log, no request), then a pass
+  run with `minToolCalls: 0` (the analysis user prompt, the two
+  `skill_extraction_progress` frames, the stored analyzed metadata). The
+  system prompt is left out because it lists whatever skills earlier
+  tests installed. Bridge trace (TestCtAfterTurn* / TitleCompletionG5 /
+  Memor* / TurnAnalyses, WSL): kill switch 55 `go_call`s, go mode 44;
+  11 turns `... skill run in Go`, 10 gate skips, 1 `skill to Node` and 1
+  analysis in every mode. Wide set (WSL): go ×3 99/99, 1271/1269/1269
+  `go_call`s, 314-315 turns `... skill run in Go`, 313-314 gate skips, 1
+  `skill to Node` each; kill switch 1486 `go_call`s, owner and go-proxy 0;
+  no DISAGREES, no `written by Node`.
 - Known Node bug (recorded, not fixed): the retry check treats any
   HTTP-status-like number in an error message as retryable.
 - Bridge trace (`ALMA_GO_BRIDGE_TRACE=1`, the three G5c tests

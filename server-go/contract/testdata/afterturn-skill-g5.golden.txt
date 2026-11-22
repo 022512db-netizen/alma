@@ -1,0 +1,7 @@
+gate requests: 0
+gate stored: 
+pass requests: 1
+pass request: POST /v1/responses The following conversation involved 0 tool calls. Analyze whether it contains a reusable workflow worth extracting as a skill.\n\n## Conversation:\n\n## Recent Conversation (2 messages)\n\n**User:** run the steps for TAG\n\n**Assistant:** Done TAG\n\nRespond with JSON only.
+pass progress: {"message":"Analyzing conversation for reusable patterns...","messageId":"MID","stage":"analyzing","threadId":"TID"}
+pass progress: {"message":"No reusable patterns found","messageId":"MID","stage":"skipped","threadId":"TID"}
+pass stored: 1|<ts>|0
