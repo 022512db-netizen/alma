@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createParser } from 'eventsource-parser';
-import { ALMA_ACTIVITY_KEY_HEADER, addSSEActivityListener, createOpenAIStreamFixTransform, isNonObjectDataLine, wrapFetchWithOpenAIStreamFix } from './network';
+import { ALMA_ACTIVITY_KEY_HEADER, addSSEActivityListener, createOpenAIStreamFixTransform, isKeepaliveSSELine, isNonObjectDataLine, wrapFetchWithOpenAIStreamFix } from './network';
 
 async function runTransform(input: string): Promise<string> {
     const encoder = new TextEncoder();
@@ -96,6 +96,36 @@ describe('SSE activity keepalive is scoped to its own generation', () => {
             expect(b).toBeGreaterThan(0);
         } finally {
             offB();
+        }
+    });
+});
+
+describe('gateway keepalives are not activity', () => {
+    it('tells keepalive lines from output', () => {
+        expect(isKeepaliveSSELine(': keepalive')).toBe(true);
+        expect(isKeepaliveSSELine('event: ping')).toBe(true);
+        expect(isKeepaliveSSELine('data: {"type":"ping"}')).toBe(true);
+        expect(isKeepaliveSSELine('event: response.in_progress')).toBe(true);
+        expect(isKeepaliveSSELine('data: {"type":"response.in_progress","response":{"id":"r","status":"in_progress","output":[{"type":"message"}]}}')).toBe(true);
+        expect(isKeepaliveSSELine('data: {"type":"response.output_text.delta","delta":"hi"}')).toBe(false);
+        expect(isKeepaliveSSELine('event: response.reasoning_summary_text.delta')).toBe(false);
+        expect(isKeepaliveSSELine('data: {"choices":[{"delta":{"content":"\\"type\\":\\"ping\\""}}]}')).toBe(false);
+        expect(isKeepaliveSSELine('data: [DONE]')).toBe(false);
+    });
+
+    it('a stream of only keepalives (upstream hung behind Magpie) wakes no watchdog', async () => {
+        let calls = 0;
+        const off = addSSEActivityListener('hung-turn', () => calls++);
+        const body =
+            'event: response.created\ndata: {"type":"response.created","response":{}}\n\n' +
+            ': keepalive\n\n'.repeat(3) +
+            'event: response.in_progress\ndata: {"type":"response.in_progress","response":{}}\n\n'.repeat(3);
+        try {
+            const fetchFn = wrapFetchWithOpenAIStreamFix((async () => new Response(body, { headers: { 'content-type': 'text/event-stream' } })) as typeof fetch);
+            await (await fetchFn('https://example.test/v1/responses', { headers: { [ALMA_ACTIVITY_KEY_HEADER]: 'hung-turn' } })).text();
+            expect(calls).toBe(0);
+        } finally {
+            off();
         }
     });
 });

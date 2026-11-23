@@ -1540,6 +1540,30 @@ export function isNonObjectDataLine(line: string): boolean {
     }
 }
 
+/** Event types that only say the connection is open, never that the model produced anything. */
+const KEEPALIVE_SSE_TYPES = new Set(['ping', 'keepalive', 'keep-alive', 'heartbeat', 'response.created', 'response.in_progress']);
+const KEEPALIVE_TYPE_RE = /"type"\s*:\s*"(?:ping|keepalive|keep-alive|heartbeat|response\.created|response\.in_progress)"/;
+
+/**
+ * An SSE line that carries no model output: a comment (`: keepalive`, the
+ * OpenAI-compatible keepalive), or the `event:`/`data:` line of a ping
+ * (Anthropic's `ping`, the Responses API's repeated `response.in_progress`).
+ */
+export function isKeepaliveSSELine(line: string): boolean {
+    if (line.startsWith(':')) return true;
+    if (line.startsWith('event:')) return KEEPALIVE_SSE_TYPES.has(line.slice(6).trim());
+    if (!line.startsWith('data:')) return false;
+    const dataStr = line.slice(5).trim();
+    // Cheap prefilter: every Responses delta has a "type", so parse only lines that name a keepalive one.
+    if (!dataStr.startsWith('{') || !KEEPALIVE_TYPE_RE.test(dataStr)) return false;
+    try {
+        const data = JSON.parse(dataStr) as { type?: unknown };
+        return typeof data.type === 'string' && KEEPALIVE_SSE_TYPES.has(data.type);
+    } catch {
+        return false;
+    }
+}
+
 export function createOpenAIStreamFixTransform(activityKey?: string): TransformStream<Uint8Array, Uint8Array> {
     let buffer = '';
     const decoder = new TextDecoder();
@@ -1555,8 +1579,11 @@ export function createOpenAIStreamFixTransform(activityKey?: string): TransformS
                 if (line.length > 0) {
                     emitSSEDebug(line, 'api');
                     // Notify that SSE data is flowing — keeps inactivity timer alive
-                    // even when readUIMessageStream isn't yielding UIMessage updates
-                    if (activityKey) notifySSEActivity(activityKey);
+                    // even when readUIMessageStream isn't yielding UIMessage updates.
+                    // A gateway's keepalive is not data: Magpie sends one every
+                    // few seconds while its upstream is quiet, so counting it kept
+                    // a turn whose upstream had hung "thinking" for hours.
+                    if (activityKey && !isKeepaliveSSELine(line)) notifySSEActivity(activityKey);
                 }
 
                 if (isNonObjectDataLine(line)) {
