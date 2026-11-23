@@ -94,6 +94,7 @@ const (
 type palThreadResult struct {
 	id, title, snippet string
 	matches            int
+	project            string // threadProject, filled in when the row is built
 }
 
 // palRow is one cmdk item.
@@ -649,6 +650,7 @@ func (a *App) paletteGroupsBuild(retro bool) []palGroup {
 		var rows []palRow
 		for i := range s.results {
 			r := &s.results[i]
+			r.project = a.threadProject(r.id)
 			rows = append(rows, palRow{value: "thread:" + r.id, kind: palThread, thread: r})
 		}
 		add(tx.threads, rows)
@@ -1143,6 +1145,12 @@ func (a *App) paletteRow(c *ui.Context, p *theme.Palette, r palRow, selected boo
 					ui.Text(c, oneLine(t.snippet)).TextAlign(ui.Start).FontSize(textXs).LineHeight(lhXs).TextColor(muted).MaxLines(1).Ellipsis("…")
 				}
 			})
+			if t.project != "" {
+				ui.Row(c).Shrink(0).MaxWidth(140).Gap(3.25).AlignItems(ui.Center).Children(func() {
+					ui.Icon(c, apIFolder).Size(11.375, 11.375).TextColor(muted.Alpha(0.7)).Shrink(0)
+					ui.Text(c, t.project).FontSize(textXs).LineHeight(lhXs).TextColor(muted).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+				})
+			}
 			if t.matches > 0 {
 				ui.Textf(c, "%d matches", t.matches).FontSize(10).LineHeight(1.0 / 0.7).TextColor(muted.Alpha(0.6)).Shrink(0)
 			}

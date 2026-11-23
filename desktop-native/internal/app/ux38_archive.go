@@ -209,6 +209,10 @@ func (a *App) ux38Row(c *ui.Context, p *theme.Palette, t *api.Thread) {
 	back, del := false, false
 	r.Children(func() {
 		ui.Text(c, title).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").TextAlign(ui.Start).Grow(1).MinWidth(0)
+		// The project it was filed under (Discord: Lifesign).
+		if pj := a.threadProject(id); pj != "" {
+			ui.Text(c, pj).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Shrink(1).MaxWidth(120)
+		}
 		lbl := i18n.T("sidebar.archive.unarchive", "Unarchive")
 		w := ui.ButtonBase(c.Key("unarchive")).Shrink(0).Padding(1.625, 6.5).Radius(999).Label(lbl)
 		if w.Hovered() {
