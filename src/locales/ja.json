@@ -5713,7 +5713,8 @@
             "uploading": "{{name}} をアップロード中…",
             "send": "送信",
             "showKeys": "キーを表示",
-            "hideKeys": "キーを隠す"
+            "hideKeys": "キーを隠す",
+            "rightClickToApp": "右クリックをプログラムに送る"
         },
         "subagent": {
             "title": "サブエージェント",

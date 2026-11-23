@@ -1,7 +1,7 @@
 // A pane's screen as a terminal: what each key press sends.
 
 import { describe, expect, it } from 'vitest';
-import { pageKeyScrollsView, pastedText, terminalInput, wheelGoesToApp, wheelInput } from './terminalKeys';
+import { mouseFrom, mouseInput, pageKeyScrollsView, pastedText, terminalInput, wheelGoesToApp, wheelInput } from './terminalKeys';
 
 const press = (key: string, code = '', mods: Partial<Record<'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey', boolean>> = {}) =>
     terminalInput({ key, code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...mods });
@@ -125,5 +125,31 @@ describe('pageKeyScrollsView', () => {
         expect(pageKeyScrollsView(key('PageDown', { altKey: true, shiftKey: true }), shell, false)).toBeNull();
         expect(pageKeyScrollsView(key('PageUp', { metaKey: true }), shell, false)).toBeNull();
         expect(pageKeyScrollsView(key('ArrowUp', { shiftKey: true }), shell, true)).toBeNull();
+    });
+});
+
+describe('mouse reports to an app that asked for them', () => {
+    const sgr = { tracking: 'drag', sgr: true } as const;
+    it('a click is a press and a release at the cell, in SGR', () => {
+        expect(mouseInput(sgr, 'press', 0, 12, 3)).toBe('\x1b[<0;12;3M');
+        expect(mouseInput(sgr, 'release', 0, 12, 3)).toBe('\x1b[<0;12;3m');
+        expect(mouseInput(sgr, 'press', 2, 1, 1, { ctrl: true })).toBe('\x1b[<18;1;1M');
+    });
+    it('a drag is motion with the button held (gitpane moves its divider so)', () => {
+        expect(mouseInput(sgr, 'move', 0, 40, 5)).toBe('\x1b[<32;40;5M');
+        expect(mouseInput(sgr, 'move', null, 40, 5)).toBe('');
+        expect(mouseInput({ tracking: 'press', sgr: true }, 'move', 0, 40, 5)).toBe('');
+        expect(mouseInput({ tracking: 'any', sgr: true }, 'move', null, 40, 5)).toBe('\x1b[<35;40;5M');
+    });
+    it("without 1006 it is xterm's legacy bytes, released as button 3", () => {
+        const legacy = { tracking: 'press', sgr: false } as const;
+        expect(mouseInput(legacy, 'press', 0, 1, 1)).toBe('\x1b[M !!');
+        expect(mouseInput(legacy, 'release', 0, 1, 1)).toBe('\x1b[M#!!');
+        expect(mouseInput(legacy, 'press', 0, 300, 1)).toBe('');
+    });
+    it('reads what the pane says, and nothing else', () => {
+        expect(mouseFrom({ tracking: 'drag', sgr: true })).toEqual({ tracking: 'drag', sgr: true });
+        expect(mouseFrom({ tracking: 'nope' })).toBeNull();
+        expect(mouseFrom(undefined)).toBeNull();
     });
 });

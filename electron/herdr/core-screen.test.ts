@@ -108,3 +108,19 @@ describe('renderRepaintScreen', () => {
         expect(renderRepaintScreen(claude.repaint, claude.cols, claude.rows).cursor).toEqual({ row: 87, col: 1, visible: false });
     });
 });
+
+describe('the mouse reports a redraw turns on', () => {
+    it('reads the tracking mode and the SGR encoding', () => {
+        expect(renderRepaintScreen('\x1b[?1002h\x1b[?1006hhi', 20, 3).mouse).toEqual({ tracking: 'drag', sgr: true });
+        expect(renderRepaintScreen('\x1b[?1000;1006h', 20, 3).mouse).toEqual({ tracking: 'press', sgr: true });
+        expect(renderRepaintScreen('\x1b[?1003h', 20, 3).mouse).toEqual({ tracking: 'any', sgr: false });
+    });
+    it('a redraw that turns them off first, then on, leaves them on; off is off', () => {
+        expect(renderRepaintScreen('\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1002h', 20, 3).mouse?.tracking).toBe('drag');
+        expect(renderRepaintScreen('\x1b[?1002h\x1b[?1002l', 20, 3).mouse).toBeNull();
+        expect(renderRepaintScreen('plain', 20, 3).mouse).toBeNull();
+    });
+    it('the cursor is still read from a list of modes', () => {
+        expect(renderRepaintScreen('\x1b[?25;1000l', 20, 3).cursor?.visible).toBe(false);
+    });
+});

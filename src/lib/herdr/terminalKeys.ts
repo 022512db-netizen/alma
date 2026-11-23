@@ -136,3 +136,43 @@ export function wheelInput(notches: number): string {
     const one = notches < 0 ? '\x1b[<64;1;1M' : '\x1b[<65;1;1M';
     return one.repeat(Math.min(Math.abs(Math.trunc(notches)), 10));
 }
+
+/** The mouse reports an app asked for, as the pane's herdr reads them off its screen. */
+export interface TerminalMouse {
+    /** `press`: clicks only; `drag`: motion too while a button is down; `any`: all motion. */
+    tracking: 'press' | 'drag' | 'any';
+    /** Reports in SGR encoding (1006), else xterm's legacy bytes. */
+    sgr: boolean;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function mouseFrom(v: any): TerminalMouse | null {
+    if (!v || (v.tracking !== 'press' && v.tracking !== 'drag' && v.tracking !== 'any')) return null;
+    return { tracking: v.tracking, sgr: v.sgr === true };
+}
+
+/**
+ * One mouse report, as a terminal sends it to an app that tracks the mouse:
+ * `button` 0 left, 1 middle, 2 right (null for motion with none held), at
+ * the 1-based cell `col`, `row`. Empty when the app didn't ask for that
+ * kind of event, or the cell is past what the legacy encoding can carry.
+ */
+export function mouseInput(
+    mouse: TerminalMouse,
+    event: 'press' | 'release' | 'move',
+    button: 0 | 1 | 2 | null,
+    col: number,
+    row: number,
+    mods: { shift?: boolean; alt?: boolean; ctrl?: boolean } = {}
+): string {
+    if (event === 'move' && (mouse.tracking === 'press' || (mouse.tracking === 'drag' && button === null))) return '';
+    const x = Math.max(1, Math.trunc(col));
+    const y = Math.max(1, Math.trunc(row));
+    let code = event === 'move' ? (button ?? 3) + 32 : event === 'release' && !mouse.sgr ? 3 : (button ?? 0);
+    if (mods.shift) code += 4;
+    if (mods.alt) code += 8;
+    if (mods.ctrl) code += 16;
+    if (mouse.sgr) return `\x1b[<${code};${x};${y}${event === 'release' ? 'm' : 'M'}`;
+    if (x > 223 || y > 223) return '';
+    return `\x1b[M${String.fromCharCode(32 + code, 32 + x, 32 + y)}`;
+}

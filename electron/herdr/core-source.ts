@@ -1353,7 +1353,15 @@ export class HerdrCoreSource {
                     // Older cores read text only; the colors are in what an attach draws.
                     const screen = await this.client.observe(pane, lines, timeoutMs);
                     const drawn = renderRepaintScreen(screen.data, screen.cols, lines ? undefined : screen.rows);
-                    return { read: { pane_id: params.pane_id, text: drawn.text, ...(wantsCursor && drawn.cursor ? { cursor: drawn.cursor } : {}) } };
+                    return {
+                        read: {
+                            pane_id: params.pane_id,
+                            text: drawn.text,
+                            ...(wantsCursor && drawn.cursor ? { cursor: drawn.cursor } : {}),
+                            // The mouse reports the app asked for, so a viewer can send it clicks and drags.
+                            ...(wantsCursor && drawn.mouse ? { mouse: drawn.mouse } : {}),
+                        },
+                    };
                 }
                 const r = (await this.client.call('terminal.read', { terminal: pane, lines }, timeoutMs)) as { text?: string };
                 return { read: { pane_id: params.pane_id, text: r?.text ?? '' } };

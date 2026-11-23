@@ -10,7 +10,27 @@ import { useI18n } from '@/hooks/useI18n';
 import { cn } from '@/lib/utils';
 import type { AgentsStore } from '@/lib/herdr/agentsStore';
 import { findPane, type HerdrPane } from '@/lib/herdr/models';
-import { pageKeyScrollsView, pastedText, terminalInput, WHEEL_NOTCH_PX, wheelGoesToApp, wheelInput, type TerminalInput } from '@/lib/herdr/terminalKeys';
+import {
+    mouseFrom,
+    mouseInput,
+    pageKeyScrollsView,
+    pastedText,
+    terminalInput,
+    WHEEL_NOTCH_PX,
+    wheelGoesToApp,
+    wheelInput,
+    type TerminalInput,
+    type TerminalMouse,
+} from '@/lib/herdr/terminalKeys';
+import {
+    ContextMenu,
+    ContextMenuCheckboxItem,
+    ContextMenuContent,
+    ContextMenuItem,
+    ContextMenuSeparator,
+    ContextMenuTrigger,
+} from '@/components/ui/context-menu';
+import { readTextFromClipboard, writeTextToClipboard } from '@/lib/clipboard';
 import { focusUnlessTyping, usePaneFocusRequest } from './paneFocus';
 import {
     ansiLines,
@@ -52,9 +72,13 @@ export interface ScreenState {
     widest: number;
     /** Where the terminal's cursor is, when the pane's herdr says. */
     cursor: TerminalCursor | null;
+    /** The mouse reports the app asked for, when the pane's herdr says. */
+    mouse: TerminalMouse | null;
 }
 
-const EMPTY: ScreenState = { text: '', cols: null, rows: null, widest: 0, cursor: null };
+const EMPTY: ScreenState = { text: '', cols: null, rows: null, widest: 0, cursor: null, mouse: null };
+
+const sameMouse = (a: TerminalMouse | null, b: TerminalMouse | null) => a === b || (!!a && !!b && a.tracking === b.tracking && a.sgr === b.sgr);
 
 const sameCursor = (a: TerminalCursor | null, b: TerminalCursor | null) =>
     a === b || (!!a && !!b && a.row === b.row && a.col === b.col && a.visible === b.visible);
@@ -75,13 +99,15 @@ export function useScreenFeed(store: AgentsStore, paneID: string): ScreenState &
         const signal = abort.signal;
         setState(EMPTY);
 
-        const apply = (patch: { raw?: string; cols?: number | null; rows?: number | null; cursor?: unknown }) =>
+        const apply = (patch: { raw?: string; cols?: number | null; rows?: number | null; cursor?: unknown; mouse?: unknown }) =>
             setState(prev => {
                 let next = prev;
                 if (patch.raw !== undefined) {
                     // A read without one says nothing about it: an older herdr's.
                     const cursor = cursorFrom(patch.cursor);
                     if (!sameCursor(cursor, prev.cursor)) next = { ...next, cursor };
+                    const mouse = mouseFrom(patch.mouse);
+                    if (!sameMouse(mouse, prev.mouse)) next = { ...next, mouse };
                 }
                 if (typeof patch.cols === 'number' && patch.cols !== prev.cols) next = { ...next, cols: patch.cols };
                 if (typeof patch.rows === 'number' && patch.rows !== prev.rows) next = { ...next, rows: patch.rows };
@@ -109,7 +135,7 @@ export function useScreenFeed(store: AgentsStore, paneID: string): ScreenState &
             }
             try {
                 const res = await store.rpc('pane.read', { pane_id: paneID, source: 'visible', format: 'ansi', cursor: true });
-                if (typeof res?.read?.text === 'string') apply({ raw: res.read.text, cursor: res.read.cursor });
+                if (typeof res?.read?.text === 'string') apply({ raw: res.read.text, cursor: res.read.cursor, mouse: res.read.mouse });
             } catch {
                 /* tried again shortly */
             }
@@ -148,7 +174,7 @@ export function useScreenFeed(store: AgentsStore, paneID: string): ScreenState &
                         const n = typeof j.seq === 'number' ? j.seq : seq + 1;
                         if (n <= seq) return;
                         seq = n;
-                        apply({ cols: j.cols, rows: j.rows, raw: j.read?.text ?? '', cursor: j.cursor ?? j.read?.cursor });
+                        apply({ cols: j.cols, rows: j.rows, raw: j.read?.text ?? '', cursor: j.cursor ?? j.read?.cursor, mouse: j.read?.mouse });
                     } else if (j?.type === 'closed') {
                         end('gone');
                     }
@@ -368,6 +394,8 @@ const MODE_KEY = 'alma.herdr.screen.width';
 /** As much as the composer sends. */
 const MAX_FILE = 30_000_000;
 const SIZE_KEY = 'alma.herdr.screen.fontSize';
+/** Whether a right-click goes to an app that takes the mouse, as herdr's "Send right-clicks to pane". */
+const RIGHT_CLICK_KEY = 'alma.herdr.screen.rightClickToApp';
 
 function stored<T>(key: string, fallback: T, valid: (v: any) => boolean): T {
     try {
@@ -679,6 +707,65 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
         input.current?.focus({ preventScroll: true });
     };
 
+    const [rightToApp, setRightToApp] = useState<boolean>(() => stored(RIGHT_CLICK_KEY, false, v => typeof v === 'boolean'));
+    /**
+     * The app takes clicks and drags (gitpane's divider, a TUI's buttons) when
+     * it asked for mouse reports and the view shows its screen cell for cell:
+     * not history, not rewrapped to the window. Shift or Option held selects
+     * text instead, as in Terminal.app and iTerm2.
+     */
+    const appMouse = history === null && !(mode === 'reflow' && windowColumns < columns) ? feed.mouse : null;
+    const takesMouse = (e: { shiftKey: boolean; altKey: boolean }) => !!appMouse && !e.shiftKey && !e.altKey;
+    /** The 1-based cell under a point of the screen, or null off it. */
+    const cellAt = (x: number, y: number): { col: number; row: number } | null => {
+        const text = scroller.current?.querySelector('[data-terminal-text]');
+        if (!text) return null;
+        const r = text.getBoundingClientRect();
+        const width = shownSize * cell;
+        if (width <= 0 || line <= 0) return null;
+        const col = Math.floor((x - r.left) / width) + 1;
+        const row = Math.floor((y - r.top) / line) + 1;
+        if (col < 1 || row < 1) return null;
+        return { col: Math.min(col, columns), row: feed.rows ? Math.min(row, feed.rows) : row };
+    };
+    const mods = (e: { shiftKey: boolean; altKey: boolean; ctrlKey: boolean }) => ({ shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey });
+    /** The cell the last report was for, so a motion within one cell sends nothing. */
+    const lastMouseCell = useRef('');
+    const sendMouse = (event: 'press' | 'release' | 'move', button: 0 | 1 | 2 | null, e: MouseEvent | React.MouseEvent) => {
+        if (!appMouse) return;
+        const at = cellAt(e.clientX, e.clientY);
+        if (!at) return;
+        const key = `${at.col},${at.row}`;
+        if (event === 'move' && key === lastMouseCell.current) return;
+        lastMouseCell.current = key;
+        const bytes = mouseInput(appMouse, event, button, at.col, at.row, mods(e));
+        if (bytes) send({ text: bytes });
+    };
+    const onMouseDown = (e: React.MouseEvent) => {
+        const button = e.button === 0 ? 0 : e.button === 1 ? 1 : e.button === 2 ? 2 : null;
+        if (button === null || !takesMouse(e) || (button === 2 && !rightToApp)) return;
+        // Not a text selection: the app draws what a click or drag does.
+        e.preventDefault();
+        input.current?.focus({ preventScroll: true });
+        lastMouseCell.current = '';
+        sendMouse('press', button, e);
+        const move = (ev: MouseEvent) => sendMouse('move', button, ev);
+        const up = (ev: MouseEvent) => {
+            if (ev.button !== e.button) return;
+            window.removeEventListener('mousemove', move);
+            window.removeEventListener('mouseup', up, true);
+            lastMouseCell.current = '';
+            sendMouse('release', button, ev);
+        };
+        window.addEventListener('mousemove', move);
+        window.addEventListener('mouseup', up, true);
+    };
+    const selectionText = () => {
+        const sel = window.getSelection();
+        return sel && !sel.isCollapsed && scroller.current?.contains(sel.anchorNode) ? sel.toString() : '';
+    };
+    const [menuCopy, setMenuCopy] = useState('');
+
     const MODES: { mode: WidthMode; icon: typeof WrapText; label: string }[] = [
         { mode: 'reflow', icon: WrapText, label: t('herdr.screen.reflow') },
         { mode: 'original', icon: ArrowLeftRight, label: t('herdr.screen.original') },
@@ -702,50 +789,100 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
             <span ref={probe} aria-hidden className="pointer-events-none invisible absolute whitespace-pre" style={{ fontSize, fontFamily: face.fontFamily }}>
                 0000000000
             </span>
-            <div
-                ref={scroller}
-                onMouseUp={focusUnlessSelecting}
-                onScroll={e => {
-                    const el = e.currentTarget;
-                    const last = lastScroll.current;
-                    lastScroll.current = { top: el.scrollTop, height: el.scrollHeight };
-                    const byUser = el.scrollHeight === last.height;
-                    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-                    // A redraw can bring the view nearer the bottom, never take it away from it.
-                    pinned.current = byUser ? nearBottom : pinned.current || nearBottom;
-                    if (byUser && el.scrollTop <= 0 && el.scrollTop < last.top) loadHistory();
-                }}
-                onWheel={e => {
-                    const el = e.currentTarget;
-                    const atTop = el.scrollTop <= 0;
-                    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 2;
-                    if (wheelGoesToApp(pane) && history === null) {
-                        // Past the view's own edge the wheel scrolls the app, as in herdr's window.
-                        if (!(e.deltaY < 0 ? atTop : e.deltaY > 0 && atBottom)) return;
-                        const px = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * el.clientHeight : e.deltaY;
-                        wheelRest.current += px;
-                        const notches = Math.trunc(wheelRest.current / WHEEL_NOTCH_PX);
-                        if (notches === 0) return;
-                        wheelRest.current -= notches * WHEEL_NOTCH_PX;
-                        send({ text: wheelInput(notches) });
-                        return;
-                    }
-                    // A screen that fits never scrolls, so ask on the wheel too.
-                    if (e.deltaY < 0 && atTop) loadHistory();
-                    // Scrolling on past the end goes back to the live screen.
-                    else if (e.deltaY > 0 && history !== null && atBottom) setHistory(null);
-                }}
-                // A stable gutter: a scrollbar coming and going would change the width, so the
-                // reflow, so the height, so the scrollbar again, redrawing the screen in a loop.
-                style={{ scrollbarGutter: 'stable', background: paint?.background, color: paint?.color }}
-                className={cn('min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-4', mode === 'original' ? 'overflow-x-auto' : 'overflow-x-hidden')}
-            >
-                {shown ? (
-                    <TerminalText raw={raw} fontSize={shownSize} fontFamily={face.fontFamily} cursor={focused ? 'block' : 'outline'} blink={face.cursorBlink} />
-                ) : (
-                    <div className="pt-10 text-center text-[12.5px] text-muted-foreground">{t('herdr.screen.loading')}</div>
-                )}
-            </div>
+            <ContextMenu>
+                <ContextMenuTrigger asChild>
+                    <div
+                        ref={scroller}
+                        onMouseUp={focusUnlessSelecting}
+                        onMouseDown={onMouseDown}
+                        onMouseMove={e => {
+                            // An app that tracks all motion (a hover) hears it with no button held as well.
+                            if (appMouse?.tracking === 'any' && e.buttons === 0 && takesMouse(e)) sendMouse('move', null, e);
+                        }}
+                        onContextMenu={e => {
+                            // The press went to the app; no menu over it.
+                            if (rightToApp && takesMouse(e)) {
+                                e.preventDefault();
+                                return;
+                            }
+                            setMenuCopy(selectionText());
+                        }}
+                        onScroll={e => {
+                            const el = e.currentTarget;
+                            const last = lastScroll.current;
+                            lastScroll.current = { top: el.scrollTop, height: el.scrollHeight };
+                            const byUser = el.scrollHeight === last.height;
+                            const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+                            // A redraw can bring the view nearer the bottom, never take it away from it.
+                            pinned.current = byUser ? nearBottom : pinned.current || nearBottom;
+                            if (byUser && el.scrollTop <= 0 && el.scrollTop < last.top) loadHistory();
+                        }}
+                        onWheel={e => {
+                            const el = e.currentTarget;
+                            const atTop = el.scrollTop <= 0;
+                            const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 2;
+                            if (wheelGoesToApp(pane) && history === null) {
+                                // Past the view's own edge the wheel scrolls the app, as in herdr's window.
+                                if (!(e.deltaY < 0 ? atTop : e.deltaY > 0 && atBottom)) return;
+                                const px = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * el.clientHeight : e.deltaY;
+                                wheelRest.current += px;
+                                const notches = Math.trunc(wheelRest.current / WHEEL_NOTCH_PX);
+                                if (notches === 0) return;
+                                wheelRest.current -= notches * WHEEL_NOTCH_PX;
+                                send({ text: wheelInput(notches) });
+                                return;
+                            }
+                            // A screen that fits never scrolls, so ask on the wheel too.
+                            if (e.deltaY < 0 && atTop) loadHistory();
+                            // Scrolling on past the end goes back to the live screen.
+                            else if (e.deltaY > 0 && history !== null && atBottom) setHistory(null);
+                        }}
+                        // A stable gutter: a scrollbar coming and going would change the width, so the
+                        // reflow, so the height, so the scrollbar again, redrawing the screen in a loop.
+                        style={{ scrollbarGutter: 'stable', background: paint?.background, color: paint?.color }}
+                        className={cn('min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-4', mode === 'original' ? 'overflow-x-auto' : 'overflow-x-hidden')}
+                    >
+                        {shown ? (
+                            <TerminalText
+                                raw={raw}
+                                fontSize={shownSize}
+                                fontFamily={face.fontFamily}
+                                cursor={focused ? 'block' : 'outline'}
+                                blink={face.cursorBlink}
+                            />
+                        ) : (
+                            <div className="pt-10 text-center text-[12.5px] text-muted-foreground">{t('herdr.screen.loading')}</div>
+                        )}
+                    </div>
+                </ContextMenuTrigger>
+                <ContextMenuContent className="w-56">
+                    <ContextMenuItem className="focus:bg-muted focus:text-foreground" disabled={!menuCopy} onSelect={() => void writeTextToClipboard(menuCopy)}>
+                        {t('herdr.screen.copy')}
+                    </ContextMenuItem>
+                    <ContextMenuItem
+                        className="focus:bg-muted focus:text-foreground"
+                        onSelect={() =>
+                            void readTextFromClipboard().then(text => {
+                                if (text) send({ text: pastedText(text) });
+                                input.current?.focus({ preventScroll: true });
+                            })
+                        }
+                    >
+                        {t('herdr.screen.paste')}
+                    </ContextMenuItem>
+                    <ContextMenuSeparator />
+                    <ContextMenuCheckboxItem
+                        className="focus:bg-muted focus:text-foreground"
+                        checked={rightToApp}
+                        onCheckedChange={on => {
+                            setRightToApp(on);
+                            store_(RIGHT_CLICK_KEY, on);
+                        }}
+                    >
+                        {t('herdr.screen.rightClickToApp')}
+                    </ContextMenuCheckboxItem>
+                </ContextMenuContent>
+            </ContextMenu>
 
             <div className="absolute top-2.5 right-4 flex items-center gap-1 rounded-full border border-border/70 bg-background/90 p-0.5 shadow-sm backdrop-blur">
                 <Button

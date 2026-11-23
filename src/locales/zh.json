@@ -5829,7 +5829,8 @@
             "uploading": "正在上传 {{name}}…",
             "send": "发送",
             "showKeys": "显示按键",
-            "hideKeys": "隐藏按键"
+            "hideKeys": "隐藏按键",
+            "rightClickToApp": "右键发送给程序"
         },
         "subagent": {
             "title": "子 Agent",

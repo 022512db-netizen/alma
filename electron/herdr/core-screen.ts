@@ -70,6 +70,16 @@ function isColorValue(codes: string[], i: number): boolean {
     return false;
 }
 
+/**
+ * The mouse reports the program asked for (DECSET 9/1000/1002/1003, encoded
+ * per 1006): `press` reports clicks, `drag` motion with a button held too,
+ * `any` all motion.
+ */
+export interface RepaintMouse {
+    tracking: 'press' | 'drag' | 'any';
+    sgr: boolean;
+}
+
 /** Where the cursor is left, rows from the top of what is returned. */
 export interface RepaintCursor {
     row: number;
@@ -87,8 +97,10 @@ export function renderRepaint(data: string, cols: number, rows?: number): string
 }
 
 /** `renderRepaint`, and where the bytes leave the cursor (null when that row was cut off). */
-export function renderRepaintScreen(data: string, cols: number, rows?: number): { text: string; cursor: RepaintCursor | null } {
+export function renderRepaintScreen(data: string, cols: number, rows?: number): { text: string; cursor: RepaintCursor | null; mouse: RepaintMouse | null } {
     const width = Math.max(1, cols);
+    let tracking: RepaintMouse['tracking'] | null = null;
+    let sgrMouse = false;
     // A repaint opens with a soft reset (`CSI ! p`), which shows the cursor; `CSI ? 25 l` hides it.
     let visible = true;
     let saved: { r: number; c: number } | null = null;
@@ -148,8 +160,16 @@ export function renderRepaintScreen(data: string, cols: number, rows?: number): 
                     visible = true;
                     continue;
                 }
-                if (body.startsWith('?') && (final === 'h' || final === 'l') && body.slice(1).split(';').includes('25')) {
-                    visible = final === 'h';
+                if (body.startsWith('?') && (final === 'h' || final === 'l')) {
+                    const on = final === 'h';
+                    for (const mode of body.slice(1).split(';')) {
+                        if (mode === '25') visible = on;
+                        else if (mode === '1006') sgrMouse = on;
+                        else {
+                            const kind = MOUSE_MODES[mode];
+                            if (kind) tracking = on ? kind : tracking === kind ? null : tracking;
+                        }
+                    }
                     continue;
                 }
                 if (body === '' && (final === 's' || final === 'u')) {
@@ -302,5 +322,7 @@ export function renderRepaintScreen(data: string, cols: number, rows?: number): 
     }
     const cursorRow = r - top;
     const cursor = cursorRow >= 0 && (!rows || cursorRow < rows) ? { row: cursorRow, col: Math.min(c, width - 1), visible } : null;
-    return { text: lines.join('\n'), cursor };
+    return { text: lines.join('\n'), cursor, mouse: tracking ? { tracking, sgr: sgrMouse } : null };
 }
+
+const MOUSE_MODES: Record<string, RepaintMouse['tracking']> = { '9': 'press', '1000': 'press', '1002': 'drag', '1003': 'any' };

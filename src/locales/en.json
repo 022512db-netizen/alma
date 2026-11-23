@@ -5846,7 +5846,8 @@
             "uploading": "Uploading {{name}}…",
             "send": "Send",
             "showKeys": "Show keys",
-            "hideKeys": "Hide keys"
+            "hideKeys": "Hide keys",
+            "rightClickToApp": "Send right-clicks to the program"
         },
         "subagent": {
             "title": "Subagent",

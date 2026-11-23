@@ -116,7 +116,9 @@ export class HerdrScreenStream {
             if (this.stopped) return;
             const text = typeof result?.read?.text === 'string' ? result.read.text : '';
             const cursor = cursorOf(result?.read?.cursor);
-            const cursorKey = cursor ? `${cursor.row},${cursor.col},${cursor.visible}` : '';
+            const mouse = (result?.read as { mouse?: { tracking?: unknown; sgr?: unknown } } | undefined)?.mouse;
+            // The app turning the mouse on or off is a change too, with the text the same.
+            const cursorKey = `${cursor ? `${cursor.row},${cursor.col},${cursor.visible}` : ''}|${mouse ? `${String(mouse.tracking)},${String(mouse.sgr)}` : ''}`;
             if (text === this.lastText && cursorKey === this.lastCursor && !sizeChanged) return;
             const sent = this.send({
                 type: 'screen',
