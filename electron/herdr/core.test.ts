@@ -658,6 +658,32 @@ describe('HerdrCoreSource', () => {
             await expect(source.call('agent.start', { pane_id: 'hc:t1', kind: 'claude' }, 2_000)).rejects.toThrow(/not an available shell/);
         });
 
+        it("doesn't give a new pi under the shell its folder's older session, and takes the one --session names (GitHub: alma-releases#568)", async () => {
+            const sessions = path.join(dir, '.pi', 'agent', 'sessions', '--C--work-app--');
+            fs.mkdirSync(sessions, { recursive: true });
+            const old = path.join(sessions, '2026-11-18T08-00-00-000Z_01a1ee47-old.jsonl');
+            fs.writeFileSync(old, '{"type":"session"}\n');
+            fs.utimesSync(old, (now - 600_000) / 1000, (now - 600_000) / 1000);
+            const cli = '"C:\\Program Files\\nodejs\\node.exe" "C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js"';
+            proc(800, 1, PS);
+            proc(801, 800, cli);
+            proc(900, 1, PS);
+            proc(901, 900, `${cli} --session "C:\\Users\\me\\.pi\\agent\\sessions\\--C--work-app--\\2026-11-19T10-00-00-000Z_01a1f2b5-new.jsonl"`);
+            // Each alone in its folder, where a pi Alma found running is given the last-written session.
+            for (const [t, pid, want] of [
+                ['t4', 800, null],
+                ['t5', 900, { agent: 'pi', kind: 'id', value: '01a1f2b5-new' }],
+            ] as const) {
+                core.terminals.clear();
+                core.terminals.set(t, shell(t, pid));
+                source = make('win32');
+                const pane = async () => (await source.snapshot()).panes.find(p => (p as { pane_id: string }).pane_id === `hc:${t}`) as { agent?: string; agent_session?: unknown } | undefined;
+                await vi.waitFor(async () => expect((await pane())?.agent).toBe('pi'), { timeout: 2_000, interval: 50 });
+                await new Promise(r => setTimeout(r, 100));
+                expect((await pane())?.agent_session ?? null).toEqual(want);
+            }
+        });
+
         it('finds a pi under the shell, which only its process title names, and its session (Discord: dahu_tutu)', async () => {
             const sessions = path.join(dir, '.pi', 'agent', 'sessions', '--C--work-app--');
             fs.mkdirSync(sessions, { recursive: true });

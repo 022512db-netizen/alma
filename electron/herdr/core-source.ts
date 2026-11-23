@@ -866,12 +866,16 @@ export class HerdrCoreSource {
         const all = terminals.filter(t => t.state === 'live' || t.state === undefined);
         const paneOf = (t: CoreTerminal) => {
             const agent = this.agentOf(t);
-            const pid = t.foreground?.pid ?? null;
+            // On Windows the foreground is the shell whatever runs in it: a
+            // pi's pid and command line are its own process's, under it, or
+            // its start was the shell's and its `--session` went unseen.
+            const under = isPiAgent(agent) && this.shellHidesChildren && isShell(t) ? this.agentUnderShell(t) : null;
+            const pid = under?.pid ?? t.foreground?.pid ?? null;
             const unchecked = agent === 'codex' && t.labels?.[FOUND_BY_LABEL] !== FOUND_BY;
             return {
                 pane_id: t.address,
                 pid,
-                argv: t.foreground?.argv,
+                argv: under?.argv ?? t.foreground?.argv,
                 cwd: t.foreground?.cwd || t.cwd || null,
                 agent,
                 agent_session: unchecked ? null : this.sessionOf(t, agent),
@@ -1235,11 +1239,14 @@ export class HerdrCoreSource {
     }
 
     private askStart(pid: number): void {
-        this.piStarts.set(pid, null);
-        if (process.platform === 'win32') {
-            // No `ps` on Windows: without a start every pi there was taken for
-            // one Alma found already running, and given its folder's
-            // last-written session (GitHub: alma-releases#568).
+        // No `ps` on Windows: without a start every pi there was taken for
+        // one Alma found already running, and given its folder's
+        // last-written session (GitHub: alma-releases#568). The process
+        // list has it, or else PowerShell is asked.
+        const listed = this.processes.get(pid)?.start;
+        this.piStarts.set(pid, listed || null);
+        if (listed) return;
+        if (this.shellHidesChildren) {
             const script = `[int64]((Get-Date) - (Get-Process -Id ${pid} -ErrorAction Stop).StartTime).TotalMilliseconds`;
             execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { timeout: 10_000, windowsHide: true }, (err, out) => {
                 const age = err ? NaN : Number(String(out).trim());
