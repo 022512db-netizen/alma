@@ -43,6 +43,14 @@ index|idx_inbox_items_message|inbox_items|CREATE UNIQUE INDEX idx_inbox_items_me
 index|idx_mcp_oauth_tokens_server_id|mcp_oauth_tokens|CREATE INDEX idx_mcp_oauth_tokens_server_id ON mcp_oauth_tokens(server_id)
 index|idx_mcp_servers_enabled|mcp_servers|CREATE INDEX idx_mcp_servers_enabled ON mcp_servers(enabled)
 index|idx_mcp_servers_registry_id|mcp_servers|CREATE INDEX idx_mcp_servers_registry_id ON mcp_servers(registry_id)
+index|idx_memories_created_at|memories|CREATE INDEX idx_memories_created_at ON memories(created_at)
+index|idx_memories_thread_id|memories|CREATE INDEX idx_memories_thread_id ON memories(thread_id)
+index|idx_memories_updated_at|memories|CREATE INDEX idx_memories_updated_at ON memories(updated_at)
+index|idx_memories_user_id|memories|CREATE INDEX idx_memories_user_id ON memories(user_id)
+index|idx_memory_archive_archived_at|memory_archive|CREATE INDEX idx_memory_archive_archived_at ON memory_archive(archived_at DESC)
+index|idx_memory_archive_archived_by|memory_archive|CREATE INDEX idx_memory_archive_archived_by ON memory_archive(archived_by)
+index|idx_memory_archive_user_id|memory_archive|CREATE INDEX idx_memory_archive_user_id ON memory_archive(user_id)
+index|idx_memory_sleep_runs_started_at|memory_sleep_runs|CREATE INDEX idx_memory_sleep_runs_started_at ON memory_sleep_runs(started_at DESC)
 index|idx_messages_depth|chat_messages|CREATE INDEX idx_messages_depth ON chat_messages(depth)
 index|idx_messages_parent_id|chat_messages|CREATE INDEX idx_messages_parent_id ON chat_messages(parent_id)
 index|idx_messages_sent_time_sources|chat_messages|CREATE INDEX idx_messages_sent_time_sources ON chat_messages(created_at, thread_id, id, parent_tool_call_id)
@@ -129,6 +137,13 @@ index|sqlite_autoindex_gallery_images_1|gallery_images|
 index|sqlite_autoindex_inbox_items_1|inbox_items|
 index|sqlite_autoindex_mcp_oauth_tokens_1|mcp_oauth_tokens|
 index|sqlite_autoindex_mcp_servers_1|mcp_servers|
+index|sqlite_autoindex_memories_1|memories|
+index|sqlite_autoindex_memory_archive_1|memory_archive|
+index|sqlite_autoindex_memory_embeddings_info_1|memory_embeddings_info|
+index|sqlite_autoindex_memory_embeddings_rowids_1|memory_embeddings_rowids|
+index|sqlite_autoindex_memory_embeddings_vector_chunks00_1|memory_embeddings_vector_chunks00|
+index|sqlite_autoindex_memory_metadata_1|memory_metadata|
+index|sqlite_autoindex_memory_sleep_runs_1|memory_sleep_runs|
 index|sqlite_autoindex_message_time_clues_1|message_time_clues|
 index|sqlite_autoindex_migrations_1|migrations|
 index|sqlite_autoindex_mission_sprints_1|mission_sprints|
@@ -198,6 +213,15 @@ table|gallery_images|gallery_images|CREATE TABLE gallery_images ( id TEXT PRIMAR
 table|inbox_items|inbox_items|CREATE TABLE inbox_items ( id TEXT PRIMARY KEY, account_id TEXT NOT NULL, uid INTEGER, message_id TEXT, subject TEXT, from_addr TEXT, to_addrs TEXT, cc_addrs TEXT, date TEXT, snippet TEXT, body_text TEXT, body_html TEXT, attachments TEXT, status TEXT NOT NULL DEFAULT 'pending', draft TEXT, sent_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
 table|mcp_oauth_tokens|mcp_oauth_tokens|CREATE TABLE mcp_oauth_tokens ( id TEXT PRIMARY KEY, server_id TEXT NOT NULL, authorization_server_url TEXT, resource_url TEXT, client_id TEXT, client_secret TEXT, client_id_issued_at INTEGER, client_secret_expires_at INTEGER, access_token TEXT, refresh_token TEXT, token_type TEXT, expires_at INTEGER, scope TEXT, code_verifier TEXT, last_refresh_at TEXT, last_error_at TEXT, last_error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
 table|mcp_servers|mcp_servers|CREATE TABLE mcp_servers ( id TEXT PRIMARY KEY, registry_id TEXT, name TEXT NOT NULL, description TEXT, config TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'disconnected', last_error TEXT, installed_at TEXT NOT NULL, updated_at TEXT NOT NULL )
+table|memories|memories|CREATE TABLE memories ( id TEXT PRIMARY KEY, content TEXT NOT NULL, metadata TEXT NOT NULL, thread_id TEXT REFERENCES chat_threads(id) ON DELETE SET NULL, message_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL , user_id TEXT)
+table|memory_archive|memory_archive|CREATE TABLE memory_archive ( id TEXT PRIMARY KEY, original_id TEXT NOT NULL, content TEXT NOT NULL, metadata TEXT NOT NULL, thread_id TEXT, message_id TEXT, user_id TEXT, original_created_at TEXT NOT NULL, original_updated_at TEXT NOT NULL, archived_at TEXT NOT NULL, archived_reason TEXT NOT NULL, archived_by TEXT NOT NULL, merged_into TEXT )
+table|memory_embeddings|memory_embeddings|CREATE VIRTUAL TABLE memory_embeddings USING vec0( memory_id TEXT PRIMARY KEY, embedding FLOAT[1536] )
+table|memory_embeddings_chunks|memory_embeddings_chunks|CREATE TABLE "memory_embeddings_chunks"(chunk_id INTEGER PRIMARY KEY AUTOINCREMENT,size INTEGER NOT NULL,validity BLOB NOT NULL,rowids BLOB NOT NULL)
+table|memory_embeddings_info|memory_embeddings_info|CREATE TABLE "memory_embeddings_info" (key text primary key, value any)
+table|memory_embeddings_rowids|memory_embeddings_rowids|CREATE TABLE "memory_embeddings_rowids"(rowid INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT UNIQUE NOT NULL,chunk_id INTEGER,chunk_offset INTEGER)
+table|memory_embeddings_vector_chunks00|memory_embeddings_vector_chunks00|CREATE TABLE "memory_embeddings_vector_chunks00"(rowid PRIMARY KEY,vectors BLOB NOT NULL)
+table|memory_metadata|memory_metadata|CREATE TABLE memory_metadata ( key TEXT PRIMARY KEY, value TEXT NOT NULL )
+table|memory_sleep_runs|memory_sleep_runs|CREATE TABLE memory_sleep_runs ( id TEXT PRIMARY KEY, started_at TEXT NOT NULL, ended_at TEXT, status TEXT NOT NULL, trigger TEXT NOT NULL, examined INTEGER NOT NULL DEFAULT 0, archived_exact INTEGER NOT NULL DEFAULT 0, archived_expired INTEGER NOT NULL DEFAULT 0, archived_orphan INTEGER NOT NULL DEFAULT 0, archived_similarity INTEGER NOT NULL DEFAULT 0, archived_llm INTEGER NOT NULL DEFAULT 0, input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, error TEXT )
 table|message_time_clues|message_time_clues|CREATE TABLE message_time_clues ( id TEXT PRIMARY KEY, message_id TEXT NOT NULL, thread_id TEXT NOT NULL, date TEXT, clue TEXT NOT NULL, end_date TEXT, ignored INTEGER NOT NULL DEFAULT 0 )
 table|messages_fts|messages_fts|CREATE VIRTUAL TABLE messages_fts USING fts5( message_id UNINDEXED, thread_id UNINDEXED, content )
 table|messages_fts_config|messages_fts_config|CREATE TABLE 'messages_fts_config'(k PRIMARY KEY, v) WITHOUT ROWID
@@ -647,6 +671,66 @@ table_info mcp_servers
   7 last_error TEXT notnull=0 dflt=NULL pk=0
   8 installed_at TEXT notnull=1 dflt=NULL pk=0
   9 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info memories
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 content TEXT notnull=1 dflt=NULL pk=0
+  2 metadata TEXT notnull=1 dflt=NULL pk=0
+  3 thread_id TEXT notnull=0 dflt=NULL pk=0
+  4 message_id TEXT notnull=0 dflt=NULL pk=0
+  5 created_at TEXT notnull=1 dflt=NULL pk=0
+  6 updated_at TEXT notnull=1 dflt=NULL pk=0
+  7 user_id TEXT notnull=0 dflt=NULL pk=0
+table_info memory_archive
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 original_id TEXT notnull=1 dflt=NULL pk=0
+  2 content TEXT notnull=1 dflt=NULL pk=0
+  3 metadata TEXT notnull=1 dflt=NULL pk=0
+  4 thread_id TEXT notnull=0 dflt=NULL pk=0
+  5 message_id TEXT notnull=0 dflt=NULL pk=0
+  6 user_id TEXT notnull=0 dflt=NULL pk=0
+  7 original_created_at TEXT notnull=1 dflt=NULL pk=0
+  8 original_updated_at TEXT notnull=1 dflt=NULL pk=0
+  9 archived_at TEXT notnull=1 dflt=NULL pk=0
+  10 archived_reason TEXT notnull=1 dflt=NULL pk=0
+  11 archived_by TEXT notnull=1 dflt=NULL pk=0
+  12 merged_into TEXT notnull=0 dflt=NULL pk=0
+table_info memory_embeddings
+  0 memory_id  notnull=1 dflt=NULL pk=1
+  1 embedding  notnull=0 dflt=NULL pk=0
+table_info memory_embeddings_chunks
+  0 chunk_id INTEGER notnull=0 dflt=NULL pk=1
+  1 size INTEGER notnull=1 dflt=NULL pk=0
+  2 validity BLOB notnull=1 dflt=NULL pk=0
+  3 rowids BLOB notnull=1 dflt=NULL pk=0
+table_info memory_embeddings_info
+  0 key TEXT notnull=0 dflt=NULL pk=1
+  1 value ANY notnull=0 dflt=NULL pk=0
+table_info memory_embeddings_rowids
+  0 rowid INTEGER notnull=0 dflt=NULL pk=1
+  1 id TEXT notnull=1 dflt=NULL pk=0
+  2 chunk_id INTEGER notnull=0 dflt=NULL pk=0
+  3 chunk_offset INTEGER notnull=0 dflt=NULL pk=0
+table_info memory_embeddings_vector_chunks00
+  0 rowid  notnull=0 dflt=NULL pk=1
+  1 vectors BLOB notnull=1 dflt=NULL pk=0
+table_info memory_metadata
+  0 key TEXT notnull=0 dflt=NULL pk=1
+  1 value TEXT notnull=1 dflt=NULL pk=0
+table_info memory_sleep_runs
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 started_at TEXT notnull=1 dflt=NULL pk=0
+  2 ended_at TEXT notnull=0 dflt=NULL pk=0
+  3 status TEXT notnull=1 dflt=NULL pk=0
+  4 trigger TEXT notnull=1 dflt=NULL pk=0
+  5 examined INTEGER notnull=1 dflt=0 pk=0
+  6 archived_exact INTEGER notnull=1 dflt=0 pk=0
+  7 archived_expired INTEGER notnull=1 dflt=0 pk=0
+  8 archived_orphan INTEGER notnull=1 dflt=0 pk=0
+  9 archived_similarity INTEGER notnull=1 dflt=0 pk=0
+  10 archived_llm INTEGER notnull=1 dflt=0 pk=0
+  11 input_tokens INTEGER notnull=1 dflt=0 pk=0
+  12 output_tokens INTEGER notnull=1 dflt=0 pk=0
+  13 error TEXT notnull=0 dflt=NULL pk=0
 table_info message_time_clues
   0 id TEXT notnull=0 dflt=NULL pk=1
   1 message_id TEXT notnull=1 dflt=NULL pk=0

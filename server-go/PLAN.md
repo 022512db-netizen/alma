@@ -18573,15 +18573,63 @@ build the tool model. In kill mode (after the time-clues fix): crystal 550, memo
     Node: all byte-identical, and equal to `internal/schema/testdata/*.golden`
     (also checked by `go test ./internal/schema`). Sabotage (one ALTER dropped)
     fails both.
-- **Still blocking pure-Go startup.** Channels and services that wait for the
-  Node child (`waitReady`): the proxy, the WS upstreams (threads, providers,
-  settings, smallws), archiver, usage migration, memory sleep, plugins, refs
-  scratch clock, caps prewarm. Node's memoryService creates the sqlite-vec
-  memory tables (not in createTables). Node's startup steps (runStartupSteps:
-  references backfill, cleanupStaleToolStates, resetStuckGenerations,
-  nullMessageFields, legacy image migration) still run in Node. The pending
-  data steps above need their JS ported (provider JSON normalisation, FTS
-  and gallery rebuilds over existing rows).
+- **G18c (2026-11-23, Node 0842fcb64): startup steps, data steps and memory
+  tables in Go.**
+  - `internal/startup` runs Node's DB-only startup steps after the schema
+    step, before Node starts, in runStartupSteps' order: references
+    backfill (only recorded when no message has an `](alma://` token; else
+    left), cleanupStaleToolStates (the same SQL and part map; the write is
+    updateMessageContent's: row + gallery DELETE + FTS/references reindex,
+    assistant messages without image parts only), resetStuckGenerations
+    (the isGenerating reset), the activity-snapshot index, and the once-per-
+    database NULL-field fix. A step left to Node (or failing) leaves every
+    step after it too, so Node keeps their order. Node's own run of each is a
+    no-op on the result.
+  - resetStuckGenerations' resume pass stays in Node (generateChatResponse),
+    and needs each thread's updatedAt from before the reset: Go hands the
+    reset threads over in `<dataDir>/.go-startup-reset.json`
+    (`ALMA_GO_STARTUP_RESET`), which Node reads once and removes
+    (takeGoStartupResets in server.ts), so a restarted child resumes nothing
+    twice.
+  - Kill switch `ALMA_NODE_GEN_STARTUP=1` (or `_OWNER` / `_REGISTRY`): Node
+    runs them all, as before.
+  - Schema data steps now ported: FTS rebuild over existing rows
+    (msgindex text + jieba; left only for a surrogate escape or a tokenizer
+    failure), the every-launch available_models normalisation (filter id-less
+    entries, append missing enabled models, the models-cache and manual-
+    model branches), and the gallery rebuild when no candidate has an image
+    (image candidates stay Node's: metadata decode).
+  - Memory tables: MemoryService.createTables (memories, the vec0
+    memory_embeddings at 1536 dimensions, memory_metadata, memory_archive,
+    memory_sleep_runs, indexes, the user_id and token-column migrations) is
+    in the Go schema step (`schema/memory.go`), through the sqlite-vec Go
+    already loads (internal/sqlitevec, same v0.1.7-alpha.2). node-schema.mts
+    now awaits memoryService.initialize, so schema-golden covers them; the
+    old fixture drops the migrated columns.
+  - Golden: `server-go/scripts/startup-golden.sh` seeds one db
+    (`alma-schema startupfixture`), boots it with the full server in node mode
+    twice, go, and go under the kill switch, and diffs `alma-schema datadump`
+    (threads, messages, FTS, reference_links, providers, gallery, markers):
+    all byte-identical, and equal to Go's steps alone (but Node's every-launch
+    reindexObjectBodies). It also checks who did the work (Node's log lines
+    only in node mode / kill switch, Go's in go mode, nothing left to Node),
+    the same `[StartupRecovery]` resume line in every mode, and no leftover
+    handoff file.
+  - Still Node's: legacy image migration (decodes and writes files),
+    reindexObjectBodies (skills manager, agent settings), the one-time
+    provider JSON migrations and no-output cleanup on databases that have
+    rows (recorded long ago on real profiles), gallery rebuild with image
+    candidates, the resume turns, and the service starts (heartbeat,
+    telegram, discord, feishu, weixin, relay, team, cron, archiver, activity
+    recorder, plugin update checker, usage migration).
+- **Still waiting for Node ready** (`waitReady` = `Child.WaitReady`), in go
+  mode too: every routed request (dispatch waits up to 30s before a Go-owned
+  route serves; health answers "starting" itself), the proxy, the WS
+  upstreams (threads, providers, settings, smallws, iab host, chrome relay,
+  terminal WS), archiver, usage migration, memory sleep, plugins, refs
+  scratch clock, caps prewarm. Not gated yet (G18d): each Go-owned route
+  must first be shown not to reach Node through the Bridge before it can
+  serve ahead of ready.
 
 ## G11: personal-host ops in Go (2026-11-22, Node 6038704b6)
 

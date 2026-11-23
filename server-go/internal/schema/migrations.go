@@ -1,18 +1,23 @@
 package schema
 
 import (
-	"encoding/json"
+	"database/sql"
+	"errors"
 	"strings"
 	"unicode"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/msgindex"
 )
 
 // The migrations createTables() calls, in electron/database-sqlite.ts
 // order. A data step Go does not port exactly is left to Node (leave):
 // it is not recorded, so Node's own createTables() runs it.
 
-// createFtsTable mirrors createFtsTable (FTS_VERSION 6). The rebuild over
-// existing messages is left to Node (its version stays unwritten, so Node
-// drops, recreates and rebuilds); with no messages it is the DELETE.
+// createFtsTable mirrors createFtsTable (FTS_VERSION 6), the rebuild over
+// existing messages included (G18c). A rebuild Go cannot do is left to
+// Node (its version stays unwritten, so Node drops, recreates and
+// rebuilds).
 func (m *migrator) createFtsTable() {
 	const ftsVersion = 6
 	m.tryCatch(func() {
@@ -47,15 +52,80 @@ func (m *migrator) createFtsTable() {
             `)
 		currentVersion := m.ftsVersion()
 		if isNewTable || currentVersion < ftsVersion {
-			if m.count(`SELECT COUNT(*) as count FROM chat_messages`) > 0 {
+			if !m.rebuildFtsIndex() {
 				m.leave("rebuildFtsIndex")
 				return
 			}
-			// rebuildFtsIndex over no messages.
-			m.must(`DELETE FROM messages_fts`)
 			m.must(`INSERT OR REPLACE INTO fts_metadata (key, value) VALUES ('version', ?)`, "6")
 		}
 	}, func() { m.log("Error creating FTS table") })
+}
+
+// errLeave aborts a step Go cannot do as Node would; its transaction is
+// rolled back and the step left to Node.
+var errLeave = errors.New("left to Node")
+
+// rebuildFtsIndex mirrors rebuildFtsIndex (G18c): in one transaction the
+// FTS rows are cleared and every message's text (extractTextFromMessageJson,
+// tokenizeForIndex) inserted, in SELECT order. false, with nothing
+// written, for a message Go cannot read as Node does (a lone surrogate
+// escape; CJK text under the jieba kill switch). Any other failure is
+// Node's logged error: rolled back, the version still written.
+func (m *migrator) rebuildFtsIndex() bool {
+	type idRow struct{ id, thread string }
+	var ids []idRow
+	rows, err := m.conn.QueryContext(m.ctx, `SELECT id, thread_id FROM chat_messages`)
+	if err != nil {
+		m.log("Error rebuilding FTS index")
+		return true
+	}
+	for rows.Next() {
+		var id, thread sql.NullString
+		if err := rows.Scan(&id, &thread); err != nil {
+			rows.Close()
+			m.log("Error rebuilding FTS index")
+			return true
+		}
+		ids = append(ids, idRow{id.String, thread.String})
+	}
+	rows.Close()
+	m.must(`BEGIN`)
+	leave := false
+	err = m.run(func() {
+		m.must(`DELETE FROM messages_fts`)
+		for _, r := range ids {
+			var msg sql.NullString
+			if err := m.conn.QueryRowContext(m.ctx, `SELECT message FROM chat_messages WHERE id = ?`, r.id).Scan(&msg); err != nil && !errors.Is(err, sql.ErrNoRows) {
+				panic(migErr{err})
+			}
+			if msg.String == "" {
+				continue
+			}
+			text, ok := msgindex.TextFromJSON(msg.String)
+			if !ok {
+				leave = true
+				panic(migErr{errLeave})
+			}
+			if text == "" {
+				continue
+			}
+			tok, ok := msgindex.Tokenize(text)
+			if !ok {
+				leave = true
+				panic(migErr{errLeave})
+			}
+			m.must(`INSERT INTO messages_fts(message_id, thread_id, content) VALUES (?, ?, ?)`, r.id, r.thread, tok)
+		}
+		m.must(`COMMIT`)
+	})
+	if err != nil {
+		m.must(`ROLLBACK`)
+		if leave {
+			return false
+		}
+		m.log("Error rebuilding FTS index")
+	}
+	return true
 }
 
 // ftsVersion is parseInt(fts_metadata.version, 10), 0 when missing.
@@ -212,9 +282,10 @@ func (m *migrator) migrateDuplicatePredefinedProviders() {
 	m.markMigrationComplete(name)
 }
 
-// migrateProviderAvailableModels: the column, then Node's every-launch
-// normalization of each provider's available_models. Go checks whether
-// that normalization would change a row; if it might, it is left to Node.
+// migrateProviderAvailableModels mirrors Node (G18c): the column, then the
+// every-launch normalization of each provider's available_models. A row
+// Go cannot read as Node does (a lone surrogate escape; available_models
+// JSON that is not an array) leaves the step to Node, with nothing written.
 func (m *migrator) migrateProviderAvailableModels() {
 	m.try(func() {
 		m.try(func() {
@@ -225,72 +296,184 @@ func (m *migrator) migrateProviderAvailableModels() {
 		if err != nil {
 			panic(migErr{err})
 		}
-		type prov struct{ id, models, avail string }
+		type prov struct {
+			id            string
+			models, avail string
+		}
 		var ps []prov
 		for rows.Next() {
-			var id string
-			var models, avail *string
+			var id, models, avail sql.NullString
 			if err := rows.Scan(&id, &models, &avail); err != nil {
 				rows.Close()
 				panic(migErr{err})
 			}
-			p := prov{id: id}
-			if models != nil {
-				p.models = *models
-			}
-			if avail != nil {
-				p.avail = *avail
-			}
-			ps = append(ps, p)
+			ps = append(ps, prov{id.String, models.String, avail.String})
 		}
 		rows.Close()
+		type write struct{ id, value string }
+		var writes []write
 		for _, p := range ps {
-			if !availableModelsSettled(p.models, p.avail) {
+			cache := func() (string, bool, error) {
+				var v sql.NullString
+				err := m.conn.QueryRowContext(m.ctx, `SELECT models FROM provider_models_cache WHERE provider_id = ? ORDER BY fetched_at DESC LIMIT 1`, p.id).Scan(&v)
+				if errors.Is(err, sql.ErrNoRows) {
+					return "", false, nil
+				}
+				return v.String, err == nil, err
+			}
+			value, update, leave := normalizeAvailableModels(p.models, p.avail, cache)
+			if leave {
 				m.leave("migrateProviderAvailableModels")
 				return
 			}
+			if update {
+				writes = append(writes, write{p.id, value})
+			}
+		}
+		for _, w := range writes {
+			m.tryCatch(func() {
+				m.must(`UPDATE providers SET available_models = ? WHERE id = ?`, w.value, w.id)
+			}, func() { m.log("Error migrating available_models for provider " + w.id) })
 		}
 	})
 }
 
-// availableModelsSettled reports a row Node's normalization leaves as it
-// is: available_models is a non-empty array of objects with non-empty
-// string ids, and it holds every enabled model (models: string ids or
-// objects with an id). Anything else (an empty list, which Node may fill
-// from provider_models_cache; JSON Go is unsure of) is not settled.
-func availableModelsSettled(models, avail string) bool {
+// normalizeAvailableModels is one provider's pass of Node's
+// migrateProviderAvailableModels: the available_models JSON to write and
+// whether to write it. leave: Go cannot tell what Node would do. A
+// provider Node's try/catch skips (cache JSON whose .map throws, a cache
+// query that fails) is update=false, as Node writes nothing for it.
+func normalizeAvailableModels(models, avail string, cache func() (string, bool, error)) (value string, update, leave bool) {
+	if avail == "" {
+		avail = "[]"
+	}
 	if models == "" {
 		models = "[]"
 	}
-	var av []map[string]any
-	if json.Unmarshal([]byte(avail), &av) != nil || len(av) == 0 {
-		return false
+	if hasSurrogateEscape(avail) || hasSurrogateEscape(models) {
+		return "", false, true
+	}
+	var cur []any
+	if v, err := jsonx.Parse([]byte(avail)); err == nil {
+		arr, isArr := v.([]any)
+		if !isArr {
+			return "", false, true
+		}
+		cur = arr
+	}
+	// enabled models: ids, or (rows from before provider_models_to_ids) objects.
+	var enabled []*jsonx.Object
+	if v, err := jsonx.Parse([]byte(models)); err == nil {
+		arr, _ := v.([]any)
+		for _, e := range arr {
+			var o *jsonx.Object
+			switch x := e.(type) {
+			case string:
+				o = jsonx.NewObject()
+				o.Append("id", x)
+			case *jsonx.Object:
+				o = x
+			}
+			if o == nil {
+				continue
+			}
+			if id, isStr := o.Val("id").(string); isStr && id != "" {
+				enabled = append(enabled, o)
+			}
+		}
+	}
+	manual := func(e *jsonx.Object) *jsonx.Object {
+		id := e.Val("id").(string)
+		o := jsonx.NewObject()
+		o.Append("id", id)
+		if name := e.Val("name"); jsonx.Truthy(name) {
+			o.Append("name", name)
+		} else {
+			o.Append("name", id)
+		}
+		if c := e.Val("capabilities"); jsonx.Truthy(c) {
+			o.Append("capabilityOverrides", c)
+		} else if c, has := e.Get("capabilityOverrides"); has {
+			o.Append("capabilityOverrides", c)
+		}
+		o.Append("isManual", true)
+		return o
+	}
+	if len(cur) > 0 {
+		valid := make([]any, 0, len(cur))
+		ids := map[string]bool{}
+		for _, a := range cur {
+			o, isObj := jsonx.AsObject(a)
+			if !isObj {
+				continue
+			}
+			if id, isStr := o.Val("id").(string); isStr && id != "" {
+				valid = append(valid, a)
+				ids[id] = true
+			}
+		}
+		updated := len(valid) != len(cur)
+		for _, e := range enabled {
+			if !ids[e.Val("id").(string)] {
+				valid = append(valid, manual(e))
+				updated = true
+			}
+		}
+		if !updated {
+			return "", false, false
+		}
+		return jsonx.MarshalString(valid), true, false
+	}
+	var migrated []any
+	raw, found, err := cache()
+	if err != nil {
+		return "", false, false
+	}
+	if found {
+		if raw == "" {
+			raw = "[]"
+		}
+		if hasSurrogateEscape(raw) {
+			return "", false, true
+		}
+		if v, err := jsonx.Parse([]byte(raw)); err == nil {
+			arr, isArr := v.([]any)
+			if !isArr {
+				return "", false, false // migratedModels.map is not a function
+			}
+			migrated = arr
+		} else {
+			migrated = []any{}
+		}
 	}
 	ids := map[string]bool{}
-	for _, a := range av {
-		id, ok := a["id"].(string)
-		if !ok || id == "" {
-			return false
+	for _, c := range migrated {
+		if c == nil {
+			return "", false, false // m.id of null throws
 		}
-		ids[id] = true
-	}
-	var en []any
-	if json.Unmarshal([]byte(models), &en) != nil {
-		return false
-	}
-	for _, e := range en {
-		var id string
-		switch v := e.(type) {
-		case string:
-			id = v
-		case map[string]any:
-			id, _ = v["id"].(string)
-		}
-		if id != "" && !ids[id] {
-			return false
+		if o, isObj := jsonx.AsObject(c); isObj {
+			if id, isStr := o.Val("id").(string); isStr {
+				ids[id] = true
+			}
 		}
 	}
-	return true
+	for _, e := range enabled {
+		if !ids[e.Val("id").(string)] {
+			migrated = append(migrated, manual(e))
+		}
+	}
+	if len(migrated) == 0 {
+		return "", false, false
+	}
+	return jsonx.MarshalString(migrated), true, false
+}
+
+// hasSurrogateEscape: a lone surrogate escape, which JSON.parse keeps and
+// Go's decoder turns into U+FFFD (Go does not guess; Node runs the step).
+func hasSurrogateEscape(s string) bool {
+	s = strings.ToLower(s)
+	return strings.Contains(s, `\ud8`) || strings.Contains(s, `\ud9`) || strings.Contains(s, `\uda`) || strings.Contains(s, `\udb`) ||
+		strings.Contains(s, `\udc`) || strings.Contains(s, `\udd`) || strings.Contains(s, `\ude`) || strings.Contains(s, `\udf`)
 }
 
 // jsonDataMigration is a recorded migration over providers' JSON: with no
@@ -378,22 +561,73 @@ func (m *migrator) migrateMCPOAuthTokensRemoveForeignKey() {
 	}, func() { m.log("Error during mcp_oauth_tokens foreign key migration") })
 }
 
-// galleryCandidates is rebuildGalleryImagesCache's candidate query: any
-// message that can produce a gallery row.
-func (m *migrator) galleryCandidates() bool {
-	return len(m.strings(`SELECT m.id AS id
+// galleryImages reports whether rebuildGalleryImagesCache's candidates
+// (any message that can produce a gallery row) might produce one: an
+// assistant message with an image file part or a tool part carrying an
+// image (extractToolPartImage, read generously). Candidates that cannot
+// (a PDF file part, say) make the rebuild the DELETE alone, as in Node.
+func (m *migrator) galleryImages() bool {
+	ids := m.strings(`SELECT m.id AS id
                  FROM chat_messages m INNER JOIN chat_threads t ON m.thread_id = t.id
-                 WHERE (m.message LIKE '%"type":"file"%' OR m.message LIKE '%"image_base64"%') AND m.message LIKE '%"role":"assistant"%'
-                 LIMIT 1`)) > 0
+                 WHERE (m.message LIKE '%"type":"file"%' OR m.message LIKE '%"image_base64"%') AND m.message LIKE '%"role":"assistant"%'`)
+	for _, id := range ids {
+		var raw sql.NullString
+		if err := m.conn.QueryRowContext(m.ctx, `SELECT message FROM chat_messages WHERE id = ?`, id).Scan(&raw); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			panic(migErr{err})
+		}
+		if raw.String == "" {
+			continue
+		}
+		if hasSurrogateEscape(raw.String) {
+			return true
+		}
+		v, err := jsonx.Parse([]byte(raw.String))
+		if err != nil {
+			continue // JSON.parse throws: skipped
+		}
+		msg, isObj := jsonx.AsObject(v)
+		if !isObj || msg.Val("role") != "assistant" {
+			continue
+		}
+		parts, _ := msg.Val("parts").([]any)
+		for _, pv := range parts {
+			part, isObj := jsonx.AsObject(pv)
+			if !isObj {
+				continue
+			}
+			typ, _ := part.Val("type").(string)
+			if mt, isStr := part.Val("mediaType").(string); typ == "file" && isStr && strings.Contains(mt, "image") {
+				return true
+			}
+			if !strings.HasPrefix(typ, "tool-") && typ != "dynamic-tool" {
+				continue
+			}
+			out, isObj := jsonx.AsObject(part.Val("output"))
+			if !isObj {
+				continue
+			}
+			if _, isStr := out.Val("image_base64").(string); isStr {
+				return true
+			}
+			if _, isStr := out.Val("image_cache_file").(string); isStr {
+				return true
+			}
+		}
+	}
+	return false
 }
 
-// rebuildGalleryImagesCache: with no candidate messages it is the DELETE.
-// Otherwise the rebuild is Node's (syncGalleryImagesForMessage); the
-// cache's schema_version is dropped so Node's ensureGalleryCacheReady
-// rebuilds it even when createTables no longer sees a missing column.
+// rebuildGalleryImagesCache: with no candidate that can produce a row it
+// is the DELETE. Otherwise the rebuild is Node's (syncGalleryImagesForMessage
+// decodes the images); the cache's schema_version is dropped so Node's
+// ensureGalleryCacheReady rebuilds it even when createTables no longer
+// sees a missing column.
 func (m *migrator) rebuildGalleryImagesCache() {
 	m.log("Rebuilding gallery_images cache...")
-	if m.galleryCandidates() {
+	if m.galleryImages() {
 		m.leave("rebuildGalleryImagesCache")
 		m.must(`DELETE FROM gallery_cache_meta WHERE key = 'schema_version'`)
 		return

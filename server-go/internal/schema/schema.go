@@ -79,6 +79,7 @@ func Migrate(ctx context.Context, path string) (Result, error) {
 		m.must(`PRAGMA foreign_keys = ON`)
 		m.createTables()
 		m.ensureGalleryCacheReady()
+		m.createMemoryTables()
 	})
 	res.Pending = m.pending
 	return res, err

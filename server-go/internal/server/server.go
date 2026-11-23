@@ -114,6 +114,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/skills"
 	"github.com/yetone/alma/server-go/internal/skillspath"
 	"github.com/yetone/alma/server-go/internal/smallws"
+	"github.com/yetone/alma/server-go/internal/startup"
 	"github.com/yetone/alma/server-go/internal/store"
 	"github.com/yetone/alma/server-go/internal/subagentprompt"
 	"github.com/yetone/alma/server-go/internal/support"
@@ -387,6 +388,9 @@ func New(cfg Config) *Server {
 		if userReady != nil {
 			userReady(port)
 		}
+	}
+	if startup.InGo() && cfg.DataDir != "" { // G18c: resetStuckGenerations' handoff to Node
+		cfg.Child.Env = append(cfg.Child.Env, startup.ResetEnv+"="+filepath.Join(cfg.DataDir, startup.ResetFile))
 	}
 	s.nodeEnv = append([]string(nil), cfg.Child.Env...) // G7 step 4.2b: Node's process.env
 	s.Child = nodechild.New(cfg.Child)
@@ -1493,6 +1497,26 @@ func (s *Server) migrateSchema(ctx context.Context) {
 	}
 	log.Printf("[alma-server] database migrated in Go (new=%v); opened before Node", res.New)
 	s.openDB()
+	s.runStartupSteps(ctx)
+}
+
+// runStartupSteps is G18c: the database half of Node's post-listen
+// startup steps (internal/startup), before the Node child starts; Node's
+// own steps then find nothing to do. The threads resetStuckGenerations
+// reset are handed to Node's resume pass in a file (startup.ResetEnv).
+// ALMA_NODE_GEN_STARTUP=1 (or _OWNER / _REGISTRY): Node runs them all.
+func (s *Server) runStartupSteps(ctx context.Context) {
+	db := s.DB()
+	if !startup.InGo() || db == nil {
+		return
+	}
+	res := startup.Run(ctx, db, time.Now())
+	if err := startup.WriteResets(filepath.Join(s.cfg.DataDir, startup.ResetFile), res.Resets); err != nil {
+		log.Printf("[alma-server] startup handoff: %v", err)
+	}
+	if len(res.Left) > 0 {
+		log.Printf("[alma-server] startup steps: %s left to Node", strings.Join(res.Left, ", "))
+	}
 }
 
 // waitReady waits for the Node child and the database.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/yetone/alma/server-go/internal/store"
@@ -78,8 +79,15 @@ func TestOldShapeMatchesNode(t *testing.T) {
 	checkGolden(t, "schema-old.golden", migrateDump(t, path, 1))
 }
 
-// Data Go does not port is left to Node, and nothing is recorded for it.
+// Data Go does not port is left to Node, and nothing is recorded for it:
+// an FTS rebuild over a message with a surrogate escape (JS's lone
+// surrogates). Without one, Go rebuilds it.
 func TestPendingLeavesDataToNode(t *testing.T) {
+	testFtsRebuild(t, `\ud83d\ude00 hi`, []string{"rebuildFtsIndex"})
+	testFtsRebuild(t, `hi 你好`, nil)
+}
+
+func testFtsRebuild(t *testing.T, text string, pending []string) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "p.db")
 	if _, err := Migrate(ctx, path); err != nil {
@@ -92,7 +100,7 @@ func TestPendingLeavesDataToNode(t *testing.T) {
 	for _, q := range []string{
 		`DELETE FROM fts_metadata`,
 		`INSERT INTO chat_threads (id, title, created_at, updated_at) VALUES ('t', 't', '', '')`,
-		`INSERT INTO chat_messages (id, thread_id, message, timestamp, created_at, updated_at, metadata) VALUES ('m', 't', '{"role":"user","parts":[{"type":"text","text":"hi"}]}', '', '', '', '{}')`,
+		`INSERT INTO chat_messages (id, thread_id, message, timestamp, created_at, updated_at, metadata) VALUES ('m', 't', '{"role":"user","parts":[{"type":"text","text":"` + text + `"}]}', '', '', '', '{}')`,
 	} {
 		if _, err := db.ExecContext(ctx, q); err != nil {
 			t.Fatal(err)
@@ -103,8 +111,19 @@ func TestPendingLeavesDataToNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Pending) != 1 || res.Pending[0] != "rebuildFtsIndex" {
-		t.Fatalf("pending = %v", res.Pending)
+	if strings.Join(res.Pending, ",") != strings.Join(pending, ",") {
+		t.Fatalf("%q: pending = %v", text, res.Pending)
+	}
+	db, err = store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var n, v int
+	db.QueryRow(`SELECT count(*) FROM messages_fts`).Scan(&n)
+	db.QueryRow(`SELECT count(*) FROM fts_metadata WHERE key = 'version'`).Scan(&v)
+	if want := len(pending) == 0; (n == 1) != want || (v == 1) != want {
+		t.Fatalf("%q: fts rows %d, version rows %d", text, n, v)
 	}
 }
 
