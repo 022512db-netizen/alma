@@ -155,6 +155,9 @@ type relayConn struct {
 	timedOut bool
 	hbStop   chan struct{}
 	hbOnce   sync.Once
+	// missed counts heartbeats since the last ping went unanswered; -1 is no
+	// ping out. Any frame from the relay, like a pong, sets it back to -1.
+	missed atomic.Int32
 }
 
 func (rc *relayConn) stopHeartbeat() { rc.hbOnce.Do(func() { close(rc.hbStop) }) }
@@ -470,6 +473,7 @@ func (c *Client) run(rc *relayConn, target, tokenHash string) {
 			c.onClose(rc, code, reason)
 			return
 		}
+		rc.missed.Store(-1) // the relay is reading and writing: alive
 		if typ == websocket.MessageBinary {
 			c.handleBinaryFrame(data)
 			continue
@@ -484,8 +488,17 @@ func (c *Client) run(rc *relayConn, target, tokenHash string) {
 	}
 }
 
+// backedUpMissedBeats is how many heartbeats a relay may leave unanswered
+// while our own sends are stuck before we give up on it: 6 x 15 s is past the
+// relay's 60 s stall cut-off. A relay that stops reading this socket because a
+// phone is slow can't answer pings either; dropping it after one beat redials,
+// every herdr viewer resends its screens, the relay pushes back again, and
+// the phones show "Reconnecting" in a loop (electron/mobile-relay-client.ts,
+// #486).
+const backedUpMissedBeats = 6
+
 func (c *Client) startHeartbeatLocked(rc *relayConn) {
-	var awaitingPong atomic.Bool
+	rc.missed.Store(-1)
 	go func() {
 		tick := time.NewTicker(c.t.heartbeat)
 		defer tick.Stop()
@@ -497,20 +510,34 @@ func (c *Client) startHeartbeatLocked(rc *relayConn) {
 			}
 			c.mu.Lock()
 			current := c.conn == rc && rc.open.Load()
-			if current && awaitingPong.Load() {
-				c.log("warn", "Relay stopped answering pings; reconnecting")
-				rc.terminate() // 'close' (1006) schedules the reconnect
-				c.mu.Unlock()
-				return
-			}
-			c.mu.Unlock()
 			if !current {
+				c.mu.Unlock()
 				continue
 			}
-			awaitingPong.Store(true)
+			if missed := rc.missed.Load(); missed >= 0 {
+				missed = rc.missed.Add(1)
+				waiting := rc.out.buffered()
+				if waiting == 0 || missed >= backedUpMissedBeats {
+					if waiting > 0 {
+						c.log("warn", fmt.Sprintf("Relay stopped answering pings with %d bytes stuck; reconnecting", waiting))
+					} else {
+						c.log("warn", "Relay stopped answering pings; reconnecting")
+					}
+					rc.terminate() // 'close' (1006) schedules the reconnect
+					c.mu.Unlock()
+					return
+				}
+				if missed == 1 {
+					c.log("warn", fmt.Sprintf("Relay is not reading (%d bytes waiting); holding on", waiting))
+				}
+				c.mu.Unlock()
+				continue
+			}
+			c.mu.Unlock()
+			rc.missed.Store(0)
 			go func() {
 				if rc.ws.Ping(rc.ctx) == nil {
-					awaitingPong.Store(false)
+					rc.missed.Store(-1)
 				}
 			}()
 		}

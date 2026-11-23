@@ -465,6 +465,57 @@ func TestClientHeartbeatTerminatesSilentRelay(t *testing.T) {
 	}
 }
 
+// A relay that stops reading this socket (a slow phone) answers no pings and
+// leaves our sends stuck; it is held on to for backedUpMissedBeats beats, not
+// dropped after one (#486, ported from electron/mobile-relay-client.ts).
+func TestClientHeartbeatHoldsOnToBackedUpRelay(t *testing.T) {
+	relay := newMockRelay(t)
+	relay.noRead.Store(true)
+	tm := fastTiming
+	tm.heartbeat = 50 * time.Millisecond
+	c := startClient(t, ClientConfig{ServerURL: relay.srv.URL, ConnectCode: "c"}, tm)
+	a := relay.accept(t)
+	a.sendJSON(t, "t", "registered", "proto", 2.0)
+	waitState(t, c, "connected")
+	c.mu.Lock()
+	rc := c.conn
+	c.mu.Unlock()
+	// More than the loopback socket buffers take: the writer stays stuck.
+	rc.out.enqueue(websocket.MessageBinary, make([]byte, 64<<20))
+	start := time.Now()
+	time.Sleep(4 * tm.heartbeat)
+	if n := relay.dials.Load(); n != 1 {
+		t.Fatalf("dropped a backed-up relay after %v (dials %d)", time.Since(start), n)
+	}
+	if s := c.Status(); s.State != "connected" {
+		t.Fatalf("state %s", s.State)
+	}
+	relay.accept(t) // stuck past the relay's own stall cut-off: gone after all
+	if d := time.Since(start); d < (backedUpMissedBeats-1)*tm.heartbeat {
+		t.Fatalf("gave up after %v", d)
+	}
+}
+
+// Any frame from the relay counts as an answer to a ping.
+func TestClientHeartbeatCountsFramesAsAlive(t *testing.T) {
+	relay := newMockRelay(t)
+	relay.noRead.Store(true) // pongs never come back
+	tm := fastTiming
+	tm.heartbeat = 40 * time.Millisecond
+	c := startClient(t, ClientConfig{ServerURL: relay.srv.URL, ConnectCode: "c"}, tm)
+	a := relay.accept(t)
+	a.sendJSON(t, "t", "registered", "proto", 2.0)
+	waitState(t, c, "connected")
+	for range 30 { // 300 ms, over 7 beats
+		a.sendJSON(t, "t", "pong-ish")
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := relay.dials.Load(); n != 1 {
+		t.Fatalf("dropped a relay that kept talking (dials %d)", n)
+	}
+	relay.accept(t) // falls silent: dropped
+}
+
 func TestClientWatchdogRedialsStuckDial(t *testing.T) {
 	relay := newMockRelay(t)
 	tm := fastTiming
