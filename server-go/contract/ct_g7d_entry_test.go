@@ -61,9 +61,15 @@ func TestCtLifecycleFinalizeFromNode(t *testing.T) {
 	b28Clean(t)
 }
 
-// entryClaimOn: the claim decides, and Go's entry writes the user rows.
+// entryClaimOn: the claim decides (on by default, threads.EntryClaimEnabled),
+// and Go's entry writes the user rows.
 func entryClaimOn() bool {
-	return b24Turns() && os.Getenv("ALMA_GO_TURN_ENTRY_CLAIM") == "1" && os.Getenv("ALMA_NODE_GEN_TURN_ENTRY_ROW") != "1"
+	for _, k := range []string{"ALMA_NODE_GEN_TURN_ENTRY", "ALMA_NODE_GEN_OWNER", "ALMA_NODE_GEN_REGISTRY", "ALMA_NODE_GEN_TURN_ENTRY_ROW"} {
+		if os.Getenv(k) == "1" {
+			return false
+		}
+	}
+	return b24Turns() && os.Getenv("ALMA_GO_TURN_ENTRY_CLAIM") != "0"
 }
 
 // TestCtEntryClaimSends (golden entry-claim-sends): a new chat on thread A

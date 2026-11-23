@@ -55,6 +55,9 @@ const sourceHash = (row: ClueSource, text: string): string =>
 /** Rows this reading no longer yields go (receipts with them); the rest stay, so an ignored clue stays ignored. */
 function writeMessageClues(db: DatabaseService, row: ClueSource, clues: TimeExpressionClue[], parser: TimeClueParser, hash: string): void {
     const sqlite = db.getSqlite()!;
+    // IMMEDIATE: this reads before it writes, and a deferred transaction whose
+    // snapshot another connection (the Go server) has committed past cannot
+    // upgrade: SQLite answers SQLITE_BUSY at once, busy_timeout or not.
     sqlite.transaction(() => {
         const ids = clues.map(clue =>
             createHash('sha256')
@@ -71,7 +74,7 @@ function writeMessageClues(db: DatabaseService, row: ClueSource, clues: TimeExpr
         const insert = sqlite.prepare('INSERT OR IGNORE INTO message_time_clues(id,message_id,thread_id,date,end_date,clue) VALUES(?,?,?,?,?,?)');
         clues.forEach((clue, i) => insert.run(ids[i], row.id, row.threadId, clue.date, clue.endDate, JSON.stringify(clue)));
         rememberTimeClueIndexState(db, row.id, hash, parser);
-    })();
+    }).immediate();
 }
 
 const clueCount = (db: DatabaseService, messageId: string): number =>

@@ -12,10 +12,12 @@ package turnprep
 import (
 	"bytes"
 	"encoding/json"
+	"log"
 	"path/filepath"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/turntools"
 )
 
 // NativeInputs is what nativeTools reads besides Node's runtime blocks.
@@ -36,6 +38,13 @@ type NativeInputs struct {
 	Engine string
 	// DefaultRoot is DEFAULT_WORKSPACE_ROOT (APP_ROOT, else Node's cwd).
 	DefaultRoot string
+	// Catalog is Object.keys(prepared.selectedTools): the turn's tool names
+	// (checkNative sets it from the prepare's tools; nil: not known).
+	Catalog []string
+	// Skills is goNativeSkillsConfig built in Go (NativeSkills), or nil
+	// with SkillsWhy: Node's block is borrowed.
+	Skills    *nodebridge.TurnNativeSkills
+	SkillsWhy string
 }
 
 func (in NativeInputs) on(k string) bool  { return in.Getenv(k) == "1" }
@@ -138,10 +147,19 @@ func BuildNative(in NativeInputs, node *nodebridge.TurnNativeTools) (*nodebridge
 	// The root's host lookup by path is not Go's: a turn without a
 	// workspaceHostId is local when its root is absolute.
 	local := in.Root != "" && isAbsPath(in.Root, in.GOOS) && in.HostID == ""
-	c.Skills = n.Skills
-	borrow("skills", n.Skills != nil)
-	c.ToolSearch = n.ToolSearch
-	borrow("toolSearch", n.ToolSearch != nil)
+	if genKilled("ALMA_NODE_GEN_NATIVE_SKILLS") || in.Skills == nil {
+		c.Skills = n.Skills
+		borrow("skills", n.Skills != nil)
+	} else if local || in.Root == "" {
+		// A remote workspace's project skills are on its host: no block.
+		c.Skills = in.Skills
+	}
+	if genKilled("ALMA_NODE_GEN_NATIVE_TOOLSEARCH") || in.Catalog == nil {
+		c.ToolSearch = n.ToolSearch
+		borrow("toolSearch", n.ToolSearch != nil)
+	} else {
+		c.ToolSearch = goToolSearch(in)
+	}
 	if !local {
 		c.Remote = n.Remote
 		borrow("remote", n.Remote != nil)
@@ -152,6 +170,31 @@ func BuildNative(in NativeInputs, node *nodebridge.TurnNativeTools) (*nodebridge
 	borrow("bash", n.Bash != nil)
 	c.Slash = &nodebridge.TurnNativeSlash{DefaultRoot: in.DefaultRoot}
 	return c, borrowed
+}
+
+// goToolSearch (G7 part 4) is goNativeToolSearchConfig: set only while the Go
+// server owns the MCP connections (mcpClientManager.usesGoServer: the
+// bridge secret and ALMA_GO_MCP_URL in Node's env). builtin is
+// searchableBuiltins(Object.keys(builtInTools), the turn's catalog): the
+// built-in names in builtInTools order, ToolSearch left out, only those the
+// turn's catalog has. plugin is getPluginToolsInfo(), which is empty here:
+// native inputs are only built for a turn no plugin touches (no enabled
+// plugin registers a tool).
+func goToolSearch(in NativeInputs) *nodebridge.TurnNativeToolSearch {
+	if !in.goBridge("ALMA_GO_MCP_URL") {
+		return nil
+	}
+	has := make(map[string]bool, len(in.Catalog))
+	for _, n := range in.Catalog {
+		has[n] = true
+	}
+	ts := &nodebridge.TurnNativeToolSearch{Builtin: []string{}, Plugin: []nodebridge.TurnNativePluginToolInfo{}}
+	for _, n := range turntools.BuiltinNames() {
+		if n != "ToolSearch" && has[n] {
+			ts.Builtin = append(ts.Builtin, n)
+		}
+	}
+	return ts
 }
 
 // isAbsPath is path.isAbsolute on the platform.
@@ -322,6 +365,10 @@ func checkNative(q *Request, p *nodebridge.TurnPrepareResponse) []Outcome {
 	if p.WorkspaceHostID != nil {
 		in.HostID = *p.WorkspaceHostID
 	}
+	in.Catalog = make([]string, 0, len(p.Tools))
+	for _, t := range p.Tools {
+		in.Catalog = append(in.Catalog, t.Name)
+	}
 	cfg, borrowed := BuildNative(in, p.NativeTools)
 	a, b := nativeJSON(cfg), nativeJSON(p.NativeTools)
 	if !bytes.Equal(a, b) {
@@ -330,6 +377,9 @@ func checkNative(q *Request, p *nodebridge.TurnPrepareResponse) []Outcome {
 	}
 	o.Agrees = true
 	q.NativeBorrowed = borrowed
+	for _, b := range borrowed {
+		log.Printf("[GoPrepare] thread %s: native tools borrow %s", q.ThreadID, b)
+	}
 	p.NativeTools = cfg // adopted
 	// The tags: nativeToolAllowed over Go's config.
 	t := Outcome{Part: "native tags"}

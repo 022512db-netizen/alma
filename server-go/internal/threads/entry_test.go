@@ -64,18 +64,25 @@ func TestEntryFallback(t *testing.T) {
 	}
 }
 
-func TestEntryClaimOffByDefault(t *testing.T) {
+func TestEntryClaimOnByDefault(t *testing.T) {
+	for _, k := range []string{"ALMA_NODE_GEN_TURN_ENTRY", "ALMA_NODE_GEN_OWNER", "ALMA_NODE_GEN_REGISTRY"} {
+		t.Setenv(k, "")
+	}
 	t.Setenv("ALMA_GO_TURN_ENTRY_CLAIM", "")
+	if !EntryClaimEnabled() {
+		t.Fatal("the claim is off with no switch")
+	}
+	t.Setenv("ALMA_GO_TURN_ENTRY_CLAIM", "0")
 	if EntryClaimEnabled() {
-		t.Fatal("the claim is on with no switch")
+		t.Fatal("ALMA_GO_TURN_ENTRY_CLAIM=0 does not turn the claim off")
 	}
 	t.Setenv("ALMA_GO_TURN_ENTRY_CLAIM", "1")
-	if !EntryClaimEnabled() {
-		t.Fatal("the switch does not turn the claim on")
-	}
-	t.Setenv("ALMA_NODE_GEN_TURN_ENTRY", "1")
-	if EntryClaimEnabled() {
-		t.Fatal("the G6 kill switch does not turn the claim off")
+	for _, k := range []string{"ALMA_NODE_GEN_TURN_ENTRY", "ALMA_NODE_GEN_OWNER", "ALMA_NODE_GEN_REGISTRY"} {
+		t.Setenv(k, "1")
+		if EntryClaimEnabled() {
+			t.Fatalf("%s=1 does not turn the claim off", k)
+		}
+		t.Setenv(k, "")
 	}
 }
 

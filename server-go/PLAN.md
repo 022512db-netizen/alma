@@ -18286,6 +18286,93 @@ the goldens are byte-identical in go, go-proxy and claim).
   threadshttp, toolgen and turns are clean; vitest 162 pass
   (threadStateLedger, go-turn-bridge, go-slug); tsc 146 (baseline).
 
+### G7 part 4: claim on by default, skills and toolSearch blocks (2026-11-24, Node f2bf46224)
+
+- **Claim on by default.** `threads.EntryClaimEnabled` is on unless
+  `ALMA_GO_TURN_ENTRY_CLAIM=0`; the G6 kill switches
+  (ALMA_NODE_GEN_TURN_ENTRY, OWNER, REGISTRY) still turn it off, and
+  ct_g7d_entry's entryClaimOn follows the same rule. Earned on mac1 over
+  separate windows: three claim runs of the turn + threads subset (123
+  tests each), one claim run of the full suite and the wide set's go ×3
+  and claim ×2 (WIDE). Every run: 0 DISAGREES, 0 took_none, 0
+  VanishGuard, 0 claimed frames dropped, 0 GoPrepare mismatches; about
+  207 sends per subset run and 519 in the full suite entered Go's claim.
+  The only reds were TestCtThreadsB49 (golden stale since a3a046329's
+  outputReserve, G19b's to re-record) and the known
+  TestWsThreadsTurnFansOutInTheSameOrder.
+- **skills block (goNativeSkillsConfig) built in Go.**
+  turnprep.NativeSkills: the list is Go's skills cache in getAllSkills
+  order (the turn's skills section loaded it for the turn's workspace),
+  available = enabled minus Node's unofferedIds, and Go's enabled set
+  must equal Node's enabledIds + unofferedIds or the block is borrowed.
+  The boundary is workspaces.SkillsBoundary (getProjectBoundary's
+  label and restricted.skills, sharing AgentBoundary's reading). allow
+  is turnSkillAllow over the skills section's threadSkillIds and
+  defaultSkillSelection and Go's skills answer (effectiveSkillIds). A
+  remote workspace gets no block, as in Node. Kill switch
+  ALMA_NODE_GEN_NATIVE_SKILLS=1 (OWNER / REGISTRY too).
+- **toolSearch block (goNativeToolSearchConfig) built in Go.** Set only
+  while Node's env has the bridge secret and ALMA_GO_MCP_URL
+  (usesGoServer). builtin is searchableBuiltins: builtInTools order,
+  ToolSearch dropped, filtered by the prepare's catalog. plugin is []
+  (native inputs exist only for a turn no plugin touches). Kill switch
+  ALMA_NODE_GEN_NATIVE_TOOLSEARCH=1.
+- Each adopted native config now logs `native tools borrow <block>` per
+  borrowed block. Per subset run: skills 0, toolSearch 0; still borrowed
+  bash about 368, ptc 366, task setup 335 (remote 7 in the full suite).
+- **Left borrowed.**
+  - bash: getEnhancedEnv, the shell probe, rtk and secrets are Node
+    process state.
+  - ptc: apiBaseUrl and almaBin are Node process values (setPtcApiBaseUrl,
+    resolveAlmaBin).
+  - task setup: goTaskSetupTemplate, the subagent's whole prepare.
+  - remote: the host's kinds.
+- **Clocks (step 3).** turnStartedAtMs (Date.now() when prepare starts)
+  and generationRequestedAt (performance.now()) time Node's own prepare,
+  so a byte compare can never agree. Go can own them only by stamping
+  its own (at the claim, before turn_prompt) and adopting with no
+  compare. turnStartedAtMs is the floor for "this turn's" compaction
+  indicator rows (createdMs >= turnStartedAtMs). An earlier Go stamp
+  only widens that floor across the time before Node's prepare, when no
+  indicator row of this turn can exist yet, so adopting it is safe.
+  That belongs with step 3 (Go runs the entry without Node's begin),
+  where Go is the only clock: not done here. The clocks stay the only
+  lifecycle borrow (about 303 per subset run).
+- **Lazy Node (G19, ALMA_GO_LAZY_NODE=1).** With claim on, a turn still
+  wakes Node. The claimed generate_response still goes to Node for
+  prepare/begin (`ws /ws/threads`), and the turn's Bash end and native
+  Bash call Node (TurnBash). Ending that is step 3 plus the bash block.
+  On the turn subset with lazy trace, the top needs were the shadow
+  thread GET (505), `ws /ws/threads` (91), proxied GET /api/threads/:id
+  (84), the settings and provider-model write notices (41, 39) and
+  TurnBash (9).
+- Wide set on mac1 (100-test turn + threads subset): go ×3, go-proxy,
+  kill (both new switches plus CLAIM=0), OWNER and claim ×2 gave
+  0 DISAGREES, 0 GoPrepare mismatches, 0 VanishGuard and 0 took_none;
+  about 202 entries were claimed in each go and claim run. kill borrowed
+  skills and toolSearch 355 times each; every other mode borrowed them 0
+  times.
+- **Time-clue write race (OWNER flake, fixed in Node).** The OWNER run
+  failed TestCtTurnTimeClues once: Node logged `[TimeClues]
+  Original-message index failed: database is locked`, so
+  time_clues_changed never came. writeMessageClues
+  (electron/references/timeClues.ts) is a deferred better-sqlite3
+  transaction that reads before it writes. When the Go server commits
+  between those steps, SQLite cannot upgrade the stale snapshot and
+  answers SQLITE_BUSY at once; busy_timeout does not apply. It is now
+  `.immediate()`, as Go's store already is (`_txlock=immediate`). After
+  the fix: TestCt(TurnTimeClues|TimeClues) ×3 in OWNER and once in go,
+  all green, with no "database is locked".
+- Node goldens recorded twice on mac1: identical. Only threads_b49
+  differs from the tree; c3-summary matches it, and
+  TestC3MidTurnSummaryRequest passes in the go full suite.
+- Sabotage, reverted: a suffixed available name and ToolSearch kept in
+  builtin gave 295 native-tools mismatches on the 55-test subset (clean:
+  0).
+- vet (with `-tags contract`) and `-race` on turnprep, workspaces,
+  threads and server are clean; tsc 147, none in timeClues.ts (146
+  before main moved; the one TS change here is the `.immediate()`).
+
 ## G13: channel transports in Go (2026-11-22, Node 3afa4c380)
 
 Ported from Node 3afa4c380 (origin/main 1845125e8 when pushed; no channel,

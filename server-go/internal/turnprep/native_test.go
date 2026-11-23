@@ -1,12 +1,14 @@
 package turnprep
 
 import (
+	"encoding/json"
 	"os"
 	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/turntools"
 )
 
 func envOf(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
@@ -88,3 +90,46 @@ func TestNativeKindsMatchNode(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildNativeToolSearch(t *testing.T) {
+	env := map[string]string{"ALMA_GO_BRIDGE_SECRET": "x", "ALMA_GO_MCP_URL": "m"}
+	nodeTS := &nodebridge.TurnNativeToolSearch{Builtin: []string{"node"}}
+	in := NativeInputs{Getenv: envOf(env), GOOS: "darwin", Allowed: true, Catalog: []string{"Read", "ToolSearch", "mcp__x__y", "Bash"}}
+	cfg, borrowed := BuildNative(in, &nodebridge.TurnNativeTools{ToolSearch: nodeTS})
+	if got, _ := json.Marshal(&nodebridge.TurnNativeToolSearch{Builtin: []string{}, Plugin: cfg.ToolSearch.Plugin}); string(got) != `{"builtin":[],"plugin":[]}` {
+		t.Fatalf("toolSearch %s", got)
+	}
+	for _, b := range borrowed {
+		if b == "toolSearch" {
+			t.Fatal("borrowed toolSearch")
+		}
+	}
+	// builtInTools order, whatever the catalog's order; ToolSearch left out.
+	var want []string
+	for _, n := range turntoolsNames() {
+		if n == "Read" || n == "Bash" {
+			want = append(want, n)
+		}
+	}
+	if strings.Join(cfg.ToolSearch.Builtin, ",") != strings.Join(want, ",") {
+		t.Fatalf("order %v want %v", cfg.ToolSearch.Builtin, want)
+	}
+	// Without Go's MCP: none, as Node sends none.
+	delete(env, "ALMA_GO_MCP_URL")
+	if cfg, _ := BuildNative(in, nil); cfg.ToolSearch != nil {
+		t.Fatal("toolSearch without Go's MCP")
+	}
+	env["ALMA_GO_MCP_URL"] = "m"
+	// The kill switch (and no catalog) borrows Node's block.
+	t.Setenv("ALMA_NODE_GEN_NATIVE_TOOLSEARCH", "1")
+	if cfg, b := BuildNative(in, &nodebridge.TurnNativeTools{ToolSearch: nodeTS}); cfg.ToolSearch != nodeTS || len(b) != 1 || b[0] != "toolSearch" {
+		t.Fatalf("kill %+v %v", cfg.ToolSearch, b)
+	}
+	t.Setenv("ALMA_NODE_GEN_NATIVE_TOOLSEARCH", "")
+	in.Catalog = nil
+	if cfg, _ := BuildNative(in, &nodebridge.TurnNativeTools{ToolSearch: nodeTS}); cfg.ToolSearch != nodeTS {
+		t.Fatal("no catalog")
+	}
+}
+
+func turntoolsNames() []string { return turntools.BuiltinNames() }

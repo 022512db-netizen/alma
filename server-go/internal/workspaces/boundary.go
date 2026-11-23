@@ -13,6 +13,19 @@ import (
 // the thread's project. agents is nil when the thread has no such list. An
 // error means Node decides (a row or value this port leaves to it).
 func (s *Service) AgentBoundary(ctx context.Context, threadID string) (name string, agents []string, err error) {
+	return s.restrictedList(ctx, threadID, "agents")
+}
+
+// SkillsBoundary (G7 part 4) is goNativeSkillsConfig's reading of
+// getProjectBoundary(threadId): the workspace label and the non-empty
+// restricted.skills list (nil when the project has none).
+func (s *Service) SkillsBoundary(ctx context.Context, threadID string) (name string, skills []string, err error) {
+	return s.restrictedList(ctx, threadID, "skills")
+}
+
+// restrictedList is getProjectBoundary(threadId)'s label and its
+// restricted[key] list when that list is non-empty.
+func (s *Service) restrictedList(ctx context.Context, threadID, key string) (name string, agents []string, err error) {
 	if threadID == "" || threadID == "cli" || threadID == "ptc" {
 		return "", nil, nil
 	}
@@ -43,7 +56,7 @@ func (s *Service) AgentBoundary(ctx context.Context, threadID string) (name stri
 	if !ok {
 		return "", nil, errTurnProjectNode
 	}
-	agents = strList(rs.Val("agents"))
+	agents = strList(rs.Val(key))
 	if len(agents) == 0 {
 		return "", nil, nil
 	}

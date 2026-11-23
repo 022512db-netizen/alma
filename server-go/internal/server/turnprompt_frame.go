@@ -150,8 +150,12 @@ func (s *Server) turnPromptHead(threadID string, in, out *jsonx.Object) {
 		name = s.turnSkillNames(ctx)
 		cancel()
 	}
+	natSkills, natSkillsWhy := s.turnNativeSkills(threadID, in.Val("skills"), ids, skillsWhy)
 	s.prepReqs.Update(id, func(q *turnprep.Request) {
 		q.SkillIDs, q.SkillsWhy, q.SkillName = ids, skillsWhy, name // G7 step 4.2c
+		if q.Native != nil {
+			q.Native.Skills, q.Native.SkillsWhy = natSkills, natSkillsWhy // G7 part 4
+		}
 	})
 	if !in.Has("guide") {
 		s.prepHeads.Put(id, out.Clone())
@@ -651,6 +655,32 @@ func (s *Server) turnAnalysesDone(id, threadID string, out *jsonx.Object) {
 		q.Memories, q.MemoriesWhy = mem, why
 		q.MemoryContext, q.MemoryContextOK = mc, mcOK // G7 step 4.2g
 	})
+}
+
+// turnNativeSkills (G7 part 4) builds goNativeSkillsConfig from Go's skills
+// cache, the turn_prompt skills section's body and Go's answer (ids), and
+// the project's skills boundary.
+func (s *Server) turnNativeSkills(threadID string, body any, ids []string, skillsWhy string) (*nodebridge.TurnNativeSkills, string) {
+	req, ok := jsonx.AsObject(body)
+	switch {
+	case !ok:
+		return nil, "no skills section"
+	case skillsWhy != "":
+		return nil, "skills: " + skillsWhy
+	case s.Skills == nil || s.Workspaces == nil:
+		return nil, "no skills or workspaces service"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, sorted, err := s.Skills.Cache(ctx)
+	if err != nil {
+		return nil, "skills cache: " + err.Error()
+	}
+	name, list, err := s.Workspaces.SkillsBoundary(ctx, threadID)
+	if err != nil {
+		return nil, "skills boundary: " + err.Error()
+	}
+	return turnprep.NativeSkills(sorted, req, ids, name, list)
 }
 
 // turnSkillNames is skillsManager.getSkillById(id)?.name over Go's skills

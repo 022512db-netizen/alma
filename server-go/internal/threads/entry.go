@@ -8,9 +8,10 @@ package threads
 // still forwarded: this step decides and logs, and the wide set counts the
 // decisions per reason before anything acts on them.
 //
-// Off by default: ALMA_GO_TURN_ENTRY_CLAIM=1 turns the decision on, and the
-// G6 kill switches (TurnEntryInGo: ALMA_NODE_GEN_TURN_ENTRY, OWNER,
-// REGISTRY) keep it off whatever that says.
+// On by default since G7 part 4 (claim runs over the turn and threads
+// subsets and the full suite with no disagreement): ALMA_GO_TURN_ENTRY_CLAIM=0
+// turns the decision off, and the G6 kill switches (TurnEntryInGo:
+// ALMA_NODE_GEN_TURN_ENTRY, OWNER, REGISTRY) keep it off whatever that says.
 //
 // The fallbacks the frame shows (each logged `[GoTurn] entry stays in Node
 // (<why>)`); the ones only a build shows (QuickChat's tail, compaction
@@ -32,9 +33,10 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
-// EntryClaimEnabled: the claim decision runs (4.3 step 1; off by default).
+// EntryClaimEnabled: the claim decision runs (4.3 step 1; on unless
+// ALMA_GO_TURN_ENTRY_CLAIM=0 or a G6 kill switch).
 func EntryClaimEnabled() bool {
-	return os.Getenv("ALMA_GO_TURN_ENTRY_CLAIM") == "1" && TurnEntryInGo()
+	return os.Getenv("ALMA_GO_TURN_ENTRY_CLAIM") != "0" && TurnEntryInGo()
 }
 
 type entryFrame struct {
