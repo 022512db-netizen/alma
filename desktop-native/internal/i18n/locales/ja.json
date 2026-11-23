@@ -679,7 +679,12 @@
             "saving": "スキルを保存中...",
             "created": "新規",
             "updated": "更新",
-            "viewSkill": "スキルを表示"
+            "viewSkill": "スキルを表示",
+            "suggestedTitle": "スキルの提案",
+            "create": "スキルを作成",
+            "update": "スキルを更新",
+            "preview": "プレビュー",
+            "hidePreview": "閉じる"
         },
         "herdrChat": {
             "started": "新しい herdr チャット",
@@ -2241,7 +2246,8 @@
                 "title": "自動スキル抽出",
                 "description": "長い会話から再利用可能なスキルを自動的に抽出",
                 "minToolCalls": "最小ツール呼び出し回数",
-                "minToolCallsHint": "ツール呼び出しがこの数未満の会話はスキップされます"
+                "minToolCallsHint": "ツール呼び出しがこの数未満の会話はスキップされます",
+                "autoSave": "確認せずに抽出したスキルを保存"
             }
         },
         "cron": {

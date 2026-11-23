@@ -141,6 +141,19 @@ func TestE2EMsgTools(t *testing.T) {
 		for k := range s.open {
 			delete(s.open, k)
 		}
+		// A suggestion (skillExtraction.autoSave off): Create / Preview /
+		// Dismiss in place of the saved card, then back to it.
+		sug := map[string]any{"suggested": true, "name": "header-typography", "description": "Audit and fix heading font weights across a React app.",
+			"content": "---\nname: header-typography\n---\n\n# Steps\n\n1. rg font-medium src", "existingPath": "", "action": "created"}
+		msgToolsEvent(a, "skill_extraction_progress", map[string]any{"threadId": id, "messageId": id + "-a", "stage": "suggested", "message": "", "extractedSkill": sug})
+		rest()
+		sh("tools-skill-suggest")
+		s.skill[id+"-a"].preview = true
+		rest()
+		sh("tools-skill-suggest-preview")
+		msgToolsEvent(a, "skill_extraction_progress", map[string]any{"threadId": id, "messageId": id + "-a", "stage": "done",
+			"message": "", "extractedSkill": map[string]any{"id": "sk1", "name": "header-typography", "description": "Audit and fix heading font weights across a React app.", "path": "~/.alma/skills/header-typography", "action": "created"}})
+		rest()
 		a.msgTools().taskSet["call-task-"+scheme] = true // collapse
 		var artKey string
 		if arts, _ := msgParseArtifacts("```html\n<!doctype html><title>Header Demo</title><h1>Hi</h1>\n```", id+"-a-2"); len(arts) == 1 {

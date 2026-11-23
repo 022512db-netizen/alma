@@ -431,6 +431,7 @@ func (a *App) skExtraction(c *ui.Context, p *theme.Palette) {
 	} else if v, ok := s.get("skillExtraction.minToolCalls").(int); ok {
 		minCalls = float64(v)
 	}
+	autoSave := s.get("skillExtraction.autoSave") == true
 	update := func(field string, v any) {
 		m := map[string]any{}
 		if cur, ok := s.get("skillExtraction").(map[string]any); ok {
@@ -463,6 +464,15 @@ func (a *App) skExtraction(c *ui.Context, p *theme.Palette) {
 					update("minToolCalls", v)
 				}
 				g4Text(c, T("settings.skills.extraction.minToolCallsHint", ""), 11, dnLH(11), 0, p.MutedForeground)
+				// autoSave: off (the default) leaves an extracted skill a
+				// suggestion its message's card creates or dismisses.
+				ui.Row(c).AlignItems(ui.Center).Gap(6.5).Margin(6.5, 0, 0, 0).Children(func() {
+					lbl := T("settings.skills.extraction.autoSave", "")
+					if g4CheckBox(c.Key("sk-autosave"), p, lbl, autoSave) {
+						update("autoSave", !autoSave)
+					}
+					g4Text(c, lbl, textXs, 13, 500, p.MutedForeground)
+				})
 			})
 		}
 	}).Margin(0, 13, 0, 0)

@@ -27,6 +27,11 @@ type msgExtractedSkill struct {
 	Description string `json:"description"`
 	Path        string `json:"path"`
 	Action      string `json:"action"` // created | updated
+	// A suggestion (skillExtraction.autoSave off): nothing saved yet; the
+	// card's Create saves Content, Dismiss marks it Dismissed.
+	Suggested bool   `json:"suggested"`
+	Dismissed bool   `json:"dismissed"`
+	Content   string `json:"content"`
 }
 
 // msgSkillProgress is SkillExtractionProgress.
@@ -37,6 +42,8 @@ type msgSkillProgress struct {
 	Message   string             `json:"message"`
 	Skill     *msgExtractedSkill `json:"extractedSkill"`
 	dismissed bool
+	preview   bool // the suggestion's SKILL.md is shown
+	busy      bool // Create / Dismiss is on its way
 }
 
 func (a *App) msgSkillOnEvent(data json.RawMessage) {
@@ -58,14 +65,22 @@ func (a *App) msgSkillExtraction(c *ui.Context, p *theme.Palette, m *api.Message
 	pr := s.skill[m.ID]
 	if pr == nil {
 		var sk msgExtractedSkill
-		if !msgMeta(m, "extractedSkill", &sk) || sk.Name == "" {
+		if !msgMeta(m, "extractedSkill", &sk) || sk.Name == "" || sk.Dismissed {
 			return
 		}
-		pr = &msgSkillProgress{MessageID: m.ID, Stage: "done", Skill: &sk}
+		stage := "done"
+		if sk.Suggested {
+			stage = "suggested"
+		}
+		pr = &msgSkillProgress{MessageID: m.ID, Stage: stage, Skill: &sk}
 		s.skill[m.ID] = pr
 		s.typedAt[m.ID] = time.Time{} // persisted: no typewriter
 	}
 	if pr.dismissed || pr.Stage == "skipped" {
+		return
+	}
+	if pr.Stage == "suggested" && pr.Skill != nil {
+		a.msgSkillSuggestion(c, p, m, pr)
 		return
 	}
 	done := pr.Stage == "done" && pr.Skill != nil
@@ -146,5 +161,97 @@ func (a *App) msgSkillExtraction(c *ui.Context, p *theme.Palette, m *api.Message
 				pr.dismissed = true
 			}
 		}
+	})
+}
+
+// msgSkillSuggestion is the card of a skill extraction found but did not
+// save (Discord: Lifesign — it used to create the skill unasked): its name
+// and description, Create, the SKILL.md on Preview, and Dismiss.
+func (a *App) msgSkillSuggestion(c *ui.Context, p *theme.Palette, m *api.Message, pr *msgSkillProgress) {
+	sk := pr.Skill
+	answer := func(accept bool) {
+		cl := a.client
+		if cl == nil || pr.busy {
+			return
+		}
+		pr.busy = true
+		id := m.ID
+		go func() {
+			err := cl.SkillSuggestion(a.ctx, id, accept)
+			a.update(func() {
+				pr.busy = false
+				if err != nil {
+					a.showError(err.Error())
+					return
+				}
+				if !accept {
+					pr.dismissed = true
+				}
+			})
+		}()
+	}
+	ui.Row(c).Margin(6.5, 0, 0, 0).MaxWidth(640).AlignSelf(ui.Start).
+		Radius(8.125).Border(1, p.Border).Background(p.Muted.Alpha(.3)).Padding(9.75, 11.375).Gap(9.75).AlignItems(ui.Start).Children(func() {
+		ui.Box(c).Size(22.75, 22.75).Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Background(p.Muted).
+			Children(func() { ui.Icon(c, msgIcWand2).Size(13, 13).TextColor(p.MutedForeground) })
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3.25).Children(func() {
+			ui.Text(c, i18n.T("chat.skillExtraction.suggestedTitle", "Suggested Skill")).FontSize(11).LineHeight(1.4).FontWeight(500).
+				LetterSpacing(.5).TextColor(p.MutedForeground.Alpha(.6)).Unselectable()
+			ui.Row(c).Gap(4.875).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, msgIcSparkles).Size(11.375, 11.375).TextColor(p.Foreground.Alpha(.7)).Shrink(0)
+				ui.Text(c, sk.Name).FontSize(textSm).LineHeight(lhSm).FontWeight(600).TextColor(p.Foreground).MaxLines(1).Shrink(1).MinWidth(0)
+				if sk.Action == "updated" {
+					ui.Text(c, i18n.T("chat.skillExtraction.updated", "Updated")).FontSize(10).LineHeight(1.4).FontWeight(500).TextColor(p.MutedForeground).
+						Padding(0, 4.875).Radius(radiusSm).Background(p.Foreground.Alpha(.05)).Shrink(0)
+				}
+			})
+			if sk.Description != "" {
+				ui.Text(c, sk.Description).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(2).Ellipsis("…")
+			}
+			if pr.preview && sk.Content != "" {
+				ui.Scroll(c.Key("skill-preview")).MaxHeight(220).Margin(3.25, 0, 0, 0).Radius(radiusSm).Background(p.Background).
+					Border(1, p.Border.Alpha(.6)).Children(func() {
+					ui.Text(c, sk.Content).Selectable().Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).Padding(6.5, 8.125)
+				})
+			}
+			ui.Row(c).Gap(4.875).AlignItems(ui.Center).Margin(4.875, 0, 0, 0).Children(func() {
+				create := i18n.T("chat.skillExtraction.create", "Create Skill")
+				if sk.Action == "updated" {
+					create = i18n.T("chat.skillExtraction.update", "Update Skill")
+				}
+				b := ui.ButtonBase(c.Key("create")).Padding(3.25, 9.75).Radius(radiusSm).Background(p.Foreground).Label(create)
+				if pr.busy {
+					b.Opacity(.6)
+				}
+				b.Children(func() {
+					ui.Text(c, create).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Background).NoWrap()
+				})
+				if b.Clicked() {
+					answer(true)
+				}
+				text := func(key, label string) bool {
+					t := ui.ButtonBase(c.Key(key)).Padding(3.25, 6.5).Radius(radiusSm).Label(label)
+					if t.Hovered() {
+						t.Background(p.Muted)
+					}
+					t.Children(func() {
+						ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.MutedForeground).NoWrap()
+					})
+					return t.Clicked()
+				}
+				if sk.Content != "" {
+					lbl := i18n.T("chat.skillExtraction.preview", "Preview")
+					if pr.preview {
+						lbl = i18n.T("chat.skillExtraction.hidePreview", "Hide")
+					}
+					if text("preview", lbl) {
+						pr.preview = !pr.preview
+					}
+				}
+				if text("dismiss", i18n.T("common.dismiss", "Dismiss")) {
+					answer(false)
+				}
+			})
+		})
 	})
 }

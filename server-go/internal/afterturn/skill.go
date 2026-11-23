@@ -110,6 +110,13 @@ func skillGateCounts(ctx context.Context, db *sql.DB, threadID string) (pass boo
 	return true, "analysis", total, last
 }
 
+// skillAutoSave is skillExtraction.autoSave: true saves an extracted skill
+// at once; anything else (the default) leaves it a suggestion.
+func skillAutoSave(db *sql.DB) bool {
+	v, err := toolmodel.Setting(db, "skillExtraction", "autoSave")
+	return err == nil && v == true
+}
+
 // skillSettings is getSkillExtractionSettings: enabled ?? true (as a
 // truthiness) and minToolCalls ?? 5; ok false where the comparison would
 // not be a number's (Node runs it).

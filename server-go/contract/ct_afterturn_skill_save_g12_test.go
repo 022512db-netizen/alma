@@ -45,7 +45,7 @@ func TestCtAfterTurnSkillSaveG12(t *testing.T) {
 	llm := ctLLM(t)
 	model := b5Provider(t, c, llm, "openai", nil, nil)
 	mcToolModel(t, c, model)
-	ctPatchSettingsUndo(t, c, map[string]any{"memory": map[string]any{"enabled": false}, "skillExtraction": map[string]any{"minToolCalls": 2}})
+	ctPatchSettingsUndo(t, c, map[string]any{"memory": map[string]any{"enabled": false}, "skillExtraction": map[string]any{"minToolCalls": 2, "autoSave": true}})
 	personal := ctPersonalSkillsPath(t, c)
 	ws := wsDial(t, "/ws/threads")
 	sws := wsDial(t, "/ws/skills")

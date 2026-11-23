@@ -1007,6 +1007,7 @@ func New(cfg Config) *Server {
 	s.Skills.Register(r)
 	if s.afterTurn != nil { // G12: skill extraction reads and refreshes Go's skills cache
 		s.afterTurn.Skills = s.Skills
+		s.afterTurn.Register(r) // a suggested skill's Create / Dismiss
 	}
 	s.Bun = &bun.Sandbox{BunPath: s.Bridge.BunPath}
 	bun.Register(r, s.Bun)

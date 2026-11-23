@@ -710,7 +710,12 @@
             "saving": "正在保存技能...",
             "created": "新建",
             "updated": "更新",
-            "viewSkill": "查看技能"
+            "viewSkill": "查看技能",
+            "suggestedTitle": "建议提取技能",
+            "create": "创建技能",
+            "update": "更新技能",
+            "preview": "预览",
+            "hidePreview": "收起"
         },
         "herdrChat": {
             "started": "新的 herdr 对话",
@@ -2350,7 +2355,8 @@
                 "title": "自动技能提取",
                 "description": "从长对话中自动提取可复用的技能",
                 "minToolCalls": "最少工具调用次数",
-                "minToolCallsHint": "工具调用次数低于此值的对话将被跳过"
+                "minToolCallsHint": "工具调用次数低于此值的对话将被跳过",
+                "autoSave": "提取后直接保存，不再询问"
             }
         },
         "cron": {

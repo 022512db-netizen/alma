@@ -132,6 +132,31 @@ func (s *Service) extractSkill(ctx context.Context, threadID, messageID string, 
 		return nil
 	}
 
+	// Phase 4, unless the user saves extracted skills automatically
+	// (skillExtraction.autoSave): a suggestion on the message, which its
+	// card creates or dismisses (POST /api/skill-suggestions/:id); nothing
+	// is written to the skills folder until then (Discord: Lifesign — the
+	// skill was created behind the user's back).
+	if !skillAutoSave(db) {
+		sug := jsonx.NewObject()
+		sug.Set("suggested", true)
+		sug.Set("name", tmpl(analysis, "skillName"))
+		sug.Set("description", tmpl(analysis, "skillDescription"))
+		sug.Set("content", content)
+		sug.Set("existingPath", existingPath)
+		action := "created"
+		if existingPath != "" {
+			action = "updated"
+		}
+		sug.Set("action", action)
+		patch := analysisMetadata()
+		patch.Set("extractedSkill", sug.Clone())
+		s.write(ctx, threadID, messageID, patch)
+		progress("suggested", "Suggested skill: "+tmpl(analysis, "skillName"), sug)
+		log.Printf("[SkillExtraction] Suggested skill \"%s\"", tmpl(analysis, "skillName"))
+		return nil
+	}
+
 	// Phase 4: the save.
 	extracted := s.saveExtractedSkill(ctx, analysis, content, existingPath, progress)
 	if extracted == nil {
