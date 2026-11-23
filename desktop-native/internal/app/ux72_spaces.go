@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
 )
 
 const (
@@ -218,6 +220,27 @@ func (a *App) ux72Toggle(project string) {
 func (a *App) ux72Joined(project string) {
 	if sp := a.ux72Cur(); sp != nil && project != "" {
 		a.ux72Move(project, sp.ID)
+	}
+}
+
+// ux72Adopt files a chat just started while a workspace is picked into
+// it: the chat's project, or Uncategorized for none, joins the workspace
+// when it sits in no workspace yet. A new workspace starts empty, so its
+// first chat (no project) landed in Uncategorized, which the workspace
+// leaves out, and vanished from the list it was started in (Discord: jym,
+// 新建工作区后新建对话落不进这个工作区). A project already in another
+// workspace stays there.
+func (a *App) ux72Adopt(t *api.Thread) {
+	sp := a.ux72Cur()
+	if sp == nil || t == nil {
+		return
+	}
+	id := sbUncat
+	if t.WorkspaceID != nil && *t.WorkspaceID != "" && a.sbWorkspace(*t.WorkspaceID) != nil {
+		id = a.ux39Root(*t.WorkspaceID)
+	}
+	if a.ux72SpaceOf(id) == "" {
+		a.ux72Move(id, sp.ID)
 	}
 }
 

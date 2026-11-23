@@ -1059,6 +1059,7 @@ func (a *App) cmpCreateAndSend(text string, atts []*cmpAtt) {
 				return
 			}
 			a.mergeThreadMeta(*t)
+			a.ux72Adopt(t) // ux72_spaces.go: into the workspace it was started in
 			a.cmpWsHomeReset()
 			a.n1NewChatDraftSent()
 			ts := a.state(t.ID)

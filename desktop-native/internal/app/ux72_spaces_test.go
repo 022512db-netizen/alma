@@ -277,3 +277,56 @@ func TestUx72SwitchNoGhosts(t *testing.T) {
 		t.Fatalf("a row that left in place has no ghost")
 	}
 }
+
+// A chat started in a new, empty workspace lands in it: its project (here
+// none, so Uncategorized) joins the workspace, and the chat stays listed
+// (Discord: jym). A project already in another workspace stays put.
+func TestUx72NewChatLandsInThePickedWorkspace(t *testing.T) {
+	old := cvLocalPath
+	dir := t.TempDir()
+	cvLocalPath = func() string { return filepath.Join(dir, "ls.json") }
+	t.Cleanup(func() {
+		cvLocalPath = old
+		ux39Scope, ux39Loaded = "", false
+		ux72Active, ux72Loaded = "", false
+		ux42 = ux42State{}
+	})
+	ux39Scope, ux39Loaded = "", true
+	ux72Active, ux72Loaded = "", true
+
+	sp := func(s string) *string { return &s }
+	a := &App{unread: map[string]bool{}, states: map[string]*threadState{}, generating: map[string]bool{}, settingsTree: map[string]any{}}
+	a.sb.workspaces = []api.Workspace{{ID: "p", Name: "Proj"}, {ID: "q", Name: "Other"}}
+	a.threads = []api.Thread{{ID: "a", Title: "A", WorkspaceID: sp("p")}}
+	ids := func() (out []string) {
+		for _, i := range a.sbVisible() {
+			out = append(out, a.threads[i].ID)
+		}
+		return
+	}
+	home := a.ux72Create("Home")
+	a.ux72Move("q", home)
+	work := a.ux72Create("Work") // picked, empty
+	n := api.Thread{ID: "n", Title: "New"}
+	a.threads = append(a.threads, n)
+	a.current = "n"
+	a.ux72Adopt(&n)
+	if a.ux72SpaceOf(sbUncat) != work {
+		t.Fatalf("uncategorized not filed into the workspace: %+v", a.ux72Spaces())
+	}
+	if got := ids(); len(got) != 1 || got[0] != "n" {
+		t.Fatalf("work lists %v", got)
+	}
+	m := api.Thread{ID: "m", Title: "M", WorkspaceID: sp("q")} // q is Home's
+	a.threads = append(a.threads, m)
+	a.ux72Adopt(&m)
+	if a.ux72SpaceOf("q") != home {
+		t.Fatalf("q moved out of Home: %+v", a.ux72Spaces())
+	}
+	a.ux72Select("")
+	o := api.Thread{ID: "o", Title: "O", WorkspaceID: sp("p")}
+	a.ux72Adopt(&o) // no workspace picked: nothing moves
+	if a.ux72SpaceOf("p") != "" {
+		t.Fatal("adopted with no workspace picked")
+	}
+}
