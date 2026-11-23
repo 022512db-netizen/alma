@@ -267,6 +267,16 @@ export function computeTotalContextTokens(inputTokens: number, outputTokens: num
 }
 
 /**
+ * The output reserve prepareStep keeps free: auto-compaction mid-turn fires
+ * at min(threshold% of the window, window − this). The context gauge reports
+ * it so its "auto-compacts at" line is the line that actually fires — at a
+ * 116k window the reserve, not 80%, is the trigger (72%).
+ */
+export function gaugeOutputReserve(outputLimit?: number): number {
+    return Math.min(outputLimit ?? OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MAX);
+}
+
+/**
  * Check if context has overflowed and needs compaction
  * This is a direct port of opencode's SessionCompaction.isOverflow
  *

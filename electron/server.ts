@@ -675,6 +675,7 @@ import { bunSandbox, type BunExecutionConfig } from './bunSandbox';
 import {
     estimateTotalContextTokens,
     isOverflow,
+    gaugeOutputReserve,
     computeTotalContextTokens,
     estimateTokensFromText,
     type TokenUsage,
@@ -17007,6 +17008,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 usagePercent: Math.round(usagePercent * 10) / 10,
                 totalTokens,
                 contextWindow,
+                // Mid-turn compaction (prepareStep) fires at the lower of the
+                // threshold and window − this reserve; the gauge shows that line.
+                outputReserve: gaugeOutputReserve(capabilities.maxOutputTokens),
             });
         } catch (error) {
             console.error('Error getting thread context usage:', error);
@@ -19424,6 +19428,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                             fixedOverhead: this.fixedOverheadFor(threadId),
                             wireRatio: this.wireRatioFor(threadId),
                             hostZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+                            outputReserve: gaugeOutputReserve(capabilities.maxOutputTokens),
                         });
                     }
                 }

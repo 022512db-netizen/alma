@@ -645,12 +645,16 @@ func (s *Service) contextUsage(w http.ResponseWriter, r *http.Request, _ []byte,
 		return nil
 	}
 	msgs, _ := t.Val("messages").([]any)
+	reserve, hasReserve := -1.0, false
 	reply := func(percent, total, window float64) {
 		out := jsonx.NewObject()
 		out.Set("threadId", id)
 		out.Set("usagePercent", percent)
 		out.Set("totalTokens", total)
 		out.Set("contextWindow", window)
+		if hasReserve { // Node's outputReserve: where mid-turn compaction really fires
+			out.Set("outputReserve", reserve)
+		}
 		httpx.Send(w, r, 200, "application/json; charset=utf-8", jsonx.Marshal(out))
 	}
 	if len(msgs) == 0 {
@@ -677,6 +681,7 @@ func (s *Service) contextUsage(w http.ResponseWriter, r *http.Request, _ []byte,
 	if !ok1 || !ok2 || !ok3 || !ok4 {
 		return errDefer
 	}
+	reserve, hasReserve = gauge.Val("outputReserve").(float64)
 	effective, err := buildEffective(rows, hostZone)
 	if err != nil {
 		return err

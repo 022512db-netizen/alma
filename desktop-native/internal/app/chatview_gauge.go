@@ -59,6 +59,19 @@ func (a *App) cvGaugeThreshold() int {
 	return int(max(5, min(100, t)))
 }
 
+// cvGaugeTrigger is the percent auto-compaction really fires at: the
+// threshold, or lower when the window minus the server's output reserve
+// is under it (prepareStep fires at the lower of the two). A 116k window
+// with a 32k reserve compacts at 72%, not the 80% the gauge used to say
+// (Discord: Lifesign, 上下文没到80% 为啥触发自动压缩了).
+func cvGaugeTrigger(th int, u *api.ContextUsage) int {
+	if th < 0 || u == nil || u.ContextWindow <= 0 || u.OutputReserve <= 0 {
+		return th
+	}
+	room := float64(u.ContextWindow-u.OutputReserve) / float64(u.ContextWindow) * 100
+	return max(1, min(th, int(math.Floor(room))))
+}
+
 // cvGauge finishes the trigger b (no tooltip, hover:bg-muted/60,
 // animate-pulse while compacting) and builds the popover over it.
 func (a *App) cvGauge(c *ui.Context, p *theme.Palette, b ui.Element, u *api.ContextUsage) {
@@ -87,7 +100,7 @@ func (a *App) cvGauge(c *ui.Context, p *theme.Palette, b ui.Element, u *api.Cont
 	}
 	pct := u.UsagePercent
 	col := cvGaugeTier(p, pct)
-	th := a.cvGaugeThreshold()
+	th := cvGaugeTrigger(a.cvGaugeThreshold(), u)
 	ui.PopoverBase(c, b, &shown, func(panel ui.Element) {
 		panel.AttachTo(b, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, 4, 0)
 		a.cv.gaugePres.radix(panel, open, 0, slide, 0, 1)

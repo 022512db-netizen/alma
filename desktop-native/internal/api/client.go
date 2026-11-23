@@ -286,6 +286,9 @@ type ContextUsage struct {
 	UsagePercent  float64 `json:"usagePercent"`
 	TotalTokens   int     `json:"totalTokens"`
 	ContextWindow int     `json:"contextWindow"`
+	// OutputReserve: mid-turn auto-compaction fires at the lower of the
+	// threshold and ContextWindow − OutputReserve (0 from older servers).
+	OutputReserve int `json:"outputReserve"`
 }
 
 // ContextUsage fetches a thread's context usage against model.
