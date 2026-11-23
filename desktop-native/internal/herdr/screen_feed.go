@@ -220,16 +220,34 @@ func (f *ScreenFeed) run(ctx context.Context) {
 }
 
 // HistoryLines is the lines of history read when the user scrolls up past
-// the screen.
+// the screen; each time they reach the top of what was read, the next read
+// asks for more (HistoryNext), up to HistoryMax.
 const HistoryLines = 500
 
-// ReadHistory reads the pane's recent lines: in color first, as plain
-// text when that has no more than shown lines (an app's own history, pi's,
-// comes only as text). ok is false when there is no more than the screen.
-func (b *Backend) ReadHistory(ctx context.Context, paneID string, shown int) (string, bool) {
-	more := func(s string) bool { return len(strings.Split(s, "\n")) > shown }
+// HistoryMax is the most lines of history read.
+const HistoryMax = 20000
+
+// HistoryNext is the lines the next read asks for after one of n, 0 when
+// n is the most there is.
+func HistoryNext(n int) int {
+	if n <= 0 {
+		return HistoryLines
+	}
+	if n >= HistoryMax {
+		return 0
+	}
+	return min(n*4, HistoryMax)
+}
+
+// ReadHistory reads the pane's recent lines (lines of them): in color
+// first, as plain text when that has no more than shown lines (an app's
+// own history, pi's, comes only as text). ok is false when there is no
+// more than the screen; full is true when the read came back with all the
+// lines asked for, so there may be more above them.
+func (b *Backend) ReadHistory(ctx context.Context, paneID string, shown, lines int) (text string, ok, full bool) {
+	count := func(s string) int { return len(strings.Split(s, "\n")) }
 	read := func(format string) (string, error) {
-		s, ok, err := b.ReadPane(ctx, paneID, "recent", format, HistoryLines)
+		s, ok, err := b.ReadPane(ctx, paneID, "recent", format, lines)
 		if err != nil {
 			return "", err
 		}
@@ -240,12 +258,13 @@ func (b *Backend) ReadHistory(ctx context.Context, paneID string, shown int) (st
 	}
 	text, err := read("ansi")
 	if err != nil {
-		return "", false
+		return "", false, false
 	}
-	if !more(text) {
+	if count(text) <= shown {
 		if text, err = read("text"); err != nil {
-			return "", false
+			return "", false, false
 		}
 	}
-	return text, more(text)
+	n := count(text)
+	return text, n > shown, n >= lines
 }

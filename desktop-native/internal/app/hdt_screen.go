@@ -280,6 +280,8 @@ type hdtScreenState struct {
 	seen    uint64
 
 	history        *string
+	historyLines   int  // the lines the history's read asked for
+	historyFull    bool // it came back with all of them: there may be more
 	loadingHistory bool
 	keepFromBottom float32 // < 0: none
 	pinned         bool
@@ -424,23 +426,39 @@ func (a *App) hdtSend(st *hdtScreenState, next herdr.TerminalInput) {
 	}()
 }
 
-// hdtLoadHistory reads the lines above the screen, once.
+// hdtLoadHistory reads the lines above the screen; at the top of what it
+// read, it reads again asking for more, while there is more.
 func (a *App) hdtLoadHistory(st *hdtScreenState) {
-	if st.history != nil || st.loadingHistory {
+	if st.loadingHistory {
 		return
+	}
+	lines := herdr.HistoryLines
+	if st.history != nil {
+		if !st.historyFull {
+			return
+		}
+		if lines = herdr.HistoryNext(st.historyLines); lines == 0 {
+			return
+		}
 	}
 	st.loadingHistory = true
 	b, id, shown := st.backend, st.paneID, st.rawLines
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		text, ok := b.ReadHistory(ctx, id, shown)
+		text, ok, full := b.ReadHistory(ctx, id, shown, lines)
 		cancel()
 		a.update(func() {
 			st.loadingHistory = false
-			if ok {
-				st.keepFromBottom = st.contentH - st.scrollY
-				st.history = &text
+			if !ok {
+				return
 			}
+			if st.history != nil && len(text) <= len(*st.history) {
+				st.historyFull = false // no more came back
+				return
+			}
+			st.keepFromBottom = st.contentH - st.scrollY
+			st.history = &text
+			st.historyLines, st.historyFull = lines, full
 		})
 	}()
 }

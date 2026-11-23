@@ -1333,7 +1333,7 @@ export class HerdrCoreSource {
 
             case 'pane.read': {
                 // `lines`: history above the screen, so a viewer can scroll back.
-                const lines = typeof params.lines === 'number' && params.lines > 0 ? Math.min(Math.floor(params.lines), 5000) : 0;
+                const lines = typeof params.lines === 'number' && params.lines > 0 ? Math.min(Math.floor(params.lines), 20_000) : 0;
                 // `cursor: true` asks where the cursor is too, for the screen only: a
                 // terminal read doesn't say, the cursor an attach's redraw leaves does.
                 const wantsCursor = params.cursor === true && !lines;
