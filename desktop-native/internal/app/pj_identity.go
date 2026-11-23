@@ -32,11 +32,15 @@ type pjIdentState struct {
 	appsSt  int  // 0 idle, 1 loading, 2 loaded
 	appIcon map[string]ui.ImageSource
 	appReq  map[string]bool
-	site    string
-	siteF   bool
-	siteURL string // fetched data URL
-	siteSt  int    // 0 hint, 1 loading, 2 found, 3 none
-	siteFor string
+	// appsLocal: the list came from this computer (pjLocalApps), so the
+	// icons are drawn here too, kept as PNG bytes in appPNG for the pick.
+	appsLocal bool
+	appPNG    map[string][]byte
+	site      string
+	siteF     bool
+	siteURL   string // fetched data URL
+	siteSt    int    // 0 hint, 1 loading, 2 found, 3 none
+	siteFor   string
 }
 
 // pjImgCache holds decoded data-URL icons.
@@ -209,8 +213,14 @@ func (a *App) pjIconPopover(c *ui.Context, p *theme.Palette, ws *api.Workspace, 
 		cl := a.client
 		go func() {
 			ok, apps, err := cl.PjInstalledApps(a.ctx)
+			local := false
+			if !ok || err != nil {
+				if la, lerr := pjLocalApps(); lerr == nil && len(la) > 0 {
+					ok, apps, err, local = true, la, nil, true
+				}
+			}
 			a.update(func() {
-				st.appsSt, st.appsOK, st.apps = 2, ok && err == nil, apps
+				st.appsSt, st.appsOK, st.apps, st.appsLocal = 2, ok && err == nil, apps, local
 			})
 		}()
 	}

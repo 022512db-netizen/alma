@@ -145,8 +145,15 @@ func (a *App) szPjAppCell(c *ui.Context, p *theme.Palette, ws *api.Workspace, ap
 		st.appReq[path] = true
 		sz.inflight++
 		cl := a.client
+		local := st.appsLocal
 		go func() {
-			b, _, err := cl.PjFetchBytes(a.ctx, cl.PjAppIconURL(path))
+			var b []byte
+			var err error
+			if local {
+				b, err = pjLocalAppIcon(path)
+			} else {
+				b, _, err = cl.PjFetchBytes(a.ctx, cl.PjAppIconURL(path))
+			}
 			var src ui.ImageSource
 			if err == nil {
 				src, _ = ui.DecodeImage(b)
@@ -158,6 +165,12 @@ func (a *App) szPjAppCell(c *ui.Context, p *theme.Palette, ws *api.Workspace, ap
 					return
 				}
 				st.appIcon[path] = src
+				if local {
+					if st.appPNG == nil {
+						st.appPNG = map[string][]byte{}
+					}
+					st.appPNG[path] = b
+				}
 			})
 		}()
 	}
@@ -177,7 +190,9 @@ func (a *App) szPjAppCell(c *ui.Context, p *theme.Palette, ws *api.Workspace, ap
 		ui.Text(c, ap.Name).FontSize(10.5).LineHeight(1.25).FillWidth().TextColor(p.MutedForeground).TextAlign(ui.Center).MaxLines(1).Ellipsis("…")
 	})
 	szTitleTip(c, p, b, ap.Name)
-	if b.Clicked() && src != nil && !sz.picking && a.client != nil {
+	if b.Clicked() && src != nil && !sz.picking && st.appPNG[path] != nil {
+		a.pjSetIcon(ws, "data:image/png;base64,"+base64.StdEncoding.EncodeToString(st.appPNG[path]))
+	} else if b.Clicked() && src != nil && !sz.picking && a.client != nil {
 		sz.picking = true
 		cl := a.client
 		go func() {

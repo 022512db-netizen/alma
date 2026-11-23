@@ -22,6 +22,7 @@ package app
 
 import (
 	_ "embed"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -193,6 +194,9 @@ func (st *szEmojiState) categories() []szEmojiCat {
 	st.built, st.viewQ, st.viewGen = true, q, gen
 	st.view = st.view[:0]
 	match := func(i int) bool {
+		if szEmojiHidden[i] {
+			return false
+		}
 		if q == "" {
 			return true
 		}
@@ -219,7 +223,7 @@ func (st *szEmojiState) categories() []szEmojiCat {
 		st.view = append(st.view, szEmojiCat{key: "suggested", name: "Frequently Used", items: sug})
 	}
 	for _, cat := range szEmojiCats {
-		if q == "" {
+		if q == "" && !szEmojiAnyHidden {
 			st.view = append(st.view, cat)
 			continue
 		}
@@ -273,6 +277,7 @@ func szCapitalize(s string) string {
 // the chosen emoji.
 func szEmojiPicker(c *ui.Context, st *szEmojiState, o szEmojiOpts, pick func(string)) ui.Element {
 	szEmojiLoad()
+	szEmojiCheck(c)
 	bg, labelBG := ui.Hex("#ffffff"), ui.Hex("#ffffffe6")
 	text, searchBG, searchFocusBG, highlight := ui.Hex("#858585"), ui.Hex("#f6f6f6"), ui.Hex("#f6f6f6"), ui.Hex("#007aeb")
 	hoverBG, border := ui.Hex("#e5f0fa"), ui.Hex("#e7e7e7")
@@ -452,4 +457,51 @@ func szEmojiLabel(c *ui.Context, key, name string, top, w float32, fg, bg ui.Col
 		PassThrough().Children(func() {
 		ui.Text(c, name).FontSize(16).Bold().TextColor(fg)
 	})
+}
+
+// szEmojiHidden marks the emoji this machine's emoji font cannot draw as
+// one glyph: on Windows, Segoe UI Emoji spells many ZWJ sequences (the
+// families, people holding hands) as their parts side by side, and draws
+// emoji newer than itself as nothing, so they overflowed their cells and
+// left holes in the rows (Been). The browser picker never showed them
+// either, so they are left out, as emoji-picker-react leaves out what
+// the browser cannot render. Apple Color Emoji draws every one, so macOS
+// is not measured.
+var (
+	szEmojiHidden    []bool
+	szEmojiAnyHidden bool
+	szEmojiChecked   bool
+)
+
+const szEmojiFont = "Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji"
+
+func szEmojiCheck(c *ui.Context) {
+	if szEmojiChecked {
+		return
+	}
+	szEmojiHidden = make([]bool, len(szEmojiAll))
+	if runtime.GOOS == "darwin" {
+		szEmojiChecked = true
+		return
+	}
+	ref, _ := c.MeasureText(0, ui.Span{Text: "\U0001F600", Font: szEmojiFont, Size: 30})
+	if ref <= 0 {
+		return // no text measuring yet: try again next frame
+	}
+	szEmojiChecked = true
+	for i, e := range szEmojiAll {
+		if r := []rune(e.s); len(r) > 0 && r[0] >= 0x1F1E6 && r[0] <= 0x1F1FF {
+			continue // a flag: Windows has none and spells every one as its two letters, as the browser did
+		}
+		w, _ := c.MeasureText(0, ui.Span{Text: e.s, Font: szEmojiFont, Size: 30})
+		if !szEmojiFits(w, ref) {
+			szEmojiHidden[i], szEmojiAnyHidden = true, true
+		}
+	}
+}
+
+// szEmojiFits reports whether an emoji measured w wide drew as one glyph,
+// given ref, the width of one that does.
+func szEmojiFits(w, ref float32) bool {
+	return w >= ref*0.6 && w <= ref*1.5
 }
