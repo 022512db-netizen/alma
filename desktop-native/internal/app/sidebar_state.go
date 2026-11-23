@@ -47,11 +47,13 @@ type sbState struct {
 	projCollapsed map[string]bool
 	projRevealed  map[string]bool
 	projIdleShown bool // the empty projects' fold is open (ux25_idleproj.go)
-	pinnedClosed  bool
-	projKey       sbProjKey
-	projItems     []sbProjItem
-	projList      ui.ListState
-	proj          sbProjState
+	// revealID is a thread to show in the Projects tree on the next build (sb_reveal.go).
+	revealID     string
+	pinnedClosed bool
+	projKey      sbProjKey
+	projItems    []sbProjItem
+	projList     ui.ListState
+	proj         sbProjState
 
 	// GTD mode.
 	gtdOpen     map[string]bool // gtdSidebarSections: true = open

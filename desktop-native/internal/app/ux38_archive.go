@@ -28,8 +28,68 @@ import (
 
 // ux38Shelf is the Archived pill's popover.
 var ux38Shelf struct {
-	open bool
-	pres presence
+	open   bool
+	pres   presence
+	closed map[string]bool // Projects mode: the project groups folded in the list
+}
+
+// ux38Group is one project's archived threads in the Projects-mode list
+// (Discord: Lifesign — in Projects the archived chats keep the tree: each
+// under its project, a project folding like the sidebar's).
+type ux38Group struct {
+	id, name string
+	threads  []*api.Thread
+}
+
+// ux38Groups groups list by project, in the order a project's newest
+// archived thread comes; uncategorized chats come last.
+func (a *App) ux38Groups(list []*api.Thread) []ux38Group {
+	var out []ux38Group
+	at := map[string]int{}
+	var uncat []*api.Thread
+	for _, t := range list {
+		ws := a.threadProjectWS(t.ID)
+		if ws == nil {
+			uncat = append(uncat, t)
+			continue
+		}
+		i, ok := at[ws.ID]
+		if !ok {
+			i = len(out)
+			at[ws.ID] = i
+			out = append(out, ux38Group{id: ws.ID, name: sbWsName(ws)})
+		}
+		out[i].threads = append(out[i].threads, t)
+	}
+	if len(uncat) > 0 {
+		out = append(out, ux38Group{id: sbUncat, name: i18n.T("sidebar.project.uncategorized", "Uncategorized"), threads: uncat})
+	}
+	return out
+}
+
+// ux38GroupHeader is a project's header in the grouped list; a click folds
+// or opens it.
+func (a *App) ux38GroupHeader(c *ui.Context, p *theme.Palette, g *ux38Group) {
+	sh := &ux38Shelf
+	closed := sh.closed[g.id]
+	h := ui.ButtonBase(c.Key("arg-"+g.id)).MinHeight(26).Radius(radiusSm).Padding(3.25, 6.5).Gap(4.875).AlignItems(ui.Center).Label(g.name)
+	if h.Hovered() || h.FocusVisible() {
+		h.Background(p.Muted)
+	}
+	h.Children(func() {
+		ch := ui.Icon(c, luChevronRight).Size(11.375, 11.375).TextColor(p.MutedForeground)
+		if !closed {
+			ch.Rotate(90)
+		}
+		ui.Text(c, g.name).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").TextAlign(ui.Start).Grow(1).MinWidth(0)
+		ui.Text(c, itoa(len(g.threads))).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(0)
+	})
+	if h.Clicked() {
+		if sh.closed == nil {
+			sh.closed = map[string]bool{}
+		}
+		sh.closed[g.id] = !closed
+	}
 }
 
 func init() {
@@ -185,8 +245,20 @@ func (a *App) ux38Pill(c *ui.Context, p *theme.Palette) {
 		}
 		panel.Children(func() {
 			ui.Scroll(c.Key("ux38-list")).Grow(1).Shrink(1).Children(func() {
-				for _, t := range list {
-					a.ux38Row(c, p, t)
+				if a.sidebarMode != "project" {
+					for _, t := range list {
+						a.ux38Row(c, p, t, false)
+					}
+					return
+				}
+				for _, g := range a.ux38Groups(list) {
+					a.ux38GroupHeader(c, p, &g)
+					if ux38Shelf.closed[g.id] {
+						continue
+					}
+					for _, t := range g.threads {
+						a.ux38Row(c, p, t, true)
+					}
 				}
 			})
 		})
@@ -198,10 +270,14 @@ func (a *App) ux38Pill(c *ui.Context, p *theme.Palette) {
 
 // ux38Row is one archived thread in the pill's list: a click opens it;
 // on hover, Unarchive brings it back and Delete deletes it (ux56).
-func (a *App) ux38Row(c *ui.Context, p *theme.Palette, t *api.Thread) {
+// grouped: under its project's header, indented, without the project name.
+func (a *App) ux38Row(c *ui.Context, p *theme.Palette, t *api.Thread, grouped bool) {
 	id := t.ID
 	title := sbTitle(t)
 	r := ui.ButtonBase(c.Key("ar-"+id)).MinHeight(30).Radius(radiusSm).Padding(4.875, 6.5).Gap(6.5).AlignItems(ui.Center).Label(title)
+	if grouped {
+		r.Padding(4.875, 6.5, 4.875, 22.75)
+	}
 	hov := r.Hovered()
 	if hov || r.FocusVisible() {
 		r.Background(p.Muted)
@@ -210,7 +286,7 @@ func (a *App) ux38Row(c *ui.Context, p *theme.Palette, t *api.Thread) {
 	r.Children(func() {
 		ui.Text(c, title).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").TextAlign(ui.Start).Grow(1).MinWidth(0)
 		// The project it was filed under (Discord: Lifesign).
-		if pj := a.threadProject(id); pj != "" {
+		if pj := a.threadProject(id); pj != "" && !grouped {
 			ui.Text(c, pj).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Shrink(1).MaxWidth(120)
 		}
 		lbl := i18n.T("sidebar.archive.unarchive", "Unarchive")

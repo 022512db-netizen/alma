@@ -308,6 +308,12 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 					close()
 				}
 			}
+			if !proj && !ux38Archived(t) {
+				if item("show-in-project", luTarget, p.Foreground, sbShowInProjectLabel(), p.Foreground) { // sb_reveal.go
+					a.sbReveal(t.ID, true)
+					close()
+				}
+			}
 			if !gtd && !sbIsCron(t) && !a.generating[t.ID] {
 				if item("archive", sbIArchive, p.Foreground, i18n.T("sidebar.contextMenu.archive", "Archive"), p.Foreground) { // ux38_archive.go
 					a.ux38Archive(t.ID)

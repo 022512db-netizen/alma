@@ -3446,6 +3446,7 @@
             "copyId": "复制会话 ID",
             "archive": "归档",
             "archiveSelected": "归档所选",
+            "showInProject": "在项目中显示",
             "archiveProject": "全部归档",
             "filterByProject": "只看 {{name}}",
             "showAllProjects": "显示所有项目",

@@ -3448,6 +3448,7 @@
             "copyId": "Copy thread ID",
             "archive": "Archive",
             "archiveSelected": "Archive Selected",
+            "showInProject": "Show in Project",
             "archiveProject": "Archive All",
             "filterByProject": "Filter by {{name}}",
             "showAllProjects": "Show all projects",

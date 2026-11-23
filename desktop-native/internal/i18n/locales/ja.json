@@ -3339,6 +3339,7 @@
             "copyId": "スレッド ID をコピー",
             "archive": "アーカイブ",
             "archiveSelected": "選択をアーカイブ",
+            "showInProject": "プロジェクトで表示",
             "archiveProject": "すべてアーカイブ",
             "filterByProject": "{{name}} で絞り込む",
             "showAllProjects": "すべてのプロジェクトを表示",

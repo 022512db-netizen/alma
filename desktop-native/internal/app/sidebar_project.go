@@ -367,6 +367,7 @@ func (a *App) sbProjBuild() {
 
 	idleN := a.ux25IdleGroups(groups, now) // ux25_idleproj.go: the empty ones go last
 	idleFrom := len(groups) - idleN
+	revealing := s.revealID != "" && a.sbRevealPrep(groups, idleFrom) // sb_reveal.go
 
 	merged := map[string]bool{}
 	for i := range s.workspaces {
@@ -453,6 +454,9 @@ func (a *App) sbProjBuild() {
 	}
 	s.proj.groups = groups
 	s.projItems = items
+	if revealing {
+		a.sbRevealScroll()
+	}
 }
 
 // sbProjOrder is settings.ui.projectSidebarOrder.

@@ -771,6 +771,7 @@ func (a *App) paletteSelect(r palRow, beside bool) {
 		q := strings.TrimSpace(s.query)
 		a.closePalette()
 		a.navigate(id)
+		a.sbReveal(id, false) // sb_reveal.go: in Projects, the tree shows where it lives
 		if r.thread.matches > 0 && q != "" && !strings.HasPrefix(q, ">") {
 			a.ux48FindOn(id, q)
 		}
