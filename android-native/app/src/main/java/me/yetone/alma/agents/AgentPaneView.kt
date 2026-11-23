@@ -46,11 +46,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
@@ -59,11 +69,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -125,6 +137,8 @@ fun AgentPaneView(paneID: String) {
     var merging by remember { mutableStateOf<PRTarget?>(null) }
     val prScope = rememberCoroutineScope()
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    /** Bumped to open the chat's find bar. */
+    var findRequest by remember { mutableIntStateOf(0) }
     // The desktop sheet for a headless run, as on iOS: ALMA_DEV_SCREEN=desktop.
     LaunchedEffect(Unit) {
         if (me.yetone.alma.support.DevFlags.env("ALMA_DEV_SCREEN") == "desktop" && desktop == null) desktop = ScreenLiveModel(app)
@@ -206,7 +220,7 @@ fun AgentPaneView(paneID: String) {
                                     }
                                 }
                                 androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.markdown.LocalOpenOnComputer provides onComputer) {
-                                    AgentChatView(app, agents, pane, lightbox) { mode = AgentPaneMode.Screen }
+                                    AgentChatView(app, agents, pane, lightbox, findRequest) { mode = AgentPaneMode.Screen }
                                 }
                             }
                             AgentPaneMode.Screen -> AgentScreenView(
@@ -262,6 +276,13 @@ fun AgentPaneView(paneID: String) {
                 trailing = {
                     if (current == AgentPaneMode.Screen) AgentScreenWidthMenu(feed)
                     NavButtonGroup {
+                        // Find stands in the bar, where under More nobody found it.
+                        if (current == AgentPaneMode.Chat) {
+                            NavGroupIcon("magnifyingglass", contentDescription = L10n.tr("Find in Chat")) {
+                                Haptics.selection()
+                                findRequest += 1
+                            }
+                        }
                         if (pane.opensInChat || restarting) {
                             NavGroupIcon(
                                 if (current == AgentPaneMode.Chat) "terminal" else "bubble.left.and.text.bubble.right",
@@ -418,8 +439,32 @@ val AgentStatus.color: Color
 private const val bottomSlackDp = 60
 
 @Composable
-private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, lightbox: Lightbox, showScreen: () -> Unit) {
+private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, lightbox: Lightbox, findRequest: Int = 0, showScreen: () -> Unit) {
     val model = remember(pane.id) { agents.chatModel(pane.id) }
+    /** The find bar (AgentFind.kt): open, what it looks for, the matches in
+     *  the loaded chat and the current one. Open for a headless run:
+     *  ALMA_DEV_HERDR_FIND=<query>. */
+    val find = remember(pane.id) {
+        AgentFindState().apply {
+            me.yetone.alma.support.DevFlags.env("ALMA_DEV_HERDR_FIND")?.takeIf { it.isNotEmpty() }?.let {
+                query = it
+                open = true
+            }
+        }
+    }
+    // Bumped by the page's Find in Chat; the count it came in at isn't a request.
+    var seenFind by remember { mutableIntStateOf(findRequest) }
+    LaunchedEffect(findRequest) {
+        if (findRequest != seenFind) {
+            seenFind = findRequest
+            find.open()
+        }
+    }
+    /** Hardware keys reach the chat with nothing else focused. */
+    val keyFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { keyFocus.requestFocus() } }
+    LaunchedEffect(find.open) { if (!find.open) runCatching { keyFocus.requestFocus() } }
+    val folded by animateFloatAsState(if (find.open) 0f else 1f, Motion.snappy(), label = "find-fold")
     val pageScope = rememberCoroutineScope()
     var composerFocus by remember { mutableIntStateOf(0) }
     /** Bumped by the composer on each send. */
@@ -602,7 +647,27 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
         ?.takeIf { !it.done }
         ?.let { listOfNotNull(it.name, it.summary).filter { s -> s.isNotEmpty() }.joinToString(" ") }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(
+        Modifier.fillMaxSize()
+            // Ctrl/⌘F opens the bar (asked again, back to its field), ⌘G and
+            // ⇧⌘G step, Esc closes it, as on iOS and the desktop.
+            .onPreviewKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                val cmd = e.isCtrlPressed || e.isMetaPressed
+                when {
+                    cmd && e.key == Key.F -> { find.open(); true }
+                    find.open && cmd && e.key == Key.G -> {
+                        val up = e.isShiftPressed
+                        if (find.searching && (find.hits.isNotEmpty() || (up && model.hasOlder))) find.step(if (up) -1 else 1)
+                        true
+                    }
+                    find.open && e.key == Key.Escape -> { find.close(); true }
+                    else -> false
+                }
+            }
+            .focusRequester(keyFocus)
+            .focusTarget(),
+    ) {
         val phase = model.phase
         val top = navBarHeight()
         val insetDp = with(density) { insetHeight.toDp() }
@@ -641,6 +706,8 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
                     quote = q
                     composerFocus += 1
                 },
+                find = find,
+                onBlur = { runCatching { keyFocus.requestFocus() } },
             )
         }
 
@@ -652,8 +719,14 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
                 .onSizeChanged { insetHeight = it.height }
                 .iosBottomSafeArea().imePadding()
                 .animateContentSize(Motion.settleSize),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            AnimatedVisibility(find.open, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
+                AgentFindBar(find, model.hasOlder)
+            }
+            // Finding, the bar stands in the composer's place. The composer
+            // stays (folded away), so its draft, its photos on their way up
+            // and the banner's state are all there when the bar closes.
+            Column(Modifier.foldedAway(find.open, folded), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             AnimatedVisibility(model.queued.isNotEmpty(), enter = floatUpEnter(), exit = floatUpExit()) {
                 AgentQueuedStack(model.queued)
             }
@@ -738,6 +811,7 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
                 suggestion = null
                 sentCount += 1
             }
+            }
         }
     }
     openSubagent?.let { tool ->
@@ -750,6 +824,9 @@ private fun AgentTranscript(
     app: AppModel, model: AgentChatModel, restart: AgentRestart?, sentCount: Int, top: androidx.compose.ui.unit.Dp, inset: androidx.compose.ui.unit.Dp, working: Boolean,
     /** Quote a passage of an agent message (from Select Text). */
     onQuote: (AgentQuote) -> Unit = {},
+    find: AgentFindState = remember { AgentFindState() },
+    /** A tap on the conversation let go of the keyboard. */
+    onBlur: () -> Unit = {},
 ) {
     val list = rememberLazyListState()
     val reduceMotion = LocalReduceMotion.current
@@ -892,6 +969,121 @@ private fun AgentTranscript(
     val jumper = remember(model) { CiteJumper(isListed = { id -> model.items.any { it.id == id } }, jump = { citeJump = AgentCiteJump(it) }) }
     val markColor = Theme.accent.copy(alpha = if (LocalDark.current) 0.32f else 0.22f)
 
+    // Find. Counts the matches again: the same query (the agent wrote
+    // more, a page came in above) stays on the same match; a new one starts
+    // at the latest match when the chat is read at its end, at the first
+    // when scrolled up, as on the desktop.
+    fun refind(queryChanged: Boolean) {
+        if (!find.open) return
+        val prev = find.current
+        val hits = AgentFind.hits(find.query, model.items, HerdrQuote.cites(model.items, model.paneID), find.cache)
+        find.hits = hits
+        if (!queryChanged && prev != null) {
+            val i = hits.indexOfFirst { it.item == prev.item && it.line == prev.line && it.occ == prev.occ }.takeIf { it >= 0 }
+                ?: hits.indexOfLast { it.item == prev.item }.takeIf { it >= 0 }
+            if (i != null) {
+                find.index = i
+                return
+            }
+        }
+        if (hits.isEmpty()) {
+            find.index = 0
+            return
+        }
+        if (!queryChanged && prev != null) {
+            find.index = minOf(find.index, hits.size - 1)
+            return
+        }
+        find.index = if (atBottom) hits.size - 1 else 0
+        find.reveal += 1
+    }
+    var findSeen by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    LaunchedEffect(find.open, find.trimmed, model.items) {
+        val key = find.open to find.trimmed
+        val changed = findSeen != key
+        findSeen = key
+        refind(changed)
+    }
+    /** Loads the page before the first row, the row being read staying
+     *  where it is. False: no link to load it over. */
+    suspend fun loadOlderHolding(): Boolean {
+        val backend = app.backend ?: return false
+        val anchor = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key != "older" }
+        val anchorItem = anchor?.key as? String
+        model.loadOlder(backend)
+        if (anchor == null || anchorItem == null) return true
+        val i = AgentChatGroup.grouping(model.items).indexOfFirst { g -> g.items.any { it.id == anchorItem } }
+        if (i >= 0) list.requestScrollToItem(i + (if (model.hasOlder) 1 else 0), -anchor.offset)
+        return true
+    }
+    /** Up past the first match: earlier messages, a page at a time, until
+     *  one holds a match. */
+    fun findOlder() {
+        val first = find.hits.firstOrNull()
+        find.loading = true
+        following = false
+        scope.launch {
+            try {
+                repeat(20) {
+                    val before = model.items.size
+                    // Gone from the page, or the page didn't come.
+                    if (!loadOlderHolding() || !find.open || model.items.size == before) return@launch
+                    refind(queryChanged = false)
+                    // The matches above the one that was first, if the page had any.
+                    val above = first?.let { f -> find.hits.indexOfFirst { it.item == f.item && it.line == f.line && it.occ == f.occ } }
+                        ?.takeIf { it >= 0 } ?: find.hits.size
+                    if (above > 0) {
+                        find.index = above - 1
+                        find.reveal += 1
+                        return@launch
+                    }
+                    if (!model.hasOlder) {
+                        // Nothing further back: round to the latest, as
+                        // stepping up from the first match does.
+                        if (find.hits.isNotEmpty()) {
+                            find.index = find.hits.size - 1
+                            find.reveal += 1
+                        }
+                        return@launch
+                    }
+                }
+            } finally {
+                find.loading = false
+            }
+        }
+    }
+    /** Up (-1) or down (1) a match, round the ends; up past the first
+     *  match reads earlier messages while there are any. */
+    fun findStep(d: Int) {
+        if (find.loading) return
+        if (d < 0 && (find.index == 0 || find.hits.isEmpty()) && model.hasOlder) {
+            findOlder()
+            return
+        }
+        val n = find.hits.size
+        if (n == 0) return
+        find.index = ((find.index + d) % n + n) % n
+        find.reveal += 1
+    }
+    SideEffect { find.stepper = { findStep(it) } }
+    DisposableEffect(find) { onDispose { find.stepper = null } }
+    // Scrolls the current match into view: the row's point as far down as
+    // the match is put as far down the screen, so a long reply shows the
+    // match rather than its middle.
+    LaunchedEffect(find.reveal) {
+        if (find.reveal == 0) return@LaunchedEffect
+        val hit = find.current ?: return@LaunchedEffect
+        following = false
+        val y = hit.depth.toFloat().coerceIn(0.2f, 0.8f)
+        reveal(rowOf(hit.item) ?: return@LaunchedEffect, y)
+        // Rows the lazy list only estimated are measured on the way: once
+        // more, where they really are.
+        delay(350)
+        if (find.current != hit) return@LaunchedEffect
+        rowOf(hit.item)?.let { reveal(it, y) }
+    }
+    val dark = LocalDark.current
+
     CompositionLocalProvider(
         LocalHerdrPaneID provides model.paneID,
         LocalHerdrCites provides cites,
@@ -904,7 +1096,10 @@ private fun AgentTranscript(
                 // A tap on the conversation puts the keyboard away, as in Alma's own chats.
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
-                    if (waitForUpOrCancellation() != null) focusManager.clearFocus()
+                    if (waitForUpOrCancellation() != null) {
+                        focusManager.clearFocus()
+                        onBlur()
+                    }
                 }
             },
             contentPadding = PaddingValues(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, top = top + 12.dp, bottom = inset + 11.dp),
@@ -938,7 +1133,18 @@ private fun AgentTranscript(
             // Tool calls and thinking between two messages fold into one line.
             items(groups, key = { it.id }) { group ->
                 val marked = citeMark?.takeIf { c -> markedRow != null && group.items.any { it.id == markedRow } }
-                val marker: TextMarker? = remember(marked, markColor) { marked?.let { c -> citeMarker(c, markColor) { markLevel } } }
+                val citeMarks: TextMarker? = remember(marked, markColor) { marked?.let { c -> citeMarker(c, markColor) { markLevel } } }
+                // Only what was said and what the agent answered is searched.
+                val findMark = find.mark(group.id)?.takeIf { !group.isSteps && group.items[0].kind.let { it == HerdrChatItem.Kind.User || it == HerdrChatItem.Kind.Assistant } }
+                val findMarks: TextMarker? = remember(findMark, dark) { findMark?.let { AgentFind.marker(it, dark) } }
+                // A passage the cite marks wins over the matches in it.
+                val marker: TextMarker? = remember(citeMarks, findMarks) {
+                    when {
+                        citeMarks == null -> findMarks
+                        findMarks == null -> citeMarks
+                        else -> TextMarker { t -> citeMarks.marks(t).ifEmpty { findMarks.marks(t) } }
+                    }
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     CompositionLocalProvider(LocalTextMarker provides marker) {
                         Box(Modifier.rowFlash(flashedRow != null && group.items.any { it.id == flashedRow })) { AgentChatGroupView(group) }
@@ -977,6 +1183,19 @@ private fun AgentTranscript(
         }
     }
 }
+
+/** Folded to no height and faded out ([visible] 0), still composed, so
+ *  what it holds is there when it unfolds; [folded] takes it out of reach. */
+private fun Modifier.foldedAway(folded: Boolean, visible: Float): Modifier =
+    this.graphicsLayer { alpha = visible }.then(
+        if (!folded) Modifier
+        else Modifier.clipToBounds()
+            .layout { m, c ->
+                val p = m.measure(c.copy(minHeight = 0))
+                layout(p.width, 0) { p.place(0, 0) }
+            }
+            .clearAndSetSemantics { },
+    )
 
 /** The row a cite card jumped to, when its passage can't be marked there:
  *  an accent wash, in fast and out fast. A fade only, so Reduce Motion
@@ -2134,3 +2353,4 @@ private fun AttachmentPreview(a: ComposerAttachment) {
         }
     }
 }
+
