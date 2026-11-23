@@ -1103,3 +1103,9 @@
 "Update Alma on your computer to open files agents send." = "更新电脑上的 Alma 后才能打开 Agent 发来的文件。";
 "This file is no longer on your computer." = "这个文件已不在电脑上。";
 "This file is too large to open on the phone." = "文件太大，无法在手机上打开。";
+
+/* Settings → Advanced → Connection route (RoutePreference). */
+"Connection route" = "连接线路";
+"Automatic" = "自动";
+"Skip Tailscale" = "不走 Tailscale";
+"Relay only" = "仅中继";

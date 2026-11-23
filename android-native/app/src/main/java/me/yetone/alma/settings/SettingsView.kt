@@ -208,6 +208,26 @@ private fun SettingsRoot(
                 }
             }
 
+            if (current != null) {
+                // Automatic: the LAN, then Tailscale, then the relay (iOS: Settings → Advanced).
+                IosSection(header = "Connection route") {
+                    var routePref by remember { mutableStateOf(me.yetone.alma.relay.RoutePreference.current) }
+                    Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 15.5.dp, bottom = 14.5.dp)) {
+                        SegmentedPicker(
+                            me.yetone.alma.relay.RoutePreference.entries.toList(), routePref,
+                            {
+                                when (it) {
+                                    me.yetone.alma.relay.RoutePreference.Automatic -> "Automatic"
+                                    me.yetone.alma.relay.RoutePreference.NoTailnet -> "Skip Tailscale"
+                                    me.yetone.alma.relay.RoutePreference.RelayOnly -> "Relay only"
+                                }
+                            },
+                            { routePref = it; me.yetone.alma.relay.RoutePreference.set(it) },
+                        )
+                    }
+                }
+            }
+
             IosSection(header = "Notifications", footer = notificationsFooter(app)) {
                 when {
                     status.isOn -> {

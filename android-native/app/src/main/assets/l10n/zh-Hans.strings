@@ -1098,3 +1098,7 @@
 "Open in App" = "在 App 内打开";
 "Open on Computer" = "在电脑上打开";
 "Copy Link" = "复制链接";
+"Connection route" = "连接线路";
+"Automatic" = "自动";
+"Skip Tailscale" = "不走 Tailscale";
+"Relay only" = "仅中继";

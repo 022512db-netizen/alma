@@ -16,6 +16,53 @@ enum TunnelRoute: String, Sendable {
     case relay
 }
 
+/// Which roads the user lets the tunnel take (Settings → Advanced →
+/// Connection). Automatic tries the LAN, then Tailscale, then the relay.
+/// Away from home a tailnet that reaches the Mac only through a far DERP
+/// server (a phone in China, the Mac's tailnet abroad) can hold every
+/// connect for seconds and drop mid-turn; people asked to turn it off.
+enum RoutePreference: String, CaseIterable, Sendable {
+    case automatic
+    /// The LAN, then the relay: the Mac's tailnet addresses are never tried.
+    case noTailnet
+    /// The relay only.
+    case relayOnly
+
+    static let defaultsKey = "relay.routePreference"
+    static let changed = Notification.Name("alma.routePreferenceChanged")
+
+    static var current: RoutePreference {
+        UserDefaults.standard.string(forKey: defaultsKey).flatMap(RoutePreference.init(rawValue:)) ?? .automatic
+    }
+
+    var allowsDirect: Bool { self != .relayOnly }
+    var allowsTailnet: Bool { self == .automatic }
+}
+
+/// How long a tailnet road that failed is left out of the direct checks on
+/// that network. Each failure in a row waits longer, so a tailnet that keeps
+/// dying is not switched back to every minute; one that held up for
+/// `TailnetBench.healthyAfter` before dying starts over.
+struct TailnetBench: Equatable {
+    static let steps: [Duration] = [.seconds(300), .seconds(900), .seconds(3600)]
+    static let healthyAfter: Duration = .seconds(900)
+
+    private(set) var strikes = 0
+    private(set) var until: ContinuousClock.Instant?
+
+    /// `lived`: how long the failed link was up (nil: it never came up).
+    mutating func strike(now: ContinuousClock.Instant, lived: Duration? = nil) {
+        if let lived, lived >= Self.healthyAfter { strikes = 0 }
+        strikes += 1
+        until = now + Self.steps[min(strikes, Self.steps.count) - 1]
+    }
+
+    func benched(now: ContinuousClock.Instant) -> Bool {
+        guard let until else { return false }
+        return now < until
+    }
+}
+
 /// Where the Mac's LAN server listens: `<hostname>.local` first, then its
 /// private IPv4 addresses. `tailnet`: its Tailscale addresses, tried only
 /// when no `hosts` entry answers — a proxy app answers TCP for any address,

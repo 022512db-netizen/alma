@@ -15,6 +15,7 @@ struct SettingsView: View {
     @AppStorage(VoiceOut.autoReadKey) private var voiceOutAutoRead = false
     @AppStorage(ScreenLiveModel.naturalScrollKey) private var screenNaturalScroll = true
     @AppStorage(ComposerPrefs.keepKeyboardKey) private var keepKeyboardAfterSend = false
+    @AppStorage(RoutePreference.defaultsKey) private var routePreference: RoutePreference = .automatic
     @State private var showsAdvanced = false
     /// The Mac a Forget is waiting to be confirmed for.
     @State private var forgetting: Pairing?
@@ -185,6 +186,14 @@ struct SettingsView: View {
                             Text("Remote screen in mouse mode")
                         }
                         .tint(Theme.accent)
+                        Picker("Connection route", selection: $routePreference) {
+                            Text("Automatic").tag(RoutePreference.automatic)
+                            Text("Skip Tailscale").tag(RoutePreference.noTailnet)
+                            Text("Relay only").tag(RoutePreference.relayOnly)
+                        }
+                        .onChange(of: routePreference) {
+                            NotificationCenter.default.post(name: RoutePreference.changed, object: nil)
+                        }
                     }
                 }
                 Section("About") {
