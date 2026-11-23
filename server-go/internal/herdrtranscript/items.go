@@ -78,6 +78,31 @@ func (t *Tool) name() string { s, _ := t.vals["name"].(string); return s }
 
 func (t *Tool) Done() bool { b, _ := t.vals["done"].(bool); return b }
 
+// Name is `tool.name`.
+func (t *Tool) Name() string { return t.name() }
+
+// Command is `tool.input.command` when it is a string.
+func (t *Tool) Command() string {
+	in, _ := t.vals["input"].(*jsonx.Object)
+	if in == nil {
+		return ""
+	}
+	s, _ := in.Val("command").(string)
+	return s
+}
+
+// IsError is whether the call's result says it failed.
+func (t *Tool) IsError() bool {
+	switch v := t.vals["is_error"].(type) {
+	case nil, undefT:
+		return false
+	case bool:
+		return v
+	default:
+		return truthy(v)
+	}
+}
+
 // Background is `tool.background` (only ever set to true).
 func (t *Tool) Background() bool { b, _ := t.vals["background"].(bool); return b }
 

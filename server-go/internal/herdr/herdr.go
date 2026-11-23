@@ -84,7 +84,8 @@ type Service struct {
 	pins  pinState
 	chat  chatState
 	b88State
-	prs prCache // GET /api/herdr/prs, POST /api/herdr/pr/merge (prs.go)
+	prs  prCache   // GET /api/herdr/prs, POST /api/herdr/pr/merge (prs.go)
+	sent sentState // GET /api/herdr/sent (sent.go)
 
 	now    func() time.Time       // tests
 	launch func(url string) error // tests: open-url's system opener
@@ -117,6 +118,7 @@ func (s *Service) Register(r *router.Registry) {
 	if s.Transcript != nil {
 		r.Handle(http.MethodGet, "/api/herdr/chat", Group, false, s.chatPage)
 		r.Handle(http.MethodGet, "/api/herdr/subagent", Group, false, s.subagentPage)
+		r.Handle(http.MethodGet, "/api/herdr/sent", Group, false, s.sentFile) // sent.go
 	}
 	if s.Hub != nil {
 		s.registerB88(r)
