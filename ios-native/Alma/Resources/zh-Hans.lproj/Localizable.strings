@@ -1090,3 +1090,7 @@
 "Minimal" = "极低";
 "Recommended" = "推荐";
 "Higher levels think longer before answering: better on hard problems, slower, and they use more of your usage." = "级别越高，回答前想得越久：难题答得更好，但更慢，也更耗用量。";
+"%lld selected" = "已选 %lld 个";
+"Select" = "选择";
+"Select Files" = "选择文件";
+"Couldn't get the files" = "无法获取文件";

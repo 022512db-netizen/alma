@@ -119,6 +119,15 @@ struct FolderView: View {
 
     private var nodes: [FileNode] { ws.children(of: folder) }
 
+    /// Long press → Select: several files at once, then Copy (as files, to
+    /// paste into WeChat or DingTalk) or Share. Folders aren't picked.
+    @State private var selecting = false
+    @State private var selected = Set<String>()
+    @State private var exporting = false
+    @State private var exportError: String?
+    @State private var shared: ExportedFiles?
+    @State private var copied = false
+
     var body: some View {
         Group {
             if ws.hasNoFolder {
@@ -139,21 +148,113 @@ struct FolderView: View {
             } else if nodes.isEmpty {
                 ContentUnavailableView("Empty folder", systemImage: "folder", description: Text("Nothing here yet."))
             } else {
-                List(nodes) { n in
-                    NavigationLink(value: n.isDirectory ? WorkspaceRoute.folder(n.path) : WorkspaceRoute.file(n.path)) {
-                        FileRow(node: n)
+                List(nodes, selection: $selected) { n in
+                    Group {
+                        if selecting {
+                            FileRow(node: n).opacity(n.isDirectory ? 0.4 : 1)
+                        } else {
+                            NavigationLink(value: n.isDirectory ? WorkspaceRoute.folder(n.path) : WorkspaceRoute.file(n.path)) {
+                                FileRow(node: n)
+                            }
+                        }
+                    }
+                    .selectionDisabled(n.isDirectory)
+                    .contextMenu {
+                        if !n.isDirectory && !selecting {
+                            Button("Copy", systemImage: "doc.on.doc") { Task { await export([n.path], share: false) } }
+                            Button("Share", systemImage: "square.and.arrow.up") { Task { await export([n.path], share: true) } }
+                            Button("Select", systemImage: "checkmark.circle") {
+                                selected = [n.path]
+                                withAnimation(Motion.snappy) { selecting = true }
+                            }
+                        }
                     }
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 0, leading: Theme.Spacing.gutter, bottom: 0, trailing: Theme.Spacing.gutter))
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
+                .environment(\.editMode, .constant(selecting ? .active : .inactive))
                 .refreshable { await ws.loadFiles() }
             }
         }
+        .safeAreaInset(edge: .bottom) {
+            if selecting { selectionBar }
+        }
+        .sheet(item: $shared) { ActivitySheet(urls: $0.urls).presentationDetents([.medium, .large]) }
+        .alert("Couldn't get the files", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(exportError ?? "") }
+        .onChange(of: folder) { _, _ in endSelecting() }
+        #if DEBUG
+        .onAppear {
+            if ProcessInfo.processInfo.environment["ALMA_DEV_FILES_SELECT"] == "1", folder == nil {
+                selected = Set(nodes.filter { !$0.isDirectory }.prefix(2).map(\.path))
+                selecting = true
+            }
+        }
+        #endif
         .background(Theme.Surface.background.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .modifier(FolderTitle(title: folder.map { ($0 as NSString).lastPathComponent }))
+    }
+
+    private var selectionBar: some View {
+        HStack(spacing: 12) {
+            Button("Cancel") { endSelecting() }
+            Spacer(minLength: 0)
+            if exporting {
+                ProgressView()
+            } else {
+                Text(selected.isEmpty ? String(localized: "Select Files") : String(localized: "\(selected.count) selected"))
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            Button { Task { await export(selectedPaths, share: false) } } label: {
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+            }
+            .contentTransition(.symbolEffect(.replace))
+            .accessibilityLabel("Copy")
+            Button { Task { await export(selectedPaths, share: true) } } label: {
+                Image(systemName: "square.and.arrow.up")
+            }
+            .accessibilityLabel("Share")
+        }
+        .disabled(exporting)
+        .font(.body.weight(.medium))
+        .padding(.horizontal, Theme.Spacing.gutter)
+        .padding(.vertical, 12)
+        .background(.bar)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
+    /// In list order, so the files paste in the order they're shown.
+    private var selectedPaths: [String] {
+        nodes.filter { !$0.isDirectory && selected.contains($0.path) }.map(\.path)
+    }
+
+    private func endSelecting() {
+        withAnimation(Motion.snappy) { selecting = false }
+        selected = []
+    }
+
+    private func export(_ paths: [String], share: Bool) async {
+        guard !paths.isEmpty, !exporting else { return }
+        exporting = true
+        defer { exporting = false }
+        do {
+            let urls = try await FileExport.download(ws, paths)
+            if share {
+                shared = ExportedFiles(urls: urls)
+            } else {
+                FileExport.copy(urls)
+                Haptics.impact(.light)
+                copied = true
+                Task { try? await Task.sleep(for: .seconds(1.2)); copied = false }
+            }
+        } catch {
+            exportError = error.localizedDescription
+        }
     }
 }
 

@@ -27,6 +27,8 @@ struct RootView: View {
                 DevHerdrSurface()
             } else if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "folds" {
                 DevFoldSurface()
+            } else if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "files" {
+                DevFilesSurface()
             } else if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "models" {
                 DevModelsSurface()
             } else if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "historyswipe" {

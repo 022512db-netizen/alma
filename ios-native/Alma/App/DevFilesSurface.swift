@@ -1,0 +1,43 @@
+#if DEBUG
+import SwiftUI
+
+/// Files with no pairing (ALMA_DEV_SCREEN=files): a fixed folder, for shots
+/// of picking several files. ALMA_DEV_FILES_SELECT=1 opens it with two picked.
+@MainActor
+@Observable
+final class DevFileSource: FileSource {
+    let files: [FileNode] = {
+        let json = #"""
+        [{"name":"src","path":"src","type":"directory","children":[{"name":"a.ts","path":"src/a.ts","type":"file"}]},
+         {"name":"docs","path":"docs","type":"directory","children":[]},
+         {"name":"README.md","path":"README.md","type":"file","size":4210,"modifiedAt":"2026-11-23T02:10:00Z"},
+         {"name":"report-q3.pdf","path":"report-q3.pdf","type":"file","size":1840211,"modifiedAt":"2026-11-22T09:00:00Z"},
+         {"name":"screenshot.png","path":"screenshot.png","type":"file","size":512000,"modifiedAt":"2026-11-21T09:00:00Z"},
+         {"name":"budget.xlsx","path":"budget.xlsx","type":"file","size":88211,"modifiedAt":"2026-11-20T09:00:00Z"},
+         {"name":"package.json","path":"package.json","type":"file","size":2101,"modifiedAt":"2026-11-19T09:00:00Z"}]
+        """#
+        return FileNode.sorted((JSONValue.parse(json)?.array ?? []).compactMap(FileNode.init))
+    }()
+    var hasNoFolder: Bool { false }
+    var filesLoaded: Bool { true }
+    var filesError: String? { nil }
+    func children(of path: String?) -> [FileNode] {
+        guard let path, !path.isEmpty else { return files }
+        return FileNode.find(path, in: files)?.children ?? []
+    }
+    func loadFiles() async {}
+    func fileContent(_ path: String) async throws -> FileContent { throw APIError(status: 404, message: "dev") }
+    func fileBytes(_ path: String) async throws -> Data { Data("dev \(path)\n".utf8) }
+    func version(of path: String) -> Int? { nil }
+}
+
+struct DevFilesSurface: View {
+    @State private var source = DevFileSource()
+    var body: some View {
+        NavigationStack {
+            FolderView(ws: source, folder: nil).navigationTitle("alma")
+        }
+        .tint(Theme.accent)
+    }
+}
+#endif
