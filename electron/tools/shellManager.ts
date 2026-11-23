@@ -308,6 +308,27 @@ export function listBackgroundShells(): BackgroundShellMeta[] {
     }));
 }
 
+/**
+ * Background shells a thread started that are still running. Their exit
+ * resumes the thread, so `alma thread wait` counts the thread as busy.
+ */
+export function countRunningBackgroundShells(threadId: string): number {
+    let n = 0;
+    for (const s of backgroundShells.values()) if (s.originThreadId === threadId && s.endTime === undefined) n++;
+    for (const owner of goBackgroundShells.values()) if (owner === threadId) n++;
+    return n;
+}
+
+/** Running background shells the Go server's native Bash owns: shell id -> thread id. */
+const goBackgroundShells = new Map<string, string>();
+
+/** go-bridge(turns): native_bash.go's "shell-start" / "shell-end". */
+export function trackGoBackgroundShell(id: string, threadId: string, running: boolean): void {
+    if (!id) return;
+    if (running && threadId) goBackgroundShells.set(id, threadId);
+    else goBackgroundShells.delete(id);
+}
+
 export type BackgroundShellSnapshot = {
     id: string;
     command: string;

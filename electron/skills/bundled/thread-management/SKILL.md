@@ -1,6 +1,6 @@
 ---
 name: thread-management
-description: Manage chat threads — create, list, rename, switch, delete, and search conversations. Use when users want to organize their chats.
+description: Manage chat threads — create, list, rename, switch, delete, and search conversations; fan work out to other threads and wait for them (send / spawn / wait). Use when users want to organize their chats, or to run sub-plans in parallel threads and then verify and merge their results.
 allowed-tools:
   - Bash
 ---
@@ -38,12 +38,51 @@ alma thread messages <thread-id> [--limit 20]
 # thread only, never sent to the model.
 alma thread notify <thread-id> [--no-context] <text>
 
+# Run a prompt in another thread as if the user typed it there (returns at once;
+# a thread mid-turn takes it as a steer). --file <path|-> for a long brief.
+alma thread send <thread-id> [--model providerId:modelName] <prompt>
+
+# Create a thread (same project as this one unless --project) and send it the
+# prompt. stdout is only the new id.
+alma thread spawn [--project <id>] [--model providerId:modelName] <title> <prompt>
+
+# Block until every thread is idle (no turn, queued message, background
+# shell/subagent or running goal), then print each one's status
+# (done|error|stopped|idle|missing|timeout) and last reply.
+# Exit 0 = all done, 1 = any other ending, 124 = timeout. --timeout 0 = forever.
+alma thread wait <thread-id>... [--timeout 2h] [--ignore-shells] [--json]
+
 # Switch current chat to a different thread
 alma thread switch <thread-id>
 
 # Search across threads (via API)
 curl -s "http://localhost:23001/api/search/threads?q=QUERY&limit=10"
 ```
+
+## Fan-out / join
+
+When a plan splits into independent sub-plans, run each in its own thread and
+join them from this one:
+
+1. Spawn one thread per sub-plan. Each brief must stand alone: goal, scope,
+   which files/worktree it owns (never two threads in one working tree), how to
+   verify, and "end with a report: changes, commits, verification, open issues".
+   ```bash
+   a=$(alma thread spawn "API: auth routes" --file brief-auth.md)
+   b=$(alma thread spawn "UI: login page" --file brief-ui.md)
+   ```
+2. Wait with the Bash tool's `run_in_background: true`, then end your turn:
+   `alma thread wait "$a" "$b" --timeout 3h`. A foreground command is cut off
+   after minutes; a background one is not, and its exit resumes this thread.
+   Never wait on `$ALMA_THREAD_ID` (the CLI refuses).
+3. When it returns, read each report, then check the work yourself (diffs,
+   tests), merge and commit by the user's rules. Treat a report as a claim.
+   For a thread that is not `done`, read it (`alma thread messages <id>`) and
+   send a follow-up (`alma thread send <id> "…"`) or do that part yourself.
+
+A sub-thread that stops to ask a question or for a tool approval stays
+`running` until the user answers there. A thread that keeps a dev server
+running in a background shell never goes idle; pass `--ignore-shells`.
 
 ## Tips
 

@@ -57,7 +57,7 @@ This claims exactly one work item and prints a **work packet** — plan goal, ta
 
 Then, per item kind:
 
-**Implementation block** — do the work (yourself, or hand the packet verbatim to a `Task` subagent; if the packet suggests an agent, use that subagent type). Verify it, then submit a short report (summary, changed files, verification, remaining risks):
+**Implementation block** — do the work (yourself, or hand the packet verbatim to a `Task` subagent; if the packet suggests an agent, use that subagent type). A long block can instead run in its own thread, visible to the user as a conversation: `alma thread spawn` with the packet, then `alma thread wait` (thread-management skill, Fan-out / join). Verify it, then submit a short report (summary, changed files, verification, remaining risks):
 
 ```bash
 alma plan submit T1:B1 --report report.md      # or pipe:  echo "..." | alma plan submit T1:B1 --report -

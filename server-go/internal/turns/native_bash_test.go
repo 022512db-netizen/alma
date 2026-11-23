@@ -149,6 +149,11 @@ func TestNativeBashStallAndPromote(t *testing.T) {
 	if ok, _ := c.Get("ok"); ok != true || c.GetString("threadId") != "thread1" {
 		t.Fatalf("completion %s", jsjson.MarshalString(c))
 	}
+	// Node counts the promoted shell as the thread's running one, start to end.
+	starts, ends := b.opsOf("shell-start"), b.opsOf("shell-end")
+	if len(starts) != 1 || starts[0].ID != id || starts[0].ThreadID != "thread1" || len(ends) != 1 || ends[0].ID != id {
+		t.Fatalf("shell-start %v shell-end %v", starts, ends)
+	}
 }
 
 func TestNativeBashBackgroundKillAndFilter(t *testing.T) {
@@ -189,10 +194,13 @@ func TestNativeBashBackgroundKillAndFilter(t *testing.T) {
 	if jsjson.MarshalString(k) != `{"shell_id":"`+id+`","killed":false,"signal":"SIGTERM"}` {
 		t.Fatalf("%s", jsjson.MarshalString(k))
 	}
-	// A killed shell does not resume the thread.
+	// A killed shell does not resume the thread, and stops counting as running.
 	time.Sleep(100 * time.Millisecond)
 	if len(b.opsOf("done")) != 0 {
 		t.Fatalf("done %v", b.opsOf("done"))
+	}
+	if ends := b.opsOf("shell-end"); len(b.opsOf("shell-start")) != 1 || len(ends) != 1 || ends[0].ID != id {
+		t.Fatalf("shell-start %v shell-end %v", b.opsOf("shell-start"), ends)
 	}
 	// An id Go does not own goes to Node.
 	_, handled, _ := tr.execNative(nodebridge.TurnTool{Name: "KillShell", Native: &nodebridge.TurnNativeTool{Kind: "KillShell"}}, bashIn("shell_id", "nope"), ai.ToolExecutionOptions{ToolCallID: "c"})

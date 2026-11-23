@@ -634,6 +634,12 @@ func newBashShell(p *bashProc, command, description, threadID string, notify Bas
 	bashShells.Lock()
 	bashShells.m[s.id] = s
 	bashShells.Unlock()
+	// Node's shellManager does not hold Go's shells: "shell-start" and
+	// "shell-end" let it count the thread's running ones (run-status, which
+	// `alma thread wait` polls, reads a thread with one as busy).
+	if threadID != "" {
+		bashNotify(notify, nodebridge.TurnBashRequest{Op: "shell-start", ID: s.id, ThreadID: threadID})
+	}
 	return s
 }
 
@@ -686,6 +692,10 @@ func (s *bashShell) finalize() {
 		// Queued under the lock: a BashOutput that sees the shell finished
 		// queues its 'consumed' after this.
 		bashNotify(s.notify, nodebridge.TurnBashRequest{Op: "done", Completion: c})
+	}
+	// After "done": Node has the resume pending before the shell stops counting.
+	if s.threadID != "" {
+		bashNotify(s.notify, nodebridge.TurnBashRequest{Op: "shell-end", ID: s.id, ThreadID: s.threadID})
 	}
 	s.mu.Unlock()
 	close(s.done)

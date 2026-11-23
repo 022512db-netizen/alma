@@ -632,6 +632,9 @@ Usage:
   alma thread messages <id> [limit] [--full] [--offset n] [--json]  Read message page (default: 80-char previews)
   alma thread notify <id> [--no-context] <text>  Add a visible notice to a thread without running the model
                                        (the model reads it next turn as a separate notice; --no-context: never)
+  alma thread send <id> [--model m] <prompt>  Run a prompt in another thread as if the user typed it (returns at once)
+  alma thread spawn [--project id] <title> <prompt>  Create a thread and send it the prompt; prints the new id
+  alma thread wait <id>... [--timeout 2h]  Block until the threads are idle; print status + last reply of each
   alma thread switch <id>              Switch current chat to a different thread
 
   alma project list                    List projects (workspaces) with thread counts
@@ -1666,6 +1669,228 @@ Environment:
             }
         }
 
+        // ── Fan-out / join: run sub-plans in their own threads, wait for all of them ──
+        // `send` starts a turn in another thread as if the user typed it there;
+        // `spawn` creates the thread first; `wait` blocks until each thread is
+        // idle and prints how it ended with its last reply (thread-management skill).
+        if (subcmd === 'send' || subcmd === 'spawn' || subcmd === 'wait') {
+            const self = process.env.ALMA_THREAD_ID || '';
+            const rest = args.slice(2);
+            const takeFlag = name => {
+                const i = rest.indexOf(name);
+                if (i === -1) return undefined;
+                const v = rest[i + 1];
+                if (v === undefined || v.startsWith('--')) {
+                    console.error(`Error: ${name} needs a value`);
+                    process.exit(1);
+                }
+                rest.splice(i, 2);
+                return v;
+            };
+            const takeSwitch = name => {
+                const i = rest.indexOf(name);
+                if (i === -1) return false;
+                rest.splice(i, 1);
+                return true;
+            };
+            const fetchJson = async (method, apiPath, body) => {
+                const resp = await fetch(`${BASE_URL}${apiPath}`, {
+                    method,
+                    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+                    body: body ? JSON.stringify(body) : undefined,
+                });
+                const json = await resp.json().catch(() => ({}));
+                return { status: resp.status, ok: resp.ok, json };
+            };
+            // The prompt: the remaining words, or --file <path> (`-` = stdin) for a long brief.
+            const readPrompt = (words, file) => {
+                if (file !== undefined) {
+                    try {
+                        return _fs.readFileSync(file === '-' ? 0 : file, 'utf8').trim();
+                    } catch (err) {
+                        console.error(`Error: cannot read ${file}: ${err.message}`);
+                        process.exit(1);
+                    }
+                }
+                return words.join(' ').trim();
+            };
+            const sendTo = async (threadId, text, model) => {
+                // Between two turns of a busy thread the server answers 409; retry for a while.
+                const deadline = Date.now() + 120_000;
+                for (;;) {
+                    let r;
+                    try {
+                        r = await fetchJson('POST', `/api/threads/${encodeURIComponent(threadId)}/send`, {
+                            text,
+                            ...(model ? { model } : {}),
+                            ...(self ? { fromThreadId: self } : {}),
+                        });
+                    } catch (err) {
+                        console.error(describeConnectError(err));
+                        process.exit(1);
+                    }
+                    if (r.ok) return r.json;
+                    if (r.status !== 409 || Date.now() >= deadline) {
+                        console.error(`❌ Send failed: HTTP ${r.status}${r.json?.error ? ' — ' + r.json.error : ''}`);
+                        process.exit(1);
+                    }
+                    await new Promise(resolve => setTimeout(resolve, 2000));
+                }
+            };
+            const refuseSelf = ids => {
+                if (self && ids.includes(self)) {
+                    console.error(
+                        `Error: ${self} is this thread ($ALMA_THREAD_ID). A thread cannot ${subcmd} itself: waiting on your own turn never ends.`
+                    );
+                    process.exit(1);
+                }
+            };
+
+            if (subcmd === 'send') {
+                const model = takeFlag('--model');
+                const file = takeFlag('--file');
+                const threadId = rest.shift();
+                const text = threadId ? readPrompt(rest, file) : '';
+                if (!threadId || !text) {
+                    console.error('Usage: alma thread send <thread-id> [--model provider:model] (<prompt> | --file <path|->)');
+                    process.exit(1);
+                }
+                refuseSelf([threadId]);
+                const result = await sendTo(threadId, text, model);
+                if (result.steered) console.log(`✅ Sent to ${threadId} (it was mid-turn; the message joins that turn)`);
+                else console.log(`✅ Started a turn in ${threadId}${result.model ? ` with ${result.model}` : ''}. Join it with: alma thread wait ${threadId}`);
+                return;
+            }
+
+            if (subcmd === 'spawn') {
+                const model = takeFlag('--model');
+                const file = takeFlag('--file');
+                let workspaceId = takeFlag('--project');
+                const title = rest.shift();
+                const text = title ? readPrompt(rest, file) : '';
+                if (!title || !text) {
+                    console.error('Usage: alma thread spawn [--project <id>] [--model provider:model] <title> (<prompt> | --file <path|->)');
+                    process.exit(1);
+                }
+                // Same project as the calling thread unless told otherwise.
+                if (!workspaceId && self) {
+                    try {
+                        const r = await fetchJson('GET', `/api/threads/${encodeURIComponent(self)}?tail=1`);
+                        if (r.ok && r.json?.workspaceId) workspaceId = r.json.workspaceId;
+                    } catch {
+                        /* create without a project */
+                    }
+                }
+                let created;
+                try {
+                    created = await fetchJson('POST', '/api/threads', { title, ...(workspaceId ? { workspaceId } : {}), ...(model ? { model } : {}) });
+                } catch (err) {
+                    console.error(describeConnectError(err));
+                    process.exit(1);
+                }
+                const newId = created.json?.id;
+                if (!created.ok || !newId) {
+                    console.error(`❌ Could not create the thread: HTTP ${created.status}${created.json?.error ? ' — ' + created.json.error : ''}`);
+                    process.exit(1);
+                }
+                await sendTo(newId, text, model);
+                // stdout is just the id, for `id=$(alma thread spawn …)`.
+                console.log(newId);
+                console.error(`✅ Spawned "${title}" (${newId}). Join it with: alma thread wait ${newId}`);
+                return;
+            }
+
+            // wait
+            const parseDuration = v => {
+                const m = /^(\d+(?:\.\d+)?)(ms|s|m|h)?$/.exec(String(v).trim());
+                if (!m) return NaN;
+                const n = parseFloat(m[1]);
+                return n * { ms: 1, s: 1000, m: 60_000, h: 3_600_000 }[m[2] || 's'];
+            };
+            const timeoutArg = takeFlag('--timeout');
+            const intervalArg = takeFlag('--interval');
+            const ignoreShells = takeSwitch('--ignore-shells');
+            const asJson = takeSwitch('--json');
+            const timeoutMs = timeoutArg === undefined ? 2 * 3_600_000 : timeoutArg === '0' ? Infinity : parseDuration(timeoutArg);
+            const intervalMs = intervalArg === undefined ? 3000 : Math.max(500, parseDuration(intervalArg));
+            const ids = [...new Set(rest.filter(a => a && !a.startsWith('--')))];
+            if (!ids.length || !(timeoutMs > 0) || !(intervalMs > 0)) {
+                console.error(
+                    'Usage: alma thread wait <thread-id>... [--timeout 2h] [--ignore-shells] [--json]\n' +
+                        '       Blocks until every thread is idle (no turn, queued message, background shell/subagent, or running goal),\n' +
+                        '       then prints each one\'s status (done|error|stopped|idle|missing|timeout) and last reply.\n' +
+                        '       Exit 0 when all are done, 1 when any ended otherwise, 124 on timeout. --timeout 0 waits forever.'
+                );
+                process.exit(1);
+            }
+            refuseSelf(ids);
+            const deadline = Date.now() + timeoutMs;
+            const pending = new Map(ids.map(id => [id, { idleReads: 0 }]));
+            const results = new Map();
+            let offline = false;
+            const query = `?reply=1${ignoreShells ? '&ignoreShells=1' : ''}`;
+            for (;;) {
+                for (const [id, st] of pending) {
+                    let r;
+                    try {
+                        r = await fetchJson('GET', `/api/threads/${encodeURIComponent(id)}/run-status${query}`);
+                    } catch (err) {
+                        // Alma restarting or asleep: keep waiting until the deadline.
+                        if (!offline) console.error(`[wait] Alma is not answering (${err.message}); retrying…`);
+                        offline = true;
+                        st.idleReads = 0;
+                        continue;
+                    }
+                    if (offline) console.error('[wait] Alma is answering again');
+                    offline = false;
+                    if (r.status === 404) {
+                        results.set(id, { id, title: '', state: 'missing', error: 'thread not found' });
+                        pending.delete(id);
+                        continue;
+                    }
+                    if (!r.ok) {
+                        st.idleReads = 0;
+                        continue;
+                    }
+                    st.last = r.json;
+                    // Two idle reads in a row: a steering follow-up or a goal's next turn
+                    // starts a moment after the previous turn ends.
+                    st.idleReads = r.json.busy ? 0 : st.idleReads + 1;
+                    if (st.idleReads >= 2) {
+                        results.set(id, r.json);
+                        pending.delete(id);
+                        console.error(`[wait] ${r.json.title || id}: ${r.json.state} (${results.size}/${ids.length})`);
+                    }
+                }
+                if (!pending.size || Date.now() >= deadline) break;
+                await new Promise(resolve => setTimeout(resolve, Math.min(intervalMs, Math.max(0, deadline - Date.now()))));
+            }
+            for (const [id, st] of pending) {
+                results.set(id, { ...(st.last || { id, title: '' }), state: 'timeout' });
+            }
+            const ordered = ids.map(id => results.get(id));
+            if (asJson) {
+                console.log(JSON.stringify(ordered, null, 2));
+            } else {
+                const REPLY_MAX = 6000;
+                for (const r of ordered) {
+                    const why = r.state === 'timeout' && r.reasons?.length ? ` (still ${r.reasons.join(', ')})` : '';
+                    console.log(`=== ${r.title || '(untitled)'} [${r.id}] — ${r.state}${why}`);
+                    if (r.error) console.log(`error: ${r.error}`);
+                    const text = r.reply?.text?.trim();
+                    if (text) {
+                        console.log(text.length > REPLY_MAX ? `${text.slice(0, REPLY_MAX)}\n… (truncated; full: alma thread messages ${r.id})` : text);
+                    } else if (r.state !== 'missing') {
+                        console.log('(no reply)');
+                    }
+                    console.log('');
+                }
+            }
+            if (ordered.some(r => r.state === 'timeout')) process.exit(124);
+            if (ordered.some(r => r.state !== 'done')) process.exit(1);
+            return;
+        }
+
         if (subcmd === 'switch') {
             const targetId = args[2];
             if (!targetId) {
@@ -1691,7 +1916,7 @@ Environment:
             return;
         }
 
-        console.error('Usage: alma thread <create|delete|search|compact|messages|notify|switch>');
+        console.error('Usage: alma thread <create|delete|search|compact|messages|notify|send|spawn|wait|switch>');
         process.exit(1);
     }
 

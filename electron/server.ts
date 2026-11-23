@@ -14,6 +14,7 @@ import { isStreamTerminationError } from './stream-termination';
 import { CompletionRecovery } from './completionRecovery';
 import { mergeEndResources, parseThreadFileDelivery, prepareThreadFileResource, resolveThreadFileMessage, ThreadFileDeliveryError } from './threadFileDelivery';
 import { noticesForModel, parseThreadNotice, threadNoticeMessage, threadNoticeNoContext, ThreadNoticeError } from './threadNotice';
+import { lastReplyOnPath, parseThreadSend, threadRunStatus, threadSendContext, ThreadSendError, TurnOutcomeLog, type ThreadActivity } from './threadFanout';
 import { isUserParticipation, messageOriginMetadata } from '../src/lib/conversationTime';
 import { normalizeReplyTo, replyContextText, withNormalizedReplyTo } from '../src/lib/messageReply';
 import { normalizeVoiceNote, voiceOf, voiceReplyPolicy, withNormalizedVoice, type VoiceNote } from './personal/voiceNote';
@@ -233,7 +234,7 @@ import {
     getBashStreamingInfo,
     type BashStreamingContext,
 } from './tools/bashStreamingContext';
-import { killAllForegroundProcesses, getEnhancedEnv, almaScratchDir, getRunningCliDirectory } from './tools/shellManager';
+import { killAllForegroundProcesses, getEnhancedEnv, almaScratchDir, getRunningCliDirectory, countRunningBackgroundShells, trackGoBackgroundShell } from './tools/shellManager';
 import { bashApprovalGate, detectAndPersistPRFromOutput } from './tools/bash'; // go-bridge(turns): native_bash.go
 import { rtkNativeConfig } from './tools/rtkBridge';
 import type {
@@ -4042,6 +4043,11 @@ export class APIServer {
     // turn the server starts itself sends the same tool list and keeps the prompt cache
     // (see turnSettingsInheritance.ts).
     private lastInteractiveTurnSettings = new Map<string, InheritableTurnSettings>();
+    // `alma thread send` / `wait` (threadFanout.ts): how each thread's last turn
+    // ended, from the turn-end broadcasts, and the sends whose turn has not
+    // ended yet (from the accept to the generation's end, prepare included).
+    private turnOutcomes = new TurnOutcomeLog();
+    private threadSendsInFlight = new Map<string, number>();
 
     private interactiveTurnSettingsFor(threadId: string): InheritableTurnSettings | null {
         const remembered = this.lastInteractiveTurnSettings.get(threadId);
@@ -7513,6 +7519,21 @@ export class APIServer {
         this.app.post('/api/threads/:threadId/notify', (req, res) => {
             const r = this.threadNoticeCore(req.params.threadId, req.body);
             return res.status(r.status).json(r.body);
+        });
+
+        // `alma thread send` / `spawn`: a turn in another thread, as if the user typed it there.
+        this.app.post('/api/threads/:threadId/send', async (req, res) => {
+            const r = await this.threadSendCore(req.params.threadId, req.body);
+            return res.status(r.status).json(r.body);
+        });
+
+        // `alma thread wait`: whether anything in the thread still runs, how its last turn ended.
+        this.app.get('/api/threads/:threadId/run-status', (req, res) => {
+            const threadId = req.params.threadId;
+            const thread = databaseService.getThreadById(threadId);
+            if (!thread) return res.status(404).json({ error: 'Thread not found' });
+            const flag = (v: unknown) => v === '1' || v === 'true';
+            return res.json(this.threadRunStatusOf(thread, { includeReply: flag(req.query.reply), ignoreShells: flag(req.query.ignoreShells) }));
         });
 
         // ── Thread-local send endpoint (GUI thread delivery) ──
@@ -17939,6 +17960,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     case 'consumed':
                         if (typeof body.id === 'string') notifyBackgroundTaskConsumed(body.id);
                         return {};
+                    case 'shell-start':
+                    case 'shell-end':
+                        if (typeof body.id === 'string') trackGoBackgroundShell(body.id, String(body.threadId ?? ''), op === 'shell-start');
+                        return {};
                     case 'pr':
                         if (typeof body.threadId === 'string' && typeof body.cwd === 'string') {
                             void detectAndPersistPRFromOutput(String(body.stdout ?? ''), String(body.stderr ?? ''), body.cwd, body.threadId).catch(() => {});
@@ -19438,6 +19463,90 @@ Write it in the same language as the user's message. No quotes, no trailing punc
     }
 
     /**
+     * `alma thread send` (POST /api/threads/:threadId/send): start a turn in
+     * the thread with `text` as its user message, the way the composer would,
+     * and answer before it runs (`alma thread wait` joins it). A thread that
+     * is generating takes the text as a steer, as a message typed mid-turn
+     * does. Node-only route: the Go server proxies it here.
+     */
+    private async threadSendCore(threadId: string, body: unknown): Promise<{ status: number; body: unknown }> {
+        try {
+            const input = parseThreadSend(body, threadId);
+            const thread = databaseService.getThreadById(threadId);
+            if (!thread) throw new ThreadSendError(404, 'Thread not found');
+            const from = input.fromThreadId ? databaseService.getThreadById(input.fromThreadId) : undefined;
+            const userTurn = { role: 'user' as const, parts: [{ type: 'text' as const, text: input.text }] };
+            // automated: the row is not the user's own participation (conversationTime).
+            const metadata: Record<string, unknown> = { automated: true, ...(input.fromThreadId ? { fromThreadId: input.fromThreadId } : {}) };
+            if (this.threadBusy(threadId, 'thread send') || this.threadSendsInFlight.has(threadId)) {
+                if (this.steerActiveGeneration(threadId, userTurn, metadata)) return { status: 200, body: { ok: true, threadId, steered: true } };
+                // Between turns (a prepare not registered yet, a follow-up about to start): the CLI retries.
+                throw new ThreadSendError(409, 'Thread is busy');
+            }
+            const model = await this.resolveAutomatedTurnModel(threadId, 'ThreadSend', input.model);
+            if (!model) throw new ThreadSendError(400, 'No usable model for this thread; pass --model provider:model');
+            // A started turn has no composer to send tool settings: the thread's
+            // last interactive ones, else the coordinating thread's, else the
+            // file tools `alma run` gives a headless turn.
+            const settings = this.interactiveTurnSettingsFor(threadId) ??
+                (input.fromThreadId ? this.interactiveTurnSettingsFor(input.fromThreadId) : null) ?? {
+                    toolKeys: ['Bash', 'BashOutput', 'KillShell', 'Read', 'Write', 'Edit', 'Glob', 'Grep'],
+                };
+            this.threadSendsInFlight.set(threadId, (this.threadSendsInFlight.get(threadId) ?? 0) + 1);
+            this.turnOutcomes.forget(threadId);
+            const ephemeralContext = threadSendContext(from ? { id: from.id, title: from.title } : null);
+            void this.generateChatResponse(threadId, model, userTurn, {
+                source: 'thread-send',
+                userMessageMetadata: metadata,
+                ...settings,
+                ...(ephemeralContext ? { ephemeralContext } : {}),
+            })
+                .catch(err => {
+                    const message = err instanceof Error ? err.message : String(err);
+                    console.error(`[ThreadSend] turn in thread ${threadId} failed:`, err);
+                    this.turnOutcomes.record(threadId, { status: 'error', at: Date.now(), error: message.slice(0, 2000) });
+                })
+                .finally(() => {
+                    const n = (this.threadSendsInFlight.get(threadId) ?? 1) - 1;
+                    if (n > 0) this.threadSendsInFlight.set(threadId, n);
+                    else this.threadSendsInFlight.delete(threadId);
+                });
+            return { status: 202, body: { ok: true, threadId, started: true, model } };
+        } catch (error) {
+            if (error instanceof ThreadSendError) return { status: error.status, body: { error: error.message } };
+            console.error('[ThreadSend] Failed:', error);
+            return { status: 500, body: { error: 'Send failed' } };
+        }
+    }
+
+    /** GET /api/threads/:threadId/run-status — what `alma thread wait` polls. */
+    private threadRunStatusOf(thread: import('./database-sqlite').ChatThread, opts: { includeReply: boolean; ignoreShells: boolean }) {
+        const threadId = thread.id;
+        const running = (status: string) => status === 'created' || status === 'running' || status === 'resumed';
+        const activity: ThreadActivity = {
+            generating: this.threadBusy(threadId, 'run status'),
+            sending: this.threadSendsInFlight.get(threadId) ?? 0,
+            queuedSteers: (this.pendingSteeringMessages.get(threadId) ?? []).length,
+            pendingResumes: (this.bgResumePending.get(threadId)?.size ?? 0) + (this.bgResumeTimers.has(threadId) ? 1 : 0),
+            backgroundShells: countRunningBackgroundShells(threadId),
+            backgroundTasks: listTaskRecords().filter(t => t.parentThreadId === threadId && t.runInBackground && running(t.status)).length,
+            goalRunning: isGoalRunning(this.getGoal(threadId)),
+        };
+        const activePath = Array.isArray(thread.metadata?.activePath) ? (thread.metadata.activePath as string[]) : [];
+        const { reply, unanswered } = lastReplyOnPath(activePath, id => databaseService.getMessageById(id) as any);
+        return threadRunStatus({
+            id: threadId,
+            title: thread.title,
+            activity,
+            outcome: this.turnOutcomes.get(threadId),
+            reply,
+            unanswered,
+            includeReply: opts.includeReply,
+            ignoreShells: opts.ignoreShells,
+        });
+    }
+
+    /**
      * go-bridge(turns) B29: Go's Busy answer (its registry: running or
      * claimed) for a route Go serves, re-checked here in the same
      * synchronous step as the write: a send Go claimed after its answer
@@ -19852,6 +19961,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         } else if (type === 'thread_deleted' && data?.id) {
             if (pluginManager.getActiveThreadId() === data.id) pluginManager.setActiveThreadId(null);
             pluginHooks.trigger('thread.deleted', { threadId: data.id }).catch(err => console.error('[Plugins] Error in thread.deleted hook:', err));
+        }
+        // `alma thread wait` reads how a thread's last turn ended (threadFanout.ts).
+        if (type === 'generation_completed' || type === 'generation_error' || type === 'generation_stopped' || type === 'thread_deleted') {
+            this.turnOutcomes.onThreadEvent(type, data);
         }
         // The personal agent follows runs it owns (completion, cost, failure)
         // and routes new mail. Never on the critical path of the broadcast.
