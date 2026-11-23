@@ -85,6 +85,7 @@ fun symbol(name: String): ImageVector = when (name) {
     "doc.on.doc" -> SymIcons.DocOnDoc
     "doc" -> SymIcons.File
     "doc.text" -> SymIcons.FileText
+    "doc.badge.plus" -> SymIcons.FilePlus
     "doc.richtext" -> SymIcons.FileImage
     "doc.zipper" -> SymIcons.FileArchive
     "doc.questionmark" -> SymIcons.FileQuestion

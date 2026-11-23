@@ -249,18 +249,25 @@ fun AgentPaneView(paneID: String) {
                                 // idle but stuck (an MCP server gone, a stale config).
                                 if (pane.canRestart) Sym("chevron.down", IosFont.caption2.bold, Theme.Text.tertiary)
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                AgentStatusDot(pane.agentStatus)
-                                T(
-                                    listOfNotNull(
-                                        if (pane.agent == null) null else pane.agentStatus.label,
-                                        agents.snapshot.workspace(pane.workspaceID)?.label,
-                                    ).joinToString(" · "),
-                                    IosFont.caption2,
-                                    Theme.Text.secondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                            if (!agents.connected) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Spinner(SpinnerSize.mini, Sys.secondaryLabel)
+                                    T("Reconnecting…", IosFont.caption2, Theme.Text.secondary, maxLines = 1)
+                                }
+                            } else {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    AgentStatusDot(pane.agentStatus)
+                                    T(
+                                        listOfNotNull(
+                                            if (pane.agent == null) null else pane.agentStatus.label,
+                                            agents.snapshot.workspace(pane.workspaceID)?.label,
+                                        ).joinToString(" · "),
+                                        IosFont.caption2,
+                                        Theme.Text.secondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                         IosMenu(
@@ -483,14 +490,24 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
             } else null
         )
     }
+    /** The plan's steps, unfolded from its pill. Open for a headless run:
+     *  ALMA_DEV_PLAN_OPEN=1. */
+    var planShown by remember { mutableStateOf(me.yetone.alma.support.DevFlags.env("ALMA_DEV_PLAN_OPEN") == "1") }
+    /** Stop was pressed and the agent hasn't stopped yet. */
+    var stopping by remember { mutableStateOf(false) }
+    /** Picks the banner's option by its number, from a hardware keyboard. */
+    val optionKey = remember { mutableStateOf<((String) -> Boolean)?>(null) }
     /** Stops the turn; a prompt Claude Code gives back goes into the
      *  message field, once, to edit and send again. */
     fun stop() {
         Haptics.impact(Haptics.Impact.Light)
+        stopping = true
         val sent = model.items.filter { it.kind == HerdrChatItem.Kind.User }.takeLast(6).mapNotNull { it.text } + model.queued.map { it.text }
         pageScope.launch {
-            val text = agents.stop(pane, sent) ?: return@launch
-            restoredPrompt = RestoredPrompt(text)
+            agents.stop(pane, sent)?.let { restoredPrompt = RestoredPrompt(it) }
+            // An agent that ignored it can be stopped again.
+            delay(8_000)
+            stopping = false
         }
     }
     var insetHeight by remember { mutableIntStateOf(0) }
@@ -554,6 +571,7 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
         if (pane.agentStatus != seenStatus) {
             seenStatus = pane.agentStatus
             answered = null
+            stopping = false
             model.nudge()
         }
     }
@@ -633,6 +651,8 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
     /** The bar shows while herdr says working, or while the screen shows a
      *  running spinner it hasn't caught up with. */
     val showsWorking = pane.agentStatus == AgentStatus.Working || statusLine?.live == true
+    /** The agent's plan while steps remain; gone once all are done. */
+    val plan = AgentPlan.latest(model.items.takeLast(120))?.takeIf { it.done < it.steps.size }
     /** The agent's own counter when its spinner shows one: a message that is
      *  still being compacted isn't in the transcript yet, and the last one
      *  there started an earlier turn. */
@@ -647,6 +667,10 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
         ?.takeIf { !it.done }
         ?.let { listOfNotNull(it.name, it.summary).filter { s -> s.isNotEmpty() }.joinToString(" ") }
 
+    val showsRestart = restart != null && restart.phase != AgentRestart.Phase.Done
+    val showsBanner = !showsRestart && (pane.agentStatus == AgentStatus.Blocked || asksPerson) && answered == null
+    val showsTray = !showsRestart && !showsBanner && (showsWorking || subagents.isNotEmpty())
+    val showsStop = showsTray && showsWorking
     Box(
         Modifier.fillMaxSize()
             // Ctrl/⌘F opens the bar (asked again, back to its field), ⌘G and
@@ -662,6 +686,12 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
                         true
                     }
                     find.open && e.key == Key.Escape -> { find.close(); true }
+                    // Esc (or ⌘.) stops the agent while it works.
+                    (e.key == Key.Escape || (cmd && e.key == Key.Period)) && showsStop && !stopping -> { stop(); true }
+                    // ⌘ and an option's number answer the banner, as the
+                    // number alone does in the terminal; ⌘ keeps the digit
+                    // free for the message field.
+                    cmd && e.key in optionDigits -> optionKey.value?.invoke(optionDigits.getValue(e.key)) ?: false
                     else -> false
                 }
             }
@@ -730,9 +760,6 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
             AnimatedVisibility(model.queued.isNotEmpty(), enter = floatUpEnter(), exit = floatUpExit()) {
                 AgentQueuedStack(model.queued)
             }
-            val showsRestart = restart != null && restart.phase != AgentRestart.Phase.Done
-            val showsBanner = !showsRestart && (pane.agentStatus == AgentStatus.Blocked || asksPerson) && answered == null
-            val showsTray = !showsRestart && !showsBanner && (showsWorking || subagents.isNotEmpty())
             // The last restart shown, so its bar can leave as it was.
             var lastRestart by remember { mutableStateOf(restart) }
             if (showsRestart) lastRestart = restart
@@ -761,10 +788,23 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
                     },
                     onChat = { composerFocus += 1 },
                     pageScope = pageScope,
+                    optionKey = optionKey,
                 )
             }
             AnimatedVisibility(showsTray, enter = floatUpEnter(), exit = floatUpExit()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // The last plan shown, so its card can leave as it was.
+                    var lastPlan by remember { mutableStateOf(plan) }
+                    if (plan != null) lastPlan = plan
+                    AnimatedVisibility(
+                        planShown && plan != null,
+                        enter = scaleIn(Motion.settle(), initialScale = 0.9f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)) + fadeIn(Motion.snappy()),
+                        exit = scaleOut(Motion.snappy(), targetScale = 0.9f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)) + fadeOut(Motion.snappy()),
+                    ) {
+                        Box(Modifier.padding(horizontal = Theme.Spacing.gutter)) {
+                            lastPlan?.let { AgentPlanCard(it) }
+                        }
+                    }
                     AnimatedVisibility(
                         subagentsShown && subagents.isNotEmpty(),
                         enter = scaleIn(Motion.settle(), initialScale = 0.2f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)) + fadeIn(Motion.snappy()),
@@ -788,9 +828,18 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
                         ) {
                             SubagentPill(subagents.size, subagentsShown) { subagentsShown = !subagentsShown }
                         }
+                        var pillPlan by remember { mutableStateOf(plan) }
+                        if (plan != null) pillPlan = plan
+                        AnimatedVisibility(
+                            plan != null && showsWorking,
+                            enter = scaleIn(Motion.snappy(), initialScale = 0.4f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)) + fadeIn(Motion.snappy()),
+                            exit = scaleOut(Motion.snappy(), targetScale = 0.4f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)) + fadeOut(Motion.snappy()),
+                        ) {
+                            pillPlan?.let { AgentPlanPill(it, planShown) { planShown = !planShown } }
+                        }
                         if (showsWorking) {
                             Box(Modifier.weight(1f)) {
-                                WorkingBar(agents, pane, statusLine?.text ?: activity, turnStart, stop = { stop() })
+                                WorkingBar(agents, pane, statusLine?.text ?: activity, turnStart, stopping = stopping, stop = { stop() })
                             }
                         } else {
                             Spacer(Modifier.weight(1f))
@@ -800,6 +849,7 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
             }
             AgentComposer(
                 agents, pane, model, lightbox,
+                offline = !agents.connected,
                 placeholder = "Message ${pane.agent?.let { capitalized(it) } ?: "agent"}",
                 suggestion = if (pane.agentStatus == AgentStatus.Working || pane.agentStatus == AgentStatus.Blocked) null else suggestion,
                 focusRequest = composerFocus,
@@ -1244,7 +1294,7 @@ private fun RestartLine(restart: AgentRestart?, group: AgentChatGroup) {
 /** Shown while the agent works: Alma at her laptop, what the agent is
  *  doing, how long the turn has run, and a way to stop it. */
 @Composable
-private fun WorkingBar(agents: AgentsModel, pane: HerdrPane, activity: String?, turnStart: java.time.Instant?, stop: () -> Unit) {
+private fun WorkingBar(agents: AgentsModel, pane: HerdrPane, activity: String?, turnStart: java.time.Instant?, stopping: Boolean = false, stop: () -> Unit) {
     val scope = rememberCoroutineScope()
     val appeared = remember { java.time.Instant.now() }
     var menu by remember { mutableStateOf(false) }
@@ -1264,7 +1314,7 @@ private fun WorkingBar(agents: AgentsModel, pane: HerdrPane, activity: String?, 
         AlmaBusy()
         // Swapped at once: a crossfade under the shimmer showed both commands.
         T(
-            activity ?: "Working…", IosFont.footnote, Theme.Text.secondary,
+            if (stopping) "Stopping…" else activity ?: "Working…", IosFont.footnote, Theme.Text.secondary,
             Modifier.weight(1f).shimmer(true),
             maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
         )
@@ -1272,7 +1322,7 @@ private fun WorkingBar(agents: AgentsModel, pane: HerdrPane, activity: String?, 
         val stopAnchor = rememberContextMenuAnchor()
         Box {
             Row(
-                Modifier.contextMenuAnchor(stopAnchor).pressable(onLongClick = {
+                Modifier.contextMenuAnchor(stopAnchor).pressable(enabled = !stopping, onLongClick = {
                     // A stuck agent: the hand is already on Stop.
                     Haptics.impact(Haptics.Impact.Medium)
                     menu = true
@@ -1282,8 +1332,18 @@ private fun WorkingBar(agents: AgentsModel, pane: HerdrPane, activity: String?, 
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Sym("stop.fill", IosFont.footnote.semibold, Theme.Text.primary)
-                T("Stop", IosFont.footnote.semibold, Theme.Text.primary, maxLines = 1)
+                // Pressed, a spinner stands in its place until the agent stops.
+                Box(contentAlignment = Alignment.Center) {
+                    Row(
+                        Modifier.graphicsLayer { alpha = if (stopping) 0f else 1f },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Sym("stop.fill", IosFont.footnote.semibold, Theme.Text.primary)
+                        T("Stop", IosFont.footnote.semibold, Theme.Text.primary, maxLines = 1)
+                    }
+                    if (stopping) Spinner(SpinnerSize.small, Sys.secondaryLabel)
+                }
             }
             IosContextMenu(
                 menu, { menu = false },
@@ -1458,6 +1518,8 @@ private fun AgentPromptBanner(
     onChat: () -> Unit = {},
     /** Outlives the banner, which goes as soon as a choice is made. */
     pageScope: kotlinx.coroutines.CoroutineScope = rememberCoroutineScope(),
+    /** Set while shown: picks an option by its number (⌘1–⌘3). */
+    optionKey: MutableState<((String) -> Boolean)?>? = null,
 ) {
     val scope = rememberCoroutineScope()
     /** The question as read off the screen. */
@@ -1626,8 +1688,23 @@ private fun AgentPromptBanner(
                 T("Not sent: $f", IosFont.caption, Sys.red, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
-        prompt?.context?.let { PromptContextView(it) { showScreen = true } }
+        val edit = PendingEdit.of(pending)
+        if (edit != null) EditPreview(edit)
+        else prompt?.context?.let { PromptContextView(it) { showScreen = true } }
         val p = prompt
+        if (optionKey != null) {
+            SideEffect {
+                optionKey.value = { number ->
+                    val index = p?.options?.indexOfFirst { it.number == number } ?: -1
+                    if (p != null && index >= 0 && number.length == 1 && number[0].isDigit()) {
+                        Haptics.selection()
+                        choose(index, p)
+                        true
+                    } else false
+                }
+            }
+            DisposableEffect(optionKey) { onDispose { optionKey.value = null } }
+        }
         if (p != null) {
             p.options.forEachIndexed { index, option ->
                 key(option.id) {
@@ -1762,6 +1839,8 @@ private fun AgentComposer(
     chat: AgentChatModel? = null,
     /** Carries an image annotated in the viewer to this field. */
     lightbox: Lightbox? = null,
+    /** The computer doesn't answer: a draft can be written, not sent. */
+    offline: Boolean = false,
     placeholder: String = "Message",
     suggestion: String? = null,
     focusRequest: Int = 0,
@@ -1811,7 +1890,7 @@ private fun AgentComposer(
     // An empty composer offers the microphone where Send would be.
     val showsMic = dictationIdle && !sending && attachments.isEmpty() && text.isBlank()
 
-    val canSend = !sending && attachments.all { it.path != null } &&
+    val canSend = !offline && !sending && attachments.all { it.path != null } &&
         (text.trim().isNotEmpty() || attachments.isNotEmpty())
 
     fun thumbnail(bitmap: Bitmap): ImageBitmap {
@@ -2354,3 +2433,37 @@ private fun AttachmentPreview(a: ComposerAttachment) {
     }
 }
 
+/** The digits a hardware keyboard picks a banner option with. */
+private val optionDigits: Map<Key, String> = mapOf(
+    Key.One to "1", Key.Two to "2", Key.Three to "3", Key.Four to "4", Key.Five to "5",
+    Key.Six to "6", Key.Seven to "7", Key.Eight to "8", Key.Nine to "9",
+)
+
+
+/** A file change waiting for approval: the file, then what changes in it. */
+@Composable
+internal fun EditPreview(tool: HerdrToolCall) {
+    val path = tool.string("file_path") ?: ""
+    val name = path.substringAfterLast('/')
+    // The folder's last two levels, the rest an ellipsis.
+    val folder = path.substringBeforeLast('/', "").replace(Regex("^.*?/(?=[^/]+/[^/]+$)"), "…/")
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Sym(if (tool.name == "Write") "doc.badge.plus" else "pencil.line", IosFont.caption, Theme.Text.secondary)
+            T(name, IosFont.caption.semibold, Theme.Text.secondary, maxLines = 1)
+            T(folder, IosFont.caption, Theme.Text.tertiary, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.StartEllipsis)
+        }
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = 170.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            when (tool.name) {
+                "Write" -> EditDiff("", tool.string("content") ?: "")
+                "MultiEdit" -> (tool.input["edits"]?.array ?: emptyList()).forEach { e ->
+                    EditDiff(e["old_string"]?.string ?: "", e["new_string"]?.string ?: "")
+                }
+                else -> EditDiff(tool.string("old_string") ?: "", tool.string("new_string") ?: "")
+            }
+        }
+    }
+}
