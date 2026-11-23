@@ -66,7 +66,8 @@ export interface TurnPresendWire {
 
 /** The options of one `generateChatResponse` call. */
 /** G7 4.3 step 2: a user row Go's entry wrote; `taken` once prepareTurn adopts it. */
-export type GoEnteredRow = { saved: { id: string; broadcast: boolean; timeClues?: Promise<unknown> }; taken: boolean };
+// holdMs (contract tests only): the test hold of the row, slept when prepareTurn takes it.
+export type GoEnteredRow = { saved: { id: string; broadcast: boolean; timeClues?: Promise<unknown> }; taken: boolean; holdMs?: number };
 
 export interface GenerateChatResponseOptions {
     retryOfMessageId?: string | null;

@@ -1,8 +1,11 @@
 package threads
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/genreg"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -99,6 +102,48 @@ func TestEntryUserSave(t *testing.T) {
 		}
 		if got := string(jsonx.Marshal(in)); got != c.want {
 			t.Errorf("%s:\n got %s\nwant %s", c.name, got, c.want)
+		}
+	}
+}
+
+// TestEntryHoldNotOnReadLoop (the claim-mode TestCtGenB28Stop flake): the
+// test hold of a row Go's entry wrote is not slept on the client's read
+// goroutine, where it held the client's stop behind the send (the stop then
+// reached Node after the send and raced its prepare to the generation's
+// create); it goes to Node's prepare as the entered row's holdMs.
+func TestEntryHoldNotOnReadLoop(t *testing.T) {
+	saved := ctRowHold
+	ctRowHold = 3 * time.Second
+	defer func() { ctRowHold = saved }()
+	s := &Service{UserSave: func(ctx context.Context, in *jsonx.Object, push func(context.Context, string, any) error, committed func(string, string, string)) *jsonx.Object {
+		msg, _ := in.Val("message").(string)
+		committed("t", "t--user-1", msg)
+		out := jsonx.NewObject()
+		out.Set("ok", true)
+		out.Set("id", "t--user-1")
+		out.Set("broadcast", false)
+		return out
+	}}
+	cl := claimRef{ID: "c1", ThreadID: "t"}
+	for _, c := range []struct {
+		text string
+		hold int64
+	}{{"hi " + ctHoldMarker, 3000}, {"hi", 0}} {
+		msg := `{"type":"generate_response","data":{"threadId":"t","userMessage":{"role":"user","parts":[{"type":"text","text":"` + c.text + `"}]}}}`
+		start := time.Now()
+		row, why := s.entryUserRow([]byte(msg), cl)
+		if row == nil {
+			t.Fatalf("%q: no row (%s)", c.text, why)
+		}
+		if d := time.Since(start); d > time.Second {
+			t.Fatalf("%q: the entry slept %v on the read path", c.text, d)
+		}
+		if row.HoldMs != c.hold {
+			t.Fatalf("%q: holdMs %d, want %d", c.text, row.HoldMs, c.hold)
+		}
+		b, _ := json.Marshal(row)
+		if c.hold == 0 && string(b) != `{"id":"t--user-1","broadcast":false}` {
+			t.Fatalf("no hold: envelope %s", b)
 		}
 	}
 }

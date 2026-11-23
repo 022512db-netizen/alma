@@ -781,7 +781,7 @@ type GoClaim = {
     gid?: number;
     plugins?: boolean;
     // G7 4.3 step 2: the user row Go's entry wrote (server-go threads/entry.go).
-    entered?: { saved: { id: string; broadcast: boolean; timeClues?: Promise<TimeClueIndexResult> }; taken: boolean };
+    entered?: { saved: { id: string; broadcast: boolean; timeClues?: Promise<TimeClueIndexResult> }; taken: boolean; holdMs?: number };
 };
 /**
  * go-bridge(turns) B28: one bridge socket's mirror of Go's registry: Node's
@@ -20880,6 +20880,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         const entered = opts?.goEntered;
         if (entered && !entered.taken) {
             entered.taken = true;
+            // Contract tests only: the window a stop or a notice lands in
+            // (S4a's hold, held here: Go's entry runs on the client's read
+            // goroutine, where a hold would delay the client's next frames).
+            if (entered.holdMs) await new Promise(resolve => setTimeout(resolve, entered.holdMs));
             return entered.saved as { id: string; broadcast: boolean; timeClues?: Promise<TimeClueIndexResult> };
         }
         const ws = opts?.goRowWrites ? opts.sourceClient : undefined;
@@ -21689,10 +21693,12 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 if (goClaim && typeof plugins === 'boolean') goClaim.plugins = plugins;
                 // G7 4.3 step 2: Go's entry wrote the send's user row; S4b's
                 // reading is registered now, before Go's time_clues_read.
-                const entered = (env as { entered?: { id?: unknown; broadcast?: unknown; timeClues?: unknown } }).entered;
+                const entered = (env as { entered?: { id?: unknown; broadcast?: unknown; timeClues?: unknown; holdMs?: unknown } }).entered;
                 if (goClaim && entered && typeof entered.id === 'string' && entered.id) {
                     const timeClues = entered.timeClues === true ? this.adoptGoTimeClues(ws, entered.id) : undefined;
-                    goClaim.entered = { saved: { id: entered.id, broadcast: entered.broadcast === true, timeClues }, taken: false };
+                    // Contract tests only: the row's test hold, slept in goUserSave.
+                    const holdMs = process.env.ALMA_CT_ROW_HOLD_MS && typeof entered.holdMs === 'number' && entered.holdMs > 0 ? entered.holdMs : 0;
+                    goClaim.entered = { saved: { id: entered.id, broadcast: entered.broadcast === true, timeClues }, taken: false, ...(holdMs ? { holdMs } : {}) };
                 }
                 void this.handleThreadSyncClientMessage(env.payload, ws, msg => toGo({ op: 'send', clientId, payload: msg }), goClaim);
             } else if (env.op === 'close') {

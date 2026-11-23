@@ -149,6 +149,14 @@ type enteredRow struct {
 	ID        string `json:"id"`
 	Broadcast bool   `json:"broadcast"`
 	TimeClues bool   `json:"timeClues,omitempty"`
+	// HoldMs (contract tests only, ALMA_CT_ROW_HOLD_MS): the test hold of a
+	// row Go's entry wrote, which Node's prepare sleeps when it takes the
+	// row. Go's entry runs on the client's read goroutine, so a hold there
+	// would also hold the client's next frames (a stop sent inside the
+	// window would reach Node only after the send, racing its prepare to
+	// the generation's create); in Node's prepare it sits where S4a's hold
+	// does, between the frame and the turn's registration.
+	HoldMs int64 `json:"holdMs,omitempty"`
 }
 
 // entryRowInGo: step 2 runs for the sends the claim gives Go (kill switch
@@ -271,9 +279,10 @@ func (s *Service) entryUserRow(msg []byte, cl claimRef) (*enteredRow, string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), rowInsertTimeout)
 	defer cancel()
+	var holdMs int64
 	out := s.UserSave(ctx, in, func(ctx context.Context, typ string, data any) error {
 		return s.Broadcast(ctx, typ, json.RawMessage(jsonx.Marshal(data)), nil)
-	}, ctHoldUserText)
+	}, func(threadID, rowID, message string) { holdMs = entryHold(threadID, rowID, message) })
 	if out == nil {
 		return nil, "save"
 	}
@@ -284,5 +293,16 @@ func (s *Service) entryUserRow(msg []byte, cl claimRef) (*enteredRow, string) {
 	}
 	b, _ := out.Val("broadcast").(bool)
 	participation, _ := in.Val("userParticipation").(bool)
-	return &enteredRow{ID: id, Broadcast: b, TimeClues: s.ReadTimeClues != nil && participation}, ""
+	return &enteredRow{ID: id, Broadcast: b, TimeClues: s.ReadTimeClues != nil && participation, HoldMs: holdMs}, ""
+}
+
+// entryHold is ctHoldUserText for a row Go's entry wrote: it logs the hold
+// and hands its length to Node's prepare (enteredRow.HoldMs) instead of
+// sleeping on the client's read goroutine. 0: no hold.
+func entryHold(threadID, rowID, message string) int64 {
+	if ctRowHold == 0 || !strings.Contains(message, ctHoldMarker) {
+		return 0
+	}
+	log.Printf("[msgtree] thread %s: test hold %v on user row %s (in Node's prepare)", threadID, ctRowHold, rowID)
+	return ctRowHold.Milliseconds()
 }
