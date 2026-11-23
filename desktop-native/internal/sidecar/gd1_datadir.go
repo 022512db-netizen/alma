@@ -48,10 +48,23 @@ func Gd1ResolveNode() (*Gd1Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(l.Args) == 0 {
+	return gd1NodeOf(l)
+}
+
+func gd1NodeOf(l *Launch) (*Gd1Node, error) {
+	name, script := l.Name, ""
+	if len(l.Args) > 0 {
+		script = l.Args[len(l.Args)-1]
+	} else {
+		// The bundle's Go server runs Node as its child and is handed it in
+		// ALMA_NODE_BIN / ALMA_NODE_SERVER: that Node is the one to use.
+		// Reading only Args left client-only mode unreadable from 0.4.866 on
+		// (alma-releases#561).
+		name, script = launchEnv(l.Env, "ALMA_NODE_BIN"), launchEnv(l.Env, "ALMA_NODE_SERVER")
+	}
+	if name == "" || script == "" {
 		return nil, errors.New("the Alma backend launcher has no Node runtime")
 	}
-	script := l.Args[len(l.Args)-1]
 	ext := strings.ToLower(filepath.Ext(script))
 	if ext != ".mjs" && ext != ".js" && ext != ".cjs" {
 		return nil, errors.New("the Alma backend launcher has no Node runtime")
@@ -59,5 +72,15 @@ func Gd1ResolveNode() (*Gd1Node, error) {
 	if abs, err := filepath.Abs(script); err == nil {
 		script = abs
 	}
-	return &Gd1Node{Name: l.Name, Require: script, Env: l.Env}, nil
+	return &Gd1Node{Name: name, Require: script, Env: l.Env}, nil
+}
+
+// launchEnv is the value of key in a Launch's KEY=value env list.
+func launchEnv(env []string, key string) string {
+	for i := len(env) - 1; i >= 0; i-- {
+		if v, ok := strings.CutPrefix(env[i], key+"="); ok {
+			return v
+		}
+	}
+	return ""
 }
