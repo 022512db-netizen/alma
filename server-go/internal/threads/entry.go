@@ -24,10 +24,12 @@ import (
 	"errors"
 	"log"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/genreg"
+	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
 // EntryClaimEnabled: the claim decision runs (4.3 step 1; off by default).
@@ -51,6 +53,10 @@ type entryFrame struct {
 		NoTools            json.RawMessage `json:"noTools"`
 		EphemeralModel     json.RawMessage `json:"ephemeralModel"`
 		EphemeralContext   json.RawMessage `json:"ephemeralContext"`
+		// Step 2: Node normalizes a reply target and a voice note in the
+		// metadata (withNormalizedReplyTo / withNormalizedVoice) and reads
+		// its time zone through Intl; Go writes no row that carries one.
+		UserMessageMetadata json.RawMessage `json:"userMessageMetadata"`
 	} `json:"data"`
 }
 
@@ -62,6 +68,7 @@ type entryInputs struct {
 	decision string
 	plugins  *bool
 	held     bool
+	live     bool // a Go turn of the thread is still in the runner (step 2)
 	provider func(id string) (typ string, found bool, err error)
 }
 
@@ -89,6 +96,8 @@ func entryFallback(msg []byte, in entryInputs) string {
 		return "tools picked by hand"
 	case truthy(d.NoTools) || truthy(d.EphemeralModel) || truthy(d.EphemeralContext):
 		return "ephemeral turn"
+	case truthy(d.UserMessageMetadata):
+		return "message metadata"
 	case d.Model == "":
 		return "no model"
 	case in.plugins == nil:
@@ -97,6 +106,11 @@ func entryFallback(msg []byte, in entryInputs) string {
 		return "plugins may take part"
 	case in.held:
 		return "Node-held thread"
+	case in.live:
+		// Node's handler and prepareTurn wait on the stop gate of a Go turn
+		// still finishing (its finalize window) before the user row; Go's
+		// entry writes the row first, so it takes only a thread with none.
+		return "Go turn still live"
 	}
 	providerID, _, ok := strings.Cut(d.Model, ":")
 	if !ok || providerID == "" {
@@ -126,16 +140,42 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-// logEntryClaim logs the claim decision for a forwarded send (4.3 step 1);
-// nothing else changes: the frame goes to Node either way.
-func (s *Service) logEntryClaim(msg []byte, cl claimRef, plugins *bool) {
+// enteredRow is the user row Go's entry wrote for a claimed send (4.3 step
+// 2), on the forwarded envelope as `entered`: Node's prepareTurn takes it as
+// its S4a user_save answer instead of asking (goUserSave), so nothing else
+// of the turn changes. TimeClues: Go reads the row's time clues after the
+// envelope (S4b's time_clues_read), as it does after a user_saved.
+type enteredRow struct {
+	ID        string `json:"id"`
+	Broadcast bool   `json:"broadcast"`
+	TimeClues bool   `json:"timeClues,omitempty"`
+}
+
+// entryRowInGo: step 2 runs for the sends the claim gives Go (kill switch
+// ALMA_NODE_GEN_TURN_ENTRY_ROW=1: the claim only decides, as in step 1).
+func entryRowInGo() bool {
+	return os.Getenv("ALMA_NODE_GEN_TURN_ENTRY_ROW") != "1"
+}
+
+// threadLiveness is the runner's view of a thread's Go turns (turns.Runner).
+type threadLiveness interface{ ThreadLive(threadID string) bool }
+
+// entryClaim decides a forwarded send's entry (4.3 step 1) and, for one Go
+// takes, writes its user row (step 2) before the frame goes to Node: the
+// row's message_added goes out on the bridge socket first, where Node's
+// own save put it (prepareTurn's first write and first broadcast of a send
+// on an idle thread). nil: Node writes or asks for the row as before.
+func (s *Service) entryClaim(msg []byte, cl claimRef, plugins *bool) *enteredRow {
 	if cl.ID == "" || s.ctl == nil || !EntryClaimEnabled() {
-		return
+		return nil
 	}
 	in := entryInputs{decision: cl.Decision, plugins: plugins}
 	s.holdMu.Lock()
 	in.held = !s.holdsKnown || s.holds[cl.ThreadID]
 	s.holdMu.Unlock()
+	if tl, ok := s.Turns.(threadLiveness); ok && tl != nil {
+		in.live = tl.ThreadLive(cl.ThreadID)
+	}
 	if s.ctl.DB != nil {
 		if db := s.ctl.DB(); db != nil {
 			in.provider = func(id string) (string, bool, error) {
@@ -152,7 +192,97 @@ func (s *Service) logEntryClaim(msg []byte, cl claimRef, plugins *bool) {
 	}
 	if why := entryFallback(msg, in); why != "" {
 		log.Printf("[GoTurn] send %s on thread %s: entry stays in Node (%s)", cl.ID, cl.ThreadID, why)
-		return
+		return nil
 	}
-	log.Printf("[GoTurn] send %s on thread %s: entry would be Go's (forwarded: steps 2-4 not built)", cl.ID, cl.ThreadID)
+	if !entryRowInGo() || s.UserSave == nil {
+		log.Printf("[GoTurn] send %s on thread %s: entry would be Go's (forwarded: steps 2-4 not built)", cl.ID, cl.ThreadID)
+		return nil
+	}
+	row, why := s.entryUserRow(msg, cl)
+	if row == nil {
+		log.Printf("[GoTurn] send %s on thread %s: entry stays in Node (user row: %s)", cl.ID, cl.ThreadID, why)
+		return nil
+	}
+	log.Printf("[GoTurn] send %s on thread %s: entry is Go's (user row %s)", cl.ID, cl.ThreadID, row.ID)
+	return row
+}
+
+// entryUserSave builds the user_save frame prepareTurn would send for msg:
+// rawUserMessage {id: `user-${Date.now()}`, role, parts}, the origin
+// metadata of a send with none (messageOriginMetadata(undefined, 'app')),
+// and isUserParticipation of the row. nil: the frame cannot be built.
+func entryUserSave(msg []byte, cl claimRef, nowMs int64) (*jsonx.Object, string) {
+	v, err := jsonx.Parse(msg)
+	f, ok := jsonx.AsObject(v)
+	if err != nil || !ok {
+		return nil, "frame"
+	}
+	d, _ := jsonx.AsObject(f.Val("data"))
+	um, _ := jsonx.AsObject(d.Val("userMessage"))
+	if um == nil {
+		return nil, "frame"
+	}
+	role, _ := um.Val("role").(string)
+	if role != "user" {
+		return nil, "role"
+	}
+	parts, hasParts := um.Get("parts")
+	if !hasParts || parts == nil {
+		return nil, "parts"
+	}
+	m := jsonx.NewObject()
+	m.Set("id", "user-"+strconv.FormatInt(nowMs, 10))
+	m.Set("role", role)
+	m.Set("parts", parts)
+	meta := jsonx.NewObject()
+	meta.Set("source", "app")
+	meta.Set("sentAtTimeZone", "unknown")
+	// isUserParticipation: a user row with no automated source counts
+	// unless its first text part is a cron job's envelope.
+	participation := true
+	if list, ok := parts.([]any); ok {
+		for _, p := range list {
+			po, _ := jsonx.AsObject(p)
+			if po == nil || po.Val("type") != "text" {
+				continue
+			}
+			if t, ok := po.Val("text").(string); ok && strings.HasPrefix(t, `[System Event - CronJob "`) {
+				participation = false
+			}
+			break
+		}
+	}
+	in := jsonx.NewObject()
+	in.Set("type", "__alma_go")
+	in.Set("op", "user_save")
+	in.Set("reqId", "e"+cl.ID)
+	in.Set("threadId", cl.ThreadID)
+	in.Set("message", string(jsonx.Marshal(m)))
+	in.Set("metadata", string(jsonx.Marshal(meta)))
+	in.Set("userParticipation", participation)
+	return in, ""
+}
+
+// entryUserRow writes the claimed send's user row through S4a's save.
+func (s *Service) entryUserRow(msg []byte, cl claimRef) (*enteredRow, string) {
+	in, why := entryUserSave(msg, cl, time.Now().UnixMilli())
+	if in == nil {
+		return nil, why
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), rowInsertTimeout)
+	defer cancel()
+	out := s.UserSave(ctx, in, func(ctx context.Context, typ string, data any) error {
+		return s.Broadcast(ctx, typ, json.RawMessage(jsonx.Marshal(data)), nil)
+	}, ctHoldUserText)
+	if out == nil {
+		return nil, "save"
+	}
+	id, _ := out.Val("id").(string)
+	if out.Val("ok") != true || id == "" {
+		fb, _ := out.Val("fallback").(string)
+		return nil, "save " + fb
+	}
+	b, _ := out.Val("broadcast").(bool)
+	participation, _ := in.Val("userParticipation").(bool)
+	return &enteredRow{ID: id, Broadcast: b, TimeClues: s.ReadTimeClues != nil && participation}, ""
 }

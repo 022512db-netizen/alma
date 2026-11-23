@@ -493,9 +493,16 @@ func (s *Service) forward(c *wshub.Client, id string, msg []byte, cl claimRef) {
 		}
 	}
 	env := envelope{Op: "message", ClientID: id, Payload: string(msg), ClaimID: cl.ID, Decision: cl.Decision, Gid: cl.Gid, Plugins: s.pluginGate(msg, cl)}
-	s.logEntryClaim(msg, cl, env.Plugins)
+	env.Entered = s.entryClaim(msg, cl, env.Plugins)
 	if err := s.toNode(c, env); err != nil && cl.ID != "" {
 		s.ctl.Gen.Release(cl.ID, "not sent")
+		if env.Entered != nil {
+			log.Printf("[GoTurn] WARN send %s on thread %s: user row %s written, the frame did not reach Node", cl.ID, cl.ThreadID, env.Entered.ID)
+		}
+		return
+	}
+	if env.Entered != nil && env.Entered.TimeClues {
+		go s.readTimeClues(env.Entered.ID) // S4b, after the envelope as after a user_saved
 	}
 }
 

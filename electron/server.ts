@@ -774,7 +774,15 @@ type GoTurnPromptAnswer = Partial<Record<'prompt' | 'skills' | 'guide' | 'channe
     /** G7 step 4.2i: the stream's start Go minted (beginStream takes its uiMessageId). */
     stream?: GoPreparePiece<{ uiMessageId: string; traceByGo: boolean }>;
 };
-type GoClaim = { id: string; decision: string; superseded?: { turnId: string; inflight: string | null }; gid?: number; plugins?: boolean };
+type GoClaim = {
+    id: string;
+    decision: string;
+    superseded?: { turnId: string; inflight: string | null };
+    gid?: number;
+    plugins?: boolean;
+    // G7 4.3 step 2: the user row Go's entry wrote (server-go threads/entry.go).
+    entered?: { saved: { id: string; broadcast: boolean; timeClues?: Promise<TimeClueIndexResult> }; taken: boolean };
+};
 /**
  * go-bridge(turns) B28: one bridge socket's mirror of Go's registry: Node's
  * numbered frames (B29: GoFrameLedger, what each read waits for) and the
@@ -20270,6 +20278,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     hummingbirdContext,
                     ...(goClaim?.superseded && !source ? { goSuperseded: goClaim.superseded } : {}),
                     ...(goClaim?.gid ? { goGid: goClaim.gid } : {}),
+                    ...(goClaim?.entered ? { goEntered: goClaim.entered } : {}),
                 };
                 // G6b: Go's plugin gate, checked against Node's plugin registry.
                 if (goClaim?.plugins !== undefined) logPluginGate(threadId, model, goClaim.plugins, pluginManager.getEnabledPlugins().map(p => p.id));
@@ -20351,6 +20360,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 })
             );
         } finally {
+            if (goClaim?.entered && !goClaim.entered.taken) {
+                console.warn(`[GoTurn] WARN thread ${claimThreadId}: Go's entry wrote user row ${goClaim.entered.saved.id}, the send took no turn (${claimOutcome})`);
+            }
             if (goClaim) this.endGoClaim(sourceClient, claimThreadId, goClaim, claimOutcome);
         }
     }
@@ -20864,6 +20876,12 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         message: UIMessage,
         metadata: Record<string, unknown>
     ): Promise<{ id: string; broadcast: boolean; timeClues?: Promise<TimeClueIndexResult> } | null> {
+        // G7 4.3 step 2: Go's entry already wrote it (before the send reached Node).
+        const entered = opts?.goEntered;
+        if (entered && !entered.taken) {
+            entered.taken = true;
+            return entered.saved as { id: string; broadcast: boolean; timeClues?: Promise<TimeClueIndexResult> };
+        }
         const ws = opts?.goRowWrites ? opts.sourceClient : undefined;
         if (!ws || process.env.ALMA_GO_TURNS !== '1' || process.env.ALMA_GO_USER_SAVE !== '1' || !this.goBridgeSockets.has(ws) || ws.readyState !== WebSocket.OPEN) {
             return null;
@@ -21669,6 +21687,13 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 // G6b: Go's plugin gate for the send's turn (go-turn-entry.ts).
                 const plugins = (env as { plugins?: unknown }).plugins;
                 if (goClaim && typeof plugins === 'boolean') goClaim.plugins = plugins;
+                // G7 4.3 step 2: Go's entry wrote the send's user row; S4b's
+                // reading is registered now, before Go's time_clues_read.
+                const entered = (env as { entered?: { id?: unknown; broadcast?: unknown; timeClues?: unknown } }).entered;
+                if (goClaim && entered && typeof entered.id === 'string' && entered.id) {
+                    const timeClues = entered.timeClues === true ? this.adoptGoTimeClues(ws, entered.id) : undefined;
+                    goClaim.entered = { saved: { id: entered.id, broadcast: entered.broadcast === true, timeClues }, taken: false };
+                }
                 void this.handleThreadSyncClientMessage(env.payload, ws, msg => toGo({ op: 'send', clientId, payload: msg }), goClaim);
             } else if (env.op === 'close') {
                 release(clientId);

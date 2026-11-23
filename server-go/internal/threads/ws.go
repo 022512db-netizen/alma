@@ -241,6 +241,8 @@ type envelope struct {
 	Held *bool `json:"held,omitempty"`
 	// G6b: a claimed send's plugin gate (idlestop.go's pluginGate).
 	Plugins *bool `json:"plugins,omitempty"`
+	// G7 4.3 step 2: the user row Go's entry wrote for a claimed send.
+	Entered *enteredRow `json:"entered,omitempty"`
 }
 
 // supersededRef is the live Go turn a forwarded send superseded (B27).

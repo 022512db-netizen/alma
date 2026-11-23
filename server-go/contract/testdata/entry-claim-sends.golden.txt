@@ -1,0 +1,21 @@
+a held, b sent and answered, a stopped
+  ws message_added user <id4> parent=-
+  ws thread_generating true
+  ws message_added assistant <id6> parent=<id4>
+  ws thread_generating false
+  ws generation_stopped threadId
+  ws message_updated <id6> stopped
+  row user <id4> stopped=- parts=[text] text=ct-g7d-entry-a
+  row assistant <id6> stopped=true parts=[text:done] text=held reply
+b, then b retried
+  ws message_added user <id8> parent=-
+  ws thread_generating true
+  ws message_added assistant <id10> parent=<id8>
+  ws generation_completed assistant=<id10> turnEndReason=stop toolCalls=0
+  ws thread_generating false
+  ws thread_generating true
+  ws message_added assistant <id12> parent=<id8>
+  ws generation_completed assistant=<id12> turnEndReason=stop toolCalls=0
+  ws thread_generating false
+  row user <id8> stopped=- parts=[text] text=ct-g7d-entry-b
+  row assistant <id12> stopped=- parts=[text:done] text=b retried

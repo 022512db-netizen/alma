@@ -1,0 +1,8 @@
+a turn whose finalize ingredients come from Node
+  ws message_added user <id3> parent=-
+  ws thread_generating true
+  ws message_added assistant <id5> parent=<id3>
+  ws generation_completed assistant=<id5> turnEndReason=stop toolCalls=0
+  ws thread_generating false
+  row user <id3> stopped=- parts=[text] text=ct-g7d-finz ct-stale-selections
+  row assistant <id5> stopped=- parts=[text:done] text=finalize reply

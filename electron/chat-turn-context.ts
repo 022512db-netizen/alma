@@ -65,6 +65,9 @@ export interface TurnPresendWire {
 }
 
 /** The options of one `generateChatResponse` call. */
+/** G7 4.3 step 2: a user row Go's entry wrote; `taken` once prepareTurn adopts it. */
+export type GoEnteredRow = { saved: { id: string; broadcast: boolean; timeClues?: Promise<unknown> }; taken: boolean };
+
 export interface GenerateChatResponseOptions {
     retryOfMessageId?: string | null;
     replaceMessageId?: string | null;
@@ -97,6 +100,12 @@ export interface GenerateChatResponseOptions {
      * gen create.
      */
     goGid?: number;
+    /**
+     * G7 4.3 step 2: the user row the Go server's entry already wrote for this
+     * claimed send (server-go/internal/threads/entry.go), taken once by
+     * goUserSave as its S4a answer — never saved again.
+     */
+    goEntered?: GoEnteredRow;
     source?: string;
     noTools?: boolean;
     ephemeralModel?: boolean;

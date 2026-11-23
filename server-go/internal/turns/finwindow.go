@@ -92,6 +92,21 @@ func (t *turn) closeFinalizeWindow() {
 	}
 }
 
+// ThreadLive: a turn of threadID is still in the runner, streaming or in
+// its finalize window (threads' entry claim, G7 4.3 step 2: Node's send
+// waits on such a turn's stop gate before its user row, so Go's entry
+// leaves the send to Node).
+func (r *Runner) ThreadLive(threadID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, t := range r.turns {
+		if t.p.ThreadID == threadID {
+			return true
+		}
+	}
+	return false
+}
+
 // StopGate is asked before every stop of turnID (see the package comment):
 // StopGateClaimed, StopGateWaited or StopGateGone.
 func (r *Runner) StopGate(turnID string) string {

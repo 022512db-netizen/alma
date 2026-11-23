@@ -129,6 +129,7 @@ func (t *turn) finalizeIngredients(ctx context.Context, fb finalizeBridge, row *
 	t.mu.Lock()
 	stale := t.selectionsChanged
 	t.mu.Unlock()
+	stale = stale || ctStaleSelections(t.p)
 	if len(row.toolCallIDs) == 0 && !stale && fw.PerfOffsetMs != nil && fw.GenerationRequestedAt != nil {
 		r := *fw
 		return &r, nil

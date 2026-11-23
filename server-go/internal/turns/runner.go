@@ -2764,6 +2764,19 @@ func ctFinalizeHold(p *nodebridge.TurnPrepareResponse) {
 
 const ctFinalizeMarker = "ct-hold-finalize"
 
+// ctStaleSelections (contract only, ALMA_CT_FINISH_HOLD_MS set): a turn whose
+// messages carry ctStaleMarker takes its finalize ingredients from Node, as
+// one whose Recall changed the selections or that left a tool part
+// unfinished does. Neither happens to a contract turn (Recall is not in any
+// tool set; an unfinished part needs an ACP agent), so this is how the
+// /turn/finalize route and its Go state are covered (G7 4.3).
+func ctStaleSelections(p *nodebridge.TurnPrepareResponse) bool {
+	ms, err := strconv.Atoi(os.Getenv("ALMA_CT_FINISH_HOLD_MS"))
+	return err == nil && ms > 0 && bytes.Contains(p.ModelMessages, []byte(ctStaleMarker))
+}
+
+const ctStaleMarker = "ct-stale-selections"
+
 // turnHeaders is the turn's streamText headers past the x-alma hints
 // (those steer Node's fetch wrapper): 'x-session-id': threadId, which names
 // the conversation for gateways that group calls by session (Magpie), then

@@ -17820,7 +17820,28 @@ Steps:
       the activity recorder, compaction past the token limit / pre-send
       compaction in Node), a Node-held thread (G6a stop holds), an ACP
       or plugin provider, the Task template (not ported, above).
-   2. **The user row and the registry**, Go's code already: user_save
+   2. **The user row and the registry** (user row done 2026-11-23, behind
+      the claim; the registry half not yet). With the claim on and no
+      fallback, `entry.go` `entryClaim` writes the send's user row before
+      the frame goes to Node: the user_save frame prepareTurn would send
+      (`entryUserSave`: `{id:"user-<ms>", role, parts}`, metadata
+      `messageOriginMetadata(undefined,'app')`, isUserParticipation),
+      through S4a's SaveTurnUser, whose message_added goes out on the
+      bridge socket first — where Node's own save put it (node mode's
+      frames: the user's message_added, then thread_generating true). The
+      envelope carries `entered {id, broadcast, timeClues}`; Node adopts
+      the S4b reading at parse time and hands the row to prepareTurn as
+      `goEntered` (consume-once; goUserSave returns it instead of asking),
+      so nothing else of the turn changes. Two more fallbacks before the
+      write: `message metadata` (Node normalizes replyTo / voice and reads
+      the time zone) and `Go turn still live` (Runner.ThreadLive: Node's
+      handler and prepareTurn wait on that turn's stop gate before the
+      row). Kill switch `ALMA_NODE_GEN_TURN_ENTRY_ROW=1` (the claim then
+      only logs, as in step 1). A send Node then takes no turn for logs
+      `[GoTurn] WARN … the send took no turn` (0 in the wide set).
+      Still Node's: the gen frames / supersede (from prepareTurn) — the
+      registry half — and everything after the row.
+      The rest of the original plan for this step: user_save
       (S4a) writes the row; supersede (B27/F2) and the gen frames
       (lifecycle slice B) run from Go's entry, not from prepareTurn.
       Ledger rules: the row's `message_added` / `thread_generating`
@@ -17968,6 +17989,46 @@ TestStepStateBytes. Sabotage, reverted: FinishStateFrom sending each
 tool's type for its name fails TestFinishStateBytes and
 TestCtTurnPromptBody (4 `mismatch finish state selectedTools`, no agree
 line).
+
+G7 4.3 step 2 (the user row; Node 2eab2149c = origin/main, 0.4.1020) —
+wide set on mac2, one machine, all green, DISAGREES 0, VanishGuard 0, no
+`[GoPrepare] mismatch`, no golden changed, node goldens twice identical:
+
+| mode | pass | finish agrees | finalize agrees | turn_run | entries in Go |
+| --- | --- | --- | --- | --- | --- |
+| go1 / go2 / go3 | 100 | 375–376 | 1 | 274–275 | off |
+| go-proxy | 99 (+1 skip) | 0 | 0 | 0 | off |
+| kill (`ALMA_NODE_GEN_FINISH_STATE=1`) | 100 | 377 | 1 | 276 | off |
+| owner | 100 | 0 | 0 | 276 | off |
+| claim / claim2 | 100 | 376 | 1 | 275 | 204; Node: 14 source, 14 retry fold, 11–13 Node-held, 7 message metadata, 6 plugins, 2–4 Go turn still live, 2 steer, 2 QuickChat |
+
+New contract tests: TestCtLifecycleFinalizeFromNode (golden
+lifecycle-finalize-node) covers /turn/finalize — no contract turn reaches
+it (Recall is in no tool set; an unfinished tool part needs ACP), so the
+hook `ct-stale-selections` (turns.ctStaleSelections, contract only, with
+ALMA_CT_FINISH_HOLD_MS) makes Go take the ingredients from Node; "finalize
+state agrees" is now 1 a go run instead of 0. TestCtEntryClaimSends
+(golden entry-claim-sends): a new chat held mid-stream, a new chat on a
+second thread meanwhile (the switch), a stop, a retry (falls back) — one
+user message_added per row, raw (the projection folds repeats). Steer,
+abort and the other paths run in the claim modes through the wide set's
+own tests, against the same goldens. Sabotage, reverted: entered rows
+reporting `broadcast:false` make Node push message_added again —
+TestCtEntryClaimSends fails (2 user message_added frames per thread); the
+golden projection alone would not have caught it.
+
+Not done, and why. Step 3 (turn_run from Go's build): Go's turnprep
+still borrows ~60 of TurnPrepareResponse's fields from Node's
+prepareTurn / prepareTurnRequest (tool definition tokens, native tool
+blocks, wire ratio / thrash, presend, the plugin and ACP fields, …);
+composing them byte-identical is a multi-thousand-line port of its own,
+so claimed turns still run through Node's begin and the generate_response
+frame still reaches Node. Step 4 needs step 3. The claim stays off by
+default: the claim modes equal node mode byte for byte in two wide runs,
+but what they move is only the user row's write (in go mode Go already
+writes it through S4a, at Node's request), and the registry half of step
+2 is not built; turning it on buys nothing yet and adds a path the
+contract set does not cover (phones over the relay, a reply target).
 
 ## G13: channel transports in Go (2026-11-22, Node 3afa4c380)
 
