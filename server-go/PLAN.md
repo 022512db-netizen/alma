@@ -18212,7 +18212,7 @@ B91 bridge or cronSendToDiscord change in between).
 
 | Transport | Send | Receive | Brain (turns) | Still Node's |
 | --- | --- | --- | --- | --- |
-| Telegram | Go wire (B19); cron delivery Go's (G10b) | Go long poll (B19), handleUpdate partly Go's | Go (telegrambridge); **private turn input, deliver-media/images and log-sent Go's (G13c)** | TelegramBot send methods and group metadata (titles, members, rules), fatigue, the brain's workspace/thread calls, offset/seen set |
+| Telegram | Go wire (B19); cron delivery Go's (G10b) | Go long poll (B19), handleUpdate partly Go's | Go (telegrambridge); **private turn input, deliver-media/images and log-sent Go's (G13c)**; **offset/seen set and private-chat sends Go's (G13d)** | group metadata (titles, members, rules, activeTopicId) and the group sends; fatigue, commitment, react; the brain's workspace/create-thread/update-thread; callbacks/clear-callbacks; pickers; handleUpdate itself |
 | Discord | Go REST (B20); routes Go's (B91); **cron delivery Go's (G13a)** | Go gateway (B20) | Go (discordbridge) | discord.js Client caches (channels, messages, dedup), read and written through `discord-route` |
 | Feishu/Lark | lark-cli child | lark-cli child | Go (feishubridge) | the whole transport (B20: stays in Node) |
 | Weixin | **Go WeixinBot (G13b)**; cron delivery and chat-send Go's | **Go iLink getupdates poll (G13b)** | Go (weixinbridge) | the bridge object's lifecycle (`start`/`stop` from initializeWeixinBot) and the brain's thread/settings calls; QR login is Go's (B95) |
@@ -18361,14 +18361,78 @@ message-bridge.ts):
 - Also: TestWeixinChildEnv (internal/server) expects G13b's
   `ALMA_GO_WEIXIN_BOT=1` (7a6abb36f; red on main since 728a49ef3).
 
+### G13d: Telegram offset/seen set, private-chat sends (done)
+
+Ported from Node 341092626 (telegram-bot.ts, telegram-wire.ts,
+message-bridge.ts unchanged through de01b1d88).
+
+- **Offset and seen set** (`internal/telegram/poll.go`): Go's long poll
+  keeps `offset` (update_id + 1 of every update, as ingestGoUpdates) and a
+  BoundedSeenSet copy (1000, trimmed to the newest 500) per TelegramBot,
+  keyed by `key` on `{op:'start'}` (`tgbot-<pid>-<seq>-<time>`), so a
+  restart of the same bot resumes exactly; Node's offset seeds a new key.
+  Only fresh, unclaimed updates are posted to Node (`{op:'updates'}`); a
+  batch Go claims whole (callback_query) never reaches Node and logs
+  `[TelegramBot] batch of N taken in Go`. A failed post commits nothing and
+  redelivers. A defer (`{op:'defer', offset, seen}`) hands Node the whole
+  state (`pollFromNode(state)` rebuilds seenUpdates). Node keeps its own
+  seen check for what it is still given. Kill switch `ALMA_NODE_TG_OFFSET=1`.
+- **Sends** (`internal/telegrambridge/sends.go`): the brain's `bot` calls
+  sendMessage (private chat, string text, no parse mode; writes the
+  `[Alma]` chat-log line, 500 UTF-16 units, and the ledger's replied — so
+  only with the ledger and chat logs Go's), sendMessageWithInlineKeyboard
+  (private, no parse mode), editMessageWithInlineKeyboard,
+  answerCallbackQuery, sendChatAction (private, or a thread id given;
+  errors swallowed) and setReaction (false on failure) are composed in Go
+  (4096-code-point truncation, undefined args omitted) and sent with the
+  poll's token (`Telegram.Send`, `content-type: application/json`). No poll
+  or an unported network setting → `ErrSendDefer` → Node sends. Group
+  sends (activeTopicId) and parse modes stay Node's. Kill switch
+  `ALMA_NODE_TG_SEND=1`; both also follow `nodeChannel()`.
+- Tests: unit `poll_g13d_test.go` (offsets, redelivery, claims, restart by
+  key, defer body, kill switch, trim), `sends_test.go` (exact bodies,
+  chat-log line, ledger, failures, defer, kill switches); vitest
+  telegram-wire (key, defer state). Contract `ct_telegram_g13d_test.go`,
+  golden `telegram-g13d.golden.txt`: fake Bot API + mockllm; a private
+  turn, /model, two picker presses, a redelivered batch, a turn again;
+  records every request, the getUpdates offsets and the chat log; go mode
+  must log ≥ 2 callback batches taken in Go, Node-offset modes none.
+- Results: node recorded twice, identical. Focused Telegram set (12 tests,
+  mac2): go, go-proxy, kill, owner, `ALMA_NODE_TG_OFFSET=1`,
+  `ALMA_NODE_TG_SEND=1` all pass, DISAGREES 0. vitest 56/56 (telegram-wire,
+  telegram-bot, threadStateLedger), tsc 146. Sabotage (nextOffset `+1` →
+  `+2`) failed the go run on the golden's offsets line, reverted.
+- Bridge (focused set): `bridge:bot` go 34 / kill 92 / owner 92 /
+  send-switch 92; `updates` go 45 / kill 55 / offset-switch 55.
+- Wide set (140 tests, mac1, on origin/main de01b1d88): DISAGREES 0 in
+  go ×3, go-proxy, kill and owner. `bridge:bot` go 52 / kill 110 / owner
+  110; `updates` 45 / 55 / 55; `turn-input` 23 / 30 / 36; `deliver-media`
+  and `log-sent` 0 / 22–24. Two reds, not Telegram's: go3
+  TestCtTaskEventPush (subagent event order; passed on rerun on mac1, and
+  in go, go2) and go-proxy TestCtTurnSlug (Node's slug call carries
+  `x-session-id` since 9e1257bd1; the golden has it empty).
+
 ### Next
 
 1. **Discord object model.** The discord.js caches are the last Node state
    behind B91; moving them lets `discord-route` go.
-2. **Telegram, rest**: group metadata (titles, members, rules) so a group's
-   turn input and the cross-group context are Go's; then the send methods,
-   fatigue, the brain's workspace/create-thread/update-thread, callbacks,
-   and the offset/seen set.
+2. **Telegram, rest** (exact list after G13d; what a private DM still
+   asks Node, per turn, is marked ★ — the end state needs all of them):
+   1. ★ `fatigue` (fatigueService.recordMessage), ★ `commitment`,
+      ★ `react` (the reaction decision; setReaction itself is Go's);
+   2. ★ `workspace`, ★ `create-thread`, ★ `update-thread` (the brain's
+      thread/workspace ops on the bot's settings);
+   3. ★ `callbacks` / ★ `clear-callbacks` (the callback registry), then
+      `picker-providers` / `picker-provider` / the rest of the picker;
+   4. group metadata (titles, members, rules, activeTopicId) so group turn
+      input, cross-group context and the group sends (sendMessage with a
+      topic, the history append) are Go's; parse-mode sends;
+   5. the other `bot` calls (goFirstGrapheme, goToolText, goStickerSet,
+      goIndexStickerSet, goDecideWithImages, goIsDirected,
+      groupMemberCount, goDetected), voice/transcribe, images;
+   6. handleUpdate itself (the message dispatch now run in Node for every
+      unclaimed update), then the TelegramBot object (start/stop from
+      initializeTelegramBot) so Node holds nothing for a bot.
 3. **Feishu**: lark-cli stays a child; its supervisor can move to Go
    (spawn, NDJSON events) once the others are done.
 
