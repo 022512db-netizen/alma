@@ -31,6 +31,11 @@ const (
 // shorten it).
 var chunkTimeout = 90 * time.Second
 
+// isStalled reports a stalledError (the TS StreamChunkTimeoutError).
+func isStalled(err error) bool {
+	return err != nil && strings.HasPrefix(err.Error(), "Stream stalled: ")
+}
+
 func stalledError(d time.Duration) error {
 	return newErr("Stream stalled: no data received for " + strconv.FormatInt(int64(math.Round(float64(d.Milliseconds())/1000)), 10) +
 		"s. This may indicate the API provider has run out of quota or encountered an internal error.")

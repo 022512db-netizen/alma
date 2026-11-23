@@ -13,7 +13,7 @@ import OpenAI from 'openai';
 import type { ChatCompletionCreateParamsStreaming, ChatCompletionMessageParam, ChatCompletionTool } from 'openai/resources/chat/completions';
 import type { FunctionParameters } from 'openai/resources/shared';
 import type { Request, Response as ExpressResponse } from 'express';
-import { withStreamChunkTimeout } from './network';
+import { StreamChunkTimeoutError, withStreamChunkTimeout } from './network';
 
 // ============================================================================
 // Types
@@ -24,6 +24,8 @@ export interface ProxyOptions {
     apiKey: string;
     customFetch?: typeof fetch;
     headers?: Record<string, string>;
+    /** The per-chunk stall timeout (tests shorten it); withStreamChunkTimeout's default otherwise. */
+    chunkTimeoutMs?: number;
     /** When true, skip Chat Completions and use Responses API directly */
     useResponsesAPI?: boolean;
     /**
@@ -41,6 +43,23 @@ export interface ProxyOptions {
 
 /** The error a proxy stream throws when its client went away mid-request. */
 export const PROXY_ABORTED_MESSAGE = 'Request was aborted.';
+
+/**
+ * How long the upstream gets to answer with headers (the SDK's per-attempt
+ * timeout, retried by the SDK). Its default is 10 minutes × 3 attempts, and the
+ * client (codex) has already been sent response.created, so an upstream that
+ * never answered kept the turn "thinking" with nothing coming (Discord:
+ * tangcuyu, codex + magpie). Every request runs as a stream, so headers come
+ * before the first token.
+ */
+export const RESPONSES_UPSTREAM_TIMEOUT_MS = 90_000;
+
+/**
+ * Attempts after the first for an upstream that stalled before the proxy sent
+ * the client anything past response.in_progress: nothing reached the client,
+ * so a fresh request is what Regenerate would have done.
+ */
+export const RESPONSES_STALL_RETRIES = 2;
 /** A chat/completions stream that ended (cleanly) before any choice carried a finish_reason. */
 export const PROXY_CHAT_TRUNCATED_MESSAGE = 'Upstream stream ended before a finish reason';
 
@@ -588,9 +607,19 @@ async function* runCreateResponseStream(body: CreateResponseParams, options: Pro
 async function* innerRunStream(body: CreateResponseParams, responseObject: ResponseObject, options: ProxyOptions): AsyncGenerator<ResponseStreamEvent> {
     const payload = buildChatCompletionPayload(body);
 
-    // Call the LLM
-    for await (const event of handleOneTurnStream(payload, responseObject, options)) {
-        yield event;
+    // Call the LLM; a stall before any output is retried with a fresh request.
+    for (let attempt = 0; ; attempt++) {
+        let emitted = false;
+        try {
+            for await (const event of handleOneTurnStream(payload, responseObject, options)) {
+                emitted = true;
+                yield event;
+            }
+            return;
+        } catch (error) {
+            if (emitted || attempt >= RESPONSES_STALL_RETRIES || options.signal?.aborted || !(error instanceof StreamChunkTimeoutError)) throw error;
+            console.warn(`[Responses API] Upstream stalled before any output — retrying (${attempt + 1}/${RESPONSES_STALL_RETRIES})`);
+        }
     }
 }
 
@@ -788,6 +817,7 @@ async function* handleOneTurnStream(
         baseURL: options.baseUrl,
         apiKey: options.apiKey,
         fetch: options.customFetch,
+        timeout: RESPONSES_UPSTREAM_TIMEOUT_MS,
         ...(options.headers ? { defaultHeaders: options.headers } : {}),
     });
 
@@ -798,7 +828,7 @@ async function* handleOneTurnStream(
     let currentTextMode: 'text' | 'reasoning' = 'text';
     let finished = false;
 
-    for await (const chunk of withStreamChunkTimeout(stream)) {
+    for await (const chunk of withStreamChunkTimeout(stream, options.chunkTimeoutMs)) {
         if (chunk.choices?.[0]?.finish_reason) finished = true;
         if (chunk.usage) {
             responseObject.usage = {

@@ -25,7 +25,7 @@ import {
     markModelAsChatCompletions,
     markModelAsResponsesApiRequired,
 } from './anthropic-api';
-import { buildChatCompletionPayload, buildResponseObject, createResponseParamsSchema, type ProxyOptions } from './responses-api';
+import { buildChatCompletionPayload, buildResponseObject, createResponseParamsSchema, RESPONSES_UPSTREAM_TIMEOUT_MS, type ProxyOptions } from './responses-api';
 
 /** resolveProxyRoute's answer: what a proxy route does before its converter runs. */
 export type ProxyRouteResolution =
@@ -76,10 +76,11 @@ export type ProxyPrepareAnswer =
       };
 
 /** The request `client.chat.completions.create(payload)` sends first (retry count 0). */
-export async function sdkChatRequest(options: ProxyOptions, payload: Record<string, unknown>): Promise<UpstreamRequest> {
+export async function sdkChatRequest(options: ProxyOptions, payload: Record<string, unknown>, timeoutMs?: number): Promise<UpstreamRequest> {
     const client = new OpenAI({
         baseURL: options.baseUrl,
         apiKey: options.apiKey,
+        ...(timeoutMs !== undefined ? { timeout: timeoutMs } : {}),
         ...(options.headers ? { defaultHeaders: options.headers } : {}),
     });
     const opts: Record<string, unknown> = { method: 'post', path: '/chat/completions', body: payload, stream: payload.stream ?? false };
@@ -123,7 +124,7 @@ export async function prepareProxyRequest(input: unknown, host: ProxyBridgeHost)
         const data = parsed.data;
         try {
             const responseObject = buildResponseObject(data);
-            const chat = await sdkChatRequest(options, buildChatCompletionPayload(data) as unknown as Record<string, unknown>);
+            const chat = await sdkChatRequest(options, buildChatCompletionPayload(data) as unknown as Record<string, unknown>, RESPONSES_UPSTREAM_TIMEOUT_MS);
             console.log(`[Responses API] Go serves the request (stream: ${!!data.stream})`);
             return { kind: 'go', route, stream: !!data.stream, responseObject, chat };
         } catch (error) {

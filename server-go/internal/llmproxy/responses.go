@@ -5,6 +5,8 @@ package llmproxy
 // one Chat Completions stream.
 
 import (
+	"log"
+
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
@@ -38,7 +40,7 @@ func (r *responsesRun) lastIndex() int { return len(r.output()) - 1 }
 func (r *responsesRun) run(chat *upstream) {
 	r.send(obj("type", "response.created", "response", r.ro))
 	r.send(obj("type", "response.in_progress", "response", r.ro))
-	if err := r.oneTurn(chat); err != nil {
+	if err := r.turnRetryingStalls(chat); err != nil {
 		r.ro.Set("status", "failed")
 		r.ro.Set("error", obj("code", "server_error", "message", err.Error()))
 		r.send(obj("type", "response.failed", "response", r.ro))
@@ -46,6 +48,23 @@ func (r *responsesRun) run(chat *upstream) {
 	}
 	r.ro.Set("status", "completed")
 	r.send(obj("type", "response.completed", "response", r.ro))
+}
+
+// stallRetries is responses-api.ts's RESPONSES_STALL_RETRIES: attempts after
+// the first for an upstream that stalled before the client was sent anything
+// past response.in_progress (a fresh request is what Regenerate would do).
+const stallRetries = 2
+
+// turnRetryingStalls is innerRunStream's loop around handleOneTurnStream.
+func (r *responsesRun) turnRetryingStalls(chat *upstream) error {
+	for attempt := 0; ; attempt++ {
+		before := r.seq
+		err := r.oneTurn(chat)
+		if err == nil || r.seq != before || attempt >= stallRetries || r.c.ctx.Err() != nil || !isStalled(err) {
+			return err
+		}
+		log.Printf("[Responses API] Upstream stalled before any output — retrying (%d/%d)", attempt+1, stallRetries)
+	}
 }
 
 // ev builds an event that ends with the sequence number's placeholder.

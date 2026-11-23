@@ -502,3 +502,38 @@ func TestTextStreamSplitsRunes(t *testing.T) {
 		t.Fatalf("%q", out.String())
 	}
 }
+
+// An upstream that stalls before any output is asked again: the client has
+// only response.created/in_progress, and a fresh request is what Regenerate
+// would do (codex + magpie stuck "thinking").
+func TestResponsesStallBeforeOutputRetries(t *testing.T) {
+	old := chunkTimeout
+	chunkTimeout = 50 * time.Millisecond
+	defer func() { chunkTimeout = old }()
+	bb := &blockingBody{done: make(chan struct{})}
+	f := &fakeFetch{bare: []reply{
+		{status: 200, header: http.Header{"Content-Type": {"text/event-stream"}}, body: bb},
+		sseReply(`{"choices":[{"delta":{"content":"hi"}}]}`, `{"choices":[{"delta":{},"finish_reason":"stop"}]}`),
+	}}
+	s, _ := newSvc(&fakeBridge{answer: responsesAnswer(true)}, f)
+	rec, _ := serve(t, s, "/proxy/p/v1/responses", `{}`)
+	out := rec.Body.String()
+	if strings.Contains(out, "response.failed") || !strings.Contains(out, "response.completed") || !strings.Contains(out, `"delta":"hi"`) {
+		t.Fatalf("%s", out)
+	}
+}
+
+// After output went out, a stall is the client's to handle.
+func TestResponsesStallAfterOutputFails(t *testing.T) {
+	old := chunkTimeout
+	chunkTimeout = 50 * time.Millisecond
+	defer func() { chunkTimeout = old }()
+	pr, pw := io.Pipe()
+	go func() { pw.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n")) }()
+	f := &fakeFetch{bare: []reply{{status: 200, header: http.Header{"Content-Type": {"text/event-stream"}}, body: pr}}}
+	s, _ := newSvc(&fakeBridge{answer: responsesAnswer(true)}, f)
+	rec, _ := serve(t, s, "/proxy/p/v1/responses", `{}`)
+	if out := rec.Body.String(); !strings.Contains(out, "response.failed") || !strings.Contains(out, "Stream stalled") {
+		t.Fatalf("%s", out)
+	}
+}
