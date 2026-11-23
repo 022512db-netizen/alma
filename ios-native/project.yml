@@ -64,6 +64,7 @@ targets:
         buildPhase: resources
     dependencies:
       - target: AlmaWidgets
+      - target: AlmaShare
       - package: MarkdownUI
       - package: Highlightr
       - package: SwiftMath
@@ -132,8 +133,11 @@ targets:
         NSMicrophoneUsageDescription: Alma listens so you can dictate text onto your Mac.
         NSSpeechRecognitionUsageDescription: Alma turns your voice into text to type on your Mac.
         NSLocalNetworkUsageDescription: Alma connects to your Mac on the local network to sync chats and stream responses.
+        # The direct road is ws:// to the Mac's LAN or tailnet address, end-to-end
+        # encrypted with keys from the pairing code. Tailscale's 100.64/10 is not
+        # local to ATS, and NSAllowsLocalNetworking would switch this one off.
         NSAppTransportSecurity:
-          NSAllowsLocalNetworking: true
+          NSAllowsArbitraryLoads: true
         CFBundleURLTypes:
           - CFBundleURLName: me.yetone.alma
             CFBundleURLSchemes: [alma]
@@ -181,6 +185,41 @@ targets:
           CODE_SIGN_STYLE: Manual
           CODE_SIGN_IDENTITY: Apple Distribution
           PROVISIONING_PROFILE_SPECIFIER: Alma Widgets App Store
+  # "Alma" in the share sheet: what was shared goes to the shared keychain group
+  # (Shared/ShareInbox.swift) and the app asks which chat it goes to.
+  AlmaShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: AlmaShare
+      - path: Shared/ShareInbox.swift
+    info:
+      path: AlmaShare/Info.plist
+      properties:
+        CFBundleDisplayName: Alma
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsImageWithMaxCount: 10
+              NSExtensionActivationSupportsFileWithMaxCount: 10
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: me.yetone.alma.share
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_ENTITLEMENTS: AlmaShare/AlmaShare.entitlements
+      configs:
+        Debug:
+          CODE_SIGN_STYLE: Automatic
+        Release:
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: Apple Distribution
+          PROVISIONING_PROFILE_SPECIFIER: Alma Share App Store
   # Unit tests for the parts that are pure functions of what the Mac sends:
   # screen parsing, reflow, list moves. `xcodebuild test -scheme Alma`.
   AlmaTests:

@@ -133,6 +133,17 @@ final class AppModel {
     /// Alma's conversation is on screen for a shortcut: its composer
     /// listens, or sends these words.
     var composerIntent: PendingIntent?
+    /// Something shared to Alma from another app (the AlmaShare
+    /// extension), waiting for the reader to pick its chat.
+    var pendingShare: ShareInbox.Payload?
+    /// A shared thing on its way into a chat's composer.
+    var shareDraft: ShareDraft?
+
+    /// Picks up a share the extension left, if none is being placed.
+    func takeShares() {
+        guard pairing != nil, pendingShare == nil, shareDraft == nil else { return }
+        pendingShare = ShareInbox.pending().last
+    }
     /// Bumped when the Mac says its personal agent's runs or approvals
     /// changed: what the personal pages reload on instead of polling.
     private(set) var personalTick = 0

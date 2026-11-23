@@ -567,6 +567,8 @@ struct ComposerView: View {
         // A shortcut opened Alma's conversation: listen, or send its words.
         .onAppear { takeIntent() }
         .onChange(of: app.composerIntent) { _, _ in takeIntent() }
+        .onAppear { takeShare() }
+        .onChange(of: app.shareDraft) { _, _ in takeShare() }
         .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in readPasteboard() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in readPasteboard() }
         .task {
@@ -986,6 +988,25 @@ struct ComposerView: View {
     /// Only Alma's own conversation takes a shortcut's part; it may arrive
     /// before this composer exists (a cold launch, the thread still being
     /// made), and waits on the model till then.
+    /// What another app shared, placed in this chat (ShareTargetSheet):
+    /// after the chat's own draft, for the reader to add a word and send.
+    private func takeShare() {
+        guard let share = app.shareDraft, share.threadId == model.threadId, model.editing == nil else { return }
+        app.shareDraft = nil
+        if text.isEmpty, attachments.isEmpty { restoreDraft() }
+        let p = share.payload
+        if !p.text.isEmpty { text = text.isEmpty ? p.text : text + "\n" + p.text }
+        for (i, f) in p.files.enumerated() {
+            if let data = ShareInbox.data(of: i, in: p) {
+                add(data: data, filename: f.name)
+            } else {
+                attachError = String(localized: "\(f.name) couldn't be read.")
+            }
+        }
+        ShareInbox.remove(p.id)
+        focused = true
+    }
+
     private func takeIntent() {
         guard personalChat, let intent = app.composerIntent else { return }
         app.composerIntent = nil

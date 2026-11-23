@@ -54,6 +54,8 @@ struct AlmaApp: App {
                 .onOpenURL { url in
                     if let link = PairingLink.parse(url.absoluteString) {
                         app.pendingPairingLink = link
+                    } else if url.scheme == "alma", url.host == "share" {
+                        app.takeShares()
                     } else if url.scheme == "alma", url.host == "thread", let id = url.pathComponents.dropFirst().first, id != "new" {
                         // A tapped `alma://thread/<id>` link in a message.
                         app.requestedThreadId = id
@@ -62,7 +64,7 @@ struct AlmaApp: App {
         }
         .commands { AlmaCommands(app: app) }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { app.resume() }
+            if phase == .active { app.resume(); app.takeShares() }
             switch phase {
             case .active: LaunchGuard.shared.sceneActive()
             case .background: LaunchGuard.shared.sceneLeft(toBackground: true)

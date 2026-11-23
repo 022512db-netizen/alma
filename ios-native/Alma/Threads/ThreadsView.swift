@@ -107,6 +107,21 @@ struct ThreadsView: View {
         }
     }
 
+    /// A share picked for a chat: that chat opens, and its composer takes
+    /// the text and files (ComposerView.takeShare).
+    private func placeShare(_ p: ShareInbox.Payload, in id: String?) {
+        Haptics.impact(.light)
+        let target = id ?? app.newDraftThread()
+        app.shareDraft = ShareDraft(threadId: target, payload: p)
+        app.pendingShare = nil
+        showSettings = false
+        if id == nil {
+            path = [target]
+        } else {
+            app.requestedThreadId = target
+        }
+    }
+
     private func openPersonal() {
         if personalHomeShown {
             if !path.isEmpty { path = [] }
@@ -873,6 +888,9 @@ struct ThreadsView: View {
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { listTop = $0 }
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
+        .sheet(item: Binding(get: { app.pendingShare }, set: { if $0 == nil { app.pendingShare = nil } })) { p in
+            ShareTargetSheet(payload: p) { id in placeShare(p, in: id) }
+        }
         .pageSheet(item: $desktop) { desktop in
             ComputerSheet(live: desktop) { self.desktop = nil }
         }

@@ -1109,3 +1109,4 @@
 "Automatic" = "自动";
 "Skip Tailscale" = "不走 Tailscale";
 "Relay only" = "仅中继";
+"Send to" = "发送到";
