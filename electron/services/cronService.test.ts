@@ -535,6 +535,26 @@ describe('one-shot cron lifecycle', () => {
         await vi.advanceTimersByTimeAsync(0);
         expect(service.getJobRuns(job.id)[0].result).toBe('Reminder delivered');
     });
+    it('reconnects a socket left CLOSING with no close event instead of failing every run', async () => {
+        // A server-side terminate mid-frame can leave the client CLOSING for
+        // good: no 'close', so no scheduled reconnect (pseudoyu, 0.4.1024).
+        const stuck = { readyState: 2, send: vi.fn(), close: vi.fn(), terminate: vi.fn() };
+        service['ws'] = stuck as unknown as NonNullable<(typeof service)['ws']>;
+        const connect = vi.spyOn(service as unknown as { connectWebSocket: () => void }, 'connectWebSocket').mockImplementation(() => {
+            service['ws'] = { readyState: 1, send: mocks.send, close: vi.fn() } as unknown as NonNullable<(typeof service)['ws']>;
+        });
+        const job = add('isolated');
+        await vi.advanceTimersByTimeAsync(180_000);
+        expect(connect).toHaveBeenCalled();
+        expect(mocks.send).toHaveBeenCalledOnce();
+        expect(service.getJobRuns(job.id)[0].error ?? '').not.toContain('WebSocket not connected');
+    });
+    it('the watchdog revives a dead socket even when no run is due', () => {
+        service['ws'] = { readyState: 3, send: vi.fn(), close: vi.fn(), terminate: vi.fn() } as unknown as NonNullable<(typeof service)['ws']>;
+        const connect = vi.spyOn(service as unknown as { connectWebSocket: () => void }, 'connectWebSocket').mockImplementation(() => {});
+        service['cleanupStuckGenerations']();
+        expect(connect).toHaveBeenCalledOnce();
+    });
     it('marks an interrupted receipt on reload, without re-firing a consumed one-shot', async () => {
         const job = add();
         await vi.advanceTimersByTimeAsync(180_000);

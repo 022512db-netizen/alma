@@ -194,6 +194,8 @@ export const MAX_CRON_TIMEOUT_SECONDS = 24 * 60 * 60;
 /** A run whose thread is no longer generating, with no stream activity for this long, lost its end event. */
 export const ORPHANED_RUN_IDLE_MS = 5 * 60 * 1000;
 const WATCHDOG_INTERVAL_MS = 15_000;
+const WS_RECONNECT_DELAY_MS = 5_000;
+const WS_ENSURE_TIMEOUT_MS = 10_000;
 
 /** Validate a time limit from a job or setting. undefined/null pass through (= use the default). */
 export function validateTimeoutSeconds(value: unknown, label = 'timeoutSeconds'): number | null | undefined {
@@ -355,11 +357,7 @@ export function prepareMainSession(
         job.payload.deliverTo
             ? `[System: This is your scheduled routine "${job.name}". Your ENTIRE response will be sent directly to ${getDeliveryPlatform(job.payload)} target ${job.payload.deliverTo}. Output ONLY the final content — no meta-commentary. If there is NOTHING to report, output EXACTLY "(no output)" and nothing else.]`
             : `[System: This is your scheduled routine "${job.name}", running quietly in the background; the user never sees this thread. Do what it asks, silently. Your final reply is posted into your conversation with the user as a message from you, so write exactly that message, in the conversation's language and voice — no meta-commentary, no mention of routines, cron or this thread. If there is nothing worth telling the user right now, reply EXACTLY "(no output)" and nothing else.]`,
-        ...(contextFile
-            ? ['', conversationFileNote(contextFile)]
-            : context
-              ? ['', 'The conversation so far (latest last), for context only:', context]
-              : []),
+        ...(contextFile ? ['', conversationFileNote(contextFile)] : context ? ['', 'The conversation so far (latest last), for context only:', context] : []),
     ].join('\n');
 
     // Resolve model for this thread
@@ -673,6 +671,7 @@ export class CronService {
      * dies must never be silent (user report: killed at 600 s, nothing sent).
      */
     private cleanupStuckGenerations(now = Date.now()): void {
+        this.reviveWebSocket();
         for (const [jobId, info] of [...this.activeIsolatedGenerations]) {
             const verdict = this.evaluateRun(info, now);
             if (verdict) this.endStuckRun(jobId, info, verdict, now);
@@ -803,17 +802,36 @@ export class CronService {
 
     /**
      * Connect WebSocket for triggering agent turns.
+     *
+     * Each socket's handlers act only while it is the current one, so a stale
+     * socket closing late cannot schedule a reconnect over a live one.
      */
     private connectWebSocket(): void {
-        if (this.ws) this.ws.close();
+        const prev = this.ws;
+        if (prev) {
+            // close() is a no-op on a socket already CLOSING — the state a
+            // socket the server dropped mid-frame can sit in without ever
+            // emitting 'close' — so tear it down outright.
+            try {
+                prev.terminate();
+            } catch {
+                // already gone
+            }
+        }
+        if (this.wsReconnectTimer) {
+            clearTimeout(this.wsReconnectTimer);
+            this.wsReconnectTimer = null;
+        }
 
-        this.ws = new WebSocket(`ws://127.0.0.1:${this.port}/ws/threads`);
+        const ws = new WebSocket(`ws://127.0.0.1:${this.port}/ws/threads`);
+        this.ws = ws;
 
-        this.ws.on('open', () => {
-            console.log('[CronService] WebSocket connected');
+        ws.on('open', () => {
+            if (this.ws === ws) console.log('[CronService] WebSocket connected');
         });
 
-        this.ws.on('message', data => {
+        ws.on('message', data => {
+            if (this.ws !== ws) return;
             try {
                 const msg = JSON.parse(data.toString());
                 this.handleWsMessage(msg);
@@ -822,13 +840,57 @@ export class CronService {
             }
         });
 
-        this.ws.on('close', () => {
-            if (this.stopped) return;
-            if (this.wsReconnectTimer) clearTimeout(this.wsReconnectTimer);
-            this.wsReconnectTimer = setTimeout(() => this.connectWebSocket(), 5000);
+        ws.on('close', () => {
+            if (this.stopped || this.ws !== ws) return;
+            this.scheduleReconnect();
         });
 
-        this.ws.on('error', () => {});
+        ws.on('error', () => {});
+    }
+
+    private scheduleReconnect(delayMs = WS_RECONNECT_DELAY_MS): void {
+        if (this.stopped || this.wsReconnectTimer) return;
+        this.wsReconnectTimer = setTimeout(() => {
+            this.wsReconnectTimer = null;
+            if (!this.stopped) this.connectWebSocket();
+        }, delayMs);
+    }
+
+    /**
+     * Reconnects a socket that is neither open nor opening and has no
+     * reconnect pending. 'close' is what normally schedules that, and it is
+     * not guaranteed: a socket the server terminated while a large frame was
+     * half-read can stay CLOSING for good, which left every later run failing
+     * with "WebSocket not connected" until Alma restarted.
+     */
+    private reviveWebSocket(): void {
+        if (this.stopped || this.wsReconnectTimer) return;
+        const state = this.ws?.readyState;
+        if (state === WebSocket.OPEN || state === WebSocket.CONNECTING) return;
+        if (this.ws) console.warn(`[CronService] WebSocket stuck in state ${state} — reconnecting`);
+        this.connectWebSocket();
+    }
+
+    /** The open socket, reconnecting first when it is down; null if it does not open in time. */
+    private async ensureWebSocket(timeoutMs = WS_ENSURE_TIMEOUT_MS): Promise<WebSocket | null> {
+        if (this.ws?.readyState === WebSocket.OPEN) return this.ws;
+        if (this.stopped) return null;
+        if (this.ws?.readyState !== WebSocket.CONNECTING) this.connectWebSocket();
+        const ws = this.ws;
+        if (!ws) return null;
+        if ((ws.readyState as number) === WebSocket.OPEN) return ws;
+        await new Promise<void>(resolve => {
+            const done = () => {
+                clearTimeout(timer);
+                ws.off('open', done);
+                ws.off('close', done);
+                resolve();
+            };
+            const timer = setTimeout(done, timeoutMs);
+            ws.once('open', done);
+            ws.once('close', done);
+        });
+        return this.ws === ws && ws.readyState === WebSocket.OPEN ? ws : null;
     }
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1281,8 +1343,8 @@ export class CronService {
         // stopping or force-resetting the user's generation.
         const runId = await this.waitForMainDispatch(job.id, threadId, retryCount);
         if (!runId) return;
-        const socket = this.ws;
-        if (!socket || socket.readyState !== WebSocket.OPEN) {
+        const socket = await this.ensureWebSocket();
+        if (!socket) {
             this.pendingMainDispatches.delete(job.id);
             this.failRun(job.id, 'Backend disconnected before dispatch', runId);
             this.activeIsolatedGenerations.delete(job.id);
@@ -1363,7 +1425,8 @@ export class CronService {
      * Execute in isolated mode - create temp thread, run, deliver result.
      */
     private async executeIsolated(job: CronJobRecord, retryCount = 0): Promise<void> {
-        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+        const socket = await this.ensureWebSocket();
+        if (!socket) {
             throw new Error('WebSocket not connected');
         }
 
@@ -1408,7 +1471,7 @@ export class CronService {
             ? `${rawMessage}\n\n[System: This is a cron job. Your ENTIRE response will be sent directly to ${getDeliveryPlatform(job.payload)} target ${job.payload.deliverTo}. Output ONLY the final content — no meta-commentary, no "行", no "我去做了", no explanation of what you're doing. If you need to run commands, do so silently and output only the result. If there is NOTHING to report (e.g., no new version found, no updates), output EXACTLY "(no output)" and nothing else — do NOT explain why there is nothing to report.]`
             : rawMessage;
 
-        this.ws.send(
+        socket.send(
             JSON.stringify({
                 type: 'generate_response',
                 data: {
