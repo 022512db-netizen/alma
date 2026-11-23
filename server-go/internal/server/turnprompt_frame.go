@@ -106,6 +106,7 @@ func (s *Server) turnPromptSection(ctx context.Context, section string, body any
 
 // turnPrompt answers one turn_prompt frame's sections.
 func (s *Server) turnPrompt(ctx context.Context, threadID string, in *jsonx.Object) *jsonx.Object {
+	s.turnPromptBodies(threadID, in) // G7 part 6c(b)
 	out := jsonx.NewObject()
 	var done []string
 	for _, k := range threads.TurnPromptSections {

@@ -86,6 +86,10 @@ type Service struct {
 	// UserSave saves the user row a Go turn begins with (S4a, usersave.go);
 	// nil = Node does.
 	UserSave UserSaveFunc
+	// OnEntry sees each claimed send's entry decision as it goes to Node
+	// (G7 part 6c(b): the server keeps the send Go entered, whose
+	// turn_prompt bodies it builds); nil = nothing does.
+	OnEntry func(threadID string, frame []byte, entered bool)
 	// ReadTimeClues reads the time clues of a user row UserSave saved (S4b,
 	// usersave.go); nil = Node does.
 	ReadTimeClues ReadTimeCluesFunc

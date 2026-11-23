@@ -1,0 +1,241 @@
+package turnprep
+
+// G7 part 6c(b), group 1: the turn_prompt frame's bodies as Go builds them
+// for a send Go's entry took (threads/entry.go), from the entry frame and
+// Go's own state instead of prepareTurnRequestInSession's. Node still sends
+// its bodies; Go compares each with its own, byte for byte, and answers
+// from its own only when the two agree:
+//
+//	[GoPrepare] thread …: body <section> agrees with Go
+//	[GoPrepare] mismatch body <section>, thread …: <first difference>
+//	[GoPrepare] thread …: body <section> not built in Go (<why>)
+//
+// A clock cannot agree byte for byte: the prompt body's nowMs is borrowed
+// from Node's body in the compare (Go stamps its own where Node is not in
+// the turn), as the lifecycle part borrowed turnStartedAtMs. So are the
+// history section's activityRecorder (whether Node's activity store was
+// opened) and the ephemeral context prepareTurn folds into an entered send
+// (BodyInputs.Ephemeral): facts of Node's process.
+//
+// Group 1 covers prompt, channel, project, refs and history; the skills
+// body (group 2), the guide and the tools frame (group 3) stay Node's.
+// Kill switch ALMA_NODE_GEN_BODY_PROMPT=1 (OWNER and REGISTRY imply it).
+
+import (
+	"os"
+	"strings"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// BodyPromptInGo: Go builds group 1's bodies.
+func BodyPromptInGo() bool {
+	return os.Getenv("ALMA_NODE_GEN_BODY_PROMPT") != "1" && os.Getenv("ALMA_NODE_GEN_OWNER") != "1" &&
+		os.Getenv("ALMA_NODE_GEN_REGISTRY") != "1"
+}
+
+// EnteredSend is what Go's entry knew of a send it took: the frame's model
+// string and effort. An entered send has no retry, source, ephemeral
+// fields, QuickChat context or message metadata (entryFallback).
+type EnteredSend struct {
+	Model  string
+	Effort any // data.reasoningEffort as the frame had it (nil: none)
+}
+
+// SplitModel is parseModelString for a database provider's model string
+// (the first colon); ok false for a plugin model or one without a colon.
+func SplitModel(model string) (providerID, modelID string, ok bool) {
+	if strings.HasPrefix(model, "plugin:") {
+		return "", "", false
+	}
+	p, m, found := strings.Cut(model, ":")
+	if !found || p == "" || m == "" {
+		return "", "", false
+	}
+	return p, m, true
+}
+
+// BodyInputs is what group 1's bodies read besides the send.
+type BodyInputs struct {
+	ThreadID string
+	// NowMs: the turn clock (Node's, borrowed in the compare).
+	NowMs any
+	// Workspace: turnWorkspace's answer (Why set: not built).
+	Workspace *WorkspaceInputs
+	// CrewCatalog: nil (sub-agents off) or the catalog text.
+	CrewCatalog any
+	// Headless: the thread's metadata.headless === true.
+	Headless bool
+	// PromptWhy: why the prompt body's inputs were not read ("" = read).
+	PromptWhy string
+	// Windows: the host is Windows (the prompt body's shell fact is
+	// getShellInfo's, not built in Go).
+	Windows bool
+	// Messages: the turn's messages as Node's turn.messages holds them at
+	// the frame (threadshttp.TurnMessagesResult.Prompt), nil with MessagesWhy.
+	Messages    []*jsonx.Object
+	MessagesWhy string
+	// Activity: the history section's activityRecorder (borrowed).
+	Activity any
+	// Ephemeral: the ephemeral context prepareTurn folded into the send
+	// ("" none), borrowed from Node's history section: the personal
+	// agent's role text, a background run's completions, a resumable
+	// harness notice (Node's process state). Messages carry it too.
+	Ephemeral string
+	// Sections: which section routes Node's process has (its
+	// ALMA_GO_TURN_*_URL): a section without one is not in Node's frame.
+	Sections map[string]bool
+}
+
+// Body is one section's body, or why Go did not build it. Absent: Node's
+// frame has no such section (the section's route is off, or the send has
+// nothing for it).
+type Body struct {
+	Value  *jsonx.Object
+	Absent bool
+	Why    string
+}
+
+// PromptBodies builds group 1's bodies for an entered send.
+func PromptBodies(e EnteredSend, in BodyInputs) map[string]Body {
+	out := map[string]Body{}
+	section := func(k string, build func() Body) {
+		if !in.Sections[k] {
+			out[k] = Body{Absent: true}
+			return
+		}
+		out[k] = build()
+	}
+	section("prompt", func() Body {
+		switch {
+		case in.PromptWhy != "":
+			return Body{Why: in.PromptWhy}
+		case in.Windows:
+			return Body{Why: "the shell fact on Windows"}
+		case in.Workspace == nil:
+			return Body{Why: "no workspace read"}
+		case in.Workspace.Why != "":
+			return Body{Why: "workspace: " + in.Workspace.Why}
+		}
+		b := jsonx.NewObject()
+		b.Set("threadId", in.ThreadID)
+		path, host := "", ""
+		if in.Workspace.Path != nil {
+			path = *in.Workspace.Path
+		}
+		if in.Workspace.HostID != nil {
+			host = *in.Workspace.HostID
+		}
+		b.Set("workspacePath", path)
+		b.Set("workspaceHostId", host)
+		b.Set("nowMs", in.NowMs)
+		b.Set("crewCatalog", in.CrewCatalog)
+		b.Set("shell", nil)
+		b.Set("headless", in.Headless)
+		return Body{Value: b}
+	})
+	// turnChannelGoBody: a body only for a channel source; an entered send
+	// has none.
+	out["channel"] = Body{Absent: true}
+	section("project", func() Body {
+		b := jsonx.NewObject()
+		b.Set("threadId", in.ThreadID)
+		return Body{Value: b}
+	})
+	section("refs", func() Body {
+		if in.Messages == nil {
+			why := in.MessagesWhy
+			if why == "" {
+				why = "no messages"
+			}
+			return Body{Why: "messages: " + why}
+		}
+		b := jsonx.NewObject()
+		b.Set("threadId", in.ThreadID)
+		b.Set("messages", RefsMessages(in.Messages))
+		return Body{Value: b}
+	})
+	providerID, modelID, ok := SplitModel(e.Model)
+	if !in.Sections["history"] {
+		out["history"] = Body{Absent: true}
+	} else if !ok {
+		out["history"] = Body{Why: "model " + e.Model}
+	} else {
+		h := jsonx.NewObject()
+		h.Set("retryOfMessageId", nil)
+		h.Set("source", nil)
+		if in.Ephemeral != "" {
+			h.Set("ephemeralContext", in.Ephemeral)
+		} else {
+			h.Set("ephemeralContext", nil)
+		}
+		h.Set("quickChat", false)
+		h.Set("activityRecorder", in.Activity)
+		h.Set("providerId", providerID)
+		h.Set("modelId", modelID)
+		h.Set("model", e.Model)
+		h.Set("reasoningEffort", e.Effort)
+		h.Set("userMessage", true)
+		out["history"] = Body{Value: h}
+	}
+	return out
+}
+
+// RefsMessages is turnRefsGoBody's slim of the messages: each message's
+// role and its text parts as {type, text} (parts null when not an array).
+func RefsMessages(msgs []*jsonx.Object) []any {
+	slim := make([]any, 0, len(msgs))
+	for _, m := range msgs {
+		o := jsonx.NewObject()
+		if r, ok := m.Get("role"); ok {
+			o.Set("role", r)
+		}
+		parts, isList := m.Val("parts").([]any)
+		if !isList {
+			o.Set("parts", nil)
+			slim = append(slim, o)
+			continue
+		}
+		texts := []any{}
+		for _, p := range parts {
+			po, ok := jsonx.AsObject(p)
+			if !ok || po.Val("type") != "text" {
+				continue
+			}
+			t := jsonx.NewObject()
+			t.Set("type", "text")
+			if v, ok := po.Get("text"); ok {
+				t.Set("text", v)
+			}
+			texts = append(texts, t)
+		}
+		o.Set("parts", texts)
+		slim = append(slim, o)
+	}
+	return slim
+}
+
+// CompareBody compares Go's body for a section with Node's (nil: the frame
+// has none) and logs the outcome. It returns the outcome.
+func CompareBody(threadID, section string, b Body, node any) Outcome {
+	o := Outcome{Part: "body " + section}
+	switch {
+	case b.Why != "":
+		o.Why = b.Why
+	case b.Absent && node == nil:
+		return o // neither has the section: nothing to say
+	case b.Absent:
+		o.Diff = "Node's frame has the section, Go's would not"
+	case node == nil:
+		o.Diff = "Go's frame would have the section, Node's does not"
+	default:
+		g, n := jsonx.Marshal(b.Value), jsonx.Marshal(node)
+		if string(g) == string(n) {
+			o.Agrees = true
+		} else {
+			o.Diff = firstDiff(g, n)
+		}
+	}
+	o.log(threadID)
+	return o
+}

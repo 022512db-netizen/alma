@@ -42,6 +42,10 @@ type TurnHistoryInput struct {
 type TurnMessagesResult struct {
 	Messages []any // *jsonx.Object UIMessages
 	Thread   *jsonx.Object
+	// Prompt (G7 part 6c(b)): the messages as Node's turn.messages holds
+	// them at the turn_prompt frame (turnRefsGoBody's input): before
+	// noticesForModel, which prepareTurn runs after the frame.
+	Prompt []*jsonx.Object
 }
 
 // ErrTurnMessagesNode wraps why a turn's messages stay Node's.
@@ -110,7 +114,7 @@ func TurnMessages(ctx context.Context, db *sql.DB, threadID string, in TurnHisto
 	if err != nil {
 		return nil, err
 	}
-	return &TurnMessagesResult{Messages: out, Thread: t}, nil
+	return &TurnMessagesResult{Messages: out, Thread: t, Prompt: msgs}, nil
 }
 
 // HostZone is the zone Node's Intl reads: TZ, else /etc/localtime's link

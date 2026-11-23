@@ -233,3 +233,29 @@ func managedAgentCatalog(profiles []agentProfile, current string) (string, error
 	out = append(out, "When using the Task tool, prefer agent_id for these specialists instead of falling back to a generic subagent_type.")
 	return strings.Join(out, "\n"), nil
 }
+
+// CrewCatalog is the prompt body's crewCatalog (prepareTurnRequestInSession):
+// subagentsEnabled() ? getManagedAgentCatalogPrompt(undefined,
+// {requireDelegationEnabled: false}) : null, for normalized agents
+// settings n: nil while sub-agents are off, "" while agents are off.
+func CrewCatalog(n *jsonx.Object) (any, error) {
+	on, err := SubagentsEnabled(n)
+	if err != nil {
+		return nil, err
+	}
+	if !on {
+		return nil, nil
+	}
+	enabled, ok := n.Val("enabled").(bool)
+	if !ok {
+		return nil, ErrAgentPromptNode
+	}
+	if !enabled {
+		return "", nil
+	}
+	profiles, err := readProfiles(n)
+	if err != nil {
+		return nil, err
+	}
+	return managedAgentCatalog(profiles, "")
+}

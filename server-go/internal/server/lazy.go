@@ -360,8 +360,13 @@ func (s *Server) nodeEnvOn(k string) bool {
 // createTables, which Go's schema step ran (schema.createMemoryTables, with
 // the sqlite-vec Go's driver loads). A Node started later is a new child
 // epoch, which Readiness asks again.
+//
+// G7 part 6c(b): with Go's memory state on, a lazy launch answers from Go's
+// schema step after the wake too: the Node a turn woke runs no memory
+// route Go serves, and asking it was the turn's MemoryState need (kill
+// switch ALMA_NODE_GEN_MEMORY_STATE=1; OWNER and REGISTRY imply it).
 func (s *Server) memoryState(ctx context.Context) (*nodebridge.MemoryStatus, error) {
-	if s.nodeIdle() {
+	if s.nodeIdle() || (s.lazy() && memoryStateInGo()) {
 		if db := s.DB(); db != nil {
 			var one int
 			if db.QueryRowContext(ctx, "SELECT 1 FROM sqlite_master WHERE name = 'memory_embeddings'").Scan(&one) == nil {
@@ -387,4 +392,10 @@ func gatewayLimitsRegistry(r *router.Registry) *router.Registry {
 		return router.New("off")
 	}
 	return r
+}
+
+// memoryStateInGo: a lazy launch's memory state is Go's after the wake too.
+func memoryStateInGo() bool {
+	return os.Getenv("ALMA_NODE_GEN_MEMORY_STATE") != "1" && os.Getenv("ALMA_NODE_GEN_OWNER") != "1" &&
+		os.Getenv("ALMA_NODE_GEN_REGISTRY") != "1"
 }

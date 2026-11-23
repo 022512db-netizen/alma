@@ -18526,6 +18526,52 @@ the goldens are byte-identical in go, go-proxy and claim).
     - Tool objects are still looked up in Node by name, and tools still
       execute there. A Node-free turn therefore covers a turn with no tool
       call; for a tool call, Node must wake. That falls under (d).
+  - (b) group 1 done (Node a03912482; code `turnprep/body.go`,
+    `server/turnbody.go`; kill `ALMA_NODE_GEN_BODY_PROMPT=1`, OWNER and
+    REGISTRY imply it). For a send Go entered (`threads.Service.OnEntry`
+    records model and effort; read once by the send's first prepare,
+    2 min TTL), Go builds the prompt, channel, project, refs and history
+    bodies itself. Node's turn_prompt still carries its own, which are the
+    shadow: Go adopts its body only on an exact byte match, and otherwise
+    logs `[GoPrepare] mismatch body <section>` and keeps Node's.
+    - Borrowed from Node's frame, as facts of Node's process: nowMs,
+      activityRecorder (whether Node has an activityStore) and
+      ephemeralContext. Node folds into the latter, inside prepareTurn,
+      the background-completion drain, the resumable-harness notice and
+      personalAgent.contextFor. Go's refs body prepends the borrowed text
+      too. Using Go's bodies with no Node needs those three fold-ins in
+      Go (personal.Agent.ContextFor exists).
+    - Lazy: MemoryState no longer `need`s the bridge in lazy mode
+      (`memoryStateInGo`; kill `ALMA_NODE_GEN_MEMORY_STATE=1`). SkillsEnv
+      stays: resolveBundledSkillsDir depends on Electron paths and the
+      legacy-cleanup marker. MCPState stays until group 3, because Node
+      builds the tools frame from mcpSeq. Lazy tally with
+      ALMA_GO_TURN_BEGIN=1: 1 wake (`ws /ws/threads generate_response`),
+      with needs SkillsEnv and MCPState.
+    - Fix-up review, Node to Go: processFilePartsToText,
+      rehydrateToolImagesForModel and recordTurnAttachments map to
+      turns/history.go; injectThoughtSignaturesForGemini to
+      turns/thoughtsig.go; rememberWireRatio to turnprep/wirestate.go and
+      turns/presend.go; rememberFixedOverhead to threadshttp/overhead.go
+      and turns/compact_overhead.go; pre-send compaction to
+      turns/presend.go. The plugin message hook marks
+      goPrepareEdited='plugin message hook', and a plugin turn never
+      enters Go.
+    - Runs (rebased on c9a9fc20b): go x3, kill, OWNER and claim all
+      100/100, and go-proxy 99 plus 1 skip. Each had 0 DISAGREES,
+      0 VanishGuard and 0 mismatch. go1 to go3 and claim each had 800 to
+      816 body agreements, about 200 sends times 4 sections; channel is
+      absent on both sides. 174 to 178 prepares were not built ("not a
+      send Go entered": retry, source, Node-held and the rest). kill and
+      OWNER had 0 body checks. Node goldens recorded twice were identical
+      and unchanged. Lazy contract with ALMA_GO_TURN_BEGIN=1: green.
+      vet (also -tags contract) and -race on turnprep, server, threads,
+      settings and threadshttp: clean.
+    - Sabotage: `headless` was inverted. 97 body prompt mismatches and the
+      run failed; reverted.
+    - Next: group 2 (the skills body from Go's skills service), then
+      group 3 (the turn_tools frame: plugin tools and MCP). (c) has not
+      started.
   - (c) finalizeTurn, settle and the retry shell in Go.
   - (d) The native blocks (bash, ptc, task setup, remote), decided one by
     one: see the bash note in part 5.
