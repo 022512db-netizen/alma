@@ -25,6 +25,7 @@ import (
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/turnprep"
 )
 
 const (
@@ -384,5 +385,10 @@ func ServeCompactDecide(w http.ResponseWriter, r *http.Request) {
 		b, _ = jsjson.Marshal(jsjson.Obj("fallback", "compactdecide: marshal: "+err.Error()))
 	}
 	log.Printf("[compactdecide] turn-start compaction decided in Go: %v", d.ShouldCompact)
+	// G7 4.3 step 3: Node applies this decision to its wire ratio and thrash
+	// state (presendCompaction); Go's copy follows.
+	if tid, ok := in.Val("threadId").(string); ok {
+		turnprep.RecordPresendState(tid, d.WireRatio, d.RememberWireRatio, d.Thrash)
+	}
 	_, _ = w.Write(b)
 }

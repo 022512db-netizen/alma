@@ -18030,6 +18030,130 @@ writes it through S4a, at Node's request), and the registry half of step
 2 is not built; turning it on buys nothing yet and adds a path the
 contract set does not cover (phones over the relay, a reply target).
 
+### G7 4.3 step 3: what turn_run still borrows (2026-11-23, Node 2b2abc2df)
+
+The order of the port. Each group is shadowed byte for byte, adopted on
+agreement and gets its own `ALMA_NODE_GEN_*` switch. OWNER and REGISTRY
+imply every switch. Groups 1 to 3 are part 1 (this slice). Group 4 is
+assessed, and 5 to 8 come in later parts.
+
+1. **TOOL_TOKENS (part 1, built).** This covers presend's
+   `decide.toolDefinitionTokens` (and so `fixedOverheadTokens`), plus
+   compactOverhead's `systemPromptTokens` and `remembered`.
+   - Go computes the estimate of JSON.stringify of the active selectedTools
+     (filtered by initialActiveTools, where an empty set means none), using
+     Go's table (`PriceTools`).
+   - The value stays Node's when there is an MCP tool, a non-catalog
+     built-in, or no tools. It also stays Node's when the turn_tools
+     names are not the turn_run's.
+   - compactOverhead is checked only when the system tail is Go's.
+     Otherwise prepared.systemPrompt carries Node's tail.
+2. **WIRE_RATIO (part 1, built).** This is `decide.wireRatio`.
+   - Go keeps its own copy of Node's threadWireRatio map. It is fed where
+     Node applies a pre-send decision: the `/turn/compact-decide` answers
+     (`ServeCompactDecide`) and the state Go's runner hands back
+     (`runPresend`).
+   - Otherwise the value is the row's metadata.wireTokenRatio when it is
+     greater than 1, and 1 otherwise.
+   - Go's copy starts empty when Go restarts and Node doesn't. That case
+     shows up as a mismatch, and Node's value is kept.
+3. **PRESEND_LEFTOVERS (part 1, built).** This covers `decide.thrash`
+   (the same copy of compactionThrashState) and the `summary` block, which
+   is goPresendSpec: publicProviderConfig of the database row plus the
+   subagent model flags.
+   - The summary stays Node's for an aihubmix summary model, because the
+     Responses lookup uses Node's model cache.
+   - It also stays Node's for a plugin provider or a missing row.
+4. **NATIVE_TOOLS (assessed, left borrowed).** These are the
+   `BuildNative` blocks: task setup, ptc, skills, toolSearch, remote and
+   bash. Each one reads Node runtime state:
+   - skillsManager and plugin tool info;
+   - getEnhancedEnv, secrets, the shell probe and rtk;
+   - the channel mapping;
+   - Node's process.env, from which Node deletes the ALMA_GO_* vars.
+
+   Porting them means porting those owners first, so they are left for a
+   later part.
+5. **Lifecycle (the step 3 core).** These fields go with Go driving
+   turn_run without Node's begin:
+   - turnId, savedUserMessageId, messageStorageId and bgResume/retry;
+   - workspace path/host and touch/gen/finish/row/retry pushes;
+   - lazyContexts and genFrames/genDelete;
+   - finalizeWindow (all but selections);
+   - turnStartedAtMs and generationRequestedAtMs.
+
+   This needs the registry half of 4.3 step 2.
+6. **Model and provider wire.** This covers:
+   - providerId/modelId/provider and effectiveProviderType;
+   - systemPrompt (when the tail is Node's) and modelMessages/providerOptions;
+   - uiMessagesForCompaction and turnVisionInput;
+   - usesNativeContextManagement, useWireSafeBinaryCompactionEstimate,
+     compactOutputLimit and maxOutputTokens;
+   - isGeminiTextModel and the promptCache/thoughtSignatures/aiModel "in
+     Go" flags;
+   - hasCalledOtherToolsInSession, thinkingLedger, staleThinkingSignatures,
+     thinkingDisabled and disableParallelToolCalls;
+   - hasSummaryModel, compactSummaryInGo, compactionArchive and overflowDir;
+   - hermesToolMiddleware, googleThinkingLevelFallback,
+     aihubmixNoOutput128K and customRaw.
+7. **Tool definitions.** These are the per-tool entries (adoptTools keeps
+   Node's for anything that isn't a catalog built-in).
+8. **Plugin and ACP (left borrowed).** These are `plugin`, `acp`,
+   `isAcpProvider`, `aihubmixResponses` and plugin-provided tools. Such
+   turns keep Node's prepare, which owns the plugin host and the ACP
+   sessions.
+
+Part 1 results (Node 2b2abc2df = origin/main, 0.4.1022; wide set on
+mac2, mockllm). The goldens are byte-identical in every Go mode.
+
+| mode | pass | fail | DISAGREES | vanish | mismatch |
+| --- | --- | --- | --- | --- | --- |
+| go ×3 | 100 each | 0 | 0 | 0 | 0 |
+| go-proxy | 99 (+1 skip) | 0 | 0 | 0 | 0 |
+| kill (all three switches) | 100 | 0 | 0 | 0 | 0 |
+| OWNER | 100 | 0 | 0 | 0 | 0 |
+| claim | 100 | 0 | 0 | 0 | 0 |
+| claim2 | 99 | 1 | 0 | 0 | 0 |
+
+- **Agreement in each go run.** presend agrees about 364 times and builds
+  everything in Go except where noted below. compactOverhead's totals
+  agree about 335 times.
+- **What is still borrowed.** toolDefinitionTokens is borrowed about 32
+  times because the tools were chosen by hand, and 3 times because of an
+  MCP tool. wireRatio is borrowed 2 times because there was no thread row.
+- **kill mode.** All four fields are borrowed on every presend (364).
+- **Sabotage, reverted.** Each break is caught by the mismatch log; the
+  test outcome alone would not catch it, because a mismatch keeps Node's
+  value.
+  - toolDefinitionTokens + 1 gives 92 mismatches in the overhead totals
+    and 91 in presend.
+  - Flipping hasCustomHeaders gives 90 presend mismatches.
+- **The claim2 red is a pre-existing claim-mode race.**
+  `TestCtGenB28Stop` times out waiting for "go idle, 0 claims, node idle".
+  - It fails 1 run in 3 with this slice's values on.
+  - It also fails 1 run in 4 with all three switches on.
+  - The claim stays off by default.
+- **Node goldens twice.** Every file matches the tree's except
+  workspace_ws_g9b, whose file-watcher flood count varies between runs.
+  That is G9's area, and node mode runs none of this code. MobileRelayLink
+  fails on mac2 because of the tailnet, which is environmental.
+- **Other checks.**
+  - vet (including `-tags contract`) is clean.
+  - `-race` on turnprep and turns is clean.
+  - vitest: 171 tests pass.
+  - tsc reports 146 errors, the existing baseline.
+
+What is not done yet, and why:
+- **Group 4 (native blocks).** Its owners are Node's; see the list above.
+- **Groups 5 to 8.** These are step 3 itself. Go driving turn_run without
+  Node's begin needs the lifecycle group and the model/provider wire
+  composed byte for byte. That is still a multi-thousand-line port, so
+  `ALMA_GO_TURN_ENTRY_CLAIM` stays off by default and claimed turns still
+  go through Node's begin.
+- **Restarts.** Go's wire-ratio copy is in memory, as Node's is. When Go
+  restarts and Node doesn't, the first turn per thread shows up as a
+  mismatch and keeps Node's value.
+
 ## G13: channel transports in Go (2026-11-22, Node 3afa4c380)
 
 Ported from Node 3afa4c380 (origin/main 1845125e8 when pushed; no channel,

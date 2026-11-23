@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/personal"
@@ -292,7 +293,11 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 	compact := s.turnCompactInputs(ctx, db, str("providerId"), str("modelId"))             // G7 step 4.2d
 	maxOut, maxOutWhy := s.turnMaxOutInputs(ctx, db, str("providerId"), str("modelId"))    // G7 step 4.2f
 	attempt, attemptWhy := s.turnAttemptInputs(ctx, db, str("providerId"), str("modelId")) // G7 step 4.2g
-	presend, presendWhy := s.turnPresendInputs(ctx, db, threadID, str("model"))            // G7 step 4.2h
+	var thread *jsonx.Object
+	if res != nil {
+		thread = res.Thread
+	}
+	presend, presendWhy := s.turnPresendInputs(ctx, db, threadID, str("model"), thread, compact) // G7 step 4.2h
 	s.prepReqs.Update(id, func(q *turnprep.Request) {
 		q.ThreadID = threadID
 		if err != nil {
@@ -470,7 +475,7 @@ func (s *Server) modelCap(ctx context.Context, row *jsonx.Object, modelID, key s
 // active path's rows, the turn's model string, and the archive as Node's
 // compactionArchiveRoot() / compactionArchiveEnabled() read them (the
 // child's HOME and ALMA_COMPACTION_ARCHIVE).
-func (s *Server) turnPresendInputs(ctx context.Context, db *sql.DB, threadID, model string) (*turnprep.PresendInputs, string) {
+func (s *Server) turnPresendInputs(ctx context.Context, db *sql.DB, threadID, model string, thread *jsonx.Object, compact *turnprep.Compact) (*turnprep.PresendInputs, string) {
 	if model == "" {
 		return nil, "no model in the history section"
 	}
@@ -482,8 +487,40 @@ func (s *Server) turnPresendInputs(ctx context.Context, db *sql.DB, threadID, mo
 	if err != nil {
 		return nil, "rows: " + err.Error()
 	}
-	return &turnprep.PresendInputs{Rows: rows, Model: model,
-		ArchiveRoot: turnprep.ArchiveRoot(home), ArchiveEnabled: s.nodeGetenv("ALMA_COMPACTION_ARCHIVE") != "0"}, ""
+	in := &turnprep.PresendInputs{Rows: rows, Model: model,
+		ArchiveRoot: turnprep.ArchiveRoot(home), ArchiveEnabled: s.nodeGetenv("ALMA_COMPACTION_ARCHIVE") != "0"}
+	// G7 4.3 step 3: the stored wire ratio and the summary block.
+	if thread == nil {
+		in.WireWhy = "no thread row"
+	} else {
+		in.StoredWireRatio = turnprep.StoredWireRatio(thread)
+	}
+	in.Summary, in.SummaryWhy = presendSummaryInputs(ctx, db, model, compact)
+	return in, ""
+}
+
+// presendSummaryInputs is goPresendSpec's summary block: the summary model
+// (autoCompactSettings.summaryModel || model) on its database provider.
+func presendSummaryInputs(ctx context.Context, db *sql.DB, model string, compact *turnprep.Compact) (*jsonx.Object, string) {
+	if compact == nil || compact.Settings == nil {
+		return nil, "auto compact settings not built"
+	}
+	sm, _ := compact.Settings.Val("summaryModel").(string)
+	if sm == "" {
+		sm = model
+	}
+	pid, mid, ok := embeddings.ParseModelString(sm)
+	if !ok {
+		return nil, "summary model not parsed"
+	}
+	if strings.HasPrefix(pid, "plugin:") {
+		return nil, "plugin summary provider"
+	}
+	row, err := providers.ByID(ctx, db, pid)
+	if err != nil {
+		return nil, "summary provider row: " + err.Error()
+	}
+	return turnprep.PresendSummary(pid, mid, row)
 }
 
 // turnAttemptInputs (G7 step 4.2g) is prepareTurnRequest's AttemptCompletion

@@ -35,6 +35,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/turnprep"
 )
 
 // PresendCompactInRunnerEnv tells the Node child the runner compacts before the send.
@@ -208,6 +209,8 @@ func (t *turn) presendInGo(raw json.RawMessage) error {
 	// trace, the history conversion Node makes — which reads the compacted
 	// messages — or the finish): nothing in Node reads them before.
 	t.setPresendState(json.RawMessage(jsonx.Marshal(state)))
+	// G7 4.3 step 3: Node applies this state (applyPresendFromGo); Go's copy follows.
+	turnprep.RecordPresendState(threadID, d.WireRatio, d.RememberWireRatio, d.Thrash)
 	log.Printf("[turns] go turn %s: pre-send compaction in Go (compact=%v)", p.TurnID, d.ShouldCompact)
 	return nil
 }

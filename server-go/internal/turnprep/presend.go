@@ -6,14 +6,14 @@ package turnprep
 // the system prompt (the composed head: prepare reads it right after the
 // references), the fixed overhead (estimateTokensFromText of that prompt
 // plus the tool definitions' estimate), the window, the threshold and the
-// kept messages (4.2d's), the archive and the model string. Borrowed from
-// Node's wire, as Node runtime state or estimates over the AI SDK tool
-// objects: toolDefinitionTokens, wireRatio, thrash and the summary model
-// block (goModelAdmission and the subagent model flags).
+// kept messages (4.2d's), the archive and the model string. 4.3 step 3
+// (wirestate.go) builds what was borrowed: toolDefinitionTokens, wireRatio,
+// thrash and the summary model block.
 
 import (
 	"bytes"
 	"encoding/json"
+	"log"
 	"path/filepath"
 
 	"github.com/yetone/alma/server-go/internal/acpsession"
@@ -21,16 +21,22 @@ import (
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
-// PresendBorrowed are the wire's fields an adopted wire takes from Node's.
-var PresendBorrowed = []string{"decide.toolDefinitionTokens", "decide.wireRatio", "decide.thrash", "summary"}
-
 // PresendInputs is what Go reads for the wire when turn_prompt comes in.
 type PresendInputs struct {
 	Rows           []any
 	Model          string
 	ArchiveRoot    string
 	ArchiveEnabled bool
+	// G7 4.3 step 3 (wirestate.go): the row's metadata.wireTokenRatio
+	// (StoredWireRatio) and the summary block (PresendSummary), or why not.
+	StoredWireRatio any
+	WireWhy         string
+	Summary         *jsonx.Object
+	SummaryWhy      string
 }
+
+// presendBorrow is one wire field Go took from Node's, and why.
+type presendBorrow struct{ field, why string }
 
 // ArchiveRoot is compactionArchiveRoot() under home.
 func ArchiveRoot(home string) string {
@@ -45,27 +51,32 @@ func orNumber(v any, d float64) any {
 	return d
 }
 
-// buildPresend is Go's wire over Node's (its borrowed fields kept), or why
-// Go has none.
-func buildPresend(q *Request, node *jsonx.Object) (*jsonx.Object, string) {
+// buildPresend is Go's wire over Node's (the fields Go cannot build
+// borrowed, see wirestate.go), or why Go has none. p is the turn_run (its
+// tools and initialActiveTools price the tool definitions).
+func buildPresend(q *Request, p *nodebridge.TurnPrepareResponse, node *jsonx.Object) (*jsonx.Object, []presendBorrow, string) {
 	switch {
 	case q.Presend == nil:
 		if q.PresendWhy != "" {
-			return nil, q.PresendWhy
+			return nil, nil, q.PresendWhy
 		}
-		return nil, "no history section"
+		return nil, nil, "no history section"
 	case q.HeadWhy != "" || q.Head == nil:
-		return nil, "head not composed"
+		return nil, nil, "head not composed"
 	case q.Compact == nil || q.Compact.Settings == nil || q.Compact.Window == nil:
-		return nil, "auto compact settings or window not built"
+		return nil, nil, "auto compact settings or window not built"
 	}
 	nd, ok := jsonx.AsObject(node.Val("decide"))
 	if !ok {
-		return nil, "no decide block"
+		return nil, nil, "no decide block"
 	}
-	tdt, ok := nd.Val("toolDefinitionTokens").(float64)
-	if !ok {
-		return nil, "tool definition tokens not a number"
+	var borrows []presendBorrow
+	tdt, why := goToolDefinitionTokens(q, p)
+	if why != "" {
+		if tdt, ok = nd.Val("toolDefinitionTokens").(float64); !ok {
+			return nil, nil, "tool definition tokens not a number"
+		}
+		borrows = append(borrows, presendBorrow{"decide.toolDefinitionTokens", why})
 	}
 	sys := q.Head.SystemPrompt
 	d := jsonx.NewObject()
@@ -77,22 +88,65 @@ func buildPresend(q *Request, node *jsonx.Object) (*jsonx.Object, string) {
 	d.Set("contextWindow", *q.Compact.Window)
 	d.Set("threshold", orNumber(q.Compact.Settings.Val("threshold"), 80))
 	d.Set("configuredKeepRecentMessages", orNumber(q.Compact.Settings.Val("keepRecentMessages"), 4))
-	for _, k := range []string{"wireRatio", "thrash"} {
+	borrow := func(k, why string) {
 		if v, has := nd.Get(k); has {
 			d.Set(k, v)
 		}
+		borrows = append(borrows, presendBorrow{"decide." + k, why})
+	}
+	switch {
+	case genKilled("ALMA_NODE_GEN_WIRE_RATIO"):
+		borrow("wireRatio", "ALMA_NODE_GEN_WIRE_RATIO")
+	case q.Presend.WireWhy != "":
+		borrow("wireRatio", q.Presend.WireWhy)
+	default:
+		d.Set("wireRatio", WireRatioFor(q.ThreadID, q.Presend.StoredWireRatio))
+	}
+	leftovers := genKilled("ALMA_NODE_GEN_PRESEND_LEFTOVERS")
+	if leftovers {
+		borrow("thrash", "ALMA_NODE_GEN_PRESEND_LEFTOVERS")
+	} else {
+		d.Set("thrash", ThrashFor(q.ThreadID))
 	}
 	w := jsonx.NewObject()
 	w.Set("decide", d)
-	if v, has := node.Get("summary"); has {
-		w.Set("summary", v)
+	switch {
+	case !leftovers && q.Presend.Summary != nil:
+		w.Set("summary", q.Presend.Summary)
+	default:
+		why := q.Presend.SummaryWhy
+		if leftovers {
+			why = "ALMA_NODE_GEN_PRESEND_LEFTOVERS"
+		}
+		if v, has := node.Get("summary"); has {
+			w.Set("summary", v)
+		}
+		borrows = append(borrows, presendBorrow{"summary", why})
 	}
 	a := jsonx.NewObject()
 	a.Set("root", q.Presend.ArchiveRoot)
 	a.Set("enabled", q.Presend.ArchiveEnabled)
 	w.Set("archive", a)
 	w.Set("model", q.Presend.Model)
-	return w, ""
+	return w, borrows, ""
+}
+
+// goToolDefinitionTokens is the turn's toolDefinitionTokens priced in Go,
+// or why it stays Node's: the turn_tools answer's names must be the
+// turn_run's tools (checkTools agreed and adopted them).
+func goToolDefinitionTokens(q *Request, p *nodebridge.TurnPrepareResponse) (float64, string) {
+	if genKilled("ALMA_NODE_GEN_TOOL_TOKENS") {
+		return 0, "ALMA_NODE_GEN_TOOL_TOKENS"
+	}
+	if q.Tools == nil || len(q.Tools) != len(p.Tools) {
+		return 0, "tools not Go's"
+	}
+	for i, t := range p.Tools {
+		if t.Name != q.Tools[i] {
+			return 0, "tools not Go's"
+		}
+	}
+	return ToolDefinitionTokens(p.Tools, p.InitialActiveTools)
 }
 
 func checkPresend(q *Request, p *nodebridge.TurnPrepareResponse) Outcome {
@@ -103,10 +157,13 @@ func checkPresend(q *Request, p *nodebridge.TurnPrepareResponse) Outcome {
 		o.Why = "bad presendInGo"
 		return o
 	}
-	w, why := buildPresend(q, node)
+	w, borrows, why := buildPresend(q, p, node)
 	if w == nil {
 		o.Why = why
 		return o
+	}
+	for _, b := range borrows {
+		log.Printf("[GoPrepare] thread %s: presend borrows %s (%s)", q.ThreadID, b.field, b.why)
 	}
 	a, b := jsonx.Marshal(w), jsonx.Marshal(node)
 	if !bytes.Equal(a, b) {

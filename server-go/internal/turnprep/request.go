@@ -202,6 +202,9 @@ func Check(q *Request, p *nodebridge.TurnPrepareResponse) []Outcome {
 	if len(p.PresendInGo) > 0 {
 		outs = append(outs, checkPresend(q, p))
 	}
+	if p.CompactOverhead != nil {
+		outs = append(outs, checkOverhead(q, p)) // 4.3 step 3
+	}
 	if o, ok := checkSystemCache(p); ok {
 		outs = append(outs, o)
 	}
