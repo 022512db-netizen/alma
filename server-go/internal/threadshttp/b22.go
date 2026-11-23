@@ -25,6 +25,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"sort"
 	"strconv"
@@ -268,27 +269,30 @@ func readThreadWindow(tx dbtx, id string, win *threadWindowReq, live ...bool) (*
 		return nil, err
 	}
 	if ok, err := rawMetadataOK(tx, id); err != nil || !ok {
-		return nil, errDefer
+		return nil, deferWhy("metadata unreadable")
 	}
 	meta, ok := jsonx.AsObject(t.Val("metadata"))
 	if !ok {
-		return nil, errDefer // the lazy activePath migration writes
+		return nil, deferWhy("metadata not an object") // the lazy activePath migration writes
 	}
 	raw, ok := meta.Val("activePath").([]any)
 	if !ok {
-		return nil, errDefer
+		return nil, deferWhy("no activePath array")
 	}
 	path := make([]string, len(raw))
 	for i, v := range raw {
 		if path[i], ok = v.(string); !ok {
-			return nil, errDefer
+			return nil, deferWhy("activePath entry not a string")
 		}
 	}
 	// The one-time migration writes; a live turn's thread is Node's (its
 	// audit is skipped there and its rows are being written).
 	generating := jsonx.Truthy(t.Val("isGenerating"))
-	if !jsonx.Truthy(meta.Val("_activePathRebuilt")) || (generating && !(len(live) > 0 && live[0])) {
-		return nil, errDefer
+	if !jsonx.Truthy(meta.Val("_activePathRebuilt")) {
+		return nil, deferWhy("path not rebuilt")
+	}
+	if generating && !(len(live) > 0 && live[0]) {
+		return nil, deferWhy("generating in Node")
 	}
 	all, err := lightRows(tx, id)
 	if err != nil {
@@ -296,7 +300,7 @@ func readThreadWindow(tx dbtx, id string, win *threadWindowReq, live ...bool) (*
 	}
 	if len(path) > 0 && !generating {
 		if ext, err := auditExtends(all, path); err != nil || ext {
-			return nil, errDefer
+			return nil, deferWhy("path audit extends")
 		}
 	}
 
@@ -315,7 +319,7 @@ func readThreadWindow(tx dbtx, id string, win *threadWindowReq, live ...bool) (*
 		var mid string
 		if err := vrows.Scan(&mid); err != nil {
 			vrows.Close()
-			return nil, errDefer
+			return nil, deferWhy("versions scan")
 		}
 		m := byID[mid]
 		bySlot[m.slotKey()] = append(bySlot[m.slotKey()], m)
@@ -334,17 +338,17 @@ func readThreadWindow(tx dbtx, id string, win *threadWindowReq, live ...bool) (*
 	for _, mid := range path {
 		m, ok := byID[mid]
 		if !ok {
-			return nil, errDefer // dangling
+			return nil, deferWhy("dangling path entry") // dangling
 		}
 		if seenSlot[m.slotKey()] {
-			return nil, errDefer
+			return nil, deferWhy("duplicate slot")
 		}
 		seenSlot[m.slotKey()] = true
 	}
 	for _, m := range all {
 		if m.parentTool == "" && m.parent != "" {
 			if _, ok := byID[m.parent]; !ok {
-				return nil, errDefer
+				return nil, deferWhy("orphan re-parent")
 			}
 		}
 	}
@@ -357,7 +361,7 @@ func readThreadWindow(tx dbtx, id string, win *threadWindowReq, live ...bool) (*
 		}
 	}
 	if bad, err := surrogateCols(tx, path); err != nil || bad {
-		return nil, errDefer
+		return nil, deferWhy("surrogate column")
 	}
 	messages := []any{}
 	if len(path) > 0 {
@@ -394,7 +398,7 @@ func readThreadWindow(tx dbtx, id string, win *threadWindowReq, live ...bool) (*
 		}
 		em, ok := spreadBase(m.Val("metadata"))
 		if !ok {
-			return nil, errDefer
+			return nil, deferWhy("metadata spread")
 		}
 		em.Set("slotId", slot)
 		em.Set("depth", m.Val("depth"))
@@ -417,7 +421,7 @@ func readThreadWindow(tx dbtx, id string, win *threadWindowReq, live ...bool) (*
 	}
 	stored, has := meta.Get("chronology")
 	if !has || string(jsonx.Marshal(stored)) != string(jsonx.Marshal(chron)) {
-		return nil, errDefer // the refresh writes (and getThread broadcasts it)
+		return nil, &staleChronology{deferReason{"chronology refresh"}, chron} // the refresh writes (and getThread broadcasts it)
 	}
 	t.Set("messages", messages)
 	return t, nil
@@ -572,14 +576,34 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 		}
 	}
 	var t *jsonx.Object
-	gone := false
+	gone, stale := false, false
 	if err := readTx(r.Context(), db, func(tx dbtx) error {
 		if t, err = readGetThread(tx, id, live, win); err != nil || t == nil {
 			gone = errors.Is(err, errWindowGone)
+			var sc *staleChronology
+			if stale = errors.As(err, &sc) && ChronologyRefreshEnabled(); !stale {
+				logDefer(id, err)
+			}
 			return err
 		}
 		return nil
-	}); err != nil {
+	}); err != nil && stale {
+		// G7 part 5: getThreadWithMessages' chronology refresh in Go, so a
+		// read after a turn does not need Node.
+		var synced *jsonx.Object
+		if werr := writeTx(r.Context(), db, func(tx *sql.Tx) (err error) {
+			t, synced, err = refreshChronology(tx, id, live)
+			logDefer(id, err)
+			return err
+		}); werr != nil {
+			return werr
+		}
+		if synced != nil && s.ThreadSync != nil {
+			if err := s.ThreadSync(r.Context(), "thread_updated", synced); err != nil {
+				log.Printf("[threads-http] thread %s: thread_updated: %v", id, err)
+			}
+		}
+	} else if err != nil {
 		if gone {
 			httpx.Send(w, r, 409, "application/json; charset=utf-8", []byte(`{"error":"Message is no longer on the thread path","code":"window_anchor_gone"}`))
 			return nil
@@ -593,7 +617,9 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 	body := jsonx.Marshal(t)
 	if live && win == nil && jsonx.Truthy(t.Val("isGenerating")) {
 		log.Printf("[threads-http] thread %s: GET while generating served in Go", id)
-		if s.ShadowGet != nil {
+		if s.ShadowGet != nil && s.NodeIdle != nil && s.NodeIdle() {
+			log.Printf("[threads-http] thread %s: GET while generating not compared (Node not started)", id)
+		} else if s.ShadowGet != nil {
 			// At most shadowSlots compares at once: a poller's burst of
 			// reads must not flood Node's accept queue (the extra reads
 			// are simply not compared).
@@ -612,6 +638,25 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 }
 
 var shadowSlots = make(chan struct{}, 4)
+
+// deferWhy is errDefer carrying why the read is Node's; getThread logs it
+// under ALMA_GO_LAZY_TRACE / ALMA_GO_BRIDGE_TRACE (G7 part 5's tally).
+func deferWhy(why string) error { return &deferReason{why} }
+
+type deferReason struct{ why string }
+
+func (d *deferReason) Error() string { return "deferred to Node: " + d.why }
+func (d *deferReason) Unwrap() error { return errDefer }
+
+// deferTrace is set when getThread logs its deferrals.
+var deferTrace = os.Getenv("ALMA_GO_LAZY_TRACE") == "1" || os.Getenv("ALMA_GO_BRIDGE_TRACE") == "1"
+
+func logDefer(id string, err error) {
+	var d *deferReason
+	if deferTrace && errors.As(err, &d) {
+		log.Printf("[threads-http] thread %s: GET defers to Node (%s)", id, d.why)
+	}
+}
 
 // shadowGetThread (contract runs only: ALMA_CT_SHADOW_READS=1) asks Node for
 // the read Go just served and logs whether the two answers are the same
@@ -659,6 +704,57 @@ func (s *Service) shadowGetThread(id string, db *sql.DB, goBody []byte) {
 		goBody = after
 	}
 	log.Printf("[threads-http] thread %s: GET while generating compare inconclusive (%s)", id, why)
+}
+
+// staleChronology is the chronology refresh getThreadWithMessages would
+// write: the conversation's chronology differs from the stored one.
+type staleChronology struct {
+	deferReason
+	chron *jsonx.Object
+}
+
+func (e *staleChronology) Unwrap() error { return errDefer }
+
+// ChronologyRefreshEnabled: GET /api/threads/:id writes the chronology
+// refresh in Go (G7 part 5). Kill switch ALMA_NODE_GEN_THREAD_REFRESH=1
+// (OWNER / REGISTRY imply it): such a read defers to Node, as before.
+func ChronologyRefreshEnabled() bool {
+	return os.Getenv("ALMA_NODE_GEN_THREAD_REFRESH") != "1" && os.Getenv("ALMA_NODE_GEN_OWNER") != "1" &&
+		os.Getenv("ALMA_NODE_GEN_REGISTRY") != "1"
+}
+
+// refreshChronology is getThread's read when the only write it needs is the
+// chronology refresh: inside the write transaction it reads again, stores
+// {metadata: {chronology}} with skipUpdatedAt (updateThread's merge) and
+// reads once more, which is the thread Node answers. It also answers the
+// row getThread broadcasts as thread_updated (getThreadById after the
+// write). Any other write the read needs (a second stale field, image
+// parts, the artifact workspace repair) rolls the whole read back to Node.
+func refreshChronology(tx *sql.Tx, id string, live bool) (*jsonx.Object, *jsonx.Object, error) {
+	_, err := readGetThread(tx, id, live)
+	var sc *staleChronology
+	if !errors.As(err, &sc) {
+		if err == nil {
+			err = deferWhy("chronology changed before the write")
+		}
+		return nil, nil, err
+	}
+	cm := jsonx.NewObject()
+	cm.Set("chronology", sc.chron)
+	upd := jsonx.NewObject()
+	upd.Set("metadata", cm)
+	synced, err := updateRow(tx, id, upd, true)
+	if err != nil {
+		return nil, nil, err
+	}
+	t, err := readGetThread(tx, id, live)
+	if err != nil || t == nil {
+		if err == nil {
+			err = deferWhy("thread gone during the refresh")
+		}
+		return nil, nil, err
+	}
+	return t, synced, nil
 }
 
 // migrateEmptyPath is getThreadWithMessages' writes for a settled thread
@@ -743,14 +839,14 @@ func readGetThread(tx dbtx, id string, live bool, win ...*threadWindowReq) (*jso
 		if ws, _ := t.Val("artifactWorkspaceId").(string); ws != "" {
 			ok, err := workspaceExists(tx, ws)
 			if err != nil || !ok {
-				return nil, errDefer
+				return nil, deferWhy("stale artifact workspace")
 			}
 		}
 	}
 	for _, v := range t.Val("messages").([]any) {
 		img, err := imageLike(v.(*jsonx.Object).Val("message"))
 		if err != nil || img {
-			return nil, errDefer
+			return nil, deferWhy("image parts")
 		}
 	}
 	return t, nil

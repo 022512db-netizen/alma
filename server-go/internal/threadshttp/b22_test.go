@@ -98,7 +98,6 @@ func TestB22GetThread(t *testing.T) {
 	// Every case where Node's read would write (or throw) is Node's.
 	for name, mutate := range map[string]string{
 		"no rebuilt flag":   `UPDATE chat_threads SET metadata = '{"activePath":["u","a"],"chronology":` + chron0 + `}'`,
-		"chronology stale":  `UPDATE chat_threads SET metadata = '{"activePath":["u","a"],"_activePathRebuilt":true}'`,
 		"generating":        `UPDATE chat_threads SET is_generating = 1`,
 		"dangling":          `UPDATE chat_threads SET metadata = '{"activePath":["u","a","gone"],"_activePathRebuilt":true,"chronology":` + chron0 + `}'`,
 		"audit extends":     `INSERT INTO chat_messages (id, thread_id, parent_id, slot_id, message, timestamp, created_at, updated_at) VALUES ('f', 't', 'a', 'f', '{"role":"user","parts":[]}', '` + t2 + `', '` + t2 + `', '` + t2 + `')`,
@@ -407,5 +406,70 @@ func TestB22GetEmptyThreadMigrates(t *testing.T) {
 	isDefer(t, reg, "GET", "/api/threads/t", "")
 	if err := db.QueryRow(`SELECT metadata FROM chat_threads WHERE id = 't'`).Scan(&stored); err != nil || stored != `{}` {
 		t.Fatalf("generating thread written: %s %v", stored, err)
+	}
+}
+
+// G7 part 5: a read whose only write is the chronology refresh is Go's: the
+// refresh is stored with updatedAt kept, the read answers it, and
+// thread_updated goes out once. Any other write it would need, or the kill
+// switch, leaves the read (and the refresh) to Node.
+func TestG7p5GetThreadRefreshesChronology(t *testing.T) {
+	stale := `{"activePath":["u","a"],"_activePathRebuilt":true,"chronology":{"firstUserMessageAt":null,"lastUserMessageAt":null,"coverage":"active-path"},"k":1}`
+	const want = `{"activePath":["u","a"],"_activePathRebuilt":true,"chronology":` + chron0 + `,"k":1}`
+	db, reg, log := setupB22(t, nil)
+	settled(t, db)
+	exec(t, db, `UPDATE chat_threads SET metadata = ?`, stale)
+	got := routetest.Obj(t, reg, "GET", "/api/threads/t", "", 200)
+	if m := js(got.Val("metadata")); m != want {
+		t.Fatalf("metadata = %s", m)
+	}
+	var stored, updated string
+	if err := db.QueryRow(`SELECT metadata, updated_at FROM chat_threads WHERE id = 't'`).Scan(&stored, &updated); err != nil {
+		t.Fatal(err)
+	}
+	if stored != want || updated != ts {
+		t.Fatalf("stored %s at %s", stored, updated)
+	}
+	if len(*log) != 1 || (*log)[0].typ != "thread_updated" || !strings.Contains((*log)[0].data, `"chronology":`+chron0) {
+		t.Fatalf("broadcasts = %v", *log)
+	}
+	routetest.Obj(t, reg, "GET", "/api/threads/t", "", 200)
+	if len(*log) != 1 {
+		t.Fatalf("a settled read broadcast: %v", *log)
+	}
+
+	// A missing chronology is appended, as Node's spread appends it.
+	db, reg, _ = setupB22(t, nil)
+	settled(t, db)
+	exec(t, db, `UPDATE chat_threads SET metadata = '{"activePath":["u","a"],"_activePathRebuilt":true}'`)
+	got = routetest.Obj(t, reg, "GET", "/api/threads/t", "", 200)
+	if m := js(got.Val("metadata")); m != `{"activePath":["u","a"],"_activePathRebuilt":true,"chronology":`+chron0+`}` {
+		t.Fatalf("appended metadata = %s", m)
+	}
+
+	for name, mutate := range map[string]string{
+		"image part": `UPDATE chat_messages SET message = '{"role":"user","parts":[{"type":"file","mediaType":"image/png","url":"data:x"}]}' WHERE id = 'u'`,
+		"generating": `UPDATE chat_threads SET is_generating = 1`,
+		"kill":       ``,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if name == "kill" {
+				t.Setenv("ALMA_NODE_GEN_THREAD_REFRESH", "1")
+			}
+			db, reg, log := setupB22(t, nil)
+			settled(t, db)
+			exec(t, db, `UPDATE chat_threads SET metadata = ?`, stale)
+			if mutate != "" {
+				exec(t, db, mutate)
+			}
+			isDefer(t, reg, "GET", "/api/threads/t", "")
+			var stored string
+			if err := db.QueryRow(`SELECT metadata FROM chat_threads WHERE id = 't'`).Scan(&stored); err != nil || stored != stale {
+				t.Fatalf("written: %s %v", stored, err)
+			}
+			if len(*log) != 0 {
+				t.Fatalf("broadcast: %v", *log)
+			}
+		})
 	}
 }

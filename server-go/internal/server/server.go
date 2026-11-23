@@ -708,6 +708,7 @@ func New(cfg Config) *Server {
 		ths.GoOwned = gen.GoOwned             // B26: GET while a Go turn generates
 		if os.Getenv("ALMA_CT_SHADOW_READS") == "1" {
 			ths.ShadowGet = s.Bridge.Get
+			ths.NodeIdle = func() bool { return s.Bridge.Idle != nil && s.Bridge.Idle() }
 		}
 	}
 	if threadshttp.SlugEnabled() && s.Registry.Enabled(threadshttp.GroupSlug) {

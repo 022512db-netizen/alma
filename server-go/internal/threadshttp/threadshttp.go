@@ -86,6 +86,10 @@ type Service struct {
 	// ShadowGet (contract runs only, ALMA_CT_SHADOW_READS=1) reads Node's
 	// answer to a route, to compare a while-generating read Go served.
 	ShadowGet func(ctx context.Context, path string) (int, []byte, error)
+	// NodeIdle (G19 lazy Node) reports a Node child not started yet: the
+	// shadow compare is skipped then, since asking would start Node for
+	// a check only (G7 part 5). nil = never idle.
+	NodeIdle func() bool
 	// Tasks (B51) is go-bridge(b35) op "list": taskManager's records as
 	// JSON.stringify text. nil = GET agent-crew with runs defers.
 	Tasks func(ctx context.Context) (string, error)

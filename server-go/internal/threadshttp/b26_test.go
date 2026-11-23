@@ -85,9 +85,12 @@ func TestB26GetWhileGenerating(t *testing.T) {
 	if len(got.Val("messages").([]any)) != 2 {
 		t.Fatal("the audit ran on a generating thread")
 	}
-	// A read that would write is still Node's.
-	exec(t, db, `UPDATE chat_threads SET metadata = '{"activePath":["u","a"],"_activePathRebuilt":true}'`)
+	// A read that would write is still Node's (the dangling-entry drop),
+	// but the chronology refresh is Go's since G7 part 5.
+	exec(t, db, `UPDATE chat_threads SET metadata = '{"activePath":["u","a","gone"],"_activePathRebuilt":true,"chronology":`+chron0+`}'`)
 	isDefer(t, reg, "GET", "/api/threads/t", "")
+	exec(t, db, `UPDATE chat_threads SET metadata = '{"activePath":["u","a"],"_activePathRebuilt":true}'`)
+	routetest.Obj(t, reg, "GET", "/api/threads/t", "", 200)
 	// Settled again: the audit is back.
 	exec(t, db, `UPDATE chat_threads SET is_generating = 0, metadata = '{"activePath":["u","a"],"_activePathRebuilt":true,"chronology":`+chron0+`}'`)
 	isDefer(t, reg, "GET", "/api/threads/t", "")

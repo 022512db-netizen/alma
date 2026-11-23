@@ -18373,6 +18373,56 @@ the goldens are byte-identical in go, go-proxy and claim).
   threads and server are clean; tsc 147, none in timeClues.ts (146
   before main moved; the one TS change here is the `.immediate()`).
 
+### G7 part 5: thread reads without Node (2026-11-24, Node f2bf46224)
+
+- **Step 4 (timeClues vitest with native bindings).** On mac1, with
+  pnpm install and `npm rebuild better-sqlite3` (Node ABI, SQLite
+  3.50.2): `electron/references/timeClues.etest.ts` (13) and
+  `teamTimeClues.etest.ts` pass, 2 files and 19 tests, which covers part
+  4's `.immediate()` write. No code change.
+- **Step 2: GET /api/threads/:id refreshes chronology in Go.**
+  getThreadWithMessages' chronology refresh
+  (`updateThread(id, {metadata: {chronology}}, {skipUpdatedAt: true})`,
+  then `thread_updated` with getThreadById) was a defer. Go now runs it
+  itself: refreshChronology re-reads inside one write transaction, and
+  writes only when the re-read still says stale chronology and nothing
+  else. updated_at is kept and key order is kept (or chronology is
+  appended). It then broadcasts thread_updated with the synced row
+  through ThreadSync; a second read writes nothing. Any other defer
+  found in the transaction rolls back and goes to Node. Kill switch
+  ALMA_NODE_GEN_THREAD_REFRESH=1 (OWNER and REGISTRY too).
+- The shadow compare of a GET while generating is skipped while Node is
+  not started (Bridge.Idle): `GET while generating not compared (Node
+  not started)`. A comparison would only wake Node to read the same
+  database.
+- Each defer names its reason (`GET defers to Node (<why>)` under
+  ALMA_GO_LAZY_TRACE or ALMA_GO_BRIDGE_TRACE). deferReason unwraps to
+  errDefer, so the proxy fallback is unchanged.
+- **Lazy-mode tally (55-test TestCt(Turn|GenB2), ALMA_GO_LAZY_NODE=1).**
+  The run is green (0 DISAGREES, 0 VanishGuard, 0 mismatch, 156
+  entries Go's). There is 1 wake, and it is `ws /ws/threads`: the first
+  claimed generate_response still goes to Node for prepare and begin
+  (step 1). After that, Node stays up and the other needs are only
+  counted. The GET defers are generating in Node (67), image parts (6),
+  no activePath array (4) and metadata unreadable (2). "Generating in
+  Node" ends when Go owns the turn's begin. Image parts stay with Node:
+  the extract-and-persist writes gallery files.
+- Still to do in part 5:
+  - step 1, Go-owned prepare and begin (ALMA_NODE_GEN_TURN_BEGIN);
+  - step 3, native bash, ptc, task setup and remote;
+  - the lazy contract that holds a full mockllm turn to 0 wakes.
+- Step 3 note, bash: goNativeBashConfig depends on Node process state
+  that Go does not hold:
+  - getEnhancedEnv is Node's own process.env;
+  - getRunningCliDirectory writes a `cli-<node pid>` wrapper around
+    process.execPath and import.meta.url;
+  - getCommonDevToolDirs probes nvm and fnm;
+  - the shell probe (Git Bash on Windows, getPosixShell);
+  - rtk's binary dir;
+  - secretsService and the channel mapping.
+  Porting it means Go builds the same env from its own environment and
+  writes its own CLI wrapper. That is the next piece after step 1.
+
 ## G13: channel transports in Go (2026-11-22, Node 3afa4c380)
 
 Ported from Node 3afa4c380 (origin/main 1845125e8 when pushed; no channel,
