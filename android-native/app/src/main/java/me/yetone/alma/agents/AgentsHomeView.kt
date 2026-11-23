@@ -98,6 +98,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
     var workingFolded by remember { mutableStateOf(Defaults.bool("agents.workingFolded")) }
     var settledFolded by remember { mutableStateOf(Defaults.bool("agents.settledFolded")) }
     var pinnedFolded by remember { mutableStateOf(Defaults.bool("agents.pinnedFolded")) }
+    val folds = rememberSectionFolds()
     fun groupByWorkspace(on: Boolean) {
         byWorkspace = on
         Defaults.set("agents.groupByWorkspace", on)
@@ -553,12 +554,11 @@ fun AgentsHomeView(workspaceID: String? = null) {
         val pinnedTabs = pins.mapNotNull { snapshot.tab(it) }.filter { it.workspaceID in spaces && later[it.id] == null }
         if (pinnedTabs.isNotEmpty()) {
             item("pinned") {
-                Column(Modifier.animateItem()) {
-                    FoldHeader("Pinned", pinnedTabs.size, pinnedFolded) {
-                        pinnedFolded = !pinnedFolded
-                        Defaults.set("agents.pinnedFolded", pinnedFolded)
+                Column(foldingSection()) {
+                    FoldHeader("Pinned", pinnedTabs.size, folds.looksFolded("pinned", pinnedFolded)) {
+                        folds.toggle("pinned", pinnedFolded) { pinnedFolded = it; Defaults.set("agents.pinnedFolded", it) }
                     }
-                    if (!pinnedFolded) {
+                    if (!pinnedFolded) Column(Modifier.foldingRows(folds, "pinned")) {
                         pinnedTabs.forEachIndexed { i, tab -> key(tab.id) { tabRow(tab, separator = i < pinnedTabs.lastIndex) } }
                     }
                     Spacer(Modifier.height(18.dp))
@@ -573,12 +573,11 @@ fun AgentsHomeView(workspaceID: String? = null) {
         val needsRows = if (editing) emptyList() else AgentAttention.needsYou(snapshot, urgent)
         if (needsRows.isNotEmpty()) {
             item("needs-you") {
-                Column(Modifier.animateItem()) {
-                    FoldHeader("Needs You", needsRows.size, needsYouFolded) {
-                        needsYouFolded = !needsYouFolded
-                        Defaults.set("agents.needsYouFolded", needsYouFolded)
+                Column(foldingSection()) {
+                    FoldHeader("Needs You", needsRows.size, folds.looksFolded("needs-you", needsYouFolded)) {
+                        folds.toggle("needs-you", needsYouFolded) { needsYouFolded = it; Defaults.set("agents.needsYouFolded", it) }
                     }
-                    if (!needsYouFolded) {
+                    if (!needsYouFolded) Column(Modifier.foldingRows(folds, "needs-you")) {
                         needsRows.forEachIndexed { i, (tab, pane) ->
                             key(tab.id) { tabRow(tab, separator = i < needsRows.lastIndex, route = AgentRoute.pane(pane.id)) }
                         }
@@ -594,7 +593,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
                     // A lone workspace is already the title; its chats still get
                     // a label on a phone to part them from the list above.
                     val lone = current(snapshot) != null
-                    HomeSection(header = if (lone) "Chats" else ws.label, modifier = Modifier.animateItem()) {
+                    HomeSection(header = if (lone) "Chats" else ws.label, modifier = foldingSection()) {
                         if (editing && chatSort == AgentSort.Herdr) {
                             // Drag to reorder, in herdr's own order only.
                             AgentReorderRows(tabs, { it.id }, onMove = { from, offset ->
@@ -619,14 +618,13 @@ fun AgentsHomeView(workspaceID: String? = null) {
             // Working, dimmed: nothing to do there yet; then Settled.
             val (working, settled) = AgentAttention.split(snapshot, shown(snapshot), chatSort, urgent, pin, pins.toSet() + later.keys)
             item("working") {
-                Column(Modifier.animateItem()) {
+                Column(foldingSection()) {
                     if (working.isNotEmpty() || starting != null) {
-                        FoldHeader("Working", working.size, workingFolded) {
-                            workingFolded = !workingFolded
-                            Defaults.set("agents.workingFolded", workingFolded)
+                        FoldHeader("Working", working.size, folds.looksFolded("working", workingFolded)) {
+                            folds.toggle("working", workingFolded) { workingFolded = it; Defaults.set("agents.workingFolded", it) }
                         }
                     }
-                    if (!workingFolded) {
+                    if (!workingFolded) Column(Modifier.foldingRows(folds, "working")) {
                         working.forEachIndexed { i, tab ->
                             key(tab.id) {
                                 val r = route(tab)
@@ -645,13 +643,12 @@ fun AgentsHomeView(workspaceID: String? = null) {
                 }
             }
             item("settled") {
-                Column(Modifier.animateItem()) {
+                Column(foldingSection()) {
                     if (settled.isNotEmpty()) {
-                        FoldHeader("Settled", settled.size, settledFolded) {
-                            settledFolded = !settledFolded
-                            Defaults.set("agents.settledFolded", settledFolded)
+                        FoldHeader("Settled", settled.size, folds.looksFolded("settled", settledFolded)) {
+                            folds.toggle("settled", settledFolded) { settledFolded = it; Defaults.set("agents.settledFolded", it) }
                         }
-                        if (!settledFolded) {
+                        if (!settledFolded) Column(Modifier.foldingRows(folds, "settled")) {
                             settled.forEachIndexed { i, tab -> key(tab.id) { tabRow(tab, separator = i < settled.lastIndex) } }
                         }
                         Spacer(Modifier.height(18.dp))
