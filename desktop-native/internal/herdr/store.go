@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -787,8 +788,13 @@ func randHex8() string {
 func (s *Store) startAgent(agent AgentKind, paneID string) {
 	ctx := context.Background()
 	name := string(agent) + "-" + randHex8()
+	params := map[string]any{"name": name, "kind": string(agent), "pane_id": paneID}
+	args := StartArgs(agent)
+	if len(args) > 0 {
+		params["args"] = args
+	}
 	for attempt := 0; ; attempt++ {
-		_, err := s.RPC(ctx, "agent.start", map[string]any{"name": name, "kind": string(agent), "pane_id": paneID})
+		_, err := s.RPC(ctx, "agent.start", params)
 		if err == nil {
 			return
 		}
@@ -802,8 +808,30 @@ func (s *Store) startAgent(agent AgentKind, paneID string) {
 		}
 		break
 	}
-	_, _ = s.RPC(ctx, "pane.send_text", map[string]any{"pane_id": paneID, "text": string(agent)})
+	_, _ = s.RPC(ctx, "pane.send_text", map[string]any{"pane_id": paneID, "text": strings.Join(append([]string{string(agent)}, args...), " ")})
 	_, _ = s.RPC(ctx, "pane.send_keys", map[string]any{"pane_id": paneID, "keys": []string{"enter"}})
+}
+
+var skipPermissions atomic.Bool
+
+// SetSkipPermissions is General → Behavior's "Start Claude Code and Codex
+// without permission prompts" (general.herdrSkipPermissions), read when an
+// agent is started. Discord (tangcuyu): a new agent stopped on its first
+// prompt waiting for an approval nobody was there to give.
+func SetSkipPermissions(on bool) { skipPermissions.Store(on) }
+
+// StartArgs are the extra arguments a new agent of kind starts with.
+func StartArgs(kind AgentKind) []string {
+	if !skipPermissions.Load() {
+		return nil
+	}
+	switch kind {
+	case "claude":
+		return []string{"--dangerously-skip-permissions"}
+	case "codex":
+		return []string{"--dangerously-bypass-approvals-and-sandbox"}
+	}
+	return nil
 }
 
 // RenameTab renames a tab.

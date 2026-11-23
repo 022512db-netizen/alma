@@ -411,6 +411,7 @@ func (a *App) loadSettings(c *api.Client) {
 	w7NormalizeTree(tree) // w7_misc.go: applyDefaultsAndNormalize's fixes
 	a.update(func() {
 		a.settingsTree = tree
+		herdrApplySkipPerms(tree) // herdr_skipperms.go
 		// gb1_analytics.go: analyticsEnabled opt-in/out
 		a.gb1OnSettings(tree)
 		a.asOnSettings(tree) // Appshots: prewarm + restore the hotkey (as_service.go)

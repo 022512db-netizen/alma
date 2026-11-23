@@ -77,6 +77,8 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 			s.toggleRow(c, p, "settings-general-permissions", "security.autoApproveToolRequests",
 				T("settings.general.permissionRequest.autoApprove", "Auto-approve all tool requests"),
 				T("settings.generalShort.autoApprove", "Tools run without asking"), false)
+			s.toggleRow(c, p, "settings-general-herdr-skip-perms", "general.herdrSkipPermissions",
+				T("settings.general.herdrSkipPermissions", "Start Claude Code and Codex without permission prompts"), "", false)
 			s.d1HerdrNotifyRows(c, p) // d1_herdr_notify.go
 			s.toggleRow(c, p, "settings-general-keep-awake", "general.keepAwakeWhileAgentsWork",
 				T("settings.general.keepAwake", "Keep the computer awake while agents work"), "", false) // ux22_awake.go

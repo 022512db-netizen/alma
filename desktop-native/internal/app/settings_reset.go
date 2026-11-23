@@ -52,7 +52,7 @@ var settingsResetPaths = map[string][]string{
 		"general.minimizeToTray", "general.closeToTray", "general.analyticsEnabled", "general.startMinimized",
 		"general.hideDockIcon", "general.dockIconWithWindows", "general.hideTrayIcon", "general.quickChatInjectScreenContext",
 		"general.quickChatClickThroughDefault", "general.herdrNotifications", "general.notificationSound",
-		"general.translateTo", "general.keepAwakeWhileAgentsWork",
+		"general.translateTo", "general.keepAwakeWhileAgentsWork", "general.herdrSkipPermissions",
 	},
 	"ui": {
 		"general.theme", "ui.fontFamily", "ui.fontSize", "ui.density", "ui.sidebarMode",

@@ -712,12 +712,7 @@
             "saving": "Saving skill...",
             "created": "New",
             "updated": "Updated",
-            "viewSkill": "View Skill",
-            "suggestedTitle": "Suggested Skill",
-            "create": "Create Skill",
-            "update": "Update Skill",
-            "preview": "Preview",
-            "hidePreview": "Hide"
+            "viewSkill": "View Skill"
         },
         "herdrChat": {
             "started": "New herdr chat",
@@ -939,7 +934,6 @@
             "quitHoldHint": "Hold ⌘Q or press it twice to quit",
             "hideDockIcon": "Hide Dock icon (menu bar only mode)",
             "hideDockIconDesc": "When enabled, the app icon will be hidden from the Dock and only appear in the menu bar (macOS only)",
-            "dockIconWithWindows": "Show in Dock while a window is open",
             "hideMenuBarIcon": "Hide menu bar icon",
             "hideMenuBarIconDesc": "Removes Alma from the menu bar. The Dock icon and the Quick Chat shortcut still open the app, so this cannot be combined with hiding the Dock icon",
             "hideTrayIcon": "Hide system tray icon",
@@ -1105,8 +1099,6 @@
             "temporary": "Temporary",
             "permanentDesc": "Long-term memory that is unlikely to change (e.g., preferences, personal facts)",
             "temporaryDesc": "Short-term memory that may become outdated (e.g., current projects, ongoing tasks)",
-            "durabilitySwitch": "Click to switch",
-            "updateFailed": "Couldn't update the memory",
             "accessedTimes": "Accessed {{count}} times",
             "fromChat": "From chat",
             "viewMessage": "View message",
@@ -1198,6 +1190,7 @@
         "general": {
             "title": "General",
             "keepAwake": "Keep the computer awake while agents work",
+            "herdrSkipPermissions": "Start Claude Code and Codex without permission prompts",
             "logs": "Logs",
             "openLogFolder": "Open Log Folder",
             "permissionRequest": {
@@ -1465,9 +1458,7 @@
                 "promptPlaceholder": "Prompt sent with the selection, e.g. Explain what this means",
                 "add": "Add button"
             },
-            "hashlineEditLabel": "Hashline edit mode (experimental)",
-            "skillModel": { "title": "Skill Model", "desc": "Picks the skills for each message" },
-            "listUnpickedSkills": { "title": "List unpicked skills by name", "desc": "Lets the AI load a skill auto selection missed" }
+            "hashlineEditLabel": "Hashline edit mode (experimental)"
         },
         "ui": {
             "title": "User Interface",
@@ -2361,8 +2352,7 @@
                 "title": "Auto Skill Extraction",
                 "description": "Automatically extract reusable skills from long conversations",
                 "minToolCalls": "Minimum tool calls to trigger",
-                "minToolCallsHint": "Conversations with fewer tool calls will be skipped",
-                "autoSave": "Save extracted skills without asking"
+                "minToolCallsHint": "Conversations with fewer tool calls will be skipped"
             }
         },
         "cron": {
@@ -3448,7 +3438,6 @@
             "copyId": "Copy thread ID",
             "archive": "Archive",
             "archiveSelected": "Archive Selected",
-            "showInProject": "Show in Project",
             "archiveProject": "Archive All",
             "filterByProject": "Filter by {{name}}",
             "showAllProjects": "Show all projects",
@@ -5858,7 +5847,8 @@
             "uploading": "Uploading {{name}}…",
             "send": "Send",
             "showKeys": "Show keys",
-            "hideKeys": "Hide keys"
+            "hideKeys": "Hide keys",
+            "rightClickToApp": "Send right-clicks to the program"
         },
         "subagent": {
             "title": "Subagent",

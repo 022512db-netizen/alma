@@ -679,12 +679,7 @@
             "saving": "スキルを保存中...",
             "created": "新規",
             "updated": "更新",
-            "viewSkill": "スキルを表示",
-            "suggestedTitle": "スキルの提案",
-            "create": "スキルを作成",
-            "update": "スキルを更新",
-            "preview": "プレビュー",
-            "hidePreview": "閉じる"
+            "viewSkill": "スキルを表示"
         },
         "herdrChat": {
             "started": "新しい herdr チャット",
@@ -913,7 +908,6 @@
             "quitHoldHint": "⌘Q を長押しするか 2 回押して終了",
             "hideDockIcon": "Dockアイコンを非表示（メニューバーのみモード）",
             "hideDockIconDesc": "有効にすると、アプリアイコンがDockから非表示になり、メニューバーにのみ表示されます（macOSのみ）",
-            "dockIconWithWindows": "ウィンドウを開いている間は Dock に表示",
             "hideMenuBarIcon": "メニューバーアイコンを非表示",
             "hideMenuBarIconDesc": "メニューバーから Alma を取り除きます。Dock アイコンとクイックチャットのショートカットからは引き続き開けるため、Dock アイコンの非表示とは併用できません",
             "hideTrayIcon": "システムトレイアイコンを非表示",
@@ -1074,8 +1068,6 @@
             "temporary": "一時",
             "permanentDesc": "変わりにくい長期記憶（好み、個人情報など）",
             "temporaryDesc": "古くなる可能性のある短期記憶（現在のプロジェクト、進行中のタスクなど）",
-            "durabilitySwitch": "クリックで切り替え",
-            "updateFailed": "メモリーを更新できませんでした",
             "accessedTimes": "{{count}}回アクセス",
             "fromChat": "チャットから",
             "viewMessage": "メッセージを見る",
@@ -1167,6 +1159,7 @@
         "general": {
             "title": "一般",
             "keepAwake": "エージェントの作業中はコンピュータをスリープさせない",
+            "herdrSkipPermissions": "Claude Code と Codex を権限確認なしで起動",
             "logs": "ログ",
             "openLogFolder": "ログフォルダを開く",
             "permissionRequest": {
@@ -1362,9 +1355,7 @@
                 "promptPlaceholder": "選択内容と一緒に送るプロンプト（例：この部分の意味を説明して）",
                 "add": "ボタンを追加"
             },
-            "hashlineEditLabel": "Hashline 編集モード（実験的）",
-            "skillModel": { "title": "スキルモデル", "desc": "メッセージごとにスキルを選びます" },
-            "listUnpickedSkills": { "title": "選ばれなかったスキルも名前で示す", "desc": "自動選択が漏らしたスキルを AI が名前で使えます" }
+            "hashlineEditLabel": "Hashline 編集モード（実験的）"
         },
         "ui": {
             "title": "ユーザーインターフェース",
@@ -2250,8 +2241,7 @@
                 "title": "自動スキル抽出",
                 "description": "長い会話から再利用可能なスキルを自動的に抽出",
                 "minToolCalls": "最小ツール呼び出し回数",
-                "minToolCallsHint": "ツール呼び出しがこの数未満の会話はスキップされます",
-                "autoSave": "確認せずに抽出したスキルを保存"
+                "minToolCallsHint": "ツール呼び出しがこの数未満の会話はスキップされます"
             }
         },
         "cron": {
@@ -3339,7 +3329,6 @@
             "copyId": "スレッド ID をコピー",
             "archive": "アーカイブ",
             "archiveSelected": "選択をアーカイブ",
-            "showInProject": "プロジェクトで表示",
             "archiveProject": "すべてアーカイブ",
             "filterByProject": "{{name}} で絞り込む",
             "showAllProjects": "すべてのプロジェクトを表示",
@@ -5725,7 +5714,8 @@
             "uploading": "{{name}} をアップロード中…",
             "send": "送信",
             "showKeys": "キーを表示",
-            "hideKeys": "キーを隠す"
+            "hideKeys": "キーを隠す",
+            "rightClickToApp": "右クリックをプログラムに送る"
         },
         "subagent": {
             "title": "サブエージェント",

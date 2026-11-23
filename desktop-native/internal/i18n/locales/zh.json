@@ -710,12 +710,7 @@
             "saving": "正在保存技能...",
             "created": "新建",
             "updated": "更新",
-            "viewSkill": "查看技能",
-            "suggestedTitle": "建议提取技能",
-            "create": "创建技能",
-            "update": "更新技能",
-            "preview": "预览",
-            "hidePreview": "收起"
+            "viewSkill": "查看技能"
         },
         "herdrChat": {
             "started": "新的 herdr 对话",
@@ -937,7 +932,6 @@
             "quitHoldHint": "按住 ⌘Q 或连按两次退出",
             "hideDockIcon": "隐藏 Dock 图标（仅菜单栏模式）",
             "hideDockIconDesc": "启用后，应用图标将从 Dock 中隐藏，仅显示在菜单栏中（仅限 macOS）",
-            "dockIconWithWindows": "窗口打开时在 Dock 中显示",
             "hideMenuBarIcon": "隐藏菜单栏图标",
             "hideMenuBarIconDesc": "从菜单栏移除 Alma。仍可通过 Dock 图标和快速对话快捷键打开应用，因此不能与隐藏 Dock 图标同时启用",
             "hideTrayIcon": "隐藏系统托盘图标",
@@ -1103,8 +1097,6 @@
             "temporary": "临时",
             "permanentDesc": "不太可能改变的长期记忆（如偏好、个人信息）",
             "temporaryDesc": "可能过期的短期记忆（如当前项目、进行中的任务）",
-            "durabilitySwitch": "点击切换",
-            "updateFailed": "记忆更新失败",
             "accessedTimes": "已访问 {{count}} 次",
             "fromChat": "来自对话",
             "viewMessage": "查看消息",
@@ -1196,6 +1188,7 @@
         "general": {
             "title": "通用",
             "keepAwake": "智能体工作时保持电脑唤醒",
+            "herdrSkipPermissions": "新开 Claude Code 和 Codex 时跳过权限确认",
             "logs": "日志",
             "openLogFolder": "打开日志文件夹",
             "permissionRequest": {
@@ -1463,9 +1456,7 @@
                 "promptPlaceholder": "随选中内容一起发出的提示语，如：解释一下这段是什么意思",
                 "add": "添加按钮"
             },
-            "hashlineEditLabel": "Hashline 编辑模式（实验性）",
-            "skillModel": { "title": "技能模型", "desc": "为每条消息挑选技能" },
-            "listUnpickedSkills": { "title": "列出未选中技能的名字", "desc": "自动选择漏掉的技能，AI 仍能按名字调用" }
+            "hashlineEditLabel": "Hashline 编辑模式（实验性）"
         },
         "ui": {
             "title": "用户界面",
@@ -2359,8 +2350,7 @@
                 "title": "自动技能提取",
                 "description": "从长对话中自动提取可复用的技能",
                 "minToolCalls": "最少工具调用次数",
-                "minToolCallsHint": "工具调用次数低于此值的对话将被跳过",
-                "autoSave": "提取后直接保存，不再询问"
+                "minToolCallsHint": "工具调用次数低于此值的对话将被跳过"
             }
         },
         "cron": {
@@ -3446,7 +3436,6 @@
             "copyId": "复制会话 ID",
             "archive": "归档",
             "archiveSelected": "归档所选",
-            "showInProject": "在项目中显示",
             "archiveProject": "全部归档",
             "filterByProject": "只看 {{name}}",
             "showAllProjects": "显示所有项目",
@@ -5841,7 +5830,8 @@
             "uploading": "正在上传 {{name}}…",
             "send": "发送",
             "showKeys": "显示按键",
-            "hideKeys": "隐藏按键"
+            "hideKeys": "隐藏按键",
+            "rightClickToApp": "右键发送给程序"
         },
         "subagent": {
             "title": "子 Agent",
