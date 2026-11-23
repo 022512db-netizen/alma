@@ -331,6 +331,19 @@ type sender struct {
 
 func errorf(format string, a ...any) error { return fmt.Errorf(format, a...) }
 
+// RejectedError is LarkApiRejectedError: the API answered and refused
+// (ok:false or a non-zero code), so nothing was delivered.
+type RejectedError struct{ err error }
+
+func (e *RejectedError) Error() string { return e.err.Error() }
+
+// APIResult is FeishuBot.parseApiResult (G20b: the brain's sends).
+func APIResult(res Result, label string) (any, error) { return result(res, label) }
+
+// SplitText is FeishuBot.splitTextForSend (ok=false: a cut would split a
+// surrogate pair, and the send is Node's).
+func SplitText(text string) ([]string, bool) { return splitText(text) }
+
 // result is parseApiResult: the response's data (or the whole response).
 func result(res Result, label string) (any, error) {
 	parsed := ParseJSON(res.Stdout)
@@ -339,10 +352,10 @@ func result(res Result, label string) (any, error) {
 	}
 	if o, ok := jsonx.AsObject(parsed); ok {
 		if o.Val("ok") == false {
-			return nil, errorf("lark-cli %s failed: %s", label, jsonx.MarshalString(o.Val("error")))
+			return nil, &RejectedError{errorf("lark-cli %s failed: %s", label, jsonx.MarshalString(o.Val("error")))}
 		}
 		if n, ok := o.Val("code").(float64); ok && n != 0 {
-			return nil, errorf("lark-cli %s API error %s: %s", label, jsonx.ToString(n), jsonx.ToString(o.Val("msg")))
+			return nil, &RejectedError{errorf("lark-cli %s API error %s: %s", label, jsonx.ToString(n), jsonx.ToString(o.Val("msg")))}
 		}
 	}
 	if res.Code != 0 {

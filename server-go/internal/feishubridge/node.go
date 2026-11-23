@@ -43,6 +43,9 @@ func (b *Bot) botCall(method string, args ...any) (any, error) {
 // sendMessage is FeishuBot.sendMessage(chatId, text, replyTo?, inTopic?):
 // the sent message's id ("" for none). It never throws in Node.
 func (b *Bot) sendMessage(chatID, text, replyTo string, inTopic bool) string {
+	if id, _, ok := b.goSend(chatID, text, replyTo, inTopic); ok {
+		return id
+	}
 	args := []any{chatID, text}
 	if replyTo != "" || inTopic {
 		args = append(args, optStr(replyTo), inTopic)
@@ -58,6 +61,9 @@ func (b *Bot) sendMessage(chatID, text, replyTo string, inTopic bool) string {
 // went — 'sent', 'failed' (a definite rejection before any chunk landed) or
 // 'unknown'.
 func (b *Bot) sendMessageWithOutcome(chatID, text, replyTo string, inTopic bool) (string, error) {
+	if _, delivery, ok := b.goSend(chatID, text, replyTo, inTopic); ok {
+		return delivery, nil
+	}
 	args := []any{chatID, text}
 	if replyTo != "" || inTopic {
 		args = append(args, optStr(replyTo), inTopic)

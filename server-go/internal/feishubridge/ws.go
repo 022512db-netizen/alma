@@ -26,6 +26,12 @@ type Bot struct {
 	wsMu   sync.Mutex
 	wsOpen bool
 	wsOut  chan []byte
+
+	// G20b: the bot's lark-cli profile (its manager's profileArgs(), sent
+	// with 'start') and the brand's group ledger (nil: Node's).
+	profile      []string
+	profileKnown bool
+	ledger       *ledger
 }
 
 func newBot(s *Service, id, platform string) *Bot {
@@ -57,7 +63,7 @@ func (b *Bot) stop() {
 	for _, g := range gens {
 		g.stopTimers()
 		if mid, rid := b.takeTypingReaction(g); rid != "" {
-			_, _ = b.botCall("removeReaction", mid, rid)
+			b.removeReaction(mid, rid)
 		}
 	}
 	b.cancel()

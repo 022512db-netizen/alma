@@ -182,15 +182,31 @@ export class FeishuBridge {
     private async startGoBrain(): Promise<void> {
         const id = goFeishuBrain.register(this);
         this.goBrainId = id;
+        // A message is posted once the bot's ledger writes before it have
+        // landed (Go reads the history the message's turn input quotes).
         const forward = (body: Record<string, unknown>) => {
-            void goFeishuBrain.post({ ...body, id }).catch(err => this.log(`[FeishuBridge] Go brain ${String(body.op)} failed:`, err));
+            void Promise.resolve(this.bot?.ledgerFence())
+                .then(() => goFeishuBrain.post({ ...body, id }))
+                .catch(err => this.log(`[FeishuBridge] Go brain ${String(body.op)} failed:`, err));
         };
+        // go-bridge(fs ledger): Go answers whether it keeps the group ledger;
+        // the profile lets it run the bot's own sends (feishubridge/sends.go).
+        const started = (await goFeishuBrain.post({
+            op: 'start',
+            id,
+            platform: this.platform,
+            profileArgs: getLarkCliManager(this.platform).profileArgs(),
+        })) as { ledger?: boolean } | null;
+        const goLedger = started?.ledger
+            ? (call: string, args: Record<string, unknown>) =>
+                  goFeishuBrain.post({ op: 'ledger', id, call, ...args }).then(r => (r as { result?: unknown } | null)?.result)
+            : undefined;
         this.bot = new FeishuBot(this.settings, {
             onMessage: (chatId, userId, text, username, messageId, imagePaths, isGroup, replyToMessageId, topicId) =>
                 forward({ op: 'message', chatId, userId, text, username, messageId, imagePaths, isGroup, replyToMessageId, topicId }),
             onCommand: (chatId, userId, command, args) => forward({ op: 'command', chatId, userId, command, args }),
+            goLedger,
         });
-        await goFeishuBrain.post({ op: 'start', id, platform: this.platform });
         await this.bot.start();
         this.startHealthCheck();
         console.log('[FeishuBridge] Started (brain in Go)');
@@ -289,8 +305,8 @@ export class FeishuBridge {
         return this.bot?.sendMessage(chatId, text) ?? null;
     }
 
-    getGroupChatStatus() {
-        return this.bot?.getGroupChatStatus() ?? [];
+    async getGroupChatStatus() {
+        return (await this.bot?.getGroupChatStatus()) ?? [];
     }
 
     clearGroupSkipped(chatId: string): void {
@@ -612,7 +628,7 @@ export class FeishuBridge {
     ): Promise<{ parts: Array<Record<string, unknown>>; ephemeralContext: string }> {
         // If the user is replying to a previous message, include the replied content in prompt.
         if (replyToMessageId && this.bot) {
-            const recent = this.bot.getRecentGroupMessages(channelId, 50);
+            const recent = await this.bot.getRecentGroupMessages(channelId, 50);
             const replied = [...recent].reverse().find(m => m.messageId === replyToMessageId);
             if (replied?.text) {
                 text = `（你回复了：${replied.text}）\n${text}`;
@@ -651,7 +667,7 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
         // 注入群聊历史
         let groupChatContext = '';
         if (this.bot) {
-            const recentMsgs = this.bot.getRecentGroupMessages(channelId, 30);
+            const recentMsgs = await this.bot.getRecentGroupMessages(channelId, 30);
             if (recentMsgs.length > 0) {
                 const lines = recentMsgs.map(m => {
                     const ts = new Date(m.timestamp).toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' });

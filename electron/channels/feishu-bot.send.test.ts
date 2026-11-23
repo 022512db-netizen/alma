@@ -42,3 +42,52 @@ describe('FeishuBot.sendMessageWithOutcome', () => {
         expect(outcome).toEqual({ messageId: 'om_1', delivery: 'unknown' });
     });
 });
+
+// go-bridge(fs ledger): with Go keeping the group ledger, the bot's writes
+// and reads go through it, in order, and nothing is kept or saved here.
+describe('FeishuBot with the Go ledger', () => {
+    function goBot(api: ReturnType<typeof vi.fn>, ledger: ReturnType<typeof vi.fn>) {
+        const bot = Object.create(FeishuBot.prototype) as FeishuBot;
+        Object.assign(bot, {
+            api,
+            log: vi.fn(),
+            logTag: '[FeishuBot]',
+            saveState: vi.fn(),
+            groupHistory: new Map(),
+            lastBotReplyTime: new Map(),
+            skippedMessages: new Map([['oc_s', [{ from: 'x', text: 'y', isBot: false, timestamp: 1 }]]]),
+            goLedger: ledger,
+            ledgerChain: Promise.resolve(),
+        });
+        return bot;
+    }
+
+    it('books a send and a history line in Go, and reads the view back', async () => {
+        const calls: string[] = [];
+        const ledger = vi.fn(async (call: string, args: Record<string, unknown>) => {
+            calls.push(`${call} ${JSON.stringify(args)}`);
+            if (call === 'view') return { history: [['oc_1', [{ from: 'Alma', text: 'hi', isBot: true, timestamp: 5 }]]], lastBotReply: [['oc_1', 5]] };
+            return true;
+        });
+        const bot = goBot(
+            vi.fn(async () => ({ message_id: 'om_1' })),
+            ledger
+        );
+        expect(await bot.sendMessageWithOutcome('oc_1', 'x'.repeat(300))).toEqual({ messageId: 'om_1', delivery: 'sent' });
+        bot.addToGroupHistory('oc_1', 'u', 'y'.repeat(600), false, undefined, 'ou_1', 'om_in');
+        expect((await bot.getRecentGroupMessages('oc_1', 5)).map(m => m.text)).toEqual(['hi']);
+        const status = await bot.getGroupChatStatus();
+        expect(status.map(s => [s.chatId, s.skippedCount, s.lastBotReply])).toEqual([
+            ['oc_1', 0, 5],
+            ['oc_s', 1, null],
+        ]);
+        expect(calls).toEqual([
+            `reply ${JSON.stringify({ chatId: 'oc_1', text: 'x'.repeat(200), messageId: 'om_1' })}`,
+            `add ${JSON.stringify({ chatId: 'oc_1', from: 'u', text: 'y'.repeat(500), isBot: false, messageId: 'om_in', userId: 'ou_1' })}`,
+            `view ${JSON.stringify({ chatId: 'oc_1' })}`,
+            'view {}',
+        ]);
+        expect((bot as unknown as { saveState: ReturnType<typeof vi.fn> }).saveState).not.toHaveBeenCalled();
+        expect((bot as unknown as { groupHistory: Map<string, unknown> }).groupHistory.size).toBe(0);
+    });
+});

@@ -29,14 +29,16 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/feishu"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
 // Path is where Node's FeishuBridge hands the brain its bot's input
 // (X-Alma-Go-Secret):
 //
-//	{op:'start', id, platform} → {ok}
+//	{op:'start', id, platform, profileArgs} → {ok, ledger}
 //	{op:'stop', id}            → {ok}
+//	{op:'ledger', id, call, …} → {result} (ledger.go)
 //	{op:'message', id, chatId, userId, text, username, messageId, imagePaths, isGroup, replyToMessageId, topicId}
 //	{op:'command', id, chatId, userId, command, args}
 const Path = "/__alma_go/feishu-brain"
@@ -62,6 +64,10 @@ type Config struct {
 	Logf  func(format string, args ...any)
 	// G20: the default workspace's path (DataDir/workspaces/default).
 	DataDir string
+	// G20b: lark-cli, shared with the /api/feishu routes (nil: the sends
+	// stay Node's), and the ledger file by brand (nil: statePath).
+	CLI       *feishu.CLI
+	StatePath func(brand string) string
 }
 
 // Service holds the bots Node has handed over, by id.
@@ -69,13 +75,31 @@ type Service struct {
 	cfg  Config
 	mu   sync.Mutex
 	bots map[string]*Bot
+	// ledgers are the group ledgers by brand (ledger.go), loaded once.
+	ledgers map[string]*ledger
+}
+
+// ledgerFor is the brand's group ledger, loaded on first use.
+func (s *Service) ledgerFor(platform string) *ledger {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	l := s.ledgers[platform]
+	if l == nil {
+		path := statePath(platform)
+		if s.cfg.StatePath != nil {
+			path = s.cfg.StatePath(platform)
+		}
+		l = newLedger(path, s.cfg.Logf)
+		s.ledgers[platform] = l
+	}
+	return l
 }
 
 func New(cfg Config) *Service {
 	if cfg.Logf == nil {
 		cfg.Logf = log.Printf
 	}
-	return &Service{cfg: cfg, bots: map[string]*Bot{}}
+	return &Service{cfg: cfg, bots: map[string]*Bot{}, ledgers: map[string]*ledger{}}
 }
 
 func (s *Service) bot(id string) *Bot {
@@ -102,6 +126,15 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 	switch op {
 	case "start":
 		b := newBot(s, id, str(body.Val("platform")))
+		if args, ok := body.Val("profileArgs").([]any); ok {
+			b.profile, b.profileKnown = []string{}, true
+			for _, a := range args {
+				b.profile = append(b.profile, jsonx.ToString(a))
+			}
+		}
+		if inGo(EnvNodeLedger) {
+			b.ledger = s.ledgerFor(b.platform)
+		}
 		s.mu.Lock()
 		old := s.bots[id]
 		s.bots[id] = b
@@ -110,6 +143,18 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 			old.stop()
 		}
 		b.start()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(jsonx.Marshal(obj("ok", true, "ledger", b.ledger != nil)))
+		return
+	case "ledger":
+		b := s.bot(id)
+		if b == nil || b.ledger == nil {
+			http.Error(w, `{"error":"no such bot"}`, http.StatusGone)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(jsonx.Marshal(obj("result", b.ledger.op(body))))
+		return
 	case "stop":
 		s.mu.Lock()
 		b := s.bots[id]
@@ -165,6 +210,15 @@ func (s *Service) Close() {
 	s.mu.Unlock()
 	for _, b := range bots {
 		b.stop()
+	}
+	s.mu.Lock()
+	var ls []*ledger
+	for _, l := range s.ledgers {
+		ls = append(ls, l)
+	}
+	s.mu.Unlock()
+	for _, l := range ls {
+		l.flush()
 	}
 }
 

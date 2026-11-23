@@ -66,7 +66,7 @@ func (b *Bot) takeTypingReaction(g *gen) (string, string) {
 // comes off, without waiting.
 func (b *Bot) clearTypingReaction(g *gen) {
 	if mid, rid := b.takeTypingReaction(g); rid != "" {
-		go func() { _, _ = b.botCall("removeReaction", mid, rid) }()
+		go b.removeReaction(mid, rid)
 	}
 }
 
@@ -218,9 +218,8 @@ func (b *Bot) turn(m inboundMessage) error {
 	// back once the reply is sent (or the turn fails).
 	if m.userMessageID != "" {
 		go func() {
-			v, err := b.botCall("addReaction", m.userMessageID, "Typing")
-			rid := str(v)
-			if err != nil || rid == "" {
+			rid := b.addReaction(m.userMessageID, "Typing")
+			if rid == "" {
 				return
 			}
 			b.mu.Lock()
@@ -232,7 +231,7 @@ func (b *Bot) turn(m inboundMessage) error {
 			}
 			b.mu.Unlock()
 			// The turn finished before the reaction landed.
-			_, _ = b.botCall("removeReaction", m.userMessageID, rid)
+			b.removeReaction(m.userMessageID, rid)
 		}()
 	}
 
@@ -259,11 +258,8 @@ func (b *Bot) turn(m inboundMessage) error {
 		return nil
 	}
 	// The quoted reply, the system hint, the group history, the sender's
-	// profile and the images are Node's (the bot holds the history).
-	in, err := b.call("turn-input", obj(
-		"chatId", m.chatID, "userId", m.userID, "text", text, "username", optStr(m.username),
-		"imagePaths", m.imagePaths, "isGroup", isGroupChat, "replyToMessageId", optStr(m.replyToMessageID),
-	))
+	// profile and the images (turninput.go; Node's while the history is).
+	in, err := b.turnInput(m, text, isGroupChat)
 	if err != nil {
 		return err
 	}

@@ -39712,8 +39712,8 @@ ${result.logs}
             this.heartbeatService.setGetGroupStatus(async () => {
                 const telegramGroups = ((await this.messageBridge?.getGroupChatStatus()) ?? []).map(g => ({ ...g, platform: 'telegram' as const }));
                 const discordGroups = this.discordBridge?.getGroupChatStatus() ?? [];
-                const feishuGroups = this.feishuBridge?.getGroupChatStatus() ?? [];
-                const larkGroups = this.larkBridge?.getGroupChatStatus() ?? [];
+                const feishuGroups = (await this.feishuBridge?.getGroupChatStatus()) ?? [];
+                const larkGroups = (await this.larkBridge?.getGroupChatStatus()) ?? [];
                 return [...telegramGroups, ...discordGroups, ...feishuGroups, ...larkGroups];
             });
             this.heartbeatService.setClearGroupSkipped((chatId: number | string) => {

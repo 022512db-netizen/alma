@@ -1135,7 +1135,8 @@ func New(cfg Config) *Server {
 	// B95: the /api/feishu/* (lark-cli) and /api/weixin/* (QR login) routes;
 	// Node keeps the live bots (feishu-bridge.ts, weixin-bridge.ts).
 	nodeUp := func() bool { return s.Child.Addr() != "" }
-	feishu.New(s.DB, s.Bridge.Feishu, nodeUp, &feishu.CLI{}).Register(r)
+	larkCLI := &feishu.CLI{} // shared with the brain's sends (G20b)
+	feishu.New(s.DB, s.Bridge.Feishu, nodeUp, larkCLI).Register(r)
 	// The Feishu / Lark bot's brain (FeishuBridge) runs here unless
 	// ALMA_NODE_FEISHU=1; Node keeps the lark-cli transport
 	// (internal/feishubridge; ownership is fixed at startup by the child env).
@@ -1147,6 +1148,7 @@ func New(cfg Config) *Server {
 			WSURL:    func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
 			Logf:     log.Printf,
 			DataDir:  s.cfg.DataDir, // G20: the default workspace's path
+			CLI:      larkCLI,       // G20b: the text sends and reactions
 		})
 	}
 	// The WeChat bot's brain (WeixinBridge) runs here unless

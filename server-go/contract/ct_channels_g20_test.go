@@ -396,6 +396,9 @@ func TestCtFeishuG20(t *testing.T) {
 		{`"event consume") exec sleep 120 ;;`, `"event consume") touch "$D/events"; exec tail -n 0 -f "$D/events" ;;
 "api DELETE") echo '{"code":0,"data":{}}' ;;`},
 		{`echo "$(pwd)|$*" >> "$D/log"`, `printf '%s|%s\n' "$(pwd)" "$*" >> "$D/log"`},
+		// G20b: the fourth message replies to the bot's group answer (om_2).
+		{`	*/bot/v3/info)`, `	*/om_g20in4) printf '%s\n' '{"code":0,"data":{"items":[{"message_id":"om_g20in4","chat_id":"oc_g20grp","msg_type":"text","body":{"content":"{\"text\":\"alma, about that ctg20-fsquote\"}"},"sender":{"id":"ou_owner","sender_type":"user"},"parent_id":"om_2"}]}}' ;;
+	*/bot/v3/info)`},
 	} {
 		if !strings.Contains(s, r[0]) {
 			t.Fatalf("fake lark-cli: no %q to patch", r[0])
@@ -421,10 +424,19 @@ func TestCtFeishuG20(t *testing.T) {
 	}
 	clearGroups()
 	t.Cleanup(clearGroups)
+	// G20b: the sender's people profile, matched by feishu_id.
+	people := filepath.Join(home, ".config", "alma", "people")
+	profile := filepath.Join(people, "Ctg20 Owner.md")
+	if err := os.MkdirAll(people, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(profile, []byte("feishu_id: ou_owner\nnote: the G20 owner profile\n"), 0o644)
+	t.Cleanup(func() { os.Remove(profile) })
 
 	body := func(r *mockllm.Request) string { return string(r.Body) }
 	llm.On(func(r *mockllm.Request) bool { return strings.Contains(body(r), "single emoji reaction") }, mockllm.Reply{Text: "none"})
 	llm.On(func(r *mockllm.Request) bool { return strings.Contains(body(r), `Reply with ONLY \"YES\" or \"NO\"`) }, mockllm.Reply{Text: "NO"})
+	llm.On(mockllm.MatchUserText("ctg20-fsquote"), mockllm.Reply{Text: "Quoted answer."})
 	llm.On(mockllm.MatchUserText("ctg20-fs2"), mockllm.Reply{Text: "Second DM answer."})
 	llm.On(mockllm.MatchUserText("ctg20-fsgroup"), mockllm.Reply{Text: "Group answer from the mock."})
 	llm.On(mockllm.MatchUserText("ctg20-fs1"), mockllm.Reply{Text: "First DM answer,\nover two lines."})
@@ -451,7 +463,7 @@ func TestCtFeishuG20(t *testing.T) {
 	}
 
 	inGo := os.Getenv("ALMA_CT_SERVER") != "node"
-	for _, e := range []string{"ALMA_NODE_FEISHU", "ALMA_NODE_CHANNEL_FEISHU", "ALMA_NODE_GEN_OWNER", "ALMA_NODE_GEN_REGISTRY", "ALMA_NODE_FS_THREADS", "ALMA_NODE_FS_LOG"} {
+	for _, e := range []string{"ALMA_NODE_FEISHU", "ALMA_NODE_CHANNEL_FEISHU", "ALMA_NODE_GEN_OWNER", "ALMA_NODE_GEN_REGISTRY", "ALMA_NODE_FS_THREADS", "ALMA_NODE_FS_LOG", "ALMA_NODE_FS_LEDGER", "ALMA_NODE_FS_SEND", "ALMA_NODE_FS_INPUT"} {
 		if os.Getenv(e) == "1" {
 			inGo = false
 		}
@@ -463,7 +475,17 @@ func TestCtFeishuG20(t *testing.T) {
 	if os.Getenv("ALMA_NODE_FS_LOG") == "1" {
 		back = append(back, "inbound", "chat-log", "tool-result-files")
 	}
-	keep := map[string]bool{"bot": true, "turn-input": true}
+	// G20b: the ledger keeps the sends and the turn input (both need it).
+	if os.Getenv("ALMA_NODE_FS_LEDGER") == "1" {
+		back = append(back, "bot", "turn-input")
+	}
+	if os.Getenv("ALMA_NODE_FS_SEND") == "1" {
+		back = append(back, "bot")
+	}
+	if os.Getenv("ALMA_NODE_FS_INPUT") == "1" {
+		back = append(back, "turn-input")
+	}
+	keep := map[string]bool{}
 
 	dataRe := regexp.MustCompile(` --data (\{.*\})$`)
 	pathRe := regexp.MustCompile(`api POST (\S+)`)
@@ -499,8 +521,19 @@ func TestCtFeishuG20(t *testing.T) {
 		if n := sends() - before; n != want {
 			t.Errorf("%s: %d sends, want %d", label, n, want)
 		}
+		var reactions []string
 		for _, l := range all[seen:] {
 			_, args, _ := strings.Cut(l, "|")
+			if strings.Contains(args, "/reactions") {
+				f := strings.Fields(args)
+				for i := range f {
+					if f[i] == "api" && i+2 < len(f) {
+						reactions = append(reactions, strings.TrimSpace(fmt.Sprintf("%s reaction %s %s %s", label, f[i+1], f[i+2], dataRe.FindString(args))))
+						break
+					}
+				}
+				continue
+			}
 			if !isSend(args) {
 				continue
 			}
@@ -522,6 +555,8 @@ func TestCtFeishuG20(t *testing.T) {
 			}
 			lines = append(lines, fmt.Sprintf("%s > %s to=%q type=%s %q", label, p, d.ReceiveID, d.MsgType, ct.Text))
 		}
+		sort.Strings(reactions)
+		lines = append(lines, reactions...)
 		seen = len(all)
 		g20Bridge(t, label, "feishu-rt", ops, keep, inGo, back)
 		lines = append(lines, g20Threads(t, c, label, known, norm)...)
@@ -544,11 +579,65 @@ func TestCtFeishuG20(t *testing.T) {
 	step("group", "oc_g20grp", "group", "alma, answer ctg20-fsgroup please", 1)
 	ctPatchSettingsUndo(t, c, map[string]any{"general": map[string]any{"defaultWorkspaceId": w2ID}})
 	step("dm2", "oc_g20dm", "p2p", "again ctg20-fs2", 1)
+	step("quote", "oc_g20grp", "group", "alma, about that ctg20-fsquote", 1)
 
 	lines = append(lines, g20ChatLog(home, "feishu_oc_g20dm", norm)...)
 	lines = append(lines, g20ChatLog(home, "feishu_oc_g20grp", norm)...)
 
+	// G20b: each turn's context (the platform hint, the chat history, the
+	// sender's profile) and its user text (the quoted reply).
+	clock := regexp.MustCompile(`\[(\d\d:\d\d|24:\d\d)\] `)
+	countRe := regexp.MustCompile(`You know \d+ people`)
+	osRe := regexp.MustCompile(`user's (macOS|Linux|Windows) computer`)
+	reqs := llm.Requests()
+	for _, k := range []string{"ctg20-fs1", "ctg20-fsgroup", "ctg20-fs2", "ctg20-fsquote"} {
+		found := false
+		for _, r := range reqs {
+			if !r.Stream || !strings.Contains(string(r.Body), k) {
+				continue
+			}
+			ctx, ok := tgBetween(r, "[System: The user is chatting via ", "\x00")
+			if !ok {
+				continue
+			}
+			found = true
+			// The send time the generation stamps on the turn is not the bridge's.
+			if i := strings.Index(ctx, "\n\n[Message sent-at: "); i >= 0 {
+				ctx = ctx[:i]
+			}
+			ctx = osRe.ReplaceAllString(countRe.ReplaceAllString(clock.ReplaceAllString(ctx, "[hh:mm] "), "You know <n> people"), "user's <os> computer")
+			if k != "ctg20-fs1" {
+				// The hint's fixed text once; then what follows the selfie rules.
+				if i := strings.Index(ctx, "\nSELFIE RULES: "); i >= 0 {
+					ctx = ctx[i+1:]
+				}
+			}
+			for _, l := range strings.Split(norm(ctx), "\n") {
+				lines = append(lines, "context "+k+" | "+l)
+			}
+			if u, ok := tgBetween(r, "（你回复了：", "\x00"); ok {
+				for _, l := range strings.Split(norm(u), "\n") {
+					lines = append(lines, "user "+k+" | "+l)
+				}
+			}
+			break
+		}
+		if !found {
+			t.Errorf("%s: no turn context in the model requests", k)
+		}
+	}
+
 	c.put("/api/settings", map[string]any{"feishu": map[string]any{"enabled": false}}).Want(200)
-	time.Sleep(1500 * time.Millisecond)
+	// The group ledger's state file, saved 2 s after the last change.
+	time.Sleep(3000 * time.Millisecond)
+	if st, err := os.ReadFile(filepath.Join(groups, "feishu-state.json")); err != nil {
+		t.Errorf("feishu-state.json: %v", err)
+	} else {
+		numRe := regexp.MustCompile(`("(?:timestamp|oc_g20\w+)": )\d+`)
+		atRe := regexp.MustCompile(`"savedAt": "[^"]*"`)
+		for _, l := range strings.Split(string(st), "\n") {
+			lines = append(lines, "state | "+atRe.ReplaceAllString(numRe.ReplaceAllString(l, "${1}<ms>"), `"savedAt": "<iso>"`))
+		}
+	}
 	g20Golden(t, lines, "feishu-g20.golden.txt")
 }

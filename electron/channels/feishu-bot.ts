@@ -151,6 +151,8 @@ export class FeishuBot {
                 topicId?: string
             ) => void;
             onCommand: (chatId: string, userId: string, command: string, args: string) => void;
+            /** go-bridge(fs ledger): Go keeps groupHistory, lastBotReplyTime and <brand>-state.json (feishubridge/ledger.go). */
+            goLedger?: (call: string, args: Record<string, unknown>) => Promise<unknown>;
         }
     ) {
         this.brand = settings.brand === 'lark' ? 'lark' : 'feishu';
@@ -160,7 +162,48 @@ export class FeishuBot {
         this.stateFile = path.join(os.homedir(), '.config', 'alma', 'groups', `${this.brand}-state.json`);
         this.onMessage = opts.onMessage;
         this.onCommand = opts.onCommand;
-        this.loadState();
+        this.goLedger = opts.goLedger;
+        // go-bridge(fs ledger): Go loads and saves the state file itself.
+        if (!this.goLedger) this.loadState();
+    }
+
+    /**
+     * go-bridge(fs ledger): Go is the single owner of the group ledger
+     * (groupHistory, lastBotReplyTime and their state file). Calls are
+     * chained, so a read sees every write made before it.
+     */
+    private goLedger?: (call: string, args: Record<string, unknown>) => Promise<unknown>;
+    private ledgerChain: Promise<unknown> = Promise.resolve();
+
+    /** Settles once every ledger call made so far has (a message posted after it sees their writes). */
+    ledgerFence(): Promise<void> {
+        return this.ledgerChain.then(() => {});
+    }
+
+    private ledgerCall<T>(call: string, args: Record<string, unknown> = {}): Promise<T> {
+        const goLedger = this.goLedger!;
+        const next = this.ledgerChain.then(() => goLedger(call, args)).then(r => r as T);
+        this.ledgerChain = next.catch(() => {});
+        return next;
+    }
+
+    private ledgerWrite(call: string, args: Record<string, unknown>): void {
+        this.ledgerCall(call, args).catch(err => this.log(`${this.logTag} group ledger ${call} failed:`, err instanceof Error ? err.message : err));
+    }
+
+    /** The ledger as Maps: this bot's own, or Go's (one chat's, when chatId is given). */
+    private async ledgerView(chatId?: string): Promise<{ history: Map<string, GroupMessage[]>; lastReply: Map<string, number> }> {
+        if (!this.goLedger) return { history: this.groupHistory, lastReply: this.lastBotReplyTime };
+        try {
+            const v = await this.ledgerCall<{ history?: Array<[string, GroupMessage[]]>; lastBotReply?: Array<[string, number]> } | null>(
+                'view',
+                chatId === undefined ? {} : { chatId }
+            );
+            return { history: new Map(v?.history ?? []), lastReply: new Map(v?.lastBotReply ?? []) };
+        } catch (err) {
+            this.log(`${this.logTag} group ledger view failed:`, err instanceof Error ? err.message : err);
+            return { history: new Map(), lastReply: new Map() };
+        }
     }
 
     private log = (msg: string, ...args: unknown[]) => fileLog(this.logName, msg, ...args);
@@ -429,7 +472,7 @@ export class FeishuBot {
 
         // If replying, try to include the quoted message content in the prompt
         if (replyToMessageId) {
-            const history = this.groupHistory.get(chatId) || [];
+            const history = (await this.ledgerView(chatId)).history.get(chatId) || [];
             const replied = history.find(m => m.messageId === replyToMessageId);
             if (replied?.text) {
                 text = `${text}\n\n[Replying to ${replied.from}'s message: "${replied.text}"]`;
@@ -671,9 +714,7 @@ export class FeishuBot {
         }
 
         try {
-            this.addToGroupHistory(chatId, 'Alma', text.substring(0, 200), true, undefined, undefined, sentMessageId || undefined);
-            this.lastBotReplyTime.set(chatId, Date.now());
-            this.saveState();
+            this.recordGoReply(chatId, text, sentMessageId);
         } catch (err) {
             this.log(`${this.logTag} sendMessage bookkeeping error:`, err instanceof Error ? err.message : err);
         }
@@ -682,6 +723,7 @@ export class FeishuBot {
 
     /** go-bridge(b95): sendMessageWithOutcome's bookkeeping for a send the Go server made. */
     recordGoReply(chatId: string, text: string, messageId: string | null): void {
+        if (this.goLedger) return this.ledgerWrite('reply', { chatId, text: text.substring(0, 200), messageId: messageId || undefined });
         this.addToGroupHistory(chatId, 'Alma', text.substring(0, 200), true, undefined, undefined, messageId || undefined);
         this.lastBotReplyTime.set(chatId, Date.now());
         this.saveState();
@@ -762,6 +804,10 @@ export class FeishuBot {
     // ── Group History ──
 
     addToGroupHistory(chatId: string, senderName: string, text: string, isBot: boolean, username?: string, userId?: string, messageId?: string): void {
+        if (this.goLedger) {
+            this.ledgerWrite('add', { chatId, from: senderName, text: text.substring(0, 500), isBot, messageId, username, userId });
+            return;
+        }
         const history = this.groupHistory.get(chatId) || [];
         history.push({
             from: senderName,
@@ -779,20 +825,23 @@ export class FeishuBot {
         this.saveState();
     }
 
-    getRecentGroupMessages(chatId: string, limit = 20): GroupMessage[] {
-        const history = this.groupHistory.get(chatId) || [];
+    async getRecentGroupMessages(chatId: string, limit = 20): Promise<GroupMessage[]> {
+        const history = (await this.ledgerView(chatId)).history.get(chatId) || [];
         return history.slice(-limit);
     }
 
-    getGroupChatStatus(): Array<{
-        chatId: string;
-        platform: FeishuBrand;
-        skippedCount: number;
-        recentMessages: GroupMessage[];
-        lastBotReply: number | null;
-        minutesSinceLastBotReply: number | null;
-        minutesSinceLastMessage: number | null;
-    }> {
+    async getGroupChatStatus(): Promise<
+        Array<{
+            chatId: string;
+            platform: FeishuBrand;
+            skippedCount: number;
+            recentMessages: GroupMessage[];
+            lastBotReply: number | null;
+            minutesSinceLastBotReply: number | null;
+            minutesSinceLastMessage: number | null;
+        }>
+    > {
+        const { history: groupHistory, lastReply: lastBotReplyTime } = await this.ledgerView();
         const now = Date.now();
         const result: Array<{
             chatId: string;
@@ -804,12 +853,12 @@ export class FeishuBot {
             minutesSinceLastMessage: number | null;
         }> = [];
 
-        const allChatIds = new Set([...Array.from(this.groupHistory.keys()), ...Array.from(this.skippedMessages.keys())]);
+        const allChatIds = new Set([...Array.from(groupHistory.keys()), ...Array.from(this.skippedMessages.keys())]);
 
         for (const channelId of Array.from(allChatIds)) {
-            const history = this.groupHistory.get(channelId) || [];
+            const history = groupHistory.get(channelId) || [];
             const skipped = this.skippedMessages.get(channelId) || [];
-            const lastBotReply = this.lastBotReplyTime.get(channelId) || null;
+            const lastBotReply = lastBotReplyTime.get(channelId) || null;
             const lastMsg = history.length > 0 ? history[history.length - 1].timestamp : null;
 
             result.push({
