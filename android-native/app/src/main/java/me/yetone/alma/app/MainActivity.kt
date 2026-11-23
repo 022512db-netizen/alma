@@ -20,9 +20,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
-import androidx.lifecycle.DefaultLifecycleObserver
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.ProcessLifecycleOwner
 import me.yetone.alma.design.Inter
 import me.yetone.alma.design.LocalDark
 import me.yetone.alma.design.LocalReduceMotion
@@ -71,9 +68,6 @@ class MainActivity : ComponentActivity() {
         // A dev launch without it follows the system, not whatever an
         // earlier run pinned.
         if (DevFlags.isDevLaunch) Appearance.pin(DevFlags.env("ALMA_DEV_APPEARANCE") ?: "system")
-        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onStart(owner: LifecycleOwner) { app.resume(); me.yetone.alma.support.AppUpdate.resume() }
-        })
         val reduce = runCatching {
             Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
         }.getOrDefault(false)
