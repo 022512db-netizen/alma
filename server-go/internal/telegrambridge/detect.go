@@ -35,7 +35,7 @@ import (
 //	goDetected(chatId, senderName, msg)  the directed branch: media download, the turn's text, onMessage
 //	goDecideWithImages(...)              a batch with photos: their bytes go to the classifier
 //	goIsDirected(...)                    isDirectedAtBot when Go cannot build the tool model (a plugin provider)
-//	groupMemberCount(chatId)             the member count from groupMeta (Node's)
+//	groupMemberCount(chatId)             the member count from groupMeta (when Node keeps it)
 //
 // ALMA_NODE_TG_DETECT=1 (Go's env) keeps the queue in Node.
 
@@ -426,7 +426,9 @@ func (b *Bot) directedPrompt(chatID int64, senderName, text string, isReplyToOth
 	recentlyActive := minutes < 2
 
 	memberCount := 0.0
-	if v, err := b.botCall("groupMemberCount", chatID); err == nil {
+	if b.groups != nil {
+		memberCount = float64(b.groups.memberCount(chatID))
+	} else if v, err := b.botCall("groupMemberCount", chatID); err == nil {
 		if f, ok := v.(float64); ok {
 			memberCount = f
 		}

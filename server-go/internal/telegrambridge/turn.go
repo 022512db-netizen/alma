@@ -509,7 +509,7 @@ func (b *Bot) command(chatID, userID int64, command, args string) error {
 		return nil
 	case "model":
 		current := b.currentModel()
-		kb, err := b.call("picker-providers", nil)
+		kb, err := b.pickerCall("picker-providers", nil)
 		if err != nil {
 			return err
 		}
@@ -580,7 +580,7 @@ func (b *Bot) handleCallbackQuery(id string, chatID int64, data string, messageI
 		switch {
 		case strings.HasPrefix(data, "mp:"):
 			providerID := data[3:]
-			p, err := b.call("picker-provider", obj("providerId", providerID))
+			p, err := b.pickerCall("picker-provider", obj("providerId", providerID))
 			if err != nil {
 				return err
 			}
@@ -622,11 +622,11 @@ func (b *Bot) handleCallbackQuery(id string, chatID int64, data string, messageI
 			}
 			modelID := cached[idx]
 			full := providerID + ":" + modelID
-			if _, err := b.call("set-default-model", obj("model", full)); err != nil {
+			if _, err := b.pickerCall("set-default-model", obj("model", full)); err != nil {
 				return err
 			}
 			if messageID != 0 {
-				kb, err := b.call("picker-providers", nil)
+				kb, err := b.pickerCall("picker-providers", nil)
 				if err != nil {
 					return err
 				}
@@ -637,7 +637,7 @@ func (b *Bot) handleCallbackQuery(id string, chatID int64, data string, messageI
 			return answer("Switched to " + modelID)
 		case data == "mb":
 			current := b.currentModel()
-			kb, err := b.call("picker-providers", nil)
+			kb, err := b.pickerCall("picker-providers", nil)
 			if err != nil {
 				return err
 			}

@@ -180,10 +180,11 @@ func (s *Service) crossGroupNeedsNode(l *ledger, username string) bool {
 	return false
 }
 
-// turnInputLocal is buildTurnInput for a private chat; nil when Node is to
-// build it.
+// turnInputLocal is buildTurnInput; nil when Node is to build it. A
+// group's needs the group metadata in Go (G13f).
 func (b *Bot) turnInputLocal(chatID, userID int64, text, username string, imagePaths []string, isVoice bool, voiceLang any) *jsonx.Object {
-	if nodeChannel() || chatID < 0 {
+	isGroup := chatID < 0
+	if nodeChannel() || (isGroup && b.groups == nil) {
 		return nil
 	}
 	l := b.s.ledger()
@@ -193,10 +194,10 @@ func (b *Bot) turnInputLocal(chatID, userID int64, text, username string, imageP
 	if isVoice && jsonx.Truthy(voiceLang) {
 		return nil // the language name table is Node's
 	}
-	if text != "" && urlSchemeRe.MatchString(text) {
+	if !isGroup && text != "" && urlSchemeRe.MatchString(text) {
 		return nil // a link may be fetched (networkFetch, the proxy)
 	}
-	if username != "" && b.s.crossGroupNeedsNode(l, username) {
+	if !isGroup && username != "" && b.s.crossGroupNeedsNode(l, username) {
 		return nil
 	}
 	home, err := os.UserHomeDir()
@@ -251,7 +252,26 @@ func (b *Bot) turnInputLocal(chatID, userID int64, text, username string, imageP
 	if user == "" {
 		user = "unknown"
 	}
-	ephemeral := privatePlatformHint(user, osName, ownerHint, jsonx.ToString(gossip))
+	groupName, tail, history, rules := "", "", "", ""
+	if isGroup {
+		id := jsonx.FormatNumber(float64(chatID))
+		title, _ := b.groups.title(chatID)
+		if title == "" {
+			title = "Unknown"
+		}
+		groupName = joinParts(groupNameParts, title, id)
+		people, ok := groupPeopleContext(home, username)
+		if !ok {
+			return nil
+		}
+		tail = joinParts(groupHintParts, id, id) + people
+		if history, ok = groupHistoryContext(l, chatID); !ok {
+			return nil
+		}
+		rules = groupRulesContext(home, chatID)
+	}
+	ephemeral := platformHintText(user, groupName, osName, ownerHint, jsonx.ToString(gossip), tail)
+	ephemeral += history + rules
 	ephemeral += senderProfile(home, userID, text, username)
 
 	userText := text

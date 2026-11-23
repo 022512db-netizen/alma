@@ -200,6 +200,8 @@ export class TelegramBot {
             /** Go downloads private and directed media and hands the message on (telegrambridge/media.go). */
             goMedia?: boolean;
             goGroupMedia?: boolean;
+            /** Go keeps the group metadata, the group logs, README.md and the forum topics (telegrambridge/groupmeta.go). */
+            goGroup?: boolean;
         }
     ) {
         this.token = token;
@@ -217,6 +219,7 @@ export class TelegramBot {
         this.goChatLog = !!opts.goBrainId && !!opts.goChatLog;
         this.goMedia = this.goChatLog && !!opts.goMedia;
         this.goGroupMedia = this.goMedia && !!opts.goGroupMedia;
+        this.goGroup = this.goLedger && !!opts.goGroup;
         // go-bridge(tg ledger): Go loads and saves state.json itself.
         if (!this.goLedger) this.loadState();
     }
@@ -232,7 +235,31 @@ export class TelegramBot {
     private goChatLog = false;
     private goMedia = false;
     private goGroupMedia = false;
+    private goGroup = false;
     private ledgerChain: Promise<unknown> = Promise.resolve();
+
+    /** Settles once every ledger call made so far has (a message posted after it sees their writes). */
+    ledgerFence(): Promise<void> {
+        return this.ledgerChain.then(() => {});
+    }
+
+    /** groupMeta's titles, types and member counts: this bot's own, or Go's (one chat's, when chatId is given). */
+    private async groupMetaView(chatId?: number): Promise<Map<number, { title: string; type: string; members: number }>> {
+        if (!this.goGroup) {
+            const view = new Map<number, { title: string; type: string; members: number }>();
+            for (const [id, meta] of this.groupMeta) {
+                if (chatId === undefined || id === chatId) view.set(id, { title: meta.title, type: meta.type, members: meta.members.size });
+            }
+            return view;
+        }
+        try {
+            const v = await this.ledgerCall<Array<[number, { title: string; type: string; members: number }]>>('meta-view', chatId === undefined ? {} : { chatId });
+            return new Map(v || []);
+        } catch (err) {
+            console.warn('[TelegramBot] group metadata view failed:', err);
+            return new Map();
+        }
+    }
 
     private ledgerCall<T>(call: string, args: Record<string, unknown> = {}): Promise<T> {
         const next = this.ledgerChain
@@ -580,7 +607,10 @@ export class TelegramBot {
         const chatType = msg.chat.type; // 'private', 'group', 'supergroup', 'channel'
         const isGroup = chatType === 'group' || chatType === 'supergroup';
         const topicId = msg.message_thread_id; // Forum/topic thread ID (undefined if not a forum group)
-        if (topicId && isGroup) this.activeTopicId.set(chatId, topicId);
+        if (topicId && isGroup) {
+            if (this.goGroup && this.activeTopicId.get(chatId) !== topicId) this.ledgerWrite('topic', { chatId, topicId });
+            this.activeTopicId.set(chatId, topicId);
+        }
 
         // Persistent media directory for all downloaded files (not /tmp)
         const mediaDir = path.join(os.homedir(), '.config', 'alma', isGroup ? 'groups' : 'chats', 'media');
@@ -1526,7 +1556,9 @@ export class TelegramBot {
 
             // Update group meta with richer info
             const meta = this.groupMeta.get(chatId);
-            if (meta) {
+            if (this.goGroup) {
+                this.ledgerWrite('member', { chatId, name, username, isBot: user.is_bot || false, userId: user.id });
+            } else if (meta) {
                 meta.members.set(name, {
                     username,
                     isBot: user.is_bot || false,
@@ -1876,8 +1908,8 @@ export class TelegramBot {
         }
     }
 
-    getGroupTitle(chatId: number): string | undefined {
-        return this.groupMeta.get(chatId)?.title;
+    async groupTitle(chatId: number): Promise<string | undefined> {
+        return (await this.groupMetaView(chatId)).get(chatId)?.title;
     }
 
     /**
@@ -1890,13 +1922,14 @@ export class TelegramBot {
     ): Promise<Array<{ groupTitle: string; chatId: number; messages: GroupMessage[] }>> {
         const results: Array<{ groupTitle: string; chatId: number; messages: GroupMessage[] }> = [];
         const { history: groupHistory } = await this.ledgerView();
+        const metaView = await this.groupMetaView();
         const cutoff = Date.now() - maxAgeMs;
 
         for (const [chatId, history] of groupHistory) {
             // Get recent messages involving this user or bot replies
             const relevant = history.filter(m => m.timestamp > cutoff && (m.from.toLowerCase().includes(username.toLowerCase()) || m.isBot));
             if (relevant.length > 0) {
-                const title = this.groupMeta.get(chatId)?.title || `Group ${chatId}`;
+                const title = metaView.get(chatId)?.title || `Group ${chatId}`;
                 results.push({ groupTitle: title, chatId, messages: relevant.slice(-15) });
             }
         }
@@ -1980,7 +2013,8 @@ export class TelegramBot {
             this.addToGroupHistory(chatId, 'Alma', '[LEFT GROUP]', true);
             // Mark as left in README by updating meta title
             const meta = this.groupMeta.get(chatId);
-            if (meta) {
+            if (this.goGroup) this.ledgerWrite('meta-left', { chatId });
+            else if (meta) {
                 meta.title = `${meta.title} [LEFT]`;
             }
             this.debouncedUpdateGroupReadme();
@@ -2134,7 +2168,7 @@ export class TelegramBot {
 
     /** go-bridge(tg detect): groupMeta's member count for Go's isDirectedAtBot prompt. */
     async groupMemberCount(chatId: number): Promise<number> {
-        return this.groupMeta.get(chatId)?.members?.size ?? 0;
+        return (await this.groupMetaView(chatId)).get(chatId)?.members ?? 0;
     }
 
     /** go-bridge(tg detect): the directed branch for a batch Go's queue decided. */
@@ -2287,6 +2321,11 @@ export class TelegramBot {
             this.groupHistory.set(chatId, []);
         }
         const now = Date.now();
+        if (this.goGroup) {
+            // go-bridge(tg group): Go tracks the member and writes the group log too.
+            this.ledgerWrite('add', { chatId, from, text, isBot, messageId, username, isBotUser, userId, timestamp: now });
+            return;
+        }
         if (this.goLedger) {
             this.ledgerWrite('add', { chatId, from, text, isBot, messageId });
         } else {
@@ -2844,6 +2883,11 @@ neutral|5|普通闲聊`,
     private profiledGroups = new Set<number>();
 
     updateGroupMeta(chatId: number, chatTitle: string, chatType: string): void {
+        if (this.goGroup) {
+            this.ledgerWrite('meta', { chatId, title: chatTitle, type: chatType });
+            if (!this.profiledGroups.has(chatId)) this.autoProfileGroupMembers(chatId).catch(() => {});
+            return;
+        }
         const isNew = !this.groupMeta.has(chatId);
         if (isNew) {
             this.groupMeta.set(chatId, { title: chatTitle, type: chatType, members: new Map(), lastActive: Date.now() });
@@ -2871,7 +2915,9 @@ neutral|5|普通闲聊`,
                 const user = admin.user;
                 if (user.is_bot && user.id === this.botId) continue; // Skip self
                 const name = user.first_name || user.username || String(user.id);
-                if (meta) {
+                if (this.goGroup) {
+                    this.ledgerWrite('member', { chatId, name, username: user.username, isBot: user.is_bot || false });
+                } else if (meta) {
                     meta.members.set(name, { username: user.username, isBot: user.is_bot || false });
                 }
                 // Create/update profile for each member
@@ -2888,6 +2934,7 @@ neutral|5|普通闲聊`,
     private groupReadmeTimer: ReturnType<typeof setTimeout> | null = null;
 
     private debouncedUpdateGroupReadme(): void {
+        if (this.goGroup) return this.ledgerWrite('readme', {});
         if (this.groupReadmeTimer) return; // Already scheduled
         this.groupReadmeTimer = setTimeout(() => {
             this.groupReadmeTimer = null;
@@ -2938,6 +2985,10 @@ neutral|5|普通闲聊`,
                     // ignore — bot might not be in this group anymore
                 }
 
+                if (this.goGroup) {
+                    this.ledgerWrite('meta-init', { chatId, title, type: chatType, members: [...members.keys()], lastActive: lastActive || Date.now() });
+                    continue;
+                }
                 this.groupMeta.set(chatId, {
                     title,
                     type: chatType,
@@ -2958,6 +3009,10 @@ neutral|5|普通闲聊`,
     }
 
     private async updateGroupReadme(): Promise<void> {
+        if (this.goGroup) {
+            await this.ledgerCall('readme', { now: true }).catch(err => console.warn('[TelegramBot] group README write failed:', err));
+            return;
+        }
         try {
             const fsMod = await import('fs');
             const pathMod = await import('path');
@@ -3106,8 +3161,7 @@ neutral|5|普通闲聊`,
             const recentlyActive = minutesSinceReply < 2;
 
             // Group size context
-            const meta = this.groupMeta.get(chatId);
-            const memberCount = meta?.members?.size ?? 0;
+            const memberCount = (await this.groupMetaView(chatId)).get(chatId)?.members ?? 0;
             const isSmallGroup = memberCount > 0 && memberCount <= 5;
 
             // Check if Alma was the last speaker before current message — high chance this is a reply to Alma

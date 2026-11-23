@@ -15,10 +15,11 @@ import (
 // composed and sent here with the bot's token from Go's poll
 // (Config.Send), where Node's bot answered {op:'bridge', call:'bot'}.
 //
-// A send that reads Node's state stays Node's: a group chat's message or
-// keyboard (TelegramBot.activeTopicId, the topic it last saw; a group
-// reply also goes into the history), a typing action for a group with no
-// topic given, a parse mode. So does every send when Go has no poll for
+// A group's send reads TelegramBot.activeTopicId (the topic the group last
+// wrote in) and a group reply goes into the history and the group log
+// (G13f): those are Go's with the group metadata (groupmeta.go), else the
+// group's sends stay Node's. A parse mode is sent, and a rejected one is
+// retried as plain text, as Node does. Every send stays Node's when Go has no poll for
 // the bot or cannot make the request (ErrSendDefer), when the ledger or
 // the chat logs are Node's (sendMessage writes both), and with
 // ALMA_NODE_TG_SEND=1 or the channel's kill switch (nodeChannel).
@@ -109,19 +110,42 @@ func (b *Bot) goBotCall(method string, args []any) (result any, handled bool, er
 		return nil
 	}
 	chat, chatOK := argNum(arg(0))
+	// topic is `messageThreadId || this.activeTopicId.get(chatId)`; ok is
+	// false when a group's topic is Node's.
+	topic := func(given any) (any, bool) {
+		if argTruthy(given) {
+			return given, true
+		}
+		if chat >= 0 {
+			return nil, true // activeTopicId holds groups only
+		}
+		if b.groups == nil {
+			return nil, false
+		}
+		return b.groups.topic(int64(chat)), true
+	}
 	switch method {
 	case "sendMessage": // (chatId, text, parseMode, replyToMessageId, messageThreadId)
 		text, isStr := arg(1).(string)
-		if !chatOK || chat <= 0 || !isStr || arg(2) != nil || b.s.ledger() == nil || !chatLogInGo() {
+		l := b.s.ledger()
+		if !chatOK || chat == 0 || !isStr || l == nil || (chat > 0 && !chatLogInGo()) || (chat < 0 && b.groups == nil) {
 			return nil, false, nil
 		}
+		tid, ok := topic(arg(4))
+		if !ok {
+			return nil, false, nil
+		}
+		parseMode := arg(2)
 		prepared := truncateTelegramText(text)
 		body := obj("chat_id", chat, "text", prepared)
+		if argTruthy(parseMode) {
+			body.Set("parse_mode", parseMode)
+		}
 		if r := arg(3); argTruthy(r) {
 			body.Set("reply_parameters", obj("message_id", r))
 		}
-		if t := arg(4); argTruthy(t) {
-			body.Set("message_thread_id", t)
+		if argTruthy(tid) {
+			body.Set("message_thread_id", tid)
 		}
 		v, deferred, err := b.sendGo("sendMessage", body)
 		if deferred {
@@ -131,24 +155,55 @@ func (b *Bot) goBotCall(method string, args []any) (result any, handled bool, er
 			return nil, true, err
 		}
 		if !jsTruthy(get(v, "ok")) || !jsTruthy(get(v, "result")) {
+			if !argTruthy(parseMode) || jsTruthy(get(v, "ok")) {
+				return nil, true, nil
+			}
+			// A rejected parse mode: plain text, no reply, nothing logged.
+			retry := obj("chat_id", chat, "text", prepared)
+			if argTruthy(tid) {
+				retry.Set("message_thread_id", tid)
+			}
+			rv, _, err := b.sendGo("sendMessage", retry)
+			if err != nil {
+				return nil, true, err
+			}
+			if jsTruthy(get(rv, "ok")) && jsTruthy(get(rv, "result")) {
+				return get(rv, "result", "message_id"), true, nil
+			}
 			return nil, true, nil
 		}
 		mid := get(v, "result", "message_id")
-		line := obj("chatId", chat, "from", "Alma", "text", sub16(prepared, 500), "isBot", true, "timestamp", float64(nowMS()))
-		if mid != nil {
-			line.Set("messageId", mid)
+		if chat < 0 {
+			// addToGroupHistory(chatId, 'Alma', text.substring(0, 200), true, undefined, true, undefined, mid)
+			short := sub16(prepared, 200)
+			in := obj("from", "Alma", "text", short, "isBot", true)
+			if mid != nil {
+				in.Set("messageId", mid)
+			}
+			l.add(int64(chat), in)
+			b.groups.added(int64(chat), "Alma", short, true, nil, true, nil, float64(nowMS()), mid)
+		} else {
+			line := obj("chatId", chat, "from", "Alma", "text", sub16(prepared, 500), "isBot", true, "timestamp", float64(nowMS()))
+			if mid != nil {
+				line.Set("messageId", mid)
+			}
+			b.s.chatLog(line)
 		}
-		b.s.chatLog(line)
-		if l := b.s.ledger(); l != nil {
-			l.replied(int64(chat))
-		}
+		l.replied(int64(chat))
 		return mid, true, nil
 	case "sendMessageWithInlineKeyboard": // (chatId, text, inlineKeyboard, parseMode)
 		text, isStr := arg(1).(string)
-		if !chatOK || chat <= 0 || !isStr || arg(3) != nil {
+		tid, ok := topic(nil)
+		if !chatOK || !isStr || !ok {
 			return nil, false, nil
 		}
 		body := obj("chat_id", chat, "text", truncateTelegramText(text), "reply_markup", setDef(obj(), "inline_keyboard", arg(2)))
+		if argTruthy(arg(3)) {
+			body.Set("parse_mode", arg(3))
+		}
+		if argTruthy(tid) {
+			body.Set("message_thread_id", tid)
+		}
 		v, deferred, err := b.sendGo("sendMessage", body)
 		if deferred {
 			return nil, false, nil
@@ -162,12 +217,15 @@ func (b *Bot) goBotCall(method string, args []any) (result any, handled bool, er
 		return nil, true, nil
 	case "editMessageWithInlineKeyboard": // (chatId, messageId, text, inlineKeyboard, parseMode)
 		text, isStr := arg(2).(string)
-		if !chatOK || !isStr || arg(4) != nil {
+		if !chatOK || !isStr {
 			return nil, false, nil
 		}
 		body := setDef(obj("chat_id", chat), "message_id", arg(1))
 		body.Set("text", truncateTelegramText(text))
 		body.Set("reply_markup", setDef(obj(), "inline_keyboard", arg(3)))
+		if argTruthy(arg(4)) {
+			body.Set("parse_mode", arg(4))
+		}
 		v, deferred, err := b.sendGo("editMessageText", body)
 		if deferred {
 			return nil, false, nil
@@ -188,8 +246,8 @@ func (b *Bot) goBotCall(method string, args []any) (result any, handled bool, er
 		if arg(1) == nil {
 			action, isStr = "typing", true
 		}
-		tid := arg(2)
-		if !chatOK || !isStr || (chat <= 0 && !argTruthy(tid)) {
+		tid, ok := topic(arg(2))
+		if !chatOK || !isStr || !ok {
 			return nil, false, nil
 		}
 		body := obj("chat_id", chat, "action", action)

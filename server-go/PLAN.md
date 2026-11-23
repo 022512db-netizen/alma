@@ -18295,7 +18295,7 @@ B91 bridge or cronSendToDiscord change in between).
 
 | Transport | Send | Receive | Brain (turns) | Still Node's |
 | --- | --- | --- | --- | --- |
-| Telegram | Go wire (B19); cron delivery Go's (G10b) | Go long poll (B19), handleUpdate partly Go's | Go (telegrambridge); **private turn input, deliver-media/images and log-sent Go's (G13c)**; **offset/seen set and private-chat sends Go's (G13d)**; **fatigue, commitment, react, workspace/create-thread/update-thread, the pending callbacks Go's (G13e) — a private DM turn makes 0 bridge calls** | group metadata (titles, members, rules, activeTopicId) and the group sends; pickers; send-voice's TTS; handleUpdate itself |
+| Telegram | Go wire (B19); cron delivery Go's (G10b) | Go long poll (B19), handleUpdate partly Go's | Go (telegrambridge); **private turn input, deliver-media/images and log-sent Go's (G13c)**; **offset/seen set and private-chat sends Go's (G13d)**; **fatigue, commitment, react, workspace/create-thread/update-thread, the pending callbacks Go's (G13e) — a private DM turn makes 0 bridge calls**; **group metadata, log and README, group turn input, group and parse-mode sends, the /model picker without plugins Go's (G13f) — a group turn makes 0 bridge calls** | the picker with plugins; send-voice's TTS; handleUpdate itself |
 | Discord | Go REST (B20); routes Go's (B91); **cron delivery Go's (G13a)** | Go gateway (B20) | Go (discordbridge) | discord.js Client caches (channels, messages, dedup), read and written through `discord-route` |
 | Feishu/Lark | lark-cli child | lark-cli child | Go (feishubridge) | the whole transport (B20: stays in Node) |
 | Weixin | **Go WeixinBot (G13b)**; cron delivery and chat-send Go's | **Go iLink getupdates poll (G13b)** | Go (weixinbridge) | the bridge object's lifecycle (`start`/`stop` from initializeWeixinBot) and the brain's thread/settings calls; QR login is Go's (B95) |
@@ -18559,22 +18559,76 @@ to Node (the contract test counts `[GoBridge] … op=bridge:` per turn).
   Telegram's: go2 TestCtTaskEventPush (the known flake; go, go3 pass),
   go-proxy TestCtTurnSlug (known); owner skips TestCtAfterTurnSkillSuggest.
 
+### G13f: Telegram groups and the /model picker in Go (done 2026-11-24, Node 8d248cb56)
+
+A group turn now makes 0 bridge calls to Node, as a DM turn did after G13e;
+the /model picker asks Node nothing while no plugin is enabled.
+
+- `telegrambridge/groupmeta.go`: groupMeta per Bot (title, type, members,
+  lastActive, forum topic), the group log (appendToGroupLog) and README.md
+  (updateGroupReadme, 10 s debounce) in Go, behind `ALMA_NODE_TG_GROUP=1`
+  and the start reply's `group` flag. The ledger ops are meta, member,
+  meta-init, meta-left, readme, topic and meta-view. Node (telegram-bot.ts)
+  still runs autoProfile and getChat and reports to Go, and message-bridge's
+  `forward` waits on `bot.ledgerFence()` so a message comes after its
+  ledger writes. `directedPrompt`'s member count reads Go's meta.
+- `turninput_group.go` / `turninput_group_text.go`: a group turn's
+  context (group name, group hint, people, history, rules). A substring that
+  cuts through a surrogate pair defers to Node. `toLocaleTimeString` prints
+  "00:05" at midnight on Node 22 (checked on mac1), so `midnightIs24` is
+  false. A group's link and cross-group checks are a DM's only, as in Node.
+- `sends.go`: group sends (the topic is `messageThreadId ||
+  activeTopicId`), parse_mode, and the plain-text retry after a rejected
+  parse mode (which, as in Node, adds no history or log line); the group's
+  history and log after a send.
+- `picker.go`: picker-providers / picker-provider / set-default-model from
+  the providers table (enabled, newest first; drizzle json models, a
+  double-encoded string too) plus settings Mutate (telegram created when
+  falsy, Node's when a primitive or on any error; no broadcast, as in Node),
+  while Node's plugin registry is empty (`Config.PluginsEmpty`, a 2 s
+  `PluginProvidersEmpty` bridge ask), behind `ALMA_NODE_TG_PICKER=1` and
+  `nodeChannel()`. A `plugin:` id is null then.
+- Tests: groupmeta_test.go (with a guard that the TS templates in
+  message-bridge.ts match Go's), picker_test.go, group cases in
+  sends_test.go and turninput_test.go, and contract/ct_telegram_g13f_test.go
+  (`telegram-g13f.golden.txt`: a forum supergroup with a rules file and the
+  speaker's profile, two turns that name the bot, the first in topic 5; the
+  sends and typing, the /model → mp → ms → mb presses and the default
+  model, both turns' context, the group log and the README section).
+  The scripts (untracked) are `.g13funit.sh`, `.g13f.sh` and `.g13fwide.sh`.
+- Results: node recorded twice, identical; go and go-proxy pass the same
+  golden byte for byte. Bridge calls per group turn: go 0, go-proxy 0,
+  `ALMA_NODE_TG_GROUP=1` 2–3 (turn-input, bot), `ALMA_NODE_TG_LEDGER=1` 2–3,
+  kill/OWNER 11–13; picker presses 0 in go, and they go back to Node under
+  `ALMA_NODE_TG_PICKER=1`. Sabotage (a group send without its topic): red at
+  golden line 2, reverted. Unit: build, vet (also `-tags contract`), `-race`
+  on telegram, telegrambridge and server; vitest 62/62; tsc 147, the one
+  over 146 being upstream's chrome-live.test.ts:336 (88c7d66ea). Wide
+  (g13fw, on origin/main ea020e728): go ×3 143/143, go-proxy 141/141, kill
+  143/143, OWNER 141/142, 0 DISAGREES. OWNER's one red,
+  TestCtTurnUserSave (an extra thread_updated before the first
+  message_added), passed 3 of 3 reruns there.
+- Test fixes found on the way: turn two's text carries the group history
+  (which names g13f-one), so its mock rule comes first, or Node's 30 s
+  duplicate-content guard drops the repeated reply; the speaker's profile is
+  written complete so Node's ensure/enrich writes, which race the turn's
+  reads, leave it alone. In ledger mode only the G13f test runs: the older
+  tests' in-Go gates predate the ledger switch.
+- Out of scope: the detection-queue bounce (goDetected).
+
 ### Next
 
 1. **Discord object model.** The discord.js caches are the last Node state
    behind B91; moving them lets `discord-route` go.
-2. **Telegram, rest** (after G13e a private DM turn asks Node nothing):
-   1. the picker (`picker-providers` / `picker-provider` /
-      `set-default-model`): it lists plugin providers, which are Node's
-      (providerRegistry), so it waits for them;
+2. **Telegram, rest** (after G13f a DM or group turn asks Node nothing):
+   1. the picker with a plugin enabled (plugin providers are Node's
+      providerRegistry);
    2. send-voice's TTS (Go holds the pending voice, Node speaks it);
-   3. group metadata (titles, members, rules, activeTopicId) so group turn
-      input, cross-group context and the group sends (sendMessage with a
-      topic, the history append) are Go's; parse-mode sends;
-   4. the other `bot` calls (goFirstGrapheme, goToolText, goStickerSet,
-      goIndexStickerSet, goDecideWithImages, goIsDirected,
-      groupMemberCount, goDetected), voice/transcribe, images;
-   5. handleUpdate itself (the message dispatch now run in Node for every
+   3. the other `bot` calls (goFirstGrapheme, goToolText, goStickerSet,
+      goIndexStickerSet, goDecideWithImages, goIsDirected, goDetected;
+      groupMemberCount only while Node keeps the group metadata),
+      voice/transcribe, images;
+   4. handleUpdate itself (the message dispatch now run in Node for every
       unclaimed update), then the TelegramBot object (start/stop from
       initializeTelegramBot) so Node holds nothing for a bot.
 3. **Feishu**: lark-cli stays a child; its supervisor can move to Go

@@ -75,6 +75,11 @@ type Config struct {
 	// voice-pending op are Go's (the pending callbacks are kept here only
 	// then). nil: Node's.
 	PendingRoutes func() bool
+	// PluginsEmpty says Node's plugin provider registry is empty, and
+	// MutateSettings is settings.Service.Mutate: the /model picker is then
+	// Go's (picker.go). nil: Node's.
+	PluginsEmpty   func() bool
+	MutateSettings func(ctx context.Context, fn func(*jsonx.Object) error) error
 }
 
 // Service holds the bots Node has handed over, by id.
@@ -223,8 +228,21 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			result = true
+		case "meta", "member", "meta-init", "meta-left", "readme", "topic", "meta-view":
+			// The group metadata (groupmeta.go): per bot, as TelegramBot's.
+			b := s.bot(id)
+			if b == nil || b.groups == nil {
+				http.Error(w, `{"error":"the group metadata is in Node"}`, http.StatusConflict)
+				return
+			}
+			result, _ = b.groups.op(body)
 		default:
 			result = l.op(body)
+			if str(body.Val("call")) == "add" {
+				if b := s.bot(id); b != nil && b.groups != nil {
+					b.groupAdded(body)
+				}
+			}
 			if v, ok := result.(*jsonx.Object); ok && str(body.Val("call")) == "view" && s.detectInGo() {
 				skipped := []any{}
 				if b := s.bot(id); b != nil {
@@ -248,7 +266,7 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 		}
 		b.start()
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(jsonx.Marshal(obj("ok", true, "ledger", led, "detect", led && s.detectInGo(), "sentiment", led && s.sentimentInGo(), "chatLog", chatLogInGo(), "media", led && s.mediaInGo(), "groupMedia", led && s.groupMediaInGo())))
+		_, _ = w.Write(jsonx.Marshal(obj("ok", true, "ledger", led, "detect", led && s.detectInGo(), "sentiment", led && s.sentimentInGo(), "chatLog", chatLogInGo(), "media", led && s.mediaInGo(), "groupMedia", led && s.groupMediaInGo(), "group", led && b.groups != nil)))
 		return
 	case "stop":
 		s.mu.Lock()

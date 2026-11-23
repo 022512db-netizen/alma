@@ -999,6 +999,16 @@ func New(cfg Config) *Server {
 			PendingRoutes: func() bool {
 				return r.Enabled(telegrambridge.PendingGroup) && r.Enabled(voicesend.Group)
 			},
+			// G13f: the /model picker, while no plugin provider is registered.
+			PluginsEmpty: func() bool {
+				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				defer cancel()
+				return s.Bridge.PluginProvidersEmpty(ctx)
+			},
+			MutateSettings: func(ctx context.Context, fn func(*jsonx.Object) error) error {
+				_, err := s.Settings.Mutate(ctx, fn)
+				return err
+			},
 		})
 		s.TelegramBrain.RegisterPending(r)
 	}

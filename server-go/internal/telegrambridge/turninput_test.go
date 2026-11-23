@@ -3,8 +3,10 @@ package telegrambridge
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -199,7 +201,7 @@ func TestTurnInputLocalG13c(t *testing.T) {
 		text  string
 		voice bool
 		lang  any
-	}{{-100, "hi", false, nil}, {5, "see HTTPS://x.y", false, nil}, {5, "hi", true, "zh"}} {
+	}{{5, "see HTTPS://x.y", false, nil}, {5, "hi", true, "zh"}} {
 		if b.turnInputLocal(c.chat, 5, c.text, "u", nil, c.voice, c.lang) != nil {
 			t.Errorf("%+v: built in Go", c)
 		}
@@ -213,4 +215,65 @@ func TestTurnInputLocalG13c(t *testing.T) {
 		t.Error("no username: no cross-group context, built in Go")
 	}
 	s.Close()
+}
+
+// G13f: a group's turn input from Go's group metadata, as buildTurnInput
+// writes it.
+func TestTurnInputGroupG13f(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	s := New(Config{Logf: func(string, ...any) {}})
+	b := newBot(s, "x")
+	people := filepath.Join(home, ".config", "alma", "people")
+	os.MkdirAll(people, 0o755)
+	os.WriteFile(filepath.Join(people, "Bob.md"), []byte("\n  Bob likes tea.  \n"), 0o644)
+	os.WriteFile(filepath.Join(people, "zed.md"), []byte("z"), 0o644)
+	os.MkdirAll(filepath.Join(home, ".config", "alma", "groups"), 0o755)
+	os.WriteFile(filepath.Join(home, ".config", "alma", "groups", "-42.rules.md"), []byte("  no spam \n"), 0o644)
+	b.groups.op(obj("call", "meta", "chatId", float64(-42), "title", "Tea Club", "type", "supergroup"))
+	l := s.ledger()
+	l.add(-42, obj("from", "Bob", "text", "hello https://x.y", "isBot", false))
+	l.add(-42, obj("from", "Alma", "text", "hi Bob", "isBot", true))
+	l.add(-42, obj("from", "Bot2", "text", strings.Repeat("a", 301), "isBot", true))
+	in := b.turnInputLocal(-42, 7, "[From: Bob (@bob)] Alma?", "bob", nil, false, nil)
+	if in == nil {
+		t.Fatal("nil")
+	}
+	ec := in.Val("ephemeralContext").(string)
+	hm := time.Now().Format("15:04")
+	if midnightIs24 && hm[:2] == "00" {
+		hm = "24" + hm[2:]
+	}
+	want := platformHintText("bob", ` in a GROUP CHAT named "Tea Club" (chatId: -42)`, osNameForTest(), "", "OWNER_ID",
+		joinParts(groupHintParts, "-42", "-42")+joinParts(peopleContextParts, "2", joinParts(speakerProfileParts, "Bob", "Bob likes tea."))) +
+		joinParts(groupHistoryParts, "["+hm+"] [Bob]: hello https://x.y\n["+hm+"] [Alma (YOU)]: hi Bob\n["+hm+"] [Bot2 (BOT)]: "+strings.Repeat("a", 300)) +
+		joinParts(groupRulesParts, "no spam") +
+		"\n\n[SENDER PROFILE — Bob]:\nBob likes tea.\n[/SENDER PROFILE]"
+	if ec != want {
+		t.Fatalf("ephemeral\n got %q\nwant %q", ec[len(ec)-900:], want[len(want)-900:])
+	}
+	// No title known: "Unknown"; a cut through a pair: Node's.
+	if in := b.turnInputLocal(-43, 7, "x", "", nil, false, nil); in == nil || !strings.Contains(in.Val("ephemeralContext").(string), `named "Unknown" (chatId: -43)`) {
+		t.Fatal("unknown title")
+	}
+	l.add(-42, obj("from", "Bob", "text", strings.Repeat("a", 299)+"😀", "isBot", false))
+	if b.turnInputLocal(-42, 7, "x", "bob", nil, false, nil) != nil {
+		t.Fatal("a split pair: built in Go")
+	}
+	// The group metadata in Node: Node builds it.
+	t.Setenv(EnvNodeGroup, "1")
+	if newBot(s, "y").turnInputLocal(-42, 7, "x", "bob", nil, false, nil) != nil {
+		t.Fatal("EnvNodeGroup: built in Go")
+	}
+	s.Close()
+}
+
+func osNameForTest() string {
+	switch runtime.GOOS {
+	case "darwin":
+		return "macOS"
+	case "windows":
+		return "Windows"
+	}
+	return "Linux"
 }

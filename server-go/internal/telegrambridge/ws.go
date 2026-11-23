@@ -16,6 +16,9 @@ type Bot struct {
 	id     string
 	ctx    context.Context
 	cancel context.CancelFunc
+	// groups is the group metadata, logs and topics (groupmeta.go); nil
+	// when Node keeps them.
+	groups *groupMeta
 
 	mu            sync.Mutex
 	gens          map[string]*gen     // activeGenerations: threadId → generation
@@ -37,7 +40,12 @@ type Bot struct {
 
 func newBot(s *Service, id string) *Bot {
 	ctx, cancel := context.WithCancel(context.Background())
+	var groups *groupMeta
+	if groupInGo() {
+		groups = newGroupMeta(s.cfg.Logf)
+	}
 	return &Bot{
+		groups: groups,
 		s: s, id: id, ctx: ctx, cancel: cancel,
 		gens:          map[string]*gen{},
 		recentlySent:  map[string]bool{},
