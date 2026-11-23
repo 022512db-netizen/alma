@@ -33,6 +33,9 @@ type PromptContext struct {
 	Detail  []string `json:"detail"`
 	Command *string  `json:"command"`
 	Notes   []string `json:"notes"`
+	// FromCall: the command is the transcript's (AlignPrompt), not the
+	// screen's.
+	FromCall bool `json:"-"`
 }
 
 // PromptSubmit is a multiple-choice question's closing row.
@@ -179,7 +182,11 @@ func ParsePrompt(screen string) *PendingPrompt {
 	if len(raw) > 40 {
 		raw = raw[len(raw)-40:]
 	}
-	if d, ok := DividerColumn(raw); ok {
+	d, ok := DividerColumn(raw)
+	if !ok {
+		d, ok = PanelColumn(raw)
+	}
+	if ok {
 		cut := make([]string, len(raw))
 		for i, l := range raw {
 			cut[i] = prefixColumns(l, d)
@@ -413,6 +420,54 @@ func DividerColumn(lines []string) (int, bool) {
 	}
 	return top, true
 }
+
+// PanelColumn is where a panel beside the main column starts when it is
+// drawn by its background alone, with no edge for DividerColumn: Claude
+// Code's /diff panel. Its rows start their text at one column, past a gap,
+// down most of the screen; prose and the main column's own rows don't line
+// up there.
+func PanelColumn(lines []string) (int, bool) {
+	hits := map[int]int{}
+	rows := 0
+	for _, line := range lines {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		rows++
+		col, gap := 0, 0
+		for _, ch := range promptGraphemes(line) {
+			if strings.TrimSpace(ch) == "" {
+				gap++
+			} else {
+				// A word after one space in a line of prose doesn't count;
+				// two spaces, or a row blank up to it, do.
+				if col >= panelMinColumn && (gap >= 2 || gap == col) {
+					hits[col]++
+				}
+				gap = 0
+			}
+			col += promptCellWidth(ch)
+		}
+	}
+	top, topN, second := -1, 0, 0
+	for c, n := range hits {
+		if n > topN || n == topN && c < top {
+			top, topN = c, n
+		}
+	}
+	for c, n := range hits {
+		if (c < top-1 || c > top+1) && n > second {
+			second = n
+		}
+	}
+	if top < 0 || topN < 6 || topN*4 < rows || topN < second*2 {
+		return 0, false
+	}
+	return top, true
+}
+
+// panelMinColumn: a panel beside the main column starts past this.
+const panelMinColumn = 40
 
 func prefixColumns(line string, columns int) string {
 	col := 0

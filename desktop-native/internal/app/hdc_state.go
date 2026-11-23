@@ -65,7 +65,11 @@ type hdcPaneSt struct {
 	// reads, off the UI thread, put the question in their words.
 	pendingCalls atomic.Pointer[[]herdr.ToolCall]
 	pendingKey   string
-	out          outPanelSt // out_panel.go
+	// subCalls: the running subagents' waiting calls, fetched while the
+	// question on screen is in no call's words (hdcPendingCalls).
+	subCalls  []herdr.ToolCall
+	chatCalls []herdr.ToolCall
+	out       outPanelSt // out_panel.go
 
 	mode          string // "" (the default for the pane), "chat" or "screen"
 	menuOpen      bool

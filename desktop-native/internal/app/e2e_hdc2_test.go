@@ -61,6 +61,9 @@ func hdc2LoadFixture(t *testing.T) (*hdcFixture, *hdc2Extra) {
 	}
 	fx.Screens["p3"] = x.Screen
 	fx.Chats["p3"] = fx.Chats[x.ChatFrom]
+	if hdcE2EFixture != nil {
+		hdcE2EFixture(&fx)
+	}
 	return &fx, &x
 }
 

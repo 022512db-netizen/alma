@@ -380,7 +380,8 @@ struct PendingPrompt: Equatable, Sendable {
         var raw = Array(screen.components(separatedBy: "\n").suffix(40))
         // A panel beside the prompt (Claude Code's diff view) shares its rows:
         // keep only what is left of the divider.
-        if let divider = dividerColumn(raw) { raw = raw.map { prefix($0, columns: divider) } }
+        // Newer versions draw it by its background alone, with no edge.
+        if let divider = dividerColumn(raw) ?? panelColumn(raw) { raw = raw.map { prefix($0, columns: divider) } }
         let lines = raw.map { $0.trimmingCharacters(in: frame) }
         let pattern = /^([❯›>]\s*)?(\d{1,2})[.)]\s+(.+)$/
         let closing = /^([❯›>]\s*)?(Submit|Next)(\s{3,}.*)?$/
@@ -646,6 +647,39 @@ struct PendingPrompt: Equatable, Sendable {
         guard rows >= 4, let top, top.value * 2 >= rows else { return nil }
         return top.key
     }
+
+    /// Where a panel beside the main column starts when it is drawn by its
+    /// background alone, with no edge for `dividerColumn`: Claude Code's
+    /// /diff panel. Its rows start their text at one column, past a gap,
+    /// down most of the screen; prose and the main column's own rows don't
+    /// line up there.
+    static func panelColumn(_ lines: [String]) -> Int? {
+        var hits: [Int: Int] = [:]
+        var rows = 0
+        for line in lines where line.contains(where: { !$0.isWhitespace }) {
+            rows += 1
+            var col = 0
+            var gap = 0
+            for ch in line {
+                if ch.isWhitespace {
+                    gap += 1
+                } else {
+                    // A word after one space in a line of prose doesn't
+                    // count; two spaces, or a row blank up to it, do.
+                    if col >= panelMinColumn && (gap >= 2 || gap == col) { hits[col, default: 0] += 1 }
+                    gap = 0
+                }
+                col += TerminalCells.width(of: ch)
+            }
+        }
+        guard let top = hits.max(by: { $0.value < $1.value || ($0.value == $1.value && $0.key > $1.key) }) else { return nil }
+        let second = hits.filter { abs($0.key - top.key) > 1 }.map(\.value).max() ?? 0
+        guard top.value >= 6, top.value * 4 >= rows, top.value >= second * 2 else { return nil }
+        return top.key
+    }
+
+    /// A panel beside the main column starts past this.
+    private static let panelMinColumn = 40
 
     /// The part of `line` drawn left of display column `columns`.
     static func prefix(_ line: String, columns: Int) -> String {

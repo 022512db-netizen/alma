@@ -277,6 +277,54 @@ final class PendingPromptTests: XCTestCase {
         XCTAssertEqual(p.context?.title, "Bash command")
     }
 
+    /// Left padded out to Claude Code's main column, then the /diff
+    /// panel's text, which newer versions draw by its background alone.
+    private func bgRow(_ left: String, _ panel: String = "") -> String {
+        panel.isEmpty ? left : left + String(repeating: " ", count: max(1, 88 - left.count)) + panel
+    }
+
+    // A subagent's permission beside a /diff panel with no edge: the
+    // panel's rows ran into the title, command and notes.
+    func testPanelWithNoEdgeIsCutOff() throws {
+        let screen = [
+            bgRow("✻ Waiting for 2 background agents to finish", "2 tests/generated (show)"),
+            bgRow("", "38517.port (untracked)"),
+            bgRow("", "agy_s.txt"),
+            bgRow("", "autogroup-kinds/"),
+            bgRow("", "devin/config.json"),
+            bgRow(String(repeating: "─", count: 86), String(repeating: "─", count: 40)),
+            bgRow(" Bash command · from the general-purpose agent", "New file not yet staged."),
+            bgRow(" Run shell command", "Run `git add :/38517.port` to see line counts."),
+            bgRow(String(repeating: "╌", count: 86), String(repeating: "─", count: 40)),
+            bgRow(" │ cd ~/dev/wt/magpie-acct-weight && F=($(cat", "agy_s.txt (untracked)"),
+            bgRow(" │ ../magpie-acct-weight-scratch/files.txt)); timeout 3000", "New file not yet staged."),
+            bgRow(String(repeating: "╌", count: 86), String(repeating: "─", count: 40)),
+            bgRow(" │ Dangerous rm operation not ruled out", "Run `git add :/autogroup-kinds/` to see line counts."),
+            "",
+            " Do you want to proceed?",
+            " ❯ 1. Yes",
+            "   2. No",
+            "",
+            " Esc to cancel · Tab to amend",
+        ].joined(separator: "\n")
+        let p = try XCTUnwrap(PendingPrompt.parse(screen))
+        XCTAssertEqual(p.question, "Do you want to proceed?")
+        XCTAssertEqual(p.options.map(\.label), ["Yes", "No"])
+        XCTAssertEqual(p.context?.title, "Bash command · from the general-purpose agent")
+        XCTAssertEqual(p.context?.detail, ["Run shell command"])
+        XCTAssertEqual(p.context?.command, "cd ~/dev/wt/magpie-acct-weight && F=($(cat ../magpie-acct-weight-scratch/files.txt)); timeout 3000")
+        XCTAssertEqual(p.context?.notes, ["Dangerous rm operation not ruled out"])
+        // The subagent's transcript has it whole.
+        let whole = "cd ~/dev/wt/magpie-acct-weight && F=($(cat ../magpie-acct-weight-scratch/files.txt)); timeout 3000 mac-run node --test $F"
+        let bash = try call(#"{"id":"s1","name":"Bash","input":{"command":"\#(whole)"}}"#)
+        XCTAssertEqual(p.aligned(with: [bash]).context?.command, whole)
+    }
+
+    func testNoPanelInProse() {
+        let rows = (0..<12).map { String(repeating: "word ", count: 10 + $0 % 5) + "end of a line that wraps somewhere" }
+        XCTAssertNil(PendingPrompt.panelColumn(rows))
+    }
+
     func testNoPrompt() {
         XCTAssertNil(PendingPrompt.parse("$ ls\nREADME.md\n1. only one item"))
     }

@@ -112,6 +112,7 @@ func AlignPrompt(p *PendingPrompt, calls []ToolCall) *PendingPrompt {
 			}
 			ctx := *p.Context
 			ctx.Command = &command
+			ctx.FromCall = true
 			if d, _ := call.Input["description"].(string); d != "" {
 				ctx.Detail = []string{d}
 			}

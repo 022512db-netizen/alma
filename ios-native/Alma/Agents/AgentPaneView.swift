@@ -522,6 +522,8 @@ private struct AgentChatView: View {
     @State private var subagentsShown = ProcessInfo.processInfo.environment["ALMA_DEV_SUBAGENTS_OPEN"] == "1"
     /// The subagent whose transcript is open.
     @State private var openSubagent: HerdrToolCall?
+    /// The calls the subagents at work wait on (`watchSubagentCalls`).
+    @State private var subagentCalls: [HerdrToolCall] = []
     /// The line the agent shows above its input box while it works.
     @State private var statusLine: AgentStatusLine?
     /// When the agent's own counter says this step started.
@@ -717,6 +719,7 @@ private struct AgentChatView: View {
         .task(id: FailureKey(status: pane.agentStatus, last: model.items.last?.id, sending: model.sending.count)) { await readFailure() }
         .onChange(of: pane.agentStatus) { answered = nil; stopping = false }
         .task(id: answered) { await watchAnswered() }
+        .task(id: "\(pane.agentStatus == .blocked)|\(subagents.suffix(8).compactMap(\.tool?.id))") { await watchSubagentCalls() }
         .task(id: pane.agentStatus) { await readStatusLine() }
         .onChange(of: pane.agentStatus) { model.nudge() }
         .onChange(of: pane.sessionID) { model.nudge() }
@@ -879,7 +882,36 @@ private struct AgentChatView: View {
     /// The latest turn's tool calls with no result yet: a question waiting
     /// for its answer, a command for its permission.
     private var pendingCalls: [HerdrToolCall] {
-        model.items.suffix(40).compactMap { item in item.tool.flatMap { $0.done ? nil : $0 } }
+        model.items.suffix(40).compactMap { item in item.tool.flatMap { $0.done ? nil : $0 } } + subagentCalls
+    }
+
+    /// Reads, while the pane waits on a person, the calls the subagents at
+    /// work are waiting on: a command a subagent asks to run is in its own
+    /// transcript, not the pane's, and the screen draws it cut short, with
+    /// a panel beside it running into its rows.
+    private func watchSubagentCalls() async {
+        let ids = subagents.suffix(8).compactMap(\.tool?.id)
+        guard pane.agentStatus == .blocked, !ids.isEmpty, let backend = app.backend else {
+            subagentCalls = []
+            return
+        }
+        while !Task.isCancelled {
+            var got: [HerdrToolCall] = []
+            for id in ids {
+                var c = URLComponents()
+                c.path = "/api/herdr/subagent"
+                c.queryItems = [
+                    URLQueryItem(name: "pane", value: pane.id),
+                    URLQueryItem(name: "tool", value: id),
+                    URLQueryItem(name: "limit", value: "60"),
+                ]
+                guard let r = try? await backend.get(c.string ?? c.path), let page = HerdrChatPage(r.json?["page"]) else { continue }
+                got += page.items.suffix(40).compactMap { item in item.tool.flatMap { $0.done ? nil : $0 } }
+            }
+            guard !Task.isCancelled else { return }
+            if got != subagentCalls { subagentCalls = got }
+            try? await Task.sleep(for: .seconds(2))
+        }
     }
 
     /// A question the agent asked (AskUserQuestion) still unanswered in the

@@ -93,4 +93,51 @@ conversation with Alma. How should the real app work?  counts.
         assertEquals(listOf("Clone plugins repo"), p.context?.detail)
         assertEquals("Bash command", p.context?.title)
     }
+
+    /** Left padded out to Claude Code's main column, then the /diff panel's
+     *  text, which newer versions draw by its background alone. */
+    private fun bgRow(left: String, panel: String = "") =
+        if (panel.isEmpty()) left else left + " ".repeat(maxOf(1, 88 - left.length)) + panel
+
+    // A subagent's permission beside a /diff panel with no edge: the panel's
+    // rows ran into the title, command and notes.
+    @Test fun panelWithNoEdgeIsCutOff() {
+        val screen = listOf(
+            bgRow("✻ Waiting for 2 background agents to finish", "2 tests/generated (show)"),
+            bgRow("", "38517.port (untracked)"),
+            bgRow("", "agy_s.txt"),
+            bgRow("", "autogroup-kinds/"),
+            bgRow("", "devin/config.json"),
+            bgRow("─".repeat(86), "─".repeat(40)),
+            bgRow(" Bash command · from the general-purpose agent", "New file not yet staged."),
+            bgRow(" Run shell command", "Run `git add :/38517.port` to see line counts."),
+            bgRow("╌".repeat(86), "─".repeat(40)),
+            bgRow(" │ cd ~/dev/wt/magpie-acct-weight && F=(\$(cat", "agy_s.txt (untracked)"),
+            bgRow(" │ ../magpie-acct-weight-scratch/files.txt)); timeout 3000", "New file not yet staged."),
+            bgRow("╌".repeat(86), "─".repeat(40)),
+            bgRow(" │ Dangerous rm operation not ruled out", "Run `git add :/autogroup-kinds/` to see line counts."),
+            "",
+            " Do you want to proceed?",
+            " ❯ 1. Yes",
+            "   2. No",
+            "",
+            " Esc to cancel · Tab to amend",
+        ).joinToString("\n")
+        val p = PendingPrompt.parse(screen)!!
+        assertEquals("Do you want to proceed?", p.question)
+        assertEquals(listOf("Yes", "No"), p.options.map { it.label })
+        assertEquals("Bash command · from the general-purpose agent", p.context?.title)
+        assertEquals(listOf("Run shell command"), p.context?.detail)
+        assertEquals("cd ~/dev/wt/magpie-acct-weight && F=(\$(cat ../magpie-acct-weight-scratch/files.txt)); timeout 3000", p.context?.command)
+        assertEquals(listOf("Dangerous rm operation not ruled out"), p.context?.notes)
+        // The subagent's transcript has it whole.
+        val whole = "cd ~/dev/wt/magpie-acct-weight && F=(\$(cat ../magpie-acct-weight-scratch/files.txt)); timeout 3000 mac-run node --test \$F"
+        val bash = call("""{"id":"s1","name":"Bash","input":{"command":"$whole"}}""")
+        assertEquals(whole, p.aligned(listOf(bash)).context?.command)
+    }
+
+    @Test fun noPanelInProse() {
+        val rows = (0 until 12).map { "word ".repeat(10 + it % 5) + "end of a line that wraps somewhere" }
+        assertNull(PendingPrompt.panelColumn(rows))
+    }
 }

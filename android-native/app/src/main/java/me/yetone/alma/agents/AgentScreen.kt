@@ -505,7 +505,8 @@ data class PendingPrompt(
             var raw = screen.split("\n").takeLast(40)
             // A panel beside the prompt (Claude Code's diff view) shares its rows:
             // keep only what is left of the divider.
-            val divider = dividerColumn(raw)
+            // Newer versions draw it by its background alone, with no edge.
+            val divider = dividerColumn(raw) ?: panelColumn(raw)
             if (divider != null) raw = raw.map { prefix(it, divider) }
             val lines = raw.map { it.trim { c -> c in frameChars } }
             var best: Triple<Int, List<Option>, Submit?>? = null
@@ -661,6 +662,40 @@ data class PendingPrompt(
             if (rows < 4 || top.value * 2 < rows) return null
             return top.key
         }
+
+        /** Where a panel beside the main column starts when it is drawn by
+         *  its background alone, with no edge for [dividerColumn]: Claude
+         *  Code's /diff panel. Its rows start their text at one column, past
+         *  a gap, down most of the screen; prose and the main column's own
+         *  rows don't line up there. */
+        fun panelColumn(lines: List<String>): Int? {
+            val hits = HashMap<Int, Int>()
+            var rows = 0
+            for (line in lines) {
+                if (!line.any { !it.isWhitespace() }) continue
+                rows += 1
+                var col = 0
+                var gap = 0
+                for (ch in graphemes(line)) {
+                    if (ch.isBlank()) {
+                        gap += 1
+                    } else {
+                        // A word after one space in a line of prose doesn't
+                        // count; two spaces, or a row blank up to it, do.
+                        if (col >= PANEL_MIN_COLUMN && (gap >= 2 || gap == col)) hits[col] = (hits[col] ?: 0) + 1
+                        gap = 0
+                    }
+                    col += TerminalCells.width(ch)
+                }
+            }
+            val top = hits.entries.maxWithOrNull(compareBy<Map.Entry<Int, Int>> { it.value }.thenByDescending { it.key }) ?: return null
+            val second = hits.entries.filter { kotlin.math.abs(it.key - top.key) > 1 }.maxOfOrNull { it.value } ?: 0
+            if (top.value < 6 || top.value * 4 < rows || top.value < second * 2) return null
+            return top.key
+        }
+
+        /** A panel beside the main column starts past this. */
+        private const val PANEL_MIN_COLUMN = 40
 
         /** The part of `line` drawn left of display column `columns`. */
         fun prefix(line: String, columns: Int): String {

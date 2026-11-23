@@ -237,7 +237,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	}
 
 	if bar == "prompt" {
-		hdcPendingCalls(ps, herdr.PendingCalls(all))
+		a.hdcPendingCalls(ps, herdr.PendingCalls(all), subagents)
 	}
 
 	anchored := restart

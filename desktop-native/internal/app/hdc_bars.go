@@ -252,8 +252,16 @@ func (ps *hdcPaneSt) readPrompt(screen string) *herdr.PendingPrompt {
 
 // hdcPendingCalls keeps the chat's waiting calls for the banner's reads;
 // when they change (the transcript caught up after the screen was read),
-// the question on screen is put in their words again.
-func hdcPendingCalls(ps *hdcPaneSt, calls []herdr.ToolCall) {
+// the question on screen is put in their words again. A subagent asks
+// from its own transcript, which the chat doesn't hold: while one runs and
+// the question on screen is in no call's words, its waiting calls are
+// fetched (GET /api/herdr/subagent) and read with the chat's.
+func (a *App) hdcPendingCalls(ps *hdcPaneSt, calls []herdr.ToolCall, subagents []herdr.ChatItem) {
+	if len(subagents) == 0 {
+		ps.subCalls = nil
+	}
+	ps.chatCalls = calls
+	calls = append(calls[:len(calls):len(calls)], ps.subCalls...)
 	var b strings.Builder
 	for _, c := range calls {
 		b.WriteString(c.ID + "\x00" + c.Name + "\x01")
@@ -267,6 +275,56 @@ func hdcPendingCalls(ps *hdcPaneSt, calls []herdr.ToolCall) {
 			}
 		}
 	}
+	pr := &ps.prompt
+	if len(subagents) == 0 || pr.ghost || !hdcPromptUnmatched(pr.prompt) {
+		ps.stopEffect("prompt-subcalls")
+		return
+	}
+	var ids []string
+	for _, it := range subagents {
+		if it.Tool != nil {
+			ids = append(ids, it.Tool.ID)
+		}
+	}
+	if len(ids) > 8 {
+		ids = ids[len(ids)-8:]
+	}
+	sel := ps.sel
+	ps.effect("prompt-subcalls", sel.Pane.ID+"|"+strings.Join(ids, ",")+"|"+itoa(pr.gen), func(ctx context.Context) {
+		// The subagent's call may reach its file a moment after the
+		// question is drawn: a few tries.
+		for try := 0; try < 6 && ctx.Err() == nil; try++ {
+			var got []herdr.ToolCall
+			for _, id := range ids {
+				if r := sel.Backend.Subagent(ctx, sel.Pane.ID, id); r.Phase == "ready" {
+					got = append(got, herdr.PendingCalls(r.Items)...)
+				}
+			}
+			done := make(chan bool, 1)
+			a.update(func() {
+				ps.subCalls = got
+				// Read on the next frame through hdcPendingCalls; whether these
+				// put it in a call's words is known now.
+				all := append(ps.chatCalls[:len(ps.chatCalls):len(ps.chatCalls)], got...)
+				done <- !hdcPromptUnmatched(herdr.AlignPrompt(herdr.ParsePrompt(herdr.PromptStripAnsi(ps.prompt.screen)), all))
+			})
+			select {
+			case ok := <-done:
+				if ok {
+					return
+				}
+			case <-ctx.Done():
+				return
+			}
+			hdcSleep(ctx, 1500*time.Millisecond)
+		}
+	})
+}
+
+// hdcPromptUnmatched: a command waiting for permission that no call in the
+// transcript was found for, so the card has only the screen's words.
+func hdcPromptUnmatched(p *herdr.PendingPrompt) bool {
+	return p != nil && p.Context != nil && p.Context.Command != nil && !p.Context.FromCall
 }
 
 // hdcPromptReread reads the screen and takes the question on it.

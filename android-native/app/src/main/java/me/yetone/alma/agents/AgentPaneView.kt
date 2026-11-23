@@ -443,6 +443,11 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
     var elapsedFrom by remember { mutableStateOf<java.time.Instant?>(null) }
     val restart = agents.restarts[pane.id]
     // Subagents at work for a headless run: ALMA_DEV_SUBAGENTS=3.
+    /** The calls the subagents at work wait on, read while the pane waits
+     *  on a person: a command a subagent asks to run is in its own
+     *  transcript, not the pane's, and the screen draws it cut short, with
+     *  a panel beside it running into its rows. */
+    var subagentCalls by remember { mutableStateOf<List<HerdrToolCall>>(emptyList()) }
     val devSubs = remember { me.yetone.alma.support.DevFlags.env("ALMA_DEV_SUBAGENTS")?.toIntOrNull()?.let { devSubagents(it) } }
 
     LaunchedEffect(app.connectionGeneration, model) {
@@ -469,7 +474,7 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
     }
     /** The latest turn's tool calls with no result yet: a question waiting
      *  for its answer, a command for its permission. */
-    val pendingCalls = model.items.takeLast(40).mapNotNull { item -> item.tool?.takeIf { !it.done } }
+    val pendingCalls = model.items.takeLast(40).mapNotNull { item -> item.tool?.takeIf { !it.done } } + subagentCalls
     /** A question the agent asked (AskUserQuestion) still unanswered in the
      *  transcript: it waits on the person even when herdr calls it done. */
     val asksPerson = pendingCalls.any { it.name == "AskUserQuestion" }
@@ -538,6 +543,25 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
     /** Subagents still at work in this turn, oldest first. */
     val subagents = devSubs ?: model.items.filter { it.isRunningSubagent }
     LaunchedEffect(subagents.isEmpty()) { if (subagents.isEmpty()) subagentsShown = false }
+    val watchedSubagents = subagents.takeLast(8).mapNotNull { it.tool?.id }
+    LaunchedEffect(pane.agentStatus == AgentStatus.Blocked, watchedSubagents, app.connectionGeneration) {
+        val backend = app.backend
+        if (pane.agentStatus != AgentStatus.Blocked || watchedSubagents.isEmpty() || backend == null) {
+            subagentCalls = emptyList()
+            return@LaunchedEffect
+        }
+        while (true) {
+            val got = ArrayList<HerdrToolCall>()
+            for (id in watchedSubagents) {
+                val path = "/api/herdr/subagent?pane=${queryEncode(pane.id)}&tool=${queryEncode(id)}&limit=60"
+                val r = try { backend.get(path) } catch (e: CancellationException) { throw e } catch (_: Throwable) { continue }
+                val page = HerdrChatPage.from(r.json?.get("page")) ?: continue
+                got += page.items.takeLast(40).mapNotNull { item -> item.tool?.takeIf { !it.done } }
+            }
+            if (got != subagentCalls) subagentCalls = got
+            delay(2_000)
+        }
+    }
     /** The bar shows while herdr says working, or while the screen shows a
      *  running spinner it hasn't caught up with. */
     val showsWorking = pane.agentStatus == AgentStatus.Working || statusLine?.live == true
