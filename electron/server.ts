@@ -379,6 +379,7 @@ import { getProviderTypeById, getAIModelByProviderId, getUnifiedProvider } from 
 import { withUsageTracking } from './usage-tracking';
 import { runInLlmSession } from './llm-session';
 import { applyGatewayModelHints } from './gateway-model-hints';
+import { startGatewayLimitsRefresh } from './gateway-limits-refresh';
 import { withInferredReasoningLevels } from './reasoning-levels';
 import { DEEPSEEK_REASONING_LEVELS, createDeepSeekLanguageModel } from './deepseek-language-model';
 import { withUniversalMultimodalInput } from './multimodal-input';
@@ -32802,6 +32803,8 @@ ${memoryList}`;
         initializeCapabilitiesCache().catch(error => {
             console.error('[Capabilities] Background initialization failed:', error);
         });
+        // A gateway's model windows can change after a model was added.
+        startGatewayLimitsRefresh();
         if (databaseService.getAllProviders().some(provider => provider.enabled && provider.type === 'aihubmix')) {
             getAihubmixModelCatalog().catch(error => {
                 console.error('[AIHubMix] Background model catalog initialization failed:', error);

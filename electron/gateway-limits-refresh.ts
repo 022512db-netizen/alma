@@ -1,0 +1,141 @@
+/**
+ * Keeps the limits a gateway reports for its models (context window, reply
+ * limit) current on the models a provider already has.
+ *
+ * A model's capabilities are stored once, when it is added from the provider's
+ * /models list, and nothing read the list again. A gateway such as magpie can
+ * change a model's window afterwards (a group given `context=500000`, a
+ * catalog that first carried models.dev's 1.05M for a new model), and Alma
+ * kept budgeting against the old number: a codex/gpt-6.1-sol thread grew to
+ * 622K against a 500K window before compaction ever started, and every turn
+ * after that crawled.
+ *
+ * Only the two numbers change, and only when the gateway states them; the
+ * user's own overrides live in `capabilityOverrides` and are never touched.
+ */
+import { databaseService } from './database-sqlite';
+import type { StoredProviderModel } from './database-schema';
+import { networkFetch } from './network';
+
+function positive(...values: unknown[]): number | undefined {
+    for (const v of values) if (typeof v === 'number' && Number.isFinite(v) && v > 0) return v;
+    return undefined;
+}
+
+/**
+ * The stored models with the gateway's current limits applied, or null when
+ * nothing changed.
+ */
+export function applyGatewayLimits(stored: StoredProviderModel[], items: unknown[]): StoredProviderModel[] | null {
+    const byId = new Map<string, Record<string, unknown>>();
+    for (const item of items) {
+        if (item && typeof item === 'object' && typeof (item as { id?: unknown }).id === 'string') {
+            byId.set((item as { id: string }).id, item as Record<string, unknown>);
+        }
+    }
+    let changed = false;
+    const next = stored.map(model => {
+        const item = model && typeof model.id === 'string' ? byId.get(model.id) : undefined;
+        if (!item) return model;
+        const contextWindow = positive(item.context_window, item.context_length, item.max_input_tokens, item.max_context_length);
+        const maxOutputTokens = positive(item.max_output_tokens, item.max_completion_tokens);
+        const caps = { ...(model.capabilities || {}) };
+        let modelChanged = false;
+        if (contextWindow && caps.contextWindow !== contextWindow) {
+            caps.contextWindow = contextWindow;
+            modelChanged = true;
+        }
+        if (maxOutputTokens && caps.maxOutputTokens !== maxOutputTokens) {
+            caps.maxOutputTokens = maxOutputTokens;
+            modelChanged = true;
+        }
+        if (!modelChanged) return model;
+        changed = true;
+        return { ...model, capabilities: caps };
+    });
+    return changed ? next : null;
+}
+
+type ProviderRow = {
+    id: string;
+    type: string;
+    enabled?: boolean | null;
+    baseURL?: string | null;
+    apiKey?: string | null;
+    apiFormat?: string | null;
+    customHeaders?: string | null;
+    availableModels?: unknown;
+};
+
+/** The /models URLs to try for an OpenAI-style gateway, as the Fetch button does. */
+export function gatewayModelsUrls(provider: Pick<ProviderRow, 'type' | 'baseURL'>): string[] {
+    const base = provider.baseURL?.trim().replace(/\/+$/, '');
+    if (!base) return [];
+    const urls = [`${base}/models`];
+    if (provider.type === 'custom' && !/\/v\d+[a-z]*$/i.test(base)) urls.push(`${base}/v1/models`);
+    return urls;
+}
+
+async function refreshProvider(provider: ProviderRow): Promise<void> {
+    const stored = (Array.isArray(provider.availableModels) ? provider.availableModels : []) as StoredProviderModel[];
+    if (stored.length === 0) return;
+    let headers: Record<string, string> = {};
+    if (provider.customHeaders) {
+        try {
+            headers = { ...JSON.parse(provider.customHeaders) };
+        } catch {
+            // the Fetch button reports a bad header block; here it is just left out
+        }
+    }
+    if (provider.apiKey) headers.Authorization = `Bearer ${provider.apiKey}`;
+    for (const url of gatewayModelsUrls(provider)) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 15_000);
+        try {
+            const response = await networkFetch(url, { headers, signal: controller.signal });
+            if (!response.ok) continue;
+            const data = (await response.json()) as { data?: unknown };
+            const items = Array.isArray(data?.data) ? data.data : [];
+            const next = applyGatewayLimits(stored, items);
+            if (next) {
+                databaseService.updateProviderAvailableModels(provider.id, next);
+                console.log(`[GatewayLimits] ${provider.id}: limits updated from ${url}`);
+            }
+            return;
+        } catch {
+            // offline, or the gateway lists nothing here: keep what is stored
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+}
+
+/** Every enabled OpenAI-style provider with its own base URL (a gateway, not api.openai.com). */
+export async function refreshGatewayLimits(): Promise<void> {
+    let providers: ProviderRow[];
+    try {
+        providers = databaseService.getAllProviders() as unknown as ProviderRow[];
+    } catch {
+        return;
+    }
+    for (const provider of providers) {
+        if (provider.enabled === false) continue;
+        const openAIStyle = provider.type === 'openai' || (provider.type === 'custom' && provider.apiFormat !== 'anthropic');
+        if (!openAIStyle || !provider.baseURL) continue;
+        await refreshProvider(provider);
+    }
+}
+
+const REFRESH_EVERY_MS = 3 * 60 * 60 * 1000;
+let started = false;
+
+/** At startup (after a short delay, off the launch path) and every three hours. */
+export function startGatewayLimitsRefresh(): void {
+    if (started) return;
+    started = true;
+    const run = () => {
+        refreshGatewayLimits().catch(error => console.error('[GatewayLimits] refresh failed:', error));
+    };
+    setTimeout(run, 20_000).unref?.();
+    setInterval(run, REFRESH_EVERY_MS).unref?.();
+}
