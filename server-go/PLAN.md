@@ -19319,8 +19319,38 @@ shared code is in `internal/chanops`.
     workspace asked of the wrong platform) fails the golden. Wide set go ×3,
     go-proxy, ALMA_NODE_CHANNEL_DISCORD+FEISHU, OWNER: 0 failures, 0
     DISAGREES, 0 VanishGuard.
+- **Done (G20b(a), Feishu/Lark, e7bec7fa2, Node 93bdc5609):** a Feishu or
+  Lark turn makes 0 bridge calls in go mode (was 4).
+  - Group ledger (`feishubridge/ledger.go`): Go owns groupHistory,
+    lastBotReplyTime and `~/.config/alma/groups/<brand>-state.json` (2 h /
+    50 lines, saved 2 s after the last change with each chat's last 30,
+    flushed on Close). FeishuBot keeps no copy: its add / reply / view go
+    through `{op:'ledger'}`, chained, and the brain's forward waits on
+    `ledgerFence()`. getRecentGroupMessages / getGroupChatStatus are async.
+    Kill switch `ALMA_NODE_FS_LEDGER` (start answers ledger:false; Node
+    loads and saves the file, and the two below go back to Node too).
+  - Sends (`sends.go`): text sends (20000-unit chunks, reply / topic rules,
+    failed vs unknown by `feishu.RejectedError`) and the Typing reaction
+    add / remove run lark-cli under the profile Node passes at start.
+    A cut through a surrogate pair stays Node's. Photos and files stay
+    Node's. Kill switch `ALMA_NODE_FS_SEND`.
+  - Turn input (`turninput.go`, hint text generated from feishu-bridge.ts
+    into `turninput_text.go`): quoted reply, platform hint with the owner
+    from USER.md, RECENT CHAT HISTORY, SENDER PROFILE (feishu_id, then
+    name), people count, images as data URLs. A history line that is not
+    text falls back to Node's `turn-input`. Kill switch `ALMA_NODE_FS_INPUT`.
+  - Check: TestCtFeishuG20 adds a quoted group reply, the reactions, the
+    turn contexts the LLM sees and the state file; golden from Node twice,
+    go and go-proxy identical, bridge calls 0 per turn; kill switches give
+    bot:3+turn-input:1 / bot:3 / turn-input:1. Sabotage (`[alma]` for
+    `[Alma]` in the history) fails the golden. Unit: g20b_test.go; vitest
+    feishu-bot.send.test.ts.
+- **Next (G20b, Discord):** a ledger for discord-state.json, the 10 s send
+  dedupe moved into Go together with the `/api/discord` routes, REST sends
+  and typing, then the turn input (avatar cache, link and attachment
+  fetches with fake hosts). The wide set is still to be run for G20b.
 - **Stays in Node, and why** (what lazy Node needs from the bot process):
-  - `send` (Discord) and `bot` (Feishu sends, reactions, typing): the
+  - `send` (Discord) and `bot` (Feishu photo / file sends; G20b(a) moved the rest): the
     discord.js client and lark-cli are the transport; Discord's send also
     keeps the 10 s dedup map shared with the B91 `/api/discord` routes and
     writes groupHistory / lastBotReplyTime.
