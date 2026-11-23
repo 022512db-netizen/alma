@@ -134,6 +134,7 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 	a.f6.inDock = false
 	a.artSyncWidth()
 	a.artThreadSwitch()
+	a.artHealBinding()
 	a.artPoll()
 	a.c1ArtFrame(c) // c1_art_session.go
 	now := c.Now()

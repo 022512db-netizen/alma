@@ -1089,8 +1089,11 @@ func (a *App) cvSplitLeaf(c *ui.Context, p *theme.Palette, id string, underRail 
 		ui.Column(c).Grow(1).MinHeight(0).Padding(cvSplitLift, 0, 0, 0).Children(func() {
 			routed := a.current
 			a.cvSplitSwap(pc, id)
+			prevRouted := a.routed
+			a.routed = routed
 			a.ux34Pane(ts) // ux34_side_chat.go: a /side question goes once loaded
 			body(ts)
+			a.routed = prevRouted
 			moved := a.current // a build that navigated (openThread) wins
 			a.cvSplitSwap(pc, routed)
 			if moved != id {

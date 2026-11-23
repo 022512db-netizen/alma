@@ -313,6 +313,8 @@ func (a *App) cvTeamPaneChat(c *ui.Context, p *theme.Palette, st *cvTeamState, i
 	ts.usedAt = nowMs()
 	routed := a.current
 	a.cvSplitSwap(pc, id)
+	prevRouted := a.routed
+	a.routed = routed
 	pn.building = true
 	a.chat(c, p, ts)
 	ui.Column(c).Shrink(0).Padding(0, 9.1, 9.8, 9.75).Children(func() {
@@ -320,6 +322,7 @@ func (a *App) cvTeamPaneChat(c *ui.Context, p *theme.Palette, st *cvTeamState, i
 		a.composer(c, p, false)
 	})
 	pn.building = false
+	a.routed = prevRouted
 	moved := a.current
 	a.cvSplitSwap(pc, routed)
 	if moved != id {

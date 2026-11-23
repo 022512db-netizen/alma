@@ -317,8 +317,8 @@ func (a *App) artSetOpen(open bool) {
 	s.contentFlip = true
 	if open {
 		s.pollAt = time.Time{} // the badge SWRs key on isOpen
-		if s.wsID == "" || s.threadID != a.current {
-			a.artBind(a.current)
+		if th := a.artThread(); s.wsID == "" || s.threadID != th {
+			a.artBind(th)
 		}
 	}
 }
@@ -432,6 +432,34 @@ func artThreadShowsHidden(t *api.Thread) bool {
 	}
 	return m.ShowHiddenFiles
 }
+
+// artThread is the thread the dock belongs to: the routed one, also while
+// a split or side-chat pane builds with current swapped to its own thread —
+// a file link clicked in a side chat bound the dock to the side chat, and
+// once the pane's build restored current the dock waited on "Preparing
+// workspace…" for good (Lifesign).
+func (a *App) artThread() string {
+	if a.routed != "" {
+		return a.routed
+	}
+	return a.current
+}
+
+// artHealBinding rebinds a dock left bound to another thread than the one
+// on screen once no bind is in flight; artA3BindRetry covers only the
+// never-bound case, so any such mismatch used to be permanent.
+func (a *App) artHealBinding() {
+	s := a.artS()
+	if !s.open || s.binding || a.current == "" || (s.wsID != "" && s.threadID == a.current) {
+		return
+	}
+	if time.Since(s.bindTried) < artHealEvery {
+		return
+	}
+	a.artBind(a.current)
+}
+
+const artHealEvery = 1500 * time.Millisecond
 
 // artReady is workspaceReady: bound, and bound for the thread on screen.
 func (a *App) artReady() bool {

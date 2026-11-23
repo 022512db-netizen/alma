@@ -83,8 +83,11 @@ type App struct {
 	unread       map[string]bool
 	states       map[string]*threadState
 
-	current string  // thread id; "" = home / new chat
-	cv      cvState // chat view chrome: routes, title meta, gauge, timeline (chatview_*.go)
+	current string // thread id; "" = home / new chat
+	// routed is the routed thread while a secondary pane (split, side
+	// chat, team) builds with current swapped to its own thread; "" otherwise.
+	routed string
+	cv     cvState // chat view chrome: routes, title meta, gauge, timeline (chatview_*.go)
 
 	crew cvCrewState // agent crew pill + panel (chatview_crew.go)
 
