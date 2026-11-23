@@ -7,6 +7,7 @@ import SwiftUI
 /// last time's. ALMA_DEV_HERDR_OPEN=<pane>: opens that agent's page.
 /// ALMA_DEV_HERDR_LATER=<tab>: that chat is put off until tomorrow 9:00.
 /// ALMA_DEV_HERDR_SEARCH=<query>: the list opens with that search typed.
+/// ALMA_DEV_HERDR_SENT=1: p3's agent has sent files with `alma send`.
 struct DevHerdrSurface: View {
     @AppEnvironment private var app
     @State private var path: [String] = []
@@ -217,6 +218,51 @@ enum DevHerdrFixture {
         return ["start": 0, "end": 4000, "items": .array(items)]
     }
 
+    /// A finished chat (p3, ALMA_DEV_HERDR_SENT=1) whose agent sent the
+    /// user files with `alma send`: one gone since, then a PDF and a picture.
+    static var sentChat: JSONValue {
+        [
+            "start": 0, "end": 4000,
+            "items": [
+                ["id": "f1", "kind": "user", "time": iso(1200), "text": "Send me last week's build."],
+                ["id": "f2", "kind": "tool", "time": iso(1180), "tool": ["id": "m1", "name": "Bash", "done": true, "input": ["command": "alma send file /Users/me/alma/dist/Alma-0.4.669.zip", "description": "Send the build"], "result": "Sent."]],
+                ["id": "f3", "kind": "assistant", "time": iso(1170), "text": "Sent it to your phone."],
+                ["id": "f4", "kind": "user", "time": iso(300), "text": "Export the release notes as a PDF and send it to me, with the downloads chart."],
+                ["id": "f5", "kind": "tool", "time": iso(280), "tool": ["id": "m2", "name": "Bash", "done": true, "input": ["command": "pandoc NOTES.md -o \"/Users/me/alma/out/Release notes 0.4.670.pdf\"", "description": "Export the notes"], "result": ""]],
+                ["id": "f6", "kind": "tool", "time": iso(260), "tool": ["id": "m3", "name": "Bash", "done": true, "input": ["command": "alma send file \"/Users/me/alma/out/Release notes 0.4.670.pdf\" && alma send photo ~/alma/out/downloads.png", "description": "Send the notes and the chart"], "result": "Sent."]],
+                ["id": "f7", "kind": "assistant", "time": iso(240), "text": "Sent you the release notes as a PDF, and the downloads chart."],
+            ],
+        ]
+    }
+
+    /// What `/api/herdr/sent` answers for the files sentChat sent.
+    static func sentFile(_ path: String) -> Data? {
+        if path.hasSuffix(".pdf") {
+            let page = CGRect(x: 0, y: 0, width: 612, height: 792)
+            return UIGraphicsPDFRenderer(bounds: page).pdfData { c in
+                c.beginPage()
+                ("Alma 0.4.670" as NSString).draw(at: CGPoint(x: 72, y: 72), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 28)])
+                ("Release notes\n\n• Agents' sent files open from the phone.\n• Faster thread search.\n• Fixes for the menu test flake." as NSString)
+                    .draw(in: CGRect(x: 72, y: 124, width: 468, height: 400), withAttributes: [.font: UIFont.systemFont(ofSize: 16)])
+            }
+        }
+        if path.hasSuffix(".png") {
+            let size = CGSize(width: 960, height: 540)
+            let fmt = UIGraphicsImageRendererFormat()
+            fmt.scale = 1
+            return UIGraphicsImageRenderer(size: size, format: fmt).pngData { c in
+                UIColor(white: 0.97, alpha: 1).setFill()
+                c.fill(CGRect(origin: .zero, size: size))
+                let bars: [CGFloat] = [0.35, 0.5, 0.42, 0.66, 0.58, 0.8, 0.92]
+                for (i, h) in bars.enumerated() {
+                    UIColor.systemTeal.withAlphaComponent(0.5 + 0.07 * CGFloat(i)).setFill()
+                    c.fill(CGRect(x: 80 + CGFloat(i) * 120, y: 480 - 400 * h, width: 80, height: 400 * h))
+                }
+            }
+        }
+        return nil
+    }
+
     /// The asking agent's chat (p1) when what it asks is to edit a file.
     static var editChat: JSONValue {
         [
@@ -334,12 +380,18 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
         } else if path.hasPrefix("/api/herdr/chat") {
             let pane = URLComponents(string: path)?.queryItems?.first { $0.name == "pane" }?.value ?? "p1"
             let cite = pane == "p3" && ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_CITE"] == "1"
-            let page = pane == "p9" ? DevHerdrFixture.agyChat : pane == "p4" ? DevHerdrFixture.workingChat : cite ? DevHerdrFixture.citeChat : edit ? DevHerdrFixture.editChat : DevHerdrFixture.chat
+            let sent = pane == "p3" && ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_SENT"] == "1"
+            let page = pane == "p9" ? DevHerdrFixture.agyChat : pane == "p4" ? DevHerdrFixture.workingChat : cite ? DevHerdrFixture.citeChat : sent ? DevHerdrFixture.sentChat : edit ? DevHerdrFixture.editChat : DevHerdrFixture.chat
             var out: [String: JSONValue] = ["page": page, "session_id": .string("s-" + pane)]
             if pane == "p4", ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_QUEUED"] == "1" {
                 out["queued"] = [["id": "q1", "text": "Then run the whole UI suite once."]]
             }
             json = .object(out)
+        } else if path.hasPrefix("/api/herdr/sent") {
+            // Only what sentChat sent and is still there; the build is gone.
+            let file = URLComponents(string: path)?.queryItems?.first { $0.name == "path" }?.value ?? ""
+            guard let data = DevHerdrFixture.sentFile(file) else { return HTTPResponse(status: 404, headers: [:], body: Data()) }
+            return HTTPResponse(status: 200, headers: ["content-type": file.hasSuffix(".pdf") ? "application/pdf" : "image/png"], body: data)
         } else if path.hasPrefix("/api/herdr/subagent") {
             json = ["page": ["start": 0, "end": 2, "items": [
                 ["id": "s1", "kind": "user", "time": .string(Date.now.addingTimeInterval(-60).ISO8601Format()), "text": "Find every menu test"],

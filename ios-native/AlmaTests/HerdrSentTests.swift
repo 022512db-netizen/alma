@@ -1,0 +1,59 @@
+import XCTest
+@testable import Alma
+
+/// Files an agent sends with `alma send file|photo …`, read from its shell
+/// calls as server-go's SentFiles (internal/herdr/sent_test.go) and the
+/// desktop's hdcSentFiles do. `~/…` stays as written: the Mac expands it.
+final class HerdrSentTests: XCTestCase {
+    func testSentFilesMirrorsTheServer() {
+        let cases: [(String, [String])] = [
+            (#"alma send file "/tmp/a b.pdf" "cap""#, ["/tmp/a b.pdf"]),
+            (#"alma send photo /tmp/x.png && alma send file '/tmp/y.zip'"#, ["/tmp/x.png", "/tmp/y.zip"]),
+            (#"~/.local/bin/alma send file ~/Downloads/r.pdf"#, ["~/Downloads/r.pdf"]),
+            (#"alma send file relative.pdf"#, []),
+            (#"echo alma send file /tmp/a.pdf"#, []),
+            (#"alma send text hello"#, []),
+            (#"alma send file --chat c1 /tmp/a.pdf"#, ["/tmp/a.pdf"]),
+        ]
+        for (cmd, want) in cases {
+            XCTAssertEqual(HerdrSent.files(command: cmd), want, cmd)
+        }
+    }
+
+    func testCommandsAroundTheSend() {
+        XCTAssertEqual(HerdrSent.files(command: "cd /x && alma send file \"/Users/me/out/报告 (v2).pdf\" \"the report\""), ["/Users/me/out/报告 (v2).pdf"])
+        XCTAssertEqual(HerdrSent.files(command: "make pdf; alma send document /tmp/r.pdf\nalma send video /tmp/v.mp4 | cat"), ["/tmp/r.pdf", "/tmp/v.mp4"])
+        XCTAssertEqual(HerdrSent.files(command: "alma send file --text 'see this' /tmp/a\\ b.key"), ["/tmp/a b.key"])
+        XCTAssertEqual(HerdrSent.files(command: "alma send file"), [])
+        XCTAssertEqual(HerdrSent.files(command: "alma send file && ls /tmp"), [])
+        XCTAssertEqual(HerdrSent.files(command: "xalma send file /tmp/a.pdf"), [])
+    }
+
+    func testShellWords() {
+        XCTAssertEqual(HerdrSent.shellWords(#"a "b \"c\" \$d \e" 'f\g'"#), ["a", #"b "c" $d \e"#, #"f\g"#])
+        XCTAssertEqual(HerdrSent.shellWords("a&&b||c;d|e&f\ng"), ["a", "&&", "b", "||", "c", ";", "d", "|", "e", "&", "f", ";", "g"])
+        XCTAssertEqual(HerdrSent.shellWords("a\\\nb \\ c \"\" x\\"), ["ab", " c", "", "x\\"])
+    }
+
+    func testOnlyAFinishedSuccessfulShellCallCounts() {
+        func tool(name: String = "Bash", done: Bool = true, isError: Bool = false) -> HerdrToolCall {
+            HerdrToolCall(["id": "t1", "name": .string(name), "done": .bool(done), "is_error": .bool(isError),
+                           "input": ["command": "alma send file /tmp/a.pdf"]])!
+        }
+        XCTAssertEqual(HerdrSent.files(tool()), ["/tmp/a.pdf"])
+        XCTAssertEqual(HerdrSent.files(tool(done: false)), [])
+        XCTAssertEqual(HerdrSent.files(tool(isError: true)), [])
+        XCTAssertEqual(HerdrSent.files(tool(name: "Read")), [])
+    }
+
+    func testRouteKeepsTheWholePath() throws {
+        let url = HerdrSent.url(pane: "p1", path: "~/out/C++ & co=1.pdf")
+        XCTAssertTrue(url.hasPrefix("/api/herdr/sent?"), url)
+        XCTAssertFalse(url.contains("+"), url)
+        let items = try XCTUnwrap(URLComponents(string: url)?.queryItems)
+        XCTAssertEqual(items.first { $0.name == "pane" }?.value, "p1")
+        XCTAssertEqual(items.first { $0.name == "path" }?.value, "~/out/C++ & co=1.pdf")
+        XCTAssertEqual(HerdrSent.name("/Users/me/out/报告.pdf"), "报告.pdf")
+        XCTAssertEqual(HerdrSent.name(#"C:\Users\me\r.pdf"#), "r.pdf")
+    }
+}

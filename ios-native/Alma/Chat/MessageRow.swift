@@ -593,15 +593,20 @@ private struct QuoteCard: View {
 }
 
 /// A document the user sent along: icon, name, and what kind of thing it is.
-private struct FileChip: View {
+/// Also a file an agent sent (AgentSentFiles.swift), the icon a spinner
+/// while it comes over.
+struct FileChip: View {
     let name: String
     let mediaType: String
+    var loading = false
 
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: FileKind.of(name: name, isDirectory: false).symbol)
                 .font(.body)
                 .foregroundStyle(Theme.accent)
+                .opacity(loading ? 0 : 1)
+                .overlay { if loading { ProgressView().controlSize(.small) } }
             VStack(alignment: .leading, spacing: 1) {
                 Text(name).font(.subheadline.weight(.medium)).lineLimit(1).truncationMode(.middle)
                 Text(Self.kindLabel(name: name, mediaType: mediaType)).font(.caption2).foregroundStyle(.secondary)

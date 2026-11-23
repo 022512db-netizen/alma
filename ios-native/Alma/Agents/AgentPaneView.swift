@@ -726,7 +726,7 @@ private struct AgentChatView: View {
         }
         // The new process writes to the same session; read it promptly.
         .onChange(of: restart?.phase) { model.nudge() }
-        .onAppear { [model] in lightbox?.gallery = { model.items.flatMap(\.imageURLs) } }
+        .onAppear { [model] in lightbox?.gallery = { model.items.flatMap { $0.imageURLs + $0.sentImageURLs(pane: model.paneID) } } }
         #if DEBUG
         .task {
             // A restart for a simulator run: ALMA_DEV_RESTART=1, or =continue.

@@ -1,0 +1,305 @@
+// The files an agent in a herdr pane sends the user with `alma send
+// file|photo …` (electron/herdr/send-skill.ts) show under the steps that
+// sent them, as on the desktop (desktop-native/internal/app/hdc_filecards.go):
+// a picture for an image, otherwise a card that opens the file. The Mac
+// serves only what a finished call in the pane's own transcript sent
+// (GET /api/herdr/sent, server-go/internal/herdr/sent.go).
+
+import SwiftUI
+
+enum HerdrSent {
+    /// The files a finished, successful shell call sent, in order.
+    static func files(_ tool: HerdrToolCall) -> [String] {
+        guard tool.done, !tool.isError, tool.name == "Bash", let cmd = tool.string("command") else { return [] }
+        return files(command: cmd)
+    }
+
+    /// The files a shell command sends with `alma send file|photo …`: the
+    /// paths as written when absolute or `~/…` (the Mac expands `~`), in
+    /// order. Reads a command as SentFiles in server-go and hdcSentFiles on
+    /// the desktop do.
+    static func files(command cmd: String) -> [String] {
+        guard cmd.contains("send") else { return [] }
+        let words = shellWords(cmd)
+        let ops: Set<String> = ["&&", "||", ";", "|"]
+        var out: [String] = []
+        var i = 0
+        while i + 2 < words.count {
+            defer { i += 1 }
+            let w = words[i]
+            guard w == "alma" || w.hasSuffix("/alma"), words[i + 1] == "send" else { continue }
+            // A command, not a word of another's.
+            if i > 0, !ops.contains(words[i - 1]) { continue }
+            switch words[i + 2] {
+            case "file", "document", "doc", "photo", "image", "audio", "music", "video": break
+            default: continue
+            }
+            var j = i + 3
+            while j < words.count {
+                let a = words[j]
+                if ops.contains(a) { break }
+                if a == "--chat" || a == "--thread" || a == "--text" {
+                    j += 2
+                    continue
+                }
+                if isAbsolute(a) { out.append(a) }
+                break
+            }
+        }
+        return out
+    }
+
+    /// Absolute on the computer that ran it: `/…`, `~/…`, or `C:\…`.
+    static func isAbsolute(_ p: String) -> Bool {
+        p.hasPrefix("/") || p.hasPrefix("~/") || p.range(of: #"^[A-Za-z]:[\\/]"#, options: .regularExpression) != nil
+    }
+
+    /// The file's name, whichever separator the computer uses.
+    static func name(_ path: String) -> String {
+        path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? path
+    }
+
+    /// The route that serves a file this pane's agent sent.
+    static func url(pane: String, path: String) -> String {
+        var c = URLComponents()
+        c.path = "/api/herdr/sent"
+        c.queryItems = [URLQueryItem(name: "pane", value: pane), URLQueryItem(name: "path", value: path)]
+        // URLComponents leaves "+" alone, which a query decodes as a space.
+        c.percentEncodedQuery = c.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        return c.string ?? c.path
+    }
+
+    /// Splits a command line as a shell would its words: quotes and
+    /// backslashes, with && || ; | and newlines words of their own.
+    static func shellWords(_ s: String) -> [String] {
+        var words: [String] = []
+        var b = String.UnicodeScalarView()
+        var inWord = false
+        func flush() {
+            if inWord {
+                words.append(String(b))
+                b = String.UnicodeScalarView()
+                inWord = false
+            }
+        }
+        let rs = Array(s.unicodeScalars)
+        let escapable: Set<Unicode.Scalar> = ["\"", "\\", "$", "`"]
+        var i = 0
+        while i < rs.count {
+            let r = rs[i]
+            switch r {
+            case "'":
+                inWord = true
+                i += 1
+                while i < rs.count, rs[i] != "'" {
+                    b.append(rs[i])
+                    i += 1
+                }
+            case "\"":
+                inWord = true
+                i += 1
+                while i < rs.count, rs[i] != "\"" {
+                    if rs[i] == "\\", i + 1 < rs.count, escapable.contains(rs[i + 1]) { i += 1 }
+                    b.append(rs[i])
+                    i += 1
+                }
+            case "\\" where i + 1 < rs.count:
+                i += 1
+                if rs[i] != "\n" {
+                    inWord = true
+                    b.append(rs[i])
+                }
+            case " ", "\t":
+                flush()
+            case "\n", ";":
+                flush()
+                words.append(";")
+            case "&", "|":
+                flush()
+                var op = String(r)
+                if i + 1 < rs.count, rs[i + 1] == r {
+                    op += String(r)
+                    i += 1
+                }
+                words.append(op)
+            default:
+                inWord = true
+                b.append(r)
+            }
+            i += 1
+        }
+        flush()
+        return words
+    }
+
+    /// Fetches a sent file, or says why it can't be had in a line.
+    static func fetch(_ backend: any Backend, pane: String, path: String) async throws -> Data {
+        let r = try await backend.get(url(pane: pane, path: path))
+        if r.isOK { return r.body }
+        switch r.status {
+        case 404 where r.json?["error"]?.string == "Route not found":
+            throw APIError(status: 404, message: String(localized: "Update Alma on your computer to open files agents send."))
+        case 404:
+            throw APIError(status: 404, message: String(localized: "This file is no longer on your computer."))
+        case 413:
+            throw APIError(status: 413, message: String(localized: "This file is too large to open on the phone."))
+        default:
+            throw APIError(status: r.status, message: "HTTP \(r.status)")
+        }
+    }
+}
+
+extension HerdrChatItem {
+    /// The pictures this call sent, for paging in the lightbox.
+    func sentImageURLs(pane: String) -> [String] {
+        guard kind == .tool, let tool else { return [] }
+        return HerdrSent.files(tool).filter { FileKind.isImage(HerdrSent.name($0)) }.map { HerdrSent.url(pane: pane, path: $0) }
+    }
+}
+
+/// Under a group of steps, the files its calls sent: pictures as
+/// pictures, other files as cards.
+struct AgentSentFiles: View {
+    let tools: [HerdrToolCall]
+    @Environment(\.herdrPaneID) private var paneID
+
+    var body: some View {
+        var seen = Set<String>()
+        let files = tools.flatMap(HerdrSent.files).filter { seen.insert($0).inserted }
+        if let paneID, !files.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(files, id: \.self) { path in
+                    if FileKind.isImage(HerdrSent.name(path)) {
+                        RemoteImage(url: HerdrSent.url(pane: paneID, path: path))
+                    } else {
+                        AgentSentFileCard(pane: paneID, path: path)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+/// A sent file's card: a tap brings it over and opens it in the file
+/// preview, or the share sheet for what the phone can't show itself.
+private struct AgentSentFileCard: View {
+    let pane: String
+    let path: String
+    @Environment(AppModel.self) private var app: AppModel?
+    @State private var loading = false
+    @State private var preview: SentFileSource?
+    @State private var shared: ExportedFiles?
+    @State private var failure: String?
+
+    private var name: String { HerdrSent.name(path) }
+
+    var body: some View {
+        Button(action: open) {
+            FileChip(name: name, mediaType: "", loading: loading)
+        }
+        .buttonStyle(.pressable)
+        .disabled(loading)
+        .accessibilityLabel(Text(name))
+        .accessibilityHint(Text("Open file"))
+        .sheet(item: $preview) { source in
+            NavigationStack {
+                FilePreviewView(ws: source, path: source.name)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button("Done") { preview = nil }.fontWeight(.semibold)
+                        }
+                    }
+            }
+            .tint(Theme.accent)
+            .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $shared) { ActivitySheet(urls: $0.urls) }
+        .alert("Couldn't open", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(failure ?? "")
+        }
+    }
+
+    private func open() {
+        guard let backend = app?.backend, !loading else { return }
+        Haptics.selection()
+        loading = true
+        Task {
+            defer { loading = false }
+            do {
+                let data = try await HerdrSent.fetch(backend, pane: pane, path: path)
+                let source = SentFileSource(name: name, data: data)
+                if source.previewable {
+                    preview = source
+                } else {
+                    let url = try source.copy()
+                    shared = ExportedFiles(urls: [url])
+                }
+            } catch {
+                failure = error.localizedDescription
+            }
+        }
+    }
+}
+
+/// One sent file, already on the phone, as the file preview reads files.
+@MainActor
+final class SentFileSource: FileSource, Identifiable {
+    let name: String
+    let data: Data
+    let id = UUID()
+
+    init(name: String, data: Data) {
+        self.name = name
+        self.data = data
+    }
+
+    /// The preview shows documents, media, pages, and text; anything else
+    /// (an archive, an installer) goes to the share sheet instead.
+    var previewable: Bool {
+        FileKind.isDocument(name) || FileKind.isMedia(name) || FileKind.isImage(name) || FileKind.isPage(name) || text != nil
+    }
+
+    private var text: String? {
+        guard !data.contains(0) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    /// The bytes under the file's own name, in a folder of their own.
+    func copy() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sent", isDirectory: true)
+            .appendingPathComponent(id.uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent(name)
+        try data.write(to: url, options: .atomic)
+        return url
+    }
+
+    var hasNoFolder: Bool { true }
+    var filesLoaded: Bool { true }
+    var filesError: String? { nil }
+    func children(of path: String?) -> [FileNode] { [] }
+    func loadFiles() async {}
+
+    func fileContent(_ path: String) async throws -> FileContent {
+        guard path == name, let text else { throw APIError(status: 404, message: String(localized: "This file is no longer on your computer.")) }
+        let limit = 400_000
+        let shown = text.utf8.count > limit ? String(decoding: Data(text.utf8.prefix(limit)), as: UTF8.self) : text
+        return FileContent([
+            "content": .string(shown),
+            "language": .string((name as NSString).pathExtension.lowercased()),
+            "size": .number(Double(data.count)),
+            "truncated": .bool(shown.utf8.count < text.utf8.count),
+        ])
+    }
+
+    func fileBytes(_ path: String) async throws -> Data {
+        guard path == name else { throw APIError(status: 404, message: String(localized: "This file is no longer on your computer.")) }
+        return data
+    }
+
+    func version(of path: String) -> Int? { nil }
+}

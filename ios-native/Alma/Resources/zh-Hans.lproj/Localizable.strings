@@ -1098,3 +1098,8 @@
 "Open in App" = "在 App 内打开";
 "Open on Computer" = "在电脑上打开";
 "Copy Link" = "复制链接";
+
+/* A file an agent sent with `alma send` (AgentSentFiles.swift). */
+"Update Alma on your computer to open files agents send." = "更新电脑上的 Alma 后才能打开 Agent 发来的文件。";
+"This file is no longer on your computer." = "这个文件已不在电脑上。";
+"This file is too large to open on the phone." = "文件太大，无法在手机上打开。";

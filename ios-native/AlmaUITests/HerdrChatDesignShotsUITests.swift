@@ -36,6 +36,32 @@ final class HerdrChatDesignShotsUITests: XCTestCase {
         sleep(1)
     }
 
+    /// Files the agent sent with `alma send`: a card for the PDF, the
+    /// picture, and the PDF opened; a card for one gone since says so.
+    func testSentFilesShots() throws {
+        try XCTSkipIf(dir == nil, "no DESIGN_SHOTS_DIR")
+        let app = open(true, ["ALMA_DEV_HERDR_OPEN": "p3", "ALMA_DEV_HERDR_SENT": "1"], wait: "Sent you the release notes as a PDF, and the downloads chart.")
+        shot("8-sent-files")
+        let pdf = app.buttons["Release notes 0.4.670.pdf"].firstMatch
+        XCTAssertTrue(pdf.waitForExistence(timeout: 10))
+        pdf.tap()
+        sleep(3)
+        shot("9-sent-pdf-open")
+        app.buttons.matching(NSPredicate(format: "label IN {'Done', '完成'}")).firstMatch.tap()
+        sleep(2)
+        app.swipeDown()
+        sleep(2)
+        let gone = app.buttons["Alma-0.4.669.zip"].firstMatch
+        if gone.waitForExistence(timeout: 10) {
+            gone.tap()
+            sleep(2)
+            shot("10-sent-gone")
+        } else {
+            XCTFail("no card for the gone build")
+        }
+        app.terminate()
+    }
+
     func testShots() throws {
         try XCTSkipIf(dir == nil, "no DESIGN_SHOTS_DIR")
         for after in [true] {

@@ -118,6 +118,8 @@ private struct AgentStepsGroup: View {
                         }
                     }
                 }
+                // What the calls sent the user (`alma send file …`), open or not.
+                AgentSentFiles(tools: tools)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
