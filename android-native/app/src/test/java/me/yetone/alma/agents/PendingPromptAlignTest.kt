@@ -56,6 +56,17 @@ conversation with Alma. How should the real app work?  counts.
         assertTrue(q.isSameQuestion(p))
     }
 
+    /** pi's ask_user_question (rpiv), which the phone left unseen (GitHub: alma-releases#566). */
+    @Test fun piQuestionTakesTheTranscriptsWords() {
+        val screen = " 选哪个方案？\n ❯ 1. 方案甲\n   2. 方案乙\n\n ↑↓ navigate · enter to select · esc to cancel"
+        val ask = call("""{"id":"t1","name":"ask_user_question","done":false,"input":{"questions":[{"question":"选哪个方案？","header":"方案","options":[{"label":"方案甲","description":"快"},"方案乙"]}]}}""")
+        val p = PendingPrompt.parse(screen)!!.aligned(listOf(ask))
+        assertEquals("方案", p.header)
+        assertEquals(listOf("方案甲", "方案乙"), p.options.map { it.label })
+        assertEquals(listOf("快", null), p.options.map { it.detail })
+        assertEquals(0, p.cursor)
+    }
+
     @Test fun theNextQuestionMatchesItsChoices() {
         val screen = "Dark mode?\n❯ 1. Follow the system      x\n  2. Always dark     y\n  3. Type something."
         val ask = call("""{"id":"t1","name":"AskUserQuestion","input":{"questions":[

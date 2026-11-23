@@ -1193,6 +1193,44 @@ describe('HerdrCoreSource', () => {
         expect(core.calls.filter(c => c.method === 'terminal.label')).toHaveLength(2);
     });
 
+    it("doesn't guess a pi that came up while Alma watched, its start unknown, into an older session (GitHub: alma-releases#568)", async () => {
+        const sessions = path.join(dir, '.pi', 'agent', 'sessions', '--work-app--');
+        fs.mkdirSync(sessions, { recursive: true });
+        const old = path.join(sessions, '2026-10-01T08-00-00-000Z_old-one.jsonl');
+        fs.writeFileSync(old, '');
+        fs.utimesSync(old, (Date.now() - 600_000) / 1000, (Date.now() - 600_000) / 1000);
+        core.doc = { value: { spaces: [{ id: 'sp1', folder: '/work/app', name: 'App', tabs: [] }] }, version: 3 };
+        core.terminals.set('t0', term('t0', { labels: { 'herdr.space': 'sp1' }, foreground: { pid: 0, name: 'pi', argv: ['pi'], cwd: '/elsewhere' } }));
+        await source.snapshot();
+        await new Promise(r => setTimeout(r, 5));
+        // Windows: no ps, so the new pi's start is unknown.
+        core.terminals.set('t1', term('t1', { labels: { 'herdr.space': 'sp1' }, foreground: { pid: 0, name: 'pi', argv: ['pi'], cwd: '/work/app' } }));
+        let snap = await source.snapshot();
+        expect((snap.panes as { pane_id: string; agent_session?: unknown }[]).find(p => p.pane_id === 'hc:t1')?.agent_session ?? null).toBeNull();
+        const stamp = new Date().toISOString().replace(/:/g, '-').replace('.', '-');
+        fs.writeFileSync(path.join(sessions, `${stamp}_its-own.jsonl`), '');
+        snap = await source.snapshot();
+        expect((snap.panes as { pane_id: string; agent_session?: unknown }[]).find(p => p.pane_id === 'hc:t1')?.agent_session).toEqual({ agent: 'pi', kind: 'id', value: 'its-own' });
+    });
+
+    it('puts a pi run with --session <file> in that session before it writes it, not the folder\'s last (GitHub: alma-releases#568)', async () => {
+        const sessions = path.join(dir, '.pi', 'agent', 'sessions', '--work-app--');
+        fs.mkdirSync(sessions, { recursive: true });
+        fs.writeFileSync(path.join(sessions, '2026-10-01T08-00-00-000Z_old-one.jsonl'), '');
+        const file = path.join(sessions, '2026-11-19T10-00-00-000Z_launched.jsonl');
+        core.terminals.set(
+            't1',
+            term('t1', {
+                labels: { 'herdr.space': 'sp1', 'alma.session': 'pi:id:old-one' },
+                foreground: { pid: 0, name: 'pi', argv: ['pi', '--session', file], cwd: '/work/app' },
+            })
+        );
+        core.doc = { value: { spaces: [{ id: 'sp1', folder: '/work/app', name: 'App', tabs: [] }] }, version: 3 };
+        const snap = await source.snapshot();
+        expect(snap.panes).toEqual([expect.objectContaining({ pane_id: 'hc:t1', agent_session: { agent: 'pi', kind: 'id', value: 'launched' } })]);
+        await vi.waitFor(() => expect(core.terminals.get('t1')?.labels?.['alma.session']).toBe('pi:id:launched'));
+    });
+
     describe('a pi run again in a pane an earlier pi left its label on', () => {
         const sessions = () => path.join(dir, '.pi', 'agent', 'sessions', '--work-app--');
         const stamp = (at: number) => new Date(at).toISOString().replace(/:/g, '-').replace('.', '-');

@@ -408,12 +408,12 @@ data class PendingPrompt(
      *  cursor is and what is ticked. */
     fun aligned(calls: List<HerdrToolCall>): PendingPrompt {
         for (call in calls.asReversed()) {
-            if (call.name != "AskUserQuestion") continue
+            if (call.name !in me.yetone.alma.chat.questionToolNames) continue
             val questions = call.input["questions"]?.array ?: continue
             // Of a few questions, the one whose choices are on screen.
             var best: Pair<Int, JsonValue>? = null
             for (q in questions) {
-                val labels = (q["options"]?.array ?: emptyList()).map { it["label"]?.string ?: "" }
+                val labels = (q["options"]?.array ?: emptyList()).map { it["label"]?.string ?: it.string ?: "" }
                 if (labels.isEmpty() || labels.size > options.size) continue
                 val score = labels.zip(options).count { (a, b) -> sameStart(a, b.label) }
                 if (score >= maxOf(1, (labels.size + 1) / 2) && score > (best?.first ?: 0)) best = score to q
@@ -424,7 +424,7 @@ data class PendingPrompt(
                 val choice = choices.getOrNull(i)
                 if (choice != null) {
                     option.copy(
-                        label = choice["label"]?.string ?: option.label,
+                        label = choice["label"]?.string ?: choice.string ?: option.label,
                         detail = choice["description"]?.string?.takeIf { it.isNotEmpty() },
                     )
                 } else {

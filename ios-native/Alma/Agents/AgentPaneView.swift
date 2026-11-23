@@ -911,9 +911,11 @@ private struct AgentChatView: View {
         }
     }
 
-    /// A question the agent asked (AskUserQuestion) still unanswered in the
-    /// transcript: it waits on the person even when herdr calls it done.
-    private var asksPerson: Bool { pendingCalls.contains { $0.name == "AskUserQuestion" } }
+    /// A question the agent asked (Claude Code's AskUserQuestion, pi's
+    /// ask_user_question) still unanswered in the transcript: it waits on
+    /// the person even when herdr calls it done. pi's went unseen on the
+    /// phone while the desktop showed it (GitHub: alma-releases#566).
+    private var asksPerson: Bool { pendingCalls.contains { Part.questionToolNames.contains($0.name) } }
 
     /// The bar shows while herdr says working, or while the screen shows a
     /// running spinner it hasn't caught up with.

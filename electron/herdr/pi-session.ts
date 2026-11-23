@@ -185,6 +185,25 @@ export function piResumes(argv: readonly string[] | null | undefined): boolean {
 }
 
 /**
+ * The session a pi was run in by `--session <file>` when that file is named
+ * the way pi names its own (`<when>_<id>.jsonl`): that pane's session, file
+ * written or not. A launcher that starts each pane's pi so had its new pane
+ * given the folder's last-written session, an older one, and its chat showed
+ * that talk (GitHub: alma-releases#568).
+ */
+export function piArgvSession(argv: readonly string[] | null | undefined): PiSessionFile | null {
+    if (!argv) return null;
+    for (let i = 0; i < argv.length; i++) {
+        const [flag, inline] = argv[i].split(/=(.*)/s);
+        if (flag !== '--session') continue;
+        const value = inline ?? argv[i + 1];
+        if (!value) return null;
+        return piSessionFileName(value.split(/[/\\]/).pop() ?? '');
+    }
+    return null;
+}
+
+/**
  * herdr's `pane.report_agent_session` for a pi pane's session. herdr takes a
  * session from `herdr:pi`, an agent it hears the whole lifecycle of, only
  * with a pi session_start reason, and lets one replace another only for
@@ -204,12 +223,15 @@ export function piSessionReport(paneId: string, sessionId: string, now = Date.no
  */
 export class PiSessionFinder {
     private firstSeen = new Map<string, number>();
+    /** When Alma first looked: a pane seen after that began after it. */
+    private watchFrom: number | null = null;
 
     constructor(private readonly home = os.homedir()) {}
 
     find(panes: UnnamedPiPane[], now = Date.now()): { paneId: string; sessionId: string; agent: PiAgent }[] {
         const missing = panes.filter(p => isPiAgent(p.agent) && !p.agent_session?.value && (p.foreground_cwd || p.cwd));
         for (const id of this.firstSeen.keys()) if (!missing.some(p => p.pane_id === id)) this.firstSeen.delete(id);
+        if (this.watchFrom === null) this.watchFrom = now;
         if (missing.length === 0) return [];
         const claimed = new Set(panes.map(p => p.agent_session?.value).filter(Boolean));
         const folder = (p: UnnamedPiPane) => (p.foreground_cwd || p.cwd)!;
@@ -219,7 +241,13 @@ export class PiSessionFinder {
             const agent = p.agent as PiAgent;
             if (!this.firstSeen.has(p.pane_id)) this.firstSeen.set(p.pane_id, now);
             const alone = missing.filter(q => q.agent === agent && folder(q) === folder(p)).length === 1;
-            const id = piSessionIn(this.home, folder(p), this.firstSeen.get(p.pane_id)! - 60_000, claimed, alone, -Infinity, agent);
+            // A pi that came up while Alma watched is in no older session
+            // until it writes to one: the folder's last-written file is some
+            // earlier pi's, and the new pane's chat showed that talk
+            // (GitHub: alma-releases#568).
+            const seen = this.firstSeen.get(p.pane_id)!;
+            const writtenSince = seen > this.watchFrom ? seen - 60_000 : -Infinity;
+            const id = piSessionIn(this.home, folder(p), seen - 60_000, claimed, alone, writtenSince, agent);
             if (!id) continue;
             claimed.add(id);
             out.push({ paneId: p.pane_id, sessionId: id, agent });

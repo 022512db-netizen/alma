@@ -311,12 +311,12 @@ struct PendingPrompt: Equatable, Sendable {
     /// cursor is and what is ticked.
     func aligned(with calls: [HerdrToolCall]) -> PendingPrompt {
         var out = self
-        for call in calls.reversed() where call.name == "AskUserQuestion" {
+        for call in calls.reversed() where Part.questionToolNames.contains(call.name) {
             guard let questions = call.input["questions"]?.array else { continue }
             // Of a few questions, the one whose choices are on screen.
             var best: (score: Int, question: JSONValue)?
             for q in questions {
-                let labels = (q["options"]?.array ?? []).map { $0["label"]?.string ?? "" }
+                let labels = (q["options"]?.array ?? []).map { $0["label"]?.string ?? $0.string ?? "" }
                 guard !labels.isEmpty, labels.count <= options.count else { continue }
                 let score = zip(labels, options).filter { Self.sameStart($0, $1.label) }.count
                 if score >= max(1, (labels.count + 1) / 2), score > (best?.score ?? 0) { best = (score, q) }
@@ -324,7 +324,7 @@ struct PendingPrompt: Equatable, Sendable {
             guard let best else { continue }
             let choices = best.question["options"]?.array ?? []
             for (i, choice) in choices.enumerated() {
-                if let label = choice["label"]?.string { out.options[i].label = label }
+                if let label = choice["label"]?.string ?? choice.string { out.options[i].label = label }
                 out.options[i].detail = choice["description"]?.string.flatMap { $0.isEmpty ? nil : $0 }
             }
             // Claude Code's own rows after them ("Type something", "Chat

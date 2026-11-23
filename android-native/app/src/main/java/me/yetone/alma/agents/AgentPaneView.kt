@@ -562,7 +562,8 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
     val pendingCalls = model.items.takeLast(40).mapNotNull { item -> item.tool?.takeIf { !it.done } } + subagentCalls
     /** A question the agent asked (AskUserQuestion) still unanswered in the
      *  transcript: it waits on the person even when herdr calls it done. */
-    val asksPerson = pendingCalls.any { it.name == "AskUserQuestion" }
+    // pi's ask_user_question too (GitHub: alma-releases#566).
+    val asksPerson = pendingCalls.any { it.name in me.yetone.alma.chat.questionToolNames }
     val latestPending by rememberUpdatedState(pendingCalls)
 
     // A new status ends the wait on an answer, and has the chat read promptly.

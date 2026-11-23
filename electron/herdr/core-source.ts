@@ -23,6 +23,7 @@ import { renderRepaintScreen } from './core-screen';
 import { looksLikeShellPrompt, shellQuestion } from './prompt';
 import {
     isPiAgent,
+    piArgvSession,
     piResumes,
     piScreenShowsNewSession,
     piSessionBeganAt,
@@ -324,6 +325,8 @@ export class HerdrCoreSource {
     private piLeft = new Map<string, { pid: number | null; id: string; from: number }>();
     /** When pi processes began, by pid; null while asking or when ps can't say. */
     private piStarts = new Map<number, number | null>();
+    /** When Alma first looked at the pi panes: one seen after that came up since. */
+    private piWatchFrom: number | null = null;
     /** Claude session files read, by path. */
     private claudeFiles = new Map<string, { mtime: number; session: ClaudeFileSession | null }>();
     /** The job name on each Claude's composer border, read off its screen while the Claude has parked its talk (see claudeShownSession). */
@@ -897,6 +900,7 @@ export class HerdrCoreSource {
         // first message) was given an older session in its folder, and kept
         // it, so the chat never showed what it said.
         const piPanes = panes.filter(p => isPiAgent(p.agent) && p.cwd);
+        if (this.piWatchFrom === null) this.piWatchFrom = now;
         for (const id of this.pi.keys()) if (!piPanes.some(p => p.pane_id === id)) this.pi.delete(id);
         for (const pid of this.piStarts.keys()) if (!piPanes.some(p => p.pid === pid)) this.piStarts.delete(pid);
         for (const id of this.piScreens.keys()) if (!piPanes.some(p => p.pane_id === id)) this.piScreens.delete(id);
@@ -926,11 +930,30 @@ export class HerdrCoreSource {
             const start = (p.pid && this.piStarts.get(p.pid)) || null;
             const began = start || this.pi.get(p.pane_id)!;
             const alone = piPanes.filter(q => q.cwd === p.cwd).length === 1;
+            // A pi run with `--session <file>` is in that session, written yet
+            // or not, until it begins a later one (`/new`), looked for below.
+            const named = piArgvSession(p.argv);
+            if (named) {
+                const value = `${kind}:id:${named.id}`;
+                const hadBegan = had ? piSessionBeganAt(this.home, p.cwd!, had, kind) : null;
+                claimed.add(named.id);
+                if (had === value ? hadBegan === null : hadBegan === null || hadBegan < named.at) {
+                    if (had !== value) found.push({ address: p.pane_id, value });
+                    continue;
+                }
+            }
             // A pi run anew in the pane (not `pi -c`) is in no session begun
             // before it until it writes one: the label an earlier pi left,
             // or Alma's guess, goes, or the chat kept the earlier talk while
-            // the terminal showed the new pi empty.
-            const ownSince = start && !piResumes(p.argv) ? start - PI_START_SLACK_MS : null;
+            // the terminal showed the new pi empty. Without its process's
+            // start (none asked yet, or the ask failed), a pi Alma saw come
+            // up began about when it was first seen; only one already there
+            // when Alma started may be in a session written before (GitHub:
+            // alma-releases#568, where every Windows pi was given its
+            // folder's last-written session, and kept it).
+            const seen = this.pi.get(p.pane_id)!;
+            const known = start ?? (this.piWatchFrom !== null && seen > this.piWatchFrom ? seen - 60_000 : null);
+            const ownSince = known && !piResumes(p.argv) ? known - PI_START_SLACK_MS : null;
             let drop = false;
             if (had && ownSince !== null && !piSessionTouchedSince(this.home, p.cwd!, had, ownSince, kind)) {
                 had = undefined;
@@ -1213,7 +1236,17 @@ export class HerdrCoreSource {
 
     private askStart(pid: number): void {
         this.piStarts.set(pid, null);
-        if (process.platform === 'win32') return;
+        if (process.platform === 'win32') {
+            // No `ps` on Windows: without a start every pi there was taken for
+            // one Alma found already running, and given its folder's
+            // last-written session (GitHub: alma-releases#568).
+            const script = `[int64]((Get-Date) - (Get-Process -Id ${pid} -ErrorAction Stop).StartTime).TotalMilliseconds`;
+            execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { timeout: 10_000, windowsHide: true }, (err, out) => {
+                const age = err ? NaN : Number(String(out).trim());
+                if (this.piStarts.has(pid)) this.piStarts.set(pid, Number.isFinite(age) && age >= 0 ? Date.now() - age : null);
+            });
+            return;
+        }
         execFile('ps', ['-o', 'etime=', '-p', String(pid)], { timeout: 2_000 }, (err, out) => {
             const age = err ? null : parseEtime(String(out));
             if (this.piStarts.has(pid)) this.piStarts.set(pid, age === null ? null : Date.now() - age);

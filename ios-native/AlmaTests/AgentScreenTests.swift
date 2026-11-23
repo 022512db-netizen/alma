@@ -249,6 +249,17 @@ final class PendingPromptTests: XCTestCase {
         XCTAssertEqual(p.options.map(\.label), ["Follow the system", "Always dark", "Type something."])
     }
 
+    /// pi's ask_user_question (rpiv), which the phone left unseen (GitHub: alma-releases#566).
+    func testPiQuestionTakesTheTranscriptsWords() throws {
+        let screen = " 选哪个方案？\n ❯ 1. 方案甲\n   2. 方案乙\n\n ↑↓ navigate · enter to select · esc to cancel"
+        let ask = try call(#"{"id":"t1","name":"ask_user_question","done":false,"input":{"questions":[{"question":"选哪个方案？","header":"方案","options":[{"label":"方案甲","description":"快"},"方案乙"]}]}}"#)
+        let p = try XCTUnwrap(PendingPrompt.parse(screen)).aligned(with: [ask])
+        XCTAssertEqual(p.header, "方案")
+        XCTAssertEqual(p.options.map(\.label), ["方案甲", "方案乙"])
+        XCTAssertEqual(p.options.map(\.detail), ["快", nil])
+        XCTAssertEqual(p.cursor, 0)
+    }
+
     func testUnrelatedCallLeavesTheScreen() throws {
         let ask = try call(#"{"id":"t1","name":"AskUserQuestion","input":{"questions":[{"question":"Q","options":[{"label":"Red"},{"label":"Green"}]}]}}"#)
         let raw = try XCTUnwrap(PendingPrompt.parse(permission))

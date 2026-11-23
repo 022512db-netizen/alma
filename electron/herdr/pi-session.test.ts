@@ -7,6 +7,7 @@ import {
     PiSessionFinder,
     ompSessionAsPi,
     ompSessionDirName,
+    piArgvSession,
     piResumes,
     piScreenShowsNewSession,
     piSessionIn,
@@ -84,6 +85,24 @@ describe('pi sessions for herdr panes without the pi extension (Discord: oioio)'
         expect(ompSessionAsPi({ agent: 'pi', kind: 'path', value: 'x' })).toBeNull();
         expect(ompSessionAsPi({ agent: 'omp', kind: 'path', value: '' })).toBeNull();
         expect(ompSessionAsPi(null)).toBeNull();
+    });
+
+    it("doesn't give a pi that came up after Alma's first look its folder's last-written session (GitHub: alma-releases#568)", () => {
+        const now = Date.parse('2026-11-01T03:00:00Z');
+        write(A, now - 7_200_000, 'earlier', now - 3_600_000);
+        const finder = new PiSessionFinder(home);
+        expect(finder.find([], now)).toEqual([]);
+        const panes = [{ pane_id: 'p1', agent: 'pi', cwd: A }];
+        expect(finder.find(panes, now + 120_000)).toEqual([]);
+        write(A, now + 130_000, 'its-own');
+        expect(finder.find(panes, now + 140_000)).toEqual([{ paneId: 'p1', sessionId: 'its-own', agent: 'pi' }]);
+    });
+
+    it('reads the session file a pi was run with (--session)', () => {
+        expect(piArgvSession(['pi', '--session', 'C:\\Users\\u\\.pi\\agent\\sessions\\--C--x--\\2026-11-19T10-00-00-000Z_abc-1.jsonl'])).toMatchObject({ id: 'abc-1' });
+        expect(piArgvSession(['pi', '--session=/h/.pi/agent/sessions/--a--/2026-11-19T10-00-00-000Z_abc-2.jsonl'])).toMatchObject({ id: 'abc-2' });
+        expect(piArgvSession(['pi', '--session', '/tmp/mine.jsonl'])).toBeNull();
+        expect(piArgvSession(['pi', '-c'])).toBeNull();
     });
 
     it('names nothing without pi session files', () => {
