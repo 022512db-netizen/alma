@@ -7,7 +7,6 @@ import (
 	"runtime/pprof"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -238,8 +237,7 @@ func TestBigThreadLive(t *testing.T) {
 		defer pprof.StopCPUProfile()
 	}
 	idle := func(label string) {
-		var r0, r1 syscall.Rusage
-		syscall.Getrusage(syscall.RUSAGE_SELF, &r0)
+		cpu0, _ := perfRusage()
 		b0, posts, fetches := builds, 0, 0
 		last := a.states[tid].lastApplied
 		end := time.Now().Add(time.Duration(secs) * time.Second)
@@ -252,8 +250,8 @@ func TestBigThreadLive(t *testing.T) {
 			tt.Advance(16 * time.Millisecond) // the clock moves as a window's
 			time.Sleep(16 * time.Millisecond)
 		}
-		syscall.Getrusage(syscall.RUSAGE_SELF, &r1)
-		cpu := time.Duration(r1.Utime.Nano()-r0.Utime.Nano()) + time.Duration(r1.Stime.Nano()-r0.Stime.Nano())
+		cpu1, _ := perfRusage()
+		cpu := cpu1 - cpu0
 		t.Logf("%-18s idle %ds: cpu=%v (%.0f%%) builds=%d posts=%d fetches=%d", label, secs, cpu.Round(time.Millisecond),
 			100*cpu.Seconds()/float64(secs), builds-b0, posts, fetches)
 	}

@@ -5,7 +5,6 @@ import (
 	"runtime"
 	"runtime/pprof"
 	"sort"
-	"syscall"
 	"testing"
 	"time"
 
@@ -59,8 +58,7 @@ func TestBigThreadScroll(t *testing.T) {
 				dy = -120
 			}
 			var ft []time.Duration
-			var ru0, ru1 syscall.Rusage
-			syscall.Getrusage(syscall.RUSAGE_SELF, &ru0)
+			cpu0, _ := perfRusage()
 			for i := 0; i < 900; i++ {
 				tt.Wheel(700, 450, 0, dy)
 				s := time.Now()
@@ -68,12 +66,12 @@ func TestBigThreadScroll(t *testing.T) {
 				ft = append(ft, time.Since(s))
 				tt.Advance(8 * time.Millisecond)
 			}
-			syscall.Getrusage(syscall.RUSAGE_SELF, &ru1)
+			cpu1, maxrss := perfRusage()
 			// 900 frames are 7.5 s of scrolling at 120 Hz: the share of a
 			// core that CPU time would take.
-			cpu := time.Duration(ru1.Utime.Nano()+ru1.Stime.Nano()-ru0.Utime.Nano()-ru0.Stime.Nano()) * 100 / (7500 * time.Millisecond)
+			cpu := (cpu1 - cpu0) * 100 / (7500 * time.Millisecond)
 			sort.Slice(ft, func(i, j int) bool { return ft[i] < ft[j] })
-			t.Logf("%-5s pass %d: cpu@120Hz %d%% maxrss %d MB; frame p50 %v p90 %v max %v; heap %d MB", mode, pass, int(cpu), ru1.Maxrss>>20,
+			t.Logf("%-5s pass %d: cpu@120Hz %d%% maxrss %d MB; frame p50 %v p90 %v max %v; heap %d MB", mode, pass, int(cpu), maxrss>>20,
 				ft[len(ft)/2].Round(10*time.Microsecond), ft[len(ft)*9/10].Round(10*time.Microsecond), ft[len(ft)-1].Round(time.Microsecond), heap())
 		}
 		if p := os.Getenv("TL_HEAP"); p != "" {
