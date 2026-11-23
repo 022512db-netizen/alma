@@ -169,6 +169,8 @@ export interface TurnContext {
     /** Classifies a stale-thinking-block rejection (bounded to two retries per call). */
     readonly thinkingBindingRejectionError: (error: unknown) => Error | null;
     savedUserMessageId: string | undefined;
+    /** G7 4.3 step 3 part 3: the send carried a user message (Go's savedUserMessageId is null without one). */
+    withUserMessage?: boolean;
     messages: UIMessage[];
     abortController: AbortController;
     workspacePath: string | null;
@@ -315,6 +317,8 @@ export interface PreparedTurnRequest {
     goPrepare?: { id: string; edited: string };
     /** G7 step 4.2i: the uiMessageId Go minted for beginStream. */
     goStreamUiMessageId?: string;
+    /** G7 4.3 step 3 part 3: the turnId Go minted for the begin (taken once). */
+    goTurnId?: string;
     convertHistoryInNode?: () => Promise<ModelMessage[]>;
     /**
      * go-bridge(turnpresend), request build R7a: prepare left its pre-send

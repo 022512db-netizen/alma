@@ -817,7 +817,7 @@ type GoTurnPromptAnswer = Partial<Record<'prompt' | 'skills' | 'guide' | 'channe
     /** G7a: the system prompt's head and dynamic context, composed by Go (shadowed). */
     head?: GoPreparePiece<GoPrepareHead>;
     /** G7 step 4.2i: the stream's start Go minted (beginStream takes its uiMessageId). */
-    stream?: GoPreparePiece<{ uiMessageId: string; traceByGo: boolean }>;
+    stream?: GoPreparePiece<{ uiMessageId: string; traceByGo: boolean; turnId?: string }>;
 };
 type GoClaim = {
     id: string;
@@ -17723,7 +17723,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 // B10: plugin tools too, through /turn/tool (the 'plugin-tools' reason is gone).
                 return null;
             },
-            prepareTurn: (threadId, model, userMessage, opts) => this.prepareTurn(threadId, model, userMessage, opts),
+            // A Go turn's preamble (slug, analyses) names its chat too, as generateChatResponse's does (llm-session.ts).
+            prepareTurn: (threadId, model, userMessage, opts) => runInLlmSession(threadId, () => this.prepareTurn(threadId, model, userMessage, opts)),
             prepareTurnRequest: (turn, attempt) => this.prepareTurnRequest(turn, attempt),
             classifyPrepared: async (turn, prepared) => {
                 // B102: only a prepare that left the agent to Go streams there.
@@ -25754,6 +25755,7 @@ ${memoryList}`;
         // of these goes through `turn`; the locals above only fed the preamble.
         const turn: TurnContext = {
             savedUserMessageId,
+            withUserMessage: !!userMessage,
             messages,
             abortController,
             workspacePath,
@@ -26397,6 +26399,10 @@ ${memoryList}`;
                     modelId,
                     // G7 step 4.2h: the turn's model string, as the pre-send wire carries it.
                     model,
+                    // G7 4.3 step 3 part 3: the send's own effort (openrouter's parallel-tool gate).
+                    reasoningEffort: opts?.reasoningEffort ?? null,
+                    // part 3: whether the send saved a user row at all (savedUserMessageId).
+                    userMessage: turn.withUserMessage === true,
                 };
             }
             goPrompt = await this.goTurnPrompt(opts, threadId, sections);
@@ -27663,6 +27669,8 @@ ${memoryList}`;
             ...(goPrompt ? { goPrepare: { id: goPrepareId, edited: goPrepareEdited } } : {}),
             // G7 step 4.2i: beginStream starts the stream on Go's message id.
             ...(typeof goPrompt?.stream?.result?.uiMessageId === 'string' ? { goStreamUiMessageId: goPrompt.stream.result.uiMessageId } : {}),
+            // G7 4.3 step 3 part 3: the begin's turnId is the one Go minted.
+            ...(typeof goPrompt?.stream?.result?.turnId === 'string' ? { goTurnId: goPrompt.stream.result.turnId } : {}),
             ...(systemTailInGo ? { systemTailInGo: systemTail } : {}),
             ...(attemptCompletionInGo ? { attemptCompletionInGo: attemptCompletionRequest } : {}),
             isGeminiTextModel,

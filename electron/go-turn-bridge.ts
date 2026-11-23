@@ -1043,6 +1043,8 @@ const NATIVE_TOOL = Symbol.for('alma.nativeTool');
 const PTC_EXECUTOR = Symbol.for('alma.ptcExecutor');
 /** B10: pluginTools.ts PLUGIN_TOOL_META (Symbol.for, likewise). */
 const PLUGIN_TOOL_META = Symbol.for('alma.pluginTool');
+// G7 4.3 step 3 part 3: a turnId Go minted (crypto.randomUUID's form).
+const GO_TURN_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 /**
  * go-bridge(turns) B10: the first selected tool a Go turn cannot run, as the
@@ -1417,7 +1419,11 @@ export class GoTurnBridge {
 
         // B31: the stream starts on a generation Go has applied.
         await setAcked;
-        const id = crypto.randomUUID();
+        // G7 4.3 step 3 part 3: the turn runs on the id Go minted at
+        // turn_prompt (once: a later begin of this prepare mints its own).
+        const goTurnId = prepared.goTurnId;
+        prepared.goTurnId = undefined;
+        const id = typeof goTurnId === 'string' && GO_TURN_ID_RE.test(goTurnId) && !this.turns.has(goTurnId) ? goTurnId : crypto.randomUUID();
         const controller = turn.abortController;
         this.bridgedControllers.add(controller);
         const bt: BridgedTurn = {

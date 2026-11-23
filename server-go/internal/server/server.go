@@ -214,6 +214,7 @@ type Server struct {
 	turnTools  *turnkeys.Service       // the turn's tool keys and catalog (go-bridge turntools)
 	prepHeads  turnprep.Heads          // G7a: turn_prompt answers waiting for their turn_tools guide
 	prepReqs   turnprep.Requests       // G7c: Go's builds of the request waiting for their turn_run
+	savedUsers savedUsers              // G7 4.3 step 3 part 3: the user rows Go saved, until their turn_prompt
 	Bun        *bun.Sandbox             // the bun executions started through /api/bun/execute (B33)
 	Chrome     *chromerelay.Hub         // the Chrome extension's socket and token (B37); nil while Node owns them
 	Questions  *userquestion.Dispatcher // the AskUserQuestion cards; nil while Node holds them
@@ -763,7 +764,13 @@ func New(cfg Config) *Server {
 			err := msgindex.Reindex(ctx, db, id, time.Now())
 			return !errors.Is(err, msgindex.ErrNode), err
 		}
-		s.Threads.UserSave = ths.SaveTurnUser
+		// G7 4.3 step 3 part 3: the row each save answered is the send's
+		// savedUserMessageId (turnSavedUser).
+		s.Threads.UserSave = func(ctx context.Context, in *jsonx.Object, push func(ctx context.Context, typ string, data any) error, committed func(threadID, rowID, message string)) *jsonx.Object {
+			out := ths.SaveTurnUser(ctx, in, push, committed)
+			s.savedUsers.put(in, out)
+			return out
+		}
 		s.Threads.SteerSave = ths.SaveSteerUser // G4b: a steer's row
 	}
 	if s.Threads != nil {
@@ -774,6 +781,11 @@ func New(cfg Config) *Server {
 					q := s.prepReqs.Take(p.GoPrepare.ID)
 					if q != nil && q.Compact != nil { // the history section was read
 						q.Insert, q.InsertWhy = s.turnInsertOptions(p.ThreadID, q.RetryOf) // G7 step 4.2e
+					}
+					if q != nil && q.RetryKnown { // 4.3 step 3 part 3: the workspace prepareTurn settled on
+						ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+						q.Workspace = turnWorkspace(ctx, s.DB(), p.ThreadID)
+						cancel()
 					}
 					turnprep.Check(q, p)
 				}

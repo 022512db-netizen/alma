@@ -9,7 +9,7 @@ import (
 
 func TestBeginStreamCheck(t *testing.T) {
 	st := MintStream(true)
-	if len(st.UIMessageID) < 12 || string(jsonx.Marshal(st.Answer())) != `{"result":{"uiMessageId":"`+st.UIMessageID+`","traceByGo":true}}` {
+	if len(st.UIMessageID) < 12 || string(jsonx.Marshal(st.Answer())) != `{"result":{"uiMessageId":"`+st.UIMessageID+`","traceByGo":true,"turnId":"`+st.TurnID+`"}}` {
 		t.Fatalf("answer %s", jsonx.Marshal(st.Answer()))
 	}
 	msid := "t1--" + st.UIMessageID

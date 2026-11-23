@@ -3,10 +3,13 @@
  * (generateSlugFromUserMessage) is asked of the tool model by the Go server
  * (server-go/internal/threadshttp/slug.go).
  *
- * Wire: POST /__alma_go/turn/slug {text} answers {slug: string|null} (Go
- * asked the tool model; null = slugify locally, as Node's null) or
+ * Wire: POST /__alma_go/turn/slug {text, sessionId?} (the turn's chat,
+ * currentLlmSession: Go's call names it as x-session-id) answers
+ * {slug: string|null} (Go asked the tool model; null = slugify locally, as Node's null) or
  * {fallback: reason} (nothing was sent; the caller runs its own).
  */
+
+import { currentLlmSession } from './llm-session';
 
 let goServer: { base: string; secret: string } | null = null;
 
@@ -22,7 +25,7 @@ export async function generateSlugInGo(text: string): Promise<string | null | un
         const res = await fetch(server.base + '/__alma_go/turn/slug', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': server.secret },
-            body: JSON.stringify({ text }),
+            body: JSON.stringify({ text, sessionId: currentLlmSession() }),
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const out = (await res.json()) as { slug?: string | null; fallback?: string };

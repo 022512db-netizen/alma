@@ -140,6 +140,7 @@ func (s *Server) turnPromptHead(threadID string, in, out *jsonx.Object) {
 	s.prepReqs.Update(id, func(q *turnprep.Request) {
 		q.ThreadID = threadID
 		q.UIMessageID, q.TraceByGo = st.UIMessageID, st.TraceByGo
+		q.TurnID = st.TurnID // 4.3 step 3 part 3
 	})
 	out.Set("stream", st.Answer())
 	ids, skillsWhy := turnprep.SkillsAnswer(out.Val("skills"))
@@ -297,8 +298,9 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 	if res != nil {
 		thread = res.Thread
 	}
-	presend, presendWhy := s.turnPresendInputs(ctx, db, threadID, str("model"), thread, compact) // G7 step 4.2h
-	modelWire := turnModelWireInputs(ctx, db, str("model"))                                          // G7 4.3 step 3 part 2
+	presend, presendWhy := s.turnPresendInputs(ctx, db, threadID, str("model"), thread, compact)         // G7 step 4.2h
+	modelWire := s.turnModelWireInputs(ctx, db, str("model"), h, thread)                                 // G7 4.3 step 3 parts 2-3
+	savedUser := s.turnSavedUser(threadID, h.Val("userMessage"), str("retryOfMessageId"), str("source")) // part 3
 	s.prepReqs.Update(id, func(q *turnprep.Request) {
 		q.ThreadID = threadID
 		if err != nil {
@@ -319,27 +321,8 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 		q.RetryKnown = true
 		q.Source = str("source")
 		q.ModelWire = modelWire
+		q.SavedUser = savedUser
 	})
-}
-
-// turnModelWireInputs is group 6's inputs (turnprep/lifecycle.go): the
-// turn's model string and its database provider row.
-func turnModelWireInputs(ctx context.Context, db *sql.DB, model string) *turnprep.ModelWireInputs {
-	in := &turnprep.ModelWireInputs{Model: model}
-	pid, _, ok := embeddings.ParseModelString(model)
-	if !ok || strings.HasPrefix(pid, "plugin:") {
-		return in
-	}
-	row, err := providers.ByID(ctx, db, pid)
-	switch {
-	case err != nil:
-		in.RowWhy = "provider row: " + err.Error()
-	case row == nil:
-		in.RowWhy = "no provider row"
-	default:
-		in.Row = row
-	}
-	return in
 }
 
 // nodeGetenv is process.env of the Node child (the last entry wins, as in

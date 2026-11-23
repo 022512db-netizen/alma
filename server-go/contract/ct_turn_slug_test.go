@@ -102,7 +102,12 @@ func TestCtTurnSlug(t *testing.T) {
 		for _, r := range reqs {
 			b, _ := json.Marshal(r.JSON)
 			lines = append(lines, "body: "+norm(string(b)))
-			lines = append(lines, "x-session-id: "+r.Header.Get("X-Session-Id"))
+			// The turn's chat (llm-session.ts): the thread id.
+			sid := r.Header.Get("X-Session-Id")
+			if sid == tid {
+				sid = "THREAD"
+			}
+			lines = append(lines, "x-session-id: "+norm(sid))
 		}
 		folder := filepath.Base(str(dig(set, "data", "workspacePath")))
 		if ctChatID.MatchString(folder) {

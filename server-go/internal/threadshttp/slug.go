@@ -212,7 +212,9 @@ func (s *Service) ServeSlug(w http.ResponseWriter, r *http.Request) {
 	case !isStr:
 		o.Set("fallback", "body")
 	default:
-		slug, err := s.generateSlug(r.Context(), text)
+		// The turn's chat (currentLlmSession in prepareTurn) is the call's x-session-id.
+		sid, _ := in.Val("sessionId").(string)
+		slug, err := s.generateSlug(toolgen.WithSession(r.Context(), sid), text)
 		switch {
 		case err != nil:
 			o.Set("fallback", "unported")

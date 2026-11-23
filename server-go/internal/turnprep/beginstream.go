@@ -1,6 +1,7 @@
 package turnprep
 
 import (
+	"crypto/rand"
 	"fmt"
 
 	"github.com/yetone/alma/server-go/internal/dbrow"
@@ -14,14 +15,32 @@ import (
 // beginStream takes the id from the turn_prompt answer's `stream`; the
 // row id (`<threadId>--<uiMessageId>`) and the retry's replacement id
 // follow from it.
+//
+// TurnID (4.3 step 3 part 3, lifecycle group): the begin's turnId
+// (crypto.randomUUID's form), "" with ALMA_NODE_GEN_LIFECYCLE: Node's
+// begin runs the turn on it.
 type Stream struct {
 	UIMessageID string
 	TraceByGo   bool
+	TurnID      string
 }
 
 // MintStream mints a turn's stream start.
 func MintStream(traceByGo bool) Stream {
-	return Stream{UIMessageID: dbrow.NewID(), TraceByGo: traceByGo}
+	st := Stream{UIMessageID: dbrow.NewID(), TraceByGo: traceByGo}
+	if !genKilled("ALMA_NODE_GEN_LIFECYCLE") {
+		st.TurnID = NewTurnID()
+	}
+	return st
+}
+
+// NewTurnID is crypto.randomUUID(): a version 4 UUID, lower case.
+func NewTurnID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
 // Answer is the turn_prompt answer's `stream` piece.
@@ -29,6 +48,9 @@ func (s Stream) Answer() *jsonx.Object {
 	r := jsonx.NewObject()
 	r.Set("uiMessageId", s.UIMessageID)
 	r.Set("traceByGo", s.TraceByGo)
+	if s.TurnID != "" {
+		r.Set("turnId", s.TurnID)
+	}
 	o := jsonx.NewObject()
 	o.Set("result", r)
 	return o

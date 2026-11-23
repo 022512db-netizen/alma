@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/toolgen"
 )
 
 // TurnAnalysesEnv tells the Node child Go runs a Go turn's analyses (turn_analyses).
@@ -190,7 +191,9 @@ func (s *Service) runAnalysisSection(threadID string, sec analysisSection, body 
 	if run == nil {
 		return answer("fallback", "off")
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	// The section's model calls name the turn's chat as x-session-id, as
+	// Node's analyses inside prepareTurnRequest's runInLlmSession do.
+	ctx, cancel := context.WithCancel(toolgen.WithSession(context.Background(), threadID))
 	defer cancel()
 	var (
 		mu       sync.Mutex

@@ -101,6 +101,12 @@ type Request struct {
 	// section's) and the model/provider group's inputs.
 	Source    string
 	ModelWire *ModelWireInputs
+	// 4.3 step 3 part 3 (lifecycle.go): the turnId Go minted at
+	// turn_prompt (Stream.TurnID), the send's user row as Go saved it, and
+	// the workspace Go reads from the thread row at turn_run.
+	TurnID    string
+	SavedUser *SavedUserInputs
+	Workspace *WorkspaceInputs
 
 	at time.Time
 }

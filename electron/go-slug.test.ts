@@ -2,6 +2,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { generateSlugInGo, useGoSlug } from './go-slug';
+import { runInLlmSession } from './llm-session';
 
 async function fakeGo(status: number, answer: unknown) {
     let got: any;
@@ -37,6 +38,16 @@ describe('go-slug (turn begin S1)', () => {
             } finally {
                 await go.close();
             }
+        }
+    });
+
+    it("names the turn's chat as sessionId", async () => {
+        const go = await fakeGo(200, { slug: 'a-b' });
+        try {
+            expect(await runInLlmSession('thread-1', () => generateSlugInGo('a b'))).toBe('a-b');
+            expect(go.body()).toEqual({ text: 'a b', sessionId: 'thread-1' });
+        } finally {
+            await go.close();
         }
     });
 

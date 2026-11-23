@@ -190,6 +190,12 @@ func snapReasoningLevel(requested string, levels []string) string {
 	return best
 }
 
+// ResolveReasoningEffort is resolveReasoningEffort for the turn's prepare
+// (G7 4.3 step 3 part 3: openrouter's parallel-tool gate).
+func ResolveReasoningEffort(supports bool, requested, threadEffort, projectDefault *string, levels []string) string {
+	return resolveReasoningEffort(supports, requested, threadEffort, projectDefault, levels)
+}
+
 // resolveReasoningEffort is effective-reasoning-effort.ts.
 func resolveReasoningEffort(supports bool, requested, threadEffort, projectDefault *string, levels []string) string {
 	if !supports {

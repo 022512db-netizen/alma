@@ -254,3 +254,44 @@ func TestErrorsAreErrors(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+// usage-tracking.ts makeTransformParams over the wire: x-session-id is the
+// caller's threadId, else the turn's session; a header of that name is
+// kept; an untracked model (Usage.Off) sends none.
+func TestSessionHeaderWire(t *testing.T) {
+	var sid []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sid = append(sid, r.Header.Get("X-Session-Id"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, chatOK)
+	}))
+	t.Cleanup(srv.Close)
+	s, db := newService(t)
+	add(t, db, "c", "custom", "sk", srv.URL+"/v1", nil, "")
+	bg := context.Background()
+	thread := "th1"
+	calls := []func() error{
+		func() error { _, _, err := s.Text(bg, "c", "m", "S", "x", Usage{}); return err },
+		func() error { _, _, err := s.Text(WithSession(bg, "turn-1"), "c", "m", "S", "x", Usage{}); return err },
+		func() error {
+			_, _, err := s.Text(WithSession(bg, "turn-1"), "c", "m", "S", "x", Usage{ThreadID: &thread})
+			return err
+		},
+		func() error {
+			_, _, err := s.TextHeaders(WithSession(bg, "turn-1"), "c", "m", "S", "x", map[string]string{"X-Session-ID": "mine"}, Usage{})
+			return err
+		},
+		func() error {
+			_, _, err := s.Text(WithSession(bg, "turn-1"), "c", "m", "S", "x", Usage{Off: true})
+			return err
+		},
+	}
+	for i, c := range calls {
+		if err := c(); err != nil {
+			t.Fatal(i, err)
+		}
+	}
+	if got := strings.Join(sid, ","); got != ",turn-1,th1,mine," {
+		t.Fatal(got)
+	}
+}

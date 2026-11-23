@@ -1360,3 +1360,10 @@ func selectVersion(tx dbtx, threadID, curID, newID string) ([]any, error) {
 
 // IsCronThread is server.ts isCronThread (an error where Node would throw).
 func IsCronThread(t *jsonx.Object) (bool, error) { return isCronThread(t) }
+
+// ProjectRunDefaults is getProjectRunDefaults(workspaceId) for the turn's
+// prepare (G7 4.3 step 3 part 3: openrouter's effort). err: Go does not
+// read it as Node does (Node's read is the one that counts).
+func ProjectRunDefaults(db *sql.DB, wsID string) (model, effort string, err error) {
+	return projectRunDefaults(db, wsID)
+}

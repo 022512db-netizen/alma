@@ -1,6 +1,7 @@
 package turnprep
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -72,7 +73,7 @@ func TestCheckModelWire(t *testing.T) {
 	}{
 		{"custom", "custom", "custom", false, true, 0},
 		{"kimi", "kimi-coding-plan", "anthropic", false, true, 0},
-		{"opencode-go", "opencode-go", "anthropic", false, true, 1},
+		{"opencode-go", "opencode-go", "custom", false, true, 0},
 		{"openrouter", "openrouter", "openrouter", true, true, 1},
 		{"wrong type", "anthropic", "custom", false, false, 0},
 	} {
@@ -111,5 +112,110 @@ func TestCheckModelWire(t *testing.T) {
 	t.Setenv("ALMA_NODE_GEN_OWNER", "1")
 	if o := checkModelWire(&Request{ModelWire: &ModelWireInputs{Model: "p:m:1", Row: providerRow("custom")}}, modelTurn("custom", "custom")); o.Why != "ALMA_NODE_GEN_MODEL_WIRE" {
 		t.Fatalf("OWNER: %+v", o)
+	}
+}
+
+func TestLifecyclePart3(t *testing.T) {
+	ws, host := "/w", "h1"
+	saved := "row-1"
+	node := func() *nodebridge.TurnPrepareResponse {
+		p := lifecycleTurn()
+		p.TurnID = "11111111-2222-4333-8444-555555555555"
+		p.SavedUserMessageID = &saved
+		p.WorkspacePath, p.WorkspaceHostID = &ws, &host
+		return p
+	}
+	q := func() *Request {
+		return &Request{ThreadID: "t", RetryKnown: true, TurnID: "11111111-2222-4333-8444-555555555555",
+			SavedUser: &SavedUserInputs{ID: "row-1"}, Workspace: &WorkspaceInputs{Path: &ws, HostID: &host}}
+	}
+	if o := checkLifecycle(q(), node()); !o.Agrees {
+		t.Fatalf("all Go's: %+v", o)
+	}
+	for _, c := range []struct {
+		name string
+		edit func(*Request)
+	}{
+		{"turnId", func(q *Request) { q.TurnID = "99999999-2222-4333-8444-555555555555" }},
+		{"saved row", func(q *Request) { q.SavedUser.ID = "row-2" }},
+		{"saved none", func(q *Request) { q.SavedUser.ID = "" }},
+		{"path", func(q *Request) { q.Workspace.Path = nil }},
+		{"host", func(q *Request) { q.Workspace.HostID = nil }},
+	} {
+		p := node()
+		if o := checkLifecycle(func() *Request { r := q(); c.edit(r); return r }(), p); o.Agrees || o.Diff == "" {
+			t.Fatalf("%s: %+v", c.name, o)
+		}
+		if p.SavedUserMessageID == nil || *p.SavedUserMessageID != "row-1" || p.TurnID != "11111111-2222-4333-8444-555555555555" {
+			t.Fatalf("%s: Node's values changed on a mismatch: %+v", c.name, p)
+		}
+	}
+	// What Go does not know stays Node's (borrowed), and agrees.
+	r := q()
+	r.TurnID, r.SavedUser, r.Workspace = "", &SavedUserInputs{Why: "Node saved the user row (off)"}, &WorkspaceInputs{Why: "no database"}
+	_, borrows := GoLifecycle(r, lifecycleNode(node()))
+	if len(borrows) != 4 {
+		t.Fatalf("borrows %v", borrows)
+	}
+	if o := checkLifecycle(r, node()); !o.Agrees {
+		t.Fatalf("borrowed: %+v", o)
+	}
+	// A retry: no user row, no workspace.
+	p := lifecycleTurn()
+	r = &Request{ThreadID: "t", RetryKnown: true, SavedUser: &SavedUserInputs{}, Workspace: &WorkspaceInputs{}}
+	if o := checkLifecycle(r, p); !o.Agrees || p.SavedUserMessageID != nil || p.WorkspacePath != nil {
+		t.Fatalf("retry: %+v %+v", o, p)
+	}
+}
+
+func TestMintTurnID(t *testing.T) {
+	re := regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+	st := MintStream(true)
+	if !re.MatchString(st.TurnID) || st.Answer().Val("result").(*jsonx.Object).Val("turnId") != st.TurnID {
+		t.Fatalf("turnId %q", st.TurnID)
+	}
+	if MintStream(true).TurnID == st.TurnID {
+		t.Fatal("same turnId twice")
+	}
+	t.Setenv("ALMA_NODE_GEN_REGISTRY", "1")
+	if st := MintStream(true); st.TurnID != "" || st.Answer().Val("result").(*jsonx.Object).Has("turnId") {
+		t.Fatalf("killed: %+v", st)
+	}
+}
+
+func TestModelWirePart3(t *testing.T) {
+	on, off := true, false
+	for _, c := range []struct {
+		name, typ, format, effective string
+		reasoning                    *bool
+		tools                        []string
+		parallel, agrees             bool
+		borrows                      int
+	}{
+		{"ocg anthropic", "opencode-go", "anthropic", "anthropic", nil, nil, false, true, 0},
+		{"ocg chat", "opencode-go", "openai-chat", "custom", nil, nil, false, true, 0},
+		{"ocg wrong", "opencode-go", "anthropic", "custom", nil, nil, false, false, 0},
+		{"or reasoning tools", "openrouter", "", "openrouter", &on, []string{"Read"}, true, true, 0},
+		{"or reasoning no tools", "openrouter", "", "openrouter", &on, []string{}, false, true, 0},
+		{"or no reasoning", "openrouter", "", "openrouter", &off, []string{"Read"}, false, true, 0},
+		{"or wrong", "openrouter", "", "openrouter", &off, []string{"Read"}, true, false, 0},
+		{"or tools Node's", "openrouter", "", "openrouter", &on, nil, true, true, 1},
+	} {
+		in := &ModelWireInputs{Model: "p:m:1", Row: providerRow(c.typ), OpenCodeGoFormat: c.format, ReasoningOn: c.reasoning}
+		p := modelTurn(c.typ, c.effective)
+		p.DisableParallelToolCalls = c.parallel
+		q := &Request{ThreadID: "t", ModelWire: in, Tools: c.tools}
+		if c.tools == nil {
+			q.ToolsWhy = "no turn_tools"
+		}
+		cp := *in
+		cp.Tools, cp.ToolsKnown = len(q.Tools), q.ToolsWhy == "" && q.Tools != nil
+		_, borrows, _ := GoModelWire(&cp, modelWireNode(p))
+		if len(borrows) != c.borrows {
+			t.Fatalf("%s: borrows %v", c.name, borrows)
+		}
+		if o := checkModelWire(q, p); o.Agrees != c.agrees {
+			t.Fatalf("%s: %+v", c.name, o)
+		}
 	}
 }
