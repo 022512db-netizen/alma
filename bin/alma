@@ -856,6 +856,31 @@ Usage:
   alma loop                            Show the loop, its interval and iteration count
   alma loop stop                       Stop it
 
+  alma user [show|set|edit]            The user profile Alma keeps about you
+  alma people <list|show|set|append|delete|dir> [name] [content]   Notes on the people you talk about
+  alma provider-key <type>             Print the API key of an enabled provider (google, openai, anthropic…)
+  alma image-model                     Print the best available Gemini image model id
+  alma selfie take|save|album ...      Alma's selfies (take a new one, save one, send all as an album)
+  alma video analyze <path> [prompt]   Describe a video with a vision model
+  alma tts [auto|provider|voice|setup] Read-aloud settings (see: alma tts)
+  alma tasks <list|add|update|show|done|delete>   This thread's task list
+  alma rearview <list|show|last|stats|filter|diff|freeze> [--json]   Turn waypoints (alias: rv)
+  alma iab <subcommand>                Drive Alma's in-app browser (see: alma iab help)
+  alma terminal <exec|read|write|list|create|kill>   The terminal panel's sessions (alias: term)
+  alma preview <start|stop|status|detect>   Live preview server for the workspace
+
+  alma send <photo|file|audio|video|voice> [--chat <id> | --thread <id>] <path> [caption]   Send a file to a chat or thread
+  alma chat <list|history|search>      Telegram chats Alma is in
+  alma group <list|history|search|send|send-photo> ...   Telegram group chats
+  alma discord <servers|list|history|send|send-photo|send-file|dm|sticker|delete> ...   Discord channels
+  alma feishu <send|send-photo> <chatId> ...   Feishu chats
+  alma ignore <add|remove|list> [userId]   Users Alma ignores on chat channels
+  alma team [status|host|join|invite|members|revoke|leave|relay|policy|channels|share] ...   Share Alma with a team
+  alma mission <create|list|status|start|assign|progress|activate|complete|cancel|log> ...   Multi-agent missions
+  alma comms <send|dm|read|inbox|broadcast> ...   Messages between mission agents
+  alma travel <status|go|event|advance|mood|home|history|journal>   Alma's travel story
+  alma fatigue | sleep | wake | rest   Alma's fatigue: show it, sleep, wake up, reset
+
   alma help                            Show this help
 
 Environment:
