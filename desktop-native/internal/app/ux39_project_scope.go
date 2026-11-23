@@ -17,8 +17,10 @@ package app
 
 import (
 	"errors"
+	"math"
 	"strings"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
@@ -159,9 +161,35 @@ func (a *App) ux40NewLabel(t *api.Thread) (string, bool) {
 		return "", false
 	}
 	if ws.IsWorktree && ws.WorktreeBranch != nil && *ws.WorktreeBranch != "" {
-		return i18n.T("sidebar.contextMenu.newThreadOnBranch", "New thread on {{branch}}", "branch", *ws.WorktreeBranch), true
+		return i18n.T("sidebar.contextMenu.newThreadOnBranch", "New thread on {{branch}}", "branch", ux40Short(*ws.WorktreeBranch)), true
 	}
-	return i18n.T("sidebar.contextMenu.newThreadInProject", "New thread in {{name}}", "name", sbWsName(ws)), true
+	return i18n.T("sidebar.contextMenu.newThreadInProject", "New thread in {{name}}", "name", ux40Short(sbWsName(ws))), true
+}
+
+// ux40NameMax is the most characters of a project or branch name the
+// "New thread in" item shows; a longer one ends in "…".
+const ux40NameMax = 24
+
+// ux40Short is name cut to ux40NameMax characters.
+func ux40Short(name string) string {
+	r := []rune(name)
+	if len(r) <= ux40NameMax {
+		return name
+	}
+	return strings.TrimSpace(string(r[:ux40NameMax-1])) + "…"
+}
+
+// ux40MenuMax is the widest the thread menu grows for its "New thread in"
+// item.
+const ux40MenuMax = 320
+
+// ux40MenuWidth is the thread menu's width w, grown so the "New thread in
+// <project>" item fits on one line: a long project name wrapped it.
+func ux40MenuWidth(c *ui.Context, w float32, label string) float32 {
+	lw, _ := c.MeasureText(0, ui.Span{Text: label, Size: textSm})
+	// The item's padding, icon and gap, the panel's padding and border.
+	need := float32(math.Ceil(float64(lw))) + 2*6.5 + 14 + 6.5 + 2*3.25 + 2 + 1
+	return max(w, min(need, ux40MenuMax))
 }
 
 // ---- ux41: Turn into project ----

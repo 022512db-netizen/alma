@@ -114,6 +114,9 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 	if t.ID == a.sb.pers.id && !a.selectMode {
 		w = 196 // Alma's card: New conversation, Past conversations (d6_persona.go)
 	}
+	if lbl, ok := a.ux40NewLabel(t); ok && !(gtd && a.selectMode && a.selected[t.ID]) {
+		w = ux40MenuWidth(c, w, lbl)
+	}
 	ui.Overlay(c, func() {
 		panel := menuPanel(ui.Column(c.Key("sb-thread-menu")), p, w)
 		h := panel.LayoutBounds().H
