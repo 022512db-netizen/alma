@@ -285,6 +285,111 @@ describe('attachChromeLiveSocket', () => {
         expect(m).toEqual(['mouseMoved', 'mousePressed', 'mouseReleased', 'keyDown', 'keyUp']);
     });
 
+    it('adds up the scrolls that arrive while one is on its way: one wheel event, not a backlog', async () => {
+        const relay = fakeRelay();
+        const plain = relay.sendCDP;
+        // Each wheel event takes 40ms to come back through the extension; a
+        // finger sends a scroll every 8ms.
+        relay.sendCDP = async (tab, method, params = {}) => {
+            if (method === 'Input.dispatchMouseEvent') await new Promise(r => setTimeout(r, 40));
+            return plain(tab, method, params);
+        };
+        const ws = new FakeSocket();
+        attachChromeLiveSocket(ws as never, 7, relay);
+        await flush();
+        relay.sent.length = 0;
+        for (let i = 0; i < 20; i++) {
+            ws.input({ type: 'scroll', x: 50, y: 60 + i, dx: 0, dy: 5 });
+            await vi.advanceTimersByTimeAsync(8);
+        }
+        await vi.advanceTimersByTimeAsync(200);
+        const wheels = relay.sent.filter(s => s.params.type === 'mouseWheel');
+        // All of it scrolled, in a few events rather than twenty.
+        expect(wheels.reduce((n, w) => n + (w.params.deltaY as number), 0)).toBe(100);
+        expect(wheels.length).toBeLessThanOrEqual(6);
+        // The last one is at the finger's last place.
+        expect(wheels.at(-1)?.params.y).toBe(79);
+    });
+
+    it('keeps the order of a scroll and the tap after it', async () => {
+        const relay = fakeRelay();
+        const plain = relay.sendCDP;
+        relay.sendCDP = async (tab, method, params = {}) => {
+            if (method === 'Input.dispatchMouseEvent') await new Promise(r => setTimeout(r, 40));
+            return plain(tab, method, params);
+        };
+        const ws = new FakeSocket();
+        attachChromeLiveSocket(ws as never, 7, relay);
+        await flush();
+        relay.sent.length = 0;
+        ws.input({ type: 'scroll', x: 1, y: 1, dx: 0, dy: 10 });
+        ws.input({ type: 'scroll', x: 1, y: 1, dx: 0, dy: 10 });
+        ws.input({ type: 'tap', x: 10, y: 20 });
+        ws.input({ type: 'scroll', x: 1, y: 1, dx: 0, dy: 7 });
+        await vi.advanceTimersByTimeAsync(500);
+        const m = relay.sent.filter(s => s.method === 'Input.dispatchMouseEvent').map(s => `${s.params.type}${s.params.deltaY ?? ''}`);
+        expect(m).toEqual(['mouseWheel20', 'mouseMoved', 'mousePressed', 'mouseReleased', 'mouseWheel7']);
+    });
+
+    it('sends a picture after input when the screencast brings none (a tab Chrome is not painting)', async () => {
+        const relay = fakeRelay();
+        relay.sendCDP = (orig => async (tab: number, method: string, params: Record<string, unknown> = {}) => {
+            if (method === 'Page.getLayoutMetrics') {
+                relay.sent.push({ tab, method, params });
+                return { cssVisualViewport: { clientWidth: 390, clientHeight: 700 } };
+            }
+            return orig(tab, method, params);
+        })(relay.sendCDP);
+        const ws = new FakeSocket();
+        attachChromeLiveSocket(ws as never, 7, relay);
+        await flush();
+        relay.emit('Page.screencastFrame', { sessionId: 1, data: 'F1', metadata: { deviceWidth: 390, deviceHeight: 700 } }, 7);
+        await vi.advanceTimersByTimeAsync(100);
+        const before = ws.of('frame').length;
+        ws.input({ type: 'scroll', x: 5, y: 5, dx: 0, dy: 120 });
+        await vi.advanceTimersByTimeAsync(1_000);
+        const frames = ws.of('frame');
+        expect(frames.length).toBe(before + 1);
+        expect(frames.at(-1)).toMatchObject({ data: 'SHOT', width: 390, height: 700 });
+    });
+
+    it('sends no extra picture when the screencast answered the input itself', async () => {
+        const relay = fakeRelay();
+        const ws = new FakeSocket();
+        attachChromeLiveSocket(ws as never, 7, relay);
+        await flush();
+        relay.emit('Page.screencastFrame', { sessionId: 1, data: 'F1', metadata: { deviceWidth: 390, deviceHeight: 700 } }, 7);
+        await vi.advanceTimersByTimeAsync(100);
+        relay.sent.length = 0;
+        ws.input({ type: 'scroll', x: 5, y: 5, dx: 0, dy: 120 });
+        await vi.advanceTimersByTimeAsync(100);
+        relay.emit('Page.screencastFrame', { sessionId: 2, data: 'F2', metadata: { deviceWidth: 390, deviceHeight: 700 } }, 7);
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(relay.sent.map(s => s.method)).not.toContain('Page.captureScreenshot');
+    });
+
+    it('lets go of input the page never answers, so the next input still lands', async () => {
+        const relay = fakeRelay();
+        const plain = relay.sendCDP;
+        let hang = true;
+        relay.sendCDP = async (tab, method, params = {}) => {
+            if (hang && method === 'Input.dispatchMouseEvent') {
+                hang = false;
+                relay.sent.push({ tab, method, params });
+                return new Promise(() => {});
+            }
+            return plain(tab, method, params);
+        };
+        const ws = new FakeSocket();
+        attachChromeLiveSocket(ws as never, 7, relay);
+        await flush();
+        relay.sent.length = 0;
+        ws.input({ type: 'scroll', x: 1, y: 1, dx: 0, dy: 10 });
+        ws.input({ type: 'key', key: 'Enter' });
+        await vi.advanceTimersByTimeAsync(3_000);
+        expect(relay.sent.filter(s => s.method.startsWith('Input.')).map(s => s.params.type)).toEqual(['mouseWheel', 'keyDown', 'keyUp']);
+    });
+
     it('opens a new tab from the strip and follows it', async () => {
         const relay = fakeRelay();
         const ws = new FakeSocket();

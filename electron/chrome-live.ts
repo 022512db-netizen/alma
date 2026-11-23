@@ -84,6 +84,13 @@ const ACK_WINDOW_FRAMES = 3;
 const ACK_WINDOW_BYTES = 400_000;
 /** A viewer that has acknowledged nothing for this long still gets a frame now and then. */
 const ACK_STALL_MS = 5_000;
+/** Input CDP that has not come back in this long no longer holds up the input after it:
+ *  one call that never returns (a tab Chrome has stopped serving) left every tap and
+ *  scroll after it waiting for good. */
+const INPUT_STALL_MS = 1_500;
+/** Input the screencast has not answered with a frame in this long gets a screenshot. */
+const REPAINT_AFTER_MS = 400;
+const INPUT_TYPES = new Set(['tap', 'double_tap', 'scroll', 'text', 'key']);
 
 /** Tabs opened for remote viewing, shown in the viewer's strip. */
 const remoteTabs = new Set<number>();
@@ -448,7 +455,15 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
         // Sized before the cast starts, so the first frame is already the viewer's shape.
         await applySize(id).catch(() => {});
         if (closed || tabId !== id) return;
-        unsubscribe = subscribeCast(relay, id, onFrame, fail);
+        unsubscribe = subscribeCast(
+            relay,
+            id,
+            f => {
+                lastCastAt = Date.now();
+                onFrame(f);
+            },
+            fail
+        );
         if (opts.audio) unsubscribeAudio = subscribeAudio(relay, id, onAudio);
         send({ type: 'status', bound: true, ...page });
     };
@@ -482,6 +497,38 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
     void bind(firstTab);
 
     const cdp = (method: string, params: Record<string, unknown> = {}) => relay.sendCDP(tabId, method, params);
+
+    /** When the screencast last brought a frame. */
+    let lastCastAt = 0;
+    let repaintTimer: NodeJS.Timeout | null = null;
+    let repainting = false;
+    /** After input, a picture of the tab when the screencast brought none:
+     *  Chrome stops painting a tab whose window is behind others or on a
+     *  sleeping display, and the page scrolled there while the phone went
+     *  on showing the old picture — scrolling looked like it did nothing. */
+    const repaintAfterInput = () => {
+        if (repaintTimer || repainting) return;
+        const since = Date.now();
+        repaintTimer = setTimeout(() => {
+            repaintTimer = null;
+            if (closed || !unsubscribe || lastCastAt >= since) return;
+            const id = tabId;
+            repainting = true;
+            // The tab may have been put behind another in its window since:
+            // Chrome paints only the one in front.
+            const shot = relay
+                .sendCDP(id, 'Page.bringToFront', {})
+                .catch(() => {})
+                .then(() => stillFrame(relay, id));
+            void Promise.race([shot, new Promise<null>(r => setTimeout(() => r(null), INPUT_STALL_MS))])
+                .then(f => {
+                    if (f && !closed && tabId === id && lastCastAt < since) onFrame(f);
+                })
+                .finally(() => {
+                    repainting = false;
+                });
+        }, REPAINT_AFTER_MS);
+    };
     const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
     const click = async (x: number, y: number, count: number) => {
         await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
@@ -588,6 +635,13 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
     };
 
     let queue: Promise<unknown> = Promise.resolve();
+    /** The scroll last queued, while it still waits its turn: the next
+     *  scroll adds to it rather than queueing behind it. */
+    let waitingScroll: Record<string, unknown> | null = null;
+    /** Input the page has not answered in this long is let go of: the
+     *  next tap or scroll must not wait for it forever. */
+    const settled = (p: Promise<unknown>, input: boolean) =>
+        input ? Promise.race([p, new Promise(r => setTimeout(r, INPUT_STALL_MS))]) : p;
     ws.on('message', raw => {
         let msg: Record<string, unknown>;
         try {
@@ -598,15 +652,43 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
         if (!msg || typeof msg !== 'object') return;
         // Not queued behind input: the next frame should not wait for a slow CDP call.
         if (msg.type === 'frame_ack') return onAck(Number(msg.seq) || 0);
+        if (msg.type === 'scroll') {
+            // A finger sends a scroll every frame it moves; each is a CDP
+            // round trip through the extension, slower than the finger.
+            // One behind the other they piled up, and the page went on
+            // scrolling seconds after the finger stopped (with taps
+            // waiting behind them). The ones that arrive while one waits
+            // are added to it: one wheel event for all of them.
+            if (waitingScroll) {
+                waitingScroll.dx = num(waitingScroll.dx) + num(msg.dx);
+                waitingScroll.dy = num(waitingScroll.dy) + num(msg.dy);
+                waitingScroll.x = msg.x;
+                waitingScroll.y = msg.y;
+                return;
+            }
+            waitingScroll = { ...msg };
+        } else {
+            waitingScroll = null;
+        }
+        const own = msg.type === 'scroll' ? (waitingScroll as Record<string, unknown>) : msg;
+        const input = INPUT_TYPES.has(String(msg.type));
         // One at a time, in the order sent: a tap is several CDP calls, and
         // the Enter typed after it must not reach the page before them.
-        queue = queue.then(() => handle(msg)).catch(fail);
+        queue = queue
+            .then(() => {
+                if (own === waitingScroll) waitingScroll = null;
+                return settled(handle(own), input).finally(() => {
+                    if (input) repaintAfterInput();
+                });
+            })
+            .catch(fail);
     });
 
     ws.on('close', () => {
         closed = true;
         clearInterval(poll);
         if (flushTimer) clearTimeout(flushTimer);
+        if (repaintTimer) clearTimeout(repaintTimer);
         relay.offCDPEvent('Page.frameNavigated', onNavigated);
         relay.offCDPEvent('Page.loadEventFired', onLoaded);
         relay.offCDPEvent('Page.navigatedWithinDocument', onLoaded);
