@@ -18489,12 +18489,43 @@ the goldens are byte-identical in go, go-proxy and claim).
     the snapshot, a Go broadcast and a reset stop with no Node, and the
     first wake is then `ws /ws/threads generate_response`.
 - Still to do in part 6, before a plain chat turn can stay Node-free.
-  Today's lazy tally has 1 wake, `ws /ws/threads`, plus SkillsEnv,
-  MemoryState and MCPState, and the turn's Node calls rearview,
-  turn/snapshot and title/schedule.
-  - (a) Done in increment 2.
+  Lazy tally after increment 2 (pushed d394ea4d8; with
+  ALMA_GO_TURN_BEGIN=1): 1 wake, now `ws /ws/threads generate_response`
+  (it was `ws /ws/threads` at socket open). SkillsEnv, MemoryState and
+  MCPState still `need` the bridge. The turn's Node calls are rearview,
+  turn/snapshot and title/schedule. With the flag off, the tally is
+  unchanged (wake at socket open).
+  - (a) Done in increment 2. Sabotage: forwarding Node's snapshot to a
+    handed-over client failed TestLocalHubWhileNodeIdle and the lazy
+    contract ("2 generating_snapshot frames"); reverted.
   - (b) Go assembling the whole TurnPrepareResponse from its own turnprep
     pieces, without Node's turn_prompt or turn_tools frames.
+    Inventory, from server.ts prepareTurnRequestInSession (1892 lines,
+    Node 93bdc5609):
+    - Go already answers each section once it has the body: prompt,
+      skills, guide, channel, project and refs (turnprompt.go), the
+      catalog and keys (turntools.go), analyses, presend spec,
+      compactTurnStart, and the stream settings and request build (G7c
+      adopt).
+    - Node still builds the bodies from its own state:
+      - basePromptRequest (settings, thread, file memory,
+        retrieveMemoriesForContext);
+      - turnSkillsRequest (skillsManager.loadSkills and getEnabledSkills,
+        thread picks, project allow);
+      - goTurnToolsFrame (getPluginToolsForAISDK and
+        mcpClientManager.goStateSeq);
+      - sections.history.
+      These are the three lazy `need`s above. Go needs its own sources
+      for them; skills, memories and mcpclient exist in Go.
+    - Node-side message fix-ups still to check against Go's:
+      - processFilePartsToText, rehydrateToolImagesForModel and
+        recordTurnAttachments (turns/history.go has the last two);
+      - injectThoughtSignaturesForGemini (turns/thoughtsig.go);
+      - rememberWireRatio and rememberFixedOverhead (turnprep/wirestate.go);
+      - the plugin message hook and pre-send compaction (goPrepareEdited).
+    - Tool objects are still looked up in Node by name, and tools still
+      execute there. A Node-free turn therefore covers a turn with no tool
+      call; for a tool call, Node must wake. That falls under (d).
   - (c) finalizeTurn, settle and the retry shell in Go.
   - (d) The native blocks (bash, ptc, task setup, remote), decided one by
     one: see the bash note in part 5.
