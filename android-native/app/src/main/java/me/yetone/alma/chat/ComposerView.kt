@@ -34,6 +34,13 @@ import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -125,6 +132,7 @@ import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.IosMenu
 import me.yetone.alma.design.MenuItem
 import me.yetone.alma.design.Motion
+import me.yetone.alma.design.LocalReduceMotion
 import me.yetone.alma.personal.LocalPersonalChat
 import me.yetone.alma.design.Sym
 import me.yetone.alma.design.Sys
@@ -194,6 +202,8 @@ fun ComposerView(model: ThreadModel) {
     val focusManager = LocalFocusManager.current
 
     var text by remember { mutableStateOf("") }
+    /** The bar's width as last laid out, in dp: wide enough to measure against. */
+    var barWidth by remember { mutableFloatStateOf(0f) }
     // What the field shows, with its caret; text set from outside (history,
     // a restored draft) puts the caret at its end.
     var field by remember { mutableStateOf(TextFieldValue("")) }
@@ -1010,23 +1020,34 @@ fun ComposerView(model: ThreadModel) {
             if (holdNote != null) last = holdNote
             last?.let { HoldToTalkNote(it) }
         }
-        // One glass capsule: the field, then + and send inside it.
-        val capsule = RoundedCornerShape(26.dp)
+        // One glass capsule: the field, then + and send inside it. Text
+        // that wraps turns it into a card: the field across the whole
+        // width, + and send on a row under it. Measured at the pill's field
+        // width either way, so the wider card can't flip it back and forth.
+        val measurer = rememberTextMeasurer()
+        val density = LocalDensity.current
+        val card = hold == null && !tapDictating && ComposerBarLayout.wraps(text, barWidth) { s, w ->
+            measurer.measure(s, IosFont.message, constraints = Constraints(maxWidth = with(density) { w.dp.roundToPx() })).lineCount
+        }
+        val barRadius by animateDpAsState(
+            if (card) ComposerBarLayout.cardRadius else ComposerBarLayout.pillRadius,
+            ComposerBarLayout.spec(LocalReduceMotion.current), label = "bar-radius",
+        )
+        val capsule = RoundedCornerShape(barRadius)
         val strokeAlpha by animateFloatAsState(if (dropTargeted) 1f else 0f, Motion.snappy(), label = "drop")
-        Row(
+        ComposerBar(
+            card,
             Modifier.fillMaxWidth()
                 .padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, bottom = 8.dp,
                     top = if (attachments.isEmpty() && model.editing == null && model.replying == null) 6.dp else 0.dp)
                 .heightIn(min = 52.dp)
+                .onSizeChanged { barWidth = with(density) { it.width.toDp().value } }
                 .personalGlass(capsule)
                 .border(1.5.dp, Theme.accent.copy(alpha = strokeAlpha), capsule)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                     if (!tapDictating) runCatching { focusRequester.requestFocus() }
                 }
-                .padding(8.dp)
-                .animateContentSize(Motion.snappy()),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.Bottom,
+                .padding(8.dp),
         ) {
             if (tapDictating) {
                 // Tapped: the words gather here, then go into the field to
@@ -1038,7 +1059,7 @@ fun ComposerView(model: ThreadModel) {
                         text = if (typed.isEmpty()) words else "$typed $words"
                         refocus += 1
                     },
-                    modifier = Modifier.weight(1f).height(36.dp),
+                    modifier = Modifier.fillMaxWidth().height(36.dp),
                     sendSymbol = "checkmark",
                     sendLabel = "Use these words",
                     plain = true,
@@ -1046,7 +1067,7 @@ fun ComposerView(model: ThreadModel) {
             } else
             // The model lives in the title; the field is just a field.
             Box(
-                Modifier.weight(1f).heightIn(min = 36.dp).padding(start = 12.dp, top = 7.dp, bottom = 7.dp)
+                Modifier.fillMaxWidth().animateContentSize(Motion.snappy()).heightIn(min = 36.dp).padding(start = 12.dp, top = 7.dp, bottom = 7.dp)
                     .historySwipe { up ->
                         if (hold != null || model.editing != null) return@historySwipe
                         val s = ComposerHistory.alma.step(model.threadId, older = up, text = text) ?: return@historySwipe
@@ -1122,7 +1143,7 @@ fun ComposerView(model: ThreadModel) {
                 }
             }
 
-            if (hold == null && !tapDictating) Box {
+            if (hold == null && !tapDictating) Box(Modifier.layoutId(ComposerBarLayout.LEADING)) {
                 Box(
                     Modifier.size(36.dp).pressable { showMenu = true }.semantics { contentDescription = "Attach" },
                     contentAlignment = Alignment.Center,
