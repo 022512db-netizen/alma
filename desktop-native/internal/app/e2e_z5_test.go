@@ -165,4 +165,24 @@ func TestE2EZ5PasteImages(t *testing.T) {
 	if n := len(a.cmp.atts[eid]); n != len(cases) {
 		t.Errorf("text paste attached: %d chips", n)
 	}
+	// A Finder copy: the file's URL with its name as text. The file is
+	// attached; its name is not typed.
+	dir := t.TempDir()
+	path := dir + "/report.txt"
+	if err := os.WriteFile(path, []byte("quarterly numbers\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tt.SetClipboardData(transfer.New(transfer.NewItem(
+		transfer.Bytes(transfer.FileList, []byte("file://"+path)),
+		transfer.Bytes(transfer.Text, []byte("report.txt")),
+	)))
+	tt.Command("paste")
+	p.until(t, "finder file attached", 10*time.Second, tt, func() bool {
+		l := a.cmp.atts[eid]
+		return len(l) > len(cases) && l[len(l)-1].name == "report.txt" && !l[len(l)-1].uploading
+	})
+	tt.Advance(100 * time.Millisecond)
+	if strings.Contains(a.draft[eid], "report.txt") {
+		t.Errorf("the Finder paste typed its name: %q", a.draft[eid])
+	}
 }

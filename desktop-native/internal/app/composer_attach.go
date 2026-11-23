@@ -291,10 +291,10 @@ func cmpScale(src image.Image, nw, nh int) *image.RGBA {
 // "image.png", keeping its type) instead of pasted; files copied in
 // Finder attach as a drop would. It reports whether it took the paste.
 func (a *App) cmpPaste(svc ui.Services, key, text string) bool {
-	if text != "" {
-		return false
-	}
-	// The window's clipboard (ui.Services), which a test sets (z5).
+	// Files first, text or not: a Finder copy carries the file's name as
+	// text beside its URL, and Composer's onPaste attaches
+	// clipboardData.files whenever there are any. The window's clipboard
+	// (ui.Services), which a test sets (z5).
 	if files, err := svc.ReadClipboardData(transfer.FileList, transfer.URIList).Files(); err == nil && len(files) > 0 {
 		if a.cmpPasteAgain(key, []byte(strings.Join(files, "\n"))) { // cmp_paste_once.go
 			return true
@@ -303,6 +303,9 @@ func (a *App) cmpPaste(svc ui.Services, key, text string) bool {
 			go a.cmpAddPath(key, f)
 		}
 		return true
+	}
+	if text != "" {
+		return false
 	}
 	// w4_composer.go: any image/* the clipboard holds, else its PNG.
 	mt, data, ok := w4ClipImage(svc.ClipboardFormats(), func(f transfer.Format) ([]byte, error) {
