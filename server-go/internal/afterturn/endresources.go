@@ -94,7 +94,7 @@ var errMergeNode = errors.New("afterturn: Node merges the end resources")
 
 // endResources is finalizeTurn's end-resource block for a Go turn.
 func (s *Service) endResources(threadID, messageID string) {
-	ctx, cancel := background()
+	ctx, cancel := background(threadID)
 	defer cancel()
 	db := s.DB()
 	if db == nil {

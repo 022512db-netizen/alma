@@ -655,8 +655,52 @@ func (s *Service) WithUsageTracking(m provider.LanguageModel, purpose, model str
 
 // withUsageTracking writes one aux_usage_records row per call
 // (usage-tracking.ts).
+// sessionKey carries the chat a background call belongs to (llm-session's
+// runInLlmSession).
+type sessionKey struct{}
+
+// WithSession is runInLlmSession: every tool-model call made with the
+// returned context names threadID as its x-session-id.
+func WithSession(ctx context.Context, threadID string) context.Context {
+	if threadID == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, sessionKey{}, threadID)
+}
+
+// sessionHeader is usage-tracking's makeTransformParams: the call's headers
+// with x-session-id set to the caller's threadID, else the context's
+// session, unless a header of that name (any case) is already there.
+func sessionHeader(ctx context.Context, headers map[string]string, threadID *string) map[string]string {
+	session := ""
+	if threadID != nil {
+		session = *threadID
+	}
+	if session == "" {
+		session, _ = ctx.Value(sessionKey{}).(string)
+	}
+	if session == "" {
+		return headers
+	}
+	for k, v := range headers {
+		if strings.EqualFold(k, "x-session-id") && v != "" {
+			return headers
+		}
+	}
+	out := make(map[string]string, len(headers)+1)
+	for k, v := range headers {
+		out[k] = v
+	}
+	out["x-session-id"] = session
+	return out
+}
+
 func (s *Service) withUsageTracking(m provider.LanguageModel, purpose, model string, threadID *string) provider.LanguageModel {
 	return ai.WrapLanguageModel(ai.WrapLanguageModelOptions{Model: m, Middleware: []ai.LanguageModelMiddleware{{
+		TransformParams: func(ctx context.Context, _ ai.MiddlewareCallType, params provider.CallOptions, _ provider.LanguageModel) (provider.CallOptions, error) {
+			params.Headers = sessionHeader(ctx, params.Headers, threadID)
+			return params, nil
+		},
 		WrapGenerate: func(ctx context.Context, w ai.WrapCall) (*provider.GenerateResult, error) {
 			res, err := w.DoGenerate()
 			if err == nil && res != nil {

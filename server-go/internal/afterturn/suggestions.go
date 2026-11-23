@@ -71,7 +71,7 @@ func suggestionsPrompt(lastPart string) string {
 
 // suggestions is runTurnSuggestions for a Go turn.
 func (s *Service) suggestions(threadID, messageID string) {
-	ctx, cancel := background()
+	ctx, cancel := background(threadID)
 	defer cancel()
 	db := s.DB()
 	if db == nil {

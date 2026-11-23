@@ -37,7 +37,7 @@ func SkillsInGo() bool {
 
 // skill runs the gate for a Go turn and the analysis of a passing one.
 func (s *Service) skill(threadID, messageID string) {
-	ctx, cancel := background()
+	ctx, cancel := background(threadID)
 	defer cancel()
 	g := checkSkillGate(ctx, s.DB(), threadID)
 	switch {

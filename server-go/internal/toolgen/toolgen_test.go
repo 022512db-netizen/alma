@@ -21,7 +21,7 @@ CREATE TABLE app_settings (id TEXT PRIMARY KEY, settings_data TEXT NOT NULL);
 CREATE TABLE aux_usage_records (id TEXT PRIMARY KEY, purpose TEXT NOT NULL, model TEXT, provider_id TEXT, thread_id TEXT, date TEXT NOT NULL, input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, cached_input_tokens INTEGER NOT NULL DEFAULT 0, cache_write_input_tokens INTEGER NOT NULL DEFAULT 0, reasoning_tokens INTEGER NOT NULL DEFAULT 0, total_tokens INTEGER NOT NULL DEFAULT 0, timestamp TEXT NOT NULL, created_at TEXT NOT NULL);`
 
 type seen struct {
-	path, body, ua, auth, xkey, beta, custom string
+	path, body, ua, auth, xkey, beta, custom, session string
 }
 
 func upstream(t *testing.T, answer func(path, body string) (ctype, out string, status int)) (*httptest.Server, *seen) {
@@ -29,7 +29,7 @@ func upstream(t *testing.T, answer func(path, body string) (ctype, out string, s
 	s := &seen{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
-		*s = seen{r.URL.Path, string(b), r.Header.Get("User-Agent"), r.Header.Get("Authorization"), r.Header.Get("X-Api-Key"), r.Header.Get("Anthropic-Beta"), r.Header.Get("X-Custom")}
+		*s = seen{r.URL.Path, string(b), r.Header.Get("User-Agent"), r.Header.Get("Authorization"), r.Header.Get("X-Api-Key"), r.Header.Get("Anthropic-Beta"), r.Header.Get("X-Custom"), r.Header.Get("X-Session-Id")}
 		ct, out, st := answer(r.URL.Path, string(b))
 		w.Header().Set("Content-Type", ct)
 		w.WriteHeader(st)
@@ -113,6 +113,28 @@ func TestCustomText(t *testing.T) {
 	}
 	if r := auxRows(t, db); len(r) != 2 {
 		t.Fatal(r)
+	}
+}
+
+// usage-tracking's makeTransformParams: the caller's threadId, else the
+// context's session (runInLlmSession), names the call's chat; a caller's own
+// x-session-id stays; a call with neither sends none.
+func TestSessionHeader(t *testing.T) {
+	srv, got := upstream(t, func(string, string) (string, string, int) { return "application/json", chatOK, 200 })
+	s, db := newService(t)
+	add(t, db, "c", "custom", "sk", srv.URL+"/v1", nil, "")
+	if _, _, err := s.Text(WithSession(context.Background(), "thread-9"), "c", "m", "", "x", Usage{}); err != nil || got.session != "thread-9" {
+		t.Fatal(got.session, err)
+	}
+	own := "thread-own"
+	if _, _, err := s.Text(WithSession(context.Background(), "thread-9"), "c", "m", "", "x", Usage{ThreadID: &own}); err != nil || got.session != "thread-own" {
+		t.Fatal(got.session, err)
+	}
+	if _, _, err := s.TextHeaders(WithSession(context.Background(), "thread-9"), "c", "m", "", "x", map[string]string{"X-Session-ID": "mine"}, Usage{}); err != nil || got.session != "mine" {
+		t.Fatal(got.session, err)
+	}
+	if _, _, err := s.Text(context.Background(), "c", "m", "", "x", Usage{}); err != nil || got.session != "" {
+		t.Fatal(got.session, err)
 	}
 }
 

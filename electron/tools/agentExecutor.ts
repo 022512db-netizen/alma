@@ -76,6 +76,7 @@ import { getManagedAgentCatalogPrompt, getManagedAgentSystemPrompt, getManagedAg
 import { parseModelString } from '../model-utils';
 import { pluginHooks } from '../plugins/hooks';
 import { getAIModelByProviderId, getStatelessResponsesProviderOptions } from '../ai-model';
+import { currentLlmSession, withSessionHeader } from '../llm-session';
 import { recordAuxUsage } from '../usage-tracking';
 import { getReasoningProviderOptions, mergeProviderOptions } from '../reasoning-provider-options';
 import type { JSONObject } from '@ai-sdk/provider';
@@ -1836,6 +1837,12 @@ export async function executeAgent(
         const subagentProviderOptions = mergeProviderOptions(statelessResponsesOptions as Record<string, JSONObject> | undefined, reasoningOptions);
         // Fast mode: the agent's own pin, else the Settings → Agents pin, else the parent chat's choice.
         const subagentServiceTierHeader = await resolveSubagentServiceTierHeader(executionModelString, task.parentThreadId ?? threadId, task.agentProfileId);
+        // The subagent's model calls name the chat that started it, as the
+        // turn's own do: its model comes with usage:false, so the tracking
+        // middleware that adds x-session-id never sees it, and a
+        // session-grouping gateway (Magpie) listed each run as an anonymous
+        // session of its own.
+        const subagentHeaders = withSessionHeader(subagentServiceTierHeader, task.parentThreadId ?? threadId ?? currentLlmSession()) ?? {};
 
         /**
          * Mirror each tool call into the task's JSONL log as it reaches a
@@ -1977,7 +1984,7 @@ export async function executeAgent(
                           }
                         : {}),
                     ...(subagentProviderOptions ? { providerOptions: subagentProviderOptions } : {}),
-                    ...(subagentServiceTierHeader ? { headers: subagentServiceTierHeader as Record<string, string> } : {}),
+                    ...(Object.keys(subagentHeaders).length ? { headers: subagentHeaders } : {}),
                     visionInput: subagentVisionInput,
                     maxSteps,
                     compaction: !!compactionStep,
@@ -2035,7 +2042,7 @@ export async function executeAgent(
             const result = streamText({
                 model: executionModel,
                 ...(subagentProviderOptions ? { providerOptions: subagentProviderOptions } : {}),
-                headers: subagentServiceTierHeader,
+                headers: subagentHeaders,
                 instructions: systemPrompt,
                 messages: [
                     {

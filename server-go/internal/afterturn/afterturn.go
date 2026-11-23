@@ -137,8 +137,10 @@ var errNode = errors.New("afterturn: Node runs it")
 
 // background is the context a step runs in: none of Node's promises had a
 // deadline; this one only bounds a stuck call.
-func background() (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.Background(), 30*time.Minute)
+// It names the turn's chat as every model call's x-session-id, as
+// finalizeTurn's promises ran inside the turn's llm session.
+func background(threadID string) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(toolgen.WithSession(context.Background(), threadID), 30*time.Minute)
 }
 
 // toNode hands a step back to Node's own code (threads-rt after-turn-node).
@@ -266,7 +268,7 @@ func logSkip(line string) {
 // memory is runTurnMemory for a Go turn: the extraction, then its
 // metadata write (made even when the extraction skipped).
 func (s *Service) memory(threadID string, at *nodebridge.TurnAfterTurn) {
-	ctx, cancel := background()
+	ctx, cancel := background(threadID)
 	defer cancel()
 	patch, err := s.Memory(ctx, threadID, at)
 	if err != nil {

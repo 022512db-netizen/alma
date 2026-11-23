@@ -19215,21 +19215,21 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         const parsedSettings = settingsRow ? JSON.parse(settingsRow.settingsData) : null;
                         switch (b.step) {
                             case 'suggestions':
-                                this.runTurnSuggestions(messageId, parsedSettings);
+                                runInLlmSession(threadId, () => this.runTurnSuggestions(messageId, parsedSettings));
                                 return res.json({ ok: true });
                             case 'endResources':
-                                this.runTurnEndResources(threadId, messageId, parsedSettings);
+                                runInLlmSession(threadId, () => this.runTurnEndResources(threadId, messageId, parsedSettings));
                                 return res.json({ ok: true });
                             // The tool model it reads is the memory one;
                             // model/provider are unused (_model, _provider).
                             case 'memory':
-                                this.runTurnMemory(threadId, messageId, buildEffectiveMessages(databaseService.getMessagesByThreadId(threadId)), '', null);
+                                runInLlmSession(threadId, () => this.runTurnMemory(threadId, messageId, buildEffectiveMessages(databaseService.getMessagesByThreadId(threadId)), '', null));
                                 return res.json({ ok: true });
                             // G5c-4: a Go turn that passed Go's gate while the analysis is
                             // Node's (G12 kill switch ALMA_NODE_GEN_SKILLS=1, or a row Go
                             // cannot read as Node does); Node checks the gate again.
                             case 'skill':
-                                this.analyzeAndExtractSkill(threadId, messageId).catch(err => {
+                                runInLlmSession(threadId, () => this.analyzeAndExtractSkill(threadId, messageId)).catch(err => {
                                     console.error('[SkillExtraction] Background skill extraction failed:', err);
                                 });
                                 return res.json({ ok: true });
