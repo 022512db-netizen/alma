@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { consumeConnectedPairing } from './pairing';
+import { consumeConnectedDirect, consumeConnectedPairing } from './pairing';
 describe('temporary handoff credentials', () => {
     const fragment = '#connect?' + new URLSearchParams({ u: 'https://relay.test', k: 'A'.repeat(43), e2e: '1' });
     function session() {
@@ -26,5 +26,14 @@ describe('temporary handoff credentials', () => {
         consumeConnectedPairing(storage, fragment);
         expect(consumeConnectedPairing(storage, '#connect?bad-link')).toBeNull();
         expect(consumeConnectedPairing(storage, '#/')).toBeNull();
+    });
+    it('keeps the LAN-direct socket for a reload and drops anything else', () => {
+        const storage = session();
+        const d = 'ws://192.168.1.20:23003/__alma_e2e__';
+        expect(consumeConnectedDirect(storage, `${fragment}&d=${encodeURIComponent(d)}`)).toBe(d);
+        expect(consumeConnectedDirect(storage, '#/chat/thread')).toBe(d);
+        expect(consumeConnectedDirect(storage, fragment)).toBeUndefined();
+        expect(consumeConnectedDirect(storage, '#/')).toBeUndefined();
+        expect(consumeConnectedDirect(storage, `${fragment}&d=${encodeURIComponent('wss://evil.test/x')}`)).toBeUndefined();
     });
 });

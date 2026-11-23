@@ -11,3 +11,19 @@ export function consumeConnectedPairing(storage: Pick<Storage, 'getItem' | 'setI
     else storage.removeItem(key);
     return pairing;
 }
+
+const directKey = 'alma-private-handoff-direct';
+const directRE = /^ws:\/\/[^/?#\s]+\/__alma_e2e__$/;
+/** The host's LAN-direct tunnel socket the native app found answering
+ * (`&d=`), kept beside the pairing for a reload. Anything but such a socket
+ * is dropped: the relay is the road then. */
+export function consumeConnectedDirect(storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>, hash: string): string | undefined {
+    if (hash.startsWith('#connect?')) {
+        const d = new URLSearchParams(hash.slice('#connect?'.length)).get('d') ?? '';
+        if (directRE.test(d)) storage.setItem(directKey, d);
+        else storage.removeItem(directKey);
+        return directRE.test(d) ? d : undefined;
+    }
+    const kept = storage.getItem(directKey) ?? '';
+    return directRE.test(kept) ? kept : undefined;
+}

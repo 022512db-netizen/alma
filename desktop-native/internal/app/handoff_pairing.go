@@ -30,6 +30,9 @@ import (
 type hoPairing struct {
 	relayOrigin string
 	code        string
+	// direct is the host's LAN-direct tunnel socket when it answers from
+	// here (RemoteHosts.DirectURL); the page dials it before the relay.
+	direct string
 }
 
 var hoCodeRE = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
@@ -84,7 +87,11 @@ func hoQueryEscape(s string) string {
 
 // hoHash is remoteHandoffHash: the fragment connected.html consumes.
 func hoHash(p hoPairing) string {
-	return "connect?u=" + hoQueryEscape(p.relayOrigin) + "&k=" + hoQueryEscape(p.code) + "&e2e=1"
+	h := "connect?u=" + hoQueryEscape(p.relayOrigin) + "&k=" + hoQueryEscape(p.code) + "&e2e=1"
+	if p.direct != "" {
+		h += "&d=" + hoQueryEscape(p.direct)
+	}
+	return h
 }
 
 // ---- Remembered hosts ----

@@ -1,7 +1,7 @@
 import { installElectronShim } from '../../ios/src/electron-shim/install';
 import { installE2EBridge, E2E_SENTINEL_BASE } from '../../ios/src/relay-e2e/bridge';
 import { setSessionE2EConfig } from '../../ios/src/relay-e2e/config';
-import { consumeConnectedPairing } from './pairing';
+import { consumeConnectedDirect, consumeConnectedPairing } from './pairing';
 import { installRendererFetchTimeoutGuard } from '@/services/fetchWithTimeout';
 import '@/index.css';
 import { installConnectedWindowBridges } from './windowBridges';
@@ -14,6 +14,7 @@ import { installConnectedQuestionBridge } from './questionBridge';
 async function boot() {
     const initialHash = window.location.hash;
     const pairing = consumeConnectedPairing(window.sessionStorage, initialHash);
+    const directUrl = pairing ? consumeConnectedDirect(window.sessionStorage, initialHash) : undefined;
     // Scrub before App/analytics imports. The secret never enters a request URL,
     // browser history or persistent preferences (the partition is ephemeral).
     window.history.replaceState(null, '', `${window.location.pathname}${initialHash.startsWith('#connect?') ? '#/' : initialHash || '#/'}`);
@@ -22,7 +23,7 @@ async function boot() {
     window.platform = { get: async () => 'connected' };
     installElectronShim();
     installConnectedWindowBridges();
-    setSessionE2EConfig(pairing.relayOrigin, pairing.code);
+    setSessionE2EConfig(pairing.relayOrigin, pairing.code, directUrl);
     installE2EBridge();
     installConnectedApprovalBridge(apiClient, E2E_SENTINEL_BASE);
     installConnectedQuestionBridge(apiClient, E2E_SENTINEL_BASE);

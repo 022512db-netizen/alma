@@ -3,8 +3,8 @@ package app
 import (
 	"testing"
 
-	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
 
 func TestHdtMouseCell(t *testing.T) {

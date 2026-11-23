@@ -30,6 +30,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -97,6 +98,8 @@ type RemoteHosts struct {
 	stop     chan struct{}
 	lanMu    sync.Mutex
 	logMu    sync.Mutex
+	// learning: DirectURL's lookups over the relay still going.
+	learning sync.WaitGroup
 }
 
 // NewRemoteHosts returns the manager; the proxy starts on first use.
@@ -333,24 +336,7 @@ func (m *RemoteHosts) makeTunnel(link, label string) (*RemoteTunnel, error) {
 	)
 	return NewRemoteTunnel(RemoteTunnelDeps{
 		MakeClient: func(directURL string, timeout time.Duration, onState func(state, err string)) *RemoteClient {
-			// The relay goes out like every other request (proxies from
-			// the environment); the LAN road never does.
-			var hc *http.Client
-			if directURL != "" {
-				hc = &http.Client{Transport: &http.Transport{Proxy: nil}}
-			}
-			if directURL == "" && m.cfg.Proxy != nil {
-				// getProxyNodeAgent: the app's proxy setting (remote_proxy.go).
-				tr := http.DefaultTransport.(*http.Transport).Clone()
-				tr.Proxy = m.cfg.Proxy
-				if m.cfg.TLS != nil {
-					if c := m.cfg.TLS(); c != nil {
-						tr.TLSClientConfig = c
-					}
-				}
-				hc = &http.Client{Transport: tr}
-			}
-			return NewRemoteClient(RemoteClientOptions{ServerURL: origin, Code: code, DirectURL: directURL, ConnectTimeout: timeout, OnState: onState, HTTPClient: hc})
+			return m.newClient(origin, code, directURL, timeout, onState)
 		},
 		Probe:   m.cfg.Probe,
 		Network: m.cfg.Network,
@@ -383,6 +369,94 @@ func (m *RemoteHosts) makeTunnel(link, label string) (*RemoteTunnel, error) {
 		},
 		Log: func(msg string) { m.writeLog("[herdr-remote " + label + "] " + msg) },
 	}), nil
+}
+
+// newClient is one encrypted tunnel to the pairing's host. The relay goes
+// out like every other request (proxies from the environment); the LAN
+// road never does.
+func (m *RemoteHosts) newClient(origin, code, directURL string, timeout time.Duration, onState func(state, err string)) *RemoteClient {
+	var hc *http.Client
+	if directURL != "" {
+		hc = &http.Client{Transport: &http.Transport{Proxy: nil}}
+	}
+	if directURL == "" && m.cfg.Proxy != nil {
+		// getProxyNodeAgent: the app's proxy setting (remote_proxy.go).
+		tr := http.DefaultTransport.(*http.Transport).Clone()
+		tr.Proxy = m.cfg.Proxy
+		if m.cfg.TLS != nil {
+			if c := m.cfg.TLS(); c != nil {
+				tr.TLSClientConfig = c
+			}
+		}
+		hc = &http.Client{Transport: tr}
+	}
+	return NewRemoteClient(RemoteClientOptions{ServerURL: origin, Code: code, DirectURL: directURL, ConnectTimeout: timeout, OnState: onState, HTTPClient: hc})
+}
+
+// lanLearn is how long DirectURL's background lookup of a host's LAN
+// candidates may take over the relay; a var so tests can shorten it.
+var lanLearn = 20 * time.Second
+
+// DirectURL is the LAN-direct tunnel socket (ws://host:port/__alma_e2e__)
+// of the pairing's host that answers from this network now, or "" when the
+// relay is the road. It is for the project handoff window, which dials the
+// same encrypted tunnel the sidebar's herdr host does (Discord: jym): the
+// candidates are the ones that tunnel remembered, and when there are none,
+// or none answers, they are learned over the relay in the background, so
+// the next window goes direct. Only LAN hosts count: a tailnet road can be
+// slower than the relay, and the window has no tunnel watching to switch
+// back.
+func (m *RemoteHosts) DirectURL(origin, code string) string {
+	if code == "" || !m.cfg.Network().Local {
+		return ""
+	}
+	key := RemoteCandidateKey(code)
+	m.lanMu.Lock()
+	cands := RemoteParseLan(m.readLan()[key])
+	m.lanMu.Unlock()
+	if cands != nil {
+		if host := m.cfg.Probe(RemoteLan{Port: cands.Port, Hosts: cands.Hosts}, rmtLanProbe); host != "" {
+			m.writeLog("[handoff] direct via " + host + ":" + strconv.Itoa(cands.Port))
+			return RemoteLanURL(host, cands.Port)
+		}
+	}
+	m.learning.Add(1)
+	go func() {
+		defer m.learning.Done()
+		m.learnLan(origin, code, key)
+	}()
+	return ""
+}
+
+// learnLan is GET /__alma_lan__ over the relay, kept where the herdr
+// tunnels keep theirs.
+func (m *RemoteHosts) learnLan(origin, code, key string) {
+	ctx, cancel := context.WithTimeout(context.Background(), lanLearn)
+	defer cancel()
+	c := m.newClient(origin, code, "", lanLearn, nil)
+	defer c.Close()
+	if c.Connect(ctx) != nil {
+		return
+	}
+	res, err := c.Fetch(ctx, "GET", "/__alma_lan__", nil, nil)
+	if err != nil {
+		return
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(res.Body)
+	if err != nil || res.Status != 200 {
+		return
+	}
+	lan := RemoteParseLan(body)
+	if lan == nil {
+		return
+	}
+	a, _ := json.Marshal(lan)
+	m.lanMu.Lock()
+	defer m.lanMu.Unlock()
+	all := m.readLan()
+	all[key] = a
+	m.writeLan(all)
 }
 
 func (m *RemoteHosts) readLan() map[string]json.RawMessage {
