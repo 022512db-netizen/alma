@@ -24,6 +24,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/schema"
 	"github.com/yetone/alma/server-go/internal/startup"
 	"github.com/yetone/alma/server-go/internal/teamhost"
+	"github.com/yetone/alma/server-go/internal/threads"
 )
 
 // G19: lazy Node.
@@ -133,6 +134,21 @@ func (s *Server) lazyWire() {
 	}
 	if s.Threads != nil && s.Threads.Channel != nil {
 		s.Threads.Channel.Wake = wake
+		if s.Registry.Enabled(threads.Group) {
+			// G7 part 6 (threads/localhub.go): with ALMA_GO_TURN_BEGIN=1,
+			// Go's hub serves /ws/threads alone while the child is idle;
+			// a client frame that needs Node asks for it there.
+			th := s.Threads
+			th.LocalHub = s.nodeIdle
+			th.Demand = wake
+			th.Channel.Idle = th.LocalOpen
+			th.Channel.Wake = func(reason string) {
+				if !th.LocalOpen() {
+					wake(reason)
+				}
+			}
+			s.Bridge.IdleSync = th.IdleSync
+		}
 	}
 	if s.Providers != nil && s.Providers.Channel != nil {
 		s.Providers.Channel.Wake = wake

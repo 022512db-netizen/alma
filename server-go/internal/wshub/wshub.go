@@ -136,6 +136,10 @@ type Channel struct {
 	OnUpstreamMessage func(msg []byte) bool
 	// OnUpstreamDown runs when a connected upstream drops.
 	OnUpstreamDown func()
+	// OnUpstreamUp runs each time the upstream connects, before anything
+	// it sends is read (G7 part 6: the thread hub Go served alone hands
+	// over to Node there).
+	OnUpstreamUp func()
 	// ManualJoin: a new client gets no broadcasts until Join(c).
 	ManualJoin bool
 	// OnClientOpen runs before the handshake completes (after Admit), so
@@ -381,6 +385,9 @@ func (ch *Channel) RunUpstream(ctx context.Context) {
 		}
 		backoff = 100 * time.Millisecond
 		conn.SetReadLimit(-1)
+		if ch.OnUpstreamUp != nil {
+			ch.OnUpstreamUp()
+		}
 		ch.setUp(true, conn)
 		if connectedBefore && ch.OnUpstreamReconnect != nil {
 			ch.OnUpstreamReconnect()

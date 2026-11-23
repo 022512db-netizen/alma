@@ -14,8 +14,11 @@ import (
 // G19 lazy Node: with ALMA_GO_LAZY_NODE=1 and no plugin, a fresh launch
 // serves a provider, a thread, its reads and a settings write with no Node
 // process started; the chat turn then starts Node on demand (generate_response
-// still runs in Node's prepareTurn, and Node's hub registers /ws/threads
-// clients: G7 step 4) and completes. It needs a server no other test has
+// still runs in Node's prepareTurn) and completes. Without
+// ALMA_GO_TURN_BEGIN=1 the /ws/threads client starts Node (Node's hub
+// registers it); with it (G7 part 6, threads/localhub.go) Go's hub serves
+// the socket alone — the snapshot, Go's broadcasts, a stop with no
+// generation — and the send is the first wake. It needs a server no other test has
 // used, so it runs only when asked for, alone:
 //
 //	ALMA_GO_LAZY_NODE=1 ALMA_CT_LAZY_FRESH=1 CT_RUN='^TestCtG19LazyNoNode$' sh server-go/scripts/contract.sh go
@@ -88,13 +91,55 @@ func TestCtG19LazyNoNode(t *testing.T) {
 	const reply = "Lazy Node woke for this"
 	llm.On(mockllm.MatchUserText("ct-g19-lazy"), mockllm.Reply{Text: reply})
 	ws := wsDial(t, "/ws/threads")
+	hub := os.Getenv("ALMA_GO_TURN_BEGIN") == "1" && os.Getenv("ALMA_NODE_GEN_TURN_BEGIN") != "1"
+	firstWake := "[GoLazy] wake ws /ws/threads"
+	if hub {
+		firstWake = "[GoLazy] wake ws /ws/threads generate_response"
+		snap := ws.waitFor(0, 10*time.Second, "generating_snapshot", isType("generating_snapshot"))
+		if ids, ok := dig(snap, "data", "ids").([]any); !ok || len(ids) != 0 {
+			t.Fatalf("snapshot %v", snap)
+		}
+		if c, ok := dig(snap, "data", "compacting").([]any); !ok || len(c) != 0 {
+			t.Fatalf("snapshot %v", snap)
+		}
+		// A Go write's broadcast reaches the socket from Go.
+		m := ws.mark()
+		th2 := ctThread(t, c, map[string]any{"model": model})
+		ws.waitFor(m, 10*time.Second, "thread_created", func(e map[string]any) bool {
+			return e["type"] == "thread_created" && dig(e, "data", "id") == th2["id"]
+		})
+		// A frame Node ignores, then a stop with no generation: the reset.
+		ws.send(map[string]any{"type": "ct_g19_unknown"})
+		m = ws.mark()
+		ws.send(map[string]any{"type": "stop_generation", "data": map[string]any{"threadId": tid}})
+		reset := ws.waitFor(m, 10*time.Second, "reset", func(e map[string]any) bool {
+			return e["type"] == "thread_generating" && dig(e, "data", "id") == tid
+		})
+		if dig(reset, "data", "isGenerating") != false || dig(reset, "data", "reason") != "reset" {
+			t.Fatalf("stop with no generation: %v", reset)
+		}
+		time.Sleep(500 * time.Millisecond)
+		noNode("thread socket: snapshot, broadcast, stop")
+	}
 	mark := generate(t, ws, tid, model, "ct-g19-lazy turn")
 	evs := turnEvents(t, ws, mark, tid)
 	if indexOf(evs, 0, isType("generation_completed")) < 0 {
 		t.Fatalf("turn after the wake did not complete; types %v", evTypes(evs))
 	}
+	if hub {
+		// The handover: Node's snapshot for the socket Go opened is not sent.
+		n := 0
+		for _, e := range ws.since(0) {
+			if e["type"] == "generating_snapshot" {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Fatalf("%d generating_snapshot frames on the socket Go handed over", n)
+		}
+	}
 	l := serverLog()
-	if !strings.Contains(l, "[GoLazy] wake ws /ws/threads") {
+	if !strings.Contains(l, firstWake) {
 		i := strings.Index(l, "[GoLazy] wake")
 		if i < 0 {
 			t.Fatal("the turn completed but no wake was logged")

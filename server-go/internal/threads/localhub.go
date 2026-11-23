@@ -1,0 +1,298 @@
+package threads
+
+// G7 part 6, increment 2 (PLAN.md "G7"): while the lazy Node child is idle
+// (G19, ALMA_GO_LAZY_NODE=1), Go's /ws/threads serves its clients alone
+// instead of starting Node for the first one. On by ALMA_GO_TURN_BEGIN=1
+// (nodebridge.TurnBeginInGo; kill ALMA_NODE_GEN_TURN_BEGIN=1, also
+// ALMA_NODE_GEN_OWNER=1 / _REGISTRY=1); the server sets LocalHub.
+//
+// What Node would do for such a client, with no Node process:
+//
+//   - open: Node adds the socket to its broadcast set and sends
+//     generatingSnapshotMessage(): {"type":"generating_snapshot","data":
+//     {"ids":[…],"compacting":[…]}} — ids from Go's registry (snapshotFrame's
+//     source too; a Node that has not started holds no generation and no
+//     startup resume), compacting from the broadcasts Go fanned out here.
+//   - a broadcast (nodebridge.Client.IdleSync: every Go write's ThreadSync
+//     while idle; Service.Broadcast): broadcastThreadSync's side effects that
+//     exist without Node (compactingThreads; thread_created/updated of a
+//     channel-mapped thread never reach the UI), then {type, data,
+//     timestamp} to every client, through OnBroadcast first as on the bridge.
+//     The rest of applyThreadSyncSideEffects has nothing to act on while
+//     Node is idle: no plugin is enabled (G19's boot), the personal agent,
+//     team, cron and channel bots are not running (each starts Node), and
+//     the turn-end fan-out follows a turn, which still starts Node.
+//   - a frame Node ignores (not generate_response / steer_generation /
+//     stop_generation, or not JSON): nothing.
+//   - stop_generation with no generation: Node's reset path (G6a's
+//     serveIdleStop, without the fence: there is no Node to hold the
+//     thread); with expectedCronGeneration, nothing (no cron generation).
+//   - anything else (a send): Node is needed. Go asks for the child, waits
+//     for the bridge, opens the client on it (Node's snapshot for it is
+//     dropped: the client has Go's, and every broadcast since), then hands
+//     it the client's queued frames in order, as any bridged client's.
+//
+// The handover: the hub is Go's until the bridge first connects
+// (wshub.Channel.OnUpstreamUp, before Node's first frame is read). A client
+// opened after Node was asked for waits for the bridge as before. Clients
+// Go opened keep their socket: Node's broadcasts reach them through the
+// channel's fan-out, and each is opened on Node with its first frame that
+// needs Node.
+
+import (
+	"context"
+	"encoding/json"
+	"log"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+)
+
+// local reports that Go's hub serves /ws/threads alone now.
+func (s *Service) local() bool {
+	return s.LocalHub != nil && s.ctl != nil && !s.upEver.Load() && nodebridge.TurnBeginInGo() && s.LocalHub()
+}
+
+// LocalOpen reports whether a client opening now is served by Go alone (the
+// channel neither wakes Node nor waits for the bridge for it).
+func (s *Service) LocalOpen() bool { return s.local() }
+
+// onUpstreamUp: the bridge connected; Node's hub from here on.
+func (s *Service) onUpstreamUp() { s.upEver.Store(true) }
+
+// localSnapshot is generatingSnapshotMessage() as a Node started now would
+// send it; s.localMu is held.
+func (s *Service) localSnapshot() []byte {
+	ids := s.ctl.Gen.Ordered()
+	data := jsonx.NewObject()
+	data.Set("ids", ids)
+	data.Set("compacting", s.liveCompactingLocked())
+	out := jsonx.NewObject()
+	out.Set("type", "generating_snapshot")
+	out.Set("data", data)
+	return jsonx.Marshal(out)
+}
+
+// openLocal takes c into Go's hub: its snapshot, then every broadcast.
+func (s *Service) openLocal(st *clientState) {
+	s.localMu.Lock()
+	st.c.Send(s.localSnapshot())
+	s.Channel.Join(st.c)
+	s.localMu.Unlock()
+	close(st.ready)
+}
+
+// liveCompactingLocked is liveCompactingThreadIds(): compactions Go's hub
+// saw start, minus those older than 15 minutes; s.localMu is held.
+func (s *Service) liveCompactingLocked() []string {
+	cutoff := time.Now().Add(-15 * time.Minute)
+	out := make([]string, 0, len(s.compacting))
+	keep := s.compacting[:0]
+	for _, c := range s.compacting {
+		if c.at.Before(cutoff) {
+			continue
+		}
+		keep = append(keep, c)
+		out = append(out, c.id)
+	}
+	s.compacting = keep
+	return out
+}
+
+type compactingThread struct {
+	id string
+	at time.Time
+}
+
+// IdleSync is broadcastThreadSync in Go's hub (nodebridge.Client.IdleSync).
+func (s *Service) IdleSync(typ string, data any) {
+	if !s.local() {
+		return // no client can be connected (each one started Node)
+	}
+	s.localBroadcast(typ, data)
+}
+
+// localBroadcast runs the side effects and fans {type, data, timestamp} out.
+func (s *Service) localBroadcast(typ string, data any) {
+	frame := jsonx.NewObject()
+	frame.Set("type", typ)
+	frame.Set("data", data)
+	frame.Set("timestamp", time.Now().UTC().Format("2006-01-02T15:04:05.000Z"))
+	msg := jsonx.Marshal(frame)
+	// The data as Node would see it (a *jsonx.Object, a map or a struct).
+	var obj *jsonx.Object
+	if v, err := jsonx.Parse(jsonx.Marshal(data)); err == nil {
+		obj, _ = jsonx.AsObject(v)
+	}
+	str := func(k string) string {
+		if obj == nil {
+			return ""
+		}
+		v, _ := obj.Val(k).(string)
+		return v
+	}
+	if (typ == "thread_created" || typ == "thread_updated") && str("id") != "" && s.channelMapped(str("id")) {
+		return
+	}
+	s.localMu.Lock()
+	defer s.localMu.Unlock()
+	if id := str("threadId"); id != "" {
+		switch typ {
+		case "context_compaction_started":
+			// Map.set: an existing key keeps its place.
+			found := false
+			for i := range s.compacting {
+				if s.compacting[i].id == id {
+					s.compacting[i].at = time.Now()
+					found = true
+				}
+			}
+			if !found {
+				s.compacting = append(s.compacting, compactingThread{id, time.Now()})
+			}
+		case "context_compacted":
+			for i := range s.compacting {
+				if s.compacting[i].id == id {
+					s.compacting = append(s.compacting[:i], s.compacting[i+1:]...)
+					break
+				}
+			}
+		}
+	}
+	if s.OnBroadcast != nil {
+		s.OnBroadcast(msg)
+	}
+	s.Channel.Broadcast(msg, nil)
+}
+
+// channelMapped is getChannelThreadIds().has(id) (an unreadable table: no).
+func (s *Service) channelMapped(id string) bool {
+	db := s.ctl.DB()
+	if db == nil {
+		return false
+	}
+	var one int
+	return db.QueryRow(`SELECT 1 FROM channel_mappings WHERE is_active = 1 AND thread_id = ? LIMIT 1`, id).Scan(&one) == nil
+}
+
+type localFrame struct {
+	Type string `json:"type"`
+	Data *struct {
+		ThreadID               any `json:"threadId"`
+		ExpectedCronGeneration any `json:"expectedCronGeneration"`
+	} `json:"data"`
+}
+
+// onLocalMessage handles a frame of a client Go opened, until Node has it;
+// false = Node has it now (the caller goes on as for any client).
+func (s *Service) onLocalMessage(st *clientState, id string, msg []byte) bool {
+	st.amu.Lock()
+	if st.attached {
+		st.amu.Unlock()
+		return false
+	}
+	if st.attaching {
+		st.aq = append(st.aq, msg)
+		st.amu.Unlock()
+		return true
+	}
+	var f localFrame
+	if json.Unmarshal(msg, &f) != nil || f.Type != "generate_response" && f.Type != "steer_generation" && f.Type != "stop_generation" {
+		st.amu.Unlock()
+		return true // Node's handler does nothing with it
+	}
+	if f.Type == "stop_generation" && s.local() {
+		if f.Data == nil {
+			st.amu.Unlock()
+			return true // destructuring undefined throws; caught, nothing sent
+		}
+		if jsonx.Truthy(f.Data.ExpectedCronGeneration) {
+			st.amu.Unlock()
+			return true // matchesCronGenerationStop(expected, undefined): no generation to stop
+		}
+		if tid, ok := f.Data.ThreadID.(string); ok && TurnEntryInGo() && !s.ctl.Gen.Busy(tid) {
+			st.amu.Unlock()
+			ctx, cancel := context.WithTimeout(context.Background(), controlTimeout)
+			defer cancel()
+			if !s.resetStop(ctx, tid) {
+				log.Printf("[threads] thread %s: local stop not served", tid)
+			}
+			return true
+		}
+	}
+	st.attaching = true
+	st.aq = append(st.aq, msg)
+	st.amu.Unlock()
+	go s.attach(st, id, f.Type)
+	return true
+}
+
+// attach opens a Go-opened client on Node, then hands it its queued frames.
+func (s *Service) attach(st *clientState, id, why string) {
+	if s.Demand != nil {
+		s.Demand("ws /ws/threads " + why)
+	}
+	fail := func(what string, err error) {
+		log.Printf("[threads] client %s: handover to Node: %s: %v — closing it to reconnect", id, what, err)
+		st.c.Close(websocket.StatusGoingAway, "")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	if err := s.Channel.WaitUpstream(ctx); err != nil {
+		fail("bridge", err)
+		return
+	}
+	phone := s.IsPhone != nil && st.c.Request != nil && s.IsPhone(st.c.Request)
+	st.nodeSnap.Store(true)
+	st.nodeKnows.Store(true)
+	if err := s.toNode(st.c, envelope{Op: "open", ClientID: id, Phone: &phone}); err != nil {
+		fail("open", err)
+		return
+	}
+	t := time.NewTimer(openTimeout)
+	defer t.Stop()
+	select {
+	case <-st.nodeReady:
+	case <-t.C:
+		fail("open", errOpenTimeout)
+		return
+	}
+	for {
+		st.amu.Lock()
+		if len(st.aq) == 0 {
+			st.attached, st.attaching = true, false
+			st.amu.Unlock()
+			return
+		}
+		msg := st.aq[0]
+		st.aq = st.aq[1:]
+		st.amu.Unlock()
+		s.dispatch(st.c, st, id, msg)
+	}
+}
+
+// resetStop is Node's stopGeneration reset path for a thread no generation
+// owns: is_generating = 0 where set, and thread_generating {id,
+// isGenerating: false, reason: 'reset'} (postmortem/012).
+func (s *Service) resetStop(ctx context.Context, threadID string) bool {
+	db := s.ctl.DB()
+	if db == nil {
+		return false
+	}
+	now := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+	if _, err := db.ExecContext(ctx, `UPDATE chat_threads SET is_generating = 0, updated_at = ? WHERE id = ? AND is_generating = 1`, now, threadID); err != nil {
+		log.Printf("[genctl] thread %s: idle stop is_generating: %v", threadID, err)
+	}
+	// A map, not a *jsonx.Object: Broadcast's envelope is a struct, which
+	// jsonx hands to encoding/json, and that writes an Object as {}. The
+	// keys come out sorted: id, isGenerating, reason, Node's order.
+	data := map[string]any{"id": threadID, "isGenerating": false, "reason": "reset"}
+	if err := s.Broadcast(ctx, "thread_generating", data, nil); err != nil {
+		log.Printf("[genctl] thread %s: idle stop broadcast: %v", threadID, err)
+	}
+	log.Printf("[genctl] thread %s: stop with no generation served in Go (reset broadcast)", threadID)
+	return true
+}

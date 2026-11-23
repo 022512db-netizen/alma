@@ -21,8 +21,13 @@ import (
 // Kill switch ALMA_NODE_GEN_REFS_PUSH=1 (or ALMA_NODE_GEN_OWNER=1).
 func (c *Client) RefsEffect(ctx context.Context, invalidate *string, typ string, data any) error {
 	if c.idle() {
-		// G19: no Node cache to drop, and no /ws/threads client to tell
-		// (a client opening that socket starts Node).
+		// G19: no Node cache to drop. The /ws/threads clients, when Go's
+		// hub serves them while Node is idle (G7 part 6, IdleSync), get
+		// the broadcast from Go; otherwise there are none (a client
+		// opening that socket starts Node).
+		if typ != "" && c.IdleSync != nil {
+			c.IdleSync(typ, data)
+		}
 		return nil
 	}
 	if c.EffectPush != nil && RefsPushInGo() {

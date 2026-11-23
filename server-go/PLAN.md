@@ -18453,13 +18453,46 @@ the goldens are byte-identical in go, go-proxy and claim).
       386 times.
   - Sabotage: Node ignored Go's stamp. The run logged 2 lifecycle
     mismatches; after the revert there were 0.
+- **Increment 2: Go's /ws/threads hub while Node is idle** (block (a);
+  same flag and kill switches; only with a lazy child; code
+  `internal/threads/localhub.go`, wiring in `server/lazy.go`).
+  - A client that opens while the lazy child is idle does not wake
+    Node. Go sends Node's `generatingSnapshotMessage()`: ids come from
+    Go's registry, compacting from the broadcasts Go fanned out.
+  - Go writes broadcast while idle (`nodebridge.Client.IdleSync`, and
+    `Service.Broadcast`). Each one runs the parts of
+    applyThreadSyncSideEffects that exist without Node, then goes out
+    as `{type,data,timestamp}`: compactingThreads, the filter on
+    channel-mapped thread_created/updated, and OnBroadcast (todos).
+    The rest has nothing to act on while Node is idle. No plugin is
+    enabled (lazy boot), and personal, team, cron and the bots each
+    start Node. The turn-end fan-out follows a turn, which still starts
+    Node; block (c) has to bring it to Go.
+  - Client frames:
+    - a frame Node ignores (another type, not JSON) is dropped;
+    - stop_generation with no generation is Node's reset path. G6a's
+      write and broadcast are shared (`resetStop`), without the fence,
+      because no Node holds a thread;
+    - with `expectedCronGeneration`, the frame does nothing;
+    - generate_response or steer_generation is a handover.
+  - The handover. Go demands the child (wake reason
+    `ws /ws/threads <type>`), waits for the bridge and opens the client
+    there. It drops Node's snapshot for that client, then dispatches the
+    queued frames in order. The hub becomes Node's at the first bridge
+    connect (`wshub.Channel.OnUpstreamUp`, before Node's first frame).
+    A client that opens after the demand waits for the bridge, as
+    before. While Node is starting, a refs effect with clients
+    connected waits for the bridge instead of going over HTTP, which
+    would miss them.
+  - Unit test: TestLocalHubWhileNodeIdle. Lazy contract: with
+    ALMA_GO_TURN_BEGIN=1, TestCtG19LazyNoNode opens the socket, gets
+    the snapshot, a Go broadcast and a reset stop with no Node, and the
+    first wake is then `ws /ws/threads generate_response`.
 - Still to do in part 6, before a plain chat turn can stay Node-free.
   Today's lazy tally has 1 wake, `ws /ws/threads`, plus SkillsEnv,
   MemoryState and MCPState, and the turn's Node calls rearview,
   turn/snapshot and title/schedule.
-  - (a) The /ws/threads hub in Go while Node is idle: a generating
-    snapshot per client, local fan-out, dispatch of client frames, and
-    the handover when Node wakes.
+  - (a) Done in increment 2.
   - (b) Go assembling the whole TurnPrepareResponse from its own turnprep
     pieces, without Node's turn_prompt or turn_tools frames.
   - (c) finalizeTurn, settle and the retry shell in Go.

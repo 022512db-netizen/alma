@@ -49,6 +49,11 @@ type Client struct {
 	// of SettingsWritten: a section that starts something in Node (a
 	// channel bot, the relay) asks for the child there. Set before serving.
 	IdleSettings func(current *jsonx.Object)
+	// IdleSync (G7 part 6) gets a thread-sync broadcast made while Idle:
+	// Go's /ws/threads hub, which serves its clients alone then, runs
+	// what broadcastThreadSync would and fans it out. Nil: dropped (no
+	// client can be connected). Set before serving.
+	IdleSync func(typ string, data any)
 
 	mu        sync.Mutex
 	lastPhone time.Time

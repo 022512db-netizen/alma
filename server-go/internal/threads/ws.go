@@ -137,6 +137,17 @@ type Service struct {
 	holdMu     sync.Mutex
 	holds      map[string]bool
 	holdsKnown bool
+
+	// G7 part 6 (localhub.go): LocalHub reports that Go's hub may serve
+	// the clients alone (the lazy Node child is idle); nil = never. Demand
+	// asks for the Node child. Both set before serving.
+	LocalHub func() bool
+	Demand   func(reason string)
+	// upEver: the bridge has connected (the hub is Node's from then).
+	upEver atomic.Bool
+	// localMu orders Go's own fan-out with a client's snapshot and join.
+	localMu    sync.Mutex
+	compacting []compactingThread
 }
 
 // TurnRunner runs Go-driven turns. Both methods are called on the upstream
@@ -165,6 +176,18 @@ type clientState struct {
 	busy  bool
 	q     []queued
 	holds []func()
+
+	// G7 part 6 (localhub.go): a client Go's hub opened (local), and its
+	// handover to Node: frames queued while it is opened there (aq),
+	// Node's snapshot for it still to drop (nodeSnap, then nodeReady).
+	local     bool
+	amu       sync.Mutex
+	attaching bool
+	attached  bool
+	aq        [][]byte
+	nodeKnows atomic.Bool
+	nodeSnap  atomic.Bool
+	nodeReady chan struct{}
 }
 
 // openTimeout bounds the wait for Node to take a new client.
@@ -189,6 +212,7 @@ func New(upstream func() string, secret string, waitReady func(context.Context) 
 		OnClientMessage:   s.onMessage,
 		OnClientClose:     s.onClose,
 		OnUpstreamMessage: s.onUpstream,
+		OnUpstreamUp:      s.onUpstreamUp,
 		// Node forgets the bridge's clients when the bridge drops; each
 		// client reconnects and gets a fresh snapshot, as when Node
 		// itself restarts.
@@ -273,11 +297,26 @@ func (s *Service) toNode(c *wshub.Client, env envelope) error {
 // open envelope, and the thread_created it broadcasts would be lost.
 func (s *Service) onOpen(c *wshub.Client) error {
 	id := strconv.FormatUint(s.nextID.Add(1), 10)
-	st := &clientState{c: c, ready: make(chan struct{})}
+	// G7 part 6 (localhub.go): local is set before the maps publish st.
+	st := &clientState{c: c, ready: make(chan struct{}), nodeReady: make(chan struct{}), local: s.local()}
 	s.mu.Lock()
 	s.ids[c] = id
 	s.byID[id] = st
 	s.mu.Unlock()
+	if st.local {
+		s.openLocal(st) // G7 part 6 (localhub.go)
+		return nil
+	}
+	if s.LocalHub != nil {
+		// The channel took the client without waiting (Idle): Node was
+		// asked for since; wait for the bridge as it would have.
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
+		err := s.Channel.WaitUpstream(ctx)
+		cancel()
+		if err != nil {
+			return err
+		}
+	}
 	phone := s.IsPhone != nil && c.Request != nil && s.IsPhone(c.Request)
 	if err := s.toNode(c, envelope{Op: "open", ClientID: id, Phone: &phone}); err != nil {
 		return err
@@ -304,6 +343,14 @@ func (s *Service) onMessage(c *wshub.Client, msg []byte) {
 	if !ok {
 		return
 	}
+	if st != nil && st.local && s.onLocalMessage(st, id, msg) {
+		return
+	}
+	s.dispatch(c, st, id, msg)
+}
+
+// dispatch hands a client frame to Go's controls or to Node.
+func (s *Service) dispatch(c *wshub.Client, st *clientState, id string, msg []byte) {
 	cl := s.claim(msg)
 	if st != nil && s.intercept(st, id, msg, cl) {
 		return
@@ -314,11 +361,15 @@ func (s *Service) onMessage(c *wshub.Client, msg []byte) {
 func (s *Service) onClose(c *wshub.Client) {
 	s.mu.Lock()
 	id, ok := s.ids[c]
+	st := s.byID[id]
 	delete(s.ids, c)
 	delete(s.byID, id)
 	s.mu.Unlock()
 	if !ok {
 		return
+	}
+	if st != nil && st.local && !st.nodeKnows.Load() {
+		return // Node never had it (localhub.go)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -432,6 +483,15 @@ func (s *Service) onUpstream(msg []byte) bool {
 	}
 	switch env.Op {
 	case "send":
+		if st.local {
+			// G7 part 6: a client Go opened; Node's snapshot for it is dropped.
+			if st.nodeSnap.CompareAndSwap(true, false) {
+				close(st.nodeReady)
+			} else {
+				st.c.Send([]byte(env.Payload))
+			}
+			return true
+		}
 		if !st.joined {
 			// B27: the client's first frame, its generating_snapshot, from Go's registry.
 			st.c.Send(s.snapshotFrame(env.ClientID, env.Payload))
@@ -469,6 +529,10 @@ type broadcastPayload struct {
 // (broadcastThreadSync: side effects, every socket). partTypes (message_delta
 // only) names each delta's part type for Node's broadcast truncation.
 func (s *Service) Broadcast(ctx context.Context, typ string, data any, partTypes []string) error {
+	if s.local() {
+		s.localBroadcast(typ, data) // G7 part 6: Go's hub, Node idle
+		return nil
+	}
 	return s.Channel.SendUpstream(ctx, jsonx.Marshal(broadcastEnvelope{
 		Type: "__alma_go", Op: "broadcast", Payload: broadcastPayload{Type: typ, Data: data}, PartTypes: partTypes,
 	}))

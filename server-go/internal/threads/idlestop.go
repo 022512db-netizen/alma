@@ -100,23 +100,7 @@ func (s *Service) serveIdleStop(threadID string) bool {
 	if !s.idleStop(threadID) {
 		return false
 	}
-	db := s.ctl.DB()
-	if db == nil {
-		return false
-	}
-	now := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
-	if _, err := db.ExecContext(ctx, `UPDATE chat_threads SET is_generating = 0, updated_at = ? WHERE id = ? AND is_generating = 1`, now, threadID); err != nil {
-		log.Printf("[genctl] thread %s: idle stop is_generating: %v", threadID, err)
-	}
-	// A map, not a *jsonx.Object: Broadcast's envelope is a struct, which
-	// jsonx hands to encoding/json, and that writes an Object as {}. The
-	// keys come out sorted: id, isGenerating, reason, Node's order.
-	data := map[string]any{"id": threadID, "isGenerating": false, "reason": "reset"}
-	if err := s.Broadcast(ctx, "thread_generating", data, nil); err != nil {
-		log.Printf("[genctl] thread %s: idle stop broadcast: %v", threadID, err)
-	}
-	log.Printf("[genctl] thread %s: stop with no generation served in Go (reset broadcast)", threadID)
-	return true
+	return s.resetStop(ctx, threadID)
 }
 
 // G6b (PLAN.md "G6: turn entry"): the plugin gate of a claimed send. Go

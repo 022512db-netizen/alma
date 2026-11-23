@@ -27,7 +27,19 @@ const refsEffectFence = 10 * time.Second
 // to have run it. nodebridge.ErrNotPushed: the frame was not sent (the
 // socket is down); the caller uses HTTP.
 func (s *Service) PushRefsEffect(ctx context.Context, invalidate *string, typ string, data any) error {
-	if err := s.Channel.SendUpstream(ctx, refsEffectFrame(invalidate, typ, data)); err != nil {
+	frame := refsEffectFrame(invalidate, typ, data)
+	err := s.Channel.SendUpstream(ctx, frame)
+	if err != nil && typ != "" && s.LocalHub != nil && !s.upEver.Load() && s.Channel.Clients() > 0 {
+		// G7 part 6 (localhub.go): Node is starting and Go's hub has
+		// clients; a broadcast over HTTP would reach Node's sockets before
+		// the bridge is one of them. Wait for the bridge instead.
+		wctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		if s.Channel.WaitUpstream(wctx) == nil {
+			err = s.Channel.SendUpstream(ctx, frame)
+		}
+		cancel()
+	}
+	if err != nil {
 		return nodebridge.ErrNotPushed
 	}
 	fctx, cancel := context.WithTimeout(ctx, refsEffectFence)
