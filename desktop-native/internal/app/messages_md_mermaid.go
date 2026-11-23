@@ -122,6 +122,12 @@ func merParse(src string, col merColors) (*merDiagram, bool) {
 		return merSequence(lines[1:], col)
 	case "stateDiagram", "stateDiagram-v2", "classDiagram", "erDiagram", "xychart-beta", "xychart":
 		return polMerParse(head, lines, col)
+	case "timeline":
+		return mmTimeline(lines[1:], col) // mm_mermaid_more.go
+	case "pie":
+		return mmPie(head, lines[1:], col)
+	case "mindmap":
+		return mmMindmap(src, col)
 	}
 	return nil, false
 }
