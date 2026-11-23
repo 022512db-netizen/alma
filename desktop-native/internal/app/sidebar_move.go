@@ -211,13 +211,21 @@ func (a *App) mvMove(ids []string, wsID string) {
 			s := wsID
 			v, patch = &s, wsID
 		}
+		from := ""
+		if t.WorkspaceID != nil {
+			from = *t.WorkspaceID
+		}
 		t.WorkspaceID = v
 		if ts := a.states[id]; ts != nil && ts.data != nil {
 			next := *ts.data
 			next.WorkspaceID = v
 			ts.data = &next
 		}
-		a.sbUpdateThread(id, map[string]any{"workspaceId": patch, "skipUpdatedAt": true})
+		if ws != nil && from != "" && from != wsID {
+			a.mvRefile(id, from, ws, a.mvShared(id, from), patch)
+		} else {
+			a.sbUpdateThread(id, map[string]any{"workspaceId": patch, "skipUpdatedAt": true})
+		}
 		n++
 	}
 	if a.selectMode && (len(ids) > 1 || len(ids) == 1 && a.selected[ids[0]]) {
@@ -306,4 +314,35 @@ func (a *App) mvBatchItems(c *ui.Context, p *theme.Palette, item func(key string
 		a.sb.batch = true
 		close()
 	}
+}
+
+// mvRefile moves thread id's outputs from its own chat folder into ws
+// (mv_outputs.go), then files the thread under ws.
+func (a *App) mvRefile(id, from string, ws *api.Workspace, shared bool, patch any) {
+	c := a.client
+	if c == nil {
+		return
+	}
+	to := *ws
+	go func() {
+		mvCarryOutputs(a.ctx, c, from, &to, shared)
+		if _, err := c.UpdateThread(a.ctx, id, map[string]any{"workspaceId": patch, "skipUpdatedAt": true}); err != nil {
+			a.update(func() {
+				a.showError(err.Error())
+				a.fetchThreads()
+			})
+		}
+	}()
+}
+
+// mvShared reports whether a listed thread other than id works in
+// workspace from too.
+func (a *App) mvShared(id, from string) bool {
+	for i := range a.threads {
+		t := &a.threads[i]
+		if t.ID != id && t.WorkspaceID != nil && *t.WorkspaceID == from {
+			return true
+		}
+	}
+	return false
 }
