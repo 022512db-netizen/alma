@@ -776,7 +776,7 @@ class SkillsManager {
      * no Skill tool (ACP): without it they search the disk by name and can land
      * on an unrelated same-name skill (e.g. herdr's own ~/.agents/skills/herdr).
      */
-    buildSkillsContext(skillIds?: string[], opts?: { withPaths?: boolean }): string {
+    buildSkillsContext(skillIds?: string[], opts?: { withPaths?: boolean; namesOnly?: boolean }): string {
         let skillsToInclude: Skill[];
 
         if (skillIds && skillIds.length > 0) {
@@ -789,6 +789,14 @@ class SkillsManager {
 
         if (skillsToInclude.length === 0) {
             return '';
+        }
+
+        // Names only (the skills auto selection did not pick): one line of
+        // names, or with paths one line each — the descriptions are what the
+        // router keeps out of the prompt.
+        if (opts?.namesOnly) {
+            if (opts.withPaths) return skillsToInclude.map(skill => `- "${skill.name}" (read: ${path.join(skill.path, 'SKILL.md')})`).join('\n');
+            return skillsToInclude.map(skill => `"${skill.name}"`).join(', ');
         }
 
         // Build skills list with metadata only

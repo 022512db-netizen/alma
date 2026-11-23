@@ -415,12 +415,12 @@ func skillLine(sk *jsonx.Object, acp bool) string {
 }
 
 const (
-	otherSkillsIntro    = "Not picked for this message, but installed and enabled: if the request needs one of these, load it with the Skill tool (by name) the same way."
-	otherSkillsIntroACP = "Not picked for this message, but installed and enabled: if the request needs one of these, read the SKILL.md at the path listed for it the same way."
+	otherSkillsIntro    = "Also installed and enabled, not picked for this message (names only): if the request clearly needs one of these, load it with the Skill tool by name."
+	otherSkillsIntroACP = "Also installed and enabled, not picked for this message (names only): if the request clearly needs one of these, read the SKILL.md at the path listed for it."
 )
 
 // otherSkillsText is turn-skills.ts's: under auto selection the enabled
-// skills the tool model did not pick follow <available_skills>, so one it
+// skills the tool model did not pick follow <available_skills>, by name only, so one it
 // missed can still be loaded (Discord: Appl).
 func otherSkillsText(req TurnRequest, enabled []*jsonx.Object, ids []string, offered func(*jsonx.Object) bool) string {
 	if !req.Auto || req.ForceNoTools {
@@ -436,16 +436,24 @@ func otherSkillsText(req TurnRequest, enabled []*jsonx.Object, ids []string, off
 		if listed[id] || !offered(sk) {
 			continue
 		}
-		lines = append(lines, skillLine(sk, req.ACP))
+		n, _ := sk.Val("name").(string)
+		if req.ACP {
+			p, _ := sk.Val("path").(string)
+			lines = append(lines, `- "`+n+`" (read: `+filepath.Join(p, "SKILL.md")+")")
+		} else {
+			lines = append(lines, `"`+n+`"`)
+		}
 	}
 	if len(lines) == 0 {
 		return ""
 	}
-	intro := otherSkillsIntro
+	// Names only: the descriptions are what the router keeps out of the
+	// prompt (buildSkillsContext's namesOnly).
+	intro, sep := otherSkillsIntro, ", "
 	if req.ACP {
-		intro = otherSkillsIntroACP
+		intro, sep = otherSkillsIntroACP, "\n"
 	}
-	return "\n\n<other_skills>\n" + intro + "\n" + strings.Join(lines, "\n") + "\n</other_skills>"
+	return "\n\n<other_skills>\n" + intro + "\n" + strings.Join(lines, sep) + "\n</other_skills>"
 }
 
 // skillsChosenOff is turn-skill-gate.ts's: the thread's own choice is "no

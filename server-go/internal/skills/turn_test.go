@@ -266,12 +266,12 @@ func TestTurnSkillsAutoListsTheOthers(t *testing.T) {
 	}
 	other := strings.TrimPrefix(r.Prompt, head)
 	for _, n := range []string{"alpha", "telegram", "Presentations", "off"} {
-		if !strings.Contains(other, `- "`+n+`": Does `+n) {
+		if !strings.Contains(other, `"`+n+`"`) || strings.Contains(other, "Does "+n) {
 			t.Fatalf("%s missing from %q", n, other)
 		}
 	}
 	for _, n := range []string{"beta", "always", "herdr"} {
-		if strings.Contains(other, `- "`+n+`"`) {
+		if strings.Contains(other, `"`+n+`"`) {
 			t.Fatalf("%s listed twice or held back skill shown: %q", n, other)
 		}
 	}
@@ -287,7 +287,7 @@ func TestTurnSkillsAutoListsTheOthers(t *testing.T) {
 	// ACP has no Skill tool: it reads the listed path.
 	req.Auto, req.ThreadSkillIDs, req.ACP = true, nil, true
 	r, _ = runTurn(t, e, req)
-	if !strings.Contains(r.Prompt, otherSkillsIntroACP) || !strings.Contains(r.Prompt, `- "alpha": Does alpha (read: `) || !strings.HasSuffix(r.Prompt, acpSkillsText) {
+	if !strings.Contains(r.Prompt, otherSkillsIntroACP) || !strings.Contains(r.Prompt, `- "alpha" (read: `) || strings.Contains(r.Prompt[strings.Index(r.Prompt, "<other_skills>"):], "Does alpha") || !strings.HasSuffix(r.Prompt, acpSkillsText) {
 		t.Fatalf("acp: %q", r.Prompt)
 	}
 }
