@@ -121,3 +121,42 @@ func TestZ4PacerPacesAndProbes(t *testing.T) {
 		t.Fatal("cluster not recorded up to its marker")
 	}
 }
+
+// A big frame under a low estimate (the 300 kbit/s start, or after a Wi-Fi
+// blip) goes out within the queue limit, not at the pacing rate: 150 kB at
+// 750 kbit/s would take 1.6 s.
+func TestZ4PacerDrainsBigFrameFast(t *testing.T) {
+	p := newZ4Pacer(300_000)
+	defer p.Close()
+	var mu sync.Mutex
+	n := 0
+	p.AddStream(1, interceptor.RTPWriterFunc(func(*rtp.Header, []byte, interceptor.Attributes) (int, error) {
+		mu.Lock()
+		n++
+		mu.Unlock()
+		return 0, nil
+	}))
+	const pkts = 150
+	start := time.Now()
+	for i := range pkts {
+		_, _ = p.Write(&rtp.Header{Version: 2, SSRC: 1, SequenceNumber: uint16(i), Marker: i == pkts-1}, make([]byte, 1000), nil)
+	}
+	if d := p.backlog(); d > z4PaceQueueLimit+50*time.Millisecond || d < 100*time.Millisecond {
+		t.Fatalf("backlog %v", d)
+	}
+	for {
+		mu.Lock()
+		k := n
+		mu.Unlock()
+		if k == pkts {
+			break
+		}
+		if time.Since(start) > 2*z4PaceQueueLimit {
+			t.Fatalf("sent %d of %d in %v", k, pkts, time.Since(start))
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if d := p.backlog(); d > 20*time.Millisecond {
+		t.Fatalf("drained, backlog %v", d)
+	}
+}

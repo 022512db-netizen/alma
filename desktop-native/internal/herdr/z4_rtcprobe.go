@@ -10,7 +10,7 @@ package herdr
 // a second, so from 300 kbit/s it would take most of a minute.
 //
 // z4Pacer paces packets at 2.5x the estimate (libwebrtc's pacing factor),
-// drains a backlog within 2 s (its queue time limit), and sends a probe
+// drains a backlog within z4PaceQueueLimit, and sends a probe
 // cluster at the probe rate: the packets of the next key frame, which is
 // what a page has to send anyway (libwebrtc fills clusters with media
 // first, and pads only past that; padding would need RTX, which the
@@ -33,21 +33,28 @@ import (
 )
 
 const (
-	z4PaceFactor      = 2.5             // libwebrtc kDefaultPaceMultiplier
-	z4PaceQueueLimit  = 2 * time.Second // PacingController kMaxExpectedQueueLength
-	z4ProbeFirst      = 6               // the initial clusters go at 3x and 6x the start rate
-	z4ProbeGrow       = 2.0             // further probes at twice the last result
-	z4ProbeFurther    = 0.7             // while a result is this much of what was probed
-	z4ProbeMinPackets = 5               // kMinProbePacketsSent
-	z4ProbeMinRecv    = 0.8             // kMinReceivedProbesRatio
-	z4ProbeMaxSpan    = time.Second     // kMaxProbeInterval
-	z4ProbeWait       = time.Second     // results not in by then are given up
+	z4PaceFactor = 2.5 // libwebrtc kDefaultPaceMultiplier
+	// z4PaceQueueLimit is how long a backlog may wait. libwebrtc allows 2 s
+	// (kMaxExpectedQueueLength), but that is for a call; a remote screen
+	// whose estimate sat low (it starts at 300 kbit/s, and a Wi-Fi blip
+	// drops it) had a big change's frame queued for a second or more on a
+	// LAN that could carry it at once. A burst on a link that can't take
+	// it is lost and GCC backs off; a second of lag is felt at every step.
+	z4PaceQueueLimit  = 300 * time.Millisecond
+	z4ProbeFirst      = 6           // the initial clusters go at 3x and 6x the start rate
+	z4ProbeGrow       = 2.0         // further probes at twice the last result
+	z4ProbeFurther    = 0.7         // while a result is this much of what was probed
+	z4ProbeMinPackets = 5           // kMinProbePacketsSent
+	z4ProbeMinRecv    = 0.8         // kMinReceivedProbesRatio
+	z4ProbeMaxSpan    = time.Second // kMaxProbeInterval
+	z4ProbeWait       = time.Second // results not in by then are given up
 )
 
 type z4Paced struct {
 	hdr  rtp.Header
 	pay  []byte
 	attr interceptor.Attributes
+	at   time.Time // queued
 }
 
 // z4Probe is one cluster: the packets sent at rate, and what came back.
@@ -105,7 +112,7 @@ func (p *z4Pacer) Close() error {
 }
 
 func (p *z4Pacer) Write(h *rtp.Header, payload []byte, a interceptor.Attributes) (int, error) {
-	q := z4Paced{hdr: h.Clone(), pay: append([]byte(nil), payload...), attr: a}
+	q := z4Paced{hdr: h.Clone(), pay: append([]byte(nil), payload...), attr: a, at: time.Now()}
 	p.mu.Lock()
 	p.queue = append(p.queue, q)
 	p.qbytes += len(payload)
@@ -115,6 +122,29 @@ func (p *z4Pacer) Write(h *rtp.Header, payload []byte, a interceptor.Attributes)
 	default:
 	}
 	return h.MarshalSize() + len(payload), nil
+}
+
+// backlog is how long the packets now queued take to go out.
+func (p *z4Pacer) backlog() time.Duration {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.qbytes == 0 {
+		return max(time.Until(p.next), 0)
+	}
+	now := time.Now()
+	return max(p.next.Sub(now), 0) + time.Duration(float64(p.qbytes*8)/p.drainRate(now)*float64(time.Second))
+}
+
+// drainRate is the pacing rate, or faster when that would keep the newest
+// queued packet past the queue limit (mu held; the packet being sent is
+// already off the queue and in qbytes no more).
+func (p *z4Pacer) drainRate(now time.Time) float64 {
+	rate := z4PaceFactor * float64(max(p.rate, p.floor, 1))
+	if n := len(p.queue); n > 0 && p.qbytes > 0 {
+		left := max(p.queue[n-1].at.Add(z4PaceQueueLimit).Sub(now), 10*time.Millisecond)
+		rate = max(rate, float64(p.qbytes*8)/left.Seconds())
+	}
+	return rate
 }
 
 // arm makes the packets up to the next marker a probe cluster at rate;
@@ -165,9 +195,8 @@ func (p *z4Pacer) run() {
 		p.queue[0] = z4Paced{}
 		p.queue = p.queue[1:]
 		p.qbytes -= len(q.pay)
-		rate := z4PaceFactor * float64(max(p.rate, p.floor, 1))
 		// A backlog goes out within the queue time limit.
-		rate = max(rate, float64(p.qbytes*8)/z4PaceQueueLimit.Seconds())
+		rate := p.drainRate(now)
 		var seq uint16
 		var hasSeq bool
 		if pr := p.probe; pr != nil && pr.open {

@@ -43,8 +43,14 @@ const (
 	z4RTCFallbackW    = 1920 // and to this when the encoder refuses a size
 	z4RTCFallbackH    = 1080
 	z4RTCRedo         = 150 * time.Millisecond // a dropped picture goes again after
-	z4RTCFPS          = 30                     // sendEncodings maxFramerate 30
-	z4RTCMaxFPS       = 120
+	// z4RTCBacklogSkip: while the pacer still holds more than this of what
+	// was sent, the next picture waits instead of joining the queue, and
+	// whichever is newest when it drains goes (libwebrtc's encoder
+	// pushback). A remote screen shows the latest picture late at most by
+	// one frame's sending, never a growing queue of stale ones.
+	z4RTCBacklogSkip = 50 * time.Millisecond
+	z4RTCFPS         = 30 // sendEncodings maxFramerate 30
+	z4RTCMaxFPS      = 120
 	// z4RTCCeiling is GCC's own cap: a viewer may raise its preset's
 	// bitrate while the session runs, up to this.
 	z4RTCCeiling = 50_000_000
@@ -785,6 +791,15 @@ func (s *Z4RTCSend) loop() {
 			s.mu.Unlock()
 			continue
 		}
+		// The pacer still busy with earlier frames: this one waits (a key
+		// frame doesn't, since the phone is stuck until it has one).
+		if b, ok := s.bwe.(*z4BWE); ok && !s.key {
+			if d := b.pacer.backlog(); d > z4RTCBacklogSkip {
+				s.wakeAfter(&s.gapWait, d-z4RTCBacklogSkip+time.Millisecond)
+				s.mu.Unlock()
+				continue
+			}
+		}
 		img, nat, key := s.img, s.nat, s.key
 		if nat != nil {
 			nat.Retain() // a newer frame may replace it while it is encoded
@@ -1160,7 +1175,15 @@ func Z4MungeOpus(sdp string) string {
 func (s *Z4RTCSend) out(au []byte, key bool) {
 	if au == nil {
 		// The encoder's rate control skipped the picture: a page that then
-		// holds still would never show it, so it goes again shortly.
+		// holds still would never show it, so it goes again shortly. A
+		// refinement pass needn't: the picture is up, and the next pass
+		// is already timed (a redo on top of it only resent the picture).
+		s.mu.Lock()
+		refining := s.refining
+		s.mu.Unlock()
+		if refining {
+			return
+		}
 		time.AfterFunc(z4RTCRedo, func() {
 			s.mu.Lock()
 			if !s.closed && s.has() {
