@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -248,6 +249,9 @@ type Server struct {
 
 	// nodeEnv is the environment Node was started with (G7 step 4.2b).
 	nodeEnv []string
+
+	// early: G18d, Go serves without waiting for Node (ready.go).
+	early atomic.Bool
 }
 
 // NewSecret returns a random per-launch bridge secret.
@@ -391,11 +395,14 @@ func New(cfg Config) *Server {
 	}
 	if startup.InGo() && cfg.DataDir != "" { // G18c: resetStuckGenerations' handoff to Node
 		cfg.Child.Env = append(cfg.Child.Env, startup.ResetEnv+"="+filepath.Join(cfg.DataDir, startup.ResetFile))
+		if readyInGo() { // G18d: Node skips the steps Go ran this launch
+			cfg.Child.Env = append(cfg.Child.Env, goStartupDoneEnv+"="+filepath.Join(cfg.DataDir, goStartupDoneFile))
+		}
 	}
 	s.nodeEnv = append([]string(nil), cfg.Child.Env...) // G7 step 4.2b: Node's process.env
 	s.Child = nodechild.New(cfg.Child)
 	s.Proxy = proxy.New(s.Child.Addr, s.waitReady)
-	s.Bridge = nodebridge.New(s.Child.Addr, s.Secret)
+	s.Bridge = nodebridge.New(s.nodeAddr, s.Secret)
 	// G1: Go reads the enabled-plugin set itself (disk + database); with
 	// no enabled plugin that may register a provider, the plugin provider
 	// lists are empty without asking Node.
@@ -551,7 +558,7 @@ func New(cfg Config) *Server {
 		// G3c step 4: the native run_script's session, and the sandbox's
 		// invoke/list calls made with it (internal/ptchost).
 		if r.Enabled(ptchost.Group) {
-			ptc := ptchost.New(s.Child.Addr, s.Secret, proxy.NewTransport())
+			ptc := ptchost.New(s.nodeAddr, s.Secret, proxy.NewTransport())
 			ptc.Register(r)
 			tr.PTC = ptc
 		}
@@ -1201,7 +1208,7 @@ func New(cfg Config) *Server {
 			Markdown:        &chromerelay.Markdown{Convert: s.Bridge.ChromeRelayMarkdown, Readability: s.Bridge.ChromeRelayReadability},
 			PublicPort:      cfg.PublicPort,
 			DataDir:         cfg.DataDir,
-			WaitReady:       s.waitReady,
+			WaitReady:       s.goReady,
 			Revoked:         func(r *http.Request) bool { return s.revoked(r.Context(), r.Header) },
 			IsPhone:         func(r *http.Request) bool { return isPhoneRequest(r.Header) },
 		})
@@ -1280,7 +1287,7 @@ func New(cfg Config) *Server {
 		terminal.Register(r, s.Terminal)
 		s.termWS = &terminal.WS{
 			M:         s.Terminal,
-			WaitReady: s.waitReady,
+			WaitReady: s.goReady,
 			Revoked:   func(r *http.Request) bool { return s.revoked(r.Context(), r.Header) },
 			IsPhone:   func(r *http.Request) bool { return isPhoneRequest(r.Header) },
 		}
@@ -1490,9 +1497,13 @@ func (s *Server) memoryRebuildProgress(ctx context.Context, progress *jsonx.Obje
 // is left to Node (schema.Result.Pending), or with ALMA_NODE_GEN_SCHEMA=1
 // (or _OWNER / _REGISTRY), the database is opened after Node, as before.
 func (s *Server) migrateSchema(ctx context.Context) {
+	if s.cfg.DataDir != "" {
+		s.markStartupDone(false) // a marker a crashed launch left
+	}
 	if !schema.InGo() || s.cfg.DataDir == "" {
 		return
 	}
+
 	res, err := schema.Migrate(ctx, filepath.Join(s.cfg.DataDir, store.DBFile))
 	if err != nil {
 		log.Printf("[alma-server] migrate database: %v (Node migrates it)", err)
@@ -1518,6 +1529,7 @@ func (s *Server) runStartupSteps(ctx context.Context) {
 		return
 	}
 	res := startup.Run(ctx, db, time.Now())
+	s.markStartupDone(len(res.Left) == 0) // G18d
 	if err := startup.WriteResets(filepath.Join(s.cfg.DataDir, startup.ResetFile), res.Resets); err != nil {
 		log.Printf("[alma-server] startup handoff: %v", err)
 	}
@@ -1542,21 +1554,21 @@ func (s *Server) Run(ctx context.Context) error {
 	threads.Run(ctx, s.Registry, s.Threads)
 	go s.Providers.Run(ctx)
 	go func() { // the models.dev (and AIHubMix) catalogs, as Node's startup prewarms them
-		if s.waitReady(ctx) == nil {
+		if s.goReady(ctx) == nil {
 			s.Caps.Prewarm(ctx)
 		}
 	}()
 	if s.Registry.Enabled(refs.Group) {
-		go s.Refs.RunScratchClock(ctx, s.waitReady, 0)
+		go s.Refs.RunScratchClock(ctx, s.goReady, 0)
 	}
 	if s.Registry.Enabled(archiver.Group) {
-		go s.Archive.Run(ctx, s.waitReady)
+		go s.Archive.Run(ctx, s.goReady)
 	}
 	if s.Registry.Enabled(usage.MigrationGroup) {
-		go s.UsageMig.Run(ctx, s.waitReady)
+		go s.UsageMig.Run(ctx, s.goReady)
 	}
 	if s.Registry.Enabled(memories.Group) && s.MemSleep != nil {
-		go s.MemSleep.RunScheduler(ctx, s.waitReady)
+		go s.MemSleep.RunScheduler(ctx, s.goReady)
 	}
 	if s.Registry.Enabled(plugins.Group) && s.Plugins != nil {
 		go s.Plugins.Run(ctx, s.waitReady) // B94
@@ -2060,7 +2072,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if rt.Group != health.Group { // health answers "starting" itself
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-		err := s.waitReady(ctx)
+		err := s.goReady(ctx) // G18d: a Go route reaches Node only through the bridge, which waits
 		cancel()
 		if err != nil {
 			if r.Context().Err() == nil {

@@ -735,6 +735,26 @@ function takeGoStartupResets(): Map<string, { updatedAt: string | null }> {
     return out;
 }
 
+/**
+ * G18d: whether the Go server ran this launch's startup data steps in full
+ * (server-go/internal/server/ready.go) and serves before Node is up. Node
+ * then skips cleanupStaleToolStates and resetStuckGenerations' reset: a
+ * turn Go started meanwhile is live, not stuck. The marker is read once and
+ * removed, so a restarted Node child runs its own steps as before.
+ */
+let goStartupDone: boolean | undefined;
+function goRanStartupSteps(): boolean {
+    if (goStartupDone !== undefined) return goStartupDone;
+    goStartupDone = false;
+    const file = process.env.ALMA_GO_STARTUP_DONE;
+    if (!file) return false;
+    try {
+        fs.rmSync(file);
+        goStartupDone = true;
+    } catch {}
+    return goStartupDone;
+}
+
 /** An agent-supplied environment name that does not exist, as a message for a 400; null when fine. */
 /** Sources whose terminal generation failure leaves a notice message in the thread. */
 function isAutomatedFailureNoticeSource(source: string | undefined): boolean {
@@ -23401,6 +23421,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
      * (from previous crashes/restarts) and mark them as errored/done so the UI stops spinning.
      */
     private cleanupStaleToolStates(): void {
+        if (goRanStartupSteps()) return; // G18d: the Go server ran it
         try {
             const sqlite = databaseService.getSqlite();
             if (!sqlite) return;
@@ -33240,11 +33261,14 @@ ${memoryList}`;
             // hands over which threads were generating, with their updatedAt from
             // before the reset (server-go/internal/startup).
             const goReset = takeGoStartupResets();
+            // G18d: with the Go server serving before Node, a thread generating
+            // now is a live Go turn; only the handed-over threads were stuck.
+            const goDone = goRanStartupSteps();
             for (const thread of allThreads) {
                 const handedOver = goReset.get(thread.id);
-                const wasGenerating = !!thread.isGenerating || handedOver !== undefined;
+                const wasGenerating = (!goDone && !!thread.isGenerating) || handedOver !== undefined;
                 if (handedOver) thread.updatedAt = handedOver.updatedAt as typeof thread.updatedAt;
-                if (thread.isGenerating) {
+                if (!goDone && thread.isGenerating) {
                     databaseService.updateThread(thread.id, { isGenerating: false });
                     resetCount++;
                     console.log(`[StartupRecovery] Reset stuck generation for thread: ${thread.id} ("${thread.title}")`);

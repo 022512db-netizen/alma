@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"runtime"
 	"strings"
 )
 
@@ -33,4 +34,40 @@ func Trace(why string, r *http.Request) {
 		return
 	}
 	log.Printf("[GoProxy] %s %s %s", why, r.Method, TracePath(r.URL.Path))
+}
+
+// TraceBridge logs "[GoBridge] <call> <- <caller>" when tracing is on: one
+// nodebridge call into Node (G18d's tally of what a Go route still reaches
+// Node for). call is the outermost nodebridge function on the stack, caller
+// the function that called it. It is called from the bridge's address
+// lookup (server.nodeAddr).
+func TraceBridge() {
+	if !traceOn {
+		return
+	}
+	pcs := make([]uintptr, 32)
+	n := runtime.Callers(3, pcs) // runtime.Callers, TraceBridge, nodeAddr
+	frames := runtime.CallersFrames(pcs[:n])
+	var call, caller string
+	for {
+		f, more := frames.Next()
+		if strings.Contains(f.Function, "/internal/nodebridge.") {
+			call = shortFunc(f.Function)
+		} else if call != "" {
+			caller = shortFunc(f.Function)
+			break
+		}
+		if !more {
+			break
+		}
+	}
+	log.Printf("[GoBridge] %s <- %s", call, caller)
+}
+
+// shortFunc drops the import path: "nodebridge.(*Client).Get".
+func shortFunc(fn string) string {
+	if i := strings.LastIndex(fn, "/"); i >= 0 {
+		fn = fn[i+1:]
+	}
+	return fn
 }

@@ -18683,14 +18683,62 @@ build the tool model. In kill mode (after the time-clues fix): crystal 550, memo
     candidates, the resume turns, and the service starts (heartbeat,
     telegram, discord, feishu, weixin, relay, team, cron, archiver, activity
     recorder, plugin update checker, usage migration).
-- **Still waiting for Node ready** (`waitReady` = `Child.WaitReady`), in go
-  mode too: every routed request (dispatch waits up to 30s before a Go-owned
-  route serves; health answers "starting" itself), the proxy, the WS
-  upstreams (threads, providers, settings, smallws, iab host, chrome relay,
-  terminal WS), archiver, usage migration, memory sleep, plugins, refs
-  scratch clock, caps prewarm. Not gated yet (G18d): each Go-owned route
-  must first be shown not to reach Node through the Bridge before it can
-  serve ahead of ready.
+- **G18d (2026-11-23, Node 939b19065): Go serves without waiting for Node.**
+  - When Go migrated and opened the database and ran every startup data
+    step itself (`startup.Run` left nothing), `Server.early` is set
+    (`internal/server/ready.go`, log `startup steps done in Go: serving
+    before Node`): the routed dispatch, the terminal and Chrome-relay
+    sockets, and the Go startup jobs (archiver, usage migration, memory
+    sleep scheduler, the refs scratch clock, the models.dev/AIHubMix
+    prewarm) use `goReady`, which no longer waits for Node. These jobs were
+    already Go's (GO_ARCHIVE_URL, GO_USAGE_MIGRATION, GO_MEMORY_SLEEP,
+    refs, caps); only their start moved.
+  - What still needs Node waits where it reaches it: every nodebridge call
+    (`nodeBridge.New(s.nodeAddr)`, and ptchost) waits up to 30 s for the
+    child; the proxy (unmatched + ErrDefer) and the WS upstreams (threads,
+    providers, settings, smallws, iab host) keep `waitReady`. The B94
+    plugin set still starts after Node.
+  - Node skips cleanupStaleToolStates and resetStuckGenerations' reset when
+    Go ran them (`<dataDir>/.go-startup-done`, `ALMA_GO_STARTUP_DONE`, read
+    once and removed): a Go turn started before Node came up is live, not
+    stuck; Node's resume pass takes wasGenerating from Go's handoff only.
+  - Kill switch `ALMA_NODE_GEN_READY=1` (or `_OWNER` / `_REGISTRY`), and
+    the startup / schema kill switches imply it: everything waits for Node.
+  - startup-golden.sh adds the ready kill switch boot (same dump, same
+    resume line), checks only go mode serves early and no marker is left.
+    Sabotage (early serving with a step left to Node) fails it.
+  - **Tally** (go mode, `ALMA_GO_BRIDGE_TRACE=1`, which now also logs
+    `[GoBridge] <call> <- <caller>` per bridge call): 4348 Go-to-Node
+    bridge calls and 752 proxy fallbacks in one contract run, no plugin
+    enabled. Top bridge calls: shadow reads (`Get`, contract only) 711,
+    SettingsWritten 388, ProviderModelsWritten 269, Personal 260,
+    TelegramBridge / TeamWrite / Plugins (state) 211 each, TurnValidate 157,
+    ActivityState 132, TeamRead 125, MCPState 112, MobileRelayLive 111,
+    TurnBash 186, ProxyPrepare 71, MobilePushStatus and
+    PluginProvidersEmpty at boot (server.New) 59 / 54, SkillsEffect 51,
+    DiscordRoute 51, ChatSend 43, CompletionsPrepare 32, Terminal 48,
+    ComputerUse 52, Hooks 26. Proxy: the G18 list unchanged (defer GET
+    /api/threads/:id 147, pip/*, plugins/*, refs time-clues/resolve/
+    backlinks/time-index, compact, tools/invoke, chat/completions,
+    update/*, providers POST, secrets POST); WS fallbacks /ws/team,
+    /ws/plugins, /ws/herdr*, /ws/iab*, /ws/simulator, /ws/screen, /ws/bun.
+
+## G19: lazy Node (not started, 2026-11-23)
+
+- Not prototyped. From the G18d tally a normal session would spawn Node at
+  once: Go asks Node at boot (MobilePushStatus, PluginProvidersEmpty in
+  server.New, the plugin set state), the threads / providers / settings /
+  smallws upstreams dial it, and most writes notify it (SettingsWritten,
+  ProviderModelsWritten, SkillsEffect, SecretsWritten, ToolCookiesWritten,
+  MCPState, Personal stateChanged, MobileRelayLive).
+- Order to take it: (1) make the *-Written / state notifications no-ops
+  while no child runs (Node reads the database fresh when it starts);
+  (2) answer the boot questions in Go (G1 already reads the plugin set);
+  (3) dial the WS upstreams only once a child is up; (4) then a flag
+  (`ALMA_GO_LAZY_NODE=1`, off by default) starts the child from nodeAddr /
+  the proxy / a WS fallback. What then still spawns: the proxy list above,
+  turn validate / bash / task / compact, team, telegram/discord/feishu/
+  weixin bridges, activity, computer use, terminal, herdr, TTS paths.
 
 ## G11: personal-host ops in Go (2026-11-22, Node 6038704b6)
 

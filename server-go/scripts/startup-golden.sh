@@ -83,6 +83,7 @@ boot n1 node 1
 boot n2 node 1
 boot g go 0
 boot k go 1 ALMA_NODE_GEN_STARTUP=1
+boot r go 0 ALMA_NODE_GEN_READY=1
 cp "$work/seed.db" "$work/gonly.db"
 $S migrate "$work/gonly.db"
 $S startup "$work/gonly.db"
@@ -93,6 +94,7 @@ grep -v ' | body | body | ' "$work/n1/dump" >"$work/n1.nobody"
 same "$work/n1/dump" "$work/n2/dump" "node twice"
 same "$work/n1/dump" "$work/g/dump" "node vs go"
 same "$work/n1/dump" "$work/k/dump" "node vs go kill switch"
+same "$work/n1/dump" "$work/r/dump" "node vs go ready kill switch"
 same "$work/n1.nobody" "$work/gonly.dump" "node vs Go's steps alone (but reindexObjectBodies)"
 # What did the work: Node in node mode and under the kill switch, Go in go mode.
 for pat in '\[Startup\] Fixed 2 messages' 'Reset 2 stuck generation' 'NULL field fix: 1 row'; do
@@ -111,11 +113,17 @@ for pat in '\[startup\] fixed 2 messages' '\[startup\] reset 2 stuck generation'
 done
 if grep -q 'left to Node' "$work/g/log"; then echo "FAIL go left steps to Node:"; grep 'left to Node' "$work/g/log"; fail=1; fi
 # Node's resume pass sees the same threads, from the handoff in go mode.
-for f in n1 g k; do grep -o '\[StartupRecovery\] \(Found [0-9]* thread(s)\|No stuck generations\)[^"]*' "$work/$f/log" >"$work/$f.rec" || true; done
+for f in n1 g k r; do grep -o '\[StartupRecovery\] \(Found [0-9]* thread(s)\|No stuck generations\)[^"]*' "$work/$f/log" >"$work/$f.rec" || true; done
 same "$work/n1.rec" "$work/g.rec" "resume pass: node vs go"
 same "$work/n1.rec" "$work/k.rec" "resume pass: node vs kill switch"
 [ -s "$work/n1.rec" ] || { echo "FAIL no resume-pass line"; fail=1; }
 cat "$work/n1.rec"
 [ -e "$work/g/data/.go-startup-reset.json" ] && { echo "FAIL handoff file left behind"; fail=1; }
+# G18d: go mode serves before Node and Node skips the steps Go ran; the
+# ready kill switch (and the startup one) waits for Node as before.
+g=$(count 'serving before Node' "$work/g/log") r=$(count 'serving before Node' "$work/r/log") k=$(count 'serving before Node' "$work/k/log")
+if [ "$g" = 1 ] && [ "$r" = 0 ] && [ "$k" = 0 ]; then echo "ok   serves before Node only in go mode"; else echo "FAIL serving before Node: go=$g ready-kill=$r startup-kill=$k"; fail=1; fi
+same "$work/n1.rec" "$work/r.rec" "resume pass: node vs ready kill switch"
+for f in g r k; do [ -e "$work/$f/data/.go-startup-done" ] && { echo "FAIL $f: startup-done marker left behind"; fail=1; }; done
 [ "${STARTUP_GOLDEN_SHOW:-}" = 1 ] && cat "$work/n1/dump"
 exit $fail

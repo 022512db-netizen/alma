@@ -1,0 +1,84 @@
+package server
+
+import (
+	"context"
+	"log"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/proxy"
+)
+
+// G18d: Go serves without waiting for the Node child.
+//
+// Once Go has migrated and opened the database and run every one of
+// Node's startup data steps (G18b/G18c), the Go-owned routes, the Go-owned
+// sockets (terminal, Chrome relay) and the Go startup jobs (archiver, usage
+// migration, memory sleep, the refs scratch clock, the models.dev prewarm)
+// no longer wait for Node's first health check. What still needs Node
+// waits where it reaches it: every nodebridge call (nodeAddr), the proxy
+// (unmatched routes and ErrDefer), and the WebSocket upstreams.
+//
+// Node then skips the startup steps Go ran (goStartupDoneFile): a Go turn
+// started before Node came up must not be reset by Node's
+// resetStuckGenerations or have its tool parts settled by
+// cleanupStaleToolStates.
+//
+// Kill switch ALMA_NODE_GEN_READY=1 (or _OWNER / _REGISTRY): everything
+// waits for Node ready, as before.
+
+// readyInGo: G18d is on.
+func readyInGo() bool {
+	return os.Getenv("ALMA_NODE_GEN_READY") != "1" && os.Getenv("ALMA_NODE_GEN_OWNER") != "1" &&
+		os.Getenv("ALMA_NODE_GEN_REGISTRY") != "1"
+}
+
+// goStartupDoneFile is the marker of a launch whose startup data steps Go
+// ran in full; the Node child reads it once (ALMA_GO_STARTUP_DONE) and
+// removes it, so a restarted child runs its own steps as before.
+const (
+	goStartupDoneFile = ".go-startup-done"
+	goStartupDoneEnv  = "ALMA_GO_STARTUP_DONE"
+)
+
+// nodeReadyTimeout bounds a wait for the Node child.
+const nodeReadyTimeout = 30 * time.Second
+
+// goReady is waitReady for what Go serves itself: nil at once when the
+// launch serves early, else the wait for Node.
+func (s *Server) goReady(ctx context.Context) error {
+	if s.early.Load() {
+		return nil
+	}
+	return s.waitReady(ctx)
+}
+
+// nodeAddr is the Node child's address for the bridge: it waits (bounded)
+// for the child to be ready first, so a Go route that serves before Node
+// is up still reaches Node through the bridge. With tracing on, each call
+// is logged ([GoBridge] call <- caller).
+func (s *Server) nodeAddr() string {
+	proxy.TraceBridge()
+	if s.early.Load() && !s.Child.Ready() {
+		ctx, cancel := context.WithTimeout(context.Background(), nodeReadyTimeout)
+		_ = s.Child.WaitReady(ctx)
+		cancel()
+	}
+	return s.Child.Addr()
+}
+
+// markStartupDone writes (or removes) the marker for Node and turns early
+// serving on when every step ran in Go.
+func (s *Server) markStartupDone(allDone bool) {
+	path := filepath.Join(s.cfg.DataDir, goStartupDoneFile)
+	if !allDone || !readyInGo() {
+		_ = os.Remove(path)
+		return
+	}
+	if err := os.WriteFile(path, []byte("1"), 0o600); err != nil {
+		return
+	}
+	s.early.Store(true)
+	log.Printf("[alma-server] startup steps done in Go: serving before Node")
+}
