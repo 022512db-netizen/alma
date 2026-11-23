@@ -373,3 +373,39 @@ func TestB22RollbackFailures(t *testing.T) {
 	rollbackThread(t, db2)
 	isDefer(t, reg2, "POST", "/api/messages/u/rollback", `{"mode":"files-only"}`)
 }
+
+// G19: a new thread's first read is Go's: the one-time activePath migration
+// and the chronology refresh land as Node writes them (updatedAt kept), and
+// the changed chronology is broadcast once.
+func TestB22GetEmptyThreadMigrates(t *testing.T) {
+	db, reg, log := setupB22(t, nil)
+	thread(t, db, "t", "T", `{"x":1}`)
+	got := routetest.Obj(t, reg, "GET", "/api/threads/t", "", 200)
+	const want = `{"x":1,"activePath":[],"_activePathRebuilt":true,"chronology":{"firstUserMessageAt":null,"lastUserMessageAt":null,"coverage":"active-path"}}`
+	if m := js(got.Val("metadata")); m != want {
+		t.Fatalf("metadata = %s", m)
+	}
+	var stored, updated string
+	if err := db.QueryRow(`SELECT metadata, updated_at FROM chat_threads WHERE id = 't'`).Scan(&stored, &updated); err != nil {
+		t.Fatal(err)
+	}
+	if stored != want || updated != ts {
+		t.Fatalf("stored %s at %s", stored, updated)
+	}
+	if len(*log) != 1 || (*log)[0].typ != "thread_updated" {
+		t.Fatalf("broadcasts = %v", *log)
+	}
+	routetest.Obj(t, reg, "GET", "/api/threads/t", "", 200)
+	if len(*log) != 1 {
+		t.Fatalf("a settled read broadcast: %v", *log)
+	}
+
+	// A thread with rows, or one generating, is not this migration's.
+	db, reg, _ = setupB22(t, nil)
+	thread(t, db, "t", "T", `{}`)
+	exec(t, db, `UPDATE chat_threads SET is_generating = 1`)
+	isDefer(t, reg, "GET", "/api/threads/t", "")
+	if err := db.QueryRow(`SELECT metadata FROM chat_threads WHERE id = 't'`).Scan(&stored); err != nil || stored != `{}` {
+		t.Fatalf("generating thread written: %s %v", stored, err)
+	}
+}

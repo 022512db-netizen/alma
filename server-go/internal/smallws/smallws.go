@@ -65,6 +65,9 @@ type Config struct {
 	Addr      func() string
 	WaitReady func(ctx context.Context) error
 	Admit     func(c *wshub.Client) bool
+	// Idle (G19): no Node child yet; a client is taken without waiting for
+	// the upstream, which Node's broadcasts arrive on once it starts.
+	Idle func() bool
 }
 
 // Register creates the channels and, when the group is on and the kill
@@ -80,6 +83,7 @@ func Register(r *router.Registry, cfg Config) *Hubs {
 			Upstream:  func() string { return "ws://" + cfg.Addr() + path },
 			WaitReady: cfg.WaitReady,
 			Admit:     cfg.Admit,
+			Idle:      cfg.Idle,
 		}
 	}
 	h := &Hubs{Memory: ch("memory"), Skills: ch("skills"), MCP: ch("mcp-resources"), owned: true}

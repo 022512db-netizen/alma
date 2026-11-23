@@ -554,6 +554,23 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 	id := router.Param(r, "id")
 	live := s.GoOwned != nil && s.GoOwned(id)
 	win := parseThreadWindow(r.URL.Query())
+	var migrate bool
+	if err := readTx(r.Context(), db, func(tx dbtx) (err error) { migrate, err = emptyPathMigrates(tx, id); return err }); err != nil {
+		return err
+	}
+	if migrate {
+		var synced *jsonx.Object
+		if err := writeTx(r.Context(), db, func(tx *sql.Tx) (err error) { synced, err = migrateEmptyPath(tx, id); return err }); err != nil {
+			return err
+		}
+		if synced != nil && s.ThreadSync != nil {
+			// getThread: the chronology the read stored differs from the one
+			// before it.
+			if err := s.ThreadSync(r.Context(), "thread_updated", synced); err != nil {
+				log.Printf("[threads-http] thread %s: thread_updated: %v", id, err)
+			}
+		}
+	}
 	var t *jsonx.Object
 	gone := false
 	if err := readTx(r.Context(), db, func(tx dbtx) error {
@@ -642,6 +659,72 @@ func (s *Service) shadowGetThread(id string, db *sql.DB, goBody []byte) {
 		goBody = after
 	}
 	log.Printf("[threads-http] thread %s: GET while generating compare inconclusive (%s)", id, why)
+}
+
+// migrateEmptyPath is getThreadWithMessages' writes for a settled thread
+// with no message rows (a thread just created, whose metadata is {}): the
+// one-time activePath migration, activePath [] and then {...metadata,
+// activePath: [], _activePathRebuilt: true} (the tree walk finds no root, so
+// the path stays empty), then the chronology refresh, all with
+// skipUpdatedAt. It returns the row getThread broadcasts as thread_updated
+// when the stored chronology changed, else nil. Any other thread is left as
+// it is, and readThread defers it to Node when its read would write.
+func migrateEmptyPath(tx *sql.Tx, id string) (*jsonx.Object, error) {
+	ok, err := emptyPathMigrates(tx, id)
+	if err != nil || !ok {
+		return nil, err
+	}
+	t, err := threadsTable.One(tx, `WHERE "id" = ?`, id)
+	if err != nil {
+		return nil, err
+	}
+	meta, _ := jsonx.AsObject(t.Val("metadata"))
+	prev, hadChron := meta.Get("chronology")
+	next := meta.Clone()
+	next.Set("activePath", []any{})
+	next.Set("_activePathRebuilt", true)
+	upd := jsonx.NewObject()
+	upd.Set("metadata", next)
+	if _, err := updateRow(tx, id, upd, true); err != nil {
+		return nil, err
+	}
+	chron, err := chronology(nil)
+	if err != nil {
+		return nil, err
+	}
+	if hadChron && string(jsonx.Marshal(prev)) == string(jsonx.Marshal(chron)) {
+		return nil, nil
+	}
+	cm := jsonx.NewObject()
+	cm.Set("chronology", chron)
+	upd = jsonx.NewObject()
+	upd.Set("metadata", cm)
+	return updateRow(tx, id, upd, true)
+}
+
+// emptyPathMigrates is migrateEmptyPath's condition.
+func emptyPathMigrates(tx dbtx, id string) (bool, error) {
+	t, err := threadsTable.One(tx, `WHERE "id" = ?`, id)
+	if err != nil || t == nil || jsonx.Truthy(t.Val("isGenerating")) {
+		return false, err
+	}
+	if ok, err := rawMetadataOK(tx, id); err != nil || !ok {
+		return false, err
+	}
+	meta, ok := jsonx.AsObject(t.Val("metadata"))
+	if !ok || jsonx.Truthy(meta.Val("_activePathRebuilt")) {
+		return false, nil
+	}
+	if p, has := meta.Get("activePath"); has {
+		if list, ok := p.([]any); !ok || len(list) > 0 {
+			return false, nil
+		}
+	}
+	var n int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM "chat_messages" WHERE "thread_id" = ?`, id).Scan(&n); err != nil {
+		return false, err
+	}
+	return n == 0, nil
 }
 
 // readGetThread is getThread's read: readThread plus the checks for what

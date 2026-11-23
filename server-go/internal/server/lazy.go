@@ -1,0 +1,363 @@
+package server
+
+import (
+	"context"
+	"database/sql"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/cron"
+	"github.com/yetone/alma/server-go/internal/heartbeat"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/personal"
+	"github.com/yetone/alma/server-go/internal/plugins"
+	"github.com/yetone/alma/server-go/internal/pluginspath"
+	"github.com/yetone/alma/server-go/internal/proxy"
+	"github.com/yetone/alma/server-go/internal/schema"
+	"github.com/yetone/alma/server-go/internal/startup"
+	"github.com/yetone/alma/server-go/internal/teamhost"
+)
+
+// G19: lazy Node.
+//
+// With ALMA_GO_LAZY_NODE=1 the Node child is not started with the Go
+// server. Go serves alone (G18d's early serving is required) until
+// something needs Node, which then starts it once and waits for it
+// (nodechild.Demand):
+//
+//   - boot: a launch Go cannot serve alone (a startup step left to Node,
+//     an enabled plugin, a generation to resume, a channel bot / relay /
+//     team / activity recorder / cron job / personal agent state that
+//     Node starts at boot; lazyBootNeed);
+//   - a nodebridge call that is not a pure cache notification (nodeAddr),
+//   - the proxy (an unmatched route, an ErrDefer),
+//   - a WebSocket whose clients Node must see (/ws/threads, the Node
+//     upstreams of /ws/settings and /ws/providers under the G8 kill
+//     switch, /ws/iab-host),
+//   - a route of a service Node starts at boot (cron, heartbeat,
+//     personal; lazyRouteStarted), which also waits for that start,
+//   - a settings write that turns on something Node runs (IdleSettings).
+//
+// While idle, the bridge's cache notifications are no-ops (a Node that
+// starts later reads the database and files fresh), the boot queries are
+// answered in Go (the plugin set, the push status) and the WebSocket
+// upstreams are not dialed: they wait for the child (passive WaitReady).
+//
+// Each first wake logs "[GoLazy] wake <reason>"; ALMA_GO_LAZY_TRACE=1
+// also logs "[GoLazy] need <reason>" for every later need (the G19 tally).
+//
+// Kill switch ALMA_NODE_GEN_LAZY=1 (and _READY / _OWNER / _REGISTRY, which
+// turn G18d off): the child starts with the Go server, as before.
+
+// lazyOn: G19 is asked for and not killed.
+func lazyOn() bool {
+	return os.Getenv("ALMA_GO_LAZY_NODE") == "1" && os.Getenv("ALMA_NODE_GEN_LAZY") != "1" &&
+		readyInGo() && schema.InGo() && startup.InGo()
+}
+
+var lazyTrace = os.Getenv("ALMA_GO_LAZY_TRACE") == "1"
+
+// lazy reports a lazy child (started on demand).
+func (s *Server) lazy() bool { return s.Child != nil && s.Child.Lazy() }
+
+// nodeIdle: a lazy child not asked for yet.
+func (s *Server) nodeIdle() bool { return s.lazy() && s.Child.Idle() }
+
+// lazyWants reports whether a need should be named now: before the wake,
+// or always with the trace on.
+func (s *Server) lazyWants() bool { return s.lazy() && (lazyTrace || s.Child.Idle()) }
+
+// need asks for the Node child (no wait).
+func (s *Server) need(reason string) {
+	if !s.lazy() {
+		return
+	}
+	if lazyTrace {
+		log.Printf("[GoLazy] need %s", reason)
+	}
+	s.Child.Demand(reason)
+}
+
+// needWait is waitReady for a caller that cannot go on without Node: it
+// asks for the child first.
+func (s *Server) needWait(reason string) func(ctx context.Context) error {
+	return func(ctx context.Context) error {
+		if s.lazyWants() {
+			s.need(reason)
+		}
+		return s.waitReady(ctx)
+	}
+}
+
+// proxyDemand is the proxy's ask before it waits for Node.
+func (s *Server) proxyDemand(r *http.Request) {
+	if s.lazyWants() {
+		s.need("proxy " + r.Method + " " + proxy.TracePath(r.URL.Path))
+	}
+}
+
+// bridgeDemand is nodeAddr's ask (one frame below it: proxy.BridgeCall).
+func (s *Server) bridgeDemand() {
+	if s.lazyWants() {
+		s.need("bridge " + proxy.BridgeCall())
+	}
+}
+
+// lazyWire sets the hooks once the services exist (end of New).
+func (s *Server) lazyWire() {
+	if !s.lazy() {
+		return
+	}
+	s.Proxy.Demand = s.proxyDemand
+	s.Bridge.Idle = s.nodeIdle
+	s.Bridge.IdleSettings = func(current *jsonx.Object) {
+		if r := nodeServiceReason(current, s.nodeEnvOn("ALMA_NATIVE_BUNDLE")); r != "" {
+			s.need("settings " + r)
+		}
+	}
+	wake := func(reason string) {
+		if s.lazyWants() {
+			s.need(reason)
+		}
+	}
+	if s.SettingsW != nil {
+		s.SettingsW.Wake = wake
+	}
+	if s.Threads != nil && s.Threads.Channel != nil {
+		s.Threads.Channel.Wake = wake
+	}
+	if s.Providers != nil && s.Providers.Channel != nil {
+		s.Providers.Channel.Wake = wake
+	}
+}
+
+// lazyBoot decides, once the database is migrated and the startup steps
+// ran, whether this launch needs Node at once.
+func (s *Server) lazyBoot(ctx context.Context) {
+	if !s.lazy() {
+		return
+	}
+	if !s.early.Load() {
+		s.need("boot: startup steps left to Node")
+		return
+	}
+	db := s.DB()
+	if db == nil {
+		s.need("boot: database not open")
+		return
+	}
+	// teamCore.ensureTables(): Node's team step creates the ledger tables
+	// the Go team routes read.
+	if err := teamhost.EnsureTables(ctx, db); err != nil {
+		s.need("boot: team tables: " + err.Error())
+		return
+	}
+	if r := s.lazyBootNeed(ctx, db); r != "" {
+		s.need("boot: " + r)
+		return
+	}
+	log.Printf("[GoLazy] Node not started: serving in Go alone")
+}
+
+// lazyBootNeed names what this launch needs Node for at once ("" none).
+func (s *Server) lazyBootNeed(ctx context.Context, db *sql.DB) string {
+	if s.lazyResets > 0 {
+		return "generations to resume"
+	}
+	if plugins.SetKill() {
+		return "plugins (G1 kill switch)"
+	}
+	dir, ok := pluginspath.Dir()
+	if !ok {
+		return "plugins dir unknown"
+	}
+	set := plugins.ReadSet(ctx, db, dir)
+	if !set.Known {
+		return "plugins unknown"
+	}
+	if len(set.Enabled) > 0 {
+		return "plugins enabled"
+	}
+	st, err := s.Settings.Stored(ctx)
+	if err != nil {
+		return "settings unreadable"
+	}
+	native := s.nodeEnvOn("ALMA_NATIVE_BUNDLE")
+	if r := nodeServiceReason(st, native); r != "" {
+		return r
+	}
+	// initializeActivityRecorder upgrades a stored config in place.
+	if _, ok := jsonx.AsObject(field(st, "activityRecorder")); ok {
+		return "activityRecorder settings"
+	}
+	var one int
+	switch err := db.QueryRowContext(ctx, "SELECT 1 FROM team_membership WHERE id = 1").Scan(&one); err {
+	case nil:
+		return "team membership"
+	case sql.ErrNoRows:
+	default:
+		return "team membership unreadable"
+	}
+	if r := cronJobsNeed(db); r != "" {
+		return r
+	}
+	if _, err := os.Stat(filepath.Join(userConfigDir("personal"), "state.json")); err == nil {
+		return "personal agent state"
+	}
+	return ""
+}
+
+// nodeServiceReason names a section of settings st that makes Node start
+// something at boot or on its write ("" none): the channel bots, the relay,
+// the team host, the activity recorder's auto-start.
+func nodeServiceReason(st *jsonx.Object, native bool) string {
+	sec := func(k string) *jsonx.Object { o, _ := jsonx.AsObject(field(st, k)); return o }
+	on := func(o *jsonx.Object, k string) bool { return jsonx.Truthy(field(o, k)) }
+	for _, k := range []string{"telegram", "discord"} {
+		if o := sec(k); on(o, "enabled") && on(o, "botToken") {
+			return k
+		}
+	}
+	for _, k := range []string{"feishu", "lark", "weixin"} {
+		if on(sec(k), "enabled") {
+			return k
+		}
+	}
+	if o := sec("mobileRelay"); field(o, "enabled") == true {
+		url, _ := field(o, "serverUrl").(string)
+		code, _ := field(o, "connectCode").(string)
+		if strings.TrimRight(url, "/") != "" && code != "" {
+			return "mobileRelay"
+		}
+	}
+	if host, _ := jsonx.AsObject(field(sec("team"), "host")); field(host, "enabled") == true {
+		return "team host"
+	}
+	// shouldAutoStartActivityRecorder, for Node's headless entry.
+	ar := sec("activityRecorder")
+	if native {
+		if runtime.GOOS == "linux" {
+			if field(ar, "enabled") == true {
+				return "activityRecorder"
+			}
+		} else if ar == nil || field(ar, "enabled") != false {
+			return "activityRecorder"
+		}
+	}
+	return ""
+}
+
+// cronJobsNeed: Node starts the cron scheduler at boot; with a job to
+// schedule (jobs.json, or the legacy cron_jobs table it migrates from),
+// the launch needs Node.
+func cronJobsNeed(db *sql.DB) string {
+	data, err := os.ReadFile(filepath.Join(userConfigDir("cron"), "jobs.json"))
+	if err == nil {
+		v, perr := jsonx.Parse(data)
+		if a, ok := v.([]any); perr != nil || !ok || len(a) > 0 {
+			return "cron jobs"
+		}
+		return ""
+	}
+	if !os.IsNotExist(err) {
+		return "cron jobs unreadable"
+	}
+	var n int
+	if db.QueryRow("SELECT COUNT(*) FROM cron_jobs").Scan(&n) == nil && n > 0 {
+		return "cron jobs (legacy table)"
+	}
+	return ""
+}
+
+// userConfigDir is CRON_DIR / personalStateDir for Node's headless entry
+// (app.isPackaged false): $ALMA_USER_DATA_DIR/<name>, else
+// ~/.config/alma/<name>.
+func userConfigDir(name string) string {
+	if d := os.Getenv("ALMA_USER_DATA_DIR"); d != "" {
+		return filepath.Join(d, name)
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".config", "alma", name)
+}
+
+// lazyRouteStarted is, for a route group whose service Node starts at
+// boot, whether it has started (nil: the group needs nothing).
+func (s *Server) lazyRouteStarted(group string) func() bool {
+	switch group {
+	case cron.Group:
+		if s.Cron != nil {
+			return s.Cron.Started
+		}
+	case heartbeat.Group:
+		if s.Heartbeat != nil {
+			return s.Heartbeat.Started
+		}
+	case personal.Group:
+		if s.Personal != nil {
+			return s.Personal.Started
+		}
+	}
+	return nil
+}
+
+// lazyRoute asks for Node before a route whose service only Node starts,
+// and waits (bounded by ctx) for that start.
+func (s *Server) lazyRoute(ctx context.Context, group string) error {
+	if !s.lazy() {
+		return nil
+	}
+	started := s.lazyRouteStarted(group)
+	if started == nil || started() {
+		return nil
+	}
+	s.need("route " + group)
+	for !started() {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	return nil
+}
+
+// nodeEnvOn: Node's process.env[k] === '1'.
+func (s *Server) nodeEnvOn(k string) bool {
+	for i := len(s.nodeEnv) - 1; i >= 0; i-- {
+		if v, ok := strings.CutPrefix(s.nodeEnv[i], k+"="); ok {
+			return v == "1"
+		}
+	}
+	return false
+}
+
+// memoryState is nodebridge.MemoryState, answered in Go while the lazy
+// child is idle: memoryService.initialize() is loading sqlite-vec and
+// createTables, which Go's schema step ran (schema.createMemoryTables, with
+// the sqlite-vec Go's driver loads). A Node started later is a new child
+// epoch, which Readiness asks again.
+func (s *Server) memoryState(ctx context.Context) (*nodebridge.MemoryStatus, error) {
+	if s.nodeIdle() {
+		if db := s.DB(); db != nil {
+			var one int
+			if db.QueryRowContext(ctx, "SELECT 1 FROM sqlite_master WHERE name = 'memory_embeddings'").Scan(&one) == nil {
+				return &nodebridge.MemoryStatus{Initialized: true}, nil
+			}
+		}
+	}
+	return s.Bridge.MemoryState(ctx)
+}
+
+// field is o[k] for an o that may be nil.
+func field(o *jsonx.Object, k string) any {
+	if o == nil {
+		return nil
+	}
+	return o.Val(k)
+}

@@ -45,10 +45,22 @@ func TraceBridge() {
 	if !traceOn {
 		return
 	}
+	call, caller := bridgeCall(4) // runtime.Callers, bridgeCall, TraceBridge, nodeAddr
+	log.Printf("[GoBridge] %s <- %s", call, caller)
+}
+
+// BridgeCall names the nodebridge call on the stack, as TraceBridge logs
+// it ("nodebridge.(*Client).Get <- settings.(*Service).Put"), for a caller
+// one frame below the bridge's address lookup (G19's wake reasons).
+func BridgeCall() string {
+	call, caller := bridgeCall(4) // runtime.Callers, bridgeCall, BridgeCall, nodeAddr
+	return call + " <- " + caller
+}
+
+func bridgeCall(skip int) (call, caller string) {
 	pcs := make([]uintptr, 32)
-	n := runtime.Callers(3, pcs) // runtime.Callers, TraceBridge, nodeAddr
+	n := runtime.Callers(skip, pcs)
 	frames := runtime.CallersFrames(pcs[:n])
-	var call, caller string
 	for {
 		f, more := frames.Next()
 		if strings.Contains(f.Function, "/internal/nodebridge.") {
@@ -61,7 +73,7 @@ func TraceBridge() {
 			break
 		}
 	}
-	log.Printf("[GoBridge] %s <- %s", call, caller)
+	return call, caller
 }
 
 // shortFunc drops the import path: "nodebridge.(*Client).Get".

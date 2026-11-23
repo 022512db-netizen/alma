@@ -36,6 +36,9 @@ func (s *Service) agent() *Agent {
 	return s.Agent
 }
 
+// Started reports whether Node has started the agent (op start).
+func (s *Service) Started() bool { return s.agent() != nil }
+
 // MainThreadID (G4b) is getPersonalAgent()?.mainThreadId() of Node's
 // GoPersonalAgent, whose snapshot is this agent's: "" when none was started.
 func (s *Service) MainThreadID(ctx context.Context) string {

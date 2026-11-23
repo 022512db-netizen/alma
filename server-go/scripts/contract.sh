@@ -23,6 +23,9 @@
 #   CT_TOOL_APPROVAL  the servers' ALMA_TOOL_APPROVAL (default auto; ask for
 #                 the TestCtToolApproval* tests)
 #   CT_LOG        copy the server log here when the run ends
+#   ALMA_GO_LAZY_NODE=1  (go mode) G19: Node starts on demand;
+#                 with ALMA_CT_LAZY_FRESH=1, TestCtG19LazyNoNode (run alone,
+#                 on the fresh server) checks that it stays down
 #   CT_CACHE      build cache (default ~/.cache/alma-ct), see below
 #   E2E_REBUILD=1 rebuild bin/server.mjs even when the sources look unchanged
 #
@@ -259,7 +262,7 @@ cd "$root/server-go"
 status=0
 v=
 [ "${CT_VERBOSE:-}" = 1 ] && v=-v
-ALMA_CT_URL=http://127.0.0.1:$port ALMA_CT_AUTH_PORT=$authport ALMA_CT_SERVER=$mode ALMA_CT_TOOL_APPROVAL=$approval ALMA_CT_DATA=$sandbox/data go test -tags contract -count=1 $v \
+ALMA_CT_URL=http://127.0.0.1:$port ALMA_CT_AUTH_PORT=$authport ALMA_CT_SERVER=$mode ALMA_CT_TOOL_APPROVAL=$approval ALMA_CT_DATA=$sandbox/data ALMA_CT_SERVER_LOG=$sandbox/server.log go test -tags contract -count=1 $v \
 	-run "${CT_RUN:-.}" -timeout "${CT_TIMEOUT:-30m}" ./contract/... || status=$?
 t3=$(date +%s)
 if [ $status -ne 0 ]; then

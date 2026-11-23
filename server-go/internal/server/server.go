@@ -253,6 +253,9 @@ type Server struct {
 
 	// early: G18d, Go serves without waiting for Node (ready.go).
 	early atomic.Bool
+	// lazyResets counts the generations the startup steps reset, which
+	// Node's resume pass picks up (G19: a reason to start Node at boot).
+	lazyResets int
 }
 
 // NewSecret returns a random per-launch bridge secret.
@@ -401,6 +404,7 @@ func New(cfg Config) *Server {
 		}
 	}
 	s.nodeEnv = append([]string(nil), cfg.Child.Env...) // G7 step 4.2b: Node's process.env
+	cfg.Child.Lazy = lazyOn() // G19: Node starts on demand
 	s.Child = nodechild.New(cfg.Child)
 	s.Proxy = proxy.New(s.Child.Addr, s.waitReady)
 	s.Bridge = nodebridge.New(s.nodeAddr, s.Secret)
@@ -441,7 +445,7 @@ func New(cfg Config) *Server {
 	r.Handle(http.MethodPost, "/api/settings/reset", settings.Group, false, s.Settings.Reset)
 	r.Handle(http.MethodPost, "/api/remote-launch", settings.RemoteLaunchGroup, true, s.Settings.RemoteLaunch)
 	r.HandleWS("/ws/settings", settings.Group, s.SettingsW)
-	s.SmallWS = smallws.Register(r, smallws.Config{Addr: s.Child.Addr, WaitReady: s.waitReady, Admit: s.admitWS})
+	s.SmallWS = smallws.Register(r, smallws.Config{Addr: s.Child.Addr, WaitReady: s.waitReady, Admit: s.admitWS, Idle: s.nodeIdle})
 
 	s.Threads = threads.New(func() string { return "ws://" + s.Child.Addr() + "/ws/threads" }, s.Secret, s.waitReady, s.admitWS,
 		func(r *http.Request) bool { return isPhoneRequest(r.Header) })
@@ -1204,7 +1208,7 @@ func New(cfg Config) *Server {
 				})
 				return c, err
 			},
-			WaitReady: s.waitReady,
+			WaitReady: s.needWait("ws " + iabhost.HostPath), // G19: the host socket rides Node's
 			Revoked:   func(r *http.Request) bool { return s.revoked(r.Context(), r.Header) },
 			IsPhone:   func(r *http.Request) bool { return isPhoneRequest(r.Header) },
 			Logf:      log.Printf,
@@ -1313,7 +1317,7 @@ func New(cfg Config) *Server {
 		Embed:    embeddings.EmbedVia(s.DB, s.Bridge.MemoryEmbed),
 		Progress: s.memoryRebuildProgress,
 	}
-	memReady := &memories.Readiness{Ask: s.Bridge.MemoryState, NodeReady: s.Bridge.MemoryReady, Epoch: s.Child.Starts, Rebuild: memRebuild}
+	memReady := &memories.Readiness{Ask: s.memoryState, NodeReady: s.Bridge.MemoryReady, Epoch: s.Child.Starts, Rebuild: memRebuild}
 	memRebuild.State = memReady.State
 	s.memories = &memories.Service{
 		DB: s.DB, Ready: memReady.Ready,
@@ -1387,6 +1391,7 @@ func New(cfg Config) *Server {
 	(&dataexport.Service{DB: s.DB, MemoryReady: memReady.Ready}).Register(r)
 	dataimport.Register(r, s.DB)
 	(&datastorage.Service{DataDir: s.cfg.DataDir, DB: s.DB}).Register(r) // ALMA_NODE_DATA_STORAGE=1 keeps it in Node
+	s.lazyWire() // G19
 	return s
 }
 
@@ -1541,6 +1546,7 @@ func (s *Server) runStartupSteps(ctx context.Context) {
 		return
 	}
 	res := startup.Run(ctx, db, time.Now())
+	s.lazyResets = len(res.Resets) // G19: Node's resume pass runs them
 	s.markStartupDone(len(res.Left) == 0) // G18d
 	if err := startup.WriteResets(filepath.Join(s.cfg.DataDir, startup.ResetFile), res.Resets); err != nil {
 		log.Printf("[alma-server] startup handoff: %v", err)
@@ -1559,6 +1565,7 @@ func (s *Server) waitReady(ctx context.Context) error {
 // ends, after the child has stopped.
 func (s *Server) Run(ctx context.Context) error {
 	s.migrateSchema(ctx)
+	s.lazyBoot(ctx) // G19: start Node now only when this launch needs it
 	if s.Registry.Enabled(settings.Group) {
 		go s.SettingsW.RunUpstream(ctx)
 	}
@@ -2085,6 +2092,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if rt.Group != health.Group { // health answers "starting" itself
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		err := s.goReady(ctx) // G18d: a Go route reaches Node only through the bridge, which waits
+		if err == nil {
+			err = s.lazyRoute(ctx, rt.Group) // G19: cron, heartbeat, personal wait for Node's start
+		}
 		cancel()
 		if err != nil {
 			if r.Context().Err() == nil {

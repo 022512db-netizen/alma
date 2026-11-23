@@ -16,11 +16,17 @@ import (
 
 // MCPState hands Node the current connection state.
 func (c *Client) MCPState(ctx context.Context, state *jsonx.Object) error {
+	if c.idle() {
+		return nil // Node's mcp client pulls the state when it starts (goCall initialize)
+	}
 	return c.post(ctx, "/__alma_go/mcp-state", state)
 }
 
 // MCPEvent hands Node a resources_changed / resource_updated event.
 func (c *Client) MCPEvent(ctx context.Context, typ string, data *jsonx.Object) error {
+	if c.idle() {
+		return nil // no Node listener exists to relay it
+	}
 	b := jsonx.NewObject()
 	b.Set("type", typ)
 	b.Set("data", data)

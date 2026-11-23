@@ -29,6 +29,9 @@ type Proxy struct {
 	WaitReady func(ctx context.Context) error
 	// ReadyTimeout bounds how long a request waits for a restarting child.
 	ReadyTimeout time.Duration
+	// Demand, when set, asks for the Node server before the wait (G19:
+	// a lazy child starts on the first request it must answer).
+	Demand func(r *http.Request)
 
 	rp *httputil.ReverseProxy
 }
@@ -88,6 +91,9 @@ func (p *Proxy) errorHandler(w http.ResponseWriter, r *http.Request, err error) 
 // ServeHTTP forwards r to Node, first waiting (bounded) for a child that is
 // starting or restarting.
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if p.Demand != nil {
+		p.Demand(r)
+	}
 	if p.WaitReady != nil {
 		ctx, cancel := context.WithTimeout(r.Context(), p.ReadyTimeout)
 		err := p.WaitReady(ctx)

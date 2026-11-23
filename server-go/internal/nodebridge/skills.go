@@ -58,5 +58,22 @@ func (c *Client) SkillsRemoteScan(ctx context.Context, hostID, workspacePath str
 // references), broadcast {type, data}, refresh {workspacePath?} (rescan
 // and reindex skill bodies, in the background).
 func (c *Client) SkillsEffect(ctx context.Context, effect *jsonx.Object) error {
+	if c.idle() && skillsEffectCacheOnly(effect) {
+		return nil // Node loads the skills when it starts
+	}
 	return c.post(ctx, "/__alma_go/skills-effect", effect)
+}
+
+// skillsEffectCacheOnly: effect only patches Node's skills cache (patch,
+// remove, invalidate). An unindex or refresh writes the database, and a
+// broadcast reaches Node's /ws/skills clients: those still go to Node.
+func skillsEffectCacheOnly(effect *jsonx.Object) bool {
+	for _, k := range effect.Keys() {
+		switch k {
+		case "patch", "remove", "invalidate":
+		default:
+			return false
+		}
+	}
+	return true
 }

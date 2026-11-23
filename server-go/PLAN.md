@@ -18806,22 +18806,107 @@ build the tool model. In kill mode (after the time-clues fix): crystal 550, memo
     update/*, providers POST, secrets POST); WS fallbacks /ws/team,
     /ws/plugins, /ws/herdr*, /ws/iab*, /ws/simulator, /ws/screen, /ws/bun.
 
-## G19: lazy Node (not started, 2026-11-23)
+## G19: lazy Node (2026-11-23, Node 68ea0d520; origin/main be81a754e has no drift in what it mirrors)
 
-- Not prototyped. From the G18d tally a normal session would spawn Node at
-  once: Go asks Node at boot (MobilePushStatus, PluginProvidersEmpty in
-  server.New, the plugin set state), the threads / providers / settings /
-  smallws upstreams dial it, and most writes notify it (SettingsWritten,
-  ProviderModelsWritten, SkillsEffect, SecretsWritten, ToolCookiesWritten,
-  MCPState, Personal stateChanged, MobileRelayLive).
-- Order to take it: (1) make the *-Written / state notifications no-ops
-  while no child runs (Node reads the database fresh when it starts);
-  (2) answer the boot questions in Go (G1 already reads the plugin set);
-  (3) dial the WS upstreams only once a child is up; (4) then a flag
-  (`ALMA_GO_LAZY_NODE=1`, off by default) starts the child from nodeAddr /
-  the proxy / a WS fallback. What then still spawns: the proxy list above,
-  turn validate / bash / task / compact, team, telegram/discord/feishu/
-  weixin bridges, activity, computer use, terminal, herdr, TTS paths.
+Flag `ALMA_GO_LAZY_NODE=1` (off by default) starts the Node child only on
+demand (`nodechild.Config.Lazy`, `Child.Demand` / `WaitDemanded`; Run waits
+for the first demand). Kill switch `ALMA_NODE_GEN_LAZY=1` (and anything that
+turns G18d's early serving off: `_READY` / `_OWNER` / `_REGISTRY`, or a
+startup step or schema left to Node) starts the child with the server, as
+before. `ALMA_GO_LAZY_TRACE=1` logs `[GoLazy] need <reason>` for every need,
+also after the wake; the first wake is always `[GoLazy] wake <reason>`.
+Code: `internal/server/lazy.go`.
+
+- **Done:**
+  - While idle (`Bridge.Idle`), the cache notifications are no-ops, because
+    a Node that starts later reads the database and files fresh:
+    SettingsWritten (except a write that turns on a Node service, below),
+    SettingsReset, PhoneSeen, MCPState / MCPEvent, ProviderModelsWritten,
+    SecretsWritten, ToolCookiesWritten, a cache-only SkillsEffect,
+    RefsEffect / ThreadSync (no /ws/threads client can be connected: one
+    wakes Node). MobilePushStatus answers (true, false) in Go. Memory
+    readiness answers `{initialized: true}` from Go's schema step
+    (memory_embeddings exists), since Node's initialize only loads sqlite-vec
+    and creates those tables; a later child is a new epoch, which Readiness
+    asks again.
+  - The WS upstreams (`/ws/threads`, and `/ws/settings` / `/ws/providers`
+    under G8's kill switch) are not dialed while idle. A client of a Node
+    hub wakes Node (`wshub.Channel.Wake`) and waits for it; smallws channels
+    don't dial (`Config.Idle`). `/ws/iab-host` wakes and waits.
+  - What wakes Node: nodeAddr (every bridge call that isn't an idle no-op,
+    reason `bridge <caller>`), the proxy (`proxy.Proxy.Demand`: an unmatched
+    route or an ErrDefer, reason `proxy METHOD /route`), the WS hubs above,
+    the cron / heartbeat / personal routes (`lazyRoute`, which waits for
+    that service's Started), and a settings write that turns on a Node
+    service (`nodeServiceReason`).
+  - The boot wakes at once (`lazyBootNeed`) when any of these holds:
+    - a startup reset;
+    - the plugin kill set, a plugins dir, or a known or enabled plugin;
+    - a stored channel bot (telegram/discord with a botToken;
+      feishu/lark/weixin enabled), mobileRelay with a server and code,
+      team.host.enabled, or the activity recorder's auto-start (native
+      bundle);
+    - an activityRecorder object in settings;
+    - a team_membership row;
+    - a cron job (jobs.json, else the legacy cron_jobs rows);
+    - the personal agent's state.json;
+    - the DB being unavailable, or `teamhost.EnsureTables` failing.
+    Go creates the team tables itself (`teamhost.EnsureTables`, mirroring
+    ensureTeamTables).
+  - A new thread's first `GET /api/threads/:id` is served by Go
+    (`threadshttp.migrateEmptyPath`): for a settled thread with no rows,
+    the one-time activePath migration plus the chronology refresh, with
+    skipUpdatedAt, then the thread_updated broadcast. Without it, the first
+    read of every new thread woke Node.
+  - Check: `TestCtG19LazyNoNode`. It is skipped unless `ALMA_GO_LAZY_NODE=1
+    ALMA_CT_LAZY_FRESH=1` is set, and runs alone on a fresh server. A
+    provider, a thread, its reads, `/api/settings` GET and patch, providers
+    and models all run with no Node process. The mockllm turn over
+    /ws/threads then completes after an on-demand wake whose reason is
+    `ws /ws/threads`. Flip it to "no Node at all" once G7 step 4 (Node's
+    prepareTurn and the /ws/threads hub) is in Go. Sabotage (every settings
+    write wakes Node) makes it fail. Unit tests: nodechild (Lazy / Demand),
+    nodebridge `TestIdleNotificationsSkipNode`, server
+    `TestNodeServiceReason` / `TestCronJobsNeed` / `TestTeamEnsureTablesTwice`,
+    threadshttp `TestB22GetEmptyThreadMigrates`.
+- **Deferred while idle, and run when Node starts** (Node-only boot jobs; no
+  user-visible effect in a session without Node): the legacy image timer,
+  deviceName, the hashline setting, the plugin update checker, and the Node
+  self-health heartbeat. Since 9bf95173f also the gateway limits refresh
+  (startGatewayLimitsRefresh: a gateway's model windows re-read at startup
+  and every 3 h). While Node is idle that one leaves stored windows stale,
+  so port it to Go (gateway-limits-refresh.ts, 141 lines) before lazy mode
+  turns on by default.
+- **Tally** (traced lazy run of the whole contract suite, one server, 681
+  pass; the first wake was `bridge ActivityState <- activity.state` 1 s
+  after boot, and the rest are needs after it, as counts). In descending
+  order, these are the next slices:
+  1. **The turn:** `ws /ws/threads` 538, TurnValidate 157, TurnBash
+     85+86+16, TurnTool 31, ChatSend 43, `proxy POST /api/threads/:id/compact`
+     13, `GET /api/threads/:id/run-status` 11. This is G7 step 4 and
+     the /ws/threads hub in Go. It is the one that decides whether a real
+     session stays Node-free.
+  2. **Reads that ask Node for live state:** ActivityState 132 (Go could
+     answer "stopped" while idle, since the recorder only runs in Node),
+     MobileRelayLive 111, ChromeRelayState 20, RemoteHostStatuses 18,
+     MemoryRebuildState 18, UsagePricing 18, `GET /api/pip/state` 31,
+     `GET /api/refs/time-clues` 16. Each is cheap where "Node not running"
+     has a fixed answer.
+  3. **Writes that still notify:** SettingsWritten 394 and
+     ProviderModelsWritten 269 are the counts after the wake (idle no-ops
+     before it). MCPState 114, SkillsEffect 48, HerdrMutes 30.
+  4. **Plugins** (Plugins 211, `/api/plugins/*` 19+17): by design, Node is
+     the plugin host.
+  5. **Services Node hosts:** team (TeamWrite 211, TeamRead 125, TeamHostRT
+     43), personal (Personal 260), the channel bridges (Telegram 57+47,
+     Discord 51+34+28, Feishu 42+24, Weixin 15), herdr (B88 40, transcript
+     13), terminal 28+20, computer use 27+25, hooks 26, bun 12, llmproxy
+     ProxyPrepare 71 and CompletionsPrepare 32 (with `POST
+     /api/chat/completions` 11), `/api/tools/invoke` 12.
+  6. **shadowGetThread** (655) only runs on the contract's shadow compare
+     (`ALMA_CT_SHADOW_READS=1`).
+- Known: `TestCtThreadsB49`'s golden predates a3a046329 (Node's gauge now
+  always sends outputReserve), so it is red in every mode. It isn't G19's.
 
 ## G11: personal-host ops in Go (2026-11-22, Node 6038704b6)
 

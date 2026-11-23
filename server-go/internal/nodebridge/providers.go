@@ -97,6 +97,9 @@ func (c *Client) list(ctx context.Context, path string) ([]any, error) {
 // ProviderModelsWritten tells Node a provider's model list changed (PUT
 // /api/providers/:id/models): the usage-stats cache must recost.
 func (c *Client) ProviderModelsWritten(ctx context.Context) error {
+	if c.idle() {
+		return nil // no usage-stats cache yet
+	}
 	b := jsonx.NewObject()
 	b.Set("usageStats", true)
 	return c.post(ctx, "/__alma_go/providers-written", b)
@@ -105,6 +108,9 @@ func (c *Client) ProviderModelsWritten(ctx context.Context) error {
 // SecretsWritten tells Node the Go server changed the secrets table (B52):
 // secretsService drops its decrypted-value cache.
 func (c *Client) SecretsWritten(ctx context.Context) error {
+	if c.idle() {
+		return nil // no decrypted-value cache yet
+	}
 	return c.post(ctx, "/__alma_go/secrets-written", jsonx.NewObject())
 }
 

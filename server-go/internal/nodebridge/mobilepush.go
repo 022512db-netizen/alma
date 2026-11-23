@@ -11,6 +11,11 @@ import (
 // exists yet (ready) and whether a push can travel now (pushCapable: a live
 // relay tunnel), both read at call time.
 func (c *Client) MobilePushStatus(ctx context.Context) (ready, pushCapable bool, err error) {
+	if c.idle() {
+		// Node makes its push service at startup, always; a push travels
+		// only through Node's relay client, which is not running.
+		return true, false, nil
+	}
 	v, err := c.call(ctx, "/__alma_go/mobile-push", jsonx.NewObject())
 	if err != nil {
 		return false, false, err

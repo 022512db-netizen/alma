@@ -60,7 +60,8 @@ func (s *Server) goReady(ctx context.Context) error {
 // is logged ([GoBridge] call <- caller).
 func (s *Server) nodeAddr() string {
 	proxy.TraceBridge()
-	if s.early.Load() && !s.Child.Ready() {
+	s.bridgeDemand() // G19: a lazy child starts on the first bridge call that reaches it
+	if (s.early.Load() || s.lazy()) && !s.Child.Ready() {
 		ctx, cancel := context.WithTimeout(context.Background(), nodeReadyTimeout)
 		_ = s.Child.WaitReady(ctx)
 		cancel()

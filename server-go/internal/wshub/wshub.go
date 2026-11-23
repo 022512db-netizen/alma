@@ -108,6 +108,13 @@ type Channel struct {
 	Upstream func() string
 	// WaitReady blocks until Node is up (nil: no wait).
 	WaitReady func(ctx context.Context) error
+	// G19 (lazy Node). Idle reports that no Node child runs yet: a client
+	// is then taken without waiting for the upstream, which comes when
+	// Node does (a channel Go broadcasts on itself). Wake asks for the
+	// Node child before a client waits for the upstream (a channel whose
+	// clients Node must see). Both nil: wait, as before.
+	Idle func() bool
+	Wake func(reason string)
 	// Admit runs before a client is accepted into the channel; it may
 	// close the client (e.g. a revoked device) and return false.
 	Admit func(c *Client) bool
@@ -244,7 +251,10 @@ func (ch *Channel) setUp(up bool, conn *websocket.Conn) {
 
 // ServeHTTP accepts a client.
 func (ch *Channel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if ch.Upstream != nil {
+	if ch.Upstream != nil && ch.Wake != nil {
+		ch.Wake("ws /ws/" + ch.Name)
+	}
+	if ch.Upstream != nil && (ch.Idle == nil || !ch.Idle()) {
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		err := ch.WaitUpstream(ctx)
 		cancel()

@@ -137,3 +137,50 @@ func TestWaitReadyBlocksUntilHealthy(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// G19: a Lazy supervisor starts nothing until Demand, and Need starts the
+// child and waits for it; only the first Demand's reason is kept.
+func TestLazyStartsOnDemand(t *testing.T) {
+	exe, _ := os.Executable()
+	s := New(Config{Node: exe, Script: "x", Env: append(os.Environ(), "FAKE_NODE=1"), Stdout: io.Discard, Logf: t.Logf, Lazy: true})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	go func() { s.Run(ctx); close(done) }()
+	time.Sleep(200 * time.Millisecond)
+	if s.Starts() != 0 || !s.Idle() || s.Addr() != "" {
+		t.Fatalf("lazy child started: starts=%d idle=%v addr=%q", s.Starts(), s.Idle(), s.Addr())
+	}
+	wctx, c3 := context.WithTimeout(context.Background(), 10*time.Second)
+	defer c3()
+	if err := s.Need(wctx, "first"); err != nil {
+		t.Fatal(err)
+	}
+	s.Demand("second")
+	if s.Starts() != 1 || s.Idle() || s.WakeReason() != "first" {
+		t.Fatalf("starts=%d idle=%v reason=%q", s.Starts(), s.Idle(), s.WakeReason())
+	}
+	cancel()
+	<-done
+}
+
+// A lazy supervisor that is never asked for returns from Run on shutdown.
+func TestLazyNeverDemandedStops(t *testing.T) {
+	s := New(Config{Node: "/nonexistent", Lazy: true, Logf: t.Logf})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { s.Run(ctx); close(done) }()
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not return")
+	}
+	if s.Starts() != 0 {
+		t.Fatal("started")
+	}
+	// Not lazy: demanded from the start.
+	if !New(Config{}).Demanded() {
+		t.Fatal("eager supervisor not demanded")
+	}
+}

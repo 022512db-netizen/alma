@@ -180,6 +180,13 @@ func (s *Service) Start() {
 	s.startTimer()
 }
 
+// Started reports whether Node's HeartbeatService has started (op start).
+func (s *Service) Started() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.started
+}
+
 // Stop is heartbeatService.stop() + null (the Node child gone).
 func (s *Service) Stop() {
 	s.mu.Lock()

@@ -40,6 +40,16 @@ type Client struct {
 	// Node as before. Set before serving.
 	GoPluginSet func(ctx context.Context) (noProviders bool)
 
+	// Idle (G19, lazy Node): no Node child has started yet. The calls that
+	// only bring Node's in-memory copies up to date are then no-ops, as a
+	// Node that starts later reads the database and files fresh. Nil (or
+	// false): every call goes to Node. Set before serving.
+	Idle func() bool
+	// IdleSettings (G19) gets a settings write made while Idle, in place
+	// of SettingsWritten: a section that starts something in Node (a
+	// channel bot, the relay) asks for the child there. Set before serving.
+	IdleSettings func(current *jsonx.Object)
+
 	mu        sync.Mutex
 	lastPhone time.Time
 
@@ -53,6 +63,9 @@ func New(addr func() string, secret string) *Client {
 		Transport: &http.Transport{Proxy: nil, IdleConnTimeout: 4 * time.Second},
 	}}
 }
+
+// idle is c.Idle().
+func (c *Client) idle() bool { return c.Idle != nil && c.Idle() }
 
 func (c *Client) post(ctx context.Context, path string, body any) error {
 	return c.postBytes(ctx, path, jsonx.Marshal(body))
@@ -87,6 +100,12 @@ func (c *Client) postBytes(ctx context.Context, path string, body []byte) error 
 // state), then restarts of what a changed section drives (channel bots,
 // device name, relay, team).
 func (c *Client) SettingsWritten(ctx context.Context, previous, current *jsonx.Object) error {
+	if c.idle() {
+		if c.IdleSettings != nil {
+			c.IdleSettings(current)
+		}
+		return nil
+	}
 	b := jsonx.NewObject()
 	b.Set("previous", previous)
 	b.Set("current", current)
@@ -95,6 +114,9 @@ func (c *Client) SettingsWritten(ctx context.Context, previous, current *jsonx.O
 
 // SettingsReset runs Node's after-reset effects.
 func (c *Client) SettingsReset(ctx context.Context) error {
+	if c.idle() {
+		return nil // the defaults start nothing in Node
+	}
 	b := jsonx.NewObject()
 	b.Set("reset", true)
 	return c.post(ctx, "/__alma_go/settings-written", b)
@@ -103,6 +125,9 @@ func (c *Client) SettingsReset(ctx context.Context) error {
 // PhoneSeen tells Node a phone talked to the Go server (Remote Access
 // presence); fire-and-forget, at most once a second.
 func (c *Client) PhoneSeen() {
+	if c.idle() {
+		return // presence lives in Node's relay, which is not running
+	}
 	c.mu.Lock()
 	if time.Since(c.lastPhone) < time.Second {
 		c.mu.Unlock()

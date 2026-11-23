@@ -46,6 +46,9 @@ type Config struct {
 	// OnReady runs (in its own goroutine) each time a child becomes healthy.
 	OnReady func(port int)
 	Logf    func(format string, args ...any)
+	// Lazy (G19, ALMA_GO_LAZY_NODE=1) holds the first start back until
+	// Demand: the Go server answers alone until something needs Node.
+	Lazy bool
 }
 
 // Supervisor runs one child at a time.
@@ -58,6 +61,10 @@ type Supervisor struct {
 	isReady bool
 	starts  int
 	gen     int // bumped per child start and exit; stale health checks lose
+
+	demanded   chan struct{} // closed by the first Demand (at once when not Lazy)
+	demandOnce sync.Once
+	reason     string
 }
 
 // New returns a supervisor; call Run to start the child.
@@ -89,7 +96,64 @@ func New(cfg Config) *Supervisor {
 	if cfg.Logf == nil {
 		cfg.Logf = log.Printf
 	}
-	return &Supervisor{cfg: cfg, ready: make(chan struct{})}
+	s := &Supervisor{cfg: cfg, ready: make(chan struct{}), demanded: make(chan struct{})}
+	if !cfg.Lazy {
+		s.demandOnce.Do(func() { close(s.demanded) })
+	}
+	return s
+}
+
+// Lazy reports whether the child waits for Demand.
+func (s *Supervisor) Lazy() bool { return s.cfg.Lazy }
+
+// Demand lets Run start the child (G19). The first call logs its reason;
+// later calls, and every call on a supervisor that is not Lazy, do nothing.
+func (s *Supervisor) Demand(reason string) {
+	s.demandOnce.Do(func() {
+		s.mu.Lock()
+		s.reason = reason
+		s.mu.Unlock()
+		s.cfg.Logf("[GoLazy] wake %s", reason)
+		close(s.demanded)
+	})
+}
+
+// Demanded reports whether the child may start (always, unless Lazy).
+func (s *Supervisor) Demanded() bool {
+	select {
+	case <-s.demanded:
+		return true
+	default:
+		return false
+	}
+}
+
+// WakeReason is the first Demand's reason ("" if none yet, or not Lazy).
+func (s *Supervisor) WakeReason() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.reason
+}
+
+// Idle reports a lazy child that has not been asked for yet: no Node
+// process exists, so what it would cache it reads fresh when it starts.
+func (s *Supervisor) Idle() bool { return !s.Demanded() }
+
+// Need is Demand and then WaitReady: a caller that cannot go on without
+// Node.
+func (s *Supervisor) Need(ctx context.Context, reason string) error {
+	s.Demand(reason)
+	return s.WaitReady(ctx)
+}
+
+// WaitDemanded blocks until the child has been asked for, or ctx ends.
+func (s *Supervisor) WaitDemanded(ctx context.Context) error {
+	select {
+	case <-s.demanded:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // Addr is the current child's host:port ("" before the first start).
@@ -166,6 +230,9 @@ func FreePort() (int, error) {
 // the child (SIGTERM to its process group, SIGKILL after StopTimeout) and
 // returns.
 func (s *Supervisor) Run(ctx context.Context) error {
+	if s.WaitDemanded(ctx) != nil {
+		return nil
+	}
 	backoff := s.cfg.MinBackoff
 	for {
 		started := time.Now()
