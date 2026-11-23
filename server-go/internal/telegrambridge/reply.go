@@ -319,8 +319,7 @@ func (b *Bot) completeGeneration(threadID string, g *gen) {
 	b.mu.Unlock()
 	hasCommitment := false
 	if checkCommitment {
-		v, err := b.call("commitment", obj("text", responseText))
-		hasCommitment = err == nil && v == true
+		hasCommitment = b.commitment(responseText)
 	}
 
 	b.mu.Lock()
@@ -328,7 +327,7 @@ func (b *Bot) completeGeneration(threadID string, g *gen) {
 	g.responseSent = true
 	b.mu.Unlock()
 	g.stopTimers()
-	_, _ = b.call("clear-callbacks", nil)
+	b.clearCallbacks()
 
 	done := make(chan error, 1)
 	go func() {

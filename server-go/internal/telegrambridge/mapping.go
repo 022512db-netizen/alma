@@ -172,6 +172,12 @@ func (b *Bot) thread(id string) (*threadRow, error) {
 
 // createThread is databaseService.createThread in Node.
 func (b *Bot) createThread(title string, model, workspaceID, parentThreadID any) (string, error) {
+	if threadsInGo() {
+		id, err := b.goCreateThread(title, model, workspaceID, parentThreadID)
+		if !errors.Is(err, errThreadsNode) {
+			return id, err
+		}
+	}
 	v, err := b.call("create-thread", obj("title", title, "model", model, "workspaceId", workspaceID, "parentThreadId", parentThreadID))
 	if err != nil {
 		return "", err

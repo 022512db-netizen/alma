@@ -970,7 +970,14 @@ func New(cfg Config) *Server {
 				}
 				return v, err
 			},
+			// G13e: the default workspace's path, and whether the pending
+			// tool callbacks' readers are Go's routes.
+			DataDir: s.cfg.DataDir,
+			PendingRoutes: func() bool {
+				return r.Enabled(telegrambridge.PendingGroup) && r.Enabled(voicesend.Group)
+			},
 		})
+		s.TelegramBrain.RegisterPending(r)
 	}
 	// B20: Node's DiscordBot and discord.js Client keep the brain; the
 	// gateway WebSocket and the REST requests run here (served only while
@@ -1085,7 +1092,7 @@ func New(cfg Config) *Server {
 	copilotSvc.Register(r)
 	channels.Register(r, s.DB)
 	(&chatsend.Service{DB: s.DB, Send: s.Bridge.ChatSend, NodeUp: func() bool { return s.Child.Addr() != "" }, Weixin: s.chatSendWeixin}).Register(r) // B93
-	(&voicesend.Service{DB: s.DB, Pending: s.Bridge.PendingSendVoice, NodeUp: func() bool { return s.Child.Addr() != "" }}).Register(r) // B97
+	(&voicesend.Service{DB: s.DB, Pending: s.pendingSendVoice, NodeUp: func() bool { return s.Child.Addr() != "" }}).Register(r) // B97
 	// B95: the /api/feishu/* (lark-cli) and /api/weixin/* (QR login) routes;
 	// Node keeps the live bots (feishu-bridge.ts, weixin-bridge.ts).
 	nodeUp := func() bool { return s.Child.Addr() != "" }
@@ -2205,4 +2212,15 @@ func (h afterTurnHost) Run(threadID string, at *nodebridge.TurnAfterTurn, steps 
 		h.s.openDB()
 		h.s.afterTurn.Run(threadID, at, steps)
 	}
+}
+
+// pendingSendVoice is invokePendingSendVoice: the Telegram brain's pending
+// send_voice callback when Go keeps it (G13e), else Node's.
+func (s *Server) pendingSendVoice(ctx context.Context, text string) (*jsonx.Object, error) {
+	if s.TelegramBrain != nil {
+		if out, handled := s.TelegramBrain.PendingSendVoice(ctx, text); handled {
+			return out, nil
+		}
+	}
+	return s.Bridge.PendingSendVoice(ctx, text)
 }

@@ -1,0 +1,26 @@
+during reaction/set 200 {"emoji":"🎉","success":true}
+during reaction/set 200 {"emoji":"🔥","success":true}
+during reaction/set 400 {"error":"Missing \"emoji\" field","success":false}
+turn1 typing=true
+turn1 > POST /api.telegram.org/bot654:ct-g13e/sendMessage [content-type=application/json user-agent=node] {"chat_id":7474,"text":"First reply."}
+turn1 > POST /api.telegram.org/bot654:ct-g13e/setMessageReaction [content-type=application/json user-agent=node] {"chat_id":7474,"message_id":4242,"reaction":[{"type":"emoji","emoji":"🔥"}]}
+turn1 > POST /api.telegram.org/bot654:ct-g13e/setMessageReaction [content-type=application/json user-agent=node] {"chat_id":7474,"message_id":91,"reaction":[{"type":"emoji","emoji":"🎉"}]}
+turn1 > POST /api.telegram.org/bot654:ct-g13e/setMessageReaction [content-type=application/json user-agent=node] {"chat_id":7474,"message_id":91,"reaction":[{"type":"emoji","emoji":"👍"}]}
+after reaction/set 200 {"emoji":"😮","success":false}
+turn1 thread {"enableArtifacts":false,"isIncognito":false,"model":"<pid>:mock-custom","parentThreadId":null,"reasoningEffort":"medium","title":"Telegram: ct_g13e_user","workspaceId":"<default>"}
+turn1 fatigue {⏎  "fatigue": 43,⏎  "messageCount": 8,⏎  "lastMessageTime": <now>,⏎  "lastRestTime": <rest>,⏎  "manualSleep": false,⏎  "manualWake": false⏎}
+turn2 typing=true
+turn2 > POST /api.telegram.org/bot654:ct-g13e/sendMessage [content-type=application/json user-agent=node] {"chat_id":7474,"text":"Second reply."}
+turn2 > POST /api.telegram.org/bot654:ct-g13e/setMessageReaction [content-type=application/json user-agent=node] {"chat_id":7474,"message_id":92,"reaction":[{"type":"emoji","emoji":"👍"}]}
+turn2 thread {"enableArtifacts":false,"isIncognito":false,"model":"<pid>:mock-custom","parentThreadId":null,"reasoningEffort":"medium","title":"Telegram: ct_g13e_user","workspaceId":"<W>"}
+turn2 fatigue {⏎  "fatigue": 45,⏎  "messageCount": 9,⏎  "lastMessageTime": <now>,⏎  "lastRestTime": <rest>,⏎  "manualSleep": false,⏎  "manualWake": false⏎}
+llm react {"model":"mock-custom","max_tokens":20,"messages":[{"role":"system","content":"You analyze the emotion/sentiment of a message and respond with ONLY a single emoji reaction, or \"none\" if no reaction is appropriate. Only react to messages with clear emotion (happiness, sadness, excitement, humor, love, anger, surprise). For neutral/factual messages, respond \"none\". Examples: \"我好开心\" → \"❤️\", \"哈哈哈太搞笑了\" → \"😂\", \"今天天气怎样\" → \"none\", \"谢谢你\" → \"❤️\", \"卧槽\" → \"😮\", \"好难过\" → \"😢\", \"牛逼\" → \"🔥\""},{"role":"user","content":"[msg:91] hello g13e-one"}]}
+llm react {"model":"mock-custom","max_tokens":20,"messages":[{"role":"system","content":"You analyze the emotion/sentiment of a message and respond with ONLY a single emoji reaction, or \"none\" if no reaction is appropriate. Only react to messages with clear emotion (happiness, sadness, excitement, humor, love, anger, surprise). For neutral/factual messages, respond \"none\". Examples: \"我好开心\" → \"❤️\", \"哈哈哈太搞笑了\" → \"😂\", \"今天天气怎样\" → \"none\", \"谢谢你\" → \"❤️\", \"卧槽\" → \"😮\", \"好难过\" → \"😢\", \"牛逼\" → \"🔥\""},{"role":"user","content":"[msg:92] more g13e-two"}]}
+llm commitment {"model":"mock-custom","messages":[{"role":"user","content":"Analyze this chat message and determine if it contains a COMMITMENT or PROMISE to perform an action that requires using tools/commands (like writing files, running commands, searching, fetching data, etc.).\n\nA commitment means the speaker said they WILL DO something concrete (not just chatting/discussing). Examples:\n- \"我现在就去写\" → YES (promised to write something)\n- \"我帮你查一下\" → YES (promised to look something up)  \n- \"等一下我来处理\" → YES (promised to handle something)\n- \"好的我知道了\" → NO (just acknowledging)\n- \"哈哈确实\" → NO (just chatting)\n- \"这个问题很复杂\" → NO (just discussing)\n- \"我觉得应该这样做\" → NO (giving opinion, not committing to act)\n\nMessage to analyze:\n\"First reply.\"\n\nReply with ONLY \"YES\" or \"NO\". Nothing else."}]}
+llm commitment {"model":"mock-custom","messages":[{"role":"user","content":"Analyze this chat message and determine if it contains a COMMITMENT or PROMISE to perform an action that requires using tools/commands (like writing files, running commands, searching, fetching data, etc.).\n\nA commitment means the speaker said they WILL DO something concrete (not just chatting/discussing). Examples:\n- \"我现在就去写\" → YES (promised to write something)\n- \"我帮你查一下\" → YES (promised to look something up)  \n- \"等一下我来处理\" → YES (promised to handle something)\n- \"好的我知道了\" → NO (just acknowledging)\n- \"哈哈确实\" → NO (just chatting)\n- \"这个问题很复杂\" → NO (just discussing)\n- \"我觉得应该这样做\" → NO (giving opinion, not committing to act)\n\nMessage to analyze:\n\"Second reply.\"\n\nReply with ONLY \"YES\" or \"NO\". Nothing else."}]}
+chatlog [TIME] [msg:91] [Uma (@ct_g13e_user) [id:7474]]: hello g13e-one
+chatlog [TIME] [msg:1201] [Alma]: First reply.
+chatlog [TIME] [msg:1201] [Alma]: [sent text]
+chatlog [TIME] [msg:92] [Uma (@ct_g13e_user) [id:7474]]: more g13e-two
+chatlog [TIME] [msg:1202] [Alma]: Second reply.
+chatlog [TIME] [msg:1202] [Alma]: [sent text]

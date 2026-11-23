@@ -90,7 +90,7 @@ func (b *Bot) privateNotice(chatID int64, text string, topicID int64) {
 
 // handleMessage is MessageBridge.handleMessage.
 func (b *Bot) handleMessage(m inboundMessage) {
-	_, _ = b.call("fatigue", nil)
+	b.fatigue()
 	chatID, topicID := m.chatID, m.topicID
 	text := m.text
 	defer func() {
@@ -142,19 +142,18 @@ func (b *Bot) handleMessage(m inboundMessage) {
 		mappingUserID = "group"
 	}
 	chatKey := strconv.FormatInt(chatID, 10)
-	ws, err := b.call("workspace", obj("chatId", chatID))
+	workspaceID, err := b.workspace(chatID)
 	if err != nil {
 		fail(err)
 		return
 	}
-	workspaceID := get(ws, "workspaceId")
 	threadID, isNew, err := b.getOrCreateMapping(chatKey, mappingUserID, defaultModel, workspaceID)
 	if err != nil {
 		fail(err)
 		return
 	}
 	if isNew && m.username != "" {
-		if _, err := b.call("update-thread", obj("threadId", threadID, "title", "Telegram: "+m.username)); err != nil {
+		if err := b.updateThread(threadID, "title", "Telegram: "+m.username); err != nil {
 			fail(err)
 			return
 		}
@@ -166,7 +165,7 @@ func (b *Bot) handleMessage(m inboundMessage) {
 			return
 		}
 		if t != nil && (!t.workspaceID.Valid || t.workspaceID.String != jsonx.ToString(workspaceID)) {
-			if _, err := b.call("update-thread", obj("threadId", threadID, "workspaceId", workspaceID)); err != nil {
+			if err := b.updateThread(threadID, "workspaceId", workspaceID); err != nil {
 				fail(err)
 				return
 			}
@@ -226,12 +225,12 @@ func (b *Bot) handleMessage(m inboundMessage) {
 		return
 	}
 
-	if _, err := b.call("callbacks", obj("chatId", chatID, "mappingUserId", mappingUserID, "userMessageId", opt(m.messageID), "topicId", opt(topicID), "threadId", threadID)); err != nil {
+	if err := b.setCallbacks(chatID, mappingUserID, m.messageID, topicID, threadID); err != nil {
 		fail(err)
 		return
 	}
 	if m.messageID != 0 && text != "" {
-		go func() { _, _ = b.call("react", obj("chatId", chatID, "messageId", m.messageID, "text", text)) }()
+		go b.react(chatID, m.messageID, text)
 	}
 
 	stopTyping := b.startTypingLoop(chatID, topicID)
@@ -426,7 +425,7 @@ func (b *Bot) command(chatID, userID int64, command, args string) error {
 		if err != nil {
 			return err
 		}
-		ws, err := b.call("workspace", obj("chatId", chatID))
+		wsID, err := b.workspace(chatID)
 		if err != nil {
 			return err
 		}
@@ -434,7 +433,7 @@ func (b *Bot) command(chatID, userID int64, command, args string) error {
 		if hasParent {
 			parentID = parent
 		}
-		threadID, err := b.createThread(title, defaultModel, get(ws, "workspaceId"), parentID)
+		threadID, err := b.createThread(title, defaultModel, wsID, parentID)
 		if err != nil {
 			return err
 		}

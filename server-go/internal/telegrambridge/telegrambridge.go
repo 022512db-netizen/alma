@@ -68,6 +68,13 @@ type Config struct {
 	// Send is the bot's apiCall(method, body) from Go (sends.go): the
 	// parsed answer; ErrSendDefer when Node is to send it. nil: Node's.
 	Send func(ctx context.Context, brain, method string, body []byte) (any, error)
+	// DataDir is app.getPath('userData'): the default workspace's path
+	// (brainops.go). "": Node's.
+	DataDir string
+	// PendingRoutes says whether POST /api/reaction/set and the
+	// voice-pending op are Go's (the pending callbacks are kept here only
+	// then). nil: Node's.
+	PendingRoutes func() bool
 }
 
 // Service holds the bots Node has handed over, by id.
@@ -79,8 +86,9 @@ type Service struct {
 	ledMu sync.Mutex
 	led   *ledger // state.json, from the first start (ledger.go)
 
-	logs chatLogs // the private chat logs Go has written (chatlog.go)
+	logs chatLogs  // the private chat logs Go has written (chatlog.go)
 	sent sentOrder // "[sent text]" after its reply line (turninput.go)
+	pend pending   // the pending tool callbacks of the turn in flight (brainops.go)
 }
 
 // reloadLedger reads state.json again, as each new TelegramBot's

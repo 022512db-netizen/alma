@@ -423,6 +423,23 @@ export class MessageBridge {
         const chatId = num(a.chatId) ?? 0;
         const topicId = num(a.topicId);
         const threadId = str(a.threadId) ?? '';
+        const sendVoice = async (voiceText: string, brainId: string | null | undefined): Promise<boolean> => {
+            try {
+                await bot?.sendRecordVoiceAction(chatId, topicId);
+                const audioBuffer = await this.textToSpeech(voiceText);
+                if (audioBuffer) {
+                    const voiceMessageId = await bot?.sendVoice(chatId, audioBuffer, undefined, topicId);
+                    if (voiceMessageId == null) return false;
+                    // Go skips its auto TTS for this turn (gen.voiceSentByTool).
+                    if (brainId) await postGoTelegramBrain({ op: 'voice-sent', id: brainId, threadId }).catch(() => {});
+                    return true;
+                }
+                return false;
+            } catch (err) {
+                debugLog('[MessageBridge] SendVoice callback error:', err instanceof Error ? err.message : err);
+                return false;
+            }
+        };
         switch (call) {
             case 'bot': {
                 const method = str(a.method) ?? '';
@@ -479,25 +496,12 @@ export class MessageBridge {
                         }
                     });
                 }
-                setPendingSendVoiceCallback(async (voiceText: string) => {
-                    try {
-                        await bot?.sendRecordVoiceAction(chatId, topicId);
-                        const audioBuffer = await this.textToSpeech(voiceText);
-                        if (audioBuffer) {
-                            const voiceMessageId = await bot?.sendVoice(chatId, audioBuffer, undefined, topicId);
-                            if (voiceMessageId == null) return false;
-                            // Go skips its auto TTS for this turn (gen.voiceSentByTool).
-                            if (brainId) await postGoTelegramBrain({ op: 'voice-sent', id: brainId, threadId }).catch(() => {});
-                            return true;
-                        }
-                        return false;
-                    } catch (err) {
-                        debugLog('[MessageBridge] SendVoice callback error:', err instanceof Error ? err.message : err);
-                        return false;
-                    }
-                });
+                setPendingSendVoiceCallback((voiceText: string) => sendVoice(voiceText, brainId));
                 return null;
             }
+            case 'send-voice':
+                // G13e: the pending send_voice callback when Go keeps it.
+                return await sendVoice(str(a.text) ?? '', this.goBrainId);
             case 'clear-callbacks':
                 setPendingReactionCallback(null);
                 setPendingSendVoiceCallback(null);
