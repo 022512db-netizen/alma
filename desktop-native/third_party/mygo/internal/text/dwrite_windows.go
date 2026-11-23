@@ -344,6 +344,9 @@ var dwGeneric = map[string][]string{
 	"monospace":  {"Cascadia Mono", "Consolas", "Courier New"},
 }
 
+// dwEmojiFamily is the system's color emoji font.
+const dwEmojiFamily = "Segoe UI Emoji"
+
 type dwrite struct {
 	shapeScratch
 	factory  uintptr // IDWriteFactory
@@ -968,6 +971,16 @@ func (e *dwrite) typeset(layout uintptr, style Style, spans []Span, text []rune)
 		}
 		e.spacing(layout, sp.LetterSpacing, r)
 		e.typography(layout, sp.Features, r)
+	}
+	// Keycaps and X U+FE0F in the emoji font, whole (emoji_seq.go).
+	if seqs := emojiSeqs(text); len(seqs) > 0 && e.hasSystem(dwEmojiFamily) {
+		name := utf16z(dwEmojiFamily)
+		for _, s := range seqs {
+			r := textRange(s[0], s[1])
+			call(layout, layoutSetFontCollection, e.collection(false), r)
+			call(layout, layoutSetFontFamilyName, uintptr(unsafe.Pointer(&name[0])), r)
+		}
+		runtime.KeepAlive(name)
 	}
 	// The runes in other languages than the format's: those of spans, and
 	// Han characters in a language that does not write them, which keep
