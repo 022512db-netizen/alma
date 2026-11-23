@@ -58,6 +58,7 @@ import me.yetone.alma.artifacts.ScreenLiveModel
 import me.yetone.alma.artifacts.ScreenLiveView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import me.yetone.alma.app.recentChats
 import me.yetone.alma.chat.ChatThread
 import me.yetone.alma.chat.ChatView
 import me.yetone.alma.chat.ComposerReferences
@@ -246,10 +247,13 @@ fun ThreadsView(app: AppModel) {
     val workspacesNow = app.workspaces
     val orderNow = app.projectOrder
     val favoritesNow = app.pendingFavorites
-    val filtered = remember(threadsNow, workspacesNow, favoritesNow, query, personalEntryShown, personalId) {
+    val unseenNow = app.newReplies.unseen
+    val filtered = remember(threadsNow, workspacesNow, favoritesNow, query, personalEntryShown, personalId, unseenNow) {
         val q = query.trim()
         // Beside the list the personal conversation has its own row on top.
-        val base = if (personalEntryShown && personalId != null) threadsNow.filter { it.id != personalId } else threadsNow
+        val all = if (personalEntryShown && personalId != null) threadsNow.filter { it.id != personalId } else threadsNow
+        // A chat under New Replies is there, until it's read or runs again.
+        val base = all.filter { NewReplies.onMainList(it, unseenNow, q.isNotEmpty()) }
         // Chats Alma started in the background sit one row away (the
         // "Background sessions" row), unless the reader kept one; a search
         // finds them.
@@ -280,6 +284,8 @@ fun ThreadsView(app: AppModel) {
         if (layout == ThreadsLayout.Gtd) ThreadGrouping.gtdSections(filtered, labelsNow) { app.isFavorited(it) } else emptyList()
     }
     val showsGroups = layout == ThreadsLayout.Gtd || (layout == ThreadsLayout.Projects && anyProjectChat)
+    // Replies that ended while their chat was closed, newest on top.
+    val replies = remember(threadsNow, unseenNow, searching) { NewReplies.section(threadsNow, unseenNow, searching) }
     fun isFolded(g: ThreadGrouping.Group) = collapsed.contains(g.id) && !searching
 
     fun setCollapsed(id: String, on: Boolean) {
@@ -303,6 +309,37 @@ fun ThreadsView(app: AppModel) {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("reference", "@[$label](alma://thread/${t.id})"))
         Haptics.selection()
+    }
+
+    // The keyboard (KeyCommands.kt): Ctrl+N, Ctrl+K, Ctrl+F, Ctrl+1–9.
+    var palette by remember { mutableStateOf(false) }
+    var searchFocusPending by remember { mutableStateOf(false) }
+    fun keyCommand(command: me.yetone.alma.app.KeyRequest.Command) {
+        val listPage = me.yetone.alma.personal.PersonalRoute.THREADS
+        when (command) {
+            me.yetone.alma.app.KeyRequest.Command.NewChat -> { palette = false; newChat(null) }
+            me.yetone.alma.app.KeyRequest.Command.Palette -> palette = !palette
+            me.yetone.alma.app.KeyRequest.Command.Search -> {
+                palette = false
+                // The list in view first: on a phone with the personal
+                // conversation as home it is a page, beside a page it may
+                // be put away; the agents list stands in its place.
+                if (personalHome) {
+                    if (path.ids.firstOrNull() != listPage) path.set(listOf(listPage))
+                } else if (path.ids.firstOrNull() == AgentRoute.HOME) path.set(emptyList())
+                if (wide && listPutAway) putAwayList(false)
+                searchFocusPending = true
+            }
+            is me.yetone.alma.app.KeyRequest.Command.Open -> {
+                palette = false
+                app.recentChats.getOrNull(command.index)?.let { app.requestedThreadId = it.id }
+            }
+        }
+    }
+    LaunchedEffect(app.keyRequest) {
+        val r = app.keyRequest ?: return@LaunchedEffect
+        app.keyRequest = null
+        keyCommand(r.command)
     }
 
     val actions = RowActions(
@@ -373,6 +410,7 @@ fun ThreadsView(app: AppModel) {
                             if (personalEntryShown && !searching) {
                                 personalEntry(app, showsGroups, almaSlot, personalId) { route -> path.set(listOf(route)) }
                             }
+                            if (app.threadsLoaded && replies.isNotEmpty()) newRepliesSection(replies, showsGroups, actions)
                             when {
                                 !app.threadsLoaded -> items(6) { ThreadRowSkeleton() }
                                 filtered.isEmpty() -> item {
@@ -465,7 +503,9 @@ fun ThreadsView(app: AppModel) {
                                 else -> {
                                     val firstId = filtered.firstOrNull()?.id
                                     items(filtered, key = { it.id }) { t ->
-                                        ThreadListRow(t, app.workspace(t)?.displayName, inCard = false, first = t.id == firstId, actions)
+                                        Box(Modifier.animateItem()) {
+                                            ThreadListRow(t, app.workspace(t)?.displayName, inCard = false, first = t.id == firstId, actions)
+                                        }
                                     }
                                 }
                             }
@@ -497,6 +537,7 @@ fun ThreadsView(app: AppModel) {
                 // new-chat circle beside it, as Mail does (iOS bottomBar), so
                 // the bar up top keeps one circle a side of the title.
                 ListSearchBar(query, { query = it }, path.ids.lastOrNull(), { searchFocused = it }, Modifier.align(Alignment.BottomCenter),
+                    focusPending = searchFocusPending, onFocusTaken = { searchFocusPending = false },
                     trailing = if (sidebar) null else ({
                         Box {
                             NavCircleButton("square.and.pencil", "New Chat", enabled = app.status.isOnline,
@@ -624,6 +665,41 @@ fun ThreadsView(app: AppModel) {
     }
     desktop?.let { d -> ComputerSheet(d) { desktop = null } }
     RenameThreadSheet(app, rename) { rename = it }
+    PaletteLayer(app, palette, { palette = false }) { palette = false; newChat(null) }
+}
+
+/** Over everything: a light scrim (a tap closes) and the palette under the
+ *  top bar, grown from its top edge. */
+@Composable
+private fun PaletteLayer(app: AppModel, shown: Boolean, close: () -> Unit, newChat: () -> Unit) {
+    val reduce = LocalReduceMotion.current
+    androidx.activity.compose.BackHandler(shown) { close() }
+    Box(Modifier.fillMaxSize()) {
+        AnimatedVisibility(shown, enter = fadeIn(tween(220, easing = Motion.enter)), exit = fadeOut(tween(150, easing = Motion.enter))) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.14f))
+                .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, onClick = close))
+        }
+        AnimatedVisibility(
+            shown, Modifier.align(Alignment.TopCenter),
+            enter = fadeIn(tween(220, easing = Motion.enter)) +
+                (if (reduce) androidx.compose.animation.EnterTransition.None
+                else androidx.compose.animation.scaleIn(tween(220, easing = Motion.enter), 0.96f, androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f))),
+            exit = fadeOut(tween(150, easing = Motion.enter)) +
+                (if (reduce) androidx.compose.animation.ExitTransition.None
+                else androidx.compose.animation.scaleOut(tween(150, easing = Motion.enter), 0.96f, androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f))),
+        ) {
+            // Glass with no blur source: iOS's regular glass is thick at a
+            // panel's size, so the rows never read over the list's text.
+            CompositionLocalProvider(LocalHaze provides null) {
+                ChatPalette(
+                    chats = app.recentChats, project = { app.workspace(it)?.displayName },
+                    onOpen = { id -> close(); app.requestedThreadId = id },
+                    onNewChat = newChat, onClose = close,
+                    modifier = Modifier.statusBarsPadding().padding(horizontal = 16.dp).padding(top = 72.dp),
+                )
+            }
+        }
+    }
 }
 
 /** What a row's long-press menu and swipes do. */
@@ -798,11 +874,40 @@ private fun LazyListScope.card(id: String, content: @Composable () -> Unit) {
     }
 }
 
-private fun LazyListScope.cardRows(id: String, threads: List<ChatThread>, showProject: Boolean, actions: RowActions) {
+private fun LazyListScope.cardRows(id: String, threads: List<ChatThread>, showProject: Boolean, actions: RowActions, unread: Boolean = false) {
     items(threads, key = { "card-$id-${it.id}" }) { t ->
-        Box(Modifier.padding(horizontal = gutter).background(Theme.Surface.card)) {
-            ThreadListRow(t, if (showProject) actions.app.workspace(t)?.displayName else null, inCard = true, first = false, actions)
+        Box(Modifier.then(if (unread) Modifier.animateItem() else Modifier).padding(horizontal = gutter).background(Theme.Surface.card)) {
+            ThreadListRow(t, if (showProject) actions.app.workspace(t)?.displayName else null, inCard = true, first = false, actions, unread)
         }
+    }
+}
+
+/** Over the list: the chats whose reply ended while they were closed. A
+ *  card of their own among the groups; on the plain list a title over them
+ *  and "Earlier" over the rest. */
+private fun LazyListScope.newRepliesSection(replies: List<ChatThread>, inCards: Boolean, actions: RowActions) {
+    if (inCards) {
+        card("new-replies") { GroupHeader("New Replies", "bubble.left.and.text.bubble.right.fill", Theme.accent, replies.size, null) }
+        cardRows("new-replies", replies, true, actions, unread = true)
+        cardEnd("new-replies")
+        return
+    }
+    item(key = "new-replies-title") { ListSectionTitle("New Replies", top = 4.dp) }
+    val firstId = replies.first().id
+    items(replies, key = { "new-${it.id}" }) { t ->
+        Box(Modifier.animateItem()) {
+            ThreadListRow(t, actions.app.workspace(t)?.displayName, inCard = false, first = t.id == firstId, actions, unread = true)
+        }
+    }
+    item(key = "new-replies-earlier") { ListSectionTitle("Earlier", top = 14.dp) }
+}
+
+/** A plain list's section title: the chat rows' insets (9 over, 9 under)
+ *  around the line, at least a row's 44pt. */
+@Composable
+private fun ListSectionTitle(title: String, top: Dp) {
+    Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = gutter, end = gutter, top = 9.dp + top, bottom = 9.dp), contentAlignment = Alignment.CenterStart) {
+        T(title, IosFont.subheadline.semibold, Theme.Text.secondary, maxLines = 1)
     }
 }
 
@@ -834,16 +939,19 @@ private fun LazyListScope.cardEnd(id: String) {
 }
 
 @Composable
-internal fun ThreadListRow(t: ChatThread, project: String?, inCard: Boolean, first: Boolean, a: RowActions) {
+internal fun ThreadListRow(t: ChatThread, project: String?, inCard: Boolean, first: Boolean, a: RowActions, unread: Boolean = false) {
     var menu by remember { mutableStateOf(false) }
     val app = a.app
     val start: Dp = if (inCard) gutter + iconColumn + iconSpacing else gutter
     val anchor = rememberContextMenuAnchor()
     Box(Modifier.contextMenuAnchor(anchor)) {
         SwipeRow(
-            leading = listOf(SwipeAction(if (app.isFavorited(t)) "Unfavorite" else "Favorite", if (app.isFavorited(t)) "star.slash" else "star", Sys.orange) {
-                Haptics.selection(); app.scope.launch { app.toggleFavorite(t) }
-            }),
+            leading = listOfNotNull(
+                if (unread) SwipeAction("Mark as Read", "checkmark.message", Theme.accent) { Haptics.selection(); app.newReplies.markSeen(t.id) } else null,
+                SwipeAction(if (app.isFavorited(t)) "Unfavorite" else "Favorite", if (app.isFavorited(t)) "star.slash" else "star", Sys.orange) {
+                    Haptics.selection(); app.scope.launch { app.toggleFavorite(t) }
+                },
+            ),
             trailing = listOf(SwipeAction("Delete", "trash", Sys.red) {
                 Haptics.impact(Haptics.Impact.Medium); app.scope.launch { app.deleteThread(t.id) }
             }),
@@ -864,7 +972,7 @@ internal fun ThreadListRow(t: ChatThread, project: String?, inCard: Boolean, fir
                     separator = false,
                     contentPadding = PaddingValues(start = start, end = gutter, top = 9.dp, bottom = 9.dp),
                 ) {
-                    Box(Modifier.weight(1f)) { ThreadRow(t, project, app.pendingFavorites[t.id]) }
+                    Box(Modifier.weight(1f)) { ThreadRow(t, project, app.pendingFavorites[t.id], unread) }
                     if (!sidebar) {
                         Spacer(Modifier.width(12.dp))
                         DisclosureChevron()
@@ -873,15 +981,16 @@ internal fun ThreadListRow(t: ChatThread, project: String?, inCard: Boolean, fir
                 if (!first && !sidebar) ListSeparator(Modifier.padding(start = start, end = gutter).align(Alignment.TopStart))
             }
         }
-        IosContextMenu(menu, { menu = false }, listOf(
+        IosContextMenu(menu, { menu = false }, listOfNotNull(
             MenuItem("Rename", "pencil", enabled = app.status.isOnline) { a.rename(t) },
+            if (unread) MenuItem("Mark as Read", "checkmark.message") { app.newReplies.markSeen(t.id) } else null,
             MenuItem("Copy Reference", "at") { a.copyReference(t) },
             MenuItem(if (app.isFavorited(t)) "Unfavorite" else "Favorite", if (app.isFavorited(t)) "star.slash" else "star") { app.scope.launch { app.toggleFavorite(t) } },
             MenuItem("Delete", "trash", destructive = true) { app.scope.launch { app.deleteThread(t.id) } },
         ), anchor, previewBackground = if (inCard) Theme.Surface.card else Theme.Surface.background) {
             // The row itself, drawn again on its own background.
             Row(Modifier.fillMaxSize().padding(start = start, end = gutter), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { ThreadRow(t, project, app.pendingFavorites[t.id]) }
+                Box(Modifier.weight(1f)) { ThreadRow(t, project, app.pendingFavorites[t.id], unread) }
                 Spacer(Modifier.width(12.dp))
                 DisclosureChevron()
             }
@@ -910,10 +1019,24 @@ fun GroupHeader(title: String, symbol: String, tint: Color, count: Int?, collaps
 
 /** One line each at SF's own height (1.193em), the same for every script. */
 private val RowTitle = IosFont.body.medium.pitch((17 * 1.193f).sp)
+private val RowTitleUnread = IosFont.body.semibold.pitch((17 * 1.193f).sp)
 private val RowSubtitle = IosFont.subheadline.pitch((15 * 1.193f).sp)
 
 @Composable
-fun ThreadRow(thread: ChatThread, project: String? = null, favoritePending: Boolean? = null) {
+fun ThreadRow(thread: ChatThread, project: String? = null, favoritePending: Boolean? = null, unread: Boolean = false) {
+    // A reply waiting under New Replies: its title bolder, a dot at the end.
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { ThreadRowText(thread, project, favoritePending, unread) }
+        if (unread) {
+            Spacer(Modifier.width(12.dp))
+            val label = me.yetone.alma.support.L10n.tr("Unread")
+            Box(Modifier.size(9.dp).clip(CircleShape).background(Theme.accent).semantics { contentDescription = label })
+        }
+    }
+}
+
+@Composable
+private fun ThreadRowText(thread: ChatThread, project: String?, favoritePending: Boolean?, unread: Boolean) {
     // iOS (equal-size shots): a 63.3pt row whatever the script, the subtitle's ink 24pt
     // under the title's. The lines are pitched, not trimmed: a trimmed line takes the
     // fallback font's height, so a Chinese title made its row 1.7pt taller than "New chat".
@@ -924,7 +1047,7 @@ fun ThreadRow(thread: ChatThread, project: String? = null, favoritePending: Bool
                 favoritePending == true -> Sym("star", IosFont.caption2, Sys.orange)
                 favoritePending == null && thread.isFavorited -> Sym("star.fill", IosFont.caption2, Sys.orange)
             }
-            T(thread.displayTitle, RowTitle, Theme.Text.primary, maxLines = 1)
+            T(thread.displayTitle, if (unread) RowTitleUnread else RowTitle, Theme.Text.primary, maxLines = 1)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             val secondary = Sys.secondaryLabel
@@ -1209,9 +1332,22 @@ private fun androidx.compose.foundation.layout.BoxScope.AlmaFigure(slot: AlmaSlo
  * search, Esc, its button, or when a chat is picked. Port of iOS ListSearch.
  */
 @Composable
-private fun ListSearchBar(query: String, onChange: (String) -> Unit, openPage: String?, onFocus: (Boolean) -> Unit, modifier: Modifier, trailing: (@Composable () -> Unit)? = null) {
+private fun ListSearchBar(
+    query: String, onChange: (String) -> Unit, openPage: String?, onFocus: (Boolean) -> Unit, modifier: Modifier,
+    /** Ctrl+F asked for the field; taken once it has focus. */
+    focusPending: Boolean = false, onFocusTaken: () -> Unit = {},
+    trailing: (@Composable () -> Unit)? = null,
+) {
     var focused by remember { mutableStateOf(false) }
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    val requester = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(focusPending) {
+        if (!focusPending) return@LaunchedEffect
+        // A page that was just swapped in lays out first.
+        androidx.compose.runtime.withFrameNanos { }
+        runCatching { requester.requestFocus() }
+        onFocusTaken()
+    }
     LaunchedEffect(openPage) { if (focused) focus.clearFocus() }
     val inset = iosBottomInset
     val sink by androidx.compose.animation.core.animateDpAsState(
@@ -1224,7 +1360,7 @@ private fun ListSearchBar(query: String, onChange: (String) -> Unit, openPage: S
             .padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SearchField(query, onChange, hidesKeyboard = true, onFocus = { focused = it; onFocus(it) }, modifier = Modifier.weight(1f))
+        SearchField(query, onChange, hidesKeyboard = true, onFocus = { focused = it; onFocus(it) }, modifier = Modifier.weight(1f), focusRequester = requester)
         // While typing the field's own button (hide the keyboard) stands there.
         if (trailing != null && !focused) {
             Spacer(Modifier.width(8.dp))

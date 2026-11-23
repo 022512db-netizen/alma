@@ -115,8 +115,14 @@ class AppModel {
 
     var pendingPairingLink by mutableStateOf<PairingLink?>(null)
 
-    /** The conversation on screen; its notifications stay silent. */
+    /** The conversation on screen; its notifications stay silent, and
+     *  opening it reads its new reply. */
     var visibleThread: ThreadModel? = null
+        set(v) { field = v; v?.threadId?.let { newReplies.markSeen(it) } }
+    /** Replies that ended while their chat was closed (New Replies). */
+    val newReplies = me.yetone.alma.threads.NewReplies({ pairing?.id }, { threads.mapTo(HashSet()) { it.id } })
+    /** A hardware-keyboard command for the chat list (KeyCommands.kt). */
+    var keyRequest by mutableStateOf<KeyRequest?>(null)
     var requestedThreadId by mutableStateOf<String?>(null)
     /** The request opens its page over the one showing (Back returns
      *  there), rather than making it the only page. */
@@ -319,6 +325,7 @@ class AppModel {
         threadsLoaded = false
         models = emptyList()
         generatingIds = emptySet()
+        newReplies.reset()
         personalRuns.reset()
         requestedThreadId = null
         requestedPush = false
@@ -444,6 +451,7 @@ class AppModel {
             this.workspaces = w.await() ?: this.workspaces
             this.threadLabels = l.await() ?: this.threadLabels
             threadsLoaded = true
+            newReplies.load()
             if (selectedModel == null || models.none { it.id == selectedModel }) {
                 updateSelectedModel(settings.defaultModel ?: models.firstOrNull()?.id)
             }
@@ -579,6 +587,16 @@ class AppModel {
     suspend fun refreshWorkspaces() {
         val api = api ?: return
         runCatching { api.workspaces() }.getOrNull()?.let { workspaces = it }
+    }
+
+    /** Tests and screenshots: a loaded chat list with no computer behind it
+     *  (iOS devSeedThreads / devSeedUnseen). */
+    fun devSeedThreads(threads: List<ChatThread>, workspaces: List<Workspace>, unseen: Map<String, java.time.Instant> = emptyMap()) {
+        this.threads = threads.sortedByDescending { it.updatedAt }
+        this.workspaces = workspaces
+        threadsLoaded = true
+        status = ConnectionStatus.Online
+        newReplies.devSeed(unseen)
     }
 
     // Project order
@@ -847,6 +865,7 @@ class AppModel {
             }
             "sync_disconnected" -> {
                 Log.app.info("sync_disconnected")
+                newReplies.disconnected()
                 val now = android.os.SystemClock.elapsedRealtime()
                 if (linkDownAt == null) linkDownAt = now
                 if (status == ConnectionStatus.Online) {
@@ -865,7 +884,9 @@ class AppModel {
                 }
             }
             "generating_snapshot" -> {
-                generatingIds = e.data["ids"]?.array?.mapNotNull { it.string }?.toSet() ?: emptySet()
+                val next = e.data["ids"]?.array?.mapNotNull { it.string }?.toSet() ?: emptySet()
+                newReplies.snapshot(generatingIds, next, visibleThread?.threadId)
+                generatingIds = next
                 threads = threads.map { it.copy(isGenerating = it.id in generatingIds) }
                 for (m in openThreadModels()) m.applyGeneratingSnapshot(e.data)
             }
@@ -874,6 +895,7 @@ class AppModel {
                 if (id != null) {
                     val on = e.data["isGenerating"]?.bool ?: false
                     PushCenter.noteGenerating(this, id, id in generatingIds, on, e.data["reason"]?.string)
+                    if (!on) newReplies.generatingOff(id, id in generatingIds, visibleThread?.threadId)
                     generatingIds = if (on) generatingIds + id else generatingIds - id
                     patchThread(id) { it.copy(isGenerating = on) }
                 }

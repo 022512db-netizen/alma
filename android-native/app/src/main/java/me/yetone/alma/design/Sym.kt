@@ -133,6 +133,9 @@ fun symbol(name: String): ImageVector = when (name) {
     "bubble.left" -> SymIcons.MessageCircle
     "bubble.left.fill" -> SymIcons.MessageCircleFill
     "bubble.left.and.bubble.right", "bubble.left.and.text.bubble.right" -> SymIcons.MessagesSquare
+    "bubble.left.and.text.bubble.right.fill" -> SymIcons.MessagesSquareFill
+    "checkmark.message" -> SymIcons.MessageSquareCheck
+    "ellipsis.bubble" -> SymIcons.MessageCircleMore
     "at" -> SymIcons.AtSign
     "display.2" -> SymIcons.Monitors
     "display" -> SymIcons.Display

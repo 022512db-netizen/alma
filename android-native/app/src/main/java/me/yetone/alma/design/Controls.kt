@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -90,6 +91,8 @@ fun SearchField(
      *  keyboard (the query stays), and Esc does too. */
     hidesKeyboard: Boolean = false,
     onFocus: (Boolean) -> Unit = {},
+    /** To focus the field from elsewhere (Ctrl+F). */
+    focusRequester: androidx.compose.ui.focus.FocusRequester? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
@@ -106,6 +109,7 @@ fun SearchField(
                 if (query.isEmpty()) T(prompt, IosFont.body, if (LocalDark.current) Color(0xFFAAACB0) else Color(0xFF727272), maxLines = 1) // glass vibrancy shifts the placeholder (measured both modes)
                 BasicTextField(
                     query, onChange, Modifier.fillMaxWidth()
+                        .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                         .onFocusChanged { focused = it.isFocused; onFocus(it.isFocused) }
                         .onPreviewKeyEvent { e ->
                             if (hidesKeyboard && e.key == androidx.compose.ui.input.key.Key.Escape) { focus.clearFocus(); true } else false

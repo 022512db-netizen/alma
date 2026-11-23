@@ -63,6 +63,12 @@ object Motion {
     val settleSize: FiniteAnimationSpec<IntSize> = iosSpring(0.42, 1.0, IntSize(1, 1))
     /** `.easeOut(duration:)`. */
     fun <T> easeOut(ms: Int): AnimationSpec<T> = tween(ms, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+    /** Entering, leaving, and what the user started: a strong ease-out,
+     *  `.timingCurve(0.23, 1, 0.32, 1)`. */
+    val enter = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+    /** Moving or morphing on screen: a strong ease-in-out,
+     *  `.timingCurve(0.77, 0, 0.175, 1)`. */
+    val move = androidx.compose.animation.core.CubicBezierEasing(0.77f, 0f, 0.175f, 1f)
 }
 
 /** Reduce Motion (Android's "Remove animations"), resolved once per activity. */

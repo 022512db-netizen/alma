@@ -117,6 +117,24 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Ctrl (or Meta) with N, K, F or 1–9 (KeyCommands.kt), when nothing on
+     *  screen took the key first: a terminal or a computer's screen keeps
+     *  its own Ctrl keys. */
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (super.dispatchKeyEvent(event)) return true
+        if (event.action != android.view.KeyEvent.ACTION_DOWN || event.repeatCount != 0 || app.pairing == null) return false
+        val command = KeyCommands.command(event.keyCode, event.isCtrlPressed, event.isMetaPressed, event.isShiftPressed, event.isAltPressed) ?: return false
+        app.keyRequest = KeyRequest(command)
+        return true
+    }
+
+    /** Meta+/ lists them, as holding ⌘ does on an iPad. */
+    override fun onProvideKeyboardShortcuts(data: MutableList<android.view.KeyboardShortcutGroup>, menu: android.view.Menu?, deviceId: Int) {
+        super.onProvideKeyboardShortcuts(data, menu, deviceId)
+        if (app.pairing == null) return
+        data.addAll(KeyCommands.shortcutGroups(app.recentChats, paired = true))
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handle(intent)

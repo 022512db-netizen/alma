@@ -1,0 +1,101 @@
+// New Replies (iOS AppModel "MARK: New Replies"): a reply that ends while
+// its chat is off screen puts the chat under New Replies on the list until
+// it is opened. Kept on the phone, per computer, as `threads.unseen.<pairing>`
+// in the same `id\tseconds` lines iOS keeps its Later list in.
+
+package me.yetone.alma.threads
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import me.yetone.alma.chat.ChatThread
+import me.yetone.alma.support.PairingScoped
+import java.time.Instant
+
+class NewReplies(
+    /** The computer on screen, whose list this is. */
+    private val pairingId: () -> String?,
+    /** Every chat the list knows; an empty set means not loaded yet. */
+    private val known: () -> Set<String>,
+    private val now: () -> Instant = Instant::now,
+) {
+    /** Chat id → when its reply ended. */
+    var unseen by mutableStateOf<Map<String, Instant>>(emptyMap()); private set
+
+    /** Whether the running set was heard since the link came up, so a
+     *  snapshot's missing ids are replies that ended, not a first look. */
+    private var generatingCurrent = false
+
+    private val key get() = PairingScoped.key(KEY, pairingId())
+
+    fun load() {
+        val ids = known()
+        unseen = decode(PairingScoped.store.get(key) ?: "").filterKeys { ids.isEmpty() || it in ids }
+    }
+
+    /** A reply ended; unless its chat is on screen, it waits under New Replies. */
+    fun noteEnded(id: String, visibleId: String?) {
+        if (visibleId == id) return
+        if (unseen.isEmpty()) load()
+        unseen = unseen + (id to now())
+        save()
+    }
+
+    fun markSeen(id: String) {
+        if (id !in unseen) return
+        unseen = unseen - id
+        save()
+    }
+
+    /** Another computer is on screen: its list loads after bootstrap. */
+    fun reset() {
+        unseen = emptyMap()
+        generatingCurrent = false
+    }
+
+    /** `generating_snapshot`: what stopped running since the last one ended. */
+    fun snapshot(before: Set<String>, next: Set<String>, visibleId: String?) {
+        if (generatingCurrent) for (id in before - next) noteEnded(id, visibleId)
+        generatingCurrent = true
+    }
+
+    /** `thread_generating` off for a chat that was running. */
+    fun generatingOff(id: String, wasRunning: Boolean, visibleId: String?) {
+        if (wasRunning) noteEnded(id, visibleId)
+    }
+
+    /** `sync_disconnected`: what ran meanwhile is unknown until a snapshot. */
+    fun disconnected() { generatingCurrent = false }
+
+    /** Screenshots: a list as it would be, not kept. */
+    fun devSeed(m: Map<String, Instant>) { unseen = m }
+
+    private fun save() = PairingScoped.store.set(key, encode(unseen))
+
+    companion object {
+        const val KEY = "threads.unseen"
+
+        fun decode(raw: String): Map<String, Instant> = buildMap {
+            for (line in raw.split('\n')) {
+                val f = line.split('\t')
+                val s = f.getOrNull(1)?.toDoubleOrNull()
+                if (f.size == 2 && f[0].isNotEmpty() && s != null) put(f[0], Instant.ofEpochMilli((s * 1000).toLong()))
+            }
+        }
+
+        fun encode(m: Map<String, Instant>): String =
+            m.entries.sortedBy { it.key }.joinToString("\n") { "${it.key}\t${it.value.epochSecond}" }
+
+        /** Replies that ended while their chat was closed, newest on top;
+         *  none while searching, and none that runs again. */
+        fun section(threads: List<ChatThread>, unseen: Map<String, Instant>, searching: Boolean): List<ChatThread> {
+            if (searching || unseen.isEmpty()) return emptyList()
+            return threads.filter { unseen[it.id] != null && !it.isGenerating }.sortedByDescending { unseen[it.id] }
+        }
+
+        /** The main list leaves a chat to New Replies until it's read or
+         *  runs again; a search still finds it. */
+        fun onMainList(t: ChatThread, unseen: Map<String, Instant>, searching: Boolean): Boolean =
+            searching || unseen[t.id] == null || t.isGenerating
+    }
+}
