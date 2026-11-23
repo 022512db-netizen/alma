@@ -571,7 +571,7 @@ object ClaudeSuggestion {
 
 /** An agent the phone can start in a new tab; the raw value is its command. */
 enum class AgentKind(val raw: String) {
-    Claude("claude"), Codex("codex"), Pi("pi");
+    Claude("claude"), Codex("codex"), Pi("pi"), Amp("amp");
 
     val id: String get() = raw
 
@@ -641,3 +641,7 @@ enum class AgentSort(val raw: String) {
         fun of(raw: String?): AgentSort = entries.firstOrNull { it.raw == raw } ?: Herdr
     }
 }
+            Amp -> "Amp"
+            Amp -> "AgentAmp"
+            Amp -> me.yetone.alma.R.drawable.agent_amp
+            Amp -> me.yetone.alma.R.drawable.agent_amp_menu
