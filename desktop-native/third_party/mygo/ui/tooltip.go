@@ -77,7 +77,11 @@ func tooltipBase(c *context, anchor *node, fn func(tip *node)) (*node, bool) {
 	}
 	var tip *node
 	coreOverlay(c, func() {
-		tip = coreBox(c).Absolute().PassThrough().Role(RoleTooltip)
+		// alma patch: what the tip holds lets the pointer through too, as a
+		// browser's title tip. Scrolling a list brings a row's tip under the
+		// pointer, the gesture holding the row's hover; the tip's text took
+		// the wheel then, which reached no scroller, and the list stopped.
+		tip = coreBox(c).Absolute().PassThrough().IgnoreInput(true).Role(RoleTooltip)
 		fn(tip)
 		if tip.attach == 0 {
 			tip.AttachTo(anchor, AnchorTop, AnchorBottom)

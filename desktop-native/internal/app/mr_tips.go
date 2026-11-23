@@ -80,7 +80,7 @@ func mrTipBase(c *ui.Context, anchor ui.Element, id string, ox, oy, dx, dy float
 		return
 	}
 	ui.Overlay(c, func() {
-		g := ui.Box(c.Key(fmt.Sprintf("mrtip:%s#%d", id, st.n))).Absolute().PassThrough()
+		g := ui.Box(c.Key(fmt.Sprintf("mrtip:%s#%d", id, st.n))).Absolute().PassThrough().IgnoreInput(true) // as ui.TooltipBase's tip: the wheel goes through
 		if start {
 			g.Jump(mrTipKey{}, st.v)
 		}
