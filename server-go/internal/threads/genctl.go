@@ -44,6 +44,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/genreg"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/turnprep"
 	"github.com/yetone/alma/server-go/internal/wshub"
 )
 
@@ -558,6 +559,8 @@ func (s *Service) onBridgeDown() {
 	}
 	s.failAborts() // lifecycle endgame F2: no answer will come
 	s.failCalls()  // lifecycle endgame F4
+	// G7: a Node that comes back has empty wire-ratio and thrash maps.
+	turnprep.ForgetWireStates()
 	for _, turnID := range s.ctl.Gen.Reset() {
 		log.Printf("[genctl] bridge down: go turn %s stopped", turnID)
 		s.ctl.Runner.Abort(turnID)

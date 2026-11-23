@@ -298,6 +298,7 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 		thread = res.Thread
 	}
 	presend, presendWhy := s.turnPresendInputs(ctx, db, threadID, str("model"), thread, compact) // G7 step 4.2h
+	modelWire := turnModelWireInputs(ctx, db, str("model"))                                          // G7 4.3 step 3 part 2
 	s.prepReqs.Update(id, func(q *turnprep.Request) {
 		q.ThreadID = threadID
 		if err != nil {
@@ -316,7 +317,29 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 		q.Attempt, q.AttemptWhy = attempt, attemptWhy
 		q.Presend, q.PresendWhy = presend, presendWhy
 		q.RetryKnown = true
+		q.Source = str("source")
+		q.ModelWire = modelWire
 	})
+}
+
+// turnModelWireInputs is group 6's inputs (turnprep/lifecycle.go): the
+// turn's model string and its database provider row.
+func turnModelWireInputs(ctx context.Context, db *sql.DB, model string) *turnprep.ModelWireInputs {
+	in := &turnprep.ModelWireInputs{Model: model}
+	pid, _, ok := embeddings.ParseModelString(model)
+	if !ok || strings.HasPrefix(pid, "plugin:") {
+		return in
+	}
+	row, err := providers.ByID(ctx, db, pid)
+	switch {
+	case err != nil:
+		in.RowWhy = "provider row: " + err.Error()
+	case row == nil:
+		in.RowWhy = "no provider row"
+	default:
+		in.Row = row
+	}
+	return in
 }
 
 // nodeGetenv is process.env of the Node child (the last entry wins, as in

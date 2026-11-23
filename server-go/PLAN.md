@@ -18055,8 +18055,13 @@ assessed, and 5 to 8 come in later parts.
      (`runPresend`).
    - Otherwise the value is the row's metadata.wireTokenRatio when it is
      greater than 1, and 1 otherwise.
-   - Go's copy starts empty when Go restarts and Node doesn't. That case
-     shows up as a mismatch, and Node's value is kept.
+   - Go's copy starts empty when Go restarts and Node doesn't. Since
+     part 2, the first compare of a thread Go has no entry for seeds
+     Go's copy from Node's ratio and phase (`seedWireState`, logged
+     "seeded from Node") instead of logging a mismatch; later compares
+     are strict. When Node's bridge drops, Go forgets its copy
+     (`ForgetWireStates` in onBridgeDown), as a restarted Node has
+     empty maps.
 3. **PRESEND_LEFTOVERS (part 1, built).** This covers `decide.thrash`
    (the same copy of compactionThrashState) and the `summary` block, which
    is goPresendSpec: publicProviderConfig of the database row plus the
@@ -18074,7 +18079,15 @@ assessed, and 5 to 8 come in later parts.
 
    Porting them means porting those owners first, so they are left for a
    later part.
-5. **Lifecycle (the step 3 core).** These fields go with Go driving
+5. **Lifecycle (the step 3 core; part 2 built the knowable half,
+   `ALMA_NODE_GEN_LIFECYCLE`).** Part 2 (`turnprep/lifecycle.go`) builds
+   threadId, bgResume (the history section's source) and the begin's
+   protocol flags (touchPush, lazyContexts, genFrames, genDelete,
+   finishPush, rowPush, retryPush: Node's one begin call site sets each
+   for every Go turn). messageStorageId was already checkBeginStream's.
+   The ids and clocks Node's begin mints (turnId, savedUserMessageId,
+   turnStartedAtMs, generationRequestedAtMs) and the workspace that
+   AutoWorktree sets up stay borrowed (logged). These fields go with Go driving
    turn_run without Node's begin:
    - turnId, savedUserMessageId, messageStorageId and bgResume/retry;
    - workspace path/host and touch/gen/finish/row/retry pushes;
@@ -18083,7 +18096,16 @@ assessed, and 5 to 8 come in later parts.
    - turnStartedAtMs and generationRequestedAtMs.
 
    This needs the registry half of 4.3 step 2.
-6. **Model and provider wire.** This covers:
+6. **Model and provider wire (part 2 built the first fields,
+   `ALMA_NODE_GEN_MODEL_WIRE`).** Part 2 builds providerId/modelId
+   (parseModelString of the turn's model), provider (publicProviderConfig
+   of the database row, read into TurnProvider), effectiveProviderType
+   (kimi-coding-plan → anthropic), hasCalledOtherToolsInSession (always
+   false) and disableParallelToolCalls (false off openrouter). Borrowed
+   and logged: opencode-go's effectiveProviderType (the model list's API
+   format) and openrouter's disableParallelToolCalls (the reasoning
+   gate). Plugin and ACP turns, an unprefixed model and a missing row
+   are not built. The group covers:
    - providerId/modelId/provider and effectiveProviderType;
    - systemPrompt (when the tail is Node's) and modelMessages/providerOptions;
    - uiMessagesForCompaction and turnVisionInput;
@@ -18150,9 +18172,36 @@ What is not done yet, and why:
   composed byte for byte. That is still a multi-thousand-line port, so
   `ALMA_GO_TURN_ENTRY_CLAIM` stays off by default and claimed turns still
   go through Node's begin.
-- **Restarts.** Go's wire-ratio copy is in memory, as Node's is. When Go
-  restarts and Node doesn't, the first turn per thread shows up as a
-  mismatch and keeps Node's value.
+- **Restarts.** Fixed in part 2: see group 2 (seeded from Node on the
+  first compare, forgotten when Node's bridge drops).
+
+Part 2 results (Node a01b5af4c = origin/main after the flake fix; wide
+set on mac2, mockllm). The goldens are byte-identical in every Go mode;
+node goldens twice are identical and unchanged (MobileRelayLink fails on
+mac2: tailnet, environmental).
+
+| mode | pass | fail | DISAGREES | vanish | mismatch |
+| --- | --- | --- | --- | --- | --- |
+| go ×3 | 100 each | 0 | 0 | 0 | 0 |
+| go-proxy | 99 (+1 skip) | 0 | 0 | 0 | 0 |
+| kill (LIFECYCLE + MODEL_WIRE + WIRE_RATIO) | 100 | 0 | 0 | 0 | 0 |
+| OWNER | 100 | 0 | 0 | 0 | 0 |
+| claim ×2 | 100 each | 0 | 0 | 0 | 0 |
+
+- **Agreement per go run.** lifecycle agrees about 377 times, model wire
+  about 375 (2 plugin turns not built). kill mode: both parts not built
+  on all 377. Nothing was seeded (no Go-only restart in the set).
+- **Sabotage, reverted.** Inverting bgResume and setting
+  hasCalledOtherToolsInSession gave 305 lifecycle and 303 model wire
+  mismatches on a 55-test subset.
+- **The claim flake is fixed** (pushed alone first): the contract hold
+  sat on the client's read goroutine, so a stop sent during the held
+  send reached Node after its prepare began the turn. The hold now
+  waits in Node's goUserSave (`holdMs` in the entered envelope,
+  contract tests only); 12/12 claim loops of B28+B29 and both claim
+  runs above are green.
+- vet (with `-tags contract`) and `-race` on threads, turnprep and
+  server are clean; vitest 158 pass; tsc 146 (baseline).
 
 ## G13: channel transports in Go (2026-11-22, Node 3afa4c380)
 

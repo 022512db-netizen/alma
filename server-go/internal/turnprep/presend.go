@@ -94,6 +94,12 @@ func buildPresend(q *Request, p *nodebridge.TurnPrepareResponse, node *jsonx.Obj
 		}
 		borrows = append(borrows, presendBorrow{"decide." + k, why})
 	}
+	// A Go-only restart left Go's copy empty while Node kept its own:
+	// the first compare of a thread seeds Go's from Node's (logged).
+	if !genKilled("ALMA_NODE_GEN_WIRE_RATIO") && q.Presend.WireWhy == "" && !genKilled("ALMA_NODE_GEN_PRESEND_LEFTOVERS") &&
+		seedWireState(q.ThreadID, q.Presend.StoredWireRatio, nd.Val("wireRatio"), nd.Val("thrash")) {
+		log.Printf("[GoPrepare] thread %s: wire ratio and thrash seeded from Node (Go's copy had no entry: a Go-only restart)", q.ThreadID)
+	}
 	switch {
 	case genKilled("ALMA_NODE_GEN_WIRE_RATIO"):
 		borrow("wireRatio", "ALMA_NODE_GEN_WIRE_RATIO")

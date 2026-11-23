@@ -102,10 +102,42 @@ func ThrashFor(threadID string) any {
 }
 
 // resetWireStates is for tests.
-func resetWireStates() {
+func resetWireStates() { ForgetWireStates() }
+
+// ForgetWireStates drops Go's copy when Node's bridge goes down: a Node
+// that comes back has empty maps, so Go's copy would be stale.
+func ForgetWireStates() {
 	wireStates.Lock()
 	wireStates.m = map[string]wireState{}
 	wireStates.Unlock()
+}
+
+// seedWireState fills Go's copy for a thread it has no entry for from
+// Node's (ratio, thrash) when they differ from what an empty copy gives:
+// after a Go-only restart Node still holds the ratios and phases of the
+// turns before it, which Go's memory-only copy lost. It reports whether
+// it seeded; a thread Go already has an entry for is never seeded, so
+// from the second compare on Go's copy is checked strictly.
+func seedWireState(threadID string, stored, nodeRatio, nodeThrash any) bool {
+	wireStates.Lock()
+	defer wireStates.Unlock()
+	if _, ok := wireStates.m[threadID]; ok || threadID == "" {
+		return false
+	}
+	var s wireState
+	seeded := false
+	empty := 1.0
+	if f, ok := stored.(float64); ok && f > 1 {
+		empty = f
+	}
+	if f, ok := nodeRatio.(float64); ok && f != empty {
+		s.ratio, s.hasRatio, seeded = f, true, true
+	}
+	if nodeThrash == "suspended" {
+		s.suspended, seeded = true, true
+	}
+	wireStates.m[threadID] = s
+	return seeded
 }
 
 // StoredWireRatio is a thread row's metadata.wireTokenRatio (nil when none).

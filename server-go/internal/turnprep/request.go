@@ -97,6 +97,10 @@ type Request struct {
 	UIMessageID string
 	TraceByGo   bool
 	RetryKnown  bool
+	// G7 4.3 step 3 part 2 (lifecycle.go): the send's source (the history
+	// section's) and the model/provider group's inputs.
+	Source    string
+	ModelWire *ModelWireInputs
 
 	at time.Time
 }
@@ -209,6 +213,7 @@ func Check(q *Request, p *nodebridge.TurnPrepareResponse) []Outcome {
 		outs = append(outs, o)
 	}
 	outs = append(outs, checkBeginStream(q, p))
+	outs = append(outs, checkLifecycle(q, p), checkModelWire(q, p)) // 4.3 step 3 part 2
 	for _, o := range outs {
 		o.log(p.ThreadID)
 	}

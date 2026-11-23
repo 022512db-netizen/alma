@@ -145,3 +145,33 @@ func TestCheckOverhead(t *testing.T) {
 	}
 	_ = jsonx.NewObject
 }
+
+// A Go-only restart: Node holds a ratio and a phase Go's empty copy does
+// not; the first compare seeds Go's, later ones are strict.
+func TestSeedWireState(t *testing.T) {
+	resetWireStates()
+	defer resetWireStates()
+	if seedWireState("t", 1.5, 1.5, nil) {
+		t.Fatal("Node's value is the stored fallback: nothing to seed")
+	}
+	if seedWireState("t", nil, 2.0, "suspended") {
+		t.Fatal("seeded a thread Go has an entry for")
+	}
+	if got := WireRatioFor("t", 1.5); got != 1.5 {
+		t.Fatalf("unseeded thread ratio %v", got)
+	}
+	if !seedWireState("u", 1.2, 1.37, "suspended") {
+		t.Fatal("not seeded")
+	}
+	if got, ph := WireRatioFor("u", 1.2), ThrashFor("u"); got != 1.37 || ph != "suspended" {
+		t.Fatalf("seeded copy %v %v", got, ph)
+	}
+	RecordPresendState("v", 1.1, true, "keep")
+	if seedWireState("v", nil, 3.0, nil) || WireRatioFor("v", nil) != 1.1 {
+		t.Fatal("a recorded thread was seeded")
+	}
+	ForgetWireStates()
+	if WireRatioFor("u", nil) != 1 || ThrashFor("u") != nil {
+		t.Fatal("bridge down kept Go's copy")
+	}
+}
