@@ -151,6 +151,23 @@ try {
         });
         step('view_size lays the tab out at 390x700; a drag scrolls it both ways');
 
+        // A swipe is a burst of small scrolls (one per touch move): all of
+        // it lands, promptly, and the phone sees the page where it went.
+        const before = await tabPage.evaluate(() => scrollY);
+        const framesBefore = msgs.filter(m => m.type === 'frame').length;
+        const burstAt = Date.now();
+        for (let i = 0; i < 60; i++) {
+            send({ type: 'scroll', x: 100, y: 300 + i, dx: 0, dy: 10 });
+            await new Promise(r => setTimeout(r, 8));
+        }
+        await waitFor(
+            'the whole swipe scrolled',
+            async () => (await tabPage.evaluate(() => scrollY)) >= before + 600,
+            5000
+        );
+        await waitFor('a frame after the swipe', () => msgs.filter(m => m.type === 'frame').length > framesBefore, 3000);
+        step(`a 60-move swipe scrolled 600px in ${Date.now() - burstAt}ms and a new frame followed`);
+
         if (shot) {
             const last = [...msgs].reverse().find(m => m.type === 'frame');
             writeFileSync(shot, Buffer.from(last.data, 'base64'));
