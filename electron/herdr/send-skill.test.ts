@@ -1,0 +1,33 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { describe, expect, it } from 'vitest';
+import { agentSkillDirs, installSendSkill, SEND_SKILL, SEND_SKILL_NAME } from './send-skill';
+
+describe('send skill', () => {
+    const home = () => fs.mkdtempSync(path.join(os.tmpdir(), 'send-skill-'));
+
+    it('goes to the skills folder of each agent installed', () => {
+        const h = home();
+        fs.mkdirSync(path.join(h, '.claude'));
+        fs.mkdirSync(path.join(h, '.codex'));
+        expect(agentSkillDirs(h, {})).toEqual([path.join(h, '.claude', 'skills'), path.join(h, '.codex', 'skills')]);
+    });
+
+    it('is written, kept up to date, and left alone once the user changed it', () => {
+        const h = home();
+        fs.mkdirSync(path.join(h, '.claude'));
+        const dirs = agentSkillDirs(h, {});
+        const file = path.join(h, '.claude', 'skills', SEND_SKILL_NAME, 'SKILL.md');
+        expect(installSendSkill(dirs)).toEqual([file]);
+        expect(fs.readFileSync(file, 'utf8')).toBe(SEND_SKILL);
+        expect(installSendSkill(dirs)).toEqual([]);
+
+        fs.writeFileSync(file, SEND_SKILL.replace('optional caption', 'old'));
+        expect(installSendSkill(dirs)).toEqual([file]);
+
+        fs.writeFileSync(file, '---\nname: alma-send-file\n---\nmine');
+        expect(installSendSkill(dirs)).toEqual([]);
+        expect(fs.readFileSync(file, 'utf8')).toContain('mine');
+    });
+});

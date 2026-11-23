@@ -43,7 +43,7 @@ import { HerdrScreenStream } from './screen';
 import { launchUrl, openableUrl, openUrlHere } from './open-url';
 import { forgetOpened, markOpened, readOpened } from './opened';
 import { listWorkspaces, sendTask, taskLine, type TaskAgent } from './task';
-import { removeSendSkill, withSendHint } from './send-hint';
+import { installSendSkill } from './send-skill';
 import {
     HerdrTaskWatches,
     SETTLE_MS,
@@ -552,10 +552,6 @@ class HerdrService {
      */
     call(method: string, params: unknown, timeoutMs = 10_000): Promise<unknown> {
         const { backend, ...p } = (params ?? {}) as Record<string, unknown>;
-        // send-hint.ts: the agent learns `alma send file` from its command line.
-        if (method === 'agent.start' && typeof p.kind === 'string') {
-            p.args = withSendHint(p.kind, Array.isArray(p.args) ? p.args.map(String) : []);
-        }
         if (this.core) {
             const on = this.hub.backends();
             const toCore =
@@ -1321,8 +1317,8 @@ export function defaultAgentOf(options: Pick<HerdrOptions, 'defaultAgent'>): Tas
 export function registerHerdrRoutes(app: Application, options: HerdrOptions): void {
     const svc = (service = new HerdrService(options));
     serviceOptions = options;
-    // send-hint.ts: 0.4.997 wrote a skill into the agents' folders; take it back.
-    setTimeout(() => removeSendSkill(), 0);
+    // send-skill.ts: agents in herdr panes learn `alma send file`.
+    setTimeout(() => installSendSkill(), 0);
     const prs = new HerdrPRs();
     // Workspaces `alma herdr new` opened itself (Go's task route adds to it too).
     const openedFile = path.join(options.dataDir, 'opened-workspaces.json');
@@ -1881,7 +1877,12 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         if (!pane || !name || typeof b.data !== 'string') return fail(400, 'bad_request', 'expected {pane, name, data: base64}');
         if (!svc.hasPane(pane)) return fail(404, 'pane_not_found', `pane ${pane} is not open`);
         const single = b.upload === undefined;
-        const part = appendUploadPart(options.dataDir, single ? `put-${crypto.randomBytes(8).toString('hex')}` : b.upload, single ? 0 : Number(b.offset), Buffer.from(b.data, 'base64'));
+        const part = appendUploadPart(
+            options.dataDir,
+            single ? `put-${crypto.randomBytes(8).toString('hex')}` : b.upload,
+            single ? 0 : Number(b.offset),
+            Buffer.from(b.data, 'base64')
+        );
         if ('error' in part) return fail(part.status, 'bad_part', part.error);
         if (!single && b.done !== true) return res.json({ received: part.size });
         const r = await placePut({

@@ -387,16 +387,14 @@ class SkillsManager {
                     }
                 }
                 if (!isDir) continue;
+                // herdr/send-skill.ts: written for the agents in herdr panes; Alma's own is send-file.
+                if (entry.name === 'alma-send-file') continue;
                 const skillMdPath = path.join(skillDir, 'SKILL.md');
 
                 try {
                     await fsp.access(skillMdPath);
                 } catch {
-                    if (
-                        depth < SkillsManager.SKILL_GROUP_DEPTH &&
-                        !entry.name.startsWith('.') &&
-                        entry.name !== 'node_modules'
-                    ) {
+                    if (depth < SkillsManager.SKILL_GROUP_DEPTH && !entry.name.startsWith('.') && entry.name !== 'node_modules') {
                         skills.push(...(await this.scanSkillsDirectory(skillDir, source, depth + 1)));
                     }
                     continue;
