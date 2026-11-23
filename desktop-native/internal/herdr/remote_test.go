@@ -34,6 +34,7 @@ type rmtFake struct {
 	sessions int
 	conns    []*websocket.Conn
 	old      bool // answers /api/herdr/info like an Alma before herdr
+	lanDelay time.Duration
 }
 
 // kill drops every tunnel to the host, as a restart or a dead network does.
@@ -105,8 +106,16 @@ func (f *rmtFake) serve(w http.ResponseWriter, r *http.Request) {
 			switch {
 			case path == "/__alma_lan__":
 				f.mu.Lock()
-				lan := f.lan
+				lan, delay := f.lan, f.lanDelay
 				f.mu.Unlock()
+				if delay > 0 {
+					go func() {
+						time.Sleep(delay)
+						send(rmtFrame{"t": "hres", "id": id, "status": 404, "headers": map[string]any{}})
+						send(rmtFrame{"t": "hend", "id": id})
+					}()
+					continue
+				}
 				if lan == "" {
 					send(rmtFrame{"t": "hres", "id": id, "status": 404, "headers": map[string]any{}})
 				} else {
@@ -877,5 +886,42 @@ func TestRemoteClientReportsHandshakeRTT(t *testing.T) {
 	m.mu.Unlock()
 	if rtt <= 0 {
 		t.Fatal("no relay round trip recorded")
+	}
+}
+
+// A heartbeat whose answer is stuck behind a long reply keeps the tunnel
+// while the host's frames are still arriving; a silent host still loses it.
+func TestRemoteHeartbeatWaitsBehindBusyTunnel(t *testing.T) {
+	rmtShorten(t)
+	code := strings.Repeat("h", 43)
+	relay := newRmtFake(t, code)
+	const id = "00112233445566ff"
+	m := rmtHostsFor(t, relay, id, false, func(RemoteLan, time.Duration) string { return "" })
+	if err := m.Connect(id); err != nil {
+		t.Fatal(err)
+	}
+	rmtWaitStatus(t, m, id, func(s TunnelStatus) bool { return s.State == TunnelReady })
+	tun := m.tunnels[id]
+	relay.mu.Lock()
+	relay.lanDelay = 2 * time.Second
+	relay.mu.Unlock()
+
+	res, err := tun.Fetch(context.Background(), "GET", "/api/herdr/stream", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tun.mu.Lock()
+	epoch, c := tun.epoch, tun.client
+	tun.mu.Unlock()
+	tun.heartbeat(epoch, 300*time.Millisecond)
+	if tun.live(epoch) != c || c.State() != RemoteReady {
+		t.Fatal("closed a tunnel whose host was still sending")
+	}
+	res.Body.Close()
+	time.Sleep(100 * time.Millisecond)
+
+	tun.heartbeat(epoch, 300*time.Millisecond)
+	if c.State() == RemoteReady {
+		t.Fatal("kept a tunnel whose host went silent")
 	}
 }

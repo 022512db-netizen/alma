@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -58,6 +59,9 @@ type RemoteClient struct {
 	socks   map[string]*RemoteSocket
 
 	wsem chan struct{}
+
+	// heard is when the last frame from the host arrived (UnixNano).
+	heard atomic.Int64
 }
 
 // NewRemoteClient returns a closed client; Connect dials it.
@@ -99,6 +103,12 @@ func (c *RemoteClient) emit(state, err string) {
 	if c.opt.OnState != nil {
 		c.opt.OnState(state, err)
 	}
+}
+
+// HeardSince is true when a frame from the host arrived at or after t:
+// the host is alive even if one request through it has not come back yet.
+func (c *RemoteClient) HeardSince(t time.Time) bool {
+	return c.heard.Load() >= t.UnixNano()
 }
 
 // Connect dials and handshakes, or waits for the dial under way.
@@ -200,6 +210,7 @@ func (c *RemoteClient) readLoop(conn *websocket.Conn, sess *rmtSession, epoch in
 			conn.CloseNow()
 			return
 		}
+		c.heard.Store(time.Now().UnixNano())
 		c.onFrame(f)
 	}
 }

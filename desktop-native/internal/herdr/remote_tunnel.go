@@ -740,6 +740,14 @@ func (t *RemoteTunnel) heartbeat(epoch int, timeout time.Duration) {
 	if t.live(epoch) != c {
 		return
 	}
+	// The answer can sit behind a long reply on the same tunnel (a big
+	// thread's update to a slow, far link): while the host's frames keep
+	// arriving it is alive, and closing would only make every request on
+	// the tunnel fail while it redials.
+	if c.HeardSince(started) {
+		t.log("heartbeat: answer late, but the host is still sending; keeping the tunnel")
+		return
+	}
 	t.log("heartbeat: host did not answer; closing the tunnel")
 	c.Close()
 }
