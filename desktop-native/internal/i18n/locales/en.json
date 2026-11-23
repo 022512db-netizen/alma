@@ -1463,7 +1463,8 @@
                 "promptPlaceholder": "Prompt sent with the selection, e.g. Explain what this means",
                 "add": "Add button"
             },
-            "hashlineEditLabel": "Hashline edit mode (experimental)"
+            "hashlineEditLabel": "Hashline edit mode (experimental)",
+            "skillModel": { "title": "Skill Model", "desc": "Picks the skills for each message" }
         },
         "ui": {
             "title": "User Interface",

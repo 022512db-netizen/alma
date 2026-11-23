@@ -1461,7 +1461,8 @@
                 "promptPlaceholder": "随选中内容一起发出的提示语，如：解释一下这段是什么意思",
                 "add": "添加按钮"
             },
-            "hashlineEditLabel": "Hashline 编辑模式（实验性）"
+            "hashlineEditLabel": "Hashline 编辑模式（实验性）",
+            "skillModel": { "title": "技能模型", "desc": "为每条消息挑选技能" }
         },
         "ui": {
             "title": "用户界面",

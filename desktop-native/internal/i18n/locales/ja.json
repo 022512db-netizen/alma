@@ -1360,7 +1360,8 @@
                 "promptPlaceholder": "選択内容と一緒に送るプロンプト（例：この部分の意味を説明して）",
                 "add": "ボタンを追加"
             },
-            "hashlineEditLabel": "Hashline 編集モード（実験的）"
+            "hashlineEditLabel": "Hashline 編集モード（実験的）",
+            "skillModel": { "title": "スキルモデル", "desc": "メッセージごとにスキルを選びます" }
         },
         "ui": {
             "title": "ユーザーインターフェース",

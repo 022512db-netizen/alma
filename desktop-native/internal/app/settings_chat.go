@@ -128,6 +128,7 @@ func (a *App) settingsChat(c *ui.Context, p *theme.Palette) {
 		sGroup(c.Key("tools"), p, T("settings.groups.tools", "Tools"), func() {
 			chatSelectRow(c, p, s, "chat.defaultToolSelection", "settings.chat.defaultToolSelection")
 			chatSelectRow(c, p, s, "chat.defaultSkillSelection", "settings.chat.defaultSkillSelection")
+			a.chatSkillModel(c, p)
 		})
 		a.chatSelectionActions(c.Key("selection"), p)
 		a.chatSound(c.Key("sound"), p)
@@ -491,4 +492,22 @@ func (a *App) chatAutoCompact(c *ui.Context, p *theme.Palette) {
 				}
 			})
 		}}))
+}
+
+// chatSkillModel picks the model that chooses a turn's skills (chat.skillModel);
+// empty uses the tool model. Shown while skills are picked automatically.
+func (a *App) chatSkillModel(c *ui.Context, p *theme.Palette) {
+	s := &a.sw
+	if s.str("chat.defaultSkillSelection") != "auto" {
+		return
+	}
+	T := i18n.T
+	st := &s.skillPick
+	st.path = "chat.skillModel"
+	st.placeholder = T("settings.toolModel.useDefault", "Use Default Tool Model")
+	a2Mark(c, p, "settings-chat-skill-model", sRowOf(c.Key("skill-model"), p, sRowSpec{
+		title: T("settings.chat.skillModel.title", "Skill Model"),
+		desc:  T("settings.chat.skillModel.desc", "Picks the skills for each message"),
+		below: func() { a.modelSelector(c, p, st, false) },
+	}))
 }

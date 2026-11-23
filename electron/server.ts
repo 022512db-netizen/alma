@@ -352,7 +352,7 @@ import {
     sanitizeCapabilityOverrides,
     type PluginProviderCapabilityOverrides,
 } from './plugin-provider-capability-overrides';
-import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
+import { getEffectiveToolModel, getMemoryToolModel, getSkillToolModel } from './tool-model';
 import { effectiveContextWindow, isContextWindowError, parseRejectedTokens, recordAcceptance, recordRejection, recordReportedContextWindow } from './contextLimits';
 import { buildEffectiveMessages, planCompactionMarks } from './compaction-view';
 import { memoryAnchorsFromMessages } from './memory-chronology';
@@ -25922,7 +25922,7 @@ ${memoryList}`;
                 preResolvedMemoryToolModel
             );
 
-        const runSkillAnalysis = () =>
+        const runSkillAnalysis = async () =>
             analyzeSkillsForMessage(
                 userTextForAnalysis,
                 skillsForAnalysis,
@@ -25935,7 +25935,9 @@ ${memoryList}`;
                     });
                 },
                 contextMessagesForAnalysis.length > 0 ? contextMessagesForAnalysis : undefined,
-                preResolvedToolModel
+                (await getSkillToolModel()
+                    .then(r => (r.isAutoDetected ? undefined : r.model) ?? undefined)
+                    .catch(() => undefined)) ?? preResolvedToolModel
             );
 
         // Wait for all three analyses to complete in parallel.

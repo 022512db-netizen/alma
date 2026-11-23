@@ -27,5 +27,5 @@ export function currentLlmSession(): string | undefined {
 export function withSessionHeader<H extends Record<string, string | undefined>>(headers: H | undefined, sessionId: string | null | undefined): H | undefined {
     if (!sessionId) return headers;
     if (headers && Object.keys(headers).some(k => k.toLowerCase() === SESSION_ID_HEADER && headers[k])) return headers;
-    return { ...(headers ?? {}), [SESSION_ID_HEADER]: sessionId } as H;
+    return { ...(headers ?? {}), [SESSION_ID_HEADER]: sessionId } as unknown as H;
 }

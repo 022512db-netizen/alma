@@ -135,6 +135,22 @@ export async function getAutoDetectedToolModel(): Promise<string | null> {
 }
 
 /**
+ * The model that picks a turn's skills: chat.skillModel, else the tool model.
+ */
+export async function getSkillToolModel(): Promise<ToolModelResult> {
+    const settings = databaseService.getSettings();
+    if (settings) {
+        try {
+            const model = JSON.parse(settings.settingsData)?.chat?.skillModel;
+            if (typeof model === 'string' && model) return { model, isAutoDetected: false };
+        } catch {
+            // Ignore parse errors
+        }
+    }
+    return getEffectiveToolModel();
+}
+
+/**
  * Get memory-specific tool model (falls back to general tool model)
  */
 export async function getMemoryToolModel(): Promise<ToolModelResult> {
