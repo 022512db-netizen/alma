@@ -154,7 +154,7 @@ func TestLifecyclePart3(t *testing.T) {
 	r := q()
 	r.TurnID, r.SavedUser, r.Workspace = "", &SavedUserInputs{Why: "Node saved the user row (off)"}, &WorkspaceInputs{Why: "no database"}
 	_, borrows := GoLifecycle(r, lifecycleNode(node()))
-	if len(borrows) != 4 {
+	if len(borrows) != 5 {
 		t.Fatalf("borrows %v", borrows)
 	}
 	if o := checkLifecycle(r, node()); !o.Agrees {
@@ -217,5 +217,48 @@ func TestModelWirePart3(t *testing.T) {
 		if o := checkModelWire(q, p); o.Agrees != c.agrees {
 			t.Fatalf("%s: %+v", c.name, o)
 		}
+	}
+}
+
+// G7 part 6: the turn clock Go's entry stamped is Go's (no borrow) when
+// Node's prepare adopted it, a mismatch when it did not; the stream clock
+// is Go's under ALMA_GO_TURN_BEGIN=1.
+func TestCheckLifecycleClocks(t *testing.T) {
+	saved := "row-1"
+	p := lifecycleTurn()
+	p.SavedUserMessageID = &saved
+	p.TurnStartedAtMs = 1700000000123
+	q := &Request{ThreadID: "t", RetryKnown: true, SavedUser: &SavedUserInputs{ID: "row-1", TurnStartedAtMs: 1700000000123}}
+	_, borrows := GoLifecycle(q, lifecycleNode(p))
+	for _, b := range borrows {
+		if b.field == "turnStartedAtMs" {
+			t.Fatalf("stamped clock borrowed: %v", borrows)
+		}
+	}
+	if o := checkLifecycle(q, p); !o.Agrees {
+		t.Fatalf("adopted: %+v", o)
+	}
+	p.TurnStartedAtMs = 1700000000999
+	if o := checkLifecycle(q, p); o.Agrees || !strings.Contains(o.Diff, "turnStartedAtMs") {
+		t.Fatalf("not adopted: %+v", o)
+	}
+	has := func(bs []presendBorrow, f string) bool {
+		for _, b := range bs {
+			if b.field == f {
+				return true
+			}
+		}
+		return false
+	}
+	if _, bs := GoLifecycle(q, lifecycleNode(p)); !has(bs, "generationRequestedAtMs") {
+		t.Fatalf("off: stream clock not borrowed: %v", bs)
+	}
+	t.Setenv("ALMA_GO_TURN_BEGIN", "1")
+	if _, bs := GoLifecycle(q, lifecycleNode(p)); has(bs, "generationRequestedAtMs") {
+		t.Fatalf("on: stream clock borrowed: %v", bs)
+	}
+	t.Setenv("ALMA_NODE_GEN_TURN_BEGIN", "1")
+	if _, bs := GoLifecycle(q, lifecycleNode(p)); !has(bs, "generationRequestedAtMs") {
+		t.Fatalf("killed: stream clock not borrowed: %v", bs)
 	}
 }

@@ -89,6 +89,16 @@ describe('finish state (G7 step 5)', () => {
         expect(agree.systemPrompt).toBe('sys');
     });
 
+    it("adopts Go's own stream clock (goClock) on Node's performance clock", () => {
+        vi.spyOn(console, 'log').mockImplementation(() => {});
+        expect(goFinishStateFromWire({ ...wire, goClock: 'yes' })).toBeNull();
+        const go = goFinishStateFromWire({ ...wire, generationRequestedAt: 1250.5, goClock: true })!;
+        expect(go.goClock).toBe(true);
+        const { agree, mismatch } = compareGoFinishState('t', go, node, 1000);
+        expect(mismatch).toEqual([]);
+        expect(agree.generationRequestedAt).toBe(250.5);
+    });
+
     it('leaves the ui messages to Node when Go cannot tell', () => {
         vi.spyOn(console, 'log').mockImplementation(() => {});
         const { agree, mismatch } = compareGoFinishState('t', { ...goFinishStateFromWire(wire)!, uiMessageIds: null }, { ...node, uiMessagesForCompaction: [{ id: 'u1' }, { id: 's1' }] }, 1000);

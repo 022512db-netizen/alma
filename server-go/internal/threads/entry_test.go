@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -152,5 +153,43 @@ func TestEntryHoldNotOnReadLoop(t *testing.T) {
 		if c.hold == 0 && string(b) != `{"id":"t--user-1","broadcast":false}` {
 			t.Fatalf("no hold: envelope %s", b)
 		}
+	}
+}
+
+// G7 part 6: with ALMA_GO_TURN_BEGIN=1 the entry stamps the turn clock on
+// the save's frame and the envelope (the same value); the kill switch and
+// OWNER/REGISTRY leave it Node's.
+func TestEntryTurnClock(t *testing.T) {
+	var seen any
+	s := &Service{UserSave: func(ctx context.Context, in *jsonx.Object, push func(context.Context, string, any) error, committed func(string, string, string)) *jsonx.Object {
+		seen = in.Val("turnStartedAtMs")
+		out := jsonx.NewObject()
+		out.Set("ok", true)
+		out.Set("id", "t--user-1")
+		return out
+	}}
+	msg := []byte(`{"type":"generate_response","data":{"threadId":"t","userMessage":{"role":"user","parts":[{"type":"text","text":"hi"}]}}}`)
+	cl := claimRef{ID: "c1", ThreadID: "t"}
+	t.Setenv("ALMA_GO_TURN_BEGIN", "1")
+	before := time.Now().UnixMilli()
+	row, why := s.entryUserRow(msg, cl)
+	if row == nil || row.TurnStartedAtMs < before || row.TurnStartedAtMs > time.Now().UnixMilli() || seen != row.TurnStartedAtMs {
+		t.Fatalf("stamped: row %+v (%s), frame %v", row, why, seen)
+	}
+	if b, _ := json.Marshal(row); !strings.Contains(string(b), `"turnStartedAtMs":`) {
+		t.Fatalf("envelope %s", b)
+	}
+	for _, k := range []string{"ALMA_NODE_GEN_TURN_BEGIN", "ALMA_NODE_GEN_OWNER", "ALMA_NODE_GEN_REGISTRY"} {
+		t.Run(k, func(t *testing.T) {
+			t.Setenv(k, "1")
+			seen = nil
+			if row, _ := s.entryUserRow(msg, cl); row == nil || row.TurnStartedAtMs != 0 || seen != nil {
+				t.Fatalf("%s: row %+v, frame %v", k, row, seen)
+			}
+		})
+	}
+	t.Setenv("ALMA_GO_TURN_BEGIN", "")
+	if row, _ := s.entryUserRow(msg, cl); row == nil || row.TurnStartedAtMs != 0 {
+		t.Fatalf("off by default: %+v", row)
 	}
 }

@@ -549,6 +549,9 @@ func (r *Runner) Run(raw json.RawMessage) {
 		}
 		return
 	}
+	if nodebridge.TurnBeginInGo() {
+		stampGenerationRequested(&p, time.Now())
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t := &turn{r: r, p: &p, ctx: ctx, cancel: cancel, storageID: p.MessageStorageID, uiMessageID: p.UIMessageID, thinkingDisabled: p.ThinkingDisabled,
 		modelOutputs: map[string]*provider.ToolResultOutput{}, approvals: map[string]*jsjson.Object{},
@@ -2829,4 +2832,25 @@ func turnHeaders(p *nodebridge.TurnPrepareResponse) map[string]string {
 		h[k] = v
 	}
 	return h
+}
+
+// stampGenerationRequested (G7 part 6, nodebridge.TurnBeginInGo) is Go's
+// own generationRequestedAt: the time-to-first-token base, stamped where
+// the stream starts (Node stamps performance.now() right before its own
+// stream). The finalize window gets it on Node's performance clock (the
+// base finalizeWrite subtracts the window's perfOffsetMs from), and the
+// finish state tells Node to adopt it (GoClock). Without the window's
+// offset Go has no place to put it on Node's clock: Node's stays.
+func stampGenerationRequested(p *nodebridge.TurnPrepareResponse, now time.Time) {
+	fw := p.FinalizeWindow
+	if fw == nil || fw.PerfOffsetMs == nil || fw.GenerationRequestedAt == nil {
+		return
+	}
+	ms := float64(now.UnixMicro()) / 1000
+	g := ms - *fw.PerfOffsetMs
+	w := *fw
+	w.GenerationRequestedAt = &g
+	p.FinalizeWindow = &w
+	p.GenerationRequestedAtMs = ms
+	p.GoClock = true
 }

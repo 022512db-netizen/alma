@@ -98,3 +98,22 @@ func TestStoredReasoningLevels(t *testing.T) {
 		t.Fatalf("c: %v", l)
 	}
 }
+
+// G7 part 6: the turn clock Go's entry stamped is read by the send's first
+// turn_prompt only (a retry attempt's prompt has Node's own stamp).
+func TestSavedUsersTurnClock(t *testing.T) {
+	var s Server
+	in := jsonx.NewObject()
+	in.Set("threadId", "t")
+	in.Set("turnStartedAtMs", int64(1700000000123))
+	ok := jsonx.NewObject()
+	ok.Set("ok", true)
+	ok.Set("id", "row-1")
+	s.savedUsers.put(in, ok)
+	if su := s.turnSavedUser("t", true, "", "app"); su.ID != "row-1" || su.TurnStartedAtMs != 1700000000123 {
+		t.Fatalf("first prompt: %+v", su)
+	}
+	if su := s.turnSavedUser("t", true, "", "app"); su.ID != "row-1" || su.TurnStartedAtMs != 0 {
+		t.Fatalf("retry attempt: %+v", su)
+	}
+}

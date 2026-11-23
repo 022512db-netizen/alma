@@ -827,7 +827,7 @@ type GoClaim = {
     gid?: number;
     plugins?: boolean;
     // G7 4.3 step 2: the user row Go's entry wrote (server-go threads/entry.go).
-    entered?: { saved: { id: string; broadcast: boolean; timeClues?: Promise<TimeClueIndexResult> }; taken: boolean; holdMs?: number };
+    entered?: { saved: { id: string; broadcast: boolean; timeClues?: Promise<TimeClueIndexResult> }; taken: boolean; holdMs?: number; turnStartedAtMs?: number };
 };
 /**
  * go-bridge(turns) B28: one bridge socket's mirror of Go's registry: Node's
@@ -21865,12 +21865,19 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 if (goClaim && typeof plugins === 'boolean') goClaim.plugins = plugins;
                 // G7 4.3 step 2: Go's entry wrote the send's user row; S4b's
                 // reading is registered now, before Go's time_clues_read.
-                const entered = (env as { entered?: { id?: unknown; broadcast?: unknown; timeClues?: unknown; holdMs?: unknown } }).entered;
+                const entered = (env as { entered?: { id?: unknown; broadcast?: unknown; timeClues?: unknown; holdMs?: unknown; turnStartedAtMs?: unknown } }).entered;
                 if (goClaim && entered && typeof entered.id === 'string' && entered.id) {
                     const timeClues = entered.timeClues === true ? this.adoptGoTimeClues(ws, entered.id) : undefined;
                     // Contract tests only: the row's test hold, slept in goUserSave.
                     const holdMs = process.env.ALMA_CT_ROW_HOLD_MS && typeof entered.holdMs === 'number' && entered.holdMs > 0 ? entered.holdMs : 0;
-                    goClaim.entered = { saved: { id: entered.id, broadcast: entered.broadcast === true, timeClues }, taken: false, ...(holdMs ? { holdMs } : {}) };
+                    // G7 part 6: Go's turn clock (server-go ALMA_GO_TURN_BEGIN), adopted by the first prepare.
+                    const turnStartedAtMs = typeof entered.turnStartedAtMs === 'number' && Number.isFinite(entered.turnStartedAtMs) && entered.turnStartedAtMs > 0 ? entered.turnStartedAtMs : 0;
+                    goClaim.entered = {
+                        saved: { id: entered.id, broadcast: entered.broadcast === true, timeClues },
+                        taken: false,
+                        ...(holdMs ? { holdMs } : {}),
+                        ...(turnStartedAtMs ? { turnStartedAtMs } : {}),
+                    };
                 }
                 void this.handleThreadSyncClientMessage(env.payload, ws, msg => toGo({ op: 'send', clientId, payload: msg }), goClaim);
             } else if (env.op === 'close') {
@@ -26557,8 +26564,11 @@ ${memoryList}`;
         let messagesWithMemory = noticesForModel(turn.messages);
         // Rows created from here on (pre-send and mid-turn compaction
         // indicators) belong to this turn; persistLiveCompactionAtTurnEnd
-        // folds them into the final summary.
-        const turnStartedAtMs = Date.now();
+        // folds them into the final summary. G7 part 6: a turn Go's entry
+        // claimed starts on Go's stamp (its first attempt; a retry stamps here).
+        const goStartedAtMs = opts?.goEntered?.turnStartedAtMs;
+        if (opts?.goEntered) opts.goEntered.turnStartedAtMs = undefined;
+        const turnStartedAtMs = typeof goStartedAtMs === 'number' ? goStartedAtMs : Date.now();
         // Avoid logging the full system prompt (can be huge and may contain sensitive context)
         console.log('[Prompt] System prompt length:', systemPrompt.length);
         if (selectedTools) {

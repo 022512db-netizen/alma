@@ -540,8 +540,11 @@ type TurnPrepareResponse struct {
 	// model from the plugin's SDK config.
 	Plugin *TurnPlugin `json:"plugin,omitempty"`
 	// GenerationRequestedAtMs is epoch ms (time-to-first-token base).
-	GenerationRequestedAtMs float64    `json:"generationRequestedAtMs,omitempty"`
-	Tools                   []TurnTool `json:"tools,omitempty"`
+	GenerationRequestedAtMs float64 `json:"generationRequestedAtMs,omitempty"`
+	// GoClock (G7 part 6, TurnBeginInGo): Go stamped GenerationRequestedAtMs
+	// at its own stream start (the runner's turn_run), not Node's wire value.
+	GoClock bool       `json:"-"`
+	Tools   []TurnTool `json:"tools,omitempty"`
 
 	// B3 stream settings (GoStreamSettings): the inactivity tiers and the
 	// request headers Node's streamTurn would send.
@@ -872,6 +875,9 @@ type TurnFinishState struct {
 	TurnVisionInput *bool           `json:"turnVisionInput"`
 	ToolCatalog     []string        `json:"toolCatalog"`
 	SkillAllow      json.RawMessage `json:"skillAllow,omitempty"`
+	// GoClock (G7 part 6): GenerationRequestedAt is Go's own stamp, which
+	// Node adopts (on its performance clock) instead of comparing.
+	GoClock bool `json:"goClock,omitempty"`
 }
 
 // TurnStepState (G7 step 5, group 3) is what a step's bookkeeping reads of
@@ -887,7 +893,7 @@ type TurnStepState struct {
 func FinishStateFrom(p *TurnPrepareResponse) *TurnFinishState {
 	st := &TurnFinishState{
 		ProviderID: p.ProviderID, ModelID: p.ModelID, SystemPrompt: p.SystemPrompt,
-		TurnStartedAtMs: p.TurnStartedAtMs, GenerationRequestedAt: p.GenerationRequestedAtMs,
+		TurnStartedAtMs: p.TurnStartedAtMs, GenerationRequestedAt: p.GenerationRequestedAtMs, GoClock: p.GoClock,
 		AutoCompactSettings: rawOrNull(p.AutoCompactSettings), UIMessageIDs: []string{},
 		EffectiveToolKeys: nonNilStrings(p.EffectiveToolKeys), EffectiveSkillIDs: nonNilStrings(p.EffectiveSkillIDs),
 		UsedMemories: rawOrEmptyList(p.UsedMemories),

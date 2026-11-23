@@ -32,7 +32,9 @@ package turnprep
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"log"
+	"strconv"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -64,6 +66,9 @@ type ModelWireInputs struct {
 type SavedUserInputs struct {
 	ID  string
 	Why string
+	// TurnStartedAtMs (G7 part 6): the turn clock Go's entry stamped for
+	// the send (nodebridge.TurnBeginInGo), on its first prompt only; 0: none.
+	TurnStartedAtMs int64
 }
 
 // WorkspaceInputs is the turn's workspace as Go reads it from the thread
@@ -143,9 +148,15 @@ func GoLifecycle(q *Request, node *jsonx.Object) (*jsonx.Object, []presendBorrow
 	for _, k := range []string{"touchPush", "lazyContexts", "genFrames", "genDelete", "finishPush", "rowPush", "retryPush"} {
 		o.Set(k, true)
 	}
-	// The begin's clocks time Node's own prepare: Go stamps its own once
-	// it runs the entry (step 3).
-	borrows = append(borrows, presendBorrow{"turnStartedAtMs, generationRequestedAtMs", "Node's prepare clocks"})
+	// The begin's clocks (G7 part 6): Go's own when its entry stamped the
+	// turn (checkLifecycle requires Node's prepare adopted it) and its
+	// runner stamps the stream's start; else Node's prepare clocks.
+	if q.SavedUser == nil || q.SavedUser.TurnStartedAtMs == 0 {
+		borrows = append(borrows, presendBorrow{"turnStartedAtMs", "Node's prepare clock"})
+	}
+	if !nodebridge.TurnBeginInGo() {
+		borrows = append(borrows, presendBorrow{"generationRequestedAtMs", "Node's prepare clock"})
+	}
 	return o, borrows
 }
 
@@ -172,6 +183,10 @@ func checkLifecycle(q *Request, p *nodebridge.TurnPrepareResponse) Outcome {
 	a, b := jsonx.Marshal(g), jsonx.Marshal(node)
 	if !bytes.Equal(a, b) {
 		o.Diff = firstDiff(a, b)
+		return o
+	}
+	if su := q.SavedUser; su != nil && su.TurnStartedAtMs != 0 && float64(su.TurnStartedAtMs) != p.TurnStartedAtMs {
+		o.Diff = fmt.Sprintf("turnStartedAtMs: go %d, node %s", su.TurnStartedAtMs, strconv.FormatFloat(p.TurnStartedAtMs, 'f', -1, 64))
 		return o
 	}
 	o.Agrees = true

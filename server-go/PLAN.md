@@ -18423,6 +18423,50 @@ the goldens are byte-identical in go, go-proxy and claim).
   Porting it means Go builds the same env from its own environment and
   writes its own CLI wrapper. That is the next piece after step 1.
 
+### G7 part 6: Go-owned turn begin (2026-11-24, Node 5f5174eeb)
+
+- **Increment 1: Go stamps the begin's clocks** (`ALMA_GO_TURN_BEGIN=1`,
+  off by default; kill `ALMA_NODE_GEN_TURN_BEGIN=1`, and OWNER and
+  REGISTRY imply it; `nodebridge.TurnBeginInGo`).
+  - turnStartedAtMs is stamped at the claim, in entryUserRow. Go puts it
+    on the user_save frame, where savedUsers records it, and on the
+    `entered` envelope. Node's prepareTurnRequestInSession adopts it on
+    the send's first prepare and clears it, so a retry attempt stamps
+    Date.now() as before. Go's turn_prompt reads the stamp once, too.
+    An earlier floor names the same compaction rows: a live or Node-held
+    thread is not claimed, so no other turn's row can land between.
+  - generationRequestedAtMs is stamped in Runner.Run, after the request
+    build and right before Go starts the stream. This deviates from "at
+    claim" on purpose: Node stamps it right before its stream, and a
+    claim stamp would add prepare time to time-to-first-token.
+    The finalize window gets it on Node's performance clock (minus
+    perfOffsetMs). The finish state carries `goClock`, and Node's
+    compareGoFinishState then adopts it, minus the offset, instead of
+    comparing. A begin with no window offset keeps Node's.
+  - checkLifecycle no longer borrows a clock that Go stamped. When Node
+    did not adopt the stamp, that is a lifecycle mismatch.
+  - Claim run, 123 tests with the flag on: green, 0 DISAGREES,
+    0 VanishGuard, 0 mismatch.
+    - 209 entries were Go's; 208 lifecycle checks took Go's turn clock;
+      179 borrowed it (Node-entered sends and retry attempts).
+    - The stream clock was borrowed 0 times; the finish state agreed
+      386 times.
+  - Sabotage: Node ignored Go's stamp. The run logged 2 lifecycle
+    mismatches; after the revert there were 0.
+- Still to do in part 6, before a plain chat turn can stay Node-free.
+  Today's lazy tally has 1 wake, `ws /ws/threads`, plus SkillsEnv,
+  MemoryState and MCPState, and the turn's Node calls rearview,
+  turn/snapshot and title/schedule.
+  - (a) The /ws/threads hub in Go while Node is idle: a generating
+    snapshot per client, local fan-out, dispatch of client frames, and
+    the handover when Node wakes.
+  - (b) Go assembling the whole TurnPrepareResponse from its own turnprep
+    pieces, without Node's turn_prompt or turn_tools frames.
+  - (c) finalizeTurn, settle and the retry shell in Go.
+  - (d) The native blocks (bash, ptc, task setup, remote), decided one by
+    one: see the bash note in part 5.
+  - The lazy contract (0 wakes for a mockllm turn) waits on (a) to (c).
+
 ## G13: channel transports in Go (2026-11-22, Node 3afa4c380)
 
 Ported from Node 3afa4c380 (origin/main 1845125e8 when pushed; no channel,

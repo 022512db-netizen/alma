@@ -28,6 +28,10 @@ const savedUserTTL = 2 * time.Minute
 type savedUser struct {
 	id, why string
 	at      time.Time
+	// started: the turn clock Go's entry stamped (G7 part 6), read by the
+	// send's first turn_prompt only (Node adopts it on its first prepare;
+	// a retry attempt stamps its own).
+	started int64
 }
 
 // savedUsers is the last user row Go's S4a save (or Go's entry) answered
@@ -44,6 +48,11 @@ func (u *savedUsers) put(in, out *jsonx.Object) {
 		return
 	}
 	r := savedUser{at: time.Now()}
+	if n, ok := in.Val("turnStartedAtMs").(float64); ok && n > 0 {
+		r.started = int64(n)
+	} else if n, ok := in.Val("turnStartedAtMs").(int64); ok && n > 0 {
+		r.started = n
+	}
 	id := ""
 	if out != nil {
 		id, _ = out.Val("id").(string)
@@ -67,7 +76,7 @@ func (u *savedUsers) put(in, out *jsonx.Object) {
 
 // get is the thread's last save, kept after the first turn_prompt reads it:
 // a Go turn's error retry asks for the same send's prompt again, with the
-// same user row and no new save.
+// same user row and no new save. Its turn clock is read once.
 func (u *savedUsers) get(threadID string) (savedUser, bool) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -75,6 +84,11 @@ func (u *savedUsers) get(threadID string) (savedUser, bool) {
 	if ok && time.Since(r.at) > savedUserTTL {
 		delete(u.m, threadID)
 		return savedUser{}, false
+	}
+	if ok && r.started != 0 {
+		next := r
+		next.started = 0
+		u.m[threadID] = next
 	}
 	return r, ok
 }
@@ -89,7 +103,7 @@ func (s *Server) turnSavedUser(threadID string, withUser any, retryOf, source st
 		return &turnprep.SavedUserInputs{}
 	}
 	if r, ok := s.savedUsers.get(threadID); ok {
-		return &turnprep.SavedUserInputs{ID: r.id, Why: r.why}
+		return &turnprep.SavedUserInputs{ID: r.id, Why: r.why, TurnStartedAtMs: r.started}
 	}
 	return &turnprep.SavedUserInputs{Why: "no user_save reached Go for this send"}
 }

@@ -74,6 +74,11 @@ export interface GoFinishState {
     turnVisionInput?: boolean | null;
     toolCatalog?: string[];
     skillAllow?: string[] | null;
+    /**
+     * G7 part 6 (server-go ALMA_GO_TURN_BEGIN): generationRequestedAt is Go's
+     * own stamp at its stream's start, adopted rather than compared.
+     */
+    goClock?: boolean;
 }
 
 /** The prepared request's side of GoFinishState (the fields finish reads). */
@@ -143,7 +148,8 @@ export function goFinishStateFromWire(v: unknown): GoFinishState | null {
         toolCatalog === null ||
         (r.skillAllow != null && !skillAllow) ||
         (provider !== undefined && provider !== null && (typeof provider !== 'object' || Array.isArray(provider))) ||
-        (r.turnVisionInput !== undefined && r.turnVisionInput !== null && typeof r.turnVisionInput !== 'boolean')
+        (r.turnVisionInput !== undefined && r.turnVisionInput !== null && typeof r.turnVisionInput !== 'boolean') ||
+        (r.goClock !== undefined && typeof r.goClock !== 'boolean')
     ) {
         return null;
     }
@@ -162,6 +168,7 @@ export function goFinishStateFromWire(v: unknown): GoFinishState | null {
         ...(r.turnVisionInput !== undefined ? { turnVisionInput: r.turnVisionInput as boolean | null } : {}),
         ...(toolCatalog ? { toolCatalog } : {}),
         ...(skillAllow !== undefined ? { skillAllow: skillAllow as string[] | null } : {}),
+        ...(r.goClock === true ? { goClock: true } : {}),
     };
 }
 
@@ -172,7 +179,9 @@ const sameJSON = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.
  * returns the fields that agree, as the prepared request names them (the
  * values finish adopts) and the names that differ (logged). perfOffsetMs
  * puts Node's performance-clock generationRequestedAt on Go's epoch; the
- * adopted value stays on Node's clock (the stream's timestamps are).
+ * adopted value stays on Node's clock (the stream's timestamps are). A
+ * goClock state's generationRequestedAt is Go's own stamp (G7 part 6): it
+ * is adopted, put on Node's clock, never compared.
  */
 export function compareGoFinishState(
     threadId: string,
@@ -191,7 +200,8 @@ export function compareGoFinishState(
     check('modelId', go.modelId === node.modelId, () => go.modelId);
     check('systemPrompt', go.systemPrompt === node.systemPrompt, () => go.systemPrompt);
     check('turnStartedAtMs', go.turnStartedAtMs === node.turnStartedAtMs, () => go.turnStartedAtMs);
-    check('generationRequestedAt', go.generationRequestedAt === node.generationRequestedAt + perfOffsetMs, () => node.generationRequestedAt);
+    if (go.goClock) agree.generationRequestedAt = go.generationRequestedAt - perfOffsetMs;
+    else check('generationRequestedAt', go.generationRequestedAt === node.generationRequestedAt + perfOffsetMs, () => node.generationRequestedAt);
     check('autoCompactSettings', sameJSON(go.autoCompactSettings, node.autoCompactSettings), () => go.autoCompactSettings);
     if (go.uiMessageIds) check('uiMessagesForCompaction', sameJSON(go.uiMessageIds, node.uiMessagesForCompaction.map(m => m.id)), () => node.uiMessagesForCompaction);
     // postGenSelections reads none of an empty list (length > 0), so absent and [] are one.

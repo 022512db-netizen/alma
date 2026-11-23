@@ -31,6 +31,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/genreg"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
 // EntryClaimEnabled: the claim decision runs (4.3 step 1; on unless
@@ -159,6 +160,10 @@ type enteredRow struct {
 	// the generation's create); in Node's prepare it sits where S4a's hold
 	// does, between the frame and the turn's registration.
 	HoldMs int64 `json:"holdMs,omitempty"`
+	// TurnStartedAtMs (G7 part 6, nodebridge.TurnBeginInGo): the turn's
+	// clock as Go stamped it at the entry, which Node's first prepare of
+	// the send adopts instead of its own Date.now().
+	TurnStartedAtMs int64 `json:"turnStartedAtMs,omitempty"`
 }
 
 // entryRowInGo: step 2 runs for the sends the claim gives Go (kill switch
@@ -275,9 +280,20 @@ func entryUserSave(msg []byte, cl claimRef, nowMs int64) (*jsonx.Object, string)
 
 // entryUserRow writes the claimed send's user row through S4a's save.
 func (s *Service) entryUserRow(msg []byte, cl claimRef) (*enteredRow, string) {
-	in, why := entryUserSave(msg, cl, time.Now().UnixMilli())
+	now := time.Now().UnixMilli()
+	in, why := entryUserSave(msg, cl, now)
 	if in == nil {
 		return nil, why
+	}
+	// G7 part 6: Go's turn clock, on the save's frame for the server's
+	// record (savedUsers) and on the envelope for Node's prepare. It is
+	// earlier than Node's stamp (after the row, inside prepare): no row of
+	// another turn can land between (a live or Node-held thread is not
+	// claimed), so the floor names the same compaction rows.
+	var started int64
+	if nodebridge.TurnBeginInGo() {
+		started = now
+		in.Set("turnStartedAtMs", started)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), rowInsertTimeout)
 	defer cancel()
@@ -295,7 +311,7 @@ func (s *Service) entryUserRow(msg []byte, cl claimRef) (*enteredRow, string) {
 	}
 	b, _ := out.Val("broadcast").(bool)
 	participation, _ := in.Val("userParticipation").(bool)
-	return &enteredRow{ID: id, Broadcast: b, TimeClues: s.ReadTimeClues != nil && participation, HoldMs: holdMs}, ""
+	return &enteredRow{ID: id, Broadcast: b, TimeClues: s.ReadTimeClues != nil && participation, HoldMs: holdMs, TurnStartedAtMs: started}, ""
 }
 
 // entryHold is ctHoldUserText for a row Go's entry wrote: it logs the hold
