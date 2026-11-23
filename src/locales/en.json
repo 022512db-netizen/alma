@@ -4273,6 +4273,8 @@
             "soundEffects": "Sound Effects & Presets",
             "autoCompact": "Auto Context Compaction",
             "hashlineEdit": "Hashline Edit Mode",
+            "skillModel": "Skill Model",
+            "listUnpickedSkills": "List Unpicked Skills",
             "uiTheme": "Theme Appearance",
             "font": "Font Family & Size",
             "density": "Interface Density",

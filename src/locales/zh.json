@@ -4271,6 +4271,8 @@
             "soundEffects": "音效与预设",
             "autoCompact": "自动上下文压缩",
             "hashlineEdit": "Hashline 编辑模式",
+            "skillModel": "技能模型",
+            "listUnpickedSkills": "列出未选中技能",
             "uiTheme": "主题外观",
             "font": "字体与字号",
             "density": "界面密度",

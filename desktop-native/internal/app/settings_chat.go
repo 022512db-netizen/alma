@@ -28,6 +28,7 @@ func init() {
 		"chat.autoCollapseReasoning":          false,
 		"chat.defaultToolSelection":           "auto",
 		"chat.defaultSkillSelection":          "auto",
+		"chat.listUnpickedSkills":             true,
 		"chat.soundEffects.enabled":           false,
 		"chat.soundEffects.volume":            1.0,
 		"chat.soundEffects.synthPreset":       "classic",
@@ -96,12 +97,13 @@ var (
 
 // chatAdvancedAnchors are the rows inside Chat's Advanced fold.
 var chatAdvancedAnchors = map[string]bool{
-	"settings-chat-temperature":   true,
-	"settings-chat-max-tokens":    true,
-	"settings-chat-single-dollar": true,
-	"settings-chat-infographic":   true,
-	"settings-chat-browser-pip":   true,
-	"settings-chat-hashline-edit": true,
+	"settings-chat-temperature":     true,
+	"settings-chat-max-tokens":      true,
+	"settings-chat-single-dollar":   true,
+	"settings-chat-infographic":     true,
+	"settings-chat-browser-pip":     true,
+	"settings-chat-hashline-edit":   true,
+	"settings-chat-unpicked-skills": true,
 }
 
 // ChatSettings.tsx as grouped rows (after T3Code's settings): Responses,
@@ -231,6 +233,9 @@ func (a *App) chatAdvanced(c *ui.Context, p *theme.Palette) {
 		T("settings.chat.infographicEnabled", "Enable Infographic Visualization"), T("settings.chatShort.infographic", "Encourage the AI to draw visualizations"), md, nil)
 	chatSwitch(c, p, s, "settings-chat-browser-pip", "chat.browserAutoPip", T("settings.chat.browserAutoPip", "Show picture-in-picture when the AI uses the browser"),
 		"", false, nil)
+	// Off: auto skill selection lists only its picks, not the other skills' names.
+	chatSwitch(c, p, s, "settings-chat-unpicked-skills", "chat.listUnpickedSkills", T("settings.chat.listUnpickedSkills.title", "List unpicked skills by name"),
+		T("settings.chat.listUnpickedSkills.desc", "Lets the AI load a skill auto selection missed"), s.str("chat.defaultSkillSelection") != "auto", nil)
 	chatSwitch(c, p, s, "settings-chat-hashline-edit", "tools.hashlineEdit", T("settings.chat.hashlineEditLabel", "Hashline edit mode (experimental)"),
 		T("settings.chatShort.hashline", "Edits reference LINE#HASH tags instead of exact text"), false, nil)
 }

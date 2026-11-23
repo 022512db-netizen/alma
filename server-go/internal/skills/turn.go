@@ -58,6 +58,9 @@ type TurnRequest struct {
 	// DefaultSkillSelection is settings.chat.defaultSkillSelection ("auto",
 	// "none"), for a thread that never chose (skillsChosenOff).
 	DefaultSkillSelection string `json:"defaultSkillSelection"`
+	// HideOtherSkills is settings.chat.listUnpickedSkills === false: auto
+	// mode lists only its picks (no <other_skills>).
+	HideOtherSkills bool `json:"hideOtherSkills"`
 	// Allow is getSkillAllowList (lowercased names; null: unrestricted).
 	Allow        []string `json:"allow"`
 	ForceNoTools bool     `json:"forceNoTools"`
@@ -423,7 +426,7 @@ const (
 // skills the tool model did not pick follow <available_skills>, by name only, so one it
 // missed can still be loaded (Discord: Appl).
 func otherSkillsText(req TurnRequest, enabled []*jsonx.Object, ids []string, offered func(*jsonx.Object) bool) string {
-	if !req.Auto || req.ForceNoTools {
+	if !req.Auto || req.ForceNoTools || req.HideOtherSkills {
 		return ""
 	}
 	listed := map[string]bool{}

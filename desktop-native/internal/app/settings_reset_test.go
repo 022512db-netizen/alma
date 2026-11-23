@@ -250,6 +250,7 @@ var movedSearchCases = []searchCase{
 	{"infographic", "chat", "settings-chat-infographic", ""},
 	{"picture-in-picture", "chat", "settings-chat-browser-pip", ""},
 	{"hashline", "chat", "settings-chat-hashline-edit", ""},
+	{"unpicked", "chat", "settings-chat-unpicked-skills", ""},
 	{"speech input", "whisper", "settings-whisper-enabled", ""},
 	{"speech model", "whisper", "settings-whisper-model", ""},
 	{"recognition language", "whisper", "settings-whisper-language", ""},

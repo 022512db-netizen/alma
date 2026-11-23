@@ -1361,7 +1361,8 @@
                 "add": "ボタンを追加"
             },
             "hashlineEditLabel": "Hashline 編集モード（実験的）",
-            "skillModel": { "title": "スキルモデル", "desc": "メッセージごとにスキルを選びます" }
+            "skillModel": { "title": "スキルモデル", "desc": "メッセージごとにスキルを選びます" },
+            "listUnpickedSkills": { "title": "選ばれなかったスキルも名前で示す", "desc": "自動選択が漏らしたスキルを AI が名前で使えます" }
         },
         "ui": {
             "title": "ユーザーインターフェース",
@@ -4121,6 +4122,8 @@
             "soundEffects": "サウンドエフェクトとプリセット",
             "autoCompact": "自動コンテキスト圧縮",
             "hashlineEdit": "Hashline編集モード",
+            "skillModel": "スキルモデル",
+            "listUnpickedSkills": "選ばれなかったスキルを表示",
             "uiTheme": "テーマ外観",
             "font": "フォントとサイズ",
             "density": "インターフェース密度",

@@ -506,6 +506,22 @@ const DEEP_SETTINGS_ITEMS: SettingsDeepItem[] = [
         tab: 'chat',
         anchor: 'settings-chat-hashline-edit',
     },
+    {
+        type: 'settings-deep',
+        id: 'deep:chat.skillModel',
+        labelKey: 'commandPalette.deep.skillModel',
+        keywords: ['skill', 'model', 'routing', 'router'],
+        tab: 'chat',
+        anchor: 'settings-chat-skill-model',
+    },
+    {
+        type: 'settings-deep',
+        id: 'deep:chat.listUnpickedSkills',
+        labelKey: 'commandPalette.deep.listUnpickedSkills',
+        keywords: ['skill', 'unpicked', 'names', 'context'],
+        tab: 'chat',
+        anchor: 'settings-chat-unpicked-skills',
+    },
     // --- UI ---
     {
         type: 'settings-deep',

@@ -49,7 +49,7 @@ type settingsWindow struct {
 	navHover string
 
 	toolPick, visionPick modelPick
-	skillPick           modelPick // Chat → Tools: chat.skillModel
+	skillPick            modelPick // Chat → Tools: chat.skillModel
 	providers            []api.Provider
 	providersAsked       bool
 

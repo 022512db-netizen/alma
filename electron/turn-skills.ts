@@ -27,6 +27,8 @@ export interface TurnSkillsRequest {
     threadSkillIds: unknown;
     /** settings.chat.defaultSkillSelection, for a thread that never chose */
     defaultSkillSelection?: unknown;
+    /** settings.chat.listUnpickedSkills === false: auto mode lists only its picks, no <other_skills> */
+    hideOtherSkills?: boolean;
     /** getSkillAllowList */
     allow: Set<string> | null;
     forceNoTools: boolean;
@@ -62,6 +64,7 @@ export function turnSkillsGoBody(req: TurnSkillsRequest): Record<string, unknown
         presentation: req.presentation,
         threadSkillIds: req.threadSkillIds ?? null,
         defaultSkillSelection: typeof req.defaultSkillSelection === 'string' ? req.defaultSkillSelection : '',
+        hideOtherSkills: !!req.hideOtherSkills,
         allow: req.allow ? [...req.allow] : null,
         forceNoTools: req.forceNoTools,
         acp: req.acp,
@@ -133,7 +136,7 @@ export const OTHER_SKILLS_INTRO_ACP =
     'Also installed and enabled, not picked for this message (names only): if the request clearly needs one of these, read the SKILL.md at the path listed for it.';
 
 function otherSkillsText(req: TurnSkillsRequest, ids: readonly string[]): string {
-    if (!req.auto || req.forceNoTools) return '';
+    if (!req.auto || req.forceNoTools || req.hideOtherSkills) return '';
     const listed = new Set(ids);
     const rest = req.enabledSkills.filter(s => !listed.has(s.id)).map(s => s.id);
     if (rest.length === 0) return '';

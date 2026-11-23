@@ -1464,7 +1464,8 @@
                 "add": "Add button"
             },
             "hashlineEditLabel": "Hashline edit mode (experimental)",
-            "skillModel": { "title": "Skill Model", "desc": "Picks the skills for each message" }
+            "skillModel": { "title": "Skill Model", "desc": "Picks the skills for each message" },
+            "listUnpickedSkills": { "title": "List unpicked skills by name", "desc": "Lets the AI load a skill auto selection missed" }
         },
         "ui": {
             "title": "User Interface",
@@ -4281,6 +4282,8 @@
             "soundEffects": "Sound Effects & Presets",
             "autoCompact": "Auto Context Compaction",
             "hashlineEdit": "Hashline Edit Mode",
+            "skillModel": "Skill Model",
+            "listUnpickedSkills": "List Unpicked Skills",
             "uiTheme": "Theme Appearance",
             "font": "Font Family & Size",
             "density": "Interface Density",

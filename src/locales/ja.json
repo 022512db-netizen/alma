@@ -4113,6 +4113,8 @@
             "soundEffects": "サウンドエフェクトとプリセット",
             "autoCompact": "自動コンテキスト圧縮",
             "hashlineEdit": "Hashline編集モード",
+            "skillModel": "スキルモデル",
+            "listUnpickedSkills": "選ばれなかったスキルを表示",
             "uiTheme": "テーマ外観",
             "font": "フォントとサイズ",
             "density": "インターフェース密度",

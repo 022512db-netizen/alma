@@ -25759,10 +25759,12 @@ ${memoryList}`;
         const threadSkillIds = threadForAnalysis?.skillIds;
         const skillSettingsResult = databaseService.getSettings();
         let defaultSkillSelection = 'auto';
+        let hideOtherSkills = false;
         if (skillSettingsResult?.settingsData) {
             try {
                 const parsedSettings = JSON.parse(skillSettingsResult.settingsData);
                 defaultSkillSelection = parsedSettings?.chat?.defaultSkillSelection ?? 'auto';
+                hideOtherSkills = parsedSettings?.chat?.listUnpickedSkills === false;
             } catch {
                 // Use default if parsing fails
             }
@@ -26191,6 +26193,7 @@ ${memoryList}`;
             presentation: useAutoSkillSelection && shouldEnablePresentationSkill(rawUserTextForAnalysis, latestUserMessage?.parts),
             threadSkillIds,
             defaultSkillSelection,
+            hideOtherSkills,
             allow: projectSkillAllow,
             forceNoTools,
             acp: provider?.type === 'acp',

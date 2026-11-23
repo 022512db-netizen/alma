@@ -58,6 +58,7 @@ export interface AppSettings {
         modelUsageHistory: Record<string, number>; // modelId -> last used timestamp
         defaultToolSelection: 'auto' | 'all' | 'none'; // Default tool selection for new conversations
         defaultSkillSelection: 'auto' | 'all' | 'none'; // Default skill selection for new conversations
+        listUnpickedSkills?: boolean; // false: auto skill selection lists only its picks (no <other_skills>)
         skillModel?: string; // Model that picks skills in auto mode (format: providerId:modelId); empty = tool model
         followUpBehavior?: 'queue' | 'steer'; // Enter while a reply runs: queue (default) or steer; Cmd+Enter does the other (native desktop)
         coderAgentProviderId?: string; // '__auto__' | '__claude_code__' | '__builtin__' | ACP provider ID

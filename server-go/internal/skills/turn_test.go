@@ -290,4 +290,12 @@ func TestTurnSkillsAutoListsTheOthers(t *testing.T) {
 	if !strings.Contains(r.Prompt, otherSkillsIntroACP) || !strings.Contains(r.Prompt, `- "alpha" (read: `) || strings.Contains(r.Prompt[strings.Index(r.Prompt, "<other_skills>"):], "Does alpha") || !strings.HasSuffix(r.Prompt, acpSkillsText) {
 		t.Fatalf("acp: %q", r.Prompt)
 	}
+
+	// Settings → Chat → "List unpicked skills" off: only the picks
+	// (Discord: Lifesign — 100+ skills, even their names cost context).
+	req.ACP, req.HideOtherSkills = false, true
+	r, _ = runTurn(t, e, req)
+	if strings.Contains(r.Prompt, "<other_skills>") || !strings.Contains(r.Prompt, `"beta": Does beta`) {
+		t.Fatalf("hidden others: %q", r.Prompt)
+	}
 }
