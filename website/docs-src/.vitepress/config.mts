@@ -175,6 +175,7 @@ export default defineConfig({
                 { text: 'Prompts', link: '/features/prompts' },
                 { text: 'Prompt Apps', link: '/features/prompt-apps' },
                 { text: 'Skills', link: '/features/skills' },
+                { text: 'Team', link: '/features/team' },
                 { text: 'Extended Thinking', link: '/features/reasoning' },
                 { text: 'Chrome Browser Relay', link: '/features/chrome-relay' },
               ]
@@ -286,6 +287,7 @@ export default defineConfig({
                 { text: 'Prompts', link: '/zh/features/prompts' },
                 { text: 'Prompt Apps', link: '/zh/features/prompt-apps' },
                 { text: 'Skills', link: '/zh/features/skills' },
+                { text: '团队', link: '/zh/features/team' },
                 { text: '深度思考', link: '/zh/features/reasoning' },
                 { text: 'Chrome 浏览器中继', link: '/zh/features/chrome-relay' },
               ]
