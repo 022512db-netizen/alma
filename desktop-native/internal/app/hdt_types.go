@@ -56,8 +56,11 @@ type hdtState struct {
 	prefsRead bool
 	mode      string  // alma.herdr.screen.width: reflow, original, fit
 	size      float32 // alma.herdr.screen.fontSize; 0: Settings → Terminal's (n3b)
-	dock      *hdtDockPref
-	dockW     float32
+	// rightToApp: alma.herdr.screen.rightClickToApp, a right-click goes to
+	// a program that takes the mouse, as herdr's "Send right-clicks to pane".
+	rightToApp bool
+	dock       *hdtDockPref
+	dockW      float32
 
 	modeOpen  bool
 	modePres  presence
@@ -90,6 +93,7 @@ type hdtPicker struct {
 const (
 	hdtPrefMode  = "alma.herdr.screen.width"
 	hdtPrefSize  = "alma.herdr.screen.fontSize"
+	hdtPrefRight = "alma.herdr.screen.rightClickToApp"
 	hdtPrefDock  = "alma.herdr.simulatorDock"
 	hdtPrefDockW = "alma.herdr.simulatorDockWidth"
 )
@@ -120,6 +124,10 @@ func (a *App) hdt() *hdtState {
 		var f float64
 		if artPrefGet(hdtPrefSize, &f) && f >= 8 && f <= n3bSizeMax {
 			s.size = float32(f)
+		}
+		var rc bool
+		if artPrefGet(hdtPrefRight, &rc) {
+			s.rightToApp = rc
 		}
 		var d hdtDockPref
 		if artPrefGet(hdtPrefDock, &d) && d.Host != "" && d.UDID != "" {

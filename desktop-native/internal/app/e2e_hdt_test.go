@@ -31,8 +31,11 @@ type hdtFixtures struct {
 	Screen  string `json:"screen"`
 	History string `json:"history"`
 	Sims    []any  `json:"sims"`
-	desk    []byte
-	phone   []byte
+	// Mouse is the screen's read.mouse (nil: none), as a program that
+	// asked for mouse reports.
+	Mouse any `json:"-"`
+	desk  []byte
+	phone []byte
 }
 
 // hdtFixtureDir is h3-out: next to the copy locally, or testdata when the
@@ -99,7 +102,11 @@ func hdtFakeHost(t *testing.T, f *hdtFixtures, onRPC ...func(method string, para
 			if body.Params["source"] == "recent" {
 				text = f.History
 			}
-			js(w, map[string]any{"result": map[string]any{"read": map[string]any{"text": text}}})
+			rd := map[string]any{"text": text}
+			if f.Mouse != nil && body.Params["source"] != "recent" {
+				rd["mouse"] = f.Mouse
+			}
+			js(w, map[string]any{"result": map[string]any{"read": rd}})
 		default:
 			js(w, map[string]any{"result": map[string]any{}})
 		}
@@ -108,7 +115,11 @@ func hdtFakeHost(t *testing.T, f *hdtFixtures, onRPC ...func(method string, para
 		js(w, map[string]any{"devices": f.Sims})
 	})
 	mux.HandleFunc("/ws/herdr/screen", func(w http.ResponseWriter, r *http.Request) {
-		ws(w, r, map[string]any{"type": "screen", "seq": 1, "cols": 90, "rows": 30, "read": map[string]any{"text": f.Screen}})
+		rd := map[string]any{"text": f.Screen}
+		if f.Mouse != nil {
+			rd["mouse"] = f.Mouse
+		}
+		ws(w, r, map[string]any{"type": "screen", "seq": 1, "cols": 90, "rows": 30, "read": rd})
 	})
 	mux.HandleFunc("/ws/screen", func(w http.ResponseWriter, r *http.Request) {
 		ws(w, r, map[string]any{"type": "status", "bound": true, "width": 1440, "height": 900},
@@ -392,10 +403,11 @@ func TestE2EHdtScreenClipboard(t *testing.T) {
 	tt.Key(ui.Ctrl|ui.Shift, ui.KeyV)
 	pastedText("Ctrl+Shift+V")
 
-	// The right-click menu: Copy only with a selection, Paste always.
+	// The right-click menu: Copy only with a selection, Paste always, and
+	// the opt-in to send right-clicks to a program that takes the mouse.
 	tt.RightClickAt(100, 652)
 	hdtSettle(p, tt, 100*time.Millisecond)
-	if got := tt.Menu(); !slices.Equal(got, []string{"Copy", "Paste"}) {
+	if got := tt.Menu(); !slices.Equal(got, []string{"Copy", "Paste", "-", "Send right-clicks to the program"}) {
 		t.Fatalf("the menu is %q", got)
 	}
 	if err := tt.ChooseMenuItem("Copy"); err == nil {

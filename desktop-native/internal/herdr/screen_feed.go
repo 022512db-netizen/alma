@@ -23,6 +23,9 @@ type ScreenState struct {
 	Widest     int
 	// Cursor is where the terminal's cursor is, when the pane's herdr says (n3b).
 	Cursor *TerminalCursor
+	// Mouse is the mouse reports the pane's program asked for, nil for
+	// none (or a herdr that doesn't say).
+	Mouse *TerminalMouse
 	// Version counts changes, for caches.
 	Version uint64
 }
@@ -75,6 +78,9 @@ func (f *ScreenFeed) apply(raw *string, cols, rows int, cursor ...any) {
 	if raw != nil && n3bApplyCursor(&f.st, cursor) {
 		changed = true
 	}
+	if raw != nil && applyMouse(&f.st, cursor) {
+		changed = true
+	}
 	if cols >= 0 && cols != f.st.Cols {
 		f.st.Cols, changed = cols, true
 	}
@@ -106,8 +112,8 @@ func (f *ScreenFeed) poll(ctx context.Context, size bool) {
 			f.apply(nil, c, r)
 		}
 	}
-	if s, cur, ok, err := f.b.ReadScreen(ctx, f.paneID); err == nil && ok {
-		f.apply(&s, -1, -1, cur)
+	if s, cur, mouse, ok, err := f.b.readScreen(ctx, f.paneID); err == nil && ok {
+		f.apply(&s, -1, -1, cur, mouse)
 	}
 }
 
@@ -185,7 +191,7 @@ func (f *ScreenFeed) follow(ctx context.Context) followEnd {
 			if v, ok := j["rows"].(float64); ok {
 				rows = int(v)
 			}
-			f.apply(&text, cols, rows, n3bPushCursor(j))
+			f.apply(&text, cols, rows, n3bPushCursor(j), pushMouse(j))
 		case "closed":
 			return followGone
 		}

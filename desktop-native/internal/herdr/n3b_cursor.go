@@ -257,13 +257,20 @@ func TerminalFontStack(set string, installed []string) string {
 // ReadScreen is pane.read of the visible screen in color with the cursor
 // (nil from a herdr that doesn't say).
 func (b *Backend) ReadScreen(ctx context.Context, paneID string) (string, any, bool, error) {
+	s, cur, _, ok, err := b.readScreen(ctx, paneID)
+	return s, cur, ok, err
+}
+
+// readScreen is ReadScreen with the mouse reports the program asked for
+// (read.mouse; nil for none).
+func (b *Backend) readScreen(ctx context.Context, paneID string) (string, any, any, bool, error) {
 	r, err := b.RPC(ctx, "pane.read", map[string]any{"pane_id": paneID, "source": "visible", "format": "ansi", "cursor": true})
 	if err != nil {
-		return "", nil, false, err
+		return "", nil, nil, false, err
 	}
 	rd, _ := r["read"].(map[string]any)
 	s, ok := rd["text"].(string)
-	return s, rd["cursor"], ok, nil
+	return s, rd["cursor"], rd["mouse"], ok, nil
 }
 
 // Wake ends the polling fallback's wait 40ms from now, so what was typed

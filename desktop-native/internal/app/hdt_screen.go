@@ -329,6 +329,19 @@ type hdtScreenState struct {
 	// paintOK false: the view's own.
 	paintBg, paintFg herdr.Color
 	paintOK          bool
+
+	// The program's mouse (8771d1623): appMouse is the reports it asked
+	// for while the view shows its screen cell for cell (not history, not
+	// rewrapped), nil otherwise; cellW the shown cell's width, mouseCols
+	// and mouseRows the screen's size; mouseHeld that a press went to the
+	// program, with the report's button mouseBtn; mouseAt the cell last
+	// reported.
+	appMouse             *herdr.TerminalMouse
+	cellW                float32
+	mouseCols, mouseRows int
+	mouseHeld            bool
+	mouseBtn             int
+	mouseAt              [2]int
 }
 
 // paintColors are the view's painted background (ok false: none) and the
@@ -609,6 +622,10 @@ func (a *App) hdtScreen(c *ui.Context, p *theme.Palette, pane *hdtPane) {
 		if g.Shortcut(ui.Ctrl, ui.KeyL) && st.composing == "" {
 			a.hdtScreenInput(st, pane, ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyL, Mods: ui.Ctrl, Time: c.Now()})
 		}
+		st.appMouse, st.cellW, st.mouseCols, st.mouseRows = nil, shownSize*cell, columns, fs.Rows
+		if st.history == nil && !(s.mode == "reflow" && windowColumns < columns) {
+			st.appMouse = fs.Mouse
+		}
 		g.HandleInput(func(ev ui.InputEvent) bool { return a.hdtScreenInput(st, pane, ev) })
 		g.ContextMenu(func(m *ui.Menu) {
 			if m.Item(i18n.T("herdr.screen.copy", "Copy")).Disabled(st.sel.empty()).Chosen() {
@@ -616,6 +633,11 @@ func (a *App) hdtScreen(c *ui.Context, p *theme.Palette, pane *hdtPane) {
 			}
 			if m.Item(i18n.T("herdr.screen.paste", "Paste")).Chosen() {
 				st.pasteReq, st.focusReq = true, true
+			}
+			m.Separator()
+			if m.Item(i18n.T("herdr.screen.rightClickToApp", "Send right-clicks to the program")).Checked(s.rightToApp).Chosen() {
+				s.rightToApp = !s.rightToApp
+				artPrefSet(hdtPrefRight, s.rightToApp)
 			}
 		})
 		rows, sel := st.rows, st.sel
@@ -858,9 +880,12 @@ func (a *App) hdtScreenInput(st *hdtScreenState, pane *hdtPane, ev ui.InputEvent
 		return false
 	case ui.InputPointerDown:
 		if ev.Button != 0 {
-			return false
+			return a.hdtMouseDown(st, ev)
 		}
 		if z6Classic() && st.z6cbPress(ev.X, ev.Y) || st.barPress(ev.X, ev.Y) { // z6: the classic bar
+			return true
+		}
+		if a.hdtMouseDown(st, ev) {
 			return true
 		}
 		st.clickAt, st.clicked = ui.Point{X: ev.X, Y: ev.Y}, true
@@ -875,6 +900,9 @@ func (a *App) hdtScreenInput(st *hdtScreenState, pane *hdtPane, ev ui.InputEvent
 		if ev.Button < 0 {
 			st.hoverBar(ev.X)
 		}
+		if a.hdtMouseMove(st, ev) {
+			return true
+		}
 		if !st.sel.dragging {
 			return false
 		}
@@ -887,6 +915,11 @@ func (a *App) hdtScreenInput(st *hdtScreenState, pane *hdtPane, ev ui.InputEvent
 		if st.barS.dragging {
 			st.barS.dragging = false
 			st.hoverBar(ev.X)
+			return true
+		}
+		if st.mouseHeld {
+			a.hdtMouseReport(st, herdr.MouseRelease, st.mouseBtn, ev, false)
+			st.mouseHeld = false
 			return true
 		}
 		if !st.sel.dragging {
@@ -927,6 +960,96 @@ func (a *App) hdtScreenInput(st *hdtScreenState, pane *hdtPane, ev ui.InputEvent
 			a.hdtLoadHistory(st)
 		}
 		return true
+	}
+	return false
+}
+
+// MARK: - The program's mouse
+
+// hdtMouseButton is the report's button of mygo's (0 primary, 1
+// secondary, 2 middle): 0 left, 1 middle, 2 right.
+func hdtMouseButton(b int) int {
+	switch b {
+	case 1:
+		return 2
+	case 2:
+		return 1
+	}
+	return b
+}
+
+// takesMouse says whether the program takes a press with mods: it asked
+// for the mouse and neither Shift nor Option is held, which select text
+// instead, as in Terminal.app and iTerm2.
+func (st *hdtScreenState) takesMouse(mods ui.Modifiers) bool {
+	return st.appMouse != nil && mods&(ui.Shift|ui.Alt) == 0
+}
+
+// mouseCell is the 1-based cell of the program's screen under x, y.
+func (st *hdtScreenState) mouseCell(x, y float32) (col, row int, ok bool) {
+	if st.cellW <= 0 || st.metrics.lh <= 0 {
+		return 0, 0, false
+	}
+	col = int(math.Floor(float64((x+st.scrollX-hdtPadX)/st.cellW))) + 1
+	row = int(math.Floor(float64((y+st.scrollY-hdtPadTop)/st.metrics.lh))) + 1
+	if col < 1 || row < 1 {
+		return 0, 0, false
+	}
+	if st.mouseCols > 0 {
+		col = min(col, st.mouseCols)
+	}
+	if st.mouseRows > 0 {
+		row = min(row, st.mouseRows)
+	}
+	return col, row, true
+}
+
+// hdtMouseReport sends the program the report of ev; a move within the
+// cell last reported sends nothing (dedup).
+func (a *App) hdtMouseReport(st *hdtScreenState, kind herdr.MouseEvent, button int, ev ui.InputEvent, dedup bool) {
+	if st.appMouse == nil {
+		return
+	}
+	col, row, ok := st.mouseCell(ev.X, ev.Y)
+	if !ok {
+		return
+	}
+	at := [2]int{col, row}
+	if dedup && at == st.mouseAt {
+		return
+	}
+	st.mouseAt = at
+	mods := herdr.MouseMods{Shift: ev.Mods&ui.Shift != 0, Alt: ev.Mods&ui.Alt != 0, Ctrl: ev.Mods&ui.Ctrl != 0}
+	if b := herdr.MouseInput(*st.appMouse, kind, button, col, row, mods); b != "" {
+		a.hdtSend(st, herdr.TerminalInput{Text: b})
+	}
+}
+
+// hdtMouseDown gives a press to a program that takes the mouse (a TUI's
+// buttons, gitpane's divider): a right one only with "Send right-clicks
+// to the program" on, else it opens the menu. True when it took it, with
+// the moves and the release that follow.
+func (a *App) hdtMouseDown(st *hdtScreenState, ev ui.InputEvent) bool {
+	if !st.takesMouse(ev.Mods) || ev.Button == 1 && !a.hdt().rightToApp || ev.Button > 2 {
+		return false
+	}
+	b := hdtMouseButton(ev.Button)
+	st.sel = hdtSel{}
+	st.focusReq = true
+	st.mouseHeld, st.mouseBtn, st.mouseAt = true, b, [2]int{}
+	a.hdtMouseReport(st, herdr.MousePress, b, ev, false)
+	return true
+}
+
+// hdtMouseMove reports a move to the program: a drag with the button the
+// program took, or a hover to one that tracks all motion.
+func (a *App) hdtMouseMove(st *hdtScreenState, ev ui.InputEvent) bool {
+	if st.mouseHeld {
+		a.hdtMouseReport(st, herdr.MouseMove, st.mouseBtn, ev, true)
+		return true
+	}
+	if ev.Button < 0 && !st.sel.dragging && st.appMouse != nil && st.appMouse.Tracking == "any" && st.takesMouse(ev.Mods) {
+		a.hdtMouseReport(st, herdr.MouseMove, -1, ev, true)
 	}
 	return false
 }
