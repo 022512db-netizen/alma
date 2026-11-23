@@ -232,6 +232,53 @@ function resolveSpawnCwd(): string {
 }
 
 /**
+ * Set once a login-shell probe has hung: later tool shells skip `-l`.
+ * Discord (Lifesign): Bash wedged until SIGTERM for every command, even
+ * /bin/echo hello, while the terminal panel worked — the command never ran
+ * because the login profile (`-l -c`) never returned.
+ */
+let loginProfileHung = false;
+
+/** Test hook. */
+export function _resetLoginProfileHung(): void {
+    loginProfileHung = false;
+}
+
+/**
+ * After a command produced no output at all and was killed, check whether the
+ * login profile alone hangs (`$SHELL -l -c 'exit 0'`). Resolves true — and
+ * switches later commands to a non-login shell — when it does.
+ */
+export function probeLoginProfile(timeoutMs = 8_000): Promise<boolean> {
+    const shellInfo = getShellInfo();
+    if (loginProfileHung || getWorkspaceHostId() || !shellInfo.args.includes('-l')) return Promise.resolve(false);
+    return new Promise(resolve => {
+        let done = false;
+        const child = spawn(shellInfo.path, ['-l', '-c', 'exit 0'], {
+            cwd: resolveSpawnCwd(),
+            env: { ...getEnhancedEnv(), CI: '1', DEBIAN_FRONTEND: 'noninteractive' },
+            stdio: 'ignore',
+            windowsHide: true,
+            detached: SPAWN_DETACHED,
+        });
+        const finish = (hung: boolean) => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            if (hung) {
+                loginProfileHung = true;
+                killTree(child, 'SIGKILL');
+                console.warn(`[shellManager] ${shellInfo.path} -l hangs in the login profile; tool shells now run without -l`);
+            }
+            resolve(hung);
+        };
+        const timer = setTimeout(() => finish(true), timeoutMs);
+        child.on('exit', () => finish(false));
+        child.on('error', () => finish(false));
+    });
+}
+
+/**
  * Resolve what to spawn for a tool shell command. Local workspaces run the
  * user's shell directly (unchanged behavior). Remote workspaces spawn the
  * system `ssh` binary with the command wrapped to run on the host — the child
@@ -250,9 +297,13 @@ function buildShellSpawn(
         return { file: remote.file, args: remote.args, cwd: almaScratchDir(), env: process.env, label: `ssh (remote workspace)` };
     }
     const shellInfo = getShellInfo();
+    // A login profile that hangs wedges every command, /bin/echo included;
+    // once probeLoginProfile has seen that, run without it (PATH comes from
+    // getEnhancedEnv either way).
+    const shellArgs = loginProfileHung ? shellInfo.args.filter(a => a !== '-l') : shellInfo.args;
     return {
         file: shellInfo.path,
-        args: [...shellInfo.args, bindRunningCli(command, getRunningCliDirectory(), shellInfo.type)],
+        args: [...shellArgs, bindRunningCli(command, getRunningCliDirectory(), shellInfo.type)],
         cwd: resolveSpawnCwd(),
         env: {
             // User-stored secrets, decrypted here in the main process only.
@@ -724,6 +775,7 @@ export async function runForegroundCommand(
             child.stderr?.destroy();
 
             let stderr = stderrChunks.join('');
+            const silentKill = (stalled || timedOut) && stdoutChunks.length === 0 && stderrChunks.length === 0;
             if (stalled) {
                 stderr += '\n[alma] Process killed: no output for 90s (likely waiting for interactive input that cannot be provided)';
             }
@@ -731,13 +783,22 @@ export async function runForegroundCommand(
                 stderr += '\n[alma] Process killed: the caller aborted (generation stopped or the requesting sandbox timed out)';
             }
 
-            resolve({
-                stdout: stdoutChunks.join(''),
-                stderr,
-                exitCode: code ?? (timedOut ? 124 : stalled || aborted ? 125 : 1),
-                durationMs: Math.round(performance.now() - start),
-                timedOut: timedOut || stalled || aborted,
-            });
+            const finish = (note: string) =>
+                resolve({
+                    stdout: stdoutChunks.join(''),
+                    stderr: stderr + note,
+                    exitCode: code ?? (timedOut ? 124 : stalled || aborted ? 125 : 1),
+                    durationMs: Math.round(performance.now() - start),
+                    timedOut: timedOut || stalled || aborted,
+                });
+            if (!silentKill) return finish('');
+            void probeLoginProfile().then(hung =>
+                finish(
+                    hung
+                        ? `\n[alma] Your shell's login profile hangs (${spawnPlan.file} -l -c 'exit 0' never returned), so no command could start. Later commands run without it — retry this one.`
+                        : ''
+                )
+            );
         };
 
         // Auto-promotion: if the command runs longer than autoPromoteMs,
