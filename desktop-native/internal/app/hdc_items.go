@@ -62,15 +62,14 @@ func (a *App) hdcMarkdown(p *theme.Palette) *hdcMd {
 		return m
 	}
 	m.ready, m.dark, m.retro, m.gen, m.base = true, p.Dark, w3Cur.name, gen, s.prose.Theme
-	// A link opens in the system browser, as WebLink does; in a
-	// conversation on another computer, in that computer's browser.
+	// A link opens in the system browser, as WebLink does, in a
+	// conversation on another computer too: its right-click menu opens
+	// it in that computer's browser (brLinkMenu, hdtRemoteLinkItem).
 	click := func(url string, mods ui.Modifiers) bool {
 		if a.hdcOpenFileLink(url) { // hdc_filelinks.go: a file here opens in the editor
 			return true
 		}
-		if !a.hdtOpenLinkThere(url, mods) {
-			openExternal(url)
-		}
+		openExternal(url)
 		return true
 	}
 	derive := func(o *markdown.Options, size, lh float32, fg ui.Color) {

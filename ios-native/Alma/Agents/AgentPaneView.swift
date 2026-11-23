@@ -62,14 +62,11 @@ struct AgentPaneView: View {
                 case .chat:
                     AgentChatView(agents: agents, pane: pane, findRequest: findRequest) { withAnimation(Motion.snappy) { mode = .screen } }
                         .id(pane.id).transition(.blurReplace)
-                        // A link in the agent's chat opens on the computer,
-                        // where its sign-ins and its localhost are, and the
-                        // sheet shows that browser window to drive from here.
-                        .environment(\.openURL, OpenURLAction { url in
-                            guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return .systemAction }
-                            openOnComputer(url)
-                            return .handled
-                        })
+                        // A tapped link opens in the phone's browser; the
+                        // message's long-press menu can open it on the
+                        // computer instead, where its sign-ins and its
+                        // localhost are, in a sheet to drive it from here.
+                        .environment(\.openOnComputer, { openOnComputer($0) })
                 case .screen: AgentScreenView(agents: agents, pane: pane, focusInput: mode == .screen).id(pane.id).transition(.blurReplace)
                 }
             }

@@ -1085,6 +1085,7 @@
 
 /* Settings → Advanced: the remote screen's scroll direction in mouse mode (SettingsView.swift). */
 "Natural scrolling" = "自然滚动";
+"Keep keyboard after sending" = "发送后保留键盘";
 "Remote screen in mouse mode" = "远程屏幕的鼠标模式";
 "%lld more lines" = "还有 %lld 行";
 "Minimal" = "极低";
@@ -1094,3 +1095,6 @@
 "Select" = "选择";
 "Select Files" = "选择文件";
 "Couldn't get the files" = "无法获取文件";
+"Open in App" = "在 App 内打开";
+"Open on Computer" = "在电脑上打开";
+"Copy Link" = "复制链接";

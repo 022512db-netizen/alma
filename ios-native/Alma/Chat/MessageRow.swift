@@ -1101,6 +1101,7 @@ struct MessageMenu: View {
     let text: String
     var onSelect: (() -> Void)?
     var body: some View {
+        LinkMenuItems(text: text)
         Button {
             UIPasteboard.general.string = text
             Haptics.impact(.light)

@@ -171,37 +171,34 @@ fun AgentPaneView(paneID: String) {
                     key(pane.id) {
                         when (m) {
                             AgentPaneMode.Chat -> {
-                                // A link in the agent's chat opens on the computer,
-                                // where its sign-ins and its localhost are, and the
-                                // sheet shows that browser window to drive from here.
+                                // A tapped link opens in the phone's browser; the
+                                // message's long-press menu can open it on the
+                                // computer instead, where its sign-ins and its
+                                // localhost are, in a sheet to drive it from here.
                                 val system = androidx.compose.ui.platform.LocalUriHandler.current
-                                val handler = remember(system) {
-                                    object : androidx.compose.ui.platform.UriHandler {
-                                        override fun openUri(uri: String) {
-                                            val scheme = runCatching { Uri.parse(uri).scheme?.lowercase() }.getOrNull()
-                                            if (scheme != "http" && scheme != "https") return system.openUri(uri)
-                                            Haptics.selection()
-                                            val live = ScreenLiveModel(app)
-                                            desktopLink = uri
-                                            desktop = live
-                                            app.scope.launch {
-                                                when (val r = live.openOnComputer(uri)) {
-                                                    ScreenLiveModel.OpenLinkResult.Opened -> {}
-                                                    // The computer's Alma is older: open it here, as before.
-                                                    ScreenLiveModel.OpenLinkResult.Unsupported -> {
-                                                        if (desktop === live) desktop = null
-                                                        runCatching { system.openUri(uri) }
-                                                    }
-                                                    is ScreenLiveModel.OpenLinkResult.Failed -> {
-                                                        if (desktop === live) desktop = null
-                                                        linkError = r.message
-                                                    }
+                                val onComputer: (String) -> Unit = remember(system) {
+                                    { uri ->
+                                        Haptics.selection()
+                                        val live = ScreenLiveModel(app)
+                                        desktopLink = uri
+                                        desktop = live
+                                        app.scope.launch {
+                                            when (val r = live.openOnComputer(uri)) {
+                                                ScreenLiveModel.OpenLinkResult.Opened -> {}
+                                                // The computer's Alma is older: open it here, as before.
+                                                ScreenLiveModel.OpenLinkResult.Unsupported -> {
+                                                    if (desktop === live) desktop = null
+                                                    runCatching { system.openUri(uri) }
+                                                }
+                                                is ScreenLiveModel.OpenLinkResult.Failed -> {
+                                                    if (desktop === live) desktop = null
+                                                    linkError = r.message
                                                 }
                                             }
                                         }
                                     }
                                 }
-                                androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides handler) {
+                                androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.markdown.LocalOpenOnComputer provides onComputer) {
                                     AgentChatView(app, agents, pane, lightbox) { mode = AgentPaneMode.Screen }
                                 }
                             }

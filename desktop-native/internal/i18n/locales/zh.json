@@ -199,6 +199,7 @@
             "open": "打开链接",
             "openInApp": "在内置浏览器中打开",
             "openExternal": "在系统浏览器中打开",
+            "openOnRemote": "在 {{host}} 上打开",
             "copy": "复制链接"
         },
         "sendAfterUpload": "上传完成后发送",

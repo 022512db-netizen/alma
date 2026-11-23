@@ -1095,3 +1095,6 @@
 "Select" = "选择";
 "Select Files" = "选择文件";
 "Couldn't get the files" = "无法获取文件";
+"Open in App" = "在 App 内打开";
+"Open on Computer" = "在电脑上打开";
+"Copy Link" = "复制链接";

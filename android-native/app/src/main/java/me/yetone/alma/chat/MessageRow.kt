@@ -1227,11 +1227,14 @@ private fun ReactionPalette(message: ChatMessage, dismiss: () -> Unit) {
 
 // MARK: - Context menu
 
-/** Copy, Select Text, Share: the shared tail of every message's menu. */
+/** The message's links (linkMenuItems), then Copy, Select Text, Share:
+ *  the shared tail of every message's menu. */
 @Composable
 fun MessageMenu(text: String, onSelect: (() -> Unit)? = null): List<MenuItem> {
     val context = LocalContext.current
+    val links = me.yetone.alma.markdown.linkMenuItems(text)
     return buildList {
+        addAll(links)
         add(MenuItem("Copy", "doc.on.doc") {
             copyToClipboard(context, text)
             Haptics.impact(Haptics.Impact.Light)

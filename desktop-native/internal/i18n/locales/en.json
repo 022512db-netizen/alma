@@ -199,6 +199,7 @@
             "open": "Open Link",
             "openInApp": "Open in Built-in Browser",
             "openExternal": "Open in System Browser",
+            "openOnRemote": "Open on {{host}}",
             "copy": "Copy Link"
         },
         "sendAfterUpload": "Sends when the upload finishes",

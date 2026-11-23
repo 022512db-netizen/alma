@@ -5,7 +5,8 @@ package app
 // are. With the Chrome Relay connected there it opens in a tab of that
 // Chrome, shown here as a browser of its own (address bar, tabs, the page);
 // otherwise in its default browser, and its Remote Screen shows just that
-// window. ⌘-click still opens it on this computer.
+// window. A click opens a link on this computer; "Open on <computer>" in
+// its right-click menu opens it there.
 
 import (
 	"context"
@@ -22,22 +23,28 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// hdtOpenLinkThere opens link on the computer of the conversation shown,
-// when that is another computer; false leaves it to this one.
-func (a *App) hdtOpenLinkThere(link string, mods ui.Modifiers) bool {
-	if mods&ui.Super != 0 {
-		return false
-	}
+// hdtRemoteLinkItem is the right-click menu's "Open on <computer>" for a
+// web link in a conversation on another computer: it opens there, where
+// the agent's sign-ins and its localhost are. ok is false when the
+// conversation shown is on this computer, or that computer's Alma can't
+// open links.
+func (a *App) hdtRemoteLinkItem(link string) (label string, run func(), ok bool) {
 	u, err := url.Parse(link)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
-		return false
+		return "", nil, false
 	}
 	sel := a.hdcSelection()
 	if sel == nil || !sel.Remote || sel.Store == nil || sel.Store.Backend == nil || a.hdt().linksHere[sel.HostID] {
-		return false
+		return "", nil, false
 	}
-	a.hdtOpenOnRemote(sel.HostID, sel.HostName, sel.Store.Backend, link)
-	return true
+	host := sel.HostName
+	if host == "" {
+		host = sel.HostID
+	}
+	hostID, b := sel.HostID, sel.Store.Backend
+	return i18n.T("chat.linkMenu.openOnRemote", "Open on {{host}}", "host", host), func() {
+		a.hdtOpenOnRemote(hostID, host, b, link)
+	}, true
 }
 
 // hdtOpenOnRemote opens link in host's browser and shows its window.

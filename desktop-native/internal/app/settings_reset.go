@@ -32,8 +32,8 @@ func init() {
 		"whisper.enabled":                      false,
 		"tts.autoReadReplies":                  false,
 		"tts.readNotifications":                false,
-		"chat.openLinksInApp":                  true, // on unless false
-		"chat.browserAutoPip":                  true, // on unless false
+		"chat.openLinksInApp":                  false, // off unless true: a click opens the system browser
+		"chat.browserAutoPip":                  true,  // on unless false
 		"chat.autoSettleDays":                  0.0,
 		"chat.autoCompact.summaryModel":        "",
 	} {

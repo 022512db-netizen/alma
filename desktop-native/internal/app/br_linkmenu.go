@@ -30,21 +30,25 @@ var (
 	}
 )
 
-// brLinkMenu sets ui.LinkMenu (menusContextMenu calls it). A web link
-// offers both browsers, as T3Code's link menu does
-// (externalLinkContextMenu.ts): the dock's, where a click opens it, and
-// the system's, which a click gives only with Cmd/Ctrl held.
+// brLinkMenu sets ui.LinkMenu (menusContextMenu calls it). A click opens
+// a web link in the system browser; its menu offers that, the dock's
+// built-in browser, and, in a conversation on another computer, that
+// computer's browser.
 func brLinkMenu() {
 	ui.LinkMenu = func(url string) []ui.LinkMenuItem {
 		cp := ui.LinkMenuItem{Label: i18n.T("chat.linkMenu.copy", "Copy Link"), Run: func() { brLinkCopy(url) }}
 		if a := menusApp; a != nil && a.win != nil && brWebLink(url) {
-			return []ui.LinkMenuItem{
+			items := []ui.LinkMenuItem{
+				{Label: i18n.T("chat.linkMenu.openExternal", "Open in System Browser"), Run: func() { brLinkOpen(url) }},
 				{Label: i18n.T("chat.linkMenu.openInApp", "Open in Built-in Browser"), Run: func() {
 					a.update(func() { a.brOpenInDock(url) })
 				}},
-				{Label: i18n.T("chat.linkMenu.openExternal", "Open in System Browser"), Run: func() { brLinkOpen(url) }},
-				cp,
 			}
+			// A conversation on another computer: its browser too.
+			if label, run, ok := a.hdtRemoteLinkItem(url); ok {
+				items = append(items, ui.LinkMenuItem{Label: label, Run: func() { a.update(run) }})
+			}
+			return append(items, cp)
 		}
 		return []ui.LinkMenuItem{
 			{Label: i18n.T("chat.linkMenu.open", "Open Link"), Run: func() { brLinkOpen(url) }},

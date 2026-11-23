@@ -199,6 +199,7 @@
             "open": "リンクを開く",
             "openInApp": "内蔵ブラウザで開く",
             "openExternal": "システムのブラウザで開く",
+            "openOnRemote": "{{host}} で開く",
             "copy": "リンクをコピー"
         },
         "sendAfterUpload": "アップロード完了後に送信",

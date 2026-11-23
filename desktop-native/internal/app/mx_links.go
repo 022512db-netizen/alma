@@ -9,12 +9,13 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// mxOpenHTTP is useOpenHttpLink: an http(s) link in chat content opens
-// in the dock's browser (a tab of the workspace's strip, origin "user";
-// the dock opens on its Browser tab), unless chat.openLinksInApp is
-// false or Cmd/Ctrl is held, which open the system browser.
+// mxOpenHTTP: an http(s) link in chat content opens in the system
+// browser. With chat.openLinksInApp turned on it opens in the dock's
+// browser instead (a tab of the workspace's strip, origin "user"; the
+// dock opens on its Browser tab), Cmd/Ctrl still giving the system's.
+// Either way the right-click menu offers both (brLinkMenu).
 func (a *App) mxOpenHTTP(u string, mods ui.Modifiers) {
-	if a.settingAt("chat.openLinksInApp") == false || mods&(ui.Super|ui.Ctrl) != 0 || a.win == nil {
+	if a.settingAt("chat.openLinksInApp") != true || mods&(ui.Super|ui.Ctrl) != 0 || a.win == nil {
 		openExternal(u)
 		return
 	}
