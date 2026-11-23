@@ -1029,6 +1029,9 @@ func New(cfg Config) *Server {
 			RT:       s.Bridge.DiscordBridge,
 			WSURL:    func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
 			Logf:     log.Printf,
+			// G20: the default workspace's path; the commitment classifier.
+			DataDir: s.cfg.DataDir,
+			Gen:     &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}},
 		})
 	}
 	pushSvc := &mobilepush.Service{DB: s.DB, Status: func(ctx context.Context) (mobilepush.Status, error) {
@@ -1143,6 +1146,7 @@ func New(cfg Config) *Server {
 			RT:       s.Bridge.FeishuBridge,
 			WSURL:    func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
 			Logf:     log.Printf,
+			DataDir:  s.cfg.DataDir, // G20: the default workspace's path
 		})
 	}
 	// The WeChat bot's brain (WeixinBridge) runs here unless

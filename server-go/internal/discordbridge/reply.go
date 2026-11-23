@@ -306,8 +306,7 @@ func (b *Bot) completeGeneration(threadID string, g *gen) {
 	hasCommitment := false
 	if !followup && responseText != "" {
 		if !(hadTools && b.substantiveToolCall(threadID)) {
-			v, err := b.call("commitment", obj("text", responseText))
-			hasCommitment = err == nil && v == true
+			hasCommitment = b.commitment(responseText)
 		}
 	}
 
@@ -446,7 +445,7 @@ func (b *Bot) deliver(g *gen, threadID string) error {
 	cleanedText := jsonx.TrimJS(filePathRe.ReplaceAllString(finalText, ""))
 	if cleanedText != "" {
 		logText, _ := htmlmd.UTF16Prefix(cleanedText, 500)
-		if _, err := b.call("chat-log", obj("channelId", g.channelID, "from", "Alma", "text", logText, "isBot", true)); err != nil {
+		if err := b.chatLog(g.channelID, "Alma", logText, true); err != nil {
 			return err
 		}
 		// Long replies go out as several messages (never truncated).
@@ -457,6 +456,9 @@ func (b *Bot) deliver(g *gen, threadID string) error {
 		if _, err := b.sendParts(g.channelID, cleanedText, replyTo); err != nil {
 			return err
 		}
+	}
+	if b.mediaNone(g, threadID, cleanedText, filePaths) {
+		return nil
 	}
 	if filePaths == nil {
 		filePaths = []any{}

@@ -1,0 +1,396 @@
+// Package chanops holds the pieces a channel bot's brain (Discord, Feishu /
+// Lark) used to ask its bot in Node for, done in Go (server-go/PLAN.md G20):
+// the channel's workspace, a new thread and a thread's title or workspace,
+// the chat log line, the owner's selfie-shortcut test, the tool results'
+// file paths, and the commitment classifier. Each answers ErrNode where
+// Node would not do the same thing; the caller then makes the old bridge
+// call, before anything was written or sent.
+package chanops
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+	"unicode/utf16"
+
+	"github.com/yetone/alma/server-go/internal/dbrow"
+	"github.com/yetone/alma/server-go/internal/embeddings"
+	"github.com/yetone/alma/server-go/internal/httpx"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/threadshttp"
+	"github.com/yetone/alma/server-go/internal/toolgen"
+	"github.com/yetone/alma/server-go/internal/toolmodel"
+)
+
+// ErrNode: Node is to answer (the caller makes the old bridge call).
+var ErrNode = errors.New("chanops: Node's")
+
+func workspaceExists(ctx context.Context, db *sql.DB, id string) (bool, error) {
+	var one int
+	err := db.QueryRowContext(ctx, `SELECT 1 FROM "workspaces" WHERE "id" = ?`, id).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// Workspace is channel-mapping.ts getWorkspaceIdForChannel(platform,
+// key): settings[platform].channelWorkspaceMap[key], then
+// general.defaultWorkspaceId (each only while the workspace exists), then
+// the built-in default workspace. Creating that one is Node's (ErrNode).
+func Workspace(ctx context.Context, db *sql.DB, settings *jsonx.Object, dataDir, platform, key string) (string, error) {
+	if db == nil || dataDir == "" {
+		return "", ErrNode
+	}
+	bound := func(v any) (string, error) {
+		if !jsonx.Truthy(v) {
+			return "", nil
+		}
+		id, ok := v.(string)
+		if !ok {
+			return "", ErrNode
+		}
+		found, err := workspaceExists(ctx, db, id)
+		if err != nil {
+			return "", ErrNode
+		}
+		if found {
+			return id, nil
+		}
+		return "", nil
+	}
+	if settings != nil {
+		if p, ok := jsonx.AsObject(settings.Val(platform)); ok {
+			cm := p.Val("channelWorkspaceMap")
+			if m, isObj := jsonx.AsObject(cm); isObj {
+				id, err := bound(m.Val(key))
+				if err != nil || id != "" {
+					return id, err
+				}
+			} else if _, isArr := cm.([]any); isArr {
+				return "", ErrNode
+			} else if s, isStr := cm.(string); isStr && s != "" {
+				return "", ErrNode // a string's index: Node's
+			}
+		}
+		if g, ok := jsonx.AsObject(settings.Val("general")); ok {
+			id, err := bound(g.Val("defaultWorkspaceId"))
+			if err != nil || id != "" {
+				return id, err
+			}
+		}
+	}
+	var id string
+	err := db.QueryRowContext(ctx, `SELECT "id" FROM "workspaces" WHERE "path" = ? LIMIT 1`, filepath.Join(dataDir, "workspaces", "default")).Scan(&id)
+	if err != nil {
+		return "", ErrNode
+	}
+	return id, nil
+}
+
+// optStr is str(a.x): a non-empty string, else undefined (nil). ok is false
+// for a value the bridge call would not have carried as a string.
+func optStr(v any) (any, bool) {
+	if v == nil {
+		return nil, true
+	}
+	s, ok := v.(string)
+	if !ok {
+		return nil, false
+	}
+	if s == "" {
+		return nil, true
+	}
+	return s, true
+}
+
+// CreateThread is the bridges' 'create-thread' call:
+// databaseService.createThread(str(title) ?? 'New Chat', str(model),
+// str(workspaceId), undefined, str(parentThreadId)).
+func CreateThread(ctx context.Context, db *sql.DB, title string, model, workspaceID, parentThreadID any) (string, error) {
+	if db == nil {
+		return "", ErrNode
+	}
+	m, ok1 := optStr(model)
+	ws, ok2 := optStr(workspaceID)
+	parent, ok3 := optStr(parentThreadID)
+	if !ok1 || !ok2 || !ok3 {
+		return "", ErrNode
+	}
+	if title == "" {
+		title = "New Chat"
+	}
+	id := dbrow.NewID()
+	now := dbrow.Now()
+	// The insert as Drizzle binds it: the given values, the schema defaults
+	// (false, 'medium', {}), NULL for the rest.
+	if _, err := db.ExecContext(ctx, `INSERT INTO "chat_threads" ("id", "title", "model", "tools", "tools_compact_view", "prompt_app_id", "workspace_id", "artifact_workspace_id", "is_generating", "is_favorited", "is_favorite_pinned", "favorite_pinned_order", "sidebar_pin_slot", "is_incognito", "enable_artifacts", "parent_thread_id", "reasoning_effort", "fast_mode", "skill_ids", "metadata", "created_at", "updated_at")
+		VALUES (?, ?, ?, NULL, NULL, NULL, ?, NULL, 0, 0, 0, NULL, NULL, 0, 0, ?, 'medium', NULL, NULL, '{}', ?, ?)`,
+		id, title, m, ws, parent, now, now); err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
+// UpdateThread is the 'update-thread' call: databaseService.updateThread
+// with the one string field.
+func UpdateThread(ctx context.Context, db *sql.DB, threadID, key, value string) error {
+	if db == nil {
+		return ErrNode
+	}
+	updates := jsonx.NewObject()
+	updates.Set(key, value)
+	err := threadshttp.WriteTx(ctx, db, func(tx *sql.Tx) error {
+		_, err := threadshttp.UpdateThread(tx, threadID, updates, false)
+		return err
+	})
+	if errors.Is(err, httpx.ErrDefer) {
+		return ErrNode
+	}
+	return err
+}
+
+// ChatLog appends one line to ~/.config/alma/groups/<prefix>_<channel>_<date>.log:
+// the bridges' appendChatLog (UTC date and clock, as toISOString). botTag
+// is the bot's own tag ("[Alma]" for Feishu, "[Alma (BOT)]" for Discord).
+// Errors are swallowed, as Node's catch does.
+func ChatLog(prefix, channelID, from, text string, isBot bool, botTag string, at time.Time, messageID string) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return
+	}
+	dir := filepath.Join(home, ".config", "alma", "groups")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return
+	}
+	file, line := ChatLogLine(dir, prefix, channelID, from, text, isBot, botTag, at, messageID)
+	f, err := os.OpenFile(file, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o666)
+	if err != nil {
+		return
+	}
+	_, _ = f.WriteString(line)
+	_ = f.Close()
+}
+
+// ChatLogLine is ChatLog's file and line.
+func ChatLogLine(dir, prefix, channelID, from, text string, isBot bool, botTag string, at time.Time, messageID string) (file, line string) {
+	t := at.UTC()
+	file = filepath.Join(dir, prefix+"_"+channelID+"_"+t.Format("2006-01-02")+".log")
+	msgTag := ""
+	if messageID != "" {
+		msgTag = " [msg:" + messageID + "]"
+	}
+	who := "[" + from + "]"
+	if isBot {
+		who = botTag
+	}
+	return file, "[" + t.Format("15:04:05") + "]" + msgTag + " " + who + ": " + strings.ReplaceAll(text, "\n", " ") + "\n"
+}
+
+const jsSpace = `\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}`
+
+var (
+	msgTagRe  = regexp.MustCompile(`\[msg:[^\]]*\][` + jsSpace + `]*`)
+	fromTagRe = regexp.MustCompile(`\[From:[^\]]*\][` + jsSpace + `]*`)
+	// /nsfw.*自拍|nsfw.*selfie|自拍.*nsfw|selfie.*nsfw/i on ASCII-lowered
+	// text: JS's non-unicode /i folds no other letter onto these.
+	nsfwRe = regexp.MustCompile("nsfw[^\n\r  ]*自拍|nsfw[^\n\r  ]*selfie|自拍[^\n\r  ]*nsfw|selfie[^\n\r  ]*nsfw")
+)
+
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + 32
+		}
+	}
+	return string(b)
+}
+
+// SelfieAsk is whether inboundShortcut's NSFW selfie pattern matches a DM's
+// text (whoever sent it: the owner test is Node's, so a match goes to
+// Node). stripFrom is Discord's extra [From:…] strip.
+func SelfieAsk(text string, stripFrom bool) bool {
+	plain := msgTagRe.ReplaceAllString(text, "")
+	if stripFrom {
+		plain = fromTagRe.ReplaceAllString(plain, "")
+	}
+	return nsfwRe.MatchString(asciiLower(plain))
+}
+
+var (
+	toolFileRe  = regexp.MustCompile("([/~](?:[^" + jsSpace + "`\"'<>()\\[\\]{}])+\\.[0-9A-Za-z_]+)")
+	trailPunct  = regexp.MustCompile(`[.,;:!?)]+$`)
+	lastAsstErr = errors.New("chanops: message row")
+)
+
+// ToolResultFiles is the files sendFilesFromToolResults would send from
+// the thread's last assistant message (alreadySent left out); ErrNode
+// where Node's reading could differ.
+func ToolResultFiles(ctx context.Context, db *sql.DB, threadID string, alreadySent map[string]bool) ([]string, error) {
+	msg, err := LastAssistant(ctx, db, threadID)
+	if err != nil {
+		return nil, ErrNode
+	}
+	if msg == nil {
+		return nil, nil
+	}
+	ps, ok := msg.Val("parts").([]any)
+	if !ok {
+		if jsonx.Truthy(msg.Val("parts")) {
+			return nil, ErrNode
+		}
+		return nil, nil
+	}
+	return filesInParts(ps, alreadySent)
+}
+
+// filesInParts is sendFilesFromToolResults's loop over the parts: the
+// existing regular files its tool results name.
+func filesInParts(ps []any, alreadySent map[string]bool) ([]string, error) {
+	home, _ := os.UserHomeDir()
+	var out []string
+	for _, p := range ps {
+		po, ok := jsonx.AsObject(p)
+		if !ok {
+			return nil, ErrNode
+		}
+		pt, isStr := po.Val("type").(string)
+		if !isStr {
+			if jsonx.Truthy(po.Val("type")) {
+				return nil, ErrNode
+			}
+			continue
+		}
+		if !strings.HasPrefix(pt, "tool-") {
+			continue
+		}
+		var text string
+		if s, isStr := po.Val("result").(string); isStr {
+			text = s
+		} else if t := po.Val("text"); jsonx.Truthy(t) {
+			s, isStr := t.(string)
+			if !isStr {
+				return nil, ErrNode
+			}
+			text = s
+		}
+		if text == "" {
+			continue
+		}
+		for _, m := range toolFileRe.FindAllStringSubmatch(text, -1) {
+			fp := trailPunct.ReplaceAllString(m[1], "")
+			if strings.HasPrefix(fp, "~") {
+				if home == "" {
+					return nil, ErrNode
+				}
+				fp = home + fp[1:]
+			}
+			if strings.Contains(fp, "/selfies/") || strings.Contains(fp, "/alma/selfies") || alreadySent[fp] {
+				continue
+			}
+			st, err := os.Stat(fp)
+			if err != nil || !st.Mode().IsRegular() {
+				continue
+			}
+			out = append(out, fp)
+		}
+	}
+	return out, nil
+}
+
+// LastAssistant is [...getMessagesByThreadId(threadId)].reverse().find(role
+// === 'assistant')'s message (nil for none).
+func LastAssistant(ctx context.Context, db *sql.DB, threadID string) (*jsonx.Object, error) {
+	if db == nil {
+		return nil, lastAsstErr
+	}
+	rows, err := threadshttp.ThreadMessages(db, threadID)
+	if err != nil {
+		return nil, err
+	}
+	for i := len(rows) - 1; i >= 0; i-- {
+		var msg any
+		if o, ok := jsonx.AsObject(rows[i]); ok {
+			msg = o.Val("message")
+		}
+		if s, ok := msg.(string); ok {
+			v, err := jsonx.Parse([]byte(s))
+			if err != nil {
+				return nil, lastAsstErr // JSON.parse throws
+			}
+			msg = v
+		}
+		m, ok := jsonx.AsObject(msg)
+		if !ok {
+			return nil, lastAsstErr
+		}
+		if m.Val("role") == "assistant" {
+			return m, nil
+		}
+	}
+	return nil, nil
+}
+
+// Cut16 is s.substring(0, n); ok false where the cut splits a surrogate
+// pair (a lone surrogate a Go string cannot carry).
+func Cut16(s string, n int) (string, bool) {
+	u := utf16.Encode([]rune(s))
+	if len(u) <= n {
+		return s, true
+	}
+	if utf16.IsSurrogate(rune(u[n-1])) && u[n-1] < 0xdc00 {
+		return "", false
+	}
+	return string(utf16.Decode(u[:n])), true
+}
+
+// YesNo is a bridge's detectCommitment: the tool model's answer to prompt
+// (the bridge's own text with the excerpt in), YES or not. ErrNode where
+// Node is to ask (a plugin provider, a request Go cannot make).
+func YesNo(ctx context.Context, db *sql.DB, gen *toolgen.Service, prompt string) (bool, error) {
+	if gen == nil || db == nil {
+		return false, ErrNode
+	}
+	res, err := toolmodel.Resolve(db, false)
+	if err != nil {
+		return false, ErrNode
+	}
+	model, isStr := res.Val("model").(string)
+	if !isStr {
+		if res.Val("model") != nil {
+			return false, ErrNode
+		}
+		return false, nil
+	}
+	if model == "" {
+		return false, nil
+	}
+	pid, mid, ok := embeddings.ParseModelString(model)
+	if !ok {
+		return false, nil
+	}
+	// getUnifiedProvider + getAIModel: no usage tracking; a plugin
+	// provider's getAIModelByProviderId is Node's (ErrNode).
+	usage := toolgen.Usage{Off: true}
+	lm, err := gen.Model(ctx, pid, mid, usage)
+	if err != nil {
+		return false, ErrNode
+	}
+	if lm == nil {
+		return false, nil
+	}
+	out, ok, err := gen.Prompt(ctx, pid, mid, prompt, usage)
+	if errors.Is(err, toolgen.ErrNode) {
+		return false, ErrNode
+	}
+	if err != nil || !ok {
+		return false, nil
+	}
+	return strings.ToUpper(jsonx.TrimJS(out)) == "YES", nil
+}

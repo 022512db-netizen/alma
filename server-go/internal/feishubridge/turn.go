@@ -126,13 +126,13 @@ func (b *Bot) brandName() string {
 
 // handleMessage is FeishuBridge.handleMessage.
 func (b *Bot) handleMessage(m inboundMessage) {
-	// The chat log line and the owner's selfie shortcut stay in Node.
-	v, err := b.call("inbound", obj("chatId", m.chatID, "userId", m.userID, "text", m.text, "username", optStr(m.username), "userMessageId", optStr(m.userMessageID), "isGroup", m.isGroup))
+	// The chat log line; the owner's selfie shortcut is Node's (g20.go).
+	handled, err := b.inbound(m)
 	if err != nil {
 		b.logf("inbound: %v", err)
 		return
 	}
-	if get(v, "handled") == true {
+	if handled {
 		return
 	}
 	if err := b.turn(m); err != nil {
@@ -148,11 +148,10 @@ func (b *Bot) turn(m inboundMessage) error {
 
 	// A group topic is its own conversation.
 	mappingUser := mappingUserID(isGroupChat, m.userID, m.topicID)
-	ws, err := b.call("workspace", obj("chatId", m.chatID))
+	channelWorkspaceID, err := b.workspace(m.chatID)
 	if err != nil {
 		return err
 	}
-	channelWorkspaceID := get(ws, "workspaceId")
 	threadID, isNew, err := b.getOrCreateMapping(m.chatID, mappingUser, defaultModel, channelWorkspaceID)
 	if err != nil {
 		return err
@@ -162,7 +161,7 @@ func (b *Bot) turn(m inboundMessage) error {
 		if name == "" {
 			name = m.chatID
 		}
-		if _, err := b.call("update-thread", obj("threadId", threadID, "title", b.brandName()+": "+name)); err != nil {
+		if err := b.updateThread(threadID, "title", b.brandName()+": "+name); err != nil {
 			return err
 		}
 	}
@@ -173,7 +172,7 @@ func (b *Bot) turn(m inboundMessage) error {
 			return err
 		}
 		if t != nil && t.workspaceID.String != wsID {
-			if _, err := b.call("update-thread", obj("threadId", threadID, "workspaceId", wsID)); err != nil {
+			if err := b.updateThread(threadID, "workspaceId", wsID); err != nil {
 				return err
 			}
 		}
@@ -371,7 +370,7 @@ func (b *Bot) command(chatID, userID, command, args string) error {
 		if err != nil {
 			return err
 		}
-		ws, err := b.call("workspace", obj("chatId", chatID))
+		ws, err := b.workspace(chatID)
 		if err != nil {
 			return err
 		}
@@ -379,7 +378,7 @@ func (b *Bot) command(chatID, userID, command, args string) error {
 		if ok && parent != "" {
 			parentID = parent
 		}
-		id, err := b.createThread(title, defaultModel, get(ws, "workspaceId"), parentID)
+		id, err := b.createThread(title, defaultModel, ws, parentID)
 		if err != nil {
 			return err
 		}

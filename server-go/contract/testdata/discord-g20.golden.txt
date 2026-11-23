@@ -1,0 +1,26 @@
+dm1 > /discord.com/api/v10/channels/651/messages "First DM answer,\nover two lines."
+dm1 typing true
+dm1 thread {"isIncognito":false,"model":"<pid>:mock-custom","parentThreadId":null,"title":"Discord: owner","workspaceId":"<default>"}
+guild > /discord.com/api/v10/channels/700/messages "Guild answer from the mock."
+guild typing true
+guild thread {"isIncognito":false,"model":"<pid>:mock-custom","parentThreadId":null,"title":"Discord: owner","workspaceId":"<default>"}
+guild thread {"isIncognito":false,"model":"<pid>:mock-custom","parentThreadId":null,"title":"Discord: owner","workspaceId":"<W>"}
+new > /discord.com/api/v10/channels/651/messages "✅ New conversation created: \"Fresh DM\" (inherited from ID…)\n🆔 Thread: `ID`"
+new typing false
+new thread {"isIncognito":false,"model":"<pid>:mock-custom","parentThreadId":"<Discord: owner>","title":"Fresh DM","workspaceId":"<default>"}
+new thread {"isIncognito":false,"model":"<pid>:mock-custom","parentThreadId":null,"title":"Discord: owner","workspaceId":"<default>"}
+new thread {"isIncognito":false,"model":"<pid>:mock-custom","parentThreadId":null,"title":"Discord: owner","workspaceId":"<W>"}
+dm2 > /discord.com/api/v10/channels/651/messages "Second DM answer."
+dm2 typing true
+dm2 thread {"isIncognito":false,"model":"<pid>:mock-custom","parentThreadId":"<Discord: owner>","title":"Fresh DM","workspaceId":"<W2>"}
+dm2 thread {"isIncognito":false,"model":"<pid>:mock-custom","parentThreadId":null,"title":"Discord: owner","workspaceId":"<default>"}
+dm2 thread {"isIncognito":false,"model":"<pid>:mock-custom","parentThreadId":null,"title":"Discord: owner","workspaceId":"<W>"}
+chatlog discord_651 [TIME] [msg:611] [owner]: [msg:611] hello ctg20-dm1
+chatlog discord_651 [TIME] [Alma (BOT)]: First DM answer, over two lines.
+chatlog discord_651 [TIME] [msg:614] [owner]: [msg:614] again ctg20-dm2
+chatlog discord_651 [TIME] [Alma (BOT)]: Second DM answer.
+chatlog discord_700 [TIME] [msg:612] [owner]: [From: Owner (@owner) [id:901] [msg:612]] hi ctg20-guild
+chatlog discord_700 [TIME] [Alma (BOT)]: Guild answer from the mock.
+llm commitment {"model":"mock-custom","messages":[{"role":"user","content":"Analyze this chat message and determine if it contains a COMMITMENT or PROMISE to perform an action that requires using tools/commands (like writing files, running commands, searching, fetching data, etc.).\n\nA commitment means the speaker said they WILL DO something concrete (not just chatting/discussing). Examples:\n- \"我现在就去写\" → YES (promised to write something)\n- \"I'll look that up for you\" → YES (promised to search)\n- \"Let me handle that\" → YES (promised to do something)\n- \"好的我知道了\" → NO (just acknowledging)\n- \"That's interesting\" → NO (just chatting)\n\nMessage to analyze:\n\"First DM answer,\nover two lines.\"\n\nReply with ONLY \"YES\" or \"NO\". Nothing else."}]}
+llm commitment {"model":"mock-custom","messages":[{"role":"user","content":"Analyze this chat message and determine if it contains a COMMITMENT or PROMISE to perform an action that requires using tools/commands (like writing files, running commands, searching, fetching data, etc.).\n\nA commitment means the speaker said they WILL DO something concrete (not just chatting/discussing). Examples:\n- \"我现在就去写\" → YES (promised to write something)\n- \"I'll look that up for you\" → YES (promised to search)\n- \"Let me handle that\" → YES (promised to do something)\n- \"好的我知道了\" → NO (just acknowledging)\n- \"That's interesting\" → NO (just chatting)\n\nMessage to analyze:\n\"Guild answer from the mock.\"\n\nReply with ONLY \"YES\" or \"NO\". Nothing else."}]}
+llm commitment {"model":"mock-custom","messages":[{"role":"user","content":"Analyze this chat message and determine if it contains a COMMITMENT or PROMISE to perform an action that requires using tools/commands (like writing files, running commands, searching, fetching data, etc.).\n\nA commitment means the speaker said they WILL DO something concrete (not just chatting/discussing). Examples:\n- \"我现在就去写\" → YES (promised to write something)\n- \"I'll look that up for you\" → YES (promised to search)\n- \"Let me handle that\" → YES (promised to do something)\n- \"好的我知道了\" → NO (just acknowledging)\n- \"That's interesting\" → NO (just chatting)\n\nMessage to analyze:\n\"Second DM answer.\"\n\nReply with ONLY \"YES\" or \"NO\". Nothing else."}]}

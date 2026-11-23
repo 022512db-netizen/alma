@@ -19202,6 +19202,75 @@ Code: `internal/server/lazy.go`.
        ProviderModelsWritten 269, MCPState 114);
     4. plugins (by design) and the Node-hosted services, as in G19's list.
 
+## G20: Discord and Feishu turns without Node's brain ops (2026-11-24, Node 9517d2d66; origin/main 1ee0b8f25)
+
+The Go brains (internal/discordbridge, internal/feishubridge) called their
+bot in Node for every step of a turn (`/__alma_go/discord-rt` /
+`feishu-rt`, `op=bridge:<call>`). G20a answers the cheap ones in Go;
+shared code is in `internal/chanops`.
+
+- **Measured** (go mode, before G20a, `scripts/.g20m.sh` over
+  TestCtDiscordBrain + TestCtFeishuBrain): Discord
+  events 13, send 6, workspace 4, turn-input 3, media 3, inbound 3,
+  commitment 3, chat-log 3, bot 3, create-thread 2, update-thread 1,
+  model-menu 1; Feishu bot 15, workspace 5, turn-input 5, inbound 5,
+  tool-result-files 4, chat-log 4, update-thread 2, create-thread 2.
+- **Done (G20a):**
+  - threads: `workspace` (getWorkspaceIdForChannel: the platform's
+    channelWorkspaceMap, then general.defaultWorkspaceId, each only if the
+    workspace exists, then the default workspace's row; Feishu passes its
+    platform, feishu or lark), `create-thread` (the Drizzle-shaped insert),
+    `update-thread` (title / workspaceId). Kill switches
+    `ALMA_NODE_DC_THREADS`, `ALMA_NODE_FS_THREADS`.
+  - log: `chat-log` and `inbound` (appendChatLog into
+    `~/.config/alma/groups/<discord|feishu>_<chat>_<UTC day>.log`; Discord's
+    bot tag `[<from> (BOT)]`, Feishu's `[Alma]` and `feishu_` also for
+    Lark). A DM whose text matches the selfie pattern still goes to Node's
+    `inbound` (the owner check and `alma selfie local`). Kill switches
+    `ALMA_NODE_DC_LOG`, `ALMA_NODE_FS_LOG`.
+  - Discord signals: `commitment` (detectCommitment's prompt verbatim, sha
+    pinned in g20_test.go, through toolgen with the tool model). Kill switch
+    `ALMA_NODE_DC_SIGNALS`.
+  - Discord media: no `media` call when sendReplyMedia would send nothing
+    (no file path; no voice by shouldSendVoiceReply — tts.auto off, or
+    inbound/default with a text message; no `file` part in the last
+    assistant message; no tool-result file). Feishu: no
+    `tool-result-files` call when the last assistant message's tool results
+    name no existing file. Kill switches `ALMA_NODE_DC_MEDIA` and (Feishu)
+    `ALMA_NODE_FS_LOG`.
+  - Every switch follows nodeChannel() (ALMA_NODE_CHANNEL_DISCORD /
+    _FEISHU, ALMA_NODE_GEN_OWNER, ALMA_NODE_GEN_REGISTRY); ALMA_NODE_DISCORD
+    / ALMA_NODE_FEISHU still keep the whole bot in Node.
+  - Check: `contract/ct_channels_g20_test.go` (TestCtDiscordG20: DM, guild
+    mention in a mapped channel, /new, DM after the default workspace
+    changed; TestCtFeishuG20: DM, group, DM after the change) against the
+    fake Discord gateway/REST and the fake lark-cli plus mockllm. Goldens
+    `discord-g20.golden.txt`, `feishu-g20.golden.txt` (sends, thread rows,
+    groups logs, commitment requests) recorded from Node twice; go and
+    go-proxy byte-identical; per turn, go mode may call Node only for
+    send / bot / turn-input, and each kill switch brings its op back.
+    Per turn after G20a (go mode): a Discord DM or guild turn makes 3 calls
+    (send, bot, turn-input; was 10-12), a Discord /new 1 (send; was 3), a
+    Feishu turn 4 (bot ×3, turn-input; was 9-10). Sabotage (Discord's
+    workspace asked of the wrong platform) fails the golden. Wide set go ×3,
+    go-proxy, ALMA_NODE_CHANNEL_DISCORD+FEISHU, OWNER: 0 failures, 0
+    DISAGREES, 0 VanishGuard.
+- **Stays in Node, and why** (what lazy Node needs from the bot process):
+  - `send` (Discord) and `bot` (Feishu sends, reactions, typing): the
+    discord.js client and lark-cli are the transport; Discord's send also
+    keeps the 10 s dedup map shared with the B91 `/api/discord` routes and
+    writes groupHistory / lastBotReplyTime.
+  - `bot` sendTyping (Discord): portable later through Go REST, once the
+    token and rate limiter live in Go.
+  - `turn-input`: it reads the bot's groupHistory (in memory, persisted to
+    `<platform>-state.json`), the people profiles, the avatar cache, link
+    fetches and CDN file downloads. Next step: snapshot the history into the
+    'message' forward so Go builds the input.
+  - `model-menu`, non-empty `media` (TTS, convertToOpus, file uploads),
+    `fallback-image`, the owner's selfie shortcut.
+  - So a Discord or Feishu bot still needs Node running (G19's boot wake
+    for a stored channel bot stays); G20a only cuts the per-turn calls.
+
 ## G11: personal-host ops in Go (2026-11-22, Node 6038704b6)
 
 Kill switch: `ALMA_NODE_GEN_PERSONAL_HOST=1` (or `_OWNER` / `_REGISTRY`)

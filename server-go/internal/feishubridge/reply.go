@@ -289,7 +289,7 @@ func (b *Bot) deliver(g *gen, threadID string) (attempted bool, err error) {
 	cleanedText := jsonx.TrimJS(filePathRe.ReplaceAllString(finalText, ""))
 	if cleanedText != "" {
 		logText, _ := htmlmd.UTF16Prefix(cleanedText, 500)
-		if _, err := b.call("chat-log", obj("chatId", g.channelID, "from", "Alma", "text", logText, "isBot", true)); err != nil {
+		if err := b.chatLog(g.channelID, "Alma", logText, true); err != nil {
 			return false, err
 		}
 		replyTo := ""
@@ -323,12 +323,8 @@ func (b *Bot) deliver(g *gen, threadID string) (attempted bool, err error) {
 			return attempted, err
 		}
 	}
-	sent := make([]any, 0, len(filePaths))
-	for _, fp := range filePaths {
-		sent = append(sent, fp)
-	}
 	// The files the tool results name go out too (Node reads and sends them).
-	if _, err := b.call("tool-result-files", obj("chatId", g.channelID, "threadId", g.threadID, "alreadySent", sent)); err != nil {
+	if err := b.toolResultFiles(g.channelID, g.threadID, filePaths); err != nil {
 		b.logf("sendFilesFromToolResults error: %v", err)
 	}
 	return attempted, nil

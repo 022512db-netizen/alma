@@ -7,9 +7,11 @@
 //
 // Node keeps the DiscordBot (gateway client, filters, the should-respond
 // classifier, component interactions) and the pieces that need its process:
-// the inbound chat log and the owner's selfie shortcut, the turn's parts and
-// ephemeral context, the commitment classifier, the model menu, voice and
-// media replies, and the send dedup the /api/discord routes share. The brain
+// the owner's selfie shortcut, the turn's parts and ephemeral context (the
+// group history is the bot's), the model menu, voice and media replies, and
+// the send dedup the /api/discord routes share (G20 moved the chat log, the
+// workspace and thread writes, the commitment classifier and the empty
+// media step here: g20.go). The brain
 // calls them through /__alma_go/discord-rt {op:'bridge', id, call, args}
 // (node.go).
 //
@@ -29,6 +31,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/toolgen"
 )
 
 // Path is where Node's DiscordBridge hands the brain its bot's input
@@ -55,6 +58,10 @@ type Config struct {
 	RT    func(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error)
 	WSURL func() string
 	Logf  func(format string, args ...any)
+	// G20: the default workspace's path (DataDir/workspaces/default) and
+	// the tool model's text generation (the commitment classifier).
+	DataDir string
+	Gen     *toolgen.Service
 }
 
 // Service holds the bots Node has handed over, by id.

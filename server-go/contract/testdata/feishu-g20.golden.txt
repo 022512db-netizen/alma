@@ -1,0 +1,14 @@
+dm1 > /open-apis/im/v1/messages to="oc_g20dm" type=text "First DM answer,\nover two lines."
+dm1 thread {"isIncognito":false,"model":"<pid>:mock-custom","parentThreadId":null,"title":"Feishu: oc_g20dm","workspaceId":"<default>"}
+group > /open-apis/im/v1/messages/om_g20in2/reply to="" type=text "Group answer from the mock."
+group thread {"isIncognito":false,"model":"<pid>:mock-custom","parentThreadId":null,"title":"Feishu: oc_g20dm","workspaceId":"<default>"}
+group thread {"isIncognito":false,"model":"<pid>:mock-custom","parentThreadId":null,"title":"Feishu: oc_g20grp","workspaceId":"<W>"}
+dm2 > /open-apis/im/v1/messages to="oc_g20dm" type=text "Second DM answer."
+dm2 thread {"isIncognito":false,"model":"<pid>:mock-custom","parentThreadId":null,"title":"Feishu: oc_g20dm","workspaceId":"<W2>"}
+dm2 thread {"isIncognito":false,"model":"<pid>:mock-custom","parentThreadId":null,"title":"Feishu: oc_g20grp","workspaceId":"<W>"}
+chatlog feishu_oc_g20dm [TIME] [msg:om_g20in1] [ou_owner]: [msg:om_g20in1] hello ctg20-fs1
+chatlog feishu_oc_g20dm [TIME] [Alma]: First DM answer, over two lines.
+chatlog feishu_oc_g20dm [TIME] [msg:om_g20in3] [ou_owner]: [msg:om_g20in3] again ctg20-fs2
+chatlog feishu_oc_g20dm [TIME] [Alma]: Second DM answer.
+chatlog feishu_oc_g20grp [TIME] [msg:om_g20in2] [ou_owner]: [From: ou_owner [id:ou_owner] [msg:om_g20in2]] alma, answer ctg20-fsgroup please
+chatlog feishu_oc_g20grp [TIME] [Alma]: Group answer from the mock.

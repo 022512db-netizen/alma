@@ -70,6 +70,8 @@ func (f *fakeRT) take() []string {
 
 func newTestBot(t *testing.T, f *fakeRT) *Bot {
 	t.Helper()
+	// G20: the chat log lines are Go's; they go to a sandbox HOME.
+	t.Setenv("HOME", t.TempDir())
 	s := New(Config{
 		RT: f.rt,
 		Settings: func(context.Context) (*jsonx.Object, error) {
@@ -143,7 +145,6 @@ func TestEarlySendAndFinalReply(t *testing.T) {
 	got := strings.Join(f.take(), "\n")
 	want := strings.Join([]string{
 		`sendMessage ["oc_1","Looking it up.","om_u",true]`,
-		`chat-log`,
 		`sendMessageWithOutcome ["oc_1","Found it.","om_u",true]`,
 		`tool-result-files`,
 	}, "\n")
@@ -199,7 +200,6 @@ func TestFilePaths(t *testing.T) {
 	}
 	got := strings.Join(f.take(), "\n")
 	want := strings.Join([]string{
-		`chat-log`,
 		`sendMessageWithOutcome ["oc_1","Here and and done"]`,
 		`sendPhoto ["oc_1",` + string(jsonx.Marshal(img)) + `]`,
 		`sendFile ["oc_1",` + string(jsonx.Marshal(doc)) + `]`,
@@ -268,5 +268,35 @@ func TestCommands(t *testing.T) {
 func TestMappingUserID(t *testing.T) {
 	if mappingUserID(false, "ou_1", "t") != "ou_1" || mappingUserID(true, "ou_1", "omt_1") != "group:topic:omt_1" || mappingUserID(true, "ou_1", "") != "group" {
 		t.Fatal("mappingUserID")
+	}
+}
+
+// G20: the reply's chat log line is Go's: feishu_<chat>_<date>.log, the
+// bot as [Alma]; ALMA_NODE_FS_LOG=1 hands it back to Node.
+func TestChatLogInGo(t *testing.T) {
+	f := &fakeRT{}
+	b := newTestBot(t, f)
+	g := &gen{channelID: "oc_9", threadID: "t1", accumulatedText: "Two\nlines."}
+	if _, err := b.deliver(g, "t1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(f.take(), "\n"); got != "sendMessageWithOutcome [\"oc_9\",\"Two\\nlines.\"]\ntool-result-files" {
+		t.Fatalf("calls:\n%s", got)
+	}
+	names, _ := filepath.Glob(filepath.Join(os.Getenv("HOME"), ".config", "alma", "groups", "feishu_oc_9_*.log"))
+	if len(names) != 1 {
+		t.Fatalf("logs %v", names)
+	}
+	data, _ := os.ReadFile(names[0])
+	if line := string(data); len(line) < 11 || line[10:] != " [Alma]: Two lines.\n" {
+		t.Fatalf("line %q", line)
+	}
+	t.Setenv(EnvNodeLog, "1")
+	g = &gen{channelID: "oc_9", threadID: "t2", accumulatedText: "Another reply."}
+	if _, err := b.deliver(g, "t2"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.take(); len(got) == 0 || got[0] != "chat-log" {
+		t.Fatalf("switch: %v", got)
 	}
 }

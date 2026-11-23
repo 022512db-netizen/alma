@@ -7,10 +7,11 @@
 //
 // Node keeps the FeishuBot — the lark-cli event consumer, the message
 // fetch, the mention filter and the downloads — and the pieces that need its
-// process: the inbound chat log and the owner's selfie shortcut, the turn's
-// parts and ephemeral context (the group history and the quoted reply live
-// in the bot), and the sends themselves (lark-cli, with the bot's group
-// history bookkeeping). The brain calls them through /__alma_go/feishu-rt
+// process: the owner's selfie shortcut, the turn's parts and ephemeral
+// context (the group history and the quoted reply live in the bot), and the
+// sends themselves (lark-cli, with the bot's group history bookkeeping).
+// G20 moved the chat log, the workspace and thread writes, and the empty
+// tool-result-files step here (g20.go). The brain calls them through /__alma_go/feishu-rt
 // {op:'bridge', id, call, args} (node.go).
 //
 // Ownership is chosen once, at startup: Go sets ALMA_GO_FEISHU_BRAIN=1 on
@@ -59,6 +60,8 @@ type Config struct {
 	RT    func(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error)
 	WSURL func() string
 	Logf  func(format string, args ...any)
+	// G20: the default workspace's path (DataDir/workspaces/default).
+	DataDir string
 }
 
 // Service holds the bots Node has handed over, by id.

@@ -93,13 +93,13 @@ func (b *Bot) cleanupAllGenerations() {
 
 // handleMessage is DiscordBridge.handleMessage.
 func (b *Bot) handleMessage(m inboundMessage) {
-	// The chat log line and the owner's selfie shortcut stay in Node.
-	v, err := b.call("inbound", obj("channelId", m.channelID, "userId", m.userID, "text", m.text, "username", optStr(m.username), "userMessageId", optStr(m.userMessageID), "isGuild", m.isGuild))
+	// The chat log line; the owner's selfie shortcut is Node's (g20.go).
+	handled, err := b.inbound(m)
 	if err != nil {
 		b.logf("inbound: %v", err)
 		return
 	}
-	if get(v, "handled") == true {
+	if handled {
 		return
 	}
 	if err := b.turn(m); err != nil {
@@ -120,17 +120,16 @@ func (b *Bot) turn(m inboundMessage) error {
 	if isGroupChat {
 		mappingUserID = "group"
 	}
-	ws, err := b.call("workspace", obj("channelId", m.channelID))
+	channelWorkspaceID, err := b.workspace(m.channelID)
 	if err != nil {
 		return err
 	}
-	channelWorkspaceID := get(ws, "workspaceId")
 	threadID, isNew, err := b.getOrCreateMapping(m.channelID, mappingUserID, defaultModel, channelWorkspaceID)
 	if err != nil {
 		return err
 	}
 	if isNew && m.username != "" {
-		if _, err := b.call("update-thread", obj("threadId", threadID, "title", "Discord: "+m.username)); err != nil {
+		if err := b.updateThread(threadID, "title", "Discord: "+m.username); err != nil {
 			return err
 		}
 	}
@@ -141,7 +140,7 @@ func (b *Bot) turn(m inboundMessage) error {
 			return err
 		}
 		if t != nil && t.workspaceID.String != wsID {
-			if _, err := b.call("update-thread", obj("threadId", threadID, "workspaceId", wsID)); err != nil {
+			if err := b.updateThread(threadID, "workspaceId", wsID); err != nil {
 				return err
 			}
 		}
@@ -328,7 +327,7 @@ func (b *Bot) command(channelID, userID, command, args string) error {
 		if err != nil {
 			return err
 		}
-		ws, err := b.call("workspace", obj("channelId", channelID))
+		ws, err := b.workspace(channelID)
 		if err != nil {
 			return err
 		}
@@ -336,7 +335,7 @@ func (b *Bot) command(channelID, userID, command, args string) error {
 		if ok && parent != "" {
 			parentID = parent
 		}
-		id, err := b.createThread(title, defaultModel, get(ws, "workspaceId"), parentID)
+		id, err := b.createThread(title, defaultModel, ws, parentID)
 		if err != nil {
 			return err
 		}
