@@ -327,6 +327,7 @@ private fun BrowserPage(live: BrowserLiveModel, zoom: PageZoom, onZoom: (PageZoo
             pageSize = live.frameSize,
             zoom = zoom,
             onZoom = onZoom,
+            momentum = true,
             onEvent = { event ->
                 when (event) {
                     is PageTouchSurface.Event.Tap -> {

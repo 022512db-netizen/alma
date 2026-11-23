@@ -41,7 +41,13 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import kotlin.math.pow
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.Log
 import org.webrtc.EglBase
@@ -195,7 +201,9 @@ object PageTouchSurface {
  *  zoomed in, it slides the zoomed view first and scrolls the page only
  *  when the view has reached an edge. Two fingers pinch to zoom about
  *  their midpoint, and moving them together slides the zoomed view the
- *  same way (at 1× they scroll the page). Every touch is consumed, so the
+ *  same way (at 1× they scroll the page). With `momentum`, a drag let go
+ *  while moving glides on and slows, as a page scrolls under a finger
+ *  here; the next touch stops it. Every touch is consumed, so the
  *  sheet's drag-to-dismiss never moves with a finger scrolling the page.
  *
  *  `size`, `pageSize`, `viewport` and the zoom are in dp (points). */
@@ -219,6 +227,8 @@ fun PageTouchSurface(
      *  hovers, its buttons press and drag, its wheel scrolls. Off, a click
      *  is a tap and a click-drag a finger's drag. */
     mouse: Boolean = false,
+    /** A flicked drag keeps scrolling after the finger lifts (the browser). */
+    momentum: Boolean = false,
     onEvent: (PageTouchSurface.Event) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -234,9 +244,11 @@ fun PageTouchSurface(
     val onZoomS = rememberUpdatedState(onZoom)
     val onEventS = rememberUpdatedState(onEvent)
     val slop = LocalViewConfiguration.current.touchSlop
+    val glideScope = rememberCoroutineScope()
+    val glide = remember { arrayOfNulls<Job>(1) }
 
     Box(
-        modifier.then(if (mouse) Modifier.mouseInput(sizeS, pageS, viewportS, zoomS, onEventS) else Modifier).pointerInput(longPress, tapDrag, mouse) {
+        modifier.then(if (mouse) Modifier.mouseInput(sizeS, pageS, viewportS, zoomS, onEventS) else Modifier).pointerInput(longPress, tapDrag, mouse, momentum) {
             val density = this.density
             awaitEachGesture {
                 // The zoom as this gesture last set it: the parent's state
@@ -275,6 +287,8 @@ fun PageTouchSurface(
 
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 down.consume()
+                glide[0]?.cancel()
+                glide[0] = null
                 if (mouse && down.type == PointerType.Mouse) {
                     // The mouse's own handler has it; wait for the buttons to lift.
                     while (awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }) Unit
@@ -295,6 +309,8 @@ fun PageTouchSurface(
                 var pinchStartDist = 1f
                 var pinchAnchor = Offset.Zero
                 var pinchLeftover = Offset.Zero
+                val velocity = VelocityTracker()
+                velocity.addPosition(down.uptimeMillis, down.position)
 
                 while (true) {
                     val waitHold = longPress && !selectArmed && !moved && !pinched && !holding
@@ -380,11 +396,29 @@ fun PageTouchSurface(
                                 lastTap.page = at
                                 onEventS.value(PageTouchSurface.Event.Tap(at))
                             }
+                        } else if (momentum && moved && !pinched) {
+                            val v = velocity.calculateVelocity()
+                            val fling = Offset(v.x / density, v.y / density)
+                            if (fling.getDistance() > 250f) {
+                                glide[0] = glideScope.launch {
+                                    // Slows by 5% each 1/60 s, as the iOS glide; stops under 20 dp/s.
+                                    var speed = fling
+                                    var prev = withFrameNanos { it }
+                                    while (speed.getDistance() > 20f) {
+                                        val now = withFrameNanos { it }
+                                        val dt = ((now - prev) / 1e9f).coerceIn(0f, 0.05f)
+                                        prev = now
+                                        speed *= 0.95f.pow(dt * 60f)
+                                        slide(speed * dt, up)
+                                    }
+                                }
+                            }
                         }
                         break
                     }
 
                     // One finger: after a pinch it is only lifting off.
+                    velocity.addPosition(pressed[0].uptimeMillis, pressed[0].position)
                     val p = pressed[0].position / density
                     if (pinched) { last = p; continue }
                     if (!moved) {

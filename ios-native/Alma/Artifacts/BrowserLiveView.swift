@@ -232,7 +232,7 @@ struct BrowserLiveView: View {
                         pageLayers
                             .frame(width: geo.size.width * zoom.scale, height: geo.size.height * zoom.scale)
                             .offset(x: zoom.offset.width, y: zoom.offset.height)
-                        PageTouchSurface(size: geo.size, pageSize: live.frameSize, zoom: $zoom) { event in
+                        PageTouchSurface(size: geo.size, pageSize: live.frameSize, zoom: $zoom, momentum: true) { event in
                             switch event {
                             case .tap(let p):
                                 Haptics.impact(.light)

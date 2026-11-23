@@ -233,6 +233,9 @@ struct PageTouchSurface: UIViewRepresentable {
     /// moves the Mac's as it hovers, its buttons press and drag, its wheel
     /// scrolls. Off, a click is a tap and a click-drag a finger's drag.
     var mouse = false
+    /// Touch: a flick keeps scrolling after the finger lifts (a web page;
+    /// off for the Mac's screen, whose apps scroll with their own).
+    var momentum = false
     let onEvent: (Event) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -292,6 +295,7 @@ struct PageTouchSurface: UIViewRepresentable {
         c.pointer = pointer
         c.tapDrag = tapDrag
         c.mouse = mouse
+        c.momentum = momentum
         c.configure(longPress: longPress)
     }
 
@@ -305,6 +309,7 @@ struct PageTouchSurface: UIViewRepresentable {
         var pointer: (() -> CGPoint)?
         var tapDrag = false
         var mouse = false
+        var momentum = false
         var fingerRecognizers: [UIGestureRecognizer] = []
         var mouseRecognizers: [UIGestureRecognizer] = []
         /// Where the iPad's own pointer last was over the page.
@@ -551,8 +556,28 @@ struct PageTouchSurface: UIViewRepresentable {
                 if holding { holdScrolled = true }
                 slide(by: d, at: g.location(in: g.view))
             default:
+                // Let go mid-flick, the page keeps going and slows, as a
+                // page under a finger does on the phone itself: without it
+                // a long page took drag after drag to get anywhere.
+                if g.state == .ended, momentum, !pinching, !holding {
+                    let v = g.velocity(in: g.view)
+                    startTouchGlide(CGVector(dx: v.x, dy: v.y), at: g.location(in: g.view))
+                }
                 lastPan = .zero
             }
+        }
+
+        /// Touch: the finger's velocity left (box points a second) slides
+        /// the view and scrolls the page, as the drag itself did.
+        private var touchGlideAt: CGPoint?
+        private func startTouchGlide(_ v: CGVector, at p: CGPoint) {
+            stopGlide()
+            guard hypot(v.dx, v.dy) > 250 else { return }
+            glide = v
+            touchGlideAt = p
+            let link = CADisplayLink(target: self, selector: #selector(glideStep))
+            link.add(to: .main, forMode: .common)
+            glideLink = link
         }
 
         /// Tap, then drag: the left button held from the tapped point to the
@@ -728,12 +753,20 @@ struct PageTouchSurface: UIViewRepresentable {
             glideLink?.invalidate()
             glideLink = nil
             glide = .zero
+            touchGlideAt = nil
         }
 
-        /// 0.93 a sixtieth of a second, whatever the display's rate.
+        /// 0.93 a sixtieth of a second, whatever the display's rate (a
+        /// finger's flick a little longer, 0.95, as UIScrollView's).
         @objc private func glideStep(_ link: CADisplayLink) {
-            guard let pointer else { return stopGlide() }
             let dt = max(link.targetTimestamp - link.timestamp, 1.0 / 120)
+            if let at = touchGlideAt {
+                let decay = pow(0.95, dt * 60)
+                glide = CGVector(dx: glide.dx * decay, dy: glide.dy * decay)
+                guard hypot(glide.dx, glide.dy) > 20 else { return stopGlide() }
+                return slide(by: CGSize(width: glide.dx * dt, height: glide.dy * dt), at: at)
+            }
+            guard let pointer else { return stopGlide() }
             let decay = pow(0.93, dt * 60)
             glide = CGVector(dx: glide.dx * decay, dy: glide.dy * decay)
             guard hypot(glide.dx, glide.dy) > 30 else { return stopGlide() }
