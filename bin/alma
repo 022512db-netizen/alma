@@ -5093,6 +5093,70 @@ Environment:
             console.log(stop ? `✅ No longer following ${pane}.` : `✅ Following ${pane}: you'll be told each time it stops, until it is done.`);
             return;
         }
+        // A file into a pane's folder, on the pane's computer (`--computer`, or
+        // herdr's own other machines): the counterpart of `alma send file`.
+        if (sub === 'put') {
+            const pane = flag('--pane') ?? flag('-p');
+            const to = flag('--to');
+            const file = rest.join(' ').trim();
+            if (!pane || !file) {
+                console.error("Usage: alma herdr put --pane <pane id> <file> [--to <folder>]   (into the pane's folder, or --to: absolute, ~/..., or from the pane's folder)");
+                process.exit(1);
+            }
+            const fs = _fs;
+            const path = _path;
+            let size;
+            try {
+                const st = fs.statSync(file);
+                if (!st.isFile()) throw new Error('not a file');
+                size = st.size;
+            } catch (err) {
+                console.error(`Error: can't read ${file}: ${err.message} (not_found)`);
+                process.exit(1);
+            }
+            // Parts of 4 MB: base64 in JSON, well under every hop's limit (the relay's 32 MiB).
+            const PART = 4 * 1024 * 1024;
+            const upload = (await import('crypto')).randomBytes(12).toString('hex');
+            const fd = fs.openSync(file, 'r');
+            let o = null;
+            for (let offset = 0; offset < size || offset === 0; ) {
+                const n = Math.min(PART, size - offset);
+                const buf = Buffer.alloc(n);
+                fs.readSync(fd, buf, 0, n, offset);
+                const done = offset + n >= size;
+                try {
+                    const resp = await fetch(`${BASE_URL}${hp}/put`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ pane, name: path.basename(file), to, data: buf.toString('base64'), upload, offset, done }),
+                    });
+                    const text = await resp.text();
+                    try {
+                        o = JSON.parse(text);
+                    } catch {
+                        o = { error: { code: `http_${resp.status}`, message: text.slice(0, 300) || resp.statusText } };
+                    }
+                    if (!resp.ok && !o?.error) o = { error: { code: `http_${resp.status}`, message: resp.statusText } };
+                } catch (err) {
+                    console.error(describeConnectError(err));
+                    process.exit(1);
+                }
+                if (o?.error) {
+                    if (size > PART) process.stderr.write('\n');
+                    console.error(`Error: ${o.error.message} (${o.error.code})`);
+                    process.exit(1);
+                }
+                offset += n;
+                if (done) break;
+                if (size > PART) process.stderr.write(`\r${Math.round((offset / size) * 100)}%`);
+            }
+            fs.closeSync(fd);
+            if (size > PART) process.stderr.write('\r');
+            const where = computer ? ` on "${computer.label}"` : o.machine ? ` on ${o.machine}` : '';
+            console.log(`✅ Put ${path.basename(file)} (${size} bytes) beside ${pane}${where}`);
+            console.log(o.path);
+            return;
+        }
         // A pane's terminal itself — a shell with no agent in it as well as a chat:
         // type a command (`run`), press keys (`keys`), read its screen (`read`).
         if (sub === 'run' || sub === 'keys' || sub === 'read') {
@@ -5142,7 +5206,7 @@ Environment:
             } else console.log(`Its output: alma herdr read --pane ${pane}${computer ? ` --computer ${computer.id}` : ''}`);
             return;
         }
-        console.error(`Unknown: alma herdr ${sub}. Try: alma herdr computers | workspaces | chats [workspace] | new | send | answer | close | follow | run | keys | read  (--computer <name> runs it on another computer)`);
+        console.error(`Unknown: alma herdr ${sub}. Try: alma herdr computers | workspaces | chats [workspace] | new | send | answer | close | follow | run | keys | read | put  (--computer <name> runs it on another computer)`);
         process.exit(1);
     }
 

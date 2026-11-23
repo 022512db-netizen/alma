@@ -109,6 +109,15 @@ alma herdr read --pane w2:p9 --lines 200            # its screen, and 200 lines 
 alma herdr keys --pane w2:p9 ctrl+c                 # stop what runs there
 ```
 
+To give a pane a file — on its own computer, with `--computer` too — put it in the pane's folder:
+
+```bash
+alma herdr put --pane w2:p9 ./slides.pdf              # lands in the pane's folder; prints the path
+alma herdr put --pane w2:p9 ./a.png --to assets       # --to: a folder from the pane's, ~/..., or absolute
+```
+
+A name already there is kept: the file becomes `slides (1).pdf`.
+
 Don't type into a chat whose agent is working or waiting on the user; use `send` and `answer` for chats.
 
 ## When herdr isn't running

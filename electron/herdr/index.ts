@@ -165,6 +165,80 @@ export function appendUploadPart(
     return { file, size: size + body.length };
 }
 
+/**
+ * Where `alma herdr put` leaves a file it got whole (`file`, removed after):
+ * in the pane's folder, or `to` (absolute, `~/...`, or from the pane's
+ * folder), keeping the name ("a (1).pdf" when it is taken). A pane on
+ * another of herdr-core's machines gets it through herdr-core's file.write.
+ */
+export async function placePut(o: {
+    file: string;
+    bytes: number;
+    name: string;
+    pane: string;
+    to: string;
+    cwd: string | null;
+    machine: string | null;
+    coreCall: (method: string, params: Record<string, unknown>, timeoutMs?: number) => Promise<unknown>;
+    home?: string;
+}): Promise<{ path: string; bytes: number; machine?: string } | { error: string; status: number; message: string }> {
+    const drop = () => fs.rmSync(o.file, { force: true });
+    const { machine } = o;
+    const to = o.to.trim();
+    // Paths are the pane machine's; herdr-core's machines are Unix ones, and
+    // a relative path starts at that machine's home.
+    const P = machine ? path.posix : path;
+    const home = machine ? '' : (o.home ?? os.homedir());
+    let dir: string;
+    if (to === '~' || to.startsWith('~/')) dir = P.join(home, to.slice(2)) || '.';
+    else if (to && P.isAbsolute(to)) dir = to;
+    else if (o.cwd) dir = P.join(o.cwd, to);
+    else {
+        drop();
+        return { error: 'no_folder', status: 409, message: `herdr doesn't say which folder ${o.pane} is in; pass an absolute folder with --to` };
+    }
+    const ext = path.extname(o.name);
+    const stem = o.name.slice(0, o.name.length - ext.length);
+    const nameAt = (i: number) => (i ? `${stem} (${i})${ext}` : o.name);
+    try {
+        if (!machine) {
+            fs.mkdirSync(dir, { recursive: true });
+            let i = 0;
+            while (fs.existsSync(path.join(dir, nameAt(i)))) i++;
+            const dest = path.join(dir, nameAt(i));
+            try {
+                fs.renameSync(o.file, dest);
+            } catch (err) {
+                if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err;
+                fs.copyFileSync(o.file, dest, fs.constants.COPYFILE_EXCL);
+                drop();
+            }
+            fs.chmodSync(dest, 0o644);
+            return { path: dest, bytes: o.bytes };
+        }
+        if (o.bytes > 8 * 1024 * 1024) {
+            drop();
+            return { error: 'too_large', status: 413, message: `${o.pane} is on ${machine}, reached through herdr-core, which takes a file of at most 8 MB` };
+        }
+        const taken = (p: string) =>
+            o.coreCall('file.read', { on: machine, path: p, limit: 1 }, 15_000).then(
+                () => true,
+                (err: unknown) => !(err instanceof HerdrRpcError && err.code === 'not_found')
+            );
+        let i = 0;
+        while (i < 50 && (await taken(P.join(dir, nameAt(i))))) i++;
+        const dest = P.join(dir, nameAt(i));
+        const data = fs.readFileSync(o.file).toString('base64');
+        drop();
+        const r = (await o.coreCall('file.write', { on: machine, path: dest, data }, 60_000)) as { path?: string } | null;
+        return { path: r?.path || dest, bytes: o.bytes, machine };
+    } catch (err) {
+        drop();
+        if (err instanceof HerdrRpcError) return { error: err.code, status: 502, message: err.message };
+        return { error: 'write_failed', status: 500, message: err instanceof Error ? err.message : String(err) };
+    }
+}
+
 const FILE_TYPES: Record<string, string> = {
     '.png': 'image/png',
     '.jpg': 'image/jpeg',
@@ -893,6 +967,18 @@ class HerdrService {
     /** The folder a pane's agent works in, as herdr reports it. */
     cwdOf(paneId: string): string | null {
         return this.paneSession(paneId)?.cwd || null;
+    }
+
+    /** The herdr-core machine a pane is on (`hc machine ls`), when it isn't this one. */
+    paneMachine(paneId: string): string | null {
+        const address = this.remoteAddress(paneId);
+        return address ? machineOf(address) : null;
+    }
+
+    /** One of herdr-core's own calls, for its file primitives (`file.write`, `file.read`). */
+    coreCall(method: string, params: Record<string, unknown>, timeoutMs = 10_000): Promise<unknown> {
+        if (!this.core) return Promise.reject(new HerdrRpcError('herdr_unavailable', 'herdr-core is not running'));
+        return this.core.client.call(method, params, timeoutMs);
     }
 
     /** Every pane on this machine with its folder; another computer's panes are left out. */
@@ -1780,6 +1866,36 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         if (!file || !st?.isFile()) return res.status(404).json({ error: 'File not found' });
         if (st.size > 50 * 1024 * 1024) return res.status(413).json({ error: 'Too large to preview' });
         res.sendFile(file, { dotfiles: 'allow', headers: { 'Cache-Control': 'no-store' } });
+    });
+
+    // `alma herdr put`: a file into a pane's folder (or `to`, a folder from
+    // it), on the pane's own machine, keeping its name ("a (1).pdf" when it
+    // is taken). JSON with the bytes in base64, so it goes through another
+    // computer's tunnel like any herdr call; a big one comes in parts
+    // (`upload`, `offset`, the last with `done`), as /api/herdr/upload's do.
+    app.post('/api/herdr/put', async (req: Request, res: Response) => {
+        const fail = (status: number, code: string, message: string) => res.status(status).json({ error: { code, message } });
+        const b = (req.body ?? {}) as Record<string, unknown>;
+        const pane = typeof b.pane === 'string' ? b.pane.trim() : '';
+        const name = uploadName(b.name);
+        if (!pane || !name || typeof b.data !== 'string') return fail(400, 'bad_request', 'expected {pane, name, data: base64}');
+        if (!svc.hasPane(pane)) return fail(404, 'pane_not_found', `pane ${pane} is not open`);
+        const single = b.upload === undefined;
+        const part = appendUploadPart(options.dataDir, single ? `put-${crypto.randomBytes(8).toString('hex')}` : b.upload, single ? 0 : Number(b.offset), Buffer.from(b.data, 'base64'));
+        if ('error' in part) return fail(part.status, 'bad_part', part.error);
+        if (!single && b.done !== true) return res.json({ received: part.size });
+        const r = await placePut({
+            file: part.file,
+            bytes: part.size,
+            name,
+            pane,
+            to: typeof b.to === 'string' ? b.to : '',
+            cwd: svc.cwdOf(pane),
+            machine: svc.paneMachine(pane),
+            coreCall: (method, params, timeoutMs) => svc.coreCall(method, params, timeoutMs),
+        });
+        if ('error' in r) return fail(r.status, r.error, r.message);
+        res.json(r);
     });
 
     // An image or file from the phone. Its path goes into the prompt; Claude
