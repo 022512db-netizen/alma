@@ -1105,6 +1105,8 @@
             "temporary": "Temporary",
             "permanentDesc": "Long-term memory that is unlikely to change (e.g., preferences, personal facts)",
             "temporaryDesc": "Short-term memory that may become outdated (e.g., current projects, ongoing tasks)",
+            "durabilitySwitch": "Click to switch",
+            "updateFailed": "Couldn't update the memory",
             "accessedTimes": "Accessed {{count}} times",
             "fromChat": "From chat",
             "viewMessage": "View message",

@@ -1074,6 +1074,8 @@
             "temporary": "一時",
             "permanentDesc": "変わりにくい長期記憶（好み、個人情報など）",
             "temporaryDesc": "古くなる可能性のある短期記憶（現在のプロジェクト、進行中のタスクなど）",
+            "durabilitySwitch": "クリックで切り替え",
+            "updateFailed": "メモリーを更新できませんでした",
             "accessedTimes": "{{count}}回アクセス",
             "fromChat": "チャットから",
             "viewMessage": "メッセージを見る",

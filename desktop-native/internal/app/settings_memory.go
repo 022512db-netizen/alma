@@ -258,6 +258,26 @@ func (a *App) memUpdate(st *memState, id string) {
 	}()
 }
 
+// memSetDurability moves a memory between Permanent and Temporary — the
+// category the extractor guessed is not always the one the user means.
+func (a *App) memSetDurability(st *memState, id, durability string) {
+	client := a.client
+	if client == nil {
+		return
+	}
+	go func() {
+		err := client.MemoryUpdateDurability(a.ctx, id, durability)
+		a.update(func() {
+			if err != nil {
+				log.Printf("Failed to update memory: %v", err)
+				a.showError(i18n.T("settings.memory.updateFailed", "Couldn't update the memory"))
+				return
+			}
+			a.memFetchList(st, false, st.page)
+		})
+	}()
+}
+
 func (a *App) memDelete(st *memState, id string) {
 	client := a.client
 	if client == nil {
@@ -867,11 +887,17 @@ func (a *App) memItem(c *ui.Context, p *theme.Palette, st *memState, m api.Memor
 			ui.Box(c).Padding(1.625, 6.5).Radius(4).Border(1, p.Border.Alpha(0.6)).Children(func() {
 				ui.Text(c, src).FontSize(textXs).LineHeight(lhXs).TextColor(muted)
 			})
-			durLabel, durTip := T("settings.memory.permanent", "Permanent"), T("settings.memory.permanentDesc", "")
+			durLabel, durTip, other := T("settings.memory.permanent", "Permanent"), T("settings.memory.permanentDesc", ""), "temporary"
 			if m.Metadata.Durability == "temporary" {
-				durLabel, durTip = T("settings.memory.temporary", "Temporary"), T("settings.memory.temporaryDesc", "")
+				durLabel, durTip, other = T("settings.memory.temporary", "Temporary"), T("settings.memory.temporaryDesc", ""), "permanent"
 			}
-			memDurabilityChip(c.Key("dur"), p, m.Metadata.Durability, durLabel, 6.5).Tooltip(durTip)
+			// Clicking the chip moves the memory to the other category.
+			dur := ui.ButtonBase(c.Key("dur")).Radius(4).Label(durLabel).
+				Tooltip(durTip + "\n" + T("settings.memory.durabilitySwitch", "Click to switch"))
+			dur.Children(func() { memDurabilityChip(c, p, m.Metadata.Durability, durLabel, 6.5) })
+			if dur.Clicked() {
+				a.memSetDurability(st, m.ID, other)
+			}
 			ui.Text(c, memDate(m.CreatedAt)).FontSize(textXs).LineHeight(lhXs).TextColor(muted)
 			if m.Metadata.AccessCount > 0 {
 				ui.Text(c, T("settings.memory.accessedTimes", "Accessed {{count}} times", "count", g3FormatNum(m.Metadata.AccessCount))).

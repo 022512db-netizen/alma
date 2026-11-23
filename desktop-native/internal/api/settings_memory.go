@@ -265,6 +265,12 @@ func (c *Client) MemoryUpdate(ctx context.Context, id, content string) error {
 	return c.do(ctx, http.MethodPut, "/api/memories/"+url.PathEscape(id), map[string]any{"content": content}, nil)
 }
 
+// MemoryUpdateDurability is PUT /api/memories/:id with only metadata.durability
+// ("permanent" or "temporary"); the content stays as it is.
+func (c *Client) MemoryUpdateDurability(ctx context.Context, id, durability string) error {
+	return c.do(ctx, http.MethodPut, "/api/memories/"+url.PathEscape(id), map[string]any{"metadata": map[string]any{"durability": durability}}, nil)
+}
+
 // MemoryDelete is DELETE /api/memories/:id.
 func (c *Client) MemoryDelete(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodDelete, "/api/memories/"+url.PathEscape(id), nil, nil)

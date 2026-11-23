@@ -1103,6 +1103,8 @@
             "temporary": "临时",
             "permanentDesc": "不太可能改变的长期记忆（如偏好、个人信息）",
             "temporaryDesc": "可能过期的短期记忆（如当前项目、进行中的任务）",
+            "durabilitySwitch": "点击切换",
+            "updateFailed": "记忆更新失败",
             "accessedTimes": "已访问 {{count}} 次",
             "fromChat": "来自对话",
             "viewMessage": "查看消息",
