@@ -26,6 +26,9 @@ import (
 func TestCtTurnPresendCompaction(t *testing.T) {
 	c := newClient(t)
 	ctSandboxHome(t, c)
+	// The history (and so presend) is Go's only with the activity context off; an earlier
+	// activity test leaves Node's activity store up for the rest of the run.
+	ctActivityOff(t, c)
 	llm := ctLLM(t)
 	// custom (openai-chat) is a type the Go server builds the summary model for.
 	model := b6Provider(t, c, "custom", llm.URL+"/v1", "mock-r7a", map[string]any{"apiFormat": "openai-chat"})

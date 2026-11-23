@@ -26,6 +26,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -754,8 +755,11 @@ type turn struct {
 	// compaction); Go cannot tell, so the finish state sends no ids then.
 	steerFolded bool
 	// preTailSystemPrompt (G7 step 5): turn_run's systemPrompt before
-	// applySystemTailInGo, which is what bt.prepared holds.
+	// applySystemTailInGo, which is what bt.prepared holds until a step
+	// request carries the completed prompt (tailAdopted): Node's bridge
+	// takes that one into bt.prepared, so the finish state sends it then.
 	preTailSystemPrompt string
+	tailAdopted         atomic.Bool
 	// Lifecycle slice D1 (retry.go): retryState is the retry shell's counts
 	// this attempt started with; retryNext the retry the finish handed Go.
 	retryState nodebridge.TurnRetryState
@@ -1129,6 +1133,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 	compaction := newMidTurnCompaction(t.r.Bridge, p)
 	compaction.summarize = t.compactionSummarizer(sink)
 	compaction.remember = t.overheadRememberer()
+	compaction.systemSent = func() { t.tailAdopted.Store(true) }
 	if compaction.gate != nil && compaction.overhead != nil && compaction.summarize != nil {
 		compaction.apply = newCompactApply(p, t.r.Threads, func(m []ai.ModelMessage) []ai.ModelMessage {
 			return stripUnpersistedResponseItemIDs(m, statelessKeys)
@@ -2667,7 +2672,9 @@ func (t *turn) finishState() *nodebridge.TurnFinishState {
 	if t.presendUIIDs != nil {
 		st.UIMessageIDs = t.presendUIIDs
 	}
-	st.SystemPrompt = t.preTailSystemPrompt
+	if !t.tailAdopted.Load() {
+		st.SystemPrompt = t.preTailSystemPrompt
+	}
 	if t.steerFolded {
 		st.UIMessageIDs = nil
 	}

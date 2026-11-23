@@ -31,7 +31,7 @@ type savedUser struct {
 }
 
 // savedUsers is the last user row Go's S4a save (or Go's entry) answered
-// for each thread, until the send's turn_prompt takes it.
+// for each thread, read by the send's turn_prompt (and its retries).
 type savedUsers struct {
 	mu sync.Mutex
 	m  map[string]savedUser
@@ -65,12 +65,15 @@ func (u *savedUsers) put(in, out *jsonx.Object) {
 	u.mu.Unlock()
 }
 
-func (u *savedUsers) take(threadID string) (savedUser, bool) {
+// get is the thread's last save, kept after the first turn_prompt reads it:
+// a Go turn's error retry asks for the same send's prompt again, with the
+// same user row and no new save.
+func (u *savedUsers) get(threadID string) (savedUser, bool) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	r, ok := u.m[threadID]
-	delete(u.m, threadID)
 	if ok && time.Since(r.at) > savedUserTTL {
+		delete(u.m, threadID)
 		return savedUser{}, false
 	}
 	return r, ok
@@ -81,15 +84,12 @@ func (u *savedUsers) take(threadID string) (savedUser, bool) {
 // history section says so; without that word, a retry or a background
 // resume); otherwise not Go's to say.
 func (s *Server) turnSavedUser(threadID string, withUser any, retryOf, source string) *turnprep.SavedUserInputs {
-	if r, ok := s.savedUsers.take(threadID); ok {
-		return &turnprep.SavedUserInputs{ID: r.id, Why: r.why}
-	}
-	if w, known := withUser.(bool); known {
-		if !w {
-			return &turnprep.SavedUserInputs{}
-		}
-	} else if retryOf != "" || source == "background-resume" {
+	w, known := withUser.(bool)
+	if (known && !w) || (!known && (retryOf != "" || source == "background-resume")) {
 		return &turnprep.SavedUserInputs{}
+	}
+	if r, ok := s.savedUsers.get(threadID); ok {
+		return &turnprep.SavedUserInputs{ID: r.id, Why: r.why}
 	}
 	return &turnprep.SavedUserInputs{Why: "no user_save reached Go for this send"}
 }

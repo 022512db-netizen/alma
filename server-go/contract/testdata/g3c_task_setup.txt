@@ -4,7 +4,7 @@
   stream_options={"include_usage":true}
   tool_choice="auto"
   messages roles=system,user
-  system len=14973 sha=87e4cac2d52d
+  system len=15125 sha=190297f325f4
   | You are a general-purpose agent for researching complex questions, searching for code, and executing multi-step tasks.
   | Your goal is to complete the task autonomously and return a clear, concise result.
   | Focus on gathering the information needed and providing a helpful response.
@@ -87,7 +87,7 @@
   | - "tasks": Global multi-step task tracking. Create, update, and monitor long-running tasks across threads. Tasks persist across restarts and are visible in all conversations.
   | - "team": Read and draft for the user's team channels (团队主机) — shared threads hosted on a teammate's Alma or on this one. Use when the user mentions their team, a channel, "#general", what a teammate said, or wants something posted to the team. Posting is always the user's decision; you can only draft.
   | - "telegram": Interact with Telegram Bot API: send messages/photos/files/videos/audio/stickers/polls to any chat/group/channel, manage groups (pin/unpin/ban/kick/promote/restrict/set title/description/photo), forward/copy/delete/edit messages, react to messages, create invite links, manage forum topics, inline keyboards, and more. Use for ANY Telegram operation.
-  | - "thread-management": Manage chat threads — create, list, rename, switch, delete, and search conversations. Use when users want to organize their chats.
+  | - "thread-management": Manage chat threads — create, list, rename, switch, delete, and search conversations; fan work out to other threads and wait for them (send / spawn / wait). Use when users want to organize their chats, or to run sub-plans in parallel threads and then verify and merge their results.
   | - "todo": Manage a structured task list using a Markdown file in the workspace. Track progress on complex multi-step tasks. File-based — just Read and Write the todo file.
   | - "travel": Virtual travel system. Explore real destinations, experience local culture, write travel diaries, and grow your personality through travel experiences. Manages departure, daily exploration, events, return, and personality evolution.
   | - "twitter-cli": Use for Twitter / X tasks that need a logged-in account: search tweets by keyword or advanced filters (from/to user, language, date range, min likes, media), read a tweet with its replies, browse a user's posts/profile/followers, the home timeline, bookmarks, lists and Articles, and like/retweet/bookmark/follow/post/reply/quote/delete. For simply reading one shared x.com / twitter.com link, the twitter-media skill (no login) is enough.
@@ -118,7 +118,7 @@
   stream=true
   tool_choice="auto"
   messages roles=system,user
-  system len=14973 sha=87e4cac2d52d
+  system len=15125 sha=190297f325f4
   tool Bash sha=e9e8919b984d
   tool Glob sha=ce7c7ccc1a25
   tool Grep sha=dbdd3582c687
@@ -136,7 +136,7 @@
   stream=true
   tool_choice="auto"
   messages roles=system,user
-  system len=14958 sha=54971bd90616
+  system len=15110 sha=6797cfeaaac4
   tool Bash sha=e9e8919b984d
   tool Glob sha=ce7c7ccc1a25
   tool Grep sha=dbdd3582c687
@@ -154,7 +154,7 @@
   stream=true
   tool_choice="auto"
   messages roles=system,user
-  system len=18369 sha=0dd927eec500
+  system len=18521 sha=a0985b196eff
   tool Bash sha=e9e8919b984d
   tool Glob sha=ce7c7ccc1a25
   tool Grep sha=dbdd3582c687
@@ -173,7 +173,7 @@
   stream_options={"include_usage":true}
   tool_choice="auto"
   messages roles=system,user
-  system len=18369 sha=0dd927eec500
+  system len=18521 sha=a0985b196eff
   tool Bash sha=e9e8919b984d
   tool Glob sha=ce7c7ccc1a25
   tool Grep sha=dbdd3582c687
@@ -192,7 +192,7 @@
   stream=true
   tool_choice="auto"
   messages roles=system,user
-  system len=14973 sha=87e4cac2d52d
+  system len=15125 sha=190297f325f4
   tool Bash sha=e9e8919b984d
   tool Glob sha=ce7c7ccc1a25
   tool Grep sha=dbdd3582c687

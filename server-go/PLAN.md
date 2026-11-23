@@ -18203,6 +18203,89 @@ mac2: tailnet, environmental).
 - vet (with `-tags contract`) and `-race` on threads, turnprep and
   server are clean; vitest 158 pass; tsc 146 (baseline).
 
+Part 3 results (Node 0bc3dbc67, which contains 8d248cb56, for the wide
+set on mac2; the retry/finish-state fixes and the full suite on mac1 are
+rebased on c1f9b2b60, whose drift is outside the mirrored code; mockllm;
+the goldens are byte-identical in go, go-proxy and claim).
+
+| mode | pass | fail | DISAGREES | vanish | mismatch |
+| --- | --- | --- | --- | --- | --- |
+| go ×3 | 100 each | 0 | 0 | 0 | 0 |
+| go-proxy | 99 (+1 skip) | 0 | 0 | 0 | 0 |
+| kill (LIFECYCLE + MODEL_WIRE) | 100 | 0 | 0 | 0 | 0 |
+| OWNER | 100 | 0 | 0 | 0 | 0 |
+| claim ×2 | 100 each | 0 | 0 | 0 | 0 |
+
+- **Built in part 3.** turnId (minted at turn_prompt), savedUserMessageId
+  (Go's user_save record per thread, `savedUsers`), workspacePath and
+  workspaceHostId (the thread row at turn_run), opencode-go's API format
+  and openrouter's parallel-tool gate. Agreement per go run: lifecycle
+  about 377, model wire about 375 (2 plugin turns, group 8). kill and
+  OWNER: none built, as intended.
+- **Still borrowed.** turnStartedAtMs and generationRequestedAtMs (Node's
+  prepare clocks; Go stamps its own only when it runs the entry).
+  savedUserMessageId was borrowed about 92 times per subset run: Go-turn
+  error retries ask for a turn_prompt again with no new save, and the
+  take-once record was gone. The record is now read, not taken, by the
+  send's turn_prompt and its retries (2 min TTL; a retry Node starts
+  itself, a background resume or a send with no user row gets ""). On
+  the same subset afterwards: 0 savedUserMessageId borrows, only the
+  clocks (303), 0 mismatches.
+- **Sabotage, reverted.** workspacePath = "sabotaged" plus a suffixed
+  savedUserMessageId: 304 lifecycle mismatches on the 55-test subset
+  (clean: 0).
+- **x-session-id (Node 9e1257bd1).** Go's slug request (threadshttp) and
+  its section/summary requests (toolgen's TransformParams, with the
+  thread from Usage or the session) carry the header as Node's do.
+  TestCtTurnSlug's golden was re-recorded with it (THREAD), and
+  c3-summary's hint headers now read `x-session-id: THREAD` (the test
+  normalises the turn's id). Go calls still without the header (Node's
+  equivalents carry it): after-turn suggestions, endResources, skill
+  extraction, memory extract, the toolanalysis route, the memory search
+  rewrite, turn worktree naming and goal. None has a golden that
+  records headers yet.
+- **g3c_task_setup golden.** Stale on main since c410b5ecb (the
+  thread-management skill's description; system 14973 → 15125 chars);
+  re-recorded from node, identical across the two node runs.
+- **G18c full-suite reds (fixed).** Node's activity store, once any test
+  touches `/api/activity-recorder/config`, stays up for the rest of the
+  run, so later turns have activity on unless they call ctActivityOff:
+  - TestCtTurnPresendCompaction never turned it off, so history (and so
+    presend) stayed Node's and the "presend agrees" line never came; it
+    now calls ctActivityOff.
+  - TestCtTurnPromptBody counts mismatch lines across the whole log; it
+    caught a real Go gap from an earlier activity-on compaction turn:
+    Node's bridge adopts the completed system prompt (tail included)
+    from the first `/turn/compact` step request, but Go's finish state
+    still sent the pre-tail prompt. The finish state now sends the
+    completed prompt once a step request carried it
+    (`turn.tailAdopted`, TestFinishStateSystemPromptFollowsAdoption).
+  - TestCtG3cTaskSetup: the stale golden above.
+  Full go-mode suite after the fix (mac1): 685 pass, 0 fail, 9 skip
+  (env-gated), 0 mismatch, 0 VanishGuard, 0 DISAGREES. Node goldens twice
+  on mac1: identical and equal to the tree (c3-summary and g3c included).
+- **Claim.** claim and claim2: 203 and 202 sends entered Go's claim,
+  took_none 0, 0 claimed generate_response frames dropped or forwarded
+  to Node, both green and byte-identical. `ALMA_GO_TURN_ENTRY_CLAIM`
+  still stays off by default: the claimed turn still runs Node's begin
+  (the clocks, the native blocks and group 8 are Node's), so the claim
+  fences the entry but does not yet change who runs it; two green runs
+  after part 1's B28 flake are not "several".
+- **Groups 7 and 8, native blocks, step 3 (blockers).**
+  - Group 7 (tool definitions): built-in catalog tools are Go's;
+    MCP tools (Node's MCP host), skill-provided and plugin tools stay
+    Node's (adoptTools).
+  - Group 8 (plugin, ACP): out of scope; Node owns the plugin host and
+    the ACP sessions.
+  - Native blocks (task setup, ptc, skills, toolSearch, remote, bash):
+    skillsManager and plugin tool info, getEnhancedEnv/secrets/shell
+    probe/rtk, the channel mapping and Node's process.env are Node's.
+  - Step 3 (Go runs the entry without Node's begin): needs the clocks
+    stamped by Go and the native blocks above.
+- vet (with `-tags contract`) and `-race` on threads, turnprep, server,
+  threadshttp, toolgen and turns are clean; vitest 162 pass
+  (threadStateLedger, go-turn-bridge, go-slug); tsc 146 (baseline).
+
 ## G13: channel transports in Go (2026-11-22, Node 3afa4c380)
 
 Ported from Node 3afa4c380 (origin/main 1845125e8 when pushed; no channel,

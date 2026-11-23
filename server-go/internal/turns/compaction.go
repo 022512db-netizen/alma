@@ -42,6 +42,9 @@ type midTurnCompaction struct {
 	// systemPrompt (go-bridge(turnsystemtail)) is the prompt the runner
 	// completed, sent for Node's estimate.
 	systemPrompt *string
+	// systemSent is called once a step request carrying systemPrompt got an
+	// answer: Node's bridge takes that prompt into bt.prepared then.
+	systemSent func()
 
 	// gate answers `none` locally (compact_gate.go); nil = Node decides.
 	gate *compactGate
@@ -344,6 +347,9 @@ func (c *midTurnCompaction) call(ctx context.Context, in nodebridge.TurnCompactI
 	c.mu.Unlock()
 	resp, err := c.bridge.TurnCompact(ctx, nodebridge.TurnCompactRequest{TurnID: c.turnID, State: st, Input: in, GoSummary: c.summarize != nil, WireSafe: c.wireSafe,
 		TurnHistoryModelCount: c.historyCount, SystemPrompt: c.systemPrompt})
+	if err == nil && c.systemPrompt != nil && c.systemSent != nil {
+		c.systemSent()
+	}
 	if err != nil || resp.Kind != "summarize" {
 		return resp, err
 	}

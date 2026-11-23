@@ -1,5 +1,5 @@
 request POST /v1/chat/completions
-hint headers: 
+hint headers: x-session-id: THREAD
 {
   "messages": [
     {
@@ -15,7 +15,7 @@ hint headers:
   "stream": true
 }
 request POST /v1/chat/completions
-hint headers: 
+hint headers: x-session-id: THREAD
 {
   "messages": [
     {

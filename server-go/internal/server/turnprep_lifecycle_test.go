@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/routetest"
@@ -19,9 +20,9 @@ func TestSavedUsers(t *testing.T) {
 	if su := s.turnSavedUser("t", true, "", "app"); su.ID != "row-1" || su.Why != "" {
 		t.Fatalf("saved: %+v", su)
 	}
-	// Taken once: the next send without a save is not Go's to say, a retry has none.
-	if su := s.turnSavedUser("t", true, "", "app"); su.Why == "" {
-		t.Fatalf("taken twice: %+v", su)
+	// A Go turn's error retry asks again for the same send: the same row.
+	if su := s.turnSavedUser("t", true, "", "app"); su.ID != "row-1" || su.Why != "" {
+		t.Fatalf("retry attempt: %+v", su)
 	}
 	if su := s.turnSavedUser("t", false, "", "app"); su.ID != "" || su.Why != "" {
 		t.Fatalf("no user message: %+v", su)
@@ -30,8 +31,16 @@ func TestSavedUsers(t *testing.T) {
 	if su := s.turnSavedUser("t", nil, "m1", "app"); su.ID != "" || su.Why != "" {
 		t.Fatalf("retry: %+v", su)
 	}
-	if su := s.turnSavedUser("t", nil, "", "app"); su.Why == "" {
+	// No save reached Go for this thread: not Go's to say.
+	if su := s.turnSavedUser("u", true, "", "app"); su.Why == "" {
 		t.Fatalf("unknown: %+v", su)
+	}
+	// A save older than the TTL belonged to another send.
+	r := s.savedUsers.m["t"]
+	r.at = r.at.Add(-savedUserTTL - time.Second)
+	s.savedUsers.m["t"] = r
+	if su := s.turnSavedUser("t", true, "", "app"); su.Why == "" {
+		t.Fatalf("stale: %+v", su)
 	}
 	fb := jsonx.NewObject()
 	fb.Set("ok", false)

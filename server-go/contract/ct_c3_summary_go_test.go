@@ -77,7 +77,11 @@ func TestC3MidTurnSummaryRequest(t *testing.T) {
 		for k, v := range r.Header {
 			k = strings.ToLower(k)
 			if strings.HasPrefix(k, "x-alma-") || k == "x-session-id" {
-				hs = append(hs, k+": "+strings.Join(v, ","))
+				val := strings.Join(v, ",")
+				if k == "x-session-id" && val == tid {
+					val = "THREAD" // Node 9e1257bd1: the turn's chat
+				}
+				hs = append(hs, k+": "+val)
 			}
 		}
 		sort.Strings(hs)
