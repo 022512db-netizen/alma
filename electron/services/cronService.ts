@@ -840,12 +840,16 @@ export class CronService {
             }
         });
 
-        ws.on('close', () => {
+        ws.on('close', code => {
             if (this.stopped || this.ws !== ws) return;
+            console.warn(`[CronService] WebSocket closed (${code}) — reconnecting`);
             this.scheduleReconnect();
         });
 
-        ws.on('error', () => {});
+        // (ws's own message names a refused handshake's status, e.g. "Unexpected server response: 503")
+        ws.on('error', error => {
+            if (this.ws === ws) console.warn(`[CronService] WebSocket error: ${error.message}`);
+        });
     }
 
     private scheduleReconnect(delayMs = WS_RECONNECT_DELAY_MS): void {

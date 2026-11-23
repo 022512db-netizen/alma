@@ -20111,7 +20111,13 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         const buffered = (client as WebSocket & { bufferedAmount?: number }).bufferedAmount ?? 0;
         if (buffered <= WS_BACKPRESSURE_SOFT_BYTES) return true;
 
-        if (buffered > WS_BACKPRESSURE_HARD_BYTES) {
+        // Never the Go server's bridge: it is one loopback socket carrying every
+        // /ws/threads client (UI windows, phones, cron, heartbeat), Go bounds
+        // each of those itself, and closing it drops them all at once. One
+        // snapshot of a long thread is enough to put it past the limit until Go
+        // reads it, and a turn ending there cut cron off ("WebSocket not
+        // connected" on every run after it).
+        if (buffered > WS_BACKPRESSURE_HARD_BYTES && !this.goBridgeSockets.has(client)) {
             console.warn(`[WS] client ${buffered} bytes behind — closing it rather than growing the write buffer further (${label} ${type})`);
             try {
                 client.terminate();
