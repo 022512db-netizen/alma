@@ -105,6 +105,15 @@ struct NetworkSnapshot: Sendable, Equatable, CustomStringConvertible {
     /// Tells one network from another: the local interfaces and their
     /// gateways. SSIDs need an entitlement; a gateway change is close enough.
     let key: String
+    /// Online at all.
+    let online: Bool
+
+    /// Online, but neither on Wi-Fi/Ethernet nor behind a VPN on the path:
+    /// only the Mac's tailnet addresses can still answer. Tailscale with no
+    /// exit node is a split tunnel that carries 100.64.0.0/10 alone, so the
+    /// path stays plain cellular and never reads as `local`; away from home
+    /// the phone kept the relay and never tried the tailnet (Discord: jym).
+    var tailnetOnly: Bool { online && !local }
 
     init(_ path: NWPath) {
         self.init(
@@ -118,6 +127,7 @@ struct NetworkSnapshot: Sendable, Equatable, CustomStringConvertible {
 
     init(satisfied: Bool, interfaces: [(NWInterface.InterfaceType, String)], usesLan: Bool, usesTunnel: Bool, gateways: [String]) {
         let lan = interfaces.filter { $0.0 == .wifi || $0.0 == .wiredEthernet }.map(\.1)
+        online = satisfied
         tunnelOnly = satisfied && usesTunnel && lan.isEmpty
         local = satisfied && (usesLan || usesTunnel)
         if !satisfied {
@@ -200,6 +210,25 @@ enum RouteChoice {
     /// On the tailnet: is the relay faster by more than the margin?
     static func relayClearlyFaster(directRTT: Duration, relayRTT: Duration) -> Bool {
         directRTT > relayRTT * switchBackMargin
+    }
+}
+
+/// What a direct check probes on a network.
+struct DirectProbePlan: Equatable {
+    let candidates: LanCandidates
+    /// The probe and the handshake may ride cellular (a VPN on cellular, or
+    /// the tailnet from cellular).
+    let overCellular: Bool
+    let lanOnly: Bool
+
+    /// nil: nothing worth probing here. On Wi-Fi/Ethernet or a VPN, every
+    /// candidate (the tailnet unless it was slower than the relay a moment
+    /// ago); otherwise only the tailnet ones, which a split-tunnel Tailscale
+    /// routes over cellular.
+    static func make(_ net: NetworkSnapshot, _ c: LanCandidates, tailnetSlow: Bool) -> DirectProbePlan? {
+        if net.local { return DirectProbePlan(candidates: c, overCellular: net.tunnelOnly, lanOnly: tailnetSlow) }
+        guard net.tailnetOnly, !tailnetSlow, !c.tailnet.isEmpty else { return nil }
+        return DirectProbePlan(candidates: LanCandidates(port: c.port, hosts: [], tailnet: c.tailnet), overCellular: true, lanOnly: false)
     }
 }
 

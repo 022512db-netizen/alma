@@ -447,7 +447,7 @@ actor RelayTunnel {
     private func dialDirect(epoch myEpoch: Int) async -> Link? {
         guard let candidates = LanCandidateStore.load(code: code) else { return nil }
         guard let net = await network.current(waitingUpTo: .milliseconds(300)), net.local else {
-            Log.relay.info("route: relay (not on Wi-Fi/Ethernet or a VPN)")
+            Log.relay.info("route: relay (not on Wi-Fi/Ethernet or a VPN\(candidates.tailnet.isEmpty ? "" : "; the tailnet is checked once ready"))")
             return nil
         }
         if let failed = lanFailures[net.key], ContinuousClock.now - failed < Self.lanFailureMemory {
@@ -490,11 +490,11 @@ actor RelayTunnel {
     }
 
     private static func probeTimeout(_ net: NetworkSnapshot) -> Duration {
-        net.tunnelOnly ? tunnelProbeTimeout : lanProbeTimeout
+        net.tunnelOnly || net.tailnetOnly ? tunnelProbeTimeout : lanProbeTimeout
     }
 
     private static func handshakeTimeout(_ net: NetworkSnapshot) -> Duration {
-        net.tunnelOnly ? tunnelHandshakeTimeout : lanHandshakeTimeout
+        net.tunnelOnly || net.tailnetOnly ? tunnelHandshakeTimeout : lanHandshakeTimeout
     }
 
     private func noteLanFailure(_ net: NetworkSnapshot) {
@@ -853,20 +853,23 @@ actor RelayTunnel {
         }
     }
 
-    /// On the relay over Wi-Fi/Ethernet or a VPN: if the Mac answers directly, move
+    /// On the relay over Wi-Fi/Ethernet, a VPN, or cellular with a tailnet
+    /// candidate (DirectProbePlan): if the Mac answers directly, move
     /// onto the direct road. Built before the relay is let go, and switched
     /// to only once nothing is mid-flight, so the switch costs the sockets
     /// one quick redial and loses no request.
     private func tryDirect(trigger: String) async {
         guard case .ready = state, route == .relay, !tryingDirect else { return }
-        guard let net = network.current, net.local, let candidates = LanCandidateStore.load(code: code) else { return }
-        // Through a VPN on cellular, a road that just failed is left alone
-        // for a while: the check costs mobile data and a few seconds of radio.
-        if net.tunnelOnly, let failed = lanFailures[net.key], ContinuousClock.now - failed < Self.lanFailureMemory { return }
+        guard let net = network.current, let candidates = LanCandidateStore.load(code: code),
+              let plan = DirectProbePlan.make(net, candidates, tailnetSlow: tailnetIsSlow(net)) else { return }
+        // Over cellular (a VPN on it, or the tailnet from it), a road that
+        // just failed is left alone for a while: the check costs mobile data
+        // and a few seconds of radio.
+        if plan.overCellular, let failed = lanFailures[net.key], ContinuousClock.now - failed < Self.lanFailureMemory { return }
         tryingDirect = true
         defer { tryingDirect = false }
         let myEpoch = epoch
-        guard let reach = await LanProbe.reach(candidates, timeout: Self.probeTimeout(net), overCellular: net.tunnelOnly, lanOnly: tailnetIsSlow(net)) else {
+        guard let reach = await LanProbe.reach(plan.candidates, timeout: Self.probeTimeout(net), overCellular: plan.overCellular, lanOnly: plan.lanOnly) else {
             Log.relay.debug("direct check (\(trigger)): Mac not reachable on the LAN")
             noteLanFailure(net)
             return
@@ -875,7 +878,7 @@ actor RelayTunnel {
         guard epoch == myEpoch, let url = candidates.url(host: host) else { return }
         var link: Link
         do {
-            link = try await dial(url, route: .direct, timeout: Self.handshakeTimeout(net), overCellular: net.tunnelOnly)
+            link = try await dial(url, route: .direct, timeout: Self.handshakeTimeout(net), overCellular: plan.overCellular)
         } catch {
             guard epoch == myEpoch else { return }
             Log.relay.info("direct check (\(trigger)): handshake with \(host) failed: \(Self.describe(error))")
@@ -1022,7 +1025,7 @@ actor RelayTunnel {
             teardown(reason: Self.routeSwitchReason)
             Task { [weak self] in try? await self?.connect() }
         case .relay?:
-            guard snap.local else { return }
+            guard snap.local || snap.tailnetOnly else { return }
             // A just-joined network may still be settling its routes.
             try? await Task.sleep(for: .seconds(1))
             await tryDirect(trigger: "network change")

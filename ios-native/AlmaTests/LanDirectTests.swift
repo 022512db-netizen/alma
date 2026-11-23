@@ -13,6 +13,29 @@ final class LanDirectTests: XCTestCase {
         XCTAssertFalse(s.tunnelOnly)
     }
 
+    func testTailnetIsProbedFromBareCellular() {
+        // Tailscale with no exit node: a split tunnel, the path stays cellular.
+        let cell = snap([(.other, "utun5"), (.cellular, "pdp_ip0")], lan: false, tunnel: false)
+        XCTAssertTrue(cell.tailnetOnly)
+        let c = LanCandidates(port: 23019, hosts: ["mac.local", "192.168.1.5"], tailnet: ["100.101.1.2"])
+        let plan = DirectProbePlan.make(cell, c, tailnetSlow: false)
+        XCTAssertEqual(plan?.candidates.hosts, [])
+        XCTAssertEqual(plan?.candidates.tailnet, ["100.101.1.2"])
+        XCTAssertEqual(plan?.overCellular, true)
+        XCTAssertNil(DirectProbePlan.make(cell, c, tailnetSlow: true), "a tailnet slower than the relay is left alone")
+        XCTAssertNil(DirectProbePlan.make(cell, LanCandidates(port: 23019, hosts: ["mac.local"]), tailnetSlow: false), "no tailnet, nothing to probe")
+        let offline = snap([(.cellular, "pdp_ip0")], lan: false, tunnel: false, satisfied: false)
+        XCTAssertNil(DirectProbePlan.make(offline, c, tailnetSlow: false))
+    }
+
+    func testWiFiPlanProbesEverything() {
+        let wifi = snap([(.wifi, "en0")], lan: true, tunnel: false)
+        XCTAssertFalse(wifi.tailnetOnly)
+        let c = LanCandidates(port: 23019, hosts: ["mac.local"], tailnet: ["100.101.1.2"])
+        XCTAssertEqual(DirectProbePlan.make(wifi, c, tailnetSlow: false), DirectProbePlan(candidates: c, overCellular: false, lanOnly: false))
+        XCTAssertEqual(DirectProbePlan.make(wifi, c, tailnetSlow: true)?.lanOnly, true)
+    }
+
     func testVPNOnCellularTriesDirectOverCellular() {
         // Surge / WireGuard on cellular, routing to the Mac's network.
         let s = snap([(.other, "utun4"), (.cellular, "pdp_ip0")], lan: false, tunnel: true)
