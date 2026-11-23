@@ -685,11 +685,13 @@ private fun QuoteCard(quote: MessageText.Quote) {
     }
 }
 
-/** A document the user sent along: icon, name, and what kind of thing it is. */
+/** A document the user sent along: icon, name, and what kind of thing it is
+ *  ([detail] in its place when given). Also an agent's sent files (agents/AgentSentFiles.kt). */
 @Composable
-private fun FileChip(name: String, mediaType: String) {
+internal fun FileChip(name: String, mediaType: String, modifier: Modifier = Modifier, detail: String? = null, busy: Boolean = false) {
     Row(
         Modifier.widthIn(max = 240.dp)
+            .then(modifier)
             .clip(RoundedCornerShape(Theme.Radius.chip))
             .background(Theme.Surface.code)
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -697,10 +699,11 @@ private fun FileChip(name: String, mediaType: String) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Sym(FileKind.of(name, isDirectory = false).symbol, IosFont.body, Theme.accent)
-        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             T(name, IosFont.subheadline.medium, Sys.label, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-            T(fileKindLabel(name, mediaType), IosFont.caption2, Sys.secondaryLabel)
+            T(detail ?: fileKindLabel(name, mediaType), IosFont.caption2, Sys.secondaryLabel, maxLines = 2)
         }
+        if (busy) Spinner(SpinnerSize.mini, Sys.secondaryLabel)
     }
 }
 

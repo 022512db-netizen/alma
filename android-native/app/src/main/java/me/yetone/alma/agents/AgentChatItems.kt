@@ -96,7 +96,20 @@ class AgentChatGroup(val items: List<HerdrChatItem>, val run: Int = 1) {
 
 @Composable
 fun AgentChatGroupView(group: AgentChatGroup) {
-    if (group.isSteps) AgentStepsGroup(group.items) else AgentChatItemView(group.items[0], group.run)
+    if (!group.isSteps) {
+        AgentChatItemView(group.items[0], group.run)
+        return
+    }
+    // What its calls sent with `alma send` shows under the group, folded or not.
+    val sent = remember(group.items) { group.items.flatMap { HerdrSent.files(it.tool) }.distinct() }
+    if (sent.isEmpty()) {
+        AgentStepsGroup(group.items)
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        AgentStepsGroup(group.items)
+        AgentSentFiles(sent)
+    }
 }
 
 /** The disclosure chevron: turns a quarter when open. */

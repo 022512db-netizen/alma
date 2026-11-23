@@ -53,6 +53,10 @@
 "Agents at work" = "Agent 工作中";
 "%@ quit but didn't open again" = "%@ 已退出，但没有重新打开";
 
+/* Files an agent sent with `alma send` */
+"No longer on the computer" = "已不在电脑上";
+"Too large to open here" = "文件太大，无法在这里打开";
+
 /* Files */
 "No app on this phone opens this kind of document. Share it to one that can." = "这台手机上没有能打开这类文件的应用，请分享给能打开的应用。";
 "Show page" = "显示页面";
