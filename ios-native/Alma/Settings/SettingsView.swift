@@ -14,6 +14,7 @@ struct SettingsView: View {
     @AppStorage(DictationEngine.defaultsKey) private var dictationEngineRaw = DictationEngine.alma.rawValue
     @AppStorage(VoiceOut.autoReadKey) private var voiceOutAutoRead = false
     @AppStorage(ScreenLiveModel.naturalScrollKey) private var screenNaturalScroll = true
+    @AppStorage(ComposerPrefs.keepKeyboardKey) private var keepKeyboardAfterSend = false
     @State private var showsAdvanced = false
     /// The Mac a Forget is waiting to be confirmed for.
     @State private var forgetting: Pairing?
@@ -177,6 +178,8 @@ struct SettingsView: View {
                 }
                 Section {
                     DisclosureGroup("Advanced", isExpanded: $showsAdvanced) {
+                        Toggle("Keep keyboard after sending", isOn: $keepKeyboardAfterSend)
+                            .tint(Theme.accent)
                         Toggle(isOn: $screenNaturalScroll) {
                             Text("Natural scrolling")
                             Text("Remote screen in mouse mode")

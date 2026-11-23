@@ -3,6 +3,7 @@
 // inlined as-is (text-like ones become text on the Mac side).
 
 import AVFoundation
+import GameController
 import ImageIO
 import PhotosUI
 import SwiftUI
@@ -41,6 +42,7 @@ struct ComposerView: View {
     @Environment(\.personalChat) private var personalChat
     /// A hardware Return just ran: a lost focus until then is put back.
     @State private var holdFocusUntil = Date.distantPast
+    @AppStorage(ComposerPrefs.keepKeyboardKey) private var keepKeyboardAfterSend = false
     /// What was just sent, for a keyboard that puts it back (see `primaryAction`).
     @State private var justSent: (text: String, at: Date)?
 
@@ -268,7 +270,7 @@ struct ComposerView: View {
                                 return .handled
                             }
                             // Never Stop: an empty field's Return does nothing.
-                            if canSend { primaryAction() }
+                            if canSend { primaryAction(byKey: true) }
                             return .handled
                         }
                         .padding(.leading, 12)
@@ -800,7 +802,8 @@ struct ComposerView: View {
     /// `spoken`: the words were said (hold to talk), so in the personal
     /// chat the reply is read out when it comes (VoiceOut).
     /// `voice`: the recording the words were said as (a voice message).
-    private func primaryAction(spoken: Bool = false, voice: VoiceNote? = nil) {
+    /// `byKey`: Return on a hardware keyboard, which keeps typing in the field.
+    private func primaryAction(spoken: Bool = false, voice: VoiceNote? = nil, byKey: Bool = false) {
         if showsStop {
             Haptics.impact(.rigid)
             Task { await model.stop() }
@@ -837,6 +840,13 @@ struct ComposerView: View {
             }
         }
         Task { await model.send(text: t, files: files, replyTo: reply, voice: voice) }
+        // The on-screen keyboard goes down once the message is off, so the
+        // composer drops to the bottom and the reply has the screen (Discord:
+        // Been). A hardware keyboard has nothing on screen to put away.
+        if ComposerPrefs.dismissesKeyboard(keep: keepKeyboardAfterSend, byKey: byKey, hardwareKeyboard: GCKeyboard.coalesced != nil) {
+            holdFocusUntil = .distantPast
+            focused = false
+        }
     }
 
     /// A swipe on the field: the message sent before (up) or after (down).
@@ -1494,4 +1504,13 @@ private struct FieldEditingProbe: UIViewRepresentable {
 
 extension UIResponder {
     @objc fileprivate func alma_reportFirstResponder() { TextComposition.report(self) }
+}
+
+/// What the composer does with the keyboard after a send.
+enum ComposerPrefs {
+    static let keepKeyboardKey = "composer.keepKeyboardAfterSend"
+
+    static func dismissesKeyboard(keep: Bool, byKey: Bool, hardwareKeyboard: Bool) -> Bool {
+        !keep && !byKey && !hardwareKeyboard
+    }
 }
