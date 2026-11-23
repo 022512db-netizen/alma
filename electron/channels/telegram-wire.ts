@@ -111,8 +111,11 @@ export interface GoPolledBot {
      * handleUpdate); those not seen before are pushed to fresh, for Go to run.
      */
     ingestGoUpdates(updates: unknown[], claimed?: ReadonlySet<number>, fresh?: number[]): number | null;
-    /** Go cannot poll for this bot (its network settings): poll from here. */
-    pollFromNode(): void;
+    /**
+     * Go cannot poll for this bot (its network settings): poll from here. state: Go's offset and
+     * seen set (oldest first), when Go kept them (server-go/PLAN.md G13d).
+     */
+    pollFromNode(state?: { offset: unknown; seen: string[] }): void;
 }
 
 const polls = new Map<string, GoPolledBot>();
@@ -133,11 +136,17 @@ async function postNode(body: unknown): Promise<void> {
  * messages to, whose update preprocessing Go may take over (server-go/PLAN.md "Telegram
  * handleUpdate in Go").
  */
-export async function startGoPoll(bot: GoPolledBot, token: string, offset: number, brain?: string): Promise<string> {
+export async function startGoPoll(bot: GoPolledBot, token: string, offset: number, brain?: string, key?: string): Promise<string> {
     const id = `tg-${process.pid}-${++pollSeq}`;
     polls.set(id, bot);
     try {
-        await postNode(brain ? { op: 'start', id, token, offset, brain } : { op: 'start', id, token, offset });
+        // key: the bot's own, across its polls; with it Go keeps the offset and the seen set
+        // (unless ALMA_NODE_CHANNEL_TELEGRAM / ALMA_NODE_TG_OFFSET), so a batch with nothing for
+        // this process never reaches it.
+        const body: Record<string, unknown> = { op: 'start', id, token, offset };
+        if (brain) body.brain = brain;
+        if (key) body.key = key;
+        await postNode(body);
     } catch (err) {
         polls.delete(id);
         throw err;
@@ -175,7 +184,9 @@ export function handleGoTelegramRT(body: Record<string, unknown>): { status: num
         }
         case 'defer':
             polls.delete(body.id as string);
-            bot.pollFromNode();
+            bot.pollFromNode(
+                Array.isArray(body.seen) ? { offset: body.offset, seen: body.seen.filter((v): v is string => typeof v === 'string') } : undefined
+            );
             return { status: 200, json: { ok: true } };
     }
     return { status: 400, json: { error: 'unknown op' } };

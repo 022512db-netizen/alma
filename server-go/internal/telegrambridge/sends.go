@@ -1,0 +1,222 @@
+package telegrambridge
+
+import (
+	"context"
+	"errors"
+	"time"
+	"unicode/utf16"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// The brain's Bot API sends (G13d): TelegramBot.sendMessage,
+// sendMessageWithInlineKeyboard, editMessageWithInlineKeyboard,
+// answerCallbackQuery, sendChatAction and setReaction (telegram-bot.ts),
+// composed and sent here with the bot's token from Go's poll
+// (Config.Send), where Node's bot answered {op:'bridge', call:'bot'}.
+//
+// A send that reads Node's state stays Node's: a group chat's message or
+// keyboard (TelegramBot.activeTopicId, the topic it last saw; a group
+// reply also goes into the history), a typing action for a group with no
+// topic given, a parse mode. So does every send when Go has no poll for
+// the bot or cannot make the request (ErrSendDefer), when the ledger or
+// the chat logs are Node's (sendMessage writes both), and with
+// ALMA_NODE_TG_SEND=1 or the channel's kill switch (nodeChannel).
+
+// EnvNodeSend keeps the brain's sends in Node's TelegramBot.
+const EnvNodeSend = "ALMA_NODE_TG_SEND"
+
+// ErrSendDefer from Config.Send: Node is to send it.
+var ErrSendDefer = errors.New("telegram send: defer to Node")
+
+func sendsInGo() bool { return !nodeChannel() && !nodeKeeps(EnvNodeSend) }
+
+// truncateTelegramText is TelegramBot.truncateTelegramText(text, 4096):
+// the first 4096 code points.
+func truncateTelegramText(text string) string {
+	n := 0
+	for i := range text {
+		if n == 4096 {
+			return text[:i]
+		}
+		n++
+	}
+	return text
+}
+
+// sub16 is text.substring(0, n) (UTF-16 units; a cut pair's half is
+// written as U+FFFD, as Node's utf-8 file write does).
+func sub16(text string, n int) string {
+	u := utf16.Encode([]rune(text))
+	if len(u) <= n {
+		return text
+	}
+	return string(utf16.Decode(u[:n]))
+}
+
+// argNum is a numeric argument as the brain passed it (int64 or a JSON
+// number); ok is false for anything else.
+func argNum(v any) (float64, bool) {
+	switch x := v.(type) {
+	case int64:
+		return float64(x), true
+	case int:
+		return float64(x), true
+	case float64:
+		return x, true
+	}
+	return 0, false
+}
+
+// argTruthy is jsTruthy for an argument (int64 included).
+func argTruthy(v any) bool {
+	if f, ok := argNum(v); ok {
+		return f != 0 && f == f
+	}
+	return jsTruthy(v)
+}
+
+// setDef sets k unless v is undefined (a nil argument: JSON.stringify
+// leaves the key out).
+func setDef(o *jsonx.Object, k string, v any) *jsonx.Object {
+	if v != nil {
+		o.Set(k, v)
+	}
+	return o
+}
+
+// sendGo makes one request; deferred when Node is to send it.
+func (b *Bot) sendGo(method string, body *jsonx.Object) (v any, deferred bool, err error) {
+	ctx, cancel := context.WithTimeout(b.ctx, 2*time.Minute)
+	defer cancel()
+	v, err = b.s.cfg.Send(ctx, b.id, method, jsonx.Marshal(body))
+	if errors.Is(err, ErrSendDefer) {
+		return nil, true, nil
+	}
+	return v, false, err
+}
+
+// goBotCall answers botCall(method, args...) from Go; handled is false
+// when Node's bot is to answer it.
+func (b *Bot) goBotCall(method string, args []any) (result any, handled bool, err error) {
+	if b.s.cfg.Send == nil || !sendsInGo() {
+		return nil, false, nil
+	}
+	arg := func(i int) any {
+		if i < len(args) {
+			return args[i]
+		}
+		return nil
+	}
+	chat, chatOK := argNum(arg(0))
+	switch method {
+	case "sendMessage": // (chatId, text, parseMode, replyToMessageId, messageThreadId)
+		text, isStr := arg(1).(string)
+		if !chatOK || chat <= 0 || !isStr || arg(2) != nil || b.s.ledger() == nil || !chatLogInGo() {
+			return nil, false, nil
+		}
+		prepared := truncateTelegramText(text)
+		body := obj("chat_id", chat, "text", prepared)
+		if r := arg(3); argTruthy(r) {
+			body.Set("reply_parameters", obj("message_id", r))
+		}
+		if t := arg(4); argTruthy(t) {
+			body.Set("message_thread_id", t)
+		}
+		v, deferred, err := b.sendGo("sendMessage", body)
+		if deferred {
+			return nil, false, nil
+		}
+		if err != nil {
+			return nil, true, err
+		}
+		if !jsTruthy(get(v, "ok")) || !jsTruthy(get(v, "result")) {
+			return nil, true, nil
+		}
+		mid := get(v, "result", "message_id")
+		line := obj("chatId", chat, "from", "Alma", "text", sub16(prepared, 500), "isBot", true, "timestamp", float64(nowMS()))
+		if mid != nil {
+			line.Set("messageId", mid)
+		}
+		b.s.chatLog(line)
+		if l := b.s.ledger(); l != nil {
+			l.replied(int64(chat))
+		}
+		return mid, true, nil
+	case "sendMessageWithInlineKeyboard": // (chatId, text, inlineKeyboard, parseMode)
+		text, isStr := arg(1).(string)
+		if !chatOK || chat <= 0 || !isStr || arg(3) != nil {
+			return nil, false, nil
+		}
+		body := obj("chat_id", chat, "text", truncateTelegramText(text), "reply_markup", setDef(obj(), "inline_keyboard", arg(2)))
+		v, deferred, err := b.sendGo("sendMessage", body)
+		if deferred {
+			return nil, false, nil
+		}
+		if err != nil {
+			return nil, true, err
+		}
+		if jsTruthy(get(v, "ok")) && jsTruthy(get(v, "result")) {
+			return get(v, "result", "message_id"), true, nil
+		}
+		return nil, true, nil
+	case "editMessageWithInlineKeyboard": // (chatId, messageId, text, inlineKeyboard, parseMode)
+		text, isStr := arg(2).(string)
+		if !chatOK || !isStr || arg(4) != nil {
+			return nil, false, nil
+		}
+		body := setDef(obj("chat_id", chat), "message_id", arg(1))
+		body.Set("text", truncateTelegramText(text))
+		body.Set("reply_markup", setDef(obj(), "inline_keyboard", arg(3)))
+		v, deferred, err := b.sendGo("editMessageText", body)
+		if deferred {
+			return nil, false, nil
+		}
+		if err != nil {
+			return nil, true, err
+		}
+		return get(v, "ok"), true, nil
+	case "answerCallbackQuery": // (callbackQueryId, text)
+		body := setDef(setDef(obj(), "callback_query_id", arg(0)), "text", arg(1))
+		_, deferred, err := b.sendGo("answerCallbackQuery", body)
+		if deferred {
+			return nil, false, nil
+		}
+		return nil, true, err
+	case "sendChatAction": // (chatId, action, messageThreadId): errors swallowed
+		action, isStr := arg(1).(string)
+		if arg(1) == nil {
+			action, isStr = "typing", true
+		}
+		tid := arg(2)
+		if !chatOK || !isStr || (chat <= 0 && !argTruthy(tid)) {
+			return nil, false, nil
+		}
+		body := obj("chat_id", chat, "action", action)
+		if argTruthy(tid) {
+			body.Set("message_thread_id", tid)
+		}
+		if _, deferred, _ := b.sendGo("sendChatAction", body); deferred {
+			return nil, false, nil
+		}
+		return nil, true, nil
+	case "setReaction": // (chatId, messageId, emoji): false on any failure
+		if !chatOK {
+			return nil, false, nil
+		}
+		body := setDef(obj("chat_id", chat), "message_id", arg(1))
+		body.Set("reaction", []any{setDef(obj("type", "emoji"), "emoji", arg(2))})
+		v, deferred, err := b.sendGo("setMessageReaction", body)
+		if deferred {
+			return nil, false, nil
+		}
+		if err != nil {
+			return false, true, nil
+		}
+		if ok := get(v, "ok"); ok != nil {
+			return ok, true, nil
+		}
+		return false, true, nil
+	}
+	return nil, false, nil
+}

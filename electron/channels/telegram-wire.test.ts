@@ -232,7 +232,20 @@ describe('telegram poll bridge', () => {
         const id = await startGoPoll(bot, '1:x', 0);
         expect(handleGoTelegramRT({ op: 'defer', id })).toEqual({ status: 200, json: { ok: true } });
         expect(bot.pollFromNode).toHaveBeenCalledTimes(1);
+        expect(bot.pollFromNode).toHaveBeenCalledWith(undefined);
         expect(handleGoTelegramRT({ op: 'defer', id }).status).toBe(410);
+    });
+
+    it('hands Go the bot key and takes back its offset and seen set on a defer', async () => {
+        answer = (_req, res) => {
+            res.writeHead(200);
+            res.end('{"ok":true}');
+        };
+        const bot = { ingestGoUpdates: () => 1, pollFromNode: vi.fn() };
+        const id = await startGoPoll(bot, '1:x', 4, 'brain-2', 'tgbot-k');
+        expect(JSON.parse(seen[0].body.toString())).toEqual({ op: 'start', id, token: '1:x', offset: 4, brain: 'brain-2', key: 'tgbot-k' });
+        expect(handleGoTelegramRT({ op: 'defer', id, offset: 12, seen: ['10', 11, '11'] })).toEqual({ status: 200, json: { ok: true } });
+        expect(bot.pollFromNode).toHaveBeenCalledWith({ offset: 12, seen: ['10', '11'] });
     });
 
     it('forgets a poll Go would not start', async () => {

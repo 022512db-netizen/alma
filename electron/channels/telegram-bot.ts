@@ -103,6 +103,8 @@ interface GroupMessage {
     messageId?: number;
 }
 
+let goPollKeySeq = 0;
+
 export class TelegramBot {
     private token: string;
     private botId: number | null = null;
@@ -376,7 +378,7 @@ export class TelegramBot {
             // go-bridge(telegram): Go runs the getUpdates long poll and hands
             // each batch to ingestGoUpdates, in order.
             const generation = ++this.pollGeneration;
-            startGoPoll(this, this.token, this.offset, this.goBrainId)
+            startGoPoll(this, this.token, this.offset, this.goBrainId, this.goPollKey)
                 .then(id => {
                     if (!this.running || generation !== this.pollGeneration) {
                         stopGoPoll(id).catch(() => {});
@@ -407,6 +409,8 @@ export class TelegramBot {
     }
 
     private goPollId: string | null = null;
+    /** This bot's key for Go's poll: Go keeps its offset and seen set under it. */
+    private readonly goPollKey = `tgbot-${process.pid}-${++goPollKeySeq}-${Date.now().toString(36)}`;
     private pollGeneration = 0;
     private goBrainId?: string;
 
@@ -427,8 +431,14 @@ export class TelegramBot {
     }
 
     /** go-bridge(telegram): Go cannot poll for this bot; poll from here. */
-    pollFromNode(): void {
+    pollFromNode(state?: { offset: unknown; seen: string[] }): void {
         this.goPollId = null;
+        if (state) {
+            // Go kept them: go on from there.
+            if (typeof state.offset === 'number') this.offset = state.offset;
+            this.seenUpdates = new BoundedSeenSet();
+            for (const id of state.seen) this.seenUpdates.checkAndMark(id);
+        }
         if (this.running) this.pollLoop();
     }
 

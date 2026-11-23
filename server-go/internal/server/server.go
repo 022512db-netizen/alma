@@ -957,6 +957,15 @@ func New(cfg Config) *Server {
 			WSURL:    func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
 			Logf:     log.Printf,
 			Gen:      &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}},
+			// G13d: the brain's Bot API sends go out with the token of
+			// Go's poll; no poll, or a request Go cannot make, is Node's.
+			Send: func(ctx context.Context, brain, method string, body []byte) (any, error) {
+				v, err := s.Telegram.Send(ctx, brain, method, body)
+				if errors.Is(err, telegram.ErrNoPoll) || errors.Is(err, providers.ErrUnportedFetch) {
+					return nil, telegrambridge.ErrSendDefer
+				}
+				return v, err
+			},
 		})
 	}
 	// B20: Node's DiscordBot and discord.js Client keep the brain; the

@@ -1,0 +1,16 @@
+turn typing > POST /api.telegram.org/bot654:ct-g13d/sendChatAction [content-type=application/json user-agent=node] {"chat_id":7373,"action":"typing"}
+turn > POST /api.telegram.org/bot654:ct-g13d/sendMessage [content-type=application/json user-agent=node] {"chat_id":7373,"text":"First reply."}
+model > POST /api.telegram.org/bot654:ct-g13d/sendMessage [content-type=application/json user-agent=node] {"chat_id":7373,"text":"🤖 Current model: <pid>:mock-custom\n\nSelect a provider to browse models:","reply_markup":{"inline_keyboard":[[{"text":"📦 CT custom","callback_data":"mp:<pid>"}]]}}
+provider > POST /api.telegram.org/bot654:ct-g13d/editMessageText [content-type=application/json user-agent=node] {"chat_id":7373,"message_id":1201,"text":"📦 CT custom\n\nSelect a model:","reply_markup":{"inline_keyboard":[[{"text":"mock-custom","callback_data":"ms:<pid>:0"}],[{"text":"⬅️ Back to providers","callback_data":"mb"}]]}}
+provider > POST /api.telegram.org/bot654:ct-g13d/answerCallbackQuery [content-type=application/json user-agent=node] {"callback_query_id":"cq-g13d-1"}
+back > POST /api.telegram.org/bot654:ct-g13d/editMessageText [content-type=application/json user-agent=node] {"chat_id":7373,"message_id":1201,"text":"🤖 Current model: <pid>:mock-custom\n\nSelect a provider to browse models:","reply_markup":{"inline_keyboard":[[{"text":"📦 CT custom","callback_data":"mp:<pid>"}]]}}
+back > POST /api.telegram.org/bot654:ct-g13d/answerCallbackQuery [content-type=application/json user-agent=node] {"callback_query_id":"cq-g13d-2"}
+again typing > POST /api.telegram.org/bot654:ct-g13d/sendChatAction [content-type=application/json user-agent=node] {"chat_id":7373,"action":"typing"}
+again > POST /api.telegram.org/bot654:ct-g13d/sendMessage [content-type=application/json user-agent=node] {"chat_id":7373,"text":"Second reply."}
+offsets 5002 5003 5004 5005 5002 5006
+chatlog [TIME] [msg:81] [Tia (@ct_g13d_user) [id:7373]]: hello g13d-one
+chatlog [TIME] [msg:1201] [Alma]: First reply.
+chatlog [TIME] [msg:1201] [Alma]: [sent text]
+chatlog [TIME] [msg:83] [Tia (@ct_g13d_user) [id:7373]]: more g13d-two
+chatlog [TIME] [msg:1203] [Alma]: Second reply.
+chatlog [TIME] [msg:1203] [Alma]: [sent text]

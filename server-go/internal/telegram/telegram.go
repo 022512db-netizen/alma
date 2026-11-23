@@ -30,7 +30,7 @@ const Group = "telegram"
 
 // NodeBridgePath is where Node drives the poll (X-Alma-Go-Secret):
 //
-//	{op:'start', id, token, offset, brain?} → {ok}
+//	{op:'start', id, token, offset, brain?, key?} → {ok}
 //	{op:'stop', id}                 → {ok}
 const NodeBridgePath = "/__alma_go/telegram-node"
 
@@ -82,6 +82,7 @@ type Runtime struct {
 
 	mu     sync.Mutex
 	polls  map[string]*poll
+	states map[string]*pollState // by TelegramBot key (G13d)
 	closed bool
 }
 
@@ -102,7 +103,7 @@ func New(cfg Config) *Runtime {
 	if cfg.Logf == nil {
 		cfg.Logf = func(string, ...any) {}
 	}
-	return &Runtime{cfg: cfg, polls: map[string]*poll{}}
+	return &Runtime{cfg: cfg, polls: map[string]*poll{}, states: map[string]*pollState{}}
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) {
@@ -152,7 +153,8 @@ func (rt *Runtime) ServeNode(w http.ResponseWriter, r *http.Request) {
 		if !has {
 			offset = float64(0)
 		}
-		if err := rt.Start(id, token, brain, offset); err != nil {
+		key, _ := o.Val("key").(string)
+		if err := rt.StartKeyed(id, token, brain, offset, key); err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": err.Error()})
 			return
 		}

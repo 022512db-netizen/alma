@@ -65,6 +65,9 @@ type Config struct {
 	Logf  func(format string, args ...any)
 	// Gen runs the detection queue's tool-model call (detect.go).
 	Gen *toolgen.Service
+	// Send is the bot's apiCall(method, body) from Go (sends.go): the
+	// parsed answer; ErrSendDefer when Node is to send it. nil: Node's.
+	Send func(ctx context.Context, brain, method string, body []byte) (any, error)
 }
 
 // Service holds the bots Node has handed over, by id.
