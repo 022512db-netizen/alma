@@ -65,4 +65,15 @@ final class AgentTurnChangesTests: XCTestCase {
         XCTAssertEqual(ends["a2"]?.edits.count, 0)
         XCTAssertNil(AgentTurnEnd.ends(items, working: true)["a2"])
     }
+
+    /// A changed file's diff is highlighted by its name; a name highlight.js
+    /// has no grammar for stays plain, never auto-detected.
+    func testDiffLanguageByFileName() {
+        XCTAssertEqual(Highlighter.language(forPath: "/r/internal/app/e2e_park_hits_test.go"), "go")
+        XCTAssertEqual(Highlighter.language(forPath: "/r/Alma/Chat/ChatView.swift"), "swift")
+        XCTAssertEqual(Highlighter.language(forPath: "src/App.TSX"), "typescript")
+        XCTAssertEqual(Highlighter.language(forPath: "/r/Dockerfile"), "dockerfile")
+        XCTAssertEqual(Highlighter.language(forPath: "/r/notes.txt"), "")
+        XCTAssertEqual(Highlighter.language(forPath: "/r/LICENSE"), "")
+    }
 }

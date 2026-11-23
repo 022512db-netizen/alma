@@ -978,6 +978,48 @@ object Highlighter {
 
     private fun isMarkdown(l: String) = l == "markdown" || l == "md" || l == "mdx"
 
+    /** The language for a file, by its name (the Swift `language(forPath:)`); "" (plain) when there is none. */
+    fun language(path: String): String {
+        val name = path.substringAfterLast('/')
+        when (name.lowercase()) {
+            "dockerfile", "containerfile" -> return "dockerfile"
+            "makefile", "gnumakefile" -> return "makefile"
+        }
+        val ext = if ('.' in name) name.substringAfterLast('.').lowercase() else ""
+        return when (ext) {
+            "swift" -> "swift"
+            "ts", "tsx", "mts", "cts" -> "typescript"
+            "js", "jsx", "mjs", "cjs" -> "javascript"
+            "py" -> "python"
+            "rb" -> "ruby"
+            "go" -> "go"
+            "rs" -> "rust"
+            "java" -> "java"
+            "kt", "kts" -> "kotlin"
+            "c", "h" -> "c"
+            "cc", "cpp", "cxx", "hpp", "hh" -> "cpp"
+            "m", "mm" -> "objectivec"
+            "cs" -> "csharp"
+            "php" -> "php"
+            "sh", "zsh", "bash", "fish" -> "bash"
+            "lua" -> "lua"
+            "sql" -> "sql"
+            "html", "htm", "xml", "svg", "plist", "vue", "svelte" -> "xml"
+            "css" -> "css"
+            "scss" -> "scss"
+            "less" -> "less"
+            "json", "jsonc" -> "json"
+            "yaml", "yml" -> "yaml"
+            "toml", "ini", "cfg" -> "ini"
+            "md", "markdown", "mdx" -> "markdown"
+            "dart" -> "dart"
+            "scala" -> "scala"
+            "ex", "exs" -> "elixir"
+            "diff", "patch" -> "diff"
+            else -> ""
+        }
+    }
+
     // MARK: Languages
 
     private enum class Family { CLike, Python, Shell, Ruby, Sql, Json, Yaml, Markup, Css, Markdown, Diff, Toml, Plain }

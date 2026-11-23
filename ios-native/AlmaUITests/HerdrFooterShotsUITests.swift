@@ -1,7 +1,7 @@
 import XCTest
 
 /// An agent's chat with a finished turn's footer (Worked for, time, Copy,
-/// +N −M) and the changes sheet it opens,
+/// +N −M) and the changes sheet it opens, a file's diff unfolded,
 /// against the stand-in Mac, written to DESIGN_SHOTS_DIR.
 final class HerdrFooterShotsUITests: XCTestCase {
     func testFooter() throws {
@@ -28,5 +28,9 @@ final class HerdrFooterShotsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["ChatView.swift"].waitForExistence(timeout: 5))
         sleep(1)
         save("footer-3-changes")
+        // The file's diff, highlighted as Swift (X: diffs had no colours).
+        app.staticTexts["ChatView.swift"].tap()
+        sleep(2)
+        save("footer-4-diff")
     }
 }

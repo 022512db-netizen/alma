@@ -70,4 +70,15 @@ class AgentTurnChangesTest {
         assertEquals(0, ends["a2"]?.edits?.size)
         assertNull(AgentTurnEnd.ends(items, working = true)["a2"])
     }
+
+    /** A changed file's diff is highlighted by its name; a name with no language stays plain. */
+    @Test
+    fun diffLanguageByFileName() {
+        assertEquals("go", me.yetone.alma.markdown.Highlighter.language("/r/internal/app/e2e_park_hits_test.go"))
+        assertEquals("kotlin", me.yetone.alma.markdown.Highlighter.language("/r/app/MainActivity.kt"))
+        assertEquals("typescript", me.yetone.alma.markdown.Highlighter.language("src/App.TSX"))
+        assertEquals("dockerfile", me.yetone.alma.markdown.Highlighter.language("/r/Dockerfile"))
+        assertEquals("", me.yetone.alma.markdown.Highlighter.language("/r/notes.txt"))
+        assertEquals("", me.yetone.alma.markdown.Highlighter.language("/r/LICENSE"))
+    }
 }

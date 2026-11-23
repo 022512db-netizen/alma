@@ -474,6 +474,49 @@ final class Highlighter: @unchecked Sendable {
 
     private init() {}
 
+    /// The highlight.js language for a file, by its name; "" (plain) when
+    /// there is none, since auto-detection is what crashed JSC (see `run`).
+    static func language(forPath path: String) -> String {
+        let name = (path as NSString).lastPathComponent
+        switch name.lowercased() {
+        case "dockerfile", "containerfile": return "dockerfile"
+        case "makefile", "gnumakefile": return "makefile"
+        default: break
+        }
+        switch (name as NSString).pathExtension.lowercased() {
+        case "swift": return "swift"
+        case "ts", "tsx", "mts", "cts": return "typescript"
+        case "js", "jsx", "mjs", "cjs": return "javascript"
+        case "py": return "python"
+        case "rb": return "ruby"
+        case "go": return "go"
+        case "rs": return "rust"
+        case "java": return "java"
+        case "kt", "kts": return "kotlin"
+        case "c", "h": return "c"
+        case "cc", "cpp", "cxx", "hpp", "hh": return "cpp"
+        case "m", "mm": return "objectivec"
+        case "cs": return "csharp"
+        case "php": return "php"
+        case "sh", "zsh", "bash", "fish": return "bash"
+        case "lua": return "lua"
+        case "sql": return "sql"
+        case "html", "htm", "xml", "svg", "plist", "vue", "svelte": return "xml"
+        case "css": return "css"
+        case "scss": return "scss"
+        case "less": return "less"
+        case "json", "jsonc": return "json"
+        case "yaml", "yml": return "yaml"
+        case "toml", "ini", "cfg": return "ini"
+        case "md", "markdown", "mdx": return "markdown"
+        case "dart": return "dart"
+        case "scala": return "scala"
+        case "ex", "exs": return "elixir"
+        case "diff", "patch": return "diff"
+        default: return ""
+        }
+    }
+
     private func engine(dark: Bool) -> Highlightr? {
         if dark {
             if darkHL == nil { darkHL = Highlightr(); darkHL?.setTheme(to: "atom-one-dark") }

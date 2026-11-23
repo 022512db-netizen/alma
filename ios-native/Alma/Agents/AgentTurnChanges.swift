@@ -161,7 +161,7 @@ struct AgentTurnChangesSheet: View {
                             header(file)
                             if open.contains(file.id) {
                                 ForEach(Array(file.changes.enumerated()), id: \.offset) { _, change in
-                                    diff(change)
+                                    diff(change, path: file.path)
                                 }
                             }
                         }
@@ -214,9 +214,9 @@ struct AgentTurnChangesSheet: View {
         .buttonStyle(.plain)
     }
 
-    @ViewBuilder private func diff(_ change: AgentTurnChanges.Change) -> some View {
+    @ViewBuilder private func diff(_ change: AgentTurnChanges.Change, path: String) -> some View {
         let rows = LineDiff.rows(LineDiff.diff(change.old, change.new))
-        DiffView(rows: Array(rows.prefix(Self.rowCap)))
+        DiffView(rows: Array(rows.prefix(Self.rowCap)), path: path, old: change.old, new: change.new)
         if rows.count > Self.rowCap {
             Text("\(rows.count - Self.rowCap) more lines")
                 .font(.caption)

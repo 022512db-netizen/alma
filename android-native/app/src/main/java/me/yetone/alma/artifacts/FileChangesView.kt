@@ -36,6 +36,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material3.Text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -49,6 +51,8 @@ import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
 import me.yetone.alma.design.bold
 import me.yetone.alma.design.monospaced
+import me.yetone.alma.design.LocalDark
+import me.yetone.alma.markdown.Highlighter
 import me.yetone.alma.design.semibold
 import java.util.Date
 
@@ -100,7 +104,8 @@ fun FileChangesView(ws: WorkspaceModel, filePath: String) {
                                 )
                             }
                         }
-                        DiffView(remember(w) { diffRows(w) })
+                        val (old, new) = remember(w) { diffSides(w) }
+                        DiffView(remember(w) { LineDiff.rows(LineDiff.diff(old, new)) }, filePath, old, new)
                     }
                 }
             }
@@ -108,15 +113,44 @@ fun FileChangesView(ws: WorkspaceModel, filePath: String) {
     }
 }
 
-private fun diffRows(w: FileWrite): List<LineDiff.Row> = when (val k = w.kind) {
-    is FileWrite.Kind.Write ->
-        if (k.previous != null) LineDiff.rows(LineDiff.diff(k.previous, k.content))
-        else LineDiff.rows(LineDiff.diff("", k.content))
-    is FileWrite.Kind.Edit -> LineDiff.rows(LineDiff.diff(k.old, k.new))
+private fun diffSides(w: FileWrite): Pair<String, String> = when (val k = w.kind) {
+    is FileWrite.Kind.Write -> (k.previous ?: "") to k.content
+    is FileWrite.Kind.Edit -> k.old to k.new
 }
 
+/** Past this a side stays plain, as the file preview does. */
+private const val HIGHLIGHT_CAP = 40_000
+
+/**
+ * Each side highlighted whole (a line alone loses the string or comment it
+ * sits inside) for the file's language, then split into lines as
+ * `LineDiff.lines` splits it; empty when there is no language.
+ */
+private fun highlightedLines(text: String, language: String, dark: Boolean): List<AnnotatedString> {
+    if (language.isEmpty() || text.isEmpty() || text.length > HIGHLIGHT_CAP) return emptyList()
+    val attr = Highlighter.attributed(text, language, dark)
+    val out = ArrayList<AnnotatedString>()
+    var start = 0
+    for (i in attr.text.indices) {
+        if (attr.text[i] == '\n') {
+            out.add(attr.subSequence(start, i))
+            start = i + 1
+        }
+    }
+    if (start < attr.length) out.add(attr.subSequence(start, attr.length))
+    return out
+}
+
+/**
+ * A line diff; with the file's [path] and the two sides diffed, each line
+ * takes its colours from the side it is on.
+ */
 @Composable
-fun DiffView(rows: List<LineDiff.Row>) {
+fun DiffView(rows: List<LineDiff.Row>, path: String = "", old: String = "", new: String = "") {
+    val dark = LocalDark.current
+    val language = remember(path) { Highlighter.language(path) }
+    val oldLines = remember(old, language, dark) { highlightedLines(old, language, dark) }
+    val newLines = remember(new, language, dark) { highlightedLines(new, language, dark) }
     val gutterWidth = remember(rows) {
         val maxNo = rows.mapNotNull { r -> (r as? LineDiff.Row.LineRow)?.line?.let { maxOf(it.oldNumber ?: 0, it.newNumber ?: 0) } }.maxOrNull() ?: 1
         (maxOf(2, maxNo.toString().length) * 8 + 10).dp
@@ -132,7 +166,13 @@ fun DiffView(rows: List<LineDiff.Row>) {
                 rows.forEach { row ->
                     key(row.id) {
                         when (row) {
-                            is LineDiff.Row.LineRow -> DiffLine(row.line, gutterWidth)
+                            is LineDiff.Row.LineRow -> {
+                                val l = row.line
+                                val side = if (l.op == LineDiff.Op.Delete) oldLines else newLines
+                                val n = (if (l.op == LineDiff.Op.Delete) l.oldNumber else l.newNumber) ?: 0
+                                val colored = side.getOrNull(n - 1)?.takeIf { l.text.isNotEmpty() && it.text == l.text }
+                                DiffLine(l, gutterWidth, colored)
+                            }
                             is LineDiff.Row.Gap -> DiffGap(row.count, gutterWidth)
                         }
                     }
@@ -143,7 +183,7 @@ fun DiffView(rows: List<LineDiff.Row>) {
 }
 
 @Composable
-private fun DiffLine(l: LineDiff.Line, gutterWidth: androidx.compose.ui.unit.Dp) {
+private fun DiffLine(l: LineDiff.Line, gutterWidth: androidx.compose.ui.unit.Dp, colored: AnnotatedString? = null) {
     val font = IosFont.footnote.monospaced
     val fill = when (l.op) {
         LineDiff.Op.Insert -> Diff.addedFill.value.copy(alpha = Diff.fillAlpha)
@@ -159,7 +199,11 @@ private fun DiffLine(l: LineDiff.Line, gutterWidth: androidx.compose.ui.unit.Dp)
             when (l.op) { LineDiff.Op.Insert -> Diff.addedText.value; LineDiff.Op.Delete -> Diff.removedText.value; else -> Color.Transparent },
             Modifier.width(18.dp), maxLines = 1, align = TextAlign.Center,
         )
-        T(l.text.ifEmpty { " " }, font, Sys.label, Modifier.padding(end = 12.dp), maxLines = 1, overflow = TextOverflow.Clip)
+        if (colored != null) {
+            Text(colored, Modifier.padding(end = 12.dp), style = font, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
+        } else {
+            T(l.text.ifEmpty { " " }, font, Sys.label, Modifier.padding(end = 12.dp), maxLines = 1, overflow = TextOverflow.Clip)
+        }
     }
 }
 

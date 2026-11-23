@@ -265,7 +265,7 @@ private fun AgentTurnChangesSheet(changes: AgentTurnChanges, onDismiss: () -> Un
                 val isOpen = file.path in open
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     FileHeader(file, isOpen) { open = if (isOpen) open - file.path else open + file.path }
-                    if (isOpen) file.changes.forEach { ChangeDiff(it) }
+                    if (isOpen) file.changes.forEach { ChangeDiff(it, file.path) }
                 }
             }
             item("bottom") { Spacer(Modifier.iosBottomSafeArea()) }
@@ -291,8 +291,8 @@ private fun FileHeader(file: AgentTurnChanges.File, open: Boolean, onToggle: () 
 }
 
 @Composable
-private fun ChangeDiff(change: AgentTurnChanges.Change) {
+private fun ChangeDiff(change: AgentTurnChanges.Change, path: String) {
     val rows = remember(change) { LineDiff.rows(LineDiff.diff(change.old, change.new)) }
-    DiffView(rows.take(ROW_CAP))
+    DiffView(rows.take(ROW_CAP), path, change.old, change.new)
     if (rows.size > ROW_CAP) T("${rows.size - ROW_CAP} more lines", IosFont.caption, Theme.Text.tertiary)
 }
