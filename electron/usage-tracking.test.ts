@@ -13,6 +13,7 @@ vi.mock('./database-sqlite', () => ({
 import { generateText, streamText } from 'ai';
 import { MockLanguageModelV3 } from 'ai/test';
 import { flattenProviderUsage, withUsageTracking } from './usage-tracking';
+import { runInLlmSession } from './llm-session';
 
 const usage = {
     inputTokens: { total: 120, noCache: 100, cacheRead: 20, cacheWrite: 0 },
@@ -86,5 +87,24 @@ describe('withUsageTracking', () => {
         expect(await result.text).toBe('hello');
         expect(saved).toHaveLength(1);
         expect(saved[0]).toMatchObject({ purpose: 'subagent', model: 'xai:grok-4', threadId: null, usage: { inputTokens: 120, outputTokens: 30 } });
+    });
+
+    it("names the turn's chat as x-session-id on side calls, keeping a caller's own", async () => {
+        const seen: Array<Record<string, string | undefined> | undefined> = [];
+        const model = withUsageTracking(
+            new MockLanguageModelV3({
+                doGenerate: async opts => {
+                    seen.push(opts.headers);
+                    return { content: [{ type: 'text', text: 'hi' }], finishReason: { unified: 'stop', raw: 'stop' }, usage, warnings: [] };
+                },
+            }),
+            { purpose: 'tool', modelString: 'magpie:m' }
+        );
+        await runInLlmSession('thread-9', () => generateText({ model, prompt: 'x' }));
+        await runInLlmSession('thread-9', () => generateText({ model, prompt: 'x', headers: { 'x-session-id': 'own' } }));
+        await generateText({ model, prompt: 'x' });
+        expect(seen[0]?.['x-session-id']).toBe('thread-9');
+        expect(seen[1]?.['x-session-id']).toBe('own');
+        expect(seen[2]?.['x-session-id']).toBeUndefined();
     });
 });

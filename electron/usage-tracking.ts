@@ -1,6 +1,7 @@
 import type { LanguageModelV3, LanguageModelV3Middleware, LanguageModelV3Usage, LanguageModelV4, LanguageModelV4Middleware } from '@ai-sdk/provider';
 import { wrapLanguageModel } from 'ai';
 import { databaseService } from './database-sqlite';
+import { currentLlmSession, withSessionHeader } from './llm-session';
 
 /**
  * Token usage for calls that have no chat message of their own.
@@ -92,6 +93,18 @@ function makeWrapStream(options: UsageTrackingOptions) {
     };
 }
 
+/**
+ * The call's headers with the chat it belongs to as x-session-id: the
+ * caller's threadId, else the turn's (llm-session).
+ */
+function makeTransformParams(options: UsageTrackingOptions) {
+    return async ({ params }: { params: { headers?: Record<string, string | undefined> } }) => {
+        const session = options.threadId || currentLlmSession();
+        const headers = withSessionHeader(params.headers, session);
+        return headers === params.headers ? params : { ...params, headers };
+    };
+}
+
 /** Wrap a model so every call it serves lands in `aux_usage_records`. */
 export function withUsageTracking<T>(model: T, options: UsageTrackingOptions): T {
     if (!model || typeof model !== 'object') return model;
@@ -99,6 +112,7 @@ export function withUsageTracking<T>(model: T, options: UsageTrackingOptions): T
     if (specificationVersion === 'v3') {
         const middleware: LanguageModelV3Middleware = {
             specificationVersion: 'v3',
+            transformParams: makeTransformParams(options) as unknown as NonNullable<LanguageModelV3Middleware['transformParams']>,
             wrapGenerate: makeWrapGenerate(options) as unknown as NonNullable<LanguageModelV3Middleware['wrapGenerate']>,
             wrapStream: makeWrapStream(options) as unknown as NonNullable<LanguageModelV3Middleware['wrapStream']>,
         };
@@ -107,6 +121,7 @@ export function withUsageTracking<T>(model: T, options: UsageTrackingOptions): T
     if (specificationVersion !== 'v4') return model;
     const middleware: LanguageModelV4Middleware = {
         specificationVersion: 'v4',
+        transformParams: makeTransformParams(options) as unknown as NonNullable<LanguageModelV4Middleware['transformParams']>,
         wrapGenerate: makeWrapGenerate(options) as unknown as NonNullable<LanguageModelV4Middleware['wrapGenerate']>,
         wrapStream: makeWrapStream(options) as unknown as NonNullable<LanguageModelV4Middleware['wrapStream']>,
     };

@@ -376,6 +376,7 @@ import { deriveThreadTitleFallback } from './thread-title';
 import { sniffImageMediaType, sniffImageMediaTypeFromBase64 } from './image-utils';
 import { getProviderTypeById, getAIModelByProviderId, getUnifiedProvider } from './ai-model';
 import { withUsageTracking } from './usage-tracking';
+import { runInLlmSession } from './llm-session';
 import { applyGatewayModelHints } from './gateway-model-hints';
 import { withInferredReasoningLevels } from './reasoning-levels';
 import { DEEPSEEK_REASONING_LEVELS, createDeepSeekLanguageModel } from './deepseek-language-model';
@@ -25631,7 +25632,12 @@ ${memoryList}`;
      * the model instance. Returns null when the image-generation shortcut
      * (handleImageGenerationRequest) already ran the whole attempt.
      */
-    private async prepareTurnRequest(turn: TurnContext, attempt: TurnAttempt): Promise<PreparedTurnRequest | null> {
+    private prepareTurnRequest(turn: TurnContext, attempt: TurnAttempt): Promise<PreparedTurnRequest | null> {
+        // The analysis' side calls name this chat to session-grouping gateways (Magpie).
+        return runInLlmSession(turn.threadId, () => this.prepareTurnRequestInSession(turn, attempt));
+    }
+
+    private async prepareTurnRequestInSession(turn: TurnContext, attempt: TurnAttempt): Promise<PreparedTurnRequest | null> {
         const { threadId, model, opts, perfPhase: _perfPhase } = turn;
         const _genStart = turn.perf.genStart;
         // Parse model string to get provider ID and model name (needed before conversion for normalization)
@@ -30436,6 +30442,17 @@ ${memoryList}`;
          * prepareTurn and resume its first attempt where the bridge left it.
          * Undefined for every normal turn.
          */
+        adopted?: AdoptedTurn
+    ) {
+        // Every model call of the turn, and the work after it, names this chat (llm-session.ts).
+        return runInLlmSession(threadId, () => this.generateChatResponseInSession(threadId, model, userMessage, opts, adopted));
+    }
+
+    private async generateChatResponseInSession(
+        threadId: string,
+        model: string,
+        userMessage: { role: UIMessage['role']; parts: UIMessage['parts'] } | null,
+        opts?: GenerateChatResponseOptions,
         adopted?: AdoptedTurn
     ) {
         const turn = adopted?.turn ?? (await this.prepareTurn(threadId, model, userMessage, opts));
