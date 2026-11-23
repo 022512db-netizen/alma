@@ -27,7 +27,19 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -61,6 +73,17 @@ fun FileChangesView(ws: WorkspaceModel, filePath: String) {
     val nav = LocalNav.current
     val group = ws.groups.firstOrNull { it.filePath == filePath }
     val context = LocalContext.current
+    val dark = LocalDark.current
+    val diffs = remember(group, dark) { mutableStateMapOf<String, PreparedDiff>() }
+    val scrolls = remember(group) { HashMap<String, ScrollState>() }
+    LaunchedEffect(group, dark) {
+        val writes = group?.writes ?: return@LaunchedEffect
+        val language = Highlighter.language(filePath)
+        for (w in writes) {
+            if (diffs.containsKey(w.id)) continue
+            diffs[w.id] = withContext(Dispatchers.Default) { prepareDiff(w, language, dark) }
+        }
+    }
     WorkspacePage(
         filePath.substringAfterLast('/'),
         trailing = {
@@ -77,40 +100,113 @@ fun FileChangesView(ws: WorkspaceModel, filePath: String) {
             return@WorkspacePage
         }
         val timeFormat = remember(context) { DateFormat.getTimeFormat(context) }
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(horizontal = Theme.Spacing.gutter)
-                .padding(top = 12.dp, bottom = 12.dp + iosBottomInset),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+        val font = IosFont.footnote.monospaced
+        val measurer = rememberTextMeasurer()
+        val density = LocalDensity.current
+        val charWidth = remember(font, density) { with(density) { measurer.measure("0", font).size.width.toDp() } }
+        val viewport = LocalConfiguration.current.screenWidthDp.dp - Theme.Spacing.gutter * 2
+        // A lazy list, every diff line its own item, with the diffs and their
+        // colours worked out off the main thread: a file written whole (a few
+        // thousand lines, several times over) composed at once and measured
+        // for its widest line froze the app until Android closed it.
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, top = 12.dp, bottom = 12.dp + iosBottomInset),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                DiffCount(group.added, group.removed, IosFont.footnote)
-                if (group.folder.isNotEmpty()) {
-                    me.yetone.alma.design.PathLine(group.folder, IosFont.footnote, Sys.secondaryLabel)
+            item(key = "summary") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    DiffCount(group.added, group.removed, IosFont.footnote)
+                    if (group.folder.isNotEmpty()) {
+                        me.yetone.alma.design.PathLine(group.folder, IosFont.footnote, Sys.secondaryLabel)
+                    }
                 }
             }
             group.writes.forEachIndexed { i, w ->
-                key(w.id) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Sym(if (w.isEdit) "pencil.line" else "square.and.pencil", IosFont.caption.semibold, Sys.label)
-                            T(if (w.isEdit) "Edited" else "Wrote", IosFont.subheadline.semibold, Sys.label)
-                            T(timeFormat.format(Date.from(w.timestamp)), IosFont.footnote, Sys.secondaryLabel)
-                            Spacer(Modifier.weight(1f))
-                            if (group.writes.size > 1) {
-                                T(
-                                    "${i + 1} of ${group.writes.size}",
-                                    IosFont.caption.copy(fontFeatureSettings = "tnum"), Sys.tertiaryLabel,
-                                )
+                item(key = "h-${w.id}") {
+                    Row(
+                        Modifier.padding(top = 20.dp, bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Sym(if (w.isEdit) "pencil.line" else "square.and.pencil", IosFont.caption.semibold, Sys.label)
+                        T(if (w.isEdit) "Edited" else "Wrote", IosFont.subheadline.semibold, Sys.label)
+                        T(timeFormat.format(Date.from(w.timestamp)), IosFont.footnote, Sys.secondaryLabel)
+                        Spacer(Modifier.weight(1f))
+                        if (group.writes.size > 1) {
+                            T(
+                                "${i + 1} of ${group.writes.size}",
+                                IosFont.caption.copy(fontFeatureSettings = "tnum"), Sys.tertiaryLabel,
+                            )
+                        }
+                    }
+                }
+                val diff = diffs[w.id]
+                if (diff == null) {
+                    item(key = "p-${w.id}") {
+                        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(Theme.Radius.code)).background(Theme.Surface.code).padding(16.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Sys.secondaryLabel)
+                        }
+                    }
+                } else {
+                    val width = maxOf(viewport, diff.gutter * 2 + 18.dp + 12.dp + charWidth * diff.columns)
+                    val last = diff.rows.size - 1
+                    itemsIndexed(diff.rows, key = { _, row -> "r-${w.id}-${row.id}" }) { j, row ->
+                        val top = if (j == 0) Theme.Radius.code else 0.dp
+                        val bottom = if (j == last) Theme.Radius.code else 0.dp
+                        val scroll = scrolls.getOrPut(w.id) { ScrollState(0) }
+                        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(top, top, bottom, bottom)).background(Theme.Surface.code)) {
+                            when (row) {
+                                is LineDiff.Row.LineRow -> Box(Modifier.horizontalScroll(scroll)) {
+                                    val l = row.line
+                                    val side = if (l.op == LineDiff.Op.Delete) diff.oldLines else diff.newLines
+                                    val n = (if (l.op == LineDiff.Op.Delete) l.oldNumber else l.newNumber) ?: 0
+                                    val colored = side.getOrNull(n - 1)?.takeIf { l.text.isNotEmpty() && it.text == l.text }
+                                    Box(Modifier.width(width)) { DiffLine(l, diff.gutter, colored) }
+                                }
+                                is LineDiff.Row.Gap -> DiffGap(row.count, diff.gutter)
                             }
                         }
-                        val (old, new) = remember(w) { diffSides(w) }
-                        DiffView(remember(w) { LineDiff.rows(LineDiff.diff(old, new)) }, filePath, old, new)
                     }
                 }
             }
         }
     }
+}
+
+/** One write's diff, ready to draw. */
+private class PreparedDiff(
+    val rows: List<LineDiff.Row>,
+    val oldLines: List<AnnotatedString>,
+    val newLines: List<AnnotatedString>,
+    val gutter: androidx.compose.ui.unit.Dp,
+    /** The widest line, in monospace cells (a wide character counts two). */
+    val columns: Int,
+)
+
+/** Lines past this many cells are clipped, not scrolled to. */
+private const val MAX_COLUMNS = 1_000
+
+private fun prepareDiff(w: FileWrite, language: String, dark: Boolean): PreparedDiff {
+    val (old, new) = diffSides(w)
+    val rows = LineDiff.rows(LineDiff.diff(old, new))
+    var maxNo = 1
+    var columns = 1
+    for (r in rows) {
+        val l = (r as? LineDiff.Row.LineRow)?.line ?: continue
+        maxNo = maxOf(maxNo, l.oldNumber ?: 0, l.newNumber ?: 0)
+        if (columns < MAX_COLUMNS) {
+            var c = 0
+            for (ch in l.text) c += if (ch.code >= 0x1100) 2 else if (ch == '\t') 4 else 1
+            columns = minOf(MAX_COLUMNS, maxOf(columns, c))
+        }
+    }
+    return PreparedDiff(
+        rows,
+        highlightedLines(old, language, dark),
+        highlightedLines(new, language, dark),
+        (maxOf(2, maxNo.toString().length) * 8 + 10).dp,
+        columns,
+    )
 }
 
 private fun diffSides(w: FileWrite): Pair<String, String> = when (val k = w.kind) {

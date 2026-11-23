@@ -118,12 +118,14 @@ data class FileWrite(
 
     val isEdit: Boolean get() = kind is Kind.Edit
 
-    /** Lines added / removed by this one change. */
-    val counts: LineDiff.Counts
-        get() = when (val k = kind) {
+    /** Lines added / removed by this one change; diffed once, not on every
+     *  look at the change list (it is regrouped on each recomposition). */
+    val counts: LineDiff.Counts by lazy {
+        when (val k = kind) {
             is Kind.Write -> k.previous?.let { LineDiff.counts(it, k.content) } ?: LineDiff.Counts(LineDiff.lines(k.content).size, 0)
             is Kind.Edit -> LineDiff.counts(k.old, k.new)
         }
+    }
 
     companion object {
         fun from(json: JsonValue, index: Int): FileWrite? {
