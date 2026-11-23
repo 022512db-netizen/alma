@@ -625,14 +625,24 @@ func slwFocusWindow(id int64) error {
 }
 
 // slwEnsureFrontAt raises h before a press at (x, y) when something else
-// is there: the phone sees the window whole, and taps what it sees.
-func slwEnsureFrontAt(h uintptr, x, y int32) {
+// is there: the phone sees the window whole, and taps what it sees. A
+// system prompt's dimming over the desktop is errSlwSystemPrompt: nothing
+// under it takes the press, raised or not.
+func slwEnsureFrontAt(h uintptr, x, y int32) error {
 	at := slwCall(slwWindowFromPoint, uintptr(uint32(x))|uintptr(uint32(y))<<32)
-	if at != 0 && (slwCall(slwGetAncestor, at, slwGARoot) == h || slwCall(slwGetAncestor, at, slwGARootOwn) == h) {
-		return
+	if at == 0 {
+		return nil
+	}
+	root := slwCall(slwGetAncestor, at, slwGARoot)
+	if root == h || slwCall(slwGetAncestor, at, slwGARootOwn) == h {
+		return nil
+	}
+	if slwWindowClass(root) == "Shell_SystemDim" {
+		return errSlwSystemPrompt
 	}
 	slwBringForward(h)
 	time.Sleep(slwRaiseSettle)
+	return nil
 }
 
 // slwEnsureForeground puts h in front before keys, unless its app already

@@ -411,7 +411,9 @@ func slwInput(args slwInputArgs) error {
 		// A press lands on what is at the point: the window, not
 		// whatever covers it (the picture shows it uncovered).
 		if win != 0 && args.Action != "move" && args.Action != "up" {
-			slwEnsureFrontAt(win, px, py)
+			if err := slwEnsureFrontAt(win, px, py); err != nil {
+				return err
+			}
 		}
 		press := func(button string, times int) []slwMouseInput {
 			down, up := slwButtons(button)

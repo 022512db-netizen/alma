@@ -31,6 +31,11 @@ import (
 // errSlwWindowClosed: the window asked for is no longer on screen.
 var errSlwWindowClosed = errors.New("window_closed: the window is no longer on screen")
 
+// errSlwSystemPrompt: a Windows prompt (a firewall or other system question)
+// dims the whole desktop, and no window takes a click until it is answered.
+// The phone sees only its window, so it is told rather than tapping in vain.
+var errSlwSystemPrompt = errors.New("Windows is asking something on the computer (the desktop behind it is dimmed), and no window can be clicked until it is answered. Switch to the whole screen to answer it")
+
 // slwWindowsRequest is screen-windows.ts's windows().
 type slwWindowsRequest struct {
 	Icons      bool `json:"icons"`
