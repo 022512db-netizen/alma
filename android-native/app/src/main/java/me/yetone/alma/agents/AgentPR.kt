@@ -1,0 +1,147 @@
+// The pull request an agent's folder is on, as on iOS (AgentPR.swift):
+// the `#N` badge on a row, its Open / Fix CI / Merge actions, and the
+// confirmation before a merge.
+
+package me.yetone.alma.agents
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import me.yetone.alma.design.AlertButton
+import me.yetone.alma.design.IosAlert
+import me.yetone.alma.design.IosConfirmationDialog
+import me.yetone.alma.design.IosFont
+import me.yetone.alma.design.LocalDark
+import me.yetone.alma.design.MenuItem
+import me.yetone.alma.design.Sys
+import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.L10n
+
+/** `#N` on a row: green when the checks passed, red when they failed, amber
+ *  while they run, lavender once merged, grey for a draft or a closed one. */
+@Composable
+fun PRBadge(pr: HerdrPR, modifier: Modifier = Modifier) {
+    val tint = prTint(pr)
+    val label = L10n.tr(prLabel(pr))
+    androidx.compose.material3.Text(
+        "#${pr.number}",
+        modifier
+            .semantics { contentDescription = label }
+            .background(tint.copy(alpha = if (pr.state == HerdrPR.State.Merged) 0.1f else 0.14f), CircleShape)
+            .padding(horizontal = 5.dp, vertical = 1.dp),
+        color = tint,
+        style = IosFont.caption2.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+        maxLines = 1,
+    )
+}
+
+@Composable
+fun prTint(pr: HerdrPR): Color = when (pr.state) {
+    // Merged is done with: a quiet lavender, not the system purple, which
+    // glared next to the titles in a list full of them.
+    HerdrPR.State.Merged -> if (LocalDark.current) Color(0.62f, 0.58f, 0.76f) else Color(0.47f, 0.42f, 0.64f)
+    HerdrPR.State.Closed -> Sys.gray
+    HerdrPR.State.Open -> when {
+        pr.draft -> Sys.gray
+        pr.checks == HerdrPR.Checks.Failure -> Sys.red
+        pr.checks == HerdrPR.Checks.Pending -> Sys.orange
+        else -> Sys.green
+    }
+}
+
+private fun prLabel(pr: HerdrPR): String = when (pr.state) {
+    HerdrPR.State.Merged -> "Pull request ${pr.number}, merged"
+    HerdrPR.State.Closed -> "Pull request ${pr.number}, closed"
+    HerdrPR.State.Open -> when {
+        pr.draft -> "Pull request ${pr.number}, draft"
+        pr.checks == HerdrPR.Checks.Failure -> "Pull request ${pr.number}, checks failing"
+        pr.checks == HerdrPR.Checks.Pending -> "Pull request ${pr.number}, checks running"
+        else -> "Pull request ${pr.number}"
+    }
+}
+
+/** A PR and the pane whose folder is on it: what the actions act on. */
+data class PRTarget(val pr: HerdrPR, val pane: HerdrPane) {
+    val id: String get() = "${pane.id}#${pr.number}"
+}
+
+/** Open, Fix CI and Merge, for a row's context menu or a pane's More menu. */
+fun prMenuItems(
+    target: PRTarget,
+    agents: AgentsModel,
+    scope: CoroutineScope,
+    uri: UriHandler,
+    merge: (PRTarget) -> Unit,
+): List<MenuItem> {
+    val pr = target.pr
+    val out = mutableListOf(
+        MenuItem(L10n.tr("Open Pull Request #${pr.number}"), "arrow.triangle.pull", subtitle = pr.title.ifEmpty { null }) {
+            runCatching { uri.openUri(pr.url) }
+        },
+    )
+    if (pr.failing && target.pane.agent != null) {
+        out += MenuItem("Fix CI", "wrench.and.screwdriver") {
+            Haptics.selection()
+            scope.launch {
+                try {
+                    agents.fixCI(pr, target.pane)
+                    Haptics.notify(Haptics.Notify.Success)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    Haptics.notify(Haptics.Notify.Error)
+                }
+            }
+        }
+    }
+    if (pr.canMerge) out += MenuItem("Merge Pull Request…", "arrow.triangle.merge") { merge(target) }
+    return out
+}
+
+/** Asks before a merge, then runs it on the computer and says if it failed. */
+@Composable
+fun PRMergeDialog(agents: AgentsModel?, merging: PRTarget?, setMerging: (PRTarget?) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var failure by remember { mutableStateOf<String?>(null) }
+    merging?.let { target ->
+        IosConfirmationDialog(
+            title = L10n.tr("Merge pull request #${target.pr.number}?"),
+            message = "${target.pr.title}\n${target.pr.branch} → ${target.pr.base}",
+            buttons = listOf(
+                AlertButton("Merge") {
+                    scope.launch {
+                        try {
+                            agents?.mergePR(target.pr, target.pane)
+                            Haptics.notify(Haptics.Notify.Success)
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Throwable) {
+                            Haptics.notify(Haptics.Notify.Error)
+                            failure = e.message ?: e.toString()
+                        }
+                    }
+                },
+                AlertButton("Cancel", AlertButton.Role.Cancel),
+            ),
+            onDismiss = { setMerging(null) },
+        )
+    }
+    failure?.let { msg ->
+        IosAlert("Couldn't merge", msg, listOf(AlertButton("OK", AlertButton.Role.Cancel)), onDismiss = { failure = null })
+    }
+}

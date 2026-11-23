@@ -171,6 +171,9 @@ fun symbol(name: String): ImageVector = when (name) {
     "archivebox.fill", "archivebox" -> SymIcons.Archive
     "arrow.triangle.branch" -> SymIcons.GitBranch
     "pin.fill", "pin" -> SymIcons.Pin
+    "pin.slash" -> SymIcons.PinOff
+    "arrow.triangle.pull" -> SymIcons.GitPullRequest
+    "arrow.triangle.merge" -> SymIcons.GitMerge
     "gauge.with.dots.needle.33percent" -> SymIcons.Gauge
     "pause.fill" -> SymIcons.Pause
     "book.fill" -> SymIcons.Book
@@ -271,7 +274,7 @@ fun Sym(name: String, size: Dp = 17.dp, tint: Color = Color.Unspecified, modifie
 
 /** A symbol at a text style's size, e.g. `Sym("wifi", IosFont.caption2)`. */
 @Composable
-fun Sym(name: String, style: TextStyle, tint: Color = Color.Unspecified, modifier: Modifier = Modifier) {
+fun Sym(name: String, style: TextStyle, tint: Color = Color.Unspecified, modifier: Modifier = Modifier, contentDescription: String? = null) {
     val dp = with(LocalDensity.current) { style.fontSize.toDp() }
-    Sym(name, dp, tint, modifier)
+    Sym(name, dp, tint, modifier, contentDescription)
 }

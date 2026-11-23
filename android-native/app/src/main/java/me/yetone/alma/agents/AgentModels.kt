@@ -74,7 +74,33 @@ data class HerdrPane(
      *  The terminal title is set once, from the session's first message. */
     val turnTitle: String? = null,
     val sessionID: String? = null,
+    /** What a blocked agent waits for: "ask", an answer to its question,
+     *  or "approve", leave to go on. An older Mac doesn't say. */
+    val blockedKind: String? = null,
+    /** The agent that left this pane mid-turn (crashed, killed), and when. */
+    val exitedAgent: String? = null,
+    val exitedAt: Double? = null,
 ) {
+    /** Its agent quit mid-turn and nothing runs there now: someone should look. */
+    val exited: Boolean get() = agent == null && exitedAgent != null
+
+    /** What the pane waits on the user for, as a key that changes when it
+     *  waits for something new; null while it waits for nothing. */
+    val attentionKey: String?
+        get() {
+            if (exited) return "$id|exited|${(exitedAt ?: 0.0).toLong()}"
+            if (agent == null) return null
+            return when (agentStatus) {
+                AgentStatus.Blocked -> "$id|blocked"
+                AgentStatus.Done -> "$id|done"
+                else -> null
+            }
+        }
+
+    /** Needs You's order: questions, then agents that quit, then finished ones. */
+    val urgency: Int
+        get() = if (exited) 1 else if (agentStatus == AgentStatus.Blocked) 0 else 2
+
     /** Whether the pane can be shown as a chat rather than a screen. */
     val hasChat: Boolean
         get() = ((sessionAgent == "claude" || sessionAgent == "codex") && sessionKind == "id") || (sessionAgent == "pi" && sessionKind != null)
@@ -130,6 +156,9 @@ data class HerdrPane(
                 sessionKind = j["agent_session"]?.get("kind")?.string,
                 turnTitle = j["turn_title"]?.string,
                 sessionID = j["agent_session"]?.get("value")?.string,
+                blockedKind = j["blocked_kind"]?.string,
+                exitedAgent = j["agent_exited"]?.get("agent")?.string,
+                exitedAt = j["agent_exited"]?.get("at")?.double,
             )
         }
     }
@@ -166,7 +195,7 @@ data class HerdrSnapshot(
 
     /** Agents waiting on the user, most urgent first. */
     val needsYou: List<HerdrPane>
-        get() = panes.filter { it.agent != null && it.agentStatus.needsYou }.sortedBy { it.agentStatus.rank }
+        get() = panes.filter { (it.agent != null && it.agentStatus.needsYou) || it.exited }.sortedBy { it.urgency }
 
     val anyBlocked: Boolean get() = panes.any { it.agent != null && it.agentStatus == AgentStatus.Blocked }
 
@@ -199,6 +228,48 @@ data class HerdrSnapshot(
             tabs = (j["tabs"]?.array ?: emptyList()).mapNotNull { HerdrTab.from(it) },
             panes = (j["panes"]?.array ?: emptyList()).mapNotNull { HerdrPane.from(it) },
         )
+    }
+}
+
+/** A folder's pull request, as the Mac's `gh` reports it for the
+ *  branch checked out there. */
+data class HerdrPR(
+    val number: Int,
+    val url: String,
+    val title: String = "",
+    val state: State = State.Open,
+    val draft: Boolean = false,
+    val branch: String = "",
+    val base: String = "",
+    val checks: Checks? = null,
+    /** MERGEABLE, CONFLICTING or UNKNOWN. */
+    val mergeable: String = "UNKNOWN",
+) {
+    enum class State(val raw: String) { Open("OPEN"), Merged("MERGED"), Closed("CLOSED") }
+    enum class Checks(val raw: String) { Pending("pending"), Success("success"), Failure("failure") }
+
+    val isOpen: Boolean get() = state == State.Open
+    val failing: Boolean get() = isOpen && checks == Checks.Failure
+    /** Open, ready, not in conflict, checks passed (or none): Merge is offered. */
+    val canMerge: Boolean
+        get() = isOpen && !draft && mergeable != "CONFLICTING" && (checks == null || checks == Checks.Success)
+
+    companion object {
+        fun from(j: JsonValue): HerdrPR? {
+            val n = j["number"]?.int ?: return null
+            val u = j["url"]?.string?.takeIf { it.isNotEmpty() } ?: return null
+            return HerdrPR(
+                number = n,
+                url = u,
+                title = j["title"]?.string ?: "",
+                state = j["state"]?.string?.let { s -> State.entries.firstOrNull { it.raw == s } } ?: State.Open,
+                draft = j["draft"]?.bool ?: false,
+                branch = j["branch"]?.string ?: "",
+                base = j["base"]?.string ?: "",
+                checks = j["checks"]?.string?.let { s -> Checks.entries.firstOrNull { it.raw == s } },
+                mergeable = j["mergeable"]?.string ?: "UNKNOWN",
+            )
+        }
     }
 }
 
@@ -580,6 +651,7 @@ enum class AgentKind(val raw: String) {
             Claude -> "Claude Code"
             Codex -> "Codex"
             Pi -> "pi"
+            Amp -> "Amp"
         }
 
     /** The agent's monochrome mark (an SF-style symbol name AgentGlyph draws). */
@@ -588,6 +660,7 @@ enum class AgentKind(val raw: String) {
             Claude -> "AgentClaude"
             Codex -> "AgentCodex"
             Pi -> "AgentPi"
+            Amp -> "AgentAmp"
         }
 
     /** The template mark, tinted by whoever draws it. */
@@ -596,6 +669,7 @@ enum class AgentKind(val raw: String) {
             Claude -> me.yetone.alma.R.drawable.agent_claude
             Codex -> me.yetone.alma.R.drawable.agent_codex
             Pi -> me.yetone.alma.R.drawable.agent_pi
+            Amp -> me.yetone.alma.R.drawable.agent_amp
         }
 
     /** The agent's mark in its own colours, padded to an SF Symbol's size,
@@ -606,6 +680,7 @@ enum class AgentKind(val raw: String) {
             Claude -> me.yetone.alma.R.drawable.agent_claude_menu
             Codex -> me.yetone.alma.R.drawable.agent_codex_menu
             Pi -> me.yetone.alma.R.drawable.agent_pi_menu
+            Amp -> me.yetone.alma.R.drawable.agent_amp_menu
         }
 
     companion object {
@@ -641,7 +716,3 @@ enum class AgentSort(val raw: String) {
         fun of(raw: String?): AgentSort = entries.firstOrNull { it.raw == raw } ?: Herdr
     }
 }
-            Amp -> "Amp"
-            Amp -> "AgentAmp"
-            Amp -> me.yetone.alma.R.drawable.agent_amp
-            Amp -> me.yetone.alma.R.drawable.agent_amp_menu

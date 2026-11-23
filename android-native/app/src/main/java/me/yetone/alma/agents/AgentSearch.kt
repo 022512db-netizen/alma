@@ -22,8 +22,9 @@ object AgentSearch {
         return terms.all { hay.contains(it) }
     }
 
-    /** What a tab's row and its workspace say about it. */
-    fun fields(snapshot: HerdrSnapshot, tab: HerdrTab): List<String?> {
+    /** What a tab's row and its workspace say about it; the branch of its
+     *  pull request. */
+    fun fields(snapshot: HerdrSnapshot, tab: HerdrTab, pr: HerdrPR? = null): List<String?> {
         val panes = snapshot.panes(tab)
         val out = mutableListOf<String?>(tab.displayName, snapshot.workspace(tab.workspaceID)?.label)
         for (p in panes) {
@@ -32,6 +33,7 @@ object AgentSearch {
             out += p.cwd
             out += p.agent?.let { a -> AgentKind.entries.firstOrNull { it.raw == a }?.title ?: a }
         }
+        if (pr != null) out += listOf(pr.branch, pr.title, "#${pr.number}")
         return out
     }
 

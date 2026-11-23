@@ -63,32 +63,83 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     /** The agent pane on screen now, so its notifications don't banner. */
     var visiblePane: String? = null
 
-    /** Finished panes the user has opened: they leave Needs You until the
-     *  agent works again. Kept on disk, so a restart doesn't bring them back. */
+    /** Finished agents the user has opened since they finished. They leave
+     *  Needs You (the list still has them), as the Mac counts them; a
+     *  question stays until it is answered. Kept on disk, so a restart
+     *  doesn't bring them back. */
     var readDone by mutableStateOf<Set<String>>(emptySet()); private set
 
-    /** What Needs You lists: what waits on the user. A finished agent is
-     *  news, not a request: it stays in Settled with its dot (T3's quiet
-     *  Completed), so scheduled checks finishing don't bury Working. */
-    val needsYou: List<HerdrPane>
-        get() = snapshot.needsYou.filter { it.agentStatus != AgentStatus.Done }
+    /** What the user swiped away as handled (`HerdrPane.attentionKey`): it
+     *  leaves Needs You until the pane waits for something new. */
+    var handled by mutableStateOf<Set<String>>(emptySet()); private set
 
+    /** Needs You: every question and the agents that quit, less what was
+     *  handled. A finished agent is news, not a request: it stays in
+     *  Settled with its dot (T3's quiet Completed), so scheduled checks
+     *  finishing every few minutes don't bury Working. */
+    val needsYou: List<HerdrPane>
+        get() = waitingOnYou(snapshot, handled)
+
+    /** A finished tab the user has opened since: its dot goes, though
+     *  herdr says done until the pane is looked at on the computer itself. */
+    fun isReadDone(tab: HerdrTab): Boolean {
+        val done = snapshot.panes(tab).filter { it.agent != null && it.agentStatus == AgentStatus.Done }
+        return done.isNotEmpty() && done.all { it.id in readDone }
+    }
+
+    /** A pane's state as its row shows it: finished and opened since reads
+     *  as idle, so its dot goes, as a tab's does. */
+    fun shownStatus(pane: HerdrPane): AgentStatus =
+        if (pane.agentStatus == AgentStatus.Done && pane.id in readDone) AgentStatus.Idle else pane.agentStatus
+
+    /** The user is looking at this pane: if its agent is done, that is
+     *  read; if it quit, that is seen. */
     fun markRead(paneID: String) {
-        if (snapshot.pane(paneID)?.agentStatus != AgentStatus.Done || paneID in readDone) return
+        val pane = snapshot.pane(paneID) ?: return
+        val key = pane.attentionKey
+        if (pane.exited && key != null && key !in handled) {
+            handled = handled + key
+            cache?.saveHandled(handled)
+        }
+        if (pane.agentStatus != AgentStatus.Done || pane.agent == null || paneID in readDone) return
         readDone = readDone + paneID
         cache?.save(readDone)
     }
 
-    /** A pane that's back at work, or gone, isn't read any more. */
+    /** Takes a pane out of Needs You until it waits for something new.
+     *  Returns what undoes it. */
+    fun markHandled(pane: HerdrPane): String? {
+        val key = pane.attentionKey ?: return null
+        if (key in handled) return null
+        handled = handled + key
+        cache?.saveHandled(handled)
+        return key
+    }
+
+    fun unmarkHandled(key: String) {
+        if (key !in handled) return
+        handled = handled - key
+        cache?.saveHandled(handled)
+    }
+
+    /** A pane back at work, or gone, has news again next time it finishes,
+     *  asks or quits. */
     private fun forgetUnfinishedReads() {
         val still = readDone.filter { snapshot.pane(it)?.agentStatus == AgentStatus.Done }.toSet()
-        if (still == readDone) return
-        readDone = still
-        cache?.save(still)
+        if (still != readDone) {
+            readDone = still
+            cache?.save(still)
+        }
+        val kept = stillHandled(handled, snapshot)
+        if (kept != handled) {
+            handled = kept
+            cache?.saveHandled(kept)
+        }
     }
 
     /** The snapshot came from the Mac, not the disk cache. */
-    private var live = false
+    var live = false
+        private set
 
     /** Panes that needed the user at the last snapshot. */
     private var waiting: Set<String>? = null
@@ -207,6 +258,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         AgentCache.current = cache
         cache?.snapshot()?.let { snapshot = HerdrSnapshot.from(it) }
         readDone = cache?.readDone() ?: emptySet()
+        handled = cache?.handled() ?: emptySet()
     }
 
     private var loop: Job? = null
@@ -215,11 +267,14 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     fun start() {
         if (loop != null) return
         loop = scope.launch { run() }
+        prLoop = scope.launch { pollPRs() }
     }
 
     fun stop() {
         loop?.cancel()
         loop = null
+        prLoop?.cancel()
+        prLoop = null
         val s = socket
         socket = null
         CoroutineScope(Dispatchers.IO).launch { runCatching { s?.close() } }
@@ -229,6 +284,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
      *  a socket on a dead link redials. */
     fun kick() {
         if (recheckIfUnavailable()) return
+        refreshPRs()
         val s = socket
         CoroutineScope(Dispatchers.IO).launch { runCatching { s?.close() } }
     }
@@ -542,6 +598,71 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         if (r?.isOK == true) takeMutes(r.json)
     }
 
+    // Pull requests
+
+    /** The pull request each pane's folder is on, by pane id. Empty from an
+     *  older Alma, or a computer without `gh`. */
+    var prs by mutableStateOf<Map<String, HerdrPR>>(emptyMap()); private set
+    private var prLoop: Job? = null
+    /** Bumped to ask again before the minute is up. */
+    private var prAsk = 0
+    /** False once the computer's Alma turned GET /api/herdr/prs away. */
+    private var prsSupported = true
+
+    /** The PR on a tab's row: its agent's pane's, else any of its panes'. */
+    fun pr(tab: HerdrTab): Pair<HerdrPR, HerdrPane>? {
+        val panes = snapshot.panes(tab)
+        val ordered = panes.filter { it.agent != null } + panes.filter { it.agent == null }
+        for (p in ordered) prs[p.id]?.let { return it to p }
+        return null
+    }
+
+    /** Ask again now: after a resume, a pull to refresh, a merge. */
+    fun refreshPRs() { prAsk += 1 }
+
+    /** Once a minute while connected, sooner when asked or when a pane opens
+     *  in a folder not yet asked about. */
+    private suspend fun pollPRs() {
+        var folders: Set<String> = emptySet()
+        var asked = prAsk
+        while (coroutineContext.isActive && prsSupported) {
+            if (available == true && connected && herdrOnline) {
+                folders = snapshot.panes.mapNotNull { it.cwd }.toSet()
+                asked = prAsk
+                loadPRs()
+            }
+            for (i in 0 until 30) {
+                delay(2_000)
+                if (prAsk != asked) break
+                if (connected && !folders.containsAll(snapshot.panes.mapNotNull { it.cwd })) break
+            }
+        }
+    }
+
+    private suspend fun loadPRs() {
+        val r = try { backend.get("/api/herdr/prs") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null } ?: return
+        val map = r.json?.get("prs")?.obj
+        if (!r.isOK || map == null) {
+            // An older Alma answers with its web app, or 404.
+            if (r.status == 404 || (r.isOK && r.json?.get("prs") == null)) prsSupported = false
+            return
+        }
+        val next = map.mapNotNull { (k, v) -> HerdrPR.from(v)?.let { k to it } }.toMap()
+        if (next != prs) prs = next
+    }
+
+    /** Merges the PR a pane's folder is on, the way its repository allows. */
+    suspend fun mergePR(pr: HerdrPR, pane: HerdrPane) {
+        val r = backend.post("/api/herdr/pr/merge", JsonValue.of("pane" to pane.id, "number" to pr.number.toDouble()))
+        val e = r.json?.get("error")?.let { it.string ?: it["message"]?.string }
+        if (e != null) throw AgentError(e)
+        if (!r.isOK || r.json?.get("ok")?.bool != true) throw AgentError("The computer answered with HTTP ${r.status}.")
+        refreshPRs()
+    }
+
+    /** Asks the pane's agent to read the failed checks and fix them. */
+    suspend fun fixCI(pr: HerdrPR, pane: HerdrPane) = prompt(pane, fixCIPrompt(pr))
+
     /** False when the answer wasn't a list of mutes. */
     private fun takeMutes(json: JsonValue?): Boolean {
         val list = json?.get("workspaces")?.array ?: return false
@@ -681,6 +802,22 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     }
 
     companion object {
+        fun fixCIPrompt(pr: HerdrPR): String =
+            "The CI checks are failing on PR #${pr.number}. Find the failed run with `gh pr checks ${pr.number}` and read its log with `gh run view <run-id> --log-failed`, fix what broke, then commit and push to this branch."
+
+        /** Needs You out of a snapshot: every question and the agents that
+         *  quit, less a finished agent and what was handled. */
+        internal fun waitingOnYou(snapshot: HerdrSnapshot, handled: Set<String>): List<HerdrPane> =
+            snapshot.needsYou.filter { pane ->
+                if (pane.agent != null && pane.agentStatus == AgentStatus.Done) false
+                else pane.attentionKey?.let { it !in handled } ?: true
+            }
+
+        /** What stays handled: a pane back at work, or gone, has news again
+         *  next time it asks or quits. */
+        internal fun stillHandled(handled: Set<String>, snapshot: HerdrSnapshot): Set<String> =
+            handled intersect snapshot.panes.mapNotNull { it.attentionKey }.toSet()
+
         /** herdr's answer to a prompt for an agent it started but never saw
          *  become ready. */
         fun notReady(e: AgentError): Boolean = e.message.contains("is not an active named agent")

@@ -1,0 +1,125 @@
+package me.yetone.alma.agents
+
+import me.yetone.alma.support.JsonValue
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.util.Locale
+
+/** What Needs You holds beyond herdr's status: what a blocked agent waits
+ *  for, an agent that quit mid-turn, and what the user swiped away
+ *  (iOS: HerdrNeedsYouTests.swift). */
+class HerdrNeedsYouTest {
+    private fun snapshot(vararg panes: JsonValue): HerdrSnapshot = HerdrSnapshot.from(
+        JsonValue.of(
+            "workspaces" to JsonValue.Arr(listOf(JsonValue.of("workspace_id" to "w1", "label" to "alma"))),
+            "tabs" to JsonValue.Arr(listOf("t1", "t2", "t3").map { JsonValue.of("tab_id" to it, "workspace_id" to "w1") }),
+            "panes" to JsonValue.Arr(panes.toList()),
+        ),
+    )
+
+    private val asking = JsonValue.of("pane_id" to "a", "workspace_id" to "w1", "tab_id" to "t1", "agent" to "claude", "agent_status" to "blocked", "blocked_kind" to "ask")
+    private val finished = JsonValue.of("pane_id" to "b", "workspace_id" to "w1", "tab_id" to "t2", "agent" to "codex", "agent_status" to "done")
+    private val quit = JsonValue.of(
+        "pane_id" to "c", "workspace_id" to "w1", "tab_id" to "t3", "agent_status" to "unknown",
+        "agent_exited" to JsonValue.of("agent" to "claude", "at" to 1_700_000_000_000L),
+    )
+
+    @Test fun readsWhatAnAgentWaitsForAndOneThatQuit() {
+        val snap = snapshot(asking, finished, quit)
+        assertEquals("ask", snap.pane("a")?.blockedKind)
+        assertEquals(true, snap.pane("c")?.exited)
+        assertEquals("claude", snap.pane("c")?.exitedAgent)
+        assertFalse(snap.pane("b")!!.exited)
+        // Questions, then agents that quit, then finished ones.
+        assertEquals(listOf("a", "c", "b"), snap.needsYou.map { it.id })
+    }
+
+    @Test fun handledLeavesNeedsYouUntilThePaneWaitsAgain() {
+        val snap = snapshot(asking, finished, quit)
+        // A finished agent is news, not a request: it waits in Settled.
+        assertEquals(listOf("a", "c"), AgentsModel.waitingOnYou(snap, emptySet()).map { it.id })
+
+        val a = snap.pane("a")!!.attentionKey!!
+        val c = snap.pane("c")!!.attentionKey!!
+        assertEquals(emptyList<String>(), AgentsModel.waitingOnYou(snap, setOf(a, c)).map { it.id })
+        assertEquals(listOf("a"), AgentsModel.waitingOnYou(snap, setOf(c)).map { it.id })
+
+        // Back at work, then asking again: it is news again.
+        val working = JsonValue.of("pane_id" to "a", "workspace_id" to "w1", "tab_id" to "t1", "agent" to "claude", "agent_status" to "working")
+        var handled = AgentsModel.stillHandled(setOf(a, c), snapshot(working, finished, quit))
+        assertEquals(setOf(c), handled)
+        handled = AgentsModel.stillHandled(handled, snap)
+        assertEquals(listOf("a"), AgentsModel.waitingOnYou(snap, handled).map { it.id })
+    }
+
+    @Test fun laterOffersAnHourTonightAndTomorrowMorning() {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val morning = ZonedDateTime.of(2026, 11, 15, 10, 0, 0, 0, zone).toInstant()
+        val id: (String) -> String = { it }
+        val choices = LaterChoice.all(morning, zone, Locale.US, id)
+        assertEquals(3, choices.size)
+        assertEquals(morning.plusSeconds(3600), choices[0].date)
+        assertEquals(20, choices[1].date.atZone(zone).hour)
+        assertEquals(16, choices[2].date.atZone(zone).dayOfMonth)
+        assertEquals(9, choices[2].date.atZone(zone).hour)
+        assertEquals("In 1 Hour", choices[0].title)
+        assertTrue(choices[1].title, choices[1].title.startsWith("This Evening · 8:00"))
+        assertTrue(choices[2].title, choices[2].title.startsWith("Tomorrow Morning · 9:00"))
+        // Late in the evening, this evening is gone.
+        val late = ZonedDateTime.of(2026, 11, 15, 19, 0, 0, 0, zone).toInstant()
+        assertEquals(2, LaterChoice.all(late, zone, Locale.US, id).size)
+    }
+
+    @Test fun laterSaysWhenAChatComesBack() {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val now = ZonedDateTime.of(2026, 11, 15, 10, 0, 0, 0, zone).toInstant()
+        val id: (String) -> String = { it }
+        fun at(day: Int, hour: Int): Instant = ZonedDateTime.of(2026, 11, day, hour, 0, 0, 0, zone).toInstant()
+        assertTrue(LaterChoice.`when`(at(15, 20), now, zone, Locale.US, id).startsWith("8:00"))
+        assertTrue(LaterChoice.`when`(at(16, 9), now, zone, Locale.US, id).startsWith("Tomorrow 9:00"))
+        assertTrue(LaterChoice.`when`(at(18, 9), now, zone, Locale.US, id).startsWith("Wed 9:00"))
+    }
+
+    @Test fun laterKeepsOneLinePerChat() {
+        val m = mapOf("t2" to Instant.ofEpochSecond(200), "t1" to Instant.ofEpochSecond(100))
+        assertEquals("t1\t100\nt2\t200", laterFormat(m))
+        assertEquals(m, laterParse(laterFormat(m)))
+        assertEquals(emptyMap<String, Instant>(), laterParse(""))
+        assertEquals(mapOf("t1" to Instant.ofEpochSecond(5)), laterParse("t1\t5\nbad\n\tx"))
+    }
+
+    @Test fun readsAPullRequest() {
+        val pr = HerdrPR.from(
+            JsonValue.of(
+                "number" to 42, "url" to "https://github.com/o/r/pull/42", "title" to "Fix", "state" to "OPEN",
+                "branch" to "fix", "base" to "main", "checks" to "success", "mergeable" to "MERGEABLE",
+            ),
+        )
+        assertNotNull(pr)
+        assertEquals(42, pr!!.number)
+        assertEquals(HerdrPR.Checks.Success, pr.checks)
+        assertTrue(pr.canMerge)
+        assertFalse(pr.failing)
+        assertTrue(pr.copy(checks = HerdrPR.Checks.Failure).failing)
+        assertFalse(pr.copy(checks = HerdrPR.Checks.Failure).canMerge)
+        assertFalse(pr.copy(mergeable = "CONFLICTING").canMerge)
+        assertFalse(pr.copy(draft = true).canMerge)
+        assertFalse(pr.copy(state = HerdrPR.State.Merged).canMerge)
+        assertTrue(pr.copy(checks = null).canMerge)
+        assertEquals(HerdrPR.State.Merged, HerdrPR.from(JsonValue.of("number" to 1, "url" to "u", "state" to "MERGED"))!!.state)
+        assertNull(HerdrPR.from(JsonValue.of("number" to 1)))
+        assertNull(HerdrPR.from(JsonValue.of("url" to "u")))
+    }
+
+    @Test fun fixCIPromptNamesThePullRequest() {
+        val p = AgentsModel.fixCIPrompt(HerdrPR(7, "https://x/7", branch = "feat"))
+        assertTrue(p, p.contains("#7"))
+    }
+}

@@ -19,6 +19,10 @@ class AgentCache(val dir: File) {
     fun readDone(): Set<String> = (read("read-done.json")?.array ?: emptyList()).mapNotNull { it.string }.toSet()
     fun save(readDone: Set<String>) = write(JsonValue.Arr(readDone.sorted().map { JsonValue.Str(it) }), "read-done.json")
 
+    /** What the user marked handled in Needs You (`HerdrPane.attentionKey`). */
+    fun handled(): Set<String> = (read("handled.json")?.array ?: emptyList()).mapNotNull { it.string }.toSet()
+    fun saveHandled(handled: Set<String>) = write(JsonValue.Arr(handled.sorted().map { JsonValue.Str(it) }), "handled.json")
+
     fun chat(pane: String): JsonValue? = read(chatFile(pane))
     fun save(chat: JsonValue, pane: String) = write(chat, chatFile(pane))
 

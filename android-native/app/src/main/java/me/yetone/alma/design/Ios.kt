@@ -252,11 +252,21 @@ fun IosConfirmationDialog(
                 val dark = LocalDark.current
                 val actions = buttons.filter { it.role != AlertButton.Role.Cancel }
                 val shape = PopoverTailShape
+                // A popover fits its content: 240 wide, wider when a button's
+                // title would not fit ("Tomorrow Morning · 9:00 AM").
+                val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                val screen = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp
+                val label = IosFont.body.copy(fontWeight = FontWeight.Medium)
+                val widest = actions.maxOfOrNull { b ->
+                    with(density) { measurer.measure(me.yetone.alma.support.L10n.tr(b.title), label, maxLines = 1).size.width.toDp() }
+                } ?: 0.dp
+                val cardWidth = (widest + 72.dp).coerceIn(240.dp, maxOf(240.dp, screen - 32.dp))
                 Column(
                     Modifier
                         .statusBarsPadding()
                         .padding(top = 10.dp)
-                        .width(240.dp)
+                        .width(cardWidth)
                         .shadow(30.dp, shape, ambientColor = Color.Black.copy(alpha = 0.2f))
                         .clip(shape)
                         .background(if (dark) Color(0xFF181C1D) else Color(0xFFF7F7F7).copy(alpha = 0.97f))
@@ -264,15 +274,19 @@ fun IosConfirmationDialog(
                         .clickable(remember { MutableInteractionSource() }, null) {}
                         .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 16.dp + PopoverTail),
                 ) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
-                        T(title, IosFont.headline, Sys.label)
-                        if (!message.isNullOrEmpty()) {
-                            Spacer(Modifier.height(8.dp))
-                            // Glass lifts the gray: measured 163 on the dark card, not 132.
-                            T(message, IosFont.subheadline, if (dark) Color(0xFFA3A4A4) else Sys.secondaryLabel)
+                    // An empty title with no message is `titleVisibility: .hidden`
+                    // (the default): the card holds only its buttons.
+                    if (title.isNotEmpty() || !message.isNullOrEmpty()) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
+                            if (title.isNotEmpty()) T(title, IosFont.headline, Sys.label)
+                            if (!message.isNullOrEmpty()) {
+                                if (title.isNotEmpty()) Spacer(Modifier.height(8.dp))
+                                // Glass lifts the gray: measured 163 on the dark card, not 132.
+                                T(message, IosFont.subheadline, if (dark) Color(0xFFA3A4A4) else Sys.secondaryLabel)
+                            }
                         }
+                        Spacer(Modifier.height(18.dp))
                     }
-                    Spacer(Modifier.height(18.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         actions.forEach { b ->
                             AlertCapsule(b, false, onDismiss, Modifier.fillMaxWidth(), fill = if (dark) Color.White.copy(alpha = 0.12f) else null)
@@ -1001,7 +1015,8 @@ private fun MenuRow(item: MenuItem, color: Color, bold: Boolean = false, leading
             }
         }
         Column(Modifier.weight(1f)) {
-            T(item.title, if (bold) IosFont.body.semibold else IosFont.body, color, maxLines = if (item.enabled) 1 else 3)
+            // UIMenu wraps a long title rather than cutting it ("Open Pull Request #1291").
+            T(item.title, if (bold) IosFont.body.semibold else IosFont.body, color, maxLines = if (item.enabled) 2 else 3)
             if (item.subtitle != null) T(item.subtitle, IosFont.footnote, Sys.secondaryLabel, maxLines = 2)
         }
         if (trailing != null) Sym(trailing, IosFont.body.semibold, color)

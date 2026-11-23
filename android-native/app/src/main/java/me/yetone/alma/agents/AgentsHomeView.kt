@@ -57,6 +57,24 @@ import me.yetone.alma.app.LocalApp
 import me.yetone.alma.design.*
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.L10n
+
+/** The per-computer list of chats put off until later. */
+private const val LATER_KEY = "agents.later"
+
+/** `tabID\t<unix seconds>` lines, as iOS keeps them. */
+internal fun laterParse(raw: String): Map<String, java.time.Instant> {
+    val out = HashMap<String, java.time.Instant>()
+    for (line in raw.split("\n")) {
+        val parts = line.split("\t")
+        val secs = parts.getOrNull(1)?.toLongOrNull() ?: continue
+        if (parts[0].isNotEmpty()) out[parts[0]] = java.time.Instant.ofEpochSecond(secs)
+    }
+    return out
+}
+
+internal fun laterFormat(map: Map<String, java.time.Instant>): String =
+    map.entries.sortedBy { it.key }.joinToString("\n") { "${it.key}\t${it.value.epochSecond}" }
 
 /** The agents home, or (with `workspaceID`) the page a space opens. */
 @Composable
@@ -92,6 +110,25 @@ fun AgentsHomeView(workspaceID: String? = null) {
     var newTabMenu by remember { mutableStateOf(false) }
     /** The agent whose workspace list is open, when no workspace is shown. */
     var spaceMenu by remember { mutableStateOf(false) }
+    /** The chats put off until later, per computer: `tabID\t<unix seconds>` a line. */
+    var laterRaw by remember(app.pairing?.id) { mutableStateOf(me.yetone.alma.support.PairingScoped.get(LATER_KEY, app.pairing?.id) ?: "") }
+    var laterFolded by remember { mutableStateOf(Defaults.bool("agents.laterFolded")) }
+    /** The chat whose Later times are being picked. */
+    var snoozing by remember { mutableStateOf<HerdrTab?>(null) }
+    /** What a swipe just did, with a way back, for a few seconds. */
+    var toast by remember { mutableStateOf<UndoNote?>(null) }
+    /** Now, a minute at most behind: a chat put off comes back on time. */
+    var clock by remember { mutableStateOf(java.time.Instant.now()) }
+    var merging by remember { mutableStateOf<PRTarget?>(null) }
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    val laterUntil = remember(laterRaw) { laterParse(laterRaw) }
+    fun setLaterUntil(map: Map<String, java.time.Instant>) {
+        laterRaw = laterFormat(map)
+        me.yetone.alma.support.PairingScoped.set(LATER_KEY, app.pairing?.id, laterRaw.ifEmpty { null })
+    }
+    /** The chats put off until later, and until when; the ones whose time
+     *  has come are back in the list. */
+    val later = laterUntil.filter { it.value > clock }
 
     fun select(id: String) {
         selected = id
@@ -105,10 +142,73 @@ fun AgentsHomeView(workspaceID: String? = null) {
     fun current(s: HerdrSnapshot): HerdrWorkspace? = s.workspaces.firstOrNull { it.id == (workspaceID ?: selected) }
     fun shown(s: HerdrSnapshot): List<HerdrWorkspace> = current(s)?.let { listOf(it) } ?: s.workspaces(spaceSort)
 
-    // Only questions: a finished agent waits in Settled with its dot.
-    val needsYou = agents?.needsYou ?: snapshot.needsYou.filter { it.agentStatus != AgentStatus.Done }
+    // Questions first, then agents that quit: a finished agent waits in
+    // Settled with its dot. A pinned chat stays in Pinned, whatever its
+    // agent is doing, and is under Needs You as well while it waits on you.
+    // One put off until later waits in Later.
+    val needsYou = agents?.needsYou ?: AgentsModel.waitingOnYou(snapshot, emptySet())
     val mine = needsYou.filter { pane -> current(snapshot)?.let { it.id == pane.workspaceID } ?: true }
-    val urgent = mine.filter { it.agentStatus == AgentStatus.Blocked }
+    val urgent = mine.filter { later[it.tabID] == null }
+
+    // A chat closed on the computer, or whose time has come, leaves Later.
+    LaunchedEffect(snapshot) {
+        if (agents?.live != true || !agents.herdrOnline || laterRaw.isEmpty()) return@LaunchedEffect
+        val now = java.time.Instant.now()
+        val kept = laterUntil.filter { snapshot.tab(it.key) != null && it.value > now }
+        if (kept != laterUntil) setLaterUntil(kept)
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(30_000)
+            clock = java.time.Instant.now()
+        }
+    }
+    LaunchedEffect(toast?.id) {
+        if (toast == null) return@LaunchedEffect
+        kotlinx.coroutines.delay(4000)
+        toast = null
+    }
+
+    /** Puts a chat off until `date`, or back in the list for null. */
+    fun setLater(tab: HerdrTab, date: java.time.Instant?) {
+        Haptics.selection()
+        val before = laterUntil[tab.id]
+        clock = java.time.Instant.now()
+        fun put(d: java.time.Instant?) {
+            val m = laterParse(laterRaw).toMutableMap()
+            if (d == null) m.remove(tab.id) else m[tab.id] = d
+            setLaterUntil(m)
+        }
+        put(date)
+        if (date != null) {
+            val text = L10n.tr("Moved to Later · ${LaterChoice.`when`(date)}")
+            toast = UndoNote(text) { put(before) }
+        }
+    }
+
+    /** Takes what a chat waits for out of Needs You, until it waits again. */
+    fun handle(pane: HerdrPane) {
+        val model = app.agents ?: return
+        Haptics.selection()
+        val key = model.markHandled(pane) ?: return
+        toast = UndoNote(L10n.tr("Marked as handled")) { model.unmarkHandled(key) }
+    }
+
+    /** What the row says beside the chat, finer than herdr's status. */
+    fun note(tab: HerdrTab): RowNote? {
+        later[tab.id]?.let { return RowNote.Later(it) }
+        val panes = snapshot.panes(tab)
+        panes.firstOrNull { it.agent != null && it.agentStatus == AgentStatus.Blocked }?.let { blocked ->
+            return when (blocked.blockedKind) {
+                "ask" -> RowNote.Answer
+                "approve" -> RowNote.Approval
+                else -> null
+            }
+        }
+        val handled = agents?.handled.orEmpty()
+        if (panes.any { it.exited && (it.attentionKey ?: "") !in handled } && panes.none { it.agent != null }) return RowNote.Exited
+        return null
+    }
 
     /** The page open beside a wide screen's list (none on a phone, where
      *  it covers the list). It stays in the section it was opened from
@@ -162,23 +262,37 @@ fun AgentsHomeView(workspaceID: String? = null) {
         val pins = agents?.pinned.orEmpty()
         val spaces = shown(snapshot).map { it.id }.toSet()
         val out = mutableListOf<Pair<HerdrTab, String>>()
-        pins.mapNotNull { snapshot.tab(it) }.filter { it.workspaceID in spaces }.forEach { out += it to route(it) }
+        pins.mapNotNull { snapshot.tab(it) }.filter { it.workspaceID in spaces && later[it.id] == null }.forEach { out += it to route(it) }
+        val needs = AgentAttention.needsYou(snapshot, urgent)
+        // A chat that waits on you opens the pane that asked, wherever it is listed.
+        val asked = needs.associate { (tab, pane) -> tab.id to AgentRoute.pane(pane.id) }
+        needs.forEach { (tab, pane) -> out += tab to AgentRoute.pane(pane.id) }
         if (byWorkspace) {
-            for (ws in shown(snapshot)) snapshot.tabs(ws, chatSort).filter { it.id !in pins }.forEach { out += it to route(it) }
+            for (ws in shown(snapshot)) snapshot.tabs(ws, chatSort).forEach { out += it to route(it) }
         } else {
-            AgentAttention.needsYou(snapshot, urgent).forEach { (tab, pane) -> out += tab to AgentRoute.pane(pane.id) }
-            val (working, settled) = AgentAttention.split(snapshot, shown(snapshot), chatSort, urgent, pin, pins.toSet())
+            val (working, settled) = AgentAttention.split(snapshot, shown(snapshot), chatSort, urgent, pin, pins.toSet() + later.keys)
             (working + settled).forEach { out += it to route(it) }
         }
-        return out
+        later.entries.sortedBy { it.value }.mapNotNull { snapshot.tab(it.key) }.forEach { out += it to route(it) }
+        // Anything the sections above leave out is still found, last.
+        for (ws in shown(snapshot)) snapshot.tabs(ws, chatSort).forEach { out += it to route(it) }
+        return out.filter { it.first.workspaceID in spaces }.map { (tab, r) -> tab to (asked[tab.id] ?: r) }
     }
     val results: List<Pair<HerdrTab, String>> = if (!searching) emptyList() else {
         val terms = AgentSearch.terms(query)
         val seen = HashSet<String>()
-        listed().filter { (tab, _) -> seen.add(tab.id) && AgentSearch.matches(terms, AgentSearch.fields(snapshot, tab)) }
+        listed().filter { (tab, _) -> seen.add(tab.id) && AgentSearch.matches(terms, AgentSearch.fields(snapshot, tab, agents?.pr(tab)?.first)) }
     }
 
     val titleText = current(snapshot)?.label ?: "Agents"
+    /** The list on screen is last time's while the computer isn't
+     *  answering, and the title says so. */
+    val linkNote: String? = when {
+        agents == null || snapshot.workspaces.isEmpty() -> null
+        !agents.herdrOnline -> "herdr isn't running"
+        agents.connected -> null
+        else -> "Reconnecting…"
+    }
     val menuShown = workspaceID == null && snapshot.workspaces.size > 1
 
     AgentListPage(
@@ -194,7 +308,15 @@ fun AgentsHomeView(workspaceID: String? = null) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    me.yetone.alma.app.RouteTitle(app, titleText, chevron = menuShown, mark = me.yetone.alma.R.drawable.herdr_mark)
+                    // A quiet second line: the link to the computer while it isn't up.
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        me.yetone.alma.app.RouteTitle(app, titleText, chevron = menuShown, mark = me.yetone.alma.R.drawable.herdr_mark)
+                        var lastNote by remember { mutableStateOf("") }
+                        linkNote?.let { lastNote = it }
+                        AnimatedVisibility(linkNote != null, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
+                            T(lastNote, IosFont.caption2, Theme.Text.secondary, maxLines = 1)
+                        }
+                    }
                 }
                 IosMenu(
                     spaceMenu, { spaceMenu = false },
@@ -337,12 +459,30 @@ fun AgentsHomeView(workspaceID: String? = null) {
             }
         },
         bottomBar = if (editing || snapshot.workspaces.isEmpty()) null else ({
-            SearchField(
-                query, { query = it }, hidesKeyboard = true,
-                modifier = Modifier.align(Alignment.BottomCenter)
-                    .windowInsetsPadding(WindowInsets.ime.union(iosBottomInsets))
-                    .padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 8.dp),
-            )
+            Column(
+                Modifier.align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.ime.union(iosBottomInsets)),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                // What a swipe just did, with a way back, over the foot of the list.
+                var shownToast by remember { mutableStateOf<UndoNote?>(null) }
+                toast?.let { shownToast = it }
+                AnimatedVisibility(toast != null, enter = floatUpEnter(), exit = floatUpExit()) {
+                    shownToast?.let { t ->
+                        key(t.id) {
+                            UndoToast(t.text, Modifier.padding(horizontal = 16.dp).padding(top = 8.dp)) {
+                                Haptics.selection()
+                                t.undo()
+                                toast = null
+                            }
+                        }
+                    }
+                }
+                SearchField(
+                    query, { query = it }, hidesKeyboard = true,
+                    modifier = Modifier.padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 8.dp),
+                )
+            }
         }),
     ) {
         val setup = agents?.herdrSetup
@@ -368,15 +508,30 @@ fun AgentsHomeView(workspaceID: String? = null) {
 
         @Composable
         fun tabRow(tab: HerdrTab, separator: Boolean, route: String = route(tab)) {
+            val waiting = if (later[tab.id] == null) agents?.needsYou?.firstOrNull { it.tabID == tab.id } else null
+            val pr = agents?.pr(tab)?.let { (pr, pane) -> PRTarget(pr, pane) }
             TabListRow(
                 tab, snapshot,
                 separator = separator,
                 muted = agents?.isMuted(tab) == true,
+                read = agents?.isReadDone(tab) == true,
+                note = note(tab),
+                pr = pr?.pr,
                 open = { nav?.push(route) },
                 rename = { newLabel = tab.label; renaming = tab },
                 close = { closing = tab },
                 mute = muteItem(agents, tab, scope),
                 pin = pinItem(agents, tab),
+                // What you do with a chat that wants you: deal with it, or not yet.
+                leading = if (later[tab.id] != null) {
+                    listOf(SwipeAction("Back to List", "arrow.uturn.backward", Sys.indigo) { setLater(tab, null) })
+                } else {
+                    listOfNotNull(
+                        waiting?.let { w -> SwipeAction("Handled", "checkmark", Sys.green) { handle(w) } },
+                        SwipeAction("Later", "clock", Sys.indigo) { snoozing = tab },
+                    )
+                },
+                prItems = if (pr != null && agents != null) prMenuItems(pr, agents, scope, uri) { merging = it } else emptyList(),
             )
         }
 
@@ -395,7 +550,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
         // every chat in its workspace instead, so none is listed twice.
         val pins = if (editing) emptyList() else agents?.pinned.orEmpty()
         val spaces = shown(snapshot).map { it.id }.toSet()
-        val pinnedTabs = pins.mapNotNull { snapshot.tab(it) }.filter { it.workspaceID in spaces }
+        val pinnedTabs = pins.mapNotNull { snapshot.tab(it) }.filter { it.workspaceID in spaces && later[it.id] == null }
         if (pinnedTabs.isNotEmpty()) {
             item("pinned") {
                 Column(Modifier.animateItem()) {
@@ -412,9 +567,10 @@ fun AgentsHomeView(workspaceID: String? = null) {
         }
 
         // The agents waiting on you, questions first, as rows like the
-        // rest: a row opens the pane that asked. By workspace, every row is
-        // under its workspace with its own status, so it would list it twice.
-        val needsRows = if (byWorkspace) emptyList() else AgentAttention.needsYou(snapshot, urgent)
+        // rest: a row opens the pane that asked. By workspace too, as on
+        // the desktop: what waits on you comes first, whichever workspace or
+        // pin it is under.
+        val needsRows = if (editing) emptyList() else AgentAttention.needsYou(snapshot, urgent)
         if (needsRows.isNotEmpty()) {
             item("needs-you") {
                 Column(Modifier.animateItem()) {
@@ -434,7 +590,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
         if (byWorkspace) {
             for (ws in shown(snapshot)) {
                 item("ws-" + ws.id) {
-                    val tabs = snapshot.tabs(ws, chatSort).filter { it.id !in pins }
+                    val tabs = snapshot.tabs(ws, chatSort).filter { it.id !in pins && (editing || later[it.id] == null) }
                     // A lone workspace is already the title; its chats still get
                     // a label on a phone to part them from the list above.
                     val lone = current(snapshot) != null
@@ -461,7 +617,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
             }
         } else {
             // Working, dimmed: nothing to do there yet; then Settled.
-            val (working, settled) = AgentAttention.split(snapshot, shown(snapshot), chatSort, urgent, pin, pins.toSet())
+            val (working, settled) = AgentAttention.split(snapshot, shown(snapshot), chatSort, urgent, pin, pins.toSet() + later.keys)
             item("working") {
                 Column(Modifier.animateItem()) {
                     if (working.isNotEmpty() || starting != null) {
@@ -503,6 +659,26 @@ fun AgentsHomeView(workspaceID: String? = null) {
                 }
             }
         }
+
+        // The chats put off, out of the way at the bottom, dimmed, each with
+        // when it comes back.
+        val laterTabs = if (editing) emptyList() else later.entries.sortedBy { it.value }.mapNotNull { snapshot.tab(it.key) }.filter { it.workspaceID in spaces }
+        item("later") {
+            Column(Modifier.animateItem()) {
+                if (laterTabs.isNotEmpty()) {
+                    FoldHeader("Later", laterTabs.size, laterFolded) {
+                        laterFolded = !laterFolded
+                        Defaults.set("agents.laterFolded", laterFolded)
+                    }
+                    if (!laterFolded) {
+                        laterTabs.forEachIndexed { i, tab ->
+                            key(tab.id) { Box(Modifier.graphicsLayer { alpha = 0.55f }) { tabRow(tab, separator = i < laterTabs.lastIndex) } }
+                        }
+                    }
+                    Spacer(Modifier.height(18.dp))
+                }
+            }
+        }
     }
 
     if (creatingWorkspace && agents != null) {
@@ -519,29 +695,48 @@ fun AgentsHomeView(workspaceID: String? = null) {
         }
     }
     TabDialogs(agents, renaming, { renaming = it }, newLabel, { newLabel = it }, closing, { closing = it }, startError, { startError = it })
+    PRMergeDialog(agents, merging) { merging = it }
+    snoozing?.let { tab ->
+        // `confirmationDialog("Later")`, its title hidden: just the times.
+        IosConfirmationDialog(
+            "", null,
+            LaterChoice.all(java.time.Instant.now()).map { choice -> AlertButton(choice.title) { setLater(tab, choice.date) } } +
+                AlertButton("Cancel", AlertButton.Role.Cancel),
+            onDismiss = { snoozing = null },
+        )
+    }
     SimulatorLauncher(simulators, devHook = workspaceID == null)
 }
 
-/** A tab's row: swipe for rename and close, long press for the same. No
- *  destructive role on the swipe: the alert answers it. */
+/** A tab's row: swipe to close or pin it, or (leading) to handle it or put
+ *  it off; long press for the rest. No destructive role on the swipe: the
+ *  alert answers it. */
 @Composable
-private fun TabListRow(
+internal fun TabListRow(
     tab: HerdrTab,
     snapshot: HerdrSnapshot,
     separator: Boolean,
     muted: Boolean,
+    read: Boolean,
+    note: RowNote?,
+    pr: HerdrPR?,
     open: () -> Unit,
     rename: () -> Unit,
     close: () -> Unit,
     mute: MenuItem?,
     pin: MenuItem?,
+    leading: List<SwipeAction>,
+    prItems: List<MenuItem>,
 ) {
     var menu by remember { mutableStateOf(false) }
     val anchor = rememberContextMenuAnchor()
     Box(Modifier.contextMenuAnchor(anchor)) {
         SwipeRow(
-            leading = listOf(SwipeAction("Rename", "pencil", Sys.gray, rename)),
-            trailing = listOf(SwipeAction("Close", "xmark", Sys.red, close)),
+            leading = leading,
+            trailing = listOfNotNull(
+                SwipeAction("Close", "xmark", Sys.red, close),
+                pin?.let { SwipeAction(it.title, it.symbol ?: "pin", Sys.orange, it.action) },
+            ),
         ) {
             // The page's own colour, so a swipe slides the row over its buttons.
             Box(Modifier.background(Theme.Surface.background)) {
@@ -550,7 +745,7 @@ private fun TabListRow(
                     // iOS: a 68pt row, the separator 18.7pt above the next title's ink.
                     separator = false, contentPadding = PaddingValues(start = HomeMargin, end = HomeMargin, top = 14.7.dp, bottom = 15.3.dp),
                 ) {
-                    TabRow(snapshot, tab, muted)
+                    TabRow(snapshot, tab, muted, read, note, pr)
                     Spacer(Modifier.width(8.dp))
                     Disclosure()
                 }
@@ -563,12 +758,12 @@ private fun TabListRow(
                 pin,
                 MenuItem("Rename", "pencil", action = rename),
                 mute,
+            ) + (if (prItems.isEmpty()) emptyList() else listOf(MenuItem.Divider) + prItems + MenuItem.Divider) +
                 MenuItem("Close Tab", "xmark", destructive = true, action = close),
-            ),
             anchor, previewBackground = Theme.Surface.background,
         ) {
             Row(Modifier.fillMaxSize().padding(horizontal = HomeMargin), verticalAlignment = Alignment.CenterVertically) {
-                TabRow(snapshot, tab, muted)
+                TabRow(snapshot, tab, muted, read, note, pr)
                 Spacer(Modifier.width(8.dp))
                 Disclosure()
             }
@@ -626,23 +821,37 @@ private fun TabDialogs(
 }
 
 @Composable
-private fun RowScope.TabRow(snapshot: HerdrSnapshot, tab: HerdrTab, muted: Boolean = false) {
+internal fun RowScope.TabRow(
+    snapshot: HerdrSnapshot,
+    tab: HerdrTab,
+    muted: Boolean = false,
+    /** Finished and opened since: no dot, whatever herdr still says. */
+    read: Boolean = false,
+    note: RowNote? = null,
+    pr: HerdrPR? = null,
+) {
     val panes = snapshot.panes(tab)
     val lead = panes.firstOrNull { it.agent != null } ?: panes.firstOrNull()
+    val status = if (read && tab.agentStatus == AgentStatus.Done) AgentStatus.Idle else tab.agentStatus
     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         // Lines pitched at SF's height (1.193em), not trimmed to the font's: a trimmed
         // line takes a fallback font's height, so Chinese made rows taller than Latin.
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 T(tab.displayName, IosFont.body.pitch((17 * 1.193f).sp), Theme.Text.primary, Modifier.weight(1f, fill = false), maxLines = 1)
-                if (muted) Sym("bell.slash", IosFont.caption2, Theme.Text.secondary)
+                if (muted) Sym("bell.slash", IosFont.caption2, Theme.Text.secondary, contentDescription = "Muted")
+                AnimatedVisibility(pr != null, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
+                    var last by remember { mutableStateOf(pr) }
+                    if (pr != null) last = pr
+                    last?.let { PRBadge(it) }
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 AgentGlyph(lead?.agent, Sys.secondaryLabel)
                 T(tabSubtitle(tab, lead, panes.size), IosFont.footnote.pitch((13 * 1.193f).sp), Sys.secondaryLabel, maxLines = 1)
             }
         }
-        StatusTransition(if (lead?.agent != null) tab.agentStatus else null)
+        StatusTransition(if (lead?.agent != null || note != null) status else null, note)
     }
 }
 
@@ -764,7 +973,24 @@ fun ListLinkTile(symbol: String) {
 /** The trailing edge of a row: a quiet word for an agent waiting on you, a
  *  spinner while it works, a dot when it finished. */
 @Composable
-fun StatusAccessory(status: AgentStatus) {
+fun StatusAccessory(status: AgentStatus, note: RowNote? = null) {
+    if (note != null) {
+        when (note) {
+            is RowNote.Later -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Sym("clock", IosFont.caption.semibold, Theme.Text.secondary)
+                T(LaterChoice.`when`(note.until), IosFont.subheadline, Theme.Text.secondary, maxLines = 1)
+            }
+            RowNote.Exited -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box(Modifier.size(7.dp).background(Sys.red, CircleShape))
+                T("Exited", IosFont.subheadline, Theme.Text.secondary, maxLines = 1)
+            }
+            RowNote.Approval, RowNote.Answer -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                AgentStatusDot(AgentStatus.Blocked)
+                T(if (note == RowNote.Approval) "Wants approval" else "Asked you", IosFont.subheadline, Theme.Text.secondary, maxLines = 1)
+            }
+        }
+        return
+    }
     androidx.compose.animation.AnimatedContent(
         targetState = status,
         transitionSpec = {
@@ -950,7 +1176,7 @@ fun AgentTabView(tabID: String) {
                                             me.yetone.alma.design.PathLine(pane.shortCwd ?: "", IosFont.caption, Theme.Text.secondary)
                                         }
                                     }
-                                    if (pane.agent != null) StatusAccessory(pane.agentStatus)
+                                    if (pane.agent != null) StatusAccessory(LocalApp.current?.agents?.shownStatus(pane) ?: pane.agentStatus)
                                 }
                                 Spacer(Modifier.width(8.dp))
                                 Disclosure()
@@ -1193,7 +1419,7 @@ private fun muteItem(agents: AgentsModel?, ws: HerdrWorkspace, scope: kotlinx.co
 private fun pinItem(agents: AgentsModel?, tab: HerdrTab): MenuItem? {
     if (agents?.pinned == null) return null
     val on = agents.isPinned(tab)
-    return MenuItem(if (on) "Unpin" else "Pin", "pin") {
+    return MenuItem(if (on) "Unpin" else "Pin", if (on) "pin.slash" else "pin") {
         Haptics.selection()
         agents.setPinned(tab, !on)
     }
@@ -1294,7 +1520,7 @@ private fun RenameTabSheet(
 /** A section header that folds its rows away, with how many it holds
  *  while folded. */
 @Composable
-private fun FoldHeader(title: String, count: Int, folded: Boolean, toggle: () -> Unit) {
+internal fun FoldHeader(title: String, count: Int, folded: Boolean, toggle: () -> Unit) {
     val turn by androidx.compose.animation.core.animateFloatAsState(if (folded) -90f else 0f, Motion.snappy(), label = "fold")
     Row(
         Modifier.fillMaxWidth()

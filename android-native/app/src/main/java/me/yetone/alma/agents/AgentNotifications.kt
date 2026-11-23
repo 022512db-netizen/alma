@@ -89,11 +89,13 @@ object AgentNotifications {
      *  needing the user. */
     fun sync(model: AgentsModel) {
         val snap = model.snapshot
-        val now = snap.needsYou.map { it.id }.toSet()
+        // Agents that ask or finish; one that quit isn't announced.
+        val waiting = snap.needsYou.filter { it.agent != null }
+        val now = waiting.map { it.id }.toSet()
         val before = seen
         seen = now
         if (before == null) return
-        for (pane in snap.needsYou) {
+        for (pane in waiting) {
             if (pane.id in before) continue
             val tab = snap.tab(pane.tabID)
             if (snap.workspace(pane.workspaceID)?.let { model.isMuted(it) } == true) continue

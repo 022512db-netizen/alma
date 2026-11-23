@@ -115,7 +115,8 @@ private fun RowScope.SpaceRow(snapshot: HerdrSnapshot, workspace: HerdrWorkspace
     val panes = snapshot.panes.filter { it.workspaceID == workspace.id }
     val agents = panes.filter { it.agent != null }
     // The state that most needs a look: an agent waiting beats one at work.
-    val top = agents.map { it.agentStatus }.minByOrNull { it.rank }
+    val model = me.yetone.alma.app.LocalApp.current?.agents
+    val top = agents.map { model?.shownStatus(it) ?: it.agentStatus }.minByOrNull { it.rank }
     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         ListLinkTile("folder")
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -195,18 +196,18 @@ private fun RowScope.AgentRow(snapshot: HerdrSnapshot, pane: HerdrPane) {
                 )
             }
         }
-        StatusTransition(pane.agentStatus)
+        StatusTransition(me.yetone.alma.app.LocalApp.current?.agents?.shownStatus(pane) ?: pane.agentStatus)
     }
 }
 
 /** `StatusAccessory(...).id(status).transition(.blurReplace)`. */
 @Composable
-internal fun StatusTransition(status: AgentStatus?) {
+internal fun StatusTransition(status: AgentStatus?, note: RowNote? = null) {
     AnimatedContent(
-        status,
+        status to note,
         transitionSpec = { (fadeIn(Motion.snappy()) + scaleIn(Motion.snappy(), initialScale = 0.9f)) togetherWith fadeOut(Motion.snappy()) },
         label = "status",
-    ) { s -> if (s != null) StatusAccessory(s) }
+    ) { (s, n) -> if (s != null) StatusAccessory(s, n) }
 }
 
 /** A small monochrome mark for the agent in a pane, set before a row's

@@ -114,6 +114,10 @@ fun AgentPaneView(paneID: String) {
     var files by remember { mutableStateOf<AgentFilesModel?>(null) }
     var titleMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
+    /** The pull request asked about before a merge. */
+    var merging by remember { mutableStateOf<PRTarget?>(null) }
+    val prScope = rememberCoroutineScope()
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
     // The desktop sheet for a headless run, as on iOS: ALMA_DEV_SCREEN=desktop.
     LaunchedEffect(Unit) {
         if (me.yetone.alma.support.DevFlags.env("ALMA_DEV_SCREEN") == "desktop" && desktop == null) desktop = ScreenLiveModel(app)
@@ -283,6 +287,10 @@ fun AgentPaneView(paneID: String) {
                                             Haptics.selection()
                                         })
                                     }
+                                    agents.prs[pane.id]?.let { pr ->
+                                        add(MenuItem.Divider)
+                                        addAll(prMenuItems(PRTarget(pr, pane), agents, prScope, uri) { merging = it })
+                                    }
                                     add(MenuItem.Divider)
                                     add(MenuItem("Control Computer", "display.menu") {
                                         Haptics.selection()
@@ -324,6 +332,7 @@ fun AgentPaneView(paneID: String) {
                 )
             }
             SimulatorLauncher(simulators)
+            PRMergeDialog(agents, merging) { merging = it }
             files?.let { f ->
                 IosSheet({ files = null }) {
                     AgentFilesSheet(f, pane.cwd?.let { lastPathComponent(it) } ?: "Files") { files = null }
