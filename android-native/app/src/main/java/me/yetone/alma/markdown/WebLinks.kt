@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -295,5 +296,13 @@ fun LinkedText(text: String, style: TextStyle, color: Color, modifier: Modifier 
         }
     }
     val density = LocalDensity.current
-    Text(annotated, modifier, color = color, style = style, inlineContent = WebLinks.inlineContent(hosts, density))
+    // A find match or a quoted passage marked behind the words.
+    val marker = LocalTextMarker.current
+    val marks = remember(marker, annotated) { marker?.marks(MarkText(annotated.text)).orEmpty() }
+    val layout = remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+    Text(
+        annotated, modifier.textMarks(marks, style.fontSize) { layout.value },
+        color = color, style = style, inlineContent = WebLinks.inlineContent(hosts, density),
+        onTextLayout = { layout.value = it },
+    )
 }

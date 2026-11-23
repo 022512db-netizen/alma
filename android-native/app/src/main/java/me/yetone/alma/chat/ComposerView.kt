@@ -1310,6 +1310,15 @@ private fun EditingStrip(text: String, cancel: () -> Unit) {
 /** "Replying to" banner above the field: the quoted message, and a way out. */
 @Composable
 private fun ReplyStrip(reply: ReplyTo, cancel: () -> Unit) {
+    ReplyStrip(if (reply.role == MessageRole.User) "Replying to yourself" else "Replying to Alma", cancel) {
+        T(reply.excerpt.ifEmpty { "Attachment" }, IosFont.caption, Sys.secondaryLabel, maxLines = 1)
+    }
+}
+
+/** The quote a message being written answers, over the composer: Alma's
+ *  chats and an agent's alike. [title] is whose it is, [content] the quote. */
+@Composable
+fun ReplyStrip(title: String, cancel: () -> Unit, content: @Composable () -> Unit) {
     Row(
         Modifier.padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, top = 6.dp)
             .fillMaxWidth()
@@ -1321,8 +1330,8 @@ private fun ReplyStrip(reply: ReplyTo, cancel: () -> Unit) {
     ) {
         Sym("arrowshape.turn.up.left", IosFont.caption.semibold, Theme.accent)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            T(if (reply.role == MessageRole.User) "Replying to yourself" else "Replying to Alma", IosFont.caption.semibold, Theme.accent)
-            T(reply.excerpt.ifEmpty { "Attachment" }, IosFont.caption, Sys.secondaryLabel, maxLines = 1)
+            T(title, IosFont.caption.semibold, Theme.accent)
+            content()
         }
         Box(
             Modifier.size(28.dp).pressable { cancel() }.semantics { contentDescription = "Cancel reply" },

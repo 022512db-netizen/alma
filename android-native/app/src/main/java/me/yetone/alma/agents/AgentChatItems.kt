@@ -62,7 +62,7 @@ import me.yetone.alma.support.RemoteImage
 fun AgentChatItemView(item: HerdrChatItem, run: Int = 1) {
     when (item.kind) {
         HerdrChatItem.Kind.User -> UserBubble(item)
-        HerdrChatItem.Kind.Assistant -> AssistantText(item.text ?: "")
+        HerdrChatItem.Kind.Assistant -> AssistantText(item.text ?: "", item.id)
         HerdrChatItem.Kind.Thinking -> ThinkingView(item.text ?: "")
         HerdrChatItem.Kind.Tool -> item.tool?.let { AgentToolCard(it) }
         HerdrChatItem.Kind.Notice -> NoticeView(item, run)
@@ -209,8 +209,9 @@ val HerdrChatItem.imageURLs: List<String>
         return paths.map { HerdrMedia.url(it) }
     }
 
+/** [id]: the chat item it shows; none (a subagent's report) has nothing to quote. */
 @Composable
-private fun AssistantText(text: String) {
+private fun AssistantText(text: String, id: String = "") {
     var menu by remember { mutableStateOf(false) }
     val anchor = rememberContextMenuAnchor()
     var selecting by remember { mutableStateOf(false) }
@@ -226,7 +227,20 @@ private fun AssistantText(text: String) {
     if (menu) {
         MessageContextMenu(items, alignEnd = false, anchor = anchor, onDismiss = { menu = false }) { MessagePreview(text, user = false) }
     }
-    if (selecting) SelectTextSheet(text) { selecting = false }
+    val quote = LocalHerdrQuote.current?.takeIf { id.isNotEmpty() }
+    val paneID = LocalHerdrPaneID.current
+    if (selecting) SelectTextSheet(
+        text,
+        onQuoteSelection = quote?.let { q ->
+            { s: me.yetone.alma.chat.QuotedSelection ->
+                // The context from the occurrence selected, in the text as the sheet showed it.
+                val shown = HerdrQuote.shown(text)
+                Cite.quoting(s.text, shown, s.start, s.end, messageId = id, threadId = paneID ?: "")?.let { cite ->
+                    q(AgentQuote(cite, s.text.trim()))
+                }
+            }
+        },
+    ) { selecting = false }
 }
 
 @Composable
@@ -244,16 +258,24 @@ private fun UserBubble(item: HerdrChatItem) {
                 val anchor = rememberContextMenuAnchor()
                 var selecting by remember { mutableStateOf(false) }
                 val items = MessageMenu(text) { selecting = true }
-                // Links drawn in the bubble's own colour, underlined, behind
-                // their site's favicon: the accent is lost on the bubble.
-                LinkedText(
-                    text,
-                    IosFont.message,
-                    Theme.Bubble.userText,
-                    Modifier.contextMenuAnchor(anchor).longPressMenu { menu = true }
-                        .background(Theme.Bubble.user, RoundedCornerShape(Theme.Radius.bubble))
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                )
+                // A quote on top reads as its card, the rest below it.
+                val cite = LocalHerdrCites.current[item.id]
+                val rest = if (cite == null) text else HerdrQuote.split(text)?.second ?: text
+                val bubble = Modifier.contextMenuAnchor(anchor).longPressMenu { menu = true }
+                    .background(Theme.Bubble.user, RoundedCornerShape(Theme.Radius.bubble))
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                if (cite == null) {
+                    // Links drawn in the bubble's own colour, underlined, behind
+                    // their site's favicon: the accent is lost on the bubble.
+                    LinkedText(text, IosFont.message, Theme.Bubble.userText, bubble)
+                } else {
+                    // As wide as the wider of the card's words and the
+                    // message, the card filling it.
+                    Column(bubble.width(IntrinsicSize.Max), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        CiteCard(cite, Modifier.fillMaxWidth().outset(7.dp, 4.dp))
+                        if (rest.isNotEmpty()) LinkedText(rest, IosFont.message, Theme.Bubble.userText, Modifier.fillMaxWidth())
+                    }
+                }
                 if (menu) {
                     MessageContextMenu(items, alignEnd = true, anchor = anchor, onDismiss = { menu = false }) { MessagePreview(text, user = true) }
                 }

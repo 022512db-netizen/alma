@@ -45,6 +45,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -90,6 +93,10 @@ import me.yetone.alma.design.*
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.chat.ComposerHistory
 import me.yetone.alma.chat.historySwipe
+import me.yetone.alma.chat.ReplyStrip
+import me.yetone.alma.markdown.LocalTextMarker
+import me.yetone.alma.markdown.TextMarker
+import me.yetone.alma.support.L10n
 import java.io.ByteArrayOutputStream
 import java.util.UUID
 import kotlin.math.abs
@@ -421,6 +428,16 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
     var suggestion by remember { mutableStateOf<String?>(null) }
     /** The prompt a Stop gave back, on its way to the message field. */
     var restoredPrompt by remember { mutableStateOf<RestoredPrompt?>(null) }
+    /** The passage the message being written quotes. A quote waiting in the
+     *  composer, for a headless run: ALMA_DEV_HERDR_QUOTE=1. */
+    var quote by remember(pane.id) {
+        mutableStateOf(
+            if (me.yetone.alma.support.DevFlags.env("ALMA_DEV_HERDR_QUOTE") == "1") {
+                val passage = "Only a target past 15 needs a slice"
+                AgentQuote(Cite("c7", pane.id, passage, "…so nothing was missing there. ", " the framework didn't have."), passage)
+            } else null
+        )
+    }
     /** Stops the turn; a prompt Claude Code gives back goes into the
      *  message field, once, to edit and send again. */
     fun stop() {
@@ -618,7 +635,13 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
                 Box(Modifier.fillMaxSize().padding(top = top, bottom = insetDp), contentAlignment = Alignment.Center) {
                     ContentUnavailable("Couldn't load the chat", "wifi.exclamationmark", phase.message)
                 }
-            else -> AgentTranscript(app, model, restart, sentCount, top, insetDp, working = showsWorking || pane.agentStatus == AgentStatus.Blocked)
+            else -> AgentTranscript(
+                app, model, restart, sentCount, top, insetDp, working = showsWorking || pane.agentStatus == AgentStatus.Blocked,
+                onQuote = { q ->
+                    quote = q
+                    composerFocus += 1
+                },
+            )
         }
 
         // Glass that floats over the transcript, as in Alma's own chats.
@@ -708,6 +731,8 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
                 suggestion = if (pane.agentStatus == AgentStatus.Working || pane.agentStatus == AgentStatus.Blocked) null else suggestion,
                 focusRequest = composerFocus,
                 restoredPrompt = restoredPrompt,
+                quote = quote,
+                onQuote = { quote = it },
             ) { message ->
                 if (pane.commandShowsOnScreen(message)) showScreen()
                 suggestion = null
@@ -721,8 +746,13 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
 }
 
 @Composable
-private fun AgentTranscript(app: AppModel, model: AgentChatModel, restart: AgentRestart?, sentCount: Int, top: androidx.compose.ui.unit.Dp, inset: androidx.compose.ui.unit.Dp, working: Boolean) {
+private fun AgentTranscript(
+    app: AppModel, model: AgentChatModel, restart: AgentRestart?, sentCount: Int, top: androidx.compose.ui.unit.Dp, inset: androidx.compose.ui.unit.Dp, working: Boolean,
+    /** Quote a passage of an agent message (from Select Text). */
+    onQuote: (AgentQuote) -> Unit = {},
+) {
     val list = rememberLazyListState()
+    val reduceMotion = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val density = LocalDensity.current
@@ -794,7 +824,80 @@ private fun AgentTranscript(app: AppModel, model: AgentChatModel, restart: Agent
         scrollToEnd()
     }
 
-    CompositionLocalProvider(LocalHerdrPaneID provides model.paneID) {
+    /** The list row of the group holding item [id], if listed. */
+    fun rowOf(id: String): Int? {
+        val i = groups.indexOfFirst { g -> g.items.any { it.id == id } }
+        return if (i < 0) null else i + (if (model.hasOlder) 1 else 0)
+    }
+    /** Brings row [index] into the reading area with the point [y] of the
+     *  way down it at the same point of the way down the area (SwiftUI's
+     *  scrollTo anchor). Reduce Motion: there at once. */
+    suspend fun reveal(index: Int, y: Float) {
+        if (list.layoutInfo.visibleItemsInfo.none { it.index == index }) {
+            if (reduceMotion) list.scrollToItem(index) else list.animateScrollToItem(index)
+        }
+        val info = list.layoutInfo
+        val row = info.visibleItemsInfo.firstOrNull { it.index == index } ?: return
+        val readBottom = (info.viewportEndOffset - info.afterContentPadding).toFloat()
+        val delta = (row.offset + row.size * y) - readBottom * y
+        if (reduceMotion) list.scrollBy(delta) else list.animateScrollBy(delta, Motion.settle())
+    }
+
+    // A cite card tapped: the jump to its source, and the source's passage
+    // marked (or, not found there, the row lit) for a moment.
+    var citeJump by remember { mutableStateOf<AgentCiteJump?>(null) }
+    var markedRow by remember { mutableStateOf<String?>(null) }
+    var citeMark by remember { mutableStateOf<Cite?>(null) }
+    var markOn by remember { mutableStateOf(false) }
+    var flashedRow by remember { mutableStateOf<String?>(null) }
+    val markLevel by animateFloatAsState(
+        if (markOn) 1f else 0f,
+        tween(if (markOn) 160 else 280, easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)),
+        label = "cite-mark",
+    )
+    // As in Alma's own chats: up to the source, then its passage marked; a
+    // passage not found there lights the row. A newer jump takes over.
+    LaunchedEffect(citeJump) {
+        val jump = citeJump ?: return@LaunchedEffect
+        val id = jump.cite.messageId
+        following = false
+        markedRow = null
+        citeMark = null
+        markOn = false
+        flashedRow = null
+        val index = rowOf(id) ?: return@LaunchedEffect
+        reveal(index, 0.5f)
+        // Rows the lazy list only estimated are measured on the way: once
+        // more, where they really are.
+        delay(350)
+        rowOf(id)?.let { reveal(it, 0.5f) }
+        if (jump.cite.isMarkable(HerdrQuote.shown(model.items.firstOrNull { it.id == id }?.text ?: ""))) {
+            // On a frame later (so it fades in), held to be read, faded out, gone.
+            markedRow = id
+            citeMark = jump.cite
+            delay(16)
+            markOn = true
+            delay(160L + 900L)
+            markOn = false
+            delay(300)
+            citeMark = null
+            markedRow = null
+        } else {
+            flashedRow = id
+            delay(1060)
+            if (flashedRow == id) flashedRow = null
+        }
+    }
+    val cites = remember(model.items, model.sending, model.paneID) { HerdrQuote.cites(model.items + model.sending, model.paneID) }
+    val jumper = remember(model) { CiteJumper(isListed = { id -> model.items.any { it.id == id } }, jump = { citeJump = AgentCiteJump(it) }) }
+    val markColor = Theme.accent.copy(alpha = if (LocalDark.current) 0.32f else 0.22f)
+
+    CompositionLocalProvider(
+        LocalHerdrPaneID provides model.paneID,
+        LocalHerdrCites provides cites,
+        LocalHerdrQuote provides onQuote,
+        LocalCiteJumper provides jumper,
+    ) {
         LazyColumn(
             state = list,
             modifier = Modifier.fillMaxSize().glassSource().interactiveKeyboardDismiss().pointerInput(Unit) {
@@ -834,8 +937,12 @@ private fun AgentTranscript(app: AppModel, model: AgentChatModel, restart: Agent
             }
             // Tool calls and thinking between two messages fold into one line.
             items(groups, key = { it.id }) { group ->
+                val marked = citeMark?.takeIf { c -> markedRow != null && group.items.any { it.id == markedRow } }
+                val marker: TextMarker? = remember(marked, markColor) { marked?.let { c -> citeMarker(c, markColor) { markLevel } } }
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    AgentChatGroupView(group)
+                    CompositionLocalProvider(LocalTextMarker provides marker) {
+                        Box(Modifier.rowFlash(flashedRow != null && group.items.any { it.id == flashedRow })) { AgentChatGroupView(group) }
+                    }
                     ends[group.id]?.let { AgentTurnFooter(it) }
                     RestartLine(restart, group)
                 }
@@ -867,6 +974,31 @@ private fun AgentTranscript(app: AppModel, model: AgentChatModel, restart: Agent
                     .semantics { contentDescription = "Scroll to bottom" },
                 contentAlignment = Alignment.Center,
             ) { Sym("arrow.down", IosFont.body.semibold, Theme.Text.primary) }
+        }
+    }
+}
+
+/** The row a cite card jumped to, when its passage can't be marked there:
+ *  an accent wash, in fast and out fast. A fade only, so Reduce Motion
+ *  keeps it. */
+@Composable
+private fun Modifier.rowFlash(on: Boolean): Modifier {
+    val a by animateFloatAsState(
+        if (on) 1f else 0f,
+        tween(if (on) 160 else 280, easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)),
+        label = "row-flash",
+    )
+    val color = Theme.accent
+    return drawBehind {
+        if (a > 0f) {
+            val dx = 4.dp.toPx()
+            val dy = 4.dp.toPx()
+            drawRoundRect(
+                color.copy(alpha = 0.14f * a),
+                topLeft = androidx.compose.ui.geometry.Offset(-dx, -dy),
+                size = androidx.compose.ui.geometry.Size(size.width + 2 * dx, size.height + 2 * dy),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(16.dp.toPx()),
+            )
         }
     }
 }
@@ -1416,6 +1548,9 @@ private fun AgentComposer(
     focusRequest: Int = 0,
     /** A prompt the agent gave back when stopped. */
     restoredPrompt: RestoredPrompt? = null,
+    /** The passage the message quotes; it goes on top as a blockquote. */
+    quote: AgentQuote? = null,
+    onQuote: (AgentQuote?) -> Unit = {},
     onSent: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -1446,6 +1581,7 @@ private fun AgentComposer(
         draftFocus += 1
     }
     val latestText by rememberUpdatedState(text)
+    val latestQuote by rememberUpdatedState(quote)
     DisposableEffect(pane.id) {
         onDispose { AgentComposerDrafts.save(agents.pairingId, pane.id, latestText, attachments.toList()) }
     }
@@ -1594,7 +1730,7 @@ private fun AgentComposer(
     /** Sent at once: the field clears and the message shows in the chat
      *  before the computer answers. Only a failure takes it back, into the
      *  field again with the reason. */
-    fun send(message: String) {
+    fun send(message: String, quoted: AgentQuote? = null) {
         if (message.isEmpty() || sending) return
         sending = true
         error = null
@@ -1622,6 +1758,7 @@ private fun AgentComposer(
                 if (text.isEmpty() && attachments.isEmpty()) {
                     text = typed.ifEmpty { message }
                     attachments.addAll(attached)
+                    if (latestQuote == null && quoted != null) onQuote(quoted)
                 }
                 Haptics.notify(Haptics.Notify.Error)
                 error = me.yetone.alma.support.ErrorText.of(e, e.toString())
@@ -1656,14 +1793,30 @@ private fun AgentComposer(
         val paths = attachments.mapNotNull { it.path }.map { if (it.contains(" ")) "\"$it\"" else it }
         var message = text.trim()
         if (paths.isNotEmpty()) message = (paths + message).filter { it.isNotEmpty() }.joinToString(" ")
-        send(message)
+        val q = quote
+        if (q == null || message.isEmpty()) {
+            send(message)
+            return
+        }
+        onQuote(null)
+        send(HerdrQuote.compose(q.text, message), quoted = q)
     }
 
     Column(
         Modifier.fillMaxWidth().padding(bottom = 8.dp).animateContentSize(Motion.snappy()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        AnimatedVisibility(suggestion != null && text.isEmpty() && attachments.isEmpty(), enter = floatUpEnter(), exit = floatUpExit()) {
+        AnimatedVisibility(quote != null, enter = floatUpEnter(), exit = floatUpExit()) {
+            var last by remember { mutableStateOf(quote) }
+            if (quote != null) last = quote
+            last?.let { q ->
+                ReplyStrip("Replying to ${pane.agent?.let { capitalized(it) } ?: L10n.tr("the agent")}", cancel = {
+                    Haptics.selection()
+                    onQuote(null)
+                }) { CiteText(q.cite) }
+            }
+        }
+        AnimatedVisibility(suggestion != null && text.isEmpty() && attachments.isEmpty() && quote == null, enter = floatUpEnter(), exit = floatUpExit()) {
             var last by remember { mutableStateOf(suggestion ?: "") }
             if (suggestion != null) last = suggestion
             SuggestionChip(last, sending, onEdit = { text = last; draftFocus += 1 }, onSend = { send(last) })

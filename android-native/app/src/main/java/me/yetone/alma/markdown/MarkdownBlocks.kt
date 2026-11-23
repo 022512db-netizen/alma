@@ -578,7 +578,15 @@ internal fun MdInlineText(node: Node, style: TextStyle, modifier: Modifier = Mod
     val density = LocalDensity.current
     val content = WebLinks.inlineContent(needs.hosts, density) +
         MathImages.inlineContent(needs.math, density, with(density) { style.fontSize.toPx() })
-    Text(s, modifier, color = LocalContentColor.current, style = style, textAlign = align, inlineContent = content)
+    // A find match or a quoted passage marked behind the words.
+    val marker = LocalTextMarker.current
+    val marks = remember(marker, s) { marker?.marks(MarkText(s.text)).orEmpty() }
+    val layout = remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+    Text(
+        s, modifier.textMarks(marks, style.fontSize) { layout.value },
+        color = LocalContentColor.current, style = style, textAlign = align, inlineContent = content,
+        onTextLayout = { layout.value = it },
+    )
 }
 
 /** A link's site, for its favicon: web links only, and not one wrapped

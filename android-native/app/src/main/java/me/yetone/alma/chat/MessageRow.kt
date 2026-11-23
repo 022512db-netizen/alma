@@ -1403,12 +1403,20 @@ private const val QUOTE_ACTION_ID = 0x51A0
 
 /** The message as plain selectable text: drag the handles to copy any part,
  *  or quote it: [onQuote] replies to the message with just that passage
- *  (null where the message can't be replied to: still streaming, not saved). */
+ *  (null where the message can't be replied to: still streaming, not saved).
+ *  [onQuoteSelection] is the same with where the passage was picked, so a
+ *  passage that shows more than once is quoted from that place. */
 @Composable
-fun SelectTextSheet(text: String, onQuote: ((String) -> Unit)? = null, onDismiss: () -> Unit) {
+fun SelectTextSheet(
+    text: String,
+    onQuote: ((String) -> Unit)? = null,
+    onQuoteSelection: ((QuotedSelection) -> Unit)? = null,
+    onDismiss: () -> Unit,
+) {
     val context = LocalContext.current
-    var selection by remember { mutableStateOf("") }
-    val quote: ((String) -> Unit)? = onQuote?.let { q -> { s: String -> Haptics.selection(); q(s); onDismiss() } }
+    var selection by remember { mutableStateOf(QuotedSelection()) }
+    val wants = onQuoteSelection ?: onQuote?.let { q -> { s: QuotedSelection -> q(s.text) } }
+    val quote: ((QuotedSelection) -> Unit)? = wants?.let { q -> { s: QuotedSelection -> Haptics.selection(); q(s); onDismiss() } }
     IosSheet(onDismiss, background = Theme.Surface.background) {
         NavBar(
             title = { NavTitle("Select Text") },
@@ -1423,7 +1431,7 @@ fun SelectTextSheet(text: String, onQuote: ((String) -> Unit)? = null, onDismiss
         )
         SelectableText(text, Modifier.fillMaxWidth().weight(1f), onSelection = { selection = it }, onQuote = quote)
         if (quote != null) {
-            val enabled = selection.isNotEmpty()
+            val enabled = selection.text.isNotEmpty()
             Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                 Row(
                     Modifier
@@ -1443,19 +1451,25 @@ fun SelectTextSheet(text: String, onQuote: ((String) -> Unit)? = null, onDismiss
     }
 }
 
+/** What the reader selected to quote, and where (UTF-16, in the sheet's
+ *  text, [SelectableTextStyle.plain]): [start] until [end], or -1 with no
+ *  selection. */
+data class QuotedSelection(val text: String = "", val start: Int = -1, val end: Int = -1)
+
 @Composable
-private fun SelectableText(text: String, modifier: Modifier, onSelection: (String) -> Unit = {}, onQuote: ((String) -> Unit)? = null) {
+private fun SelectableText(text: String, modifier: Modifier, onSelection: (QuotedSelection) -> Unit = {}, onQuote: ((QuotedSelection) -> Unit)? = null) {
     val label = Sys.label.toArgb()
     val link = Theme.accent.toArgb()
     val currentSelection by rememberUpdatedState(onSelection)
     val currentQuote by rememberUpdatedState(onQuote)
     AndroidView(
         factory = { ctx ->
-            fun TextView.selected(): String {
+            fun TextView.selected(): QuotedSelection {
                 val a = selectionStart.coerceAtLeast(0)
                 val b = selectionEnd.coerceAtLeast(0)
-                if (a == b) return ""
-                return this.text.subSequence(minOf(a, b), maxOf(a, b)).toString().trim()
+                if (a == b) return QuotedSelection()
+                val s = this.text.subSequence(minOf(a, b), maxOf(a, b)).toString().trim()
+                return if (s.isEmpty()) QuotedSelection() else QuotedSelection(s, minOf(a, b), maxOf(a, b))
             }
             object : TextView(ctx) {
                 override fun onSelectionChanged(selStart: Int, selEnd: Int) {
@@ -1473,7 +1487,7 @@ private fun SelectableText(text: String, modifier: Modifier, onSelection: (Strin
                     override fun onActionItemClicked(mode: android.view.ActionMode, item: android.view.MenuItem): Boolean {
                         if (item.itemId != QUOTE_ACTION_ID) return false
                         val s = selected()
-                        if (s.isNotEmpty()) currentQuote?.invoke(s)
+                        if (s.text.isNotEmpty()) currentQuote?.invoke(s)
                         mode.finish()
                         return true
                     }
@@ -1512,6 +1526,42 @@ internal object SelectableTextStyle {
     private val heading = Regex("""^(#{1,6})\s+(.*)$""")
     /** `code`, **strong**, __strong__, *em*, _em_, [text](url) — inline only, whitespace kept. */
     private val inlineToken = Regex("""`([^`]+)`|\*\*(.+?)\*\*|__(.+?)__|\*([^*\s][^*]*?)\*|(?<![\w])_([^_\s][^_]*?)_(?![\w])|\[([^\]]+)\]\(([^)\s]+)\)""")
+
+    /** The text [styled] makes, without its looks: what the sheet shows,
+     *  character for character. */
+    fun plain(markdown: String): String {
+        val out = StringBuilder()
+        var inFence = false
+        for (raw in markdown.split("\n")) {
+            val trimmed = raw.trim(' ', '\t')
+            if (trimmed.startsWith("```")) { inFence = !inFence; continue }
+            if (trimmed.isEmpty() && !inFence) continue
+            if (out.isNotEmpty()) out.append("\n")
+            if (inFence) {
+                out.append(raw)
+            } else {
+                val m = heading.find(trimmed)
+                inlinePlain(if (m != null) m.groupValues[2] else raw, out)
+            }
+        }
+        return out.toString()
+    }
+
+    private fun inlinePlain(text: String, out: StringBuilder) {
+        var i = 0
+        for (m in inlineToken.findAll(text)) {
+            out.append(text, i, m.range.first)
+            val g = m.groups
+            when {
+                g[1] != null -> out.append(g[1]!!.value)
+                g[2] != null || g[3] != null -> inlinePlain((g[2] ?: g[3])!!.value, out)
+                g[4] != null || g[5] != null -> inlinePlain((g[4] ?: g[5])!!.value, out)
+                g[6] != null -> inlinePlain(g[6]!!.value, out)
+            }
+            i = m.range.last + 1
+        }
+        out.append(text, i, text.length)
+    }
 
     fun styled(markdown: String, context: Context): SpannableStringBuilder {
         val bodySp = 17f
