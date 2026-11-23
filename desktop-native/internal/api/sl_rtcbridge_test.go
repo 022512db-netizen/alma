@@ -68,7 +68,7 @@ func TestSlRtcBridgeWire(t *testing.T) {
 	if s := next(); !strings.Contains(s, `"type":"hello"`) {
 		t.Fatalf("first %s", s)
 	}
-	if s := next(); s != `{"m":{"codecs":["video/H264"],"t":"ready"},"type":"rtc_bridge"}` {
+	if s := next(); s != `{"m":{"codecs":["video/H264"],"motion":true,"t":"ready"},"type":"rtc_bridge"}` {
 		t.Fatalf("ready %s", s)
 	}
 	for _, want := range []string{`{"t":"create","id":"s1"}`, `{"t":"close","id":"s1"}`} {

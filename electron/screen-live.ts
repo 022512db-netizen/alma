@@ -33,7 +33,10 @@
  *                  {type:'frame', data, width, height, seq}
  *                  {type:'viewport', width, height}   // pixel size of the JPEG frames
  *                  {type:'error', message}
- *                  {type:'rtc_offer', sdp, iceServers} | {type:'rtc_ice', candidate} | {type:'rtc', state}
+ *                  {type:'rtc_offer', sdp, iceServers, motion?}   // motion: open the negotiated
+ *                  'motion' data channel (id 100, unordered, no retransmits) and send the pointer's
+ *                  moves there; every input message may carry seq (rising), and a move older than
+ *                  the newest seq taken is dropped | {type:'rtc_ice', candidate} | {type:'rtc', state}
  *                  {type:'unlock_result', ok, outcome:'unlocked'|'not_locked'|'still_locked'|'error', error?}
  *                  {type:'rtc_stats', width, height, fps, kbps, targetKbps, qp, rttMs, codec, profile, encoder, path, limit}
  *                  {type:'scroll_info', value?, visible?}   // the scrollbar under the pointer, mouse mode (screen-scroll.ts)
@@ -666,7 +669,32 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
     const frac = (v: unknown) => Math.min(1, Math.max(0, num(v)));
     /** `args` may be worked out when its turn comes (a folded scroll); null: nothing left to do. */
-    const remote = (input: RemoteInputArgs | (() => RemoteInputArgs | null)) => {
+    // The pointer's moves: one waits at a time and a newer one replaces it,
+    // so a finger that sends faster than the helper posts never builds a
+    // backlog the cursor then trails behind (scroll steps fold the same
+    // way). Anything else queued after it starts a new slot, so a move is
+    // never posted after the click or key that came after it.
+    let moveWaiting: { args: RemoteInputArgs } | null = null;
+    const queueMove = (args: RemoteInputArgs) => {
+        if (moveWaiting) {
+            moveWaiting.args = args;
+            lastInputAt = Date.now();
+            return;
+        }
+        const slot = { args };
+        moveWaiting = slot;
+        remote(() => {
+            if (moveWaiting === slot) moveWaiting = null;
+            return slot.args;
+        }, true);
+    };
+    // The phone's numbering of its input (seq, when it sends one): a move
+    // on the unordered 'motion' channel older than anything already taken
+    // is dropped, so a late one never pulls the cursor back.
+    let lastSeq = 0;
+
+    const remote = (input: RemoteInputArgs | (() => RemoteInputArgs | null), isMove = false) => {
+        if (!isMove) moveWaiting = null;
         if (INPUT_DRY_RUN) {
             // A developer's own machine under test: log what the phone sent
             // instead of moving the mouse out from under them.
@@ -904,6 +932,11 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     };
 
     const handleInput = (msg: Record<string, unknown>) => {
+        if (typeof msg.seq === 'number' && Number.isFinite(msg.seq)) {
+            const stale = msg.seq <= lastSeq;
+            if (stale && msg.type === 'pointer' && msg.action === 'move') return;
+            if (!stale) lastSeq = msg.seq;
+        }
         const win = windowMode() ? windowId : undefined;
         const display_id = win !== undefined ? windowInfo?.displayId : displayId;
         const window_id = win;
@@ -919,7 +952,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 if (!['move', 'down', 'up', 'click', 'double', 'right', 'middle'].includes(action)) return;
                 const button = msg.button === 'right' || msg.button === 'middle' ? msg.button : 'left';
                 pointerAt = { x: frac(msg.x), y: frac(msg.y) };
-                remote({
+                const args: RemoteInputArgs = {
                     kind: 'pointer',
                     action: action as 'click',
                     x: frac(msg.x),
@@ -928,7 +961,9 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                     ...(msg.fresh === true && action === 'down' ? { fresh: true } : {}),
                     display_id,
                     window_id,
-                });
+                };
+                if (action === 'move') queueMove(args);
+                else remote(args);
                 scrollWatch.moved();
                 if (action === 'click' || action === 'double' || action === 'up') followFocus('click');
                 break;
@@ -1111,7 +1146,9 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 handlers: {
                     onOffer: sdp => {
                         if (rtc !== session) return;
-                        send({ type: 'rtc_offer', sdp, iceServers });
+                        // motion: the phone may send the pointer's moves on the
+                    // negotiated 'motion' channel (id 100), numbered with seq.
+                    send({ type: 'rtc_offer', sdp, iceServers, ...(iabRtcBridge.motion ? { motion: true } : {}) });
                     },
                     onIce: candidate => {
                         if (rtc !== session) return;

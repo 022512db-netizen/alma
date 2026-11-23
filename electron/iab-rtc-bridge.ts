@@ -23,7 +23,7 @@
  *                    a stereo Opus track (system loopback; macOS 13+, Windows)
  *                    {t:'frame', id, data, width, height}
  *                    {t:'answer', id, sdp} | {t:'ice', id, candidate} | {t:'close', id}
- *   bridge -> main : {t:'ready', codecs}
+ *   bridge -> main : {t:'ready', codecs, motion?}   // motion: opens the negotiated 'motion' channel (id 100)
  *                    {t:'source', id, kind:'display'|'canvas', width?, height?, audio?, hidesCursor?}
  *                    hidesCursor: the capture honours `cursor` (the native bridge; Chromium's always draws it)
  *                    {t:'offer', id, sdp} | {t:'ice', id, candidate}
@@ -147,7 +147,7 @@ function bridgeHtml(wsUrl: string): string {
   ws.onopen = () => {
     let codecs = [];
     try { codecs = RTCRtpSender.getCapabilities('video').codecs.map(c => c.mimeType); } catch {}
-    send({ t: 'ready', codecs: [...new Set(codecs)] });
+    send({ t: 'ready', codecs: [...new Set(codecs)], motion: true });
   };
   ws.onclose = () => { for (const s of sessions.values()) { if (s.statsTimer) clearInterval(s.statsTimer); try { s.pc.close(); } catch {} } sessions.clear(); };
 
@@ -203,6 +203,10 @@ function bridgeHtml(wsUrl: string): string {
     sessions.set(m.id, s);
     const dc = pc.createDataChannel('input', { ordered: true });
     dc.onmessage = (e) => send({ t: 'input', id: m.id, msg: String(e.data) });
+    // The pointer's moves on a channel of their own: unordered, never resent
+    // (screen-live.ts MOTION_CHANNEL_ID; negotiated, so an older phone never sees it).
+    const motion = pc.createDataChannel('motion', { ordered: false, maxRetransmits: 0, negotiated: true, id: 100 });
+    motion.onmessage = (e) => send({ t: 'input', id: m.id, msg: String(e.data) });
     s.dc = dc;
     const transceiver = pc.addTransceiver(track, {
       direction: 'sendonly',
@@ -518,6 +522,8 @@ class IabRtcBridgeHost {
     // The native app's host socket, once it has said it can bridge.
     private native: WebSocket | null = null;
     private nativeCodecs: string[] = [];
+    private nativeMotion = false;
+    private motionChannel = false;
 
     /** The API port the bridge page dials back to; set once the server listens. */
     configure(port: number): void {
@@ -537,6 +543,11 @@ class IabRtcBridgeHost {
     /** Video codecs the bridge reported (empty until a bridge has come up). */
     get videoCodecs(): string[] {
         return this.nativeReady ? this.nativeCodecs : this.codecs;
+    }
+
+    /** The bridge opens the negotiated 'motion' channel (pointer moves, unordered and never resent). */
+    get motion(): boolean {
+        return this.nativeReady ? this.nativeMotion : this.motionChannel;
     }
 
     private get nativeReady(): boolean {
@@ -561,6 +572,7 @@ class IabRtcBridgeHost {
                 if (this.native && this.native !== ws) this.failSessions('native bridge replaced', s => s.native);
                 this.native = ws;
                 this.nativeCodecs = Array.isArray(m.codecs) ? m.codecs.filter((c): c is string => typeof c === 'string') : [];
+                this.nativeMotion = m.motion === true;
                 return;
             }
             if (this.native !== ws) return;
@@ -710,6 +722,7 @@ class IabRtcBridgeHost {
         if (m.t === 'ready') {
             this.ready = true;
             this.codecs = Array.isArray(m.codecs) ? m.codecs.filter((c): c is string => typeof c === 'string') : [];
+            this.motionChannel = m.motion === true;
             const waiters = this.openWaiters.splice(0);
             if (this.openTimer) {
                 clearTimeout(this.openTimer);

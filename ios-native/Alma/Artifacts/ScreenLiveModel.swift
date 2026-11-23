@@ -343,6 +343,8 @@ final class ScreenLiveModel: Identifiable {
     /// the latest position winning.
     @ObservationIgnored private var movePending = false
     @ObservationIgnored private var lastMoveSent: CFTimeInterval = 0
+    @ObservationIgnored private var inputSeq = 0
+    @ObservationIgnored private var buttonHeld = false
     /// The scrollbar under the pointer on the computer (mouse mode), for
     /// the edge strip to mirror; nil while none is known, and the strip is
     /// a trackpad's edge. Only the strip reads it.
@@ -922,7 +924,7 @@ final class ScreenLiveModel: Identifiable {
             }
         case "rtc_offer":
             guard let sdp = json["sdp"]?.string, let rtc else { return }
-            rtc.accept(offer: sdp, iceServers: json["iceServers"], relayOnly: DevFlags.rtcRelayOnly)
+            rtc.accept(offer: sdp, iceServers: json["iceServers"], relayOnly: DevFlags.rtcRelayOnly, motion: json["motion"]?.bool == true)
         case "rtc_ice":
             if let c = json["candidate"] { rtc?.add(ice: c) }
         case "rtc":
@@ -1201,8 +1203,30 @@ final class ScreenLiveModel: Identifiable {
     // MARK: - Input (display points → fractions)
 
     private func send(_ msg: JSONValue) {
+        let msg = numbered(msg)
         if let rtc, rtcState == "connected", rtc.send(msg) { return }
         sendOnSocket(msg)
+    }
+
+    /// A pointer move goes on the motion channel when the Mac opened one
+    /// (UU Remote's split: a lost packet never holds the cursor up), else
+    /// as any other input.
+    private func sendMove(_ msg: JSONValue) {
+        let msg = numbered(msg)
+        // While a button is held the moves are a drag: they go in order
+        // after the press, on the reliable channel, so none goes missing.
+        if let rtc, rtcState == "connected", (!buttonHeld && rtc.sendMotion(msg)) || rtc.send(msg) { return }
+        sendOnSocket(msg)
+    }
+
+    /// Every input message carries a rising seq: the Mac drops a move that
+    /// arrives after a newer message (the motion channel is unordered).
+    private func numbered(_ msg: JSONValue) -> JSONValue {
+        guard case .object(var o) = msg else { return msg }
+        if o["type"]?.string == "pointer", let a = o["action"]?.string, a != "move" { buttonHeld = a == "down" }
+        inputSeq += 1
+        o["seq"] = .number(Double(inputSeq))
+        return .object(o)
     }
 
     private func sendOnSocket(_ msg: JSONValue) {
@@ -1282,7 +1306,7 @@ final class ScreenLiveModel: Identifiable {
         guard movePending, let (x, y) = fraction(cursor) else { return }
         movePending = false
         lastMoveSent = CACurrentMediaTime()
-        send(["type": "pointer", "action": "move", "x": x, "y": y])
+        sendMove(["type": "pointer", "action": "move", "x": x, "y": y])
     }
 
     /// A click carries its own position: a move still waiting is moot.

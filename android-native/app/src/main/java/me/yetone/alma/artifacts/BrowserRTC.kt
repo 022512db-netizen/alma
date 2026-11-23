@@ -69,6 +69,9 @@ object WebRtcEnv {
 
 /** [onAudio]: the Mac's sound arrived (only the Screen tab asks for it,
  *  `rtc_start {audio: true}`); it plays by itself while enabled. */
+/** The negotiated id of the pointer-move channel (the Mac uses the same). */
+const val MOTION_CHANNEL_ID = 100
+
 class BrowserRTC(val onAudio: ((AudioTrack) -> Unit)? = null, val onEvent: (Event) -> Unit) {
     sealed class Event {
         data class Answer(val sdp: String) : Event()
@@ -91,6 +94,10 @@ class BrowserRTC(val onAudio: ((AudioTrack) -> Unit)? = null, val onEvent: (Even
     private val main = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var pc: PeerConnection? = null
     private var input: DataChannel? = null
+    /** Pointer moves only: unordered, never retransmitted, so a lost or late
+     *  move never holds up the next one (or a click on [input]). Negotiated
+     *  out of band (id [MOTION_CHANNEL_ID]) when the Mac offers it. */
+    private var motion: DataChannel? = null
     private var remoteSet = false
     private val pendingIce = mutableListOf<IceCandidate>()
     private var closed = false
@@ -98,7 +105,7 @@ class BrowserRTC(val onAudio: ((AudioTrack) -> Unit)? = null, val onEvent: (Even
     // MARK: - Signaling
 
     /** The Mac's offer arrived: build the peer connection and answer it. */
-    fun accept(offer: String, iceServers: JsonValue?, relayOnly: Boolean) {
+    fun accept(offer: String, iceServers: JsonValue?, relayOnly: Boolean, wantsMotion: Boolean = false) {
         if (closed || pc != null) return
         val servers = (iceServers?.array ?: emptyList()).mapNotNull { s ->
             val urls = s["urls"]?.string?.let { listOf(it) } ?: (s["urls"]?.array?.mapNotNull { it.string } ?: emptyList())
@@ -122,6 +129,15 @@ class BrowserRTC(val onAudio: ((AudioTrack) -> Unit)? = null, val onEvent: (Even
             return
         }
         this.pc = pc
+        if (wantsMotion) {
+            val init = DataChannel.Init().apply {
+                negotiated = true
+                id = MOTION_CHANNEL_ID
+                ordered = false
+                maxRetransmits = 0
+            }
+            motion = try { pc.createDataChannel("motion", init) } catch (_: Throwable) { null }
+        }
         main.launch { negotiate(pc, SessionDescription(SessionDescription.Type.OFFER, offer), constraints) }
     }
 
@@ -191,11 +207,20 @@ class BrowserRTC(val onAudio: ((AudioTrack) -> Unit)? = null, val onEvent: (Even
         return input.send(DataChannel.Buffer(ByteBuffer.wrap(msg.encoded()), false))
     }
 
+    /** A pointer move on the motion channel; false when there is none open. */
+    fun sendMotion(msg: JsonValue): Boolean {
+        val motion = motion ?: return false
+        if (motion.state() != DataChannel.State.OPEN) return false
+        return motion.send(DataChannel.Buffer(ByteBuffer.wrap(msg.encoded()), false))
+    }
+
     fun close() {
         if (closed) return
         closed = true
         input?.close()
         input = null
+        motion?.close()
+        motion = null
         videoTrack = null
         audioTrack = null
         pc?.close()

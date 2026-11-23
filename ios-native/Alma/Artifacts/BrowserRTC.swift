@@ -43,6 +43,8 @@ final class BrowserRTC: NSObject {
 
     private var pc: RTCPeerConnection?
     private var input: RTCDataChannel?
+    /// The pointer's moves (the Mac offered it): unordered, never resent.
+    private var motion: RTCDataChannel?
     private var remoteSet = false
     private var pendingIce: [RTCIceCandidate] = []
     private var closed = false
@@ -55,7 +57,7 @@ final class BrowserRTC: NSObject {
     // MARK: - Signaling
 
     /// The Mac's offer arrived: build the peer connection and answer it.
-    func accept(offer sdp: String, iceServers: JSONValue?, relayOnly: Bool) {
+    func accept(offer sdp: String, iceServers: JSONValue?, relayOnly: Bool, motion wantsMotion: Bool = false) {
         guard !closed, pc == nil else { return }
         #if DEBUG
         Self.startLibLogging()
@@ -80,6 +82,16 @@ final class BrowserRTC: NSObject {
             return
         }
         self.pc = pc
+        if wantsMotion {
+            // Negotiated at the id the Mac opened it with (screen-live.ts), so
+            // no announcement: one lost packet holds up no later move.
+            let cfg = RTCDataChannelConfiguration()
+            cfg.isOrdered = false
+            cfg.maxRetransmits = 0
+            cfg.isNegotiated = true
+            cfg.channelId = Self.motionChannelID
+            motion = pc.dataChannel(forLabel: "motion", configuration: cfg)
+        }
         Task { await negotiate(pc, offer: RTCSessionDescription(type: .offer, sdp: sdp), constraints: constraints) }
     }
 
@@ -124,9 +136,20 @@ final class BrowserRTC: NSObject {
         return input.sendData(RTCDataBuffer(data: msg.encoded(), isBinary: false))
     }
 
+    /// Sends a pointer move on the motion channel; false when there is none
+    /// open (the caller then uses the input channel or the socket).
+    func sendMotion(_ msg: JSONValue) -> Bool {
+        guard let motion, motion.readyState == .open else { return false }
+        return motion.sendData(RTCDataBuffer(data: msg.encoded(), isBinary: false))
+    }
+
+    static let motionChannelID: Int32 = 100
+
     func close() {
         guard !closed else { return }
         closed = true
+        motion?.close()
+        motion = nil
         input?.close()
         input = nil
         videoTrack = nil

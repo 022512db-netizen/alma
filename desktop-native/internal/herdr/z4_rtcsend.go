@@ -23,6 +23,8 @@ import (
 	"github.com/pion/interceptor"
 	"github.com/pion/interceptor/pkg/cc"
 	"github.com/pion/rtcp"
+	"github.com/pion/rtp"
+	"github.com/pion/rtp/codecs"
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
 	xdraw "golang.org/x/image/draw"
@@ -130,6 +132,10 @@ type z4NativeEncoder interface {
 	EncodeNative(f Z4NativeFrame, ts time.Duration, key bool) error
 }
 
+// Z4MotionChannelID is the negotiated id of the pointer-move channel the
+// phone opens next to 'input' (ScreenLiveModel's motion channel).
+const Z4MotionChannelID = 100
+
 // z4OpusPT is the Opus payload type offered (Chromium's).
 const z4OpusPT = 111
 
@@ -160,9 +166,8 @@ type Z4RTCSend struct {
 	encW      int
 	encH      int
 	encProf   string
-	small     bool      // the encoder refused the full size
-	lastOut   time.Time // out's: when the last access unit went
-	lastKey   bool      // the picture being encoded was to be a key frame
+	small     bool // the encoder refused the full size
+	lastKey   bool // the picture being encoded was to be a key frame
 	bitrate   int
 	keyRate   int
 	keyAt     time.Time
@@ -232,27 +237,99 @@ func z4ProfileOf(fmtp string) string {
 	return "baseline"
 }
 
-// z4BoundTrack records which H.264 format the answer bound the track to.
+// z4BoundTrack records which H.264 format the answer bound the track to,
+// and packetizes the access units itself: pion's TrackLocalStaticSample
+// stamps a sample with the sum of the durations given before it, and a
+// sample's duration is only known once the next one comes, so every frame
+// went out with the previous one's time. A screen that holds still and then
+// moves sent a picture a second late by its own clock and the next one a
+// second early, the phone's jitter buffer took that for a network a second
+// jittery and held the picture back by hundreds of milliseconds until it
+// calmed down again (z4_rtcts_test.go). Here a frame's RTP time is when it
+// went, so the stamps space the frames as they were sent.
 type z4BoundTrack struct {
-	*webrtc.TrackLocalStaticSample
+	*webrtc.TrackLocalStaticRTP
 	mu   sync.Mutex
 	fmtp string
+	pk   rtp.Packetizer
+	// The RTP clock: when the first frame went, and the samples the
+	// packetizer has been moved on since.
+	t0  time.Time
+	adv uint64
+	// playout: the playout-delay extension's id (0: not negotiated).
+	playout uint8
 }
 
+// z4PlayoutDelayURI asks the phone's jitter buffer to hold a picture no
+// longer than z4PlayoutMax (libwebrtc's low-latency renderer): a remote
+// screen that is driven by hand shows what is there now, not a smoothed
+// picture of a moment ago.
+const (
+	z4PlayoutDelayURI = "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay"
+	z4PlayoutMax      = 100 * time.Millisecond
+	z4RTPMTU          = 1200 // pion's outboundMTU
+)
+
 func (t *z4BoundTrack) Bind(c webrtc.TrackLocalContext) (webrtc.RTPCodecParameters, error) {
-	p, err := t.TrackLocalStaticSample.Bind(c)
-	if err == nil {
-		t.mu.Lock()
-		t.fmtp = p.SDPFmtpLine
-		t.mu.Unlock()
+	p, err := t.TrackLocalStaticRTP.Bind(c)
+	if err != nil {
+		return p, err
 	}
-	return p, err
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.fmtp = p.SDPFmtpLine
+	for _, e := range c.HeaderExtensions() {
+		if e.URI == z4PlayoutDelayURI {
+			t.playout = uint8(e.ID) //nolint:gosec
+		}
+	}
+	if t.pk == nil {
+		var pl rtp.Payloader = &codecs.H264Payloader{}
+		if strings.EqualFold(p.MimeType, webrtc.MimeTypeH265) {
+			pl = &codecs.H265Payloader{}
+		}
+		t.pk = rtp.NewPacketizerWithOptions(z4RTPMTU, pl, rtp.NewRandomSequencer(), p.ClockRate)
+	}
+	return p, nil
 }
 
 func (t *z4BoundTrack) bound() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.fmtp
+}
+
+// writeAU sends one access unit stamped with at (90 kHz from the first).
+func (t *z4BoundTrack) writeAU(au []byte, at time.Time) error {
+	t.mu.Lock()
+	defer t.mu.Unlock() // held while writing: the packets go in order
+	if t.pk == nil {
+		return nil
+	}
+	if t.t0.IsZero() {
+		t.t0 = at
+	}
+	if d := at.Sub(t.t0); d > 0 {
+		if want := uint64(d) * 90 / uint64(time.Millisecond); want > t.adv {
+			t.pk.SkipSamples(uint32(want - t.adv)) //nolint:gosec // wraps like the RTP clock
+			t.adv = want
+		}
+	}
+	pkts := t.pk.Packetize(au, 0)
+	var ext []byte
+	if t.playout != 0 && len(pkts) > 0 {
+		ext, _ = (&rtp.PlayoutDelayExtension{MinDelay: 0, MaxDelay: uint16(z4PlayoutMax / (10 * time.Millisecond))}).Marshal()
+	}
+	var first error
+	for _, p := range pkts {
+		if ext != nil {
+			_ = p.SetExtension(t.playout, ext)
+		}
+		if err := t.TrackLocalStaticRTP.WriteRTP(p); err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
 }
 
 // Z4NewRTCSend makes the peer connection and sends its offer through h.
@@ -322,6 +399,10 @@ func Z4NewRTCSendWith(iceServers any, relayOnly bool, o Z4RTCOptions, h Z4RTCHan
 		}
 	})
 	ir.Add(ccf)
+	// The phone's jitter buffer holds a picture no longer than z4PlayoutMax.
+	if err := me.RegisterHeaderExtension(webrtc.RTPHeaderExtensionCapability{URI: z4PlayoutDelayURI}, webrtc.RTPCodecTypeVideo); err != nil {
+		return nil, err
+	}
 	if err := webrtc.ConfigureTWCCHeaderExtensionSender(me, ir); err != nil {
 		return nil, err
 	}
@@ -345,18 +426,20 @@ func Z4NewRTCSendWith(iceServers any, relayOnly bool, o Z4RTCOptions, h Z4RTCHan
 		pc.Close()
 		return nil, err
 	}
-	inner, err := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: mime, ClockRate: 90000, SDPFmtpLine: best}, "video", "iab")
+	inner, err := webrtc.NewTrackLocalStaticRTP(webrtc.RTPCodecCapability{MimeType: mime, ClockRate: 90000, SDPFmtpLine: best}, "video", "iab")
 	if err != nil {
 		return fail(err)
 	}
-	s.track = &z4BoundTrack{TrackLocalStaticSample: inner}
+	s.track = &z4BoundTrack{TrackLocalStaticRTP: inner}
 	tr, err := pc.AddTransceiverFromTrack(s.track, webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionSendonly})
 	if err != nil {
 		return fail(err)
 	}
 	s.sender = tr.Sender()
 	if o.Audio {
-		at, err := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: 48000, Channels: 2}, "audio", "iab")
+		// A stream of its own: in the picture's stream the phone would hold
+		// every frame back to line it up with the sound's jitter buffer.
+		at, err := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: 48000, Channels: 2}, "audio", "iab-audio")
 		if err != nil {
 			return fail(err)
 		}
@@ -379,6 +462,22 @@ func Z4NewRTCSendWith(iceServers any, relayOnly bool, o Z4RTCOptions, h Z4RTCHan
 		return fail(err)
 	}
 	dc.OnMessage(func(m webrtc.DataChannelMessage) {
+		if h.Input != nil {
+			h.Input(string(m.Data))
+		}
+	})
+	// The pointer's moves have a channel of their own (UU Remote's split):
+	// unordered and never resent, so one lost packet on the Wi-Fi holds up
+	// nothing and a resent old position never arrives after a newer one;
+	// the clicks, keys and scrolls stay on 'input'. Negotiated at a fixed
+	// id, so a phone that does not open it never sees it (it would take any
+	// channel the Mac announces for its 'input').
+	unordered, never, neg, mid := false, uint16(0), true, uint16(Z4MotionChannelID)
+	mc, err := pc.CreateDataChannel("motion", &webrtc.DataChannelInit{Ordered: &unordered, MaxRetransmits: &never, Negotiated: &neg, ID: &mid})
+	if err != nil {
+		return fail(err)
+	}
+	mc.OnMessage(func(m webrtc.DataChannelMessage) {
 		if h.Input != nil {
 			h.Input(string(m.Data))
 		}
@@ -1073,16 +1172,10 @@ func (s *Z4RTCSend) out(au []byte, key bool) {
 		})
 		return
 	}
-	now := time.Now()
-	dur := 33 * time.Millisecond
-	if !s.lastOut.IsZero() {
-		dur = max(now.Sub(s.lastOut), time.Millisecond)
-	}
-	s.lastOut = now
 	if b, ok := s.bwe.(*z4BWE); ok && (key || z4IsIDR(au)) {
 		b.keyFrame() // a probe cluster when one is due
 	}
-	_ = s.track.WriteSample(media.Sample{Data: au, Duration: dur})
+	_ = s.track.writeAU(au, time.Now())
 	s.mu.Lock()
 	if s.refining && !key && len(au) < z4RefineDoneBytes {
 		s.refineLeft = 0 // nothing left to add

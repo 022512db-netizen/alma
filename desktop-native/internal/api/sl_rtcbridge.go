@@ -14,7 +14,7 @@ import (
 // video in a hidden Chromium page; the headless server has none, so the
 // native app is the bridge. The page's messages travel wrapped:
 //
-//	host -> server : {type:'rtc_bridge', m:{t:'ready', codecs}}  (after hello)
+//	host -> server : {type:'rtc_bridge', m:{t:'ready', codecs, motion}}  (after hello)
 //	                 {type:'rtc_bridge', m:{t:'source'|'offer'|'ice'|'state'|'input'|'log'|'stats', id, ...}}
 //	server -> host : {type:'rtc_bridge', m:{t:'create'|'frame'|'answer'|'ice'|'close', id, ...}}
 //
@@ -29,7 +29,9 @@ func (h *BrIabHost) slRtcHello(ctx context.Context, c *websocket.Conn) {
 	if len(codecs) == 0 {
 		return
 	}
-	h.write(ctx, c, map[string]any{"type": "rtc_bridge", "m": map[string]any{"t": "ready", "codecs": codecs}})
+	// motion: the sessions open the negotiated pointer-move channel
+	// (herdr.Z4MotionChannelID), so the server may tell the phone to use it.
+	h.write(ctx, c, map[string]any{"type": "rtc_bridge", "m": map[string]any{"t": "ready", "codecs": codecs, "motion": true}})
 }
 
 // slRtcIn hands one server -> bridge message to SlOnRtc, in order.

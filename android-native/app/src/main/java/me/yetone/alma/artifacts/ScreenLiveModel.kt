@@ -684,7 +684,7 @@ class ScreenLiveModel(private val app: AppModel) {
             "rtc_offer" -> {
                 val sdp = json["sdp"]?.string ?: return
                 val rtc = rtc ?: return
-                rtc.accept(sdp, json["iceServers"], DevFlags.rtcRelayOnly)
+                rtc.accept(sdp, json["iceServers"], DevFlags.rtcRelayOnly, wantsMotion = json["motion"]?.bool == true)
             }
             "rtc_ice" -> json["candidate"]?.let { rtc?.add(it) }
             "rtc" -> {
@@ -963,9 +963,33 @@ class ScreenLiveModel(private val app: AppModel) {
     // MARK: - Input (display points → fractions)
 
     private fun send(msg: JsonValue) {
+        val m = numbered(msg)
         val rtc = rtc
-        if (rtc != null && rtcState == "connected" && rtc.send(msg)) return
-        sendOnSocket(msg)
+        if (rtc != null && rtcState == "connected" && rtc.send(m)) return
+        sendOnSocket(m)
+    }
+
+    /** A pointer move: on the motion channel when there is one (a late move is
+     *  dropped, never waited for), else like any other input. */
+    private fun sendMoveMsg(msg: JsonValue) {
+        val m = numbered(msg)
+        val rtc = rtc
+        if (rtc != null && rtcState == "connected" && ((!buttonHeld && rtc.sendMotion(m)) || rtc.send(m))) return
+        sendOnSocket(m)
+    }
+
+    /** Every input carries a rising seq, so the Mac drops a move that
+     *  arrives after a newer input on the other channel. */
+    private var inputSeq = 0
+    /** While a button is held the moves are a drag: they go in order after
+     *  the press, on the reliable channel, so none goes missing. */
+    private var buttonHeld = false
+    private fun numbered(msg: JsonValue): JsonValue {
+        val o = msg.obj ?: return msg
+        val a = o["action"]?.string
+        if (o["type"]?.string == "pointer" && a != null && a != "move") buttonHeld = a == "down"
+        inputSeq += 1
+        return JsonValue.Obj(o + ("seq" to JsonValue.Num(inputSeq.toDouble())))
     }
 
     private fun sendOnSocket(msg: JsonValue) {
@@ -1082,7 +1106,7 @@ class ScreenLiveModel(private val app: AppModel) {
     private fun sendMove() {
         moveSentAt = android.os.SystemClock.uptimeMillis()
         val (x, y) = fraction(cursor) ?: return
-        send(JsonValue.of("type" to "pointer", "action" to "move", "x" to x, "y" to y))
+        sendMoveMsg(JsonValue.of("type" to "pointer", "action" to "move", "x" to x, "y" to y))
     }
 
     /** A button at the pointer ("click", "right", "down", "up"). A move
