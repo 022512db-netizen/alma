@@ -853,6 +853,62 @@ class AgentScreenFeed {
     var widest by mutableIntStateOf(0); private set
     var lineCount by mutableIntStateOf(0); private set
 
+    /** The pane's recent lines, read when the reader scrolls up past the
+     *  screen, shown in its place until they scroll back to the bottom. */
+    var history by mutableStateOf<String?>(null); private set
+    private var historyLines = 0
+    /** The read came back with all the lines asked for: there may be more. */
+    private var historyFull = false
+    private var loadingHistory = false
+
+    /** Reads the lines above the screen; at the top of what it read, reads
+     *  again asking for more (500, 2000, 8000, 20000), as desktop does. */
+    suspend fun loadHistory(agents: AgentsModel, paneID: String) {
+        if (loadingHistory) return
+        val lines = if (history == null) HISTORY_LINES else {
+            if (!historyFull) return
+            historyNext(historyLines).takeIf { it > 0 } ?: return
+        }
+        loadingHistory = true
+        try {
+            val shown = ANSIText.strip(text).split("\n").size
+            suspend fun read(format: String): String? = try {
+                agents.rpc("pane.read", mapOf("pane_id" to paneID, "source" to "recent", "format" to format, "lines" to lines))
+                    .get("read")?.get("text")?.string?.let { trimmingTrailingBlankLines(it) }
+            } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+            // In color first; an app's own history (pi's) comes only as text.
+            var t = read("ansi") ?: return
+            if (t.split("\n").size <= shown) t = read("text") ?: return
+            val n = t.split("\n").size
+            if (n <= shown) return
+            val had = history
+            if (had != null && t.length <= had.length) { historyFull = false; return }
+            history = t
+            historyLines = lines
+            historyFull = n >= lines
+        } finally {
+            loadingHistory = false
+        }
+    }
+
+    /** Back at the bottom: the live screen again. */
+    fun dropHistory() {
+        history = null
+        historyLines = 0
+        historyFull = false
+    }
+
+    companion object {
+        const val HISTORY_LINES = 500
+        const val HISTORY_MAX = 20000
+        /** The lines the next read asks for after one of n, 0 at the most. */
+        fun historyNext(n: Int): Int = when {
+            n <= 0 -> HISTORY_LINES
+            n >= HISTORY_MAX -> 0
+            else -> min(n * 4, HISTORY_MAX)
+        }
+    }
+
     private enum class FollowEnd { Gone, Dropped, Unsupported }
 
     suspend fun run(agents: AgentsModel, paneID: String) {
@@ -1102,8 +1158,30 @@ fun AgentScreenView(
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val vScroll = rememberScrollState()
             val hScroll = rememberScrollState()
-            // `.defaultScrollAnchor(.bottomLeading)` and following new lines.
-            LaunchedEffect(feed.lineCount, vScroll.maxValue) { vScroll.scrollTo(vScroll.maxValue) }
+            // `.defaultScrollAnchor(.bottomLeading)` and following new lines;
+            // while the history shows, the reader stays where they were.
+            var fromBottom by remember { mutableIntStateOf(0) }
+            LaunchedEffect(feed.lineCount, vScroll.maxValue, feed.history) {
+                if (feed.history == null) vScroll.scrollTo(vScroll.maxValue)
+                else vScroll.scrollTo(max(0, vScroll.maxValue - fromBottom))
+            }
+            // Scrolled to the top: read the lines above, then more at the top
+            // of those. Back at the bottom: the live screen again.
+            LaunchedEffect(pane.id) {
+                var wasAway = false
+                snapshotFlow { Triple(vScroll.value, vScroll.maxValue, vScroll.isScrollInProgress) }.collect { (v, m, moving) ->
+                    if (feed.history != null && moving) fromBottom = m - v
+                    if (!moving) return@collect
+                    if (v <= 0 && m > 0 || m == 0) {
+                        fromBottom = m - v
+                        launch { feed.loadHistory(agents, pane.id) }
+                    }
+                    if (feed.history != null) {
+                        if (m - v > 4) wasAway = true
+                        else if (wasAway) { wasAway = false; feed.dropHistory() }
+                    }
+                }
+            }
             // The keyboard goes with a drag or a tap on the screen
             // (`.scrollDismissesKeyboard(.interactively)` + a tap).
             LaunchedEffect(vScroll.isScrollInProgress, hScroll.isScrollInProgress) {
@@ -1146,11 +1224,12 @@ fun AgentScreenView(
                     Modifier.padding(inset)
                         .widthIn(min = with(density) { viewport.width.toDp() } - inset * 2),
                 ) {
+                    val shownText = feed.history ?: feed.text
                     if (widthMode == TerminalWidthMode.Reflow) {
-                        val text = remember(feed.text, columns, phoneColumns) { TerminalReflow.reflow(feed.text, columns, phoneColumns) }
+                        val text = remember(shownText, columns, phoneColumns) { TerminalReflow.reflow(shownText, columns, phoneColumns) }
                         TerminalGrid(text, shownSize.toFloat(), phoneColumns)
                     } else {
-                        TerminalGrid(feed.text, shownSize.toFloat(), columns)
+                        TerminalGrid(shownText, shownSize.toFloat(), columns)
                     }
                 }
             }

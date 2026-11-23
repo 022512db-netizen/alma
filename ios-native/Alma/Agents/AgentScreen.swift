@@ -891,6 +891,61 @@ final class AgentScreenFeed {
     private(set) var widest = 0
     private(set) var lineCount = 0
 
+    /// The pane's recent lines, read when the reader scrolls up past the
+    /// screen, shown in its place until they scroll back to the bottom.
+    private(set) var history: String?
+    @ObservationIgnored private var historyLines = 0
+    /// The read came back with all the lines asked for: there may be more.
+    @ObservationIgnored private var historyFull = false
+    @ObservationIgnored private var loadingHistory = false
+
+    static let historyFirst = 500
+    static let historyMax = 20000
+    /// The lines the next read asks for after one of n, 0 at the most.
+    static func historyNext(_ n: Int) -> Int {
+        if n <= 0 { return historyFirst }
+        if n >= historyMax { return 0 }
+        return min(n * 4, historyMax)
+    }
+
+    /// Reads the lines above the screen; at the top of what it read, reads
+    /// again asking for more (500, 2000, 8000, 20000), as desktop does.
+    func loadHistory(_ agents: AgentsModel, paneID: String) async {
+        guard !loadingHistory else { return }
+        var lines = Self.historyFirst
+        if history != nil {
+            guard historyFull else { return }
+            lines = Self.historyNext(historyLines)
+            guard lines > 0 else { return }
+        }
+        loadingHistory = true
+        defer { loadingHistory = false }
+        let shown = lineCount
+        func read(_ format: String) async -> String? {
+            let res = try? await agents.rpc("pane.read", ["pane_id": .string(paneID), "source": "recent", "format": .string(format), "lines": .number(Double(lines))])
+            return res?["read"]?["text"]?.string?.trimmingTrailingBlankLines()
+        }
+        // In color first; an app's own history (pi's) comes only as text.
+        guard var t = await read("ansi") else { return }
+        if t.components(separatedBy: "\n").count <= shown {
+            guard let plain = await read("text") else { return }
+            t = plain
+        }
+        let n = t.components(separatedBy: "\n").count
+        guard n > shown else { return }
+        if let had = history, t.count <= had.count { historyFull = false; return }
+        history = t
+        historyLines = lines
+        historyFull = n >= lines
+    }
+
+    /// Back at the bottom: the live screen again.
+    func dropHistory() {
+        history = nil
+        historyLines = 0
+        historyFull = false
+    }
+
     private enum FollowEnd { case gone, dropped, unsupported }
 
     /// Whether the socket has spoken yet; read by its watchdog.
@@ -978,6 +1033,7 @@ final class AgentScreenFeed {
     /// redraw of the page: typing in the command field or a pinch redrew it
     /// all for each key, and on a long, wide screen that held up the phone.
     func styled(paneColumns: Int, phoneColumns: Int?, font: UIFont, scheme: TerminalScheme) -> [AttributedString] {
+        let text = history ?? self.text
         let key = RenderKey(text: text, paneColumns: paneColumns, phoneColumns: phoneColumns, font: font.fontName, size: font.pointSize, scheme: scheme.id)
         if key == renderKey { return rendered }
         let raw = phoneColumns.map { TerminalReflow.reflow(text, paneColumns: paneColumns, to: $0) } ?? text
@@ -1085,7 +1141,10 @@ struct AgentScreenView: View {
             // third-party keyboard on an iPad has no key to put it away.
             .scrollDismissesKeyboard(.interactively)
             .onTapGesture { lineFocused = false }
-            .onChange(of: feed.lineCount) { _, _ in proxy.scrollTo("end", anchor: .bottomLeading) }
+            .onChange(of: feed.lineCount) { _, _ in
+                if feed.history == nil { proxy.scrollTo("end", anchor: .bottomLeading) }
+            }
+            .modifier(HistoryOnTop(feed: feed, agents: agents, paneID: pane.id))
             .softScrollEdges()
             // Fill the page whatever the text's width.
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1384,5 +1443,45 @@ private extension View {
         padding(.vertical, AgentKeyStrip.slopDown)
             .padding(.horizontal, AgentKeyStrip.slopAcross)
             .contentShape(Rectangle())
+    }
+}
+
+/// Scrolled to the top of the screen: read the lines above it, then more at
+/// the top of those; back at the bottom, the live screen again. The bottom
+/// anchor keeps the reader where they were as the lines above arrive.
+private struct HistoryOnTop: ViewModifier {
+    let feed: AgentScreenFeed
+    let agents: AgentsModel
+    let paneID: String
+    @State private var away = false
+
+    private enum Edge: Equatable { case top, middle, bottom, fits }
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.onScrollGeometryChange(for: Edge.self) { g in
+                let y = g.contentOffset.y + g.contentInsets.top
+                let visible = g.containerSize.height - g.contentInsets.top - g.contentInsets.bottom
+                if g.contentSize.height <= visible + 1 { return .fits }
+                if y <= 1 { return .top }
+                if y + visible >= g.contentSize.height - 4 { return .bottom }
+                return .middle
+            } action: { _, edge in
+                switch edge {
+                case .top:
+                    away = true
+                    Task { await feed.loadHistory(agents, paneID: paneID) }
+                case .middle:
+                    away = true
+                case .bottom:
+                    if away, feed.history != nil { feed.dropHistory() }
+                    away = false
+                case .fits:
+                    break
+                }
+            }
+        } else {
+            content
+        }
     }
 }
