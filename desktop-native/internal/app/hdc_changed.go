@@ -3,7 +3,7 @@ package app
 // The files a herdr agent's turn changed, as the phone shows them: a
 // finished turn's footer ends with the lines it added and removed, and a
 // click lists each file the turn edited or wrote with its counts, a file's
-// diff a click away (open at once for up to three files). A file that is
+// diff a click away (every file starts folded). A file that is
 // on this computer opens in the editor, at the first line the turn changed.
 
 import (
@@ -244,7 +244,7 @@ func (a *App) hdcChangedCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id 
 	ui.Column(c.Key("hdc-changed")).FillWidth().MaxWidth(760).Margin(-6.5, 0, 0, 0).Radius(10).Border(1, p.Border.Alpha(.7)).Clip().Padding(3.25, 0).Children(func() {
 		for i, f := range shown {
 			fkey := key + "|" + f.path
-			open := (len(files) <= 3) != a.hdcChangedFlip[fkey]
+			open := a.hdcChangedFlip[fkey] // folded until clicked
 			rel := hdcRelPath(f.path, cwd)
 			dir, base := filepath.Split(rel)
 			abs := ""

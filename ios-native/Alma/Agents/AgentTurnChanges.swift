@@ -145,8 +145,8 @@ struct AgentTurnChangesSheet: View {
 
     init(changes: AgentTurnChanges) {
         self.changes = changes
-        // A few files open at once; a long list starts folded.
-        _open = State(initialValue: changes.files.count <= 3 ? Set(changes.files.map(\.id)) : [])
+        // Every file starts folded: the list first, a diff a tap away.
+        _open = State(initialValue: [])
     }
 
     /// Lines drawn per change; past it a line says how many more.

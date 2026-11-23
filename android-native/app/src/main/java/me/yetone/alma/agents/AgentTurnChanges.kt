@@ -243,8 +243,8 @@ private const val ROW_CAP = 400
 
 @Composable
 private fun AgentTurnChangesSheet(changes: AgentTurnChanges, onDismiss: () -> Unit) {
-    // A few files open at once; a long list starts folded.
-    var open by remember { mutableStateOf(if (changes.files.size <= 3) changes.files.map { it.path }.toSet() else emptySet()) }
+    // Every file starts folded: the list first, a diff a tap away.
+    var open by remember { mutableStateOf(emptySet<String>()) }
     IosSheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = false), twoDetents = true, page = true) {
         NavBar(
             title = {

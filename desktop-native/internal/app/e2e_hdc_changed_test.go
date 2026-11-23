@@ -73,15 +73,15 @@ func TestE2EHdcChangedFiles(t *testing.T) {
 					t.Errorf("no %q in the card", s)
 				}
 			}
-			// Three files: their diffs show at once.
+			// Every file starts folded, even with only three.
 			for _, s := range []string{"B", "y"} {
-				if _, ok := tt.Find(s); !ok {
-					t.Errorf("no diff line %q: %s", s, strings.Join(tt.Texts(), " | "))
+				if _, ok := tt.Find(s); ok {
+					t.Errorf("diff line %q shows before its file is clicked", s)
 				}
 			}
 			tt.Move(640, 5)
 			e.idle(300 * time.Millisecond)
-			shot(t, tt, "hdc-changed-"+scheme)
+			shot(t, tt, "hdc-changed-folded-"+scheme)
 			// The totals break down by kind: Chat.test.tsx is tests, the rest code.
 			r = e.find(t, "+44")
 			tt.Move(r.X+r.W/2, r.Y+r.H/2)
@@ -94,7 +94,17 @@ func TestE2EHdcChangedFiles(t *testing.T) {
 			shot(t, tt, "hdc-changed-kinds-"+scheme)
 			tt.Move(2, 2)
 			e.idle(300 * time.Millisecond)
-			// A file's name folds its diff; its button opens it in the editor.
+			// A file's name unfolds its diff and folds it again; its button
+			// opens it in the editor.
+			r = e.find(t, "Chat.tsx")
+			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+			e.idle(300 * time.Millisecond)
+			if _, ok := tt.Find("B"); !ok {
+				t.Errorf("Chat.tsx's diff did not open: %s", strings.Join(tt.Texts(), " | "))
+			}
+			tt.Move(640, 5)
+			e.idle(300 * time.Millisecond)
+			shot(t, tt, "hdc-changed-"+scheme)
 			r = e.find(t, "Chat.tsx")
 			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 			e.idle(300 * time.Millisecond)
