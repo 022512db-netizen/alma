@@ -145,6 +145,7 @@ class ThreadModel private constructor(
         }
 
         private val uploadRetryDelays = listOf(500L, 2000L)
+        internal val firstLoadRetryDelays = listOf(500L, 2000L, 5000L)
         private const val MAX_AUTO_RESENDS = 2
 
         private fun isTunnelDrop(e: Throwable): Boolean =
@@ -345,7 +346,7 @@ class ThreadModel private constructor(
      *  socket missed is fetched when a page holds it again. */
     var stale = false
 
-    private suspend fun fetch(tail: Int? = null) {
+    private suspend fun fetch(tail: Int? = null, attempt: Int = 0) {
         val api = liveApi
         if (api == null) {
             Log.chat.error("fetch $threadId skipped: no api")
@@ -404,6 +405,14 @@ class ThreadModel private constructor(
             throw e
         } catch (e: Throwable) {
             Log.chat.error("fetch $threadId failed: ${e.message}")
+            // A first load caught by a dropped tunnel (the phone just woke,
+            // the network moved) asks again once the tunnel has redialed,
+            // instead of leaving "Couldn't load" until Retry is tapped.
+            if (!loaded && isTunnelDrop(e) && attempt < firstLoadRetryDelays.size) {
+                Log.chat.info("fetch $threadId: tunnel dropped; asking again in ${firstLoadRetryDelays[attempt]}ms")
+                delay(firstLoadRetryDelays[attempt])
+                return fetch(tail, attempt + 1)
+            }
             if (!loaded) loadError = me.yetone.alma.support.ErrorText.of(e, "Couldn't load")
         }
     }
