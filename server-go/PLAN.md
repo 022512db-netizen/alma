@@ -18212,7 +18212,7 @@ B91 bridge or cronSendToDiscord change in between).
 
 | Transport | Send | Receive | Brain (turns) | Still Node's |
 | --- | --- | --- | --- | --- |
-| Telegram | Go wire (B19); cron delivery Go's (G10b) | Go long poll (B19), handleUpdate partly Go's | Go (telegrambridge); **private turn input, deliver-media/images and log-sent Go's (G13c)**; **offset/seen set and private-chat sends Go's (G13d)** | group metadata (titles, members, rules, activeTopicId) and the group sends; fatigue, commitment, react; the brain's workspace/create-thread/update-thread; callbacks/clear-callbacks; pickers; handleUpdate itself |
+| Telegram | Go wire (B19); cron delivery Go's (G10b) | Go long poll (B19), handleUpdate partly Go's | Go (telegrambridge); **private turn input, deliver-media/images and log-sent Go's (G13c)**; **offset/seen set and private-chat sends Go's (G13d)**; **fatigue, commitment, react, workspace/create-thread/update-thread, the pending callbacks Go's (G13e) — a private DM turn makes 0 bridge calls** | group metadata (titles, members, rules, activeTopicId) and the group sends; pickers; send-voice's TTS; handleUpdate itself |
 | Discord | Go REST (B20); routes Go's (B91); **cron delivery Go's (G13a)** | Go gateway (B20) | Go (discordbridge) | discord.js Client caches (channels, messages, dedup), read and written through `discord-route` |
 | Feishu/Lark | lark-cli child | lark-cli child | Go (feishubridge) | the whole transport (B20: stays in Node) |
 | Weixin | **Go WeixinBot (G13b)**; cron delivery and chat-send Go's | **Go iLink getupdates poll (G13b)** | Go (weixinbridge) | the bridge object's lifecycle (`start`/`stop` from initializeWeixinBot) and the brain's thread/settings calls; QR login is Go's (B95) |
@@ -18412,25 +18412,86 @@ message-bridge.ts unchanged through de01b1d88).
   in go, go2) and go-proxy TestCtTurnSlug (Node's slug call carries
   `x-session-id` since 9e1257bd1; the golden has it empty).
 
+### G13e: a Telegram DM turn asks Node nothing (done)
+
+Ported from Node 8d248cb56 (message-bridge.ts, fatigue-service.ts; no
+drift through origin/main f72a8a4b2). `internal/telegrambridge/brainops.go`,
+`pendingroute.go`. A private-chat turn in go mode now makes 0 bridge calls
+to Node (the contract test counts `[GoBridge] … op=bridge:` per turn).
+
+- **Signals** (kill switch `ALMA_NODE_TG_SIGNALS=1`):
+  - fatigue: fatigueService.recordMessage on `~/.config/alma/fatigue.json`
+    (recovery 0.8/min, morning/daytime auto-wake after 2 h with its stdout
+    line, +1.5 capped at 100, messageCount, manualWake reset; 2-space
+    JSON). Anything Go cannot read exactly as JSON.parse would (a read
+    error other than ENOENT, invalid UTF-8, a `\u` escape, a non-object,
+    a field of another type) → Node `fatigue`. Invalid JSON → defaults,
+    as Node.
+  - react: the tool-model emoji decision (prompt verbatim, max_tokens 20;
+    kept if trimmed, not "none", ≤ 4 UTF-16 units) → Go's setReaction.
+  - commitment: detectCommitment's prompt verbatim (its two trailing
+    spaces included), a 300-unit excerpt (a cut through a surrogate pair
+    → Node), `YES` check. No tool model → both skip, as Node.
+- **Threads** (`ALMA_NODE_TG_THREADS=1`): the brain's workspace
+  (channelWorkspaceMap → general.defaultWorkspaceId → the default row;
+  an array map or a missing row → Node), create-thread (the threads INSERT
+  with parent_thread_id; /new too) and update-thread
+  (`threadshttp.WriteTx` + `UpdateThread`, ErrDefer → Node). The Go
+  threads helpers are called, not changed.
+- **Pending callbacks** (`ALMA_NODE_TG_PENDING=1`): callbacks /
+  clear-callbacks are held in Go, and POST `/api/reaction/set` (route
+  group `telegram-pending`) answers from them (target messageId if truthy,
+  else the user message; 400 `Missing "emoji" field`; `{success, emoji}`).
+  Kept in Go only while both `telegram-pending` and `voice-send` are Go's
+  routes; go-proxy keeps them in Node. voice-send asks Go's pending voice
+  first; its TTS stays Node's (new bridge op `send-voice`, the old
+  callback body, voice-sent post included).
+- All three also follow `nodeChannel()` (CHANNEL_TELEGRAM, GEN_OWNER,
+  GEN_REGISTRY).
+- Tests: unit `brainops_test.go` (fatigue defers/recovery/auto-wake,
+  cut16, the prompt's spaces). Contract `ct_telegram_g13e_test.go`,
+  golden `telegram-g13e.golden.txt`: fake Bot API + mockllm, a pre-written
+  fatigue.json; turn 1 (new thread, default workspace; reaction/set ×3
+  while it generates, once after), turn 2 (defaultWorkspaceId moved);
+  records the bot's requests, the route's answers, the thread row,
+  fatigue.json and the react/commitment requests; go mode must log 0
+  bridge calls per turn, a switch on must log > 0.
+- Results: node recorded twice, identical. Focused Telegram set (13
+  tests, mac1): go, go-proxy, kill, owner, `ALMA_NODE_TG_SIGNALS=1`,
+  `ALMA_NODE_TG_THREADS=1`, `ALMA_NODE_TG_PENDING=1` all pass, DISAGREES 0;
+  per G13e turn: go / go-proxy 0 bridge calls, kill and owner 13 / 12,
+  signals 3, threads 3 / 2, pending 2. Unit + vet + `-race` (telegram,
+  telegrambridge, server) green; vitest 62/62 (message-bridge.events,
+  telegram-bot.voice, telegram-wire, threadStateLedger), tsc 146. First go
+  run caught the commitment prompt's stripped trailing spaces (fixed, unit
+  test added). Sabotage (react's `<= 4` → `< 1`) failed the go run (3 of 4
+  requests), reverted.
+- Wide set (142 tests, mac1, base 8d248cb56): DISAGREES 0 in go ×3,
+  go-proxy, kill and owner. telegram-rt in go: `bot` 34, `turn-input` 15
+  (group turns), the picker 8, and no fatigue / react / commitment /
+  workspace / create-thread / update-thread / callbacks; kill: fatigue,
+  react, commitment, callbacks, clear-callbacks 24 each, workspace 25,
+  create/update-thread 12. (The workspace/thread/commitment ops still on
+  discord-rt, feishu-rt and weixin-rt are those bridges' own.) Reds, not
+  Telegram's: go2 TestCtTaskEventPush (the known flake; go, go3 pass),
+  go-proxy TestCtTurnSlug (known); owner skips TestCtAfterTurnSkillSuggest.
+
 ### Next
 
 1. **Discord object model.** The discord.js caches are the last Node state
    behind B91; moving them lets `discord-route` go.
-2. **Telegram, rest** (exact list after G13d; what a private DM still
-   asks Node, per turn, is marked ★ — the end state needs all of them):
-   1. ★ `fatigue` (fatigueService.recordMessage), ★ `commitment`,
-      ★ `react` (the reaction decision; setReaction itself is Go's);
-   2. ★ `workspace`, ★ `create-thread`, ★ `update-thread` (the brain's
-      thread/workspace ops on the bot's settings);
-   3. ★ `callbacks` / ★ `clear-callbacks` (the callback registry), then
-      `picker-providers` / `picker-provider` / the rest of the picker;
-   4. group metadata (titles, members, rules, activeTopicId) so group turn
+2. **Telegram, rest** (after G13e a private DM turn asks Node nothing):
+   1. the picker (`picker-providers` / `picker-provider` /
+      `set-default-model`): it lists plugin providers, which are Node's
+      (providerRegistry), so it waits for them;
+   2. send-voice's TTS (Go holds the pending voice, Node speaks it);
+   3. group metadata (titles, members, rules, activeTopicId) so group turn
       input, cross-group context and the group sends (sendMessage with a
       topic, the history append) are Go's; parse-mode sends;
-   5. the other `bot` calls (goFirstGrapheme, goToolText, goStickerSet,
+   4. the other `bot` calls (goFirstGrapheme, goToolText, goStickerSet,
       goIndexStickerSet, goDecideWithImages, goIsDirected,
       groupMemberCount, goDetected), voice/transcribe, images;
-   6. handleUpdate itself (the message dispatch now run in Node for every
+   5. handleUpdate itself (the message dispatch now run in Node for every
       unclaimed update), then the TelegramBot object (start/stop from
       initializeTelegramBot) so Node holds nothing for a bot.
 3. **Feishu**: lark-cli stays a child; its supervisor can move to Go
