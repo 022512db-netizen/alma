@@ -4,7 +4,7 @@ import { startBackgroundCommand, runForegroundCommand, type StreamCallback } fro
 import { clipOutputForModel } from './outputBudget';
 import { getWorkspaceRoot, getWorkspaceHostId, coercedBoolean } from './utils';
 import { getBashStreamingInfo } from './bashStreamingContext';
-import { analyzeBashCommand } from './bash-analyzer';
+import { analyzeBashCommand, askOnlyForHighRisk, skipsCardForRisk } from './bash-analyzer';
 import { databaseService } from '../database-sqlite';
 import { toolHooksContext } from './toolHooks';
 import { decideWithoutAsking, requestToolApproval } from '../tool-approval';
@@ -150,7 +150,7 @@ export async function bashApprovalGate(command: string, cwd: string, toolCallId:
     if ((await decideWithoutAsking({ ...approvalScope, title: '', message: '' }))?.approved) return;
     const bashAnalysis = await analyzeBashCommand(command, cwd);
     console.log(`[Bash] Analysis complete: needsPermission=${bashAnalysis.needsPermission}, riskLevel=${bashAnalysis.riskLevel}`);
-    if (bashAnalysis.needsPermission) {
+    if (bashAnalysis.needsPermission && !skipsCardForRisk(bashAnalysis, askOnlyForHighRisk())) {
         streamingInfo?.onPartUpdate(toolCallId, -1, {
             state: 'approval-requested',
         });

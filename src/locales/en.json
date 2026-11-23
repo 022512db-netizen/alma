@@ -905,6 +905,7 @@
             "toolModel": "For titles, memory, activity summaries and other background tasks",
             "visionModel": "Describes images for models that can't see them",
             "autoApprove": "Tools run without asking",
+            "highRiskOnly": "Commands the tool model rates low or medium risk run without asking",
             "windowsShell": "The shell the Bash tool runs commands in",
             "titleInstructions": "How the tool model names threads"
         },
@@ -1196,7 +1197,8 @@
             "permissionRequest": {
                 "title": "Permission Request",
                 "autoApprove": "Auto-approve all tool requests",
-                "autoApproveDesc": "When enabled, all tool permission requests will be automatically approved without prompting. Use with caution."
+                "autoApproveDesc": "When enabled, all tool permission requests will be automatically approved without prompting. Use with caution.",
+                "highRiskOnly": "Ask only for high-risk commands"
             },
             "analytics": {
                 "title": "Privacy",

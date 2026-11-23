@@ -40,10 +40,10 @@ func TestBashParseAnalysis(t *testing.T) {
 		text string
 		want bashAnalysis
 	}{
-		{"Sure:\n```json\n{\"needsPermission\": true, \"description\": \"d\", \"riskLevel\": \"high\", \"mightModifyFiles\": false}\n```", bashAnalysis{true, "d", "high", false}},
-		{`{"needsPermission": false}`, bashAnalysis{false, "Execute command:  rm x ", "medium", false}},
-		{`{"needsPermission": true, "description": "", "riskLevel": "HIGH"}`, bashAnalysis{true, "Execute command:  rm x ", "medium", true}},
-		{`{"needsPermission": true, "riskLevel": "safe"}`, bashAnalysis{true, "Execute command:  rm x ", "safe", false}},
+		{"Sure:\n```json\n{\"needsPermission\": true, \"description\": \"d\", \"riskLevel\": \"high\", \"mightModifyFiles\": false}\n```", bashAnalysis{true, "d", "high", false, true}},
+		{`{"needsPermission": false}`, bashAnalysis{false, "Execute command:  rm x ", "medium", false, true}},
+		{`{"needsPermission": true, "description": "", "riskLevel": "HIGH"}`, bashAnalysis{true, "Execute command:  rm x ", "medium", true, true}},
+		{`{"needsPermission": true, "riskLevel": "safe"}`, bashAnalysis{true, "Execute command:  rm x ", "safe", false, true}},
 		{`{"needsPermission": "yes"}`, def},
 		{`no json here`, def},
 		{`[1]`, def},
@@ -68,7 +68,7 @@ func TestBashMightModifyFiles(t *testing.T) {
 }
 
 func TestBashApprovalMessage(t *testing.T) {
-	got := bashApprovalMessage(bashAnalysis{true, "Removes x", "high", true}, "rm x")
+	got := bashApprovalMessage(bashAnalysis{true, "Removes x", "high", true, true}, "rm x")
 	if want := "Removes x\nCommand:\nrm x\nRisk level: HIGH\nThis command may modify files."; got != want {
 		t.Fatalf("%q", got)
 	}
@@ -205,5 +205,28 @@ func TestBashGateGoAbortedWhileAsking(t *testing.T) {
 	}
 	if tr.approvals["call1"] != nil {
 		t.Fatal("an aborted gate recorded its decision")
+	}
+}
+
+func TestBashSkipsCardForRisk(t *testing.T) {
+	model := func(risk string) bashAnalysis {
+		return bashAnalysis{needsPermission: true, riskLevel: risk, byModel: true}
+	}
+	for _, c := range []struct {
+		name string
+		a    bashAnalysis
+		on   bool
+		want bool
+	}{
+		{"off", model("medium"), false, false},
+		{"model low", model("low"), true, true},
+		{"model medium", model("medium"), true, true},
+		{"model high", model("high"), true, false},
+		{"local danger rule", bashAnalysis{needsPermission: true, riskLevel: "medium"}, true, false},
+		{"fallback", bashDefaultAnalysis("rm -rf x"), true, false},
+	} {
+		if got := bashSkipsCardForRisk(c.a, c.on); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
 	}
 }

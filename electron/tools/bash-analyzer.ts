@@ -11,6 +11,27 @@ export interface BashAnalysisResult {
     riskLevel: 'safe' | 'low' | 'medium' | 'high';
     /** Whether the command might modify files in the workspace */
     mightModifyFiles: boolean;
+    /** The tool model rated it (not a local rule or the ask-anyway fallback). */
+    byModel?: boolean;
+}
+
+/**
+ * security.askOnlyForHighRiskCommands: a command the tool model rated low or
+ * medium runs without a card. A local danger rule, a model rated "high", and
+ * every fallback (no tool model, a timeout, an unreadable reply) still ask.
+ */
+export function askOnlyForHighRisk(): boolean {
+    try {
+        const settings = databaseService.getSettings();
+        if (!settings?.settingsData) return false;
+        return JSON.parse(settings.settingsData)?.security?.askOnlyForHighRiskCommands === true;
+    } catch {
+        return false;
+    }
+}
+
+export function skipsCardForRisk(analysis: BashAnalysisResult, highRiskOnly: boolean): boolean {
+    return highRiskOnly && analysis.byModel === true && analysis.riskLevel !== 'high';
 }
 
 // Get user's language preference from settings
@@ -449,7 +470,7 @@ export async function analyzeBashCommand(command: string, workspaceRoot?: string
                 }
 
                 console.log('[BashAnalyzer] Parsed AI result:', parsed);
-                return parsed;
+                return { ...parsed, byModel: true };
             } catch {
                 console.warn('Failed to parse bash analysis response:', responseText);
                 return {

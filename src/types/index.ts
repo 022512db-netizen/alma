@@ -177,6 +177,7 @@ export interface AppSettings {
         enableLogging: boolean;
         logLevel: 'error' | 'warn' | 'info' | 'debug';
         autoApproveToolRequests: boolean; // Auto-approve all tool permission requests
+        askOnlyForHighRiskCommands?: boolean; // Bash: only commands the tool model rates high risk ask
         // Sandbox settings for Bash tool
     };
 

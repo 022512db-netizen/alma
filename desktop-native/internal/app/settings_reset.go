@@ -48,7 +48,7 @@ func init() {
 // outside the window (models, language) stay as they are.
 var settingsResetPaths = map[string][]string{
 	"general": {
-		"security.autoApproveToolRequests", "general.quickChatHideOnBlur", "general.autoStart",
+		"security.autoApproveToolRequests", "security.askOnlyForHighRiskCommands", "general.quickChatHideOnBlur", "general.autoStart",
 		"general.minimizeToTray", "general.closeToTray", "general.analyticsEnabled", "general.startMinimized",
 		"general.hideDockIcon", "general.dockIconWithWindows", "general.hideTrayIcon", "general.quickChatInjectScreenContext",
 		"general.quickChatClickThroughDefault", "general.herdrNotifications", "general.notificationSound",

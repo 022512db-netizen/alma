@@ -903,6 +903,7 @@
             "toolModel": "用于标题、记忆、活动总结等后台任务",
             "visionModel": "为看不到图片的模型描述图片",
             "autoApprove": "工具无需确认直接运行",
+            "highRiskOnly": "工具模型评为低危或中危的命令直接运行",
             "windowsShell": "Bash 工具运行命令所用的 Shell",
             "titleInstructions": "工具模型为对话命名的方式"
         },
@@ -1194,7 +1195,8 @@
             "permissionRequest": {
                 "title": "权限请求",
                 "autoApprove": "自动批准所有工具请求",
-                "autoApproveDesc": "开启后，所有工具权限请求将被自动批准，无需手动确认。请谨慎使用。"
+                "autoApproveDesc": "开启后，所有工具权限请求将被自动批准，无需手动确认。请谨慎使用。",
+                "highRiskOnly": "只在高危命令时询问"
             },
             "analytics": {
                 "title": "隐私",

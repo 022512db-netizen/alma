@@ -45,6 +45,8 @@ type bashAnalysis struct {
 	description      string
 	riskLevel        string
 	mightModifyFiles bool
+	// byModel: the tool model rated it (not a local rule or a fallback).
+	byModel bool
 }
 
 // bashFileModifyRes is FILE_MODIFYING_PATTERNS (JS "." never matches a line
@@ -211,7 +213,28 @@ func bashParseAnalysis(text, command string) bashAnalysis {
 	} else {
 		a.mightModifyFiles = np && a.riskLevel != "safe"
 	}
+	a.byModel = true
 	return a
+}
+
+// bashSkipsCardForRisk is skipsCardForRisk: with
+// security.askOnlyForHighRiskCommands, a command the tool model rated low or
+// medium runs without a card; a local danger rule, a "high" and every
+// fallback still ask.
+func bashSkipsCardForRisk(a bashAnalysis, highRiskOnly bool) bool {
+	return highRiskOnly && a.byModel && a.riskLevel != "high"
+}
+
+func (t *turn) bashAskOnlyForHighRisk() bool {
+	if t.r.DB == nil {
+		return false
+	}
+	db := t.r.DB()
+	if db == nil {
+		return false
+	}
+	v, err := toolmodel.Setting(db, "security", "askOnlyForHighRiskCommands")
+	return err == nil && v == true
 }
 
 // bashAnalyze is analyzeBashCommand; errBashGateNode leaves the gate to Node
@@ -358,7 +381,7 @@ func (t *turn) bashGateGo(ctx context.Context, b BashBridge, command, root, tool
 	if err != nil {
 		return errBashGateNode
 	}
-	if !a.needsPermission {
+	if !a.needsPermission || bashSkipsCardForRisk(a, t.bashAskOnlyForHighRisk()) {
 		return nil
 	}
 	t.bashPart(ctx, b, toolCallID, jsjson.Obj("state", "approval-requested"), "")
