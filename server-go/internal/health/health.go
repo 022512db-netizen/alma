@@ -86,7 +86,7 @@ func (s *Service) name(ctx context.Context) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.auto == "" {
-		s.auto = autoDeviceName()
+		s.auto = AutoDeviceName()
 	}
 	return s.auto
 }
@@ -166,7 +166,8 @@ func ResolveDeviceName(custom any, auto string) string {
 
 var localSuffix = regexp.MustCompile(`(?i)\.(local|lan)$`)
 
-func autoDeviceName() string {
+// AutoDeviceName is mobile-identity.ts autoDeviceName, uncached.
+func AutoDeviceName() string {
 	name := ""
 	if runtime.GOOS == "darwin" {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)

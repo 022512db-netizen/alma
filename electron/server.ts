@@ -3715,6 +3715,9 @@ delete process.env.ALMA_GO_ARCHIVE_URL;
 // go-bridge(usage-migration): the Go server runs the usage migration (B55).
 const GO_USAGE_MIGRATION = !!(GO_BRIDGE_SECRET && process.env.ALMA_GO_USAGE_MIGRATION);
 delete process.env.ALMA_GO_USAGE_MIGRATION;
+// G19b: the Go server re-reads the gateway model windows (startGatewayLimitsRefresh).
+const GO_GATEWAY_LIMITS = !!(GO_BRIDGE_SECRET && process.env.ALMA_GO_GATEWAY_LIMITS);
+delete process.env.ALMA_GO_GATEWAY_LIMITS;
 // B76: the Go server runs the memory sleep cycle (routes + daily scheduler).
 const GO_MEMORY_SLEEP = !!(GO_BRIDGE_SECRET && process.env.ALMA_GO_MEMORY_SLEEP);
 delete process.env.ALMA_GO_MEMORY_SLEEP;
@@ -32810,7 +32813,7 @@ ${memoryList}`;
             console.error('[Capabilities] Background initialization failed:', error);
         });
         // A gateway's model windows can change after a model was added.
-        startGatewayLimitsRefresh();
+        if (!GO_GATEWAY_LIMITS) startGatewayLimitsRefresh();
         if (databaseService.getAllProviders().some(provider => provider.enabled && provider.type === 'aihubmix')) {
             getAihubmixModelCatalog().catch(error => {
                 console.error('[AIHubMix] Background model catalog initialization failed:', error);

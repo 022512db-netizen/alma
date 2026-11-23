@@ -64,6 +64,27 @@ func TestCtG19LazyNoNode(t *testing.T) {
 	time.Sleep(500 * time.Millisecond) // a late bridge notification would land by now
 	noNode("thread + settings")
 
+	// G19b: what a Node started now would answer, given by Go while idle
+	// (ALMA_NODE_GEN_LAZY_<GROUP>=1 sends each back to Node).
+	if o := c.get("/api/activity-recorder/status").Want(200).Obj(); o["running"] != false || o["config"] != nil {
+		t.Fatalf("activity status %v", o)
+	}
+	if o := c.get("/api/mobile-relay/status").Want(200).Obj(); o["state"] != "stopped" {
+		t.Fatalf("mobile relay status %v", o)
+	}
+	if o := c.get("/api/pip/state").Want(200).Obj(); o["open"] != false {
+		t.Fatalf("pip state %v", o)
+	}
+	c.post("/api/pip/hide", map[string]any{}).Want(200)
+	c.post("/api/pip/invalidate", map[string]any{"threadId": tid}).Want(200)
+	c.post("/api/pip/invalidate", map[string]any{}).Want(400)
+	c.put("/api/herdr/mutes", map[string]any{"workspace": "g19b-w", "muted": true}).Want(200)
+	c.put("/api/herdr/mutes", map[string]any{"workspace": "g19b-w", "muted": false}).Want(200)
+	pins := c.get("/api/herdr/pins").Want(200).Obj()
+	c.put("/api/herdr/pins", map[string]any{"tabs": pins["tabs"]}).Want(200)
+	time.Sleep(500 * time.Millisecond)
+	noNode("activity, relay, pip, herdr")
+
 	const reply = "Lazy Node woke for this"
 	llm.On(mockllm.MatchUserText("ct-g19-lazy"), mockllm.Reply{Text: reply})
 	ws := wsDial(t, "/ws/threads")

@@ -18,7 +18,9 @@ import (
 	"github.com/yetone/alma/server-go/internal/personal"
 	"github.com/yetone/alma/server-go/internal/plugins"
 	"github.com/yetone/alma/server-go/internal/pluginspath"
+	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/proxy"
+	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/schema"
 	"github.com/yetone/alma/server-go/internal/startup"
 	"github.com/yetone/alma/server-go/internal/teamhost"
@@ -360,4 +362,13 @@ func field(o *jsonx.Object, k string) any {
 		return nil
 	}
 	return o.Val(k)
+}
+
+// gatewayLimitsRegistry is r, or "off" when ALMA_NODE_GEN_GATEWAY_LIMITS=1
+// leaves the gateway limits refresh to Node.
+func gatewayLimitsRegistry(r *router.Registry) *router.Registry {
+	if !providers.GatewayLimitsInGo() {
+		return router.New("off")
+	}
+	return r
 }

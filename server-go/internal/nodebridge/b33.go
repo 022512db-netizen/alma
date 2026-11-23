@@ -3,6 +3,7 @@ package nodebridge
 import (
 	"context"
 	"fmt"
+	"os"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -119,6 +120,9 @@ func (c *Client) HerdrPaneCwd(ctx context.Context, pane string) (cwd string, fou
 // so its alerts (mutes.has) see the change. Before the herdr routes are
 // registered Node has no service; its HerdrMutes reads the file then.
 func (c *Client) HerdrMutes(ctx context.Context, workspaces, tabs []string) error {
+	if c.idleHerdr() {
+		return nil
+	}
 	b := jsonx.NewObject()
 	b.Set("workspaces", stringsToAny(workspaces))
 	b.Set("tabs", stringsToAny(tabs))
@@ -130,10 +134,20 @@ func (c *Client) HerdrMutes(ctx context.Context, workspaces, tabs []string) erro
 // clients on /ws/herdr. Before the herdr routes are registered Node has no
 // service; it reads the file when its service starts.
 func (c *Client) HerdrPins(ctx context.Context, tabs []string) error {
+	if c.idleHerdr() {
+		return nil
+	}
 	b := jsonx.NewObject()
 	b.Set("tabs", stringsToAny(tabs))
 	_, err := c.call(ctx, "/__alma_go/herdr/pins", b)
 	return err
+}
+
+// idleHerdr: the lazy child is idle, so no herdr service holds the lists
+// (a Node started later reads both files); G19b, killed by
+// ALMA_NODE_GEN_LAZY_HERDR=1.
+func (c *Client) idleHerdr() bool {
+	return c.idle() && os.Getenv("ALMA_NODE_GEN_LAZY_HERDR") != "1"
 }
 
 func stringsToAny(ss []string) []any {

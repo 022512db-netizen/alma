@@ -333,6 +333,7 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, usage.MigrationGroup, "ALMA_GO_USAGE_MIGRATION") // B55
 	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, memories.Group, "ALMA_GO_MEMORY_SLEEP")          // B76
 	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, plugins.Group, "ALMA_GO_PLUGIN_UPDATES")         // B94
+	cfg.Child.Env = groupChildEnv(cfg.Child.Env, gatewayLimitsRegistry(s.Registry), providers.Group, providers.GatewayLimitsEnv) // G19b
 	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, threads.Group, "ALMA_GO_DB_READS")               // Node's page cache shrinks
 	cfg.Child.Env, s.goTurns = turnsChildEnv(cfg.Child.Env, s.Registry)
 	cfg.Child.Env = threadshttp.UserSaveChildEnv(cfg.Child.Env, s.goTurns) // S4a
@@ -1033,7 +1034,8 @@ func New(cfg Config) *Server {
 		ready, capable, err := s.Bridge.MobilePushStatus(ctx)
 		return mobilepush.Status{Ready: ready, PushCapable: capable}, err
 	}}
-	mobilerelay.Register(r, &mobilerelay.Service{Settings: s.Settings, Live: s.Bridge.MobileRelayLive, Relay: s.Relay, OAuth: s.RelayOAuth,
+	s.registerLazyIdle(r) // G19b: the PiP routes while Node is idle
+	mobilerelay.Register(r, &mobilerelay.Service{Settings: s.Settings, Live: s.mobileRelayLive, Relay: s.Relay, OAuth: s.RelayOAuth,
 		Phones: &mobilerelay.Phones{ // B82
 			IsPhone: func(r *http.Request) bool { return isPhoneRequest(r.Header) },
 			Revoke:  pushSvc.RevokePhone,
@@ -1190,7 +1192,7 @@ func New(cfg Config) *Server {
 	(&support.Service{Rearview: rv, DB: s.DB, // B75
 		Models: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}},
 		Chain:  rvChain}).Register(r)
-	s.Activity = &activity.Service{DB: s.DB, State: s.Bridge.ActivityState, // B34, B87a, B87b
+	s.Activity = &activity.Service{DB: s.DB, State: s.activityState, // B34, B87a, B87b; G19b: idle answer
 		Control: s.Bridge.ActivityControl, OpenURL: activity.OpenExternal,
 		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}},
 		Model: activity.Model{
@@ -1601,6 +1603,9 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 	if s.Registry.Enabled(plugins.Group) && s.Plugins != nil {
 		go s.Plugins.Run(ctx, s.waitReady) // B94
+	}
+	if gatewayLimitsRegistry(s.Registry).Enabled(providers.Group) { // G19b: 9bf95173f's startGatewayLimitsRefresh
+		go (&providers.GatewayLimits{Service: s.Providers, ResolveSystemProxy: s.Bridge.ResolveProxy}).Run(ctx, s.goReady)
 	}
 	err := s.Child.Run(ctx)
 	s.Bun.Close()      // a bun child outlives nothing it was started for

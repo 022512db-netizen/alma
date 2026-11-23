@@ -18926,11 +18926,8 @@ Code: `internal/server/lazy.go`.
 - **Deferred while idle, and run when Node starts** (Node-only boot jobs; no
   user-visible effect in a session without Node): the legacy image timer,
   deviceName, the hashline setting, the plugin update checker, and the Node
-  self-health heartbeat. Since 9bf95173f also the gateway limits refresh
-  (startGatewayLimitsRefresh: a gateway's model windows re-read at startup
-  and every 3 h). While Node is idle that one leaves stored windows stale,
-  so port it to Go (gateway-limits-refresh.ts, 141 lines) before lazy mode
-  turns on by default.
+  self-health heartbeat. (The gateway limits refresh of 9bf95173f runs in
+  Go since G19b.)
 - **Tally** (traced lazy run of the whole contract suite, one server, 681
   pass; the first wake was `bridge ActivityState <- activity.state` 1 s
   after boot, and the rest are needs after it, as counts). In descending
@@ -18959,8 +18956,70 @@ Code: `internal/server/lazy.go`.
      /api/chat/completions` 11), `/api/tools/invoke` 12.
   6. **shadowGetThread** (655) only runs on the contract's shadow compare
      (`ALMA_CT_SHADOW_READS=1`).
-- Known: `TestCtThreadsB49`'s golden predates a3a046329 (Node's gauge now
-  always sends outputReserve), so it is red in every mode. It isn't G19's.
+- **G19b** (2026-11-24, origin/main ef90e1dc0; gateway limits from Node
+  9bf95173f). The non-turn wakes:
+  - **Gateway limits in Go** (`internal/providers/gatewaylimits.go`, the port
+    of gateway-limits-refresh.ts): 20 s after the database is ready and then
+    every 3 h, each enabled OpenAI / custom (non-Anthropic) provider with a
+    base URL has its `/models` (then `/v1/models` for a custom one without a
+    version suffix) read, 15 s each, through the provider's proxy, and the
+    stated context window / reply limit written onto its stored models
+    (re-read inside the write). Node is told with `ALMA_GO_GATEWAY_LIMITS=1`
+    and skips `startGatewayLimitsRefresh`. Kill switch
+    `ALMA_NODE_GEN_GATEWAY_LIMITS=1` (or the providers group off) leaves it
+    to Node. Unit: `TestApplyGatewayLimits`, `TestGatewayModelsURLs`,
+    `TestGatewayLimitsRefresh`. This was the blocker for lazy by default.
+  - **Idle answers** (`internal/server/lazyidle.go`), what a Node started now
+    would answer, each with a kill switch `ALMA_NODE_GEN_LAZY_<GROUP>=1`:
+    - ACTIVITY: ActivityState without ensure is `{ensureError: null, store:
+      false, recorder: null}` (Node makes the store and recorder only on
+      auto-start, which wakes at boot, or ensure). `/status` and the reads
+      built on it answer "not running" without Node.
+    - RELAY: MobileRelayLive is getMobileRelayLiveStatus with no relay client
+      (or the Go runtime's stopped status as sent), no LAN direct and no
+      phone presence; the phones come from mobile_push_devices
+      (`mobilepush.PairedPhones`, listPairedPhones with the duplicate
+      cleanup's grouping). A sync that turns on a Node service still wakes.
+    - PIP: `GET /api/pip/state`, `POST /api/pip/hide`, `POST
+      /api/pip/invalidate` on an empty PiP stack (router group `pip-idle`;
+      `ALMA_GO_ROUTES=-pip-idle` also kills it). Present still wakes.
+    - HERDR: the mute and pin notifications are no-ops (Node's herdr service
+      reads both files when it starts; `nodebridge.idleHerdr`).
+  - Not done: SkillsEffect. A skills scan first asks Node for its bundled
+    skills dir (`SkillsEnv`: process.resourcesPath / __dirname candidates,
+    plus cleanupLegacyBundledSkills), so the first skills read wakes Node
+    anyway; the unindex / refresh reindex can move only after that does.
+  - `TestCtThreadsB49`'s golden re-recorded (stale since a3a046329, the
+    gauge's outputReserve); node recorded twice, the same.
+  - Check: `TestCtG19LazyNoNode` also calls the activity status, the relay
+    status, the three PiP routes and the herdr mutes / pins writes, and
+    asserts no Node.
+    Sabotage (every idle answer off) fails it with the first wake
+    `bridge ActivityState`. Unit: mobilepush `TestPairedPhones`.
+  - Wide set: node ×2 681 pass, the same; go ×3 686, go-proxy 683, kill 686,
+    OWNER 685, lazy 686; 0 fail, 0 DISAGREES, 0 VanishGuard. vet (with
+    `-tags contract`) and `-race` clean on the touched packages;
+    threadStateLedger 42 pass; tsc 147, the baseline since upstream
+    88c7d66ea (electron/chrome-live.test.ts:336); none in the lines touched.
+  - **Tally** (traced lazy run, whole suite, one server): 5418 needs, and
+    the first wake is still `bridge ActivityState` 2 s after boot, because
+    the first test (TestActivityRecorderNarrativeB87a) asks for the
+    recorder's store (ensure), which only Node has. So the suite's counts
+    are almost all after the wake and barely move (ActivityState 137,
+    MobileRelayLive 111, `GET /api/pip/state` 30, HerdrMutes 30 are the
+    calls made with Node up); what G19b removes shows in the lazy check, a
+    session that does not touch the recorder. Remaining order, unchanged
+    apart from these:
+    1. the turn (G7 step 4: `ws /ws/threads` 538, TurnValidate 157, TurnBash
+       187, TurnTool 31, ChatSend 43, compact 15);
+    2. the activity recorder in Go (store + recorder; native bundle only),
+       then the reads still asking Node: ChromeRelayState 20,
+       RemoteHostStatuses 18, MemoryRebuildState 18, UsagePricing 18,
+       `GET /api/refs/time-clues` 16, SkillsEnv (the bundled skills dir;
+       SkillsEffect 48 after it);
+    3. the notifications after the wake (SettingsWritten 396,
+       ProviderModelsWritten 269, MCPState 114);
+    4. plugins (by design) and the Node-hosted services, as in G19's list.
 
 ## G11: personal-host ops in Go (2026-11-22, Node 6038704b6)
 

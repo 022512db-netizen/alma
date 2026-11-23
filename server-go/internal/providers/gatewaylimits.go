@@ -1,0 +1,277 @@
+package providers
+
+// gatewaylimits is electron/gateway-limits-refresh.ts (Node 9bf95173f):
+// the context window and reply limit a gateway reports for its models are
+// re-read from its /models list at startup (after 20 s) and every three
+// hours, and written onto the models a provider already has. Only those
+// two numbers change, and only when the gateway states them; the user's
+// overrides (capabilityOverrides) are never touched.
+//
+// The Go server runs it (Node is told with ALMA_GO_GATEWAY_LIMITS=1 and
+// skips its own); ALMA_NODE_GEN_GATEWAY_LIMITS=1 leaves it to Node.
+//
+// Known differences, on inputs no working gateway sends: a customHeaders
+// block that is not a JSON object is left out (Node spreads a string's or
+// an array's indexes), and a stored capabilities value that is not an
+// object leaves that model alone (Node spreads it).
+
+import (
+	"context"
+	"database/sql"
+	"log"
+	"os"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// GatewayLimitsEnv tells Node the Go server runs the refresh.
+const GatewayLimitsEnv = "ALMA_GO_GATEWAY_LIMITS"
+
+// GatewayLimitsInGo: the refresh runs here (not killed).
+func GatewayLimitsInGo() bool { return os.Getenv("ALMA_NODE_GEN_GATEWAY_LIMITS") != "1" }
+
+const (
+	gatewayLimitsFirst = 20 * time.Second
+	gatewayLimitsEvery = 3 * time.Hour
+	gatewayFetchLimit  = 15 * time.Second
+)
+
+// applyGatewayLimits is applyGatewayLimits: stored with the gateway's
+// current limits applied, or nil when nothing changed.
+func applyGatewayLimits(stored []any, items []any) []any {
+	byID := map[string]*jsonx.Object{}
+	for _, it := range items {
+		if o, ok := jsonx.AsObject(it); ok {
+			if id, ok := o.Val("id").(string); ok {
+				byID[id] = o
+			}
+		}
+	}
+	changed := false
+	next := make([]any, len(stored))
+	for i, m := range stored {
+		next[i] = m
+		model, ok := jsonx.AsObject(m)
+		if !ok {
+			continue
+		}
+		id, ok := model.Val("id").(string)
+		if !ok {
+			continue
+		}
+		item := byID[id]
+		if item == nil {
+			continue
+		}
+		cw, hasCW := positive(item.Val("context_window"), item.Val("context_length"), item.Val("max_input_tokens"), item.Val("max_context_length"))
+		mo, hasMO := positive(item.Val("max_output_tokens"), item.Val("max_completion_tokens"))
+		var caps *jsonx.Object
+		switch c := model.Val("capabilities").(type) {
+		case *jsonx.Object:
+			caps = c.Clone()
+		default:
+			if jsonx.Truthy(c) {
+				continue // {...'str'} spreads indexes: not reproduced
+			}
+			caps = jsonx.NewObject()
+		}
+		modelChanged := false
+		if hasCW {
+			if cur, ok := caps.Val("contextWindow").(float64); !ok || cur != cw {
+				caps.Set("contextWindow", cw)
+				modelChanged = true
+			}
+		}
+		if hasMO {
+			if cur, ok := caps.Val("maxOutputTokens").(float64); !ok || cur != mo {
+				caps.Set("maxOutputTokens", mo)
+				modelChanged = true
+			}
+		}
+		if !modelChanged {
+			continue
+		}
+		changed = true
+		nm := model.Clone()
+		nm.Set("capabilities", caps)
+		next[i] = nm
+	}
+	if !changed {
+		return nil
+	}
+	return next
+}
+
+// gatewayModelsURLs is gatewayModelsUrls: the /models URLs to try.
+func gatewayModelsURLs(typ, baseURL string) []string {
+	base := trailingSlashes.ReplaceAllString(jsonx.TrimJS(baseURL), "")
+	if base == "" {
+		return nil
+	}
+	urls := []string{base + "/models"}
+	if typ == "custom" && !versionSuffix.MatchString(base) {
+		urls = append(urls, base+"/v1/models")
+	}
+	return urls
+}
+
+// GatewayLimits runs the refresh; start Run once.
+type GatewayLimits struct {
+	Service *Service
+	// ResolveSystemProxy answers network.proxy type "system"; nil skips a
+	// gateway behind it this round.
+	ResolveSystemProxy func(ctx context.Context, target string) (string, error)
+	// First and Every override the 20 s / 3 h schedule (tests).
+	First, Every time.Duration
+}
+
+// Run is startGatewayLimitsRefresh: once after First, then every Every,
+// until ctx ends. ready gates the first round (the database is open).
+func (g *GatewayLimits) Run(ctx context.Context, ready func(ctx context.Context) error) {
+	first, every := g.First, g.Every
+	if first == 0 {
+		first = gatewayLimitsFirst
+	}
+	if every == 0 {
+		every = gatewayLimitsEvery
+	}
+	if ready != nil && ready(ctx) != nil {
+		return
+	}
+	timer := time.NewTimer(first)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return
+	case <-timer.C:
+	}
+	g.Refresh(ctx)
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			g.Refresh(ctx)
+		}
+	}
+}
+
+// Refresh is refreshGatewayLimits: every enabled OpenAI-style provider
+// with its own base URL.
+func (g *GatewayLimits) Refresh(ctx context.Context) {
+	s := g.Service
+	db, err := s.db()
+	if err != nil {
+		return
+	}
+	rows, err := allProviders(ctx, db)
+	if err != nil {
+		return
+	}
+	for _, p := range rows {
+		if ctx.Err() != nil {
+			return
+		}
+		if p.Val("enabled") == false {
+			continue
+		}
+		typ, _ := p.Val("type").(string)
+		format, _ := p.Val("apiFormat").(string)
+		base, _ := p.Val("baseURL").(string)
+		if !(typ == "openai" || (typ == "custom" && format != "anthropic")) || base == "" {
+			continue
+		}
+		g.refreshProvider(ctx, db, p, typ, base)
+	}
+}
+
+func (g *GatewayLimits) refreshProvider(ctx context.Context, db *sql.DB, p *jsonx.Object, typ, base string) {
+	stored, _ := p.Val("availableModels").([]any)
+	if len(stored) == 0 {
+		return
+	}
+	hdr := jsonx.NewObject()
+	if raw, _ := p.Val("customHeaders").(string); raw != "" {
+		if v, err := jsonx.Parse([]byte(raw)); err == nil {
+			if o, ok := jsonx.AsObject(v); ok {
+				for _, k := range o.Keys() {
+					hdr.Set(k, jsonx.ToString(o.Val(k)))
+				}
+			}
+		}
+	}
+	if key, _ := p.Val("apiKey").(string); key != "" {
+		hdr.Set("Authorization", "Bearer "+key)
+	}
+	h := make([]header, 0, hdr.Len())
+	for _, k := range hdr.Keys() {
+		h = append(h, header{k, hdr.Val(k).(string)})
+	}
+	id, _ := p.Val("id").(string)
+	f := &netFetcher{DB: g.Service.DB, Cancelable: true, ResolveSystemProxy: g.ResolveSystemProxy}
+	for _, u := range gatewayModelsURLs(typ, base) {
+		items, ok := g.fetchItems(ctx, f, u, h)
+		if !ok {
+			continue // offline, not ok, or not JSON: the next URL
+		}
+		if g.store(ctx, db, id, items) {
+			log.Printf("[GatewayLimits] %s: limits updated from %s", id, u)
+		}
+		return
+	}
+}
+
+// fetchItems is one try: ok=false when Node's loop would go on to the
+// next URL (a rejection, a non-2xx answer, a body that is not JSON).
+func (g *GatewayLimits) fetchItems(ctx context.Context, f *netFetcher, u string, h []header) ([]any, bool) {
+	ctx, cancel := context.WithTimeout(ctx, gatewayFetchLimit)
+	defer cancel()
+	res, err := f.Fetch(ctx, u, h)
+	if err != nil || !res.ok() {
+		return nil, false
+	}
+	data, ok := res.json()
+	if !ok {
+		return nil, false
+	}
+	o, _ := jsonx.AsObject(data)
+	var items []any
+	if o != nil {
+		items, _ = o.Val("data").([]any)
+	}
+	if items == nil {
+		items = []any{}
+	}
+	return items, true
+}
+
+// store applies the items to the provider's current models and writes
+// them (updateProviderAvailableModels) when something changed. It reads
+// the row again inside the write, so a model list changed while the
+// gateway answered is kept.
+func (g *GatewayLimits) store(ctx context.Context, db *sql.DB, id string, items []any) bool {
+	s := g.Service
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return false
+	}
+	defer tx.Rollback() //nolint:errcheck
+	cur, err := providerByID(ctx, tx, id)
+	if err != nil || cur == nil {
+		return false
+	}
+	stored, _ := cur.Val("availableModels").([]any)
+	next := applyGatewayLimits(stored, items)
+	if next == nil {
+		return false
+	}
+	if _, err := tx.ExecContext(ctx, `update "providers" set "available_models" = ? where "providers"."id" = ?`, jsonx.MarshalString(validModels(next)), id); err != nil {
+		return false
+	}
+	return tx.Commit() == nil
+}
