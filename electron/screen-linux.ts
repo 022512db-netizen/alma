@@ -38,6 +38,41 @@ export interface LinuxScreen {
     close(): void;
     /** The shots leave the pointer out when asked (the phone then draws its own). */
     honorsCursor?: boolean;
+    /**
+     * One window instead of the whole display (Windows): the windows to pick
+     * from, front to back; one alone and where it is now (a window that is
+     * gone throws code 'window_closed'); and bringing it to the front.
+     */
+    windows?(args: { icons: boolean; thumbWidth: number }): Promise<ScreenWindowListing[]>;
+    shotWindow?(args: { windowId: number; maxWidth: number; quality: number; cursor?: boolean }): Promise<IabFrame & { window: ScreenWindowPlace }>;
+    focusWindow?(windowId: number): Promise<void>;
+}
+
+/** A window in the phone's picker (the macOS helper's screen_windows row). */
+export interface ScreenWindowListing {
+    id: number;
+    pid: number;
+    app: string;
+    bundleId?: string;
+    title: string;
+    width: number;
+    height: number;
+    displayId: number;
+    focused?: boolean;
+    icon?: string;
+    thumb?: string;
+    thumbWidth?: number;
+    thumbHeight?: number;
+}
+
+/** Where a shown window is now (its size in logical pixels). */
+export interface ScreenWindowPlace {
+    app: string;
+    title: string;
+    bundleId?: string;
+    width: number;
+    height: number;
+    displayId: number;
 }
 
 /** A monitor as the phone's display picker sees it. */

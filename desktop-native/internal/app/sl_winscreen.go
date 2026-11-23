@@ -9,7 +9,8 @@ package app
 //	     (X-Width, X-Height) | {error, code?}
 //	POST /screen/input RemoteInputArgs -> {success} | {error, code?}
 //
-// Coordinates on the wire are 0…1 fractions of the display, as everywhere
+// and one window rather than the display (sl_winwindow.go). Coordinates on
+// the wire are 0…1 fractions of the display (or that window), as everywhere
 // in screen-live. Display ids are the ones the app reports to the server's
 // screen module (an HMONITOR on Windows, sl_screen.go's displays).
 
@@ -24,9 +25,11 @@ import (
 
 // slwShotRequest is screen-windows.ts's shot.
 type slwShotRequest struct {
-	DisplayID *int64  `json:"displayId"`
-	MaxWidth  int     `json:"maxWidth"`
-	Quality   float64 `json:"quality"`
+	DisplayID *int64 `json:"displayId"`
+	// WindowID: that window alone (sl_winwindow.go), not the display.
+	WindowID *int64  `json:"windowId"`
+	MaxWidth int     `json:"maxWidth"`
+	Quality  float64 `json:"quality"`
 	// Cursor draws the pointer into the picture (the phone draws its own in
 	// mouse mode, and then it is left out).
 	Cursor bool `json:"cursor"`
@@ -44,6 +47,8 @@ type slwInputArgs struct {
 	Key       string  `json:"key"`
 	Text      string  `json:"text"`
 	DisplayID *int64  `json:"display_id"`
+	// WindowID: x and y are fractions of that window, wherever it is now.
+	WindowID *int64 `json:"window_id"`
 }
 
 // errSlwLocked: the input desktop is not the user's (the lock screen, a UAC
@@ -56,8 +61,11 @@ var errSlwUnsupported = errors.New("Screen streaming is not available here")
 func slwError(w http.ResponseWriter, err error) {
 	w.Header().Set("Content-Type", "application/json")
 	body := map[string]any{"error": err.Error()}
-	if errors.Is(err, errSlwLocked) {
+	switch {
+	case errors.Is(err, errSlwLocked):
 		body["code"] = "locked"
+	case errors.Is(err, errSlwWindowClosed):
+		body["code"] = "window_closed"
 	}
 	w.WriteHeader(http.StatusInternalServerError)
 	_ = json.NewEncoder(w).Encode(body)
@@ -72,6 +80,10 @@ func slwRoutes(mux *http.ServeMux) {
 		var req slwShotRequest
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
 			http.Error(w, `{"error":"bad request"}`, http.StatusBadRequest)
+			return
+		}
+		if req.WindowID != nil {
+			slwWriteWindowShot(w, req)
 			return
 		}
 		jpg, width, height, err := slwShot(req)
@@ -97,6 +109,7 @@ func slwRoutes(mux *http.ServeMux) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"success":true}`))
 	})
+	slwWindowRoutes(mux)
 }
 
 // Virtual-key codes.

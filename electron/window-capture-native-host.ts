@@ -194,3 +194,67 @@ export async function nativeScreenShot(args: {
 export async function nativeScreenInput(args: unknown): Promise<void> {
     await nativeScreenPost('/screen/input', args, 5_000);
 }
+
+/** A window on the computer, as the phone's window picker lists it (sl_winwindow.go). */
+export interface NativeScreenWindow {
+    id: number;
+    pid: number;
+    app: string;
+    title: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    displayId: number;
+    focused?: boolean;
+    icon?: string;
+    thumb?: string;
+    thumbWidth?: number;
+    thumbHeight?: number;
+}
+
+/** Where a captured window is now. */
+export interface NativeScreenWindowInfo {
+    app: string;
+    title: string;
+    width: number;
+    height: number;
+    displayId: number;
+}
+
+/** The windows the phone can pick from, front to back (POST <url>/screen/windows). */
+export async function nativeScreenWindows(args: { icons: boolean; thumbWidth: number }): Promise<NativeScreenWindow[]> {
+    // Thumbnails draw every window: give a full desktop the time it takes.
+    const res = await nativeScreenPost('/screen/windows', args, 15_000);
+    const b = (await res.json().catch(() => null)) as { windows?: NativeScreenWindow[] } | null;
+    return Array.isArray(b?.windows) ? b.windows : [];
+}
+
+/**
+ * One window alone as a JPEG, and where it is now (POST <url>/screen/shot with
+ * a windowId). A window that is gone throws code 'window_closed'; so does an
+ * app too old to know windows, so the phone falls back to the display.
+ */
+export async function nativeScreenShotWindow(args: {
+    windowId: number;
+    maxWidth: number;
+    quality: number;
+    cursor: boolean;
+}): Promise<{ data: string; width: number; height: number; window: NativeScreenWindowInfo }> {
+    const res = await nativeScreenPost('/screen/shot', args, 10_000);
+    const header = res.headers.get('x-window');
+    let window: NativeScreenWindowInfo | null = null;
+    try {
+        window = header ? (JSON.parse(decodeURIComponent(header)) as NativeScreenWindowInfo) : null;
+    } catch {
+        window = null;
+    }
+    if (!window) throw new NativeScreenError('Update the Alma app on this computer to show a single window (window_closed)', 'window_closed');
+    const buf = Buffer.from(await res.arrayBuffer());
+    return { data: buf.toString('base64'), width: Number(res.headers.get('x-width')) || 0, height: Number(res.headers.get('x-height')) || 0, window };
+}
+
+/** Restores the window when minimised and brings it to the front (POST <url>/screen/focus). */
+export async function nativeScreenFocusWindow(windowId: number): Promise<void> {
+    await nativeScreenPost('/screen/focus', { windowId }, 5_000);
+}

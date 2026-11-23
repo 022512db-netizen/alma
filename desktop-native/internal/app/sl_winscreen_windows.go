@@ -205,20 +205,28 @@ func slwShot(req slwShotRequest) ([]byte, int, int, error) {
 		slwDrawCursor(mem, mon, float64(w)/float64(srcW))
 	}
 	slwGdiFlush.Call()
-	px := unsafe.Slice((*byte)(bits), w*h*4)
+	jpg, err := slwJPEG(unsafe.Slice((*byte)(bits), w*h*4), w, h, req.Quality)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	return jpg, w, h, nil
+}
+
+// slwJPEG encodes a top-down BGRA picture (a DIB's bits) at quality 0…1.
+func slwJPEG(px []byte, w, h int, quality float64) ([]byte, error) {
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	for i := 0; i < len(px); i += 4 {
+	for i := 0; i+3 < len(px) && i+3 < len(img.Pix); i += 4 {
 		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = px[i+2], px[i+1], px[i], 255
 	}
-	q := int(req.Quality*100 + 0.5)
+	q := int(quality*100 + 0.5)
 	if q < 1 || q > 100 {
 		q = 55
 	}
 	var buf bytes.Buffer
 	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: q}); err != nil {
-		return nil, 0, 0, err
+		return nil, err
 	}
-	return buf.Bytes(), w, h, nil
+	return buf.Bytes(), nil
 }
 
 // slwDrawCursor draws the pointer into the picture, scaled with it: GDI's
@@ -340,24 +348,38 @@ func slwSend(p unsafe.Pointer, n int) error {
 	return fmt.Errorf("Windows refused the input (a window running as administrator is in front?): %v", err)
 }
 
-// slwAt is a fraction of the display as SendInput's absolute coordinates
-// on the virtual desktop (0…65535 across it).
-func slwAt(id *int64, fx, fy float64) (slwMouseInput, error) {
-	mon, err := slwMonitor(id)
-	if err != nil {
-		return slwMouseInput{}, err
+// slwTarget is the rect the input's fractions are of, in physical pixels:
+// the window's frame when it names one (and that window), else the display.
+func slwTarget(args slwInputArgs) (slwRect, uintptr, error) {
+	if args.WindowID == nil {
+		mon, err := slwMonitor(args.DisplayID)
+		return mon, 0, err
 	}
-	px := slwFrac(mon.Left, mon.Right-mon.Left, fx)
-	py := slwFrac(mon.Top, mon.Bottom-mon.Top, fy)
+	h, err := slwLiveWindow(*args.WindowID, false)
+	if err != nil {
+		return slwRect{}, 0, err
+	}
+	frame, ok := slwFrame(h)
+	if !ok {
+		return slwRect{}, 0, errSlwWindowClosed
+	}
+	return frame, h, nil
+}
+
+// slwAt is a fraction of rect as SendInput's absolute coordinates on the
+// virtual desktop (0…65535 across it), and the pixel it lands on.
+func slwAt(rect slwRect, fx, fy float64) (slwMouseInput, int32, int32, error) {
+	px := slwFrac(rect.Left, rect.Right-rect.Left, fx)
+	py := slwFrac(rect.Top, rect.Bottom-rect.Top, fy)
 	const smXVirtual, smYVirtual, smCXVirtual, smCYVirtual = 76, 77, 78, 79
 	metric := func(i uintptr) int32 { r, _, _ := slwGetSystemMetrics.Call(i); return int32(r) }
 	vx, vy, vw, vh := metric(smXVirtual), metric(smYVirtual), metric(smCXVirtual), metric(smCYVirtual)
 	if vw <= 1 || vh <= 1 {
-		return slwMouseInput{}, errors.New("no screen to control")
+		return slwMouseInput{}, 0, 0, errors.New("no screen to control")
 	}
 	nx := (int64(px-vx)*65535 + int64(vw-1)/2) / int64(vw-1)
 	ny := (int64(py-vy)*65535 + int64(vh-1)/2) / int64(vh-1)
-	return slwMouseInput{DX: int32(nx), DY: int32(ny), Flags: slwMouseMove | slwMouseAbsolute | slwMouseVirtual}, nil
+	return slwMouseInput{DX: int32(nx), DY: int32(ny), Flags: slwMouseMove | slwMouseAbsolute | slwMouseVirtual}, px, py, nil
 }
 
 var (
@@ -378,9 +400,18 @@ func slwButtons(button string) (down, up uint32) {
 func slwInput(args slwInputArgs) error {
 	switch args.Kind {
 	case "pointer":
-		move, err := slwAt(args.DisplayID, args.X, args.Y)
+		rect, win, err := slwTarget(args)
 		if err != nil {
 			return err
+		}
+		move, px, py, err := slwAt(rect, args.X, args.Y)
+		if err != nil {
+			return err
+		}
+		// A press lands on what is at the point: the window, not
+		// whatever covers it (the picture shows it uncovered).
+		if win != 0 && args.Action != "move" && args.Action != "up" {
+			slwEnsureFrontAt(win, px, py)
 		}
 		press := func(button string, times int) []slwMouseInput {
 			down, up := slwButtons(button)
@@ -410,7 +441,11 @@ func slwInput(args slwInputArgs) error {
 		}
 		return nil
 	case "scroll":
-		move, err := slwAt(args.DisplayID, args.X, args.Y)
+		rect, _, err := slwTarget(args)
+		if err != nil {
+			return err
+		}
+		move, _, _, err := slwAt(rect, args.X, args.Y)
 		if err != nil {
 			return err
 		}
@@ -428,6 +463,17 @@ func slwInput(args slwInputArgs) error {
 			return nil
 		}
 		return slwSendMouse(in)
+	case "key", "text":
+		// Keys go to the window in front: make it this one.
+		if args.WindowID != nil {
+			h, err := slwLiveWindow(*args.WindowID, false)
+			if err != nil {
+				return err
+			}
+			slwEnsureForeground(h)
+		}
+	}
+	switch args.Kind {
 	case "key":
 		mods, vk, ok := slwCombo(args.Key)
 		if !ok {

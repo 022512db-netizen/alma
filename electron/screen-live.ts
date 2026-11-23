@@ -60,7 +60,7 @@ import path from 'node:path';
 import type { WebSocket } from 'ws';
 import { iabRtcBridge, type RtcDisplaySource, type RtcIceServer, type RtcSession } from './iab-rtc-bridge';
 import { msSinceLastComputerUseAction } from './pip/computerUseActivityClock';
-import { openLinuxScreen, type LinuxScreen, type ScreenDisplay } from './screen-linux';
+import { openLinuxScreen, type LinuxScreen, type ScreenDisplay, type ScreenWindowListing } from './screen-linux';
 import { openWindowsScreen } from './screen-windows';
 import { screenCursorPlan } from './screen-cursor';
 import { foldScroll, parseScrollInfo, ScrollInfoWatch, type PendingScroll } from './screen-scroll';
@@ -305,7 +305,8 @@ async function windowSource(windowId: number, edge: number): Promise<RtcDisplayS
     }
 }
 
-const isWindowClosed = (e: unknown) => /window_closed/.test(e instanceof Error ? e.message : String(e));
+const isWindowClosed = (e: unknown) =>
+    (e as { code?: unknown } | null)?.code === 'window_closed' || /window_closed/.test(e instanceof Error ? e.message : String(e));
 
 /**
  * What the phone is told when a capture fails. `code` lets it tell a slow
@@ -403,10 +404,10 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     let displayId = options.displayId;
     let display = displayInfo(displayId);
     let displays: ScreenDisplay[] | undefined;
-    // One window instead of the whole display (macOS): the picture is that
-    // window alone and input fractions are of it. Where it sits and how big
-    // it is come back with every capture.
-    let windowId = process.platform === 'darwin' ? options.windowId : undefined;
+    // One window instead of the whole display (macOS, and Windows through the
+    // native app): the picture is that window alone and input fractions are
+    // of it. Where it sits and how big it is come back with every capture.
+    let windowId = process.platform === 'darwin' || process.platform === 'win32' ? options.windowId : undefined;
     let windowInfo: { app: string; title: string; bundleId?: string; width: number; height: number; displayId: number } | null = null;
     let windowsListing = false;
     // Behind the lock screen there are no windows to show: the display is.
@@ -450,7 +451,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             mode: mode(),
             locked,
             ...(displays && displays.length > 0 ? { displays } : {}),
-            ...(!ownGrabs && process.platform === 'darwin' && helper ? { windows: true } : {}),
+            ...((!ownGrabs && process.platform === 'darwin' && helper) || ownScreen?.windows ? { windows: true } : {}),
             ...(win && windowId !== undefined ? { window: { id: windowId, app: win.app, title: win.title, bundleId: win.bundleId } } : {}),
             ...extra,
         });
@@ -485,14 +486,17 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
 
     const listWindows = async () => {
         if (windowsListing) return;
-        if (ownGrabs || process.platform !== 'darwin' || !helper) {
-            send({ type: 'windows', windows: [], error: 'Choosing a window is only available on macOS' });
+        const own = ownScreen?.windows ? ownScreen : null;
+        if (!own && (ownGrabs || process.platform !== 'darwin' || !helper)) {
+            send({ type: 'windows', windows: [], error: 'Choosing a window is only available on macOS and Windows' });
             return;
         }
         windowsListing = true;
         try {
-            const r = await computerUseManager.screenWindows({ icons: true, thumb_width: WINDOW_THUMB_WIDTH });
-            const windows = r.windows.map((w: ScreenWindowRow) => ({ ...w, width: Math.round(w.width), height: Math.round(w.height) }));
+            const rows: (ScreenWindowRow | ScreenWindowListing)[] = own?.windows
+                ? await own.windows({ icons: true, thumbWidth: WINDOW_THUMB_WIDTH })
+                : (await computerUseManager.screenWindows({ icons: true, thumb_width: WINDOW_THUMB_WIDTH })).windows;
+            const windows = rows.map(w => ({ ...w, width: Math.round(w.width), height: Math.round(w.height) }));
             send({ type: 'windows', windows });
         } catch (e) {
             send({ type: 'windows', windows: [], error: e instanceof Error ? e.message : String(e) });
@@ -600,6 +604,11 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 noteWindow(r.window);
                 // A window's shot never has the cursor in it.
                 noteShotCursor(true);
+            } else if (windowId !== undefined && !locked && ownScreen?.shotWindow) {
+                const r = await ownScreen.shotWindow({ windowId, maxWidth, quality, cursor: cursorPlan().shotCursor });
+                frame = { data: r.data, width: r.width, height: r.height };
+                noteWindow(r.window);
+                if (ownScreen.honorsCursor) noteShotCursor(true);
             } else if (ownScreen) {
                 frame = await ownScreen.shot({ maxWidth, quality, displayId, cursor: cursorPlan().shotCursor });
                 if (ownScreen.honorsCursor) noteShotCursor(true);
@@ -1200,6 +1209,22 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             }
             ownScreen = opened;
             helper = true;
+            if (windowId !== undefined && opened.focusWindow) {
+                // As on the Mac: bring the window forward (restoring it if
+                // minimised, since the phone chose it) and let its first
+                // capture say where it is.
+                const wid = windowId;
+                void opened
+                    .focusWindow(wid)
+                    .catch(e => {
+                        if (isWindowClosed(e)) windowGone();
+                        else console.warn('[screen-live] window focus failed:', e instanceof Error ? e.message : e);
+                    })
+                    .finally(() => schedule(0));
+                return;
+            }
+            // No windows here (Linux): the display.
+            windowId = undefined;
             sendStatus();
             schedule(0);
         });

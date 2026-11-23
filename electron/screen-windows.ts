@@ -8,7 +8,14 @@
 
 import { screen } from 'electron';
 import type { LinuxScreen, ScreenDisplay } from './screen-linux';
-import { hasNativeHost, nativeScreenInput, nativeScreenShot } from './window-capture-native-host';
+import {
+    hasNativeHost,
+    nativeScreenFocusWindow,
+    nativeScreenInput,
+    nativeScreenShot,
+    nativeScreenShotWindow,
+    nativeScreenWindows,
+} from './window-capture-native-host';
 
 /** The monitors, as the app reports them (HMONITOR ids, sizes in DIPs). */
 export async function windowsDisplays(): Promise<ScreenDisplay[]> {
@@ -31,6 +38,9 @@ export async function openWindowsScreen(): Promise<(LinuxScreen & { honorsCursor
         shot: ({ maxWidth, quality, displayId, cursor }) => nativeScreenShot({ maxWidth, quality, displayId, cursor: cursor !== false }),
         input: args => nativeScreenInput(args),
         displays: windowsDisplays,
+        windows: ({ icons, thumbWidth }) => nativeScreenWindows({ icons, thumbWidth }),
+        shotWindow: ({ windowId, maxWidth, quality, cursor }) => nativeScreenShotWindow({ windowId, maxWidth, quality, cursor: cursor !== false }),
+        focusWindow: windowId => nativeScreenFocusWindow(windowId),
         close: () => undefined,
         honorsCursor: true,
     };
