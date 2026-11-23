@@ -624,6 +624,7 @@ import { beginDiagnosticOperation, classifyApiOperation, withDiagnosticOperation
 import {
     buildInitialActiveTools,
     deferredToolsCalled,
+    turnLoadedTools,
     expandActiveToolCompanions,
     mentionsOverflowArchive,
     noteDeferredToolsLoaded,
@@ -27893,6 +27894,9 @@ ${memoryList}`;
         // Auto-selected tools and skills, used memories (go-bridge(turn-finalize):
         // a Go turn took them in its finalize window).
         if (!finalizeByGo) Object.assign(postGenMetadata, this.postGenSelections(turn, prepared));
+        // The tools the turn ended with active stay active on later turns
+        // (activeToolSet.ts turnLoadedTools; a Go turn's finalize writes its own).
+        if (!finalizeByGo && outcome.loadedTools && outcome.loadedTools.length > 0) postGenMetadata.loadedTools = outcome.loadedTools;
 
         // 1:1 report the raw finish reason from the LLM API — no normalization, no fabrication
         // rawFinishReason is the exact string the provider API returned (e.g. "end_turn", "stop", "MAX_TOKENS")
@@ -30452,6 +30456,11 @@ ${memoryList}`;
             }
 
             // The loop's last iteration ends here: hand the outcome to finalizeTurn.
+            // Auto tool selection keeps what the turn ended with active (turnLoadedTools).
+            const loadedTools =
+                selectedTools && 'ToolSearch' in selectedTools && opts?.toolKeys?.includes(AUTO_TOOL_SELECTION)
+                    ? turnLoadedTools(initialActiveTools, dynamicallyActivatedTools, new Set(Object.keys(selectedTools)))
+                    : undefined;
             return {
                 messageStorageId: attempt.messageStorageId,
                 uiMessageId,
@@ -30463,6 +30472,7 @@ ${memoryList}`;
                 totalUsage,
                 allSteps,
                 cacheWriteInputTokens,
+                ...(loadedTools ? { loadedTools } : {}),
             };
         } // End of attemptCompletionRetryLoop while loop
         return null;

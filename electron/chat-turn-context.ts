@@ -402,6 +402,12 @@ export interface StreamTurnOutcome {
     allSteps: any[];
     /** Anthropic cache-creation tokens from provider metadata. */
     cacheWriteInputTokens: number | undefined;
+    /**
+     * The tools the turn ended with active, for metadata.loadedTools (auto
+     * tool selection only; activeToolSet.ts turnLoadedTools). A Go turn
+     * reports its own.
+     */
+    loadedTools?: string[];
     /** go-bridge(turn-finish): a Go turn writes its own usage_records row after finalize (server-go/internal/turns/usagerecord.go). */
     usageRecordByGo?: boolean;
     /** go-bridge(turn-finish): the Go turn reports its end to the Go thread archiver itself. */

@@ -284,6 +284,10 @@ export interface ChatMessageMetadata {
     memoryExtractedAt?: string; // ISO timestamp of when memory was extracted
     // Auto-selected tools (when using auto tool selection mode)
     autoSelectedTools?: string[];
+    // The tools the turn ended with active (auto tool selection), kept
+    // active on later turns so the prompt cache's tool prefix only grows
+    // (tools/activeToolSet.ts turnLoadedTools). A JSON key: no migration.
+    loadedTools?: string[];
     // Auto-selected skills (when using auto skill selection mode)
     autoSelectedSkills?: string[];
     // Names for autoSelectedSkills, index-aligned. Skill ids hash the skill's

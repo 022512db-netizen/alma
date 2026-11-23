@@ -1670,7 +1670,11 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		}
 		t.mu.Lock()
 		out.ToolTimingTracker = nodebridge.TurnToolTiming{StartTimestamps: copyMap(t.toolStartTS), Durations: copyMap(t.toolDur)}
+		activated := append([]string{}, t.activated...)
 		t.mu.Unlock()
+		if t.p.StickyTools && t.p.InitialActiveTools != nil {
+			out.LoadedTools = turnLoadedTools(*t.p.InitialActiveTools, activated, t.p.Tools)
+		}
 		if notification != "" {
 			n := notification
 			out.AlmaNotificationOverview = &n
@@ -2466,6 +2470,34 @@ func noteDeferredToolsLoaded(msgs []ai.ModelMessage, loaded []deferredCall) ([]a
 		return msgs, false
 	}
 	return out, true
+}
+
+// turnLoadedTools is activeToolSet.ts turnLoadedTools: the tools the turn
+// ended with active (the initial set, the ones it activated, their
+// companions), less AttemptCompletion and anything not in the catalog,
+// kept as metadata.loadedTools when the catalog has ToolSearch (auto tool
+// selection), so later turns' tool lists only grow (the prompt cache).
+func turnLoadedTools(initial, activated []string, tools []nodebridge.TurnTool) []string {
+	available := map[string]bool{}
+	for _, d := range tools {
+		available[d.Name] = true
+	}
+	if !available["ToolSearch"] {
+		return nil
+	}
+	set := append([]string{}, initial...)
+	for _, a := range activated {
+		if !slices.Contains(set, a) {
+			set = append(set, a)
+		}
+	}
+	var out []string
+	for _, n := range expandActiveToolCompanions(set, available) {
+		if n != "AttemptCompletion" && available[n] && !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // widenActiveTools is the activeTools half of streamTurn's prepareStep: an

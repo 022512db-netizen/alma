@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -711,6 +712,10 @@ func TestRunAutoContinueOnLength(t *testing.T) {
 	if len(l.bodies) != 2 || !strings.Contains(l.bodies[1], "reached the output length limit") {
 		t.Fatalf("requests = %v", l.bodies)
 	}
+	// Not an auto-selection turn: nothing kept for later turns.
+	if fin.Outcome.LoadedTools != nil {
+		t.Fatalf("loadedTools = %v", fin.Outcome.LoadedTools)
+	}
 }
 
 // A ToolSearch result activates the tools it found (plus their companions)
@@ -729,9 +734,14 @@ func TestRunToolSearchActivation(t *testing.T) {
 		}
 		p["tools"] = []any{def("ToolSearch"), def("Bash"), def("BashOutput"), def("KillShell"), def("WebFetch")}
 		p["initialActiveTools"] = []string{"ToolSearch"}
+		p["stickyTools"] = true
 	})
 	if fin.Outcome == nil {
 		t.Fatalf("finish = %+v", fin.Error)
+	}
+	// What the turn ended with active is kept for later turns (metadata.loadedTools).
+	if got, want := fin.Outcome.LoadedTools, []string{"ToolSearch", "Bash", "BashOutput", "KillShell"}; !slices.Equal(got, want) {
+		t.Fatalf("loadedTools = %v, want %v", got, want)
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -767,9 +777,13 @@ func TestRunDeferredToolCalledDirectly(t *testing.T) {
 		}
 		p["tools"] = []any{def("ToolSearch"), def("Bash"), def("WebFetch")}
 		p["initialActiveTools"] = []string{"ToolSearch"}
+		p["stickyTools"] = true
 	})
 	if fin.Outcome == nil {
 		t.Fatalf("finish = %+v", fin.Error)
+	}
+	if got, want := fin.Outcome.LoadedTools, []string{"ToolSearch", "WebFetch"}; !slices.Equal(got, want) {
+		t.Fatalf("loadedTools = %v, want %v", got, want)
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -788,6 +802,27 @@ func TestRunDeferredToolCalledDirectly(t *testing.T) {
 	}
 	if strings.Contains(l.bodies[1], `"name":"Bash"`) {
 		t.Fatalf("second request offers Bash: %s", l.bodies[1])
+	}
+}
+
+// turnLoadedTools is activeToolSet.ts turnLoadedTools: the initial set, the
+// activated tools and their companions, in the catalog, less
+// AttemptCompletion; nothing without ToolSearch (not auto selection).
+func TestTurnLoadedTools(t *testing.T) {
+	tools := func(names ...string) []nodebridge.TurnTool {
+		out := make([]nodebridge.TurnTool, len(names))
+		for i, n := range names {
+			out[i] = nodebridge.TurnTool{Name: n}
+		}
+		return out
+	}
+	cat := tools("Bash", "BashOutput", "KillShell", "Task", "TaskOutput", "Read", "ToolSearch", "AttemptCompletion", "plugin_x")
+	got := turnLoadedTools([]string{"ToolSearch", "Read", "AttemptCompletion"}, []string{"Bash", "plugin_x", "gone", "Read"}, cat)
+	if want := []string{"ToolSearch", "Read", "Bash", "plugin_x", "BashOutput", "KillShell"}; !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	if got := turnLoadedTools([]string{"Read"}, nil, tools("Read")); got != nil {
+		t.Fatalf("no ToolSearch: %v", got)
 	}
 }
 

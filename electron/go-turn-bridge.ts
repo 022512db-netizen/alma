@@ -1013,6 +1013,7 @@ export function deserializeOutcome(raw: Record<string, unknown>, perfOffsetMs: n
         totalUsage: (raw.totalUsage as StreamTurnOutcome['totalUsage']) ?? undefined,
         allSteps: Array.isArray(raw.allSteps) ? raw.allSteps : [],
         cacheWriteInputTokens: typeof raw.cacheWriteInputTokens === 'number' ? raw.cacheWriteInputTokens : undefined,
+        ...(Array.isArray(raw.loadedTools) ? { loadedTools: raw.loadedTools.filter((s): s is string => typeof s === 'string') } : {}),
         ...(raw.usageRecordByGo === true ? { usageRecordByGo: true } : {}),
         ...(raw.archiveByGo === true ? { archiveByGo: true } : {}),
         ...(raw.titleByGo === true ? { titleByGo: { due: false } } : {}),
@@ -1499,6 +1500,9 @@ export class GoTurnBridge {
                 // side-channel result or selections a tool changed).
                 ...(this.host.stopGate && this.host.finalizeIngredients ? { finalizeWindow: this.beginIngredients(bt) } : {}),
                 retryReplacementStorageId: attempt.retryReplacementStorageId,
+                // Auto tool selection: Go reports the tools the turn ended with
+                // active (outcome.loadedTools, activeToolSet.ts turnLoadedTools).
+                ...(turn.opts?.toolKeys?.includes('__auto__') ? { stickyTools: true } : {}),
                 // Lifecycle slice D1: the counts this retry attempt goes on from.
                 ...(retry ? { retry: { ...retry.state, ...(retry.progressed ? { progressed: true } : {}) } } : {}),
                 workspacePath: turn.workspacePath,

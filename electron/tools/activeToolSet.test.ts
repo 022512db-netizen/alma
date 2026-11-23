@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildInitialActiveTools, ALWAYS_ACTIVE_TOOL_KEYS, expandActiveToolCompanions, mentionsOverflowArchive } from './activeToolSet';
+import { buildInitialActiveTools, ALWAYS_ACTIVE_TOOL_KEYS, earlierLoadedTools, expandActiveToolCompanions, mentionsOverflowArchive, turnLoadedTools } from './activeToolSet';
 
 // Simulates a large catalog (resolveAllAvailableTools) — the thing that must NEVER
 // reach the wire wholesale (PM-011).
@@ -118,5 +118,18 @@ describe('mentionsOverflowArchive', () => {
             { role: 'tool', content: [{ type: 'tool-result', output: { type: 'text', value: 'ok' } }] },
         ];
         expect(mentionsOverflowArchive(messages, dir)).toBe(false);
+    });
+});
+
+describe('turnLoadedTools / earlierLoadedTools (the wire set only grows within a thread)', () => {
+    const catalog = new Set(['Bash', 'BashOutput', 'KillShell', 'Task', 'TaskOutput', 'Read', 'ToolSearch', 'AttemptCompletion', 'plugin_x']);
+
+    it('keeps the initial set, the tools activated mid-turn and their companions, in the catalog only', () => {
+        expect(turnLoadedTools(['ToolSearch', 'Read', 'AttemptCompletion'], new Set(['Bash', 'plugin_x', 'gone', 'Read']), catalog)).toEqual(['ToolSearch', 'Read', 'Bash', 'plugin_x', 'BashOutput', 'KillShell']);
+        expect(turnLoadedTools(undefined, ['Bash'], catalog)).toBeUndefined();
+    });
+
+    it('unions earlier rows in order, keeps catalog strings only', () => {
+        expect(earlierLoadedTools([{ loadedTools: ['Read', 'gone', 3] }, null, { loadedTools: 'Bash' }, { loadedTools: ['plugin_x', 'Read'] }, 'x'], catalog)).toEqual(['Read', 'plugin_x']);
     });
 });

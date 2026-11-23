@@ -140,3 +140,36 @@ export function noteDeferredToolsLoaded<M extends { role: string; content: unkno
     });
     return changed ? out : messages;
 }
+
+/**
+ * Prompt cache: the tools sit at the very front of the cached prefix (tools →
+ * system → messages), so a tool list that shrinks on a later turn and grows
+ * back re-bills the whole conversation each time. Within a thread (auto tool
+ * selection) the wire set only grows: what a turn ends with active — its
+ * initial set, the tools it loaded mid-turn (ToolSearch, a direct call, the
+ * overflow archive's Read) and their companions — is kept in the assistant
+ * row's metadata.loadedTools and stays active on later turns while it is in
+ * the catalog. AttemptCompletion is the model's (Gemini only), not the turn's.
+ * undefined: no activeTools filter (nothing to keep).
+ */
+export function turnLoadedTools(
+    initialActiveTools: readonly string[] | undefined,
+    activated: Iterable<string>,
+    catalog: ReadonlySet<string>
+): string[] | undefined {
+    if (!initialActiveTools) return undefined;
+    return expandActiveToolCompanions([...initialActiveTools, ...activated], catalog).filter(name => name !== 'AttemptCompletion' && catalog.has(name));
+}
+
+/** The thread's earlier turns' metadata.loadedTools, in order, that are still in the catalog. */
+export function earlierLoadedTools(metadatas: Iterable<unknown>, catalog: ReadonlySet<string>): string[] {
+    const out = new Set<string>();
+    for (const metadata of metadatas) {
+        const loaded = (metadata as { loadedTools?: unknown } | null | undefined)?.loadedTools;
+        if (!Array.isArray(loaded)) continue;
+        for (const name of loaded) {
+            if (typeof name === 'string' && catalog.has(name)) out.add(name);
+        }
+    }
+    return Array.from(out);
+}

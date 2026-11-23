@@ -1,0 +1,72 @@
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('ai', () => ({ generateText: vi.fn() }));
+vi.mock('./tool-model', () => ({ getEffectiveToolModel: vi.fn() }));
+vi.mock('./ai-model', () => ({ getAIModelByProviderId: vi.fn() }));
+vi.mock('./tools/chromeRelayManager', () => ({ chromeRelayManager: { isConnected: () => false } }));
+
+import { turnToolKeys, type TurnToolKeysRequest } from './turn-tool-keys';
+
+// A catalog with a plugin tool and an MCP tool none of the analysis picks name.
+const CATALOG = ['Bash', 'BashOutput', 'KillShell', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'Skill', 'ToolSearch', 'WebFetch', 'AskUserQuestion', 'plugin_deploy', 'srv__echo', 'run_script'];
+
+function req(over: Partial<TurnToolKeysRequest> & { metadata?: unknown[] } = {}): TurnToolKeysRequest {
+    const { metadata = [], ...rest } = over;
+    return {
+        threadId: 't1',
+        toolKeys: ['__auto__'],
+        auto: true,
+        analysisTools: [],
+        analysisMcpTools: [],
+        enabledMCPServerIds: [],
+        mcpToolsForAnalysis: [],
+        mcpSeq: -1,
+        threadMessages: () => metadata.map(m => ({ metadata: m })),
+        toDnsFormat: s => s,
+        messages: [],
+        acp: false,
+        artifacts: false,
+        noTools: false,
+        headless: false,
+        skillRequiredTools: [],
+        catalog: CATALOG,
+        ptc: () => false,
+        ...rest,
+    };
+}
+
+describe('turnToolKeys: tools loaded on earlier turns stay active (prompt cache)', () => {
+    it('keeps what turn 1 loaded (a direct call, ToolSearch, the overflow Read) on turn 2', () => {
+        const turn1 = turnToolKeys(req());
+        expect(turn1.initialActiveTools).not.toContain('WebFetch');
+        expect(turn1.initialActiveTools).not.toContain('Read');
+        // Turn 1 ended with WebFetch (direct call), plugin_deploy (ToolSearch)
+        // and Read (overflow archive) active: finalize stored loadedTools.
+        const loadedTools = [...turn1.initialActiveTools!, 'WebFetch', 'plugin_deploy', 'Read'];
+        const turn2 = turnToolKeys(req({ metadata: [{}, { loadedTools }] }));
+        for (const t of turn1.initialActiveTools!) expect(turn2.initialActiveTools).toContain(t);
+        for (const t of ['WebFetch', 'plugin_deploy', 'Read']) expect(turn2.initialActiveTools).toContain(t);
+        // The selections stay as they were (autoSelectedTools is byte-compared).
+        expect(turn2.effectiveToolKeys).toEqual(turn1.effectiveToolKeys);
+    });
+
+    it('reads the rows, not turn.messages: a compacted history (no ToolSearch parts) keeps them', () => {
+        const res = turnToolKeys(req({ messages: [{ parts: [{ type: 'text' }] }], metadata: [{ loadedTools: ['plugin_deploy', 'srv__echo', 'Bash'] }] }));
+        expect(res.initialActiveTools).toEqual(expect.arrayContaining(['plugin_deploy', 'srv__echo', 'Bash', 'BashOutput', 'KillShell']));
+    });
+
+    it('drops what left the catalog and ignores malformed metadata', () => {
+        const res = turnToolKeys(req({ metadata: [{ loadedTools: ['gone__tool', 7, 'Grep'] }, { loadedTools: 'Read' }, null, 'x'] }));
+        expect(res.initialActiveTools).toContain('Grep');
+        expect(res.initialActiveTools).not.toContain('gone__tool');
+        expect(res.initialActiveTools).not.toContain('Read');
+    });
+
+    it('leaves hand-picked (non-auto) turns alone', () => {
+        const metadata = [{ loadedTools: ['WebFetch', 'plugin_deploy'] }];
+        const res = turnToolKeys(req({ auto: false, toolKeys: ['Read'], metadata }));
+        expect(res.effectiveToolKeys).toEqual(['Read']);
+        expect(res.initialActiveTools).not.toContain('WebFetch');
+        expect(res.initialActiveTools).not.toContain('plugin_deploy');
+    });
+});

@@ -5,7 +5,7 @@
 // tool part still `input-streaming`/`input-available` becomes what
 // settleUnfinishedToolPart makes of it, with getSideChannelToolResult),
 // builds postGenMetadata (usage and timing, the auto-selected tools and
-// skills, the used memories, turnEndReason) and writes it all in one update:
+// skills, the used memories, the loaded tools, turnEndReason) and writes it all in one update:
 // updateMessageContentAndMetadata, updateMessageContent or
 // updateMessageMetadata (persistUIMessageImages first for a content write;
 // then syncGalleryImagesForMessage and the FTS/reference index).
@@ -539,6 +539,14 @@ func (t *turn) postGenMetadata(o *nodebridge.TurnOutcome, resp *nodebridge.TurnF
 		if v, ok := selections.Get(k); ok {
 			post.Set(k, v)
 		}
+	}
+	// The tools the turn ended with active (runner.go turnLoadedTools).
+	if len(o.LoadedTools) > 0 {
+		l := make([]any, len(o.LoadedTools))
+		for i, n := range o.LoadedTools {
+			l[i] = n
+		}
+		post.Set("loadedTools", l)
 	}
 	if o.TurnEndReason != nil {
 		post.Set("turnEndReason", *o.TurnEndReason)

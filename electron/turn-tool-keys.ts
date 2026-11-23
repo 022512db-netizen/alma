@@ -10,14 +10,15 @@
  * on a fallback, or a failed request, this process's own reading runs.
  *
  * Go reads the thread's earlier picks (every message's
- * metadata.autoSelectedTools), the thread's artifact mode and headless flag,
+ * metadata.autoSelectedTools, and metadata.loadedTools: the tools earlier
+ * turns ended with active), the thread's artifact mode and headless flag,
  * the PTC switch and its own MCP state; Node sends what only this turn
  * knows (the analysis result, the turn's ToolSearch parts, the skills'
  * required tools, the catalog's keys). ACP turns stay here.
  */
 import { mergeAutoSelection } from './autoSelectionOrder';
 import { ALL_ANALYZABLE_TOOL_KEYS, type AnalyzableToolKey } from './tool-analysis';
-import { buildInitialActiveTools } from './tools/activeToolSet';
+import { buildInitialActiveTools, earlierLoadedTools } from './tools/activeToolSet';
 
 export type TurnToolKeysRequest = {
     threadId: string;
@@ -174,6 +175,8 @@ export async function turnToolKeysFromFrame(
 /** This process's own reading (the fallback, and ACP turns). */
 export function turnToolKeys(req: TurnToolKeysRequest): TurnToolKeys {
     let effectiveToolKeys: string[] = req.toolKeys;
+    // The metadata of the thread's rows (auto selection only), read once.
+    const earlierMetadata = req.auto ? req.threadMessages().map(msg => msg.metadata) : [];
     if (req.auto) {
         // Earlier turns' picks are kept even when this turn's analysis failed
         // or had no text: dropping them shrank the tool list and lost the prompt cache.
@@ -190,8 +193,8 @@ export function turnToolKeys(req: TurnToolKeysRequest): TurnToolKeys {
         const accumulatedMcpTools = new Set<string>();
         const selectedMcpServerNames = new Set<string>();
 
-        for (const msg of req.threadMessages()) {
-            const metadata = msg.metadata as { autoSelectedTools?: string[] } | undefined;
+        for (const raw of earlierMetadata) {
+            const metadata = raw as { autoSelectedTools?: string[] } | undefined;
             if (metadata?.autoSelectedTools) {
                 for (const tool of metadata.autoSelectedTools) {
                     if (ALL_ANALYZABLE_TOOL_KEYS.includes(tool as AnalyzableToolKey)) {
@@ -277,9 +280,17 @@ export function turnToolKeys(req: TurnToolKeysRequest): TurnToolKeys {
     // on the claude-subscription provider. ToolSearch is always present so the
     // model can dynamically activate anything not in the initial set.
     // Single source of truth (electron/tools/activeToolSet.ts) — see PM-011, PM-126.
-    const initialActiveTools = req.catalog
-        ? buildInitialActiveTools(effectiveToolKeys, new Set(req.catalog), req.ptc(), { headless: req.headless })
-        : undefined;
+    // ...and every tool an earlier turn ended with active (metadata.loadedTools,
+    // read off the rows: a compaction drops their ToolSearch parts from
+    // turn.messages) still in the catalog: the wire's tool list only grows
+    // within a thread, as the prompt cache needs (activeToolSet.ts turnLoadedTools).
+    let initialActiveTools: string[] | undefined;
+    if (req.catalog) {
+        const catalog = new Set(req.catalog);
+        const loaded = earlierLoadedTools(earlierMetadata, catalog).filter(name => !effectiveToolKeys.includes(name));
+        if (loaded.length > 0) console.log('[AutoToolSelection] Tools loaded on earlier turns kept active:', loaded);
+        initialActiveTools = buildInitialActiveTools([...effectiveToolKeys, ...loaded], catalog, req.ptc(), { headless: req.headless });
+    }
     return { effectiveToolKeys, initialActiveTools };
 }
 

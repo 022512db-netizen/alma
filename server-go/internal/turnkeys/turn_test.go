@@ -118,6 +118,37 @@ func TestKeysAutoHistoryMCPArtifactsSearchSkills(t *testing.T) {
 	}
 }
 
+// The tools earlier turns ended with active (metadata.loadedTools: a direct
+// call, ToolSearch, the overflow Read, a plugin tool) stay active while in
+// the catalog, read off the rows (a compacted turn has no ToolSearch parts);
+// the selections are unchanged, and a hand-picked turn reads none of it.
+func TestKeysLoadedToolsStayActive(t *testing.T) {
+	e := newTurnEnv(t)
+	e.exec(t, `INSERT INTO chat_threads VALUES ('t1', 0, '{}')`)
+	e.exec(t, `INSERT INTO chat_messages VALUES ('m1','t1',1,'{"autoSelectedTools":["Grep"],"loadedTools":["ToolSearch","Grep","WebFetch","plugin_deploy","gone__x",7]}')`)
+	e.exec(t, `INSERT INTO chat_messages VALUES ('m2','t1',2,'{"loadedTools":["Read","Bash"]}')`)
+	e.exec(t, `INSERT INTO chat_messages VALUES ('m3','t1',3,'{"loadedTools":"Glob"}')`)
+	catalog := []string{"Bash", "BashOutput", "KillShell", "Read", "Glob", "Grep", "WebFetch", "ToolSearch", "plugin_deploy"}
+	res, err := e.svc.Keys(context.Background(), KeysRequest{ThreadID: "t1", ToolKeys: anys("__auto__"), Auto: true, AnalysisTools: anys(), Catalog: catalog})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(res.EffectiveToolKeys, []string{"Grep"}) {
+		t.Fatalf("eff = %v", res.EffectiveToolKeys)
+	}
+	want := []string{"Grep", "ToolSearch", "WebFetch", "plugin_deploy", "Read", "Bash", "AskUserQuestion", "widgetReadme", "widgetRenderer", "pieChart", "barChart", "BashOutput", "KillShell"}
+	if !reflect.DeepEqual(res.InitialActiveTools, want) {
+		t.Fatalf("active = %v\nwant %v", res.InitialActiveTools, want)
+	}
+	res, err = e.svc.Keys(context.Background(), KeysRequest{ThreadID: "t1", ToolKeys: anys("Read"), Catalog: catalog})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"Read", "ToolSearch", "AskUserQuestion", "widgetReadme", "widgetRenderer", "pieChart", "barChart"}; !reflect.DeepEqual(res.InitialActiveTools, want) {
+		t.Fatalf("hand-picked active = %v\nwant %v", res.InitialActiveTools, want)
+	}
+}
+
 func TestKeysExplicitHeadlessNoTools(t *testing.T) {
 	e := newTurnEnv(t)
 	e.exec(t, `INSERT INTO chat_threads VALUES ('t1', NULL, '{"headless":true}')`)

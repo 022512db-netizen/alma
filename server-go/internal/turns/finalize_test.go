@@ -1,9 +1,11 @@
 package turns
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
 func finalizeObj(t *testing.T, s string) *jsonx.Object {
@@ -91,5 +93,26 @@ func TestFinalizeRoundAndFixed(t *testing.T) {
 		if got := jsToFixed(c.x, 2); got != c.want {
 			t.Errorf("toFixed(%v) = %s, want %s", c.x, got, c.want)
 		}
+	}
+}
+
+// loadedTools sits after the selections and before turnEndReason, as
+// finalizeTurn assigns them (Object.assign order is the stored key order).
+func TestFinalizePostGenLoadedTools(t *testing.T) {
+	zero, reason := 0.0, "stop"
+	resp := &nodebridge.TurnFinalizeResponse{PerfOffsetMs: &zero, GenerationRequestedAt: &zero}
+	sel := finalizeObj(t, `{"autoSelectedTools":["Grep"],"usedMemories":[]}`)
+	o := &nodebridge.TurnOutcome{LoadedTools: []string{"ToolSearch", "Grep", "WebFetch"}, TurnEndReason: &reason}
+	post, err := (&turn{}).postGenMetadata(o, resp, sel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(jsonx.Marshal(post)), `{"autoSelectedTools":["Grep"],"usedMemories":[],"loadedTools":["ToolSearch","Grep","WebFetch"],"turnEndReason":"stop"}`; got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+	o.LoadedTools = nil
+	post, _ = (&turn{}).postGenMetadata(o, resp, sel)
+	if got := string(jsonx.Marshal(post)); strings.Contains(got, "loadedTools") {
+		t.Fatalf("no loaded tools: %s", got)
 	}
 }
