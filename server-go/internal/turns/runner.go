@@ -1306,6 +1306,12 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			OnError:        t.onStreamError,
 			OnStepFinish: func(s *ai.StepResult) {
 				t.recordTraceStep(s)
+				// The gauge follows the turn step by step (stepusage.go).
+				if cu, ok := stepContextUsage(p.ThreadID, s.Usage, p.ContextWindow); ok {
+					if err := t.r.Threads.Broadcast(t.ctx, "context_usage_update", cu, nil); err != nil {
+						log.Printf("[turns] go turn %s: step context_usage_update: %v", p.TurnID, err)
+					}
+				}
 				if p.IsGeminiTextModel && slices.ContainsFunc(s.ToolCalls(), func(tc ai.StreamPart) bool { return tc.ToolName == attemptCompletionTool }) {
 					log.Printf("[AttemptCompletion] Model called AttemptCompletion, marking as complete")
 				}

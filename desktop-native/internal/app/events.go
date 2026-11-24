@@ -220,6 +220,13 @@ func (a *App) handleEvent(ev api.Event) {
 		}
 		if json.Unmarshal(ev.Data, &d) == nil && d.ThreadID != "" {
 			u := d.ContextUsage
+			// The broadcast leaves the output reserve out (only GET
+			// context-usage has it): keep the one we have, or the
+			// "auto-compacts at" line falls back to the bare threshold
+			// after every step.
+			if prev := a.ctxUsage[d.ThreadID]; u.OutputReserve == 0 && prev != nil && prev.ContextWindow == u.ContextWindow {
+				u.OutputReserve = prev.OutputReserve
+			}
 			a.ctxUsage[d.ThreadID] = &u
 		}
 

@@ -170,6 +170,12 @@ func TestContextUsageUpdate(t *testing.T) {
 	if u == nil || u.UsagePercent != 8.2 || u.TotalTokens != 10500 || u.ContextWindow != 128000 {
 		t.Fatalf("usage %+v", u)
 	}
+	// A step's update carries no output reserve: the one GET gave stays.
+	u.OutputReserve = 32000
+	a.handleEvent(ev("context_usage_update", map[string]any{"threadId": "t1", "usagePercent": 9.1, "totalTokens": 11648, "contextWindow": 128000}))
+	if u := a.ctxUsage["t1"]; u.TotalTokens != 11648 || u.OutputReserve != 32000 {
+		t.Fatalf("after a step: %+v", u)
+	}
 }
 
 // A regenerate replaces the assistant's slot; the old version's leftover
