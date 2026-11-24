@@ -4,6 +4,7 @@ package darwin
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"math"
 	"os"
@@ -1673,12 +1674,28 @@ func (w *window) CallAsyncFunction(body string, cb func(string, error)) {
 				cb("", nsError(err))
 				return
 			}
-			cb(goString(result), nil)
+			s, jerr := jsString(result)
+			cb(s, jerr)
 		})
 		defer blk.Release()
 		send(w.web, "callAsyncJavaScript:arguments:inFrame:inContentWorld:completionHandler:",
 			uintptr(nsString(body)), 0, 0, uintptr(send(class("WKContentWorld"), "pageWorld")), uintptr(blk))
 	})
+}
+
+// jsString reads the string a page's script returned. The page owns its
+// globals, so a JSON.stringify it replaced can return a number or an
+// object: -UTF8String on one of those throws inside WebKit's completion
+// handler, an Objective-C exception that ends the app.
+func jsString(result id) (string, error) {
+	if result == 0 {
+		return "", nil
+	}
+	if !sendBool(result, "isKindOfClass:", uintptr(class("NSString"))) {
+		return "", fmt.Errorf("mygo: the page returned %s, not a string (it may have replaced JSON.stringify)",
+			goString(send(send(result, "class"), "description")))
+	}
+	return goString(result), nil
 }
 
 func (w *window) SetZoom(f float64) { msgSetFloat(w.web, sel("setPageZoom:"), f) }
