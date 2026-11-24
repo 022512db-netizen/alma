@@ -87,6 +87,15 @@ func one(t *testing.T, db *sql.DB, q string, args ...any) string {
 	return s.String
 }
 
+// A run that finishes after the database closed (a restart reaped its
+// server) records nothing instead of panicking on a nil handle.
+func TestUpdateRunByTaskNilDB(t *testing.T) {
+	sum := "done"
+	if err := UpdateRunByTask(context.Background(), nil, "x", "completed", &sum); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRegisterTask(t *testing.T) {
 	ctx := context.Background()
 	db := routetest.DB(t, schema)

@@ -298,6 +298,9 @@ func RunStatus(taskStatus string) string {
 // and summary with updatedAt, the handoff that spawned it, and the
 // mission's status. A task without a run is a no-op.
 func UpdateRunByTask(ctx context.Context, db *sql.DB, taskID, status string, outputSummary *string) error {
+	if db == nil { // the database closed under a run still finishing
+		return nil
+	}
 	var id, mission string
 	var handoff sql.NullString
 	err := db.QueryRowContext(ctx, `SELECT id, mission_id, spawned_by_handoff_id FROM agent_runs WHERE task_id = ?`, taskID).Scan(&id, &mission, &handoff)

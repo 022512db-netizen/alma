@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"strconv"
 	"sync"
@@ -108,6 +109,13 @@ func Fa6Logs() {
 	if os.MkdirAll(dir, 0o700) == nil {
 		fa6Rotate(crash)
 		if f, err := os.OpenFile(crash, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
+			// A fatal signal (a SIGTRAP inside AppKit or WebKit) ends in
+			// abort, not exit(2): macOS then writes an .ips report with the
+			// native frames and the library's crash message, which Go's own
+			// trace has none of.
+			if runtime.GOOS == "darwin" {
+				debug.SetTraceback("crash")
+			}
 			if err := debug.SetCrashOutput(f, debug.CrashOptions{}); err != nil {
 				log.Printf("crash log: %v", err)
 			}
