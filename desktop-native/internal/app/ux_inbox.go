@@ -24,12 +24,19 @@ import (
 // expanded it sits in the group. Without that, opening the running
 // thread took the header (and its spinner) away, and opening any other
 // thread brought it back.
+//
+// Closing the group by hand folds the open thread too, while it runs: with
+// it the only thread at work, the chevron only moved it between the group
+// and the list, so closing seemed to do nothing and the running thread
+// stayed in sight (tangcuyu, Linux). A thread that starts running while
+// open, with the group closed, still stays in the list.
 
 const inboxHold = 2 * time.Second
 
 type inboxState struct {
 	open   bool                 // the group shown expanded
 	extra  int                  // the open thread, working but shown in the list
+	shut   string               // the open thread, folded with the group by hand
 	held   map[string]time.Time // stopped working, folded until then
 	folded map[string]bool      // last frame's fold
 	timer  *time.Timer          // redraws when a hold runs out
@@ -96,7 +103,7 @@ func (a *App) inboxSplit(rows []int) (work, rest []int) {
 			work = append(work, ri)
 			next[id] = true
 		} else if id == a.current && a.inboxWorking(id, now) {
-			if st.open {
+			if st.open || st.shut == id {
 				work = append(work, ri) // expanded: it stays where it was opened
 			} else {
 				rest = append(rest, ri)
@@ -110,6 +117,9 @@ func (a *App) inboxSplit(rows []int) (work, rest []int) {
 		if !now.Before(until) || !next[id] {
 			delete(st.held, id)
 		}
+	}
+	if st.shut != "" && (st.shut != a.current || !a.inboxWorking(st.shut, now)) {
+		st.shut = ""
 	}
 	st.folded, st.work, st.rest = next, work, rest
 	return work, rest
@@ -145,5 +155,9 @@ func (a *App) inboxHeader(c *ui.Context, p *theme.Palette, n int) {
 	})
 	if b.Clicked() {
 		inbox.open = !inbox.open
+		inbox.shut = ""
+		if !inbox.open && a.inboxWorking(a.current, time.Now()) {
+			inbox.shut = a.current
+		}
 	}
 }

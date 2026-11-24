@@ -214,3 +214,63 @@ func TestSidebarOpenRunningRowKeepsSpinner(t *testing.T) {
 		t.Fatal("no Working header with another thread open")
 	}
 }
+
+// Closing Working by hand folds the open running thread too: with it the
+// only thread at work, the chevron moved it between the group and the
+// list, so closing did nothing and the thread stayed (tangcuyu, Linux).
+// Opening another thread brings it back as a folded one; it running while
+// open with the group closed keeps it in the list.
+func TestSidebarWorkingCloseFoldsOpenThread(t *testing.T) {
+	defer func() { inbox = inboxState{} }()
+	inbox = inboxState{}
+	a, _ := liveApp()
+	now := time.Now().UTC().Format(time.RFC3339)
+	a.threads = append(a.threads, api.Thread{ID: "def", Title: "Default chat", UpdatedAt: now})
+	run := a.current
+	a.generating[run] = true
+	a.sidebarShown = true
+	a.sbTouch()
+	tt := ui.NewTester(a.View, 1200, 800)
+	frames := func() {
+		for i := 0; i < 3; i++ {
+			tt.Frame()
+		}
+	}
+	frames()
+	if !tt.HasText("Hello") {
+		t.Fatal("a thread that started running while open left the list")
+	}
+	click := func() {
+		hdr, ok := tt.Find("Working")
+		if !ok {
+			t.Fatal("no Working header")
+		}
+		tt.ClickAt(hdr.X+hdr.W/2, hdr.Y+hdr.H/2)
+		frames()
+	}
+	click() // open
+	if !inbox.open || !tt.HasText("Hello") {
+		t.Fatal("opening Working doesn't show the open running thread")
+	}
+	click() // close
+	if inbox.open || tt.HasText("Hello") {
+		t.Fatal("closing Working left the open running thread in sight")
+	}
+	if _, ok := tt.Find("Working"); !ok {
+		t.Fatal("closing Working took its header away")
+	}
+	click() // open again
+	if !tt.HasText("Hello") {
+		t.Fatal("reopening Working doesn't bring the thread back")
+	}
+	click()
+	delete(a.generating, run)
+	inbox.held = map[string]time.Time{}
+	frames()
+	if !tt.HasText("Hello") {
+		t.Fatal("the thread didn't come back once its run ended")
+	}
+	if inbox.shut != "" {
+		t.Fatal("the hand fold outlived the run")
+	}
+}
