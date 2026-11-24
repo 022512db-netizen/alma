@@ -46,7 +46,7 @@ func TestCtTelegramG13d(t *testing.T) {
 	const chat = 7373
 	h := newTGUpdates(t, "654:ct-g13d", 992, []any{fmt.Sprint(chat)}, map[string]any{"defaultModel": model})
 	pidRe := regexp.MustCompile(regexp.QuoteMeta(pid))
-	h.norm = func(s string) string { return pidRe.ReplaceAllString(ctAuthNormalize(s), "<pid>") }
+	h.norm = func(s string) string { return ctAuthNormalize(pidRe.ReplaceAllString(s, "<pid>")) }
 
 	// getUpdates again, with each request's offset noted.
 	var offsets []string

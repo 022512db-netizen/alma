@@ -204,7 +204,7 @@ func TestCtTelegramUpdatesCallback(t *testing.T) {
 	_, model := ctProvider(t, h.c, llm, "custom")
 	pid := model[:strings.Index(model, ":")]
 	pidRe := regexp.MustCompile(regexp.QuoteMeta(pid))
-	h.norm = func(s string) string { return pidRe.ReplaceAllString(ctAuthNormalize(s), "<pid>") }
+	h.norm = func(s string) string { return ctAuthNormalize(pidRe.ReplaceAllString(s, "<pid>")) }
 
 	from := map[string]any{"id": chat, "is_bot": false, "first_name": "Owner", "username": "ct_owner"}
 	msg := map[string]any{"message_id": 500, "date": 1, "chat": map[string]any{"id": chat, "type": "private"}}

@@ -79,7 +79,7 @@ func TestCtTelegramG13f(t *testing.T) {
 	h := newTGUpdates(t, "656:ct-g13f", 994, []any{"7301"}, map[string]any{"defaultModel": model})
 	pidRe := regexp.MustCompile(regexp.QuoteMeta(pid))
 	homeRe := strings.NewReplacer(home, "<home>")
-	h.norm = func(s string) string { return homeRe.Replace(pidRe.ReplaceAllString(ctAuthNormalize(s), "<pid>")) }
+	h.norm = func(s string) string { return homeRe.Replace(ctAuthNormalize(pidRe.ReplaceAllString(s, "<pid>"))) }
 	okJSON := func(result any) func(http.ResponseWriter, *http.Request, string) {
 		return func(w http.ResponseWriter, _ *http.Request, _ string) {
 			ctAuthWrite(w, 200, map[string]any{"ok": true, "result": result})

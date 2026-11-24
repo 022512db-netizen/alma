@@ -194,7 +194,7 @@ func g20Setup(t *testing.T, c *ctClient, llm *mockllm.Server, home string) (mode
 	})
 	pidRe := regexp.MustCompile(regexp.QuoteMeta(pid))
 	wsRe := strings.NewReplacer(ids[0], "<W>", ids[1], "<W2>", defID, "<default>")
-	norm = func(s string) string { return wsRe.Replace(pidRe.ReplaceAllString(ctAuthNormalize(s), "<pid>")) }
+	norm = func(s string) string { return wsRe.Replace(ctAuthNormalize(pidRe.ReplaceAllString(s, "<pid>"))) }
 	return model, ids[0], ids[1], norm, known
 }
 

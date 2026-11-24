@@ -76,7 +76,7 @@ func TestCtTelegramG13e(t *testing.T) {
 	h := newTGUpdates(t, "654:ct-g13e", 993, []any{fmt.Sprint(chat)}, map[string]any{"defaultModel": model})
 	pidRe := regexp.MustCompile(regexp.QuoteMeta(pid))
 	wsRe := strings.NewReplacer(wID, "<W>", defID, "<default>")
-	h.norm = func(s string) string { return wsRe.Replace(pidRe.ReplaceAllString(ctAuthNormalize(s), "<pid>")) }
+	h.norm = func(s string) string { return wsRe.Replace(ctAuthNormalize(pidRe.ReplaceAllString(s, "<pid>"))) }
 	c := h.c
 
 	from := map[string]any{"id": chat, "is_bot": false, "first_name": "Uma", "username": "ct_g13e_user"}
