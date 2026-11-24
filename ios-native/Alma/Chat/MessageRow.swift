@@ -900,7 +900,9 @@ private struct AssistantRow: View {
             // A personal-agent notice links its run with a mention; the bar
             // below the text opens it instead.
             let text = notice == nil ? p.text : PersonalNoticeBar.stripRunLink(p.text)
-            MarkdownText(text: MessageText.stripToolPlaceholderLines(text), streaming: streaming && p.state == "streaming")
+            // What streams in flows in (RevealMarkdown); a reply already
+            // there when the row is built shows at once.
+            RevealMarkdown(text: MessageText.stripToolPlaceholderLines(text), streaming: streaming && p.state == "streaming", fromStart: false)
         case .reasoning(let parts):
             let stamped = parts.compactMap(\.reasoningDuration)
             // Some providers (DeepSeek through OpenAI-compatible proxies) close

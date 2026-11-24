@@ -849,6 +849,9 @@ final class AgentChatModel {
     private(set) var loadingOlder = false
     /// Bumped when new items arrive at the bottom, so the view can follow.
     private(set) var appendCount = 0
+    /// When each reply that came in live while the pane was followed
+    /// arrived: it flows in (RevealMarkdown) instead of popping in.
+    private(set) var arrivedAt: [String: Date] = [:]
     /// Sent while the agent works, not taken in yet.
     private(set) var queued: [HerdrQueuedMessage] = []
     /// The model and effort the session runs on; empty for other agents.
@@ -1056,6 +1059,8 @@ final class AgentChatModel {
                 if let e = j["end"]?.double, Int64(e) > end { return false }
             case "items":
                 let fresh = (j["items"]?.array ?? []).compactMap(HerdrChatItem.init)
+                let now = Date.now
+                for item in fresh where item.kind == .assistant && index[item.id] == nil { arrivedAt[item.id] = now }
                 for item in fresh { upsert(item) }
                 if let e = j["end"]?.double { end = Int64(e) }
                 if !fresh.isEmpty { appendCount += 1 }
@@ -1147,6 +1152,7 @@ final class AgentChatModel {
         var seen = Set<String>()
         let list = list.filter { seen.insert($0.id).inserted }
         items = list
+        arrivedAt = [:]
         index = Dictionary(uniqueKeysWithValues: list.enumerated().map { ($1.id, $0) })
         // A fresh page: only what it plainly holds is matched.
         let said = Set(list.suffix(20).filter { $0.kind == .user }.map { Self.normalized($0.text ?? "") })

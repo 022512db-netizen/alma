@@ -272,6 +272,9 @@ enum MarkdownCache {
 struct MarkdownText: View, Equatable {
     let text: String
     var streaming = false
+    /// How many characters at the end of the block being written are still
+    /// fading in (RevealMarkdown); none is plain.
+    var tail: Double = 0
 
     var body: some View {
         let blocks = MarkdownCache.blocks(text, streaming: streaming)
@@ -299,6 +302,7 @@ struct MarkdownText: View, Equatable {
                         // taller than a layer can be (16384 px, ~5400 pt at
                         // 3x), so everything past that drew as blank.
                         .textSelection(.enabled)
+                        .modifier(StreamTail(tail: live ? tail : 0))
                 }
             }
         }

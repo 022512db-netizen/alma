@@ -8,6 +8,7 @@ import SwiftUI
 /// ALMA_DEV_HERDR_LATER=<tab>: that chat is put off until tomorrow 9:00.
 /// ALMA_DEV_HERDR_SEARCH=<query>: the list opens with that search typed.
 /// ALMA_DEV_HERDR_SENT=1: p3's agent has sent files with `alma send`.
+/// ALMA_DEV_HERDR_REPLY=1: a reply comes in live 2.5s after a chat opens.
 struct DevHerdrSurface: View {
     @AppEnvironment private var app
     @State private var path: [String] = []
@@ -423,7 +424,12 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             try await Task.sleep(for: .seconds(30))
             throw URLError(.timedOut)
         }
-        if path.hasPrefix("/ws/herdr/chat") { return FakeSocket(first: nil) }
+        if path.hasPrefix("/ws/herdr/chat") {
+            guard ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_REPLY"] == "1" else { return FakeSocket(first: nil) }
+            let text = "Found it. The list jumped because **every row** rebuilt its height on each tick, so the end slid under the composer.\n\n- Rows keep their measured height now\n- The tail follows only while you are at the bottom\n\nTests pass on both machines."
+            let reply: JSONValue = ["type": "items", "end": 4100, "items": [["id": "live-reply", "kind": "assistant", "time": DevHerdrFixture.iso(0), "text": .string(text)]]]
+            return FakeSocket(first: nil, later: String(decoding: reply.encoded(), as: UTF8.self))
+        }
         let hello: JSONValue = ["type": "snapshot", "seq": 1, "snapshot": DevHerdrFixture.snapshot]
         return FakeSocket(first: String(decoding: hello.encoded(), as: UTF8.self))
     }
@@ -436,9 +442,16 @@ private final class FakeSocket: BackendSocket, @unchecked Sendable {
     let messages: AsyncStream<SocketMessage>
     private let cont: AsyncStream<SocketMessage>.Continuation
 
-    init(first: String?) {
+    init(first: String?, later: String? = nil) {
         (messages, cont) = AsyncStream.makeStream()
         if let first { cont.yield(.text(first)) }
+        if let later {
+            let cont = cont
+            Task {
+                try? await Task.sleep(for: .seconds(2.5))
+                cont.yield(.text(later))
+            }
+        }
     }
 
     func send(text: String) async throws {}

@@ -1024,6 +1024,7 @@ private struct AgentChatView: View {
             .chatScrollEdges(bottom: false)
             .onRestPastEnd { proxy.scrollTo("bottom", anchor: .bottom) }
             .environment(\.herdrPaneID, model.paneID)
+            .environment(\.herdrArrivedAt, model.arrivedAt)
             .environment(\.openHerdrSubagent) { openSubagent = $0 }
             #if DEBUG
             .task {

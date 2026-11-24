@@ -1,0 +1,123 @@
+// A reply that lands whole, or in big chunks, flows in instead of popping
+// in: the text shows at a pace that clears what is pending within
+// `catchUp` (and never slower than `minRate`), and the last few characters
+// written are still fading in, so the end of the reply reads as ink
+// settling. The desktop's markdown reveal does the same, a word at a time
+// (mygo ui/markdown reveal.go); here the fade runs over the characters.
+
+import SwiftUI
+
+struct RevealMarkdown: View {
+    let text: String
+    /// The reply is still being written.
+    var streaming = false
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pace: Pace
+    @State private var settled: Bool
+
+    static let catchUp = 0.7
+    static let minRate = 240.0
+    static let tail = 24.0
+    static let settle = 0.3
+
+    /// Where the reveal stood at `at`, and how fast it goes from there.
+    struct Pace: Equatable {
+        var shown: Double
+        var at: Date
+        var rate: Double
+        var total: Double
+
+        func shown(at t: Date) -> Double { min(total, shown + max(0, t.timeIntervalSince(at)) * rate) }
+        var doneAt: Date { at.addingTimeInterval(rate > 0 ? max(0, total - shown) / rate : 0) }
+
+        /// A reveal of `total` characters from `shown`, at `t`.
+        static func from(_ shown: Double, total: Double, at t: Date) -> Pace {
+            Pace(shown: shown, at: t, rate: max(RevealMarkdown.minRate, (total - shown) / RevealMarkdown.catchUp), total: total)
+        }
+    }
+
+    /// `fromStart`: the reply just arrived and all of it flows in; else
+    /// what is there shows and only what comes after flows.
+    init(text: String, streaming: Bool = false, fromStart: Bool = true) {
+        self.text = text
+        self.streaming = streaming
+        let n = Double(text.count)
+        _pace = State(initialValue: .from(fromStart ? 0 : n, total: n, at: .now))
+        _settled = State(initialValue: !fromStart && !streaming)
+    }
+
+    /// How many characters are still fading in at `t`: a full tail while
+    /// the reply is written or revealed, closing over `settle` once done.
+    static func tail(_ pace: Pace, streaming: Bool, at t: Date) -> Double {
+        if streaming || t < pace.doneAt { return tail }
+        return tail * max(0, 1 - t.timeIntervalSince(pace.doneAt) / settle)
+    }
+
+    var body: some View {
+        if reduceMotion {
+            MarkdownText(text: text, streaming: streaming)
+        } else {
+            TimelineView(.animation(paused: settled)) { ctx in
+                let n = settled ? Double(text.count) : pace.shown(at: ctx.date)
+                let shown = n >= Double(text.count) ? text : String(text.prefix(Int(n)))
+                MarkdownText(text: shown, streaming: streaming || !settled,
+                             tail: settled ? 0 : Self.tail(pace, streaming: streaming, at: ctx.date))
+            }
+            .onChange(of: text) { _, new in
+                let now = Date.now
+                pace = .from(settled ? pace.total : pace.shown(at: now), total: Double(new.count), at: now)
+                settled = false
+            }
+            .task(id: [pace.total, pace.rate, streaming ? 1 : 0]) {
+                guard !streaming else { return }
+                let wait = pace.doneAt.timeIntervalSinceNow + Self.settle
+                if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+                if !Task.isCancelled { settled = true }
+            }
+        }
+    }
+}
+
+/// Fades in the last `tail` characters of a text, the newest faintest.
+struct StreamTail: ViewModifier {
+    let tail: Double
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *), tail > 0.5 {
+            content.textRenderer(StreamTailRenderer(tail: tail))
+        } else {
+            content
+        }
+    }
+}
+
+@available(iOS 18.0, *)
+struct StreamTailRenderer: TextRenderer {
+    var tail: Double
+
+    func draw(layout: Text.Layout, in ctx: inout GraphicsContext) {
+        var total = 0
+        for line in layout { for run in line { total += run.count } }
+        let from = Double(total) - tail
+        var k = 0
+        for line in layout {
+            for run in line {
+                if Double(k + run.count) <= from {
+                    ctx.draw(run)
+                    k += run.count
+                    continue
+                }
+                for i in run.indices {
+                    // 1 for the newest character, `tail` for the oldest still fading.
+                    let d = Double(total - k)
+                    let o = min(1, d / (tail + 1))
+                    var c = ctx
+                    c.opacity = o * o
+                    c.draw(run[i])
+                    k += 1
+                }
+            }
+        }
+    }
+}

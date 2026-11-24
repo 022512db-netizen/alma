@@ -194,10 +194,17 @@ private struct AssistantText: View {
     @State private var selecting = false
     @Environment(\.herdrQuote) private var quote
     @Environment(\.herdrPaneID) private var paneID
+    @Environment(\.herdrArrivedAt) private var arrivedAt
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            MarkdownText(text: text)
+            // A reply that just came in flows in, as Alma's own do; history
+            // (and a row rebuilt later) is there at once.
+            if !id.isEmpty, let at = arrivedAt[id], Date.now.timeIntervalSince(at) < 3 {
+                RevealMarkdown(text: text)
+            } else {
+                MarkdownText(text: text)
+            }
             ForEach(HerdrMedia.imagePaths(in: text), id: \.self) { RemoteImage(url: HerdrMedia.url(for: $0)) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -7,6 +7,8 @@ import SwiftUI
 extension EnvironmentValues {
     /// The herdr pane whose chat is on screen, so a subagent's card can ask for its transcript.
     @Entry var herdrPaneID: String? = nil
+    /// When the pane's live replies arrived (AgentChatModel.arrivedAt).
+    @Entry var herdrArrivedAt: [String: Date] = [:]
     /// Opens a subagent's transcript from the pane itself. A sheet hung on
     /// the card came and went with the card: the transcript rebuilds it as
     /// the turn streams, so a tap there often opened nothing.
