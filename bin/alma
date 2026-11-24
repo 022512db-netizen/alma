@@ -762,7 +762,7 @@ Usage:
       [--nudge-after MIN] [--max-nudges N]   Check on it after MIN minutes still (default 30, at least 5), at most N times (0: never)
 
   alma board                           Boards: coding tasks as cards, each run in its own herdr chat (counts per column)
-  alma board new <name> [--workspace W|--cwd D] [--agent A] [--parallel N] [--follow]   A new board (N: cards it keeps running by itself)
+  alma board new <name> [--workspace W|--cwd D] [--agent A] [--parallel N] [--follow]   A new board; it runs its To-do cards by itself, N at a time (default 5, 0 = only by hand)
   alma board show <board>              Its cards by column: To do, In progress, Review, Done
   alma board add <board> <title> [--body B] [--run]   Add a card to To do (--run: start it now)
   alma board move <card> <todo|doing|review|done> [--index N]   Move a card; into doing starts its chat

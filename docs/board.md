@@ -29,8 +29,10 @@ Rules the server applies (clients never do these themselves):
 - The chat is closed → `chat.status` is `gone`; the card stays where it is.
 - `done` and `todo` are only ever set by a person (or the personal agent).
 - **Auto-run**: a board with `parallel` > 0 keeps that many cards in `doing`:
-  whenever fewer are there, the top `todo` card is started. `parallel` 0 means
-  cards start only when moved (or run) by hand.
+  whenever fewer are there, the top `todo` card is started. A new board has
+  `parallel` 5 (auto-run on); 0 means cards start only when moved (or run) by
+  hand. Clients show auto-run as one switch, with no number: off sends
+  `parallel: 0`, on sends the board's earlier non-zero value, else 5.
 
 ## REST (server on :23001, also through the relay)
 
@@ -111,7 +113,7 @@ the column changes, unchanged otherwise. A PATCH that moves a card into
 
 ```
 alma board                                   boards, with counts
-alma board new "<name>" [--workspace W | --cwd DIR] [--agent A] [--parallel N] [--follow]
+alma board new "<name>" [--workspace W | --cwd DIR] [--agent A] [--parallel N (default 5)] [--follow]
 alma board show <board>                      its cards by column (board = id or name)
 alma board add <board> "<title>" [--body "…"] [--run]
 alma board move <card> <todo|doing|review|done> [--index N]

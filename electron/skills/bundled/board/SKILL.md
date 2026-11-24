@@ -16,7 +16,7 @@ A **board** holds coding tasks as **cards** in four columns:
 | `review` (Review) | its chat stopped: someone checks the result |
 | `done` (Done) | accepted |
 
-Each started card runs in its **own herdr chat** (see the `herdr` skill), opened in the board's workspace or folder with the card's title and body as the task. Alma moves the cards by itself: a card whose chat works is In progress; when the chat stops it goes to Review with the chat's last words; a chat waiting on a prompt shows "waits on the user". A board with `--parallel N` keeps N cards in progress, starting the next To-do card whenever one stops. The user sees the boards in Alma on the Mac and on the phone, and moves cards there too.
+Each started card runs in its **own herdr chat** (see the `herdr` skill), opened in the board's workspace or folder with the card's title and body as the task. Alma moves the cards by itself: a card whose chat works is In progress; when the chat stops it goes to Review with the chat's last words; a chat waiting on a prompt shows "waits on the user". A board runs its To-do cards by itself (auto-run, on for a new board): it keeps up to 5 in progress, starting the next To-do card whenever one stops. In the apps auto-run is one switch, with no number. The user sees the boards in Alma on the Mac and on the phone, and moves cards there too.
 
 ```bash
 alma board                                   # every board: counts per column, where it runs
@@ -26,14 +26,15 @@ alma board show "<board>"                    # its cards by column, with each ch
 ## Making a board and its cards
 
 ```bash
-alma board new "Alma 0.5" --workspace alma --parallel 2       # or --cwd ~/code/app for a folder with no herdr workspace
+alma board new "Alma 0.5" --workspace alma                    # or --cwd ~/code/app for a folder with no herdr workspace
 alma board add "Alma 0.5" "Fix login timeout" --body "The login form times out after 5s on slow networks. Make it 30s and add a test. Done = tests pass and it is committed."
-alma board add "Alma 0.5" "RSS feed" --body "…" --run          # --run starts it now
+alma board add "Alma 0.5" "RSS feed" --body "…" --run          # --run starts it now, even with auto-run off
 ```
 
 - One card = one task a coding agent can finish on its own. Split a big ask into cards that don't step on each other (different files or features); keep dependent steps in one card, or add the later card after the earlier one is done.
 - Write the body so it stands alone: the agent in that chat does not see this conversation. Say what to change, the constraints, and what done means.
-- `--parallel N` (0 = start only by hand): how many run at once. Two or three is plenty for one repo; more agents in one checkout collide. Leave `--agent` out unless the user asked for one.
+- A card added to a board with auto-run on starts at once (top of To do first), so order the cards before adding them, and add a dependent card only after the one it needs is done. To lay out cards without starting them, `alma board set "<board>" --parallel 0` first (auto-run off), then turn it back on with `--parallel 5`.
+- `--parallel N` caps how many run at once (default 5). Lower it only when the user asks, or when the cards would edit the same files in one checkout. Leave `--agent` out unless the user asked for one.
 
 ## Moving cards
 

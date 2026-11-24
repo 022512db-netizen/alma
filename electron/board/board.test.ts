@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BoardHerdrHost } from '../herdr';
-import { BoardError, BoardService, SETTLE_MS, taskText } from './board';
+import { BoardError, BoardService, DEFAULT_PARALLEL, SETTLE_MS, taskText } from './board';
 
 interface Pane {
     pane_id: string;
@@ -74,9 +74,11 @@ describe('BoardService', () => {
         vi.useRealTimers();
     });
 
-    const board = (extra: Record<string, unknown> = {}) => svc.createBoard({ name: 'Alma', workspace: 'alma', ...extra });
+    // Hand-run unless a test turns auto-run on (new boards run DEFAULT_PARALLEL by themselves).
+    const board = (extra: Record<string, unknown> = {}) => svc.createBoard({ name: 'Alma', workspace: 'alma', parallel: 0, ...extra });
 
     it('makes boards and finds them by id or name', () => {
+        expect(svc.createBoard({ name: 'Defaults' }).parallel).toBe(DEFAULT_PARALLEL);
         const b = board();
         expect(b.id).toMatch(/^b_[0-9a-z]{6}$/);
         expect(b.parallel).toBe(0);
@@ -207,6 +209,15 @@ describe('BoardService', () => {
         expect(cards.filter(c => c.column === 'doing').map(c => c.title)).toEqual(['2', '3']);
         expect(cards.find(c => c.title === '1')!.column).toBe('review');
         expect(cards.find(c => c.title === '4')!.column).toBe('todo');
+    });
+
+    it('a new board runs its To-do cards by itself, DEFAULT_PARALLEL at a time', async () => {
+        const b = svc.createBoard({ name: 'Auto', workspace: 'alma' });
+        for (let i = 0; i < DEFAULT_PARALLEL + 2; i++) await svc.addCard(b.id, { title: `T${i}` });
+        await vi.advanceTimersByTimeAsync(0);
+        const cards = svc.get(b.id).cards;
+        expect(cards.filter(c => c.column === 'doing').length).toBe(DEFAULT_PARALLEL);
+        expect(cards.filter(c => c.column === 'todo').map(c => c.title)).toEqual([`T${DEFAULT_PARALLEL}`, `T${DEFAULT_PARALLEL + 1}`]);
     });
 
     it('a closed chat sends its In-progress card to Review after two looks', async () => {

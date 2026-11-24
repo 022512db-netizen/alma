@@ -7,8 +7,8 @@
  *   - a card moved into `doing` with no live chat is started;
  *   - its chat starts working → `doing`; it stops (held SETTLE_MS) → `review`,
  *     with the chat's last words; a closed chat in `doing` → `review` too;
- *   - a board with `parallel` > 0 keeps that many cards in `doing`, starting
- *     the top `todo` card whenever there is room.
+ *   - a board with `parallel` > 0 (new boards: DEFAULT_PARALLEL) keeps that
+ *     many cards in `doing`, starting the top `todo` card whenever there is room.
  * State is a JSON file of its own; herdr is reached through BoardHerdrHost.
  */
 import fs from 'fs';
@@ -20,6 +20,8 @@ export const COLUMNS = ['todo', 'doing', 'review', 'done'] as const;
 export type Column = (typeof COLUMNS)[number];
 export type BoardAgent = 'claude' | 'codex' | 'pi';
 const AGENTS: readonly string[] = ['claude', 'codex', 'pi'];
+/** Auto-run is on for a new board: clients show it as a switch, not a count, so this is the cap. */
+export const DEFAULT_PARALLEL = 5;
 
 export interface Board {
     id: string;
@@ -27,7 +29,7 @@ export interface Board {
     workspace?: string;
     cwd?: string;
     agent?: BoardAgent;
-    /** How many cards auto-run keeps in `doing`; 0 = cards start only by hand. */
+    /** How many cards auto-run keeps in `doing` (DEFAULT_PARALLEL for a new board); 0 = cards start only by hand. */
     parallel: number;
     /** The personal agent follows the chats this board starts. */
     follow: boolean;
@@ -268,7 +270,7 @@ export class BoardService {
         if (!name) throw new BoardError(400, 'bad_request', 'a board needs a name');
         if (this.boards.some(b => b.name.toLowerCase() === name.toLowerCase())) throw new BoardError(400, 'exists', `there is already a board "${name}"`);
         const at = nowIso();
-        const board: Board = { id: newId('b'), name, parallel: 0, follow: false, createdAt: at, updatedAt: at };
+        const board: Board = { id: newId('b'), name, parallel: DEFAULT_PARALLEL, follow: false, createdAt: at, updatedAt: at };
         this.applyBoard(board, input);
         this.boards.push(board);
         this.save();
