@@ -30,22 +30,7 @@ func TestCtG21FeishuLazy(t *testing.T) {
 			t.Skipf("%s keeps the bot in Node", e)
 		}
 	}
-	noNode := func(when string) {
-		t.Helper()
-		b, err := os.ReadFile(logPath)
-		if err != nil {
-			t.Fatal(err)
-		}
-		l := string(b)
-		if !strings.Contains(l, "[GoLazy] Node not started") {
-			t.Fatalf("lazy boot did not leave Node down")
-		}
-		for _, k := range []string{"[GoLazy] wake", "Node server started"} {
-			if i := strings.Index(l, k); i >= 0 {
-				t.Fatalf("%s: Node started: %.300s", when, l[i:])
-			}
-		}
-	}
+	noNode := func(when string) { t.Helper(); g21NoNode(t, logPath, when) }
 	noNode("boot")
 	if os.Getenv("ALMA_GO_TURN_BEGIN") != "1" {
 		t.Skip("the bot's /ws/threads is Go's while idle only with ALMA_GO_TURN_BEGIN=1")
@@ -130,4 +115,59 @@ func TestCtG21FeishuLazy(t *testing.T) {
 		t.Fatalf("the first wake is not the turn's generate_response: %.300s", l[max(i, 0):])
 	}
 	t.Logf("lazy: %d Node wake(s), the first the turn's generate_response", n)
+}
+
+// g21NoNode fails when the lazy server's log shows Node started.
+func g21NoNode(t *testing.T, logPath, when string) {
+	t.Helper()
+	b, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := string(b)
+	if !strings.Contains(l, "[GoLazy] Node not started") {
+		t.Fatalf("lazy boot did not leave Node down")
+	}
+	for _, k := range []string{"[GoLazy] wake", "Node server started"} {
+		if i := strings.Index(l, k); i >= 0 {
+			t.Fatalf("%s: Node started: %.300s", when, l[i:])
+		}
+	}
+}
+
+// TestCtG21WorkspacesLazy: on a fresh lazy server (run alone) GET
+// /api/workspaces creates the default workspace in Go instead of starting
+// Node for it, and the second call lists it as the default.
+func TestCtG21WorkspacesLazy(t *testing.T) {
+	logPath := os.Getenv("ALMA_CT_SERVER_LOG")
+	if os.Getenv("ALMA_CT_SERVER") != "go" || os.Getenv("ALMA_GO_LAZY_NODE") != "1" || os.Getenv("ALMA_CT_LAZY_FRESH") != "1" || logPath == "" {
+		t.Skip("lazy Node: go mode with ALMA_GO_LAZY_NODE=1 ALMA_CT_LAZY_FRESH=1, on a fresh server, only")
+	}
+	for _, e := range []string{"ALMA_NODE_GEN_DEFAULT_WS", "ALMA_NODE_GEN_OWNER", "ALMA_NODE_GEN_REGISTRY"} {
+		if os.Getenv(e) == "1" {
+			t.Skipf("%s leaves the default workspace to Node", e)
+		}
+	}
+	g21NoNode(t, logPath, "boot")
+	c := newClient(t)
+	// getAllWorkspaces runs before getOrCreateDefaultWorkspace: the first
+	// list of a fresh database does not hold the row it creates.
+	first := c.get("/api/workspaces").Want(200).Arr()
+	second := c.get("/api/workspaces").Want(200).Arr()
+	defaults := 0
+	for _, v := range second {
+		w, _ := v.(map[string]any)
+		if w["isDefault"] == true {
+			defaults++
+			if w["name"] != "Default" || w["isTemporary"] != false || w["showInList"] != true {
+				t.Errorf("default row: %v", w)
+			}
+		}
+	}
+	if defaults != 1 || len(second) != len(first)+1 {
+		t.Fatalf("first %d rows, second %d with %d default(s)", len(first), len(second), defaults)
+	}
+	time.Sleep(500 * time.Millisecond)
+	g21NoNode(t, logPath, "GET /api/workspaces")
+	t.Logf("lazy: the default workspace was made with Node never started")
 }

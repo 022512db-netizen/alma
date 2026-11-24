@@ -42,6 +42,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
@@ -484,13 +485,24 @@ func local(ctx context.Context, db *sql.DB, ws *workspace) (bool, error) {
 	return first == nil || first.RemoteHostID() == "", nil
 }
 
-// defaultWorkspace is getOrCreateDefaultWorkspace's existing row; nil when
-// Node would create it (the caller defers).
+// defaultWorkspace is getOrCreateDefaultWorkspace's row; nil when Node is
+// to create it (the caller defers). Go creates it (chanops.DefaultWorkspace)
+// unless chanops.DefaultWorkspaceInGo is off: a lazy Node never ran its startup
+// initializeDefaultWorkspace, and a fresh database's first GET
+// /api/workspaces would otherwise start it.
 func (s *Service) defaultWorkspace(ctx context.Context, db *sql.DB) (*workspace, error) {
 	if s.DataDir == "" {
 		return nil, nil
 	}
-	return queryOne(ctx, db, `"path" = ?`, filepath.Join(s.DataDir, "workspaces", "default"))
+	p := filepath.Join(s.DataDir, "workspaces", "default")
+	ws, err := queryOne(ctx, db, `"path" = ?`, p)
+	if err != nil || ws != nil || !chanops.DefaultWorkspaceInGo() {
+		return ws, err
+	}
+	if _, err := chanops.DefaultWorkspace(ctx, db, s.DataDir); err != nil {
+		return nil, err
+	}
+	return queryOne(ctx, db, `"path" = ?`, p)
 }
 
 // ---- CRUD ---------------------------------------------------------------

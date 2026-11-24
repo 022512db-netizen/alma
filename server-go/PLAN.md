@@ -19425,6 +19425,18 @@ bot no longer keeps a lazy Node (G19) up.
     wake at all. `ALMA_GO_LAZY_TRACE=1` also logs each brain call into Node
     (`[FeishuBridge] bridge call …`), which is how the `workspace` wake was
     found.
+- **G21a+: the default workspace in Go** (workspaces.Service). Node makes
+  it at startup (initializeDefaultWorkspace) and in every
+  getOrCreateDefaultWorkspace; a lazy Node never ran, so a fresh database's
+  GET /api/workspaces (and DELETE's default check) deferred to Node and
+  woke it. `defaultWorkspace` now creates the row through
+  chanops.DefaultWorkspace (list first, then the row, as Node orders it:
+  the first list of a fresh database does not hold it). Kill switch
+  `ALMA_NODE_GEN_DEFAULT_WS=1`, also `ALMA_NODE_GEN_OWNER=1` /
+  `_REGISTRY=1` (they reach chanops too: its callers then defer).
+  - Check: TestCtG21WorkspacesLazy (fresh lazy server, run alone): two
+    lists, the second with the one default row, 0 Node wakes. Unit:
+    workspaces defaultws_test.go (kill switch, OWNER, one row).
 - **Next (G21b+):** Discord's gateway in Go (identify, heartbeat, resume,
   intents, the caches the bridge reads; kill `ALMA_NODE_DC_GATEWAY`), then
   ⚡ setReaction, model-menu, TTS/opus media, fallback-image and the selfie

@@ -92,6 +92,13 @@ func Workspace(ctx context.Context, db *sql.DB, settings *jsonx.Object, dataDir,
 	return id, nil
 }
 
+// DefaultWorkspaceInGo reports whether Go creates the default workspace
+// row; ALMA_NODE_GEN_DEFAULT_WS=1, ALMA_NODE_GEN_OWNER=1 or
+// ALMA_NODE_GEN_REGISTRY=1 leave that to Node (ErrNode, the caller defers).
+func DefaultWorkspaceInGo() bool {
+	return os.Getenv("ALMA_NODE_GEN_DEFAULT_WS") != "1" && os.Getenv("ALMA_NODE_GEN_OWNER") != "1" && os.Getenv("ALMA_NODE_GEN_REGISTRY") != "1"
+}
+
 // DefaultWorkspace is database-sqlite.ts getOrCreateDefaultWorkspace()'s
 // id: the first row whose path is <userData>/workspaces/default, else that
 // directory (mkdir -p) and a new row as Drizzle inserts it ('Default', not
@@ -115,6 +122,9 @@ func DefaultWorkspace(ctx context.Context, db *sql.DB, dataDir string) (string, 
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return "", err
+	}
+	if !DefaultWorkspaceInGo() {
+		return "", ErrNode
 	}
 	if err := os.MkdirAll(p, 0o755); err != nil {
 		return "", err
