@@ -79,6 +79,9 @@ type Z4RTCHandlers struct {
 	// Stats gets the live numbers every z4RTCStatsEvery while connected
 	// (the bridge's {t:'stats', live}); nil for none.
 	Stats func(Z4RTCLive)
+	// Blank is told when a picture comes out all black after one that was
+	// not: the capture should hand a new one (nil for none).
+	Blank func()
 }
 
 // Z4RTCOptions are one session's limits (the bridge's create message);
@@ -133,6 +136,14 @@ type Z4NativeFrame interface {
 	Release()
 }
 
+// z4Blanker is a native frame that can tell it is all black.
+type z4Blanker interface{ Blank() bool }
+
+// z4BlankHold is how long black pictures after a lit one are held back
+// (the phone keeps the last one) while the capture makes a new one;
+// black that lasts longer is the screen's own and is sent.
+const z4BlankHold = 1500 * time.Millisecond
+
 // z4NativeEncoder is an encoder that takes native frames of its size.
 type z4NativeEncoder interface {
 	EncodeNative(f Z4NativeFrame, ts time.Duration, key bool) error
@@ -178,6 +189,10 @@ type Z4RTCSend struct {
 	keyRate   int
 	keyAt     time.Time
 	refreshes int
+	// lit: the last native picture sent was not all black; blankAt: when
+	// black ones began coming after it (encMu).
+	lit     bool
+	blankAt time.Time
 	// fresh: the pending picture is a new capture (not a key frame or a
 	// redo of the same one); refineLeft/refineAt: how many more times the
 	// still picture is encoded again, and from when (mu).
@@ -991,6 +1006,27 @@ func (s *Z4RTCSend) encodeNative(f Z4NativeFrame, key bool) error {
 	ne, ok := enc.(z4NativeEncoder)
 	if !ok {
 		return errors.New("this encoder takes no native frames")
+	}
+	if b, ok := f.(z4Blanker); ok {
+		if !b.Blank() {
+			s.lit, s.blankAt = true, time.Time{}
+		} else if s.lit {
+			// A still headless Mac's capture handed black pictures, the
+			// phone black until a zoom made a new capture (Discord: Been):
+			// hold them back and have the capture make a new one.
+			if s.blankAt.IsZero() {
+				s.blankAt = time.Now()
+				s.log("picture came out black after a lit one: asking the capture for a new one")
+				if s.h.Blank != nil {
+					go s.h.Blank()
+				}
+			}
+			if time.Since(s.blankAt) < z4BlankHold {
+				return nil
+			}
+			s.log("picture still black: sending it")
+			s.lit = false
+		}
 	}
 	return ne.EncodeNative(f, time.Since(s.startedAt()), key)
 }

@@ -338,6 +338,16 @@ func (b *slBridge) create(c slCreate) {
 		Input: func(text string) { b.send(map[string]any{"t": "input", "id": id, "msg": text}) },
 		Log:   func(msg string) { b.log(id, msg) },
 		Stats: func(l herdr.Z4RTCLive) { b.send(map[string]any{"t": "stats", "id": id, "live": l}) },
+		Blank: func() {
+			s.mu.Lock()
+			cp := s.cap
+			s.mu.Unlock()
+			if r, ok := cp.(herdr.SlRefresher); ok {
+				if err := r.Refresh(); err != nil {
+					b.log(id, "display capture refresh: "+err.Error())
+				}
+			}
+		},
 	})
 	if err != nil {
 		b.log(id, "offer: "+err.Error())

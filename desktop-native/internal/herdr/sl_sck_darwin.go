@@ -61,20 +61,25 @@ var slSCK struct {
 	pbWidth           func(pb uintptr) uintptr
 	pbHeight          func(pb uintptr) uintptr
 	pbSurface         func(pb uintptr) uintptr // CVPixelBufferGetIOSurface (optional)
-	surfUse, surfFree func(surf uintptr)        // IOSurface{Increment,Decrement}UseCount (optional)
-	sbImage           func(sbuf uintptr) uintptr
-	sbAttachments     func(sbuf uintptr, create bool) uintptr
-	sbFormat          func(sbuf uintptr) uintptr
-	sbNumSamples      func(sbuf uintptr) int64
-	sbAudioList       func(sbuf uintptr, sizeOut *uintptr, abl unsafe.Pointer, ablSize uintptr, a1, a2 uintptr, flags uint32, bb *uintptr) int32
-	audioASBD         func(desc uintptr) uintptr
-	queueCreate       func(label string, attr uintptr) uintptr
-	kFrameStatus      uintptr
-	outClass          objc.Class
-	live              sync.Map // output object -> *slSCKCapture
-	sel               func(string) objc.SEL
-	sNew, sAlloc      objc.SEL
-	sRelease, sRetain objc.SEL
+	surfUse, surfFree func(surf uintptr)       // IOSurface{Increment,Decrement}UseCount (optional)
+	// Optional: reading a frame's pixels (slFrame.Blank).
+	pbLock, pbUnlock        func(pb uintptr, flags uint64) int32
+	pbFormat                func(pb uintptr) uint32
+	pbBase, pbRow           func(pb uintptr) uintptr
+	pbPlaneBase, pbPlaneRow func(pb, plane uintptr) uintptr
+	sbImage                 func(sbuf uintptr) uintptr
+	sbAttachments           func(sbuf uintptr, create bool) uintptr
+	sbFormat                func(sbuf uintptr) uintptr
+	sbNumSamples            func(sbuf uintptr) int64
+	sbAudioList             func(sbuf uintptr, sizeOut *uintptr, abl unsafe.Pointer, ablSize uintptr, a1, a2 uintptr, flags uint32, bb *uintptr) int32
+	audioASBD               func(desc uintptr) uintptr
+	queueCreate             func(label string, attr uintptr) uintptr
+	kFrameStatus            uintptr
+	outClass                objc.Class
+	live                    sync.Map // output object -> *slSCKCapture
+	sel                     func(string) objc.SEL
+	sNew, sAlloc            objc.SEL
+	sRelease, sRetain       objc.SEL
 }
 
 func slLoadSCK() error {
@@ -135,6 +140,25 @@ func slLoadSCK() error {
 				purego.RegisterFunc(&v.pbSurface, ps)
 				purego.RegisterFunc(&v.surfUse, pu)
 				purego.RegisterFunc(&v.surfFree, pf)
+			}
+		}
+		{
+			var ps [6]uintptr
+			ok := true
+			for i, n := range []string{"CVPixelBufferLockBaseAddress", "CVPixelBufferUnlockBaseAddress", "CVPixelBufferGetPixelFormatType", "CVPixelBufferGetBaseAddress", "CVPixelBufferGetBytesPerRow", "CVPixelBufferGetBaseAddressOfPlane"} {
+				p, err := purego.Dlsym(cv, n)
+				ok = ok && err == nil && p != 0
+				ps[i] = p
+			}
+			pr, err := purego.Dlsym(cv, "CVPixelBufferGetBytesPerRowOfPlane")
+			if ok && err == nil && pr != 0 {
+				purego.RegisterFunc(&v.pbLock, ps[0])
+				purego.RegisterFunc(&v.pbUnlock, ps[1])
+				purego.RegisterFunc(&v.pbFormat, ps[2])
+				purego.RegisterFunc(&v.pbBase, ps[3])
+				purego.RegisterFunc(&v.pbRow, ps[4])
+				purego.RegisterFunc(&v.pbPlaneBase, ps[5])
+				purego.RegisterFunc(&v.pbPlaneRow, pr)
 			}
 		}
 		if p, err := purego.Dlsym(sck, "SCStreamFrameInfoStatus"); err == nil && p != 0 {
@@ -323,8 +347,56 @@ func (f *slFrame) Release() {
 	}
 }
 
+// slPix420f is kCVPixelFormatType_420YpCbCr8BiPlanarFullRange.
+const slPix420f = 0x34323066
+
+// Blank says the picture is all black, sampled on a 64×36 grid: a still
+// headless Mac's capture handed frames that came out so, the phone black
+// until a zoom made a new capture (Discord: Been).
+func (f *slFrame) Blank() bool {
+	s := &slSCK
+	if s.pbLock == nil || f.w < 2 || f.h < 2 {
+		return false
+	}
+	const readOnly = 1
+	if s.pbLock(f.pb, readOnly) != 0 {
+		return false
+	}
+	defer s.pbUnlock(f.pb, readOnly)
+	var base, row uintptr
+	bgra := false
+	switch s.pbFormat(f.pb) {
+	case slPix420v, slPix420f:
+		base, row = s.pbPlaneBase(f.pb, 0), s.pbPlaneRow(f.pb, 0)
+	case slPixBGRA:
+		base, row, bgra = s.pbBase(f.pb), s.pbRow(f.pb), true
+	default:
+		return false
+	}
+	if base == 0 {
+		return false
+	}
+	const gx, gy, dark = 64, 36, 20
+	for j := range gy {
+		line := base + uintptr((2*j+1)*f.h/(2*gy))*row
+		for i := range gx {
+			x := (2*i + 1) * f.w / (2 * gx)
+			if bgra {
+				px := unsafe.Slice((*byte)(rtcCPtr(line+uintptr(x*4))), 3)
+				if px[0] > dark || px[1] > dark || px[2] > dark {
+					return false
+				}
+			} else if *(*byte)(rtcCPtr(line + uintptr(x))) > dark {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 type slSCKCapture struct {
 	o       SlCaptureOptions
+	nudged  bool // Refresh made the picture 2 px narrower
 	stream  objc.ID
 	output  objc.ID
 	w, h    int
@@ -485,6 +557,26 @@ func (c *slSCKCapture) Reconfigure(maxW, maxH, fps, srcW, srcH int) error {
 	c.w, c.h = w, h
 	c.pw, c.ph = pw, ph
 	c.o.MaxW, c.o.MaxH, c.o.FPS = maxW, maxH, fps
+	return nil
+}
+
+// Refresh makes the stream hand a new picture, as a zoom does: it is
+// sized 2 px narrower (or back), since a configuration that changes
+// nothing makes no new frame.
+func (c *slSCKCapture) Refresh() error {
+	if c.stopped.Load() || c.stream == 0 {
+		return errors.New("capture stopped")
+	}
+	c.cfgMu.Lock()
+	defer c.cfgMu.Unlock()
+	w := c.w
+	if !c.nudged && w > 4 {
+		w -= 2
+	}
+	if err := c.apply(w, c.h, c.o.FPS); err != nil {
+		return err
+	}
+	c.nudged = !c.nudged
 	return nil
 }
 

@@ -57,6 +57,11 @@ type SlReconfigurer interface {
 	Reconfigure(maxW, maxH, fps, srcW, srcH int) error
 }
 
+// SlRefresher is a capture that can be made to hand a new picture now.
+type SlRefresher interface {
+	Refresh() error
+}
+
 // SlCursorHider is a capture that takes the Mac's cursor out of its
 // picture, or back in, while it runs (a viewer switching between touch
 // and mouse mode).
