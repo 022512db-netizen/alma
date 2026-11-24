@@ -68,14 +68,18 @@ describe('offer gates', () => {
     it('hides a gated skill from the model while its gate is closed', async () => {
         let up = false;
         skillsManager.setOfferGate('herdr', () => up);
+        // Boards run in herdr chats: server.ts gates them with herdr.
+        skillsManager.setOfferGate('board', () => up);
         skillsManager.setDisabledFoldersSource(() => []);
         await skillsManager.loadSkills();
         expect(skillsManager.getEnabledSkills().map(s => s.name)).not.toContain('herdr');
+        expect(skillsManager.getEnabledSkills().map(s => s.name)).not.toContain('board');
         expect(skillsManager.buildSkillsContext()).not.toContain('herdr');
         // Still listed in settings.
         expect(skillsManager.getAllSkills().map(s => s.name)).toContain('herdr');
         up = true;
         expect(skillsManager.getEnabledSkills().map(s => s.name)).toContain('herdr');
+        expect(skillsManager.getEnabledSkills().map(s => s.name)).toContain('board');
     });
 });
 

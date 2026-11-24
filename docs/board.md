@@ -40,16 +40,21 @@ All bodies are JSON. Errors: `{ "error": { "code", "message" } }` (HTTP 400/404,
 ```
 GET    /api/boards                      → { boards: Board[] }          (each with counts)
 POST   /api/boards                      { name, workspace?, cwd?, agent?, parallel?, follow? } → { board }
-GET    /api/boards/:boardId             → { board: Board, cards: Card[] }   (cards in column, then order)
+GET    /api/boards/:boardId             → { board: Board, cards: Card[] }   (cards in column, then order; :boardId = id or name)
+GET    /api/boards/cards/:cardId        → { card }
 PATCH  /api/boards/:boardId             { name?, workspace?, cwd?, agent?, parallel?, follow? } → { board }
 DELETE /api/boards/:boardId             → { ok: true }                 (its cards too; chats are left alone)
 
-POST   /api/boards/:boardId/cards       { title, body?, column?, workspace?, cwd?, agent? } → { card }
+POST   /api/boards/:boardId/cards       { title, body?, column?, workspace?, cwd?, agent? } → { card, error? }
 PATCH  /api/boards/cards/:cardId        { title?, body?, column?, index?, workspace?, cwd?, agent? } → { card, error? }
 DELETE /api/boards/cards/:cardId        → { ok: true }
-POST   /api/boards/cards/:cardId/run    { pane? } → { card } | { error }   start now (a new chat, or continue free chat `pane`)
-POST   /api/boards/cards/:cardId/send   { text } → { card } | { error }    send its chat a follow-up ("not yet: …"); card → doing
+POST   /api/boards/cards/:cardId/run    { pane? } → { card, error? }   start now (a new chat, or continue free chat `pane`)
+POST   /api/boards/cards/:cardId/send   { text } → { card, error? }    send its chat a follow-up ("not yet: …"); card → doing
 ```
+
+Bodies that start work may carry `thread_id` (the CLI sends `ALMA_THREAD_ID`):
+that conversation follows the chats they start. `error` beside a `card` means
+the card could not be started and is back in `todo`.
 
 `index` is the position in the target column (0 = top); omitted = bottom when
 the column changes, unchanged otherwise. A PATCH that moves a card into
@@ -109,10 +114,11 @@ alma board                                   boards, with counts
 alma board new "<name>" [--workspace W | --cwd DIR] [--agent A] [--parallel N] [--follow]
 alma board show <board>                      its cards by column (board = id or name)
 alma board add <board> "<title>" [--body "…"] [--run]
-alma board move <card> <todo|doing|review|done>
-alma board run <card>                        start it now
+alma board move <card> <todo|doing|review|done> [--index N]
+alma board run <card> [--pane P]             start it now
 alma board send <card> "<follow-up>"         send its chat more work; back to doing
-alma board edit <card> [--title T] [--body B]
+alma board edit <card> [--title T] [--body B] [--workspace W] [--cwd DIR] [--agent A]
 alma board rm <card>
+alma board delete <board>
 alma board set <board> [--parallel N] [--follow on|off] [--workspace W] [--cwd DIR] [--agent A] [--name N]
 ```

@@ -23,6 +23,7 @@ alma personal dispatch --title "Compare flights to Tokyo" "Find round-trip fligh
 ```
 
 - Coding work in one of the user's projects is the exception: it goes to a herdr chat, not a work thread (see the `herdr` skill: `alma herdr workspaces`, then `alma herdr new` or `alma herdr send`). When herdr isn't available on this Mac (the `herdr` skill isn't offered, or `alma herdr` says it's unavailable), do the coding work yourself instead.
+- Several coding tasks at once, or a project the user wants to watch move: put them on a board (the `board` skill: `alma board new`, `alma board add … --run`). Each card runs in its own herdr chat, and the user sees and moves the cards in Alma.
 - Write the task so it stands on its own: what to do, the details the user gave for *this* job (dates, names, constraints) and what "done" looks like. Don't paste earlier messages, other jobs or a recap of the conversation into it. The work thread gets this conversation as a file (its path is in the task, secrets masked) and searches it itself when it needs history.
 - Tell the user in one line that the job is under way, then carry on. Don't wait for it and don't poll it. Its conclusion is posted into the main conversation, with a link to the thread, when it finishes.
 - Several independent jobs can run at once.

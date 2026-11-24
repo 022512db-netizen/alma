@@ -42,7 +42,7 @@ import { permissionPrompt } from './prompt';
 import { HerdrScreenStream } from './screen';
 import { launchUrl, openableUrl, openUrlHere } from './open-url';
 import { forgetOpened, markOpened, readOpened } from './opened';
-import { listWorkspaces, sendTask, taskLine, type TaskAgent } from './task';
+import { listWorkspaces, sendTask, taskLine, type TaskAgent, type TaskResult } from './task';
 import { installSendSkill } from './send-skill';
 import {
     HerdrTaskWatches,
@@ -353,6 +353,8 @@ export interface HerdrOptions {
      * coding agent setting (see default-agent.ts). Claude Code without it.
      */
     defaultAgent?: () => TaskAgent;
+    /** The personal agent's main conversation: it follows the chats of boards set to `follow`. */
+    mainThread?: () => string | null;
 }
 
 export interface HerdrAgentAlert {
@@ -800,6 +802,18 @@ class HerdrService {
         return { watch, status, lastReply: lastReply(items), question, prompt };
     }
 
+    /** A chat's final words in its latest turn (the boards' cards keep them), or null. */
+    async lastReplyOf(paneId: string): Promise<string | null> {
+        await this.prepareTranscript(paneId);
+        const found = this.transcriptFor(paneId);
+        if ('error' in found) return null;
+        try {
+            return lastReply(found.transcript.readBefore(-1, 60).items);
+        } catch {
+            return null;
+        }
+    }
+
     private async alert(change: HerdrStatusChange, send: (alert: HerdrAgentAlert) => void): Promise<void> {
         const turnTitle = this.turnTitle(change.pane_id);
         if (change.to === 'done') {
@@ -1094,6 +1108,7 @@ export function imagePathAllowed(p: string, home = os.homedir(), tmp = os.tmpdir
 
 let service: HerdrService | null = null;
 let serviceOptions: HerdrOptions | null = null;
+let servicesOpenedFile: string | null = null;
 
 /** The chats the personal agent follows, for /api/personal/runs; none when herdr isn't set up or running. */
 /**
@@ -1304,6 +1319,102 @@ export function herdrB88ForGo() {
 
 export type HerdrB88Ops = NonNullable<ReturnType<typeof herdrB88ForGo>>;
 
+/**
+ * Hands a task to a herdr chat (POST /api/herdr/task, and the boards'
+ * cards): continues free chat `pane`, or opens a new one in `workspace` /
+ * `cwd`. A task from a conversation the personal agent follows is followed
+ * until it is over; `followTask` is what that watch is told the task is.
+ */
+async function startHerdrTask(
+    svc: HerdrService,
+    options: HerdrOptions,
+    openedFile: string,
+    b: Record<string, unknown>,
+    followTask?: string
+): Promise<{ result: TaskResult; line: string; followed: boolean; notFollowed?: { code: string; message: string } }> {
+    const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+    const agent = str(b.agent);
+    // The images (and other files) the user sent with this request: the
+    // agent must get their paths, or it never knows they exist. herdr
+    // runs on this Mac, so a local path is one it can Read.
+    let text = typeof b.text === 'string' ? b.text : '';
+    const fromThread = str(b.thread_id);
+    if (text.trim() && fromThread && options.turnAttachments) {
+        try {
+            text = appendAttachmentPaths(text, await options.turnAttachments(fromThread, str(b.message_id)));
+        } catch (err) {
+            console.warn('[herdr] task attachments:', err instanceof Error ? err.message : err);
+        }
+    }
+    const result = await sendTask(
+        {
+            call: (m, p, t) => svc.call(m, p, t),
+            snapshot: () => svc.hub.currentSnapshot(),
+            sleep: ms =>
+                new Promise(r => {
+                    svc.hub.kick();
+                    setTimeout(r, ms);
+                }),
+            opened: id => markOpened(openedFile, id),
+        },
+        {
+            text,
+            pane: str(b.pane),
+            workspace: str(b.workspace),
+            cwd: str(b.cwd),
+            agent: (agent as TaskAgent | undefined) ?? defaultAgentOf(options),
+            title: str(b.title),
+        }
+    );
+    const thread = str(b.thread_id);
+    // An empty new chat has no task to follow.
+    const follower = thread && text.trim() && options.onTaskStopped ? (options.followerOf?.(thread) ?? null) : null;
+    if (follower)
+        svc.watches.watch({
+            paneId: result.pane_id,
+            threadId: follower,
+            task: followTask ?? text,
+            workspace: result.workspace,
+            workspaceId: result.workspace_id,
+            agent: result.agent,
+        });
+    svc.hub.kick();
+    // Not following a task it was handed: say why, so the caller can tell the user.
+    const notFollowed = text.trim() && options.onTaskStopped ? followRefusal(thread, follower) : null;
+    return { result, line: taskLine(result), followed: !!follower, ...(notFollowed ? { notFollowed } : {}) };
+}
+
+/** What the boards (electron/board) need of herdr; null before the herdr routes are registered. */
+export interface BoardHerdrHost {
+    online(): boolean;
+    ensureOnline(): Promise<boolean>;
+    snapshot(): unknown;
+    /** Status changes and snapshots, as the hub sends them. */
+    join(listener: (message: HerdrHubMessage) => void): () => void;
+    /** Starts a task (see startHerdrTask); throws HerdrRpcError. */
+    start(body: { text: string; pane?: string; workspace?: string; cwd?: string; agent?: string; title?: string; thread_id?: string }, followTask?: string): Promise<TaskResult>;
+    /** A chat's final words in its latest turn, or null. */
+    lastReply(paneId: string): Promise<string | null>;
+    /** The personal agent's main conversation (the follower of a board's chats), or null. */
+    mainThread(): string | null;
+}
+
+export function boardHerdrHost(): BoardHerdrHost | null {
+    const svc = service;
+    const options = serviceOptions;
+    const openedFile = servicesOpenedFile;
+    if (!svc || !options || !openedFile) return null;
+    return {
+        online: () => svc.hub.isOnline(),
+        ensureOnline: () => svc.ensureOnline(),
+        snapshot: () => svc.hub.currentSnapshot(),
+        join: listener => svc.hub.join(listener).leave,
+        start: async (body, followTask) => (await startHerdrTask(svc, options, openedFile, body, followTask)).result,
+        lastReply: paneId => svc.lastReplyOf(paneId),
+        mainThread: () => options.mainThread?.() ?? null,
+    };
+}
+
 /** The agent for a new chat when the request names none; a failing setting read means Claude Code. */
 export function defaultAgentOf(options: Pick<HerdrOptions, 'defaultAgent'>): TaskAgent {
     try {
@@ -1322,6 +1433,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
     const prs = new HerdrPRs();
     // Workspaces `alma herdr new` opened itself (Go's task route adds to it too).
     const openedFile = path.join(options.dataDir, 'opened-workspaces.json');
+    servicesOpenedFile = openedFile;
 
     app.get('/api/herdr/info', async (_req: Request, res: Response) => {
         const info: Record<string, unknown> = { online: svc.hub.isOnline(), host: macDisplayName() };
@@ -1466,56 +1578,8 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         }
         await svc.ensureOnline();
         if (!svc.hub.isOnline()) return res.status(502).json({ error: { code: 'herdr_unavailable', message: svc.hub.whyOffline() || 'herdr is not running' } });
-        // The images (and other files) the user sent with this request: the
-        // agent must get their paths, or it never knows they exist. herdr
-        // runs on this Mac, so a local path is one it can Read.
-        let text = typeof b.text === 'string' ? b.text : '';
-        const fromThread = str(b.thread_id);
-        if (text.trim() && fromThread && options.turnAttachments) {
-            try {
-                text = appendAttachmentPaths(text, await options.turnAttachments(fromThread, str(b.message_id)));
-            } catch (err) {
-                console.warn('[herdr] task attachments:', err instanceof Error ? err.message : err);
-            }
-        }
         try {
-            const result = await sendTask(
-                {
-                    call: (m, p, t) => svc.call(m, p, t),
-                    snapshot: () => svc.hub.currentSnapshot(),
-                    sleep: ms =>
-                        new Promise(r => {
-                            svc.hub.kick();
-                            setTimeout(r, ms);
-                        }),
-                    opened: id => markOpened(openedFile, id),
-                },
-                {
-                    text,
-                    pane: str(b.pane),
-                    workspace: str(b.workspace),
-                    cwd: str(b.cwd),
-                    agent: (agent as TaskAgent | undefined) ?? defaultAgentOf(options),
-                    title: str(b.title),
-                }
-            );
-            const thread = str(b.thread_id);
-            // An empty new chat has no task to follow.
-            const follower = thread && text.trim() && options.onTaskStopped ? (options.followerOf?.(thread) ?? null) : null;
-            if (follower)
-                svc.watches.watch({
-                    paneId: result.pane_id,
-                    threadId: follower,
-                    task: text,
-                    workspace: result.workspace,
-                    workspaceId: result.workspace_id,
-                    agent: result.agent,
-                });
-            const followed = !!follower;
-            svc.hub.kick();
-            // Not following a task it was handed: say why, so the caller can tell the user.
-            const notFollowed = text.trim() && options.onTaskStopped ? followRefusal(thread, follower) : null;
-            res.json({ result, line: taskLine(result), followed, ...(notFollowed ? { notFollowed } : {}) });
+            res.json(await startHerdrTask(svc, options, openedFile, b));
         } catch (err) {
             const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('herdr_unavailable', String(err));
             res.status(e.code === 'herdr_unavailable' ? 502 : 200).json({ error: { code: e.code, message: e.message } });

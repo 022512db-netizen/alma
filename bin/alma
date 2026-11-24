@@ -761,6 +761,16 @@ Usage:
       [--project NAME|ID]              Put the threads that look at its stops in this Alma project
       [--nudge-after MIN] [--max-nudges N]   Check on it after MIN minutes still (default 30, at least 5), at most N times (0: never)
 
+  alma board                           Boards: coding tasks as cards, each run in its own herdr chat (counts per column)
+  alma board new <name> [--workspace W|--cwd D] [--agent A] [--parallel N] [--follow]   A new board (N: cards it keeps running by itself)
+  alma board show <board>              Its cards by column: To do, In progress, Review, Done
+  alma board add <board> <title> [--body B] [--run]   Add a card to To do (--run: start it now)
+  alma board move <card> <todo|doing|review|done> [--index N]   Move a card; into doing starts its chat
+  alma board run <card> [--pane P]     Start a card now (a new chat, or continue free chat P)
+  alma board send <card> <text>        Send a card's chat more work; the card goes back to In progress
+  alma board edit <card> [--title T] [--body B] [--workspace W] [--cwd D] [--agent A]
+  alma board rm <card> | alma board delete <board>
+  alma board set <board> [--name N] [--workspace W] [--cwd D] [--agent A] [--parallel N] [--follow on|off]
   alma personal                        Personal agent: main conversation, today's spend, waiting approvals
   alma personal dispatch [--title T] <task>   Hand a big job to its own work thread; its conclusion comes back here
   alma personal send <id> <message>    Add to, change or ask a job already handed off (it takes it at once, or picks the job up again)
@@ -5142,6 +5152,206 @@ Environment:
         }
 
         console.error('Usage: alma host <list|test <id|name|all>> [--json]');
+        process.exit(1);
+    }
+
+    // ── board: coding tasks on a kanban, each run in a herdr chat ────
+    if (cmd === 'board' || cmd === 'boards') {
+        const sub = args[1];
+        const rest = args.slice(2);
+        const flag = name => {
+            const i = rest.indexOf(name);
+            if (i < 0) return undefined;
+            const v = rest[i + 1];
+            rest.splice(i, 2);
+            return v;
+        };
+        const has = name => {
+            const i = rest.indexOf(name);
+            if (i < 0) return false;
+            rest.splice(i, 1);
+            return true;
+        };
+        const call = async (method, p, body) => {
+            let resp;
+            try {
+                resp = await fetch(`${BASE_URL}${p}`, {
+                    method,
+                    headers: { 'Content-Type': 'application/json' },
+                    ...(body !== undefined ? { body: JSON.stringify({ ...body, thread_id: process.env.ALMA_THREAD_ID || undefined }) } : {}),
+                });
+            } catch (err) {
+                console.error(describeConnectError(err));
+                process.exit(1);
+            }
+            const o = await resp.json().catch(() => null);
+            if (!o) {
+                console.error(`Error: HTTP ${resp.status} ${resp.statusText}${resp.status === 404 ? ' (this Alma has no boards yet; update it)' : ''}`);
+                process.exit(1);
+            }
+            if (o.error && !o.card) {
+                console.error(`Error: ${o.error.message} (${o.error.code})`);
+                process.exit(1);
+            }
+            return o;
+        };
+        const enc = encodeURIComponent;
+        const COL = { todo: 'To do', doing: 'In progress', review: 'Review', done: 'Done' };
+        const chatLine = c => {
+            if (!c.chat) return '';
+            const st = c.needsYou ? 'WAITS ON THE USER' : c.chat.status;
+            return `  [${c.chat.paneId} ${c.chat.agent} ${st}${c.chat.title ? ` — ${c.chat.title}` : ''}]`;
+        };
+        const cardLine = c => `  ${c.id}  ${c.title}${chatLine(c)}${c.error ? `\n          error: ${c.error}` : ''}`;
+        const where = b => [b.workspace && `workspace ${b.workspace}`, b.cwd && `folder ${b.cwd}`].filter(Boolean).join(', ') || 'no workspace or folder set';
+        const boardLine = b =>
+            `${b.id}  "${b.name}"  ${b.counts.todo} to do · ${b.counts.doing} in progress${b.counts.needsYou ? ` (${b.counts.needsYou} waiting on the user)` : ''} · ${b.counts.review} to review · ${b.counts.done} done   (${where(b)}${b.parallel ? `, runs ${b.parallel} at a time` : ''}${b.follow ? ', followed by the personal agent' : ''})`;
+        const showCard = (o, verb) => {
+            const c = o.card;
+            console.log(`✅ ${verb}: ${c.id} "${c.title}" → ${COL[c.column]}${chatLine(c)}`);
+            if (o.error) console.log(`It could not start: ${o.error}`);
+        };
+        const placeOpts = () => {
+            const o = {};
+            for (const k of ['workspace', 'cwd', 'agent']) {
+                const v = flag(`--${k}`);
+                if (v !== undefined) o[k] = v;
+            }
+            return o;
+        };
+        if (!sub || sub === 'ls' || sub === 'list') {
+            const { boards } = await call('GET', '/api/boards');
+            if (!boards.length) console.log('No boards yet. Make one: alma board new "<name>" --workspace <herdr workspace> (or --cwd <folder>)');
+            for (const b of boards) console.log(boardLine(b));
+            return;
+        }
+        if (sub === 'new' || sub === 'create') {
+            const parallel = flag('--parallel');
+            const body = { ...placeOpts(), follow: has('--follow') || undefined, parallel: parallel !== undefined ? Number(parallel) : undefined, name: rest.join(' ').trim() };
+            if (!body.name) {
+                console.error('Usage: alma board new "<name>" [--workspace W | --cwd DIR] [--agent claude|codex|pi] [--parallel N] [--follow]');
+                process.exit(1);
+            }
+            const { board } = await call('POST', '/api/boards', body);
+            console.log(`✅ Board ${board.id} "${board.name}" (${where(board)})`);
+            return;
+        }
+        if (sub === 'show') {
+            const q = rest.join(' ').trim();
+            if (!q) {
+                console.error('Usage: alma board show <board id or name>');
+                process.exit(1);
+            }
+            const { board, cards } = await call('GET', `/api/boards/${enc(q)}`);
+            console.log(boardLine(board));
+            for (const col of ['todo', 'doing', 'review', 'done']) {
+                const these = cards.filter(c => c.column === col);
+                console.log(`\n${COL[col]} (${these.length})`);
+                for (const c of col === 'done' ? these.slice(-10) : these) {
+                    console.log(cardLine(c));
+                    if (col === 'review' && c.lastReply) console.log(`          last reply: ${c.lastReply.replace(/\s+/g, ' ').slice(0, 300)}`);
+                }
+                if (col === 'done' && these.length > 10) console.log(`  … and ${these.length - 10} more`);
+            }
+            return;
+        }
+        if (sub === 'add') {
+            const body = flag('--body');
+            const run = has('--run');
+            const opts = placeOpts();
+            const [boardQ, ...words] = rest;
+            const title = words.join(' ').trim();
+            if (!boardQ || !title) {
+                console.error('Usage: alma board add <board> "<title>" [--body "<what to do, and what done means>"] [--run]');
+                process.exit(1);
+            }
+            const o = await call('POST', `/api/boards/${enc(boardQ)}/cards`, { title, body, column: run ? 'doing' : 'todo', ...opts });
+            showCard(o, 'Added');
+            return;
+        }
+        if (sub === 'move') {
+            const index = flag('--index');
+            const [card, column] = rest;
+            if (!card || !COL[column]) {
+                console.error('Usage: alma board move <card> <todo|doing|review|done> [--index N]');
+                process.exit(1);
+            }
+            const o = await call('PATCH', `/api/boards/cards/${enc(card)}`, { column, index: index !== undefined ? Number(index) : undefined });
+            showCard(o, 'Moved');
+            return;
+        }
+        if (sub === 'run' || sub === 'start') {
+            const pane = flag('--pane') ?? flag('-p');
+            const card = rest[0];
+            if (!card) {
+                console.error('Usage: alma board run <card> [--pane <free chat to continue>]');
+                process.exit(1);
+            }
+            const o = await call('POST', `/api/boards/cards/${enc(card)}/run`, { pane });
+            showCard(o, 'Started');
+            return;
+        }
+        if (sub === 'send') {
+            const [card, ...words] = rest;
+            const text = words.join(' ').trim();
+            if (!card || !text) {
+                console.error('Usage: alma board send <card> "<more work for its chat>"');
+                process.exit(1);
+            }
+            const o = await call('POST', `/api/boards/cards/${enc(card)}/send`, { text });
+            showCard(o, 'Sent');
+            return;
+        }
+        if (sub === 'edit') {
+            const title = flag('--title');
+            const body = flag('--body');
+            const opts = placeOpts();
+            const card = rest[0];
+            if (!card) {
+                console.error('Usage: alma board edit <card> [--title T] [--body B] [--workspace W] [--cwd DIR] [--agent A]');
+                process.exit(1);
+            }
+            const o = await call('PATCH', `/api/boards/cards/${enc(card)}`, { title, body, ...opts });
+            showCard(o, 'Edited');
+            return;
+        }
+        if (sub === 'rm' || sub === 'remove') {
+            const card = rest[0];
+            if (!card) {
+                console.error('Usage: alma board rm <card>');
+                process.exit(1);
+            }
+            await call('DELETE', `/api/boards/cards/${enc(card)}`);
+            console.log(`✅ Removed ${card} (its herdr chat, if any, stays open)`);
+            return;
+        }
+        if (sub === 'set') {
+            const name = flag('--name');
+            const parallel = flag('--parallel');
+            const follow = flag('--follow');
+            const opts = placeOpts();
+            const q = rest.join(' ').trim();
+            if (!q) {
+                console.error('Usage: alma board set <board> [--name N] [--workspace W] [--cwd DIR] [--agent A] [--parallel N] [--follow on|off]');
+                process.exit(1);
+            }
+            const body = { ...opts, name, parallel: parallel !== undefined ? Number(parallel) : undefined };
+            if (follow !== undefined) body.follow = follow === 'on' || follow === 'true' || follow === 'yes';
+            const { board } = await call('PATCH', `/api/boards/${enc(q)}`, body);
+            console.log(`✅ ${boardLine(board)}`);
+            return;
+        }
+        if (sub === 'delete') {
+            const q = rest.join(' ').trim();
+            if (!q) {
+                console.error('Usage: alma board delete <board>');
+                process.exit(1);
+            }
+            await call('DELETE', `/api/boards/${enc(q)}`);
+            console.log(`✅ Deleted the board "${q}" and its cards (their herdr chats stay open)`);
+            return;
+        }
+        console.error(`Unknown: alma board ${sub}. Try: alma board | new | show | add | move | run | send | edit | rm | set | delete`);
         process.exit(1);
     }
 

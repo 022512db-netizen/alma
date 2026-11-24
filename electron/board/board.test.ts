@@ -1,0 +1,283 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { BoardHerdrHost } from '../herdr';
+import { BoardError, BoardService, SETTLE_MS, taskText } from './board';
+
+interface Pane {
+    pane_id: string;
+    agent: string | null;
+    agent_status: string;
+    turn_title?: string;
+}
+
+function fakeHerdr() {
+    const panes: Pane[] = [];
+    const listeners: ((m: any) => void)[] = [];
+    const started: any[] = [];
+    let n = 0;
+    let fail: string | null = null;
+    const replies = new Map<string, string>();
+    const host: BoardHerdrHost = {
+        online: () => true,
+        ensureOnline: async () => true,
+        snapshot: () => ({ panes }),
+        join: l => {
+            listeners.push(l);
+            return () => listeners.splice(listeners.indexOf(l), 1);
+        },
+        start: async (body, followTask) => {
+            started.push({ ...body, followTask });
+            if (fail) throw new Error(fail);
+            if (body.pane) {
+                const p = panes.find(x => x.pane_id === body.pane)!;
+                p.agent_status = 'working';
+                return { pane_id: p.pane_id, tab_id: 't', workspace_id: 'w1', workspace: 'alma', agent: 'claude', reused: true, cwd: null };
+            }
+            const id = `w1:p${++n}`;
+            panes.push({ pane_id: id, agent: 'claude', agent_status: 'working' });
+            return { pane_id: id, tab_id: `t${n}`, workspace_id: 'w1', workspace: 'alma', agent: (body.agent as string) ?? 'claude', reused: false, cwd: null };
+        },
+        lastReply: async pane => replies.get(pane) ?? null,
+        mainThread: () => 'main-thread',
+    };
+    const status = (pane: string, to: string) => {
+        const p = panes.find(x => x.pane_id === pane)!;
+        const from = p.agent_status;
+        p.agent_status = to;
+        for (const l of listeners) l({ type: 'status', change: { pane_id: pane, from, to } });
+    };
+    return {
+        host,
+        panes,
+        started,
+        status,
+        replies,
+        failWith: (m: string | null) => (fail = m),
+    };
+}
+
+describe('BoardService', () => {
+    let herdr: ReturnType<typeof fakeHerdr>;
+    let changed: (string | undefined)[];
+    let svc: BoardService;
+    beforeEach(() => {
+        vi.useFakeTimers();
+        herdr = fakeHerdr();
+        changed = [];
+        svc = new BoardService({ file: null, herdr: () => herdr.host, changed: id => changed.push(id) });
+        svc.start();
+    });
+    afterEach(() => {
+        svc.stop();
+        vi.useRealTimers();
+    });
+
+    const board = (extra: Record<string, unknown> = {}) => svc.createBoard({ name: 'Alma', workspace: 'alma', ...extra });
+
+    it('makes boards and finds them by id or name', () => {
+        const b = board();
+        expect(b.id).toMatch(/^b_[0-9a-z]{6}$/);
+        expect(b.parallel).toBe(0);
+        expect(b.counts).toEqual({ todo: 0, doing: 0, review: 0, done: 0, needsYou: 0 });
+        expect(svc.get('alma').board.id).toBe(b.id);
+        expect(() => svc.createBoard({ name: 'ALMA' })).toThrow(BoardError);
+        expect(() => svc.get('nope')).toThrow(/no board/);
+        expect(() => svc.createBoard({ name: '  ' })).toThrow(/needs a name/);
+        expect(() => svc.updateBoard(b.id, { parallel: -1 })).toThrow(/parallel/);
+        expect(() => svc.updateBoard(b.id, { agent: 'gemini' })).toThrow(/agent/);
+    });
+
+    it('adds cards to To do in order and moves them within a column', async () => {
+        const b = board();
+        const a = (await svc.addCard(b.id, { title: 'A' })).card;
+        const c = (await svc.addCard(b.id, { title: 'C' })).card;
+        await svc.addCard(b.id, { title: 'B' });
+        expect(svc.get(b.id).cards.map(x => x.title)).toEqual(['A', 'C', 'B']);
+        await svc.updateCard(c.id, { index: 2 });
+        expect(svc.get(b.id).cards.map(x => [x.title, x.order])).toEqual([
+            ['A', 0],
+            ['B', 1],
+            ['C', 2],
+        ]);
+        await svc.updateCard(a.id, { column: 'done', index: 0 });
+        const cards = svc.get(b.id).cards;
+        expect(cards.map(x => [x.title, x.column, x.order])).toEqual([
+            ['B', 'todo', 0],
+            ['C', 'todo', 1],
+            ['A', 'done', 0],
+        ]);
+        expect(cards[2].finishedAt).toBeTruthy();
+        expect(herdr.started).toEqual([]);
+    });
+
+    it('starts a card moved into In progress in its own herdr chat, with the card as the task', async () => {
+        const b = board({ agent: 'codex' });
+        const card = (await svc.addCard(b.id, { title: 'Fix login', body: 'Make it 30s.' })).card;
+        const { card: moved, error } = await svc.updateCard(card.id, { column: 'doing' });
+        expect(error).toBeUndefined();
+        expect(herdr.started[0]).toMatchObject({ text: 'Fix login\n\nMake it 30s.', workspace: 'alma', agent: 'codex', title: 'Fix login' });
+        expect(herdr.started[0].thread_id).toBeUndefined();
+        expect(moved.column).toBe('doing');
+        expect(moved.chat).toMatchObject({ paneId: 'w1:p1', workspace: 'alma', status: 'working' });
+        expect(moved.startedAt).toBeTruthy();
+        expect(changed).toContain(b.id);
+    });
+
+    it('puts a card that could not start back in To do with the error, and auto-run skips it until edited', async () => {
+        const b = board({ parallel: 1 });
+        herdr.failWith('herdr is not running');
+        const card = (await svc.addCard(b.id, { title: 'X' })).card;
+        await vi.advanceTimersByTimeAsync(0);
+        let got = svc.card(card.id);
+        expect(got.column).toBe('todo');
+        expect(got.error).toBe('herdr is not running');
+        const tries = herdr.started.length;
+        await svc.autoRun(b.id);
+        expect(herdr.started.length).toBe(tries);
+        herdr.failWith(null);
+        await svc.updateCard(card.id, { title: 'X2' });
+        await vi.advanceTimersByTimeAsync(0);
+        got = svc.card(card.id);
+        expect(got.error).toBeUndefined();
+        expect(got.column).toBe('doing');
+    });
+
+    it('needs a place to run', async () => {
+        const b = svc.createBoard({ name: 'Nowhere' });
+        const { card, error } = await svc.addCard(b.id, { title: 'X', column: 'doing' });
+        expect(error).toMatch(/workspace or folder/);
+        expect(card.column).toBe('todo');
+        const ok = await svc.addCard(b.id, { title: 'Y', column: 'doing', cwd: '~/code/y' });
+        expect(ok.error).toBeUndefined();
+        expect(herdr.started.at(-1)).toMatchObject({ cwd: '~/code/y' });
+    });
+
+    it('moves a card to Review when its chat stops and holds still, with its last words', async () => {
+        const b = board();
+        const card = (await svc.addCard(b.id, { title: 'T', column: 'doing' })).card;
+        herdr.replies.set('w1:p1', 'Done: raised it to 30s, tests pass.');
+        herdr.status('w1:p1', 'done');
+        // Not before it held still.
+        await vi.advanceTimersByTimeAsync(SETTLE_MS - 100);
+        expect(svc.card(card.id).column).toBe('doing');
+        await vi.advanceTimersByTimeAsync(200);
+        const got = svc.card(card.id);
+        expect(got.column).toBe('review');
+        expect(got.lastReply).toBe('Done: raised it to 30s, tests pass.');
+        expect(got.finishedAt).toBeTruthy();
+        // Sent back to work: In progress again.
+        herdr.status('w1:p1', 'working');
+        expect(svc.card(card.id).column).toBe('doing');
+    });
+
+    it('a stop that does not hold (it starts working again) leaves the card in progress', async () => {
+        const b = board();
+        const card = (await svc.addCard(b.id, { title: 'T', column: 'doing' })).card;
+        herdr.status('w1:p1', 'idle');
+        await vi.advanceTimersByTimeAsync(1_000);
+        herdr.status('w1:p1', 'working');
+        await vi.advanceTimersByTimeAsync(SETTLE_MS * 2);
+        expect(svc.card(card.id).column).toBe('doing');
+    });
+
+    it('shows a chat waiting on a prompt as needing the person', async () => {
+        const b = board();
+        const card = (await svc.addCard(b.id, { title: 'T', column: 'doing' })).card;
+        herdr.status('w1:p1', 'blocked');
+        await vi.advanceTimersByTimeAsync(SETTLE_MS * 2);
+        const got = svc.card(card.id);
+        expect(got.column).toBe('doing');
+        expect(got.needsYou).toBe(true);
+        expect(svc.list()[0].counts.needsYou).toBe(1);
+    });
+
+    it('auto-run keeps `parallel` cards in progress, starting the next when one stops', async () => {
+        const b = board();
+        for (const t of ['1', '2', '3', '4']) await svc.addCard(b.id, { title: t });
+        svc.updateBoard(b.id, { parallel: 2 });
+        await vi.advanceTimersByTimeAsync(0);
+        let cards = svc.get(b.id).cards;
+        expect(cards.filter(c => c.column === 'doing').map(c => c.title)).toEqual(['1', '2']);
+        expect(herdr.started.length).toBe(2);
+        herdr.status('w1:p1', 'done');
+        await vi.advanceTimersByTimeAsync(SETTLE_MS + 10);
+        cards = svc.get(b.id).cards;
+        expect(cards.filter(c => c.column === 'doing').map(c => c.title)).toEqual(['2', '3']);
+        expect(cards.find(c => c.title === '1')!.column).toBe('review');
+        expect(cards.find(c => c.title === '4')!.column).toBe('todo');
+    });
+
+    it('a closed chat sends its In-progress card to Review after two looks', async () => {
+        const b = board();
+        const card = (await svc.addCard(b.id, { title: 'T', column: 'doing' })).card;
+        herdr.panes.splice(0, 1);
+        expect(svc.card(card.id).chat!.status).toBe('gone');
+        svc.sweep();
+        expect(svc.card(card.id).column).toBe('doing');
+        svc.sweep();
+        expect(svc.card(card.id).column).toBe('review');
+    });
+
+    it('send gives the chat more work and brings the card back to In progress; a gone chat gets a new one', async () => {
+        const b = board();
+        const card = (await svc.addCard(b.id, { title: 'T', column: 'doing' })).card;
+        herdr.status('w1:p1', 'done');
+        await vi.advanceTimersByTimeAsync(SETTLE_MS + 10);
+        expect(svc.card(card.id).column).toBe('review');
+        await svc.sendCard(card.id, { text: 'Also handle empty input.' });
+        expect(herdr.started.at(-1)).toMatchObject({ text: 'Also handle empty input.', pane: 'w1:p1' });
+        expect(svc.card(card.id).column).toBe('doing');
+        herdr.panes.splice(0, 1);
+        await svc.sendCard(card.id, { text: 'And docs.' });
+        const got = svc.card(card.id);
+        expect(got.chat!.paneId).toBe('w1:p2');
+        expect(herdr.started.at(-1).text).toBe('T\n\nAnd docs.');
+    });
+
+    it('a followed board hands its chats to the main conversation; a CLI caller’s own thread wins', async () => {
+        const b = board({ follow: true });
+        const c1 = (await svc.addCard(b.id, { title: 'T', column: 'doing' })).card;
+        expect(herdr.started[0].thread_id).toBe('main-thread');
+        expect(herdr.started[0].followTask).toContain(`alma board move ${c1.id} done`);
+        await svc.addCard(b.id, { title: 'U', column: 'doing' }, { threadId: 'run-thread' });
+        expect(herdr.started[1].thread_id).toBe('run-thread');
+    });
+
+    it('deleting a board deletes its cards', async () => {
+        const b = board();
+        const card = (await svc.addCard(b.id, { title: 'T' })).card;
+        svc.deleteBoard(b.id);
+        expect(svc.list()).toEqual([]);
+        expect(() => svc.card(card.id)).toThrow(/no card/);
+    });
+
+    it('keeps boards in its file', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'boards-'));
+        const file = path.join(dir, 'boards.json');
+        const a = new BoardService({ file, herdr: () => herdr.host, changed: () => {} });
+        const b = a.createBoard({ name: 'Kept', cwd: '/tmp/x' });
+        await a.addCard(b.id, { title: 'Card', body: 'Body' });
+        const again = new BoardService({ file, herdr: () => herdr.host, changed: () => {} });
+        expect(again.get('Kept').cards.map(c => [c.title, c.body, c.column])).toEqual([['Card', 'Body', 'todo']]);
+        fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    it('herdr down: a chat is unknown, not gone, and nothing auto-starts', async () => {
+        const b = board();
+        const card = (await svc.addCard(b.id, { title: 'T', column: 'doing' })).card;
+        (herdr.host as any).online = () => false;
+        expect(svc.card(card.id).chat!.status).toBe('unknown');
+        svc.sweep();
+        svc.sweep();
+        expect(svc.card(card.id).column).toBe('doing');
+    });
+});
+
+describe('taskText', () => {
+    it('is the title, then the body', () => {
+        expect(taskText({ title: ' Fix ', body: '' })).toBe('Fix');
+        expect(taskText({ title: 'Fix', body: ' Why \n' })).toBe('Fix\n\nWhy');
+    });
+});

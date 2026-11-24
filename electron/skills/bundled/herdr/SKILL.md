@@ -41,6 +41,7 @@ alma herdr new --cwd ~/code/blog --title "RSS feed" "Add an RSS feed at /feed.xm
 - Leave `--agent` out: a new chat opens the coding agent the user picked in Alma's settings (Claude Code when none is picked). Add `--agent claude|codex|pi` only when the user asked for a specific agent for this task.
 - Write the task so it stands on its own. The agent there does not see this conversation. Say what to change, where if you know, the constraints the user gave, and what "done" looks like (tests pass, committed, a PR opened…). Keep the user's own words where they are precise.
 - Send one task per chat. Don't send the same task twice.
+- Several tasks at once, or work the user wants to track as cards: use a board instead (the `board` skill, `alma board`). Each card gets its own chat and moves by itself as the chat works and stops.
 
 ## 3. Tell the user
 

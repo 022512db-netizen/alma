@@ -117,7 +117,9 @@ import { MobileRelayClient, generateConnectCode } from './mobile-relay-client';
 import { LanDirectServer } from './lan-direct-server';
 import { MobileClientPresence, RECENT_WINDOW_MS as MOBILE_PRESENCE_RECENT_WINDOW_MS, isPhoneRequest } from './mobile-client-presence';
 import { MOBILE_DEVICE_HEADER, MobileDeviceRevokedError, MobilePushService, registerMobilePushGoBridge } from './mobile-push';
-import { followedHerdrChats, handleHerdrSocket, herdrAvailable, registerHerdrRoutes, type HerdrAgentAlert } from './herdr';
+import { boardHerdrHost, followedHerdrChats, handleHerdrSocket, herdrAvailable, registerHerdrRoutes, type HerdrAgentAlert } from './herdr';
+import { BoardService } from './board/board';
+import { registerBoardRoutes } from './board/routes';
 import { registerHerdrComputerRoutes } from './herdr/computers';
 import { HERDR_REMOTE_PREFIX, handleHerdrRemoteSocket, registerHerdrRemoteRoutes } from './herdr-remote';
 import { defaultHerdrAgent } from './herdr/default-agent';
@@ -8885,6 +8887,8 @@ export class APIServer {
                     ?.personalRun;
                 return run && (run.parentThreadId ?? main) === main ? main : null;
             },
+            // A board set to `follow` hands its chats to the main conversation.
+            mainThread: () => this.personalAgent?.mainThreadId() ?? null,
             onTaskStopped: stop => {
                 const agent = this.personalAgent;
                 if (!agent) return;
@@ -8927,10 +8931,20 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 return result.text?.trim() || null;
             },
         });
+        // Boards: cards started in herdr chats and moved by them (docs/board.md).
+        const boards = new BoardService({
+            file: path.join(app?.getPath ? app.getPath('userData') : process.cwd(), 'boards.json'),
+            herdr: boardHerdrHost,
+            changed: boardId => this.broadcastThreadSync('board_changed', boardId ? { boardId } : {}),
+        });
+        registerBoardRoutes(this.app, boards);
+        boards.start();
         // herdr on other computers, for this desktop's own windows (see electron/herdr-remote).
         registerHerdrRemoteRoutes(this.app);
         // The herdr skill hands coding work to herdr: offered only while herdr answers here.
         skillsManager.setOfferGate('herdr', herdrAvailable);
+        // Boards run their cards in herdr chats: offered with it.
+        skillsManager.setOfferGate('board', herdrAvailable);
         // The card-scoped consultant (explains/suggests only; no write path to the card)
         registerProjectCardConsultRoutes(this.app);
         // Draft a project card from a one-line hint (new-project flow): the

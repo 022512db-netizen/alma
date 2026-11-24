@@ -1,0 +1,640 @@
+/**
+ * Boards: coding tasks on a kanban board, each started in its own herdr
+ * chat and moved by what that chat does (docs/board.md).
+ *
+ * The person writes cards, moves them and accepts the results; this file
+ * opens the chats and keeps the board current:
+ *   - a card moved into `doing` with no live chat is started;
+ *   - its chat starts working → `doing`; it stops (held SETTLE_MS) → `review`,
+ *     with the chat's last words; a closed chat in `doing` → `review` too;
+ *   - a board with `parallel` > 0 keeps that many cards in `doing`, starting
+ *     the top `todo` card whenever there is room.
+ * State is a JSON file of its own; herdr is reached through BoardHerdrHost.
+ */
+import fs from 'fs';
+import path from 'path';
+import { randomBytes } from 'crypto';
+import type { BoardHerdrHost } from '../herdr';
+
+export const COLUMNS = ['todo', 'doing', 'review', 'done'] as const;
+export type Column = (typeof COLUMNS)[number];
+export type BoardAgent = 'claude' | 'codex' | 'pi';
+const AGENTS: readonly string[] = ['claude', 'codex', 'pi'];
+
+export interface Board {
+    id: string;
+    name: string;
+    workspace?: string;
+    cwd?: string;
+    agent?: BoardAgent;
+    /** How many cards auto-run keeps in `doing`; 0 = cards start only by hand. */
+    parallel: number;
+    /** The personal agent follows the chats this board starts. */
+    follow: boolean;
+    createdAt: string;
+    updatedAt: string;
+}
+
+export interface CardChat {
+    paneId: string;
+    workspaceId: string;
+    workspace: string;
+    agent: string;
+}
+
+export interface Card {
+    id: string;
+    boardId: string;
+    title: string;
+    body: string;
+    column: Column;
+    order: number;
+    workspace?: string;
+    cwd?: string;
+    agent?: BoardAgent;
+    chat?: CardChat;
+    lastReply?: string;
+    error?: string;
+    createdAt: string;
+    updatedAt: string;
+    startedAt?: string;
+    finishedAt?: string;
+}
+
+/** A card as clients get it: its chat's live status, and whether it waits on the person. */
+export interface CardView extends Omit<Card, 'chat'> {
+    chat?: CardChat & { status: string; title?: string };
+    needsYou: boolean;
+}
+
+export interface BoardView extends Board {
+    counts: Record<Column | 'needsYou', number>;
+}
+
+export class BoardError extends Error {
+    constructor(
+        readonly status: number,
+        readonly code: string,
+        message: string
+    ) {
+        super(message);
+    }
+}
+
+/** A stop must hold this long to move a card: a chat flips through states as it answers. */
+export const SETTLE_MS = 4_000;
+/** A chat in `doing` missing from this many snapshots in a row was closed. */
+const GONE_TICKS = 2;
+const TICK_MS = 10_000;
+const REPLY_MAX = 1_500;
+const TITLE_MAX = 200;
+
+interface SnapPane {
+    pane_id: string;
+    agent?: string | null;
+    agent_status?: string | null;
+    turn_title?: string | null;
+    terminal_title_stripped?: string | null;
+}
+
+const newId = (prefix: string) => `${prefix}_${randomBytes(4).readUInt32BE(0).toString(36).padStart(6, '0').slice(-6)}`;
+const nowIso = () => new Date().toISOString();
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+function text(v: unknown, field: string, max = 20_000): string | undefined {
+    if (v === undefined) return undefined;
+    if (typeof v !== 'string') throw new BoardError(400, 'bad_request', `${field} is a string`);
+    return v.length > max ? v.slice(0, max) : v;
+}
+
+/** An optional place/agent field: a string sets it, "" or null clears it. */
+function optional(v: unknown, field: string): string | null | undefined {
+    if (v === undefined) return undefined;
+    if (v === null || v === '') return null;
+    if (typeof v !== 'string') throw new BoardError(400, 'bad_request', `${field} is a string`);
+    return v.trim() || null;
+}
+
+function agentOf(v: unknown): BoardAgent | null | undefined {
+    const a = optional(v, 'agent');
+    if (a && !AGENTS.includes(a)) throw new BoardError(400, 'bad_request', 'agent is claude, codex or pi');
+    return a as BoardAgent | null | undefined;
+}
+
+function columnOf(v: unknown): Column | undefined {
+    if (v === undefined) return undefined;
+    if (typeof v !== 'string' || !(COLUMNS as readonly string[]).includes(v)) throw new BoardError(400, 'bad_request', `column is one of ${COLUMNS.join(', ')}`);
+    return v as Column;
+}
+
+function setOptional<T extends object>(o: T, key: keyof T, v: string | null | undefined): void {
+    if (v === undefined) return;
+    if (v === null) delete o[key];
+    else (o as Record<keyof T, unknown>)[key] = v;
+}
+
+/** What a card's chat is told: the card itself. */
+export function taskText(card: Pick<Card, 'title' | 'body'>): string {
+    const body = card.body.trim();
+    return body ? `${card.title.trim()}\n\n${body}` : card.title.trim();
+}
+
+export interface BoardServiceOptions {
+    /** The JSON file boards live in; null keeps them in memory (tests). */
+    file: string | null;
+    herdr: () => BoardHerdrHost | null;
+    /** A board (or, with no id, the list) changed: clients refetch. */
+    changed: (boardId?: string) => void;
+    now?: () => number;
+}
+
+export class BoardService {
+    private boards: Board[] = [];
+    private cards: Card[] = [];
+    private readonly settle = new Map<string, NodeJS.Timeout>();
+    private readonly missing = new Map<string, number>();
+    private readonly starting = new Set<string>();
+    private readonly autoRunning = new Set<string>();
+    private leave: (() => void) | null = null;
+    private tick: NodeJS.Timeout | null = null;
+
+    constructor(private readonly options: BoardServiceOptions) {
+        this.load();
+    }
+
+    /** Follows herdr: chats' status changes move their cards. */
+    start(): void {
+        this.attach();
+        this.tick = setInterval(() => {
+            this.attach();
+            this.sweep();
+        }, TICK_MS);
+        this.tick.unref?.();
+    }
+
+    stop(): void {
+        this.leave?.();
+        this.leave = null;
+        if (this.tick) clearInterval(this.tick);
+        for (const t of this.settle.values()) clearTimeout(t);
+        this.settle.clear();
+    }
+
+    private attach(): void {
+        if (this.leave) return;
+        const host = this.options.herdr();
+        if (!host) return;
+        this.leave = host.join(message => {
+            if (message.type === 'status') this.statusChanged(message.change.pane_id, message.change.from, message.change.to);
+        });
+    }
+
+    // ── Reading ────────────────────────────────────────────────────
+
+    list(): BoardView[] {
+        const panes = this.panes();
+        return this.boards.map(b => this.boardView(b, panes));
+    }
+
+    get(idOrName: string): { board: BoardView; cards: CardView[] } {
+        const board = this.findBoard(idOrName);
+        const panes = this.panes();
+        return { board: this.boardView(board, panes), cards: this.cardsOf(board.id).map(c => this.cardView(c, panes)) };
+    }
+
+    card(id: string): CardView {
+        return this.cardView(this.findCard(id), this.panes());
+    }
+
+    findBoard(idOrName: string): Board {
+        const q = idOrName.trim();
+        const lower = q.toLowerCase();
+        const b = this.boards.find(x => x.id === q) ?? this.boards.find(x => x.name.toLowerCase() === lower);
+        if (!b) throw new BoardError(404, 'not_found', `no board "${q}"; run \`alma board\``);
+        return b;
+    }
+
+    private findCard(id: string): Card {
+        const c = this.cards.find(x => x.id === id.trim());
+        if (!c) throw new BoardError(404, 'not_found', `no card ${id}; run \`alma board show <board>\``);
+        return c;
+    }
+
+    private cardsOf(boardId: string, column?: Column): Card[] {
+        return this.cards
+            .filter(c => c.boardId === boardId && (!column || c.column === column))
+            .sort((a, b) => COLUMNS.indexOf(a.column) - COLUMNS.indexOf(b.column) || a.order - b.order);
+    }
+
+    private panes(): Map<string, SnapPane> | null {
+        const host = this.options.herdr();
+        if (!host?.online()) return null;
+        const snap = host.snapshot() as { panes?: SnapPane[] } | null;
+        if (!snap?.panes) return null;
+        return new Map(snap.panes.map(p => [p.pane_id, p]));
+    }
+
+    private cardView(c: Card, panes: Map<string, SnapPane> | null): CardView {
+        const { chat, ...rest } = c;
+        if (!chat) return { ...rest, needsYou: false };
+        // herdr down: the chat's state is unknown, not gone.
+        const pane = panes?.get(chat.paneId);
+        const status = !panes ? 'unknown' : !pane ? 'gone' : pane.agent ? pane.agent_status || 'unknown' : 'gone';
+        const title = pane?.turn_title || pane?.terminal_title_stripped || undefined;
+        return {
+            ...rest,
+            chat: { ...chat, status, ...(title ? { title } : {}) },
+            needsYou: status === 'blocked' && c.column === 'doing',
+        };
+    }
+
+    private boardView(b: Board, panes: Map<string, SnapPane> | null): BoardView {
+        const counts = { todo: 0, doing: 0, review: 0, done: 0, needsYou: 0 };
+        for (const c of this.cards) {
+            if (c.boardId !== b.id) continue;
+            counts[c.column]++;
+            if (this.cardView(c, panes).needsYou) counts.needsYou++;
+        }
+        return { ...b, counts };
+    }
+
+    // ── Boards ─────────────────────────────────────────────────────
+
+    createBoard(input: Record<string, unknown>): BoardView {
+        const name = text(input.name, 'name', TITLE_MAX)?.trim();
+        if (!name) throw new BoardError(400, 'bad_request', 'a board needs a name');
+        if (this.boards.some(b => b.name.toLowerCase() === name.toLowerCase())) throw new BoardError(400, 'exists', `there is already a board "${name}"`);
+        const at = nowIso();
+        const board: Board = { id: newId('b'), name, parallel: 0, follow: false, createdAt: at, updatedAt: at };
+        this.applyBoard(board, input);
+        this.boards.push(board);
+        this.save();
+        this.options.changed();
+        return this.boardView(board, this.panes());
+    }
+
+    updateBoard(idOrName: string, input: Record<string, unknown>): BoardView {
+        const board = this.findBoard(idOrName);
+        const name = text(input.name, 'name', TITLE_MAX)?.trim();
+        if (input.name !== undefined && !name) throw new BoardError(400, 'bad_request', 'a board needs a name');
+        if (name && this.boards.some(b => b !== board && b.name.toLowerCase() === name.toLowerCase()))
+            throw new BoardError(400, 'exists', `there is already a board "${name}"`);
+        if (name) board.name = name;
+        this.applyBoard(board, input);
+        board.updatedAt = nowIso();
+        this.save();
+        this.options.changed(board.id);
+        void this.autoRun(board.id);
+        return this.boardView(board, this.panes());
+    }
+
+    private applyBoard(board: Board, input: Record<string, unknown>): void {
+        setOptional(board, 'workspace', optional(input.workspace, 'workspace'));
+        setOptional(board, 'cwd', optional(input.cwd, 'cwd'));
+        setOptional(board, 'agent', agentOf(input.agent));
+        if (input.parallel !== undefined) {
+            const n = Number(input.parallel);
+            if (!Number.isInteger(n) || n < 0 || n > 20) throw new BoardError(400, 'bad_request', 'parallel is a whole number from 0 to 20');
+            board.parallel = n;
+        }
+        if (input.follow !== undefined) {
+            if (typeof input.follow !== 'boolean') throw new BoardError(400, 'bad_request', 'follow is true or false');
+            board.follow = input.follow;
+        }
+    }
+
+    deleteBoard(idOrName: string): void {
+        const board = this.findBoard(idOrName);
+        this.boards = this.boards.filter(b => b !== board);
+        this.cards = this.cards.filter(c => c.boardId !== board.id);
+        this.save();
+        this.options.changed();
+        this.options.changed(board.id);
+    }
+
+    // ── Cards ──────────────────────────────────────────────────────
+
+    async addCard(boardIdOrName: string, input: Record<string, unknown>, from?: { threadId?: string }): Promise<{ card: CardView; error?: string }> {
+        const board = this.findBoard(boardIdOrName);
+        const title = text(input.title, 'title', TITLE_MAX)?.trim();
+        if (!title) throw new BoardError(400, 'bad_request', 'a card needs a title');
+        const column = columnOf(input.column) ?? 'todo';
+        const at = nowIso();
+        const card: Card = {
+            id: newId('c'),
+            boardId: board.id,
+            title,
+            body: text(input.body, 'body') ?? '',
+            column: column === 'doing' ? 'todo' : column,
+            order: this.cardsOf(board.id, column === 'doing' ? 'todo' : column).length,
+            createdAt: at,
+            updatedAt: at,
+        };
+        setOptional(card, 'workspace', optional(input.workspace, 'workspace'));
+        setOptional(card, 'cwd', optional(input.cwd, 'cwd'));
+        setOptional(card, 'agent', agentOf(input.agent));
+        this.cards.push(card);
+        this.save();
+        this.options.changed(board.id);
+        // Added straight to In progress: it starts now.
+        const error = column === 'doing' ? await this.startCard(card, {}, from) : undefined;
+        if (!error) void this.autoRun(board.id);
+        return { card: this.card(card.id), ...(error ? { error } : {}) };
+    }
+
+    async updateCard(id: string, input: Record<string, unknown>, from?: { threadId?: string }): Promise<{ card: CardView; error?: string }> {
+        const card = this.findCard(id);
+        const title = text(input.title, 'title', TITLE_MAX)?.trim();
+        if (input.title !== undefined && !title) throw new BoardError(400, 'bad_request', 'a card needs a title');
+        const column = columnOf(input.column);
+        let index: number | undefined;
+        if (input.index !== undefined) {
+            index = Number(input.index);
+            if (!Number.isInteger(index) || index < 0) throw new BoardError(400, 'bad_request', 'index is a whole number from 0');
+        }
+        if (title) card.title = title;
+        const body = text(input.body, 'body');
+        if (body !== undefined) card.body = body;
+        setOptional(card, 'workspace', optional(input.workspace, 'workspace'));
+        setOptional(card, 'cwd', optional(input.cwd, 'cwd'));
+        setOptional(card, 'agent', agentOf(input.agent));
+        // Edited or moved by the person: an old start error is theirs to retry.
+        delete card.error;
+        card.updatedAt = nowIso();
+        const was = card.column;
+        if (column !== undefined || index !== undefined) this.place(card, column ?? card.column, index);
+        if (column === 'done' && was !== 'done') card.finishedAt = card.updatedAt;
+        let error: string | undefined;
+        const live = this.liveChat(card);
+        if (column === 'doing' && was !== 'doing' && !live) {
+            // Moved into In progress with no chat working on it: start one.
+            error = await this.startCard(card, {}, from);
+        } else {
+            this.save();
+            this.options.changed(card.boardId);
+        }
+        void this.autoRun(card.boardId);
+        return { card: this.card(card.id), ...(error ? { error } : {}) };
+    }
+
+    deleteCard(id: string): void {
+        const card = this.findCard(id);
+        this.cards = this.cards.filter(c => c !== card);
+        this.renumber(card.boardId, card.column);
+        this.save();
+        this.options.changed(card.boardId);
+        void this.autoRun(card.boardId);
+    }
+
+    /** Starts a card now: a new chat, or free chat `pane` continued. */
+    async runCard(id: string, input: Record<string, unknown>, from?: { threadId?: string }): Promise<{ card: CardView; error?: string }> {
+        const card = this.findCard(id);
+        const pane = optional(input.pane, 'pane') ?? undefined;
+        const error = await this.startCard(card, { pane }, from);
+        void this.autoRun(card.boardId);
+        return { card: this.card(card.id), ...(error ? { error } : {}) };
+    }
+
+    /** More work for a card's chat ("not yet: …"); the card goes back to In progress. */
+    async sendCard(id: string, input: Record<string, unknown>, from?: { threadId?: string }): Promise<{ card: CardView; error?: string }> {
+        const card = this.findCard(id);
+        const note = text(input.text, 'text')?.trim();
+        if (!note) throw new BoardError(400, 'bad_request', 'say what to send');
+        const host = this.options.herdr();
+        if (!host) throw new BoardError(502, 'herdr_unavailable', 'herdr is not set up on this computer');
+        const live = this.liveChat(card);
+        if (!card.chat || !live) {
+            // Its chat is gone: a new one gets the card with the note.
+            card.body = card.body.trim() ? `${card.body.trim()}\n\n${note}` : note;
+            const error = await this.startCard(card, {}, from);
+            return { card: this.card(card.id), ...(error ? { error } : {}) };
+        }
+        await host.start({ text: note, pane: card.chat.paneId, thread_id: this.followThread(card, from) }, this.followTask(card, note));
+        this.place(card, 'doing');
+        delete card.error;
+        delete card.finishedAt;
+        card.updatedAt = nowIso();
+        this.save();
+        this.options.changed(card.boardId);
+        return { card: this.card(card.id) };
+    }
+
+    // ── Starting ───────────────────────────────────────────────────
+
+    /** The card's chat while it still exists, from the latest snapshot; undefined when gone (or herdr is down). */
+    private liveChat(card: Card): SnapPane | undefined {
+        if (!card.chat) return undefined;
+        const pane = this.panes()?.get(card.chat.paneId);
+        return pane?.agent ? pane : undefined;
+    }
+
+    /** The conversation that follows this card's chat: the asker's (the personal agent's run), else the main one for a followed board. */
+    private followThread(card: Card, from?: { threadId?: string }): string | undefined {
+        if (from?.threadId) return from.threadId;
+        const board = this.boards.find(b => b.id === card.boardId);
+        return board?.follow ? (this.options.herdr()?.mainThread() ?? undefined) : undefined;
+    }
+
+    private followTask(card: Card, task: string): string {
+        const board = this.boards.find(b => b.id === card.boardId);
+        return `${task}\n\n(Card ${card.id} on the board “${board?.name ?? card.boardId}”. It moves to Review by itself when the chat stops; when the work is done the way the user counts it, \`alma board move ${card.id} done\`.)`;
+    }
+
+    /** Opens the card's chat and sends it the card; returns the error that stopped it, if one did. */
+    private async startCard(card: Card, opts: { pane?: string }, from?: { threadId?: string }): Promise<string | undefined> {
+        if (this.starting.has(card.id)) return undefined;
+        const board = this.boards.find(b => b.id === card.boardId);
+        const host = this.options.herdr();
+        const fail = (message: string) => {
+            card.error = message;
+            if (card.column === 'doing') this.place(card, 'todo', 0);
+            card.updatedAt = nowIso();
+            this.save();
+            this.options.changed(card.boardId);
+            return message;
+        };
+        if (!host) return fail('herdr is not set up on this computer');
+        const workspace = card.workspace ?? board?.workspace;
+        const cwd = card.cwd ?? board?.cwd;
+        if (!opts.pane && !workspace && !cwd) return fail('Say where it runs: set the board’s workspace or folder (or the card’s).');
+        this.starting.add(card.id);
+        try {
+            await host.ensureOnline();
+            if (!host.online()) return fail('herdr is not running');
+            const task = taskText(card);
+            const result = await host.start(
+                {
+                    text: task,
+                    pane: opts.pane,
+                    workspace: opts.pane ? undefined : workspace,
+                    cwd: opts.pane ? undefined : cwd,
+                    agent: card.agent ?? board?.agent,
+                    title: clip(card.title, 60),
+                    thread_id: this.followThread(card, from),
+                },
+                this.followTask(card, task)
+            );
+            card.chat = { paneId: result.pane_id, workspaceId: result.workspace_id, workspace: result.workspace, agent: result.agent };
+            if (card.column !== 'doing') this.place(card, 'doing');
+            delete card.error;
+            delete card.lastReply;
+            delete card.finishedAt;
+            card.startedAt = card.updatedAt = nowIso();
+            this.missing.delete(card.id);
+            this.save();
+            this.options.changed(card.boardId);
+            return undefined;
+        } catch (err) {
+            return fail(err instanceof Error ? err.message : String(err));
+        } finally {
+            this.starting.delete(card.id);
+        }
+    }
+
+    /** Fills a board's free In-progress slots from the top of To do. */
+    async autoRun(boardId: string): Promise<void> {
+        const board = this.boards.find(b => b.id === boardId);
+        if (!board || board.parallel <= 0 || this.autoRunning.has(boardId)) return;
+        const host = this.options.herdr();
+        if (!host?.online()) return;
+        this.autoRunning.add(boardId);
+        try {
+            for (;;) {
+                if (!this.boards.includes(board) || board.parallel <= 0) return;
+                const busy = new Set(this.cardsOf(boardId, 'doing').map(c => c.id));
+                for (const id of this.starting) if (this.cards.find(c => c.id === id)?.boardId === boardId) busy.add(id);
+                const doing = busy.size;
+                if (doing >= board.parallel) return;
+                // A card that failed to start waits for the person (edit or move clears it).
+                const next = this.cardsOf(boardId, 'todo').find(c => !c.error && !this.starting.has(c.id));
+                if (!next) return;
+                await this.startCard(next, {});
+            }
+        } finally {
+            this.autoRunning.delete(boardId);
+        }
+    }
+
+    // ── Following the chats ───────────────────────────────────────
+
+    statusChanged(paneId: string, from: string, to: string): void {
+        const cards = this.cards.filter(c => c.chat?.paneId === paneId);
+        if (!cards.length) return;
+        const pending = this.settle.get(paneId);
+        if (pending) clearTimeout(pending);
+        this.settle.delete(paneId);
+        if (to === 'working') {
+            for (const c of cards) {
+                if (c.column !== 'review') continue;
+                this.place(c, 'doing');
+                delete c.finishedAt;
+                c.updatedAt = nowIso();
+            }
+            this.save();
+        } else if (from === 'working' && (to === 'done' || to === 'idle')) {
+            const timer = setTimeout(() => {
+                this.settle.delete(paneId);
+                void this.chatStopped(paneId, to);
+            }, SETTLE_MS);
+            timer.unref?.();
+            this.settle.set(paneId, timer);
+        }
+        // Status alone (working ↔ blocked) changes what the card shows.
+        for (const b of new Set(cards.map(c => c.boardId))) this.options.changed(b);
+    }
+
+    /** A card's chat stopped and held still: its card goes to Review with the chat's last words. */
+    async chatStopped(paneId: string, status: string): Promise<void> {
+        const pane = this.panes()?.get(paneId);
+        if (pane && pane.agent_status !== status) return;
+        const host = this.options.herdr();
+        const reply = host ? await host.lastReply(paneId).catch(() => null) : null;
+        const boards = new Set<string>();
+        for (const c of this.cards) {
+            if (c.chat?.paneId !== paneId || c.column !== 'doing') continue;
+            this.toReview(c, reply);
+            boards.add(c.boardId);
+        }
+        if (!boards.size) return;
+        this.save();
+        for (const b of boards) {
+            this.options.changed(b);
+            void this.autoRun(b);
+        }
+    }
+
+    private toReview(c: Card, reply: string | null): void {
+        this.place(c, 'review');
+        if (reply) c.lastReply = clip(reply.trim(), REPLY_MAX);
+        c.finishedAt = c.updatedAt = nowIso();
+    }
+
+    /** In-progress cards whose chat was closed go to Review; boards with room start more. */
+    sweep(): void {
+        const panes = this.panes();
+        if (!panes) return;
+        const boards = new Set<string>();
+        for (const c of this.cards) {
+            if (c.column !== 'doing' || !c.chat || this.starting.has(c.id)) continue;
+            const pane = panes.get(c.chat.paneId);
+            if (pane?.agent) {
+                this.missing.delete(c.id);
+                continue;
+            }
+            const n = (this.missing.get(c.id) ?? 0) + 1;
+            this.missing.set(c.id, n);
+            if (n < GONE_TICKS) continue;
+            this.missing.delete(c.id);
+            this.toReview(c, null);
+            boards.add(c.boardId);
+        }
+        if (boards.size) this.save();
+        for (const b of boards) this.options.changed(b);
+        for (const b of this.boards) if (b.parallel > 0) void this.autoRun(b.id);
+    }
+
+    // ── Order ──────────────────────────────────────────────────────
+
+    /** Puts a card at `index` of `column` (the bottom when moved there without one) and renumbers both columns. */
+    private place(card: Card, column: Column, index?: number): void {
+        const from = card.column;
+        const others = this.cardsOf(card.boardId, column).filter(c => c !== card);
+        const at = index === undefined ? (from === column ? Math.min(card.order, others.length) : others.length) : Math.min(index, others.length);
+        others.splice(at, 0, card);
+        card.column = column;
+        others.forEach((c, i) => (c.order = i));
+        if (from !== column) this.renumber(card.boardId, from);
+    }
+
+    private renumber(boardId: string, column: Column): void {
+        this.cardsOf(boardId, column).forEach((c, i) => (c.order = i));
+    }
+
+    // ── Storage ────────────────────────────────────────────────────
+
+    private load(): void {
+        const file = this.options.file;
+        if (!file) return;
+        try {
+            const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as { boards?: Board[]; cards?: Card[] };
+            this.boards = Array.isArray(raw.boards) ? raw.boards.filter(b => b?.id && b.name) : [];
+            const ids = new Set(this.boards.map(b => b.id));
+            this.cards = Array.isArray(raw.cards) ? raw.cards.filter(c => c?.id && ids.has(c.boardId) && (COLUMNS as readonly string[]).includes(c.column)) : [];
+        } catch (err) {
+            if ((err as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('[board] reading boards failed:', err instanceof Error ? err.message : err);
+        }
+    }
+
+    private save(): void {
+        const file = this.options.file;
+        if (!file) return;
+        try {
+            fs.mkdirSync(path.dirname(file), { recursive: true });
+            const tmp = `${file}.${process.pid}.tmp`;
+            fs.writeFileSync(tmp, JSON.stringify({ boards: this.boards, cards: this.cards }, null, 1));
+            fs.renameSync(tmp, file);
+        } catch (err) {
+            console.warn('[board] saving boards failed:', err instanceof Error ? err.message : err);
+        }
+    }
+}
