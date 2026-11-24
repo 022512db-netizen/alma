@@ -287,6 +287,30 @@ struct ChatView: View {
         return max(0, viewport - tailHeight - 8 - Theme.Spacing.messageGap - 1 - 8)
     }
 
+    /// The pin, on the next main-actor turn and once per turn however
+    /// many changes ask for it. Every follow that reacts to a model change
+    /// goes through here, never straight from its `onChange`: those run
+    /// inside SwiftUI's update, and a send changes the rows, the composer
+    /// in its `safeAreaBar` (field cleared, Send turned Stop, the turn's
+    /// capsules) and the content margin in that same update. With the
+    /// field still first responder, a scrollTo there made iOS 27.0 lay
+    /// the bar and its keyboard inset out again from inside the pass, and
+    /// it never came back: the message went out, its bubble never drew and
+    /// nothing answered (Discord: Ian). With the keyboard down nothing in
+    /// the bar was first responder, which is why that send was fine.
+    private func pinSoon(_ proxy: ScrollViewProxy, animated: Bool) {
+        if animated { scrollMemo.pinAnimated = true }
+        guard !scrollMemo.pinQueued else { return }
+        scrollMemo.pinQueued = true
+        Task { @MainActor in
+            let animated = scrollMemo.pinAnimated
+            scrollMemo.pinQueued = false
+            scrollMemo.pinAnimated = false
+            guard follow, !dragging else { return }
+            withAnimation(animated ? Motion.settle : nil) { pin(proxy) }
+        }
+    }
+
     /// Where a follow lands. While the newest exchange is held at the top
     /// and still fits under the hold, the pin is the last user message's
     /// own top edge — never the bottom sentinel. A bottom pin under a hold
@@ -808,7 +832,7 @@ struct ChatView: View {
                 }
                 .onChange(of: model.streamTick) { _, _ in
                     // Never under a finger: a pin mid-drag fights the reader.
-                    if follow, !dragging { pin(proxy) }
+                    if follow, !dragging { pinSoon(proxy, animated: false) }
                 }
                 .onAppear {
                     rescueProxy = proxy
@@ -856,7 +880,7 @@ struct ChatView: View {
                         rescueBlankRows(proxy)
                     }
                     guard follow else { return }
-                    withAnimation(Motion.settle) { pin(proxy) }
+                    pinSoon(proxy, animated: true)
                 }
                 .onChange(of: model.jumpRequest) { _, request in
                     guard let request, let index = model.messages.firstIndex(where: { $0.id == request.messageId }) else { return }
@@ -898,7 +922,7 @@ struct ChatView: View {
                     holdTail = Self.holdsSentExchange(personal: personalChat)
                     pinToBubble = holdTail
                     follow = true
-                    withAnimation(Motion.settle) { pin(proxy) }
+                    pinSoon(proxy, animated: true)
                 }
                 .onChange(of: holdHeight) { _, _ in
                     // The hold is sized after the new message lays out;
@@ -911,12 +935,8 @@ struct ChatView: View {
                     // frame of its animation right after a send: the app
                     // froze on Send with the caret still blinking (Discord:
                     // Ian). Once per main-actor turn, after the commit.
-                    guard holdTail, follow, !scrollMemo.holdPinQueued else { return }
-                    scrollMemo.holdPinQueued = true
-                    Task { @MainActor in
-                        scrollMemo.holdPinQueued = false
-                        if holdTail, follow, !dragging { pin(proxy) }
-                    }
+                    guard holdTail, follow else { return }
+                    pinSoon(proxy, animated: false)
                 }
                 .onChange(of: model.turnEndTick) { _, _ in
                     // The finished reply is laid out differently from the
@@ -1318,8 +1338,10 @@ final class ScrollMemo {
     var anchor = ResizeAnchor()
     /// Bumped on each width change: only the latest one's settling runs.
     var widthRound = 0
-    /// A pin for the hold's new height is waiting for the next turn.
-    var holdPinQueued = false
+    /// A `pinSoon` waiting for the next main-actor turn, and whether any
+    /// of the changes that asked for it wanted it animated.
+    var pinQueued = false
+    var pinAnimated = false
 }
 
 /// Which finished reply each conversation last showed on this phone, so a

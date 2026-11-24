@@ -61,6 +61,11 @@ final class ThreadModel {
     var composerFocused = false
     /// Bumped when the user sends: the list follows their own message.
     private(set) var sendTick = 0
+    #if DEBUG
+    /// A send with no computer plays a made-up turn instead of failing:
+    /// a pause, then a reply streamed a few words at a time.
+    var devTurn = false
+    #endif
     /// A user message being rewritten in the composer; sending replaces it
     /// as a new version and regenerates everything after it.
     struct EditTarget: Equatable { let id: String; let text: String; var replyTo: ReplyTo? }
@@ -526,6 +531,9 @@ final class ThreadModel {
         pendingSend = nil
         sendTick &+= 1
         Log.chat.info("send: optimistic \(optimisticId ?? "none (edit)") messages=\(messages.count)")
+        #if DEBUG
+        if devTurn { devPlayTurn(); return }
+        #endif
         // Whatever fails below, the bubble stays and Retry resends it: a
         // message the reader typed is never silently thrown away.
         func fail(_ reason: String) {
@@ -1202,6 +1210,23 @@ private extension TimeInterval {
 #if DEBUG
 extension ThreadModel {
     /// A fixed conversation, mid-turn, with no Mac behind it (DevDesignSurface).
+    private func devPlayTurn() {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(600))
+            let id = "dev-reply-\(sendTick)"
+            let words = "The archive fails because the vendored framework has no slice for the new deployment target, so the linker skips it and the build stops at the first symbol it needs.".split(separator: " ")
+            for n in 1...words.count {
+                let json: JSONValue = ["id": .string(id), "threadId": .string(threadId), "createdAt": .string(ISO8601DateFormatter().string(from: Date())),
+                                       "message": ["role": "assistant", "parts": [["type": "text", "text": .string(words.prefix(n).joined(separator: " "))]]]]
+                if let m = ChatMessage(json) { ledger.merge(m, into: &messages) }
+                streamTick &+= 1
+                try? await Task.sleep(for: .milliseconds(60))
+            }
+            isGenerating = false
+            turnEndTick &+= 1
+        }
+    }
+
     func devSeed(thread: ChatThread, messages: [ChatMessage], generating: Bool) {
         loadTask?.cancel()
         self.thread = thread

@@ -22,11 +22,16 @@ struct DevDesignSurface: View {
             let env = ProcessInfo.processInfo.environment
             let cite = env["ALMA_DEV_DESIGN_CITE"] != nil
             let generating = env["ALMA_DEV_DESIGN_IDLE"] == nil && !cite
-            let rows = Self.messages(generating: generating) + (cite ? Self.citeTurn : [])
+            // ALMA_DEV_DESIGN_LONG=N: N earlier exchanges before it, so the
+            // lazy stack and its history page are in play.
+            let long = Int(env["ALMA_DEV_DESIGN_LONG"] ?? "") ?? 0
+            let rows = Self.filler(long) + Self.messages(generating: generating) + (cite ? Self.citeTurn : [])
             m.devSeed(thread: ChatThread(Self.thread)!, messages: rows.compactMap(ChatMessage.init), generating: generating)
             for q in (ProcessInfo.processInfo.environment["ALMA_DEV_QUEUED"] ?? "").split(separator: "|") {
                 m.enqueue(text: String(q), files: [])
             }
+            // ALMA_DEV_DESIGN_TURN=1: a send plays a reply instead of failing.
+            m.devTurn = env["ALMA_DEV_DESIGN_TURN"] != nil
             model = m
         }
     }
@@ -52,6 +57,20 @@ struct DevDesignSurface: View {
                 ["type": "text", "text": "Yes. The vendored SQLite framework had no slice for 17.0, so the linker skipped it."],
             ]]],
         ]
+    }
+
+    private static func filler(_ count: Int) -> [JSONValue] {
+        (0..<count).flatMap { i -> [JSONValue] in
+            let at = Double(4000 + (count - i) * 60)
+            return [
+                ["id": .string("fu\(i)"), "threadId": "design", "createdAt": iso(at), "message": ["role": "user", "parts": [
+                    ["type": "text", "text": .string("Earlier question \(i): what does the release script do with build numbers?")],
+                ]]],
+                ["id": .string("fa\(i)"), "threadId": "design", "createdAt": iso(at - 20), "message": ["role": "assistant", "parts": [
+                    ["type": "text", "text": .string(String(repeating: "It reads the last build number from App Store Connect and adds one, so two uploads of the same version never collide. ", count: 1 + i % 4))],
+                ]]],
+            ]
+        }
     }
 
     private static func messages(generating: Bool) -> [JSONValue] {
