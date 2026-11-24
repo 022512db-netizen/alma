@@ -49,7 +49,10 @@ data class HerdrWorkspace(val id: String, val label: String, val tabCount: Int) 
 }
 
 data class HerdrTab(val id: String, val workspaceID: String, val number: Int, val label: String, val agentStatus: AgentStatus) {
-    val displayName: String get() = if (label.isEmpty()) "Tab $number" else label
+    /** Whether someone named the tab: herdr labels an unnamed one with its
+     *  number ("3"), which says nothing about the conversation. */
+    val isNamed: Boolean get() = label.isNotBlank() && !GENERIC_LABEL.matches(label.trim())
+    val displayName: String get() = if (isNamed) label.trim() else "Tab $number"
 
     companion object {
         fun from(j: JsonValue): HerdrTab? {
@@ -123,6 +126,15 @@ data class HerdrPane(
             }
         }
 
+    /** The terminal title when it says what the conversation is about —
+     *  not the agent's or shell's own name (PowerShell on Windows leaves its
+     *  powershell.exe path up). */
+    val topicTitle: String?
+        get() {
+            val t = title?.trimStart { !it.isLetterOrDigit() && it != 'π' }?.trim() ?: return null
+            return if (t.isEmpty() || GENERIC_TITLE.matches(t)) null else t
+        }
+
     val displayName: String
         get() {
             if (!title.isNullOrEmpty()) return title
@@ -189,9 +201,16 @@ data class HerdrSnapshot(
     fun tab(id: String): HerdrTab? = tabs.firstOrNull { it.id == id }
     fun workspace(id: String): HerdrWorkspace? = workspaces.firstOrNull { it.id == id }
 
-    /** What to call a pane: its tab's name, as the tab list shows it. The
-     *  pane's own terminal title is the agent's session name. */
-    fun name(pane: HerdrPane): String = tab(pane.tabID)?.displayName ?: pane.displayName
+    /** What to call a pane: the tab's name when someone named it, else the
+     *  terminal title's topic, else the latest turn's, else "Tab N" — as on
+     *  the Mac. */
+    fun name(pane: HerdrPane): String {
+        val tab = tab(pane.tabID)
+        if (tab != null && tab.isNamed) return tab.label.trim()
+        pane.topicTitle?.let { return it }
+        pane.turnTitle?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        return tab?.displayName ?: pane.displayName
+    }
 
     /** Agents waiting on the user, most urgent first. */
     val needsYou: List<HerdrPane>
@@ -716,3 +735,6 @@ enum class AgentSort(val raw: String) {
         fun of(raw: String?): AgentSort = entries.firstOrNull { it.raw == raw } ?: Herdr
     }
 }
+
+private val GENERIC_LABEL = Regex("(?i)^(\\d+|tab \\d+)$")
+private val GENERIC_TITLE = Regex("(?i)^(claude( code)?|codex|pi|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\\\.*|.*\\.exe( .*)?)$")

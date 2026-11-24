@@ -355,29 +355,41 @@ func PaneName(s Snapshot, p Pane) string {
 
 var (
 	genericLabel = regexp.MustCompile(`(?i)^(\d+|tab \d+)$`)
-	genericTitle = regexp.MustCompile(`(?i)^(claude( code)?|codex|pi|zsh|bash|fish|sh|~.*|/.*)$`)
+	// A title that names only the agent, the shell or a path. On Windows a
+	// pi run from PowerShell leaves the shell's own title up: the path to
+	// powershell.exe, or a bare "powershell".
+	genericTitle = regexp.MustCompile(`(?i)^(claude( code)?|codex|pi|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\.*|.*\.exe( .*)?)$`)
 )
 
 // ConversationTitle is the tab's name when someone gave it one, else the
-// topic in the terminal title, else the tab's number.
+// topic in the terminal title, else what the latest turn was about, else
+// the tab's number. A tab nobody named has a number for a label ("3"):
+// shown alone, it reads as nothing to do with the conversation.
 func ConversationTitle(s Snapshot, p Pane) string {
 	t := s.FindTab(p.TabID)
-	label := ""
-	if t != nil {
-		label = strings.TrimSpace(t.Label)
+	if t == nil {
+		return conversationTitle("", 0, false, p.Title, p.TurnTitle, PaneDisplayName(p))
 	}
+	return conversationTitle(t.Label, t.Number, true, p.Title, p.TurnTitle, PaneDisplayName(p))
+}
+
+func conversationTitle(label string, number int, hasTab bool, title, turn, fallback string) string {
+	label = strings.TrimSpace(label)
 	if label != "" && !genericLabel.MatchString(label) {
 		return label
 	}
 	// Claude Code leads its title with a spinner glyph.
-	title := strings.TrimSpace(strings.TrimLeftFunc(p.Title, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) }))
+	title = strings.TrimSpace(strings.TrimLeftFunc(title, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) && r != 'π' }))
 	if title != "" && !genericTitle.MatchString(title) {
 		return title
 	}
-	if t != nil {
-		return TabDisplayName(*t)
+	if turn = strings.TrimSpace(turn); turn != "" {
+		return turn
 	}
-	return PaneDisplayName(p)
+	if hasTab {
+		return "Tab " + strconv.Itoa(number)
+	}
+	return fallback
 }
 
 var sessionTitleOnlyAgent = regexp.MustCompile(`^π( - .*)?$`)

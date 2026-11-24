@@ -65,7 +65,14 @@ struct HerdrTab: Identifiable, Hashable, Sendable {
         agentStatus = AgentStatus(j["agent_status"])
     }
 
-    var displayName: String { label.isEmpty ? String(localized: "Tab \(number)") : label }
+    /// Whether someone named the tab: one nobody named carries its number
+    /// for a label ("3"), which reads as nothing to do with the conversation.
+    var isNamed: Bool {
+        let l = label.trimmingCharacters(in: .whitespaces)
+        return !l.isEmpty && l.range(of: #"^(?i)(\d+|tab \d+)$"#, options: .regularExpression) == nil
+    }
+
+    var displayName: String { isNamed ? label : String(localized: "Tab \(number)") }
 }
 
 struct HerdrPane: Identifiable, Hashable, Sendable {
@@ -177,6 +184,18 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         }
     }
 
+    /// The terminal title when it names a topic, not only the agent, the
+    /// shell or a path: on Windows a pi run from PowerShell leaves the
+    /// shell's title up (the path to powershell.exe).
+    var topicTitle: String? {
+        guard let title else { return nil }
+        let t = String(title.drop { !$0.isLetter && !$0.isNumber && $0 != "π" }).trimmingCharacters(in: .whitespaces)
+        if t.isEmpty || t.range(of: #"^(?i)(claude( code)?|codex|pi|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\.*|.*\.exe( .*)?)$"#, options: .regularExpression) != nil {
+            return nil
+        }
+        return t
+    }
+
     var displayName: String {
         if let title, !title.isEmpty { return title }
         if let agent { return agent.capitalized }
@@ -218,9 +237,16 @@ struct HerdrSnapshot: Equatable, Sendable {
     func tab(_ id: String) -> HerdrTab? { tabs.first { $0.id == id } }
     func workspace(_ id: String) -> HerdrWorkspace? { workspaces.first { $0.id == id } }
 
-    /// What to call a pane: its tab's name, as the tab list shows it. The
-    /// pane's own terminal title is the agent's session name.
-    func name(of pane: HerdrPane) -> String { tab(pane.tabID)?.displayName ?? pane.displayName }
+    /// What to call a pane's conversation, as on the Mac: the tab's name when
+    /// someone gave it one, else the topic in the terminal title, else what
+    /// the latest turn was about, else the tab's number.
+    func name(of pane: HerdrPane) -> String {
+        let tab = tab(pane.tabID)
+        if let tab, tab.isNamed { return tab.label }
+        if let title = pane.topicTitle { return title }
+        if let turn = pane.turnTitle?.trimmingCharacters(in: .whitespaces), !turn.isEmpty { return turn }
+        return tab?.displayName ?? pane.displayName
+    }
 
     /// Agents waiting on the user, most urgent first.
     var needsYou: [HerdrPane] {

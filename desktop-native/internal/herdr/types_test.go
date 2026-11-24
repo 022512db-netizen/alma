@@ -194,3 +194,24 @@ func TestStoreLive(t *testing.T) {
 		t.Fatal(s.State().Snapshot.Tabs, gotMethod)
 	}
 }
+
+// A tab nobody named carries a number for a label; on Windows a pi run from
+// PowerShell leaves the shell's title up. Neither is the conversation's
+// title: the latest turn's topic is, else "Tab N" (X: funnymudpee_1).
+func TestConversationTitleSkipsANumberLabelAndTheShellsTitle(t *testing.T) {
+	s := ParseSnapshotJSON([]byte(`{"tabs":[{"tab_id":"t1","workspace_id":"w1","number":3,"label":"3"}],
+	"panes":[{"pane_id":"p1","workspace_id":"w1","tab_id":"t1","agent":"pi","terminal_title_stripped":"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe","turn_title":"修复登录页样式"},
+	{"pane_id":"p2","workspace_id":"w1","tab_id":"t1","agent":"pi","terminal_title_stripped":"π - alma"}]}`))
+	if got := ConversationTitle(s, s.Panes[0]); got != "修复登录页样式" {
+		t.Fatal(got)
+	}
+	if got := ChatPaneOf(s, s.Panes[0]).ConversationTitle(); got != "修复登录页样式" {
+		t.Fatal(got)
+	}
+	if got := ConversationTitle(s, s.Panes[1]); got != "Tab 3" {
+		t.Fatal(got)
+	}
+	if got := ChatPaneOf(s, s.Panes[1]).ConversationTitle(); got != "Tab 3" {
+		t.Fatal(got)
+	}
+}

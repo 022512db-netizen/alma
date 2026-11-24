@@ -19,6 +19,7 @@ type ChatPane struct {
 	Cwd          string
 	Agent        string // "" for a shell
 	Title        string // terminal_title_stripped
+	TurnTitle    string // what the latest turn was about
 	AgentStatus  string // blocked | working | done | idle | unknown
 	SessionAgent string
 	SessionKind  string
@@ -95,42 +96,9 @@ func (p ChatPane) DisplayName() string {
 	return p.ID
 }
 
-func (p ChatPane) tabDisplayName() string {
-	if p.TabLabel != "" {
-		return p.TabLabel
-	}
-	return "Tab " + itoaInt(p.TabNumber)
-}
-
-func itoaInt(n int) string {
-	if n < 0 {
-		return "-" + itoaInt(-n)
-	}
-	if n < 10 {
-		return string(rune('0' + n))
-	}
-	return itoaInt(n/10) + string(rune('0'+n%10))
-}
-
-var (
-	reGenericLabel = regexp.MustCompile(`(?i)^(\d+|tab \d+)$`)
-	reGenericTitle = regexp.MustCompile(`(?i)^(claude( code)?|codex|pi|zsh|bash|fish|sh|~.*|/.*)$`)
-)
-
 // ConversationTitle is conversationTitle.
 func (p ChatPane) ConversationTitle() string {
-	label := strings.TrimSpace(p.TabLabel)
-	if label != "" && !reGenericLabel.MatchString(label) {
-		return label
-	}
-	title := strings.TrimSpace(strings.TrimLeftFunc(p.Title, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) }))
-	if title != "" && !reGenericTitle.MatchString(title) {
-		return title
-	}
-	if p.HasTab {
-		return p.tabDisplayName()
-	}
-	return p.DisplayName()
+	return conversationTitle(p.TabLabel, p.TabNumber, p.HasTab, p.Title, p.TurnTitle, p.DisplayName())
 }
 
 var (
@@ -188,6 +156,7 @@ func ChatPaneOf(snap Snapshot, p Pane) ChatPane {
 		Cwd:          p.Cwd,
 		Agent:        p.Agent,
 		Title:        p.Title,
+		TurnTitle:    p.TurnTitle,
 		AgentStatus:  string(p.AgentStatus),
 		SessionAgent: p.SessionAgent,
 		SessionKind:  p.SessionKind,
