@@ -500,27 +500,52 @@ func (a *App) sendTo(threadID, text string) {
 			})
 			return
 		}
-		a.confirmOptimistic(threadID, oid, typ, payload, 0)
+		a.confirmOptimistic(sock, threadID, oid, typ, payload)
 	}()
 }
 
-// confirmOptimistic waits for the server echo; after 15s it refetches and
-// resends at most twice (as ChatLayout's optimistic watchdog).
-func (a *App) confirmOptimistic(threadID, oid, typ string, payload map[string]any, attempt int) {
-	time.AfterFunc(15*time.Second, func() {
+// optimisticWatch is how long a sent bubble waits for its echo before the
+// thread is refetched (a var for tests).
+var optimisticWatch = 15 * time.Second
+
+// optimisticChecks bounds the watch: about a minute of refetches.
+const optimisticChecks = 4
+
+// confirmOptimistic watches a send sock wrote for the server's echo; call it
+// right after the write succeeded.
+func (a *App) confirmOptimistic(sock *api.Socket, threadID, oid, typ string, payload map[string]any) {
+	a.watchOptimistic(sock, sock.Session(), threadID, oid, typ, payload, 0)
+}
+
+// watchOptimistic refetches the thread while the bubble waits for its echo
+// and sends the frame again only when the connection it went out on dropped
+// since: a frame written on a connection that is still up reached the
+// server. A slow echo is not a lost send — a long thread can take half a
+// minute to prepare its turn — and resending it then made the server take
+// the copies as new messages on the busy thread: two or three identical
+// user rows, each running as a steer (Discord: pseudoyu, 0.4.1082). The
+// resend carries the same optimisticId, and the server takes a send once
+// per id (electron/send-dedupe.ts), so a copy that did arrive is dropped.
+func (a *App) watchOptimistic(sock *api.Socket, sent uint64, threadID, oid, typ string, payload map[string]any, checks int) {
+	time.AfterFunc(optimisticWatch, func() {
 		a.update(func() {
 			ts := a.states[threadID]
 			if ts == nil || ts.data == nil || indexOf(ts.data.Messages, oid) < 0 {
 				return // echoed (placeholder replaced) or thread gone
 			}
 			a.fetchThread(threadID)
-			if attempt >= 2 || a.generating[threadID] {
+			if checks+1 >= optimisticChecks || a.socket != sock {
 				return
 			}
-			sock := a.socket
+			if sent != 0 && sock.Session() == sent || a.generating[threadID] {
+				a.watchOptimistic(sock, sent, threadID, oid, typ, payload, checks+1)
+				return
+			}
 			go func() {
 				if sock.Send(a.ctx, typ, payload) == nil {
-					a.confirmOptimistic(threadID, oid, typ, payload, attempt+1)
+					a.watchOptimistic(sock, sock.Session(), threadID, oid, typ, payload, checks+1)
+				} else {
+					a.watchOptimistic(sock, 0, threadID, oid, typ, payload, checks+1) // still down
 				}
 			}()
 		})

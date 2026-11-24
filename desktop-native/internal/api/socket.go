@@ -43,6 +43,20 @@ type Socket struct {
 	mu     sync.Mutex
 	conn   *websocket.Conn
 	cancel context.CancelFunc
+	// sessions counts the connections made; Session reports the live one.
+	sessions uint64
+}
+
+// Session is the live connection's number (0 while down). A frame written
+// on a connection that is still up has reached the server: one that sees a
+// later number went through a reconnect, where it may have been lost.
+func (s *Socket) Session() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.conn == nil {
+		return 0
+	}
+	return s.sessions
 }
 
 // Run connects until ctx is done.
@@ -81,6 +95,7 @@ func (s *Socket) session(ctx context.Context) error {
 	c.SetReadLimit(64 << 20)
 	s.mu.Lock()
 	s.conn = c
+	s.sessions++
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()

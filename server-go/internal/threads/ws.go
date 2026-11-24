@@ -120,6 +120,10 @@ type Service struct {
 	// sseDebug: Node's SSE debug stream has a listener (sse_debug_state).
 	sseDebug atomic.Bool
 
+	// sends: the client sends taken, by thread and optimistic id
+	// (senddedupe.go).
+	sends sendDedupe
+
 	// ctl (B24): the generation registry and the Go-served controls; nil
 	// unless ALMA_GO_TURNS=1 (genctl.go).
 	ctl *Controls
@@ -355,7 +359,22 @@ func (s *Service) onMessage(c *wshub.Client, msg []byte) {
 
 // dispatch hands a client frame to Go's controls or to Node.
 func (s *Service) dispatch(c *wshub.Client, st *clientState, id string, msg []byte) {
+	key, isSend := sendKeyOf(msg)
+	if isSend && s.sends.seen(key) && s.Busy(key.threadID) {
+		// A repeat of a send already taken, on the thread it keeps busy: no
+		// claim and no steer served in Go — Node drops it and re-acks
+		// (senddedupe.go). On an idle thread it is claimed as any send and
+		// Node decides from its row (claim_end "duplicate").
+		log.Printf("[GoTurn] thread %s: send %s was taken already; forwarded unclaimed for Node's dedupe", key.threadID, key.optimisticID)
+		if !s.queueDup(st, msg) {
+			s.forward(c, id, msg, claimRef{})
+		}
+		return
+	}
 	cl := s.claim(msg)
+	if isSend {
+		s.sends.take(key, cl.ID)
+	}
 	if st != nil && s.intercept(st, id, msg, cl) {
 		return
 	}

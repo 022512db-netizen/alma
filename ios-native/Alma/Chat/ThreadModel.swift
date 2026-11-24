@@ -500,7 +500,10 @@ final class ThreadModel {
     /// `settleUnacked`); a send by the reader starts at zero.
     /// `voice`: the text was spoken, and this is its recording (a file on
     /// the phone until uploaded here, or the Mac's clip on a resend).
-    func send(text: String, files: [(mediaType: String, dataURL: String, filename: String)], attempt: Int = 0, replyTo: ReplyTo? = nil, voice: VoiceNote? = nil) async {
+    /// `resendOf`: the optimistic id of the bubble this sends again. A resend
+    /// keeps it, so the Mac, which takes a send once per id, drops a copy it
+    /// already has instead of running it again (Discord: pseudoyu).
+    func send(text: String, files: [(mediaType: String, dataURL: String, filename: String)], attempt: Int = 0, replyTo: ReplyTo? = nil, voice: VoiceNote? = nil, resendOf: String? = nil) async {
         let t0 = Date()
         sendsInFlight += 1
         defer { sendsInFlight -= 1 }
@@ -516,7 +519,7 @@ final class ThreadModel {
         // An edit lands as a sibling of the old message: the server's
         // message_added truncates the old tail through the ledger, so no
         // optimistic row is needed (and one would double up the slot).
-        let optimisticId = replacing == nil ? "optimistic-\(Int(Date().timeIntervalSince1970 * 1000))" : nil
+        let optimisticId = replacing == nil ? (resendOf ?? "optimistic-\(Int(Date().timeIntervalSince1970 * 1000))") : nil
         // Sent while a reply is streaming: it joins that turn at the next
         // step (as on the Mac) rather than waiting or racing a second turn.
         // An edit branches the tree, so it is never a steer.
@@ -759,7 +762,7 @@ final class ThreadModel {
             Log.chat.error("send \(id) never reached the Mac; resending")
             messages.removeAll { $0.id == id }
             SendOutbox.remove(threadId, id: id, mac: mac)
-            await send(text: p.text, files: p.files, attempt: p.attempt + 1, replyTo: p.replyTo, voice: p.voice)
+            await send(text: p.text, files: p.files, attempt: p.attempt + 1, replyTo: p.replyTo, voice: p.voice, resendOf: id)
         }
     }
 
@@ -822,7 +825,7 @@ final class ThreadModel {
             pendingSend = nil
             messages.removeAll { $0.id == p.optimisticId }
             SendOutbox.remove(threadId, id: p.optimisticId, mac: mac)
-            await send(text: p.text, files: p.files, replyTo: p.replyTo, voice: p.voice)
+            await send(text: p.text, files: p.files, replyTo: p.replyTo, voice: p.voice, resendOf: p.optimisticId)
             return
         }
         if draftId != nil, thread == nil { _ = await ensureCreated(); return }

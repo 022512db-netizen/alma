@@ -467,8 +467,11 @@ class ThreadModel private constructor(
 
     /** Send [text]; with [voice] it is a voice message whose words are [text]
      *  (personal chat hold-to-talk): the audio is uploaded first and rides in
-     *  `userMessageMetadata.voice`. */
-    suspend fun send(text: String, files: List<FileAttachment>, attempt: Int = 0, replyTo: ReplyTo? = null, voice: VoiceSend? = null) {
+     *  `userMessageMetadata.voice`. [resendOf]: the optimistic id of the
+     *  bubble this sends again. A resend keeps it, so the Mac, which takes a
+     *  send once per id, drops a copy it already has instead of running it
+     *  again (Discord: pseudoyu). */
+    suspend fun send(text: String, files: List<FileAttachment>, attempt: Int = 0, replyTo: ReplyTo? = null, voice: VoiceSend? = null, resendOf: String? = null) {
         val t0 = Instant.now()
         val replacing = editing?.id
         // An edit changes the words only.
@@ -476,7 +479,7 @@ class ThreadModel private constructor(
         // An edit keeps the reply the original message carried.
         val replyTo = if (replacing == null) replyTo else replyTo ?: editing?.replyTo
         editing = null
-        val optimisticId = if (replacing == null) "optimistic-${System.currentTimeMillis()}" else null
+        val optimisticId = if (replacing == null) resendOf ?: "optimistic-${System.currentTimeMillis()}" else null
         val steer = isGenerating && replacing == null
         if (optimisticId != null) mergeLive(ChatMessage.optimistic(optimisticId, threadId, text, files, replyTo, voice?.let { if (java.io.File(it.localPath).exists()) it.local else it.server }))
         isGenerating = true
@@ -671,7 +674,7 @@ class ThreadModel private constructor(
             Log.chat.error("send $id never reached the Mac; resending")
             messages = messages.filter { it.id != id }
             SendOutbox.remove(pairingId, threadId, id)
-            send(p.text, p.files, p.attempt + 1, p.replyTo, p.voice)
+            send(p.text, p.files, p.attempt + 1, p.replyTo, p.voice, resendOf = id)
         }
     }
 
@@ -725,7 +728,7 @@ class ThreadModel private constructor(
             pendingSend = null
             messages = messages.filter { it.id != p.optimisticId }
             SendOutbox.remove(pairingId, threadId, p.optimisticId)
-            send(p.text, p.files, replyTo = p.replyTo, voice = p.voice)
+            send(p.text, p.files, replyTo = p.replyTo, voice = p.voice, resendOf = p.optimisticId)
             return
         }
         if (draftId != null && thread == null) { ensureCreated(); return }

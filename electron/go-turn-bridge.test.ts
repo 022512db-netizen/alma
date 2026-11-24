@@ -1730,6 +1730,7 @@ describe('GoTurnBridge B26 (tool contexts opened by Go)', () => {
         for (const d of ['turn', 'fold', 'supersede', 'bogus']) {
             expect(goClaimAgrees(d, 'error')).toBe(true);
             expect(goClaimAgrees(d, 'none')).toBe(true);
+            expect(goClaimAgrees(d, 'duplicate')).toBe(true); // a repeated send (send-dedupe.ts)
         }
         expect(goClaimAgrees('bogus', 'turn')).toBe(false);
     });

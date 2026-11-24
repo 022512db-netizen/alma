@@ -794,7 +794,7 @@ const HTTP_TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
  * background-resume turn gives way).
  */
 export function goClaimAgrees(decision: string, outcome: string): boolean {
-    if (outcome === 'error' || outcome === 'none') return true;
+    if (outcome === 'error' || outcome === 'none' || outcome === 'duplicate') return true;
     switch (decision) {
         case 'turn':
             return outcome === 'turn';

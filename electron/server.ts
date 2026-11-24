@@ -408,6 +408,7 @@ import {
 } from './generation-error';
 import { isHarnessRunning } from './tools/missionHarness';
 import { shouldAttemptSteerFold } from './generation-routing';
+import { SendDedupe, SEND_DEDUPE_TTL_MS, sendOptimisticId } from './send-dedupe';
 import { picksNewAutoSelection } from './autoSelectionOrder';
 import { goToolAnalysisOn, useGoToolAnalysis } from './go-tool-analysis';
 import { goTitleOn, scheduleTitleInGo, useGoTitle } from './go-title';
@@ -4092,6 +4093,8 @@ export class APIServer {
     // go-bridge(turns) B28: with ALMA_GO_TURNS=1 the queue of record is the Go
     // server's registry (genreg); every write here reaches it as {op:"steer"}.
     private pendingSteeringMessages = new SteeringQueues<UIMessage>();
+    /** Client sends taken, by thread and optimistic id (send-dedupe.ts). */
+    private sendDedupe = new SendDedupe();
     // Background-task → turn-resume state. Pending completions per thread (deduped by
     // registry id), debounce timers, deferral counters (while a thread is busy), and a
     // sliding window of recent resume timestamps for the runaway backstop.
@@ -20455,6 +20458,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         // forwarding it (busy until claim_end); what this handler did with it.
         let claimOutcome = 'none';
         let claimThreadId = '';
+        // The send this frame took (send-dedupe.ts); forgotten again if it wrote nothing.
+        let takenSend: { threadId: string; optimisticId: string } | null = null;
         try {
             const payload = JSON.parse(raw);
             if (payload.type === 'generate_response' || payload.type === 'steer_generation') {
@@ -20481,6 +20486,19 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 const userMessageMetadata = withNormalizedVoice(
                     withNormalizedReplyTo(payload.data.userMessageMetadata as Record<string, unknown> | undefined)
                 );
+
+                // A repeat of a send already taken (the client resent it while the
+                // turn was still preparing) is not a new message: no row, no steer,
+                // no run. The sender gets the original row again (send-dedupe.ts).
+                const optimisticId = typeof threadId === 'string' && threadId ? sendOptimisticId(payload.data) : null;
+                if (optimisticId) {
+                    if (this.answerDuplicateSend(threadId, optimisticId, reply)) {
+                        claimOutcome = 'duplicate';
+                        return;
+                    }
+                    this.sendDedupe.take(threadId, optimisticId);
+                    takenSend = { threadId, optimisticId };
+                }
 
                 // A user message must never race a running generation — fold it into
                 // the running turn instead (steer). Explicit steer_generation always
@@ -20651,6 +20669,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             }
         } catch (error) {
             claimOutcome = 'error';
+            if (takenSend) this.forgetFailedSend(takenSend.threadId, takenSend.optimisticId);
             console.error('WebSocket message error:', error);
             reply(
                 JSON.stringify({
@@ -20665,6 +20684,44 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             }
             if (goClaim) this.endGoClaim(sourceClient, claimThreadId, goClaim, claimOutcome);
         }
+    }
+
+    /**
+     * True when this (thread, optimistic id) send was taken already: any
+     * writer's row carries the id (this process, the Go server's steer, a send
+     * before a restart), or this process took it and the thread is still busy
+     * with it (preparing, no row yet). The sender gets the row's message_added
+     * again, its acknowledgement; a send still preparing gets its own when the
+     * row is written. A taken send with no row on an idle thread wrote nothing
+     * (an error answered in place): its resend runs.
+     */
+    private answerDuplicateSend(threadId: string, optimisticId: string, reply: (msg: string) => void): boolean {
+        let row: ChatMessage | undefined;
+        try {
+            row = databaseService.findRecentMessageByOptimisticId(threadId, optimisticId, new Date(Date.now() - SEND_DEDUPE_TTL_MS).toISOString());
+        } catch (err) {
+            console.warn('[SendDedupe] row lookup failed:', err instanceof Error ? err.message : err);
+        }
+        if (!row && !(this.sendDedupe.has(threadId, optimisticId) && this.genHas('send dedupe', threadId))) return false;
+        console.log(`[SendDedupe] thread ${threadId}: ${optimisticId} was sent already${row ? ` (row ${row.id})` : ' (still preparing)'}; repeat dropped`);
+        if (row) {
+            try {
+                reply(JSON.stringify({ type: 'message_added', data: this.enrichMessageForBroadcast(row), timestamp: new Date().toISOString() }));
+            } catch (err) {
+                console.warn('[SendDedupe] re-ack failed:', err instanceof Error ? err.message : err);
+            }
+        }
+        return true;
+    }
+
+    /** A taken send that failed before writing its row: a resend of it is a new send. */
+    private forgetFailedSend(threadId: string, optimisticId: string): void {
+        try {
+            if (databaseService.findRecentMessageByOptimisticId(threadId, optimisticId, new Date(Date.now() - SEND_DEDUPE_TTL_MS).toISOString())) return;
+        } catch {
+            /* no proof of a row: forget */
+        }
+        this.sendDedupe.forget(threadId, optimisticId);
     }
 
     /**

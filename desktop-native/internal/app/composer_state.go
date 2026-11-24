@@ -996,7 +996,7 @@ func (a *App) cmpSend(key, typ, text string, atts []*cmpAtt, onErr func(error)) 
 			})
 			return
 		}
-		a.confirmOptimistic(key, oid, typ, payload, 0)
+		a.confirmOptimistic(sock, key, oid, typ, payload)
 	}()
 }
 

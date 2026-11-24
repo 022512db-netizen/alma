@@ -175,6 +175,21 @@ func controlOf(msg []byte, decision string) (kind string, f *clientFrame) {
 	return "", nil
 }
 
+// queueDup queues a repeated send behind the frames the client is being
+// served, so it cannot overtake its own original; false = forward it now.
+func (s *Service) queueDup(st *clientState, msg []byte) bool {
+	if s.ctl == nil || st == nil {
+		return false
+	}
+	st.qmu.Lock()
+	defer st.qmu.Unlock()
+	if !st.busy {
+		return false
+	}
+	st.q = append(st.q, queued{msg: msg, dup: true})
+	return true
+}
+
 // intercept queues the frame when the client is being served, or starts
 // serving it when it is a control for a Go turn. false = forward it now.
 func (s *Service) intercept(st *clientState, id string, msg []byte, cl claimRef) bool {
@@ -183,7 +198,7 @@ func (s *Service) intercept(st *clientState, id string, msg []byte, cl claimRef)
 	}
 	st.qmu.Lock()
 	if st.busy {
-		st.q = append(st.q, queued{msg, cl})
+		st.q = append(st.q, queued{msg: msg, claim: cl})
 		st.qmu.Unlock()
 		return true
 	}
@@ -194,7 +209,7 @@ func (s *Service) intercept(st *clientState, id string, msg []byte, cl claimRef)
 		return false
 	}
 	st.busy = true
-	st.q = append(st.q, queued{msg, cl})
+	st.q = append(st.q, queued{msg: msg, claim: cl})
 	st.qmu.Unlock()
 	go s.drain(st, id)
 	return true
@@ -229,9 +244,14 @@ func (s *Service) drain(st *clientState, id string) {
 		next := st.q[0]
 		st.q = st.q[1:]
 		st.qmu.Unlock()
+		if next.dup {
+			s.forward(st.c, id, next.msg, claimRef{})
+			continue
+		}
 		switch s.serve(st, id, next) {
 		case served:
 			if next.claim.ID != "" {
+				s.sends.claimEnded(next.claim.ID, "served in Go")
 				s.ctl.Gen.Release(next.claim.ID, "served in Go")
 			}
 		case notServed:
@@ -309,6 +329,7 @@ func (s *Service) serveSupersede(st *clientState, id string, q queued, threadID,
 	env := envelope{Op: "message", ClientID: id, Payload: string(q.msg), ClaimID: q.claim.ID, Decision: q.claim.Decision,
 		Superseded: &supersededRef{TurnID: turnID, Inflight: res.Inflight}}
 	if err := s.toNode(st.c, env); err != nil && q.claim.ID != "" {
+		s.sends.claimEnded(q.claim.ID, "not sent")
 		s.ctl.Gen.Release(q.claim.ID, "not sent")
 	}
 	return true
@@ -435,6 +456,9 @@ type claimRef struct {
 type queued struct {
 	msg   []byte
 	claim claimRef
+	// dup: a repeat of a send already taken (senddedupe.go). It keeps its
+	// place in the queue but is never served in Go: Node drops it.
+	dup bool
 }
 
 // claim takes the claim for a send that Node's prepare will handle (TURNS
@@ -499,6 +523,7 @@ func (s *Service) forward(c *wshub.Client, id string, msg []byte, cl claimRef) {
 		s.OnEntry(cl.ThreadID, msg, env.Entered != nil)
 	}
 	if err := s.toNode(c, env); err != nil && cl.ID != "" {
+		s.sends.claimEnded(cl.ID, "not sent") // never reached Node: a resend is a new send
 		s.ctl.Gen.Release(cl.ID, "not sent")
 		if env.Entered != nil {
 			log.Printf("[GoTurn] WARN send %s on thread %s: user row %s written, the frame did not reach Node", cl.ID, cl.ThreadID, env.Entered.ID)
@@ -515,6 +540,7 @@ func (s *Service) onClaimEnd(env envelope) {
 	if s.ctl == nil || env.ClaimID == "" {
 		return
 	}
+	s.sends.claimEnded(env.ClaimID, env.Outcome)
 	s.ctl.Gen.Release(env.ClaimID, env.Outcome)
 }
 

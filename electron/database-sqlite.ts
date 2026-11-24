@@ -3762,6 +3762,24 @@ export class DatabaseService {
     }
 
     /**
+     * The row a client send with this optimistic id already wrote (send-dedupe.ts).
+     * Only rows since `sinceIso`, through the (thread_id, timestamp) index: a
+     * 14k-message thread is not scanned for a send that is seconds old.
+     */
+    findRecentMessageByOptimisticId(threadId: string, optimisticId: string, sinceIso: string): ChatMessage | undefined {
+        const sqlite = this.getSqlite();
+        if (!sqlite) throw new Error('Database not initialized');
+        const row = sqlite
+            .prepare(
+                `SELECT id FROM chat_messages
+                 WHERE thread_id = ? AND timestamp >= ? AND (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.optimisticId') END) = ?
+                 ORDER BY timestamp ASC LIMIT 1`
+            )
+            .get(threadId, sinceIso, optimisticId) as { id: string } | undefined;
+        return row ? this.getMessageById(row.id) : undefined;
+    }
+
+    /**
      * The thread with its active-path messages, read from ONE snapshot. The
      * reads below (thread row, version info, path rows) are separate
      * statements; another process — the Go server, which since B25 commits a
