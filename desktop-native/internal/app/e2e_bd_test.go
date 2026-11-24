@@ -335,13 +335,13 @@ func bdE2E(t *testing.T, dark bool) {
 	}
 	fetched := func(what string, cond func() bool) {
 		t.Helper()
-		e.wait(t, what, func() bool { return a.bd.inflight == 0 && cond() })
+		e.wait(t, what, func() bool { return a.bdSt().inflight == 0 && cond() })
 		e.idle(400 * time.Millisecond)
 	}
 
 	click("Herdr")
-	e.wait(t, "boards probed", func() bool { return a.bd.probed })
-	if !a.bd.avail {
+	e.wait(t, "boards probed", func() bool { return a.bdSt().probed })
+	if !a.bdSt().avail {
 		t.Fatal("Boards not available against the fake")
 	}
 	e.idle(300 * time.Millisecond)
@@ -362,7 +362,7 @@ func bdE2E(t *testing.T, dark bool) {
 	e.idle(300 * time.Millisecond)
 	shot(t, tt, name("2-new-board"))
 	click("Create board")
-	fetched("board created", func() bool { return len(a.bd.boards) == 1 && a.bd.boardID != "" && a.bd.cardsFor == a.bd.boardID })
+	fetched("board created", func() bool { return len(a.bdSt().boards) == 1 && a.bdSt().boardID != "" && a.bdSt().cardsFor == a.bdSt().boardID })
 	if b := fb.board("Alma 0.5"); b == nil {
 		t.Fatal("the server has no board Alma 0.5")
 	}
@@ -374,14 +374,14 @@ func bdE2E(t *testing.T, dark bool) {
 		typeIn(s)
 		tt.Key(0, ui.KeyEnter)
 		e.drain()
-		fetched("card "+s, func() bool { return a.bd.card(bdFind(a, s)) != nil })
+		fetched("card "+s, func() bool { return a.bdSt().card(bdFind(a, s)) != nil })
 	}
 	tt.Key(0, ui.KeyEscape)
 	e.idle(300 * time.Millisecond)
-	if a.bd.adding {
+	if a.bdSt().adding {
 		t.Fatal("Escape left the composer open")
 	}
-	if n := len(a.bd.column("todo")); n != 4 {
+	if n := len(a.bdSt().column("todo")); n != 4 {
 		t.Fatalf("todo has %d cards", n)
 	}
 	away()
@@ -409,18 +409,18 @@ func bdE2E(t *testing.T, dark bool) {
 		tt.Advance(16 * time.Millisecond)
 	}
 	e.idle(100 * time.Millisecond)
-	if a.bd.overCol != "doing" {
-		t.Fatalf("over column = %q mid-drag", a.bd.overCol)
+	if a.bdSt().overCol != "doing" {
+		t.Fatalf("over column = %q mid-drag", a.bdSt().overCol)
 	}
 	shot(t, tt, name("4-dragging"))
 	tt.Release(x1, y1)
 	e.drain()
 	tt.Frame()
 	moved := bdFind(a, "Fix login timeout")
-	if cd := a.bd.card(moved); cd == nil || cd.Column != "doing" {
+	if cd := a.bdSt().card(moved); cd == nil || cd.Column != "doing" {
 		t.Fatal("the drop did not move the card at once")
 	}
-	fetched("moved", func() bool { cd := a.bd.card(moved); return cd != nil && cd.Chat != nil })
+	fetched("moved", func() bool { cd := a.bdSt().card(moved); return cd != nil && cd.Chat != nil })
 	away()
 	e.idle(400 * time.Millisecond)
 	shot(t, tt, name("5-dropped"))
@@ -441,7 +441,7 @@ func bdE2E(t *testing.T, dark bool) {
 	tt.Release(x1, y1)
 	e.drain()
 	fetched("reordered", func() bool { return true })
-	if col := a.bd.column("todo"); len(col) == 0 || col[0].ID != last {
+	if col := a.bdSt().column("todo"); len(col) == 0 || col[0].ID != last {
 		t.Fatalf("todo after reorder: %v", bdTitles(col))
 	}
 
@@ -467,8 +467,8 @@ func bdE2E(t *testing.T, dark bool) {
 		a.handleEvent(api.Event{Type: "board_changed", Data: json.RawMessage(`{"boardId":"` + boardID + `"}`)})
 	})
 	fetched("server moves", func() bool {
-		cd := a.bd.card(moved)
-		return cd != nil && cd.Column == "review" && len(a.bd.column("done")) == 1
+		cd := a.bdSt().card(moved)
+		return cd != nil && cd.Column == "review" && len(a.bdSt().column("done")) == 1
 	})
 	away()
 	e.idle(600 * time.Millisecond)
@@ -481,7 +481,7 @@ func bdE2E(t *testing.T, dark bool) {
 	click("Fix login timeout")
 	e.idle(300 * time.Millisecond)
 	shot(t, tt, name("7-card"))
-	if a.bd.detail != moved {
+	if a.bdSt().detail != moved {
 		t.Fatal("the card's details did not open")
 	}
 	click("Send back with a note")
@@ -489,17 +489,17 @@ func bdE2E(t *testing.T, dark bool) {
 	e.idle(200 * time.Millisecond)
 	shot(t, tt, name("8-send-back"))
 	click("Send back")
-	fetched("sent back", func() bool { cd := a.bd.card(moved); return cd != nil && cd.Column == "doing" && a.bd.detail == "" })
+	fetched("sent back", func() bool { cd := a.bdSt().card(moved); return cd != nil && cd.Column == "doing" && a.bdSt().detail == "" })
 
 	// Board settings, Advanced open, once the details have finished leaving.
 	away()
 	e.idle(400 * time.Millisecond)
 	click("Board settings")
-	if !a.bd.settings {
+	if !a.bdSt().settings {
 		t.Fatal("Board settings did not open")
 	}
 	click("Advanced")
-	if !a.bd.settings || !a.bd.form.adv {
+	if !a.bdSt().settings || !a.bdSt().form.adv {
 		t.Fatal("Advanced did not unfold in Board settings")
 	}
 	away()
@@ -514,7 +514,7 @@ func bdE2E(t *testing.T, dark bool) {
 
 // bdFind is the id of the card titled s, "" for none.
 func bdFind(a *App, s string) string {
-	for _, cd := range a.bd.cards {
+	for _, cd := range a.bdSt().cards {
 		if cd.Title == s {
 			return cd.ID
 		}

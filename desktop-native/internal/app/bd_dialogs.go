@@ -85,13 +85,13 @@ func bdDialog(c *ui.Context, p *theme.Palette, key string, pres *presence, open 
 // ---- board: new, settings, delete ----
 
 func (a *App) bdOpenNewBoard() {
-	st := &a.bd
+	st := a.bdSt()
 	st.form = bdForm{parallel: bdDefaultParallel}
 	st.newBoard, st.settings = true, false
 }
 
 func (a *App) bdOpenSettings() {
-	st := &a.bd
+	st := a.bdSt()
 	bd := st.board()
 	if bd == nil {
 		return
@@ -103,7 +103,7 @@ func (a *App) bdOpenSettings() {
 // bdBoardDialog is New board and Board settings: name and where its chats
 // open; agent, auto-run and the personal agent under Advanced.
 func (a *App) bdBoardDialog(c *ui.Context, p *theme.Palette) {
-	st := &a.bd
+	st := a.bdSt()
 	f := &st.form
 	creating := st.newBoard
 	open := st.newBoard || st.settings
@@ -142,7 +142,7 @@ func (a *App) bdBoardDialog(c *ui.Context, p *theme.Palette) {
 			var out struct {
 				Board bdBoard `json:"board"`
 			}
-			err := a.bdCall(method, path, body, &out)
+			err := a.bdCall(st, method, path, body, &out)
 			a.update(func() {
 				f.busy = false
 				if err != nil {
@@ -160,9 +160,9 @@ func (a *App) bdBoardDialog(c *ui.Context, p *theme.Palette) {
 					st.boards = append(st.boards, out.Board)
 				}
 				if creating {
-					a.bdSelect(out.Board.ID)
+					a.bdSelectOf(st, out.Board.ID)
 				}
-				a.bdRefreshList()
+				a.bdRefreshListOf(st)
 			})
 		}()
 	}
@@ -248,7 +248,7 @@ func bdParallel(c *ui.Context, p *theme.Palette, v *int, was int) {
 }
 
 func (a *App) bdDeleteBoardDialog(c *ui.Context, p *theme.Palette) {
-	st := &a.bd
+	st := a.bdSt()
 	bd := st.board()
 	name := ""
 	if bd != nil {
@@ -265,7 +265,7 @@ func (a *App) bdDeleteBoardDialog(c *ui.Context, p *theme.Palette) {
 				id := st.boardID
 				st.delBoard, st.settings = false, false
 				go func() {
-					err := a.bdCall(http.MethodDelete, bdPath(id), nil, nil)
+					err := a.bdCall(st, http.MethodDelete, bdPath(id), nil, nil)
 					a.update(func() {
 						if err != nil {
 							a.pushToast(toastError, i18n.T("board.toast.deleteFailed", "Couldn't delete: {{error}}", "error", err.Error()), "")
@@ -278,8 +278,8 @@ func (a *App) bdDeleteBoardDialog(c *ui.Context, p *theme.Palette) {
 							}
 						}
 						st.boards = rest
-						a.bdPickBoard()
-						a.bdRefreshList()
+						a.bdPickBoardOf(st)
+						a.bdRefreshListOf(st)
 					})
 				}()
 			}
@@ -289,7 +289,7 @@ func (a *App) bdDeleteBoardDialog(c *ui.Context, p *theme.Palette) {
 // ---- a card's details ----
 
 func (a *App) bdOpenCard(id string) {
-	st := &a.bd
+	st := a.bdSt()
 	cd := st.card(id)
 	if cd == nil {
 		return
@@ -322,7 +322,7 @@ func (st *bdState) cardEdits(cd *bdCard) map[string]any {
 // bdCardDialog is a card's details: its title and text to edit, its
 // chat, its last reply, and what can be done with it from its column.
 func (a *App) bdCardDialog(c *ui.Context, p *theme.Palette) {
-	st := &a.bd
+	st := a.bdSt()
 	open := st.detail != ""
 	cd := st.card(st.detFor)
 	if cd == nil {
@@ -497,15 +497,16 @@ func (a *App) bdChatRow(c *ui.Context, p *theme.Palette, cd *bdCard) {
 		})
 		if ch.Status != "gone" && ch.PaneID != "" {
 			if g4Btn(c.Key("bd-open-chat"), p, g4B{v: g4Outline, sm: true, icon: bdIChat, iconSize: 12, label: i18n.T("board.openChat", "Open chat")}).Clicked() {
-				a.bd.detail = ""
-				a.hdsOpenPane(herdr.LocalHostID, ch.PaneID)
+				st := a.bdSt()
+				st.detail = ""
+				a.hdsOpenPane(st.host, ch.PaneID) // on the computer the board lives on
 			}
 		}
 	})
 }
 
 func (a *App) bdDeleteCardDialog(c *ui.Context, p *theme.Palette) {
-	st := &a.bd
+	st := a.bdSt()
 	cancel := func() { st.delCard = false }
 	name := ""
 	if cd := st.card(st.detFor); cd != nil {

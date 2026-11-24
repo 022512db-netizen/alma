@@ -3,9 +3,10 @@ package app
 // Boards (docs/board.md): a kanban of coding tasks whose cards run in herdr
 // chats. The server applies every rule (starting a card moved to In
 // progress, the moves its chat makes, auto-run); this side shows the board,
-// edits it, and refetches on /ws/threads' board_changed. The boards live
-// on this computer's server, so they talk to the local herdr host's
-// backend (the same base as the API client).
+// edits it, and refetches on /ws/threads' board_changed. A board lives on
+// the computer whose herdr runs its chats: this computer's server, or a
+// remembered computer's own Alma through the tunnel (bdHosts), whose
+// boards are refetched every few seconds while shown.
 
 import (
 	"encoding/json"
@@ -15,6 +16,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/herdr"
@@ -91,8 +93,10 @@ type bdForm struct {
 }
 
 type bdState struct {
-	probing, probed bool // GET /api/boards asked / answered
-	avail           bool // it answered with boards: the entry shows
+	host            string         // the computer they live on (herdr.LocalHostID or a remembered one)
+	be              *herdr.Backend // its server, once known
+	probing, probed bool           // GET /api/boards asked / answered
+	avail           bool           // it answered with boards: the entry shows
 	boards          []bdBoard
 	boardID         string // the board shown
 	prefRead        bool
@@ -138,16 +142,102 @@ type bdState struct {
 
 type bdRect struct{ y, h float32 }
 
-// bdBackend is this computer's server, where boards live.
-func (a *App) bdBackend() *herdr.Backend {
+// bdHosts is the boards of each computer the herdr sidebar has shown: a
+// board lives on the computer whose herdr runs its chats, so a remembered
+// computer's boards are its own Alma's, reached through the tunnel.
+type bdHosts struct {
+	cur *bdState
+	by  map[string]*bdState
+}
+
+// bdSt is the boards of the computer the sidebar shows (this one until a
+// remembered computer is picked).
+func (a *App) bdSt() *bdState {
+	if a.bd.cur == nil {
+		a.bdUse(herdr.LocalHostID)
+	}
+	return a.bd.cur
+}
+
+// bdUse makes host's boards the ones shown, made the first time.
+func (a *App) bdUse(host string) *bdState {
+	if host == "" {
+		host = herdr.LocalHostID
+	}
+	if st := a.bd.by[host]; st != nil {
+		a.bd.cur = st
+		return st
+	}
+	st := &bdState{host: host}
+	if a.bd.by == nil {
+		a.bd.by = map[string]*bdState{}
+	}
+	a.bd.by[host] = st
+	a.bd.cur = st
+	if host != herdr.LocalHostID {
+		a.bdPollRemote(st)
+	}
+	return st
+}
+
+// bdRemotePoll is how often a remembered computer's boards are refetched:
+// its board_changed goes to its own /ws/threads, which this window does
+// not hold, so the board shown (and the entry's count) is asked again.
+const bdRemotePoll = 4 * time.Second
+
+// bdPollRemote refetches a remembered computer's boards while they are
+// the ones shown: the board on the board page, the list (the entry's
+// count, and a first answer once its tunnel is up) always.
+func (a *App) bdPollRemote(st *bdState) {
+	var tick func()
+	tick = func() {
+		if a.ctx != nil && a.ctx.Err() != nil {
+			return
+		}
+		a.update(func() {
+			if a.bd.cur == st && !st.probing && st.inflight == 0 {
+				if st.probed && st.avail && a.cvRoute() == bdRoute {
+					a.bdFetchBoardOf(st)
+				}
+				a.bdRefreshListOf(st)
+			}
+		})
+		time.AfterFunc(bdRemotePoll, tick)
+	}
+	time.AfterFunc(bdRemotePoll, tick)
+}
+
+// bdBackend is where st's boards live: this computer's server, or a
+// remembered computer's whole Alma API through the tunnel's loopback proxy
+// (herdr.ChatPrefix; the herdr prefix forwards herdr's own routes only).
+func (a *App) bdBackend(st *bdState) *herdr.Backend {
+	if st.be != nil {
+		return st.be
+	}
+	if st.host != herdr.LocalHostID {
+		if base := bdRemoteBase(st.host); base != "" {
+			st.be = &herdr.Backend{HostID: st.host, Base: base, HTTP: &http.Client{Timeout: 60 * time.Second}}
+		}
+		return st.be
+	}
 	if a.hds.reg == nil {
 		return nil
 	}
-	st := a.hds.reg.Store(herdr.LocalHostID)
-	if st == nil {
-		return nil
+	if s := a.hds.reg.Store(herdr.LocalHostID); s != nil {
+		st.be = s.Backend
 	}
-	return st.Backend
+	return st.be
+}
+
+// bdRemoteBase is the base of a remembered computer's whole Alma API on
+// the tunnel's loopback proxy, "" when it can't be had (tests swap it).
+var bdRemoteBase = func(host string) string {
+	r := hdmRemote()
+	token, _, _, err := r.Info()
+	if err != nil || token == "" {
+		return ""
+	}
+	return r.Base() + herdr.ChatPrefix + token + "/" + host
 }
 
 // bdErr is the error an answer carries: { error: { code, message } } from
@@ -177,9 +267,11 @@ func bdErr(r herdr.Response, err error) error {
 	return nil
 }
 
-// bdCall sends a request and decodes its answer into out (nil for none).
-func (a *App) bdCall(method, path string, body, out any) error {
-	b := a.bdBackend()
+// bdCall sends a request to st's server and decodes its answer into out
+// (nil for none). st.be is set on the UI thread (bdBackend) before any
+// call goes out, so a goroutine only reads it.
+func (a *App) bdCall(st *bdState, method, path string, body, out any) error {
+	b := st.be
 	if b == nil {
 		return errors.New("not connected")
 	}
@@ -209,9 +301,10 @@ func bdPath(parts ...string) string {
 
 // bdProbe fetches the board list; a server without boards (an older
 // one: 404, or its web app) leaves the entry hidden.
-func (a *App) bdProbe() {
-	st := &a.bd
-	if st.probing || a.bdBackend() == nil {
+func (a *App) bdProbe() { a.bdProbeOf(a.bdSt()) }
+
+func (a *App) bdProbeOf(st *bdState) {
+	if st.probing || a.bdBackend(st) == nil {
 		return
 	}
 	st.probing = true
@@ -219,7 +312,7 @@ func (a *App) bdProbe() {
 		var out struct {
 			Boards *[]bdBoard `json:"boards"`
 		}
-		err := a.bdCall(http.MethodGet, bdPath(), nil, &out)
+		err := a.bdCall(st, http.MethodGet, bdPath(), nil, &out)
 		a.update(func() {
 			st.probing, st.probed = false, true
 			if err != nil || out.Boards == nil {
@@ -228,19 +321,18 @@ func (a *App) bdProbe() {
 			}
 			st.avail = true
 			st.boards = *out.Boards
-			a.bdPickBoard()
+			a.bdPickBoardOf(st)
 		})
 	}()
 }
 
 // bdPickBoard keeps the shown board one that exists: the last one shown,
 // else the first.
-func (a *App) bdPickBoard() {
-	st := &a.bd
+func (a *App) bdPickBoardOf(st *bdState) {
 	if !st.prefRead {
 		st.prefRead = true
 		if st.boardID == "" {
-			artPrefGet("alma.board.last", &st.boardID)
+			artPrefGet(st.lastKey(), &st.boardID)
 		}
 	}
 	if st.board() != nil {
@@ -250,11 +342,20 @@ func (a *App) bdPickBoard() {
 	if len(st.boards) > 0 {
 		id = st.boards[0].ID
 	}
-	a.bdSelect(id)
+	a.bdSelectOf(st, id)
 }
 
-func (a *App) bdSelect(id string) {
-	st := &a.bd
+// lastKey is the pref of the board last shown on st's computer.
+func (st *bdState) lastKey() string {
+	if st.host == herdr.LocalHostID {
+		return "alma.board.last"
+	}
+	return "alma.board.last." + st.host
+}
+
+func (a *App) bdSelect(id string) { a.bdSelectOf(a.bdSt(), id) }
+
+func (a *App) bdSelectOf(st *bdState, id string) {
 	if st.boardID == id && st.cardsFor == id {
 		return
 	}
@@ -262,9 +363,9 @@ func (a *App) bdSelect(id string) {
 	st.detail = ""
 	st.adding = false
 	if id != "" {
-		artPrefSet("alma.board.last", id)
+		artPrefSet(st.lastKey(), id)
 	}
-	a.bdFetchBoard()
+	a.bdFetchBoardOf(st)
 }
 
 func (st *bdState) board() *bdBoard {
@@ -298,8 +399,9 @@ func (st *bdState) column(col string) []bdCard {
 }
 
 // bdFetchBoard refetches the shown board and its cards.
-func (a *App) bdFetchBoard() {
-	st := &a.bd
+func (a *App) bdFetchBoard() { a.bdFetchBoardOf(a.bdSt()) }
+
+func (a *App) bdFetchBoardOf(st *bdState) {
 	id := st.boardID
 	if id == "" {
 		st.cards, st.cardsFor = nil, ""
@@ -315,7 +417,7 @@ func (a *App) bdFetchBoard() {
 			Board bdBoard  `json:"board"`
 			Cards []bdCard `json:"cards"`
 		}
-		err := a.bdCall(http.MethodGet, bdPath(id), nil, &out)
+		err := a.bdCall(st, http.MethodGet, bdPath(id), nil, &out)
 		a.update(func() {
 			if st.boardID != id {
 				return
@@ -351,19 +453,24 @@ func (a *App) bdOnEvent(ev api.Event) {
 		BoardID string `json:"boardId"`
 	}
 	_ = json.Unmarshal(ev.Data, &d)
-	st := &a.bd
+	// This computer's /ws/threads: its own boards, shown or not.
+	st := a.bd.by[herdr.LocalHostID]
+	if st == nil {
+		return
+	}
 	if !st.probing {
-		a.bdRefreshList()
+		a.bdRefreshListOf(st)
 	}
 	if d.BoardID == "" || d.BoardID == st.boardID {
-		a.bdFetchBoard()
+		a.bdFetchBoardOf(st)
 	}
 }
 
 // bdRefreshList refetches the board list (names, counts).
-func (a *App) bdRefreshList() {
-	st := &a.bd
-	if a.bdBackend() == nil {
+func (a *App) bdRefreshList() { a.bdRefreshListOf(a.bdSt()) }
+
+func (a *App) bdRefreshListOf(st *bdState) {
+	if a.bdBackend(st) == nil {
 		return
 	}
 	st.probing = true
@@ -371,7 +478,7 @@ func (a *App) bdRefreshList() {
 		var out struct {
 			Boards *[]bdBoard `json:"boards"`
 		}
-		err := a.bdCall(http.MethodGet, bdPath(), nil, &out)
+		err := a.bdCall(st, http.MethodGet, bdPath(), nil, &out)
 		a.update(func() {
 			st.probing, st.probed = false, true
 			if err != nil || out.Boards == nil {
@@ -379,7 +486,7 @@ func (a *App) bdRefreshList() {
 			}
 			st.avail = true
 			st.boards = *out.Boards
-			a.bdPickBoard()
+			a.bdPickBoardOf(st)
 		})
 	}()
 }
@@ -387,7 +494,7 @@ func (a *App) bdRefreshList() {
 // bdMutate sends a change; the card it answers with replaces the shown
 // one, and the board is refetched once nothing else is on its way.
 func (a *App) bdMutate(method, path string, body any, done func(cd *bdCard, startErr string, err error)) {
-	st := &a.bd
+	st := a.bdSt()
 	st.seq++
 	st.mutSeq = st.seq
 	st.inflight++
@@ -396,7 +503,7 @@ func (a *App) bdMutate(method, path string, body any, done func(cd *bdCard, star
 			Card  *bdCard `json:"card"`
 			Error any     `json:"error"`
 		}
-		err := a.bdCall(method, path, body, &out)
+		err := a.bdCall(st, method, path, body, &out)
 		a.update(func() {
 			st.inflight--
 			startErr := ""
@@ -418,8 +525,8 @@ func (a *App) bdMutate(method, path string, body any, done func(cd *bdCard, star
 			}
 			if st.inflight == 0 {
 				st.stale = false
-				a.bdFetchBoard()
-				a.bdRefreshList()
+				a.bdFetchBoardOf(st)
+				a.bdRefreshListOf(st)
 			}
 		})
 	}()
@@ -428,7 +535,7 @@ func (a *App) bdMutate(method, path string, body any, done func(cd *bdCard, star
 // bdMove puts a card at index of col (among the column's other cards),
 // at once here, then on the server.
 func (a *App) bdMove(id, col string, index int) {
-	st := &a.bd
+	st := a.bdSt()
 	cd := st.card(id)
 	if cd == nil {
 		return

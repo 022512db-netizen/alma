@@ -96,13 +96,18 @@ func bdStatusMark(c *ui.Context, p *theme.Palette, status herdr.AgentStatus, id 
 // ---- the sidebar's entry ----
 
 // bdEntry is Boards at the top of the herdr sidebar's list: shown once
-// this computer's server has answered with boards.
+// the server of the computer the sidebar shows has answered with boards
+// (a remembered computer's own Alma, through the tunnel).
 func (a *App) bdEntry(c *ui.Context, p *theme.Palette, sel hdsSel) {
-	st := &a.bd
-	if !st.probed {
-		a.bdProbe()
+	host := herdr.LocalHostID
+	if sel.Host != nil {
+		host = sel.Host.ID
 	}
-	if !st.avail || (sel.Host != nil && sel.Host.ID != herdr.LocalHostID) {
+	st := a.bdUse(host)
+	if !st.probed {
+		a.bdProbeOf(st)
+	}
+	if !st.avail {
 		return
 	}
 	active := a.cvRoute() == bdRoute
@@ -157,7 +162,7 @@ func bdNeedsCount(c *ui.Context, p *theme.Palette, n int) {
 // bdPage is the main area on /agents/boards: the board's header and its
 // four columns.
 func (a *App) bdPage(c *ui.Context, p *theme.Palette) {
-	st := &a.bd
+	st := a.bdSt()
 	a.hds.shownPane = "" // no conversation is open in the sidebar
 	root := ui.Column(c.Key("bd-page")).Grow(1).MinHeight(0).FillWidth()
 	if g3Mounted(root) && st.probed { // entered: catch up with what changed while away
@@ -199,7 +204,7 @@ func (a *App) bdNoBoards(c *ui.Context, p *theme.Palette) {
 // bdHeader is the board's strip: the switcher with its name, and its
 // settings.
 func (a *App) bdHeader(c *ui.Context, p *theme.Palette) {
-	st := &a.bd
+	st := a.bdSt()
 	bd := st.board()
 	ui.Row(c.Key("bd-head")).Height(39).Shrink(0).AlignItems(ui.Center).Gap(6.5).PaddingStart(16).PaddingEnd(18).Children(func() {
 		name := ""
@@ -242,7 +247,7 @@ func (a *App) bdHeader(c *ui.Context, p *theme.Palette) {
 
 // bdSwitcher is the switcher's popover: every board, then New board.
 func (a *App) bdSwitcher(c *ui.Context, p *theme.Palette, anchor ui.Element) {
-	st := &a.bd
+	st := a.bdSt()
 	hdsPopover(c, p, anchor, &st.switcher, &st.switcherPres, 240, false, func() {
 		for _, bd := range st.boards {
 			bd := bd
@@ -271,7 +276,7 @@ func (a *App) bdSwitcher(c *ui.Context, p *theme.Palette, anchor ui.Element) {
 // bdColumns lays the four columns side by side, sharing the width, and
 // scrolls them sideways once they reach their narrowest.
 func (a *App) bdColumns(c *ui.Context, p *theme.Palette, pageW float32) {
-	st := &a.bd
+	st := a.bdSt()
 	const padX = 14
 	w := float32(bdColMinW)
 	if pageW > 0 {
@@ -315,7 +320,7 @@ func (st *bdState) slot(col, dragged string, y float32) int {
 // bdColumn is one column: its title and count, its cards, and in To do
 // the card composer. It reports where a card dragged over it would land.
 func (a *App) bdColumn(c *ui.Context, p *theme.Palette, col string, w float32) (string, int, bool) {
-	st := &a.bd
+	st := a.bdSt()
 	el := ui.Column(c.Key("bd-col:"+col)).Width(w).Shrink(0).MinHeight(0).Radius(10).Padding(0, 6, 6, 6)
 	if d, ok := ui.Drop[bdDrag](el); ok {
 		_, py, _ := el.PointerPosition()
@@ -393,7 +398,7 @@ func bdDropLine(c *ui.Context, p *theme.Palette) {
 // bdCardTile is a card on the board: its title, the chat's status, and
 // what needs the person.
 func (a *App) bdCardTile(c *ui.Context, p *theme.Palette, cd *bdCard) {
-	st := &a.bd
+	st := a.bdSt()
 	b := ui.ButtonBase(c.Key("bd-card:"+cd.ID)).FillWidth().Shrink(0).Column().Gap(6.5).Padding(9.75, 11.375).Radius(9).
 		AlignItems(ui.Stretch).Label(cd.Title)
 	b.Drag(bdDrag{cd.ID})
@@ -462,7 +467,7 @@ func bdOneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // bdAddCard is To do's foot: "Add card", which opens a composer in place.
 func (a *App) bdAddCard(c *ui.Context, p *theme.Palette) {
-	st := &a.bd
+	st := a.bdSt()
 	f := &st.addForm
 	if !st.adding {
 		label := i18n.T("board.addCard", "Add card")

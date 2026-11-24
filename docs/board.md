@@ -109,6 +109,16 @@ the column changes, unchanged otherwise. A PATCH that moves a card into
 `/ws/threads` broadcasts `{ "type": "board_changed", "data": { "boardId": "b_…" } }`
 (`boardId` absent = the board list changed). Clients refetch what they show.
 
+## Boards on another computer
+
+A board lives on the computer whose herdr runs its chats. When the desktop's
+herdr sidebar shows a remembered computer, Boards there are that computer's
+own (its Alma's `/api/boards`, through the tunnel's whole-API prefix
+`/api/alma-remote/<token>/<host>`), kept apart from this computer's; a card's
+chat opens on that computer. Its `board_changed` goes to its own
+`/ws/threads`, so the desktop refetches the board shown every 4 s instead.
+Phones already talk to one computer at a time: they show that computer's.
+
 ## CLI (`alma board`)
 
 ```
