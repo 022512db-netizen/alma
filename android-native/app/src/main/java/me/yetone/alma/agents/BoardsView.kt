@@ -1,0 +1,1245 @@
+// Boards (docs/board.md): the list of boards, a board's four columns, and the
+// sheets that add, edit and set them. A phone shows one column at a time
+// with a switcher; a wide window puts the columns side by side. A card is
+// moved from its long-press menu or by holding and dragging it: onto
+// another column (or its tab, on a phone), or up and down its own.
+
+package me.yetone.alma.agents
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import me.yetone.alma.app.LocalApp
+import me.yetone.alma.design.*
+import me.yetone.alma.networking.AlmaApi
+import me.yetone.alma.support.ErrorText
+import me.yetone.alma.support.Haptics
+import kotlin.math.roundToInt
+
+// MARK: - The list of boards
+
+@Composable
+fun BoardsView() {
+    val app = LocalApp.current ?: return
+    val nav = LocalNav.current
+    val store = app.boards
+    var creating by remember { mutableStateOf(false) }
+    LaunchedEffect(app.api) { store.refresh(app.api) }
+    BoardsList(
+        store.boards, store.supported,
+        refresh = { store.refresh(app.api) },
+        open = { nav?.push(AgentRoute.board(it.id)) },
+        create = { creating = true },
+    )
+    if (creating) {
+        BoardSettingsSheet(
+            board = null, snapshot = app.agents?.snapshot ?: HerdrSnapshot.empty,
+            onDismiss = { creating = false },
+            save = { fields ->
+                val api = app.api ?: throw me.yetone.alma.relay.RelayError.NotConnected()
+                val b = api.createBoard(fields)
+                store.added(b)
+                nav?.push(AgentRoute.board(b.id))
+            },
+        )
+    }
+}
+
+@Composable
+internal fun BoardsList(boards: List<Board>, supported: Boolean?, refresh: () -> Unit, open: (Board) -> Unit, create: () -> Unit) {
+    AgentListPage(
+        title = "Boards",
+        onRefresh = refresh,
+        trailing = { NavCircleButton("plus", "New Board", tint = Theme.accent) { create() } },
+        overlay = {
+            if (supported == true && boards.isEmpty()) {
+                ContentUnavailable("No Boards", "checklist") { BorderedButton("New Board") { create() } }
+            }
+        },
+    ) {
+        if (boards.isNotEmpty()) {
+            item("boards") {
+                IosSection(modifier = Modifier.padding(top = 27.dp)) {
+                    boards.forEachIndexed { i, b ->
+                        key(b.id) {
+                            IosRow(onClick = { open(b) }, separator = i < boards.lastIndex) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Raw(b.name, IosFont.body, Theme.Text.primary, maxLines = 1)
+                                    Raw(countsLine(b.counts), IosFont.footnote, Theme.Text.secondary, maxLines = 1)
+                                }
+                                if (b.counts.needsYou > 0) {
+                                    Spacer(Modifier.width(8.dp))
+                                    NeedsYouBadge(b.counts.needsYou)
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Disclosure()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** "2 in progress · 1 to review · 3 to do", the columns that hold cards. */
+private fun countsLine(c: BoardCounts): String {
+    val parts = buildList {
+        if (c.doing > 0) add(me.yetone.alma.support.L10n.tr("${c.doing} in progress"))
+        if (c.review > 0) add(me.yetone.alma.support.L10n.tr("${c.review} to review"))
+        if (c.todo > 0) add(me.yetone.alma.support.L10n.tr("${c.todo} to do"))
+        if (c.done > 0) add(me.yetone.alma.support.L10n.tr("${c.done} done"))
+    }
+    return if (parts.isEmpty()) me.yetone.alma.support.L10n.tr("No cards") else parts.joinToString(" · ")
+}
+
+// MARK: - A board
+
+/** What a board screen has open. Hoisted so a test can open its sheets. */
+class BoardUi(column: BoardColumn = BoardColumn.Todo) {
+    var column by mutableStateOf(column)
+    /** The card whose sheet is open. */
+    var open by mutableStateOf<String?>(null)
+    /** The card whose long-press menu is open. */
+    var menu by mutableStateOf<String?>(null)
+    var adding by mutableStateOf(false)
+    var settings by mutableStateOf(false)
+    var creating by mutableStateOf(false)
+    var switcher by mutableStateOf(false)
+    var deleting by mutableStateOf<String?>(null)
+    /** Why the last action failed: a title and the computer's words. */
+    var alert by mutableStateOf<Pair<String, String>?>(null)
+}
+
+@Composable
+fun BoardView(boardId: String) {
+    val app = LocalApp.current ?: return
+    val nav = LocalNav.current
+    BoardScreen(
+        app.api, app.boards, boardId, app.agents?.snapshot ?: HerdrSnapshot.empty,
+        openPane = { nav?.push(AgentRoute.pane(it)) },
+        openBoard = { id -> nav?.let { n -> n.set(n.ids.dropLast(1) + AgentRoute.board(id)) } },
+        closed = { nav?.pop() },
+    )
+}
+
+/** A card being held and dragged: where the finger is, in root coordinates,
+ *  and where each drop target and row is. */
+private class BoardDrag {
+    var card by mutableStateOf<BoardCard?>(null)
+    var pointer by mutableStateOf(Offset.Zero)
+    var start = Offset.Zero
+    /** The finger's spot inside the card, so the card hangs where it was held. */
+    var grab = Offset.Zero
+    var width = 0
+    var moved by mutableStateOf(false)
+    var hover by mutableStateOf<BoardColumn?>(null)
+    /** Columns (wide) or their tabs (phone). */
+    val targets = HashMap<BoardColumn, Rect>()
+    /** The phone's list: dropping here keeps the column on screen. */
+    var list: Rect = Rect.Zero
+    val rows = HashMap<String, Rect>()
+
+    fun target(p: Offset, shown: BoardColumn?): BoardColumn? =
+        targets.entries.firstOrNull { it.value.contains(p) }?.key ?: if (shown != null && list.contains(p)) shown else null
+}
+
+@Composable
+internal fun BoardScreen(
+    api: AlmaApi?,
+    store: BoardStore,
+    boardId: String,
+    snapshot: HerdrSnapshot,
+    openPane: (String) -> Unit,
+    openBoard: (String) -> Unit,
+    closed: () -> Unit,
+    ui: BoardUi = remember(boardId) { BoardUi() },
+) {
+    val scope = rememberCoroutineScope()
+    val nav = LocalNav.current
+    val detail = store.details[boardId]
+    var loadError by remember(boardId) { mutableStateOf<String?>(null) }
+    var reload by remember { mutableIntStateOf(0) }
+    LaunchedEffect(boardId, store.revision(boardId), api, reload) {
+        val a = api ?: return@LaunchedEffect
+        try {
+            store.load(a, boardId)
+            loadError = null
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            loadError = ErrorText.of(e, e.toString())
+        }
+    }
+
+    fun fail(title: String, e: Throwable) {
+        Haptics.notify(Haptics.Notify.Error)
+        ui.alert = title to ErrorText.of(e, e.toString())
+        reload++
+    }
+
+    fun landed(r: CardResult) {
+        store.details[boardId]?.let { store.put(boardId, it.replacing(r.card)) }
+        r.error?.let {
+            Haptics.notify(Haptics.Notify.Error)
+            ui.alert = "Couldn't start the card" to it
+        }
+    }
+
+    fun call(failTitle: String, block: suspend (AlmaApi) -> Unit) {
+        val a = api ?: return
+        scope.launch {
+            try {
+                block(a)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                fail(failTitle, e)
+            }
+        }
+    }
+
+    fun move(card: BoardCard, to: BoardColumn, index: Int? = null) {
+        val d = store.details[boardId] ?: return
+        val now = d.cards(card.column).indexOfFirst { it.id == card.id }
+        if (to == card.column && (index == null || index == now)) return
+        Haptics.impact(Haptics.Impact.Light)
+        store.put(boardId, d.moving(card, to, index))
+        call("Couldn't move the card") { a ->
+            landed(a.updateCard(card.id, buildMap<String, Any?> { put("column", to.raw); if (index != null) put("index", index) }))
+        }
+    }
+
+    fun delete(card: BoardCard) {
+        store.details[boardId]?.let { store.put(boardId, it.removing(card.id)) }
+        if (ui.open == card.id) ui.open = null
+        call("Couldn't delete the card") { a -> a.deleteCard(card.id) }
+    }
+
+    fun menuItems(card: BoardCard): List<MenuItem> = buildList {
+        add(MenuItem.Header("Move to"))
+        for (c in BoardColumn.entries) if (c != card.column) add(MenuItem(c.title, columnSymbol(c)) { move(card, c) })
+        add(MenuItem.Divider)
+        card.openPane?.let { pane -> add(MenuItem("Open Chat", "bubble.left") { openPane(pane) }) }
+        add(MenuItem("Edit", "pencil") { ui.open = card.id })
+        add(MenuItem("Delete", "trash", destructive = true) { ui.deleting = card.id })
+    }
+
+    val drag = remember { BoardDrag() }
+    fun drop(card: BoardCard) {
+        val moved = drag.moved
+        val p = drag.pointer
+        val shown = if (drag.list == Rect.Zero) null else ui.column
+        drag.card = null
+        drag.moved = false
+        drag.hover = null
+        if (!moved) {
+            ui.menu = card.id
+            return
+        }
+        val d = store.details[boardId] ?: return
+        val to = drag.target(p, shown) ?: return
+        val inList = drag.targets[to]?.let { r -> drag.list == Rect.Zero || !r.contains(p) } ?: true
+        // Dropped on a phone's tab: the bottom of that column.
+        val index = if (!inList) null else {
+            val others = d.cards(to).filter { it.id != card.id }
+            val seen = others.withIndex().mapNotNull { (i, c) -> drag.rows[c.id]?.takeIf { p.x in it.left..it.right }?.let { i to it } }
+            seen.firstOrNull { it.second.center.y > p.y }?.first ?: seen.lastOrNull()?.let { it.first + 1 } ?: others.size
+        }
+        move(card, to, index)
+    }
+
+    val top = navBarHeight()
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    BoxWithConstraints(Modifier.fillMaxSize().background(Theme.Surface.background).onGloballyPositioned { origin = it.positionInRoot() }) {
+        val wide = maxWidth >= 760.dp
+        val tile: @Composable (BoardCard, Modifier) -> Unit = { card, m ->
+            CardTile(
+                card, m,
+                dimmed = drag.moved && drag.card?.id == card.id,
+                drag = drag,
+                onTap = { ui.open = card.id },
+                onDrop = { drop(card) },
+                menu = ui.menu == card.id,
+                menuItems = { menuItems(card) },
+                dismissMenu = { ui.menu = null },
+                lifted = wide,
+            )
+        }
+        when {
+            detail == null -> Box(Modifier.fillMaxSize().padding(top = top), contentAlignment = Alignment.Center) {
+                val e = loadError
+                if (e != null) ContentUnavailable("Couldn't load the board", "exclamationmark.triangle.fill", e) { BorderedButton("Retry") { reload++ } }
+                else Spinner()
+            }
+            wide -> WideBoard(detail, top, drag, add = { ui.adding = true }, tile = tile)
+            else -> PhoneBoard(detail, top, ui, drag, add = { ui.adding = true }, tile = tile)
+        }
+        // The held card, under the finger.
+        val held = drag.card
+        if (held != null && drag.moved) {
+            val density = LocalDensity.current
+            Box(
+                Modifier
+                    .offset { (drag.pointer - drag.grab - origin).let { IntOffset(it.x.roundToInt(), it.y.roundToInt()) } }
+                    .width(with(density) { drag.width.toDp() })
+                    .graphicsLayer { scaleX = 1.03f; scaleY = 1.03f; rotationZ = -1.2f }
+                    .shadow(14.dp, RoundedCornerShape(CardRadius), ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f)),
+            ) { CardFace(held, Modifier, lifted = true) }
+        }
+        NavBar(
+            title = {
+                Box {
+                    Row(
+                        Modifier.pressable { ui.switcher = true },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Raw(detail?.board?.name ?: store.boards.firstOrNull { it.id == boardId }?.name ?: "", IosFont.headline, Sys.label, maxLines = 1)
+                        Sym("chevron.down", 9.dp, Sys.secondaryLabel)
+                    }
+                    IosMenu(
+                        ui.switcher, { ui.switcher = false },
+                        buildList {
+                            for (b in store.boards) add(MenuItem(b.name, checked = b.id == detail?.board?.id) { if (b.id != detail?.board?.id) openBoard(b.id) })
+                            if (store.boards.isNotEmpty()) add(MenuItem.Divider)
+                            add(MenuItem("New Board", "plus") { ui.creating = true })
+                        },
+                        offset = DpOffset(0.dp, 1.dp),
+                        alignment = Alignment.TopCenter,
+                    )
+                }
+            },
+            leading = {
+                if (nav != null && nav.canPop) NavCircleButton("chevron.left", "Back") { nav.pop() }
+                SidebarBackButton()
+            },
+            trailing = {
+                NavButtonGroup {
+                    NavGroupIcon("plus", enabled = detail != null, contentDescription = "Add Card", tint = Theme.accent) { ui.adding = true }
+                    NavGroupIcon("gearshape", enabled = detail != null, contentDescription = "Board Settings", tint = Theme.accent) { ui.settings = true }
+                }
+            },
+            scrollEdge = Theme.Surface.background,
+        )
+    }
+
+    // Sheets and alerts.
+    val d = detail
+    if (d != null && ui.adding) {
+        AddCardSheet(
+            snapshot,
+            onDismiss = { ui.adding = false },
+            add = { fields ->
+                val a = api ?: throw me.yetone.alma.relay.RelayError.NotConnected()
+                val r = a.addCard(boardId, fields)
+                landed(r)
+                ui.column = r.card.column
+            },
+        )
+    }
+    val openCard = d?.cards?.firstOrNull { it.id == ui.open }
+    if (openCard != null) {
+        CardSheet(
+            openCard, snapshot,
+            onDismiss = { ui.open = null },
+            save = { fields -> call("Couldn't save the card") { a -> landed(a.updateCard(openCard.id, fields)) } },
+            move = { to -> move(openCard, to) },
+            start = { call("Couldn't start the card") { a -> landed(a.runCard(openCard.id)) } },
+            send = { text ->
+                val a = api ?: throw me.yetone.alma.relay.RelayError.NotConnected()
+                landed(a.sendCard(openCard.id, text))
+            },
+            openChat = { pane -> ui.open = null; openPane(pane) },
+            delete = { ui.deleting = openCard.id },
+        )
+    }
+    if (d != null && ui.settings) {
+        BoardSettingsSheet(
+            d.board, snapshot,
+            onDismiss = { ui.settings = false },
+            save = { fields ->
+                val a = api ?: throw me.yetone.alma.relay.RelayError.NotConnected()
+                val b = a.updateBoard(d.board.id, fields)
+                store.details[boardId]?.let { store.put(boardId, it.copy(board = b.copy(counts = it.board.counts))) }
+            },
+            delete = {
+                val a = api ?: throw me.yetone.alma.relay.RelayError.NotConnected()
+                a.deleteBoard(d.board.id)
+                store.forget(d.board.id)
+                closed()
+            },
+        )
+    }
+    if (ui.creating) {
+        BoardSettingsSheet(
+            board = null, snapshot = snapshot,
+            onDismiss = { ui.creating = false },
+            save = { fields ->
+                val a = api ?: throw me.yetone.alma.relay.RelayError.NotConnected()
+                val b = a.createBoard(fields)
+                store.added(b)
+                openBoard(b.id)
+            },
+        )
+    }
+    ui.deleting?.let { id ->
+        val card = d?.cards?.firstOrNull { it.id == id }
+        if (card != null) {
+            IosAlert(
+                "Delete this card?", if (card.chat != null) "Its chat stays open." else null,
+                listOf(
+                    AlertButton("Cancel", AlertButton.Role.Cancel),
+                    AlertButton("Delete", AlertButton.Role.Destructive) { delete(card) },
+                ),
+                onDismiss = { ui.deleting = null },
+            )
+        }
+    }
+    ui.alert?.let { (title, message) ->
+        IosAlert(title, message, listOf(AlertButton("OK")), onDismiss = { ui.alert = null })
+    }
+}
+
+private fun columnSymbol(c: BoardColumn) = when (c) {
+    BoardColumn.Todo -> "circle"
+    BoardColumn.Doing -> "arrow.right"
+    BoardColumn.Review -> "checklist"
+    BoardColumn.Done -> "checkmark.circle"
+}
+
+// MARK: Phone: one column at a time
+
+private val TabsHeight = 48.dp
+
+@Composable
+private fun PhoneBoard(
+    detail: BoardDetail,
+    top: androidx.compose.ui.unit.Dp,
+    ui: BoardUi,
+    drag: BoardDrag,
+    add: () -> Unit,
+    tile: @Composable (BoardCard, Modifier) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val pager = rememberPagerState(initialPage = ui.column.ordinal) { BoardColumn.entries.size }
+    LaunchedEffect(pager.currentPage) { ui.column = BoardColumn.entries[pager.currentPage] }
+    LaunchedEffect(ui.column) { if (pager.currentPage != ui.column.ordinal && !pager.isScrollInProgress) pager.animateScrollToPage(ui.column.ordinal) }
+    DisposableEffect(Unit) { onDispose { drag.targets.clear(); drag.list = Rect.Zero } }
+    Box(Modifier.fillMaxSize()) {
+        HorizontalPager(
+            pager,
+            Modifier.fillMaxSize().onGloballyPositioned { drag.list = it.boundsInRoot() },
+            userScrollEnabled = drag.card == null,
+            beyondViewportPageCount = 1,
+            key = { BoardColumn.entries[it].raw },
+        ) { page ->
+            val column = BoardColumn.entries[page]
+            CardColumn(
+                detail.cards(column), column,
+                PaddingValues(start = 16.dp, end = 16.dp, top = top + TabsHeight + 6.dp, bottom = 24.dp + iosBottomInset),
+                add, tile,
+            )
+        }
+        Box(Modifier.fillMaxWidth().padding(top = top).background(Theme.Surface.background).padding(horizontal = 16.dp, vertical = 6.dp)) {
+            ColumnTabs(ui.column, detail.board.counts, drag) { c ->
+                Haptics.selection()
+                ui.column = c
+                scope.launch { pager.animateScrollToPage(c.ordinal) }
+            }
+        }
+    }
+}
+
+/** The column switcher: a segmented control whose segments carry their
+ *  counts and take a dragged card. */
+@Composable
+private fun ColumnTabs(selected: BoardColumn, counts: BoardCounts, drag: BoardDrag, onSelect: (BoardColumn) -> Unit) {
+    val dark = LocalDark.current
+    var width by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    // Each segment as wide as what it says ("In progress 2" outgrows "Done 1"),
+    // so no label is cut on a phone.
+    val weights = BoardColumn.entries.map { c ->
+        val count = counts[c]
+        me.yetone.alma.support.L10n.tr(c.title).length + 3f +
+            (if (count > 0) "$count".length + 0.6f else 0f) + (if (c == BoardColumn.Doing && counts.needsYou > 0) 1f else 0f)
+    }
+    val total = weights.sum()
+    val inner = with(density) { (width - 4.dp.roundToPx()).coerceAtLeast(0).toDp() }
+    val i = selected.ordinal
+    val x by androidx.compose.animation.core.animateDpAsState(inner * (weights.take(i).sum() / total), Motion.snappy(), label = "tab-x")
+    val w by androidx.compose.animation.core.animateDpAsState(inner * (weights[i] / total), Motion.snappy(), label = "tab-w")
+    Box(
+        Modifier.fillMaxWidth().height(36.dp).clip(CircleShape).background(Sys.tertiaryFill)
+            .onGloballyPositioned { width = it.size.width }.padding(2.dp),
+    ) {
+        Box(
+            Modifier.offset(x = x).width(w).fillMaxHeight()
+                .shadow(if (dark) 0.dp else 3.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.12f))
+                .clip(CircleShape).background(if (dark) Color(0xFF6F717B) else Color.White),
+        )
+        Row(Modifier.fillMaxSize()) {
+            BoardColumn.entries.forEachIndexed { at, c ->
+                val hover = drag.hover == c && drag.moved
+                val fill by animateColorAsState(if (hover) Theme.accent.copy(alpha = 0.28f) else Color.Transparent, tween(120), label = "drop")
+                Row(
+                    Modifier.weight(weights[at]).fillMaxHeight().clip(CircleShape).background(fill)
+                        .onGloballyPositioned { drag.targets[c] = it.boundsInRoot() }
+                        .clickable(remember { MutableInteractionSource() }, null) { if (c != selected) onSelect(c) }
+                        .padding(horizontal = 3.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    T(c.title, IosFont.footnote.copy(fontWeight = if (c == selected) FontWeight.SemiBold else FontWeight.Medium), Sys.label, Modifier.weight(1f, fill = false), maxLines = 1)
+                    val count = counts[c]
+                    if (count > 0) {
+                        Spacer(Modifier.width(4.dp))
+                        Text("$count", color = Sys.secondaryLabel, style = IosFont.footnote.medium, maxLines = 1)
+                    }
+                    if (c == BoardColumn.Doing && counts.needsYou > 0) {
+                        Spacer(Modifier.width(4.dp))
+                        Box(Modifier.size(6.dp).clip(CircleShape).background(Sys.orange))
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: Wide: the columns side by side
+
+@Composable
+private fun WideBoard(
+    detail: BoardDetail,
+    top: androidx.compose.ui.unit.Dp,
+    drag: BoardDrag,
+    add: () -> Unit,
+    tile: @Composable (BoardCard, Modifier) -> Unit,
+) {
+    DisposableEffect(Unit) { onDispose { drag.targets.clear() } }
+    Row(
+        Modifier.fillMaxSize().padding(top = top + 6.dp, start = 12.dp, end = 12.dp, bottom = 12.dp + iosBottomInset),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        for (column in BoardColumn.entries) {
+            val hover = drag.hover == column && drag.moved
+            val fill by animateColorAsState(if (hover) Theme.accent.copy(alpha = 0.16f) else Sys.quaternaryFill, tween(120), label = "column")
+            Column(
+                Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(22.dp)).background(fill)
+                    .onGloballyPositioned { drag.targets[column] = it.boundsInRoot() },
+            ) {
+                Row(Modifier.fillMaxWidth().height(48.dp).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                        T(column.title, IosFont.subheadline.semibold, Theme.Text.primary, Modifier.weight(1f, fill = false), maxLines = 1)
+                        Spacer(Modifier.width(6.dp))
+                        Text("${detail.board.counts[column]}", color = Theme.Text.secondary, style = IosFont.subheadline, maxLines = 1)
+                        if (column == BoardColumn.Doing && detail.board.counts.needsYou > 0) {
+                            Spacer(Modifier.width(8.dp))
+                            NeedsYouBadge(detail.board.counts.needsYou)
+                        }
+                    }
+                    if (column == BoardColumn.Todo) {
+                        Box(Modifier.size(36.dp).pressable { add() }, contentAlignment = Alignment.Center) {
+                            Sym("plus", 15.dp, Theme.accent, contentDescription = "Add Card")
+                        }
+                    }
+                }
+                CardColumn(detail.cards(column), column, PaddingValues(start = 10.dp, end = 10.dp, top = 0.dp, bottom = 12.dp), add, tile, quiet = true)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CardColumn(
+    cards: List<BoardCard>,
+    column: BoardColumn,
+    padding: PaddingValues,
+    add: () -> Unit,
+    tile: @Composable (BoardCard, Modifier) -> Unit,
+    /** Inside a wide column, whose header already says what it is. */
+    quiet: Boolean = false,
+) {
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = padding,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(cards, key = { it.id }) { card -> tile(card, Modifier.animateItem()) }
+        }
+        if (cards.isEmpty() && !quiet) {
+            Column(
+                Modifier.fillMaxSize().padding(padding),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                T(
+                    when (column) {
+                        BoardColumn.Todo -> "Nothing to do"
+                        BoardColumn.Doing -> "Nothing in progress"
+                        BoardColumn.Review -> "Nothing to review"
+                        BoardColumn.Done -> "Nothing done yet"
+                    },
+                    IosFont.subheadline, Theme.Text.secondary,
+                )
+                if (column == BoardColumn.Todo) {
+                    Spacer(Modifier.height(12.dp))
+                    BorderedButton("Add Card") { add() }
+                }
+            }
+        }
+    }
+}
+
+// MARK: A card
+
+private val CardRadius = 16.dp
+
+@Composable
+private fun CardTile(
+    card: BoardCard,
+    modifier: Modifier,
+    dimmed: Boolean,
+    drag: BoardDrag,
+    onTap: () -> Unit,
+    onDrop: () -> Unit,
+    menu: Boolean,
+    menuItems: () -> List<MenuItem>,
+    dismissMenu: () -> Unit,
+    lifted: Boolean,
+) {
+    val current by rememberUpdatedState(card)
+    val drop by rememberUpdatedState(onDrop)
+    val anchor = rememberContextMenuAnchor()
+    val alpha by animateFloatAsState(if (dimmed) 0.35f else 1f, tween(150), label = "held")
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    val slop = with(LocalDensity.current) { 10.dp.toPx() }
+    DisposableEffect(card.id) { onDispose { drag.rows.remove(card.id) } }
+    Box(modifier) {
+        CardFace(
+            card,
+            Modifier
+                .contextMenuAnchor(anchor)
+                .onGloballyPositioned { bounds = it.boundsInRoot(); drag.rows[card.id] = bounds }
+                .graphicsLayer { this.alpha = alpha }
+                .pointerInput(card.id) {
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = { at ->
+                            Haptics.impact(Haptics.Impact.Light)
+                            drag.card = current
+                            drag.grab = at
+                            drag.start = bounds.topLeft + at
+                            drag.pointer = drag.start
+                            drag.width = bounds.width.roundToInt()
+                            drag.moved = false
+                        },
+                        onDrag = { change, amount ->
+                            change.consume()
+                            drag.pointer += amount
+                            if (!drag.moved && (drag.pointer - drag.start).getDistance() > slop) drag.moved = true
+                            if (drag.moved) drag.hover = drag.targets.entries.firstOrNull { it.value.contains(drag.pointer) }?.key
+                        },
+                        onDragEnd = { drop() },
+                        onDragCancel = { drag.card = null; drag.moved = false; drag.hover = null },
+                    )
+                }
+                .pressable(scale = 0.98f, dim = 0.9f) { onTap() },
+            lifted = lifted,
+        )
+    }
+    IosContextMenu(
+        menu, dismissMenu, menuItems(), anchor,
+        inset = 0.dp, previewBackground = Color.Transparent, previewShape = RoundedCornerShape(CardRadius),
+    ) { CardFace(card, Modifier.fillMaxSize(), lifted = lifted) }
+}
+
+@Composable
+private fun cardFill(lifted: Boolean): Color =
+    if (lifted && !LocalDark.current) Color.White else Theme.Surface.card
+
+/** What a card shows: its title, the needs-you badge, its chat's state and
+ *  turn, the reply it stopped on (Review), its task (not started), and the
+ *  error that sent it back. */
+@Composable
+private fun CardFace(card: BoardCard, modifier: Modifier, lifted: Boolean) {
+    val dark = LocalDark.current
+    Column(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(CardRadius)).background(cardFill(lifted))
+            .then(if (lifted && !dark) Modifier.border(0.5.dp, Sys.separator, RoundedCornerShape(CardRadius)) else Modifier)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Raw(card.title.ifBlank { "Untitled" }, IosFont.callout.medium, Theme.Text.primary, maxLines = 3)
+        val chat = card.chat
+        if (chat != null) ChatLine(chat, card.needsYou) else if (card.needsYou) NeedsYouBadge(null)
+        val preview = when {
+            card.column == BoardColumn.Review && card.lastReply != null -> card.lastReply
+            chat == null && card.body.isNotBlank() -> card.body
+            else -> null
+        }
+        if (preview != null) Raw(preview.trim(), IosFont.subheadline, Theme.Text.secondary, maxLines = 3)
+        card.error?.let { e ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Sym("exclamationmark.triangle.fill", 12.dp, Sys.red, Modifier.padding(top = 3.dp))
+                Raw(e, IosFont.footnote, Sys.red, maxLines = 3)
+            }
+        }
+    }
+}
+
+/** The chat's live state, then its current turn's title. */
+@Composable
+private fun ChatLine(chat: BoardChat, needsYou: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        AgentGlyph(chat.agent?.raw, Theme.Text.secondary, 12.dp)
+        // Waiting on the user: the orange badge stands in for the dot.
+        if (needsYou) NeedsYouBadge(null) else ChatStatusMark(chat.status)
+        val label = chatLabel(chat.status, needsYou)
+        if (label != null) T(label, IosFont.footnote.medium, chatColor(chat.status), maxLines = 1)
+        chat.title?.let { t ->
+            if (label != null) T("·", IosFont.footnote, Theme.Text.tertiary)
+            Raw(t, IosFont.footnote, Theme.Text.secondary, Modifier.weight(1f, fill = false), maxLines = 1)
+        }
+    }
+}
+
+private fun chatLabel(s: BoardChatStatus, needsYou: Boolean): String? = when (s) {
+    BoardChatStatus.Working -> "Working"
+    // The badge already says it.
+    BoardChatStatus.Blocked -> if (needsYou) null else "Waiting on you"
+    BoardChatStatus.Done, BoardChatStatus.Idle -> "Stopped"
+    BoardChatStatus.Gone -> "Chat closed"
+    BoardChatStatus.Unknown -> null
+}
+
+@Composable
+private fun chatColor(s: BoardChatStatus): Color = when (s) {
+    BoardChatStatus.Blocked -> Sys.orange
+    BoardChatStatus.Gone -> Theme.Text.tertiary
+    else -> Theme.Text.secondary
+}
+
+@Composable
+private fun ChatStatusMark(s: BoardChatStatus) {
+    when (s) {
+        BoardChatStatus.Working -> AgentWorkingIndicator(13.dp)
+        BoardChatStatus.Blocked -> AgentStatusDot(AgentStatus.Blocked)
+        BoardChatStatus.Done, BoardChatStatus.Idle -> AgentStatusDot(AgentStatus.Done)
+        BoardChatStatus.Gone -> Box(Modifier.size(7.dp).border(1.dp, Theme.Text.tertiary, CircleShape))
+        BoardChatStatus.Unknown -> {}
+    }
+}
+
+/** Orange, filled: a chat on the board waits on the user. */
+@Composable
+private fun NeedsYouBadge(count: Int?) {
+    Row(
+        Modifier.clip(CircleShape).background(Sys.orange).padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Sym("hand.raised.fill", 10.dp, Color.White)
+        T(if (count == null) "Needs you" else "$count", IosFont.caption.semibold, Color.White, maxLines = 1)
+    }
+}
+
+/** User text, drawn as is: never looked up in the UI language's table. */
+@Composable
+private fun Raw(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) =
+    Text(text, modifier, color = color, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+
+// MARK: - Sheets
+
+/** The card sheet: edit its title and task, see its chat, and act on it —
+ *  start it, open its chat, send it back with a note, accept it. */
+@Composable
+private fun CardSheet(
+    card: BoardCard,
+    snapshot: HerdrSnapshot,
+    onDismiss: () -> Unit,
+    save: (Map<String, Any?>) -> Unit,
+    move: (BoardColumn) -> Unit,
+    start: () -> Unit,
+    send: suspend (String) -> Unit,
+    openChat: (String) -> Unit,
+    delete: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var title by remember(card.id) { mutableStateOf(card.title) }
+    var body by remember(card.id) { mutableStateOf(card.body) }
+    var workspace by remember(card.id) { mutableStateOf(card.workspace ?: "") }
+    var cwd by remember(card.id) { mutableStateOf(card.cwd ?: "") }
+    var agent by remember(card.id) { mutableStateOf(card.agent) }
+    var advanced by remember(card.id) { mutableStateOf(false) }
+    var note by remember(card.id) { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
+    var sendError by remember { mutableStateOf<String?>(null) }
+
+    fun changes(): Map<String, Any?> = buildMap<String, Any?> {
+        if (title.trim() != card.title && title.isNotBlank()) put("title", title.trim())
+        if (body != card.body) put("body", body)
+        if (workspace.trim() != (card.workspace ?: "")) put("workspace", workspace.trim().ifEmpty { null })
+        if (cwd.trim() != (card.cwd ?: "")) put("cwd", cwd.trim().ifEmpty { null })
+        if (agent != card.agent) put("agent", agent?.raw)
+    }
+
+    fun close() {
+        changes().takeIf { it.isNotEmpty() }?.let(save)
+        onDismiss()
+    }
+
+    IosSheet({ close() }, rememberModalBottomSheetState(skipPartiallyExpanded = false), twoDetents = true, background = Theme.Surface.grouped) {
+        NavBar(
+            title = { NavTitle(card.column.title) },
+            trailing = { NavTextButton("Done", weight = FontWeight.SemiBold) { close() } },
+        )
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 8.dp).iosBottomSafeArea().imePadding()) {
+            IosSection {
+                IosRow { FormField(title, { title = it }, "Title") }
+                IosRow(separator = false) { FormArea(body, { body = it }, "What should the agent do?", minHeight = 88.dp) }
+            }
+            val chat = card.chat
+            if (chat != null) {
+                IosSection(header = "Chat") {
+                    IosRow(separator = chat.title != null || card.openPane != null) {
+                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ChatStatusMark(chat.status)
+                            T(
+                                chatLabel(chat.status, false) ?: "Unknown", IosFont.body,
+                                if (chat.status == BoardChatStatus.Blocked) Sys.orange else Theme.Text.primary, maxLines = 1,
+                            )
+                        }
+                        chat.agent?.let { a ->
+                            AgentGlyph(a.raw, Theme.Text.secondary, 14.dp)
+                            Spacer(Modifier.width(6.dp))
+                            T(a.title, IosFont.body, Theme.Text.secondary, maxLines = 1)
+                        }
+                    }
+                    chat.title?.let { t ->
+                        IosRow(separator = card.openPane != null) { Raw(t, IosFont.body, Theme.Text.secondary, Modifier.weight(1f), maxLines = 3) }
+                    }
+                    card.openPane?.let { pane ->
+                        IosRow(onClick = { openChat(pane) }, separator = false) {
+                            ActionLabel("Open Chat", "bubble.left", Theme.accent)
+                            Disclosure()
+                        }
+                    }
+                }
+            }
+            card.lastReply?.let { reply ->
+                IosSection(header = "Last Reply") {
+                    IosRow(separator = false) {
+                        SelectionContainer(Modifier.weight(1f)) { Text(reply, color = Theme.Text.primary, style = IosFont.subheadline) }
+                    }
+                }
+            }
+            card.error?.let { e ->
+                IosSection {
+                    IosRow(separator = false) {
+                        Sym("exclamationmark.triangle.fill", IosFont.body, Sys.red)
+                        Spacer(Modifier.width(8.dp))
+                        Raw(e, IosFont.body, Sys.red, Modifier.weight(1f))
+                    }
+                }
+            }
+            // What can happen next, by column.
+            val canStart = card.column != BoardColumn.Done && (card.chat == null || card.chat.status == BoardChatStatus.Gone)
+            if (card.column == BoardColumn.Review) {
+                IosSection {
+                    IosRow { FormArea(note, { note = it }, "Not yet: what's still missing?", minHeight = 44.dp) }
+                    IosRow(
+                        onClick = if (note.isBlank() || sending) null else ({
+                            sending = true
+                            sendError = null
+                            scope.launch {
+                                try {
+                                    send(note.trim())
+                                    note = ""
+                                    Haptics.notify(Haptics.Notify.Success)
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (e: Throwable) {
+                                    Haptics.notify(Haptics.Notify.Error)
+                                    sendError = ErrorText.of(e, e.toString())
+                                } finally {
+                                    sending = false
+                                }
+                            }
+                        }),
+                        separator = sendError != null,
+                    ) {
+                        ActionLabel("Send Back", "arrow.uturn.backward", if (note.isBlank()) Sys.tertiaryLabel else Theme.accent)
+                        if (sending) Spinner(16.dp)
+                    }
+                    sendError?.let { e -> IosRow(separator = false) { Raw(e, IosFont.footnote, Sys.red, Modifier.weight(1f)) } }
+                }
+                IosSection {
+                    IosRow(onClick = { move(BoardColumn.Done); close() }, separator = false) {
+                        ActionLabel("Accept", "checkmark.circle", Color(0xFF10B981))
+                    }
+                }
+            }
+            IosSection {
+                if (canStart) {
+                    IosRow(onClick = { start() }) { ActionLabel("Start", "arrow.right", Theme.accent) }
+                }
+                var picker by remember { mutableStateOf(false) }
+                Box {
+                    IosRow(onClick = { picker = true }, separator = false) {
+                        T("Column", IosFont.body, Theme.Text.primary, Modifier.weight(1f))
+                        T(card.column.title, IosFont.body, Sys.secondaryLabel, maxLines = 1)
+                        Spacer(Modifier.width(6.dp))
+                        Sym("chevron.up.chevron.down", IosFont.footnote, Sys.secondaryLabel)
+                    }
+                    IosMenu(
+                        picker, { picker = false },
+                        BoardColumn.entries.map { c -> MenuItem(c.title, columnSymbol(c), checked = c == card.column) { if (c != card.column) move(c) } },
+                        offset = DpOffset((-12).dp, 48.dp),
+                        alignment = Alignment.TopEnd,
+                    )
+                }
+            }
+            AdvancedSection(advanced, { advanced = !advanced }) {
+                PlaceRows(workspace, { workspace = it }, cwd, { cwd = it }, snapshot)
+                AgentPicker(agent, { agent = it }, last = true)
+            }
+            IosSection {
+                IosRow(onClick = delete, separator = false) { ActionLabel("Delete Card", "trash", Theme.Text.destructive) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.ActionLabel(title: String, symbol: String, tint: Color) {
+    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Sym(symbol, IosFont.body, tint)
+        T(title, IosFont.body, tint, maxLines = 1)
+    }
+}
+
+/** A new card: its title and task; where and with what it runs fold under
+ *  Advanced (the board's own place and agent, unless set here). */
+@Composable
+private fun AddCardSheet(snapshot: HerdrSnapshot, onDismiss: () -> Unit, add: suspend (Map<String, Any?>) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var title by remember { mutableStateOf("") }
+    var body by remember { mutableStateOf("") }
+    var workspace by remember { mutableStateOf("") }
+    var cwd by remember { mutableStateOf("") }
+    var agent by remember { mutableStateOf<AgentKind?>(null) }
+    var advanced by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+
+    fun submit() {
+        if (title.isBlank() || adding) return
+        adding = true
+        error = null
+        scope.launch {
+            try {
+                add(
+                    buildMap<String, Any?> {
+                        put("title", title.trim())
+                        if (body.isNotBlank()) put("body", body.trim())
+                        workspace.trim().takeIf { it.isNotEmpty() }?.let { put("workspace", it) }
+                        cwd.trim().takeIf { it.isNotEmpty() }?.let { put("cwd", it) }
+                        agent?.let { put("agent", it.raw) }
+                    },
+                )
+                Haptics.notify(Haptics.Notify.Success)
+                onDismiss()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Haptics.notify(Haptics.Notify.Error)
+                error = ErrorText.of(e, e.toString())
+            } finally {
+                adding = false
+            }
+        }
+    }
+
+    IosSheet({ if (!adding) onDismiss() }, rememberModalBottomSheetState(skipPartiallyExpanded = false), twoDetents = true, background = Theme.Surface.grouped) {
+        NavBar(
+            title = { NavTitle("New Card") },
+            leading = { NavTextButton("Cancel", enabled = !adding) { onDismiss() } },
+            trailing = {
+                if (adding) Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { Spinner() }
+                else NavTextButton("Add", enabled = title.isNotBlank(), weight = FontWeight.SemiBold) { submit() }
+            },
+        )
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 8.dp).iosBottomSafeArea().imePadding()) {
+            IosSection {
+                IosRow { FormField(title, { title = it }, "Title", Modifier.focusRequester(focus), ImeAction.Next) }
+                IosRow(separator = false) { FormArea(body, { body = it }, "What should the agent do?", minHeight = 110.dp) }
+            }
+            AdvancedSection(advanced, { advanced = !advanced }) {
+                PlaceRows(workspace, { workspace = it }, cwd, { cwd = it }, snapshot)
+                AgentPicker(agent, { agent = it }, last = true)
+            }
+            error?.let { e -> IosSection { IosRow(separator = false) { Raw(e, IosFont.body, Theme.Text.destructive, Modifier.weight(1f)) } } }
+        }
+    }
+}
+
+/** A board's settings, or a new board ([board] null): its name and where
+ *  its chats open; the agent, auto-run and the personal agent fold under
+ *  Advanced. */
+@Composable
+internal fun BoardSettingsSheet(
+    board: Board?,
+    snapshot: HerdrSnapshot,
+    onDismiss: () -> Unit,
+    save: suspend (Map<String, Any?>) -> Unit,
+    delete: (suspend () -> Unit)? = null,
+    advancedOpen: Boolean = false,
+) {
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf(board?.name ?: "") }
+    var workspace by remember { mutableStateOf(board?.workspace ?: "") }
+    var cwd by remember { mutableStateOf(board?.cwd ?: "") }
+    var agent by remember { mutableStateOf(board?.agent) }
+    // Auto-run is a switch: on keeps the board's own count (5 unless it had
+    // another), off is 0. A new board starts on, as the computer makes it.
+    var autoRun by remember { mutableStateOf(board == null || board.parallel > 0) }
+    var follow by remember { mutableStateOf(board?.follow ?: false) }
+    var advanced by remember { mutableStateOf(advancedOpen) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (board == null) runCatching { focus.requestFocus() } }
+
+    fun work(block: suspend () -> Unit) {
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                block()
+                Haptics.notify(Haptics.Notify.Success)
+                onDismiss()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Haptics.notify(Haptics.Notify.Error)
+                error = ErrorText.of(e, e.toString())
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun submit() {
+        if (name.isBlank() || busy) return
+        val fields = buildMap<String, Any?> {
+            put("name", name.trim())
+            put("workspace", workspace.trim().ifEmpty { null })
+            put("cwd", cwd.trim().ifEmpty { null })
+            put("agent", agent?.raw)
+            put("parallel", if (!autoRun) 0 else board?.parallel?.takeIf { it > 0 } ?: AutoRunCount)
+            put("follow", follow)
+        }
+        work { save(if (board == null) fields.filterValues { it != null } else fields) }
+    }
+
+    IosSheet({ if (!busy) onDismiss() }, rememberModalBottomSheetState(skipPartiallyExpanded = false), twoDetents = true, background = Theme.Surface.grouped) {
+        NavBar(
+            title = { NavTitle(if (board == null) "New Board" else "Board Settings") },
+            leading = { NavTextButton("Cancel", enabled = !busy) { onDismiss() } },
+            trailing = {
+                if (busy) Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { Spinner() }
+                else NavTextButton(if (board == null) "Create" else "Save", enabled = name.isNotBlank(), weight = FontWeight.SemiBold) { submit() }
+            },
+        )
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 8.dp).iosBottomSafeArea().imePadding()) {
+            IosSection {
+                IosRow(separator = false) { FormField(name, { name = it }, "Name", Modifier.focusRequester(focus), ImeAction.Done) }
+            }
+            IosSection {
+                PlaceRows(workspace, { workspace = it }, cwd, { cwd = it }, snapshot, last = true)
+            }
+            AdvancedSection(advanced, { advanced = !advanced }) {
+                AgentPicker(agent, { agent = it })
+                IosRow {
+                    T("Auto-run To do", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 2)
+                    Spacer(Modifier.width(10.dp))
+                    IosToggle(autoRun, { autoRun = it })
+                }
+                IosRow(separator = false) {
+                    T("Personal agent follows", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 2)
+                    Spacer(Modifier.width(10.dp))
+                    IosToggle(follow, { follow = it })
+                }
+            }
+            error?.let { e -> IosSection { IosRow(separator = false) { Raw(e, IosFont.body, Theme.Text.destructive, Modifier.weight(1f)) } } }
+            if (board != null && delete != null) {
+                IosSection {
+                    IosRow(onClick = { confirmDelete = true }, separator = false) { ActionLabel("Delete Board", "trash", Theme.Text.destructive) }
+                }
+            }
+        }
+    }
+    if (confirmDelete && delete != null) {
+        IosAlert(
+            "Delete this board?", "Its cards go too. Their chats stay open.",
+            listOf(
+                AlertButton("Cancel", AlertButton.Role.Cancel),
+                AlertButton("Delete", AlertButton.Role.Destructive) { work { delete() } },
+            ),
+            onDismiss = { confirmDelete = false },
+        )
+    }
+}
+
+/** How many cards auto-run keeps in progress when it is switched on: the
+ *  computer's own default for a new board. */
+private const val AutoRunCount = 5
+
+/** A collapsed "Advanced" row that opens onto the rarely changed fields. */
+@Composable
+private fun AdvancedSection(open: Boolean, toggle: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val turn by animateFloatAsState(if (open) 90f else 0f, tween(200, easing = Motion.move), label = "chevron")
+    IosSection {
+        IosRow(onClick = toggle, separator = open) {
+            T("Advanced", IosFont.body, Theme.Text.primary, Modifier.weight(1f))
+            Sym("chevron.right", IosFont.footnote.semibold, Sys.tertiaryLabel, Modifier.graphicsLayer { rotationZ = turn })
+        }
+        AnimatedVisibility(
+            open,
+            enter = expandVertically(tween(220, easing = Motion.enter)) + fadeIn(tween(180)),
+            exit = shrinkVertically(tween(160, easing = Motion.enter)) + fadeOut(tween(100)),
+        ) { Column { content() } }
+    }
+}
+
+/** Where chats open: a herdr workspace (picked from the computer's) and a
+ *  folder. Either may be left empty. */
+@Composable
+private fun PlaceRows(
+    workspace: String,
+    onWorkspace: (String) -> Unit,
+    cwd: String,
+    onCwd: (String) -> Unit,
+    snapshot: HerdrSnapshot,
+    last: Boolean = false,
+) {
+    var picker by remember { mutableStateOf(false) }
+    Box {
+        IosRow(onClick = { picker = true }) {
+            T("Workspace", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+            if (workspace.isEmpty()) T("Default", IosFont.body, Sys.secondaryLabel, maxLines = 1)
+            else Raw(snapshot.workspaces.firstOrNull { it.id == workspace }?.label ?: workspace, IosFont.body, Sys.secondaryLabel, maxLines = 1)
+            Spacer(Modifier.width(6.dp))
+            Sym("chevron.up.chevron.down", IosFont.footnote, Sys.secondaryLabel)
+        }
+        IosMenu(
+            picker, { picker = false },
+            buildList {
+                add(MenuItem("Default", checked = workspace.isEmpty()) { onWorkspace("") })
+                val labels = snapshot.workspaces.map { it.label }
+                for (l in labels) add(MenuItem(l, checked = workspace == l) { onWorkspace(l) })
+                if (workspace.isNotEmpty() && workspace !in labels && snapshot.workspaces.none { it.id == workspace }) add(MenuItem(workspace, checked = true) {})
+            },
+            offset = DpOffset((-12).dp, 48.dp),
+            alignment = Alignment.TopEnd,
+        )
+    }
+    IosRow(separator = !last) {
+        T("Folder", IosFont.body, Theme.Text.primary)
+        Spacer(Modifier.width(16.dp))
+        FormField(cwd, onCwd, "~/code/app", monospaced = true)
+    }
+}
+
+@Composable
+private fun AgentPicker(agent: AgentKind?, onChange: (AgentKind?) -> Unit, last: Boolean = false) {
+    var picker by remember { mutableStateOf(false) }
+    Box {
+        IosRow(onClick = { picker = true }, separator = !last) {
+            T("Agent", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+            T(agent?.title ?: "Default", IosFont.body, Sys.secondaryLabel, maxLines = 1)
+            Spacer(Modifier.width(6.dp))
+            Sym("chevron.up.chevron.down", IosFont.footnote, Sys.secondaryLabel)
+        }
+        IosMenu(
+            picker, { picker = false },
+            listOf(MenuItem("Default", checked = agent == null) { onChange(null) }) +
+                BoardAgents.map { k -> MenuItem(k.title, checked = agent == k, icon = { AgentMenuMark(k) }) { onChange(k) } },
+            offset = DpOffset((-12).dp, 48.dp),
+            alignment = Alignment.TopEnd,
+        )
+    }
+}
+
+/** A `TextField(axis: .vertical)`: grows with its text, a grey prompt. */
+@Composable
+private fun RowScope.FormArea(value: String, onChange: (String) -> Unit, prompt: String, minHeight: androidx.compose.ui.unit.Dp) {
+    val style = IosFont.body.copy(color = Theme.Text.primary)
+    BasicTextField(
+        value, onChange, Modifier.weight(1f).heightIn(min = minHeight),
+        textStyle = style,
+        cursorBrush = SolidColor(Theme.accent),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        decorationBox = { inner ->
+            Box {
+                if (value.isEmpty()) T(prompt, style, Sys.tertiaryLabel)
+                inner()
+            }
+        },
+    )
+}

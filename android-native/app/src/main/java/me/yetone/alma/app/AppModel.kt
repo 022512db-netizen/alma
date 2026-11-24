@@ -108,6 +108,8 @@ class AppModel {
     var generatingIds by mutableStateOf<Set<String>>(emptySet()); private set
     /** The personal agent's background runs, for the session chips on screen. */
     val personalRuns = me.yetone.alma.personal.PersonalRunStore(scope)
+    /** The computer's boards (docs/board.md). */
+    val boards = me.yetone.alma.agents.BoardStore(scope)
     var threadsLoaded by mutableStateOf(false); private set
     var workspaces by mutableStateOf<List<Workspace>>(emptyList()); private set
     /** The GTD layout's labels (GET /api/thread-labels). */
@@ -330,6 +332,7 @@ class AppModel {
         generatingIds = emptySet()
         newReplies.reset()
         personalRuns.reset()
+        boards.reset()
         requestedThreadId = null
         requestedPush = false
         composerIntent = null
@@ -865,6 +868,7 @@ class AppModel {
                 scope.launch { if (threadsLoaded) refreshThreads() else bootstrap() }
                 // Runs may have moved on while the link was down.
                 personalRuns.changed(api)
+                boards.refresh(api)
             }
             "sync_disconnected" -> {
                 Log.app.info("sync_disconnected")
@@ -920,6 +924,8 @@ class AppModel {
             }
             // A run started, moved on, finished or is waiting: the chips refetch.
             "personal_state_changed" -> personalRuns.changed(api)
+            // A card moved, a chat it follows changed, a board was added: refetch.
+            "board_changed" -> boards.changed(e.data["boardId"]?.string, api)
             "workspace_created", "workspace_updated", "workspace_deleted" -> scope.launch { refreshWorkspaces() }
         }
         e.threadId?.let { threadModels[it]?.handle(e) }

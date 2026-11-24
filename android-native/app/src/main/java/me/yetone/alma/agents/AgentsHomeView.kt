@@ -138,6 +138,8 @@ fun AgentsHomeView(workspaceID: String? = null) {
 
     val agents = app.agents
     val snapshot = agents?.snapshot ?: HerdrSnapshot.empty
+    // Whether this computer has boards, for the More menu.
+    LaunchedEffect(app.api) { if (app.boards.supported != true) app.boards.refresh(app.api) }
 
     /** The chosen workspace while it still exists. */
     fun current(s: HerdrSnapshot): HerdrWorkspace? = s.workspaces.firstOrNull { it.id == (workspaceID ?: selected) }
@@ -350,11 +352,15 @@ fun AgentsHomeView(workspaceID: String? = null) {
                     IosMenu(
                         moreMenu, { moreMenu = false },
                         buildList {
+                            val boardsShown = workspaceID == null && app.boards.supported == true
                             if (workspaceID == null && snapshot.workspaces.isNotEmpty()) {
                                 add(MenuItem("All Spaces · ${snapshot.workspaces.size}", "square.stack") { nav?.push(AgentRoute.SPACES) })
                                 add(MenuItem("All Agents · ${snapshot.panes.count { it.agent != null }}", "sparkle") { nav?.push(AgentRoute.ALL_AGENTS) })
-                                add(MenuItem.Divider)
                             }
+                            // Only a computer whose server has boards (an
+                            // older desktop answers GET /api/boards with 404).
+                            if (boardsShown) add(MenuItem("Boards", "checklist") { nav?.push(AgentRoute.BOARDS) })
+                            if (workspaceID == null && (snapshot.workspaces.isNotEmpty() || boardsShown)) add(MenuItem.Divider)
                             add(
                                 MenuItem(
                                     "New Workspace", "folder.badge.plus",
@@ -1206,7 +1212,7 @@ private fun StartingRow() {
 
 /** Folders the Mac's panes are in, most used first: where a new
  *  workspace most likely belongs. */
-private fun folders(snapshot: HerdrSnapshot): List<String> {
+internal fun folders(snapshot: HerdrSnapshot): List<String> {
     val counts = HashMap<String, Int>()
     for (pane in snapshot.panes) {
         val cwd = pane.cwd
@@ -1215,7 +1221,7 @@ private fun folders(snapshot: HerdrSnapshot): List<String> {
     return counts.entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).map { it.key }
 }
 
-private val homePrefix = Regex("^/Users/[^/]+")
+internal val homePrefix = Regex("^/Users/[^/]+")
 
 /** A new herdr workspace: a name, a folder on the Mac, and whether Claude
  *  starts in it right away. */
@@ -1335,7 +1341,7 @@ private fun NewWorkspaceSheet(
 
 /** A `Form` text field: the row's whole width, a grey prompt. */
 @Composable
-private fun RowScope.FormField(
+internal fun RowScope.FormField(
     value: String,
     onChange: (String) -> Unit,
     prompt: String,

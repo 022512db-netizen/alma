@@ -1,0 +1,305 @@
+// Boards: herdr chats scheduled from a kanban (docs/board.md). The computer
+// moves and starts the cards; the phone shows them, edits them and asks for
+// moves. Models, the REST calls and the store the screens read.
+
+package me.yetone.alma.agents
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import me.yetone.alma.networking.AlmaApi
+import me.yetone.alma.networking.ApiError
+import me.yetone.alma.networking.HttpResponse
+import me.yetone.alma.support.Iso
+import me.yetone.alma.support.JsonValue
+import java.net.URLEncoder
+import java.time.Instant
+
+enum class BoardColumn(val raw: String, val title: String) {
+    Todo("todo", "To do"), Doing("doing", "In progress"), Review("review", "Review"), Done("done", "Done");
+
+    companion object {
+        fun of(raw: String?): BoardColumn = entries.firstOrNull { it.raw == raw } ?: Todo
+    }
+}
+
+data class BoardCounts(val todo: Int = 0, val doing: Int = 0, val review: Int = 0, val done: Int = 0, val needsYou: Int = 0) {
+    operator fun get(c: BoardColumn): Int = when (c) {
+        BoardColumn.Todo -> todo
+        BoardColumn.Doing -> doing
+        BoardColumn.Review -> review
+        BoardColumn.Done -> done
+    }
+
+    companion object {
+        fun from(j: JsonValue?): BoardCounts = BoardCounts(
+            j?.get("todo")?.int ?: 0, j?.get("doing")?.int ?: 0, j?.get("review")?.int ?: 0,
+            j?.get("done")?.int ?: 0, j?.get("needsYou")?.int ?: 0,
+        )
+
+        fun of(cards: List<BoardCard>) = BoardCounts(
+            cards.count { it.column == BoardColumn.Todo }, cards.count { it.column == BoardColumn.Doing },
+            cards.count { it.column == BoardColumn.Review }, cards.count { it.column == BoardColumn.Done },
+            cards.count { it.needsYou },
+        )
+    }
+}
+
+/** The agents a board can start. Absent = the user's coding agent setting. */
+val BoardAgents = listOf(AgentKind.Claude, AgentKind.Codex, AgentKind.Pi)
+
+data class Board(
+    val id: String,
+    val name: String,
+    val workspace: String? = null,
+    val cwd: String? = null,
+    val agent: AgentKind? = null,
+    val parallel: Int = 0,
+    val follow: Boolean = false,
+    val counts: BoardCounts = BoardCounts(),
+    val updatedAt: Instant? = null,
+) {
+    companion object {
+        fun from(j: JsonValue?): Board? {
+            val id = j?.get("id")?.string ?: return null
+            return Board(
+                id, j["name"]?.string ?: id,
+                j["workspace"]?.string?.takeIf { it.isNotBlank() }, j["cwd"]?.string?.takeIf { it.isNotBlank() },
+                AgentKind.of(j["agent"]?.string), j["parallel"]?.int ?: 0, j["follow"]?.bool ?: false,
+                BoardCounts.from(j["counts"]), Iso.parse(j["updatedAt"]?.string),
+            )
+        }
+    }
+}
+
+/** herdr's live status of a card's pane, or Gone once the pane is closed. */
+enum class BoardChatStatus(val raw: String) {
+    Working("working"), Blocked("blocked"), Done("done"), Idle("idle"), Unknown("unknown"), Gone("gone");
+
+    companion object {
+        fun of(raw: String?): BoardChatStatus = entries.firstOrNull { it.raw == raw } ?: Unknown
+    }
+}
+
+data class BoardChat(
+    val paneId: String,
+    val workspaceId: String?,
+    val workspace: String?,
+    val agent: AgentKind?,
+    val status: BoardChatStatus,
+    val title: String?,
+) {
+    companion object {
+        fun from(j: JsonValue?): BoardChat? {
+            val pane = j?.get("paneId")?.string ?: return null
+            return BoardChat(
+                pane, j["workspaceId"]?.string, j["workspace"]?.string, AgentKind.of(j["agent"]?.string),
+                BoardChatStatus.of(j["status"]?.string), j["title"]?.string?.trim()?.takeIf { it.isNotEmpty() },
+            )
+        }
+    }
+}
+
+data class BoardCard(
+    val id: String,
+    val boardId: String,
+    val title: String,
+    val body: String = "",
+    val column: BoardColumn = BoardColumn.Todo,
+    val order: Double = 0.0,
+    val workspace: String? = null,
+    val cwd: String? = null,
+    val agent: AgentKind? = null,
+    val chat: BoardChat? = null,
+    val needsYou: Boolean = false,
+    val lastReply: String? = null,
+    val error: String? = null,
+    val updatedAt: Instant? = null,
+) {
+    /** The pane to open, unless it was closed. */
+    val openPane: String? get() = chat?.takeIf { it.status != BoardChatStatus.Gone }?.paneId
+
+    companion object {
+        fun from(j: JsonValue?): BoardCard? {
+            val id = j?.get("id")?.string ?: return null
+            return BoardCard(
+                id, j["boardId"]?.string ?: "", j["title"]?.string ?: "", j["body"]?.string ?: "",
+                BoardColumn.of(j["column"]?.string), j["order"]?.double ?: 0.0,
+                j["workspace"]?.string?.takeIf { it.isNotBlank() }, j["cwd"]?.string?.takeIf { it.isNotBlank() },
+                AgentKind.of(j["agent"]?.string), BoardChat.from(j["chat"]), j["needsYou"]?.bool ?: false,
+                j["lastReply"]?.string?.trim()?.takeIf { it.isNotEmpty() }, j["error"]?.string?.takeIf { it.isNotBlank() },
+                Iso.parse(j["updatedAt"]?.string),
+            )
+        }
+    }
+}
+
+data class BoardDetail(val board: Board, val cards: List<BoardCard>) {
+    fun cards(c: BoardColumn): List<BoardCard> = cards.filter { it.column == c }.sortedBy { it.order }
+
+    /** [card] put in its column at [index] (null: the bottom), as the
+     *  computer will once it answers. */
+    fun moving(card: BoardCard, to: BoardColumn, index: Int? = null): BoardDetail {
+        val others = cards(to).filter { it.id != card.id }
+        val at = (index ?: others.size).coerceIn(0, others.size)
+        val placed = others.toMutableList().apply { add(at, card.copy(column = to)) }
+            .mapIndexed { i, c -> c.copy(order = i.toDouble()) }
+        val rest = cards.filter { it.column != to && it.id != card.id }
+        val all = rest + placed
+        return copy(cards = all, board = board.copy(counts = BoardCounts.of(all)))
+    }
+
+    fun replacing(card: BoardCard): BoardDetail {
+        val all = if (cards.any { it.id == card.id }) cards.map { if (it.id == card.id) card else it } else cards + card
+        return copy(cards = all, board = board.copy(counts = BoardCounts.of(all)))
+    }
+
+    fun removing(id: String): BoardDetail {
+        val all = cards.filter { it.id != id }
+        return copy(cards = all, board = board.copy(counts = BoardCounts.of(all)))
+    }
+}
+
+/** A card the computer saved, and why it could not start it, if it couldn't
+ *  (the card is back in To do then). */
+data class CardResult(val card: BoardCard, val error: String?)
+
+// MARK: - REST
+
+private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+
+/** The board routes answer `{ error: { code, message } }`, sometimes with a
+ *  200 (herdr refused), which `check` would take for success. */
+private fun boardCheck(r: HttpResponse): JsonValue {
+    val j = r.json
+    val err = j?.get("error")
+    val message = err?.get("message")?.string ?: err?.string
+    if (!r.isOK) throw ApiError(r.status, message ?: "HTTP ${r.status}")
+    if (j == null) throw ApiError(r.status, "HTTP ${r.status}")
+    if (message != null && j["card"] == null && j["board"] == null) throw ApiError(r.status, message)
+    return j
+}
+
+private fun cardResult(j: JsonValue): CardResult {
+    val card = BoardCard.from(j["card"]) ?: throw ApiError(200, "No card in the answer")
+    val err = j["error"]
+    return CardResult(card, err?.get("message")?.string ?: err?.string)
+}
+
+private suspend fun AlmaApi.json(method: String, path: String, body: JsonValue) =
+    backend.request(method, path, mapOf("content-type" to "application/json"), body.encoded())
+
+suspend fun AlmaApi.boards(): List<Board> {
+    val j = boardCheck(backend.get("/api/boards"))
+    val list = j["boards"]?.array ?: throw ApiError(200, "Not a board list")
+    return list.mapNotNull { Board.from(it) }
+}
+
+suspend fun AlmaApi.board(id: String): BoardDetail {
+    val j = boardCheck(backend.get("/api/boards/${enc(id)}"))
+    val board = Board.from(j["board"]) ?: throw ApiError(404, "Board not found")
+    return BoardDetail(board, j["cards"]?.array?.mapNotNull { BoardCard.from(it) } ?: emptyList())
+}
+
+/** Fields of a board to save: name, workspace, cwd, agent, parallel, follow.
+ *  A null clears it. */
+suspend fun AlmaApi.createBoard(fields: Map<String, Any?>): Board =
+    Board.from(boardCheck(json("POST", "/api/boards", JsonValue.wrap(fields)))["board"]) ?: throw ApiError(200, "No board in the answer")
+
+suspend fun AlmaApi.updateBoard(id: String, fields: Map<String, Any?>): Board =
+    Board.from(boardCheck(json("PATCH", "/api/boards/${enc(id)}", JsonValue.wrap(fields)))["board"]) ?: throw ApiError(200, "No board in the answer")
+
+suspend fun AlmaApi.deleteBoard(id: String) { boardCheck(backend.delete("/api/boards/${enc(id)}")) }
+
+suspend fun AlmaApi.addCard(boardId: String, fields: Map<String, Any?>): CardResult =
+    cardResult(boardCheck(json("POST", "/api/boards/${enc(boardId)}/cards", JsonValue.wrap(fields))))
+
+/** title, body, column, index, workspace, cwd, agent. */
+suspend fun AlmaApi.updateCard(id: String, fields: Map<String, Any?>): CardResult =
+    cardResult(boardCheck(json("PATCH", "/api/boards/cards/${enc(id)}", JsonValue.wrap(fields))))
+
+suspend fun AlmaApi.deleteCard(id: String) { boardCheck(backend.delete("/api/boards/cards/${enc(id)}")) }
+
+suspend fun AlmaApi.runCard(id: String): CardResult =
+    cardResult(boardCheck(json("POST", "/api/boards/cards/${enc(id)}/run", JsonValue.of())))
+
+suspend fun AlmaApi.sendCard(id: String, text: String): CardResult =
+    cardResult(boardCheck(json("POST", "/api/boards/cards/${enc(id)}/send", JsonValue.of("text" to text))))
+
+// MARK: - Store
+
+/**
+ * The computer's boards, refetched on `board_changed`. [supported] is null
+ * until the computer answered, false when it has no boards API (an older
+ * desktop): the Boards entry stays hidden then.
+ */
+class BoardStore(private val scope: CoroutineScope) {
+    var boards by mutableStateOf<List<Board>>(emptyList()); private set
+    var supported by mutableStateOf<Boolean?>(null); private set
+    /** The boards shown, kept so a board opens on what it had. */
+    val details = mutableStateMapOf<String, BoardDetail>()
+    /** Bumped per board on each `board_changed`; screens refetch on it. */
+    val revisions = mutableStateMapOf<String, Int>()
+    private var listJob: Job? = null
+
+    fun revision(id: String): Int = revisions[id] ?: 0
+
+    fun refresh(api: AlmaApi?, delayMs: Long = 0) {
+        api ?: return
+        listJob?.cancel()
+        listJob = scope.launch {
+            if (delayMs > 0) delay(delayMs)
+            try {
+                boards = api.boards()
+                supported = true
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: ApiError) {
+                // The computer answered, and not with boards.
+                if (supported != true) supported = false
+            } catch (_: Throwable) {
+                // Offline: keep what was there.
+            }
+        }
+    }
+
+    /** `board_changed`: a null id means the list changed. */
+    fun changed(boardId: String?, api: AlmaApi?) {
+        if (boardId != null) revisions[boardId] = revision(boardId) + 1
+        refresh(api, 150)
+    }
+
+    suspend fun load(api: AlmaApi, id: String): BoardDetail {
+        val d = api.board(id)
+        put(id, d)
+        return d
+    }
+
+    fun put(key: String, d: BoardDetail) {
+        details[key] = d
+        boards = boards.map { if (it.id == d.board.id) d.board else it }
+    }
+
+    fun forget(id: String) {
+        details.remove(id)
+        boards = boards.filter { it.id != id }
+    }
+
+    fun added(b: Board) {
+        boards = boards.filter { it.id != b.id } + b
+        supported = true
+    }
+
+    fun reset() {
+        listJob?.cancel()
+        boards = emptyList()
+        supported = null
+        details.clear()
+        revisions.clear()
+    }
+}
