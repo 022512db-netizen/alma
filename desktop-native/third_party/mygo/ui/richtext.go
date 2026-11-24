@@ -286,16 +286,32 @@ func (e *node) paintSpans(sp *spanPaint) *spanPaint {
 	if e.spans == nil {
 		return nil
 	}
-	sc := e.st.spanCache()
-	if e.spansKey == "" {
-		// Not laid out by the frame, so not cached yet.
-		sc.update(e.spans)
-	}
+	sc := e.spanStyles()
 	if !sc.paints {
 		return nil
 	}
 	*sp = spanPaint{spans: e.spans, styles: sc.styles}
 	return sp
+}
+
+// spanStyles returns a spanCache holding the styles of the element's own
+// spans, to paint them by. It is the state's, but for an element that
+// shares its state with another (a duplicate key, which only a Tester
+// panics for): the one laid out after it left its own spans' styles
+// there, which, more than this one's spans, index past them as it paints.
+func (e *node) spanStyles() *spanCache {
+	sc := e.st.spanCache()
+	if e.spansKey == "" {
+		// Not laid out by the frame, so not cached yet.
+		sc.update(e.spans)
+		return sc
+	}
+	if sc.key != e.spansKey || len(sc.styles) != len(e.spans) {
+		own := &spanCache{}
+		own.update(e.spans)
+		return own
+	}
+	return sc
 }
 
 // at returns the index of the span holding rune r, or -1.
