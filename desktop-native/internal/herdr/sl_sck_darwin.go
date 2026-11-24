@@ -60,6 +60,8 @@ var slSCK struct {
 	pbRelease         func(pb uintptr)
 	pbWidth           func(pb uintptr) uintptr
 	pbHeight          func(pb uintptr) uintptr
+	pbSurface         func(pb uintptr) uintptr // CVPixelBufferGetIOSurface (optional)
+	surfUse, surfFree func(surf uintptr)        // IOSurface{Increment,Decrement}UseCount (optional)
 	sbImage           func(sbuf uintptr) uintptr
 	sbAttachments     func(sbuf uintptr, create bool) uintptr
 	sbFormat          func(sbuf uintptr) uintptr
@@ -122,6 +124,18 @@ func slLoadSCK() error {
 		reg(&v.queueCreate, sys, "dispatch_queue_create")
 		if v.err != nil {
 			return
+		}
+		// Optional: a frame held for a later encode keeps its IOSurface
+		// marked in use (slFrame).
+		if ios, err := purego.Dlopen(fw("IOSurface"), purego.RTLD_NOW|purego.RTLD_GLOBAL); err == nil {
+			ps, e1 := purego.Dlsym(cv, "CVPixelBufferGetIOSurface")
+			pu, e2 := purego.Dlsym(ios, "IOSurfaceIncrementUseCount")
+			pf, e3 := purego.Dlsym(ios, "IOSurfaceDecrementUseCount")
+			if e1 == nil && e2 == nil && e3 == nil {
+				purego.RegisterFunc(&v.pbSurface, ps)
+				purego.RegisterFunc(&v.surfUse, pu)
+				purego.RegisterFunc(&v.surfFree, pf)
+			}
 		}
 		if p, err := purego.Dlsym(sck, "SCStreamFrameInfoStatus"); err == nil && p != 0 {
 			v.kFrameStatus = **(**uintptr)(unsafe.Pointer(&p))
@@ -271,11 +285,30 @@ func slListSCK(screens, windows bool) ([]SlSource, error) {
 	return out, nil
 }
 
-// slFrame is one captured picture (a retained CVPixelBuffer).
+// slFrame is one captured picture (a retained CVPixelBuffer). Its
+// IOSurface is marked in use as well: ScreenCaptureKit reuses a surface
+// of its pool by the use count, not the retain count, so a still screen's
+// last frame, encoded again to refine it or as a key frame seconds later,
+// came out black on the phone until a zoom reconfigured the capture
+// (Discord: Been, a headless Mac).
 type slFrame struct {
 	pb   uintptr
+	surf uintptr
 	w, h int
 	refs atomic.Int32
+}
+
+// slNewFrame takes a retained pb.
+func slNewFrame(pb uintptr) *slFrame {
+	s := &slSCK
+	f := &slFrame{pb: pb, w: int(s.pbWidth(pb)), h: int(s.pbHeight(pb))}
+	if s.pbSurface != nil {
+		if f.surf = s.pbSurface(pb); f.surf != 0 {
+			s.surfUse(f.surf)
+		}
+	}
+	f.refs.Store(1)
+	return f
 }
 
 func (f *slFrame) Size() (int, int)       { return f.w, f.h }
@@ -283,6 +316,9 @@ func (f *slFrame) CVPixelBuffer() uintptr { return f.pb }
 func (f *slFrame) Retain()                { f.refs.Add(1) }
 func (f *slFrame) Release() {
 	if f.refs.Add(-1) == 0 {
+		if f.surf != 0 {
+			slSCK.surfFree(f.surf)
+		}
 		slSCK.pbRelease(f.pb)
 	}
 }
@@ -591,8 +627,7 @@ func (c *slSCKCapture) video(sbuf uintptr) {
 		return
 	}
 	s.pbRetain(pb)
-	f := &slFrame{pb: pb, w: int(s.pbWidth(pb)), h: int(s.pbHeight(pb))}
-	f.refs.Store(1)
+	f := slNewFrame(pb)
 	c.o.Video(f)
 	f.Release()
 }
