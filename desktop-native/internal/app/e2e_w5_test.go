@@ -463,3 +463,43 @@ func TestE2EW5ActivityLiveFold(t *testing.T) {
 		}
 	}
 }
+
+// TestE2EW5TurnEndNoJump: a turn that ends folds its activity rail; the
+// reply at the end of a long thread stays at the bottom instead of
+// jumping up by what folded and dropping back (Discord: tangcuyu).
+func TestE2EW5TurnEndNoJump(t *testing.T) {
+	e := artE2ESetup(t, false)
+	a := e.a
+	var msgs []api.Message
+	for i := 0; i < 6; i++ {
+		msgs = append(msgs, w5User(fmt.Sprintf("u%d", i), "Earlier question"),
+			w5Asst(fmt.Sprintf("a%d", i), nil, w5Text(strings.Repeat("An earlier answer that runs on for a while. ", 12))))
+	}
+	var running []api.Part
+	for i := 0; i < 8; i++ {
+		running = append(running, w5Tool("Read", fmt.Sprintf("r%d", i), "output-available", map[string]any{"file_path": fmt.Sprintf("/src/f%d.go", i)}))
+	}
+	running = append(running, w5Text("Working through the files."))
+	a.generating[e.id] = true
+	w5Set(e, append(msgs, w5User("ul", "Find the TODOs"), w5Asst("al", nil, running...))...)
+	e.idle(1600 * time.Millisecond)
+	a.generating[e.id] = false
+	w5Set(e, append(msgs, w5User("ul", "Find the TODOs"), w5Asst("al", nil, append(running, w5Text("Found three TODOs in all."))...))...)
+	var ys []float32
+	for el := time.Duration(0); el < 900*time.Millisecond; el += 16 * time.Millisecond {
+		e.drain()
+		e.tt.Advance(16 * time.Millisecond)
+		if r, ok := findContaining(e.tt, "Found three TODOs"); ok {
+			ys = append(ys, r.Y)
+		}
+	}
+	if len(ys) == 0 {
+		t.Fatalf("no reply: %v", e.tt.Texts())
+	}
+	end := ys[len(ys)-1]
+	for i, y := range ys {
+		if y < end-2 {
+			t.Fatalf("frame %d: the reply showed at y=%.0f, %.0f above where it ends (%v)", i, y, end-y, ys)
+		}
+	}
+}

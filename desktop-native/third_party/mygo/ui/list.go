@@ -1627,7 +1627,14 @@ func (s *ListState) glideToEnd(e *node, n, lo, hi int, H, C float64, shift func(
 			if follows {
 				was = p.height
 			}
-			if m := followPlace(e.justify, C-d, was) - followPlace(e.justify, C, H); m > 0.5 || m < -0.5 {
+			if d < 0 && !follows {
+				// What is below shrank (a turn's activity folding as it
+				// ends): the end stays where it is and the rows above come
+				// down to it at once. Showing them where they were would
+				// lift the end by as much and drop it back — the reply
+				// jumping up half the window as a turn finished.
+				*ch = channel{at: now}
+			} else if m := followPlace(e.justify, C-d, was) - followPlace(e.justify, C, H); m > 0.5 || m < -0.5 {
 				ch.value = max(min(ch.value+m, H), -H)
 				ch.retarget(0, *s.FollowAnimation)
 			}
