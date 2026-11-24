@@ -845,9 +845,27 @@ struct ComposerView: View {
         // The on-screen keyboard goes down once the message is off, so the
         // composer drops to the bottom and the reply has the screen (Discord:
         // Been). A hardware keyboard has nothing on screen to put away.
+        //
+        // Never by `focused = false`, and never in this turn (Discord: Ian,
+        // iOS/iPadOS 27.0: Send with the keyboard up froze the whole app,
+        // the caret still blinking; with it down, Send was fine). The field
+        // lives in a safeAreaBar, where FocusState doesn't track it (see
+        // `FieldEditingProbe`); a FocusState write there made SwiftUI resign
+        // the field from inside its own update, in the same transaction as
+        // the cleared field, the new bubble and the pin to it. The resign
+        // posts end-editing and keyboard-hide at once, which wrote `editing`
+        // and changed the safe area mid-update, and 27.0 re-entered layout
+        // for good. A tap on the conversation (`hideKeyboard`) always put
+        // the keyboard away safely: the same UIKit resign, outside any
+        // SwiftUI update. So it is that, a beat later, once the send has
+        // laid out; `focused` follows from UIKit's end of editing.
         if ComposerPrefs.dismissesKeyboard(keep: keepKeyboardAfterSend, byKey: byKey, hardwareKeyboard: GCKeyboard.coalesced != nil) {
             holdFocusUntil = .distantPast
-            focused = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + ComposerPrefs.dismissDelay) {
+                // A Return or a tap since may have asked to keep typing.
+                guard Date() >= holdFocusUntil else { return }
+                hideKeyboard()
+            }
         }
     }
 
@@ -1530,6 +1548,9 @@ extension UIResponder {
 /// What the composer does with the keyboard after a send.
 enum ComposerPrefs {
     static let keepKeyboardKey = "composer.keepKeyboardAfterSend"
+    /// How long after a send the keyboard goes down: after the send's own
+    /// update and layout, so the two never share a pass (see `primaryAction`).
+    static let dismissDelay: TimeInterval = 0.05
 
     static func dismissesKeyboard(keep: Bool, byKey: Bool, hardwareKeyboard: Bool) -> Bool {
         !keep && !byKey && !hardwareKeyboard
