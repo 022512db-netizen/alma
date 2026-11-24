@@ -35,6 +35,8 @@ var (
 		}
 		return mygo.Power.IdleTime(), true
 	}
+	// fa6WakeDisplay lights an asleep display (fa6_wake_*.go).
+	fa6WakeDisplay = fa6WakeDisplayNow
 	// fa6KeepAwake holds the system (and display) awake until release.
 	fa6KeepAwake = func(display bool) (release func()) {
 		if !mygo.App.IsReady() {
@@ -56,6 +58,7 @@ type fa6PowerState struct {
 	awakeMu      sync.Mutex
 	awakeRelease func()
 	awakeDisplay bool
+	awakeSeen    map[string]bool // display blockers already woken for
 }
 
 var fa6PowerStates sync.Map // *App -> *fa6PowerState
@@ -154,6 +157,20 @@ func (a *App) fa6KeepAwakeSet(blockers map[string]bool) {
 	}
 	if want && s.awakeRelease == nil {
 		s.awakeRelease, s.awakeDisplay = fa6KeepAwake(display), display
+	}
+	// A new phone watching the screen also wakes a display that had
+	// already gone to sleep: holding it awake would leave it dark.
+	seen := map[string]bool{}
+	wake := false
+	for id, d := range blockers {
+		if d {
+			seen[id] = true
+			wake = wake || !s.awakeSeen[id]
+		}
+	}
+	s.awakeSeen = seen
+	if wake {
+		fa6WakeDisplay()
 	}
 }
 

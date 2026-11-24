@@ -262,9 +262,11 @@ func TestE2EFa6Power(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("ALMA_DATA_DIR", home+"/data")
-	defer func(i func() (time.Duration, bool), k func(bool) func(), every, upd time.Duration) {
-		fa6IdleTime, fa6KeepAwake, fa6PowerEvery, k2UpdEvery = i, k, every, upd
-	}(fa6IdleTime, fa6KeepAwake, fa6PowerEvery, k2UpdEvery)
+	defer func(i func() (time.Duration, bool), k func(bool) func(), w func(), every, upd time.Duration) {
+		fa6IdleTime, fa6KeepAwake, fa6WakeDisplay, fa6PowerEvery, k2UpdEvery = i, k, w, every, upd
+	}(fa6IdleTime, fa6KeepAwake, fa6WakeDisplay, fa6PowerEvery, k2UpdEvery)
+	var woke atomic.Int32
+	fa6WakeDisplay = func() { woke.Add(1) }
 	fa6IdleTime = func() (time.Duration, bool) { return 90 * time.Second, true }
 	var held atomic.Int32
 	fa6KeepAwake = func(display bool) func() {
@@ -299,6 +301,20 @@ func TestE2EFa6Power(t *testing.T) {
 	keep(`{"blockers": {"1": true}}`)
 	if h, d := a.fa6KeepAwakeHeld(); !h || !d || held.Load() != 1 {
 		t.Errorf("one display blocker: %v %v %d", h, d, held.Load())
+	}
+	// A phone that comes to watch wakes an asleep display, once; a second
+	// phone wakes it again; a system-only blocker does not.
+	if woke.Load() != 1 {
+		t.Errorf("woke %d times for the first phone, want 1", woke.Load())
+	}
+	keep(`{"blockers": {"1": true}}`)
+	keep(`{"blockers": {"1": true, "3": false}}`)
+	if woke.Load() != 1 {
+		t.Errorf("woke %d times with no new phone, want 1", woke.Load())
+	}
+	keep(`{"blockers": {"1": true, "4": true}}`)
+	if woke.Load() != 2 {
+		t.Errorf("woke %d times after a second phone, want 2", woke.Load())
 	}
 	keep(`{"blockers": {}}`)
 	if h, _ := a.fa6KeepAwakeHeld(); h || held.Load() != 0 {
