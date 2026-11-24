@@ -1,0 +1,520 @@
+// The board's forms: a new card, a card's page, and a board's settings.
+// Each shows what is set often; where a chat opens and which agent runs it
+// fold under Advanced, since the board already says both.
+
+import SwiftUI
+
+// MARK: - Place and agent
+
+/// The agents a board can start: the ones Alma reads a transcript of.
+private let boardAgents: [AgentKind] = [.claude, .codex, .pi]
+
+/// Where chats open: one of herdr's workspaces, or a folder when none is
+/// picked. A value herdr doesn't list (a folder, an old label) stays a choice.
+private struct BoardPlaceFields: View {
+    @AppEnvironment private var app
+    @Binding var workspace: String
+    @Binding var folder: String
+    /// The choice for "nothing set here": the board's place, or none.
+    let inherit: LocalizedStringKey
+
+    var body: some View {
+        let labels = (app.agents?.snapshot.workspaces ?? []).map(\.label)
+        Picker("Workspace", selection: $workspace) {
+            Text(inherit).tag("")
+            ForEach(labels, id: \.self) { Text($0).tag($0) }
+            if !workspace.isEmpty, !labels.contains(workspace) {
+                Text(workspace).tag(workspace)
+            }
+        }
+        if workspace.isEmpty {
+            TextField("Folder", text: $folder, prompt: Text("~/projects/app"))
+                .font(.body.monospaced())
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+        }
+    }
+}
+
+private struct BoardAgentPicker: View {
+    @Binding var agent: String
+    let inherit: LocalizedStringKey
+
+    var body: some View {
+        Picker("Agent", selection: $agent) {
+            Text(inherit).tag("")
+            ForEach(boardAgents) { Label($0.title, image: $0.menuImage).tag($0.rawValue) }
+        }
+    }
+}
+
+// MARK: - New card
+
+struct BoardCardSheet: View {
+    @AppEnvironment private var app
+    let board: Board
+    let added: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var title = ""
+    @State private var detail = ""
+    @State private var workspace = ""
+    @State private var folder = ""
+    @State private var agent = ""
+    @State private var advanced = false
+    @State private var saving = false
+    @State private var error: String?
+    @FocusState private var titleFocused: Bool
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Title", text: $title, axis: .vertical)
+                        .lineLimit(1...3)
+                        .focused($titleFocused)
+                    TextField("What to do", text: $detail, axis: .vertical)
+                        .lineLimit(4...12)
+                }
+                Section {
+                    DisclosureGroup("Advanced", isExpanded: $advanced) {
+                        BoardPlaceFields(workspace: $workspace, folder: $folder, inherit: "Board’s")
+                        BoardAgentPicker(agent: $agent, inherit: "Board’s")
+                    }
+                }
+                if let error {
+                    Section { Text(error).foregroundStyle(Theme.Text.destructive) }
+                }
+            }
+            .navigationTitle("New Card")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    if saving {
+                        ProgressView()
+                    } else {
+                        Button("Add", action: add)
+                            .fontWeight(.semibold)
+                            .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+            }
+            .interactiveDismissDisabled(saving || !title.isEmpty)
+            .onAppear { titleFocused = true }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func add() {
+        var fields: [String: JSONValue] = ["title": .string(title.trimmingCharacters(in: .whitespacesAndNewlines))]
+        let body = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !body.isEmpty { fields["body"] = .string(body) }
+        if !workspace.isEmpty {
+            fields["workspace"] = .string(workspace)
+        } else if let f = Optional(folder).trimmedNonEmpty {
+            fields["cwd"] = .string(f)
+        }
+        if !agent.isEmpty { fields["agent"] = .string(agent) }
+        saving = true
+        error = nil
+        Task {
+            defer { saving = false }
+            do {
+                try await app.boards.addCard(.object(fields), api: app.api)
+                Haptics.notify(.success)
+                added()
+                dismiss()
+            } catch {
+                Haptics.notify(.error)
+                withAnimation(Motion.snappy) { self.error = error.localizedDescription }
+            }
+        }
+    }
+}
+
+// MARK: - Card
+
+/// A card's page: its task to edit, what its chat is doing and said last,
+/// and what can be done with it from where it stands.
+struct BoardCardDetail: View {
+    @AppEnvironment private var app
+    let cardID: String
+    /// Opens the card's chat once this sheet is gone.
+    let openChat: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var title = ""
+    @State private var detail = ""
+    @State private var workspace = ""
+    @State private var folder = ""
+    @State private var agent = ""
+    @State private var loaded = false
+    @State private var advanced = false
+    @State private var note = ""
+    @State private var busy = false
+    @State private var error: String?
+    @State private var confirmingDelete = false
+
+    private var card: BoardCard? { app.boards.card(cardID) }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let card {
+                    form(card)
+                } else {
+                    ContentUnavailableView("This card is gone", systemImage: "rectangle.slash")
+                }
+            }
+            .navigationTitle(card?.column.title ?? "")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    if busy {
+                        ProgressView()
+                    } else {
+                        Button("Done", action: save).fontWeight(.semibold)
+                    }
+                }
+            }
+            .alert("Delete this card?", isPresented: $confirmingDelete) {
+                Button("Delete", role: .destructive, action: delete)
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(card?.chat == nil ? "It is removed from the board." : "It is removed from the board. Its chat stays open.")
+            }
+        }
+        .presentationDetents([.large])
+        .onAppear(perform: load)
+    }
+
+    @ViewBuilder
+    private func form(_ card: BoardCard) -> some View {
+        Form {
+            Section {
+                TextField("Title", text: $title, axis: .vertical)
+                    .lineLimit(1...4)
+                    .font(.headline)
+                TextField("What to do", text: $detail, axis: .vertical)
+                    .lineLimit(3...14)
+            }
+            // A card waiting on you says so where its chat is, and the one
+            // button there answers it.
+            if let e = card.error {
+                Section {
+                    Label(e, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(Theme.Text.destructive)
+                }
+            }
+            if let chat = card.chat {
+                Section("Chat") {
+                    HStack(spacing: 10) {
+                        if card.needsYou {
+                            NeedsYouBadge()
+                        } else {
+                            BoardChatLine(card: card, detailed: false, font: .subheadline)
+                        }
+                        Spacer(minLength: 0)
+                        if card.chatState != .closed {
+                            Button(card.needsYou ? "Answer in Chat" : "Open Chat") { leave(to: chat.paneId) }
+                        }
+                    }
+                    if let turn = chat.title {
+                        Text(turn).foregroundStyle(Theme.Text.secondary)
+                    }
+                }
+            }
+            if let reply = card.lastReply {
+                Section("Last Reply") {
+                    Text(reply)
+                        .font(.callout)
+                        .textSelection(.enabled)
+                }
+            }
+            actions(card)
+            if card.column == .todo {
+                Section {
+                    DisclosureGroup("Advanced", isExpanded: $advanced) {
+                        BoardPlaceFields(workspace: $workspace, folder: $folder, inherit: "Board’s")
+                        BoardAgentPicker(agent: $agent, inherit: "Board’s")
+                    }
+                }
+            }
+            if let error {
+                Section { Text(error).foregroundStyle(Theme.Text.destructive) }
+            }
+            Section {
+                Menu {
+                    ForEach(BoardColumn.allCases.filter { $0 != card.column }) { c in
+                        Button(c.title, systemImage: c.systemImage) { move(card, to: c) }
+                    }
+                } label: {
+                    Label("Move to", systemImage: "arrow.right.square")
+                }
+                Button("Delete Card", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                    .foregroundStyle(Theme.Text.destructive)
+            }
+        }
+        .disabled(busy)
+    }
+
+    @ViewBuilder
+    private func actions(_ card: BoardCard) -> some View {
+        switch card.column {
+        case .todo:
+            Section {
+                Button("Start", systemImage: "play.fill") { start(card) }
+            }
+        case .review:
+            Section {
+                TextField("Not yet: what’s left", text: $note, axis: .vertical)
+                    .lineLimit(2...8)
+                Button("Send Back", systemImage: "arrow.uturn.backward") { sendBack(card) }
+                    .disabled(note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || card.chat == nil)
+            }
+            Section {
+                Button("Accept", systemImage: "checkmark.circle.fill") { move(card, to: .done) }
+            }
+        case .doing, .done:
+            EmptyView()
+        }
+    }
+
+    // MARK: Actions
+
+    private func load() {
+        guard !loaded, let card else { return }
+        loaded = true
+        title = card.title
+        detail = card.body
+        workspace = card.workspace ?? ""
+        folder = card.cwd ?? ""
+        agent = card.agent ?? ""
+    }
+
+    /// The fields edited here, as a PATCH; nil when nothing changed.
+    private func edits(_ card: BoardCard) -> JSONValue? {
+        var f: [String: JSONValue] = [:]
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !t.isEmpty, t != card.title { f["title"] = .string(t) }
+        if detail != card.body { f["body"] = .string(detail) }
+        if card.column == .todo {
+            if workspace != (card.workspace ?? "") { f["workspace"] = .string(workspace) }
+            let cwd = workspace.isEmpty ? (Optional(folder).trimmedNonEmpty ?? "") : ""
+            if cwd != (card.cwd ?? "") { f["cwd"] = .string(cwd) }
+            if agent != (card.agent ?? "") { f["agent"] = .string(agent) }
+        }
+        return f.isEmpty ? nil : .object(f)
+    }
+
+    /// Saves what was edited, then does `then`; stays open on a failure.
+    private func perform(_ work: @escaping @MainActor () async throws -> String?, close: Bool = true) {
+        busy = true
+        error = nil
+        Task {
+            defer { busy = false }
+            do {
+                if let card, let e = edits(card) { try await app.boards.updateCard(card.id, e, api: app.api) }
+                if let why = try await work() {
+                    Haptics.notify(.error)
+                    withAnimation(Motion.snappy) { error = why }
+                    return
+                }
+                if close { dismiss() }
+            } catch {
+                Haptics.notify(.error)
+                withAnimation(Motion.snappy) { self.error = error.localizedDescription }
+            }
+        }
+    }
+
+    private func save() { perform { nil } }
+
+    private func start(_ card: BoardCard) {
+        Haptics.impact(.light)
+        perform { try await app.boards.run(card.id, api: app.api) }
+    }
+
+    private func sendBack(_ card: BoardCard) {
+        let text = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        Haptics.impact(.light)
+        perform {
+            let why = try await app.boards.send(card.id, text: text, api: app.api)
+            if why == nil { note = "" }
+            return why
+        }
+    }
+
+    private func move(_ card: BoardCard, to column: BoardColumn) {
+        Haptics.impact(.light)
+        perform { try await app.boards.move(card.id, to: column, api: app.api) }
+    }
+
+    private func delete() {
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                try await app.boards.deleteCard(cardID, api: app.api)
+                dismiss()
+            } catch {
+                Haptics.notify(.error)
+                withAnimation(Motion.snappy) { self.error = error.localizedDescription }
+            }
+        }
+    }
+
+    /// To the card's chat: the edits are saved, the sheet goes, then the chat opens.
+    private func leave(to pane: String) {
+        perform {
+            openChat(pane)
+            return nil
+        }
+    }
+}
+
+// MARK: - Board settings
+
+/// A new board (`board` nil) or one's settings.
+struct BoardSettingsSheet: View {
+    @AppEnvironment private var app
+    let board: Board?
+    /// The board saved, by id.
+    let saved: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var workspace = ""
+    @State private var folder = ""
+    @State private var agent = ""
+    /// Auto-run is a switch: on means `parallel` > 0. New boards start on,
+    /// as the Mac makes them.
+    @State private var autoRun = true
+    @State private var follow = false
+    @State private var advanced = false
+    @State private var saving = false
+    @State private var error: String?
+    @State private var confirmingDelete = false
+    @FocusState private var nameFocused: Bool
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Name", text: $name)
+                        .focused($nameFocused)
+                        .submitLabel(.done)
+                    BoardPlaceFields(workspace: $workspace, folder: $folder, inherit: "None")
+                }
+                Section {
+                    DisclosureGroup("Advanced", isExpanded: $advanced) {
+                        BoardAgentPicker(agent: $agent, inherit: "Default")
+                        Toggle("Auto-run To do", isOn: $autoRun)
+                        Toggle("Personal agent follows", isOn: $follow)
+                    }
+                }
+                if let error {
+                    Section { Text(error).foregroundStyle(Theme.Text.destructive) }
+                }
+                if board != nil {
+                    Section {
+                        Button("Delete Board", role: .destructive) { confirmingDelete = true }
+                            .foregroundStyle(Theme.Text.destructive)
+                    }
+                }
+            }
+            .navigationTitle(board == nil ? "New Board" : "Board Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    if saving {
+                        ProgressView()
+                    } else {
+                        Button(board == nil ? "Create" : "Save", action: save)
+                            .fontWeight(.semibold)
+                            .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                }
+            }
+            .interactiveDismissDisabled(saving)
+            .alert("Delete this board?", isPresented: $confirmingDelete) {
+                Button("Delete", role: .destructive, action: delete)
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Its cards are deleted too. Their chats stay open.")
+            }
+            .onAppear {
+                guard let board else { nameFocused = true; return }
+                name = board.name
+                workspace = board.workspace ?? ""
+                folder = board.cwd ?? ""
+                agent = board.agent ?? ""
+                autoRun = board.parallel > 0
+                follow = board.follow
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    /// On keeps the board's own count when it has one, else 5; off is 0.
+    private var parallelToSend: Int {
+        guard autoRun else { return 0 }
+        if let n = board?.parallel, n > 0 { return n }
+        return 5
+    }
+
+    private func save() {
+        var f: [String: JSONValue] = [
+            "name": .string(name.trimmingCharacters(in: .whitespaces)),
+            "parallel": .number(Double(parallelToSend)),
+            "follow": .bool(follow),
+        ]
+        let cwd = workspace.isEmpty ? (Optional(folder).trimmedNonEmpty ?? "") : ""
+        if board == nil {
+            if !workspace.isEmpty { f["workspace"] = .string(workspace) }
+            if !cwd.isEmpty { f["cwd"] = .string(cwd) }
+            if !agent.isEmpty { f["agent"] = .string(agent) }
+        } else {
+            // "" clears.
+            f["workspace"] = .string(workspace)
+            f["cwd"] = .string(cwd)
+            f["agent"] = .string(agent)
+        }
+        saving = true
+        error = nil
+        Task {
+            defer { saving = false }
+            do {
+                if let board {
+                    try await app.boards.updateBoard(board.id, .object(f), api: app.api)
+                    saved(board.id)
+                } else {
+                    let b = try await app.boards.createBoard(.object(f), api: app.api)
+                    saved(b.id)
+                }
+                Haptics.notify(.success)
+                dismiss()
+            } catch {
+                Haptics.notify(.error)
+                withAnimation(Motion.snappy) { self.error = error.localizedDescription }
+            }
+        }
+    }
+
+    private func delete() {
+        guard let board else { return }
+        saving = true
+        Task {
+            defer { saving = false }
+            do {
+                try await app.boards.deleteBoard(board.id, api: app.api)
+                dismiss()
+            } catch {
+                Haptics.notify(.error)
+                withAnimation(Motion.snappy) { self.error = error.localizedDescription }
+            }
+        }
+    }
+}

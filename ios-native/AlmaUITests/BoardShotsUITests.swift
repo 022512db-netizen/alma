@@ -1,0 +1,158 @@
+import XCTest
+
+/// Boards against a stand-in Mac that plays the Mac's rules
+/// (ALMA_DEV_SCREEN=board, FakeBoardBackend): the board opens, a card is
+/// added, moved into In progress, and lands in Review by itself when the
+/// Mac broadcasts `board_changed`. Shots go to DESIGN_SHOTS_DIR when it is
+/// set; BOARD_APPEARANCE=dark takes them dark.
+final class BoardShotsUITests: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+
+    private var appearance: String { ProcessInfo.processInfo.environment["BOARD_APPEARANCE"] ?? "light" }
+
+    private func shot(_ name: String) {
+        guard let dir = ProcessInfo.processInfo.environment["DESIGN_SHOTS_DIR"] else { return }
+        let png = XCUIScreen.main.screenshot().pngRepresentation
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        try? png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name)-\(appearance).png"))
+    }
+
+    private func launch(_ env: [String: String] = [:]) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "board", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_BOARD_SETTLE": "8"].merging(env) { $1 }
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-appearance", appearance]
+        app.launch()
+        return app
+    }
+
+    /// A card on the board by its title. A row is one button whose label
+    /// starts with the title, so a bare title has no text of its own.
+    private func card(_ app: XCUIApplication, _ title: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+    }
+
+    /// The phone's column bar: its chip for `column`. Missing on a wide page.
+    private func chip(_ app: XCUIApplication, _ column: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", column)).firstMatch
+    }
+
+    private func show(_ app: XCUIApplication, _ column: String) {
+        let c = chip(app, column)
+        if c.exists, c.isHittable { c.tap(); usleep(400_000) }
+    }
+
+    func testBoardFlow() throws {
+        let app = launch()
+        XCTAssertTrue(card(app, "Add a dark variant of the app icon").waitForExistence(timeout: 30), "the board didn't open")
+        sleep(1)
+        shot("board")
+        let phone = chip(app, "In progress").exists && !card(app, "Deflake the menu test").exists
+        if phone {
+            show(app, "In progress")
+            XCTAssertTrue(card(app, "Deflake the menu test").waitForExistence(timeout: 5))
+            shot("board-doing")
+            show(app, "Review")
+            shot("board-review-seeded")
+            show(app, "To do")
+        }
+
+        // Add a card.
+        app.buttons["Add Card"].firstMatch.tap()
+        let title = app.textFields["Title"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "no New Card sheet")
+        title.typeText("Write the board docs")
+        app.textViews["What to do"].firstMatch.exists ? app.textViews["What to do"].firstMatch.tap() : app.textFields["What to do"].firstMatch.tap()
+        app.typeText("Columns, rules and the REST calls.")
+        app.buttons["Advanced"].firstMatch.tap()
+        sleep(1)
+        shot("add-card")
+        app.navigationBars.buttons["Add"].firstMatch.tap()
+        let added = card(app, "Write the board docs")
+        XCTAssertTrue(added.waitForExistence(timeout: 5), "the new card isn't on the board")
+        sleep(1)
+        shot("board-added")
+
+        // Move it into In progress from its menu.
+        added.press(forDuration: 1.2)
+        let moveTo = app.buttons["Move to"].firstMatch
+        XCTAssertTrue(moveTo.waitForExistence(timeout: 5), "the card's menu has no Move to")
+        moveTo.tap()
+        let doing = app.buttons["In progress"].firstMatch
+        XCTAssertTrue(doing.waitForExistence(timeout: 5))
+        doing.tap()
+        if phone {
+            show(app, "In progress")
+            XCTAssertTrue(card(app, "Write the board docs").waitForExistence(timeout: 5), "not in In progress")
+        }
+        sleep(1)
+        shot("board-moved")
+
+        // The Mac's chat stops; board_changed brings the card into Review.
+        if phone { show(app, "Review") }
+        let reply = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Done. The change is on a branch'")).firstMatch
+        if !reply.waitForExistence(timeout: 20) {
+            if phone { show(app, "Review") }
+            XCTAssertTrue(reply.waitForExistence(timeout: 5), "board_changed didn't bring the card into Review")
+        }
+        sleep(1)
+        shot("board-review")
+
+        // Its page.
+        card(app, "Write the board docs").tap()
+        XCTAssertTrue(app.buttons["Send Back"].firstMatch.waitForExistence(timeout: 5), "no card page")
+        sleep(1)
+        shot("card-detail")
+        app.buttons["Accept"].firstMatch.tap()
+        sleep(1)
+        if phone { show(app, "Done") }
+        XCTAssertTrue(card(app, "Write the board docs").waitForExistence(timeout: 5), "not in Done")
+        shot("board-accepted")
+
+        // The board's settings, Advanced open.
+        app.buttons["More"].firstMatch.tap()
+        app.buttons["Board Settings"].firstMatch.tap()
+        let advanced = app.buttons["Advanced"].firstMatch
+        XCTAssertTrue(advanced.waitForExistence(timeout: 5), "no settings sheet")
+        advanced.tap()
+        sleep(1)
+        shot("board-settings")
+        app.buttons["Cancel"].firstMatch.tap()
+
+        // The card waiting on you, from In progress.
+        if phone { show(app, "In progress") }
+        card(app, "Fix the iOS archive").tap()
+        XCTAssertTrue(app.buttons["Answer in Chat"].firstMatch.waitForExistence(timeout: 5))
+        sleep(1)
+        shot("card-needs-you")
+    }
+
+    func testNoBoards() throws {
+        let app = launch(["ALMA_DEV_BOARD_EMPTY": "1"])
+        XCTAssertTrue(app.staticTexts["No boards"].firstMatch.waitForExistence(timeout: 30))
+        sleep(1)
+        shot("boards-empty")
+    }
+
+    /// The agents page's menu offers Boards once the Mac has them.
+    func testMenuEntry() throws {
+        let app = launch(["ALMA_DEV_BOARD_HOME": "1"])
+        XCTAssertTrue(card(app, "Fix the iOS archive").waitForExistence(timeout: 30))
+        sleep(1)
+        app.buttons["More"].firstMatch.tap()
+        let entry = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Boards'")).firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 5), "no Boards in the menu")
+        shot("agents-menu")
+        entry.tap()
+        XCTAssertTrue(card(app, "Add a dark variant of the app icon").waitForExistence(timeout: 10), "Boards didn't open the board")
+    }
+
+    /// A Mac on an older Alma: no Boards in the menu.
+    func testOldMacHasNoEntry() throws {
+        let app = launch(["ALMA_DEV_BOARD_HOME": "1", "ALMA_DEV_BOARD_OLD": "1"])
+        XCTAssertTrue(card(app, "Fix the iOS archive").waitForExistence(timeout: 30))
+        sleep(2)
+        app.buttons["More"].firstMatch.tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'All Agents'")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Boards'")).firstMatch.exists, "Boards offered by a Mac without boards")
+    }
+}

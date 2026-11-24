@@ -13,13 +13,15 @@ enum AgentRoute {
     static let spaces = "herdr-spaces"
     static let allAgents = "herdr-agents"
     static let workspacePrefix = "herdr-ws:"
+    /// The kanban boards whose cards run in herdr chats (docs/board.md).
+    static let boards = "herdr-boards"
 
     static func pane(_ id: String) -> String { panePrefix + id }
     static func tab(_ id: String) -> String { tabPrefix + id }
     static func workspace(_ id: String) -> String { workspacePrefix + id }
 
     static func isAgentPage(_ id: String) -> Bool {
-        id == home || id == spaces || id == allAgents || [panePrefix, tabPrefix, workspacePrefix].contains { id.hasPrefix($0) }
+        id == home || id == spaces || id == allAgents || id == boards || [panePrefix, tabPrefix, workspacePrefix].contains { id.hasPrefix($0) }
     }
 
     @MainActor @ViewBuilder
@@ -30,6 +32,8 @@ enum AgentRoute {
             SpacesView()
         } else if id == allAgents {
             AllAgentsView()
+        } else if id == boards {
+            BoardsView()
         } else if id.hasPrefix(workspacePrefix) {
             AgentsHomeView(workspaceID: String(id.dropFirst(workspacePrefix.count))).id(id)
         } else if id.hasPrefix(panePrefix) {
@@ -217,6 +221,7 @@ struct AgentsHomeView: View {
                         if workspaceID == nil, !snapshot.workspaces.isEmpty {
                             Button("All Spaces · \(snapshot.workspaces.count)", systemImage: "square.stack") { app.requestedThreadId = AgentRoute.spaces }
                             Button("All Agents · \(snapshot.panes.filter { $0.agent != nil }.count)", systemImage: "sparkle") { app.requestedThreadId = AgentRoute.allAgents }
+                            boardsButton
                             Divider()
                         }
                         Button("New Workspace", systemImage: "folder.badge.plus") { creatingWorkspace = true }
@@ -243,6 +248,8 @@ struct AgentsHomeView: View {
         }
         .simulatorLauncher(pickerShown: $simulatorsShown, device: $simulator)
         .background(RailProbe(rail: $rail))
+        // Whether this Mac has boards, for the menu's Boards.
+        .task(id: app.connectionGeneration) { await probeBoards() }
         #if DEBUG
         // A search already typed, for a simulator run: ALMA_DEV_HERDR_SEARCH=<query>.
         .onAppear { if let q = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_SEARCH"], query.isEmpty { query = q } }
@@ -737,6 +744,21 @@ struct AgentsHomeView: View {
         } else {
             Color.clear
         }
+    }
+
+    /// The kanban boards; a Mac whose Alma has none shows no entry.
+    @ViewBuilder private var boardsButton: some View {
+        if app.boards.available == true {
+            let n = app.boards.boards.count
+            Button(n == 0 ? String(localized: "Boards") : String(localized: "Boards · \(n)"), systemImage: "rectangle.split.3x1") {
+                app.requestedThreadId = AgentRoute.boards
+            }
+        }
+    }
+
+    private func probeBoards() async {
+        guard workspaceID == nil else { return }
+        await app.boards.refreshList(api: app.api)
     }
 
     /// The same for one tab, on a Mac whose Alma mutes tabs.

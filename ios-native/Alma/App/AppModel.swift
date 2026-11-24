@@ -83,6 +83,8 @@ final class AppModel {
     @ObservationIgnored private var generatingSeenAt: [String: Date] = [:]
     /// The personal agent's background runs, for the session chips on screen.
     let personalRuns = PersonalRunStore()
+    /// The Mac's boards (docs/board.md), for the Boards page.
+    let boards = BoardStore()
     private(set) var threadsLoaded = false
     private(set) var workspaces: [Workspace] = []
     /// The GTD layout's labels (GET /api/thread-labels).
@@ -302,6 +304,7 @@ final class AppModel {
         generatingIdsCurrent = false
         generatingSeenAt = [:]
         personalRuns.reset()
+        boards.reset()
         requestedThreadId = nil
         landOnAnswerThreadId = nil
         landOnAnswerAskedAt = nil
@@ -965,6 +968,8 @@ final class AppModel {
             Task { if threadsLoaded { await refreshThreads() } else { await bootstrap() } }
             // Runs may have moved on while the link was down.
             personalRuns.changed(api: api)
+            // Cards too.
+            boards.changed(boardId: nil, api: api)
         case "sync_disconnected":
             Log.app.info("sync_disconnected")
             generatingIdsCurrent = false
@@ -1015,6 +1020,9 @@ final class AppModel {
             // the header's running-tasks list both refetch.
             personalRuns.changed(api: api)
             personalTick &+= 1
+        case "board_changed":
+            // The payload names the board (none: the list); what's shown is refetched.
+            boards.changed(boardId: e.data["boardId"]?.string, api: api)
         case "workspace_created", "workspace_updated", "workspace_deleted":
             // Same as the desktop hook: the payload is a hint, the list is the truth.
             Task { await refreshWorkspaces() }
@@ -1134,6 +1142,23 @@ extension AppModel {
         agents?.stop()
         agents = model
         model.start()
+    }
+
+    /// The stand-in Mac's /ws/threads, read the way a paired Mac's is
+    /// (ALMA_DEV_SCREEN=board: its `board_changed` events).
+    func devListen(_ backend: any Backend) {
+        let socket = ThreadSocket(backend: backend)
+        self.socket = socket
+        status = .online
+        eventTask?.cancel()
+        eventTask = Task { [weak self] in
+            let events = await socket.events()
+            await socket.start()
+            for await e in events {
+                guard let self, !Task.isCancelled else { return }
+                self.handle(e)
+            }
+        }
     }
 }
 #endif
