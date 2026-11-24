@@ -893,11 +893,11 @@ fun ChatView(
                 )
             }
         }
-        FullScreenCover(showScreenFull, onDismiss = { showScreenFull = false }) {
+        FullScreenCover(showScreenFull, onDismiss = { showScreenFull = false }, darkTop = true, darkBottom = false) {
             ScreenFullView(ws.screen) { showScreenFull = false }
         }
         val item = lightbox.item
-        FullScreenCover(item != null, onDismiss = { lightbox.item = null }) {
+        FullScreenCover(item != null, onDismiss = { lightbox.item = null }, darkTop = true) {
             if (item != null) {
                 // Annotate & Edit from the lightbox: the marked-up image goes
                 // into the Mac's gallery cache and a message asks the AI to

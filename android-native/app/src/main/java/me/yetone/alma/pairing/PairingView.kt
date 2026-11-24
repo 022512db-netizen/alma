@@ -86,7 +86,7 @@ fun PairingView(app: AppModel, onDone: (() -> Unit)? = null) {
         }
     }
 
-    FullScreenCover(scanning, { scanning = false }) {
+    FullScreenCover(scanning, { scanning = false }, darkTop = true) {
         QRScannerView(onCode = { code -> scanning = false; apply(code) }, onCancel = { scanning = false })
     }
     if (pasting) {

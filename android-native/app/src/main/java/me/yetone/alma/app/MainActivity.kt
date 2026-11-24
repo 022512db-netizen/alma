@@ -109,9 +109,13 @@ class MainActivity : ComponentActivity() {
             val fold = me.yetone.alma.support.rememberFold(this)
             CompositionLocalProvider(LocalDark provides dark, LocalReduceMotion provides reduce, me.yetone.alma.support.LocalFold provides fold) {
                 MaterialTheme(colorScheme = scheme, typography = typography) {
-                    // ALMA_DEV_INK: stills of the working indicator, for comparing with iOS.
-                    if (DevFlags.env("ALMA_DEV_INK") != null) me.yetone.alma.agents.InkStills()
-                    else ProvideGlass { RootView(app) }
+                    // A tap dims what was tapped, as on iOS, instead of
+                    // MaterialTheme's ripple flashing over the hit area.
+                    CompositionLocalProvider(androidx.compose.foundation.LocalIndication provides me.yetone.alma.design.IosIndication) {
+                        // ALMA_DEV_INK: stills of the working indicator, for comparing with iOS.
+                        if (DevFlags.env("ALMA_DEV_INK") != null) me.yetone.alma.agents.InkStills()
+                        else ProvideGlass { RootView(app) }
+                    }
                 }
             }
         }

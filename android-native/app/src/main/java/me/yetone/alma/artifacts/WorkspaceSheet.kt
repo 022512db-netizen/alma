@@ -158,7 +158,7 @@ fun WorkspaceSheet(
     }
 
     val item = lightbox.item
-    FullScreenCover(item != null, onDismiss = { lightbox.item = null }) {
+    FullScreenCover(item != null, onDismiss = { lightbox.item = null }, darkTop = true) {
         if (item != null) ImageLightboxView(item, dismiss = { lightbox.item = null }, onEdit = onImageEdit)
     }
 }

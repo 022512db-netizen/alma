@@ -1219,7 +1219,7 @@ fun ComposerView(model: ThreadModel) {
         LaunchedEffect(focused) { model.composerFocused = focused }
     }
 
-    FullScreenCover(showCamera, onDismiss = { showCamera = false }) {
+    FullScreenCover(showCamera, onDismiss = { showCamera = false }, darkTop = true) {
         CameraPicker { bmp ->
             showCamera = false
             if (bmp != null) addImage { AttachmentImage.jpeg(bmp) }

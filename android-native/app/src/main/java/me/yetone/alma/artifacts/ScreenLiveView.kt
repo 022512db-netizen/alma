@@ -179,7 +179,7 @@ fun ScreenLiveView(live: ScreenLiveModel) {
         if (live.bound) ScreenKeyboardBar(live)
     }
 
-    FullScreenCover(visible = fullScreen, onDismiss = { fullScreen = false }) {
+    FullScreenCover(visible = fullScreen, onDismiss = { fullScreen = false }, darkTop = true, darkBottom = false) {
         ScreenFullView(live) { fullScreen = false }
     }
     if (picking) ScreenTargetSheet(live) { picking = false }

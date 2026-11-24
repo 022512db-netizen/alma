@@ -7,6 +7,7 @@
 <style>
   :root { color-scheme: light; --page: #E4E7EC; --ink: #1D1D1F; --muted: #4C525B; }
   html, body { margin: 0; height: 100%; background: var(--page); font: 15px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", system-ui, sans-serif; color: var(--ink); }
+  html { -webkit-tap-highlight-color: transparent; }
   body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; overflow: hidden; }
   #stage { width: min(78vmin, 520px); aspect-ratio: 1; touch-action: none; display: block; }
   .bar { display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: rgba(255,255,255,.66); backdrop-filter: blur(20px) saturate(180%); box-shadow: 0 0 0 .5px rgba(0,0,0,.06), 0 6px 20px rgba(0,0,0,.06); }

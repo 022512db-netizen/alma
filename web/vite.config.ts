@@ -27,7 +27,8 @@ function copyPublicAssets() {
 // headless server itself (resources/web) and talking to it same-origin.
 export default defineConfig({
     root: __dirname,
-    publicDir: false,
+    // The PWA manifest and home-screen icons, at the root beside the shell.
+    publicDir: 'pwa',
     define: { __ALMA_VERSION__: JSON.stringify(version) },
     plugins: [react(), tailwindcss(), Icons({ compiler: 'jsx', jsx: 'react' }), copyPublicAssets()],
     resolve: {

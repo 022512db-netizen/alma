@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
+import androidx.compose.ui.node.invalidateDraw
+import kotlinx.coroutines.launch
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
@@ -291,3 +293,53 @@ fun Modifier.softShadow(shape: Shape, alpha: Float, radius: androidx.compose.ui.
         canvas.drawPath(path.asAndroidPath(), paint)
         canvas.restore()
     }
+
+/**
+ * The press look of every `clickable` that names no indication of its own:
+ * the tapped thing dims, as a UIButton does, instead of Material's grey
+ * ripple spreading over the whole hit area (the tap flash). Down is
+ * immediate; up eases back. Provided at the root over MaterialTheme's ripple.
+ */
+object IosIndication : androidx.compose.foundation.IndicationNodeFactory {
+    private const val DIM = 0.6f
+
+    override fun create(interactionSource: androidx.compose.foundation.interaction.InteractionSource): androidx.compose.ui.node.DelegatableNode =
+        Node(interactionSource)
+
+    override fun equals(other: Any?) = other === this
+    override fun hashCode() = 0x105
+
+    private class Node(private val source: androidx.compose.foundation.interaction.InteractionSource) :
+        Modifier.Node(), androidx.compose.ui.node.DrawModifierNode {
+        private val alpha = androidx.compose.animation.core.Animatable(1f)
+        private val paint = androidx.compose.ui.graphics.Paint()
+
+        override fun onAttach() {
+            coroutineScope.launch {
+                val pressed = mutableSetOf<androidx.compose.foundation.interaction.PressInteraction.Press>()
+                source.interactions.collect { i ->
+                    when (i) {
+                        is androidx.compose.foundation.interaction.PressInteraction.Press -> pressed += i
+                        is androidx.compose.foundation.interaction.PressInteraction.Release -> pressed -= i.press
+                        is androidx.compose.foundation.interaction.PressInteraction.Cancel -> pressed -= i.press
+                        else -> return@collect
+                    }
+                    val down = pressed.isNotEmpty()
+                    launch {
+                        if (down) alpha.snapTo(DIM).also { invalidateDraw() }
+                        else alpha.animateTo(1f, tween(200, easing = Motion.enter)) { invalidateDraw() }
+                    }
+                }
+            }
+        }
+
+        override fun androidx.compose.ui.graphics.drawscope.ContentDrawScope.draw() {
+            val a = alpha.value
+            if (a >= 1f) { drawContent(); return }
+            paint.alpha = a
+            drawContext.canvas.saveLayer(androidx.compose.ui.geometry.Rect(androidx.compose.ui.geometry.Offset.Zero, size), paint)
+            drawContent()
+            drawContext.canvas.restore()
+        }
+    }
+}

@@ -345,7 +345,7 @@ fun AgentPaneView(paneID: String) {
                 },
             )
             val item = lightbox.item
-            FullScreenCover(item != null, onDismiss = { lightbox.item = null }) {
+            FullScreenCover(item != null, onDismiss = { lightbox.item = null }, darkTop = true) {
                 if (item != null) ImageLightboxView(
                     item, dismiss = { lightbox.item = null }, drafts = true,
                     // Annotate & Edit: the marked-up image and its notes go to the composer.

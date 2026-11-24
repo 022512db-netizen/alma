@@ -192,9 +192,49 @@ window.addEventListener('message', function (e) {
 });
 """
 
+/**
+ * A widget is tapped, not hovered (iOS WidgetView.touch): no grey tap box
+ * over the hit area, and a `:hover` look holds only for a pointer
+ * (`@media (hover: hover)`), so a tapped button doesn't keep its hover
+ * colour until the next tap. `:active` stays.
+ */
+internal const val widgetTouch = """
+(function () {
+  var st = document.createElement('style');
+  st.textContent = 'html{-webkit-tap-highlight-color:transparent}';
+  (document.head || document.documentElement).appendChild(st);
+  document.addEventListener('touchstart', function () {}, { passive: true });
+  function gate(rules, owner) {
+    for (var i = rules.length - 1; i >= 0; i--) {
+      var r = rules[i];
+      if (r.type === 1 && r.selectorText && r.selectorText.indexOf(':hover') >= 0) {
+        var sel = r.selectorText, body = r.cssText.slice(r.cssText.indexOf('{'));
+        var parts = sel.indexOf('(') < 0 ? sel.split(',') : [sel];
+        var hover = parts.filter(function (p) { return p.indexOf(':hover') >= 0; });
+        var rest = parts.filter(function (p) { return p.indexOf(':hover') < 0; });
+        try {
+          owner.deleteRule(i);
+          owner.insertRule('@media (hover: hover){' + hover.join(',') + body + '}', i);
+          if (rest.length) owner.insertRule(rest.join(',') + body, i);
+        } catch (e) {}
+      } else if ((r.type === 4 && !/hover/.test(r.conditionText || (r.media && r.media.mediaText) || '')) || r.type === 12) {
+        gate(r.cssRules, r);
+      }
+    }
+  }
+  function run() {
+    for (var k = 0; k < document.styleSheets.length; k++) {
+      try { gate(document.styleSheets[k].cssRules, document.styleSheets[k]); } catch (e) {}
+    }
+  }
+  document.addEventListener('DOMContentLoaded', run);
+  window.addEventListener('load', run);
+})();
+"""
+
 /** WKUserScript(.atDocumentStart): the bridge goes in front of the document's own scripts. */
 private fun withBridge(document: String): String {
-    val tag = "<script>$widgetBridge</script>"
+    val tag = "<script>$widgetBridge</script><script>$widgetTouch</script>"
     val head = Regex("<head[^>]*>", RegexOption.IGNORE_CASE).find(document)
     return if (head != null) document.substring(0, head.range.last + 1) + tag + document.substring(head.range.last + 1) else tag + document
 }

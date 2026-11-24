@@ -278,7 +278,7 @@ fun SimulatorLauncher(launch: SimulatorLaunch, devHook: Boolean = false) {
         }
     }
     val device = launch.device
-    FullScreenCover(visible = device != null, onDismiss = { launch.device = null }) {
+    FullScreenCover(visible = device != null, onDismiss = { launch.device = null }, darkTop = true) {
         if (device != null) {
             androidx.compose.runtime.key(device.udid) {
                 SimulatorFullView(app, device, onClose = { launch.device = null }, onSwitch = {

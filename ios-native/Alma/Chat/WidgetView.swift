@@ -124,12 +124,51 @@ private struct WidgetWebView: UIViewRepresentable {
     });
     """
 
+    /// A widget is tapped, not hovered: no grey tap box over the hit area,
+    /// and a `:hover` look holds only for a pointer (`@media (hover: hover)`),
+    /// so a tapped button doesn't keep its hover colour until the next tap.
+    /// `:active` stays, and an empty touch listener makes WebKit apply it.
+    static let touch = """
+    (function () {
+      var st = document.createElement('style');
+      st.textContent = 'html{-webkit-tap-highlight-color:transparent}';
+      (document.head || document.documentElement).appendChild(st);
+      document.addEventListener('touchstart', function () {}, { passive: true });
+      function gate(rules, owner) {
+        for (var i = rules.length - 1; i >= 0; i--) {
+          var r = rules[i];
+          if (r.type === 1 && r.selectorText && r.selectorText.indexOf(':hover') >= 0) {
+            var sel = r.selectorText, body = r.cssText.slice(r.cssText.indexOf('{'));
+            var parts = sel.indexOf('(') < 0 ? sel.split(',') : [sel];
+            var hover = parts.filter(function (p) { return p.indexOf(':hover') >= 0; });
+            var rest = parts.filter(function (p) { return p.indexOf(':hover') < 0; });
+            try {
+              owner.deleteRule(i);
+              owner.insertRule('@media (hover: hover){' + hover.join(',') + body + '}', i);
+              if (rest.length) owner.insertRule(rest.join(',') + body, i);
+            } catch (e) {}
+          } else if ((r.type === 4 && !/hover/.test(r.conditionText || (r.media && r.media.mediaText) || '')) || r.type === 12) {
+            gate(r.cssRules, r);
+          }
+        }
+      }
+      function run() {
+        for (var k = 0; k < document.styleSheets.length; k++) {
+          try { gate(document.styleSheets[k].cssRules, document.styleSheets[k]); } catch (e) {}
+        }
+      }
+      document.addEventListener('DOMContentLoaded', run);
+      window.addEventListener('load', run);
+    })();
+    """
+
     func makeCoordinator() -> Coordinator { Coordinator(onMessage: onMessage) }
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         let controller = WKUserContentController()
         controller.addUserScript(WKUserScript(source: Self.bridge, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        controller.addUserScript(WKUserScript(source: Self.touch, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         controller.add(context.coordinator, name: "widget")
         config.userContentController = controller
         let web = WKWebView(frame: .zero, configuration: config)

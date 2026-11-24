@@ -341,6 +341,26 @@ private fun DialogDim(amount: Float) {
     SideEffect { window?.setDimAmount(amount) }
 }
 
+/** A sheet, a cover or a menu is a window of its own, and it takes the
+ *  system bars over from the activity: their glyphs then follow the
+ *  *system* theme (M3's sheet reads isSystemInDarkTheme), not the one
+ *  picked in Settings, so a Light pin under a dark system put white glyphs
+ *  on a light page. And Android lays a contrast scrim over a transparent
+ *  three-button bar in such a window, a band that isn't the sheet's colour.
+ *  The glyphs go by what lies under each bar; no scrim. */
+@Composable
+internal fun DialogBarGlyphs(darkTop: Boolean, darkBottom: Boolean = darkTop) {
+    val window = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+    SideEffect {
+        window ?: return@SideEffect
+        if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !darkTop
+            isAppearanceLightNavigationBars = !darkBottom
+        }
+    }
+}
+
 class AlertField(val placeholder: String, val value: String, val onChange: (String) -> Unit, val secure: Boolean = false, val autocap: Boolean = true)
 
 @Composable
@@ -922,6 +942,7 @@ fun IosContextMenu(
     ) {
         DialogDim(0f)
         val dark = LocalDark.current
+        DialogBarGlyphs(dark)
         var shown by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { shown = true }
         val dim by animateFloatAsState(if (shown) 1f else 0f, tween(200), label = "context-dim")
@@ -1132,6 +1153,7 @@ fun IosSheet(
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
     ) {
         val column = this
+        DialogBarGlyphs(dark)
         // The sheet is its own window: glass here must not sample the page
         // under it (dark buttons came out lifted to (55,61,72) against iOS's
         // (42,47,57) from the chat behind showing through). Without a blur
@@ -1192,12 +1214,16 @@ fun IosSheet(
 @Composable
 fun isRegularWidth(): Boolean = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
 
-/** A full-screen cover: slides up over everything, back closes it. */
+/** A full-screen cover: slides up over everything, back closes it.
+ *  [darkTop]/[darkBottom]: the cover is black under that system bar (a
+ *  photo, a camera), so its glyphs are light in either theme. */
 @Composable
-fun FullScreenCover(visible: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+fun FullScreenCover(visible: Boolean, onDismiss: () -> Unit, darkTop: Boolean = false, darkBottom: Boolean = darkTop, content: @Composable () -> Unit) {
     if (!visible) return
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         BackHandler(onBack = onDismiss)
+        val dark = LocalDark.current
+        DialogBarGlyphs(dark || darkTop, dark || darkBottom)
         // Its own window, like a sheet: no blurring of the page underneath.
         CompositionLocalProvider(LocalHaze provides null) { Box(Modifier.fillMaxSize()) { content() } }
     }
