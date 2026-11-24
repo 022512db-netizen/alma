@@ -245,6 +245,18 @@ describe('BoardService', () => {
         expect(herdr.started[1].thread_id).toBe('run-thread');
     });
 
+    it('announces a board when a chat’s turn title changes, with no status change', async () => {
+        const b = board();
+        await svc.addCard(b.id, { title: 'T', column: 'doing' });
+        svc.announceChatChanges();
+        changed.length = 0;
+        svc.announceChatChanges();
+        expect(changed).toEqual([]);
+        herdr.panes[0].turn_title = 'Raising the timeout';
+        svc.announceChatChanges();
+        expect(changed).toEqual([b.id]);
+    });
+
     it('deleting a board deletes its cards', async () => {
         const b = board();
         const card = (await svc.addCard(b.id, { title: 'T' })).card;

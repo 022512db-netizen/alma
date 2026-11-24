@@ -157,6 +157,8 @@ export class BoardService {
     private readonly autoRunning = new Set<string>();
     private leave: (() => void) | null = null;
     private tick: NodeJS.Timeout | null = null;
+    /** Each board's last-seen chat statuses and titles: a turn title changes with no status change, and the board shows it. */
+    private seen = new Map<string, string>();
 
     constructor(private readonly options: BoardServiceOptions) {
         this.load();
@@ -186,6 +188,7 @@ export class BoardService {
         if (!host) return;
         this.leave = host.join(message => {
             if (message.type === 'status') this.statusChanged(message.change.pane_id, message.change.from, message.change.to);
+            else if (message.type === 'snapshot') this.announceChatChanges();
         });
     }
 
@@ -591,6 +594,25 @@ export class BoardService {
         if (boards.size) this.save();
         for (const b of boards) this.options.changed(b);
         for (const b of this.boards) if (b.parallel > 0) void this.autoRun(b.id);
+        this.announceChatChanges();
+    }
+
+    /** Sends `changed` for each board whose cards' chats show a different status or title than last time. */
+    announceChatChanges(): void {
+        const panes = this.panes();
+        if (!panes) return;
+        const sig = new Map<string, string>();
+        for (const c of this.cards) {
+            if (!c.chat) continue;
+            const v = this.cardView(c, panes).chat!;
+            sig.set(c.boardId, `${sig.get(c.boardId) ?? ''}${c.id}:${v.status}:${v.title ?? ''};`);
+        }
+        for (const [boardId, s] of sig) {
+            const before = this.seen.get(boardId);
+            this.seen.set(boardId, s);
+            if (before !== undefined && before !== s) this.options.changed(boardId);
+        }
+        for (const id of [...this.seen.keys()]) if (!sig.has(id)) this.seen.delete(id);
     }
 
     // ── Order ──────────────────────────────────────────────────────
