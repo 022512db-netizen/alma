@@ -67,6 +67,7 @@ import {
     FilePart,
     TextPart,
     UserContent,
+    AssistantContent,
     hasToolCall,
     isToolUIPart,
     LanguageModelUsage,
@@ -13295,6 +13296,31 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         const processedMessages: ModelMessage[] = [];
 
         for (const mm of modelMessages) {
+            if (mm?.role === 'assistant' && Array.isArray(mm.content)) {
+                // An image the assistant made (image generation, a hosted
+                // tool) is stored as a localhost gallery_cache URL. Providers
+                // can't fetch it, and Gemini refuses any URL in a model turn
+                // ("File data URLs in assistant messages are not supported"),
+                // so inline it from disk the way user attachments are.
+                const content: Exclude<AssistantContent, string> = [];
+                for (const part of mm.content) {
+                    if (part.type === 'file' || part.type === 'reasoning-file') {
+                        const fileUrl = normalizeFilePartData(part.data, part.mediaType);
+                        if (fileUrl && !fileUrl.startsWith('data:')) {
+                            const inlined = await this.inlineLocalFileUrl(fileUrl, part.mediaType);
+                            if (inlined) {
+                                const semi = inlined.indexOf(';');
+                                const inlinedType = semi > 5 ? inlined.slice(5, semi) : part.mediaType;
+                                content.push({ ...part, mediaType: inlinedType, data: inlined } as typeof part);
+                                continue;
+                            }
+                        }
+                    }
+                    content.push(part);
+                }
+                processedMessages.push({ ...mm, content });
+                continue;
+            }
             if (!mm || !Array.isArray(mm.content) || mm.role !== 'user') {
                 processedMessages.push(mm);
                 continue;

@@ -254,14 +254,25 @@ func convertToGoogleMessages(prompt provider.Prompt, o convertOptions) (any, []a
 				case provider.PartReasoningFile:
 					switch p.Data.Type {
 					case "url":
-						return nil, nil, unsupported("File data URLs in assistant messages are not supported")
+						m := dataURLRe.FindStringSubmatch(p.Data.URL)
+						if m == nil {
+							return nil, nil, unsupported("File data URLs in assistant messages are not supported")
+						}
+						parts = append(parts, jsjson.Obj("inlineData", jsjson.Obj("mimeType", m[1], "data", m[2]), "thought", true, "thoughtSignature", sig))
 					case "data":
 						parts = append(parts, jsjson.Obj("inlineData", jsjson.Obj("mimeType", p.MediaType, "data", p.Data.Data), "thought", true, "thoughtSignature", sig))
 					}
 				case provider.PartFile:
 					switch p.Data.Type {
 					case "url":
-						return nil, nil, unsupported("File data URLs in assistant messages are not supported")
+						// A base64 data: URL (an image the assistant made, kept
+						// in the thread) goes as inline bytes; only a remote URL,
+						// which Gemini cannot take in a model turn, is refused.
+						m := dataURLRe.FindStringSubmatch(p.Data.URL)
+						if m == nil {
+							return nil, nil, unsupported("File data URLs in assistant messages are not supported")
+						}
+						parts = append(parts, jsjson.Obj("inlineData", jsjson.Obj("mimeType", m[1], "data", m[2]), "thought", thoughtTrue(), "thoughtSignature", sig))
 					case "reference":
 						if isVertexLike {
 							return nil, nil, unsupported("file parts with provider references")
