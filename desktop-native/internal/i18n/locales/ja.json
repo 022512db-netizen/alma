@@ -5792,5 +5792,64 @@
         "earlier": "以前",
         "attach": "入力欄に添付",
         "toggle": "成果物とサブタスク"
+    },
+    "board": {
+        "title": "ボード",
+        "new": "新規ボード",
+        "create": "ボードを作成",
+        "switch": "ボードを切り替え",
+        "settings": "ボード設定",
+        "unavailable": "ボードを利用できません",
+        "empty": {
+            "title": "エージェントの作業を計画"
+        },
+        "column": {
+            "todo": "未着手",
+            "doing": "進行中",
+            "review": "レビュー",
+            "done": "完了"
+        },
+        "status": {
+            "working": "作業中",
+            "blocked": "あなたの対応待ち",
+            "stopped": "停止",
+            "gone": "チャット終了"
+        },
+        "needsYou": "対応が必要",
+        "addCard": "カードを追加",
+        "cardTitle": "タイトル",
+        "cardBody": "詳細",
+        "place": "ワークスペースまたはフォルダ",
+        "placeHint": "alma または ~/code/app",
+        "agent": "エージェント",
+        "agentDefault": "デフォルト",
+        "name": "名前",
+        "namePlaceholder": "リリース 0.5",
+        "autoRun": "自動実行",
+        "autoRunOff": "オフ",
+        "autoRunOn": "同時に {{count}} 件",
+        "autoRunTip": "{{count}} 件のカードを進行中に保ちます",
+        "fewer": "減らす",
+        "more": "増やす",
+        "follow": "パーソナルエージェントが追跡",
+        "deleteBoard": "ボードを削除",
+        "deleteBoardTitle": "「{{name}}」を削除しますか？",
+        "deleteBoardDesc": "カードも削除されます。チャットは残ります。",
+        "deleteCard": "カードを削除",
+        "deleteCardTitle": "「{{name}}」を削除しますか？",
+        "deleteCardDesc": "チャットは残ります。",
+        "lastReply": "最後の返信",
+        "openChat": "チャットを開く",
+        "start": "開始",
+        "accept": "承認",
+        "sendBack": "差し戻す",
+        "sendBackNote": "メモを付けて差し戻す",
+        "notePlaceholder": "まだ足りないものは？",
+        "toast": {
+            "startFailed": "カードを開始できませんでした：{{error}}",
+            "moveFailed": "カードを移動できませんでした：{{error}}",
+            "sendFailed": "送信できませんでした：{{error}}",
+            "deleteFailed": "削除できませんでした：{{error}}"
+        }
     }
 }

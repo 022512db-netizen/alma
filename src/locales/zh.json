@@ -199,6 +199,7 @@
             "open": "打开链接",
             "openInApp": "在内置浏览器中打开",
             "openExternal": "在系统浏览器中打开",
+            "openOnRemote": "在 {{host}} 上打开",
             "copy": "复制链接"
         },
         "sendAfterUpload": "上传完成后发送",
@@ -1589,7 +1590,11 @@
             "testProxyUnknownError": "代理测试出现未知错误",
             "caCertPath": "自定义 CA 证书包",
             "caCertPathPlaceholder": "/path/to/corporate-ca-bundle.pem",
-            "caCertPathDesc": "用于 TLS 拦截代理（如 Zscaler）企业网络的 PEM 证书包。在系统根证书基础上追加，作用于所有出站连接。留空时回退读取 SSL_CERT_FILE / REQUESTS_CA_BUNDLE 环境变量。"
+            "caCertPathDesc": "用于 TLS 拦截代理（如 Zscaler）企业网络的 PEM 证书包。在系统根证书基础上追加，作用于所有出站连接。留空时回退读取 SSL_CERT_FILE / REQUESTS_CA_BUNDLE 环境变量。",
+            "remoteRoutes": "远程电脑",
+            "remoteRoutesLan": "局域网",
+            "remoteRoutesTailnet": "Tailscale",
+            "remoteRoutesRelay": "加密中继"
         },
         "webSearch": {
             "title": "网络搜索",
@@ -5902,5 +5907,64 @@
         "earlier": "更早",
         "attach": "附加到输入框",
         "toggle": "产物与子任务"
+    },
+    "board": {
+        "title": "看板",
+        "new": "新建看板",
+        "create": "创建看板",
+        "switch": "切换看板",
+        "settings": "看板设置",
+        "unavailable": "看板不可用",
+        "empty": {
+            "title": "给你的智能体安排工作"
+        },
+        "column": {
+            "todo": "待办",
+            "doing": "进行中",
+            "review": "待验收",
+            "done": "完成"
+        },
+        "status": {
+            "working": "工作中",
+            "blocked": "等你处理",
+            "stopped": "已停下",
+            "gone": "对话已关闭"
+        },
+        "needsYou": "需要你",
+        "addCard": "添加卡片",
+        "cardTitle": "标题",
+        "cardBody": "详情",
+        "place": "工作区或文件夹",
+        "placeHint": "alma 或 ~/code/app",
+        "agent": "智能体",
+        "agentDefault": "默认",
+        "name": "名称",
+        "namePlaceholder": "0.5 版本",
+        "autoRun": "自动运行",
+        "autoRunOff": "关闭",
+        "autoRunOn": "同时 {{count}} 张",
+        "autoRunTip": "保持 {{count}} 张卡片在进行中",
+        "fewer": "减少",
+        "more": "增加",
+        "follow": "个人智能体跟进",
+        "deleteBoard": "删除看板",
+        "deleteBoardTitle": "删除“{{name}}”？",
+        "deleteBoardDesc": "它的卡片也会删除，对话会保留。",
+        "deleteCard": "删除卡片",
+        "deleteCardTitle": "删除“{{name}}”？",
+        "deleteCardDesc": "它的对话会保留。",
+        "lastReply": "最后回复",
+        "openChat": "打开对话",
+        "start": "开始",
+        "accept": "验收通过",
+        "sendBack": "退回",
+        "sendBackNote": "附说明退回",
+        "notePlaceholder": "还缺什么？",
+        "toast": {
+            "startFailed": "无法开始这张卡片：{{error}}",
+            "moveFailed": "无法移动卡片：{{error}}",
+            "sendFailed": "无法发送：{{error}}",
+            "deleteFailed": "无法删除：{{error}}"
+        }
     }
 }

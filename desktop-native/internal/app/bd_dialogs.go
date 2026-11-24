@@ -1,0 +1,535 @@
+package app
+
+import (
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+const (
+	bdDlgIn  = 220 * time.Millisecond
+	bdDlgOut = 150 * time.Millisecond
+)
+
+func bdPickReady() bool { return mygo.App.IsReady() }
+
+func bdPickDir() string {
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Directory: true, CreateDirectories: true})
+	if err != nil || len(paths) == 0 {
+		return ""
+	}
+	return paths[0]
+}
+
+// bdDialog is a centred dialog at width w: the app's frosted backdrop and
+// panel, coming in on a strong ease-out from 96% and going a little faster.
+func bdDialog(c *ui.Context, p *theme.Palette, key string, pres *presence, open bool, onClose func(), w float32, fn func()) {
+	if !pres.shown(open) {
+		return
+	}
+	ww, wh := c.Size()
+	ui.Overlay(c, func() {
+		root := ui.Box(c.Key(key)).Absolute().Left(0).Top(0).Right(0).Bottom(0)
+		if open {
+			root.Modal()
+		} else {
+			root.PassThrough()
+		}
+		d := bdDlgIn
+		if !open {
+			d = bdDlgOut
+		}
+		v := pres.progress(root, open, d, bdEaseOut)
+		if open && root.OverlayShortcut(0, ui.KeyEscape) {
+			onClose()
+		}
+		root.Children(func() {
+			back := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0)
+			dnFrostFade(back, v, 3, ui.RGBA(0, 0, 0, 0.3))
+			if open && back.Clicked() {
+				onClose()
+			}
+			w := min(w, ww-26)
+			bg, fg, edge := ui.Hex("#ffffff"), ui.Hex("#1e2939"), ui.Hex("#e5e7eb").Alpha(0.6)
+			shadow := ui.RGBA(0, 0, 0, 0.25)
+			if p.Dark {
+				bg, fg, edge = ui.Hex("#262626"), ui.Hex("#f3f4f6"), ui.Hex("#404040").Alpha(0.5)
+				shadow = ui.RGBA(0, 0, 0, 0.3)
+			}
+			panel := ui.Column(c.Key("panel"))
+			h := panel.LayoutBounds().H
+			panel.Absolute().Left((ww-w)/2).Top((wh-h)/2).Width(w).MaxHeight(wh*0.9).Radius(radiusXl).Border(1, edge).Background(bg).
+				TextColor(fg).Shadow(n1DlgShadow(p.Dark, shadow)).TransformOrigin(0.5, 0.5).Clip()
+			if h == 0 {
+				c.After(time.Millisecond)
+			}
+			if v < 1 {
+				sc := .96 + .04*v
+				panel.Opacity(v).Scale(sc, sc)
+			}
+			panel.Children(func() {
+				ui.Scroll(c.Key("scroll")).Shrink(1).MinHeight(0).Children(fn)
+			})
+		})
+	})
+}
+
+// ---- board: new, settings, delete ----
+
+func (a *App) bdOpenNewBoard() {
+	st := &a.bd
+	st.form = bdForm{}
+	st.newBoard, st.settings = true, false
+}
+
+func (a *App) bdOpenSettings() {
+	st := &a.bd
+	bd := st.board()
+	if bd == nil {
+		return
+	}
+	st.form = bdForm{name: bd.Name, place: bdPlaceOf(bd.Workspace, bd.Cwd), agent: bd.Agent, parallel: bd.Parallel, follow: bd.Follow}
+	st.settings, st.newBoard = true, false
+}
+
+// bdBoardDialog is New board and Board settings: name and where its chats
+// open; agent, auto-run and the personal agent under Advanced.
+func (a *App) bdBoardDialog(c *ui.Context, p *theme.Palette) {
+	st := &a.bd
+	f := &st.form
+	creating := st.newBoard
+	open := st.newBoard || st.settings
+	pres := &st.setPres
+	if creating || (!open && st.newPres.was) {
+		pres = &st.newPres
+	}
+	close := func() { st.newBoard, st.settings = false, false }
+	save := func() {
+		name := strings.TrimSpace(f.name)
+		if name == "" || f.busy {
+			return
+		}
+		ws, cwd := bdPlace(f.place)
+		body := map[string]any{"name": name, "workspace": ws, "cwd": cwd, "agent": f.agent, "parallel": f.parallel, "follow": f.follow}
+		f.busy, f.err = true, ""
+		if creating {
+			delete(body, "workspace")
+			delete(body, "cwd")
+			delete(body, "agent")
+			if ws != "" {
+				body["workspace"] = ws
+			}
+			if cwd != "" {
+				body["cwd"] = cwd
+			}
+			if f.agent != "" {
+				body["agent"] = f.agent
+			}
+		}
+		method, path := http.MethodPost, bdPath()
+		if !creating {
+			method, path = http.MethodPatch, bdPath(st.boardID)
+		}
+		go func() {
+			var out struct {
+				Board bdBoard `json:"board"`
+			}
+			err := a.bdCall(method, path, body, &out)
+			a.update(func() {
+				f.busy = false
+				if err != nil {
+					f.err = err.Error()
+					return
+				}
+				close()
+				found := false
+				for i := range st.boards {
+					if st.boards[i].ID == out.Board.ID {
+						st.boards[i], found = out.Board, true
+					}
+				}
+				if !found {
+					st.boards = append(st.boards, out.Board)
+				}
+				if creating {
+					a.bdSelect(out.Board.ID)
+				}
+				a.bdRefreshList()
+			})
+		}()
+	}
+	title := i18n.T("board.settings", "Board settings")
+	if creating {
+		title = i18n.T("board.new", "New board")
+	}
+	bdDialog(c, p, "bd-board-dlg", pres, open, close, 440, func() {
+		g4DlgHeader(c, p, title, "")
+		ui.Column(c).Gap(13).Padding(6.5, 19.5).Children(func() {
+			ui.Column(c).Gap(4.875).Children(func() {
+				bdFieldLabel(c, p, i18n.T("board.name", "Name"))
+				in := g3Input(c.Key("bd-name"), p, &f.name, i18n.T("board.namePlaceholder", "Alma 0.5"))
+				if pres.entering {
+					in.Focus()
+				}
+				if in.Submitted() {
+					save()
+				}
+			})
+			a.bdPlaceField(c, p, "bd-place", &f.place, true)
+			a.bdAdvanced(c, p, "bd-adv", &f.adv, func() {
+				bdAgentChips(c, p, "bd-agent", &f.agent)
+				bdParallel(c, p, &f.parallel)
+				ui.Row(c.Key("bd-follow")).FillWidth().Gap(9.75).AlignItems(ui.Center).Children(func() {
+					label := i18n.T("board.follow", "Personal agent follows")
+					ui.Text(c, label).Grow(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
+					if cmpSwitch(c, p, label, f.follow, false) {
+						f.follow = !f.follow
+					}
+				})
+			})
+			if f.err != "" {
+				g4Xs(c, f.err, p.Destructive)
+			}
+		})
+		g4DlgFooter(c, func() {
+			if !creating {
+				if g4Btn(c.Key("bd-del-board"), p, g4B{v: g4Ghost, icon: bdITrash, iconSize: 13, fg: p.Destructive, label: i18n.T("board.deleteBoard", "Delete board")}).Clicked() {
+					st.delBoard = true
+				}
+			}
+			ui.Box(c).Grow(1)
+			if g4Btn(c.Key("bd-cancel"), p, g4B{v: g4Outline, label: i18n.T("common.cancel", "Cancel")}).Clicked() {
+				close()
+			}
+			ok := i18n.T("common.save", "Save")
+			if creating {
+				ok = i18n.T("board.create", "Create board")
+			}
+			if g4Btn(c.Key("bd-save"), p, g4B{v: g4Primary, label: ok, spin: f.busy, disabled: strings.TrimSpace(f.name) == "" || f.busy}).Clicked() {
+				save()
+			}
+		})
+	})
+}
+
+// bdParallel is auto-run: how many cards the board keeps in progress,
+// Off for none.
+func bdParallel(c *ui.Context, p *theme.Palette, v *int) {
+	ui.Row(c.Key("bd-parallel")).FillWidth().Gap(9.75).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, i18n.T("board.autoRun", "Auto-run")).Grow(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
+		ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(2).Children(func() {
+			g := ghostIcon{w: 24, radius: radiusMd, icon: 12, fg: p.MutedForeground, hoverFg: p.Foreground, disabled: *v <= 0}
+			if g.build(c.Key("minus"), p, bdIMinus, i18n.T("board.fewer", "Fewer")).Clicked() && *v > 0 {
+				*v--
+			}
+			s := i18n.T("board.autoRunOff", "Off")
+			if *v > 0 {
+				s = i18n.T("board.autoRunOn", "{{count}} at a time", "count", *v)
+			}
+			ui.Text(c, s).MinWidth(78).TextAlign(ui.Center).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).NoWrap()
+			g = ghostIcon{w: 24, radius: radiusMd, icon: 12, fg: p.MutedForeground, hoverFg: p.Foreground, disabled: *v >= 20}
+			if g.build(c.Key("plus"), p, bdIPlus, i18n.T("board.more", "More")).Clicked() && *v < 20 {
+				*v++
+			}
+		})
+	})
+}
+
+func (a *App) bdDeleteBoardDialog(c *ui.Context, p *theme.Palette) {
+	st := &a.bd
+	bd := st.board()
+	name := ""
+	if bd != nil {
+		name = bd.Name
+	}
+	cancel := func() { st.delBoard = false }
+	g3AlertDialog(c, p, "bd-del-board-dlg", &st.delBoardPres, st.delBoard, cancel,
+		i18n.T("board.deleteBoardTitle", "Delete “{{name}}”?", "name", name),
+		i18n.T("board.deleteBoardDesc", "Its cards go too. Their chats stay open."), func() {
+			if g3AlertButton(c.Key("no"), p, false, i18n.T("common.cancel", "Cancel")).Clicked() {
+				cancel()
+			}
+			if g3AlertButton(c.Key("yes"), p, true, i18n.T("common.delete", "Delete")).Clicked() {
+				id := st.boardID
+				st.delBoard, st.settings = false, false
+				go func() {
+					err := a.bdCall(http.MethodDelete, bdPath(id), nil, nil)
+					a.update(func() {
+						if err != nil {
+							a.pushToast(toastError, i18n.T("board.toast.deleteFailed", "Couldn't delete: {{error}}", "error", err.Error()), "")
+							return
+						}
+						var rest []bdBoard
+						for _, b := range st.boards {
+							if b.ID != id {
+								rest = append(rest, b)
+							}
+						}
+						st.boards = rest
+						a.bdPickBoard()
+						a.bdRefreshList()
+					})
+				}()
+			}
+		})
+}
+
+// ---- a card's details ----
+
+func (a *App) bdOpenCard(id string) {
+	st := &a.bd
+	cd := st.card(id)
+	if cd == nil {
+		return
+	}
+	st.detail, st.detFor = id, id
+	st.detForm = bdForm{name: cd.Title, body: cd.Body, place: bdPlaceOf(cd.Workspace, cd.Cwd), agent: cd.Agent}
+	st.note, st.noteOn = "", false
+}
+
+// bdCardEdits is what the details changed, as PATCH fields.
+func (st *bdState) cardEdits(cd *bdCard) map[string]any {
+	f := &st.detForm
+	m := map[string]any{}
+	if t := strings.TrimSpace(f.name); t != "" && t != cd.Title {
+		m["title"] = t
+	}
+	if f.body != cd.Body {
+		m["body"] = f.body
+	}
+	if f.place != bdPlaceOf(cd.Workspace, cd.Cwd) {
+		ws, cwd := bdPlace(f.place)
+		m["workspace"], m["cwd"] = ws, cwd
+	}
+	if f.agent != cd.Agent {
+		m["agent"] = f.agent
+	}
+	return m
+}
+
+// bdCardDialog is a card's details: its title and text to edit, its
+// chat, its last reply, and what can be done with it from its column.
+func (a *App) bdCardDialog(c *ui.Context, p *theme.Palette) {
+	st := &a.bd
+	open := st.detail != ""
+	cd := st.card(st.detFor)
+	if cd == nil {
+		if open {
+			st.detail = "" // gone from the board
+		}
+		open = false
+		if !st.detailPres.was {
+			return
+		}
+		cd = &bdCard{}
+	}
+	f := &st.detForm
+	edits := func() map[string]any {
+		if cd.ID == "" {
+			return nil
+		}
+		return st.cardEdits(cd)
+	}
+	close := func() {
+		if m := edits(); len(m) > 0 {
+			a.bdMutate(http.MethodPatch, bdPath("cards", cd.ID), m, nil)
+		}
+		st.detail = ""
+	}
+	// act sends the edits with a column change (Start, Accept) and closes.
+	act := func(kind string, extra map[string]any) {
+		m := edits()
+		if m == nil {
+			m = map[string]any{}
+		}
+		for k, v := range extra {
+			m[k] = v
+		}
+		st.acting = kind
+		id := cd.ID
+		a.bdMutate(http.MethodPatch, bdPath("cards", id), m, func(_ *bdCard, startErr string, err error) {
+			st.acting = ""
+			if err != nil {
+				a.pushToast(toastError, i18n.T("board.toast.moveFailed", "Couldn't move the card: {{error}}", "error", err.Error()), "")
+				return
+			}
+			if st.detail == id && startErr == "" {
+				st.detail = ""
+			}
+		})
+	}
+	sendBack := func() {
+		note := strings.TrimSpace(st.note)
+		if note == "" || st.acting != "" {
+			return
+		}
+		id := cd.ID
+		if m := edits(); len(m) > 0 {
+			a.bdMutate(http.MethodPatch, bdPath("cards", id), m, nil)
+		}
+		st.acting = "send"
+		a.bdMutate(http.MethodPost, bdPath("cards", id, "send"), map[string]any{"text": note}, func(_ *bdCard, _ string, err error) {
+			st.acting = ""
+			if err != nil {
+				a.pushToast(toastError, i18n.T("board.toast.sendFailed", "Couldn't send: {{error}}", "error", err.Error()), "")
+				return
+			}
+			st.note, st.noteOn = "", false
+			if st.detail == id {
+				st.detail = ""
+			}
+		})
+	}
+	bdDialog(c, p, "bd-card-dlg", &st.detailPres, open, close, 520, func() {
+		ui.Column(c).Gap(11.375).Padding(16.25, 19.5, 6.5, 19.5).Children(func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Box(c).Height(20).Padding(0, 7).Radius(10).Background(p.Foreground.Alpha(.06)).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+					ui.Text(c, bdColumnTitle(cd.Column)).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Foreground.Alpha(.8)).NoWrap()
+				})
+				if cd.NeedsYou {
+					ui.Row(c).Gap(4.875).AlignItems(ui.Center).Padding(0, 7).Height(20).Radius(10).Background(hdsOrange500.Alpha(.14)).Children(func() {
+						hdsStatusDot(c, p, herdr.StatusBlocked, "bdd:"+cd.ID)
+						ui.Text(c, i18n.T("board.needsYou", "Needs you")).FontSize(textXs).LineHeight(lhXs).FontWeight(600).TextColor(hdsOrange500).NoWrap()
+					})
+				}
+			})
+			title := g3Input(c.Key("bd-det-title"), p, &f.name, i18n.T("board.cardTitle", "Title"))
+			title.FontSize(13).FontWeight(500)
+			g3Textarea(c.Key("bd-det-body"), p, &f.body, i18n.T("board.cardBody", "Details"), 10)
+			if cd.Error != "" {
+				ui.Row(c).Gap(6.5).AlignItems(ui.Start).Padding(8, 9.75).Radius(8).Background(p.Destructive.Alpha(.08)).Children(func() {
+					ui.Icon(c, bdIAlert).Size(13, 13).Margin(1.5, 0, 0, 0).Shrink(0).TextColor(p.Destructive)
+					ui.Text(c, cd.Error).Grow(1).MinWidth(0).Selectable().FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive).TextAlign(ui.Start)
+				})
+			}
+			if cd.Chat != nil {
+				a.bdChatRow(c, p, cd)
+			}
+			if cd.LastReply != "" {
+				ui.Column(c.Key("bd-reply")).Gap(4.875).Children(func() {
+					bdFieldLabel(c, p, i18n.T("board.lastReply", "Last reply"))
+					ui.Scroll(c.Key("bd-reply-scroll")).MaxHeight(180).Radius(8).Background(p.Foreground.Alpha(.04)).Children(func() {
+						ui.Text(c, strings.TrimSpace(cd.LastReply)).Padding(8, 9.75).Selectable().FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground.Alpha(.85)).TextAlign(ui.Start)
+					})
+				})
+			}
+			if cd.Column == "review" && st.noteOn {
+				in := g3Textarea(c.Key("bd-note"), p, &st.note, i18n.T("board.notePlaceholder", "What's still missing?"), 6)
+				if g3Mounted(in) {
+					in.Focus()
+				}
+			}
+			a.bdAdvanced(c, p, "bd-det-adv", &f.adv, func() {
+				a.bdPlaceField(c, p, "bd-det-place", &f.place, false)
+				bdAgentChips(c, p, "bd-det-agent", &f.agent)
+			})
+		})
+		g4DlgFooter(c, func() {
+			if g4Btn(c.Key("bd-det-del"), p, g4B{v: g4Ghost, icon: bdITrash, iconSize: 13, fg: p.Destructive, iconOnly: true,
+				tip: i18n.T("board.deleteCard", "Delete card")}).Clicked() {
+				st.delCard = true
+			}
+			ui.Box(c).Grow(1)
+			switch cd.Column {
+			case "todo":
+				if g4Btn(c.Key("bd-start"), p, g4B{v: g4Primary, icon: bdIPlay, iconSize: 10, label: i18n.T("board.start", "Start"),
+					spin: st.acting == "start", disabled: st.acting != ""}).Clicked() {
+					act("start", map[string]any{"column": "doing"})
+				}
+			case "review":
+				if st.noteOn {
+					if g4Btn(c.Key("bd-note-cancel"), p, g4B{v: g4Ghost, label: i18n.T("common.cancel", "Cancel")}).Clicked() {
+						st.noteOn = false
+					}
+					if g4Btn(c.Key("bd-send"), p, g4B{v: g4Primary, icon: bdISendBack, iconSize: 13, label: i18n.T("board.sendBack", "Send back"),
+						spin: st.acting == "send", disabled: strings.TrimSpace(st.note) == "" || st.acting != ""}).Clicked() {
+						sendBack()
+					}
+					return
+				}
+				if g4Btn(c.Key("bd-sendback"), p, g4B{v: g4Outline, icon: bdISendBack, iconSize: 13, label: i18n.T("board.sendBackNote", "Send back with a note")}).Clicked() {
+					st.noteOn = true
+				}
+				if g4Btn(c.Key("bd-accept"), p, g4B{v: g4Primary, icon: bdICheck, iconSize: 13, label: i18n.T("board.accept", "Accept"),
+					spin: st.acting == "accept", disabled: st.acting != ""}).Clicked() {
+					act("accept", map[string]any{"column": "done"})
+				}
+			default:
+				if g4Btn(c.Key("bd-done"), p, g4B{v: g4Outline, label: i18n.T("common.close", "Close")}).Clicked() {
+					close()
+				}
+			}
+		})
+	})
+}
+
+// bdChatRow is the card's chat: its status and turn, and Open chat.
+func (a *App) bdChatRow(c *ui.Context, p *theme.Palette, cd *bdCard) {
+	ch := cd.Chat
+	ui.Row(c.Key("bd-chat")).FillWidth().Gap(9.75).AlignItems(ui.Center).Padding(8, 9.75).Radius(8).Border(1, p.Border).Children(func() {
+		hdsAgentMark(c, p, ch.Agent, true, false)
+		ui.Column(c).Grow(1).MinWidth(0).Gap(1.625).Children(func() {
+			t := ch.Title
+			if t == "" {
+				t = ch.Workspace
+			}
+			if t != "" {
+				ui.Text(c, t).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+			}
+			if label, status, ok := bdStatus(cd); ok {
+				ui.Row(c).Gap(5.5).AlignItems(ui.Center).Children(func() {
+					bdStatusMark(c, p, status, "c"+cd.ID)
+					ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
+				})
+			}
+		})
+		if ch.Status != "gone" && ch.PaneID != "" {
+			if g4Btn(c.Key("bd-open-chat"), p, g4B{v: g4Outline, sm: true, icon: bdIChat, iconSize: 12, label: i18n.T("board.openChat", "Open chat")}).Clicked() {
+				a.bd.detail = ""
+				a.hdsOpenPane(herdr.LocalHostID, ch.PaneID)
+			}
+		}
+	})
+}
+
+func (a *App) bdDeleteCardDialog(c *ui.Context, p *theme.Palette) {
+	st := &a.bd
+	cancel := func() { st.delCard = false }
+	name := ""
+	if cd := st.card(st.detFor); cd != nil {
+		name = cd.Title
+	}
+	g3AlertDialog(c, p, "bd-del-card-dlg", &st.delPres, st.delCard, cancel,
+		i18n.T("board.deleteCardTitle", "Delete “{{name}}”?", "name", name),
+		i18n.T("board.deleteCardDesc", "Its chat stays open."), func() {
+			if g3AlertButton(c.Key("no"), p, false, i18n.T("common.cancel", "Cancel")).Clicked() {
+				cancel()
+			}
+			if g3AlertButton(c.Key("yes"), p, true, i18n.T("common.delete", "Delete")).Clicked() {
+				id := st.detFor
+				st.delCard, st.detail = false, ""
+				var rest []bdCard
+				for _, cd := range st.cards {
+					if cd.ID != id {
+						rest = append(rest, cd)
+					}
+				}
+				st.cards = rest
+				a.bdMutate(http.MethodDelete, bdPath("cards", id), nil, func(_ *bdCard, _ string, err error) {
+					if err != nil {
+						a.pushToast(toastError, i18n.T("board.toast.deleteFailed", "Couldn't delete: {{error}}", "error", err.Error()), "")
+					}
+				})
+			}
+		})
+}
+
+var _ = strconv.Itoa

@@ -1,0 +1,501 @@
+package app
+
+// Boards (docs/board.md): a kanban of coding tasks whose cards run in herdr
+// chats. The server applies every rule (starting a card moved to In
+// progress, the moves its chat makes, auto-run); this side shows the board,
+// edits it, and refetches on /ws/threads' board_changed. The boards live
+// on this computer's server, so they talk to the local herdr host's
+// backend (the same base as the API client).
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"sort"
+	"strings"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+)
+
+// bdRoute is the board page: one segment under /agents, so it keeps the
+// herdr sidebar and never reads as /agents/<host>/<pane>.
+const bdRoute = "/agents/boards"
+
+// bdColumns are the four fixed columns, left to right.
+var bdColumns = []string{"todo", "doing", "review", "done"}
+
+type bdCounts struct {
+	Todo     int `json:"todo"`
+	Doing    int `json:"doing"`
+	Review   int `json:"review"`
+	Done     int `json:"done"`
+	NeedsYou int `json:"needsYou"`
+}
+
+type bdBoard struct {
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	Workspace string   `json:"workspace"`
+	Cwd       string   `json:"cwd"`
+	Agent     string   `json:"agent"`
+	Parallel  int      `json:"parallel"`
+	Follow    bool     `json:"follow"`
+	Counts    bdCounts `json:"counts"`
+	CreatedAt string   `json:"createdAt"`
+	UpdatedAt string   `json:"updatedAt"`
+}
+
+type bdChat struct {
+	PaneID      string `json:"paneId"`
+	WorkspaceID string `json:"workspaceId"`
+	Workspace   string `json:"workspace"`
+	Agent       string `json:"agent"`
+	Status      string `json:"status"`
+	Title       string `json:"title"`
+}
+
+type bdCard struct {
+	ID         string  `json:"id"`
+	BoardID    string  `json:"boardId"`
+	Title      string  `json:"title"`
+	Body       string  `json:"body"`
+	Column     string  `json:"column"`
+	Order      int     `json:"order"`
+	Workspace  string  `json:"workspace"`
+	Cwd        string  `json:"cwd"`
+	Agent      string  `json:"agent"`
+	Chat       *bdChat `json:"chat"`
+	NeedsYou   bool    `json:"needsYou"`
+	LastReply  string  `json:"lastReply"`
+	Error      string  `json:"error"`
+	CreatedAt  string  `json:"createdAt"`
+	UpdatedAt  string  `json:"updatedAt"`
+	StartedAt  string  `json:"startedAt"`
+	FinishedAt string  `json:"finishedAt"`
+}
+
+// bdForm is the board form (new board, board settings) and the card form
+// (a new card, the card's details): place is a herdr workspace or a
+// folder, as one field.
+type bdForm struct {
+	name, body, place, agent string
+	parallel                 int
+	follow                   bool
+	adv                      bool // Advanced unfolded
+	busy                     bool
+	err                      string
+}
+
+type bdState struct {
+	probing, probed bool // GET /api/boards asked / answered
+	avail           bool // it answered with boards: the entry shows
+	boards          []bdBoard
+	boardID         string // the board shown
+	prefRead        bool
+
+	cards    []bdCard
+	cardsFor string // the board cards are of
+	loading  bool
+
+	seq, mutSeq int // fetch/mutation order: a fetch older than a move is dropped
+	inflight    int // mutations on their way
+	stale       bool
+
+	// drag: where a dragged card would land
+	overCol string
+	overIdx int
+	rects   map[string]bdRect
+	dropped string // the card just dropped: it lands where it was let go, without gliding
+
+	// the board switcher, the dialogs
+	switcher     bool
+	switcherPres presence
+	newBoard     bool
+	newPres      presence
+	settings     bool
+	setPres      presence
+	form         bdForm // whichever board dialog is open
+	delBoard     bool
+	delBoardPres presence
+
+	adding  bool // To do's add-card composer
+	addForm bdForm
+
+	detail     string // the card open in its details
+	detailPres presence
+	detForm    bdForm
+	detFor     string // the card detForm was filled from
+	note       string // the send-back note
+	noteOn     bool
+	delCard    bool
+	delPres    presence
+	acting     string // the action under way in the details
+}
+
+type bdRect struct{ y, h float32 }
+
+// bdBackend is this computer's server, where boards live.
+func (a *App) bdBackend() *herdr.Backend {
+	if a.hds.reg == nil {
+		return nil
+	}
+	st := a.hds.reg.Store(herdr.LocalHostID)
+	if st == nil {
+		return nil
+	}
+	return st.Backend
+}
+
+// bdErr is the error an answer carries: { error: { code, message } } from
+// the board routes, a plain { error } or the status otherwise.
+func bdErr(r herdr.Response, err error) error {
+	if err != nil {
+		return err
+	}
+	if m, ok := r.JSON.(map[string]any); ok && !r.OK {
+		switch e := m["error"].(type) {
+		case map[string]any:
+			if s, _ := e["message"].(string); s != "" {
+				return errors.New(s)
+			}
+		case string:
+			if e != "" {
+				return errors.New(e)
+			}
+		}
+	}
+	if !r.OK {
+		return fmt.Errorf("HTTP %d", r.Status)
+	}
+	if r.JSON == nil {
+		return errors.New("not JSON")
+	}
+	return nil
+}
+
+// bdCall sends a request and decodes its answer into out (nil for none).
+func (a *App) bdCall(method, path string, body, out any) error {
+	b := a.bdBackend()
+	if b == nil {
+		return errors.New("not connected")
+	}
+	var r herdr.Response
+	var err error
+	if body == nil {
+		r, err = b.Request(a.ctx, method, path, nil, nil)
+	} else {
+		r, err = b.JSONRequest(a.ctx, method, path, body)
+	}
+	if err := bdErr(r, err); err != nil {
+		return err
+	}
+	if out != nil {
+		return json.Unmarshal(r.Raw, out)
+	}
+	return nil
+}
+
+func bdPath(parts ...string) string {
+	s := "/api/boards"
+	for _, p := range parts {
+		s += "/" + url.PathEscape(p)
+	}
+	return s
+}
+
+// bdProbe fetches the board list; a server without boards (an older
+// one: 404, or its web app) leaves the entry hidden.
+func (a *App) bdProbe() {
+	st := &a.bd
+	if st.probing || a.bdBackend() == nil {
+		return
+	}
+	st.probing = true
+	go func() {
+		var out struct {
+			Boards *[]bdBoard `json:"boards"`
+		}
+		err := a.bdCall(http.MethodGet, bdPath(), nil, &out)
+		a.update(func() {
+			st.probing, st.probed = false, true
+			if err != nil || out.Boards == nil {
+				st.avail = false
+				return
+			}
+			st.avail = true
+			st.boards = *out.Boards
+			a.bdPickBoard()
+		})
+	}()
+}
+
+// bdPickBoard keeps the shown board one that exists: the last one shown,
+// else the first.
+func (a *App) bdPickBoard() {
+	st := &a.bd
+	if !st.prefRead {
+		st.prefRead = true
+		if st.boardID == "" {
+			artPrefGet("alma.board.last", &st.boardID)
+		}
+	}
+	if st.board() != nil {
+		return
+	}
+	id := ""
+	if len(st.boards) > 0 {
+		id = st.boards[0].ID
+	}
+	a.bdSelect(id)
+}
+
+func (a *App) bdSelect(id string) {
+	st := &a.bd
+	if st.boardID == id && st.cardsFor == id {
+		return
+	}
+	st.boardID = id
+	st.detail = ""
+	st.adding = false
+	if id != "" {
+		artPrefSet("alma.board.last", id)
+	}
+	a.bdFetchBoard()
+}
+
+func (st *bdState) board() *bdBoard {
+	for i := range st.boards {
+		if st.boards[i].ID == st.boardID {
+			return &st.boards[i]
+		}
+	}
+	return nil
+}
+
+func (st *bdState) card(id string) *bdCard {
+	for i := range st.cards {
+		if st.cards[i].ID == id {
+			return &st.cards[i]
+		}
+	}
+	return nil
+}
+
+// column is the cards of col, top first.
+func (st *bdState) column(col string) []bdCard {
+	var out []bdCard
+	for _, cd := range st.cards {
+		if cd.Column == col {
+			out = append(out, cd)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Order < out[j].Order })
+	return out
+}
+
+// bdFetchBoard refetches the shown board and its cards.
+func (a *App) bdFetchBoard() {
+	st := &a.bd
+	id := st.boardID
+	if id == "" {
+		st.cards, st.cardsFor = nil, ""
+		return
+	}
+	if st.cardsFor != id {
+		st.loading = true
+	}
+	st.seq++
+	seq := st.seq
+	go func() {
+		var out struct {
+			Board bdBoard  `json:"board"`
+			Cards []bdCard `json:"cards"`
+		}
+		err := a.bdCall(http.MethodGet, bdPath(id), nil, &out)
+		a.update(func() {
+			if st.boardID != id {
+				return
+			}
+			if seq < st.mutSeq || st.inflight > 0 {
+				st.stale = true // a move went out after it was asked: ask again once it lands
+				return
+			}
+			st.loading = false
+			if err != nil {
+				if st.cardsFor != id {
+					st.cards, st.cardsFor = nil, id
+				}
+				return
+			}
+			st.cards, st.cardsFor = out.Cards, id
+			for i := range st.boards {
+				if st.boards[i].ID == id {
+					st.boards[i] = out.Board
+				}
+			}
+		})
+	}()
+}
+
+// bdOnEvent refetches what a board_changed names: the list always (its
+// counts), the shown board when it is the one.
+func (a *App) bdOnEvent(ev api.Event) {
+	if ev.Type != "board_changed" {
+		return
+	}
+	var d struct {
+		BoardID string `json:"boardId"`
+	}
+	_ = json.Unmarshal(ev.Data, &d)
+	st := &a.bd
+	if !st.probing {
+		a.bdRefreshList()
+	}
+	if d.BoardID == "" || d.BoardID == st.boardID {
+		a.bdFetchBoard()
+	}
+}
+
+// bdRefreshList refetches the board list (names, counts).
+func (a *App) bdRefreshList() {
+	st := &a.bd
+	if a.bdBackend() == nil {
+		return
+	}
+	st.probing = true
+	go func() {
+		var out struct {
+			Boards *[]bdBoard `json:"boards"`
+		}
+		err := a.bdCall(http.MethodGet, bdPath(), nil, &out)
+		a.update(func() {
+			st.probing, st.probed = false, true
+			if err != nil || out.Boards == nil {
+				return
+			}
+			st.avail = true
+			st.boards = *out.Boards
+			a.bdPickBoard()
+		})
+	}()
+}
+
+// bdMutate sends a change; the card it answers with replaces the shown
+// one, and the board is refetched once nothing else is on its way.
+func (a *App) bdMutate(method, path string, body any, done func(cd *bdCard, startErr string, err error)) {
+	st := &a.bd
+	st.seq++
+	st.mutSeq = st.seq
+	st.inflight++
+	go func() {
+		var out struct {
+			Card  *bdCard `json:"card"`
+			Error any     `json:"error"`
+		}
+		err := a.bdCall(method, path, body, &out)
+		a.update(func() {
+			st.inflight--
+			startErr := ""
+			if s, ok := out.Error.(string); ok {
+				startErr = s
+			}
+			if err == nil && out.Card != nil {
+				if cd := st.card(out.Card.ID); cd != nil {
+					*cd = *out.Card
+				} else if out.Card.BoardID == st.boardID {
+					st.cards = append(st.cards, *out.Card)
+				}
+			}
+			if done != nil {
+				done(out.Card, startErr, err)
+			}
+			if startErr != "" {
+				a.pushToast(toastError, i18n.T("board.toast.startFailed", "Couldn't start the card: {{error}}", "error", startErr), "")
+			}
+			if st.inflight == 0 {
+				st.stale = false
+				a.bdFetchBoard()
+				a.bdRefreshList()
+			}
+		})
+	}()
+}
+
+// bdMove puts a card at index of col (among the column's other cards),
+// at once here, then on the server.
+func (a *App) bdMove(id, col string, index int) {
+	st := &a.bd
+	cd := st.card(id)
+	if cd == nil {
+		return
+	}
+	from := cd.Column
+	others := []bdCard{}
+	for _, o := range st.column(col) {
+		if o.ID != id {
+			others = append(others, o)
+		}
+	}
+	index = max(0, min(index, len(others)))
+	if from == col {
+		cur := -1
+		for i, o := range st.column(col) {
+			if o.ID == id {
+				cur = i
+			}
+		}
+		if cur == index {
+			return
+		}
+	}
+	// The local order, as the server's place() makes it.
+	moved := *cd
+	moved.Column = col
+	if from != col {
+		moved.Error = ""
+	}
+	order := append(append(append([]bdCard{}, others[:index]...), moved), others[index:]...)
+	for i, o := range order {
+		if c := st.card(o.ID); c != nil {
+			c.Column, c.Order = col, i
+			if o.ID == id {
+				c.Error = moved.Error
+			}
+		}
+	}
+	if from != col {
+		for i, o := range st.column(from) {
+			if c := st.card(o.ID); c != nil {
+				c.Order = i
+			}
+		}
+	}
+	a.bdMutate(http.MethodPatch, bdPath("cards", id), map[string]any{"column": col, "index": index}, func(_ *bdCard, _ string, err error) {
+		if err != nil {
+			a.pushToast(toastError, i18n.T("board.toast.moveFailed", "Couldn't move the card: {{error}}", "error", err.Error()), "")
+		}
+	})
+}
+
+// bdPlace splits a "workspace or folder" field: a path is a folder, a
+// name a herdr workspace.
+func bdPlace(s string) (workspace, cwd string) {
+	s = strings.TrimSpace(s)
+	if strings.HasPrefix(s, "/") || strings.HasPrefix(s, "~") || strings.HasPrefix(s, ".") ||
+		(len(s) > 2 && s[1] == ':' && (s[2] == '\\' || s[2] == '/')) {
+		return "", s
+	}
+	return s, ""
+}
+
+// bdPlaceOf is the field's value for a workspace and folder.
+func bdPlaceOf(workspace, cwd string) string {
+	if workspace != "" {
+		return workspace
+	}
+	return cwd
+}

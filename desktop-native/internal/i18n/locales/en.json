@@ -5934,5 +5934,64 @@
         "earlier": "Earlier",
         "attach": "Attach",
         "toggle": "Outputs and subtasks"
+    },
+    "board": {
+        "title": "Boards",
+        "new": "New board",
+        "create": "Create board",
+        "switch": "Switch board",
+        "settings": "Board settings",
+        "unavailable": "Boards aren't available",
+        "empty": {
+            "title": "Plan work for your agents"
+        },
+        "column": {
+            "todo": "To do",
+            "doing": "In progress",
+            "review": "Review",
+            "done": "Done"
+        },
+        "status": {
+            "working": "Working",
+            "blocked": "Waits on you",
+            "stopped": "Stopped",
+            "gone": "Chat closed"
+        },
+        "needsYou": "Needs you",
+        "addCard": "Add card",
+        "cardTitle": "Title",
+        "cardBody": "Details",
+        "place": "Workspace or folder",
+        "placeHint": "alma or ~/code/app",
+        "agent": "Agent",
+        "agentDefault": "Default",
+        "name": "Name",
+        "namePlaceholder": "Release 0.5",
+        "autoRun": "Auto-run",
+        "autoRunOff": "Off",
+        "autoRunOn": "{{count}} at a time",
+        "autoRunTip": "Keeps {{count}} cards in progress",
+        "fewer": "Fewer",
+        "more": "More",
+        "follow": "Personal agent follows",
+        "deleteBoard": "Delete board",
+        "deleteBoardTitle": "Delete “{{name}}”?",
+        "deleteBoardDesc": "Its cards go too. Their chats stay open.",
+        "deleteCard": "Delete card",
+        "deleteCardTitle": "Delete “{{name}}”?",
+        "deleteCardDesc": "Its chat stays open.",
+        "lastReply": "Last reply",
+        "openChat": "Open chat",
+        "start": "Start",
+        "accept": "Accept",
+        "sendBack": "Send back",
+        "sendBackNote": "Send back with a note",
+        "notePlaceholder": "What's still missing?",
+        "toast": {
+            "startFailed": "Couldn't start the card: {{error}}",
+            "moveFailed": "Couldn't move the card: {{error}}",
+            "sendFailed": "Couldn't send: {{error}}",
+            "deleteFailed": "Couldn't delete: {{error}}"
+        }
     }
 }

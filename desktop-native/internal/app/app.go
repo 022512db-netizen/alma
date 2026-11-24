@@ -65,6 +65,7 @@ type App struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	hds    hdsState      // herdr side (hds_state.go)
+	bd     bdState       // boards (bd_api.go)
 	rc     rcState       // the Alma side on another computer (rc_host.go)
 	rcb    rcBrowseState // its folder browser (rc_browse.go)
 	n3a    n3aState      // replies, reactions, herdr chat cards (n3a_state.go)

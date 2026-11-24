@@ -26,6 +26,7 @@ func (a *App) handleEvent(ev api.Event) {
 	a.w4OnEvent(ev)  // w4_tts.go: auto-read replies, remote_host_status
 	a.y2OnEvent(ev)  // y2_origin.go: generating_snapshot compacting, typing-indicator state
 	a.extOnEvent(ev) // ext_live.go: a bot chat new to the list, with Show External Chats on
+	a.bdOnEvent(ev)  // bd_api.go: board_changed
 	if sbWorkspaceEvent(ev.Type) {
 		a.sbFetchWorkspaces() // a project made, changed or removed elsewhere (alma project create)
 	}

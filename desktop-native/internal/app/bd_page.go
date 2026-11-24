@@ -1,0 +1,663 @@
+package app
+
+import (
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// The curves boards move along: entering and leaving, and what the person
+// started, on a strong ease-out; a card moving on the board on a strong
+// ease-in-out.
+var (
+	bdEaseOut   = ui.CubicBezier(.23, 1, .32, 1)
+	bdEaseInOut = ui.CubicBezier(.77, 0, .175, 1)
+)
+
+const (
+	bdColMinW  = 236
+	bdColGap   = 10
+	bdCardGap  = 6
+	bdMoveDur  = 240 * time.Millisecond
+	bdPressDur = 120 * time.Millisecond
+)
+
+var (
+	bdIKanban   = lucide(`<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 7v7"/><path d="M12 7v4"/><path d="M16 7v9"/>`)
+	bdIPlus     = lucide(`<path d="M5 12h14"/><path d="M12 5v14"/>`)
+	bdIChevron  = lucide(`<path d="m6 9 6 6 6-6"/>`)
+	bdISettings = lucide(`<path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>`)
+	bdIAlert    = lucide(`<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>`)
+	bdICheck    = lucide(`<path d="M20 6 9 17l-5-5"/>`)
+	bdIPlay     = lucide(`<polygon points="6 3 20 12 6 21 6 3"/>`)
+	bdIChat     = lucide(`<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>`)
+	bdISendBack = lucide(`<polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/>`)
+	bdITrash    = lucide(`<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>`)
+	bdIFolder   = lucide(`<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>`)
+	bdIMinus    = lucide(`<path d="M5 12h14"/>`)
+)
+
+type (
+	bdDrag      struct{ id string }
+	bdCardMatch struct{ id string }
+	bdPressKey  struct{}
+	bdChevKey   struct{}
+)
+
+func bdColumnTitle(col string) string {
+	switch col {
+	case "todo":
+		return i18n.T("board.column.todo", "To do")
+	case "doing":
+		return i18n.T("board.column.doing", "In progress")
+	case "review":
+		return i18n.T("board.column.review", "Review")
+	}
+	return i18n.T("board.column.done", "Done")
+}
+
+// bdStatus is how a card's chat is doing, in words and as herdr's dot.
+func bdStatus(cd *bdCard) (string, herdr.AgentStatus, bool) {
+	if cd.Chat == nil {
+		return "", "", false
+	}
+	switch cd.Chat.Status {
+	case "working":
+		return i18n.T("board.status.working", "Working"), herdr.StatusWorking, true
+	case "blocked":
+		return i18n.T("board.status.blocked", "Waits on you"), herdr.StatusBlocked, true
+	case "done", "idle":
+		return i18n.T("board.status.stopped", "Stopped"), herdr.StatusDone, true
+	case "gone":
+		return i18n.T("board.status.gone", "Chat closed"), herdr.StatusUnknown, true
+	}
+	return "", "", false
+}
+
+// bdStatusMark is the status's dot: a turning loader while it works.
+func bdStatusMark(c *ui.Context, p *theme.Palette, status herdr.AgentStatus, id string) {
+	if status == herdr.StatusWorking {
+		hdsSpin(ui.Icon(c, hdsILoader2).Size(10, 10).Shrink(0).TextColor(p.MutedForeground))
+		return
+	}
+	if status == herdr.StatusUnknown {
+		ui.Box(c).Size(7, 7).Radius(3.5).Shrink(0).Border(1, p.MutedForeground.Alpha(.6))
+		return
+	}
+	hdsStatusDot(c, p, status, "bd:"+id)
+}
+
+// ---- the sidebar's entry ----
+
+// bdEntry is Boards at the top of the herdr sidebar's list: shown once
+// this computer's server has answered with boards.
+func (a *App) bdEntry(c *ui.Context, p *theme.Palette, sel hdsSel) {
+	st := &a.bd
+	if !st.probed {
+		a.bdProbe()
+	}
+	if !st.avail || (sel.Host != nil && sel.Host.ID != herdr.LocalHostID) {
+		return
+	}
+	active := a.cvRoute() == bdRoute
+	label := i18n.T("board.title", "Boards")
+	b := ui.ButtonBase(c.Key("bd-entry")).FillWidth().Shrink(0).Height(32).Gap(8).Radius(7).Padding(0, 8).
+		AlignItems(ui.Center).Label(label).Margin(0, 0, 4, 0)
+	fg := p.Foreground.Alpha(0.78)
+	if active {
+		fg = p.Foreground
+	} else if b.Hovered() {
+		b.Background(p.Foreground.Alpha(0.035))
+	}
+	b.Transition(colorFade(150 * time.Millisecond))
+	fg = fadeColor(b, fgKey{}, fg, 150*time.Millisecond)
+	sc := float32(1)
+	if b.Pressed() {
+		sc = .985
+	}
+	if sc = b.AnimateWith(bdPressKey{}, sc, bdPressDur, bdEaseOut); sc != 1 {
+		b.TransformOrigin(.5, .5).Scale(sc, sc)
+	}
+	needs := 0
+	for _, bd := range st.boards {
+		needs += bd.Counts.NeedsYou
+	}
+	b.Children(func() {
+		if active && !w3On() {
+			ui.Box(c.Key("hl")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(7).Background(p.Foreground.Alpha(0.07)).PassThrough().
+				Transition(ui.ElementTransition{Animation: &hdsSpring, Match: hdsRowMatch{}})
+		}
+		ui.Icon(c, bdIKanban).Size(14, 14).Shrink(0).TextColor(fg)
+		ui.Text(c, label).Grow(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1)
+		if needs > 0 {
+			bdNeedsCount(c, p, needs)
+		}
+	})
+	if b.Clicked() {
+		a.navigate(bdRoute)
+	}
+}
+
+// bdNeedsCount is a small orange count of cards waiting on the person.
+func bdNeedsCount(c *ui.Context, p *theme.Palette, n int) {
+	ui.Box(c).Height(16.25).MinWidth(16.25).Padding(0, 4.875).Radius(8.125).Background(hdsOrange500).
+		Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Children(func() {
+		ui.Text(c, strconv.Itoa(n)).FontSize(10).FontWeight(600).LineHeight(1).TextColor(ui.Hex("#ffffff"))
+	})
+}
+
+// ---- the page ----
+
+// bdPage is the main area on /agents/boards: the board's header and its
+// four columns.
+func (a *App) bdPage(c *ui.Context, p *theme.Palette) {
+	st := &a.bd
+	a.hds.shownPane = "" // no conversation is open in the sidebar
+	root := ui.Column(c.Key("bd-page")).Grow(1).MinHeight(0).FillWidth()
+	if g3Mounted(root) && st.probed { // entered: catch up with what changed while away
+		a.bdRefreshList()
+		a.bdFetchBoard()
+	}
+	if !st.probed {
+		a.bdProbe()
+	}
+	root.Children(func() {
+		switch {
+		case !st.probed:
+			hdsEmpty(c, p, nil, true, i18n.T("herdr.empty.connecting", "Connecting…"), "")
+		case !st.avail:
+			hdsEmpty(c, p, bdIKanban, false, i18n.T("board.unavailable", "Boards aren't available"), "")
+		case len(st.boards) == 0:
+			a.bdNoBoards(c, p)
+		default:
+			a.bdHeader(c, p)
+			a.bdColumns(c, p, root.LayoutBounds().W)
+		}
+	})
+	a.bdBoardDialog(c, p)
+	a.bdDeleteBoardDialog(c, p)
+	a.bdCardDialog(c, p)
+	a.bdDeleteCardDialog(c, p)
+}
+
+func (a *App) bdNoBoards(c *ui.Context, p *theme.Palette) {
+	ui.Column(c.Key("bd-none")).Grow(1).AlignItems(ui.Center).Justify(ui.Center).Gap(13).Padding(32).Children(func() {
+		ui.Icon(c, bdIKanban).Size(22, 22).TextColor(p.MutedForeground.Alpha(0.7))
+		ui.Text(c, i18n.T("board.empty.title", "Plan work for your agents")).FontSize(14).FontWeight(500).LineHeight(1.4).TextColor(p.Foreground)
+		if g4Btn(c.Key("bd-new-first"), p, g4B{v: g4Primary, icon: bdIPlus, label: i18n.T("board.new", "New board")}).Clicked() {
+			a.bdOpenNewBoard()
+		}
+	})
+}
+
+// bdHeader is the board's strip: the switcher with its name, and its
+// settings.
+func (a *App) bdHeader(c *ui.Context, p *theme.Palette) {
+	st := &a.bd
+	bd := st.board()
+	ui.Row(c.Key("bd-head")).Height(39).Shrink(0).AlignItems(ui.Center).Gap(6.5).PaddingStart(16).PaddingEnd(18).Children(func() {
+		name := ""
+		if bd != nil {
+			name = bd.Name
+		}
+		sw := ui.ButtonBase(c.Key("bd-switch")).MinWidth(0).Shrink(1).Padding(3.25, 6.5).Gap(4.875).Radius(radiusMd).
+			AlignItems(ui.Center).Label(i18n.T("board.switch", "Switch board"))
+		if sw.Hovered() || st.switcher {
+			sw.Background(p.Foreground.Alpha(.05))
+		}
+		sw.Transition(colorFade(hoverDuration))
+		sw.Children(func() {
+			ui.Text(c, name).FontSize(13).LineHeight(16.25 / 13).FontWeight(500).TextColor(p.Foreground).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+			rot := float32(0)
+			if st.switcher {
+				rot = 180
+			}
+			ic := ui.Icon(c, bdIChevron).Size(11, 11).Shrink(0).TextColor(p.MutedForeground)
+			ic.Rotate(ic.AnimateWith(bdChevKey{}, rot, 180*time.Millisecond, bdEaseOut))
+		})
+		if sw.Clicked() {
+			st.switcher = !st.switcher
+		}
+		a.bdSwitcher(c, p, sw)
+		if bd != nil && bd.Parallel > 0 {
+			z6Title(c, p, ui.Row(c.Key("bd-auto")).Shrink(0).Gap(4).AlignItems(ui.Center).Padding(0, 6.5).Height(20).Radius(10).
+				Background(p.Foreground.Alpha(.05)), i18n.T("board.autoRunTip", "Keeps {{count}} cards in progress", "count", bd.Parallel)).Children(func() {
+				ui.Icon(c, bdIPlay).Size(8, 8).TextColor(p.MutedForeground)
+				ui.Text(c, i18n.T("board.autoRunOn", "{{count}} at a time", "count", bd.Parallel)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
+			})
+		}
+		ui.Spacer(c).Grow(1)
+		g := ghostIcon{w: 26, radius: radiusMd, icon: 14, fg: p.MutedForeground, hoverFg: p.Foreground}
+		if g.build(c.Key("bd-settings"), p, bdISettings, i18n.T("board.settings", "Board settings")).Clicked() && bd != nil {
+			a.bdOpenSettings()
+		}
+	})
+}
+
+// bdSwitcher is the switcher's popover: every board, then New board.
+func (a *App) bdSwitcher(c *ui.Context, p *theme.Palette, anchor ui.Element) {
+	st := &a.bd
+	hdsPopover(c, p, anchor, &st.switcher, &st.switcherPres, 240, false, func() {
+		for _, bd := range st.boards {
+			bd := bd
+			it := hdsPopItem(c, p, "bd-sw:"+bd.ID, nil, bd.Name, p.Foreground, false)
+			it.Children(func() {
+				if bd.Counts.NeedsYou > 0 {
+					bdNeedsCount(c, p, bd.Counts.NeedsYou)
+				}
+				if bd.ID == st.boardID {
+					ui.Icon(c, bdICheck).Size(13, 13).Shrink(0).TextColor(p.Foreground)
+				}
+			})
+			if it.Clicked() {
+				st.switcher = false
+				a.bdSelect(bd.ID)
+			}
+		}
+		hdsPopSep(c, p)
+		if hdsPopItem(c, p, "bd-sw-new", bdIPlus, i18n.T("board.new", "New board"), p.Foreground, false).Clicked() {
+			st.switcher = false
+			a.bdOpenNewBoard()
+		}
+	})
+}
+
+// bdColumns lays the four columns side by side, sharing the width, and
+// scrolls them sideways once they reach their narrowest.
+func (a *App) bdColumns(c *ui.Context, p *theme.Palette, pageW float32) {
+	st := &a.bd
+	const padX = 14
+	w := float32(bdColMinW)
+	if pageW > 0 {
+		w = max(w, (pageW-2*padX-3*bdColGap)/4)
+	}
+	if st.rects == nil {
+		st.rects = map[string]bdRect{}
+	}
+	over, overIdx := "", 0
+	ui.ScrollHorizontal(c.Key("bd-cols")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+		ui.Row(c.Key("bd-cols-in")).FillHeight().Gap(bdColGap).Padding(2, padX, 14, padX).AlignItems(ui.Stretch).Children(func() {
+			for _, col := range bdColumns {
+				if o, i, ok := a.bdColumn(c, p, col, w); ok {
+					over, overIdx = o, i
+				}
+			}
+		})
+	})
+	if over != st.overCol || overIdx != st.overIdx {
+		st.overCol, st.overIdx = over, overIdx
+		c.Invalidate()
+	}
+}
+
+// bdSlot is where a card dragged to window y would land in col: its
+// index among the column's other cards.
+func (st *bdState) slot(col, dragged string, y float32) int {
+	n := 0
+	for _, cd := range st.column(col) {
+		if cd.ID == dragged {
+			continue
+		}
+		r, ok := st.rects[cd.ID]
+		if ok && y > r.y+r.h/2 {
+			n++
+		}
+	}
+	return n
+}
+
+// bdColumn is one column: its title and count, its cards, and in To do
+// the card composer. It reports where a card dragged over it would land.
+func (a *App) bdColumn(c *ui.Context, p *theme.Palette, col string, w float32) (string, int, bool) {
+	st := &a.bd
+	el := ui.Column(c.Key("bd-col:"+col)).Width(w).Shrink(0).MinHeight(0).Radius(10).Padding(0, 6, 6, 6)
+	if d, ok := ui.Drop[bdDrag](el); ok {
+		_, py, _ := el.PointerPosition()
+		a.bdMove(d.id, col, st.slot(col, d.id, el.LayoutBounds().Y+py))
+		st.overCol, st.dropped = "", d.id
+		c.Invalidate()
+	}
+	cards := st.column(col)
+	bg := p.Foreground.Alpha(0.028)
+	if p.Dark {
+		bg = p.Foreground.Alpha(0.035)
+	}
+	dragged, dragging := ui.DraggedValue[bdDrag](c)
+	v, hovering := ui.DragOver[bdDrag](el)
+	idx := 0
+	if hovering {
+		_, py, _ := el.PointerPosition()
+		idx = st.slot(col, v.id, el.LayoutBounds().Y+py)
+		bg = p.Foreground.Alpha(0.055)
+	}
+	el.Background(bg).Transition(colorFade(120 * time.Millisecond))
+	// Where the dragged card sits now, so a drop back in place shows no line.
+	cur := -1
+	if dragging {
+		k := 0
+		for _, cd := range cards {
+			if cd.ID == dragged.id {
+				cur = k
+			}
+			if cd.ID != dragged.id {
+				k++
+			}
+		}
+	}
+	line := hovering && !(cur >= 0 && cur == idx)
+	el.Children(func() {
+		ui.Row(c).Height(34).Shrink(0).AlignItems(ui.Center).Gap(6.5).Padding(0, 6).Children(func() {
+			ui.Text(c, bdColumnTitle(col)).FontSize(textSm).LineHeight(lhSm).FontWeight(600).TextColor(p.Foreground.Alpha(.85)).NoWrap()
+			if len(cards) > 0 {
+				ui.Text(c, strconv.Itoa(len(cards))).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
+			}
+		})
+		ui.Scroll(c.Key("cards")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+			ui.Column(c.Key("cards-in")).FillWidth().Gap(bdCardGap).Padding(0, 0, 2, 0).Children(func() {
+				k := 0
+				for i := range cards {
+					cd := &cards[i]
+					if line && k == idx && cd.ID != dragged.id {
+						bdDropLine(c, p)
+					}
+					a.bdCardTile(c, p, cd)
+					if cd.ID != dragged.id {
+						k++
+					}
+				}
+				if line && k == idx {
+					bdDropLine(c, p)
+				}
+				if col == "todo" {
+					a.bdAddCard(c, p)
+				}
+			})
+		})
+	})
+	return col, idx, hovering
+}
+
+// bdDropLine marks where the card lands: it takes no room (its margins
+// give back its height and the gap it adds).
+func bdDropLine(c *ui.Context, p *theme.Palette) {
+	m := -(float32(bdCardGap) + 2) / 2
+	ui.Box(c.Key("bd-line")).Height(2).FillWidth().Margin(m, 2, m, 2).Radius(1).Background(p.Primary.Alpha(.7)).PassThrough()
+}
+
+// bdCardTile is a card on the board: its title, the chat's status, and
+// what needs the person.
+func (a *App) bdCardTile(c *ui.Context, p *theme.Palette, cd *bdCard) {
+	st := &a.bd
+	b := ui.ButtonBase(c.Key("bd-card:"+cd.ID)).FillWidth().Shrink(0).Column().Gap(6.5).Padding(9.75, 11.375).Radius(9).
+		AlignItems(ui.Stretch).Label(cd.Title)
+	b.Drag(bdDrag{cd.ID})
+	if st.dropped == cd.ID && cd.Column != "" {
+		st.dropped = "" // shown in its new place this frame, from the next one it moves again
+	} else if !b.Dragging() {
+		b.Transition(ui.ElementTransition{Duration: bdMoveDur, Ease: bdEaseInOut, Position: true, Match: bdCardMatch{cd.ID},
+			Enter: &ui.Motion{Opacity: 0, Scale: .97}, Exit: &ui.Motion{Opacity: 0, Scale: .97}})
+	}
+	bg, edge := p.Background, p.Border.Alpha(.8)
+	if p.Dark {
+		bg, edge = p.Foreground.Alpha(.06), p.Foreground.Alpha(.07)
+	}
+	if b.Hovered() && !b.Dragging() {
+		edge = p.Foreground.Alpha(.18)
+	}
+	if cd.NeedsYou {
+		edge = hdsOrange500.Alpha(.55)
+	}
+	b.Background(bg).Border(1, edge).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .04))
+	if b.Dragging() {
+		b.Opacity(.35)
+	}
+	sc := float32(1)
+	if b.Pressed() && !b.Dragging() {
+		sc = .98
+	}
+	if sc = b.AnimateWith(bdPressKey{}, sc, bdPressDur, bdEaseOut); sc != 1 {
+		b.TransformOrigin(.5, .5).Scale(sc, sc)
+	}
+	lb := b.LayoutBounds()
+	st.rects[cd.ID] = bdRect{lb.Y, lb.H}
+	b.Children(func() {
+		if cd.NeedsYou {
+			ui.Row(c).Gap(4.875).AlignItems(ui.Center).Shrink(0).Padding(0, 6.5).Height(18).Radius(9).Background(hdsOrange500.Alpha(.14)).
+				AlignSelf(ui.Start).Children(func() {
+				hdsStatusDot(c, p, herdr.StatusBlocked, "bdn:"+cd.ID)
+				ui.Text(c, i18n.T("board.needsYou", "Needs you")).FontSize(textXs).LineHeight(lhXs).FontWeight(600).TextColor(hdsOrange500).NoWrap()
+			})
+		}
+		ui.Text(c, cd.Title).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).TextAlign(ui.Start).MaxLines(3).Ellipsis("…")
+		if cd.Error != "" {
+			ui.Row(c).Gap(4.875).AlignItems(ui.Start).Children(func() {
+				ui.Icon(c, bdIAlert).Size(11, 11).Margin(1.5, 0, 0, 0).Shrink(0).TextColor(p.Destructive)
+				ui.Text(c, cd.Error).Grow(1).MinWidth(0).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).TextAlign(ui.Start).MaxLines(2).Ellipsis("…")
+			})
+		}
+		if cd.Column == "review" && cd.LastReply != "" {
+			ui.Text(c, bdOneLine(cd.LastReply)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start).MaxLines(2).Ellipsis("…")
+		}
+		if label, status, ok := bdStatus(cd); ok && !cd.NeedsYou {
+			ui.Row(c).Gap(5.5).AlignItems(ui.Center).Children(func() {
+				bdStatusMark(c, p, status, cd.ID)
+				ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
+			})
+		}
+	})
+	if b.Clicked() {
+		a.bdOpenCard(cd.ID)
+	}
+}
+
+func bdOneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// ---- adding a card ----
+
+// bdAddCard is To do's foot: "Add card", which opens a composer in place.
+func (a *App) bdAddCard(c *ui.Context, p *theme.Palette) {
+	st := &a.bd
+	f := &st.addForm
+	if !st.adding {
+		label := i18n.T("board.addCard", "Add card")
+		b := ui.ButtonBase(c.Key("bd-add")).FillWidth().Height(30).Gap(6).Padding(0, 6).Radius(7).AlignItems(ui.Center).Label(label)
+		fg := p.MutedForeground
+		if b.Hovered() {
+			b.Background(p.Foreground.Alpha(.05))
+			fg = p.Foreground
+		}
+		b.Transition(colorFade(hoverDuration))
+		fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+		b.Children(func() {
+			ui.Icon(c, bdIPlus).Size(13, 13).TextColor(fg)
+			ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).TextColor(fg).NoWrap()
+		})
+		if b.Clicked() {
+			st.adding = true
+			*f = bdForm{}
+		}
+		return
+	}
+	box := ui.Column(c.Key("bd-compose")).FillWidth().Gap(6.5).Padding(8).Radius(9).Background(p.Background).Border(1, p.Border).
+		Transition(ui.ElementTransition{Duration: 180 * time.Millisecond, Ease: bdEaseOut, Enter: &ui.Motion{Opacity: 0, Y: -4}})
+	if p.Dark {
+		box.Background(p.Foreground.Alpha(.06)).Border(1, p.Foreground.Alpha(.1))
+	}
+	submit := func() {
+		title := strings.TrimSpace(f.name)
+		if title == "" || f.busy {
+			return
+		}
+		body := map[string]any{"title": title}
+		if s := strings.TrimSpace(f.body); s != "" {
+			body["body"] = s
+		}
+		if ws, cwd := bdPlace(f.place); ws != "" {
+			body["workspace"] = ws
+		} else if cwd != "" {
+			body["cwd"] = cwd
+		}
+		if f.agent != "" {
+			body["agent"] = f.agent
+		}
+		f.busy = true
+		a.bdMutate(http.MethodPost, bdPath(st.boardID, "cards"), body, func(_ *bdCard, _ string, err error) {
+			f.busy = false
+			if err != nil {
+				f.err = err.Error()
+				return
+			}
+			adv, place, agent := f.adv, f.place, f.agent
+			*f = bdForm{adv: adv, place: place, agent: agent} // the next card goes to the same place
+			f.err = ""
+			st.adding = true
+		})
+	}
+	cancel := func() { st.adding = false }
+	if box.Shortcut(0, ui.KeyEscape) { // anywhere in the composer
+		cancel()
+	}
+	box.Children(func() {
+		in := g3Input(c.Key("bd-add-title"), p, &f.name, i18n.T("board.cardTitle", "Title"))
+		if g3Mounted(box) {
+			in.Focus()
+		}
+		if in.Submitted() {
+			submit()
+		}
+		g3Textarea(c.Key("bd-add-body"), p, &f.body, i18n.T("board.cardBody", "Details"), 6)
+		a.bdAdvanced(c, p, "bd-add-adv", &f.adv, func() {
+			a.bdPlaceField(c, p, "bd-add-place", &f.place, false)
+			bdAgentChips(c, p, "bd-add-agent", &f.agent)
+		})
+		if f.err != "" {
+			g4Xs(c, f.err, p.Destructive)
+		}
+		ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+			if g4Btn(c.Key("bd-add-ok"), p, g4B{v: g4Primary, sm: true, label: i18n.T("board.addCard", "Add card"), spin: f.busy,
+				disabled: strings.TrimSpace(f.name) == "" || f.busy}).Clicked() {
+				submit()
+			}
+			if g4Btn(c.Key("bd-add-cancel"), p, g4B{v: g4Ghost, sm: true, label: i18n.T("common.cancel", "Cancel")}).Clicked() {
+				cancel()
+			}
+		})
+	})
+}
+
+// ---- form pieces ----
+
+// bdAdvanced is a folded Advanced section: its rows show once unfolded.
+func (a *App) bdAdvanced(c *ui.Context, p *theme.Palette, key string, open *bool, fn func()) {
+	ui.Column(c.Key(key)).FillWidth().Gap(8).Children(func() {
+		label := i18n.T("settings.advanced.title", "Advanced")
+		b := ui.ButtonBase(c.Key("fold")).AlignSelf(ui.Start).Height(20).Gap(3.25).Padding(0, 2).Radius(radiusSm).AlignItems(ui.Center).Label(label)
+		fg := p.MutedForeground
+		if b.Hovered() {
+			fg = p.Foreground
+		}
+		fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+		b.Children(func() {
+			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(fg).NoWrap()
+			rot := float32(-90)
+			if *open {
+				rot = 0
+			}
+			ic := ui.Icon(c, bdIChevron).Size(10, 10).TextColor(fg)
+			ic.Rotate(ic.AnimateWith(bdChevKey{}, rot, 150*time.Millisecond, bdEaseOut))
+		})
+		if b.Clicked() {
+			*open = !*open
+		}
+		if *open {
+			ui.Column(c.Key("rows")).FillWidth().Gap(10).
+				Transition(ui.ElementTransition{Duration: 180 * time.Millisecond, Ease: bdEaseOut,
+					Enter: &ui.Motion{Opacity: 0, Collapse: true}, Exit: &ui.Motion{Opacity: 0, Collapse: true}}).
+				Children(fn)
+		}
+	})
+}
+
+// bdFieldLabel is a form row's label.
+func bdFieldLabel(c *ui.Context, p *theme.Palette, s string) {
+	g4Text(c, s, textXs, 13, 500, p.Foreground)
+}
+
+// bdPlaceField is "Workspace or folder": a herdr workspace's name, or a
+// folder; with browse, a Choose… button picks the folder.
+func (a *App) bdPlaceField(c *ui.Context, p *theme.Palette, key string, v *string, browse bool) {
+	ui.Column(c.Key(key)).FillWidth().Gap(4.875).Children(func() {
+		bdFieldLabel(c, p, i18n.T("board.place", "Workspace or folder"))
+		ui.Row(c).FillWidth().Gap(6.5).AlignItems(ui.Center).Children(func() {
+			in := g3Input(c.Key("in"), p, v, i18n.T("board.placeHint", "alma or ~/code/app"))
+			in.Grow(1).MinWidth(0)
+			if browse && g4Btn(c.Key("pick"), p, g4B{v: g4Outline, icon: bdIFolder, iconSize: 12, label: i18n.T("herdr.newWorkspace.browse", "Choose…")}).Clicked() {
+				a.bdPickFolder(v)
+			}
+		})
+	})
+}
+
+// bdPickFolder opens the native folder picker for v.
+func (a *App) bdPickFolder(v *string) {
+	if d1HdsPickHook != nil {
+		if path := d1HdsPickHook(); path != "" {
+			*v = path
+		}
+		return
+	}
+	if !bdPickReady() {
+		return
+	}
+	go func() {
+		if path := bdPickDir(); path != "" {
+			a.update(func() { *v = path })
+		}
+	}()
+}
+
+// bdAgentChips picks the agent: the setting's (none), or one of the
+// three boards run.
+func bdAgentChips(c *ui.Context, p *theme.Palette, key string, v *string) {
+	ui.Column(c.Key(key)).FillWidth().Gap(4.875).Children(func() {
+		bdFieldLabel(c, p, i18n.T("board.agent", "Agent"))
+		ui.Row(c).Gap(4.875).Wrap().Children(func() {
+			kinds := []herdr.AgentKindInfo{{Kind: "", Title: i18n.T("board.agentDefault", "Default")}}
+			for _, k := range herdr.AgentKinds {
+				if k.Kind == "claude" || k.Kind == "codex" || k.Kind == "pi" {
+					kinds = append(kinds, k)
+				}
+			}
+			for _, k := range kinds {
+				k := k
+				on := *v == string(k.Kind)
+				b := ui.ButtonBase(c.Key("agent:"+string(k.Kind))).Height(22.75).Padding(0, 8.125).Radius(radiusMd).AlignItems(ui.Center).Label(k.Title)
+				fg := p.MutedForeground
+				if on {
+					b.Border(1, p.Primary.Alpha(0.6)).Background(p.Primary.Alpha(0.1))
+					fg = p.Foreground
+				} else {
+					b.Border(1, p.Border)
+					if b.Hovered() {
+						fg = p.Foreground
+					}
+				}
+				b.Transition(colorFade(hoverDuration))
+				fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+				b.Children(func() {
+					ui.Text(c, k.Title).FontSize(textXs).LineHeight(lhXs).TextColor(fg).NoWrap()
+				})
+				if b.Clicked() {
+					*v = string(k.Kind)
+				}
+			}
+		})
+	})
+}
