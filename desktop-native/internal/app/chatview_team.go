@@ -2339,6 +2339,10 @@ func (a *App) cvTeamInviteBlock(c *ui.Context, p *theme.Palette, st *cvTeamState
 	T := i18n.T
 	s := st.status
 	createInvite := func(cc *ui.Context) {
+		// The link comes back after the click's frame is gone, and a
+		// Context writes nothing outside its frame: copy through the
+		// window's Services, or "copied" shows over an empty clipboard.
+		svc := cc.Services()
 		a.cvTeamInviteRun(st, "invite", func(client *api.Client) error {
 			inv, err := client.TeamCreateInvite(a.ctx, "")
 			if err != nil {
@@ -2347,7 +2351,7 @@ func (a *App) cvTeamInviteBlock(c *ui.Context, p *theme.Palette, st *cvTeamState
 			a.update(func() {
 				st.invite, st.inviteCopy = inv, false
 				if l := teamStr(inv.Link); l != "" {
-					cc.WriteClipboard(l)
+					svc.WriteClipboard(l)
 					st.inviteCopy = true
 				}
 			})
