@@ -68,6 +68,9 @@ class WsLink(uri: URI, socketFactory: SocketFactory? = null) {
 
     fun connect() = client.connect()
 
+    /** The socket is open for sending; false once it is closing or closed. */
+    val isOpen: Boolean get() = runCatching { client.isOpen }.getOrDefault(false)
+
     fun sendText(text: String): Boolean = try {
         client.send(text); true
     } catch (_: Throwable) {

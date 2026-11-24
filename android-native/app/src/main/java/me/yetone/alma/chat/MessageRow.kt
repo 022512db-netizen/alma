@@ -1030,7 +1030,9 @@ private fun PersonalBody(message: ChatMessage, groups: List<Group>, answer: Stri
     shown.forEach { g ->
         androidx.compose.runtime.key(g.id) {
             // Each message arrives whole: it pops in from her side.
-            val appear = remember { Animatable(if (streaming) 0f else 1f) }
+            // Not a widget: fading one in draws its WebView into an
+            // offscreen layer, which crashes the app on Vulkan (see ChatView).
+            val appear = remember { Animatable(if (streaming && g !is Group.Widget) 0f else 1f) }
             LaunchedEffect(Unit) { appear.animateTo(1f, Motion.snappy()) }
             Box(
                 (if (g.id == answer) Modifier.answerAnchor(message.id) else Modifier).graphicsLayer {

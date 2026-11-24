@@ -119,6 +119,9 @@ class ResponseAcks {
     }
 }
 
+/** What an unanswered heartbeat ping means (see [RelayTunnel.missedPong]). */
+enum class MissedPong { Closed, Busy, AskAgain }
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class RelayTunnel(private val origin: URI, private val code: String) {
     private val actor = Dispatchers.Default.limitedParallelism(1)
@@ -153,6 +156,8 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     private val preferenceListener: () -> Unit = { scope.launch { routePreferenceChanged() } }
     /** The ready link runs to the Mac's tailnet address. */
     private var onTailnet = false
+    /** The network the ready direct link is bound to. */
+    private var directNetwork: android.net.Network? = null
     /** The direct link's latest round trips (handshake, then heartbeat pings), ms. */
     private var directRtts = listOf<Long>()
     private var relayCheck: Job? = null
@@ -186,6 +191,27 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     companion object {
         const val HEARTBEAT_INTERVAL = 20_000L
         const val PONG_TIMEOUT = 10_000L
+        /** The second ping a missed pong gets before the tunnel is given up. */
+        const val PONG_RETRY_TIMEOUT = 8_000L
+        /** How long a socket found closed by the heartbeat waits for the
+         *  receive loop to report the close itself. */
+        const val CLOSED_REPORT_WAIT = 1_500L
+
+        /** Whether a direct link bound to [bound] outlives a network change
+         *  to [network] (with [vpn] the default VPN): only when its network
+         *  is still the one the phone reaches the Mac on. */
+        fun directSurvives(bound: Any?, network: Any?, vpn: Any?, local: Boolean): Boolean =
+            bound != null && local && (bound == network || bound == vpn)
+
+        /** What an unanswered heartbeat ping means. A closed socket is a
+         *  close, not an unresponsive link; frames that arrived since the
+         *  ping (any data from the computer) prove the link alive. */
+        fun missedPong(closed: Boolean, busy: Boolean): MissedPong = when {
+            closed -> MissedPong.Closed
+            busy -> MissedPong.Busy
+            else -> MissedPong.AskAgain
+        }
+
         const val SEND_GRACE = 120_000L
         const val BULK_FRAME_BYTES = 64 * 1024
         const val HEAD_TIMEOUT = 45_000L
@@ -553,6 +579,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         lanUpgrade?.cancel(); lanUpgrade = null
         relayCheck?.cancel(); relayCheck = null
         onTailnet = false
+        directNetwork = null
         directRtts = emptyList()
         link?.cancel(); link = null
         sendStream = null
@@ -583,6 +610,8 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     private class Link(val ws: WsLink, val route: TunnelRoute, val send: AeadStream, val recv: AeadStream, val responseWindow: Boolean, val rttMs: Long) {
         /** Dialled to the Mac's tailnet address. */
         var tailnet = false
+        /** The network a direct link's socket is bound to. */
+        var network: android.net.Network? = null
     }
 
     private sealed class DialError(message: String, cause: Throwable? = null) : Exception(message, cause) {
@@ -676,7 +705,9 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                             }
                             // An older Mac ignores the offer and doesn't echo it: no window.
                             val windowed = obj[RESPONSE_WINDOW_FIELD]?.int == 1
-                            return@withTimeout Link(ws, route, AeadStream(k.c2s), AeadStream(k.s2c), windowed, rtt)
+                            return@withTimeout Link(ws, route, AeadStream(k.c2s), AeadStream(k.s2c), windowed, rtt).also {
+                                if (route == TunnelRoute.Direct) it.network = net?.network
+                            }
                         }
                         "err" -> {
                             if (RelayCrypto.isPairingReplaced(obj, code, myNonce)) throw DialError.Replaced()
@@ -707,6 +738,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         lastProgress = now()
         installedAt = now()
         onTailnet = l.route == TunnelRoute.Direct && l.tailnet
+        directNetwork = if (l.route == TunnelRoute.Direct) l.network else null
         directRtts = if (l.route == TunnelRoute.Direct) listOf(l.rttMs) else emptyList()
         if (l.route == TunnelRoute.Relay) network.current?.let { relayRtts[it.key] = l.rttMs to now() }
         val closed = if (l.route == TunnelRoute.Relay) "Relay tunnel closed" else "Direct connection closed"
@@ -936,6 +968,14 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         if (state != TunnelState.Ready) return
         when (route) {
             TunnelRoute.Direct -> {
+                // A VPN's link properties flap (a Wi-Fi joining or leaving
+                // under it, its routes rewritten) while the network the
+                // direct socket is bound to stays up: that socket is fine,
+                // and the heartbeat still catches it if it isn't.
+                if (directSurvives(directNetwork, snap.network, snap.vpn, snap.local)) {
+                    Log.relay.info("route: staying direct (its network is still up)")
+                    return
+                }
                 Log.relay.info("route: leaving direct (network changed); redialing")
                 routeSwitch.mark(ROUTE_SWITCH_WINDOW)
                 teardown(ROUTE_SWITCH_REASON)
@@ -993,15 +1033,44 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                 val pinged = now()
                 val alive = ping(ws, PONG_TIMEOUT) { noteDirectRtt(it, myEpoch) }
                 if (epoch != myEpoch) return@launch
-                if (!alive && isBusy(pinged)) {
-                    Log.relay.info("heartbeat pong late while a send is in flight; keeping the tunnel")
+                if (alive) {
+                    Log.relay.debug("heartbeat ok (epoch $myEpoch)")
                     continue
                 }
-                if (!alive) {
-                    fail("Relay tunnel unresponsive", unresponsive = true)
+                when (missedPong(ws.closed || !ws.isOpen, isBusy(pinged))) {
+                    MissedPong.Closed -> {
+                        // The socket closed under the ping (the relay dropped
+                        // it because the computer went away, or the VPN
+                        // rebuilt its tunnel): not a silent link. The receive
+                        // loop reports it with the close's own reason.
+                        Log.relay.info("heartbeat: the socket closed under the ping; the receive loop reports why")
+                        delay(CLOSED_REPORT_WAIT)
+                        if (epoch == myEpoch) fail(if (route == TunnelRoute.Direct) "Direct connection closed" else "Relay tunnel closed")
+                        return@launch
+                    }
+                    MissedPong.Busy -> {
+                        Log.relay.info("heartbeat pong late while the link is busy; keeping the tunnel")
+                        continue
+                    }
+                    MissedPong.AskAgain -> Unit
+                }
+                // One pong lost on cellular or through a VPN can be a segment
+                // the radio is still retransmitting: ask once more, and take
+                // anything that arrives meanwhile as the link being alive.
+                Log.relay.info("heartbeat pong late; asking again before giving up")
+                val again = ping(ws, PONG_RETRY_TIMEOUT)
+                if (epoch != myEpoch) return@launch
+                if (again || isBusy(pinged)) {
+                    Log.relay.info("heartbeat: the link answered the second time; keeping the tunnel")
+                    continue
+                }
+                if (ws.closed || !ws.isOpen) {
+                    delay(CLOSED_REPORT_WAIT)
+                    if (epoch == myEpoch) fail(if (route == TunnelRoute.Direct) "Direct connection closed" else "Relay tunnel closed")
                     return@launch
                 }
-                Log.relay.debug("heartbeat ok (epoch $myEpoch)")
+                fail("Relay tunnel unresponsive", unresponsive = true)
+                return@launch
             }
         }
     }

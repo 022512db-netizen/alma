@@ -217,6 +217,14 @@ fun ChatView(
     val ws = model.workspace
     val workspaceId = model.thread?.artifactWorkspace
     val messages = model.messages
+    // A widget is a WebView, and the blur source is drawn a second time
+    // into the bars' blur, an offscreen layer: on a Vulkan renderer the
+    // WebView's draw there trips Chromium (SIGTRAP in drawVk on the
+    // RenderThread) and takes the app down as the chat opens (Discord:
+    // SeanLiu, WebView 157, Android 17). A chat holding one keeps the bars
+    // unblurred; decided from the same messages the rows are, so no frame
+    // ever draws a widget into the blur.
+    val holdsWidget = remember(messages) { messages.any { m -> m.parts.any { it.widgetHTML != null } } }
     val personalChat = LocalPersonalChat.current
     val stamps = remember(messages, personalChat) { if (personalChat) PersonalStamp.stamped(messages.filterNot { it.isNoOutputNotice || it.isHiddenRepeat }) else emptySet() }
     val imeVisible = WindowInsets.isImeVisible
@@ -626,7 +634,7 @@ fun ChatView(
             val bottomPad = (with(density) { composerHeight.toDp() } - (if (restOnSafeArea) 8.dp else 0.dp)).coerceAtLeast(0.dp)
             key(rescueGeneration) {
                 LazyColumn(
-                    Modifier.fillMaxSize().glassSource()
+                    Modifier.fillMaxSize().then(if (holdsWidget) Modifier else Modifier.glassSource())
                         .onSizeChanged { listHeight = it.height.toFloat() }
                         .interactiveKeyboardDismiss()
                         // A tap anywhere in the conversation puts the keyboard away.
