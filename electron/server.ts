@@ -378,6 +378,7 @@ import { sniffImageMediaType, sniffImageMediaTypeFromBase64 } from './image-util
 import { getProviderTypeById, getAIModelByProviderId, getUnifiedProvider } from './ai-model';
 import { withUsageTracking } from './usage-tracking';
 import { goCallSession, runInLlmSession } from './llm-session';
+import { setHerdrCallRelay } from './herdr/client';
 import { applyGatewayModelHints } from './gateway-model-hints';
 import { startGatewayLimitsRefresh } from './gateway-limits-refresh';
 import { withInferredReasoningLevels } from './reasoning-levels';
@@ -3310,6 +3311,11 @@ delete process.env.ALMA_GO_EMAIL_URL;
 const GO_PLUGIN_SET_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_PLUGIN_SET_URL) || '';
 delete process.env.ALMA_GO_PLUGIN_SET_URL;
 const PLUGIN_SET_EPOCH = `${process.pid}-${Date.now()}`;
+// herdr's one-shot socket calls go through the Go server, which writes the
+// request before herdr's first read; herdr's 100ms poll otherwise delayed a
+// third to half of them (electron/herdr/client.ts setHerdrCallRelay).
+setHerdrCallRelay(GO_BRIDGE_SECRET && process.env.ALMA_GO_HERDR_CALL_URL ? { url: process.env.ALMA_GO_HERDR_CALL_URL, secret: GO_BRIDGE_SECRET } : null);
+delete process.env.ALMA_GO_HERDR_CALL_URL;
 // go-bridge(sync-broadcast) G8: the Go server serves /ws/settings and
 // /ws/providers itself, with no upstream to this process, when it says so;
 // every frame this process broadcasts on them goes to Go, which sends the

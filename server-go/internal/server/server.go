@@ -68,6 +68,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/heartbeat"
 	"github.com/yetone/alma/server-go/internal/herdr"
 	"github.com/yetone/alma/server-go/internal/herdrremote"
+	"github.com/yetone/alma/server-go/internal/herdrsock"
 	"github.com/yetone/alma/server-go/internal/hooks"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/iabhost"
@@ -1699,6 +1700,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.Bridge != nil && r.Method == http.MethodPost && r.URL.Path == nodebridge.PluginSetPath && s.fromNode(r) {
 		s.Bridge.ServePluginSet(w, r)
+		return
+	}
+	if r.Method == http.MethodPost && r.URL.Path == herdrsock.Path && s.fromNode(r) {
+		herdrsock.Serve(w, r)
 		return
 	}
 	if s.MCP != nil && r.Method == http.MethodPost && r.URL.Path == mcpclient.BridgePath && s.fromNode(r) {

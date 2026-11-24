@@ -3,7 +3,8 @@ import net from 'net';
 import os from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
-import { HerdrClient, herdrSocketCandidates, herdrSocketPath, ipcPath, socketPresent } from './client';
+import http from 'http';
+import { HerdrClient, HerdrRpcError, herdrSocketCandidates, herdrSocketPath, ipcPath, setHerdrCallRelay, socketPresent } from './client';
 
 const home = os.homedir();
 
@@ -65,3 +66,84 @@ describe('ipcPath', () => {
         }
     });
 });
+
+// herdr sleeps 100ms when a new connection's first read finds nothing, and
+// Node's write comes a loop turn after connecting: the one-shot calls go
+// through the Go server, which writes first (server-go/internal/herdrsock).
+describe('HerdrClient through the Go relay', () => {
+    const relayAt = async (handler: http.RequestListener) => {
+        const server = http.createServer(handler);
+        await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+        const { port } = server.address() as net.AddressInfo;
+        return { url: `http://127.0.0.1:${port}/__alma_go/herdr-socket-call`, close: () => new Promise(r => server.close(r)) };
+    };
+    const body = (req: http.IncomingMessage) =>
+        new Promise<Record<string, unknown>>(resolve => {
+            let b = '';
+            req.on('data', c => (b += c));
+            req.on('end', () => resolve(JSON.parse(b)));
+        });
+
+    it('hands the request line to Go and reads the answer it got back', async () => {
+        const seen: Array<{ secret: unknown; body: Record<string, unknown> }> = [];
+        const relay = await relayAt(async (req, res) => {
+            const b = await body(req);
+            seen.push({ secret: req.headers['x-alma-go-secret'], body: b });
+            const id = JSON.parse(String(b.line)).id;
+            res.end(JSON.stringify({ id, result: { pong: true } }));
+        });
+        setHerdrCallRelay({ url: relay.url, secret: 's3' });
+        try {
+            const client = new HerdrClient(() => ['/tmp/never-dialed.sock']);
+            await expect(client.call('ping', {}, 1_000)).resolves.toEqual({ pong: true });
+            expect(seen).toHaveLength(1);
+            expect(seen[0].secret).toBe('s3');
+            expect(seen[0].body.socket).toBe('/tmp/never-dialed.sock');
+            expect(seen[0].body.timeoutMs).toBe(1_000);
+            expect(JSON.parse(String(seen[0].body.line))).toMatchObject({ method: 'ping', params: {} });
+        } finally {
+            setHerdrCallRelay(null);
+            await relay.close();
+        }
+    });
+
+    it("keeps herdr's errors and Go's failures as HerdrRpcErrors", async () => {
+        let answer: [number, string] = [200, JSON.stringify({ id: 'x', error: { code: 'pane_not_found', message: 'no pane' } })];
+        const relay = await relayAt((_req, res) => {
+            res.statusCode = answer[0];
+            res.end(answer[1]);
+        });
+        setHerdrCallRelay({ url: relay.url, secret: 's' });
+        try {
+            const client = new HerdrClient(() => ['/tmp/x.sock']);
+            await expect(client.call('pane.read')).rejects.toMatchObject({ code: 'pane_not_found' });
+            answer = [502, JSON.stringify({ code: 'herdr_unavailable', message: 'dial unix: no such file' })];
+            const err = (await client.call('ping').catch((e: unknown) => e)) as HerdrRpcError;
+            expect(err).toBeInstanceOf(HerdrRpcError);
+            expect(err.code).toBe('herdr_unavailable');
+        } finally {
+            setHerdrCallRelay(null);
+            await relay.close();
+        }
+    });
+
+    it('dials herdr itself when the relay is gone', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-relay-'));
+        const sock = path.join(dir, 'herdr.sock');
+        const server = net.createServer(conn =>
+            conn.on('data', d => conn.write(JSON.stringify({ id: JSON.parse(String(d)).id, result: { direct: true } }) + '\n'))
+        );
+        await new Promise<void>(resolve => server.listen(sock, resolve));
+        const relay = await relayAt(() => {});
+        await relay.close();
+        setHerdrCallRelay({ url: relay.url, secret: 's' });
+        try {
+            await expect(new HerdrClient(() => [sock]).call('ping', {}, 2_000)).resolves.toEqual({ direct: true });
+        } finally {
+            setHerdrCallRelay(null);
+            await new Promise(r => server.close(r));
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+});
+

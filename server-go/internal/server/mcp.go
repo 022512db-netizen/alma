@@ -3,12 +3,14 @@ package server
 import (
 	"crypto/subtle"
 	"net/http"
+	"runtime"
 	"strconv"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/cron"
 	"github.com/yetone/alma/server-go/internal/email"
 	"github.com/yetone/alma/server-go/internal/heartbeat"
+	"github.com/yetone/alma/server-go/internal/herdrsock"
 	"github.com/yetone/alma/server-go/internal/mcpclient"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/router"
@@ -46,7 +48,7 @@ func (s *Server) fromNode(r *http.Request) bool {
 func cronChildEnv(env []string, r *router.Registry, port int) []string {
 	out := env[:0:0]
 	for _, kv := range env {
-		if !strings.HasPrefix(kv, "ALMA_GO_CRON_URL=") && !strings.HasPrefix(kv, "ALMA_GO_HEARTBEAT_URL=") && !strings.HasPrefix(kv, "ALMA_GO_TERMINAL_URL=") && !strings.HasPrefix(kv, "ALMA_GO_EMAIL_URL=") && !strings.HasPrefix(kv, "ALMA_GO_PLUGIN_SET_URL=") {
+		if !strings.HasPrefix(kv, "ALMA_GO_CRON_URL=") && !strings.HasPrefix(kv, "ALMA_GO_HEARTBEAT_URL=") && !strings.HasPrefix(kv, "ALMA_GO_TERMINAL_URL=") && !strings.HasPrefix(kv, "ALMA_GO_EMAIL_URL=") && !strings.HasPrefix(kv, "ALMA_GO_PLUGIN_SET_URL=") && !strings.HasPrefix(kv, "ALMA_GO_HERDR_CALL_URL=") {
 			out = append(out, kv)
 		}
 	}
@@ -62,6 +64,11 @@ func cronChildEnv(env []string, r *router.Registry, port int) []string {
 	}
 	if r.Enabled(email.Group) {
 		out = append(out, "ALMA_GO_EMAIL_URL="+url)
+	}
+	// herdr's socket calls go through Go, which writes the request before
+	// herdr's first read (herdrsock); Windows' named pipes stay with Node.
+	if runtime.GOOS != "windows" {
+		out = append(out, "ALMA_GO_HERDR_CALL_URL="+url+herdrsock.Path)
 	}
 	// Always: the plugin lists Go asks Node for (providers, models,
 	// consult) skip the ask while the registry is known empty.

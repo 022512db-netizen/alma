@@ -107,6 +107,62 @@ export const TOPOLOGY_EVENTS = [
 
 const MAX_LINE = 64 * 1024 * 1024;
 
+/**
+ * The Go server's herdr call (server-go/internal/herdrsock), when it runs
+ * in front of Node. herdr reads a new connection's request without blocking
+ * and, finding nothing yet, sleeps 100ms before it looks again; Node writes
+ * only once its 'connect' callback runs, and herdr's first read beat it on
+ * a third to half of the calls, so keystrokes and screen reads each waited
+ * 100ms more than in herdr's own app (Discord: tangcuyu). Go writes
+ * straight after connecting, so the one-shot calls go through it.
+ */
+export interface HerdrCallRelay {
+    url: string;
+    secret: string;
+}
+
+let relay: HerdrCallRelay | null = null;
+
+/** Sets (or, with null, clears) the relay every HerdrClient's call uses. */
+export function setHerdrCallRelay(next: HerdrCallRelay | null): void {
+    relay = next && next.url && next.secret ? next : null;
+}
+
+/**
+ * One call through the relay: the answer line, or a HerdrRpcError for an
+ * answer Go got from herdr's side (no socket, a timeout). null when the
+ * relay itself could not be reached, so the caller dials herdr itself.
+ */
+async function relayCall(r: HerdrCallRelay, socket: string, line: string, timeoutMs: number): Promise<string | HerdrRpcError | null> {
+    let res: Response;
+    try {
+        res = await fetch(r.url, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'X-Alma-Go-Secret': r.secret },
+            body: JSON.stringify({ socket, line, timeoutMs }),
+            signal: AbortSignal.timeout(timeoutMs + 2_000),
+        });
+    } catch {
+        return null;
+    }
+    const text = await res.text().catch(() => null);
+    if (text === null) return null;
+    if (res.ok) return text;
+    if (res.status !== 502) return null;
+    try {
+        const f = JSON.parse(text) as { code?: string; message?: string };
+        return new HerdrRpcError(f.code || 'herdr_unavailable', f.message || 'herdr error');
+    } catch {
+        return null;
+    }
+}
+
+function parseAnswer(line: string): unknown {
+    const resp = JSON.parse(line);
+    if (resp.error) throw new HerdrRpcError(resp.error.code ?? 'error', resp.error.message ?? 'herdr error');
+    return resp.result;
+}
+
 export class HerdrClient {
     private seq = 0;
 
@@ -123,7 +179,26 @@ export class HerdrClient {
     }
 
     /** One request, one answer. `timeoutMs` bounds the whole exchange. */
-    call(method: string, params: unknown = {}, timeoutMs = 10_000): Promise<unknown> {
+    async call(method: string, params: unknown = {}, timeoutMs = 10_000): Promise<unknown> {
+        const line = JSON.stringify({ id: this.nextId(), method, params: params ?? {} });
+        const r = relay && !ipcPath(this.socket).startsWith('\\\\') ? relay : null;
+        if (r) {
+            const got = await relayCall(r, this.socket, line, timeoutMs);
+            if (got instanceof HerdrRpcError) throw got;
+            if (got !== null) return parseAnswer(got);
+        }
+        return this.dial(line, timeoutMs);
+    }
+
+    /** The call over Node's own connection. */
+    private dial(line: string, timeoutMs: number): Promise<unknown> {
+        const method = (() => {
+            try {
+                return String(JSON.parse(line).method);
+            } catch {
+                return 'call';
+            }
+        })();
         return new Promise((resolve, reject) => {
             const conn = net.createConnection(ipcPath(this.socket));
             let buf = '';
@@ -138,16 +213,14 @@ export class HerdrClient {
             };
             const timer = setTimeout(() => finish(new HerdrRpcError('timeout', `${method} timed out`)), timeoutMs);
             conn.setEncoding('utf8');
-            conn.on('connect', () => conn.write(JSON.stringify({ id: this.nextId(), method, params: params ?? {} }) + '\n'));
+            conn.on('connect', () => conn.write(line + '\n'));
             conn.on('data', chunk => {
                 buf += chunk;
                 if (buf.length > MAX_LINE) return finish(new HerdrRpcError('too_large', 'herdr answer too large'));
                 const nl = buf.indexOf('\n');
                 if (nl < 0) return;
                 try {
-                    const resp = JSON.parse(buf.slice(0, nl));
-                    if (resp.error) finish(new HerdrRpcError(resp.error.code ?? 'error', resp.error.message ?? 'herdr error'));
-                    else finish(null, resp.result);
+                    finish(null, parseAnswer(buf.slice(0, nl)));
                 } catch (e) {
                     finish(e as Error);
                 }
