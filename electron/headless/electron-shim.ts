@@ -224,8 +224,21 @@ export const shell = {
     showItemInFolder(fullPath: string): void {
         console.log(`[headless] showItemInFolder: ${fullPath}`);
     },
-    async trashItem(path: string): Promise<void> {
-        console.log(`[headless] trashItem: ${path}`);
+    async trashItem(item: string): Promise<void> {
+        console.log(`[headless] trashItem: ${item}`);
+        // Test-only (the contract suite, ALMA_TEST_AUTH_BASE): the move the
+        // Go server's internal/trash makes (a first name in the home trash),
+        // so a deleted chat's folder can be checked on both servers; never
+        // set in the app.
+        if (process.env.ALMA_TEST_AUTH_BASE) {
+            const fs = await import('node:fs');
+            const xdg = process.env.XDG_DATA_HOME;
+            const dir = process.platform === 'darwin'
+                ? path.join(os.homedir(), '.Trash')
+                : path.join(xdg && path.isAbsolute(xdg) ? xdg : path.join(os.homedir(), '.local', 'share'), 'Trash', 'files');
+            fs.mkdirSync(dir, { recursive: true });
+            fs.renameSync(item, path.join(dir, path.basename(item)));
+        }
     },
 };
 

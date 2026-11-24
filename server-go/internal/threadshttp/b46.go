@@ -66,9 +66,7 @@ func (s *Service) deleteThread(w http.ResponseWriter, r *http.Request, _ []byte,
 	case "deleted":
 		defer end() // a send claimed meanwhile waits for Node's half
 		log.Printf("[threads-b46] delete thread %s: deleted in Go", id)
-		if _, err := s.threadsRT(ctx, "deleted", "threadId", id, "workspaceId", workspaceID); err != nil {
-			log.Printf("[threads-b46] delete thread %s: Node's cleanup did not answer: %v", id, err)
-		}
+		s.deletedEffects(ctx, db, id, workspaceID, "threads-b46")
 		httpx.Send(w, r, http.StatusNoContent, "", nil)
 		return nil
 	case "missing":

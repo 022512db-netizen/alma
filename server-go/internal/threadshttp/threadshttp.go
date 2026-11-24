@@ -90,6 +90,10 @@ type Service struct {
 	// shadow compare is skipped then, since asking would start Node for
 	// a check only (G7 part 5). nil = never idle.
 	NodeIdle func() bool
+	// KillThread (G22) kills the thread's sessions in Go's terminal
+	// manager, for a delete cleaned up in Go while Node is idle. nil = Go
+	// owns no terminals (Node's own die with Node's child).
+	KillThread func(threadID string)
 	// Tasks (B51) is go-bridge(b35) op "list": taskManager's records as
 	// JSON.stringify text. nil = GET agent-crew with runs defers.
 	Tasks func(ctx context.Context) (string, error)

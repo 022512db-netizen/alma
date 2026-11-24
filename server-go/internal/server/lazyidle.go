@@ -15,11 +15,23 @@ package server
 //     on an empty PiP stack;
 //   - HERDR: the herdr mute and pin notifications (Node's herdr service
 //     reads both files when it starts) — in nodebridge (b33.go).
+//   - REMOTE (G22): the remote hosts' connection statuses and daemons:
+//     Node's map starts empty and only its own runs and Go's reports (which
+//     wake it) fill it, so an idle Node has every host 'unknown' and no
+//     daemon to dispose.
+//   - BUN (G22): resolveBunPath (g22_bun.go).
+//   - USAGE (G22): GET /api/usage/stats's prices (g22_usage.go).
+//   - UPDATE (G22): GET /api/update/status with no native update host,
+//     the headless getAppInfo() (updatehost.HeadlessAppInfo).
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/health"
@@ -28,6 +40,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/mobilepush"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/updatehost"
 )
 
 // lazyIdleOn: group's idle answer is not killed.
@@ -186,4 +199,96 @@ func (s *Server) pipInvalidate(w http.ResponseWriter, r *http.Request, b []byte,
 	o.Set("items", []any{})
 	httpx.JSON(w, r, http.StatusOK, o)
 	return nil
+}
+
+// idleUpdateInfo is the headless getAppInfo() of a Node not started yet:
+// the shim's name and version (the child's ALMA_VERSION, else the version
+// the bundle was built with: server.mjs's first lines carry
+// "// alma-version: X"),
+// and auto-update supported only with dev-app-update.yml two levels above
+// the bundle's folder (app.isPackaged is false there). A bundle without
+// the line leaves it to Node.
+func (s *Server) idleUpdateInfo() (*jsonx.Object, bool) {
+	if !s.idleFor("UPDATE") {
+		return nil, false
+	}
+	p, ok := s.nodePaths() // Dirname is the bundle's real folder (__dirname)
+	if !ok {
+		return nil, false
+	}
+	v := s.nodeGetenv("ALMA_VERSION")
+	if v == "" {
+		v = bundleVersion(s.nodeScript)
+	}
+	if v == "" {
+		return nil, false
+	}
+	supported := false
+	switch runtime.GOOS {
+	case "darwin", "windows", "linux":
+		_, err := os.Stat(filepath.Join(p.Dirname, "..", "..", "dev-app-update.yml"))
+		supported = err == nil
+	}
+	return updatehost.HeadlessAppInfo(v, supported), true
+}
+
+// bundleVersion reads the "// alma-version: X" line scripts/build-server.ts
+// puts at the top of server.mjs; "" when there is none.
+func bundleVersion(script string) string {
+	f, err := os.Open(script)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	buf := make([]byte, 1024)
+	n, _ := io.ReadFull(f, buf)
+	for _, line := range strings.SplitN(string(buf[:n]), "\n", 8) {
+		if v, ok := strings.CutPrefix(strings.TrimRight(line, "\r"), "// alma-version: "); ok {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+// remoteHostStatuses is getHostStatus for each id: {state:'unknown',
+// checkedAt:null} while Node is idle.
+func (s *Server) remoteHostStatuses(ctx context.Context, ids []string) ([]any, error) {
+	if !s.idleFor("REMOTE") {
+		return s.Bridge.RemoteHostStatuses(ctx, ids)
+	}
+	out := make([]any, len(ids))
+	for i := range ids {
+		st := jsonx.NewObject()
+		st.Set("state", "unknown")
+		st.Set("checkedAt", nil)
+		out[i] = st
+	}
+	return out, nil
+}
+
+// remoteHostDispose is disposeRemoteDaemon: nothing to stop while Node is
+// idle.
+func (s *Server) remoteHostDispose(ctx context.Context, id string) error {
+	if s.idleFor("REMOTE") {
+		return nil
+	}
+	return s.Bridge.RemoteHostDispose(ctx, id)
+}
+
+// remoteHostReport is RemoteHostReport for a /test or /browse run. Node keeps
+// the statuses and broadcasts remote_host_status when one changes, so a
+// report made while it is idle wakes it; when Go's /ws/threads hub served
+// alone till then, the report waits for the bridge first, or Node's
+// broadcast would reach no client (its threadSyncClients fill only then).
+func (s *Server) remoteHostReport(ctx context.Context, id string, marks []any, info any) error {
+	if s.idleFor("REMOTE") && s.Threads != nil && s.Threads.Channel != nil && s.Threads.LocalOpen() {
+		s.need("remote host report " + id)
+		wctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		err := s.Threads.Channel.WaitUpstream(wctx)
+		cancel()
+		if err != nil {
+			return err
+		}
+	}
+	return s.Bridge.RemoteHostReport(ctx, id, marks, info)
 }

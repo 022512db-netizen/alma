@@ -141,9 +141,7 @@ func (s *Service) deleteOne(ctx context.Context, db *sql.DB, id string) bool {
 	switch outcome {
 	case "deleted":
 		log.Printf("[gen-b31] batch delete thread %s: Go deleted", id)
-		if _, err := s.threadsRT(ctx, "deleted", "threadId", id, "workspaceId", workspaceID); err != nil {
-			log.Printf("[gen-b31] batch delete thread %s: Node's cleanup did not answer: %v", id, err)
-		}
+		s.deletedEffects(ctx, db, id, workspaceID, "gen-b31")
 		return true
 	case "missing":
 		log.Printf("[gen-b31] batch delete thread %s: not found (skipped)", id)

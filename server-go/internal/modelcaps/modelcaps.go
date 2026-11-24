@@ -1037,6 +1037,20 @@ func (c *Catalog) Pricing(ctx context.Context, modelID, providerType string) (an
 	return strip(o.Val("pricing")), nil
 }
 
+// PricingSync is getModelPricingSync: the memory cache only, nil when the
+// model has none.
+func (c *Catalog) PricingSync(ctx context.Context, modelID, providerType string) (any, error) {
+	v, err := c.lookup(ctx, true, modelID, providerType)
+	if err != nil {
+		return nil, err
+	}
+	o, err := asCaps(v)
+	if err != nil {
+		return nil, err
+	}
+	return strip(o.Val("pricing")), nil
+}
+
 // Is is supportsReasoning / supportsImageOutput (key "reasoning" /
 // "imageOutput"): getModelCapabilities(modelID, providerType)[key] === true.
 func (c *Catalog) Is(ctx context.Context, modelID, providerType, key string) (bool, error) {

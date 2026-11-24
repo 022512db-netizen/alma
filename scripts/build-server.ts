@@ -33,6 +33,9 @@ const result = await esbuild.build({
     // Shim require(), __dirname, __filename for CJS deps bundled into ESM
     banner: {
         js: [
+            // The Go server reads this line to answer /api/update/status
+            // while the Node child is not started (server-go G22).
+            `// alma-version: ${version}`,
             'import { createRequire as __server_createRequire } from "module";',
             'import { fileURLToPath as __server_fileURLToPath } from "url";',
             'import { dirname as __server_dirname } from "path";',

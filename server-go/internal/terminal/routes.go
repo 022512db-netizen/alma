@@ -417,6 +417,20 @@ func parseQuery(raw string) (map[string]any, bool) {
 	return out, true
 }
 
+// KillThread is killSessionsByThread: the thread's sessions die with it.
+// By Go's own list, so sessions Node's mirror lost (a restarted Node) die
+// with their thread too.
+func (m *Manager) KillThread(threadID string) { m.killThread(threadID) }
+
+// killThread matches threadId as Node's === does (the op's value as sent).
+func (m *Manager) killThread(threadID any) {
+	for _, s := range m.byThread(threadID) {
+		// A failed kill leaves the session until its process exits, as
+		// when killSession threw in Node.
+		_, _ = m.kill(s.id)
+	}
+}
+
 // ServeNode answers Node (NodeBridgePath, secret already checked):
 //
 //	{op:"route", route, id, query, body} → {status, body}: a request
@@ -453,13 +467,7 @@ func (m *Manager) ServeNode(w http.ResponseWriter, r *http.Request) {
 		out.Set("status", float64(status))
 		out.Set("body", body)
 	case "kill-thread":
-		// By Go's own list, so sessions Node's mirror lost (a restarted
-		// Node) die with their thread too.
-		for _, s := range m.byThread(field(v, "threadId")) {
-			// A failed kill leaves the session until its process exits, as
-			// when killSession threw in Node.
-			_, _ = m.kill(s.id)
-		}
+		m.killThread(field(v, "threadId"))
 	case "close-phones":
 		code := 4001.0
 		if c, ok := field(v, "code").(float64); ok {

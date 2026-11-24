@@ -19398,6 +19398,125 @@ Code: `internal/server/lazy.go`.
        ProviderModelsWritten 269, MCPState 114);
     4. plugins (by design) and the Node-hosted services, as in G19's list.
 
+## G22: what still wakes a plugin-free lazy Node outside turns (2026-11-25)
+
+A lazy server (G19, `ALMA_GO_LAZY_NODE=1`, fresh) ran the app's non-turn
+surface (`contract/ct_g22_lazy_test.go`: ~140 requests from start-up,
+settings pages, threads, skills/plugins, MCP, cron, memory, artifacts,
+search, an upload, workspaces, herdr, speech, the service status pages)
+with `ALMA_GO_LAZY_TRACE=1`, skipping each waker in turn. 37 woke Node:
+
+- A, plugins (none installed): `/api/plugins`, `/plugins/updates`,
+  `/plugins/updates/known`, `/plugins/commands`, `/plugins/ui-host`,
+  `/plugin-themes`, `/plugin-sign-in/prompts`, `/api/tools/list`;
+- B, services Node starts at boot (lazyRoute): `/api/cron/jobs`,
+  `/heartbeat/config`, `/heartbeat/status`, `/personal`,
+  `/personal/runs`, `/personal/approvals`;
+- C, reads that ask Node: `/api/update/status`, `/usage/stats`,
+  `/remote-hosts`, `/bun/status`, `/agents`, `/loops`,
+  `/local-embeddings/progress`, `/refs/search`, `/herdr/info`,
+  `/herdr/setup`, `/tts/local-status`, `/tts/speech/engines`,
+  `/tts/speech/model-status`, `/whisper/models`, `/chrome-relay/status`,
+  `/computer-use/status`, `/activity-recorder/config`, `/team/status`,
+  `/team/members`, `/team/policy`, `/team/drafts`, `/team/channels`;
+- D, a thread delete: Node's half (threads-rt `deleted`).
+
+`TestCtG22LazySurface` is the check: `g22StillWake` lists the steps that
+still wake Node (each is left out, since one wake ends the idle state) and
+every other step must leave the log without `[GoLazy] wake`. Each port
+removes its steps from the list.
+
+- **G22-1: a thread delete's cleanup in Go while Node is idle**
+  (`threadshttp/g22.go`, `internal/trash`). B46's DELETE and B31's batch
+  delete ran Node's `deletedThreadEffects` through threads-rt `deleted`.
+  While the child is idle there is no generation, ACP session or Node
+  terminal to stop, so Go does the rest itself:
+  - the chat's own folder (`trashOrphanedChatWorkspace`): the same test as
+    `orphanedChatWorkspace` (a session or temporary workspace, not listed,
+    not a worktree, used by no thread as workspace or artifact workspace,
+    under the session root (`general.sessionWorkspaceRoot`, `~` expanded)
+    or ~/Documents/Alma, or under userData/workspaces for a temporary one);
+    the folder goes to the trash and the row goes (threads detached, one
+    transaction). A failed move leaves both, as Node's catch does;
+  - `internal/trash`: macOS renames into ~/.Trash with Finder's names for
+    a taken one ("x 2"); Linux uses the freedesktop home trash (the
+    `.trashinfo` first). Nothing is ever deleted. Windows has no Go trash
+    (`ErrUnsupported`): such a delete still asks Node;
+  - the thread's terminals: `terminal.Manager.KillThread` (the
+    `kill-thread` op's loop, now shared);
+  - `thread_deleted` through ThreadSync (Go's hub while idle).
+  Kill switch `ALMA_NODE_GEN_LAZY_THREADS=1`. `NodeIdle` is now wired
+  always (it was set only for the shadow reads).
+  - Checks: unit `TestG22DeletedEffectsIdle` (trashed, kept for a shared /
+    listed / worktree / plain / outside / root workspace, temporary and
+    custom-root folders, a folder already gone, a failed move, no Go
+    trash, Node awake, the kill switch) and `internal/trash` `TestItem`.
+    Contract `TestCtG22DeleteChatFolder` passes against Node (the headless
+    shim's `trashItem` makes the same move in contract runs, under
+    `ALMA_TEST_AUTH_BASE`), go, and lazy (cleanup in Go, 0 wakes, also
+    with `ALMA_GO_TURN_BEGIN=1`); the kill switch wakes once (ThreadsRT).
+    `TestCtTerminalThreadDeleteKills` and `TestCtGenB31BatchDelete` pass
+    lazy but wake Node before the delete (a terminal's spawn spec, a turn),
+    so their delete is Node's: the terminal half is checked by the unit
+    test.
+  - Sabotage: a skipped move fails TestCtG22DeleteChatFolder (lazy); no
+    KillThread fails TestG22DeletedEffectsIdle.
+  - Found on the way: creating a terminal wakes Node
+    (`terminal.(*Manager).spec`, nodebridge Terminal); it joins list C.
+
+- **G22-2: update status and usage prices while Node is idle**
+  (`updatehost`, `server/lazyidle.go`, `server/g22_usage.go`).
+  - `GET /api/update/status` with no native update host was Node's
+    `getAppInfo()`. Idle, Go answers what the headless server would before
+    any check: `{name:"alma", version, autoUpdateSupported,
+    autoUpdateStatus}`, the version from ALMA_VERSION else the bundle's
+    (scripts/build-server.ts now puts `// alma-version: X` on server.mjs's
+    first line; a bundle without it still asks Node), supported when the
+    platform has an updater and dev-app-update.yml sits two folders above
+    the bundle (`app.isPackaged` is false headless), status `idle` or
+    `unsupported` with Node's message. A Node-owned host group, the other
+    ops and a Node that is up defer as before. Kill switch
+    `ALMA_NODE_GEN_LAZY_UPDATE=1`.
+  - `GET /api/usage/stats` (B53, in Go) asked Node's usage-pricing op for
+    every call, rows or not. Idle, no plugin provider is registered, so Go
+    answers it: ready = `Caps.Ready()` (a load starts when it is not),
+    pricing = resolveModelPricing (`modelcaps.PricingSync`, i.e.
+    getModelPricingSync, else the provider catalog's
+    `capabilities.pricing`, the user's `capabilityOverrides.pricing`
+    spread on top), plugins all null. Shapes JS treats its own way (a
+    primitive in available_models, a string override) go to Node. Kill
+    switch `ALMA_NODE_GEN_LAZY_USAGE=1`.
+  - Checks: unit `TestG22IdleStatus`, `TestG22IdleUsagePricing`;
+    contract `TestCtG22UpdateStatusIdle` (the idle answer equals Node's
+    once GET /api/plugins woke it) in node, go, lazy and the kill switch;
+    `TestCtUsageStatsB53` lazy against the shared golden with the prices
+    from Go; `TestCtG22LazySurface` with both steps back in.
+  - Remote hosts (`lazyidle.go`, group REMOTE): GET /api/remote-hosts asked
+    Node for each host's status. Node's map starts empty and only fills
+    from its own runs and Go's B57 reports (which wake it), so idle every
+    host is `{state:"unknown", checkedAt:null}`, and a delete's
+    disposeRemoteDaemon has nothing to stop. A /test or /browse report
+    still wakes Node (it keeps the statuses and broadcasts
+    remote_host_status); while Go's /ws/threads hub served alone, the
+    report now waits for the bridge first (`remoteHostReport`), or Node's
+    broadcast reached no client: TestCtRemoteSSHB57 timed out in lazy +
+    ALMA_GO_TURN_BEGIN=1 once the host list stopped waking Node earlier.
+    Checks: `TestCtRemoteHosts`, `TestCtRemoteSSHB57` lazy with
+    `ALMA_GO_TURN_BEGIN=1`; sabotages: another idle state fails
+    TestCtRemoteHosts, no wait for the bridge fails TestCtRemoteSSHB57.
+
+- **G22-3: resolveBunPath in Go while Node is idle** (`server/g22_bun.go`).
+  GET /api/bun/status and Go's own Bun executions asked Node's
+  resolveBunPath. Idle, Go resolves it the same way from the headless
+  entry's paths (`nodePaths`: resourcesPath, the app path): none on macOS
+  before 13 (Darwin 22), the contract runs' ALMA_TEST_BUN_PATH,
+  resources/bun/bun, then <app>/vendor/bun/<platform-arch>/bun and
+  <app>/../vendor/…. Kill switch `ALMA_NODE_GEN_LAZY_BUN=1`. Checks: unit
+  `TestG22ResolveBunPath`; `TestCtBunStatus`, `TestCtBunExecute`,
+  `TestCtBunB33`, and `TestCtG22BunStatusIdle` (a fake bun at the test
+  path: Go's idle answer, then Node's once woken, byte for byte) in node,
+  go and lazy; sabotage: ignoring the test path fails the last (lazy).
+
 ## G21: channel bots without Node (2026-11-24, Node bd5050160)
 
 G20 left the brains needing Node only for the bots themselves (Discord's

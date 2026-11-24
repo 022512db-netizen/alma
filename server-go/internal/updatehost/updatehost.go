@@ -58,6 +58,12 @@ type Service struct {
 	// Node's dispatcher bypasses proxies for loopback hosts).
 	Client *http.Client
 
+	// Idle (G22) answers GET /api/update/status with no host while the
+	// lazy Node child is idle: what Node's auto-updater fallback would
+	// (HeadlessAppInfo). ok=false (Node not idle, the version unknown)
+	// defers as before.
+	Idle func() (*jsonx.Object, bool)
+
 	mu        sync.Mutex
 	host      *host
 	nodeOwned bool // a registration went to Node: the group is Node's
@@ -146,7 +152,7 @@ func (s *Service) forward(op string) router.Handler {
 		h, nodeOwned := s.host, s.nodeOwned
 		s.mu.Unlock()
 		if nodeOwned || h == nil {
-			return httpx.ErrDefer
+			return s.noHost(w, r, op, nodeOwned)
 		}
 		status, v, err := s.call(r.Context(), h, op)
 		if err != nil {
@@ -171,7 +177,7 @@ func (s *Service) forward(op string) router.Handler {
 			}
 			s.mu.Unlock()
 			// Node has no host either: its auto-updater answers.
-			return httpx.ErrDefer
+			return s.noHost(w, r, op, false)
 		}
 		httpx.JSON(w, r, status, v)
 		return nil
@@ -206,4 +212,38 @@ func (s *Service) call(ctx context.Context, h *host, op string) (int, any, error
 		return 0, nil, err // JSON.parse throws: the host is dropped
 	}
 	return res.StatusCode, v, nil
+}
+
+// noHost is the routes' fallback with no native host: Node's auto-updater,
+// or for status while Node is idle, its answer from here.
+func (s *Service) noHost(w http.ResponseWriter, r *http.Request, op string, nodeOwned bool) error {
+	if op == "status" && !nodeOwned && s.Idle != nil {
+		if v, ok := s.Idle(); ok {
+			httpx.JSON(w, r, 200, v)
+			return nil
+		}
+	}
+	return httpx.ErrDefer
+}
+
+// unsupportedMessage is auto-updater.ts UNSUPPORTED_MESSAGE.
+const unsupportedMessage = "Auto-update is only available for distribution builds."
+
+// HeadlessAppInfo is getAppInfo() in the headless server before any check:
+// {name, version, autoUpdateSupported, autoUpdateStatus} with the initial
+// status ({status:'idle'}, or 'unsupported' with its detail).
+func HeadlessAppInfo(version string, supported bool) *jsonx.Object {
+	st := jsonx.NewObject()
+	if supported {
+		st.Set("status", "idle")
+	} else {
+		st.Set("status", "unsupported")
+		st.Set("detail", unsupportedMessage)
+	}
+	out := jsonx.NewObject()
+	out.Set("name", "alma")
+	out.Set("version", version)
+	out.Set("autoUpdateSupported", supported)
+	out.Set("autoUpdateStatus", st)
+	return out
 }

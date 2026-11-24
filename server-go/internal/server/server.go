@@ -713,9 +713,17 @@ func New(cfg Config) *Server {
 		ths.BusyIDs = s.Threads.BusyIDs       // B29: batch delete
 		ths.BeginWrite = s.Threads.BeginWrite // B30: the notice row
 		ths.GoOwned = gen.GoOwned             // B26: GET while a Go turn generates
+		ths.NodeIdle = func() bool { return s.Bridge.Idle != nil && s.Bridge.Idle() }
+		// G22: a delete cleaned up in Go kills the thread's Go terminals
+		// (s.Terminal is set further down, or stays nil while Node owns
+		// terminals).
+		ths.KillThread = func(id string) {
+			if s.Terminal != nil {
+				s.Terminal.KillThread(id)
+			}
+		}
 		if os.Getenv("ALMA_CT_SHADOW_READS") == "1" {
 			ths.ShadowGet = s.Bridge.Get
-			ths.NodeIdle = func() bool { return s.Bridge.Idle != nil && s.Bridge.Idle() }
 		}
 	}
 	if threadshttp.SlugEnabled() && s.Registry.Enabled(threadshttp.GroupSlug) {
@@ -854,7 +862,7 @@ func New(cfg Config) *Server {
 		return &system.Fetched{Body: b, Type: strings.ToLower(resp.Header.Get("Content-Type")), FinalURL: final.String()}, true
 	})
 	usage.Register(r, s.DB)
-	usage.RegisterStats(r, s.DB, s.Bridge.UsagePricing) // B53
+	usage.RegisterStats(r, s.DB, s.usagePricer) // B53; G22: Go's prices while Node is idle
 	todos.Register(r, todoStore, func(ctx context.Context, list []any, threadID any) error {
 		data := jsonx.NewObject()
 		data.Set("todos", list)
@@ -927,7 +935,7 @@ func New(cfg Config) *Server {
 	s.analysis = &toolanalysis.Bridge{Gen: analysisGen, Relay: analysisRelay}
 	(&computeruse.Service{DB: s.DB, Settings: s.Settings.Stored}).Register(r)
 	(&computeruse.Driver{Daemon: s.Bridge.ComputerUseDaemon, Shutdown: s.Bridge.ComputerUseShutdown, Activity: s.Bridge.ComputerUseActivity}).Register(r)
-	remotehosts.Register(r, &remotehosts.Service{Daemons: s.remoteFS, DB: s.DB, Status: s.Bridge.RemoteHostStatuses, Dispose: s.Bridge.RemoteHostDispose, ThreadSync: s.Bridge.ThreadSync, Report: s.Bridge.RemoteHostReport})
+	remotehosts.Register(r, &remotehosts.Service{Daemons: s.remoteFS, DB: s.DB, Status: s.remoteHostStatuses, Dispose: s.remoteHostDispose, ThreadSync: s.Bridge.ThreadSync, Report: s.remoteHostReport})
 	hooks.Register(r, &hooks.Service{Bridge: s.Bridge.Hooks}) // B33: GET/PUT/reload through hooksManager
 	groups.Register(r)
 	handoff.Register(r, s.Bridge.Handoff, s.Questions, s.Approvals) // B78
@@ -1097,7 +1105,7 @@ func New(cfg Config) *Server {
 	ghstatus.Register(r)
 	s.Poppy = &poppy.Service{DataDir: s.cfg.DataDir, DB: s.DB}
 	s.Poppy.Register(r)
-	(&updatehost.Service{}).Register(r)
+	(&updatehost.Service{Idle: s.idleUpdateInfo}).Register(r) // G22: status while Node is idle
 	(&capturehost.Service{Node: s.Bridge.CaptureHost}).Register(r) // B98
 	(&iabstate.Service{Settings: s.Settings.Stored}).Register(r)   // B98
 	s.Skills = &skills.Service{DB: s.DB, Bridge: skillsEnvBridge{Bridge: s.Bridge, s: s}}
@@ -1109,7 +1117,7 @@ func New(cfg Config) *Server {
 		s.afterTurn.Skills = s.Skills
 		s.afterTurn.Register(r) // a suggested skill's Create / Dismiss
 	}
-	s.Bun = &bun.Sandbox{BunPath: s.Bridge.BunPath}
+	s.Bun = &bun.Sandbox{BunPath: s.bunPath} // G22: Go's resolveBunPath while Node is idle
 	bun.Register(r, s.Bun)
 	gallery.Register(r, s.DB)
 	gallery.RegisterCache(r, s.cfg.DataDir) // B32
