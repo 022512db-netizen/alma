@@ -193,6 +193,13 @@ type CHEmailAccount struct {
 	Status       string `json:"status"`
 	StatusError  string `json:"statusError"`
 	PendingCount int    `json:"pendingCount"`
+	IMAPHost     string `json:"imapHost"`
+	IMAPPort     int    `json:"imapPort"`
+	IMAPSecure   bool   `json:"imapSecure"`
+	SMTPHost     string `json:"smtpHost"`
+	SMTPPort     int    `json:"smtpPort"`
+	SMTPSecure   bool   `json:"smtpSecure"`
+	Username     string `json:"username"`
 }
 
 // CHInboxItem is InboxListItem.

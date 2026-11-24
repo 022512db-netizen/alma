@@ -24,6 +24,61 @@ var chAmber = ui.Hex("#d97706")    // text-amber-600
 type chEmailForm struct {
 	name, email, imapHost, imapPort, smtpHost, smtpPort, username, password string
 	imapTLS, smtpTLS                                                        bool
+	// What the address last filled in: a field still holding it follows
+	// the address as it is typed, one the user changed is left alone
+	// (Discord: Melvin — typing user@gmail.com froze the host at "imap.g").
+	autoIMAP, autoSMTP, autoUser string
+}
+
+// chEmailFill fills username and hosts from the address. A field is
+// filled while it is empty or still holds what the address filled in.
+func (f *chEmailForm) chEmailFill() {
+	at := strings.Index(f.email, "@")
+	if at < 0 {
+		return
+	}
+	domain := f.email[at+1:]
+	if f.username == "" || f.username == f.autoUser {
+		f.username, f.autoUser = f.email, f.email
+	}
+	if domain == "" {
+		return
+	}
+	if f.imapHost == "" || f.imapHost == f.autoIMAP {
+		f.imapHost, f.autoIMAP = "imap."+domain, "imap."+domain
+	}
+	if f.smtpHost == "" || f.smtpHost == f.autoSMTP {
+		f.smtpHost, f.autoSMTP = "smtp."+domain, "smtp."+domain
+	}
+}
+
+// chEmailFormOf is the form for editing a saved mailbox; the password
+// stays empty and an empty one keeps the saved password.
+func chEmailFormOf(acc api.CHEmailAccount) chEmailForm {
+	port := func(n, def int) string {
+		if n == 0 {
+			n = def
+		}
+		return strconv.Itoa(n)
+	}
+	return chEmailForm{
+		name: acc.Name, email: acc.Email, username: acc.Username,
+		imapHost: acc.IMAPHost, imapPort: port(acc.IMAPPort, 993), imapTLS: acc.IMAPSecure,
+		smtpHost: acc.SMTPHost, smtpPort: port(acc.SMTPPort, 465), smtpTLS: acc.SMTPSecure,
+	}
+}
+
+// chEmailHostMsg names the host in a test failure ("IMAP: EOF" →
+// "IMAP imap.g:993: EOF"), so a wrong host is plain to see.
+func chEmailHostMsg(msg string, f chEmailForm) string {
+	hp := func(h, p, def string) string {
+		if p == "" {
+			p = def
+		}
+		return strings.TrimSpace(h) + ":" + p
+	}
+	msg = strings.Replace(msg, "IMAP: ", "IMAP "+hp(f.imapHost, f.imapPort, "993")+": ", 1)
+	return strings.Replace(msg, "SMTP: ", "SMTP "+hp(f.smtpHost, f.smtpPort, "465")+": ", 1)
 }
 
 func chNewEmailForm() chEmailForm {
@@ -36,6 +91,7 @@ type chEmailState struct {
 	accLoading bool
 
 	showAdd    bool
+	editingID  string // the saved mailbox the form edits ("" adds one)
 	form       chEmailForm
 	formInit   bool
 	formBusy   string // "", "test", "save"
@@ -186,7 +242,11 @@ func (a *App) chEmailAccounts(c *ui.Context, p *theme.Palette, em *chEmailState)
 				ui.Text(c, T("channels.email.description", "")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Margin(3.25, 0, 0, 0)
 			})
 			if wsButton(c.Key("add-acc"), p, btnOutline, siChPlus, 3.25, T("channels.email.addAccount", "Add account"), 26, false, false).Clicked() {
-				em.showAdd = !em.showAdd
+				if em.showAdd && em.editingID == "" {
+					em.showAdd = false
+				} else {
+					em.form, em.editingID, em.showAdd, em.formError, em.formResult = chNewEmailForm(), "", true, "", ""
+				}
 			}
 		})
 		if em.showAdd {
@@ -217,17 +277,8 @@ func (a *App) chEmailAccounts(c *ui.Context, p *theme.Palette, em *chEmailState)
 						field("name", &f.name, T("channels.email.accountName", "Account name"), 0)
 						prev := f.email
 						in := field("email", &f.email, "you@example.com", 0)
-						if in.Changed() && f.email != prev && strings.Contains(f.email, "@") {
-							domain := strings.SplitN(f.email, "@", 2)[1]
-							if f.username == "" {
-								f.username = f.email
-							}
-							if f.imapHost == "" && domain != "" {
-								f.imapHost = "imap." + domain
-							}
-							if f.smtpHost == "" && domain != "" {
-								f.smtpHost = "smtp." + domain
-							}
+						if in.Changed() && f.email != prev {
+							f.chEmailFill()
 						}
 					})
 					ui.Row(c).Gap(9.75).Children(func() {
@@ -242,13 +293,21 @@ func (a *App) chEmailAccounts(c *ui.Context, p *theme.Palette, em *chEmailState)
 				sDesc(c, p, T("channels.email.passwordHint", ""), 0)
 				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
 					busy := em.formBusy != ""
+					noPass := f.password == "" && em.editingID == ""
 					if wsButton(c.Key("test"), p, btnOutline, nil, 4.875, T("channels.email.test", "Test connection"), 26,
-						busy || f.email == "" || f.password == "", em.formBusy == "test").Clicked() {
+						busy || f.email == "" || noPass, em.formBusy == "test").Clicked() {
 						a.chEmailTest(em)
 					}
-					if wsButton(c.Key("save"), p, btnPrimary, nil, 4.875, T("channels.email.save", "Connect"), 26,
-						busy || f.email == "" || f.password == "" || f.imapHost == "" || f.smtpHost == "", em.formBusy == "save").Clicked() {
+					saveLabel := T("channels.email.save", "Connect")
+					if em.editingID != "" {
+						saveLabel = T("common.save", "Save")
+					}
+					if wsButton(c.Key("save"), p, btnPrimary, nil, 4.875, saveLabel, 26,
+						busy || f.email == "" || noPass || f.imapHost == "" || f.smtpHost == "", em.formBusy == "save").Clicked() {
 						a.chEmailSave(em)
+					}
+					if em.editingID != "" && wsButton(c.Key("cancel"), p, btnGhost, nil, 4.875, T("common.cancel", "Cancel"), 26, busy, false).Clicked() {
+						em.form, em.editingID, em.showAdd, em.formError, em.formResult = chNewEmailForm(), "", false, "", ""
 					}
 					if em.formResult != "" {
 						ui.Text(c, em.formResult).FontSize(textXs).LineHeight(lhXs).TextColor(chEmerald)
@@ -310,6 +369,9 @@ func (a *App) chEmailAccountRow(c *ui.Context, p *theme.Palette, em *chEmailStat
 			})
 			line := acc.Email
 			if acc.StatusError != "" {
+				if acc.Status == "error" && acc.IMAPHost != "" {
+					line += " · " + acc.IMAPHost
+				}
 				line += " · " + acc.StatusError
 			}
 			ui.Text(c, line).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
@@ -324,6 +386,9 @@ func (a *App) chEmailAccountRow(c *ui.Context, p *theme.Palette, em *chEmailStat
 		checking := em.checkingID == acc.ID
 		if chGhostIcon(c.Key("check"), p, siChRefreshCw, T("channels.email.checkNow", "Check now"), p.Foreground, p.Foreground, checking, checking).Clicked() && !checking {
 			a.chEmailCheck(em, acc.ID)
+		}
+		if chGhostIcon(c.Key("edit"), p, artXIPencil, T("common.edit", "Edit"), p.Foreground, p.Foreground, false, false).Clicked() {
+			em.form, em.editingID, em.showAdd, em.formError, em.formResult = chEmailFormOf(acc), acc.ID, true, "", ""
 		}
 		if sSwitch(c, p, acc.Name, acc.Enabled) {
 			update(map[string]any{"enabled": !acc.Enabled})
@@ -347,7 +412,10 @@ func (a *App) chEmailTest(em *chEmailState) {
 	}
 	T := i18n.T
 	em.formBusy, em.formError, em.formResult = "test", "", ""
-	payload := em.form.payload()
+	payload, form := em.form.payload(), em.form
+	if em.editingID != "" {
+		payload["accountId"] = em.editingID
+	}
 	go func() {
 		imap, smtp, msg, err := client.CHEmailTest(a.ctx, payload)
 		a.update(func() {
@@ -358,7 +426,7 @@ func (a *App) chEmailTest(em *chEmailState) {
 			case imap && smtp:
 				em.formResult = T("channels.email.testOk", "IMAP + SMTP OK")
 			case msg != "":
-				em.formError = msg
+				em.formError = chEmailHostMsg(msg, form)
 			default:
 				em.formError = T("channels.email.testFailed", "Connection test failed")
 			}
@@ -366,23 +434,50 @@ func (a *App) chEmailTest(em *chEmailState) {
 	}()
 }
 
+// chEmailSave tests the settings first and saves only when IMAP and SMTP
+// both answer, so a mailbox that cannot connect is never stored and left
+// retrying in [error] (Discord: Melvin).
 func (a *App) chEmailSave(em *chEmailState) {
 	client := a.client
 	if client == nil {
 		return
 	}
-	em.formBusy, em.formError = "save", ""
-	payload := em.form.payload()
+	T := i18n.T
+	em.formBusy, em.formError, em.formResult = "save", "", ""
+	payload, form, id := em.form.payload(), em.form, em.editingID
+	test := map[string]any{}
+	for k, v := range payload {
+		test[k] = v
+	}
+	if id != "" {
+		test["accountId"] = id
+	}
 	go func() {
-		err := client.CHEmailCreate(a.ctx, payload)
+		imap, smtp, msg, err := client.CHEmailTest(a.ctx, test)
+		if err == nil && imap && smtp {
+			msg = ""
+			if id != "" {
+				err = client.CHEmailUpdate(a.ctx, id, payload)
+			} else {
+				err = client.CHEmailCreate(a.ctx, payload)
+			}
+		} else if err == nil {
+			if msg == "" {
+				msg = T("channels.email.testFailed", "Connection test failed")
+			}
+			msg = chEmailHostMsg(msg, form)
+		}
 		a.update(func() {
 			em.formBusy = ""
-			if err != nil {
+			switch {
+			case err != nil:
 				em.formError = err.Error()
-				return
+			case msg != "":
+				em.formError = msg
+			default:
+				em.form, em.editingID, em.showAdd, em.formResult = chNewEmailForm(), "", false, ""
+				a.chEmailLoadAccounts(em)
 			}
-			em.form, em.showAdd, em.formResult = chNewEmailForm(), false, ""
-			a.chEmailLoadAccounts(em)
 		})
 	}()
 }
