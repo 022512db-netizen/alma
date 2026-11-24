@@ -51,7 +51,10 @@ type cmpWsState struct {
 	homeID      *string // the home composer's project; nil is No project
 	homeTree    *bool   // nil follows the project's autoWorktree
 	homeArtifs  bool
-	defaultsFor string // the project whose run defaults the home composer took
+	defaultsFor string                          // the project whose run defaults the home composer took
+	trees       map[string][]api.CmpGitWorktree // a project's git worktrees (wt_pick.go)
+	treesBusy   map[string]bool
+	adopting    string // the worktree path being chosen
 }
 
 func (a *App) cmpWs() *cmpWsState {
@@ -379,6 +382,9 @@ func (a *App) cmpWorkspace(c *ui.Context, p *theme.Palette, key string, disabled
 		// Refresh on open, always unfiltered.
 		w.q = ""
 		a.cmpWsLoad(true, nil)
+		if base := cmpWsTreeBase(cur); base != "" {
+			a.cmpWsTreesLoad(base)
+		}
 	}
 	w.wasOpen = h.open
 
@@ -455,6 +461,7 @@ func (a *App) cmpWsBody(c *ui.Context, p *theme.Palette, key string, sel cmpWsSe
 	w := a.cmpWs()
 	q := strings.ToLower(strings.TrimSpace(w.q))
 	shown := ux26WsFilter(a.ux26WsOrdered(w.list), q) // ux26_wsorder.go, ux26_rank.go
+	treeBase := cmpWsTreeBase(cur)
 	choose := func(id *string) {
 		var v any
 		if id != nil {
@@ -586,6 +593,9 @@ func (a *App) cmpWsBody(c *ui.Context, p *theme.Palette, key string, sel cmpWsSe
 				row := a.cmpWsRow(c.Key("ws-"+id), p, ic, cmpWsName(ws), tag, desc, selected, true, func() { choose(&id) })
 				if selected && entering {
 					row.ScrollIntoView()
+				}
+				if id == treeBase && q == "" {
+					a.cmpWsTreeRows(c, p, key, treeBase, cur, entering) // wt_pick.go
 				}
 			}
 		})

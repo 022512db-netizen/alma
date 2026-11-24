@@ -185,6 +185,36 @@ type CmpWorkspace struct {
 	IsSession    bool    `json:"isSession,omitempty"`
 	IsWorktree   bool    `json:"isWorktree,omitempty"`
 	AutoWorktree bool    `json:"autoWorktree,omitempty"`
+	ParentID     *string `json:"parentWorkspaceId,omitempty"`
+}
+
+// CmpGitWorktree is one entry of `git worktree list --porcelain`.
+type CmpGitWorktree struct {
+	Path   string  `json:"path"`
+	Branch *string `json:"branch"`
+	IsMain bool    `json:"isMain"`
+}
+
+// CmpGitWorktrees is the project's git worktrees, the main one first.
+func (c *Client) CmpGitWorktrees(ctx context.Context, id string) ([]CmpGitWorktree, error) {
+	var out struct {
+		Worktrees []CmpGitWorktree `json:"worktrees"`
+	}
+	err := c.do(ctx, http.MethodGet, "/api/workspaces/"+url.PathEscape(id)+"/git/worktrees", nil, &out)
+	return out.Worktrees, err
+}
+
+// CmpAdoptWorktree is the workspace for a worktree the project already
+// has, made once (POST git/worktrees with existingPath: nothing is created
+// on disk).
+func (c *Client) CmpAdoptWorktree(ctx context.Context, id, path string) (*CmpWorkspace, error) {
+	var out struct {
+		Workspace CmpWorkspace `json:"workspace"`
+	}
+	if err := c.do(ctx, http.MethodPost, "/api/workspaces/"+url.PathEscape(id)+"/git/worktrees", map[string]any{"existingPath": path}, &out); err != nil {
+		return nil, err
+	}
+	return &out.Workspace, nil
 }
 
 // CmpRemoteHost is RemoteHost with its live status.

@@ -656,6 +656,9 @@ func (s *Service) createWorktree(w http.ResponseWriter, r *http.Request, raw []b
 	if !ok {
 		return errDefer
 	}
+	if b.Has("existingPath") {
+		return s.adoptWorktree(w, r, db, b)
+	}
 	if !jsonx.Truthy(b.Val("branch")) {
 		httpx.Error(w, r, 400, "Branch name is required")
 		return nil
@@ -702,6 +705,78 @@ func (s *Service) createWorktree(w http.ResponseWriter, r *http.Request, raw []b
 	// Other windows learn about it the same way as POST /api/workspaces.
 	s.effect("workspace_created", nw.obj)
 	httpx.JSON(w, r, 200, obj("workspace", nw.obj, "worktreePath", final, "branch", branch, "setupResult", nil))
+	return nil
+}
+
+// adoptWorktree is createGitWorktree with existingPath: a worktree the
+// project already has (`git worktree add` outside Alma) becomes the
+// workspace a chat works in, or the one it already is.
+func (s *Service) adoptWorktree(w http.ResponseWriter, r *http.Request, db *sql.DB, b *jsonx.Object) error {
+	p, _ := b.Val("existingPath").(string)
+	if p == "" {
+		httpx.Error(w, r, 400, "Worktree path is required")
+		return nil
+	}
+	ws, g, err := s.gitWorkspace(w, r, db)
+	if err != nil || g == nil {
+		return err
+	}
+	list, err := g.worktrees()
+	if err != nil {
+		return fail(w, r, "", err)
+	}
+	var branch any
+	found := ""
+	for _, it := range list {
+		o, _ := it.(*jsonx.Object)
+		if o == nil {
+			continue
+		}
+		if m, _ := o.Val("isMain").(bool); m {
+			continue
+		}
+		if wp, _ := o.Val("path").(string); wp != "" && filepath.Clean(wp) == filepath.Clean(p) {
+			found, branch = wp, o.Val("branch")
+			break
+		}
+	}
+	if found == "" {
+		httpx.Error(w, r, 400, "Not a worktree of this project")
+		return nil
+	}
+	ctx := r.Context()
+	known, err := queryOne(ctx, db, `"remote_host_id" IS NULL AND ("path" = ? OR "path" = ?) ORDER BY "created_at" DESC`, found, filepath.Clean(found))
+	if err != nil {
+		return err
+	}
+	if known != nil {
+		if jsonx.Truthy(known.ArchivedAt()) {
+			restored, err := updateRow(ctx, db, known.ID(), []string{"archived_at", "show_in_list"}, []any{nil, 1})
+			if err != nil {
+				return err
+			}
+			if restored != nil {
+				known = restored
+			}
+			s.effect("workspace_created", known.obj)
+		}
+		httpx.JSON(w, r, 200, obj("workspace", known.obj, "worktreePath", found, "branch", branch, "setupResult", nil))
+		return nil
+	}
+	label, _ := branch.(string)
+	if label == "" {
+		label = filepath.Base(found)
+	}
+	now := nowISO()
+	nw, err := insertWorkspace(ctx, db, newWorkspace{
+		path: found, name: ws.Name() + " (" + label + ")", isTemporary: false, showInList: true,
+		isWorktree: true, parentID: ws.ID(), worktreeBranch: branch, createdAt: now, updatedAt: now,
+	})
+	if err != nil {
+		return err
+	}
+	s.effect("workspace_created", nw.obj)
+	httpx.JSON(w, r, 200, obj("workspace", nw.obj, "worktreePath", found, "branch", branch, "setupResult", nil))
 	return nil
 }
 

@@ -1059,6 +1059,29 @@ func TestCtWorkspacesWorktrees(t *testing.T) {
 		t.Fatalf("existing-branch worktree = %v", ex)
 	}
 
+	// existingPath: a worktree made outside Alma becomes a worktree
+	// workspace as it is, and the same one on a second ask.
+	outside := filepath.Join(base, "wt-outside")
+	ctGit(t, repo, "worktree", "add", "-b", "outside", outside)
+	t.Cleanup(func() { _, _ = ctGitTry(repo, "worktree", "remove", "--force", outside) })
+	wsWantErr(t, c.post(p+"/git/worktrees", map[string]any{"existingPath": ""}), 400, "Worktree path is required")
+	wsWantErr(t, c.post(p+"/git/worktrees", map[string]any{"existingPath": repo}), 400, "Not a worktree of this project")
+	mark = ws.mark()
+	adr := c.post(p+"/git/worktrees", map[string]any{"existingPath": outside}).Want(200).Obj()
+	assertShape(t, "worktree adopt", adr, obj{"workspace": workspaceShape, "worktreePath": outside, "branch": "outside", "setupResult": "null"})
+	adw := adr["workspace"].(map[string]any)
+	adid := str(adw["id"])
+	t.Cleanup(func() { c.del("/api/workspaces/" + esc(adid)) })
+	if adw["isWorktree"] != true || adw["parentWorkspaceId"] != id || adw["worktreeBranch"] != "outside" ||
+		adw["name"] != str(parent["name"])+" (outside)" || adw["path"] != outside {
+		t.Fatalf("adopted worktree workspace = %v", adw)
+	}
+	ws.waitFor(mark, 5*time.Second, "workspace_created (adopt)", wsEvent("workspace_created", adid))
+	if again := c.post(p+"/git/worktrees", map[string]any{"existingPath": outside}).Want(200).Obj(); dig(again, "workspace", "id") != adid {
+		t.Fatalf("second adopt = %v, want workspace %s", again, adid)
+	}
+	c.delBody(p+"/git/worktrees", map[string]any{"worktreePath": outside, "force": true}).Want(200)
+
 	// route: POST /api/workspaces/:id/worktree/cleanup
 	wsWantErr(t, c.post(p+"/worktree/cleanup", map[string]any{"action": "keep"}), 400, "Workspace is not a worktree")
 	wsWantErr(t, c.post("/api/workspaces/ct-no-such-ws/worktree/cleanup", map[string]any{"action": "keep"}), 404, "Workspace not found")

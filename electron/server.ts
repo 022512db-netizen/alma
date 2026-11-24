@@ -36731,10 +36731,60 @@ ${memoryList}`;
         }
     }
 
+    // A worktree the project already has (`git worktree add` outside Alma)
+    // becomes the workspace a chat works in, or the one it already is.
+    private async adoptGitWorktree(res: express.Response, id: string, existingPath: unknown) {
+        if (typeof existingPath !== 'string' || !existingPath) {
+            return res.status(400).json({ error: 'Worktree path is required' });
+        }
+        const workspace = databaseService.getWorkspaceById(id);
+        if (!workspace) {
+            return res.status(404).json({ error: 'Workspace not found' });
+        }
+        if (workspace.remoteHostId) {
+            return res.status(400).json({ error: 'Not available for a remote project' });
+        }
+        const wt = (await gitService.getWorktrees(workspace.path)).find(
+            (w) => !w.isMain && path.resolve(w.path) === path.resolve(existingPath)
+        );
+        if (!wt) {
+            return res.status(400).json({ error: 'Not a worktree of this project' });
+        }
+        const known = databaseService
+            .getAllWorkspaces({ includeWorktrees: true, includeHiddenTemporary: true, includeArchived: true })
+            .find((w: any) => !w.remoteHostId && path.resolve(w.path) === path.resolve(wt.path));
+        if (known) {
+            let ws = known;
+            if (known.archivedAt) {
+                ws = databaseService.updateWorkspace(known.id, { archivedAt: null, showInList: true }) ?? known;
+                this.broadcastThreadSync('workspace_created', ws);
+            }
+            return res.json({ workspace: ws, worktreePath: wt.path, branch: wt.branch, setupResult: null });
+        }
+        const now = new Date().toISOString();
+        const newWorkspace = databaseService.createWorkspace({
+            path: wt.path,
+            name: `${workspace.name} (${wt.branch ?? path.basename(wt.path)})`,
+            isTemporary: false,
+            showInList: true,
+            isWorktree: true,
+            parentWorkspaceId: id,
+            worktreeBranch: wt.branch,
+            createdAt: now,
+            updatedAt: now,
+        });
+        this.broadcastThreadSync('workspace_created', newWorkspace);
+        res.json({ workspace: newWorkspace, worktreePath: wt.path, branch: wt.branch, setupResult: null });
+    }
+
     private async createGitWorktree(req: express.Request, res: express.Response) {
         try {
             const { id } = req.params;
-            const { branch, path: targetPath, createBranch = true, useWorktrunk = false, runSetup = true } = req.body ?? {};
+            const { branch, path: targetPath, createBranch = true, useWorktrunk = false, runSetup = true, existingPath } = req.body ?? {};
+
+            if (existingPath !== undefined) {
+                return this.adoptGitWorktree(res, id, existingPath);
+            }
 
             if (!branch) {
                 return res.status(400).json({ error: 'Branch name is required' });
