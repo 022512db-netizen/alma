@@ -903,7 +903,20 @@ struct ChatView: View {
                 .onChange(of: holdHeight) { _, _ in
                     // The hold is sized after the new message lays out;
                     // keep the pin so the message lands at the top.
-                    if holdTail, follow { pin(proxy) }
+                    // Never from here at once: holdHeight is read off the
+                    // viewport and the tail, both measured in the layout
+                    // pass, and a scrollTo there re-enters it for good on
+                    // iOS 27.0 (see the viewport re-pin). Sending now puts
+                    // the keyboard away, so the viewport changes on every
+                    // frame of its animation right after a send: the app
+                    // froze on Send with the caret still blinking (Discord:
+                    // Ian). Once per main-actor turn, after the commit.
+                    guard holdTail, follow, !scrollMemo.holdPinQueued else { return }
+                    scrollMemo.holdPinQueued = true
+                    Task { @MainActor in
+                        scrollMemo.holdPinQueued = false
+                        if holdTail, follow, !dragging { pin(proxy) }
+                    }
                 }
                 .onChange(of: model.turnEndTick) { _, _ in
                     // The finished reply is laid out differently from the
@@ -1305,6 +1318,8 @@ final class ScrollMemo {
     var anchor = ResizeAnchor()
     /// Bumped on each width change: only the latest one's settling runs.
     var widthRound = 0
+    /// A pin for the hold's new height is waiting for the next turn.
+    var holdPinQueued = false
 }
 
 /// Which finished reply each conversation last showed on this phone, so a
