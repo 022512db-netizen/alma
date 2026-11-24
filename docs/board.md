@@ -1,0 +1,118 @@
+# Boards — herdr chats scheduled from a kanban board
+
+A board is a list of coding tasks (cards) in four fixed columns. Each card
+that is started runs in its own herdr chat (`alma herdr new`), and the board
+follows that chat: the card moves by itself as the chat works and stops. The
+person writes cards, drags them, reviews and accepts; Alma opens the chats
+and keeps the board current. The personal agent drives the same boards
+through `alma board` (skill `board`).
+
+## Columns
+
+| id | en | zh | means |
+| --- | --- | --- | --- |
+| `todo` | To do | 待办 | not started |
+| `doing` | In progress | 进行中 | its herdr chat is working, or waits on the user (`needsYou`) |
+| `review` | Review | 待验收 | its chat stopped: the person checks the result |
+| `done` | Done | 完成 | accepted |
+
+Rules the server applies (clients never do these themselves):
+
+- A card moved into `doing` that has no live chat is **started**: a new herdr
+  chat is opened in the card's (else the board's) workspace/folder with the
+  card's title and body as the task. If that fails the card goes back to
+  `todo` with `error` set.
+- The card's chat starts working → the card moves to `doing` (from `review`).
+- The chat stops (a finished turn, held 4 s) → the card moves to `review`,
+  with `lastReply` (the chat's final words, clipped).
+- The chat waits on a prompt (`blocked`) → stays in `doing`, `needsYou: true`.
+- The chat is closed → `chat.status` is `gone`; the card stays where it is.
+- `done` and `todo` are only ever set by a person (or the personal agent).
+- **Auto-run**: a board with `parallel` > 0 keeps that many cards in `doing`:
+  whenever fewer are there, the top `todo` card is started. `parallel` 0 means
+  cards start only when moved (or run) by hand.
+
+## REST (server on :23001, also through the relay)
+
+All bodies are JSON. Errors: `{ "error": { "code", "message" } }` (HTTP 400/404,
+502 when herdr is down).
+
+```
+GET    /api/boards                      → { boards: Board[] }          (each with counts)
+POST   /api/boards                      { name, workspace?, cwd?, agent?, parallel?, follow? } → { board }
+GET    /api/boards/:boardId             → { board: Board, cards: Card[] }   (cards in column, then order)
+PATCH  /api/boards/:boardId             { name?, workspace?, cwd?, agent?, parallel?, follow? } → { board }
+DELETE /api/boards/:boardId             → { ok: true }                 (its cards too; chats are left alone)
+
+POST   /api/boards/:boardId/cards       { title, body?, column?, workspace?, cwd?, agent? } → { card }
+PATCH  /api/boards/cards/:cardId        { title?, body?, column?, index?, workspace?, cwd?, agent? } → { card, error? }
+DELETE /api/boards/cards/:cardId        → { ok: true }
+POST   /api/boards/cards/:cardId/run    { pane? } → { card } | { error }   start now (a new chat, or continue free chat `pane`)
+POST   /api/boards/cards/:cardId/send   { text } → { card } | { error }    send its chat a follow-up ("not yet: …"); card → doing
+```
+
+`index` is the position in the target column (0 = top); omitted = bottom when
+the column changes, unchanged otherwise. A PATCH that moves a card into
+`doing` may come back with `error` (it could not be started) and the card in
+`todo`.
+
+### Board
+
+```json
+{
+  "id": "b_k3x9q2", "name": "Alma 0.5",
+  "workspace": "alma", "cwd": "/Users/me/code/alma", "agent": "claude",
+  "parallel": 2, "follow": false,
+  "createdAt": "2026-11-24T10:00:00.000Z", "updatedAt": "…",
+  "counts": { "todo": 3, "doing": 2, "review": 1, "done": 7, "needsYou": 1 }
+}
+```
+
+- `workspace` / `cwd`: where its cards' chats open (a herdr workspace id,
+  label or folder / a folder). Either may be absent; a card may override.
+- `agent`: `claude` | `codex` | `pi`, absent = the user's coding agent setting.
+- `follow`: the personal agent follows every chat the board starts (it is told
+  each time one stops, answers it or moves the card on).
+
+### Card
+
+```json
+{
+  "id": "c_7hd2ma", "boardId": "b_k3x9q2",
+  "title": "Fix login timeout", "body": "The login form …",
+  "column": "doing", "order": 0,
+  "workspace": null, "cwd": null, "agent": null,
+  "chat": { "paneId": "w2:p31", "workspaceId": "w2", "workspace": "alma", "agent": "claude",
+            "status": "working", "title": "Raising the timeout to 30s" },
+  "needsYou": false,
+  "lastReply": null, "error": null,
+  "createdAt": "…", "updatedAt": "…", "startedAt": "…", "finishedAt": null
+}
+```
+
+- `chat` is absent until the card is started. `chat.status` is herdr's live
+  status of that pane: `working` | `blocked` | `done` | `idle` | `unknown`, or
+  `gone` when the pane no longer exists. `chat.title` is the pane's current
+  turn title when known.
+- Opening the card's chat = opening herdr pane `chat.paneId` the way the app
+  already opens a herdr chat.
+
+## Live updates
+
+`/ws/threads` broadcasts `{ "type": "board_changed", "data": { "boardId": "b_…" } }`
+(`boardId` absent = the board list changed). Clients refetch what they show.
+
+## CLI (`alma board`)
+
+```
+alma board                                   boards, with counts
+alma board new "<name>" [--workspace W | --cwd DIR] [--agent A] [--parallel N] [--follow]
+alma board show <board>                      its cards by column (board = id or name)
+alma board add <board> "<title>" [--body "…"] [--run]
+alma board move <card> <todo|doing|review|done>
+alma board run <card>                        start it now
+alma board send <card> "<follow-up>"         send its chat more work; back to doing
+alma board edit <card> [--title T] [--body B]
+alma board rm <card>
+alma board set <board> [--parallel N] [--follow on|off] [--workspace W] [--cwd DIR] [--agent A] [--name N]
+```
