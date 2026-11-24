@@ -189,7 +189,17 @@ struct ScreenFullView: View {
         .onAppear {
             arrive()
             live.retain()
-            OrientationLock.allow(OrientationLock.base)
+            OrientationLock.screenPagesShown += 1
+            Log.view.info("screen page: appeared (mask \(OrientationLock.describe(OrientationLock.mask)), sideways \(OrientationLock.isSideways))")
+            // A page the rotate button pinned sideways keeps the pin when it
+            // comes back on show: on a phone a sheet (the Control picker) or
+            // a re-render can take it off screen and put it back, and an
+            // unpinned mask then turned it upright under a phone held upright
+            // within a second (Discord: jym). Only a pin some other page left
+            // (upright-only) is handed back.
+            if OrientationLock.mask != .landscape {
+                OrientationLock.allow(OrientationLock.base)
+            }
             #if DEBUG
             if DevFlags.screenLandscape {
                 Task { @MainActor in
@@ -213,6 +223,8 @@ struct ScreenFullView: View {
         }
         .onDisappear {
             live.release()
+            OrientationLock.screenPagesShown -= 1
+            Log.view.info("screen page: disappeared (picking \(pickingTarget))")
             // Fallback for a dismissal that did not come through close():
             // pinned sideways by the rotate button, the chat beneath must
             // turn upright too, or it stays on its side under a phone whose
@@ -220,10 +232,19 @@ struct ScreenFullView: View {
             // close() asks before the cover goes, and that ask can be lost
             // to the dismissal: ask again once it is gone, whenever the
             // window is still sideways while the phone is not held so.
-            let pinned = OrientationLock.mask == .landscape
-            OrientationLock.allow(OrientationLock.base)
-            if pinned || (OrientationLock.isSideways && !UIDevice.current.orientation.isLandscape) {
-                OrientationLock.request(.portrait)
+            // Not for a page only covered for a moment: the Control picker
+            // over it, or a disappear that a re-render follows with an
+            // appear. Restoring then turned the page upright under the
+            // picker, which never got to open (Discord: jym).
+            guard !pickingTarget else { return }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(500))
+                guard OrientationLock.screenPagesShown <= 0 else { return }
+                let pinned = OrientationLock.mask == .landscape
+                OrientationLock.allow(OrientationLock.base)
+                if pinned || (OrientationLock.isSideways && !UIDevice.current.orientation.isLandscape) {
+                    OrientationLock.request(.portrait)
+                }
             }
         }
     }

@@ -63,8 +63,25 @@ enum OrientationLock {
         }
     }
 
+    /// Full-screen Computer pages on show (appeared and not yet gone).
+    /// Their onDisappear only hands the orientation back once none is.
+    static var screenPagesShown = 0
+
+    static func describe(_ m: UIInterfaceOrientationMask) -> String {
+        switch m {
+        case .portrait: return "portrait"
+        case .landscape: return "landscape"
+        case .landscapeRight: return "landscapeRight"
+        case .landscapeLeft: return "landscapeLeft"
+        case .allButUpsideDown: return "allButUpsideDown"
+        case .all: return "all"
+        default: return "\(m.rawValue)"
+        }
+    }
+
     static func allow(_ m: UIInterfaceOrientationMask) {
         guard m != mask else { return }
+        Log.view.info("orientation: allow \(describe(m)) (was \(describe(mask)))")
         mask = m
         for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
             noteChange(in: scene)
@@ -102,6 +119,7 @@ enum OrientationLock {
     /// rotate button on the Mac screen, and screenshot runs on a simulator
     /// nobody rotates.
     static func request(_ m: UIInterfaceOrientationMask) {
+        Log.view.info("orientation: request \(describe(m)) (sideways \(isSideways))")
         for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) where !isFree(scene) {
             noteChange(in: scene)
             scene.requestGeometryUpdate(.iOS(interfaceOrientations: m)) { err in

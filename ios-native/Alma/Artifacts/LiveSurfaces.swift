@@ -569,14 +569,19 @@ struct PageTouchSurface: UIViewRepresentable {
         /// Taps this close in time and place are one place to the Mac.
         static let tapAgainTime: CFTimeInterval = 0.45
         static let tapAgainDistance: CGFloat = 28
+        /// Tap, then back down to drag: more room than a double tap gets.
+        /// At the double tap's 0.45 s and 28 pt a finger coming back to drag
+        /// a window mostly missed, and scrolled instead (Discord: jym).
+        static let dragAgainTime: CFTimeInterval = 0.65
+        static let dragAgainDistance: CGFloat = 48
 
         /// Any finger down stops the glide, as on a trackpad.
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             if glideLink != nil { stopGlide() }
             if !trackpad, tapDrag, touch.phase == .began, !selecting {
                 let at = touch.location(in: g.view)
-                selectArmed = CACurrentMediaTime() - lastTapAt < Self.tapAgainTime
-                    && hypot(at.x - lastTapBox.x, at.y - lastTapBox.y) < Self.tapAgainDistance
+                selectArmed = CACurrentMediaTime() - lastTapAt < Self.dragAgainTime
+                    && hypot(at.x - lastTapBox.x, at.y - lastTapBox.y) < Self.dragAgainDistance
             }
             return true
         }
