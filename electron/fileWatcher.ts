@@ -395,7 +395,8 @@ const sharedTreeBuilds = new Map<string, { generation: number; promise: Promise<
  * started; otherwise one fresh build is queued behind it and shared.
  */
 export function buildFileTreeShared(workspacePath: string, options: BuildFileTreeOptions = {}): Promise<FileTreeNode[]> {
-    const key = `${workspacePath}|${options.showHiddenFiles ? 1 : 0}|${options.maxEntries ?? ''}`;
+    // The host is part of the key: one path on two hosts is two trees.
+    const key = `${resolveHostIdForPath(workspacePath) ?? ''}|${workspacePath}|${options.showHiddenFiles ? 1 : 0}|${options.maxEntries ?? ''}`;
     const generation = fileTreeGenerations.get(workspacePath) ?? 0;
     const running = sharedTreeBuilds.get(key);
     if (running && running.generation === generation) return running.promise;

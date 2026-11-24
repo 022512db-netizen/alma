@@ -8697,6 +8697,21 @@ export class APIServer {
         this.app.get('/api/workspaces', this.getWorkspaces.bind(this));
         this.app.post('/api/workspaces', this.createWorkspace.bind(this));
 
+        // A route under /api/workspaces/:id works on that workspace's host. The
+        // file and git layers below take a bare path, and a path alone named the
+        // first of several remote workspaces that share it (Discord: Notalk).
+        this.app.use('/api/workspaces/:id', (req, _res, next) => {
+            const id = typeof req.params.id === 'string' ? req.params.id : '';
+            let workspace: { path: string; remoteHostId: string | null } | undefined;
+            try {
+                workspace = id ? databaseService.getWorkspaceById(id) : undefined;
+            } catch {
+                workspace = undefined;
+            }
+            if (!workspace) return next();
+            remoteHostService.runWithWorkspaceHost(workspace.path, workspace.remoteHostId, () => next());
+        });
+
         // Workspace file routes (for artifact sidebar) - must come before /api/workspaces/:id
         console.log('[Routes] Registering /api/workspaces/:id/files');
         this.app.get('/api/workspaces/:id/files', this.getWorkspaceFiles.bind(this));
@@ -22204,7 +22219,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 // Helper to build and send file tree
                 const sendFileTree = async () => {
                     try {
-                        const files = await buildFileTreeShared(workspace.path, { showHiddenFiles });
+                        const files = await remoteHostService.runWithWorkspaceHost(workspace.path, workspace.remoteHostId, () =>
+                            buildFileTreeShared(workspace.path, { showHiddenFiles })
+                        );
                         if (ws.readyState === WebSocket.OPEN) {
                             ws.send(JSON.stringify({ type: 'file_tree_sync', files }));
                         }

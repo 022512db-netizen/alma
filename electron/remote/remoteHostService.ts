@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -340,13 +341,31 @@ export async function browseDirectory(hostId: string, targetPath?: string): Prom
     };
 }
 
+// The workspace a request is about, set by the route that resolved it by id.
+const workspaceHostScope = new AsyncLocalStorage<{ path: string; hostId: string | null }>();
+
+/**
+ * Run fn for a workspace resolved by id: inside it, resolveHostIdForPath(path)
+ * answers with that workspace's host. A path alone does not name a host —
+ * /root/projects on hosts A, B and C are three workspaces with one path, and
+ * the path lookup took A's row for all three, so B's and C's file tree and git
+ * showed A's (Discord: Notalk).
+ */
+export function runWithWorkspaceHost<T>(workspacePath: string, hostId: string | null | undefined, fn: () => T): T {
+    return workspaceHostScope.run({ path: workspacePath, hostId: hostId ?? null }, fn);
+}
+
 /**
  * Map a workspace root path to its remote host id (null = local). Used by the
  * exec layers (git, shells) that receive a bare cwd string. Exact-match on the
  * registered workspace path — remote workspaces are always registered rows.
+ * Inside runWithWorkspaceHost the workspace resolved by id wins over the path
+ * lookup, which takes the first of several workspaces sharing a path.
  */
 export function resolveHostIdForPath(workspacePath: string): string | null {
     if (!workspacePath) return null;
+    const scope = workspaceHostScope.getStore();
+    if (scope && scope.path === workspacePath) return scope.hostId;
     try {
         return databaseService.getWorkspaceByPath(workspacePath)?.remoteHostId ?? null;
     } catch {

@@ -32,16 +32,15 @@ const (
 
 // localWorkspace loads :id (404 when missing) and defers for a workspace
 // whose files live on a remote host. ws is nil after a response was sent.
+// The row's own host decides, not the first row with its path: Node scopes
+// /api/workspaces/:id to that workspace's host (runWithWorkspaceHost), as
+// /root/projects on hosts A, B and C are three workspaces (Discord: Notalk).
 func (s *Service) localWorkspace(w http.ResponseWriter, r *http.Request, db *sql.DB) (*workspace, error) {
 	ws, err := s.lookup(w, r, db)
 	if err != nil || ws == nil {
 		return nil, err
 	}
-	ok, err := local(r.Context(), db, ws)
-	if err != nil {
-		return nil, err
-	}
-	if !ok {
+	if ws.RemoteHostID() != "" {
 		return nil, errDefer
 	}
 	return ws, nil
