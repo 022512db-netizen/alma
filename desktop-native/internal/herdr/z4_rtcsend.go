@@ -146,6 +146,15 @@ type z4Blanker interface{ Blank() bool }
 // screen's own and goes out, a new frame or not.
 const z4BlankHold = 1500 * time.Millisecond
 
+// z4BlankRetry: once black has gone out, the capture is asked for a new
+// picture again this long after, while nothing lit replaces it. A Mac
+// unlocked from the phone reports so as the password is taken, while the
+// lock screen is still fading out: the new session's capture handed black
+// through the hold and the refresh, the desktop behind it then sat still
+// and sent nothing, and the phone stayed black under its own pointer
+// (Discord: jym, "输完密码就黑屏了").
+var z4BlankRetry = []time.Duration{2 * time.Second, 5 * time.Second}
+
 // z4InputWatch: a click, key or scroll from the phone that no new picture
 // follows within this long has the capture make one, as a zoom does — a
 // still headless Mac's capture handed nothing after a tap, the phone
@@ -203,6 +212,9 @@ type Z4RTCSend struct {
 	lit     bool
 	shown   bool
 	blankAt time.Time
+	// blankGen counts the times black went out after a hold, so a retry
+	// (z4BlankRetry) left from an earlier one asks nothing (encMu).
+	blankGen int
 	// natSeq counts the native pictures handed in; inputWait: a watch for
 	// one after the phone's input is pending (mu).
 	natSeq    int
@@ -1054,6 +1066,11 @@ func (s *Z4RTCSend) encodeNative(f Z4NativeFrame, key bool) error {
 			}
 			s.log("picture still black: sending it")
 			s.lit, s.blankAt = false, time.Time{}
+			s.blankGen++
+			gen := s.blankGen
+			for _, d := range z4BlankRetry {
+				time.AfterFunc(d, func() { s.blankRetry(gen) })
+			}
 		}
 	}
 	s.shown = true
@@ -1065,6 +1082,25 @@ func (s *Z4RTCSend) refresh() {
 	if s.h.Refresh != nil {
 		go s.h.Refresh()
 	}
+}
+
+// blankRetry asks the capture again for a picture if the black that went
+// out as gen is still what the phone shows.
+func (s *Z4RTCSend) blankRetry(gen int) {
+	s.encMu.Lock()
+	still := s.blankGen == gen && !s.lit
+	s.encMu.Unlock()
+	if !still {
+		return
+	}
+	s.mu.Lock()
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
+		return
+	}
+	s.log("picture still black: asking the capture again")
+	s.refresh()
 }
 
 // holdOver sends the black picture held back since at if nothing has

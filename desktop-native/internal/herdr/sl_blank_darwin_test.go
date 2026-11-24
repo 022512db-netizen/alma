@@ -173,6 +173,29 @@ func TestSlBlankHeldGoesOutAlone(t *testing.T) {
 	l.waitFor("the held black picture never went out", z4BlankHold+3*time.Second, l.isBlack)
 }
 
+// TestSlBlankSentAsksAgain: black that went out after the hold has the
+// capture asked again while it is still black (z4BlankRetry), and the lit
+// picture that comes replaces it; once lit, nothing more is asked. A Mac
+// unlocked from the phone handed black through the lock screen's fade
+// and then sat still (Discord: jym, black after the password).
+func TestSlBlankSentAsksAgain(t *testing.T) {
+	l := newSlBlankLink(t)
+	l.red()
+	l.waitFor("no red picture", 15*time.Second, l.isRed)
+	time.Sleep(2 * time.Second)
+	l.black()
+	l.waitFor("the held black picture never went out", z4BlankHold+3*time.Second, l.isBlack)
+	l.waitFor("black that went out never had the capture asked again", z4BlankRetry[0]+2*time.Second,
+		func() bool { return l.refreshes.Load() >= 2 })
+	l.red()
+	l.waitFor("the lit picture after the retry never showed", 5*time.Second, l.isRed)
+	n := l.refreshes.Load()
+	time.Sleep(z4BlankRetry[len(z4BlankRetry)-1] + time.Second)
+	if m := l.refreshes.Load(); m != n {
+		t.Fatalf("capture asked %d more times after a lit picture came", m-n)
+	}
+}
+
 // TestSlBlankFirstHeldBack: a new session whose first picture comes out
 // black (ScreenCaptureKit's first frame can be) holds it back and asks the
 // capture for a new one; the lit one that comes goes out and decodes,
