@@ -5868,6 +5868,8 @@
             "missing": "This Claude Code version keeps no transcript for the subagent.",
             "loadFailed": "Couldn't load the subagent",
             "pill_one": "{{count}} subagent working",
+            "noun_one": "subagent",
+            "noun_other": "subagents",
             "pill_other": "{{count}} subagents working",
             "openLog": "Open the subagent's log"
         },

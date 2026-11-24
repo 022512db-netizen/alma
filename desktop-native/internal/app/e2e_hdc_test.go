@@ -22,7 +22,8 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
 
-// hdcFakeSubagent, when set, is what /api/herdr/subagent answers.
+// hdcFakeSubagent, when set, is what /api/herdr/subagent answers (a
+// func(*http.Request) any answers each request).
 var hdcFakeSubagent any
 
 // hdcFakePRs is what /api/herdr/prs answers: a failing PR on p1, a green
@@ -96,6 +97,10 @@ func hdcFakeHerdr(t *testing.T, fx *hdcFixture, more ...func(*http.ServeMux)) *h
 	})
 	mux.HandleFunc("/api/herdr/commands", func(w http.ResponseWriter, r *http.Request) { write(w, fx.Commands) })
 	mux.HandleFunc("/api/herdr/subagent", func(w http.ResponseWriter, r *http.Request) {
+		if f, ok := hdcFakeSubagent.(func(*http.Request) any); ok {
+			write(w, f(r))
+			return
+		}
 		if hdcFakeSubagent != nil {
 			write(w, hdcFakeSubagent)
 			return

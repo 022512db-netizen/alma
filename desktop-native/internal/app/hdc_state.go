@@ -130,7 +130,10 @@ type hdcPaneSt struct {
 
 	subShown bool
 	subDlg   hdcSubDlg
-	open     map[string]bool // what is unfolded, by item id
+	// subAct: what each running subagent is doing now, by its tool call's
+	// id, from the end of its own transcript (hdcSubagentActivityEffect).
+	subAct map[string]string
+	open   map[string]bool // what is unfolded, by item id
 
 	bar      string
 	barShown string

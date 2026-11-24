@@ -76,6 +76,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	if len(subagents) == 0 {
 		ps.subShown = false
 	}
+	a.hdcSubagentActivityEffect(ps, subagents)
 
 	// Anything that may mean a transcript now exists, or moved on.
 	rph := ""

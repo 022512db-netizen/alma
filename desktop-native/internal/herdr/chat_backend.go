@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -269,7 +270,13 @@ type SubagentResult struct {
 // Subagent is one poll of GET /api/herdr/subagent?pane=&tool=&limit=400
 // (SubagentDialog's loop body).
 func (b *ChatBackend) Subagent(ctx context.Context, paneID, toolID string) SubagentResult {
-	r, err := b.Get(ctx, "/api/herdr/subagent?pane="+chatEncodeURI(paneID)+"&tool="+chatEncodeURI(toolID)+"&limit=400")
+	return b.SubagentTail(ctx, paneID, toolID, 400)
+}
+
+// SubagentTail is the last limit items of a subagent's transcript: enough
+// to tell what it is doing now.
+func (b *ChatBackend) SubagentTail(ctx context.Context, paneID, toolID string, limit int) SubagentResult {
+	r, err := b.Get(ctx, "/api/herdr/subagent?pane="+chatEncodeURI(paneID)+"&tool="+chatEncodeURI(toolID)+"&limit="+strconv.Itoa(limit))
 	if err != nil {
 		return SubagentResult{Phase: "failed", Message: err.Error()}
 	}

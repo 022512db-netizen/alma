@@ -858,6 +858,10 @@ func (a *App) hdcToolDetail(c *ui.Context, p *theme.Palette, t *herdr.ToolCall) 
 }
 
 func (a *App) hdcToolCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, t *herdr.ToolCall) {
+	if hdcIsSubagent(t) {
+		a.hdcSubagentCard(c, p, ps, t)
+		return
+	}
 	id := "tool:" + t.ID
 	open := hdcOpenAs(ps, id, func() bool { return !hdcIsSubagent(t) && hdcToolDefaultOpen(a.ux25ToolExpandMode(), t.Name) })
 	edge := p.Border.Alpha(.7)
@@ -974,7 +978,12 @@ func hdcStepsSummary(tools []*herdr.ToolCall) string {
 	return line
 }
 
+// A subagent is no step: it stands on a line of its own, so two at work
+// read as two (hdcSubagentCard).
 func hdcIsStep(it herdr.ChatItem) bool {
+	if it.Kind == herdr.KindTool && it.Tool != nil && hdcIsSubagent(it.Tool) {
+		return false
+	}
 	return it.Kind == herdr.KindTool || it.Kind == herdr.KindThinking
 }
 

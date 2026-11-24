@@ -65,6 +65,10 @@ func hdcSubagentPill(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, count int, 
 				})
 			}
 		})
+		// What the number counts, in words: a face and a bare "2" said
+		// nothing until hovered.
+		noun := hdcPlural("herdr.subagent.noun", "subagent", "subagents", count)
+		ui.Text(c.Key("noun"), noun).FontSize(13).FontWeight(500).LineHeight(1.4).TextColor(p.MutedForeground).SingleLine().Shrink(0)
 	})
 	if leaving {
 		return
@@ -152,7 +156,12 @@ func (a *App) hdcSubagentRow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it 
 		ui.Column(c.Key("txt")).Grow(1).MinWidth(0).Gap(1).Children(func() {
 			// leading-[1.4] on both lines: 18.2 and 16.8 tall, as in Chrome.
 			ui.Text(c, title).FontSize(13).FontWeight(500).LineHeight(1.4).TextColor(p.Foreground).SingleLine().Ellipsis("…").TextAlign(ui.Start)
-			hdcShimmer(c, p, "kind", kind, 12).LineHeight(1.4)
+			// Its kind, and what it is doing now (its latest step).
+			line := kind
+			if act := ps.subAct[t.ID]; act != "" && !t.Done {
+				line = kind + " · " + act
+			}
+			hdcShimmer(c, p, "kind", line, 12).LineHeight(1.4).SingleLine().Ellipsis("…").MinWidth(0)
 		})
 		if since {
 			ui.Text(c, hdcStopwatch(time.Since(it.Time))).FontSize(12).FontFeatures("tnum").TextColor(p.MutedForeground.Alpha(.8)).Shrink(0)
@@ -162,6 +171,125 @@ func (a *App) hdcSubagentRow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it 
 	if b.Clicked() {
 		a.hdcOpenSubagent(ps, t)
 	}
+}
+
+// hdcSubagentActivityEffect follows what each running subagent is doing:
+// the last few items of its own transcript, every three seconds while any
+// runs. A host that keeps no transcript for one is not asked again.
+func (a *App) hdcSubagentActivityEffect(ps *hdcPaneSt, subagents []herdr.ChatItem) {
+	sel := ps.sel
+	ids := make([]string, 0, len(subagents))
+	for i := range subagents {
+		if t := subagents[i].Tool; t != nil && t.ID != "" {
+			ids = append(ids, t.ID)
+		}
+	}
+	dep := ""
+	if len(ids) > 0 && sel != nil && sel.Backend != nil {
+		dep = sel.Pane.ID + "|" + strings.Join(ids, ",")
+	}
+	ps.effect("subagent-activity", dep, func(ctx context.Context) {
+		if dep == "" {
+			return
+		}
+		skip := map[string]bool{}
+		for ctx.Err() == nil {
+			for _, id := range ids {
+				if skip[id] {
+					continue
+				}
+				r := sel.Backend.SubagentTail(ctx, sel.Pane.ID, id, 8)
+				if ctx.Err() != nil {
+					return
+				}
+				switch r.Phase {
+				case "missing", "outdated":
+					skip[id] = true
+					continue
+				case "ready":
+				default:
+					continue
+				}
+				act := hdcSubagentActivity(r.Items)
+				a.update(func() {
+					if ps.subAct == nil {
+						ps.subAct = map[string]string{}
+					}
+					ps.subAct[id] = act
+				})
+			}
+			if !hdcSleep(ctx, 3*time.Second) {
+				return
+			}
+		}
+	})
+}
+
+// hdcSubagentActivity is a subagent's latest step: the tool it called, or
+// the first line of what it last said.
+func hdcSubagentActivity(items []herdr.ChatItem) string {
+	for i := len(items) - 1; i >= 0; i-- {
+		it := &items[i]
+		switch it.Kind {
+		case herdr.KindTool:
+			if it.Tool != nil {
+				return strings.TrimSpace(it.Tool.Name + " " + it.Tool.Summary)
+			}
+		case herdr.KindAssistant:
+			for _, l := range strings.Split(it.Text, "\n") {
+				if l = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(l), "#*->` ")); l != "" {
+					return l
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// hdcSubagentCard is a Task/Agent call in the chat: its kind, what it was
+// sent to do, and while it runs, its latest step. It stands on its own
+// line rather than folding into the steps around it.
+func (a *App) hdcSubagentCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, t *herdr.ToolCall) {
+	kind, _ := hdcStr(t.Input["subagent_type"])
+	if kind == "" {
+		kind = t.Name
+	}
+	title, _ := hdcStr(t.Input["description"])
+	if title == "" {
+		title = t.Summary
+	}
+	act := ""
+	if !t.Done {
+		act = ps.subAct[t.ID]
+	}
+	edge := p.Border.Alpha(.7)
+	if t.IsError {
+		edge = p.Destructive.Alpha(.35)
+	}
+	ui.Column(c.Key("tool:"+t.ID)).FillWidth().Radius(10).Border(1, edge).Background(p.Muted.Alpha(.35)).Clip().Children(func() {
+		b := ui.ButtonBase(c.Key("btn")).FillWidth().MinWidth(0).Gap(6.5).AlignItems(ui.Center).Padding(6.5, 9.75).
+			Label(title).Transition(colorFade(hoverDuration))
+		szTitleTip(c, p, b, i18n.T("herdr.subagent.openLog", "Open the subagent's log"))
+		if b.Hovered() {
+			b.Background(p.Muted.Alpha(.5))
+		}
+		b.Children(func() {
+			ui.Icon(c, hdciUsers).Size(11.375, 11.375).TextColor(p.MutedForeground).Shrink(0)
+			ui.Column(c.Key("txt")).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
+				ui.Row(c.Key("head")).FillWidth().MinWidth(0).Gap(6.5).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, kind).FontSize(12.5).FontWeight(600).TextColor(p.Foreground).Shrink(0)
+					ui.Text(c, title).FontSize(12.5).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).Grow(1).Shrink(1).TextAlign(ui.Start)
+				})
+				if act != "" {
+					ui.Text(c.Key("act"), act).FontSize(12).TextColor(p.MutedForeground.Alpha(.8)).SingleLine().Ellipsis("…").MinWidth(0).FillWidth().TextAlign(ui.Start)
+				}
+			})
+			hdcToolStatus(c, p, t)
+		})
+		if b.Clicked() {
+			a.hdcOpenSubagent(ps, t)
+		}
+	})
 }
 
 // ---- SubagentDialog ----
