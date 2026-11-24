@@ -995,6 +995,7 @@ struct ScreenStage: View {
                 .clipped()
                 .onChange(of: room.size, initial: true) { _, size in
                     let turned = steady != .zero && size.width != steady.width
+                    if turned { live.screenResized() }
                     if followsRoom || steady.width != size.width || size.height > steady.height { steady = size }
                     let l = Self.layout(aspect, room: size, steady: followsRoom ? size : steady, scale: zoom.scale)
                     Log.view.info("screen stage: room \(StillVideoView.text(size)) steady \(StillVideoView.text(steady)) picture \(StillVideoView.text(CGSize(width: Self.whole(l.fit.width * zoom.scale, displayScale), height: Self.whole(l.fit.height * zoom.scale, displayScale)))) top \(String(format: "%.1f", l.top)) lift \(String(format: "%.1f", l.lift)) covered \(String(format: "%.1f", l.covered)) zoom \(String(format: "%.2f", zoom.scale))\(followsRoom ? " follows" : "")")

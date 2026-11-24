@@ -220,6 +220,7 @@ final class ScreenLiveModel: Identifiable {
     @ObservationIgnored private var rtcAttempts = 0
     @ObservationIgnored private var rtcRetry: Task<Void, Never>?
     @ObservationIgnored private var videoWatchdog: Task<Void, Never>?
+    @ObservationIgnored private var rtcConnectWatchdog: Task<Void, Never>?
     @ObservationIgnored private var socket: (any BackendSocket)?
     @ObservationIgnored private var socketLoop: Task<Void, Never>?
     @ObservationIgnored private var holders = 0
@@ -310,7 +311,8 @@ final class ScreenLiveModel: Identifiable {
         let fromPhone = json["after"]?.string != nil
         if editable {
             guard fromPhone, !keyboardShown, !locked, !dictation.isActive,
-                  GCKeyboard.coalesced == nil // a hardware keyboard types already
+                  GCKeyboard.coalesced == nil, // a hardware keyboard types already
+                  Self.roomForKeyboard
             else { return }
             keyboardShown = true
             keyboardAuto = true
@@ -318,6 +320,26 @@ final class ScreenLiveModel: Identifiable {
         } else if keyboardShown, keyboardAuto {
             keyboardShown = false
         }
+    }
+
+    /// A screen this short (an iPhone turned sideways) has no room for the
+    /// keyboard and the picture both: the keyboard took all of it and the
+    /// picture shrank to nothing, a black screen (Discord: jym). There it
+    /// comes up only by hand.
+    static let keyboardMinHeight: CGFloat = 500
+    private static var roomForKeyboard: Bool {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first else { return true }
+        let ok = scene.coordinateSpace.bounds.height >= keyboardMinHeight
+        if !ok { Log.view.info("screen keyboard: not up by itself, the screen is too short for it and the picture") }
+        return ok
+    }
+
+    /// The phone turned sideways under a keyboard that came up by itself:
+    /// it goes away, as it would not have come up there.
+    func screenResized() {
+        guard keyboardShown, keyboardAuto, !Self.roomForKeyboard else { return }
+        keyboardShown = false
     }
 
     private func sendMouseMode() {
@@ -1100,6 +1122,7 @@ final class ScreenLiveModel: Identifiable {
             }
         }
         rtc = peer
+        watchConnecting(peer)
         var start: [String: JSONValue] = ["type": "rtc_start", "relayOnly": .bool(DevFlags.rtcRelayOnly), "audio": .bool(true), "quality": quality.json]
         if let view = viewJSON { start["view"] = view }
         sendOnSocket(.object(start))
@@ -1118,6 +1141,20 @@ final class ScreenLiveModel: Identifiable {
             Log.view.info("screen video: no frame 5s after connecting; staying on stills")
             rtcAttempts = 3
             stopRTC(state: "failed")
+        }
+    }
+
+    /// A link that never gets past connecting (the tunnel under it reset
+    /// mid-handshake) is dropped and tried again, the stills carrying the
+    /// picture meanwhile, rather than left hanging (Discord: jym).
+    private func watchConnecting(_ peer: BrowserRTC) {
+        rtcConnectWatchdog?.cancel()
+        rtcConnectWatchdog = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(12))
+            guard let self, !Task.isCancelled, rtc === peer, rtcState != "connected" else { return }
+            Log.view.info("screen video: still \(rtcState) 12s after asking; trying again")
+            stopRTC(state: "failed")
+            scheduleRTCRetry()
         }
     }
 
@@ -1164,6 +1201,8 @@ final class ScreenLiveModel: Identifiable {
         rtcRetry = nil
         videoWatchdog?.cancel()
         videoWatchdog = nil
+        rtcConnectWatchdog?.cancel()
+        rtcConnectWatchdog = nil
         let had = rtc != nil
         rtc?.close()
         rtc = nil
