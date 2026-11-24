@@ -314,17 +314,27 @@ func (b *Bot) deliver(g *gen, threadID string) (attempted bool, err error) {
 			}
 		}
 	}
+	// In a topic the attachments are replies to the user's message too, or
+	// Feishu posts them to the group (a new topic in a topic group).
+	topicReplyTo := ""
+	if g.inTopic {
+		topicReplyTo = g.userMessageID
+	}
 	for _, fp := range filePaths {
 		method := "sendFile"
 		if imageExtRe.MatchString(fp) {
 			method = "sendPhoto"
 		}
-		if _, err := b.botCall(method, g.channelID, fp); err != nil {
+		args := []any{g.channelID, fp}
+		if topicReplyTo != "" {
+			args = append(args, nil, topicReplyTo, true)
+		}
+		if _, err := b.botCall(method, args...); err != nil {
 			return attempted, err
 		}
 	}
 	// The files the tool results name go out too (Node reads and sends them).
-	if err := b.toolResultFiles(g.channelID, g.threadID, filePaths); err != nil {
+	if err := b.toolResultFiles(g.channelID, g.threadID, filePaths, topicReplyTo); err != nil {
 		b.logf("sendFilesFromToolResults error: %v", err)
 	}
 	return attempted, nil

@@ -102,7 +102,7 @@ func (b *Bot) inbound(m inboundMessage) (handled bool, err error) {
 
 // toolResultFiles is the 'tool-result-files' call, made only when the
 // tool results name a file to send.
-func (b *Bot) toolResultFiles(chatID, threadID string, sent []string) error {
+func (b *Bot) toolResultFiles(chatID, threadID string, sent []string, replyTo string) error {
 	if inGo(EnvNodeLog) {
 		if db, err := b.db(); err == nil {
 			already := map[string]bool{}
@@ -121,6 +121,6 @@ func (b *Bot) toolResultFiles(chatID, threadID string, sent []string) error {
 	for _, s := range sent {
 		list = append(list, s)
 	}
-	_, err := b.call("tool-result-files", obj("chatId", chatID, "threadId", threadID, "alreadySent", list))
+	_, err := b.call("tool-result-files", obj("chatId", chatID, "threadId", threadID, "alreadySent", list, "replyTo", optStr(replyTo)))
 	return err
 }

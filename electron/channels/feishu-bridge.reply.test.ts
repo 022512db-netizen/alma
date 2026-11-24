@@ -61,4 +61,24 @@ describe('Feishu reply assembly', () => {
         expect(bot.sendMessageWithOutcome).toHaveBeenCalledTimes(1);
         expect(bot.sendMessageWithOutcome).toHaveBeenCalledWith('c1', 'Found it.', undefined, undefined);
     });
+
+    // Attachments in a topic are replies to the user's message, as the text
+    // is: sent to the chat they opened a new topic (Discord: smithereens).
+    it('sends a topic reply\'s files into the topic', async () => {
+        const { b, bot, firstRow, complete } = fixture();
+        const fs = await import('fs');
+        const os = await import('os');
+        const path = await import('path');
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fsb-'));
+        const img = path.join(dir, 'chart.png');
+        const xls = path.join(dir, 'table.xlsx');
+        fs.writeFileSync(img, 'x');
+        fs.writeFileSync(xls, 'x');
+        Object.assign(b.activeGenerations.get('t1'), { isGroupChat: true, inTopic: true, userMessageId: 'om_u' });
+        firstRow(`Done ${img} and ${xls}`);
+        await complete();
+        expect(bot.sendMessageWithOutcome).toHaveBeenCalledWith('c1', 'Done and', 'om_u', true);
+        expect(bot.sendPhoto).toHaveBeenCalledWith('c1', img, undefined, 'om_u', true);
+        expect(bot.sendFile).toHaveBeenCalledWith('c1', xls, undefined, 'om_u', true);
+    });
 });

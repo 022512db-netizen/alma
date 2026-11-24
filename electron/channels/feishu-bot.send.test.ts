@@ -91,3 +91,31 @@ describe('FeishuBot with the Go ledger', () => {
         expect((bot as unknown as { groupHistory: Map<string, unknown> }).groupHistory.size).toBe(0);
     });
 });
+
+// A topic's image or file is a reply to a message in it (`+messages-reply
+// --reply-in-thread` is not needed: replying to a topic message stays in the
+// topic); without a target it is sent to the chat as before.
+describe('FeishuBot.sendPhoto / sendFile', () => {
+    function botWithShortcut() {
+        const shortcut = vi.fn(async (_args: string[], _opts?: unknown) => ({ message_id: 'om_f' }));
+        const api = vi.fn(async () => ({ message_id: 'om_c' }));
+        const bot = botWithApi(api);
+        Object.assign(bot, { shortcut });
+        return { bot, shortcut, api };
+    }
+
+    it('replies to the topic message when given one', async () => {
+        const { bot, shortcut } = botWithShortcut();
+        await bot.sendPhoto('oc_1', '/tmp/x/chart.png', undefined, 'om_u', true);
+        await bot.sendFile('oc_1', '/tmp/x/table.xlsx', undefined, 'om_u', true);
+        expect(shortcut.mock.calls[0][0]).toEqual(['im', '+messages-reply', '--message-id', 'om_u', '--image', 'chart.png', '--as', 'bot']);
+        expect(shortcut.mock.calls[1][0]).toEqual(['im', '+messages-reply', '--message-id', 'om_u', '--file', 'table.xlsx', '--as', 'bot']);
+        expect(shortcut.mock.calls[0][1]).toEqual({ cwd: '/tmp/x' });
+    });
+
+    it('sends to the chat without a target', async () => {
+        const { bot, shortcut } = botWithShortcut();
+        await bot.sendFile('oc_1', '/tmp/x/table.xlsx');
+        expect(shortcut.mock.calls[0][0]).toEqual(['im', '+messages-send', '--chat-id', 'oc_1', '--file', 'table.xlsx', '--as', 'bot']);
+    });
+});

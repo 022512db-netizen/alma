@@ -734,17 +734,25 @@ export class FeishuBot {
         return this.manager.profileArgs();
     }
 
-    async sendPhoto(chatId: string, filePath: string, caption?: string): Promise<string | null> {
+    /**
+     * lark-cli's send of a local image or file (`flag` --image/--file), as a
+     * reply to `replyToMessageId` when given: a topic's attachments must be
+     * replies to a message in it, or they land in the group (opening a new
+     * topic in a topic group). Paths are cwd-relative, so it runs in the
+     * file's directory.
+     */
+    private sendMedia(chatId: string, filePath: string, flag: '--image' | '--file', replyToMessageId?: string): Promise<any> {
+        const target = replyToMessageId ? ['+messages-reply', '--message-id', replyToMessageId] : ['+messages-send', '--chat-id', chatId];
+        return this.shortcut(['im', ...target, flag, path.basename(filePath), '--as', 'bot'], { cwd: path.dirname(filePath) });
+    }
+
+    async sendPhoto(chatId: string, filePath: string, caption?: string, replyToMessageId?: string, inTopic?: boolean): Promise<string | null> {
         try {
-            // lark-cli uploads the local image and sends it in one step
-            // (paths must be cwd-relative — run with cwd = file's directory)
-            const data = await this.shortcut(['im', '+messages-send', '--chat-id', chatId, '--image', path.basename(filePath), '--as', 'bot'], {
-                cwd: path.dirname(filePath),
-            });
+            const data = await this.sendMedia(chatId, filePath, '--image', replyToMessageId);
 
             // 如果有 caption，额外发送文字消息
             if (caption) {
-                await this.sendMessage(chatId, caption);
+                await this.sendMessage(chatId, caption, replyToMessageId, inTopic);
             }
 
             this.addToGroupHistory(chatId, 'Alma', caption || '[photo]', true);
@@ -755,15 +763,13 @@ export class FeishuBot {
         }
     }
 
-    async sendFile(chatId: string, filePath: string, caption?: string): Promise<string | null> {
+    async sendFile(chatId: string, filePath: string, caption?: string, replyToMessageId?: string, inTopic?: boolean): Promise<string | null> {
         const fileName = path.basename(filePath);
         try {
-            const data = await this.shortcut(['im', '+messages-send', '--chat-id', chatId, '--file', fileName, '--as', 'bot'], {
-                cwd: path.dirname(filePath),
-            });
+            const data = await this.sendMedia(chatId, filePath, '--file', replyToMessageId);
 
             if (caption) {
-                await this.sendMessage(chatId, caption);
+                await this.sendMessage(chatId, caption, replyToMessageId, inTopic);
             }
 
             this.addToGroupHistory(chatId, 'Alma', caption || `[file: ${fileName}]`, true);
@@ -772,7 +778,7 @@ export class FeishuBot {
         } catch (err) {
             this.log(`${this.logTag} sendFile error:`, err instanceof Error ? err.message : err);
             // Fallback to text message with filename
-            return this.sendMessage(chatId, caption ? `${caption}\n📎 ${fileName}` : `📎 ${fileName}`);
+            return this.sendMessage(chatId, caption ? `${caption}\n📎 ${fileName}` : `📎 ${fileName}`, replyToMessageId, inTopic);
         }
     }
 

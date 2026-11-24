@@ -257,7 +257,7 @@ export class FeishuBridge {
                 this.appendChatLog(chatId, str(a.from) ?? '', typeof a.text === 'string' ? a.text : '', a.isBot === true, Date.now());
                 return null;
             case 'tool-result-files':
-                await this.sendFilesFromToolResults(chatId, threadId, new Set(Array.isArray(a.alreadySent) ? (a.alreadySent as string[]) : []));
+                await this.sendFilesFromToolResults(chatId, threadId, new Set(Array.isArray(a.alreadySent) ? (a.alreadySent as string[]) : []), str(a.replyTo));
                 return null;
         }
         throw new Error(`unknown call ${call}`);
@@ -924,7 +924,8 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
         }
     }
 
-    private async sendFilesFromToolResults(channelId: string, threadId: string, alreadySent: Set<string>): Promise<void> {
+    /** `topicReplyTo`: the user's message when they wrote in a topic — attachments go into it too. */
+    private async sendFilesFromToolResults(channelId: string, threadId: string, alreadySent: Set<string>, topicReplyTo?: string): Promise<void> {
         try {
             const messages = databaseService.getMessagesByThreadId(threadId);
             const lastAsst = [...messages].reverse().find((m: any) => {
@@ -958,9 +959,9 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                     const ext = path.extname(fp).replace('.', '').toLowerCase();
                     try {
                         if (IMAGE_EXTS.has(ext)) {
-                            await this.bot?.sendPhoto(channelId, fp);
+                            await this.bot?.sendPhoto(channelId, fp, undefined, topicReplyTo, !!topicReplyTo);
                         } else {
-                            await this.bot?.sendFile(channelId, fp);
+                            await this.bot?.sendFile(channelId, fp, undefined, topicReplyTo, !!topicReplyTo);
                         }
                         alreadySent.add(fp);
                     } catch (err) {
@@ -1123,18 +1124,19 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                 }
             }
 
-            // 发送文件附件
+            // 发送文件附件（在话题里时作为回复，留在话题里）
+            const topicReplyTo = gen.inTopic ? gen.userMessageId : undefined;
             for (const fp of filePaths) {
                 const isImage = /\.(jpg|jpeg|png|gif|webp)$/i.test(fp);
                 if (isImage) {
-                    await this.bot?.sendPhoto(gen.channelId, fp);
+                    await this.bot?.sendPhoto(gen.channelId, fp, undefined, topicReplyTo, gen.inTopic);
                 } else {
-                    await this.bot?.sendFile(gen.channelId, fp);
+                    await this.bot?.sendFile(gen.channelId, fp, undefined, topicReplyTo, gen.inTopic);
                 }
             }
 
             // Also send files found in tool results (like Telegram bridge does)
-            await this.sendFilesFromToolResults(gen.channelId, gen.threadId, new Set(filePaths));
+            await this.sendFilesFromToolResults(gen.channelId, gen.threadId, new Set(filePaths), topicReplyTo);
         } catch (err) {
             this.log('[FeishuBridge] handleGenerationCompleted error:', err);
             if (!textDeliveryAttempted && gen.accumulatedText?.trim()) {

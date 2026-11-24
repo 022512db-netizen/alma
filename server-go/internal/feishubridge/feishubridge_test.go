@@ -210,6 +210,35 @@ func TestFilePaths(t *testing.T) {
 	}
 }
 
+// In a topic the attachments are replies to the user's message, like the
+// text: sent to the chat they went to the group (a new topic in a topic
+// group) while the text stayed in the topic (Discord: smithereens).
+func TestFilePathsInTopic(t *testing.T) {
+	dir := t.TempDir()
+	img := filepath.Join(dir, "a.png")
+	doc := filepath.Join(dir, "b.xlsx")
+	for _, p := range []string{img, doc} {
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := &fakeRT{}
+	b := newTestBot(t, f)
+	g := &gen{channelID: "oc_1", threadID: "t1", userMessageID: "om_u", isGroupChat: true, inTopic: true, accumulatedText: "Here " + img + " and " + doc}
+	if _, err := b.deliver(g, "t1"); err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(f.take(), "\n")
+	for _, want := range []string{
+		`sendPhoto ["oc_1",` + string(jsonx.Marshal(img)) + `,null,"om_u",true]`,
+		`sendFile ["oc_1",` + string(jsonx.Marshal(doc)) + `,null,"om_u",true]`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("calls:\n%s\nwant %s", got, want)
+		}
+	}
+}
+
 func TestSentStatusSuppressed(t *testing.T) {
 	f := &fakeRT{}
 	b := newTestBot(t, f)
