@@ -16,6 +16,7 @@ package app
 //     gone filters nothing.
 
 import (
+	"context"
 	"errors"
 	"math"
 	"strings"
@@ -223,7 +224,12 @@ func ux41Name(t *api.Thread) string {
 	return name
 }
 
-// ux41Turn makes t's temporary folder a project.
+// ux41Turn makes t's own folder a project. The server keeps the same
+// workspace row (POST /api/workspaces/:id/make-project): a per-chat session
+// workspace (isSession, the folder every new chat gets) or a hidden
+// temporary one becomes listed, so the thread, its id and its files stay
+// where they are. The old check knew only temporary folders and turned a
+// session workspace away as "already has a project" (Discord: jym).
 func (a *App) ux41Turn(t *api.Thread) {
 	if !a.ux41Offer(t) || a.client == nil {
 		return
@@ -232,24 +238,57 @@ func (a *App) ux41Turn(t *api.Thread) {
 	ux41Busy[id] = true
 	cl, ctx := a.client, a.ctx
 	go func() {
-		ws, err := cl.CVWorkspace(ctx, id)
-		if err == nil && (!ws.IsTemporary || ws.IsSession || ws.IsWorktree) {
-			err = errors.New(i18n.T("sidebar.contextMenu.notTemporary", "This chat already has a project."))
-		}
-		if err == nil {
-			err = cl.WSUpdateWorkspace(ctx, id, map[string]any{"isTemporary": false, "showInList": true, "name": name})
-		}
+		_, err := ux41Make(ctx, cl, id, name, "")
 		a.update(func() {
 			delete(ux41Busy, id)
 			if err != nil {
 				a.showError(err.Error())
 				return
 			}
-			delete(a.cv.ws, id) // the header names the project anew
-			a.sbFetchWorkspaces()
+			a.ux41Made(id, false)
 			a.showSuccess(i18n.T("sidebar.contextMenu.projectCreated", "Project created"), name)
 		})
 	}()
+}
+
+// ux41Make is MakeProject, its 409 in the user's language. A server from
+// before make-project (a computer on an older Alma) gets the same change
+// through the generic update: the session flag cleared with the others.
+func ux41Make(ctx context.Context, cl *api.Client, id, name, path string) (*api.MadeProject, error) {
+	out, err := cl.MakeProject(ctx, id, name, path)
+	var ae *api.Error
+	if errors.As(err, &ae) {
+		switch {
+		case ae.Status == 409 && path == "":
+			return nil, errors.New(i18n.T("sidebar.contextMenu.notTemporary", "This chat already has a project."))
+		case ae.Status == 404 && ae.Message != "Workspace not found" && path == "":
+			ws, gerr := cl.CVWorkspace(ctx, id)
+			if gerr != nil {
+				return nil, gerr
+			}
+			if !ws.IsTemporary && !ws.IsSession || ws.IsWorktree {
+				return nil, errors.New(i18n.T("sidebar.contextMenu.notTemporary", "This chat already has a project."))
+			}
+			if err := cl.WSUpdateWorkspace(ctx, id, map[string]any{"isSession": false, "isTemporary": false, "showInList": true, "name": name}); err != nil {
+				return nil, err
+			}
+			return &api.MadeProject{}, nil
+		}
+	}
+	return out, err
+}
+
+// ux41Made refreshes what shows workspace id once it became a project:
+// the header's name, the sidebar's projects, and, when its folder moved,
+// the side panel showing that folder.
+func (a *App) ux41Made(id string, moved bool) {
+	delete(a.cv.ws, id) // the header names the project anew
+	a.sbFetchWorkspaces()
+	if s := a.artS(); moved && s.wsID == id && s.threadID != "" {
+		a.artWorkspaceLeft()
+		s.wsID, s.wsPath = "", ""
+		a.artBind(s.threadID)
+	}
 }
 
 // ---- ux44: Project card from the thread menu ----

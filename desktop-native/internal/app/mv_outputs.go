@@ -16,7 +16,9 @@ import (
 // the project's outputs/ too, so the chat's files and its Outputs panel
 // (which reads paths against the chat's folder) follow it. Each moved entry
 // leaves a link behind at its old path, so a link an earlier reply gave
-// still opens it.
+// still opens it. This is the move to an existing project; New project…
+// for a chat alone in its folder moves the whole folder on the server
+// instead (mvAdopt, sidebar_move.go).
 
 // mvOutputsDir is the folder the outputs live in.
 const mvOutputsDir = "outputs"

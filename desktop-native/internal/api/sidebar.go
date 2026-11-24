@@ -51,6 +51,27 @@ func (c *Client) CreateWorkspace(ctx context.Context, path, name string) (*Works
 	return &out, c.do(ctx, http.MethodPost, "/api/workspaces", map[string]any{"path": path, "name": name}, &out)
 }
 
+// MadeProject is POST /api/workspaces/:id/make-project's answer: the
+// project, how many entries moved to the folder picked and what stayed
+// behind (relative to the old folder).
+type MadeProject struct {
+	Workspace Workspace `json:"workspace"`
+	Moved     int       `json:"moved"`
+	Left      []string  `json:"left"`
+}
+
+// MakeProject turns a chat's own hidden folder (a session or hidden
+// temporary workspace) into a listed project named name; with path, the
+// folder's files move there first.
+func (c *Client) MakeProject(ctx context.Context, id, name, path string) (*MadeProject, error) {
+	body := map[string]any{"name": name}
+	if path != "" {
+		body["path"] = path
+	}
+	var out MadeProject
+	return &out, c.do(ctx, http.MethodPost, "/api/workspaces/"+url.PathEscape(id)+"/make-project", body, &out)
+}
+
 // DeleteWorkspace deletes a project, keeping its threads.
 func (c *Client) DeleteWorkspace(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodDelete, "/api/workspaces/"+url.PathEscape(id), nil, nil)

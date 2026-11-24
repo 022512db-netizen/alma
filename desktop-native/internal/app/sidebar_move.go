@@ -16,9 +16,12 @@ package app
 // Into a new project (Discord, Lifesign): the submenu has New project…,
 // which picks a folder as the sidebar's add-project does, creates the
 // project and moves the threads into it; a folder that already is a
-// project takes them as it is.
+// project takes them as it is. A single chat still in its own folder
+// (Uncategorized) instead becomes the project at the folder picked, its
+// files moved there (mvAdopt, POST /api/workspaces/:id/make-project).
 
 import (
+	"errors"
 	"sort"
 	"strings"
 	"time"
@@ -124,7 +127,67 @@ func (a *App) mvNewProject(ids []string) {
 		return
 	}
 	ids = append([]string(nil), ids...)
-	a.rcPickDir(func(path string) { a.mvCreateAndMove(ids, path) }, nil) // rc_browse.go: the chat's computer's folders
+	own := a.mvOwnFolder(ids)
+	a.rcPickDir(func(path string) { // rc_browse.go: the chat's computer's folders
+		go func() {
+			if own == "" || !a.mvAdopt(own, path) {
+				a.mvCreateAndMove(ids, path)
+			}
+		}()
+	}, nil)
+}
+
+// mvOwnFolder is the hidden folder of the one thread in ids when it is
+// that thread's alone (a per-chat session workspace or a hidden temporary
+// one), "" otherwise.
+func (a *App) mvOwnFolder(ids []string) string {
+	if len(ids) != 1 || a.sb.workspaces == nil {
+		return ""
+	}
+	t := a.threadByID(ids[0])
+	if t == nil || t.WorkspaceID == nil || *t.WorkspaceID == "" || a.generating[t.ID] {
+		return ""
+	}
+	id := *t.WorkspaceID
+	if a.sbWorkspace(id) != nil || a.mvShared(t.ID, id) {
+		return ""
+	}
+	return id
+}
+
+// mvAdopt makes a chat's own folder ws the project at path, its files
+// moved there (Discord: Lifesign: they stayed in the day folder when the
+// chat moved to a new project): the same workspace, so the thread and its
+// Outputs need no refiling. False leaves it to mvCreateAndMove: the folder
+// is a project already, or the server predates make-project. Off the UI
+// thread.
+func (a *App) mvAdopt(ws, path string) bool {
+	c := a.client
+	if c == nil {
+		return false
+	}
+	name := rcBase(path)
+	if name == "" || name == "." {
+		name = path
+	}
+	out, err := ux41Make(a.ctx, c, ws, name, path)
+	var ae *api.Error
+	if errors.As(err, &ae) && (ae.Status == 409 || ae.Status == 404 && ae.Message != "Workspace not found") {
+		return false
+	}
+	a.update(func() {
+		if err != nil {
+			a.showError(err.Error())
+			return
+		}
+		a.ux41Made(ws, true)
+		desc := ""
+		if n := len(out.Left); n > 0 {
+			desc = i18n.T("sidebar.contextMenu.filesLeftBehind", "{{count}} items stayed in the old folder", "count", n)
+		}
+		a.showSuccess(i18n.T("sidebar.contextMenu.movedToProject", "Moved to {{name}}", "name", name), desc)
+	})
+	return true
 }
 
 // mvCreateAndMove makes path a project and moves ids into it, off the UI

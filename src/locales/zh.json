@@ -3453,6 +3453,7 @@
             "movedToProject": "已移到 {{name}}",
             "moveToNewProject": "新建项目…",
             "projectCreated": "已创建项目",
+            "filesLeftBehind": "有 {{count}} 项留在了原文件夹",
             "notTemporary": "这个对话已经属于一个项目。",
             "filterThreadsByProject": "按项目筛选",
             "allProjects": "所有项目",

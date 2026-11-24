@@ -3346,6 +3346,7 @@
             "movedToProject": "{{name}} に移動しました",
             "moveToNewProject": "新しいプロジェクト…",
             "projectCreated": "プロジェクトを作成しました",
+            "filesLeftBehind": "{{count}} 件の項目が元のフォルダに残りました",
             "notTemporary": "このチャットにはすでにプロジェクトがあります。",
             "filterThreadsByProject": "プロジェクトで絞り込む",
             "allProjects": "すべてのプロジェクト",

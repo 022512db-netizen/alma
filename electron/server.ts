@@ -34,6 +34,7 @@ import JSZip from 'jszip';
 import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 import { threadsJsonChunks } from './dataExportStream';
+import { chatFolderTargetError, moveChatFolder, SESSION_SCAFFOLD } from './chat-folder-project';
 import { app, BrowserWindow, powerMonitor } from 'electron';
 import { registerToolCookieGoBridge, toolCookieJar } from './toolCookieJar';
 import { getNotificationsManager, hasNotificationsManager } from './notifications-manager';
@@ -8812,6 +8813,7 @@ export class APIServer {
         // Generic workspace CRUD routes - must come after specific routes
         this.app.get('/api/workspaces/:id', this.getWorkspace.bind(this));
         this.app.put('/api/workspaces/:id', this.updateWorkspace.bind(this));
+        this.app.post('/api/workspaces/:id/make-project', this.makeWorkspaceProject.bind(this));
         this.app.delete('/api/workspaces/:id', this.deleteWorkspace.bind(this));
 
         // Terminal routes
@@ -35470,6 +35472,71 @@ ${memoryList}`;
         } catch (error) {
             console.error('Error updating workspace:', error);
             res.status(500).json({ error: `Failed to update workspace: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
+    /**
+     * Turn into project: a chat's own hidden folder (a per-chat session
+     * workspace or a hidden temporary one) becomes a listed project, the same
+     * row, so its threads, id and files stay. With `path`, the files move to
+     * that folder first (electron/chat-folder-project.ts). Go mirrors this in
+     * server-go/internal/workspaces/makeproject.go.
+     */
+    private async makeWorkspaceProject(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const body = req.body ?? {};
+            const workspace = databaseService.getWorkspaceById(id);
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+            if ((!workspace.isSession && !workspace.isTemporary) || workspace.isWorktree) {
+                return res.status(409).json({ error: 'This chat already has a project.', code: 'not_chat_folder', workspace });
+            }
+            let name: string | undefined;
+            if ('name' in body && body.name !== undefined && body.name !== null) {
+                name = typeof body.name === 'string' ? body.name.trim() : '';
+                if (!name) return res.status(400).json({ error: 'Project name cannot be empty' });
+            }
+            let target = workspace.path;
+            if ('path' in body && body.path !== undefined && body.path !== null && body.path !== '') {
+                if (typeof body.path !== 'string' || !path.isAbsolute(body.path) || body.path.includes('\0')) {
+                    return res.status(400).json({ error: 'Choose a folder' });
+                }
+                target = path.resolve(body.path);
+            }
+            const moving = path.resolve(target) !== path.resolve(workspace.path);
+            let moved = 0;
+            let left: string[] = [];
+            if (moving) {
+                if (workspace.remoteHostId) {
+                    return res.status(400).json({ error: "A remote chat's folder cannot move" });
+                }
+                const existing = databaseService.getWorkspaceByPath(target, null);
+                if (existing && existing.id !== workspace.id) {
+                    return res.status(409).json({ error: 'Workspace with this path already exists', workspace: existing });
+                }
+                const bad = chatFolderTargetError(workspace.path, target);
+                if (bad) return res.status(400).json({ error: bad });
+                const result = moveChatFolder(workspace.path, target, workspace.isSession ? SESSION_SCAFFOLD : []);
+                moved = result.moved;
+                left = result.left;
+            }
+            const updated = databaseService.updateWorkspace(workspace.id, {
+                ...(moving ? { path: target } : {}),
+                ...(name !== undefined ? { name } : moving ? { name: path.basename(target) || target } : {}),
+                isSession: false,
+                isTemporary: false,
+                showInList: true,
+            });
+            if (!updated) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+            res.json({ workspace: updated, moved, left });
+            this.broadcastThreadSync('workspace_updated', updated);
+        } catch (error) {
+            console.error('Error making a project:', error);
+            res.status(500).json({ error: `Failed to make a project: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 

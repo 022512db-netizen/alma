@@ -159,6 +159,7 @@ func (s *Service) Register(r *router.Registry) {
 	h(get, ws, false, s.get)
 	h(put, ws, true, s.update)
 	h(del, ws, false, s.delete)
+	h(post, ws+"/make-project", true, s.makeProject) // makeproject.go
 
 	h(get, ws+"/pinned-references", false, s.getPins)
 	h(put, ws+"/pinned-references", true, s.putPins)

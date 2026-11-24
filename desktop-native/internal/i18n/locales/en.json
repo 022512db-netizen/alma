@@ -3455,6 +3455,7 @@
             "movedToProject": "Moved to {{name}}",
             "moveToNewProject": "New project…",
             "projectCreated": "Project created",
+            "filesLeftBehind": "{{count}} items stayed in the old folder",
             "notTemporary": "This chat already has a project.",
             "filterThreadsByProject": "Filter by project",
             "allProjects": "All projects",
