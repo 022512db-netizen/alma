@@ -82,6 +82,9 @@ private const val BOTTOM_KEY = "bottom"
  * row). The row applies `Modifier.answerAnchor(message.id)`; the page reads
  * where it landed to open at the start of an unread answer.
  */
+/** The composer's last measured height with the keyboard down, for the next page's first frame. */
+internal object ComposerHeightMemo { var last = 0f }
+
 object ChatAnchors {
     fun answerAnchor(messageId: String) = "answer-$messageId"
 }
@@ -211,7 +214,14 @@ fun ChatView(
     var rescueGeneration by remember { mutableIntStateOf(0) }
     // Whether this visit already asked `ReadMarks` about an unread reply.
     var landingChecked by remember { mutableStateOf(false) }
-    var composerHeight by remember { mutableFloatStateOf(0f) }
+    // Seeded with the last composer measured (keyboard down): a fresh page
+    // first drew its rows with no room for the composer, the end under it,
+    // then jumped up once the composer measured (Discord: tangcuyu).
+    val navBarsBottom = WindowInsets.navigationBars.getBottom(density)
+    var composerHeight by remember {
+        val guess = ComposerHeightMemo.last.takeIf { it > 0f } ?: (navBarsBottom + with(density) { 80.dp.toPx() })
+        mutableFloatStateOf(guess)
+    }
     var listHeight by remember { mutableFloatStateOf(0f) }
 
     val ws = model.workspace
@@ -790,7 +800,10 @@ fun ChatView(
             // The composer, floating over the end of the conversation.
             Box(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .onSizeChanged { composerHeight = it.height.toFloat() }
+                    .onSizeChanged {
+                        composerHeight = it.height.toFloat()
+                        if (!imeVisible) ComposerHeightMemo.last = composerHeight
+                    }
                     // ALMA_DEV_KEYBOARD_INSET (dp), as on iOS: this much more
                     // bottom inset over the 34pt home indicator, a keyboard of
                     // that plus 34 for headless shots against iOS's stand-in.

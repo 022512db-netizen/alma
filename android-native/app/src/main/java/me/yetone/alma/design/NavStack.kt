@@ -103,6 +103,18 @@ fun NavStack(
                 shown = target
                 progress.snapTo(1f)
             }
+            // One page in place of another at the same depth (a chat
+            // opened from the Chats page over Alma's home): the new page
+            // slides in over the old one, as a push does, and the old one
+            // drops out from under it once covered. Swapped outright it
+            // was a cut.
+            target.isNotEmpty() && target.size == shown.size && !popping &&
+                target.dropLast(1) == shown.dropLast(1) && target.last() !in shown -> {
+                shown = shown + target.last()
+                progress.snapTo(0f)
+                progress.animateTo(1f, iosSpring(0.35, 1.0))
+                shown = target
+            }
             else -> {
                 shown = target
                 progress.snapTo(1f)
@@ -144,9 +156,12 @@ fun NavStack(
                                 if (i == top && top > 0) Modifier.contentPopGesture(width, progress, scope) {
                                     popping = true
                                     val target = path.ids.dropLast(1)
+                                    // In place before the frame that draws the
+                                    // new top: snapped later, that frame had it
+                                    // off screen (a flash of the page under it).
+                                    progress.snapTo(1f)
                                     shown = target
                                     path.set(target)
-                                    scope.launch { progress.snapTo(1f) }
                                 } else Modifier
                             )
                             .graphicsLayer {
@@ -190,7 +205,7 @@ private fun Modifier.contentPopGesture(
     width: Float,
     progress: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
     scope: kotlinx.coroutines.CoroutineScope,
-    onPop: () -> Unit,
+    onPop: suspend () -> Unit,
 ): Modifier = this.pointerInput(width) {
     val slop = viewConfiguration.touchSlop
     awaitEachGesture {
