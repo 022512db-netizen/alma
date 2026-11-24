@@ -38,6 +38,10 @@ type TurnACP struct {
 	// ReasoningEffort is Alma's reasoning level for an agent that advertised
 	// a thinking-depth option for the model ("" leaves the agent's own).
 	ReasoningEffort string `json:"reasoningEffort,omitempty"`
+	// FastMode is the chat's Fast choice for an agent that advertised a fast
+	// option for the model (codex-acp's "fast-mode"); nil leaves the agent's
+	// own.
+	FastMode *bool `json:"fastMode,omitempty"`
 }
 
 // TurnACPContinueResponse is the continuation row Node saved: the next

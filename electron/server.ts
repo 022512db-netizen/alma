@@ -260,6 +260,8 @@ import { resolveAcpSpawn } from './acp-utils';
 import {
     syncAcpSessionModel,
     syncAcpSessionEffort,
+    syncAcpSessionFast,
+    acpSupportsFast,
     getAcpCurrentModel,
     getAcpEffortValues,
     acpEffortCapabilities,
@@ -12085,7 +12087,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                                 : undefined;
                             // The session's thinking-depth option belongs to the model it runs now.
                             const currentAcpModel = (modelConfigOption as { currentValue?: unknown } | undefined)?.currentValue;
-                            const currentAcpEffortCaps = acpEffortCapabilities(getAcpEffortValues(sessionAny as AcpSessionResponseLike));
+                            const currentAcpEffortCaps = {
+                                ...acpEffortCapabilities(getAcpEffortValues(sessionAny as AcpSessionResponseLike)),
+                                ...(acpSupportsFast(sessionAny as AcpSessionResponseLike) ? { acpFastMode: true } : {}),
+                            };
                             const modelsFromConfigOptions = (modelConfigOption?.options ?? [])
                                 .filter(opt => typeof opt?.value === 'string')
                                 .map(opt => ({
@@ -12226,15 +12231,21 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         // Store auto-detected capabilities from fetch (e.g., imageOutput for seedream models).
                         // ACP: keep the thinking-depth levels the agent advertised on an earlier turn
                         // when this fetch could not see them (only the session's current model shows its own).
-                        capabilities:
-                            provider.type === 'acp' && existing?.capabilities?.acpEffortLevels && !m.capabilities?.acpEffortLevels
-                                ? {
-                                      ...m.capabilities,
-                                      reasoning: true,
-                                      reasoningLevels: existing.capabilities.reasoningLevels,
-                                      acpEffortLevels: existing.capabilities.acpEffortLevels,
-                                  }
-                                : m.capabilities,
+                        // Fast likewise (codex-acp shows its switch for the current model only).
+                        capabilities: (() => {
+                            let caps = m.capabilities;
+                            if (provider.type !== 'acp') return caps;
+                            if (existing?.capabilities?.acpEffortLevels && !caps?.acpEffortLevels) {
+                                caps = {
+                                    ...caps,
+                                    reasoning: true,
+                                    reasoningLevels: existing.capabilities.reasoningLevels,
+                                    acpEffortLevels: existing.capabilities.acpEffortLevels,
+                                };
+                            }
+                            if (existing?.capabilities?.acpFastMode && !caps?.acpFastMode) caps = { ...caps, acpFastMode: true };
+                            return caps;
+                        })(),
                         apiFormat: m.apiFormat,
                         // Preserve user-customized capability overrides (e.g., embedding: true)
                         capabilityOverrides: existing?.capabilityOverrides,
@@ -12637,7 +12648,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
      * gives the composer the agent's levels (and only then shows the Reasoning picker for it).
      * Writes and broadcasts only when they changed.
      */
-    recordAcpEffortLevels(providerId: string, modelId: string, values: string[]): void {
+    recordAcpEffortLevels(providerId: string, modelId: string, values: string[], fast?: boolean): void {
         try {
             const provider = databaseService.getProviderByIdFromDatabaseOnly(providerId);
             const models = (provider?.availableModels || []) as StoredProviderModel[];
@@ -12645,15 +12656,22 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             if (index < 0) return;
             const stored = models[index];
             const next = acpEffortCapabilities(values);
-            if (sameAcpEffortLevels(stored.capabilities?.acpEffortLevels, next.acpEffortLevels ?? [])) return;
+            // fast undefined: the reporter did not look (an older Go server), keep what is stored.
+            const fastSame = fast === undefined || !!stored.capabilities?.acpFastMode === fast;
+            const effortSame = sameAcpEffortLevels(stored.capabilities?.acpEffortLevels, next.acpEffortLevels ?? []);
+            if (effortSame && fastSame) return;
             const capabilities = { ...(stored.capabilities || {}) };
-            delete capabilities.acpEffortLevels;
-            if (stored.capabilities?.acpEffortLevels) delete capabilities.reasoningLevels;
-            Object.assign(capabilities, next);
+            if (!effortSame) {
+                delete capabilities.acpEffortLevels;
+                if (stored.capabilities?.acpEffortLevels) delete capabilities.reasoningLevels;
+                Object.assign(capabilities, next);
+            }
+            if (fast === true) capabilities.acpFastMode = true;
+            else if (fast === false) delete capabilities.acpFastMode;
             const updated = models.map((m, i) => (i === index ? { ...m, capabilities } : m));
             const updatedProvider = databaseService.updateProviderAvailableModels(providerId, updated);
             if (updatedProvider) this.broadcastProviderSync('provider_updated', updatedProvider);
-            console.log(`[ACP] Model "${modelId}" effort levels: ${next.acpEffortLevels?.join(', ') || 'none'}`);
+            console.log(`[ACP] Model "${modelId}" effort levels: ${next.acpEffortLevels?.join(', ') || 'none'}; Fast: ${!!capabilities.acpFastMode}`);
         } catch (error) {
             console.warn(`[ACP] Could not record effort levels for "${modelId}":`, error);
         }
@@ -12670,6 +12688,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             workspacePath?: string;
             /** Alma's reasoning level to push to an agent that advertises a thinking-depth option (undefined: leave the agent's own). */
             reasoningEffort?: string;
+            /** The chat's Fast choice for an agent that advertises a Fast switch (undefined: leave the agent's own). */
+            fastMode?: boolean;
         }
     ): Promise<LanguageModel> {
         let model: any;
@@ -13169,7 +13189,20 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     } catch (effortError) {
                         console.warn(`[ACP] Could not set session effort "${options.reasoningEffort}":`, effortError);
                     }
-                    if (rawModel.sessionResponse) this.recordAcpEffortLevels(provider.id, modelId, getAcpEffortValues(rawModel.sessionResponse));
+                    try {
+                        const applied = await syncAcpSessionFast(rawModel, options?.fastMode);
+                        if (applied === 'config_option') console.log(`[ACP] Session Fast: applied ${options?.fastMode}`);
+                    } catch (fastError) {
+                        console.warn(`[ACP] Could not set session Fast ${options?.fastMode}:`, fastError);
+                    }
+                    if (rawModel.sessionResponse) {
+                        this.recordAcpEffortLevels(
+                            provider.id,
+                            modelId,
+                            getAcpEffortValues(rawModel.sessionResponse),
+                            acpSupportsFast(rawModel.sessionResponse)
+                        );
+                    }
                 }
 
                 model = acpModel;
@@ -17708,7 +17741,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     this.recordAcpEffortLevels(
                         b.providerId,
                         b.modelId,
-                        b.levels.filter((v: unknown): v is string => typeof v === 'string')
+                        b.levels.filter((v: unknown): v is string => typeof v === 'string'),
+                        typeof b.fast === 'boolean' ? b.fast : undefined
                     );
                 }
                 return true;
@@ -27601,6 +27635,13 @@ ${memoryList}`;
             ((provider.availableModels || []) as StoredProviderModel[]).find(m => m?.id === modelId)?.capabilities?.acpEffortLevels?.length
                 ? effectiveReasoningEffort
                 : undefined;
+        // ACP Fast: the chat's choice goes to an agent that has advertised a Fast switch for this
+        // model (codex-acp "fast-mode", recorded by recordAcpEffortLevels); unset leaves the agent's own.
+        let acpFastMode: boolean | undefined;
+        if (provider?.type === 'acp' && ((provider.availableModels || []) as StoredProviderModel[]).find(m => m?.id === modelId)?.capabilities?.acpFastMode) {
+            const chosen = turn.opts?.fastMode ?? databaseService.getThreadById(threadId)?.fastMode;
+            acpFastMode = typeof chosen === 'boolean' ? chosen : undefined;
+        }
         if (!isPluginProvider && provider?.type === 'acp' && GO_ACP_URL && attempt.goDriven) {
             const config = await this.buildAcpSessionConfig(provider, modelId, turn.workspacePath || undefined);
             acpSessionManager.recordLinkedProviderModels(config);
@@ -27611,6 +27652,7 @@ ${memoryList}`;
                 acpCommand: provider.acpCommand ?? undefined,
                 source: turn.opts?.source,
                 reasoningEffort: acpReasoningEffort,
+                ...(acpFastMode !== undefined ? { fastMode: acpFastMode } : {}),
             };
             aiModel = undefined as unknown as LanguageModel;
         } else if (isPluginProvider) {
@@ -27643,6 +27685,7 @@ ${memoryList}`;
                     threadId,
                     workspacePath: turn.workspacePath || undefined,
                     reasoningEffort: acpReasoningEffort,
+                    fastMode: acpFastMode,
                 });
             // go-bridge(turnaimodel): a Go-driven attempt on a provider type Go
             // streams leaves the model to Go (the runner builds its own anyway).

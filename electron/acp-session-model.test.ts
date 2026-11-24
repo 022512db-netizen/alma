@@ -2,8 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import {
     acpAlmaEffortLevels,
     acpEffortCapabilities,
+    acpSupportsFast,
     applyAcpSessionEffort,
+    applyAcpSessionFast,
     applyAcpSessionModel,
+    findFastConfigOption,
     findModelConfigOption,
     findThoughtLevelConfigOption,
     getAcpCurrentModel,
@@ -11,6 +14,7 @@ import {
     resolveAcpEffortValue,
     sameAcpEffortLevels,
     syncAcpSessionEffort,
+    syncAcpSessionFast,
     syncAcpSessionModel,
     type AcpConfigOption,
     type AcpLanguageModelLike,
@@ -265,6 +269,113 @@ describe('acp-session-model', () => {
             const { model: idle } = fakeClaudeEffortModel();
             idle.sessionResponse = { configOptions: claudeEffortOptions('opus[1m]', 'default') };
             await expect(applyAcpSessionEffort(idle, 'high')).rejects.toThrow();
+        });
+    });
+
+    describe('Fast', () => {
+        /** codex-acp's options: "fast-mode" (category "speed") only for a model with a fast tier. */
+        function codexOptions(model: string, effort: string, fast: string): AcpConfigOption[] {
+            const options: AcpConfigOption[] = [
+                {
+                    id: 'model',
+                    name: 'Model',
+                    category: 'model',
+                    type: 'select',
+                    currentValue: model,
+                    options: [{ value: 'gpt-5.5' }, { value: 'gpt-5.4-mini' }],
+                },
+                {
+                    id: 'reasoning_effort',
+                    category: 'thought_level',
+                    type: 'select',
+                    currentValue: effort,
+                    options: ['low', 'medium', 'high'].map(value => ({ value })),
+                },
+            ];
+            if (model === 'gpt-5.5') {
+                options.push({
+                    id: 'fast-mode',
+                    name: 'Fast mode',
+                    category: 'speed',
+                    type: 'select',
+                    currentValue: fast,
+                    options: [{ value: 'off' }, { value: 'on' }],
+                });
+            }
+            return options;
+        }
+
+        function fakeCodexModel() {
+            let sessionCounter = 0;
+            const state = { model: 'gpt-5.5', effort: 'medium', fast: 'off' };
+            const setSessionConfigOption = vi.fn(async ({ configId, value }: { sessionId: string; configId: string; value: string }) => {
+                if (configId === 'model') state.model = value;
+                else if (configId === 'fast-mode') state.fast = value;
+                else state.effort = value;
+                return { configOptions: codexOptions(state.model, state.effort, state.fast) };
+            });
+            const model: AcpLanguageModelLike = {
+                sessionId: null,
+                sessionResponse: null,
+                currentModelId: null,
+                connection: { setSessionConfigOption },
+                async startSession(...args: unknown[]) {
+                    if (!this.sessionId || args[0] === 'tools-added') {
+                        sessionCounter++;
+                        Object.assign(state, { model: 'gpt-5.5', effort: 'medium', fast: 'off' });
+                        this.sessionId = `s${sessionCounter}`;
+                        this.sessionResponse = { sessionId: this.sessionId, configOptions: codexOptions('gpt-5.5', 'medium', 'off') };
+                    }
+                },
+            };
+            return { model, setSessionConfigOption, state };
+        }
+
+        it("finds codex-acp's fast-mode switch, and only that kind", () => {
+            expect(findFastConfigOption({ configOptions: codexOptions('gpt-5.5', 'medium', 'off') })?.id).toBe('fast-mode');
+            expect(acpSupportsFast({ configOptions: codexOptions('gpt-5.4-mini', 'medium', 'off') })).toBe(false);
+            expect(acpSupportsFast({ configOptions: claudeConfigOptions() })).toBe(false);
+            expect(
+                acpSupportsFast({ configOptions: [{ id: 'speed', category: 'speed', type: 'select', options: [{ value: 'slow' }, { value: 'quick' }] }] })
+            ).toBe(false);
+            expect(acpSupportsFast({ configOptions: [{ id: 'fast-mode', category: 'speed', type: 'boolean', currentValue: false }] })).toBe(false);
+        });
+
+        it('turns Fast on and off after the effort, skipping a session already on it', async () => {
+            const { model, setSessionConfigOption, state } = fakeCodexModel();
+            await model.startSession!();
+            await syncAcpSessionModel(model, 'gpt-5.5');
+            await syncAcpSessionEffort(model, 'high');
+            expect(await syncAcpSessionFast(model, true)).toBe('config_option');
+            expect(setSessionConfigOption).toHaveBeenLastCalledWith({ sessionId: 's1', configId: 'fast-mode', value: 'on' });
+            expect(await syncAcpSessionFast(model, true)).toBe('unchanged');
+            expect(await syncAcpSessionFast(model, undefined)).toBe('unsupported');
+            expect(state.fast).toBe('on');
+            await syncAcpSessionFast(model, false);
+            expect(state.fast).toBe('off');
+        });
+
+        it('re-applies the model, the effort, then Fast to a session the provider opens later', async () => {
+            const { model, setSessionConfigOption } = fakeCodexModel();
+            await model.startSession!();
+            await syncAcpSessionModel(model, 'gpt-5.5');
+            await syncAcpSessionEffort(model, 'high');
+            await syncAcpSessionFast(model, true);
+            setSessionConfigOption.mockClear();
+            await model.startSession!('tools-added');
+            expect(setSessionConfigOption.mock.calls.map(([p]) => `${p.sessionId}:${p.configId}=${p.value}`)).toEqual([
+                's2:model=gpt-5.5',
+                's2:reasoning_effort=high',
+                's2:fast-mode=on',
+            ]);
+        });
+
+        it('sends nothing to a model without a fast tier', async () => {
+            const { model, setSessionConfigOption } = fakeCodexModel();
+            await model.startSession!();
+            await syncAcpSessionModel(model, 'gpt-5.4-mini');
+            expect(await applyAcpSessionFast(model, true)).toBe('unsupported');
+            expect(setSessionConfigOption.mock.calls.every(([p]) => p.configId === 'model')).toBe(true);
         });
     });
 });

@@ -179,20 +179,31 @@ func (h *Host) Model(ctx context.Context, p *nodebridge.TurnPrepareResponse, too
 	} else if res == acpsession.EffortApplied {
 		h.d.Log("[ACP] Session effort: applied %q", p.ACP.ReasoningEffort)
 	}
-	if target.SessionResponse() != nil {
-		h.reportEffortLevels(ctx, p.ProviderID, p.ModelID, acpsession.EffortValues(target.SessionResponse()))
+	// Fast, after the effort (codex-acp "fast-mode", only for a model with a
+	// fast tier).
+	if res, err := pin.SyncFast(ctx, target, p.ACP.FastMode); err != nil {
+		h.d.Log("[ACP] Could not set session Fast %v: %v", *p.ACP.FastMode, err)
+	} else if res == acpsession.EffortApplied {
+		h.d.Log("[ACP] Session Fast: applied %v", *p.ACP.FastMode)
+	}
+	if r := target.SessionResponse(); r != nil {
+		h.reportEffortLevels(ctx, p.ProviderID, p.ModelID, acpsession.EffortValues(r), acpsession.SupportsFast(r))
 	}
 	return m, nil
 }
 
 // reportEffortLevels hands Node (recordAcpEffortLevels) the thinking-depth
-// levels the agent advertises for the model, when they changed since the
-// last report: Node stores them so the composer offers them.
-func (h *Host) reportEffortLevels(ctx context.Context, providerID, modelID string, levels []string) {
+// levels and the Fast option the agent advertises for the model, when they
+// changed since the last report: Node stores them so the composer offers
+// them.
+func (h *Host) reportEffortLevels(ctx context.Context, providerID, modelID string, levels []string, fast bool) {
 	if levels == nil {
 		levels = []string{}
 	}
 	b, _ := json.Marshal(levels)
+	if fast {
+		b = append(b, "+fast"...)
+	}
 	key := providerID + "\x00" + modelID
 	h.mu.Lock()
 	last, seen := h.effortLevels[key]
@@ -201,7 +212,7 @@ func (h *Host) reportEffortLevels(ctx context.Context, providerID, modelID strin
 	if seen && last == string(b) {
 		return
 	}
-	body := map[string]any{"providerId": providerID, "modelId": modelID, "levels": levels}
+	body := map[string]any{"providerId": providerID, "modelId": modelID, "levels": levels, "fast": fast}
 	if err := h.d.Hooks.ACPHook(ctx, "effort-levels", body, nil); err != nil {
 		h.d.Log("[ACP] Could not report effort levels for %q: %v", modelID, err)
 		h.mu.Lock()

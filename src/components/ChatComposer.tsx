@@ -653,9 +653,9 @@ function ChatComposerInner({
         }
     }, [supportsReasoning, reasoningEffort, availableEfforts, onReasoningEffortChange]);
 
-    // Fast shows only for models that offer the priority tier; with no choice
+    // Fast shows only for models that offer the priority tier (or an ACP agent's Fast switch); with no choice
     // on the chat it reflects what the provider will do by default.
-    const supportsFast = selectedModelMeta?.capabilities?.serviceTiers?.includes('priority') === true;
+    const supportsFast = selectedModelMeta?.capabilities?.serviceTiers?.includes('priority') === true || selectedModelMeta?.capabilities?.acpFastMode === true;
     const effectiveFast = fastMode ?? selectedModelMeta?.capabilities?.defaultServiceTier === 'priority';
 
     const modelOptions = useMemo(() => buildModelOptions(models), [models]);

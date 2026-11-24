@@ -317,9 +317,15 @@ func (a *App) cmpSupportsReasoning(m *api.CmpModel) bool {
 	return m.ProviderType != "acp" || len(m.Capabilities.AcpEffortLevels) > 0
 }
 
+// cmpSupportsFast: a model with the priority tier, or an ACP model whose
+// agent has advertised a Fast switch (acpFastMode, stored by the server):
+// the chat's fastMode then goes to the agent through session/set_config_option.
 func (a *App) cmpSupportsFast(m *api.CmpModel) bool {
 	if m == nil {
 		return false
+	}
+	if m.ProviderType == "acp" && m.Capabilities.AcpFastMode {
+		return true
 	}
 	for _, t := range m.Capabilities.ServiceTiers {
 		if t == "priority" {

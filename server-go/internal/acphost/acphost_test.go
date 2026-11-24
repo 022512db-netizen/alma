@@ -60,6 +60,10 @@ type fakeAgent struct {
 	model   string
 	effort  string
 	sets    []string
+	// fastModel, when set, makes session/new advertise codex-acp's
+	// "fast-mode" option while that model is current.
+	fastModel string
+	fast      string
 }
 
 // configOptions is the agent's configOptions (a.mu held).
@@ -68,11 +72,16 @@ func (a *fakeAgent) configOptions() []any {
 	for _, v := range a.efforts {
 		vals = append(vals, jsjson.Obj("value", v, "name", v))
 	}
-	return []any{
+	opts := []any{
 		jsjson.Obj("id", "model", "name", "Model", "category", "model", "type", "select", "currentValue", a.model,
 			"options", []any{jsjson.Obj("value", "default"), jsjson.Obj("value", "opus")}),
 		jsjson.Obj("id", "effort", "name", "Effort", "category", "thought_level", "type", "select", "currentValue", a.effort, "options", vals),
 	}
+	if a.fastModel != "" && a.model == a.fastModel {
+		opts = append(opts, jsjson.Obj("id", "fast-mode", "name", "Fast mode", "category", "speed", "type", "select", "currentValue", a.fast,
+			"options", []any{jsjson.Obj("value", "off", "name", "Off"), jsjson.Obj("value", "on", "name", "On")}))
+	}
+	return opts
 }
 
 func (a *fakeAgent) spawn(command string, args []string, cwd string, env []string, stderr io.Writer) (*acp.AgentProcess, error) {
@@ -102,7 +111,7 @@ func (a *fakeAgent) spawn(command string, args []string, cwd string, env []strin
 			}
 			if a.efforts != nil {
 				a.mu.Lock()
-				a.model, a.effort = "default", "default"
+				a.model, a.effort, a.fast = "default", "default", "off"
 				opts := a.configOptions()
 				a.mu.Unlock()
 				return jsjson.Obj("sessionId", "sess-1", "configOptions", opts), nil
@@ -117,6 +126,8 @@ func (a *fakeAgent) spawn(command string, args []string, cwd string, env []strin
 			a.sets = append(a.sets, req.ConfigID+"="+req.Value)
 			if req.ConfigID == "model" {
 				a.model = req.Value
+			} else if req.ConfigID == "fast-mode" {
+				a.fast = req.Value
 			} else {
 				a.effort = req.Value
 			}
@@ -354,7 +365,47 @@ func TestModelAppliesTheAgentsEffortAfterTheModel(t *testing.T) {
 			reports = append(reports, c.body)
 		}
 	}
-	if len(reports) != 1 || reports[0] != `{"levels":["default","low","medium","high","xhigh","max"],"modelId":"opus","providerId":"claude"}` {
+	if len(reports) != 1 || reports[0] != `{"fast":false,"levels":["default","low","medium","high","xhigh","max"],"modelId":"opus","providerId":"claude"}` {
+		t.Fatalf("reports %v", reports)
+	}
+}
+
+func TestModelAppliesCodexFastAfterTheEffort(t *testing.T) {
+	a := &fakeAgent{efforts: []string{"none", "low", "medium", "high", "xhigh"}, fastModel: "opus"}
+	h, hooks := newHost(t, a, nil)
+	ctx := context.Background()
+	turn := func(fast *bool) {
+		t.Helper()
+		p := &nodebridge.TurnPrepareResponse{ThreadID: "th", ProviderID: "codex", ModelID: "opus",
+			ACP: &nodebridge.TurnACP{Config: cfg, AcpCommand: "codex-acp", ReasoningEffort: "high", FastMode: fast}}
+		if _, err := h.Model(ctx, p, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sets := func() string {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return strings.Join(a.sets, ",")
+	}
+	on, off := true, false
+	turn(&on)
+	if got := sets(); got != "model=opus,effort=high,fast-mode=on" {
+		t.Fatalf("first turn sets %q", got)
+	}
+	// Already on: nothing new; off turns it off; no choice leaves it.
+	turn(&on)
+	turn(&off)
+	turn(nil)
+	if got := sets(); got != "model=opus,effort=high,fast-mode=on,model=opus,model=opus,fast-mode=off,model=opus" {
+		t.Fatalf("later turns set %q", got)
+	}
+	var reports []string
+	for _, c := range hooks.ops() {
+		if c.op == "effort-levels" {
+			reports = append(reports, c.body)
+		}
+	}
+	if len(reports) != 1 || reports[0] != `{"fast":true,"levels":["none","low","medium","high","xhigh"],"modelId":"opus","providerId":"codex"}` {
 		t.Fatalf("reports %v", reports)
 	}
 }

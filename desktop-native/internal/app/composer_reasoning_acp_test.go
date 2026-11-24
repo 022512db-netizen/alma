@@ -37,3 +37,23 @@ func TestCmpModelsSigFollowsTheLoadGeneration(t *testing.T) {
 		t.Fatal("same sig after a models reload")
 	}
 }
+
+// Fast shows for an ACP model once its agent advertised a Fast switch
+// (codex-acp's "fast-mode"), as it does for a plugin's priority tier.
+func TestCmpSupportsFastACP(t *testing.T) {
+	a := &App{}
+	codex := &api.CmpModel{ProviderType: "acp", ID: "gpt-5.5"}
+	if a.cmpSupportsFast(codex) {
+		t.Fatal("acp model without a Fast switch shows Fast")
+	}
+	codex.Capabilities.AcpFastMode = true
+	if !a.cmpSupportsFast(codex) {
+		t.Fatal("acp model with a Fast switch hides Fast")
+	}
+	if a.cmpSupportsFast(&api.CmpModel{ProviderType: "openai", Capabilities: api.CmpCaps{AcpFastMode: true}}) {
+		t.Fatal("acpFastMode counts outside ACP")
+	}
+	if !a.cmpSupportsFast(&api.CmpModel{ProviderType: "plugin", Capabilities: api.CmpCaps{ServiceTiers: []string{"priority"}}}) {
+		t.Fatal("priority tier unchanged")
+	}
+}

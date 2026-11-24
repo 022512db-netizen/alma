@@ -686,6 +686,8 @@ export interface StoredModelCapabilities {
     reasoningLevels?: string[];
     /** ACP: the values of the agent's thinking-depth config option, as it advertised them */
     acpEffortLevels?: string[];
+    /** ACP: the agent offers a Fast switch for the model (codex-acp "fast-mode"); the chat's Fast goes to it */
+    acpFastMode?: boolean;
     /** Model is an embedding model (for generating vector embeddings) */
     embedding?: boolean;
     contextWindow?: number;

@@ -214,9 +214,66 @@ export async function applyAcpSessionEffort(model: AcpLanguageModelLike, effort:
     return 'config_option';
 }
 
+// ---------------------------------------------------------------------------
+// Fast (Codex's fast service tier)
+//
+// codex-acp (@agentclientprotocol/codex-acp, FastModeConfig.ts) advertises it as a
+// select with id "fast-mode", category "speed" and values "off"/"on", only while the
+// current model has a fast speed tier; each prompt then runs with serviceTier "fast".
+// (A client that declares boolean config options gets a boolean instead; Alma does not.)
+// Like the effort, the option belongs to the model and is applied after it.
+// ---------------------------------------------------------------------------
+
+/** The agent's Fast switch (a "speed" / "fast-mode" select offering on and off), if advertised. */
+export function findFastConfigOption(sessionResponse: AcpSessionResponseLike | null | undefined): AcpConfigOption | undefined {
+    const options = sessionResponse?.configOptions;
+    if (!Array.isArray(options)) return undefined;
+    return options.find(o => {
+        if (!o || typeof o.id !== 'string' || (o.type !== undefined && o.type !== 'select')) return false;
+        if (o.category !== 'speed' && o.id !== 'fast-mode') return false;
+        const values = optionValues(o);
+        return values.includes('on') && values.includes('off');
+    });
+}
+
+/** Whether the agent offers Fast for the session's current model. */
+export function acpSupportsFast(sessionResponse: AcpSessionResponseLike | null | undefined): boolean {
+    return findFastConfigOption(sessionResponse) !== undefined;
+}
+
+/**
+ * Turn the agent's Fast switch on or off for the live session. Nothing is sent when the
+ * agent advertises no such option or the session already runs that value. Throws when
+ * the agent rejects it.
+ */
+export async function applyAcpSessionFast(model: AcpLanguageModelLike, fast: boolean): Promise<AcpEffortApplyResult> {
+    const option = findFastConfigOption(model.sessionResponse);
+    if (!option) return 'unsupported';
+    const value = fast ? 'on' : 'off';
+    if (option.currentValue === value) return 'unchanged';
+    const connection = model.connection;
+    const sessionId = model.sessionId;
+    if (!connection || typeof connection.setSessionConfigOption !== 'function' || !sessionId) {
+        throw new Error('ACP session/set_config_option unavailable: no live session connection');
+    }
+    const result = (await connection.setSessionConfigOption({ sessionId, configId: option.id as string, value })) as
+        | { configOptions?: AcpConfigOption[] }
+        | null
+        | undefined;
+    if (model.sessionResponse) {
+        if (Array.isArray(result?.configOptions)) {
+            model.sessionResponse.configOptions = result.configOptions;
+        } else {
+            option.currentValue = value;
+        }
+    }
+    return 'config_option';
+}
+
 interface PinState {
     modelId?: string;
     effort?: string;
+    fast?: boolean;
     appliedSessionId?: string | null;
 }
 
@@ -254,6 +311,13 @@ function pinFor(model: AcpLanguageModelLike): PinState {
                     console.warn(`[ACP] Could not re-apply effort "${pin.effort}" to new session ${model.sessionId}:`, error);
                 }
             }
+            if (typeof pin.fast === 'boolean') {
+                try {
+                    await applyAcpSessionFast(model, pin.fast);
+                } catch (error) {
+                    console.warn(`[ACP] Could not re-apply Fast ${pin.fast} to new session ${model.sessionId}:`, error);
+                }
+            }
             pin.appliedSessionId = model.sessionId;
         };
     }
@@ -288,6 +352,18 @@ export async function syncAcpSessionEffort(model: AcpLanguageModelLike, effort: 
     state.effort = effort;
     if (!effort || !model.sessionId) return 'unsupported';
     return applyAcpSessionEffort(model, effort);
+}
+
+/**
+ * Remember the chat's Fast choice for this language model (undefined: leave the agent's own)
+ * and apply it now. Call after `syncAcpSessionEffort`; a session the provider opens later gets
+ * it through the same `startSession()` hook.
+ */
+export async function syncAcpSessionFast(model: AcpLanguageModelLike, fast: boolean | undefined): Promise<AcpEffortApplyResult> {
+    const state = pinFor(model);
+    state.fast = fast;
+    if (typeof fast !== 'boolean' || !model.sessionId) return 'unsupported';
+    return applyAcpSessionFast(model, fast);
 }
 
 /** Capabilities to store on an ACP model whose agent advertises these effort values ({} when none map to Alma levels). */

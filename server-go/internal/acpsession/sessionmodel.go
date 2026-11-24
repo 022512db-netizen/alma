@@ -312,12 +312,79 @@ func ApplySessionEffort(ctx context.Context, m ModelTarget, effort string) (Effo
 	return EffortApplied, nil
 }
 
-// ModelPin is syncAcpSessionModel's pin: the model (and thinking depth) a
-// language model keeps across the sessions its provider opens.
+// ---- Fast (acp-session-model.ts: syncAcpSessionFast) ----
+//
+// codex-acp (@agentclientprotocol/codex-acp, FastModeConfig.ts) advertises
+// Codex's fast service tier as a select with id "fast-mode", category
+// "speed" and values "off"/"on", only while the current model has a fast
+// speed tier; each prompt then runs with serviceTier "fast". Like the
+// effort, it belongs to the model and is applied after it.
+
+const (
+	fastOn  = "on"
+	fastOff = "off"
+)
+
+// FindFastConfigOption is findFastConfigOption: a select with category
+// "speed" or id "fast-mode" that offers on and off.
+func FindFastConfigOption(r *SessionResponse) *ConfigOption {
+	if r == nil {
+		return nil
+	}
+	for i := range r.ConfigOptions {
+		o := &r.ConfigOptions[i]
+		if !isSelect(o) || (o.Category != "speed" && o.ID != "fast-mode") {
+			continue
+		}
+		if vs := optionValues(o); contains(vs, fastOn) && contains(vs, fastOff) {
+			return o
+		}
+	}
+	return nil
+}
+
+// SupportsFast is acpSupportsFast: the agent offers Fast for the session's
+// current model.
+func SupportsFast(r *SessionResponse) bool { return FindFastConfigOption(r) != nil }
+
+// ApplySessionFast is applyAcpSessionFast: turn the agent's fast option on
+// or off, unless it has none or the session already runs that value.
+func ApplySessionFast(ctx context.Context, m ModelTarget, fast bool) (EffortResult, error) {
+	r := m.SessionResponse()
+	o := FindFastConfigOption(r)
+	if o == nil {
+		return EffortUnsupported, nil
+	}
+	value := fastOff
+	if fast {
+		value = fastOn
+	}
+	if o.CurrentValue == value {
+		return EffortUnchanged, nil
+	}
+	sid := m.SessionID()
+	if sid == "" {
+		return "", ErrNoConnection
+	}
+	opts, err := m.SetSessionConfigOption(ctx, sid, o.ID.(string), value)
+	if err != nil {
+		return "", err
+	}
+	if opts != nil {
+		r.ConfigOptions = opts
+	} else {
+		o.CurrentValue = value
+	}
+	return EffortApplied, nil
+}
+
+// ModelPin is syncAcpSessionModel's pin: the model (and thinking depth and
+// Fast) a language model keeps across the sessions its provider opens.
 type ModelPin struct {
 	mu        sync.Mutex
 	modelID   string
 	effort    string
+	fast      *bool
 	appliedID string
 }
 
@@ -348,15 +415,27 @@ func (p *ModelPin) SyncEffort(ctx context.Context, m ModelTarget, effort string)
 	return ApplySessionEffort(ctx, m, effort)
 }
 
+// SyncFast is syncAcpSessionFast: pin the chat's Fast choice (nil leaves
+// the agent's own) and apply it now. Call after SyncEffort.
+func (p *ModelPin) SyncFast(ctx context.Context, m ModelTarget, fast *bool) (EffortResult, error) {
+	p.mu.Lock()
+	p.fast = fast
+	p.mu.Unlock()
+	if fast == nil || m.SessionID() == "" {
+		return EffortUnsupported, nil
+	}
+	return ApplySessionFast(ctx, m, *fast)
+}
+
 // AfterStartSession is the startSession hook: a session opened since the
-// last apply gets the pinned model, then the pinned effort, before its first
-// prompt.
+// last apply gets the pinned model, then the pinned effort and Fast, before
+// its first prompt.
 func (p *ModelPin) AfterStartSession(ctx context.Context, m ModelTarget) {
 	p.mu.Lock()
-	pinned, effort, applied := p.modelID, p.effort, p.appliedID
+	pinned, effort, fast, applied := p.modelID, p.effort, p.fast, p.appliedID
 	p.mu.Unlock()
 	sid := m.SessionID()
-	if (pinned == "" && effort == "") || sid == "" || sid == applied {
+	if (pinned == "" && effort == "" && fast == nil) || sid == "" || sid == applied {
 		return
 	}
 	if pinned != "" && (UsesModelConfigOption(m) || m.CurrentModelID() != pinned) {
@@ -368,6 +447,11 @@ func (p *ModelPin) AfterStartSession(ctx context.Context, m ModelTarget) {
 	if effort != "" {
 		if _, err := ApplySessionEffort(ctx, m, effort); err != nil {
 			log.Printf("[ACP] Could not re-apply effort %q to new session %s: %v", effort, sid, err)
+		}
+	}
+	if fast != nil {
+		if _, err := ApplySessionFast(ctx, m, *fast); err != nil {
+			log.Printf("[ACP] Could not re-apply Fast %v to new session %s: %v", *fast, sid, err)
 		}
 	}
 	p.mu.Lock()

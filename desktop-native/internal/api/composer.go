@@ -26,7 +26,10 @@ type CmpCaps struct {
 	ReasoningLevels       []string `json:"reasoningLevels,omitempty"`
 	// AcpEffortLevels are an ACP agent's thinking-depth values, set once
 	// the agent advertised them for the model.
-	AcpEffortLevels    []string `json:"acpEffortLevels,omitempty"`
+	AcpEffortLevels []string `json:"acpEffortLevels,omitempty"`
+	// AcpFastMode: the ACP agent offers a Fast switch for the model
+	// (codex-acp's "fast-mode"), stored once it advertised it.
+	AcpFastMode        bool     `json:"acpFastMode,omitempty"`
 	ServiceTiers       []string `json:"serviceTiers,omitempty"`
 	DefaultServiceTier string   `json:"defaultServiceTier,omitempty"`
 	ContextWindow      int      `json:"contextWindow,omitempty"`

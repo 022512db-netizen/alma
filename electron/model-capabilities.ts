@@ -50,6 +50,8 @@ export interface ModelCapabilities {
     reasoningLevels?: string[];
     /** ACP: the values of the agent's thinking-depth config option; set = the agent takes Alma's level */
     acpEffortLevels?: string[];
+    /** ACP: the agent offers a Fast switch for the model (codex-acp "fast-mode"); the chat's Fast goes to it */
+    acpFastMode?: boolean;
     /** Service tiers offered beyond the default; 'priority' = Fast mode */
     serviceTiers?: string[];
     /** The tier used when a chat makes no choice (e.g. the plugin's own Fast setting). */

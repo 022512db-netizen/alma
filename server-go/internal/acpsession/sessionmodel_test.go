@@ -257,3 +257,74 @@ func TestEffortPinFollowsTheModelAndNewSessions(t *testing.T) {
 		t.Fatal(r, f.sets)
 	}
 }
+
+func codexFastOptions(fast string) []ConfigOption {
+	return []ConfigOption{
+		{ID: "model", Category: "model", Type: "select", CurrentValue: "gpt-5.5", Options: []SelectValue{{Value: "gpt-5.5"}}},
+		{ID: "reasoning_effort", Category: "thought_level", Type: "select", CurrentValue: "medium",
+			Options: []SelectValue{{Value: "low"}, {Value: "medium"}, {Value: "high"}}},
+		{ID: "fast-mode", Name: "Fast mode", Category: "speed", Type: "select", CurrentValue: fast,
+			Options: []SelectValue{{Value: "off"}, {Value: "on"}}},
+	}
+}
+
+func TestFindFastConfigOption(t *testing.T) {
+	if !SupportsFast(&SessionResponse{ConfigOptions: codexFastOptions("off")}) {
+		t.Fatal("codex-acp fast-mode not found")
+	}
+	if SupportsFast(&SessionResponse{ConfigOptions: claudeOptions("default")}) || SupportsFast(nil) {
+		t.Fatal("fast found where none is advertised")
+	}
+	// A "speed" select without on/off is not a Fast switch.
+	odd := &SessionResponse{ConfigOptions: []ConfigOption{{ID: "speed", Category: "speed", Type: "select", Options: []SelectValue{{Value: "slow"}, {Value: "quick"}}}}}
+	if SupportsFast(odd) {
+		t.Fatal("non on/off speed option taken for Fast")
+	}
+	// A boolean option (a client that advertised boolean config options) is not sent a string.
+	boolOpt := &SessionResponse{ConfigOptions: []ConfigOption{{ID: "fast-mode", Category: "speed", Type: "boolean", CurrentValue: false}}}
+	if SupportsFast(boolOpt) {
+		t.Fatal("boolean option taken for the select")
+	}
+}
+
+type fastModel struct {
+	fakeModel
+}
+
+func (f *fastModel) SetSessionConfigOption(_ context.Context, sid, cfg, v string) ([]ConfigOption, error) {
+	f.sets = append(f.sets, setCall{sid, cfg, v})
+	return codexFastOptions(v), nil
+}
+
+func TestPinSyncFast(t *testing.T) {
+	m := &fastModel{fakeModel{sid: "s1", resp: &SessionResponse{SessionID: "s1", ConfigOptions: codexFastOptions("off")}}}
+	pin := &ModelPin{}
+	on, off := true, false
+	if res, err := pin.SyncFast(context.Background(), m, &on); err != nil || res != EffortApplied {
+		t.Fatalf("on: %v %v", res, err)
+	}
+	m.lastSet(t, setCall{"s1", "fast-mode", "on"})
+	if res, _ := pin.SyncFast(context.Background(), m, &on); res != EffortUnchanged || len(m.sets) != 1 {
+		t.Fatalf("repeat on: %v %v", res, m.sets)
+	}
+	if res, _ := pin.SyncFast(context.Background(), m, nil); res != EffortUnsupported || len(m.sets) != 1 {
+		t.Fatalf("nil: %v %v", res, m.sets)
+	}
+	if _, err := pin.SyncFast(context.Background(), m, &off); err != nil {
+		t.Fatal(err)
+	}
+	m.lastSet(t, setCall{"s1", "fast-mode", "off"})
+	// A new session gets the pinned choice before its first prompt.
+	if _, err := pin.SyncFast(context.Background(), m, &on); err != nil {
+		t.Fatal(err)
+	}
+	m.sid = "s2"
+	m.resp = &SessionResponse{SessionID: "s2", ConfigOptions: codexFastOptions("off")}
+	pin.AfterStartSession(context.Background(), m)
+	m.lastSet(t, setCall{"s2", "fast-mode", "on"})
+	// A model without a fast tier has no option: nothing is sent.
+	none := &fakeModel{sid: "s3", resp: &SessionResponse{SessionID: "s3", ConfigOptions: claudeOptions("default")}}
+	if res, err := ApplySessionFast(context.Background(), none, true); err != nil || res != EffortUnsupported || len(none.sets) != 0 {
+		t.Fatalf("no option: %v %v %v", res, err, none.sets)
+	}
+}
