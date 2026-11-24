@@ -91,4 +91,22 @@ final class ScreenTurnButtonUITests: XCTestCase {
         tap(app, "Mouse mode", "mouse mode off sideways")
         tap(app, "Turn upright", "turning upright")
     }
+
+    /// Sideways, the Control picker opened and closed a few times: the
+    /// page stays up and sideways under it and after it (Discord: jym).
+    func testControlPickerSidewaysRepeatedly() {
+        let app = launch(["ALMA_DEV_SCREEN_VIDEO": "live"])
+        tap(app, "Turn sideways", "turning sideways")
+        for round in 0..<3 {
+            tap(app, "Control", "opening the target picker sideways (round \(round))")
+            XCTAssertTrue(isSideways(app), "the page turned upright under the picker (round \(round))")
+            let done = app.buttons["Done"].firstMatch
+            XCTAssertTrue(done.waitForExistence(timeout: 5), "no picker (round \(round))")
+            done.tap()
+            sleep(2)
+            XCTAssertEqual(app.state, .runningForeground, "the app went down closing the picker (round \(round))")
+            XCTAssertTrue(isSideways(app), "the page is upright after the picker (round \(round))")
+        }
+        tap(app, "Turn upright", "turning upright")
+    }
 }

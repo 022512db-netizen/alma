@@ -118,7 +118,7 @@ struct ImageLightboxView: View {
                         .task(id: urls[i]) { await load(urls[i]) }
                 }
             }
-            .onAppear { pageWidth = geo.size.width }
+            .onAppear { [width = geo.size.width] in pageWidth = width }
             .onChange(of: geo.size.width) { _, w in pageWidth = w }
         }
     }

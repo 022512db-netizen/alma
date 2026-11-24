@@ -442,7 +442,13 @@ struct ScreenLaptopLayout<Screen: View>: View {
 
     var body: some View {
         GeometryReader { g in
+            // Read the proxy here, in the body, never in an action closure:
+            // an onChange that runs as the page turns (or under a sheet)
+            // finds the proxy's graph gone and SwiftUI faults on it
+            // (Discord: jym, Control sideways).
             let global = g.frame(in: .global)
+            let size = g.size
+            let insets = g.safeAreaInsets
             let split = ScreenLaptopSplit.make(height: g.size.height,
                                                divisions: ScreenLaptopPosture.divisions(in: g),
                                                middle: global.maxY / 2 - global.minY)
@@ -480,11 +486,11 @@ struct ScreenLaptopLayout<Screen: View>: View {
             .frame(width: g.size.width, height: g.size.height, alignment: .top)
             .onChange(of: room, initial: true) { _, now in
                 if follows || steady.width != now.width || now.height > steady.height { steady = now }
-                Log.view.info("screen full room: \(StillVideoView.text(now)) in \(StillVideoView.text(g.size)) at y \(String(format: "%.1f", global.minY)) visible to \(visibleBottom.map { String(format: "%.1f", $0) } ?? "-") insets top \(String(format: "%.1f", g.safeAreaInsets.top)) bottom \(String(format: "%.1f", g.safeAreaInsets.bottom))\(folded ? " folded" : "")")
+                Log.view.info("screen full room: \(StillVideoView.text(now)) in \(StillVideoView.text(size)) at y \(String(format: "%.1f", global.minY)) visible to \(visibleBottom.map { String(format: "%.1f", $0) } ?? "-") insets top \(String(format: "%.1f", insets.top)) bottom \(String(format: "%.1f", insets.bottom))\(folded ? " folded" : "")")
             }
             .onChange(of: rooms, initial: true) { _, now in onRooms(now) }
-            .onChange(of: g.safeAreaInsets.bottom, initial: true) { _, inset in if folded { deckInset = inset } }
-            .onChange(of: deckShown, initial: true) { _, now in if now { deckInset = g.safeAreaInsets.bottom } }
+            .onChange(of: insets.bottom, initial: true) { _, inset in if folded { deckInset = inset } }
+            .onChange(of: deckShown, initial: true) { [bottom = insets.bottom] _, now in if now { deckInset = bottom } }
         }
         // The deck reaches the bottom edge and keeps its keys clear of the
         // home indicator itself; the screen's middle is the window's.

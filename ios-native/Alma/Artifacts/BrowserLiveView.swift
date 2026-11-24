@@ -244,7 +244,7 @@ struct BrowserLiveView: View {
                             }
                         }
                     }
-                    .onAppear { seedZoom(geo.size) }
+                    .onAppear { [size = geo.size] in seedZoom(size) }
                 }
             }
             .clipped()
