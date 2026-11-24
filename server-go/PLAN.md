@@ -19533,6 +19533,39 @@ bot no longer keeps a lazy Node (G19) up.
     and a back button before its turn: still one Node wake, the turn's
     generate_response. Sabotage: "Model switched to: **" → "Model switched
     to **" fails G21cPicker.
+- **G21c-2: the reply media and the fallback image in Go**
+  (`discordbridge/media.go`). With Go's own bot, sendReplyMedia runs
+  here: the voice decision (tts.auto; "smart" asks the tool model VOICE /
+  TEXT with the channel's last 5 lines, 8 tokens, usage purpose 'tool'),
+  the speech (the B89 'generate' op, `Config.Speech` — synthesis stays
+  native in Node and is called only when a voice reply is due), the
+  owner check for an `alma selfie` turn, the reply's file paths (images
+  as photos, OGG / Opus as voice, other audio through ffmpeg to Opus or,
+  failing that, as a file, the rest as files), the last inline image and
+  the tool-result files; and completionFallback's image. A message row
+  whose parts Node would read differently, an unknown voice-classifier
+  answer path or `ALMA_NODE_DC_REPLY_MEDIA=1` leaves them to Node's
+  'media' / 'fallback-image' ops.
+- **G21c-3: the owner's selfie DM in Go** (`discordbridge/selfie.go`):
+  inboundShortcut's NSFW selfie — `alma selfie local <prompt>` (prompt by
+  the DM's keywords), the first path line sent as a photo, "来啦~ 😏";
+  a failed run falls through to the turn. `ALMA_NODE_DC_SELFIE=1` hands
+  it to Node's 'inbound' op.
+  - Check: TestCtDiscordG21cMedia (golden recorded from Node: a reply
+    naming a PNG, an OGG, a PDF and a bad MP3 — 5 sends; tts.auto smart
+    with a TEXT and a VOICE answer, the classifier's messages and token
+    cap) and the Discord set pass in go (no media call reaches Node),
+    go-proxy, kill-gateway, owner, kill-channel, kill-events, kill-picker,
+    kill-media (ALMA_NODE_DC_REPLY_MEDIA=1: 3 media calls to Node) and
+    twice under Node; 0 DISAGREES, 0 VanishGuard; -race green; lazy-dc and
+    lazy still one wake (the turn's generate_response). The inline image,
+    tool-result files and selfie are unit tests (no contract turn can
+    produce them). Sabotage: the voice file name "alma-voice.ogg" →
+    "alma-voice2.ogg" fails G21cMedia.
+  - Node for good, called only when needed: speech synthesis (sherpa),
+    Feishu's local whisper CLI after the whisper API, plugin providers.
+    An enabled Discord / Feishu bot with database providers now takes no
+    other Node path.
 
 
 ## G20: Discord and Feishu turns without Node's brain ops (2026-11-24, Node 9517d2d66; origin/main 1ee0b8f25)

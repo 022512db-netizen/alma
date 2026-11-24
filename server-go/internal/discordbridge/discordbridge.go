@@ -65,6 +65,12 @@ type Config struct {
 	PluginsEmpty func() bool
 	// MutateSettings is settings.Service.Mutate (the picker's model).
 	MutateSettings func(ctx context.Context, fn func(*jsonx.Object) error) error
+	// Speech is textToSpeech(text): the on-device voice as WAV, nil for
+	// none (Node's B89 'generate' op) — a reply's auto voice (media.go).
+	Speech func(ctx context.Context, text string) ([]byte, error)
+	// SelfieBin replaces /usr/local/bin/alma for the owner's selfie DM
+	// (tests).
+	SelfieBin string
 	// RT calls Node's /__alma_go/discord-rt (nodebridge.DiscordBridge).
 	RT    func(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error)
 	WSURL func() string

@@ -226,6 +226,9 @@ func (b *Bot) completionFallback(threadID string) {
 	if text != "" {
 		_, _ = b.sendDedup(channelID, text, "")
 	}
+	if b.fallbackImage(channelID, userID, msg) {
+		return
+	}
 	_, _ = b.call("fallback-image", obj("channelId", channelID, "userId", userID, "threadId", threadID))
 }
 
@@ -462,6 +465,13 @@ func (b *Bot) deliver(g *gen, threadID string) error {
 	}
 	if filePaths == nil {
 		filePaths = []any{}
+	}
+	paths := make([]string, 0, len(filePaths))
+	for _, fp := range filePaths {
+		paths = append(paths, fp.(string))
+	}
+	if b.replyMedia(g, threadID, cleanedText, paths) {
+		return nil
 	}
 	_, err = b.call("media", obj(
 		"channelId", g.channelID, "threadId", threadID, "userId", optStr(g.userID),

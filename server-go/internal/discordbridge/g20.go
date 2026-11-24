@@ -90,13 +90,16 @@ func (b *Bot) chatLog(channelID, from, text string, isBot bool) error {
 // inbound is the 'inbound' call: handled is true when the owner's selfie
 // shortcut answered.
 func (b *Bot) inbound(m inboundMessage) (handled bool, err error) {
-	if inGo(EnvNodeLog) && (m.isGuild || !chanops.SelfieAsk(m.text, true)) {
+	ask := !m.isGuild && chanops.SelfieAsk(m.text, true)
+	// G21c: the owner's selfie DM is answered here with Go's own bot.
+	selfieGo := b.own != nil && inGo(EnvNodeSelfie)
+	if inGo(EnvNodeLog) && (!ask || selfieGo) {
 		from := m.username
 		if from == "" {
 			from = m.userID
 		}
 		chanops.ChatLog("discord", m.channelID, from, m.text, false, "", time.Now(), m.userMessageID)
-		return false, nil
+		return ask && b.dmSelfie(m), nil
 	}
 	v, err := b.call("inbound", obj("channelId", m.channelID, "userId", m.userID, "text", m.text, "username", optStr(m.username), "userMessageId", optStr(m.userMessageID), "isGuild", m.isGuild))
 	if err != nil {

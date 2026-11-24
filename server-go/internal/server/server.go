@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -1061,6 +1062,16 @@ func New(cfg Config) *Server {
 			MutateSettings: func(ctx context.Context, fn func(*jsonx.Object) error) error {
 				_, err := s.Settings.Mutate(ctx, fn)
 				return err
+			},
+			Speech: func(ctx context.Context, text string) ([]byte, error) {
+				args := jsonx.NewObject()
+				args.Set("text", text)
+				o, err := s.Bridge.Speech(ctx, "generate", args)
+				if err != nil {
+					return nil, err
+				}
+				audio, _ := o.Val("audio").(string)
+				return base64.StdEncoding.DecodeString(audio)
 			},
 		})
 	}
