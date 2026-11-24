@@ -18,35 +18,22 @@ struct RTCVideoSurface: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(onFirstFrame: onFirstFrame) }
 
-    func makeUIView(context: Context) -> RTCMTLVideoView {
-        let v = StillVideoView(frame: .zero)
-        v.videoContentMode = .scaleAspectFit
-        v.backgroundColor = .clear
-        v.delegate = context.coordinator
-        track.add(v)
-        track.add(v.keeper)
+    func makeUIView(context: Context) -> VideoHost {
+        let host = VideoHost(delegate: context.coordinator)
+        host.attach(track)
         context.coordinator.track = track
-        return v
+        return host
     }
 
-    func updateUIView(_ v: RTCMTLVideoView, context: Context) {
+    func updateUIView(_ host: VideoHost, context: Context) {
         guard context.coordinator.track !== track else { return }
-        let keeper = (v as? StillVideoView)?.keeper
-        context.coordinator.track?.remove(v)
-        if let keeper {
-            context.coordinator.track?.remove(keeper)
-            keeper.forget()
-            (v as? StillVideoView)?.dropStill()
-            track.add(keeper)
-        }
-        track.add(v)
+        host.attach(track)
         context.coordinator.track = track
         context.coordinator.reported = false
     }
 
-    static func dismantleUIView(_ v: RTCMTLVideoView, coordinator: Coordinator) {
-        coordinator.track?.remove(v)
-        if let keeper = (v as? StillVideoView)?.keeper { coordinator.track?.remove(keeper) }
+    static func dismantleUIView(_ host: VideoHost, coordinator: Coordinator) {
+        host.detach()
         coordinator.track = nil
     }
 
@@ -59,7 +46,9 @@ struct RTCVideoSurface: UIViewRepresentable {
 
         nonisolated func videoView(_ videoView: RTCVideoRenderer, didChangeVideoSize size: CGSize) {
             guard size.width > 0, size.height > 0 else { return }
+            nonisolated(unsafe) let drew = videoView
             Task { @MainActor [weak self] in
+                if let v = drew as? StillVideoView { v.host?.renewalDrew(v) }
                 guard let self, !self.reported else { return }
                 self.reported = true
                 NSLog("[BrowserLive] video first frame %.0fx%.0f", size.width, size.height)
@@ -67,6 +56,107 @@ struct RTCVideoSurface: UIViewRepresentable {
                 self.onFirstFrame()
             }
         }
+    }
+}
+
+/// Holds the Metal view and can put a new one in its place. A drawable
+/// that went blank while frames stopped drew nothing new once they came
+/// again (only a resize brought it back), so a picture that started moving
+/// after a still went black on the phone and stayed black for as long as
+/// it moved, with the Mac sending lit frames all along. When the still
+/// hands the picture back, a new Metal view takes it, under the still,
+/// which goes only once the new view has drawn.
+final class VideoHost: UIView {
+    private weak var delegate: RTCVideoViewDelegate?
+    private(set) var video: StillVideoView
+    private var track: RTCVideoTrack?
+    /// The view being replaced, kept on top until the new one draws.
+    private var leaving: StillVideoView?
+    private var leaveTimer: Timer?
+
+    init(delegate: RTCVideoViewDelegate) {
+        self.delegate = delegate
+        video = StillVideoView(frame: .zero)
+        super.init(frame: .zero)
+        backgroundColor = .clear
+        setUp(video)
+        addSubview(video)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private func setUp(_ v: StillVideoView) {
+        v.videoContentMode = .scaleAspectFit
+        v.backgroundColor = .clear
+        v.delegate = delegate
+        v.host = self
+        v.frame = bounds
+    }
+
+    func attach(_ track: RTCVideoTrack) {
+        if let old = self.track {
+            old.remove(video)
+            old.remove(video.keeper)
+            video.keeper.forget()
+            video.dropStill()
+        }
+        finishLeaving()
+        self.track = track
+        track.add(video)
+        track.add(video.keeper)
+    }
+
+    func detach() {
+        finishLeaving()
+        track?.remove(video)
+        track?.remove(video.keeper)
+        track = nil
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        video.frame = bounds
+        leaving?.frame = bounds
+    }
+
+    /// The still over `old` is handing the picture back: give it to a new
+    /// Metal view instead of the drawable that may have gone blank.
+    func renew(from old: StillVideoView) {
+        guard old === video, leaving == nil, let track else {
+            old.dropStill()
+            return
+        }
+        let fresh = StillVideoView(frame: bounds)
+        setUp(fresh)
+        insertSubview(fresh, belowSubview: old)
+        old.stopWatching()
+        track.add(fresh)
+        track.add(fresh.keeper)
+        track.remove(old)
+        video = fresh
+        leaving = old
+        Log.view.info("screen video: frames flowing again, a new Metal view draws them")
+        // A new view reports its first frame size once it draws; if that
+        // never comes, the still goes anyway after a moment.
+        leaveTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.finishLeaving() }
+        }
+    }
+
+    /// `v` drew a frame: the view it replaces can go.
+    func renewalDrew(_ v: StillVideoView) {
+        guard leaving != nil, v === video else { return }
+        finishLeaving()
+    }
+
+    private func finishLeaving() {
+        leaveTimer?.invalidate()
+        leaveTimer = nil
+        guard let old = leaving else { return }
+        leaving = nil
+        track?.remove(old)
+        track?.remove(old.keeper)
+        old.removeFromSuperview()
     }
 }
 
@@ -79,6 +169,7 @@ struct RTCVideoSurface: UIViewRepresentable {
 final class StillVideoView: RTCMTLVideoView {
     /// Added to the track beside the view: keeps the frame it last got.
     let keeper = LastFrameKeeper()
+    weak var host: VideoHost?
     private var drawnSize: CGSize = .zero
 
     /// A resize resets the drawable: draw the last frame into it again.
@@ -188,8 +279,12 @@ final class StillVideoView: RTCMTLVideoView {
         }
         if flowStart == nil || gap > Self.flowGap { flowStart = now }
         if let start = flowStart, now - start >= Self.handBackAfter {
-            Log.view.info("screen video: frames flowing again, the Metal view draws them")
-            dropStill()
+            if let host {
+                host.renew(from: self)
+            } else {
+                Log.view.info("screen video: frames flowing again, the Metal view draws them")
+                dropStill()
+            }
             return
         }
         followFrames()
@@ -230,6 +325,16 @@ final class StillVideoView: RTCMTLVideoView {
                 }
             }
         }
+    }
+
+    /// This view is being replaced: it keeps its still up, and stops
+    /// following frames.
+    func stopWatching() {
+        watch?.invalidate()
+        watch = nil
+        keeper.onFrame = nil
+        making = nil
+        followAgain = false
     }
 
     /// The track changed: the old still is no picture of the new one.

@@ -145,15 +145,18 @@ struct ScreenScrollStrip: View {
         .accessibilityIdentifier("screen.scrollStrip")
     }
 
-    /// The trackpad edge: a line on a pill.
+    /// The trackpad edge: a line on a pill, shown only while a finger is
+    /// on it. Drawn all the time it read as a scrollbar stuck on every
+    /// screen, a page with nothing to scroll included.
     private var rail: some View {
         Capsule()
-            .fill(Color.white.opacity(active ? 0.7 : 0.35))
+            .fill(Color.white.opacity(0.7))
             .frame(width: 4)
             .padding(.vertical, 14)
             .frame(width: Self.pill)
-            .background(Capsule().fill(Color.black.opacity(active ? 0.4 : 0.22)))
+            .background(Capsule().fill(Color.black.opacity(0.4)))
             .padding(.vertical, Self.inset)
+            .opacity(active ? 1 : 0)
     }
 
     /// The computer's scrollbar: the pill is the track.

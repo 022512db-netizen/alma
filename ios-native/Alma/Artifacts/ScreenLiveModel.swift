@@ -763,7 +763,9 @@ final class ScreenLiveModel: Identifiable {
             ctx.fill(CGRect(origin: .zero, size: size))
         }
         guard let buffer = Self.debugPixelBuffer(red, size: size) else { return }
-        send(buffer, 4)
+        // ALMA_DEV_SCREEN_TAP_FRAMES: how many (a long run is a screen that
+        // keeps moving after the tap).
+        send(buffer, Int(ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_TAP_FRAMES"] ?? "") ?? 4)
     }
 
     private static func debugPixelBuffer(_ image: UIImage, size: CGSize) -> CVPixelBuffer? {

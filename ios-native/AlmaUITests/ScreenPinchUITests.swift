@@ -152,6 +152,26 @@ final class ScreenPinchUITests: XCTestCase {
         XCTAssertGreaterThan(redShare(stage), 0.5, "the tap's picture did not stay")
     }
 
+    /// A still screen whose drawable went blank, that then keeps moving:
+    /// once the frames flow the picture goes back to a Metal view, and it
+    /// must be one that draws. The old drawable drew nothing new, so the
+    /// phone showed black for as long as the Mac's screen moved.
+    func testMovingPictureAfterBlankDrawableShows() {
+        let app = chooseWindow(["ALMA_DEV_SCREEN_VIDEO": "static", "ALMA_DEV_SCREEN_BLANK_DRAWABLE": "1",
+                                "ALMA_DEV_SCREEN_TAP_RED": "1", "ALMA_DEV_SCREEN_TAP_FRAMES": "160"])
+        let stage = app.otherElements["screen.stage"]
+        XCTAssertTrue(stage.waitForExistence(timeout: 20), "no stage")
+        let live = app.staticTexts.containing(NSPredicate(format: "label CONTAINS ' · Live'")).firstMatch
+        XCTAssertTrue(live.waitForExistence(timeout: 10), "the video never showed")
+        sleep(5)
+        stage.tap()
+        // Past the hand-back (1.5 s of flowing frames), still flowing.
+        sleep(4)
+        add(XCTAttachment(screenshot: XCUIScreen.main.screenshot()))
+        let red = redShare(stage)
+        XCTAssertGreaterThan(red, 0.5, "the moving picture went black (\(Int(red * 100))% red, \(Int(blackShare(stage) * 100))% black)")
+    }
+
     /// The share of the stage box that is red.
     private func redShare(_ stage: XCUIElement) -> Double {
         let shot = XCUIScreen.main.screenshot().image
