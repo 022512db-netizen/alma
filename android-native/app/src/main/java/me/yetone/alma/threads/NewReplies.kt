@@ -18,6 +18,8 @@ class NewReplies(
     /** Every chat the list knows; an empty set means not loaded yet. */
     private val known: () -> Set<String>,
     private val now: () -> Instant = Instant::now,
+    /** A chat was read: its reply notification comes off the phone. */
+    private val onRead: (String) -> Unit = {},
 ) {
     /** Chat id → when its reply ended. */
     var unseen by mutableStateOf<Map<String, Instant>>(emptyMap()); private set
@@ -41,7 +43,20 @@ class NewReplies(
         save()
     }
 
+    /**
+     * A reply's push (FCM): it comes whether or not the app is running, so
+     * a reply that ended while the app was closed still waits under New
+     * Replies. `forPairing` is the computer that sent it, which may not be
+     * the one on screen; its list is written where it will be read.
+     */
+    fun noteRemote(id: String, forPairing: String?, visibleId: String?) {
+        if (forPairing == null || forPairing == pairingId()) return noteEnded(id, visibleId)
+        val other = PairingScoped.key(KEY, forPairing)
+        PairingScoped.store.set(other, encode(decode(PairingScoped.store.get(other) ?: "") + (id to now())))
+    }
+
     fun markSeen(id: String) {
+        onRead(id)
         if (id !in unseen) return
         unseen = unseen - id
         save()

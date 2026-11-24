@@ -38,6 +38,27 @@ class NewRepliesTest {
         "createdAt" to "2027-01-15T08:00:00Z", "updatedAt" to "2027-01-15T08:00:00Z",
     ))!!
 
+    /** A reply's push lands with the app closed, maybe from a computer not
+     *  on screen: it waits under that computer's New Replies. */
+    @Test fun aPushedReplyWaitsUnderItsOwnComputer() {
+        val read = mutableListOf<String>()
+        val r = NewReplies({ "mac-a" }, { setOf("a", "b") }, { clock }, onRead = { read += it })
+        r.noteRemote("a", forPairing = "mac-a", visibleId = null)
+        assertNotNull(r.unseen["a"])
+        r.noteRemote("b", forPairing = "mac-a", visibleId = "b")
+        assertNull("its chat is on screen", r.unseen["b"])
+
+        r.noteRemote("x", forPairing = "mac-b", visibleId = null)
+        assertNull("another computer's chat stays off this list", r.unseen["x"])
+        val other = replies(listOf("x"), mac = "mac-b")
+        other.load()
+        assertNotNull(other.unseen["x"])
+
+        r.markSeen("a")
+        r.markSeen("b")
+        assertEquals("reading takes the notification away, read or not", listOf("a", "b"), read)
+    }
+
     @Test fun aReplyEndedWhileClosedWaitsUntilRead() {
         val r = replies(listOf("a", "b"))
         r.noteEnded("a", visibleId = null)

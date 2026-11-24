@@ -8,6 +8,8 @@ import XCTest
 final class NewRepliesTests: XCTestCase {
     private var key: String { MacScope.active("threads.unseen") }
     private var laterKey: String { MacScope.active("threads.later") }
+    private var readKey: String { MacScope.active("threads.readAt") }
+    private var notesSinceKey: String { MacScope.active("threads.unseenNotesSince") }
 
     /// ThreadModel holds its app unowned: the test keeps every app alive.
     private var apps: [AppModel] = []
@@ -21,11 +23,15 @@ final class NewRepliesTests: XCTestCase {
 
     override func setUp() {
         UserDefaults.standard.removeObject(forKey: key)
+        UserDefaults.standard.removeObject(forKey: readKey)
+        UserDefaults.standard.removeObject(forKey: notesSinceKey)
         UserDefaults.standard.removeObject(forKey: laterKey)
     }
 
     override func tearDown() {
         UserDefaults.standard.removeObject(forKey: key)
+        UserDefaults.standard.removeObject(forKey: readKey)
+        UserDefaults.standard.removeObject(forKey: notesSinceKey)
         UserDefaults.standard.removeObject(forKey: laterKey)
     }
 
@@ -53,6 +59,33 @@ final class NewRepliesTests: XCTestCase {
         let third = makeApp(["a"])
         third.loadUnseenReplies()
         XCTAssertTrue(third.unseenReplies.isEmpty, "reading it clears what's kept too")
+    }
+
+    /// A reply that ended while the app was closed left only its
+    /// notification: coming back, it waits under New Replies unless the chat
+    /// was read after it, and the first look leaves older ones alone.
+    func testANotificationLeftWhileClosedWaitsUnderNewReplies() {
+        let app = makeApp(["a", "b", "c"])
+        let now = Date.now
+        app.noteDeliveredReplies([DeliveredReply(threadId: "a", at: now.addingTimeInterval(-60))])
+        XCTAssertTrue(app.unseenReplies.isEmpty, "the first look leaves what was there before")
+        XCTAssertNotNil(UserDefaults.standard.object(forKey: notesSinceKey))
+
+        UserDefaults.standard.set(now.addingTimeInterval(-3600), forKey: notesSinceKey)
+        app.markReplySeen("b")
+        let c = now.addingTimeInterval(-900)
+        app.noteDeliveredReplies([
+            DeliveredReply(threadId: "a", at: now.addingTimeInterval(-7200)),
+            DeliveredReply(threadId: "b", at: now.addingTimeInterval(-1800)),
+            DeliveredReply(threadId: "c", at: c),
+        ])
+        XCTAssertNil(app.unseenReplies["a"], "older than the first look")
+        XCTAssertNil(app.unseenReplies["b"], "read after it was delivered")
+        XCTAssertEqual(app.unseenReplies["c"], c)
+
+        app.markReplySeen("c")
+        app.noteDeliveredReplies([DeliveredReply(threadId: "c", at: c)])
+        XCTAssertNil(app.unseenReplies["c"], "a notification still there doesn't bring a read chat back")
     }
 
     func testAReplyOnScreenIsNotNew() {

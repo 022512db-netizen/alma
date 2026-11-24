@@ -59,6 +59,19 @@ struct PushInfo: Sendable {
     }
 }
 
+extension PushCenter {
+    /// Takes a chat's reply notifications off the phone once it's read.
+    nonisolated static func removeReplyNotifications(threadId: String) {
+        UNUserNotificationCenter.current().getDeliveredNotifications { notes in
+            let ids = notes.filter {
+                guard let info = PushInfo($0.request.content.userInfo) else { return false }
+                return info.threadId == threadId && info.kind == "reply" && info.paneId == nil
+            }.map(\.request.identifier)
+            if !ids.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids) }
+        }
+    }
+}
+
 /// Permission state and the notification-center delegate. `@MainActor`
 /// because everything it touches (the model, UIApplication) is.
 @MainActor

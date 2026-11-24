@@ -212,8 +212,23 @@ object PushCenter {
             return
         }
         val foreground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-        if (foreground && AlmaApplication.app.visibleThread?.threadId == threadId) return
+        val app = AlmaApplication.app
+        val visible = app.visibleThread?.threadId.takeIf { foreground }
+        if (kind == "reply") {
+            // New Replies, even with the app closed: the live socket that
+            // would have noted the turn's end wasn't there to hear it.
+            val mac = data["mac"]?.takeIf { it.isNotEmpty() }
+            val pairing = if (mac == null) app.pairing?.id else app.pairings.firstOrNull { it.pushKey == mac }?.id
+            if (mac == null || pairing != null) app.newReplies.noteRemote(threadId, pairing, visible)
+        }
+        if (visible == threadId) return
         show(PushInfo(threadId, kind, data["mac"]), title, body.ifEmpty { "Reply finished" })
+    }
+
+    /** A chat read: its reply notification comes off the phone, as on iOS. */
+    fun removeReply(threadId: String) {
+        val tag = "reply:$threadId"
+        runCatching { NotificationManagerCompat.from(context).cancel(tag, tag.hashCode()) }
     }
 
     /**

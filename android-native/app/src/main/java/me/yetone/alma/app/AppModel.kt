@@ -120,7 +120,10 @@ class AppModel {
     var visibleThread: ThreadModel? = null
         set(v) { field = v; v?.threadId?.let { newReplies.markSeen(it) } }
     /** Replies that ended while their chat was closed (New Replies). */
-    val newReplies = me.yetone.alma.threads.NewReplies({ pairing?.id }, { threads.mapTo(HashSet()) { it.id } })
+    val newReplies = me.yetone.alma.threads.NewReplies(
+        { pairing?.id }, { threads.mapTo(HashSet()) { it.id } },
+        onRead = { PushCenter.removeReply(it) },
+    )
     /** A hardware-keyboard command for the chat list (KeyCommands.kt). */
     var keyRequest by mutableStateOf<KeyRequest?>(null)
     var requestedThreadId by mutableStateOf<String?>(null)

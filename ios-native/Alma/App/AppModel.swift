@@ -398,6 +398,7 @@ final class AppModel {
     /// Foreground / network change: the tunnel is usually dead by now.
     func resume() {
         guard pairing != nil else { return }
+        takeDeliveredReplies()
         Log.app.info("resume (backend \(self.backend == nil ? "absent" : "present"))")
         if backend == nil { connect(); return }
         resumedAt = .now
@@ -452,6 +453,7 @@ final class AppModel {
             self.threadLabels = (try? await l) ?? self.threadLabels
             threadsLoaded = true
             loadUnseenReplies()
+            takeDeliveredReplies()
             threadCache?.save(threads: self.threads, workspaces: self.workspaces)
             if selectedModel == nil || !models.contains(where: { $0.id == selectedModel }) {
                 selectedModel = settings.defaultModel ?? models.first?.id
@@ -1038,19 +1040,70 @@ extension AppModel {
             .filter { known.isEmpty || known.contains($0.key) }
     }
 
+    /// When each chat was last read, so a reply's notification still in
+    /// Notification Center doesn't bring back one already read.
+    private var readKey: String { MacScope.active("threads.readAt") }
+    /// Notifications delivered before New Replies read them are left out:
+    /// what they announce may have been read long since.
+    private var notesSinceKey: String { MacScope.active("threads.unseenNotesSince") }
+
     /// A reply ended; unless its chat is on screen, it waits under New Replies.
-    func noteReplyEnded(_ id: String) {
+    func noteReplyEnded(_ id: String, at: Date = .now) {
         guard visibleThread?.threadId != id else { return }
         if unseenReplies.isEmpty { loadUnseenReplies() }
-        unseenReplies[id] = .now
+        if let had = unseenReplies[id], had >= at { return }
+        unseenReplies[id] = at
         UserDefaults.standard.set(ThreadLater.encode(unseenReplies), forKey: unseenKey)
     }
 
     func markReplySeen(_ id: String) {
+        var read = ThreadLater.decode(UserDefaults.standard.string(forKey: readKey) ?? "")
+        read[id] = .now
+        let known = Set(threads.map(\.id))
+        if !known.isEmpty { read = read.filter { known.contains($0.key) } }
+        UserDefaults.standard.set(ThreadLater.encode(read), forKey: readKey)
+        PushCenter.removeReplyNotifications(threadId: id)
         guard unseenReplies[id] != nil else { return }
         unseenReplies[id] = nil
         UserDefaults.standard.set(ThreadLater.encode(unseenReplies), forKey: unseenKey)
     }
+
+    /// Replies that ended while the app was closed or asleep: no code ran
+    /// for their push, but the notification is still in Notification
+    /// Center. Coming to the front, each one not yet read puts its chat
+    /// under New Replies, as the live socket would have.
+    func takeDeliveredReplies() {
+        guard let mac = pairing?.pushKey else { return }
+        UNUserNotificationCenter.current().getDeliveredNotifications { notes in
+            let found: [DeliveredReply] = notes.compactMap { n in
+                guard let info = PushInfo(n.request.content.userInfo), info.kind == "reply", info.paneId == nil, info.mac == nil || info.mac == mac else { return nil }
+                return DeliveredReply(threadId: info.threadId, at: n.date)
+            }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let app = AppDelegate.app, app.pairing?.pushKey == mac else { return }
+                    app.noteDeliveredReplies(found)
+                }
+            }
+        }
+    }
+
+    func noteDeliveredReplies(_ found: [DeliveredReply]) {
+        let defaults = UserDefaults.standard
+        guard let since = defaults.object(forKey: notesSinceKey) as? Date else {
+            defaults.set(Date.now, forKey: notesSinceKey)
+            return
+        }
+        let read = ThreadLater.decode(defaults.string(forKey: readKey) ?? "")
+        for r in found where r.at > since && r.at > (read[r.threadId] ?? .distantPast) {
+            noteReplyEnded(r.threadId, at: r.at)
+        }
+    }
+}
+
+struct DeliveredReply: Sendable, Equatable {
+    let threadId: String
+    let at: Date
 }
 
 #if DEBUG
