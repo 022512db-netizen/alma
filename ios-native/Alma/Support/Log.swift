@@ -124,8 +124,8 @@ final class LogStore: @unchecked Sendable {
         return f
     }()
 
-    func text() -> String {
-        snapshot().map { "\(Self.stamp.string(from: $0.at)) [\($0.category)] \($0.level == .error ? "ERROR " : "")\($0.message)" }.joined(separator: "\n")
+    func text(since: Date? = nil) -> String {
+        snapshot().filter { since == nil || $0.at >= since! }.map { "\(Self.stamp.string(from: $0.at)) [\($0.category)] \($0.level == .error ? "ERROR " : "")\($0.message)" }.joined(separator: "\n")
     }
 
     // MARK: File mirror

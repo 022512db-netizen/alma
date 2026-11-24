@@ -1158,3 +1158,9 @@
 "Last Reply" = "最后回复";
 "Auto-run To do" = "自动运行待办";
 "Personal agent follows" = "个人 Agent 跟进";
+"Export log" = "导出日志";
+"Range" = "范围";
+"Last 10 Minutes" = "最近 10 分钟";
+"Last Hour" = "最近 1 小时";
+"Everything" = "全部";
+"Share as File" = "以文件分享";
