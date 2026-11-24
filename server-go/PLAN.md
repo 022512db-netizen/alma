@@ -18658,7 +18658,57 @@ the goldens are byte-identical in go, go-proxy and claim).
       4 ephemeralContext differs (Node had 2781 chars, Go had 0) and
       passed, so the differs count is the gate. Reverted.
     - Next: (c).
-  - (c) finalizeTurn, settle and the retry shell in Go.
+  - (c) part 1 done (2026-11-25, Node efd4787fc; code
+    `turns/finishanswer.go`, `server/finishfacts.go`,
+    `server/offergate.go`, `herdr/available.go`; kills
+    `ALMA_NODE_GEN_FINISH_ANSWER=1` and `ALMA_NODE_GEN_OFFER_GATE=1`,
+    OWNER and REGISTRY imply both).
+    - finalizeTurn's answer: Go builds what Node's finish broadcasts
+      (generation_completed, context_usage_update,
+      context_overflow_detected, the after-turn facts) from its own turn
+      state and logs `[GoFinish] ... agrees with Go` or `mismatch`; Node's
+      answer is still the one used. mathRound converts to float64 first
+      so the compiler cannot fuse `pct*10 - r` (19008/128000 gave 14.8
+      instead of JS's 14.9).
+    - Offer gate: herdr's and board's skills are offered only when herdr
+      is available. Go decides it (`herdr.Availability`, Node's
+      herdrAvailable: a herdr or Herdr Core socket that answers, else a
+      Herdr Core binary; ALMA_HERDR_SESSION pins one socket), compares it
+      with Node's body when there is one (`offer gate agrees with Go` /
+      `differs from Go`) and uses Go's alone while Node is idle.
+      contract.sh drops a host `herdr-core` from the sandbox PATH (mac1's
+      made ~406 differs per mode).
+    - Step gauge (upstream 9f50ff564): an empty step, one the retry
+      shell throws away, no longer sends context_usage_update; the
+      lifecycle recorder takes the API total before the frames, since the
+      step gauge comes before generation_completed.
+    - Goldens re-recorded from Node (identical twice) for upstream drift:
+      include_usage (3c736c9fd, 7 files) and the google-drive skill.
+    - Runs (wide set): go x3, kill, OWNER and claim 100/100 (go1 99 plus
+      the TestCtCronG13Discord flake, green 3/3 alone), go-proxy 99 plus
+      1 skip. Each had 0 DISAGREES, 0 VanishGuard, 0 head and body
+      mismatch. finish agreements 813 to 822 with 0 mismatch; gate
+      agreements 404 to 406 with 0 differs; borrowed 606 to 609 with 0
+      differs. Node goldens recorded twice were identical and unchanged
+      (one earlier pair differed on telegram-updates-callback: a
+      `ct-custom-S` provider left by another test was picked, a
+      pre-existing Node-mode leak). Lazy with ALMA_GO_TURN_BEGIN=1:
+      green, 1 wake (generate_response). vet (also -tags contract) and
+      -race on turns, turnprep, nodebridge, herdr and server: clean.
+      vitest ledger: 42 passed.
+    - After the rebase onto efd4787fc: TestCtHerdrRPCB33 flipped with
+      the timing of upstream's herdr socket relay (dd9d54fb3), whose
+      errors read as Go's dial; herdrsock now answers Node's text
+      (`connect ENOENT <path>`, `<method> timed out`). go mode 100/100
+      and the race set (plus herdrsock) green after it.
+    - Sabotage: toolCallsCount+1 in Go's completed answer. 121 finish
+      mismatches, 0 agreements; reverted.
+    - Next: the retry shell and settle in Go, then (d): Go composes the
+      TurnPrepareResponse and runs gen frames, supersede and tools
+      without Node, and the entry takes sourced sends (Feishu), so
+      TestCtG21FeishuLazy with ALMA_CT_G21_NO_TURN_WAKE=1 passes with 0
+      wakes.
+  - (c) part 2: the retry shell and settle in Go.
   - (d) The native blocks (bash, ptc, task setup, remote), decided one by
     one: see the bash note in part 5.
   - The lazy contract (0 wakes for a mockllm turn) waits on (a) to (c).
