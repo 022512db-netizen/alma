@@ -36,6 +36,7 @@ func init() {
 		"chat.autoCompact.threshold":          80.0,
 		"chat.autoCompact.keepRecentMessages": 4.0,
 		"chat.autoSuggestions.enabled":        true,
+		"chat.showNewChatSuggestions":         true,
 		"chat.followUpBehavior":               "queue",
 		"tools.hashlineEdit":                  false,
 	} {
@@ -123,6 +124,8 @@ func (a *App) settingsChat(c *ui.Context, p *theme.Palette) {
 				T("settings.chat.autoSuggestions.enable", "Enable Quick Reply Suggestions"), "", false, func(v bool) {
 					chatSetIn(s, "chat.autoSuggestions", []string{"enabled"}, "enabled", v)
 				})
+			chatSwitch(c, p, s, "settings-chat-new-chat-suggestions", "chat.showNewChatSuggestions",
+				T("settings.chat.showNewChatSuggestions", "Show suggested prompts on new chats"), "", false, nil)
 			chatSwitch(c, p, s, "settings-chat-open-links", "chat.openLinksInApp", T("settings.chat.openLinksInApp", "Open links in the built-in browser"),
 				T("settings.chatShort.openLinks", "Cmd/Ctrl+click still opens the system browser"), false, nil)
 			chatSelectRow(c, p, s, "chat.followUpBehavior", "settings.chat.followUpBehavior", "queue", "steer")

@@ -129,6 +129,7 @@ var settingsExtra = []struct {
 	{"ui", "settings-ui-switcher-track", "settings.ui.sidebarSwitcherTrack", "Sidebar Switcher Background", "sidebar switcher toggle capsule pill background track alma herdr 胶囊 背景", ""},
 	{"ui", "settings-ui-reset-layout", "layout.reset", "Reset Layout", "layout reset width panel", ""},
 	{"chat", "settings-chat-collapse-reasoning", "settings.chat.autoCollapseReasoning", "Auto-collapse reasoning process", "reasoning thinking collapse", ""},
+	{"chat", "settings-chat-new-chat-suggestions", "settings.chat.showNewChatSuggestions", "Show suggested prompts on new chats", "suggested prompts new chat suggestions pills empty hero 推荐 提示词 新对话 おすすめ プロンプト", ""},
 	{"chat", "settings-chat-open-links", "settings.chat.openLinksInApp", "Open links in the built-in browser", "links browser open", ""},
 	{"chat", "settings-chat-browser-pip", "settings.chat.browserAutoPip", "Show picture-in-picture when the AI uses the browser", "pip picture browser", ""},
 	{"chat", "settings-chat-sound-preset", "settings.chatUi.soundPreset", "Sound Preset", "sound preset synth", ""},

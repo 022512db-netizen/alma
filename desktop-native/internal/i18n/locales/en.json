@@ -1450,6 +1450,7 @@
                 "enable": "Enable Quick Reply Suggestions",
                 "enableDesc": "Show suggested quick replies after AI responses to help continue the conversation"
             },
+            "showNewChatSuggestions": "Show suggested prompts on new chats",
             "openLinksInApp": "Open links in the built-in browser",
             "openLinksInAppDesc": "Links in replies open in the dock browser so you can verify sources without leaving Alma. Cmd/Ctrl+click always opens the system browser.",
             "browserAutoPip": "Show picture-in-picture when the AI uses the browser",

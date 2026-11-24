@@ -1347,6 +1347,7 @@
                 "enable": "クイック返信候補を有効にする",
                 "enableDesc": "AI応答後に会話を続けるための候補を表示"
             },
+            "showNewChatSuggestions": "新しいチャットでおすすめのプロンプトを表示",
             "openLinksInApp": "内蔵ブラウザでリンクを開く",
             "openLinksInAppDesc": "返信内のリンクをドックの内蔵ブラウザで開き、Alma を離れずに検証できます。Cmd/Ctrl+クリックで常にシステムブラウザを使用。",
             "browserAutoPip": "AI がブラウザを操作するときにピクチャーインピクチャーを表示",

@@ -299,18 +299,19 @@ func palMatch(value string, keywords []string, search string) bool {
 // paletteDefaults are defaultSettings (settingsApiService.ts) at the
 // toggles' paths: the renderer merges them over what the server stored.
 var paletteDefaults = map[string]any{
-	"general.theme":             "system",
-	"chat.streamResponse":       true,
-	"chat.showTokenUsage":       true,
-	"chat.enableMarkdown":       true,
-	"chat.infographicEnabled":   true,
-	"chat.soundEffects.enabled": false,
-	"ui.showLineNumbers":        false,
-	"ui.wordWrap":               true,
-	"ui.useSystemCaret":         false,
-	"advanced.debugMode":        false,
-	"memory.enabled":            true,
-	"whisper.enabled":           false,
+	"general.theme":               "system",
+	"chat.streamResponse":         true,
+	"chat.showTokenUsage":         true,
+	"chat.enableMarkdown":         true,
+	"chat.infographicEnabled":     true,
+	"chat.showNewChatSuggestions": true,
+	"chat.soundEffects.enabled":   false,
+	"ui.showLineNumbers":          false,
+	"ui.wordWrap":                 true,
+	"ui.useSystemCaret":           false,
+	"advanced.debugMode":          false,
+	"memory.enabled":              true,
+	"whisper.enabled":             false,
 }
 
 func (a *App) settingAt(path string) any {

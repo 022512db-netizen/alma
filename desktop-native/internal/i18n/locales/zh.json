@@ -1448,6 +1448,7 @@
                 "enable": "启用快捷回复建议",
                 "enableDesc": "在 AI 回复后显示建议的快捷回复，帮助继续对话"
             },
+            "showNewChatSuggestions": "新对话显示推荐提示词",
             "openLinksInApp": "在内置浏览器打开链接",
             "openLinksInAppDesc": "回复中的链接在侧栏内置浏览器打开，核验证据不用离开 Alma。Cmd/Ctrl+点击 始终使用系统浏览器。",
             "browserAutoPip": "AI 操作浏览器时弹出画中画",

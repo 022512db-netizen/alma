@@ -209,10 +209,14 @@ func a1Pulse(e ui.Element) float32 {
 
 // a1HomeSuggestions is Main.tsx's suggestions row under the hero composer:
 // skeletons while loading, then pills that start a new chat.
+// chat.showNewChatSuggestions off hides the row and skips the request.
 func (a *App) a1HomeSuggestions(c *ui.Context, p *theme.Palette) {
-	a.a1SuggFetch()
+	on := truthy(a.settingAt("chat.showNewChatSuggestions"))
+	if on {
+		a.a1SuggFetch()
+	}
 	s := a.a1()
-	show := len(s.sugg) > 0 || s.suggLoading
+	show := on && (len(s.sugg) > 0 || s.suggLoading)
 	target := float32(0)
 	if show {
 		target = s.suggH

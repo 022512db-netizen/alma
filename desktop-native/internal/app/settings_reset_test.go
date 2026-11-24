@@ -232,6 +232,7 @@ var movedSearchCases = []searchCase{
 	{"token usage", "chat", "settings-chat-token-usage", ""},
 	{"reasoning", "chat", "settings-chat-collapse-reasoning", ""},
 	{"suggestions", "chat", "settings-chat-suggestions", ""},
+	{"suggested prompts", "chat", "settings-chat-new-chat-suggestions", ""},
 	{"open links", "chat", "settings-chat-open-links", ""},
 	{"tool selection", "chat", "settings-chat-tool-selection", ""},
 	{"skill selection", "chat", "settings-chat-skill-selection", ""},
