@@ -221,6 +221,13 @@ export async function textToSpeech(text: string): Promise<Buffer | null> {
         const maxChars = 4000;
         const inputText = text.length > maxChars ? text.substring(0, maxChars) + '...' : text;
 
+        // Test-only (the contract suite, ALMA_TEST_AUTH_BASE): a voice file in
+        // the sandbox home stands in for the engine, so a voice reply's send
+        // can be checked; never set in the app.
+        if (process.env.ALMA_TEST_AUTH_BASE) {
+            const fake = path.join(os.homedir(), '.config', 'alma', 'tts', 'ct-voice.wav');
+            if (fs.existsSync(fake)) return await fs.promises.readFile(fake);
+        }
         const { synthesizeSpeechWav, canSynthesizeNow } = await import('../tts/sherpa/engine');
         // Only synthesize when a voice model is already on disk, so a bot reply
         // never blocks on a multi-hundred-MB download. Users install voices in

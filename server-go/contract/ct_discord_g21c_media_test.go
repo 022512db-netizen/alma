@@ -24,7 +24,8 @@ import (
 // a file, a PDF), and tts.auto "smart": the tool model's VOICE / TEXT call
 // (its prompt carries the channel's last lines) and, for VOICE, the
 // on-device speech. Recorded: the bot's sends in order and the classifier
-// requests. Compared with testdata/discord-g21c-media.golden.txt, recorded
+// requests; the VOICE reply's voice message (the suite's stand-in audio).
+// Compared with testdata/discord-g21c-media.golden.txt, recorded
 // from Node. In go mode with Go's own bot the media is Go's: no 'media'
 // call reaches Node (ALMA_NODE_DC_REPLY_MEDIA=1 brings it back). Nothing
 // reaches discord.com: REST is the auth mock, the gateway a loopback socket.
@@ -146,7 +147,15 @@ func TestCtDiscordG21cMedia(t *testing.T) {
 	step("files", "<@900> send the files ctm-1", 5)
 	c.put("/api/settings", map[string]any{"tts": map[string]any{"auto": "smart"}}).Want(200)
 	step("smart-text", "<@900> a question ctm-2", 1)
-	step("smart-voice", "<@900> say hi ctm-3", 1)
+	// The speech: the contract suite's stand-in for the engine (Node's
+	// textToSpeech reads it under ALMA_TEST_AUTH_BASE; Go asks Node's
+	// 'generate' for it), so the VOICE answer sends a voice message.
+	ttsDir := filepath.Join(home, ".config", "alma", "tts")
+	os.MkdirAll(ttsDir, 0o755)
+	wav := filepath.Join(ttsDir, "ct-voice.wav")
+	os.WriteFile(wav, []byte("RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x80\x3e\x00\x00\x00\x7d\x00\x00\x02\x00\x10\x00data\x00\x00\x00\x00ct-voice"), 0o644)
+	t.Cleanup(func() { os.Remove(wav) })
+	step("smart-voice", "<@900> say hi ctm-3", 2)
 
 	if os.Getenv("ALMA_GO_BRIDGE_TRACE") == "1" && strings.HasPrefix(os.Getenv("ALMA_CT_SERVER"), "go") {
 		after := ops()

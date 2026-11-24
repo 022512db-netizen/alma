@@ -85,6 +85,12 @@ func (b *Bot) dmSelfie(m inboundMessage) bool {
 	if p == "" {
 		return false
 	}
-	b.sendPathFile(m.channelID, p, "来啦~ 😏", "sendPhoto", "[photo]")
+	selfieSend(b, m.channelID, p)
 	return true
+}
+
+// selfieSend is the photo send (tests replace it: the bot there never
+// logged in).
+var selfieSend = func(b *Bot, channelID, path string) {
+	b.sendPathFile(channelID, path, "来啦~ 😏", "sendPhoto", "[photo]")
 }

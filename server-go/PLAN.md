@@ -19566,6 +19566,29 @@ bot no longer keeps a lazy Node (G19) up.
     Feishu's local whisper CLI after the whisper API, plugin providers.
     An enabled Discord / Feishu bot with database providers now takes no
     other Node path.
+- **G21c-4: the two checks G21c lacked.**
+  - The selfie split in `inbound` (unit `TestSelfieInbound`, through
+    `b.inbound` with Go's own bot and a fake `alma` script):
+    - the owner's DM with a keyword runs `alma selfie local <prompt>` and
+      sends the photo (the `selfieSend` seam);
+    - another user, a guild message or a DM with no keyword is not
+      handled and runs nothing;
+    - a failed run falls through to the turn and sends nothing;
+    - no call reaches Node, except with `ALMA_NODE_DC_SELFIE=1`, which
+      sends exactly one `inbound`.
+  - A voice reply that really sends voice: Node's textToSpeech returns
+    `~/.config/alma/tts/ct-voice.wav` when `ALMA_TEST_AUTH_BASE` is set (the
+    contract suite only; the sandbox home). TestCtDiscordG21cMedia's VOICE
+    step now wants 2 sends: the text, then the multipart `alma-voice.ogg`.
+    The golden was re-recorded from Node (one line more) and matches in go,
+    go-proxy, kill-gateway, kill-media and node ×2; 0 VanishGuard.
+  - vet (with `-tags contract`) and `-race` on discordbridge are clean;
+    `tsc -p tsconfig.node.json` 0.
+  - Sabotage:
+    - Go's speak not sending fails G21cMedia ("smart-voice: 1 of 2 sends");
+    - a failed run reported as handled fails TestSelfieInbound;
+    - both guild guards dropped (inbound's ask and dmSelfie's) fails its
+      guild case. Either guard alone holds.
 
 
 ## G20: Discord and Feishu turns without Node's brain ops (2026-11-24, Node 9517d2d66; origin/main 1ee0b8f25)
