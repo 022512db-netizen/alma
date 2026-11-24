@@ -833,7 +833,7 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	list := herdr.Conversations(snap, &act, pid)
 	activeTab := ""
 	if pane := snap.FindPane(hdsActivePane(sel, a.cvRoute())); pane != nil {
-		activeTab = pane.TabID
+		activeTab = herdr.ConversationRowID(snap, pane.ID)
 	}
 	urgent := hdsUrgent(list)
 	// Pinned chats (hds_pinned.go) sit in their own section, out of the lists below.
@@ -846,7 +846,7 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		if s.unreadOnly {
 			var keep []herdr.Conversation
 			for _, cv := range pinned {
-				if cv.Unread || cv.Tab.ID == activeTab {
+				if cv.Unread || cv.RowID() == activeTab {
 					keep = append(keep, cv)
 				}
 			}
@@ -858,7 +858,7 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	if s.unreadOnly {
 		shown = nil
 		for _, cv := range list {
-			if cv.Unread || cv.Tab.ID == activeTab {
+			if cv.Unread || cv.RowID() == activeTab {
 				shown = append(shown, cv)
 			}
 		}
@@ -1057,12 +1057,12 @@ func (a *App) hdsNeedsYou(c *ui.Context, p *theme.Palette, sel hdsSel, urgent []
 			body.Children(func() {
 				ui.Column(c.Key("ny-rows")).Shrink(0).Padding(2, 0, 0, 0).Children(func() {
 					for _, cv := range urgent {
-						id := cv.Tab.ID
+						id := cv.RowID()
 						space := ""
 						if w := snap.FindWorkspace(cv.Tab.WorkspaceID); w != nil {
 							space = w.Label
 						}
-						muted := sel.State.MutedTabs[id] || (sel.State.Muted != nil && sel.State.Muted[cv.Tab.WorkspaceID])
+						muted := sel.State.MutedTabs[cv.Tab.ID] || (sel.State.Muted != nil && sel.State.Muted[cv.Tab.WorkspaceID])
 						ui.Column(c.Key("row:" + id)).Shrink(0).Radius(7).Transition(hdsItem()).Children(func() {
 							a.hdsRow(c, p, sel, cv, space, true, id == activeTab, muted, now)
 						})
@@ -1083,7 +1083,7 @@ func (a *App) hdsSpaceRows(c *ui.Context, p *theme.Palette, sel hdsSel, ws herdr
 	canDrag := sel.Store != nil && len(items) >= 2
 	byID := map[string]herdr.Conversation{}
 	for _, cv := range items {
-		byID[cv.Tab.ID] = cv
+		byID[cv.RowID()] = cv
 	}
 	order := items
 	d := s.drag
@@ -1097,7 +1097,7 @@ func (a *App) hdsSpaceRows(c *ui.Context, p *theme.Palette, sel hdsSel, ws herdr
 			}
 		}
 		for _, cv := range items {
-			if !seen[cv.Tab.ID] {
+			if !seen[cv.RowID()] {
 				order = append(order, cv)
 			}
 		}
@@ -1107,7 +1107,7 @@ func (a *App) hdsSpaceRows(c *ui.Context, p *theme.Palette, sel hdsSel, ws herdr
 	ui.Column(c.Key("rows:" + ws.ID)).Shrink(0).Children(func() {
 		for _, cv := range order {
 			cv := cv
-			id := cv.Tab.ID
+			id := cv.RowID()
 			dragging := d != nil && d.id == id && d.moved
 			w := ui.Column(c.Key("row:" + id)).Shrink(0).Radius(7)
 			lb := w.LayoutBounds()
@@ -1129,8 +1129,8 @@ func (a *App) hdsSpaceRows(c *ui.Context, p *theme.Palette, sel hdsSel, ws herdr
 				}
 			}
 			w.Children(func() {
-				muted := sel.State.MutedTabs[id] || (sel.State.Muted != nil && sel.State.Muted[cv.Tab.WorkspaceID])
-				row := a.hdsRow(c, p, sel, cv, ws.Label, showProject, cv.Tab.ID == activeTab, muted, now)
+				muted := sel.State.MutedTabs[cv.Tab.ID] || (sel.State.Muted != nil && sel.State.Muted[cv.Tab.WorkspaceID])
+				row := a.hdsRow(c, p, sel, cv, ws.Label, showProject, cv.RowID() == activeTab, muted, now)
 				if !canDrag {
 					return
 				}
@@ -1138,7 +1138,7 @@ func (a *App) hdsSpaceRows(c *ui.Context, p *theme.Palette, sel hdsSel, ws herdr
 					if s.drag == nil || s.drag.id != id {
 						ids := make([]string, 0, len(order))
 						for _, o := range order {
-							ids = append(ids, o.Tab.ID)
+							ids = append(ids, o.RowID())
 						}
 						s.drag = &hdsDrag{ws: ws.ID, id: id, order: ids, originY: lb.Y}
 					}
@@ -1163,9 +1163,9 @@ func (a *App) hdsDragOrder(d *hdsDrag, rows []herdr.Conversation) []string {
 	if len(rows) == 0 {
 		return d.order
 	}
-	top := s.rowTop[rows[0].Tab.ID]
+	top := s.rowTop[rows[0].RowID()]
 	for _, r := range rows {
-		top = min(top, s.rowTop[r.Tab.ID])
+		top = min(top, s.rowTop[r.RowID()])
 	}
 	mid := d.originY + d.dy + s.rowH[d.id]/2
 	out := make([]string, 0, len(rows))
@@ -1199,7 +1199,17 @@ func (a *App) hdsDrop(sel hdsSel, t herdr.Tab, tabIDs []string) {
 		return
 	}
 	s.dragged = time.Now()
-	off, ok := herdr.TabMoveOffset(tabIDs, t.ID, d.order)
+	// The order is of rows; a tab's further agents move with it.
+	var order []string
+	seen := map[string]bool{}
+	for _, id := range d.order {
+		tab, _, _ := strings.Cut(id, "/")
+		if !seen[tab] {
+			seen[tab] = true
+			order = append(order, tab)
+		}
+	}
+	off, ok := herdr.TabMoveOffset(tabIDs, t.ID, order)
 	if !ok || sel.Store == nil {
 		return
 	}
@@ -1334,7 +1344,7 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 			switch acc {
 			case string(herdr.StatusBlocked):
 				ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-					hdsStatusDot(c, p, herdr.StatusBlocked, "row:"+cv.Tab.ID)
+					hdsStatusDot(c, p, herdr.StatusBlocked, "row:"+cv.RowID())
 					ui.Text(c, i18n.T("herdr.sidebar.needsInput", "Needs input")).FontSize(11.5).LineHeight(1.5).TextColor(p.Foreground.Alpha(0.55)).NoWrap()
 				})
 			case string(herdr.StatusWorking):

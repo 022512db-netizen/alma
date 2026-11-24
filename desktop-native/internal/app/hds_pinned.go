@@ -176,18 +176,17 @@ func hdsSplitPinned(pins []string, rows []herdr.Conversation) (pinned, rest []he
 	for i, id := range pins {
 		at[id] = i
 	}
-	slot := make([]*herdr.Conversation, len(pins))
+	// A pin is a tab: every agent in it comes along, in the tab's order.
+	slot := make([][]herdr.Conversation, len(pins))
 	for i := range rows {
 		if j, ok := at[rows[i].Tab.ID]; ok {
-			slot[j] = &rows[i]
+			slot[j] = append(slot[j], rows[i])
 			continue
 		}
 		rest = append(rest, rows[i])
 	}
-	for _, cv := range slot {
-		if cv != nil {
-			pinned = append(pinned, *cv)
-		}
+	for _, cvs := range slot {
+		pinned = append(pinned, cvs...)
 	}
 	return pinned, rest
 }
@@ -206,13 +205,13 @@ func (a *App) hdsPinnedSection(c *ui.Context, p *theme.Palette, sel hdsSel, rows
 		ui.Column(c.Key("pn-rows")).Shrink(0).Padding(2, 0, 0, 0).Children(func() {
 			for _, cv := range rows {
 				cv := cv
-				id := cv.Tab.ID
+				id := cv.RowID()
 				space := ""
 				if w := snap.FindWorkspace(cv.Tab.WorkspaceID); w != nil {
 					space = w.Label
 				}
 				ui.Column(c.Key("row:" + id)).Shrink(0).Radius(7).Transition(hdsItem()).Children(func() {
-					muted := sel.State.MutedTabs[id] || (sel.State.Muted != nil && sel.State.Muted[cv.Tab.WorkspaceID])
+					muted := sel.State.MutedTabs[cv.Tab.ID] || (sel.State.Muted != nil && sel.State.Muted[cv.Tab.WorkspaceID])
 					a.hdsRow(c, p, sel, cv, space, showProject, id == activeTab, muted, now)
 				})
 			}
@@ -227,11 +226,11 @@ func hdsWithout(rows, drop []herdr.Conversation) []herdr.Conversation {
 	}
 	gone := make(map[string]bool, len(drop))
 	for _, cv := range drop {
-		gone[cv.Tab.ID] = true
+		gone[cv.RowID()] = true
 	}
 	var out []herdr.Conversation
 	for _, cv := range rows {
-		if !gone[cv.Tab.ID] {
+		if !gone[cv.RowID()] {
 			out = append(out, cv)
 		}
 	}

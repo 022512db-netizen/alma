@@ -486,7 +486,10 @@ struct AgentsHomeView: View {
         let tabs = editMode.isEditing ? [] : later.sorted { $0.value < $1.value }.compactMap { snapshot.tab($0.key) }.filter { spaces.contains($0.workspaceID) }
         Section {
             if !laterFolded {
-                ForEach(tabs) { tab in tabRow(tab, snapshot: snapshot).opacity(0.55).foldingRow(folds, "later") }
+                ForEach(tabs) { tab in
+                    tabRow(tab, snapshot: snapshot).opacity(0.55).foldingRow(folds, "later")
+                    agentRows(tab, snapshot: snapshot).opacity(0.55).foldingRow(folds, "later")
+                }
             }
         } header: {
             if !tabs.isEmpty {
@@ -570,7 +573,10 @@ struct AgentsHomeView: View {
         let tabs = editMode.isEditing ? [] : pinnedTabs(snapshot).filter { later[$0.id] == nil }
         Section {
             if !pinnedFolded {
-                ForEach(tabs) { tab in tabRow(tab, snapshot: snapshot).foldingRow(folds, "pinned") }
+                ForEach(tabs) { tab in
+                    tabRow(tab, snapshot: snapshot).foldingRow(folds, "pinned")
+                    agentRows(tab, snapshot: snapshot).foldingRow(folds, "pinned")
+                }
             }
         } header: {
             if !tabs.isEmpty {
@@ -586,7 +592,11 @@ struct AgentsHomeView: View {
         ForEach(shown(snapshot)) { ws in
             Section {
                 let tabs = snapshot.tabs(in: ws, sortedBy: chatSort).filter { !pins.contains($0.id) }
-                ForEach(tabs) { tab in tabRow(tab, snapshot: snapshot) }
+                ForEach(tabs) { tab in
+                    tabRow(tab, snapshot: snapshot)
+                    // Reordering moves tabs: their further agents wait.
+                    if !editMode.isEditing { agentRows(tab, snapshot: snapshot) }
+                }
                     // Drag to reorder, in herdr's own order only.
                     .onMove(perform: chatSort == .herdr ? { from, to in move(tabs, from: from, to: to) } : nil)
                 if starting == ws.id {
@@ -634,6 +644,8 @@ struct AgentsHomeView: View {
                     tabRow(tab, snapshot: snapshot)
                         .opacity(route(for: tab, in: snapshot) == open ? 1 : 0.55)
                         .foldingRow(folds, "working")
+                    agentRows(tab, snapshot: snapshot, dimmed: true)
+                        .foldingRow(folds, "working")
                 }
             }
             if starting != nil {
@@ -650,7 +662,10 @@ struct AgentsHomeView: View {
         .listSectionSeparator(.hidden)
         Section {
             if !settledFolded {
-                ForEach(split.settled) { tab in tabRow(tab, snapshot: snapshot).foldingRow(folds, "settled") }
+                ForEach(split.settled) { tab in
+                    tabRow(tab, snapshot: snapshot).foldingRow(folds, "settled")
+                    agentRows(tab, snapshot: snapshot).foldingRow(folds, "settled")
+                }
             }
         } header: {
             if !split.settled.isEmpty {
@@ -726,6 +741,19 @@ struct AgentsHomeView: View {
                 if let pr, let agents = app.agents { PRMenuItems(target: pr, agents: agents, merging: $merging) }
                 Button("Close Tab", systemImage: "xmark", role: .destructive) { closing = tab }
             }
+    }
+
+    /// A row for each agent in the tab after its lead (an agent that
+    /// opened another in a split): herdr's own sidebar lists every agent,
+    /// and so does this one. Each opens its own pane.
+    private func agentRows(_ tab: HerdrTab, snapshot: HerdrSnapshot, dimmed: Bool = false) -> some View {
+        let open = sidebarSelection?.wrappedValue
+        return ForEach(AgentAttention.furtherAgents(tab, snapshot)) { pane in
+            let route = AgentRoute.pane(pane.id)
+            pick(route) { AgentPaneRow(pane: pane, status: app.agents?.shownStatus(pane) ?? pane.agentStatus).padding(.horizontal, rowInset) }
+                .listRowBackground(rowBackground(route))
+                .opacity(dimmed && route != open ? 0.55 : 1)
+        }
     }
 
     private func pinButton(_ tab: HerdrTab) -> some View {
@@ -917,6 +945,12 @@ enum AgentAttention {
         }
     }
 
+    /// The tab's agents after its lead (the first agent pane, the one its
+    /// row shows), each a row of its own, as on the desktop.
+    static func furtherAgents(_ tab: HerdrTab, _ snapshot: HerdrSnapshot) -> [HerdrPane] {
+        Array(snapshot.panes(in: tab).filter { $0.agent != nil }.dropFirst())
+    }
+
     /// An agent at work, read from the panes as the desktop does: a plain
     /// shell's busy prompt is not one, and the tab's own status is the
     /// Mac's roll-up, which an older herdr leaves out.
@@ -1106,6 +1140,40 @@ private struct TabRow: View {
         if let cwd = pane?.shortCwd { parts.append(cwd) }
         if count > 1 { parts.append(String(localized: "\(count) panes")) }
         return parts.joined(separator: " · ")
+    }
+}
+
+/// Another agent in a tab, under the tab's row: its own title and state.
+private struct AgentPaneRow: View {
+    let pane: HerdrPane
+    let status: AgentStatus
+
+    /// The pane's own topic, else its turn, else the agent's name.
+    private var title: String {
+        if let t = pane.topicTitle { return t }
+        if let turn = pane.turnTitle, !turn.isEmpty { return turn }
+        return pane.agent.flatMap { AgentKind(rawValue: $0)?.title } ?? pane.displayName
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .foregroundStyle(Theme.Text.primary)
+                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    AgentGlyph(agent: pane.agent)
+                    if let cwd = pane.shortCwd { Text(cwd).lineLimit(1) }
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            StatusAccessory(status: status)
+                .id(status.rawValue)
+                .transition(.blurReplace)
+        }
+        .animation(Motion.snappy, value: status)
     }
 }
 

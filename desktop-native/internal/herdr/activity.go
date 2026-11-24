@@ -346,21 +346,61 @@ func AttentionCount(s Snapshot, a *ActivityState) int {
 	return n
 }
 
-// Conversation is one tab as the sidebar lists it.
+// Conversation is one agent as the sidebar lists it: a tab's lead pane,
+// or another agent pane in the same tab.
 type Conversation struct {
 	Tab   Tab
 	Pane  Pane
 	Title string
+	// Key is the row's identity: the tab's id for its lead pane, the tab's
+	// and the pane's for another agent in the tab. Use RowID.
+	Key string
 	// Time is when it last moved (Unix ms), 0 when nothing says.
 	Time   int64
 	Unread bool
 }
 
-// Conversations is a host's conversations, one per tab, in herdr's own
-// order: its workspaces as it lists them, each one's tabs as its tab bar
-// has them. workspaceID ("" for all) narrows to one project.
+// RowID is the conversation's row identity: the tab's id for its lead
+// pane, the tab's and the pane's for another agent in it.
+func (c Conversation) RowID() string {
+	if c.Key != "" {
+		return c.Key
+	}
+	return c.Tab.ID
+}
+
+// ConversationRowID is the row a pane is listed under: its own when it is
+// one of a tab's further agents, the tab's otherwise.
+func ConversationRowID(s Snapshot, paneID string) string {
+	p := s.FindPane(paneID)
+	if p == nil {
+		return ""
+	}
+	if p.Agent != "" {
+		if t := s.FindTab(p.TabID); t != nil {
+			if lead := PrimaryPane(s, *t); lead != nil && lead.ID != p.ID {
+				return p.TabID + "/" + p.ID
+			}
+		}
+	}
+	return p.TabID
+}
+
+// Conversations is a host's conversations, in herdr's own order: its
+// workspaces as it lists them, each one's tabs as its tab bar has them.
+// A tab is one conversation for its lead pane, and one more for every
+// other agent in it (an agent that opened another in a split): herdr's
+// own sidebar lists each agent, and so does this. workspaceID ("" for
+// all) narrows to one project.
 func Conversations(s Snapshot, a *ActivityState, workspaceID string) []Conversation {
 	var list []Conversation
+	add := func(t Tab, p Pane, key, title string) {
+		var tm int64
+		if a != nil {
+			tm = a.Times[p.ID]
+		}
+		list = append(list, Conversation{Tab: t, Pane: p, Title: title, Key: key, Time: tm, Unread: IsUnread(a, p)})
+	}
 	for _, t := range s.Tabs {
 		if workspaceID != "" && t.WorkspaceID != workspaceID {
 			continue
@@ -369,11 +409,14 @@ func Conversations(s Snapshot, a *ActivityState, workspaceID string) []Conversat
 		if p == nil {
 			continue
 		}
-		var tm int64
-		if a != nil {
-			tm = a.Times[p.ID]
+		add(t, *p, t.ID, ConversationTitle(s, *p))
+		for i := range s.Panes {
+			o := s.Panes[i]
+			if o.TabID == t.ID && o.Agent != "" && o.ID != p.ID {
+				// Its own title, not the tab's label the lead row wears.
+				add(t, o, t.ID+"/"+o.ID, conversationTitle("", 0, false, o.Title, o.TurnTitle, PaneDisplayName(o)))
+			}
 		}
-		list = append(list, Conversation{Tab: t, Pane: *p, Title: ConversationTitle(s, *p), Time: tm, Unread: IsUnread(a, *p)})
 	}
 	place := make(map[string]int, len(s.Workspaces))
 	for i, w := range s.Workspaces {

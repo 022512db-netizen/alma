@@ -63,10 +63,10 @@ func (a *App) hdsSections(shown, urgent []herdr.Conversation, activeTab string) 
 	}
 	isUrgent := make(map[string]bool, len(urgent))
 	for _, cv := range urgent {
-		isUrgent[cv.Tab.ID] = true
+		isUrgent[cv.RowID()] = true
 	}
 	for _, cv := range shown {
-		id := cv.Tab.ID
+		id := cv.RowID()
 		if isUrgent[id] {
 			if id == s.pinTab {
 				s.pinSec = "" // a card now; where it lands next is where it stays
@@ -163,13 +163,13 @@ func (a *App) hdsWorkingRows(c *ui.Context, p *theme.Palette, sel hdsSel, rows [
 	ui.Column(c.Key("wk-rows")).Shrink(0).Padding(2, 0, 0, 0).Children(func() {
 		for _, cv := range rows {
 			cv := cv
-			id := cv.Tab.ID
+			id := cv.RowID()
 			space := ""
 			if w := snap.FindWorkspace(cv.Tab.WorkspaceID); w != nil {
 				space = w.Label
 			}
 			ui.Column(c.Key("row:" + id)).Shrink(0).Radius(7).Transition(hdsItem()).Children(func() {
-				muted := sel.State.MutedTabs[id] || (sel.State.Muted != nil && sel.State.Muted[cv.Tab.WorkspaceID])
+				muted := sel.State.MutedTabs[cv.Tab.ID] || (sel.State.Muted != nil && sel.State.Muted[cv.Tab.WorkspaceID])
 				active := id == activeTab
 				row := a.hdsRow(c, p, sel, cv, space, showProject, active, muted, now)
 				op := float32(.55)

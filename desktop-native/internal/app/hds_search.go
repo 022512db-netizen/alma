@@ -135,9 +135,9 @@ func (a *App) hdsFound(c *ui.Context, p *theme.Palette, sel hdsSel, q string, pi
 	ui.Column(c.Key("hds-found")).Shrink(0).Padding(4, 0, 0, 0).Children(func() {
 		for _, cv := range found {
 			cv := cv
-			id := cv.Tab.ID
+			id := cv.RowID()
 			ui.Column(c.Key("found:" + id)).Shrink(0).Radius(7).Transition(hdsItem()).Children(func() {
-				muted := sel.State.MutedTabs[id] || (sel.State.Muted != nil && sel.State.Muted[cv.Tab.WorkspaceID])
+				muted := sel.State.MutedTabs[cv.Tab.ID] || (sel.State.Muted != nil && sel.State.Muted[cv.Tab.WorkspaceID])
 				label := ""
 				if ws := snap.FindWorkspace(cv.Tab.WorkspaceID); ws != nil {
 					label = ws.Label

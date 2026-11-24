@@ -67,4 +67,21 @@ final class AgentAttentionTests: XCTestCase {
         let split = AgentAttention.split(snap, workspaces: snap.workspaces, sort: .herdr, urgent: urgent, pin: nil)
         XCTAssertEqual(split.working.map(\.id) + split.settled.map(\.id), [])
     }
+
+    /// A tab where Claude Code opened Antigravity in a split lists both:
+    /// the second agent is a row of its own (Discord: hanslin1666).
+    func testEveryAgentInATabIsListed() {
+        let snap = HerdrSnapshot(.object([
+            "workspaces": .array([.object(["workspace_id": "w1", "label": "alma"])]),
+            "tabs": .array([.object(["tab_id": "t1", "workspace_id": "w1"]), .object(["tab_id": "t2", "workspace_id": "w1"])]),
+            "panes": .array([
+                .object(["pane_id": "sh", "workspace_id": "w1", "tab_id": "t1", "agent_status": "idle"]),
+                .object(["pane_id": "cc", "workspace_id": "w1", "tab_id": "t1", "agent": "claude", "agent_status": "working"]),
+                .object(["pane_id": "ag", "workspace_id": "w1", "tab_id": "t1", "agent": "antigravity", "agent_status": "idle"]),
+                .object(["pane_id": "x", "workspace_id": "w1", "tab_id": "t2", "agent": "codex", "agent_status": "idle"]),
+            ]),
+        ]))
+        XCTAssertEqual(AgentAttention.furtherAgents(snap.tab("t1")!, snap).map(\.id), ["ag"])
+        XCTAssertEqual(AgentAttention.furtherAgents(snap.tab("t2")!, snap).map(\.id), [])
+    }
 }

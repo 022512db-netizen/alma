@@ -112,3 +112,27 @@ func TestHdsUrgentOnlyBlocked(t *testing.T) {
 		t.Fatal("the unread finished row lost its dot")
 	}
 }
+
+// A tab's second agent is a row of its own: pinning the tab takes both,
+// and the sections sort each by its own state (Discord: hanslin1666).
+func TestHdsSecondAgentInTab(t *testing.T) {
+	lead := hdsConv("t1", herdr.StatusWorking)
+	agy := herdr.Conversation{Tab: herdr.Tab{ID: "t1"}, Key: "t1/p2", Pane: herdr.Pane{ID: "p2", Agent: "antigravity", AgentStatus: herdr.StatusIdle}}
+	other := hdsConv("t2", herdr.StatusIdle)
+	rows := []herdr.Conversation{lead, agy, other}
+	pinned, rest := hdsSplitPinned([]string{"t1"}, rows)
+	if len(pinned) != 2 || pinned[1].RowID() != "t1/p2" || len(rest) != 1 {
+		t.Fatalf("pinned %+v rest %+v", pinned, rest)
+	}
+	if got := hdsWithout(rows, []herdr.Conversation{agy}); len(got) != 2 || got[0].RowID() != "t1" {
+		t.Fatalf("without the second agent %+v", got)
+	}
+	a := &App{}
+	wk, st := a.hdsSections(rows, nil, "")
+	if len(wk) != 1 || wk[0].RowID() != "t1" || len(st) != 2 || st[0].RowID() != "t1/p2" {
+		t.Fatalf("working %+v settled %+v", wk, st)
+	}
+	if u := hdsUrgent([]herdr.Conversation{lead, {Tab: herdr.Tab{ID: "t1"}, Key: "t1/p2", Pane: herdr.Pane{Agent: "antigravity", AgentStatus: herdr.StatusBlocked}}}); len(u) != 1 || u[0].RowID() != "t1/p2" {
+		t.Fatalf("urgent %+v", u)
+	}
+}
