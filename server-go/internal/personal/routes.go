@@ -36,6 +36,9 @@ func (s *Service) agent() *Agent {
 	return s.Agent
 }
 
+// Current is the agent Node started (op start), nil before.
+func (s *Service) Current() *Agent { return s.agent() }
+
 // Started reports whether Node has started the agent (op start).
 func (s *Service) Started() bool { return s.agent() != nil }
 

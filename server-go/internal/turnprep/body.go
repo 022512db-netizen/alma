@@ -49,6 +49,11 @@ type EnteredSend struct {
 	// (nil: absent; group 3's turn_tools sections).
 	ToolKeys   any
 	EnabledMCP any
+	// HasText: the user message has a text part (prepareTurn's fold-in
+	// gate); AtMs is when Go's entry took the send (the borrowed clock's
+	// check).
+	HasText bool
+	AtMs    int64
 }
 
 // SplitModel is parseModelString for a database provider's model string

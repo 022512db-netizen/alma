@@ -18631,6 +18631,33 @@ the goldens are byte-identical in go, go-proxy and claim).
       TestCtEntry; the test itself passes because a mismatch keeps
       Node's value, so the mismatch count is the gate. Reverted.
     - Next: the borrowed nowMs, activityRecorder and ephemeralContext.
+  - (b) borrowed values done (code `server/borrowed.go`, turnBorrowed in
+    `server/turnbody.go`; EnteredSend carries HasText and AtMs; kill
+    `ALMA_NODE_GEN_BORROWED=1`).
+    - Go reads the three values itself:
+      - nowMs: Go's clock. Node's value is checked against Go's entry
+        clock, with 5s of slack.
+      - activityRecorder: false while Node is idle, otherwise
+        activityState(ensure=false).
+      - ephemeralContext: personal.Agent.ContextFor, then the resumable
+        sprint-harness notice for a send with a text part. Node's
+        background-completion drain is empty when there is no Node.
+    - Where Node's frame has a value, the turn keeps Node's value and logs
+      `borrowed <name> agrees with Go` or `differs from Go`. Otherwise
+      Go's own value is used, so lazy mode needs no Node wake before
+      generate_response.
+    - Runs (wide set): go x3, kill, OWNER and claim all 100/100, and
+      go-proxy 99 plus 1 skip. Each had 0 DISAGREES, 0 VanishGuard and
+      0 head mismatch. Body agreements: 1445 to 1459, with 0 mismatches.
+      Borrowed agreements: 606 to 612, with 0 differs. Node goldens
+      recorded twice were identical and unchanged; gold 1 hit the known
+      TestCtWorkspaceWsG9b flood. Lazy with ALMA_GO_TURN_BEGIN=1: green,
+      1 wake (generate_response). vet (also -tags contract) and -race on
+      turnprep, personal and server: clean. vitest: passed.
+    - Sabotage: Go's personal context was dropped. The run showed
+      4 ephemeralContext differs (Node had 2781 chars, Go had 0) and
+      passed, so the differs count is the gate. Reverted.
+    - Next: (c).
   - (c) finalizeTurn, settle and the retry shell in Go.
   - (d) The native blocks (bash, ptc, task setup, remote), decided one by
     one: see the bash note in part 5.

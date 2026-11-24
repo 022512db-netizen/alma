@@ -1,0 +1,103 @@
+package server
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/routetest"
+	"github.com/yetone/alma/server-go/internal/turnprep"
+)
+
+const borrowedSchema = `
+CREATE TABLE agent_missions (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, title TEXT NOT NULL, status TEXT NOT NULL,
+ harness_mode TEXT, created_at TEXT NOT NULL);
+CREATE TABLE mission_sprints (id TEXT PRIMARY KEY, mission_id TEXT NOT NULL, status TEXT NOT NULL);
+INSERT INTO agent_missions VALUES ('m0', 't1', 'Old', 'running', 'sprint-harness', '2026-01-01');
+INSERT INTO agent_missions VALUES ('m1', 't1', 'Build "it"', 'failed', 'sprint-harness', '2026-02-01');
+INSERT INTO agent_missions VALUES ('m2', 't1', 'Done', 'completed', 'sprint-harness', '2026-03-01');
+INSERT INTO agent_missions VALUES ('m3', 't1', 'Plain', 'running', NULL, '2026-04-01');
+INSERT INTO agent_missions VALUES ('m4', 't2', 'Fresh', 'running', 'sprint-harness', '2026-01-01');
+INSERT INTO mission_sprints VALUES ('s1', 'm1', 'passed'), ('s2', 'm1', 'failed'), ('s3', 'm1', 'passed');
+`
+
+func TestHarnessNotice(t *testing.T) {
+	db := routetest.DB(t, borrowedSchema)
+	ctx := context.Background()
+	got, err := harnessNotice(ctx, db, "t1")
+	if err != nil || !strings.HasPrefix(got, `<system-notice>This thread has an unfinished sprint-harness mission: "Build "it"" (status: failed, 2/3 sprints passed). If the user asks`) ||
+		!strings.HasSuffix(got, `omit the resume flag so a fresh mission is planned.</system-notice>`) {
+		t.Fatalf("t1 = %q, %v", got, err)
+	}
+	if got, _ := harnessNotice(ctx, db, "t2"); !strings.Contains(got, `"Fresh" (status: running, not yet planned)`) {
+		t.Fatalf("t2 = %q", got)
+	}
+	if got, err := harnessNotice(ctx, db, "t3"); got != "" || err != nil {
+		t.Fatalf("t3 = %q, %v", got, err)
+	}
+	// No text part: no notice; a database without the table: none, as Node's catch.
+	s := &Server{}
+	if e, why := s.goEphemeral(ctx, db, "t1", false); e != "" || why != "" {
+		t.Fatalf("no text: %q %q", e, why)
+	}
+	if e, _ := s.goEphemeral(ctx, routetest.DB(t, "CREATE TABLE x (a)"), "t1", true); e != "" {
+		t.Fatalf("no table: %q", e)
+	}
+}
+
+func TestTurnBorrowed(t *testing.T) {
+	db := routetest.DB(t, borrowedSchema)
+	ctx := context.Background()
+	s := &Server{}
+	now := time.Now().UnixMilli()
+	frame := func(nowMs any, act any, eph any) *jsonx.Object {
+		p := jsonx.NewObject()
+		p.Set("nowMs", nowMs)
+		h := jsonx.NewObject()
+		h.Set("activityRecorder", act)
+		h.Set("ephemeralContext", eph)
+		in := jsonx.NewObject()
+		in.Set("prompt", p)
+		in.Set("history", h)
+		return in
+	}
+	e := turnprep.EnteredSend{HasText: true, AtMs: now}
+	notice, _ := harnessNotice(ctx, db, "t1")
+	// Node's values stay the turn's.
+	var bi turnprep.BodyInputs
+	s.turnBorrowed(ctx, db, "t1", e, frame(float64(now), true, "bg done"), &bi)
+	if bi.NowMs != float64(now) || bi.Activity != true || bi.Ephemeral != "bg done" {
+		t.Fatalf("node's: %+v", bi)
+	}
+	// Without Node's sections Go's own.
+	bi = turnprep.BodyInputs{}
+	s.turnBorrowed(ctx, db, "t1", e, jsonx.NewObject(), &bi)
+	if n, _ := bi.NowMs.(int64); n < now || bi.Activity != false || bi.Ephemeral != notice {
+		t.Fatalf("go's: %+v", bi)
+	}
+	// The kill switch borrows Node's unchecked, and Go reads nothing.
+	t.Setenv("ALMA_NODE_GEN_BORROWED", "1")
+	bi = turnprep.BodyInputs{}
+	s.turnBorrowed(ctx, db, "t1", e, jsonx.NewObject(), &bi)
+	if bi.Ephemeral != "" || bi.Activity != nil {
+		t.Fatalf("killed: %+v", bi)
+	}
+}
+
+func TestEnteredSendHasText(t *testing.T) {
+	var m enteredSends
+	for frame, want := range map[string]bool{
+		`{"data":{"model":"p:m","userMessage":{"parts":[{"type":"file"},{"type":"text","text":"hi"}]}}}`: true,
+		`{"data":{"model":"p:m","userMessage":{"parts":[{"type":"file"}]}}}`:                             false,
+		`{"data":{"model":"p:m","userMessage":{"parts":[null,"x",{"type":"text"}]}}}`:                    true,
+		`{"data":{"model":"p:m","userMessage":{"parts":"text"}}}`:                                        false,
+	} {
+		m.note("t", []byte(frame), true)
+		e, ok := m.take("t")
+		if !ok || e.HasText != want || e.Model != "p:m" || e.AtMs == 0 {
+			t.Fatalf("%s: %+v %v", frame, e, ok)
+		}
+	}
+}

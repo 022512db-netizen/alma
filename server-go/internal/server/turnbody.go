@@ -58,6 +58,7 @@ func (e *enteredSends) note(threadID string, frame []byte, entered bool) {
 			Effort     json.RawMessage `json:"reasoningEffort"`
 			Tools      json.RawMessage `json:"tools"`
 			EnabledMCP json.RawMessage `json:"enabledMCPServerIds"`
+			User       json.RawMessage `json:"userMessage"`
 		} `json:"data"`
 	}
 	if json.Unmarshal(frame, &f) != nil {
@@ -75,8 +76,20 @@ func (e *enteredSends) note(threadID string, frame []byte, entered bool) {
 	if e.m == nil {
 		e.m = map[string]enteredSend{}
 	}
+	// Array.isArray(userMessage.parts) && parts.some(p => p?.type === 'text')
+	hasText := false
+	if um, ok := jsonx.AsObject(raw(f.Data.User)); ok {
+		if parts, ok := um.Val("parts").([]any); ok {
+			for _, p := range parts {
+				if po, ok := jsonx.AsObject(p); ok && po != nil && po.Val("type") == "text" {
+					hasText = true
+				}
+			}
+		}
+	}
+	now := time.Now()
 	e.m[threadID] = enteredSend{send: turnprep.EnteredSend{Model: f.Data.Model, Effort: raw(f.Data.Effort), ToolKeys: raw(f.Data.Tools),
-		EnabledMCP: raw(f.Data.EnabledMCP)}, at: time.Now()}
+		EnabledMCP: raw(f.Data.EnabledMCP), HasText: hasText, AtMs: now.UnixMilli()}, at: now}
 }
 
 // take is the thread's entered send, read once: the send's first
@@ -130,20 +143,9 @@ func (s *Server) turnPromptBodies(threadID string, in *jsonx.Object) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	bi := turnprep.BodyInputs{ThreadID: threadID, Windows: runtime.GOOS == "windows", Sections: s.bodySections(), Activity: false}
-	// The clock and the activity store are Node's process facts: borrowed.
-	bi.NowMs = time.Now().UnixMilli()
-	if p, ok := jsonx.AsObject(in.Val("prompt")); ok && p.Has("nowMs") {
-		bi.NowMs = p.Val("nowMs")
-	}
-	if h, ok := jsonx.AsObject(in.Val("history")); ok {
-		if h.Has("activityRecorder") {
-			bi.Activity = h.Val("activityRecorder")
-		}
-		if e, ok := h.Val("ephemeralContext").(string); ok && e != "" {
-			bi.Ephemeral = e
-			log.Printf("[GoPrepare] thread %s: body borrows the ephemeral context (%d chars)", threadID, len(e))
-		}
-	}
+	// The clock, the activity store and the ephemeral context are Node's
+	// process facts: read in Go and checked against Node's (borrowed.go).
+	s.turnBorrowed(ctx, db, threadID, e, in, &bi)
 	bi.Workspace = turnWorkspace(ctx, db, threadID)
 	bi.CrewCatalog, bi.Headless, bi.PromptWhy = s.turnPromptFacts(ctx, db, threadID)
 	res, err := threadshttp.TurnMessages(ctx, db, threadID, threadshttp.TurnHistoryInput{Ephemeral: bi.Ephemeral, HostZone: threadshttp.HostZone()})
