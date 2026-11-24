@@ -14,6 +14,8 @@
  * Everything stateful lives in personalAgent.ts.
  */
 
+import type { UIMessage } from 'ai';
+import { getFinalResponseText } from '../assistantOutput';
 import { isValidReactionEmoji } from '../../src/lib/messageReactions';
 
 export type PermissionMode = 'allow' | 'ask' | 'never';
@@ -466,33 +468,34 @@ export function isCommitment(answer: string | null | undefined): boolean {
     return /^\W*yes\b/i.test((answer ?? '').trim());
 }
 
+// ── Internal turns ──────────────────────────────────────────────────────
+
+/**
+ * Instructions Alma adds to a turn she starts in a run's thread (a dispatch,
+ * a message sent on to a run, a herdr stop to look at, an approval). Wrapped
+ * in <system-reminder>, every client shows them as a folded system note, not
+ * as English words in a user bubble the user never wrote (X: Xezn_w).
+ */
+export function systemReminder(...lines: string[]): string {
+    const body = lines.join('\n').trim();
+    return body ? `<system-reminder>\n${body}\n</system-reminder>` : '';
+}
+
 // ── Reports ─────────────────────────────────────────────────────────────
 
 /**
- * The words a run ended on: the text after its last tool call. Joining every
+ * The words a run ended on: the text after its last tool call, or the
+ * AttemptCompletion result when the run ended through that tool. Joining every
  * text part put the narration before the tools ("I'll look into this…")
  * first, and the report kept only that opening, so the main chat heard the
  * preamble while the answer stayed in the worker thread (Discord: tkai4405).
- * A run that ends on a tool call, with nothing said after it, keeps all its text.
+ * A run that hands its answer over in AttemptCompletion has no text after it;
+ * reading text parts only fell back to that same opening (X: Xezn_w).
+ * A run that ends on any other tool call, with nothing said after it, keeps all its text.
  */
 export function finalReplyText(parts: readonly unknown[]): string {
-    type Part = { type?: unknown; text?: unknown };
-    const typeOf = (p: unknown) => (p && typeof p === 'object' ? (p as Part).type : undefined);
-    const isTool = (p: unknown) => {
-        const t = typeOf(p);
-        return typeof t === 'string' && (t.startsWith('tool-') || t === 'dynamic-tool');
-    };
-    const textOf = (xs: readonly unknown[]) =>
-        xs
-            .map(p => (typeOf(p) === 'text' && typeof (p as Part).text === 'string' ? ((p as Part).text as string) : null))
-            .filter((t): t is string => t !== null)
-            .join('\n')
-            .trim();
-    let start = 0;
-    parts.forEach((p, i) => {
-        if (isTool(p)) start = i + 1;
-    });
-    return textOf(parts.slice(start)) || textOf(parts);
+    const objects = parts.filter(p => p !== null && typeof p === 'object');
+    return getFinalResponseText({ parts: objects as UIMessage['parts'] });
 }
 
 /** The conclusion of a run's final reply: its opening, at most ~360 chars. */

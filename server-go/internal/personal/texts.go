@@ -37,6 +37,17 @@ func ConversationFileNote(file, what string) string {
 	return what + " is saved at " + file + " (Markdown, oldest first, latest at the end). It is context only: when the request refers back to something, read what you need of it yourself, e.g. `tail -n 80 '" + file + "'` or grep it. Other work and topics in it are not part of this task."
 }
 
+// SystemReminder is policy.ts systemReminder: what Alma adds to a turn she
+// starts in a run's thread, wrapped so every client shows it as a folded
+// system note rather than English in a user bubble (X: Xezn_w).
+func SystemReminder(lines ...string) string {
+	body := jsonx.TrimJS(strings.Join(lines, "\n"))
+	if body == "" {
+		return ""
+	}
+	return "<system-reminder>\n" + body + "\n</system-reminder>"
+}
+
 // toFixed2 is Number.prototype.toFixed(2) for the budgets shown here.
 func toFixed2(f float64) string { return strconv.FormatFloat(f, 'f', 2, 64) }
 

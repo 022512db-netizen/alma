@@ -63,6 +63,7 @@ import {
     parseTriage,
     sideReplyPrompt,
     stringField,
+    systemReminder,
 } from './policy';
 
 export type RunKind = 'routine' | 'dispatch' | 'inbound';
@@ -807,6 +808,7 @@ export class PersonalAgent implements PersonalAgentApi {
     }
 
     /** syncCheckIn's decisions; each yield is one cron call, answered by its result. */
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- what each yield gets back depends on its op
     private *checkInSteps(): Generator<CheckInStep, void, any> {
         const s = this.settings();
         const main = this.mainThreadId();
@@ -878,10 +880,12 @@ export class PersonalAgent implements PersonalAgentApi {
         const task = [
             ask,
             '',
-            "[The user sent this in the main conversation while you were busy with something else there, so it runs here on its own. Treat it as the user's request and answer it fully; your conclusion is posted back to them.]",
-            // The conversation is a file the run reads for itself, never pasted
-            // in: pasted, the other work in it pollutes the run's context.
-            ...(contextFile ? ['', conversationFileNote(contextFile, 'The main conversation so far')] : []),
+            systemReminder(
+                "The user sent this in the main conversation while you were busy with something else there, so it runs here on its own. Treat it as the user's request and answer it fully; your conclusion is posted back to them.",
+                // The conversation is a file the run reads for itself, never pasted
+                // in: pasted, the other work in it pollutes the run's context.
+                ...(contextFile ? ['', conversationFileNote(contextFile, 'The main conversation so far')] : [])
+            ),
         ].join('\n');
         try {
             return await this.dispatch({
@@ -906,7 +910,8 @@ export class PersonalAgent implements PersonalAgentApi {
     async herdrStopped(stop: HerdrTaskStop, contextFile?: string | null): Promise<BackgroundRun | null> {
         const main = this.mainThreadId();
         if (!main || stop.watch.threadId !== main) return null;
-        const task = [stopBrief(stop), ...(contextFile ? ['', conversationFileNote(contextFile, 'The main conversation so far')] : [])].join('\n');
+        // All of it is Alma's own brief: the thread shows it as a system note.
+        const task = systemReminder(stopBrief(stop), ...(contextFile ? ['', conversationFileNote(contextFile, 'The main conversation so far')] : []));
         const herdr: HerdrChatRef = { paneId: stop.watch.paneId, ...(stop.watch.workspaceId ? { workspaceId: stop.watch.workspaceId } : {}) };
         try {
             // Every stop of one follow is looked at in one thread (Discord: lioders).
@@ -1032,16 +1037,19 @@ export class PersonalAgent implements PersonalAgentApi {
             }
         }
         this.save();
-        const contextNote = run.contextFile ? ['', conversationFileNote(run.contextFile, 'The conversation this was dispatched from')] : [];
+        const contextNote = run.contextFile ? [conversationFileNote(run.contextFile, 'The conversation this was dispatched from'), ''] : [];
+        // The task shows as the user's words; what Alma adds to it is a system note.
         const text = input.followUp
             ? task
             : [
                   task,
-                  ...contextNote,
                   '',
-                  "[Dispatched from the user's main conversation. Work on your own until it is done; nobody is watching this thread.",
-                  `${DONE_MEANS} Don't stop at a plan, a branch or an open PR when finishing is yours to do. Coding you hand to a herdr chat (\`alma herdr new\`/\`send\`) is followed by the main conversation until it is done; say in your conclusion which chat has it.`,
-                  'Only if it runs long and you reach a real milestone the user would want to hear about (found the options, hit a blocker), run `alma personal progress "<one short line>"`: it is texted to the user as is, so write it to them, in their language, the way a friend would. At most once or twice; never for routine steps.]',
+                  systemReminder(
+                      ...contextNote,
+                      "Dispatched from the user's main conversation. Work on your own until it is done; nobody is watching this thread.",
+                      `${DONE_MEANS} Don't stop at a plan, a branch or an open PR when finishing is yours to do. Coding you hand to a herdr chat (\`alma herdr new\`/\`send\`) is followed by the main conversation until it is done; say in your conclusion which chat has it.`,
+                      'Only if it runs long and you reach a real milestone the user would want to hear about (found the options, hit a blocker), run `alma personal progress "<one short line>"`: it is texted to the user as is, so write it to them, in their language, the way a friend would. At most once or twice; never for routine steps.'
+                  ),
               ].join('\n');
         // The main conversation keeping its word by handing the work off.
         if (!input.busy) this.lastDispatchAt = Date.now();
@@ -1107,8 +1115,8 @@ export class PersonalAgent implements PersonalAgentApi {
             this.updateProgress(run, true);
         }
         const turn = steered
-            ? `[From the user's main conversation, about the job you are on. Take it into account and carry on.]\n\n${text}`
-            : `${text}\n\n[Sent from the user's main conversation about this job. Do what it asks, building on the work above; your conclusion is posted back to them.]`;
+            ? `${systemReminder("From the user's main conversation, about the job you are on. Take it into account and carry on.")}\n\n${text}`
+            : `${text}\n\n${systemReminder("Sent from the user's main conversation about this job. Do what it asks, building on the work above; your conclusion is posted back to them.")}`;
         // Handing work to a run keeps the main conversation's word, as a dispatch does.
         this.lastDispatchAt = Date.now();
         host.startTurn(threadId, model, turn, run.source ?? 'dispatch', { personalRunId: run.id }).catch(err => {

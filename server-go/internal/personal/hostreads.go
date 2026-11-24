@@ -110,37 +110,64 @@ func (h *NodeHost) messageTextGo(ctx context.Context, id string) (string, bool) 
 	return FinalReplyText(parts), true
 }
 
-// FinalReplyText ports policy.ts finalReplyText: the text parts after the
-// last tool part, joined by "\n" and trimmed; all text parts when that is
-// empty.
+// FinalReplyText ports policy.ts finalReplyText (getFinalResponseText): the
+// text parts after the last tool part, joined by "\n" and trimmed, where an
+// AttemptCompletion part counts as its result rather than as a tool call —
+// a run that ends through AttemptCompletion reports that result, not the
+// opening line before its tools (X: Xezn_w). When nothing follows the last
+// tool, all the text plus the completion result (getAssistantResponseText).
 func FinalReplyText(parts []any) string {
-	typeOf := func(p any) any {
-		if o, ok := jsonx.AsObject(p); ok {
-			return o.Val("type")
+	var after, texts []string
+	completion := ""
+	for _, p := range parts {
+		o, ok := jsonx.AsObject(p)
+		if !ok {
+			continue
 		}
-		return nil
-	}
-	textOf := func(xs []any) string {
-		var out []string
-		for _, p := range xs {
-			if typeOf(p) != "text" {
-				continue
-			}
-			o, _ := jsonx.AsObject(p)
+		t, _ := o.Val("type").(string)
+		switch {
+		case t == "text":
 			if s, ok := o.Val("text").(string); ok {
-				out = append(out, s)
+				after = append(after, s)
+				texts = append(texts, s)
 			}
+		case t == "tool-AttemptCompletion":
+			if r := attemptCompletionResult(o); r != "" {
+				after = []string{r}
+				completion = r
+			} else {
+				after = nil
+			}
+		case t == "dynamic-tool" || strings.HasPrefix(t, "tool-"):
+			after = nil
 		}
-		return jsonx.TrimJS(strings.Join(out, "\n"))
 	}
-	start := 0
-	for i, p := range parts {
-		if t, ok := typeOf(p).(string); ok && (strings.HasPrefix(t, "tool-") || t == "dynamic-tool") {
-			start = i + 1
-		}
-	}
-	if s := textOf(parts[start:]); s != "" {
+	if s := jsonx.TrimJS(strings.Join(after, "\n")); s != "" {
 		return s
 	}
-	return textOf(parts)
+	text := jsonx.TrimJS(strings.Join(texts, "\n"))
+	if completion == "" || strings.Contains(text, completion) {
+		return text
+	}
+	if text != "" {
+		return text + "\n\n" + completion
+	}
+	return completion
+}
+
+// attemptCompletionResult is an AttemptCompletion part's result (output,
+// else input), trimmed; "" when neither is a non-empty string.
+func attemptCompletionResult(p *jsonx.Object) string {
+	pick := func(v any) string {
+		o, ok := jsonx.AsObject(v)
+		if !ok {
+			return ""
+		}
+		s, _ := o.Val("result").(string)
+		return jsonx.TrimJS(s)
+	}
+	if r := pick(p.Val("output")); r != "" {
+		return r
+	}
+	return pick(p.Val("input"))
 }

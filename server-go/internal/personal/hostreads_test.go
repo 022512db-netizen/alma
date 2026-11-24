@@ -25,6 +25,11 @@ func TestFinalReplyText(t *testing.T) {
 		`[{"type":"text","text":"before"},{"type":"dynamic-tool"}]`:                                "before",
 		`[{"type":"text","text":"x"},{"type":"tool-a"},{"type":"reasoning","text":"r"}]`:           "x",
 		`[{"type":"text","text":5},null,"s",[1],{"type":"text","text":"` + "\u00a0y\ufeff" + `"}]`: "y",
+		// A run that ends through AttemptCompletion reports its result (X: Xezn_w).
+		`[{"type":"text","text":"好的，我来处理。"},{"type":"tool-Bash"},{"type":"tool-AttemptCompletion","input":{"result":"in"},"output":{"result":" Fixed. "}}]`: "Fixed.",
+		`[{"type":"text","text":"On it."},{"type":"tool-AttemptCompletion","input":{"result":"Done: 3."}}]`:                                                 "Done: 3.",
+		`[{"type":"tool-AttemptCompletion","output":{"result":"Done."}},{"type":"text","text":"More?"}]`:                                                    "Done.\nMore?",
+		`[{"type":"text","text":"x"},{"type":"tool-AttemptCompletion","output":{"result":""}}]`:                                                             "x",
 	} {
 		if got := FinalReplyText(p(in)); got != want {
 			t.Errorf("%s: %q, want %q", in, got, want)

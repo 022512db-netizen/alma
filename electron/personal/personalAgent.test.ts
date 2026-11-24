@@ -187,6 +187,37 @@ describe('finalReplyText', () => {
         ).toBe('Done.');
         expect(finalReplyText([])).toBe('');
     });
+
+    it('reports the AttemptCompletion result, not the opening line, of a run that ends through it (X: Xezn_w)', () => {
+        const parts = [
+            { type: 'text', text: '好的，我来处理。' },
+            { type: 'tool-Bash', toolCallId: 't1', state: 'output-available' },
+            {
+                type: 'tool-AttemptCompletion',
+                toolCallId: 't2',
+                state: 'output-available',
+                input: { result: 'Fixed the build; PR #12 is merged.' },
+                output: { result: 'Fixed the build; PR #12 is merged.' },
+            },
+        ];
+        expect(finalReplyText(parts)).toBe('Fixed the build; PR #12 is merged.');
+        // Only the input carries it (output not back yet / no result there).
+        expect(
+            finalReplyText([
+                { type: 'text', text: 'On it.' },
+                { type: 'tool-AttemptCompletion', toolCallId: 't', input: { result: 'Done: 3 flights.' } },
+            ])
+        ).toBe('Done: 3 flights.');
+        // Text said after the completion is kept with it.
+        expect(
+            finalReplyText([
+                { type: 'tool-AttemptCompletion', toolCallId: 't', output: { result: 'Done.' } },
+                { type: 'text', text: 'Anything else?' },
+            ])
+        ).toBe('Done.\nAnything else?');
+        // Junk parts are skipped, not thrown on.
+        expect(finalReplyText([null, 'x', 5, { type: 'text', text: 'ok' }])).toBe('ok');
+    });
 });
 
 describe('conclusionOf', () => {
@@ -363,6 +394,18 @@ describe('PersonalAgent', () => {
         expect(await agent.dispatchWhileBusy('main', '   ', '')).toBeNull();
     });
 
+    it("wraps what Alma adds to a dispatched task in <system-reminder>, so the run's thread shows only the task as words (X: Xezn_w)", async () => {
+        const { agent, turns } = setup();
+        await agent.dispatch({ title: 'Flights', task: 'Find flights to Tokyo' });
+        expect(turns[0].text).toMatch(/^Find flights to Tokyo\n\n<system-reminder>\nDispatched from the user's main conversation\.[^]*\n<\/system-reminder>$/);
+        expect(turns[0].text.replace(/<system-reminder>[^]*?<\/system-reminder>/g, '').trim()).toBe('Find flights to Tokyo');
+        await agent.dispatchWhileBusy('main', '查一下明天的天气', '/tmp/snap/main-9.md');
+        const busy = turns[1].text;
+        expect(busy.startsWith('查一下明天的天气\n\n<system-reminder>\n')).toBe(true);
+        expect(busy).toContain('/tmp/snap/main-9.md');
+        expect(busy.replace(/<system-reminder>[^]*?<\/system-reminder>/g, '').trim()).toBe('查一下明天的天气');
+    });
+
     it('hands a busy dispatch the conversation as a file path, not pasted text', async () => {
         const { agent, turns } = setup();
         await agent.dispatchWhileBusy('main', '那这个呢', '/tmp/snap/main-1.md');
@@ -387,6 +430,8 @@ describe('PersonalAgent', () => {
         expect(turns[0].text).toContain('/tmp/snap/main-2.md');
         // No dispatch note: the brief says what to do.
         expect(turns[0].text).not.toContain('Dispatched from');
+        // The whole brief is Alma's, so the thread shows it as a system note (X: Xezn_w).
+        expect(turns[0].text).toMatch(/^<system-reminder>\n[^]*\n<\/system-reminder>$/);
         agent.onThreadEvent('generation_completed', { threadId: run!.threadId!, source: 'dispatch', assistantMessageId: 'a1' });
         expect(agent.getRun(run!.id)).toMatchObject({ status: 'done', summary: 'Nothing to report' });
         expect(posted).toHaveLength(0);
@@ -562,7 +607,9 @@ describe('PersonalAgent', () => {
         const steer = await agent.send({ runId: run.id.slice(0, 4), text: 'Only nonstop ones' });
         expect(steer.steered).toBe(true);
         expect(turns[1]).toMatchObject({ threadId: run.threadId, source: 'dispatch', metadata: { personalRunId: run.id } });
-        expect(turns[1].text).toMatch(/^\[From the user's main conversation, about the job you are on\./);
+        expect(turns[1].text).toMatch(
+            /^<system-reminder>\nFrom the user's main conversation, about the job you are on\.[^]*<\/system-reminder>\n\nOnly nonstop ones$/
+        );
         expect(turns[1].text).toContain('Only nonstop ones');
         setGenerating([]);
         agent.onThreadEvent('generation_completed', { threadId: run.threadId!, source: 'dispatch', assistantMessageId: 'a1' });
@@ -575,7 +622,9 @@ describe('PersonalAgent', () => {
         expect(again.run.completedAt).toBeUndefined();
         expect(again.run.summary).toBeUndefined();
         expect(turns[2].threadId).toBe(run.threadId);
-        expect(turns[2].text).toMatch(/^Now check hotels too\n\n\[Sent from the user's main conversation about this job\./);
+        expect(turns[2].text).toMatch(
+            /^Now check hotels too\n\n<system-reminder>\nSent from the user's main conversation about this job\.[^]*<\/system-reminder>$/
+        );
         agent.onThreadEvent('generation_completed', { threadId: run.threadId!, source: 'dispatch', assistantMessageId: 'a2' });
         expect(agent.getRun(run.id)?.status).toBe('done');
         expect(posted).toHaveLength(2);

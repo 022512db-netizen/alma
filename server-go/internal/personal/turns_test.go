@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -57,7 +58,9 @@ func TestDispatchProgressAndReport(t *testing.T) {
 		t.Fatal(code, body)
 	}
 	waitFor(t, h, func() bool { return len(h.turns) == 1 })
-	if !strings.HasPrefix(h.turns[0], "bg1|p:m|dispatch|Write the weekly report\n\n[Dispatched from the user's main conversation.") {
+	// What Alma adds to the task is a system note, not words in the user bubble (X: Xezn_w).
+	if !strings.HasPrefix(h.turns[0], "bg1|p:m|dispatch|Write the weekly report\n\n<system-reminder>\nDispatched from the user's main conversation.") ||
+		!strings.Contains(h.turns[0], "never for routine steps.\n</system-reminder>|") {
 		t.Fatal(h.turns[0])
 	}
 	if code, body := serve(t, s, "POST", "/api/personal/progress", `{"text":"x"}`); code != 400 || body != `{"error":"threadId is required (run this inside a background run)"}` {
@@ -299,7 +302,7 @@ func TestSendSteersThenPicksUpAgain(t *testing.T) {
 		t.Fatal(code, body)
 	}
 	waitFor(t, h, func() bool { return len(h.turns) == 2 })
-	if !strings.HasPrefix(h.turns[1], "bg1|p:m|dispatch|[From the user's main conversation, about the job you are on.") || !strings.Contains(h.turns[1], "Only nonstop ones|{\"personalRunId\":\""+id+"\"}") {
+	if !strings.HasPrefix(h.turns[1], "bg1|p:m|dispatch|<system-reminder>\nFrom the user's main conversation, about the job you are on. Take it into account and carry on.\n</system-reminder>\n\nOnly nonstop ones|{\"personalRunId\":\""+id+"\"}") {
 		t.Fatal(h.turns[1])
 	}
 	if len(a.ListRuns(50, "")) != 2 {
@@ -316,7 +319,7 @@ func TestSendSteersThenPicksUpAgain(t *testing.T) {
 		t.Fatal(code, body)
 	}
 	waitFor(t, h, func() bool { return len(h.turns) == 3 })
-	if !strings.HasPrefix(h.turns[2], "bg1|p:m|dispatch|Now check hotels too\n\n[Sent from the user's main conversation about this job.") {
+	if !strings.HasPrefix(h.turns[2], "bg1|p:m|dispatch|Now check hotels too\n\n<system-reminder>\nSent from the user's main conversation about this job. Do what it asks, building on the work above; your conclusion is posted back to them.\n</system-reminder>|") {
 		t.Fatal(h.turns[2])
 	}
 	a.ThreadEvent(ctx, "generation_completed", obj("threadId", "bg1", "assistantMessageId", "m2"))
@@ -425,7 +428,7 @@ func TestHerdrStoppedKeepsOneThreadPerFollow(t *testing.T) {
 		t.Fatalf("second: %v", jsonx.MarshalString(second))
 	}
 	waitFor(t, h, func() bool { return len(h.turns) == 2 })
-	if !strings.HasPrefix(h.turns[1], "bg1|p:m|dispatch|stop two|") {
+	if !strings.HasPrefix(h.turns[1], "bg1|p:m|dispatch|<system-reminder>\nstop two\n</system-reminder>|") {
 		t.Fatalf("turn: %q", h.turns[1])
 	}
 	other := w
@@ -437,5 +440,24 @@ func TestHerdrStoppedKeepsOneThreadPerFollow(t *testing.T) {
 	later.StartedAt = float64(fixedNow.Add(time.Minute).UnixMilli())
 	if r := a.HerdrStopped(ctx, "stop", later, ""); r == nil || sv(r, "threadId") == "bg1" {
 		t.Fatalf("later follow: %v", jsonx.MarshalString(r))
+	}
+}
+
+// A message sent while the main conversation is busy runs as its own job;
+// only the user's words show as words in its thread (X: Xezn_w).
+func TestDispatchWhileBusyWrapsItsNote(t *testing.T) {
+	a, h, _ := newTurnAgent(t, `{"settings":{"threadId":"main"}}`)
+	ctx := context.Background()
+	if r := a.DispatchWhileBusy(ctx, "main", "查一下明天的天气", "/tmp/snap/main-9.md", ""); r == nil {
+		t.Fatal("no run")
+	}
+	waitFor(t, h, func() bool { return len(h.turns) == 1 })
+	turn := h.turns[0]
+	if !strings.HasPrefix(turn, "bg1|p:m|dispatch|查一下明天的天气\n\n<system-reminder>\nThe user sent this in the main conversation") || !strings.Contains(turn, "/tmp/snap/main-9.md") {
+		t.Fatalf("turn: %q", turn)
+	}
+	text := strings.SplitN(turn, "|", 4)[3]
+	if got := strings.TrimSpace(regexp.MustCompile(`(?s)<system-reminder>.*?</system-reminder>`).ReplaceAllString(text[:strings.LastIndex(text, "|")], "")); got != "查一下明天的天气" {
+		t.Fatalf("words left outside the notes: %q", got)
 	}
 }

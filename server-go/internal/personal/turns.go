@@ -773,15 +773,16 @@ func (a *Agent) dispatchLocked(ctx context.Context, in DispatchInput) (*jsonx.Ob
 	a.save()
 	text := task
 	if !in.FollowUp {
-		lines := []string{task}
+		// The task shows as the user's words; what Alma adds to it is a system note.
+		var note []string
 		if f := sv(run, "contextFile"); f != "" {
-			lines = append(lines, "", ConversationFileNote(f, "The conversation this was dispatched from"))
+			note = append(note, ConversationFileNote(f, "The conversation this was dispatched from"), "")
 		}
-		lines = append(lines, "",
-			"[Dispatched from the user's main conversation. Work on your own until it is done; nobody is watching this thread.",
+		note = append(note,
+			"Dispatched from the user's main conversation. Work on your own until it is done; nobody is watching this thread.",
 			DoneMeans+" Don't stop at a plan, a branch or an open PR when finishing is yours to do. Coding you hand to a herdr chat (`alma herdr new`/`send`) is followed by the main conversation until it is done; say in your conclusion which chat has it.",
-			"Only if it runs long and you reach a real milestone the user would want to hear about (found the options, hit a blocker), run `alma personal progress \"<one short line>\"`: it is texted to the user as is, so write it to them, in their language, the way a friend would. At most once or twice; never for routine steps.]")
-		text = strings.Join(lines, "\n")
+			"Only if it runs long and you reach a real milestone the user would want to hear about (found the options, hit a blocker), run `alma personal progress \"<one short line>\"`: it is texted to the user as is, so write it to them, in their language, the way a friend would. At most once or twice; never for routine steps.")
+		text = strings.Join([]string{task, "", SystemReminder(note...)}, "\n")
 	}
 	if !in.Busy {
 		a.turns.lastDispatchAt = a.now()
@@ -817,10 +818,11 @@ func (a *Agent) DispatchWhileBusy(ctx context.Context, threadID, text, contextFi
 	if main == "" || threadID != main || ask == "" {
 		return nil
 	}
-	lines := []string{ask, "", "[The user sent this in the main conversation while you were busy with something else there, so it runs here on its own. Treat it as the user's request and answer it fully; your conclusion is posted back to them.]"}
+	note := []string{"The user sent this in the main conversation while you were busy with something else there, so it runs here on its own. Treat it as the user's request and answer it fully; your conclusion is posted back to them."}
 	if contextFile != "" {
-		lines = append(lines, "", ConversationFileNote(contextFile, "The main conversation so far"))
+		note = append(note, "", ConversationFileNote(contextFile, "The main conversation so far"))
 	}
+	lines := []string{ask, "", SystemReminder(note...)}
 	title := ConclusionOf(ask, 60)
 	if title == "" {
 		title = ask
@@ -907,9 +909,9 @@ func (a *Agent) Send(ctx context.Context, in SendInput) (run *jsonx.Object, stee
 	}
 	var turn string
 	if steered {
-		turn = "[From the user's main conversation, about the job you are on. Take it into account and carry on.]\n\n" + text
+		turn = SystemReminder("From the user's main conversation, about the job you are on. Take it into account and carry on.") + "\n\n" + text
 	} else {
-		turn = text + "\n\n[Sent from the user's main conversation about this job. Do what it asks, building on the work above; your conclusion is posted back to them.]"
+		turn = text + "\n\n" + SystemReminder("Sent from the user's main conversation about this job. Do what it asks, building on the work above; your conclusion is posted back to them.")
 	}
 	source := sv(r, "source")
 	if source == "" {
@@ -1027,7 +1029,8 @@ func (a *Agent) HerdrStopped(ctx context.Context, brief string, w HerdrWatch, co
 		lines = append(lines, "", ConversationFileNote(contextFile, "The main conversation so far"))
 	}
 	herdr := obj("paneId", w.PaneID, "workspaceId?", w.WorkspaceID)
-	task := strings.Join(lines, "\n")
+	// All of it is Alma's own brief: the thread shows it as a system note.
+	task := SystemReminder(lines...)
 	var run *jsonx.Object
 	var err error
 	// Every stop of one follow is looked at in one thread (Discord: lioders).
