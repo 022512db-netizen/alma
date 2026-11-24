@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/plugins"
+	"github.com/yetone/alma/server-go/internal/pluginspath"
 	"github.com/yetone/alma/server-go/internal/settings"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
@@ -52,24 +54,29 @@ func (e *enteredSends) note(threadID string, frame []byte, entered bool) {
 	}
 	var f struct {
 		Data struct {
-			Model  string          `json:"model"`
-			Effort json.RawMessage `json:"reasoningEffort"`
+			Model      string          `json:"model"`
+			Effort     json.RawMessage `json:"reasoningEffort"`
+			Tools      json.RawMessage `json:"tools"`
+			EnabledMCP json.RawMessage `json:"enabledMCPServerIds"`
 		} `json:"data"`
 	}
 	if json.Unmarshal(frame, &f) != nil {
 		delete(e.m, threadID)
 		return
 	}
-	var effort any
-	if len(f.Data.Effort) > 0 {
-		if v, err := jsonx.Parse(f.Data.Effort); err == nil {
-			effort = v
+	raw := func(b json.RawMessage) any {
+		if len(b) > 0 {
+			if v, err := jsonx.Parse(b); err == nil {
+				return v
+			}
 		}
+		return nil
 	}
 	if e.m == nil {
 		e.m = map[string]enteredSend{}
 	}
-	e.m[threadID] = enteredSend{send: turnprep.EnteredSend{Model: f.Data.Model, Effort: effort}, at: time.Now()}
+	e.m[threadID] = enteredSend{send: turnprep.EnteredSend{Model: f.Data.Model, Effort: raw(f.Data.Effort), ToolKeys: raw(f.Data.Tools),
+		EnabledMCP: raw(f.Data.EnabledMCP)}, at: time.Now()}
 }
 
 // take is the thread's entered send, read once: the send's first
@@ -165,6 +172,69 @@ func (s *Server) turnPromptBodies(threadID string, in *jsonx.Object) {
 	if o := turnprep.CompareBody(threadID, "skills", sk, in.Val("skills")); o.Agrees {
 		in.Set("skills", sk.Value)
 	}
+	// Group 3: the turn_tools sections' inputs, for the frame that follows.
+	if id, _ := in.Val("prepareId").(string); id != "" && turnprep.BodyToolsInGo() {
+		tf, why := s.turnToolsFrameInputs(ctx, db, threadID, e, res)
+		s.prepReqs.Update(id, func(q *turnprep.Request) { q.ToolsFrame, q.ToolsFrameWhy = tf, why })
+	}
+}
+
+// turnToolsFrameInputs (group 3) reads what the turn_tools sections take
+// from the send, the thread, the settings and the messages; the MCP seq,
+// the plugin tools and the answers are read when the frame comes.
+func (s *Server) turnToolsFrameInputs(ctx context.Context, db *sql.DB, threadID string, e turnprep.EnteredSend,
+	res *threadshttp.TurnMessagesResult) (*turnprep.ToolsFrameInputs, string) {
+	if res == nil {
+		return nil, "no messages read"
+	}
+	if s.Settings == nil {
+		return nil, "no settings service"
+	}
+	_, modelID, ok := turnprep.SplitModel(e.Model)
+	if !ok {
+		return nil, "not a database provider's model"
+	}
+	tf := &turnprep.ToolsFrameInputs{ThreadID: threadID, ToolKeys: e.ToolKeys, EnabledMCP: e.EnabledMCP, HasThread: res.Thread != nil,
+		ForceNoTools: settings.IsImageOnlyModelName(modelID)}
+	if t := res.Thread; t != nil {
+		v := t.Val("skillIds")
+		if r, ok := v.(jsonx.Raw); ok {
+			p, err := jsonx.Parse([]byte(r))
+			if err != nil {
+				return nil, "thread skillIds: bad JSON"
+			}
+			v = p
+		}
+		tf.ThreadSkillIDs = v
+		cron, err := threadshttp.IsCronThread(t)
+		if err != nil {
+			return nil, "cron check: the thread has no title"
+		}
+		tf.Cron = cron
+	}
+	st, err := s.Settings.Stored(ctx)
+	if err != nil {
+		return nil, "settings: " + err.Error()
+	}
+	tf.DefaultSelection = "auto" // parsedSettings?.chat?.defaultSkillSelection ?? 'auto'
+	if st != nil {
+		if chat, ok := jsonx.AsObject(st.Val("chat")); ok && chat.Val("defaultSkillSelection") != nil {
+			tf.DefaultSelection = chat.Val("defaultSkillSelection")
+		}
+	}
+	for _, m := range res.Prompt {
+		tf.Messages = append(tf.Messages, m)
+	}
+	for i := len(res.Prompt) - 1; i >= 0; i-- {
+		if m := res.Prompt[i]; m.Val("role") == "user" {
+			tf.RawUserText = uiMessageText(m)
+			break
+		}
+	}
+	if r, err := toolmodel.Resolve(db, false); err == nil && r != nil {
+		tf.NoToolModel = !jsonx.Truthy(r.Val("model"))
+	}
+	return tf, ""
 }
 
 // turnSkillsBody (group 2) is turnSkillsGoBody(turnSkillsRequest) from
@@ -331,4 +401,55 @@ func (s *Server) turnPromptFacts(ctx context.Context, db *sql.DB, threadID strin
 		}
 	}
 	return crew, headless, ""
+}
+
+// turnToolsBodies (group 3) compares the turn_tools sections Go builds
+// with a tagged frame's and answers each that agrees from Go's (in is
+// changed in place).
+func (s *Server) turnToolsBodies(ctx context.Context, threadID string, in *jsonx.Object) {
+	id, _ := in.Val("prepareId").(string)
+	if id == "" || !turnprep.Enabled() || !turnprep.BodyToolsInGo() {
+		return
+	}
+	var tf *turnprep.ToolsFrameInputs
+	why := "no turn_prompt inputs"
+	s.prepReqs.Peek(id, func(q *turnprep.Request) {
+		if q.ToolsFrame == nil {
+			if q.ToolsFrameWhy != "" {
+				why = q.ToolsFrameWhy
+			}
+			return
+		}
+		c := *q.ToolsFrame
+		c.SkillIDs, c.SkillsWhy, c.RequiredTools = q.SkillIDs, q.SkillsWhy, q.SkillsRequired
+		if q.ToolsAnalysis != nil {
+			a := *q.ToolsAnalysis
+			c.Analysis = &a
+		}
+		tf = &c
+	})
+	if tf == nil {
+		log.Printf("[GoPrepare] thread %s: tools frame not built in Go (%s)", threadID, why)
+		return
+	}
+	// mcpClientManager.goStateSeq(): the state Go last handed Node.
+	tf.MCPSeq = -1
+	if s.MCP != nil {
+		tf.MCPSeq = s.MCP.View().Seq
+	}
+	// Object.keys(getPluginToolsForAISDK()): none when no plugin has tools.
+	if s.DB() == nil {
+		tf.PluginToolsWhy = "no database"
+	} else if dir, ok := pluginspath.Dir(); !ok {
+		tf.PluginToolsWhy = "no plugins directory"
+	} else if set := plugins.ReadSet(ctx, s.DB(), dir); !set.Known || set.Tools {
+		tf.PluginToolsWhy = "a plugin may have tools (Node's)"
+	}
+	bodies := turnprep.ToolsFrameBodies(*tf)
+	for _, k := range []string{"catalog", "keys", "dropSkill", "toolKeys"} {
+		b := bodies[k]
+		if o := turnprep.CompareBody(threadID, "tools-"+k, b, in.Val(k)); o.Agrees {
+			in.Set(k, b.Value)
+		}
+	}
 }

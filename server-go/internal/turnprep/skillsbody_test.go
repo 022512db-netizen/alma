@@ -39,7 +39,7 @@ func TestSkillsBody(t *testing.T) {
 			}
 			continue
 		}
-		if b.Why != "" || b.Value.Val("analysisSkillIds") != nil {
+		if b.Why != "" || obj(b.Value).Val("analysisSkillIds") != nil {
 			t.Errorf("%s: got %s (%s)", s, jsonx.Marshal(b.Value), b.Why)
 		}
 	}
@@ -50,14 +50,14 @@ func TestSkillsBody(t *testing.T) {
 	// With no tool model Node's analysis answers no skills.
 	in = base()
 	in.NoToolModel = true
-	if b := SkillsBody(in); b.Why != "" || string(jsonx.Marshal(b.Value.Val("analysisSkillIds"))) != "[]" {
+	if b := SkillsBody(in); b.Why != "" || string(jsonx.Marshal(obj(b.Value).Val("analysisSkillIds"))) != "[]" {
 		t.Errorf("no tool model: %s (%s)", jsonx.Marshal(b.Value), b.Why)
 	}
 	// The thread's own picks: not auto, no analysis, no presentation.
 	in = base()
 	in.ThreadSkillIDs = []any{"a"}
 	b = SkillsBody(in)
-	if b.Why != "" || b.Value.Val("auto") != false || b.Value.Val("presentation") != false {
+	if b.Why != "" || obj(b.Value).Val("auto") != false || obj(b.Value).Val("presentation") != false {
 		t.Fatalf("explicit picks: %s (%s)", jsonx.Marshal(b.Value), b.Why)
 	}
 	// A cron thread is never auto; a non-string default reads ''.
@@ -65,14 +65,14 @@ func TestSkillsBody(t *testing.T) {
 	in.Cron = true
 	in.DefaultSelection = 3.0
 	b = SkillsBody(in)
-	if b.Why != "" || b.Value.Val("auto") != false || b.Value.Val("defaultSkillSelection") != "" {
+	if b.Why != "" || obj(b.Value).Val("auto") != false || obj(b.Value).Val("defaultSkillSelection") != "" {
 		t.Fatalf("cron: %s (%s)", jsonx.Marshal(b.Value), b.Why)
 	}
 	// An allow-list with none of the offered skills: no analysis to run.
 	in = base()
 	in.Allow = []string{"zzz"}
 	b = SkillsBody(in)
-	if b.Why != "" || string(jsonx.Marshal(b.Value.Val("allow"))) != `["zzz"]` {
+	if b.Why != "" || string(jsonx.Marshal(obj(b.Value).Val("allow"))) != `["zzz"]` {
 		t.Fatalf("allow: %s (%s)", jsonx.Marshal(b.Value), b.Why)
 	}
 	// No typed text under auto: Node may not have reloaded.
@@ -88,3 +88,5 @@ func TestSkillsBody(t *testing.T) {
 		t.Error("AllowList: non-ASCII wants Node")
 	}
 }
+
+func obj(v any) *jsonx.Object { o, _ := jsonx.AsObject(v); return o }

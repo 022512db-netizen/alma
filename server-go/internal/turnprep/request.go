@@ -110,6 +110,13 @@ type Request struct {
 	// SkillsAnalysis is the turn_analyses skills answer (6c(b) group 2:
 	// the skills body's analysisSkillIds).
 	SkillsAnalysis *SkillsAnalysis
+	// Group 3: the turn_analyses tools answer, the turn_tools sections'
+	// inputs read at turn_prompt (ToolsFrame, or ToolsFrameWhy), and the
+	// skills answer's requiredTools.
+	ToolsAnalysis  *ToolsAnalysis
+	ToolsFrame     *ToolsFrameInputs
+	ToolsFrameWhy  string
+	SkillsRequired []string
 
 	at time.Time
 }

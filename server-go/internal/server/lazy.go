@@ -181,6 +181,13 @@ func (s *Server) lazyBoot(ctx context.Context) {
 		return
 	}
 	log.Printf("[GoLazy] Node not started: serving in Go alone")
+	// 6c(b) group 3: Node's startup runs mcpClientManager.initialize()
+	// (goCall initialize); with no Node, Go starts its MCP servers itself,
+	// so a woken Node's initialize finds them up and has no state to be
+	// handed (its answer carries the state).
+	if s.MCP != nil && os.Getenv("ALMA_NODE_GEN_MCP_BOOT") != "1" {
+		go s.MCP.Initialize(context.WithoutCancel(ctx))
+	}
 }
 
 // lazyBootNeed names what this launch needs Node for at once ("" none).

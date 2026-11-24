@@ -18605,6 +18605,32 @@ the goldens are byte-identical in go, go-proxy and claim).
       failed; reverted.
     - Next: group 3 (the turn_tools frame: plugin tools and MCPState),
       then the borrowed nowMs, activityRecorder and ephemeralContext.
+  - (b) group 3 done (code `turnprep/toolsbody.go`, `server/turnbody.go`
+    turnToolsFrameInputs and turnToolsBodies, `server/lazy.go`; kills
+    `ALMA_NODE_GEN_BODY_TOOLS=1` and `ALMA_NODE_GEN_MCP_BOOT=1`).
+    - The turn_tools frame's catalog, keys, dropSkill and toolKeys
+      sections are built in Go (a mirror of goTurnToolsFrame in
+      turn-tool-keys.ts), compared as `tools-<section>` bodies and
+      adopted when they agree. The tools analysis comes from Go's
+      turn_analyses tools answer; with no tool model the keys use
+      AUTO_TOOL_FALLBACK, as Node does. mcpSeq is Go's MCP view seq. The
+      guide stays Node's (it reads nowMs). `Body.Value` is now `any`.
+    - Lazy boot: Go starts its MCP manager when Node is not started, so
+      the MCPState need is gone (publish is a no-op while Node is idle).
+    - Runs (wide set): go x3, kill, OWNER and claim all 100/100, and
+      go-proxy 99 plus 1 skip. Each had 0 DISAGREES, 0 VanishGuard and
+      0 head mismatch. go1 to go3 and claim had 1445 to 1452 body
+      agreements, 436 to 438 of them tools sections, and 0 mismatches
+      (skills 201 to 202, env 1). Node goldens recorded twice were
+      identical and unchanged; gold 1 hit the known TestCtWorkspaceWsG9b
+      flood timeout, gold 2 passed. Lazy with ALMA_GO_TURN_BEGIN=1:
+      green, 1 wake (generate_response), and no MCPState need. vet (also
+      -tags contract) and -race on turnprep, mcpclient, skills and
+      server: clean. vitest go-prepare and the ledger: 56 passed.
+    - Sabotage: catalog mcpSeq+1. 2 tools-catalog mismatches in
+      TestCtEntry; the test itself passes because a mismatch keeps
+      Node's value, so the mismatch count is the gate. Reverted.
+    - Next: the borrowed nowMs, activityRecorder and ephemeralContext.
   - (c) finalizeTurn, settle and the retry shell in Go.
   - (d) The native blocks (bash, ptc, task setup, remote), decided one by
     one: see the bash note in part 5.

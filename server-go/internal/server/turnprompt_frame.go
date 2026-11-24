@@ -153,7 +153,8 @@ func (s *Server) turnPromptHead(threadID string, in, out *jsonx.Object) {
 	}
 	natSkills, natSkillsWhy := s.turnNativeSkills(threadID, in.Val("skills"), ids, skillsWhy)
 	s.prepReqs.Update(id, func(q *turnprep.Request) {
-		q.SkillIDs, q.SkillsWhy, q.SkillName = ids, skillsWhy, name // G7 step 4.2c
+		q.SkillIDs, q.SkillsWhy, q.SkillName = ids, skillsWhy, name   // G7 step 4.2c
+		q.SkillsRequired = turnprep.SkillsRequired(out.Val("skills")) // group 3
 		if q.Native != nil {
 			q.Native.Skills, q.Native.SkillsWhy = natSkills, natSkillsWhy // G7 part 4
 		}
@@ -657,6 +658,8 @@ func (s *Server) turnAnalysesDone(id, threadID string, out *jsonx.Object) {
 		q.MemoryContext, q.MemoryContextOK = mc, mcOK // G7 step 4.2g
 		// 6c(b) group 2: the skills body's analysisSkillIds.
 		q.SkillsAnalysis = &turnprep.SkillsAnalysis{Asked: out.Has("skills"), Answer: out.Val("skills")}
+		// Group 3: the turn_tools keys body's analysisTools.
+		q.ToolsAnalysis = &turnprep.ToolsAnalysis{Asked: out.Has("tools"), Answer: out.Val("tools")}
 	})
 }
 

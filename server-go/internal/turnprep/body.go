@@ -45,6 +45,10 @@ func BodySkillsInGo() bool {
 type EnteredSend struct {
 	Model  string
 	Effort any // data.reasoningEffort as the frame had it (nil: none)
+	// ToolKeys and EnabledMCP are data.tools and data.enabledMCPServerIds
+	// (nil: absent; group 3's turn_tools sections).
+	ToolKeys   any
+	EnabledMCP any
 }
 
 // SplitModel is parseModelString for a database provider's model string
@@ -96,7 +100,7 @@ type BodyInputs struct {
 // frame has no such section (the section's route is off, or the send has
 // nothing for it).
 type Body struct {
-	Value  *jsonx.Object
+	Value  any // a section's JSON value (an object, a list, true)
 	Absent bool
 	Why    string
 }

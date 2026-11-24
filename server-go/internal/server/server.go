@@ -1403,6 +1403,7 @@ func New(cfg Config) *Server {
 		promptBody := threads.TurnPromptEnabled()
 		s.Threads.Tools = func(ctx context.Context, threadID string, in *jsonx.Object) *jsonx.Object {
 			s.openDB()
+			s.turnToolsBodies(ctx, threadID, in) // 6c(b) group 3
 			out := s.turnTools.Frame(ctx, threadID, in)
 			if promptBody { // request build R7b3: the guide rides in turn_tools
 				s.turnToolsGuide(ctx, in, out)
