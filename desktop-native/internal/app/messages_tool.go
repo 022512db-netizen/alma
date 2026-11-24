@@ -43,12 +43,13 @@ func (a *App) msgToolDetail(c *ui.Context, p *theme.Palette, pt *api.Part) {
 	}
 	defer a.msgToolDetailAfter(c, p, pt)
 	name := msgToolName(pt)
+	diff := (name == "Edit" || name == "Write") && msgDiffShaped(msgInput(pt))
 	switch {
 	case name == "Bash":
 		a.msgBashBare(c, p, pt)
-	case (name == "Edit" || name == "Write") && pt.ErrorText == "":
+	case diff && pt.ErrorText == "":
 		a.msgDiffBare(c, p, pt, name)
-	case name == "Edit" || name == "Write":
+	case diff:
 		a.msgDiffBare(c, p, pt, name)
 		a.msgResult(c, p, pt)
 	default:
@@ -56,6 +57,24 @@ func (a *App) msgToolDetail(c *ui.Context, p *theme.Palette, pt *api.Part) {
 		a.msgResult(c, p, pt)
 	}
 	a.msgApprovalBlock(c, p, pt)
+}
+
+// msgDiffShaped reports whether an Edit or Write input is the text-replace
+// kind a diff can show (tool.tsx isEditToolInput / isWriteToolInput). The
+// hashline Edit ({path, edits: [{op, pos, lines}]}, Settings → Chat →
+// Hashline edit mode) names lines by tag and carries no old text: as a
+// diff it drew nothing, and its row, open from the start, seemed not to
+// answer a click. Like Electron, it shows its arguments and result.
+// A call still streaming in has no keys yet and stays a diff.
+func msgDiffShaped(in map[string]any) bool {
+	for _, k := range []string{"file_path", "old_string", "new_string", "content"} {
+		if _, ok := in[k]; ok {
+			return true
+		}
+	}
+	_, edits := in["edits"]
+	_, path := in["path"]
+	return !edits && !path
 }
 
 // msgBashBare is BashToolContent bare: `$ command`, then the output under

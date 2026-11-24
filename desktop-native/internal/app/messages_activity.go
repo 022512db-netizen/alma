@@ -311,6 +311,8 @@ func msgRowHeld(pt *api.Part, held bool) msgRowLabel {
 	file := ""
 	if s, ok := in["file_path"].(string); ok {
 		file = msgShortenPath(s)
+	} else if s, ok := in["path"].(string); ok && name == "Edit" {
+		file = msgShortenPath(s) // the hashline Edit's {path, edits}
 	}
 	orDots := func(s string) string {
 		if s == "" {
