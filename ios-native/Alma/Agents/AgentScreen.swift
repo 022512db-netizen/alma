@@ -898,6 +898,9 @@ final class AgentScreenFeed {
     /// The read came back with all the lines asked for: there may be more.
     @ObservationIgnored private var historyFull = false
     @ObservationIgnored private var loadingHistory = false
+    /// Bumped by `dropHistory`: a read that set out before it is stale (the
+    /// reader is back at the live screen) and must not cover it.
+    @ObservationIgnored private var historyEpoch = 0
 
     static let historyFirst = 500
     static let historyMax = 20000
@@ -920,6 +923,7 @@ final class AgentScreenFeed {
         }
         loadingHistory = true
         defer { loadingHistory = false }
+        let epoch = historyEpoch
         let shown = lineCount
         func read(_ format: String) async -> String? {
             let res = try? await agents.rpc("pane.read", ["pane_id": .string(paneID), "source": "recent", "format": .string(format), "lines": .number(Double(lines))])
@@ -931,6 +935,12 @@ final class AgentScreenFeed {
             guard let plain = await read("text") else { return }
             t = plain
         }
+        // Back at the bottom (or a command sent) while the read was out:
+        // the live screen stays (Discord: Ian — a screen opened at its top
+        // read its history, the scroll to the end landed first, and the
+        // history then covered the live screen: nothing typed showed until
+        // the screen was opened again).
+        guard epoch == historyEpoch else { return }
         let n = t.components(separatedBy: "\n").count
         guard n > shown else { return }
         if let had = history, t.count <= had.count { historyFull = false; return }
@@ -941,6 +951,7 @@ final class AgentScreenFeed {
 
     /// Back at the bottom: the live screen again.
     func dropHistory() {
+        historyEpoch += 1
         history = nil
         historyLines = 0
         historyFull = false
@@ -1303,6 +1314,8 @@ struct AgentScreenView: View {
     }
 
     private func send() {
+        // What was sent is answered on the live screen.
+        feed.dropHistory()
         let typed = line
         let already = mirrored
         mirrored = ""
@@ -1454,27 +1467,45 @@ private struct HistoryOnTop: ViewModifier {
     let agents: AgentsModel
     let paneID: String
     @State private var away = false
+    /// The reader has dragged the screen: only their own scroll to the top
+    /// reads history, not a layout that starts there (the screen filling
+    /// in, the keyboard coming up over a full screen).
+    @State private var dragged = false
+    @State private var edge = Edge.fits
 
     private enum Edge: Equatable { case top, middle, bottom, fits }
 
+    private func readHistory() {
+        away = true
+        Task { await feed.loadHistory(agents, paneID: paneID) }
+    }
+
     func body(content: Content) -> some View {
         if #available(iOS 18, *) {
-            content.onScrollGeometryChange(for: Edge.self) { g in
+            content.onScrollPhaseChange { _, phase in
+                guard phase == .interacting else { return }
+                dragged = true
+                // Already at the top when the drag began: no edge change
+                // would come to read.
+                if edge == .top { readHistory() }
+            }
+            .onScrollGeometryChange(for: Edge.self) { g in
                 let y = g.contentOffset.y + g.contentInsets.top
                 let visible = g.containerSize.height - g.contentInsets.top - g.contentInsets.bottom
                 if g.contentSize.height <= visible + 1 { return .fits }
                 if y <= 1 { return .top }
                 if y + visible >= g.contentSize.height - 4 { return .bottom }
                 return .middle
-            } action: { _, edge in
-                switch edge {
+            } action: { _, now in
+                edge = now
+                switch now {
                 case .top:
-                    away = true
-                    Task { await feed.loadHistory(agents, paneID: paneID) }
+                    if dragged { readHistory() }
                 case .middle:
                     away = true
                 case .bottom:
-                    if away, feed.history != nil { feed.dropHistory() }
+                    // Also a read still out: it lands on the live screen no more.
+                    if away { feed.dropHistory() }
                     away = false
                 case .fits:
                     break
