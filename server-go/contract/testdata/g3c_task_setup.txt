@@ -4,7 +4,7 @@
   stream_options={"include_usage":true}
   tool_choice="auto"
   messages roles=system,user
-  system len=15125 sha=190297f325f4
+  system len=15685 sha=8e32c82bcf8d
   | You are a general-purpose agent for researching complex questions, searching for code, and executing multi-step tasks.
   | Your goal is to complete the task autonomously and return a clear, concise result.
   | Focus on gathering the information needed and providing a helpful response.
@@ -62,6 +62,7 @@
   | - "daily-report": Generate a rich, LittleBird-style work journal for a specific day, grouped by project/theme with PR links, @mentions, versions, and decisions — NOT a minute-by-minute timeline. Use this whenever the user asks about their day, yesterday, last Friday, this week, or similar. Triggers: '我今天都干啥了', '昨天我做了什么', 'what did I do today', 'recap my day', 'summarize yesterday', '打工日记', '日报', 'work journal', 'daily recap'.
   | - "discord": Interact with Discord: send messages, photos, files to any channel. Manage Discord bot integration with Alma.
   | - "file-manager": Find, organize, and manage files on the user's computer. Search by name, type, size, or date. Move, rename, compress, and clean up files.
+  | - "google-drive": Browse, search and read the user's Google Drive — My Drive, Shared with me and shared drives — through the Google account signed in to Alma's browser; no OAuth setup, no rclone. Lists folders, searches file names and the text inside documents/PDFs, downloads files or exports Docs/Sheets/Slides (md, pdf, docx, xlsx, csv, pptx) to a local path, and tracks what changed since last time for incremental sync. Use whenever the user mentions Google Drive, 云端硬盘, a drive.google.com / docs.google.com link, or files they keep in Drive.
   | - "image-gen": Generate and edit images using AI. Use when users ask to: create/draw/generate images, edit/modify photos, change backgrounds, add elements to images, create avatars, make logos, etc. Covers requests like 'draw a cat', 'change the background to blue', 'generate a logo'. NOT for selfies — use the selfie skill for 'send a selfie', 'send me a selfie', 'take a selfie'. NOT for SVG or other code-drawn graphics (vector icons, diagrams, charts, ASCII art) — write the SVG or code directly instead.
   | - "memory-management": Search and manage Alma's memory and conversation history. Use when the user asks about past conversations, personal facts, preferences, or anything that requires recalling information ("do you know my...", "we talked about before...", "do you remember...", "help me find what we said about..."). Also used to store new memories and search through archived chat threads.
   | - "music-gen": Generate original songs with lyrics and vocals. Use when users ask to sing, create a song, make music, compose, or generate audio. Supports style prompts, custom lyrics, duration control, and instrumental mode.
@@ -116,9 +117,10 @@
 == general inherited
   model="mock-custom"
   stream=true
+  stream_options={"include_usage":true}
   tool_choice="auto"
   messages roles=system,user
-  system len=15125 sha=190297f325f4
+  system len=15685 sha=8e32c82bcf8d
   tool Bash sha=e9e8919b984d
   tool Glob sha=ce7c7ccc1a25
   tool Grep sha=dbdd3582c687
@@ -134,9 +136,10 @@
 == explore inherited
   model="mock-custom"
   stream=true
+  stream_options={"include_usage":true}
   tool_choice="auto"
   messages roles=system,user
-  system len=15110 sha=6797cfeaaac4
+  system len=15670 sha=810013eea155
   tool Bash sha=e9e8919b984d
   tool Glob sha=ce7c7ccc1a25
   tool Grep sha=dbdd3582c687
@@ -152,9 +155,10 @@
 == coder inherited
   model="mock-custom"
   stream=true
+  stream_options={"include_usage":true}
   tool_choice="auto"
   messages roles=system,user
-  system len=18521 sha=a0985b196eff
+  system len=19081 sha=15a5e6562f0f
   tool Bash sha=e9e8919b984d
   tool Glob sha=ce7c7ccc1a25
   tool Grep sha=dbdd3582c687
@@ -173,7 +177,7 @@
   stream_options={"include_usage":true}
   tool_choice="auto"
   messages roles=system,user
-  system len=18521 sha=a0985b196eff
+  system len=19081 sha=15a5e6562f0f
   tool Bash sha=e9e8919b984d
   tool Glob sha=ce7c7ccc1a25
   tool Grep sha=dbdd3582c687
@@ -190,9 +194,10 @@
 == bg inherited
   model="mock-custom"
   stream=true
+  stream_options={"include_usage":true}
   tool_choice="auto"
   messages roles=system,user
-  system len=15125 sha=190297f325f4
+  system len=15685 sha=8e32c82bcf8d
   tool Bash sha=e9e8919b984d
   tool Glob sha=ce7c7ccc1a25
   tool Grep sha=dbdd3582c687

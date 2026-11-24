@@ -4,8 +4,8 @@ anthropic 2 replay: [{"content":"\u003ctext\u003e","role":"assistant"}]
 openai 1: {"include":["reasoning.encrypted_content"],"input":<input>,"model":"mock-openai","prompt_cache_key":"<thread>","reasoning":{"effort":"medium","summary":"auto"},"store":false,"stream":true,"tool_choice":"auto","tools":<tools>}
 openai 2: {"include":["reasoning.encrypted_content"],"input":<input>,"model":"mock-openai","prompt_cache_key":"<thread>","reasoning":{"effort":"medium","summary":"auto"},"store":false,"stream":true,"tool_choice":"auto","tools":<tools>}
 openai 2 replay: [{"content":"\u003ctext\u003e","role":"assistant"}]
-custom chat 1: {"messages":<messages>,"model":"mock-custom","reasoning_effort":"medium","stream":true,"tool_choice":"auto","tools":<tools>}
-custom chat 2: {"messages":<messages>,"model":"mock-custom","reasoning_effort":"medium","stream":true,"tool_choice":"auto","tools":<tools>}
+custom chat 1: {"messages":<messages>,"model":"mock-custom","reasoning_effort":"medium","stream":true,"stream_options":{"include_usage":true},"tool_choice":"auto","tools":<tools>}
+custom chat 2: {"messages":<messages>,"model":"mock-custom","reasoning_effort":"medium","stream":true,"stream_options":{"include_usage":true},"tool_choice":"auto","tools":<tools>}
 custom chat 2 replay: [{"content":"\u003ctext\u003e","role":"assistant"}]
 custom responses 1: {"include":["reasoning.encrypted_content"],"input":<input>,"model":"mock-custom","prompt_cache_key":"<thread>","reasoning":{"effort":"medium","summary":"detailed"},"store":false,"stream":true,"tool_choice":"auto","tools":<tools>}
 custom responses 2: {"include":["reasoning.encrypted_content"],"input":<input>,"model":"mock-custom","prompt_cache_key":"<thread>","reasoning":{"effort":"medium","summary":"detailed"},"store":false,"stream":true,"tool_choice":"auto","tools":<tools>}

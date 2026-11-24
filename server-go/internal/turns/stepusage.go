@@ -2,6 +2,7 @@ package turns
 
 import (
 	"math"
+	"strings"
 
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/ai/jsjson"
@@ -28,4 +29,13 @@ func stepContextUsage(threadID string, u ai.Usage, window *float64) (any, bool) 
 	total := computeTotalContextTokens(float64(*u.InputTokens), float64(out), float64(cache))
 	percent := math.Round(total / *window * 100 * 10) / 10
 	return jsjson.Obj("threadId", threadID, "usagePercent", percent, "totalTokens", total, "contextWindow", *window), true
+}
+
+// emptyStep: a step that answered nothing (no text, reasoning, tool call or
+// file). The turn retries it or gives up on it, and the reply is never
+// saved, so its usage is not the thread's context: the gauge keeps what it
+// had, as Node's (which has no per-step gauge) does then.
+func emptyStep(s *ai.StepResult) bool {
+	return strings.TrimSpace(s.Text()) == "" && strings.TrimSpace(s.ReasoningText()) == "" &&
+		len(s.ToolCalls()) == 0 && len(s.Files()) == 0
 }

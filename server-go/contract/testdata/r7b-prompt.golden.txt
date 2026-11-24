@@ -1,10 +1,10 @@
 turn1 telegram groups in the request no
-turn1 segment 107061ef32e2ae01 length 10957
+turn1 segment 3995eb4bf02d916c length 10973
   <available_skills> +396
   </available_skills> +1751
-  <project_card +2505
-  </project_card> +3338
-  <referenced_objects> +3355
+  <project_card +2521
+  </project_card> +3354
+  <referenced_objects> +3371
   | 
   | TOOL DISCOVERY - You have access to a ToolSearch tool that can discover available tools (built-in, MCP, and plugin-registered tools) using semantic search. Use ToolSearch when the user asks about tools, available actions, plugin tools, tool IDs, or when you need to discover what tools exist. Use Skill when the user asks to search/install/use a skill or when a skill directly covers the task.
   | 
@@ -18,7 +18,7 @@ turn1 segment 107061ef32e2ae01 length 10957
   | 
   | <other_skills>
   | Also installed and enabled, not picked for this message (names only): if the request clearly needs one of these, load it with the Skill tool by name.
-  | "alchemy", "artifact-sidebar", "browser", "computer-use", "daily-report", "discord", "file-manager", "memory-management", "music-gen", "music-listener", "notebook", "personal-agent", "plan-mode", "plan-weave", "poppy", "presentations", "reactions", "scheduler", "screenshot", "self-management", "self-reflection", "selfie", "send-file", "skill-hub", "skill-search", "system-info", "tasks", "team", "telegram", "thread-management", "todo", "travel", "twitter-cli", "twitter-media", "video-reader", "voice", "web-fetch", "web-search", "xiaohongshu-cli"
+  | "alchemy", "artifact-sidebar", "browser", "computer-use", "daily-report", "discord", "file-manager", "google-drive", "memory-management", "music-gen", "music-listener", "notebook", "personal-agent", "plan-mode", "plan-weave", "poppy", "presentations", "reactions", "scheduler", "screenshot", "self-management", "self-reflection", "selfie", "send-file", "skill-hub", "skill-search", "system-info", "tasks", "team", "telegram", "thread-management", "todo", "travel", "twitter-cli", "twitter-media", "video-reader", "voice", "web-fetch", "web-search", "xiaohongshu-cli"
   | </other_skills>
   | 
   | <project_card project="<wname>" uri="alma://project/<workspace>">
@@ -61,12 +61,12 @@ turn1 segment 107061ef32e2ae01 length 10957
   |   Seed reply
   | </referenced_objects>
 turn2 telegram groups in the request yes
-turn2 segment cca71a750af4cb84 length 23017
+turn2 segment 068907898596e0fd length 23033
   <available_skills> +396
   </available_skills> +1751
-  <project_card +14520
-  </project_card> +15353
-  <referenced_objects> +15370
+  <project_card +14536
+  </project_card> +15369
+  <referenced_objects> +15386
   | 
   | TOOL DISCOVERY - You have access to a ToolSearch tool that can discover available tools (built-in, MCP, and plugin-registered tools) using semantic search. Use ToolSearch when the user asks about tools, available actions, plugin tools, tool IDs, or when you need to discover what tools exist. Use Skill when the user asks to search/install/use a skill or when a skill directly covers the task.
   | 
@@ -80,7 +80,7 @@ turn2 segment cca71a750af4cb84 length 23017
   | 
   | <other_skills>
   | Also installed and enabled, not picked for this message (names only): if the request clearly needs one of these, load it with the Skill tool by name.
-  | "alchemy", "artifact-sidebar", "browser", "computer-use", "daily-report", "discord", "file-manager", "memory-management", "music-gen", "music-listener", "notebook", "personal-agent", "plan-mode", "plan-weave", "poppy", "presentations", "reactions", "scheduler", "screenshot", "self-management", "self-reflection", "selfie", "send-file", "skill-hub", "skill-search", "system-info", "tasks", "team", "telegram", "thread-management", "todo", "travel", "twitter-cli", "twitter-media", "video-reader", "voice", "web-fetch", "web-search", "xiaohongshu-cli"
+  | "alchemy", "artifact-sidebar", "browser", "computer-use", "daily-report", "discord", "file-manager", "google-drive", "memory-management", "music-gen", "music-listener", "notebook", "personal-agent", "plan-mode", "plan-weave", "poppy", "presentations", "reactions", "scheduler", "screenshot", "self-management", "self-reflection", "selfie", "send-file", "skill-hub", "skill-search", "system-info", "tasks", "team", "telegram", "thread-management", "todo", "travel", "twitter-cli", "twitter-media", "video-reader", "voice", "web-fetch", "web-search", "xiaohongshu-cli"
   | </other_skills>
   | 
   | TELEGRAM CHANNEL — The user is chatting via Telegram. You have FULL image sending capability: any absolute file path to an image (e.g. /tmp/screenshot.jpg, /Users/foo/pic.png) that appears in your text reply will be AUTOMATICALLY extracted and sent as a Telegram photo. This is already implemented and works reliably. Do NOT say you cannot send or display images — you absolutely CAN. Just include the file path in your reply text. Similarly, voice messages are sent automatically via TTS. FILES TOO: any absolute path to a file (csv, xlsx, pdf, doc, zip, etc.) in your reply will be AUTOMATICALLY sent as a Telegram document. Just include the file path and the user will receive the actual file.
@@ -169,12 +169,12 @@ turn2 segment cca71a750af4cb84 length 23017
   |   from "<title>"
   | </referenced_objects>
 turn3 telegram groups in the request yes
-turn3 segment 51bf49adb661ecd6 length 10869
+turn3 segment a416201f5f264795 length 10885
   <available_skills> +396
   </available_skills> +1751
-  <project_card +2505
-  </project_card> +3338
-  <referenced_objects> +3355
+  <project_card +2521
+  </project_card> +3354
+  <referenced_objects> +3371
   | 
   | TOOL DISCOVERY - You have access to a ToolSearch tool that can discover available tools (built-in, MCP, and plugin-registered tools) using semantic search. Use ToolSearch when the user asks about tools, available actions, plugin tools, tool IDs, or when you need to discover what tools exist. Use Skill when the user asks to search/install/use a skill or when a skill directly covers the task.
   | 
@@ -188,7 +188,7 @@ turn3 segment 51bf49adb661ecd6 length 10869
   | 
   | <other_skills>
   | Also installed and enabled, not picked for this message (names only): if the request clearly needs one of these, load it with the Skill tool by name.
-  | "alchemy", "artifact-sidebar", "browser", "computer-use", "daily-report", "discord", "file-manager", "memory-management", "music-gen", "music-listener", "notebook", "personal-agent", "plan-mode", "plan-weave", "poppy", "presentations", "reactions", "scheduler", "screenshot", "self-management", "self-reflection", "selfie", "send-file", "skill-hub", "skill-search", "system-info", "tasks", "team", "telegram", "thread-management", "todo", "travel", "twitter-cli", "twitter-media", "video-reader", "voice", "web-fetch", "web-search", "xiaohongshu-cli"
+  | "alchemy", "artifact-sidebar", "browser", "computer-use", "daily-report", "discord", "file-manager", "google-drive", "memory-management", "music-gen", "music-listener", "notebook", "personal-agent", "plan-mode", "plan-weave", "poppy", "presentations", "reactions", "scheduler", "screenshot", "self-management", "self-reflection", "selfie", "send-file", "skill-hub", "skill-search", "system-info", "tasks", "team", "telegram", "thread-management", "todo", "travel", "twitter-cli", "twitter-media", "video-reader", "voice", "web-fetch", "web-search", "xiaohongshu-cli"
   | </other_skills>
   | 
   | <project_card project="<wname>" uri="alma://project/<workspace>">

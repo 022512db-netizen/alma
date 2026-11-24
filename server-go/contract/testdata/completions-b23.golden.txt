@@ -14,7 +14,7 @@ body data: [DONE]
 upstream POST /v1/chat/completions
 upstream header Authorization: Bearer ct-key
 upstream header Content-Type: application/json
-upstream body {"messages":[{"cache_control":{"type":"ephemeral"},"content":"Be brief.","role":"system"},{"content":"first question","role":"user"},{"content":"first answer","role":"assistant"},{"cache_control":{"type":"ephemeral"},"content":"ct-b23 stream","role":"user"}],"model":"mock-b23-chat","stream":true}
+upstream body {"messages":[{"cache_control":{"type":"ephemeral"},"content":"Be brief.","role":"system"},{"content":"first question","role":"user"},{"content":"first answer","role":"assistant"},{"cache_control":{"type":"ephemeral"},"content":"ct-b23 stream","role":"user"}],"model":"mock-b23-chat","stream":true,"stream_options":{"include_usage":true}}
 == custom openai-chat non-stream
 status 200
 header Content-Type: application/json; charset=utf-8
@@ -171,7 +171,7 @@ body data: [DONE]
 upstream POST /v1/chat/completions
 upstream header Authorization: Bearer ct-key
 upstream header Content-Type: application/json
-upstream body {"messages":[{"cache_control":{"type":"ephemeral"},"content":"ct-b23 str","role":"user"}],"model":"mock-b23-chat","stream":true}
+upstream body {"messages":[{"cache_control":{"type":"ephemeral"},"content":"ct-b23 str","role":"user"}],"model":"mock-b23-chat","stream":true,"stream_options":{"include_usage":true}}
 == empty tools
 status 200
 header Content-Type: application/json; charset=utf-8
@@ -207,7 +207,7 @@ body data: [DONE]
 upstream POST /v1/chat/completions
 upstream header Authorization: Bearer ct-key
 upstream header Content-Type: application/json
-upstream body {"messages":[{"cache_control":{"type":"ephemeral"},"content":"ct-b23 e1","role":"user"}],"model":"mock-b23-chat","stream":true}
+upstream body {"messages":[{"cache_control":{"type":"ephemeral"},"content":"ct-b23 e1","role":"user"}],"model":"mock-b23-chat","stream":true,"stream_options":{"include_usage":true}}
 == upstream error non-stream
 status 500
 header Content-Type: application/json; charset=utf-8
@@ -302,7 +302,7 @@ first data: {"id":"chatcmpl-<ms>","object":"chat.completion.chunk","created":<s>
 upstream POST /v1/chat/completions
 upstream header Authorization: Bearer ct-key
 upstream header Content-Type: application/json
-upstream body {"messages":[{"cache_control":{"type":"ephemeral"},"content":"ct-b23 abort","role":"user"}],"model":"mock-b23-chat","stream":true}
+upstream body {"messages":[{"cache_control":{"type":"ephemeral"},"content":"ct-b23 abort","role":"user"}],"model":"mock-b23-chat","stream":true,"stream_options":{"include_usage":true}}
 == after abort
 status 200
 header Content-Type: application/json; charset=utf-8

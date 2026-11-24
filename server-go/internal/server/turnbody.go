@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/plugins"
 	"github.com/yetone/alma/server-go/internal/pluginspath"
 	"github.com/yetone/alma/server-go/internal/settings"
@@ -59,6 +60,8 @@ func (e *enteredSends) note(threadID string, frame []byte, entered bool) {
 			Tools      json.RawMessage `json:"tools"`
 			EnabledMCP json.RawMessage `json:"enabledMCPServerIds"`
 			User       json.RawMessage `json:"userMessage"`
+			Source     json.RawMessage `json:"source"`
+			UserMeta   json.RawMessage `json:"userMessageMetadata"`
 		} `json:"data"`
 	}
 	if json.Unmarshal(frame, &f) != nil {
@@ -87,9 +90,19 @@ func (e *enteredSends) note(threadID string, frame []byte, entered bool) {
 			}
 		}
 	}
+	// G7 (c): opts.source and opts.userMessageMetadata?.cronRunId /
+	// cronAttemptId, as the finish answer reads them.
+	var facts nodebridge.TurnEnteredFacts
+	if len(f.Data.Source) > 0 {
+		facts.Source, facts.HasSource = raw(f.Data.Source), true
+	}
+	if md, ok := jsonx.AsObject(raw(f.Data.UserMeta)); ok && md != nil {
+		facts.CronRunID, facts.HasCronRunID = md.Get("cronRunId")
+		facts.CronAttemptID, facts.HasCronAttemptID = md.Get("cronAttemptId")
+	}
 	now := time.Now()
 	e.m[threadID] = enteredSend{send: turnprep.EnteredSend{Model: f.Data.Model, Effort: raw(f.Data.Effort), ToolKeys: raw(f.Data.Tools),
-		EnabledMCP: raw(f.Data.EnabledMCP), HasText: hasText, AtMs: now.UnixMilli()}, at: now}
+		EnabledMCP: raw(f.Data.EnabledMCP), HasText: hasText, AtMs: now.UnixMilli(), Facts: facts}, at: now}
 }
 
 // take is the thread's entered send, read once: the send's first
@@ -133,6 +146,10 @@ func (s *Server) turnPromptBodies(threadID string, in *jsonx.Object) {
 	if !ok {
 		log.Printf("[GoPrepare] thread %s: body not built in Go (not a send Go entered)", threadID)
 		return
+	}
+	if id, _ := in.Val("prepareId").(string); id != "" {
+		facts := e.Facts
+		s.prepReqs.Update(id, func(q *turnprep.Request) { q.Entered = &facts })
 	}
 	s.openDB()
 	db := s.DB()
@@ -240,8 +257,8 @@ func (s *Server) turnToolsFrameInputs(ctx context.Context, db *sql.DB, threadID 
 }
 
 // turnSkillsBody (group 2) is turnSkillsGoBody(turnSkillsRequest) from
-// Go's state. Node's offer gate (herdr's, Node's process state) is
-// borrowed from Node's body.
+// Go's state. herdr's and board's offer gate is Go's
+// (offergate.go), compared with Node's body when there is one.
 func (s *Server) turnSkillsBody(ctx context.Context, db *sql.DB, threadID, prepareID string, e turnprep.EnteredSend, bi turnprep.BodyInputs,
 	res *threadshttp.TurnMessagesResult, node any) turnprep.Body {
 	switch {
@@ -330,12 +347,11 @@ func (s *Server) turnSkillsBody(ctx context.Context, db *sql.DB, threadID, prepa
 		id, _ := sk.Val("id").(string)
 		name, _ := sk.Val("name").(string)
 		o := turnprep.OfferedSkill{ID: id, Name: name, Offered: true}
-		if strings.ToLower(name) == "herdr" {
-			if nb == nil {
-				return turnprep.Body{Why: "herdr's offer gate (Node's) with no Node body to borrow it from"}
+		if offerGated[strings.ToLower(name)] {
+			var why string
+			if o.Offered, why = offerGate(threadID, name, nb != nil, nodeOffered[id], herdrGate.Available); why != "" {
+				return turnprep.Body{Why: why}
 			}
-			o.Offered = nodeOffered[id]
-			log.Printf("[GoPrepare] thread %s: body borrows herdr's offer gate (%v)", threadID, o.Offered)
 		}
 		in.Enabled = append(in.Enabled, o)
 	}

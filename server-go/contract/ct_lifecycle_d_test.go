@@ -81,8 +81,16 @@ func (r *lcdRec) project(mark int) {
 	var prev string
 	var usage []string
 	seen := map[string]bool{}
+	// The API's total, from the turn's generation_completed: a step's
+	// context_usage_update (Go's per-step gauge) comes before it.
 	apiTotal := ""
-	for _, m := range r.ws.since(mark) {
+	msgs := r.ws.since(mark)
+	for _, m := range msgs {
+		if str(m["type"]) == "generation_completed" && (dig(m, "data", "threadId") == r.tid || dig(m, "data", "id") == r.tid) {
+			apiTotal = b23v(dig(m, "data", "usage", "totalTokens"))
+		}
+	}
+	for _, m := range msgs {
 		if dig(m, "data", "id") != r.tid && dig(m, "data", "threadId") != r.tid {
 			continue
 		}
@@ -91,7 +99,6 @@ func (r *lcdRec) project(mark int) {
 		switch str(m["type"]) {
 		case "generation_completed":
 			u, _ := json.Marshal(d["usage"])
-			apiTotal = b23v(dig(d, "usage", "totalTokens"))
 			s += " keys=" + strings.Join(sortedKeys(d), ",") + " usage=" + string(u)
 		case "generation_error":
 			v := map[string]any{}

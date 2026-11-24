@@ -109,6 +109,7 @@ func (t *turn) finalizeGo(o *nodebridge.TurnOutcome, abortReason string) {
 			return
 		}
 	}
+	t.finIngredients = resp
 	written, err := t.finalizeWrite(ctx, db, o, row, resp)
 	if err != nil {
 		if !errors.Is(err, errFinalizeDecline) {
@@ -603,6 +604,11 @@ func mergeMessageMetadata(cur, post *jsonx.Object) (*jsonx.Object, error) {
 
 // mathRound is Math.round: the nearest integer, ties toward +∞.
 func mathRound(x float64) float64 {
+	// float64(x): once inlined, a caller's mathRound(a*b) could become a
+	// fused multiply-subtract (a*b - r) on arm64, which skips the
+	// product's rounding JS does (19008/128000*100*10 gave 148.4… not
+	// 148.5); the conversion forbids the fusion.
+	x = float64(x)
 	r := math.Floor(x)
 	if x-r >= 0.5 {
 		r++

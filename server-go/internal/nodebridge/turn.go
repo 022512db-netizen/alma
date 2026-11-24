@@ -474,6 +474,10 @@ type TurnPrepareResponse struct {
 	// turn_prompt / turn_tools frames this prepare sent, and what Node
 	// changed in the messages after them ("" for nothing).
 	GoPrepare *TurnGoPrepare `json:"goPrepare,omitempty"`
+	// GoEntered (G7 (c), turns/finishanswer.go): the generate_response
+	// frame Go entered for this turn, as its finish answer reads it (nil:
+	// not a send Go entered). Never on the wire.
+	GoEntered *TurnEnteredFacts `json:"-"`
 	// HistoryModelCount: the runner converted the history (or had Node
 	// convert it); mid-turn compaction counts the turn's history with it.
 	HistoryModelCount *int `json:"-"`
@@ -1071,6 +1075,15 @@ type TurnFinishResponse struct {
 	// G5c (AfterTurnByGo): the after-turn steps finalizeTurn reached and
 	// left to Go, for the stored assistant message.
 	AfterTurn *TurnAfterTurn `json:"afterTurn,omitempty"`
+}
+
+// TurnEnteredFacts (G7 (c)) is what finalizeTurn reads of the turn's
+// opts: data.source and data.userMessageMetadata's cronRunId and
+// cronAttemptId, each as the frame had it (Has*: present, so JSON.stringify
+// writes it, a null included).
+type TurnEnteredFacts struct {
+	Source, CronRunID, CronAttemptID          any
+	HasSource, HasCronRunID, HasCronAttemptID bool
 }
 
 // TurnAfterTurn is the finish's afterTurn: the steps due and the message

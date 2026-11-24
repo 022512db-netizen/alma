@@ -797,9 +797,13 @@ func New(cfg Config) *Server {
 	if s.Threads != nil {
 		if tr, ok := s.Threads.Turns.(*turns.Runner); ok && tr != nil {
 			tr.RememberOverhead = ths.RememberFixedOverhead // G4c: a step's remembered overhead
+			tr.FinishFacts = s.finishFacts                  // G7 (c)
 			if turnprep.Enabled() { // G7c
 				tr.Prepare = func(p *nodebridge.TurnPrepareResponse) {
 					q := s.prepReqs.Take(p.GoPrepare.ID)
+					if q != nil {
+						p.GoEntered = q.Entered // G7 (c): the finish answer's facts
+					}
 					if q != nil && q.Compact != nil { // the history section was read
 						q.Insert, q.InsertWhy = s.turnInsertOptions(p.ThreadID, q.RetryOf) // G7 step 4.2e
 					}

@@ -117,6 +117,8 @@ type Request struct {
 	ToolsFrame     *ToolsFrameInputs
 	ToolsFrameWhy  string
 	SkillsRequired []string
+	// Entered (G7 (c)): the send Go entered (its finish answer's facts).
+	Entered *nodebridge.TurnEnteredFacts
 
 	at time.Time
 }

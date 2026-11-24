@@ -42,3 +42,24 @@ func TestStepContextUsage(t *testing.T) {
 		}
 	}
 }
+
+// TestEmptyStep: the step an empty stream ends (retried, then given up on)
+// leaves the gauge alone; any answer moves it.
+func TestEmptyStep(t *testing.T) {
+	cases := []struct {
+		name    string
+		content []ai.StreamPart
+		empty   bool
+	}{
+		{"nothing", nil, true},
+		{"blank text", []ai.StreamPart{{Type: "text", Text: " \n"}}, true},
+		{"text", []ai.StreamPart{{Type: "text", Text: "hi"}}, false},
+		{"reasoning", []ai.StreamPart{{Type: "reasoning", Text: "think"}}, false},
+		{"tool call", []ai.StreamPart{{Type: "tool-call", ToolCallID: "c1", ToolName: "Read"}}, false},
+	}
+	for _, c := range cases {
+		if got := emptyStep(&ai.StepResult{Content: c.content}); got != c.empty {
+			t.Errorf("%s: emptyStep = %v, want %v", c.name, got, c.empty)
+		}
+	}
+}

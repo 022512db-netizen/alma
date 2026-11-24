@@ -115,6 +115,9 @@ type Runner struct {
 	AfterTurn AfterTurnHost
 	// OnEnd (B24) runs when a turn's runner returns, after TurnFinish.
 	OnEnd func(threadID, turnID string)
+	// FinishFacts (G7 (c), finishanswer.go), when set, reads the Node
+	// state finalizeTurn's answer reads, for Go's build of that answer.
+	FinishFacts func(ctx context.Context, p *nodebridge.TurnPrepareResponse) *FinishFacts
 	// Prepare (G7c, turnprep.Check) compares Go's build of the request
 	// with turn_run's (one that names a prepareId) and adopts what agrees.
 	Prepare func(p *nodebridge.TurnPrepareResponse)
@@ -748,6 +751,9 @@ type turn struct {
 	stopClaimed bool
 	// selectionsChanged: a Node tool changed finalizeTurn's selections.
 	selectionsChanged bool
+	// finIngredients (G7 (c)): the finalize window's clocks finalizeGo
+	// read (nil: it did not run), for Go's finish answer.
+	finIngredients *nodebridge.TurnFinalizeResponse
 
 	// sentImages is attempt.sentImages for the images a step sent (Node
 	// set it from the prepared messages; the retry shell reads it).
@@ -974,6 +980,7 @@ func (t *turn) run() {
 	}
 	resp, err := t.turnFinish(ctx, req)
 	t.closeFinalizeWindow()
+	t.checkFinishAnswer(ctx, outcome, capturedErr != nil, resp, err)
 	if err == nil && resp.EndState != "" {
 		t.endGeneration(req.GenDeleteByGo)
 		t.writeEndState(resp)
@@ -1306,8 +1313,9 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			OnError:        t.onStreamError,
 			OnStepFinish: func(s *ai.StepResult) {
 				t.recordTraceStep(s)
-				// The gauge follows the turn step by step (stepusage.go).
-				if cu, ok := stepContextUsage(p.ThreadID, s.Usage, p.ContextWindow); ok {
+				// The gauge follows the turn step by step (stepusage.go);
+				// an empty step is one the retry shell throws away.
+				if cu, ok := stepContextUsage(p.ThreadID, s.Usage, p.ContextWindow); ok && !emptyStep(s) {
 					if err := t.r.Threads.Broadcast(t.ctx, "context_usage_update", cu, nil); err != nil {
 						log.Printf("[turns] go turn %s: step context_usage_update: %v", p.TurnID, err)
 					}

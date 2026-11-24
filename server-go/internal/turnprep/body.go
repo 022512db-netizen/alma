@@ -26,6 +26,7 @@ import (
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
 // BodyPromptInGo: Go builds group 1's bodies.
@@ -54,6 +55,9 @@ type EnteredSend struct {
 	// check).
 	HasText bool
 	AtMs    int64
+	// Facts (G7 (c)): data.source and the user message metadata's cron
+	// ids, as finalizeTurn reads them from the turn's opts.
+	Facts nodebridge.TurnEnteredFacts
 }
 
 // SplitModel is parseModelString for a database provider's model string

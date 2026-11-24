@@ -1,17 +1,19 @@
 openai pinned subagent requests=0
 openai pinned parent result carries subagent text=false rows=2
 openai profile subagent requests=2
-openai profile req0 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+openai profile req0 path=/v1/chat/completions keys=messages,model,stream,stream_options,tool_choice,tools
 openai profile req0 headers authorization=Bearer ct-key content-type=application/json
 openai profile req0 model="mock-custom"
 openai profile req0 stream=true
+openai profile req0 stream_options={"include_usage":true}
 openai profile req0 tool_choice="auto"
 openai profile req0 messages system(text) user(text)
 openai profile req0 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script
-openai profile req1 path=/v1/chat/completions keys=messages,model,stream,tool_choice,tools
+openai profile req1 path=/v1/chat/completions keys=messages,model,stream,stream_options,tool_choice,tools
 openai profile req1 headers authorization=Bearer ct-key content-type=application/json
 openai profile req1 model="mock-custom"
 openai profile req1 stream=true
+openai profile req1 stream_options={"include_usage":true}
 openai profile req1 tool_choice="auto"
 openai profile req1 messages system(text) user(text) assistant[tool_calls=1] tool(text)
 openai profile req1 tools Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write,run_script

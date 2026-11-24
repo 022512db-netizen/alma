@@ -55,19 +55,45 @@ func (s *Server) turnCompactInputs(ctx context.Context, db *sql.DB, providerID, 
 	if c.WindowWhy != "" {
 		return c
 	}
-	row, err := providers.ByID(ctx, db, providerID)
-	if err != nil {
-		c.WindowWhy = "provider row: " + err.Error()
+	caps, why := s.turnCaps(ctx, db, providerID, modelID)
+	if why != "" {
+		c.WindowWhy = why
 		return c
 	}
-	if row == nil {
-		c.WindowWhy = "no provider row (a plugin or built-in provider)"
+	declared := 0.0
+	if caps != nil {
+		switch v := caps.Val("contextWindow").(type) {
+		case nil:
+		case float64:
+			declared = v
+		default:
+			c.WindowWhy = "a context window that is not a number"
+			return c
+		}
+	}
+	w, ok := turnprep.EffectiveContextWindow(turnprep.ObservedLimits(s.cfg.DataDir), modelID, declared)
+	if !ok {
+		c.WindowWhy = "an observed limit JavaScript reads otherwise"
 		return c
+	}
+	c.Window = &w
+	return c
+}
+
+// turnCaps is resolveModelCapabilities for a database provider (the row's
+// capabilityOverrides over its stored capabilities,
+// getModelCapabilitiesWithOverrides), or why not.
+func (s *Server) turnCaps(ctx context.Context, db *sql.DB, providerID, modelID string) (*jsonx.Object, string) {
+	row, err := providers.ByID(ctx, db, providerID)
+	if err != nil {
+		return nil, "provider row: " + err.Error()
+	}
+	if row == nil {
+		return nil, "no provider row (a plugin or built-in provider)"
 	}
 	pt, _ := row.Val("type").(string)
 	if strings.ToLower(jsonx.TrimJS(pt)) == "acp" {
-		c.WindowWhy = "an ACP provider"
-		return c
+		return nil, "an ACP provider"
 	}
 	opts := jsonx.NewObject()
 	if models, ok := row.Val("availableModels").([]any); ok {
@@ -88,28 +114,10 @@ func (s *Server) turnCompactInputs(ctx context.Context, db *sql.DB, providerID, 
 	opts.Set("forApiResponse", false)
 	res, err := s.Caps.Run(ctx, true, []modelcaps.Op{{Fn: "withOverrides", ModelID: modelID, ProviderType: pt, Options: opts}})
 	if err != nil || len(res) != 1 {
-		c.WindowWhy = "capabilities: " + errString(err)
-		return c
+		return nil, "capabilities: " + errString(err)
 	}
 	caps, _ := jsonx.AsObject(res[0])
-	declared := 0.0
-	if caps != nil {
-		switch v := caps.Val("contextWindow").(type) {
-		case nil:
-		case float64:
-			declared = v
-		default:
-			c.WindowWhy = "a context window that is not a number"
-			return c
-		}
-	}
-	w, ok := turnprep.EffectiveContextWindow(turnprep.ObservedLimits(s.cfg.DataDir), modelID, declared)
-	if !ok {
-		c.WindowWhy = "an observed limit JavaScript reads otherwise"
-		return c
-	}
-	c.Window = &w
-	return c
+	return caps, ""
 }
 
 func errString(err error) string {

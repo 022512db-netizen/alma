@@ -226,7 +226,28 @@ mkdir -m 700 "$sandbox/run"
 export XDG_RUNTIME_DIR=$sandbox/run
 unset XDG_STATE_HOME XDG_CONFIG_HOME HERDR_SESSION HERDR_SOCKET_PATH HERDR_SOCKET HC_SOCKET HC_SESSION
 mkdir -p "$sandbox/ghbin"
-export PATH="$sandbox/ghbin:$PATH"
+# A Herdr Core on this machine's PATH (~/.local/bin/herdr-core) would make
+# herdr look installed: Node starts it at boot (and fails in the sandbox)
+# and Go's offer gate (herdr.Availability) counts it. Such a folder is
+# replaced by a copy of its links without herdr-core and hc.
+np= n=0 oldifs=$IFS
+IFS=:
+for d in $PATH; do
+	if [ -n "$d" ] && [ -e "$d/herdr-core" ]; then
+		n=$((n + 1))
+		c="$sandbox/pathbin$n"
+		rm -rf "$c"
+		mkdir -p "$c"
+		for f in "$d"/*; do
+			case ${f##*/} in herdr-core | hc) continue ;; esac
+			ln -s "$f" "$c/${f##*/}"
+		done
+		d=$c
+	fi
+	np=${np:+$np:}$d
+done
+IFS=$oldifs
+export PATH="$sandbox/ghbin:$np"
 if curl -fs "http://127.0.0.1:$port/api/health" >/dev/null 2>&1; then
 	echo "port $port is already serving; set CT_PORT"
 	exit 1
