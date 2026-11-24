@@ -31,7 +31,7 @@ func (rt *Runtime) brainCall(ctx context.Context, raw BrainState, channelID stri
 	if len(raw) == 0 || !reID.MatchString(channelID) {
 		return nil, false, ErrDefer
 	}
-	if providers.SystemProxy(ctx, rt.cfg.DB, "discord.com") {
+	if rt.owned.Load() == nil && providers.SystemProxy(ctx, rt.cfg.DB, "discord.com") {
 		return nil, false, ErrDefer
 	}
 	var st nodeState

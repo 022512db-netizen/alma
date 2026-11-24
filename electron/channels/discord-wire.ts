@@ -405,9 +405,20 @@ export async function postGoDiscordBrain(body: Record<string, unknown>): Promise
     return text ? JSON.parse(text) : null;
 }
 
+/**
+ * G21b: with the whole bot in Go (ALMA_GO_DISCORD_BOT=1) no DiscordBridge
+ * registers; the calls Go still makes of Node (the model picker, the reply
+ * media, the fallback image) go to a host made on first use (server.ts).
+ */
+let brainFallback: ((id: string) => GoDiscordBrainHost | undefined) | null = null;
+
+export function setGoDiscordFallback(fn: ((id: string) => GoDiscordBrainHost | undefined) | null): void {
+    brainFallback = fn;
+}
+
 /** The Go brain's call into a bot (op 'bridge' on /__alma_go/discord-rt). */
 export async function handleGoDiscordBridge(body: Record<string, unknown>): Promise<{ status: number; json: unknown }> {
-    const host = typeof body.id === 'string' ? brains.get(body.id) : undefined;
+    const host = typeof body.id === 'string' ? (brains.get(body.id) ?? brainFallback?.(body.id)) : undefined;
     if (!host) return { status: 410, json: { error: 'no such bot' } };
     const args = body.args && typeof body.args === 'object' && !Array.isArray(body.args) ? (body.args as Record<string, unknown>) : {};
     try {
@@ -424,4 +435,5 @@ export function resetGoDiscordForTest(): void {
     strategies.clear();
     brainMode = false;
     brains.clear();
+    brainFallback = null;
 }

@@ -120,7 +120,7 @@ func (s *Server) lazyWire() {
 	s.Proxy.Demand = s.proxyDemand
 	s.Bridge.Idle = s.nodeIdle
 	s.Bridge.IdleSettings = func(current *jsonx.Object) {
-		if r := nodeServiceReason(current, s.nodeEnvOn("ALMA_NATIVE_BUNDLE"), s.feishuBotGo()); r != "" {
+		if r := nodeServiceReason(current, s.nodeEnvOn("ALMA_NATIVE_BUNDLE"), s.feishuBotGo(), s.discordBotGo()); r != "" {
 			s.need("settings " + r)
 		}
 	}
@@ -214,7 +214,7 @@ func (s *Server) lazyBootNeed(ctx context.Context, db *sql.DB) string {
 		return "settings unreadable"
 	}
 	native := s.nodeEnvOn("ALMA_NATIVE_BUNDLE")
-	if r := nodeServiceReason(st, native, s.feishuBotGo()); r != "" {
+	if r := nodeServiceReason(st, native, s.feishuBotGo(), s.discordBotGo()); r != "" {
 		return r
 	}
 	// initializeActivityRecorder upgrades a stored config in place.
@@ -243,10 +243,13 @@ func (s *Server) lazyBootNeed(ctx context.Context, db *sql.DB) string {
 // the team host, the activity recorder's auto-start.
 // feishuGo (G21a): the Feishu / Lark bots run in Go, so an enabled one
 // needs no Node.
-func nodeServiceReason(st *jsonx.Object, native, feishuGo bool) string {
+func nodeServiceReason(st *jsonx.Object, native, feishuGo, discordGo bool) string {
 	sec := func(k string) *jsonx.Object { o, _ := jsonx.AsObject(field(st, k)); return o }
 	on := func(o *jsonx.Object, k string) bool { return jsonx.Truthy(field(o, k)) }
 	for _, k := range []string{"telegram", "discord"} {
+		if k == "discord" && discordGo {
+			continue // G21b: the bot is Go's (discordbridge/owned.go)
+		}
 		if o := sec(k); on(o, "enabled") && on(o, "botToken") {
 			return k
 		}
@@ -414,3 +417,6 @@ func memoryStateInGo() bool {
 
 // feishuBotGo is whether the Feishu / Lark bots are Go's (G21a).
 func (s *Server) feishuBotGo() bool { return s.FeishuBrain != nil && s.FeishuBrain.BotInGo() }
+
+// discordBotGo is whether the Discord bot is Go's (G21b).
+func (s *Server) discordBotGo() bool { return s.DiscordBrain != nil && s.DiscordBrain.BotInGo() }

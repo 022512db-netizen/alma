@@ -325,7 +325,7 @@ import {
 } from './network';
 import { settleFinishedStepParts } from './settle-step-parts';
 import { useGoTelegram, useGoTelegramBrain, telegramFetch, telegramBareFetch, handleGoTelegramRT, handleGoTelegramBridge } from './channels/telegram-wire';
-import { useGoDiscord, handleGoDiscordRT, useGoDiscordBrain, handleGoDiscordBridge } from './channels/discord-wire';
+import { useGoDiscord, handleGoDiscordRT, useGoDiscordBrain, handleGoDiscordBridge, goDiscordBrainEnabled, postGoDiscordBrain, setGoDiscordFallback } from './channels/discord-wire';
 import { goFeishuBrain, goWeixinBrain } from './channels/go-brain-wire';
 import { ALMA_ACTIVITY_KEY_HEADER, ALMA_TIMEOUT_HEADER, ALMA_RETRY_ATTEMPTS_HEADER, serviceTierHeader } from './network-hints';
 
@@ -547,7 +547,7 @@ import { pluginManager } from './plugins';
 import { hooksManager } from './hooks/hooksManager';
 import { themeManager } from './plugins/themeManager';
 import { MessageBridge } from './channels/message-bridge';
-import { DiscordBridge } from './channels/discord-bridge';
+import { DiscordBridge, GO_OWNED_DISCORD_ID } from './channels/discord-bridge';
 import { getDiscordJs } from './channels/discord-bot';
 import { FeishuBridge } from './channels/feishu-bridge';
 import { getLarkCliManager, type FeishuBrand } from './channels/lark-cli-manager';
@@ -3414,6 +3414,13 @@ delete process.env.ALMA_GO_FEISHU_BRAIN;
 const GO_FEISHU_BOT = process.env.ALMA_GO_FEISHU_BOT === '1';
 delete process.env.ALMA_GO_FEISHU_BOT;
 const goFeishuBot = () => GO_FEISHU_BOT && goFeishuBrain.enabled();
+// go-bridge(discord bot, G21b): the whole Discord bot runs in Go — the
+// gateway, the intake and the bridge's lifecycle
+// (server-go/internal/discordbridge/owned.go). This process makes no
+// DiscordBridge; Go's calls it cannot serve itself reach a headless one.
+const GO_DISCORD_BOT = process.env.ALMA_GO_DISCORD_BOT === '1';
+delete process.env.ALMA_GO_DISCORD_BOT;
+const goDiscordBot = () => GO_DISCORD_BOT && goDiscordBrainEnabled();
 // go-bridge(weixin brain): the same for the WeChat bot; the WeixinBot
 // transport stays here, and ALMA_NODE_WEIXIN=1 on the Go side keeps it all here.
 const GO_WEIXIN_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_WEIXIN_URL) || '';
@@ -19274,6 +19281,12 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
             }
         });
+        if (goDiscordBot()) {
+            // G21b: Go's own bot ("go-discord") has no bridge here; a headless
+            // DiscordBridge answers what it asks (model menu, media, components).
+            let headlessDiscord: DiscordBridge | undefined;
+            setGoDiscordFallback(id => (id === GO_OWNED_DISCORD_ID ? (headlessDiscord ??= DiscordBridge.headless(this.port)) : undefined));
+        }
         // end go-bridge(discord)
         // go-bridge(feishu brain): the Go brain's calls into a Feishu / Lark bot.
         if (goFeishuBot()) {
@@ -39868,6 +39881,7 @@ ${result.logs}
     }
 
     private initializeDiscordBot(): void {
+        if (goDiscordBot()) return; // G21b: Go runs the bot (discordbridge/owned.go)
         try {
             const settingsRow = databaseService.getSettings();
             if (!settingsRow) return;
@@ -40038,7 +40052,11 @@ ${result.logs}
             // Wire up group chat status for heartbeat — merge Telegram, Discord, and Feishu groups
             this.heartbeatService.setGetGroupStatus(async () => {
                 const telegramGroups = ((await this.messageBridge?.getGroupChatStatus()) ?? []).map(g => ({ ...g, platform: 'telegram' as const }));
-                const discordGroups = (await this.discordBridge?.getGroupChatStatus()) ?? [];
+                const discordGroups = goDiscordBot()
+                    ? ((((await postGoDiscordBrain({ op: 'group-status' }).catch(() => null)) as { result?: unknown[] } | null)?.result ?? []) as NonNullable<
+                          Awaited<ReturnType<DiscordBridge['getGroupChatStatus']>>
+                      >)
+                    : ((await this.discordBridge?.getGroupChatStatus()) ?? []);
                 // G21a: with the bots in Go, their group patrol state is Go's.
                 const goGroups = async (brand: FeishuBrand) =>
                     (((await goFeishuBrain.post({ op: 'group-status', brand }).catch(() => null)) as { result?: unknown[] } | null)?.result ?? []) as NonNullable<
@@ -40057,6 +40075,7 @@ ${result.logs}
                     this.discordBridge?.clearGroupSkipped(chatId);
                     this.feishuBridge?.clearGroupSkipped(chatId);
                     this.larkBridge?.clearGroupSkipped(chatId);
+                    if (goDiscordBot()) void postGoDiscordBrain({ op: 'clear-skipped', chatId }).catch(() => undefined);
                     if (goFeishuBot()) {
                         for (const brand of ['feishu', 'lark'] as const) {
                             void goFeishuBrain.post({ op: 'clear-skipped', brand, chatId }).catch(() => undefined);

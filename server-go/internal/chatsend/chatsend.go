@@ -54,6 +54,9 @@ type Service struct {
 	// Feishu sends to Feishu / Lark when the bot runs in Go (G21a), the
 	// same way. nil: Node's.
 	Feishu func(ctx context.Context, req *jsonx.Object, platform string) (out *jsonx.Object, ok bool)
+	// Discord sends to Discord when the bot runs in Go (G21b), the same
+	// way. nil: Node's.
+	Discord func(ctx context.Context, req *jsonx.Object) (out *jsonx.Object, ok bool)
 }
 
 // kinds are the routes.
@@ -221,6 +224,11 @@ func (s *Service) send(w http.ResponseWriter, r *http.Request, platform string, 
 	}
 	if (platform == "feishu" || platform == "lark") && s.Feishu != nil {
 		if o, ok := s.Feishu(r.Context(), req, platform); ok {
+			out = o
+		}
+	}
+	if platform == "discord" && s.Discord != nil {
+		if o, ok := s.Discord(r.Context(), req); ok {
 			out = o
 		}
 	}

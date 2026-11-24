@@ -46,6 +46,9 @@ func (b *Bot) sendPartsGo(channelID, text, replyTo string) ([]any, error) {
 	if _, ok := rt.ClaimSend(channelID, text, replyTo); !ok {
 		return nil, nil // '[DiscordBridge] Dedup sendMessage suppressed' (debugLog)
 	}
+	if b.own != nil {
+		return b.ownSendParts(channelID, text, replyTo), nil // G21b
+	}
 	raw, botID := b.sendStateOf(channelID)
 	ids, err := rt.BrainSend(b.ctx, raw, channelID, text, replyTo)
 	if errors.Is(err, discord.ErrDefer) {
@@ -63,6 +66,10 @@ func (b *Bot) sendPartsGo(channelID, text, replyTo string) ([]any, error) {
 
 // sendTyping is DiscordBot.sendTyping(channelId).
 func (b *Bot) sendTyping(channelID string) {
+	if b.own != nil {
+		b.own.Typing(b.ctx, channelID) // G21b
+		return
+	}
 	if b.sendGo {
 		raw, _ := b.sendStateOf(channelID)
 		if err := b.s.cfg.Discord.BrainTyping(b.ctx, raw, channelID); !errors.Is(err, discord.ErrDefer) {

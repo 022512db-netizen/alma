@@ -87,6 +87,43 @@ interface ActiveGeneration {
     overlapped?: boolean;
 }
 
+/** G21b: the id of the bot Go owns (discord.OwnedID). */
+export const GO_OWNED_DISCORD_ID = 'go-discord';
+
+/** G21b: the headless bridge's bot — each call is Go's bot's (op 'bot'). */
+function goOwnedBot(): Record<string, unknown> {
+    const call = (method: string, ...args: unknown[]) =>
+        postGoDiscordBrain({ op: 'bot', id: GO_OWNED_DISCORD_ID, method, args }).then(r => (r as { result?: unknown } | null)?.result ?? null);
+    const local: Record<string, unknown> = {
+        isRunning: () => true,
+        getClient: () => null,
+        ledgerFence: () => Promise.resolve(),
+        stop: () => Promise.resolve(),
+        sendVoice: (channelId: string, audio: Buffer, caption?: string) => call('sendVoice', channelId, Buffer.from(audio).toString('base64'), caption),
+        startTypingLoop: (channelId: string, intervalMs = 5000) => {
+            let stopped = false;
+            const startTime = Date.now();
+            const send = () => {
+                if (stopped || Date.now() - startTime > 10 * 60 * 1000) {
+                    stopped = true;
+                    clearInterval(timer);
+                    return;
+                }
+                void call('sendTyping', channelId).catch(() => undefined);
+            };
+            send();
+            const timer = setInterval(send, intervalMs);
+            return () => {
+                stopped = true;
+                clearInterval(timer);
+            };
+        },
+    };
+    return new Proxy(local, {
+        get: (target, method) => (typeof method !== 'string' || method in target ? target[method as string] : (...args: unknown[]) => call(method, ...args)),
+    });
+}
+
 export class DiscordBridge {
     private bot: DiscordBot | null = null;
     private ws: WebSocket | null = null;
@@ -113,6 +150,21 @@ export class DiscordBridge {
     constructor(settings: DiscordSettings, port: number) {
         this.settings = settings;
         this.port = port;
+    }
+
+    /**
+     * G21b (ALMA_GO_DISCORD_BOT=1): the whole bot runs in Go
+     * (server-go/internal/discordbridge/owned.go) and this process makes no
+     * DiscordBridge. What Go still asks of it (the model picker, the reply
+     * media, the fallback image) this bridge answers; it has no DiscordBot —
+     * its bot is a proxy whose calls go back to Go's bot (op 'bot').
+     */
+    static headless(port: number): DiscordBridge {
+        const bridge = new DiscordBridge({ enabled: false, botToken: '' }, port);
+        bridge.goBrainId = GO_OWNED_DISCORD_ID;
+        bridge.goSend = true;
+        bridge.bot = goOwnedBot() as unknown as DiscordBot;
+        return bridge;
     }
 
     async start(): Promise<void> {
@@ -278,6 +330,19 @@ export class DiscordBridge {
             }
             case 'commitment':
                 return this.detectCommitment(typeof a.text === 'string' ? a.text : '');
+            case 'component': {
+                // G21b: Go's bot hands a button / select here; it sends the update.
+                const r = await this.handleComponentInteraction(channelId, str(a.userId) ?? '', typeof a.actionId === 'string' ? a.actionId : '');
+                return r ? JSON.parse(JSON.stringify({ content: r.content, components: r.components })) : null;
+            }
+            case 'should-respond':
+                // G21b: the classifier when Go cannot build the tool model (a plugin provider).
+                return this.checkShouldRespond(
+                    channelId,
+                    str(a.senderName) ?? '',
+                    typeof a.text === 'string' ? a.text : '',
+                    Array.isArray(a.history) ? (a.history as Array<{ from: string; text: string; isBot: boolean; timestamp: number }>) : []
+                );
             case 'model-menu': {
                 const currentModel = str(a.currentModel) ?? 'Not set';
                 const components = await this.buildProviderSelectMenu();

@@ -86,16 +86,18 @@ type nodeDM struct {
 	Partial bool   `json:"partial"`
 }
 
+// An empty RawMessage is undefined, left out as JSON.stringify does (the
+// owned client's state is marshalled here: nil would read back as null).
 type nodeGuildChannel struct {
 	ID   string          `json:"id"`
-	Name json.RawMessage `json:"name"`
-	Type json.RawMessage `json:"type"`
+	Name json.RawMessage `json:"name,omitempty"`
+	Type json.RawMessage `json:"type,omitempty"`
 }
 
 type nodeGuild struct {
 	ID          string             `json:"id"`
-	Name        json.RawMessage    `json:"name"`
-	MemberCount json.RawMessage    `json:"memberCount"`
+	Name        json.RawMessage    `json:"name,omitempty"`
+	MemberCount json.RawMessage    `json:"memberCount,omitempty"`
 	Channels    []nodeGuildChannel `json:"channels"`
 }
 
@@ -150,6 +152,9 @@ func (s *nodeState) hasChannel(id string) bool {
 }
 
 func (rt *Runtime) nodeOp(ctx context.Context, op map[string]any) ([]byte, error) {
+	if o := rt.owned.Load(); o != nil {
+		return o.op(op) // G21b: the bot is Go's (owned.go)
+	}
 	if rt.cfg.Route == nil {
 		return nil, errDefer
 	}
@@ -167,6 +172,7 @@ type routeCall struct {
 	unauthorized bool
 	claim        map[string]any // op 'release' when the send must go to Node
 	localClaim   bool           // claim is this package's dedup's (dedup.go)
+	noAuth       bool           // auth: false (an interaction callback)
 }
 
 // begin runs op 'state'. done false: the route already answered (or
@@ -186,7 +192,7 @@ func (rt *Runtime) begin(w http.ResponseWriter, r *http.Request, route string, f
 // state is begin without the HTTP answer: inactive when Node has no
 // DiscordBridge (this.discordBridge is null).
 func (rt *Runtime) state(ctx context.Context, route string, fields map[string]any) (c *routeCall, inactive bool, err error) {
-	if providers.SystemProxy(ctx, rt.cfg.DB, "discord.com") {
+	if rt.owned.Load() == nil && providers.SystemProxy(ctx, rt.cfg.DB, "discord.com") {
 		return nil, false, errDefer // Chromium's proxy: Node's client sends
 	}
 	op := map[string]any{"op": "state", "route": route}
@@ -323,7 +329,12 @@ func (c *routeCall) request(method, route, query string, b wireBody) (*restResul
 		headers = append(headers, [2]string{"Content-Type", "application/json"})
 		body = b.json
 	}
-	headers = append(headers, c.st.Headers...)
+	for _, h := range c.st.Headers {
+		if c.noAuth && strings.EqualFold(h[0], "Authorization") {
+			continue
+		}
+		headers = append(headers, h)
+	}
 	if b.multipart != nil {
 		body = b.multipart
 		headers = append(headers, [2]string{"Content-Type", "multipart/form-data; boundary=" + b.boundary})

@@ -34,6 +34,9 @@ func (b *Bot) call(name string, args *jsonx.Object) (any, error) {
 
 // botCall is this.bot.<method>(...args) in Node; nil arguments are undefined.
 func (b *Bot) botCall(method string, args ...any) (any, error) {
+	if b.own != nil {
+		return b.botOp(method, args), nil // G21b: the bot is Go's
+	}
 	return b.call("bot", obj("method", method, "args", args))
 }
 

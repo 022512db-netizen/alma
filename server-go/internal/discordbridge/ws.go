@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/yetone/alma/server-go/internal/discord"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
@@ -27,6 +28,12 @@ type Bot struct {
 	sendGo    bool
 	sendState map[string][]byte // channelId → op 'state' for a send
 	botID     string
+
+	// G21b: the bot itself is Go's (owned.go, ownedmsg.go): its client,
+	// its filters and its message intake state.
+	own *discord.Owned
+	oc  ownConf
+	in  *intake
 
 	wsMu   sync.Mutex
 	wsOpen bool

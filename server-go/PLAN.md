@@ -19464,10 +19464,52 @@ bot no longer keeps a lazy Node (G19) up.
   - Check: TestCtG21WorkspacesLazy (fresh lazy server, run alone): two
     lists, the second with the one default row, 0 Node wakes. Unit:
     workspaces defaultws_test.go (kill switch, OWNER, one row).
-- **Next (G21b+):** Discord's gateway in Go (identify, heartbeat, resume,
-  intents, the caches the bridge reads; kill `ALMA_NODE_DC_GATEWAY`), then
-  ⚡ setReaction, model-menu, TTS/opus media, fallback-image and the selfie
-  shortcut for Discord.
+- **G21b: the Discord bot in Go** (`discord/owned.go`,
+  `discordbridge/owned.go`, `ownedmsg.go`). When `discordbridge.BotInGo()`
+  (Enabled, THREADS, LOG, SIGNALS, MEDIA, LEDGER, SEND, INPUT in Go and the
+  new kill switch `ALMA_NODE_DC_GATEWAY` unset; nodeChannel():
+  `ALMA_NODE_CHANNEL_DISCORD`, `ALMA_NODE_GEN_OWNER`,
+  `ALMA_NODE_GEN_REGISTRY`) and the discord group is Go's, Go owns the bot:
+  - `discord.Owned` is discord.js's Client for this bot: login (GET
+    /gateway/bot, the B20 shards with the events kept in process),
+    READY / GUILD_CREATE / guild waits (waitGuildTimeout), the guild,
+    channel, user and message caches, MESSAGE_CREATE (the 5000-id seen
+    set), MESSAGE_UPDATE, INTERACTION_CREATE; the sends, typing,
+    reactions, file sends, message fetches and interaction callbacks on
+    the B20 REST queue. The /api/discord routes and cron sends read it
+    through the same `state` / `done` ops Node's routes used.
+  - DiscordBot's intake (ownedmsg.go): the guild / channel allow lists,
+    attachments (downloaded into the media dir), voice transcription
+    (whisper API through providers.NetForward, then the local CLI), the
+    reply reference (fetched once, reused), mentions / reply-to-bot /
+    name / commands, the group ledger lines, mention-only skipped lists,
+    the 1.5 s detection debounce and its should-respond classifier
+    (toolgen; a plugin provider falls back to Node's 'should-respond'),
+    edits that newly address the bot, button / select interactions.
+  - The bridge's lifecycle: boot, a settings write restarts only when the
+    discord section changed, the 30 s health check (logs only), group
+    status and clear-skipped for the heartbeat (ops 'group-status' /
+    'clear-skipped'), chat send (B93, chatsend.Service.Discord).
+  - The REST client honours network.proxy "system" through
+    providers.SystemGlobalTransport (Chromium's answer, asked of Node —
+    the one way this bot can still wake Node besides G21c's features).
+  - The child gets `ALMA_GO_DISCORD_BOT=1`: initializeDiscordBot returns
+    at once; Node keeps a headless DiscordBridge (setGoDiscordFallback,
+    id go-discord) whose bot is a proxy back to Go (op 'bot'), for what
+    is still Node's: the model menu, TTS / opus media, the fallback image,
+    the owner's selfie, the component handler (G21c).
+  - Check: the Discord set (Brain, B20, B91, G20, CronG13Discord,
+    ChatSendB93, ThreadsB46) passes in go (Go-owned bot, 5 logins),
+    go-proxy, kill-gateway (ALMA_NODE_DC_GATEWAY=1: Node's gateway, 5
+    Go-brain starts), owner, kill-channel, kill-events and twice under
+    Node; 0 DISAGREES, 0 VanishGuard, 0 wakes. Lazy (ALMA_GO_LAZY_NODE=1,
+    fresh): TestCtG21DiscordLazy logs in, answers a mention and stops with
+    one Node wake, the turn's generate_response (Feishu's lazy test
+    likewise). B91 caught the owned state writing an undefined
+    memberCount as null; nodeGuild now leaves empty fields out.
+    Sabotage: "[From: " → "[FROM: " in the owned intake fails G20.
+- **Next (G21c):** ⚡ setReaction's classifier, model-menu, TTS/opus media,
+  fallback-image, the selfie shortcut and Feishu's image/file sends in Go.
 
 
 ## G20: Discord and Feishu turns without Node's brain ops (2026-11-24, Node 9517d2d66; origin/main 1ee0b8f25)

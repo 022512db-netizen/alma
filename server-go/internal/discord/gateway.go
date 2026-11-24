@@ -130,7 +130,11 @@ type bot struct {
 
 // Start spawns and connects the shards of strategy id (a running one is
 // stopped first). Events go to Node in order from here on.
-func (rt *Runtime) Start(id string, o startOpts) error {
+func (rt *Runtime) Start(id string, o startOpts) error { return rt.startWith(id, o, nil) }
+
+// startWith is Start with the events delivered in process, in order, to
+// local (G21b: the bot Go owns, owned.go) instead of to Node.
+func (rt *Runtime) startWith(id string, o startOpts, local func([][]byte)) error {
 	if o.Token == "" {
 		return errors.New("token required")
 	}
@@ -145,6 +149,7 @@ func (rt *Runtime) Start(id string, o startOpts) error {
 	}
 	b := &bot{rt: rt, id: id, opts: o, shards: map[int]*shard{}, thr: &throttle{rt: rt, max: o.MaxConcurrency, states: map[int]*throttleState{}}}
 	b.out = newOutbox(rt, id, func() { go rt.Destroy(id, 0, "") })
+	b.out.local = local
 	for _, sid := range o.ShardIDs {
 		s := &shard{b: b, id: sid, wake: make(chan struct{}, 1), stopCh: make(chan stopReq, 1), done: make(chan struct{})}
 		if raw := o.Sessions[fmt.Sprint(sid)]; raw != nil && string(*raw) != "null" {
@@ -861,9 +866,10 @@ func (t *throttle) wait(ctx context.Context, shardID int) error {
 // --- the ordered event stream to Node ---
 
 type outbox struct {
-	rt   *Runtime
-	id   string
-	gone func()
+	rt    *Runtime
+	id    string
+	gone  func()
+	local func([][]byte) // G21b: the events stay in Go (nil: Node's)
 
 	mu       sync.Mutex
 	evs      [][]byte
@@ -907,6 +913,16 @@ func (o *outbox) loop() {
 			o.mu.Unlock()
 			if len(batch) == 0 {
 				break
+			}
+			if o.local != nil {
+				o.local(batch)
+				o.mu.Lock()
+				o.inflight = false
+				o.mu.Unlock()
+				if o.ctx.Err() != nil {
+					return
+				}
+				continue
 			}
 			body := []byte(`{"op":"events","id":` + string(marshal(o.id)) + `,"events":[` + string(bytes.Join(batch, []byte(","))) + `]}`)
 			for {

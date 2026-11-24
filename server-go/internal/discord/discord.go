@@ -29,6 +29,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -105,6 +106,8 @@ type Runtime struct {
 
 	dedupOnce sync.Once
 	sends     *sendDedup // dedup.go
+
+	owned atomic.Pointer[Owned] // G21b: the bot Go owns (owned.go)
 }
 
 // New makes a runtime with nothing running.

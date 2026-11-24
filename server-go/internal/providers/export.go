@@ -225,3 +225,32 @@ func NetFetchJSON(ctx context.Context, db func() *sql.DB, resolve func(ctx conte
 	}
 	return v, nil
 }
+
+// SystemGlobalTransport is GlobalTransport where network.proxy "system"
+// goes through the proxy Chromium resolves for the origin (Resolve:
+// nodebridge.Client.ResolveProxy; nil, an error or "" is direct), as Node's
+// SystemProxyDispatcher does. G21b: the Discord bot Go owns (its REST
+// requests and its gateway socket) would otherwise have no system proxy.
+type SystemGlobalTransport struct {
+	DB      func() *sql.DB
+	Resolve func(ctx context.Context, target string) (string, error)
+}
+
+// RoundTrip routes one request.
+func (g SystemGlobalTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	loopback := isLoopbackHost(req.URL.Hostname())
+	s := defaultNetSettings()
+	if !loopback && g.DB != nil {
+		if db := g.DB(); db != nil {
+			s = loadNetSettings(req.Context(), db)
+		}
+	}
+	if !loopback && s.Proxy.Enabled && s.Proxy.Type == "system" {
+		s.Proxy = LLMFetchOptions{ResolveSystemProxy: g.Resolve}.systemProxy(req)
+	}
+	tr, err := transportFor(s, loopback)
+	if err != nil {
+		return envTransport.RoundTrip(req)
+	}
+	return tr.RoundTrip(req)
+}

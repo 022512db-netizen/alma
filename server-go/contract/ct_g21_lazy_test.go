@@ -4,9 +4,12 @@ package contract
 
 import (
 	"encoding/json"
+	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -105,6 +108,105 @@ func TestCtG21FeishuLazy(t *testing.T) {
 	if os.Getenv("ALMA_CT_G21_NO_TURN_WAKE") == "1" {
 		noNode("a Feishu turn")
 		t.Logf("lazy: a Feishu bot turn ran with Node never started")
+		return
+	}
+	b, _ := os.ReadFile(logPath)
+	l := string(b)
+	n := strings.Count(l, "[GoLazy] wake")
+	i := strings.Index(l, "[GoLazy] wake")
+	if i < 0 || !strings.HasPrefix(l[i:], "[GoLazy] wake ws /ws/threads generate_response") {
+		t.Fatalf("the first wake is not the turn's generate_response: %.300s", l[max(i, 0):])
+	}
+	t.Logf("lazy: %d Node wake(s), the first the turn's generate_response", n)
+}
+
+// TestCtG21DiscordLazy is G21b's acceptance: on a fresh lazy server (go
+// mode, run alone) an enabled Discord bot logs in, connects the gateway
+// (the scripted one) and takes a mention with Node down — the gateway, its
+// caches and the intake are Go's (discordbridge/owned.go). The mention's
+// turn is a generate_response, which still starts Node until G7, so the
+// first wake must be that one; with ALMA_CT_G21_NO_TURN_WAKE=1 (once G7
+// lands) none at all.
+func TestCtG21DiscordLazy(t *testing.T) {
+	logPath := os.Getenv("ALMA_CT_SERVER_LOG")
+	if os.Getenv("ALMA_CT_SERVER") != "go" || os.Getenv("ALMA_GO_LAZY_NODE") != "1" || os.Getenv("ALMA_CT_LAZY_FRESH") != "1" || logPath == "" {
+		t.Skip("lazy Node: go mode with ALMA_GO_LAZY_NODE=1 ALMA_CT_LAZY_FRESH=1, on a fresh server, only")
+	}
+	for _, e := range []string{"ALMA_NODE_DISCORD", "ALMA_NODE_CHANNEL_DISCORD", "ALMA_NODE_GEN_OWNER", "ALMA_NODE_GEN_REGISTRY", "ALMA_NODE_DC_THREADS", "ALMA_NODE_DC_LOG", "ALMA_NODE_DC_SIGNALS", "ALMA_NODE_DC_MEDIA", "ALMA_NODE_DC_LEDGER", "ALMA_NODE_DC_SEND", "ALMA_NODE_DC_INPUT", "ALMA_NODE_DC_GATEWAY"} {
+		if os.Getenv(e) == "1" {
+			t.Skipf("%s keeps the bot in Node", e)
+		}
+	}
+	noNode := func(when string) { t.Helper(); g21NoNode(t, logPath, when) }
+	noNode("boot")
+	if os.Getenv("ALMA_GO_TURN_BEGIN") != "1" {
+		t.Skip("the bot's /ws/threads is Go's while idle only with ALMA_GO_TURN_BEGIN=1")
+	}
+
+	c := newClient(t)
+	m := ctAuthServer(t)
+	gw := ctDiscordGateway(t)
+	llm := ctLLM(t)
+	_, model := ctProvider(t, c, llm, "custom")
+	llm.On(func(r *mockllm.Request) bool { return strings.Contains(string(r.Body), "single emoji reaction") }, mockllm.Reply{Text: "none"})
+	llm.On(func(r *mockllm.Request) bool {
+		return strings.Contains(string(r.Body), `Reply with ONLY \"YES\" or \"NO\"`)
+	}, mockllm.Reply{Text: "NO"})
+	llm.On(mockllm.MatchUserText("ctg21-dc-lazy"), mockllm.Reply{Text: "Lazy Discord answer from Go."})
+
+	const api = "/discord.com/api/v10"
+	const token = "ct-g21-discord-token"
+	m.json("GET", api+"/gateway/bot", 200, map[string]any{
+		"url": gw.url, "shards": 1,
+		"session_start_limit": map[string]any{"total": 1000, "remaining": 999, "reset_after": 14400000, "max_concurrency": 1},
+	})
+	var sendMu sync.Mutex
+	var sent []string
+	m.on("POST", api+"/channels/700/messages", func(w http.ResponseWriter, _ *http.Request, body string) {
+		var in struct {
+			Content string `json:"content"`
+		}
+		json.Unmarshal([]byte(body), &in)
+		sendMu.Lock()
+		sent = append(sent, in.Content)
+		id := 500 + len(sent)
+		sendMu.Unlock()
+		ctAuthWrite(w, 200, ctDiscordMessage(fmt.Sprint(id), ctDiscordBot, in.Content))
+	})
+	m.on("POST", api+"/channels/700/typing", func(w http.ResponseWriter, _ *http.Request, _ string) { w.WriteHeader(204) })
+	replied := func() bool {
+		sendMu.Lock()
+		defer sendMu.Unlock()
+		for _, s := range sent {
+			if strings.Contains(s, "Lazy Discord answer from Go.") {
+				return true
+			}
+		}
+		return false
+	}
+
+	ctPatchSettingsUndo(t, c, map[string]any{"discord": map[string]any{"enabled": true, "botToken": token, "defaultModel": model}})
+	gw.waitFor(t, `"op":3,`)
+	time.Sleep(1500 * time.Millisecond) // the bot's socket, its health check
+	noNode("bot start")
+
+	msg := ctDiscordMessage("120", ctDiscordOwner, "<@900> hello ctg21-dc-lazy")
+	msg["mentions"] = []any{ctDiscordBot}
+	gw.dispatch("MESSAGE_CREATE", msg)
+	deadline := time.Now().Add(60 * time.Second)
+	for !replied() {
+		if time.Now().After(deadline) {
+			sendMu.Lock()
+			t.Fatalf("no reply sent: %q; requests %v", sent, m.take())
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	time.Sleep(2500 * time.Millisecond) // the turn's tail: reactions, the chat log, the ledger
+	c.put("/api/settings", map[string]any{"discord": map[string]any{"enabled": false, "botToken": token}}).Want(200)
+	gw.waitFor(t, "gw 1 closed")
+	if os.Getenv("ALMA_CT_G21_NO_TURN_WAKE") == "1" {
+		noNode("a Discord turn")
+		t.Logf("lazy: a Discord bot turn ran with Node never started")
 		return
 	}
 	b, _ := os.ReadFile(logPath)

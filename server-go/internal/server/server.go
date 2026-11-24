@@ -1023,7 +1023,15 @@ func New(cfg Config) *Server {
 	// B20: Node's DiscordBot and discord.js Client keep the brain; the
 	// gateway WebSocket and the REST requests run here (served only while
 	// the group is on).
-	s.Discord = discord.New(discord.Config{DB: s.DB, RT: s.Bridge.DiscordRT, Gone: nodebridge.ErrDiscordGone, Route: s.Bridge.DiscordRoute, Logf: log.Printf})
+	dcCfg := discord.Config{DB: s.DB, RT: s.Bridge.DiscordRT, Gone: nodebridge.ErrDiscordGone, Route: s.Bridge.DiscordRoute, Logf: log.Printf}
+	if discordBotInGo(r) {
+		// G21b: no Node to ask for the system proxy; Go resolves it.
+		dcCfg.HTTP = &http.Client{
+			Transport:     providers.SystemGlobalTransport{DB: s.DB, Resolve: s.Bridge.ResolveProxy},
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}
+	}
+	s.Discord = discord.New(dcCfg)
 	// B91: the /api/discord/* routes run here; Node keeps discord.js's caches.
 	s.Discord.Register(r)
 	// The bot's brain (DiscordBridge) runs here too unless ALMA_NODE_DISCORD=1
@@ -1042,6 +1050,8 @@ func New(cfg Config) *Server {
 			// send dedup and the brain's own REST sends.
 			ResolveProxy: s.Bridge.ResolveProxy,
 			Discord:      s.Discord,
+			// G21b: the whole bot (gateway, intake, lifecycle) runs here.
+			BotInGo: discordBotInGo(r),
 		})
 	}
 	pushSvc := &mobilepush.Service{DB: s.DB, Status: func(ctx context.Context) (mobilepush.Status, error) {
@@ -1140,7 +1150,7 @@ func New(cfg Config) *Server {
 	}
 	copilotSvc.Register(r)
 	channels.Register(r, s.DB)
-	(&chatsend.Service{DB: s.DB, Send: s.Bridge.ChatSend, NodeUp: func() bool { return s.Child.Addr() != "" }, Weixin: s.chatSendWeixin, Feishu: s.chatSendFeishu}).Register(r) // B93
+	(&chatsend.Service{DB: s.DB, Send: s.Bridge.ChatSend, NodeUp: func() bool { return s.Child.Addr() != "" }, Weixin: s.chatSendWeixin, Feishu: s.chatSendFeishu, Discord: s.chatSendDiscord}).Register(r) // B93
 	(&voicesend.Service{DB: s.DB, Pending: s.pendingSendVoice, NodeUp: func() bool { return s.Child.Addr() != "" }}).Register(r) // B97
 	// B95: the /api/feishu/* (lark-cli) and /api/weixin/* (QR login) routes;
 	// Node keeps the live bots (feishu-bridge.ts, weixin-bridge.ts).
@@ -1176,6 +1186,16 @@ func New(cfg Config) *Server {
 		if s.FeishuBrain.BotInGo() {
 			feishuSvc.Local = s.FeishuBrain
 			s.Settings.AfterWrite = s.FeishuBrain.SettingsWritten
+		}
+	}
+	if s.DiscordBrain != nil && s.DiscordBrain.BotInGo() {
+		// G21b: restartSettingsDependents' Discord line, after Feishu's.
+		prev := s.Settings.AfterWrite
+		s.Settings.AfterWrite = func(previous, current *jsonx.Object) {
+			if prev != nil {
+				prev(previous, current)
+			}
+			s.DiscordBrain.SettingsWritten(previous, current)
 		}
 	}
 	// The WeChat bot's brain (WeixinBridge) runs here unless
@@ -1639,6 +1659,13 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 	if s.Registry.Enabled(plugins.Group) && s.Plugins != nil {
 		go s.Plugins.Run(ctx, s.waitReady) // B94
+	}
+	if s.DiscordBrain != nil && s.DiscordBrain.BotInGo() {
+		go func() { // G21b: the boot's initializeDiscordBot
+			if s.goReady(ctx) == nil {
+				s.DiscordBrain.Boot()
+			}
+		}()
 	}
 	if s.FeishuBrain != nil && s.FeishuBrain.BotInGo() {
 		go func() { // G21a: the boot's initializeFeishuBot('feishu' / 'lark')

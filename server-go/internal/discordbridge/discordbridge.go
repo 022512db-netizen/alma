@@ -75,6 +75,9 @@ type Config struct {
 	// G20c: the Discord network runtime: the send dedup and the REST
 	// requests the brain's sends make (nil: the sends stay Node's).
 	Discord *discord.Runtime
+	// G21b: the whole bot (gateway, intake, lifecycle) runs here; Node
+	// makes no DiscordBridge (owned.go).
+	BotInGo bool
 }
 
 // Service holds the bots Node has handed over, by id.
@@ -84,6 +87,10 @@ type Service struct {
 	bots map[string]*Bot
 	// led is the last started bot's group ledger (ledger.go).
 	led *ledger
+	// own is this.discordBridge when Go holds the bot (owned.go); closed
+	// is set by Close.
+	own    ownedBridge
+	closed bool
 }
 
 // ledgerOf is a starting bot's group ledger, loaded from the state file
@@ -178,6 +185,23 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(jsonx.Marshal(obj("result", b.ledger.op(body))))
 		return
+	case "bot":
+		// G21b: the headless DiscordBridge's this.bot.<method>(...args).
+		b := s.bot(id)
+		if b == nil || b.own == nil {
+			http.Error(w, `{"error":"no such bot"}`, http.StatusGone)
+			return
+		}
+		args, _ := body.Val("args").([]any)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(jsonx.Marshal(obj("result", b.botOp(str(body.Val("method")), args))))
+		return
+	case "group-status":
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(jsonx.Marshal(obj("result", s.GroupStatus())))
+		return
+	case "clear-skipped":
+		s.ClearSkipped(str(body.Val("chatId")))
 	case "stop":
 		s.mu.Lock()
 		b := s.bots[id]
@@ -229,6 +253,12 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 
 // Close stops every bot (server shutdown).
 func (s *Service) Close() {
+	s.mu.Lock()
+	s.closed = true
+	s.mu.Unlock()
+	s.own.life.Lock()
+	s.stopBridge()
+	s.own.life.Unlock()
 	s.mu.Lock()
 	bots := s.bots
 	s.bots = map[string]*Bot{}
