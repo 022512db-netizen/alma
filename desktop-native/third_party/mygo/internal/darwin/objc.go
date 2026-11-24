@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"unicode/utf8"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -373,12 +374,24 @@ func withPool(fn func()) {
 
 const nsUTF8StringEncoding = 4
 
-// nsString returns an autoreleased NSString.
+// nsString returns an autoreleased NSString, never nil: NSString refuses
+// bytes that are not UTF-8 and answers nil, which AppKit turns into an
+// exception wherever a string is required (initWithString:, a
+// dictionary's value, a title). Thrown inside a block HIServices runs —
+// an input method asking a text field for its text — that exception is
+// a crash (_HIE_CrashOnce), so each stray byte stands as U+FFFD, one
+// character as Go counts it, keeping the ranges told about it right.
 func nsString(s string) id {
+	if !utf8.ValidString(s) {
+		s = string([]rune(s))
+	}
 	b := unsafe.StringData(s)
 	str := send(send(class("NSString"), "alloc"), "initWithBytes:length:encoding:",
 		uintptr(unsafe.Pointer(b)), uintptr(len(s)), nsUTF8StringEncoding)
 	runtime.KeepAlive(s)
+	if str == 0 {
+		return send(class("NSString"), "string")
+	}
 	return autorelease(str)
 }
 
