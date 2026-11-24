@@ -19508,8 +19508,31 @@ bot no longer keeps a lazy Node (G19) up.
     likewise). B91 caught the owned state writing an undefined
     memberCount as null; nodeGuild now leaves empty fields out.
     Sabotage: "[From: " → "[FROM: " in the owned intake fails G20.
-- **Next (G21c):** ⚡ setReaction's classifier, model-menu, TTS/opus media,
-  fallback-image, the selfie shortcut and Feishu's image/file sends in Go.
+- **G21c: what was still Node's** (audit, Node 14ad49ac4). Already Go's
+  before G21c: ⚡ setReaction (G20), Feishu's photo / file / voice sends,
+  its tool-result files and its owner selfie (G21a), Discord voice
+  transcription (G21b). Still Node's with Go's own Discord bot: the /model
+  picker (model-menu, the component handler), the reply media
+  (sendReplyMedia: TTS / opus, the reply's file paths, the inline image,
+  the tool-result files), the fallback image, the owner's selfie DM. Node
+  for good (native or plugins, called only when they are needed): speech
+  synthesis (sherpa, B89 `/__alma_go/tts` op 'generate'), Feishu's local
+  whisper CLI fallback, plugin providers.
+- **G21c-1: the /model picker in Go** (`discordbridge/picker.go`). The
+  command's provider menu, its buttons and selects (provider, model, back,
+  expired / bad / NaN selections) from the database providers while
+  Node's plugin provider registry is empty (`Config.PluginsEmpty`); the
+  picked model is written through `Config.MutateSettings`. A plugin
+  provider or `ALMA_NODE_DC_PICKER=1` leaves them to Node.
+  - Check: TestCtDiscordG21cPicker (golden recorded from Node: the menu,
+    11 interaction callbacks, the default model after each) and the
+    Discord set pass in go (no model-menu / component call reaches Node),
+    go-proxy, kill-gateway, owner, kill-channel, kill-events, kill-picker
+    (ALMA_NODE_DC_PICKER=1: 11 component calls go to Node) and twice under
+    Node; 0 DISAGREES, 0 VanishGuard. TestCtG21DiscordLazy now runs /model
+    and a back button before its turn: still one Node wake, the turn's
+    generate_response. Sabotage: "Model switched to: **" → "Model switched
+    to **" fails G21cPicker.
 
 
 ## G20: Discord and Feishu turns without Node's brain ops (2026-11-24, Node 9517d2d66; origin/main 1ee0b8f25)

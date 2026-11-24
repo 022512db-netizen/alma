@@ -894,7 +894,14 @@ func (b *Bot) onInteraction(d *jsonx.Object) {
 		}
 		ctx, cancel := b.opCtx()
 		defer cancel()
-		v, err := b.call("component", obj("channelId", str(d.Val("channel_id")), "userId", userID, "actionId", action))
+		var v any
+		local, err := b.component(action)
+		switch {
+		case errors.Is(err, errPickerNode):
+			v, err = b.call("component", obj("channelId", str(d.Val("channel_id")), "userId", userID, "actionId", action))
+		case local != nil:
+			v = local
+		}
 		if err != nil {
 			b.s.cfg.Logf("[DiscordBot] interactionCreate error: %s", err.Error())
 			_ = b.own.InteractionCallback(ctx, id, token, nil)

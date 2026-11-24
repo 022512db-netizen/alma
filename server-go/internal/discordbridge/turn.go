@@ -368,6 +368,9 @@ func (b *Bot) command(channelID, userID, command, args string) error {
 	case "model":
 		s := b.settings()
 		current := or(get(s, "discord", "defaultModel"), get(s, "chat", "defaultModel"), "Not set")
+		if ok, err := b.sendModelMenu(channelID, jsonx.ToString(current)); ok {
+			return err
+		}
 		_, err := b.call("model-menu", obj("channelId", channelID, "currentModel", jsonx.ToString(current)))
 		return err
 	default:

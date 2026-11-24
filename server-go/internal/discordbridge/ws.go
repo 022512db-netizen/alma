@@ -34,6 +34,8 @@ type Bot struct {
 	own *discord.Owned
 	oc  ownConf
 	in  *intake
+	// pickCache is the picker's modelSelectCache (picker.go), under mu.
+	pickCache map[string][]string
 
 	wsMu   sync.Mutex
 	wsOpen bool

@@ -1052,6 +1052,16 @@ func New(cfg Config) *Server {
 			Discord:      s.Discord,
 			// G21b: the whole bot (gateway, intake, lifecycle) runs here.
 			BotInGo: discordBotInGo(r),
+			// G21c: the /model picker, while no plugin provider is registered.
+			PluginsEmpty: func() bool {
+				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				defer cancel()
+				return s.Bridge.PluginProvidersEmpty(ctx)
+			},
+			MutateSettings: func(ctx context.Context, fn func(*jsonx.Object) error) error {
+				_, err := s.Settings.Mutate(ctx, fn)
+				return err
+			},
 		})
 	}
 	pushSvc := &mobilepush.Service{DB: s.DB, Status: func(ctx context.Context) (mobilepush.Status, error) {

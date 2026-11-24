@@ -60,6 +60,11 @@ func Enabled() bool { return os.Getenv("ALMA_NODE_DISCORD") != "1" }
 type Config struct {
 	DB       func() *sql.DB
 	Settings func(ctx context.Context) (*jsonx.Object, error)
+	// PluginsEmpty: Node's plugin provider registry is empty, so the
+	// /model picker's providers are the database's (picker.go).
+	PluginsEmpty func() bool
+	// MutateSettings is settings.Service.Mutate (the picker's model).
+	MutateSettings func(ctx context.Context, fn func(*jsonx.Object) error) error
 	// RT calls Node's /__alma_go/discord-rt (nodebridge.DiscordBridge).
 	RT    func(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error)
 	WSURL func() string

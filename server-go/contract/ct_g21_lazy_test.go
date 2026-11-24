@@ -190,6 +190,41 @@ func TestCtG21DiscordLazy(t *testing.T) {
 	time.Sleep(1500 * time.Millisecond) // the bot's socket, its health check
 	noNode("bot start")
 
+	// G21c: /model and a press on its menu, answered with Node down.
+	if os.Getenv("ALMA_NODE_DC_PICKER") != "1" {
+		gw.dispatch("MESSAGE_CREATE", ctDiscordMessage("119", ctDiscordOwner, "/model"))
+		cb := api + "/interactions/1300000000000000099/ct-lazy-tok/callback"
+		m.on("POST", cb, func(w http.ResponseWriter, _ *http.Request, _ string) { w.WriteHeader(204) })
+		deadline := time.Now().Add(30 * time.Second)
+		for {
+			sendMu.Lock()
+			menu := len(sent) > 0 && strings.Contains(sent[0], "Select a provider to browse models")
+			sendMu.Unlock()
+			if menu {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("no /model menu: %v", m.take())
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		gw.dispatch("INTERACTION_CREATE", map[string]any{
+			"id": "1300000000000000099", "application_id": "600", "type": 3, "token": "ct-lazy-tok", "version": 1,
+			"channel": map[string]any{"id": "700", "type": 0}, "channel_id": "700", "guild_id": "800",
+			"member":  map[string]any{"user": ctDiscordOwner, "roles": []any{}, "joined_at": "2026-01-01T00:00:00.000000+00:00", "permissions": "0"},
+			"data":    map[string]any{"custom_id": "model_back", "component_type": 2},
+			"message": ctDiscordMessage("399", ctDiscordBot, "menu"), "app_permissions": "0", "locale": "en-US", "entitlements": []any{},
+		})
+		for m.hitCount("POST", cb) < 1 {
+			if time.Now().After(deadline) {
+				t.Fatalf("no interaction callback: %v", m.take())
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		time.Sleep(500 * time.Millisecond)
+		noNode("the /model picker")
+	}
+
 	msg := ctDiscordMessage("120", ctDiscordOwner, "<@900> hello ctg21-dc-lazy")
 	msg["mentions"] = []any{ctDiscordBot}
 	gw.dispatch("MESSAGE_CREATE", msg)
