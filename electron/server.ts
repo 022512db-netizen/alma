@@ -33439,6 +33439,19 @@ ${memoryList}`;
 
     // removed getWsClients - unused
 
+
+    /**
+     * On process exit: stop the Feishu/Lark bots so their lark-cli event bus
+     * goes with Alma instead of idling on for a minute (Discord: tangcuyu).
+     */
+    async stopChatBotsForExit(timeoutMs: number): Promise<void> {
+        const bridges = [this.feishuBridge, this.larkBridge].filter((b): b is FeishuBridge => !!b);
+        if (!bridges.length) return;
+        await Promise.race([
+            Promise.allSettled(bridges.map(b => b.stop())),
+            new Promise(resolve => setTimeout(resolve, timeoutMs).unref?.()),
+        ]);
+    }
     async stop(): Promise<void> {
         this.genMirrorSampler.flush();
         // The turns this quit cuts off: their finalizers clear isGenerating as

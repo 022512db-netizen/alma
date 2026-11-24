@@ -61,6 +61,7 @@ function locateResources(): void {
 }
 
 async function serve(options: CliOptions) {
+    let runningServer: { stopChatBotsForExit(timeoutMs: number): Promise<void> } | null = null;
     if (options.dataDir) process.env.ALMA_DATA_DIR = path.resolve(options.dataDir);
     locateResources();
     // Like the desktop main process, a stray async error must not take the
@@ -72,6 +73,7 @@ async function serve(options: CliOptions) {
     try {
         const { APIServer } = await import('../server.js');
         const server = new APIServer(options.port);
+        runningServer = server;
         const actualPort = await server.start();
         console.log(`[alma-server] Alma ${version} ready on http://127.0.0.1:${actualPort}`);
         if (actualPort !== options.port) {
@@ -110,16 +112,28 @@ async function serve(options: CliOptions) {
         if (shuttingDown) return;
         shuttingDown = true;
         console.log('\n[alma-server] Shutting down...');
+        // Both run side by side: the app kills this process 5 s after asking.
         // The Computer Use helper outlives a plain exit; left running, macOS
         // charges its Screen Recording to this Alma once it is gone (after an
         // update, to the replaced one), and the next Alma's remote screen
         // would be refused through it.
-        try {
-            const { stopComputerUseForExit } = await import('../tools/computerUseManager.js');
-            await stopComputerUseForExit(2_000);
-        } catch (err) {
-            console.error('[alma-server] Could not stop the computer-use helper:', err);
-        }
+        const computerUse = (async () => {
+            try {
+                const { stopComputerUseForExit } = await import('../tools/computerUseManager.js');
+                await stopComputerUseForExit(2_000);
+            } catch (err) {
+                console.error('[alma-server] Could not stop the computer-use helper:', err);
+            }
+        })();
+        // Feishu/Lark bots: their lark-cli event bus goes with Alma.
+        const chatBots = (async () => {
+            try {
+                await runningServer?.stopChatBotsForExit(4_000);
+            } catch (err) {
+                console.error('[alma-server] Could not stop the chat bots:', err);
+            }
+        })();
+        await Promise.all([computerUse, chatBots]);
         hardExit(0);
     };
     process.on('SIGINT', shutdown);

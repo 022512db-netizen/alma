@@ -941,7 +941,7 @@ export class FeishuBot {
             return;
         }
 
-        this.stopEventConsumer();
+        void this.stopEventConsumer();
 
         const child = spawn(cli, [...this.manager.profileArgs(), 'event', 'consume', 'im.message.receive_v1', '--as', 'bot', '--quiet'], {
             env: (() => {
@@ -1002,7 +1002,8 @@ export class FeishuBot {
         }, delay);
     }
 
-    private stopEventConsumer(): void {
+    /** Kills the consumer child; resolves once it has exited (at most ~3.5s). */
+    private stopEventConsumer(): Promise<void> {
         if (this.consumerRestartTimer) {
             clearTimeout(this.consumerRestartTimer);
             this.consumerRestartTimer = null;
@@ -1033,8 +1034,18 @@ export class FeishuBot {
                 }
             }, 3000);
             killTimer.unref?.();
-            proc.on('exit', () => clearTimeout(killTimer));
+            return new Promise<void>(resolve => {
+                const giveUp = setTimeout(resolve, 3500);
+                giveUp.unref?.();
+                proc.on('exit', () => {
+                    clearTimeout(killTimer);
+                    clearTimeout(giveUp);
+                    resolve();
+                });
+                if (proc.exitCode !== null || proc.signalCode !== null) resolve();
+            });
         }
+        return Promise.resolve();
     }
 
     // ── Health Check ──
@@ -1127,10 +1138,12 @@ export class FeishuBot {
             this.healthCheckTimer = null;
         }
 
-        // Note: do NOT run `lark-cli event stop` here — the event bus daemon is
-        // shared across profiles and stopping it would kill the other brand's
-        // event stream. Killing our consumer child is enough.
-        this.stopEventConsumer();
+        await this.stopEventConsumer();
+        // The event bus daemon (one per app id) would otherwise linger ~30-60s
+        // after its last consumer, outliving Alma on quit (Discord: tangcuyu).
+        // Without --force lark-cli refuses while any consumer is still
+        // attached, so a bus something else is reading from stays up.
+        await this.manager.run(['event', 'stop'], { timeoutMs: 7_000 }).catch(() => undefined);
 
         this.log(`${this.logTag} Stopped`);
     }
