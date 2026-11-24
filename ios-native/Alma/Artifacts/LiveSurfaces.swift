@@ -5,13 +5,14 @@
 
 import SwiftUI
 import UIKit
-import CoreImage
+
+import AVFoundation
 import WebRTC
 
 // MARK: - Video surface
 
-/// A Metal-backed renderer for the Mac's video track. Reports the first
-/// drawn frame so the JPEG underneath can be dropped without a black flash.
+/// The renderer for the Mac's video track. Reports the first frame so the
+/// JPEG underneath can be dropped without a black flash.
 struct RTCVideoSurface: UIViewRepresentable {
     let track: RTCVideoTrack
     let onFirstFrame: () -> Void
@@ -19,7 +20,8 @@ struct RTCVideoSurface: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(onFirstFrame: onFirstFrame) }
 
     func makeUIView(context: Context) -> VideoHost {
-        let host = VideoHost(delegate: context.coordinator)
+        let host = VideoHost()
+        host.onSize = { [weak coordinator = context.coordinator] size in coordinator?.drew(size) }
         host.attach(track)
         context.coordinator.track = track
         return host
@@ -37,415 +39,215 @@ struct RTCVideoSurface: UIViewRepresentable {
         coordinator.track = nil
     }
 
-    @MainActor final class Coordinator: NSObject, RTCVideoViewDelegate {
+    @MainActor final class Coordinator: NSObject {
         var track: RTCVideoTrack?
         var reported = false
         let onFirstFrame: () -> Void
 
         init(onFirstFrame: @escaping () -> Void) { self.onFirstFrame = onFirstFrame }
 
-        nonisolated func videoView(_ videoView: RTCVideoRenderer, didChangeVideoSize size: CGSize) {
-            guard size.width > 0, size.height > 0 else { return }
-            nonisolated(unsafe) let drew = videoView
-            Task { @MainActor [weak self] in
-                if let v = drew as? StillVideoView { v.host?.renewalDrew(v) }
-                guard let self, !self.reported else { return }
-                self.reported = true
-                NSLog("[BrowserLive] video first frame %.0fx%.0f", size.width, size.height)
-                Log.view.info("screen video: first frame \(Int(size.width))×\(Int(size.height))")
-                self.onFirstFrame()
-            }
+        func drew(_ size: CGSize) {
+            guard size.width > 0, size.height > 0, !reported else { return }
+            reported = true
+            NSLog("[BrowserLive] video first frame %.0fx%.0f", size.width, size.height)
+            Log.view.info("screen video: first frame \(Int(size.width))×\(Int(size.height))")
+            onFirstFrame()
         }
     }
 }
 
-/// Holds the Metal view and can put a new one in its place. A drawable
-/// that went blank while frames stopped drew nothing new once they came
-/// again (only a resize brought it back), so a picture that started moving
-/// after a still went black on the phone and stayed black for as long as
-/// it moved, with the Mac sending lit frames all along. When the still
-/// hands the picture back, a new Metal view takes it, under the still,
-/// which goes only once the new view has drawn.
+/// Shows the track's frames on an AVSampleBufferDisplayLayer. The Metal
+/// view WebRTC ships (RTCMTLVideoView) lost its picture on phones again and
+/// again: its drawable went black once the computer's screen held still, on
+/// a resize, and in a view that came up on a link already playing (the full
+/// screen), and once blank it could stay blank, or stale, while frames kept
+/// coming (Discord: Been, Crispin, jym — the Mac answering every swipe, the
+/// phone frozen or black). The display layer keeps the last frame it was
+/// given for as long as nothing replaces it, at any size, in any window.
 final class VideoHost: UIView {
-    private weak var delegate: RTCVideoViewDelegate?
-    private(set) var video: StillVideoView
-    private var track: RTCVideoTrack?
-    /// The view being replaced, kept on top until the new one draws.
-    private var leaving: StillVideoView?
-    private var leaveTimer: Timer?
+    override class var layerClass: AnyClass { AVSampleBufferDisplayLayer.self }
 
-    init(delegate: RTCVideoViewDelegate) {
-        self.delegate = delegate
-        video = StillVideoView(frame: .zero)
+    private let renderer: FrameLayerRenderer
+    private var track: RTCVideoTrack?
+    /// The size of the first frame (and of each change), on the main thread.
+    var onSize: ((CGSize) -> Void)?
+
+    init() {
+        let display = AVSampleBufferDisplayLayer()
+        renderer = FrameLayerRenderer(display: display)
         super.init(frame: .zero)
+        // layerClass made one already; draw into that one.
+        renderer.display = layer as! AVSampleBufferDisplayLayer
+        renderer.display.videoGravity = .resizeAspect
+        renderer.display.backgroundColor = UIColor.clear.cgColor
         backgroundColor = .clear
-        setUp(video)
-        addSubview(video)
+        isUserInteractionEnabled = false
+        renderer.onSize = { [weak self] size in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.onSize?(size) } }
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    private func setUp(_ v: StillVideoView) {
-        v.videoContentMode = .scaleAspectFit
-        v.backgroundColor = .clear
-        v.delegate = delegate
-        v.host = self
-        v.frame = bounds
-    }
-
     func attach(_ track: RTCVideoTrack) {
-        if let old = self.track {
-            old.remove(video)
-            old.remove(video.keeper)
-            video.keeper.forget()
-            video.dropStill()
-        }
-        finishLeaving()
+        self.track?.remove(renderer)
+        renderer.reset()
         self.track = track
-        track.add(video)
-        track.add(video.keeper)
+        track.add(renderer)
     }
 
     func detach() {
-        finishLeaving()
-        track?.remove(video)
-        track?.remove(video.keeper)
+        track?.remove(renderer)
         track = nil
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        video.frame = bounds
-        leaving?.frame = bounds
-    }
-
-    /// The still over `old` is handing the picture back: give it to a new
-    /// Metal view instead of the drawable that may have gone blank.
-    func renew(from old: StillVideoView) {
-        guard old === video, leaving == nil, let track else {
-            old.dropStill()
-            return
-        }
-        let fresh = StillVideoView(frame: bounds)
-        setUp(fresh)
-        insertSubview(fresh, belowSubview: old)
-        old.stopWatching()
-        track.add(fresh)
-        track.add(fresh.keeper)
-        track.remove(old)
-        video = fresh
-        leaving = old
-        Log.view.info("screen video: frames flowing again, a new Metal view draws them")
-        // A new view reports its first frame size once it draws; if that
-        // never comes, the still goes anyway after a moment.
-        leaveTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated { self?.finishLeaving() }
-        }
-    }
-
-    /// `v` drew a frame: the view it replaces can go.
-    func renewalDrew(_ v: StillVideoView) {
-        guard leaving != nil, v === video else { return }
-        finishLeaving()
-    }
-
-    private func finishLeaving() {
-        leaveTimer?.invalidate()
-        leaveTimer = nil
-        guard let old = leaving else { return }
-        leaving = nil
-        track?.remove(old)
-        track?.remove(old.keeper)
-        old.removeFromSuperview()
-    }
-}
-
-/// An RTCMTLVideoView that draws its last frame again when it is resized.
-/// RTCMTLVideoView draws a frame once (it skips one whose timestamp it has
-/// drawn), and a resize resets its drawable: a still desktop sends no new
-/// frame, so the picture stayed black until something on the computer
-/// changed. The keyboard coming up on an iPad moved the stage by a
-/// fraction of a point, which resized it by half a point (Discord: Crispin).
-final class StillVideoView: RTCMTLVideoView {
-    /// Added to the track beside the view: keeps the frame it last got.
-    let keeper = LastFrameKeeper()
-    weak var host: VideoHost?
-    private var drawnSize: CGSize = .zero
-
-    /// A resize resets the drawable: draw the last frame into it again.
-    private func relayout() {
-        guard bounds.size != drawnSize else { return }
-        let first = drawnSize == .zero
-        let was = drawnSize
-        drawnSize = bounds.size
-        guard !first, bounds.width > 0, bounds.height > 0 else {
-            Log.view.info("screen video view: \(Self.text(bounds.size)) window=\(window != nil)")
-            return
-        }
-        let age = keeper.age.map { String(format: "%.1fs", $0) } ?? "none"
-        let again = keeper.again()
-        Log.view.info("screen video view: \(Self.text(was)) → \(Self.text(bounds.size)), last frame \(age) ago, \(again == nil ? "nothing to redraw" : "redrawn")")
-        if let again { renderFrame(again) }
     }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        Log.view.info("screen video view: \(window == nil ? "left the window" : "in a window") \(Self.text(bounds.size)) hidden=\(isHidden) alpha=\(alpha)")
-        watch?.invalidate()
-        watch = nil
-        guard window != nil else { return }
-        if still.superview == nil {
-            still.contentMode = .scaleAspectFit
-            still.isUserInteractionEnabled = false
-            still.isHidden = true
-            addSubview(still)
-            keeper.onFrame = { [weak self] in
-                DispatchQueue.main.async { MainActor.assumeIsolated { self?.frameCame() } }
-            }
-        }
-        // The Metal drawable does not keep a picture that no new frame
-        // replaces: on a phone it went black a couple of seconds after the
-        // computer's screen stopped changing (a still Mac sends nothing),
-        // and drawing the last frame into it again did not bring it back;
-        // only a resize did (Discord: Been, a headless Mac). Once frames
-        // stop, the last one is laid over it as a plain image instead,
-        // which follows the frames until they keep coming (frameCame).
-        watch = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.showStillIfQuiet() }
-        }
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        still.frame = bounds
-        relayout()
-    }
-
-    /// A frame quiet this long is a still screen: lay it over as an image.
-    static let quietAfter: CFTimeInterval = 1
-    private let still = UIImageView()
-    private var watch: Timer?
-    private var stillSerial: Int?
-    private var making: Int?
-
-    private func showStillIfQuiet() {
-        #if DEBUG
-        // ALMA_DEV_SCREEN_BLANK_DRAWABLE: the drawable goes blank once
-        // frames stop, as it does on a phone (the simulator keeps it).
-        if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_BLANK_DRAWABLE"] == "1",
-           let age = keeper.age, age >= Self.quietAfter * 1.5 {
-            for v in subviews where v !== still { v.isHidden = true }
-        }
-        #endif
-        guard window != nil, let (frame, serial, age) = keeper.latest(), age >= Self.quietAfter,
-              stillSerial != serial, making != serial else { return }
-        making = serial
-        Self.imageQueue.async { [weak self] in
-            let image = Self.image(frame)
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    guard let self, self.making == serial else { return }
-                    self.making = nil
-                    defer {
-                        if self.followAgain {
-                            self.followAgain = false
-                            self.followFrames()
-                        }
-                    }
-                    // A frame came while it was made: that one is drawn.
-                    guard let image, self.keeper.latest()?.serial == serial else { return }
-                    self.still.image = image
-                    self.still.isHidden = false
-                    self.stillSerial = serial
-                    Log.view.info("screen video: still \(Int(image.size.width))×\(Int(image.size.height)) laid over")
-                }
-            }
-        }
-    }
-
-    /// A new frame. While no still is up, the Metal view draws it. Once one
-    /// is up, the drawable behind it can be the one that went blank or
-    /// stale while frames stopped, and it drew nothing new until a resize:
-    /// the picture a tap made never showed until a zoom (Discord: Been). So
-    /// the still follows the frames instead, and hands the picture back to
-    /// the Metal view only once they keep coming (the screen is moving).
-    private func frameCame() {
-        let now = CACurrentMediaTime()
-        let gap = now - lastFrameAt
-        lastFrameAt = now
-        guard stillSerial != nil || !still.isHidden else {
-            making = nil
-            return
-        }
-        if flowStart == nil || gap > Self.flowGap { flowStart = now }
-        if let start = flowStart, now - start >= Self.handBackAfter {
-            if let host {
-                host.renew(from: self)
-            } else {
-                Log.view.info("screen video: frames flowing again, the Metal view draws them")
-                dropStill()
-            }
-            return
-        }
-        followFrames()
-    }
-
-    /// Frames this close together are the screen moving...
-    static let flowGap: CFTimeInterval = 0.25
-    /// ...and moving this long gives the picture back to the Metal view.
-    static let handBackAfter: CFTimeInterval = 1.5
-    private var lastFrameAt: CFTimeInterval = 0
-    private var flowStart: CFTimeInterval?
-    private var followAgain = false
-
-    /// The still shows the latest frame, made one at a time (the newest
-    /// wins).
-    private func followFrames() {
-        guard let (frame, serial, _) = keeper.latest(), stillSerial != serial else { return }
-        if making != nil {
-            followAgain = true
-            return
-        }
-        making = serial
-        Self.imageQueue.async { [weak self] in
-            let image = Self.image(frame)
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    guard let self, self.making == serial else { return }
-                    self.making = nil
-                    if let image, self.stillSerial != nil || !self.still.isHidden {
-                        self.still.image = image
-                        self.still.isHidden = false
-                        self.stillSerial = serial
-                    }
-                    if self.followAgain {
-                        self.followAgain = false
-                        self.followFrames()
-                    }
-                }
-            }
-        }
-    }
-
-    /// This view is being replaced: it keeps its still up, and stops
-    /// following frames.
-    func stopWatching() {
-        watch?.invalidate()
-        watch = nil
-        keeper.onFrame = nil
-        making = nil
-        followAgain = false
-    }
-
-    /// The track changed: the old still is no picture of the new one.
-    func dropStill() {
-        making = nil
-        stillSerial = nil
-        flowStart = nil
-        followAgain = false
-        still.isHidden = true
-        still.image = nil
-    }
-
-    private static let imageQueue = DispatchQueue(label: "alma.screen.still", qos: .userInitiated)
-    nonisolated(unsafe) private static let ciContext = CIContext()
-
-    /// The frame as an image the size it is streamed at.
-    nonisolated static func image(_ frame: RTCVideoFrame) -> UIImage? {
-        guard let cv = frame.buffer as? RTCCVPixelBuffer else { return nil }
-        var ci = CIImage(cvPixelBuffer: cv.pixelBuffer)
-        let full = ci.extent
-        if cv.cropWidth > 0, cv.cropHeight > 0,
-           Int(full.width) != Int(cv.cropWidth) || Int(full.height) != Int(cv.cropHeight) {
-            // Core Image counts y from the bottom.
-            let r = CGRect(x: CGFloat(cv.cropX), y: full.height - CGFloat(cv.cropY) - CGFloat(cv.cropHeight),
-                           width: CGFloat(cv.cropWidth), height: CGFloat(cv.cropHeight))
-            ci = ci.cropped(to: r)
-        }
-        guard let cg = ciContext.createCGImage(ci, from: ci.extent) else { return nil }
-        let orientation: UIImage.Orientation
-        switch frame.rotation {
-        case ._90: orientation = .right
-        case ._180: orientation = .down
-        case ._270: orientation = .left
-        default: orientation = .up
-        }
-        return UIImage(cgImage: cg, scale: 1, orientation: orientation)
-    }
-
-    nonisolated static func text(_ s: CGSize) -> String {
-        String(format: "%.1f×%.1f", s.width, s.height)
-    }
-
-    /// The same picture as a frame not yet drawn.
-    nonisolated static func again(_ frame: RTCVideoFrame) -> RTCVideoFrame {
-        RTCVideoFrame(buffer: frame.buffer, rotation: frame.rotation, timeStampNs: frame.timeStampNs + 1)
+        Log.view.info("screen video view: \(window == nil ? "left the window" : "in a window") \(VideoLog.text(bounds.size)) status=\(renderer.statusText)")
+        // A layer the system stopped (the app in the background) shows
+        // nothing until it is flushed: give it the last frame again.
+        if window != nil { renderer.revive() }
     }
 }
 
-/// The track's latest frame, for StillVideoView to draw again.
-nonisolated final class LastFrameKeeper: NSObject, RTCVideoRenderer, @unchecked Sendable {
+/// Hands each frame of the track to a display layer as a sample buffer to
+/// show at once. Called on WebRTC's thread.
+nonisolated final class FrameLayerRenderer: NSObject, RTCVideoRenderer, @unchecked Sendable {
     private let lock = NSLock()
-    private var last: RTCVideoFrame?
-    private var lastAt: CFTimeInterval = 0
-    /// A gap this long between frames is worth a line when they resume
-    /// (a still desktop sends none: that alone is no fault).
-    static let stall: CFTimeInterval = 5
+    private var _display: AVSampleBufferDisplayLayer
+    private var last: CMSampleBuffer?
+    private var lastSize: CGSize = .zero
+    private var failures = 0
+    var onSize: (@Sendable (CGSize) -> Void)?
 
-    func setSize(_ size: CGSize) {}
+    init(display: AVSampleBufferDisplayLayer) { _display = display }
 
-    /// Called on WebRTC's thread for every frame the track sends.
-    var onFrame: (@Sendable () -> Void)? {
-        get { lock.lock(); defer { lock.unlock() }; return frameHook }
-        set { lock.lock(); frameHook = newValue; lock.unlock() }
+    var display: AVSampleBufferDisplayLayer {
+        get { lock.lock(); defer { lock.unlock() }; return _display }
+        set { lock.lock(); _display = newValue; lock.unlock() }
     }
-    private var frameHook: (@Sendable () -> Void)?
-    private var serial = 0
 
-    func renderFrame(_ frame: RTCVideoFrame?) {
-        guard let frame else { return }
-        let now = CACurrentMediaTime()
-        lock.lock()
-        let gap = lastAt > 0 ? now - lastAt : 0
-        last = frame
-        lastAt = now
-        serial += 1
-        let hook = frameHook
-        lock.unlock()
-        hook?()
-        if gap >= Self.stall {
-            Log.view.info("screen video: frames again after \(String(format: "%.1f", gap))s still, \(frame.width)×\(frame.height)")
+    var statusText: String {
+        switch display.sampleBufferRenderer.status {
+        case .rendering: "rendering"
+        case .failed: "failed"
+        default: "idle"
         }
     }
 
-    /// How long ago the last frame came (nil before the first).
-    var age: CFTimeInterval? {
-        lock.lock(); defer { lock.unlock() }
-        return lastAt > 0 ? CACurrentMediaTime() - lastAt : nil
-    }
-
-    func forget() {
+    func reset() {
         lock.lock()
         last = nil
-        lastAt = 0
+        lastSize = .zero
         lock.unlock()
     }
 
-    /// The last frame the track sent, which one it was, and how long ago.
-    func latest() -> (frame: RTCVideoFrame, serial: Int, age: CFTimeInterval)? {
-        lock.lock(); defer { lock.unlock() }
-        guard let last, lastAt > 0 else { return nil }
-        return (last, serial, CACurrentMediaTime() - lastAt)
+    func setSize(_ size: CGSize) {}
+
+    func renderFrame(_ frame: RTCVideoFrame?) {
+        guard let frame, let pixels = Self.pixelBuffer(frame), let sample = Self.sample(pixels) else { return }
+        let size = CGSize(width: CVPixelBufferGetWidth(pixels), height: CVPixelBufferGetHeight(pixels))
+        lock.lock()
+        let changed = size != lastSize
+        lastSize = size
+        last = sample
+        let display = _display
+        lock.unlock()
+        enqueue(sample, on: display)
+        if changed { onSize?(size) }
     }
 
-    /// The last frame, newer than any drawn (nil before the first).
-    func again() -> RTCVideoFrame? {
+    /// Shows the last frame again on a layer that has to start over.
+    func revive() {
         lock.lock()
-        defer { lock.unlock() }
-        guard let last else { return nil }
-        let again = StillVideoView.again(last)
-        self.last = again
-        return again
+        let sample = last
+        let display = _display
+        lock.unlock()
+        let renderer = display.sampleBufferRenderer
+        guard renderer.status == .failed || renderer.requiresFlushToResumeDecoding else { return }
+        Log.view.info("screen video: display layer \(renderer.status == .failed ? "failed" : "stopped"), flushed")
+        renderer.flush()
+        if let sample { renderer.enqueue(sample) }
+    }
+
+    private func enqueue(_ sample: CMSampleBuffer, on display: AVSampleBufferDisplayLayer) {
+        let renderer = display.sampleBufferRenderer
+        if renderer.status == .failed || renderer.requiresFlushToResumeDecoding {
+            lock.lock()
+            failures += 1
+            let n = failures
+            lock.unlock()
+            if n <= 3 || n % 100 == 0 {
+                Log.view.info("screen video: display layer failed (\(renderer.error?.localizedDescription ?? "no error")), flushed (\(n))")
+            }
+            renderer.flush()
+        }
+        renderer.enqueue(sample)
+    }
+
+    /// The frame as a pixel buffer the layer can show: the decoder's own
+    /// when it is uncropped, else a copy of the visible part.
+    static func pixelBuffer(_ frame: RTCVideoFrame) -> CVPixelBuffer? {
+        if let cv = frame.buffer as? RTCCVPixelBuffer {
+            let pb = cv.pixelBuffer
+            let w = CVPixelBufferGetWidth(pb), h = CVPixelBufferGetHeight(pb)
+            if cv.cropX == 0, cv.cropY == 0, Int(cv.cropWidth) == w, Int(cv.cropHeight) == h { return pb }
+        }
+        return nv12(frame.buffer.toI420())
+    }
+
+    /// An I420 picture copied into a new NV12 pixel buffer.
+    static func nv12(_ i420: RTCI420BufferProtocol) -> CVPixelBuffer? {
+        let w = Int(i420.width), h = Int(i420.height)
+        guard w > 0, h > 0 else { return nil }
+        var out: CVPixelBuffer?
+        let attrs = [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary
+        guard CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, attrs, &out) == kCVReturnSuccess,
+              let out else { return nil }
+        CVPixelBufferLockBaseAddress(out, [])
+        defer { CVPixelBufferUnlockBaseAddress(out, []) }
+        guard let yDst = CVPixelBufferGetBaseAddressOfPlane(out, 0)?.assumingMemoryBound(to: UInt8.self),
+              let uvDst = CVPixelBufferGetBaseAddressOfPlane(out, 1)?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        let yStride = CVPixelBufferGetBytesPerRowOfPlane(out, 0), uvStride = CVPixelBufferGetBytesPerRowOfPlane(out, 1)
+        for row in 0..<h {
+            memcpy(yDst + row * yStride, i420.dataY + row * Int(i420.strideY), w)
+        }
+        let cw = (w + 1) / 2, ch = (h + 1) / 2
+        for row in 0..<ch {
+            let u = i420.dataU + row * Int(i420.strideU), v = i420.dataV + row * Int(i420.strideV)
+            let d = uvDst + row * uvStride
+            for col in 0..<cw {
+                d[col * 2] = u[col]
+                d[col * 2 + 1] = v[col]
+            }
+        }
+        return out
+    }
+
+    /// A sample buffer that shows `pixels` as soon as it is enqueued.
+    static func sample(_ pixels: CVPixelBuffer) -> CMSampleBuffer? {
+        var format: CMVideoFormatDescription?
+        guard CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: pixels, formatDescriptionOut: &format) == noErr,
+              let format else { return nil }
+        var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: .zero, decodeTimeStamp: .invalid)
+        var sample: CMSampleBuffer?
+        guard CMSampleBufferCreateReadyWithImageBuffer(allocator: nil, imageBuffer: pixels, formatDescription: format,
+                                                       sampleTiming: &timing, sampleBufferOut: &sample) == noErr,
+              let sample else { return nil }
+        if let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: true),
+           CFArrayGetCount(attachments) > 0 {
+            let dict = unsafeBitCast(CFArrayGetValueAtIndex(attachments, 0), to: CFMutableDictionary.self)
+            CFDictionarySetValue(dict, Unmanaged.passUnretained(kCMSampleAttachmentKey_DisplayImmediately).toOpaque(),
+                                 Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
+        }
+        return sample
+    }
+}
+
+/// Sizes as the screen log writes them.
+enum VideoLog {
+    nonisolated static func text(_ s: CGSize) -> String {
+        String(format: "%.1f×%.1f", s.width, s.height)
     }
 }
 

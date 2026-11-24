@@ -486,7 +486,7 @@ struct ScreenLaptopLayout<Screen: View>: View {
             .frame(width: g.size.width, height: g.size.height, alignment: .top)
             .onChange(of: room, initial: true) { _, now in
                 if follows || steady.width != now.width || now.height > steady.height { steady = now }
-                Log.view.info("screen full room: \(StillVideoView.text(now)) in \(StillVideoView.text(size)) at y \(String(format: "%.1f", global.minY)) visible to \(visibleBottom.map { String(format: "%.1f", $0) } ?? "-") insets top \(String(format: "%.1f", insets.top)) bottom \(String(format: "%.1f", insets.bottom))\(folded ? " folded" : "")")
+                Log.view.info("screen full room: \(VideoLog.text(now)) in \(VideoLog.text(size)) at y \(String(format: "%.1f", global.minY)) visible to \(visibleBottom.map { String(format: "%.1f", $0) } ?? "-") insets top \(String(format: "%.1f", insets.top)) bottom \(String(format: "%.1f", insets.bottom))\(folded ? " folded" : "")")
             }
             .onChange(of: rooms, initial: true) { _, now in onRooms(now) }
             .onChange(of: insets.bottom, initial: true) { _, inset in if folded { deckInset = inset } }

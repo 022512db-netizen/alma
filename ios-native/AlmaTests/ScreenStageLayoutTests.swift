@@ -98,21 +98,24 @@ final class ScreenStageStillPictureTests: XCTestCase {
         XCTAssertEqual(ScreenStage.whole(10.3, 3), 31.0 / 3, accuracy: 0.0001)
     }
 
-    func testResizedVideoViewDrawsTheLastFrameAgain() {
+    /// Every frame reaches the display layer as a sample buffer shown at
+    /// once: the decoder's own buffer when uncropped, a copy of the
+    /// visible part when cropped.
+    func testFramesBecomeImmediateSampleBuffers() {
         var pb: CVPixelBuffer?
-        CVPixelBufferCreate(nil, 4, 4, kCVPixelFormatType_32BGRA, nil, &pb)
-        let frame = RTCVideoFrame(buffer: RTCCVPixelBuffer(pixelBuffer: pb!), rotation: ._90, timeStampNs: 1_000)
-        let again = StillVideoView.again(frame)
-        XCTAssert(again.buffer === frame.buffer, "the same picture")
-        XCTAssertEqual(again.rotation, ._90)
-        XCTAssertNotEqual(again.timeStampNs, frame.timeStampNs, "RTCMTLVideoView skips a timestamp it drew")
-        XCTAssertNotEqual(StillVideoView.again(again).timeStampNs, again.timeStampNs)
-        // Each resize draws a frame newer than the one before.
-        let keeper = LastFrameKeeper()
-        XCTAssertNil(keeper.again(), "nothing to draw before the first frame")
-        keeper.renderFrame(frame)
-        let one = keeper.again(), two = keeper.again()
-        XCTAssert(one?.buffer === frame.buffer)
-        XCTAssertGreaterThan(two!.timeStampNs, one!.timeStampNs)
+        CVPixelBufferCreate(nil, 64, 32, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                            [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &pb)
+        let whole = RTCVideoFrame(buffer: RTCCVPixelBuffer(pixelBuffer: pb!), rotation: ._0, timeStampNs: 1)
+        XCTAssert(FrameLayerRenderer.pixelBuffer(whole) === pb!, "an uncropped frame is shown as decoded")
+        let cropped = RTCVideoFrame(buffer: RTCCVPixelBuffer(pixelBuffer: pb!, adaptedWidth: 32, adaptedHeight: 16,
+                                                             cropWidth: 32, cropHeight: 16, cropX: 8, cropY: 4),
+                                    rotation: ._0, timeStampNs: 2)
+        let part = FrameLayerRenderer.pixelBuffer(cropped)
+        XCTAssertEqual(part.map(CVPixelBufferGetWidth), 32)
+        XCTAssertEqual(part.map(CVPixelBufferGetHeight), 16)
+        let sample = FrameLayerRenderer.sample(pb!)
+        XCTAssertNotNil(sample)
+        let attachments = CMSampleBufferGetSampleAttachmentsArray(sample!, createIfNecessary: false) as? [[CFString: Any]]
+        XCTAssertEqual(attachments?.first?[kCMSampleAttachmentKey_DisplayImmediately] as? Bool, true)
     }
 }
