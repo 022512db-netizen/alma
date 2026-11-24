@@ -1,0 +1,531 @@
+//go:build e2e
+
+package app
+
+// Boards against an in-memory boards server (board.ts's rules for
+// placing and starting cards) in front of the faked herdr: make a board,
+// add cards, drag one to In progress, then let the server move cards on
+// and tell the app with board_changed.
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+)
+
+type bdFake struct {
+	mu     sync.Mutex
+	boards []*bdBoard
+	cards  []*bdCard
+	n      int
+	moves  []string // "id column index" of every PATCH that moved a card
+}
+
+func (f *bdFake) id(prefix string) string { f.n++; return fmt.Sprintf("%s_%d", prefix, f.n) }
+
+func (f *bdFake) board(key string) *bdBoard {
+	for _, b := range f.boards {
+		if b.ID == key || strings.EqualFold(b.Name, key) {
+			return b
+		}
+	}
+	return nil
+}
+
+func (f *bdFake) card(id string) *bdCard {
+	for _, c := range f.cards {
+		if c.ID == id {
+			return c
+		}
+	}
+	return nil
+}
+
+func (f *bdFake) column(boardID, col string, except string) []*bdCard {
+	var out []*bdCard
+	for _, c := range f.cards {
+		if c.BoardID == boardID && c.Column == col && c.ID != except {
+			out = append(out, c)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Order < out[j].Order })
+	return out
+}
+
+// place is board.ts's place: index among the column's other cards;
+// none = the bottom on a column change, else where it was.
+func (f *bdFake) place(c *bdCard, col string, index *int) {
+	others := f.column(c.BoardID, col, c.ID)
+	i := len(others)
+	if index != nil {
+		i = max(0, min(*index, len(others)))
+	} else if col == c.Column {
+		i = 0
+		for _, o := range others {
+			if o.Order < c.Order {
+				i++
+			}
+		}
+	}
+	from := c.Column
+	c.Column = col
+	order := append(append(append([]*bdCard{}, others[:i]...), c), others[i:]...)
+	for k, o := range order {
+		o.Order = k
+	}
+	if from != col {
+		for k, o := range f.column(c.BoardID, from, c.ID) {
+			o.Order = k
+		}
+	}
+}
+
+func (f *bdFake) counts(b *bdBoard) {
+	b.Counts = bdCounts{}
+	for _, c := range f.cards {
+		if c.BoardID != b.ID {
+			continue
+		}
+		switch c.Column {
+		case "todo":
+			b.Counts.Todo++
+		case "doing":
+			b.Counts.Doing++
+		case "review":
+			b.Counts.Review++
+		case "done":
+			b.Counts.Done++
+		}
+		if c.NeedsYou {
+			b.Counts.NeedsYou++
+		}
+	}
+}
+
+func (f *bdFake) serve(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	js := func(status int, v any) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(v)
+	}
+	fail := func(status int, msg string) {
+		js(status, map[string]any{"error": map[string]any{"code": "bad_request", "message": msg}})
+	}
+	var in map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&in)
+	str := func(k string) (string, bool) { v, ok := in[k].(string); return v, ok }
+	parts := strings.Split(strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/boards"), "/"), "/")
+	if parts[0] == "" {
+		parts = nil
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	switch {
+	case len(parts) == 0 && r.Method == http.MethodGet:
+		out := []bdBoard{}
+		for _, b := range f.boards {
+			f.counts(b)
+			out = append(out, *b)
+		}
+		js(200, map[string]any{"boards": out})
+	case len(parts) == 0 && r.Method == http.MethodPost:
+		name, _ := str("name")
+		if strings.TrimSpace(name) == "" {
+			fail(400, "A board needs a name.")
+			return
+		}
+		if f.board(name) != nil {
+			fail(400, "There is already a board called "+name+".")
+			return
+		}
+		b := &bdBoard{ID: f.id("b"), Name: strings.TrimSpace(name), CreatedAt: now, UpdatedAt: now}
+		b.Workspace, _ = str("workspace")
+		b.Cwd, _ = str("cwd")
+		b.Agent, _ = str("agent")
+		f.boards = append(f.boards, b)
+		js(200, map[string]any{"board": b})
+	case len(parts) >= 2 && parts[0] == "cards":
+		c := f.card(parts[1])
+		if c == nil {
+			fail(404, "No such card.")
+			return
+		}
+		switch {
+		case len(parts) == 2 && r.Method == http.MethodDelete:
+			var rest []*bdCard
+			for _, o := range f.cards {
+				if o.ID != c.ID {
+					rest = append(rest, o)
+				}
+			}
+			f.cards = rest
+			js(200, map[string]any{"ok": true})
+		case len(parts) == 2 && r.Method == http.MethodPatch:
+			c.Error = ""
+			if v, ok := str("title"); ok {
+				c.Title = v
+			}
+			if v, ok := str("body"); ok {
+				c.Body = v
+			}
+			col, hasCol := str("column")
+			var index *int
+			if v, ok := in["index"].(float64); ok {
+				i := int(v)
+				index = &i
+			}
+			if hasCol || index != nil {
+				if !hasCol {
+					col = c.Column
+				}
+				f.moves = append(f.moves, fmt.Sprintf("%s %s %v", c.ID, col, in["index"]))
+				f.place(c, col, index)
+				if col == "doing" && c.Chat == nil {
+					c.Chat = &bdChat{PaneID: "p1", WorkspaceID: "w1", Workspace: "alma", Agent: "claude", Status: "working", Title: "Raising the timeout to 30s"}
+					c.StartedAt = now
+				}
+			}
+			c.UpdatedAt = now
+			js(200, map[string]any{"card": c})
+		case len(parts) == 3 && parts[2] == "send" && r.Method == http.MethodPost:
+			f.place(c, "doing", nil)
+			c.NeedsYou, c.LastReply = false, ""
+			if c.Chat != nil {
+				c.Chat.Status = "working"
+			}
+			js(200, map[string]any{"card": c})
+		default:
+			fail(404, "Not found.")
+		}
+	default:
+		b := f.board(parts[0])
+		if b == nil {
+			fail(404, "No such board.")
+			return
+		}
+		switch {
+		case len(parts) == 1 && r.Method == http.MethodGet:
+			out := []bdCard{}
+			for _, col := range bdColumns {
+				for _, c := range f.column(b.ID, col, "") {
+					out = append(out, *c)
+				}
+			}
+			f.counts(b)
+			js(200, map[string]any{"board": b, "cards": out})
+		case len(parts) == 1 && r.Method == http.MethodPatch:
+			if v, ok := str("name"); ok {
+				b.Name = v
+			}
+			if v, ok := str("workspace"); ok {
+				b.Workspace = v
+			}
+			if v, ok := str("cwd"); ok {
+				b.Cwd = v
+			}
+			if v, ok := str("agent"); ok {
+				b.Agent = v
+			}
+			if v, ok := in["parallel"].(float64); ok {
+				b.Parallel = int(v)
+			}
+			if v, ok := in["follow"].(bool); ok {
+				b.Follow = v
+			}
+			js(200, map[string]any{"board": b})
+		case len(parts) == 2 && parts[1] == "cards" && r.Method == http.MethodPost:
+			title, _ := str("title")
+			c := &bdCard{ID: f.id("c"), BoardID: b.ID, Title: title, Column: "todo", CreatedAt: now, UpdatedAt: now}
+			c.Body, _ = str("body")
+			c.Order = len(f.column(b.ID, "todo", ""))
+			f.cards = append(f.cards, c)
+			js(200, map[string]any{"card": c})
+		default:
+			fail(404, "Not found.")
+		}
+	}
+}
+
+// bdFakeServer serves /api/boards* from f and everything else from the
+// faked herdr (its socket too).
+func bdFakeServer(t *testing.T, f *bdFake) string {
+	t.Helper()
+	herdrURL, _ := url.Parse(hdsFakeHerdr(t))
+	proxy := httputil.NewSingleHostReverseProxy(herdrURL)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/boards", f.serve)
+	mux.HandleFunc("/api/boards/", f.serve)
+	mux.Handle("/", proxy)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: mux}
+	go srv.Serve(ln)
+	t.Cleanup(func() { srv.Close() })
+	return "http://" + ln.Addr().String()
+}
+
+func TestE2EBdLight(t *testing.T) { bdE2E(t, false) }
+func TestE2EBdDark(t *testing.T)  { bdE2E(t, true) }
+
+func bdE2E(t *testing.T, dark bool) {
+	base := os.Getenv("ALMA_E2E_URL")
+	if base == "" {
+		t.Skip("ALMA_E2E_URL not set")
+	}
+	scheme := "light"
+	if dark {
+		scheme = "dark"
+	}
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	if err := api.NewClient(base).UpdateSettings(context.Background(), map[string]any{
+		"onboarding": map[string]any{"dismissed": true, "permissionsDismissed": true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	fb := &bdFake{}
+	fake := bdFakeServer(t, fb)
+
+	p := &pump{ch: make(chan func(), 4096)}
+	a := New()
+	a.post = p.post
+	a.hds.foldedRead, a.hds.byWorkspace = true, true
+	tt := ui.NewTester(a.View, 1280, 820)
+	tt.SetScale(2)
+	tt.SetDark(dark)
+	a.hdsConnect(fake)
+	a.Connect(base)
+	t.Cleanup(a.Close)
+	e := &artE2E{a: a, tt: tt, p: p, base: base}
+	e.settle(t, "connect", func() bool { return a.connected && a.threadsReady && a.hds.reg != nil })
+	e.wait(t, "herdr live", func() bool {
+		sel := a.hdsSelected()
+		return sel.Store != nil && sel.State.Live && len(sel.State.Snapshot.Panes) == 5
+	})
+	name := func(s string) string { return "bd-" + scheme + "-" + s }
+	away := func() { tt.Move(1270, 810) }
+	click := func(s string) {
+		t.Helper()
+		if err := tt.Click(s); err != nil {
+			t.Fatal(err)
+		}
+		e.idle(350 * time.Millisecond)
+	}
+	typeIn := func(s string) {
+		tt.Type(s)
+		e.drain()
+		tt.Frame()
+	}
+	fetched := func(what string, cond func() bool) {
+		t.Helper()
+		e.wait(t, what, func() bool { return a.bd.inflight == 0 && cond() })
+		e.idle(400 * time.Millisecond)
+	}
+
+	click("Herdr")
+	e.wait(t, "boards probed", func() bool { return a.bd.probed })
+	if !a.bd.avail {
+		t.Fatal("Boards not available against the fake")
+	}
+	e.idle(300 * time.Millisecond)
+	if !tt.HasText("Boards") {
+		t.Fatal("no Boards entry in the sidebar")
+	}
+	click("Boards")
+	if a.cvRoute() != bdRoute {
+		t.Fatalf("route = %q", a.cvRoute())
+	}
+	away()
+	e.idle(300 * time.Millisecond)
+	shot(t, tt, name("1-empty"))
+
+	// New board.
+	click("New board")
+	typeIn("Alma 0.5")
+	e.idle(300 * time.Millisecond)
+	shot(t, tt, name("2-new-board"))
+	click("Create board")
+	fetched("board created", func() bool { return len(a.bd.boards) == 1 && a.bd.boardID != "" && a.bd.cardsFor == a.bd.boardID })
+	if b := fb.board("Alma 0.5"); b == nil {
+		t.Fatal("the server has no board Alma 0.5")
+	}
+
+	// Cards: Enter adds and keeps the composer open for the next.
+	click("Add card")
+	titles := []string{"Fix login timeout", "Raise the upload limit to 50 MB", "Sidebar flickers on resize", "Write the 0.5 release notes"}
+	for _, s := range titles {
+		typeIn(s)
+		tt.Key(0, ui.KeyEnter)
+		e.drain()
+		fetched("card "+s, func() bool { return a.bd.card(bdFind(a, s)) != nil })
+	}
+	tt.Key(0, ui.KeyEscape)
+	e.idle(300 * time.Millisecond)
+	if a.bd.adding {
+		t.Fatal("Escape left the composer open")
+	}
+	if n := len(a.bd.column("todo")); n != 4 {
+		t.Fatalf("todo has %d cards", n)
+	}
+	away()
+	e.idle(300 * time.Millisecond)
+	shot(t, tt, name("3-todo"))
+
+	// Drag "Fix login timeout" into In progress.
+	src, ok := tt.Find("Fix login timeout")
+	if !ok {
+		t.Fatal("no card Fix login timeout")
+	}
+	dst, ok := tt.Find("In progress")
+	if !ok {
+		t.Fatal("no In progress column")
+	}
+	x0, y0 := src.X+20, src.Y+src.H/2
+	x1, y1 := dst.X+60, dst.Y+80
+	tt.Move(x0, y0)
+	tt.Frame()
+	tt.Press(x0, y0)
+	tt.Frame()
+	for i := 1; i <= 12; i++ {
+		f := float32(i) / 12
+		tt.Move(x0+(x1-x0)*f, y0+(y1-y0)*f)
+		tt.Advance(16 * time.Millisecond)
+	}
+	e.idle(100 * time.Millisecond)
+	if a.bd.overCol != "doing" {
+		t.Fatalf("over column = %q mid-drag", a.bd.overCol)
+	}
+	shot(t, tt, name("4-dragging"))
+	tt.Release(x1, y1)
+	e.drain()
+	tt.Frame()
+	moved := bdFind(a, "Fix login timeout")
+	if cd := a.bd.card(moved); cd == nil || cd.Column != "doing" {
+		t.Fatal("the drop did not move the card at once")
+	}
+	fetched("moved", func() bool { cd := a.bd.card(moved); return cd != nil && cd.Chat != nil })
+	away()
+	e.idle(400 * time.Millisecond)
+	shot(t, tt, name("5-dropped"))
+
+	// Reorder within To do: the last card to the top.
+	last := bdFind(a, "Write the 0.5 release notes")
+	src, _ = tt.Find("Write the 0.5 release notes")
+	top, _ := tt.Find("Raise the upload limit to 50 MB")
+	x0, y0 = src.X+20, src.Y+src.H/2
+	x1, y1 = top.X+20, top.Y+2
+	tt.Press(x0, y0)
+	tt.Frame()
+	for i := 1; i <= 10; i++ {
+		f := float32(i) / 10
+		tt.Move(x0+(x1-x0)*f, y0+(y1-y0)*f)
+		tt.Advance(16 * time.Millisecond)
+	}
+	tt.Release(x1, y1)
+	e.drain()
+	fetched("reordered", func() bool { return true })
+	if col := a.bd.column("todo"); len(col) == 0 || col[0].ID != last {
+		t.Fatalf("todo after reorder: %v", bdTitles(col))
+	}
+
+	// The server moves cards on its own: the first stops and waits for
+	// review, another is blocked in progress, one couldn't start.
+	fb.mu.Lock()
+	lim := fb.card(bdFind(a, "Raise the upload limit to 50 MB"))
+	fb.place(lim, "doing", nil)
+	lim.Chat = &bdChat{PaneID: "p4", WorkspaceID: "w1", Workspace: "alma", Agent: "codex", Status: "blocked", Title: "Asking which proxy to change"}
+	lim.NeedsYou = true
+	login := fb.card(moved)
+	fb.place(login, "review", nil)
+	login.Chat.Status = "done"
+	login.LastReply = "Raised the login timeout to 30s and added a retry with backoff. Tests pass; the e2e login suite is green."
+	flick := fb.card(bdFind(a, "Sidebar flickers on resize"))
+	flick.Error = "Say where it runs: set the board’s workspace or folder (or the card’s)."
+	done := &bdCard{ID: fb.id("c"), BoardID: login.BoardID, Title: "Bump Electron to 30", Column: "done",
+		Chat: &bdChat{PaneID: "p5", Workspace: "alma", Agent: "claude", Status: "gone"}}
+	fb.cards = append(fb.cards, done)
+	boardID := login.BoardID
+	fb.mu.Unlock()
+	p.post(func() {
+		a.handleEvent(api.Event{Type: "board_changed", Data: json.RawMessage(`{"boardId":"` + boardID + `"}`)})
+	})
+	fetched("server moves", func() bool {
+		cd := a.bd.card(moved)
+		return cd != nil && cd.Column == "review" && len(a.bd.column("done")) == 1
+	})
+	away()
+	e.idle(600 * time.Millisecond)
+	shot(t, tt, name("6-board"))
+	if !tt.HasText("Needs you") || !tt.HasText("Chat closed") {
+		t.Fatal("no Needs you badge or Chat closed status")
+	}
+
+	// The review card's details.
+	click("Fix login timeout")
+	e.idle(300 * time.Millisecond)
+	shot(t, tt, name("7-card"))
+	if a.bd.detail != moved {
+		t.Fatal("the card's details did not open")
+	}
+	click("Send back with a note")
+	typeIn("Also cover the SSO login path.")
+	e.idle(200 * time.Millisecond)
+	shot(t, tt, name("8-send-back"))
+	click("Send back")
+	fetched("sent back", func() bool { cd := a.bd.card(moved); return cd != nil && cd.Column == "doing" && a.bd.detail == "" })
+
+	// Board settings, Advanced open, once the details have finished leaving.
+	away()
+	e.idle(400 * time.Millisecond)
+	click("Board settings")
+	if !a.bd.settings {
+		t.Fatal("Board settings did not open")
+	}
+	click("Advanced")
+	if !a.bd.settings || !a.bd.form.adv {
+		t.Fatal("Advanced did not unfold in Board settings")
+	}
+	away()
+	e.idle(300 * time.Millisecond)
+	shot(t, tt, name("9-settings"))
+	tt.Key(0, ui.KeyEscape)
+	e.idle(300 * time.Millisecond)
+	fb.mu.Lock()
+	t.Logf("moves: %v", fb.moves)
+	fb.mu.Unlock()
+}
+
+// bdFind is the id of the card titled s, "" for none.
+func bdFind(a *App, s string) string {
+	for _, cd := range a.bd.cards {
+		if cd.Title == s {
+			return cd.ID
+		}
+	}
+	return ""
+}
+
+func bdTitles(cs []bdCard) []string {
+	var out []string
+	for _, c := range cs {
+		out = append(out, c.Title)
+	}
+	return out
+}
