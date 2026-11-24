@@ -330,7 +330,7 @@ func noRoute(p string) bool {
 
 func (l *listener) teamName(r *http.Request) (string, bool) {
 	if l.rt.goReads() {
-		if name, _, err := l.rt.hostIdentity(r.Context()); err == nil {
+		if name, err := l.rt.teamName(r.Context()); err == nil {
 			return name, true
 		}
 	}

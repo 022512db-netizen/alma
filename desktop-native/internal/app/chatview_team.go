@@ -944,7 +944,7 @@ func (a *App) cvTeamLanding(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 					if join {
 						err = client.TeamJoinWithLink(a.ctx, link, name, email)
 					} else {
-						err = client.TeamEnableHost(a.ctx, 0, name, email)
+						err = client.TeamEnableHost(a.ctx, 0, name, email, nil)
 					}
 					a.update(func() {
 						st.landBusy = false
@@ -1073,8 +1073,8 @@ func (a *App) cvTeamRail(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 	s := st.status
 	teamName := "Team"
 	if s.Mode == "host" {
-		if s.Host.Name != "" {
-			teamName = s.Host.Name
+		if n := teamHostTeamName(s.Host); n != "" {
+			teamName = n
 		}
 	} else if n := teamStr(s.Client.TeamName); n != "" {
 		teamName = n

@@ -32660,11 +32660,11 @@ ${memoryList}`;
         try {
             const { memberId, name: nameOverride } = (req.body ?? {}) as { memberId?: string; name?: string };
             if (typeof memberId !== 'string' || !memberId) return res.status(400).json({ error: 'memberId required' });
-            let view: { organizer: { id: string; name: string; avatar: string | null }; members: Array<{ id: string; name: string; avatar: string | null }> };
+            let view: { organizer: { id: string; name: string; avatar: string | null }; members: Array<{ id: string; name: string; avatar: string | null }>; teamName?: string };
             let teamName: string | null;
             if (this.teamCore?.isHosting) {
                 view = this.teamCore.membersView();
-                teamName = this.teamCore.hostName();
+                teamName = this.teamCore.teamName();
             } else if (this.teamClient?.status().joined) {
                 view = await this.teamClient.request('GET', '/api/team/members');
                 teamName = this.teamClient.status().teamName;
@@ -39309,6 +39309,7 @@ ${result.logs}
                 isGenerating: threadId => this.threadBusy(threadId, 'team'),
                 enrich: m => this.enrichMessageForBroadcast(m),
                 hostName: () => this.readTeamHostSettings().name,
+                teamName: () => this.readTeamHostSettings().teamName,
                 hostAvatar: () => this.readTeamHostSettings().avatar,
                 persistInlineFiles: m => this.persistUIMessageImages(m),
                 galleryFileName: url => this.galleryFileNameFromUrl(url),
@@ -39378,13 +39379,14 @@ ${result.logs}
                 enabled: host.enabled === true,
                 port: Number.isInteger(port) && port > 0 && port < 65536 ? port : DEFAULT_TEAM_PORT,
                 name: typeof host.name === 'string' && host.name.trim() ? host.name.trim() : os.userInfo().username,
+                teamName: typeof host.teamName === 'string' ? host.teamName.trim().slice(0, 64) : '',
                 email,
                 avatar: avatarFor(email),
                 relay: host.relay !== false,
                 relayCode: typeof host.relayCode === 'string' && /^[A-Za-z0-9_-]{16,128}$/.test(host.relayCode) ? host.relayCode : '',
             };
         } catch {
-            return { enabled: false, port: DEFAULT_TEAM_PORT, name: os.userInfo().username, email: '', avatar: avatarFor(''), relay: true, relayCode: '' };
+            return { enabled: false, port: DEFAULT_TEAM_PORT, name: os.userInfo().username, teamName: '', email: '', avatar: avatarFor(''), relay: true, relayCode: '' };
         }
     }
 

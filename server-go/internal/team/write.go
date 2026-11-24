@@ -39,6 +39,7 @@ func registerWrites(r *router.Registry, s *service) {
 	r.Handle(http.MethodPost, "/api/team/join", Group, true, s.join)
 	r.Handle(http.MethodPost, "/api/team/leave", Group, true, s.leave)
 	r.Handle(http.MethodPost, "/api/team/host/enable", Group, true, s.enable)
+	r.Handle(http.MethodPut, "/api/team/host/team-name", Group, true, s.putTeamName)
 	r.Handle(http.MethodPost, "/api/team/host/disable", Group, true, s.disable)
 	r.Handle(http.MethodPost, "/api/team/host/invites", Group, true, s.createInvite)
 	r.Handle(http.MethodPut, "/api/team/host/relay", Group, true, s.putRelay)
@@ -486,6 +487,13 @@ func (s *service) enable(w http.ResponseWriter, r *http.Request, raw []byte, ove
 		}
 		patch.Set("name", v)
 	}
+	if teamName, isStr := b.Val("teamName").(string); isStr {
+		v, ok := trimSlice(teamName, 64)
+		if !ok {
+			return httpx.ErrDefer
+		}
+		patch.Set("teamName", v)
+	}
 	if email, isStr := b.Val("email").(string); isStr {
 		v, ok := trimSlice(email, 254)
 		if !ok {
@@ -499,6 +507,27 @@ func (s *service) enable(w http.ResponseWriter, r *http.Request, raw []byte, ove
 	in := newOp("enable")
 	in.Set("patch", patch)
 	return s.sendHost(w, r, in, true)
+}
+
+// putTeamName is PUT /api/team/host/team-name: the name members see for
+// the team; an empty one falls back to the organizer's name.
+func (s *service) putTeamName(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
+	b, ok := reqBody(r, raw, over)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	name, isStr := b.Val("teamName").(string)
+	if !isStr {
+		httpx.Error(w, r, 400, "teamName must be a string")
+		return nil
+	}
+	v, ok := trimSlice(name, 64)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	in := newOp("team-name")
+	in.Set("teamName", v)
+	return s.sendHost(w, r, in, false)
 }
 
 func (s *service) disable(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {

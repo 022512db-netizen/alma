@@ -22,6 +22,7 @@ type TeamHostStatus struct {
 	Enabled      bool            `json:"enabled"`
 	Port         int             `json:"port"`
 	Name         string          `json:"name"`
+	TeamName     string          `json:"teamName"` // "" = Name
 	Email        string          `json:"email"`
 	Avatar       *string         `json:"avatar"`
 	Running      bool            `json:"running"`
@@ -166,9 +167,13 @@ func (c *Client) TeamLeave(ctx context.Context) error {
 	return c.do(ctx, "POST", "/api/team/leave", nil, nil)
 }
 
-// TeamEnableHost starts hosting; port 0 and an empty name are left out.
-func (c *Client) TeamEnableHost(ctx context.Context, port int, name, email string) error {
+// TeamEnableHost starts hosting; port 0, an empty name and a nil team name
+// are left out (the stored ones stay).
+func (c *Client) TeamEnableHost(ctx context.Context, port int, name, email string, teamName *string) error {
 	body := map[string]any{"email": email}
+	if teamName != nil {
+		body["teamName"] = *teamName
+	}
 	if port != 0 {
 		body["port"] = port
 	}
@@ -176,6 +181,12 @@ func (c *Client) TeamEnableHost(ctx context.Context, port int, name, email strin
 		body["name"] = name
 	}
 	return c.do(ctx, "POST", "/api/team/host/enable", body, nil)
+}
+
+// TeamSetName renames the team for its members; "" falls back to the
+// organizer's name.
+func (c *Client) TeamSetName(ctx context.Context, teamName string) error {
+	return c.do(ctx, "PUT", "/api/team/host/team-name", map[string]any{"teamName": teamName}, nil)
 }
 
 func (c *Client) TeamDisableHost(ctx context.Context) error {

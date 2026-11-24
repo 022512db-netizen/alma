@@ -184,7 +184,7 @@ func TestCtTeamHostListener(t *testing.T) {
 	mc.get("/api/team/channels").Want(200)
 	wantErr(t, lc.get("/api/team/channels"), 401, "Unauthorized")
 	assertShape(t, "member policy", mc.get("/api/team/policy").Want(200).Obj(), obj{"policy": teamPolicyShape})
-	assertShape(t, "member members", mc.get("/api/team/members").Want(200).Obj(), obj{"organizer": "object", "members": "array"})
+	assertShape(t, "member members", mc.get("/api/team/members").Want(200).Obj(), obj{"organizer": "object", "members": "array", "teamName": "string"})
 	assertShape(t, "member search", mc.get("/api/team/search?q=x").Want(200).Obj(), obj{"results": "array"})
 	wantErr(t, mc.get("/api/team/channels/ct-nope/messages"), 404, "Not a team channel")
 	wantErr(t, mc.get("/api/team/files/nope.png"), 404, "Not found")

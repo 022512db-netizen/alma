@@ -41,7 +41,7 @@ share {} -> 400 {"error":"threadId required"}
 share {"threadId":"  "} -> 400 {"error":"threadId required"}
 share {"threadId":[]} -> 400 {"error":"threadId required"}
 submit none -> 409 {"error":"Not a member of any team"}
-enable again -> 200 keys=enabled,port,name,email,avatar,relay,relayCode,running,connectedMembers,channels,members,lanAddresses
+enable again -> 200 keys=enabled,port,name,teamName,email,avatar,relay,relayCode,running,connectedMembers,channels,members,lanAddresses
 me hosting -> 200 keys=id,name,email,avatar
 me hosting -> 200 {"id":"organizer","name":"<TEAM>","email":"","avatar":null}
 policy {"mode":"bogus"} -> 400 {"error":"mode must be one of silent, on_mention, topics"}
@@ -56,7 +56,7 @@ policy {} -> 200 {"policy":{"mode":"topics","topics":["a","b"],"rate":{"perMembe
 policy text/plain -> 200 {"policy":{"mode":"topics","topics":["a","b"],"rate":{"perMember":2,"perChannel":null},"updatedAt":"<T>"}}
 join hosting -> 409 {"error":"This instance is hosting a team; disable hosting to join another"}
 relay {"enabled":1} -> 400 {"error":"enabled must be a boolean"}
-relay {"enabled":false} -> 200 keys=enabled,port,name,email,avatar,relay,relayCode,running,connectedMembers,channels,members,lanAddresses
+relay {"enabled":false} -> 200 keys=enabled,port,name,teamName,email,avatar,relay,relayCode,running,connectedMembers,channels,members,lanAddresses
 invite -> 200 keys=code,expiresAt,hostUrls,link,viaRelay,reason,relayError
 invite name=<nil> viaRelay=false reason=relay_off relayError=<nil> link-has-code=true
 invite no name -> 200 keys=code,expiresAt,hostUrls,link,viaRelay,reason,relayError

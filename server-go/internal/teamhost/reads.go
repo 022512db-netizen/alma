@@ -18,6 +18,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/yetone/alma/server-go/internal/htmlmd"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/jsurl"
@@ -103,6 +104,42 @@ func (rt *Runtime) hostIdentity(ctx context.Context) (name string, avatar any, e
 		return "", nil, errDefer
 	}
 	return name, hash, nil
+}
+
+// teamName is TeamCore.teamName(): settings.team.host.teamName (trimmed,
+// cut to 64) when it is set, else the organizer's name.
+func (rt *Runtime) teamName(ctx context.Context) (string, error) {
+	name, _, err := rt.hostIdentity(ctx)
+	if err != nil {
+		return "", err
+	}
+	st, err := rt.cfg.Settings(ctx)
+	if err != nil {
+		return "", errDefer
+	}
+	if st == nil {
+		return name, nil
+	}
+	tm, ok := jsonx.AsObject(st.Val("team"))
+	if !ok {
+		return name, nil
+	}
+	h, ok := jsonx.AsObject(tm.Val("host"))
+	if !ok {
+		return name, nil
+	}
+	v, ok := h.Val("teamName").(string)
+	if !ok {
+		return name, nil
+	}
+	t, ok := htmlmd.UTF16Prefix(jsonx.TrimJS(v), 64)
+	if !ok || strings.ContainsRune(t, utf8.RuneError) {
+		return "", errDefer
+	}
+	if t == "" {
+		return name, nil
+	}
+	return t, nil
 }
 
 // osUserName is os.userInfo().username. Windows (DOMAIN\user in Go) is
@@ -267,9 +304,14 @@ func (rt *Runtime) membersView(ctx context.Context, online []string) (*jsonx.Obj
 	org.Set("id", "organizer")
 	org.Set("name", name)
 	org.Set("avatar", avatar)
+	team, err := rt.teamName(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := jsonx.NewObject()
 	out.Set("organizer", org)
 	out.Set("members", list)
+	out.Set("teamName", team)
 	return out, nil
 }
 
@@ -457,7 +499,7 @@ func (l *listener) memberGo(w http.ResponseWriter, r *http.Request, what string,
 	var file any
 	switch what {
 	case "me":
-		name, _, err := l.rt.hostIdentity(ctx)
+		name, err := l.rt.teamName(ctx)
 		if err != nil {
 			return false
 		}

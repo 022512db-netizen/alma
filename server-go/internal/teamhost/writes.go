@@ -133,7 +133,7 @@ func isString(v any) bool { _, ok := v.(string); return ok }
 // joinGo is POST /api/team/join after `code required`. false: nothing
 // written, Node answers.
 func (l *listener) joinGo(w http.ResponseWriter, r *http.Request, b *jsonx.Object, code string) bool {
-	teamName, _, err := l.rt.hostIdentity(r.Context())
+	teamName, err := l.rt.teamName(r.Context())
 	if err != nil {
 		return false
 	}
@@ -163,7 +163,7 @@ func (l *listener) updateMeGo(w http.ResponseWriter, r *http.Request, patch *jso
 	if !ok {
 		return false
 	}
-	teamName, _, err := l.rt.hostIdentity(ctx)
+	teamName, err := l.rt.teamName(ctx)
 	if err != nil {
 		return false
 	}

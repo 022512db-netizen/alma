@@ -5,7 +5,16 @@ vi.mock('../database-sqlite', () => ({ databaseService: {} }));
 vi.mock('./service', () => ({}));
 vi.mock('./host', () => ({ TeamHostListener: class {} }));
 
-import { inlineBase64Payload } from './core';
+import { inlineBase64Payload, TeamCore } from './core';
+
+describe('TeamCore.teamName', () => {
+    const teamName = (deps: object) => TeamCore.prototype.teamName.call({ deps } as unknown as TeamCore);
+    it('is the custom team name, else the organizer name', () => {
+        expect(teamName({ hostName: () => 'Org', teamName: () => 'Night Shift' })).toBe('Night Shift');
+        expect(teamName({ hostName: () => 'Org', teamName: () => '' })).toBe('Org');
+        expect(teamName({ hostName: () => 'Org' })).toBe('Org');
+    });
+});
 
 describe('inlineBase64Payload', () => {
     it('matches /^data:([^;,]+);base64,([A-Za-z0-9+/=]+)$/', () => {

@@ -32,6 +32,7 @@ function deps(hosting: boolean) {
         isHosting: hosting,
         membersChanged: vi.fn(),
         hostName: () => 'Crew',
+        teamName: () => 'Crew',
         hostStatus: () => ({ running: hosting, port: 4000 }),
         assertChannel: vi.fn((id: string) => {
             if (id !== 't1') throw Object.assign(new Error('Not a team channel'), { status: 404 });
@@ -72,6 +73,14 @@ describe('writeTeamForGo', () => {
     it('writes the host profile and composes the organizer', async () => {
         const { d, core } = deps(true);
         expect(await writeTeamForGo(d, { op: 'me', patch: { name: 'New' } })).toEqual({ value: { id: 'organizer', name: 'New', email: 'e', avatar: null } });
+        expect(core.membersChanged).toHaveBeenCalledTimes(1);
+    });
+
+    it('renames the team and tells the members', async () => {
+        const { d, core } = deps(true);
+        const out = (await writeTeamForGo(d, { op: 'team-name', teamName: 'Night Shift' })) as any;
+        expect(out.value.hostSettings.teamName).toBe('Night Shift');
+        expect(Object.keys(out.value)).toEqual(['hostSettings', 'hostStatus']);
         expect(core.membersChanged).toHaveBeenCalledTimes(1);
     });
 
@@ -117,7 +126,7 @@ describe('writeTeamForGo', () => {
 });
 
 describe('readTeamListenerForGo writes', () => {
-    const core = { hostName: () => 'Crew', membersChanged: vi.fn() } as unknown as TeamCore;
+    const core = { hostName: () => 'Org', teamName: () => 'Crew', membersChanged: vi.fn() } as unknown as TeamCore;
 
     it('join redeems the invite or answers its error', () => {
         expect(readTeamListenerForGo(core, { op: 'join', code: 'c', name: 'Ann' })).toEqual({

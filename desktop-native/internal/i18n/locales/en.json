@@ -5384,6 +5384,7 @@
             "hostHint": "Members join with an invite link — through the Alma relay from anywhere, or over your LAN.",
             "stopHosting": "Stop hosting",
             "shownAsOrganizer": "shown as the organizer",
+            "teamNameLabel": "Team name",
             "emailLabel": "Email, for your Gravatar",
             "staysOnMachine": "stays on this machine",
             "staysOnMachineLong": "stays on this machine — the team only sees the picture",

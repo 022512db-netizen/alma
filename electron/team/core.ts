@@ -56,6 +56,8 @@ export const MAX_TEAM_FILE_BYTES = 8 * 1024 * 1024;
 export interface TeamMembersView {
     organizer: { id: string; name: string; avatar: string | null };
     members: Array<{ id: string; name: string; avatar: string | null; status: svc.TeamMember['status']; online: boolean }>;
+    /** teamName(): members pick up a renamed team from this broadcast. */
+    teamName: string;
 }
 
 export interface TeamCoreDeps {
@@ -70,6 +72,8 @@ export interface TeamCoreDeps {
     enrich: (message: ChatMessage) => ChatMessage;
     /** The organizer's display name. */
     hostName: () => string;
+    /** The team's display name (settings.team.host.teamName); empty or absent = the organizer's name. */
+    teamName?: () => string;
     /** The organizer's Gravatar hash (see service.gravatarHash), or null. */
     hostAvatar: () => string | null;
     /** Move inline data: URLs (images) in a message out to the gallery cache before it is stored. */
@@ -166,6 +170,11 @@ export class TeamCore {
         return this.deps.hostName();
     }
 
+    /** The name members see for the team: the host's custom team name, else the organizer's name. */
+    teamName(): string {
+        return this.deps.teamName?.() || this.deps.hostName();
+    }
+
     revokeMember(memberId: string): svc.TeamMember | null {
         const member = svc.revokeMember(memberId);
         if (member) {
@@ -182,6 +191,7 @@ export class TeamCore {
         return {
             organizer: { id: svc.ORGANIZER_ID, name: this.deps.hostName(), avatar: this.deps.hostAvatar() },
             members: svc.listMembers().map(m => ({ id: m.id, name: m.name, avatar: m.avatar, status: m.status, online: online.has(m.id) })),
+            teamName: this.teamName(),
         };
     }
 

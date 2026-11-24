@@ -83,7 +83,7 @@ func TestGoReads(t *testing.T) {
 	}
 
 	_, body = get(t, rt, "GET", "/api/team/members", "Bearer alma_tm_good", nil)
-	want := `{"organizer":{"id":"organizer","name":"Crew","avatar":"` + sha256Hex("ann@example.com") + `"},"members":[{"id":"m1","name":"Ann","avatar":null,"status":"active","online":false},{"id":"m2","name":"Bob","avatar":null,"status":"active","online":false}]}`
+	want := `{"organizer":{"id":"organizer","name":"Crew","avatar":"` + sha256Hex("ann@example.com") + `"},"members":[{"id":"m1","name":"Ann","avatar":null,"status":"active","online":false},{"id":"m2","name":"Bob","avatar":null,"status":"active","online":false}],"teamName":"Crew"}`
 	if body != want {
 		t.Fatalf("members:\n%s\nwant\n%s", body, want)
 	}
@@ -180,6 +180,24 @@ func TestNormalizePolicyDefers(t *testing.T) {
 	}
 	if r, _ := normalizeRate(1e9); r != float64(10000) {
 		t.Fatal("rate cap")
+	}
+}
+
+// TestTeamName: the team's own name wins, cut to 64 UTF-16 units; blank or
+// absent is the organizer's name.
+func TestTeamName(t *testing.T) {
+	for _, c := range []struct{ settings, want string }{
+		{`{"team":{"host":{"name":"Org","email":"o@x","teamName":"  Crew  "}}}`, "Crew"},
+		{`{"team":{"host":{"name":"Org","email":"o@x","teamName":"   "}}}`, "Org"},
+		{`{"team":{"host":{"name":"Org","email":"o@x","teamName":7}}}`, "Org"},
+		{`{"team":{"host":{"name":"Org","email":"o@x"}}}`, "Org"},
+		{`{"team":{"host":{"name":"Org","email":"o@x","teamName":"` + strings.Repeat("a", 70) + `"}}}`, strings.Repeat("a", 64)},
+	} {
+		_, rt, _, _ := newGoFake(t, c.settings)
+		got, err := rt.teamName(context.Background())
+		if err != nil || got != c.want {
+			t.Errorf("%s: %q %v, want %q", c.settings, got, err, c.want)
+		}
 	}
 }
 

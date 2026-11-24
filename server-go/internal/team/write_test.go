@@ -203,6 +203,13 @@ func TestHostRoutes(t *testing.T) {
 	doWrite(t, reg, "PUT", "/api/team/host/relay", `{"enabled":false}`, 200, want)
 	lastOp(t, f, `{"op":"relay","enabled":false}`)
 	doWrite(t, reg, "POST", "/api/team/host/disable", ``, 200, `{"enabled":true,"port":8,"name":"T","running":true}`)
+	doWrite(t, reg, "POST", "/api/team/host/enable", `{"name":"T","teamName":"  Crew  "}`, 200, want)
+	lastOp(t, f, `{"op":"enable","patch":{"enabled":true,"name":"T","teamName":"Crew"}}`)
+	doWrite(t, reg, "PUT", "/api/team/host/team-name", `{"teamName":7}`, 400, `{"error":"teamName must be a string"}`)
+	doWrite(t, reg, "PUT", "/api/team/host/team-name", `{"teamName":" Night Shift "}`, 200, `{"enabled":true,"port":8,"name":"T","running":true}`)
+	lastOp(t, f, `{"op":"team-name","teamName":"Night Shift"}`)
+	doWrite(t, reg, "PUT", "/api/team/host/team-name", `{"teamName":""}`, 200, `{"enabled":true,"port":8,"name":"T","running":true}`)
+	lastOp(t, f, `{"op":"team-name","teamName":""}`)
 
 	f.answer = `{"error":{"status":409,"message":"Enable hosting first"}}`
 	doWrite(t, reg, "POST", "/api/team/host/invites", `{}`, 409, `{"error":"Enable hosting first"}`)

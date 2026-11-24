@@ -29,7 +29,7 @@ import (
 // test itself.
 
 var teamHostShape = obj{
-	"enabled": "bool", "port": "number|null", "name": "string", "email": "string", "avatar": "string|null",
+	"enabled": "bool", "port": "number|null", "name": "string", "teamName": "string", "email": "string", "avatar": "string|null",
 	"relay": "object", "relayCode": "string", "running": "bool", "connectedMembers": "array",
 	"channels": "number", "members": "number", "lanAddresses": "array",
 }
@@ -412,7 +412,7 @@ func TestCtTeamHostLifecycle(t *testing.T) {
 		t.Fatalf("host/members lacks %v", member["id"])
 	}
 	mv := c.get("/api/team/members").Want(200).Obj()
-	assertShape(t, "members view", mv, obj{"organizer": obj{"id": "organizer", "name": h.name, "avatar": "string|null"}, "members": "array"})
+	assertShape(t, "members view", mv, obj{"organizer": obj{"id": "organizer", "name": h.name, "avatar": "string|null"}, "members": "array", "teamName": "string"})
 	found = false
 	for _, m := range mv["members"].([]any) {
 		assertShape(t, "members view[]", m, obj{"id": "string", "name": "string", "avatar": "string|null", "status": "string", "online": "bool"})
@@ -473,7 +473,7 @@ func TestCtTeamHostLifecycle(t *testing.T) {
 	// route: POST /api/team/host/disable
 	d := c.post("/api/team/host/disable", nil).Want(200).Obj()
 	assertShape(t, "disable", d, obj{"enabled": false, "running": false, "port": "null", "connectedMembers": arr{}, "channels": "number", "members": "number",
-		"name": h.name, "email": "string", "avatar": "string|null", "relay": false, "relayCode": "string"})
+		"name": h.name, "teamName": "string", "email": "string", "avatar": "string|null", "relay": false, "relayCode": "string"})
 	ctRequireTeamNone(t, c)
 	if _, err := (&http.Client{Timeout: 3 * time.Second}).Get(h.base + "/api/team/ping"); err == nil {
 		t.Fatalf("listener still answers after disable")

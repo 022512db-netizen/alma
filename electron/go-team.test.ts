@@ -30,7 +30,7 @@ function setup(answer: (body: any) => any = () => ({ ok: true })) {
         isRevoked: id => id === 'gone',
         makeBackend: () => backend as any,
     });
-    const core = { membersChanged: vi.fn(), hostName: () => 'Crew' } as unknown as TeamCore & { membersChanged: ReturnType<typeof vi.fn> };
+    const core = { membersChanged: vi.fn(), hostName: () => 'Org', teamName: () => 'Crew' } as unknown as TeamCore & { membersChanged: ReturnType<typeof vi.fn> };
     const hold = () => {
         gate = new Promise(r => (release = r));
     };

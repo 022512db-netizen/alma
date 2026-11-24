@@ -18,6 +18,8 @@ export interface TeamHostSettings {
     enabled: boolean;
     port: number;
     name: string;
+    /** The team's display name shown to members; empty = the organizer's `name`. */
+    teamName: string;
     /** Organizer's email — stays on this machine; only its Gravatar hash is shown to members. */
     email: string;
     /** Derived: Gravatar hash of `email` (or the relay account's email), null when neither is set. */
@@ -271,6 +273,10 @@ export async function writeTeamForGo(deps: TeamApiDeps, body: Record<string, unk
             case 'relay':
                 await deps.writeHostSettings({ relay: body.enabled === true });
                 return { value: hostParts(true) };
+            case 'team-name':
+                await deps.writeHostSettings({ teamName: typeof body.teamName === 'string' ? body.teamName : '' });
+                if (core.isHosting) core.membersChanged();
+                return { value: hostParts(false) };
             case 'invite': {
                 if (!core.isHosting) throw Object.assign(new Error('Enable hosting first'), { status: 409 });
                 const invite = svc.createInvite(typeof body.name === 'string' ? body.name : undefined);
@@ -559,14 +565,28 @@ export function registerTeamRoutes(app: Application, deps: TeamApiDeps): void {
     app.post('/api/team/host/enable', async (req, res) => {
         try {
             if (svc.getMembership()) throw Object.assign(new Error('This instance is a member of another team; leave it first'), { status: 409 });
-            const { port, name, email, relay } = (req.body ?? {}) as { port?: number; name?: string; email?: string; relay?: boolean };
+            const { port, name, teamName, email, relay } = (req.body ?? {}) as { port?: number; name?: string; teamName?: string; email?: string; relay?: boolean };
             const patch: Partial<TeamHostSettings> = { enabled: true };
             if (typeof port === 'number' && port > 0 && port < 65536) patch.port = Math.floor(port);
             if (typeof name === 'string' && name.trim()) patch.name = name.trim().slice(0, 64);
+            if (typeof teamName === 'string') patch.teamName = teamName.trim().slice(0, 64);
             if (typeof email === 'string') patch.email = email.trim().slice(0, 254);
             if (typeof relay === 'boolean') patch.relay = relay;
             await deps.writeHostSettings(patch);
             res.json({ ...deps.readHostSettings(), ...core.hostStatus(), lanAddresses: lanAddresses(), relay: deps.relayStatus() });
+        } catch (err) {
+            fail(res, err);
+        }
+    });
+
+    // The team's display name; an empty one falls back to the organizer's name.
+    app.put('/api/team/host/team-name', async (req, res) => {
+        try {
+            const { teamName } = (req.body ?? {}) as { teamName?: unknown };
+            if (typeof teamName !== 'string') return res.status(400).json({ error: 'teamName must be a string' });
+            await deps.writeHostSettings({ teamName: teamName.trim().slice(0, 64) });
+            if (core.isHosting) core.membersChanged();
+            res.json({ ...deps.readHostSettings(), ...core.hostStatus() });
         } catch (err) {
             fail(res, err);
         }

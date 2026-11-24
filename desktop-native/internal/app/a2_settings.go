@@ -184,7 +184,7 @@ func init() {
 		if !st.peopleBusy {
 			st.peopleLoaded = false
 		}
-		st.port, st.hostName, st.hostEmail = "", "", nil
+		st.port, st.hostName, st.hostEmail, st.teamName = "", "", nil, nil
 		st.link, st.myName, st.myEmail = "", "", ""
 		st.meName, st.meEmail = nil, nil
 		st.invite, st.inviteName, st.details, st.copied, st.channelName, st.err = nil, "", false, "", "", ""

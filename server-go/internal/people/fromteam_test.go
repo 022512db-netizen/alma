@@ -92,6 +92,14 @@ func TestB64FromTeam(t *testing.T) {
 		t.Fatal(jsonx.MarshalString(p))
 	}
 
+	// A team named apart from its organizer.
+	read = `{"hosting":true,"member":false,"value":{"organizer":{"id":"organizer","name":"Org","avatar":null},` +
+		`"members":[{"id":"m3","name":"Cy","avatar":null}],"teamName":"Night Shift"}}`
+	p = post(`{"memberId":"m3"}`, 200)
+	if got := jsonx.MarshalString(p); got != `{"person":{"name":"Cy","content":"Member of the \"Night Shift\" team.\n","frontmatter":{"team_member_id":"m3","team":"Night Shift"},"hasAvatar":false},"created":true}` {
+		t.Fatal(got)
+	}
+
 	read = `{"hosting":false,"member":false}`
 	if e := post(`{"memberId":"m1"}`, 409); e.Val("error") != "Not in a team" {
 		t.Fatal(jsonx.MarshalString(e))

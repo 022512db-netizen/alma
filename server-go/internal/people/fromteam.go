@@ -104,9 +104,12 @@ func (s *Service) fromTeam(w http.ResponseWriter, r *http.Request, body []byte, 
 	if !ok {
 		return httpx.ErrDefer
 	}
-	// teamName is core.hostName(), which membersView() puts in the
-	// organizer's name.
+	// teamName is core.teamName(), which membersView() carries; an older
+	// view without it is the organizer's name.
 	teamName := org.name
+	if t, ok := view.Val("teamName").(string); ok {
+		teamName = t
+	}
 	var entry *member
 	if memberID == org.id {
 		entry = &org

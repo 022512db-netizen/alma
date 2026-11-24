@@ -198,6 +198,6 @@ export class GoTeamLink {
         }
         core?.membersChanged();
         if (host) await host.flushed();
-        return { teamName: core?.hostName() ?? '' };
+        return { teamName: core?.teamName() ?? '' };
     }
 }

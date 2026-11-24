@@ -45,6 +45,7 @@ type teamState struct {
 	// host form ('' / nil: the status's value)
 	port, hostName string
 	hostEmail      *string
+	teamName       *string
 	// join form
 	link, myName, myEmail string
 	// profile
@@ -195,6 +196,20 @@ func (a *App) settingsTeam(c *ui.Context, p *theme.Palette) {
 	if st.hostEmail != nil {
 		effEmail = *st.hostEmail
 	}
+	effTeam := status.Host.TeamName
+	if st.teamName != nil {
+		effTeam = *st.teamName
+	}
+	// The team name field: empty reads as the organizer's name.
+	teamNameField := func(placeholder string) ui.Element {
+		return teamField(c.Key("f-team"), p, T("team.settings.teamNameLabel", ""), func() {
+			v := effTeam
+			g5Input(c.Key("tm-team-name"), p, &v, placeholder)
+			if v != effTeam {
+				st.teamName = &v
+			}
+		})
+	}
 
 	// The Card's children after the intro, each a Section; the last one
 	// has no bottom padding (last:pb-0).
@@ -220,35 +235,50 @@ func (a *App) settingsTeam(c *ui.Context, p *theme.Palette) {
 				}
 				if teamBusyButton(c.Key("tm-start"), p, st.busy, st.busy, T("team.common.startHosting", "")).Clicked() {
 					port, _ := strconv.Atoi(effPort)
-					name, email := effName, effEmail
-					a.teamRun(st, func() error { return client.TeamEnableHost(a.ctx, port, name, email) }, nil)
+					name, email, team := effName, effEmail, strings.TrimSpace(effTeam)
+					a.teamRun(st, func() error { return client.TeamEnableHost(a.ctx, port, name, email, &team) }, func() { st.teamName = nil })
 				}
 			}
 			var body func()
-			if !isHost {
+			if isHost {
 				body = func() {
-					ui.Row(c).Gap(9.75).Children(func() {
-						teamField(c.Key("f-name"), p, T("team.landing.yourName", ""), func() {
-							v := effName
-							g5Input(c.Key("tm-host-name"), p, &v, T("team.settings.shownAsOrganizer", ""))
-							if v != effName {
-								st.hostName = v
-							}
-						}).Basis(0).Grow(1)
-						teamField(c.Key("f-email"), p, T("team.settings.emailLabel", ""), func() {
-							v := effEmail
-							g5Input(c.Key("tm-host-email"), p, &v, T("team.settings.staysOnMachine", ""))
-							if v != effEmail {
-								st.hostEmail = &v
-							}
-						}).Basis(0).Grow(1)
-						teamField(c.Key("f-port"), p, T("team.settings.port", ""), func() {
-							v := effPort
-							g5Input(c.Key("tm-host-port"), p, &v, "")
-							if v != effPort {
-								st.port = teamDigits(v)
-							}
-						}).Width(91).Shrink(0)
+					dirty := st.teamName != nil && strings.TrimSpace(*st.teamName) != status.Host.TeamName
+					ui.Row(c).Gap(9.75).AlignItems(ui.End).Children(func() {
+						teamNameField(status.Host.Name).Grow(1).MinWidth(0)
+						if g5Button(c.Key("tm-team-save"), p, g5Btn{v: g5Outline, sm: true, disabled: st.busy || !dirty},
+							T("common.save", "Save")).Clicked() {
+							team := strings.TrimSpace(effTeam)
+							a.teamRun(st, func() error { return client.TeamSetName(a.ctx, team) }, func() { st.teamName = nil })
+						}
+					})
+				}
+			} else {
+				body = func() {
+					ui.Column(c).Gap(9.75).Children(func() {
+						teamNameField(effName)
+						ui.Row(c).Gap(9.75).Children(func() {
+							teamField(c.Key("f-name"), p, T("team.landing.yourName", ""), func() {
+								v := effName
+								g5Input(c.Key("tm-host-name"), p, &v, T("team.settings.shownAsOrganizer", ""))
+								if v != effName {
+									st.hostName = v
+								}
+							}).Basis(0).Grow(1)
+							teamField(c.Key("f-email"), p, T("team.settings.emailLabel", ""), func() {
+								v := effEmail
+								g5Input(c.Key("tm-host-email"), p, &v, T("team.settings.staysOnMachine", ""))
+								if v != effEmail {
+									st.hostEmail = &v
+								}
+							}).Basis(0).Grow(1)
+							teamField(c.Key("f-port"), p, T("team.settings.port", ""), func() {
+								v := effPort
+								g5Input(c.Key("tm-host-port"), p, &v, "")
+								if v != effPort {
+									st.port = teamDigits(v)
+								}
+							}).Width(91).Shrink(0)
+						})
 					})
 				}
 			}
@@ -1165,4 +1195,13 @@ func (a *App) teamChannels(c *ui.Context, p *theme.Palette, st *teamState, last 
 			}
 		})
 	})
+}
+
+// teamHostTeamName is the name members see: the host's team name, else
+// the organizer's name.
+func teamHostTeamName(h api.TeamHostStatus) string {
+	if h.TeamName != "" {
+		return h.TeamName
+	}
+	return h.Name
 }

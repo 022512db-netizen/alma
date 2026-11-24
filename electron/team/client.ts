@@ -232,6 +232,14 @@ export class TeamClient {
 
     // ---------------------------------------------------------- WS relay
 
+    /** The host renamed the team: its hello and member-list broadcasts carry the current name. */
+    private noteTeamName(name: unknown): void {
+        const m = svc.getMembership();
+        if (!m || typeof name !== 'string' || !name || name === m.teamName) return;
+        svc.setMembership({ ...m, teamName: name });
+        this.emitStatus();
+    }
+
     private connect(): void {
         const m = svc.getMembership();
         if (!m) return;
@@ -252,9 +260,10 @@ export class TeamClient {
             // Already shaped by the host's TeamCore.fanOut — pass through verbatim.
             const raw = data.toString();
             this.emitLocal(raw);
-            if (!this.hooks.onEvent) return;
             try {
                 const parsed = JSON.parse(raw) as { type?: unknown; data?: unknown };
+                if (parsed?.type === 'team_hello' || parsed?.type === 'team_members_changed') this.noteTeamName((parsed.data as { teamName?: unknown } | null)?.teamName);
+                if (!this.hooks.onEvent) return;
                 if (typeof parsed?.type === 'string') this.hooks.onEvent(parsed.type, parsed.data);
             } catch (err) {
                 console.warn('[Team] member hook failed:', err instanceof Error ? err.message : err);

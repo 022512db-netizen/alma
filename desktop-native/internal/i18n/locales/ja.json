@@ -5255,6 +5255,7 @@
             "hostHint": "メンバーは招待リンクで参加します。Alma リレー経由でどこからでも、または LAN 経由で参加できます。",
             "stopHosting": "ホストを停止",
             "shownAsOrganizer": "主催者として表示されます",
+            "teamNameLabel": "チーム名",
             "emailLabel": "Gravatar 用のメールアドレス",
             "staysOnMachine": "このマシンにのみ保存",
             "staysOnMachineLong": "このマシンにのみ保存（チームには画像だけが表示されます）",

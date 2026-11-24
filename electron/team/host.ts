@@ -219,11 +219,11 @@ export class TeamHostListener implements TeamHostLike {
         // The invite link opened in a browser lands here (the relay forwards `/`).
         app.get(['/', '/invite'], (_req, res) => {
             res.setHeader('Cache-Control', 'no-store');
-            res.type('html').send(invitePage(this.core.hostName()));
+            res.type('html').send(invitePage(this.core.teamName()));
         });
 
         app.get('/api/team/ping', (_req, res) => {
-            res.json({ ok: true, team: this.core.hostName(), version: 1 });
+            res.json({ ok: true, team: this.core.teamName(), version: 1 });
         });
 
         app.post('/api/team/join', (req, res) => {
@@ -231,7 +231,7 @@ export class TeamHostListener implements TeamHostLike {
                 const { code, name, avatar } = (req.body ?? {}) as { code?: string; name?: string; avatar?: string | null };
                 if (typeof code !== 'string' || !code) return res.status(400).json({ error: 'code required' });
                 const { token, member } = svc.redeemInvite(code, typeof name === 'string' ? name : '', cleanAvatar(avatar));
-                res.json({ token, member, teamName: this.core.hostName() });
+                res.json({ token, member, teamName: this.core.teamName() });
             } catch (err) {
                 sendError(res, err);
             }
@@ -246,7 +246,7 @@ export class TeamHostListener implements TeamHostLike {
         };
 
         app.get('/api/team/me', auth, (req: MemberRequest, res) => {
-            res.json({ member: req.member, teamName: this.core.hostName() });
+            res.json({ member: req.member, teamName: this.core.teamName() });
         });
 
         // A member's name and avatar are theirs to change; nothing else on the row is.
@@ -259,7 +259,7 @@ export class TeamHostListener implements TeamHostLike {
                 const member = svc.updateMemberProfile(req.member!.id, patch);
                 svc.audit(req.member!.id, 'member.profile', patch);
                 this.core.membersChanged();
-                res.json({ member, teamName: this.core.hostName() });
+                res.json({ member, teamName: this.core.teamName() });
             } catch (err) {
                 sendError(res, err);
             }
@@ -352,7 +352,7 @@ export class TeamHostListener implements TeamHostLike {
                         });
                         this.core.membersChanged();
                         try {
-                            ws.send(JSON.stringify({ type: 'team_hello', data: { member, teamName: this.core.hostName() }, team: true }));
+                            ws.send(JSON.stringify({ type: 'team_hello', data: { member, teamName: this.core.teamName() }, team: true }));
                         } catch {
                             /* closing */
                         }
@@ -448,7 +448,7 @@ export function readTeamListenerForGo(core: TeamCore, body: Record<string, unkno
         // B38: POST /api/team/join, after Go's `code required`.
         try {
             const { token, member } = svc.redeemInvite(String(body.code), typeof body.name === 'string' ? body.name : '', cleanAvatar(body.avatar));
-            return { value: { token, member, teamName: core.hostName() } };
+            return { value: { token, member, teamName: core.teamName() } };
         } catch (err) {
             const e = err as { message?: unknown; status?: unknown };
             return { error: { status: typeof e.status === 'number' ? e.status : 500, message: e.message ?? String(err) } };
@@ -467,7 +467,7 @@ export function readTeamListenerForGo(core: TeamCore, body: Record<string, unkno
             const updated = svc.updateMemberProfile(member.id, patch);
             svc.audit(member.id, 'member.profile', patch);
             core.membersChanged();
-            return { member, value: { member: updated, teamName: core.hostName() } };
+            return { member, value: { member: updated, teamName: core.teamName() } };
         } catch (err) {
             const e = err as { message?: unknown; status?: unknown };
             return { member, error: { status: typeof e.status === 'number' ? e.status : 500, message: e.message ?? String(err) } };
@@ -475,7 +475,7 @@ export function readTeamListenerForGo(core: TeamCore, body: Record<string, unkno
     }
     if (body.op !== 'view') throw new Error('unknown op');
     const what = body.what;
-    if (what === 'name') return { teamName: core.hostName() };
+    if (what === 'name') return { teamName: core.teamName() };
     const h = body.authorization;
     const member = svc.authenticateToken(typeof h === 'string' && h.startsWith('Bearer ') ? h.slice(7).trim() : null);
     if (!member) return { member: null };
@@ -497,7 +497,7 @@ export function readTeamListenerForGo(core: TeamCore, body: Record<string, unkno
     };
     switch (what) {
         case 'me':
-            return { member, teamName: core.hostName() };
+            return { member, teamName: core.teamName() };
         case 'members':
             return { member, value: core.membersView() };
         case 'channels':
