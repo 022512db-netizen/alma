@@ -126,6 +126,35 @@ func (a *App) settingsNetwork(c *ui.Context, p *theme.Palette) {
 					T("settings.network.requestLogDesc", ""), ui.Start)
 			})
 		})
+
+		// Remote computers: the roads a remote computer's tunnel may take
+		// (fx_remoteroutes.go). The last road left on can't be switched off.
+		a2Card("settings-network-remote-routes", c.Key("routes"), p, func() { // a2_anchor.go
+			sH3(c, p, T("settings.network.remoteRoutes", "Remote computers"), 13)
+			sStack(c, 9.75, func() {
+				keys := []string{"lan", "tailnet", "relay"}
+				on := map[string]bool{}
+				n := 0
+				for _, k := range keys {
+					v, ok := s.get(fxRoutesPath + k).(bool)
+					on[k] = !ok || v
+					if on[k] {
+						n++
+					}
+				}
+				labels := map[string]string{
+					"lan":     T("settings.network.remoteRoutesLan", "Local network"),
+					"tailnet": T("settings.network.remoteRoutesTailnet", "Tailscale"),
+					"relay":   T("settings.network.remoteRoutesRelay", "Encrypted relay"),
+				}
+				for _, k := range keys {
+					locked := on[k] && n == 1
+					if sCheckbox(c.Key("route-"+k), p, labels[k], on[k], locked) && !locked {
+						s.set(fxRoutesPath+k, !on[k])
+					}
+				}
+			})
+		})
 	})
 }
 

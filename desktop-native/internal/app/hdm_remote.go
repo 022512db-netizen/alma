@@ -50,7 +50,9 @@ func hdmRemote() *herdr.RemoteHosts {
 			DataDir: dir,
 			Proxy:   herdr.RemoteProxyFunc(fxNetProxyGet), // fx_relayproxy.go
 			TLS:     x3CustomTLS,                          // x3_customca.go: network.caCertPath
+			Routes:  fxRoutesGet,                          // fx_remoteroutes.go
 		})
+		fxRemoteHot.Store(hdmRemoteInst)
 		// powerMonitor 'resume' → herdrRemoteWake.
 		mygo.Power.OnResume(hdmRemoteInst.Wake)
 	})

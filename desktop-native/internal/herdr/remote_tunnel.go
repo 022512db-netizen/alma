@@ -199,7 +199,35 @@ type RemoteTunnelDeps struct {
 	LoadCandidates func() *RemoteLan
 	SaveCandidates func(c *RemoteLan)
 	Log            func(msg string)
+	// Routes are the roads the user left on (Settings → Network); nil
+	// keeps all three.
+	Routes func() RemoteRoutes
 }
+
+// RemoteRoutes are the roads to a remote computer switched off in
+// Settings → Network (Discord: pseudoyu): a direct LAN address, a tailnet
+// one, the encrypted relay. With the relay off a direct road is always
+// tried and kept, however slow, and never left for the relay.
+type RemoteRoutes struct {
+	NoLan, NoTailnet, NoRelay bool
+}
+
+// NoDirect: both direct roads are off.
+func (r RemoteRoutes) NoDirect() bool { return r.NoLan && r.NoTailnet }
+
+// allow drops the switched-off roads from the candidates.
+func (r RemoteRoutes) allow(c RemoteLan) RemoteLan {
+	if r.NoLan {
+		c.Hosts = nil
+	}
+	if r.NoTailnet {
+		c.Tailnet = nil
+	}
+	return c
+}
+
+// RemoteRelayOffError: no direct road answered and the relay is off.
+const RemoteRelayOffError = "This computer isn't reachable directly, and the relay is turned off in Settings → Network."
 
 // The tunnel's timings (tunnel.ts); vars so tests can shorten them.
 var (
@@ -295,6 +323,32 @@ type RemoteTunnel struct {
 // NewRemoteTunnel returns an idle tunnel.
 func NewRemoteTunnel(deps RemoteTunnelDeps) *RemoteTunnel {
 	return &RemoteTunnel{deps: deps, status: TunnelStatus{State: TunnelIdle}, lanFailures: map[string]time.Time{}, relayRTTs: map[string]rmtRTTSample{}, tailnetSlow: map[string]time.Time{}, listeners: map[int]func(TunnelStatus){}, lastUsed: time.Now()}
+}
+
+func (t *RemoteTunnel) routes() RemoteRoutes {
+	if t.deps.Routes == nil {
+		return RemoteRoutes{}
+	}
+	return t.deps.Routes()
+}
+
+// Reroute is the roads' setting changing: a tunnel on a road just switched
+// off closes, and the next request dials again over what is left.
+func (t *RemoteTunnel) Reroute() {
+	r := t.routes()
+	t.mu.Lock()
+	c, route, tn := t.client, t.route, t.onTailnet
+	t.mu.Unlock()
+	if c == nil {
+		return
+	}
+	off := (route == "relay" && r.NoRelay && !r.NoDirect()) ||
+		(route == "direct" && tn && r.NoTailnet) ||
+		(route == "direct" && !tn && r.NoLan)
+	if off {
+		t.log("route: " + string(route) + " switched off in Settings; redialling")
+		c.Close()
+	}
 }
 
 func (t *RemoteTunnel) log(msg string) {
@@ -465,6 +519,11 @@ func (t *RemoteTunnel) dial(epoch int) error {
 		t.install(direct, "direct", tailnet)
 		return nil
 	}
+	if r := t.routes(); r.NoRelay && !r.NoDirect() {
+		t.log("route: none (the relay is switched off)")
+		t.setStatus(TunnelError, "", RemoteRelayOffError, false)
+		return errors.New(RemoteRelayOffError)
+	}
 	relay, err := t.dialRelay(epoch)
 	if err != nil {
 		return err
@@ -554,19 +613,35 @@ func (t *RemoteTunnel) dialDirect(epoch int) (*RemoteClient, bool) {
 	if cands == nil {
 		return nil, false
 	}
+	r := t.routes()
+	if r.NoDirect() {
+		t.log("route: relay (direct roads switched off)")
+		return nil, false
+	}
 	nw := t.deps.Network()
-	if !nw.Local {
+	// With the relay off there is nothing to fall back on: every direct
+	// road is tried, on any network, however recently it failed.
+	if !nw.Local && !r.NoRelay {
 		t.log("route: relay (not on a local network)")
 		return nil, false
 	}
 	t.mu.Lock()
 	failed, ok := t.lanFailures[nw.Key]
 	t.mu.Unlock()
-	if ok && time.Since(failed) < rmtLanFailureMemory {
+	if ok && time.Since(failed) < rmtLanFailureMemory && !r.NoRelay {
 		t.log("route: relay (direct failed on this network recently)")
 		return nil, false
 	}
-	host := t.deps.Probe(t.probeCands(*cands, nw.Key), rmtLanProbe)
+	probe := t.probeCands(*cands, nw.Key)
+	if r.NoRelay {
+		probe = *cands
+	}
+	probe = r.allow(probe)
+	if len(probe.Hosts) == 0 && len(probe.Tailnet) == 0 {
+		t.log("route: relay (no direct address left on)")
+		return nil, false
+	}
+	host := t.deps.Probe(probe, rmtLanProbe)
 	if host == "" {
 		t.log("route: relay (host not reachable on the LAN: " + strings.Join(append(append([]string(nil), cands.Hosts...), cands.Tailnet...), ", ") + ":" + strconv.Itoa(cands.Port) + ")")
 		t.failedHere(nw.Key)
@@ -585,7 +660,7 @@ func (t *RemoteTunnel) dialDirect(epoch int) (*RemoteClient, bool) {
 	delete(t.lanFailures, nw.Key)
 	t.mu.Unlock()
 	tailnet := rmtIsTailnet(*cands, host)
-	if tailnet && t.slowerThanRelay(c, nw.Key, host) {
+	if tailnet && !r.NoRelay && t.slowerThanRelay(c, nw.Key, host) {
 		c.Close()
 		return nil, false
 	}
@@ -821,7 +896,8 @@ func (t *RemoteTunnel) tryDirect(epoch int, trigger string) {
 	t.mu.Unlock()
 	nw := t.deps.Network()
 	cands := t.deps.LoadCandidates()
-	if !nw.Local || cands == nil || c.InFlight() > 0 {
+	r := t.routes()
+	if !nw.Local || cands == nil || r.NoDirect() || c.InFlight() > 0 {
 		return
 	}
 	t.mu.Lock()
@@ -836,7 +912,11 @@ func (t *RemoteTunnel) tryDirect(epoch int, trigger string) {
 		t.tryingDirect = false
 		t.mu.Unlock()
 	}()
-	host := t.deps.Probe(t.probeCands(*cands, nw.Key), rmtLanProbe)
+	probe := r.allow(t.probeCands(*cands, nw.Key))
+	if len(probe.Hosts) == 0 && len(probe.Tailnet) == 0 {
+		return
+	}
+	host := t.deps.Probe(probe, rmtLanProbe)
 	if host == "" {
 		t.failedHere(nw.Key)
 		return
@@ -898,7 +978,7 @@ func (t *RemoteTunnel) noteDirectRTT(epoch int, d time.Duration) {
 // while nothing is in flight.
 func (t *RemoteTunnel) tryRelay(epoch int) {
 	t.mu.Lock()
-	if epoch != t.epoch || t.route != "direct" || !t.onTailnet || t.tryingDirect || t.client == nil || len(t.directRTTs) == 0 {
+	if epoch != t.epoch || t.route != "direct" || !t.onTailnet || t.tryingDirect || t.client == nil || len(t.directRTTs) == 0 || t.routes().NoRelay {
 		t.mu.Unlock()
 		return
 	}

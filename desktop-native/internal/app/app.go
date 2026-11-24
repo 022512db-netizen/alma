@@ -405,6 +405,7 @@ func (a *App) loadSettings(c *api.Client) {
 		}
 	}
 	fxNetSetProxy(s["network"]) // the herdr relay's proxy (fx_relayproxy.go)
+	fxNetSetRoutes(s["network"]) // remote computers' roads (fx_remoteroutes.go)
 	// x3_customca.go, x3_webproxy.go: the custom CA, the web views' proxy
 	a.x3NetChanged(s["network"])
 	tm, tmErr := c.ToolModel(a.ctx)

@@ -1489,7 +1489,11 @@
             "testProxyUnknownError": "プロキシテストで不明なエラーが発生しました",
             "caCertPath": "カスタム CA 証明書バンドル",
             "caCertPathPlaceholder": "/path/to/corporate-ca-bundle.pem",
-            "caCertPathDesc": "TLS 検査プロキシ（Zscaler など）を使う企業ネットワーク向けの PEM バンドル。システムのルート証明書に追加され、すべての外部接続に適用されます。空の場合は SSL_CERT_FILE / REQUESTS_CA_BUNDLE 環境変数を参照します。"
+            "caCertPathDesc": "TLS 検査プロキシ（Zscaler など）を使う企業ネットワーク向けの PEM バンドル。システムのルート証明書に追加され、すべての外部接続に適用されます。空の場合は SSL_CERT_FILE / REQUESTS_CA_BUNDLE 環境変数を参照します。",
+            "remoteRoutes": "リモートコンピューター",
+            "remoteRoutesLan": "ローカルネットワーク",
+            "remoteRoutesTailnet": "Tailscale",
+            "remoteRoutesRelay": "暗号化リレー"
         },
         "webSearch": {
             "title": "Web検索",

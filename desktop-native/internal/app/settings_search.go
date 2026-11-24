@@ -117,6 +117,7 @@ var settingsExtra = []struct {
 	{"chat", "settings-chat-selection-actions", "settings.chat.selectionActions.title", "Ask about selected text", "selection actions selected text", ""},
 	{"chat", "settings-chat-auto-settle", "settings.chat.autoSettle.title", "Mark inactive threads Done", "auto settle inactive done inbox", ""},
 	{"network", "settings-network-llm", "settings.network.llmTimeouts", "LLM Timeouts", "timeout stream idle llm", ""},
+	{"network", "settings-network-remote-routes", "settings.network.remoteRoutes", "Remote computers", "remote computer route lan local network tailscale tailnet relay direct 远程 路线 中继 リモート", ""},
 	{"ui", "settings-ui-haptics", "settings.ui.haptics", "Trackpad Haptics", "haptics trackpad feedback", "darwin"},
 	{"ui", "settings-ui-haptics-style", "settings.ui.hapticsStyle", "Ratchet style", "haptics trackpad style", "darwin"},
 	{"ui", "settings-ui-haptics-strength", "settings.ui.hapticsStrength", "Strength", "haptics trackpad strength", "darwin"},

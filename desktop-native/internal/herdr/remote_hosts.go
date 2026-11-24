@@ -82,6 +82,8 @@ type RemoteHostsConfig struct {
 	// roots, as createProxyNodeAgent(proxy, ca) trusts it for the proxy's
 	// TLS and the relay's.
 	TLS func() *tls.Config
+	// Routes are the roads left on (Settings → Network); nil keeps all.
+	Routes func() RemoteRoutes
 }
 
 // RemoteHosts implements Remote over real tunnels.
@@ -113,6 +115,20 @@ func NewRemoteHosts(cfg RemoteHostsConfig) *RemoteHosts {
 		cfg.Probe = RemoteFirstReachable
 	}
 	return &RemoteHosts{cfg: cfg, token: rmtB64(b), tunnels: map[string]*RemoteTunnel{}}
+}
+
+// Reroute is Settings → Network's roads changing: each tunnel on a road
+// just switched off redials over what is left.
+func (m *RemoteHosts) Reroute() {
+	m.mu.Lock()
+	ts := make([]*RemoteTunnel, 0, len(m.tunnels))
+	for _, t := range m.tunnels {
+		ts = append(ts, t)
+	}
+	m.mu.Unlock()
+	for _, t := range ts {
+		t.Reroute()
+	}
 }
 
 // OnStatus routes every tunnel's status (the herdr-remote-status event);
@@ -367,7 +383,8 @@ func (m *RemoteHosts) makeTunnel(link, label string) (*RemoteTunnel, error) {
 			}
 			m.writeLan(all)
 		},
-		Log: func(msg string) { m.writeLog("[herdr-remote " + label + "] " + msg) },
+		Log:    func(msg string) { m.writeLog("[herdr-remote " + label + "] " + msg) },
+		Routes: m.cfg.Routes,
 	}), nil
 }
 
