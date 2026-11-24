@@ -42,9 +42,10 @@ case "$1 $2" in
 		n=$(($(cat "$D/n" 2>/dev/null || echo 0)+1)); echo $n > "$D/n"
 		echo "{\"code\":0,\"msg\":\"success\",\"data\":{\"message_id\":\"om_$n\"}}" ;;
 	esac ;;
-"im +messages-send")
+"im +messages-send"|"im +messages-reply")
 	if [ -f "$D/media-fails" ]; then echo "upload failed: file too large" >&2; exit 1; fi
 	echo '{"ok":true,"data":{"message_id":"om_media"}}' ;;
 "event consume") exec sleep 120 ;;
+"event stop") echo '{"ok":true}' ;;
 *) echo "unknown command: $*" >&2; exit 1 ;;
 esac

@@ -134,6 +134,12 @@ func (m *Manager) isConfigured() (bool, error) {
 	return true, nil
 }
 
+// ProfileArgs is profileArgs() (G21a: the Go-owned bot's commands).
+func (m *Manager) ProfileArgs() []string { return m.profileArgs() }
+
+// IsConfigured is isConfigured() (G21a: the Go-owned bot's start).
+func (m *Manager) IsConfigured() (bool, error) { return m.isConfigured() }
+
 func (m *Manager) configured() bool {
 	ok, err := m.isConfigured()
 	return err == nil && ok

@@ -19371,6 +19371,66 @@ Code: `internal/server/lazy.go`.
        ProviderModelsWritten 269, MCPState 114);
     4. plugins (by design) and the Node-hosted services, as in G19's list.
 
+## G21: channel bots without Node (2026-11-24, Node bd5050160)
+
+G20 left the brains needing Node only for the bots themselves (Discord's
+gateway, lark-cli's event subscription under FeishuBot) and a few rare
+features. G21 moves the bots into Go, one platform per step, so an enabled
+bot no longer keeps a lazy Node (G19) up.
+
+- **G21a: the Feishu / Lark bot in Go** (`feishubridge/owned.go`,
+  `transport.go`). When `feishubridge.BotInGo()` (Enabled, THREADS, LOG,
+  LEDGER, SEND, INPUT in Go, and the new kill switch `ALMA_NODE_FS_EVENTS`
+  unset; all follow nodeChannel(): `ALMA_NODE_CHANNEL_FEISHU`,
+  `ALMA_NODE_GEN_OWNER`, `ALMA_NODE_GEN_REGISTRY`) and the feishu group is
+  Go's, Go owns the bot per brand (feishu, lark):
+  - lifecycle: boot, a settings write restarts only when the brand's
+    section changed, restart / stop routes, the 30 s bridge health check,
+    status and group status, clear-skipped, chat send (B93);
+  - lark-cli `event consume` (FeishuBot's subscription and its message
+    parsing, the dedup, the skipped list), the bot's info, the profile the
+    sends use;
+  - the Node-only features of G20: photo / file sends (`im +messages-send|
+    +messages-reply --image|--file <basename> --as bot`, cwd the file's
+    directory), the owner's selfie shortcut (USER.md feishu_id, `alma selfie
+    local`), tool-result files, voice transcription through whisper
+    (cfg.Fetch → providers.NetForward; 'transcribe-local' stays Node's).
+  - The child gets `ALMA_GO_FEISHU_BOT=1` and skips initializeFeishuBot;
+    Node keeps a headless FeishuBridge (goFeishuBrain.setFallback, ids
+    go-feishu / go-lark) for the ErrNode fallbacks.
+  - Stopping a bot ends lark-cli's event bus as Node bd5050160 does: the
+    consumer's exit is awaited (at most 3.5 s), then `lark-cli event stop`
+    (7 s; refused by lark-cli while another consumer reads); on server
+    shutdown the bridges stop side by side within 4 s
+    (stopChatBotsForExit).
+  - The channel's default workspace: on a fresh database the first turn's
+    `workspace` used to defer to Node (getOrCreateDefaultWorkspace);
+    chanops.DefaultWorkspace creates it as Node does (mkdir, the Drizzle
+    row, a conditional insert so a racing creator leaves one row).
+  - Check (channel set Feishu|ChatSendB93|ChannelsB35|ThreadsB46, 7 tests):
+    go, go-proxy, kill (`ALMA_NODE_FS_EVENTS=1`), kill-channel
+    (`ALMA_NODE_CHANNEL_FEISHU=1`) and OWNER all pass, 0 DISAGREES, 0
+    VanishGuard; Node mode twice matches the golden; bridge calls per
+    Feishu turn 0 in go and kill-events (kill-channel / OWNER: G20's set).
+    Sabotage (`"S"+` on a parsed message's text) fails TestCtFeishuG20's
+    golden. Unit: feishubridge owned_test.go (lifecycle, not connected,
+    media sends, selfie), chanops default_ws_test.go, server
+    feishu_test.go (child env). tsc 147.
+  - Lazy (TestCtG21FeishuLazy, fresh lazy server, `ALMA_GO_TURN_BEGIN=1`):
+    the bot starts, connects /ws/threads (Go's
+    local hub) and consumes lark-cli's events, and the DM's thread, log
+    line and workspace are written, all with Node down. The one wake is the
+    turn's own `generate_response` (G7: the turn is not Go's alone yet);
+    once it is, `ALMA_CT_G21_NO_TURN_WAKE=1` makes the test require no
+    wake at all. `ALMA_GO_LAZY_TRACE=1` also logs each brain call into Node
+    (`[FeishuBridge] bridge call …`), which is how the `workspace` wake was
+    found.
+- **Next (G21b+):** Discord's gateway in Go (identify, heartbeat, resume,
+  intents, the caches the bridge reads; kill `ALMA_NODE_DC_GATEWAY`), then
+  ⚡ setReaction, model-menu, TTS/opus media, fallback-image and the selfie
+  shortcut for Discord.
+
+
 ## G20: Discord and Feishu turns without Node's brain ops (2026-11-24, Node 9517d2d66; origin/main 1ee0b8f25)
 
 The Go brains (internal/discordbridge, internal/feishubridge) called their

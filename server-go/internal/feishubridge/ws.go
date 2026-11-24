@@ -32,6 +32,11 @@ type Bot struct {
 	profile      []string
 	profileKnown bool
 	ledger       *ledger
+
+	// G21a: the bot itself is Go's (owned.go): tr is its FeishuBot
+	// transport, and no send or step is handed to a Node FeishuBot.
+	owned bool
+	tr    *transport
 }
 
 func newBot(s *Service, id, platform string) *Bot {

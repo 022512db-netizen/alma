@@ -1140,13 +1140,14 @@ func New(cfg Config) *Server {
 	}
 	copilotSvc.Register(r)
 	channels.Register(r, s.DB)
-	(&chatsend.Service{DB: s.DB, Send: s.Bridge.ChatSend, NodeUp: func() bool { return s.Child.Addr() != "" }, Weixin: s.chatSendWeixin}).Register(r) // B93
+	(&chatsend.Service{DB: s.DB, Send: s.Bridge.ChatSend, NodeUp: func() bool { return s.Child.Addr() != "" }, Weixin: s.chatSendWeixin, Feishu: s.chatSendFeishu}).Register(r) // B93
 	(&voicesend.Service{DB: s.DB, Pending: s.pendingSendVoice, NodeUp: func() bool { return s.Child.Addr() != "" }}).Register(r) // B97
 	// B95: the /api/feishu/* (lark-cli) and /api/weixin/* (QR login) routes;
 	// Node keeps the live bots (feishu-bridge.ts, weixin-bridge.ts).
 	nodeUp := func() bool { return s.Child.Addr() != "" }
 	larkCLI := &feishu.CLI{} // shared with the brain's sends (G20b)
-	feishu.New(s.DB, s.Bridge.Feishu, nodeUp, larkCLI).Register(r)
+	feishuSvc := feishu.New(s.DB, s.Bridge.Feishu, nodeUp, larkCLI)
+	feishuSvc.Register(r)
 	// The Feishu / Lark bot's brain (FeishuBridge) runs here unless
 	// ALMA_NODE_FEISHU=1; Node keeps the lark-cli transport
 	// (internal/feishubridge; ownership is fixed at startup by the child env).
@@ -1159,7 +1160,23 @@ func New(cfg Config) *Server {
 			Logf:     log.Printf,
 			DataDir:  s.cfg.DataDir, // G20: the default workspace's path
 			CLI:      larkCLI,       // G20b: the text sends and reactions
+			// G21a: the whole bot (lark-cli event consumer, media sends,
+			// lifecycle) runs here; Node makes no FeishuBridge.
+			BotInGo: feishuBotInGo(r),
+			Profile: func(brand string) (bool, []string) {
+				m := feishuSvc.Manager(brand)
+				if m == nil {
+					return false, nil
+				}
+				ok, err := m.IsConfigured()
+				return ok && err == nil, m.ProfileArgs()
+			},
+			Fetch: s.feishuFetch,
 		})
+		if s.FeishuBrain.BotInGo() {
+			feishuSvc.Local = s.FeishuBrain
+			s.Settings.AfterWrite = s.FeishuBrain.SettingsWritten
+		}
 	}
 	// The WeChat bot's brain (WeixinBridge) runs here unless
 	// ALMA_NODE_WEIXIN=1, and its WeixinBot transport too (G13b) unless
@@ -1622,6 +1639,13 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 	if s.Registry.Enabled(plugins.Group) && s.Plugins != nil {
 		go s.Plugins.Run(ctx, s.waitReady) // B94
+	}
+	if s.FeishuBrain != nil && s.FeishuBrain.BotInGo() {
+		go func() { // G21a: the boot's initializeFeishuBot('feishu' / 'lark')
+			if s.goReady(ctx) == nil {
+				s.FeishuBrain.Boot()
+			}
+		}()
 	}
 	if gatewayLimitsRegistry(s.Registry).Enabled(providers.Group) { // G19b: 9bf95173f's startGatewayLimitsRefresh
 		go (&providers.GatewayLimits{Service: s.Providers, ResolveSystemProxy: s.Bridge.ResolveProxy}).Run(ctx, s.goReady)

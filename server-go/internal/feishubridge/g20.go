@@ -85,6 +85,14 @@ func (b *Bot) chatLog(chatID, from, text string, isBot bool) error {
 // inbound is the 'inbound' call: handled is true when the owner's selfie
 // shortcut answered.
 func (b *Bot) inbound(m inboundMessage) (handled bool, err error) {
+	if b.owned {
+		from := m.username
+		if from == "" {
+			from = m.userID
+		}
+		chanops.ChatLog("feishu", m.chatID, from, m.text, false, "[Alma]", time.Now(), m.userMessageID)
+		return b.ownedSelfie(m), nil
+	}
 	if inGo(EnvNodeLog) && (m.isGroup || !chanops.SelfieAsk(m.text, false)) {
 		from := m.username
 		if from == "" {
@@ -103,6 +111,9 @@ func (b *Bot) inbound(m inboundMessage) (handled bool, err error) {
 // toolResultFiles is the 'tool-result-files' call, made only when the
 // tool results name a file to send.
 func (b *Bot) toolResultFiles(chatID, threadID string, sent []string, replyTo string) error {
+	if b.owned && b.ownedToolResultFiles(chatID, threadID, sent, replyTo) {
+		return nil
+	}
 	if inGo(EnvNodeLog) {
 		if db, err := b.db(); err == nil {
 			already := map[string]bool{}

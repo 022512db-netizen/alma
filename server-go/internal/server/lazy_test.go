@@ -46,11 +46,18 @@ func TestNodeServiceReason(t *testing.T) {
 		{`{"activityRecorder":{"enabled":false}}`, true, ""},
 		{`{"activityRecorder":{"enabled":true}}`, true, "activityRecorder"},
 	} {
-		if got := nodeServiceReason(parse(c.st), c.native); got != c.want {
+		if got := nodeServiceReason(parse(c.st), c.native, false); got != c.want {
 			t.Errorf("nodeServiceReason(%s, native=%v) = %q, want %q", c.st, c.native, got, c.want)
 		}
 	}
-	if got := nodeServiceReason(nil, false); got != "" {
+	// G21a: with the Feishu / Lark bots in Go, only WeChat still needs Node.
+	if got := nodeServiceReason(parse(`{"feishu":{"enabled":true},"lark":{"enabled":true}}`), false, true); got != "" {
+		t.Errorf("feishu in Go: %q", got)
+	}
+	if got := nodeServiceReason(parse(`{"lark":{"enabled":true},"weixin":{"enabled":true}}`), false, true); got != "weixin" {
+		t.Errorf("weixin with feishu in Go: %q", got)
+	}
+	if got := nodeServiceReason(nil, false, false); got != "" {
 		t.Errorf("nil settings: %q", got)
 	}
 }

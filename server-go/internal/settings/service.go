@@ -37,6 +37,10 @@ type Service struct {
 	Channel *wshub.Channel
 	// OnWrite runs after every settings write (e.g. to drop a cached name).
 	OnWrite func()
+	// AfterWrite runs after a PUT's broadcast with what was stored before
+	// and the merged settings: restartSettingsDependents for the parts Go
+	// holds (G21a: the Feishu/Lark bots).
+	AfterWrite func(previous, current *jsonx.Object)
 
 	mu sync.Mutex // Node's acquireSettingsLock, for the Go side
 }
@@ -211,6 +215,9 @@ func (s *Service) Put(w http.ResponseWriter, r *http.Request, body []byte, over 
 	cancel()
 
 	s.broadcast("settings_updated", result)
+	if s.AfterWrite != nil {
+		s.AfterWrite(previous, merged)
+	}
 
 	out := result.Clone()
 	out.Set("needsEmbeddingRebuild", rebuild)

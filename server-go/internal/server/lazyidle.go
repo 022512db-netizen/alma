@@ -79,7 +79,7 @@ func (s *Server) idleRelayLive(ctx context.Context, sync bool, extra *jsonx.Obje
 	}
 	if sync {
 		st, err := s.Settings.Stored(ctx)
-		if err != nil || nodeServiceReason(st, s.nodeEnvOn("ALMA_NATIVE_BUNDLE")) != "" {
+		if err != nil || nodeServiceReason(st, s.nodeEnvOn("ALMA_NATIVE_BUNDLE"), s.feishuBotGo()) != "" {
 			return nil, false
 		}
 	}

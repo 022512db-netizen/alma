@@ -216,7 +216,7 @@ my @bound = (
     ["POST", "/api/plugin-sign-in/prompts/:id/cancel", "rejects a running plugin\x27s pending sign-in promise (B96)"],
     ["GET", "/api/tools/list", "lists the JS tool objects (built-ins, MCP, plugin and skill tools) the chat runtime builds (B96)"],
     ["POST", "/api/tools/invoke", "runs a JS tool\x27s execute() with its hooks and PTC session (B96)"],
-    ["GET", "/api/feishu/status", "answers the live Feishu/Lark bridge\x27s getStatus (event consumer, health checks) (B95)"],
+    ["GET", "/api/feishu/status", "answers the live Feishu/Lark bridge\x27s getStatus (event consumer, health checks) (B95); Go\x27s own when the bot runs in Go (G21a)"],
     ["GET", "/api/weixin/status", "answers the live WeChat bridge\x27s getStatus (getupdates loop, login) (B95)"],
 );
 print "\n## Runtime-bound routes\n\n";

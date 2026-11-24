@@ -588,36 +588,8 @@ export class FeishuBot {
 
             // Local whisper
             try {
-                const { whisperService } = await import('../whisper-service');
-                const modelId = settings?.whisper?.model || 'base';
-                const language = settings?.whisper?.language || 'auto';
-                if (whisperService.isModelDownloaded(modelId)) {
-                    await whisperService.initialize(modelId, language);
-
-                    const tmpWav = path.join(os.tmpdir(), `alma-feishu-stt-${Date.now()}.wav`);
-                    try {
-                        await execFileAsync('ffmpeg', ['-y', '-i', audioPath, '-ac', '1', '-ar', '16000', '-f', 'wav', tmpWav], {
-                            timeout: 30000,
-                            windowsHide: true,
-                        });
-
-                        const wavBuffer = await fs.promises.readFile(tmpWav);
-                        const dataIdx = wavBuffer.indexOf(Buffer.from('data'));
-                        if (dataIdx > 0) {
-                            const dataSize = wavBuffer.readUInt32LE(dataIdx + 4);
-                            const dataStart = dataIdx + 8;
-                            const pcm = wavBuffer.subarray(dataStart, dataStart + dataSize);
-                            const samples = new Int16Array(pcm.buffer, pcm.byteOffset, Math.floor(pcm.byteLength / 2));
-                            const float32 = new Float32Array(samples.length);
-                            for (let i = 0; i < samples.length; i++) float32[i] = samples[i] / 32768;
-
-                            const transcribed = (await whisperService.transcribe(float32, 16000)).trim();
-                            if (transcribed) return transcribed;
-                        }
-                    } finally {
-                        await fs.promises.rm(tmpWav, { force: true });
-                    }
-                }
+                const transcribed = await transcribeFeishuAudioLocal(audioPath, settings?.whisper?.model || 'base', settings?.whisper?.language || 'auto');
+                if (transcribed) return transcribed;
             } catch (err) {
                 this.log(`${this.logTag} Local STT failed, trying remote:`, err instanceof Error ? err.message : err);
             }
@@ -1176,5 +1148,41 @@ export class FeishuBot {
             consecutiveHealthFailures: this.consecutiveHealthFailures,
             logFile,
         };
+    }
+}
+
+/**
+ * transcribeAudio's local step: the downloaded whisper model, ffmpeg to 16 kHz
+ * mono WAV, whisper.cpp ('' when nothing was heard, null without the model).
+ * Also go-bridge(feishu bot): the Go FeishuBot's 'transcribe-local' call
+ * (server-go/internal/feishubridge/transport.go transcribeLocal).
+ */
+export async function transcribeFeishuAudioLocal(audioPath: string, modelId: string, language: string): Promise<string | null> {
+    const { whisperService } = await import('../whisper-service');
+    if (!whisperService.isModelDownloaded(modelId)) return null;
+    await whisperService.initialize(modelId, language);
+
+    const tmpWav = path.join(os.tmpdir(), `alma-feishu-stt-${Date.now()}.wav`);
+    try {
+        await execFileAsync('ffmpeg', ['-y', '-i', audioPath, '-ac', '1', '-ar', '16000', '-f', 'wav', tmpWav], {
+            timeout: 30000,
+            windowsHide: true,
+        });
+
+        const wavBuffer = await fs.promises.readFile(tmpWav);
+        const dataIdx = wavBuffer.indexOf(Buffer.from('data'));
+        if (dataIdx > 0) {
+            const dataSize = wavBuffer.readUInt32LE(dataIdx + 4);
+            const dataStart = dataIdx + 8;
+            const pcm = wavBuffer.subarray(dataStart, dataStart + dataSize);
+            const samples = new Int16Array(pcm.buffer, pcm.byteOffset, Math.floor(pcm.byteLength / 2));
+            const float32 = new Float32Array(samples.length);
+            for (let i = 0; i < samples.length; i++) float32[i] = samples[i] / 32768;
+
+            return (await whisperService.transcribe(float32, 16000)).trim();
+        }
+        return null;
+    } finally {
+        await fs.promises.rm(tmpWav, { force: true });
     }
 }

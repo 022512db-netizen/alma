@@ -42,7 +42,7 @@ func workspaceExists(ctx context.Context, db *sql.DB, id string) (bool, error) {
 // Workspace is channel-mapping.ts getWorkspaceIdForChannel(platform,
 // key): settings[platform].channelWorkspaceMap[key], then
 // general.defaultWorkspaceId (each only while the workspace exists), then
-// the built-in default workspace. Creating that one is Node's (ErrNode).
+// the built-in default workspace (DefaultWorkspace: created when missing).
 func Workspace(ctx context.Context, db *sql.DB, settings *jsonx.Object, dataDir, platform, key string) (string, error) {
 	if db == nil || dataDir == "" {
 		return "", ErrNode
@@ -85,12 +85,47 @@ func Workspace(ctx context.Context, db *sql.DB, settings *jsonx.Object, dataDir,
 			}
 		}
 	}
-	var id string
-	err := db.QueryRowContext(ctx, `SELECT "id" FROM "workspaces" WHERE "path" = ? LIMIT 1`, filepath.Join(dataDir, "workspaces", "default")).Scan(&id)
+	id, err := DefaultWorkspace(ctx, db, dataDir)
 	if err != nil {
 		return "", ErrNode
 	}
 	return id, nil
+}
+
+// DefaultWorkspace is database-sqlite.ts getOrCreateDefaultWorkspace()'s
+// id: the first row whose path is <userData>/workspaces/default, else that
+// directory (mkdir -p) and a new row as Drizzle inserts it ('Default', not
+// temporary, shown in the list, the schema's false defaults). On a fresh
+// database it is what the first channel turn needs before Node ever ran
+// (G21: a lazy Node stays down). The insert is conditional, so a racing
+// creator (Node's or another Go caller's) leaves one row.
+func DefaultWorkspace(ctx context.Context, db *sql.DB, dataDir string) (string, error) {
+	if db == nil || dataDir == "" {
+		return "", ErrNode
+	}
+	p := filepath.Join(dataDir, "workspaces", "default")
+	first := func() (string, error) {
+		var id string
+		err := db.QueryRowContext(ctx, `SELECT "id" FROM "workspaces" WHERE "path" = ? LIMIT 1`, p).Scan(&id)
+		return id, err
+	}
+	id, err := first()
+	if err == nil {
+		return id, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	if err := os.MkdirAll(p, 0o755); err != nil {
+		return "", err
+	}
+	now := dbrow.Now()
+	if _, err := db.ExecContext(ctx, `INSERT INTO "workspaces" ("id", "path", "name", "is_temporary", "show_in_list", "is_session", "is_worktree", "auto_worktree", "created_at", "updated_at")
+		SELECT ?, ?, 'Default', 0, 1, 0, 0, 0, ?, ? WHERE NOT EXISTS (SELECT 1 FROM "workspaces" WHERE "path" = ?)`,
+		dbrow.NewID(), p, now, now, p); err != nil {
+		return "", err
+	}
+	return first()
 }
 
 // optStr is str(a.x): a non-empty string, else undefined (nil). ok is false
@@ -348,6 +383,17 @@ func Cut16(s string, n int) (string, bool) {
 		return "", false
 	}
 	return string(utf16.Decode(u[:n])), true
+}
+
+// Cut16Lossy is s.substring(0, n) for a bot whose bookkeeping is all Go's
+// (G21): a cut through a surrogate pair keeps the lone half as U+FFFD,
+// where JS would keep the half itself.
+func Cut16Lossy(s string, n int) string {
+	u := utf16.Encode([]rune(s))
+	if len(u) <= n {
+		return s
+	}
+	return string(utf16.Decode(u[:n]))
 }
 
 // YesNo is a bridge's detectCommitment: the tool model's answer to prompt

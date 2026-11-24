@@ -13,7 +13,7 @@ import * as path from 'path';
 import * as os from 'os';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
-import { FeishuBot, feishuMappingUserId, type FeishuSettings } from './feishu-bot';
+import { FeishuBot, feishuMappingUserId, transcribeFeishuAudioLocal, type FeishuSettings } from './feishu-bot';
 import { getLarkCliManager, type FeishuBrand } from './lark-cli-manager';
 import { channelMappingService, getWorkspaceIdForChannel } from './channel-mapping';
 import { addBridgeDeltaText, addBridgeFrameText, bridgeDeltaText, toBridgeMessageDelta } from './bridgeEvents';
@@ -259,6 +259,13 @@ export class FeishuBridge {
             case 'tool-result-files':
                 await this.sendFilesFromToolResults(chatId, threadId, new Set(Array.isArray(a.alreadySent) ? (a.alreadySent as string[]) : []), str(a.replyTo));
                 return null;
+            case 'transcribe-local': {
+                // G21a: the Go FeishuBot's local whisper step (whisper.cpp lives here).
+                const settingsRow = databaseService.getSettings();
+                const settings = settingsRow ? (JSON.parse(settingsRow.settingsData) as { whisper?: { model?: string; language?: string } }) : {};
+                const text = await transcribeFeishuAudioLocal(str(a.path) ?? '', settings?.whisper?.model || 'base', settings?.whisper?.language || 'auto');
+                return { text: text ?? '' };
+            }
         }
         throw new Error(`unknown call ${call}`);
     }

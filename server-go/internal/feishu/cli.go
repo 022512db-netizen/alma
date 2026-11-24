@@ -172,6 +172,9 @@ func (c *CLI) Find(ctx context.Context) string {
 
 func exists(p string) bool { _, err := os.Stat(p); return err == nil }
 
+// ChildEnv is the environment lark-cli runs with (G21a: the event consumer).
+func ChildEnv() []string { return childEnv() }
+
 // childEnv drops the variables that make lark-cli refuse `config init`
 // inside agent workspaces.
 func childEnv() []string {

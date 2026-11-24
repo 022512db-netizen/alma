@@ -3398,6 +3398,14 @@ const GO_FEISHU_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_FEISHU_URL) || ''
 delete process.env.ALMA_GO_FEISHU_URL;
 goFeishuBrain.use(GO_FEISHU_URL, GO_BRIDGE_SECRET, !!GO_FEISHU_URL && process.env.ALMA_GO_FEISHU_BRAIN === '1');
 delete process.env.ALMA_GO_FEISHU_BRAIN;
+// go-bridge(feishu bot, G21a): the whole Feishu / Lark bot runs in Go — the
+// lark-cli event consumer, the sends and the bridges' lifecycle
+// (server-go/internal/feishubridge/owned.go). This process makes no
+// FeishuBridge; Go's calls for a chat it cannot serve itself reach a
+// headless one (goFeishuBrain.setFallback).
+const GO_FEISHU_BOT = process.env.ALMA_GO_FEISHU_BOT === '1';
+delete process.env.ALMA_GO_FEISHU_BOT;
+const goFeishuBot = () => GO_FEISHU_BOT && goFeishuBrain.enabled();
 // go-bridge(weixin brain): the same for the WeChat bot; the WeixinBot
 // transport stays here, and ALMA_NODE_WEIXIN=1 on the Go side keeps it all here.
 const GO_WEIXIN_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_WEIXIN_URL) || '';
@@ -19169,6 +19177,17 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         });
         // end go-bridge(discord)
         // go-bridge(feishu brain): the Go brain's calls into a Feishu / Lark bot.
+        if (goFeishuBot()) {
+            // G21a: Go's own bots ("go-feishu" / "go-lark") have no bridge here;
+            // what they ask of this process a headless FeishuBridge answers
+            // (the local whisper, a thread write chanops leaves to Node).
+            const headless: Partial<Record<FeishuBrand, FeishuBridge>> = {};
+            goFeishuBrain.setFallback(id => {
+                const brand: FeishuBrand | null = id === 'go-feishu' ? 'feishu' : id === 'go-lark' ? 'lark' : null;
+                if (!brand) return undefined;
+                return (headless[brand] ??= new FeishuBridge({ enabled: false, brand }, this.port));
+            });
+        }
         this.app.post('/__alma_go/feishu-rt', async (req, res) => {
             if (!authorized(req)) return res.status(403).end();
             try {
@@ -39621,6 +39640,7 @@ ${result.logs}
     }
 
     private initializeFeishuBot(brand: FeishuBrand = 'feishu'): void {
+        if (goFeishuBot()) return; // G21a: Go runs the bridge (feishubridge/owned.go)
         try {
             // Never create a second bridge for the same brand — a duplicate
             // bridge means a duplicate event consumer and double replies.
@@ -39738,8 +39758,13 @@ ${result.logs}
             this.heartbeatService.setGetGroupStatus(async () => {
                 const telegramGroups = ((await this.messageBridge?.getGroupChatStatus()) ?? []).map(g => ({ ...g, platform: 'telegram' as const }));
                 const discordGroups = (await this.discordBridge?.getGroupChatStatus()) ?? [];
-                const feishuGroups = (await this.feishuBridge?.getGroupChatStatus()) ?? [];
-                const larkGroups = (await this.larkBridge?.getGroupChatStatus()) ?? [];
+                // G21a: with the bots in Go, their group patrol state is Go's.
+                const goGroups = async (brand: FeishuBrand) =>
+                    (((await goFeishuBrain.post({ op: 'group-status', brand }).catch(() => null)) as { result?: unknown[] } | null)?.result ?? []) as NonNullable<
+                        Awaited<ReturnType<FeishuBridge['getGroupChatStatus']>>
+                    >;
+                const feishuGroups = goFeishuBot() ? await goGroups('feishu') : ((await this.feishuBridge?.getGroupChatStatus()) ?? []);
+                const larkGroups = goFeishuBot() ? await goGroups('lark') : ((await this.larkBridge?.getGroupChatStatus()) ?? []);
                 return [...telegramGroups, ...discordGroups, ...feishuGroups, ...larkGroups];
             });
             this.heartbeatService.setClearGroupSkipped((chatId: number | string) => {
@@ -39751,6 +39776,11 @@ ${result.logs}
                     this.discordBridge?.clearGroupSkipped(chatId);
                     this.feishuBridge?.clearGroupSkipped(chatId);
                     this.larkBridge?.clearGroupSkipped(chatId);
+                    if (goFeishuBot()) {
+                        for (const brand of ['feishu', 'lark'] as const) {
+                            void goFeishuBrain.post({ op: 'clear-skipped', brand, chatId }).catch(() => undefined);
+                        }
+                    }
                 }
             });
 

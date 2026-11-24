@@ -68,6 +68,14 @@ type Config struct {
 	// stay Node's), and the ledger file by brand (nil: statePath).
 	CLI       *feishu.CLI
 	StatePath func(brand string) string
+	// G21a (owned.go): the whole bot is Go's (BotInGo(), fixed at
+	// startup); Profile is the brand's lark-cli manager (connected, its
+	// profileArgs()); Fetch is networkFetch for the whisper upload; SelfieBin
+	// overrides /usr/local/bin/alma (tests).
+	BotInGo   bool
+	Profile   func(brand string) (configured bool, profileArgs []string)
+	Fetch     func(ctx context.Context, url string, headers [][2]string, body []byte) (status int, resp []byte, err error)
+	SelfieBin string
 }
 
 // Service holds the bots Node has handed over, by id.
@@ -77,6 +85,9 @@ type Service struct {
 	bots map[string]*Bot
 	// ledgers are the group ledgers by brand (ledger.go), loaded once.
 	ledgers map[string]*ledger
+	// owners are the Go-held bridges by brand (owned.go).
+	owners map[string]*ownedBridge
+	closed bool
 }
 
 // ledgerFor is a starting bot's group ledger, loaded from the state file
@@ -155,6 +166,12 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(jsonx.Marshal(obj("result", b.ledger.op(body))))
 		return
+	case "group-status": // G21a: the heartbeat's getGroupChatStatus()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(jsonx.Marshal(obj("result", s.GroupStatus(str(body.Val("brand"))))))
+		return
+	case "clear-skipped":
+		s.ClearSkipped(str(body.Val("brand")), str(body.Val("chatId")))
 	case "stop":
 		s.mu.Lock()
 		b := s.bots[id]
@@ -202,8 +219,34 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(`{"ok":true}`))
 }
 
+// exitStopTimeout is stopChatBotsForExit's timeoutMs.
+const exitStopTimeout = 4 * time.Second
+
 // Close stops every bot (server shutdown).
 func (s *Service) Close() {
+	s.mu.Lock()
+	s.closed = true
+	owners := make([]*ownedBridge, 0, len(s.owners))
+	for _, o := range s.owners {
+		owners = append(owners, o)
+	}
+	s.mu.Unlock()
+	// stopChatBotsForExit (Node bd5050160): the bridges stop side by side,
+	// each ending its lark-cli event bus, for at most exitStopTimeout.
+	var wg sync.WaitGroup
+	for _, o := range owners {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s.stopBridge(o) // without o.life: a start in flight sees s.closed
+		}()
+	}
+	stopped := make(chan struct{})
+	go func() { wg.Wait(); close(stopped) }()
+	select {
+	case <-stopped:
+	case <-time.After(exitStopTimeout):
+	}
 	s.mu.Lock()
 	bots := s.bots
 	s.bots = map[string]*Bot{}

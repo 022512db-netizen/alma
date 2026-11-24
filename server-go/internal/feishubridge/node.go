@@ -3,10 +3,16 @@ package feishubridge
 import (
 	"context"
 	"errors"
+	"log"
+	"os"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
+
+// callTrace logs each call into Node under ALMA_GO_LAZY_TRACE=1 (what wakes
+// a lazy Node for a bot that runs in Go).
+var callTrace = os.Getenv("ALMA_GO_LAZY_TRACE") == "1"
 
 // call is one call of the brain into its bot in Node:
 // /__alma_go/feishu-rt {op:'bridge', id, call, args} → {ok, result | error}.
@@ -17,6 +23,9 @@ func (b *Bot) call(name string, args *jsonx.Object) (any, error) {
 	}
 	ctx, cancel := context.WithTimeout(b.ctx, 10*time.Minute)
 	defer cancel()
+	if callTrace {
+		log.Printf("[FeishuBridge] bridge call %s %s", name, jsonx.MarshalString(args))
+	}
 	body := obj("op", "bridge", "id", b.id, "call", name, "args", args)
 	out, err := b.s.cfg.RT(ctx, body)
 	if err != nil {

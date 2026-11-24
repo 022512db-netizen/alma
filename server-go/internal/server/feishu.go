@@ -1,11 +1,14 @@
 package server
 
 import (
+	"context"
 	"strconv"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/feishu"
 	"github.com/yetone/alma/server-go/internal/feishubridge"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -17,12 +20,42 @@ import (
 func feishuChildEnv(env []string, r *router.Registry, port int) []string {
 	out := env[:0:0]
 	for _, kv := range env {
-		if !strings.HasPrefix(kv, feishubridge.EnvURL+"=") && !strings.HasPrefix(kv, feishubridge.EnvBrain+"=") {
+		if !strings.HasPrefix(kv, feishubridge.EnvURL+"=") && !strings.HasPrefix(kv, feishubridge.EnvBrain+"=") && !strings.HasPrefix(kv, feishubridge.EnvBot+"=") {
 			out = append(out, kv)
 		}
 	}
 	if r.Enabled(feishu.Group) && feishubridge.Enabled() {
 		out = append(out, feishubridge.EnvURL+"=http://127.0.0.1:"+strconv.Itoa(port), feishubridge.EnvBrain+"=1")
+		if feishuBotInGo(r) {
+			out = append(out, feishubridge.EnvBot+"=1") // G21a: Node makes no FeishuBridge
+		}
 	}
 	return out
+}
+
+// feishuBotInGo is G21a's ownership: the whole Feishu / Lark bot runs in
+// Go (every ALMA_NODE_FS_* switch, ALMA_NODE_FEISHU and nodeChannel() off).
+func feishuBotInGo(r *router.Registry) bool {
+	return r.Enabled(feishu.Group) && feishubridge.BotInGo()
+}
+
+// chatSendFeishu is chatsend.Service.Feishu: the Go bot's photo/file send.
+func (s *Server) chatSendFeishu(ctx context.Context, req *jsonx.Object, platform string) (*jsonx.Object, bool) {
+	if s.FeishuBrain == nil || !s.FeishuBrain.BotInGo() {
+		return nil, false
+	}
+	return s.FeishuBrain.ChatSend(ctx, platform, req)
+}
+
+// feishuFetch is networkFetch for the bot's whisper upload.
+func (s *Server) feishuFetch(ctx context.Context, url string, headers [][2]string, body []byte) (int, []byte, error) {
+	hs := make([]providers.Header, len(headers))
+	for i, h := range headers {
+		hs[i] = providers.Header{Name: h[0], Value: h[1]}
+	}
+	res, err := providers.NetForward(ctx, s.DB, "POST", url, hs, body)
+	if err != nil {
+		return 0, nil, err
+	}
+	return res.Status, res.Body, nil
 }

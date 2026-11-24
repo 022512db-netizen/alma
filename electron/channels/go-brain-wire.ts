@@ -24,6 +24,8 @@ export interface GoBrainWire {
     unregister(id: string): void;
     /** One op of the bot to the Go brain (/__alma_go/<bot>-brain). */
     post(body: Record<string, unknown>): Promise<unknown>;
+    /** The host for an id no registered bot has (G21a: Go's own bots). */
+    setFallback(fn: ((id: string) => GoBrainHost | undefined) | null): void;
     /** The Go brain's call into a bot (op 'bridge' on /__alma_go/<bot>-rt). */
     handle(body: Record<string, unknown>): Promise<{ status: number; json: unknown }>;
     resetForTest(): void;
@@ -35,6 +37,7 @@ export function createGoBrainWire(name: string): GoBrainWire {
     let brainMode = false;
     const brains = new Map<string, GoBrainHost>();
     let brainSeq = 0;
+    let fallback: ((id: string) => GoBrainHost | undefined) | null = null;
     return {
         use(base, secret, on) {
             goBase = base.replace(/\/+$/, '');
@@ -62,8 +65,11 @@ export function createGoBrainWire(name: string): GoBrainWire {
             if (!res.ok) throw new Error(`${name}-brain ${String(body.op)}: HTTP ${res.status} ${text.slice(0, 300)}`);
             return text ? JSON.parse(text) : null;
         },
+        setFallback(fn) {
+            fallback = fn;
+        },
         async handle(body) {
-            const host = typeof body.id === 'string' ? brains.get(body.id) : undefined;
+            const host = typeof body.id === 'string' ? (brains.get(body.id) ?? fallback?.(body.id)) : undefined;
             if (!host) return { status: 410, json: { error: 'no such bot' } };
             const args = body.args && typeof body.args === 'object' && !Array.isArray(body.args) ? (body.args as Record<string, unknown>) : {};
             try {
@@ -78,6 +84,7 @@ export function createGoBrainWire(name: string): GoBrainWire {
             goSecret = '';
             brainMode = false;
             brains.clear();
+            fallback = null;
         },
     };
 }

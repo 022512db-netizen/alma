@@ -321,6 +321,14 @@ func (b *Bot) deliver(g *gen, threadID string) (attempted bool, err error) {
 		topicReplyTo = g.userMessageID
 	}
 	for _, fp := range filePaths {
+		if b.owned {
+			if imageExtRe.MatchString(fp) {
+				b.sendPhoto(g.channelID, fp, "", topicReplyTo, topicReplyTo != "")
+			} else {
+				b.sendFile(g.channelID, fp, "", topicReplyTo, topicReplyTo != "")
+			}
+			continue
+		}
 		method := "sendFile"
 		if imageExtRe.MatchString(fp) {
 			method = "sendPhoto"

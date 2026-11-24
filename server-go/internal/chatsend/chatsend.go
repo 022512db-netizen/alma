@@ -51,6 +51,9 @@ type Service struct {
 	// Weixin sends to WeChat when its bot runs in Go (G13b): Send's
 	// answer, or ok false to leave the send to Node. nil: Node's.
 	Weixin func(ctx context.Context, req *jsonx.Object) (out *jsonx.Object, ok bool)
+	// Feishu sends to Feishu / Lark when the bot runs in Go (G21a), the
+	// same way. nil: Node's.
+	Feishu func(ctx context.Context, req *jsonx.Object, platform string) (out *jsonx.Object, ok bool)
 }
 
 // kinds are the routes.
@@ -213,6 +216,11 @@ func (s *Service) send(w http.ResponseWriter, r *http.Request, platform string, 
 	var err error
 	if platform == "weixin" && s.Weixin != nil {
 		if o, ok := s.Weixin(r.Context(), req); ok {
+			out = o
+		}
+	}
+	if (platform == "feishu" || platform == "lark") && s.Feishu != nil {
+		if o, ok := s.Feishu(r.Context(), req, platform); ok {
 			out = o
 		}
 	}

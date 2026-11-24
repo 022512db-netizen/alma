@@ -45,15 +45,21 @@ func (b *Bot) goSend(chatID, text, replyTo string, inTopic bool) (messageID, del
 	if !b.sendsInGo() {
 		return "", "", false
 	}
-	chunks, ok := feishu.SplitText(text)
-	if !ok {
-		return "", "", false
-	}
-	// The bookkeeping line is text.substring(0, 200); a cut through a pair
-	// (a lone half Go cannot carry) leaves the send to Node.
-	line, ok := chanops.Cut16(text, 200)
-	if !ok {
-		return "", "", false
+	var chunks []string
+	var line string
+	if b.owned {
+		// G21a: no Node to hand it to — a cut through a pair leaves U+FFFD.
+		chunks, line = feishu.SplitTextLossy(text), chanops.Cut16Lossy(text, 200)
+	} else {
+		chunks, ok = feishu.SplitText(text)
+		if !ok {
+			return "", "", false
+		}
+		// The bookkeeping line is text.substring(0, 200); a cut through a pair
+		// (a lone half Go cannot carry) leaves the send to Node.
+		if line, ok = chanops.Cut16(text, 200); !ok {
+			return "", "", false
+		}
 	}
 	var sent any
 	sentChunks := 0

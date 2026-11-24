@@ -261,17 +261,17 @@ func TestSend(t *testing.T) {
 	if o.Val("messageId") != "om_3" {
 		t.Fatalf("long %s", jsonx.MarshalString(o))
 	}
-	chunks, _ := splitText(long)
+	chunks, _ := splitText(long, false)
 	if len(chunks) != 2 || len(chunks[0]) != 15000 || chunks[1][0] != '\n' {
 		t.Fatalf("chunks %d", len(chunks))
 	}
 	// No newline: a hard cut at 20000; a whitespace-only tail is dropped.
-	chunks, _ = splitText(strings.Repeat("x", 20000) + "   ")
+	chunks, _ = splitText(strings.Repeat("x", 20000)+"   ", false)
 	if len(chunks) != 1 {
 		t.Fatalf("tail chunks %d", len(chunks))
 	}
 	// A cut through a surrogate pair is Node's.
-	if _, ok := splitText(strings.Repeat("x", 19999) + "😀" + strings.Repeat("y", 10)); ok {
+	if _, ok := splitText(strings.Repeat("x", 19999)+"😀"+strings.Repeat("y", 10), false); ok {
 		t.Fatal("surrogate cut")
 	}
 

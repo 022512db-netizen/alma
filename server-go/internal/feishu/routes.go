@@ -26,8 +26,25 @@ const Group = "feishu"
 // Op posts one op to Node's /__alma_go/feishu.
 type Op func(ctx context.Context, body []byte) ([]byte, error)
 
-// Service serves the /api/feishu/* routes but GET /api/feishu/status,
-// which is the live bridge's in-memory status and stays in Node.
+// Local is the bots when Go runs them (G21a, feishubridge.Service): the
+// bridges, their bookkeeping, stop / restart and the status are Go's, and
+// none of these reach Node.
+type Local interface {
+	// Bridge is the brand's bridge: present when there is one, hasBot
+	// when it has a bot (lark-cli connected), and the bot's profile.
+	Bridge(brand string) (present, hasBot bool, profile []string)
+	// Record is op 'done': the sends' bookkeeping, in order.
+	Record(brand string, records []any)
+	// Stop drops the brand's bridge (disconnect).
+	Stop(brand string)
+	// Restart is restartFeishuBot (a connect flow finished).
+	Restart(brand string)
+	// Status is the bridge's getStatus() (nil: no bridge).
+	Status(brand string) *jsonx.Object
+}
+
+// Service serves the /api/feishu/* routes. GET /api/feishu/status, the
+// live bridge's in-memory status, is Go's only when Local is.
 type Service struct {
 	DB func() *sql.DB
 	// Node is the bridge op (nil: every request is Node's).
@@ -35,6 +52,8 @@ type Service struct {
 	// NodeUp reports whether Node is running (no Node, no bridges).
 	NodeUp func() bool
 	CLI    *CLI
+	// Local is set when the bots run in Go (G21a).
+	Local Local
 
 	managers map[string]*Manager
 }
@@ -50,6 +69,10 @@ func New(db func() *sql.DB, node Op, nodeUp func() bool, cli *CLI) *Service {
 		b := b
 		m := NewManager(b, cli)
 		m.OnConnected = func() {
+			if s.Local != nil {
+				s.Local.Restart(b)
+				return
+			}
 			if _, err := s.op(context.Background(), "connected", b, nil); err != nil {
 				log.Printf("[%s] Failed to restart after connect: %v", botTag(b), err)
 			}
@@ -83,6 +106,30 @@ func (s *Service) Register(r *router.Registry) {
 		return s.sendMedia(w, r, raw, over, "--file")
 	})
 	r.Handle(http.MethodPost, "/api/feishu/messages/:messageId/reaction", Group, true, s.reaction)
+	r.Handle(http.MethodGet, "/api/feishu/status", Group, false, s.status)
+}
+
+// status is GET /api/feishu/status: the brand's bridge status, Go's when
+// the bots are.
+func (s *Service) status(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	if s.Local == nil {
+		return httpx.ErrDefer
+	}
+	brand, ok := queryBrand(r)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	st := s.Local.Status(brand)
+	if st == nil {
+		st = jsonx.NewObject()
+		st.Set("running", false)
+		st.Set("startedAt", nil)
+		st.Set("lastEventTime", nil)
+		st.Set("logFile", "")
+		st.Set("bridgeLogFile", "")
+	}
+	httpx.JSON(w, r, http.StatusOK, st)
+	return nil
 }
 
 var loneSurrogate = regexp.MustCompile(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
@@ -170,7 +217,9 @@ func (s *Service) disconnect(w http.ResponseWriter, r *http.Request, raw []byte,
 		return httpx.ErrDefer
 	}
 	brand := bodyBrand(b)
-	if s.up() {
+	if s.Local != nil {
+		s.Local.Stop(brand)
+	} else if s.up() {
 		// The brand's bridge stops (its event consumer) before the profile goes.
 		if _, err := s.op(r.Context(), "stop", brand, nil); err != nil {
 			httpx.Error(w, r, http.StatusInternalServerError, err.Error())
@@ -237,6 +286,14 @@ type bot struct {
 // could not be asked, and the request is then Node's.
 func (s *Service) bridges(ctx context.Context) (map[string]*bot, bool) {
 	out := map[string]*bot{}
+	if s.Local != nil {
+		for _, b := range []string{"feishu", "lark"} {
+			if present, hasBot, profile := s.Local.Bridge(b); present {
+				out[b] = &bot{brand: b, present: hasBot, profile: profile}
+			}
+		}
+		return out, true
+	}
 	if !s.up() {
 		return out, true
 	}
@@ -291,7 +348,7 @@ const maxChunk = 20000
 
 // splitText is splitTextForSend. ok=false when a cut would split a
 // surrogate pair (Node would send each half on its own): Node's turn.
-func splitText(text string) ([]string, bool) {
+func splitText(text string, lossy bool) ([]string, bool) {
 	u := utf16.Encode([]rune(text))
 	if len(u) <= maxChunk {
 		return []string{text}, true
@@ -309,7 +366,7 @@ func splitText(text string) ([]string, bool) {
 		if cut < maxChunk/2 {
 			cut = maxChunk
 		}
-		if cut > 0 && utf16.IsSurrogate(rune(rest[cut-1])) && rest[cut-1] < 0xdc00 {
+		if !lossy && cut > 0 && utf16.IsSurrogate(rune(rest[cut-1])) && rest[cut-1] < 0xdc00 {
 			return nil, false
 		}
 		chunks = append(chunks, string(utf16.Decode(rest[:cut])))
@@ -342,7 +399,14 @@ func APIResult(res Result, label string) (any, error) { return result(res, label
 
 // SplitText is FeishuBot.splitTextForSend (ok=false: a cut would split a
 // surrogate pair, and the send is Node's).
-func SplitText(text string) ([]string, bool) { return splitText(text) }
+func SplitText(text string) ([]string, bool) { return splitText(text, false) }
+
+// SplitTextLossy is splitTextForSend for a send that is Go's whatever the
+// text (G21a): a cut through a pair leaves each half as U+FFFD.
+func SplitTextLossy(text string) []string {
+	chunks, _ := splitText(text, true)
+	return chunks
+}
 
 // result is parseApiResult: the response's data (or the whole response).
 func result(res Result, label string) (any, error) {
@@ -443,6 +507,10 @@ func (x *sender) flush(ctx context.Context) {
 	if len(x.records) == 0 {
 		return
 	}
+	if x.s.Local != nil {
+		x.s.Local.Record(x.b.brand, x.records)
+		return
+	}
 	if _, err := x.s.op(ctx, "done", x.b.brand, x.records); err != nil {
 		log.Printf("[%s] bookkeeping: %v", botTag(x.b.brand), err)
 	}
@@ -480,7 +548,7 @@ func (s *Service) send(w http.ResponseWriter, r *http.Request, raw []byte, over 
 		httpx.Error(w, r, http.StatusBadRequest, "Message required")
 		return nil
 	}
-	chunks, ok := splitText(msg)
+	chunks, ok := splitText(msg, false)
 	if !ok {
 		return httpx.ErrDefer
 	}
@@ -538,7 +606,7 @@ func (s *Service) sendMedia(w http.ResponseWriter, r *http.Request, raw []byte, 
 	name := filepath.Base(filePath)
 	var capChunks, fallback []string
 	if caption != "" {
-		if capChunks, ok = splitText(caption); !ok {
+		if capChunks, ok = splitText(caption, false); !ok {
 			return httpx.ErrDefer
 		}
 	}
@@ -547,7 +615,7 @@ func (s *Service) sendMedia(w http.ResponseWriter, r *http.Request, raw []byte, 
 		fallbackText = caption + "\n📎 " + name
 	}
 	if flag == "--file" {
-		if fallback, ok = splitText(fallbackText); !ok {
+		if fallback, ok = splitText(fallbackText, false); !ok {
 			return httpx.ErrDefer
 		}
 	}

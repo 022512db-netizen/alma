@@ -115,8 +115,9 @@ func (b *Bot) platformHint(channelID string, isGroup bool, home string) string {
 }
 
 // historyContext is the RECENT CHAT HISTORY block; ok=false when a line
-// is not what Node would print the same way.
-func historyContext(msgs []*jsonx.Object) (string, bool) {
+// is not what Node would print the same way. lossy (the bot is Go's, so
+// there is no Node to hand it to) prints every line anyway.
+func historyContext(msgs []*jsonx.Object, lossy bool) (string, bool) {
 	if len(msgs) == 0 {
 		return "", true
 	}
@@ -130,10 +131,19 @@ func historyContext(msgs []*jsonx.Object) (string, bool) {
 		}
 		from, fok := m.Val("from").(string)
 		text, tok := m.Val("text").(string)
+		if lossy {
+			if !ok {
+				ts = jsonx.ToNumber(m.Val("timestamp"))
+			}
+			from, text, ok, fok, tok = jsonx.ToString(m.Val("from")), jsonx.ToString(m.Val("text")), true, true, true
+		}
 		if !ok || !fok || !tok {
 			return "", false
 		}
 		cut, ok := chanops.Cut16(text, 300)
+		if !ok && lossy {
+			cut, ok = chanops.Cut16Lossy(text, 300), true
+		}
 		if !ok {
 			return "", false
 		}
@@ -273,6 +283,9 @@ func (b *Bot) turnInputLocal(m inboundMessage, text string, isGroup bool) (*json
 			}
 			if v := recent[i].Val("text"); jsonx.Truthy(v) {
 				t, ok := v.(string)
+				if !ok && b.owned {
+					t, ok = jsonx.ToString(v), true
+				}
 				if !ok {
 					return nil, false
 				}
@@ -281,7 +294,7 @@ func (b *Bot) turnInputLocal(m inboundMessage, text string, isGroup bool) (*json
 			break
 		}
 	}
-	hist, ok := historyContext(b.ledger.recent(m.chatID, 30))
+	hist, ok := historyContext(b.ledger.recent(m.chatID, 30), b.owned)
 	if !ok {
 		return nil, false
 	}

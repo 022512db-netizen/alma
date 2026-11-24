@@ -120,7 +120,7 @@ func (s *Server) lazyWire() {
 	s.Proxy.Demand = s.proxyDemand
 	s.Bridge.Idle = s.nodeIdle
 	s.Bridge.IdleSettings = func(current *jsonx.Object) {
-		if r := nodeServiceReason(current, s.nodeEnvOn("ALMA_NATIVE_BUNDLE")); r != "" {
+		if r := nodeServiceReason(current, s.nodeEnvOn("ALMA_NATIVE_BUNDLE"), s.feishuBotGo()); r != "" {
 			s.need("settings " + r)
 		}
 	}
@@ -214,7 +214,7 @@ func (s *Server) lazyBootNeed(ctx context.Context, db *sql.DB) string {
 		return "settings unreadable"
 	}
 	native := s.nodeEnvOn("ALMA_NATIVE_BUNDLE")
-	if r := nodeServiceReason(st, native); r != "" {
+	if r := nodeServiceReason(st, native, s.feishuBotGo()); r != "" {
 		return r
 	}
 	// initializeActivityRecorder upgrades a stored config in place.
@@ -241,7 +241,9 @@ func (s *Server) lazyBootNeed(ctx context.Context, db *sql.DB) string {
 // nodeServiceReason names a section of settings st that makes Node start
 // something at boot or on its write ("" none): the channel bots, the relay,
 // the team host, the activity recorder's auto-start.
-func nodeServiceReason(st *jsonx.Object, native bool) string {
+// feishuGo (G21a): the Feishu / Lark bots run in Go, so an enabled one
+// needs no Node.
+func nodeServiceReason(st *jsonx.Object, native, feishuGo bool) string {
 	sec := func(k string) *jsonx.Object { o, _ := jsonx.AsObject(field(st, k)); return o }
 	on := func(o *jsonx.Object, k string) bool { return jsonx.Truthy(field(o, k)) }
 	for _, k := range []string{"telegram", "discord"} {
@@ -250,6 +252,9 @@ func nodeServiceReason(st *jsonx.Object, native bool) string {
 		}
 	}
 	for _, k := range []string{"feishu", "lark", "weixin"} {
+		if feishuGo && k != "weixin" {
+			continue
+		}
 		if on(sec(k), "enabled") {
 			return k
 		}
@@ -406,3 +411,6 @@ func memoryStateInGo() bool {
 	return os.Getenv("ALMA_NODE_GEN_MEMORY_STATE") != "1" && os.Getenv("ALMA_NODE_GEN_OWNER") != "1" &&
 		os.Getenv("ALMA_NODE_GEN_REGISTRY") != "1"
 }
+
+// feishuBotGo is whether the Feishu / Lark bots are Go's (G21a).
+func (s *Server) feishuBotGo() bool { return s.FeishuBrain != nil && s.FeishuBrain.BotInGo() }
