@@ -96,6 +96,28 @@ func hdsAttentionE2E(t *testing.T, dark bool, scheme string) {
 	}
 	shot(t, tt, "hds-attention-folded-"+scheme)
 	click("Settled")
+	// Working with one agent in it folds too (tangcuyu, Linux).
+	click("Working")
+	away()
+	if tt.HasText("Port the store to Go") || !exact0(tt, "Working") {
+		t.Fatalf("Working folded: %q", tt.Texts())
+	}
+	click("Working")
+	away()
+	if !tt.HasText("Port the store to Go") {
+		t.Fatalf("Working unfolded: %q", tt.Texts())
+	}
+	// ... and so does it with that agent's conversation open.
+	click("Port the store to Go")
+	away()
+	t.Logf("route %q", a.cvRoute())
+	click("Working")
+	away()
+	if tt.HasText("Port the store to Go") || !exact0(tt, "Working") {
+		t.Fatalf("Working with its agent open folded: %q", tt.Texts())
+	}
+	click("Working")
+	away()
 
 	click("More")
 	click("Group by workspace")
@@ -122,4 +144,13 @@ func hdsAttentionE2E(t *testing.T, dark bool, scheme string) {
 	if !exact("Settled") || !exact("Working") {
 		t.Fatalf("back to status: %q", tt.Texts())
 	}
+}
+
+func exact0(tt *ui.Tester, s string) bool {
+	for _, x := range tt.Texts() {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }
