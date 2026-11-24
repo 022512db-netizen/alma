@@ -122,18 +122,20 @@ fun T(
 
 // MARK: - ProgressView
 
-/** UIActivityIndicatorView: eight rounded spokes, the lit one stepping round. */
+/** UIActivityIndicatorView: eight rounded spokes with a fading tail, turning. */
 @Composable
 fun Spinner(size: Dp = 20.dp, color: Color = Sys.secondaryLabel, modifier: Modifier = Modifier) {
+    // The spokes turn smoothly, a turn in 0.9 s: stepping them one by one
+    // (ten jumps a second) read as a stutter on Android's high-refresh
+    // screens (Discord: tangcuyu). Only the layer turns; nothing redraws.
     val t = rememberInfiniteTransition(label = "spinner")
-    val step by t.animateFloat(0f, 8f, infiniteRepeatable(tween(800, easing = LinearEasing)), label = "spin")
-    Canvas(modifier.size(size)) {
-        val lit = step.toInt() % 8
+    val turn by t.animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "spin")
+    Canvas(modifier.size(size).graphicsLayer { rotationZ = turn }) {
         val r = this.size.minDimension / 2
         val w = r * 0.25f
         for (i in 0 until 8) {
             val a = (i * 45 - 90) * PI / 180
-            val age = (lit - i + 8) % 8
+            val age = (7 - i)
             val alpha = 1f - age * 0.11f
             val inner = r * 0.46f
             val outer = r - w / 2
