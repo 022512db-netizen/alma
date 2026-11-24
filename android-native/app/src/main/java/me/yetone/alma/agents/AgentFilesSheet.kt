@@ -77,7 +77,7 @@ import me.yetone.alma.design.Theme
 import me.yetone.alma.design.iosBottomInset
 import me.yetone.alma.design.pressable
 import me.yetone.alma.design.pressableRow
-import me.yetone.alma.markdown.MarkdownText
+import me.yetone.alma.markdown.MarkdownDocument
 import me.yetone.alma.networking.Backend
 import me.yetone.alma.networking.HttpResponse
 import me.yetone.alma.support.Defaults
@@ -324,11 +324,10 @@ private fun AgentFilePreview(model: AgentFilesModel, path: String) {
                     }
                     else -> Crossfade(isMarkdown && !showSource, animationSpec = Motion.snappy(), label = "markdown") { rendered ->
                         if (rendered) {
-                            Column(
-                                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                                    .padding(horizontal = Theme.Spacing.gutter)
-                                    .padding(top = 12.dp, bottom = 12.dp + iosBottomInset),
-                            ) { MarkdownText(c.content) }
+                            MarkdownDocument(
+                                c.content,
+                                contentPadding = PaddingValues(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, top = 12.dp, bottom = 12.dp + iosBottomInset),
+                            )
                         } else {
                             SourceView(c.content, c.language, c.truncated)
                         }

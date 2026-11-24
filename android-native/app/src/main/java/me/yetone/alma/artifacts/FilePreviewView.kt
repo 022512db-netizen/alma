@@ -97,7 +97,7 @@ import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
 import me.yetone.alma.design.pressable
 import me.yetone.alma.markdown.Highlighter
-import me.yetone.alma.markdown.MarkdownText
+import me.yetone.alma.markdown.MarkdownDocument
 import me.yetone.alma.markdown.expandTabs
 import me.yetone.alma.markdown.fitLines
 import me.yetone.alma.networking.ApiError
@@ -269,14 +269,10 @@ fun FilePreviewView(ws: WorkspaceModel, path: String) {
                     }
                     else -> Crossfade(isMarkdown && !showSource, animationSpec = Motion.snappy(), label = "markdown") { rendered ->
                         if (rendered) {
-                            Column(
-                                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                                    .padding(horizontal = Theme.Spacing.gutter)
-                                    // `.padding(.vertical, 12)` under a bar whose scroll
-                                    // inset ends 4.5pt lower than ours (measured: the
-                                    // first heading 90.7pt under the sheet's top edge).
-                                    .padding(top = 16.5.dp, bottom = 12.dp + iosBottomInset),
-                            ) { MarkdownText(c.content) }
+                            MarkdownDocument(
+                                c.content,
+                                contentPadding = PaddingValues(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, top = 16.5.dp, bottom = 12.dp + iosBottomInset),
+                            )
                         } else {
                             SourceView(c.content, c.language, c.truncated)
                         }

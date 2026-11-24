@@ -12,6 +12,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -385,6 +388,75 @@ fun MarkdownText(text: String, streaming: Boolean = false) {
             }
         }
     }
+    }
+}
+
+/** One row of a [MarkdownDocument]: a fenced block, or one top-level node of
+ *  a prose block, with the gap above it. */
+private sealed interface MdRow {
+    val gap: Dp
+    class Block(val block: MarkdownBlock, override val gap: Dp) : MdRow
+    class Top(val node: Node, override val gap: Dp) : MdRow
+}
+
+private fun mdRows(text: String): List<MdRow> {
+    val rows = ArrayList<MdRow>()
+    MarkdownSplitter.split(text).forEachIndexed { i, block ->
+        val between = if (i == 0) 0.dp else 10.dp
+        if (block.kind != MdKind.Prose) { rows += MdRow.Block(block, between); return@forEachIndexed }
+        var prev: Node? = null
+        var n = MarkdownParse.parse(block.text).firstChild
+        while (n != null) {
+            if (n !is TaskListItemMarker) {
+                val gap = if (prev != null) blockGap(prev, n)
+                    else between + if (n is Heading) when (n.level) { 1 -> 4.dp; 2 -> 2.dp; else -> 0.dp } else 0.dp
+                rows += MdRow.Top(n, gap)
+                prev = n
+            }
+            n = n.next
+        }
+    }
+    return rows
+}
+
+/**
+ * A whole Markdown file, as a page: [MarkdownText]'s look, but split into
+ * top-level blocks (parsed off the main thread) in a LazyColumn, so only
+ * what is on screen is laid out. A file preview put [MarkdownText] in a
+ * scrolling Column; a 400 KB README composed every block at once, froze the
+ * page and then ran the app out of memory (Discord: tangcuyu).
+ */
+@Composable
+fun MarkdownDocument(text: String, modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues()) {
+    val rows by androidx.compose.runtime.produceState<List<MdRow>?>(null, text) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { mdRows(text) }
+    }
+    val list = rows
+    if (list == null) {
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { me.yetone.alma.design.Spinner() }
+        return
+    }
+    val selectable = LocalMarkdownSelectable.current
+    CompositionLocalProvider(LocalContentColor provides Sys.label) {
+        LazyColumn(modifier.fillMaxSize(), contentPadding = contentPadding) {
+            items(list.size) { i ->
+                val row = list[i]
+                Column(Modifier.fillMaxWidth()) {
+                    if (row.gap > 0.dp) Spacer(Modifier.height(row.gap))
+                    when (row) {
+                        is MdRow.Block -> when (val kind = row.block.kind) {
+                            MdKind.Code -> CodeBlockView(row.block.text, false)
+                            MdKind.Math -> MathBlockView(row.block.text)
+                            is MdKind.Alert -> AlertBlockView(kind.kind, row.block.text, false)
+                            is MdKind.Details -> DetailsBlockView(kind.summary, row.block.text, false)
+                            MdKind.Footnotes -> FootnotesView(row.block.text)
+                            MdKind.Prose -> {}
+                        }
+                        is MdRow.Top -> if (selectable) SelectionContainer { MdBlock(row.node, MdCtx(depth = 0)) } else MdBlock(row.node, MdCtx(depth = 0))
+                    }
+                }
+            }
+        }
     }
 }
 
