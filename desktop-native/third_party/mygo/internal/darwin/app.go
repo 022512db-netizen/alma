@@ -118,7 +118,12 @@ func (b *Backend) Init(h platform.AppHandler, opts platform.AppOptions) error {
 			uintptr(nsArray(no, no)),
 			uintptr(nsArray(nsString("NSAutoFillHeuristicControllerEnabled"), nsString("NSAutoFillHeuristicsEnabled"))))))
 
-	b.app = send(class("NSApplication"), "sharedApplication")
+	// NSApp is a MyGoApplication, a subclass of NSApplication with no
+	// methods of its own until page input adds sendEvent: (pageinput.go).
+	// Its class is chosen here, before anything observes it: changing the
+	// class of an object key-value observing has subclassed loses its
+	// observers (see pageInputSetup).
+	b.app = send(class(applicationClass), "sharedApplication")
 	send(b.app, "setActivationPolicy:", activationPolicy(opts.ActivationPolicy))
 	// No automatic "Show Tab Bar" items and window tabbing.
 	send(class("NSWindow"), "setAllowsAutomaticWindowTabbing:", 0)
@@ -241,11 +246,15 @@ func (b *Backend) Secrets() platform.Secrets     { return secrets{} }
 
 var classesOnce bool
 
+// applicationClass is the class of NSApp.
+const applicationClass = "MyGoApplication"
+
 func registerClasses() {
 	if classesOnce {
 		return
 	}
 	classesOnce = true
+	classDef(applicationClass, "NSApplication", nil, nil)
 	registerAppDelegate()
 	registerWindowClasses()
 	registerSurfaceClass()

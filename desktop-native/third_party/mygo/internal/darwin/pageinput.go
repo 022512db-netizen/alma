@@ -38,7 +38,6 @@ var (
 	piSetIntField   func(event uintptr, field uint32, value int64)
 	piSetFloatField func(event uintptr, field uint32, value float64)
 	piSetLocation   func(event uintptr, p NSPoint)
-	piSetClass      func(obj id, cls id) id
 
 	// pageInputKeying is set while a synthetic key is sent: the web view
 	// then has no input context.
@@ -65,7 +64,6 @@ func pageInputSetup() error {
 		purego.RegisterLibFunc(&piSetIntField, libCG, "CGEventSetIntegerValueField")
 		purego.RegisterLibFunc(&piSetFloatField, libCG, "CGEventSetDoubleValueField")
 		purego.RegisterLibFunc(&piSetLocation, libCG, "CGEventSetLocation")
-		purego.RegisterLibFunc(&piSetClass, libObjC, "object_setClass")
 
 		web := objc.Class(class("MyGoWebView"))
 		if web == 0 {
@@ -79,23 +77,26 @@ func pageInputSetup() error {
 			return sendSuper(self, "MyGoWebView", cmd)
 		}), "@@:")
 
-		// NSApp becomes an instance of a subclass of its class that drops
-		// synthetic key downs WebKit sends again, as key-value observing
-		// subclasses an observed object.
-		app := theBackend.app
-		appClass := goString(send(app, "className"))
-		const filter = "MyGoPageInputApplication"
-		if appClass != filter {
-			classDef(filter, appClass, nil, []objc.MethodDef{
-				method("sendEvent:", func(self id, cmd objc.SEL, ev id) {
-					if pageInputIsSent(ev) && sendInt(ev, "type") == 10 { // NSEventTypeKeyDown
-						return
-					}
-					sendSuper(self, filter, cmd, uintptr(ev))
-				}),
-			})
-			piSetClass(app, class(filter))
+		// NSApp's class, MyGoApplication, takes a sendEvent: that drops
+		// synthetic key downs WebKit sends again. The method is added to
+		// the class NSApp was made with (Backend.Init); NSApp's class is
+		// never changed. Key-value observing has subclassed NSApp by then
+		// (the app delegate and AppKit's remote views, as an input method's
+		// or an open panel's, watch its effectiveAppearance), and an object
+		// whose class is changed from under it loses those observers: the
+		// next removeObserver: throws, which an NSRemoteView's dealloc did,
+		// and the uncaught exception crashed the app (Discord: Lifesign).
+		appClass := objc.Class(class(applicationClass))
+		if appClass == 0 || !sendBool(theBackend.app, "isKindOfClass:", uintptr(appClass)) {
+			pageInputErr = errors.New("mygo: NSApp is not a " + applicationClass)
+			return
 		}
+		appClass.AddMethod(sel("sendEvent:"), objc.NewIMP(func(self id, cmd objc.SEL, ev id) {
+			if pageInputIsSent(ev) && sendInt(ev, "type") == 10 { // NSEventTypeKeyDown
+				return
+			}
+			sendSuper(self, applicationClass, cmd, uintptr(ev))
+		}), "v@:@")
 	})
 	return pageInputErr
 }
