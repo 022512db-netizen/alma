@@ -6,6 +6,7 @@ import { cronNextRunAt } from './services/cronNextRun';
 import { GENERATION_RETRY_MAX, GenerationRetryBudget } from './services/generationRetryBudget';
 import { fatalProviderError } from './retry-classify';
 import './ws-proxy-patch';
+import { wrapFetchWithStreamUsageFallback } from './streamUsageOption';
 import { titleLanguageHint } from './title-language';
 import { unquoteTitle } from './title-quotes';
 import { wellFormedJsonStringify } from './well-formed-json';
@@ -13042,13 +13043,17 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                           }
                         : openaiNetworkFetch;
 
-                    // Use OpenAI-compatible for better third-party service support
+                    // Use OpenAI-compatible for better third-party service support.
+                    // includeUsage: without stream_options.include_usage a stream that
+                    // follows OpenAI carries no usage, so the turn saved none and a
+                    // token counter read 0 (Discord: tangcuyu).
                     const openai = createOpenAICompatible({
                         name: provider.name,
                         apiKey: provider.apiKey,
                         baseURL: provider.baseURL!,
-                        fetch: customFetch,
+                        fetch: wrapFetchWithStreamUsageFallback(customFetch),
                         headers: customHeadersObj,
+                        includeUsage: true,
                     });
                     model = openai(modelId);
                 }
