@@ -141,6 +141,7 @@ type cvTeamState struct {
 	// invite
 	invite     *api.TeamInvite
 	inviteCopy bool
+	inviteGen  int // bumped per copy; the "copied" mark clears after its own
 	inviteBusy string
 	inviteErr  string
 
@@ -2335,6 +2336,21 @@ func (a *App) cvTeamInviteRun(st *cvTeamState, kind string, fn func(client *api.
 	}()
 }
 
+// cvTeamInviteCopied marks the invite link copied for a moment, like the
+// settings page's copy buttons; a later copy restarts the moment.
+func (a *App) cvTeamInviteCopied(st *cvTeamState) {
+	st.inviteCopy = true
+	st.inviteGen++
+	gen := st.inviteGen
+	time.AfterFunc(1500*time.Millisecond, func() {
+		a.update(func() {
+			if st.inviteGen == gen {
+				st.inviteCopy = false
+			}
+		})
+	})
+}
+
 func (a *App) cvTeamInviteBlock(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 	T := i18n.T
 	s := st.status
@@ -2352,7 +2368,7 @@ func (a *App) cvTeamInviteBlock(c *ui.Context, p *theme.Palette, st *cvTeamState
 				st.invite, st.inviteCopy = inv, false
 				if l := teamStr(inv.Link); l != "" {
 					svc.WriteClipboard(l)
-					st.inviteCopy = true
+					a.cvTeamInviteCopied(st)
 				}
 			})
 			return nil
@@ -2394,8 +2410,31 @@ func (a *App) cvTeamInviteBlock(c *ui.Context, p *theme.Palette, st *cvTeamState
 					}
 					ui.Text(c, l).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground)
 				})
-				ui.Text(c, link).Font(theme.FontMono).FontSize(11).LineHeight(1.4).TextColor(p.MutedForeground).MaxLines(1).
-					Ellipsis("…").Tooltip(link)
+				// The link stays copyable: "copied" clears on its own and the
+				// button copies the same unused link again (Discord: Lifesign).
+				ui.Row(c).Gap(4.875).AlignItems(ui.Center).MinWidth(0).Children(func() {
+					ui.Text(c, link).Font(theme.FontMono).FontSize(11).LineHeight(1.4).TextColor(p.MutedForeground).MaxLines(1).
+						Ellipsis("…").Tooltip(link).MinWidth(0).Shrink(1)
+					label := T("team.settings.copyInviteLink", "")
+					b := ui.ButtonBase(c.Key("tm-copy-again")).Size(19.5, 19.5).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
+						Label(label).Tooltip(label).Shrink(0)
+					if b.Hovered() {
+						b.Background(p.Accent)
+						if p.Dark {
+							b.Background(p.Accent.Alpha(0.5))
+						}
+					}
+					b.Transition(colorFade(hoverDuration))
+					if b.Clicked() {
+						c.WriteClipboard(link)
+						a.cvTeamInviteCopied(st)
+					}
+					icon := siTeamCopy
+					if st.inviteCopy {
+						icon = siTeamCheck
+					}
+					b.Children(func() { ui.Icon(c, icon).Size(13, 13).TextColor(p.MutedForeground) })
+				})
 				ui.Row(c).Children(func() {
 					pre := ""
 					if !inv.ViaRelay {

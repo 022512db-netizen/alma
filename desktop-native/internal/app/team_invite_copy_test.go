@@ -55,4 +55,35 @@ func TestTeamInviteLinkCopied(t *testing.T) {
 	if got := tt.Clipboard(); got != link {
 		t.Fatalf("clipboard %q, want %q", got, link)
 	}
+	// "copied" clears on its own and the link copies again (Discord:
+	// Lifesign: "only once, then it stays copied").
+	pump := func(until func() bool, what string) {
+		for end := time.Now().Add(5 * time.Second); !until(); {
+			select {
+			case fn := <-posted:
+				fn()
+			case <-time.After(50 * time.Millisecond):
+			}
+			tt.Frame()
+			if time.Now().After(end) {
+				t.Fatal(what)
+			}
+		}
+		tt.Frame()
+	}
+	pump(func() bool { return !st.inviteCopy }, "\"copied\" never cleared")
+	if !tt.HasText("Invite link") || tt.HasText("Invite link copied") {
+		t.Fatal("label did not go back to \"Invite link\"")
+	}
+	tt.SetClipboard("")
+	if err := tt.Click("Copy invite link"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := tt.Clipboard(); got != link {
+		t.Fatalf("second copy: clipboard %q, want %q", got, link)
+	}
+	if !st.inviteCopy || !tt.HasText("Invite link copied") {
+		t.Fatal("second copy not marked copied")
+	}
 }
