@@ -136,12 +136,15 @@ func TestLateWriterWaitsForThePoll(t *testing.T) {
 }
 
 func TestCallFailures(t *testing.T) {
-	if _, code, _ := Call(filepath.Join(t.TempDir(), "none.sock"), "x", time.Second); code != "herdr_unavailable" {
-		t.Fatalf("missing socket: %q", code)
+	// The messages are Node's own dial's (client.ts), so the relay is
+	// invisible in what a caller reads.
+	none := filepath.Join(t.TempDir(), "none.sock")
+	if _, code, err := Call(none, "x", time.Second); code != "herdr_unavailable" || err.Error() != "connect ENOENT "+none {
+		t.Fatalf("missing socket: %q %v", code, err)
 	}
 	sock, _ := fakeHerdr(t, time.Millisecond, func(string) string { time.Sleep(300 * time.Millisecond); return "{}" })
-	if _, code, _ := Call(sock, "x", 50*time.Millisecond); code != "timeout" {
-		t.Fatalf("slow herdr: %q", code)
+	if _, code, err := Call(sock, `{"id":"1","method":"pane.read","params":{}}`, 50*time.Millisecond); code != "timeout" || err.Error() != "pane.read timed out" {
+		t.Fatalf("slow herdr: %q %v", code, err)
 	}
 }
 

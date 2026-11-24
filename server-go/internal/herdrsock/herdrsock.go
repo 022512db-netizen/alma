@@ -19,6 +19,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"syscall"
 	"time"
 )
 
@@ -52,7 +53,7 @@ func Call(socket, line string, timeout time.Duration) (answer string, code strin
 	deadline := time.Now().Add(timeout)
 	c, err := net.DialTimeout("unix", socket, timeout)
 	if err != nil {
-		return "", "herdr_unavailable", err
+		return "", "herdr_unavailable", dialError(socket, err)
 	}
 	defer c.Close()
 	_ = c.SetDeadline(deadline)
@@ -78,7 +79,7 @@ func Call(socket, line string, timeout time.Duration) (answer string, code strin
 		}
 		var ne net.Error
 		if errors.As(err, &ne) && ne.Timeout() {
-			return "", "timeout", errors.New("herdr call timed out")
+			return "", "timeout", errors.New(lineMethod(line) + " timed out")
 		}
 		return "", "herdr_unavailable", errors.New("herdr closed the connection")
 	}
@@ -105,4 +106,41 @@ func fail(w http.ResponseWriter, status int, code, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(Failure{Code: code, Message: message})
+}
+
+// dialError is Node's net error message for a failed unix connect
+// ("connect ENOENT <path>"): the relay answers what Node's own dial would.
+func dialError(socket string, err error) error {
+	for _, e := range []syscall.Errno{syscall.ENOENT, syscall.ECONNREFUSED, syscall.EACCES, syscall.ENOTDIR, syscall.ENOTSOCK} {
+		if errors.Is(err, e) {
+			return errors.New("connect " + errnoName(e) + " " + socket)
+		}
+	}
+	return err
+}
+
+func errnoName(e syscall.Errno) string {
+	switch e {
+	case syscall.ENOENT:
+		return "ENOENT"
+	case syscall.ECONNREFUSED:
+		return "ECONNREFUSED"
+	case syscall.EACCES:
+		return "EACCES"
+	case syscall.ENOTDIR:
+		return "ENOTDIR"
+	}
+	return "ENOTSOCK"
+}
+
+// lineMethod is the request's method, for Node's "<method> timed out".
+func lineMethod(line string) string {
+	var req struct {
+		Method any `json:"method"`
+	}
+	_ = json.Unmarshal([]byte(line), &req)
+	if m, ok := req.Method.(string); ok {
+		return m
+	}
+	return "undefined"
 }
