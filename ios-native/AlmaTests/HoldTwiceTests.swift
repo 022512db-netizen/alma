@@ -22,6 +22,41 @@ final class HoldTwiceTests: XCTestCase {
         return Array(UnsafeBufferPointer(start: pcm.floatChannelData![0], count: Int(pcm.frameLength)))
     }
 
+    /// FireRedASR, three holds in a row: each loads the model afresh and
+    /// lets it go after, so memory comes back down between them. Needs
+    /// ALMA_ASR_WAV and ALMA_FIRERED_MODEL (+ ALMA_PUNCT_MODEL).
+    func testFireRedIsLetGoAfterEachHold() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let wav = env["ALMA_ASR_WAV"], let fr = env["ALMA_FIRERED_MODEL"], let pu = env["ALMA_PUNCT_MODEL"] else {
+            throw XCTSkip("no FireRedASR model given")
+        }
+        for (m, dir) in [(ASRModel.fireRed, fr), (ASRModel.punctuation, pu)] {
+            try FileManager.default.createDirectory(at: m.directory, withIntermediateDirectories: true)
+            for f in m.files where !FileManager.default.fileExists(atPath: m.path(f.name)) {
+                try FileManager.default.copyItem(atPath: dir + "/" + f.name, toPath: m.path(f.name))
+            }
+        }
+        let file = try AVAudioFile(forReading: URL(fileURLWithPath: wav))
+        let pcm = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length))!
+        try file.read(into: pcm)
+        let source = Array(UnsafeBufferPointer(start: pcm.floatChannelData![0], count: Int(pcm.frameLength)))
+        let base = AppMemory.footprint
+        for round in 1...3 {
+            let p = OfflinePipe.fireRed()
+            try await p.prepare(onText: { _ in })
+            p.take(source)
+            let words = await p.finish()
+            print("HOLDTWICE firered round \(round): \(words ?? "nil") footprint \(AppMemory.footprint) MB")
+            XCTAssertFalse((words ?? "").isEmpty, "round \(round)")
+            p.stop()
+            try await Task.sleep(for: .milliseconds(500))
+            let after = AppMemory.footprint
+            print("HOLDTWICE firered round \(round) after stop: \(after) MB loaded \(LocalRecognizers.isLoaded(.fireRed))")
+            XCTAssertFalse(LocalRecognizers.isLoaded(.fireRed), "round \(round)")
+            XCTAssertLessThan(after, base + 1200, "round \(round): the model's memory came back")
+        }
+    }
+
     /// SenseVoice is loaded for every hold and let go after it: the
     /// second and third loads read as well as the first.
     func testSenseVoiceLoadsAgainForEachHold() async throws {

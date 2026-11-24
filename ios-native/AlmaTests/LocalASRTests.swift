@@ -190,6 +190,44 @@ final class LocalASRTests: XCTestCase {
         XCTAssertEqual(unloads.value, 1, "once")
     }
 
+    /// FireRedASR's pipe lets its model go once the dictation stops, so
+    /// the next one starts from what a fresh load costs rather than on top
+    /// of the last one's grown arena.
+    func testTheOfflinePipeLetsItsModelGoOnceWhenStopped() async {
+        let unloads = Count()
+        let loads = Count()
+        let p = OfflinePipe.testing(unload: { unloads.bump() }) {
+            loads.bump()
+            throw NSError(domain: "test", code: 1)
+        }
+        do {
+            try await p.prepare(onText: { _ in })
+            XCTFail("the stand-in load throws")
+        } catch {}
+        XCTAssertEqual(loads.value, 1)
+        p.stop()
+        p.stop()
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(unloads.value, 1, "once, however often it is stopped")
+    }
+
+    func testAnOfflinePipeStoppedBeforeLoadingHoldsNothing() async {
+        let unloads = Count()
+        let loads = Count()
+        let p = OfflinePipe.testing(unload: { unloads.bump() }) {
+            loads.bump()
+            throw NSError(domain: "test", code: 1)
+        }
+        p.stop()
+        do {
+            try await p.prepare(onText: { _ in })
+            XCTFail("a stopped pipe doesn't load")
+        } catch {}
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(loads.value, 0)
+        XCTAssertEqual(unloads.value, 0)
+    }
+
     func testStoppingBeforeBeginningLetsNothingGo() async {
         let unloads = Count()
         let r = Rescorer(unload: { unloads.bump() }) { { _ in "" } }

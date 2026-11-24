@@ -473,6 +473,7 @@ final class OfflinePipe: DictationPipe, @unchecked Sendable {
     private static let rate = 16000
 
     private let load: @Sendable () throws -> (OfflineASR, Punctuator?)
+    private let unload: (@Sendable () -> Void)?
     private let tidy: @Sendable (String) -> String
     private let interval: Duration
     /// A stretch longer than this is closed at the next pause…
@@ -492,6 +493,7 @@ final class OfflinePipe: DictationPipe, @unchecked Sendable {
     private var ticker: Task<Void, Never>?
     private var onText: (@Sendable (String) -> Void)?
     private var stopped = false
+    private var began = false
 
     /// `interval` is how often the stretch so far is decoded again; a pass
     /// still running when the next is due skips it, so a slow model simply
@@ -499,8 +501,10 @@ final class OfflinePipe: DictationPipe, @unchecked Sendable {
     /// last one, decoded after the reader stops, comes back soon.
     private init(interval: Duration, softCut: Double, hardCut: Double,
                  tidy: @escaping @Sendable (String) -> String = { $0 },
+                 unload: (@Sendable () -> Void)? = nil,
                  load: @escaping @Sendable () throws -> (OfflineASR, Punctuator?)) {
         self.interval = interval
+        self.unload = unload
         self.softCut = Int(softCut * Double(Self.rate))
         self.hardCut = Int(hardCut * Double(Self.rate))
         self.tidy = tidy
@@ -511,10 +515,23 @@ final class OfflinePipe: DictationPipe, @unchecked Sendable {
         OfflinePipe(interval: .milliseconds(600), softCut: 12, hardCut: 25) { (try OfflineASR.senseVoice(), nil) }
     }
 
+    /// FireRedASR is held for one dictation and let go after it:
+    /// onnxruntime takes about 2.4 GB to load it, and every pass grows its
+    /// arena (3.2 GB after one, 3.5 GB after two) without ever giving any
+    /// back, so a model kept from one dictation to the next went over the
+    /// phone's memory limit on the second (Discord: Been).
     static func fireRed() -> OfflinePipe {
-        OfflinePipe(interval: .milliseconds(900), softCut: 7, hardCut: 15, tidy: OfflineASR.lowercasingShouts) {
-            (try OfflineASR.fireRed(), try Punctuator.shared())
+        OfflinePipe(interval: .milliseconds(900), softCut: 7, hardCut: 15, tidy: OfflineASR.lowercasingShouts,
+                    unload: { LocalRecognizers.release(.fireRed) }) {
+            LocalRecognizers.hold(.fireRed)
+            return (try OfflineASR.fireRed(), try Punctuator.shared())
         }
+    }
+
+    /// For tests: a pipe over a stand-in load and unload.
+    static func testing(unload: @escaping @Sendable () -> Void,
+                        load: @escaping @Sendable () throws -> (OfflineASR, Punctuator?)) -> OfflinePipe {
+        OfflinePipe(interval: .milliseconds(900), softCut: 7, hardCut: 15, unload: unload, load: load)
     }
 
     func start(onText: @escaping @Sendable (String) -> Void,
@@ -548,11 +565,23 @@ final class OfflinePipe: DictationPipe, @unchecked Sendable {
         self.onText = onText
         let queue = self.queue
         let load = self.load
+        let before = AppMemory.footprint
+        // A stop() before this has nothing to let go: hold nothing.
+        guard lock.withLock({ () -> Bool in
+            if stopped { return false }
+            began = true
+            return true
+        }) else { throw CancellationError() }
         let (recognizer, punctuator) = try await withCheckedThrowingContinuation { c in
             queue.async { c.resume(with: Result { try load() }) }
         }
-        self.recognizer = recognizer
-        self.punctuator = punctuator
+        Log.dictation.info("Offline model ready: \(before) MB before, \(AppMemory.footprint) MB loaded")
+        // Stopped while loading: stop() has let go already, behind the load.
+        lock.withLock {
+            guard !stopped else { return }
+            self.recognizer = recognizer
+            self.punctuator = punctuator
+        }
     }
 
     /// 16 kHz audio, from the microphone or a test.
@@ -606,7 +635,7 @@ final class OfflinePipe: DictationPipe, @unchecked Sendable {
         ticker?.cancel()
         ticker = nil
         let (snapshot, settled) = lock.withLock { (samples, self.settled) }
-        guard recognizer != nil else { return nil }
+        guard lock.withLock({ recognizer != nil }) else { return nil }
         // Behind any pass still running, on the same queue.
         return await withCheckedContinuation { c in
             queue.async {
@@ -617,12 +646,26 @@ final class OfflinePipe: DictationPipe, @unchecked Sendable {
     }
 
     func stop() {
-        lock.lock()
-        stopped = true
-        lock.unlock()
+        let unload = lock.withLock {
+            stopped = true
+            defer { began = false }
+            return began ? self.unload : nil
+        }
         mic.stop()
         ticker?.cancel()
         ticker = nil
+        // Behind the load and any pass still running; the recognizer goes
+        // too, or it would keep the model alive.
+        queue.async { [weak self] in
+            let held = AppMemory.footprint
+            self?.lock.withLock {
+                self?.recognizer = nil
+                self?.punctuator = nil
+            }
+            guard let unload else { return }
+            unload()
+            Log.dictation.info("Offline model let go: \(held) MB while dictating, \(AppMemory.footprint) MB after")
+        }
     }
 
     /// The last third of a second is near silence: a place to cut.

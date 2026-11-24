@@ -345,12 +345,15 @@ final class Dictation {
             if #available(iOS 26, *), SpeechTranscriber.isAvailable {
                 Task.detached(priority: .utility) { await AnalyzerCache.shared.prewarm() }
             }
-        case .senseVoice, .fireRed, .streaming:
+        case .fireRed:
+            // Loaded for each dictation and let go after it (OfflinePipe.fireRed):
+            // 2.4 GB kept idle would leave the dictation no room.
+            break
+        case .senseVoice, .streaming:
             guard engine.models.allSatisfy(\.isInstalled) else { return }
             DispatchQueue.global(qos: .utility).async {
                 switch engine {
                 case .senseVoice: _ = try? OfflineASR.senseVoice()
-                case .fireRed: _ = try? OfflineASR.fireRed(); _ = try? Punctuator.shared()
                 default: _ = try? StreamingASR.shared(); _ = try? Punctuator.shared()
                 }
             }
