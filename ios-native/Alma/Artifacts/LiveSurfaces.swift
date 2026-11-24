@@ -98,6 +98,36 @@ final class StillVideoView: RTCMTLVideoView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         Log.view.info("screen video view: \(window == nil ? "left the window" : "in a window") \(Self.text(bounds.size)) hidden=\(isHidden) alpha=\(alpha)")
+        heal?.invalidate()
+        heal = nil
+        active.map(NotificationCenter.default.removeObserver)
+        active = nil
+        guard window != nil else { return }
+        redrawStill()
+        // The drawable can come back empty with no resize at all (the app
+        // back from the background, the GPU's memory reclaimed), and a
+        // still desktop sends no frame to fill it: the picture went black
+        // until zoomed (a resize draws it again) or the screen changed
+        // (Discord: Been, a headless Mac). While no frame comes, the last
+        // one is drawn again every couple of seconds.
+        heal = Timer.scheduledTimer(withTimeInterval: Self.healEvery, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let age = self.keeper.age, age >= Self.healEvery else { return }
+                self.redrawStill()
+            }
+        }
+        active = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.redrawStill() }
+        }
+    }
+
+    static let healEvery: TimeInterval = 2
+    private var heal: Timer?
+    private var active: NSObjectProtocol?
+
+    private func redrawStill() {
+        guard window != nil, bounds.width > 0, bounds.height > 0, let again = keeper.again() else { return }
+        renderFrame(again)
     }
 
     nonisolated static func text(_ s: CGSize) -> String {
