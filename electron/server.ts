@@ -39711,7 +39711,7 @@ ${result.logs}
             // Wire up group chat status for heartbeat — merge Telegram, Discord, and Feishu groups
             this.heartbeatService.setGetGroupStatus(async () => {
                 const telegramGroups = ((await this.messageBridge?.getGroupChatStatus()) ?? []).map(g => ({ ...g, platform: 'telegram' as const }));
-                const discordGroups = this.discordBridge?.getGroupChatStatus() ?? [];
+                const discordGroups = (await this.discordBridge?.getGroupChatStatus()) ?? [];
                 const feishuGroups = (await this.feishuBridge?.getGroupChatStatus()) ?? [];
                 const larkGroups = (await this.larkBridge?.getGroupChatStatus()) ?? [];
                 return [...telegramGroups, ...discordGroups, ...feishuGroups, ...larkGroups];

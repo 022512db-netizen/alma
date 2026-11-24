@@ -22,6 +22,7 @@ import { addBridgeDeltaText, addBridgeFrameText, bridgeDeltaText, summarizeBridg
 import { listModelPickerProviders, getModelPickerProvider } from './model-picker-providers';
 import { shouldSendVoiceReply, shouldSendVoiceSmart, textToSpeech } from './tts-utils';
 import { goDiscordBrainEnabled, postGoDiscordBrain, registerGoDiscordBrain, unregisterGoDiscordBrain } from './discord-wire';
+import { channelState, restIdentity } from '../go-b91-bridge';
 
 const execFileAsync = promisify(execFile);
 const require_ = createRequire(import.meta.url);
@@ -106,6 +107,8 @@ export class DiscordBridge {
     private healthCheckTimer: NodeJS.Timeout | null = null;
     /** The Go brain's id for this bot, when Go owns the brain (discord-wire). */
     private goBrainId: string | null = null;
+    /** go-bridge(dc send): the brain keeps the send dedup and sends itself. */
+    private goSend = false;
 
     constructor(settings: DiscordSettings, port: number) {
         this.settings = settings;
@@ -149,6 +152,7 @@ export class DiscordBridge {
         if (this.goBrainId) {
             const id = this.goBrainId;
             this.goBrainId = null;
+            this.goSend = false;
             unregisterGoDiscordBrain(id);
             await postGoDiscordBrain({ op: 'stop', id }).catch(err => debugLog('[DiscordBridge] Go brain stop failed:', err));
         }
@@ -170,9 +174,23 @@ export class DiscordBridge {
     private async startGoBrain(): Promise<void> {
         const id = registerGoDiscordBrain(this);
         this.goBrainId = id;
+        // A message is posted once the bot's ledger writes before it have
+        // landed (Go reads the history the message's turn input quotes).
+        // go-bridge(dc send): with the dedup in Go, each message carries what
+        // the brain's own sends to its channel go out under.
         const forward = (body: Record<string, unknown>) => {
-            void postGoDiscordBrain({ ...body, id }).catch(err => debugLog(`[DiscordBridge] Go brain ${String(body.op)} failed:`, err));
+            void Promise.resolve(this.bot?.ledgerFence())
+                .then(async () => postGoDiscordBrain({ ...body, id, ...(this.goSend ? { send: await this.goSendState(String(body.channelId)) } : {}) }))
+                .catch(err => debugLog(`[DiscordBridge] Go brain ${String(body.op)} failed:`, err));
         };
+        // go-bridge(dc ledger): Go answers whether it keeps the group ledger
+        // (and, dc send, the send dedup).
+        const started = (await postGoDiscordBrain({ op: 'start', id })) as { ledger?: boolean; send?: boolean } | null;
+        this.goSend = started?.send === true;
+        const goLedger = started?.ledger
+            ? (call: string, args: Record<string, unknown>) =>
+                  postGoDiscordBrain({ op: 'ledger', id, call, ...args }).then(r => (r as { result?: unknown } | null)?.result)
+            : undefined;
         this.bot = new DiscordBot(this.settings.botToken, {
             allowedGuildIds: this.settings.allowedGuildIds,
             allowedChannelIds: this.settings.allowedChannelIds,
@@ -183,11 +201,24 @@ export class DiscordBridge {
             onCommand: (channelId, userId, command, args) => forward({ op: 'command', channelId, userId, command, args }),
             onComponentInteraction: (channelId, userId, customId) => this.handleComponentInteraction(channelId, userId, customId),
             onShouldRespond: (channelId, senderName, text, history) => this.checkShouldRespond(channelId, senderName, text, history),
+            goLedger,
         });
-        await postGoDiscordBrain({ op: 'start', id });
         await this.bot.start();
         this.startHealthCheck();
         console.log('[DiscordBridge] Started (brain in Go)');
+    }
+
+    /** What a send to channelId goes out under when Go makes it (op 'state' of a send). */
+    private async goSendState(channelId: string): Promise<Record<string, unknown> | null> {
+        const client = this.bot?.getClient();
+        if (!client) return null;
+        const identity = await restIdentity(client);
+        if (!identity) return null;
+        return { ...identity, channel: channelState(client, channelId), botId: client.user?.id ?? null };
+    }
+
+    goSendDedup(): boolean {
+        return this.goSend && this.goBrainId !== null;
     }
 
     /** The Go brain's calls into this bot (server-go/internal/discordbridge/node.go). */
@@ -205,6 +236,8 @@ export class DiscordBridge {
                 return (await fn.apply(bot, args)) ?? null;
             }
             case 'send':
+                // claimed: the brain took the dedup claim (dc send) and hands the send here.
+                if (a.claimed === true) return this.sendMessagePartsClaimed(channelId, typeof a.text === 'string' ? a.text : '', str(a.replyTo));
                 return this.sendMessagePartsDedup(channelId, typeof a.text === 'string' ? a.text : '', str(a.replyTo));
             case 'inbound':
                 return {
@@ -319,6 +352,17 @@ export class DiscordBridge {
         if (!this.bot) return null;
 
         const key = sendDedupKey(channelId, text, replyToMessageId);
+        if (this.goSendDedup()) {
+            // go-bridge(dc send): the claim is Go's table's.
+            const r = (await postGoDiscordBrain({ op: 'claim', id: this.goBrainId, channelId, text, replyTo: replyToMessageId ?? null }).catch(() => null)) as {
+                claim?: number | null;
+            } | null;
+            if (r && typeof r.claim !== 'number') {
+                debugLog('[DiscordBridge] Dedup sendMessage suppressed:', { channelId, replyToMessageId, hash: key.split(':').slice(-1)[0] });
+                return null;
+            }
+            if (r) return this.sendMessagePartsClaimed(channelId, text, replyToMessageId);
+        }
         this.cleanupMessageDedup();
         const last = this.recentlySentMessages.get(key);
         if (last && Date.now() - last < DiscordBridge.MESSAGE_DEDUP_TTL_MS) {
@@ -327,6 +371,12 @@ export class DiscordBridge {
         }
 
         this.recentlySentMessages.set(key, Date.now());
+        return this.sendMessagePartsClaimed(channelId, text, replyToMessageId);
+    }
+
+    /** sendMessagePartsDedup's send once the dedup claim is taken. */
+    private async sendMessagePartsClaimed(channelId: string, text: string, replyToMessageId?: string): Promise<string[] | null> {
+        if (!this.bot) return null;
         try {
             const result = await this.bot.sendMessageParts(channelId, text, replyToMessageId);
             if (!result) {
@@ -377,8 +427,8 @@ export class DiscordBridge {
         return this.sendMessagePartsDedup(channelId, text, replyToMessageId);
     }
 
-    getGroupChatStatus() {
-        return this.bot?.getGroupChatStatus() ?? [];
+    async getGroupChatStatus() {
+        return (await this.bot?.getGroupChatStatus()) ?? [];
     }
 
     clearGroupSkipped(chatId: string): void {
@@ -1616,7 +1666,7 @@ export class DiscordBridge {
         // Inject recent group history
         let groupChatContext = '';
         if (this.bot) {
-            const recentMsgs = this.bot.getRecentGroupMessages(channelId, 30);
+            const recentMsgs = await this.bot.getRecentGroupMessages(channelId, 30);
             if (recentMsgs.length > 0) {
                 const lines = recentMsgs.map(m => {
                     const ts = new Date(m.timestamp).toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' });
@@ -1990,7 +2040,7 @@ export class DiscordBridge {
             const voiceDecision = shouldSendVoiceReply(gen.isVoiceMessage);
             let shouldVoice = voiceDecision === true;
             if (voiceDecision === 'smart') {
-                const history = this.bot?.getRecentGroupMessages(gen.channelId, 5) || [];
+                const history = (await this.bot?.getRecentGroupMessages(gen.channelId, 5)) || [];
                 const recentLines = history.map(m => `[${m.from}]: ${m.text.substring(0, 100)}`).join('\n');
                 shouldVoice = await shouldSendVoiceSmart(cleanedText, !!gen.isVoiceMessage, !!gen.isGroupChat, recentLines);
             }

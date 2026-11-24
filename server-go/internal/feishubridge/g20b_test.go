@@ -217,3 +217,19 @@ func TestTurnInputLocal(t *testing.T) {
 		t.Errorf("fallback: %v", c)
 	}
 }
+
+// Each bot start reads the state file again, as FeishuBot's constructor
+// does: a test's cleanup deleting the file leaves the next bot empty.
+func TestLedgerReloadsPerStart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "feishu-state.json")
+	s := New(Config{Logf: t.Logf, StatePath: func(string) string { return path }})
+	l1 := s.ledgerFor("feishu")
+	l1.reply("oc_old", "hi", "m1")
+	l1.flush()
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if v := jsonx.MarshalString(s.ledgerFor("feishu").stateLocked().Val("lastBotReplyTime")); v != "{}" {
+		t.Fatalf("the old ledger came back: %s", v)
+	}
+}

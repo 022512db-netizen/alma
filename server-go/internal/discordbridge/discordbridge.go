@@ -30,6 +30,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/discord"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/toolgen"
 )
@@ -37,10 +38,15 @@ import (
 // Path is where Node's DiscordBridge hands the brain its bot's input
 // (X-Alma-Go-Secret):
 //
-//	{op:'start', id}  → {ok}
+//	{op:'start', id}  → {ok, ledger, send}
 //	{op:'stop', id}   → {ok}
-//	{op:'message', id, channelId, userId, text, username, messageId, imagePaths, audioPaths, filePaths, isGuild, avatarUrl}
-//	{op:'command', id, channelId, userId, command, args}
+//	{op:'ledger', id, call, …} → {result} (ledger.go)
+//	{op:'claim', id, channelId, text, replyTo} → {claim: n | null} (send.go)
+//	{op:'message', id, channelId, userId, text, username, messageId, imagePaths, audioPaths, filePaths, isGuild, avatarUrl, send?}
+//	{op:'command', id, channelId, userId, command, args, send?}
+//
+// send (G20c, when start answered send): what op 'state' of
+// /__alma_go/discord-route answers for a send to the channel, plus botId.
 const Path = "/__alma_go/discord-brain"
 
 // EnvBrain is the child env that hands Node's DiscordBridge to this brain.
@@ -62,6 +68,13 @@ type Config struct {
 	// the tool model's text generation (the commitment classifier).
 	DataDir string
 	Gen     *toolgen.Service
+	// G20c: the ledger file (nil: statePath), and the "system" proxy's
+	// resolution for networkFetch (the avatar cache; nil: direct).
+	StatePath    func() string
+	ResolveProxy func(ctx context.Context, target string) (string, error)
+	// G20c: the Discord network runtime: the send dedup and the REST
+	// requests the brain's sends make (nil: the sends stay Node's).
+	Discord *discord.Runtime
 }
 
 // Service holds the bots Node has handed over, by id.
@@ -69,6 +82,23 @@ type Service struct {
 	cfg  Config
 	mu   sync.Mutex
 	bots map[string]*Bot
+	// led is the last started bot's group ledger (ledger.go).
+	led *ledger
+}
+
+// ledgerOf is a starting bot's group ledger, loaded from the state file
+// like DiscordBot's constructor's loadState: each bot start reads it anew.
+// An old bot's pending save still lands, as its saveState timer does.
+func (s *Service) ledgerOf() *ledger {
+	path := statePath()
+	if s.cfg.StatePath != nil {
+		path = s.cfg.StatePath()
+	}
+	l := newLedger(path, s.cfg.Logf)
+	s.mu.Lock()
+	s.led = l
+	s.mu.Unlock()
+	return l
 }
 
 func New(cfg Config) *Service {
@@ -82,6 +112,19 @@ func (s *Service) bot(id string) *Bot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.bots[id]
+}
+
+// prepare is what a new DiscordBridge's bot starts with (G20c): the ledger
+// read from the state file, and an empty send dedup.
+func (s *Service) prepare(b *Bot) *Bot {
+	if inGo(EnvNodeLedger) {
+		b.ledger = s.ledgerOf()
+	}
+	b.sendGo = b.ledger != nil && s.cfg.Discord != nil && inGo(EnvNodeSend)
+	if b.sendGo {
+		s.cfg.Discord.ResetSends() // the new bridge's messageDedup
+	}
+	return b
 }
 
 // ServeNode answers Path.
@@ -101,7 +144,7 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 	op := str(body.Val("op"))
 	switch op {
 	case "start":
-		b := newBot(s, id)
+		b := s.prepare(newBot(s, id))
 		s.mu.Lock()
 		old := s.bots[id]
 		s.bots[id] = b
@@ -110,6 +153,31 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 			old.stop()
 		}
 		b.start()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(jsonx.Marshal(obj("ok", true, "ledger", b.ledger != nil, "send", b.sendGo)))
+		return
+	case "claim":
+		b := s.bot(id)
+		if b == nil || !b.sendGo {
+			http.Error(w, `{"error":"no such bot"}`, http.StatusGone)
+			return
+		}
+		var claim any
+		if c, ok := s.cfg.Discord.ClaimSend(str(body.Val("channelId")), str(body.Val("text")), str(body.Val("replyTo"))); ok {
+			claim = float64(c)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(jsonx.Marshal(obj("claim", claim)))
+		return
+	case "ledger":
+		b := s.bot(id)
+		if b == nil || b.ledger == nil {
+			http.Error(w, `{"error":"no such bot"}`, http.StatusGone)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(jsonx.Marshal(obj("result", b.ledger.op(body))))
+		return
 	case "stop":
 		s.mu.Lock()
 		b := s.bots[id]
@@ -124,6 +192,7 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, `{"error":"no such bot"}`, http.StatusGone)
 			return
 		}
+		b.noteSend(str(body.Val("channelId")), body.Val("send"))
 		// DiscordBridge's handlers are fire-and-forget on the DiscordBot
 		// side; answer now and run the handler on its own.
 		go func() {
@@ -166,6 +235,12 @@ func (s *Service) Close() {
 	s.mu.Unlock()
 	for _, b := range bots {
 		b.stop()
+	}
+	s.mu.Lock()
+	l := s.led
+	s.mu.Unlock()
+	if l != nil {
+		l.flush()
 	}
 }
 

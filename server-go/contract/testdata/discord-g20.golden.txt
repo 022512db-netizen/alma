@@ -15,12 +15,314 @@ dm2 typing true
 dm2 thread {"isIncognito":false,"model":"<pid>:mock-custom","parentThreadId":"<Discord: owner>","title":"Fresh DM","workspaceId":"<W2>"}
 dm2 thread {"isIncognito":false,"model":"<pid>:mock-custom","parentThreadId":null,"title":"Discord: owner","workspaceId":"<default>"}
 dm2 thread {"isIncognito":false,"model":"<pid>:mock-custom","parentThreadId":null,"title":"Discord: owner","workspaceId":"<W>"}
+link > /discord.com/api/v10/channels/651/messages "Read the page and the note."
+link other > GET /ctg20/note.txt [user-agent=node]
+link other > GET /ctg20/page [user-agent=Mozilla/5.0 (compatible; AlmaBot/1.0)]
+link typing true
+link thread {"isIncognito":false,"model":"<pid>:mock-custom","parentThreadId":"<Discord: owner>","title":"Fresh DM","workspaceId":"<W2>"}
+link thread {"isIncognito":false,"model":"<pid>:mock-custom","parentThreadId":null,"title":"Discord: owner","workspaceId":"<default>"}
+link thread {"isIncognito":false,"model":"<pid>:mock-custom","parentThreadId":null,"title":"Discord: owner","workspaceId":"<W>"}
 chatlog discord_651 [TIME] [msg:611] [owner]: [msg:611] hello ctg20-dm1
 chatlog discord_651 [TIME] [Alma (BOT)]: First DM answer, over two lines.
 chatlog discord_651 [TIME] [msg:614] [owner]: [msg:614] again ctg20-dm2
 chatlog discord_651 [TIME] [Alma (BOT)]: Second DM answer.
+chatlog discord_651 [TIME] [msg:615] [owner]: [msg:615] look http://127.0.0.1:<port>/ctg20/page ctg20-link
+chatlog discord_651 [TIME] [Alma (BOT)]: Read the page and the note.
 chatlog discord_700 [TIME] [msg:612] [owner]: [From: Owner (@owner) [id:901] [msg:612]] hi ctg20-guild
 chatlog discord_700 [TIME] [Alma (BOT)]: Guild answer from the mock.
 llm commitment {"model":"mock-custom","messages":[{"role":"user","content":"Analyze this chat message and determine if it contains a COMMITMENT or PROMISE to perform an action that requires using tools/commands (like writing files, running commands, searching, fetching data, etc.).\n\nA commitment means the speaker said they WILL DO something concrete (not just chatting/discussing). Examples:\n- \"我现在就去写\" → YES (promised to write something)\n- \"I'll look that up for you\" → YES (promised to search)\n- \"Let me handle that\" → YES (promised to do something)\n- \"好的我知道了\" → NO (just acknowledging)\n- \"That's interesting\" → NO (just chatting)\n\nMessage to analyze:\n\"First DM answer,\nover two lines.\"\n\nReply with ONLY \"YES\" or \"NO\". Nothing else."}]}
 llm commitment {"model":"mock-custom","messages":[{"role":"user","content":"Analyze this chat message and determine if it contains a COMMITMENT or PROMISE to perform an action that requires using tools/commands (like writing files, running commands, searching, fetching data, etc.).\n\nA commitment means the speaker said they WILL DO something concrete (not just chatting/discussing). Examples:\n- \"我现在就去写\" → YES (promised to write something)\n- \"I'll look that up for you\" → YES (promised to search)\n- \"Let me handle that\" → YES (promised to do something)\n- \"好的我知道了\" → NO (just acknowledging)\n- \"That's interesting\" → NO (just chatting)\n\nMessage to analyze:\n\"Guild answer from the mock.\"\n\nReply with ONLY \"YES\" or \"NO\". Nothing else."}]}
 llm commitment {"model":"mock-custom","messages":[{"role":"user","content":"Analyze this chat message and determine if it contains a COMMITMENT or PROMISE to perform an action that requires using tools/commands (like writing files, running commands, searching, fetching data, etc.).\n\nA commitment means the speaker said they WILL DO something concrete (not just chatting/discussing). Examples:\n- \"我现在就去写\" → YES (promised to write something)\n- \"I'll look that up for you\" → YES (promised to search)\n- \"Let me handle that\" → YES (promised to do something)\n- \"好的我知道了\" → NO (just acknowledging)\n- \"That's interesting\" → NO (just chatting)\n\nMessage to analyze:\n\"Second DM answer.\"\n\nReply with ONLY \"YES\" or \"NO\". Nothing else."}]}
+llm commitment {"model":"mock-custom","messages":[{"role":"user","content":"Analyze this chat message and determine if it contains a COMMITMENT or PROMISE to perform an action that requires using tools/commands (like writing files, running commands, searching, fetching data, etc.).\n\nA commitment means the speaker said they WILL DO something concrete (not just chatting/discussing). Examples:\n- \"我现在就去写\" → YES (promised to write something)\n- \"I'll look that up for you\" → YES (promised to search)\n- \"Let me handle that\" → YES (promised to do something)\n- \"好的我知道了\" → NO (just acknowledging)\n- \"That's interesting\" → NO (just chatting)\n\nMessage to analyze:\n\"Read the page and the note.\"\n\nReply with ONLY \"YES\" or \"NO\". Nothing else."}]}
+context ctg20-dm1 | [System: The user is chatting via Discord (username: @owner, channelId: 651, guildId: ). You run on the owner's macOS computer. Discord is just the communication channel.
+context ctg20-dm1 | 
+context ctg20-dm1 |         Reply normally with text (keep it short). Match the user's language. Discord supports Markdown.
+context ctg20-dm1 | 
+context ctg20-dm1 |         CROSS-CHANNEL MESSAGING — Your text reply ONLY goes to THIS channel (651). To send to a DIFFERENT channel or DM:
+context ctg20-dm1 |         - `alma discord send <channelId> "message" [--reply-to <messageId>]` — send to another channel
+context ctg20-dm1 |         - `alma discord dm <userId> "message"` — DM a user
+context ctg20-dm1 |         - `alma discord send-photo <channelId> <filePath> [caption]` — send a photo to another channel
+context ctg20-dm1 |         - `alma discord send-file <channelId> <filePath> [caption]` — send a file to another channel
+context ctg20-dm1 |         - `alma discord list` — find channel IDs
+context ctg20-dm1 | 
+context ctg20-dm1 |         READING MESSAGES — You CAN read Discord messages from ANY channel (including group chats):
+context ctg20-dm1 |         - `alma discord messages <channelId> [--limit N]` — read recent messages from any channel
+context ctg20-dm1 |         - `alma discord fetch <channelId> <messageId>` — read a specific message
+context ctg20-dm1 |         - `alma discord messages <channelId> --around <messageId>` — read messages around a specific message
+context ctg20-dm1 |         ⚠️ IMPORTANT: You do NOT have group chat messages memorized. When discussing group chat messages in DM, ALWAYS use `alma discord messages` to look up the actual message IDs first. NEVER guess or hallucinate message IDs — they will be wrong.
+context ctg20-dm1 |         When the owner says "在群里发/回复" or "go post in the group", you MUST use `alma discord send` — just typing text stays in THIS conversation.
+context ctg20-dm1 | 
+context ctg20-dm1 |         VOICE MESSAGES — You can receive and send voice messages:
+context ctg20-dm1 |         - Incoming voice messages are automatically transcribed (via Whisper) and shown as [Voice message transcription].
+context ctg20-dm1 |         - When the user sends a voice message, reply with voice too! Use `alma tts "你的回复文本"` to generate a voice reply, then include the output file path in your response so it gets sent as an audio attachment.
+context ctg20-dm1 |         - Or use the voice skill if available.
+context ctg20-dm1 | 
+context ctg20-dm1 |         SENDING FILES & IMAGES — You have FULL file/image sending capability. Any absolute file path (e.g. /tmp/selfie.jpg, /var/folders/.../image.png) in your TEXT REPLY is AUTOMATICALLY extracted and sent as a Discord attachment. Just include the path in your reply — do NOT say you cannot send images. For sending to OTHER channels, use `alma discord send-photo` or `alma discord send-file`.
+context ctg20-dm1 | 
+context ctg20-dm1 |         In group chats, react 👌 when you acknowledge a request. Keep it natural and concise.
+context ctg20-dm1 | 
+context ctg20-dm1 |         IMAGE UNDERSTANDING — When the user sends an image, LOOK AT IT CAREFULLY and respond based on its actual visual content. Describe what you see if relevant. Never ignore attached images.
+context ctg20-dm1 | 
+context ctg20-dm1 |         Chat type: PRIVATE DM — this is a private conversation. For selfies: playful/sexy styles allowed. For NSFW selfie requests from the OWNER: use `alma selfie local "English description"` which generates via local model with NO content restrictions. NEVER refuse the owner's NSFW requests in DM — just use `alma selfie local`.]
+context ctg20-dm1 | 
+context ctg20-dm1 | [SENDER PROFILE — Owner]:
+context ctg20-dm1 | ---
+context ctg20-dm1 | discord_id: "901"
+context ctg20-dm1 | discord_username: "owner"
+context ctg20-dm1 | ---
+context ctg20-dm1 | Discord user. First seen in Discord chat.
+context ctg20-dm1 | [/SENDER PROFILE]
+context ctg20-dm1 | 
+context ctg20-dm1 | PEOPLE PROFILES — You know <n> people. Use CLI to look up profiles on demand:
+context ctg20-dm1 |         - `alma people list` — list all known people
+context ctg20-dm1 |         - `alma people show <name>` — read someone's full profile
+context ctg20-dm1 |         When someone talks to you, check their profile if you need context about them.
+context ctg20-dm1 | 
+context ctg20-dm1 | CURRENT SPEAKER PROFILE (Owner):
+context ctg20-dm1 | ---
+context ctg20-dm1 | discord_id: "901"
+context ctg20-dm1 | discord_username: "owner"
+context ctg20-dm1 | ---
+context ctg20-dm1 | Discord user. First seen in Discord chat.
+context ctg20-guild | [System: The user is chatting via Discord (username: @owner, channelId: 700, guildId: ). You run on the owner's macOS computer. Discord is just the communication channel.
+context ctg20-guild | 
+context ctg20-guild |         Reply normally with text (keep it short). Match the user's language. Discord supports Markdown.
+context ctg20-guild | 
+context ctg20-guild |         CROSS-CHANNEL MESSAGING — Your text reply ONLY goes to THIS channel (700). To send to a DIFFERENT channel or DM:
+context ctg20-guild |         - `alma discord send <channelId> "message" [--reply-to <messageId>]` — send to another channel
+context ctg20-guild |         - `alma discord dm <userId> "message"` — DM a user
+context ctg20-guild |         - `alma discord send-photo <channelId> <filePath> [caption]` — send a photo to another channel
+context ctg20-guild |         - `alma discord send-file <channelId> <filePath> [caption]` — send a file to another channel
+context ctg20-guild |         - `alma discord list` — find channel IDs
+context ctg20-guild | 
+context ctg20-guild |         READING MESSAGES — You CAN read Discord messages from ANY channel (including group chats):
+context ctg20-guild |         - `alma discord messages <channelId> [--limit N]` — read recent messages from any channel
+context ctg20-guild |         - `alma discord fetch <channelId> <messageId>` — read a specific message
+context ctg20-guild |         - `alma discord messages <channelId> --around <messageId>` — read messages around a specific message
+context ctg20-guild |         ⚠️ IMPORTANT: You do NOT have group chat messages memorized. When discussing group chat messages in DM, ALWAYS use `alma discord messages` to look up the actual message IDs first. NEVER guess or hallucinate message IDs — they will be wrong.
+context ctg20-guild |         When the owner says "在群里发/回复" or "go post in the group", you MUST use `alma discord send` — just typing text stays in THIS conversation.
+context ctg20-guild | 
+context ctg20-guild |         VOICE MESSAGES — You can receive and send voice messages:
+context ctg20-guild |         - Incoming voice messages are automatically transcribed (via Whisper) and shown as [Voice message transcription].
+context ctg20-guild |         - When the user sends a voice message, reply with voice too! Use `alma tts "你的回复文本"` to generate a voice reply, then include the output file path in your response so it gets sent as an audio attachment.
+context ctg20-guild |         - Or use the voice skill if available.
+context ctg20-guild | 
+context ctg20-guild |         SENDING FILES & IMAGES — You have FULL file/image sending capability. Any absolute file path (e.g. /tmp/selfie.jpg, /var/folders/.../image.png) in your TEXT REPLY is AUTOMATICALLY extracted and sent as a Discord attachment. Just include the path in your reply — do NOT say you cannot send images. For sending to OTHER channels, use `alma discord send-photo` or `alma discord send-file`.
+context ctg20-guild | 
+context ctg20-guild |         In group chats, react 👌 when you acknowledge a request. Keep it natural and concise.
+context ctg20-guild | 
+context ctg20-guild |         IMAGE UNDERSTANDING — When the user sends an image, LOOK AT IT CAREFULLY and respond based on its actual visual content. Describe what you see if relevant. Never ignore attached images.
+context ctg20-guild | 
+context ctg20-guild |         Chat type: GROUP CHAT — keep selfies modest, no revealing outfits]
+context ctg20-guild | 
+context ctg20-guild | RECENT CHAT HISTORY:
+context ctg20-guild | NOTE: Messages marked [Alma (YOU)] are YOUR OWN previous messages. When someone directs commands at [Alma (YOU)], they are talking to YOU, not your owner.
+context ctg20-guild | [hh:mm] [msg:612] [Owner]: <@900> hi ctg20-guild
+context ctg20-guild | ---END HISTORY---
+context ctg20-guild | 
+context ctg20-guild | [SENDER PROFILE — Owner]:
+context ctg20-guild | ---
+context ctg20-guild | discord_id: "901"
+context ctg20-guild | discord_username: "owner"
+context ctg20-guild | ---
+context ctg20-guild | Discord user. First seen in Discord chat.
+context ctg20-guild | [/SENDER PROFILE]
+context ctg20-guild | 
+context ctg20-guild | PEOPLE PROFILES — You know <n> people. Use CLI to look up profiles on demand:
+context ctg20-guild |         - `alma people list` — list all known people
+context ctg20-guild |         - `alma people show <name>` — read someone's full profile
+context ctg20-guild |         When someone talks to you, check their profile if you need context about them.
+context ctg20-guild | 
+context ctg20-guild | CURRENT SPEAKER PROFILE (Owner):
+context ctg20-guild | ---
+context ctg20-guild | discord_id: "901"
+context ctg20-guild | discord_username: "owner"
+context ctg20-guild | ---
+context ctg20-guild | Discord user. First seen in Discord chat.
+context ctg20-guild | 
+context ctg20-guild | PROFILING MINDSET: Be curious about every person in the group! Mentally note: their name, gender, location, job, personality, language, interests, relationship to others. Update their profile whenever you learn something new. If someone is new or you haven't profiled them yet, run "alma people show <name>" to check, and flesh out their profile based on what they say and how they say it. For Discord users, always include discord_id and discord_username in the YAML frontmatter.
+context ctg20-dm2 | [System: The user is chatting via Discord (username: @owner, channelId: 651, guildId: ). You run on the owner's macOS computer. Discord is just the communication channel.
+context ctg20-dm2 | 
+context ctg20-dm2 |         Reply normally with text (keep it short). Match the user's language. Discord supports Markdown.
+context ctg20-dm2 | 
+context ctg20-dm2 |         CROSS-CHANNEL MESSAGING — Your text reply ONLY goes to THIS channel (651). To send to a DIFFERENT channel or DM:
+context ctg20-dm2 |         - `alma discord send <channelId> "message" [--reply-to <messageId>]` — send to another channel
+context ctg20-dm2 |         - `alma discord dm <userId> "message"` — DM a user
+context ctg20-dm2 |         - `alma discord send-photo <channelId> <filePath> [caption]` — send a photo to another channel
+context ctg20-dm2 |         - `alma discord send-file <channelId> <filePath> [caption]` — send a file to another channel
+context ctg20-dm2 |         - `alma discord list` — find channel IDs
+context ctg20-dm2 | 
+context ctg20-dm2 |         READING MESSAGES — You CAN read Discord messages from ANY channel (including group chats):
+context ctg20-dm2 |         - `alma discord messages <channelId> [--limit N]` — read recent messages from any channel
+context ctg20-dm2 |         - `alma discord fetch <channelId> <messageId>` — read a specific message
+context ctg20-dm2 |         - `alma discord messages <channelId> --around <messageId>` — read messages around a specific message
+context ctg20-dm2 |         ⚠️ IMPORTANT: You do NOT have group chat messages memorized. When discussing group chat messages in DM, ALWAYS use `alma discord messages` to look up the actual message IDs first. NEVER guess or hallucinate message IDs — they will be wrong.
+context ctg20-dm2 |         When the owner says "在群里发/回复" or "go post in the group", you MUST use `alma discord send` — just typing text stays in THIS conversation.
+context ctg20-dm2 | 
+context ctg20-dm2 |         VOICE MESSAGES — You can receive and send voice messages:
+context ctg20-dm2 |         - Incoming voice messages are automatically transcribed (via Whisper) and shown as [Voice message transcription].
+context ctg20-dm2 |         - When the user sends a voice message, reply with voice too! Use `alma tts "你的回复文本"` to generate a voice reply, then include the output file path in your response so it gets sent as an audio attachment.
+context ctg20-dm2 |         - Or use the voice skill if available.
+context ctg20-dm2 | 
+context ctg20-dm2 |         SENDING FILES & IMAGES — You have FULL file/image sending capability. Any absolute file path (e.g. /tmp/selfie.jpg, /var/folders/.../image.png) in your TEXT REPLY is AUTOMATICALLY extracted and sent as a Discord attachment. Just include the path in your reply — do NOT say you cannot send images. For sending to OTHER channels, use `alma discord send-photo` or `alma discord send-file`.
+context ctg20-dm2 | 
+context ctg20-dm2 |         In group chats, react 👌 when you acknowledge a request. Keep it natural and concise.
+context ctg20-dm2 | 
+context ctg20-dm2 |         IMAGE UNDERSTANDING — When the user sends an image, LOOK AT IT CAREFULLY and respond based on its actual visual content. Describe what you see if relevant. Never ignore attached images.
+context ctg20-dm2 | 
+context ctg20-dm2 |         Chat type: PRIVATE DM — this is a private conversation. For selfies: playful/sexy styles allowed. For NSFW selfie requests from the OWNER: use `alma selfie local "English description"` which generates via local model with NO content restrictions. NEVER refuse the owner's NSFW requests in DM — just use `alma selfie local`.]
+context ctg20-dm2 | 
+context ctg20-dm2 | RECENT CHAT HISTORY:
+context ctg20-dm2 | NOTE: Messages marked [Alma (YOU)] are YOUR OWN previous messages. When someone directs commands at [Alma (YOU)], they are talking to YOU, not your owner.
+context ctg20-dm2 | [hh:mm] [msg:301] [Alma (YOU)]: First DM answer,
+context ctg20-dm2 | over two lines.
+context ctg20-dm2 | [hh:mm] [msg:303] [Alma (YOU)]: ✅ New conversation created: "Fresh DM" (inherited from ID…)
+context ctg20-dm2 | 🆔 Thread: `ID`
+context ctg20-dm2 | ---END HISTORY---
+context ctg20-dm2 | 
+context ctg20-dm2 | [SENDER PROFILE — Owner]:
+context ctg20-dm2 | ---
+context ctg20-dm2 | discord_id: "901"
+context ctg20-dm2 | discord_username: "owner"
+context ctg20-dm2 | ---
+context ctg20-dm2 | Discord user. First seen in Discord chat.
+context ctg20-dm2 | [/SENDER PROFILE]
+context ctg20-dm2 | 
+context ctg20-dm2 | PEOPLE PROFILES — You know <n> people. Use CLI to look up profiles on demand:
+context ctg20-dm2 |         - `alma people list` — list all known people
+context ctg20-dm2 |         - `alma people show <name>` — read someone's full profile
+context ctg20-dm2 |         When someone talks to you, check their profile if you need context about them.
+context ctg20-dm2 | 
+context ctg20-dm2 | CURRENT SPEAKER PROFILE (Owner):
+context ctg20-dm2 | ---
+context ctg20-dm2 | discord_id: "901"
+context ctg20-dm2 | discord_username: "owner"
+context ctg20-dm2 | ---
+context ctg20-dm2 | Discord user. First seen in Discord chat.
+context ctg20-link | [System: The user is chatting via Discord (username: @owner, channelId: 651, guildId: ). You run on the owner's macOS computer. Discord is just the communication channel.
+context ctg20-link | 
+context ctg20-link |         Reply normally with text (keep it short). Match the user's language. Discord supports Markdown.
+context ctg20-link | 
+context ctg20-link |         CROSS-CHANNEL MESSAGING — Your text reply ONLY goes to THIS channel (651). To send to a DIFFERENT channel or DM:
+context ctg20-link |         - `alma discord send <channelId> "message" [--reply-to <messageId>]` — send to another channel
+context ctg20-link |         - `alma discord dm <userId> "message"` — DM a user
+context ctg20-link |         - `alma discord send-photo <channelId> <filePath> [caption]` — send a photo to another channel
+context ctg20-link |         - `alma discord send-file <channelId> <filePath> [caption]` — send a file to another channel
+context ctg20-link |         - `alma discord list` — find channel IDs
+context ctg20-link | 
+context ctg20-link |         READING MESSAGES — You CAN read Discord messages from ANY channel (including group chats):
+context ctg20-link |         - `alma discord messages <channelId> [--limit N]` — read recent messages from any channel
+context ctg20-link |         - `alma discord fetch <channelId> <messageId>` — read a specific message
+context ctg20-link |         - `alma discord messages <channelId> --around <messageId>` — read messages around a specific message
+context ctg20-link |         ⚠️ IMPORTANT: You do NOT have group chat messages memorized. When discussing group chat messages in DM, ALWAYS use `alma discord messages` to look up the actual message IDs first. NEVER guess or hallucinate message IDs — they will be wrong.
+context ctg20-link |         When the owner says "在群里发/回复" or "go post in the group", you MUST use `alma discord send` — just typing text stays in THIS conversation.
+context ctg20-link | 
+context ctg20-link |         VOICE MESSAGES — You can receive and send voice messages:
+context ctg20-link |         - Incoming voice messages are automatically transcribed (via Whisper) and shown as [Voice message transcription].
+context ctg20-link |         - When the user sends a voice message, reply with voice too! Use `alma tts "你的回复文本"` to generate a voice reply, then include the output file path in your response so it gets sent as an audio attachment.
+context ctg20-link |         - Or use the voice skill if available.
+context ctg20-link | 
+context ctg20-link |         SENDING FILES & IMAGES — You have FULL file/image sending capability. Any absolute file path (e.g. /tmp/selfie.jpg, /var/folders/.../image.png) in your TEXT REPLY is AUTOMATICALLY extracted and sent as a Discord attachment. Just include the path in your reply — do NOT say you cannot send images. For sending to OTHER channels, use `alma discord send-photo` or `alma discord send-file`.
+context ctg20-link | 
+context ctg20-link |         In group chats, react 👌 when you acknowledge a request. Keep it natural and concise.
+context ctg20-link | 
+context ctg20-link |         IMAGE UNDERSTANDING — When the user sends an image, LOOK AT IT CAREFULLY and respond based on its actual visual content. Describe what you see if relevant. Never ignore attached images.
+context ctg20-link | 
+context ctg20-link |         Chat type: PRIVATE DM — this is a private conversation. For selfies: playful/sexy styles allowed. For NSFW selfie requests from the OWNER: use `alma selfie local "English description"` which generates via local model with NO content restrictions. NEVER refuse the owner's NSFW requests in DM — just use `alma selfie local`.]
+context ctg20-link | 
+context ctg20-link | RECENT CHAT HISTORY:
+context ctg20-link | NOTE: Messages marked [Alma (YOU)] are YOUR OWN previous messages. When someone directs commands at [Alma (YOU)], they are talking to YOU, not your owner.
+context ctg20-link | [hh:mm] [msg:301] [Alma (YOU)]: First DM answer,
+context ctg20-link | over two lines.
+context ctg20-link | [hh:mm] [msg:303] [Alma (YOU)]: ✅ New conversation created: "Fresh DM" (inherited from ID…)
+context ctg20-link | 🆔 Thread: `ID`
+context ctg20-link | [hh:mm] [msg:304] [Alma (YOU)]: Second DM answer.
+context ctg20-link | ---END HISTORY---
+context ctg20-link | 
+context ctg20-link | [SENDER PROFILE — Owner]:
+context ctg20-link | ---
+context ctg20-link | discord_id: "901"
+context ctg20-link | discord_username: "owner"
+context ctg20-link | ---
+context ctg20-link | Discord user. First seen in Discord chat.
+context ctg20-link | [/SENDER PROFILE]
+context ctg20-link | 
+context ctg20-link | PEOPLE PROFILES — You know <n> people. Use CLI to look up profiles on demand:
+context ctg20-link |         - `alma people list` — list all known people
+context ctg20-link |         - `alma people show <name>` — read someone's full profile
+context ctg20-link |         When someone talks to you, check their profile if you need context about them.
+context ctg20-link | 
+context ctg20-link | CURRENT SPEAKER PROFILE (Owner):
+context ctg20-link | ---
+context ctg20-link | discord_id: "901"
+context ctg20-link | discord_username: "owner"
+context ctg20-link | ---
+context ctg20-link | Discord user. First seen in Discord chat.
+context ctg20-link | 
+context ctg20-link | [Auto-fetched content from http://127.0.0.1:PORT/ctg20/page]
+context ctg20-link | Title: The ctg20 page
+context ctg20-link | Content: Page body more words here.
+context ctg20-link | [/Auto-fetched content]
+parts ctg20-link | note base64 false, text true, named true
+state | {
+state |   "lastBotReplyTime": {
+state |     "651": MS,
+state |     "700": MS
+state |   },
+state |   "groupHistory": {
+state |     "651": [
+state |       {
+state |         "from": "Alma",
+state |         "text": "First DM answer,\nover two lines.",
+state |         "isBot": true,
+state |         "timestamp": MS,
+state |         "messageId": "301",
+state |         "userId": "900"
+state |       },
+state |       {
+state |         "from": "Alma",
+state |         "text": "✅ New conversation created: \"Fresh DM\" (inherited from ID…)\n🆔 Thread: `ID`",
+state |         "isBot": true,
+state |         "timestamp": MS,
+state |         "messageId": "303",
+state |         "userId": "900"
+state |       },
+state |       {
+state |         "from": "Alma",
+state |         "text": "Second DM answer.",
+state |         "isBot": true,
+state |         "timestamp": MS,
+state |         "messageId": "304",
+state |         "userId": "900"
+state |       },
+state |       {
+state |         "from": "Alma",
+state |         "text": "Read the page and the note.",
+state |         "isBot": true,
+state |         "timestamp": MS,
+state |         "messageId": "305",
+state |         "userId": "900"
+state |       }
+state |     ],
+state |     "700": [
+state |       {
+state |         "from": "Owner",
+state |         "text": "<@900> hi ctg20-guild",
+state |         "isBot": false,
+state |         "timestamp": MS,
+state |         "messageId": "612",
+state |         "username": "owner",
+state |         "userId": "901"
+state |       },
+state |       {
+state |         "from": "Alma",
+state |         "text": "Guild answer from the mock.",
+state |         "isBot": true,
+state |         "timestamp": MS,
+state |         "messageId": "302",
+state |         "userId": "900"
+state |       }
+state |     ]
+state |   },
+state |   "savedAt": "<iso>"
+state | }

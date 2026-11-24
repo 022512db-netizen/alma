@@ -21,6 +21,12 @@ type Bot struct {
 	gens         map[string]*gen // activeGenerations: threadId → generation
 	genSeq       int64           // the Map's insertion order
 	recentlySent map[string]bool // recentlySentThreads
+	// ledger is the group ledger when Go keeps it (nil: Node's DiscordBot).
+	ledger *ledger
+	// sendGo: the brain sends its replies and typing itself (send.go).
+	sendGo    bool
+	sendState map[string][]byte // channelId → op 'state' for a send
+	botID     string
 
 	wsMu   sync.Mutex
 	wsOpen bool
@@ -33,6 +39,7 @@ func newBot(s *Service, id string) *Bot {
 		s: s, id: id, ctx: ctx, cancel: cancel,
 		gens:         map[string]*gen{},
 		recentlySent: map[string]bool{},
+		sendState:    map[string][]byte{},
 		wsOut:        make(chan []byte, 256),
 	}
 }

@@ -5,6 +5,7 @@ package contract
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -241,6 +242,7 @@ func TestCtDiscordG20(t *testing.T) {
 	llm.On(mockllm.MatchUserText("ctg20-dm2"), mockllm.Reply{Text: "Second DM answer."})
 	llm.On(mockllm.MatchUserText("ctg20-guild"), mockllm.Reply{Text: "Guild answer from the mock."})
 	llm.On(mockllm.MatchUserText("ctg20-dm1"), mockllm.Reply{Text: "First DM answer,\nover two lines."})
+	llm.On(mockllm.MatchUserText("ctg20-link"), mockllm.Reply{Text: "Read the page and the note."})
 
 	const api = "/discord.com/api/v10"
 	const token = "ct-discord-g20-token"
@@ -273,9 +275,21 @@ func TestCtDiscordG20(t *testing.T) {
 	sends := func() int {
 		return m.hitCount("POST", api+"/channels/651/messages") + m.hitCount("POST", api+"/channels/700/messages")
 	}
+	// G20c: a DM's link (fetched into the turn's context) and an
+	// attachment (inlined), both served here.
+	local := "http://127.0.0.1:" + os.Getenv("ALMA_CT_AUTH_PORT")
+	m.on("GET", "/ctg20/page", func(w http.ResponseWriter, _ *http.Request, _ string) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		io.WriteString(w, "<html><head><title> The ctg20 page </title></head><body><script>x()</script><p>Page body &amp; more words here.</p></body></html>")
+	})
+	m.on("GET", "/ctg20/note.txt", func(w http.ResponseWriter, _ *http.Request, _ string) {
+		w.Header().Set("Content-Type", "text/plain")
+		io.WriteString(w, "note body")
+	})
+	var attach []any
 
 	inGo := os.Getenv("ALMA_CT_SERVER") != "node"
-	for _, e := range []string{"ALMA_NODE_DISCORD", "ALMA_NODE_CHANNEL_DISCORD", "ALMA_NODE_GEN_OWNER", "ALMA_NODE_GEN_REGISTRY", "ALMA_NODE_DC_THREADS", "ALMA_NODE_DC_LOG", "ALMA_NODE_DC_SIGNALS", "ALMA_NODE_DC_MEDIA"} {
+	for _, e := range []string{"ALMA_NODE_DISCORD", "ALMA_NODE_CHANNEL_DISCORD", "ALMA_NODE_GEN_OWNER", "ALMA_NODE_GEN_REGISTRY", "ALMA_NODE_DC_THREADS", "ALMA_NODE_DC_LOG", "ALMA_NODE_DC_SIGNALS", "ALMA_NODE_DC_MEDIA", "ALMA_NODE_DC_LEDGER", "ALMA_NODE_DC_INPUT", "ALMA_NODE_DC_SEND"} {
 		if os.Getenv(e) == "1" {
 			inGo = false
 		}
@@ -284,12 +298,16 @@ func TestCtDiscordG20(t *testing.T) {
 	for e, ops := range map[string][]string{
 		"ALMA_NODE_DC_THREADS": {"workspace"}, "ALMA_NODE_DC_LOG": {"inbound", "chat-log"},
 		"ALMA_NODE_DC_SIGNALS": {"commitment"}, "ALMA_NODE_DC_MEDIA": {"media"},
+		// G20c: the sends and the turn input need the ledger.
+		"ALMA_NODE_DC_LEDGER": {"send", "turn-input"}, "ALMA_NODE_DC_SEND": {"send", "bot"},
+		"ALMA_NODE_DC_INPUT": {"turn-input"},
 	} {
 		if os.Getenv(e) == "1" {
 			back = append(back, ops...)
 		}
 	}
-	keep := map[string]bool{"send": true, "bot": true, "turn-input": true}
+	// G20c: none. (The ⚡ on a turn's first tool call is still a bot call.)
+	keep := map[string]bool{}
 
 	var lines []string
 	inheritRe := regexp.MustCompile(`from [a-z0-9]+…`)
@@ -307,6 +325,9 @@ func TestCtDiscordG20(t *testing.T) {
 		}
 		if mention {
 			msg["mentions"] = []any{ctDiscordBot}
+		}
+		if attach != nil {
+			msg["attachments"], attach = attach, nil
 		}
 		gw.dispatch("MESSAGE_CREATE", msg)
 		deadline := time.Now().Add(60 * time.Second)
@@ -340,12 +361,13 @@ func TestCtDiscordG20(t *testing.T) {
 		sort.Strings(other)
 		lines = append(lines, other...)
 		lines = append(lines, fmt.Sprintf("%s typing %v", label, typing))
-		// A command is no turn: of the switches, only the thread ops' apply.
+		// A command is no turn: of the switches, only the thread ops' and
+		// the sends' apply.
 		b := back
 		if strings.HasPrefix(text, "/") {
 			b = nil
 			for _, op := range back {
-				if op == "workspace" {
+				if op == "workspace" || op == "send" {
 					b = append(b, op)
 				}
 			}
@@ -365,15 +387,75 @@ func TestCtDiscordG20(t *testing.T) {
 	step("new", "651", "/new Fresh DM", false, 1)
 	ctPatchSettingsUndo(t, c, map[string]any{"general": map[string]any{"defaultWorkspaceId": w2ID}})
 	step("dm2", "651", "again ctg20-dm2", false, 1)
+	attach = []any{map[string]any{
+		"id": "880", "filename": "note.txt", "size": 9, "content_type": "text/plain",
+		"url": local + "/ctg20/note.txt", "proxy_url": local + "/ctg20/note.txt",
+	}}
+	step("link", "651", "look "+local+"/ctg20/page ctg20-link", false, 1)
 
-	lines = append(lines, g20ChatLog(home, "discord_651", norm)...)
-	lines = append(lines, g20ChatLog(home, "discord_700", norm)...)
+	// The link turn's text names the mock's port.
+	portRe := regexp.MustCompile(`127\.0\.0\.1:\d+`)
+	portNorm := func(s string) string { return portRe.ReplaceAllString(norm(s), "127.0.0.1:<port>") }
+	lines = append(lines, g20ChatLog(home, "discord_651", portNorm)...)
+	lines = append(lines, g20ChatLog(home, "discord_700", portNorm)...)
 	lines = append(lines, g20Commitments(llm, norm)...)
+
+	// G20c: each turn's context (the platform hint, the history, the
+	// sender's profile, the link's page) and its parts (the attachment).
+	clock := regexp.MustCompile(`\[(\d\d:\d\d|24:\d\d)\] `)
+	countRe := regexp.MustCompile(`You know \d+ people`)
+	osRe := regexp.MustCompile(`user's (macOS|Linux|Windows) computer`)
+	reqs := llm.Requests()
+	for _, k := range []string{"ctg20-dm1", "ctg20-guild", "ctg20-dm2", "ctg20-link"} {
+		found := false
+		for _, r := range reqs {
+			if !r.Stream || !strings.Contains(string(r.Body), k) {
+				continue
+			}
+			ctx, ok := tgBetween(r, "[System: The user is chatting via ", "\x00")
+			if !ok {
+				continue
+			}
+			found = true
+			if i := strings.Index(ctx, "\n\n[Message sent-at: "); i >= 0 {
+				ctx = ctx[:i]
+			}
+			ctx = osRe.ReplaceAllString(countRe.ReplaceAllString(clock.ReplaceAllString(ctx, "[hh:mm] "), "You know <n> people"), "user's <os> computer")
+			if k != "ctg20-dm1" {
+				if i := strings.Index(ctx, "\nSELFIE RULES: "); i >= 0 {
+					ctx = ctx[i+1:]
+				}
+			}
+			ctx = inheritRe.ReplaceAllString(ctDiscordBrainNorm(ctx), "from ID…")
+			for _, l := range strings.Split(portNorm(ctx), "\n") {
+				lines = append(lines, "context "+k+" | "+l)
+			}
+			if k == "ctg20-link" {
+				rb := string(r.Body)
+				lines = append(lines, fmt.Sprintf("parts %s | note base64 %v, text %v, named %v", k, strings.Contains(rb, "bm90ZSBib2R5"), strings.Contains(rb, "note body"), strings.Contains(rb, "note.txt")))
+			}
+			break
+		}
+		if !found {
+			t.Errorf("%s: no turn context in the model requests", k)
+		}
+	}
 
 	c.put("/api/settings", map[string]any{"discord": map[string]any{"enabled": false, "botToken": token}}).Want(200)
 	gw.waitFor(t, "gw 1 closed")
-	time.Sleep(500 * time.Millisecond)
+	// The group ledger's state file, saved 2 s after the last change.
+	time.Sleep(3000 * time.Millisecond)
 	m.take()
+	if st, err := os.ReadFile(filepath.Join(groups, "discord-state.json")); err != nil {
+		t.Errorf("discord-state.json: %v", err)
+	} else {
+		numRe := regexp.MustCompile(`("(?:timestamp|651|700)": )\d+`)
+		atRe := regexp.MustCompile(`"savedAt": "[^"]*"`)
+		for _, l := range strings.Split(string(st), "\n") {
+			l = inheritRe.ReplaceAllString(ctDiscordBrainNorm(l), "from ID…")
+			lines = append(lines, "state | "+atRe.ReplaceAllString(numRe.ReplaceAllString(l, "${1}<ms>"), `"savedAt": "<iso>"`))
+		}
+	}
 	g20Golden(t, lines, "discord-g20.golden.txt")
 }
 

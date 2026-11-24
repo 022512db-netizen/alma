@@ -106,6 +106,7 @@ type nodeState struct {
 	Defer      bool         `json:"defer"`
 	Suppressed bool         `json:"suppressed"`
 	Claim      *float64     `json:"claim"`
+	DedupGo    bool         `json:"dedupGo"` // G20c: the send dedup is this package's (dedup.go)
 	RestID     string       `json:"restId"`
 	API        string       `json:"api"`
 	Version    jsString     `json:"version"`
@@ -165,6 +166,7 @@ type routeCall struct {
 	adds         []map[string]any
 	unauthorized bool
 	claim        map[string]any // op 'release' when the send must go to Node
+	localClaim   bool           // claim is this package's dedup's (dedup.go)
 }
 
 // begin runs op 'state'. done false: the route already answered (or
@@ -210,6 +212,17 @@ func (rt *Runtime) state(ctx context.Context, route string, fields map[string]an
 		return nil, true, nil
 	}
 	c = &routeCall{rt: rt, ctx: ctx, st: &st, route: route}
+	if route == "send" && st.DedupGo && !st.NoBot {
+		// G20c: Node's bridge sends through this package's dedup.
+		text, _ := fields["text"].(string)
+		replyTo, _ := fields["replyTo"].(string)
+		if claim, ok := rt.ClaimSend(str(fields["channelId"]), text, replyTo); ok {
+			st.Claim = &claim
+			c.localClaim = true
+		} else {
+			st.Suppressed = true
+		}
+	}
 	if st.NoBot || st.Suppressed {
 		return c, false, nil
 	}
@@ -221,7 +234,10 @@ func (rt *Runtime) state(ctx context.Context, route string, fields map[string]an
 
 // release gives the send's dedup claim back, then defers.
 func (c *routeCall) deferRoute() error {
-	if c.claim != nil {
+	if c.claim != nil && c.localClaim {
+		replyTo, _ := c.claim["replyTo"].(string)
+		c.rt.ReleaseSend(str(c.claim["channelId"]), str(c.claim["text"]), replyTo, c.claim["claim"].(float64))
+	} else if c.claim != nil {
 		op := map[string]any{"op": "release"}
 		for k, v := range c.claim {
 			op[k] = v

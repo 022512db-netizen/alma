@@ -156,6 +156,8 @@ export class DiscordBot {
             onCommand: (channelId: string, userId: string, command: string, args: string) => void;
             onComponentInteraction?: (channelId: string, userId: string, customId: string) => Promise<{ content: string; components?: any[] } | null>;
             onShouldRespond: (channelId: string, senderName: string, text: string, history: GroupMessage[]) => Promise<boolean>;
+            /** go-bridge(dc ledger): Go keeps groupHistory, lastBotReplyTime and discord-state.json (discordbridge/ledger.go). */
+            goLedger?: (call: string, args: Record<string, unknown>) => Promise<unknown>;
         }
     ) {
         this.token = token;
@@ -167,6 +169,7 @@ export class DiscordBot {
         this.onCommand = opts.onCommand;
         this.onComponentInteraction = opts.onComponentInteraction;
         this.onShouldRespond = opts.onShouldRespond;
+        this.goLedger = opts.goLedger;
 
         // discord.js is loaded lazily (via require) so that ws-proxy-patch can
         // replace ws.WebSocket BEFORE @discordjs/ws captures it at import time.
@@ -186,8 +189,48 @@ export class DiscordBot {
             rest: proxyDispatcher ? { agent: proxyDispatcher as any } : undefined,
         });
 
-        this.loadState();
+        // go-bridge(dc ledger): Go loads and saves the state file itself.
+        if (!this.goLedger) this.loadState();
         this.setupEventHandlers();
+    }
+
+    /**
+     * go-bridge(dc ledger): Go is the single owner of the group ledger
+     * (groupHistory, lastBotReplyTime and their state file). Calls are
+     * chained, so a read sees every write made before it.
+     */
+    private goLedger?: (call: string, args: Record<string, unknown>) => Promise<unknown>;
+    private ledgerChain: Promise<unknown> = Promise.resolve();
+
+    /** Settles once every ledger call made so far has (a message posted after it sees their writes). */
+    ledgerFence(): Promise<void> {
+        return this.ledgerChain.then(() => {});
+    }
+
+    private ledgerCall<T>(call: string, args: Record<string, unknown> = {}): Promise<T> {
+        const goLedger = this.goLedger!;
+        const next = this.ledgerChain.then(() => goLedger(call, args)).then(r => r as T);
+        this.ledgerChain = next.catch(() => {});
+        return next;
+    }
+
+    private ledgerWrite(call: string, args: Record<string, unknown>): void {
+        this.ledgerCall(call, args).catch(err => console.error(`[DiscordBot] group ledger ${call} failed:`, err instanceof Error ? err.message : err));
+    }
+
+    /** The ledger as Maps: this bot's own, or Go's (one channel's, when channelId is given). */
+    private async ledgerView(channelId?: string): Promise<{ history: Map<string, GroupMessage[]>; lastReply: Map<string, number> }> {
+        if (!this.goLedger) return { history: this.groupHistory, lastReply: this.lastBotReplyTime };
+        try {
+            const v = await this.ledgerCall<{ history?: Array<[string, GroupMessage[]]>; lastBotReply?: Array<[string, number]> } | null>(
+                'view',
+                channelId === undefined ? {} : { channelId }
+            );
+            return { history: new Map(v?.history ?? []), lastReply: new Map(v?.lastBotReply ?? []) };
+        } catch (err) {
+            console.error('[DiscordBot] group ledger view failed:', err instanceof Error ? err.message : err);
+            return { history: new Map(), lastReply: new Map() };
+        }
     }
 
     private setupEventHandlers(): void {
@@ -295,7 +338,8 @@ export class DiscordBot {
     /** Drop the pre-edit copy of a message so the edited one replaces it. */
     private forgetMessage(channelId: string, messageId: string): void {
         const history = this.groupHistory.get(channelId);
-        if (history) {
+        if (this.goLedger) this.ledgerWrite('forget', { channelId, messageId });
+        else if (history) {
             this.groupHistory.set(
                 channelId,
                 history.filter(m => m.messageId !== messageId)
@@ -611,7 +655,7 @@ export class DiscordBot {
                 if (batch.length === 0) return;
 
                 const combinedText = batch.map(b => `${b.senderName}: ${b.text}`).join('\n');
-                const history = this.groupHistory.get(channelId) || [];
+                const history = (await this.ledgerView(channelId)).history.get(channelId) || [];
 
                 try {
                     const shouldRespond = await this.onShouldRespond(channelId, batch[batch.length - 1].senderName, combinedText, history);
@@ -653,6 +697,10 @@ export class DiscordBot {
     }
 
     addToGroupHistory(channelId: string, senderName: string, text: string, isBot: boolean, username?: string, userId?: string, messageId?: string): void {
+        if (this.goLedger) {
+            this.ledgerWrite('add', { channelId, from: senderName, text: text.substring(0, 500), isBot, messageId, username, userId });
+            return;
+        }
         const history = this.groupHistory.get(channelId) || [];
         history.push({
             from: senderName,
@@ -671,20 +719,23 @@ export class DiscordBot {
         this.saveState();
     }
 
-    getRecentGroupMessages(channelId: string, limit = 20): GroupMessage[] {
-        const history = this.groupHistory.get(channelId) || [];
+    async getRecentGroupMessages(channelId: string, limit = 20): Promise<GroupMessage[]> {
+        const history = (await this.ledgerView(channelId)).history.get(channelId) || [];
         return history.slice(-limit);
     }
 
-    getGroupChatStatus(): Array<{
-        chatId: string;
-        platform: 'discord';
-        skippedCount: number;
-        recentMessages: GroupMessage[];
-        lastBotReply: number | null;
-        minutesSinceLastBotReply: number | null;
-        minutesSinceLastMessage: number | null;
-    }> {
+    async getGroupChatStatus(): Promise<
+        Array<{
+            chatId: string;
+            platform: 'discord';
+            skippedCount: number;
+            recentMessages: GroupMessage[];
+            lastBotReply: number | null;
+            minutesSinceLastBotReply: number | null;
+            minutesSinceLastMessage: number | null;
+        }>
+    > {
+        const { history: groupHistory, lastReply: lastBotReplyTime } = await this.ledgerView();
         const now = Date.now();
         const result: Array<{
             chatId: string;
@@ -696,12 +747,12 @@ export class DiscordBot {
             minutesSinceLastMessage: number | null;
         }> = [];
 
-        const allChannelIds = new Set([...Array.from(this.groupHistory.keys()), ...Array.from(this.skippedMessages.keys())]);
+        const allChannelIds = new Set([...Array.from(groupHistory.keys()), ...Array.from(this.skippedMessages.keys())]);
 
         for (const channelId of Array.from(allChannelIds)) {
-            const history = this.groupHistory.get(channelId) || [];
+            const history = groupHistory.get(channelId) || [];
             const skipped = this.skippedMessages.get(channelId) || [];
-            const lastBotReply = this.lastBotReplyTime.get(channelId) || null;
+            const lastBotReply = lastBotReplyTime.get(channelId) || null;
             const lastMsg = history.length > 0 ? history[history.length - 1].timestamp : null;
 
             result.push({
@@ -734,6 +785,7 @@ export class DiscordBot {
      */
     recordGoSend(kind: 'send' | 'sticker' | 'photo' | 'file' | 'dm', channelId: string, text: string, firstId?: string): void {
         if (kind === 'send') {
+            if (this.goLedger) return this.ledgerWrite('reply', { channelId, text: text.substring(0, 200), messageId: firstId, userId: this.botId || undefined });
             this.addToGroupHistory(channelId, 'Alma', text.substring(0, 200), true, undefined, this.botId || undefined, firstId);
             this.lastBotReplyTime.set(channelId, Date.now());
             this.saveState();
@@ -816,9 +868,7 @@ export class DiscordBot {
                 const sent = await (channel as TextChannel).send(options as any);
                 ids.push(sent.id);
             }
-            this.addToGroupHistory(channelId, 'Alma', text.substring(0, 200), true, undefined, this.botId || undefined, ids[0]);
-            this.lastBotReplyTime.set(channelId, Date.now());
-            this.saveState();
+            this.recordGoSend('send', channelId, text, ids[0]);
             return ids;
         } catch (err) {
             console.error('[DiscordBot] sendMessage error:', err);

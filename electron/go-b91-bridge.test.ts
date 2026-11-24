@@ -134,6 +134,15 @@ describe('discord routes in go mode (B91)', () => {
         expect((await post({ op: 'state', route: 'send', channelId: '700', text: 'hi' })).body).toEqual({ suppressed: true });
     });
 
+    it('leaves the claim to Go when the dedup is in Go (dc send)', async () => {
+        (bridge as any).goSendDedup = vi.fn(() => true);
+        const { body } = await post({ op: 'state', route: 'send', channelId: '700', text: 'hi', replyTo: null });
+        expect(body.dedupGo).toBe(true);
+        expect(body.claim).toBeUndefined();
+        expect(body.channel).toEqual({ type: 0, partial: false });
+        expect(bridge.claimSendForGo).not.toHaveBeenCalled();
+    });
+
     it('answers messages, users and guilds per route', async () => {
         const del = (await post({ op: 'state', route: 'delete', channelId: '700', messageId: '100' })).body;
         expect(del.message).toBe(true);

@@ -1033,6 +1033,10 @@ func New(cfg Config) *Server {
 			// G20: the default workspace's path; the commitment classifier.
 			DataDir: s.cfg.DataDir,
 			Gen:     &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}},
+			// G20c: networkFetch's "system" proxy (the avatar cache), the
+			// send dedup and the brain's own REST sends.
+			ResolveProxy: s.Bridge.ResolveProxy,
+			Discord:      s.Discord,
 		})
 	}
 	pushSvc := &mobilepush.Service{DB: s.DB, Status: func(ctx context.Context) (mobilepush.Status, error) {

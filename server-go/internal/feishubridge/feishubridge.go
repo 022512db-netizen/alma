@@ -79,19 +79,19 @@ type Service struct {
 	ledgers map[string]*ledger
 }
 
-// ledgerFor is the brand's group ledger, loaded on first use.
+// ledgerFor is a starting bot's group ledger, loaded from the state file
+// like FeishuBot's constructor's loadState: each bot start reads it anew
+// (the last one is kept for Close's flush). An old bot's pending save
+// still lands, as its saveState timer does.
 func (s *Service) ledgerFor(platform string) *ledger {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	l := s.ledgers[platform]
-	if l == nil {
-		path := statePath(platform)
-		if s.cfg.StatePath != nil {
-			path = s.cfg.StatePath(platform)
-		}
-		l = newLedger(path, s.cfg.Logf)
-		s.ledgers[platform] = l
+	path := statePath(platform)
+	if s.cfg.StatePath != nil {
+		path = s.cfg.StatePath(platform)
 	}
+	l := newLedger(path, s.cfg.Logf)
+	s.mu.Lock()
+	s.ledgers[platform] = l
+	s.mu.Unlock()
 	return l
 }
 

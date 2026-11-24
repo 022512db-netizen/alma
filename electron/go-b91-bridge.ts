@@ -14,6 +14,8 @@
 //       answers the fetched messages' authors (from the patched cache)
 //   {op:'release', channelId, text, replyTo, claim}
 //     → gives a dedup claim back when Go defers the send to this side
+// A send's state says dedupGo instead of a claim when the bot's brain keeps
+// the dedup in Go (G20c): Go claims from its own table.
 
 import type express from 'express';
 import { goDiscordRestOf } from './channels/discord-wire';
@@ -29,6 +31,8 @@ export interface DiscordRouteBridge {
     getBotForGo(): DiscordRouteBot | null;
     claimSendForGo(channelId: string, text: string, replyTo?: string | null): number | null;
     releaseSendForGo(channelId: string, text: string, replyTo: string | null | undefined, claim: number): void;
+    /** G20c: the send dedup lives in Go (the brain's start answered send). */
+    goSendDedup?(): boolean;
     recordDmInThread(dmChannelId: string, userId: string, text: string): void;
 }
 
@@ -51,35 +55,48 @@ function guildState(guild: any, withChannels: boolean) {
     };
 }
 
+/**
+ * The client's REST identity Go's requests go out under: the wired REST
+ * manager's id and timeout, the options, the headers resolveRequest makes.
+ * null: this side must make the request (not wired, or no token).
+ */
+export async function restIdentity(client: any, restOf?: DiscordRouteDeps['restOf']): Promise<Record<string, unknown> | null> {
+    const wired = (restOf ?? goDiscordRestOf)(client);
+    const rest = client?.rest;
+    if (!wired || !rest) return null;
+    let headers: [string, string][];
+    try {
+        const { fetchOptions } = await rest.resolveRequest({ fullRoute: '/', method: 'GET' });
+        headers = Object.entries(fetchOptions.headers as Record<string, string>).map(([k, v]) => [k, String(v)]);
+    } catch {
+        return null; // no token: this side's request throws its own error
+    }
+    return { restId: wired.restId, api: rest.options?.api, version: rest.options?.version, timeout: wired.timeout, headers };
+}
+
+/** A channel's cache entry as op 'state' reports it. */
+export function channelState(client: any, channelId: string): { type: unknown; partial: boolean } | null {
+    const ch = client?.channels?.cache?.get(channelId);
+    return ch ? { type: ch.type, partial: !!ch.partial } : null;
+}
+
 async function state(d: DiscordRouteDeps, b: Record<string, unknown>): Promise<Record<string, unknown>> {
     const bridge = d.bridge();
     if (!bridge) return { inactive: true };
     const bot = bridge.getBotForGo();
     if (!bot) return { noBot: true };
     const client = bot.getClient();
-    const wired = (d.restOf ?? goDiscordRestOf)(client);
-    const rest = client?.rest;
-    if (!wired || !rest) return { defer: true };
-    let headers: [string, string][];
-    try {
-        const { fetchOptions } = await rest.resolveRequest({ fullRoute: '/', method: 'GET' });
-        headers = Object.entries(fetchOptions.headers as Record<string, string>).map(([k, v]) => [k, String(v)]);
-    } catch {
-        return { defer: true }; // no token: this side's request throws its own error
-    }
+    const identity = await restIdentity(client, d.restOf);
+    if (!identity) return { defer: true };
     const out: Record<string, unknown> = {
-        restId: wired.restId,
-        api: rest.options?.api,
-        version: rest.options?.version,
-        timeout: wired.timeout,
-        headers,
+        ...identity,
         guildIds: Array.from(client.guilds?.cache?.keys?.() ?? []),
     };
     const route = b.route;
     const channelId = str(b.channelId);
     if (channelId !== undefined) {
         const ch = client.channels?.cache?.get(channelId);
-        out.channel = ch ? { type: ch.type, partial: !!ch.partial } : null;
+        out.channel = channelState(client, channelId);
         const messageId = str(b.messageId);
         if (messageId !== undefined) {
             const msg = ch?.messages?.cache?.get(messageId);
@@ -101,7 +118,9 @@ async function state(d: DiscordRouteDeps, b: Record<string, unknown>): Promise<R
             out.locale = new Intl.Collator().resolvedOptions().locale;
         }
     }
-    if (route === 'send') {
+    if (route === 'send' && bridge.goSendDedup?.()) {
+        out.dedupGo = true; // G20c: the dedup is Go's (server-go/internal/discord/dedup.go)
+    } else if (route === 'send') {
         const text = str(b.text) ?? '';
         const replyTo = b.replyTo as string | null | undefined;
         const claim = bridge.claimSendForGo(channelId ?? '', text, replyTo);

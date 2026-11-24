@@ -217,11 +217,9 @@ func (b *Bot) turn(m inboundMessage) error {
 		b.dropGen(threadID, g)
 		return nil
 	}
-	in, err := b.call("turn-input", obj(
-		"channelId", m.channelID, "userId", m.userID, "text", text, "username", optStr(m.username),
-		"imagePaths", m.imagePaths, "audioPaths", m.audioPaths, "filePaths", m.filePaths,
-		"isGuild", isGroupChat, "avatarUrl", optStr(m.avatarURL),
-	))
+	// The platform hint, the group history, the profiles, the links and
+	// the media (turninput.go; Node's while the history is).
+	in, err := b.turnInput(m, text, isGroupChat)
 	if err != nil {
 		return err
 	}

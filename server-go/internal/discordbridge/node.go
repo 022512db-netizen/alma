@@ -38,9 +38,12 @@ func (b *Bot) botCall(method string, args ...any) (any, error) {
 }
 
 // sendParts is sendMessagePartsDedup(channelId, text, replyTo): the sent
-// messages' ids (nil: suppressed by the dedup, or the send failed). The
-// dedup map stays in Node: the /api/discord routes share it.
+// messages' ids (nil: suppressed by the dedup, or the send failed). With
+// sendGo the dedup and the send are Go's (send.go); otherwise Node's.
 func (b *Bot) sendParts(channelID, text, replyTo string) ([]any, error) {
+	if b.sendGo {
+		return b.sendPartsGo(channelID, text, replyTo)
+	}
 	v, err := b.call("send", obj("channelId", channelID, "text", text, "replyTo", optStr(replyTo)))
 	a, _ := v.([]any)
 	return a, err
@@ -59,7 +62,7 @@ func (b *Bot) sendDedup(channelID, text, replyTo string) (string, error) {
 // and every 5 s, for at most 10 minutes.
 func (b *Bot) startTypingLoop(channelID string) func() {
 	ctx, cancel := context.WithCancel(b.ctx)
-	send := func() { go func() { _, _ = b.botCall("sendTyping", channelID) }() }
+	send := func() { go b.sendTyping(channelID) }
 	send()
 	go func() {
 		start := time.Now()

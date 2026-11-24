@@ -19391,25 +19391,78 @@ shared code is in `internal/chanops`.
     bot:3+turn-input:1 / bot:3 / turn-input:1. Sabotage (`[alma]` for
     `[Alma]` in the history) fails the golden. Unit: g20b_test.go; vitest
     feishu-bot.send.test.ts.
-- **Next (G20b, Discord):** a ledger for discord-state.json, the 10 s send
-  dedupe moved into Go together with the `/api/discord` routes, REST sends
-  and typing, then the turn input (avatar cache, link and attachment
-  fetches with fake hosts). The wide set is still to be run for G20b.
-- **Stays in Node, and why** (what lazy Node needs from the bot process):
-  - `send` (Discord) and `bot` (Feishu photo / file sends; G20b(a) moved the rest): the
-    discord.js client and lark-cli are the transport; Discord's send also
-    keeps the 10 s dedup map shared with the B91 `/api/discord` routes and
-    writes groupHistory / lastBotReplyTime.
-  - `bot` sendTyping (Discord): portable later through Go REST, once the
-    token and rate limiter live in Go.
-  - `turn-input`: it reads the bot's groupHistory (in memory, persisted to
-    `<platform>-state.json`), the people profiles, the avatar cache, link
-    fetches and CDN file downloads. Next step: snapshot the history into the
-    'message' forward so Go builds the input.
-  - `model-menu`, non-empty `media` (TTS, convertToOpus, file uploads),
-    `fallback-image`, the owner's selfie shortcut.
-  - So a Discord or Feishu bot still needs Node running (G19's boot wake
-    for a stored channel bot stays); G20a only cuts the per-turn calls.
+- **Done (G20c, Discord, Node e38923f49):** a Discord DM, guild or link
+  turn and a /new make 0 bridge calls in go mode (were 3 and 1).
+  - Group ledger (`discordbridge/ledger.go`): Go owns groupHistory,
+    lastBotReplyTime and `~/.config/alma/groups/discord-state.json`, like
+    Feishu's. DiscordBot's add / reply / forget / view go through
+    `{op:'ledger'}`, chained; the brain's forward waits on `ledgerFence()`;
+    getRecentGroupMessages / getGroupChatStatus are async. Kill switch
+    `ALMA_NODE_DC_LEDGER` (the two below go back to Node with it).
+  - Send dedup (`discord/dedup.go`): the 10 s table
+    (`${channelId}:${replyTo}:${simpleHash(normalized)}`, claim = Date.now)
+    is Go's, shared by the brain's sends, the B91 `/api/discord` send route
+    (route state answers `dedupGo`, Go claims and releases) and Node's own
+    sends (new brain op `{op:'claim'}`; a failed post falls back to Node's
+    table).
+  - Sends (`discord/brainsend.go`, `discordbridge/send.go`): each forward
+    carries `send` (the REST identity of `restIdentity`, the channel's
+    cached type / partial, the bot id); the brain splits and POSTs
+    `/channels/:id/messages` itself (reply reference on the first part),
+    writes the ledger's reply line, and types with POST `/typing`. An
+    uncached, partial or unknown channel, or the system proxy, defers to
+    Node's `send` with `claimed:true`. A 401 posts route op `done` with
+    unauthorized. Kill switch `ALMA_NODE_DC_SEND`.
+  - Turn input (`discordbridge/turninput.go`, hint text in
+    `turninput_text.go`): platform hint, RECENT CHAT HISTORY, sender /
+    speaker profile (created on first sight), people count, the avatar
+    cache (networkFetch, system proxy via ResolveProxy), a DM's link fetch
+    (8 s, AlmaBot UA) and attachments (inlined up to 20 MB, else a note),
+    with fetch()'s default headers. Kill switch `ALMA_NODE_DC_INPUT`.
+  - Check: TestCtDiscordG20 adds a DM with a link and a text attachment
+    (served by the contract's mock), the turn contexts the LLM sees and the
+    state file; golden from Node twice, go and go-proxy identical, bridge
+    calls 0 per turn; kill switches give send+bot+turn-input per turn
+    (ledger), send+bot (send), turn-input (input). Sabotage (`[mesg:` for
+    `[msg:` in the history) fails the golden. Unit: discord/dedup_test.go,
+    discordbridge/g20c_test.go; vitest discord-bot.send.test.ts,
+    discord-bridge.gosend.test.ts, go-b91-bridge.test.ts.
+  - A brain `start` is a new DiscordBridge / FeishuBot: the ledger is read
+    from the state file again (Node's constructor loadState) and the send
+    dedup starts empty (the bridge's instance map). The first wide run
+    caught both: a Feishu ledger kept chats a cleanup had deleted
+    (TestCtFeishuWeixinB95), and an old bridge's 10 s claim swallowed
+    TestCtDiscordBrain's /help. Unit: TestBrainStartIsAFreshBridge,
+    feishubridge TestLedgerReloadsPerStart.
+  - Wide set (Discord/Feishu/Weixin/Telegram/Gen/Turn/…): go ×3 145/0,
+    go-proxy 143/0, kill 145/0, OWNER 143/1 (TestCtFeishuG20: Go's
+    TurnRow post to Node got EOF on a stale keep-alive connection, the
+    OWNER turn-row flake family; the channel set rerun twice in OWNER
+    passes); 0 DISAGREES, 0 VanishGuard. Node mode twice matches the
+    golden. tsc 147 (unchanged).
+- **Decided, stays in Node** (not on the measured turns):
+  - `bot` setReaction (the ⚡ on a turn's first tool call): it needs
+    discord.js's message cache and adds to it; fire-and-forget.
+  - `model-menu` (/model's select menu and its component interactions,
+    which arrive through the gateway in Node), non-empty `media` (TTS,
+    convertToOpus, file uploads), `fallback-image`, the owner's selfie
+    shortcut (`inbound` for a matching DM): rare, and each needs Node's
+    tools (sherpa/ffmpeg, the selfie skill).
+  - Feishu: photo and file sends (`bot`).
+- **What lazy Node still needs with a Discord or Feishu bot enabled:**
+  - Discord: the gateway connection (discord.js Client in DiscordBot: the
+    WebSocket, its caches of channels / messages / users, the REST
+    token and rate limiter of B91's routes); every inbound event and
+    component interaction is forwarded from Node to the brain. So an
+    enabled Discord bot keeps Node up (G19's boot wake stays).
+  - Feishu / Lark: lark-cli's event subscription runs under Node's
+    FeishuBot, and the profile the sends use is passed at start.
+  - Per turn, Node is asked only for the cases above, the `claimed`
+    send of an uncached or partial channel, and ResolveProxy when the
+    network proxy is "system".
+  - To make Node lazy for these bots, the next step is the gateway (and
+    lark-cli's subscription) in Go; the brains already need nothing else
+    from Node on an ordinary turn.
 
 ## G11: personal-host ops in Go (2026-11-22, Node 6038704b6)
 

@@ -90,6 +90,8 @@ type Config struct {
 	// Route calls Node's /__alma_go/discord-route (nodebridge.DiscordRoute):
 	// the /api/discord/* routes' cache reads and writes (nil: they defer).
 	Route RouteFunc
+	// Now is Date.now() for the send dedup (nil: the clock).
+	Now func() float64
 }
 
 // Runtime holds the running gateway strategies and REST managers.
@@ -100,6 +102,9 @@ type Runtime struct {
 	bots   map[string]*bot
 	rests  map[string]*restManager
 	closed bool
+
+	dedupOnce sync.Once
+	sends     *sendDedup // dedup.go
 }
 
 // New makes a runtime with nothing running.
