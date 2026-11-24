@@ -446,14 +446,8 @@ struct AgentStatusDot: View {
             .frame(width: 7, height: 7)
             .background {
                 if status == .blocked && !reduceMotion {
-                    PhaseAnimator([false, true]) { out in
-                        Circle()
-                            .fill(status.color)
-                            .scaleEffect(out ? 2.6 : 1)
-                            .opacity(out ? 0 : 0.45)
-                    } animation: { out in
-                        out ? .easeOut(duration: 1.6) : .linear(duration: 0)
-                    }
+                    // Core Animation, not a PhaseAnimator (see PulseRing).
+                    PulseRing(color: status.color)
                 }
             }
             .animation(Motion.snappy, value: status)

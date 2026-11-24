@@ -1358,13 +1358,18 @@ struct AgentTabView: View {
 
 /// Where a new tab will appear, while the Mac opens it.
 private struct StartingRow: View {
+    @State private var dim = false
+
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Starting…").font(.body.weight(.medium)).foregroundStyle(Theme.Text.primary)
                 Text("Opening a tab on your computer").font(.caption).foregroundStyle(Theme.Text.secondary)
             }
-            .phaseAnimator([1.0, 0.5]) { view, opacity in view.opacity(opacity) } animation: { _ in .easeInOut(duration: 0.9) }
+            // Not a phaseAnimator: iOS 17.0–17.1 crash tearing one down (see PulseRing).
+            .opacity(dim ? 0.5 : 1)
+            .animation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true), value: dim)
+            .onAppear { dim = true }
             Spacer(minLength: 0)
             ProgressView().controlSize(.small)
         }
