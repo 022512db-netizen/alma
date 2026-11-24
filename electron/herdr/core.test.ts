@@ -17,6 +17,7 @@ import {
     parsePs,
     parseWindowsProcesses,
     rawKeys,
+    appCursorKeys,
     seenTerminals,
     windowsArgv,
     type ProcessInfo,
@@ -1506,10 +1507,23 @@ describe('HerdrCoreSource', () => {
         core.terminals.set('t1', claude('t1'));
         await source.call('pane.send_text', { pane_id: 'hc:t1', text: 'hello' }, 1_000);
         await source.call('pane.send_keys', { pane_id: 'hc:t1', keys: ['enter'] }, 1_000);
-        // Arrows follow the program's cursor-key mode, so hc encodes them.
-        await source.call('pane.send_keys', { pane_id: 'hc:t1', keys: ['up', 'enter'] }, 1_000);
+        // A key with no fixed bytes still goes through hc.
+        await source.call('pane.send_keys', { pane_id: 'hc:t1', keys: ['f5'] }, 1_000);
         expect(core.typed).toEqual(['hello', '\r']);
-        expect(core.calls.filter(c => c.method === 'terminal.keys').map(c => c.params.keys)).toEqual([['up', 'enter']]);
+        expect(core.calls.filter(c => c.method === 'terminal.keys').map(c => c.params.keys)).toEqual([['f5']]);
+    });
+
+    it("presses an arrow right after typing in the program's cursor-key mode, read from the redraw", async () => {
+        core.terminals.set('t1', term('t1'));
+        // zsh's line editor turns application cursor keys on (smkx).
+        core.screen = '\x1b[?1l\x1b[?2004l\x1b[H\x1b[2J% git push\x1b[?1h\x1b[?2004h\x1b[?9001l';
+        await source.call('pane.send_text', { pane_id: 'hc:t1', text: 'git' }, 1_000);
+        await source.call('pane.send_keys', { pane_id: 'hc:t1', keys: ['right'] }, 1_000);
+        await source.call('pane.send_keys', { pane_id: 'hc:t1', keys: ['ctrl+left', 'up', 'enter'] }, 1_000);
+        core.screen = '\x1b[?1l\x1b[H\x1b[2J$ \x1b[?9001l';
+        await source.call('pane.send_keys', { pane_id: 'hc:t1', keys: ['left'] }, 1_000);
+        expect(core.typed).toEqual(['git', '\x1bOC', '\x1b[1;5D\x1bOA\r', '\x1b[D']);
+        expect(core.calls.some(c => c.method === 'terminal.keys')).toBe(false);
     });
 
     it("says a blocked agent's prompt was turned away the way the old herdr does", async () => {
@@ -1618,6 +1632,17 @@ describe('rawKeys', () => {
         expect(rawKeys(['enter'])).toBe('\r');
         expect(rawKeys(['backspace', 'backspace', 'tab', 'shift+tab', 'esc', 'ctrl+c'])).toBe('\x7f\x7f\t\x1b[Z\x1b\x03');
         expect(rawKeys(['down', 'enter'])).toBeNull();
+        expect(rawKeys(['down', 'enter'], true)).toBe('\x1bOB\r');
+        expect(rawKeys(['shift+right', 'left'], false)).toBe('\x1b[1;2C\x1b[D');
+        expect(rawKeys(['ctrl+alt+up'])).toBe('\x1b[1;7A');
+        expect(rawKeys(['f5'], true)).toBeNull();
+    });
+
+    it('reads the cursor-key mode as the last word on mode 1 in a redraw', () => {
+        expect(appCursorKeys('\x1b[?1l\x1b[?66l\x1b[?1h\x1b[?9001l')).toBe(true);
+        expect(appCursorKeys('\x1b[?1h\x1b[?1l')).toBe(false);
+        expect(appCursorKeys('\x1b[?12;1h')).toBe(true);
+        expect(appCursorKeys('\x1b[?1049h\x1b[?1000h')).toBe(false);
         expect(rawKeys([])).toBeNull();
         expect(rawKeys('enter')).toBeNull();
     });

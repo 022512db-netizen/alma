@@ -77,7 +77,9 @@ type Tab = Required<Space>['tabs'][number];
  * the text the phone just typed counts. So Enter after a message, or after
  * an answer typed into a question, would hang for 3 s. Keys that read the
  * same in every keyboard mode go straight in as bytes instead while the
- * typing is recent; anything else (arrows, which follow the cursor-key mode)
+ * typing is recent. Arrows follow the cursor-key mode, so they go as bytes
+ * once an attach's redraw has said which mode the program is in (zsh's →
+ * accepting a suggestion right after typing hung for 3 s); anything else
  * still goes through hc.
  */
 const RAW_KEYS: Record<string, string> = {
@@ -104,8 +106,29 @@ function statFile(file: string): { mtime: number; size: number } | null {
 /** How long a found Codex rollout is trusted before looking for a newer one. */
 const TRANSCRIPT_RECHECK_MS = 60_000;
 
-/** The bytes for `keys`, or null when one of them has no fixed bytes. */
-export function rawKeys(keys: unknown): string | null {
+const ARROW_FINALS: Record<string, string> = { up: 'A', down: 'B', right: 'C', left: 'D' };
+
+/**
+ * An arrow's bytes, as xterm sends them: with ⇧/⌥/⌃ as CSI 1;m, plain
+ * ones by the cursor-key mode (SS3 in application mode). null when it is
+ * no arrow, or a plain one while the mode is not known.
+ */
+function arrowBytes(name: string, appCursor: boolean | undefined): string | null {
+    const m = /^((?:(?:ctrl|alt|shift)\+)*)(up|down|left|right)$/.exec(name);
+    if (!m) return null;
+    const final = ARROW_FINALS[m[2]];
+    const n = 1 + (m[1].includes('shift+') ? 1 : 0) + (m[1].includes('alt+') ? 2 : 0) + (m[1].includes('ctrl+') ? 4 : 0);
+    if (n > 1) return `\x1b[1;${n}${final}`;
+    if (appCursor === undefined) return null;
+    return (appCursor ? '\x1bO' : '\x1b[') + final;
+}
+
+/**
+ * The bytes for `keys`, or null when one of them has no fixed bytes.
+ * `appCursor`, when known, is the program's cursor-key mode, which plain
+ * arrows follow.
+ */
+export function rawKeys(keys: unknown, appCursor?: boolean): string | null {
     if (!Array.isArray(keys) || !keys.length) return null;
     let out = '';
     for (const k of keys) {
@@ -113,9 +136,24 @@ export function rawKeys(keys: unknown): string | null {
         const ctrl = /^ctrl\+([a-z])$/.exec(name);
         if (ctrl) out += String.fromCharCode(ctrl[1].charCodeAt(0) - 96);
         else if (name in RAW_KEYS) out += RAW_KEYS[name];
-        else return null;
+        else {
+            const arrow = arrowBytes(name, appCursor);
+            if (arrow === null) return null;
+            out += arrow;
+        }
     }
     return out;
+}
+
+/**
+ * Whether a terminal's redraw leaves its cursor keys in application mode
+ * (DECCKM): the last `?1h` or `?1l` in it. herdr-core's redraw resets the
+ * modes, then sets the ones the program has on.
+ */
+export function appCursorKeys(redraw: string): boolean {
+    let on = false;
+    for (const m of redraw.matchAll(/\x1b\[\?([0-9;]+)([hl])/g)) if (m[1].split(';').includes('1')) on = m[2] === 'h';
+    return on;
 }
 
 /**
@@ -1413,7 +1451,13 @@ export class HerdrCoreSource {
             }
 
             case 'pane.send_keys': {
-                const raw = Date.now() - (this.typedAt.get(pane) ?? 0) < TYPED_RECENTLY_MS ? rawKeys(params.keys) : null;
+                const recent = Date.now() - (this.typedAt.get(pane) ?? 0) < TYPED_RECENTLY_MS;
+                let raw = recent ? rawKeys(params.keys) : null;
+                if (recent && raw === null && rawKeys(params.keys, false) !== null) {
+                    // Plain arrows: the redraw an attach starts with says the cursor-key mode.
+                    const seen = await this.client.observe(pane, 0, Math.min(timeoutMs, 2_000)).catch(() => null);
+                    if (seen) raw = rawKeys(params.keys, appCursorKeys(seen.data));
+                }
                 if (raw === null) return this.client.call('terminal.keys', { terminal: pane, keys: params.keys ?? [] }, timeoutMs);
                 const t = await this.terminal(pane);
                 await this.client.type(pane, raw, { cols: t.cols ?? 80, rows: t.rows ?? 24 });
