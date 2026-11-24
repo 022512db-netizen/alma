@@ -499,3 +499,42 @@ func TestSlBridgeCursor(t *testing.T) {
 		t.Fatalf("canvas source %v", src)
 	}
 }
+
+// slCountFrame counts its references.
+type slCountFrame struct {
+	refs *int
+	n    int
+}
+
+func (slCountFrame) Size() (int, int) { return 2, 2 }
+func (f slCountFrame) Retain()        { *f.refs++ }
+func (f slCountFrame) Release()       { *f.refs-- }
+
+// TestSlBridgeFrameBeforeSender: a still screen hands its picture once,
+// right as the capture starts, before the sender is made; it reaches the
+// sender instead of being dropped, which left a new session's phone
+// without a picture (Discord: Been).
+func TestSlBridgeFrameBeforeSender(t *testing.T) {
+	h := newSlHarness()
+	refs := 1
+	early := slCountFrame{refs: &refs, n: 2}
+	h.capFn = func(o herdr.SlCaptureOptions) (herdr.SlCapture, error) {
+		c := &slFakeCap{o: o, w: 2560, h: 1662}
+		h.caps = append(h.caps, c)
+		o.Video(slCountFrame{refs: &refs, n: 1}) // replaced by the next
+		o.Video(early)
+		return c, nil
+	}
+	h.in(slCreateMsg("s1", map[string]any{"kind": "display", "id": "screen:69734208:0"}, false))
+	r := h.rtcs[0]
+	if len(r.natives) != 1 || r.natives[0] != herdr.Z4NativeFrame(early) {
+		t.Fatalf("sender got %d pictures, want the capture's latest", len(r.natives))
+	}
+	if refs != 1 {
+		t.Fatalf("%d references left, want the caller's 1", refs)
+	}
+	h.caps[0].o.Video(slCountFrame{refs: &refs, n: 3})
+	if len(r.natives) != 2 {
+		t.Fatal("later pictures did not go straight to the sender")
+	}
+}

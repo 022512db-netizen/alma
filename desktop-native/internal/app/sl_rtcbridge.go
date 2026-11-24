@@ -55,6 +55,11 @@ type slBridgeSess struct {
 	rtc slRTC
 	cap herdr.SlCapture
 	enc herdr.SlOpus
+	// early: the latest picture the capture handed before the sender was
+	// made (retained). A still screen hands its picture once, right as the
+	// capture starts: dropped, a new session's phone had none (Discord:
+	// Been).
+	early herdr.Z4NativeFrame
 	// closed: a close came (or the socket went) while it was being made.
 	closed bool
 }
@@ -338,7 +343,7 @@ func (b *slBridge) create(c slCreate) {
 		Input: func(text string) { b.send(map[string]any{"t": "input", "id": id, "msg": text}) },
 		Log:   func(msg string) { b.log(id, msg) },
 		Stats: func(l herdr.Z4RTCLive) { b.send(map[string]any{"t": "stats", "id": id, "live": l}) },
-		Blank: func() {
+		Refresh: func() {
 			s.mu.Lock()
 			cp := s.cap
 			s.mu.Unlock()
@@ -367,14 +372,28 @@ func (b *slBridge) create(c slCreate) {
 		return
 	}
 	s.rtc = rtc
+	early := s.early
+	s.early = nil
 	s.mu.Unlock()
+	if early != nil {
+		rtc.FrameNative(early)
+		early.Release()
+	}
 }
 
 // video hands a captured picture to the encoder.
 func (s *slBridgeSess) video(f herdr.Z4NativeFrame) {
 	s.mu.Lock()
 	rtc := s.rtc
+	var old herdr.Z4NativeFrame
+	if rtc == nil && !s.closed {
+		f.Retain()
+		old, s.early = s.early, f
+	}
 	s.mu.Unlock()
+	if old != nil {
+		old.Release()
+	}
 	if rtc != nil {
 		rtc.FrameNative(f)
 	}
@@ -406,9 +425,12 @@ func (s *slBridgeSess) close() {
 		return
 	}
 	s.closed = true
-	rtc, cp, enc := s.rtc, s.cap, s.enc
-	s.rtc, s.cap = nil, nil
+	rtc, cp, enc, early := s.rtc, s.cap, s.enc, s.early
+	s.rtc, s.cap, s.early = nil, nil, nil
 	s.mu.Unlock()
+	if early != nil {
+		early.Release()
+	}
 	if cp != nil {
 		cp.Stop() // no more pcm calls once it returns
 	}

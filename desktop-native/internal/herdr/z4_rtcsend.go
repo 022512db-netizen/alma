@@ -79,9 +79,10 @@ type Z4RTCHandlers struct {
 	// Stats gets the live numbers every z4RTCStatsEvery while connected
 	// (the bridge's {t:'stats', live}); nil for none.
 	Stats func(Z4RTCLive)
-	// Blank is told when a picture comes out all black after one that was
-	// not: the capture should hand a new one (nil for none).
-	Blank func()
+	// Refresh is told when the capture should hand a new picture (nil for
+	// none): one came out all black (z4BlankHold), or the phone clicked or
+	// typed and no new picture followed (z4InputWatch).
+	Refresh func()
 }
 
 // Z4RTCOptions are one session's limits (the bridge's create message);
@@ -139,10 +140,17 @@ type Z4NativeFrame interface {
 // z4Blanker is a native frame that can tell it is all black.
 type z4Blanker interface{ Blank() bool }
 
-// z4BlankHold is how long black pictures after a lit one are held back
-// (the phone keeps the last one) while the capture makes a new one;
-// black that lasts longer is the screen's own and is sent.
+// z4BlankHold is how long a black picture is held back, after a lit one
+// (the phone keeps that) or as a session's first (the phone has none
+// yet), while the capture makes a new one; black that lasts longer is the
+// screen's own and goes out, a new frame or not.
 const z4BlankHold = 1500 * time.Millisecond
+
+// z4InputWatch: a click, key or scroll from the phone that no new picture
+// follows within this long has the capture make one, as a zoom does — a
+// still headless Mac's capture handed nothing after a tap, the phone
+// showing the old picture until zoomed (Discord: Been).
+const z4InputWatch = 400 * time.Millisecond
 
 // z4NativeEncoder is an encoder that takes native frames of its size.
 type z4NativeEncoder interface {
@@ -189,10 +197,16 @@ type Z4RTCSend struct {
 	keyRate   int
 	keyAt     time.Time
 	refreshes int
-	// lit: the last native picture sent was not all black; blankAt: when
-	// black ones began coming after it (encMu).
+	// lit: the last native picture sent was not all black; shown: one was
+	// sent at all; blankAt: when the black ones being held back began
+	// (encMu).
 	lit     bool
+	shown   bool
 	blankAt time.Time
+	// natSeq counts the native pictures handed in; inputWait: a watch for
+	// one after the phone's input is pending (mu).
+	natSeq    int
+	inputWait bool
 	// fresh: the pending picture is a new capture (not a key frame or a
 	// redo of the same one); refineLeft/refineAt: how many more times the
 	// still picture is encoded again, and from when (mu).
@@ -486,6 +500,7 @@ func Z4NewRTCSendWith(iceServers any, relayOnly bool, o Z4RTCOptions, h Z4RTCHan
 		if h.Input != nil {
 			h.Input(string(m.Data))
 		}
+		s.watchInput()
 	})
 	// The pointer's moves have a channel of their own (UU Remote's split):
 	// unordered and never resent, so one lost packet on the Wi-Fi holds up
@@ -629,6 +644,7 @@ func (s *Z4RTCSend) FrameNative(f Z4NativeFrame) {
 	}
 	old := s.nat
 	s.img, s.nat, s.dirty, s.fresh = nil, f, true, true
+	s.natSeq++
 	s.mu.Unlock()
 	if old != nil {
 		old.Release()
@@ -1010,25 +1026,87 @@ func (s *Z4RTCSend) encodeNative(f Z4NativeFrame, key bool) error {
 	if b, ok := f.(z4Blanker); ok {
 		if !b.Blank() {
 			s.lit, s.blankAt = true, time.Time{}
-		} else if s.lit {
+		} else if s.lit || !s.shown {
 			// A still headless Mac's capture handed black pictures, the
-			// phone black until a zoom made a new capture (Discord: Been):
-			// hold them back and have the capture make a new one.
+			// phone black until a zoom made a new capture, and a new
+			// session's first picture came out black (Discord: Been): hold
+			// them back and have the capture make a new one.
 			if s.blankAt.IsZero() {
 				s.blankAt = time.Now()
-				s.log("picture came out black after a lit one: asking the capture for a new one")
-				if s.h.Blank != nil {
-					go s.h.Blank()
+				if s.shown {
+					s.log("picture came out black after a lit one: asking the capture for a new one")
+				} else {
+					s.log("first picture came out black: asking the capture for a new one")
 				}
+				s.refresh()
+				// Nothing may come to replace it: the hold ends anyway.
+				at := s.blankAt
+				time.AfterFunc(z4BlankHold+10*time.Millisecond, func() { s.holdOver(at) })
 			}
 			if time.Since(s.blankAt) < z4BlankHold {
+				if key {
+					// The key frame is still owed (a new phone, a PLI).
+					s.mu.Lock()
+					s.key = true
+					s.mu.Unlock()
+				}
 				return nil
 			}
 			s.log("picture still black: sending it")
-			s.lit = false
+			s.lit, s.blankAt = false, time.Time{}
 		}
 	}
+	s.shown = true
 	return ne.EncodeNative(f, time.Since(s.startedAt()), key)
+}
+
+// refresh has the capture make a new picture.
+func (s *Z4RTCSend) refresh() {
+	if s.h.Refresh != nil {
+		go s.h.Refresh()
+	}
+}
+
+// holdOver sends the black picture held back since at if nothing has
+// replaced it (a still screen hands no other).
+func (s *Z4RTCSend) holdOver(at time.Time) {
+	s.encMu.Lock()
+	held := s.blankAt.Equal(at)
+	s.encMu.Unlock()
+	if !held {
+		return
+	}
+	s.mu.Lock()
+	if s.closed || !s.has() {
+		s.mu.Unlock()
+		return
+	}
+	s.dirty = true
+	s.mu.Unlock()
+	s.poke()
+}
+
+// watchInput: the phone clicked, typed or scrolled. A capture that hands
+// no new picture within z4InputWatch is asked for one.
+func (s *Z4RTCSend) watchInput() {
+	s.mu.Lock()
+	if s.closed || s.nat == nil || s.inputWait || s.h.Refresh == nil {
+		s.mu.Unlock()
+		return
+	}
+	s.inputWait = true
+	seq := s.natSeq
+	s.mu.Unlock()
+	time.AfterFunc(z4InputWatch, func() {
+		s.mu.Lock()
+		s.inputWait = false
+		stale := !s.closed && s.connected && s.nat != nil && s.natSeq == seq
+		s.mu.Unlock()
+		if stale {
+			s.log("no new picture after the phone's input: asking the capture for one")
+			s.refresh()
+		}
+	})
 }
 
 // sendStats tells Stats the last interval's numbers (iab-rtc-bridge.ts liveStats).

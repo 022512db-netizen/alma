@@ -350,7 +350,8 @@ func (f *slFrame) Release() {
 // slPix420f is kCVPixelFormatType_420YpCbCr8BiPlanarFullRange.
 const slPix420f = 0x34323066
 
-// Blank says the picture is all black, sampled on a 64×36 grid: a still
+// Blank says the picture is all black, sampled on a 160×90 grid (a dark
+// terminal's sparse text still counts as lit): a still
 // headless Mac's capture handed frames that came out so, the phone black
 // until a zoom made a new capture (Discord: Been).
 func (f *slFrame) Blank() bool {
@@ -376,7 +377,7 @@ func (f *slFrame) Blank() bool {
 	if base == 0 {
 		return false
 	}
-	const gx, gy, dark = 64, 36, 20
+	const gx, gy, dark = 160, 90, 20
 	for j := range gy {
 		line := base + uintptr((2*j+1)*f.h/(2*gy))*row
 		for i := range gx {
