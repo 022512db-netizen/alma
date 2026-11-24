@@ -41,7 +41,6 @@ var (
 	bdISendBack = lucide(`<polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/>`)
 	bdITrash    = lucide(`<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>`)
 	bdIFolder   = lucide(`<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>`)
-	bdIMinus    = lucide(`<path d="M5 12h14"/>`)
 )
 
 type (
@@ -228,9 +227,9 @@ func (a *App) bdHeader(c *ui.Context, p *theme.Palette) {
 		a.bdSwitcher(c, p, sw)
 		if bd != nil && bd.Parallel > 0 {
 			z6Title(c, p, ui.Row(c.Key("bd-auto")).Shrink(0).Gap(4).AlignItems(ui.Center).Padding(0, 6.5).Height(20).Radius(10).
-				Background(p.Foreground.Alpha(.05)), i18n.T("board.autoRunTip", "Keeps {{count}} cards in progress", "count", bd.Parallel)).Children(func() {
+				Background(p.Foreground.Alpha(.05)), i18n.T("board.autoRunTip", "Starts the cards in To do by itself")).Children(func() {
 				ui.Icon(c, bdIPlay).Size(8, 8).TextColor(p.MutedForeground)
-				ui.Text(c, i18n.T("board.autoRunOn", "{{count}} at a time", "count", bd.Parallel)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
+				ui.Text(c, i18n.T("board.autoRunOn", "Auto-run")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
 			})
 		}
 		ui.Spacer(c).Grow(1)

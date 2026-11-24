@@ -86,7 +86,7 @@ func bdDialog(c *ui.Context, p *theme.Palette, key string, pres *presence, open 
 
 func (a *App) bdOpenNewBoard() {
 	st := &a.bd
-	st.form = bdForm{}
+	st.form = bdForm{parallel: bdDefaultParallel}
 	st.newBoard, st.settings = true, false
 }
 
@@ -186,7 +186,11 @@ func (a *App) bdBoardDialog(c *ui.Context, p *theme.Palette) {
 			a.bdPlaceField(c, p, "bd-place", &f.place, true)
 			a.bdAdvanced(c, p, "bd-adv", &f.adv, func() {
 				bdAgentChips(c, p, "bd-agent", &f.agent)
-				bdParallel(c, p, &f.parallel)
+				was := 0
+				if bd := st.board(); bd != nil && !creating {
+					was = bd.Parallel
+				}
+				bdParallel(c, p, &f.parallel, was)
 				ui.Row(c.Key("bd-follow")).FillWidth().Gap(9.75).AlignItems(ui.Center).Children(func() {
 					label := i18n.T("board.follow", "Personal agent follows")
 					ui.Text(c, label).Grow(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
@@ -220,26 +224,26 @@ func (a *App) bdBoardDialog(c *ui.Context, p *theme.Palette) {
 	})
 }
 
-// bdParallel is auto-run: how many cards the board keeps in progress,
-// Off for none.
-func bdParallel(c *ui.Context, p *theme.Palette, v *int) {
+// bdDefaultParallel is how many cards auto-run keeps in progress when it is
+// switched on: the server's DEFAULT_PARALLEL (electron/board/board.ts).
+const bdDefaultParallel = 5
+
+// bdParallel is auto-run, one switch: on keeps the board's own count (else
+// bdDefaultParallel) in progress, off is 0. The count itself is not shown.
+func bdParallel(c *ui.Context, p *theme.Palette, v *int, was int) {
 	ui.Row(c.Key("bd-parallel")).FillWidth().Gap(9.75).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, i18n.T("board.autoRun", "Auto-run")).Grow(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
-		ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(2).Children(func() {
-			g := ghostIcon{w: 24, radius: radiusMd, icon: 12, fg: p.MutedForeground, hoverFg: p.Foreground, disabled: *v <= 0}
-			if g.build(c.Key("minus"), p, bdIMinus, i18n.T("board.fewer", "Fewer")).Clicked() && *v > 0 {
-				*v--
+		label := i18n.T("board.autoRun", "Auto-run To do")
+		ui.Text(c, label).Grow(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
+		if cmpSwitch(c, p, label, *v > 0, false) {
+			switch {
+			case *v > 0:
+				*v = 0
+			case was > 0:
+				*v = was
+			default:
+				*v = bdDefaultParallel
 			}
-			s := i18n.T("board.autoRunOff", "Off")
-			if *v > 0 {
-				s = i18n.T("board.autoRunOn", "{{count}} at a time", "count", *v)
-			}
-			ui.Text(c, s).MinWidth(78).TextAlign(ui.Center).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).NoWrap()
-			g = ghostIcon{w: 24, radius: radiusMd, icon: 12, fg: p.MutedForeground, hoverFg: p.Foreground, disabled: *v >= 20}
-			if g.build(c.Key("plus"), p, bdIPlus, i18n.T("board.more", "More")).Clicked() && *v < 20 {
-				*v++
-			}
-		})
+		}
 	})
 }
 
