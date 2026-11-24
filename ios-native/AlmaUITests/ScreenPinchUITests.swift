@@ -117,6 +117,19 @@ final class ScreenPinchUITests: XCTestCase {
         pinchZooms(chooseWindow(["ALMA_DEV_SCREEN_VIDEO": "static"]), video: true)
     }
 
+    /// A still window's picture outlasts the drawable going blank, as it
+    /// does on a phone a couple of seconds after frames stop (Discord: Been).
+    func testStillVideoOutlastsBlankDrawable() {
+        let app = chooseWindow(["ALMA_DEV_SCREEN_VIDEO": "static", "ALMA_DEV_SCREEN_BLANK_DRAWABLE": "1"])
+        let stage = app.otherElements["screen.stage"]
+        XCTAssertTrue(stage.waitForExistence(timeout: 20), "no stage")
+        let live = app.staticTexts.containing(NSPredicate(format: "label CONTAINS ' · Live'")).firstMatch
+        XCTAssertTrue(live.waitForExistence(timeout: 10), "the video never showed")
+        sleep(5)
+        add(XCTAttachment(screenshot: XCUIScreen.main.screenshot()))
+        XCTAssertLessThan(blackShare(stage), 0.02, "the picture went black once frames stopped")
+    }
+
     func testPinchZoomsLiveWindowVideo() {
         pinchZooms(chooseWindow(["ALMA_DEV_SCREEN_VIDEO": "live"]), video: true)
     }

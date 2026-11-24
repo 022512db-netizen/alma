@@ -5,6 +5,7 @@
 
 import SwiftUI
 import UIKit
+import CoreImage
 import WebRTC
 
 // MARK: - Video surface
@@ -35,6 +36,7 @@ struct RTCVideoSurface: UIViewRepresentable {
         if let keeper {
             context.coordinator.track?.remove(keeper)
             keeper.forget()
+            (v as? StillVideoView)?.dropStill()
             track.add(keeper)
         }
         track.add(v)
@@ -79,8 +81,8 @@ final class StillVideoView: RTCMTLVideoView {
     let keeper = LastFrameKeeper()
     private var drawnSize: CGSize = .zero
 
-    override func layoutSubviews() {
-        super.layoutSubviews()
+    /// A resize resets the drawable: draw the last frame into it again.
+    private func relayout() {
         guard bounds.size != drawnSize else { return }
         let first = drawnSize == .zero
         let was = drawnSize
@@ -98,36 +100,119 @@ final class StillVideoView: RTCMTLVideoView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         Log.view.info("screen video view: \(window == nil ? "left the window" : "in a window") \(Self.text(bounds.size)) hidden=\(isHidden) alpha=\(alpha)")
-        heal?.invalidate()
-        heal = nil
-        active.map(NotificationCenter.default.removeObserver)
-        active = nil
+        watch?.invalidate()
+        watch = nil
         guard window != nil else { return }
-        redrawStill()
-        // The drawable can come back empty with no resize at all (the app
-        // back from the background, the GPU's memory reclaimed), and a
-        // still desktop sends no frame to fill it: the picture went black
-        // until zoomed (a resize draws it again) or the screen changed
-        // (Discord: Been, a headless Mac). While no frame comes, the last
-        // one is drawn again every couple of seconds.
-        heal = Timer.scheduledTimer(withTimeInterval: Self.healEvery, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, let age = self.keeper.age, age >= Self.healEvery else { return }
-                self.redrawStill()
+        if still.superview == nil {
+            still.contentMode = .scaleAspectFit
+            still.isUserInteractionEnabled = false
+            still.isHidden = true
+            addSubview(still)
+            keeper.onFrame = { [weak self] in
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.frameCame() } }
             }
         }
-        active = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.redrawStill() }
+        // The Metal drawable does not keep a picture that no new frame
+        // replaces: on a phone it went black a couple of seconds after the
+        // computer's screen stopped changing (a still Mac sends nothing),
+        // and drawing the last frame into it again did not bring it back;
+        // only a resize did (Discord: Been, a headless Mac). Once frames
+        // stop, the last one is laid over it as a plain image instead,
+        // which stays until the next frame is drawn.
+        watch = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.showStillIfQuiet() }
         }
     }
 
-    static let healEvery: TimeInterval = 2
-    private var heal: Timer?
-    private var active: NSObjectProtocol?
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        still.frame = bounds
+        relayout()
+    }
 
-    private func redrawStill() {
-        guard window != nil, bounds.width > 0, bounds.height > 0, let again = keeper.again() else { return }
-        renderFrame(again)
+    /// A frame quiet this long is a still screen: lay it over as an image.
+    static let quietAfter: CFTimeInterval = 1
+    private let still = UIImageView()
+    private var watch: Timer?
+    private var stillSerial: Int?
+    private var making: Int?
+
+    private func showStillIfQuiet() {
+        #if DEBUG
+        // ALMA_DEV_SCREEN_BLANK_DRAWABLE: the drawable goes blank once
+        // frames stop, as it does on a phone (the simulator keeps it).
+        if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_BLANK_DRAWABLE"] == "1",
+           let age = keeper.age, age >= Self.quietAfter * 1.5 {
+            for v in subviews where v !== still { v.isHidden = true }
+        }
+        #endif
+        guard window != nil, let (frame, serial, age) = keeper.latest(), age >= Self.quietAfter,
+              stillSerial != serial, making != serial else { return }
+        making = serial
+        Self.imageQueue.async { [weak self] in
+            let image = Self.image(frame)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, self.making == serial else { return }
+                    self.making = nil
+                    // A frame came while it was made: that one is drawn.
+                    guard let image, self.keeper.latest()?.serial == serial else { return }
+                    self.still.image = image
+                    self.still.isHidden = false
+                    self.stillSerial = serial
+                    Log.view.info("screen video: still \(Int(image.size.width))×\(Int(image.size.height)) laid over")
+                }
+            }
+        }
+    }
+
+    /// A new frame: the Metal view draws it, so the still goes (a moment
+    /// later, once the frame is on screen).
+    private func frameCame() {
+        making = nil
+        guard stillSerial != nil else { return }
+        stillSerial = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.stillSerial == nil else { return }
+                self.still.isHidden = true
+                self.still.image = nil
+            }
+        }
+    }
+
+    /// The track changed: the old still is no picture of the new one.
+    func dropStill() {
+        making = nil
+        stillSerial = nil
+        still.isHidden = true
+        still.image = nil
+    }
+
+    private static let imageQueue = DispatchQueue(label: "alma.screen.still", qos: .userInitiated)
+    nonisolated(unsafe) private static let ciContext = CIContext()
+
+    /// The frame as an image the size it is streamed at.
+    nonisolated static func image(_ frame: RTCVideoFrame) -> UIImage? {
+        guard let cv = frame.buffer as? RTCCVPixelBuffer else { return nil }
+        var ci = CIImage(cvPixelBuffer: cv.pixelBuffer)
+        let full = ci.extent
+        if cv.cropWidth > 0, cv.cropHeight > 0,
+           Int(full.width) != Int(cv.cropWidth) || Int(full.height) != Int(cv.cropHeight) {
+            // Core Image counts y from the bottom.
+            let r = CGRect(x: CGFloat(cv.cropX), y: full.height - CGFloat(cv.cropY) - CGFloat(cv.cropHeight),
+                           width: CGFloat(cv.cropWidth), height: CGFloat(cv.cropHeight))
+            ci = ci.cropped(to: r)
+        }
+        guard let cg = ciContext.createCGImage(ci, from: ci.extent) else { return nil }
+        let orientation: UIImage.Orientation
+        switch frame.rotation {
+        case ._90: orientation = .right
+        case ._180: orientation = .down
+        case ._270: orientation = .left
+        default: orientation = .up
+        }
+        return UIImage(cgImage: cg, scale: 1, orientation: orientation)
     }
 
     nonisolated static func text(_ s: CGSize) -> String {
@@ -151,6 +236,14 @@ nonisolated final class LastFrameKeeper: NSObject, RTCVideoRenderer, @unchecked 
 
     func setSize(_ size: CGSize) {}
 
+    /// Called on WebRTC's thread for every frame the track sends.
+    var onFrame: (@Sendable () -> Void)? {
+        get { lock.lock(); defer { lock.unlock() }; return frameHook }
+        set { lock.lock(); frameHook = newValue; lock.unlock() }
+    }
+    private var frameHook: (@Sendable () -> Void)?
+    private var serial = 0
+
     func renderFrame(_ frame: RTCVideoFrame?) {
         guard let frame else { return }
         let now = CACurrentMediaTime()
@@ -158,7 +251,10 @@ nonisolated final class LastFrameKeeper: NSObject, RTCVideoRenderer, @unchecked 
         let gap = lastAt > 0 ? now - lastAt : 0
         last = frame
         lastAt = now
+        serial += 1
+        let hook = frameHook
         lock.unlock()
+        hook?()
         if gap >= Self.stall {
             Log.view.info("screen video: frames again after \(String(format: "%.1f", gap))s still, \(frame.width)×\(frame.height)")
         }
@@ -175,6 +271,13 @@ nonisolated final class LastFrameKeeper: NSObject, RTCVideoRenderer, @unchecked 
         last = nil
         lastAt = 0
         lock.unlock()
+    }
+
+    /// The last frame the track sent, which one it was, and how long ago.
+    func latest() -> (frame: RTCVideoFrame, serial: Int, age: CFTimeInterval)? {
+        lock.lock(); defer { lock.unlock() }
+        guard let last, lastAt > 0 else { return nil }
+        return (last, serial, CACurrentMediaTime() - lastAt)
     }
 
     /// The last frame, newer than any drawn (nil before the first).
