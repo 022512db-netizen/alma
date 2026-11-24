@@ -151,17 +151,29 @@ struct ScreenMouseModeButton: View {
         }
         .buttonStyle(.plain)
         .floatingChrome(Circle(), when: floating)
+        // Long press: the gestures of the mode in use, any time.
+        .contextMenu {
+            Button {
+                withAnimation(Motion.snappy) { live.showMouseHint() }
+            } label: {
+                Label("Gestures", systemImage: "hand.draw")
+            }
+        }
         .accessibilityLabel("Mouse mode")
         .accessibilityValue(live.mouseMode ? "On" : "Off")
         .accessibilityHint("Move a pointer with your finger, like a trackpad, instead of tapping where you touch")
     }
 }
 
-/// The gestures, once, the first time mouse mode comes on.
+/// The gestures of the mode in use: once, the first time each mode is
+/// used, and again from a long press on the mode button (Discord: jym
+/// could not find how to drag a window in touch).
 struct ScreenMouseHint: View {
     let live: ScreenLiveModel
 
-    private static let rows: [(symbol: String, action: LocalizedStringKey, gesture: LocalizedStringKey)] = [
+    private typealias Row = (symbol: String, action: LocalizedStringKey, gesture: LocalizedStringKey)
+
+    private static let mouseRows: [Row] = [
         ("cursorarrow.motionlines", "Move", "Slide one finger"),
         ("cursorarrow.click", "Click", "Tap"),
         ("contextualmenu.and.cursorarrow", "Right-click", "Tap with two fingers"),
@@ -170,18 +182,27 @@ struct ScreenMouseHint: View {
         ("plus.magnifyingglass", "Zoom", "Pinch"),
     ]
 
+    private static let touchRows: [Row] = [
+        ("hand.tap", "Click", "Tap"),
+        ("hand.draw", "Drag, select", "Tap, then touch again and slide"),
+        ("contextualmenu.and.cursorarrow", "Right-click", "Hold, then lift"),
+        ("arrow.up.and.down", "Scroll", "Slide one finger"),
+        ("plus.magnifyingglass", "Zoom", "Pinch, then slide two fingers"),
+    ]
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "cursorarrow")
+                Image(systemName: live.mouseMode ? "cursorarrow" : "hand.point.up.left")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.accent)
                     .frame(width: 20, height: 20)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Mouse mode")
+                    Text(live.mouseMode ? "Mouse mode" : "Touch")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.Text.primary)
-                    Text("The screen is a trackpad: taps click at the pointer.")
+                    Text(live.mouseMode ? "The screen is a trackpad: taps click at the pointer."
+                                        : "Fingers act where they land. The hand button switches to a mouse.")
                         .font(.footnote)
                         .foregroundStyle(Theme.Text.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -202,7 +223,7 @@ struct ScreenMouseHint: View {
                 .accessibilityLabel("Dismiss")
             }
             Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 7) {
-                ForEach(Self.rows, id: \.symbol) { row in
+                ForEach(live.mouseMode ? Self.mouseRows : Self.touchRows, id: \.symbol) { row in
                     GridRow {
                         Image(systemName: row.symbol)
                             .font(.footnote.weight(.medium))

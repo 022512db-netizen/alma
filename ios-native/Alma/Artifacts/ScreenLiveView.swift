@@ -55,6 +55,7 @@ struct ScreenLiveView: View {
             }
             .animation(Motion.snappy, value: live.locked)
             .animation(Motion.snappy, value: live.mouseHintShown)
+            .onChange(of: live.hasPicture, initial: true) { _, has in if has { live.offerHint() } }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if live.bound { ScreenKeyboardBar(live: live) }

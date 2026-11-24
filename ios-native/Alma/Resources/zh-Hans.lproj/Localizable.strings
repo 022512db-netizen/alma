@@ -1164,3 +1164,12 @@
 "Last Hour" = "最近 1 小时";
 "Everything" = "全部";
 "Share as File" = "以文件分享";
+
+/* The remote screen's gestures card in touch mode (ScreenPointer.swift). */
+"Touch" = "触控";
+"Gestures" = "手势";
+"Drag, select" = "拖动、选择";
+"Tap, then touch again and slide" = "轻点一下，再按下并滑动";
+"Hold, then lift" = "按住后松开";
+"Pinch, then slide two fingers" = "双指捏合，再双指滑动";
+"Fingers act where they land. The hand button switches to a mouse." = "手指点在哪里就操作哪里。点手形按钮可切换为鼠标。";

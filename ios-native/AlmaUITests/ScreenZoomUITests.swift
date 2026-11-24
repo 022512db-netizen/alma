@@ -66,12 +66,32 @@ final class ScreenZoomUITests: XCTestCase {
         pinch(app, 2.5, "zooming in sideways again")
         tap(app, "Control", "opening the target picker zoomed in sideways")
         let done = app.buttons["Done"].firstMatch
-        if done.waitForExistence(timeout: 5) { done.tap(); sleep(2) }
+        XCTAssertTrue(done.waitForExistence(timeout: 5), "Control did not open zoomed in sideways")
+        done.tap(); sleep(2)
         alive(app, "closing the picker zoomed in sideways")
         tap(app, "Show keys", "showing the keys zoomed in sideways")
         pinch(app, 2, "zooming with the keys up sideways")
         tap(app, "Turn upright", "turning upright zoomed in")
         pinch(app, 2.5, "zooming in upright after the turn")
+    }
+
+    /// Zoomed in, the top bar's Control still opens its picker, upright and
+    /// sideways, and again after the picker closed (Discord: jym, "控制台还是
+    /// 点不开" — full screen only).
+    func testControlOpensZoomed() {
+        let app = launch()
+        for sideways in [false, true] {
+            let how = sideways ? "sideways" : "upright"
+            if sideways { tap(app, "Turn sideways", "turning sideways") }
+            pinch(app, 2.5, "zooming in \(how)")
+            for round in 0..<2 {
+                tap(app, "Control", "opening Control zoomed in \(how) (round \(round))")
+                let done = app.buttons["Done"].firstMatch
+                XCTAssertTrue(done.waitForExistence(timeout: 5), "Control did not open zoomed in \(how) (round \(round))")
+                done.tap(); sleep(2)
+                XCTAssertFalse(app.navigationBars["Control"].exists, "the picker stayed up (\(how), round \(round))")
+            }
+        }
     }
 
     func testPinchWithPhoneSideways() {

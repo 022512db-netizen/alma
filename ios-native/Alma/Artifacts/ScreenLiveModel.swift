@@ -247,6 +247,7 @@ final class ScreenLiveModel: Identifiable {
     static let naturalScrollKey = "screen.naturalScroll"
     static var naturalScroll: Bool { UserDefaults.standard.object(forKey: naturalScrollKey) as? Bool ?? true }
     private static let mouseHintKey = "screen.mouseHintSeen"
+    private static let touchHintKey = "screen.touchHintSeen"
 
     /// Fingers move a pointer rather than touching where they land. Kept
     /// across launches; touch is the default.
@@ -259,10 +260,11 @@ final class ScreenLiveModel: Identifiable {
             sendMouseMode()
             if mouseMode {
                 centerCursor()
-                if !UserDefaults.standard.bool(forKey: Self.mouseHintKey) { showMouseHint() }
+                if !UserDefaults.standard.bool(forKey: Self.mouseHintKey) { showMouseHint() } else { dismissMouseHint() }
             } else {
                 dismissMouseHint()
                 scrollInfo = nil
+                offerHint()
             }
         }
     }
@@ -1340,8 +1342,20 @@ final class ScreenLiveModel: Identifiable {
         cursor = CGPoint(x: displaySize.width / 2, y: displaySize.height / 2)
     }
 
+    /// The first picture in a mode never used before: its gestures, once.
+    func offerHint() {
+        #if DEBUG
+        // A test that chose the mode reads the page without a card over it.
+        if !DevFlags.screenMouse.isEmpty { return }
+        #endif
+        guard !mouseHintShown,
+              !UserDefaults.standard.bool(forKey: mouseMode ? Self.mouseHintKey : Self.touchHintKey) else { return }
+        showMouseHint()
+    }
+
+    /// The gestures of the mode in use (`ScreenMouseHint`), for a while.
     func showMouseHint() {
-        UserDefaults.standard.set(true, forKey: Self.mouseHintKey)
+        UserDefaults.standard.set(true, forKey: mouseMode ? Self.mouseHintKey : Self.touchHintKey)
         mouseHintShown = true
         mouseHintTask?.cancel()
         #if DEBUG

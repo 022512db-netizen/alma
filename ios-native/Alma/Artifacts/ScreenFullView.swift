@@ -158,6 +158,7 @@ struct ScreenFullView: View {
         }
         .animation(Motion.snappy, value: live.locked)
         .animation(Motion.snappy, value: live.mouseHintShown)
+        .onChange(of: live.hasPicture, initial: true) { _, has in if has { live.offerHint() } }
         .safeAreaInset(edge: .top, spacing: 0) {
             topBar
                 .modifier(ScreenLaptopReach(progress: progress, reach: reach))
