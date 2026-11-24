@@ -77,7 +77,8 @@ var RunPeople = runPeople
 // {memoryExtracted, memoryExtractedAt, createdMemories?, deletedMemories?},
 // written even when the extraction skipped.
 func (s *Service) AfterTurn(ctx context.Context, in TurnMemory) (*jsonx.Object, error) {
-	created, deleted, err := s.summarizeAndStore(ctx, in)
+	// The extraction's model calls name the turn's chat as x-session-id.
+	created, deleted, err := s.summarizeAndStore(toolgen.WithSession(ctx, in.ThreadID), in)
 	if err != nil {
 		return nil, err
 	}

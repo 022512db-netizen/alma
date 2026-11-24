@@ -465,7 +465,8 @@ func (s *Service) evaluateGoal(ctx context.Context, db *sql.DB, threadID string)
 			return
 		}
 		if lm != nil {
-			out, err := ai.GenerateText(ctx, ai.GenerateTextOptions{
+			// The check names the goal's chat as x-session-id (Magpie groups by it).
+			out, err := ai.GenerateText(toolgen.WithSession(ctx, threadID), ai.GenerateTextOptions{
 				Model:         lm,
 				PromptOptions: ai.PromptOptions{Prompt: &prompt},
 				Internal:      g.Gen.Internal,

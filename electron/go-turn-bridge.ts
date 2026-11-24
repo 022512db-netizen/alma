@@ -81,6 +81,7 @@ import type { ThinkingLedgerEntries } from './thinkingBinding';
 import { compactionArchiveEnabled, compactionArchiveRoot } from './compaction-archive';
 import { sendsNativeToolResultImages } from './context-compactor';
 import { generationId, isGoGid } from './generation-registry';
+import { runInLlmSession } from './llm-session';
 
 /** What the bridge needs from APIServer (server.ts implements it with closures over its private methods). */
 export interface GoTurnHost {
@@ -1534,6 +1535,13 @@ export class GoTurnBridge {
                 ),
             },
         };
+    }
+
+    /** The chat a bridge call works for: its threadId, else its turn's. */
+    sessionOf(body: unknown): string | undefined {
+        if (!isRecord(body)) return undefined;
+        if (typeof body.threadId === 'string' && body.threadId) return body.threadId;
+        return typeof body.turnId === 'string' ? this.turns.get(body.turnId)?.turn.threadId : undefined;
     }
 
     async tool(body: unknown): Promise<BridgeResponse> {
@@ -3318,7 +3326,9 @@ export function registerGoTurnBridgeRoutes(app: RouteApp, bridge: GoTurnBridge, 
         app.post(path, async (req: any, res: any) => {
             if (!authorized(req)) return res.status(403).end();
             try {
-                const out = await run(req.body);
+                // The call's side model calls (tool-model analyses, vision,
+                // tool search) name the turn's chat as x-session-id.
+                const out = await runInLlmSession(bridge.sessionOf(req.body), () => run(req.body));
                 res.status(out.status).json(out.body);
             } catch (error) {
                 console.error(`[GoTurn] ${path} failed:`, error);

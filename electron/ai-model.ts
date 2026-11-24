@@ -23,7 +23,7 @@ import { getAihubmixModelMetadata } from './aihubmix-model-catalog';
 import { createDeepSeekLanguageModel, supportsDeepSeekResponsesApi } from './deepseek-language-model';
 import { withUniversalMultimodalInput } from './multimodal-input';
 import { withStreamingFallback } from './streaming-fallback';
-import { withUsageTracking, type UsagePurpose } from './usage-tracking';
+import { withLlmSession, withUsageTracking, type UsagePurpose } from './usage-tracking';
 import { wrapFetchWithStreamUsageFallback } from './streamUsageOption';
 import { wrapFetchWithGoogleThinkingLevelFallback } from './reasoning-provider-options';
 
@@ -340,7 +340,7 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
  * and background/tool-model tasks, crosses the same multimodal boundary.
  */
 export async function getAIModel(provider: Provider, modelId: string, options?: { sessionId?: string }) {
-    return withStreamingFallback(withUniversalMultimodalInput(await getRawAIModel(provider, modelId, options)));
+    return withLlmSession(withStreamingFallback(withUniversalMultimodalInput(await getRawAIModel(provider, modelId, options))));
 }
 
 /**
@@ -488,7 +488,7 @@ export async function getAIModelByProviderId(providerId: string, modelId: string
             return null;
         }
         const model = await getAIModelForPluginProvider(providerId, modelId);
-        return applyUsageTracking(withStreamingFallback(withUniversalMultimodalInput(model)), providerId, modelId, options?.usage);
+        return applyUsageTracking(withLlmSession(withStreamingFallback(withUniversalMultimodalInput(model))), providerId, modelId, options?.usage);
     } else {
         // Database provider
         const { databaseService } = await import('./database-sqlite');

@@ -377,7 +377,7 @@ import { deriveThreadTitleFallback } from './thread-title';
 import { sniffImageMediaType, sniffImageMediaTypeFromBase64 } from './image-utils';
 import { getProviderTypeById, getAIModelByProviderId, getUnifiedProvider } from './ai-model';
 import { withUsageTracking } from './usage-tracking';
-import { runInLlmSession } from './llm-session';
+import { goCallSession, runInLlmSession } from './llm-session';
 import { applyGatewayModelHints } from './gateway-model-hints';
 import { startGatewayLimitsRefresh } from './gateway-limits-refresh';
 import { withInferredReasoningLevels } from './reasoning-levels';
@@ -5494,6 +5494,13 @@ export class APIServer {
         this.app.use((req, _res, next) => {
             if (req.body === undefined && !rawBody(req)) req.body = {};
             next();
+        });
+        // A Go call Node serves for a chat (its body names the threadId) runs in
+        // that chat's llm-session, so the model calls it makes on the side carry
+        // x-session-id; without it Magpie filed each under an anonymous session.
+        this.app.use((req, _res, next) => {
+            if (!req.path.startsWith('/__alma_go/')) return next();
+            return runInLlmSession(goCallSession(req.body), () => next());
         });
         // Serve persisted gallery binaries with timing logs
         fs.mkdirSync(this.galleryCacheDir, { recursive: true });

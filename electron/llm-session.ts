@@ -29,3 +29,17 @@ export function withSessionHeader<H extends Record<string, string | undefined>>(
     if (headers && Object.keys(headers).some(k => k.toLowerCase() === SESSION_ID_HEADER && headers[k])) return headers;
     return { ...(headers ?? {}), [SESSION_ID_HEADER]: sessionId } as unknown as H;
 }
+
+/**
+ * The chat a Go→Node bridge call works for, read from its body: threadId, or
+ * the parentThreadId / nested req.threadId some calls carry instead.
+ */
+export function goCallSession(body: unknown): string | undefined {
+    if (!body || typeof body !== 'object') return undefined;
+    const b = body as Record<string, unknown>;
+    const req = b.req && typeof b.req === 'object' ? (b.req as Record<string, unknown>) : undefined;
+    for (const v of [b.threadId, b.parentThreadId, req?.threadId, req?.parentThreadId]) {
+        if (typeof v === 'string' && v) return v;
+    }
+    return undefined;
+}

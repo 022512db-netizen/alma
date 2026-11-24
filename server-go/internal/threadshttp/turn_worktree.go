@@ -253,15 +253,16 @@ func (s *Service) ServeWorktree(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Printf("[AutoWorktree] Created worktree for thread %s: %s (branch: %s)", threadID, aw.Path, aw.Branch)
 	if text != "" {
-		go s.renameAutoWorktree(db, model, aw, text)
+		go s.renameAutoWorktree(db, model, aw, text, threadID)
 	}
 	o.Set("workspacePath", aw.Path)
 	answer()
 }
 
 // renameAutoWorktree is prepareTurn's background branch rename.
-func (s *Service) renameAutoWorktree(db *sql.DB, m branchToolModel, aw *AutoWorktree, text string) {
-	ctx := context.Background()
+func (s *Service) renameAutoWorktree(db *sql.DB, m branchToolModel, aw *AutoWorktree, text, threadID string) {
+	// The branch name's model call names the chat as x-session-id.
+	ctx := toolgen.WithSession(context.Background(), threadID)
 	branch := s.generateBranchName(ctx, m, text)
 	if branch == "" || branch == aw.Branch {
 		return

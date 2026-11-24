@@ -127,3 +127,18 @@ export function withUsageTracking<T>(model: T, options: UsageTrackingOptions): T
     };
     return wrapLanguageModel({ model: model as unknown as LanguageModelV4, middleware }) as unknown as T;
 }
+
+/**
+ * A model whose every call names the current llm-session's chat as
+ * x-session-id (no usage row): for models handed out without usage tracking
+ * (main chat, subagents, direct getAIModel callers), so a side call made
+ * inside a turn's session is never anonymous to a session-grouping gateway.
+ */
+export function withLlmSession<T>(model: T): T {
+    if (!model || typeof model !== 'object') return model;
+    const { specificationVersion } = model as { specificationVersion?: string };
+    if (specificationVersion !== 'v3' && specificationVersion !== 'v4') return model;
+    const transformParams = makeTransformParams({} as UsageTrackingOptions);
+    const middleware = { specificationVersion, transformParams } as never;
+    return wrapLanguageModel({ model: model as never, middleware }) as unknown as T;
+}

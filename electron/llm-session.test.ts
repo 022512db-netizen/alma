@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { currentLlmSession, runInLlmSession, withSessionHeader } from './llm-session';
+import { currentLlmSession, goCallSession, runInLlmSession, withSessionHeader } from './llm-session';
 
 describe('llm-session', () => {
     it('carries the chat through async work', async () => {
@@ -18,5 +18,13 @@ describe('llm-session', () => {
         expect(withSessionHeader(own, 't1')).toBe(own);
         const none = { a: '1' };
         expect(withSessionHeader(none, undefined)).toBe(none);
+    });
+
+    it("reads a Go bridge call's chat from its body", () => {
+        expect(goCallSession({ threadId: 't1' })).toBe('t1');
+        expect(goCallSession({ parentThreadId: 'p1' })).toBe('p1');
+        expect(goCallSession({ op: 'call', req: { threadId: 'r1' } })).toBe('r1');
+        expect(goCallSession({ threadId: '' })).toBeUndefined();
+        expect(goCallSession(null)).toBeUndefined();
     });
 });

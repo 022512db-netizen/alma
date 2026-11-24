@@ -12,7 +12,7 @@ vi.mock('./database-sqlite', () => ({
 
 import { generateText, streamText } from 'ai';
 import { MockLanguageModelV3 } from 'ai/test';
-import { flattenProviderUsage, withUsageTracking } from './usage-tracking';
+import { flattenProviderUsage, withLlmSession, withUsageTracking } from './usage-tracking';
 import { runInLlmSession } from './llm-session';
 
 const usage = {
@@ -106,5 +106,25 @@ describe('withUsageTracking', () => {
         expect(seen[0]?.['x-session-id']).toBe('thread-9');
         expect(seen[1]?.['x-session-id']).toBe('own');
         expect(seen[2]?.['x-session-id']).toBeUndefined();
+    });
+
+    // Models handed out without usage tracking (main chat, subagents, direct
+    // getAIModel callers) still name the session's chat, and record nothing.
+    it('withLlmSession names the chat without writing a usage row', async () => {
+        const before = saved.length;
+        const seen: Array<Record<string, string | undefined> | undefined> = [];
+        const model = withLlmSession(
+            new MockLanguageModelV3({
+                doGenerate: async opts => {
+                    seen.push(opts.headers);
+                    return { content: [{ type: 'text', text: 'hi' }], finishReason: { unified: 'stop', raw: 'stop' }, usage, warnings: [] };
+                },
+            })
+        );
+        await runInLlmSession('thread-7', () => generateText({ model, prompt: 'x' }));
+        await generateText({ model, prompt: 'x' });
+        expect(seen[0]?.['x-session-id']).toBe('thread-7');
+        expect(seen[1]?.['x-session-id']).toBeUndefined();
+        expect(saved.length).toBe(before);
     });
 });
