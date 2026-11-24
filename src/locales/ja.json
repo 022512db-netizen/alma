@@ -2248,7 +2248,8 @@
                 "title": "自動スキル抽出",
                 "description": "長い会話から再利用可能なスキルを自動的に抽出",
                 "minToolCalls": "最小ツール呼び出し回数",
-                "minToolCallsHint": "ツール呼び出しがこの数未満の会話はスキップされます"
+                "minToolCallsHint": "ツール呼び出しがこの数未満の会話はスキップされます",
+                "autoSave": "抽出したスキルを自動で保存"
             }
         },
         "cron": {

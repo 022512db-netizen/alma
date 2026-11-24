@@ -2359,7 +2359,8 @@
                 "title": "Auto Skill Extraction",
                 "description": "Automatically extract reusable skills from long conversations",
                 "minToolCalls": "Minimum tool calls to trigger",
-                "minToolCallsHint": "Conversations with fewer tool calls will be skipped"
+                "minToolCallsHint": "Conversations with fewer tool calls will be skipped",
+                "autoSave": "Save extracted skills automatically"
             }
         },
         "cron": {
