@@ -212,8 +212,18 @@ struct ScreenFullView: View {
         }
         .onDisappear {
             live.release()
-            // Fallback for a dismissal that did not come through close().
+            // Fallback for a dismissal that did not come through close():
+            // pinned sideways by the rotate button, the chat beneath must
+            // turn upright too, or it stays on its side under a phone whose
+            // rotation lock keeps it from turning back (Discord: jym).
+            // close() asks before the cover goes, and that ask can be lost
+            // to the dismissal: ask again once it is gone, whenever the
+            // window is still sideways while the phone is not held so.
+            let pinned = OrientationLock.mask == .landscape
             OrientationLock.allow(OrientationLock.base)
+            if pinned || (OrientationLock.isSideways && !UIDevice.current.orientation.isLandscape) {
+                OrientationLock.request(.portrait)
+            }
         }
     }
 
