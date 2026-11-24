@@ -286,7 +286,7 @@ func (a *App) hdcSubagentDialog(c *ui.Context, p *theme.Palette, s *hdcState, ps
 					}
 					ui.Text(c, msg).FontSize(12.5).TextColor(p.MutedForeground).TextAlign(ui.Start)
 					if t.Result != "" {
-						a.hdcAssistant(c, p, ps, "", t.Result)
+						a.hdcAssistant(c, p, ps, "", t.Result, false)
 					}
 				})
 			case "failed":

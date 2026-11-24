@@ -98,6 +98,14 @@ func (a *App) hdcMarkdown(p *theme.Palette) *hdcMd {
 	// origin b1cc02bd: an agent's reply was written for a terminal, where
 	// every newline is a new line (Response hardBreaks).
 	m.reply.HardBreaks = true
+	// An agent's reply lands whole, not token by token: one that arrives
+	// while the pane is open flows in a word at a time, as Alma's own
+	// replies do, over a catch-up long enough to read as writing.
+	if r := m.reply.Reveal; r != nil {
+		rv := *r
+		rv.CatchUp, rv.Observe = hdcRevealCatchUp, nil
+		m.reply.Reveal = &rv
+	}
 	derive(&m.note, body, 1.6, p.Foreground.Alpha(.9))
 	derive(&m.dialogRes, body, 1.6, p.Foreground)
 	ufg := p.Foreground
@@ -253,7 +261,7 @@ func (a *App) hdcItemView(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *he
 	case herdr.KindUser:
 		a.hdcUserBubble(c, p, ps, it)
 	case herdr.KindAssistant:
-		a.hdcAssistant(c, p, ps, it.ID, it.Text)
+		a.hdcAssistant(c, p, ps, it.ID, it.Text, hdcRevealing(ps, it.ID))
 	case herdr.KindThinking:
 		hdcThinking(c, p, ps, it)
 	case herdr.KindTool:
@@ -324,7 +332,21 @@ func (a *App) hdcUserBubble(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *
 }
 
 // hdcAssistant is a reply; id is its item's, for find to mark ("" for none).
-func (a *App) hdcAssistant(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id, text string) {
+// hdcRevealCatchUp is how long a reply that lands whole takes, mostly, to
+// flow in; hdcRevealFor is how long after it lands it is still built as
+// streaming, the reveal's start (the rest finishes by itself).
+const (
+	hdcRevealCatchUp = 700 * time.Millisecond
+	hdcRevealFor     = 1500 * time.Millisecond
+)
+
+// hdcRevealing tells a reply that arrived live, moments ago.
+func hdcRevealing(ps *hdcPaneSt, id string) bool {
+	at, ok := ps.arrivedAt[id]
+	return ok && time.Since(at) < hdcRevealFor
+}
+
+func (a *App) hdcAssistant(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id, text string, live bool) {
 	md := a.hdcMarkdown(p)
 	col := ui.Column(c.Key("reply")).FillWidth().MinWidth(0).Gap(6.5)
 	if id != "" { // hdc_cite.go: a selection's reply is the one under it
@@ -342,17 +364,26 @@ func (a *App) hdcAssistant(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id, t
 			end := a.findMD(&md.reply, id, "a") // hdc_find.go
 			// hdc_cite.go: a cite's jump marks its passage.
 			endCite := a.hdcCiteMarkMD(c, p, ps, &md.reply, id)
-			markdown.View(c, shown, &md.reply)
+			hdcReplyMD(c, shown, &md.reply, live)
 			endCite()
 			end()
 		} else {
-			markdown.View(c, shown, &md.reply)
+			hdcReplyMD(c, shown, &md.reply, live)
 		}
 		for _, src := range herdr.ImagePathsIn(text) {
 			a.hdcImage(c, p, ps, src, 260)
 		}
 		a.hdcFileCards(c, p, ps, text) // hdc_filecards.go
 	})
+}
+
+// hdcReplyMD builds a reply, flowing in when live.
+func hdcReplyMD(c *ui.Context, src string, o *markdown.Options, live bool) {
+	if live {
+		markdown.Stream(c, src, o)
+		return
+	}
+	markdown.View(c, src, o)
 }
 
 // hdcChevron is ChevronRight turning 90° when open, over 200ms ease-out.

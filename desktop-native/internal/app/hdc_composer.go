@@ -423,6 +423,8 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			card.Border(1, p.Foreground.Alpha(.4)).BorderStyle(ui.BorderDashed)
 		}
 		card.Children(func() {
+			// gl_composer_glow.go: the accent arc runs round the field while the agent works
+			glEdgeOverlay(c, p, 14, pane.AgentStatus == "working" && !dragging)
 			anchor := ui.Box(c.Key("slash-anchor")).Absolute().Top(0).Left(0).Size(0, 0).PassThrough()
 			a.hdcSlashPicker(c, p, d, anchor, matches, commandsOpen, pick)
 			if d.cite != nil {

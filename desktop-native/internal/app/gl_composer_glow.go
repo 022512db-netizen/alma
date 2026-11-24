@@ -43,3 +43,20 @@ func glComposerEdge(c *ui.Context, form ui.Element, p *theme.Palette, streaming 
 	turn := form.Loop(glComposerKey{}, glComposerTurn, ui.Linear)
 	form.Border(1, ui.Color{}).BorderConicGradient(ui.ConicGradient{Stops: glComposerStops(p), Angle: turn * 360})
 }
+
+// glEdgeOverlay is the same arc for a field whose edge is a shadow ring
+// (the herdr composer): an overlay of the field's shape, out of the
+// layout, so the arc costs the content no room. Build it as the field's
+// first child.
+func glEdgeOverlay(c *ui.Context, p *theme.Palette, radius float32, on bool) {
+	if !on {
+		return
+	}
+	o := ui.Box(c.Key("gl-edge")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(radius).PassThrough()
+	if c.Preferences().ReduceMotion {
+		o.Border(1, p.Primary.Alpha(.5))
+		return
+	}
+	turn := o.Loop(glComposerKey{}, glComposerTurn, ui.Linear)
+	o.Border(1, ui.Color{}).BorderConicGradient(ui.ConicGradient{Stops: glComposerStops(p), Angle: turn * 360})
+}
