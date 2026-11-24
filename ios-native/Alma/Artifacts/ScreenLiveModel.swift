@@ -335,10 +335,12 @@ final class ScreenLiveModel: Identifiable {
         return ok
     }
 
-    /// The phone turned sideways under a keyboard that came up by itself:
-    /// it goes away, as it would not have come up there.
+    /// The phone turned sideways under the keyboard: it goes away, whether
+    /// it came up by itself or by hand, since there it covers all but a
+    /// sliver of the picture (Discord: jym's video). Raised again by hand
+    /// sideways, it stays.
     func screenResized() {
-        guard keyboardShown, keyboardAuto, !Self.roomForKeyboard else { return }
+        guard keyboardShown, !Self.roomForKeyboard else { return }
         keyboardShown = false
     }
 
