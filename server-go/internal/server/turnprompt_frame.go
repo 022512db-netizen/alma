@@ -655,6 +655,8 @@ func (s *Server) turnAnalysesDone(id, threadID string, out *jsonx.Object) {
 		q.ThreadID = threadID
 		q.Memories, q.MemoriesWhy = mem, why
 		q.MemoryContext, q.MemoryContextOK = mc, mcOK // G7 step 4.2g
+		// 6c(b) group 2: the skills body's analysisSkillIds.
+		q.SkillsAnalysis = &turnprep.SkillsAnalysis{Asked: out.Has("skills"), Answer: out.Val("skills")}
 	})
 }
 

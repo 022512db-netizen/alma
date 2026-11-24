@@ -98,3 +98,27 @@ func (s *Service) BroadcastRefreshed() {
 	e.Set("broadcast", event("skills_refreshed", list))
 	s.effect(e)
 }
+
+// TurnSkills (G7 6c(b) group 2) is prepareTurn's
+// skillsManager.loadSkills(workspacePath || undefined) followed by
+// getAllSkills(): copies, in sortOrder.
+func (s *Service) TurnSkills(ctx context.Context, workspacePath string) ([]*jsonx.Object, error) {
+	db := s.db()
+	if db == nil {
+		return nil, errNoDB
+	}
+	ws := wsKey{}
+	if workspacePath != "" {
+		ws = wsKey{kind: 2, s: workspacePath}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := s.load(ctx, db, ws, false); err != nil {
+		return nil, err
+	}
+	var out []*jsonx.Object
+	for _, sk := range s.sorted() {
+		out = append(out, sk.Clone())
+	}
+	return out, nil
+}

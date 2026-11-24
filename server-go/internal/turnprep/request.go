@@ -107,6 +107,9 @@ type Request struct {
 	TurnID    string
 	SavedUser *SavedUserInputs
 	Workspace *WorkspaceInputs
+	// SkillsAnalysis is the turn_analyses skills answer (6c(b) group 2:
+	// the skills body's analysisSkillIds).
+	SkillsAnalysis *SkillsAnalysis
 
 	at time.Time
 }
@@ -136,6 +139,15 @@ func (r *Requests) Update(prepareID string, fn func(*Request)) {
 		r.m[prepareID] = q
 	}
 	fn(q)
+}
+
+// Peek runs fn on prepareID's build, when there is one, keeping it.
+func (r *Requests) Peek(prepareID string, fn func(*Request)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if q := r.m[prepareID]; q != nil {
+		fn(q)
+	}
 }
 
 // Take returns and forgets prepareID's build.

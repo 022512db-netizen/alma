@@ -18572,6 +18572,39 @@ the goldens are byte-identical in go, go-proxy and claim).
     - Next: group 2 (the skills body from Go's skills service), then
       group 3 (the turn_tools frame: plugin tools and MCP). (c) has not
       started.
+  - (b) group 2 done (Node 3b2b9e616; code `turnprep/skillsbody.go`,
+    `turnprep/presentation.go`, `server/turnbody.go` turnSkillsBody,
+    `server/skillsenv.go`, `skills/env.go`; kills
+    `ALMA_NODE_GEN_BODY_SKILLS=1` and `ALMA_NODE_GEN_SKILLS_ENV=1`,
+    OWNER and REGISTRY imply both).
+    - Skills body: a mirror of turn-skills.ts turnSkillsGoBody, compared
+      and adopted like group 1. The auto-select answer comes from Go's
+      turn_analyses skills answer (`Request.SkillsAnalysis`). Without a
+      skill tool model, the body is `analysisSkillIds: []`, as Node's
+      "No tool model configured" path gives. It is not built when auto
+      has empty typed text, or when the analysis fell back. herdr's offer
+      gate is borrowed from Node's enabledIds (logged as
+      `body borrows herdr's offer gate`).
+    - SkillsEnv in Go: resolveBundledSkillsDir candidates come from the
+      headless facts (ALMA_RESOURCES_PATH or script/../resources,
+      realpath(script) dir, ALMA_APP_PATH or cwd). The legacy bundled-copy
+      cleanup writes the `.bundled-skills-migrated` marker. In lazy mode
+      Go answers alone. Otherwise Go asks Node too and logs
+      `[GoSkills] env agrees` or `env mismatch`.
+    - Runs (wide set): go x3, kill, OWNER and claim all 100/100, and
+      go-proxy 99 plus 1 skip. Each had 0 DISAGREES, 0 VanishGuard and
+      0 mismatch. go1 to go3 and claim had 1014 to 1019 body agreements,
+      202 to 203 of them skills, and 0 body mismatches. Every mode had
+      1 env agreement and 0 env mismatches. Node goldens recorded twice
+      were identical and unchanged; gold 1 hit the TestCtWorkspaceWsG9b
+      file-watcher flood timeout, in Node mode, and gold 2 passed. Lazy
+      with ALMA_GO_TURN_BEGIN=1: green, 1 wake, and the only need left is
+      MCPState. vet (also -tags contract) and -race on turnprep, skills,
+      server, settings and threadshttp: clean.
+    - Sabotage: hideOtherSkills was inverted. 164 mismatches and the run
+      failed; reverted.
+    - Next: group 3 (the turn_tools frame: plugin tools and MCPState),
+      then the borrowed nowMs, activityRecorder and ephemeralContext.
   - (c) finalizeTurn, settle and the retry shell in Go.
   - (d) The native blocks (bash, ptc, task setup, remote), decided one by
     one: see the bash note in part 5.

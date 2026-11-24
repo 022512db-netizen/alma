@@ -251,6 +251,9 @@ type Server struct {
 
 	// nodeEnv is the environment Node was started with (G7 step 4.2b).
 	nodeEnv []string
+	// nodeScript is the Node child's entry script (6c(b) group 2: its
+	// __dirname).
+	nodeScript string
 
 	// early: G18d, Go serves without waiting for Node (ready.go).
 	early atomic.Bool
@@ -406,6 +409,7 @@ func New(cfg Config) *Server {
 		}
 	}
 	s.nodeEnv = append([]string(nil), cfg.Child.Env...) // G7 step 4.2b: Node's process.env
+	s.nodeScript = cfg.Child.Script
 	cfg.Child.Lazy = lazyOn() // G19: Node starts on demand
 	s.Child = nodechild.New(cfg.Child)
 	s.Proxy = proxy.New(s.Child.Addr, s.waitReady)
@@ -1064,7 +1068,7 @@ func New(cfg Config) *Server {
 	(&updatehost.Service{}).Register(r)
 	(&capturehost.Service{Node: s.Bridge.CaptureHost}).Register(r) // B98
 	(&iabstate.Service{Settings: s.Settings.Stored}).Register(r)   // B98
-	s.Skills = &skills.Service{DB: s.DB, Bridge: s.Bridge}
+	s.Skills = &skills.Service{DB: s.DB, Bridge: skillsEnvBridge{Bridge: s.Bridge, s: s}}
 	if s.SmallWS.Owned() {
 		s.Skills.Broadcast = s.SmallWS.SkillsEvent
 	}

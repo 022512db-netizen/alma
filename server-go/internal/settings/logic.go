@@ -194,3 +194,7 @@ func mergeForUpdate(existing, incoming *jsonx.Object) *jsonx.Object {
 	}
 	return merged
 }
+
+// IsImageOnlyModelName is isImageOnlyModelName (G7 6c(b): the skills
+// body's forceNoTools).
+func IsImageOnlyModelName(modelID string) bool { return isImageOnlyModelName(modelID) }

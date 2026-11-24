@@ -11,12 +11,14 @@ import (
 	"errors"
 	"log"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/settings"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
+	"github.com/yetone/alma/server-go/internal/toolmodel"
 	"github.com/yetone/alma/server-go/internal/turnprep"
 	"github.com/yetone/alma/server-go/internal/turnprompt"
 	"github.com/yetone/alma/server-go/internal/turnrefs"
@@ -95,6 +97,7 @@ func (s *Server) bodySections() map[string]bool {
 		"project": on(workspaces.TurnProjectEnv),
 		"refs":    on(turnrefs.Env),
 	}
+	m["skills"] = on("ALMA_GO_TURN_SKILLS_URL")
 	m["history"] = m["prompt"] || m["project"] || m["refs"] || on("ALMA_GO_TURN_SKILLS_URL") || on("ALMA_GO_TURN_GUIDE_URL") ||
 		on("ALMA_GO_TURN_CHANNEL_URL")
 	return m
@@ -149,6 +152,152 @@ func (s *Server) turnPromptBodies(threadID string, in *jsonx.Object) {
 			in.Set(k, b.Value)
 		}
 	}
+	// Group 2: the skills body.
+	sk := turnprep.Body{Absent: true}
+	if s.bodySections()["skills"] {
+		if !turnprep.BodySkillsInGo() {
+			sk = turnprep.Body{Why: "off (ALMA_NODE_GEN_BODY_SKILLS)"}
+		} else {
+			id, _ := in.Val("prepareId").(string)
+			sk = s.turnSkillsBody(ctx, db, threadID, id, e, bi, res, in.Val("skills"))
+		}
+	}
+	if o := turnprep.CompareBody(threadID, "skills", sk, in.Val("skills")); o.Agrees {
+		in.Set("skills", sk.Value)
+	}
+}
+
+// turnSkillsBody (group 2) is turnSkillsGoBody(turnSkillsRequest) from
+// Go's state. Node's offer gate (herdr's, Node's process state) is
+// borrowed from Node's body.
+func (s *Server) turnSkillsBody(ctx context.Context, db *sql.DB, threadID, prepareID string, e turnprep.EnteredSend, bi turnprep.BodyInputs,
+	res *threadshttp.TurnMessagesResult, node any) turnprep.Body {
+	switch {
+	case bi.Workspace == nil || bi.Workspace.Why != "":
+		return turnprep.Body{Why: "no workspace read"}
+	case res == nil:
+		return turnprep.Body{Why: "messages: " + bi.MessagesWhy}
+	case s.Settings == nil || s.Skills == nil || s.Workspaces == nil:
+		return turnprep.Body{Why: "no settings, skills or workspaces service"}
+	}
+	_, modelID, ok := turnprep.SplitModel(e.Model)
+	if !ok {
+		return turnprep.Body{Why: "not a database provider's model"}
+	}
+	in := turnprep.SkillsBodyInputs{ThreadID: threadID, HasThread: res.Thread != nil, ForceNoTools: settings.IsImageOnlyModelName(modelID)}
+	if bi.Workspace.Path != nil {
+		in.WorkspacePath = *bi.Workspace.Path
+	}
+	if t := res.Thread; t != nil {
+		v := t.Val("skillIds")
+		if r, ok := v.(jsonx.Raw); ok {
+			p, err := jsonx.Parse([]byte(r))
+			if err != nil {
+				return turnprep.Body{Why: "thread skillIds: bad JSON"}
+			}
+			v = p
+		}
+		in.ThreadSkillIDs = v
+		cron, err := threadshttp.IsCronThread(t)
+		if err != nil {
+			return turnprep.Body{Why: "cron check: the thread has no title"}
+		}
+		in.Cron = cron
+	}
+	st, err := s.Settings.Stored(ctx)
+	if err != nil {
+		return turnprep.Body{Why: "settings: " + err.Error()}
+	}
+	if st != nil {
+		if chat, ok := jsonx.AsObject(st.Val("chat")); ok {
+			in.DefaultSelection = chat.Val("defaultSkillSelection")
+			in.HideOthers = chat.Val("listUnpickedSkills") == false
+		}
+	}
+	_, list, err := s.Workspaces.SkillsBoundary(ctx, threadID)
+	if err != nil {
+		return turnprep.Body{Why: "skills boundary: " + err.Error()}
+	}
+	if in.Allow, ok = turnprep.AllowList(list); !ok {
+		return turnprep.Body{Why: "a non-ASCII skill in the project boundary"}
+	}
+	for i := len(res.Prompt) - 1; i >= 0; i-- {
+		if m := res.Prompt[i]; m.Val("role") == "user" {
+			in.RawUserText, in.Parts = uiMessageText(m), m.Val("parts")
+			break
+		}
+	}
+	if prepareID != "" {
+		s.prepReqs.Peek(prepareID, func(q *turnprep.Request) {
+			if q.SkillsAnalysis != nil {
+				a := *q.SkillsAnalysis
+				in.Analysis = &a
+			}
+		})
+	}
+	in.NoToolModel = noSkillToolModel(db)
+	all, err := s.Skills.TurnSkills(ctx, in.WorkspacePath)
+	if err != nil {
+		return turnprep.Body{Why: "skills: " + err.Error()}
+	}
+	nb, _ := jsonx.AsObject(node)
+	nodeOffered := map[string]bool{}
+	if nb != nil {
+		if l, ok := nb.Val("enabledIds").([]any); ok {
+			for _, v := range l {
+				if id, ok := v.(string); ok {
+					nodeOffered[id] = true
+				}
+			}
+		}
+	}
+	for _, sk := range all {
+		if sk.Val("enabled") != true {
+			continue
+		}
+		id, _ := sk.Val("id").(string)
+		name, _ := sk.Val("name").(string)
+		o := turnprep.OfferedSkill{ID: id, Name: name, Offered: true}
+		if strings.ToLower(name) == "herdr" {
+			if nb == nil {
+				return turnprep.Body{Why: "herdr's offer gate (Node's) with no Node body to borrow it from"}
+			}
+			o.Offered = nodeOffered[id]
+			log.Printf("[GoPrepare] thread %s: body borrows herdr's offer gate (%v)", threadID, o.Offered)
+		}
+		in.Enabled = append(in.Enabled, o)
+	}
+	return turnprep.SkillsBody(in)
+}
+
+// noSkillToolModel: getSkillToolModel's chat.skillModel is unset and
+// getEffectiveToolModel has no model (false when Go cannot tell).
+func noSkillToolModel(db *sql.DB) bool {
+	if v, err := toolmodel.Setting(db, "chat", "skillModel"); err != nil {
+		return false
+	} else if m, ok := v.(string); ok && m != "" {
+		return false
+	}
+	r, err := toolmodel.Resolve(db, false)
+	if err != nil || r == nil {
+		return false
+	}
+	return !jsonx.Truthy(r.Val("model"))
+}
+
+// uiMessageText is extractTextFromUIMessage: the text parts' text, joined
+// with newlines.
+func uiMessageText(m *jsonx.Object) string {
+	parts, _ := m.Val("parts").([]any)
+	var l []string
+	for _, p := range parts {
+		if o, ok := jsonx.AsObject(p); ok && o.Val("type") == "text" {
+			if t, ok := o.Val("text").(string); ok {
+				l = append(l, t)
+			}
+		}
+	}
+	return strings.Join(l, "\n")
 }
 
 // turnPromptFacts is the prompt body's crewCatalog and headless: the

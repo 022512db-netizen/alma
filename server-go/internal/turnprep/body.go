@@ -34,6 +34,11 @@ func BodyPromptInGo() bool {
 		os.Getenv("ALMA_NODE_GEN_REGISTRY") != "1"
 }
 
+// BodySkillsInGo: Go builds group 2's skills body (with group 1 on).
+func BodySkillsInGo() bool {
+	return BodyPromptInGo() && os.Getenv("ALMA_NODE_GEN_BODY_SKILLS") != "1"
+}
+
 // EnteredSend is what Go's entry knew of a send it took: the frame's model
 // string and effort. An entered send has no retry, source, ephemeral
 // fields, QuickChat context or message metadata (entryFallback).
