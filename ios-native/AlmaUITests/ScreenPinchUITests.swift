@@ -130,6 +130,53 @@ final class ScreenPinchUITests: XCTestCase {
         XCTAssertLessThan(blackShare(stage), 0.02, "the picture went black once frames stopped")
     }
 
+    /// A tap on a still screen whose drawable went blank shows what the
+    /// tap did at once, without a zoom: the frames it brings are drawn
+    /// over the dead drawable, not handed to it (Discord: Been).
+    func testTapResultShowsOverBlankDrawable() {
+        let app = chooseWindow(["ALMA_DEV_SCREEN_VIDEO": "static", "ALMA_DEV_SCREEN_BLANK_DRAWABLE": "1",
+                                "ALMA_DEV_SCREEN_TAP_RED": "1"])
+        let stage = app.otherElements["screen.stage"]
+        XCTAssertTrue(stage.waitForExistence(timeout: 20), "no stage")
+        let live = app.staticTexts.containing(NSPredicate(format: "label CONTAINS ' · Live'")).firstMatch
+        XCTAssertTrue(live.waitForExistence(timeout: 10), "the video never showed")
+        sleep(5)
+        XCTAssertLessThan(redShare(stage), 0.05, "red before the tap")
+        stage.tap()
+        usleep(700_000)
+        add(XCTAttachment(screenshot: XCUIScreen.main.screenshot()))
+        let red = redShare(stage)
+        XCTAssertGreaterThan(red, 0.5, "the tap's picture did not show (\(Int(red * 100))% red, \(Int(blackShare(stage) * 100))% black)")
+        sleep(3)
+        add(XCTAttachment(screenshot: XCUIScreen.main.screenshot()))
+        XCTAssertGreaterThan(redShare(stage), 0.5, "the tap's picture did not stay")
+    }
+
+    /// The share of the stage box that is red.
+    private func redShare(_ stage: XCUIElement) -> Double {
+        let shot = XCUIScreen.main.screenshot().image
+        guard let cg = shot.cgImage else { return 0 }
+        let k = CGFloat(cg.width) / shot.size.width
+        let r = stage.frame.insetBy(dx: 2, dy: 2)
+        let px = CGRect(x: r.minX * k, y: r.minY * k, width: r.width * k, height: r.height * k).integral
+        guard let crop = cg.cropping(to: px) else { return 0 }
+        let w = crop.width, h = crop.height
+        var data = [UInt8](repeating: 0, count: w * h * 4)
+        guard let ctx = CGContext(data: &data, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return 0 }
+        ctx.draw(crop, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var red = 0, total = 0
+        for y in stride(from: 0, to: h, by: 3) {
+            for x in stride(from: 0, to: w, by: 3) {
+                let i = (y * w + x) * 4
+                total += 1
+                if data[i] > 180, data[i + 1] < 80, data[i + 2] < 80 { red += 1 }
+            }
+        }
+        return Double(red) / Double(max(total, 1))
+    }
+
     func testPinchZoomsLiveWindowVideo() {
         pinchZooms(chooseWindow(["ALMA_DEV_SCREEN_VIDEO": "live"]), video: true)
     }

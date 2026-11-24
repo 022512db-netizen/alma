@@ -118,7 +118,7 @@ final class StillVideoView: RTCMTLVideoView {
         // and drawing the last frame into it again did not bring it back;
         // only a resize did (Discord: Been, a headless Mac). Once frames
         // stop, the last one is laid over it as a plain image instead,
-        // which stays until the next frame is drawn.
+        // which follows the frames until they keep coming (frameCame).
         watch = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.showStillIfQuiet() }
         }
@@ -155,6 +155,12 @@ final class StillVideoView: RTCMTLVideoView {
                 MainActor.assumeIsolated {
                     guard let self, self.making == serial else { return }
                     self.making = nil
+                    defer {
+                        if self.followAgain {
+                            self.followAgain = false
+                            self.followFrames()
+                        }
+                    }
                     // A frame came while it was made: that one is drawn.
                     guard let image, self.keeper.latest()?.serial == serial else { return }
                     self.still.image = image
@@ -166,17 +172,62 @@ final class StillVideoView: RTCMTLVideoView {
         }
     }
 
-    /// A new frame: the Metal view draws it, so the still goes (a moment
-    /// later, once the frame is on screen).
+    /// A new frame. While no still is up, the Metal view draws it. Once one
+    /// is up, the drawable behind it can be the one that went blank or
+    /// stale while frames stopped, and it drew nothing new until a resize:
+    /// the picture a tap made never showed until a zoom (Discord: Been). So
+    /// the still follows the frames instead, and hands the picture back to
+    /// the Metal view only once they keep coming (the screen is moving).
     private func frameCame() {
-        making = nil
-        guard stillSerial != nil else { return }
-        stillSerial = nil
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self, self.stillSerial == nil else { return }
-                self.still.isHidden = true
-                self.still.image = nil
+        let now = CACurrentMediaTime()
+        let gap = now - lastFrameAt
+        lastFrameAt = now
+        guard stillSerial != nil || !still.isHidden else {
+            making = nil
+            return
+        }
+        if flowStart == nil || gap > Self.flowGap { flowStart = now }
+        if let start = flowStart, now - start >= Self.handBackAfter {
+            Log.view.info("screen video: frames flowing again, the Metal view draws them")
+            dropStill()
+            return
+        }
+        followFrames()
+    }
+
+    /// Frames this close together are the screen moving...
+    static let flowGap: CFTimeInterval = 0.25
+    /// ...and moving this long gives the picture back to the Metal view.
+    static let handBackAfter: CFTimeInterval = 1.5
+    private var lastFrameAt: CFTimeInterval = 0
+    private var flowStart: CFTimeInterval?
+    private var followAgain = false
+
+    /// The still shows the latest frame, made one at a time (the newest
+    /// wins).
+    private func followFrames() {
+        guard let (frame, serial, _) = keeper.latest(), stillSerial != serial else { return }
+        if making != nil {
+            followAgain = true
+            return
+        }
+        making = serial
+        Self.imageQueue.async { [weak self] in
+            let image = Self.image(frame)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, self.making == serial else { return }
+                    self.making = nil
+                    if let image, self.stillSerial != nil || !self.still.isHidden {
+                        self.still.image = image
+                        self.still.isHidden = false
+                        self.stillSerial = serial
+                    }
+                    if self.followAgain {
+                        self.followAgain = false
+                        self.followFrames()
+                    }
+                }
             }
         }
     }
@@ -185,6 +236,8 @@ final class StillVideoView: RTCMTLVideoView {
     func dropStill() {
         making = nil
         stillSerial = nil
+        flowStart = nil
+        followAgain = false
         still.isHidden = true
         still.image = nil
     }

@@ -701,6 +701,9 @@ final class ScreenLiveModel: Identifiable {
     /// that size whatever the picture's own, as a stream sized before its
     /// window changed shape.
     @ObservationIgnored private var debugVideo: (source: RTCVideoSource, task: Task<Void, Never>?)?
+    /// Sends frames of a picture on the stand-in track (ALMA_DEV_SCREEN_TAP_RED).
+    @ObservationIgnored private var debugVideoSend: ((CVPixelBuffer, Int) -> Void)?
+    @ObservationIgnored private var debugVideoSize: CGSize = .zero
     private static let debugFactory = RTCPeerConnectionFactory()
 
     private func debugFeedVideo(_ image: UIImage) {
@@ -731,8 +734,36 @@ final class ScreenLiveModel: Identifiable {
             }
         }
         debugVideo = (source, task)
+        debugVideoSize = px
+        debugVideoSend = { [weak self] buffer, count in
+            guard let self else { return }
+            self.debugVideo?.task?.cancel()
+            self.debugVideo?.task = Task { @MainActor in
+                for _ in 0..<count where !Task.isCancelled {
+                    let frame = RTCVideoFrame(buffer: RTCCVPixelBuffer(pixelBuffer: buffer), rotation: ._0,
+                                              timeStampNs: Int64(CACurrentMediaTime() * 1_000_000_000))
+                    source.capturer(capturer, didCapture: frame)
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+            }
+        }
         videoTrack = track
         rtcState = "connected"
+    }
+
+    /// ALMA_DEV_SCREEN_TAP_RED=1: a tap turns the stand-in Mac's picture
+    /// red, sent as a few frames and then nothing, as a still Mac does
+    /// after a click.
+    private func debugTapped() {
+        guard ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_TAP_RED"] == "1", let send = debugVideoSend,
+              debugVideoSize.width >= 2 else { return }
+        let size = debugVideoSize
+        let red = UIGraphicsImageRenderer(size: size, format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }()).image { ctx in
+            UIColor.red.setFill()
+            ctx.fill(CGRect(origin: .zero, size: size))
+        }
+        guard let buffer = Self.debugPixelBuffer(red, size: size) else { return }
+        send(buffer, 4)
     }
 
     private static func debugPixelBuffer(_ image: UIImage, size: CGSize) -> CVPixelBuffer? {
@@ -758,6 +789,8 @@ final class ScreenLiveModel: Identifiable {
         ctx.draw(cg, in: CGRect(x: 0, y: size.height - h, width: w, height: h))
         return pb
     }
+    #else
+    private func debugTapped() {}
     #endif
 
     #if DEBUG
@@ -1287,6 +1320,7 @@ final class ScreenLiveModel: Identifiable {
         dropPendingMove()
         guard let (x, y) = fraction(p) else { return }
         send(["type": "pointer", "action": "click", "x": x, "y": y])
+        debugTapped()
     }
 
     func rightClick(at p: CGPoint) {
