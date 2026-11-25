@@ -21,7 +21,7 @@ import (
 // tools list, and the cron, heartbeat and personal reads of services Node
 // starts at boot (no job, the heartbeat off, no personal state), the team
 // status of a server neither hosting nor joined, herdr's info and setup (and
-// POST /api/herdr/close's offline answer) with no herdr on the machine, the speech model status and the reference
+// POST /api/herdr/close's offline answer, and POST /api/herdr/put's) with no herdr on the machine, the speech model status and the reference
 // search (skills, MCP servers, memories, the host's time zone and the
 // thread hits the message FTS tops up). Each answer must be Node's, byte for byte, once a route only
 // Node serves woke it. Run alone on a fresh lazy server the first
@@ -114,6 +114,17 @@ func TestCtG22IdleReads(t *testing.T) {
 	// G23: `alma herdr close` on that machine, the hub's offline answer.
 	closeBody := map[string]any{"pane": "g22-pane"}
 	closed := c.post("/api/herdr/close", closeBody)
+	// G23: `alma herdr put` there: its body check, then no such pane.
+	putBodies := []any{
+		map[string]any{"pane": " g22-pane ", "name": "sub/a 1.txt", "data": "aGk="},
+		map[string]any{"pane": "g22-pane", "name": "..", "data": ""},
+		map[string]any{"pane": "g22-pane", "name": "a.txt"},
+		map[string]any{},
+	}
+	var puts []*ctResp
+	for _, b := range putBodies {
+		puts = append(puts, c.post("/api/herdr/put", b))
+	}
 	agents := c.get("/api/agents")
 	if log := os.Getenv("ALMA_CT_SERVER_LOG"); fresh && log != "" {
 		g21NoNode(t, log, "idle reads")
@@ -127,6 +138,11 @@ func TestCtG22IdleReads(t *testing.T) {
 	}
 	if again := c.post("/api/herdr/close", closeBody); closed.Status != again.Status || string(closed.Body) != string(again.Body) {
 		t.Fatalf("herdr close: idle %d %s, Node's %d %s", closed.Status, closed.Body, again.Status, again.Body)
+	}
+	for i, b := range putBodies {
+		if again := c.post("/api/herdr/put", b); puts[i].Status != again.Status || string(puts[i].Body) != string(again.Body) {
+			t.Fatalf("herdr put %d: idle %d %s, Node's %d %s", i, puts[i].Status, puts[i].Body, again.Status, again.Body)
+		}
 	}
 	if !fresh {
 		return // /api/agents lists live tasks: an earlier test's may settle between the reads

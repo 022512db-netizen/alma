@@ -101,6 +101,7 @@ func (s *Service) Register(r *router.Registry) {
 	r.Handle(http.MethodPost, "/api/herdr/upload", Group, true, s.upload)
 	r.Handle(http.MethodGet, "/api/herdr/dirs", Group, false, s.listDirs)
 	r.Handle(http.MethodPost, "/api/herdr/dirs", Group, true, s.makeDir)
+	r.Handle(http.MethodPost, "/api/herdr/put", Group, true, s.put) // G23: no herdr, Node idle (g23put.go)
 	if s.RPC != nil {
 		r.Handle(http.MethodPost, "/api/herdr/rpc", Group, true, s.rpc)
 	}
