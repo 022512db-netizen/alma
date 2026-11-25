@@ -350,7 +350,7 @@ func (m *RemoteHosts) makeTunnel(link, label string) (*RemoteTunnel, error) {
 		cached *RemoteLan
 		loaded bool
 	)
-	return NewRemoteTunnel(RemoteTunnelDeps{
+	t := NewRemoteTunnel(RemoteTunnelDeps{
 		MakeClient: func(directURL string, timeout time.Duration, onState func(state, err string)) *RemoteClient {
 			return m.newClient(origin, code, directURL, timeout, onState)
 		},
@@ -385,7 +385,9 @@ func (m *RemoteHosts) makeTunnel(link, label string) (*RemoteTunnel, error) {
 		},
 		Log:    func(msg string) { m.writeLog("[herdr-remote " + label + "] " + msg) },
 		Routes: m.cfg.Routes,
-	}), nil
+	})
+	t.candKey = key
+	return t, nil
 }
 
 // newClient is one encrypted tunnel to the pairing's host. The relay goes
@@ -414,17 +416,30 @@ func (m *RemoteHosts) newClient(origin, code, directURL string, timeout time.Dur
 // candidates may take over the relay; a var so tests can shorten it.
 var lanLearn = 20 * time.Second
 
-// DirectURL is the LAN-direct tunnel socket (ws://host:port/__alma_e2e__)
-// of the pairing's host that answers from this network now, or "" when the
+// DirectURL is the direct tunnel socket (ws://host:port/__alma_e2e__) of
+// the pairing's host that answers from this network now, or "" when the
 // relay is the road. It is for the project handoff window, which dials the
-// same encrypted tunnel the sidebar's herdr host does (Discord: jym): the
-// candidates are the ones that tunnel remembered, and when there are none,
-// or none answers, they are learned over the relay in the background, so
-// the next window goes direct. Only LAN hosts count: a tailnet road can be
-// slower than the relay, and the window has no tunnel watching to switch
-// back.
+// same encrypted tunnel the sidebar's herdr host does, and takes the roads
+// that tunnel takes (Discord: jym): the LAN hosts, then the host's tailnet
+// addresses, as Settings → Network leaves them on. A tailnet road the
+// sidebar's tunnel found slower than the relay on this network is left out
+// while the relay is on; with the relay off, every direct road is tried on
+// any network. The candidates are the ones that tunnel remembered; when
+// there are none, or none answers, they are learned over the relay in the
+// background, so the next window goes direct.
 func (m *RemoteHosts) DirectURL(origin, code string) string {
-	if code == "" || !m.cfg.Network().Local {
+	if code == "" {
+		return ""
+	}
+	var r RemoteRoutes
+	if m.cfg.Routes != nil {
+		r = m.cfg.Routes()
+	}
+	if r.NoDirect() {
+		return ""
+	}
+	nw := m.cfg.Network()
+	if !nw.Local && !r.NoRelay {
 		return ""
 	}
 	key := RemoteCandidateKey(code)
@@ -432,10 +447,24 @@ func (m *RemoteHosts) DirectURL(origin, code string) string {
 	cands := RemoteParseLan(m.readLan()[key])
 	m.lanMu.Unlock()
 	if cands != nil {
-		if host := m.cfg.Probe(RemoteLan{Port: cands.Port, Hosts: cands.Hosts}, rmtLanProbe); host != "" {
-			m.writeLog("[handoff] direct via " + host + ":" + strconv.Itoa(cands.Port))
-			return RemoteLanURL(host, cands.Port)
+		probe := r.allow(*cands)
+		if !r.NoRelay && m.tailnetSlow(key, nw.Key) {
+			probe.Tailnet = nil
 		}
+		if len(probe.Hosts) > 0 || len(probe.Tailnet) > 0 {
+			if host := m.cfg.Probe(probe, rmtLanProbe); host != "" {
+				road := "LAN"
+				if rmtIsTailnet(*cands, host) {
+					road = "tailnet"
+				}
+				m.writeLog("[handoff] direct via " + road + " " + host + ":" + strconv.Itoa(cands.Port))
+				return RemoteLanURL(host, cands.Port)
+			}
+		}
+		m.writeLog("[handoff] relay (no direct address answers)")
+	}
+	if r.NoRelay {
+		return ""
 	}
 	m.learning.Add(1)
 	go func() {
@@ -443,6 +472,28 @@ func (m *RemoteHosts) DirectURL(origin, code string) string {
 		m.learnLan(origin, code, key)
 	}()
 	return ""
+}
+
+// tailnetSlow: a herdr tunnel to the pairing's host found its tailnet road
+// slower than the relay on this network a moment ago.
+func (m *RemoteHosts) tailnetSlow(candKey, netKey string) bool {
+	m.mu.Lock()
+	ts := make([]*RemoteTunnel, 0, len(m.tunnels))
+	for _, t := range m.tunnels {
+		if t.candKey == candKey {
+			ts = append(ts, t)
+		}
+	}
+	m.mu.Unlock()
+	for _, t := range ts {
+		t.mu.Lock()
+		at, ok := t.tailnetSlow[netKey]
+		t.mu.Unlock()
+		if ok && time.Since(at) < rmtTailnetSlowMemory {
+			return true
+		}
+	}
+	return false
 }
 
 // learnLan is GET /__alma_lan__ over the relay, kept where the herdr

@@ -172,8 +172,9 @@ func (a *App) hoOpen(link string, done func(err error)) {
 			fail(err)
 			return
 		}
-		// The host's LAN road, as the sidebar's herdr host takes it
-		// (Discord: jym): the relay only when it does not answer.
+		// The host's direct road (LAN, then tailnet), as the sidebar's
+		// herdr host takes it and Settings → Network leaves it on
+		// (Discord: jym): the relay only when none answers.
 		p.direct = hdmRemote().DirectURL(p.relayOrigin, p.code)
 		sum := strings.NewReplacer("-", "", "_", "").Replace(p.code)
 		rules, err := mygo.CompileContentRules("alma-handoff-"+sum[:12], hoRules(p))

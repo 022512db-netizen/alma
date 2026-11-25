@@ -296,6 +296,9 @@ type rmtDialing struct {
 // RemoteTunnel is one host's tunnel.
 type RemoteTunnel struct {
 	deps RemoteTunnelDeps
+	// candKey is RemoteCandidateKey of the pairing (RemoteHosts.DirectURL
+	// reads what this tunnel learned about its roads).
+	candKey string
 
 	mu            sync.Mutex
 	client        *RemoteClient
