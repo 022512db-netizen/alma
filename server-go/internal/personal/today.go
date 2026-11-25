@@ -155,7 +155,7 @@ func BuildToday(runs, approvals []*jsonx.Object, rg TodayRange) TodayResult {
 			setStr(o, "herdrPaneId", str(h, "paneId"))
 			setStr(o, "herdrWorkspaceId", str(h, "workspaceId"))
 		}
-		summary := str(r, "summary")
+		summary, title := str(r, "summary"), str(r, "title")
 		inbound, _ := jsonx.AsObject(r.Val("inbound"))
 		switch {
 		case status == "failed":
@@ -163,7 +163,7 @@ func BuildToday(runs, approvals []*jsonx.Object, rg TodayRange) TodayResult {
 			if e == "" {
 				e = summary
 			}
-			o.Set("summary", FirstLine(e, 200))
+			o.Set("summary", firstLineBut(e, title, 200))
 			res.Attention = append(res.Attention, o)
 		case status == "waiting":
 			if waitingOn[str(r, "id")] {
@@ -173,14 +173,14 @@ func BuildToday(runs, approvals []*jsonx.Object, rg TodayRange) TodayResult {
 			if s == "" {
 				s = str(r, "lastStep")
 			}
-			o.Set("summary", FirstLine(s, 200))
+			o.Set("summary", firstLineBut(s, title, 200))
 			res.Attention = append(res.Attention, o)
 		case status == "skipped", r.Val("stopped") == true, IsQuietRunReply(summary),
 			inbound != nil && str(inbound, "action") == "ignore":
-			o.Set("summary", FirstLine(summary, 200))
+			o.Set("summary", firstLineBut(summary, title, 200))
 			res.Quiet = append(res.Quiet, o)
 		default:
-			o.Set("summary", FirstLine(summary, 200))
+			o.Set("summary", firstLineBut(summary, title, 200))
 			res.Items = append(res.Items, o)
 		}
 	}
@@ -209,7 +209,11 @@ var (
 // FirstLine is a row's summary: the first line with words in it, its
 // markdown taken off (headings, quotes, bullets, emphasis, link targets),
 // clipped at the end — never in the middle — to max UTF-16 units.
-func FirstLine(text string, max int) string {
+func FirstLine(text string, max int) string { return firstLineBut(text, "", max) }
+
+// firstLineBut is FirstLine past a line that only repeats skip: a report
+// that opens with its routine's name as a heading says something after it.
+func firstLineBut(text, skip string, max int) string {
 	for _, line := range strings.Split(strings.ReplaceAll(text, "\r", ""), "\n") {
 		l := jsonx.TrimJS(line)
 		if l == "" || mdRule.MatchString(l) || mdTableSplit.MatchString(l) {
@@ -220,7 +224,7 @@ func FirstLine(text string, max int) string {
 		l = mdEmphasis.ReplaceAllString(l, "")
 		l = strings.Trim(jsonx.TrimJS(collapseJSSpace(l)), "|")
 		l = jsonx.TrimJS(l)
-		if l == "" {
+		if l == "" || (skip != "" && strings.EqualFold(l, skip)) {
 			continue
 		}
 		return Clip(l, max)

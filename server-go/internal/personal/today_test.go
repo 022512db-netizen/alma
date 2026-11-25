@@ -71,7 +71,7 @@ func TestBuildToday(t *testing.T) {
 	rg, _ := ParseTodayRange("", 1, &tz, now)
 	runs := objs(t, `[
 		{"id":"old","kind":"routine","title":"Yesterday","status":"done","startedAt":"2026-11-24T08:00:00.000Z","completedAt":"2026-11-24T08:01:00.000Z","summary":"old news"},
-		{"id":"brief","kind":"routine","title":"Morning brief","status":"done","startedAt":"2026-11-25T08:00:00.000Z","completedAt":"2026-11-25T08:02:00.000Z","summary":"## Brief\nThree PRs wait","reportMessageId":"m1"},
+		{"id":"brief","kind":"routine","title":"Morning brief","status":"done","startedAt":"2026-11-25T08:00:00.000Z","completedAt":"2026-11-25T08:02:00.000Z","summary":"## Morning brief\nThree PRs wait","reportMessageId":"m1"},
 		{"id":"hb","kind":"routine","title":"Heartbeat","status":"done","startedAt":"2026-11-25T09:00:00.000Z","completedAt":"2026-11-25T09:00:10.000Z","summary":"Nothing to report"},
 		{"id":"hb2","kind":"routine","title":"Heartbeat","status":"done","startedAt":"2026-11-25T09:30:00.000Z","completedAt":"2026-11-25T09:30:10.000Z","summary":"HEARTBEAT_OK"},
 		{"id":"skip","kind":"routine","title":"Budget","status":"skipped","startedAt":"2026-11-25T10:00:00.000Z","completedAt":"2026-11-25T10:00:00.000Z","summary":"over budget"},
@@ -105,7 +105,7 @@ func TestBuildToday(t *testing.T) {
 	if str(res.Attention[1], "summary") != "wrangler: 401" {
 		t.Fatalf("failed row %s", res.Attention[1])
 	}
-	if s := str(res.Items[1], "summary"); s != "Brief" {
+	if s := str(res.Items[1], "summary"); s != "Three PRs wait" { // the heading only repeats the title
 		t.Fatalf("brief summary %q", s)
 	}
 	if str(res.Items[0], "herdrPaneId") != "p1" {

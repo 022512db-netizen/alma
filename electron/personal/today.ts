@@ -98,13 +98,14 @@ const MD_TABLE_SPLIT = /^\|?[\s:|-]+\|?$/;
  * (headings, quotes, bullets, emphasis, link targets), clipped at the end —
  * never in the middle.
  */
-export function firstLine(text: string | undefined | null, max = 200): string {
+export function firstLine(text: string | undefined | null, max = 200, skip = ''): string {
     for (const line of (text ?? '').replace(/\r/g, '').split('\n')) {
         let l = line.trim();
         if (!l || MD_RULE.test(l) || MD_TABLE_SPLIT.test(l)) continue;
         l = l.replace(MD_LEAD, '').replace(MD_LINK, '$1').replace(MD_EMPHASIS, '');
         l = l.replace(/\s+/g, ' ').trim().replace(/^\|+|\|+$/g, '').trim();
-        if (l) return clip(l, max);
+        // A report that opens with its routine's name as a heading says something after it.
+        if (l && !(skip && l.toLowerCase() === skip.toLowerCase())) return clip(l, max);
     }
     return '';
 }
@@ -164,17 +165,17 @@ export function buildToday(runs: BackgroundRun[], approvals: Approval[], rg: Tod
             herdrWorkspaceId: r.herdr?.workspaceId,
         });
         if (r.status === 'failed') {
-            row.summary = firstLine(r.error || r.summary);
+            row.summary = firstLine(r.error || r.summary, 200, r.title);
             res.attention.push(row);
         } else if (r.status === 'waiting') {
             if (waitingOn.has(r.id)) continue; // its approval is the row
-            row.summary = firstLine(r.milestone || r.lastStep);
+            row.summary = firstLine(r.milestone || r.lastStep, 200, r.title);
             res.attention.push(row);
         } else if (r.status === 'skipped' || r.stopped || isQuietRunReply(r.summary) || r.inbound?.action === 'ignore') {
-            row.summary = firstLine(r.summary);
+            row.summary = firstLine(r.summary, 200, r.title);
             res.quiet.push(row);
         } else {
-            row.summary = firstLine(r.summary);
+            row.summary = firstLine(r.summary, 200, r.title);
             res.items.push(row);
         }
     }

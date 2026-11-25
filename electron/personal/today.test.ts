@@ -40,7 +40,8 @@ describe('personal today', () => {
         expect(res.attention.map(r => r.id)).toEqual(['approval:a1', 'fail']);
         expect(res.attention[0]).toMatchObject({ title: 'Pay invoice', summary: 'Pay $40', messageId: 'm9' });
         expect(res.attention[1].summary).toBe('wrangler: 401');
-        expect(res.items.map(r => [r.id, r.summary])).toEqual([['brief', 'Brief']]);
+        // its heading only repeats the title ('brief'): the line after it is the summary
+        expect(res.items.map(r => [r.id, r.summary])).toEqual([['brief', 'Three PRs']]);
         expect(res.quiet.map(r => r.id)).toEqual(['hb']);
         expect(res.running).toBe(1);
         const y = buildToday(runs, aps, parseTodayRange('2026-11-24', 1, 0, now)!);

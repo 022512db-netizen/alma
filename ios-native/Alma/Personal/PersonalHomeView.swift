@@ -177,6 +177,17 @@ struct PersonalHomeView: View {
             default: break
             }
             if let seed = ProcessInfo.processInfo.environment["ALMA_DEV_TODAY"] { today.devSeed(Self.devToday(seed)) }
+            // ALMA_DEV_TODAY_OPEN=<row id>: tap that row once the page has it.
+            if let id = ProcessInfo.processInfo.environment["ALMA_DEV_TODAY_OPEN"] {
+                for _ in 0..<100 {
+                    let rows = (today.page?.attention ?? []) + (today.page?.items ?? [])
+                    if let row = rows.first(where: { $0.id == id }) {
+                        try? await Task.sleep(for: .seconds(2))
+                        return openToday(row)
+                    }
+                    try? await Task.sleep(for: .milliseconds(200))
+                }
+            }
         }
         // ALMA_DEV_PERSONAL_FILL=N: N made-up exchanges in the conversation,
         // with no pairing, to look the header over with rows scrolling under it.
