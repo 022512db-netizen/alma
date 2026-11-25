@@ -935,8 +935,21 @@ struct ScreenStage: View {
     /// The room as it was before the keyboard came up: only its width, or
     /// a taller room, replaces it.
     @State private var steady: CGSize = .zero
+    /// Touch-mode taps still showing where they landed.
+    @State private var tapMarks: [ScreenTapMark] = []
 
     private var aspect: CGFloat { Self.aspect(of: live) }
+
+    /// Shows where a touch-mode tap landed; a pointer on the picture already says so.
+    private func mark(_ page: CGPoint, secondary: Bool = false) {
+        guard !live.mouseMode else { return }
+        let m = ScreenTapMark(page: page, secondary: secondary)
+        tapMarks.append(m)
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(ScreenTapMark.life + 0.05))
+            tapMarks.removeAll { $0.id == m.id }
+        }
+    }
 
     /// The desktop's shape (width over height).
     @MainActor static func aspect(of live: ScreenLiveModel) -> CGFloat {
@@ -983,12 +996,15 @@ struct ScreenStage: View {
                         switch event {
                         case .tap(let p):
                             Haptics.impact(.light)
+                            mark(p)
                             live.click(at: p)
                         case .longPress(let p):
                             // The hold already buzzed as it armed.
+                            mark(p, secondary: true)
                             live.rightClick(at: p)
                         case .secondaryTap(let p):
                             Haptics.impact(.medium)
+                            mark(p, secondary: true)
                             live.rightClick(at: p)
                         case .scroll(let at, let by):
                             live.scroll(at: at, by: by)
@@ -1009,6 +1025,10 @@ struct ScreenStage: View {
                     .frame(width: viewport.width, height: viewport.height)
                     if live.mouseMode, live.phoneDrawsPointer {
                         ScreenCursor(live: live, fit: fit, zoom: zoom)
+                    }
+                    if !tapMarks.isEmpty, live.displaySize.width > 0 {
+                        ScreenTapMarks(marks: tapMarks, k: fit.width / live.displaySize.width * zoom.scale, offset: zoom.offset)
+                            .frame(width: viewport.width, height: viewport.height)
                     }
                     if live.mouseMode, live.bound, fit.width > 0 {
                         // The part of the box above the keyboard, its right edge.
