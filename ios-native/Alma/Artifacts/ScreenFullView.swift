@@ -1,9 +1,10 @@
 // The Mac's screen filling the phone: the one page that turns with it. A
 // desktop is wider than it is tall, so the phone on its side shows it at
-// about twice the size the portrait tab can. Black all round, the picture
-// in the middle, a thin bar on top (close, status, rotate, mouse mode, mic, keyboard toggle) and
-// the keyboard bar below when wanted: on by default upright, off on the
-// side, where it would take a third of the height.
+// about twice the size the portrait tab can. The picture fills the screen
+// edge to edge; a thin bar on top (close, status, rotate, mouse mode, mic,
+// keyboard toggle) and the keyboard bar below when wanted (on by default
+// upright, off on the side) float over it as glass, never taking a row of
+// their own.
 
 import SwiftUI
 
@@ -105,6 +106,8 @@ struct ScreenFullView: View {
     @State private var coarseHand = false
     @State private var landedOnce = false
     @State private var settled = false
+    /// Where the floating keyboard bar starts (global); nil when it is not up.
+    @State private var barTop: CGFloat?
 
     private var landscape: Bool { vertical == .compact }
     private var posture: Bool { hostFolded ?? laptopPosture }
@@ -120,6 +123,7 @@ struct ScreenFullView: View {
                 .opacity(veil)
             ScreenLaptopLayout(live: live, folded: shownLaptop, progress: progress, origin: origin,
                                deckShown: deckShown, deckReady: deckReady, lit: lit, zoom: zoom.scale,
+                               fills: !(shownLaptop || deckShown), underTop: barTop,
                                onRooms: { rooms = $0 }) {
                 content.opacity(pictureOpacity)
             }
@@ -147,39 +151,28 @@ struct ScreenFullView: View {
             guard old != on else { return }
             if settled { postureChanged(on) } else { snap(on) }
         }
+        // The bars float over the picture: one taking a row left a band of
+        // black above the picture and pushed its bottom under the keys.
+        .overlay(alignment: .top) {
+            topBar
+                .modifier(ScreenLaptopReach(progress: progress, reach: reach))
+                .opacity(veil)
+        }
         .overlay(alignment: .bottom) {
-            if live.locked, live.connected {
-                ScreenUnlockCard(live: live)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
-            } else if live.mouseHintShown, live.hasPicture, !shownLaptop {
-                ScreenMouseHint(live: live)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            VStack(spacing: 0) {
+                if live.locked, live.connected {
+                    ScreenUnlockCard(live: live)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                } else if live.mouseHintShown, live.hasPicture, !shownLaptop {
+                    ScreenMouseHint(live: live)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                }
+                bottomBar
             }
         }
         .animation(Motion.snappy, value: live.locked)
         .animation(Motion.snappy, value: live.mouseHintShown)
         .onChange(of: live.hasPicture, initial: true) { _, has in if has { live.offerHint() } }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            topBar
-                .modifier(ScreenLaptopReach(progress: progress, reach: reach))
-                .opacity(veil)
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            // The keys below take over from the bar as the fold begins.
-            if shownLaptop || deckShown {
-                EmptyView()
-            } else if live.bound, showsKeys {
-                ScreenKeyboardBar(live: live)
-                    .transition(.opacity.animation(M.enter.animation(M.darkOut)))
-            } else if live.bound, live.dictation.state != .idle {
-                // Keys hidden (landscape): the words float over the picture.
-                DictationPill(dictation: live.dictation, onSend: { live.type($0) }, prominent: true)
-                    .floatingChrome(Capsule())
-                    .padding(.horizontal, Theme.Spacing.gutter)
-                    .padding(.bottom, 8)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
-            }
-        }
         .animation(Motion.snappy, value: live.dictation.state != .idle)
         .sheet(isPresented: $pickingTarget) {
             ScreenTargetPicker(live: live)
@@ -655,6 +648,27 @@ struct ScreenFullView: View {
         .padding(.vertical, 6)
     }
 
+    @ViewBuilder private var bottomBar: some View {
+        // The keys below take over from the bar as the fold begins.
+        if shownLaptop || deckShown {
+            EmptyView()
+        } else if live.bound, showsKeys {
+            ScreenKeyboardBar(live: live, floating: true)
+                .padding(.horizontal, 8)
+                .padding(.bottom, 4)
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barTop = $0 }
+                .onDisappear { barTop = nil }
+                .transition(.opacity.animation(M.enter.animation(M.darkOut)))
+        } else if live.bound, live.dictation.state != .idle {
+            // Keys hidden (landscape): the words float over the picture.
+            DictationPill(dictation: live.dictation, onSend: { live.type($0) }, prominent: true)
+                .floatingChrome(Capsule())
+                .padding(.horizontal, Theme.Spacing.gutter)
+                .padding(.bottom, 8)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+        }
+    }
+
     private var statusText: String {
         if !live.connected { return live.lastError ?? String(localized: "Connecting…") }
         guard live.bound else { return live.lastError ?? String(localized: "No display") }
@@ -684,7 +698,8 @@ struct ScreenFullView: View {
                 Button("Try Again") { live.reconnect() }
             }
         } else if live.hasPicture {
-            ScreenStage(live: live, zoom: $zoom, followsRoom: shownLaptop || deckShown)
+            ScreenStage(live: live, zoom: $zoom, followsRoom: shownLaptop || deckShown,
+                        underTop: shownLaptop || deckShown ? nil : barTop)
                 .background { HardwareKeyCatcher(live: live).frame(width: 1, height: 1) }
                 .onAppear {
                     guard DevFlags.browserZoom > 1, zoom.scale == 1 else { return }

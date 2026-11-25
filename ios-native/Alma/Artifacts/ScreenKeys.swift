@@ -456,6 +456,7 @@ private extension UIView {
 /// room for, and the computer's everyday shortcuts.
 struct ScreenMoreKeys: View {
     let live: ScreenLiveModel
+    @Environment(\.screenKeyFill) private var keyFill
 
     private struct Key: Identifiable {
         let label: String
@@ -526,7 +527,7 @@ struct ScreenMoreKeys: View {
                         .minimumScaleFactor(0.8)
                         .frame(maxWidth: .infinity)
                         .frame(height: 32)
-                        .background(Theme.Surface.composer, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .background(keyFill ?? Theme.Surface.composer, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 .accessibilityLabel(k.help ?? k.label)
             }
@@ -539,6 +540,7 @@ struct ScreenMoreKeys: View {
 struct ScreenModifierKey: View {
     let live: ScreenLiveModel
     let modifier: ScreenModifier
+    @Environment(\.screenKeyFill) private var keyFill
 
     var body: some View {
         let hold = live.modifiers.hold(modifier)
@@ -554,7 +556,7 @@ struct ScreenModifierKey: View {
                 .padding(.horizontal, 4)
                 .background {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(hold == .locked ? Theme.accent : hold == .once ? Theme.accent.opacity(0.16) : Theme.Surface.composer)
+                        .fill(hold == .locked ? Theme.accent : hold == .once ? Theme.accent.opacity(0.16) : keyFill ?? Theme.Surface.composer)
                 }
                 .overlay {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)

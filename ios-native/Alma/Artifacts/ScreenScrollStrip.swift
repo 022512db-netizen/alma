@@ -91,6 +91,10 @@ struct ScreenScrollStrip: View {
     /// phone's own, not the computer's echo arriving behind it.
     @State private var held: Double?
     @State private var letGo: Task<Void, Never>?
+    /// The computer's scrollbar shows a moment after its content moved,
+    /// as an overlay scrollbar does, then fades.
+    @State private var flashed = false
+    @State private var fade: Task<Void, Never>?
 
     static let width: CGFloat = 30
     /// A short rail covers a long page: each point of travel goes this far.
@@ -128,6 +132,11 @@ struct ScreenScrollStrip: View {
         .frame(maxHeight: .infinity)
         .animation(Self.easeOut, value: active)
         .animation(Self.easeOut, value: info == nil)
+        .animation(Self.easeOut, value: flashed)
+        .onChange(of: info?.value) { old, new in
+            guard old != nil, new != nil, old != new, held == nil else { return }
+            flash()
+        }
         .accessibilityElement()
         .accessibilityLabel("Scroll")
         .accessibilityValue(info.map { Text("\(Int(($0.value * 100).rounded()))%") } ?? Text(""))
@@ -159,7 +168,22 @@ struct ScreenScrollStrip: View {
             .opacity(active ? 1 : 0)
     }
 
-    /// The computer's scrollbar: the pill is the track.
+    /// Shows the computer's scrollbar for a moment.
+    private func flash() {
+        flashed = true
+        fade?.cancel()
+        fade = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(1200))
+            guard !Task.isCancelled else { return }
+            flashed = false
+        }
+    }
+
+    /// The computer's scrollbar: the pill is the track. Like the rail it
+    /// is hidden at rest — the pointer rests over a scroll area nearly
+    /// everywhere, so drawn all the time it was a scrollbar stuck on the
+    /// right edge; it shows under a finger and for a moment after the
+    /// content scrolls.
     private func mirrored(_ info: ScreenScrollInfo, geometry geo: ScrollThumbGeometry) -> some View {
         let value = held ?? info.value
         return Capsule()
@@ -176,6 +200,7 @@ struct ScreenScrollStrip: View {
                     .animation(held == nil ? Self.easeOut : nil, value: geo.thumb)
             }
             .padding(.vertical, Self.inset)
+            .opacity(active || held != nil || flashed ? 1 : 0)
     }
 
     private func gesture(track: CGFloat) -> some Gesture {
@@ -210,6 +235,8 @@ struct ScreenScrollStrip: View {
                 drag.last = nil
                 drag.grab = nil
                 active = false
+                // It lingers a moment after the finger, then fades.
+                if drag.mirrored { flash() }
                 guard held != nil else { return }
                 // Hold the thumb where the finger left it until the
                 // computer has caught up.

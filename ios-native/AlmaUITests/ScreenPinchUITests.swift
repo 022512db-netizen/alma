@@ -88,6 +88,56 @@ final class ScreenPinchUITests: XCTestCase {
         XCTAssertEqual(f.midY, s.midY, accuracy: 3, "pointer \(f) on stage \(s)")
     }
 
+    /// Mouse mode with the pointer over a scroll area (nearly everywhere on
+    /// a real Mac): the right edge shows no scrollbar at rest, only under a
+    /// finger. Drawn all the time it read as a scrollbar stuck on the screen.
+    func testScrollStripHiddenAtRest() {
+        let app = launch(["ALMA_DEV_SCREEN_MOUSE": "cursor", "ALMA_DEV_SCREEN_SCROLL_INFO": "1"])
+        let strip = app.descendants(matching: .any)["screen.scrollStrip"]
+        XCTAssertTrue(strip.waitForExistence(timeout: 20), "no scroll strip")
+        sleep(3)
+        let rest = XCUIScreen.main.screenshot()
+        add(XCTAttachment(screenshot: rest))
+        XCTAssertLessThan(brightShare(rest, in: thumbColumn(strip.frame)), 0.02, "a scrollbar shows at rest")
+        let held = strip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        held.press(forDuration: 2.5)
+        // XCUITest can't shoot while the finger is down: check right after
+        // it lifts, inside the moment the bar lingers.
+        let touched = XCUIScreen.main.screenshot()
+        add(XCTAttachment(screenshot: touched))
+        XCTAssertGreaterThan(brightShare(touched, in: thumbColumn(strip.frame)), 0.05, "the scrollbar does not show under a finger")
+        sleep(3)
+        let after = XCUIScreen.main.screenshot()
+        add(XCTAttachment(screenshot: after))
+        XCTAssertLessThan(brightShare(after, in: thumbColumn(strip.frame)), 0.02, "the scrollbar stays after the finger left")
+    }
+
+    /// The strip's middle: where its thumb is drawn, the picture's menu bar left out.
+    private func thumbColumn(_ f: CGRect) -> CGRect {
+        CGRect(x: f.midX - 2, y: f.minY + f.height * 0.15, width: 4, height: f.height * 0.8)
+    }
+
+    /// The share of `r` lit brighter than the stand-in desktop behind it.
+    private func brightShare(_ shot: XCUIScreenshot, in r: CGRect) -> Double {
+        let img = shot.image
+        guard let cg = img.cgImage else { return 0 }
+        let k = CGFloat(cg.width) / img.size.width
+        let px = CGRect(x: r.minX * k, y: r.minY * k, width: r.width * k, height: r.height * k).integral
+        guard let crop = cg.cropping(to: px) else { return 0 }
+        let w = crop.width, h = crop.height
+        var data = [UInt8](repeating: 0, count: w * h * 4)
+        guard let ctx = CGContext(data: &data, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return 0 }
+        ctx.draw(crop, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var lit = 0, total = 0
+        for i in stride(from: 0, to: data.count, by: 4) {
+            total += 1
+            if Int(data[i]) + Int(data[i + 1]) + Int(data[i + 2]) > 330 { lit += 1 }
+        }
+        return Double(lit) / Double(max(total, 1))
+    }
+
     func testPinchZoomsDesktop() {
         pinchZooms(launch(["ALMA_DEV_SCREEN_MOUSE": "touch"]))
     }

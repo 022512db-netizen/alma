@@ -66,6 +66,9 @@ struct FloatingChrome<S: Shape>: ViewModifier {
     /// Buttons use `glassButton` instead.
     var interactive = true
     var enabled = true
+    /// The clear glass: what is under it stays readable (a bar over a
+    /// picture), the thin material before glass.
+    var clear = false
 
     // Concrete return type on purpose: an opaque `some View` whose underlying
     // type depends on `#available` crashes in swift_getOpaqueTypeMetadata on
@@ -75,10 +78,13 @@ struct FloatingChrome<S: Shape>: ViewModifier {
     func body(content: Content) -> AnyView {
         if !enabled { return AnyView(content) }
         if #available(iOS 26.1, *) {
-            var glass: Glass = .regular
+            var glass: Glass = clear ? .clear : .regular
             if let tint { glass = glass.tint(tint) }
             if interactive { glass = glass.interactive() }
             return AnyView(content.glassEffect(glass, in: shape))
+        }
+        if clear {
+            return AnyView(content.background(.ultraThinMaterial, in: shape))
         }
         if let tint {
             return AnyView(content.background(tint, in: shape))
@@ -88,8 +94,9 @@ struct FloatingChrome<S: Shape>: ViewModifier {
 }
 
 extension View {
-    func floatingChrome<S: Shape>(_ shape: S, tint: Color? = nil, interactive: Bool = true, when enabled: Bool = true) -> some View {
-        modifier(FloatingChrome(shape: shape, tint: tint, interactive: interactive, enabled: enabled))
+    func floatingChrome<S: Shape>(_ shape: S, tint: Color? = nil, interactive: Bool = true, clear: Bool = false,
+                                  when enabled: Bool = true) -> some View {
+        modifier(FloatingChrome(shape: shape, tint: tint, interactive: interactive, enabled: enabled, clear: clear))
     }
 
     /// A Liquid Glass button: the system glass style, so the glass's press

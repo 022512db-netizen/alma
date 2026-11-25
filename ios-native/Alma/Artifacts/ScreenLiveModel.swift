@@ -818,6 +818,11 @@ final class ScreenLiveModel: Identifiable {
         handle(status)
         seedFakeFrame()
         if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_CURSOR_SHAPE"] == "1" { debugSendCursorShape() }
+        // ALMA_DEV_SCREEN_SCROLL_INFO=1: the pointer rests over a scroll
+        // area, as it does over nearly every window on a real Mac.
+        if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_SCROLL_INFO"] == "1" {
+            handle(["type": "scroll_info", "value": .number(0.3), "visible": .number(0.4)])
+        }
         guard targeting, let first = Self.debugWindows().first else {
             if let frame { debugFeedVideo(frame) }
             return

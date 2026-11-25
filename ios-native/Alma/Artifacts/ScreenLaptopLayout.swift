@@ -424,6 +424,12 @@ struct ScreenLaptopLayout<Screen: View>: View {
     let lit: Bool
     /// The picture's zoom (it widens the box the picture shows through).
     let zoom: CGFloat
+    /// Unfolded, the picture's room is the whole screen, edge to edge:
+    /// the page's bars float over it as glass rather than taking rows.
+    var fills = false
+    /// Where a bar floating over the bottom starts (global), as ScreenStage
+    /// takes it.
+    var underTop: CGFloat? = nil
     var onRooms: (ScreenLaptopRooms) -> Void = { _ in }
     @ViewBuilder let screen: () -> Screen
 
@@ -452,13 +458,16 @@ struct ScreenLaptopLayout<Screen: View>: View {
             let split = ScreenLaptopSplit.make(height: g.size.height,
                                                divisions: ScreenLaptopPosture.divisions(in: g),
                                                middle: global.maxY / 2 - global.minY)
-            let fullRoom = CGSize(width: g.size.width, height: Self.fullRoomHeight(
+            // Filling, the reader already stops at the keyboard when it is
+            // up (only the container's safe area is ignored).
+            let fullRoom = CGSize(width: g.size.width, height: fills && !folded ? g.size.height : Self.fullRoomHeight(
                 size: g.size.height, bottomInset: g.safeAreaInsets.bottom, top: global.minY, visibleBottom: visibleBottom))
             let lidRoom = CGSize(width: g.size.width, height: split.top)
             let room = folded ? lidRoom : fullRoom
             let follows = folded || deckShown
             let stageSteady = follows || steady.width != room.width || room.height > steady.height ? room : steady
-            let laid = Self.picture(aspect, room: room, steady: stageSteady, zoom: zoom)
+            let open = ScreenStage.open(room, maxY: global.minY + room.height, underTop: folded ? nil : underTop)
+            let laid = Self.picture(aspect, room: open, steady: stageSteady, zoom: zoom, width: room.width)
             let full = folded ? Self.picture(aspect, room: fullRoom, steady: fullRoom, zoom: zoom) : laid
             let lid = Self.picture(aspect, room: lidRoom, steady: lidRoom, zoom: zoom)
             let from = origin.map { $0.offsetBy(dx: -global.minX, dy: -global.minY) } ?? full
@@ -494,7 +503,7 @@ struct ScreenLaptopLayout<Screen: View>: View {
         }
         // The deck reaches the bottom edge and keeps its keys clear of the
         // home indicator itself; the screen's middle is the window's.
-        .ignoresSafeArea(.container, edges: .bottom)
+        .ignoresSafeArea(.container, edges: fills && !folded ? .all : .bottom)
         // Where the page's safe area ends: above the keyboard bar and the
         // keyboard, whatever the reader above makes of them.
         .background {
@@ -531,10 +540,10 @@ struct ScreenLaptopLayout<Screen: View>: View {
 
     /// The picture in a room the stage fills, as the stage lays it out
     /// (`steady` its kept room): in the room's space.
-    static func picture(_ aspect: CGFloat, room: CGSize, steady: CGSize, zoom: CGFloat) -> CGRect {
+    static func picture(_ aspect: CGFloat, room: CGSize, steady: CGSize, zoom: CGFloat, width: CGFloat? = nil) -> CGRect {
         let l = ScreenStage.layout(aspect, room: room, steady: steady, scale: zoom)
         let v = l.viewport
-        return CGRect(x: (room.width - v.width) / 2, y: l.top, width: v.width, height: v.height)
+        return CGRect(x: ((width ?? room.width) - v.width) / 2, y: l.top, width: v.width, height: v.height)
     }
 }
 

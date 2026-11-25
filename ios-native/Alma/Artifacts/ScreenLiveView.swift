@@ -537,6 +537,15 @@ struct ComputerSheet: View {
 /// Shared by the Screen tab and the full-screen page.
 struct ScreenKeyboardBar: View {
     let live: ScreenLiveModel
+    /// Over the picture (the full-screen page): clear glass, the keys
+    /// see-through, so what is under the bar still shows.
+    var floating = false
+
+    @Environment(\.screenKeyFill) private var fillOverride
+    private var keyFill: Color { fillOverride ?? Theme.Surface.composer }
+    /// The keys' fill on clear glass: dark enough for white glyphs over a
+    /// light desktop, thin enough to see through.
+    static let floatingFill = Color.black.opacity(0.32)
 
     @State private var moreShown = false
     /// What the phone's input method is still composing (pinyin, kana):
@@ -600,7 +609,7 @@ struct ScreenKeyboardBar: View {
                                 .frame(minWidth: 34)
                                 .frame(height: 30)
                                 .padding(.horizontal, 8)
-                                .background(Theme.Surface.composer, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                .background(keyFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                             }
                         }
                     }
@@ -617,7 +626,7 @@ struct ScreenKeyboardBar: View {
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(moreShown ? Color.white : Theme.Text.primary)
                         .frame(width: 34, height: 30)
-                        .background(moreShown ? Theme.accent : Theme.Surface.composer,
+                        .background(moreShown ? Theme.accent : keyFill,
                                     in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         .contentTransition(.symbolEffect(.replace))
                 }
@@ -669,8 +678,8 @@ struct ScreenKeyboardBar: View {
             .padding(.vertical, 8)
         }
         .animation(Motion.snappy, value: moreShown)
-        .background(Theme.Surface.background)
-        .overlay(alignment: .top) { Divider().overlay(Theme.Surface.separator) }
+        .modifier(ScreenBarSurface(floating: floating))
+        .environment(\.screenKeyFill, floating ? Self.floatingFill : fillOverride)
         .onChange(of: live.dictation.isActive) { _, active in
             if active { live.keyboardShown = false }
         }
@@ -707,10 +716,32 @@ struct ScreenKeyboardBar: View {
             .frame(maxWidth: .infinity)
             .frame(height: 36)
             .padding(.horizontal, 12)
-            .background(Theme.Surface.composer, in: Capsule())
+            .background(keyFill, in: Capsule())
         }
         .buttonStyle(.pressable)
         .accessibilityLabel(up ? "Hide Keyboard" : "Show Keyboard")
+    }
+}
+
+extension EnvironmentValues {
+    /// The keys' fill on the keyboard bar (nil: the composer's).
+    @Entry var screenKeyFill: Color? = nil
+}
+
+/// The keyboard bar's own surface: the page's under the Screen tab, clear
+/// glass floating over the picture on the full-screen page.
+private struct ScreenBarSurface: ViewModifier {
+    let floating: Bool
+
+    func body(content: Content) -> some View {
+        if floating {
+            content
+                .floatingChrome(RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: false, clear: true)
+        } else {
+            content
+                .background(Theme.Surface.background)
+                .overlay(alignment: .top) { Divider().overlay(Theme.Surface.separator) }
+        }
     }
 }
 
@@ -896,6 +927,10 @@ struct ScreenStage: View {
     /// The room changes for reasons other than the keyboard (the laptop
     /// layout cuts it at the hinge): the picture always fits the room as it is.
     var followsRoom = false
+    /// Where a see-through bar floating over the room's bottom starts
+    /// (global): the picture is drawn under it, and laid out to show
+    /// whole above it when it can.
+    var underTop: CGFloat? = nil
     @Environment(\.displayScale) private var displayScale
     /// The room as it was before the keyboard came up: only its width, or
     /// a taller room, replaces it.
@@ -934,7 +969,8 @@ struct ScreenStage: View {
             // Laying it out in the shorter room shrank the 1× picture and
             // moved it, a zoom along with it.
             GeometryReader { room in
-                let g = Self.layout(aspect, room: room.size, steady: followsRoom ? room.size : steady, scale: zoom.scale)
+                let open = Self.open(room.size, maxY: room.frame(in: .global).maxY, underTop: underTop)
+                let g = Self.layout(aspect, room: open, steady: followsRoom ? room.size : steady, scale: zoom.scale)
                 let fit = g.fit
                 let viewport = g.viewport
                 ZStack(alignment: .topLeading) {
@@ -994,18 +1030,19 @@ struct ScreenStage: View {
                 .offset(y: -g.lift)
                 .frame(width: room.size.width, height: room.size.height, alignment: .top)
                 .clipped()
-                .onChange(of: room.size, initial: true) { _, size in
+                .onChange(of: room.size, initial: true) { [open] _, size in
                     let turned = steady != .zero && size.width != steady.width
                     if turned { live.screenResized() }
                     if followsRoom || steady.width != size.width || size.height > steady.height { steady = size }
-                    let l = Self.layout(aspect, room: size, steady: followsRoom ? size : steady, scale: zoom.scale)
-                    Log.view.info("screen stage: room \(VideoLog.text(size)) steady \(VideoLog.text(steady)) picture \(VideoLog.text(CGSize(width: Self.whole(l.fit.width * zoom.scale, displayScale), height: Self.whole(l.fit.height * zoom.scale, displayScale)))) top \(String(format: "%.1f", l.top)) lift \(String(format: "%.1f", l.lift)) covered \(String(format: "%.1f", l.covered)) zoom \(String(format: "%.2f", zoom.scale))\(followsRoom ? " follows" : "")")
+                    let shown = CGSize(width: size.width, height: min(size.height, open.height))
+                    let l = Self.layout(aspect, room: shown, steady: followsRoom ? size : steady, scale: zoom.scale)
+                    Log.view.info("screen stage: room \(VideoLog.text(size)) steady \(VideoLog.text(steady)) picture \(VideoLog.text(CGSize(width: Self.whole(l.fit.width * zoom.scale, displayScale), height: Self.whole(l.fit.height * zoom.scale, displayScale)))) top \(String(format: "%.1f", l.top)) lift \(String(format: "%.1f", l.lift)) covered \(String(format: "%.1f", l.covered)) zoom \(String(format: "%.2f", zoom.scale))\(followsRoom ? " follows" : "")\(shown.height < size.height ? " open \(Int(shown.height))" : "")")
                     // The room changed shape (the phone turned): a zoom
                     // measured in the old one no longer lines up.
                     if turned, zoom.scale != 1 { zoom = PageZoom(); return }
                     // The keyboard went down: what it covered must be
                     // picture again, not black.
-                    let now = Self.layout(aspect, room: size, steady: steady, scale: zoom.scale)
+                    let now = Self.layout(aspect, room: shown, steady: steady, scale: zoom.scale)
                     let floor = now.viewport.height - now.covered - now.fit.height * zoom.scale
                     if zoom.offset.height < floor { zoom.offset.height = min(0, floor) }
                 }
@@ -1028,6 +1065,13 @@ struct ScreenStage: View {
                 .background(Color.black)
                 .transaction { $0.animation = nil }
         }
+    }
+
+    /// The part of a room `size` (its bottom at `maxY`, global) above a
+    /// bar floating from `underTop`.
+    nonisolated static func open(_ size: CGSize, maxY: CGFloat, underTop: CGFloat?) -> CGSize {
+        guard let underTop else { return size }
+        return CGSize(width: size.width, height: min(size.height, max(0, size.height - max(0, maxY - underTop))))
     }
 
     struct Layout {
