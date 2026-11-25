@@ -836,6 +836,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // stored messages and its workspace pins. found=false: no such thread;
 // errNode where Node's read would repair the thread or differ.
 func ThreadContext(ctx context.Context, db *sql.DB, threadID string) (text string, found bool, err error) {
+	if err := threadshttp.RepairForRead(ctx, db, threadID); err != nil {
+		return "", false, errNode
+	}
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return "", false, errNode
@@ -934,6 +937,14 @@ func Resolve(ctx context.Context, db *sql.DB, raw string, full bool) (out *jsonx
 	case "thread", "message", "snippet":
 	default:
 		return nil, false, errNode
+	}
+	if kind == "thread" && !full {
+		// The thread provider's getThreadWithMessages writes its repairs
+		// first (the message and snippet providers only read).
+		_, segs := refs.URISegments(uri)
+		if err := threadshttp.RepairForRead(ctx, db, segs[0]); err != nil {
+			return nil, false, errNode
+		}
 	}
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {

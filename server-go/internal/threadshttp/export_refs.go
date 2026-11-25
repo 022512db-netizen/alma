@@ -3,6 +3,7 @@ package threadshttp
 import (
 	"context"
 	"database/sql"
+	"errors"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -11,6 +12,39 @@ import (
 // httpx.ErrDefer where drizzle's JSON.parse would throw.
 func ThreadRow(tx *sql.Tx, id string) (*jsonx.Object, error) {
 	return threadsTable.One(tx, `WHERE "id" = ?`, id)
+}
+
+// RepairForRead is the writes databaseService.getThreadWithMessages(id)
+// makes before it answers, where Go makes them as Node does: a settled
+// thread with no messages gets the one-time activePath migration
+// (migrateEmptyPath), and a thread whose only stale field is its
+// chronology gets the refresh (refreshChronology; kill switch
+// ALMA_NODE_GEN_THREAD_REFRESH=1). Neither is broadcast: only GET
+// /api/threads/:id sends thread_updated, and Node's other callers (the
+// refs providers) do not. Any other repair is left for ReadThread to defer;
+// a missing thread is no error.
+func RepairForRead(ctx context.Context, db *sql.DB, id string) error {
+	var migrate, stale bool
+	if err := readTx(ctx, db, func(tx dbtx) error {
+		m, err := emptyPathMigrates(tx, id)
+		if err != nil || m {
+			migrate = m
+			return err
+		}
+		_, err = readThread(tx, id)
+		var sc *staleChronology
+		stale = errors.As(err, &sc)
+		return nil
+	}); err != nil {
+		return err
+	}
+	switch {
+	case migrate:
+		return writeTx(ctx, db, func(tx *sql.Tx) error { _, err := migrateEmptyPath(tx, id); return err })
+	case stale && ChronologyRefreshEnabled():
+		return writeTx(ctx, db, func(tx *sql.Tx) error { _, _, err := refreshChronology(tx, id, false); return err })
+	}
+	return nil
 }
 
 // ReadThread is databaseService.getThreadWithMessages(id) when that call
