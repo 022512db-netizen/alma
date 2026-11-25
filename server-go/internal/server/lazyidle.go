@@ -156,6 +156,7 @@ func (s *Server) registerLazyIdle(r *router.Registry) {
 	r.Handle(http.MethodGet, "/api/loops", g22IdleGroup, false, s.loopsIdle)
 	r.Handle(http.MethodGet, "/api/local-embeddings/progress", g22IdleGroup, false, s.localEmbedProgressIdle)
 	s.registerPluginsIdle(r)
+	s.registerPluginsIdleG23(r) // g23_plugins.go
 }
 
 // g22IdleGroup is the router group of the G22 idle answers that have no Go

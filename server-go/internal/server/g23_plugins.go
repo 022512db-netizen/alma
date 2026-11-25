@@ -1,0 +1,156 @@
+package server
+
+// G23: the plugin POSTs (and the theme read) of a lazy Node child that is
+// idle with no plugin enabled on disk (pluginsIdle, g22_plugins.go). Such a
+// child would hold no activated plugin: no pending UI request, command,
+// progress task, sign-in prompt or theme, and themeManager's current theme
+// is already null. So, after each route's own body check:
+//
+//   - POST /api/plugins/respond, /api/plugins/progress/cancel: {success:false};
+//   - POST /api/plugins/execute-command: 404 "Command not found: <id>";
+//   - POST /api/plugins/statusbar/execute: {success:true} (executeCommand's
+//     failure is only logged);
+//   - POST /api/plugin-sign-in/prompts/:id/complete: completeCallback's
+//     "already finished or timed out", :id/cancel: {ok:false};
+//   - GET /api/plugin-themes/:id and POST :id/apply: 404 "Theme not found";
+//   - POST /api/plugin-themes/clear: the plugin_theme_cleared broadcast and
+//     {success:true};
+//   - POST /api/hooks/app-will-quit: {hooks:0,cancel:false}, when hooks.json
+//     (hooksManager's file hooks) names no app.willQuit rule.
+//
+// Kill switch ALMA_NODE_GEN_LAZY_PLUGINS=1, with the reads.
+
+import (
+	"errors"
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+
+	"github.com/yetone/alma/server-go/internal/httpx"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/router"
+)
+
+func (s *Server) registerPluginsIdleG23(r *router.Registry) {
+	r.Handle(http.MethodPost, "/api/plugins/respond", g22IdleGroup, true, s.pluginsIdlePost("requestId", func(string) (int, any) {
+		return http.StatusOK, g23Rec("success", false)
+	}))
+	r.Handle(http.MethodPost, "/api/plugins/progress/cancel", g22IdleGroup, true, s.pluginsIdlePost("progressId", func(string) (int, any) {
+		return http.StatusOK, g23Rec("success", false)
+	}))
+	r.Handle(http.MethodPost, "/api/plugins/execute-command", g22IdleGroup, true, s.pluginsIdlePost("commandId", func(id string) (int, any) {
+		return http.StatusNotFound, g23Rec("error", "Command not found: "+id)
+	}))
+	r.Handle(http.MethodPost, "/api/plugins/statusbar/execute", g22IdleGroup, true, s.pluginsIdlePost("command", func(string) (int, any) {
+		return http.StatusOK, g23Rec("success", true)
+	}))
+	r.Handle(http.MethodPost, "/api/plugin-sign-in/prompts/:id/complete", g22IdleGroup, true, s.pluginsIdlePost("", func(string) (int, any) {
+		o := jsonx.NewRecord(2)
+		o.Set("ok", false)
+		o.Set("error", "This sign-in has already finished or timed out.")
+		return http.StatusBadRequest, o
+	}))
+	r.Handle(http.MethodPost, "/api/plugin-sign-in/prompts/:id/cancel", g22IdleGroup, true, s.pluginsIdlePost("", func(string) (int, any) {
+		return http.StatusOK, g23Rec("ok", false)
+	}))
+	noTheme := func(string) (int, any) { return http.StatusNotFound, g23Rec("error", "Theme not found") }
+	r.Handle(http.MethodGet, "/api/plugin-themes/:id", g22IdleGroup, false, s.pluginsIdlePost("", noTheme))
+	r.Handle(http.MethodPost, "/api/plugin-themes/:id/apply", g22IdleGroup, true, s.pluginsIdlePost("", noTheme))
+	r.Handle(http.MethodPost, "/api/plugin-themes/clear", g22IdleGroup, true, s.pluginsIdlePost("", func(string) (int, any) {
+		msg := jsonx.NewRecord(2)
+		msg.Set("type", "plugin_theme_cleared")
+		msg.Set("data", jsonx.NewObject())
+		s.syncBroadcast("settings", []byte(jsonx.MarshalString(msg)))
+		return http.StatusOK, g23Rec("success", true)
+	}))
+	r.Handle(http.MethodPost, "/api/hooks/app-will-quit", g22IdleGroup, true, s.appWillQuitIdle)
+}
+
+func g23Rec(k string, v any) *jsonx.Object {
+	o := jsonx.NewRecord(1)
+	o.Set(k, v)
+	return o
+}
+
+// surrogateEscape: a \uD8xx–\uDFxx escape, which jsonx may not keep as
+// JSON.parse does; such a body is Node's.
+var surrogateEscape = regexp.MustCompile(`\\[uU][dD][89a-fA-F]`)
+
+// pluginsIdlePost answers with answer(<field>) while pluginsIdle; field ""
+// skips the check, else a missing or empty string field is Node's 400
+// "<field> is required". A body express.json would read differently is
+// Node's.
+func (s *Server) pluginsIdlePost(field string, answer func(string) (int, any)) router.Handler {
+	return func(w http.ResponseWriter, r *http.Request, b []byte, over bool) error {
+		if !s.pluginsIdle(r.Context()) || surrogateEscape.Match(b) {
+			return httpx.ErrDefer
+		}
+		body, ok := pipBody(r, b, over)
+		if !ok {
+			return httpx.ErrDefer
+		}
+		v := ""
+		if field != "" {
+			v, _ = body.Val(field).(string)
+			if v == "" {
+				httpx.JSON(w, r, http.StatusBadRequest, g23Rec("error", field+" is required"))
+				return nil
+			}
+		}
+		status, o := answer(v)
+		httpx.JSON(w, r, status, o)
+		return nil
+	}
+}
+
+// appWillQuitIdle is POST /api/hooks/app-will-quit with no hook to run: no
+// plugin, and no app.willQuit entry in hooks.json (any such entry, or a
+// file this cannot read, is Node's).
+func (s *Server) appWillQuitIdle(w http.ResponseWriter, r *http.Request, b []byte, over bool) error {
+	if !s.pluginsIdle(r.Context()) {
+		return httpx.ErrDefer
+	}
+	if _, ok := pipBody(r, b, over); !ok {
+		return httpx.ErrDefer
+	}
+	home := s.nodeGetenv("HOME")
+	if home == "" {
+		return httpx.ErrDefer
+	}
+	if hooksWillQuit(filepath.Join(home, ".config", "alma", "hooks.json")) {
+		return httpx.ErrDefer
+	}
+	o := jsonx.NewRecord(2)
+	o.Set("hooks", 0.0)
+	o.Set("cancel", false)
+	httpx.JSON(w, r, http.StatusOK, o)
+	return nil
+}
+
+// hooksWillQuit: hooks.json may register an app.willQuit hook (true also
+// when the file can't be read or parsed here).
+func hooksWillQuit(path string) bool {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	if err != nil {
+		return true
+	}
+	v, err := jsonx.Parse(data)
+	if err != nil {
+		return true
+	}
+	o, ok := jsonx.AsObject(v)
+	if !ok {
+		return true
+	}
+	h, ok := o.Get("hooks")
+	if !ok || h == nil {
+		return false
+	}
+	ho, ok := jsonx.AsObject(h)
+	return !ok || ho.Has("app.willQuit")
+}
