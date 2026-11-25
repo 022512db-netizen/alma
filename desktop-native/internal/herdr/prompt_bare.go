@@ -9,6 +9,7 @@ package herdr
 import (
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 var (
@@ -19,12 +20,65 @@ var (
 	reBareValue = regexp.MustCompile(`^(.*?\S)\s{2,}(‹\s*(.+?)\s*›|\S.*)$`)
 	reLeadSpace = regexp.MustCompile(`^\s*`)
 	reEsc       = regexp.MustCompile(`(?i)\besc(ape)?\b`)
+	// A hint in brackets belongs to a status line, not to a dialog's keys:
+	// "⠋ Thinking... (Enter/Esc to cancel)".
+	reParen = regexp.MustCompile(`\([^()]*\)`)
 )
 
 // ScreenDialog: the screen ends in a choice waiting for a key, by the hints
-// under it.
+// under it, and not in the agent's input box: Antigravity (agy) says
+// "esc to cancel" under its input box all through a turn, which read as a
+// dialog's keys and made the last numbered list of the reply above it, the
+// agent's own suggestions, a question pinned over the composer (Discord,
+// 2026-11-25).
 func ScreenDialog(screen string) bool {
-	return hintRow(strings.Split(PromptStripAnsi(screen), "\n")) >= 0
+	lines := strings.Split(PromptStripAnsi(screen), "\n")
+	h := hintRow(lines)
+	return h >= 0 && !underInputBox(lines, h)
+}
+
+// isRule: a line of a box's horizontal edge, nothing else.
+func isRule(t string) bool {
+	return utf8.RuneCountInString(t) >= 3 && allIn(t, "─━═")
+}
+
+// underInputBox: the hint row h is the footer of the agent's input box, a
+// prompt (> or ❯) between two rules right above it, or on the box's bottom
+// edge itself ("──── esc to cancel"). A dialog takes the input box's place.
+func underInputBox(lines []string, h int) bool {
+	bottom := -1
+	if t := trimFrame(lines[h]); strings.HasPrefix(t, "───") {
+		bottom = h
+	} else {
+		for i, seen := h-1, 0; i >= 0 && seen < 3; i-- {
+			t := trimFrame(lines[i])
+			if t == "" {
+				continue
+			}
+			seen++
+			if isRule(t) {
+				bottom = i
+				break
+			}
+		}
+	}
+	if bottom < 0 {
+		return false
+	}
+	for i := bottom - 1; i >= 0 && bottom-i <= 10; i-- {
+		if !isRule(trimFrame(lines[i])) {
+			continue
+		}
+		for j := i + 1; j < bottom; j++ {
+			t := trimFrame(lines[j])
+			if t == "" {
+				continue
+			}
+			return strings.HasPrefix(t, ">") || strings.HasPrefix(t, "❯") || strings.HasPrefix(t, "›")
+		}
+		return false
+	}
+	return false
 }
 
 // hintRow is the last line of lines that gives the dialog's keys, -1 for none.
@@ -36,7 +90,7 @@ func hintRow(lines []string) int {
 			continue
 		}
 		seen++
-		if rePromptHint.MatchString(t) {
+		if rePromptHint.MatchString(reParen.ReplaceAllString(t, "")) {
 			return i
 		}
 	}

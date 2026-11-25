@@ -275,6 +275,10 @@ func ParsePrompt(screen string) *PendingPrompt {
 	if best.submit != nil {
 		p.Submit = &PromptSubmit{Label: best.submit.label, Row: best.submit.after}
 	}
+	// Esc dismisses it when the keys under it say so: the banner's ×.
+	if h := hintRow(raw); h >= 0 {
+		p.Cancel = reEsc.MatchString(reParen.ReplaceAllString(trimFrame(raw[h]), ""))
+	}
 	if best.submit != nil && best.submit.selected {
 		p.Cursor = best.submit.after
 	} else {

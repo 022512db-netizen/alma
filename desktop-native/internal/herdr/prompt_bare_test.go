@@ -1,6 +1,9 @@
 package herdr
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // Claude Code's "Teach auto mode" dialog, as the screen showed it to
 // melvin0713_nnm (Discord): no numbers, fields with values, and Continue.
@@ -93,5 +96,55 @@ func TestParsePromptNumberedUnchanged(t *testing.T) {
 	p := ParsePrompt(screen)
 	if p == nil || p.Bare || len(p.Options) != 2 || p.Options[1].Label != "Blue" {
 		t.Fatalf("%+v", p)
+	}
+}
+
+// Antigravity (agy) at work: "esc to cancel" under its input box all through
+// the turn, and the reply above it ending in a numbered list of suggestions.
+// That list is no question (Discord, 2026-11-25: the suggestions stayed
+// pinned over the composer after the next message).
+func TestScreenDialogAgyWorking(t *testing.T) {
+	rule := strings.Repeat("─", 60)
+	reply := []string{
+		"      ▄▀▀▄        Antigravity CLI 1.5.10",
+		rule,
+		"> 继续",
+		"  六、当下最务实的 4 条行动建议",
+		"  1. 先把 CI 跑绿",
+		"  2. 补上回归测试",
+		"  3. 拆分大文件",
+		"  4. 更新文档",
+		"",
+	}
+	working := append(append([]string{}, reply...), "⠋ Thinking...", rule, ">", rule, "esc to cancel                       auto · Gemini 3.8 Flash · high")
+	if ScreenDialog(strings.Join(working, "\n")) {
+		t.Fatal("agy's working footer was taken for a dialog's keys")
+	}
+	// The footer on the box's bottom edge.
+	joined := append(append([]string{}, reply...), "⠋ Thinking...", rule, "> ", rule+" esc to cancel")
+	if ScreenDialog(strings.Join(joined, "\n")) {
+		t.Fatal("agy's footer on the box's edge was taken for a dialog's keys")
+	}
+	// A hint in a status line's brackets.
+	status := append(append([]string{}, reply...), "⠋ Thinking... (Enter/Esc to cancel)", rule, ">", rule, "? for shortcuts")
+	if ScreenDialog(strings.Join(status, "\n")) {
+		t.Fatal("a status line's hint was taken for a dialog's keys")
+	}
+	// Idle: the reply's list is no question either.
+	idle := append(append([]string{}, reply...), rule, ">", rule, "? for shortcuts")
+	if ScreenDialog(strings.Join(idle, "\n")) {
+		t.Fatal("an idle agy was taken for a dialog")
+	}
+}
+
+// A numbered question whose keys offer Esc can be dismissed from the banner.
+func TestParsePromptNumberedCancel(t *testing.T) {
+	p := ParsePrompt(" Which one?\n\n ❯ 1. Red\n   2. Blue\n\n Enter to select · Esc to cancel\n")
+	if p == nil || !p.Cancel {
+		t.Fatalf("Esc to cancel: %+v", p)
+	}
+	p = ParsePrompt(" Do you want to proceed?\n ❯ 1. Yes\n   2. No\n")
+	if p == nil || p.Cancel {
+		t.Fatalf("no Esc offered: %+v", p)
 	}
 }
