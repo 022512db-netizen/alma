@@ -82,7 +82,7 @@ func liveFrame(sid string, msg any) *jsonx.Object {
 // ServePhone serves /ws/iab/<thread> while the host is connected:
 // attachPhone, one sid per phone socket multiplexed over the host.
 func (h *Hub) ServePhone(w http.ResponseWriter, r *http.Request, threadID string) {
-	c, ok := h.accept(w, r)
+	c, ok := h.accept(w, r, h.idle())
 	if !ok {
 		return
 	}

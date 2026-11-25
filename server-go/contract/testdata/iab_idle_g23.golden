@@ -1,0 +1,4 @@
+welcome: 10444 bytes sha256 28dad085291bdcc5801dcfaf1557befaafa56a5fb91388d3feb7999f2749fc01
+click: 200 op=click workspace mapped=true selector=#g
+phone: live_open workspace mapped=true
+click via Node: 200 op=click workspace mapped=true selector=#n

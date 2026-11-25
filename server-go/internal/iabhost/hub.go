@@ -10,6 +10,8 @@
 // /ws/iab-host with the bridge secret, where Node sends the welcome (it
 // holds the in-page engine script) and attaches only the bridge. Go
 // passes the host's rtc_bridge frames up and every frame Node sends down.
+// While a lazy Node is idle, Go sends the welcome and dials the bridge
+// once Node is up (idle.go).
 package iabhost
 
 import (
@@ -51,6 +53,10 @@ type Config struct {
 	// Upstream dials Node's /ws/iab-host as the bridge.
 	Upstream  func(ctx context.Context) (*websocket.Conn, error)
 	WaitReady func(ctx context.Context) error
+	// Idle (G23): Node is not up and need not be for the host socket;
+	// NodeReady waits for it without asking for it (idle.go).
+	Idle      func() bool
+	NodeReady func(ctx context.Context) error
 	Revoked   func(r *http.Request) bool
 	IsPhone   func(r *http.Request) bool
 	Logf      func(format string, args ...any)
@@ -70,11 +76,12 @@ type phone struct {
 type Hub struct {
 	cfg Config
 
-	mu      sync.Mutex
-	host    *client
-	targets []any
-	seq     int
-	pending map[string]chan result
+	mu         sync.Mutex
+	host       *client
+	hostBridge *bridge // the host's bridge while it waits for Node
+	targets    []any
+	seq        int
+	pending    map[string]chan result
 
 	lseq   int
 	phones map[string]*phone
@@ -174,34 +181,39 @@ func (h *Hub) dropPending(id string) {
 // close, then attach (iab-native-host), attachHost (iab-live-host) and
 // Node's attachNativeHost through the bridge socket.
 func (h *Hub) ServeHost(w http.ResponseWriter, r *http.Request) {
-	c, ok := h.accept(w, r)
+	idle := h.idle()
+	c, ok := h.accept(w, r, idle)
 	if !ok {
 		return
 	}
 	defer h.dropPhoneSock(c)
-	dctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	up, err := h.cfg.Upstream(dctx)
+	var b *bridge
 	var welcome []byte
-	if err == nil {
-		up.SetReadLimit(-1)
-		_, welcome, err = up.Read(dctx)
-	}
-	cancel()
-	if err != nil {
-		h.cfg.Logf("iab host: Node bridge unavailable: %v", err)
-		if up != nil {
-			_ = up.CloseNow()
+	var upc *client
+	if idle {
+		b, welcome = newBridge(nil), Welcome()
+	} else {
+		var err error
+		upc, welcome, err = h.dialUpstream()
+		if err != nil {
+			h.cfg.Logf("iab host: Node bridge unavailable: %v", err)
+			c.closeAfterQueued(websocket.StatusInternalError, "in-app browser host bridge unavailable")
+			c.wait()
+			return
 		}
-		c.closeAfterQueued(websocket.StatusInternalError, "in-app browser host bridge unavailable")
-		c.wait()
-		return
+		b = newBridge(upc)
 	}
-	upc := newClient(up)
+	hctx, hcancel := context.WithCancel(context.Background())
+	defer hcancel()
 
 	h.mu.Lock()
 	prev := h.host
 	h.host = c
 	h.targets = nil
+	h.hostBridge = nil
+	if idle {
+		h.hostBridge = b
+	}
 	if prev != nil && prev != c {
 		prev.closeAfterQueued(4000, "replaced by a newer host")
 	}
@@ -212,29 +224,30 @@ func (h *Hub) ServeHost(w http.ResponseWriter, r *http.Request) {
 	}
 	h.mu.Unlock()
 
-	go func() {
-		for {
-			_, data, err := up.Read(context.Background())
-			if err != nil {
-				break
-			}
-			c.send(data)
-		}
-		// Node went away: the bridge is gone, so the app dials again.
-		c.closeAfterQueued(websocket.StatusServiceRestart, "server restarting")
-	}()
+	if idle {
+		go h.attachLater(hctx, c, b)
+	} else {
+		go h.relayDown(c, upc)
+	}
 
 	for {
 		_, data, err := c.conn.Read(context.Background())
 		if err != nil {
 			break
 		}
-		h.hostMessage(c, upc, data)
+		h.hostMessage(c, b, data)
 	}
+	hcancel()
 	c.closeAfterQueued(websocket.StatusNormalClosure, "")
-	upc.closeAfterQueued(websocket.StatusNormalClosure, "")
+	upc = b.close()
+	if upc != nil {
+		upc.closeAfterQueued(websocket.StatusNormalClosure, "")
+	}
 
 	h.mu.Lock()
+	if h.hostBridge == b {
+		h.hostBridge = nil
+	}
 	if h.host == c {
 		h.host = nil
 		h.targets = nil
@@ -250,11 +263,13 @@ func (h *Hub) ServeHost(w http.ResponseWriter, r *http.Request) {
 	}
 	h.mu.Unlock()
 	c.wait()
-	upc.wait()
+	if upc != nil {
+		upc.wait()
+	}
 }
 
 // hostMessage is the host socket's three message handlers.
-func (h *Hub) hostMessage(c, upc *client, data []byte) {
+func (h *Hub) hostMessage(c *client, b *bridge, data []byte) {
 	v, err := jsonx.Parse([]byte(jsonx.DecodeUTF8(data)))
 	if err != nil {
 		return
@@ -267,7 +282,7 @@ func (h *Hub) hostMessage(c, upc *client, data []byte) {
 	case "hello", "targets":
 		// Node's iabNativeHost keeps its own copy for the agent's browser
 		// tool and the herdr computer ops it sends up this bridge.
-		upc.send(data)
+		b.toNode("hello", data)
 		list, ok := msg.Val("targets").([]any)
 		if !ok {
 			return
@@ -294,7 +309,7 @@ func (h *Hub) hostMessage(c, upc *client, data []byte) {
 		h.mu.Unlock()
 		if ch == nil {
 			// Not Go's: an answer to a request Node sent up the bridge.
-			upc.send(data)
+			b.toNode("response", data)
 			return
 		}
 		status := 200
@@ -332,13 +347,18 @@ func (h *Hub) hostMessage(c, upc *client, data []byte) {
 		p.c.send(jsonx.Marshal(inner))
 	case "rtc_bridge":
 		// attachNativeHost's frames: Node reads them as they came.
-		upc.send(data)
+		kind := "rtc"
+		if m, ok := jsonx.AsObject(msg.Val("m")); ok && m.Val("t") == "ready" {
+			kind = "ready"
+		}
+		b.toNode(kind, data)
 	}
 }
 
 // accept is the connection handler up to the path branches.
-func (h *Hub) accept(w http.ResponseWriter, r *http.Request) (*client, bool) {
-	if h.cfg.WaitReady != nil {
+// idle: Node is not waited for (G23).
+func (h *Hub) accept(w http.ResponseWriter, r *http.Request, idle bool) (*client, bool) {
+	if h.cfg.WaitReady != nil && !idle {
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		err := h.cfg.WaitReady(ctx)
 		cancel()

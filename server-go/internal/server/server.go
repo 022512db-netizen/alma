@@ -1407,6 +1407,10 @@ func New(cfg Config) *Server {
 				return c, err
 			},
 			WaitReady: s.needWait("ws " + iabhost.HostPath), // G19: the host socket rides Node's
+			// G23: while Node is idle Go answers the host socket alone and
+			// dials Node's bridge once Node is up (ALMA_NODE_GEN_LAZY_IABHOST=1).
+			Idle:      func() bool { return s.idleFor("IABHOST") },
+			NodeReady: s.waitReady,
 			Revoked:   func(r *http.Request) bool { return s.revoked(r.Context(), r.Header) },
 			IsPhone:   func(r *http.Request) bool { return isPhoneRequest(r.Header) },
 			Logf:      log.Printf,
@@ -1802,6 +1806,9 @@ func (s *Server) awaitHandovers(ctx context.Context) {
 		s.SmallWS.MCP.AwaitHandover(ctx)
 	}
 	s.SettingsW.AwaitHandover(ctx)
+	if s.Iab != nil {
+		s.Iab.AwaitHandover(ctx)
+	}
 	if s.Providers != nil {
 		s.Providers.Channel.AwaitHandover(ctx)
 	}
