@@ -19846,6 +19846,111 @@ removes its steps from the list.
     job, notification info without a status; with the three kill switches
     the reads wake Node.
 
+- **G22-7: the last idle reads that woke Node** (`server/g22_reads.go`,
+  `g22_loops.go`, `g22_refs.go`, `herdr/g22idle.go`, `teamhost/settings.go`,
+  `refs/search_providers.go`, `personal`).
+  - GET /api/tts/speech/model-status: the fresh sherpa worker's
+    `available()` for the idle child (resolveBunPath, the worker script,
+    sherpa-onnx-node's entry), the models from disk; loading a model or
+    synthesising stays Node's. `ALMA_NODE_GEN_LAZY_TTSSTATUS=1`.
+  - GET /api/team/status for a server that hosts nothing and is a member
+    of nothing: readTeamHostSettings, a TeamCore not hosting, the LAN
+    addresses, the stopped team relay, no membership.
+    `ALMA_NODE_GEN_LAZY_TEAMSTATUS=1`.
+  - GET /api/herdr/info and /setup on a machine with no herdr at all (no
+    socket, no Herdr Core state or binary): the offline hub's first
+    refresh ("No herdr socket at …"), setup phase "missing". Anything on
+    disk, ALMA_HERDR_SESSION or Windows stays Node's.
+    `ALMA_NODE_GEN_LAZY_HERDRINFO=1`.
+  - GET /api/refs/search: its runtime parts (skills from Node's startup
+    loadSkills, the MCP list, memory, the time zone) in Go
+    (`ALMA_NODE_GEN_LAZY_REFSSEARCH=1`), and the thread provider's message
+    FTS top-up (threadshttp.SearchThreads, the window's first message's
+    excerpt; `ALMA_NODE_REFS_THREAD_FTS=1`). The cron provider reads
+    CRON_DIR's jobs.json whether or not a scheduler started, as
+    readCronJobs does (it used to defer while the lazy Node had sent no
+    op start, which is what kept waking Node).
+  - GET /api/personal/runs: the idle agent's runs, herdr's followed chats
+    from Go (none with no herdr). `ALMA_NODE_GEN_LAZY_PERSONALRUNS=1`.
+  - Checks: unit (refs `TestSearchThreadFTSTopUp` on the migrated schema,
+    herdr g22idle_test, teamhost settings_test, tts); contract
+    `TestCtG22IdleReads` (the reads above, then the same after a wake must
+    match), with TestCtRefs|Team|Herdr|Tts|Skills|MCPClient|Search|
+    Personal|Terminal in node and go. The test's first GET
+    /api/workspaces makes the default workspace a booted Node would have
+    made (a project hit of the empty search).
+  - Results (mac1, Node 6fe9e5711 = origin/main): unit and race ok, tsc 0;
+    the G22-7 set in node and go 79/0, 0 wakes; lazy IdleReads pass, the
+    only wake its own; with the six kill switches the reads wake Node
+    (`proxy GET /api/refs/search`). Sabotages caught: team relay state,
+    herdr offline reason, tts sherpa availability, refs time zone, skills
+    without source, personal herdr chats, FTS score, an excerpt keeping
+    inline refs, the FTS window, cron jobs only from a started scheduler.
+- **G22-8: the terminal spec in Go while Node is idle**
+  (`server/g22_terminal*.go`, `terminal/manager.go`). Opening a tab or an
+  agent's exec session asked Node's goTerminalBridge `spec` (shell, env,
+  cwd); Go now builds the spec a Node started now would (the workspace or
+  the thread's, terminal.shell / getPosixShell, the child's env through
+  terminalEnv() plus PWD/TERM), sends terminal_created / terminal_closed
+  itself and hands the sessions to Node's mirror when it starts (Resync).
+  A remote workspace, Windows and odd inputs go to Node.
+  `ALMA_NODE_GEN_LAZY_TERMSPEC=1`.
+  - The env drops the 90 keys server.ts deletes at load (its top-level
+    `delete process.env.X`; `TestNodeDeletedEnvMirrors` reads
+    electron/server.ts so the list can't drift), and on macOS adds the
+    `__CF_USER_TEXT_ENCODING` CoreFoundation sets in a Node whose parent
+    had none (uid + the account's ~/.CFUserTextEncoding; unreadable: Node).
+  - Check: `TestCtG22TermSpec` (exec env, the errors, a tab's shell, the
+    broadcasts, idle then after a wake must match; only ALMA_LISTEN_PORT
+    is left out). /ws/threads is Go's alone only with G7's local hub, so
+    the no-wake check runs with `ALMA_GO_TURN_BEGIN=1`. Run so, it found
+    the drifted delete list, the CF key, and an error answer whose status
+    was a Go int (exec ran with an empty spec instead of the 400/404).
+  - Results (mac1, lazy with `ALMA_GO_TURN_BEGIN=1`): pass, the only
+    wake the test's own; `ALMA_NODE_GEN_LAZY_TERMSPEC=1` wakes
+    (`bridge … Terminal <- terminal.(*Manager).spec`). Sabotages caught:
+    the headless flag, a deleted key kept (old and new), no Go
+    terminal_closed, the pty's TERM, no CF text encoding, the error status
+    as a Go int.
+- **G22-9: the schedulers start in Go at a lazy boot**
+  (`server/g22_sched.go`, `cron.Service.SelfStart`,
+  `heartbeat.Service.SelfStart`). Audit: Node starts both at boot
+  (initializeGoCron's op start, initializeHeartbeatService's op start), so
+  a launch with a cron job or the heartbeat on started Node for that
+  alone. Now:
+  - cron: Go starts its scheduler with CRON_DIR and the zone Node would
+    send; jobs, phases and runs are Go's; Node's op start, once woken,
+    adopts it (same dir and zone: no reset of the next ticks). The legacy
+    table, an unreadable jobs.json or a zone Go cannot name still start
+    Node. Its /ws/threads socket is held until Node's op start or the
+    first run that needs it (wsOpen lets it go and waits up to 60 s): the
+    dial alone woke Node without G7's local hub. A job's turn wakes Node
+    when it fires.
+    `ALMA_NODE_GEN_LAZY_CRONBOOT=1`.
+  - heartbeat: Go starts the timer with the stored interval; the first
+    tick wakes Node (op status) and sends the tick once Node's
+    HeartbeatService started (retried for 2 min until lastHeartbeat is
+    set). `ALMA_NODE_GEN_LAZY_HEARTBEATBOOT=1`.
+  - Checks: unit heartbeat g22self_test (one wake, tick retried until
+    Node's heartbeat ran, no-op once started, disabled: no timer), cron
+    g22self_test (adopt, only same dir and zone, the held socket); contract
+    `TestCtG22Sched` (CT_G22_SCHED=1 seeds a job and heartbeat on: no Node
+    at boot, the heartbeat ticks, the job's nextRunAt from Go's GET
+    /api/cron/jobs survives Node's start).
+  - Results (mac1): go Cron|Heartbeat 15/0, LazySurface pass; Sched node,
+    go and lazy pass (lazy: no Node at boot, the heartbeat's tick is the
+    first wake); `_CRONBOOT=1` wakes "boot: cron jobs", `_HEARTBEATBOOT=1`
+    "boot: heartbeat". Sabotages caught: Node's op start resets (the
+    phase moved), no self start, the tick does not wake Node, the waiting
+    tick not sent, the socket not held (`wake ws /ws/threads`).
+- **TestCtMobileRelayLink on a host with a Tailscale address** (mac2):
+  Go's LAN reply is Node's `op:"lan"` answer (lanDirect.candidates()),
+  which has carried `tailnet` since 6266344f3; there was no Go producer to
+  port. The test compares the reply's tailnet with this host's 100.64/10
+  addresses and leaves the key out of the golden, which is unchanged.
+  On mac2 node and go pass; a want of none fails ("tailnet
+  [100.83.203.55] … this host's []").
+
 ## G21: channel bots without Node (2026-11-24, Node bd5050160)
 
 G20 left the brains needing Node only for the bots themselves (Discord's
