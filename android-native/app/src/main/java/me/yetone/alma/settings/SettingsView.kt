@@ -406,6 +406,9 @@ private fun UpdateRow() {
             release == null && AppUpdate.upToDate -> T("Up to date", IosFont.body, Sys.secondaryLabel, maxLines = 1)
         }
     }
+    AppUpdate.problem?.let { problem ->
+        IosRow { T(problem, IosFont.footnote, Sys.red) }
+    }
 }
 
 /** `LabeledContent(title, value:)`: the title leading, the value trailing in secondary. */

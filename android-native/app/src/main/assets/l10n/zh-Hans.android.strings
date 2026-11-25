@@ -12,6 +12,7 @@
 "Alma %@ is available" = "Alma %@ 可以更新了";
 "Alma %@ is ready · Restart" = "Alma %@ 已就绪 · 重启";
 "Alma updated to %@" = "Alma 已更新到 %@";
+"Couldn't open the installer. Download the update instead." = "无法打开安装程序，请改为下载更新。";
 "Switch between your devices in Settings." = "可在设置中切换设备。";
 
 /* Voice */

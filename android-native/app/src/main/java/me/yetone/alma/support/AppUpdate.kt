@@ -102,6 +102,35 @@ object ReleaseTags {
     }
 }
 
+/**
+ * What a PackageInstaller answer means for the update, kept free of Android
+ * for unit tests. The session install is the quiet path; whenever it fails,
+ * or asks for a prompt that never shows, the APK goes to the system
+ * installer instead (ACTION_VIEW), the way a browser download installs.
+ * MIUI/HyperOS is where this matters: it aborts or holds third-party
+ * sessions, and the update used to end there in silence.
+ */
+object InstallFlow {
+    enum class Next { Prompt, Installed, Cancelled, SystemInstaller }
+
+    /** How long a launched prompt has to take Alma off the screen before it counts as blocked. */
+    const val PROMPT_GRACE_MS = 4_000L
+
+    /** [promptSeen]: a confirmation took Alma off the screen since the session was committed. */
+    fun next(status: Int, promptSeen: Boolean): Next = when (status) {
+        PackageInstaller.STATUS_PENDING_USER_ACTION -> Next.Prompt
+        PackageInstaller.STATUS_SUCCESS -> Next.Installed
+        // Cancelled at a prompt the user saw: the download waits for the next tap.
+        // Aborted with no prompt on screen is the system's doing, not theirs.
+        PackageInstaller.STATUS_FAILURE_ABORTED -> if (promptSeen) Next.Cancelled else Next.SystemInstaller
+        else -> Next.SystemInstaller
+    }
+
+    /** A prompt launched [elapsedMs] ago that never took Alma off the screen was blocked. */
+    fun promptBlocked(elapsedMs: Long, promptSeen: Boolean, answered: Boolean): Boolean =
+        !answered && !promptSeen && elapsedMs >= PROMPT_GRACE_MS
+}
+
 object AppUpdate {
     /** [digest] is the APK's SHA-256 (hex) and [size] its length, when the release has an APK; else [url] is the release page. */
     data class Release(val version: String, val url: String, val digest: String? = null, val size: Long = 0) {
@@ -138,6 +167,9 @@ object AppUpdate {
         private set
     /** The in-app update failed; the row offers the browser instead. */
     var failed by mutableStateOf(false)
+        private set
+    /** Why the last install didn't go through, for the row under the button; null when nothing went wrong. */
+    var problem by mutableStateOf<String?>(null)
         private set
 
     private val client by lazy {
@@ -261,6 +293,7 @@ object AppUpdate {
 
     /** What a tap on the update does: restart into a downloaded one, else fetch it and then restart. */
     fun update(release: Release) {
+        problem = null
         if (failed || !release.isApk) { open(release); return }
         if (ready && apkFile(release).exists()) { install(release); return }
         startDownload(release, installAfter = true)
@@ -413,14 +446,60 @@ object AppUpdate {
             return
         }
         installing = true
+        pending = r
+        promptSeen = false
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { commit(file) }
+                withContext(Dispatchers.IO) { session = commit(file) }
             } catch (e: Throwable) {
-                Log.app.info("update install failed · ${e.message}")
-                installing = false
-                failed = true
+                if (e is CancellationException) throw e
+                Log.app.info("update session failed · ${e.message}")
+                systemInstall(r)
             }
+        }
+    }
+
+    /** The release whose session is out with PackageInstaller, and that session. */
+    private var pending: Release? = null
+    private var session: Int? = null
+    /** A confirmation took Alma off the screen since the session was committed. */
+    private var promptSeen = false
+    /** Sessions given up on for the system installer: their late answers (an abort) are no news. */
+    private val abandoned = mutableSetOf<Int>()
+    private var promptWatch: Job? = null
+    private val leaving = object : androidx.lifecycle.DefaultLifecycleObserver {
+        override fun onPause(owner: androidx.lifecycle.LifecycleOwner) { promptSeen = true }
+    }
+
+    /**
+     * The system installer with the downloaded APK, as a browser download
+     * opens it: the way through when the session install fails, is aborted
+     * by the system, or waits on a prompt that never shows.
+     */
+    private fun systemInstall(r: Release) {
+        promptWatch?.cancel(); promptWatch = null
+        session?.let { id ->
+            abandoned += id
+            runCatching { Platform.context.packageManager.packageInstaller.abandonSession(id) }
+        }
+        session = null; pending = null
+        installing = false
+        val ctx = Platform.context
+        val file = apkFile(r)
+        val launched = file.exists() && runCatching {
+            val uri = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", file)
+            ctx.startActivity(
+                Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.onFailure { Log.app.info("update system installer failed · ${it.message}") }.isSuccess
+        if (launched) {
+            Log.app.info("update ${r.version} · handed to the system installer")
+            Defaults.set(UPDATED_FROM, current)
+        } else {
+            failed = true
+            problem = "Couldn't open the installer. Download the update instead."
+            Defaults.set(UPDATED_FROM, null as String?)
         }
     }
 
@@ -432,7 +511,7 @@ object AppUpdate {
         if (Platform.context.packageManager.canRequestPackageInstalls()) install(r)
     }
 
-    private fun commit(file: File) {
+    private fun commit(file: File): Int {
         val ctx = Platform.context
         val installer = ctx.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
@@ -451,26 +530,63 @@ object AppUpdate {
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
             s.commit(PendingIntent.getBroadcast(ctx, id, intent, flags).intentSender)
         }
+        return id
     }
 
     /** The installer's answer, from [UpdateReceiver]. */
     fun handle(intent: Intent) {
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
-        when (status) {
-            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+        val id = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
+        Log.app.info("update install status $status · ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}")
+        // An answer for a session given up on already (it went to the system installer).
+        if (id in abandoned || (session != null && id != -1 && id != session)) return
+        val r = pending ?: available
+        when (InstallFlow.next(status, promptSeen)) {
+            InstallFlow.Next.Prompt -> {
                 @Suppress("DEPRECATION")
                 val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
-                confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let { runCatching { Platform.context.startActivity(it) } }
+                val launched = confirm != null && runCatching {
+                    Platform.context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }.isSuccess
+                if (!launched) { r?.let(::systemInstall); return }
+                watchPrompt(r)
             }
-            PackageInstaller.STATUS_SUCCESS -> Log.app.info("updated to $current")
-            else -> {
-                Log.app.info("update install status $status · ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}")
-                installing = false
-                // Cancelled at the prompt: the download stays ready for the next tap.
-                if (status != PackageInstaller.STATUS_FAILURE_ABORTED) failed = true
+            InstallFlow.Next.Installed -> { promptWatch?.cancel(); Log.app.info("updated to $current") }
+            InstallFlow.Next.Cancelled -> {
+                // The download stays ready for the next tap.
+                endSession()
                 Defaults.set(UPDATED_FROM, null as String?)
             }
+            InstallFlow.Next.SystemInstaller -> if (r != null) systemInstall(r) else endSession()
         }
+    }
+
+    /**
+     * The prompt was handed over; it should take Alma off the screen. One
+     * that never does was blocked (MIUI holds third-party installer
+     * windows), and the session would wait forever behind a spinner.
+     */
+    private fun watchPrompt(r: Release?) {
+        val lifecycle = androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle
+        promptSeen = !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        lifecycle.removeObserver(leaving)
+        lifecycle.addObserver(leaving)
+        promptWatch?.cancel()
+        val started = System.currentTimeMillis()
+        promptWatch = scope.launch {
+            kotlinx.coroutines.delay(InstallFlow.PROMPT_GRACE_MS)
+            lifecycle.removeObserver(leaving)
+            if (InstallFlow.promptBlocked(System.currentTimeMillis() - started, promptSeen, answered = session == null)) {
+                Log.app.info("update prompt never showed")
+                r?.let(::systemInstall)
+            }
+        }
+    }
+
+    private fun endSession() {
+        promptWatch?.cancel(); promptWatch = null
+        session = null; pending = null
+        installing = false
     }
 
     /**
