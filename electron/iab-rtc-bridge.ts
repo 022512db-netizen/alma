@@ -195,6 +195,14 @@ function bridgeHtml(wsUrl: string): string {
     }
     // Screen content: keep text crisp over smooth motion.
     try { track.contentHint = 'detail'; } catch {}
+    // A capture the system ends (the window's stream torn down under it)
+    // sends nothing more while the link stays up, and the phone froze on
+    // its last frame (Discord: jym): end the link, so the phone asks again.
+    if (sourceKind === 'display') track.addEventListener('ended', () => {
+      if (sessions.get(m.id) !== s) return;
+      log(m.id, 'display capture ended');
+      send({ t: 'state', id: m.id, state: 'failed' });
+    });
     try {
       const st = track.getSettings ? track.getSettings() : {};
       send({ t: 'source', id: m.id, kind: sourceKind, width: st.width, height: st.height, audio: !!audioTrack });

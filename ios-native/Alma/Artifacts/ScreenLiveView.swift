@@ -1054,6 +1054,9 @@ struct ScreenStage: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Computer screen")
                 .accessibilityIdentifier("screen.stage")
+                #if DEBUG
+                .accessibilityValue("video link \(live.debugVideoLinks)")
+                #endif
                 .frame(width: g.room.width, height: g.room.height)
                 .offset(y: -g.lift)
                 .frame(width: room.size.width, height: room.size.height, alignment: .top)

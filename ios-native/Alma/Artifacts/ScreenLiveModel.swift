@@ -469,9 +469,17 @@ final class ScreenLiveModel: Identifiable {
         if holders > 0 { connect() }
     }
 
+    /// What is shown, picked again in Control: a new link for it. A picture
+    /// that had stopped coming used to stay stuck however often its window
+    /// was picked (Discord: jym).
+    private func restartPicture(_ what: String) {
+        Log.view.info("screen: \(what) picked again; starting its picture over")
+        reconnect()
+    }
+
     /// Show another of the computer's monitors: the socket reopens on it.
     func choose(display id: Int) {
-        guard id != displayId else { return }
+        guard id != displayId else { restartPicture("display \(id)"); return }
         chosenDisplayId = id
         displayId = id
         displaySize = .zero
@@ -480,7 +488,7 @@ final class ScreenLiveModel: Identifiable {
 
     /// Watch and drive one window: the socket reopens on it.
     func choose(window choice: ScreenWindowChoice) {
-        guard choice.id != windowTarget else { return }
+        guard choice.id != windowTarget else { restartPicture("window \(choice.id)"); return }
         windowTarget = choice.id
         if let icon = choice.icon { appIcons[choice.bundleId ?? choice.app] = icon }
         currentWindow = nil
@@ -534,7 +542,7 @@ final class ScreenLiveModel: Identifiable {
 
     /// Back to a whole display (this one, or the one shown now).
     func chooseDesktop(display id: Int? = nil) {
-        guard windowTarget != nil || (id != nil && id != displayId) else { return }
+        guard windowTarget != nil || (id != nil && id != displayId) else { restartPicture("the desktop"); return }
         windowTarget = nil
         currentWindow = nil
         if let id, id != displayId {
@@ -758,6 +766,9 @@ final class ScreenLiveModel: Identifiable {
     /// Sends frames of a picture on the stand-in track (ALMA_DEV_SCREEN_TAP_RED).
     @ObservationIgnored private var debugVideoSend: ((CVPixelBuffer, Int) -> Void)?
     @ObservationIgnored private var debugVideoSize: CGSize = .zero
+    /// Stand-in video links made so far, shown as the stage's value for
+    /// UI tests ("video link N").
+    private(set) var debugVideoLinks = 0
     private static let debugFactory = RTCPeerConnectionFactory()
 
     private func debugFeedVideo(_ image: UIImage) {
@@ -776,6 +787,7 @@ final class ScreenLiveModel: Identifiable {
                                       timeStampNs: Int64(CACurrentMediaTime() * 1_000_000_000))
             source.capturer(capturer, didCapture: frame)
         }
+        debugVideoLinks += 1
         // "live" keeps sending, as a changing desktop does; "static" sends
         // for a moment and then stops, as ScreenCaptureKit does for a
         // window that sits still.
