@@ -122,24 +122,24 @@ struct ChatView: View {
             Haptics.selection()
             showModelPicker = true
         } label: {
-            VStack(spacing: 1) {
-                Text(ChatThread.displayTitle(model.title)).font(.headline).lineLimit(1)
-                HStack(spacing: 3) {
-                    if let m = app.models.first(where: { $0.id == (model.thread?.model ?? app.selectedModel) }) {
-                        Text(m.name).lineLimit(1)
-                    } else {
-                        Text("Model")
-                    }
-                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+            // Amp's header: the name in a glass capsule, and under it the
+            // project, the model and the pin as marked tokens.
+            TitleCapsule(title: ChatThread.displayTitle(model.title),
+                         // Leave room for the back button and the trailing
+                         // items so the capsule stays centred and truncates.
+                         maxWidth: paneWidth > 0 ? max(140, paneWidth - 176) : 240) {
+                if let thread = model.thread, let project = ThreadGrouping.project(for: thread, in: app.workspaces) {
+                    TitleToken(project.name, systemImage: "folder.fill")
                 }
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                let modelID = model.thread?.model ?? app.selectedModel
+                TitleToken(text: app.models.first(where: { $0.id == modelID })?.name ?? String(localized: "Model")) {
+                    ModelMark(modelID: modelID)
+                }
+                .layoutPriority(1)
+                if let thread = model.thread, thread.sidebarPinSlot != nil || thread.isFavoritePinned {
+                    Image(systemName: "pin.fill").imageScale(.small).accessibilityLabel("Pinned")
+                }
             }
-            // Leave room for the back button and the trailing item
-            // on both sides so the title stays centred and truncates
-            // with an ellipsis instead of sliding under them.
-            .frame(maxWidth: paneWidth > 0 ? max(120, paneWidth - 176) : 220)
-            .contentShape(Rectangle())
         }
         .buttonStyle(.pressableRow)
         // Tap switches the model; hold for the chat itself.

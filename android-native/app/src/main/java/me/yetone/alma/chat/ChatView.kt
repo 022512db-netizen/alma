@@ -837,24 +837,26 @@ fun ChatView(
                 title = {
                     // ChatGPT-style: the title is the model switch; hold for the chat itself.
                     Box {
-                        val maxW = if (paneWidth > 0) max(120f, paneWidth - 176f).dp else androidx.compose.ui.unit.Dp.Unspecified
-                        Column(
-                            Modifier.widthIn(max = maxW)
-                                .pressableRow(onLongClick = {
-                                    Haptics.impact(Haptics.Impact.Medium)
-                                    titleMenu = true
-                                }) {
-                                    Haptics.selection()
-                                    showModelPicker = true
-                                },
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(1.dp),
+                        // Amp's capsule: the name, and under it where the chat
+                        // lives, what answers, and whether it is pinned.
+                        val maxW = if (paneWidth > 0) max(140f, paneWidth - 176f).dp else 240.dp
+                        TitleCapsule(
+                            ChatThread.displayTitle(model.title), maxW,
+                            Modifier.pressableRow(onLongClick = {
+                                Haptics.impact(Haptics.Impact.Medium)
+                                titleMenu = true
+                            }) {
+                                Haptics.selection()
+                                showModelPicker = true
+                            },
                         ) {
-                            T(ChatThread.displayTitle(model.title), IosFont.headline, Theme.Text.primary, maxLines = 1)
-                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-                                val m = app.models.firstOrNull { it.id == (model.thread?.model ?: app.selectedModel) }
-                                T(m?.name ?: "Model", IosFont.caption2, Sys.secondaryLabel, maxLines = 1)
-                                Sym("chevron.down", sysFont(8, FontWeight.Bold), Sys.secondaryLabel)
+                            val thread = model.thread
+                            val project = thread?.let { me.yetone.alma.threads.ThreadGrouping.project(it, app.workspaces) }
+                            if (project != null) TitleToken(project.name, "folder.fill")
+                            val modelId = thread?.model ?: app.selectedModel
+                            TitleToken(app.models.firstOrNull { it.id == modelId }?.name ?: "Model", firm = true) { ModelMark(modelId) }
+                            if (thread != null && (thread.sidebarPinSlot != null || thread.isFavoritePinned)) {
+                                Sym("pin.fill", 9.dp, Theme.Text.secondary, contentDescription = "Pinned")
                             }
                         }
                         IosMenu(

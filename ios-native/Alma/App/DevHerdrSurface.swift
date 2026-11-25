@@ -35,7 +35,18 @@ struct DevHerdrSurface: View {
             let backend = FakeHerdrBackend(reachable: env["ALMA_DEV_HERDR_LINK"] != "reconnecting")
             app.useBackendForTesting(backend)
             app.devUseAgents(AgentsModel(backend: backend), snapshot: env["ALMA_DEV_HERDR_LINK"] == "reconnecting" ? DevHerdrFixture.snapshot : nil)
-            if let pane = env["ALMA_DEV_HERDR_OPEN"] { path = [AgentRoute.pane(pane)] }
+            if let pane = env["ALMA_DEV_HERDR_OPEN"] {
+                // ALMA_DEV_HERDR_OPEN_AFTER: push it a few seconds in, as a
+                // tap would, to record the push.
+                if let delay = Double(env["ALMA_DEV_HERDR_OPEN_AFTER"] ?? "") {
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(delay))
+                        path = [AgentRoute.pane(pane)]
+                    }
+                } else {
+                    path = [AgentRoute.pane(pane)]
+                }
+            }
             let laterKey = MacScope.active("agents.later")
             if let tab = env["ALMA_DEV_HERDR_LATER"], let day = Calendar.current.date(byAdding: .day, value: 1, to: .now),
                let morning = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: day) {

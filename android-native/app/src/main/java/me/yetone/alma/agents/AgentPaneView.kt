@@ -235,40 +235,22 @@ fun AgentPaneView(paneID: String) {
             NavBar(
                 principal = true,
                 title = {
-                    // Centred between the back button and the two on the
-                    // right, and no wider than the room between them (150).
+                    // Amp's capsule: the name, and under it the agent's
+                    // state, its workspace and its mark, as marked tokens.
                     Box {
-                        Column(
-                            Modifier.widthIn(max = 150.dp)
-                                .then(if (pane.canRestart) Modifier.pressable { titleMenu = true } else Modifier),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        TitleCapsule(
+                            agents.snapshot.name(pane), 200.dp,
+                            if (pane.canRestart) Modifier.pressable { titleMenu = true } else Modifier,
+                            // Restarting is here too, for an agent that is
+                            // idle but stuck (an MCP server gone, a stale config).
+                            chevron = pane.canRestart,
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                T(agents.snapshot.name(pane), IosFont.subheadline.semibold, Theme.Text.primary, Modifier.weight(1f, fill = false), maxLines = 1)
-                                // Restarting is here too, for an agent that is
-                                // idle but stuck (an MCP server gone, a stale config).
-                                if (pane.canRestart) Sym("chevron.down", IosFont.caption2.bold, Theme.Text.tertiary)
-                            }
                             if (!agents.connected) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    Spinner(SpinnerSize.mini, Sys.secondaryLabel)
-                                    T("Reconnecting…", IosFont.caption2, Theme.Text.secondary, maxLines = 1)
-                                }
+                                TitleToken("Reconnecting…") { Spinner(SpinnerSize.mini, Sys.secondaryLabel) }
                             } else {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    AgentStatusDot(pane.agentStatus)
-                                    T(
-                                        listOfNotNull(
-                                            if (pane.agent == null) null else pane.agentStatus.label,
-                                            agents.snapshot.workspace(pane.workspaceID)?.label,
-                                        ).joinToString(" · "),
-                                        IosFont.caption2,
-                                        Theme.Text.secondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
+                                if (pane.agent != null) TitleToken(pane.agentStatus.label, firm = true) { AgentStatusDot(pane.agentStatus) }
+                                agents.snapshot.workspace(pane.workspaceID)?.label?.let { TitleToken(it, "folder.fill") }
+                                AgentGlyph(pane.agent, size = 10.dp)
                             }
                         }
                         IosMenu(

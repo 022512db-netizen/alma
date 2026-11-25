@@ -75,27 +75,16 @@ struct AgentPaneView: View {
             .background(RailProbe(rail: $rail))
             .navigationTitle(agents.snapshot.name(of: pane))
             .navigationBarTitleDisplayMode(.inline)
-            .modifier(PaneTitle(agents: agents, pane: pane))
             .modifier(PRMergeDialog(agents: agents, merging: $merging))
             .toolbar {
-                // iOS 26 draws the title and its status line itself
-                // (PaneTitle): a view of our own in the middle of the bar
-                // went blank for a quarter second as each pane was pushed.
-                if !PaneTitle.native {
-                ToolbarItem(placement: .principal) {
-                    if pane.canRestart {
-                        // Restarting is here too, for an agent that is idle
-                        // but stuck (an MCP server gone, a stale config).
-                        Menu {
-                            RestartMenuItems(agents: agents, pane: pane)
-                        } label: {
-                            title(agents, pane, menu: true)
-                        }
-                        .foregroundStyle(Theme.Text.primary)
-                    } else {
-                        title(agents, pane, menu: false)
-                    }
-                }
+                // The capsule wears its own glass. Left in the bar's shared
+                // glass, it was hidden through the glass's morph after each
+                // push and faded back in: the title went blank for a moment.
+                if #available(iOS 26.0, *) {
+                    ToolbarItem(placement: .principal) { principal(agents, pane) }
+                        .sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem(placement: .principal) { principal(agents, pane) }
                 }
                 let toggles = pane.opensInChat || agents.restarts[pane.id]?.running == true
                 if rail {
@@ -314,74 +303,46 @@ extension AgentPaneView {
 
     /// Centred between the back button and the two on the right, and no
     /// wider than the room between them.
-    private func title(_ agents: AgentsModel, _ pane: HerdrPane, menu: Bool) -> some View {
-        VStack(spacing: 2) {
-            HStack(spacing: 3) {
-                Text(agents.snapshot.name(of: pane)).font(.subheadline.weight(.semibold)).lineLimit(1)
-                if menu {
-                    Image(systemName: "chevron.down")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(Theme.Text.tertiary)
-                }
+    @ViewBuilder
+    private func principal(_ agents: AgentsModel, _ pane: HerdrPane) -> some View {
+        if pane.canRestart {
+            // Restarting is here too, for an agent that is idle
+            // but stuck (an MCP server gone, a stale config).
+            Menu {
+                RestartMenuItems(agents: agents, pane: pane)
+            } label: {
+                title(agents, pane, menu: true)
             }
-            if !agents.connected {
-                HStack(spacing: 5) {
-                    ProgressView().controlSize(.mini)
-                    Text("Reconnecting…")
-                        .font(.caption2)
-                        .foregroundStyle(Theme.Text.secondary)
-                        .lineLimit(1)
-                }
-            } else {
-            HStack(spacing: 5) {
-                AgentStatusDot(status: pane.agentStatus)
-                Text([pane.agent == nil ? nil : pane.agentStatus.label, agents.snapshot.workspace(pane.workspaceID)?.label]
-                    .compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption2)
-                    .foregroundStyle(Theme.Text.secondary)
-                    .lineLimit(1)
-                    .contentTransition(.interpolate)
-            }
-            .animation(Motion.snappy, value: pane.agentStatus)
-            }
+            .foregroundStyle(Theme.Text.primary)
+        } else {
+            title(agents, pane, menu: false)
         }
-        // A phone's bar holds buttons either side, so the title keeps to
+    }
+
+    private func title(_ agents: AgentsModel, _ pane: HerdrPane, menu: Bool) -> some View {
+        // Amp's header: the name in a glass capsule, and under it how the
+        // agent is doing, where it works and which agent it is, as marks.
+        // A phone's bar holds buttons either side, so the capsule keeps to
         // the gap between them. With the bar along the side (iPhone Duo)
         // the top strip holds the title alone, and an iPad's bar has room
         // to spare: there a long name shows whole rather than cut short.
-        .frame(maxWidth: rail ? 560 : sizeClass == .regular ? (OrientationLock.isDuo ? 240 : 320) : 150)
-    }
-}
-
-/// The pane's name in the bar, its status and folder under it, and
-/// Restart in the menu off the name. Drawn by the bar itself on iOS 26: a
-/// title view of our own faded out and back as the page was pushed, the
-/// bar empty in between, while the bar's own title rides the push.
-private struct PaneTitle: ViewModifier {
-    let agents: AgentsModel
-    let pane: HerdrPane
-
-    static let native: Bool = {
-        if #available(iOS 26.0, *) { true } else { false }
-    }()
-
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *), pane.canRestart {
-            content
-                .navigationSubtitle(subtitle)
-                .toolbarTitleMenu { RestartMenuItems(agents: agents, pane: pane) }
-        } else if #available(iOS 26.0, *) {
-            content.navigationSubtitle(subtitle)
-        } else {
-            content
+        TitleCapsule(title: agents.snapshot.name(of: pane), chevron: menu,
+                     maxWidth: rail ? 560 : sizeClass == .regular ? (OrientationLock.isDuo ? 280 : 360) : 200) {
+            if !agents.connected {
+                TitleToken(text: String(localized: "Reconnecting…")) { ProgressView().controlSize(.mini) }
+            } else {
+                if pane.agent != nil {
+                    TitleToken(text: pane.agentStatus.label) { AgentStatusDot(status: pane.agentStatus) }
+                        .contentTransition(.interpolate)
+                        .animation(Motion.snappy, value: pane.agentStatus)
+                        .layoutPriority(1)
+                }
+                if let ws = agents.snapshot.workspace(pane.workspaceID)?.label {
+                    TitleToken(ws, systemImage: "folder.fill")
+                }
+                AgentGlyph(agent: pane.agent)
+            }
         }
-    }
-
-    /// The bar draws its subtitle in one colour, so the status goes as words.
-    private var subtitle: Text {
-        if !agents.connected { return Text("Reconnecting…") }
-        return Text([pane.agent == nil ? nil : pane.agentStatus.label, agents.snapshot.workspace(pane.workspaceID)?.label]
-            .compactMap { $0 }.joined(separator: " · "))
     }
 }
 
