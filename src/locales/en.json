@@ -5484,6 +5484,60 @@
         }
     },
     "herdr": {
+        "swarm": {
+            "open": "Open the swarm",
+            "untitled": "Swarm",
+            "done": "Done",
+            "nWorking": "{{count}} working",
+            "nWaiting": "{{count}} waiting",
+            "needsYou": "Needs you",
+            "workers_one": "{{count}} worker",
+            "workers_other": "{{count}} workers",
+            "posts_one": "{{count}} post",
+            "posts_other": "{{count}} posts",
+            "since": "since {{time}}",
+            "finished": "Finished",
+            "progress": "Progress",
+            "ofDone": "{{done}} of {{total}} done",
+            "tasks": "Tasks",
+            "other": "Other",
+            "end": "End swarm",
+            "endConfirm": "Click again to end",
+            "openChat": "Open {{name}}'s chat",
+            "allChannels": "All",
+            "noPosts": "Nothing on the board yet",
+            "older": "Earlier posts are on the computer: alma swarm read --since 0",
+            "you": "You",
+            "more": "More",
+            "placeholder": "Post to the board — @name wakes them",
+            "placeholderIn": "Post to #{{channel}}",
+            "send": "Post",
+            "coordinator": "coordinator",
+            "kill": "Kill {{name}}",
+            "killConfirm": "Kill",
+            "replay": "Replay",
+            "stopReplay": "Stop",
+            "noGraph": "Mentions between members show up here",
+            "state": {
+                "working": "Working",
+                "waiting": "Waiting",
+                "blocked": "Needs you",
+                "starting": "Starting",
+                "stopped": "Stopped",
+                "killed": "Killed"
+            },
+            "tab": {
+                "overview": "Overview",
+                "board": "Board",
+                "members": "Members",
+                "graph": "Graph"
+            },
+            "badge": {
+                "done": "Done",
+                "brief": "Brief",
+                "stall": "Stalled"
+            }
+        },
         "notify": {
             "needsYou": "Needs your input",
             "finished": "Finished",

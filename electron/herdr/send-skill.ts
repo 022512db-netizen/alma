@@ -10,7 +10,7 @@ import os from 'os';
 import path from 'path';
 
 export const SEND_SKILL_NAME = 'alma-send-file';
-const MARKER = '<!-- alma-managed-skill: Alma keeps this file up to date. Edit a copy under another name to keep your changes. -->';
+export const MARKER = '<!-- alma-managed-skill: Alma keeps this file up to date. Edit a copy under another name to keep your changes. -->';
 
 export const SEND_SKILL = `---
 name: ${SEND_SKILL_NAME}
@@ -54,15 +54,20 @@ export function agentSkillDirs(home = os.homedir(), env: Partial<NodeJS.ProcessE
 
 /** Writes the skill into each folder where it is missing or out of date; returns the files written. */
 export function installSendSkill(dirs = agentSkillDirs()): string[] {
+    return installManagedSkill(SEND_SKILL_NAME, SEND_SKILL, dirs);
+}
+
+/** Writes a skill Alma keeps (its text carries MARKER) into each folder; a copy without the marker is the user's and stays. */
+export function installManagedSkill(name: string, text: string, dirs = agentSkillDirs()): string[] {
     const written: string[] = [];
     for (const dir of dirs) {
-        const file = path.join(dir, SEND_SKILL_NAME, 'SKILL.md');
+        const file = path.join(dir, name, 'SKILL.md');
         try {
             const cur = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
-            if (cur === SEND_SKILL) continue;
+            if (cur === text) continue;
             if (cur !== null && !cur.includes(MARKER)) continue; // the user's own now
             fs.mkdirSync(path.dirname(file), { recursive: true });
-            fs.writeFileSync(file, SEND_SKILL);
+            fs.writeFileSync(file, text);
             written.push(file);
         } catch {
             // a folder we may not write: the agent goes without

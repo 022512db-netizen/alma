@@ -5353,6 +5353,60 @@
         }
     },
     "herdr": {
+        "swarm": {
+            "open": "Swarm を開く",
+            "untitled": "Swarm",
+            "done": "完了",
+            "nWorking": "{{count}} 件作業中",
+            "nWaiting": "{{count}} 件待機中",
+            "needsYou": "あなた待ち",
+            "workers_one": "ワーカー {{count}}",
+            "workers_other": "ワーカー {{count}}",
+            "posts_one": "投稿 {{count}}",
+            "posts_other": "投稿 {{count}}",
+            "since": "{{time}} から",
+            "finished": "完了しました",
+            "progress": "進捗",
+            "ofDone": "{{total}} 件中 {{done}} 件完了",
+            "tasks": "タスク",
+            "other": "その他",
+            "end": "Swarm を終了",
+            "endConfirm": "もう一度クリックで終了",
+            "openChat": "{{name}} のチャットを開く",
+            "allChannels": "すべて",
+            "noPosts": "ボードにはまだ何もありません",
+            "older": "それ以前の投稿はコンピューター上に：alma swarm read --since 0",
+            "you": "あなた",
+            "more": "続き",
+            "placeholder": "ボードに投稿 — @名前 で呼び出し",
+            "placeholderIn": "#{{channel}} に投稿",
+            "send": "投稿",
+            "coordinator": "コーディネーター",
+            "kill": "{{name}} を停止",
+            "killConfirm": "停止",
+            "replay": "リプレイ",
+            "stopReplay": "停止",
+            "noGraph": "メンバー間のメンションがここに表示されます",
+            "state": {
+                "working": "作業中",
+                "waiting": "待機中",
+                "blocked": "あなた待ち",
+                "starting": "起動中",
+                "stopped": "停止中",
+                "killed": "停止済み"
+            },
+            "tab": {
+                "overview": "概要",
+                "board": "ボード",
+                "members": "メンバー",
+                "graph": "グラフ"
+            },
+            "badge": {
+                "done": "完了",
+                "brief": "ブリーフ",
+                "stall": "停滞"
+            }
+        },
         "notify": {
             "needsYou": "入力が必要です",
             "finished": "完了しました",

@@ -542,6 +542,11 @@ private struct AgentChatView: View {
     @State private var findReveal = 0
     @State private var findLoading = false
     @State private var findCache = AgentFind.ShownCache()
+    /// The swarm this pane is in (AgentSwarm*.swift), and its sheet.
+    @State private var swarm = SwarmModel()
+    @State private var swarmShown = !(ProcessInfo.processInfo.environment["ALMA_DEV_SWARM_TAB"] ?? "").isEmpty
+    /// A member's pane picked in the sheet, opened once the sheet is gone.
+    @State private var swarmPane: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Bumped by the page's Find in Chat.
@@ -611,6 +616,11 @@ private struct AgentChatView: View {
                     if !model.queued.isEmpty {
                         AgentQueuedStack(queued: model.queued).transition(.floatUp)
                     }
+                    if let snap = swarm.snap, !finding {
+                        AgentSwarmStrip(snap: snap) { swarmShown = true }
+                            .padding(.horizontal, Theme.Spacing.gutter)
+                            .transition(.floatUp)
+                    }
                     if let restart, restart.phase != .done {
                         RestartBar(restart: restart, showScreen: showScreen, dismiss: { agents.dismissRestart(pane.id) }) {
                             agents.dismissRestart(pane.id)
@@ -677,6 +687,7 @@ private struct AgentChatView: View {
                 .animation(Motion.settle, value: restart?.phase)
                 .animation(Motion.settle, value: subagents.isEmpty)
                 .animation(Motion.settle, value: showsWorking)
+                .animation(Swarm.enter, value: swarm.snap == nil)
                 .onChange(of: subagents.isEmpty) { _, empty in if empty { subagentsShown = false } }
                 .pageSheet(item: $openSubagent) { AgentSubagentSheet(paneID: pane.id, tool: $0) }
                 // Finding, the bar stands in the composer's place. The composer
@@ -707,6 +718,24 @@ private struct AgentChatView: View {
         .task(id: app.connectionGeneration) {
             guard let backend = app.backend else { return }
             await model.run(backend)
+        }
+        .task(id: "\(app.connectionGeneration)|\(pane.id)") {
+            guard let backend = app.backend else { return }
+            await swarm.run(backend, pane: pane.id)
+        }
+        .sheet(isPresented: $swarmShown, onDismiss: {
+            guard let id = swarmPane else { return }
+            swarmPane = nil
+            guard id != pane.id else { return }
+            app.requestedPush = true
+            app.requestedThreadId = AgentRoute.pane(id)
+        }) {
+            AgentSwarmSheet(model: swarm, tab: SwarmTab(rawValue: ProcessInfo.processInfo.environment["ALMA_DEV_SWARM_TAB"] ?? "") ?? .overview) { id in
+                swarmPane = id
+                swarmShown = false
+            }
+            .presentationDetents([.large])
+            .swarmFormSizing()
         }
         .task(id: pane.agentStatus) { await readSuggestion() }
         .task(id: FailureKey(status: pane.agentStatus, last: model.items.last?.id, sending: model.sending.count)) { await readFailure() }

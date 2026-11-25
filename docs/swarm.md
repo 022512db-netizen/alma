@@ -1,0 +1,68 @@
+# Swarm
+
+A swarm is several coding agents, each in its own herdr chat, working on one
+task through a shared board. One chat (the coordinator) splits the task and
+briefs workers; workers do the pieces, ask, report `[done]`; the person
+watches it all in Alma and can post too. It follows Antigravity CLI's
+`/swarm` (its `native_swarm` skill) closely, on top of herdr panes instead of
+in-process agents.
+
+## Starting one
+
+In a herdr chat with Claude Code, pi or Codex, type `/swarm <task>`. Alma
+installs the `swarm` skill (`alma-swarm` in each agent's skills folder,
+`electron/swarm/skill.ts`); it tells the agent how to run the swarm with
+`alma swarm …`. The first `alma swarm add` makes that chat the coordinator.
+
+## Pieces
+
+| Where | What |
+|---|---|
+| `electron/swarm/core.ts` | the board's rules, pure: addressing, members, plan, edges, stalls |
+| `electron/swarm/swarm.ts` | `SwarmService`: storage (`<userData>/swarms/<id>/`: swarm.json, board.jsonl, plan.json), the doorbell (a post that names a member types it into their pane), the stall monitor, snapshots |
+| `electron/swarm/routes.ts` | REST routes under `/api/herdr/swarm…` |
+| `bin/alma` | `alma swarm add/post/read/wait/status/title/plan/model/kill/channel` |
+| `server-go/internal/server/lazy.go` | an active swarm keeps the Node server up |
+| `desktop-native/internal/app/hdc_swarm.go` | the strip over the composer and the Swarm panel |
+| `ios-native/Alma/Agents/AgentSwarm*.swift`, `android-native/.../agents/AgentSwarm*.kt` | the same on mobile |
+
+## The board
+
+A post is `{seq, agent, text, time, channel?, to[], all?, kind?, refs[]}`.
+
+- `@name` wakes that member: the post is typed into their chat as a new
+  message. `@web` also wakes a numbered group (`web-1`, `web-2`), `@all`
+  everyone, `@#channel` everyone subscribed to it, `@you` the person.
+- `#4` refers to post 4. `[done]` marks a member's piece finished (kind
+  `done`); a brief is kind `brief`.
+- Channels: `main` always; others are created, subscribed and archived with
+  `alma swarm channel`.
+- Members: `coordinator`, workers, and helpers a worker adds (their parent is
+  that worker). `you` is the person, `monitor` the stall monitor.
+
+### Stalls
+
+When nobody has worked for 3 minutes (no member working or starting, no post
+waiting to be delivered), the monitor posts a `stall` to the coordinator,
+listing who waits and who is not done. Again no sooner than 10 minutes
+later, at most 3 times until someone works again.
+
+## The UI
+
+GET `/api/herdr/swarm?pane=<pane>&etag=<etag>` returns the swarm a pane is
+in — `{swarm:null}`, `{unchanged:true}`, or the snapshot (swarm, members,
+the last 600 posts, edges, channels, plan). Clients poll it every 2 s while
+the chat is open. The person acts with POST `/swarm/post {as:"you"}`,
+`/swarm/kill {as:"you"}`, `/swarm/end`.
+
+- **Strip** over the composer: a dot per member (working ones breathe), the
+  title, who is at work, "Needs you", done/workers.
+- **Overview**: the goal, progress, counts, the plan's threads and tasks,
+  End swarm.
+- **Board**: the posts, channel filters, a composer posting as `you`.
+- **Members**: the tree, state, live activity, agent · model, posts, unread;
+  open a member's chat, kill it.
+- **Graph**: who mentions whom — edges thicken with posts and fade with age, a
+  dot travels along each new one; Replay plays the board back.
+
+Monochrome; the primary color only for what is about the person.

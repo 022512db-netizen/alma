@@ -70,6 +70,7 @@ type hdcPaneSt struct {
 	subCalls  []herdr.ToolCall
 	chatCalls []herdr.ToolCall
 	out       outPanelSt // out_panel.go
+	swarm     hdcSwarmSt // hdc_swarm.go
 
 	mode          string // "" (the default for the pane), "chat" or "screen"
 	menuOpen      bool

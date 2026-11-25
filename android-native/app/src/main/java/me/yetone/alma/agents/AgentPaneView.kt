@@ -851,6 +851,9 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
                     }
                 }
             }
+            // The swarm this chat is in, if any: a strip that opens its panel.
+            val swarm = remember(pane.id) { AgentSwarmModel(pane.id) }
+            AgentSwarmBar(agents.backend, swarm, Modifier.padding(horizontal = Theme.Spacing.gutter))
             AgentComposer(
                 agents, pane, model, lightbox,
                 offline = !agents.connected,

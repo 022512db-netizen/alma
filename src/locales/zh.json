@@ -5469,6 +5469,60 @@
         }
     },
     "herdr": {
+        "swarm": {
+            "open": "打开 Swarm",
+            "untitled": "Swarm",
+            "done": "已完成",
+            "nWorking": "{{count}} 个在干活",
+            "nWaiting": "{{count}} 个在等",
+            "needsYou": "等你回复",
+            "workers_one": "{{count}} 个 worker",
+            "workers_other": "{{count}} 个 worker",
+            "posts_one": "{{count}} 条消息",
+            "posts_other": "{{count}} 条消息",
+            "since": "{{time}} 开始",
+            "finished": "已完成",
+            "progress": "进度",
+            "ofDone": "{{done}}/{{total}} 完成",
+            "tasks": "任务",
+            "other": "其他",
+            "end": "结束 Swarm",
+            "endConfirm": "再点一次结束",
+            "openChat": "打开 {{name}} 的对话",
+            "allChannels": "全部",
+            "noPosts": "看板上还没有消息",
+            "older": "更早的消息在电脑上：alma swarm read --since 0",
+            "you": "你",
+            "more": "展开",
+            "placeholder": "发到看板 — @名字 会叫醒对方",
+            "placeholderIn": "发到 #{{channel}}",
+            "send": "发送",
+            "coordinator": "协调者",
+            "kill": "终止 {{name}}",
+            "killConfirm": "终止",
+            "replay": "回放",
+            "stopReplay": "停止",
+            "noGraph": "成员之间的 @ 会显示在这里",
+            "state": {
+                "working": "干活中",
+                "waiting": "等待中",
+                "blocked": "等你回复",
+                "starting": "启动中",
+                "stopped": "已停下",
+                "killed": "已终止"
+            },
+            "tab": {
+                "overview": "概览",
+                "board": "看板",
+                "members": "成员",
+                "graph": "关系图"
+            },
+            "badge": {
+                "done": "完成",
+                "brief": "任务说明",
+                "stall": "卡住了"
+            }
+        },
         "notify": {
             "needsYou": "需要你回复",
             "finished": "已完成",

@@ -89,6 +89,8 @@ export interface TaskRequest {
     agent?: TaskAgent;
     /** Names the new chat's tab. */
     title?: string;
+    /** The agent's own command-line arguments for a new chat (a swarm worker's --model). */
+    args?: string[];
 }
 
 const snap = (deps: TaskDeps): Snapshot => (deps.snapshot() as Snapshot | null) ?? {};
@@ -247,11 +249,11 @@ async function prompt(deps: TaskDeps, target: string, pane: string, text: string
 }
 
 /** Opens an agent in a fresh pane; returns the name herdr knows it by, if it started it. */
-async function startAgent(deps: TaskDeps, pane: string, agent: TaskAgent): Promise<string | null> {
+async function startAgent(deps: TaskDeps, pane: string, agent: TaskAgent, args?: string[]): Promise<string | null> {
     const name = `${agent}-${Math.random().toString(16).slice(2, 10)}`;
     for (let attempt = 0; attempt < 60; attempt++) {
         try {
-            await deps.call('agent.start', { name, kind: agent, pane_id: pane }, 40_000);
+            await deps.call('agent.start', { name, kind: agent, pane_id: pane, ...(args?.length ? { args } : {}) }, 40_000);
             return name;
         } catch (err) {
             const message = errText(err);
@@ -263,7 +265,10 @@ async function startAgent(deps: TaskDeps, pane: string, agent: TaskAgent): Promi
         }
     }
     // A herdr without agent.start: type the command.
-    await deps.call('pane.send_text', { pane_id: pane, text: agent });
+    await deps.call('pane.send_text', {
+        pane_id: pane,
+        text: [agent, ...(args ?? []).map(a => (/^[\w./:=@-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`))].join(' '),
+    });
     await deps.call('pane.send_keys', { pane_id: pane, keys: ['enter'] });
     await deps.sleep(4_000);
     return null;
@@ -281,7 +286,11 @@ export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskRe
         const ws = all.find(w => w.chats.some(c => c.pane_id === req.pane));
         const chat = ws?.chats.find(c => c.pane_id === req.pane);
         if (!ws || !chat) throw new HerdrRpcError('not_found', `no herdr chat ${req.pane}; run \`alma herdr chats\``);
-        if (!chat.agent) throw new HerdrRpcError('no_agent', `${req.pane} is a shell with no agent in it; type a command into it with \`alma herdr run --pane ${req.pane} "<command>"\`, or open a new chat in ${ws.label}`);
+        if (!chat.agent)
+            throw new HerdrRpcError(
+                'no_agent',
+                `${req.pane} is a shell with no agent in it; type a command into it with \`alma herdr run --pane ${req.pane} "<command>"\`, or open a new chat in ${ws.label}`
+            );
         if (chat.status === 'working') throw new HerdrRpcError('busy', `${req.pane} is in the middle of a turn; pick a free chat or open a new one`);
         if (chat.status === 'blocked') throw new HerdrRpcError('agent_blocked', `${req.pane} is waiting on the user; pick a free chat or open a new one`);
         await prompt(deps, chat.pane_id, chat.pane_id, text, false);
@@ -337,7 +346,7 @@ export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskRe
     };
     remember(workspaceId || (snap(deps).panes ?? []).find(p => p.pane_id === pane)?.workspace_id);
 
-    const name = await startAgent(deps, pane, agent);
+    const name = await startAgent(deps, pane, agent, req.args);
     if (text) await prompt(deps, name ?? pane, pane, text, true);
 
     // The tab it landed in, once the snapshot has it.

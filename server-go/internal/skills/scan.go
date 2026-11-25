@@ -98,9 +98,9 @@ func scanDirDepth(dir, source string, depth int) []*jsonx.Object {
 		if !isDir {
 			continue
 		}
-		// electron/herdr/send-skill.ts writes it for the agents in herdr
-		// panes; Alma's own is send-file.
-		if e.Name() == "alma-send-file" {
+		// electron/herdr/send-skill.ts and electron/swarm/skill.ts write
+		// these for the agents in herdr panes; Alma's own is send-file.
+		if e.Name() == "alma-send-file" || e.Name() == "alma-swarm" {
 			continue
 		}
 		raw, err := os.ReadFile(filepath.Join(skillDir, "SKILL.md"))

@@ -123,6 +123,8 @@ import { MOBILE_DEVICE_HEADER, MobileDeviceRevokedError, MobilePushService, regi
 import { boardHerdrHost, followedHerdrChats, handleHerdrSocket, herdrAvailable, registerHerdrRoutes, type HerdrAgentAlert } from './herdr';
 import { BoardService } from './board/board';
 import { registerBoardRoutes } from './board/routes';
+import { SwarmService } from './swarm/swarm';
+import { registerSwarmRoutes } from './swarm/routes';
 import { registerHerdrComputerRoutes } from './herdr/computers';
 import { HERDR_REMOTE_PREFIX, handleHerdrRemoteSocket, registerHerdrRemoteRoutes } from './herdr-remote';
 import { defaultHerdrAgent } from './herdr/default-agent';
@@ -8973,6 +8975,14 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         });
         registerBoardRoutes(this.app, boards);
         boards.start();
+        // Swarms: a coordinator chat and its workers on one board (docs/swarm.md).
+        const swarms = new SwarmService({
+            dir: path.join(app?.getPath ? app.getPath('userData') : process.cwd(), 'swarms'),
+            herdr: boardHerdrHost,
+            changed: swarmId => this.broadcastThreadSync('swarm_changed', { swarmId }),
+        });
+        registerSwarmRoutes(this.app, swarms);
+        swarms.start();
         // herdr on other computers, for this desktop's own windows (see electron/herdr-remote).
         registerHerdrRemoteRoutes(this.app);
         // The herdr skill hands coding work to herdr: offered only while herdr answers here.

@@ -761,6 +761,8 @@ Usage:
       [--project NAME|ID]              Put the threads that look at its stops in this Alma project
       [--nudge-after MIN] [--max-nudges N]   Check on it after MIN minutes still (default 30, at least 5), at most N times (0: never)
 
+  alma swarm add <name> --brief B      Swarm (inside a herdr chat): add a worker agent in its own chat; the first add makes you the coordinator. See: alma swarm help
+  alma swarm post|read|wait|status     Talk on the swarm's board (@name wakes a member), read it, wait for a post, list members
   alma board                           Boards: coding tasks as cards, each run in its own herdr chat (counts per column)
   alma board new <name> [--workspace W|--cwd D] [--agent A] [--parallel N] [--follow]   A new board; it runs its To-do cards by itself, N at a time (default 5, 0 = only by hand)
   alma board show <board>              Its cards by column: To do, In progress, Review, Done
@@ -5156,6 +5158,166 @@ Environment:
     }
 
     // ── board: coding tasks on a kanban, each run in a herdr chat ────
+    if (cmd === 'swarm') {
+        // A swarm of agents in herdr chats on one board (docs/swarm.md; the `swarm` skill).
+        const sub = args[1];
+        const rest = args.slice(2);
+        const flag = name => {
+            const i = rest.indexOf(name);
+            if (i < 0) return undefined;
+            const v = rest[i + 1];
+            rest.splice(i, 2);
+            return v;
+        };
+        const flags = name => {
+            const out = [];
+            for (let v = flag(name); v !== undefined; v = flag(name)) out.push(v);
+            return out;
+        };
+        const has = name => {
+            const i = rest.indexOf(name);
+            if (i < 0) return false;
+            rest.splice(i, 1);
+            return true;
+        };
+        const pane = process.env.HERDR_PANE_ID;
+        const usage = `Usage: alma swarm <command> (run inside a herdr chat)
+  add <name> --brief "<everything it needs>" [--n K | --task "…" …] [--agent claude|codex|pi] [--model M]
+             [--workspace inherit|share|branch] [--channel C …] [--cwd DIR] [--title "…"]
+  post "<text with @name>" [--channel C]
+  read [--since N] [--mentions]
+  wait [--since N] [--all] [--timeout SECONDS]
+  status
+  title "<title>"
+  plan '<json {goal, tasks, threads}>'
+  model <name> <model>
+  kill <name>
+  channel list | create <name> [--member M …] | subscribe <name> [--member M] | unsubscribe <name> [--member M] | archive <name>`;
+        if (!sub || sub === 'help' || sub === '--help' || sub === '-h') {
+            console.log(usage);
+            return;
+        }
+        if (!pane) {
+            console.error('Error: `alma swarm` runs inside a herdr chat (HERDR_PANE_ID is not set).');
+            process.exit(1);
+        }
+        const call = async (method, p, body) => {
+            let resp;
+            try {
+                resp = await fetch(`${BASE_URL}${p}`, {
+                    method,
+                    headers: { 'Content-Type': 'application/json' },
+                    ...(body !== undefined ? { body: JSON.stringify({ ...body, pane }) } : {}),
+                });
+            } catch (err) {
+                console.error(describeConnectError(err));
+                process.exit(1);
+            }
+            const o = await resp.json().catch(() => null);
+            if (!o) {
+                console.error(`Error: HTTP ${resp.status} ${resp.statusText}${resp.status === 404 ? ' (this Alma has no swarms yet; update it)' : ''}`);
+                process.exit(1);
+            }
+            if (o.error) {
+                console.error(`Error: ${o.error.message} (${o.error.code})`);
+                process.exit(1);
+            }
+            return o;
+        };
+        const q = o =>
+            new URLSearchParams(Object.fromEntries(Object.entries({ pane, ...o }).filter(([, v]) => v !== undefined && v !== false).map(([k, v]) => [k, String(v)]))).toString();
+        const text = () => rest.join(' ').trim();
+        if (sub === 'add') {
+            const brief = flag('--brief');
+            const n = flag('--n');
+            const tasks = flags('--task');
+            const channels = flags('--channel');
+            const body = {
+                brief,
+                n: n !== undefined ? Number(n) : undefined,
+                tasks: tasks.length ? tasks : undefined,
+                channels: channels.length ? channels : undefined,
+                agent: flag('--agent'),
+                model: flag('--model'),
+                workspace: flag('--workspace'),
+                cwd: flag('--cwd'),
+                title: flag('--title'),
+                name: rest[0],
+            };
+            if (!body.name || !brief) {
+                console.error(usage);
+                process.exit(1);
+            }
+            const o = await call('POST', '/api/herdr/swarm/add', body);
+            for (const a of o.added) console.log(`✅ @${a.name} started (${a.pane})`);
+            for (const e of o.errors) console.log(`⚠️ ${e}`);
+            console.log(`Swarm "${o.title}" (${o.swarm}). The user watches it in Alma's Swarm panel.`);
+            return;
+        }
+        if (sub === 'post' || sub === 'say') {
+            const channel = flag('--channel');
+            const t = text();
+            if (!t) {
+                console.error('Usage: alma swarm post "@name <text>" [--channel C]');
+                process.exit(1);
+            }
+            const { post } = await call('POST', '/api/herdr/swarm/post', { text: t, channel });
+            console.log(`#${post.seq} posted${post.to.length ? ` → ${post.to.map(n => '@' + n).join(' ')}` : ' (it names nobody, so nobody is woken)'}`);
+            return;
+        }
+        if (sub === 'read') {
+            const o = await call('GET', `/api/herdr/swarm/read?${q({ since: flag('--since'), mentions: has('--mentions') ? 1 : undefined })}`);
+            console.log(o.text);
+            return;
+        }
+        if (sub === 'wait') {
+            const o = await call('GET', `/api/herdr/swarm/wait?${q({ since: flag('--since'), mentions: has('--all') ? 0 : undefined, timeout: flag('--timeout') })}`);
+            console.log(o.timedOut && o.text.startsWith('(') ? `${o.text} — timed out` : o.text);
+            return;
+        }
+        if (sub === 'status') {
+            console.log((await call('GET', `/api/herdr/swarm/status?${q({})}`)).text);
+            return;
+        }
+        if (sub === 'title') {
+            const o = await call('POST', '/api/herdr/swarm/title', { title: text() });
+            console.log(`✅ Swarm "${o.title}"`);
+            return;
+        }
+        if (sub === 'plan') {
+            let plan;
+            try {
+                plan = JSON.parse(text());
+            } catch (err) {
+                console.error(`Error: the plan is JSON: ${err.message}`);
+                process.exit(1);
+            }
+            await call('POST', '/api/herdr/swarm/plan', { plan });
+            console.log('✅ Plan saved');
+            return;
+        }
+        if (sub === 'model') {
+            const [name, model] = rest;
+            await call('POST', '/api/herdr/swarm/model', { name, model });
+            console.log(`✅ @${name} now runs ${model}`);
+            return;
+        }
+        if (sub === 'kill') {
+            const o = await call('POST', '/api/herdr/swarm/kill', { name: rest[0] });
+            console.log(`✅ Killed ${o.killed.map(n => '@' + n).join(' ')}`);
+            return;
+        }
+        if (sub === 'channel' || sub === 'channels') {
+            const op = rest.shift() || 'list';
+            const members = flags('--member');
+            const o = await call('POST', '/api/herdr/swarm/channel', { op, name: rest[0], member: members[0], members });
+            for (const c of o.channels) console.log(`#${c.name}${c.archived ? ' (archived)' : ''}${o.yours.includes(c.name) ? ' ✓' : ''}`);
+            return;
+        }
+        console.error(usage);
+        process.exit(1);
+    }
+
     if (cmd === 'board' || cmd === 'boards') {
         const sub = args[1];
         const rest = args.slice(2);

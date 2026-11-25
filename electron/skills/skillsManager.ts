@@ -388,7 +388,7 @@ class SkillsManager {
                 }
                 if (!isDir) continue;
                 // herdr/send-skill.ts: written for the agents in herdr panes; Alma's own is send-file.
-                if (entry.name === 'alma-send-file') continue;
+                if (entry.name === 'alma-send-file' || entry.name === 'alma-swarm') continue;
                 const skillMdPath = path.join(skillDir, 'SKILL.md');
 
                 try {

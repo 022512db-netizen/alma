@@ -26,6 +26,9 @@ import (
 // func(*http.Request) any answers each request).
 var hdcFakeSubagent any
 
+// hdcFakeSwarm answers GET /api/herdr/swarm: func(*http.Request) any.
+var hdcFakeSwarm any
+
 // hdcFakePRs is what /api/herdr/prs answers: a failing PR on p1, a green
 // one on p2.
 var hdcFakePRs = `{"prs":{` +
@@ -106,6 +109,13 @@ func hdcFakeHerdr(t *testing.T, fx *hdcFixture, more ...func(*http.ServeMux)) *h
 			return
 		}
 		write(w, map[string]any{"items": []any{}})
+	})
+	mux.HandleFunc("/api/herdr/swarm", func(w http.ResponseWriter, r *http.Request) {
+		if f, ok := hdcFakeSwarm.(func(*http.Request) any); ok {
+			write(w, f(r))
+			return
+		}
+		write(w, map[string]any{"swarm": nil})
 	})
 	mux.HandleFunc("/api/herdr/rpc", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {

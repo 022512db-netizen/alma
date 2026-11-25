@@ -43,7 +43,8 @@ import { HerdrScreenStream } from './screen';
 import { launchUrl, openableUrl, openUrlHere } from './open-url';
 import { forgetOpened, markOpened, readOpened } from './opened';
 import { listWorkspaces, sendTask, taskLine, type TaskAgent, type TaskResult } from './task';
-import { installSendSkill } from './send-skill';
+import { installManagedSkill, installSendSkill } from './send-skill';
+import { SWARM_SKILL, SWARM_SKILL_NAME } from '../swarm/skill';
 import {
     HerdrTaskWatches,
     SETTLE_MS,
@@ -1364,6 +1365,7 @@ async function startHerdrTask(
             cwd: str(b.cwd),
             agent: (agent as TaskAgent | undefined) ?? defaultAgentOf(options),
             title: str(b.title),
+            ...(Array.isArray(b.args) && b.args.every(a => typeof a === 'string') ? { args: b.args as string[] } : {}),
         }
     );
     const thread = str(b.thread_id);
@@ -1392,7 +1394,12 @@ export interface BoardHerdrHost {
     /** Status changes and snapshots, as the hub sends them. */
     join(listener: (message: HerdrHubMessage) => void): () => void;
     /** Starts a task (see startHerdrTask); throws HerdrRpcError. */
-    start(body: { text: string; pane?: string; workspace?: string; cwd?: string; agent?: string; title?: string; thread_id?: string }, followTask?: string): Promise<TaskResult>;
+    start(
+        body: { text: string; pane?: string; workspace?: string; cwd?: string; agent?: string; title?: string; thread_id?: string; args?: string[] },
+        followTask?: string
+    ): Promise<TaskResult>;
+    /** One herdr socket call (the swarm closes and renames its members' tabs). */
+    call(method: string, params: unknown, timeoutMs?: number): Promise<unknown>;
     /** A chat's final words in its latest turn, or null. */
     lastReply(paneId: string): Promise<string | null>;
     /** The personal agent's main conversation (the follower of a board's chats), or null. */
@@ -1411,6 +1418,7 @@ export function boardHerdrHost(): BoardHerdrHost | null {
         join: listener => svc.hub.join(listener).leave,
         start: async (body, followTask) => (await startHerdrTask(svc, options, openedFile, body, followTask)).result,
         lastReply: paneId => svc.lastReplyOf(paneId),
+        call: (method, params, timeoutMs) => svc.call(method, params, timeoutMs),
         mainThread: () => options.mainThread?.() ?? null,
     };
 }
@@ -1429,7 +1437,10 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
     const svc = (service = new HerdrService(options));
     serviceOptions = options;
     // send-skill.ts: agents in herdr panes learn `alma send file`.
-    setTimeout(() => installSendSkill(), 0);
+    setTimeout(() => {
+        installSendSkill();
+        installManagedSkill(SWARM_SKILL_NAME, SWARM_SKILL);
+    }, 0);
     const prs = new HerdrPRs();
     // Workspaces `alma herdr new` opened itself (Go's task route adds to it too).
     const openedFile = path.join(options.dataDir, 'opened-workspaces.json');

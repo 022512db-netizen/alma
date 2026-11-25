@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"log"
 	"net/http"
 	"os"
@@ -23,6 +24,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/schema"
 	"github.com/yetone/alma/server-go/internal/startup"
+	"github.com/yetone/alma/server-go/internal/store"
 	"github.com/yetone/alma/server-go/internal/teamhost"
 	"github.com/yetone/alma/server-go/internal/threads"
 )
@@ -244,7 +246,43 @@ func (s *Server) lazyBootNeed(ctx context.Context, db *sql.DB) string {
 	if _, err := os.Stat(filepath.Join(userConfigDir("personal"), "state.json")); err == nil {
 		return "personal agent state"
 	}
+	if activeSwarm(filepath.Join(store.DataDir(), "swarms"), time.Now()) {
+		return "active swarm"
+	}
 	return ""
+}
+
+// activeSwarmAge: a swarm not done and written within this long still has
+// members to wake, which Node's SwarmService does (electron/swarm).
+const activeSwarmAge = 24 * time.Hour
+
+// activeSwarm reports a swarm under dir (<id>/swarm.json) that is not done
+// and was updated within activeSwarmAge of now.
+func activeSwarm(dir string, now time.Time) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), "sw_") {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, e.Name(), "swarm.json"))
+		if err != nil {
+			continue
+		}
+		var st struct {
+			UpdatedAt string `json:"updatedAt"`
+			Done      any    `json:"done"`
+		}
+		if json.Unmarshal(raw, &st) != nil || st.Done != nil {
+			continue
+		}
+		if t, err := time.Parse(time.RFC3339Nano, st.UpdatedAt); err == nil && now.Sub(t) < activeSwarmAge {
+			return true
+		}
+	}
+	return false
 }
 
 // nodeServiceReason names a section of settings st that makes Node start

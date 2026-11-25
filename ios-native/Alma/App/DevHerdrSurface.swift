@@ -383,6 +383,10 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             json = ["prs": DevHerdrFixture.prs]
         } else if path.hasPrefix("/api/herdr/pr/merge") {
             json = ["ok": true]
+        } else if path.hasPrefix("/api/herdr/swarm") {
+            // A swarm for p4's chat: ALMA_DEV_HERDR_SWARM=1 (DevSwarmFixture).
+            let pane = URLComponents(string: path)?.queryItems?.first { $0.name == "pane" }?.value
+            json = DevSwarmFixture.enabled && (pane == nil || pane == "p4") ? DevSwarmFixture.handle(method, path, body: body) : ["swarm": .null]
         } else if path.hasPrefix("/api/herdr/chat"), trust {
             json = ["error": ["code": "no_agent_session"]]
         } else if path.hasPrefix("/api/herdr/chat") {
