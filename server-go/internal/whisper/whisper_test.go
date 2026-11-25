@@ -155,3 +155,28 @@ func TestB61Whisper(t *testing.T) {
 		t.Fatal(dir)
 	}
 }
+
+// G22: Node's constructor makes the models directory; while Node is idle
+// the list makes it.
+func TestWhisperListIdle(t *testing.T) {
+	data := t.TempDir()
+	idle := false
+	s := &Service{DataDir: data, Idle: func() bool { return idle }}
+	reg := router.New("")
+	s.Register(reg)
+	if _, err := routetest.Do(t, reg, "GET", "/api/whisper/models", ""); !errors.Is(err, httpx.ErrDefer) {
+		t.Fatalf("Node up, missing dir: %v", err)
+	}
+	idle = true
+	rec, err := routetest.Do(t, reg, "GET", "/api/whisper/models", "")
+	dir := filepath.Join(data, "whisper_models")
+	want := `{"downloadedModels":[],"downloadingModels":{},"modelsDir":` + strings.TrimSpace(mustJSON(dir)) + `}`
+	if err != nil || rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != want {
+		t.Fatalf("idle: %v %d %s", err, rec.Code, rec.Body.String())
+	}
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		t.Fatalf("dir not made: %v", err)
+	}
+}
+
+func mustJSON(v any) string { b, _ := json.Marshal(v); return string(b) }

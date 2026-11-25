@@ -77,6 +77,12 @@ func (s *Service) recorderConfig(r *http.Request) (*jsonx.Object, error) {
 }
 
 func (s *Service) getConfig(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	if s.IdleConfig != nil {
+		if cfg, ok := s.IdleConfig(r.Context()); ok {
+			httpx.JSON(w, r, http.StatusOK, cfg)
+			return nil
+		}
+	}
 	cfg, err := s.recorderConfig(r)
 	if err != nil {
 		return err
@@ -88,7 +94,7 @@ func (s *Service) getConfig(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 // configDefaults are DEFAULT_CONFIG's values that normalizeConfig falls
 // back to.
 var configDefaults = map[string]float64{
-	"snapshotDebounceMs": 4_000, "heartbeatIntervalMs": 120_000, "typingPauseMs": 1_200, "ocrEveryN": 3, "jpegQuality": 55,
+	"snapshotDebounceMs": 8_000, "heartbeatIntervalMs": 120_000, "typingPauseMs": 1_200, "ocrEveryN": 3, "jpegQuality": 55,
 }
 
 // normalizeConfig is activityRecorderService.ts normalizeConfig over a
@@ -141,6 +147,20 @@ func normalizeConfig(c *jsonx.Object) (*jsonx.Object, error) {
 		return nil, err
 	}
 	c.Set("jpegQuality", math.Max(30, math.Min(95, jsRound(jq))))
+	if list, ok := c.Val("sensitiveApps").([]any); ok {
+		c.Set("sensitiveApps", upgradeSensitiveApps(list))
+	} else {
+		c.Set("sensitiveApps", defaultSensitiveApps())
+	}
+	rules := []any{}
+	if list, ok := c.Val("ocrRedactRules").([]any); ok {
+		for _, x := range list {
+			if _, ok := x.(string); ok {
+				rules = append(rules, x)
+			}
+		}
+	}
+	c.Set("ocrRedactRules", rules)
 	return c, nil
 }
 

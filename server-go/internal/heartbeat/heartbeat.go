@@ -40,6 +40,12 @@ type Service struct {
 	Node func(ctx context.Context, body any) (any, error)
 	// BodyFunc is req.body for the PUT route (the cron package's ReqBody).
 	BodyFunc func(r *http.Request, body []byte, over bool) (any, error)
+	// Idle (G22) reports a lazy Node child that has not started; nil:
+	// never. Node starts its HeartbeatService at every boot (and a lazy
+	// launch with the heartbeat on starts Node at once), so while it is
+	// idle the reads answer what that start would leave: the loaded config,
+	// running, no heartbeat yet.
+	Idle func() bool
 
 	mu      sync.Mutex
 	started bool
@@ -86,23 +92,57 @@ func ctx() (context.Context, context.CancelFunc) {
 
 // loadConfig: {...DEFAULT, ...settings.heartbeat} when that is truthy.
 func (s *Service) loadConfig() {
+	if next := s.storedConfig(); next != nil {
+		s.config = next
+	}
+}
+
+// storedConfig is loadConfig's new config, nil when it keeps the old one.
+func (s *Service) storedConfig() *jsonx.Object {
 	c, cancel := ctx()
 	defer cancel()
 	st, err := s.Settings.Stored(c)
 	if err != nil {
 		log.Printf("[Heartbeat] Failed to load config: %v", err)
-		return
+		return nil
 	}
 	if st == nil {
-		return
+		return nil
 	}
 	hb, ok := st.Get("heartbeat")
 	if !ok || !jsonx.Truthy(hb) {
-		return
+		return nil
 	}
 	next := defaultConfig()
 	spread(next, hb)
-	s.config = next
+	return next
+}
+
+// idleConfig is the config a Node started now would load: nil when Node
+// is not idle.
+func (s *Service) idleConfig() *jsonx.Object {
+	if s.Idle == nil || !s.Idle() {
+		return nil
+	}
+	if c := s.storedConfig(); c != nil {
+		return c
+	}
+	return defaultConfig()
+}
+
+// EnabledIn reports whether settings st turn the heartbeat on
+// ({...DEFAULT, ...settings.heartbeat}.enabled).
+func EnabledIn(st *jsonx.Object) bool {
+	if st == nil {
+		return false
+	}
+	hb := st.Val("heartbeat")
+	if !jsonx.Truthy(hb) {
+		return false
+	}
+	c := defaultConfig()
+	spread(c, hb)
+	return jsonx.Truthy(c.Val("enabled"))
 }
 
 // saveConfig: settings.heartbeat = {...config, ...patch}.
@@ -206,13 +246,16 @@ func Register(r *router.Registry, s *Service) {
 func (s *Service) getConfig(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	s.mu.Lock()
 	var out *jsonx.Object
-	if !s.started {
-		out = jsonx.NewObject()
-		out.Set("enabled", false)
-	} else {
+	if s.started {
 		out = s.config.Clone()
 	}
 	s.mu.Unlock()
+	if out == nil {
+		if out = s.idleConfig(); out == nil {
+			out = jsonx.NewObject()
+			out.Set("enabled", false)
+		}
+	}
 	httpx.JSON(w, r, http.StatusOK, out)
 	return nil
 }
@@ -251,6 +294,16 @@ func (s *Service) status(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 		cfg = s.config.Clone()
 	}
 	s.mu.Unlock()
+	if !started {
+		if c := s.idleConfig(); c != nil { // G22: Node's start, no heartbeat yet
+			out := jsonx.NewObject()
+			out.Set("running", true)
+			out.Set("lastHeartbeat", nil)
+			out.Set("config", c)
+			httpx.JSON(w, r, http.StatusOK, out)
+			return nil
+		}
+	}
 	var last any
 	if started {
 		op := jsonx.NewObject()

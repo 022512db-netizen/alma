@@ -47,6 +47,9 @@ func (s *Server) agentTasks(ctx context.Context) (string, error) {
 	if s.taskMirror.Ready() {
 		return s.taskMirror.List(), nil
 	}
+	if text, ok := s.idleAgentTasks(); ok { // G22
+		return text, nil
+	}
 	return s.Bridge.AgentTasks(ctx)
 }
 
@@ -54,6 +57,9 @@ func (s *Server) agentTasks(ctx context.Context) (string, error) {
 func (s *Server) agentTask(ctx context.Context, id string) (string, bool, error) {
 	if s.taskMirror.Ready() {
 		text, found := s.taskMirror.Get(id)
+		return text, found, nil
+	}
+	if text, found, ok := s.idleAgentTask(id); ok { // G22
 		return text, found, nil
 	}
 	return s.Bridge.AgentTask(ctx, id)

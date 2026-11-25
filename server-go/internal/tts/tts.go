@@ -45,6 +45,13 @@ type Service struct {
 	Settings func(ctx context.Context) (*jsonx.Object, error)
 	// Node runs the speech runtime's ops.
 	Node Op
+	// Idle (G22) reports a lazy Node child that has not started; nil:
+	// never. Its speech runtime would be a fresh one: no worker running,
+	// no install, the configured engine active when it is on disk.
+	Idle func() bool
+	// IdlePaths (G22) are the child's process.resourcesPath and
+	// app.getAppPath() while it is idle; ok false leaves them to Node.
+	IdlePaths func() (resources, appPath string, ok bool)
 	// HTTP is the client the provider test sends through (Node's global
 	// fetch).
 	HTTP func() *http.Client
@@ -153,6 +160,47 @@ func exists(p string) bool {
 type appPaths struct {
 	resources, appPath string
 	sherpa             bool
+}
+
+// idle reports the G22 idle answers.
+func (s *Service) idle() bool { return s.Idle != nil && s.Idle() }
+
+// setupPaths are appPaths without sherpa's availability (a native module's
+// load only Node can try): from Go while Node is idle.
+func (s *Service) setupPaths(ctx context.Context) (appPaths, bool) {
+	if s.idle() && s.IdlePaths != nil {
+		if res, app, ok := s.IdlePaths(); ok {
+			return appPaths{resources: res, appPath: app}, true
+		}
+	}
+	return s.appPaths(ctx)
+}
+
+// runtime is the runtime op: a fresh runtime's state while Node is idle.
+func (s *Service) runtime(ctx context.Context) (*jsonx.Object, error) {
+	if !s.idle() {
+		return s.Node(ctx, "runtime", nil)
+	}
+	settings, err := s.Settings(ctx)
+	if err != nil {
+		settings = nil // configuredEngine's catch
+	}
+	o := jsonx.NewObject()
+	// router.activeMlxEngine(): the preferred engine when installed (a
+	// fresh router has no cooldowns).
+	if id := s.configuredEngine(settings); id != "sherpa" && s.engineInstalled(id) {
+		o.Set("active", id)
+	} else {
+		o.Set("active", nil)
+	}
+	running, installing := jsonx.NewObject(), jsonx.NewObject()
+	for _, e := range Engines {
+		running.Set(e.ID, false)
+		installing.Set(e.ID, nil)
+	}
+	o.Set("running", running)
+	o.Set("installing", installing)
+	return o, nil
 }
 
 func (s *Service) appPaths(ctx context.Context) (appPaths, bool) {

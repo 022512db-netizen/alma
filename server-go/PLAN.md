@@ -19687,6 +19687,124 @@ removes its steps from the list.
   path: Go's idle answer, then Node's once woken, byte for byte) in node,
   go and lazy; sabotage: ignoring the test path fails the last (lazy).
 
+- **G22-4: list C, the reads Node answered from state a fresh Node holds**
+  (`server/g22_agents.go`, `g22_loops.go`, `g22_paths.go`, `g22_reads.go`,
+  `lazyidle.go`, `tts`, `whisper`, `activity`). While the child is idle a
+  Node started now would hold only what its constructors build, so Go
+  answers that:
+  - agents (AGENTS): taskManager's tasks.json read as loadTasks reads it
+    (`Map.set` keeps the first place, records without an id dropped) for
+    GET /api/agents and /api/agents/tasks/:id; a running or created task
+    (the startup cleanup's zombies), a record Go cannot reproduce byte for
+    byte or an odd file is Node's;
+  - loops (LOOPS): no loop timer runs, and a launch with an active loop
+    starts Node at boot (lazyBootNeed), so GET /api/loops is `{loops:[]}`;
+  - local embeddings (LOCALEMBED): the progress of a fresh downloader
+    (`status: "idle"`);
+  - whisper (WHISPER): the model list, the models folder made as Node's
+    constructor makes it;
+  - speech (TTS): a fresh speech runtime (no worker running, nothing
+    installing, the configured engine active when installed) and the local
+    status from the child's paths; `/tts/speech/model-status` (sherpa's
+    native module) is still Node's;
+  - Chrome relay (CHROME) and Computer Use (CU): the bundled extension and
+    the helper found from the child's paths (`nodePaths`); not on Windows;
+  - the recorder's config (ACTIVITY): normalizeConfig(DEFAULT_CONFIG)
+    under the child's HOME when settings has no activityRecorder section
+    (the snapshot debounce is now 8 s, as in Node);
+  - team (TEAM): hosting nothing (settings.team.host off) and a member of
+    nothing (no team_membership row), the reads answer 409 "Not a member of
+    any team" (`/drafts` `{draft:null}`).
+  Kill switches `ALMA_NODE_GEN_LAZY_<GROUP>=1`. Bun executions were G22-3.
+  Left to Node: `/refs/search` (Node's skills list, MCP and memory state),
+  a terminal's spawn spec (getInteractiveShell and the login env),
+  `/herdr/info` and `/herdr/setup` (Node's herdr hub), `/team/status`
+  (relay and LAN status), `/tts/speech/model-status`.
+  - Checks: unit `TestG22IdleTasks`, `TestG22ActiveLoops`,
+    `TestEnginesIdle`, `TestWhisperListIdle`, the activity tests; contract `TestCtG22IdleReads` (every idle
+    answer equals Node's byte for byte once a route only Node serves woke
+    it) and the suites of each area in node, go, lazy and lazy +
+    `ALMA_GO_TURN_BEGIN=1`; `TestCtG22LazySurface` with the steps back in.
+  - Sabotages (each fails TestCtG22IdleReads, lazy): the list keeping a
+    later record's place, status "ready", engines running, no models
+    folder, the old debounce, drafts without a value, a helper that is not
+    there, an extension source with no manifest; the AGENTS and TEAM kill
+    switches wake Node.
+
+- **G22-5: list A, plugins and the tools list with no plugin installed**
+  (`server/g22_plugins.go`, `server/g22_tools.go`, `ptchost`).
+  - lazyBootNeed starts Node at boot when a plugin it would activate is on
+    disk, so an idle child's plugin host holds none: GET
+    /api/plugin-sign-in/prompts `{prompts:[]}`, /api/plugins/ui-host
+    (version 2, no status-bar item), /api/plugins/commands `[]`,
+    /api/plugin-themes (no theme, `currentThemeId: null`). With no plugin
+    folder on disk at all, B94's host `state` is a loaded host with an
+    empty map, so GET /api/plugins and /plugins/updates/known are Go's, and
+    the `set-updates` of an empty list (GET /api/plugins/updates) is
+    setKnownUpdates([]) with its broadcast. Kill switch
+    `ALMA_NODE_GEN_LAZY_PLUGINS=1`.
+  - GET /api/tools/list without a session (listPtcTools over
+    resolveAllAvailableTools()) in Go whenever no enabled plugin may
+    register a tool, idle or not: turnkeys' catalog (built-ins, MCP tools,
+    the resource tools, the project boundary, the sub-agents switch;
+    run_script left out), each built-in's recorded description and schema,
+    an MCP tool's description (`mcpclient.ToolDescription`) and its
+    inputSchema through a port of jsonSchemaToZod + zod v4 toJSONSchema +
+    ensureSchemaRequired (`$schema` first, a described string/number puts
+    `description` after its type's keys (an optional's before), z.enum and
+    z.boolean drop it, integers get
+    ±MAX_SAFE_INTEGER, z.record is `propertyNames` + `additionalProperties:
+    false` (normalizeToolSchemas), `required: []` appended where none). Shapes JS reads its own way
+    (a string `required`, an empty or repeated enum, a non-object
+    properties) are Node's. ptchost's `All` hook answers it; a session,
+    token or X-Alma-Go-Ptc header is Node's as before. A contract run
+    (`ALMA_CT_SHADOW_READS=1`) also asks a running Node and logs
+    `[GoToolsList] shadow identical|differs`. Kill switch
+    `ALMA_NODE_GEN_TOOLS_LIST=1`.
+  - Checks: unit `TestG22MCPToolSchema`; contract `TestCtG22ToolsList` (an
+    MCP fixture tool with every schema shape: Node's answer in node mode,
+    Go's with the shadow identical in go mode), `TestCtTools*`,
+    `TestCtPlugin*`, `TestCtMCPClient*`, and `TestCtG22IdleReads` now with
+    the plugin reads and the tools list. The IdleReads-style tests wake
+    Node with a route only Node serves (`ctG22WakeNode`), since GET
+    /api/plugins no longer does.
+  - Sabotages: a current theme, ui-host v3, a state without known updates
+    (TestCtG22IdleReads, lazy); other integer bounds, a described enum
+    (TestCtG22ToolsList, lazy); a key Node's schema has not
+    (TestCtG22ToolsList, go: the shadow differs); the PLUGINS kill switch
+    wakes Node.
+
+- **G22-6: list B, the reads of the services Node starts at boot**
+  (`server/lazy.go` lazyIdleRoute, `heartbeat`, `personal`).
+  - Until G22 every cron, heartbeat and personal route waited for Node's
+    start (G19's lazyRoute). Reads that need no Node now skip that wait
+    while Node is idle:
+    - GET /api/cron/jobs with no job (cronJobsNeed: a job on disk starts
+      Node at boot; adding one is a write, which wakes it) is the started
+      scheduler's empty list, `[]`;
+    - GET /api/heartbeat/config and /status answer what Node's start
+      leaves: `{...DEFAULT, ...settings.heartbeat}`, `running: true`,
+      `lastHeartbeat: null`;
+    - GET /api/personal and /api/personal/approvals with no state.json
+      (a state starts Node at boot) read the empty agent Node would start:
+      no main thread, so the Mac notification watcher stays "off" and
+      never pushes notification info.
+    Kill switches `ALMA_NODE_GEN_LAZY_CRON=1`, `_HEARTBEAT=1`,
+    `_PERSONAL=1`. GET /api/personal/runs still waits: its list carries
+    herdr's chats, which Node lists.
+  - Scheduler audit: cron jobs, loops and a personal state already start
+    Node at boot; the heartbeat did not, so a lazy launch with the
+    heartbeat on never ticked (Node's HeartbeatService.start runs once, at
+    boot, and only then Go's timer starts). lazyBootNeed now starts Node
+    when `heartbeat.EnabledIn(settings)`.
+  - Checks: unit `TestEnabledIn`; contract `TestCtG22IdleReads` with the
+    five reads, `TestCtHeartbeat*`, `TestCtPersonal*`, `TestCtCronCRUD`,
+    `TestCtCronScheduleForms` in node, go and lazy; `TestCtG22LazySurface`
+    with the steps back in.
+  - Sabotages (TestCtG22IdleReads, lazy): a heartbeat at 0, `null` for no
+    job, notification info without a status; with the three kill switches
+    the reads wake Node.
+
 ## G21: channel bots without Node (2026-11-24, Node bd5050160)
 
 G20 left the brains needing Node only for the bots themselves (Discord's

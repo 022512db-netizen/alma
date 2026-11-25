@@ -27,6 +27,20 @@ type Service struct {
 	Agent *Agent
 	// Node is the op channel to Node (node.go); nil in unit tests.
 	Node *NodeHost
+	// Idle (G22) is, while a lazy Node child has not started, the agent
+	// Node's start would make (nil: none). The server lets only the
+	// overview and approvals reads through to it (lazyIdleRoute).
+	Idle func() *Agent
+}
+
+// reader is need for a read a lazy, idle server answers itself.
+func (s *Service) reader() (*Agent, error) {
+	if a := s.agent(); a == nil && s.Idle != nil {
+		if a = s.Idle(); a != nil {
+			return a, nil
+		}
+	}
+	return s.need()
 }
 
 // agent is the current agent; nil until Node has started it.
@@ -102,7 +116,7 @@ func body(r *http.Request, b []byte, over bool) (*jsonx.Object, error) {
 }
 
 func (s *Service) overview(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	a, err := s.need()
+	a, err := s.reader()
 	if err != nil {
 		return fail(w, r, err)
 	}
@@ -249,7 +263,7 @@ func (s *Service) run(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) 
 }
 
 func (s *Service) approvals(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	a, err := s.need()
+	a, err := s.reader()
 	if err != nil {
 		return fail(w, r, err)
 	}

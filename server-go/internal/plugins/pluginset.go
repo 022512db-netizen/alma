@@ -138,3 +138,10 @@ func permissionStatuses(ctx context.Context, q querier, pluginID string) (map[st
 	}
 	return out, rs.Err()
 }
+
+// NoneOnDisk: dir holds no plugin loadPlugins would load (missing, empty,
+// or only folders it skips). False when Go cannot read it as Node would.
+func NoneOnDisk(dir string) bool {
+	_, list, err := scan(dir)
+	return err == nil && len(list) == 0
+}

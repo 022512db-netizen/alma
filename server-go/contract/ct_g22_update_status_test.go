@@ -12,7 +12,7 @@ func TestCtG22UpdateStatusIdle(t *testing.T) {
 	c := newClient(t)
 	first := c.get("/api/update/status").Want(200)
 	assertShape(t, "idle status", first.Obj(), appInfoFallbackShape)
-	c.get("/api/plugins").Want(200)
+	ctG22WakeNode(c)
 	second := c.get("/api/update/status").Want(200)
 	if string(first.Body) != string(second.Body) {
 		t.Fatalf("idle answer %s, Node's %s", first.Body, second.Body)

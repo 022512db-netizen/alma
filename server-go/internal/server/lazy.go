@@ -229,8 +229,16 @@ func (s *Server) lazyBootNeed(ctx context.Context, db *sql.DB) string {
 	default:
 		return "team membership unreadable"
 	}
+	if r := loopsBootNeed(ctx, db); r != "" { // G22: Node's loop timer
+		return r
+	}
 	if r := cronJobsNeed(db); r != "" {
 		return r
+	}
+	// G22: Node's HeartbeatService ticks only when it starts with the
+	// heartbeat on; Go's timer starts with it.
+	if heartbeat.EnabledIn(st) {
+		return "heartbeat"
 	}
 	if _, err := os.Stat(filepath.Join(userConfigDir("personal"), "state.json")); err == nil {
 		return "personal agent state"
@@ -337,6 +345,49 @@ func (s *Server) lazyRouteStarted(group string) func() bool {
 		}
 	}
 	return nil
+}
+
+// lazyIdleRoute (G22): a read of a service Node starts at boot that need
+// not wait for it while Node is idle. GET /api/cron/jobs with no job (a job
+// on disk starts Node at boot, adding one wakes it) is a started service's
+// empty list, which the route answers unstarted too; the heartbeat reads
+// answer Node's start themselves (heartbeat.Service.Idle); the personal
+// overview and approvals read the agent Node would start (personalIdle).
+// Kill switches ALMA_NODE_GEN_LAZY_CRON=1, ALMA_NODE_GEN_LAZY_HEARTBEAT=1,
+// ALMA_NODE_GEN_LAZY_PERSONAL=1.
+func (s *Server) lazyIdleRoute(r *http.Request, group string) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+	path := strings.ToLower(strings.TrimSuffix(r.URL.Path, "/"))
+	switch group {
+	case cron.Group:
+		if path != "/api/cron/jobs" || !s.idleFor("CRON") {
+			return false
+		}
+		db := s.DB()
+		return db != nil && cronJobsNeed(db) == ""
+	case heartbeat.Group:
+		return (path == "/api/heartbeat/config" || path == "/api/heartbeat/status") && s.idleFor("HEARTBEAT")
+	case personal.Group:
+		return (path == "/api/personal" || path == "/api/personal/approvals") && s.personalIdle() != nil
+	}
+	return false
+}
+
+// personalIdle is the agent Node's start would make while Node is idle:
+// with no state.json (a state starts Node at boot) it is the empty agent,
+// no main thread, so the notification watcher stays "off" and Node never
+// pushes notification info. nil: Node's.
+func (s *Server) personalIdle() *personal.Agent {
+	if !s.idleFor("PERSONAL") {
+		return nil
+	}
+	dir := userConfigDir("personal")
+	if _, err := os.Stat(filepath.Join(dir, "state.json")); !os.IsNotExist(err) {
+		return nil
+	}
+	return personal.New(dir, nil)
 }
 
 // lazyRoute asks for Node before a route whose service only Node starts,

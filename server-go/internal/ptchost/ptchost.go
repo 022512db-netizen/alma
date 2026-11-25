@@ -90,6 +90,10 @@ type Host struct {
 	// Node is Node's host:port; Secret the bridge secret.
 	Node   func() string
 	Secret string
+	// All answers GET /api/tools/list without a session (every available
+	// tool, listPtcTools over resolveAllAvailableTools()): the body, or
+	// ok=false for Node's (G22).
+	All func(ctx context.Context) (body []byte, ok bool)
 
 	mu       sync.Mutex
 	sessions map[string]*session
@@ -262,6 +266,14 @@ func (h *Host) invoke(w http.ResponseWriter, r *http.Request, body []byte, _ boo
 // list answers a Go session's listTools(); anything else is Node's.
 func (h *Host) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	q := r.URL.Query()
+	if !q.Has("session") && !q.Has("token") && r.Header.Get("X-Alma-Go-Ptc") == "" && h.All != nil {
+		body, ok := h.All(r.Context())
+		if !ok {
+			return httpx.ErrDefer
+		}
+		httpx.Send(w, r, http.StatusOK, "application/json; charset=utf-8", body)
+		return nil
+	}
 	if len(q["session"]) != 1 || len(q["token"]) != 1 {
 		return httpx.ErrDefer
 	}

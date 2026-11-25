@@ -66,7 +66,36 @@ const aimodelTools = {
         }),
     },
 };
-const extraTools = b7 ? b7Tools : aimodel ? aimodelTools : {};
+// argv[3] === 'schema': inputSchemas of every shape jsonSchemaToZod reads
+// (GET /api/tools/list's MCP schemas, G22).
+const schemaTools = {
+    schema_rich: {
+        description: 'Every schema shape',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                s: { type: 'string', description: 'a string' },
+                plain: { type: 'string' },
+                e: { type: 'string', enum: ['a', 'b'], description: 'dropped by z.enum' },
+                n: { type: 'number', description: 'a number' },
+                i: { type: 'integer' },
+                b: { type: 'boolean', description: 'dropped by z.boolean' },
+                z: { type: 'null' },
+                list: { type: 'array', items: { type: 'object', properties: { k: { type: 'string' } }, required: ['k'] } },
+                anyList: { type: 'array' },
+                obj: { type: 'object', properties: { deep: { type: 'integer', description: 'deep' } } },
+                bag: { type: 'object' },
+                untyped: { description: 'no type' },
+                odd: { type: 'date' },
+                '1': { type: 'string' },
+            },
+            required: ['s', 'list', 'missing'],
+        },
+        call: () => ({ content: [{ type: 'text', text: 'rich' }] }),
+    },
+    schema_bare: { description: '', inputSchema: { type: 'object' }, call: () => ({ content: [] }) },
+};
+const extraTools = b7 ? b7Tools : aimodel ? aimodelTools : process.argv[3] === 'schema' ? schemaTools : {};
 
 const handlers = {
     initialize: p => ({
@@ -85,7 +114,7 @@ const handlers = {
             { name: 'touch_resources', description: 'Announce a resource list change', inputSchema: { type: 'object', properties: {} } },
             ...Object.entries(extraTools).map(([name, t]) => ({
                 name,
-                description: t.description || name,
+                description: t.description ?? name,
                 inputSchema: t.inputSchema || { type: 'object', properties: {} },
             })),
         ],

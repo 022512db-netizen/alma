@@ -188,3 +188,25 @@ func TestSpreadLikeJS(t *testing.T) {
 		t.Errorf("spread: %s", got)
 	}
 }
+
+// TestEnabledIn (G22): the lazy boot need is {...DEFAULT, ...settings.heartbeat}.enabled.
+func TestEnabledIn(t *testing.T) {
+	for in, want := range map[string]bool{
+		`{}`: false, `{"heartbeat":null}`: false, `{"heartbeat":{}}`: false,
+		`{"heartbeat":{"enabled":true}}`: true, `{"heartbeat":{"enabled":1}}`: true,
+		`{"heartbeat":{"enabled":0}}`: false, `{"heartbeat":"x"}`: false,
+		`{"heartbeat":{"intervalMinutes":5}}`: false,
+	} {
+		v, err := jsonx.Parse([]byte(in))
+		if err != nil {
+			t.Fatal(err)
+		}
+		o, _ := jsonx.AsObject(v)
+		if got := EnabledIn(o); got != want {
+			t.Errorf("%s: %v", in, got)
+		}
+	}
+	if EnabledIn(nil) {
+		t.Error("nil settings")
+	}
+}

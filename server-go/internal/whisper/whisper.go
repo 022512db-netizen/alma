@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -46,6 +47,10 @@ type Fetcher interface {
 type Service struct {
 	DataDir string
 	Fetch   Fetcher
+	// Idle (G22) reports a lazy Node child that has not started: Node's
+	// constructor makes the models directory, so the list makes it then
+	// instead of leaving a missing one to Node. nil: never.
+	Idle func() bool
 	// now is Date.now (tests).
 	now func() time.Time
 
@@ -87,6 +92,11 @@ func exists(p string) bool { _, err := os.Stat(p); return err == nil }
 
 func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	entries, err := os.ReadDir(s.dir())
+	if errors.Is(err, fs.ErrNotExist) && s.Idle != nil && s.Idle() {
+		if os.MkdirAll(s.dir(), 0o755) == nil { // G22: fs.mkdirSync(whisperModelsDir, {recursive})
+			entries, err = os.ReadDir(s.dir())
+		}
+	}
 	if err != nil {
 		return httpx.ErrDefer // the 500 carries Node's fs error text
 	}

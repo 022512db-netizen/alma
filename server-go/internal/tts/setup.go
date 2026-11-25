@@ -58,7 +58,7 @@ func findWeights(dir string) bool {
 }
 
 func (s *Service) localStatus(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	p, ok := s.appPaths(r.Context())
+	p, ok := s.setupPaths(r.Context())
 	if !ok {
 		return httpx.ErrDefer
 	}

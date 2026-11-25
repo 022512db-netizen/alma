@@ -33,7 +33,7 @@ func TestCtG22BunStatusIdle(t *testing.T) {
 	if st := first.Obj(); st["installed"] != true || st["path"] != fake {
 		t.Fatalf("status %s with the fake bun at %s", first.Body, fake)
 	}
-	c.get("/api/plugins").Want(200)
+	ctG22WakeNode(c)
 	second := c.get("/api/bun/status").Want(200)
 	if string(first.Body) != string(second.Body) {
 		t.Fatalf("idle answer %s, Node's %s", first.Body, second.Body)

@@ -597,3 +597,39 @@ printf 'WAV %s %s %s' "$3" "$5" "$HTTP_PROXY" > "$7"
 	}
 	wantDefer(t, e, "POST", "/api/tts/test", `{"text":"a\u0000b"}`)
 }
+
+// G22: while Node is idle the runtime is a fresh one, from Go.
+func TestEnginesIdle(t *testing.T) {
+	e := newEnv(t)
+	idle := true
+	e.s.Idle = func() bool { return idle }
+	e.node.down = true // no Node op may run
+	const list = `{"supported":true,"engine":"%s","override":null,"active":"%s","engines":[` +
+		`{"id":"cosyvoice2","installable":true,"installed":%s,"installing":null,"approxBytes":1556925645,"running":false},` +
+		`{"id":"cosyvoice3","installable":true,"installed":false,"installing":null,"approxBytes":2469606195,"running":false},` +
+		`{"id":"qwen3","installable":false,"installed":false,"installing":null,"approxBytes":3113851290,"running":false}]}`
+	fill := func(args ...string) string {
+		out := list
+		for _, a := range args {
+			out = strings.Replace(out, "%s", a, 1)
+		}
+		return out
+	}
+	eq(t, get(t, e, "GET", "/api/tts/speech/engines", "", 200), fill("cosyvoice2", "sherpa", "false"))
+	mlx := filepath.Join(e.tts("mlx"))
+	write(t, filepath.Join(mlx, ".venv", "bin", "python3"), "")
+	write(t, filepath.Join(mlx, ".venv", ".deps-installed"), "")
+	write(t, filepath.Join(mlx, ".cosyvoice2-installed"), "")
+	write(t, filepath.Join(mlx, "hf", "hub", "models--mlx-community--CosyVoice2-0.5B-8bit", "snapshots", "abc", "x"), "")
+	eq(t, get(t, e, "GET", "/api/tts/speech/engines", "", 200), fill("cosyvoice2", "cosyvoice2", "true"))
+	e.settings = `{"tts":{"engine":"cosyvoice3"}}` // chosen, not on disk
+	eq(t, get(t, e, "GET", "/api/tts/speech/engines", "", 200), fill("cosyvoice3", "sherpa", "true"))
+	// local-status without Node's paths op.
+	e.s.IdlePaths = func() (string, string, bool) { return filepath.Join(e.home, "resources"), e.home, true }
+	if got := get(t, e, "GET", "/api/tts/local-status", "", 200); !strings.HasPrefix(got, `{"available":false,`) {
+		t.Fatal(got)
+	}
+	idle = false
+	wantDefer(t, e, "GET", "/api/tts/speech/engines", "")
+	wantDefer(t, e, "GET", "/api/tts/local-status", "")
+}

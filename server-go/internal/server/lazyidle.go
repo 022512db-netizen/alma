@@ -23,6 +23,13 @@ package server
 //   - USAGE (G22): GET /api/usage/stats's prices (g22_usage.go).
 //   - UPDATE (G22): GET /api/update/status with no native update host,
 //     the headless getAppInfo() (updatehost.HeadlessAppInfo).
+//   - AGENTS (G22): taskManager's records from tasks.json (g22_agents.go).
+//   - LOCALEMBED (G22): GET /api/local-embeddings/progress, the initial
+//     state of a Node that has not started.
+//   - LOOPS (G22): GET /api/loops, and an active loop wakes Node at boot
+//     (g22_loops.go).
+//   - PLUGINS (G22): the plugin reads with no plugin enabled
+//     (g22_plugins.go).
 
 import (
 	"context"
@@ -141,7 +148,14 @@ func (s *Server) registerLazyIdle(r *router.Registry) {
 	r.Handle(http.MethodGet, "/api/pip/state", pipIdleGroup, false, s.pipState)
 	r.Handle(http.MethodPost, "/api/pip/hide", pipIdleGroup, true, s.pipHide)
 	r.Handle(http.MethodPost, "/api/pip/invalidate", pipIdleGroup, true, s.pipInvalidate)
+	r.Handle(http.MethodGet, "/api/loops", g22IdleGroup, false, s.loopsIdle)
+	r.Handle(http.MethodGet, "/api/local-embeddings/progress", g22IdleGroup, false, s.localEmbedProgressIdle)
+	s.registerPluginsIdle(r)
 }
+
+// g22IdleGroup is the router group of the G22 idle answers that have no Go
+// route of their own otherwise (ALMA_GO_ROUTES=-g22-idle).
+const g22IdleGroup = "g22-idle"
 
 // pipBody is express.json()'s req.body for the PiP routes: an empty body
 // is {}; ok=false for a body this port leaves to Node.
@@ -291,4 +305,19 @@ func (s *Server) remoteHostReport(ctx context.Context, id string, marks []any, i
 		}
 	}
 	return s.Bridge.RemoteHostReport(ctx, id, marks, info)
+}
+
+// GET /api/local-embeddings/progress while Node is idle: a Node that has
+// not started has no worker and no download, so its localEmbeddingService
+// holds the initial { status: 'idle', modelId: null, progress: 0 }.
+func (s *Server) localEmbedProgressIdle(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	if !s.idleFor("LOCALEMBED") {
+		return httpx.ErrDefer
+	}
+	o := jsonx.NewRecord(3)
+	o.Set("status", "idle")
+	o.Set("modelId", nil)
+	o.Set("progress", 0)
+	httpx.JSON(w, r, http.StatusOK, o)
+	return nil
 }

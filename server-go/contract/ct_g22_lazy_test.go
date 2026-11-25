@@ -24,21 +24,12 @@ import (
 // g22StillWake are the steps that still start Node (the G22 audit's list,
 // shortened as each is ported); each wakes it, so they are left out.
 var g22StillWake = []string{
-	// Plugins (none installed).
-	"GET /api/plugins", "GET /api/plugins/updates", "GET /api/plugins/updates/known",
-	"GET /api/plugins/commands", "GET /api/plugins/ui-host", "GET /api/plugin-themes",
-	"GET /api/plugin-sign-in/prompts", "GET /api/tools/list",
-	// Cron, heartbeat, personal.
-	"GET /api/cron/jobs", "GET /api/heartbeat/config", "GET /api/heartbeat/status",
-	"GET /api/personal", "GET /api/personal/runs", "GET /api/personal/approvals",
+	// The personal runs list carries herdr's chats, which Node lists.
+	"GET /api/personal/runs",
 	// Reads that ask Node.
-	"GET /api/agents", "GET /api/loops",
-	"GET /api/local-embeddings/progress", "GET /api/refs/search?q=g22",
-	"GET /api/herdr/info", "GET /api/herdr/setup", "GET /api/tts/local-status",
-	"GET /api/tts/speech/engines", "GET /api/tts/speech/model-status", "GET /api/whisper/models",
-	"GET /api/chrome-relay/status", "GET /api/computer-use/status",
-	"GET /api/activity-recorder/config", "GET /api/team/status", "GET /api/team/members",
-	"GET /api/team/policy", "GET /api/team/drafts", "GET /api/team/channels",
+	"GET /api/refs/search?q=g22",
+	"GET /api/herdr/info", "GET /api/herdr/setup", "GET /api/tts/speech/model-status",
+	"GET /api/team/status",
 }
 
 func TestCtG22LazySurface(t *testing.T) {
@@ -56,6 +47,7 @@ func TestCtG22LazySurface(t *testing.T) {
 			skip[s] = true
 		}
 	}
+	ctG22SettledTasks(t) // the seed's zombie tasks are Node's startup cleanup
 	c := newClient(t)
 	llm := ctLLM(t)
 	_, model := ctProvider(t, c, llm, "custom")

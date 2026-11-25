@@ -101,15 +101,24 @@ func recorder(cfg string) *jsonx.Object {
 	return v.(*jsonx.Object)
 }
 
-const fullCfg = `{"enabled":true,"outputDir":"/o","snapshotDebounceMs":4000,"heartbeatIntervalMs":120000,"typingPauseMs":1200,"visualCheckIntervalMs":12000,"ocrEveryN":3,"jpegQuality":55,"browserPollIntervalMs":12000}`
+const fullCfg = `{"enabled":true,"outputDir":"/o","snapshotDebounceMs":4000,"heartbeatIntervalMs":120000,"typingPauseMs":1200,"visualCheckIntervalMs":12000,"ocrEveryN":3,"jpegQuality":55,"browserPollIntervalMs":12000,"sensitiveApps":["a"],"ocrRedactRules":["r"]}`
+
+// defaultApps is the normalized tail a config without the two lists gets.
+const defaultApps = `,"sensitiveApps":["com.apple.keychainaccess","com.apple.Passwords","com.1password.1password","com.agilebits.onepassword7","com.bitwarden.desktop","com.lastpass.LastPass","com.dashlane.dashlanephonefinal"],"ocrRedactRules":[]}`
 
 func TestNormalizeConfig(t *testing.T) {
 	for _, c := range []struct{ in, want string }{
 		{fullCfg, fullCfg},
 		{`{"snapshotDebounceMs":10,"heartbeatIntervalMs":0,"typingPauseMs":null,"visualCheckIntervalMs":-1,"ocrEveryN":2.5,"jpegQuality":200,"browserPollIntervalMs":"x"}`,
-			`{"snapshotDebounceMs":3000,"heartbeatIntervalMs":120000,"typingPauseMs":1200,"visualCheckIntervalMs":0,"ocrEveryN":3,"jpegQuality":95,"browserPollIntervalMs":0}`},
+			`{"snapshotDebounceMs":3000,"heartbeatIntervalMs":120000,"typingPauseMs":1200,"visualCheckIntervalMs":0,"ocrEveryN":3,"jpegQuality":95,"browserPollIntervalMs":0` + defaultApps},
 		{`{"visualCheckIntervalMs":5,"browserPollIntervalMs":20000,"jpegQuality":1,"ocrEveryN":0.4}`,
-			`{"visualCheckIntervalMs":10000,"browserPollIntervalMs":20000,"jpegQuality":30,"ocrEveryN":1,"snapshotDebounceMs":4000,"heartbeatIntervalMs":120000,"typingPauseMs":1200}`},
+			`{"visualCheckIntervalMs":10000,"browserPollIntervalMs":20000,"jpegQuality":30,"ocrEveryN":1,"snapshotDebounceMs":8000,"heartbeatIntervalMs":120000,"typingPauseMs":1200` + defaultApps},
+		// upgradeSensitiveApps: an old default list, Bitwarden's wrong id; the
+		// redact rules keep their strings.
+		{`{"sensitiveApps":["org.bitwarden.desktop","com.lastpass.LastPass","com.1password.1password","com.apple.keychainaccess"],"ocrRedactRules":["a",1,null,"b"]}`,
+			`{"sensitiveApps":["com.apple.keychainaccess","com.apple.Passwords","com.1password.1password","com.agilebits.onepassword7","com.bitwarden.desktop","com.lastpass.LastPass","com.dashlane.dashlanephonefinal"],"ocrRedactRules":["a","b"],"snapshotDebounceMs":8000,"heartbeatIntervalMs":120000,"typingPauseMs":1200,"visualCheckIntervalMs":0,"browserPollIntervalMs":0,"ocrEveryN":3,"jpegQuality":55}`},
+		{`{"sensitiveApps":["x","org.bitwarden.desktop","com.bitwarden.desktop",2],"ocrRedactRules":"no"}`,
+			`{"sensitiveApps":["x","com.bitwarden.desktop",2],"ocrRedactRules":[],"snapshotDebounceMs":8000,"heartbeatIntervalMs":120000,"typingPauseMs":1200,"visualCheckIntervalMs":0,"browserPollIntervalMs":0,"ocrEveryN":3,"jpegQuality":55}`},
 	} {
 		v, _ := jsonx.Parse([]byte(c.in))
 		got, err := normalizeConfig(v.(*jsonx.Object))

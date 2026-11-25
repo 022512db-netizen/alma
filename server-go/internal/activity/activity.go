@@ -65,6 +65,9 @@ type Service struct {
 	GOOS string
 	// Model holds the B87b routes' dependencies (model.go).
 	Model
+	// IdleConfig (G22) is GET /config's answer while the lazy Node child is
+	// idle; ok=false asks Node.
+	IdleConfig func(ctx context.Context) (*jsonx.Object, bool)
 }
 
 // Register adds the group's Go routes.

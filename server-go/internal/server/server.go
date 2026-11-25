@@ -572,6 +572,7 @@ func New(cfg Config) *Server {
 		// invoke/list calls made with it (internal/ptchost).
 		if r.Enabled(ptchost.Group) {
 			ptc := ptchost.New(s.nodeAddr, s.Secret, proxy.NewTransport())
+			ptc.All = s.toolsListAll // G22
 			ptc.Register(r)
 			tr.PTC = ptc
 		}
@@ -894,7 +895,7 @@ func New(cfg Config) *Server {
 	// B60; B96: Android emulators, Node's boot map through the bridge
 	simulators.Register(r, s.Bridge.AndroidBoot)
 	// B61
-	(&whisper.Service{DataDir: s.cfg.DataDir, Fetch: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}).Register(r)
+	(&whisper.Service{DataDir: s.cfg.DataDir, Idle: func() bool { return s.idleFor("WHISPER") }, Fetch: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}).Register(r)
 	s.Refs = &refs.Service{DB: s.DB, Bridge: s.Bridge, DataDir: s.cfg.DataDir, CronDir: func() string {
 		if s.Cron == nil { // Node's CronService: its jobs.json, its routes
 			return ""
@@ -911,6 +912,7 @@ func New(cfg Config) *Server {
 	// B89: Read Aloud's files and the local-TTS setup in Go; the speech
 	// runtime's ops in Node.
 	(&tts.Service{Settings: s.Settings.Stored, Node: s.Bridge.Speech,
+		Idle: func() bool { return s.idleFor("TTS") }, IdlePaths: s.ttsIdlePaths, // G22
 		HTTP: func() *http.Client { return providers.GlobalClient(s.DB) }}).Register(r)
 	wss := &workspaces.Service{DB: s.DB, Bridge: s.Bridge, DataDir: s.cfg.DataDir, AdmitWS: s.admitWS, Proxy: s.Proxy,
 		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}}
@@ -938,7 +940,7 @@ func New(cfg Config) *Server {
 	(&toolanalysis.Route{DB: s.DB, Gen: analysisGen, Relay: analysisRelay, Pricing: s.Caps.Pricing}).Register(r) // B90
 	s.analysis = &toolanalysis.Bridge{Gen: analysisGen, Relay: analysisRelay}
 	(&computeruse.Service{DB: s.DB, Settings: s.Settings.Stored}).Register(r)
-	(&computeruse.Driver{Daemon: s.Bridge.ComputerUseDaemon, Shutdown: s.Bridge.ComputerUseShutdown, Activity: s.Bridge.ComputerUseActivity}).Register(r)
+	(&computeruse.Driver{Daemon: s.computerUseDaemon, Shutdown: s.Bridge.ComputerUseShutdown, Activity: s.Bridge.ComputerUseActivity}).Register(r)
 	remotehosts.Register(r, &remotehosts.Service{Daemons: s.remoteFS, DB: s.DB, Status: s.remoteHostStatuses, Dispose: s.remoteHostDispose, ThreadSync: s.Bridge.ThreadSync, Report: s.remoteHostReport})
 	hooks.Register(r, &hooks.Service{Bridge: s.Bridge.Hooks}) // B33: GET/PUT/reload through hooksManager
 	groups.Register(r)
@@ -952,7 +954,7 @@ func New(cfg Config) *Server {
 		s.RelayOAuth = mobilerelay.NewOAuth(cfg.PublicPort)
 		teamSignIn = func() *jsonx.Object { return s.RelayOAuth.Begin(true) }
 	}
-	team.Register(r, s.Bridge.TeamRead, s.Bridge.TeamWrite, teamSignIn)
+	team.Register(r, s.teamRead, s.Bridge.TeamWrite, teamSignIn) // G22: s.teamRead answers idle
 	if r.Enabled(teamhost.Group) {
 		// B18: the member listener's sockets and the team relay tunnel run
 		// here; Node keeps the team tables and the turn work.
@@ -1102,7 +1104,7 @@ func New(cfg Config) *Server {
 	})
 	skillspath.Register(r)
 	pluginspath.Register(r)
-	s.Plugins = &plugins.Service{DB: s.DB, Host: s.Bridge.Plugins} // B94
+	s.Plugins = &plugins.Service{DB: s.DB, Host: s.pluginsHost} // B94; G22: idle answers
 	plugins.Register(r, s.Plugins)
 	fsbrowse.Register(r)
 	rtkstats.Register(r)
@@ -1281,7 +1283,7 @@ func New(cfg Config) *Server {
 	(&support.Service{Rearview: rv, DB: s.DB, // B75
 		Models: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}},
 		Chain:  rvChain}).Register(r)
-	s.Activity = &activity.Service{DB: s.DB, State: s.activityState, // B34, B87a, B87b; G19b: idle answer
+	s.Activity = &activity.Service{DB: s.DB, State: s.activityState, IdleConfig: s.activityConfigIdle, // B34, B87a, B87b; G19b, G22: idle answers
 		Control: s.Bridge.ActivityControl, OpenURL: activity.OpenExternal,
 		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}},
 		Model: activity.Model{
@@ -1294,7 +1296,7 @@ func New(cfg Config) *Server {
 		GenSmallText: func(ctx context.Context, system, prompt, model string) (string, bool, bool) {
 			return genSmallText(ctx, crReads.Gen, s.DB, system, prompt, model, "[Personal] triage model failed")
 		}}
-	s.Personal = &personal.Service{Node: personalHost}
+	s.Personal = &personal.Service{Node: personalHost, Idle: s.personalIdle} // G22
 	s.Personal.Register(r)
 	(&vitals.Service{}).Register(r)
 	if r.Enabled(iabhost.Group) {
@@ -1321,7 +1323,7 @@ func New(cfg Config) *Server {
 		s.Chrome = chromerelay.New(chromerelay.Config{
 			Settings:        s.Settings,
 			PushState:       s.Bridge.ChromeRelayState,
-			ExtensionSource: s.Bridge.ChromeRelayExtensionSource,
+			ExtensionSource: s.chromeExtensionSource, // G22: Go's path while Node is idle
 			Markdown:        &chromerelay.Markdown{Convert: s.Bridge.ChromeRelayMarkdown, Readability: s.Bridge.ChromeRelayReadability},
 			PublicPort:      cfg.PublicPort,
 			DataDir:         cfg.DataDir,
@@ -1396,7 +1398,8 @@ func New(cfg Config) *Server {
 		personalHost.CronStep = s.Cron.PersonalStep
 	}
 	if r.Enabled(heartbeat.Group) {
-		s.Heartbeat = &heartbeat.Service{Settings: s.Settings, Node: s.Bridge.Heartbeat, BodyFunc: cron.ReqBody}
+		s.Heartbeat = &heartbeat.Service{Settings: s.Settings, Node: s.Bridge.Heartbeat, BodyFunc: cron.ReqBody,
+			Idle: func() bool { return s.idleFor("HEARTBEAT") }} // G22
 		heartbeat.Register(r, s.Heartbeat)
 	}
 	if terminal.On(r) {
@@ -2217,7 +2220,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		err := s.goReady(ctx) // G18d: a Go route reaches Node only through the bridge, which waits
 		if err == nil {
-			err = s.lazyRoute(ctx, rt.Group) // G19: cron, heartbeat, personal wait for Node's start
+			if !s.lazyIdleRoute(r, rt.Group) { // G22: reads answered while Node is idle
+				err = s.lazyRoute(ctx, rt.Group) // G19: cron, heartbeat, personal wait for Node's start
+			}
 		}
 		cancel()
 		if err != nil {

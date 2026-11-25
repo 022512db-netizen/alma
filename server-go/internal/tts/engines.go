@@ -157,7 +157,7 @@ func (s *Service) configuredEngine(settings *jsonx.Object) string {
 
 // GET /api/tts/speech/engines
 func (s *Service) engines(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	rt, err := s.Node(r.Context(), "runtime", nil)
+	rt, err := s.runtime(r.Context())
 	if err != nil {
 		return httpx.ErrDefer
 	}
@@ -350,7 +350,7 @@ func (s *Service) modelStatus(w http.ResponseWriter, r *http.Request, _ []byte, 
 // activeEngine is speechRuntime().activeEngine() (the runtime op's
 // active): the MLX engine that reads now, "" for sherpa.
 func (s *Service) activeEngine(ctx context.Context) (string, bool) {
-	rt, err := s.Node(ctx, "runtime", nil)
+	rt, err := s.runtime(ctx)
 	if err != nil {
 		return "", false
 	}
