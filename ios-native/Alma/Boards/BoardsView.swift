@@ -64,10 +64,6 @@ struct BoardsView: View {
             await store.open(shownID, api: app.api)
         }
         .onChange(of: shownID) { _, id in Task { await store.open(id, api: app.api) } }
-        .refreshable {
-            await store.refreshList(api: app.api)
-            await store.open(shownID, api: app.api)
-        }
         .sheet(isPresented: $adding) {
             if let board { BoardCardSheet(board: board) { if !wide { column = .todo } } }
         }
@@ -119,6 +115,11 @@ struct BoardsView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
+        // The list only. On the columns it reached the sideways scroll
+        // view, and on an iPhone at a regular width (an opened-out Duo)
+        // the columns were then drawn a bar's height below where they take
+        // touches: the + and every card did nothing (2026-11-25).
+        .refreshable { await reload() }
         .overlay {
             if store.board != nil, store.loadError == nil, cards.isEmpty, !store.cards.isEmpty || store.board?.counts[column] == 0 {
                 ContentUnavailableView {
@@ -212,6 +213,11 @@ struct BoardsView: View {
     }
 
     // MARK: Actions
+
+    private func reload() async {
+        await store.refreshList(api: app.api)
+        await store.open(shownID, api: app.api)
+    }
 
     private func open(_ card: BoardCard) {
         Haptics.selection()

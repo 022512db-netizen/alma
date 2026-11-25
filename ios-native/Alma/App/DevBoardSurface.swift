@@ -9,7 +9,8 @@ import SwiftUI
 /// /ws/threads as the real one does. herdr is DevHerdrSurface's fixture.
 /// ALMA_DEV_BOARD_EMPTY=1: the Mac has no boards yet.
 /// ALMA_DEV_BOARD_OLD=1: the Mac's Alma predates boards (404).
-/// ALMA_DEV_BOARD_HOME=1: starts on the agents list instead of the board.
+/// ALMA_DEV_BOARD_HOME=1: starts on the agents list instead of the board;
+/// with ALMA_DEV_BOARD_REAL=1 the test opens it from the list's menu.
 /// ALMA_DEV_BOARD_PANE=<pane>: starts on that chat; p1's ask carries the
 /// board context Alma adds to a card's task.
 struct DevBoardSurface: View {
@@ -17,20 +18,36 @@ struct DevBoardSurface: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var path: [String] = []
     @State private var started = false
+    /// ALMA_DEV_BOARD_REAL=1: the board inside the app's own ThreadsView
+    /// (its split view, or DuoHome under ALMA_DEV_DUO), opened as the
+    /// agents menu opens it.
+    @State private var real = false
+
+    private var detail: some View {
+        NavigationStack(path: Binding { Array(path.dropFirst()) } set: { path = Array(path.prefix(1)) + $0 }) {
+            Group {
+                if let first = path.first { AgentRoute.page(for: first) }
+            }
+            .navigationDestination(for: String.self) { AgentRoute.page(for: $0) }
+        }
+    }
 
     var body: some View {
         Group {
-            if sizeClass == .regular {
+            if real {
+                ThreadsView()
+            } else if OrientationLock.isDuo {
+                // As ThreadsView lays the Duo out (ALMA_DEV_DUO): UIKit's
+                // containers, the page in the detail column.
+                DuoHome(list: AgentsHomeView(), detail: detail, open: !path.isEmpty, deep: path.count > 1,
+                        onPop: { path = [] }, onState: { _ in })
+                    .ignoresSafeArea()
+            } else if sizeClass == .regular {
                 // As ThreadsView lays an iPad out: the agents list beside the page.
                 NavigationSplitView {
                     AgentsHomeView()
                 } detail: {
-                    NavigationStack(path: Binding { Array(path.dropFirst()) } set: { path = Array(path.prefix(1)) + $0 }) {
-                        Group {
-                            if let first = path.first { AgentRoute.page(for: first) }
-                        }
-                        .navigationDestination(for: String.self) { AgentRoute.page(for: $0) }
-                    }
+                    detail
                 }
             } else {
                 NavigationStack(path: $path) {
@@ -40,7 +57,7 @@ struct DevBoardSurface: View {
             }
         }
         .onChange(of: app.requestedThreadId) { _, id in
-            guard let id else { return }
+            guard !real, let id else { return }
             let push = app.requestedPush
             app.requestedThreadId = nil
             app.requestedPush = false
@@ -60,9 +77,22 @@ struct DevBoardSurface: View {
             app.useBackendForTesting(backend)
             app.devUseAgents(AgentsModel(backend: backend), snapshot: nil)
             app.devListen(backend)
-            if env["ALMA_DEV_BOARD_HOME"] != "1" { path = [AgentRoute.boards] }
+            if env["ALMA_DEV_BOARD_REAL"] == "1" {
+                real = true
+                if env["ALMA_DEV_BOARD_HOME"] == "1" {
+                    Task {
+                        try? await Task.sleep(for: .seconds(1))
+                        app.requestedThreadId = AgentRoute.home
+                    }
+                    return
+                }
+                Task {
+                    try? await Task.sleep(for: .seconds(1))
+                    app.requestedThreadId = AgentRoute.boards
+                }
+            } else if env["ALMA_DEV_BOARD_HOME"] != "1" { path = [AgentRoute.boards] }
             // ALMA_DEV_BOARD_PANE=p1: opens that card's chat instead.
-            if let pane = env["ALMA_DEV_BOARD_PANE"] { path = [AgentRoute.pane(pane)] }
+            if !real, let pane = env["ALMA_DEV_BOARD_PANE"] { path = [AgentRoute.pane(pane)] }
         }
     }
 }
