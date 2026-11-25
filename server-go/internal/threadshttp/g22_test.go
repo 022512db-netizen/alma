@@ -72,7 +72,8 @@ func TestG22DeletedEffectsIdle(t *testing.T) {
 		id := "th" + string(rune('a'+n))
 		thread(t, db, id, "T", `{}`)
 		exec(t, db, `UPDATE chat_threads SET workspace_id = ? WHERE id = ?`, ws, id)
-		rec, err := routetest.Do(t, reg, "DELETE", "/api/threads/"+id, "")
+		// For good: a Recently Deleted chat keeps its folder until purged.
+		rec, err := routetest.Do(t, reg, "DELETE", "/api/threads/"+id+"?permanent=1", "")
 		if err != nil || rec.Code != 204 {
 			t.Fatalf("delete %s: %v %d %s", id, err, rec.Code, rec.Body.String())
 		}
@@ -156,6 +157,30 @@ func TestG22DeletedEffectsIdle(t *testing.T) {
 		t.Fatalf("unsupported: node=%d", node.count())
 	}
 	trashErr = nil
+
+	// Recently Deleted: the chat goes to thread_trash and keeps its folder
+	// until the entry is purged; the rest of the cleanup still runs here.
+	kept := filepath.Join(docs, "2026-11-25", "kept")
+	ws("k1", kept, 1, 0, 0, 0)
+	thread(t, db, "tk", "Kept", `{}`)
+	exec(t, db, `UPDATE chat_threads SET workspace_id = 'k1' WHERE id = 'tk'`)
+	if rec, err := routetest.Do(t, reg, "DELETE", "/api/threads/tk", ""); err != nil || rec.Code != 204 {
+		t.Fatalf("trash delete: %v %d", err, rec.Code)
+	}
+	var trashWS string
+	if err := db.QueryRow(`SELECT workspace_id FROM thread_trash WHERE thread_id = 'tk'`).Scan(&trashWS); err != nil || trashWS != "k1" {
+		t.Fatalf("thread_trash: %q %v", trashWS, err)
+	}
+	if !exists(kept) || !has("k1") || node.count() != 1 || killed[len(killed)-1] != "tk" {
+		t.Fatalf("trashed: exists=%v row=%v node=%d killed=%v", exists(kept), has("k1"), node.count(), killed)
+	}
+	if _, ok := svc.orphanedChat(context.Background(), db, "k1"); ok {
+		t.Fatal("a Recently Deleted chat's folder counted as orphaned")
+	}
+	exec(t, db, `DELETE FROM thread_trash WHERE thread_id = 'tk'`)
+	if p, ok := svc.orphanedChat(context.Background(), db, "k1"); !ok || p != kept {
+		t.Fatalf("purged: %q %v", p, ok)
+	}
 
 	// Node awake, or the kill switch: Node's op.
 	idle = false

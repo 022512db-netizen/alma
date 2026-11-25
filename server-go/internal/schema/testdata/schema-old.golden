@@ -90,6 +90,7 @@ index|idx_temporal_due|temporal_fact_rows|CREATE INDEX idx_temporal_due ON tempo
 index|idx_temporal_event|temporal_fact_rows|CREATE INDEX idx_temporal_event ON temporal_fact_rows(event_date)
 index|idx_temporal_message|temporal_fact_rows|CREATE INDEX idx_temporal_message ON temporal_fact_rows(message_id, chunk_offset)
 index|idx_thread_briefs_updated|thread_briefs|CREATE INDEX idx_thread_briefs_updated ON thread_briefs (updated_at)
+index|idx_thread_trash_deleted|thread_trash|CREATE INDEX idx_thread_trash_deleted ON thread_trash (deleted_at)
 index|idx_threads_artifact_workspace_id|chat_threads|CREATE INDEX idx_threads_artifact_workspace_id ON chat_threads(artifact_workspace_id)
 index|idx_threads_prompt_app_id|chat_threads|CREATE INDEX idx_threads_prompt_app_id ON chat_threads(prompt_app_id)
 index|idx_threads_updated_at|chat_threads|CREATE INDEX idx_threads_updated_at ON chat_threads(updated_at)
@@ -175,6 +176,7 @@ index|sqlite_autoindex_thread_brief_meta_1|thread_brief_meta|
 index|sqlite_autoindex_thread_briefs_1|thread_briefs|
 index|sqlite_autoindex_thread_diff_stats_cache_1|thread_diff_stats_cache|
 index|sqlite_autoindex_thread_labels_1|thread_labels|
+index|sqlite_autoindex_thread_trash_1|thread_trash|
 index|sqlite_autoindex_time_clue_index_state_1|time_clue_index_state|
 index|sqlite_autoindex_time_clue_repairs_1|time_clue_repairs|
 index|sqlite_autoindex_time_clue_seen_1|time_clue_seen|
@@ -259,6 +261,7 @@ table|thread_brief_meta|thread_brief_meta|CREATE TABLE thread_brief_meta (key TE
 table|thread_briefs|thread_briefs|CREATE TABLE thread_briefs ( thread_id TEXT PRIMARY KEY, brief TEXT NOT NULL, content_hash TEXT NOT NULL, material_len INTEGER NOT NULL DEFAULT 0, user_turns INTEGER NOT NULL DEFAULT 0, model TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
 table|thread_diff_stats_cache|thread_diff_stats_cache|CREATE TABLE thread_diff_stats_cache ( id TEXT PRIMARY KEY, thread_updated_at TEXT NOT NULL, additions INTEGER NOT NULL DEFAULT 0, deletions INTEGER NOT NULL DEFAULT 0, files_changed INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
 table|thread_labels|thread_labels|CREATE TABLE thread_labels ( id TEXT PRIMARY KEY, name TEXT NOT NULL, color TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
+table|thread_trash|thread_trash|CREATE TABLE thread_trash ( thread_id TEXT PRIMARY KEY, title TEXT NOT NULL, workspace_id TEXT, artifact_workspace_id TEXT, message_count INTEGER NOT NULL DEFAULT 0, deleted_at TEXT NOT NULL, payload TEXT NOT NULL )
 table|time_clue_index_state|time_clue_index_state|CREATE TABLE time_clue_index_state (message_id TEXT PRIMARY KEY, source_hash TEXT NOT NULL, parser TEXT NOT NULL)
 table|time_clue_repairs|time_clue_repairs|CREATE TABLE time_clue_repairs (name TEXT PRIMARY KEY)
 table|time_clue_seen|time_clue_seen|CREATE TABLE time_clue_seen (day TEXT NOT NULL, clue_id TEXT NOT NULL, PRIMARY KEY(day, clue_id))
@@ -1040,6 +1043,14 @@ table_info thread_labels
   3 sort_order INTEGER notnull=1 dflt=0 pk=0
   4 created_at TEXT notnull=1 dflt=NULL pk=0
   5 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info thread_trash
+  0 thread_id TEXT notnull=0 dflt=NULL pk=1
+  1 title TEXT notnull=1 dflt=NULL pk=0
+  2 workspace_id TEXT notnull=0 dflt=NULL pk=0
+  3 artifact_workspace_id TEXT notnull=0 dflt=NULL pk=0
+  4 message_count INTEGER notnull=1 dflt=0 pk=0
+  5 deleted_at TEXT notnull=1 dflt=NULL pk=0
+  6 payload TEXT notnull=1 dflt=NULL pk=0
 table_info time_clue_index_state
   0 message_id TEXT notnull=0 dflt=NULL pk=1
   1 source_hash TEXT notnull=1 dflt=NULL pk=0

@@ -94,6 +94,9 @@ func (s *Service) orphanedChat(ctx context.Context, db *sql.DB, id string) (stri
 	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM "chat_threads" WHERE "workspace_id" = ? OR "artifact_workspace_id" = ?`, id, id).Scan(&n); err != nil || n > 0 {
 		return "", false
 	}
+	if trashedThreadUses(ctx, db, id) {
+		return "", false // a chat in Recently Deleted keeps its folder until purged
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", false

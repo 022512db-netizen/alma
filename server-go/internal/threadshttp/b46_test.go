@@ -1,6 +1,7 @@
 package threadshttp
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -47,8 +48,38 @@ func TestB46DeleteThread(t *testing.T) {
 	if err != nil || rec.Code != 204 || rec.Body.Len() != 0 {
 		t.Fatalf("delete: %v %d %q", err, rec.Code, rec.Body.String())
 	}
-	if op := node.last(t); op.Val("op") != "deleted" || op.Val("threadId") != "t" || op.Val("workspaceId") != "w1" {
+	// Recently Deleted: the rows go to thread_trash, and the chat's
+	// workspace is not handed to cleanup until the entry is purged.
+	if op := node.last(t); op.Val("op") != "deleted" || op.Val("threadId") != "t" || op.Val("workspaceId") != "" {
 		t.Fatalf("Node op: %s", jsonx.Marshal(op))
+	}
+	var title, ws, payload string
+	var count int
+	if err := db.QueryRow(`SELECT title, workspace_id, message_count, payload FROM thread_trash WHERE thread_id = 't'`).Scan(&title, &ws, &count, &payload); err != nil || title != "T" || ws != "w1" || count != 2 {
+		t.Fatalf("thread_trash: %q %q %d %v", title, ws, count, err)
+	}
+	var snap struct {
+		Version int                         `json:"version"`
+		Tables  map[string][]map[string]any `json:"tables"`
+	}
+	if err := json.Unmarshal([]byte(payload), &snap); err != nil || snap.Version != 1 || len(snap.Tables["chat_threads"]) != 1 || len(snap.Tables["chat_messages"]) != 2 || snap.Tables["chat_threads"][0]["workspace_id"] != "w1" {
+		t.Fatalf("payload: %v %s", err, payload)
+	}
+
+	// ?permanent=1 skips the trash and hands the workspace on; so does an incognito chat.
+	for _, c := range []struct{ id, query, incognito string }{{"p", "?permanent=1", "0"}, {"i", "", "1"}} {
+		thread(t, db, c.id, "T", `{}`)
+		exec(t, db, `UPDATE chat_threads SET workspace_id = 'w1', is_incognito = ? WHERE id = ?`, c.incognito, c.id)
+		if rec, err := routetest.Do(t, reg, "DELETE", "/api/threads/"+c.id+c.query, ""); err != nil || rec.Code != 204 {
+			t.Fatalf("delete %s: %v %d", c.id, err, rec.Code)
+		}
+		if op := node.last(t); op.Val("threadId") != c.id || op.Val("workspaceId") != "w1" {
+			t.Fatalf("%s: Node op %s", c.id, jsonx.Marshal(op))
+		}
+		var n int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM thread_trash WHERE thread_id = ?`, c.id).Scan(&n); err != nil || n != 0 {
+			t.Fatalf("%s trashed: %d %v", c.id, n, err)
+		}
 	}
 	for _, q := range []string{`SELECT COUNT(*) FROM chat_threads WHERE id = 't'`, `SELECT COUNT(*) FROM chat_messages WHERE thread_id = 't'`, `SELECT COUNT(*) FROM thread_diff_stats_cache`} {
 		var n int

@@ -27,6 +27,8 @@ CREATE TABLE app_settings (id TEXT PRIMARY KEY, settings_data TEXT NOT NULL);
 CREATE TABLE channel_mappings (id TEXT PRIMARY KEY, thread_id TEXT);
 CREATE TABLE gallery_images (id TEXT PRIMARY KEY, message_id TEXT);
 CREATE TABLE reference_links (id TEXT PRIMARY KEY, message_id TEXT);
+CREATE TABLE thread_trash (thread_id TEXT PRIMARY KEY, title TEXT NOT NULL, workspace_id TEXT, artifact_workspace_id TEXT,
+ message_count INTEGER NOT NULL DEFAULT 0, deleted_at TEXT NOT NULL, payload TEXT NOT NULL);
 `
 
 type sent struct {

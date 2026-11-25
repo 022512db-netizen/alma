@@ -61,7 +61,9 @@ func (s *Service) deleteThread(w http.ResponseWriter, r *http.Request, _ []byte,
 		log.Printf("[threads-b46] delete thread %s: busy in Go, Node aborts and deletes", id)
 		return httpx.ErrDefer
 	}
-	outcome, workspaceID := deleteThreadRows(ctx, db, id)
+	// ?permanent=1 skips Recently Deleted (server.ts deleteThread).
+	permanent := r.URL.Query().Get("permanent")
+	outcome, workspaceID := deleteThreadRows(ctx, db, id, permanent == "1" || permanent == "true")
 	switch outcome {
 	case "deleted":
 		defer end() // a send claimed meanwhile waits for Node's half

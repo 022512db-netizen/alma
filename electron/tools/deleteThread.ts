@@ -43,7 +43,11 @@ export const deleteThreadTool = tool({
             success: deleted,
             thread_id,
             title,
-            message: deleted ? `Thread "${title}" deleted successfully.` : 'Failed to delete thread.',
+            message: deleted
+                ? thread.isIncognito
+                    ? `Thread "${title}" deleted successfully.`
+                    : `Thread "${title}" deleted. It stays in Recently Deleted for 30 days, where the user can restore it.`
+                : 'Failed to delete thread.',
         };
     },
 });

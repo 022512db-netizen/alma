@@ -4090,6 +4090,7 @@ export class APIServer {
     private crystalSmallText: ((system: string, prompt: string) => Promise<string | null>) | null = null;
     /** One timer drives every loop; see ensureLoopTimer. */
     private loopTimer: NodeJS.Timeout | null = null;
+    private threadTrashTimer: NodeJS.Timeout | null = null;
     /** Threads with a live loop, so a tick never scans the whole table. */
     private loopingThreadIds = new Set<string>();
     private generationTimerResetRefs = new Map<string, InactivityTimerResetRef>();
@@ -5624,6 +5625,9 @@ export class APIServer {
         this.app.put('/api/threads/:id', this.updateThread.bind(this));
         this.app.put('/api/threads/:id/sidebar-pin', this.setThreadSidebarPin.bind(this));
         this.app.delete('/api/threads/:id', this.deleteThread.bind(this));
+        this.app.get('/api/trash/threads', this.listTrashedThreads.bind(this));
+        this.app.post('/api/trash/threads/:id/restore', this.restoreTrashedThread.bind(this));
+        this.app.delete('/api/trash/threads/:id', this.purgeTrashedThread.bind(this));
         this.app.post('/api/threads/batch-delete', this.batchDeleteThreads.bind(this));
         this.app.post('/api/channels/telegram/clear-inactive', this.clearInactiveTelegramSessions.bind(this));
         this.app.post('/api/threads/archive', (_req: express.Request, res: express.Response) => {
@@ -15391,8 +15395,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
 
     // Shared single-thread deletion core: abort in-flight generation, delete the row,
     // clean caches/sessions, broadcast. Used by the single DELETE route, batch delete,
-    // and the Telegram inactive-session cleanup.
-    private deleteThreadCore(id: string): boolean {
+    // and the Telegram inactive-session cleanup. The chat goes to Recently Deleted
+    // (thread_trash) unless `permanent`; its folder then stays until the entry is purged.
+    private deleteThreadCore(id: string, options?: { permanent?: boolean }): boolean {
         // Abort any in-flight generation for this thread BEFORE deleting the row.
         // Otherwise its deferred streaming DB writes (setTimeout-scheduled addMessage)
         // fire against a now-missing thread and throw "FOREIGN KEY constraint failed",
@@ -15407,14 +15412,63 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         }
 
         const workspaceId = databaseService.getThreadById(id)?.workspaceId ?? null;
-        const success = databaseService.deleteThread(id);
+        const success = databaseService.deleteThread(id, { permanent: options?.permanent });
         if (!success) return false;
 
         // Clean up diff stats cache from database
         databaseService.deleteThreadDiffStatsCache(id);
 
-        this.deletedThreadEffects(id, workspaceId);
+        this.deletedThreadEffects(id, databaseService.isThreadTrashed(id) ? null : workspaceId);
         return true;
+    }
+
+    /** Recently Deleted entries past their 30 days: gone for good, with their chat folders. */
+    private purgeExpiredThreadTrash(): void {
+        try {
+            const purged = databaseService.purgeExpiredTrashedThreads();
+            for (const entry of purged) for (const ws of entry.workspaceIds) void this.trashOrphanedChatWorkspace(ws);
+            if (purged.length > 0) console.log(`[ThreadTrash] purged ${purged.length} chat(s) deleted over 30 days ago`);
+        } catch (error) {
+            console.error('[ThreadTrash] purge failed:', error);
+        }
+    }
+
+    // GET /api/trash/threads: Recently Deleted, newest first.
+    private listTrashedThreads(_req: express.Request, res: express.Response) {
+        try {
+            res.json({ threads: databaseService.listTrashedThreads() });
+        } catch (error) {
+            console.error('Error listing deleted threads:', error);
+            res.status(500).json({ error: `Failed to list deleted threads: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
+    // POST /api/trash/threads/:id/restore: the chat comes back as it was; every client sees thread_created.
+    private restoreTrashedThread(req: express.Request, res: express.Response) {
+        try {
+            const result = databaseService.restoreTrashedThread(req.params.id);
+            if (result.status === 'missing') return res.status(404).json({ error: 'Deleted thread not found' });
+            if (result.status === 'exists') return res.status(409).json({ error: 'A thread with this id already exists' });
+            console.log(`[ThreadTrash] restored ${req.params.id}`);
+            this.broadcastThreadSync('thread_created', result.thread);
+            res.json({ thread: result.thread });
+        } catch (error) {
+            console.error('Error restoring thread:', error);
+            res.status(500).json({ error: `Failed to restore thread: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
+    // DELETE /api/trash/threads/:id: delete a Recently Deleted chat for good, now.
+    private purgeTrashedThread(req: express.Request, res: express.Response) {
+        try {
+            const purged = databaseService.purgeTrashedThread(req.params.id);
+            if (!purged) return res.status(404).json({ error: 'Deleted thread not found' });
+            for (const ws of purged.workspaceIds) void this.trashOrphanedChatWorkspace(ws);
+            res.status(204).send();
+        } catch (error) {
+            console.error('Error purging deleted thread:', error);
+            res.status(500).json({ error: `Failed to delete thread: ${error instanceof Error ? error.message : String(error)}` });
+        }
     }
 
     /**
@@ -15462,7 +15516,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
     private deleteThread(req: express.Request, res: express.Response) {
         try {
             const { id } = req.params;
-            if (!this.deleteThreadCore(id)) {
+            const permanent = req.query.permanent === '1' || req.query.permanent === 'true';
+            if (!this.deleteThreadCore(id, { permanent })) {
                 return res.status(404).json({ error: 'Thread not found' });
             }
             res.status(204).send();
@@ -15545,7 +15600,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
 
             const deleted: string[] = [];
             for (const id of candidates) {
-                if (this.deleteThreadCore(id)) {
+                // Superseded fragments: a maintenance sweep, not Recently Deleted.
+                if (this.deleteThreadCore(id, { permanent: true })) {
                     // Drop the stale mapping rows too, so repeated cleanups stay accurate.
                     sqlite.prepare('DELETE FROM channel_mappings WHERE thread_id = ?').run(id);
                     deleted.push(id);
@@ -19614,7 +19670,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                             controller.abort();
                             this.activeGenerations.delete(threadId);
                         }
-                        const workspaceId = typeof b.workspaceId === 'string' && b.workspaceId ? b.workspaceId : null;
+                        // A chat Go moved to Recently Deleted keeps its folder until it is purged.
+                        const workspaceId = typeof b.workspaceId === 'string' && b.workspaceId && !databaseService.isThreadTrashed(threadId) ? b.workspaceId : null;
                         this.deletedThreadEffects(threadId, workspaceId);
                         console.log(`[GoDeleted] thread ${threadId}: Node's cleanup ran (workspace ${workspaceId ?? 'none'})`);
                         return res.json({ ok: true });
@@ -33369,6 +33426,17 @@ ${memoryList}`;
                                     }
                                 })
                                 .catch(error => console.error('[References] Object body reindex failed:', error));
+                        },
+                    ],
+                    // Recently Deleted: drop chats deleted more than 30 days ago, now and daily.
+                    [
+                        'threadTrashPurge',
+                        () => {
+                            this.purgeExpiredThreadTrash();
+                            if (!this.threadTrashTimer) {
+                                this.threadTrashTimer = setInterval(() => this.purgeExpiredThreadTrash(), 24 * 60 * 60 * 1000);
+                                this.threadTrashTimer.unref?.();
+                            }
                         },
                     ],
                     // Cleanup stale tool states from previous crashes/restarts

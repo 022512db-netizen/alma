@@ -886,6 +886,23 @@ func (m *migrator) createTables() {
 	m.try(func() {
 		m.must(`CREATE INDEX IF NOT EXISTS idx_turn_contexts_thread ON turn_contexts (thread_id)`)
 	})
+	// Recently Deleted: a deleted chat's rows (the thread row, its
+	// messages and side tables, as JSON in `payload`), restorable for
+	// THREAD_TRASH_RETENTION_DAYS (threadshttp/trash.go).
+	m.must(`
+            CREATE TABLE IF NOT EXISTS thread_trash (
+                thread_id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                workspace_id TEXT,
+                artifact_workspace_id TEXT,
+                message_count INTEGER NOT NULL DEFAULT 0,
+                deleted_at TEXT NOT NULL,
+                payload TEXT NOT NULL
+            )
+        `)
+	m.try(func() {
+		m.must(`CREATE INDEX IF NOT EXISTS idx_thread_trash_deleted ON thread_trash (deleted_at)`)
+	})
 	// 结晶 (crystallization): the pre-object stage of @-objects.
 	// crystal_terms is the PASSIVE ledger — appellations the user keeps
 	// using, counted with dispersion, NO object identity until nucleus.

@@ -266,6 +266,29 @@ import { removeNoOutputNotices } from './personal/noOutputCleanup';
 const _require = createRequire(import.meta.url);
 const DatabaseConstructor = _require('better-sqlite3');
 
+/** Recently Deleted: how long a deleted thread stays restorable. */
+export const THREAD_TRASH_RETENTION_DAYS = 30;
+/**
+ * The tables whose `thread_id` rows go to Recently Deleted with the thread
+ * (deleteThread removes them, or the foreign key cascades: usage_records).
+ * server-go/internal/threadshttp/trash.go keeps the same list.
+ */
+const THREAD_TRASH_TABLES = ['chat_messages', 'turn_contexts', 'reference_links', 'reference_snippets', 'usage_records'] as const;
+
+/** One Recently Deleted entry, as GET /api/trash/threads lists it. */
+export interface TrashedThread {
+    id: string;
+    title: string;
+    messageCount: number;
+    deletedAt: string;
+    expiresAt: string;
+}
+
+export function trashExpiry(deletedAt: string): string {
+    const t = Date.parse(deletedAt);
+    return new Date((Number.isNaN(t) ? Date.now() : t) + THREAD_TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
+}
+
 interface GalleryImageRecord {
     id: string;
     messageId: string;
@@ -1393,6 +1416,24 @@ export class DatabaseService {
         `);
         try {
             this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_turn_contexts_thread ON turn_contexts (thread_id)');
+        } catch {}
+
+        // Recently Deleted: a deleted chat's rows (the thread row, its
+        // messages and side tables, as JSON in `payload`), restorable for
+        // THREAD_TRASH_RETENTION_DAYS. server-go's schema creates the same table.
+        this.sqlite.exec(`
+            CREATE TABLE IF NOT EXISTS thread_trash (
+                thread_id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                workspace_id TEXT,
+                artifact_workspace_id TEXT,
+                message_count INTEGER NOT NULL DEFAULT 0,
+                deleted_at TEXT NOT NULL,
+                payload TEXT NOT NULL
+            )
+        `);
+        try {
+            this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_thread_trash_deleted ON thread_trash (deleted_at)');
         } catch {}
 
         // 结晶 (crystallization): the pre-object stage of @-objects.
@@ -4862,27 +4903,199 @@ export class DatabaseService {
         return result;
     }
 
-    deleteThread(id: string): boolean {
-        if (!this.db) {
+    /**
+     * Deletes a thread. Unless `permanent` (or the chat is incognito) its rows
+     * are first copied to Recently Deleted (thread_trash), in the same
+     * transaction, so restoreTrashedThread can bring it back for
+     * THREAD_TRASH_RETENTION_DAYS. server-go's deleteThreadRows does the same.
+     */
+    deleteThread(id: string, options?: { permanent?: boolean }): boolean {
+        if (!this.db || !this.sqlite) {
             throw new Error('Database not initialized');
         }
+        const db = this.db;
+        const sqlite = this.sqlite;
 
-        // Delete messages first (cascade should handle this, but let's be explicit)
-        this.db.delete(chatMessages).where(eq(chatMessages.threadId, id)).run();
+        return sqlite.transaction(() => {
+            const row = sqlite.prepare('SELECT * FROM chat_threads WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+            if (row && !options?.permanent && !row.is_incognito) this.snapshotThreadToTrash(row);
 
-        // Remove FTS entries for the thread
-        this.deleteFtsForThread(id);
+            // Delete messages first (cascade should handle this, but let's be explicit)
+            db.delete(chatMessages).where(eq(chatMessages.threadId, id)).run();
 
-        // Reap reference links/snippets that originate in this thread
-        this.deleteReferenceDataForThread(id);
-        try {
-            this.sqlite?.prepare('DELETE FROM turn_contexts WHERE thread_id = ?').run(id);
-        } catch {}
+            // Remove FTS entries for the thread
+            this.deleteFtsForThread(id);
 
-        // Then delete the thread
-        const result = this.db.delete(chatThreads).where(eq(chatThreads.id, id)).run();
+            // Reap reference links/snippets that originate in this thread
+            this.deleteReferenceDataForThread(id);
+            try {
+                sqlite.prepare('DELETE FROM turn_contexts WHERE thread_id = ?').run(id);
+            } catch {}
 
-        return result.changes > 0;
+            // Then delete the thread
+            const result = db.delete(chatThreads).where(eq(chatThreads.id, id)).run();
+
+            return result.changes > 0;
+        })();
+    }
+
+    /** The rows of one thread, as stored: the thread row plus THREAD_TRASH_TABLES. */
+    private snapshotThreadToTrash(row: Record<string, unknown>): void {
+        const sqlite = this.sqlite!;
+        const threadId = String(row.id);
+        const tables: Record<string, unknown[]> = { chat_threads: [row] };
+        for (const table of THREAD_TRASH_TABLES) {
+            try {
+                tables[table] = sqlite.prepare(`SELECT * FROM ${table} WHERE thread_id = ?`).all(threadId);
+            } catch {
+                tables[table] = [];
+            }
+        }
+        const messageCount = (tables.chat_messages as Array<{ parent_tool_call_id?: unknown }>).filter(m => !m.parent_tool_call_id).length;
+        sqlite
+            .prepare(
+                `INSERT OR REPLACE INTO thread_trash (thread_id, title, workspace_id, artifact_workspace_id, message_count, deleted_at, payload)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)`
+            )
+            .run(
+                threadId,
+                typeof row.title === 'string' ? row.title : '',
+                typeof row.workspace_id === 'string' ? row.workspace_id : null,
+                typeof row.artifact_workspace_id === 'string' ? row.artifact_workspace_id : null,
+                messageCount,
+                new Date().toISOString(),
+                JSON.stringify({ version: 1, tables })
+            );
+    }
+
+    /** Recently Deleted, newest first. */
+    listTrashedThreads(): TrashedThread[] {
+        if (!this.sqlite) throw new Error('Database not initialized');
+        const rows = this.sqlite
+            .prepare('SELECT thread_id, title, message_count, deleted_at FROM thread_trash ORDER BY deleted_at DESC')
+            .all() as Array<{ thread_id: string; title: string; message_count: number; deleted_at: string }>;
+        return rows.map(r => ({
+            id: r.thread_id,
+            title: r.title,
+            messageCount: r.message_count,
+            deletedAt: r.deleted_at,
+            expiresAt: trashExpiry(r.deleted_at),
+        }));
+    }
+
+    isThreadTrashed(threadId: string): boolean {
+        if (!this.sqlite) return false;
+        return !!this.sqlite.prepare('SELECT 1 FROM thread_trash WHERE thread_id = ?').get(threadId);
+    }
+
+    /**
+     * Puts a trashed thread back: its rows are re-inserted (columns the schema
+     * no longer has are dropped; a workspace or prompt app deleted meanwhile is
+     * detached) and its search index rebuilt. 'exists' = a thread with that id
+     * is live (nothing written).
+     */
+    restoreTrashedThread(threadId: string): { status: 'restored'; thread: ChatThread } | { status: 'missing' | 'exists' } {
+        if (!this.sqlite) throw new Error('Database not initialized');
+        const sqlite = this.sqlite;
+        const restored = sqlite.transaction((): { status: 'restored'; messages: Array<{ id: string; message: string }> } | { status: 'missing' | 'exists' } => {
+            const entry = sqlite.prepare('SELECT payload FROM thread_trash WHERE thread_id = ?').get(threadId) as { payload: string } | undefined;
+            if (!entry) return { status: 'missing' };
+            if (sqlite.prepare('SELECT 1 FROM chat_threads WHERE id = ?').get(threadId)) return { status: 'exists' };
+            const payload = JSON.parse(entry.payload) as { tables?: Record<string, Array<Record<string, unknown>>> };
+            const tables = payload.tables ?? {};
+            const threadRow: Record<string, unknown> = { ...(tables.chat_threads?.[0] ?? {}), id: threadId, is_generating: 0 };
+            const exists = (table: string, id: unknown) => typeof id === 'string' && !!sqlite.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(id);
+            for (const col of ['workspace_id', 'artifact_workspace_id']) {
+                if (threadRow[col] != null && !exists('workspaces', threadRow[col])) threadRow[col] = null;
+            }
+            if (threadRow.prompt_app_id != null && !exists('prompt_apps', threadRow.prompt_app_id)) threadRow.prompt_app_id = null;
+            this.insertRawRows('chat_threads', [threadRow], false);
+            const messages = (tables.chat_messages ?? []).filter(m => m.thread_id === threadId);
+            this.insertRawRows('chat_messages', messages, false);
+            for (const table of THREAD_TRASH_TABLES) {
+                if (table === 'chat_messages') continue;
+                try {
+                    this.insertRawRows(
+                        table,
+                        (tables[table] ?? []).filter(r => r.thread_id === threadId),
+                        true
+                    );
+                } catch (err) {
+                    console.warn(`[ThreadTrash] restore ${threadId}: ${table} rows not restored:`, err);
+                }
+            }
+            sqlite.prepare('DELETE FROM thread_trash WHERE thread_id = ?').run(threadId);
+            return { status: 'restored', messages: messages.map(m => ({ id: String(m.id), message: String(m.message ?? '') })) };
+        })();
+        if (restored.status !== 'restored') return restored;
+        // Derived indexes, after the commit (as addMessage does).
+        for (const m of restored.messages) {
+            this.updateFtsForMessage(m.id, threadId, m.message);
+            const row = this.getMessageById(m.id);
+            if (row) {
+                try {
+                    this.syncGalleryImagesForMessage(row);
+                } catch {}
+            }
+        }
+        const thread = this.getThreadById(threadId);
+        if (!thread) return { status: 'missing' };
+        return { status: 'restored', thread };
+    }
+
+    /** Inserts rows read with SELECT *, keeping only the columns `table` has now. */
+    private insertRawRows(table: string, rows: Array<Record<string, unknown>>, orIgnore: boolean): void {
+        if (rows.length === 0) return;
+        const sqlite = this.sqlite!;
+        const have = new Set((sqlite.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map(c => c.name));
+        const statements = new Map<string, Database.Statement>();
+        for (const row of rows) {
+            const cols = Object.keys(row).filter(c => have.has(c));
+            if (cols.length === 0) continue;
+            const key = cols.join(',');
+            let stmt = statements.get(key);
+            if (!stmt) {
+                stmt = sqlite.prepare(
+                    `INSERT ${orIgnore ? 'OR IGNORE ' : ''}INTO ${table} (${cols.map(c => `"${c}"`).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`
+                );
+                statements.set(key, stmt);
+            }
+            stmt.run(
+                ...cols.map(c => {
+                    const v = row[c];
+                    if (v === undefined) return null;
+                    if (typeof v === 'boolean') return v ? 1 : 0;
+                    if (v !== null && typeof v === 'object') return JSON.stringify(v);
+                    return v;
+                })
+            );
+        }
+    }
+
+    /**
+     * Drops a Recently Deleted entry for good. Returns the workspaces the
+     * thread used (the caller trashes a chat-only folder nobody uses any more),
+     * or null when there was no such entry.
+     */
+    purgeTrashedThread(threadId: string): { workspaceIds: string[] } | null {
+        if (!this.sqlite) throw new Error('Database not initialized');
+        const row = this.sqlite.prepare('DELETE FROM thread_trash WHERE thread_id = ? RETURNING workspace_id, artifact_workspace_id').get(threadId) as
+            | { workspace_id: string | null; artifact_workspace_id: string | null }
+            | undefined;
+        if (!row) return null;
+        return { workspaceIds: [row.workspace_id, row.artifact_workspace_id].filter((w): w is string => !!w) };
+    }
+
+    /** Purges entries deleted more than THREAD_TRASH_RETENTION_DAYS before `now`. */
+    purgeExpiredTrashedThreads(now: number = Date.now()): Array<{ threadId: string; workspaceIds: string[] }> {
+        if (!this.sqlite) throw new Error('Database not initialized');
+        const cutoff = new Date(now - THREAD_TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
+        const rows = this.sqlite.prepare('DELETE FROM thread_trash WHERE deleted_at < ? RETURNING thread_id, workspace_id, artifact_workspace_id').all(cutoff) as Array<{
+            thread_id: string;
+            workspace_id: string | null;
+            artifact_workspace_id: string | null;
+        }>;
+        return rows.map(r => ({ threadId: r.thread_id, workspaceIds: [r.workspace_id, r.artifact_workspace_id].filter((w): w is string => !!w) }));
     }
 
     // Chat Messages CRUD
@@ -8252,6 +8465,10 @@ export class DatabaseService {
             .where(or(eq(chatThreads.workspaceId, workspaceId), eq(chatThreads.artifactWorkspaceId, workspaceId)))
             .all();
         if (users.length > 0) return null;
+        // A chat in Recently Deleted still owns its folder until it is purged.
+        try {
+            if (this.sqlite?.prepare('SELECT 1 FROM thread_trash WHERE workspace_id = ? OR artifact_workspace_id = ? LIMIT 1').get(workspaceId, workspaceId)) return null;
+        } catch {}
         const userData = app?.getPath ? app.getPath('userData') : process.cwd();
         const documents = app?.getPath ? app.getPath('documents') : path.join(os.homedir(), 'Documents');
         const roots = workspace.isSession ? [this.getSessionWorkspaceRoot(), path.join(documents, 'Alma')] : [path.join(userData, 'workspaces')];

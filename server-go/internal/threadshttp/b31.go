@@ -137,7 +137,7 @@ func (s *Service) deleteOne(ctx context.Context, db *sql.DB, id string) bool {
 	// The gate stays open until Node's half answered: a send claimed
 	// meanwhile waits for the delete and its broadcast.
 	defer end()
-	outcome, workspaceID := deleteThreadRows(ctx, db, id)
+	outcome, workspaceID := deleteThreadRows(ctx, db, id, false)
 	switch outcome {
 	case "deleted":
 		log.Printf("[gen-b31] batch delete thread %s: Go deleted", id)
@@ -158,8 +158,12 @@ func (s *Service) deleteOne(ctx context.Context, db *sql.DB, id string) bool {
 
 // deleteThreadRows deletes the thread's rows in one transaction:
 // "deleted" (with the thread's workspace_id), "missing", "generating"
-// (is_generating is 1: nothing written) or "transaction failed".
-func deleteThreadRows(ctx context.Context, db *sql.DB, id string) (outcome, workspaceID string) {
+// (is_generating is 1: nothing written) or "transaction failed". Unless
+// permanent (or the chat is incognito) the rows are first copied to
+// Recently Deleted (trash.go); such a chat keeps its folder, so the
+// workspace_id handed back is "".
+func deleteThreadRows(ctx context.Context, db *sql.DB, id string, permanent bool) (outcome, workspaceID string) {
+	trashed := false
 	outcome = "transaction failed"
 	err := writeTx(ctx, db, func(tx *sql.Tx) error {
 		var gen sql.NullInt64
@@ -175,6 +179,17 @@ func deleteThreadRows(ctx context.Context, db *sql.DB, id string) (outcome, work
 		if gen.Valid && gen.Int64 != 0 {
 			outcome = "generating"
 			return errDefer // rolls back, no log line
+		}
+		if !permanent {
+			rows, err := rawRows(ctx, tx, `SELECT * FROM "chat_threads" WHERE "id" = ?`, id)
+			if err != nil {
+				return err
+			}
+			if len(rows) == 1 {
+				if trashed, err = trashThread(ctx, tx, rows[0]); err != nil {
+					return err
+				}
+			}
 		}
 		// databaseService.deleteThread, in its order.
 		if _, err := tx.ExecContext(ctx, `DELETE FROM "chat_messages" WHERE "thread_id" = ?`, id); err != nil {
@@ -204,7 +219,7 @@ func deleteThreadRows(ctx context.Context, db *sql.DB, id string) (outcome, work
 	if err != nil && outcome == "deleted" {
 		outcome = "transaction failed" // the commit failed
 	}
-	if outcome != "deleted" {
+	if outcome != "deleted" || trashed {
 		workspaceID = ""
 	}
 	return outcome, workspaceID
