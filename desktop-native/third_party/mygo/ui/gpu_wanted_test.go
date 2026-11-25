@@ -10,7 +10,8 @@ func TestGPUWanted(t *testing.T) {
 		want        bool
 	}{
 		{"", "", true},
-		{"", "legacy Intel GPU Intel Iris Graphics", false},
+		{"", "legacy Intel GPU Intel Iris Graphics", true},
+		{"0", "legacy Intel GPU Intel Iris Graphics", false},
 		{"1", "legacy Intel GPU Intel Iris Graphics", true},
 		{"on", "legacy Intel GPU Intel Iris Graphics", true},
 		{"0", "", false},

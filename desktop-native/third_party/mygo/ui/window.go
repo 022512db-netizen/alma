@@ -302,9 +302,11 @@ func (h *windowHost) rightToLeft() bool { return h.conn.RightToLeft != nil && h.
 var newGPU = newGPURenderer
 
 // gpuWanted reports whether windows may draw on the GPU. MYGO_GPU=0
-// (false, off, no) has them draw in memory and MYGO_GPU=1 (true, on, yes)
-// on the GPU wherever they can; otherwise they do but on legacy GPUs that
-// hang the machine (legacyGPU).
+// (false, off, no) has them draw in memory; otherwise they draw on the GPU
+// wherever they can. Legacy GPUs that once hung the machine (legacyGPU)
+// draw on it too: a GPU outside Metal's Mac2 family keeps to the general
+// pipeline and blends opaque cores (mygo #1572, #1670), which held for 12
+// hours on the Intel Iris 5100 that used to hang. legacyGPU is only logged.
 func gpuWanted() bool {
 	switch platform.GPU() {
 	case platform.GPUOff:
@@ -313,7 +315,8 @@ func gpuWanted() bool {
 	case platform.GPUOn:
 		return true
 	}
-	return legacyGPUOnce() == ""
+	legacyGPUOnce()
+	return true
 }
 
 var (
@@ -322,7 +325,7 @@ var (
 	legacyGPUOnce = sync.OnceValue(func() string {
 		why := legacyGPU()
 		if why != "" {
-			log.Printf("mygo: drawing without the GPU: %s (MYGO_GPU=1 draws with it)", why)
+			log.Printf("mygo: drawing on the GPU with the general pipeline: %s (MYGO_GPU=0 draws without it)", why)
 		}
 		return why
 	})
