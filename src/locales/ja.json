@@ -3308,6 +3308,16 @@
         }
     },
     "sidebar": {
+        "trash": {
+            "title": "最近削除した項目",
+            "empty": "最近削除したチャットはありません",
+            "daysLeft_one": "残り {{count}} 日",
+            "daysLeft_other": "残り {{count}} 日",
+            "restore": "復元",
+            "deleteNow": "今すぐ削除",
+            "deleteNowTitle": "今すぐ削除",
+            "deleteNowDesc": "「{{title}}」は完全に削除されます。この操作は元に戻せません。"
+        },
         "working": "作業中",
         "card": {
             "approval": "承認待ち",
@@ -3430,7 +3440,7 @@
         },
         "batchDeleteConfirm": {
             "title": "選択したスレッドを削除",
-            "description": "選択した {{count}} 件のスレッドを削除してもよろしいですか？この操作は元に戻せません。"
+            "description": "選択した {{count}} 件のスレッドは「最近削除した項目」に移動し、30 日以内なら復元できます。"
         },
         "renameDialog": {
             "title": "会話の名前を変更",
@@ -3440,7 +3450,7 @@
         },
         "deleteConfirm": {
             "title": "会話を削除",
-            "description": "この会話を削除してもよろしいですか？この操作は元に戻せません。"
+            "description": "この会話は「最近削除した項目」に移動し、30 日以内なら復元できます。"
         },
         "gtd": {
             "favorites": "お気に入り",
@@ -3464,7 +3474,7 @@
             "toggleLabel": "ラベルを切替",
             "deleteSelected": "選択を削除",
             "batchDeleteTitle": "選択したスレッドを削除",
-            "batchDeleteDesc": "選択した {{count}} 件のスレッドを削除してもよろしいですか？この操作は元に戻せません。",
+            "batchDeleteDesc": "選択した {{count}} 件のスレッドは「最近削除した項目」に移動し、30 日以内なら復元できます。",
             "addLabel": "ラベルを追加",
             "addLabelDesc": "スレッドを整理するための新しいラベルを作成します。",
             "labelName": "ラベル名",

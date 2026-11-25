@@ -578,9 +578,9 @@ func a1BatchDeleteTitle(gtd bool) string {
 
 func a1BatchDeleteDesc(gtd bool, n int) string {
 	if gtd {
-		return i18n.T("sidebar.gtd.batchDeleteDesc", "Are you sure you want to delete {{count}} selected threads? This action cannot be undone.", "count", n)
+		return i18n.T("sidebar.gtd.batchDeleteDesc", "{{count}} selected threads move to Recently Deleted, where you can restore them within 30 days.", "count", n)
 	}
-	return i18n.T("sidebar.batchDeleteConfirm.description", "Are you sure you want to delete {{count}} selected threads? This action cannot be undone.", "count", n)
+	return i18n.T("sidebar.batchDeleteConfirm.description", "{{count}} selected threads move to Recently Deleted, where you can restore them within 30 days.", "count", n)
 }
 
 // a1MsgErrorBox is MessageRenderBoundary's fallback: the title with the

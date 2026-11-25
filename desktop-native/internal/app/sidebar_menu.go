@@ -538,7 +538,7 @@ func (a *App) sbConfirms(c *ui.Context, p *theme.Palette) {
 	}
 	g3AlertDialog(c, p, "sb-del", &s.delPres, s.delID != "", func() { s.delID = "" },
 		i18n.T("sidebar.deleteConfirm.title", "Delete Thread"),
-		i18n.T("sidebar.deleteConfirm.description", "Are you sure you want to delete this thread? This action cannot be undone."),
+		i18n.T("sidebar.deleteConfirm.description", "This thread moves to Recently Deleted, where you can restore it within 30 days."),
 		func() {
 			if g3AlertButton(c, p, false, i18n.T("common.cancel", "Cancel")).Clicked() {
 				s.delID = ""

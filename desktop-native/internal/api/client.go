@@ -216,7 +216,8 @@ func (c *Client) SetSidebarPin(ctx context.Context, id string, slot *int) error 
 	return c.do(ctx, http.MethodPut, "/api/threads/"+url.PathEscape(id)+"/sidebar-pin", map[string]any{"slot": slot}, nil)
 }
 
-// DeleteThread deletes a thread (stops its generation).
+// DeleteThread deletes a thread (stops its generation): it goes to Recently
+// Deleted for 30 days (trash.go), an incognito one for good.
 func (c *Client) DeleteThread(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodDelete, "/api/threads/"+url.PathEscape(id), nil, nil)
 }

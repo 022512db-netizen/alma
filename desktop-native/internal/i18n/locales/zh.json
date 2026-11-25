@@ -3417,6 +3417,16 @@
         }
     },
     "sidebar": {
+        "trash": {
+            "title": "最近删除",
+            "empty": "没有最近删除的对话",
+            "daysLeft_one": "剩余 {{count}} 天",
+            "daysLeft_other": "剩余 {{count}} 天",
+            "restore": "恢复",
+            "deleteNow": "立即删除",
+            "deleteNowTitle": "立即删除",
+            "deleteNowDesc": "“{{title}}”将被永久删除，此操作无法撤销。"
+        },
         "working": "进行中",
         "card": {
             "approval": "等待你批准",
@@ -3537,7 +3547,7 @@
         },
         "batchDeleteConfirm": {
             "title": "删除所选对话",
-            "description": "确定要删除 {{count}} 个所选对话吗？此操作无法撤销。"
+            "description": "所选的 {{count}} 个对话将移到“最近删除”，30 天内可以恢复。"
         },
         "renameDialog": {
             "title": "重命名对话",
@@ -3547,7 +3557,7 @@
         },
         "deleteConfirm": {
             "title": "删除对话",
-            "description": "确定要删除此对话吗？此操作无法撤销。"
+            "description": "此对话将移到“最近删除”，30 天内可以恢复。"
         },
         "gtd": {
             "favorites": "收藏",
@@ -3571,7 +3581,7 @@
             "toggleLabel": "切换标签",
             "deleteSelected": "删除所选",
             "batchDeleteTitle": "删除所选对话",
-            "batchDeleteDesc": "确定要删除 {{count}} 个所选对话吗？此操作无法撤销。",
+            "batchDeleteDesc": "所选的 {{count}} 个对话将移到“最近删除”，30 天内可以恢复。",
             "addLabel": "添加标签",
             "addLabelDesc": "创建新标签来组织你的对话。",
             "labelName": "标签名称",

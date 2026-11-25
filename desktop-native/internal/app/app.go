@@ -95,6 +95,8 @@ type App struct {
 
 	crew cvCrewState // agent crew pill + panel (chatview_crew.go)
 
+	trash trashState // Recently Deleted (trash.go)
+
 	n1    n1State   // origin/main renderer catch-up (n1_*.go)
 	ux2   ux2State  // persistent drafts (ux2_*.go)
 	ux7   ux7State  // undoable deletes (ux7_undo.go)

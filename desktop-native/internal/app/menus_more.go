@@ -289,6 +289,12 @@ func (a *App) pmContent(c *ui.Context, p *theme.Palette, open, retro bool) {
 		}
 	}
 	sep()
+	if a.client != nil {
+		if label := i18n.T("sidebar.trash.title", "Recently Deleted"); item(luTrash2, label) {
+			done()
+			a.palRun("action:recently-deleted", label)
+		}
+	}
 	ext := i18n.T("sidebar.showExternalChats", "Show External Chats")
 	if m.external {
 		ext = i18n.T("sidebar.hideExternalChats", "Hide External Chats")

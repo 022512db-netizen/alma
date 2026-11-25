@@ -169,6 +169,7 @@ func (a *App) handleEvent(ev api.Event) {
 	case "thread_created":
 		var t api.Thread
 		if json.Unmarshal(ev.Data, &t) == nil && t.ID != "" {
+			delete(a.goneThreads, t.ID) // restored from Recently Deleted (trash.go)
 			a.mergeThreadMeta(t)
 		}
 
@@ -186,6 +187,9 @@ func (a *App) handleEvent(ev api.Event) {
 	case "thread_deleted":
 		a.removeThread(ev.ThreadID())
 		delete(a.unread, ev.ThreadID()) // w8: markRead
+		if a.trash.open {
+			a.trashLoad(nil) // it is in Recently Deleted now
+		}
 
 	case "title_generating": // m1_title.go: the title thinks
 		var d struct {
