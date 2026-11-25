@@ -10,6 +10,7 @@ import {
     findClaudeSubagent,
     findClaudeTranscript,
     findCodexTranscript,
+    gitBranchOf,
     settleBackgroundSubagents,
     validSessionId,
     type HerdrChatItem,
@@ -670,5 +671,57 @@ describe('findCodexTranscript (Discord: wyang1991)', () => {
         const h = home([[`2026/10/27/rollout-2026-10-27T20-18-05-${ID}.jsonl`, Date.parse('2026-10-27T20:30:00Z')]]);
         expect(findCodexTranscript(ID, h)).toMatch(new RegExp(`${ID}\\.jsonl$`));
         expect(findCodexTranscript(NEW, h)).toBeNull();
+    });
+});
+
+describe('pi and Codex session info', () => {
+    it('reads the branch from the folder the session works in', () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-git-'));
+        fs.mkdirSync(path.join(root, 'repo', '.git'), { recursive: true });
+        fs.writeFileSync(path.join(root, 'repo', '.git', 'HEAD'), 'ref: refs/heads/feat/x\n');
+        fs.mkdirSync(path.join(root, 'repo', 'src', 'deep'), { recursive: true });
+        expect(gitBranchOf(path.join(root, 'repo', 'src', 'deep'))).toBe('feat/x');
+        // A worktree: ".git" names the real git dir.
+        fs.mkdirSync(path.join(root, 'wtgit'));
+        fs.writeFileSync(path.join(root, 'wtgit', 'HEAD'), 'ref: refs/heads/wt-branch\n');
+        fs.mkdirSync(path.join(root, 'wt'));
+        fs.writeFileSync(path.join(root, 'wt', '.git'), 'gitdir: ../wtgit\n');
+        expect(gitBranchOf(path.join(root, 'wt'))).toBe('wt-branch');
+        // Detached.
+        fs.writeFileSync(path.join(root, 'repo', '.git', 'HEAD'), '0123456789abcdef0123456789abcdef01234567\n');
+        expect(gitBranchOf(path.join(root, 'repo'))).toBeNull();
+        fs.rmSync(root, { recursive: true, force: true });
+    });
+
+    it('a pi pane shows its model, thinking level, folder, branch and context', () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-pi-'));
+        const repo = path.join(root, 'proj');
+        fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+        fs.writeFileSync(path.join(repo, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+        const file = path.join(root, 's.jsonl');
+        const lines = [
+            { type: 'session', version: 3, id: 's', timestamp: 't', cwd: repo },
+            { type: 'model_change', id: 'm', parentId: null, timestamp: 't', provider: 'magpie', modelId: 'agy-cli/gemini-4-neon' },
+            { type: 'thinking_level_change', id: 'l', parentId: 'm', timestamp: 't', thinkingLevel: 'xhigh' },
+            {
+                type: 'message',
+                id: 'a',
+                parentId: 'l',
+                timestamp: 't',
+                message: { role: 'assistant', content: [], model: 'agy-cli/gemini-4-neon', usage: { input: 15272, cacheRead: 300, cacheWrite: 0 } },
+            },
+        ];
+        fs.writeFileSync(file, lines.map(l => JSON.stringify(l)).join('\n') + '\n');
+        expect(new HerdrTranscript(file, null, false, 'pi').agentSettings()).toEqual({
+            model: 'agy-cli/gemini-4-neon',
+            effort: 'xhigh',
+            cwd: repo,
+            gitBranch: 'main',
+            permissionMode: null,
+            contextTokens: 15572,
+        });
+        // The header lies beyond a short tail: the folder still comes from it.
+        expect(new HerdrTranscript(file, null, false, 'pi').agentSettings(200).cwd).toBe(repo);
+        fs.rmSync(root, { recursive: true, force: true });
     });
 });

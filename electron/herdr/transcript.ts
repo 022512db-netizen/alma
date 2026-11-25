@@ -80,6 +80,8 @@ const NEWLINE = 0x0a;
 const QUEUE_TAIL = 512 * 1024;
 /** How much of the file's end `agentSettings` reads: a few turns hold the latest reply. */
 const SETTINGS_TAIL = 2 * MB;
+/** The most of a pi or Codex file's first line `agentSettings` reads for the folder. */
+const HEAD_LINE_MAX = 256 * 1024;
 
 /**
  * Reads one Claude Code session file. Files grow to hundreds of megabytes, so
@@ -213,10 +215,17 @@ export class HerdrTranscript {
 
     /** The model and effort the session runs on now, read from the end of the file (see `readAgentSettings`). */
     agentSettings(tail = SETTINGS_TAIL): HerdrAgentSettings {
-        if (this.format !== 'claude') return { ...NO_AGENT_SETTINGS };
+        if (this.format === 'agy') return { ...NO_AGENT_SETTINGS };
         const fd = fs.openSync(this.path, 'r');
         let buf: Buffer;
+        let head = Buffer.alloc(0);
         try {
+            if (this.format !== 'claude') {
+                // pi and Codex name the folder in the file's first line, which the tail may not reach.
+                head = readAt(fd, 0, Math.min(HEAD_LINE_MAX, fs.fstatSync(fd).size));
+                const i = head.indexOf(NEWLINE);
+                head = i < 0 ? Buffer.alloc(0) : head.subarray(0, i);
+            }
             const size = fs.fstatSync(fd).size;
             const start = Math.max(0, size - tail);
             buf = readAt(fd, start, size - start);
@@ -227,7 +236,11 @@ export class HerdrTranscript {
         } finally {
             fs.closeSync(fd);
         }
-        return readAgentSettings(buf);
+        if (this.format === 'claude') return readAgentSettings(buf);
+        const out = this.format === 'pi' ? readPiSettings(buf, head) : readCodexSettings(buf, head);
+        // Neither records the branch as it is now: the folder's checkout says.
+        if (out.cwd) out.gitBranch = gitBranchOf(out.cwd) ?? out.gitBranch;
+        return out;
     }
 
     /**
@@ -1091,6 +1104,145 @@ export function readAgentSettings(buf: Buffer): HerdrAgentSettings {
     return out;
 }
 
+const parseLine = (line: string): Record<string, any> | null => {
+    try {
+        const e = JSON.parse(line);
+        return e && typeof e === 'object' && !Array.isArray(e) ? e : null;
+    } catch {
+        return null; // still being written
+    }
+};
+
+const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
+
+/**
+ * What pi's footer shows, from a pi session file: the model (the newest
+ * `model_change` or reply), the thinking level ("off" shows none), the
+ * folder from the session header, and the tokens the latest reply's request
+ * held, null after a compaction it hasn't answered since. `head` is the
+ * file's first line, for the folder when `buf` (its end) starts later.
+ */
+export function readPiSettings(buf: Buffer, head: Buffer = Buffer.alloc(0)): HerdrAgentSettings {
+    const out: HerdrAgentSettings = { ...NO_AGENT_SETTINGS };
+    let effortKnown = false;
+    let contextKnown = false;
+    let end = buf.length;
+    while (end > 0 && !(out.model !== null && effortKnown && contextKnown && out.cwd !== null)) {
+        const start = buf.lastIndexOf(NEWLINE, end - 1) + 1;
+        const line = buf.subarray(start, end).toString('utf8');
+        end = start > 0 ? start - 1 : 0;
+        const e = parseLine(line);
+        if (!e) continue;
+        if (e.type === 'session') {
+            if (out.cwd === null) out.cwd = str(e.cwd);
+        } else if (e.type === 'model_change') {
+            if (out.model === null) out.model = str(e.modelId);
+        } else if (e.type === 'thinking_level_change') {
+            if (!effortKnown && str(e.thinkingLevel)) {
+                out.effort = e.thinkingLevel === 'off' ? null : String(e.thinkingLevel).toLowerCase();
+                effortKnown = true;
+            }
+        } else if (e.type === 'compaction') {
+            contextKnown = true;
+        } else if (e.type === 'message' && e.message && typeof e.message === 'object' && e.message.role === 'assistant') {
+            const m = e.message;
+            if (out.model === null) out.model = str(m.model);
+            if (!effortKnown && str(m.thinkingLevel)) {
+                out.effort = m.thinkingLevel === 'off' ? null : String(m.thinkingLevel).toLowerCase();
+                effortKnown = true;
+            }
+            const u = m.usage;
+            if (!contextKnown && u && typeof u === 'object') {
+                const tokens = tokenCount(u.input) + tokenCount(u.cacheRead) + tokenCount(u.cacheWrite);
+                if (tokens > 0) {
+                    out.contextTokens = tokens;
+                    contextKnown = true;
+                }
+            }
+        }
+    }
+    if (out.cwd === null) {
+        const e = parseLine(head.toString('utf8'));
+        if (e?.type === 'session') out.cwd = str(e.cwd);
+    }
+    return out;
+}
+
+/**
+ * What Codex's status line shows, from a Codex rollout: the model, effort
+ * and folder of the newest `turn_context`, the branch the session started
+ * on, and the input the latest `token_count` reported (Codex counts cached
+ * input in it), null after a compaction it hasn't counted since. `head` is
+ * the file's first line, the `session_meta`.
+ */
+export function readCodexSettings(buf: Buffer, head: Buffer = Buffer.alloc(0)): HerdrAgentSettings {
+    const out: HerdrAgentSettings = { ...NO_AGENT_SETTINGS };
+    let turnKnown = false;
+    let contextKnown = false;
+    let end = buf.length;
+    while (end > 0 && !(turnKnown && contextKnown)) {
+        const start = buf.lastIndexOf(NEWLINE, end - 1) + 1;
+        const line = buf.subarray(start, end).toString('utf8');
+        end = start > 0 ? start - 1 : 0;
+        const wanted = (!turnKnown && line.includes('"turn_context"')) || (!contextKnown && (line.includes('"token_count"') || line.includes('"compacted"')));
+        if (!wanted) continue;
+        const e = parseLine(line);
+        const p = e?.payload;
+        if (!p || typeof p !== 'object') continue;
+        if (e!.type === 'turn_context' && !turnKnown) {
+            out.model = str(p.model);
+            out.effort = str(p.effort)?.toLowerCase() ?? null;
+            out.cwd = str(p.cwd);
+            turnKnown = true;
+        } else if (e!.type === 'compacted') {
+            contextKnown = true;
+        } else if (e!.type === 'event_msg' && p.type === 'token_count' && !contextKnown) {
+            const tokens = tokenCount(p.info?.last_token_usage?.input_tokens);
+            if (tokens > 0) {
+                out.contextTokens = tokens;
+                contextKnown = true;
+            }
+        }
+    }
+    const meta = parseLine(head.toString('utf8'));
+    if (meta?.type === 'session_meta' && meta.payload && typeof meta.payload === 'object') {
+        if (out.cwd === null) out.cwd = str(meta.payload.cwd);
+        if (out.cwd === str(meta.payload.cwd)) out.gitBranch = str(meta.payload.git?.branch);
+    }
+    return out;
+}
+
+/** The branch checked out in `dir`'s repository, from its HEAD; null when detached or not a repository. */
+export function gitBranchOf(dir: string): string | null {
+    for (let d = dir, i = 0; i < 64; i++) {
+        const dotGit = path.join(d, '.git');
+        let gitDir: string | null = null;
+        try {
+            const st = fs.statSync(dotGit);
+            if (st.isDirectory()) gitDir = dotGit;
+            else {
+                // A worktree or submodule: ".git" is a file naming the real one.
+                const m = /^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(dotGit, 'utf8'));
+                if (m) gitDir = path.resolve(d, m[1]);
+            }
+        } catch {
+            /* not here */
+        }
+        if (gitDir) {
+            try {
+                const m = /^ref:\s*refs\/heads\/(.+?)\s*$/.exec(fs.readFileSync(path.join(gitDir, 'HEAD'), 'utf8'));
+                return m ? m[1] : null;
+            } catch {
+                return null;
+            }
+        }
+        const up = path.dirname(d);
+        if (up === d) return null;
+        d = up;
+    }
+    return null;
+}
+
 const RE_LEADING_TAG = /^\s*<([a-z][a-z0-9_-]*)[\s>]/;
 
 /** Harness records that open with a tag, such as `<task-notification>` or `<agent-message from="…">`; a paste the user made is theirs. */
@@ -1395,7 +1547,7 @@ export function parseAgy(buf: Buffer, tools: Map<string, HerdrChatItem> | null, 
     // a rewind later in this buffer left behind are dropped here; `cut`
     // knows those the rest of the file did.
     const steps: { at: number; end: number; step: number }[] = [];
-    for (let pos = 0; pos < buf.length; ) {
+    for (let pos = 0; pos < buf.length;) {
         let nl = buf.indexOf(NEWLINE, pos);
         if (nl < 0) nl = buf.length;
         steps.push({ at: pos, end: nl, step: agyStepOf(buf.subarray(pos, nl)) });
@@ -1499,7 +1651,7 @@ function agyStepOf(line: Buffer): number {
 }
 
 function agyScanLines(b: AgyBranches, buf: Buffer, base: number): void {
-    for (let pos = 0; pos < buf.length; ) {
+    for (let pos = 0; pos < buf.length;) {
         let nl = buf.indexOf(NEWLINE, pos);
         if (nl < 0) nl = buf.length;
         const step = agyStepOf(buf.subarray(pos, nl));

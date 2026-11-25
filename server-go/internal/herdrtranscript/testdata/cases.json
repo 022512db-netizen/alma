@@ -639,6 +639,30 @@
   {
    "name": "images",
    "op": "images"
+  },
+  {
+   "name": "pi-settings/settings",
+   "op": "settings",
+   "file": "pi-settings.jsonl",
+   "format": "pi"
+  },
+  {
+   "name": "pi-settings-compact/settings",
+   "op": "settings",
+   "file": "pi-settings-compact.jsonl",
+   "format": "pi"
+  },
+  {
+   "name": "codex-settings/settings",
+   "op": "settings",
+   "file": "codex-settings.jsonl",
+   "format": "codex"
+  },
+  {
+   "name": "codex-settings-compact/settings",
+   "op": "settings",
+   "file": "codex-settings-compact.jsonl",
+   "format": "codex"
   }
  ]
 }

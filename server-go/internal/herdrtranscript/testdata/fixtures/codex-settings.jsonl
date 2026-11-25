@@ -1,0 +1,5 @@
+{"timestamp":"2026-11-25T02:21:15.010Z","type":"session_meta","payload":{"id":"cs","cwd":"/x/repo","originator":"codex-tui","cli_version":"0.172.0","git":{"commit_hash":"abc","branch":"main"}}}
+{"timestamp":"2026-11-25T02:21:32.354Z","type":"turn_context","payload":{"cwd":"/x/repo","approval_policy":"on-request","model":"gpt-6.2","effort":"high","summary":"none"}}
+{"timestamp":"2026-11-25T02:21:43.075Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":30000},"last_token_usage":{"input_tokens":22689,"cached_input_tokens":14720,"output_tokens":51,"total_tokens":22740},"model_context_window":475000}}}
+{"timestamp":"2026-11-25T02:22:00.000Z","type":"event_msg","payload":{"type":"token_count","info":null}}
+{"timestamp":"2026-11-25T02:22:10.000Z","type":"turn_context","payload":{"cwd":"/x/repo","model":"gpt-6.2-sol","effort":"XHigh"}}

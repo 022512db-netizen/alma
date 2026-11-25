@@ -1,0 +1,4 @@
+{"type":"session","version":3,"id":"pc","timestamp":"2026-11-25T01:00:00.000Z","cwd":"/x/proj"}
+{"type":"message","id":"a1","parentId":null,"timestamp":"2026-11-25T01:00:02.000Z","message":{"role":"assistant","content":[{"type":"text","text":"hello"}],"model":"agy-cli/gemini-4-neon","usage":{"input":15272,"cacheRead":0,"cacheWrite":0},"thinkingLevel":"XHigh"}}
+{"type":"compaction","id":"k1","parentId":"a1","timestamp":"2026-11-25T01:00:05.000Z","summary":"s"}
+{"type":"message","id":"u2","parentId":"k1","timestamp":"2026-11-25T01:00:06.000Z","message":{"role":"user","content":"go on"}}

@@ -1,0 +1,4 @@
+{"timestamp":"2026-11-25T02:21:15.010Z","type":"session_meta","payload":{"id":"cc","cwd":"/x/repo","git":{"branch":"main"}}}
+{"timestamp":"2026-11-25T02:21:43.075Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":22689}}}}
+{"timestamp":"2026-11-25T02:21:50.000Z","type":"compacted","payload":{"message":"s"}}
+{"timestamp":"2026-11-25T02:22:10.000Z","type":"turn_context","payload":{"cwd":"/x/other","model":"gpt-6.2-sol"}}

@@ -301,14 +301,32 @@ func (t *Transcript) PendingQueue() (q []QueuedMessage, err error) {
 // AgentSettings is agentSettings: what the session runs on now.
 func (t *Transcript) AgentSettings() (s *Settings, err error) {
 	defer guard(&err)
-	if t.format() != Claude {
+	if f := t.format(); f != Claude && f != Pi && f != Codex {
 		return &Settings{}, nil
 	}
 	buf, err := t.tail(settingsTail)
 	if err != nil {
 		return nil, err
 	}
-	return readAgentSettings(buf), nil
+	if t.format() == Claude {
+		return readAgentSettings(buf), nil
+	}
+	head, err := t.head()
+	if err != nil {
+		return nil, err
+	}
+	if t.format() == Pi {
+		s = readPiSettings(buf, head)
+	} else {
+		s = readCodexSettings(buf, head)
+	}
+	// Neither records the branch as it is now: the folder's checkout says.
+	if s.Cwd != nil {
+		if b := gitBranchOf(*s.Cwd); b != "" {
+			s.GitBranch = ptr(b)
+		}
+	}
+	return s, nil
 }
 
 // Parse is parse, for tests: the items of buf.
