@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -18,7 +19,11 @@ import (
 // from the child's paths), the recorder's default config and the team reads
 // of a server in no team, the plugin reads with no plugin installed, the
 // tools list, and the cron, heartbeat and personal reads of services Node
-// starts at boot (no job, the heartbeat off, no personal state). Each answer must be Node's, byte for byte, once a route only
+// starts at boot (no job, the heartbeat off, no personal state), the team
+// status of a server neither hosting nor joined, herdr's info and setup with
+// no herdr on the machine, the speech model status and the reference
+// search (skills, MCP servers, memories, the host's time zone and the
+// thread hits the message FTS tops up). Each answer must be Node's, byte for byte, once a route only
 // Node serves woke it. Run alone on a fresh lazy server the first
 // answers are Go's:
 //
@@ -42,7 +47,38 @@ func TestCtG22IdleReads(t *testing.T) {
 		ctG22SwapFile(t, tasks, []byte(rec))
 	}
 
+	// The app's first GET /api/workspaces makes the default workspace, a
+	// row a booted Node would have made already.
+	c.get("/api/workspaces").Want(200)
+
+	// Threads only the message FTS finds for the reference search's
+	// top-up: their excerpts (the last reply, inline references stripped;
+	// a message with no text).
+	tok := mcToken("g22fts")
+	db := ctDB(t)
+	for i, m := range []string{
+		`{"id":"a0","role":"user","parts":[{"type":"text","text":"hello @[Notes](alma://thread/g22x), not indexed"}]}`,
+		`{"id":"a1","role":"assistant","parts":[{"type":"reasoning","text":"hm"},{"type":"text","text":"first"},{"type":"text","text":"  see @[Notes](alma://thread/g22x) for\n` + tok + `  "},{"type":"text","text":"  "}]}`,
+		`{"id":"b0","role":"user","parts":[]}`,
+	} {
+		th := tok + "-" + string("aab"[i])
+		at := "2020-01-0" + string(rune('1'+i)) + "T00:00:00.000Z"
+		ctExec(t, db, `INSERT OR IGNORE INTO chat_threads (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)`, th, "G22 "+string("aab"[i]), at, at)
+		mid := th + "-m" + string(rune('0'+i))
+		ctExec(t, db, `INSERT INTO chat_messages (id, thread_id, depth, message, timestamp, created_at, updated_at) VALUES (?, ?, 0, ?, ?, ?, ?)`, mid, th, m, at, at, at)
+		if i > 0 { // the excerpt is the window's first message, a0
+			ctExec(t, db, `INSERT INTO messages_fts(message_id, thread_id, content) VALUES (?, ?, ?)`, mid, th, "x "+tok)
+		}
+	}
+	t.Cleanup(func() {
+		ctExec(t, db, `DELETE FROM messages_fts WHERE thread_id LIKE ?`, tok+"-%")
+		ctExec(t, db, `DELETE FROM chat_messages WHERE thread_id LIKE ?`, tok+"-%")
+		ctExec(t, db, `DELETE FROM chat_threads WHERE id LIKE ?`, tok+"-%")
+	})
+
 	paths := []string{
+		"/api/refs/search?q=" + tok + "&kinds=thread", "/api/refs/search?q=" + tok + "&kinds=thread&limitPerKind=1",
+		"/api/refs/search?q=" + tok + "&kinds=thread&threadId=" + tok + "-a",
 		"/api/agents/tasks/g22-a", "/api/agents/tasks/g22-b", "/api/agents/tasks/none",
 		"/api/loops", "/api/local-embeddings/progress", "/api/whisper/models",
 		"/api/tts/speech/engines", "/api/tts/local-status",
@@ -52,10 +88,28 @@ func TestCtG22IdleReads(t *testing.T) {
 		"/api/plugin-sign-in/prompts", "/api/plugins/ui-host", "/api/plugins/commands", "/api/plugin-themes",
 		"/api/plugins", "/api/plugins/updates/known", "/api/plugins/updates", "/api/tools/list",
 		"/api/cron/jobs", "/api/heartbeat/config", "/api/heartbeat/status", "/api/personal", "/api/personal/approvals",
+		"/api/team/status", "/api/herdr/info", "/api/herdr/setup", "/api/tts/speech/model-status",
+		"/api/refs/search?q=g22", "/api/refs/search?q=", "/api/refs/search?q=today&kinds=date",
+		"/api/personal/runs",
 	}
 	first := map[string]*ctResp{}
 	for _, p := range paths {
 		first[p] = c.get(p)
+	}
+	// The search itself is Go's whether or not Node is up (only its runtime
+	// parts were Node's), so the FTS top-up is held to Node's answer here:
+	// node mode runs the same wants.
+	th := func(id, sub string) string {
+		return `{"uri":"alma://thread/` + tok + id + `","kind":"thread","id":"` + tok + id + `","title":"G22 ` + id[1:] + `","subtitle":"` + sub + `","score":10}`
+	}
+	for p, want := range map[string]string{
+		paths[0]: `{"query":"` + tok + `","results":[` + th("-b", "") + `,` + th("-a", "hello @Notes, not indexed") + `]}`,
+		paths[1]: `{"query":"` + tok + `","results":[` + th("-b", "") + `]}`,
+		paths[2]: `{"query":"` + tok + `","results":[` + th("-b", "") + `]}`,
+	} {
+		if got := strings.TrimSpace(string(first[p].Body)); first[p].Status != 200 || got != want {
+			t.Fatalf("%s: %d %s, want %s", p, first[p].Status, got, want)
+		}
 	}
 	agents := c.get("/api/agents")
 	if log := os.Getenv("ALMA_CT_SERVER_LOG"); fresh && log != "" {

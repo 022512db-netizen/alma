@@ -368,6 +368,10 @@ func (s *Service) registerB88(r *router.Registry) {
 
 // info is GET /api/herdr/info.
 func (s *Service) info(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	if o, ok := s.infoIdle(r.Context()); ok {
+		httpx.JSON(w, r, 200, o)
+		return nil
+	}
 	h := s.session(r)
 	st, err := h.state(false, false, true)
 	if err != nil {

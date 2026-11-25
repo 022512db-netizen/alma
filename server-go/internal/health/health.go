@@ -79,6 +79,10 @@ func (s *Service) Get(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) 
 	return nil
 }
 
+// Name is macDisplayName(): the device name setting, else the automatic
+// one.
+func (s *Service) Name(ctx context.Context) string { return s.name(ctx) }
+
 func (s *Service) name(ctx context.Context) string {
 	if c, ok := s.customName(ctx); ok {
 		return c

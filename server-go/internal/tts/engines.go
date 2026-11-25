@@ -322,9 +322,15 @@ func (s *Service) sherpaPresent(lang string) bool {
 
 // GET /api/tts/speech/model-status
 func (s *Service) modelStatus(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	p, ok := s.appPaths(r.Context())
+	var p appPaths
+	ok := false
+	if s.idle() && s.IdleSherpa != nil { // G22: the idle child's paths
+		p.sherpa, ok = s.IdleSherpa()
+	}
 	if !ok {
-		return httpx.ErrDefer
+		if p, ok = s.appPaths(r.Context()); !ok {
+			return httpx.ErrDefer
+		}
 	}
 	active, ok := s.activeEngine(r.Context())
 	if !ok {

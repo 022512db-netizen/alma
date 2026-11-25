@@ -23,14 +23,7 @@ import (
 //
 // g22StillWake are the steps that still start Node (the G22 audit's list,
 // shortened as each is ported); each wakes it, so they are left out.
-var g22StillWake = []string{
-	// The personal runs list carries herdr's chats, which Node lists.
-	"GET /api/personal/runs",
-	// Reads that ask Node.
-	"GET /api/refs/search?q=g22",
-	"GET /api/herdr/info", "GET /api/herdr/setup", "GET /api/tts/speech/model-status",
-	"GET /api/team/status",
-}
+var g22StillWake = []string{}
 
 func TestCtG22LazySurface(t *testing.T) {
 	logPath := os.Getenv("ALMA_CT_SERVER_LOG")

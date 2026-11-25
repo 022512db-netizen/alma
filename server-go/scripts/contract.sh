@@ -178,6 +178,13 @@ cat >"$taskdir/logs/ct-agent-jsonl.jsonl" <<LOG
 {"role":"assistant","content":"$long"}
 LOG
 printf '%s\n%s\n' '{"role":"user","content":"fine"}' '{broken' >"$taskdir/logs/ct-agent-badlog.jsonl"
+# G22: CT_G22_SCHED=1 seeds a cron job and the heartbeat on before boot,
+# for TestCtG22Sched (run alone: no other test expects them).
+if [ "${CT_G22_SCHED:-}" = 1 ]; then
+	mkdir -p "$sandbox/.config/alma/cron" "$sandbox/data"
+	printf '%s' '[{"id":"ct-g22-sched","name":"ct g22 sched","scheduleType":"every","schedule":"12h","executionMode":"main","payload":{"agentTurn":"x"},"enabled":true,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z","lastRunAt":null,"lastRunResult":null,"runCount":0}]' >"$sandbox/.config/alma/cron/jobs.json"
+	sqlite3 "$sandbox/data/chat_threads.db" "CREATE TABLE IF NOT EXISTS app_settings (id TEXT PRIMARY KEY DEFAULT 'default', settings_data TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL); INSERT INTO app_settings VALUES ('default', '{\"heartbeat\":{\"enabled\":true,\"intervalMinutes\":2}}', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');"
+fi
 # The terminals run a fixed shell that reads no rc file of the machine's user.
 port=${CT_PORT:-23671}
 authport=${CT_AUTH_PORT:-$((port + 1))}

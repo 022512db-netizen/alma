@@ -8,6 +8,7 @@ package refs
 import (
 	_ "embed"
 	"encoding/json"
+	"os"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/threadshttp"
 )
 
 type undef struct{}
@@ -385,7 +387,108 @@ func (c *searchCtx) thread() ([]candidate, error) {
 	if len(hits) >= c.limit || len16(c.query) < 3 {
 		return hits, nil
 	}
-	return nil, errDefer // Node tops it up from the message FTS
+	return c.threadFTS(hits)
+}
+
+// threadFTS is the thread provider's top-up "FTS over message bodies for
+// the remainder": databaseService.searchThreads(query, {limit: limit*2,
+// maxMessagesPerThread: 1, contextSize: 80}) after its clamps, each new
+// thread scored 10 with its first message's excerpt.
+func (c *searchCtx) threadFTS(hits []candidate) ([]candidate, error) {
+	if os.Getenv(ThreadFTSEnv) == "1" {
+		return nil, errDefer
+	}
+	seen := map[any]bool{}
+	for _, h := range hits {
+		seen[h.Val("id")] = true
+	}
+	fts, err := threadshttp.SearchThreads(c.db, c.query, threadshttp.SearchOpts{
+		Limit: max(1, min(50, c.limit*2)), ContextSize: 10, MaxPerThread: 21,
+	})
+	if err != nil {
+		return nil, errDefer // Node's catch would keep the title hits; Go cannot tell why
+	}
+	for _, x := range fts {
+		r := x.(*jsonx.Object)
+		id, ok := r.Val("id").(string)
+		if !ok {
+			return nil, errDefer
+		}
+		if seen[id] || (c.threadID != nil && id == *c.threadID) {
+			continue
+		}
+		sub := omitted
+		if ms, _ := r.Val("messages").([]any); len(ms) > 0 {
+			m, _ := jsonx.AsObject(ms[0])
+			var msg any
+			if m != nil {
+				msg = m.Val("message")
+			}
+			ex, ok := messageExcerpt(msg, 80)
+			if !ok {
+				return nil, errDefer
+			}
+			sub = ex
+		}
+		hits = append(hits, mk("thread", FormatURI("thread", id), id, r.Val("title"), sub, 10, nil))
+		if len(hits) >= c.limit {
+			break
+		}
+	}
+	return hits, nil
+}
+
+// ThreadFTSEnv set to 1 sends a reference search whose thread hits need the
+// message FTS top-up to Node again.
+const ThreadFTSEnv = "ALMA_NODE_REFS_THREAD_FTS"
+
+// messageExcerpt is providers.ts messageExcerpt(message, max) for a UI
+// message whose excerpt is a text block: the last non-blank text part
+// (transcript.ts messageBlocks' reply), trimmed, its inline references
+// stripped, clipped. ok is false where the excerpt would quote a tool or
+// file block, or a part Go would read otherwise.
+func messageExcerpt(message any, max int) (string, bool) {
+	m, isObj := jsonx.AsObject(message)
+	if !isObj {
+		return "", true // no parts: no blocks
+	}
+	parts, isArr := m.Val("parts").([]any)
+	if !isArr {
+		return "", true
+	}
+	reply, other := "", false
+	for _, raw := range parts {
+		part, isObj := jsonx.AsObject(raw)
+		if !isObj {
+			if raw == nil {
+				continue
+			}
+			return "", false
+		}
+		typ, isStr := part.Val("type").(string)
+		if !isStr {
+			if part.Val("type") != nil {
+				return "", false
+			}
+		}
+		switch {
+		case typ == "text":
+			t, isStr := part.Val("text").(string)
+			if !isStr && part.Val("text") != nil {
+				return "", false
+			}
+			if t = jsonx.TrimJS(t); t != "" {
+				reply = t
+			}
+		case typ == "reasoning":
+		case strings.HasPrefix(typ, "tool-") || typ == "dynamic-tool" || typ == "file":
+			other = true
+		}
+	}
+	if reply == "" {
+		return "", !other
+	}
+	return clip(StripInline(reply), max)
 }
 
 // ---- snippet ---------------------------------------------------------------

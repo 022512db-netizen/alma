@@ -35,7 +35,43 @@ func (s *Service) connectWS() {
 	go c.loop()
 }
 
+// wsOpen is `ws?.readyState === OPEN`. A socket a self-started scheduler
+// still holds (G22) is let go here, by the first check of a run that needs
+// it: the dial wakes Node.
 func (s *Service) wsOpen() bool {
+	if s.wsHold() != nil {
+		log.Printf("[CronService] a run needs the backend: connecting /ws/threads")
+		s.releaseWS()
+	}
+	return s.wsOpenNow()
+}
+
+// wsConnect is wsOpen for a run that sends at once (an isolated job): a
+// socket it just let go gets up to wsWakeWait to connect, the loop given
+// up meanwhile, as the run would have found Node's socket open.
+func (s *Service) wsConnect(t *task) bool {
+	if s.wsHold() == nil || s.ws == nil {
+		return s.wsOpen()
+	}
+	c := s.ws
+	s.wsOpen()
+	t.await(func() {
+		for end := time.Now().Add(wsWakeWait); time.Now().Before(end) && c.ctx.Err() == nil; time.Sleep(100 * time.Millisecond) {
+			c.mu.Lock()
+			open := c.open
+			c.mu.Unlock()
+			if open {
+				return
+			}
+		}
+	})
+	return s.wsOpenNow()
+}
+
+// wsWakeWait bounds wsConnect's wait for a released socket.
+var wsWakeWait = 60 * time.Second
+
+func (s *Service) wsOpenNow() bool {
 	if s.ws == nil {
 		return false
 	}
@@ -74,6 +110,13 @@ func (c *wsClient) close() {
 }
 
 func (c *wsClient) loop() {
+	if h := c.s.wsHold(); h != nil {
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-h:
+		}
+	}
 	for {
 		c.connectOnce()
 		if c.ctx.Err() != nil {

@@ -56,6 +56,11 @@ type Service struct {
 	stopped bool
 	dir     string
 	tz      string
+	self    bool // G22: started by SelfStart; Node's first op start adopts it
+	// holdMu guards hold (G22): non-nil while a self-started scheduler
+	// keeps its /ws/threads socket closed, closed when it may connect.
+	holdMu sync.Mutex
+	hold   chan struct{}
 
 	jobs []any
 	runs []any
@@ -285,6 +290,11 @@ func (s *Service) evaluateRun(info *activeGen, now int64) *verdict {
 // restarted) drops what the old Node had in flight without recording it,
 // as a crashed backend would, and loads again.
 func (s *Service) Start(dir, tz string) {
+	s.releaseWS()
+	s.start(dir, tz)
+}
+
+func (s *Service) start(dir, tz string) {
 	s.run(func(t *task) {
 		if s.started {
 			s.reset()
@@ -308,6 +318,64 @@ func (s *Service) Start(dir, tz string) {
 		s.watchdog = s.setInterval(watchdogIntervalMS, func(t *task) { s.cleanupStuckGenerations(t, s.nowMS()) })
 		log.Printf("[CronService] Started")
 	})
+}
+
+// SelfStart (G22) is Start for a lazy launch whose Node is idle: Node's
+// initializeGoCron at boot would have sent it, and the launch no longer
+// starts Node for it. Node's first op start with the same dir and zone,
+// once it is woken, adopts the running scheduler instead of resetting it
+// (which would drop a run in flight and re-arm every interval).
+//
+// Its /ws/threads socket waits: dialled while Node is idle it would wake
+// Node at once. Node's op start, or the first run that needs the socket
+// (wsOpen), lets it connect.
+func (s *Service) SelfStart(dir, tz string) {
+	s.holdMu.Lock()
+	if s.hold == nil {
+		s.hold = make(chan struct{})
+	}
+	s.holdMu.Unlock()
+	s.start(dir, tz)
+	s.mu.Lock()
+	s.self = true
+	s.mu.Unlock()
+}
+
+// nodeStart is Node's op start: Start, unless it adopts SelfStart's.
+func (s *Service) nodeStart(dir, tz string) {
+	if s.adopts(dir, tz) {
+		log.Printf("[CronService] Node started: the scheduler Go started is kept")
+		s.releaseWS()
+		return
+	}
+	s.Start(dir, tz)
+}
+
+// releaseWS lets a held /ws/threads socket connect.
+func (s *Service) releaseWS() {
+	s.holdMu.Lock()
+	defer s.holdMu.Unlock()
+	if s.hold != nil {
+		close(s.hold)
+		s.hold = nil
+	}
+}
+
+// wsHold is the hold channel, nil when the socket may connect.
+func (s *Service) wsHold() chan struct{} {
+	s.holdMu.Lock()
+	defer s.holdMu.Unlock()
+	return s.hold
+}
+
+// adopts reports (once) whether Node's op start finds SelfStart's
+// scheduler running with its dir and zone.
+func (s *Service) adopts(dir, tz string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ok := s.self && s.started && s.dir == dir && s.tz == tz
+	s.self = false
+	return ok
 }
 
 // reset tears down timers and the socket without recording anything.

@@ -52,6 +52,9 @@ type Service struct {
 	// IdlePaths (G22) are the child's process.resourcesPath and
 	// app.getAppPath() while it is idle; ok false leaves them to Node.
 	IdlePaths func() (resources, appPath string, ok bool)
+	// IdleSherpa (G22) is sherpaWorker.available() for the idle child: a
+	// bun, the worker script and sherpa-onnx-node's entry on disk.
+	IdleSherpa func() (available, ok bool)
 	// HTTP is the client the provider test sends through (Node's global
 	// fetch).
 	HTTP func() *http.Client

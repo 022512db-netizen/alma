@@ -133,7 +133,7 @@ func (s *Service) createThread(title string, model any, workspaceID any, metadat
 }
 
 func (s *Service) executeIsolated(t *task, job any, retryCount int) error {
-	if !s.wsOpen() {
+	if !s.wsConnect(t) {
 		return fmt.Errorf("WebSocket not connected")
 	}
 	id := get(job, "id")

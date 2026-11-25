@@ -29,7 +29,7 @@ type Service struct {
 	Node *NodeHost
 	// Idle (G22) is, while a lazy Node child has not started, the agent
 	// Node's start would make (nil: none). The server lets only the
-	// overview and approvals reads through to it (lazyIdleRoute).
+	// overview, approvals and runs reads through to it (lazyIdleRoute).
 	Idle func() *Agent
 }
 
@@ -230,14 +230,18 @@ func (s *Service) runs(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 	if v, ok := query(q, "kind"); ok && (v == "routine" || v == "dispatch" || v == "inbound") {
 		kind = v
 	}
-	a, err := s.need()
+	a, err := s.reader()
 	if err != nil {
 		return fail(w, r, err)
 	}
 	runs := a.ListRuns(limit, kind)
 	chats := []any{}
-	if kind == "" && a.host != nil {
-		if c, err := a.host.HerdrChats(r.Context()); err == nil && c != nil {
+	host := a.host
+	if host == nil && s.Node != nil && s.agent() == nil {
+		host = s.Node // the idle agent: Node's would ask its host (G22)
+	}
+	if kind == "" && host != nil {
+		if c, err := host.HerdrChats(r.Context()); err == nil && c != nil {
 			chats = c
 		}
 	}

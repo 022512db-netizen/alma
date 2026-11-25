@@ -37,13 +37,26 @@ type session struct {
 	sb          scrollback
 
 	created chan struct{} // closed once Node knows the session (see Manager.create)
-	writes  *writeQueue
+	// G22 (m.mu): Node's mirror has it (false: created while Node was idle).
+	nodeKnows bool
+	remote    bool
+	writes    *writeQueue
 }
 
 // Manager is terminalManager, owned by the Go server.
 type Manager struct {
 	// Node runs one op of Node's side (POST /__alma_go/terminal).
 	Node func(ctx context.Context, body any) (any, error)
+	// G22: while Idle reports the lazy Node child idle, a session's
+	// terminal_created / terminal_closed go out through Broadcast (Go's
+	// thread sync) instead of Node's mirror, and Resync hands the mirror
+	// what it missed once Node is up. IdleSpec answers the spec op in Go
+	// (ok=false asks Node). All nil: Node is asked, as before.
+	Idle      func() bool
+	Broadcast func(typ string, data any)
+	IdleSpec  func(ctx context.Context, kind string, workspaceID, threadID any) (*jsonx.Object, bool)
+	// resync orders Resync's created ops before a replayed session's ended.
+	resync sync.RWMutex
 
 	mu       sync.Mutex
 	order    []*session
@@ -88,8 +101,24 @@ func (m *Manager) create(spec Spec, workspaceID, threadID, name any, remote, bro
 	m.mu.Lock()
 	m.order = append(m.order, s)
 	m.byID[s.id] = s
+	idle := m.Idle != nil && m.Broadcast != nil && m.Idle()
+	s.nodeKnows, s.remote = !idle, remote
 	m.mu.Unlock()
 	go s.run()
+	if idle {
+		// G22: Node's broadcast, from Go; Resync tells Node later.
+		if broadcast {
+			ev := jsonx.NewObject()
+			ev.Set("threadId", threadID)
+			ev.Set("workspaceId", workspaceID)
+			ev.Set("sessionId", s.id)
+			ev.Set("name", name)
+			ev.Set("remote", remote)
+			m.Broadcast("terminal_created", ev)
+		}
+		close(s.created)
+		return s, nil
+	}
 	// Node keeps a mirror of the session (for terminal_created/_closed and
 	// deleteThreadCore) and broadcasts terminal_created here, before the
 	// route answers, as it did.
@@ -137,10 +166,27 @@ func (m *Manager) notifyNode(body any) {
 // terminal_closed when the session belonged to a thread.
 func (m *Manager) ended(s *session) {
 	<-s.created
+	m.resync.RLock()
+	defer m.resync.RUnlock()
 	m.mu.Lock()
 	down := m.shutdown
+	known := s.nodeKnows
+	if !known {
+		s.nodeKnows = true // Resync skips it from now
+	}
 	m.mu.Unlock()
 	if down {
+		return
+	}
+	if !known {
+		// G22: Node never mirrored it; its terminal_closed, from Go.
+		if jsonx.Truthy(s.threadID) {
+			ev := jsonx.NewObject()
+			ev.Set("threadId", s.threadID)
+			ev.Set("workspaceId", s.workspaceID)
+			ev.Set("sessionId", s.id)
+			m.Broadcast("terminal_closed", ev)
+		}
 		return
 	}
 	ev := jsonx.NewObject()
@@ -683,4 +729,32 @@ func (q *writeQueue) stop() {
 	q.items = nil
 	q.cond.Signal()
 	q.mu.Unlock()
+}
+
+// Resync (G22) gives a Node child that just came up the mirror entries of
+// the sessions it never saw, created while it was idle (no broadcast:
+// their terminal_created went out from Go).
+func (m *Manager) Resync() {
+	m.resync.Lock()
+	defer m.resync.Unlock()
+	m.mu.Lock()
+	var missed []*session
+	for _, s := range m.order {
+		if !s.nodeKnows {
+			s.nodeKnows = true
+			missed = append(missed, s)
+		}
+	}
+	m.mu.Unlock()
+	for _, s := range missed {
+		ev := jsonx.NewObject()
+		ev.Set("op", "created")
+		ev.Set("sessionId", s.id)
+		ev.Set("workspaceId", s.workspaceID)
+		ev.Set("threadId", s.threadID)
+		ev.Set("name", s.name)
+		ev.Set("remote", s.remote)
+		ev.Set("broadcast", false)
+		m.notifyNode(ev)
+	}
 }

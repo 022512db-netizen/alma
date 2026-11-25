@@ -403,6 +403,9 @@ func New(cfg Config) *Server {
 		if userReady != nil {
 			userReady(port)
 		}
+		if s.Terminal != nil {
+			go s.Terminal.Resync() // G22: sessions opened while Node was idle
+		}
 	}
 	if startup.InGo() && cfg.DataDir != "" { // G18c: resetStuckGenerations' handoff to Node
 		cfg.Child.Env = append(cfg.Child.Env, startup.ResetEnv+"="+filepath.Join(cfg.DataDir, startup.ResetFile))
@@ -904,8 +907,13 @@ func New(cfg Config) *Server {
 		if s.Cron == nil { // Node's CronService: its jobs.json, its routes
 			return ""
 		}
-		return s.Cron.Dir()
-	}, SearchRuntime: s.Bridge.RefsSearchRuntime, Agents: s.Settings.ManagedAgentProfiles, // B84
+		if d := s.Cron.Dir(); d != "" {
+			return d
+		}
+		// G22: readCronJobs reads CRON_DIR whether or not the scheduler
+		// started (a lazy server's Node never sent start).
+		return userConfigDir("cron")
+	}, SearchRuntime: s.refsSearchRuntime, Agents: s.Settings.ManagedAgentProfiles, // B84; G22: refsSearchRuntime
 		Tasks: s.agentTasks, HasPlan: plan.HasPlanRoot}
 	s.Refs.Register(r)
 	s.Archive = &archiver.Service{DB: s.DB, Dir: s.archiveDir} // B54
@@ -916,7 +924,7 @@ func New(cfg Config) *Server {
 	// B89: Read Aloud's files and the local-TTS setup in Go; the speech
 	// runtime's ops in Node.
 	(&tts.Service{Settings: s.Settings.Stored, Node: s.Bridge.Speech,
-		Idle: func() bool { return s.idleFor("TTS") }, IdlePaths: s.ttsIdlePaths, // G22
+		Idle: func() bool { return s.idleFor("TTS") }, IdlePaths: s.ttsIdlePaths, IdleSherpa: s.ttsIdleSherpa, // G22
 		HTTP: func() *http.Client { return providers.GlobalClient(s.DB) }}).Register(r)
 	wss := &workspaces.Service{DB: s.DB, Bridge: s.Bridge, DataDir: s.cfg.DataDir, AdmitWS: s.admitWS, Proxy: s.Proxy,
 		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}}
@@ -951,7 +959,7 @@ func New(cfg Config) *Server {
 	handoff.Register(r, s.Bridge.Handoff, s.Questions, s.Approvals) // B78
 	s.herdrRem = herdrremote.New()
 	s.herdrRem.Register(r) // ALMA_NODE_HERDR_REMOTE_HTTP=1 keeps the route in Node
-	(&herdr.Service{DataDir: s.cfg.DataDir, RPC: s.Bridge.HerdrRPC, PaneCwd: s.Bridge.HerdrPaneCwd, MutesChanged: s.Bridge.HerdrMutes, PinsChanged: s.Bridge.HerdrPins, Transcript: s.Bridge.HerdrTranscript, Hub: s.Bridge.HerdrB88, DB: s.DB}).Register(r)
+	(&herdr.Service{DataDir: s.cfg.DataDir, RPC: s.Bridge.HerdrRPC, PaneCwd: s.Bridge.HerdrPaneCwd, MutesChanged: s.Bridge.HerdrMutes, PinsChanged: s.Bridge.HerdrPins, Transcript: s.Bridge.HerdrTranscript, Hub: s.Bridge.HerdrB88, DB: s.DB, Idle: s.herdrIdle}).Register(r) // G22: Idle
 	var teamSignIn team.SignInFunc
 	if r.Enabled(mobilerelay.Group) {
 		// B80: the relay sign-in begins and ends on this port.
@@ -1299,7 +1307,7 @@ func New(cfg Config) *Server {
 	personalHost := &personal.NodeHost{Call: s.Bridge.Personal, DB: s.DB,
 		GenSmallText: func(ctx context.Context, system, prompt, model string) (string, bool, bool) {
 			return genSmallText(ctx, crReads.Gen, s.DB, system, prompt, model, "[Personal] triage model failed")
-		}}
+		}, IdleHerdrChats: s.personalHerdrChatsIdle} // G22
 	s.Personal = &personal.Service{Node: personalHost, Idle: s.personalIdle} // G22
 	s.Personal.Register(r)
 	(&vitals.Service{}).Register(r)
@@ -1408,6 +1416,7 @@ func New(cfg Config) *Server {
 	}
 	if terminal.On(r) {
 		s.Terminal = terminal.NewManager(s.Bridge.Terminal)
+		s.Terminal.Idle, s.Terminal.Broadcast, s.Terminal.IdleSpec = s.termIdle, s.termBroadcast, s.termSpecIdle // G22
 		terminal.Register(r, s.Terminal)
 		s.termWS = &terminal.WS{
 			M:         s.Terminal,

@@ -79,6 +79,9 @@ type Service struct {
 	// workspaces, live-activity, task, follow, answer and restart-agent to
 	// Node.
 	Hub Hub
+	// Idle (G22, g22idle.go) is the idle child's environment, for info and
+	// setup on a machine with no herdr; nil leaves them to Node.
+	Idle IdleFunc
 
 	mutes muteState
 	pins  pinState

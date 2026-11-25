@@ -344,7 +344,7 @@ func (s *Service) nodeOp(op string, v any) any {
 	}
 	switch op {
 	case "start":
-		s.Start(toStr(get(v, "dir")), str0(get(v, "timezone")))
+		s.nodeStart(toStr(get(v, "dir")), str0(get(v, "timezone")))
 	case "stop":
 		s.Stop()
 	default:

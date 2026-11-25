@@ -18,10 +18,16 @@ package server
 import (
 	"context"
 	"database/sql"
+	"net"
 	"runtime"
+	"sort"
+	"strings"
 
 	"github.com/yetone/alma/server-go/internal/activity"
+	"github.com/yetone/alma/server-go/internal/herdr"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/mobilerelay"
+	"github.com/yetone/alma/server-go/internal/teamhost"
 )
 
 func (s *Server) activityConfigIdle(ctx context.Context) (*jsonx.Object, bool) {
@@ -48,7 +54,7 @@ func (s *Server) activityConfigIdle(ctx context.Context) (*jsonx.Object, bool) {
 // of nothing, carries no state.
 var teamIdleReads = map[string]bool{
 	"channels": true, "messages": true, "file": true, "search": true,
-	"policy": true, "members": true, "drafts": true,
+	"policy": true, "members": true, "drafts": true, "status": true,
 }
 
 func (s *Server) teamRead(ctx context.Context, what string, args map[string]string) (*jsonx.Object, error) {
@@ -84,5 +90,130 @@ func (s *Server) teamReadIdle(ctx context.Context, what string) (*jsonx.Object, 
 	if what == "drafts" {
 		o.Set("value", nil)
 	}
+	if what == "status" {
+		return s.teamStatusIdle(ctx, db, st, o)
+	}
 	return o, true
+}
+
+// teamStatusIdle fills readTeamForGo's status read for a server hosting
+// nothing and a member of nothing: readTeamHostSettings, a TeamCore that
+// is not hosting (hostStatus), the LAN addresses, the team relay (Go's
+// tunnel, stopped: teamRelayStatus) and a TeamClient with no membership.
+// Kill switch ALMA_NODE_GEN_LAZY_TEAMSTATUS=1.
+func (s *Server) teamStatusIdle(ctx context.Context, db *sql.DB, st *jsonx.Object, o *jsonx.Object) (*jsonx.Object, bool) {
+	if !lazyIdleOn("TEAMSTATUS") {
+		return nil, false
+	}
+	hs, ok := teamhost.HostSettings(st)
+	if !ok {
+		return nil, false
+	}
+	var channels, members float64
+	if db.QueryRowContext(ctx, "SELECT COUNT(*) FROM team_channels").Scan(&channels) != nil ||
+		db.QueryRowContext(ctx, "SELECT COUNT(*) FROM team_members WHERE status = 'active'").Scan(&members) != nil {
+		return nil, false
+	}
+	hostStatus := jsonx.NewObject()
+	hostStatus.Set("running", false)
+	hostStatus.Set("port", nil)
+	hostStatus.Set("connectedMembers", []any{})
+	hostStatus.Set("channels", channels)
+	hostStatus.Set("members", members)
+	signedIn, email, ok := mobilerelay.StoredSignIn(st)
+	if !ok {
+		return nil, false
+	}
+	relay := jsonx.NewObject()
+	relay.Set("enabled", hs.Val("relay"))
+	relay.Set("signedIn", signedIn)
+	relay.Set("accountEmail", email)
+	relay.Set("url", nil)
+	relay.Set("state", "stopped")
+	relay.Set("lastError", nil)
+	client := jsonx.NewObject()
+	client.Set("joined", false)
+	for _, k := range []string{"hostUrl", "memberId", "name", "email", "avatar", "teamName"} {
+		client.Set(k, nil)
+	}
+	client.Set("state", "idle")
+	client.Set("lastError", nil)
+	o.Set("hostSettings", hs)
+	o.Set("hostStatus", hostStatus)
+	o.Set("lanAddresses", lanAddresses())
+	o.Set("relay", relay)
+	o.Set("client", client)
+	o.Set("hostName", hs.Val("name"))
+	o.Set("membership", nil)
+	return o, true
+}
+
+// lanAddresses is team/api.ts lanAddresses: the non-internal IPv4
+// addresses, link-local left out, 192.168.* first, then 10.*.
+func lanAddresses() []any {
+	var out []string
+	ifs, _ := net.Interfaces()
+	for _, ifc := range ifs {
+		if ifc.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, _ := ifc.Addrs()
+		for _, a := range addrs {
+			ipn, ok := a.(*net.IPNet)
+			if !ok {
+				continue
+			}
+			ip4 := ipn.IP.To4()
+			if ip4 == nil {
+				continue
+			}
+			ip := ip4.String()
+			if strings.HasPrefix(ip, "169.254.") {
+				continue
+			}
+			out = append(out, ip)
+		}
+	}
+	rank := func(ip string) int {
+		switch {
+		case strings.HasPrefix(ip, "192.168."):
+			return 0
+		case strings.HasPrefix(ip, "10."):
+			return 1
+		}
+		return 2
+	}
+	sort.SliceStable(out, func(i, j int) bool { return rank(out[i]) < rank(out[j]) })
+	res := make([]any, len(out))
+	for i, ip := range out {
+		res[i] = ip
+	}
+	return res
+}
+
+// herdrIdle is the idle child's environment for herdr's info and setup
+// (herdr/g22idle.go). Kill switch ALMA_NODE_GEN_LAZY_HERDRINFO=1.
+func (s *Server) herdrIdle(ctx context.Context) (herdr.IdleEnv, bool) {
+	if !s.idleFor("HERDRINFO") || s.Health == nil {
+		return herdr.IdleEnv{}, false
+	}
+	home := s.nodeGetenv("HOME")
+	if home == "" {
+		return herdr.IdleEnv{}, false
+	}
+	return herdr.IdleEnv{Env: s.nodeGetenv, Home: home, Host: s.Health.Name(ctx)}, true
+}
+
+// personalHerdrChatsIdle is followedHerdrChats() for an idle Node child on
+// a machine with no herdr: its hub is offline, so none. Kill switch
+// ALMA_NODE_GEN_LAZY_PERSONALRUNS=1.
+func (s *Server) personalHerdrChatsIdle(ctx context.Context) ([]any, bool) {
+	if !s.idleFor("PERSONALRUNS") {
+		return nil, false
+	}
+	e, ok := s.herdrIdle(ctx)
+	if !ok || !herdr.IdleOffline(e) {
+		return nil, false
+	}
+	return []any{}, true
 }

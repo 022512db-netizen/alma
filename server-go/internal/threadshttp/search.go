@@ -11,6 +11,7 @@ package threadshttp
 // whose JS toLowerCase differs from a per-rune lowercase (İ, Σ) defers.
 
 import (
+	"context"
 	"database/sql"
 	"log"
 	"math"
@@ -231,28 +232,54 @@ func (s *Service) search(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 		}
 	}
 	limit = math.Max(1, math.Min(50, limit))
-	workspaceID, scoped := q["workspaceId"], q["workspaceId"] != ""
-	metadataOnly := q["metadataOnly"] == "1"
 	hitCount := 0.0
 	if n := jsParseInt(q["hits"]); !math.IsNaN(n) {
 		hitCount = math.Max(0, math.Min(5, n))
 	}
-	const contextSize, maxPerThread = 3, 50
+	out, err := SearchThreads(db, keyword, SearchOpts{
+		Limit: int(limit), ContextSize: 3, MaxPerThread: 50,
+		WorkspaceID: q["workspaceId"], MetadataOnly: q["metadataOnly"] == "1", Hits: int(hitCount),
+	})
+	if err != nil {
+		return err
+	}
+	httpx.JSON(w, r, http.StatusOK, out)
+	return nil
+}
+
+// SearchOpts are databaseService.searchThreads's options after its clamps
+// (limit 1–50, contextSize 0–10, maxMessagesPerThread
+// max(2*contextSize+1, min(200, n)), hits 0–5); an empty WorkspaceID is no
+// scope.
+type SearchOpts struct {
+	Limit, ContextSize, MaxPerThread, Hits int
+	WorkspaceID                            string
+	MetadataOnly                           bool
+}
+
+// SearchThreads is databaseService.searchThreads(keyword, o) over a trimmed,
+// non-empty keyword; httpx.ErrDefer where Node would answer otherwise.
+func SearchThreads(db *sql.DB, keyword string, o SearchOpts) ([]any, error) {
+	workspaceID, scoped := o.WorkspaceID, o.WorkspaceID != ""
+	metadataOnly := o.MetadataOnly
+	hitCount := o.Hits
+	contextSize, maxPerThread := o.ContextSize, o.MaxPerThread
+	var ok bool
 
 	tokenized := keyword // tokenizeForSearch(query)
 	if cjk.MatchString(keyword) {
 		if os.Getenv(SearchCJKEnv) == "1" {
 			log.Printf("[search] CJK query deferred to Node (%s)", SearchCJKEnv)
-			return errDefer
+			return nil, errDefer
 		}
 		if tokenized, ok = tokenizer.ForIndex(keyword); !ok {
 			log.Printf("[search] CJK query deferred to Node (tokenizer)")
-			return errDefer
+			return nil, errDefer
 		}
 	}
 	lowerQuery, ok := jsLower(keyword)
 	if !ok {
-		return errDefer
+		return nil, errDefer
 	}
 	var quoted []string
 	for _, t := range splitJSSpace(tokenized) {
@@ -261,7 +288,7 @@ func (s *Service) search(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 	ftsQuery := strings.Join(quoted, " ")
 
 	var results []searchResult
-	err = readTx(r.Context(), db, func(tx dbtx) error {
+	err := readTx(context.Background(), db, func(tx dbtx) error {
 		var order []string
 		matches := map[string][]string{}
 		seen := map[string]map[string]bool{}
@@ -442,7 +469,7 @@ func (s *Service) search(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 			o.Set("matchCount", float64(mc))
 			o.Set("messages", subset)
 			if hitCount > 0 {
-				ids := matched[:min(len(matched), int(hitCount))]
+				ids := matched[:min(len(matched), hitCount)]
 				hits, err := searchHits(tx, ids, keyword)
 				if err != nil {
 					return err
@@ -454,7 +481,7 @@ func (s *Service) search(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 		return nil
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	sort.SliceStable(results, func(i, j int) bool {
 		if results[i].matchCount != results[j].matchCount {
@@ -463,11 +490,10 @@ func (s *Service) search(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 		return results[i].updatedMs > results[j].updatedMs
 	})
 	out := []any{}
-	for i := 0; i < len(results) && i < int(limit); i++ {
+	for i := 0; i < len(results) && i < o.Limit; i++ {
 		out = append(out, results[i].obj)
 	}
-	httpx.JSON(w, r, http.StatusOK, out)
-	return nil
+	return out, nil
 }
 
 // searchHits is database-sqlite.ts searchHits.

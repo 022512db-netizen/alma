@@ -578,3 +578,19 @@ func StoredAccountEmail(st *jsonx.Object) (string, bool) {
 	s, _ := email.(string)
 	return s, true
 }
+
+// StoredSignIn is the relay sign-in a stored settings object holds:
+// whether readMobileRelaySettings() has a registrationKey, and
+// getMobileRelayPublicStatus().accountEmail (a string or nil). ok=false
+// for a section or key this port leaves to Node.
+func StoredSignIn(st *jsonx.Object) (signedIn bool, email any, ok bool) {
+	c, ok := readConfig(st)
+	if !ok {
+		return false, nil, false
+	}
+	email, ok = accountEmail(c.registrationKey)
+	if !ok {
+		return false, nil, false
+	}
+	return c.registrationKey != "", email, true
+}

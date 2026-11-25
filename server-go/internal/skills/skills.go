@@ -763,3 +763,33 @@ func queryWorkspace(r *http.Request) (wsKey, bool) {
 	}
 	return wsKey{kind: 2, s: vs[0]}, true
 }
+
+// RefsSkills (G22) is the refs-search runtime's skills for a Node child
+// that is idle: a booted Node's skillsManager holds its startup
+// loadSkills() (no workspace), so getAllSkills() is the list loaded with
+// no workspace, the enabled ones as {name, description, source}.
+func (s *Service) RefsSkills(ctx context.Context) ([]any, bool) {
+	db := s.db()
+	if db == nil {
+		return nil, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := s.load(ctx, db, wsKey{}, false); err != nil {
+		return nil, false
+	}
+	out := []any{}
+	for _, sk := range s.sorted() {
+		if sk.Val("enabled") != true {
+			continue
+		}
+		o := jsonx.NewObject()
+		for _, k := range []string{"name", "description", "source"} {
+			if v, has := sk.Get(k); has {
+				o.Set(k, v)
+			}
+		}
+		out = append(out, o)
+	}
+	return out, true
+}

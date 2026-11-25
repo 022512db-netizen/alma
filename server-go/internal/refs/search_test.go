@@ -140,7 +140,7 @@ func TestSearch(t *testing.T) {
 func TestSearchDefers(t *testing.T) {
 	s, get := searchService(t)
 	for _, p := range []string{
-		"/api/refs/search?q=zzz-no-match&kinds=thread", // Node tops it up from the FTS
+		"/api/refs/search?q=zzz-no-match&kinds=thread", // the FTS top-up: no messages_fts here
 		"/api/refs/search?kinds=message&threadId=t1",   // the transcript is Node's
 		"/api/refs/search?kinds=skill",                 // no SearchRuntime
 		"/api/refs/search?kinds=agent",                 // no Agents
@@ -177,6 +177,40 @@ func TestModuleCatalog(t *testing.T) {
 	for _, m := range moduleCatalog {
 		if m.ID == "" || m.Title == "" || m.Subtitle == "" {
 			t.Errorf("module %+v lacks a field", m)
+		}
+	}
+}
+
+func TestSearchMessageExcerpt(t *testing.T) {
+	for _, c := range []struct {
+		msg  string
+		want string
+		ok   bool
+	}{
+		{`null`, "", true},
+		{`{"role":"user"}`, "", true},
+		{`{"parts":"x"}`, "", true},
+		{`{"parts":[]}`, "", true},
+		{`{"parts":[{"type":"reasoning","text":"hm"},{"type":"text","text":"  "}]}`, "", true},
+		{`{"parts":[{"type":"text","text":"a"},{"type":"text","text":"  see @[Notes](alma://thread/x)\n  b  "},{"type":"text","text":" "}]}`, "see @Notes b", true},
+		{`{"parts":[{"type":"tool-x","input":{}},{"type":"text","text":"reply"}]}`, "reply", true},
+		{`{"parts":[{"type":"text","text":"0123456789"}]}`, "012345…", true},
+		{`{"parts":[{"type":"tool-x","input":{}}]}`, "", false},
+		{`{"parts":[{"type":"file","url":"u"}]}`, "", false},
+		{`{"parts":[{"type":"text","text":5}]}`, "", false},
+		{`{"parts":[{"type":7}]}`, "", false},
+	} {
+		v, err := jsonx.Parse([]byte(c.msg))
+		if err != nil {
+			t.Fatal(err)
+		}
+		max := 80
+		if strings.Contains(c.msg, "0123456789") {
+			max = 7
+		}
+		got, ok := messageExcerpt(v, max)
+		if got != c.want || ok != c.ok {
+			t.Errorf("%s: %q %v, want %q %v", c.msg, got, ok, c.want, c.ok)
 		}
 	}
 }

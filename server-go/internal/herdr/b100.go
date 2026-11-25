@@ -78,6 +78,10 @@ func unsupported(w http.ResponseWriter, r *http.Request) {
 
 // getSetup is GET /api/herdr/setup.
 func (s *Service) getSetup(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	if o, ok := s.setupIdle(r.Context()); ok {
+		httpx.JSON(w, r, http.StatusOK, o)
+		return nil
+	}
 	h := s.session(r)
 	out, has, _, err := h.setup("state")
 	if err != nil {

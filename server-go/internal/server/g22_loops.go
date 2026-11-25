@@ -10,6 +10,7 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"path/filepath"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
@@ -91,4 +92,40 @@ func (s *Server) ttsIdlePaths() (resources, appPath string, ok bool) {
 		return "", "", false
 	}
 	return p.ResourcesPath, p.AppPath, true
+}
+
+// ttsIdleSherpa is sherpaWorker.available() (tts/sherpa/worker-client.ts)
+// for the idle child, where app.isPackaged is false: resolveBunPath, the
+// worker script (resources, then the app path and its parent) and
+// sherpa-onnx-node's entry under the app path. Kill switch
+// ALMA_NODE_GEN_LAZY_TTSSTATUS=1.
+func (s *Server) ttsIdleSherpa() (available, ok bool) {
+	if !s.idleFor("TTSSTATUS") {
+		return false, false
+	}
+	p, ok := s.nodePaths()
+	if !ok {
+		return false, false
+	}
+	if resolveBunPath(p.ResourcesPath, p.AppPath, s.nodeGetenv("ALMA_TEST_BUN_PATH"), darwinMajor()) == "" {
+		return false, true
+	}
+	worker := []string{
+		filepath.Join(p.AppPath, "electron", "tts", "sherpa", "tts-worker.cjs"),
+		filepath.Join(p.AppPath, "..", "electron", "tts", "sherpa", "tts-worker.cjs"),
+	}
+	if p.ResourcesPath != "" {
+		worker = append([]string{filepath.Join(p.ResourcesPath, "tts", "sherpa", "tts-worker.cjs")}, worker...)
+	}
+	found := false
+	for _, c := range worker {
+		if existsSync(c) {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return false, true
+	}
+	return existsSync(filepath.Join(p.AppPath, "node_modules", "sherpa-onnx-node", "sherpa-onnx.js")), true
 }

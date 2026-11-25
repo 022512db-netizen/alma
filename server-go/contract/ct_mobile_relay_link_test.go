@@ -9,10 +9,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -469,8 +472,24 @@ func (p *ctPhone) exchange(t *testing.T, id string) string {
 		case "hend":
 			if id == "3" {
 				// LAN candidates are this machine's addresses: keep the keys.
+				// tailnet (6266344f3) is there only on a host with a
+				// Tailscale address: it must list exactly those, and is left
+				// out of the record so the golden holds on every host.
 				var m map[string]any
 				if json.Unmarshal(body, &m) == nil {
+					want := ctTailnetHosts()
+					if got, has := m["tailnet"]; has || len(want) > 0 {
+						var have []string
+						arr, _ := got.([]any)
+						for _, a := range arr {
+							have = append(have, fmt.Sprint(a))
+						}
+						sort.Strings(have)
+						if !has || strings.Join(have, ",") != strings.Join(want, ",") {
+							return fmt.Sprintf("tailnet %v (has %v), this host's %v", have, has, want)
+						}
+						delete(m, "tailnet")
+					}
 					var keys []string
 					for k := range m {
 						keys = append(keys, k)
@@ -492,4 +511,33 @@ func must[T any](v T, err error) T {
 		panic(err)
 	}
 	return v
+}
+
+// ctTailnetHosts is lan-direct-server.ts tailnetHosts() for this machine,
+// sorted: its non-internal IPv4 addresses in 100.64.0.0/10.
+func ctTailnetHosts() []string {
+	cgnat := netip.MustParsePrefix("100.64.0.0/10")
+	var out []string
+	ifs, _ := net.Interfaces()
+	for _, it := range ifs {
+		if it.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, _ := it.Addrs()
+		for _, a := range addrs {
+			n, ok := a.(*net.IPNet)
+			if !ok {
+				continue
+			}
+			ip, ok := netip.AddrFromSlice(n.IP)
+			if !ok || !ip.Unmap().Is4() || !cgnat.Contains(ip.Unmap()) {
+				continue
+			}
+			if s := ip.Unmap().String(); !slices.Contains(out, s) {
+				out = append(out, s)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
 }

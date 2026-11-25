@@ -51,7 +51,15 @@ type Service struct {
 	started bool
 	config  *jsonx.Object
 	stopT   chan struct{}
+	waking  bool // G22: a tick of SelfStart's timer is waiting for Node
 }
+
+// G22: how long a tick of SelfStart's timer waits for Node's start, and
+// how often it asks again.
+var (
+	wakeWindow = 2 * time.Minute
+	wakeEvery  = 500 * time.Millisecond
+)
 
 func defaultConfig() *jsonx.Object {
 	gp := jsonx.NewObject()
@@ -200,12 +208,78 @@ func (s *Service) startTimer() {
 }
 
 func (s *Service) tick() {
+	s.mu.Lock()
+	self := !s.started
+	if self && s.waking {
+		s.mu.Unlock()
+		return
+	}
+	s.waking = self
+	s.mu.Unlock()
+	if self {
+		s.wakeTick()
+		return
+	}
 	b := jsonx.NewObject()
 	b.Set("op", "tick")
 	c, cancel := ctx()
 	defer cancel()
 	if _, err := s.Node(c, b); err != nil {
 		log.Printf("[Heartbeat] tick: %v", err)
+	}
+}
+
+// SelfStart (G22) starts the interval for a lazy launch with the heartbeat
+// on, Node idle: Node's start() at boot would have, and the launch no
+// longer starts Node for it. A no-op once Node's service started.
+func (s *Service) SelfStart() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.started || s.stopT != nil {
+		return
+	}
+	s.config = defaultConfig()
+	s.startTimer()
+}
+
+// wakeTick is a tick of SelfStart's timer: the op wakes Node, whose start
+// (op start) restarts the interval; the tick is then Node's, sent again
+// until Node took it (tick() returns early while its socket is not open,
+// before it sets lastHeartbeatTime).
+func (s *Service) wakeTick() {
+	defer func() {
+		s.mu.Lock()
+		s.waking = false
+		s.mu.Unlock()
+	}()
+	op := func(name string) any {
+		b := jsonx.NewObject()
+		b.Set("op", name)
+		c, cancel := ctx()
+		defer cancel()
+		v, err := s.Node(c, b)
+		if err != nil {
+			log.Printf("[Heartbeat] %s: %v", name, err)
+		}
+		return v
+	}
+	end := time.Now().Add(wakeWindow)
+	op("status") // starts Node
+	for !s.Started() {
+		s.mu.Lock()
+		gone := s.stopT == nil
+		s.mu.Unlock()
+		if gone || time.Now().After(end) {
+			return
+		}
+		time.Sleep(wakeEvery)
+	}
+	for time.Now().Before(end) && s.Started() {
+		op("tick")
+		if o, ok := jsonx.AsObject(op("status")); ok && jsonx.Truthy(o.Val("lastHeartbeat")) {
+			return
+		}
+		time.Sleep(wakeEvery)
 	}
 }
 

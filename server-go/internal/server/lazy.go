@@ -181,6 +181,7 @@ func (s *Server) lazyBoot(ctx context.Context) {
 		return
 	}
 	log.Printf("[GoLazy] Node not started: serving in Go alone")
+	s.selfStartSchedulers(ctx, db)
 	// 6c(b) group 3: Node's startup runs mcpClientManager.initialize()
 	// (goCall initialize); with no Node, Go starts its MCP servers itself,
 	// so a woken Node's initialize finds them up and has no state to be
@@ -232,12 +233,12 @@ func (s *Server) lazyBootNeed(ctx context.Context, db *sql.DB) string {
 	if r := loopsBootNeed(ctx, db); r != "" { // G22: Node's loop timer
 		return r
 	}
-	if r := cronJobsNeed(db); r != "" {
+	if r := cronJobsNeed(db); r != "" && !s.cronSelfStarts(r) {
 		return r
 	}
 	// G22: Node's HeartbeatService ticks only when it starts with the
-	// heartbeat on; Go's timer starts with it.
-	if heartbeat.EnabledIn(st) {
+	// heartbeat on; Go's timer starts with it (heartbeatSelfStarts).
+	if heartbeat.EnabledIn(st) && !s.heartbeatSelfStarts() {
 		return "heartbeat"
 	}
 	if _, err := os.Stat(filepath.Join(userConfigDir("personal"), "state.json")); err == nil {
@@ -352,9 +353,12 @@ func (s *Server) lazyRouteStarted(group string) func() bool {
 // on disk starts Node at boot, adding one wakes it) is a started service's
 // empty list, which the route answers unstarted too; the heartbeat reads
 // answer Node's start themselves (heartbeat.Service.Idle); the personal
-// overview and approvals read the agent Node would start (personalIdle).
+// overview, approvals and runs read the agent Node would start
+// (personalIdle; the runs' herdr chats come from personalHerdrChatsIdle,
+// else Node's op wakes it).
 // Kill switches ALMA_NODE_GEN_LAZY_CRON=1, ALMA_NODE_GEN_LAZY_HEARTBEAT=1,
-// ALMA_NODE_GEN_LAZY_PERSONAL=1.
+// ALMA_NODE_GEN_LAZY_PERSONAL=1 (and ALMA_NODE_GEN_LAZY_PERSONALRUNS=1 for
+// the runs).
 func (s *Server) lazyIdleRoute(r *http.Request, group string) bool {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return false
@@ -370,7 +374,16 @@ func (s *Server) lazyIdleRoute(r *http.Request, group string) bool {
 	case heartbeat.Group:
 		return (path == "/api/heartbeat/config" || path == "/api/heartbeat/status") && s.idleFor("HEARTBEAT")
 	case personal.Group:
-		return (path == "/api/personal" || path == "/api/personal/approvals") && s.personalIdle() != nil
+		switch path {
+		case "/api/personal", "/api/personal/approvals":
+		case "/api/personal/runs":
+			if !s.idleFor("PERSONALRUNS") {
+				return false
+			}
+		default:
+			return false
+		}
+		return s.personalIdle() != nil
 	}
 	return false
 }

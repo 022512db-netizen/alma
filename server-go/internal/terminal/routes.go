@@ -121,6 +121,11 @@ func orNull(v any) any { return v } // `v ?? null`: undefined is nil already
 // spec asks Node for the spawn of a workspace's terminal (see the "spec"
 // op in electron/goTerminalBridge.ts).
 func (m *Manager) spec(ctx context.Context, kind string, workspaceID, threadID any) (*jsonx.Object, error) {
+	if m.IdleSpec != nil {
+		if o, ok := m.IdleSpec(ctx, kind, workspaceID, threadID); ok {
+			return o, nil // G22: Go's answer while Node is idle
+		}
+	}
 	if m.Node == nil {
 		return nil, errors.New("Node bridge unavailable")
 	}

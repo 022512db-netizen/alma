@@ -34,6 +34,9 @@ type NodeHost struct {
 	// GenSmallText, when set, is the smallText lambda's model call in Go
 	// (G11); inGo false (a model Go does not build, no database) asks Node.
 	GenSmallText func(ctx context.Context, system, prompt, model string) (text string, ok, inGo bool)
+	// IdleHerdrChats (G22), when set, answers followedHerdrChats() while
+	// the lazy Node child is idle; ok=false asks Node.
+	IdleHerdrChats func(ctx context.Context) (chats []any, ok bool)
 }
 
 // ThreadReadsEnv is the kill switch for the Go thread reads.
@@ -257,6 +260,11 @@ func (h *NodeHost) AckMessage(ctx context.Context, messageID, emoji string) bool
 }
 
 func (h *NodeHost) HerdrChats(ctx context.Context) ([]any, error) {
+	if h.IdleHerdrChats != nil {
+		if c, ok := h.IdleHerdrChats(ctx); ok {
+			return c, nil
+		}
+	}
 	v, err := h.op(ctx, "herdrChats", false)
 	if err != nil {
 		return nil, err
