@@ -92,7 +92,7 @@ func (s *Service) Register(r *router.Registry) {
 	h(http.MethodPost, "/api/refs/resolve", true, s.resolve)
 	h(http.MethodGet, "/api/refs/backlinks", false, s.backlinks)
 	h(http.MethodGet, "/api/refs/outlinks", false, s.outlinks)
-	h(http.MethodGet, "/api/refs/graph", false, requireQuery("uri", "uri is required"))
+	h(http.MethodGet, "/api/refs/graph", false, s.graph)
 	h(http.MethodPost, "/api/refs/backlink-counts", true, s.backlinkCounts)
 	h(http.MethodGet, "/api/refs/recent", false, s.recent)
 	h(http.MethodGet, "/api/refs/snippets", false, s.listSnippets)
@@ -104,7 +104,7 @@ func (s *Service) Register(r *router.Registry) {
 	h(http.MethodPost, "/api/refs/recipes/state", true, s.recipeState)
 	h(http.MethodDelete, "/api/refs/snippets/:id", false, s.deleteSnippet)
 	h(http.MethodPost, "/api/refs/open", true, s.open)
-	h(http.MethodGet, "/api/refs/related", false, requireQuery("uri", "uri is required"))
+	h(http.MethodGet, "/api/refs/related", false, s.related)
 	h(http.MethodPost, "/api/refs/link", true, s.link)
 	h(http.MethodPost, "/api/refs/unlink", true, s.unlink)
 	h(http.MethodGet, "/api/refs/context", false, s.refContext)
@@ -191,20 +191,6 @@ func hasSurrogateEscape(body []byte) bool {
 		}
 	}
 	return false
-}
-
-func requireQuery(k, msg string) router.Handler {
-	return func(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-		v, ok := query(r)
-		if !ok {
-			return errDefer
-		}
-		if s, _ := qstr(v, k); s == "" {
-			httpx.Error(w, r, 400, msg)
-			return nil
-		}
-		return errDefer
-	}
 }
 
 // requireBody answers the `if (!body.a || !body.b) 400` check of a route
