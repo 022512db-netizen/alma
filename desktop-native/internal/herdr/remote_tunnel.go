@@ -1051,8 +1051,8 @@ func (t *RemoteTunnel) afterReady(epoch int) {
 	if !t.onRelay(epoch) {
 		return
 	}
-	// Let the sockets that just (re)dialled land so the first look isn't
-	// skipped as busy.
+	// Let the sockets that just (re)dialled land first, so the switch has
+	// less to drain.
 	for i := 0; i < 5; i++ {
 		c := t.live(epoch)
 		if c == nil || c.InFlight() == 0 {
@@ -1067,20 +1067,22 @@ func (t *RemoteTunnel) afterReady(epoch int) {
 }
 
 // tryDirect moves a relay tunnel onto the LAN when the host answers there:
-// built before the relay is let go, and only while nothing is in flight,
-// so the switch loses nothing; open sockets close and their owners redial.
+// built before the relay is let go. A busy tunnel moves too: new requests
+// take the LAN at once, the relay keeps what it carries until it comes
+// back (rmtRetire), and its sockets move over at once. Waiting for an idle
+// moment kept a client that reads all the time on a 215 ms relay beside a
+// 3 ms LAN (Discord: 羡鱼).
 func (t *RemoteTunnel) tryDirect(epoch int, trigger string) {
 	t.mu.Lock()
 	if epoch != t.epoch || t.route != "relay" || t.tryingDirect || t.client == nil {
 		t.mu.Unlock()
 		return
 	}
-	c := t.client
 	t.mu.Unlock()
 	nw := t.deps.Network()
 	cands := t.deps.LoadCandidates()
 	r := t.routes()
-	if !nw.Local || cands == nil || r.NoDirect() || c.InFlight() > 0 {
+	if !nw.Local || cands == nil || r.NoDirect() {
 		return
 	}
 	t.mu.Lock()
@@ -1120,25 +1122,22 @@ func (t *RemoteTunnel) tryDirect(epoch int, trigger string) {
 	}
 	t.mu.Lock()
 	delete(t.lanFailures, nw.Key)
-	busy := epoch != t.epoch || t.route != "relay" || t.client == nil || t.client.InFlight() > 0
+	gone := epoch != t.epoch || t.route != "relay" || t.client == nil
 	var old *RemoteClient
-	if !busy {
+	if !gone {
 		t.switchingTill = time.Now().Add(rmtRouteSwitch)
 		old = t.client
 		t.client = nil
 		t.epoch++
 	}
 	t.mu.Unlock()
-	if busy {
-		t.log("direct check (" + trigger + "): reachable via " + host + ", but the tunnel got busy; staying on the relay")
+	if gone {
 		direct.Close()
 		return
 	}
 	t.log("route: relay → direct via " + host + ":" + strconv.Itoa(cands.Port) + " (" + trigger + ")")
-	if old != nil {
-		old.Close()
-	}
 	t.install(direct, "direct", tailnet)
+	go rmtRetire(old)
 }
 
 // noteDirectRTT keeps the direct link's latest round trips (the handshake,

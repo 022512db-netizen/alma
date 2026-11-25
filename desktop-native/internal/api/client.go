@@ -20,13 +20,16 @@ type Client struct {
 	Base string
 	HTTP *http.Client
 	// Remote: the server is another computer's (through the herdr
-	// tunnel), so a path it names is not on this computer's disk.
+	// tunnel), so a path it names is not on this computer's disk. Its
+	// big reads are revalidated (revalidate.go).
 	Remote bool
+
+	reval *revalidateCache // shared by copies of the Client (y1.go)
 }
 
 // NewClient returns a client for base, e.g. http://127.0.0.1:23001.
 func NewClient(base string) *Client {
-	return &Client{Base: strings.TrimRight(base, "/"), HTTP: &http.Client{Timeout: 60 * time.Second}}
+	return &Client{Base: strings.TrimRight(base, "/"), HTTP: &http.Client{Timeout: 60 * time.Second}, reval: &revalidateCache{}}
 }
 
 // Error is a non-2xx response ({"error": "..."}).
@@ -61,6 +64,16 @@ func (c *Client) Own(u string) string {
 func (e *Error) Error() string { return fmt.Sprintf("alma api %d: %s", e.Status, e.Message) }
 
 func (c *Client) do(ctx context.Context, method, path string, body, out any) error {
+	return c.doReq(ctx, method, path, body, out, false)
+}
+
+// getRevalidated is a GET whose body a remote client keeps with its ETag
+// (revalidate.go): an unchanged one comes back as an empty 304.
+func (c *Client) getRevalidated(ctx context.Context, path string, out any) error {
+	return c.doReq(ctx, http.MethodGet, path, nil, out, c != nil && c.Remote)
+}
+
+func (c *Client) doReq(ctx context.Context, method, path string, body, out any, revalidate bool) error {
 	if c == nil {
 		return fmt.Errorf("alma api: not connected (%s %s)", method, path)
 	}
@@ -79,6 +92,13 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	var held []byte
+	if revalidate {
+		var tag string
+		if tag, held = c.reval.get(path); tag != "" {
+			req.Header.Set("If-None-Match", tag)
+		}
+	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return err
@@ -87,6 +107,17 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return err
+	}
+	if revalidate {
+		switch {
+		case resp.StatusCode == http.StatusNotModified && held != nil:
+			data = held
+			resp.StatusCode = http.StatusOK
+		case resp.StatusCode >= 200 && resp.StatusCode <= 299:
+			c.reval.put(path, resp.Header.Get("ETag"), data)
+		default:
+			c.reval.drop(path)
+		}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		var e struct {
@@ -113,7 +144,7 @@ func (c *Client) Threads(ctx context.Context, showExternal bool) ([]Thread, erro
 		p += "&showExternal=true"
 	}
 	var out []Thread
-	err := c.do(ctx, http.MethodGet, p, nil, &out)
+	err := c.getRevalidated(ctx, p, &out)
 	r3SortThreads(out)
 	return out, err
 }
@@ -140,7 +171,9 @@ func (c *Client) ThreadWindow(ctx context.Context, id string, tail int, before s
 		q.Set("tail", strconv.Itoa(tail))
 	}
 	var out ThreadWithMessages
-	if err := c.do(ctx, http.MethodGet, "/api/threads/"+url.PathEscape(id)+"?"+q.Encode(), nil, &out); err != nil {
+	// The tail is read on every entry and reconnect; an earlier page once.
+	path := "/api/threads/" + url.PathEscape(id) + "?" + q.Encode()
+	if err := c.doReq(ctx, http.MethodGet, path, nil, &out, c != nil && c.Remote && before == ""); err != nil {
 		return nil, err
 	}
 	return &out, nil

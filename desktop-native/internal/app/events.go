@@ -179,10 +179,9 @@ func (a *App) handleEvent(ev api.Event) {
 		}
 		a.mergeThreadMeta(t)
 		// Structural changes (version switch, edit): authoritative refetch,
-		// requestedAt stamped inside fetchThread before the request.
-		if _, live := a.states[t.ID]; live {
-			a.fetchThread(t.ID)
-		}
+		// requestedAt stamped inside fetchThread before the request; a
+		// thread not on screen is read when it is drawn (refetchLive).
+		a.refetchLive(t.ID)
 
 	case "thread_deleted":
 		a.removeThread(ev.ThreadID())

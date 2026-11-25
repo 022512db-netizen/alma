@@ -124,6 +124,9 @@ func (a *App) home(c *ui.Context, p *theme.Palette) {
 }
 
 func (a *App) chat(c *ui.Context, p *theme.Palette, ts *threadState) {
+	if ts.stale && ts.fetching == 0 { // app.go refetchLive
+		a.fetchThread(ts.id)
+	}
 	if ts.data == nil {
 		a.chatLoading(c, p, ts)
 		return

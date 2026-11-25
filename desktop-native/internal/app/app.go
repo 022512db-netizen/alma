@@ -45,6 +45,7 @@ type threadState struct {
 	lastApplied *int64
 	loading     bool
 	fetching    int  // thread fetches in flight
+	stale       bool // refetchLive: changed while off screen; read again when drawn
 	slow        bool // the loading watchdog has fired: say it is still loading
 	gaveUp      bool // the watchdog stopped: say so, with Retry
 	err         string
@@ -331,12 +332,31 @@ func (a *App) Connect(base string) {
 func nowMs() int64 { return time.Now().UnixMilli() }
 
 // refreshAll refetches the list and every live thread (after a reconnect
-// the server may have dropped frames).
+// the server may have dropped frames): the open one now, the rest when
+// they are drawn (refetchLive).
 func (a *App) refreshAll() {
 	a.fetchThreads()
 	for id := range a.states {
-		a.fetchThread(id)
+		a.refetchLive(id)
 	}
+}
+
+// refetchLive reads a live thread again after a change the socket only
+// announced: the open thread now; one in a split or Team pane on its next
+// frame (chat), and one off screen when it is next opened or drawn. Every
+// live thread read again on every thread_updated and reconnect was the
+// 86 reads a minute of a long conversation over a remote computer's relay
+// (Discord: 羡鱼); the web app reads only the open one.
+func (a *App) refetchLive(id string) {
+	ts := a.states[id]
+	if ts == nil {
+		return
+	}
+	if id == a.current {
+		a.fetchThread(id)
+		return
+	}
+	ts.stale = true
 }
 
 func (a *App) fetchThreads() {
@@ -519,6 +539,7 @@ func (a *App) fetchThread(id string) {
 	ts := a.state(id)
 	ts.loading = ts.data == nil
 	ts.fetching++
+	ts.stale = false
 	requestedAt := nowMs() // captured BEFORE the request (rule 1)
 	go func() {
 		snap, err := c.ThreadWindow(a.ctx, id, ltTail, "", 0) // lt_window.go

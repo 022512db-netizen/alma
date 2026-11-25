@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -939,5 +940,85 @@ func TestRemoteHeartbeatWaitsBehindBusyTunnel(t *testing.T) {
 	tun.heartbeat(epoch, 300*time.Millisecond)
 	if c.State() == RemoteReady {
 		t.Fatal("kept a tunnel whose host went silent")
+	}
+}
+
+// TestRemoteTunnelLeavesABusyRelay: a client that reads all the time
+// never left a 215 ms relay for a 3 ms LAN, as the move waited for an idle
+// tunnel (Discord: 羡鱼). The move goes ahead with a request on the relay;
+// that request still comes back on it, and the relay closes once it has.
+func TestRemoteTunnelLeavesABusyRelay(t *testing.T) {
+	rmtShorten(t)
+	code := strings.Repeat("b", 43)
+	relay := newRmtFake(t, code)
+	lanHost := newRmtFake(t, code)
+	lanPort := lanHost.srv.Listener.Addr().(*net.TCPAddr).Port
+	lan := `{"port":` + strconv.Itoa(lanPort) + `,"hosts":["127.0.0.1"]}`
+	for _, h := range []*rmtFake{relay, lanHost} {
+		h.mu.Lock()
+		h.lan = lan
+		h.mu.Unlock()
+	}
+	const id = "0123456789abcdee"
+	var reachable atomic.Bool
+	m := rmtHostsFor(t, relay, id, true, func(c RemoteLan, _ time.Duration) string {
+		if reachable.Load() && c.Port == lanPort {
+			return c.Hosts[0]
+		}
+		return ""
+	})
+	if err := m.Connect(id); err != nil {
+		t.Fatal(err)
+	}
+	rmtWaitStatus(t, m, id, func(s TunnelStatus) bool { return s.State == TunnelReady && s.Route == "relay" })
+	tun := m.tunnels[id]
+	// afterReady's look found the LAN closed; wait for it to finish.
+	deadline := time.Now().Add(5 * time.Second)
+	for tun.deps.LoadCandidates() == nil && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(100 * time.Millisecond)
+
+	res, err := tun.Fetch(context.Background(), "GET", "/api/herdr/stream", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tun.mu.Lock()
+	epoch, old := tun.epoch, tun.client
+	tun.mu.Unlock()
+	if old.InFlight() == 0 {
+		t.Fatal("the stream is not in flight")
+	}
+	reachable.Store(true)
+	tun.tryDirect(epoch, "test")
+	st, _ := m.Status(id)
+	if st.Route != "direct" {
+		t.Fatalf("stayed on the relay while busy: %+v", st)
+	}
+	// The request the relay carried keeps coming back on it.
+	buf := make([]byte, 64)
+	for range 3 {
+		if _, err := res.Body.Read(buf); err != nil {
+			t.Fatalf("the request on the relay was cut: %v", err)
+		}
+	}
+	if old.State() != RemoteReady {
+		t.Fatal("closed the relay with a request still on it")
+	}
+	// New requests take the LAN.
+	r2, err := tun.Fetch(context.Background(), "GET", "/api/herdr/info", nil, nil)
+	if err != nil || !strings.Contains(rmtReadAll(t, r2), "studio") {
+		t.Fatal(err)
+	}
+	if got := lanHost.dialled(); len(got) == 0 {
+		t.Fatal("the LAN was never dialled")
+	}
+	res.Body.Close()
+	deadline = time.Now().Add(3 * time.Second)
+	for old.State() == RemoteReady {
+		if time.Now().After(deadline) {
+			t.Fatal("the relay stayed open after its last request")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
