@@ -1,0 +1,377 @@
+package app
+
+import (
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+)
+
+// slWatchCap is a capture that can stop on its own, go quiet, and be asked
+// for a picture.
+type slWatchCap struct {
+	o          herdr.SlCaptureOptions
+	mu         sync.Mutex
+	refreshes  int
+	refreshErr error
+	// answer: a refresh hands a picture (a live stream).
+	answer  bool
+	sample  time.Time
+	stopped bool
+}
+
+func (c *slWatchCap) Size() (int, int) { return 2560, 1662 }
+func (c *slWatchCap) Audio() bool      { return false }
+func (c *slWatchCap) Stop()            { c.mu.Lock(); c.stopped = true; c.mu.Unlock() }
+func (c *slWatchCap) Refresh() error {
+	c.mu.Lock()
+	c.refreshes++
+	err, answer := c.refreshErr, c.answer
+	c.mu.Unlock()
+	if answer && err == nil {
+		c.o.Video(slFakeFrame{})
+	}
+	return err
+}
+func (c *slWatchCap) LastSample() time.Time { c.mu.Lock(); defer c.mu.Unlock(); return c.sample }
+func (c *slWatchCap) state() (refreshes int, stopped bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.refreshes, c.stopped
+}
+
+type slWatchHarness struct {
+	*slHarness
+	cmu   sync.Mutex
+	caps  []*slWatchCap
+	fail  int // the next starts that fail
+	clk   sync.Mutex
+	clock time.Time
+}
+
+func newSlWatchHarness(manual bool) *slWatchHarness {
+	w := &slWatchHarness{slHarness: newSlHarness(), clock: time.Unix(1_000_000, 0)}
+	w.capFn = func(o herdr.SlCaptureOptions) (herdr.SlCapture, error) {
+		w.cmu.Lock()
+		defer w.cmu.Unlock()
+		if w.fail > 0 {
+			w.fail--
+			return nil, errors.New("SCStream: the display is asleep")
+		}
+		c := &slWatchCap{o: o}
+		w.caps = append(w.caps, c)
+		return c, nil
+	}
+	if manual {
+		w.b.manualWatch = true
+		w.b.now = func() time.Time { w.clk.Lock(); defer w.clk.Unlock(); return w.clock }
+	}
+	return w
+}
+
+func (w *slWatchHarness) advance(d time.Duration) {
+	w.clk.Lock()
+	w.clock = w.clock.Add(d)
+	w.clk.Unlock()
+}
+
+func (w *slWatchHarness) cap(i int) *slWatchCap {
+	w.cmu.Lock()
+	defer w.cmu.Unlock()
+	if i >= len(w.caps) {
+		return nil
+	}
+	return w.caps[i]
+}
+
+func (w *slWatchHarness) ncaps() int { w.cmu.Lock(); defer w.cmu.Unlock(); return len(w.caps) }
+
+func (w *slWatchHarness) sess() *slBridgeSess {
+	w.b.mu.Lock()
+	defer w.b.mu.Unlock()
+	return w.b.sess["s1"]
+}
+
+func (w *slWatchHarness) logs() string {
+	var l []string
+	for _, m := range w.sent() {
+		if m["t"] == "log" {
+			l = append(l, m["message"].(string))
+		}
+	}
+	return strings.Join(l, "\n")
+}
+
+// start makes a connected display session.
+func (w *slWatchHarness) start(t *testing.T) *slFakeRTC {
+	t.Helper()
+	w.in(slCreateMsg("s1", map[string]any{"kind": "display", "id": "screen:1:0"}, false))
+	if w.ncaps() != 1 || len(w.rtcs) != 1 {
+		t.Fatalf("%d captures, %d senders", w.ncaps(), len(w.rtcs))
+	}
+	r := w.rtcs[0]
+	r.h.State("connected")
+	return r
+}
+
+func slWaitFor(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for !ok() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+}
+
+func (r *slFakeRTC) nframes() int { r.mu.Lock(); defer r.mu.Unlock(); return len(r.natives) }
+
+// TestSlWatchRestartsAStoppedCapture: ScreenCaptureKit ending the stream
+// under a live connection used to leave the phone on the last picture for
+// good ("display capture ended" logged, nothing else). The capture is
+// started again at once, with the same options, into the same sender.
+func TestSlWatchRestartsAStoppedCapture(t *testing.T) {
+	w := newSlWatchHarness(false)
+	r := w.start(t)
+	c0 := w.cap(0)
+	c0.o.Video(slFakeFrame{})
+	if r.nframes() != 1 {
+		t.Fatal("no first frame")
+	}
+	stoppedAt := time.Now()
+	c0.o.Stopped(errors.New("The stream was stopped by the system"))
+	slWaitFor(t, "a new capture", func() bool { return w.ncaps() == 2 })
+	c1 := w.cap(1)
+	if _, stopped := c0.state(); !stopped {
+		t.Fatal("old capture not stopped")
+	}
+	if c1.o.DisplayID != 1 || c1.o.MaxW != c0.o.MaxW || c1.o.FPS != c0.o.FPS || c1.o.HideCursor != c0.o.HideCursor {
+		t.Fatalf("restarted with %+v, was %+v", c1.o, c0.o)
+	}
+	slWaitFor(t, "the restart to land", func() bool { s := w.sess(); s.mu.Lock(); defer s.mu.Unlock(); return s.cap == c1 })
+	c1.o.Video(slFakeFrame{})
+	if r.nframes() != 2 {
+		t.Fatal("the new capture's picture did not reach the sender")
+	}
+	t.Logf("picture back %v after the stream stopped (before: never)", time.Since(stoppedAt).Round(time.Microsecond))
+	slWaitFor(t, "the restart's log", func() bool { return strings.Contains(w.logs(), "capture restarted in") })
+	logs := w.logs()
+	if !strings.Contains(logs, "watchdog: the capture ended (The stream was stopped by the system): restarting the capture (#1)") ||
+		!strings.Contains(logs, "watchdog: capture restarted in") {
+		t.Fatalf("logs:\n%s", logs)
+	}
+	t.Logf("bridge log:\n%s", logs)
+	// The old capture saying so again, late, changes nothing.
+	c0.o.Stopped(errors.New("again"))
+	time.Sleep(20 * time.Millisecond)
+	if w.ncaps() != 2 {
+		t.Fatal("a stale stop restarted the capture again")
+	}
+	// The stats say so.
+	r.h.Stats(herdr.Z4RTCLive{Width: 2560})
+	var live map[string]any
+	for _, m := range w.sent() {
+		if m["t"] == "stats" {
+			live = m["live"].(map[string]any)
+		}
+	}
+	if live["captureRestarts"] != float64(1) {
+		t.Fatalf("stats %v", live)
+	}
+	w.in(map[string]any{"t": "close", "id": "s1"})
+	if _, stopped := c1.state(); !stopped {
+		t.Fatal("close left the new capture running")
+	}
+}
+
+// TestSlWatchQuietStreamIsAskedThenRestarted: a stream that hands nothing,
+// not even an unchanged repeat, is asked for a picture; one that does not
+// answer is started again.
+func TestSlWatchQuietStreamIsAskedThenRestarted(t *testing.T) {
+	w := newSlWatchHarness(true)
+	w.start(t)
+	s, c0 := w.sess(), w.cap(0)
+	w.advance(slProbeAfter - time.Second)
+	w.b.check(s)
+	if n, _ := c0.state(); n != 0 {
+		t.Fatal("asked too early")
+	}
+	w.advance(time.Second)
+	w.b.check(s)
+	slWaitFor(t, "a refresh", func() bool { n, _ := c0.state(); return n == 1 })
+	w.advance(slProbeAnswer - 500*time.Millisecond)
+	w.b.check(s)
+	if w.ncaps() != 1 {
+		t.Fatal("restarted before the stream had time to answer")
+	}
+	w.advance(500 * time.Millisecond)
+	w.b.check(s)
+	slWaitFor(t, "a restart", func() bool { return w.ncaps() == 2 })
+	if !strings.Contains(w.logs(), "watchdog: no picture 2.5s after asking for one (6.5s since the last): restarting the capture (#1)") {
+		t.Fatalf("logs:\n%s", w.logs())
+	}
+	t.Logf("bridge log:\n%s", w.logs())
+}
+
+// TestSlWatchStillScreenIsLeftAlone: a still screen whose stream keeps
+// handing unchanged repeats is never asked; one whose stream answers an
+// ask is asked less and less often, and never restarted.
+func TestSlWatchStillScreenIsLeftAlone(t *testing.T) {
+	w := newSlWatchHarness(true)
+	w.start(t)
+	s, c0 := w.sess(), w.cap(0)
+	for range 40 {
+		w.advance(slWatchTick)
+		c0.mu.Lock()
+		c0.sample = w.b.clock()
+		c0.mu.Unlock()
+		w.b.check(s)
+	}
+	if n, _ := c0.state(); n != 0 {
+		t.Fatalf("a stream handing repeats was asked %d times", n)
+	}
+	// No repeats (macOS hands none when nothing moves), but it answers.
+	c0.mu.Lock()
+	c0.answer = true
+	c0.mu.Unlock()
+	start := w.b.clock()
+	var asks []time.Duration
+	for range 140 { // 70 s
+		w.advance(slWatchTick)
+		w.b.check(s)
+		now := w.b.clock()
+		s.mu.Lock()
+		asked := s.w.askedAt.Equal(now)
+		s.mu.Unlock()
+		if asked {
+			asks = append(asks, now.Sub(start))
+			slWaitFor(t, "the answer", func() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.w.frameAt.Equal(now) })
+		}
+	}
+	if w.ncaps() != 1 {
+		t.Fatal("a live still stream was restarted")
+	}
+	// 4 s, then 8, 16, 30 apart.
+	want := []time.Duration{4 * time.Second, 12 * time.Second, 28 * time.Second, 58 * time.Second}
+	if len(asks) != len(want) {
+		t.Fatalf("asked at %v", asks)
+	}
+	for i := range want {
+		if asks[i] != want[i] {
+			t.Fatalf("asked at %v, want %v", asks, want)
+		}
+	}
+	// A moving screen brings the next ask close again.
+	s.video(slFakeFrame{})
+	s.mu.Lock()
+	pa := s.w.probeAfter
+	s.mu.Unlock()
+	if pa != slProbeAfter {
+		t.Fatalf("probe after %v once the screen moved", pa)
+	}
+}
+
+// TestSlWatchInputWithoutPicture: the phone clicked and nothing came back
+// within slInputAnswer: the stream is asked right away, not at the next
+// quiet probe.
+func TestSlWatchInputWithoutPicture(t *testing.T) {
+	w := newSlWatchHarness(true)
+	r := w.start(t)
+	s, c0 := w.sess(), w.cap(0)
+	w.advance(time.Second)
+	r.h.Input(`{"type":"tap","x":0.5,"y":0.5}`)
+	w.advance(slInputAnswer - 100*time.Millisecond)
+	w.b.check(s)
+	if n, _ := c0.state(); n != 0 {
+		t.Fatal("asked before the input had time to show")
+	}
+	w.advance(100 * time.Millisecond)
+	w.b.check(s)
+	slWaitFor(t, "a refresh", func() bool { n, _ := c0.state(); return n == 1 })
+	// A picture after the input: nothing to ask.
+	w2 := newSlWatchHarness(true)
+	r2 := w2.start(t)
+	s2, c2 := w2.sess(), w2.cap(0)
+	r2.h.Input(`{"type":"tap"}`)
+	w2.advance(100 * time.Millisecond)
+	c2.o.Video(slFakeFrame{})
+	w2.advance(2 * time.Second)
+	w2.b.check(s2)
+	if n, _ := c2.state(); n != 0 {
+		t.Fatal("asked though the input brought a picture")
+	}
+}
+
+// TestSlWatchOnlyWhileConnected: no peer, no watching (a session still
+// negotiating, or one the phone dropped).
+func TestSlWatchOnlyWhileConnected(t *testing.T) {
+	w := newSlWatchHarness(true)
+	w.in(slCreateMsg("s1", map[string]any{"kind": "display", "id": "screen:1:0"}, false))
+	s, c0 := w.sess(), w.cap(0)
+	w.advance(time.Minute)
+	w.b.check(s)
+	w.rtcs[0].h.State("disconnected")
+	w.b.check(s)
+	if n, _ := c0.state(); n != 0 || w.ncaps() != 1 {
+		t.Fatal("watched a session with no peer")
+	}
+}
+
+// TestSlWatchFailedRestartIsRetried: a restart that fails (the display
+// asleep) is tried again, further apart each time, until one works.
+func TestSlWatchFailedRestartIsRetried(t *testing.T) {
+	w := newSlWatchHarness(true)
+	w.start(t)
+	s, c0 := w.sess(), w.cap(0)
+	w.cmu.Lock()
+	w.fail = 2
+	w.cmu.Unlock()
+	c0.o.Stopped(errors.New("display gone"))
+	restarted := func() bool { s.mu.Lock(); defer s.mu.Unlock(); return !s.w.restarting }
+	slWaitFor(t, "the first restart", restarted)
+	if !strings.Contains(w.logs(), "restarting the capture failed: SCStream: the display is asleep; again in 1s") {
+		t.Fatalf("logs:\n%s", w.logs())
+	}
+	w.advance(900 * time.Millisecond)
+	w.b.check(s)
+	if !restarted() || strings.Count(w.logs(), "restarting the capture (#") != 1 {
+		t.Fatal("retried before its wait")
+	}
+	w.advance(100 * time.Millisecond)
+	w.b.check(s)
+	slWaitFor(t, "the second restart", func() bool { return restarted() && strings.Contains(w.logs(), "again in 2s") })
+	w.advance(2 * time.Second)
+	w.b.check(s)
+	slWaitFor(t, "a capture", func() bool { return w.ncaps() == 2 && restarted() })
+	if !strings.Contains(w.logs(), "restarting the capture (#3)") {
+		t.Fatalf("logs:\n%s", w.logs())
+	}
+	s.mu.Lock()
+	ok := s.cap == w.cap(1)
+	s.mu.Unlock()
+	if !ok {
+		t.Fatal("the working capture is not the session's")
+	}
+}
+
+// TestSlWatchCloseDuringRestart: a session closed while its capture is
+// being started again leaves nothing running.
+func TestSlWatchCloseDuringRestart(t *testing.T) {
+	w := newSlWatchHarness(true)
+	w.start(t)
+	gate := make(chan struct{})
+	inner := w.capFn
+	w.capFn = func(o herdr.SlCaptureOptions) (herdr.SlCapture, error) {
+		<-gate
+		return inner(o)
+	}
+	w.cap(0).o.Stopped(errors.New("gone"))
+	w.in(map[string]any{"t": "close", "id": "s1"})
+	close(gate)
+	slWaitFor(t, "the late capture", func() bool { return w.ncaps() == 2 })
+	slWaitFor(t, "the late capture to stop", func() bool { _, st := w.cap(1).state(); return st })
+}

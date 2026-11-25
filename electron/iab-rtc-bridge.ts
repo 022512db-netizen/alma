@@ -86,6 +86,11 @@ export interface RtcLiveStats {
     limit: string;
     /** Encoder restarts forced so a sharper key frame replaces the first, starved one. */
     refreshes: number;
+    /** Video frames sent so far (the native bridge). */
+    frames?: number;
+    /** The native bridge's capture watchdog (sl_rtcwatch.go): its last picture's age, and its restarts. */
+    captureAgeMs?: number;
+    captureRestarts?: number;
 }
 
 /** A desktop source the bridge captures itself (id from desktopCapturer.getSources). */

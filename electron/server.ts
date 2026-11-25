@@ -82,7 +82,7 @@ import {
 import { hermesToolMiddleware } from '@ai-sdk-tool/parser';
 import { WebSocketServer, WebSocket } from 'ws';
 import { attachIabLiveSocket } from './iab-live';
-import { attachScreenLiveSocket } from './screen-live';
+import { attachScreenLiveSocket, screenLiveDiagnostics } from './screen-live';
 import { attachChromeLiveSocket } from './chrome-live';
 import { SIMULATOR_ID } from './simulator-driver';
 import { attachSimulatorLiveSocket, bootAnySimulator, listAllSimulators, shutdownAnySimulator } from './simulator-live';
@@ -6998,6 +6998,16 @@ export class APIServer {
         this.app.get('/api/health', (_req, res) => {
             // `name` labels this Mac on a phone paired with several.
             res.json({ status: 'ok', timestamp: new Date().toISOString(), name: macDisplayName() });
+        });
+
+        // The phone's Screen tab, every number at once (screen-live.ts):
+        // each session's mode, frames and freezes, the video's stats and
+        // capture watchdog, the helper, and the main thread's stalls.
+        this.app.get('/api/screen-live/diag', (_req, res) => {
+            void screenLiveDiagnostics().then(
+                d => res.json(d),
+                e => res.status(500).json({ error: e instanceof Error ? e.message : String(e) })
+            );
         });
 
         // The headless tool cookie jar (toolCookieJar.ts): the native app's
@@ -22523,6 +22533,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     iceServers: () => this.fetchTurnIceServers(),
                     displayId: Number.isSafeInteger(display) && display >= 0 ? display : undefined,
                     windowId: Number.isSafeInteger(windowId) && windowId > 0 ? windowId : undefined,
+                    // The viewer acks the frames it draws (screen-frame-flow.ts).
+                    ack: url.searchParams.get('ack') === '1',
                 });
             } else if (path === '/ws/chrome') {
                 // Remote Browser: one tab of this computer's Chrome, through the Chrome Relay extension.

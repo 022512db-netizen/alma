@@ -276,7 +276,32 @@ internal fun ScreenContent(live: ScreenLiveModel, zoom: PageZoom, onZoom: (PageZ
     Box(Modifier.fillMaxSize()) {
         ScreenPicture(live, zoom, onZoom)
         if (live.hasPicture) ScreenMouseHint(Modifier.align(Alignment.TopCenter))
+        if (live.hasPicture) ScreenFrozenBadge(live.frozen != null, Modifier.align(Alignment.TopCenter).padding(top = 10.dp))
         ScreenUnlockOverlay(live, Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+/** Says the picture stopped while the computer is still sending, so a frozen
+ *  picture never passes for a still screen (ScreenFreezeWatch). It goes away
+ *  once the picture moves again; one that lasts is rebuilt by the model. */
+@Composable
+private fun ScreenFrozenBadge(frozen: Boolean, modifier: Modifier = Modifier) {
+    val out = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+    AnimatedVisibility(
+        visible = frozen,
+        modifier = modifier,
+        enter = fadeIn(androidx.compose.animation.core.tween(200, easing = out)) +
+            scaleIn(androidx.compose.animation.core.tween(200, easing = out), initialScale = 0.94f),
+        exit = fadeOut(androidx.compose.animation.core.tween(150, easing = out)),
+    ) {
+        Row(
+            Modifier.background(Color.Black.copy(alpha = 0.62f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Spinner(size = 12.dp, color = Color.White)
+            T("Picture stalled", IosFont.caption.copy(fontWeight = FontWeight.Medium), Color.White)
+        }
     }
 }
 

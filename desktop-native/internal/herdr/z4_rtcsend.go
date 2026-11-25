@@ -125,6 +125,14 @@ type Z4RTCLive struct {
 	Path       string `json:"path"`
 	Limit      string `json:"limit"`
 	Refreshes  int    `json:"refreshes"`
+	// The bridge's capture watchdog (app/sl_rtcbridge.go): how long ago
+	// the capture last handed a picture (-1: no capture of its own), and
+	// how often it was started again because it had stopped.
+	CaptureAgeMs    int `json:"captureAgeMs,omitempty"`
+	CaptureRestarts int `json:"captureRestarts,omitempty"`
+	// Frames is the session's video frames sent so far: a viewer that
+	// sees it climb while its own picture stands still is frozen.
+	Frames int `json:"frames"`
 }
 
 // Z4NativeFrame is a picture in the OS's own form (a captured
@@ -1169,6 +1177,7 @@ func (s *Z4RTCSend) sendStats() {
 		Profile:   z4ProfileHex(s.encProf),
 		Encoder:   z4EncoderName,
 		Refreshes: s.refreshes,
+		Frames:    s.frames,
 	}
 	s.statAt, s.statFr, s.statBy = now, s.frames, s.bytes
 	rate := s.bitrate

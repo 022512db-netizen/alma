@@ -11,6 +11,7 @@ package herdr
 import (
 	"strconv"
 	"strings"
+	"time"
 )
 
 // SlCaptureOptions is one capture.
@@ -60,6 +61,14 @@ type SlReconfigurer interface {
 // SlRefresher is a capture that can be made to hand a new picture now.
 type SlRefresher interface {
 	Refresh() error
+}
+
+// SlSampleClock is a capture that says when its stream last handed any
+// picture, a repeat of an unchanged screen included: a still screen hands
+// no new frames, so this, not the last frame, tells a live stream from one
+// that stopped without saying so.
+type SlSampleClock interface {
+	LastSample() time.Time
 }
 
 // SlCursorHider is a capture that takes the Mac's cursor out of its

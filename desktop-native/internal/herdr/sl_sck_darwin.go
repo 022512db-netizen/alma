@@ -407,6 +407,18 @@ type slSCKCapture struct {
 	stopped atomic.Bool
 	pcm     []float32
 	warned  bool
+	// sampleAt is when the stream last handed a picture, idle repeats
+	// included (unix nanoseconds; LastSample).
+	sampleAt atomic.Int64
+}
+
+// LastSample is when the stream last handed a picture, a repeat of an
+// unchanged screen included (zero before the first).
+func (c *slSCKCapture) LastSample() time.Time {
+	if n := c.sampleAt.Load(); n != 0 {
+		return time.Unix(0, n)
+	}
+	return time.Time{}
 }
 
 func (c *slSCKCapture) Size() (int, int) {
@@ -691,6 +703,7 @@ func slOnSample(self objc.ID, _ objc.SEL, _ objc.ID, sbuf uintptr, typ int) {
 	}
 	switch typ {
 	case slOutScreen:
+		c.sampleAt.Store(time.Now().UnixNano())
 		c.video(sbuf)
 	case slOutAudio:
 		c.sound(sbuf)

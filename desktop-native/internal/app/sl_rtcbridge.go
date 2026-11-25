@@ -44,6 +44,9 @@ type slBridge struct {
 	newRTC  func(ice any, relayOnly bool, o herdr.Z4RTCOptions, h herdr.Z4RTCHandlers) (slRTC, error)
 	capture func(o herdr.SlCaptureOptions) (herdr.SlCapture, error)
 	newOpus func() (herdr.SlOpus, error)
+	// now is the capture watchdog's clock (nil: time.Now; tests set it).
+	now         func() time.Time
+	manualWatch bool
 
 	mu   sync.Mutex
 	sess map[string]*slBridgeSess
@@ -62,6 +65,10 @@ type slBridgeSess struct {
 	early herdr.Z4NativeFrame
 	// closed: a close came (or the socket went) while it was being made.
 	closed bool
+	// w is the capture watchdog's state (sl_rtcwatch.go); clock is the
+	// bridge's.
+	w     slWatch
+	clock func() time.Time
 }
 
 // slCreate is a create message (iab-rtc-bridge.ts createSession).
@@ -217,6 +224,16 @@ func (b *slBridge) in(raw json.RawMessage) {
 func (b *slBridge) update(s *slBridgeSess, u slUpdate) {
 	s.mu.Lock()
 	rtc, cp := s.rtc, s.cap
+	// A capture the watchdog starts again starts as the viewer last asked.
+	if u.Cursor != nil {
+		s.w.opts.HideCursor = !herdr.SlShowsCursor(u.Cursor)
+	}
+	if u.MaxWidth > 0 && u.MaxHeight > 0 {
+		s.w.opts.MaxW, s.w.opts.MaxH = u.MaxWidth, u.MaxHeight
+	}
+	if u.FPS > 0 {
+		s.w.opts.FPS = u.FPS
+	}
 	s.mu.Unlock()
 	if u.Cursor != nil {
 		if hc, ok := cp.(herdr.SlCursorHider); ok {
@@ -254,7 +271,7 @@ func (b *slBridge) log(id, msg string) {
 
 // create is the page's create(m).
 func (b *slBridge) create(c slCreate) {
-	s := &slBridgeSess{id: c.ID}
+	s := &slBridgeSess{id: c.ID, clock: b.clock}
 	b.mu.Lock()
 	old := b.sess[c.ID]
 	b.sess[c.ID] = s
@@ -287,14 +304,17 @@ func (b *slBridge) create(c slCreate) {
 					enc = nil
 				}
 			}
-			cp, err := b.capture(herdr.SlCaptureOptions{
+			o := herdr.SlCaptureOptions{
 				DisplayID: disp, WindowID: win, MaxW: mw, MaxH: mh, FPS: fps, Audio: enc != nil,
 				HideCursor: !herdr.SlShowsCursor(c.Cursor),
 				Full:       full,
 				Video:      s.video,
 				PCM:        s.pcm,
-				Stopped:    func(err error) { b.log(id, "display capture ended: "+err.Error()) },
-			})
+			}
+			s.mu.Lock()
+			s.w.opts = o
+			s.mu.Unlock()
+			cp, err := b.startCapture(s, o)
 			if err != nil {
 				b.log(id, "display capture: "+err.Error())
 				if enc != nil {
@@ -311,6 +331,12 @@ func (b *slBridge) create(c slCreate) {
 				}
 				s.mu.Lock()
 				s.cap, s.enc = cp, enc
+				s.w.frameAt = b.clock()
+				s.w.probeAfter = slProbeAfter
+				s.w.stop = make(chan struct{})
+				if !s.closed {
+					go b.watch(s)
+				}
 				s.mu.Unlock()
 			}
 		} else {
@@ -339,10 +365,28 @@ func (b *slBridge) create(c slCreate) {
 	rtc, err := b.newRTC(ice, c.RelayOnly, opts, herdr.Z4RTCHandlers{
 		Offer: func(sdp string) { b.send(map[string]any{"t": "offer", "id": id, "sdp": sdp}) },
 		ICE:   func(cand webrtc.ICECandidateInit) { b.send(map[string]any{"t": "ice", "id": id, "candidate": cand}) },
-		State: func(st string) { b.send(map[string]any{"t": "state", "id": id, "state": st}) },
-		Input: func(text string) { b.send(map[string]any{"t": "input", "id": id, "msg": text}) },
-		Log:   func(msg string) { b.log(id, msg) },
-		Stats: func(l herdr.Z4RTCLive) { b.send(map[string]any{"t": "stats", "id": id, "live": l}) },
+		State: func(st string) {
+			s.mu.Lock()
+			s.w.connected = st == "connected"
+			s.mu.Unlock()
+			b.send(map[string]any{"t": "state", "id": id, "state": st})
+		},
+		Input: func(text string) {
+			s.mu.Lock()
+			s.w.inputAt = b.clock()
+			s.mu.Unlock()
+			b.send(map[string]any{"t": "input", "id": id, "msg": text})
+		},
+		Log: func(msg string) { b.log(id, msg) },
+		Stats: func(l herdr.Z4RTCLive) {
+			s.mu.Lock()
+			if s.w.stop != nil {
+				l.CaptureAgeMs = int(b.clock().Sub(s.w.frameAt) / time.Millisecond)
+				l.CaptureRestarts = s.w.restarts
+			}
+			s.mu.Unlock()
+			b.send(map[string]any{"t": "stats", "id": id, "live": l})
+		},
 		Refresh: func() {
 			s.mu.Lock()
 			cp := s.cap
@@ -385,6 +429,9 @@ func (b *slBridge) create(c slCreate) {
 func (s *slBridgeSess) video(f herdr.Z4NativeFrame) {
 	s.mu.Lock()
 	rtc := s.rtc
+	if s.clock != nil {
+		s.w.noteFrame(s.clock())
+	}
 	var old herdr.Z4NativeFrame
 	if rtc == nil && !s.closed {
 		f.Retain()
@@ -427,6 +474,9 @@ func (s *slBridgeSess) close() {
 	s.closed = true
 	rtc, cp, enc, early := s.rtc, s.cap, s.enc, s.early
 	s.rtc, s.cap, s.early = nil, nil, nil
+	if s.w.stop != nil {
+		close(s.w.stop)
+	}
 	s.mu.Unlock()
 	if early != nil {
 		early.Release()

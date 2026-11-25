@@ -1032,6 +1032,7 @@ struct ScreenStage: View {
                 // half the overflow above the top with no way to drag it down.
                 .frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
                 .clipped()
+                .overlay(alignment: .top) { ScreenFrozenBadge(frozen: live.frozen != nil).padding(.top, 10) }
                 .background(Color.black)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Computer screen")
@@ -1202,6 +1203,34 @@ struct ScreenStage: View {
                 .opacity(drawn ? 1 : 0)
             }
         }
+    }
+}
+
+// MARK: - Frozen picture
+
+/// Says the picture stopped while the computer is still sending, so a frozen
+/// picture never passes for a still screen (ScreenFreezeWatch). It goes away
+/// once the picture moves again; one that lasts is rebuilt by the model.
+struct ScreenFrozenBadge: View {
+    let frozen: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Group {
+            if frozen {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini).tint(.white)
+                    Text("Picture stalled").font(.caption.weight(.medium)).foregroundStyle(.white)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(.black.opacity(0.62), in: Capsule())
+                .accessibilityIdentifier("screen.frozen")
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.94, anchor: .top)))
+            }
+        }
+        .animation(.timingCurve(0.23, 1, 0.32, 1, duration: frozen ? 0.2 : 0.15), value: frozen)
+        .allowsHitTesting(false)
     }
 }
 

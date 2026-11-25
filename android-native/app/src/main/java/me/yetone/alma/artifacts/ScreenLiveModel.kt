@@ -338,7 +338,19 @@ class ScreenLiveModel(private val app: AppModel) {
     private var windowsPending = false
     private var decoding = false
     private var pendingFrame: ByteArray? = null
+    private var pendingSeq: Int? = null
     private var scrollRemainder = Offset.Zero
+    /** The picture stands still while the computer is still sending
+     *  (ScreenFreezeWatch): shown on the picture, and rebuilt if it lasts. */
+    var frozen: ScreenFreezeWatch.State? by mutableStateOf(null)
+        private set
+    private val freeze = ScreenFreezeWatch()
+    private var freezeLoop: Job? = null
+    private var videoCounter: ScreenVideoCounter? = null
+    private var videoCounted = 0
+    private var rebuiltAt: Long? = null
+    private var reportedAt = 0L
+    private var reportedPictures = 0
     private var lastFrameAt: Instant? = null
 
     /** The status line's word on the picture: the display's size, and once
@@ -546,6 +558,8 @@ class ScreenLiveModel(private val app: AppModel) {
                     connected = true
                     lastError = null
                     attempt = 0
+                    freeze.reset(android.os.SystemClock.elapsedRealtime())
+                    watchFreezes()
                     for (m in s.messages) {
                         val text = (m as? SocketMessage.Text)?.text ?: continue
                         val json = JsonValue.parse(text) ?: continue
@@ -575,16 +589,22 @@ class ScreenLiveModel(private val app: AppModel) {
 
     /** `/ws/screen`, with the display and window the phone picked. */
     private fun socketPath(): String {
+        // ack=1: each JPEG drawn is acked, so the computer sends only the
+        // newest frames (screen-frame-flow.ts), and says it is alive (pulse).
         val query = listOfNotNull(
+            "ack=1",
             chosenDisplayId?.let { "display=$it" },
             chosenWindowId?.let { "window=$it" },
         )
-        return if (query.isEmpty()) "/ws/screen" else "/ws/screen?" + query.joinToString("&")
+        return "/ws/screen?" + query.joinToString("&")
     }
 
     private fun disconnect() {
         socketLoop?.cancel()
         socketLoop = null
+        freezeLoop?.cancel()
+        freezeLoop = null
+        frozen = null
         stopRTC("closed")
         rtcAttempts = 0
         socket?.let { s -> app.scope.launch { try { s.close() } catch (_: Throwable) {} } }
@@ -674,7 +694,7 @@ class ScreenLiveModel(private val app: AppModel) {
                 // and a later timeout earns its own automatic retry.
                 timeoutRetried = false
                 if (lastError != null) lastError = null
-                enqueue(data)
+                enqueue(data, json["seq"]?.double?.toInt())
             }
             "viewport" -> {
                 val w = json["width"]?.double
@@ -690,7 +710,20 @@ class ScreenLiveModel(private val app: AppModel) {
             "rtc" -> {
                 val state = json["state"]?.string ?: ""
                 if (state == "failed" || state == "closed" || state == "unavailable") stopRTC(state)
+                if (json["retry"]?.bool == true) {
+                    // The computer dropped a video that stopped (its watchdog):
+                    // the stills carry the picture while a new one starts.
+                    Log.view.info("[ScreenLive] the computer dropped a stopped video; starting a new one")
+                    rtcAttempts = 0
+                    scheduleRTCRetry()
+                }
             }
+            "pulse" -> freeze.pulse(
+                json["mode"]?.string ?: "jpeg",
+                json["seq"]?.double?.toInt() ?: 0,
+                json["frames"]?.double?.toInt(),
+                android.os.SystemClock.elapsedRealtime(),
+            )
             "rtc_stats" -> {
                 if (rtc == null) return
                 link = ScreenLinkStats.from(json)
@@ -793,7 +826,10 @@ class ScreenLiveModel(private val app: AppModel) {
                         scheduleRTCRetry()
                     }
                 }
-                is BrowserRTC.Event.Track -> videoTrack = event.track
+                is BrowserRTC.Event.Track -> {
+                    videoTrack = event.track
+                    countVideo(event.track)
+                }
                 is BrowserRTC.Event.InputChannelOpen -> {}
             }
         }
@@ -823,7 +859,7 @@ class ScreenLiveModel(private val app: AppModel) {
     private fun scheduleRTCRetry() {
         if (rtcRetry != null || rtcAttempts >= 3) return
         rtcRetry = app.scope.launch {
-            delay((6.0 * rtcAttempts * 1000).toLong())
+            delay(maxOf(1000L, (6.0 * rtcAttempts * 1000).toLong()))
             if (!isActive) return@launch
             rtcRetry = null
             if (bound) requestRTC()
@@ -836,6 +872,8 @@ class ScreenLiveModel(private val app: AppModel) {
         videoWatchdog?.cancel()
         videoWatchdog = null
         val had = rtc != null
+        videoCounter?.let { c -> runCatching { videoTrack?.removeSink(c) } }
+        videoCounter = null
         rtc?.close()
         rtc = null
         videoTrack = null
@@ -846,10 +884,104 @@ class ScreenLiveModel(private val app: AppModel) {
         if (had) sendOnSocket(JsonValue.of("type" to "rtc_stop"))
     }
 
+    // MARK: - Freezes
+
+    /** Counts the video's frames as they arrive (off the main thread). */
+    private fun countVideo(track: VideoTrack) {
+        videoCounter?.let { c -> runCatching { videoTrack?.removeSink(c) } }
+        val counter = ScreenVideoCounter()
+        runCatching { track.addSink(counter) }
+        videoCounter = counter
+        videoCounted = 0
+    }
+
+    /** Looks at the picture twice a second while the socket is up. */
+    private fun watchFreezes() {
+        freezeLoop?.cancel()
+        freezeLoop = app.scope.launch {
+            while (isActive) {
+                delay(500)
+                checkFreeze(android.os.SystemClock.elapsedRealtime())
+            }
+        }
+    }
+
+    private fun checkFreeze(now: Long) {
+        videoCounter?.let { c ->
+            val n = c.count
+            if (n != videoCounted) {
+                videoCounted = n
+                freeze.drew(null, now)
+            }
+        }
+        val was = frozen
+        val state = if (connected && bound && !DevFlags.screenFakeFrame) freeze.check(now) else null
+        if (state != was) {
+            frozen = state
+            if (state != null) {
+                Log.view.info("[ScreenLive] picture frozen (${state.cause.text}, ${if (rtcActive) "video" else "stills"})")
+            } else if (was != null) {
+                Log.view.info("[ScreenLive] picture moving again after ${String.format(Locale.US, "%.1f", (now - was.since) / 1000.0)}s (${was.cause.text})")
+            }
+        }
+        val since = rebuiltAt
+        if (state != null && freeze.frozenFor(now) >= ScreenFreezeWatch.REBUILD_AFTER && (since == null || now - since >= 10_000)) {
+            rebuiltAt = now
+            rebuild(state, now)
+        }
+        if (now - reportedAt >= 5_000) reportViewer(now)
+    }
+
+    /** A freeze that lasted: rebuild what carries the picture. */
+    private fun rebuild(state: ScreenFreezeWatch.State, now: Long) {
+        val secs = String.format(Locale.US, "%.1f", (now - state.since) / 1000.0)
+        if (state.cause == ScreenFreezeWatch.Cause.VideoLost && rtc != null) {
+            Log.view.info("[ScreenLive] picture frozen ${secs}s with the video sending; starting a new video")
+            stopRTC("failed")
+            rtcAttempts = 0
+            scheduleRTCRetry()
+            return
+        }
+        // The socket itself is stuck (no pulse, or stills sent and never
+        // here): a new one. The last picture stays up meanwhile.
+        Log.view.info("[ScreenLive] picture frozen ${secs}s (${state.cause.text}); reconnecting")
+        socketLoop?.cancel()
+        socketLoop = null
+        freezeLoop?.cancel()
+        freezeLoop = null
+        socket?.let { s -> app.scope.launch { try { s.close() } catch (_: Throwable) {} } }
+        socket = null
+        connected = false
+        bound = false
+        stopRTC("closed")
+        rtcAttempts = 0
+        if (holders > 0) connect()
+    }
+
+    /** What the phone drew, for the computer's log and diagnostics. */
+    private fun reportViewer(now: Long) {
+        val span = now - reportedAt
+        val drawn = freeze.pictures - reportedPictures
+        reportedAt = now
+        reportedPictures = freeze.pictures
+        if (!connected || socket == null || span >= 60_000) return
+        val f = frozen
+        sendOnSocket(JsonValue.of(
+            "type" to "viewer_stats",
+            "mode" to (if (rtcActive) "video" else "jpeg"),
+            "fps" to Math.round(drawn * 10_000.0 / span) / 10.0,
+            "frames" to freeze.pictures,
+            "freezes" to freeze.freezes,
+            "worstFreezeMs" to maxOf(freeze.worstFreeze, freeze.frozenFor(now)),
+            "frozenMs" to f?.let { now - it.since },
+        ))
+    }
+
     // MARK: - Frames
 
-    private fun enqueue(data: ByteArray) {
+    private fun enqueue(data: ByteArray, seq: Int? = null) {
         pendingFrame = data
+        pendingSeq = seq
         if (decoding) return
         decoding = true
         app.scope.launch { drainFrames() }
@@ -859,6 +991,7 @@ class ScreenLiveModel(private val app: AppModel) {
         while (true) {
             val data = pendingFrame ?: break
             pendingFrame = null
+            val seq = pendingSeq
             val image = withContext(Dispatchers.Default) {
                 try { BitmapFactory.decodeByteArray(data, 0, data.size)?.also { it.prepareToDraw() } } catch (_: Throwable) { null }
             }
@@ -866,6 +999,12 @@ class ScreenLiveModel(private val app: AppModel) {
                 frame = image.asImageBitmap()
                 lastFrameAt = Instant.now()
                 if (displaySize == Size.Zero) displaySize = Size(image.width.toFloat(), image.height.toFloat())
+                if (seq != null) {
+                    // Drawn: the computer may send the next one.
+                    sendOnSocket(JsonValue.of("type" to "frame_ack", "seq" to seq))
+                    // Only the stills carry the picture while no video shows.
+                    if (!rtcActive) freeze.drew(seq, android.os.SystemClock.elapsedRealtime())
+                }
             }
         }
         decoding = false

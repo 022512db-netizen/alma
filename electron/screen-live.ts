@@ -18,6 +18,8 @@
  *   3. JPEG frames on this socket (before the peer connection is up, or when
  *      it fails) — same screenshots, so the phone is never blank.
  *
+ * Diagnostics: GET /api/screen-live/diag prints every number at once.
+ *
  * Wire (JSON text frames):
  *   mac -> phone : {type:'status', bound, displayId, width, height, scale, mode, locked?, error?, displays?}
  *                  locked: the Mac sits behind its lock screen (the picture is the lock screen;
@@ -30,15 +32,23 @@
  *                  windowClosed: true — the requested window is gone; this is the whole display again
  *                  {type:'windows', windows:[{id, pid, app, bundleId?, title, width, height, displayId,
  *                  focused?, icon?, thumb?, thumbWidth?, thumbHeight?}], error?}   // reply to {type:'windows'}
- *                  {type:'frame', data, width, height, seq}
+ *                  {type:'frame', data, width, height, seq}   // with ack=1 the viewer answers
+ *                  {type:'frame_ack', seq} once it has drawn it; only the newest frames go out while
+ *                  older ones are on their way (screen-frame-flow.ts)
+ *                  {type:'pulse', mode, seq, frames?, captureAgeMs?}   // every second: the Mac is alive;
+ *                  seq: JPEG frames sent; frames: video frames sent (mode 'video'). A viewer whose
+ *                  picture stands still while these climb, or that hears no pulse, is frozen
  *                  {type:'viewport', width, height}   // pixel size of the JPEG frames
  *                  {type:'error', message}
+ *                  {type:'rtc', state:'failed', retry:true}   // the Mac dropped a video that stopped: start again
  *                  {type:'rtc_offer', sdp, iceServers, motion?}   // motion: open the negotiated
  *                  'motion' data channel (id 100, unordered, no retransmits) and send the pointer's
  *                  moves there; every input message may carry seq (rising), and a move older than
  *                  the newest seq taken is dropped | {type:'rtc_ice', candidate} | {type:'rtc', state}
  *                  {type:'unlock_result', ok, outcome:'unlocked'|'not_locked'|'still_locked'|'error', error?}
- *                  {type:'rtc_stats', width, height, fps, kbps, targetKbps, qp, rttMs, codec, profile, encoder, path, limit}
+ *                  {type:'rtc_stats', width, height, fps, kbps, targetKbps, qp, rttMs, codec, profile, encoder, path, limit,
+ *                  frames, captureAgeMs?, captureRestarts?}   // the native bridge's capture watchdog
+ *                  (desktop-native sl_rtcwatch.go): how old the capture's last picture is, its restarts
  *                  {type:'scroll_info', value?, visible?}   // the scrollbar under the pointer, mouse mode (screen-scroll.ts)
  *   phone -> mac : {type:'pointer', action:'move'|'down'|'up'|'click'|'double'|'right'|'middle', x, y, button?}
  *                  {type:'scroll', x, y, dx, dy}       // dx/dy in Mac points, natural direction
@@ -46,6 +56,9 @@
  *                  {type:'text', text} | {type:'key', key}
  *                  {type:'unlock', password} | {type:'lock'}
  *                  {type:'windows'}                   // the window picker's list (icons + snapshots)
+ *                  {type:'frame_ack', seq}            // with ack=1: frame seq is drawn
+ *                  {type:'viewer_stats', mode, fps, frames, freezes, worstFreezeMs, frozenMs?}   // every few
+ *                  seconds: what the viewer drew; freezes counts stills of 2 s and more (GET /api/screen-live/diag)
  *                  {type:'rtc_start', relayOnly?, audio?, view?, quality?, codecs?} | {type:'rtc_answer', sdp} | {type:'rtc_ice', candidate} | {type:'rtc_stop'}
  *                  {type:'rtc_quality', view?, quality?, background?}   // while the video streams
  *                  view: {w, h} — device pixels the picture is shown in (zoom included): the
@@ -66,6 +79,7 @@ import { msSinceLastComputerUseAction } from './pip/computerUseActivityClock';
 import { openLinuxScreen, type LinuxScreen, type ScreenDisplay, type ScreenWindowListing } from './screen-linux';
 import { openWindowsScreen } from './screen-windows';
 import { screenCursorPlan } from './screen-cursor';
+import { FrameFlow, LoopLagMonitor, type FlowSnapshot } from './screen-frame-flow';
 import { foldScroll, parseScrollInfo, ScrollInfoWatch, type PendingScroll } from './screen-scroll';
 import { readScreenLockSetting } from './screenLockSetting';
 import { clipboardIsTransient, readClipboardText, writeClipboardText } from './system-clipboard';
@@ -80,6 +94,8 @@ export interface ScreenLiveOptions {
     displayId?: number;
     /** CGWindowID to show alone instead of the whole display (macOS). */
     windowId?: number;
+    /** The viewer acks each frame it draws (`?ack=1`, screen-frame-flow.ts). */
+    ack?: boolean;
 }
 
 const FALLBACK_ICE_SERVERS: RtcIceServer[] = [{ urls: 'stun:stun.cloudflare.com:3478' }];
@@ -99,13 +115,22 @@ const JPEG_RTC_QUALITY = 0.8;
 // The agent's AX traversals share the helper; right after one of its actions
 // the capture steps aside (see pipFrameSources for the same rule).
 const YIELD_TO_ACTION_MS = 400;
-const MAX_BUFFERED_BYTES = 1_500_000;
 // The window picker's snapshots: enough to recognise a window on a phone card.
 const WINDOW_THUMB_WIDTH = 400;
 // While Chromium streams one window itself, a tiny capture now and then
 // still notices it moving, resizing or closing.
 const WINDOW_PROBE_WIDTH = 32;
 const ERROR_THROTTLE_MS = 2_000;
+/** The viewer hears the Mac is alive this often ({type:'pulse'}). */
+const PULSE_MS = 1_000;
+/**
+ * The native bridge sends its stats every 2 s while its video is connected;
+ * none for this long means the bridge's session is wedged: drop it and let
+ * the viewer start a new one (the JPEG carries the picture meanwhile).
+ */
+const RTC_STATS_STALE_MS = 8_000;
+/** A summary line in the log this often while a viewer watches. */
+const SUMMARY_LOG_MS = 30_000;
 /** Log the phone's input instead of posting it (testing against a live desktop). */
 const INPUT_DRY_RUN = process.env.ALMA_SCREEN_INPUT_DRY_RUN === '1';
 /** How often the keyboard focus is looked at between the phone's own clicks. */
@@ -226,6 +251,48 @@ const watchCursorShape = (who: symbol, deliver: ((msg: CursorShapeMsg) => void) 
     }
 };
 let liveSockets = 0;
+
+// ---- diagnostics (GET /api/screen-live/diag) ----
+const diagSessions = new Map<number, () => Record<string, unknown>>();
+let diagNextId = 0;
+const diagEvents: { at: string; session?: number; event: string }[] = [];
+const noteDiag = (event: string, session?: number) => {
+    diagEvents.push({ at: new Date().toISOString(), ...(session !== undefined ? { session } : {}), event });
+    if (diagEvents.length > 100) diagEvents.shift();
+};
+// The main thread's stalls while a phone watches: every input, ack and
+// frame waits behind them.
+const loopLag = new LoopLagMonitor(st => {
+    if (st.ms < 1_000) return;
+    console.warn(`[screen-live] main thread stalled ${st.ms}ms`);
+    noteDiag(`main thread stalled ${st.ms}ms`);
+});
+
+/** Every number of the Screen tab at once: GET /api/screen-live/diag. */
+export async function screenLiveDiagnostics(): Promise<Record<string, unknown>> {
+    let helperPing: Record<string, unknown> = { available: computerUseManager.isAvailable() };
+    if (process.platform === 'darwin' && computerUseManager.isAvailable()) {
+        const started = Date.now();
+        try {
+            const pong = await Promise.race([
+                computerUseManager.ping(),
+                new Promise<never>((_, reject) => setTimeout(() => reject(new Error('no answer in 3s')), 3_000).unref?.()),
+            ]);
+            helperPing = { available: true, ok: true, ms: Date.now() - started, version: pong.version, uptimeS: pong.uptime_s };
+        } catch (e) {
+            helperPing = { available: true, ok: false, ms: Date.now() - started, error: e instanceof Error ? e.message : String(e) };
+        }
+    }
+    const used = process.memoryUsage();
+    return {
+        at: new Date().toISOString(),
+        sessions: [...diagSessions.values()].map(f => f()),
+        helper: helperPing,
+        mainThread: loopLag.snapshot(),
+        rss: used.rss,
+        events: diagEvents.slice(-40),
+    };
+}
 
 /** A screen socket opened: a pending re-lock now belongs to it. */
 function claimPendingRelock(): boolean {
@@ -357,6 +424,20 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     let pumpBusy = false;
     let captureFailures = 0;
     let lastErrorAt = 0;
+    // The JPEG's flow: only the newest frames, as fast as the viewer draws them.
+    const flow = new FrameFlow(Date.now, options.ack === true);
+    const diagId = ++diagNextId;
+    const openedAt = Date.now();
+    // The bridge's last stats, and when they came (the video's own watchdog).
+    let lastLive: (Record<string, unknown> & { frames?: number; captureAgeMs?: number; captureRestarts?: number }) | null = null;
+    let lastLiveAt = 0;
+    let rtcConnectedAt = 0;
+    let rtcRebuilds = 0;
+    // What the viewer last said it drew (viewer_stats).
+    let viewer: Record<string, unknown> | null = null;
+    let viewerFreezes = 0;
+    let pulseTimer: NodeJS.Timeout | null = null;
+    let summaryAt = Date.now();
     let inputQueue: Promise<void> = Promise.resolve();
     let clipTimer: NodeJS.Timeout | null = null;
     let clipReading = false;
@@ -519,8 +600,12 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         if (closed) return;
         announceViewport(frame);
         if (rtcConnected) return;
-        if (ws.bufferedAmount > MAX_BUFFERED_BYTES) return;
+        if (!flow.canSend(ws.bufferedAmount)) {
+            flow.noteSkipped();
+            return;
+        }
         seq += 1;
+        flow.noteSent(seq, frame.data.length);
         send({ type: 'frame', data: frame.data, width: frame.width, height: frame.height, seq });
     };
 
@@ -590,15 +675,19 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             schedule(80);
             return;
         }
-        if (!rtcConnected && ws.bufferedAmount > MAX_BUFFERED_BYTES) {
+        if (!rtcConnected && !flow.canSend(ws.bufferedAmount)) {
+            // The frames on their way are not drawn yet: capture once they
+            // are, so what goes next is the screen as it is then.
             schedule(40);
             return;
         }
         pumpBusy = true;
         const startedAt = Date.now();
         try {
-            const maxWidth = rtcConnected ? JPEG_RTC_MAX_WIDTH : JPEG_MAX_WIDTH;
-            const quality = rtcConnected ? JPEG_RTC_QUALITY : JPEG_QUALITY;
+            // A slow link takes smaller pictures (screen-frame-flow.ts).
+            const tier = flow.tier();
+            const maxWidth = rtcConnected ? JPEG_RTC_MAX_WIDTH : Math.min(JPEG_MAX_WIDTH, tier.maxWidth);
+            const quality = rtcConnected ? JPEG_RTC_QUALITY : Math.min(JPEG_QUALITY, tier.quality);
             let frame: IabFrame;
             if (windowId !== undefined && !locked && !ownScreen) {
                 const r = await computerUseManager.shotWindow({ out: tmpPath, window_id: windowId, max_width: maxWidth, quality }, { signal: session.signal });
@@ -655,6 +744,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 const err = captureErrorFor(e);
                 // The phone shows the error; the desktop log should say it too.
                 console.warn('[screen-live] capture failed:', e instanceof Error ? e.message : e);
+                noteDiag(`capture failed: ${e instanceof Error ? e.message : String(e)}`, diagId);
                 sendError(err.message, true, err);
             }
             pumpBusy = false;
@@ -931,7 +1021,41 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         }
     };
 
+    /** What the viewer says about its own picture (its seq is a frame's, not an input's). */
+    const handleViewer = (msg: Record<string, unknown>) => {
+        switch (msg.type) {
+            case 'frame_ack': {
+                const freeze = flow.ack(num(msg.seq));
+                if (freeze) {
+                    console.warn(`[screen-live] picture froze ${freeze.gapMs}ms (${mode()})`);
+                    noteDiag(`picture froze ${freeze.gapMs}ms (${mode()})`, diagId);
+                }
+                break;
+            }
+            case 'viewer_stats': {
+                // The viewer's own numbers, as it gave them (plain values only).
+                viewer = { at: Date.now() };
+                for (const [k, v] of Object.entries(msg).slice(0, 24)) {
+                    if (k !== 'type' && (typeof v === 'number' || typeof v === 'boolean' || (typeof v === 'string' && v.length <= 64))) viewer[k] = v;
+                }
+                const freezes = num(msg.freezes);
+                if (freezes > viewerFreezes) {
+                    console.warn(
+                        `[screen-live] viewer: picture froze (${freezes} so far, +${freezes - viewerFreezes}), worst ${num(msg.worstFreezeMs)}ms, ${num(msg.fps)} fps (${String(msg.mode ?? mode())})`
+                    );
+                    noteDiag(`viewer froze (${freezes} so far, worst ${num(msg.worstFreezeMs)}ms)`, diagId);
+                }
+                viewerFreezes = freezes;
+                break;
+            }
+        }
+    };
+
     const handleInput = (msg: Record<string, unknown>) => {
+        if (msg.type === 'frame_ack' || msg.type === 'viewer_stats') {
+            handleViewer(msg);
+            return;
+        }
         if (typeof msg.seq === 'number' && Number.isFinite(msg.seq)) {
             const stale = msg.seq <= lastSeq;
             if (stale && msg.type === 'pointer' && msg.action === 'move') return;
@@ -1061,7 +1185,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             ...(resized ? { sourceWidth: src.w, sourceHeight: src.h } : {}),
         });
     };
-    const stopRtc = (state: string) => {
+    const stopRtc = (state: string, extra: Record<string, unknown> = {}) => {
         const wasConnected = rtcConnected;
         const session = rtc;
         rtc = null;
@@ -1075,11 +1199,15 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         } catch {
             // already gone
         }
-        if (session) send({ type: 'rtc', state });
+        if (session) send({ type: 'rtc', state, ...extra });
+        lastLive = null;
+        lastLiveAt = 0;
         // The screenshots carry the picture again.
         applyCursorPlan();
         if (wasConnected) {
             sendStatus();
+            // The gap until the first JPEG is drawn is not this flow's freeze.
+            flow.pause();
             if (latestFrame) sendFrame(latestFrame);
             // The pump idled while Chromium streamed; bring it back now.
             if (pumpTimer) {
@@ -1162,7 +1290,10 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                         console.log(`[screen-live] video source: ${kind}${audio ? (withSound ? ', with sound' : ', no sound') : ''}`);
                     },
                     onStats: stats => {
-                        if (rtc !== session || !rtcConnected) return;
+                        if (rtc !== session) return;
+                        lastLive = { ...stats };
+                        lastLiveAt = Date.now();
+                        if (!rtcConnected) return;
                         send({ type: 'rtc_stats', ...stats });
                     },
                     onState: state => {
@@ -1170,6 +1301,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                         console.log(`[screen-live] rtc ${state}`);
                         if (state === 'connected') {
                             rtcConnected = true;
+                            rtcConnectedAt = Date.now();
+                            flow.pause();
                             applyCursorPlan();
                             send({ type: 'rtc', state });
                             sendStatus();
@@ -1292,6 +1425,76 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     watchLock();
     watchFocus();
 
+    // ---- heartbeat, the video's watchdog, diagnostics ----
+    const summary = () => {
+        const f = flow.snapshot();
+        const l = lastLive;
+        return (
+            `[screen-live] ${mode()}: jpeg ${f.sent} sent/${f.acked} drawn/${f.skipped} skipped, ${f.maxWidth}px, ` +
+            `delivery ${f.deliveryMs}ms, worst gap ${f.worstGapMs}ms` +
+            (l ? `; video ${l.fps} fps ${l.kbps} kbps rtt ${l.rttMs}ms qp ${l.qp}, capture ${l.captureAgeMs ?? 0}ms old, ${l.captureRestarts ?? 0} restarts` : '') +
+            (captureFailures ? `; ${captureFailures} capture failures` : '') +
+            (viewer ? `; viewer ${num(viewer.fps)} fps, ${viewerFreezes} freezes` : '')
+        );
+    };
+    const pulse = () => {
+        if (closed) return;
+        const now = Date.now();
+        const live = rtcConnected && rtcNative ? lastLive : null;
+        send({
+            type: 'pulse',
+            mode: mode(),
+            seq,
+            ...(live && typeof live.frames === 'number' ? { frames: live.frames } : {}),
+            ...(live && typeof live.captureAgeMs === 'number' ? { captureAgeMs: live.captureAgeMs } : {}),
+        });
+        // The native bridge's video went quiet under a connected peer: its
+        // stats stopped, so its session is wedged. Drop it; the viewer
+        // starts a new one, and the JPEG carries the picture meanwhile.
+        if (rtc && rtcConnected && rtcNative) {
+            const since = now - Math.max(lastLiveAt, rtcConnectedAt);
+            if (since > RTC_STATS_STALE_MS) {
+                rtcRebuilds += 1;
+                console.warn(`[screen-live] watchdog: the video's stats stopped ${since}ms ago: dropping it for a new one (#${rtcRebuilds})`);
+                noteDiag(`watchdog: video stats stopped ${since}ms ago, rebuilding (#${rtcRebuilds})`, diagId);
+                stopRtc('failed', { retry: true });
+            }
+        }
+        if (now - summaryAt >= SUMMARY_LOG_MS) {
+            summaryAt = now;
+            console.log(summary());
+        }
+    };
+    pulseTimer = setInterval(pulse, PULSE_MS);
+    loopLag.retain();
+    diagSessions.set(diagId, () => {
+        const f: FlowSnapshot = flow.snapshot();
+        return {
+            id: diagId,
+            openedSecondsAgo: Math.round((Date.now() - openedAt) / 1000),
+            mode: mode(),
+            ack: options.ack === true,
+            display: displayId,
+            window: windowMode() ? windowInfo : undefined,
+            locked,
+            helper,
+            captureFailures,
+            bufferedAmount: ws.bufferedAmount,
+            jpeg: { seq, ...f },
+            video: rtc
+                ? {
+                      connected: rtcConnected,
+                      native: rtcNative,
+                      statsAgeMs: lastLiveAt ? Date.now() - lastLiveAt : -1,
+                      stats: lastLive,
+                      rebuilds: rtcRebuilds,
+                  }
+                : { rebuilds: rtcRebuilds },
+            viewer,
+            summary: summary(),
+        };
+    });
+
     ws.on('message', raw => {
         let msg: Record<string, unknown>;
         try {
@@ -1306,6 +1509,13 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     ws.on('close', () => {
         closed = true;
         session.abort();
+        if (pulseTimer) {
+            clearInterval(pulseTimer);
+            pulseTimer = null;
+        }
+        console.log(summary());
+        diagSessions.delete(diagId);
+        loopLag.release();
         scrollWatch.stop();
         if (pumpTimer) {
             clearTimeout(pumpTimer);

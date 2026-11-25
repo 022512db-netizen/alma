@@ -235,6 +235,7 @@ final class ScreenLiveModel: Identifiable {
     @ObservationIgnored private var windowsPending = false
     @ObservationIgnored private var decoding = false
     @ObservationIgnored private var pendingFrame: Data?
+    @ObservationIgnored private var pendingSeq: Int?
     @ObservationIgnored private var scrollRemainder = CGVector(dx: 0, dy: 0)
     @ObservationIgnored private var lastFrameAt: Date?
     /// The device pixels the picture is shown in, zoom included: the Mac
@@ -242,6 +243,16 @@ final class ScreenLiveModel: Identifiable {
     @ObservationIgnored private var viewPixels: CGSize?
     @ObservationIgnored private var viewReport: Task<Void, Never>?
     @ObservationIgnored private var lifeObservers: [NSObjectProtocol] = []
+    /// The picture stands still while the computer is still sending
+    /// (ScreenFreezeWatch): shown on the picture, and rebuilt if it lasts.
+    private(set) var frozen: ScreenFreezeWatch.State?
+    @ObservationIgnored private var freeze = ScreenFreezeWatch()
+    @ObservationIgnored private var freezeLoop: Task<Void, Never>?
+    @ObservationIgnored private var videoCounter: ScreenVideoCounter?
+    @ObservationIgnored private var videoCounted = 0
+    @ObservationIgnored private var rebuiltAt: Date?
+    @ObservationIgnored private var reportedAt = Date.distantPast
+    @ObservationIgnored private var reportedPictures = 0
 
     // Mouse mode: the phone is a trackpad driving a pointer drawn over the
     // picture, for a desktop too small to hit with a fingertip.
@@ -647,10 +658,12 @@ final class ScreenLiveModel: Identifiable {
     }
 
     private var socketPath: String {
-        var query: [String] = []
+        // ack=1: each JPEG drawn is acked, so the computer sends only the
+        // newest frames (screen-frame-flow.ts), and says it is alive (pulse).
+        var query: [String] = ["ack=1"]
         if let id = chosenDisplayId { query.append("display=\(id)") }
         if let id = windowTarget { query.append("window=\(id)") }
-        return query.isEmpty ? "/ws/screen" : "/ws/screen?" + query.joined(separator: "&")
+        return "/ws/screen?" + query.joined(separator: "&")
     }
 
     private func connect() {
@@ -666,6 +679,8 @@ final class ScreenLiveModel: Identifiable {
                     connected = true
                     lastError = nil
                     attempt = 0
+                    freeze.reset(now: Date())
+                    watchFreezes()
                     for await m in s.messages {
                         guard case .text(let text) = m, let json = JSONValue.parse(text) else { continue }
                         handle(json)
@@ -692,6 +707,9 @@ final class ScreenLiveModel: Identifiable {
     private func disconnect() {
         socketLoop?.cancel()
         socketLoop = nil
+        freezeLoop?.cancel()
+        freezeLoop = nil
+        frozen = nil
         stopRTC(state: "closed")
         rtcAttempts = 0
         if let s = socket { Task { await s.close() } }
@@ -1015,7 +1033,7 @@ final class ScreenLiveModel: Identifiable {
         case "frame":
             guard let b64 = json["data"]?.string, let data = Data(base64Encoded: b64) else { return }
             if !bound { bound = true; requestRTC() }
-            enqueue(data)
+            enqueue(data, seq: json["seq"]?.double.map { Int($0) })
         case "viewport":
             if let w = json["width"]?.double, let h = json["height"]?.double, w > 0, h > 0 {
                 displaySize = CGSize(width: w, height: h)
@@ -1028,6 +1046,18 @@ final class ScreenLiveModel: Identifiable {
         case "rtc":
             let state = json["state"]?.string ?? ""
             if state == "failed" || state == "closed" || state == "unavailable" { stopRTC(state: state) }
+            if json["retry"]?.bool == true {
+                // The computer dropped a video that stopped (its watchdog):
+                // the stills carry the picture while a new one starts.
+                Log.view.info("screen video: the computer dropped a stopped video; starting a new one")
+                rtcAttempts = 0
+                scheduleRTCRetry()
+            }
+        case "pulse":
+            freeze.pulse(mode: json["mode"]?.string ?? "jpeg",
+                         seq: Int(json["seq"]?.double ?? 0),
+                         frames: json["frames"]?.double.map { Int($0) },
+                         now: Date())
         case "rtc_stats":
             guard rtc != nil else { return }
             link = ScreenLinkStats(json)
@@ -1190,6 +1220,7 @@ final class ScreenLiveModel: Identifiable {
                 }
             case .track(let track):
                 videoTrack = track
+                countVideo(track)
             case .audio(let track):
                 track.isEnabled = !soundMuted
                 audioTrack = track
@@ -1237,7 +1268,7 @@ final class ScreenLiveModel: Identifiable {
     private func scheduleRTCRetry() {
         guard rtcRetry == nil, rtcAttempts < 3 else { return }
         rtcRetry = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(6 * Double(self?.rtcAttempts ?? 1)))
+            try? await Task.sleep(for: .seconds(max(1, 6 * Double(self?.rtcAttempts ?? 1))))
             guard let self, !Task.isCancelled else { return }
             rtcRetry = nil
             if bound { requestRTC() }
@@ -1280,6 +1311,8 @@ final class ScreenLiveModel: Identifiable {
         rtcConnectWatchdog?.cancel()
         rtcConnectWatchdog = nil
         let had = rtc != nil
+        if let counter = videoCounter { videoTrack?.remove(counter) }
+        videoCounter = nil
         rtc?.close()
         rtc = nil
         videoTrack = nil
@@ -1290,10 +1323,105 @@ final class ScreenLiveModel: Identifiable {
         if had { sendOnSocket(["type": "rtc_stop"]) }
     }
 
+    // MARK: - Freezes
+
+    /// Counts the video's frames as they arrive (off the main thread).
+    private func countVideo(_ track: RTCVideoTrack) {
+        if let counter = videoCounter { videoTrack?.remove(counter) }
+        let counter = ScreenVideoCounter()
+        track.add(counter)
+        videoCounter = counter
+        videoCounted = 0
+    }
+
+    /// Looks at the picture twice a second while the socket is up.
+    private func watchFreezes() {
+        freezeLoop?.cancel()
+        freezeLoop = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+                guard let self, !Task.isCancelled else { return }
+                checkFreeze(now: Date())
+            }
+        }
+    }
+
+    private func checkFreeze(now: Date) {
+        if let counter = videoCounter {
+            let n = counter.count
+            if n != videoCounted {
+                videoCounted = n
+                freeze.drew(seq: nil, now: now)
+            }
+        }
+        let was = frozen
+        let state = (connected && bound && !DevFlags.screenFakeFrame) ? freeze.check(now: now) : nil
+        if state != was {
+            frozen = state
+            if let state {
+                Log.view.info("screen picture: frozen (\(state.cause.rawValue), \(rtcActive ? "video" : "stills"))")
+            } else if let was {
+                Log.view.info("screen picture: moving again after \(String(format: "%.1f", now.timeIntervalSince(was.since)))s (\(was.cause.rawValue))")
+            }
+        }
+        if let state, freeze.frozenFor(now: now) >= ScreenFreezeWatch.rebuildAfter,
+           rebuiltAt.map({ now.timeIntervalSince($0) >= 10 }) ?? true {
+            rebuiltAt = now
+            rebuild(state, now: now)
+        }
+        if now.timeIntervalSince(reportedAt) >= 5 { reportViewer(now: now) }
+    }
+
+    /// A freeze that lasted: rebuild what carries the picture.
+    private func rebuild(_ state: ScreenFreezeWatch.State, now: Date) {
+        let secs = String(format: "%.1f", now.timeIntervalSince(state.since))
+        if state.cause == .videoLost, rtc != nil {
+            Log.view.info("screen picture: frozen \(secs)s with the video sending; starting a new video")
+            stopRTC(state: "failed")
+            rtcAttempts = 0
+            scheduleRTCRetry()
+            return
+        }
+        // The socket itself is stuck (no pulse, or stills sent and never
+        // here): a new one. The last picture stays up meanwhile.
+        Log.view.info("screen picture: frozen \(secs)s (\(state.cause.rawValue)); reconnecting")
+        socketLoop?.cancel()
+        socketLoop = nil
+        freezeLoop?.cancel()
+        freezeLoop = nil
+        if let s = socket { Task { await s.close() } }
+        socket = nil
+        connected = false
+        bound = false
+        stopRTC(state: "closed")
+        rtcAttempts = 0
+        if holders > 0 { connect() }
+    }
+
+    /// What the phone drew, for the computer's log and diagnostics.
+    private func reportViewer(now: Date) {
+        let span = now.timeIntervalSince(reportedAt)
+        let drawn = freeze.pictures - reportedPictures
+        reportedAt = now
+        reportedPictures = freeze.pictures
+        guard connected, socket != nil, span < 60 else { return }
+        var msg: [String: JSONValue] = [
+            "type": "viewer_stats",
+            "mode": .string(rtcActive ? "video" : "jpeg"),
+            "fps": .number((Double(drawn) / span * 10).rounded() / 10),
+            "frames": .number(Double(freeze.pictures)),
+            "freezes": .number(Double(freeze.freezes)),
+            "worstFreezeMs": .number((max(freeze.worstFreeze, freeze.frozenFor(now: now)) * 1000).rounded()),
+        ]
+        if let frozen { msg["frozenMs"] = .number((now.timeIntervalSince(frozen.since) * 1000).rounded()) }
+        sendOnSocket(.object(msg))
+    }
+
     // MARK: - Frames
 
-    private func enqueue(_ data: Data) {
+    private func enqueue(_ data: Data, seq: Int? = nil) {
         pendingFrame = data
+        pendingSeq = seq
         guard !decoding else { return }
         decoding = true
         Task { await drainFrames() }
@@ -1302,6 +1430,7 @@ final class ScreenLiveModel: Identifiable {
     private func drainFrames() async {
         while let data = pendingFrame {
             pendingFrame = nil
+            let seq = pendingSeq
             let image = await Task.detached(priority: .userInitiated) { () -> UIImage? in
                 guard let img = UIImage(data: data) else { return nil }
                 return img.preparingForDisplay() ?? img
@@ -1310,6 +1439,12 @@ final class ScreenLiveModel: Identifiable {
                 frame = image
                 lastFrameAt = Date()
                 if displaySize == .zero { displaySize = image.size }
+                if let seq {
+                    // Drawn: the computer may send the next one.
+                    sendOnSocket(["type": "frame_ack", "seq": .number(Double(seq))])
+                    // Only the stills carry the picture while no video shows.
+                    if !rtcActive { freeze.drew(seq: seq, now: Date()) }
+                }
             }
         }
         decoding = false
