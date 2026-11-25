@@ -1423,6 +1423,19 @@ func (p *Painter) Stroke(r Rect, c Color, radius, width float32) {
 	p.fill(r, [4]float32{radius, radius, radius, radius}, Color{}, width, c)
 }
 
+// StrokeConicGradient paints the outline of a rounded rectangle, width
+// DIPs wide inside its edge, with a conic gradient around it, as a border
+// of BorderConicGradient: in a Draw or DrawOver callback that turns
+// g.Angle with Now and asks for AnimationFrame, an arc runs round the
+// edge in frames that paint the callback alone, rather than build the
+// view as Loop's do.
+func (p *Painter) StrokeConicGradient(r Rect, g ConicGradient, radius, width float32) {
+	op := scene.Op{Kind: scene.OpFill, Rect: p.snap(r), Radii: p.radii([4]float32{radius, radius, radius, radius}), Continuous: continuousCorners, Opacity: p.opacity,
+		Border: p.borders([4]float32{width, width, width, width}), BorderPaint: true, BorderColor: scene.Color{R: 255, G: 255, B: 255, A: 255}}
+	p.conic(&op, g)
+	p.add(op)
+}
+
 // StrokeDashed paints the outline of a rounded rectangle in dashes, as a
 // dashed border.
 func (p *Painter) StrokeDashed(r Rect, c Color, radius, width float32) {

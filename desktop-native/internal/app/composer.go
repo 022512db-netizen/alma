@@ -85,7 +85,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 	w3Composer(form)                   // w3_retro.go: the textarea is the retro field
 	z6rComposerDrag(form, p, dragOver) // z6: keep the drop tint (z6r_chrome.go)
 	// gl_composer_glow.go: an accent arc runs round the edge while the reply comes
-	glComposerEdge(c, form, p, streaming && !home && !dragOver)
+	glComposerEdge(c, form, p, 18.875, streaming && !home && !dragOver)
 	placeholder := i18n.T("chat.typing", "Type a message...")
 	if home {
 		placeholder = i18n.T("main.inputPlaceholder", "Type something. Anything.")
