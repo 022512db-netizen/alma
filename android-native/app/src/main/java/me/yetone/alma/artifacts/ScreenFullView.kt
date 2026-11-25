@@ -84,8 +84,10 @@ fun ScreenFullView(live: ScreenLiveModel, onClose: () -> Unit) {
 private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     var zoom by remember { mutableStateOf(PageZoom()) }
-    /** null = the default, shut (see `showsKeys`). */
-    var keysShown by remember { mutableStateOf<Boolean?>(null) }
+    /** The key bar as it was last left (shut until first opened), as on iOS. */
+    var keysRemembered by remember { mutableStateOf(me.yetone.alma.support.Defaults.bool("screen.keysShown")) }
+    /** Held half-open: chosen this visit only; null = the laptop's keys. */
+    var tabletopKeys by remember { mutableStateOf<Boolean?>(null) }
     /** Tap the status pill: codec, frame rate and path instead of just the rate. */
     var linkDetail by remember { mutableStateOf(false) }
     /** The sheet choosing the whole screen or one window. */
@@ -93,8 +95,8 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
     /** A foldable propped half open on a desk: the computer's screen on the
      *  upper half and the keys on the lower one, like a laptop. */
     val tabletop = me.yetone.alma.support.LocalFold.current?.takeIf { it.tabletop }
-    // Shut until asked for, as on iOS; held half-open the keys are the laptop's.
-    val showsKeys = keysShown ?: (tabletop != null)
+    // Flat: as last left. Held half-open the keys are the laptop's.
+    val showsKeys = if (tabletop != null) tabletopKeys ?: true else keysRemembered
     /** A tablet or a foldable: the window turns with the device and has
      *  room either way, so no rotate button. Not the width: a phone held
      *  sideways is 600dp wide and more, and lost the button that turns it
@@ -238,7 +240,8 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
                 enabled = live.bound,
             ) {
                 Haptics.selection()
-                keysShown = !showsKeys
+                if (tabletop != null) tabletopKeys = !showsKeys
+                else { keysRemembered = !showsKeys; me.yetone.alma.support.Defaults.set("screen.keysShown", keysRemembered) }
             }
         }
 

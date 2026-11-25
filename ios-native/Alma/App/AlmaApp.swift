@@ -11,6 +11,12 @@ struct AlmaApp: App {
     init() {
         // First: this launch is counted before anything else can hang it.
         _ = LaunchGuard.shared
+        #if DEBUG
+        // A screen test starts with the keys shut, whatever the last run left.
+        if ProcessInfo.processInfo.environment.keys.contains(where: { $0.hasPrefix("ALMA_DEV_SCREEN") }) {
+            UserDefaults.standard.removeObject(forKey: "screen.keysShown")
+        }
+        #endif
         let model = AppModel()
         _app = State(initialValue: model)
         // The delegate exists before any view does; push callbacks route here.
