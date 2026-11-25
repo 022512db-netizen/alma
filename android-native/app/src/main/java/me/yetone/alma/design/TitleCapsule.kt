@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -34,11 +35,14 @@ fun TitleCapsule(
     meta: @Composable RowScope.() -> Unit,
 ) {
     Column(
+        // As tall as the bar's 44dp circle buttons either side, so the
+        // three read as one row of glass.
         modifier.widthIn(max = maxWidth)
+            .heightIn(min = 44.dp)
             .floatingChrome(CircleShape)
-            .padding(horizontal = 14.dp, vertical = 5.dp),
+            .padding(horizontal = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(1.dp),
+        verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             T(title, IosFont.subheadline.semibold, Theme.Text.primary, Modifier.weight(1f, fill = false), maxLines = 1)

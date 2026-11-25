@@ -421,9 +421,6 @@ fun NavBar(
     background: Color? = null,
     /** The page colour content washes out to under the bar (iOS 26 scroll edge). */
     scrollEdge: Color? = null,
-    /** `.scrollEdgeEffectStyle(.hard, for: .top)` (chat, agent conversation):
-     *  a firm line at the bar's bottom instead of a fade. */
-    hardEdge: Boolean = false,
     /** A `ToolbarItem(placement: .principal)` title (chat, agent pane): off
      *  centre it sits in the middle of the room between the sides. A plain
      *  `navigationTitle` sits flush after the back button instead. */
@@ -438,7 +435,9 @@ fun NavBar(
         ) {
             NavBarLayout(
                 leading = { CompositionLocalProvider(LocalToolbarGlass provides true) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), content = leading) } },
-                title = { Box { title?.invoke() } },
+                // The title capsule is bar glass too, the same shade as
+                // the circles either side.
+                title = { Box { CompositionLocalProvider(LocalToolbarGlass provides true) { title?.invoke() } } },
                 trailing = { CompositionLocalProvider(LocalToolbarGlass provides true) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), content = trailing) } },
                 principal = principal,
             )
@@ -461,22 +460,6 @@ fun NavBar(
         }
         val spill = with(d) { NAV_EDGE_SPILL.toPx() }
         val h = barPx + spill
-        if (hardEdge) {
-            // iOS's hard edge, measured with a bubble scrolled under the
-            // chat's bar (light and dark): a cut 32pt under the buttons'
-            // centre (5 below a 54pt bar's bottom). Above it a bubble's fill
-            // is all but gone, (47,54,67) reads the page's (40,44,52) and
-            // the light teal shows ~3%; only blurred text strokes remain.
-            val cut = barPx + with(d) { 5.dp.toPx() }
-            val wash = if (LocalDark.current) 0.93f else 0.97f
-            Box(
-                Modifier.fillMaxWidth().height(with(d) { cut.toDp() })
-                    .navEdgeBlur(1f, cut, scrollEdge)
-                    .drawBehind { drawRect(scrollEdge.copy(alpha = wash)) },
-            )
-            bar(Modifier.fillMaxWidth())
-            return@Box
-        }
         fun at(dp: Float) = (barPx + with(d) { dp.dp.toPx() }) / h
         val blurEnd = at(-4f)
         Box(

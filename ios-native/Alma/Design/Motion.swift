@@ -256,17 +256,16 @@ extension View {
         }
     }
 
-    /// The conversation: a firm edge under the title so text never reads
-    /// through it, a soft one under the floating composer.
-    /// `floatingTop`: a soft edge at the top too (the personal conversation,
-    /// whose controls float over the rows the way Muse's do: the rows blur
-    /// out progressively under them, with no band).
+    /// The conversation: a soft edge at the top. The header is floating
+    /// glass (a title capsule and circle buttons), so the rows blur out
+    /// progressively under it, the way Amp's do, with no band behind it.
+    /// (A hard edge drew a full-width opaque strip behind the capsules.)
     /// `bottom: false`: no edge effect under the composer at all; rows run
     /// on under its glass, as in Messages.
     @ViewBuilder
-    func chatScrollEdges(floatingTop: Bool = false, bottom: Bool = true) -> some View {
+    func chatScrollEdges(bottom: Bool = true) -> some View {
         if #available(iOS 26, *) {
-            self.scrollEdgeEffectStyle(floatingTop ? .soft : .hard, for: .top)
+            self.scrollEdgeEffectStyle(.soft, for: .top)
                 .scrollEdgeEffectStyle(.soft, for: .bottom)
                 .scrollEdgeEffectHidden(!bottom, for: .bottom)
         } else {

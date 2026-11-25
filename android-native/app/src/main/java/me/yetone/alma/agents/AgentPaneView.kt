@@ -262,7 +262,6 @@ fun AgentPaneView(paneID: String) {
                 },
                 leading = back,
                 scrollEdge = Theme.Surface.background,
-                hardEdge = current != AgentPaneMode.Screen,
                 trailing = {
                     if (current == AgentPaneMode.Screen) AgentScreenWidthMenu(feed)
                     NavButtonGroup {

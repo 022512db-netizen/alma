@@ -37,12 +37,20 @@ struct TitleCapsule<Meta: View>: View {
         }
         .foregroundStyle(Theme.Text.primary)
         .padding(.horizontal, Self.inset)
-        .padding(.vertical, 5)
+        // As tall as the bar's circle buttons either side, so the three
+        // read as one row of glass.
+        .frame(minHeight: Self.height)
         .floatingChrome(Capsule(), interactive: false)
         .contentShape(Capsule())
+        // Held for its menu, the capsule lifts as a capsule. The default
+        // preview is the view's rectangle with small corners, which cut
+        // the glass's rounded top and bottom off.
+        .contentShape(.contextMenuPreview, Capsule())
     }
 
     static var inset: CGFloat { 14 }
+    /// The bar's glass circle buttons (iOS 26 toolbar items).
+    static var height: CGFloat { 44 }
 }
 
 /// One token under a capsule title: a small mark and, when there is one,

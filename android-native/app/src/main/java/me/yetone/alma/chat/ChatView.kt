@@ -895,7 +895,6 @@ fun ChatView(
                     }
                 },
                 scrollEdge = Theme.Personal.page,
-                hardEdge = true,
             )
         }
 

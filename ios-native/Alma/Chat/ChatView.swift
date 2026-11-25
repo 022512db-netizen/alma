@@ -739,7 +739,7 @@ struct ChatView: View {
                 // No fade under the composer: rows run under its glass the
                 // way they do in Messages, instead of a blurred band that
                 // took the last lines of the conversation.
-                .chatScrollEdges(floatingTop: personalChat, bottom: false)
+                .chatScrollEdges(bottom: false)
                 .background(Theme.Personal.page.ignoresSafeArea())
                 .overlay {
                     // Empty states sit in the middle of the reading area, not
@@ -1066,10 +1066,14 @@ struct ChatView: View {
         .navigationTitle(personalChat ? "" : ChatThread.displayTitle(model.title))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                // ChatGPT-style: the title is the model switch. Alma's own
-                // conversation has her at the top instead.
-                if !personalChat { titleButton }
+            // ChatGPT-style: the title is the model switch. Alma's own
+            // conversation has her at the top instead. The capsule is its
+            // own glass: no shared bar platter behind it.
+            if #available(iOS 26.0, *) {
+                ToolbarItem(placement: .principal) { if !personalChat { titleButton } }
+                    .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .principal) { if !personalChat { titleButton } }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 // Only once the chat has delegated: most never do.
