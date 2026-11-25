@@ -5564,7 +5564,8 @@
             "reopen": "再度開く",
             "forget": "リストから削除",
             "failed": "アーカイブできませんでした: {{error}}",
-            "reopenFailed": "再度開けませんでした: {{error}}"
+            "reopenFailed": "再度開けませんでした: {{error}}",
+            "noWorkspace": "その他"
         },
         "menu": {
             "archive": "アーカイブ",

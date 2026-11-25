@@ -19,12 +19,14 @@ type ArchivedChat struct {
 	ID         string
 	ArchivedAt time.Time
 	// Manual: the user archived it, rather than the tab limit.
-	Manual    bool
-	Workspace string
-	Tab       string
-	Title     string
-	Agent     AgentKind
-	Cwd       string
+	Manual bool
+	// WorkspaceID is the herdr workspace it was in; Workspace its label.
+	WorkspaceID string
+	Workspace   string
+	Tab         string
+	Title       string
+	Agent       AgentKind
+	Cwd         string
 }
 
 // Name is what a row calls the chat: its title, its tab, its agent.
@@ -81,14 +83,15 @@ func parseArchived(v any) []ArchivedChat {
 		}
 		at, _ := m["archived_at"].(float64)
 		out = append(out, ArchivedChat{
-			ID:         id,
-			ArchivedAt: time.UnixMilli(int64(at)),
-			Manual:     jstr(m, "reason") == "manual",
-			Workspace:  jstr(m, "workspace"),
-			Tab:        jstr(m, "tab"),
-			Title:      jstr(m, "title"),
-			Agent:      AgentKind(jstr(m, "agent")),
-			Cwd:        jstr(m, "cwd"),
+			ID:          id,
+			ArchivedAt:  time.UnixMilli(int64(at)),
+			Manual:      jstr(m, "reason") == "manual",
+			WorkspaceID: jstr(m, "workspace_id"),
+			Workspace:   jstr(m, "workspace"),
+			Tab:         jstr(m, "tab"),
+			Title:       jstr(m, "title"),
+			Agent:       AgentKind(jstr(m, "agent")),
+			Cwd:         jstr(m, "cwd"),
 		})
 	}
 	return out

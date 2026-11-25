@@ -5696,7 +5696,8 @@
             "reopen": "Reopen",
             "forget": "Remove from list",
             "failed": "Couldn't archive it: {{error}}",
-            "reopenFailed": "Couldn't open it again: {{error}}"
+            "reopenFailed": "Couldn't open it again: {{error}}",
+            "noWorkspace": "Other"
         },
         "menu": {
             "archive": "Archive",

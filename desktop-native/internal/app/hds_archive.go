@@ -17,13 +17,17 @@ import (
 )
 
 type hdsArchive struct {
-	open     bool
-	pres     presence
-	store    *herdr.Store
-	host     string
-	loading  bool
-	loaded   bool
-	count    int // State.Archived when the list was read
+	open    bool
+	pres    presence
+	store   *herdr.Store
+	host    string
+	loading bool
+	loaded  bool
+	count   int // State.Archived when the list was read
+	tried   int // State.Archived when the row last read the list itself
+	// ws is the workspace the list was opened from: only its chats show.
+	// "" is every workspace's, under a heading each.
+	ws       string
 	err      string
 	list     []herdr.ArchivedChat
 	settings herdr.ArchiveSettings
@@ -89,7 +93,37 @@ func (a *App) hdsOpenArchive(sel hdsSel) {
 		s.list, s.loaded, s.err = nil, false, ""
 	}
 	s.open, s.store, s.host, s.advanced = true, sel.Store, sel.Host.ID, false
+	s.ws = ""
+	if w := a.hdsProjectOf(sel); w != nil {
+		s.ws = w.ID
+	}
 	a.hdsArchiveLoad()
+}
+
+// hdsArchivePrefetch reads the list for the row under a workspace's chats,
+// which counts only that workspace's, once per change in the total.
+func (a *App) hdsArchivePrefetch(sel hdsSel) {
+	s := &a.hds.arch
+	if s.store != sel.Store {
+		s.list, s.loaded, s.err, s.tried = nil, false, "", -1
+		s.store, s.host = sel.Store, sel.Host.ID
+	}
+	n := sel.State.Archived
+	if s.loading || s.tried == n || (s.loaded && s.count == n) {
+		return
+	}
+	s.tried = n
+	a.hdsArchiveLoad()
+}
+
+// hdsArchIn: whether an archived chat was in workspace w — by its id, or,
+// when herdr no longer has that id, by its label.
+func hdsArchIn(ch herdr.ArchivedChat, w *herdr.Workspace, snap *herdr.Snapshot) bool {
+	if ch.WorkspaceID != "" && ch.WorkspaceID == w.ID {
+		return true
+	}
+	return ch.Workspace != "" && ch.Workspace == w.Label &&
+		(ch.WorkspaceID == "" || snap.FindWorkspace(ch.WorkspaceID) == nil)
 }
 
 func (a *App) hdsArchiveLoad() {
@@ -211,6 +245,23 @@ func (a *App) hdsArchivedRow(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	if n <= 0 || sel.Store == nil {
 		return
 	}
+	// Under one workspace's chats it counts that workspace's archived ones.
+	if w := a.hdsProjectOf(sel); w != nil {
+		a.hdsArchivePrefetch(sel)
+		s := &a.hds.arch
+		if !s.loaded || s.store != sel.Store {
+			return
+		}
+		n = 0
+		for _, ch := range s.list {
+			if hdsArchIn(ch, w, &sel.State.Snapshot) {
+				n++
+			}
+		}
+		if n == 0 {
+			return
+		}
+	}
 	label := i18n.T("herdr.archive.title", "Archived chats")
 	h := ui.ButtonBase(c.Key("hds-archived")).FillWidth().Gap(6).Radius(6).Padding(3, 8).Margin(7, 0, 0, 0).AlignItems(ui.Center).Label(label)
 	fg := p.Foreground.Alpha(0.45)
@@ -242,7 +293,15 @@ func (a *App) hdsArchiveDialog(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	}
 	closeIt := func() { s.open = false }
 	msgDialog(c, p, "hds-archive", &s.pres, open, closeIt, 460, func() {
-		g4DlgHeader(c, p, i18n.T("herdr.archive.title", "Archived chats"), "")
+		var w *herdr.Workspace
+		if s.ws != "" {
+			w = sel.State.Snapshot.FindWorkspace(s.ws)
+		}
+		desc := ""
+		if w != nil {
+			desc = w.Label
+		}
+		g4DlgHeader(c, p, i18n.T("herdr.archive.title", "Archived chats"), desc)
 		ui.Column(c).Gap(9.75).Padding(0, 16.25).Children(func() {
 			if s.loaded {
 				ui.Row(c.Key("auto")).Gap(9.75).AlignItems(ui.Center).Children(func() {
@@ -256,7 +315,7 @@ func (a *App) hdsArchiveDialog(c *ui.Context, p *theme.Palette, sel hdsSel) {
 				})
 				a.hdsArchiveAdvanced(c, p, open)
 			}
-			a.hdsArchiveList(c, p, open)
+			a.hdsArchiveList(c, p, open, w, &sel.State.Snapshot)
 			if s.err != "" {
 				g4Xs(c, s.err, p.Destructive)
 			}
@@ -317,7 +376,7 @@ func (a *App) hdsArchiveAdvanced(c *ui.Context, p *theme.Palette, open bool) {
 	})
 }
 
-func (a *App) hdsArchiveList(c *ui.Context, p *theme.Palette, open bool) {
+func (a *App) hdsArchiveList(c *ui.Context, p *theme.Palette, open bool, w *herdr.Workspace, snap *herdr.Snapshot) {
 	s := &a.hds.arch
 	if !s.loaded {
 		if s.err == "" {
@@ -325,7 +384,8 @@ func (a *App) hdsArchiveList(c *ui.Context, p *theme.Palette, open bool) {
 		}
 		return
 	}
-	if len(s.list) == 0 {
+	groups := hdsArchiveGroups(s.list, w, snap)
+	if len(groups) == 0 {
 		g4Sm(c, i18n.T("herdr.archive.empty", "No archived chats"), p.MutedForeground).Padding(9.75, 0)
 		return
 	}
@@ -333,11 +393,74 @@ func (a *App) hdsArchiveList(c *ui.Context, p *theme.Palette, open bool) {
 	list := ui.Scroll(c.Key("arch-list")).FillWidth().MaxHeight(340).Margin(3.25, -6.5, 0, -6.5)
 	list.Children(func() {
 		ui.Column(c.Key("arch-in")).FillWidth().Gap(1.625).Children(func() {
-			for _, ch := range s.list {
-				a.hdsArchiveItem(c, p, ch, now, open)
+			for i, g := range groups {
+				if w == nil {
+					top := float32(9.75)
+					if i == 0 {
+						top = 0
+					}
+					g4Xs(c, g.label, p.MutedForeground).FontWeight(600).MaxLines(1).Ellipsis("…").Padding(top, 6.5, 3.25, 6.5)
+				}
+				for _, ch := range g.chats {
+					a.hdsArchiveItem(c, p, ch, now, open)
+				}
 			}
 		})
 	})
+}
+
+type hdsArchGroup struct {
+	label string
+	chats []herdr.ArchivedChat
+}
+
+// hdsArchiveGroups is the list as it shows: only w's chats when w is set,
+// else every chat under its workspace, in the sidebar's workspace order
+// (workspaces herdr no longer has last), newest first within each.
+func hdsArchiveGroups(list []herdr.ArchivedChat, w *herdr.Workspace, snap *herdr.Snapshot) []hdsArchGroup {
+	if w != nil {
+		var in []herdr.ArchivedChat
+		for _, ch := range list {
+			if hdsArchIn(ch, w, snap) {
+				in = append(in, ch)
+			}
+		}
+		if len(in) == 0 {
+			return nil
+		}
+		return []hdsArchGroup{{label: w.Label, chats: in}}
+	}
+	var out []hdsArchGroup
+	at := map[string]int{}
+	for i := range snap.Workspaces {
+		ws := &snap.Workspaces[i]
+		at["id:"+ws.ID] = len(out)
+		out = append(out, hdsArchGroup{label: ws.Label})
+	}
+	for _, ch := range list {
+		key := "id:" + ch.WorkspaceID
+		if _, ok := at[key]; !ok || ch.WorkspaceID == "" {
+			key = "label:" + ch.Workspace
+		}
+		i, ok := at[key]
+		if !ok {
+			i = len(out)
+			at[key] = i
+			label := ch.Workspace
+			if label == "" {
+				label = i18n.T("herdr.archive.noWorkspace", "Other")
+			}
+			out = append(out, hdsArchGroup{label: label})
+		}
+		out[i].chats = append(out[i].chats, ch)
+	}
+	kept := out[:0]
+	for _, g := range out {
+		if len(g.chats) > 0 {
+			kept = append(kept, g)
+		}
+	}
+	return kept
 }
 
 func (a *App) hdsArchiveItem(c *ui.Context, p *theme.Palette, ch herdr.ArchivedChat, now int64, open bool) {
@@ -351,10 +474,8 @@ func (a *App) hdsArchiveItem(c *ui.Context, p *theme.Palette, ch herdr.ArchivedC
 	row.Children(func() {
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1.625).Children(func() {
 			ui.Text(c, ch.Name()).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+			// The workspace is the heading above it, or the dialog's.
 			meta := hdsShortTime(ch.ArchivedAt.UnixMilli(), now)
-			if ch.Workspace != "" {
-				meta = ch.Workspace + " · " + meta
-			}
 			g4Xs(c, meta, p.MutedForeground).MaxLines(1).Ellipsis("…")
 		})
 		if g4Btn(c.Key("reopen"), p, g4B{v: g4Outline, sm: true, icon: artGIArchiveRestore,

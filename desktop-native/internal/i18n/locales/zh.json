@@ -5680,7 +5680,8 @@
             "reopen": "重新打开",
             "forget": "从列表中移除",
             "failed": "无法归档：{{error}}",
-            "reopenFailed": "无法重新打开：{{error}}"
+            "reopenFailed": "无法重新打开：{{error}}",
+            "noWorkspace": "其他"
         },
         "menu": {
             "archive": "归档",
